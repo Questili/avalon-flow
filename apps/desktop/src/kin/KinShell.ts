@@ -304,7 +304,6 @@ const make = Effect.gen(function* () {
     status: number | null,
   ) {
     const result = kinShellRedeemResult(status);
-    if (result === "limit") return yield* joinFailed(seen, KIN_SHELL_COPY.limit);
     if (result === "spent") return yield* joinFailed(seen, KIN_SHELL_COPY.spent);
     if (result === "try-again") return yield* joinFailed(seen, KIN_SHELL_COPY.tryAgain);
     const joined = owner.joined(seen);

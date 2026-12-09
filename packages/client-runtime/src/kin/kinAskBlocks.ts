@@ -7,6 +7,7 @@ import {
   kinOwnerLevel,
   type KinAskBlock,
   type KinAskButton,
+  type KinAskRefAsked,
   type KinAskSubmit,
   type KinAsksGetRpc,
   type KinChatError,
@@ -223,6 +224,25 @@ export function kinAskRefStatus(message: Pick<KinMessage, "askRef">): string | n
   if (ended.ending === "expired")
     return KIN_ASK_TOLD_COPY.expired(formatKinWhen(Date.parse(ended.at), "day", { zone: "UTC" }));
   return KIN_ASK_TOLD_COPY[ended.ending];
+}
+
+/** The asking chat's line for an owner card from there: what it asks, in the reader's language. */
+export function kinAskRefAskedLine(asked: KinAskRefAsked, resolve: M = mFallback): string {
+  const { agent } = asked;
+  switch (asked.what) {
+    case "payment":
+      return resolve(msg`${{ agent }} asked the owners to confirm a payment.`);
+    case "email":
+      return resolve(msg`${{ agent }} asked the owners to approve an email.`);
+    case "calendar":
+      return resolve(msg`${{ agent }} asked the owners to confirm a calendar change.`);
+    case "delete":
+      return resolve(msg`${{ agent }} asked the owners to confirm a delete.`);
+    case "access":
+      return resolve(msg`${{ agent }} asked the owners to confirm an access change.`);
+    case "action":
+      return resolve(msg`${{ agent }} asked the owners to confirm an action.`);
+  }
 }
 
 /** Whom an ask card asks, at its top, in the same words on web and phone. */

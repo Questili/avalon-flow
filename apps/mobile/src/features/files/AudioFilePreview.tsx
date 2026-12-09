@@ -13,7 +13,12 @@ function timestamp(seconds: number) {
   return `${Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")}`;
 }
 
-export function AudioFilePreview(props: { uri: string; onRetry: () => void }) {
+export function AudioFilePreview(props: {
+  uri: string;
+  onRetry: () => void;
+  /** The line shown when it can't play, for a place with no way to save it. */
+  failedText?: string;
+}) {
   const player = usePlaybackAudioPlayer(props.uri);
   const gt = useGT();
   const status = useAudioPlayerStatus(player);
@@ -90,7 +95,9 @@ export function AudioFilePreview(props: { uri: string; onRetry: () => void }) {
       {status.error || seekError ? (
         <View className="items-center gap-3">
           <Text className="text-center text-foreground">
-            <T>This audio could not be played. Try again or save it to open in another app.</T>
+            {props.failedText ?? (
+              <T>This audio could not be played. Try again or save it to open in another app.</T>
+            )}
           </Text>
           <View className="items-center">
             <Button label={gt`Try again`} tone="secondary" onPress={props.onRetry} />

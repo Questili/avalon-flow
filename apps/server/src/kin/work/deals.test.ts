@@ -1166,6 +1166,49 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect(
+  "a deal holds any number of concerns, each with all that was heard, and Edit offers every quote",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const { corran } = yield* seed;
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
+        created_at, definition_json)
+      VALUES (${orgId}, 'quotes', 'Quotes', 'QT', 0, 0, ${JSON.stringify(presetDefinition("quotes", "EUR"))})`;
+      const records = yield* KinRecords.KinRecords;
+      const writer = OwnerWork.ownerWriter(owner);
+      const corranRow = (yield* records.get(orgId, corran))!;
+      // Past the 50 quotes Edit used to offer.
+      for (let at = 0; at < 55; at += 1)
+        yield* records.create(orgId, writer, {
+          list: "quotes",
+          originKey: `invented-quote-${at}`,
+          title: `Invented quote ${at}`,
+          owner: { _tag: "person", personId: ownerId },
+          partyId: corranRow.recordId,
+          amount: euros(1_000 + at),
+        });
+      const made = yield* Deals.create([owner], newDeal(corran, "Invented warehouse app"));
+      // Past the 10 concerns and the 200 characters a concern the host used to refuse.
+      const heard =
+        `They asked ${"whether the invented scanners work in the cold store, ".repeat(6)}`.trim();
+      const concerns = Array.from({ length: 12 }, (_, at) => ({
+        label: `Invented worry ${at}`,
+        ...(at === 0 ? { heard } : {}),
+      }));
+      const updated = yield* Deals.update([owner], {
+        orgId,
+        key: made.deal.key,
+        rev: made.deal.rev,
+        concerns,
+      });
+      assert.deepStrictEqual(updated.deal.concerns, concerns);
+      const page = yield* Deals.page([owner], { orgId, key: made.deal.key });
+      assert.deepStrictEqual(page.deal.concerns, concerns);
+      assert.strictEqual(page.quotes?.length, 55);
+    }).pipe(Effect.provide(layer)),
+);
+
 const setShellFixture = Effect.fn("test.setShell")(function* (on: boolean) {
   const shell = yield* KinShell.KinShell;
   const { rev } = yield* shell.get(orgId);

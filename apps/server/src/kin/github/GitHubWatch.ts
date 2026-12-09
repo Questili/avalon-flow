@@ -1,4 +1,3 @@
-import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { isSealed } from "../replay/sealed.ts";
 import {
   githubWakeHasShell,
@@ -43,7 +42,7 @@ import { KinRecords } from "../work/KinRecords.ts";
 import { githubClosed } from "../work/githubEntries.ts";
 import { agentPostLines, signed } from "./agentMark.ts";
 import { headKey, receiptOf } from "./boundReview.ts";
-import { postedLine, UNFINISHED } from "./askedFor.ts";
+import { notice, postedLine, UNFINISHED } from "./askedFor.ts";
 import { AGENT_POSTS_FILE, GH_APP_FOLDER } from "./ghSign.ts";
 import {
   type DecideContext,
@@ -94,21 +93,20 @@ const RETRY_MS = 5 * MINUTE_MS;
 const REPOS_EVERY_MS = 6 * HOUR_MS;
 /** Re-read a little before the last look, so a comment GitHub lists late is still seen. */
 const OVERLAP_MS = 5 * MINUTE_MS;
-/** After downtime: older triggers are stored as stale, and one look wakes at most this many. */
-const STALE_MS = 24 * HOUR_MS;
-/** How long an agent's sent text is known as its own; triggers older than a day are stale anyway. */
+/** How long an agent's sent text is known as its own. */
 const POSTS_KEPT_MS = 7 * 24 * HOUR_MS;
 /**
- * Handled rows that only stop a re-weigh are kept 30 days: anything they held back is past
- * `STALE_MS` by then, so a look that meets it again stores it stale and wakes no one.
+ * Only cap-note rows are pruned: their key names an hour no look meets again. Every other handled
+ * row stays, since a look can re-meet any old trigger (GitHub relists an edited comment; a look
+ * after downtime reads back), and that row is what stops it waking an agent twice.
  */
 const HANDLED_KEPT_MS = 30 * 24 * HOUR_MS;
 const PRUNE_EVERY_MS = 24 * HOUR_MS;
-export const WAKES_PER_LOOK = 10;
-/** Automatic wakes an hour for outside activity per org and for issue triage per repo. */
-export const AUTO_WAKES_PER_HOUR = 10;
 const THREADS_PER_LOOK = 30;
-/** Replies an agent makes in one issue or PR in an hour before it stops and says so. */
+/**
+ * Replies an agent makes in one issue or PR in an hour before it stops and says so: a loop guard on
+ * a public thread, someone else's space, so it holds whatever the host's limits say.
+ */
 export const PER_THREAD_HOURLY = 5;
 export const DIFF_CAP = 30_000;
 /** A moved head is re-reviewed once nothing has changed on the PR for this long. */
@@ -120,6 +118,14 @@ const LIST_PAGE = 100;
 const IDLE_KEPT_MS = 30 * MINUTE_MS;
 /** How long GitHub's answer on who can write to a repo is used before it is asked again. */
 const PERMISSION_KEPT_MS = 10 * MINUTE_MS;
+
+/** What the owner reads, in the agent's chat with them, when a public thread's loop guard stops it. */
+export const guardLine = {
+  hourly: (agent: string, ref: string, url: string) =>
+    `${agent} stopped answering on ${ref} for now: an agent works on one GitHub thread at most ${PER_THREAD_HOURLY} times an hour, and it has. It said so there; /${GITHUB_TRIGGER_WORDS[0]} on the thread starts it again after the hour: ${url}`,
+  replies: (agent: string, ref: string, url: string) =>
+    `${agent} stopped answering on ${ref}: an agent replies on a new issue at most ${TRIAGE_REPLIES} times after its first comment, and it has. The ${GITHUB_TRIGGER_WORDS[0]} label or /${GITHUB_TRIGGER_WORDS[0]} on the issue starts work on it: ${url}`,
+};
 
 export const capNote = (count: number) =>
   `I've replied ${count} times here in an hour, so I'm stopping for now; say /${GITHUB_TRIGGER_WORDS[0]} again to continue.`;
@@ -229,6 +235,40 @@ const problemOf = (answer: ApiAnswer) => {
   if (answer.status === 0)
     return "Avalon Flow couldn't reach GitHub just now. It tries again in a few minutes.";
   return `GitHub answered ${answer.status}. Avalon Flow tries again in a few minutes.`;
+};
+
+/**
+ * GitHub's own reason for refusing a post, from its answer's JSON `message` and `errors`, such as
+ * "Validation Failed: Body is too long (maximum is 65536 characters)". Never headers.
+ */
+const gitHubReason = (answer: ApiAnswer): string | undefined => {
+  const body = answer.body;
+  if (typeof body !== "object" || body === null) return undefined;
+  const errors = Reflect.get(body, "errors");
+  const parts = [
+    Reflect.get(body, "message"),
+    ...(Array.isArray(errors)
+      ? errors.map((error: unknown) =>
+          typeof error === "object" && error !== null ? Reflect.get(error, "message") : error,
+        )
+      : []),
+  ]
+    .filter((part): part is string => typeof part === "string")
+    .map((part) => part.replace(/\s+/g, " ").trim())
+    .filter((part) => part !== "");
+  return parts.length === 0 ? undefined : parts.join(": ");
+};
+
+/** Why GitHub didn't take a post, in plain words. Nothing retries a post, so none is promised. */
+const postProblem = (what: string, answer: ApiAnswer) => {
+  if (answer.status === 401 || /bad credentials|HTTP 401/i.test(answer.text))
+    return `GitHub didn't post the ${what}: it signed Avalon Flow out. The owner reconnects GitHub in Settings → Connections.`;
+  if (answer.status === 0)
+    return `Avalon Flow couldn't reach GitHub, so the ${what} wasn't posted.`;
+  const reason = answer.status >= 400 && answer.status < 500 ? gitHubReason(answer) : undefined;
+  return reason === undefined
+    ? `GitHub didn't post the ${what} (HTTP ${answer.status}).`
+    : `GitHub didn't post the ${what}. It said: ${reason} (HTTP ${answer.status}).`;
 };
 
 const Login = Schema.Struct({ login: Schema.String, type: Schema.optional(Schema.String) });
@@ -682,19 +722,18 @@ const readConversation = Effect.fn("KinGitHubWatch.conversation")(function* (
 const triageHistory = Effect.fn("KinGitHubWatch.triageHistory")(function* (
   orgId: KinOrgId,
   ref: string,
-  limited: boolean,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const prefix = `triage_reply:${ref}:`;
   const [row] = yield* sql<{ kinSaid: number | null; replies: number }>`
     SELECT MAX(CASE WHEN outcome = 'posted' THEN at END) AS "kinSaid",
-           ${limited ? sql`COUNT(CASE WHEN outcome = 'woke' THEN 1 END)` : sql`0`} AS replies
+           COUNT(CASE WHEN outcome = 'woke' THEN 1 END) AS replies
     FROM kin_github_handled WHERE org_id = ${orgId} AND
       (trigger_key = ${`triaged:${ref}`} OR
         (trigger_key >= ${prefix} AND trigger_key < ${`triage_reply:${ref};`}))`;
   return {
     kinSaid: row?.kinSaid ?? undefined,
-    repliesLeft: limited ? TRIAGE_REPLIES - (row?.replies ?? 0) : Infinity,
+    repliesLeft: TRIAGE_REPLIES - (row?.replies ?? 0),
   };
 });
 
@@ -759,14 +798,10 @@ export const readDiff = (
 /** The head a first review (`review:<repo>#<n>`) read, kept under that head's own key. */
 export const FIRST_REVIEW_HEAD = "head";
 /** Whether an ask may claim this head again: nothing ran for it, or its cap's hour is over. */
-export const reclaimable = (
-  row: { readonly outcome: string; readonly at: number },
-  now: number,
-  limited: boolean,
-) =>
+export const reclaimable = (row: { readonly outcome: string; readonly at: number }, now: number) =>
   row.outcome === UNFINISHED ||
   row.outcome === "stale" ||
-  (row.outcome === "capped" && (!limited || row.at <= now - HOUR_MS));
+  (row.outcome === "capped" && row.at <= now - HOUR_MS);
 
 /**
  * The head Kin last reviewed on a PR: a first review's head, or a review of a head that posted or
@@ -824,31 +859,6 @@ const reReviewOf = (
   return trigger === undefined ? undefined : { trigger, from: last.head };
 };
 
-const hasAutomaticAllowance = Effect.fn("KinGitHubWatch.automaticAllowance")(function* (
-  orgId: KinOrgId,
-  repo: string,
-  trigger: Trigger,
-  now: number,
-  outside: boolean,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  if (outside) {
-    const [spent] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count
-      FROM kin_github_handled WHERE org_id = ${orgId}
-        AND trigger_key >= 'outside:' AND trigger_key < 'outside;' AND at > ${now - HOUR_MS}`;
-    if ((spent?.count ?? 0) >= AUTO_WAKES_PER_HOUR) return false;
-  }
-  if (isTriage(trigger.kind)) {
-    const [spent] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count
-      FROM kin_github_handled WHERE org_id = ${orgId} AND repo = ${repo}
-        AND outcome = 'woke' AND at > ${now - HOUR_MS}
-        AND ((trigger_key >= ${`triage:${repo}#`} AND trigger_key < ${`triage:${repo}$`})
-          OR (trigger_key >= ${`triage_reply:${repo}#`} AND trigger_key < ${`triage_reply:${repo}$`}))`;
-    if ((spent?.count ?? 0) >= AUTO_WAKES_PER_HOUR) return false;
-  }
-  return true;
-});
-
 /**
  * Stores the trigger once and, when it may, wakes its agent in the same transaction: the watch's
  * every trigger, and a review someone asked for in Kin (`askedBy`). An ask the caps refuse claims
@@ -861,7 +871,6 @@ export const claimTrigger = Effect.fn("KinGitHubWatch.handle")(function* (input:
   readonly ownerLogin: string;
   readonly agentId: string;
   readonly now: number;
-  readonly woken: number;
   readonly happenedAt: number;
   readonly diff: string | undefined;
   readonly askedBy?: KinPersonId | undefined;
@@ -875,15 +884,13 @@ export const claimTrigger = Effect.fn("KinGitHubWatch.handle")(function* (input:
   const sql = yield* SqlClient.SqlClient;
   const queue = yield* KinEventQueue.KinEventQueue;
   const { orgId, thread, trigger, now, askedBy } = input;
-  const limited = yield* agentWorkLimits;
   const repo = thread.repo.toLowerCase();
   return yield* sql.withTransaction(
     Effect.gen(function* () {
       if (isTriage(trigger.kind) && !(yield* triageIsOn(orgId, repo))) return "off" as const;
       const [already] = yield* sql<{ outcome: string; at: number }>`SELECT outcome, at
         FROM kin_github_handled WHERE org_id = ${orgId} AND trigger_key = ${trigger.key}`;
-      const retry =
-        already !== undefined && askedBy !== undefined && reclaimable(already, now, limited);
+      const retry = already !== undefined && askedBy !== undefined && reclaimable(already, now);
       let reask = false;
       if (already !== undefined && !retry) {
         if (askedBy === undefined || already.outcome === "capped") return "seen" as const;
@@ -910,7 +917,7 @@ export const claimTrigger = Effect.fn("KinGitHubWatch.handle")(function* (input:
           at: number;
         }>`SELECT outcome, at FROM kin_github_handled
           WHERE org_id = ${orgId} AND trigger_key = ${head}`;
-        if (asked !== undefined && !reclaimable(asked, now, limited)) {
+        if (asked !== undefined && !reclaimable(asked, now)) {
           yield* sql`INSERT INTO kin_github_handled (org_id, trigger_key, repo, number, agent_id,
               outcome, at)
             VALUES (${orgId}, ${trigger.key}, ${repo}, ${thread.number}, ${input.agentId}, 'seen',
@@ -918,33 +925,16 @@ export const claimTrigger = Effect.fn("KinGitHubWatch.handle")(function* (input:
           return "seen" as const;
         }
       }
-      const [recent] = limited
-        ? yield* sql<{ count: number }>`SELECT COUNT(*) AS count
+      const [recent] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count
         FROM kin_github_handled WHERE org_id = ${orgId} AND repo = ${repo}
-          AND number = ${thread.number} AND outcome = 'woke' AND at > ${now - HOUR_MS}`
-        : [];
-      // Past the look's cap, it waits for the next look, which reads from the same point.
-      if (limited && now - input.happenedAt <= STALE_MS && input.woken >= WAKES_PER_LOOK)
-        return "later" as const;
-      const outside = askedBy === undefined && !trigger.inside;
-      const stale = limited && now - input.happenedAt > STALE_MS;
-      // Automatic wakes past their hour's allowance stay unclaimed until a later look.
-      if (limited && !stale && !(yield* hasAutomaticAllowance(orgId, repo, trigger, now, outside)))
-        return "later" as const;
-      if (!stale && trigger.kind === "triage_reply") {
-        const { kinSaid, repliesLeft } = yield* triageHistory(
-          orgId,
-          `${repo}#${thread.number}`,
-          limited,
-        );
-        if (kinSaid === undefined || kinSaid >= input.happenedAt || (limited && repliesLeft <= 0))
-          return "seen" as const;
+          AND number = ${thread.number} AND outcome = 'woke' AND at > ${now - HOUR_MS}`;
+      if (trigger.kind === "triage_reply") {
+        const { kinSaid, repliesLeft } = yield* triageHistory(orgId, `${repo}#${thread.number}`);
+        if (kinSaid === undefined || kinSaid >= input.happenedAt) return "seen" as const;
+        // The loop guard on a public issue: whoever is told, nothing more wakes here.
+        if (repliesLeft <= 0) return "spent" as const;
       }
-      const outcome = stale
-        ? "stale"
-        : (recent?.count ?? 0) >= PER_THREAD_HOURLY
-          ? "capped"
-          : "woke";
+      const outcome = (recent?.count ?? 0) >= PER_THREAD_HOURLY ? "capped" : "woke";
       if (askedBy !== undefined && outcome !== "woke") return outcome;
       // On an explicit re-ask, keep the earlier head row (its receipt and block) until a new review posts.
       if (!reask)
@@ -956,11 +946,6 @@ export const claimTrigger = Effect.fn("KinGitHubWatch.handle")(function* (input:
               VALUES (${orgId}, ${trigger.key}, ${repo}, ${thread.number}, ${input.agentId},
                 ${outcome}, ${now})`;
       if (outcome !== "woke") return outcome;
-      if (outside && limited)
-        yield* sql`INSERT INTO kin_github_handled (org_id, trigger_key, repo, number, agent_id,
-            outcome, at)
-          VALUES (${orgId}, ${`outside:${trigger.key}`}, ${repo}, ${thread.number},
-            ${input.agentId}, 'outside', ${now})`;
       if (head !== undefined)
         yield* sql`INSERT INTO kin_github_handled (org_id, trigger_key, repo, number, agent_id,
             outcome, at)
@@ -1041,6 +1026,8 @@ export const make = Effect.gen(function* () {
     () => import("../questions/openQuestions.ts"),
   );
   const chat = yield* Effect.serviceOption(KinChatService);
+  const chatRepo = yield* Effect.serviceOption(KinChatRepository);
+  const chatHub = yield* Effect.serviceOption(KinChatHub);
   const refresh = yield* KinRefreshObserver;
   const app = yield* gitHubApp;
   const config = yield* Effect.serviceOption(ServerConfig);
@@ -1106,12 +1093,12 @@ export const make = Effect.gen(function* () {
     return new Set(postLog.keys.keys());
   }).pipe(postsLock.withPermits(1));
   const pruned = new Map<KinOrgId, number>();
-  /** Drops handled rows that only stop a re-weigh, once a day; what stops a second wake stays. */
+  /** Drops spent cap-note rows once a day (`HANDLED_KEPT_MS`); every row a look can meet stays. */
   const prune = Effect.fn("KinGitHubWatch.prune")(function* (orgId: KinOrgId, now: number) {
     if (now - (pruned.get(orgId) ?? -Infinity) < PRUNE_EVERY_MS) return;
     pruned.set(orgId, now);
     yield* sql`DELETE FROM kin_github_handled WHERE org_id = ${orgId} AND at < ${now - HANDLED_KEPT_MS}
-      AND (trigger_key LIKE 'seen:%' OR outcome IN ('stale', 'note'))`;
+      AND outcome = 'note' AND trigger_key LIKE 'capnote:%'`;
   });
   /** Kin's own writes on a repo: as the App where it is installed, else as the owner. */
   const writer = Effect.fn("KinGitHubWatch.writer")(function* (repo: string) {
@@ -1242,6 +1229,26 @@ export const make = Effect.gen(function* () {
     });
   });
 
+  const threadUrl = (thread: ThreadSnapshot) =>
+    `https://github.com/${thread.repo}/${thread.item === "pull" ? "pull" : "issues"}/${thread.number}`;
+  /** A loop guard stopped an agent: the owner reads it once in the agent's chat with them. */
+  const guardNotice = Effect.fn("KinGitHubWatch.guardNotice")(function* (
+    orgId: KinOrgId,
+    agentId: string,
+    id: string,
+    body: string,
+  ) {
+    if (Option.isNone(chatRepo)) return;
+    const [lead] = yield* sql<{ chatId: KinChatId }>`SELECT owner_chat_id AS "chatId"
+      FROM kin_leads WHERE org_id = ${orgId} AND agent_id = ${agentId}
+        AND owner_chat_id IS NOT NULL`;
+    if (lead === undefined) return;
+    yield* notice(
+      { repo: chatRepo.value, hub: chatHub },
+      { orgId, chatId: lead.chatId, id, body, now: DateTime.formatIso(yield* DateTime.now) },
+    );
+  });
+
   /** Each login's write access per repo, as GitHub said it lately; a failed read isn't kept. */
   const permissions = new Map<string, { readonly writes: boolean; readonly at: number }>();
   const canWrite = Effect.fn("KinGitHubWatch.canWrite")(function* (
@@ -1276,7 +1283,6 @@ export const make = Effect.gen(function* () {
     readonly lead: { readonly agentId: string; readonly name: string } | undefined;
   }
   interface Tally {
-    woken: number;
     later: boolean;
     readonly held: Set<number>;
   }
@@ -1532,8 +1538,7 @@ export const make = Effect.gen(function* () {
     const triage = context.triage.get(repo);
     const triageFrom =
       current.item === "issue" && current.open && triage?.outcome === "on" ? triage.at : undefined;
-    const limited = yield* agentWorkLimits;
-    const history = triageFrom === undefined ? undefined : yield* triageHistory(orgId, at, limited);
+    const history = triageFrom === undefined ? undefined : yield* triageHistory(orgId, at);
     const kinCommented =
       triageFrom !== undefined &&
       current.comments.some((comment) => isAgentsOwn(comment.body, comment.author, bot, posts));
@@ -1619,7 +1624,6 @@ export const make = Effect.gen(function* () {
     if (base.appOn === undefined)
       for (const trigger of decideTriggers(current, { ...decide, appOn: true })) {
         if (!isTriage(trigger.kind) || trigger.inside || handled.has(trigger.key)) continue;
-        if (limited && now - triggerTime(trigger) > STALE_MS) continue;
         tally.later = true;
         if (trigger.kind === "triage_reply")
           for (const comment of replyComments) held.add(comment.id);
@@ -1641,17 +1645,18 @@ export const make = Effect.gen(function* () {
       // Changes GitHub wouldn't give are read again on the next look; nothing is claimed.
       if (moved === null) continue;
       const triage = isTriage(trigger.kind);
-      const triageContext =
-        triage &&
-        (!limited ||
-          (now - happenedAt <= STALE_MS &&
-            tally.woken < WAKES_PER_LOOK &&
-            (yield* hasAutomaticAllowance(orgId, repo, trigger, now, !trigger.inside))));
-      const related = triageContext
-        ? yield* readRelatedIssues(get, current, trigger.inside)
-        : undefined;
+      // A reply `handle` will answer "seen" or "spent" costs no reads. The history read at the
+      // start of this look only grows more spent within it, so this never skips a live reply.
+      const exhausted =
+        trigger.kind === "triage_reply" &&
+        history !== undefined &&
+        (history.kinSaid === undefined ||
+          history.kinSaid >= happenedAt ||
+          history.repliesLeft <= 0);
+      const related =
+        triage && !exhausted ? yield* readRelatedIssues(get, current, trigger.inside) : undefined;
       const triageConversation =
-        triageContext && trigger.kind === "triage_reply"
+        triage && trigger.kind === "triage_reply" && !exhausted
           ? yield* readConversation(get, read.thread, decide, trigger.inside)
           : undefined;
       const ownerLogin = account.login.toLowerCase();
@@ -1681,10 +1686,7 @@ export const make = Effect.gen(function* () {
               })
             : undefined;
       const conversation =
-        !triage &&
-        trigger.inside &&
-        !hasShell &&
-        (!limited || (now - happenedAt <= STALE_MS && tally.woken < WAKES_PER_LOOK))
+        !triage && trigger.inside && !hasShell
           ? yield* readConversation(get, read.thread, decide, true, (login) =>
               canWrite(orgId, repo, login, account.login, now),
             )
@@ -1696,7 +1698,6 @@ export const make = Effect.gen(function* () {
         ownerLogin: account.login,
         agentId,
         now,
-        woken: tally.woken,
         happenedAt: moved === undefined ? happenedAt : (current.pull?.updatedAt ?? now),
         diff,
         reReview: moved?.reReview,
@@ -1704,22 +1705,23 @@ export const make = Effect.gen(function* () {
         related: related?.map(({ author: _, ...item }) => item),
         conversation,
       });
-      if (outcome === "later") {
-        tally.later = true;
-        if (trigger.reactTo.type === "comment") held.add(trigger.reactTo.id);
-        if (trigger.kind === "triage_reply")
-          for (const comment of replyComments) held.add(comment.id);
-      }
-      if (outcome === "woke") {
-        tally.woken += 1;
-        yield* react(current.repo, current.number, trigger);
-      }
-      if (outcome === "capped")
-        yield* capComment(
+      if (outcome === "woke") yield* react(current.repo, current.number, trigger);
+      const agentName = agents.find((agent) => agent.agentId === agentId)?.name ?? lead.name;
+      if (outcome === "capped") {
+        yield* capComment(orgId, current, agentName, now);
+        yield* guardNotice(
           orgId,
-          current,
-          agents.find((agent) => agent.agentId === agentId)?.name ?? lead.name,
-          now,
+          agentId,
+          `kin-github-hourly:${repo}#${current.number}:${Math.floor(now / HOUR_MS)}`,
+          guardLine.hourly(agentName, `${current.repo}#${current.number}`, threadUrl(current)),
+        );
+      }
+      if (outcome === "spent")
+        yield* guardNotice(
+          orgId,
+          agentId,
+          `kin-github-replies:${repo}#${current.number}`,
+          guardLine.replies(agentName, `${current.repo}#${current.number}`, threadUrl(current)),
         );
     }
     for (const comment of fresh.filter((comment) => !held.has(comment.id)))
@@ -1857,7 +1859,7 @@ export const make = Effect.gen(function* () {
 
     yield* prune(orgId, now);
     const context = yield* lookContext(orgId, now, account, row);
-    const tally: Tally = { woken: 0, later: false, held: new Set() };
+    const tally: Tally = { later: false, held: new Set() };
     // Past the threads one look reads, the rest wait for the next look over the same cursors;
     // what was read stays read unless GitHub says it changed again.
     const read = weighed.get(orgId) ?? new Map<string, number>();
@@ -1908,7 +1910,7 @@ export const make = Effect.gen(function* () {
     yield* weigh(
       context,
       { repo: entry.repo, number, reviewRequested: false },
-      { woken: 0, later: false, held: new Set() },
+      { later: false, held: new Set() },
     );
   });
 
@@ -2041,7 +2043,7 @@ const ownerReview = Effect.fn("KinGitHubWatch.review")(
         : undefined;
     if (answer.status < 300 && typeof url === "string")
       return { _tag: "posted", url, asOwner: fellBack } satisfies Sent as Sent;
-    const message = `GitHub didn't post the review (${problemOf(answer)})`;
+    const message = postProblem("review", answer);
     // Only GitHub's own refusal says nothing was posted; no answer, or a server error, doesn't.
     return answer.status >= 400 && answer.status < 500
       ? ({ _tag: "refused", reason: "unavailable", message } satisfies Sent as Sent)
@@ -2139,7 +2141,7 @@ const COMMENT_SEND = {
   notCompany: "That repo isn't the company's. Nothing was posted.",
   app: (repo: string) => `Avalon Flow's GitHub App isn't installed on ${repo}. Nothing was posted.`,
   disconnected: "GitHub isn't connected. The owner connects it in Settings, Connections.",
-  rejected: (status: number) => `GitHub didn't post the comment (HTTP ${status}).`,
+  rejected: (answer: ApiAnswer) => postProblem("comment", answer),
   unavailable: "Avalon Flow couldn't read its repo list. Nothing was posted.",
 };
 
@@ -2200,7 +2202,7 @@ export const sendIssueComment = Effect.fn("KinGitHubWatch.sendIssueComment")(
       return {
         _tag: "refused",
         reason: "unavailable",
-        message: COMMENT_SEND.rejected(answer.status),
+        message: COMMENT_SEND.rejected(answer),
       } satisfies SentIssueComment as SentIssueComment;
     const posted =
       answer.status >= 200 && answer.status < 300

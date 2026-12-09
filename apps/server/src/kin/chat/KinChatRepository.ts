@@ -30,6 +30,7 @@ import {
   KinMessageRelay,
   KinMessageWhen,
   KinMessageWithdrawn,
+  KinToolLapsed,
   KinMessageFileRef,
   KinMessageRef,
   type KinMessageRefInput,
@@ -67,7 +68,11 @@ import { sectionsOf } from "../work/docBody.ts";
 import { sensitiveNow } from "../work/recordRows.ts";
 import { viewVersionVisible } from "../work/teamView.ts";
 import { encodeNames, linkAccessStamp, nameKeys, nameThreads, withLinks } from "./messageLinks.ts";
-import { type OutsideMediaComposer, recordMessageOutsideMedia } from "../media/messageMedia.ts";
+import {
+  type OutsideMediaComposer,
+  recheckMessageOutsideMedia,
+  recordMessageOutsideMedia,
+} from "../media/messageMedia.ts";
 import { dismissedSystemLineSql, messageForViewer } from "./messageView.ts";
 import { typedSql } from "./keySent.ts";
 import {
@@ -338,6 +343,7 @@ const {
   sourceWakeupId: _sourceWakeupId,
   lapsedQuestion: _lapsedQuestion,
   groupManager: _groupManager,
+  toolLapsed: _toolLapsed,
   ordinaryTurnAsk: _ordinaryTurnAsk,
   askRef: _askRef,
   ...messageRowFields
@@ -347,6 +353,7 @@ const encodeOrigin = Schema.encodeEffect(Schema.fromJsonString(KinMessageOrigin)
 const encodeWhen = Schema.encodeEffect(Schema.fromJsonString(KinMessageWhen));
 const AskRefJson = Schema.fromJsonString(KinMessage.fields.askRef.schema);
 const encodeAskRef = Schema.encodeEffect(AskRefJson);
+const encodeToolLapsed = Schema.encodeEffect(Schema.fromJsonString(KinToolLapsed));
 const MessageRow = Schema.Struct({
   ...messageRowFields,
   storedAskRef: Schema.NullOr(AskRefJson),
@@ -360,6 +367,7 @@ const MessageRow = Schema.Struct({
     Schema.fromJsonString(KinMessage.fields.lapsedQuestion.schema),
   ),
   storedGroupManager: Schema.NullOr(Schema.fromJsonString(KinMessage.fields.groupManager.schema)),
+  storedToolLapsed: Schema.NullOr(Schema.fromJsonString(KinToolLapsed)),
   storedClientMessageId: Schema.NullOr(Schema.String),
   storedOrdinaryTurnAsk: Schema.Literals([0, 1]),
   storedAttachments: Schema.NullOr(Schema.fromJsonString(StoredAttachments)),
@@ -389,6 +397,7 @@ const MessageRow = Schema.Struct({
         storedWithdrawn,
         storedLapsedQuestion,
         storedGroupManager,
+        storedToolLapsed,
         storedForm,
         storedEmbeds,
         storedSourceWakeupId,
@@ -401,6 +410,7 @@ const MessageRow = Schema.Struct({
         ...(storedWithdrawn === null ? {} : { withdrawn: storedWithdrawn }),
         ...(storedLapsedQuestion === null ? {} : { lapsedQuestion: storedLapsedQuestion }),
         ...(storedGroupManager === null ? {} : { groupManager: storedGroupManager }),
+        ...(storedToolLapsed === null ? {} : { toolLapsed: storedToolLapsed }),
         ...(storedDiscussionId === null ? {} : { discussionId: storedDiscussionId }),
         ...(storedDiscussionOpen === null ? {} : { discussionOpen: storedDiscussionOpen === 1 }),
         ...(storedRelay === null ? {} : { relay: storedRelay }),
@@ -435,6 +445,7 @@ const MessageRow = Schema.Struct({
         withdrawn,
         lapsedQuestion,
         groupManager,
+        toolLapsed,
         form,
         embeds,
         sourceWakeupId,
@@ -449,6 +460,7 @@ const MessageRow = Schema.Struct({
         storedWithdrawn: withdrawn === undefined ? null : { why: withdrawn.why, at: withdrawn.at },
         storedLapsedQuestion: lapsedQuestion ?? null,
         storedGroupManager: groupManager ?? null,
+        storedToolLapsed: toolLapsed ?? null,
         storedDiscussionId: discussionId ?? null,
         storedDiscussionOpen: null,
         storedRelay: relay ?? null,
@@ -491,7 +503,7 @@ export const latestOwnTextAtSql = (
       AND created_at > ${since} AND created_at <= ${through}
     ORDER BY created_at DESC LIMIT 1`;
 
-const messageColumns = `file_refs_json AS "storedFileRefs", ask_ref_json AS "storedAskRef", org_id AS "orgId", chat_id AS "chatId", message_id AS "messageId", seq AS "seq", change_seq AS "changeSeq", client_message_id AS "storedClientMessageId", author_role AS "authorRole", kind AS "kind", body AS "body", attachments_json AS "storedAttachments", refs_json AS "storedRefs", form AS "storedForm", embeds_json AS "storedEmbeds", intent AS "intent", mentions_json AS "mentions", reply_to AS "replyTo", widget_id AS "widgetId", floor_run_id AS "floorRunId", status AS "status", sent_by AS "sentBy", created_at AS "createdAt", edited_at AS "editedAt", discussion_id AS "storedDiscussionId", (SELECT 1 - final FROM kin_discussions d WHERE d.org_id = kin_messages.org_id AND d.discussion_id = kin_messages.discussion_id) AS "storedDiscussionOpen", relay_json AS "storedRelay", origin_json AS "storedOrigin", when_json AS "storedWhen", withdrawn_json AS "storedWithdrawn", lapsed_question_json AS "storedLapsedQuestion", group_manager_json AS "storedGroupManager", CASE author_kind WHEN 'human' THEN json_object('_tag', 'human', 'personId', author_person_id, 'memberId', author_member_id)
+const messageColumns = `file_refs_json AS "storedFileRefs", ask_ref_json AS "storedAskRef", org_id AS "orgId", chat_id AS "chatId", message_id AS "messageId", seq AS "seq", change_seq AS "changeSeq", client_message_id AS "storedClientMessageId", author_role AS "authorRole", kind AS "kind", body AS "body", attachments_json AS "storedAttachments", refs_json AS "storedRefs", form AS "storedForm", embeds_json AS "storedEmbeds", intent AS "intent", mentions_json AS "mentions", reply_to AS "replyTo", widget_id AS "widgetId", floor_run_id AS "floorRunId", status AS "status", sent_by AS "sentBy", created_at AS "createdAt", edited_at AS "editedAt", discussion_id AS "storedDiscussionId", (SELECT 1 - final FROM kin_discussions d WHERE d.org_id = kin_messages.org_id AND d.discussion_id = kin_messages.discussion_id) AS "storedDiscussionOpen", relay_json AS "storedRelay", origin_json AS "storedOrigin", when_json AS "storedWhen", withdrawn_json AS "storedWithdrawn", lapsed_question_json AS "storedLapsedQuestion", group_manager_json AS "storedGroupManager", tool_lapsed_json AS "storedToolLapsed", CASE author_kind WHEN 'human' THEN json_object('_tag', 'human', 'personId', author_person_id, 'memberId', author_member_id)
  WHEN 'agent' THEN json_object('_tag', 'agent', 'agentId', author_agent_id, 'memberId', author_member_id,
  'ownerPersonId', author_owner_person_id, 'threadId', author_thread_id)
  ELSE json_object('_tag', author_kind) END AS author, source_wakeup_id AS "storedSourceWakeupId",
@@ -2959,7 +2971,7 @@ const make = Effect.gen(function* () {
             const inserted =
               yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id, author_agent_id,
  author_owner_person_id, author_thread_id, author_member_id, author_role, kind, body, attachments_json, refs_json, intent, mentions_json, reply_to,
- widget_id, floor_run_id, status, sent_by, client_message_id, created_at, edited_at, silent, form, discussion_id, relay_json, origin_json, when_json, embeds_json, source_wakeup_id, posting_wakeup_id, ask_ref_json, file_refs_json)
+ widget_id, floor_run_id, status, sent_by, client_message_id, created_at, edited_at, silent, form, discussion_id, relay_json, origin_json, when_json, embeds_json, source_wakeup_id, posting_wakeup_id, ask_ref_json, file_refs_json, tool_lapsed_json)
  VALUES (${input.messageId}, ${input.orgId}, ${input.chatId}, ${seq}, ${author._tag},
  ${member?.principal._tag === "person" ? member.principal.personId : null}, ${member?.principal._tag === "agent" ? member.principal.agentId : null},
  ${agent?.ownerPersonId ?? null}, ${author._tag === "agent" ? author.threadId : null},
@@ -2971,7 +2983,8 @@ const make = Effect.gen(function* () {
  ${input.when === undefined ? null : yield* encodeWhen(input.when)},
  ${placed.embeds.length === 0 ? null : yield* encodeEmbeds(placed.embeds)}, ${sourceWakeupId}, ${postingWakeupId},
  ${input.askRef === undefined ? null : yield* encodeAskRef(input.askRef)},
- ${input.fileRefs === undefined || input.fileRefs.length === 0 ? null : yield* encodeFileRefs(input.fileRefs.map(({ id }) => ({ id })))})
+ ${input.fileRefs === undefined || input.fileRefs.length === 0 ? null : yield* encodeFileRefs(input.fileRefs.map(({ id }) => ({ id })))},
+ ${input.toolLapsed === undefined ? null : yield* encodeToolLapsed(input.toolLapsed)})
  ON CONFLICT DO NOTHING RETURNING message_id`;
             if (inserted.length === 0)
               return yield* new KinChatError({
@@ -3193,6 +3206,12 @@ const make = Effect.gen(function* () {
                 reason: "widget_changed",
                 message: REFUSAL_WORDS.cardChanged,
               });
+            // A new draft marks the card's message to check again (K283); check it now, so what
+            // still shows keeps loading without waiting for a read of the message.
+            if (updated.value.type === "choice")
+              yield* recheckMessageOutsideMedia(input.orgId, updated.value.messageId).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+              );
             return updated.value;
           }),
         );

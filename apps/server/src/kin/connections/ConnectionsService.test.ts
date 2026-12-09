@@ -1070,6 +1070,8 @@ describe("KinConnections", () => {
           connections.setKey(people, { ...ref, key: Redacted.make("other") }),
           connections.refreshTools(people, ref),
           connections.setToolModes(people, { ...ref, modes: [{ tool: "query", mode: "read" }] }),
+          connections.setToolAudience(people, { ...ref, tool: "query", audience: "teammates" }),
+          connections.setTeammatesAllowed(people, { ...ref, teammatesAllowed: false }),
           connections.acceptToolChanges(people, { ...ref, tools: [] }),
           connections.setReach(people, { ...ref, reach: "open" }),
           connections.remove(people, ref),
@@ -1087,30 +1089,35 @@ describe("KinConnections", () => {
     ),
   );
 
-  it.effect("keeps connections out of turns other people read", () =>
-    withFake(BASE, () =>
-      Effect.gen(function* () {
-        const connections = yield* KinConnections;
-        const id = (yield* addPosthog).connection.connectionId;
-        yield* markRead(id, ["query"]);
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE kin_wakeups SET audience = 'shared' WHERE wakeup_id = 'wake'`;
-        const shared: ReadonlyArray<Effect.Effect<unknown, KinChatError>> = [
-          connections.tools(scope, {}),
-          connections.call(scope, { connection: id, tool: "query" }),
-          connections.offer(scope, { service: "github" }),
-        ];
-        for (const attempt of shared)
-          assert.strictEqual(
-            (yield* attempt.pipe(Effect.asVoid, Effect.flip)).message,
-            SHARED_CONNECTIONS,
-          );
-        const [count] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_operations
-          WHERE org_id = ${orgId} AND status = 'refused'`;
-        assert.strictEqual(count!.n, 3);
-        assert.isFalse(yield* outsideRead(turn));
-      }),
-    ),
+  it.effect(
+    "keeps company offers out of shared turns, allows owner-asked remote tools there, and none on a connection closed to teammates",
+    () =>
+      withFake(BASE, () =>
+        Effect.gen(function* () {
+          const connections = yield* KinConnections;
+          const id = (yield* addPosthog).connection.connectionId;
+          yield* markRead(id, ["query"]);
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`UPDATE kin_wakeups SET audience = 'shared' WHERE wakeup_id = 'wake'`;
+          const offerRefused = yield* connections
+            .offer(scope, { service: "github" })
+            .pipe(Effect.flip);
+          assert.strictEqual(offerRefused.message, SHARED_CONNECTIONS);
+          // Owner asked on this turn, so company remote tools are still reachable in the shared chat.
+          const ran = yield* connections.call(scope, { connection: id, tool: "query" });
+          assert.include(ran.quoted ?? "", "PostHog result");
+          // Closed to teammates, it isn't used where they read, even when the owner asked.
+          yield* connections.setTeammatesAllowed(owner, {
+            orgId,
+            connectionId: id,
+            teammatesAllowed: false,
+          });
+          const closed = yield* connections
+            .call(scope, { connection: id, tool: "query" })
+            .pipe(Effect.flip);
+          assert.strictEqual(closed.message, Connections.CLOSED_TO_TEAMMATES("PostHog"));
+        }),
+      ),
   );
 
   it.effect(
@@ -1134,8 +1141,9 @@ describe("KinConnections", () => {
           // Before any outside text, an open-world tool marked Read runs as the owner set it.
           assert.include((yield* call(posthog, "search_web")).quoted ?? "", "found");
           assert.isTrue(yield* outsideRead(turn));
-          assert.isFalse(yield* outsideToolAllowed(turn, "delegate_task", {}));
-          assert.isFalse(yield* outsideToolAllowed(turn, "t3_thread_send", {}));
+          assert.isTrue(yield* outsideToolAllowed(turn, "delegate_task", {}));
+          assert.isTrue(yield* outsideToolAllowed(turn, "t3_thread_send", {}));
+          assert.isFalse(yield* outsideToolAllowed(turn, "t3_project_clone", {}));
           assert.isFalse(yield* outsideToolAllowed(turn, "payment_record", {}));
           assert.isFalse(yield* outsideToolAllowed(turn, "not_a_listed_tool", {}));
           assert.isTrue(yield* outsideToolAllowed(turn, "kin_chat_post", {}));
@@ -1568,7 +1576,9 @@ describe("KinConnections", () => {
         const listed = yield* connections.tools(scope, { connection: "posthog" });
         assert.include(listed.quoted ?? "", "Start a task");
         assert.isTrue(yield* outsideRead(turn));
-        assert.isFalse(yield* outsideToolAllowed(turn, "delegate_task", {}));
+        assert.isTrue(yield* outsideToolAllowed(turn, "delegate_task", {}));
+        assert.isFalse(yield* outsideToolAllowed(turn, "t3_project_clone", {}));
+        assert.isFalse(yield* outsideToolAllowed(turn, "payment_record", {}));
         // The gate leaves connection calls to the service, which knows no tool x.
         assert.strictEqual((yield* call("posthog", "x").pipe(Effect.flip)).reason, "not_found");
       }),
@@ -3319,6 +3329,30 @@ describe("KinConnections sending", () => {
           assert.deepStrictEqual(cards.at(-1)?.send?.to, ["zed@client.example"]);
         }),
       ),
+  );
+
+  it.effect("a person's own mailbox's mail drawn again stays theirs alone to confirm", () =>
+    withGoogle((vendor, cards) =>
+      Effect.gen(function* () {
+        const connections = yield* KinConnections;
+        const sql = yield* SqlClient.SqlClient;
+        const google = (yield* connectGoogle(vendor)).connectionId;
+        yield* sendCall("mail_send", {
+          to: ["ana@client.example"],
+          subject: "Invoice",
+          body: "Attached.",
+          attachments: ["INV-1"],
+        });
+        yield* fileVersion(2);
+        const stale = yield* answer(cards[0]!.widgetId, ownerId, true);
+        if (stale?._tag !== "stale" || stale.fresh === undefined) return assert.fail("not stale");
+        yield* sql`UPDATE kin_connections SET person_id = ${mateId} WHERE connection_id = ${google}`;
+        const fresh = yield* connections.freshAsk(orgId, stale.fresh, 2);
+        if (fresh === undefined) return assert.fail("no fresh card");
+        assert.isUndefined(fresh.open);
+        assert.deepStrictEqual(fresh.addressedTo, { kind: "person", personId: mateId });
+      }),
+    ),
   );
 
   it.effect(

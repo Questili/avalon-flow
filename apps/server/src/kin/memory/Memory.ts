@@ -305,15 +305,15 @@ export class Memory extends Context.Service<
       MemoryFailure
     >;
     /**
-     * A shared turn's folder, `memory-read-<lead>-c<chat>`: the chat's own, made fresh and empty
-     * for each of its turns. A shared turn reads memory only through `reaches`, so it holds none.
-     * No live turn loses it: one agent never runs two turns in one chat (`overlapBlockerSql` in
-     * KinEventQueue), and every turn has a chat to answer, the owner's when no event names one.
+     * A shared turn's folder, `memory-read-<lead>-c<chat>`: holds no memory, keeps agent files
+     * across turns while the chat's readers match (`audienceKey`), and swaps fresh when readers
+     * change or on `reset`; a reset leaves no key for a later turn to match. One agent never runs two turns in one chat (`overlapBlockerSql`).
      */
     readonly chatCheckout: (
       orgId: KinOrgId,
       lead: KinAgentId,
       chat: string,
+      options: { readonly reset: true; readonly outside?: true } | { readonly audienceKey: string },
     ) => Effect.Effect<string, MemoryFailure>;
     /**
      * The writer's integrity check (`git fsck`) and default-branch sync with the remote, off the
@@ -2613,14 +2613,36 @@ const make = Effect.gen(function* () {
         ),
       );
     }),
-    chatCheckout: Effect.fn("Memory.chatCheckout")(function* (orgId, lead, chat) {
-      const folder = `${readDirFor(yield* pathsFor(orgId), { lead })}-c${shortHash(chat, 16)}`;
+    chatCheckout: Effect.fn("Memory.chatCheckout")(function* (orgId, lead, chat, options) {
+      // Outside-content turns hash in their own domain, so no chat id can name their folder.
+      const key = "outside" in options ? `outside\0${chat}` : chat;
+      const folder = `${readDirFor(yield* pathsFor(orgId), { lead })}-c${shortHash(key, 16)}`;
       yield* io(
         orgId,
         "memoryWorkspace",
         fs.makeDirectory(path.dirname(folder), { recursive: true }),
       );
-      yield* swapFolder(orgId, folder, () => Effect.void);
+      // A reset leaves no key, which nothing matches, so the next turn starts fresh too.
+      const audience = "audienceKey" in options ? options.audienceKey : undefined;
+      // Stored beside the working folder (outside the agent's fenced cwd) so a turn cannot alter it.
+      const marker = `${folder}.audience`;
+      const keep =
+        audience !== undefined &&
+        (yield* fs.exists(path.join(folder, ".git")).pipe(Effect.orElseSucceed(() => false))) &&
+        (yield* fs.readFileString(marker).pipe(
+          Effect.map((stored) => stored === audience),
+          Effect.orElseSucceed(() => false),
+        ));
+      if (!keep) {
+        yield* swapFolder(orgId, folder, () => Effect.void);
+        yield* io(
+          orgId,
+          "memoryWorkspace",
+          audience === undefined
+            ? fs.remove(marker, { force: true })
+            : fs.writeFileString(marker, audience),
+        );
+      }
       return folder;
     }),
     syncCheckout: Effect.fn("Memory.awaitSync")(function* (orgId) {

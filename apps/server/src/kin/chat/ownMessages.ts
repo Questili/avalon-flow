@@ -166,8 +166,6 @@ export const OWN_MESSAGE_REFUSALS = {
   moreThanWords: "That message carries more than words. Say what changed in a new message.",
   openQuestion:
     "It asks a question that is still open: withdraw it, or say what changed in a new message.",
-  outside:
-    "You read text from outside in this turn, so your earlier message stays as it is. Say what changed in a new message, with where you read it.",
 } as const;
 
 type Stored = {
