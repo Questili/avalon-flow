@@ -4,6 +4,7 @@ import { assert, it } from "@effect/vitest";
 import {
   IsoDateTime,
   KinAgentId,
+  KinEventId,
   type KinOrgId,
   KinWakeupId,
   MessageId,
@@ -1082,10 +1083,9 @@ it.effect(
               yield* waitSql!`INSERT INTO orchestration_v2_projection_subagents (subagent_id, thread_id,
                   run_id, parent_node_id, provider, child_thread_id, origin, status, updated_at, payload_json)
                 VALUES (${waitTaskId}, ${waitLeadThread!}, ${waitRunId!}, 'node', 'claudeAgent',
-                  ${waitChild}, 'app_owned', 'completed', ${at}, '{}')`.pipe(Effect.orDie);
+                  ${waitChild}, 'app_owned', 'completed', ${at}, '{}')`;
               yield* markOutside(taskOutsideTurn(waitTurn!, waitChild), "web:vendors.example").pipe(
                 Effect.provideService(SqlClient.SqlClient, waitSql!),
-                Effect.orDie,
               );
               return {
                 taskId: waitTaskId,
@@ -1107,7 +1107,7 @@ it.effect(
                 pendingApproval: null,
                 waitTimedOut: false,
               };
-            }),
+            }).pipe(Effect.orDie),
         }),
       });
       waitSql = env1.sql;
@@ -1253,7 +1253,7 @@ it.effect(
       const finishedEvent: KinEvent = {
         _tag: "task.finished",
         orgId: env.orgId,
-        eventId: "ev-task-finished-wc",
+        eventId: KinEventId.make("ev-task-finished-wc"),
         agentId: env.agentId,
         receivedAt: DateTime.makeUnsafe(at),
         dedupeKey: "msg-task-finished-wc",
