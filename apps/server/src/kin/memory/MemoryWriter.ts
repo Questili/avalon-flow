@@ -63,7 +63,7 @@ import { QUOTE_MISSING, quoteRefusal } from "./keeping.ts";
 import { kinShapeFailure } from "./lint.ts";
 import { KinSecretScan, KinSecretScanError } from "./secretScan.ts";
 import { deletedQuotes } from "./quoteAccess.ts";
-import { retireLabels } from "./sensitivity.ts";
+import { recordOutsideLabels as persistOutsideLabels, retireLabels } from "./sensitivity.ts";
 import * as MemoryLander from "./MemoryLander.ts";
 import { MemoryPullRequests } from "./MemoryPullRequests.ts";
 import { asPersonWaits } from "../triggers/deferralGithub.ts";
@@ -198,6 +198,11 @@ export interface MemoryChange {
    * who first said it. `share` is the owner letting the team know it; nothing else unmarks one.
    */
   readonly label?: "keep" | "share";
+  /**
+   * Stamp from an outside read during this turn (`string`), `null` to clear a prior outside label
+   * on a person-typed clean edit, or `undefined` to leave any existing/superseded label alone.
+   */
+  readonly outsideSource?: string | null;
 }
 type Failure =
   | PersistenceSqlError
@@ -371,6 +376,19 @@ const make = Effect.gen(function* () {
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.provideService(KinRefreshObserver, refresh),
       Effect.mapError(toPersistenceSqlError("MemoryWriter.endSharing")),
+    );
+  const recordOutsideLabels = (
+    orgId: KinOrgId,
+    items: ReadonlyArray<{
+      readonly itemId: string;
+      readonly outsideSource: string | null | undefined;
+      readonly supersedes?: string;
+    }>,
+  ) =>
+    persistOutsideLabels(orgId, items).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.provideService(KinRefreshObserver, refresh),
+      Effect.mapError(toPersistenceSqlError("MemoryWriter.recordOutsideLabels")),
     );
   // The default-branch head `reconcileSharing` last swept, so an unchanged branch costs one read.
   const reconciledHeads = new Map<KinOrgId, string>();
@@ -1413,6 +1431,27 @@ const make = Effect.gen(function* () {
               }
               yield* git(orgId, writer, ["update-ref", `refs/heads/${branch}`, commit, recorded]);
               yield* memory.record(orgId, branch, recorded, commit);
+              if (outcome !== "failed" && state.changes.size > 0) {
+                const labelled: Array<{
+                  readonly itemId: string;
+                  readonly outsideSource: string | null | undefined;
+                  readonly supersedes?: string;
+                }> = [];
+                for (const [path, staged] of state.changes) {
+                  if (!folders.some((folder) => path.startsWith(`${folder}/`))) continue;
+                  const text = state.files.get(path);
+                  if (text === undefined) continue;
+                  const { frontMatter } = yield* parseFrontMatter(orgId, path, text);
+                  labelled.push({
+                    itemId: frontMatter.id,
+                    outsideSource: staged.change.outsideSource,
+                    ...(staged.change.supersedes === undefined
+                      ? {}
+                      : { supersedes: staged.change.supersedes }),
+                  });
+                }
+                if (labelled.length > 0) yield* recordOutsideLabels(orgId, labelled);
+              }
               // Arms deferrals from the commit now, not at the next wake-up; shadow commits too.
               yield* memory.rebuildCache(orgId).pipe(
                 Effect.catch((error) =>
