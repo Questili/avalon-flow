@@ -321,7 +321,6 @@ function AddOwn(props: { readonly target: KinConnectionsTarget }) {
                       accessibilityLabel={KIN_CONNECTIONS_COPY.nameLabel}
                       value={shown.label}
                       editable={!busy}
-                      maxLength={80}
                       autoCorrect={false}
                       placeholder={KIN_CONNECTIONS_COPY.namePlaceholder}
                       placeholderTextColorClassName="accent-placeholder"

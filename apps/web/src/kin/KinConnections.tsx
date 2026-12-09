@@ -810,7 +810,6 @@ export function AddDialog(props: {
                   <Input
                     id={ids.name}
                     value={draft.label}
-                    maxLength={80}
                     placeholder={COPY.namePlaceholder}
                     autoComplete="off"
                     onChange={(event) => setDraft({ ...draft, label: event.target.value })}
