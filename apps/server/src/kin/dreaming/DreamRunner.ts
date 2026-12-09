@@ -1,5 +1,5 @@
 import { agentWorkLimits } from "../agentWorkLimits.ts";
-import { readContainedFile } from "../containedFile.ts";
+import { readContained } from "../containedFile.ts";
 import { capText } from "../text.ts";
 import {
   KinOrgId,
@@ -357,6 +357,10 @@ const make = Effect.gen(function* () {
   });
 
   const readCheckout = Effect.fn("DreamRunner.readCheckout")(function* (root: string) {
+    // Walked from the server's own folder above `dreams`, never following a link on the way.
+    const allowedRoots = [
+      { kind: "agent" as const, path: root, trustedParent: path.dirname(path.dirname(root)) },
+    ];
     const tree = new Map<string, string>();
     const special: Array<string> = [];
     for (const relative of (yield* fs.readDirectory(root, { recursive: true })).toSorted()) {
@@ -370,9 +374,7 @@ const make = Effect.gen(function* () {
         special.push(normalized);
         continue;
       }
-      const read = yield* Effect.promise(() =>
-        readContainedFile(fullPath, { allowedRoots: [{ kind: "agent", path: root }] }),
-      );
+      const read = yield* readContained(fullPath, { allowedRoots });
       if (read._tag === "refused") {
         special.push(normalized);
         continue;
@@ -380,9 +382,7 @@ const make = Effect.gen(function* () {
       tree.set(normalized, Buffer.from(read.bytes).toString("utf8"));
     }
     const dreamPath = path.join(root, scratch, "dream.json");
-    const dreamRead = yield* Effect.promise(() =>
-      readContainedFile(dreamPath, { allowedRoots: [{ kind: "agent", path: root }] }),
-    );
+    const dreamRead = yield* readContained(dreamPath, { allowedRoots });
     let dreamJson: string | undefined;
     if (dreamRead._tag === "ok") {
       dreamJson = Buffer.from(dreamRead.bytes).toString("utf8");
