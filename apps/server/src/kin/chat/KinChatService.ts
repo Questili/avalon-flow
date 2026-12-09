@@ -174,6 +174,7 @@ import { queueForMessage, showQueuedLine } from "../lead/queueForMessage.ts";
 import {
   actorCanSeeChat,
   personCanReadChat,
+  repliesForViewer,
   taskChatRoleFor,
   visibleTaskChatsForPerson,
 } from "./memberAccess.ts";
@@ -1239,6 +1240,11 @@ const make = Effect.gen(function* () {
   ) =>
     docsForViewer(orgId, viewer, page).pipe(
       Effect.flatMap((next) => cardsForViewer(orgId, viewer, next)),
+      Effect.flatMap((next) =>
+        repliesForViewer(orgId, viewer, next.messages).pipe(
+          Effect.map((messages) => ({ ...next, messages })),
+        ),
+      ),
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.mapError(toPersistenceSqlError("KinChatService.privateDocs")),
     );
@@ -4910,16 +4916,20 @@ const make = Effect.gen(function* () {
           const member = yield* memberFor(identity, input.chatId);
           viewerMemberId = member.memberId;
         }
+        const viewer = yield* docViewer(identity);
         const stored = yield* repo.history({
           ...input,
           orgId: identity.orgId,
           ...(viewerMemberId === undefined ? {} : { viewerMemberId }),
           ...(viewerPerson === undefined ? {} : { viewerPerson }),
           ...(messageIds === undefined ? {} : { messageIds }),
+          ...("sharedTurn" in viewer && viewer.sharedTurn
+            ? { fromHistoryFloor: true as const }
+            : {}),
         });
         const page = {
           ...stored,
-          ...(yield* redactForViewer(identity.orgId, yield* docViewer(identity), stored)),
+          ...(yield* redactForViewer(identity.orgId, viewer, stored)),
         };
         return {
           ...page,

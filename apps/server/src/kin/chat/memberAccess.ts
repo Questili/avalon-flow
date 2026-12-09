@@ -5,6 +5,7 @@ import {
   KinOrgId,
   KinPersonId,
   type KinChatMember,
+  type KinMessage,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -16,6 +17,7 @@ import { ownerLevel } from "../people/KinAccess.ts";
 import { canHearRecord, personSeesRecord } from "../work/recordSight.ts";
 import { teamVisible } from "../work/teamView.ts";
 import type { AgentIdentity, PersonIdentity } from "./KinIdentity.ts";
+import { historyFloor, readableBy, readableFrom, taskViewerFloor } from "./sharing.ts";
 
 /**
  * Who an agent acts for: its turn's people, from the server's own record of the turn; a turn of
@@ -240,4 +242,88 @@ export const teammatesIn = Effect.fn("KinChatMembers.teammatesIn")(function* (
     if (!(yield* ownerLevel(orgId, person))) out.push(person);
   }
   return out;
+});
+
+/**
+ * Drops `replyTo` references whose quoted target sits outside the viewer's canonical chat sight
+ * or below their floor, while keeping the reply itself visible.
+ */
+export const repliesForViewer = Effect.fn("KinChatMembers.repliesForViewer")(function* (
+  orgId: KinOrgId,
+  viewer: { readonly personId: KinPersonId } | { readonly sharedTurn: boolean },
+  messages: ReadonlyArray<KinMessage>,
+) {
+  if ("sharedTurn" in viewer && !viewer.sharedTurn) return messages;
+  const targetIds = [
+    ...new Set(messages.flatMap((message) => (message.replyTo === null ? [] : [message.replyTo]))),
+  ];
+  if (targetIds.length === 0) return messages;
+  const sql = yield* SqlClient.SqlClient;
+  const allowed = new Set<string>();
+  if ("personId" in viewer) {
+    const targets = yield* sql<{
+      messageId: string;
+      chatId: KinChatId;
+      taskRecordId: string | null;
+    }>`SELECT m.message_id AS "messageId", m.chat_id AS "chatId",
+        c.task_record_id AS "taskRecordId"
+      FROM kin_messages m
+      JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
+      WHERE m.org_id = ${orgId} AND m.message_id IN ${sql.in(targetIds)}`.pipe(
+      Effect.mapError(toPersistenceSqlError("KinChatMembers.repliesForViewer")),
+    );
+    const byChat = new Map<KinChatId, { taskRecordId: string | null; messageIds: Array<string> }>();
+    for (const target of targets) {
+      const entry = byChat.get(target.chatId) ?? {
+        taskRecordId: target.taskRecordId,
+        messageIds: [],
+      };
+      entry.messageIds.push(target.messageId);
+      byChat.set(target.chatId, entry);
+    }
+    for (const [chatId, { taskRecordId, messageIds }] of byChat) {
+      const member = yield* readableMemberForPerson(orgId, viewer.personId, chatId);
+      let predicate;
+      if (Option.isSome(member)) {
+        predicate = readableBy(sql, orgId, member.value.memberId);
+      } else if (
+        taskRecordId !== null &&
+        (yield* actorCanSeeChat(
+          { _tag: "person", orgId, personId: viewer.personId },
+          { chatId, taskRecordId },
+        ))
+      ) {
+        predicate = readableFrom(sql, orgId, taskViewerFloor(sql, orgId, chatId, viewer.personId));
+      } else {
+        continue;
+      }
+      const readable = yield* sql<{
+        messageId: string;
+      }>`SELECT kin_messages.message_id AS "messageId"
+        FROM kin_messages
+        WHERE kin_messages.org_id = ${orgId} AND kin_messages.chat_id = ${chatId}
+          AND kin_messages.message_id IN ${sql.in(messageIds)}
+          AND ${predicate}`.pipe(
+        Effect.mapError(toPersistenceSqlError("KinChatMembers.repliesForViewer")),
+      );
+      for (const row of readable) allowed.add(row.messageId);
+    }
+  } else {
+    const readable = yield* sql<{ messageId: string }>`SELECT kin_messages.message_id AS "messageId"
+      FROM kin_messages
+      WHERE kin_messages.org_id = ${orgId}
+        AND kin_messages.message_id IN ${sql.in(targetIds)}
+        AND ${readableFrom(
+          sql,
+          sql`kin_messages.org_id`,
+          historyFloor(sql, sql`kin_messages.org_id`, sql`kin_messages.chat_id`),
+          sql`0`,
+        )}`.pipe(Effect.mapError(toPersistenceSqlError("KinChatMembers.repliesForViewer")));
+    for (const row of readable) allowed.add(row.messageId);
+  }
+  return messages.map((message) =>
+    message.replyTo !== null && !allowed.has(message.replyTo)
+      ? { ...message, replyTo: null }
+      : message,
+  );
 });
