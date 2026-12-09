@@ -18,12 +18,15 @@ const TEMPLATE = `#let data = json("/inputs.json")
         #h(6pt) #text(fill: luma(90))[#post.account]
         #v(4pt)
         #post.caption
+        #if post.photoMissing [ #v(4pt) #text(fill: luma(90), style: "italic")[#data.photoMissing] ]
       ],
     )
   ]
   #v(6pt)
 ]
 `;
+
+const PHOTO_MISSING = "This post has a photo that couldn't be shown here.";
 
 export const previewSheet = (input: {
   readonly title: string;
@@ -33,12 +36,18 @@ export const previewSheet = (input: {
     readonly account: string;
     readonly caption: string;
     readonly image: string | null;
+    readonly photoMissing: boolean;
   }>;
   readonly files: ReadonlyArray<{ readonly name: string; readonly bytes: Uint8Array }>;
   readonly day: string;
 }) => ({
   template: TEMPLATE,
-  data: { title: input.title, client: input.client, posts: input.posts },
+  data: {
+    title: input.title,
+    client: input.client,
+    posts: input.posts,
+    photoMissing: PHOTO_MISSING,
+  },
   files: input.files,
   day: input.day,
 });

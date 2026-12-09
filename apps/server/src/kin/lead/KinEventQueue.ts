@@ -532,7 +532,19 @@ export const tellStaleRoutes = Effect.fn("KinEventQueue.tellStaleRoutes")(functi
         createdAt: DateTime.formatIso(yield* DateTime.now),
         editedAt: null,
       })
-      .pipe(Effect.option);
+      .pipe(
+        // The route is already stale, so no later claim tells them; at least say who wasn't told.
+        Effect.tapError((error) =>
+          Effect.logWarning("Kin couldn't tell a teammate their passed-on request was cancelled", {
+            orgId,
+            agentId,
+            eventId: row.eventId,
+            chatId: where.chatId,
+            reason: error._tag,
+          }),
+        ),
+        Effect.option,
+      );
     if (Option.isSome(notice) && Option.isSome(deps.hub))
       yield* sql.afterCommit(
         deps.hub.value.publish({ type: "message.posted", orgId, message: notice.value }),

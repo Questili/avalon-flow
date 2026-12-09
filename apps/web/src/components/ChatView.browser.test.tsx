@@ -502,15 +502,29 @@ it("a mounted thread view lets go of the thread structures it has replaced", asy
     shown.push(new WeakRef(appAtomRegistry.get(structureAtom)!.projection));
     await open(other.id, "Answer 2 for other.");
   }
+  // Leaving a thread saves its structure to the thread cache, and the save holds it until
+  // IndexedDB commits, which a busy machine can stretch past any short wait. A read queues behind
+  // every earlier write to its store, so once the cache holds the last update no save is pending.
+  const cachedThread = () =>
+    new Promise<unknown>((resolve, reject) => {
+      const opening = indexedDB.open("t3code:connection-runtime");
+      opening.onerror = () => reject(opening.error);
+      opening.onsuccess = () => {
+        const database = opening.result;
+        const read = database
+          .transaction("thread", "readonly")
+          .objectStore("thread")
+          .get(`${ENVIRONMENT_ID}:${updated.id}`);
+        read.onsuccess = () => resolve(read.result);
+        read.onerror = () => reject(read.error);
+        read.transaction!.oncomplete = () => database.close();
+      };
+    });
+  await expect.poll(cachedThread, { timeout: 10_000 }).toContain("Update 5.");
+  await cdp().send("HeapProfiler.collectGarbage");
   // The thread keeps its latest structure, and the timeline may remember the one before it.
-  // Pending work can hold an old structure briefly on a slow machine, so collect until it settles.
-  await vi.waitFor(async () => {
-    await cdp().send("HeapProfiler.collectGarbage");
-    const kept = shown
-      .slice(0, -2)
-      .flatMap((structure, round) => (structure.deref() ? [round] : []));
-    expect(kept).toEqual([]);
-  });
+  const kept = shown.slice(0, -2).flatMap((structure, round) => (structure.deref() ? [round] : []));
+  expect(kept).toEqual([]);
 });
 
 it("/side sends the draft's attachments and context, and keeps them when it does not start", async () => {
