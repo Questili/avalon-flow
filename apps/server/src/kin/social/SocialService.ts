@@ -969,27 +969,57 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
           "That post is already publishing or has been published, so it can't be edited now.",
         );
       const servicePostId = fresh.servicePostId;
+      // An earlier hand-over may have reached the service under no id Kin kept: nothing to cancel by.
+      if (servicePostId === null && fresh.attemptAt !== null)
+        return yield* invalid(
+          `An earlier attempt may have reached ${provider.label}, so it can't be edited here. Check the post there.`,
+        );
+      if (!(yield* canManageDrafts(lead))) return yield* ownDraftChat;
       // (b) Outside any transaction: cancel the provider's copy first so SQLite's writer never waits on the network.
       if (servicePostId !== null) {
         const key = yield* keyOf(group);
-        yield* run(provider.cancel(key, servicePostId)).pipe(
-          Effect.catchIf(
-            (error) => error.kind === "not_found",
-            () => Effect.void,
-          ),
-          Effect.mapError((error) =>
-            error.kind === "unavailable" || error.kind === "rate_limit"
-              ? unavailable(
-                  `Couldn't take the scheduled post back from ${provider.label} just now, so nothing changed. ${error.message}`,
-                )
-              : invalid(error.message),
-          ),
+        const unchanged = (error: SocialProviderError) =>
+          error.kind === "unavailable" || error.kind === "rate_limit"
+            ? unavailable(
+                `Couldn't take the scheduled post back from ${provider.label} just now, so nothing changed. ${error.message}`,
+              )
+            : invalid(error.message);
+        // The service decides: it also accepts a cancel of a post it has started sending, which may
+        // still go out, so only one it still holds, before its time, is taken back.
+        const seen = yield* run(provider.status(key, servicePostId)).pipe(
+          Effect.mapError(unchanged),
         );
+        if (seen.state === "posted")
+          return yield* invalid(
+            `${provider.label} has already published that post, so it wasn't edited.`,
+          );
+        if (seen.state === "failed")
+          return yield* invalid(
+            `${provider.label} says that post failed or went out only in part, so it wasn't edited. Check it there.`,
+          );
+        if (
+          seen.state === "publishing" ||
+          (seen.state === "scheduled" && fresh.atMs <= (yield* Clock.currentTimeMillis))
+        )
+          return yield* invalid(
+            `${provider.label} is publishing that post now, so it wasn't edited.`,
+          );
+        if (seen.state === "scheduled")
+          yield* run(provider.cancel(key, servicePostId)).pipe(
+            Effect.catchIf(
+              (error) => error.kind === "not_found",
+              () => Effect.void,
+            ),
+            Effect.mapError(unchanged),
+          );
       }
+      const takenBack =
+        servicePostId === null
+          ? ""
+          : ` It was taken back from ${provider.label}, so it is not scheduled now: draft it again.`;
       // (c) One short transaction: guarded UPDATE matching the exact cancelled service_post_id plus card refresh.
       const nextState = fresh.cardId === null ? "draft" : "proposed";
       const saved = yield* Effect.gen(function* () {
-        if (!(yield* canManageDrafts(lead))) return yield* ownDraftChat;
         const currentNow = yield* Clock.currentTimeMillis;
         const updated = yield* sql`UPDATE kin_social_posts SET account_id = ${account.accountId},
               caption = ${caption}, media_json = ${mediaJson}, at_ms = ${atMs},
@@ -1012,14 +1042,12 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
         sql.withTransaction,
         Effect.scoped,
         Effect.provide(context),
-        Effect.mapError((error) =>
-          isKinError(error) ? error : unavailable("Avalon Flow couldn't save the draft."),
-        ),
+        Effect.mapError(() => unavailable(`Avalon Flow couldn't save the edit.${takenBack}`)),
       );
       if (!saved)
         return yield* invalid(
           servicePostId !== null
-            ? `The scheduled post was taken back from ${provider.label}, but the edit couldn't be saved. Draft it again.`
+            ? `The scheduled post was taken back from ${provider.label}, but the edit couldn't be saved, so it is not scheduled now. Draft it again.`
             : "That post is already publishing, so it can't be edited now.",
         );
       return {

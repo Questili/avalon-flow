@@ -1233,7 +1233,7 @@ it.effect(
           FROM kin_social_posts WHERE org_id = ${orgId} AND post_id = ${second.postId}`;
         assert.deepStrictEqual(stillSecond, { caption: "Behind the scenes", state: "posted" });
 
-        // Once the service has actually published the post, editing is refused with the service's reason.
+        // Once the service has actually published the post, its own answer refuses the edit.
         yield* at(NOW + 3 * DAY);
         fake.publishDue();
         assert.match(
@@ -1244,7 +1244,7 @@ it.effect(
               at: iso(NOW + 4 * DAY),
             }),
           ),
-          /Published posts cannot be deleted/i,
+          /Zernio has already published that post, so it wasn't edited/,
         );
         const [stillFirst] = yield* sql<{ caption: string; state: string }>`SELECT caption, state
           FROM kin_social_posts WHERE org_id = ${orgId} AND post_id = ${first.postId}`;
@@ -1416,6 +1416,71 @@ it.effect(
   },
 );
 
+it.effect(
+  "an edit never takes back a post the service has started sending, failed, or whose time has come",
+  () => {
+    const { fake, run } = harness();
+    return run(
+      Effect.gen(function* () {
+        yield* setUp;
+        const social = yield* KinSocial;
+        const sql = yield* SqlClient.SqlClient;
+        yield* connectGroup(fake, { kind: "own" }, OWN);
+        const made = (yield* social.draft(scope, {
+          group: "our own",
+          account: "linkedin",
+          caption: "Old words",
+          at: iso(NOW + DAY),
+        })) as { postId: string };
+        yield* social.week(scope, { group: "our own" });
+        const [card] = yield* weekCard;
+        yield* tap(card!, "confirm", card!.card.digest);
+        yield* social.runDue;
+        const row = () =>
+          sql<{ caption: string; state: string; servicePostId: string | null }>`SELECT caption,
+              state, service_post_id AS "servicePostId"
+            FROM kin_social_posts WHERE org_id = ${orgId} AND post_id = ${made.postId}`.pipe(
+            Effect.map((rows) => rows[0]!),
+          );
+        const before = yield* row();
+        const deletes = () => fake.load().calls.filter((call) => call.startsWith("DELETE")).length;
+        const edit = (caption: string) =>
+          failure(social.draft(scope, { postId: made.postId, caption, at: iso(NOW + 2 * DAY) }));
+
+        // Zernio's worker has started it: Zernio would accept a delete yet may still send it, so
+        // Kin asks first and leaves it alone. One post, the old one; the person hears it wasn't edited.
+        fake.startPublishing(before.servicePostId!);
+        assert.match(
+          yield* edit("New words"),
+          /Zernio is publishing that post now, so it wasn't edited/,
+        );
+        assert.strictEqual(deletes(), 0);
+        assert.deepStrictEqual(yield* row(), before);
+        assert.deepStrictEqual(
+          fake.load().posts.map((post) => [post.content, post.status]),
+          [["Old words", "publishing"]],
+        );
+
+        // Failed, or out on only some platforms: not edited either.
+        fake.load().posts[0]!.status = "failed";
+        assert.match(
+          yield* edit("New words"),
+          /failed or went out only in part, so it wasn't edited/,
+        );
+        assert.strictEqual(deletes(), 0);
+
+        // Still scheduled there, but its own time has come here: the service is about to send it.
+        fake.load().posts[0]!.status = "scheduled";
+        yield* sql`UPDATE kin_social_posts SET at_ms = ${NOW - 60_000}
+          WHERE org_id = ${orgId} AND post_id = ${made.postId}`;
+        assert.match(yield* edit("New words"), /publishing that post now, so it wasn't edited/);
+        assert.strictEqual(deletes(), 0);
+        assert.strictEqual((yield* row()).caption, "Old words");
+      }),
+    );
+  },
+);
+
 // The owner approved Meera's post: its turn saves that post, and its card carries it alone.
 it.effect(
   "a scheduled post can be edited until the service refuses, even inside five minutes",
@@ -1459,7 +1524,7 @@ it.effect(
         yield* social.draft(scope, { postId: made.postId, caption: "Edited after poll" });
         assert.lengthOf(fake.load().posts, 0);
 
-        // Once Zernio actually publishes the post, editing is refused with Zernio's own reason.
+        // Once Zernio actually publishes the post, its own answer refuses the edit.
         [card] = yield* weekCard;
         yield* tap(card!, "confirm", card!.card.digest);
         yield* social.runDue;
@@ -1473,7 +1538,7 @@ it.effect(
               at: iso(NOW + 3 * DAY),
             }),
           ),
-          /Published posts cannot be deleted/,
+          /Zernio has already published that post, so it wasn't edited/,
         );
         const [still] = yield* sql<{ caption: string; state: string }>`SELECT caption, state
           FROM kin_social_posts WHERE org_id = ${orgId} AND post_id = ${made.postId}`;
