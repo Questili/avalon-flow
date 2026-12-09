@@ -317,6 +317,7 @@ function KinOutsideAudio(props: {
   const gt = useGT();
   const { open } = props;
   const [playing, setPlaying] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const play =
     open === null
       ? undefined
@@ -370,9 +371,12 @@ function KinOutsideAudio(props: {
                   </Pressable>
                 </View>
                 <AudioFilePreview
-                  key={playing}
+                  key={`${attempt}:${playing}`}
                   uri={playing}
-                  onRetry={() => play?.()}
+                  onRetry={() => {
+                    setAttempt((count) => count + 1);
+                    play?.();
+                  }}
                   failedText={gt`This audio could not be played.`}
                 />
               </SafeAreaView>
