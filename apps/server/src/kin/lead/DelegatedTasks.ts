@@ -5,6 +5,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schedule from "effect/Schedule";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
@@ -126,7 +127,20 @@ export const layer = Layer.effectDiscard(
     yield* threads.streamDomainEvents.pipe(
       Stream.runForEach((event) =>
         event.type === "subagent.updated"
-          ? tasks.observe(event.payload).pipe(Effect.ignoreCause({ log: true }))
+          ? tasks.observe(event.payload).pipe(
+              // Carding and charging are safe to repeat; an end missed here is never sent again.
+              Effect.sandbox,
+              Effect.retry({ schedule: Schedule.exponential("1 second"), times: 2 }),
+              Effect.catch((cause) =>
+                Effect.logWarning("Kin couldn't card or charge a delegated task", {
+                  threadId: event.payload.threadId,
+                  childThreadId: event.payload.childThreadId,
+                  taskId: event.payload.id,
+                  status: event.payload.status,
+                  cause,
+                }),
+              ),
+            )
           : Effect.void,
       ),
       reconnect("delegated task"),
