@@ -1628,11 +1628,13 @@ const containsAny = (hays: Iterable<string>, needles: Iterable<string>) => {
     live = longer;
   }
   const step = (from: number, unit: number) => {
-    for (let node = from; ; node = fail[node]!) {
-      const next = childOf(node, unit);
-      if (next !== -1) return next;
-      if (node === 0) return 0;
+    let node = from;
+    let next = childOf(node, unit);
+    while (next === -1 && node !== 0) {
+      node = fail[node]!;
+      next = childOf(node, unit);
     }
+    return next === -1 ? 0 : next;
   };
   for (let node = 1; node < size; node += 1) {
     if (parent[node] !== 0) fail[node] = step(fail[parent[node]!]!, unitOf[node]!);
