@@ -1,13 +1,11 @@
 # One isolated agent run, spawned by kin-agent.socket as the powerless agent user.
-# Rendered by setup.sh into /etc/systemd/system/. The runner and pinned sandbox-runtime
-# live in the build at ~@KIN_USER@/kin-current/ops/kin/agent (bound read-only at
-# /opt/kin-agent), so updates refresh them without root.
+# Rendered by setup.sh into /etc/systemd/system/. The runner, Node binary, and pinned
+# sandbox-runtime live root-owned at /opt/kin-agent (outside kin's reach), so root never
+# resolves, mounts, or executes any path that kin or kin-agent can write or rename.
 [Unit]
 Description=Avalon Flow fenced agent run (%i)
 Documentation=https://github.com/Questili/avalon-flow/tree/main/ops/kin/host
-# Before a build ships ops/kin/agent/runner.ts, an unexpected connection skips cleanly
-# instead of leaving a failed unit instance behind.
-ConditionPathExists=@KIN_HOME@/kin-current/ops/kin/agent/runner.ts
+ConditionPathExists=/opt/kin-agent/runner.ts
 
 [Service]
 Type=simple
@@ -30,7 +28,6 @@ Environment=KIN_MCP_PORT=@T3CODE_PORT@
 Environment=TMPDIR=/tmp/kin-runner
 Environment=PATH=/usr/bin:/bin
 Environment=KIN_AGENT_ROOT=/var/lib/kin-agent
-Environment=KIN_HOST_HOME=@KIN_HOME@
 
 # Mount and privilege walls enforced by root before the runner starts.
 # ProcSubset=pid and ProtectKernelTunables=yes are omitted because bubblewrap reads
@@ -44,13 +41,10 @@ BindReadOnlyPaths=-/run/systemd/resolve/stub-resolv.conf -/run/systemd/resolve/r
 # Hide Windows drives under /mnt while keeping WSL2's /mnt/wsl/resolv.conf readable.
 TemporaryFileSystem=/mnt:ro
 BindReadOnlyPaths=-/mnt/wsl/resolv.conf
+# Every path below is a real directory inside root-owned 0755 /var/lib/kin-agent,
+# so neither kin nor kin-agent can rename or replace any mount point with a symlink.
 ReadWritePaths=/var/lib/kin-agent/work /var/lib/kin-agent/homes
-ReadOnlyPaths=/var/lib/kin-agent/in
-BindReadOnlyPaths=-@KIN_HOME@/kin-current/ops/kin/agent:/opt/kin-agent
-BindReadOnlyPaths=-@KIN_HOME@/.local/share/mise/installs
-BindReadOnlyPaths=-@KIN_HOME@/.local/share/claude
-BindReadOnlyPaths=-@KIN_TOOLS@
-BindReadOnlyPaths=-@KIN_HOME@/.local/share/fonts
+ReadOnlyPaths=/var/lib/kin-agent/in /var/lib/kin-agent/tools
 PrivateTmp=yes
 PrivateDevices=yes
 PrivateIPC=yes

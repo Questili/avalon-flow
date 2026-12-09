@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Updates the Kin server from source. Run as the kin user on the Kin host:
 #
-#   ~/t3code/ops/kin/host/update.sh <commit>    # the commit the release check passed
-#   ~/t3code/ops/kin/host/update.sh --tip       # origin/main's tip, unchecked
+#   ~/t3code/ops/kin/host/update.sh <commit>      # the commit the release check passed
+#   ~/t3code/ops/kin/host/update.sh --tip         # origin/main's tip, unchecked
+#   ~/t3code/ops/kin/host/update.sh --sync-tools  # refresh /var/lib/kin-agent/tools after CLI upgrades
 #
 # Fetches the release branch into the clone, builds the commit in its own worktree (~/kin-builds/<sha>): install,
 # the server's Kin contract tests, Kin's name on the web app, build, and a check that the web
@@ -27,6 +28,8 @@ BUILDS="$HOME/kin-builds"
 DB="$HOME/.t3/userdata/statev2.sqlite"
 BACKUP_DIR="${KIN_UPDATE_BACKUPS:-$HOME/kin-update-backups}"
 SERVICE_ENV="$HOME/.t3/service.env"
+AGENT_TOOLS_DIR="${KIN_AGENT_TOOLS_DIR:-/var/lib/kin-agent/tools}"
+AGENT_OPT_DIR="${KIN_AGENT_OPT_DIR:-/opt/kin-agent}"
 # Written by backup.sh after each nightly run.
 BACKUP_STATUS="$HOME/.t3/userdata/kin-backup-status.json"
 # Free space kept on each disk beyond what the update writes there.
@@ -357,20 +360,58 @@ install_units() {
     install -m 0755 "$1/ops/kin/host/kin" "$HOME/.local/bin/kin" || return 1
 }
 
-# Installs the pinned sandbox-runtime inside the build's isolated ops/kin/agent package
-# and symlinks the build's mise Node there so kin-agent@.service runs it read-only via
-# /opt/kin-agent. Applies a+rX so kin-agent can read and execute it under strict umasks.
-install_agent_sandbox() {
-  local build="$1" node_version="$2" agent_dir="$1/ops/kin/agent" node_bin node_dir
-  [ -f "$agent_dir/package-lock.json" ] || return 0
-  (cd "$agent_dir" && mise exec "node@$node_version" -- npm ci --ignore-scripts --omit=dev --no-audit --no-fund) || return 1
-  node_bin="$(mise exec "node@$node_version" -- sh -c 'command -v node')" || return 1
-  node_bin="$(readlink -f "$node_bin" 2>/dev/null || echo "$node_bin")"
-  [ -x "$node_bin" ] || { say "couldn't locate mise node executable ($node_bin)."; return 1; }
-  ln -sfn "$node_bin" "$agent_dir/node" || return 1
-  chmod -R a+rX "$agent_dir" || return 1
-  node_dir="$(dirname "$(dirname "$node_bin")")"
-  if [ -d "$node_dir" ]; then chmod -R a+rX "$node_dir" 2>/dev/null || true; fi
+# Copies kin's local toolchains (mise installs, Claude CLI, kin-tools, fonts) as kin into
+# /var/lib/kin-agent/tools (2750 kin:kin-agent, mounted read-only into kin-agent@.service)
+# so root never resolves or bind-mounts paths under ~kin. Skips cleanly when the fence
+# tools folder does not exist yet.
+sync_agent_tools() {
+  local src rel dst parent stage old
+  [ -d "$AGENT_TOOLS_DIR" ] && [ ! -L "$AGENT_TOOLS_DIR" ] && [ -w "$AGENT_TOOLS_DIR" ] || return 0
+  for pair in \
+    "$HOME/.local/share/mise/installs|mise/installs" \
+    "$HOME/.local/share/claude|claude" \
+    "$HOME/.t3/kin-tools|kin-tools" \
+    "$HOME/.local/share/fonts|fonts"; do
+    src="${pair%%|*}"
+    rel="${pair#*|}"
+    [ -d "$src" ] && [ ! -L "$src" ] || continue
+    dst="$AGENT_TOOLS_DIR/$rel"
+    parent="$(dirname "$dst")"
+    mkdir -p "$parent" || return 1
+    chmod g+rX,o-w "$parent" || return 1
+    stage="$(mktemp -d "$parent/.stage-XXXXXX")" || return 1
+    old="$parent/.old-$(basename "$dst")-$$"
+    if ! cp -RPp "$src/." "$stage/" || ! chmod -R g+rX,o-w "$stage"; then
+      rm -rf "$stage"
+      return 1
+    fi
+    rm -rf "$old"
+    if [ -e "$dst" ]; then
+      if ! mv "$dst" "$old"; then
+        rm -rf "$stage"
+        return 1
+      fi
+    fi
+    if ! mv "$stage" "$dst"; then
+      if [ -e "$old" ]; then mv "$old" "$dst" || true; fi
+      rm -rf "$stage"
+      return 1
+    fi
+    rm -rf "$old"
+  done
+}
+
+# Notifies kin when the root-owned runner copy at /opt/kin-agent lags behind the new build.
+check_opt_runner_drift() {
+  local build="$1" file
+  [ -d "$AGENT_OPT_DIR" ] && [ -f "$build/ops/kin/agent/runner.ts" ] || return 0
+  for file in runner.ts client.ts protocol.ts internetRule.ts providers.ts inside.sh selftest.sh package.json package-lock.json; do
+    [ -f "$build/ops/kin/agent/$file" ] || continue
+    if [ ! -f "$AGENT_OPT_DIR/$file" ] || ! cmp -s "$build/ops/kin/agent/$file" "$AGENT_OPT_DIR/$file"; then
+      say "agent runner files changed ($file); update the root-owned copy with: sudo git -C /root/kin-ops pull --ff-only && sudo /root/kin-ops/ops/kin/host/setup.sh"
+      return 0
+    fi
+  done
 }
 
 # Back to the previous build's env file, units and link after a failure. Returns 1 if any step fails.
@@ -463,6 +504,11 @@ deploy() {
 main() {
   set -euo pipefail
   [ "$(id -un)" = kin ] || { say "run this as kin, not $(id -un)."; exit 1; }
+  if [ "${1:-}" = "--sync-tools" ]; then
+    sync_agent_tools
+    say "synced agent tools to $AGENT_TOOLS_DIR."
+    exit 0
+  fi
   user_bus
 
   # Read only KIN_REPO: sourcing the file would replace this shell's PATH with the unit's.
@@ -528,7 +574,8 @@ main() {
   cd "$BUILD"
   # Unattended, like scripts/setup-worktree.ts: a stale lockfile must fail, not be rewritten.
   mise exec "node@$node_version" -- vp i --frozen-lockfile -- --yes </dev/null
-  install_agent_sandbox "$BUILD" "$node_version"
+  sync_agent_tools
+  check_opt_runner_drift "$BUILD"
   (cd apps/server && mise exec "node@$node_version" -- vp test run kin-contract)
   # Brand the served web app and host diagnostics without moving service or data identities.
   mise exec "node@$node_version" -- node scripts/kin-brand.ts --scope web --scope host --in-place

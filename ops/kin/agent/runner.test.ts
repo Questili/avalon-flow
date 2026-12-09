@@ -15,6 +15,7 @@ import { FrameReader, encodeFrame, type RunRequest } from "./protocol.ts";
 import {
   assertCleanRunnerEnv,
   buildSandboxConfig,
+  defaultAllowedExecutableRoots,
   probeBwrapDisableUserns,
   readPinnedSrtVersion,
   validateRunRequest,
@@ -45,22 +46,33 @@ function cleanEnvForRunner(extra: Record<string, string>): NodeJS.ProcessEnv {
   return { ...env, ...extra };
 }
 
+function makeIsolatedTmpDir(prefix: string): string {
+  const base = NodeFS.existsSync("/tmp") ? "/tmp" : NodeOS.tmpdir();
+  return NodeFS.mkdtempSync(NodePath.join(base, prefix));
+}
+
 function runLocal(
   agentRoot: string,
   request: RunRequest,
   extraRunnerEnv: Record<string, string> = {},
 ): Promise<{ readonly code: number | null; readonly stdout: string; readonly stderr: string }> {
+  const testTmp = makeIsolatedTmpDir("krt-");
   const reqFile = NodePath.join(
     agentRoot,
     `req-${request.run}-${NodeCrypto.randomBytes(6).toString("hex")}.json`,
   );
   NodeFS.writeFileSync(reqFile, JSON.stringify(request), { mode: 0o600 });
-  return new Promise((resolve, reject) => {
+  return new Promise<{
+    readonly code: number | null;
+    readonly stdout: string;
+    readonly stderr: string;
+  }>((resolve, reject) => {
     const child = NodeChildProcess.spawn(
       process.execPath,
       [RUNNER_TS, "--local", "--request-file", reqFile],
       {
         env: cleanEnvForRunner({
+          TMPDIR: testTmp,
           KIN_AGENT_ROOT: agentRoot,
           KIN_HOST_HOME: NodeOS.homedir(),
           ...extraRunnerEnv,
@@ -78,6 +90,8 @@ function runLocal(
     });
     child.once("error", reject);
     child.once("exit", (code) => resolve({ code, stdout, stderr }));
+  }).finally(() => {
+    NodeFS.rmSync(testTmp, { recursive: true, force: true });
   });
 }
 
@@ -136,9 +150,17 @@ describe("ops/kin/agent runner unit guards and protocol", () => {
     expect(valid.thread).toBe("thread-1");
 
     expect(() => validateRunRequest({ ...valid, cwd: "/etc" }, baseOpts)).toThrow(/must sit under/);
+    expect(() =>
+      validateRunRequest({ ...valid, cwd: "/var/lib/kin-agent/work/run-1" }, baseOpts),
+    ).toThrow(/must sit under/);
     expect(() => validateRunRequest({ ...valid, argv: ["/tmp/evil"] }, baseOpts)).toThrow(
       /Executable not allowed/,
     );
+    const prodRoots = defaultAllowedExecutableRoots("/home/kin", false, "/var/lib/kin-agent");
+    expect(prodRoots).toContain("/var/lib/kin-agent/tools/claude");
+    expect(prodRoots).toContain("/var/lib/kin-agent/tools/mise/installs");
+    expect(prodRoots).toContain("/var/lib/kin-agent/tools/kin-tools");
+    expect(prodRoots.some((r) => r.startsWith("/home/kin"))).toBe(false);
     expect(() => validateRunRequest({ ...valid, thread: "../escape" }, baseOpts)).toThrow(
       /Invalid thread id/,
     );
@@ -269,6 +291,53 @@ describe("ops/kin/agent runner unit guards and protocol", () => {
       expect(NodeFS.existsSync(reqPath)).toBe(false);
       // OOM marker written when oomKilled: true (M7c).
       expect(NodeFS.readFileSync(oomPath, "utf8").trim()).toBe("1");
+
+      // Invoking client.ts through a symlink with an open stdin must still run and exit cleanly.
+      const linkPath = NodePath.join(dir, "client-link.ts");
+      const req2Path = NodePath.join(dir, "req2.json");
+      NodeFS.symlinkSync(CLIENT_TS, linkPath);
+      NodeFS.writeFileSync(req2Path, JSON.stringify(req), { mode: 0o600 });
+      const openStdinServer = NodeNet.createServer((conn) => {
+        const r = new FrameReader();
+        conn.on("data", (chunk: Buffer) => {
+          r.push(chunk, (frame) => {
+            if ((frame as Record<string, unknown>).type === "request") {
+              conn.write(
+                encodeFrame({
+                  type: "stdout",
+                  data: Buffer.from("symlink-ok\n").toString("base64"),
+                }),
+              );
+              conn.write(encodeFrame({ type: "exit", code: 0, signal: null, oomKilled: false }));
+              conn.end();
+            }
+          });
+        });
+      });
+      const sock2Path = NodePath.join(dir, "runner2.sock");
+      try {
+        await new Promise<void>((resolve) => openStdinServer.listen(sock2Path, resolve));
+        const res2 = await new Promise<{ code: number | null; stdout: string }>(
+          (resolve, reject) => {
+            const child = NodeChildProcess.spawn(
+              process.execPath,
+              [linkPath, "--request-file", req2Path, "--socket", sock2Path],
+              { stdio: ["pipe", "pipe", "pipe"] },
+            );
+            let stdout = "";
+            child.stdout.on("data", (d: Buffer) => {
+              stdout += d.toString("utf8");
+            });
+            // Deliberately leave child.stdin open to prove client.ts pauses/unrefs stdin on exit.
+            child.once("error", reject);
+            child.once("exit", (code) => resolve({ code, stdout }));
+          },
+        );
+        expect(res2.code).toBe(0);
+        expect(res2.stdout).toBe("symlink-ok\n");
+      } finally {
+        openStdinServer.close();
+      }
     } finally {
       server.close();
       NodeFS.rmSync(dir, { recursive: true, force: true });
@@ -278,7 +347,8 @@ describe("ops/kin/agent runner unit guards and protocol", () => {
 
 describe.skipIf(!canRunLinuxBwrap)("ops/kin/agent real-process --local sandbox tests", () => {
   it("generates expected bwrap flags including --unshare-net and --disable-userns (T-N14)", async () => {
-    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-argv-snap-"));
+    const dir = makeIsolatedTmpDir("krt-argv-");
+    const testTmp = makeIsolatedTmpDir("krt-tmp-");
     const work = NodePath.join(dir, "work", "t1");
     const home = NodePath.join(dir, "homes", "r1");
     NodeFS.mkdirSync(work, { recursive: true });
@@ -294,8 +364,10 @@ describe.skipIf(!canRunLinuxBwrap)("ops/kin/agent real-process --local sandbox t
       mcpPort: 0,
       internet: { mode: "none", trusted: [] },
       provider: "none",
+      runTmpDir: testTmp,
     });
     const savedTmp = process.env.TMPDIR;
+    process.env.TMPDIR = testTmp;
     const savedProxy = new Map<string, string | undefined>();
     for (const k of [
       "HTTP_PROXY",
@@ -321,10 +393,12 @@ describe.skipIf(!canRunLinuxBwrap)("ops/kin/agent real-process --local sandbox t
     } finally {
       await SandboxManager.reset();
       if (savedTmp !== undefined) process.env.TMPDIR = savedTmp;
+      else delete process.env.TMPDIR;
       for (const [k, v] of savedProxy) {
         if (v !== undefined) process.env[k] = v;
       }
       NodeFS.rmSync(dir, { recursive: true, force: true });
+      NodeFS.rmSync(testTmp, { recursive: true, force: true });
     }
   });
 
@@ -643,7 +717,8 @@ describe.skipIf(!canRunLinuxBwrap)("ops/kin/agent real-process --local sandbox t
   });
 
   it("cleans up a daemonized child process when the runner is terminated (T-N12)", async () => {
-    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-local-daemon-"));
+    const root = makeIsolatedTmpDir("krt-daemon-");
+    const testTmp = makeIsolatedTmpDir("krt-dtmp-");
     const workDir = NodePath.join(root, "work", "daemon-thread");
     NodeFS.mkdirSync(workDir, { recursive: true, mode: 0o700 });
 
@@ -672,6 +747,7 @@ describe.skipIf(!canRunLinuxBwrap)("ops/kin/agent real-process --local sandbox t
         [RUNNER_TS, "--local", "--request-file", reqFile],
         {
           env: cleanEnvForRunner({
+            TMPDIR: testTmp,
             KIN_AGENT_ROOT: root,
             KIN_HOST_HOME: NodeOS.homedir(),
           }),
@@ -709,10 +785,12 @@ describe.skipIf(!canRunLinuxBwrap)("ops/kin/agent real-process --local sandbox t
       expect(survivors).toBe(0);
     } finally {
       NodeFS.rmSync(root, { recursive: true, force: true });
+      NodeFS.rmSync(testTmp, { recursive: true, force: true });
     }
   });
 
   it("passes client.ts --selftest --local end-to-end", async () => {
+    const testTmp = makeIsolatedTmpDir("krt-st-");
     const canaryDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-selftest-canary-"));
     const canary = NodePath.join(canaryDir, "secret.txt");
     NodeFS.writeFileSync(canary, "secret-canary\n", { mode: 0o600 });
@@ -732,7 +810,10 @@ describe.skipIf(!canRunLinuxBwrap)("ops/kin/agent real-process --local sandbox t
               "--online-url",
               "https://example.com/",
             ],
-            { stdio: ["ignore", "pipe", "pipe"] },
+            {
+              env: cleanEnvForRunner({ TMPDIR: testTmp }),
+              stdio: ["ignore", "pipe", "pipe"],
+            },
           );
           let stdout = "";
           let stderr = "";
@@ -754,6 +835,7 @@ describe.skipIf(!canRunLinuxBwrap)("ops/kin/agent real-process --local sandbox t
       expect(result.stdout).toContain("PASS host_listener_post:");
     } finally {
       NodeFS.rmSync(canaryDir, { recursive: true, force: true });
+      NodeFS.rmSync(testTmp, { recursive: true, force: true });
     }
   });
 });

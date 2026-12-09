@@ -72,9 +72,28 @@ function runOverSocket(
     let exitCode = 1;
     let oomKilled = false;
 
-    const cleanupSignals = () => {
+    const onStdinData = (chunk: Buffer) => {
+      if (!socket.destroyed) {
+        socket.write(encodeFrame({ type: "stdin", data: chunk.toString("base64") }));
+      }
+    };
+    const onStdinEnd = () => {
+      if (!socket.destroyed) {
+        socket.write(encodeFrame({ type: "stdin_eof" }));
+      }
+    };
+
+    const cleanupResources = () => {
       process.removeListener("SIGTERM", onTerm);
       process.removeListener("SIGINT", onInt);
+      if (options.forwardStdin) {
+        process.stdin.removeListener("data", onStdinData);
+        process.stdin.removeListener("end", onStdinEnd);
+        process.stdin.pause();
+        if (typeof (process.stdin as { unref?: () => void }).unref === "function") {
+          (process.stdin as { unref: () => void }).unref();
+        }
+      }
     };
 
     const onTerm = () => {
@@ -89,7 +108,7 @@ function runOverSocket(
     process.on("SIGINT", onInt);
 
     socket.once("error", (err) => {
-      cleanupSignals();
+      cleanupResources();
       if (!done) {
         done = true;
         reject(err);
@@ -99,16 +118,8 @@ function runOverSocket(
     socket.once("connect", () => {
       socket.write(encodeFrame(request));
       if (options.forwardStdin) {
-        process.stdin.on("data", (chunk: Buffer) => {
-          if (!socket.destroyed) {
-            socket.write(encodeFrame({ type: "stdin", data: chunk.toString("base64") }));
-          }
-        });
-        process.stdin.once("end", () => {
-          if (!socket.destroyed) {
-            socket.write(encodeFrame({ type: "stdin_eof" }));
-          }
-        });
+        process.stdin.on("data", onStdinData);
+        process.stdin.once("end", onStdinEnd);
         process.stdin.resume();
       }
     });
@@ -136,7 +147,7 @@ function runOverSocket(
             else if (msg.signal === "SIGTERM") exitCode = 143;
             else exitCode = 1;
             done = true;
-            cleanupSignals();
+            cleanupResources();
             socket.end();
             resolve({ code: exitCode, oomKilled });
           } else if (msg.type === "error" && typeof msg.message === "string") {
@@ -145,13 +156,13 @@ function runOverSocket(
             else process.stderr.write(buf);
             exitCode = 1;
             done = true;
-            cleanupSignals();
+            cleanupResources();
             socket.end();
             resolve({ code: 1, oomKilled: false });
           }
         });
       } catch (err) {
-        cleanupSignals();
+        cleanupResources();
         if (!done) {
           done = true;
           reject(err);
@@ -160,7 +171,7 @@ function runOverSocket(
     });
 
     socket.once("close", () => {
-      cleanupSignals();
+      cleanupResources();
       if (!done) {
         done = true;
         resolve({ code: exitCode, oomKilled });
@@ -424,7 +435,19 @@ async function main(): Promise<void> {
   process.exitCode = code;
 }
 
-if (process.argv[1] && NodeURL.pathToFileURL(process.argv[1]).href === import.meta.url) {
+function isMainModule(): boolean {
+  if (!process.argv[1]) return false;
+  try {
+    return (
+      NodeFS.realpathSync(process.argv[1]) ===
+      NodeFS.realpathSync(NodeURL.fileURLToPath(import.meta.url))
+    );
+  } catch {
+    return NodeURL.pathToFileURL(process.argv[1]).href === import.meta.url;
+  }
+}
+
+if (isMainModule()) {
   main().catch((err) => {
     process.stderr.write(
       `kin-agent client error: ${err instanceof Error ? err.message : String(err)}\n`,

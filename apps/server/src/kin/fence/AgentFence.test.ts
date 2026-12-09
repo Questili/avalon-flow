@@ -16,9 +16,12 @@ import * as ProcessRunner from "../../processRunner.ts";
 import {
   AgentFence,
   AgentFenceUnavailableError,
+  EXPECTED_FENCE_VERSION,
   make as makeAgentFence,
+  parseFenceMcpPort,
   parseFenceVersion,
   parseProbeLines,
+  selectFencedEnv,
 } from "./AgentFence.ts";
 
 function makeTempFixture(withRunnerFiles: boolean) {
@@ -47,6 +50,7 @@ function makeTempFixture(withRunnerFiles: boolean) {
 function makeLayer(options: {
   readonly fixture: ReturnType<typeof makeTempFixture>;
   readonly platform: NodeJS.Platform;
+  readonly port?: number;
   readonly env?: NodeJS.ProcessEnv;
   readonly runnerOutput?: {
     readonly code: number;
@@ -54,10 +58,15 @@ function makeLayer(options: {
     readonly stderr: string;
   };
 }) {
-  const configLayer = ServerConfig.ServerConfig.layerTest(
-    options.fixture.dir,
-    options.fixture.stateDir,
-  ).pipe(Layer.provide(NodeServices.layer));
+  const configLayer = Layer.effect(
+    ServerConfig.ServerConfig,
+    Effect.map(ServerConfig.ServerConfig, (c) => ({ ...c, port: options.port ?? 3773 })),
+  ).pipe(
+    Layer.provide(
+      ServerConfig.ServerConfig.layerTest(options.fixture.dir, options.fixture.stateDir),
+    ),
+    Layer.provide(NodeServices.layer),
+  );
   const base = Layer.mergeAll(
     NodeServices.layer,
     configLayer,
@@ -96,10 +105,13 @@ function makeLayer(options: {
 }
 
 describe("AgentFence", () => {
-  it("parses fence version files and probe output lines", () => {
+  it("parses fence version files, MCP port metadata, and probe output lines", () => {
     expect(parseFenceVersion("FENCE_VERSION=1\n")).toBe(1);
     expect(parseFenceVersion("FENCE_VERSION=0\n")).toBeUndefined();
     expect(parseFenceVersion("garbage")).toBeUndefined();
+    expect(parseFenceMcpPort("FENCE_VERSION=1\nFENCE_MCP_PORT=3773\n")).toBe(3773);
+    expect(parseFenceMcpPort("FENCE_VERSION=1\n")).toBeUndefined();
+    expect(parseFenceMcpPort("FENCE_MCP_PORT=99999\n")).toBeUndefined();
 
     const ok = parseProbeLines(
       "linux-runner",
@@ -125,45 +137,142 @@ describe("AgentFence", () => {
     expect(failed.error).toBe("FAIL proxy_blocked: got 200");
   });
 
-  it.effect("selects linux-runner when /etc/kin-agent/version and socket exist", () =>
-    Effect.gen(function* () {
-      const fixture = makeTempFixture(true);
-      try {
-        NodeFS.writeFileSync(fixture.versionPath, "FENCE_VERSION=1\n");
-        NodeFS.writeFileSync(fixture.socketPath, "");
-        const fence = yield* AgentFence.pipe(
-          Effect.provide(makeLayer({ fixture, platform: "linux" })),
-        );
-        const status = yield* fence.status;
-        expect(status.backend).toBe("linux-runner");
-        expect(status.fenceVersion).toBe(1);
-        expect(status.label).toBe("Agent fence: on (separate user and sandbox)");
+  it.effect(
+    "selects linux-runner, forwards only allowlisted provider env vars, and remaps host tool paths",
+    () =>
+      Effect.gen(function* () {
+        const fixture = makeTempFixture(true);
+        try {
+          NodeFS.writeFileSync(fixture.versionPath, `FENCE_VERSION=${EXPECTED_FENCE_VERSION}\n`);
+          NodeFS.writeFileSync(fixture.socketPath, "");
+          const fence = yield* AgentFence.pipe(
+            Effect.provide(
+              makeLayer({
+                fixture,
+                platform: "linux",
+                env: { PATH: "/usr/bin:/bin", HOME: "/home/kin" },
+              }),
+            ),
+          );
+          const status = yield* fence.status;
+          expect(status.backend).toBe("linux-runner");
+          expect(status.fenceVersion).toBe(EXPECTED_FENCE_VERSION);
+          expect(status.label).toBe("Agent fence: on (separate user and sandbox)");
 
-        const wrapped = yield* fence.wrap({
-          command: "/usr/bin/true",
-          args: ["--flag"],
-          cwd: "/var/lib/kin-agent/work/thread-1",
-          env: { SECRET_API_KEY: "super-secret-value" },
-          fence: { thread: "thread-1", run: "run-1", provider: "none" },
-        });
-        expect(wrapped.command).toBe("/opt/kin-agent/node");
-        expect(wrapped.args).toContain("--request-file");
-        expect(wrapped.args).toContain("--socket");
-        expect(wrapped.args).toContain(fixture.socketPath);
-        // Secrets must never appear in argv (critique M6).
-        expect(wrapped.args.join(" ")).not.toContain("super-secret-value");
+          const serverEnv = {
+            T3CODE_SECRET: "server-secret-must-not-leak",
+            KIN_UPDATES_PRIVATE_KEY: "private-pem-must-not-leak",
+            BITBUCKET_TOKEN: "bb-token-must-not-leak",
+            SECRET_API_KEY: "arbitrary-secret-must-not-leak",
+            LD_PRELOAD: "/tmp/evil.so",
+            HOME: "/home/kin",
+            TZ: "UTC",
+            ANTHROPIC_API_KEY: "anthropic-provider-key",
+            OPENAI_API_KEY: "openai-provider-key",
+          };
 
-        const reqIdx = wrapped.args.indexOf("--request-file");
-        const reqPath = wrapped.args[reqIdx + 1]!;
-        const stat = NodeFS.statSync(reqPath);
-        expect(stat.mode & 0o777).toBe(0o600);
-        const body = JSON.parse(NodeFS.readFileSync(reqPath, "utf8")) as Record<string, unknown>;
-        expect(body.argv).toEqual(["/usr/bin/true", "--flag"]);
-        expect((body.env as Record<string, string>).SECRET_API_KEY).toBe("super-secret-value");
-      } finally {
-        fixture.cleanup();
-      }
-    }),
+          const wrapped = yield* fence.wrap({
+            command: "/home/kin/.local/share/claude/versions/2.1.0",
+            args: ["--flag"],
+            cwd: "/var/lib/kin-agent/work/thread-1",
+            env: serverEnv,
+            fence: { thread: "thread-1", run: "run-1", provider: "claude" },
+          });
+          expect(wrapped.command).toBe("/opt/kin-agent/node");
+          expect(wrapped.args).toContain("--request-file");
+          expect(wrapped.args).toContain("--socket");
+          expect(wrapped.args).toContain(fixture.socketPath);
+          expect(wrapped.args).not.toContain("--local");
+          // Secrets must never appear in argv (critique M6).
+          expect(wrapped.args.join(" ")).not.toContain("anthropic-provider-key");
+          expect(wrapped.args.join(" ")).not.toContain("server-secret-must-not-leak");
+
+          const reqIdx = wrapped.args.indexOf("--request-file");
+          const reqPath = wrapped.args[reqIdx + 1]!;
+          const stat = NodeFS.statSync(reqPath);
+          expect(stat.mode & 0o777).toBe(0o600);
+          const body = JSON.parse(NodeFS.readFileSync(reqPath, "utf8")) as Record<string, unknown>;
+          expect(body.argv).toEqual(["/var/lib/kin-agent/tools/claude/versions/2.1.0", "--flag"]);
+          const reqEnv = body.env as Record<string, string>;
+          expect(reqEnv.TZ).toBe("UTC");
+          expect(reqEnv.ANTHROPIC_API_KEY).toBe("anthropic-provider-key");
+          // Server secrets and other providers' keys must never enter the request.
+          expect(reqEnv.T3CODE_SECRET).toBeUndefined();
+          expect(reqEnv.KIN_UPDATES_PRIVATE_KEY).toBeUndefined();
+          expect(reqEnv.BITBUCKET_TOKEN).toBeUndefined();
+          expect(reqEnv.SECRET_API_KEY).toBeUndefined();
+          expect(reqEnv.OPENAI_API_KEY).toBeUndefined();
+          expect(reqEnv.LD_PRELOAD).toBeUndefined();
+          expect(reqEnv.HOME).toBeUndefined();
+
+          const codexEnv = selectFencedEnv(serverEnv, "codex");
+          expect(codexEnv.OPENAI_API_KEY).toBe("openai-provider-key");
+          expect(codexEnv.ANTHROPIC_API_KEY).toBeUndefined();
+          expect(codexEnv.T3CODE_SECRET).toBeUndefined();
+
+          const noneEnv = selectFencedEnv(serverEnv, "none");
+          expect(noneEnv.TZ).toBe("UTC");
+          expect(noneEnv.ANTHROPIC_API_KEY).toBeUndefined();
+          expect(noneEnv.OPENAI_API_KEY).toBeUndefined();
+          expect(noneEnv.T3CODE_SECRET).toBeUndefined();
+        } finally {
+          fixture.cleanup();
+        }
+      }),
+  );
+
+  it.effect(
+    "refuses to start on Linux without the installed unit, wrong version, or wrong MCP port (never falls back to --local)",
+    () =>
+      Effect.gen(function* () {
+        const fixture = makeTempFixture(true);
+        try {
+          // 1. Missing version file and missing socket: never falls back to local-sandbox on Linux.
+          const missingFence = yield* AgentFence.pipe(
+            Effect.provide(makeLayer({ fixture, platform: "linux" })),
+          );
+          const missingStatus = yield* missingFence.status;
+          expect(missingStatus.backend).toBe("none");
+          expect(missingStatus.reason).toContain("host unit is not installed");
+          const missingErr = yield* Effect.flip(
+            missingFence.wrap({
+              command: "/usr/bin/true",
+              args: [],
+              cwd: "/var/lib/kin-agent/work/t-missing",
+              fence: { thread: "t-missing", run: "r-missing", provider: "none" },
+            }),
+          );
+          expect(missingErr).toBeInstanceOf(AgentFenceUnavailableError);
+          expect(missingErr.backend).toBe("none");
+          expect(missingErr.reason).toContain("setup.sh");
+
+          // 2. Wrong fence version.
+          NodeFS.writeFileSync(fixture.versionPath, "FENCE_VERSION=99\n");
+          NodeFS.writeFileSync(fixture.socketPath, "");
+          const wrongVerStatus = yield* missingFence.status;
+          expect(wrongVerStatus.backend).toBe("none");
+          expect(wrongVerStatus.reason).toContain("version 99");
+          expect(wrongVerStatus.reason).toContain(`version ${EXPECTED_FENCE_VERSION}`);
+
+          // 3. Mismatched MCP port (ServerConfig.layerTest uses port 3773).
+          NodeFS.writeFileSync(
+            fixture.versionPath,
+            `FENCE_VERSION=${EXPECTED_FENCE_VERSION}\nFENCE_MCP_PORT=4999\n`,
+          );
+          const wrongPortStatus = yield* missingFence.status;
+          expect(wrongPortStatus.backend).toBe("none");
+          expect(wrongPortStatus.reason).toContain("port 4999");
+
+          // 4. Missing socket with valid version file.
+          NodeFS.writeFileSync(fixture.versionPath, `FENCE_VERSION=${EXPECTED_FENCE_VERSION}\n`);
+          NodeFS.unlinkSync(fixture.socketPath);
+          const missingSockStatus = yield* missingFence.status;
+          expect(missingSockStatus.backend).toBe("none");
+          expect(missingSockStatus.reason).toContain("runner.sock");
+        } finally {
+          fixture.cleanup();
+        }
+      }),
   );
 
   it.effect(

@@ -11,7 +11,6 @@ import {
   type AgentScopeShape,
 } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { resolveCommandPath } from "@t3tools/shared/shell";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -22,10 +21,78 @@ import * as Schema from "effect/Schema";
 import * as ServerConfig from "../../config.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 
+export const EXPECTED_FENCE_VERSION = 1;
 const FENCE_VERSION_PATH = "/etc/kin-agent/version";
 const FENCE_SOCKET_PATH = "/run/kin-agent/runner.sock";
+const DEFAULT_AGENT_ROOT = "/var/lib/kin-agent";
 const DEFAULT_INTERNET: AgentFenceInternetPolicy = { mode: "full", trusted: [] };
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+
+/**
+ * Single explicit allowlist of environment variables a fenced agent request may carry.
+ * Server secrets (T3CODE_SECRET, KIN_UPDATES_PRIVATE_KEY, memory SSH keys, etc.) and
+ * runner-owned variables (HOME, TMPDIR, PATH, *PROXY*, LD_*) are never forwarded.
+ */
+export const FENCED_ENV_ALLOWLIST = {
+  common: [
+    "TERM",
+    "COLORTERM",
+    "NO_COLOR",
+    "FORCE_COLOR",
+    "TZ",
+    "LC_ALL",
+    "LC_CTYPE",
+    "CI",
+    "T3CODE_AGENT_THREAD",
+    "MCP_CONNECTION_NONBLOCKING",
+    "MAX_MCP_OUTPUT_TOKENS",
+    "MCP_TIMEOUT",
+    "MCP_TOOL_TIMEOUT",
+    "GIT_AUTHOR_NAME",
+    "GIT_AUTHOR_EMAIL",
+    "GIT_COMMITTER_NAME",
+    "GIT_COMMITTER_EMAIL",
+    "NODE_EXTRA_CA_CERTS",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+  ],
+  claude: [
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_BASE_URL",
+    "ANTHROPIC_MODEL",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL",
+    "ANTHROPIC_CUSTOM_HEADERS",
+    "CLAUDE_CONFIG_DIR",
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+    "CLAUDE_CODE_USE_FOUNDRY",
+    "CLAUDE_CODE_TASK_LIST_ID",
+    "CLAUDE_CODE_RESUME_INTERRUPTED_TURN",
+    "CLAUDE_CODE_RESUME_REASON",
+    "CLAUDE_CODE_EFFORT_LEVEL",
+    "CLAUDE_CODE_MAX_OUTPUT_TOKENS",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+    "CLAUDE_CODE_ENABLE_TELEMETRY",
+    "CLAUDE_CODE_DISABLE_TERMINAL_TITLE",
+    "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
+    "ENABLE_TOOL_SEARCH",
+    "MAX_THINKING_TOKENS",
+    "API_TIMEOUT_MS",
+  ],
+  codex: [
+    "OPENAI_API_KEY",
+    "OPENAI_BASE_URL",
+    "OPENAI_ORGANIZATION",
+    "OPENAI_PROJECT",
+    "CODEX_HOME",
+    "CODEX_API_KEY",
+    "CODEX_OSS_BASE_URL",
+  ],
+  none: [],
+} as const;
 
 export class AgentFenceUnavailableError extends Schema.TaggedError<AgentFenceUnavailableError>()(
   "AgentFenceUnavailableError",
@@ -54,6 +121,7 @@ export interface AgentFenceWrapInput {
 
 export interface AgentFenceOptions {
   readonly agentDir?: string | undefined;
+  readonly agentRoot?: string | undefined;
   readonly nodePath?: string | undefined;
   readonly socketPath?: string | undefined;
   readonly versionPath?: string | undefined;
@@ -87,6 +155,13 @@ export function parseFenceVersion(text: string): number | undefined {
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined;
 }
 
+export function parseFenceMcpPort(text: string): number | undefined {
+  const match = /^FENCE_MCP_PORT=(\d+)$/m.exec(text.trim());
+  if (match === null) return undefined;
+  const parsed = Number(match[1]);
+  return Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= 65535 ? parsed : undefined;
+}
+
 export function parseProbeLines(
   backend: AgentFenceBackend,
   exitCode: number,
@@ -112,13 +187,50 @@ export function parseProbeLines(
   return { ok, backend, lines, apparmor, bwrapVersion, error };
 }
 
-function sanitizeEnvMap(env: NodeJS.ProcessEnv | undefined): Record<string, string> {
+export function selectFencedEnv(
+  env: NodeJS.ProcessEnv | undefined,
+  provider: string,
+): Record<string, string> {
   const out: Record<string, string> = {};
   if (!env) return out;
-  for (const [key, value] of Object.entries(env)) {
+  const providerKeys: ReadonlyArray<string> =
+    provider === "claude"
+      ? FENCED_ENV_ALLOWLIST.claude
+      : provider === "codex"
+        ? FENCED_ENV_ALLOWLIST.codex
+        : FENCED_ENV_ALLOWLIST.none;
+  const allowed = new Set<string>([...FENCED_ENV_ALLOWLIST.common, ...providerKeys]);
+  for (const key of allowed) {
+    const value = env[key];
     if (typeof value === "string") out[key] = value;
   }
   return out;
+}
+
+function remapHostToolExecutable(
+  command: string,
+  hostHome: string | undefined,
+  baseDir: string,
+  agentRoot: string,
+): string {
+  const toolsRoot = `${agentRoot.endsWith("/") ? agentRoot.slice(0, -1) : agentRoot}/tools`;
+  const cleanBase = baseDir.endsWith("/") ? baseDir.slice(0, -1) : baseDir;
+  const mappings: Array<readonly [string, string]> = [
+    [`${cleanBase}/kin-tools/`, `${toolsRoot}/kin-tools/`],
+  ];
+  if (hostHome) {
+    const cleanHome = hostHome.endsWith("/") ? hostHome.slice(0, -1) : hostHome;
+    mappings.push(
+      [`${cleanHome}/.local/share/mise/installs/`, `${toolsRoot}/mise/installs/`],
+      [`${cleanHome}/.local/share/claude/`, `${toolsRoot}/claude/`],
+    );
+  }
+  for (const [fromPrefix, toPrefix] of mappings) {
+    if (command.startsWith(fromPrefix)) {
+      return `${toPrefix}${command.slice(fromPrefix.length)}`;
+    }
+  }
+  return command;
 }
 
 export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceOptions = {}) {
@@ -130,6 +242,7 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
   const config = yield* ServerConfig.ServerConfig;
 
   const agentDir = options.agentDir ?? path.resolve(config.cwd, "ops/kin/agent");
+  const agentRoot = options.agentRoot ?? DEFAULT_AGENT_ROOT;
   const nodePath = options.nodePath ?? process.execPath;
   const socketPath = options.socketPath ?? FENCE_SOCKET_PATH;
   const versionPath = options.versionPath ?? FENCE_VERSION_PATH;
@@ -138,13 +251,6 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
   const clientScript = path.join(agentDir, "client.ts");
   const runnerScript = path.join(agentDir, "runner.ts");
   const runtimePkg = path.join(agentDir, "node_modules");
-
-  const resolveOnPath = (binary: string) =>
-    resolveCommandPath(binary, { env: hostEnv }).pipe(
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.provideService(Path.Path, path),
-      Effect.provideService(HostProcess.Platform, platform),
-    );
 
   const exists = (target: string) =>
     fileSystem.exists(target).pipe(Effect.orElseSucceed(() => false));
@@ -162,45 +268,54 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
         return { backend: "none", label: agentFenceLabel("none", reason), reason };
       }
 
+      if (platform === "linux") {
+        if (!(yield* exists(clientScript))) {
+          const reason = "agent fence client files are not installed in this build";
+          return { backend: "none", label: agentFenceLabel("none", reason), reason };
+        }
+        const versionText = yield* fileSystem
+          .readFileString(versionPath)
+          .pipe(Effect.orElseSucceed(() => ""));
+        const fenceVersion = parseFenceVersion(versionText);
+        const fenceMcpPort = parseFenceMcpPort(versionText);
+        const hasSocket = yield* exists(socketPath);
+
+        if (versionText.trim().length === 0 && !hasSocket) {
+          const reason =
+            "the agent fence host unit is not installed on this Linux computer (run sudo /root/kin-ops/ops/kin/host/setup.sh)";
+          return { backend: "none", label: agentFenceLabel("none", reason), reason };
+        }
+        if (fenceVersion === undefined) {
+          const reason =
+            "the agent fence version file (/etc/kin-agent/version) is missing or unreadable (re-run sudo /root/kin-ops/ops/kin/host/setup.sh)";
+          return { backend: "none", label: agentFenceLabel("none", reason), reason };
+        }
+        if (fenceVersion !== EXPECTED_FENCE_VERSION) {
+          const reason = `the installed agent fence is version ${fenceVersion}, but Avalon Flow needs version ${EXPECTED_FENCE_VERSION} (re-run sudo /root/kin-ops/ops/kin/host/setup.sh)`;
+          return { backend: "none", label: agentFenceLabel("none", reason), reason };
+        }
+        if (fenceMcpPort !== undefined && config.port > 0 && fenceMcpPort !== config.port) {
+          const reason = `the agent fence unit is set for port ${fenceMcpPort}, but Avalon Flow is listening on port ${config.port} (re-run sudo /root/kin-ops/ops/kin/host/setup.sh)`;
+          return { backend: "none", label: agentFenceLabel("none", reason), reason };
+        }
+        if (!hasSocket) {
+          const reason =
+            "the agent fence runner socket (/run/kin-agent/runner.sock) is not listening (start kin-agent.socket or re-run sudo /root/kin-ops/ops/kin/host/setup.sh)";
+          return { backend: "none", label: agentFenceLabel("none", reason), reason };
+        }
+        return {
+          backend: "linux-runner",
+          label: agentFenceLabel("linux-runner"),
+          fenceVersion,
+        };
+      }
+
+      // macOS: local-sandbox via Seatbelt (same user, no second account).
       const hasRunner = (yield* exists(runnerScript)) && (yield* exists(clientScript));
       if (!hasRunner) {
         const reason = "agent runner files are not installed in this build";
         return { backend: "none", label: agentFenceLabel("none", reason), reason };
       }
-
-      if (platform === "linux") {
-        const versionText = yield* fileSystem
-          .readFileString(versionPath)
-          .pipe(Effect.orElseSucceed(() => ""));
-        const fenceVersion = parseFenceVersion(versionText);
-        const hasSocket = yield* exists(socketPath);
-        if (fenceVersion !== undefined && hasSocket) {
-          return {
-            backend: "linux-runner",
-            label: agentFenceLabel("linux-runner"),
-            fenceVersion,
-          };
-        }
-
-        const missingTools: string[] = [];
-        for (const bin of ["bwrap", "socat", "rg"] as const) {
-          if ((yield* resolveOnPath(bin)) === null) missingTools.push(bin);
-        }
-        if (missingTools.length > 0) {
-          const reason = `missing ${missingTools.join(", ")}`;
-          return { backend: "none", label: agentFenceLabel("none", reason), reason };
-        }
-        if (!(yield* exists(runtimePkg))) {
-          const reason = "sandbox runtime dependencies are not installed";
-          return { backend: "none", label: agentFenceLabel("none", reason), reason };
-        }
-        return {
-          backend: "local-sandbox",
-          label: agentFenceLabel("local-sandbox"),
-        };
-      }
-
-      // macOS: local-sandbox via Seatbelt (same user, no second account).
       if (!(yield* exists(runtimePkg))) {
         const reason = "sandbox runtime dependencies are not installed";
         return { backend: "none", label: agentFenceLabel("none", reason), reason };
@@ -216,7 +331,10 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
 
   const wrap: AgentFenceShape["wrap"] = Effect.fn("AgentFence.wrap")(function* (input) {
     const current = yield* detectStatus();
-    if (current.backend === "none") {
+    if (
+      current.backend === "none" ||
+      (platform === "linux" && current.backend !== "linux-runner")
+    ) {
       return yield* new AgentFenceUnavailableError({
         backend: "none",
         reason: current.reason ?? "agent fence is unavailable",
@@ -236,15 +354,19 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
     const token = NodeCrypto.randomUUID();
     const requestPath = path.join(runtimeDir, `req-${input.fence.run}-${token}.json`);
     const oomPath = path.join(runtimeDir, `oom-${input.fence.run}-${token}`);
+    const command =
+      current.backend === "linux-runner"
+        ? remapHostToolExecutable(input.command, hostEnv.HOME, config.baseDir, agentRoot)
+        : input.command;
 
     const payload = {
       type: "request",
       kind: "run",
       thread: input.fence.thread,
       run: input.fence.run,
-      argv: [input.command, ...input.args],
+      argv: [command, ...input.args],
       cwd: input.cwd,
-      env: sanitizeEnvMap(input.env),
+      env: selectFencedEnv(input.env, input.fence.provider),
       internet: input.fence.internet ?? DEFAULT_INTERNET,
       provider: input.fence.provider,
     };

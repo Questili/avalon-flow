@@ -206,35 +206,54 @@ export function isAllowedExecutable(
   return false;
 }
 
+export function resolveBwrapBin(localMode: boolean): string {
+  if (!localMode) {
+    const privateBwrap = NodePath.join(AGENT_DIR, "bwrap");
+    if (NodeFS.existsSync(privateBwrap)) return privateBwrap;
+  }
+  return NodeFS.existsSync("/usr/bin/bwrap") ? "/usr/bin/bwrap" : "bwrap";
+}
+
 export function defaultAllowedExecutableRoots(
   hostHome: string,
   localMode: boolean,
+  agentRoot = DEFAULT_AGENT_ROOT,
 ): ReadonlyArray<string> {
-  const roots = [
-    "/usr/bin",
-    "/bin",
-    "/usr/local/bin",
-    NodePath.join(hostHome, ".local", "share", "mise", "installs"),
-    NodePath.join(hostHome, ".local", "share", "claude"),
-    NodePath.join(hostHome, ".t3", "kin-tools"),
-    AGENT_DIR,
-  ];
+  const roots = ["/usr/bin", "/bin", "/usr/local/bin", AGENT_DIR];
   if (localMode) {
-    roots.push(NodePath.dirname(process.execPath));
+    roots.push(
+      NodePath.dirname(process.execPath),
+      NodePath.join(hostHome, ".local", "share", "mise", "installs"),
+      NodePath.join(hostHome, ".local", "share", "claude"),
+      NodePath.join(hostHome, ".t3", "kin-tools"),
+    );
     // macOS Homebrew / system paths when running locally
     if (currentPlatform() === "darwin") {
       roots.push("/opt/homebrew/bin");
     }
+  } else {
+    const toolsRoot = NodePath.join(agentRoot, "tools");
+    roots.push(
+      NodePath.join(toolsRoot, "mise", "installs"),
+      NodePath.join(toolsRoot, "claude"),
+      NodePath.join(toolsRoot, "kin-tools"),
+    );
   }
   return [...new Set(roots)];
 }
 
-export function buildChildToolchainPath(hostHome: string, localMode: boolean): string {
+export function buildChildToolchainPath(
+  hostHome: string,
+  localMode: boolean,
+  agentRoot = DEFAULT_AGENT_ROOT,
+): string {
   const parts: string[] = [];
   if (localMode) {
     parts.push(NodePath.dirname(process.execPath));
   }
-  const miseNodeRoot = NodePath.join(hostHome, ".local", "share", "mise", "installs", "node");
+  const miseNodeRoot = localMode
+    ? NodePath.join(hostHome, ".local", "share", "mise", "installs", "node")
+    : NodePath.join(agentRoot, "tools", "mise", "installs", "node");
   if (NodeFS.existsSync(miseNodeRoot)) {
     try {
       for (const entry of NodeFS.readdirSync(miseNodeRoot)) {
@@ -245,9 +264,15 @@ export function buildChildToolchainPath(hostHome: string, localMode: boolean): s
       // Ignore unreadable mise directory.
     }
   }
-  const claudeBin = NodePath.join(hostHome, ".local", "share", "claude");
-  if (NodeFS.existsSync(claudeBin)) parts.push(claudeBin);
-  const kinTools = NodePath.join(hostHome, ".t3", "kin-tools");
+  const claudeRoot = localMode
+    ? NodePath.join(hostHome, ".local", "share", "claude")
+    : NodePath.join(agentRoot, "tools", "claude");
+  if (NodeFS.existsSync(claudeRoot)) parts.push(claudeRoot);
+  const claudeVersions = NodePath.join(claudeRoot, "versions");
+  if (NodeFS.existsSync(claudeVersions)) parts.push(claudeVersions);
+  const kinTools = localMode
+    ? NodePath.join(hostHome, ".t3", "kin-tools")
+    : NodePath.join(agentRoot, "tools", "kin-tools");
   if (NodeFS.existsSync(kinTools)) parts.push(kinTools);
   if (localMode && currentPlatform() === "darwin" && NodeFS.existsSync("/opt/homebrew/bin")) {
     parts.push("/opt/homebrew/bin");
@@ -370,12 +395,9 @@ export function validateRunRequest(
   const workRoot = NodePath.join(options.agentRoot, "work");
   const normalizedCwd = NodePath.resolve(cwd);
   const threadWork = NodePath.join(workRoot, thread);
-  const runWork = NodePath.join(workRoot, run);
   const underThread =
     normalizedCwd === threadWork || normalizedCwd.startsWith(`${threadWork}${NodePath.sep}`);
-  const underRun =
-    normalizedCwd === runWork || normalizedCwd.startsWith(`${runWork}${NodePath.sep}`);
-  if (!underThread && !underRun) {
+  if (!underThread) {
     throw new Error(`cwd ${normalizedCwd} must sit under ${threadWork}`);
   }
 
@@ -428,6 +450,7 @@ export interface BuildSandboxConfigInput {
   readonly internet: RunRequest["internet"];
   readonly provider: RunRequest["provider"];
   readonly runTmpDir?: string | undefined;
+  readonly bwrapPath?: string | undefined;
   readonly extraAllowRead?: ReadonlyArray<string>;
 }
 
@@ -555,6 +578,10 @@ export function buildSandboxConfig(input: BuildSandboxConfigInput): SandboxRunti
     },
     enableWeakerNestedSandbox: false,
     allowNestedUserNamespaces: false,
+    bwrapPath:
+      isLinux && input.bwrapPath && NodePath.isAbsolute(input.bwrapPath)
+        ? input.bwrapPath
+        : undefined,
     javaAgentJarPath: NodeFS.existsSync(JAVA_AGENT_JAR) ? JAVA_AGENT_JAR : undefined,
   };
 }
@@ -576,10 +603,24 @@ function readOwnCgroupOomKills(): number | undefined {
   }
 }
 
-function createRunnerTmpDir(preferredBase: string): string {
-  NodeFS.mkdirSync(preferredBase, { recursive: true, mode: 0o700 });
-  NodeFS.chmodSync(preferredBase, 0o700);
-  const candidate = NodeFS.mkdtempSync(NodePath.join(preferredBase, "r-"));
+function createRunnerTmpDir(preferredBase: string, avoidHomeAndRoot: boolean): string {
+  const resolved = NodePath.resolve(preferredBase);
+  const collidesWithDeny =
+    avoidHomeAndRoot &&
+    (resolved === "/home" ||
+      resolved.startsWith("/home/") ||
+      resolved === "/root" ||
+      resolved.startsWith("/root/") ||
+      resolved === "/run" ||
+      resolved.startsWith("/run/"));
+  if (collidesWithDeny) {
+    const shortDir = NodeFS.mkdtempSync("/tmp/kr-");
+    NodeFS.chmodSync(shortDir, 0o700);
+    return shortDir;
+  }
+  NodeFS.mkdirSync(resolved, { recursive: true, mode: 0o700 });
+  NodeFS.chmodSync(resolved, 0o700);
+  const candidate = NodeFS.mkdtempSync(NodePath.join(resolved, "r-"));
   NodeFS.chmodSync(candidate, 0o700);
   // Unix socket paths are limited to 108 bytes on Linux (SUN_LEN); fall back to /tmp if needed.
   if (NodePath.join(candidate, "mcp.sock").length >= 100) {
@@ -676,6 +717,7 @@ export async function executeRequest(
     readonly hostHome: string;
     readonly mcpPort: number;
     readonly bwrapVersion: string;
+    readonly bwrapBin?: string | undefined;
   },
   callbacks: ExecutionCallbacks,
 ): Promise<ExecutionResult> {
@@ -689,10 +731,7 @@ export async function executeRequest(
   NodeFS.mkdirSync(workRoot, { recursive: true, mode: 0o700 });
   NodeFS.mkdirSync(homesRoot, { recursive: true, mode: 0o700 });
 
-  const threadWork = NodePath.join(workRoot, req.thread);
-  const runWork = NodePath.join(workRoot, req.run);
-  const workDir =
-    req.cwd === runWork || req.cwd.startsWith(`${runWork}${NodePath.sep}`) ? runWork : threadWork;
+  const workDir = NodePath.join(workRoot, req.thread);
 
   if (!NodeFS.existsSync(workDir)) {
     NodeFS.mkdirSync(workDir, { mode: 0o700 });
@@ -736,7 +775,7 @@ export async function executeRequest(
   }
 
   const preferredTmp = process.env.TMPDIR || "/tmp/kin-runner";
-  const runTmpDir = createRunnerTmpDir(preferredTmp);
+  const runTmpDir = createRunnerTmpDir(preferredTmp, options.localMode && isLinux);
   const mcpSockPath = NodePath.join(runTmpDir, "mcp.sock");
 
   const savedTmpdir = process.env.TMPDIR;
@@ -809,6 +848,7 @@ export async function executeRequest(
       internet: req.internet,
       provider: req.provider,
       runTmpDir,
+      bwrapPath: options.bwrapBin,
       extraAllowRead,
     });
 
@@ -833,7 +873,7 @@ export async function executeRequest(
     const enforcedEnv: Record<string, string> = {
       HOME: homeDir,
       TMPDIR: homeTmpDir,
-      PATH: buildChildToolchainPath(options.hostHome, options.localMode),
+      PATH: buildChildToolchainPath(options.hostHome, options.localMode, options.agentRoot),
       LANG: "C.UTF-8",
       DISABLE_AUTOUPDATER: "1",
       NODE_USE_ENV_PROXY: "1",
@@ -997,7 +1037,10 @@ export async function executeRequest(
   }
 }
 
-function startupChecks(): { readonly bwrapVersion: string } {
+function startupChecks(localMode: boolean): {
+  readonly bwrapVersion: string;
+  readonly bwrapBin: string;
+} {
   assertCleanRunnerEnv(process.env);
   readPinnedSrtVersion(AGENT_DIR);
   if (SandboxManager.askCallbackDenyReason !== true) {
@@ -1006,23 +1049,23 @@ function startupChecks(): { readonly bwrapVersion: string } {
   if (!SandboxManager.isSupportedPlatform()) {
     throw new Error(`Unsupported platform for sandbox-runtime: ${currentPlatform()}`);
   }
+  const bwrapBin = resolveBwrapBin(localMode);
   const deps = SandboxManager.checkDependencies();
   if (deps.errors.length > 0) {
     throw new Error(`Sandbox dependency errors: ${deps.errors.join("; ")}`);
   }
   let bwrapVersion = "n/a";
   if (currentPlatform() === "linux") {
-    const bwrapBin = NodeFS.existsSync("/usr/bin/bwrap") ? "/usr/bin/bwrap" : "bwrap";
     const probe = probeBwrapDisableUserns(bwrapBin);
     if (!probe.ok) {
       throw new Error(`bwrap --disable-userns probe failed: ${probe.detail}`);
     }
     bwrapVersion = probe.version;
   }
-  return { bwrapVersion };
+  return { bwrapVersion, bwrapBin };
 }
 
-async function runSocketMode(bwrapVersion: string): Promise<void> {
+async function runSocketMode(bwrapVersion: string, bwrapBin: string): Promise<void> {
   const socket = new NodeNet.Socket({ fd: 3, readable: true, writable: true });
   const send = (frame: RunnerFrame): void => {
     if (!socket.destroyed && socket.writable) {
@@ -1031,9 +1074,9 @@ async function runSocketMode(bwrapVersion: string): Promise<void> {
   };
 
   const agentRoot = process.env.KIN_AGENT_ROOT || DEFAULT_AGENT_ROOT;
-  const hostHome = process.env.KIN_HOST_HOME || "/home/kin";
+  const hostHome = process.env.KIN_HOST_HOME || "";
   const mcpPort = parseMcpPort(process.env.KIN_MCP_PORT);
-  const allowedExecutableRoots = defaultAllowedExecutableRoots(hostHome, false);
+  const allowedExecutableRoots = defaultAllowedExecutableRoots(hostHome, false, agentRoot);
 
   const reader = new FrameReader();
   let gotRequest = false;
@@ -1085,7 +1128,7 @@ async function runSocketMode(bwrapVersion: string): Promise<void> {
             }
             void executeRequest(
               req,
-              { localMode: false, agentRoot, hostHome, mcpPort, bwrapVersion },
+              { localMode: false, agentRoot, hostHome, mcpPort, bwrapVersion, bwrapBin },
               {
                 onStarted: (pid) => send({ type: "started", pid }),
                 onStdout: (data) => send({ type: "stdout", data: data.toString("base64") }),
@@ -1141,7 +1184,11 @@ async function runSocketMode(bwrapVersion: string): Promise<void> {
   });
 }
 
-async function runLocalMode(args: ReadonlyArray<string>, bwrapVersion: string): Promise<number> {
+async function runLocalMode(
+  args: ReadonlyArray<string>,
+  bwrapVersion: string,
+  bwrapBin: string,
+): Promise<number> {
   let requestFile: string | undefined;
   let oomFile: string | undefined;
   for (let i = 0; i < args.length; i++) {
@@ -1171,7 +1218,7 @@ async function runLocalMode(args: ReadonlyArray<string>, bwrapVersion: string): 
   const agentRoot = process.env.KIN_AGENT_ROOT || DEFAULT_AGENT_ROOT;
   const hostHome = process.env.KIN_HOST_HOME || NodeOS.homedir();
   const mcpPort = parseMcpPort(process.env.KIN_MCP_PORT);
-  const allowedExecutableRoots = defaultAllowedExecutableRoots(hostHome, true);
+  const allowedExecutableRoots = defaultAllowedExecutableRoots(hostHome, true, agentRoot);
 
   const req = validateRunRequest(parsed, { agentRoot, allowedExecutableRoots });
 
@@ -1185,7 +1232,7 @@ async function runLocalMode(args: ReadonlyArray<string>, bwrapVersion: string): 
   try {
     const result = await executeRequest(
       req,
-      { localMode: true, agentRoot, hostHome, mcpPort, bwrapVersion },
+      { localMode: true, agentRoot, hostHome, mcpPort, bwrapVersion, bwrapBin },
       {
         inheritStdio: true,
         attachControl: (_sig, abort) => {
@@ -1209,16 +1256,28 @@ async function runLocalMode(args: ReadonlyArray<string>, bwrapVersion: string): 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const localMode = args.includes("--local");
-  const { bwrapVersion } = startupChecks();
+  const { bwrapVersion, bwrapBin } = startupChecks(localMode);
   if (localMode) {
-    const exitCode = await runLocalMode(args, bwrapVersion);
+    const exitCode = await runLocalMode(args, bwrapVersion, bwrapBin);
     process.exitCode = exitCode;
   } else {
-    await runSocketMode(bwrapVersion);
+    await runSocketMode(bwrapVersion, bwrapBin);
   }
 }
 
-if (process.argv[1] && NodeURL.pathToFileURL(process.argv[1]).href === import.meta.url) {
+function isMainModule(): boolean {
+  if (!process.argv[1]) return false;
+  try {
+    return (
+      NodeFS.realpathSync(process.argv[1]) ===
+      NodeFS.realpathSync(NodeURL.fileURLToPath(import.meta.url))
+    );
+  } catch {
+    return NodeURL.pathToFileURL(process.argv[1]).href === import.meta.url;
+  }
+}
+
+if (isMainModule()) {
   main().catch((err) => {
     process.stderr.write(
       `kin-agent runner error: ${err instanceof Error ? err.message : String(err)}\n`,

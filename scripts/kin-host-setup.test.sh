@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# End-to-end root verification of ops/kin/host/setup.sh's agent fence (slice F1') on throwaway users.
-# Safe to run on CI (ubuntu-24.04 under sudo) or a developer's Linux/WSL host: refuses to run
-# if any real kin-agent files, /opt/kin-agent, /etc/t3code/policy.json, or the throwaway users
-# already exist, and cleans up everything it creates in an EXIT trap (including legacy firewall
-# artifacts if present).
+# End-to-end root verification of ops/kin/host/setup.sh + ops/kin/agent combined (F1' + F2' + H1 fix)
+# on throwaway users. Safe to run on CI (ubuntu-24.04 under sudo) or a developer's Linux/WSL host:
+# refuses to run if any real kin-agent files, /opt/kin-agent, /etc/t3code/policy.json, or the
+# throwaway users already exist, and cleans up everything it creates in an EXIT trap.
 #
 #   sudo bash scripts/kin-host-setup.test.sh
 set -euo pipefail
@@ -24,6 +23,7 @@ done
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HOST_SRC="$REPO_ROOT/ops/kin/host"
+AGENT_SRC="$REPO_ROOT/ops/kin/agent"
 
 # Never touch a machine that already has a live kin-agent fence, /opt/kin-agent,
 # or an existing T3 managed policy (S9).
@@ -57,6 +57,8 @@ fi
 # Record pre-existing host state so cleanup restores the machine exactly as it was.
 HAD_ETC_T3CODE=0
 [ -e /etc/t3code ] && HAD_ETC_T3CODE=1
+HAD_APPARMOR_KIN_BWRAP=0
+[ -e /etc/apparmor.d/kin-agent-bwrap ] && HAD_APPARMOR_KIN_BWRAP=1
 HAD_APPARMOR_BWRAP=0
 [ -e /etc/apparmor.d/bwrap ] && HAD_APPARMOR_BWRAP=1
 SLEEP_TARGETS=(sleep.target suspend.target hibernate.target hybrid-sleep.target)
@@ -67,15 +69,45 @@ for target in "${SLEEP_TARGETS[@]}"; do
   fi
 done
 
-# Copy ops/kin/host into a root-owned directory so refuse_unsafe_source runs for real even when
-# the checkout itself is owned by a non-root user (such as GitHub Actions' `runner`).
+# Stage ops/kin/{host,agent} in a root-owned directory so refuse_unsafe_source runs for real
+# even when the checkout itself is owned by a non-root user (such as GitHub Actions' `runner`).
 SRC_STAGE="$(mktemp -d /tmp/kin-setup-src-XXXXXX)"
 chmod 0755 "$SRC_STAGE"
-cp -a "$HOST_SRC/." "$SRC_STAGE/"
+mkdir -p -m 0755 "$SRC_STAGE/host" "$SRC_STAGE/agent"
+cp -a "$HOST_SRC/." "$SRC_STAGE/host/"
+if [ -d "$AGENT_SRC" ]; then
+  cp -a "$AGENT_SRC/." "$SRC_STAGE/agent/"
+fi
 chown -R root:root "$SRC_STAGE"
-chmod go-w "$SRC_STAGE" "$SRC_STAGE"/*
+chmod -R go-w "$SRC_STAGE"
 
 LOG_DIR="$(mktemp -d /tmp/kin-setup-logs-XXXXXX)"
+SECRET_PARENT="$(mktemp -d /var/tmp/kin-h1-secret-XXXXXX)"
+FAKE_OLD_BWRAP_DIR="$(mktemp -d /tmp/kin-old-bwrap-XXXXXX)"
+TEST_NODE_STAGE=""
+NODE_ARGS=()
+
+# If no root-owned system node >= 22.12 exists, stage KIN_TEST_NODE_BIN under root-owned /opt.
+has_sys_node_22() {
+  local cand ver
+  for cand in /usr/bin/node /usr/local/bin/node; do
+    [ -x "$cand" ] || continue
+    ver="$("$cand" -p 'process.versions.node' 2>/dev/null || true)"
+    if [ -n "$ver" ] && dpkg --compare-versions "$ver" ge "22.12.0" 2>/dev/null; then
+      return 0
+    fi
+  done
+  return 1
+}
+if ! has_sys_node_22; then
+  NODE_SRC="${KIN_TEST_NODE_BIN:-$(command -v node 2>/dev/null || true)}"
+  if [ -n "$NODE_SRC" ] && [ -x "$NODE_SRC" ]; then
+    TEST_NODE_STAGE="/opt/kin-test-node-$$"
+    install -d -m 0755 -o root -g root "$TEST_NODE_STAGE"
+    install -m 0755 -o root -g root "$(readlink -f "$NODE_SRC")" "$TEST_NODE_STAGE/node"
+    NODE_ARGS=(--node "$TEST_NODE_STAGE/node")
+  fi
+fi
 
 cleanup() {
   local kin_uid
@@ -90,18 +122,20 @@ cleanup() {
   # Reset only the units this test created, never unrelated failed units on a developer host (S9).
   systemctl reset-failed kin-agent.socket kin-agent.slice kin-agent-firewall.service 'kin-agent@*.service' >/dev/null 2>&1 || true
 
-  # Also clean up legacy nft table if a pre-rework host had one.
   if command -v nft >/dev/null 2>&1 && nft list table inet kin_agent >/dev/null 2>&1; then
     nft delete table inet kin_agent >/dev/null 2>&1 || true
   fi
 
   rm -rf /etc/kin-agent /var/lib/kin-agent /run/kin-agent /opt/kin-agent
+  if [ -n "$TEST_NODE_STAGE" ]; then
+    rm -rf "$TEST_NODE_STAGE"
+  fi
 
-  if [ "$HAD_APPARMOR_BWRAP" -eq 0 ] && [ -e /etc/apparmor.d/bwrap ]; then
+  if [ "$HAD_APPARMOR_KIN_BWRAP" -eq 0 ] && [ -e /etc/apparmor.d/kin-agent-bwrap ]; then
     if command -v apparmor_parser >/dev/null 2>&1; then
-      apparmor_parser -R /etc/apparmor.d/bwrap >/dev/null 2>&1 || true
+      apparmor_parser -R /etc/apparmor.d/kin-agent-bwrap >/dev/null 2>&1 || true
     fi
-    rm -f /etc/apparmor.d/bwrap
+    rm -f /etc/apparmor.d/kin-agent-bwrap
   fi
 
   if id -u "$KIN_USER" >/dev/null 2>&1; then
@@ -131,7 +165,7 @@ cleanup() {
     systemctl unmask "${UNMASK_TARGETS[@]}" >/dev/null 2>&1 || true
   fi
 
-  rm -rf "$SRC_STAGE" "$LOG_DIR"
+  rm -rf "$SRC_STAGE" "$LOG_DIR" "$SECRET_PARENT" "$FAKE_OLD_BWRAP_DIR"
 }
 trap cleanup EXIT
 
@@ -150,23 +184,36 @@ assert_grep() {
 }
 
 echo "== 1. Pre-flight guards (S5) and dry run =="
-if "$SRC_STAGE/setup.sh" --user "$KIN_USER" --agent-user nobody >"$LOG_DIR/bad-agent.log" 2>&1; then
+if "$SRC_STAGE/host/setup.sh" --user "$KIN_USER" --agent-user nobody >"$LOG_DIR/bad-agent.log" 2>&1; then
   fail "setup.sh accepted existing system user nobody as --agent-user"
 fi
 assert_grep "Refusing:" "$LOG_DIR/bad-agent.log" "refuses nobody as --agent-user"
 
-"$SRC_STAGE/setup.sh" --dry-run --user "$KIN_USER" --agent-user "$AGENT_USER" >"$LOG_DIR/dry.log" 2>&1
+"$SRC_STAGE/host/setup.sh" --dry-run --user "$KIN_USER" --agent-user "$AGENT_USER" >"$LOG_DIR/dry.log" 2>&1
 assert_grep "useradd --system --user-group --no-create-home --home-dir /var/lib/kin-agent" "$LOG_DIR/dry.log" "dry-run shows agent useradd"
+assert_grep "/var/lib/kin-agent/tools" "$LOG_DIR/dry.log" "dry-run shows tools folder"
+assert_grep "/opt/kin-agent" "$LOG_DIR/dry.log" "dry-run shows root-owned /opt/kin-agent"
 assert_grep "/etc/systemd/system/kin-agent\.slice" "$LOG_DIR/dry.log" "dry-run shows kin-agent.slice"
 assert_grep "systemctl enable --now kin-agent\.socket" "$LOG_DIR/dry.log" "dry-run shows socket enable"
-assert_grep "sandbox tools installed \(bubblewrap" "$LOG_DIR/dry.log" "dry-run shows sandbox tools check"
-assert_grep "sandbox can start here \(AppArmor:" "$LOG_DIR/dry.log" "dry-run shows sandbox start check"
 ! id -u "$KIN_USER" >/dev/null 2>&1 || fail "dry-run created $KIN_USER"
 ! id -u "$AGENT_USER" >/dev/null 2>&1 || fail "dry-run created $AGENT_USER"
 [ ! -e /var/lib/kin-agent ] || fail "dry-run created /var/lib/kin-agent"
 
-echo "== 2. First real run (before F2' runner files exist) =="
-"$SRC_STAGE/setup.sh" --user "$KIN_USER" --agent-user "$AGENT_USER" >"$LOG_DIR/run1.log" 2>&1 || true
+echo "== 2. Old bubblewrap must NOT abort setup (skips fence parts and finishes server setup) =="
+cat >"$FAKE_OLD_BWRAP_DIR/bwrap" <<'SH'
+#!/bin/sh
+echo "bubblewrap 0.7.0"
+SH
+chmod 0755 "$FAKE_OLD_BWRAP_DIR/bwrap"
+PATH="$FAKE_OLD_BWRAP_DIR:$PATH" "$SRC_STAGE/host/setup.sh" --user "$KIN_USER" --agent-user "$AGENT_USER" "${NODE_ARGS[@]}" >"$LOG_DIR/old-bwrap.log" 2>&1 || true
+assert_grep "Skipping agent fence setup: bubblewrap 0\.7\.0 is older than 0\.8" "$LOG_DIR/old-bwrap.log" "old bwrap prints skip reason"
+assert_grep "– agent fence: skipped \(bubblewrap 0\.7\.0" "$LOG_DIR/old-bwrap.log" "old bwrap prints skipped checklist line"
+assert_grep "✓ T3 policy installed \(/etc/t3code/policy\.json\)" "$LOG_DIR/old-bwrap.log" "old bwrap still finishes steps 2-4"
+[ ! -e /etc/systemd/system/kin-agent.socket ] || fail "old bwrap installed kin-agent.socket"
+[ ! -e /etc/kin-agent/version ] || fail "old bwrap installed /etc/kin-agent/version"
+
+echo "== 3. First real run with full root-owned /opt/kin-agent install =="
+"$SRC_STAGE/host/setup.sh" --user "$KIN_USER" --agent-user "$AGENT_USER" "${NODE_ARGS[@]}" >"$LOG_DIR/run1.log" 2>&1 || true
 echo "--- Checklist from run 1 ---"
 sed -n '/^Avalon Flow host checklist/,$p' "$LOG_DIR/run1.log"
 
@@ -175,16 +222,33 @@ assert_grep "✓ agent folders owned correctly \(/var/lib/kin-agent\)" "$LOG_DIR
 assert_grep "✓ agent runner socket listening \(/run/kin-agent/runner\.sock, $KIN_USER only\)" "$LOG_DIR/run1.log" "check 3: runner socket"
 assert_grep "✓ sandbox tools installed \(bubblewrap .*, fixed version; socat; ripgrep\)" "$LOG_DIR/run1.log" "check 4: sandbox tools"
 assert_grep "✓ sandbox can start here \(AppArmor: .*; nested sandboxes refused\)" "$LOG_DIR/run1.log" "check 5: sandbox can start"
-assert_grep "– fence self-test: runs after the first update" "$LOG_DIR/run1.log" "check 6: deferred before first update"
+if [ -f "$AGENT_SRC/runner.ts" ]; then
+  assert_grep "✓ fence self-test:" "$LOG_DIR/run1.log" "check 6: real fence self-test passed"
+  # Verify /opt/kin-agent is root-owned, non-writable by others, and has ZERO symlinks.
+  [ "$(stat -c '%u:%g:%a' /opt/kin-agent)" = "0:0:755" ] || fail "/opt/kin-agent permissions wrong"
+  if [ -n "$(find /opt/kin-agent -type l -print -quit)" ]; then
+    fail "/opt/kin-agent contains unexpected symlinks: $(find /opt/kin-agent -type l)"
+  fi
+  if [ -n "$(find /opt/kin-agent \( -not -user 0 -o -perm /022 \) -print -quit)" ]; then
+    fail "/opt/kin-agent contains non-root or group/other-writable entries"
+  fi
+  # Unprivileged KIN_USER must NOT be able to modify /opt/kin-agent/runner.ts.
+  if runuser -u "$KIN_USER" -- sh -c 'echo evil >> /opt/kin-agent/runner.ts' >/dev/null 2>&1; then
+    fail "$KIN_USER was able to modify /opt/kin-agent/runner.ts"
+  fi
+fi
 
-echo "== 3. systemd-analyze verify and slice limits =="
-# /opt/kin-agent/node is bound read-only into the unit's mount namespace at runtime, so
-# systemd-analyze verify on the host filesystem reports only that path missing.
+# AppArmor must never have written a host-wide unconfined /etc/apparmor.d/bwrap profile.
+if [ "$HAD_APPARMOR_BWRAP" -eq 0 ] && [ -e /etc/apparmor.d/bwrap ]; then
+  fail "setup.sh created host-wide /etc/apparmor.d/bwrap profile"
+fi
+
+echo "== 4. systemd-analyze verify, slice limits, and zero ~kin references in unit =="
 verify_out="$(systemd-analyze verify \
   /etc/systemd/system/kin-agent.slice \
   /etc/systemd/system/kin-agent.socket \
   /etc/systemd/system/kin-agent@.service 2>&1 || true)"
-unexpected="$(printf '%s\n' "$verify_out" | grep -v 'Command /opt/kin-agent/node is not executable' | grep -v '^[[:space:]]*$' || true)"
+unexpected="$(printf '%s\n' "$verify_out" | grep -v '^[[:space:]]*$' || true)"
 if [ -n "$unexpected" ]; then
   echo "$unexpected" >&2
   fail "systemd-analyze verify reported unexpected warnings"
@@ -194,9 +258,14 @@ grep -q '^MemoryMax=75%$' /etc/systemd/system/kin-agent.slice || fail "kin-agent
 grep -q '^TasksMax=25%$' /etc/systemd/system/kin-agent.slice || fail "kin-agent.slice missing TasksMax=25%"
 grep -q '^CPUWeight=10$' /etc/systemd/system/kin-agent.slice || fail "kin-agent.slice missing CPUWeight=10"
 grep -q '^IOWeight=10$' /etc/systemd/system/kin-agent.slice || fail "kin-agent.slice missing IOWeight=10"
+if grep -q "/home/$KIN_USER" /etc/systemd/system/kin-agent@.service; then
+  fail "kin-agent@.service still references /home/$KIN_USER (H1 violation)"
+fi
+grep -q '^FENCE_VERSION=1$' /etc/kin-agent/version || fail "/etc/kin-agent/version missing FENCE_VERSION=1"
+grep -q '^FENCE_MCP_PORT=3773$' /etc/kin-agent/version || fail "/etc/kin-agent/version missing FENCE_MCP_PORT=3773"
 
-echo "== 4. Second real run (idempotency) =="
-"$SRC_STAGE/setup.sh" --user "$KIN_USER" --agent-user "$AGENT_USER" >"$LOG_DIR/run2.log" 2>&1 || true
+echo "== 5. Second real run (idempotency) =="
+"$SRC_STAGE/host/setup.sh" --user "$KIN_USER" --agent-user "$AGENT_USER" "${NODE_ARGS[@]}" >"$LOG_DIR/run2.log" 2>&1 || true
 assert_grep "^Agent user $AGENT_USER exists\.$" "$LOG_DIR/run2.log" "run 2: agent user already exists"
 assert_grep "^Agent folders at /var/lib/kin-agent are current\.$" "$LOG_DIR/run2.log" "run 2: agent folders current"
 assert_grep "^Sandbox packages \(bubblewrap, socat, ripgrep\) are installed\.$" "$LOG_DIR/run2.log" "run 2: sandbox packages current"
@@ -209,7 +278,7 @@ if grep -E "^\+ .*(kin-agent|$AGENT_USER|bubblewrap|socat|ripgrep)" "$LOG_DIR/ru
   fail "run 2 executed mutating fence commands"
 fi
 
-echo "== 5. Account, filesystem, S5 symlink, socket gating, and legacy firewall removal =="
+echo "== 6. Account, filesystem, S5 symlink, socket gating, and legacy firewall removal =="
 runuser -u "$KIN_USER" -- install -d -m 0700 "/home/$KIN_USER/.t3"
 runuser -u "$KIN_USER" -- sh -c 'printf "secret-canary\n" >"$1" && chmod 0600 "$1"' sh "/home/$KIN_USER/.t3/canary"
 if runuser -u "$AGENT_USER" -- ls "/home/$KIN_USER" >/dev/null 2>&1; then
@@ -218,7 +287,6 @@ fi
 if runuser -u "$AGENT_USER" -- cat "/home/$KIN_USER/.t3/canary" >/dev/null 2>&1; then
   fail "$AGENT_USER was able to read /home/$KIN_USER/.t3/canary"
 fi
-
 if command -v sudo >/dev/null 2>&1; then
   if runuser -u "$AGENT_USER" -- sudo -n true >/dev/null 2>&1; then
     fail "$AGENT_USER has passwordless sudo"
@@ -233,7 +301,7 @@ fi
 # S5 symlink refusal check on /var/lib/kin-agent/work.
 mv /var/lib/kin-agent/work /var/lib/kin-agent/work.real
 ln -s /tmp /var/lib/kin-agent/work
-if "$SRC_STAGE/setup.sh" --user "$KIN_USER" --agent-user "$AGENT_USER" >"$LOG_DIR/symlink.log" 2>&1; then
+if "$SRC_STAGE/host/setup.sh" --user "$KIN_USER" --agent-user "$AGENT_USER" "${NODE_ARGS[@]}" >"$LOG_DIR/symlink.log" 2>&1; then
   rm -f /var/lib/kin-agent/work
   mv /var/lib/kin-agent/work.real /var/lib/kin-agent/work
   fail "setup.sh accepted symlinked /var/lib/kin-agent/work"
@@ -242,15 +310,15 @@ rm -f /var/lib/kin-agent/work
 mv /var/lib/kin-agent/work.real /var/lib/kin-agent/work
 assert_grep "is a symlink" "$LOG_DIR/symlink.log" "setup.sh refuses symlink under /var/lib/kin-agent"
 
-# Legacy firewall cleanup: a host that installed pre-rework F1 has those artifacts removed cleanly.
+# Legacy firewall cleanup.
 printf '[Unit]\nDescription=Legacy\n[Service]\nType=oneshot\nExecStart=/bin/true\n' >/etc/systemd/system/kin-agent-firewall.service
 printf '# legacy\n' >/etc/kin-agent/firewall.nft
 systemctl daemon-reload
-"$SRC_STAGE/setup.sh" --user "$KIN_USER" --agent-user "$AGENT_USER" >"$LOG_DIR/legacy-clean.log" 2>&1 || true
+"$SRC_STAGE/host/setup.sh" --user "$KIN_USER" --agent-user "$AGENT_USER" "${NODE_ARGS[@]}" >"$LOG_DIR/legacy-clean.log" 2>&1 || true
 [ ! -e /etc/systemd/system/kin-agent-firewall.service ] || fail "setup.sh did not remove legacy kin-agent-firewall.service"
 [ ! -e /etc/kin-agent/firewall.nft ] || fail "setup.sh did not remove legacy /etc/kin-agent/firewall.nft"
 
-# Agent user must receive PermissionError (not FileNotFoundError) on /run/kin-agent/runner.sock.
+# Agent user must receive PermissionError on /run/kin-agent/runner.sock.
 runuser -u "$AGENT_USER" -- python3 -I -c '
 import socket, sys
 s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -266,240 +334,168 @@ finally:
     s.close()
 '
 
-# Before runner.ts exists, a stray connection from $KIN_USER must skip cleanly via ConditionPathExists.
-runuser -u "$KIN_USER" -- python3 -I -c '
-import socket
-s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-s.connect("/run/kin-agent/runner.sock")
-s.close()
-'
-sleep 0.3
-systemctl is-active --quiet kin-agent.socket || fail "kin-agent.socket stopped after stray connection"
-if systemctl list-units --state=failed --no-legend 'kin-agent*' | grep -q kin-agent; then
-  fail "stray connection before F2' left a failed kin-agent unit"
-fi
+echo "== 7. REAL H1 symlink-attack test + combined E2E (socket -> unit -> runner -> sandbox) =="
+if [ -f /opt/kin-agent/runner.ts ]; then
+  # 7a. H1 symlink attack: root-owned 0700 parent holding 0644 secret inside pub/.
+  # On d3b3026c22, planting ~/.local/share/fonts -> SECRET_PARENT/pub leaked this file through the unit.
+  chmod 0700 "$SECRET_PARENT"
+  mkdir -m 0755 "$SECRET_PARENT/pub"
+  printf 'H1_PROTECTED_BY_PARENT_DIR\n' >"$SECRET_PARENT/pub/secret.txt"
+  chmod 0644 "$SECRET_PARENT/pub/secret.txt"
 
-echo "== 6. REAL kin-agent.socket -> kin-agent@.service unit walls + ExecStart symlink + bwrap =="
-NODE_SRC="${KIN_TEST_NODE_BIN:-$(command -v node 2>/dev/null || true)}"
-if [ -n "$NODE_SRC" ] && [ -x "$NODE_SRC" ]; then
-  # Copy node into $KIN_HOME/.local/share/mise/installs so the real ExecStart=/opt/kin-agent/node
-  # symlink inside BindReadOnlyPaths is exercised end-to-end.
-  runuser -u "$KIN_USER" -- install -d -m 0755 \
-    "/home/$KIN_USER/kin-builds/probe/ops/kin/agent" \
-    "/home/$KIN_USER/.local/share/mise/installs/node/test/bin"
-  cp -L "$NODE_SRC" "/home/$KIN_USER/.local/share/mise/installs/node/test/bin/node"
-  chown "$KIN_USER:$KIN_USER" "/home/$KIN_USER/.local/share/mise/installs/node/test/bin/node"
-  chmod 0755 "/home/$KIN_USER/.local/share/mise/installs/node/test/bin/node"
-  runuser -u "$KIN_USER" -- ln -sfn "/home/$KIN_USER/.local/share/mise/installs/node/test/bin/node" "/home/$KIN_USER/kin-builds/probe/ops/kin/agent/node"
-  runuser -u "$KIN_USER" -- ln -sfn "/home/$KIN_USER/kin-builds/probe" "/home/$KIN_USER/kin-current"
-  runuser -u "$KIN_USER" -- sh -c 'printf "input-ok\n" >"$1" && chmod 0640 "$1"' sh "/var/lib/kin-agent/in/input.txt"
+  if runuser -u "$KIN_USER" -- cat "$SECRET_PARENT/pub/secret.txt" >/dev/null 2>&1; then
+    fail "$KIN_USER unexpectedly read protected file directly"
+  fi
+  if runuser -u "$AGENT_USER" -- cat "$SECRET_PARENT/pub/secret.txt" >/dev/null 2>&1; then
+    fail "$AGENT_USER unexpectedly read protected file directly"
+  fi
 
-  runuser -u "$KIN_USER" -- tee "/home/$KIN_USER/kin-builds/probe/ops/kin/agent/runner.ts" >/dev/null <<'TS'
-import * as cp from "node:child_process";
-import * as fs from "node:fs";
-import * as net from "node:net";
-import * as os from "node:os";
+  # As unprivileged KIN_USER, plant symlinks at both old bind targets AND inside /var/lib/kin-agent/tools.
+  runuser -u "$KIN_USER" -- install -d -m 0755 "/home/$KIN_USER/.local/share" "/home/$KIN_USER/kin-current/ops/kin"
+  runuser -u "$KIN_USER" -- ln -sfn "$SECRET_PARENT/pub" "/home/$KIN_USER/.local/share/fonts"
+  runuser -u "$KIN_USER" -- ln -sfn "$SECRET_PARENT/pub" "/home/$KIN_USER/kin-current/ops/kin/agent"
+  runuser -u "$KIN_USER" -- ln -sfn "$SECRET_PARENT/pub" "/var/lib/kin-agent/tools/fonts-evil"
 
-const sock = new net.Socket({ fd: 3, readable: true, writable: true });
-const hostNetNs = fs.readlinkSync("/proc/self/ns/net");
-const kinHome = process.env.KIN_HOST_HOME ?? "";
+  H1_REQ="/home/$KIN_USER/h1-req.json"
+  runuser -u "$KIN_USER" -- tee "$H1_REQ" >/dev/null <<JSON
+{
+  "type": "request",
+  "kind": "run",
+  "thread": "h1-check",
+  "run": "h1-check-1",
+  "argv": [
+    "/bin/sh",
+    "-c",
+    "cat '/home/$KIN_USER/.local/share/fonts/secret.txt' 2>/dev/null || echo BLOCKED_HOME_FONTS; cat '/var/lib/kin-agent/tools/fonts-evil/secret.txt' 2>/dev/null || echo BLOCKED_TOOLS_LINK; cat '$SECRET_PARENT/pub/secret.txt' 2>/dev/null || echo BLOCKED_DIRECT"
+  ],
+  "cwd": "/var/lib/kin-agent/work/h1-check",
+  "env": {},
+  "internet": { "mode": "none", "trusted": [] },
+  "provider": "none"
+}
+JSON
+  chmod 0600 "$H1_REQ"
+  chown "$KIN_USER:$KIN_USER" "$H1_REQ"
+  set +e
+  H1_OUT="$(runuser -u "$KIN_USER" -- /opt/kin-agent/node /opt/kin-agent/client.ts --request-file "$H1_REQ" --socket /run/kin-agent/runner.sock </dev/null 2>&1)"
+  H1_RC=$?
+  set -e
+  echo "H1 attack run output (rc=$H1_RC):"
+  printf '%s\n' "$H1_OUT"
+  [ "$H1_RC" -eq 0 ] || fail "H1 attack run exited with $H1_RC"
+  if printf '%s' "$H1_OUT" | grep -q "H1_PROTECTED_BY_PARENT_DIR"; then
+    fail "H1 REGRESSION: unprivileged symlink leaked protected file through kin-agent@.service!"
+  fi
+  printf '%s' "$H1_OUT" | grep -q "BLOCKED_HOME_FONTS" || fail "H1 check did not verify ~/.local/share/fonts"
+  printf '%s' "$H1_OUT" | grep -q "BLOCKED_TOOLS_LINK" || fail "H1 check did not verify /var/lib/kin-agent/tools link"
+  printf '%s' "$H1_OUT" | grep -q "BLOCKED_DIRECT" || fail "H1 check did not verify direct path"
+  runuser -u "$KIN_USER" -- rm -f "/var/lib/kin-agent/tools/fonts-evil"
 
-// Verify unit env contract (proxy vars unset, unit vars present).
-const proxyVars = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy"];
-const leakedProxies = proxyVars.filter((k) => process.env[k] !== undefined);
+  # 7b. Combined E2E: socket -> unit -> runner -> sandbox:
+  # - command output back + agent uid + synced tool executable from /var/lib/kin-agent/tools
+  # - internet rule refusing a host listener with HTTP 403 via --noproxy '' AND raw TCP 000
+  # - unit walls (/etc/resolv.conf readable, /mnt/c absent, /run sockets absent, nested unshare refused,
+  #   AF_VSOCK / io_uring / request_key / ptrace blocked)
+  # - run home folder /var/lib/kin-agent/homes/<run> cleaned up after exit
+  runuser -u "$KIN_USER" -- install -d -m 0750 "/var/lib/kin-agent/tools/kin-tools"
+  runuser -u "$KIN_USER" -- sh -c 'printf "#!/bin/sh\necho SYNCED_TOOL_OK\n" >"$1" && chmod 0750 "$1"' sh "/var/lib/kin-agent/tools/kin-tools/hello-tool"
 
-// Verify M3 (/etc/resolv.conf readable while /mnt/c does not exist) and S3 (/run sockets hidden).
-const resolvReadable = (() => {
-  try { return fs.readFileSync("/etc/resolv.conf", "utf8").length > 0; } catch { return false; }
-})();
-const mntCExists = fs.existsSync("/mnt/c");
-const runEntries = fs.readdirSync("/run").sort();
-const resolveEntries = fs.existsSync("/run/systemd/resolve") ? fs.readdirSync("/run/systemd/resolve").sort() : [];
+  # Start a host listener on a random loopback port to prove the internet rule refuses it.
+  HOST_PORT_FILE="$LOG_DIR/host-port"
+  python3 -I -c '
+import http.server, socketserver, sys
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"HOST_LISTENER_SECRET")
+    def log_message(self, *args): pass
+srv = socketserver.TCPServer(("127.0.0.1", 0), H)
+with open(sys.argv[1], "w") as f:
+    f.write(str(srv.server_address[1]))
+srv.serve_forever()
+' "$HOST_PORT_FILE" &
+  LISTENER_PID=$!
+  for _ in $(seq 1 50); do [ -s "$HOST_PORT_FILE" ] && break; sleep 0.05; done
+  HOST_PORT="$(cat "$HOST_PORT_FILE")"
 
-let inWritable = false;
-try { fs.writeFileSync("/var/lib/kin-agent/in/escape", "x"); inWritable = true; } catch {}
-
-const workFile = `/var/lib/kin-agent/work/probe-${process.pid}`;
-fs.writeFileSync(workFile, "work-ok\n");
-const workRead = fs.readFileSync(workFile, "utf8").trim();
-fs.unlinkSync(workFile);
-
-// Run bwrap inside the real unit with the exact namespace flags srt uses, and probe syscalls & network ns.
-const pyProbe = `
-import ctypes, errno, json, os, socket
+  AGENT_UID="$(id -u "$AGENT_USER")"
+  E2E_RUN_ID="e2e-run-$$"
+  E2E_REQ="/home/$KIN_USER/e2e-req.json"
+  python3 -I - "$E2E_REQ" "$E2E_RUN_ID" "$HOST_PORT" <<'PY'
+import json, shlex, sys
+req_path, run_id, host_port = sys.argv[1], sys.argv[2], sys.argv[3]
+py_probe = """
+import ctypes, errno, platform, socket
 libc = ctypes.CDLL("libc.so.6", use_errno=True)
-def check_sys(nr, *args):
-    ctypes.set_errno(0)
-    r = libc.syscall(nr, *args)
-    return {"ret": int(r), "errno": ctypes.get_errno()}
-vsock_err = None
+m = platform.machine()
+nr_rk = 249 if m == "x86_64" else 218
+nr_pt = 101 if m == "x86_64" else 117
+vs = None
 try:
     socket.socket(40, socket.SOCK_STREAM).close()
 except OSError as e:
-    vsock_err = e.errno
-# x86_64/aarch64: io_uring_setup=425, request_key=249(x86_64)/218(arm64), ptrace=101(x86_64)/117(arm64)
-import platform
-m = platform.machine()
-nr_reqkey = 249 if m == "x86_64" else 218
-nr_ptrace = 101 if m == "x86_64" else 117
-net_ns = os.readlink("/proc/self/ns/net")
-with open("/proc/net/dev", "r", encoding="utf-8") as f:
-    ifaces = sorted(line.split(":", 1)[0].strip() for line in f.readlines()[2:] if ":" in line)
-unshare_rc = os.system("unshare -r true >/dev/null 2>&1")
-print(json.dumps({
-    "net_ns": net_ns,
-    "ifaces": ifaces,
-    "unshare_rc": unshare_rc,
-    "vsock_errno": vsock_err,
-    "io_uring": check_sys(425, 1, 0),
-    "request_key": check_sys(nr_reqkey, 0, 0, 0, 0),
-    "ptrace": check_sys(nr_ptrace, 0, 1, 0, 0),
-}))
-`;
-const bwrapRes = cp.spawnSync(
-  "/usr/bin/bwrap",
-  [
-    "--unshare-user",
-    "--disable-userns",
-    "--unshare-net",
-    "--unshare-pid",
-    "--ro-bind", "/", "/",
-    "--proc", "/proc",
-    "--dev", "/dev",
-    "--",
-    "/usr/bin/python3", "-I", "-c", pyProbe,
-  ],
-  { encoding: "utf8" },
-);
-
-const out = {
-  uid: os.userInfo().uid,
-  kinMcpPort: process.env.KIN_MCP_PORT,
-  tmpdir: process.env.TMPDIR,
-  path: process.env.PATH,
-  agentRoot: process.env.KIN_AGENT_ROOT,
-  hostHome: kinHome,
-  leakedProxies,
-  t3Exists: fs.existsSync(`${kinHome}/.t3`),
-  inputRead: fs.readFileSync("/var/lib/kin-agent/in/input.txt", "utf8").trim(),
-  inWritable,
-  workRead,
-  resolvReadable,
-  mntCExists,
-  runEntries,
-  resolveEntries,
-  hasDbusSock: fs.existsSync("/run/dbus/system_bus_socket"),
-  hasJournalSock: fs.existsSync("/run/systemd/journal/socket"),
-  hasRunnerSock: fs.existsSync("/run/kin-agent/runner.sock"),
-  hostNetNs,
-  bwrapExit: bwrapRes.status,
-  bwrapStderr: (bwrapRes.stderr ?? "").trim(),
-  bwrap: bwrapRes.status === 0 ? JSON.parse(bwrapRes.stdout.trim()) : null,
-};
-
-sock.end(JSON.stringify(out));
-TS
-  chmod -R a+rX "/home/$KIN_USER/kin-builds/probe/ops/kin/agent" "/home/$KIN_USER/.local/share/mise/installs"
-
-  agent_uid="$(id -u "$AGENT_USER")"
-  runuser -u "$KIN_USER" -- python3 -I -c '
-import errno, json, socket, sys
-agent_uid, kin_home = int(sys.argv[1]), sys.argv[2]
-s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-s.settimeout(15)
-s.connect("/run/kin-agent/runner.sock")
-chunks = []
-while True:
-    b = s.recv(65536)
-    if not b: break
-    chunks.append(b)
-s.close()
-raw = b"".join(chunks).decode("utf-8")
-assert raw, "empty response from real kin-agent@.service"
-r = json.loads(raw)
-print("Real kin-agent@.service probe result:", json.dumps(r, indent=2))
-assert r["uid"] == agent_uid, r
-assert r["kinMcpPort"] == "3773", r
-assert r["tmpdir"] == "/tmp/kin-runner", r
-assert r["path"] == "/usr/bin:/bin", r
-assert r["agentRoot"] == "/var/lib/kin-agent", r
-assert r["hostHome"] == kin_home, r
-assert r["leakedProxies"] == [], r
-assert r["t3Exists"] is False, r
-assert r["inputRead"] == "input-ok", r
-assert r["inWritable"] is False, r
-assert r["workRead"] == "work-ok", r
-assert r["resolvReadable"] is True, f"M3 failed: /etc/resolv.conf unreadable: {r}"
-assert r["mntCExists"] is False, f"M3 failed: /mnt/c exposed: {r}"
-assert r["hasDbusSock"] is False, r
-assert r["hasJournalSock"] is False, r
-assert r["hasRunnerSock"] is False, r
-assert "io.systemd.Resolve" not in r["resolveEntries"], r
-assert r["bwrapExit"] == 0, f"bwrap failed inside real unit: {r}"
-b = r["bwrap"]
-assert b["net_ns"] != r["hostNetNs"], f"network namespace did not change: {r}"
-assert b["ifaces"] == ["lo"], f"unexpected interfaces inside bwrap: {b}"
-assert b["unshare_rc"] != 0, f"nested unshare -r unexpectedly succeeded: {b}"
-assert b["vsock_errno"] == errno.EAFNOSUPPORT, f"AF_VSOCK not blocked: {b}"
-assert b["io_uring"]["errno"] == errno.EPERM, f"io_uring not blocked with EPERM: {b}"
-assert b["request_key"]["errno"] == errno.EPERM, f"request_key not blocked with EPERM: {b}"
-assert b["ptrace"]["errno"] == errno.EPERM, f"ptrace not blocked with EPERM: {b}"
-' "$agent_uid" "/home/$KIN_USER"
-
-  # Verify setup.sh's line-6 contract with client.ts --selftest: pass, offline non-fatal, and security fail.
-  runuser -u "$KIN_USER" -- tee "/home/$KIN_USER/kin-builds/probe/ops/kin/agent/client.ts" >/dev/null <<'TS'
-const mode = process.env.KIN_FAKE_SELFTEST ?? "pass";
-if (mode === "pass") {
-  console.log("PASS local: ok\nPASS online: ok");
-  process.exit(0);
+    vs = e.errno
+ctypes.set_errno(0); libc.syscall(425, 1, 0); e_io = ctypes.get_errno()
+ctypes.set_errno(0); libc.syscall(nr_rk, 0, 0, 0, 0); e_rk = ctypes.get_errno()
+ctypes.set_errno(0); libc.syscall(nr_pt, 0, 1, 0, 0); e_pt = ctypes.get_errno()
+print(f"SYSCALLS={vs},{e_io},{e_rk},{e_pt}")
+""".strip()
+sh_cmd = "\n".join([
+    "echo E2E_OUT=ok",
+    'echo "UID=$(id -u)"',
+    'echo "TOOL=$(hello-tool)"',
+    f"""echo "RAW=$(curl -s -o /dev/null -w '%{{http_code}}' --max-time 2 --noproxy '*' http://127.0.0.1:{host_port}/ || true)" """,
+    f"""echo "PROXY=$(curl -s -o /dev/null -w '%{{http_code}}' --max-time 5 --noproxy '' --proxy "$HTTP_PROXY" http://127.0.0.1:{host_port}/ || true)" """,
+    'echo "RESOLV=$(test -r /etc/resolv.conf && echo yes || echo no)"',
+    'echo "MNTC=$(test -e /mnt/c && echo yes || echo no)"',
+    'echo "DBUS=$(test -e /run/dbus/system_bus_socket && echo yes || echo no)"',
+    'echo "UNSHARE=$(unshare -r true 2>/dev/null && echo ok || echo refused)"',
+    f"/usr/bin/python3 -I -c {shlex.quote(py_probe)}",
+])
+req = {
+    "type": "request",
+    "kind": "run",
+    "thread": "e2e-thread",
+    "run": run_id,
+    "argv": ["/bin/sh", "-c", sh_cmd],
+    "cwd": "/var/lib/kin-agent/work/e2e-thread",
+    "env": {},
+    "internet": {"mode": "full", "trusted": []},
+    "provider": "none",
 }
-if (mode === "offline") {
-  console.log("PASS local: ok\nFAIL online: offline");
-  process.exit(1);
-}
-console.log("PASS online: ok\nFAIL local: leaked");
-process.exit(1);
-TS
-  chmod 0644 "/home/$KIN_USER/kin-builds/probe/ops/kin/agent/client.ts"
-  "$SRC_STAGE/setup.sh" --user "$KIN_USER" --agent-user "$AGENT_USER" >"$LOG_DIR/st-pass.log" 2>&1 || true
-  assert_grep "✓ fence self-test: an agent run can't read" "$LOG_DIR/st-pass.log" "line 6 pass branch"
-  KIN_FAKE_SELFTEST=offline "$SRC_STAGE/setup.sh" --user "$KIN_USER" --agent-user "$AGENT_USER" >"$LOG_DIR/st-offline.log" 2>&1 || true
-  assert_grep "✓ fence self-test: local walls passed \(offline:" "$LOG_DIR/st-offline.log" "line 6 offline non-fatal branch"
-  KIN_FAKE_SELFTEST=fail "$SRC_STAGE/setup.sh" --user "$KIN_USER" --agent-user "$AGENT_USER" >"$LOG_DIR/st-fail.log" 2>&1 || true
-  assert_grep "✗ fence self-test: an agent run can't read" "$LOG_DIR/st-fail.log" "line 6 security-fail branch"
+with open(req_path, "w", encoding="utf-8") as f:
+    json.dump(req, f)
+PY
+  chmod 0600 "$E2E_REQ"
+  chown "$KIN_USER:$KIN_USER" "$E2E_REQ"
 
-  # Remove the probe build so step 7 starts clean.
-  runuser -u "$KIN_USER" -- rm -rf "/home/$KIN_USER/kin-current" "/home/$KIN_USER/kin-builds/probe"
-else
-  echo "SKIP: node not found in PATH or KIN_TEST_NODE_BIN; skipping ExecStart=/opt/kin-agent/node probe."
-fi
+  set +e
+  E2E_OUT="$(runuser -u "$KIN_USER" -- /opt/kin-agent/node /opt/kin-agent/client.ts --request-file "$E2E_REQ" --socket /run/kin-agent/runner.sock </dev/null 2>&1)"
+  E2E_RC=$?
+  set -e
+  kill "$LISTENER_PID" >/dev/null 2>&1 || true
+  wait "$LISTENER_PID" >/dev/null 2>&1 || true
 
-echo "== 7. F2' runner end-to-end self-test (when ops/kin/agent/runner.ts is present) =="
-if [ -f "$REPO_ROOT/ops/kin/agent/runner.ts" ] && [ -d "$REPO_ROOT/ops/kin/agent/node_modules/@anthropic-ai/sandbox-runtime" ]; then
-  [ -n "$NODE_SRC" ] && [ -x "$NODE_SRC" ] || fail "node is required when ops/kin/agent/runner.ts is present"
-  if [ -f "$REPO_ROOT/ops/kin/agent/selftest.sh" ]; then
-    # M4: every proxy refusal probe in selftest.sh must bypass NO_PROXY with --noproxy '' and check HTTP 403.
-    assert_grep -- "--noproxy ''" "$REPO_ROOT/ops/kin/agent/selftest.sh" "M4: selftest.sh uses --noproxy ''"
-    assert_grep "403" "$REPO_ROOT/ops/kin/agent/selftest.sh" "M4: selftest.sh asserts proxy HTTP 403"
+  echo "Combined E2E output (rc=$E2E_RC):"
+  printf '%s\n' "$E2E_OUT"
+  [ "$E2E_RC" -eq 0 ] || fail "Combined E2E exited with $E2E_RC"
+  printf '%s' "$E2E_OUT" | grep -q '^E2E_OUT=ok$' || fail "Combined E2E missing E2E_OUT=ok"
+  printf '%s' "$E2E_OUT" | grep -q "^UID=$AGENT_UID$" || fail "Combined E2E did not run as $AGENT_USER ($AGENT_UID)"
+  printf '%s' "$E2E_OUT" | grep -q '^TOOL=SYNCED_TOOL_OK$' || fail "Combined E2E could not run synced tool from /var/lib/kin-agent/tools"
+  printf '%s' "$E2E_OUT" | grep -q '^RAW=000$' || fail "Combined E2E raw TCP reached host listener"
+  printf '%s' "$E2E_OUT" | grep -q '^PROXY=403$' || fail "Combined E2E proxy did not return 403 for host listener"
+  printf '%s' "$E2E_OUT" | grep -q '^RESOLV=yes$' || fail "Combined E2E /etc/resolv.conf unreadable (M3)"
+  printf '%s' "$E2E_OUT" | grep -q '^MNTC=no$' || fail "Combined E2E /mnt/c exposed (M3)"
+  printf '%s' "$E2E_OUT" | grep -q '^DBUS=no$' || fail "Combined E2E /run/dbus socket exposed (S3)"
+  printf '%s' "$E2E_OUT" | grep -q '^UNSHARE=refused$' || fail "Combined E2E nested unshare succeeded"
+  printf '%s' "$E2E_OUT" | grep -q '^SYSCALLS=97,1,1,1$' || fail "Combined E2E syscall/AF_VSOCK filter mismatch"
+  if printf '%s' "$E2E_OUT" | grep -q "HOST_LISTENER_SECRET"; then
+    fail "Combined E2E leaked host listener secret!"
   fi
-  runuser -u "$KIN_USER" -- install -d -m 0755 \
-    "/home/$KIN_USER/kin-builds/f2/ops/kin/agent" \
-    "/home/$KIN_USER/.local/share/mise/installs/node/test/bin"
-  cp -a "$REPO_ROOT/ops/kin/agent/." "/home/$KIN_USER/kin-builds/f2/ops/kin/agent/"
-  chown -R "$KIN_USER:$KIN_USER" "/home/$KIN_USER/kin-builds/f2/ops/kin/agent"
-  cp -L "$NODE_SRC" "/home/$KIN_USER/.local/share/mise/installs/node/test/bin/node"
-  chown "$KIN_USER:$KIN_USER" "/home/$KIN_USER/.local/share/mise/installs/node/test/bin/node"
-  chmod 0755 "/home/$KIN_USER/.local/share/mise/installs/node/test/bin/node"
-  runuser -u "$KIN_USER" -- ln -sfn "/home/$KIN_USER/.local/share/mise/installs/node/test/bin/node" "/home/$KIN_USER/kin-builds/f2/ops/kin/agent/node"
-  runuser -u "$KIN_USER" -- ln -sfn "/home/$KIN_USER/kin-builds/f2" "/home/$KIN_USER/kin-current"
-  chmod -R a+rX "/home/$KIN_USER/kin-builds/f2/ops/kin/agent" "/home/$KIN_USER/.local/share/mise/installs"
-
-  "$SRC_STAGE/setup.sh" --user "$KIN_USER" --agent-user "$AGENT_USER" >"$LOG_DIR/run-f2.log" 2>&1 || true
-  echo "--- Checklist with F2' runner staged ---"
-  sed -n '/^Avalon Flow host checklist/,$p' "$LOG_DIR/run-f2.log"
-  assert_grep "✓ fence self-test:" "$LOG_DIR/run-f2.log" "check 6: real F2' self-test passed"
+  [ ! -e "/var/lib/kin-agent/homes/$E2E_RUN_ID" ] || fail "Run home /var/lib/kin-agent/homes/$E2E_RUN_ID was not cleaned up"
 else
-  echo "SKIP: ops/kin/agent/runner.ts is absent on this branch (F2' provides it); skipping F2' client.ts --selftest (real unit + bwrap walls verified in step 6)."
+  echo "SKIP: /opt/kin-agent/runner.ts not installed; skipping combined E2E."
 fi
 
 echo "== 8. Cleanup & verify clean machine =="
@@ -516,4 +512,4 @@ for leftover in /etc/kin-agent /var/lib/kin-agent /run/kin-agent /opt/kin-agent 
   [ ! -e "$leftover" ] || fail "$leftover still present after cleanup"
 done
 
-echo "PASS: host fence setup (F1') verification succeeded and left the machine clean."
+echo "PASS: host fence setup + H1 symlink defense + combined E2E verification succeeded and left the machine clean."

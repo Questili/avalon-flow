@@ -430,51 +430,53 @@ server_url`);
     expect(out).toEqual(["http://127.0.0.1:4100"]);
   });
 
-  it("installs the pinned agent sandbox-runtime with npm ci --ignore-scripts and chmod a+rX under strict umask", () => {
+  it("syncs kin toolchains into /var/lib/kin-agent/tools with group-read permissions and warns on /opt/kin-agent drift", () => {
     const { out, said } = onFakeHost(`
 umask 077
+AGENT_TOOLS_DIR="$HOME/fake-agent-tools"
+AGENT_OPT_DIR="$HOME/fake-opt-agent"
+mkdir -p "$AGENT_TOOLS_DIR" "$AGENT_OPT_DIR"
+mkdir -p "$HOME/.local/share/mise/installs/node/26.14.0/bin" \
+  "$HOME/.local/share/claude/versions" \
+  "$HOME/.t3/kin-tools" \
+  "$HOME/.local/share/fonts"
+printf '#!/bin/sh\\nexit 0\\n' >"$HOME/.local/share/mise/installs/node/26.14.0/bin/node"
+chmod 0700 "$HOME/.local/share/mise/installs/node/26.14.0/bin/node"
+printf '#!/bin/sh\\nexit 0\\n' >"$HOME/.local/share/claude/versions/2.1.0"
+chmod 0700 "$HOME/.local/share/claude/versions/2.1.0"
+echo "typst" >"$HOME/.t3/kin-tools/typst"
+echo "font" >"$HOME/.local/share/fonts/a.ttf"
+sync_agent_tools
+echo "sync-status $?"
+echo "node-exists $(test -x "$AGENT_TOOLS_DIR/mise/installs/node/26.14.0/bin/node" && echo yes || echo no)"
+echo "claude-exists $(test -x "$AGENT_TOOLS_DIR/claude/versions/2.1.0" && echo yes || echo no)"
+echo "tools-exists $(test -f "$AGENT_TOOLS_DIR/kin-tools/typst" && echo yes || echo no)"
+echo "fonts-exists $(test -f "$AGENT_TOOLS_DIR/fonts/a.ttf" && echo yes || echo no)"
+# Group read/exec bits must be set despite umask 077 so kin-agent can run synced tools.
+echo "node-group-exec $(stat -c '%a' "$AGENT_TOOLS_DIR/mise/installs/node/26.14.0/bin/node" 2>/dev/null || stat -f '%Lp' "$AGENT_TOOLS_DIR/mise/installs/node/26.14.0/bin/node")"
+# Check drift warning when /opt/kin-agent differs from the build.
 BUILD="$HOME/kin-builds/agent-build"
-FAKE_NODE_DIR="$HOME/.local/share/mise/installs/node/26.14.0"
-mkdir -p "$BUILD/ops/kin/agent" "$FAKE_NODE_DIR/bin"
-printf '#!/bin/sh\\nexit 0\\n' >"$FAKE_NODE_DIR/bin/node"
-chmod 0700 "$FAKE_NODE_DIR/bin/node"
-echo '{}' >"$BUILD/ops/kin/agent/package.json"
-echo '{}' >"$BUILD/ops/kin/agent/package-lock.json"
-touch "$BUILD/ops/kin/agent/runner.ts"
-mise() {
-  if [ "$1" = exec ]; then
-    shift 3
-    case "$*" in
-      "npm ci --ignore-scripts --omit=dev --no-audit --no-fund")
-        echo "npm-ci: $*"
-        mkdir -p node_modules/@anthropic-ai/sandbox-runtime
-        echo '{"version":"0.0.83"}' >node_modules/@anthropic-ai/sandbox-runtime/package.json
-        return 0 ;;
-      "sh -c command -v node")
-        echo "$FAKE_NODE_DIR/bin/node"
-        return 0 ;;
-    esac
-  fi
-  return 1
-}
-install_agent_sandbox "$BUILD" "26.14.0"
-echo "status $?"
-echo "link $(readlink "$BUILD/ops/kin/agent/node" | sed "s|$HOME|~|")"
-# World-read/exec bits must be set despite umask 077 so kin-agent can read /opt/kin-agent and mise node.
-echo "pkg-mode $(test -r "$BUILD/ops/kin/agent/node_modules/@anthropic-ai/sandbox-runtime/package.json" && stat -c '%a' "$BUILD/ops/kin/agent/node_modules/@anthropic-ai/sandbox-runtime/package.json" 2>/dev/null || stat -f '%Lp' "$BUILD/ops/kin/agent/node_modules/@anthropic-ai/sandbox-runtime/package.json")"
-echo "node-mode $(stat -c '%a' "$FAKE_NODE_DIR/bin/node" 2>/dev/null || stat -f '%Lp' "$FAKE_NODE_DIR/bin/node")"
-# Without ops/kin/agent/package-lock.json, install_agent_sandbox is a clean no-op.
-mkdir -p "$HOME/kin-builds/pre-fence"
-install_agent_sandbox "$HOME/kin-builds/pre-fence" "26.14.0"
-echo "pre-fence $?"`);
+mkdir -p "$BUILD/ops/kin/agent"
+echo "new-runner" >"$BUILD/ops/kin/agent/runner.ts"
+echo "old-runner" >"$AGENT_OPT_DIR/runner.ts"
+check_opt_runner_drift "$BUILD"
+# Never creates ops/kin/agent/node inside the build.
+echo "build-node-absent $(test ! -e "$BUILD/ops/kin/agent/node" && echo yes || echo no)"
+# Skips cleanly when AGENT_TOOLS_DIR does not exist.
+AGENT_TOOLS_DIR="$HOME/no-such-tools-dir"
+sync_agent_tools
+echo "missing-dir-status $?"`);
     expect(out, said).toEqual([
-      "npm-ci: npm ci --ignore-scripts --omit=dev --no-audit --no-fund",
-      "status 0",
-      "link ~/.local/share/mise/installs/node/26.14.0/bin/node",
-      "pkg-mode 644",
-      "node-mode 755",
-      "pre-fence 0",
+      "sync-status 0",
+      "node-exists yes",
+      "claude-exists yes",
+      "tools-exists yes",
+      "fonts-exists yes",
+      expect.stringMatching(/^node-group-exec 7[57][045]$/),
+      "build-node-absent yes",
+      "missing-dir-status 0",
     ]);
+    expect(said).toContain("agent runner files changed (runner.ts)");
   });
 });
 

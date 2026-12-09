@@ -44,6 +44,10 @@ describe("kin setup.sh agent fence", () => {
     expect(stdout).toContain(
       "+ install -d -m 2750 -o kintestdry -g kinagentdry /var/lib/kin-agent/in",
     );
+    expect(stdout).toContain(
+      "+ install -d -m 2750 -o kintestdry -g kinagentdry /var/lib/kin-agent/tools",
+    );
+    expect(stdout).toContain("/opt/kin-agent");
     expect(stdout).toContain("/etc/kin-agent/version");
     expect(stdout).toContain("/etc/systemd/system/kin-agent.slice");
     expect(stdout).toContain("/etc/systemd/system/kin-agent.socket");
@@ -90,7 +94,8 @@ describe("kin setup.sh agent fence", () => {
     expect(NodeFS.existsSync(NodePath.join(HOST_DIR, "kin-agent-firewall.service"))).toBe(false);
 
     const version = NodeFS.readFileSync(NodePath.join(HOST_DIR, "fence-version"), "utf8").trim();
-    expect(version).toBe("FENCE_VERSION=1");
+    expect(version).toContain("FENCE_VERSION=1");
+    expect(version).toContain("FENCE_MCP_PORT=@T3CODE_PORT@");
 
     const slice = NodeFS.readFileSync(NodePath.join(HOST_DIR, "kin-agent.slice"), "utf8");
     expect(slice).toContain("CPUWeight=10");
@@ -110,7 +115,10 @@ describe("kin setup.sh agent fence", () => {
     expect(service).not.toMatch(/^ProcSubset=/m);
     expect(service).not.toMatch(/^ProtectKernelTunables=/m);
     expect(service).not.toMatch(/^InaccessiblePaths=.*\/mnt/m);
-    expect(service).toContain("ConditionPathExists=@KIN_HOME@/kin-current/ops/kin/agent/runner.ts");
+    // H1: root unit must NEVER resolve, mount, or execute any path under @KIN_HOME@.
+    expect(service).not.toContain("@KIN_HOME@");
+    expect(service).not.toContain("@KIN_TOOLS@");
+    expect(service).toContain("ConditionPathExists=/opt/kin-agent/runner.ts");
     expect(service).toContain("User=@AGENT_USER@");
     expect(service).toContain("Group=@AGENT_USER@");
     expect(service).toContain("ExecStart=/opt/kin-agent/node /opt/kin-agent/runner.ts");
@@ -121,7 +129,6 @@ describe("kin setup.sh agent fence", () => {
     expect(service).toContain("Environment=TMPDIR=/tmp/kin-runner");
     expect(service).toContain("Environment=PATH=/usr/bin:/bin");
     expect(service).toContain("Environment=KIN_AGENT_ROOT=/var/lib/kin-agent");
-    expect(service).toContain("Environment=KIN_HOST_HOME=@KIN_HOME@");
     expect(service).toContain("ProtectHome=tmpfs");
     expect(service).toContain("ProtectSystem=strict");
     expect(service).toContain("TemporaryFileSystem=/run:ro");
@@ -131,6 +138,7 @@ describe("kin setup.sh agent fence", () => {
     expect(service).toContain("TemporaryFileSystem=/mnt:ro");
     expect(service).toContain("BindReadOnlyPaths=-/mnt/wsl/resolv.conf");
     expect(service).toContain("ReadWritePaths=/var/lib/kin-agent/work /var/lib/kin-agent/homes");
+    expect(service).toContain("ReadOnlyPaths=/var/lib/kin-agent/in /var/lib/kin-agent/tools");
     expect(service).toContain("PrivateTmp=yes");
     expect(service).toContain("PrivateIPC=yes");
     expect(service).toContain("NoNewPrivileges=yes");
@@ -142,5 +150,10 @@ describe("kin setup.sh agent fence", () => {
     );
     expect(service).toContain("SystemCallErrorNumber=EPERM");
     expect(service).toContain("InaccessiblePaths=-/media -/run/WSL");
+
+    // AppArmor branch must never install a host-wide unconfined /usr/bin/bwrap profile.
+    const setupText = NodeFS.readFileSync(SCRIPT, "utf8");
+    expect(setupText).not.toContain("profile bwrap /usr/bin/bwrap");
+    expect(setupText).not.toContain("/etc/apparmor.d/bwrap\n");
   });
 });
