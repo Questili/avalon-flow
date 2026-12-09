@@ -285,7 +285,7 @@ export const turnAskerIsOwnerLevel = Effect.fn("KinAudience.turnAskerIsOwnerLeve
       if (row.setter !== null) actors.add(row.setter);
       else sawUnownedSchedule = true;
     }
-    if (sawUnownedSchedule && actors.size === 0) return false;
+    if (sawUnownedSchedule && (yield* effectiveAudience(turn)) !== "owner_only") return false;
     if (actors.size > 0) return [...actors].every((person) => behind.level.has(person));
     return (yield* effectiveAudience(turn)) === "owner_only";
   },

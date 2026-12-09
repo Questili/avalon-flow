@@ -2,11 +2,22 @@ import { KinAgentId, KinPersonId, type KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { aborted, CHAT_ANSWER_TAGS, effectiveAudience, peopleBehind } from "../lead/Audience.ts";
+import {
+  aborted,
+  CHAT_ANSWER_TAGS,
+  effectiveAudience,
+  peopleBehind,
+  turnAskerIsOwnerLevel,
+} from "../lead/Audience.ts";
 import { outsideReview } from "../lead/outsideReview.ts";
 import { outsideTriage } from "../lead/outsideTriage.ts";
 import { directKey } from "../lead/LeadAccess.ts";
-import { liveConnections, personConnections, type ConnectionRow } from "./ConnectionRows.ts";
+import {
+  connectionAllowsTeammates,
+  liveConnections,
+  personConnections,
+  type ConnectionRow,
+} from "./ConnectionRows.ts";
 
 type Turn = {
   readonly orgId: KinOrgId;
@@ -65,7 +76,10 @@ export const turnMailboxes = Effect.fn("KinConnections.turnMailboxes")(function*
     !company &&
     ((yield* outsideTriage(turn)) !== undefined || (yield* outsideReview(turn)) !== undefined);
   const live: ReadonlyArray<ConnectionRow> = outside ? [] : yield* liveConnections(turn.orgId);
-  const companyRows = company ? live : live.filter((row) => row.kind !== "builtin");
+  const ownerAsker = company ? true : yield* turnAskerIsOwnerLevel(turn);
+  const companyRows = live.filter((row) =>
+    row.kind === "builtin" ? company : ownerAsker || connectionAllowsTeammates(row),
+  );
   const rows: ReadonlyArray<ConnectionRow> = [...own, ...companyRows];
   // `alone`: the turn is one person's, mailbox or not; `person`: theirs is connected.
   return { company, person: own.length === 0 ? null : person, alone: person, rows };

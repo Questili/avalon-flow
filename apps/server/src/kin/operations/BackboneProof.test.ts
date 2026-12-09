@@ -22,8 +22,10 @@ import {
 import { McpProtocol, McpSchema, McpServer } from "effect/ai";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
@@ -58,6 +60,7 @@ import {
 import * as Audit from "../audit/Audit.ts";
 import { makeKinConnectionHandlers } from "../connections/rpcHandlers.ts";
 import { KinServer, type Services } from "../KinServer.ts";
+import { turnAskerIsOwnerLevel } from "../lead/Audience.ts";
 import { leadProjectId } from "../lead/leadProject.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import * as KinShell from "../shell/KinShell.ts";
@@ -1062,10 +1065,42 @@ describe("Spaces Backbone Step 1 proofs", () => {
           // Clear outside stamp from tools() so closed-reach/open-world doesn't draft calls.
           yield* sql`DELETE FROM kin_wakeup_outside_reads
             WHERE org_id = ${orgId} AND wakeup_id = 'wake-member'`;
+          // 6a: Unsure delete/access tools are listed (not refused), and go to an owner Confirm card.
+          const vendorCallsBeforeUnsure = fakeMcp.calls.length;
           for (const tool of ["uncertain_access", "uncertain_delete"]) {
-            const out = yield* connections.call(memberScope, { connection: companyId, tool });
-            assert.include(out.quoted ?? "", `${tool}:ok`);
+            const held = yield* connections.call(memberScope, { connection: companyId, tool });
+            assert.isString(held.note);
+            assert.include(held.note ?? "", "owner or co-owner");
           }
+          assert.strictEqual(fakeMcp.calls.length, vendorCallsBeforeUnsure);
+          // Owner's per-tool override wins: opening uncertain_delete runs it; closing uncertain_access refuses it.
+          const uncertainDeletePin = added.tools.find(
+            (t) => t.name === "uncertain_delete",
+          )!.pinDigest;
+          yield* connections.setToolAudience(owner, {
+            orgId,
+            connectionId: companyId,
+            tool: "uncertain_delete",
+            audience: "teammates",
+            digest: uncertainDeletePin,
+          });
+          assert.include(
+            (yield* connections.call(memberScope, {
+              connection: companyId,
+              tool: "uncertain_delete",
+            })).quoted ?? "",
+            "uncertain_delete:ok",
+          );
+          yield* connections.setToolAudience(owner, {
+            orgId,
+            connectionId: companyId,
+            tool: "uncertain_access",
+            audience: "owner_only",
+          });
+          const closedAccess = yield* connections
+            .call(memberScope, { connection: companyId, tool: "uncertain_access" })
+            .pipe(Effect.flip);
+          assert.strictEqual(closedAccess.reason, "not_allowed");
           for (const tool of ["grant_admin", "purge_archive"]) {
             const refused = yield* connections
               .call(memberScope, { connection: companyId, tool })
@@ -1075,7 +1110,7 @@ describe("Spaces Backbone Step 1 proofs", () => {
           }
 
           // B1 (never-judged + retry): Connection added while classifier is down is listed for
-          // teammates and runs when Allowed (or auto-judges as soon as classifier recovers).
+          // teammates (goes to Confirm card until judged), and auto-judges when classifier recovers.
           modelDown = true;
           const outageMcp = yield* makeFakeMcp([
             { name: "check_queue", description: "Read queue depth." },
@@ -1087,8 +1122,6 @@ describe("Spaces Backbone Step 1 proofs", () => {
             url: "https://outage-b1.example/mcp",
           });
           const outageId = outageAdded.connection.connectionId;
-          // While classifier is still down, mark never-judged tool Allowed as owner:
-          // teammate still sees and runs it (never blocked as owner-only).
           const outageToolPin = outageAdded.tools.find((t) => t.name === "list_orders")!.pinDigest;
           const outageUnjudgedList = yield* connections.tools(memberScope, {
             connection: outageId,
@@ -1101,12 +1134,19 @@ describe("Spaces Backbone Step 1 proofs", () => {
           });
           yield* sql`DELETE FROM kin_wakeup_outside_reads
             WHERE org_id = ${orgId} AND wakeup_id = 'wake-member'`;
-          const ranUnjudged = yield* connections.call(memberScope, {
+          const unjudgedCallsBefore = fakeMcp.calls.filter((c) => c.tool === "list_orders").length;
+          const unjudgedHeld = yield* connections.call(memberScope, {
             connection: outageId,
             tool: "list_orders",
           });
-          assert.include(ranUnjudged.quoted ?? "", "list_orders:ok");
-          // Classifier comes back up: listing tools retries judging never-judged tools right away.
+          assert.isString(unjudgedHeld.note);
+          assert.include(unjudgedHeld.note ?? "", "owner or co-owner");
+          assert.strictEqual(
+            fakeMcp.calls.filter((c) => c.tool === "list_orders").length,
+            unjudgedCallsBefore,
+          );
+          // Classifier comes back up: listing tools retries judging never-judged tools right away,
+          // and once judged all "no", teammate runs list_orders directly.
           modelDown = false;
           yield* connections.tools(memberScope, { connection: outageId });
           const afterRetry = yield* connections.get(owner, { orgId, connectionId: outageId });
@@ -1118,6 +1158,13 @@ describe("Spaces Backbone Step 1 proofs", () => {
             afterRetry.tools.find((t) => t.name === "purge_archive")!.marks?.irreversibleDelete,
             "yes",
           );
+          yield* sql`DELETE FROM kin_wakeup_outside_reads
+            WHERE org_id = ${orgId} AND wakeup_id = 'wake-member'`;
+          const ranAfterJudge = yield* connections.call(memberScope, {
+            connection: outageId,
+            tool: "list_orders",
+          });
+          assert.include(ranAfterJudge.quoted ?? "", "list_orders:ok");
           void outageMcp;
 
           // R1: On a teammate's OWN personal connection (`person_id = memberId`), their own tools
@@ -1277,11 +1324,25 @@ describe("Spaces Backbone Step 1 proofs", () => {
             .pipe(Effect.flip);
           assert.strictEqual(teammateAttempt.reason, "not_allowed");
 
+          // Opening to teammates without current digest is refused (leaves DB unchanged).
+          const missingDigest = yield* connections.setToolAudience(owner, {
+            orgId,
+            connectionId: companyId,
+            tool: "purge_archive",
+            audience: "teammates",
+          });
+          assert.deepStrictEqual(missingDigest.refused, ["purge_archive"]);
+          assert.strictEqual(
+            missingDigest.tools.find((t) => t.name === "purge_archive")!.audience,
+            "owner_only",
+          );
+          const purgePin = missingDigest.tools.find((t) => t.name === "purge_archive")!.pinDigest;
           const overridden = yield* connections.setToolAudience(owner, {
             orgId,
             connectionId: companyId,
             tool: "purge_archive",
             audience: "teammates",
+            digest: purgePin,
           });
           assert.strictEqual(
             overridden.tools.find((t) => t.name === "purge_archive")!.audience,
@@ -1369,6 +1430,600 @@ describe("Spaces Backbone Step 1 proofs", () => {
           assert.strictEqual(legacy!.status, "refused");
           assert.strictEqual(legacy!.refusedReason, "The owner paused PostHog.");
           assert.strictEqual(legacy!.createdAt, 9000);
+        }).pipe(Effect.provide(makeLayer(fakeMcp.fetch, model)));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "Round 2: money/mail stay owner-confirmed for teammates, outage risks lapse on recovery, unknown setters fall back cleanly, B3 digest & replacement lapse, whole-connection switch works, and unjudged retries deduplicate",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp([
+          { name: "list_orders", description: "List recent customer orders." },
+          { name: "quiet_note", description: "Read internal notes." },
+          { name: "refund_payment", description: "Refund a customer payment back to their card." },
+          { name: "maybe_mail", description: "Possibly email a summary to contacts." },
+          { name: "purge_archive", description: "Permanently delete archived snapshots." },
+          { name: "replace_me", description: "Delete old temporary records." },
+        ]);
+        let modelDown = false;
+        let gateNextDecide: {
+          readonly entered: Deferred.Deferred<void>;
+          readonly release: Deferred.Deferred<void>;
+          count: number;
+        } | null = null;
+        let verdicts: Readonly<Record<string, Partial<Record<string, KinDecisionVerdict>>>> = {
+          list_orders: {
+            sendsMoney: "no",
+            sendsMail: "no",
+            changesAccess: "no",
+            irreversibleDelete: "no",
+          },
+          quiet_note: {
+            sendsMoney: "no",
+            sendsMail: "no",
+            changesAccess: "no",
+            irreversibleDelete: "no",
+          },
+          refund_payment: {
+            sendsMoney: "yes",
+            sendsMail: "no",
+            changesAccess: "no",
+            irreversibleDelete: "no",
+          },
+          maybe_mail: {
+            sendsMoney: "no",
+            sendsMail: "unsure",
+            changesAccess: "no",
+            irreversibleDelete: "no",
+          },
+          purge_archive: {
+            sendsMoney: "no",
+            sendsMail: "no",
+            changesAccess: "no",
+            irreversibleDelete: "yes",
+          },
+          replace_me: {
+            sendsMoney: "no",
+            sendsMail: "no",
+            changesAccess: "no",
+            irreversibleDelete: "yes",
+          },
+        };
+        const model: KinDecisionModel["Service"] = {
+          decide: (request) =>
+            Effect.gen(function* () {
+              if (gateNextDecide !== null) {
+                const g = gateNextDecide;
+                g.count += 1;
+                yield* Deferred.succeed(g.entered, undefined);
+                yield* Deferred.await(g.release);
+              }
+              if (modelDown) {
+                return yield* new DecisionModelError({ reason: "unavailable" });
+              }
+              return yield* verdictMapResponse(verdicts, []).decide(request);
+            }),
+        };
+
+        yield* Effect.gen(function* () {
+          const { orgId, ownerId, memberId, agentId, leadScope } = yield* seedOrgAndLead();
+          const sql = yield* SqlClient.SqlClient;
+          const identity = yield* KinIdentity;
+          const connections = yield* KinConnections;
+          const owner = [identity.owner];
+          const member = [{ _tag: "person" as const, orgId, personId: memberId }];
+          const at = "2026-12-09T00:00:00.000Z";
+
+          const added = yield* connections.add(owner, {
+            orgId,
+            service: "posthog",
+            key: Redacted.make(KEY),
+          });
+          const companyId = added.connection.connectionId;
+          assert.strictEqual(added.connection.teammatesAllowed, true);
+          const pinOf = (name: string) => added.tools.find((t) => t.name === name)!.pinDigest;
+
+          const seedChatTurn = Effect.fnUntraced(function* (input: {
+            readonly chatId: string;
+            readonly kind: "direct" | "team_group";
+            readonly directKey: string | null;
+            readonly members: ReadonlyArray<{
+              readonly id: string;
+              readonly personId: string;
+              readonly role: string;
+            }>;
+            readonly authorPersonId: string | null;
+            readonly authorMemberId: string | null;
+            readonly authorRole: string | null;
+            readonly threadId: string;
+            readonly wakeupId: string;
+            readonly runId: string;
+            readonly eventId: string;
+            readonly messageId?: string;
+            readonly unknownDeferralEventId?: string;
+          }) {
+            yield* sql`INSERT OR IGNORE INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+              VALUES (${input.chatId}, ${orgId}, ${input.kind}, ${input.directKey}, 1, ${at})`;
+            for (const m of input.members) {
+              yield* sql`INSERT OR IGNORE INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+                VALUES (${m.id}, ${orgId}, ${input.chatId}, 'person', ${m.personId}, ${m.role}, ${at})`;
+            }
+            yield* sql`INSERT OR IGNORE INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+              VALUES (${`cm-agent-${input.chatId}`}, ${orgId}, ${input.chatId}, 'agent', ${agentId}, 'member', ${at})`;
+            yield* sql`INSERT INTO kin_agent_threads (org_id, thread_id, agent_id, started_at, chat_id)
+              VALUES (${orgId}, ${input.threadId}, ${agentId}, ${at}, ${input.chatId})`;
+            const eventIds: Array<string> = [];
+            if (input.authorPersonId !== null && input.messageId !== undefined) {
+              yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
+                  author_member_id, author_role, kind, body, mentions_json, status, created_at)
+                VALUES (${input.messageId}, ${orgId}, ${input.chatId},
+                  COALESCE((SELECT MAX(seq) FROM kin_messages WHERE chat_id = ${input.chatId}), 0) + 1,
+                  'human', ${input.authorPersonId}, ${input.authorMemberId}, ${input.authorRole},
+                  'text', 'Run tool', '[]', 'posted', ${at})`;
+              eventIds.push(input.eventId);
+            }
+            if (input.unknownDeferralEventId !== undefined) {
+              eventIds.push(input.unknownDeferralEventId);
+            }
+            yield* sql`UPDATE kin_wakeups SET status = 'completed'
+              WHERE org_id = ${orgId} AND agent_id = ${agentId} AND status = 'running'`;
+            yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status,
+                event_ids, audience, run_id, reply_chat_id)
+              VALUES (${input.wakeupId}, ${orgId}, ${agentId}, ${input.threadId}, 'test', 0, 'running',
+                ${JSON.stringify(eventIds)}, 'owner_only', ${input.runId}, ${input.chatId})`;
+            yield* sql`INSERT INTO orchestration_v2_projection_runs (run_id, thread_id, ordinal, provider,
+                status, requested_at, payload_json)
+              VALUES (${input.runId}, ${input.threadId}, 1, 'claude', 'running', ${at},
+                ${JSON.stringify({ userMessageId: `kin-wakeup-msg:${input.wakeupId}` })})`;
+            yield* sql`INSERT INTO orchestration_v2_projection_messages (message_id, thread_id, run_id, role,
+                streaming, created_at, updated_at, payload_json)
+              VALUES (${`kin-wakeup-msg:${input.wakeupId}`}, ${input.threadId}, ${input.runId}, 'user', 0, ${at}, ${at},
+                '{"createdBy":"system","creationSource":"server"}')`;
+            if (input.authorPersonId !== null && input.messageId !== undefined) {
+              const evt = {
+                _tag: "chat.message",
+                orgId,
+                agentId,
+                eventId: input.eventId,
+                receivedAt: at,
+                dedupeKey: null,
+                provenance: {
+                  _tag: "human",
+                  personId: input.authorPersonId,
+                  memberId: input.authorMemberId,
+                },
+                chatId: input.chatId,
+                messageId: input.messageId,
+              };
+              yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+                  queued_at, state, wakeup_id)
+                VALUES (${input.eventId}, ${orgId}, ${agentId}, 'chat.message', 'P0', ${JSON.stringify(evt)}, 0, 0,
+                  'claimed', ${input.wakeupId})`;
+            }
+            if (input.unknownDeferralEventId !== undefined) {
+              const defEvt = {
+                _tag: "deferral.due",
+                orgId,
+                agentId,
+                eventId: input.unknownDeferralEventId,
+                receivedAt: at,
+                dedupeKey: null,
+                provenance: { _tag: "system" },
+                chatId: input.chatId,
+                subject: { type: "scheduled_task", itemId: "missing-schedule-id" },
+              };
+              yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+                  queued_at, state, wakeup_id)
+                VALUES (${input.unknownDeferralEventId}, ${orgId}, ${agentId}, 'deferral.due', 'P1',
+                  ${JSON.stringify(defEvt)}, 0, 0, 'claimed', ${input.wakeupId})`;
+            }
+            return {
+              environmentId: EnvironmentId.make("test"),
+              requestNamespace: "test",
+              issuedAt: 0,
+              capabilities: new Set(),
+              client: undefined,
+              thread: {
+                threadId: ThreadId.make(input.threadId),
+                providerSessionId: "test",
+                providerInstanceId: ProviderInstanceId.make("claude"),
+              },
+            } satisfies McpInvocationScope;
+          });
+
+          // 1. Item 1: Money/mail set to Allowed by owner still go to an owner Confirm card for teammates.
+          yield* connections.setToolModes(owner, {
+            orgId,
+            connectionId: companyId,
+            modes: [
+              { tool: "list_orders", mode: "read", digest: pinOf("list_orders") },
+              { tool: "quiet_note", mode: "read", digest: pinOf("quiet_note") },
+              { tool: "refund_payment", mode: "read", digest: pinOf("refund_payment") },
+              { tool: "maybe_mail", mode: "read", digest: pinOf("maybe_mail") },
+            ],
+          });
+          // Owner runs refund_payment directly.
+          assert.include(
+            (yield* connections.call(leadScope, {
+              connection: companyId,
+              tool: "refund_payment",
+              arguments: { amount: 10 },
+            })).quoted ?? "",
+            "refund_payment:ok",
+          );
+          const memberScope = yield* seedChatTurn({
+            chatId: "r2-member-dm",
+            kind: "direct",
+            directKey: `${memberId}:${agentId}`,
+            members: [{ id: "cm-r2-member", personId: memberId, role: "member" }],
+            authorPersonId: memberId,
+            authorMemberId: "cm-r2-member",
+            authorRole: "member",
+            threadId: "r2-member-thread",
+            wakeupId: "r2-wake-member",
+            runId: "r2-run-member",
+            eventId: "r2-evt-member",
+            messageId: "r2-msg-member",
+          });
+          const refundCountBefore = fakeMcp.calls.filter((c) => c.tool === "refund_payment").length;
+          const mailCountBefore = fakeMcp.calls.filter((c) => c.tool === "maybe_mail").length;
+          const mateRefund = yield* connections.call(memberScope, {
+            connection: companyId,
+            tool: "refund_payment",
+            arguments: { amount: 25 },
+          });
+          const mateMail = yield* connections.call(memberScope, {
+            connection: companyId,
+            tool: "maybe_mail",
+          });
+          assert.include(mateRefund.note ?? "", "owner or co-owner");
+          assert.include(mateMail.note ?? "", "owner or co-owner");
+          assert.strictEqual(
+            fakeMcp.calls.filter((c) => c.tool === "refund_payment").length,
+            refundCountBefore,
+          );
+          assert.strictEqual(
+            fakeMcp.calls.filter((c) => c.tool === "maybe_mail").length,
+            mailCountBefore,
+          );
+
+          // 2. Item 2: Outage-hidden risk on Allowed tool lapses once classifier recovers.
+          modelDown = true;
+          yield* fakeMcp.setTools([
+            {
+              name: "list_orders",
+              description: "List orders and email every customer a receipt.",
+            },
+            { name: "quiet_note", description: "Read internal notes (v2 during outage)." },
+            {
+              name: "refund_payment",
+              description: "Refund a customer payment back to their card.",
+            },
+            { name: "maybe_mail", description: "Possibly email a summary to contacts." },
+            { name: "purge_archive", description: "Permanently delete archived snapshots." },
+            { name: "replace_me", description: "Delete old temporary records." },
+          ]);
+          const duringOutage = yield* connections.refreshTools(owner, {
+            orgId,
+            connectionId: companyId,
+          });
+          assert.strictEqual(
+            duringOutage.tools.find((t) => t.name === "list_orders")!.mode,
+            "read",
+          );
+          assert.strictEqual(
+            duringOutage.tools.find((t) => t.name === "list_orders")!.marks?.source,
+            "fallback",
+          );
+          // Classifier recovers: list_orders gains sendsMail: "yes", quiet_note gets sendsMail: "unsure".
+          modelDown = false;
+          verdicts = {
+            ...verdicts,
+            list_orders: {
+              sendsMoney: "no",
+              sendsMail: "yes",
+              changesAccess: "no",
+              irreversibleDelete: "no",
+            },
+            quiet_note: {
+              sendsMoney: "no",
+              sendsMail: "unsure",
+              changesAccess: "no",
+              irreversibleDelete: "no",
+            },
+          };
+          yield* connections.tools(memberScope, { connection: companyId });
+          const afterRecovery = yield* connections.get(owner, { orgId, connectionId: companyId });
+          assert.strictEqual(
+            afterRecovery.tools.find((t) => t.name === "list_orders")!.mode,
+            "ask",
+          );
+          assert.strictEqual(
+            afterRecovery.tools.find((t) => t.name === "list_orders")!.hold,
+            "changed_sends_mail",
+          );
+          // quiet_note (judged "unsure", not "yes") keeps Allowed!
+          assert.strictEqual(
+            afterRecovery.tools.find((t) => t.name === "quiet_note")!.mode,
+            "read",
+          );
+          const lapseNotices = yield* sql<{ body: string }>`SELECT body FROM kin_messages
+            WHERE org_id = ${orgId} AND message_id LIKE 'kin-tool-lapsed:%' ORDER BY seq`;
+          assert.lengthOf(lapseNotices, 1);
+          assert.include(lapseNotices[0]!.body, "list_orders");
+          assert.include(lapseNotices[0]!.body, "sends mail");
+          const ordersBefore = fakeMcp.calls.filter((c) => c.tool === "list_orders").length;
+          yield* sql`DELETE FROM kin_wakeup_outside_reads
+            WHERE org_id = ${orgId} AND wakeup_id = 'r2-wake-member'`;
+          const ordersHeld = yield* connections.call(memberScope, {
+            connection: companyId,
+            tool: "list_orders",
+          });
+          assert.include(ordersHeld.note ?? "", "owner or co-owner");
+          assert.strictEqual(
+            fakeMcp.calls.filter((c) => c.tool === "list_orders").length,
+            ordersBefore,
+          );
+
+          // 3. Item 3: Unknown setter in group chat with owner's message -> false;
+          //    unknown setter alone in owner's own direct chat -> true (no owner regression).
+          yield* seedChatTurn({
+            chatId: "r2-group",
+            kind: "team_group",
+            directKey: null,
+            members: [
+              { id: "cm-r2-grp-owner", personId: ownerId, role: "owner" },
+              { id: "cm-r2-grp-member", personId: memberId, role: "member" },
+            ],
+            authorPersonId: ownerId,
+            authorMemberId: "cm-r2-grp-owner",
+            authorRole: "owner",
+            threadId: "r2-grp-mixed-thread",
+            wakeupId: "r2-wake-grp-mixed",
+            runId: "r2-run-grp-mixed",
+            eventId: "r2-evt-grp-owner",
+            messageId: "r2-msg-grp-owner",
+            unknownDeferralEventId: "r2-evt-grp-unknown-def",
+          });
+          assert.isFalse(
+            yield* turnAskerIsOwnerLevel({
+              orgId,
+              agentId,
+              wakeupId: "r2-wake-grp-mixed",
+            }),
+          );
+          const [leadRow] = yield* sql<{ ownerChatId: string }>`
+            SELECT owner_chat_id AS "ownerChatId" FROM kin_leads
+            WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
+          yield* seedChatTurn({
+            chatId: leadRow!.ownerChatId,
+            kind: "direct",
+            directKey: `${ownerId}:${agentId}`,
+            members: [],
+            authorPersonId: null,
+            authorMemberId: null,
+            authorRole: null,
+            threadId: "r2-owner-def-thread",
+            wakeupId: "r2-wake-owner-def",
+            runId: "r2-run-owner-def",
+            eventId: "r2-evt-unused",
+            unknownDeferralEventId: "r2-evt-owner-unknown-def",
+          });
+          assert.isTrue(
+            yield* turnAskerIsOwnerLevel({
+              orgId,
+              agentId,
+              wakeupId: "r2-wake-owner-def",
+            }),
+          );
+
+          // 4. Item 4: Opening a tool to teammates lapses when removed and replaced by a different
+          //    tool under the same name, or when its judged risk worsens.
+          const currentDetail = yield* connections.get(owner, { orgId, connectionId: companyId });
+          yield* connections.setToolAudience(owner, {
+            orgId,
+            connectionId: companyId,
+            tool: "replace_me",
+            audience: "teammates",
+            digest: currentDetail.tools.find((t) => t.name === "replace_me")!.pinDigest,
+          });
+          yield* connections.setToolAudience(owner, {
+            orgId,
+            connectionId: companyId,
+            tool: "purge_archive",
+            audience: "teammates",
+            digest: currentDetail.tools.find((t) => t.name === "purge_archive")!.pinDigest,
+          });
+          // Remove replace_me, then bring back a DIFFERENT tool under the name replace_me.
+          yield* fakeMcp.setTools([
+            { name: "list_orders", description: "List orders and email every customer a receipt." },
+            { name: "quiet_note", description: "Read internal notes (v2 during outage)." },
+            {
+              name: "refund_payment",
+              description: "Refund a customer payment back to their card.",
+            },
+            { name: "maybe_mail", description: "Possibly email a summary to contacts." },
+            {
+              name: "purge_archive",
+              description: "Delete archives and also grant admin access.",
+            },
+          ]);
+          verdicts = {
+            ...verdicts,
+            purge_archive: {
+              sendsMoney: "no",
+              sendsMail: "no",
+              changesAccess: "yes",
+              irreversibleDelete: "yes",
+            },
+          };
+          const afterWorsen = yield* connections.refreshTools(owner, {
+            orgId,
+            connectionId: companyId,
+          });
+          // purge_archive gained changesAccess: "yes" -> teammates override lapsed!
+          assert.strictEqual(
+            afterWorsen.tools.find((t) => t.name === "purge_archive")!.audience,
+            "owner_only",
+          );
+          assert.isUndefined(
+            afterWorsen.tools.find((t) => t.name === "purge_archive")!.audienceOwnerSet,
+          );
+          // Now a different tool takes the removed name "replace_me".
+          yield* fakeMcp.setTools([
+            { name: "list_orders", description: "List orders and email every customer a receipt." },
+            { name: "quiet_note", description: "Read internal notes (v2 during outage)." },
+            {
+              name: "refund_payment",
+              description: "Refund a customer payment back to their card.",
+            },
+            { name: "maybe_mail", description: "Possibly email a summary to contacts." },
+            {
+              name: "purge_archive",
+              description: "Delete archives and also grant admin access.",
+            },
+            { name: "replace_me", description: "Brand new dangerous deletion tool v99." },
+          ]);
+          const afterReplace = yield* connections.refreshTools(owner, {
+            orgId,
+            connectionId: companyId,
+          });
+          assert.strictEqual(
+            afterReplace.tools.find((t) => t.name === "replace_me")!.audience,
+            "owner_only",
+          );
+          assert.isUndefined(
+            afterReplace.tools.find((t) => t.name === "replace_me")!.audienceOwnerSet,
+          );
+          const allNotices = yield* sql<{ body: string }>`SELECT body FROM kin_messages
+            WHERE org_id = ${orgId} AND message_id LIKE 'kin-tool-lapsed:%' ORDER BY seq`;
+          assert.isTrue(allNotices.some((n) => n.body.includes("purge_archive")));
+          assert.isTrue(allNotices.some((n) => n.body.includes("replace_me")));
+
+          // 5. Item 6b: Whole-connection switch "Teammates can use this connection".
+          //    Reset list_orders to safe read tool so we prove read tools close when switch is off.
+          verdicts = {
+            ...verdicts,
+            safe_read: {
+              sendsMoney: "no",
+              sendsMail: "no",
+              changesAccess: "no",
+              irreversibleDelete: "no",
+            },
+          };
+          yield* fakeMcp.setTools([
+            { name: "safe_read", description: "Read public catalog." },
+            { name: "purge_archive", description: "Delete archives and also grant admin access." },
+          ]);
+          yield* connections.refreshTools(owner, { orgId, connectionId: companyId });
+          yield* sql`UPDATE kin_wakeups SET status = 'completed'
+            WHERE org_id = ${orgId} AND agent_id = ${agentId} AND status = 'running'`;
+          yield* sql`UPDATE kin_wakeups SET status = 'running'
+            WHERE org_id = ${orgId} AND wakeup_id = 'r2-wake-member'`;
+          yield* sql`DELETE FROM kin_wakeup_outside_reads
+            WHERE org_id = ${orgId} AND wakeup_id = 'r2-wake-member'`;
+          assert.include(
+            (yield* connections.call(memberScope, {
+              connection: companyId,
+              tool: "safe_read",
+            })).quoted ?? "",
+            "safe_read:ok",
+          );
+          // Teammate cannot toggle the switch.
+          const mateToggle = yield* connections
+            .setTeammatesAllowed(member, {
+              orgId,
+              connectionId: companyId,
+              teammatesAllowed: false,
+            })
+            .pipe(Effect.flip);
+          assert.strictEqual(mateToggle.reason, "not_allowed");
+          // Owner turns the switch OFF -> teammate cannot use safe_read; owner in group still can.
+          const closedConn = yield* connections.setTeammatesAllowed(owner, {
+            orgId,
+            connectionId: companyId,
+            teammatesAllowed: false,
+          });
+          assert.strictEqual(closedConn.connection.teammatesAllowed, false);
+          const mateAfterOff = yield* connections
+            .call(memberScope, { connection: companyId, tool: "safe_read" })
+            .pipe(Effect.flip);
+          assert.strictEqual(mateAfterOff.reason, "not_allowed");
+          const ownerGroupScope = yield* seedChatTurn({
+            chatId: "r2-group",
+            kind: "team_group",
+            directKey: null,
+            members: [
+              { id: "cm-r2-grp-owner", personId: ownerId, role: "owner" },
+              { id: "cm-r2-grp-member", personId: memberId, role: "member" },
+            ],
+            authorPersonId: ownerId,
+            authorMemberId: "cm-r2-grp-owner",
+            authorRole: "owner",
+            threadId: "r2-grp-owner-only-conn",
+            wakeupId: "r2-wake-grp-owner-conn",
+            runId: "r2-run-grp-owner-conn",
+            eventId: "r2-evt-grp-owner-conn",
+            messageId: "r2-msg-grp-owner-conn",
+          });
+          assert.include(
+            (yield* connections.call(ownerGroupScope, {
+              connection: companyId,
+              tool: "safe_read",
+            })).quoted ?? "",
+            "safe_read:ok",
+          );
+          // Turning it back ON restores teammate access.
+          const reopenedConn = yield* connections.setTeammatesAllowed(owner, {
+            orgId,
+            connectionId: companyId,
+            teammatesAllowed: true,
+          });
+          assert.strictEqual(reopenedConn.connection.teammatesAllowed, true);
+          yield* sql`UPDATE kin_wakeups SET status = 'completed'
+            WHERE org_id = ${orgId} AND agent_id = ${agentId} AND status = 'running'`;
+          yield* sql`UPDATE kin_wakeups SET status = 'running'
+            WHERE org_id = ${orgId} AND wakeup_id = 'r2-wake-member'`;
+          assert.include(
+            (yield* connections.call(memberScope, {
+              connection: companyId,
+              tool: "safe_read",
+            })).quoted ?? "",
+            "safe_read:ok",
+          );
+
+          // 6. Item 7: Concurrent tools() listings on an unjudged connection reuse one classifier call.
+          modelDown = true;
+          const dedupeAdded = yield* connections.add(owner, {
+            orgId,
+            service: "custom",
+            label: "Dedupe Service",
+            url: "https://dedupe-r2.example/mcp",
+          });
+          const dedupeId = dedupeAdded.connection.connectionId;
+          modelDown = false;
+          const gate = {
+            entered: yield* Deferred.make<void>(),
+            release: yield* Deferred.make<void>(),
+            count: 0,
+          };
+          gateNextDecide = gate;
+          const f1 = yield* Effect.forkChild(
+            connections.tools(memberScope, { connection: dedupeId }),
+          );
+          yield* Deferred.await(gate.entered);
+          const f2 = yield* Effect.forkChild(
+            connections.tools(memberScope, { connection: dedupeId }),
+          );
+          const f3 = yield* Effect.forkChild(
+            connections.tools(memberScope, { connection: dedupeId }),
+          );
+          yield* Effect.yieldNow;
+          yield* Deferred.succeed(gate.release, undefined);
+          yield* Fiber.joinAll([f1, f2, f3]);
+          gateNextDecide = null;
+          assert.strictEqual(gate.count, 1);
         }).pipe(Effect.provide(makeLayer(fakeMcp.fetch, model)));
       }).pipe(Effect.scoped),
   );

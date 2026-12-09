@@ -1038,9 +1038,10 @@ const microsoft: MailVendor = {
       if (calendarId === "primary") return true;
       const cal = yield* api(context, calendarBase(calendarId));
       if (field(cal, "isDefaultCalendar") === true) return true;
+      if (field(cal, "isShared") === true || field(cal, "isSharedWithMe") === true) return false;
       if (field(cal, "canShare") !== true) return false;
       const ownerAddress = text(field(cal, "owner", "address"));
-      if (ownerAddress !== undefined && !isPrimaryAccount(context.mailbox, ownerAddress))
+      if (ownerAddress === undefined || !isPrimaryAccount(context.mailbox, ownerAddress))
         return false;
       const permissions = yield* api(context, `${calendarBase(calendarId)}/calendarPermissions`);
       if (nextPage(permissions) !== null) return false;

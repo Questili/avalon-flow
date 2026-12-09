@@ -522,14 +522,15 @@ describe("one account's mail permissions", () => {
 
     const saveCopy = kinToolCopy({ name: "calendar_save_event", title: "save" });
     const delCopy = kinToolCopy({ name: "calendar_delete_event", title: "delete" });
-    expect(saveCopy.line).toContain("own unshared calendars");
+    expect(saveCopy.line).toContain("without checking its sharing");
+    expect(saveCopy.line).toContain("when its sharing can be read and shows no one else");
     expect(saveCopy.line).toContain("repeating series may still ask");
-    expect(saveCopy.line).toContain("shared calendar");
+    expect(saveCopy.line).toContain("when sharing can't be read");
     expect(saveCopy.line).not.toContain("Solo");
-    expect(saveCopy.line).not.toContain("repeating series on your main calendar");
-    expect(delCopy.line).toContain("own unshared calendars");
+    expect(delCopy.line).toContain("without checking its sharing");
+    expect(delCopy.line).toContain("when its sharing can be read and shows no one else");
     expect(delCopy.line).toContain("repeating series may still ask");
-    expect(delCopy.line).toContain("shared calendar");
+    expect(delCopy.line).toContain("when sharing can't be read");
     expect(delCopy.line).not.toContain("Solo");
   });
 

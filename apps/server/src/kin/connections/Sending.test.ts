@@ -589,6 +589,29 @@ describe("solo calendar safety invariants (H1, H2, H3, SF3, SF4)", () => {
             ownedId,
           ),
         );
+        // Google public calendar (scope.type === "default") -> false.
+        assert.isFalse(
+          yield* googleMail.isOwnedUnsharedCalendar(
+            googleHttp({
+              [`/calendar/v3/users/me/calendarList/${enc}`]: {
+                status: 200,
+                body: { id: ownedId, accessRole: "owner" },
+              },
+              [`/calendar/v3/calendars/${enc}/acl`]: {
+                status: 200,
+                body: {
+                  items: [
+                    { role: "owner", scope: { type: "user", value: ACCOUNT } },
+                    { role: "reader", scope: { type: "default" } },
+                  ],
+                },
+              },
+            }),
+            "tok",
+            mailbox,
+            ownedId,
+          ),
+        );
         // Google writable but not owned -> false.
         assert.isFalse(
           yield* googleMail.isOwnedUnsharedCalendar(
@@ -659,6 +682,43 @@ describe("solo calendar safety invariants (H1, H2, H3, SF3, SF4)", () => {
                       emailAddress: { name: "My Organization", address: null },
                     },
                   ],
+                },
+              },
+            }),
+            "tok",
+            mailbox,
+            msCalId,
+          ),
+        );
+        // Microsoft marked isShared: true or missing owner.address -> false.
+        assert.isFalse(
+          yield* microsoftMail.isOwnedUnsharedCalendar(
+            googleHttp({
+              [`/v1.0/me/calendars/${msCalId}`]: {
+                status: 200,
+                body: {
+                  id: msCalId,
+                  isDefaultCalendar: false,
+                  isShared: true,
+                  canShare: true,
+                  owner: { address: ACCOUNT },
+                },
+              },
+            }),
+            "tok",
+            mailbox,
+            msCalId,
+          ),
+        );
+        assert.isFalse(
+          yield* microsoftMail.isOwnedUnsharedCalendar(
+            googleHttp({
+              [`/v1.0/me/calendars/${msCalId}`]: {
+                status: 200,
+                body: {
+                  id: msCalId,
+                  isDefaultCalendar: false,
+                  canShare: true,
                 },
               },
             }),

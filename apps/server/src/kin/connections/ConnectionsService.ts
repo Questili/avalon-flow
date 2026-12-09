@@ -10,6 +10,7 @@ import {
   classifyConnectionTools,
   clearLapsedFlag,
   clearOwnerModeMarks,
+  clearTeammatesAudienceMarks,
   decodeOwnerMarks,
   decodeStoredMarks,
   encodeOwnerMarks,
@@ -22,6 +23,7 @@ import {
   needsModelJudgment,
   operationMarkFromTool,
   requiresOwnerLevelTool,
+  teammateConfirmDecision,
   toolHold,
   strictestMode,
   suggestedModeFromMarks,
@@ -63,6 +65,7 @@ import {
   type KinConnectionSetReachInput,
   type KinConnectionSetSendFrom,
   type KinConnectionSetSendFromInput,
+  type KinConnectionSetTeammatesAllowedInput,
   type KinConnectionSetToolAudienceInput,
   type KinConnectionSetToolModesInput,
   type KinConnectionUpdateInput,
@@ -97,6 +100,7 @@ import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
@@ -148,6 +152,7 @@ import { quote } from "../lead/quote.ts";
 import {
   callable,
   changed,
+  connectionAllowsTeammates,
   connectionById,
   connectionEverById,
   connectionView,
@@ -284,6 +289,9 @@ const buttonsOn = (
 
 export const ASKED =
   "Nothing was sent. Avalon Flow posted a card with exactly this for the owner. Only a tap on Confirm sends it; Cancel drops it. Tell them in one short line to check the card. A typed yes doesn't send it.";
+/** A company-connection call triggered by a non-owner asker that waits for an owner/co-owner tap. */
+export const ASKED_FOR_OWNER_CONFIRM =
+  "Nothing ran yet. Avalon Flow posted a Confirm card for the owner or a co-owner to confirm. Tell the person here in one short line that this is waiting on an owner or co-owner to confirm it; a typed yes here doesn't run it.";
 /** A call that became a Confirm card because the turn had read outside text. */
 export const DRAFTED =
   "Nothing was sent: this exact action waits on a Confirm card, marked as drafted after outside text, and runs only if the owner or a co-owner taps Confirm there; Cancel drops it. Tell them once in one short line that it is waiting, and don't ask for it again in words.";
@@ -962,6 +970,7 @@ export class KinConnections extends Context.Service<
     readonly refreshTools: Owner<KinConnectionRef, KinConnectionDetail>;
     readonly setToolModes: Owner<KinConnectionSetToolModesInput, KinConnectionDetail>;
     readonly setToolAudience: Owner<KinConnectionSetToolAudienceInput, KinConnectionDetail>;
+    readonly setTeammatesAllowed: Owner<KinConnectionSetTeammatesAllowedInput, KinConnectionDetail>;
     readonly acceptToolChanges: Owner<KinConnectionAcceptInput, KinConnectionDetail>;
     readonly update: Owner<KinConnectionUpdateInput, KinConnectionDetail>;
     readonly setReach: Owner<KinConnectionSetReachInput, KinConnectionDetail>;
@@ -1323,7 +1332,9 @@ const make = Effect.gen(function* () {
     const tools = yield* toolsOf(orgId, connectionId).pipe(provideSql);
     return {
       connection: yield* withSendState(row, connectionView(row, tools)),
-      tools: tools.map((tool) => toolView(tool, alwaysAsk(row, tool.name), row.kind === "builtin")),
+      tools: tools.map((tool) =>
+        toolView(tool, alwaysAsk(row, tool.name), row.kind === "builtin" || row.personId != null),
+      ),
     };
   });
   /** A mail sign-in from before Kin sent anything shows "Sign in again to allow sending". */
@@ -1996,13 +2007,17 @@ const make = Effect.gen(function* () {
       tools: toMark,
       fallbackModel: attachedModel,
     });
-    const lapsedNotices: Array<{
+    type LapsedNotice = {
       readonly toolName: string;
       readonly toolTitle: string | null;
       readonly digest: string;
       readonly reasons: ReadonlyArray<WorsenedDimension>;
       readonly isAlwaysAsk: boolean;
-    }> = [];
+      readonly lapsedMode: boolean;
+      readonly lapsedAudience: boolean;
+      readonly replacedTool: boolean;
+    };
+    const lapsedNotices: Array<LapsedNotice> = [];
     yield* sql.withTransaction(
       Effect.gen(function* () {
         const stored = yield* toolsOf(orgId, row.connectionId).pipe(provideSql);
@@ -2032,13 +2047,17 @@ const make = Effect.gen(function* () {
               ON CONFLICT (org_id, connection_id, tool_name) DO NOTHING`;
           } else if (change._tag === "changed") {
             const prev = stored.find((candidate) => candidate.name === tool.name);
+            const replacedRemoved = prev !== undefined && prev.removedAt !== null;
             const prevOwner =
               prev?.ownerMarksJson == null ? Option.none() : decodeOwnerMarks(prev.ownerMarksJson);
             const prevActiveOwner =
               prev === undefined
                 ? Option.none()
                 : activeOwnerMarks(prev.ownerMarksJson, prev.pinDigest);
-            const prevAudience = activeOwnerAudience(prev?.ownerMarksJson ?? null);
+            const prevAudience =
+              prev === undefined
+                ? Option.none()
+                : activeOwnerAudience(prev.ownerMarksJson, prev.pinDigest);
             const keepStrictOwner =
               Option.isSome(prevOwner) &&
               (prevOwner.value.mode === "off" || prevOwner.value.mode === "ask");
@@ -2046,6 +2065,8 @@ const make = Effect.gen(function* () {
               Option.isSome(prevActiveOwner) && prevActiveOwner.value.mode === "read";
             const hadStaleAllowed =
               !hadActiveAllowed && Option.isSome(prevOwner) && prevOwner.value.mode === "read";
+            const hadTeammatesAudience =
+              Option.isSome(prevAudience) && prevAudience.value.audience === "teammates";
             const rawMarks = marksByName.get(tool.name);
             const baseMarks =
               rawMarks === undefined
@@ -2054,8 +2075,11 @@ const make = Effect.gen(function* () {
             const toolAlwaysAsk = alwaysAsk(row, tool.name);
             const gained = worsenedDimensions(prev?.marksJson ?? null, rawMarks);
             const worsened = marksWorsened(prev?.marksJson ?? null, rawMarks, baseMarks);
-            const keepAllowedOwner = hadActiveAllowed && !worsened && !toolAlwaysAsk;
-            const lapsedActiveAllowed = hadActiveAllowed && (worsened || toolAlwaysAsk);
+            const keepAllowedOwner =
+              hadActiveAllowed && !replacedRemoved && !worsened && !toolAlwaysAsk;
+            const lapsedActiveAllowed =
+              hadActiveAllowed && (replacedRemoved || worsened || toolAlwaysAsk);
+            const lapsedTeammatesAudience = hadTeammatesAudience && (replacedRemoved || worsened);
             const lapsedAllowed = lapsedActiveAllowed || hadStaleAllowed;
             const suggested =
               baseMarks === undefined ? "ask" : suggestedModeFromMarks(baseMarks, toolAlwaysAsk);
@@ -2107,7 +2131,8 @@ const make = Effect.gen(function* () {
                 nextOwnerPayload.setBy = prevActiveOwner.value.setBy;
             }
             if (Option.isSome(prevAudience)) {
-              const keepAudience = prevAudience.value.audience === "owner_only" || !worsened;
+              const keepAudience =
+                prevAudience.value.audience === "owner_only" || (!replacedRemoved && !worsened);
               if (keepAudience) {
                 nextOwnerPayload.audience = prevAudience.value.audience;
                 nextOwnerPayload.audienceSetAt = prevAudience.value.setAt;
@@ -2130,7 +2155,7 @@ const make = Effect.gen(function* () {
                 accepted_digest = ${digest}, accepted_json = ${json}, accepted_at = ${now}
               WHERE org_id = ${orgId} AND connection_id = ${row.connectionId}
                 AND tool_name = ${tool.name}`;
-            if (lapsedActiveAllowed) {
+            if (lapsedActiveAllowed || lapsedTeammatesAudience) {
               const title =
                 Predicate.hasProperty(tool.definition, "title") &&
                 typeof tool.definition.title === "string"
@@ -2142,9 +2167,12 @@ const make = Effect.gen(function* () {
                 digest,
                 reasons: gained,
                 isAlwaysAsk: toolAlwaysAsk,
+                lapsedMode: lapsedActiveAllowed,
+                lapsedAudience: lapsedTeammatesAudience,
+                replacedTool: replacedRemoved,
               });
             }
-            if (lapsedAllowed) {
+            if (lapsedAllowed || lapsedTeammatesAudience) {
               yield* ops
                 .run(
                   "connections.toolLapsed",
@@ -2157,9 +2185,10 @@ const make = Effect.gen(function* () {
                     target: row.connectionId,
                     args: {
                       tool: tool.name,
-                      reason: "changed",
-                      previousMode: "read",
+                      reason: replacedRemoved ? "replaced" : "changed",
+                      previousMode: lapsedAllowed ? "read" : (prev?.mode ?? null),
                       nextMode,
+                      ...(lapsedTeammatesAudience ? { previousAudience: "teammates" } : {}),
                       hold:
                         toolHold({
                           mode: nextMode,
@@ -2181,39 +2210,16 @@ const make = Effect.gen(function* () {
           } else {
             const prev = stored.find((candidate) => candidate.name === tool.name);
             const rawMarks = marksByName.get(tool.name);
-            if (rawMarks !== undefined && rawMarks.source !== "fallback") {
-              const prevParsed =
-                prev?.marksJson == null ? Option.none() : decodeStoredMarks(prev.marksJson);
-              const merged = mergeChangedMarks(prev?.marksJson ?? null, rawMarks);
-              const suggested = suggestedModeFromMarks(merged, alwaysAsk(row, tool.name));
-              const wasFallback =
-                Option.isNone(prevParsed) || prevParsed.value.source === "fallback";
-              const prevHadLapse =
-                Option.isSome(prevParsed) && prevParsed.value.lapsedFromAllowed === true;
-              const finalMarks =
-                prevHadLapse && suggested === "ask"
-                  ? { ...merged, lapsedFromAllowed: true }
-                  : merged;
-              const activeOwner =
-                prev === undefined
-                  ? Option.none()
-                  : activeOwnerMarks(prev.ownerMarksJson, prev.pinDigest);
-              const nextMode = Option.isSome(activeOwner)
-                ? prev!.mode
-                : prev === undefined
-                  ? suggested
-                  : prev.mode === "off"
-                    ? "off"
-                    : wasFallback
-                      ? suggested
-                      : strictestMode(prev.mode, suggested);
-              yield* sql`UPDATE kin_connection_tools SET definition_json = ${json},
-                  marks_json = ${encodeStoredMarks(finalMarks)},
-                  suggested_mode = ${suggested},
-                  mode = ${nextMode},
-                  open_world = ${open}, removed_at = NULL
-                WHERE org_id = ${orgId} AND connection_id = ${row.connectionId}
-                  AND tool_name = ${tool.name}`;
+            if (prev !== undefined && rawMarks !== undefined && rawMarks.source !== "fallback") {
+              const notice = yield* applyDeferredJudgment({
+                orgId,
+                row,
+                prev,
+                rawMarks,
+                via: "relist",
+                definitionUpdate: { json, open },
+              });
+              if (notice !== undefined) lapsedNotices.push(notice);
             } else {
               yield* sql`UPDATE kin_connection_tools SET definition_json = ${json},
                   open_world = ${open}, removed_at = NULL
@@ -2255,7 +2261,7 @@ const make = Effect.gen(function* () {
         ? `${items[0]} and ${items[1]}`
         : `${items.slice(0, -1).join(", ")}, and ${items.at(-1)}`;
 
-  /** Tells the owner once, in plain words, when an Allowed tool lapses after gaining new risk. */
+  /** Tells the owner once, in plain words, when an Allowed or teammates choice lapses. */
   const notifyToolLapsed = Effect.fn("KinConnections.notifyToolLapsed")(
     function* (input: {
       readonly orgId: KinOrgId;
@@ -2266,6 +2272,9 @@ const make = Effect.gen(function* () {
       readonly digest: string;
       readonly reasons: ReadonlyArray<WorsenedDimension>;
       readonly isAlwaysAsk: boolean;
+      readonly lapsedMode: boolean;
+      readonly lapsedAudience: boolean;
+      readonly replacedTool: boolean;
     }) {
       const lead = yield* liveLead(sql, input.orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
       if (lead === undefined) return;
@@ -2273,13 +2282,20 @@ const make = Effect.gen(function* () {
         input.toolTitle !== null && input.toolTitle !== input.toolName
           ? `${input.toolTitle} (${input.toolName})`
           : input.toolName;
-      const why =
-        input.reasons.length > 0
+      const whatChanged =
+        input.lapsedMode && input.lapsedAudience
+          ? "was set back to Ask me and Owner level only"
+          : input.lapsedAudience
+            ? "was set back to Owner level only"
+            : "was set back to Ask me";
+      const why = input.replacedTool
+        ? "the service replaced it with a different tool under the same name"
+        : input.reasons.length > 0
           ? `its updated description now says it ${joinWords(input.reasons.map((dim) => WORSENED_WORDS[dim]))}`
           : input.isAlwaysAsk
             ? "it sends out of the company"
             : "its description changed in a riskier way";
-      const body = `${label} on ${input.connectionLabel} was set back to Ask me because ${why}. You can review it in Settings › Connections.`;
+      const body = `${label} on ${input.connectionLabel} ${whatChanged} because ${why}. You can review it in Settings › Connections.`;
       const messageId = KinMessageId.make(
         `kin-tool-lapsed:${shortHash(`${input.orgId}\0${input.connectionId}\0${input.toolName}\0${input.digest}`, 24)}`,
       );
@@ -2292,18 +2308,132 @@ const make = Effect.gen(function* () {
       });
     },
     Effect.catchCause((cause) =>
-      Effect.logWarning("Kin couldn't notify the owner that a tool's Allowed choice lapsed", {
+      Effect.logWarning("Kin couldn't notify the owner that a tool choice lapsed", {
         cause,
       }),
     ),
   );
 
-  /** Retries judging never-judged tools on a remote connection once the classifier is reachable. */
-  const judgeUnjudged = Effect.fn("KinConnections.judgeUnjudged")(function* (
+  /**
+   * Applies a newly arrived non-fallback model judgement to an unchanged tool (from either
+   * `relist` or `judgeUnjudged`). If the tool gained a positive `"yes"` risk mark, lapses any
+   * active Allowed choice to Ask me and drops any `teammates` override, returning one notice.
+   */
+  const applyDeferredJudgment = Effect.fnUntraced(function* (input: {
+    readonly orgId: KinOrgId;
+    readonly row: ConnectionRow;
+    readonly prev: ToolRow;
+    readonly rawMarks: Parameters<typeof encodeStoredMarks>[0];
+    readonly via: string;
+    readonly definitionUpdate?: { readonly json: string; readonly open: number };
+  }) {
+    const { orgId, row, prev, rawMarks } = input;
+    const prevParsed = prev.marksJson == null ? Option.none() : decodeStoredMarks(prev.marksJson);
+    const merged = mergeChangedMarks(prev.marksJson, rawMarks);
+    const toolAlwaysAsk = alwaysAsk(row, prev.name);
+    const suggested = suggestedModeFromMarks(merged, toolAlwaysAsk);
+    const wasFallback = Option.isNone(prevParsed) || prevParsed.value.source === "fallback";
+    const prevHadLapse = Option.isSome(prevParsed) && prevParsed.value.lapsedFromAllowed === true;
+    const activeOwner = activeOwnerMarks(prev.ownerMarksJson, prev.pinDigest);
+    const activeAudience = activeOwnerAudience(prev.ownerMarksJson, prev.pinDigest);
+    const gained = worsenedDimensions(prev.marksJson, rawMarks);
+    const worsened = marksWorsened(prev.marksJson, rawMarks, merged);
+    const hadActiveAllowed = Option.isSome(activeOwner) && activeOwner.value.mode === "read";
+    const hadTeammatesAudience =
+      Option.isSome(activeAudience) && activeAudience.value.audience === "teammates";
+    const lapsedActiveAllowed = hadActiveAllowed && (worsened || toolAlwaysAsk);
+    const lapsedTeammatesAudience = hadTeammatesAudience && worsened;
+    const nextMode: KinConnectionToolMode = lapsedActiveAllowed
+      ? "ask"
+      : Option.isSome(activeOwner)
+        ? prev.mode
+        : prev.mode === "off"
+          ? "off"
+          : wasFallback
+            ? suggested
+            : strictestMode(prev.mode, suggested);
+    const nextOwnerMarksJson = lapsedActiveAllowed
+      ? clearOwnerModeMarks(prev.ownerMarksJson, false)
+      : lapsedTeammatesAudience
+        ? clearTeammatesAudienceMarks(prev.ownerMarksJson)
+        : prev.ownerMarksJson;
+    const finalMarks =
+      (lapsedActiveAllowed || prevHadLapse) && nextMode === "ask"
+        ? { ...merged, lapsedFromAllowed: true }
+        : merged;
+    const encodedMarks = encodeStoredMarks(finalMarks);
+    if (input.definitionUpdate !== undefined) {
+      yield* sql`UPDATE kin_connection_tools SET definition_json = ${input.definitionUpdate.json},
+          marks_json = ${encodedMarks},
+          owner_marks_json = ${nextOwnerMarksJson},
+          suggested_mode = ${suggested},
+          mode = ${nextMode},
+          open_world = ${input.definitionUpdate.open}, removed_at = NULL
+        WHERE org_id = ${orgId} AND connection_id = ${row.connectionId}
+          AND tool_name = ${prev.name}`;
+    } else {
+      yield* sql`UPDATE kin_connection_tools
+        SET marks_json = ${encodedMarks},
+            owner_marks_json = ${nextOwnerMarksJson},
+            suggested_mode = ${suggested},
+            mode = ${nextMode}
+        WHERE org_id = ${orgId} AND connection_id = ${row.connectionId}
+          AND tool_name = ${prev.name}`;
+    }
+    if (!lapsedActiveAllowed && !lapsedTeammatesAudience) return undefined;
+    yield* ops
+      .run(
+        "connections.toolLapsed",
+        {
+          orgId,
+          actor: { kind: "system" },
+          via: input.via,
+        },
+        {
+          target: row.connectionId,
+          args: {
+            tool: prev.name,
+            reason: "changed",
+            previousMode: lapsedActiveAllowed ? "read" : prev.mode,
+            nextMode,
+            ...(lapsedTeammatesAudience ? { previousAudience: "teammates" } : {}),
+            hold:
+              toolHold({
+                mode: nextMode,
+                marksJson: encodedMarks,
+                ownerMarksJson: nextOwnerMarksJson,
+                pinDigest: prev.pinDigest,
+                alwaysAsk: toolAlwaysAsk,
+              }) ?? null,
+            digest: prev.pinDigest,
+          },
+          execute: () => Effect.void,
+        },
+      )
+      .pipe(Effect.ignore);
+    const parsedDef = stored(prev.definitionJson);
+    const title =
+      Predicate.hasProperty(parsedDef, "title") && typeof parsedDef.title === "string"
+        ? parsedDef.title
+        : null;
+    return {
+      toolName: prev.name,
+      toolTitle: title,
+      digest: prev.pinDigest,
+      reasons: gained,
+      isAlwaysAsk: toolAlwaysAsk,
+      lapsedMode: lapsedActiveAllowed,
+      lapsedAudience: lapsedTeammatesAudience,
+      replacedTool: false,
+    };
+  });
+
+  const inFlightJudgments = new Map<string, Deferred.Deferred<void>>();
+
+  const judgeUnjudgedOnce = Effect.fn("KinConnections.judgeUnjudgedOnce")(function* (
     orgId: KinOrgId,
     row: ConnectionRow,
   ) {
-    if (row.kind === "builtin") return;
     const storedTools = yield* toolsOf(orgId, row.connectionId).pipe(provideSql);
     const pendingTools = storedTools.filter(
       (tool) =>
@@ -2335,6 +2465,16 @@ const make = Effect.gen(function* () {
     const judged = [...marksByName.entries()].filter(([, marks]) => marks.source !== "fallback");
     if (judged.length === 0) return;
     const now = yield* Clock.currentTimeMillis;
+    const lapsedNotices: Array<{
+      readonly toolName: string;
+      readonly toolTitle: string | null;
+      readonly digest: string;
+      readonly reasons: ReadonlyArray<WorsenedDimension>;
+      readonly isAlwaysAsk: boolean;
+      readonly lapsedMode: boolean;
+      readonly lapsedAudience: boolean;
+      readonly replacedTool: boolean;
+    }> = [];
     yield* sql.withTransaction(
       Effect.gen(function* () {
         const fresh = new Map(
@@ -2347,33 +2487,51 @@ const make = Effect.gen(function* () {
           const prev = fresh.get(toolName);
           if (prev === undefined || prev.removedAt !== null || prev.pinDigest !== rawMarks.digest)
             continue;
-          const prevParsed =
-            prev.marksJson == null ? Option.none() : decodeStoredMarks(prev.marksJson);
-          const merged = mergeChangedMarks(prev.marksJson, rawMarks);
-          const suggested = suggestedModeFromMarks(merged, alwaysAsk(row, toolName));
-          const wasFallback = Option.isNone(prevParsed) || prevParsed.value.source === "fallback";
-          const prevHadLapse =
-            Option.isSome(prevParsed) && prevParsed.value.lapsedFromAllowed === true;
-          const finalMarks =
-            prevHadLapse && suggested === "ask" ? { ...merged, lapsedFromAllowed: true } : merged;
-          const activeOwner = activeOwnerMarks(prev.ownerMarksJson, prev.pinDigest);
-          const nextMode = Option.isSome(activeOwner)
-            ? prev.mode
-            : prev.mode === "off"
-              ? "off"
-              : wasFallback
-                ? suggested
-                : strictestMode(prev.mode, suggested);
-          yield* sql`UPDATE kin_connection_tools
-            SET marks_json = ${encodeStoredMarks(finalMarks)},
-                suggested_mode = ${suggested},
-                mode = ${nextMode}
-            WHERE org_id = ${orgId} AND connection_id = ${row.connectionId}
-              AND tool_name = ${toolName}`;
+          const notice = yield* applyDeferredJudgment({
+            orgId,
+            row,
+            prev,
+            rawMarks,
+            via: "judge",
+          });
+          if (notice !== undefined) lapsedNotices.push(notice);
         }
         yield* restate(orgId, row.connectionId, now);
         yield* touched(orgId);
       }),
+    );
+    for (const lapsed of lapsedNotices) {
+      yield* notifyToolLapsed({
+        orgId,
+        connectionId: row.connectionId,
+        connectionLabel: row.label,
+        ...lapsed,
+      });
+    }
+  });
+
+  /**
+   * Retries judging never-judged tools on a remote connection once the classifier is reachable.
+   * Deduplicates concurrent callers per connection so at most one classifier call runs in flight.
+   */
+  const judgeUnjudged = Effect.fn("KinConnections.judgeUnjudged")(function* (
+    orgId: KinOrgId,
+    row: ConnectionRow,
+  ) {
+    if (row.kind === "builtin") return;
+    const key = `${orgId}:${row.connectionId}`;
+    const existing = inFlightJudgments.get(key);
+    if (existing !== undefined) {
+      yield* Deferred.await(existing);
+      return;
+    }
+    const deferred = yield* Deferred.make<void>();
+    inFlightJudgments.set(key, deferred);
+    return yield* Effect.ensuring(
+      judgeUnjudgedOnce(orgId, row),
+      Effect.sync(() => {
+        inFlightJudgments.delete(key);
+      }).pipe(Effect.andThen(Deferred.succeed(deferred, undefined))),
     );
   });
 
@@ -2694,9 +2852,21 @@ const make = Effect.gen(function* () {
         const toolRow = tools.find((tool) => tool.name === input.tool && tool.removedAt === null);
         if (toolRow === undefined)
           return yield* fail("not_found", `This connection has no tool named ${input.tool}.`);
-        if (input.digest !== undefined && input.digest !== toolRow.pinDigest) return [input.tool];
+        // Opening a tool to teammates requires the current digest so the owner opens what they saw.
+        if (
+          input.audience === "teammates"
+            ? input.digest !== toolRow.pinDigest
+            : input.digest !== undefined && input.digest !== toolRow.pinDigest
+        ) {
+          return [input.tool];
+        }
         const now = yield* Clock.currentTimeMillis;
-        const previous = requiresOwnerLevelTool(toolRow.marksJson, false, toolRow.ownerMarksJson)
+        const previous = requiresOwnerLevelTool(
+          toolRow.marksJson,
+          false,
+          toolRow.ownerMarksJson,
+          toolRow.pinDigest,
+        )
           ? "owner_only"
           : "teammates";
         const [callerRow] = yield* sql<{
@@ -2746,6 +2916,63 @@ const make = Effect.gen(function* () {
     const shown = yield* detail(input.orgId, input.connectionId);
     return refused.length === 0 ? shown : { ...shown, refused };
   }, settle);
+
+  const setTeammatesAllowed: Owner<KinConnectionSetTeammatesAllowedInput, KinConnectionDetail> =
+    Effect.fn("KinConnections.setTeammatesAllowed")(function* (
+      people: People,
+      input: KinConnectionSetTeammatesAllowedInput,
+    ) {
+      yield* owner(people, input.orgId);
+      const callerPerson = people.find((person) => person.orgId === input.orgId)!;
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const row = yield* live(input.orgId, input.connectionId);
+          if (row.kind === "builtin")
+            return yield* fail(
+              "invalid_state",
+              "Mail and calendar connections follow mailbox access and can't be opened to teammates.",
+            );
+          const now = yield* Clock.currentTimeMillis;
+          const previous = connectionAllowsTeammates(row);
+          const [callerRow] = yield* sql<{
+            displayName: string;
+          }>`SELECT display_name AS "displayName"
+            FROM kin_people WHERE org_id = ${input.orgId} AND person_id = ${callerPerson.personId}`;
+          const applySwitch = Effect.gen(function* () {
+            yield* sql`UPDATE kin_connections
+              SET teammates_allowed = ${input.teammatesAllowed ? 1 : 0}, updated_at = ${now}
+              WHERE org_id = ${input.orgId} AND connection_id = ${input.connectionId}
+                AND removed_at IS NULL`;
+            yield* touched(input.orgId);
+          });
+          yield* ops
+            .run(
+              "connections.setTeammatesAllowed",
+              {
+                orgId: input.orgId,
+                actor: { kind: "person", personId: callerPerson.personId },
+                via: "rpc",
+                rpcTag: "kin.connections.setTeammatesAllowed",
+              },
+              {
+                target: input.connectionId,
+                args: {
+                  actorName: callerRow?.displayName ?? callerPerson.personId,
+                  from: previous,
+                  to: input.teammatesAllowed,
+                },
+                execute: () => applySwitch,
+              },
+            )
+            .pipe(
+              Effect.mapError((error) =>
+                isChatError(error) ? error : fail("not_allowed", error.message),
+              ),
+            );
+        }),
+      );
+      return yield* detail(input.orgId, input.connectionId);
+    }, settle);
 
   const acceptToolChanges = ownerOp("acceptToolChanges", (input: KinConnectionAcceptInput) =>
     Effect.gen(function* () {
@@ -4318,10 +4545,16 @@ const make = Effect.gen(function* () {
       return yield* run(scope, input);
     }, settle);
 
-  const toolVisibleToTurn = (row: ConnectionRow, tool: ToolRow, ownerAsker: boolean) =>
-    ownerAsker ||
-    row.personId != null ||
-    !requiresOwnerLevelTool(tool.marksJson, row.kind === "builtin", tool.ownerMarksJson);
+  const toolVisibleToTurn = (row: ConnectionRow, tool: ToolRow, ownerAsker: boolean) => {
+    if (ownerAsker || row.personId != null) return true;
+    if (row.kind === "remote" && !connectionAllowsTeammates(row)) return false;
+    return !requiresOwnerLevelTool(
+      tool.marksJson,
+      row.kind === "builtin",
+      tool.ownerMarksJson,
+      tool.pinDigest,
+    );
+  };
   const readable = (orgId: KinOrgId, row: ConnectionRow, ownerAsker: boolean) =>
     toolsOf(orgId, row.connectionId).pipe(
       provideSql,
@@ -4470,7 +4703,10 @@ const make = Effect.gen(function* () {
             : " [asks them to confirm each call]";
         const held =
           tool.mode === "ask" ||
-          toolHold({ ...tool, alwaysAsk: alwaysAsk(row, tool.name) }) !== undefined;
+          toolHold({ ...tool, alwaysAsk: alwaysAsk(row, tool.name) }) !== undefined ||
+          (!ownerAsker &&
+            row.personId == null &&
+            teammateConfirmDecision(tool.marksJson, tool.ownerMarksJson, tool.pinDigest).hold);
         return `${tool.name}${typeof title === "string" ? ` (${title})` : ""}${held ? asks : ""}: ${firstLine(typeof description === "string" ? description : null)}`;
       });
       yield* mark;
@@ -4769,10 +5005,15 @@ const make = Effect.gen(function* () {
         fail("not_allowed", OWNER_ONLY_TOOL(tool.name)),
       );
     }
+    const teammateConfirm =
+      !ownerAsker && row.personId == null
+        ? teammateConfirmDecision(tool.marksJson, tool.ownerMarksJson, tool.pinDigest)
+        : { hold: false, mark: null };
     const baseMustHold =
       tool.mode === "ask" ||
       alwaysAsk(row, tool.name) ||
       requiresTap(baseMark) ||
+      teammateConfirm.hold ||
       (outside !== undefined && (row.reach === "open" || tool.openWorld === 1));
     let preparedCalendar:
       | { readonly prepared: Prepared; readonly picked: string | null; readonly solo: boolean }
@@ -4819,7 +5060,9 @@ const make = Effect.gen(function* () {
           : "sendsMail"
         : isSoloCalendarTool && mustHold
           ? "sendsMail"
-          : baseMark;
+          : teammateConfirm.hold && teammateConfirm.mark !== null && !requiresTap(baseMark)
+            ? teammateConfirm.mark
+            : baseMark;
     const opName = mustHold && isBuiltinMailSend ? "mail.send" : "connection.call";
     const operation =
       mustHold && isBuiltinMailSend ? "mail.send" : `mcp:${row.connectionId}/${tool.name}`;
@@ -4845,7 +5088,7 @@ const make = Effect.gen(function* () {
           allowPersonalMailbox: allowCall,
           forceHold: true,
           onHold: () =>
-            askFor(turn, row, tool, args, { ...entry, mark }, preparedCalendar).pipe(
+            askFor(turn, row, tool, args, { ...entry, mark }, preparedCalendar, ownerAsker).pipe(
               Effect.map((asked) => ({
                 opId: asked.askId,
                 value: asked.result,
@@ -5450,6 +5693,7 @@ const make = Effect.gen(function* () {
     args: Readonly<Record<string, unknown>>,
     entry: Omit<Parameters<typeof record>[1], "status">,
     precomputed?: { readonly prepared: Prepared; readonly picked: string | null },
+    ownerAsker = true,
   ) {
     const provider = mailProviderOf(row);
     if (provider !== undefined) {
@@ -5877,9 +6121,11 @@ const make = Effect.gen(function* () {
               ? "Nothing was declined yet: the event is declined only if Confirm is tapped on the card. Say in one short line that the card is waiting. A typed yes does not decline it."
               : row.personId != null
                 ? ASKED_OWN
-                : outside === undefined
-                  ? ASKED
-                  : DRAFTED;
+                : outside !== undefined
+                  ? DRAFTED
+                  : ownerAsker
+                    ? ASKED
+                    : ASKED_FOR_OWNER_CONFIRM;
         const older = new Set(replaced).size;
         const where = posted === "elsewhere" ? ` ${CARD_IN_OWNER_CHAT}` : "";
         const note0 = `${asked} ${buttonsOn(sendOptions, card.send)}${where}`;
@@ -7787,6 +8033,7 @@ const make = Effect.gen(function* () {
     refreshTools,
     setToolModes,
     setToolAudience,
+    setTeammatesAllowed,
     acceptToolChanges,
     update,
     setReach,

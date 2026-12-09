@@ -73,6 +73,14 @@ export const OPERATION_REGISTRY = {
     transactional: true,
     humanOnly: true,
   },
+  "connections.setTeammatesAllowed": {
+    name: "connections.setTeammatesAllowed",
+    rpcTag: "kin.connections.setTeammatesAllowed",
+    access: accessFromRpc("kin.connections.setTeammatesAllowed"),
+    mark: "changesAccess",
+    transactional: true,
+    humanOnly: true,
+  },
   "connections.keyReplaced": {
     name: "connections.keyReplaced",
     rpcTag: "kin.connections.setKey",

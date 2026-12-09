@@ -113,7 +113,7 @@ export const KIN_CONNECTIONS_COPY = {
   defaultAddress: "default",
   toolsTitle: "Tools",
   toolsDetail:
-    "Off: agents can't use it. Allowed: agents use it when they need to; events with another guest or on a shared calendar still ask you. Ask me first: nothing happens until you tap Confirm on a card showing exactly what it will do.",
+    "Off: agents can't use it. Allowed: agents use it when they need to; events with another guest, on a shared calendar, or when sharing can't be read still ask you (your main calendar skips the sharing check). Ask me first: nothing happens until you tap Confirm on a card showing exactly what it will do.",
   modeOff: "Off",
   modeAllowed: msg("Allowed"),
   modeRead: "Read",
@@ -125,6 +125,10 @@ export const KIN_CONNECTIONS_COPY = {
   audienceOwnerOnly: msg("Owner level only"),
   audienceChangesAccess: msg("Owner level only by default: changes access."),
   audienceDeletes: msg("Owner level only by default: deletes permanently."),
+  teammatesTitle: msg("Teammates can use this connection"),
+  teammatesDetail: msg(
+    "On: teammates' agents can use its tools unless a tool is owner level only. Off: only owner-level asks can use this connection.",
+  ),
   toolsDetailHeld: msg(
     "Off: agents can't use it. Allowed: agents use it when they need to. Waits for your tap: nothing happens until you tap Confirm on a card showing exactly what it will do.",
   ),
@@ -882,7 +886,7 @@ const MAIL_TOOL_GROUP: Readonly<Record<string, KinMailPermission>> = {
 };
 
 const MAIN_CALENDAR_RULE = msg(
-  "An event on your own unshared calendars with no other guest can run without a tap. A repeating series may still ask; anything with another guest or on a shared calendar asks you first.",
+  "An event with no other guest can run without a tap on your main calendar (without checking its sharing) and on another calendar you own when its sharing can be read and shows no one else. A repeating series may still ask; anything with another guest, on a shared calendar, or when sharing can't be read asks you first.",
 );
 
 /** Each mail and calendar tool in a person's words, keyed by its stable name. */

@@ -90,6 +90,8 @@ export const KinConnection = Schema.Struct({
   urlHost: Schema.String,
   auth: Schema.Literals(["none", "key", "oauth"]),
   reach: KinConnectionReach,
+  /** Company remote connections only: false restricts the whole connection to owner-level asks. */
+  teammatesAllowed: Schema.optional(Schema.Boolean),
   state: KinConnectionState,
   /** The owner paused it: agents can't reach it, and nothing else about it changes. */
   paused: Schema.Boolean,
@@ -341,6 +343,14 @@ export const KinConnectionSetToolAudienceInput = Schema.Struct({
   digest: Schema.optional(Schema.String),
 });
 export type KinConnectionSetToolAudienceInput = typeof KinConnectionSetToolAudienceInput.Type;
+
+export const KinConnectionSetTeammatesAllowedInput = Schema.Struct({
+  orgId: KinOrgId,
+  connectionId: KinConnectionId,
+  teammatesAllowed: Schema.Boolean,
+});
+export type KinConnectionSetTeammatesAllowedInput =
+  typeof KinConnectionSetTeammatesAllowedInput.Type;
 
 export const KinConnectionAcceptInput = Schema.Struct({
   orgId: KinOrgId,
@@ -930,6 +940,11 @@ export const KinConnectionRpcs = [
     success: KinConnectionDetail,
     error: KinError,
   }),
+  Rpc.make("kin.connections.setTeammatesAllowed", {
+    payload: KinConnectionSetTeammatesAllowedInput,
+    success: KinConnectionDetail,
+    error: KinError,
+  }),
   Rpc.make("kin.connections.acceptToolChanges", {
     payload: KinConnectionAcceptInput,
     success: KinConnectionDetail,
@@ -1096,6 +1111,7 @@ export const KIN_CONNECTION_RPC_SCOPES = {
   "kin.connections.refreshTools": AuthKinChatScope,
   "kin.connections.setToolModes": AuthKinChatScope,
   "kin.connections.setToolAudience": AuthKinChatScope,
+  "kin.connections.setTeammatesAllowed": AuthKinChatScope,
   "kin.connections.acceptToolChanges": AuthKinChatScope,
   "kin.connections.update": AuthKinChatScope,
   "kin.connections.setReach": AuthKinChatScope,

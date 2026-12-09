@@ -96,6 +96,12 @@ function ConnectionRecord(props: {
   const canSetAudience = useAtomValue(
     kinClient.connectionSetToolAudience.permissionAtom(environmentId),
   );
+  const setTeammatesAllowed = useAtomCommand(kinClient.connectionSetTeammatesAllowed, {
+    reportFailure: false,
+  });
+  const canSetTeammates = useAtomValue(
+    kinClient.connectionSetTeammatesAllowed.permissionAtom(environmentId),
+  );
   const accept = useAtomCommand(kinClient.connectionAccept, { reportFailure: false });
   const refresh = useAtomCommand(kinClient.connectionRefresh, { reportFailure: false });
   const update = useAtomCommand(kinClient.connectionUpdate, { reportFailure: false });
@@ -340,7 +346,11 @@ function ConnectionRecord(props: {
                 const reasonLine = holdCopy === null ? null : m(holdCopy);
                 const ownerOnlyCopy = isMail ? null : kinToolOwnerOnlyCopy(row);
                 const ownerOnlyLine = ownerOnlyCopy === null ? null : m(ownerOnlyCopy);
-                const showAudience = !isMail && row.audience !== null && canSetAudience;
+                const showAudience =
+                  !isMail &&
+                  row.audience !== null &&
+                  canSetAudience &&
+                  connection.teammatesAllowed !== false;
                 return (
                   <View key={row.name}>
                     <View className="gap-1 bg-grouped-card pb-3">
@@ -448,6 +458,26 @@ function ConnectionRecord(props: {
               rows={rows}
             />
           </ListSection>
+
+          {!kinIsMailConnection(connection) &&
+          connection.teammatesAllowed !== undefined &&
+          canSetTeammates ? (
+            <ListSection footer={m(COPY.teammatesDetail)}>
+              <KinWorkToggleRow
+                label={m(COPY.teammatesTitle)}
+                value={connection.teammatesAllowed}
+                disabled={busy !== null}
+                onValueChange={(allowed) =>
+                  void run("teammates", "change that", () =>
+                    setTeammatesAllowed({
+                      environmentId,
+                      input: { ...ref, teammatesAllowed: allowed },
+                    }),
+                  )
+                }
+              />
+            </ListSection>
+          ) : null}
 
           <ListSection footer={COPY.reachDetail}>
             <KinWorkToggleRow

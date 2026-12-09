@@ -48,6 +48,8 @@ export type ConnectionRow = {
   readonly lastError: string | null;
   readonly pausedAt: number | null;
   readonly removedAt: number | null;
+  /** Company remote connections: 0 restricts the whole connection to owner-level asks; 1/null allows teammates. */
+  readonly teammatesAllowed?: number | null;
   /** Whose own mailbox this is; null is the company's. */
   readonly personId?: string | null;
 };
@@ -86,6 +88,11 @@ export const addressHost = (address: string) => new URL(address).host;
 /** A call on a paused connection is refused, and logged, with this; Recommendations count by it. */
 export const pausedRefusal = (label: string) =>
   `The owner paused ${label}. Only the owner can resume it.`;
+/** Single policy switch: whether teammates may reach a company remote connection at all. */
+export const connectionAllowsTeammates = (
+  row: Pick<ConnectionRow, "kind" | "personId" | "teammatesAllowed">,
+) => row.kind === "remote" && row.personId == null && row.teammatesAllowed !== 0;
+
 /** A person's own service connection, with a key or none; their other own rows are mailboxes. */
 export const isOwnService = (row: ConnectionRow) => row.personId != null && row.kind === "remote";
 /** Callable: on and not removed (changed tools stay callable and are re-marked). */
@@ -103,7 +110,7 @@ const connectionColumns = (sql: SqlClient.SqlClient) => sql`connection_id AS "co
   instructions_accepted_digest AS "instructionsAcceptedDigest", created_at AS "createdAt",
   updated_at AS "updatedAt", listed_at AS "listedAt", last_ok_at AS "lastOkAt",
   last_error AS "lastError", paused_at AS "pausedAt", removed_at AS "removedAt",
-  person_id AS "personId"`;
+  teammates_allowed AS "teammatesAllowed", person_id AS "personId"`;
 
 const toolColumns = (sql: SqlClient.SqlClient) => sql`connection_id AS "connectionId",
   tool_name AS name, definition_json AS "definitionJson", accepted_json AS "acceptedJson",
@@ -238,14 +245,14 @@ const definition = (json: string | null): KinConnectionToolDefinition | null => 
 export const toolView = (
   row: ToolRow,
   alwaysAsk = false,
-  isBuiltinMail = false,
+  hideAudience = false,
 ): KinConnectionTool => {
   const marks = toolMarksView(row.marksJson, row.ownerMarksJson, row.pinDigest);
   const hold = toolHold({ ...row, alwaysAsk });
-  const audienceOverride = activeOwnerAudience(row.ownerMarksJson);
-  const audience = isBuiltinMail
+  const audienceOverride = activeOwnerAudience(row.ownerMarksJson, row.pinDigest);
+  const audience = hideAudience
     ? undefined
-    : requiresOwnerLevelTool(row.marksJson, false, row.ownerMarksJson)
+    : requiresOwnerLevelTool(row.marksJson, false, row.ownerMarksJson, row.pinDigest)
       ? ("owner_only" as const)
       : ("teammates" as const);
   return {
@@ -259,7 +266,7 @@ export const toolView = (
     ...(marks === undefined ? {} : { marks }),
     ...(hold === undefined ? {} : { hold }),
     ...(audience === undefined ? {} : { audience }),
-    ...(Option.isSome(audienceOverride) && !isBuiltinMail ? { audienceOwnerSet: true } : {}),
+    ...(Option.isSome(audienceOverride) && !hideAudience ? { audienceOwnerSet: true } : {}),
     ...(alwaysAsk ? { alwaysAsk: true } : {}),
     openWorld: row.openWorld === 1,
     changed: changed(row),
@@ -282,6 +289,9 @@ export const connectionView = (
   urlHost: row.urlHost,
   auth: row.auth,
   reach: row.reach,
+  ...(row.kind === "remote" && row.personId == null
+    ? { teammatesAllowed: row.teammatesAllowed !== 0 }
+    : {}),
   state: row.state,
   paused: row.pausedAt !== null,
   accountLabel: row.accountLabel,

@@ -2073,6 +2073,7 @@ describe("Review probes: spaces backbone step 1", () => {
           "kin.connections.remove",
           "kin.connections.setToolModes",
           "kin.connections.setToolAudience",
+          "kin.connections.setTeammatesAllowed",
           "kin.connections.refreshTools",
           "kin.connections.acceptToolChanges",
         ]) {

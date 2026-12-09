@@ -1071,6 +1071,7 @@ describe("KinConnections", () => {
           connections.refreshTools(people, ref),
           connections.setToolModes(people, { ...ref, modes: [{ tool: "query", mode: "read" }] }),
           connections.setToolAudience(people, { ...ref, tool: "query", audience: "teammates" }),
+          connections.setTeammatesAllowed(people, { ...ref, teammatesAllowed: false }),
           connections.acceptToolChanges(people, { ...ref, tools: [] }),
           connections.setReach(people, { ...ref, reach: "open" }),
           connections.remove(people, ref),

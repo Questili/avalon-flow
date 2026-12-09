@@ -251,9 +251,14 @@ const requiresOwnerLevelFromMarks = (marks: StoredToolMarks): boolean =>
   marks.source !== "fallback" &&
   (marks.changesAccess === "yes" || marks.irreversibleDelete === "yes");
 
-/** Returns the explicit owner-level audience choice if set (`teammates` or `owner_only`). */
+/**
+ * Returns the explicit owner-level audience choice if active: `owner_only` always applies, while
+ * opening a tool to `teammates` applies only to the recorded `pinDigest` so a different tool or
+ * unseen change never silently inherits teammate access.
+ */
 export const activeOwnerAudience = (
   ownerMarksJson: string | null,
+  pinDigest: string,
 ): Option.Option<{
   readonly audience: KinConnectionToolAudience;
   readonly setAt: number;
@@ -263,6 +268,9 @@ export const activeOwnerAudience = (
   if (ownerMarksJson === null) return Option.none();
   const parsed = decodeOwnerMarks(ownerMarksJson);
   if (Option.isNone(parsed) || parsed.value.audience === undefined) return Option.none();
+  if (parsed.value.audience === "teammates" && parsed.value.audienceDigest !== pinDigest) {
+    return Option.none();
+  }
   return Option.some({
     audience: parsed.value.audience,
     setAt: parsed.value.audienceSetAt ?? 0,
@@ -271,18 +279,60 @@ export const activeOwnerAudience = (
   });
 };
 
-/** Same owner-level predicate from stored `marksJson` and optional owner audience override. */
+/** Same owner-level predicate from stored `marksJson`, owner audience override, and `pinDigest`. */
 export const requiresOwnerLevelTool = (
   marksJson: string | null,
   isBuiltinMail = false,
   ownerMarksJson: string | null = null,
+  pinDigest = "",
 ): boolean => {
   if (isBuiltinMail) return false;
-  const audience = activeOwnerAudience(ownerMarksJson);
+  const audience = activeOwnerAudience(ownerMarksJson, pinDigest);
   if (Option.isSome(audience)) return audience.value.audience === "owner_only";
   if (marksJson === null) return false;
   const parsed = decodeStoredMarks(marksJson);
   return Option.isSome(parsed) && requiresOwnerLevelFromMarks(parsed.value);
+};
+
+/**
+ * True when a company-connection tool's stored marks judge sending money or mail as "yes" or
+ * "unsure" (or when no marks exist yet). Non-owner askers always go to an owner Confirm card.
+ */
+export const toolSendsMoneyOrMail = (marksJson: string | null): boolean => {
+  if (marksJson === null) return true;
+  const parsed = decodeStoredMarks(marksJson);
+  if (Option.isNone(parsed)) return true;
+  return parsed.value.sendsMoney !== "no" || parsed.value.sendsMail !== "no";
+};
+
+/**
+ * Single policy decision for non-owner asks on company remote tools:
+ * - Money/mail judged "yes" or "unsure" (or unjudged) ALWAYS waits on an owner Confirm card.
+ * - Unsure delete or access-change (with money & mail "no") waits on an owner Confirm card unless
+ *   the owner explicitly opened this tool digest to teammates.
+ */
+export const teammateConfirmDecision = (
+  marksJson: string | null,
+  ownerMarksJson: string | null,
+  pinDigest: string,
+): { readonly hold: boolean; readonly mark: OperationMark | null } => {
+  const parsed = marksJson === null ? Option.none() : decodeStoredMarks(marksJson);
+  if (Option.isNone(parsed)) return { hold: true, mark: "unknown" };
+  const m = parsed.value;
+  if (m.sendsMoney !== "no" || m.sendsMail !== "no") {
+    return { hold: true, mark: riskMarkFromStoredMarks(m, false) };
+  }
+  if (m.changesAccess === "unsure" || m.irreversibleDelete === "unsure") {
+    const override = activeOwnerAudience(ownerMarksJson, pinDigest);
+    if (Option.isSome(override) && override.value.audience === "teammates") {
+      return { hold: false, mark: null };
+    }
+    return {
+      hold: true,
+      mark: m.changesAccess === "unsure" ? "changesAccess" : "irreversibleDelete",
+    };
+  }
+  return { hold: false, mark: null };
 };
 
 /** Updates the mode fields in `owner_marks_json` while keeping any audience override. */
@@ -326,6 +376,24 @@ export const mergeOwnerAudienceMarks = (
     audienceSetAt: next.setAt,
     ...(next.digest === undefined ? {} : { audienceDigest: next.digest }),
     ...(next.setBy === undefined ? {} : { audienceSetBy: next.setBy }),
+  });
+};
+
+/** Drops `teammates` audience override fields while preserving mode choices and `owner_only`. */
+export const clearTeammatesAudienceMarks = (
+  existingOwnerMarksJson: string | null,
+): string | null => {
+  if (existingOwnerMarksJson === null) return null;
+  const existing = decodeOwnerMarks(existingOwnerMarksJson);
+  if (Option.isNone(existing)) return null;
+  if (existing.value.audience !== "teammates") return existingOwnerMarksJson;
+  const { mode, setAt, digest, setBy } = existing.value;
+  if (mode === undefined) return null;
+  return encodeOwnerMarks({
+    mode,
+    ...(setAt === undefined ? {} : { setAt }),
+    ...(digest === undefined ? {} : { digest }),
+    ...(setBy === undefined ? {} : { setBy }),
   });
 };
 
@@ -519,16 +587,16 @@ export const clearLapsedFlag = (marksJson: string | null): string | null => {
 
 /**
  * True when an unchanged tool has never reached the decision model yet (no marks or fallback due
- * to model outage) and should be asked once the model is available.
+ * to model outage) and should be asked once the model is available — even if the owner set Allowed
+ * or teammates audience while the classifier was down.
  */
 export const needsModelJudgment = (
   marksJson: string | null,
-  ownerMarksJson: string | null,
+  _ownerMarksJson: string | null,
   alwaysAsk: boolean,
-  pinDigest: string,
+  _pinDigest: string,
 ): boolean => {
   if (alwaysAsk) return false;
-  if (Option.isSome(activeOwnerMarks(ownerMarksJson, pinDigest))) return false;
   if (marksJson === null) return true;
   const parsed = decodeStoredMarks(marksJson);
   return Option.isNone(parsed) || parsed.value.source === "fallback";

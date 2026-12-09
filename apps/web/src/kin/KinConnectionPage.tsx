@@ -108,6 +108,12 @@ export function KinConnectionPage(props: {
   const canSetAudience = useAtomValue(
     kinClient.connectionSetToolAudience.permissionAtom(environmentId),
   );
+  const setTeammatesAllowed = useAtomCommand(kinClient.connectionSetTeammatesAllowed, {
+    reportFailure: false,
+  });
+  const canSetTeammates = useAtomValue(
+    kinClient.connectionSetTeammatesAllowed.permissionAtom(environmentId),
+  );
   const accept = useAtomCommand(kinClient.connectionAccept, { reportFailure: false });
   const refresh = useAtomCommand(kinClient.connectionRefresh, { reportFailure: false });
   const update = useAtomCommand(kinClient.connectionUpdate, { reportFailure: false });
@@ -220,7 +226,8 @@ export function KinConnectionPage(props: {
       secondLine !== null ||
       ownerOnlyLine !== null ||
       openWebLine !== null;
-    const showAudience = !mail && row.audience !== null && canSetAudience;
+    const showAudience =
+      !mail && row.audience !== null && canSetAudience && connection.teammatesAllowed !== false;
     const modeChoice = (
       <KinSettingsChoice
         label={copy.title}
@@ -453,6 +460,28 @@ export function KinConnectionPage(props: {
               >
                 {COPY.signInAgain}
               </Button>
+            }
+          />
+        ) : null}
+        {!mail && connection.teammatesAllowed !== undefined && canSetTeammates ? (
+          <KinSettingsRow
+            title={m(COPY.teammatesTitle)}
+            wrap
+            detail={m(COPY.teammatesDetail)}
+            control={
+              <Switch
+                aria-label={m(COPY.teammatesTitle)}
+                checked={connection.teammatesAllowed}
+                disabled={save.busy !== null}
+                onCheckedChange={(checked) =>
+                  void run("account", "teammates", "change that", () =>
+                    setTeammatesAllowed({
+                      environmentId,
+                      input: { ...ref, teammatesAllowed: checked },
+                    }),
+                  )
+                }
+              />
             }
           />
         ) : null}

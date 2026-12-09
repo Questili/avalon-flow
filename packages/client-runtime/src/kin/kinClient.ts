@@ -964,6 +964,11 @@ export function makeKinClient<R, ER>(
       tag: "kin.connections.setToolAudience",
       concurrency: { mode: "singleFlight", key: ({ input }) => input.connectionId },
     }),
+    connectionSetTeammatesAllowed: createKinRpcCommand(runtime, {
+      label: "kin:connection:setTeammatesAllowed",
+      tag: "kin.connections.setTeammatesAllowed",
+      concurrency: { mode: "singleFlight", key: ({ input }) => input.connectionId },
+    }),
     connectionAccept: createKinRpcCommand(runtime, {
       label: "kin:connection:acceptToolChanges",
       tag: "kin.connections.acceptToolChanges",

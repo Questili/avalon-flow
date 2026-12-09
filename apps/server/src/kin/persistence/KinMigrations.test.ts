@@ -5882,3 +5882,29 @@ it.effect(
       assert.deepStrictEqual(yield* runKinMigrations(), []);
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "K279 adds teammates_allowed (default 1) to kin_connections on a K278 database and is safe to run twice",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runKinMigrations();
+      yield* sql`ALTER TABLE kin_connections DROP COLUMN teammates_allowed`;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 279`;
+      const [k278] = yield* sql<{ name: string }>`
+        SELECT name FROM kin_sql_migrations WHERE migration_id = 278`;
+      assert.strictEqual(k278?.name, "OutsideSourceLabels");
+      yield* sql`PRAGMA foreign_keys = OFF`;
+      yield* sql`INSERT INTO kin_connections (org_id, connection_id, label, kind, url_host, auth,
+          reach, state, created_at, updated_at)
+        VALUES ('org', 'conn-legacy', 'Tracker', 'remote', 'tracker.example', 'key',
+          'closed', 'active', 0, 0)`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(279));
+      const [row] = yield* sql<{ teammates_allowed: number }>`
+        SELECT teammates_allowed FROM kin_connections WHERE org_id = 'org' AND connection_id = 'conn-legacy'`;
+      assert.strictEqual(row?.teammates_allowed, 1);
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id = 279`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(279));
+      assert.deepStrictEqual(yield* runKinMigrations(), []);
+    }).pipe(Effect.provide(layer)),
+);
