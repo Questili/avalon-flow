@@ -3,7 +3,28 @@
   // Exported types are part of our contracts even before they have consumers.
   "rules": { "types": "off", "nsTypes": "off" },
   // These executables are supplied by the OS or installed separately from npm.
-  "ignoreBinaries": ["eas", "file", "mkfifo", "pkill", "pkg-config", "plutil", "sips"],
+  "ignoreBinaries": [
+    "codex",
+    "eas",
+    "ffmpeg",
+    "file",
+    "gitleaks",
+    "gnome-extensions",
+    "hyprctl",
+    "mise",
+    "mkfifo",
+    "opencode",
+    "pgrep",
+    "pkg-config",
+    "pkill",
+    "plutil",
+    "setsid",
+    "sips",
+    "ss",
+    "swiftc",
+    "tailscale",
+    "tesseract",
+  ],
   "workspaces": {
     ".": {
       // Keep vendored reference repositories outside the root project.
@@ -17,6 +38,8 @@
       ],
       "vite": { "entry": [".github/**/*.test.cjs"] },
       "vitest": { "entry": [".github/**/*.test.cjs"] },
+      // Referenced by packageExtensions in pnpm-workspace.yaml for mobile's patched image viewer.
+      "ignoreDependencies": ["expo-image"],
     },
     "evals": {
       // The grader loads these answers by path, as the server loads a definitions file.
@@ -132,7 +155,10 @@
       ],
       // The injected runtime resolves Playwright by string; release tooling runs
       // electron-builder from this workspace, outside its package scripts.
-      "ignoreDependencies": ["playwright-core", "electron-builder"],
+      // GNOME Shell extensions import GJS built-ins via gi:// and resource:// schemes.
+      "ignoreDependencies": ["playwright-core", "electron-builder", "gi", "resource"],
+      // Build-time CJS targets in src/boot.ts and runtime temp-dir shim in DesktopCliShim.test.ts.
+      "ignoreUnresolved": ["./compileCache.cjs", "./main.cjs", "./bin/t3"],
     },
     "apps/web": {
       // Worktree setup (scripts/setup-worktree.ts) runs this directly, and evidence
@@ -156,6 +182,10 @@
       // A ui primitive the trial's thread and PR screens adopt next; nothing renders it yet.
       "ignore": ["src/ui/EnvironmentConnectionNotice.tsx"],
     },
+    "apps/mobile-nitro/Modules/*": {
+      // Nitrogen generates #nitro/* bindings at native prepare time.
+      "ignoreUnresolved": ["^#nitro/"],
+    },
     "apps/mobile": {
       // Expo loads plugins and the fingerprint config by string; Metro embeds the browser entry in the native WebView.
       "entry": [
@@ -169,10 +199,17 @@
         "modules/kin-approval-key/index.ts!",
       ],
       // Fonts are configured as asset paths; Expo autolinks the native packages.
+      // Metro extraNodeModules supplies the generated stream/license virtual modules,
+      // and Expo config plugins supply expo-system-ui and xcode.
       "ignoreDependencies": [
         "@expo-google-fonts/dm-sans",
+        "@t3tools/mobile-device-stream",
+        "@t3tools/mobile-preview-stream",
         "@t3tools/mobile-review-diff-native",
         "@t3tools/mobile-terminal-native",
+        "@t3tools/mobile-third-party-licenses",
+        "expo-system-ui",
+        "xcode",
       ],
     },
     "apps/mobile/modules/t3-highlights": {
@@ -195,10 +232,14 @@
         "src/nativeRunHook.js",
         "src/preload.mjs",
       ],
+      // Alchemy loads src/worker.ts as the Worker default export while alchemy.run.ts imports its named layer.
+      "ignoreIssues": { "src/worker.ts": ["duplicates"] },
     },
     "infra/relay": {
       // Alchemy loads src/worker.ts as the Worker entry and reads its default export.
       "entry": ["alchemy.run.ts!", "src/persistence/schema.ts!", "src/worker.ts!"],
+      // Alchemy loads src/worker.ts as the Worker default export while alchemy.run.ts imports its named layer.
+      "ignoreIssues": { "src/worker.ts": ["duplicates"] },
     },
     "packages/*": {
       // These workspace packages are private to this monorepo.

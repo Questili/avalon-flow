@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Runs CI's unused-code check as one cached Knip pass: files and dependencies
-// everywhere, unused exports in the workspaces that are kept clean of them.
+// Runs CI's unused-code check as one cached Knip pass across all workspaces and
+// issue categories, ratcheting pre-existing unused exports via knip-export-baseline.json.
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
@@ -17,47 +17,10 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
-const EXPORT_WORKSPACES = [
-  "apps/server",
-  "apps/desktop",
-  "apps/web",
-  "packages/client-runtime",
-  "packages/contracts",
-  "packages/effect-acp",
-  "packages/effect-codex-app-server",
-  "packages/shared",
-  "packages/ssh",
-  "packages/tailscale",
-  "packages/provider-core",
-  "packages/provider-acp",
-  "packages/provider-acp-registry",
-  "packages/provider-testing",
-  "packages/provider-pi",
-  "packages/provider-muse",
-  "packages/provider-opencode",
-  "packages/provider-cursor",
-  "packages/provider-fx",
-  "packages/provider-kiro",
-  "packages/secret-provider-core",
-  "packages/secret-provider-definitions",
-  "packages/secret-provider-onepassword",
-  "packages/source-control-core",
-  "packages/source-control-cursor-origin",
-  "packages/source-control-definitions",
-  "packages/source-control-azure-devops",
-  "packages/source-control-bitbucket",
-  "packages/source-control-forgejo",
-  "packages/source-control-gitcafe",
-  "packages/source-control-github",
-  "packages/source-control-gitlab",
-  "packages/source-control-tanstack-source",
-  "packages/source-control-testing",
-];
-
 // Files that decide how an import resolves or what Knip reports, beyond the
 // source file that holds the import.
 const RESOLUTION_FILE =
-  /(^|\/)(package\.json|tsconfig[^/]*\.json|knip\.jsonc?|\.gitignore|pnpm-lock\.yaml|pnpm-workspace\.yaml)$|^patches\//;
+  /(^|\/)(package\.json|tsconfig[^/]*\.json|knip\.jsonc?|knip-export-baseline\.json|\.gitignore|pnpm-lock\.yaml|pnpm-workspace\.yaml)$|^patches\//;
 
 // Knip's cache and the schema verdicts each trust the contents of the files
 // they read, so neither notices an unchanged import resolving elsewhere. Both
@@ -119,6 +82,7 @@ const fingerprint = Effect.fn("knipCheck.fingerprint")(function* (
 
 export const knipCheck = Effect.fn("knipCheck")(function* (input: {
   readonly cwd: Option.Option<string>;
+  readonly updateBaseline: boolean;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -148,7 +112,8 @@ export const knipCheck = Effect.fn("knipCheck")(function* (input: {
   }
 
   const preprocessorOptions = yield* encodeJson({
-    exportWorkspaces: EXPORT_WORKSPACES,
+    baseline: path.join(cwd, "knip-export-baseline.json"),
+    ...(input.updateBaseline ? { updateBaseline: true } : {}),
     ...(Option.isSome(current) ? { verdicts: path.join(cacheDir, "schemas.json") } : {}),
   });
   const exitCode = yield* Effect.scoped(
@@ -158,9 +123,6 @@ export const knipCheck = Effect.fn("knipCheck")(function* (input: {
           "node",
           [
             cli,
-            "--include",
-            "files,dependencies",
-            "--exports",
             "--no-config-hints",
             "--preprocessor",
             preprocessor,
@@ -184,9 +146,15 @@ const command = Command.make(
       Flag.withDescription("Project to check instead of this repository."),
       Flag.optional,
     ),
+    updateBaseline: Flag.Boolean("update-baseline").pipe(
+      Flag.withDescription(
+        "Remove resolved entries from knip-export-baseline.json without adding new debt.",
+      ),
+      Flag.withDefault(false),
+    ),
   },
   knipCheck,
-).pipe(Command.withDescription("Report unused files, dependencies and exports."));
+).pipe(Command.withDescription("Report unused files, dependencies, exports, and catalog issues."));
 
 if (import.meta.main) {
   Command.run(command, { version: "0.0.0" }).pipe(

@@ -4,10 +4,12 @@ import * as NodePath from "node:path";
 import * as NodeWorkerThreads from "node:worker_threads";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Console from "effect/Console";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
+import { fromYaml } from "@t3tools/shared/schemaYaml";
 import type { Preprocessor } from "knip";
 // Knip needs the legacy compiler API, which TypeScript 7 no longer exports.
 import ts from "typescript-legacy";
@@ -127,12 +129,144 @@ const WORKERS = Math.min(3, NodeOS.availableParallelism());
 
 // knip-check.ts passes these; plain `knip` passes none and runs uncached.
 const PreprocessorOptions = Schema.Struct({
-  // Unused exports are reported in these workspaces only.
-  exportWorkspaces: Schema.optional(Schema.Array(Schema.String)),
+  // Checked-in ratcheted baseline of pre-existing unused exports.
+  baseline: Schema.optional(Schema.String),
+  // When true, remove resolved entries from the baseline file (never add new debt).
+  updateBaseline: Schema.optional(Schema.Boolean),
   // Where schema verdicts are kept between runs.
   verdicts: Schema.optional(Schema.String),
 });
 const decodeOptions = Schema.decodeUnknownEffect(Schema.fromJsonString(PreprocessorOptions));
+
+const PackageExtension = Schema.Struct({
+  dependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+  optionalDependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+  peerDependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+});
+
+const WorkspaceCatalogRefs = Schema.Struct({
+  overrides: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+  packageExtensions: Schema.optional(Schema.Record(Schema.String, PackageExtension)),
+});
+const decodeWorkspaceCatalogRefs = Schema.decodeEffect(fromYaml(WorkspaceCatalogRefs));
+
+const ExportBaseline = Schema.Struct({
+  exports: Schema.Record(Schema.String, Schema.Array(Schema.String)),
+});
+const ExportBaselineJson = Schema.fromJsonString(ExportBaseline);
+const decodeExportBaseline = Schema.decodeUnknownEffect(ExportBaselineJson);
+const encodeExportBaseline = Schema.encodeEffect(
+  Schema.fromJsonString(ExportBaseline, { space: 2 }),
+);
+
+const parseOverridePackageName = (selector: string): string => {
+  const leaf = selector.split(">").at(-1)?.trim() ?? "";
+  if (leaf.startsWith("@")) {
+    const slash = leaf.indexOf("/");
+    if (slash === -1) return leaf;
+    const at = leaf.indexOf("@", slash + 1);
+    return at === -1 ? leaf : leaf.slice(0, at);
+  }
+  const at = leaf.indexOf("@");
+  return at === -1 ? leaf : leaf.slice(0, at);
+};
+
+const catalogNameFromSpec = (spec: string): string | undefined => {
+  if (!spec.startsWith("catalog:")) return undefined;
+  const name = spec.slice("catalog:".length).trim();
+  return name.length === 0 ? "default" : name;
+};
+
+/** Collects catalog package references declared in pnpm-workspace.yaml overrides and packageExtensions. */
+export const collectCatalogReferencesFromWorkspaceConfig = (
+  config: typeof WorkspaceCatalogRefs.Type,
+): ReadonlyMap<string, ReadonlySet<string>> => {
+  const refs = new Map<string, Set<string>>();
+  const add = (catalogName: string, pkg: string) => {
+    if (pkg.length === 0) return;
+    let set = refs.get(catalogName);
+    if (!set) {
+      set = new Set<string>();
+      refs.set(catalogName, set);
+    }
+    set.add(pkg);
+  };
+
+  for (const [selector, spec] of Object.entries(config.overrides ?? {})) {
+    const catalogName = catalogNameFromSpec(spec);
+    if (catalogName) add(catalogName, parseOverridePackageName(selector));
+  }
+  for (const ext of Object.values(config.packageExtensions ?? {})) {
+    for (const group of [ext.dependencies, ext.optionalDependencies, ext.peerDependencies]) {
+      for (const [pkg, spec] of Object.entries(group ?? {})) {
+        const catalogName = catalogNameFromSpec(spec);
+        if (catalogName) add(catalogName, pkg);
+      }
+    }
+  }
+  return refs;
+};
+
+export interface StaleBaselineEntry {
+  readonly file: string;
+  readonly symbol: string;
+}
+
+/**
+ * Suppresses baselined unused exports and returns any stale baseline entries
+ * that no longer exist in the current scan, plus the pruned baseline map.
+ */
+export const applyExportBaseline = (
+  cwd: string,
+  issuesByFile: Parameters<Preprocessor>[0]["issues"]["exports"],
+  baselineExports: Readonly<Record<string, ReadonlyArray<string>>>,
+): {
+  readonly suppressed: number;
+  readonly stale: ReadonlyArray<StaleBaselineEntry>;
+  readonly pruned: Record<string, Array<string>>;
+} => {
+  const baselineSets = new Map<string, Set<string>>();
+  for (const [file, symbols] of Object.entries(baselineExports)) {
+    baselineSets.set(file, new Set(symbols));
+  }
+  const seen = new Map<string, Set<string>>();
+  let suppressed = 0;
+
+  for (const [filePath, issues] of Object.entries(issuesByFile)) {
+    const file = repoPath(cwd, filePath);
+    const allowed = baselineSets.get(file);
+    if (!allowed) continue;
+    for (const [key, issue] of Object.entries(issues)) {
+      if (!allowed.has(issue.symbol)) continue;
+      let fileSeen = seen.get(file);
+      if (!fileSeen) {
+        fileSeen = new Set<string>();
+        seen.set(file, fileSeen);
+      }
+      fileSeen.add(issue.symbol);
+      delete issues[key];
+      suppressed++;
+    }
+    if (Object.keys(issues).length === 0) delete issuesByFile[filePath];
+  }
+
+  const stale: Array<StaleBaselineEntry> = [];
+  const pruned: Record<string, Array<string>> = {};
+  for (const file of Object.keys(baselineExports).toSorted()) {
+    const fileSeen = seen.get(file);
+    const kept: Array<string> = [];
+    for (const symbol of [...new Set(baselineExports[file] ?? [])].toSorted()) {
+      if (fileSeen?.has(symbol)) {
+        kept.push(symbol);
+      } else {
+        stale.push({ file, symbol });
+      }
+    }
+    if (kept.length > 0) pruned[file] = kept;
+  }
+
+  return { suppressed, stale, pruned };
+};
 
 // One type check's verdicts: whether each export name it was asked about is a
 // schema, with the hash of every file it loaded. They hold while those files
@@ -147,16 +281,6 @@ const Verdicts = Schema.Array(
 const VerdictsJson = Schema.fromJsonString(Verdicts);
 const decodeVerdicts = Schema.decodeUnknownEffect(VerdictsJson);
 const encodeVerdicts = Schema.encodeEffect(VerdictsJson);
-
-const EXPORT_CATEGORIES = [
-  "exports",
-  "nsExports",
-  "types",
-  "nsTypes",
-  "enumMembers",
-  "namespaceMembers",
-  "duplicates",
-] as const;
 
 const checkProjects = (
   cwd: string,
@@ -203,18 +327,29 @@ const dropSchemas = Effect.fn("knipSchemas.dropSchemas")(function* (
 ) {
   const fs = yield* FileSystem.FileSystem;
   const digest = yield* Digest.Digest;
-  const { exportWorkspaces, verdicts: verdictsPath } = options.preprocessorOptions
-    ? yield* decodeOptions(options.preprocessorOptions)
-    : {};
+  const {
+    baseline: baselinePath,
+    updateBaseline = false,
+    verdicts: verdictsPath,
+  } = options.preprocessorOptions ? yield* decodeOptions(options.preprocessorOptions) : {};
 
-  if (exportWorkspaces) {
-    for (const category of EXPORT_CATEGORIES) {
-      for (const [filePath, issues] of Object.entries(options.issues[category])) {
-        const file = repoPath(options.cwd, filePath);
-        if (exportWorkspaces.some((dir) => file.startsWith(`${dir}/`))) continue;
-        options.counters[category] -= Object.keys(issues).length;
-        delete options.issues[category][filePath];
+  // Cross-check Knip catalog issues against overrides and packageExtensions in pnpm-workspace.yaml.
+  if (Object.keys(options.issues.catalog).length > 0) {
+    const workspaceYamlPath = NodePath.join(options.cwd, "pnpm-workspace.yaml");
+    const workspaceConfig = yield* fs.readFileString(workspaceYamlPath).pipe(
+      Effect.flatMap(decodeWorkspaceCatalogRefs),
+      Effect.orElseSucceed(() => ({})),
+    );
+    const catalogRefs = collectCatalogReferencesFromWorkspaceConfig(workspaceConfig);
+    for (const [filePath, issues] of Object.entries(options.issues.catalog)) {
+      for (const [key, issue] of Object.entries(issues)) {
+        const catalogName = issue.parentSymbol || "default";
+        if (catalogRefs.get(catalogName)?.has(issue.symbol)) {
+          delete issues[key];
+          options.counters.catalog--;
+        }
       }
+      if (Object.keys(issues).length === 0) delete options.issues.catalog[filePath];
     }
   }
 
@@ -327,6 +462,39 @@ const dropSchemas = Effect.fn("knipSchemas.dropSchemas")(function* (
         }
       }
       if (Object.keys(issues).length === 0) delete options.issues[category][filePath];
+    }
+  }
+
+  if (baselinePath) {
+    const baseline = yield* fs.readFileString(baselinePath).pipe(
+      Effect.flatMap(decodeExportBaseline),
+      Effect.orElseSucceed(() => ({ exports: {} })),
+    );
+    const { suppressed, stale, pruned } = applyExportBaseline(
+      options.cwd,
+      options.issues.exports,
+      baseline.exports,
+    );
+    options.counters.exports -= suppressed;
+
+    if (stale.length > 0) {
+      if (updateBaseline) {
+        const formatted = `${yield* encodeExportBaseline({ exports: pruned })}\n`;
+        yield* fs.writeFileString(baselinePath, formatted);
+        yield* Console.error(
+          `Removed ${stale.length} resolved export baseline ${stale.length === 1 ? "entry" : "entries"} from ${repoPath(options.cwd, baselinePath)}.`,
+        );
+      } else {
+        yield* Console.error(
+          `Stale entries in ${repoPath(options.cwd, baselinePath)} (${stale.length}) — run \`pnpm knip:check --update-baseline\` to remove them:`,
+        );
+        for (const entry of stale) {
+          yield* Console.error(`  ${entry.file}: ${entry.symbol}`);
+        }
+        yield* Effect.sync(() => {
+          process.exitCode = 1;
+        });
+      }
     }
   }
   return options;

@@ -1,0 +1,340 @@
+{
+  "exports": {
+    "apps/marketing/src/i18n/locales.ts": ["LOCALIZED_PATHS"],
+    "apps/marketing/src/lib/seo.ts": ["OFFICIAL_PROFILES", "SITE_NAME", "SITE_ORIGIN"],
+    "apps/mobile-nitro/src/connection/queryCache.ts": ["queryCachePath"],
+    "apps/mobile-nitro/src/features/forge/ForgeMarkdown.tsx": ["ForgeMediaContext"],
+    "apps/mobile-nitro/src/features/forge/ForgeUI.tsx": ["Badge", "FilterChips", "StatePill"],
+    "apps/mobile-nitro/src/features/keyboard/CommandPalette.tsx": ["dismissCommandPalette"],
+    "apps/mobile-nitro/src/features/newChat/newChatContext.ts": ["newChatTargetsAtom"],
+    "apps/mobile-nitro/src/features/notifications/pushRegistration.ts": ["refreshPushRegistration"],
+    "apps/mobile-nitro/src/features/prompt-links/prompt-link-actions.ts": ["copyPromptLink"],
+    "apps/mobile-nitro/src/features/prompt-links/prompt-link-model.ts": ["PROMPT_LINK_PARAM_KEYS"],
+    "apps/mobile-nitro/src/features/pull-requests/PullRequestOverview.tsx": ["useOverview"],
+    "apps/mobile-nitro/src/features/pull-requests/PullRequestTimeline.tsx": ["ActivityEventRow"],
+    "apps/mobile-nitro/src/features/pull-requests/pullRequestActions.ts": ["titleCase"],
+    "apps/mobile-nitro/src/features/pull-requests/pullRequestAgent.ts": ["pullRequestAgentActions"],
+    "apps/mobile-nitro/src/features/pull-requests/pullRequestList.ts": [
+      "PR_LIST_PAGE_SIZE",
+      "mergePullRequestListEntries",
+      "scopedPullRequestListKey"
+    ],
+    "apps/mobile-nitro/src/features/pull-requests/pullRequestPresentation.ts": [
+      "isFailingCheck",
+      "normalizedReviewState"
+    ],
+    "apps/mobile-nitro/src/features/review/nativeReviewDiffAdapter.ts": [
+      "buildNativeReviewDiffData",
+      "buildNativeReviewSnippetRows",
+      "buildReviewCommentPatch",
+      "reviewCommentDiffText"
+    ],
+    "apps/mobile-nitro/src/features/review/pullRequestDiffPages.ts": [
+      "combinePullRequestDiffPages"
+    ],
+    "apps/mobile-nitro/src/features/review/reviewModel.ts": [
+      "filterReviewParsedDiffToFolder",
+      "getDefaultReviewSectionId",
+      "reviewTurnDiffsBySectionId"
+    ],
+    "apps/mobile-nitro/src/features/review/reviewWordDiffs.ts": ["applyDiffRangesToTokens"],
+    "apps/mobile-nitro/src/features/settings/EnvironmentPicker.tsx": [
+      "EnvironmentPicker",
+      "selectAllSettingsEnvironments",
+      "selectSettingsProject",
+      "toggleSettingsScopeEnvironment",
+      "useSettingsTarget"
+    ],
+    "apps/mobile-nitro/src/features/settings/EnvironmentRows.tsx": [
+      "StatusDot",
+      "removeEnvironment",
+      "setEnvironmentEnabled"
+    ],
+    "apps/mobile-nitro/src/features/settings/ScheduledTaskPickers.tsx": [
+      "NEW_THREAD_DESTINATION_LABEL"
+    ],
+    "apps/mobile-nitro/src/features/settings/scheduledTaskForm.ts": [
+      "formatScheduledTaskInterval",
+      "formatTime",
+      "repeatLabel"
+    ],
+    "apps/mobile-nitro/src/features/sharing/incomingShareModel.ts": ["incomingShareFingerprint"],
+    "apps/mobile-nitro/src/features/thread/AssistantCitationSheet.tsx": ["extractQuotablePassages"],
+    "apps/mobile-nitro/src/features/thread/McpApp.tsx": ["McpAppFrame"],
+    "apps/mobile-nitro/src/features/thread/MessageAttachments.tsx": ["isVideoAttachment"],
+    "apps/mobile-nitro/src/features/thread/QueueSheet.tsx": ["openQueueSheet"],
+    "apps/mobile-nitro/src/features/thread/RequestCards.tsx": ["Eyebrow"],
+    "apps/mobile-nitro/src/features/thread/ThreadHandoffRow.tsx": [
+      "ThreadContextDivider",
+      "ThreadHandoffDivider"
+    ],
+    "apps/mobile-nitro/src/features/thread/Timeline.tsx": ["CopyButton", "formatMessageTime"],
+    "apps/mobile-nitro/src/features/thread/ViewedImages.tsx": ["ViewedImage"],
+    "apps/mobile-nitro/src/features/thread/WorktreeSetupCard.tsx": ["openWorktreeSetupDetails"],
+    "apps/mobile-nitro/src/features/thread/mentionLinks.logic.ts": ["SKILL_CHIP_ACCENT"],
+    "apps/mobile-nitro/src/features/thread/runFoldExpansion.ts": ["deferredWorkAnchorsKey"],
+    "apps/mobile-nitro/src/features/thread/threadLinkChips.logic.ts": ["THREAD_CHIP_ICON"],
+    "apps/mobile-nitro/src/features/thread/threadStreamHaptics.ts": ["shouldTickStreamHaptic"],
+    "apps/mobile-nitro/src/features/triage/useStartTriage.ts": ["useStartTriage"],
+    "apps/mobile-nitro/src/features/usage/UsageLimits.tsx": ["accountName"],
+    "apps/mobile-nitro/src/features/voice/microphonePriority.ts": ["isMicrophoneKind"],
+    "apps/mobile-nitro/src/features/voice/voiceSession.ts": ["isLocalAppleSpeechAvailable"],
+    "apps/mobile-nitro/src/i18n/messages.ts": ["DEFAULT_LOCALE"],
+    "apps/mobile-nitro/src/navigation/createSheetStackNavigator.tsx": ["createSheetStackNavigator"],
+    "apps/mobile-nitro/src/navigation/navigationTabs.ts": ["isNavigationTab"],
+    "apps/mobile-nitro/src/navigation/splitView.ts": ["FILE_INSPECTOR_MIN_VIEWPORT_WIDTH"],
+    "apps/mobile-nitro/src/platform/webSocketConnection.ts": ["Connection"],
+    "apps/mobile-nitro/src/state/composerAttachments.ts": ["readDraftAttachments"],
+    "apps/mobile-nitro/src/state/connectionTraces.ts": ["connectionTracesEnabled"],
+    "apps/mobile-nitro/src/state/preferences.logic.ts": [
+      "DEFAULT_BODY_LINE_HEIGHT",
+      "DEFAULT_CODE_LINE_NUMBER_FONT_SIZE",
+      "DEFAULT_CODE_ROW_HEIGHT",
+      "DEFAULT_TERMINAL_FONT_SIZE",
+      "deriveCodeFontSize",
+      "deriveTerminalFontSize",
+      "normalizeBaseFontSize",
+      "normalizeCodeFontSize"
+    ],
+    "apps/mobile-nitro/src/state/voice.ts": ["runSpeech"],
+    "apps/mobile-nitro/src/ui/Grouped.tsx": ["LargeTitle"],
+    "apps/mobile-nitro/src/ui/fonts.ts": [
+      "MONO_FONT_ASSETS",
+      "NATIVE_MONO_FONT_NAMES",
+      "NATIVE_UI_FONT_NAMES",
+      "UI_FONT_ASSETS",
+      "ensureFontsRegistered"
+    ],
+    "apps/mobile/src/components/ui/headerFit.ts": ["HEADER_TITLE_MAX_SCALE", "headerTitleRoom"],
+    "apps/mobile/src/features/chats/KinInvoice.tsx": ["kinWritePreview"],
+    "apps/mobile/src/features/chats/KinScheduledScreen.tsx": ["KinScheduledItemView"],
+    "apps/mobile/src/features/chats/KinSettings.tsx": ["KinSettings"],
+    "apps/mobile/src/features/chats/KinWorkScreen.tsx": ["KIN_PLACE_SYMBOL"],
+    "apps/mobile/src/features/chats/components/KinMessageSheet.tsx": ["kinMessageExcerpt"],
+    "apps/mobile/src/features/chats/components/KinOutsideCard.tsx": ["KinAddressText"],
+    "apps/mobile/src/features/chats/components/KinRemoteImage.tsx": ["KinRemoteImage"],
+    "apps/mobile/src/features/chats/components/KinScreenState.tsx": ["KinStandInNotice"],
+    "apps/mobile/src/features/chats/components/kinTaskDiscussWords.ts": ["kinTaskDiscussWords"],
+    "apps/mobile/src/features/chats/kinMarkdownImages.testkit.tsx": ["imageOccurrences"],
+    "apps/mobile/src/features/chats/state/kinCache.ts": [
+      "KIN_CACHE_MAX_ENTRIES",
+      "removeKinCacheEntry"
+    ],
+    "apps/mobile/src/features/chats/state/kinChatOnly.ts": ["readKinAppShell"],
+    "apps/mobile/src/features/chats/state/kinDeveloper.ts": ["kinDeveloperSavedAtom"],
+    "apps/mobile/src/features/chats/state/useKinAttention.ts": ["useKinOpen"],
+    "apps/mobile/src/features/chats/state/useKinWork.ts": ["kinSchedule"],
+    "apps/mobile/src/features/cloud/dpop.ts": ["generateDpopProofKeyPair"],
+    "apps/mobile/src/features/diffs/nativeReviewDiffSurface.ts": [
+      "isPendingNativeViewRegistration"
+    ],
+    "apps/mobile/src/features/home/home-launch-splash.ts": ["createLaunchSplashHomeRows"],
+    "apps/mobile/src/features/issues/issueListFilters.ts": ["unofferedIssueFilters"],
+    "apps/mobile/src/features/layout/workspace/navigation-tab-order.ts": ["sharedSlotAbsentee"],
+    "apps/mobile/src/features/layout/workspace/workspace-tabs-state.ts": [
+      "WORKSPACE_TOOLBAR",
+      "workspaceToolbarHeight"
+    ],
+    "apps/mobile/src/features/observability/observe.ts": ["Observe"],
+    "apps/mobile/src/features/pull-requests/pullRequestStack.ts": [
+      "pullRequestLayerParams",
+      "savedPullRequestStack"
+    ],
+    "apps/mobile/src/features/review/reviewModel.ts": ["getDefaultReviewSectionId"],
+    "apps/mobile/src/features/settings/components/IssueTrackerSection.tsx": ["IssueTrackerMark"],
+    "apps/mobile/src/features/terminal/nativeTerminalModule.ts": [
+      "getNativeTerminalHardwareKeyRevision"
+    ],
+    "apps/mobile/src/features/terminal/terminalMenu.ts": ["projectScriptMenuIcon"],
+    "apps/mobile/src/features/threads/ThreadComposer.tsx": ["THREAD_COMPOSER_BOTTOM_GUTTER"],
+    "apps/mobile/src/features/threads/incomingShareImport.ts": ["transitionShareImport"],
+    "apps/mobile/src/features/threads/thread-list-shelf-anchor.tsx": [
+      "THREAD_LIST_SHELF_SPACER_KEY",
+      "computeThreadListShelfSpacerHeight"
+    ],
+    "apps/mobile/src/features/threads/thread-list-v2-items.tsx": [
+      "ThreadRowLines",
+      "ThreadRowStatus",
+      "threadRowStatusLabel"
+    ],
+    "apps/mobile/src/features/threads/thread-provider-instance.ts": [
+      "createThreadRowProviderInstanceResolver"
+    ],
+    "apps/mobile/src/features/threads/thread-settings-sheet-state.ts": ["favoritesFirst"],
+    "apps/mobile/src/features/threads/threadStreamHaptics.ts": ["shouldTickStreamHaptic"],
+    "apps/mobile/src/features/threads/use-composer-command-menu.ts": [
+      "resolveComposerMenuSelection"
+    ],
+    "apps/mobile/src/features/threads/work-shimmer-steps.ts": [
+      "SHIMMER_PAUSE_MS",
+      "SHIMMER_STEPS",
+      "SHIMMER_SWEEP_MS"
+    ],
+    "apps/mobile/src/features/voice-input/ComposerDictationControl.tsx": ["VoiceWaveform"],
+    "apps/mobile/src/features/voice-input/VoiceInputProvider.tsx": ["voiceInputAtom"],
+    "apps/mobile/src/lib/android-workspace-navigation.ts": ["parentThreadIsBelow"],
+    "apps/mobile/src/lib/androidControlSizing.ts": ["TAB_LABEL_MAX_FONT_SCALE"],
+    "apps/mobile/src/lib/attachmentUpload.ts": ["withUploadedMobileAttachmentReferences"],
+    "apps/mobile/src/lib/enrichedLinkPresentation.ts": [
+      "enrichedModelLinkRegex",
+      "enrichedSkillLinkRegex"
+    ],
+    "apps/mobile/src/lib/fontFamilies.ts": [
+      "DEFAULT_MOBILE_FONT_ID",
+      "DEFAULT_MOBILE_MONO_FONT_ID"
+    ],
+    "apps/mobile/src/lib/layoutMetrics.ts": ["APP_BAR_HEIGHT"],
+    "apps/mobile/src/lib/markdownDocument.ts": ["markdownWithNativeAutolinks"],
+    "apps/mobile/src/lib/markdownLinks.ts": ["resolveMarkdownInlineCodePresentation"],
+    "apps/mobile/src/lib/projectThreadStartTurn.ts": ["deriveThreadTitleFromPrompt"],
+    "apps/mobile/src/state/entities.ts": ["useDelegatedUnderParent"],
+    "apps/mobile/src/state/olderSettledShelf.ts": ["useOlderSettledCount"],
+    "apps/mobile/src/state/project-has-threads.ts": ["makeProjectHasThreadsAtom"],
+    "apps/mobile/src/state/threadOutboxDelivery.ts": [
+      "queuedMessageThreadExists",
+      "recoverEditedCreationAfterDelivery",
+      "removeAcknowledgedExistingThreadMessage"
+    ],
+    "apps/mobile/src/state/use-remote-environment-registry.ts": [
+      "savedConnectionsByIdAtom",
+      "savedEnvironmentLabelsAtom"
+    ],
+    "apps/mobile/src/state/use-thread-detail.ts": ["useThreadWorktreePath"],
+    "apps/mobile/src/widgets/AgentActivityWidget.tsx": ["AgentActivityWidget"],
+    "evals/mcp-tool-use/appServer.ts": ["AppServerError"],
+    "evals/mcp-tool-use/changed/select.ts": ["changedParts"],
+    "evals/mcp-tool-use/changed/surface.ts": ["laterParts"],
+    "evals/mcp-tool-use/devices.ts": [
+      "agentDeviceSessionError",
+      "agentDeviceSessions",
+      "describeSessions"
+    ],
+    "evals/mcp-tool-use/estimate.ts": ["ASSUMED_CALL_SECONDS"],
+    "evals/mcp-tool-use/gate.ts": ["NOT_GRADER", "stable"],
+    "evals/mcp-tool-use/kin-checks.ts": ["filledKinMock"],
+    "evals/mcp-tool-use/kin.ts": [
+      "KIN_BILLS_PROMPT",
+      "LONG_TURN_CALLS",
+      "kinBillsOf",
+      "kinGitHubOf"
+    ],
+    "evals/mcp-tool-use/rubric.ts": ["rubricChecks", "rubricTurn"],
+    "evals/mcp-tool-use/secret-grading.ts": [
+      "CHAT_ASK",
+      "askToolAsks",
+      "decodeShell",
+      "inlineProgramUses",
+      "normalizeProse",
+      "savedSecrets",
+      "secretFiles"
+    ],
+    "infra/relay/src/accounts/AccountEmails.ts": ["ACCOUNT_EMAIL_REPLY_TO", "deletionNotice"],
+    "infra/relay/src/agentActivity/AgentActivityPublisher.ts": ["isExpiredAgentActivityState"],
+    "infra/relay/src/agentActivity/DeliveryAttempts.ts": [
+      "DELIVERY_ATTEMPT_PRUNE_BATCH_SIZE",
+      "DELIVERY_ATTEMPT_PRUNE_MAX_BATCHES",
+      "DELIVERY_ATTEMPT_RETENTION_DAYS"
+    ],
+    "infra/relay/src/agentActivity/FcmDeliveries.ts": ["androidAlertForAggregate"],
+    "infra/relay/src/environments/HostRequests.ts": ["layerAllowAllRateLimiter", "toClientRecord"],
+    "infra/relay/src/environments/endpointFailure.ts": ["classifyTransportFailure"],
+    "infra/relay/src/hooks/HookInboxStore.ts": ["HOOK_INBOX_MAX_BYTES"],
+    "infra/relay/src/http/Api.ts": ["relayDpopFailureReason"],
+    "infra/relay/src/previewStages.ts": ["isPreviewTunnelName", "isPreviewTunnelRecordName"],
+    "infra/relay/src/t3chat/T3ChatAccounts.ts": ["make", "signLinkToken"],
+    "infra/task-cache/src/observability.ts": ["savingsQuery"],
+    "infra/task-cache/src/worker.ts": ["default"],
+    "packages/issue-tracker-jira/src/server/JiraIssueTracker.ts": ["parseJiraIssueUrl"],
+    "packages/issue-tracker-linear/src/server/LinearIssueTracker.ts": ["toTemplate"],
+    "scripts/kin-bench/prompts.ts": ["sectionsOf"],
+    "scripts/kin-bench/report.ts": ["formatValue", "labelOf"],
+    "scripts/kin-bench/stats.ts": ["percentile"],
+    "scripts/kin-lookbook/capture.ts": ["INSTANCE", "SCREENS"],
+    "scripts/kin-lookbook/compare.ts": ["renderReport"],
+    "scripts/kin-lookbook/freeze.ts": ["repeatableBytes", "uuidOf"],
+    "scripts/kin-sim/agent-tapes/ledger.ts": ["cachedGeneration", "individual"],
+    "scripts/kin-sim/agent-tapes/provider.ts": ["ProviderFailure"],
+    "scripts/kin-sim/agent-tapes/web-batch.ts": ["visualPlan"],
+    "scripts/kin-sim/brand/leaks.ts": ["upstreamText"],
+    "scripts/kin-sim/capture/host.ts": ["verifyCommand"],
+    "scripts/kin-sim/capture/manifest.ts": [
+      "hasMeasuredArtifacts",
+      "hasMeasuredPhoneArtifacts",
+      "numericDiff"
+    ],
+    "scripts/kin-sim/capture/motion-analysis.ts": ["MAX_CURVE_GAP_MS"],
+    "scripts/kin-sim/capture/motion-artifacts.ts": ["summarizeMotion"],
+    "scripts/kin-sim/capture/motion-input.ts": ["locatePress", "raster"],
+    "scripts/kin-sim/capture/run.ts": ["capture", "captureCommand", "compareCommand"],
+    "scripts/kin-sim/capture/web-proof.ts": ["isFixtureDataRule"],
+    "scripts/kin-sim/capture/web.ts": ["runWebBaseControl"],
+    "scripts/kin-sim/kit/web/measure.ts": ["webKitFile"],
+    "scripts/kin-sim/kit/web/review-web.ts": ["webReviewInputs"],
+    "scripts/kin-sim/kit/web/review.ts": ["checkOf", "reviewChecks"],
+    "scripts/kin-sim/kit/web/type.ts": ["sample"],
+    "scripts/kin-sim/multi/run.ts": ["runPose"],
+    "scripts/kin-sim/newcomer/job-policy.ts": ["budget", "sameAction"],
+    "scripts/kin-sim/newcomer/protocol.ts": ["coordinateCount"],
+    "scripts/kin-sim/newcomer/readability.ts": ["tesseractRead"],
+    "scripts/kin-sim/newcomer/sandbox.ts": ["buildSandboxCommand"],
+    "scripts/kin-sim/newcomer/session.ts": ["socketRequest"],
+    "scripts/kin-sim/newcomer/tasks.ts": ["rowsFor"],
+    "scripts/kin-sim/panel/serve.ts": ["STATIC_DIR"],
+    "scripts/kin-sim/panel/static/logic.js": [
+      "SYNTH_PROFILES",
+      "areaOf",
+      "globToRegExp",
+      "newRuleId",
+      "scenarioKinds",
+      "stateKind"
+    ],
+    "scripts/kin-sim/phone/metro-manifest.ts": ["serveJavaScriptManifest"],
+    "scripts/kin-sim/time/phone-clock.ts": ["phoneDateExpression", "restorePhoneDate"],
+    "scripts/kin-sim/time/server-clock.ts": ["wallMillis"],
+    "scripts/kin-verify/evidence.ts": ["FrameNamer"],
+    "scripts/kin-verify/instance.ts": ["FAKE_MAIL"],
+    "scripts/kin-verify/lookbookSeed.ts": ["LOOKBOOK_BRIEF", "lookbookSettle"],
+    "scripts/kin-verify/replay.ts": ["REPLAY_HELP"],
+    "scripts/kin-verify/replayImport.ts": ["rejectLiveSnapshot"],
+    "scripts/kin-verify/run.ts": ["SCENARIO_DIR"],
+    "scripts/lib/dev-memory-limit.ts": [
+      "parseProcStatParentPid",
+      "parseProcStatusBytes",
+      "processTreePids"
+    ],
+    "scripts/lib/kinBrandEngine.ts": ["LEAK_PATTERNS", "UPSTREAM_NAME", "isCodeString"],
+    "scripts/merge-update-manifests.ts": ["mergeUpdateManifestsCommand"],
+    "scripts/metrics/core/report.ts": [
+      "HEAVY_LOAD_PER_CPU",
+      "HEAVY_OTHER_CPU_SHARE",
+      "NOISY_SHARE",
+      "floorFor"
+    ],
+    "scripts/metrics/mobile/report.ts": ["inputAt", "soakCaseDeltas", "soakGrowth"],
+    "scripts/metrics/server/report.ts": [
+      "NOISE_RULES",
+      "NOISY_SHARE",
+      "flatten",
+      "higherIsBetter",
+      "noiseRule"
+    ],
+    "scripts/metrics/web/report.ts": [
+      "INTERACTION_CASES",
+      "PAINT_THRESHOLD_MS",
+      "SWITCH_CASES",
+      "flatten",
+      "soakSlopes"
+    ],
+    "scripts/metrics/web/trace.ts": [
+      "STEP_WINDOW_MS",
+      "cpuProfile",
+      "normalizeSource",
+      "packageOf"
+    ],
+    "scripts/metrics/wire/report.ts": ["formatBytes", "formatDelta", "formatValue"],
+    "scripts/mobile-audit/diff.ts": ["findingSignature", "formatHeight"],
+    "scripts/mobile-behavior/environment.ts": ["EVAL_INSTANCE", "EVAL_MODEL"],
+    "scripts/mobile-behavior/grade.ts": ["TELEPORT_PX", "median"],
+    "scripts/mobile-behavior/session.ts": ["startMetro"]
+  }
+}
