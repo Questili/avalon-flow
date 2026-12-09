@@ -527,6 +527,7 @@ export function MobileEnrichedMarkdownText(input: SelectableMarkdownTextProps) {
           onRenderedTextChange={props.onRenderedTextChange}
           onHighlightLayout={props.onHighlightLayout}
         />
+        {props.outsidePreview}
       </View>
     );
   };

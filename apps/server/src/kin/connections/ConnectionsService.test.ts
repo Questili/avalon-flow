@@ -3331,6 +3331,30 @@ describe("KinConnections sending", () => {
       ),
   );
 
+  it.effect("a person's own mailbox's mail drawn again stays theirs alone to confirm", () =>
+    withGoogle((vendor, cards) =>
+      Effect.gen(function* () {
+        const connections = yield* KinConnections;
+        const sql = yield* SqlClient.SqlClient;
+        const google = (yield* connectGoogle(vendor)).connectionId;
+        yield* sendCall("mail_send", {
+          to: ["ana@client.example"],
+          subject: "Invoice",
+          body: "Attached.",
+          attachments: ["INV-1"],
+        });
+        yield* fileVersion(2);
+        const stale = yield* answer(cards[0]!.widgetId, ownerId, true);
+        if (stale?._tag !== "stale" || stale.fresh === undefined) return assert.fail("not stale");
+        yield* sql`UPDATE kin_connections SET person_id = ${mateId} WHERE connection_id = ${google}`;
+        const fresh = yield* connections.freshAsk(orgId, stale.fresh, 2);
+        if (fresh === undefined) return assert.fail("no fresh card");
+        assert.isUndefined(fresh.open);
+        assert.deepStrictEqual(fresh.addressedTo, { kind: "person", personId: mateId });
+      }),
+    ),
+  );
+
   it.effect(
     "refuses a changed invoice with a fresh card, replies in a thread, and books events",
     () =>

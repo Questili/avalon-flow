@@ -888,11 +888,13 @@ it.effect(
         // Posted by the server on a turn's behalf, so its picture waits for a tap.
         const draft = `The draft: ${picture("draft")}`;
         yield* say("finance", "m-draft", draft);
-        const longer = `${draft} and the cover: ${picture("cover")}`;
+        // One written protocol-relative is stored as `https:`, not as the words spell it.
+        const longer = `${draft} and the cover: ${picture("cover")} ![early](//cdn.example/early.png)`;
         yield* extend("m-draft", longer);
         assert.deepStrictEqual(yield* loads("m-draft"), {
           "https://cdn.example/cover.png": "auto",
           "https://cdn.example/draft.png": "tap",
+          "https://cdn.example/early.png": "auto",
         });
 
         // Once the turn has read outside content, what it adds waits for a tap.
@@ -902,6 +904,7 @@ it.effect(
           "https://cdn.example/back.png": "tap",
           "https://cdn.example/cover.png": "auto",
           "https://cdn.example/draft.png": "tap",
+          "https://cdn.example/early.png": "auto",
         });
       }).pipe(Effect.provide(layer)),
     ),

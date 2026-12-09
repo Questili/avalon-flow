@@ -14472,6 +14472,7 @@
   "52401eb6e9960c61": "hundred",
   "c6b814ab5766a2f2": "Lo carga a través de Avalon Flow",
   "18e7705e11ac78ca": "Lo reproduce a través de Avalon Flow",
+  "98f84d845d50025b": "No se pudo reproducir este audio.",
   "d2943a38a8af6767": "Abre la dirección en tu navegador",
   "d312a2d1aaac5920": "¿Abrir esta dirección?",
   "73ac8fe8e9a3bb23": "Abrir",
@@ -14698,5 +14699,17 @@
   "1ab119761e56e578": "Define las apariencias clara y oscura",
   "24acaf6376f08666": ["Tema ", ["theme"]],
   "fc81bc22e1922b68": ["Apariencia ", ["mode"]],
-  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran."
+  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran.",
+  "e53924ade13b56ba": ["Solo ", ["name"], " puede confirmar esto."],
+  "b48519aabd817ae3": "Solo la persona a la que se le preguntó puede confirmar esto.",
+  "aadab1f6c517e860": "Volver a iniciar",
+  "3590667b393218ce": "Volver a iniciar este seguimiento",
+  "bba3969e8f075977": "Avalon Flow no aceptó esa respuesta. Díselo a tu agente en el chat.",
+  "74754782915b7d1c": "Esta tarjeta ya no acepta esa respuesta.",
+  "3c8b8a0ab4e7e7b0": "Iniciado de nuevo.",
+  "adf9ae9de29db0b2": "No se pudo quitar este seguimiento.",
+  "181cb35495fb973f": ["Cancelado por ti, ", ["day"], ", ", ["time"], "."],
+  "443697d7fc827241": ["Cancelado por ", ["name"], ", ", ["day"], ", ", ["time"], "."],
+  "30d41926a851344e": ["Detenido por ti, ", ["day"], ", ", ["time"], "."],
+  "8819eebda1bc04ff": ["Detenido por ", ["name"], ", ", ["day"], ", ", ["time"], "."]
 }

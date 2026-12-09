@@ -94,6 +94,7 @@ import {
   effectiveAudience,
   recordedAudience,
   destination,
+  peopleBehind,
   turnAudience,
   turnChat,
 } from "./Audience.ts";
@@ -169,7 +170,7 @@ import {
   troubleCause,
   troubleDetail,
 } from "../host/troubleCauses.ts";
-import { ownerLevelPeople } from "../people/KinAccess.ts";
+import { isOwnerLevelSql, ownerLevelPeople } from "../people/KinAccess.ts";
 import { KinTeam } from "../team/KinTeam.ts";
 import { KinHandoff } from "./Handoff.ts";
 import * as WorkFor from "./workFor.ts";
@@ -2817,15 +2818,45 @@ const make = Effect.gen(function* () {
               ? yield* sql<{ chatId: string | null }>`SELECT reply_chat_id AS "chatId"
                   FROM kin_wakeups WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`
               : [];
-            const folder = ownFolder
-              ? yield* memory.chatCheckout(orgId, agentId, reply?.chatId ?? "")
-              : null;
-            const ownerScoped = !shared && ownerAtBuild !== undefined;
-            const mixed = !shared && ownerReaders !== undefined && !ownerScoped;
+            const folderChat = reply?.chatId ?? "";
             // A stranger's pull request is reviewed, and bills are read, on a thread that lists
             // only that turn's tools.
             const outside = shared ? yield* outsideReview(row).pipe(provideSql) : undefined;
             const triage = shared ? yield* outsideTriage(row).pipe(provideSql) : undefined;
+            // Turns reading outside content work in a fresh folder of their own, apart from the
+            // chat's kept one. The chat's folder is kept only while the people behind its turns
+            // (`peopleBehind`, the sight a turn runs with) and their level hold. Someone removed
+            // stays in the key: a turn still runs at their sight, narrower than without them.
+            const outsideContent = bills || outside !== undefined || triage !== undefined;
+            const behind =
+              ownFolder && !outsideContent && folderChat !== ""
+                ? yield* peopleBehind({ orgId, agentId, wakeupId }).pipe(provideSql)
+                : undefined;
+            const behindIds = behind === undefined ? [] : [...behind.readers, ...behind.askers];
+            const folderReaders =
+              behindIds.length === 0
+                ? []
+                : yield* sql<{ reader: string }>`SELECT p.person_id || ':' ||
+                      CASE WHEN p.removed_at IS NOT NULL THEN 'removed'
+                        WHEN ${sql.literal(isOwnerLevelSql("p"))} THEN 'owner' ELSE 'teammate' END
+                      AS reader
+                    FROM kin_people p
+                    WHERE p.org_id = ${orgId} AND p.person_id IN ${sql.in([...new Set(behindIds)])}
+                    ORDER BY reader`;
+            const folder = ownFolder
+              ? yield* memory.chatCheckout(
+                  orgId,
+                  agentId,
+                  folderChat,
+                  outsideContent
+                    ? { reset: true, outside: true }
+                    : folderReaders.length === 0
+                      ? { reset: true }
+                      : { audienceKey: folderReaders.map((member) => member.reader).join(",") },
+                )
+              : null;
+            const ownerScoped = !shared && ownerAtBuild !== undefined;
+            const mixed = !shared && ownerReaders !== undefined && !ownerScoped;
             const issueHash =
               triage === undefined
                 ? undefined

@@ -114,8 +114,10 @@ describe("phone markdown has one path, and it loads outside media only through o
 
   it("outside media is only ever handed our server's address", () => {
     const media = source("features/chats/components/KinOutsideMedia.tsx");
-    expect(media).toContain("resolveAssetUrl(base, relative.url)");
-    expect(media).toContain("resolveAssetUrl(base, signed.url)");
+    // Every own-server address is resolved from what our server signed (`relative`).
+    expect(media.match(/resolveAssetUrl\(base, [^)]*\)/g)).toEqual(
+      Array.from({ length: 3 }, () => "resolveAssetUrl(base, relative)"),
+    );
     // Players and pictures get `url`, resolved from what our server signed, never the address.
     for (const element of [
       ...jsxElements(media, "ThreadMarkdownImageView"),

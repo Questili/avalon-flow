@@ -14512,6 +14512,7 @@
   "52401eb6e9960c61": "hundred",
   "c6b814ab5766a2f2": "Le charge via Avalon Flow",
   "18e7705e11ac78ca": "Le lit via Avalon Flow",
+  "98f84d845d50025b": "Impossible de lire cet audio.",
   "d2943a38a8af6767": "Ouvre l’adresse dans votre navigateur",
   "d312a2d1aaac5920": "Ouvrir cette adresse ?",
   "73ac8fe8e9a3bb23": "Ouvrir",
@@ -14742,5 +14743,17 @@
   "1ab119761e56e578": "Définit les apparences claire et sombre",
   "24acaf6376f08666": ["Thème ", ["theme"]],
   "fc81bc22e1922b68": ["Apparence ", ["mode"]],
-  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours."
+  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
+  "e53924ade13b56ba": ["Seul(e) ", ["name"], " peut confirmer cela."],
+  "b48519aabd817ae3": "Seule la personne sollicitée peut confirmer cela.",
+  "aadab1f6c517e860": "Redémarrer",
+  "3590667b393218ce": "Redémarrer ce suivi",
+  "bba3969e8f075977": "Avalon Flow n’a pas pris cette réponse. Dites-le plutôt à votre agent dans la discussion.",
+  "74754782915b7d1c": "Cette carte n’accepte plus cette réponse.",
+  "3c8b8a0ab4e7e7b0": "Redémarré.",
+  "adf9ae9de29db0b2": "Impossible de retirer ce suivi.",
+  "181cb35495fb973f": ["Annulé par vous, ", ["day"], ", ", ["time"], "."],
+  "443697d7fc827241": ["Annulé par ", ["name"], ", ", ["day"], ", ", ["time"], "."],
+  "30d41926a851344e": ["Arrêté par vous, ", ["day"], ", ", ["time"], "."],
+  "8819eebda1bc04ff": ["Arrêté par ", ["name"], ", ", ["day"], ", ", ["time"], "."]
 }

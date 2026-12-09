@@ -14315,6 +14315,7 @@
   "52401eb6e9960c61": "hundred",
   "c6b814ab5766a2f2": "Läser in via Avalon Flow",
   "18e7705e11ac78ca": "Spelar upp via Avalon Flow",
+  "98f84d845d50025b": "Det gick inte att spela upp det här ljudet.",
   "d2943a38a8af6767": "Öppnar adressen i din webbläsare",
   "d312a2d1aaac5920": "Öppna den här adressen?",
   "73ac8fe8e9a3bb23": "Öppna",
@@ -14541,5 +14542,17 @@
   "1ab119761e56e578": "Anger både ljust och mörkt utseende",
   "24acaf6376f08666": ["Temat ", ["theme"]],
   "fc81bc22e1922b68": ["Utseende ", ["mode"]],
-  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid."
+  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
+  "e53924ade13b56ba": ["Endast ", ["name"], " kan bekräfta detta."],
+  "b48519aabd817ae3": "Endast personen som tillfrågades kan bekräfta detta.",
+  "aadab1f6c517e860": "Starta igen",
+  "3590667b393218ce": "Starta denna uppföljning igen",
+  "bba3969e8f075977": "Avalon Flow tog inte emot svaret. Skriv till din agent i chatten istället.",
+  "74754782915b7d1c": "Det här kortet kan inte ta emot det svaret längre.",
+  "3c8b8a0ab4e7e7b0": "Startad igen.",
+  "adf9ae9de29db0b2": "Det gick inte att ta bort den här uppföljningen.",
+  "181cb35495fb973f": ["Avbruten av dig, ", ["day"], ", ", ["time"], "."],
+  "443697d7fc827241": ["Avbruten av ", ["name"], ", ", ["day"], ", ", ["time"], "."],
+  "30d41926a851344e": ["Stoppad av dig, ", ["day"], ", ", ["time"], "."],
+  "8819eebda1bc04ff": ["Stoppad av ", ["name"], ", ", ["day"], ", ", ["time"], "."]
 }

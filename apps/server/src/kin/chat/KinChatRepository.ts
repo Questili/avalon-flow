@@ -68,7 +68,11 @@ import { sectionsOf } from "../work/docBody.ts";
 import { sensitiveNow } from "../work/recordRows.ts";
 import { viewVersionVisible } from "../work/teamView.ts";
 import { encodeNames, linkAccessStamp, nameKeys, nameThreads, withLinks } from "./messageLinks.ts";
-import { type OutsideMediaComposer, recordMessageOutsideMedia } from "../media/messageMedia.ts";
+import {
+  type OutsideMediaComposer,
+  recheckMessageOutsideMedia,
+  recordMessageOutsideMedia,
+} from "../media/messageMedia.ts";
 import { dismissedSystemLineSql, messageForViewer } from "./messageView.ts";
 import { typedSql } from "./keySent.ts";
 import {
@@ -3208,6 +3212,12 @@ const make = Effect.gen(function* () {
                 reason: "widget_changed",
                 message: REFUSAL_WORDS.cardChanged,
               });
+            // A new draft marks the card's message to check again (K283); check it now, so what
+            // still shows keeps loading without waiting for a read of the message.
+            if (updated.value.type === "choice")
+              yield* recheckMessageOutsideMedia(input.orgId, updated.value.messageId).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+              );
             return updated.value;
           }),
         );
