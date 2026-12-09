@@ -376,4 +376,38 @@ describe("Files replacing Docs: the review's harms", () => {
         assert.deepStrictEqual(yield* reach(people.coOwner), none, "a co-owner");
       }),
   );
+  flowTest(
+    "P1-2. an owner moving a lead's private project draft into Company keeps it from the team",
+    () =>
+      Effect.gen(function* () {
+        const { files } = yield* seedFlow;
+        const lead = people.lead;
+        yield* doc({
+          id: "draft-p1",
+          key: "D-60",
+          by: lead,
+          party: "c1",
+          project: "p1",
+          fields: { draftFor: lead },
+        });
+        yield* files.syncDoc(orgId, "draft-p1");
+        // In its project it is Lena's and the owners': Meera on P-1 and Tara off it, neither.
+        assert.deepStrictEqual(
+          [yield* opens(people.member, "D-60"), yield* opens(people.teammate, "D-60")],
+          [false, false],
+        );
+        const company = yield* files.folderFor(orgId, "company");
+        const moved = yield* DocItems.move(
+          orgId,
+          tap(rhea),
+          [(yield* fileOf("draft-p1")).fileId],
+          company,
+        );
+        assert.strictEqual(moved._tag, "changed", "nobody gains sight, so nothing asks");
+        assert.deepStrictEqual(
+          [yield* opens(people.member, "D-60"), yield* opens(people.teammate, "D-60")],
+          [false, false],
+        );
+      }),
+  );
 });

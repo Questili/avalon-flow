@@ -186,17 +186,18 @@ export const move = Effect.fn("KinFiles.docs.move")(function* (
   const { owner } = yield* KinIdentity;
   const refused = yield* Docs.fileRefusal(orgId, personId, owner, { key: doc.key }, filing);
   if (refused !== undefined) return yield* refused;
-  // Kept from the team where it is, and Company (a draft) or a project or Company (written in an
-  // owner-only turn, no draft) would open it: its file is kept to the owners in the move itself,
-  // so it opens nothing, and nothing changes unless the move does (`teamView.ts` `othersDraft`,
-  // `ownerTurnKept`). Only the owner level files there, so whoever moves it still reads it.
+  // Kept from the team where it is, and Company (a draft, in a project or not) or a project or
+  // Company (written in an owner-only turn, outside any project, no draft) would open it: its file
+  // is kept to the owners in the move itself, so it opens nothing and nobody is named as gaining,
+  // and nothing changes unless the move does (`teamView.ts` `othersDraft`, `ownerTurnKept`). Only
+  // the owner level files there, so whoever moves it still reads it.
   const [turn] = yield* files.own.sql<{ draft: number; ownerTurn: number }>`SELECT
       (json_extract(r.fields_json, '$.draftFor') IS NOT NULL) AS draft,
-      EXISTS (SELECT 1 FROM kin_doc_versions ov WHERE ov.org_id = r.org_id
-        AND ov.record_id = r.record_id AND ov.audience = 'owner_only') AS ownerTurn
+      (r.project_id IS NULL AND EXISTS (SELECT 1 FROM kin_doc_versions ov
+        WHERE ov.org_id = r.org_id AND ov.record_id = r.record_id
+          AND ov.audience = 'owner_only')) AS ownerTurn
     FROM kin_records r WHERE r.org_id = ${orgId} AND r.record_id = ${doc.recordId}
-      AND r.team_shared = 0 AND r.project_id IS NULL
-      AND json_extract(r.fields_json, '$.home') IS NOT 'company'`;
+      AND r.team_shared = 0 AND json_extract(r.fields_json, '$.home') IS NOT 'company'`;
   const keep =
     turn !== undefined &&
     (filing._tag === "company"
