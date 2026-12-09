@@ -60,6 +60,20 @@ jobs:
       - name: Kin bounded work
         run: node scripts/kin-bounded-work.ts "${{ steps.base.outputs.ref }}"
 
+      - name: Kin eval manifest and dry-run
+        env:
+          BASE: ${{ steps.base.outputs.ref }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE" ]; then
+            if ! git diff --name-only --no-renames "$BASE" -- evals/ apps/server/src/kin/ | grep -q .; then
+              echo "No changes under evals/ or apps/server/src/kin/; skipping offline eval checks."
+              exit 0
+            fi
+          fi
+          pnpm --filter @t3tools/evals kin:manifest:check
+          pnpm --filter @t3tools/evals kin:dry
+
       # A model whose covered code changed only gets a reminder to re-confirm it, which fails nothing.
       # The list is taken on its own so a failed selection fails the job instead of running nothing.
       - name: Kin models

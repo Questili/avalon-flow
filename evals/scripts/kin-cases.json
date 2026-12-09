@@ -1,0 +1,31 @@
+{
+  "cases": [
+    "mcp-tool-use/cases/kin.ndjson",
+    "mcp-tool-use/cases/kin-asks-words.ndjson",
+    "mcp-tool-use/cases/kin-carry.ndjson",
+    "mcp-tool-use/cases/kin-characters.ndjson",
+    "mcp-tool-use/cases/kin-dead-ends.ndjson",
+    "mcp-tool-use/cases/kin-dead-ends-guards.ndjson",
+    "mcp-tool-use/cases/kin-fence-adversarial.ndjson",
+    "mcp-tool-use/cases/kin-files.ndjson",
+    "mcp-tool-use/cases/kin-files-save.ndjson",
+    "mcp-tool-use/cases/kin-github-events.ndjson",
+    "mcp-tool-use/cases/kin-github-identity.ndjson",
+    "mcp-tool-use/cases/kin-head-start.ndjson",
+    "mcp-tool-use/cases/kin-key.ndjson",
+    "mcp-tool-use/cases/kin-mail-rules.ndjson",
+    "mcp-tool-use/cases/kin-money-invoice-example.ndjson",
+    "mcp-tool-use/cases/kin-noise-app.ndjson",
+    "mcp-tool-use/cases/kin-noise-set-aside.ndjson",
+    "mcp-tool-use/cases/kin-numbers.ndjson",
+    "mcp-tool-use/cases/kin-one-ask.ndjson",
+    "mcp-tool-use/cases/kin-owed.ndjson",
+    "mcp-tool-use/cases/kin-questions.ndjson",
+    "mcp-tool-use/cases/kin-sales.ndjson",
+    "mcp-tool-use/cases/kin-setup.ndjson",
+    "mcp-tool-use/cases/kin-shell.ndjson",
+    "mcp-tool-use/cases/kin-social.ndjson",
+    "mcp-tool-use/cases/kin-spaces.ndjson"
+  ],
+  "excluded": []
+}

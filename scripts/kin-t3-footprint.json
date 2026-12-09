@@ -64,6 +64,7 @@
     "evals/mcp-tool-use/margin.ts",
     "evals/mcp-tool-use/margin.test.ts",
     "evals/mcp-tool-use/rubric.ts",
+    "evals/scripts/**",
     "apps/desktop/src/kin/**",
     "apps/mobile/src/components/ui/headerFit.ts",
     "apps/mobile/src/components/ui/segmentFit.ts"
