@@ -1503,15 +1503,29 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
     if (Option.isNone(card) || card.value.clientReview === null || !card.value.clientReview.making)
       return;
     const files: Array<{ name: string; bytes: Uint8Array }> = [];
+    // A photo the sheet can't show is said on the sheet, so the reviewer doesn't pass a post blind.
+    const unshown = new Set<string>();
     for (const post of posts) {
       const media = mediaOf(post);
       if (media === null || !media.mimeType.startsWith("image/")) continue;
-      const bytes = yield* fileBytes(media.attachmentId).pipe(Effect.option);
+      const bytes = yield* fileBytes(media.attachmentId).pipe(
+        Effect.tapError((error) =>
+          Effect.logWarning("Kin left a photo out of a social preview", {
+            orgId,
+            cardId,
+            postId: post.postId,
+            attachmentId: media.attachmentId,
+            reason: error.message,
+          }),
+        ),
+        Effect.option,
+      );
       if (Option.isSome(bytes))
         files.push({
           name: `${post.postId}.${media.mimeType.split("/")[1] ?? "img"}`,
           bytes: bytes.value,
         });
+      else unshown.add(post.postId);
     }
     const result = Option.isNone(renderer)
       ? ({ _tag: "failed", reason: "no renderer" } as const)
@@ -1528,6 +1542,7 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
                 image: files.some((file) => file.name.startsWith(post.postId))
                   ? files.find((file) => file.name.startsWith(post.postId))!.name
                   : null,
+                photoMissing: unshown.has(post.postId),
               })),
             files,
             day: dayIn(yield* Clock.currentTimeMillis, yield* ownerZone(orgId)),
