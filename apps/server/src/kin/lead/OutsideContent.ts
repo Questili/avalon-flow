@@ -551,6 +551,38 @@ export const isWebOnlyStamp = (stamp: string): boolean => {
 };
 
 /**
+ * Whether a stamp records nothing but `connectionId`'s own tool listing (names, descriptions,
+ * schemas; never a tool's result): every read stored, none dropped past the cap.
+ */
+export const isOnlyToolListingOf = (stamp: string, connectionId: string): boolean => {
+  const tab = stamp.indexOf(READABLE);
+  if (tab < 0 || stampKey(stamp) !== connectionId) return false;
+  try {
+    const stored: unknown = JSON.parse(stamp.slice(tab + 1));
+    if (
+      typeof stored !== "object" ||
+      stored === null ||
+      !Array.isArray((stored as { r?: unknown }).r)
+    )
+      return false;
+    const raw = (stored as { r: ReadonlyArray<unknown> }).r;
+    if (raw.length === 0 || raw.length >= READS_MAX) return false;
+    return raw.every((one) => {
+      const read = cleanRead(one);
+      return (
+        read !== undefined &&
+        read.k === "service" &&
+        read.id === connectionId &&
+        read.own === undefined &&
+        read.tool === undefined
+      );
+    });
+  } catch {
+    return false;
+  }
+};
+
+/**
  * Whether the turn has read outside text and every recorded outside read is a web read
  * (a search or web page), never mail, a connected service, a file, GitHub or anything else.
  */
@@ -803,7 +835,7 @@ export const followsOutsideRead = Effect.fn("KinOutsideContent.followsOutsideRea
 
 const PAGES_TURNS = 200;
 const URL_TOKEN = /(?:^|[\s([<"'`“‘«*_~])(https?:\/\/[^\s<>'"`“”‘’»]+)/gi;
-const HTML_HREF = /\bhref\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'=<>`]+))/gi;
+const HTML_URL_ATTR = /\b(?:href|src|poster)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'=<>`]+))/gi;
 const TRAILING_PUNCT = /[.,;:!?'"`”’»>*]+$/;
 const CLOSERS = [
   [")", "("],
@@ -884,8 +916,8 @@ export const extractWebLinks = (
 ): ReadonlyArray<string> => {
   const found = new Map<string, string>();
   const source =
-    options?.htmlHref === true && /href\s*=/i.test(text)
-      ? text.replace(HTML_HREF, (whole, doubleQ?: string, singleQ?: string, bare?: string) => {
+    options?.htmlHref === true && /\b(?:href|src|poster)\s*=/i.test(text)
+      ? text.replace(HTML_URL_ATTR, (whole, doubleQ?: string, singleQ?: string, bare?: string) => {
           const href = decodeHrefEntities((doubleQ ?? singleQ ?? bare ?? "").trim());
           return /^https?:\/\//i.test(href) ? ` ${href} ` : whole;
         })

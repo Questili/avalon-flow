@@ -198,6 +198,8 @@ import SoloTaskCommentsToChats from "./migrations/K275_SoloTaskCommentsToChats.t
 import BackfillConnectionCalls from "./migrations/K276_BackfillConnectionCalls.ts";
 import MessagePostingTurn from "./migrations/K277_MessagePostingTurn.ts";
 import OutsideSourceLabels from "./migrations/K278_OutsideSourceLabels.ts";
+import MessageOutsideMedia from "./migrations/K281_MessageOutsideMedia.ts";
+import ConnectionTeammates from "./migrations/K282_ConnectionTeammates.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -240,6 +242,7 @@ import PerLeadWakeups from "./migrations/K034_PerLeadWakeups.ts";
 import RetireLevelCards from "./migrations/K035_RetireLevelCards.ts";
 import Operations from "./migrations/K268_Operations.ts";
 import TaskChatFloorPastOwnerOnlyTurns from "./migrations/K279_TaskChatFloorPastOwnerOnlyTurns.ts";
+import RegisterChangeHeads from "./migrations/K280_RegisterChangeHeads.ts";
 
 const table = "kin_sql_migrations";
 const run = Migrator.make({});
@@ -481,6 +484,9 @@ const migrations = {
   "277_MessagePostingTurn": MessagePostingTurn,
   "278_OutsideSourceLabels": OutsideSourceLabels,
   "279_TaskChatFloorPastOwnerOnlyTurns": TaskChatFloorPastOwnerOnlyTurns,
+  "280_RegisterChangeHeads": RegisterChangeHeads,
+  "281_MessageOutsideMedia": MessageOutsideMedia,
+  "282_ConnectionTeammates": ConnectionTeammates,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 
