@@ -134,27 +134,31 @@ const swapAfterBoundRead = (name: string, swap: () => void) =>
     () => Effect.sync(() => useDescriptorBackend(undefined)),
   );
 
-/** After the bound open of `name` has been checked and closed: just before any later read of it. */
-const swapAfterBoundClose = (name: string, swap: () => void) =>
+/** After the server-internal check resolves `target`: the last step before a favicon read. */
+const afterRealPath = (target: string, swap: () => void) =>
   Effect.acquireRelease(
-    Effect.promise(() => {
+    Effect.sync(() => {
+      const fsp = NodeModule.createRequire(import.meta.url)("node:fs/promises") as {
+        realpath: (path: NodeFS.PathLike) => Promise<string>;
+      };
+      const original = fsp.realpath;
       let done = false;
-      return aroundChildOpen(name, async (open) => {
-        const handle = await open();
-        const close = handle.close.bind(handle);
-        Object.assign(handle, {
-          close: async () => {
-            await close();
-            if (!done) {
-              done = true;
-              swap();
-            }
-          },
-        });
-        return handle;
-      });
+      fsp.realpath = async (path) => {
+        const resolved = await original(path);
+        if (!done && String(path) === target) {
+          done = true;
+          swap();
+        }
+        return resolved;
+      };
+      NodeModule.syncBuiltinESMExports();
+      return { fsp, original };
     }),
-    () => Effect.sync(() => useDescriptorBackend(undefined)),
+    ({ fsp, original }) =>
+      Effect.sync(() => {
+        fsp.realpath = original;
+        NodeModule.syncBuiltinESMExports();
+      }),
   );
 
 /** Replaces `file` with a FIFO; on release, a writer opens and closes it so no reader stays blocked. */
@@ -385,7 +389,7 @@ describe.skipIf(!symlinksSupported)("asset route serves only the opened file", (
       ).pipe(Effect.provide(layerTest)),
   );
 
-  it.effect("a favicon swapped for a FIFO after its checks is refused, not waited on", () =>
+  it.live("a favicon swapped for a FIFO after its checks is refused, not waited on", () =>
     Effect.scoped(
       Effect.gen(function* () {
         const { shared, workspace, get } = yield* servedWorkspace;
@@ -396,20 +400,25 @@ describe.skipIf(!symlinksSupported)("asset route serves only the opened file", (
         yield* releaseFifo(png);
         yield* releaseFifo(icns);
 
-        yield* swapAfterBoundClose("favicon.png", fifoInPlaceOf(png));
-        const minted = yield* issueAssetUrl({
-          resource: { _tag: "project-favicon", cwd: workspace },
-        }).pipe(Effect.provide(shared), Effect.option, Effect.timeoutOption("5 seconds"));
+        const minted = yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* afterRealPath(png, fifoInPlaceOf(png));
+            return yield* issueAssetUrl({
+              resource: { _tag: "project-favicon", cwd: workspace },
+            }).pipe(Effect.provide(shared), Effect.option, Effect.timeoutOption("5 seconds"));
+          }),
+        );
+        expect(NodeFS.lstatSync(png).isFIFO()).toBe(true);
         expect(minted._tag).toBe("Some");
-        useDescriptorBackend(undefined);
 
         const icon = yield* issueAssetUrl({
           resource: { _tag: "project-favicon", cwd: workspace },
           projectFaviconPath: "icon.icns",
         }).pipe(Effect.provide(shared));
         expect(claimKind(icon.relativeUrl)).toBe("project-favicon");
-        yield* swapAfterBoundClose("icon.icns", fifoInPlaceOf(icns));
+        yield* afterRealPath(icns, fifoInPlaceOf(icns));
         const served = yield* get(icon.relativeUrl).pipe(Effect.timeoutOption("5 seconds"));
+        expect(NodeFS.lstatSync(icns).isFIFO()).toBe(true);
         expect(served._tag).toBe("Some");
       }),
     ).pipe(Effect.provide(layerTest)),
