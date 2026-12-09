@@ -6468,12 +6468,13 @@ describe("the company profile", () => {
           { tradeName: "Ambermill", homeCurrency: "USD" },
           undefined,
         );
+        // Quiet hours silence Meera's alert only; both owners get the card right away, once.
         yield* sql`UPDATE kin_people SET quiet_hours_json = '{"from":"09:00","to":"11:00"}'
           WHERE org_id = ${orgId} AND person_id = ${meera.personId}`;
         yield* tick;
         assert.deepStrictEqual(
-          (yield* cards).map((card) => card.who),
-          [rhea.personId],
+          (yield* cards).map((card) => card.who).sort(),
+          [rhea.personId, meera.personId].sort(),
         );
         yield* sql`UPDATE kin_people SET quiet_hours_json = NULL
           WHERE org_id = ${orgId} AND person_id = ${meera.personId}`;
