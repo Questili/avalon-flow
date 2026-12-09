@@ -144,6 +144,7 @@ const MEMBER = [
   "kin.goals.list",
   "kin.lead.interrupt",
   "kin.leads.list",
+  "kin.media.issueUrl",
   "kin.messages.markRead",
   "kin.messages.react",
   "kin.messages.retry",

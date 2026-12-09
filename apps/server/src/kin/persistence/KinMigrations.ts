@@ -198,6 +198,7 @@ import SoloTaskCommentsToChats from "./migrations/K275_SoloTaskCommentsToChats.t
 import BackfillConnectionCalls from "./migrations/K276_BackfillConnectionCalls.ts";
 import MessagePostingTurn from "./migrations/K277_MessagePostingTurn.ts";
 import OutsideSourceLabels from "./migrations/K278_OutsideSourceLabels.ts";
+import MessageOutsideMedia from "./migrations/K281_MessageOutsideMedia.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -483,6 +484,7 @@ const migrations = {
   "278_OutsideSourceLabels": OutsideSourceLabels,
   "279_TaskChatFloorPastOwnerOnlyTurns": TaskChatFloorPastOwnerOnlyTurns,
   "280_RegisterChangeHeads": RegisterChangeHeads,
+  "281_MessageOutsideMedia": MessageOutsideMedia,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 

@@ -54,6 +54,8 @@ export type WebPage = {
   readonly continueFrom?: string | undefined;
   /** The links read so far on this part of the page, as absolute addresses. */
   readonly links: ReadonlyArray<string>;
+  /** Media addresses (`img`/`video`/`audio`/`source`) read on this part of the page. */
+  readonly mediaLinks?: ReadonlyArray<string>;
 };
 
 export type WebPageReadOptions = {
@@ -294,6 +296,7 @@ const make = Effect.gen(function* () {
         cut: read.cut || hitWorkBound,
         continueFrom,
         links: read.links,
+        mediaLinks: read.mediaLinks,
       },
     } satisfies Hop;
   }, Effect.scoped);

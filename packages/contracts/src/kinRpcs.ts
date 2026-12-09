@@ -81,6 +81,7 @@ import { KinConnectionRpcs, KIN_CONNECTION_RPC_SCOPES } from "./kinConnections.t
 import { KIN_MAIL_RULE_RPC_SCOPES, KinMailRuleRpcs } from "./kinMailRules.ts";
 import { KinSocialRpcs, KIN_SOCIAL_RPC_SCOPES } from "./kinSocial.ts";
 import { KinPicturesRpcs, KIN_PICTURES_RPC_SCOPES } from "./kinPictures.ts";
+import { KinOutsideMediaRpcs, KIN_OUTSIDE_MEDIA_RPC_SCOPES } from "./kinOutsideMediaRpcs.ts";
 import { KinOwnerTimeZone, KinOwnerTimeZoneGetInput, KinOwnerTimeZoneRead } from "./kinTriggers.ts";
 import { EnvironmentAuthorizationError, AuthKinChatScope } from "./auth.ts";
 import type { KIN_CHAT_WS_METHODS } from "./kinChat.ts";
@@ -257,6 +258,7 @@ export const KinRpcs = [
   ...KinMailRuleRpcs,
   ...KinSocialRpcs,
   ...KinPicturesRpcs,
+  ...KinOutsideMediaRpcs,
   ...KinRefreshRpcs,
   ...KinPulseRpcs,
   ...KinOpenRpcs,
@@ -304,6 +306,7 @@ export const KIN_RPC_SCOPES = {
   ...KIN_MAIL_RULE_RPC_SCOPES,
   ...KIN_SOCIAL_RPC_SCOPES,
   ...KIN_PICTURES_RPC_SCOPES,
+  ...KIN_OUTSIDE_MEDIA_RPC_SCOPES,
   ...KIN_REFRESH_RPC_SCOPES,
   ...KIN_PULSE_RPC_SCOPES,
   ...KIN_OPEN_RPC_SCOPES,
@@ -388,6 +391,7 @@ const KIN_RPC_ACCESS = {
   [KinAsksDismissAllRpc._tag]: "person",
   "kin.widgets.act": "person",
   "kin.messages.react": "person",
+  "kin.media.issueUrl": "person",
   "kin.groups.create": "owner_level",
   "kin.groups.setCompany": "owner_level",
   "kin.groups.addMember": "owner_level",
@@ -1141,6 +1145,7 @@ export const KIN_RPC_AGGREGATES = {
   "kin.social.link": "kin-connections",
   "kin.pictures.get": "kin-connections",
   "kin.pictures.set": "kin-connections",
+  "kin.media.issueUrl": "kin-chat",
   "kin.app.requirement": "kin-app",
   "kin.app.builds": "kin-app",
 } as const;
