@@ -57,6 +57,12 @@ export default Effect.gen(function* () {
   )`;
   yield* sql`INSERT OR IGNORE INTO kin_files_trash_kept (org_id, record_id)
     SELECT org_id, record_id FROM kin_records WHERE register_id = 'docs' AND state = 'dropped'`;
+  // Who below the owner level could open the file when each version was written: only they, and
+  // the owner level, see that version or bring it back, however sight widens later. A line
+  // written before this is the owner level's (NULL).
+  const [readers] =
+    yield* sql`SELECT 1 FROM pragma_table_info('kin_file_changes') WHERE name = 'readers_json'`;
+  if (readers === undefined) yield* sql`ALTER TABLE kin_file_changes ADD COLUMN readers_json TEXT`;
   // A task's folder follows the task now; Kin's own owners-only mark on a labelled task's folder
   // kept out the very person who labelled it. A label a person set stays.
   yield* sql`UPDATE kin_files SET audience = NULL

@@ -27,6 +27,7 @@ import * as Duration from "effect/Duration";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import type * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
@@ -47,6 +48,7 @@ import { personCanReadChat } from "../chat/memberAccess.ts";
 import { DAY_MS } from "../durations.ts";
 import { outsideStamp } from "../lead/OutsideContent.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
+import { fileOpen } from "../work/teamView.ts";
 import { iso } from "../work/recordRows.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 import { type AgentSaveTarget, saveMimeType } from "./saveTarget.ts";
@@ -729,6 +731,19 @@ export function build(
     readonly beforeAudience?: Audience;
     readonly afterAudience?: Audience;
   };
+  const readReaders = Schema.decodeUnknownOption(
+    Schema.fromJsonString(Schema.Array(Schema.String)),
+  );
+  /**
+   * A version line is the owner level's, and theirs who could open the file when it was written
+   * (`readers_json`); a line from before Kin kept that is the owner level's alone.
+   */
+  const versionSeen = (viewer: Viewer, readersJson: string | null) => {
+    if (viewer.all) return true;
+    if (readersJson === null) return false;
+    const readers: ReadonlyArray<string> = Option.getOrElse(readReaders(readersJson), () => []);
+    return viewer.people.length > 0 && viewer.people.every((one) => readers.includes(one.personId));
+  };
   const record = Effect.fn("KinFiles.record")(function* (
     orgId: KinOrgId,
     actor: FilesActor,
@@ -737,16 +752,26 @@ export function build(
     at: number,
   ) {
     const by = actorColumns(actor);
+    // A version's readers, by the one rule as the file stands now that it is written.
+    const readers =
+      change.op === "make" || change.op === "write"
+        ? sql`(SELECT json_group_array(p.person_id) FROM kin_people p
+            WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
+              AND NOT (${sql.literal(isOwnerLevelSql("p"))})
+              AND EXISTS (SELECT 1 FROM kin_files s WHERE s.org_id = ${orgId}
+                AND s.file_id = ${change.fileId} AND ${fileOpen(sql, sql`p.person_id`)}))`
+        : sql`NULL`;
     yield* sql`INSERT INTO kin_file_changes (org_id, batch_id, file_id, source_key, op, actor_kind,
         actor_id, for_person_id, wakeup_id, chat_id, coding_agent_key, from_parent, from_name,
-        to_parent, to_name, before_sha, after_sha, before_audience, after_audience, at)
+        to_parent, to_name, before_sha, after_sha, before_audience, after_audience, at,
+        readers_json)
       VALUES (${orgId}, ${batchId}, ${change.fileId},
         (SELECT source_key FROM kin_files WHERE org_id = ${orgId} AND file_id = ${change.fileId}),
         ${change.op}, ${by.kind}, ${by.id},
         ${by.forPerson}, ${by.wakeup}, ${by.chat}, ${by.key}, ${change.fromParent ?? null},
         ${change.fromName ?? null}, ${change.toParent ?? null}, ${change.toName ?? null},
         ${change.beforeSha ?? null}, ${change.afterSha ?? null}, ${change.beforeAudience ?? null},
-        ${change.afterAudience ?? null}, ${at})`;
+        ${change.afterAudience ?? null}, ${at}, ${readers})`;
     yield* announce(orgId);
   });
   const touched = (orgId: KinOrgId, fileId: string, actor: FilesActor, at: number) => {
@@ -3409,12 +3434,14 @@ export function build(
     readonly beforeAudience: Audience;
     readonly afterAudience: Audience;
     readonly undoneIn: string | null;
+    /** Who below the owner level could open the file when this version was written. */
+    readonly readersJson: string | null;
   };
   const changesOf = (orgId: KinOrgId, batchId: string) =>
     sql<StoredChange>`SELECT seq, file_id AS "fileId", op, from_parent AS "fromParent",
         from_name AS "fromName", to_parent AS "toParent", to_name AS "toName",
         before_sha AS "beforeSha", after_sha AS "afterSha", before_audience AS "beforeAudience",
-        after_audience AS "afterAudience", undone_in AS "undoneIn"
+        after_audience AS "afterAudience", undone_in AS "undoneIn", readers_json AS "readersJson"
       FROM kin_file_changes WHERE org_id = ${orgId} AND batch_id = ${batchId} ORDER BY seq DESC`;
   /**
    * What a batch moved only to keep it out of Trash: out of a folder the batch trashed, or back
@@ -3467,6 +3494,17 @@ export function build(
         const ids = [...new Set(steps.map((step) => step.fileId))];
         const asked = ids.filter((id) => !kept.has(id));
         if ((yield* visible(orgId, viewer, asked)).size !== asked.length) return yield* notFound;
+        // A version comes back only for who could open the file when it was written.
+        for (const step of steps) {
+          if (step.op !== "write" || viewer.all) continue;
+          const [wrote] = yield* sql<{
+            readersJson: string | null;
+          }>`SELECT readers_json AS "readersJson"
+            FROM kin_file_changes WHERE org_id = ${orgId} AND file_id = ${step.fileId}
+              AND op IN ('make', 'write') AND after_sha IS ${step.beforeSha} AND seq < ${step.seq}
+            ORDER BY seq DESC LIMIT 1`;
+          if (!versionSeen(viewer, wrote?.readersJson ?? null)) return yield* notFound;
+        }
         if (steps.some((step) => step.undoneIn !== null))
           return yield* invalid("That was undone already.");
         if (steps.some((step) => step.op === "purge"))
@@ -3921,7 +3959,8 @@ export function build(
           from_parent AS "fromParent", from_name AS "fromName", to_parent AS "toParent",
           to_name AS "toName", before_sha AS "beforeSha", after_sha AS "afterSha",
           before_audience AS "beforeAudience", after_audience AS "afterAudience",
-          undone_in AS "undoneIn", coding_agent_key AS "codingAgentKey", at
+          undone_in AS "undoneIn", coding_agent_key AS "codingAgentKey", at,
+          readers_json AS "readersJson"
         FROM kin_file_changes
         WHERE org_id = ${orgId} AND seq < ${before}
           AND ${input.who === "agents" ? sql`(actor_kind = 'agent' OR coding_agent_key IS NOT NULL)` : input.who === "people" ? sql`actor_kind = 'person' AND coding_agent_key IS NULL` : sql`1 = 1`}
@@ -3954,6 +3993,8 @@ export function build(
       if (out.length >= limit) break;
       const chain = shown.get(row.fileId);
       if (chain === undefined) continue;
+      if ((row.op === "make" || row.op === "write") && !versionSeen(viewer, row.readersJson))
+        continue;
       const item = chain.at(-1)!;
       const step = (id: string | null) => {
         const folder = id === null ? undefined : shown.get(id);
