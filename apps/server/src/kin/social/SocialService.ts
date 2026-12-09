@@ -110,6 +110,8 @@ const asKinError = (cause: unknown) =>
 const CHECK_TTL_MS = 10 * 60_000;
 /** Taps wake the scheduler at once; this pass only reads back what went out. */
 const TICK = Duration.minutes(5);
+/** How late a confirmed post may still go, in the words its card uses. */
+const LATE_MINUTES = Math.round(LATE_MS / 60_000);
 const SOCIAL_SEAT =
   "Social's tools are for the agent whose remit is social media. Ask Social in its chat.";
 
@@ -1276,8 +1278,8 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
         state: "failed",
         reason:
           post.attemptAt === null
-            ? "Avalon Flow hadn't tried to send it by 15 minutes past its time, so it wasn't sent. Retry posts it now."
-            : `${provider.label} hadn't taken it by 15 minutes past its time, and an earlier try may have reached it, so Avalon Flow can't tell if it posted it there. Retry posts it now, never twice.`,
+            ? `Avalon Flow hadn't tried to send it by ${LATE_MINUTES} minutes past its time, so it wasn't sent. Retry posts it now.`
+            : `${provider.label} hadn't taken it by ${LATE_MINUTES} minutes past its time, and an earlier try may have reached it, so Avalon Flow can't tell if it posted it there. Retry posts it now, never twice.`,
       });
     // "Nothing was sent" holds only when no earlier attempt may have reached the service.
     const unsure =
