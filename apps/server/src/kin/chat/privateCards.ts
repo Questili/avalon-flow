@@ -238,6 +238,35 @@ const loadPlansByWidget = Effect.fn("KinPrivateCards.loadPlans")(function* (
   return map;
 });
 
+/** Whom a card asks: its own `addressedTo`, else, on one drawn before cards carried it, its ask's. */
+const cardAddressee = (
+  card: ChoiceCard,
+  ask: Pick<AskRowMeta, "recipient" | "personId"> | undefined,
+): ChoiceCard["addressedTo"] =>
+  card.addressedTo ??
+  (ask === undefined
+    ? undefined
+    : ask.recipient === "person"
+      ? { kind: "person", personId: ask.personId }
+      : { kind: "owner_level" });
+
+/**
+ * Whether `personId` may tap this send card: not when the card or its ask is someone else's, so
+ * an owner reading a teammate's mail card never confirms it, however old the card.
+ */
+export const sendTapRefused = Effect.fn("KinPrivateCards.sendTapRefused")(function* (
+  orgId: KinOrgId,
+  widgetId: KinWidgetId,
+  card: ChoiceCard,
+  personId: KinPersonId,
+) {
+  if (card.send === undefined) return false;
+  const ask = (yield* loadAsksByWidget(orgId, [widgetId])).get(widgetId);
+  return [card.addressedTo, cardAddressee(card, ask)].some(
+    (to) => to?.kind === "person" && to.personId !== personId,
+  );
+});
+
 const loadAsksByWidget = Effect.fn("KinPrivateCards.loadAsks")(function* (
   orgId: KinOrgId,
   widgetIds: ReadonlyArray<KinWidgetId>,
@@ -619,10 +648,25 @@ export const cardsForViewer = Effect.fn("KinPrivateCards.forViewer")(function* (
     }
   }
   if (widgetMap.size === 0) return page;
-  if ("sharedTurn" in viewer && !viewer.sharedTurn) return page;
-
   const widgetIds = [...widgetMap.keys()];
   const asksByWidget = yield* loadAsksByWidget(orgId, widgetIds);
+  // A card drawn before cards carried `addressedTo` takes it from its ask, so clients show whose it is.
+  const addressed = {
+    ...page,
+    widgets: page.widgets.map((widget) => {
+      const card = widgetMap.get(widget.widgetId)?.card;
+      const to =
+        card === undefined ? undefined : cardAddressee(card, asksByWidget.get(widget.widgetId));
+      return card?.addressedTo !== undefined ||
+        to === undefined ||
+        typeof widget.state !== "object" ||
+        widget.state === null
+        ? widget
+        : { ...widget, state: { ...widget.state, addressedTo: to } };
+    }),
+  };
+  if ("sharedTurn" in viewer && !viewer.sharedTurn) return addressed;
+
   const plansByWidget = yield* loadPlansByWidget(orgId, widgetIds);
   const isOwner = "personId" in viewer ? yield* ownerLevel(orgId, viewer.personId) : false;
 
@@ -656,10 +700,10 @@ export const cardsForViewer = Effect.fn("KinPrivateCards.forViewer")(function* (
       );
     }
   }
-  if (withheld.size === 0) return page;
+  if (withheld.size === 0) return addressed;
 
   return {
-    widgets: page.widgets.filter((widget) => !withheld.has(widget.widgetId)),
+    widgets: addressed.widgets.filter((widget) => !withheld.has(widget.widgetId)),
     messages: page.messages.flatMap((message): ReadonlyArray<KinMessage> => {
       if (message.widgetId === null) return [message];
       const notice = withheld.get(message.widgetId);

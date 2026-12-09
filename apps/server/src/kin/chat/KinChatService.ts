@@ -144,7 +144,7 @@ import { answerShellChange } from "../shell/changes.ts";
 import { KinRefreshHub, KinRefreshObserver, KinWorkRefresh } from "./KinRefreshHub.ts";
 import { failedReplyRequest, replaceSystemNotice } from "./systemNotice.ts";
 import { docsForViewer } from "./privateDocs.ts";
-import { cardsForViewer } from "./privateCards.ts";
+import { cardsForViewer, sendTapRefused } from "./privateCards.ts";
 import { previewRow } from "./chatRowPreview.ts";
 import { compactInboxSnapshot } from "./inboxGroupRows.ts";
 import { filesSwitch } from "../files/switch.ts";
@@ -1901,9 +1901,10 @@ const make = Effect.gen(function* () {
     const choice = widget.type === "choice" ? yield* ChoiceCard.readChoice(widget, request) : null;
     if (
       choice !== null &&
-      choice.card.send !== undefined &&
-      choice.card.addressedTo?.kind === "person" &&
-      choice.card.addressedTo.personId !== identity.personId
+      (yield* sendTapRefused(identity.orgId, request.widgetId, choice.card, identity.personId).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.mapError(toPersistenceSqlError("KinChatService.sendTapRefused")),
+      ))
     )
       return yield* notAllowed;
     const reminder =
