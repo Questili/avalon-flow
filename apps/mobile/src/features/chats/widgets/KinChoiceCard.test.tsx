@@ -1203,13 +1203,10 @@ const stalled = (chatId: string): KinWidget =>
       answer: null,
     },
   }) as never;
-const CARD_STOP_ONLY = "Only an owner here or whoever manages this group can stop it.";
-
-it("a stalled card offers a group member Keep going and says who can stop it, with no Stop to be refused", () => {
+it("a stalled card hides Stop when the host says this person may not stop agents there", () => {
   using screen = setup();
   screen.render(card(stalled("group-member")));
   expect(screen.button("Keep going")).toBeTruthy();
-  expect(screen.text(CARD_STOP_ONLY)).not.toBeNull();
   expect(screen.buttons().some((one) => one.textContent === "Stop")).toBe(false);
   expect(screen.text("It stops; what it had done so far stays")).toBeNull();
 });
@@ -1218,10 +1215,8 @@ it("a stalled card offers Stop to whoever may stop agents in the group, and in a
   using screen = setup();
   screen.render(card(stalled("group-owner")));
   expect(screen.buttons().some((one) => one.textContent === "Stop")).toBe(true);
-  expect(screen.text(CARD_STOP_ONLY)).toBeNull();
   screen.render(card(stalled("group-member"), "rhea", true));
   expect(screen.buttons().some((one) => one.textContent === "Stop")).toBe(true);
-  expect(screen.text(CARD_STOP_ONLY)).toBeNull();
 });
 
 it("a withheld group card notice renders as a system line with its ended status and no card buttons", () => {

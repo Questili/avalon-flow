@@ -58,7 +58,7 @@ import { retell } from "../pulse/retell.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { answerFromWords } from "./answerFromWords.ts";
 import { isOwnerLevelSql, ownerLevel, ownsAgent } from "../people/KinAccess.ts";
-import { holdFor } from "../triggers/quietHold.ts";
+import { personHoldNow } from "../triggers/quietHold.ts";
 import { hoursStartAfter } from "../triggers/quietHours.ts";
 import {
   ASK_ACTIONS,
@@ -386,12 +386,7 @@ const mayAnswer = Effect.fn("KinAsks.mayAnswer")(function* (ask: AskRow, personI
  * posted quiet. No time, and never that they saw it.
  */
 const opened = Effect.fn("KinAsks.opened")(function* (row: AskRow) {
-  const off = yield* holdFor({
-    orgId: row.orgId,
-    personId: row.personId,
-    chatId: row.chatId,
-    unasked: true,
-  });
+  const off = yield* personHoldNow(row.orgId, row.personId);
   const inGroup = (yield* personOfChat(row.orgId, row.chatId)) === undefined;
   return {
     askId: row.askId,
@@ -1408,7 +1403,7 @@ const make = Effect.gen(function* () {
       if (row === undefined || !(yield* mayAnswer(row, person.personId))) continue;
       // A row left in a task's chat after its person lost sight of the task opens nothing.
       if (
-        !(yield* actorCanSeeChat(person, { chatId: row.chatId, teamId: null }).pipe(
+        !(yield* actorCanSeeChat(person, { chatId: row.chatId }).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
         ))
       )

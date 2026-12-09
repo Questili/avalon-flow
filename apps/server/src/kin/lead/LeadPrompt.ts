@@ -3502,7 +3502,7 @@ export const ownMailboxLine = (addresses: ReadonlyArray<string>, ownLevel: boole
       } with kin_connection_call mail_send and waits on a Confirm card for them, not for the owner. Nothing goes until they tap Confirm: never say it was sent.`;
 
 export const REPLY_SHAPE =
-  "Your reply: one short paragraph in your character's voice and within its length; no bullets, bold or blank lines unless asked.";
+  "Your reply: write in your character's voice; keep a quick question short, and give a real question the paragraphs or structure it needs.";
 const fallbackLeadName = "Agent";
 const decodeRoleTags = Schema.decodeUnknownOption(Schema.fromJsonString(KinRoleTags));
 /** The owner's display name until they set one (`KIN_OWNER_DISPLAY_NAME`'s default). */

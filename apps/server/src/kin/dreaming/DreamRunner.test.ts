@@ -1331,3 +1331,31 @@ it.live("the night never silently retires commitments or follow-up notes", () =>
     },
   );
 });
+
+it.live("refuses dream.json through a symlinked .kin-dream parent folder", () =>
+  fixture(({ root, hooks }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const runner = yield* DreamRunner.DreamRunner;
+      const outside = `${root}/outside-dream`;
+      yield* fs.makeDirectory(outside, { recursive: true });
+      yield* fs.writeFileString(
+        `${outside}/dream.json`,
+        JSON.stringify({
+          summary: "LEAKED-OUTSIDE-DREAM",
+          contradictions: [],
+          classifications: [],
+        }),
+      );
+      hooks.extracted = (workspace) =>
+        Effect.gen(function* () {
+          yield* fs.remove(`${workspace}/.kin-dream`, { recursive: true });
+          yield* fs.symlink(outside, `${workspace}/.kin-dream`);
+        }).pipe(Effect.orDie);
+      const outcome = yield* runner.run(orgId, { full: false, ownerDate: "2026-11-08" });
+      expect(outcome._tag).toBe("failed");
+      const rows = yield* runRow();
+      expect(rows.some((row) => row.dreamJson?.includes("LEAKED-OUTSIDE-DREAM"))).toBe(false);
+    }),
+  ),
+);

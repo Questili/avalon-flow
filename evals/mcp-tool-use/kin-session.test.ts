@@ -578,8 +578,8 @@ it("sorts the actual owner inventory and omits tools of unconnected or engineeri
   const { messages } = ownerFirstRequest();
   const owner = messages.find(({ role }: { role: string }) => role === "user");
   const deferred: string[] = owner.content[0].text.split("# Tools by name\n")[1].split("\n");
-  assert.isTrue(deferred.some((line) => line.startsWith("delegate_task: ")));
-  assert.deepEqual(deferred, [...deferred].sort());
+  assert.isTrue(deferred[0]?.startsWith("delegate_task: "));
+  assert.deepEqual(deferred.slice(1), deferred.slice(1).sort());
   assert.notMatch(
     deferred.join("\n"),
     /^(?:kin_github_|device_|preview_|watch_pull_request|t3_worktree_|t3_project_create)/m,

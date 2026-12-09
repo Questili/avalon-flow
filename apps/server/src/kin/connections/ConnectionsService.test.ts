@@ -2775,11 +2775,23 @@ describe("KinConnections sign-in", () => {
         assert.strictEqual(done.connection.accountLabel, "owner@invented.example");
         assert.deepStrictEqual(
           done.tools.filter((tool) => tool.mode === "ask").map((tool) => tool.name),
-          ["calendar_delete_event", "calendar_save_event", "mail_reply", "mail_send"],
+          [
+            "calendar_decline_event",
+            "calendar_delete_event",
+            "calendar_save_event",
+            "mail_reply",
+            "mail_send",
+          ],
         );
         assert.deepStrictEqual(
           done.tools.filter((tool) => tool.suggestedMode === "ask").map((tool) => tool.name),
-          ["calendar_delete_event", "calendar_save_event", "mail_reply", "mail_send"],
+          [
+            "calendar_decline_event",
+            "calendar_delete_event",
+            "calendar_save_event",
+            "mail_reply",
+            "mail_send",
+          ],
         );
         assert.isTrue(done.connection.needsSignInToSend);
         assert.isTrue(done.tools.every((tool) => !tool.openWorld));
@@ -5580,6 +5592,143 @@ describe("a person's own key connection", () => {
         assert.strictEqual(yield* attempts(asha), 1);
       }),
     ),
+  );
+
+  it.effect(
+    "solo calendar events run when Allowed, while any invitee on create or resulting update stays Ask me",
+    () =>
+      withGoogle((vendor, cards) =>
+        Effect.gen(function* () {
+          const connections = yield* KinConnections;
+          const { connectionId } = yield* connectGoogle(vendor);
+          const before = yield* connections.get(owner, { orgId, connectionId });
+          // mail_send, mail_reply, calendar_decline_event stay alwaysAsk (refuse read).
+          for (const locked of ["mail_send", "mail_reply", "calendar_decline_event"]) {
+            const refused = yield* connections
+              .setToolModes(owner, {
+                orgId,
+                connectionId,
+                modes: [{ tool: locked, mode: "read", digest: toolOf(before, locked)!.pinDigest }],
+              })
+              .pipe(Effect.flip);
+            assert.strictEqual(refused.message, Connections.ALWAYS_ASK);
+          }
+
+          // calendar_save_event and calendar_delete_event can be set to Allowed (read).
+          const allowed = yield* connections.setToolModes(owner, {
+            orgId,
+            connectionId,
+            modes: ["calendar_save_event", "calendar_delete_event"].map((tool) => ({
+              tool,
+              mode: "read" as const,
+              digest: toolOf(before, tool)!.pinDigest,
+            })),
+          });
+          assert.strictEqual(toolOf(allowed, "calendar_save_event")!.mode, "read");
+          assert.strictEqual(toolOf(allowed, "calendar_delete_event")!.mode, "read");
+
+          const call = (tool: string, args: Record<string, unknown>) =>
+            connections.call(scope, { connection: connectionId, tool, arguments: args });
+
+          // 1. Solo create (no invitees) runs directly with zero Confirm cards.
+          const soloCreate = yield* call("calendar_save_event", {
+            title: "Focus block",
+            start: "2026-11-20T15:00:00+05:30",
+            end: "2026-11-20T16:00:00+05:30",
+          });
+          assert.include(soloCreate.quoted ?? "", "Focus block");
+          assert.lengthOf(cards, 0);
+          assert.lengthOf(vendor.vendor.sent, 1);
+
+          // 2. Solo create listing only the account's own address runs directly too.
+          const selfOnlyCreate = yield* call("calendar_save_event", {
+            title: "Solo self block",
+            start: "2026-11-20T17:00:00+05:30",
+            end: "2026-11-20T17:30:00+05:30",
+            invitees: [OWNER_MAIL],
+          });
+          assert.include(selfOnlyCreate.quoted ?? "", "Solo self block");
+          assert.lengthOf(cards, 0);
+          assert.lengthOf(vendor.vendor.sent, 2);
+
+          // 3. Create with another invitee MUST ask on a Confirm card.
+          const invitedCreate = yield* call("calendar_save_event", {
+            title: "Client kickoff",
+            start: "2026-11-20T18:00:00+05:30",
+            end: "2026-11-20T18:30:00+05:30",
+            invitees: ["ana@client.example"],
+          });
+          assert.strictEqual(invitedCreate.note, withButtons(Connections.DRAFTED));
+          assert.lengthOf(cards, 1);
+          assert.lengthOf(vendor.vendor.sent, 2);
+
+          // 4. Solo update on primary calendar (with revision and self organizer) runs directly.
+          vendor.vendor.e1 = {
+            ...vendor.vendor.e1,
+            id: "e1",
+            etag: '"e1-rev-1"',
+            organizer: { email: OWNER_MAIL, self: true },
+          };
+          const soloUpdate = yield* call("calendar_save_event", {
+            eventId: "e1",
+            title: "Board prep (solo)",
+            start: "2026-11-20T10:30:00+05:30",
+            end: "2026-11-20T11:00:00+05:30",
+          });
+          assert.include(soloUpdate.quoted ?? "", "Board prep (solo)");
+          assert.lengthOf(cards, 1);
+          assert.lengthOf(vendor.vendor.sent, 3);
+
+          // 5. Update that ADDS an invitee to a previously solo event MUST ask.
+          const addInviteeUpdate = yield* call("calendar_save_event", {
+            eventId: "e1",
+            title: "Board prep (now with Ana)",
+            start: "2026-11-20T11:00:00+05:30",
+            end: "2026-11-20T11:30:00+05:30",
+            invitees: ["ana@client.example"],
+          });
+          assert.strictEqual(addInviteeUpdate.note, withButtons(Connections.DRAFTED));
+          assert.lengthOf(cards, 2);
+          assert.lengthOf(vendor.vendor.sent, 3);
+
+          // 6. Update on an event that ALREADY has another invitee (even removing them) MUST ask.
+          vendor.vendor.e1 = {
+            ...vendor.vendor.e1,
+            attendees: [{ email: "ana@client.example" }],
+          };
+          const existingInviteeUpdate = yield* call("calendar_save_event", {
+            eventId: "e1",
+            title: "Board prep (drop Ana)",
+            start: "2026-11-20T12:00:00+05:30",
+            end: "2026-11-20T12:30:00+05:30",
+            invitees: [],
+          });
+          assert.strictEqual(existingInviteeUpdate.note, withButtons(Connections.DRAFTED));
+          assert.lengthOf(cards, 3);
+          assert.lengthOf(vendor.vendor.sent, 3);
+
+          // 7. Reversing calendar_save_event back to Ask me makes solo events ask again.
+          yield* connections.setToolModes(owner, {
+            orgId,
+            connectionId,
+            modes: [
+              {
+                tool: "calendar_save_event",
+                mode: "ask",
+                digest: toolOf(allowed, "calendar_save_event")!.pinDigest,
+              },
+            ],
+          });
+          const backToAsk = yield* call("calendar_save_event", {
+            title: "Solo again",
+            start: "2026-11-20T19:00:00+05:30",
+            end: "2026-11-20T19:30:00+05:30",
+          });
+          assert.strictEqual(backToAsk.note, withButtons(Connections.DRAFTED));
+          assert.lengthOf(cards, 4);
+          assert.lengthOf(vendor.vendor.sent, 3);
+        }),
+      ),
   );
 
   it.effect("a teammate with no key connection of their own is told where to add one", () =>

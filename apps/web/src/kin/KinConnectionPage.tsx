@@ -10,12 +10,12 @@ import {
   kinConnectionStatus,
   kinIsMailConnection,
   kinMailAccountValue,
-  kinMailModeLabel,
   kinMailModes,
   kinSuggestedModes,
   kinToolCopy,
   kinToolHoldCopy,
   kinToolMark,
+  kinToolModeOptionLabel,
   kinMailToolOrder,
   kinToolRows,
   kinUseRow,
@@ -94,7 +94,6 @@ export function KinConnectionPage(props: {
 }) {
   const { environmentId, orgId } = props;
   const m = useMessages();
-  const waitsForTap = m(COPY.modeWaitsForTap);
   const ref = { orgId, connectionId: props.connection.connectionId };
   const detailAtom = kinClient.connection({ environmentId, input: ref });
   const detail = Option.getOrNull(AsyncResult.value(useAtomValue(detailAtom)));
@@ -190,7 +189,10 @@ export function KinConnectionPage(props: {
   );
 
   const toolRows = rows.map((row) => {
-    const copy = mail ? kinToolCopy(row) : { title: row.title, line: null };
+    const rawCopy = mail ? kinToolCopy(row) : { title: row.title, line: null };
+    const copy = mail
+      ? { title: m(rawCopy.title), line: rawCopy.line === null ? null : m(rawCopy.line) }
+      : rawCopy;
     const description = mail ? copy.line : row.description;
     const holdCopy = kinToolHoldCopy(row);
     const reasonLine = holdCopy === null ? null : m(holdCopy);
@@ -231,7 +233,7 @@ export function KinConnectionPage(props: {
                   value={row.mode}
                   options={row.modes.map((mode) => ({
                     value: mode,
-                    label: !mail && mode === "ask" ? waitsForTap : kinMailModeLabel(mode),
+                    label: m(kinToolModeOptionLabel(mode, mail)),
                   }))}
                   disabled={save.busy !== null}
                   onChange={(mode) => void markTool(row, mode)}
@@ -323,7 +325,7 @@ export function KinConnectionPage(props: {
         <div className={stopped ? "opacity-60" : undefined}>
           <KinSettingsSection
             title={MAIL.agentsMay}
-            description={stopped ? ACCOUNT.pausedUntil : MAIL.accountDetail}
+            description={stopped ? ACCOUNT.pausedUntil : m(MAIL.accountDetail)}
             problem={problemAt("permissions")}
           >
             {detail === null ? (
@@ -342,7 +344,7 @@ export function KinConnectionPage(props: {
                       <KinSettingsChoice
                         label={one.title}
                         value={value === "mixed" ? null : value}
-                        options={one.options}
+                        options={one.options.map((opt) => ({ ...opt, label: m(opt.label) }))}
                         disabled={save.busy !== null || stopped}
                         onChange={(mode) => markPermission(one.permission, mode)}
                       />
@@ -617,7 +619,7 @@ export function KinConnectionPage(props: {
       {looking === null ? null : (
         <ToolChangeDialog
           row={looking}
-          title={mail ? kinToolCopy(looking).title : looking.title}
+          title={mail ? m(kinToolCopy(looking).title) : looking.title}
           busy={save.busy !== null}
           problem={save.problem}
           onClose={() => setLooking(null)}

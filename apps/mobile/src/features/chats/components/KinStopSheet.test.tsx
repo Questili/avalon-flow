@@ -191,19 +191,19 @@ it("marks each stopping row, a run that had already ended, and a stop that faile
   expect(failed.alerts).toEqual(["Couldn't stop Asha."]);
 });
 
-it("a refused Stop says who may stop agents here, in place of every choice", () => {
-  const refusal = "Only an owner here or whoever manages this group can stop agents.";
+it("a Stop that finds nothing to stop says so plainly, in place of every choice", () => {
+  const notice = "Couldn't stop anything here.";
   using view = sheet(
     {
       kind: "several",
       rows: [row("asha"), row("ravi")],
       stopAll: [row("asha").wakeupId, row("ravi").wakeupId],
     },
-    refusal,
+    notice,
   );
-  expect(view.alerts).toEqual([refusal]);
+  expect(view.alerts).toEqual([notice]);
   expect(view.buttons.map((button) => button.name)).toEqual(["Close"]);
-  expect(view.texts.some((text) => text.startsWith("Couldn't stop"))).toBe(false);
+  expect(view.texts.some((text) => /^Couldn't stop (Asha|them)/.test(text))).toBe(false);
 });
 
 it("says nothing is running once every run it opened on has ended", () => {

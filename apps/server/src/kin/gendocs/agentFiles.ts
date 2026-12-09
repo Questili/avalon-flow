@@ -1,4 +1,5 @@
-import { sha256Hex } from "../shortHash.ts";
+import * as NodeOS from "node:os";
+import { sha256Hex, shortHash } from "../shortHash.ts";
 import { capText } from "../text.ts";
 import { KinChatError, KinWorkerId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -12,6 +13,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { ServerConfig } from "../../config.ts";
 import { turnChat } from "../lead/Audience.ts";
 import { isOrgPaused } from "../lead/orgState.ts";
+import * as Memory from "../memory/Memory.ts";
 import * as Docs from "../work/docs.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { shown } from "../work/leadDocs.ts";
@@ -45,6 +47,7 @@ import {
   sampleLeak,
 } from "./references.ts";
 import { KinDocRenderer } from "./render.ts";
+import type { AllowedRoot } from "../containedFile.ts";
 import { type Taken, takeFile } from "./returnPath.ts";
 import { type CheckedRecipe, jobWorktree, KinWorkspace, type VerifyChange } from "./workspace.ts";
 
@@ -144,6 +147,159 @@ const fileTaken = Effect.fn("KinAgentFiles.file")(function* (
   }));
 });
 
+const leadReadDirName = (agentId: string) =>
+  /^[A-Za-z0-9_-]{1,80}$/.test(agentId) ? agentId : shortHash(agentId, 32);
+
+const addRoot = (roots: Array<string>, value: string | null | undefined) => {
+  if (typeof value !== "string") return;
+  const trimmed = value.trim();
+  if (trimmed.length > 0 && !roots.includes(trimmed)) roots.push(trimmed);
+};
+
+const addAllowedRoot = (roots: Array<AllowedRoot>, next: AllowedRoot) => {
+  const trimmed = next.path.trim();
+  if (trimmed.length === 0) return;
+  if (!roots.some((existing) => existing.kind === next.kind && existing.path === trimmed)) {
+    roots.push(
+      next.kind === "server"
+        ? { kind: "server", path: trimmed }
+        : {
+            kind: "agent",
+            path: trimmed,
+            ...(next.trustedParent === undefined ? {} : { trustedParent: next.trustedParent }),
+          },
+    );
+  }
+};
+
+const nearestTrustedParent = (
+  path: Path.Path,
+  folderPath: string,
+  serverParents: ReadonlyArray<string>,
+): string | undefined => {
+  const resolvedFolder = path.resolve(folderPath);
+  let best: string | undefined;
+  for (const parent of serverParents) {
+    const resolvedParent = path.resolve(parent);
+    const rel = path.relative(resolvedParent, resolvedFolder);
+    if (
+      rel.length > 0 &&
+      rel !== "." &&
+      rel !== ".." &&
+      !rel.startsWith(`..${path.sep}`) &&
+      !path.isAbsolute(rel) &&
+      (best === undefined || resolvedParent.length > best.length)
+    ) {
+      best = resolvedParent;
+    }
+  }
+  return best;
+};
+
+const fileDocumentRoots = Effect.fn("KinAgentFiles.fileDocumentRoots")(function* (lead: Lead) {
+  const config = yield* ServerConfig;
+  const path = yield* Path.Path;
+  const sql = yield* SqlClient.SqlClient;
+  const memory = yield* Effect.serviceOption(Memory.Memory);
+
+  const allowedRoots: Array<AllowedRoot> = [];
+  const deniedRoots: Array<string> = [];
+
+  // Server-owned roots: no agent can replace them, and they may live behind OS symlinks (/tmp -> /private/tmp).
+  addAllowedRoot(allowedRoots, { kind: "server", path: config.browserArtifactsDir });
+
+  const memoryPaths = Option.isSome(memory)
+    ? yield* memory.value.checkoutPaths(lead.orgId).pipe(Effect.option)
+    : Option.none();
+  const readName = leadReadDirName(lead.agentId);
+  const orgKinDir = path.join(config.stateDir, "kin", encodeURIComponent(lead.orgId));
+  const memoryOrgDir = Option.isSome(memoryPaths)
+    ? path.dirname(memoryPaths.value.read)
+    : undefined;
+  const fallbackLeadDir =
+    memoryOrgDir !== undefined
+      ? path.join(memoryOrgDir, `memory-read-${readName}`)
+      : path.join(orgKinDir, `memory-read-${readName}`);
+  if (memoryOrgDir !== undefined) {
+    addRoot(deniedRoots, path.dirname(memoryOrgDir));
+  }
+
+  // Nearest server-owned parents under which agent folders live; walked downward with O_NOFOLLOW.
+  const serverParents = [
+    path.join(config.baseDir, "scratch"),
+    config.worktreesDir,
+    orgKinDir,
+    ...(memoryOrgDir !== undefined && memoryOrgDir !== orgKinDir ? [memoryOrgDir] : []),
+  ];
+  const addAgentFolder = (folderPath: string) =>
+    addAllowedRoot(allowedRoots, {
+      kind: "agent",
+      path: folderPath,
+      trustedParent: nearestTrustedParent(path, folderPath, serverParents),
+    });
+
+  // This turn's own thread folder plus any delegated child tasks' Scratch or worktree folders.
+  const threadRoots = yield* sql<{
+    readonly depth: number;
+    readonly worktreePath: string | null;
+    readonly workspaceRoot: string | null;
+  }>`
+    WITH RECURSIVE owned(thread_id, depth) AS (
+      SELECT ${lead.threadId}, 0
+      UNION
+      SELECT s.child_thread_id, o.depth + 1
+      FROM orchestration_v2_projection_subagents s
+      JOIN owned o ON s.thread_id = o.thread_id
+      WHERE s.origin = 'app_owned' AND s.child_thread_id IS NOT NULL AND o.depth < 8
+    )
+    SELECT o.depth AS "depth",
+           CASE WHEN json_valid(t.payload_json)
+           THEN json_extract(t.payload_json, '$.worktreePath') END AS "worktreePath",
+           p.workspace_root AS "workspaceRoot"
+    FROM owned o
+    JOIN orchestration_v2_projection_threads t ON t.thread_id = o.thread_id
+    LEFT JOIN projection_projects p ON p.project_id = t.project_id
+  `.pipe(Effect.orElseSucceed(() => []));
+
+  let addedOwnThreadRoot = false;
+  for (const row of threadRoots) {
+    // Delegated children only allow their own worktree/Scratch folder, never the shared project root.
+    const candidate =
+      typeof row.worktreePath === "string" && row.worktreePath.trim().length > 0
+        ? row.worktreePath
+        : row.depth === 0
+          ? row.workspaceRoot
+          : null;
+    if (typeof candidate === "string" && candidate.trim().length > 0) {
+      addAgentFolder(candidate);
+      if (row.depth === 0) addedOwnThreadRoot = true;
+    }
+  }
+  if (!addedOwnThreadRoot) {
+    addAgentFolder(fallbackLeadDir);
+  }
+
+  addAllowedRoot(allowedRoots, { kind: "server", path: NodeOS.tmpdir() });
+  addAllowedRoot(allowedRoots, { kind: "server", path: "/tmp" });
+
+  // Deny the server install root so wider temp roots (/tmp, TMPDIR) cannot reach other people's
+  // folders or state files when baseDir sits under /tmp; specific allowed folders inside baseDir
+  // win by longest-prefix match, and secrets/DB stay denied even inside an inner root.
+  for (const denied of [
+    config.baseDir,
+    config.stateDir,
+    config.secretsDir,
+    config.dbPath,
+    `${config.dbPath}-wal`,
+    `${config.dbPath}-shm`,
+    `${config.dbPath}-journal`,
+  ]) {
+    addRoot(deniedRoots, denied);
+  }
+
+  return { allowedRoots, deniedRoots };
+});
+
 /** `kin_document` with `file`: the agent's own file, checked for what it is, filed as it is. */
 export const fileDocument = leadTool("KinAgentFiles.document", (lead, input: DocumentInput) =>
   Effect.gen(function* () {
@@ -171,7 +327,8 @@ export const fileDocument = leadTool("KinAgentFiles.document", (lead, input: Doc
         reason: "not_found",
         message: `No entry ${input.entry}. Nothing was filed.`,
       });
-    const taken = yield* takeFile(input.file);
+    const roots = yield* fileDocumentRoots(lead);
+    const taken = yield* takeFile(input.file, roots);
     if (!("bytes" in taken))
       return yield* invalid(
         `Nothing was filed: ${taken.name} ${taken.reason}.${taken.retry === undefined ? "" : ` ${taken.retry}`}`,

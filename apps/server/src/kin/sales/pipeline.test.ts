@@ -48,6 +48,7 @@ import { webPage } from "./read.ts";
 import {
   concernsLine,
   mineLine,
+  PAGE_CONTINUE_UNKNOWN,
   PAGE_NOT_GIVEN,
   PAGE_REFUSED,
   PIPELINE_MINE_NOBODY,
@@ -1158,6 +1159,99 @@ it.effect(
       assert.strictEqual(isChatError(nested) ? nested.message : "", PAGE_NOT_GIVEN);
       assert.deepStrictEqual(asked, []);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "web_page accepts only server-issued continueFrom tokens for the same page and turn, answering unknown or foreign tokens without refusal",
+  () => {
+    const seenCalls: Array<{ readonly url: string; readonly continueFrom: string | undefined }> =
+      [];
+    const paged = Layer.succeed(KinWebPages, {
+      read: (address: string, options?: { readonly continueFrom?: string | undefined }) =>
+        Effect.sync(() => {
+          seenCalls.push({ url: address, continueFrom: options?.continueFrom });
+          if (options?.continueFrom === "c:40000") {
+            return {
+              url: "https://corran.example/long-guide",
+              title: "Long Guide",
+              text: "Part two of the guide.",
+              cut: false,
+              links: [],
+            };
+          }
+          return {
+            url: "https://corran.example/long-guide",
+            title: "Long Guide",
+            text: "Part one of the guide.",
+            cut: true,
+            continueFrom: "c:40000",
+            links: ["https://corran.example/other"],
+          };
+        }),
+    });
+    const pagedLayer = Layer.mergeAll(KinRecords.layer, identity, gate, paged).pipe(
+      Layer.provideMerge(KinEventQueue.layer),
+      Layer.provideMerge(KinPersistence.layer),
+      Layer.provideMerge(makeMigratedSqliteLayer()),
+      Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
+      Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-sales-paged-" })),
+      Layer.provideMerge(NodeServices.layer),
+    );
+    return Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      // 1. First read returns an opaque server-issued token (not raw "c:40000").
+      const part1 = yield* webPage(scope, { url: "https://corran.example/long" });
+      assert.isDefined(part1.continueFrom);
+      assert.notStrictEqual(part1.continueFrom, "c:40000");
+      assert.include(part1.answer, `continueFrom "${part1.continueFrom}"`);
+
+      // 2. Model-chosen raw offsets and huge byte numbers do NOT hit the network and do NOT refuse.
+      const countBeforeBogus = seenCalls.length;
+      for (const bogus of ["b:999999999999", "c:40000", "fabricated-token"]) {
+        const reply = yield* webPage(scope, {
+          url: "https://corran.example/long",
+          continueFrom: bogus,
+        });
+        assert.strictEqual(reply.text, "", bogus);
+        assert.strictEqual(reply.answer, PAGE_CONTINUE_UNKNOWN, bogus);
+        assert.isUndefined(reply.continueFrom, bogus);
+      }
+      assert.strictEqual(seenCalls.length, countBeforeBogus);
+
+      // 3. Valid token used against a DIFFERENT (linked) address in the same turn is rejected as foreign.
+      const foreignUrl = yield* webPage(scope, {
+        url: "https://corran.example/other",
+        continueFrom: part1.continueFrom,
+      });
+      assert.strictEqual(foreignUrl.text, "");
+      assert.strictEqual(foreignUrl.answer, PAGE_CONTINUE_UNKNOWN);
+      assert.strictEqual(seenCalls.length, countBeforeBogus);
+
+      // 4. Valid token used against the same URL (or its post-redirect canonical URL) continues cleanly.
+      const part2 = yield* webPage(scope, {
+        url: "https://corran.example/long-guide",
+        continueFrom: part1.continueFrom,
+      });
+      assert.include(part2.text, "Part two of the guide.");
+      assert.isUndefined(part2.continueFrom);
+      assert.strictEqual(seenCalls.at(-1)?.continueFrom, "c:40000");
+
+      // 5. Same token in a DIFFERENT wakeup turn is rejected as foreign without network fetch.
+      yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE status = 'running'`;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model,
+          started_at, status, event_ids, audience)
+        VALUES ('wake-2', ${orgId}, ${lead}, 'lead-thread', 'test', 2, 'running', '[]', 'owner_only')`;
+      const beforeTurn2 = seenCalls.length;
+      const foreignTurn = yield* webPage(scope, {
+        url: "https://corran.example/long-guide",
+        continueFrom: part1.continueFrom,
+      });
+      assert.strictEqual(foreignTurn.text, "");
+      assert.strictEqual(foreignTurn.answer, PAGE_CONTINUE_UNKNOWN);
+      assert.strictEqual(seenCalls.length, beforeTurn2);
+    }).pipe(Effect.provide(pagedLayer));
+  },
 );
 
 it.effect(

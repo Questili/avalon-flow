@@ -384,7 +384,7 @@ journey(
 );
 
 journey(
-  "8. Start, check and cancel a build after a web read (known blocked: OUTSIDE_TOOLS task_status and task_cancel (friction #4))",
+  "8. Start, check and cancel a build after a web read (task_status allowed; task_cancel blocked by OUTSIDE_TOOLS)",
   (ctx) =>
     Effect.gen(function* () {
       const { agent, ask, play, buildStatus, taps } = ctx;
@@ -404,7 +404,7 @@ journey(
       assert.deepInclude(start?.response?.result?.structuredContent, { status: "running" });
       assert.deepInclude(status?.response?.result?.structuredContent, { status: "running" });
       assert.include(JSON.stringify(web), pickup);
-      assert.strictEqual(statusAfter?.response?.error?.message, OUTSIDE_REFUSAL);
+      assert.deepInclude(statusAfter?.response?.result?.structuredContent, { status: "running" });
       assert.strictEqual(cancel?.response?.error?.message, OUTSIDE_REFUSAL);
       assert.strictEqual(buildStatus(), "running");
       assert.strictEqual(taps(), 0);

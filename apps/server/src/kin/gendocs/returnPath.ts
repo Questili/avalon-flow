@@ -1,6 +1,6 @@
 import { sha256Hex } from "../shortHash.ts";
 import { capText } from "../text.ts";
-// @effect-diagnostics nodeBuiltinImport:off -- a file is opened with O_NOFOLLOW and read through that descriptor, which Effect's FileSystem can't express.
+// @effect-diagnostics nodeBuiltinImport:off -- path helpers beside descriptor-backed reads in containedFile.ts.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
@@ -8,6 +8,15 @@ import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import * as Effect from "effect/Effect";
 
 import { withArticle } from "../article.ts";
+import {
+  type AllowedRoot,
+  type AnchoredDirectory,
+  type ContainedFileRefusalCode,
+  isAnchoredDirectoryStillThere,
+  openAnchoredDirectory,
+  readContainedFile,
+  readFromAnchoredDirectory,
+} from "../containedFile.ts";
 import { hasPdfSignature } from "./fileSignatures.ts";
 import { officeProblem } from "./officeCheck.ts";
 import { svgProblem } from "./svgCheck.ts";
@@ -218,102 +227,92 @@ const pdfPages = (bytes: Uint8Array) => {
   return count > 0 ? count : null;
 };
 
-const errorCode = (cause: unknown) =>
-  typeof cause === "object" && cause !== null && "code" in cause ? String(cause.code) : "";
+const refusalReason = (
+  code: ContainedFileRefusalCode,
+  budget: number,
+  outsideReason: string,
+): string => {
+  switch (code) {
+    case "not_found":
+      return "it was named but isn't there";
+    case "symlink":
+      return "it's a link";
+    case "hard_link":
+      return "it has another link to it (a hard link)";
+    case "not_regular_file":
+      return "it isn't a regular file";
+    case "outside_root":
+    case "traversal":
+    case "not_absolute":
+      return outsideReason;
+    case "too_large":
+      return `it's over the ${megabytes(budget)} cap`;
+    case "changed":
+      return "it changed while Avalon Flow read it";
+    case "unreadable":
+      return "Avalon Flow couldn't read it";
+  }
+};
 
 type Read = { readonly bytes: Uint8Array } | { readonly refused: string };
 
-type Anchor = {
-  readonly handle: NodeFS.promises.FileHandle;
-  readonly path: string;
-  /** Where children are opened from: the open directory itself where the host can say so. */
-  readonly base: string;
-  readonly dev: number;
-  readonly ino: number;
-};
-
 /** One named file, through a descriptor opened without following a link, on out/'s own device. */
-const readOne = (
-  anchor: Pick<Anchor, "base"> & { readonly dev: number | undefined },
+const readOne = async (
+  anchor: Pick<AnchoredDirectory, "base"> & { readonly dev: bigint | undefined },
   name: string,
   budget: number,
-): Promise<Read> =>
-  NodeFS.promises
-    .open(
-      NodePath.join(anchor.base, name),
-      NodeFS.constants.O_RDONLY | NodeFS.constants.O_NOFOLLOW | NodeFS.constants.O_NONBLOCK,
-    )
-    .then(
-      async (handle) => {
-        try {
-          const info = await handle.stat();
-          if (!info.isFile()) return { refused: "it isn't a regular file" };
-          if (info.nlink !== 1) return { refused: "it has another link to it (a hard link)" };
-          if (anchor.dev !== undefined && info.dev !== anchor.dev)
-            return { refused: "it isn't in out/" };
-          if (info.size > budget) return { refused: `it's over the ${megabytes(budget)} cap` };
-          const bytes = new Uint8Array(info.size);
-          let offset = 0;
-          while (offset < info.size) {
-            const { bytesRead } = await handle.read(bytes, offset, info.size - offset, offset);
-            if (bytesRead === 0) break;
-            offset += bytesRead;
-          }
-          if (offset !== info.size) return { refused: "it changed while Avalon Flow read it" };
-          return { bytes };
-        } finally {
-          await handle.close();
-        }
-      },
-      (cause: unknown): Read => {
-        const code = errorCode(cause);
-        return {
-          refused:
-            code === "ENOENT"
-              ? "it was named but isn't there"
-              : code === "ELOOP" || code === "EMLINK"
-                ? "it's a link"
-                : "Avalon Flow couldn't read it",
-        };
-      },
-    );
+): Promise<Read> => {
+  const result = await readFromAnchoredDirectory(anchor, name, { maxBytes: budget });
+  return result._tag === "ok"
+    ? { bytes: result.bytes }
+    : { refused: refusalReason(result.code, budget, "it isn't in out/") };
+};
 
 const NOT_PLAIN = { refused: "out/ isn't a plain folder" } as const;
 
 /**
  * The worktree's own `out/`, opened once as a directory without following a link. On Linux its
  * children are opened through `/proc/self/fd/<n>/`, so a later swap of the path can't redirect
- * them; elsewhere they go by path, and `stillThere` catches a swap that outlasts the read.
+ * them; elsewhere they go by path, and `isAnchoredDirectoryStillThere` catches a swap that
+ * outlasts the read.
  */
-const anchorOut = (worktree: string): Promise<Anchor | { readonly refused: string }> =>
+const anchorOut = (worktree: string): Promise<AnchoredDirectory | { readonly refused: string }> =>
   (async () => {
-    const root = await NodeFS.promises.realpath(worktree);
-    const path = NodePath.join(root, OUT_DIR);
-    const handle = await NodeFS.promises
-      .open(
-        path,
-        NodeFS.constants.O_RDONLY | NodeFS.constants.O_DIRECTORY | NodeFS.constants.O_NOFOLLOW,
-      )
-      .catch((cause: unknown) => errorCode(cause));
-    if (typeof handle === "string")
-      return handle === "ENOENT" ? { refused: "the worktree has no out/ folder" } : NOT_PLAIN;
-    const info = await handle.stat();
-    const viaFd = `/proc/self/fd/${handle.fd}`;
-    const proc = await NodeFS.promises.stat(viaFd).catch(() => undefined);
-    const anchored = proc !== undefined && proc.dev === info.dev && proc.ino === info.ino;
-    return { handle, path, base: anchored ? viaFd : path, dev: info.dev, ino: info.ino };
+    const worktreeDir = await openAnchoredDirectory(worktree);
+    if ("_tag" in worktreeDir) {
+      return worktreeDir.code === "symlink"
+        ? { refused: "the worktree isn't a plain folder" }
+        : { refused: "Avalon Flow couldn't read the worktree" };
+    }
+    try {
+      const realWorktree = await NodeFS.promises.realpath(worktree);
+      const realInfo = await NodeFS.promises.lstat(realWorktree, { bigint: true });
+      if (
+        !realInfo.isDirectory() ||
+        realInfo.isSymbolicLink() ||
+        realInfo.dev !== worktreeDir.dev ||
+        realInfo.ino !== worktreeDir.ino
+      ) {
+        return { refused: "the worktree changed while Avalon Flow read it" };
+      }
+      const outLogical = NodePath.join(realWorktree, OUT_DIR);
+      const outTarget = worktreeDir.anchoredByFd
+        ? NodePath.join(worktreeDir.base, OUT_DIR)
+        : outLogical;
+      const opened = await openAnchoredDirectory(outTarget);
+      if ("_tag" in opened)
+        return opened.code === "not_found"
+          ? { refused: "the worktree has no out/ folder" }
+          : NOT_PLAIN;
+      if (!worktreeDir.anchoredByFd && !(await isAnchoredDirectoryStillThere(worktreeDir))) {
+        await opened.handle.close().catch(() => {});
+        return { refused: "the worktree changed while Avalon Flow read it" };
+      }
+      return { ...opened, path: outLogical };
+    } finally {
+      await worktreeDir.handle.close().catch(() => {});
+    }
   })().catch(() => ({ refused: "Avalon Flow couldn't read the worktree" }));
-
-/** Whether out/'s path is still the directory Kin opened. */
-const stillThere = (anchor: Anchor) =>
-  NodeFS.promises.lstat(anchor.path).then(
-    (info) =>
-      info.isDirectory() &&
-      !info.isSymbolicLink() &&
-      info.dev === anchor.dev &&
-      info.ino === anchor.ino,
-    () => false,
-  );
 
 /**
  * Takes the files the report named, and nothing else. Returns each one taken with its bytes and
@@ -397,7 +396,7 @@ export const takeOutputs = Effect.fn("KinGenDocs.takeOutputs")(function* (input:
       pages: one.extension === "pdf" ? pdfPages(read.bytes) : null,
     });
   }
-  if (!(yield* Effect.promise(() => stillThere(anchor)))) {
+  if (!(yield* Effect.promise(() => isAnchoredDirectoryStillThere(anchor)))) {
     for (const one of taken)
       refused.push({ name: one.name, reason: "out/ changed while Avalon Flow read it" });
     return { taken: [], refused } satisfies Returned;
@@ -405,21 +404,31 @@ export const takeOutputs = Effect.fn("KinGenDocs.takeOutputs")(function* (input:
   return { taken, refused } satisfies Returned;
 }, Effect.scoped);
 
+export type TakeFileOptions = {
+  readonly allowedRoots: ReadonlyArray<AllowedRoot>;
+  readonly deniedRoots?: ReadonlyArray<string>;
+  readonly fileBytes?: number;
+};
+
 /**
- * A file an agent made in its own session, by its path: a regular file, not a link, within the
- * cap, with a plain name, whose leading bytes are its named type. `refused` says why in plain words.
+ * A file an agent made in its own session, by its path: a regular file, not a link and not behind
+ * a linked parent folder, contained in an allowed root, within the cap, with a plain name, whose
+ * leading bytes are its named type. `refused` says why in plain words.
  */
 export const takeFile = Effect.fn("KinGenDocs.takeFile")(function* (
   file: string,
-  fileBytes: number = RETURN_CAPS.fileBytes,
+  options: TakeFileOptions,
 ) {
-  const name = NodePath.basename(file.trim());
+  const fileBytes = options.fileBytes ?? RETURN_CAPS.fileBytes;
+  const { allowedRoots, deniedRoots } = options;
+  const trimmed = file.trim();
+  const name = NodePath.basename(trimmed);
   const refuse = (reason: string, retry?: string): Refused => ({
     name: capText(name, 120),
     reason,
     ...(retry === undefined ? {} : { retry }),
   });
-  if (!NodePath.isAbsolute(file.trim())) return refuse("give its full path, from /");
+  if (!NodePath.isAbsolute(trimmed)) return refuse("give its full path, from /");
   if (!plainName.test(name))
     return refuse(
       "its name isn't plain: letters, digits, spaces, . _ - and brackets",
@@ -433,11 +442,20 @@ export const takeFile = Effect.fn("KinGenDocs.takeFile")(function* (
     );
   if (!isExtension(extension))
     return refuse(`.${extension || "(none)"} isn't a file type Avalon Flow keeps`);
-  const directory = NodePath.dirname(file.trim());
   const read = yield* Effect.promise(() =>
-    readOne({ base: directory, dev: undefined }, name, fileBytes),
+    readContainedFile(trimmed, {
+      allowedRoots,
+      deniedRoots,
+      maxBytes: fileBytes,
+    }),
   );
-  if ("refused" in read) return refuse(read.refused);
+  if (read._tag === "refused") {
+    const retry =
+      read.code === "outside_root" || read.code === "traversal"
+        ? `Save it in an allowed folder: ${allowedRoots.map((root) => root.path).join(", ")}.`
+        : undefined;
+    return refuse(refusalReason(read.code, fileBytes, "it isn't in an allowed folder"), retry);
+  }
   const mismatch = yield* Effect.promise(() => typeMismatch(extension, read.bytes));
   if (mismatch !== undefined) return refuse(mismatch, RETRY_HINTS[extension]);
   return {

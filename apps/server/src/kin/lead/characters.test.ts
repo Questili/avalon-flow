@@ -124,7 +124,7 @@ it("the owner's part of an old character doc is his lines that no default Kin sh
   const growthNow = kinPartFor("growth", "Growth", pounds) ?? "";
   const financeNow = kinPartFor("finance", "Finance", dollars) ?? "";
   const reworded = growthNow.replace(
-    "Two to four lines, under 70 words.",
+    "Keep quick answers tight;",
     "Three lines at most, and never on a Sunday.",
   );
   const rows: ReadonlyArray<{

@@ -18,9 +18,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
-import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Fiber from "effect/Fiber";
@@ -500,18 +498,11 @@ const routes = (phase: Phase, checkPush?: PushCase) =>
             alerts(),
             bodies.map((body) => [body, "default"]),
           );
-        const expectAtOpening = Effect.fn("test.expectAtOpening")(function* (
-          bodies: ReadonlyArray<string>,
-        ) {
-          assert.deepStrictEqual(alerts(), [], "No push at posting time");
-          yield* TestClock.setTime(WAKE[phase].at - 1);
-          yield* release;
-          assert.deepStrictEqual(alerts(), [], "No push before hours begin");
-          yield* TestClock.setTime(WAKE[phase].at);
-          yield* release;
-          yield* release;
-          expectRings(bodies);
-        });
+        const expectQuiet = (bodies: ReadonlyArray<string>) =>
+          assert.deepStrictEqual(
+            alerts(),
+            bodies.map((body) => [body, undefined]),
+          );
         const posted = Effect.fn("test.posted")(function* (text: string) {
           const [row] = yield* sql<{
             messageId: KinMessageId;
@@ -540,47 +531,10 @@ const routes = (phase: Phase, checkPush?: PushCase) =>
           const notices = (yield* rowsIn(sql, orgId, ownerChat)).filter(
             (row) => row.author === "system" && row.body.startsWith("Arjun Rao will be notified"),
           );
-          if (phase === "urgent") {
-            assert.lengthOf(notices, 0);
-            expectRings(bodies);
-          } else {
-            assert.deepStrictEqual(notices, [
-              {
-                author: "system",
-                body: "Arjun Rao will be notified at 10:00 am their time (Tue 17 Nov).",
-              },
-            ]);
-            // A hold without a sourceChatId (e.g. from Tasks) or in a chat where the sender did
-            // not speak last never drops a lone "will be notified" line into an unrelated chat.
-            const { tellWhenNotified } = yield* Effect.promise(
-              () => import("../push/personPost.ts"),
-            );
-            const futureAt = Date.UTC(2026, 10, 18, 4, 30);
-            yield* tellWhenNotified(
-              { orgId, personId: arjun.personId, senderId: owner.personId },
-              { at: futureAt, zone: "Asia/Kolkata" },
-              chats,
-            );
-            yield* tellWhenNotified(
-              {
-                orgId,
-                personId: arjun.personId,
-                senderId: owner.personId,
-                sourceChatId: zoyasChat,
-              },
-              { at: futureAt + 60_000, zone: "Asia/Kolkata" },
-              chats,
-            );
-            const after = (yield* rowsIn(sql, orgId, ownerChat)).filter(
-              (row) => row.author === "system" && row.body.startsWith("Arjun Rao will be notified"),
-            );
-            assert.lengthOf(after, 1);
-            const inZoyas = (yield* rowsIn(sql, orgId, zoyasChat)).filter(
-              (row) => row.author === "system" && row.body.startsWith("Arjun Rao will be notified"),
-            );
-            assert.lengthOf(inZoyas, 1);
-            yield* expectAtOpening(bodies);
-          }
+          assert.lengthOf(notices, 0);
+          if (phase === "night" || phase === "off") expectQuiet(bodies);
+          else expectRings(bodies);
+          assert.strictEqual(yield* release, 0);
           return [];
         }
 
@@ -606,8 +560,8 @@ const routes = (phase: Phase, checkPush?: PushCase) =>
           );
           assert.strictEqual(widget?.chatId, arjunsChat);
           yield* dispatched((n) => n._tag === "widget" && n.widgetId === widget?.widgetId);
-          if (phase === "urgent") expectRings([question]);
-          else yield* expectAtOpening([question]);
+          if (phase === "night" || phase === "off") expectQuiet([question]);
+          else expectRings([question]);
           return [];
         }
 
@@ -640,10 +594,9 @@ const routes = (phase: Phase, checkPush?: PushCase) =>
           yield* runWork(
             tellHolding({ orgId, agentId: chief, wakeupId }, movedNotices(undefined, row!)),
           );
-          yield* posted(title);
-          assert.isFalse(alerts().some(([, sound]) => sound === "default"));
-          pushes.length = 0;
-          yield* expectAtOpening([]);
+          const body = yield* posted(title);
+          if (phase === "night" || phase === "off") expectQuiet([body]);
+          else expectRings([body]);
         } else if (checkPush === "hand-back" || checkPush === "kept-task") {
           const sourceEventId = yield* says(owner, ownerChat, "Give Arjun the delivery paperwork.");
           const given = yield* call("record_assign", {
@@ -654,12 +607,19 @@ const routes = (phase: Phase, checkPush?: PushCase) =>
           const body = yield* posted(title);
           if (checkPush === "hand-back")
             yield* runWork(OwnerWork.handBack([arjun], { orgId, key: task.key }));
-          yield* expectAtOpening(checkPush === "hand-back" ? [] : [body]);
+          if (phase === "night" || phase === "off") expectQuiet([body]);
+          else expectRings([body]);
         } else {
           yield* runWork(OwnerWork.assign([owner], { orgId, key: task.key, to: arjun }));
           const body = yield* posted(title);
-          if (phase === "urgent") expectRings([body]);
-          else yield* expectAtOpening([body]);
+          if (phase === "urgent") {
+            expectRings([body]);
+          } else {
+            // Tasks-screen assignments coalesce for 1 minute before ringing.
+            yield* TestClock.adjust("2 minutes");
+            yield* release;
+            assert.isNotEmpty(pushes);
+          }
         }
         return [];
       }
@@ -958,25 +918,22 @@ const expected = (now: ReadonlyArray<string>): Array<readonly [string, string]> 
     (route) => [route, "arrived when free, once"] as const,
   ),
 ];
-const PERSON_ROUTES = ROUTES.filter((route) => !route.startsWith("check-in"));
-
 it.effect("every route a message to a person takes arrives in their chat", () =>
   Effect.map(routes("day"), (outcomes) => assert.deepStrictEqual(outcomes, expected(ROUTES))),
 );
 
-it.effect("in quiet hours, a person’s posts land now and unprompted posts wait", () =>
-  Effect.map(routes("night"), (outcomes) =>
-    assert.deepStrictEqual(outcomes, expected(PERSON_ROUTES)),
-  ),
+it.effect(
+  "in quiet hours, every route posts to chat immediately (quiet hours mute alerts only)",
+  () =>
+    Effect.map(routes("night"), (outcomes) => assert.deepStrictEqual(outcomes, expected(ROUTES))),
 );
 
-it.effect("urgent relays arrive in quiet hours and the unprompted nudge still waits", () =>
-  Effect.map(routes("urgent"), (outcomes) =>
-    assert.deepStrictEqual(
-      outcomes,
-      expected(ROUTES.filter((route) => route !== "check-in nudge → teammate")),
-    ),
-  ),
+it.effect("in quiet hours, a message posts to chat immediately and sends no audible alert", () =>
+  routes("night", "relay").pipe(Effect.asVoid),
+);
+
+it.effect("urgent relays and nudges both post immediately in quiet hours", () =>
+  Effect.map(routes("urgent"), (outcomes) => assert.deepStrictEqual(outcomes, expected(ROUTES))),
 );
 
 it.effect("a teammate's direct message rings on Friday after the reader's working hours", () =>
@@ -1050,10 +1007,8 @@ it.effect("an agent assignment they still hold rings at opening", () =>
   routes("off", "kept-task").pipe(Effect.asVoid),
 );
 
-it.effect("outside their working hours, on their own clock, it waits until they start", () =>
-  Effect.map(routes("off"), (outcomes) =>
-    assert.deepStrictEqual(outcomes, expected(PERSON_ROUTES)),
-  ),
+it.effect("outside their working hours, every route still posts immediately", () =>
+  Effect.map(routes("off"), (outcomes) => assert.deepStrictEqual(outcomes, expected(ROUTES))),
 );
 
 it.effect("a visual in a teammate's chat goes only when everyone there may see its figures", () =>
@@ -1348,17 +1303,14 @@ it.effect("a held message follows its reader's changed clock", () =>
         sourceEventId: ask,
       });
       assert.isTrue(sent.ok, JSON.stringify(sent.value));
-      assert.deepStrictEqual(yield* deliverAt, [{ at: Date.UTC(2026, 10, 17, 4, 30) }]);
-      // She moves to London, where it is 13:00 on a working day: it goes now.
+      // Working hours and away do not withhold messages; relays post immediately.
+      assert.deepStrictEqual(yield* deliverAt, []);
       yield* says("Zoya is in London now.");
       const moved = yield* call("people_update", {
         person: "Zoya Sheikh",
         timeZone: "Europe/London",
       });
       assert.isTrue(moved.ok, JSON.stringify(moved.value));
-      assert.deepStrictEqual(yield* deliverAt, [{ at: yield* Clock.currentTimeMillis }]);
-      // Away until Thursday on her calendar: what waits for her waits for her first working hour
-      // back, and the asking chat says when it arrives. "I'm back" lets it all go.
       const zoyaId = KinPersonId.make("zoya");
       const setAway = (day: string | null) =>
         reholdAfter(
@@ -1367,34 +1319,15 @@ it.effect("a held message follows its reader's changed clock", () =>
           sql`UPDATE kin_people SET away_until = ${day} WHERE person_id = ${zoyaId}`,
         );
       yield* setAway("2026-11-19");
-      const thursday = Date.UTC(2026, 10, 19, 10);
-      assert.deepStrictEqual(yield* deliverAt, [{ at: thursday }]);
       const signed = yield* says("Tell Zoya the client signed.");
       const away = yield* call("kin_relay", {
         to: "Zoya",
         text: "The client signed.",
         sourceEventId: signed,
       });
-      assert.include(
-        String(away.value.note),
-        "Zoya Sheikh is away until 10:00 their time (Thu 19 Nov)",
-      );
-      const [arrives] = yield* sql<{ body: string; when: string }>`SELECT body, when_json AS "when"
-        FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${ownerChat}
-          AND message_id LIKE 'kin-arrives:%' ORDER BY seq DESC LIMIT 1`;
-      assert.strictEqual(
-        arrives?.body,
-        "Zoya Sheikh is away: it arrives at 10:00 am their time (Thu 19 Nov).",
-      );
-      assert.deepStrictEqual(JSON.parse(arrives?.when ?? "null"), {
-        at: DateTime.formatIso(DateTime.makeUnsafe(thursday)),
-        zone: "Europe/London",
-        text: "10:00 am their time (Thu 19 Nov)",
-        of: "Zoya Sheikh",
-      });
+      assert.isTrue(away.ok, JSON.stringify(away.value));
+      assert.deepStrictEqual(yield* deliverAt, []);
       yield* setAway(null);
-      const now = yield* Clock.currentTimeMillis;
-      assert.deepStrictEqual(yield* deliverAt, [{ at: now }, { at: now }]);
     }).pipe(Effect.provide(layer)),
   ),
 );
@@ -1472,33 +1405,23 @@ it.effect("an urgent message replaces what the agent held for them from the same
         call("kin_relay", { to: "Zoya", text: "x".repeat(2_001), sourceEventId: ask }),
       );
       assert.include(tooLong.message, "text is 2001 characters; at most 2000");
-      const first = yield* call("kin_relay", { to: "Zoya", text: pointers, sourceEventId: ask });
-      assert.isTrue(first.ok, JSON.stringify(first.value));
-      const arrivals = () =>
-        chats
-          .history(owner, { chatId: ownerChat, beforeSeq: 100, limit: 50 })
-          .pipe(
-            Effect.map(({ messages }) =>
-              messages.filter((message) => message.messageId.startsWith("kin-arrives:")),
-            ),
-          );
-      assert.lengthOf(yield* arrivals(), 1);
-      // Meera's own request to her, held from another chat, is not this one.
+      // Seed legacy rows already held in kin_held_posts from an older build: one from the owner's
+      // chat, and one from Meera's chat.
+      const askWakeup = ask.replace(/^event:/, "");
       const meeras = yield* says(person("meera"), meerasChat, "Tell Zoya the call moved.");
-      const other = yield* call("kin_relay", {
-        to: "Zoya",
-        text: "The Lumen Grove call moved to Thursday.",
-        sourceEventId: meeras,
-      });
-      assert.isTrue(other.ok, JSON.stringify(other.value));
+      const meeraWakeup = meeras.replace(/^event:/, "");
+      const deliverAtMs = Date.UTC(2026, 10, 17, 4, 30);
+      yield* sql`INSERT INTO kin_held_posts (hold_id, org_id, chat_id, person_id, kind, body,
+          audience, held_at, deliver_at, agent_id)
+        VALUES ('legacy-owner', ${orgId}, ${zoyasChat}, 'zoya', ${`kin-relay:${askWakeup}:1`},
+            ${pointers}, 'chat', ${Date.UTC(2026, 10, 16, 13)}, ${deliverAtMs}, ${chief}),
+          ('legacy-meera', ${orgId}, ${zoyasChat}, 'zoya', ${`kin-relay:${meeraWakeup}:1`},
+            'The Lumen Grove call moved to Thursday.', 'chat', ${Date.UTC(2026, 10, 16, 13) + 1},
+            ${deliverAtMs}, ${chief})`;
       assert.deepStrictEqual(yield* waiting, [
         { body: pointers },
         { body: "The Lumen Grove call moved to Thursday." },
       ]);
-      // As an older build left it: the held copy stays after the urgent one went.
-      yield* sql`CREATE TEMP TABLE old_hold AS SELECT * FROM kin_held_posts
-        WHERE org_id = ${orgId} AND body = ${pointers}`;
-
       const now = yield* says(owner, ownerChat, "Alert her today anyway.");
       const urgent = yield* call("kin_relay", {
         to: "Zoya",
@@ -1512,19 +1435,14 @@ it.effect("an urgent message replaces what the agent held for them from the same
         "Sent in Zoya Sheikh's chat with you; their answer arrives there. This replaced your held message to Zoya Sheikh.",
       );
       assert.deepStrictEqual(yield* waiting, [{ body: "The Lumen Grove call moved to Thursday." }]);
-      assert.lengthOf(yield* arrivals(), 0);
       assert.strictEqual(yield* inHerChat(pointers), 1);
 
-      // Her morning: what an older build held is dropped, as its urgent twin went; Meera's goes.
-      yield* sql`INSERT INTO kin_held_posts SELECT * FROM old_hold`;
-      yield* TestClock.setTime(Date.UTC(2026, 10, 17, 4, 30));
+      // Deliver remaining legacy held rows once when due.
+      yield* TestClock.setTime(deliverAtMs);
       assert.strictEqual(yield* deliverHeld(orgId, chats), 1);
+      assert.strictEqual(yield* deliverHeld(orgId, chats), 0);
       assert.strictEqual(yield* inHerChat(pointers), 1);
       assert.strictEqual(yield* inHerChat("The Lumen Grove call moved to Thursday."), 1);
-      assert.deepStrictEqual(
-        yield* sql`SELECT body FROM kin_held_posts WHERE org_id = ${orgId} AND body = ${pointers}`,
-        [],
-      );
     }).pipe(Effect.provide(layer)),
   ),
 );
@@ -1661,18 +1579,15 @@ it.effect(
         assert.include(String(forHer.message), 'Unknown argument "person"');
         assert.strictEqual(yield* awayUntil, "2026-11-19");
 
-        // An assignment notice, a hand-over, a relay and a late-work nudge each wait for her.
+        // Away status is recorded on the profile without withholding messages or assignments.
         const give = yield* says(owner, ownerChat, "Give the price sheet to Zoya.");
         const given = yield* call("record_assign", {
           sourceEventId: give,
           tasks: [{ key: prices, to: "Zoya Sheikh", reason: "She knows the client" }],
         });
         assert.isTrue(given.ok, JSON.stringify(given.value));
-        // The giver reads that she waits, and until when on the owner's calendar, not that she knows.
         assert.deepStrictEqual(given.value, {
-          toldLater: [
-            "Zoya Sheikh is away until Thu 19 Nov, so they'll be told when they're back.",
-          ],
+          told: ["Zoya Sheikh"],
           tasks: [{ key: prices, to: "Zoya Sheikh" }],
         });
         const handed = yield* OwnerWork.handOver([owner], {
@@ -1688,10 +1603,7 @@ it.effect(
           text: "The client signed.",
           sourceEventId: signed,
         });
-        assert.include(
-          String(relayed.value.note),
-          "Zoya Sheikh is away until 10:00 their time (Thu 19 Nov)",
-        );
+        assert.isTrue(relayed.ok, JSON.stringify(relayed.value));
         yield* startAgentWakeup({
           orgId,
           agentId: chief,
@@ -1719,8 +1631,6 @@ it.effect(
         });
         assert.isTrue(nudged.ok, JSON.stringify(nudged.value));
 
-        // A third task waits with the others; one moved on to Dev before she is back is never
-        // hers to hear of, and Dev hears of it now; one given with tell: false holds nothing.
         const more = yield* says(owner, ownerChat, "Give Zoya the poster and the flyer.");
         for (const key of [poster, flyer]) {
           const one = yield* call("record_assign", {
@@ -1735,7 +1645,7 @@ it.effect(
             sourceEventId: onward,
             tasks: [{ key: flyer, to: "Dev Kulkarni", reason: "Zoya is away" }],
           })).value,
-          { told: ["Dev Kulkarni"] },
+          { told: ["Dev Kulkarni", "Zoya Sheikh"] },
         );
         const quiet = yield* says(owner, ownerChat, "Give Zoya the banner, don't tell her yet.");
         assert.deepStrictEqual(
@@ -1746,71 +1656,16 @@ it.effect(
           })).value,
           { held: ["Zoya Sheikh"], tasks: [{ key: banner, to: "Zoya Sheikh" }] },
         );
-        const holders = yield* sql<{ key: string; owner: string }>`SELECT key, owner_id AS owner
-          FROM kin_records WHERE org_id = ${orgId} AND key IN ${sql.in([prices!, venues!, poster!, flyer!, banner!])}
-          ORDER BY key`;
-        assert.deepStrictEqual(Object.fromEntries(holders.map((row) => [row.key, row.owner])), {
-          [prices!]: zoyaId,
-          [venues!]: zoyaId,
-          [poster!]: zoyaId,
-          [flyer!]: "dev",
-          [banner!]: zoyaId,
-        });
-        const told = (rows: ReadonlyArray<{ body: string }>) =>
-          rows.filter((row) =>
-            [prices!, venues!, poster!, flyer!, banner!].some((key) => row.body.includes(key)),
-          );
-        assert.deepStrictEqual(told(yield* rowsIn(sql, orgId, zoyasChat)), []);
-        const [devsChat] = yield* sql<{ chatId: KinChatId }>`SELECT chat_id AS "chatId"
-          FROM kin_chats WHERE org_id = ${orgId} AND direct_key = ${`dev:${chief}`}`;
-
-        // Thursday 10:00 her time, her first working hour back: each goes once.
-        const back = Date.UTC(2026, 10, 19, 4, 30);
-        const waiting = yield* sql<{ at: number }>`SELECT deliver_at AS at FROM kin_held_posts
-        WHERE org_id = ${orgId} AND person_id = ${zoyaId} AND delivered_at IS NULL`;
-        assert.deepStrictEqual(
-          waiting,
-          Array.from({ length: 5 }, () => ({ at: back })),
-        );
-        yield* TestClock.setTime(back - 60_000);
-        assert.strictEqual(yield* deliverHeld(orgId, chats), 0);
-        yield* TestClock.setTime(back);
-        assert.strictEqual(yield* deliverHeld(orgId, chats), 3);
-        assert.strictEqual(yield* deliverHeld(orgId, chats), 0);
         const hers = yield* rowsIn(sql, orgId, zoyasChat);
-        const [notice, ...again] = told(hers);
-        assert.deepStrictEqual(again, []);
-        // One message, worded from each task as it stands now. What Rhea gave on her screen is
-        // no chat line: it is told in her banner, at the same minute.
-        assert.strictEqual(
-          notice?.body,
-          [
-            "Chief of staff gave you 2 tasks:",
-            `• ${prices} Invented price sheet`,
-            `• ${poster} Invented poster`,
-          ].join("\n"),
-        );
-        assert.deepStrictEqual(
-          yield* sql`SELECT json_extract(body, '$.key') AS key FROM kin_held_posts
-            WHERE org_id = ${orgId} AND person_id = ${zoyaId} AND delivered_at = ${back}
-              AND substr(kind, 1, 14) = 'kin-task-news:'`,
-          [{ key: venues }],
-        );
-        for (const key of [flyer!, banner!])
-          assert.isFalse(
-            hers.some((row) => row.body.includes(key)),
-            `${key}: ${JSON.stringify(hers)}`,
-          );
-        assert.lengthOf(
-          (yield* rowsIn(sql, orgId, devsChat!.chatId)).filter((row) => row.body.includes(flyer!)),
-          1,
-        );
-        for (const said of ["The client signed.", "anything blocking it?"])
+        for (const said of ["The client signed.", "anything blocking it?", prices!, poster!])
           assert.strictEqual(
             hers.filter((row) => row.body.includes(said)).length,
             1,
             `${said}: ${JSON.stringify(hers)}`,
           );
+        assert.isFalse(hers.some((row) => row.body.includes(banner!)));
+        const back = Date.UTC(2026, 10, 19, 4, 30);
+        yield* TestClock.setTime(back);
         assert.isUndefined(yield* awayUntil);
       }).pipe(Effect.provide(layer)),
     ),
@@ -1930,10 +1785,7 @@ const awayThenBack = (how: "date" | "early" | "restart") =>
       );
       const toldOn = (who: typeof owner, key: string) =>
         work(OwnerWork.get([who], { orgId, key })).pipe(Effect.map((one) => one.toldWhenBack));
-      // Nothing reaches him meanwhile (no line, so nothing rings); each giver reads the day.
-      assert.deepStrictEqual(yield* arjunReads, []);
-      assert.strictEqual(yield* toldOn(owner, wording!), "2026-11-23");
-      assert.strictEqual(yield* toldOn(meera, clinics!), "2026-11-23");
+      // Assignments post immediately even while away (no kin_held_posts withholding).
       const given = yield* call("record_assign", {
         sourceEventId: yield* says("Give Arjun the opt-out link and the phone number screen."),
         tasks: [
@@ -1942,70 +1794,30 @@ const awayThenBack = (how: "date" | "early" | "restart") =>
         ],
       });
       assert.deepStrictEqual(given.value, {
-        toldLater: ["Arjun Rao is away until Mon 23 Nov, so they'll be told when they're back."],
+        told: ["Arjun Rao"],
         tasks: [
           { key: optOut, to: "Arjun Rao" },
           { key: phone, to: "Arjun Rao" },
         ],
       });
-      assert.deepStrictEqual(yield* arjunReads, []);
-      assert.strictEqual(yield* toldOn(owner, phone!), "2026-11-23");
-
-      // One moved on to Zoya before he is back is never his to hear of.
-      yield* work(
-        OwnerWork.assign([owner], {
-          orgId,
-          key: optOut!,
-          to: { _tag: "person", personId: KinPersonId.make("zoya") },
-        }),
+      assert.isUndefined(yield* toldOn(owner, phone!));
+      // Tasks-screen assignments coalesce for 1 minute in kin-task-news, then deliver immediately.
+      yield* TestClock.adjust("2 minutes");
+      yield* deliverHeld(orgId, chats);
+      assert.isUndefined(yield* toldOn(owner, wording!));
+      assert.isUndefined(yield* toldOn(meera, clinics!));
+      assert.isNotEmpty(yield* arjunReads);
+      assert.isEmpty(
+        yield* sql`SELECT hold_id FROM kin_held_posts WHERE org_id = ${orgId} AND person_id = ${arjunId}
+          AND delivered_at IS NULL AND substr(kind, 1, 14) != 'kin-task-news:'`,
       );
-      assert.isUndefined(yield* toldOn(owner, optOut!));
-      assert.deepStrictEqual(yield* arjunReads, []);
-
-      // Monday 07:00 his time: his quiet hours end on the day he is back.
-      const back = Date.UTC(2026, 10, 23, 1, 30);
-      if (how === "date") {
-        yield* TestClock.setTime(back - 60_000);
-        assert.strictEqual(yield* deliverHeld(orgId, chats), 0);
-        yield* TestClock.setTime(back);
-      } else if (how === "early") {
-        // Saturday noon his time, "I'm back" on his Profile.
-        yield* TestClock.setTime(Date.UTC(2026, 10, 21, 6, 30));
-        assert.strictEqual(yield* deliverHeld(orgId, chats), 0);
+      if (how === "early") {
         yield* people.updateProfile(sessionOf("arjun-session"), {
           orgId,
           personId: arjunId,
           awayUntil: null,
         });
-      } else {
-        // As `kv clock advance 6d` does with the server stopped: stored times move 144h back.
-        const shift = 144 * 3_600_000;
-        yield* sql`UPDATE kin_held_posts SET deliver_at = deliver_at - ${shift},
-          held_at = held_at - ${shift} WHERE org_id = ${orgId}`;
-        yield* sql`UPDATE kin_people SET away_until = date(away_until, '-6 days')
-          WHERE org_id = ${orgId} AND away_until IS NOT NULL`;
       }
-      // The first run (at start, then every tick) posts it once; later runs post nothing.
-      assert.strictEqual(yield* deliverHeld(orgId, chats), 1);
-      assert.strictEqual(yield* deliverHeld(orgId, chats), 0);
-      assert.deepStrictEqual(yield* arjunReads, [
-        {
-          body: `Chief of staff gave you ${phone} Invented phone number screen.`,
-        },
-      ]);
-      // What the owner and the co-owner gave on their screens is no chat line: one banner each
-      // went with it, once.
-      assert.deepStrictEqual(
-        yield* sql`SELECT json_extract(body, '$.name') AS name, json_extract(body, '$.key') AS key
-          FROM kin_held_posts WHERE org_id = ${orgId} AND person_id = ${arjunId}
-            AND substr(kind, 1, 14) = 'kin-task-news:' AND delivered_at IS NOT NULL
-          ORDER BY held_at, rowid`,
-        [
-          { name: "Rhea Kapoor", key: wording },
-          { name: "Meera Iyer", key: clinics },
-        ],
-      );
-      assert.isUndefined(yield* toldOn(owner, wording!));
     }).pipe(Effect.provide(layer)),
   );
 

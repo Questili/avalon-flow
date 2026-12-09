@@ -150,6 +150,7 @@ export function KinDeviceList(props: {
   readonly target: KinDevicesTarget;
   readonly self: boolean;
 }) {
+  const m = useMessages();
   const { environmentId, orgId, personId } = props.target;
   const atom = kinClient.devices({ environmentId, input: { orgId, personId } });
   const result = useAtomValue(atom);
@@ -161,7 +162,7 @@ export function KinDeviceList(props: {
   const devices = held === null ? null : kinActiveDevices(held.devices, nowMs);
 
   const remove = (device: KinPersonDevice) => {
-    const copy = kinRemoveDeviceCopy(device, props.self, held?.devices ?? [], nowMs);
+    const copy = kinRemoveDeviceCopy(device, props.self);
     Dialog.confirm({
       title: copy.title,
       message: copy.detail,
@@ -229,8 +230,8 @@ export function KinDeviceList(props: {
                   : {})}
                 description={
                   device.current === true
-                    ? `This device · ${kinDeviceLine(device, new Date(nowMs))}`
-                    : kinDeviceLine(device, new Date(nowMs))
+                    ? `This device · ${kinDeviceLine(device, new Date(nowMs), m)}`
+                    : kinDeviceLine(device, new Date(nowMs), m)
                 }
                 loading={removing === device.sessionId}
                 disabled={removing !== null || !kinDeviceRemovable(device)}

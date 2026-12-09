@@ -24,6 +24,7 @@ import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as RpcSchema from "effect/rpc/RpcSchema";
 import type { AuthenticatedSession } from "../auth/EnvironmentAuth.ts";
+import { SessionStore } from "../auth/SessionStore.ts";
 import { RpcInstrumentation } from "../observability/RpcInstrumentation.ts";
 import type { UsageService } from "../usage/UsageService.ts";
 import {
@@ -33,6 +34,7 @@ import {
   tooOld,
   type KinAppConnection,
 } from "./appRequirement.ts";
+import { makeMemberSessionTouch } from "./auth/sessionHooks.ts";
 import { KinIdentity } from "./chat/KinIdentity.ts";
 import { makeKinChatHandlers } from "./chat/rpcHandlers.ts";
 import { makeKinConnectionHandlers } from "./connections/rpcHandlers.ts";
@@ -202,9 +204,11 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
   app?: KinAppConnection,
 ) {
   const kin = yield* Effect.serviceOption(KinServer);
+  const sessions = yield* Effect.serviceOption(SessionStore);
   const bankReader = yield* Effect.serviceOption(BankAlertReader);
   const decisionModel = yield* Effect.serviceOption(KinDecisionModel);
   const services = Option.flatMap(kin, (kin) => kin.services);
+  const touchMemberSession = makeMemberSessionTouch(session, Option.getOrUndefined(sessions));
   const handlers = group.of({
     ...(yield* makeKinPeopleHandlers(session)),
     ...(yield* makeKinShellHandlers(session)),
@@ -249,10 +253,11 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
         : () => Effect.die(unknown);
       continue;
     }
-    const check =
+    const check = (
       gated && !NEVER_GATED.has(tag)
         ? Effect.fail(tooOld)
-        : admits(session, services, kinRpcAccess(tag), tag);
+        : admits(session, services, kinRpcAccess(tag), tag)
+    ).pipe(Effect.andThen(touchMemberSession));
     const reads = KIN_READ_RPCS.has(tag);
     const decoder = payloadDecoder(rpc);
     // Dark, a send's file mentions are a field this host doesn't have: gone before the decode,
