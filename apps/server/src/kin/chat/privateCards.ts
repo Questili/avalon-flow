@@ -18,7 +18,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { iso } from "../dayText.ts";
 import { isOwnerLevelSql, ownerLevel } from "../people/KinAccess.ts";
 import { CardPlan, isCompanyAskPlan, isMailAskPlan, isMoneyAskPlan } from "../widgets/cardPlans.ts";
-import { unreadableBy, viewVisible } from "../work/teamView.ts";
+import { ENTRY_KEY, unreadableBy, viewVisible } from "../work/teamView.ts";
 import { actorCanSeeChat, readableMemberForPerson } from "./memberAccess.ts";
 import { sensitiveDocs } from "./privateDocs.ts";
 import { chatShared, historyFloor, readableBy, readableFrom, taskViewerFloor } from "./sharing.ts";
@@ -127,9 +127,7 @@ type TaskSeen = { readonly recordId: string; readonly key: string | null };
 
 // Whole keys only: on T-1's chat, "T-10" is another record's key and stays to be judged.
 const withoutTaskKey = (text: string, task: TaskSeen | undefined) =>
-  task?.key == null
-    ? text
-    : text.replace(/\b[A-Z]{1,4}-\d{1,6}\b/g, (key) => (key === task.key ? "" : key));
+  task?.key == null ? text : text.replace(ENTRY_KEY, (key) => (key === task.key ? "" : key));
 
 // A teammate with no access of their own: the strictest reader anyone later put on a task can be.
 const LATER_TEAMMATE = KinPersonId.make("kin:later-teammate");
