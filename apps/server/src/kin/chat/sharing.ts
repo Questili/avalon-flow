@@ -4,7 +4,6 @@ import {
   type KinMessage,
   type KinPersonId,
 } from "@t3tools/contracts";
-import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
@@ -37,11 +36,17 @@ const notOwnerSql = (org: string, chat: string, person: string) =>
     AND owner.chat_id = ${chat} AND owner.role = 'owner' AND owner.principal_kind = 'person'
     AND owner.person_id = ${person})`;
 
+const nonOwnerMemberSql = (alias: string) =>
+  `${alias}.principal_kind = 'person' AND ${alias}.left_at IS NULL
+    AND NOT ${ownerLevelSql(`${alias}.org_id`, `${alias}.person_id`)}
+    AND NOT (${alias}.role = 'owner' AND EXISTS (SELECT 1 FROM kin_agents a
+      WHERE a.org_id = ${alias}.org_id AND a.owner_person_id = ${alias}.person_id))`;
+
 /**
  * In the transaction that makes a member active: a person besides the owner reads from the next
- * seq on (unless restoring the same reader's history), and the chat is shared once and for good.
- * Everything before
- * `shared_from_seq` was written for the owner alone. Returns whether this join shared the chat.
+ * seq on (or from `shared_from_seq` when `showEarlier` and the chat is already shared right now).
+ * When no other active non-owner-level reader was present, `shared_from_seq` advances to the next
+ * seq so any owner-only interval stays behind the floor. `kin_chats.shared_at` is left unused.
  */
 export const recordJoin = Effect.fn("KinChatSharing.recordJoin")(function* (
   sql: SqlClient.SqlClient,
@@ -53,13 +58,30 @@ export const recordJoin = Effect.fn("KinChatSharing.recordJoin")(function* (
     readonly showEarlier?: boolean | undefined;
   },
 ) {
-  const now = yield* Clock.currentTimeMillis;
   const showEarlier = input.showEarlier === true ? 1 : 0;
-  if (input.preserveHistory !== true)
+  const otherActiveNonOwner = sql`EXISTS (SELECT 1 FROM kin_chat_members other
+    WHERE other.org_id = c.org_id AND other.chat_id = c.chat_id
+      AND other.member_id <> ${input.memberId}
+      AND ${sql.literal(nonOwnerMemberSql("other"))})`;
+  if (input.preserveHistory === true) {
+    yield* sql`UPDATE kin_chat_members AS m SET joined_seq = (
+      SELECT CASE
+        WHEN ${otherActiveNonOwner} AND c.shared_from_seq IS NOT NULL
+        THEN MAX(COALESCE(m.joined_seq, 0), c.shared_from_seq)
+        ELSE c.last_seq + 1 END
+      FROM kin_chats c WHERE c.org_id = m.org_id AND c.chat_id = m.chat_id)
+    WHERE m.org_id = ${input.orgId} AND m.member_id = ${input.memberId} AND m.left_at IS NULL
+      AND ${sql.literal(nonOwnerMemberSql("m"))}
+      AND ${sql.literal(notOwnerSql("m.org_id", "m.chat_id", "m.person_id"))}
+      AND EXISTS (SELECT 1 FROM kin_chats c WHERE c.org_id = m.org_id AND c.chat_id = m.chat_id
+        AND c.kind <> 'direct' AND c.task_record_id IS NULL
+        AND (c.team_id IS NULL OR c.team_id NOT LIKE 'people:%'))`;
+  } else {
     yield* sql`UPDATE kin_chat_members AS m SET joined_seq = CASE
       WHEN m.principal_kind = 'person' AND ${sql.literal(notOwnerSql("m.org_id", "m.chat_id", "m.person_id"))}
       THEN (SELECT CASE
-        WHEN ${showEarlier} = 1 AND c.shared_at IS NOT NULL THEN COALESCE(c.shared_from_seq, c.last_seq + 1)
+        WHEN ${showEarlier} = 1 AND ${otherActiveNonOwner}
+        THEN COALESCE(c.shared_from_seq, c.last_seq + 1)
         ELSE c.last_seq + 1 END
         FROM kin_chats c WHERE c.org_id = m.org_id AND c.chat_id = m.chat_id)
       WHEN m.principal_kind = 'agent'
@@ -67,9 +89,15 @@ export const recordJoin = Effect.fn("KinChatSharing.recordJoin")(function* (
         FROM kin_chats c WHERE c.org_id = m.org_id AND c.chat_id = m.chat_id)
       ELSE 0 END
     WHERE m.org_id = ${input.orgId} AND m.member_id = ${input.memberId} AND m.left_at IS NULL`;
-  const shared = yield* sql`UPDATE kin_chats AS c SET shared_at = ${now},
-      shared_from_seq = c.last_seq + 1
-    WHERE c.org_id = ${input.orgId} AND c.chat_id = ${input.chatId} AND c.shared_at IS NULL
+  }
+  const preserveOwner = input.preserveHistory === true;
+  const shared = yield* sql`UPDATE kin_chats AS c SET shared_from_seq = c.last_seq + 1
+    WHERE c.org_id = ${input.orgId} AND c.chat_id = ${input.chatId}
+      AND (c.shared_from_seq IS NULL
+        OR (c.task_record_id IS NULL AND NOT ${otherActiveNonOwner}
+          AND (${preserveOwner ? 0 : 1} = 1 OR EXISTS (SELECT 1 FROM kin_chat_members nm
+            WHERE nm.org_id = c.org_id AND nm.chat_id = c.chat_id
+              AND nm.member_id = ${input.memberId} AND ${sql.literal(nonOwnerMemberSql("nm"))}))))
       AND EXISTS (SELECT 1 FROM kin_chat_members m WHERE m.org_id = c.org_id
         AND m.chat_id = c.chat_id AND m.member_id = ${input.memberId} AND m.left_at IS NULL
         AND m.principal_kind = 'person' AND ${sql.literal(notOwnerSql("m.org_id", "m.chat_id", "m.person_id"))})
@@ -79,8 +107,8 @@ export const recordJoin = Effect.fn("KinChatSharing.recordJoin")(function* (
 
 /**
  * Whether anyone below owner level (`KinAccess`), other than the owner member of the chat's
- * leads, reads the chat now, or did once it was shared (`shared_at`). A co-owner's own chat with a
- * lead is theirs as the owner's is his. None found is shared.
+ * leads, reads the chat right now (active members only; `kin_chats.shared_at` is left unused).
+ * A co-owner's own chat with a lead is theirs as the owner's is his. None found is shared.
  */
 export const chatShared = Effect.fn("KinChatSharing.chatShared")(function* (
   sql: SqlClient.SqlClient,
@@ -89,11 +117,7 @@ export const chatShared = Effect.fn("KinChatSharing.chatShared")(function* (
   const rows = yield* sql`SELECT 1 FROM kin_chats c
     WHERE c.org_id = ${input.orgId} AND c.chat_id = ${input.chatId}
       AND NOT EXISTS (SELECT 1 FROM kin_chat_members m WHERE m.org_id = c.org_id
-        AND m.chat_id = c.chat_id AND m.principal_kind = 'person'
-        AND (m.left_at IS NULL OR c.shared_at IS NOT NULL)
-        AND NOT ${sql.literal(ownerLevelSql("m.org_id", "m.person_id"))}
-        AND NOT (m.role = 'owner' AND EXISTS (SELECT 1 FROM kin_agents a
-          WHERE a.org_id = m.org_id AND a.owner_person_id = m.person_id)))
+        AND m.chat_id = c.chat_id AND ${sql.literal(nonOwnerMemberSql("m"))})
     LIMIT 1`;
   return rows.length === 0;
 });
@@ -171,7 +195,10 @@ export const readableFrom = (
     SELECT 1 FROM kin_widgets card JOIN kin_messages anchor ON anchor.org_id = card.org_id
       AND anchor.message_id = card.message_id
     WHERE card.org_id = ${orgId} AND card.widget_id = kin_messages.widget_id
-      AND anchor.seq < ${from})))`;
+      AND anchor.seq < ${from})) AND (kin_messages.reply_to IS NULL OR NOT EXISTS (
+    SELECT 1 FROM kin_messages target
+    WHERE target.org_id = ${orgId} AND target.message_id = kin_messages.reply_to
+      AND target.seq < ${from})))`;
 
 /** A row of `kin_messages` (unaliased) this person reads now: in its chat, from their join on. */
 export const personReads = (sql: SqlClient.SqlClient, personId: string | Statement.Fragment) =>

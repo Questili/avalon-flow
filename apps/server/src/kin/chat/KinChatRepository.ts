@@ -903,6 +903,8 @@ export class KinChatRepository extends Context.Service<
           };
           readonly receipts?: false;
           readonly messageIds?: ReadonlyArray<KinMessageId>;
+          /** A shared turn's read: nothing below the chat's history floor (`historyFloor`). */
+          readonly fromHistoryFloor?: boolean;
         },
     ) => Effect.Effect<KinChatHistoryResult, RepositoryError>;
     readonly messagesAfter: (
@@ -3016,7 +3018,12 @@ const make = Effect.gen(function* () {
                       principal: viewer.principal,
                       isOwner: viewer.role === "owner",
                       memberId: viewer.memberId,
-                      readability: readableBy(sql, input.orgId, viewer.memberId),
+                      readability: readableBy(
+                        sql,
+                        input.orgId,
+                        viewer.memberId,
+                        input.fromHistoryFloor === true ? input.chatId : undefined,
+                      ),
                     }
                   : input.viewerPerson !== undefined
                     ? {

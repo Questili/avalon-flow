@@ -18,7 +18,7 @@ import { iso } from "../dayText.ts";
 import { isOwnerLevelSql, ownerLevel } from "../people/KinAccess.ts";
 import { CardPlan, isCompanyAskPlan, isMailAskPlan, isMoneyAskPlan } from "../widgets/cardPlans.ts";
 import { unreadableBy, viewVisible } from "../work/teamView.ts";
-import { chatShared } from "./sharing.ts";
+import { chatShared, historyFloor, personReads } from "./sharing.ts";
 
 const decodeChoiceCard = Schema.decodeUnknownOption(KinChoiceCardState);
 const decodeChoiceJson = Schema.decodeUnknownOption(Schema.fromJsonString(KinChoiceCardState));
@@ -295,10 +295,15 @@ export const canChatAudienceReadWidget = Effect.fn("KinPrivateCards.canChatAudie
     const shared = yield* chatShared(sql, { orgId: input.orgId, chatId: input.chatId });
     if (!shared) return true;
     if (input.ask?.recipient === "owner_level") return false;
-    const [widgetRow] = yield* sql<{ stateJson: string }>`
-      SELECT state_json AS "stateJson" FROM kin_widgets
-      WHERE org_id = ${input.orgId} AND widget_id = ${input.widgetId} AND type = 'choice' LIMIT 1`;
-    if (widgetRow === undefined) return false;
+    const [widgetRow] = yield* sql<{ stateJson: string; seq: number; floor: number | null }>`
+      SELECT w.state_json AS "stateJson", kin_messages.seq,
+        ${historyFloor(sql, input.orgId, input.chatId)} AS floor
+      FROM kin_widgets w
+      JOIN kin_messages ON kin_messages.org_id = w.org_id AND kin_messages.message_id = w.message_id
+      WHERE w.org_id = ${input.orgId} AND w.chat_id = ${input.chatId}
+        AND w.widget_id = ${input.widgetId} AND w.type = 'choice' LIMIT 1`;
+    if (widgetRow === undefined || widgetRow.floor === null || widgetRow.seq < widgetRow.floor)
+      return false;
     const parsed = decodeChoiceJson(widgetRow.stateJson);
     if (Option.isNone(parsed)) return false;
     const card = parsed.value;
@@ -328,8 +333,11 @@ export const canPersonReadChoiceWidget = Effect.fn("KinPrivateCards.canPersonRea
     if (isOwner) return true;
     const sql = yield* SqlClient.SqlClient;
     const [row] = yield* sql<{ type: string; stateJson: string }>`
-      SELECT type, state_json AS "stateJson" FROM kin_widgets
-      WHERE org_id = ${orgId} AND widget_id = ${widgetId} LIMIT 1`;
+      SELECT w.type, w.state_json AS "stateJson" FROM kin_widgets w
+      JOIN kin_messages ON kin_messages.org_id = w.org_id AND kin_messages.message_id = w.message_id
+      WHERE w.org_id = ${orgId} AND w.widget_id = ${widgetId}
+        AND ${personReads(sql, personId)}
+      LIMIT 1`;
     if (row === undefined) return false;
     if (row.type !== "choice") return true;
     const parsed = decodeChoiceJson(row.stateJson);
@@ -360,8 +368,10 @@ export const readableChoiceWidgetIds = Effect.fn("KinPrivateCards.readableChoice
     const uniqueIds = [...new Set(widgetIds)];
     const sql = yield* SqlClient.SqlClient;
     const rows = yield* sql<{ widgetId: KinWidgetId; type: string; stateJson: string }>`
-      SELECT widget_id AS "widgetId", type, state_json AS "stateJson" FROM kin_widgets
-      WHERE org_id = ${orgId} AND widget_id IN ${sql.in(uniqueIds)}`;
+      SELECT w.widget_id AS "widgetId", w.type, w.state_json AS "stateJson" FROM kin_widgets w
+      JOIN kin_messages ON kin_messages.org_id = w.org_id AND kin_messages.message_id = w.message_id
+      WHERE w.org_id = ${orgId} AND w.widget_id IN ${sql.in(uniqueIds)}
+        AND ${personReads(sql, personId)}`;
     const byId = new Map(rows.map((row) => [row.widgetId, row]));
     const choiceIds = rows.filter((row) => row.type === "choice").map((row) => row.widgetId);
     const [asks, plansByWidget] =

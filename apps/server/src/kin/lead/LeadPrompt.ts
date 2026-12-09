@@ -1975,6 +1975,7 @@ export class KinLeadPrompt extends Context.Service<
             beforeSeq: found.value.lastSeq + 1,
             limit: RECENT_FETCH,
             viewerMemberId: member.value.memberId,
+            ...(!ownerOnly ? { fromHistoryFloor: true as const } : {}),
           });
           // System rows are Kin's own bookkeeping; they taught leads to recite it. What came of a
           // request it passed on, or of a question it asked for this chat, is the exception: no

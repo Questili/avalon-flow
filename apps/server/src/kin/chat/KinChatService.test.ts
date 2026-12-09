@@ -77,6 +77,7 @@ import { ServerSettingsService } from "../../serverSettings.ts";
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { ownerPrivateChat } from "./ownerPrivateChat.ts";
+import { chatShared } from "./sharing.ts";
 import * as Hub from "./KinChatHub.ts";
 import * as RefreshHub from "./KinRefreshHub.ts";
 import * as Repository from "./KinChatRepository.ts";
@@ -1287,11 +1288,18 @@ describe("KinChatService", () => {
       const theirs = yield* service.createDirect(mate, lead);
       // Someone besides the owner reads it from the start, so it is shared from its first seq.
       assert.deepStrictEqual(
-        yield* sql`SELECT chat_id, shared_at IS NOT NULL AS shared, shared_from_seq FROM kin_chats
+        [
+          yield* chatShared(sql, { orgId: person.orgId, chatId: theirs.chatId }),
+          yield* chatShared(sql, { orgId: person.orgId, chatId: chat.chatId }),
+        ],
+        [true, false],
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT chat_id, shared_from_seq FROM kin_chats
           WHERE chat_id IN (${theirs.chatId}, ${chat.chatId}) ORDER BY chat_id = ${chat.chatId}`,
         [
-          { chat_id: theirs.chatId, shared: 1, shared_from_seq: 1 },
-          { chat_id: chat.chatId, shared: 0, shared_from_seq: null },
+          { chat_id: theirs.chatId, shared_from_seq: 1 },
+          { chat_id: chat.chatId, shared_from_seq: null },
         ],
       );
       const said = yield* service.send(mate, {
@@ -4183,11 +4191,15 @@ describe("KinChatService", () => {
         VALUES ('zoya', ${person.orgId}, 'zoya', 'Zoya', '2026-01-01T00:00:00.000Z', 'member')`;
       yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
           person_id, role, joined_at, left_at)
-        SELECT 'former-' || chat_id, org_id, chat_id, 'person', 'zoya', 'member',
-          '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'
+        SELECT 'active-' || chat_id, org_id, chat_id, 'person', 'zoya', 'member',
+          '2026-01-01T00:00:00.000Z', NULL
         FROM kin_chats WHERE org_id = ${person.orgId}`;
-      yield* sql`UPDATE kin_chats SET shared_at = 1 WHERE org_id = ${person.orgId}`;
       assert.isUndefined(yield* ownerPrivateChat(sql, person.orgId, person.personId));
+      // Leaving returns owner-private access at once, even if legacy shared_at was stamped.
+      yield* sql`UPDATE kin_chat_members SET left_at = '2026-01-01T00:00:00.000Z'
+        WHERE org_id = ${person.orgId} AND person_id = 'zoya'`;
+      yield* sql`UPDATE kin_chats SET shared_at = 1 WHERE org_id = ${person.orgId}`;
+      assert.strictEqual(yield* ownerPrivateChat(sql, person.orgId, person.personId), chat.chatId);
     }).pipe(Effect.provide(layer)),
   );
   it.effect(
