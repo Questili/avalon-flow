@@ -84,16 +84,17 @@ export const mentionsInChat = Effect.fn("KinMentions.inChat")(function* (
   const [linked] = yield* sql<{ teamId: string | null; taskRecordId: string | null }>`SELECT
       team_id AS "teamId", task_record_id AS "taskRecordId"
     FROM kin_chats WHERE org_id = ${orgId} AND chat_id = ${chatId} LIMIT 1`;
-  // Only those who may see the chat itself can be named: a task's viewers, the Team room's owners.
-  const checkSight =
-    linked !== undefined &&
-    (linked.taskRecordId !== null || linked.teamId === KIN_TEAM_ROOM_TEAM_ID);
+  // Only those who may see the chat itself can be named: in a task's chat its viewers (an agent
+  // by whom it works for), in the Team room its owner-level people and any agent placed there.
+  const taskChat = linked !== undefined && linked.taskRecordId !== null;
+  const teamRoom = linked?.teamId === KIN_TEAM_ROOM_TEAM_ID;
   const rows = yield* sql<{
     memberId: string;
+    kind: "person" | "agent";
     name: string;
     handle: string | null;
     personId: string | null;
-  }>`SELECT m.member_id AS "memberId",
+  }>`SELECT m.member_id AS "memberId", m.principal_kind AS kind,
       CASE m.principal_kind
         WHEN 'agent' THEN a.display_name
         ELSE p.display_name
@@ -114,7 +115,7 @@ export const mentionsInChat = Effect.fn("KinMentions.inChat")(function* (
     ORDER BY m.joined_at, CASE m.principal_kind WHEN 'agent' THEN 0 ELSE 1 END, m.member_id`;
   const candidates: Array<MentionCandidate> = [];
   for (const row of rows) {
-    if (checkSight) {
+    if (taskChat || (teamRoom && row.kind === "person")) {
       if (row.personId === null) continue;
       const canSee = yield* actorCanSeeChat(
         { _tag: "person", orgId, personId: KinPersonId.make(row.personId) },

@@ -58,8 +58,15 @@ it.effect("a stale Team room row below owner level opens none of the room's side
     assert.isFalse(yield* notice(meera, "notice-meera"));
     assert.isTrue(yield* notice(rhea, "notice-rhea"));
 
-    assert.deepStrictEqual(yield* mentionsInChat(sql, orgId, room, "@Meera and @Rhea"), [
+    // An agent placed in the room is named there whoever it belongs to.
+    yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+      VALUES ('scout', ${orgId}, 'Scout', 'lead', ${meera}, ${at})`;
+    yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id,
+        role, joined_at)
+      VALUES ('room-scout', ${orgId}, ${room}, 'agent', 'scout', 'member', ${at})`;
+    assert.deepStrictEqual(yield* mentionsInChat(sql, orgId, room, "@Meera, @Rhea and @Scout"), [
       KinMemberId.make("room-rhea"),
+      KinMemberId.make("room-scout"),
     ]);
 
     yield* sql`INSERT INTO kin_waiting (waiting_id, org_id, person_id, chat_id, reason, created_at)
