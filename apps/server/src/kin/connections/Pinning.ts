@@ -60,6 +60,10 @@ export const sentOpenWorld = (definition: unknown) => {
   return hint !== undefined && hint !== false;
 };
 
+/** Only a tool whose definition as sent says it reads only; a missing hint means it may write. */
+export const sentReadOnly = (definition: unknown) =>
+  field(field(definition, "annotations"), "readOnlyHint") === true;
+
 export type StoredTool = {
   readonly name: string;
   readonly pinDigest: string;

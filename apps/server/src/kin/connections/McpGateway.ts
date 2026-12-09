@@ -15,6 +15,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import { EgressRefused } from "./EgressGuard.ts";
 import { inbound, type ListedPage } from "./Inbound.ts";
 import { CONNECTION_LIMITS } from "./limits.ts";
+import { neverLeft, outsideReason } from "./outsideFailure.ts";
 import { faithful, type ListedTool, sentOpenWorld } from "./Pinning.ts";
 
 export type GatewayTarget = {
@@ -25,11 +26,14 @@ export type GatewayTarget = {
   readonly headers: Redacted.Redacted<Readonly<Record<string, string>>> | undefined;
   /** Each form of the credential, replaced wherever the server's replies echo it. */
   readonly credentials: Redacted.Redacted<ReadonlyArray<string>>;
+  /** Signed in rather than keyed: a refusal asks for a new sign-in, not a new key. */
+  readonly signIn?: boolean;
 };
 
 /**
- * Why a request to a connection failed, in Kin's own words: a server's error text is outside
- * text, so none of it reaches the owner or an agent from here.
+ * Why a request to an outside service failed. `message` is Kin's own line, the only part a
+ * person or the call log sees. `said` is the service's own reason, outside text: it reaches an
+ * agent only quoted, in a turn marked as having read outside text.
  */
 export class KinGatewayError extends Schema.TaggedError<KinGatewayError>()("KinGatewayError", {
   reason: Schema.Literals([
@@ -41,6 +45,11 @@ export class KinGatewayError extends Schema.TaggedError<KinGatewayError>()("KinG
     "protocol",
   ]),
   message: Schema.String,
+  status: Schema.optional(Schema.Number),
+  retryAfter: Schema.optional(Schema.String),
+  said: Schema.optional(Schema.String),
+  /** The request's connection never opened, so it never left. */
+  neverLeft: Schema.optional(Schema.Boolean),
 }) {}
 
 export class KinMcpGateway extends Context.Service<
@@ -95,27 +104,58 @@ export const tryAgain = (retryAfter: string | undefined) => {
     : `try again after ${DateTime.formatIso(at)}`;
 };
 
-const gatewayError = (error: McpClientError.McpClientError, host: string) => {
+const optionalSaid = (said: string | undefined) => (said === undefined ? {} : { said });
+
+/** The server's own words in a JSON-RPC error: its message, and a message in its data. */
+const serverSaid = (
+  reason: { readonly description?: string | undefined; readonly data?: unknown },
+  credentials: ReadonlyArray<string>,
+) => {
+  const data = outsideReason(reason.data, credentials);
+  const said = outsideReason(reason.description, credentials);
+  return said !== undefined && data !== undefined && data !== said
+    ? `${said} (${data})`
+    : (said ?? data);
+};
+
+const gatewayError = (
+  error: McpClientError.McpClientError,
+  host: string,
+  target?: Pick<GatewayTarget, "credentials" | "signIn">,
+) => {
   const reason = error.reason;
   const refused = egressRefusal(error);
   if (refused !== undefined)
     return new KinGatewayError({ reason: "refused_address", message: refused });
+  const credentials = target === undefined ? [] : Redacted.value(target.credentials);
   switch (reason._tag) {
-    case "HttpError":
+    case "HttpError": {
+      const told = {
+        status: reason.status,
+        ...(reason.retryAfter === undefined ? {} : { retryAfter: reason.retryAfter }),
+        ...optionalSaid(serverSaid(reason, credentials)),
+      };
       if (reason.status === 429)
         return new KinGatewayError({
           reason: "unreachable",
           message: `${host} says Avalon Flow is asking too often (HTTP 429); ${tryAgain(reason.retryAfter)}.`,
+          ...told,
         });
       return reason.status === 401 || reason.status === 403
         ? new KinGatewayError({
             reason: "key_refused",
-            message: `${host} refused the key (${reason.status}). The owner can replace it in the connection's settings.`,
+            message:
+              target?.signIn === true
+                ? `${host} refused the sign-in (${reason.status}). It needs signing in again in the connection's settings.`
+                : `${host} refused the key (${reason.status}). The owner can replace it in the connection's settings.`,
+            ...told,
           })
         : new KinGatewayError({
             reason: "unreachable",
             message: `${host} answered with an error (HTTP ${reason.status}).`,
+            ...told,
           });
+    }
     case "TimeoutError":
       return new KinGatewayError({ reason: "timeout", message: `${host} didn't answer in time.` });
     case "LimitError":
@@ -128,11 +168,13 @@ const gatewayError = (error: McpClientError.McpClientError, host: string) => {
       return new KinGatewayError({
         reason: "unreachable",
         message: `Avalon Flow couldn't reach ${host}.`,
+        ...(neverLeft(error) ? { neverLeft: true } : {}),
       });
     default:
       return new KinGatewayError({
         reason: "protocol",
         message: `${host} returned an error${"code" in reason && reason.code !== undefined ? ` (code ${reason.code})` : ""}.`,
+        ...(reason._tag === "ProtocolError" ? optionalSaid(serverSaid(reason, credentials)) : {}),
       });
   }
 };
@@ -307,7 +349,7 @@ const make = Effect.gen(function* () {
           ? invalidate(target.connectionId)
           : Effect.void,
       ),
-      Effect.mapError((error) => gatewayError(error, host)),
+      Effect.mapError((error) => gatewayError(error, host, target)),
     );
   };
 
@@ -327,7 +369,7 @@ const make = Effect.gen(function* () {
             })),
           ),
         ({ scope }) => Scope.close(scope, Exit.void),
-      ).pipe(Effect.mapError((error) => gatewayError(error, host)));
+      ).pipe(Effect.mapError((error) => gatewayError(error, host, target)));
       return { ...listed, tools: yield* asSent(listed.tools, pages, host) };
     }),
     callTool: Effect.fn("KinMcpGateway.callTool")(function* (
@@ -344,7 +386,7 @@ const make = Effect.gen(function* () {
         connect(target).pipe(Effect.catchIf(stale, () => connect(target))),
         ({ client }) => run(client),
         ({ scope }) => Scope.close(scope, Exit.void),
-      ).pipe(Effect.mapError((error) => gatewayError(error, new URL(target.url).host)));
+      ).pipe(Effect.mapError((error) => gatewayError(error, new URL(target.url).host, target)));
     }),
     invalidate,
   });

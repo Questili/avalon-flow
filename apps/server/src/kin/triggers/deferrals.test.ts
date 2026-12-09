@@ -2651,7 +2651,7 @@ it.effect("backs off a failing fire and warns once", () => {
   const logger = Logger.layer(
     [
       Logger.make(({ message, logLevel }) => {
-        if (String(message).includes("Kin deferral fire processing failed"))
+        if (String(message).includes("Kin reminder fire processing failed"))
           failures.push(logLevel);
       }),
     ],

@@ -103,7 +103,12 @@ export const heldCallText = (
         .filter((part) => part !== null)
         .join("\n");
     case "failed":
-      return `${who} confirmed ${what}, but it didn't go through: ${call.reason ?? "Avalon Flow couldn't run it."} Tell the person who asked, in one short line.`;
+      return [
+        `${who} confirmed ${what}, but it didn't go through: ${call.reason ?? "Avalon Flow couldn't run it."} Tell the person who asked, in one short line.`,
+        call.quoted,
+      ]
+        .filter((part) => part !== null)
+        .join("\n");
     case "declined":
       return `${who} declined ${what}, so nothing ran. Tell the person who asked, in one short line.`;
     case "stale":
@@ -123,7 +128,7 @@ export const heldResultShown = Effect.fn("KinLeadDelivery.heldResultShown")(func
   const rows = yield* sql`SELECT 1 FROM kin_asks a
     JOIN kin_connection_asks k ON k.org_id = a.org_id AND k.widget_id = a.widget_id
     WHERE a.org_id = ${orgId} AND a.ask_id = ${askId} AND a.asker_chat_id = ${chatId}
-      AND a.chat_id <> a.asker_chat_id AND k.teammate_held = 1 AND k.state = 'sent'
+      AND a.chat_id <> a.asker_chat_id AND k.teammate_held = 1 AND k.state IN ('sent', 'failed')
       AND json_extract(k.result_json, '$.quoted') IS NOT NULL
     LIMIT 1`;
   return rows.length > 0;
