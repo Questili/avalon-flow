@@ -2,12 +2,14 @@ import { KIN_VISUAL_HOSTS } from "@t3tools/client-runtime/kin/kinConnections";
 import { KIN_CARD_COPY } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
-import {
-  useKinVisualMoved,
-  useKinVisualsFrozen,
-} from "@t3tools/client-runtime/kin/react/kinSettled";
+import { useKinVisualMoved } from "@t3tools/client-runtime/kin/react/kinSettled";
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, KinOrgId, KinVisualCardState } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  KinOrgId,
+  KinVisualCardState,
+  KinVisualHosts,
+} from "@t3tools/contracts";
 import {
   htmlRenderFileName,
   htmlRenderFrameHeight,
@@ -22,7 +24,8 @@ import {
   readKinVisualMessage,
 } from "@t3tools/shared/kinVisual";
 import { kinVisualSaveBytes } from "@t3tools/shared/kinVisualSvg";
-import { AsyncResult } from "effect/reactivity";
+import * as Option from "effect/Option";
+import { Atom, AsyncResult } from "effect/reactivity";
 import { createContext, memo, use, useEffect, useRef, useState } from "react";
 import { Modal, Platform, Pressable, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
@@ -54,6 +57,8 @@ let mountedFrames = 0;
 export const KinVisualInView = createContext(true);
 
 const location = (url: string) => url.split(/[?#]/, 1)[0];
+// What a teammate's visual reads for the seal: never asked, since only the owner level can allow.
+const NOT_ASKED = Atom.make(AsyncResult.initial<KinVisualHosts>());
 
 function readMessage(data: string): KinVisualMessage | undefined {
   try {
@@ -344,9 +349,19 @@ export const KinVisual = memo(function KinVisual(props: {
   const [declined, setDeclined] = useState(false);
   const canAllow = useAtomValue(kinClient.visualHostAllow.permissionAtom(props.environmentId));
   const allow = useAtomCommand(kinClient.visualHostAllow, { reportFailure: false });
-  const asking = canAllow && blocked !== null;
-  // While any visual's host ask is open, no visual moves: one above could slide that ask's tap.
-  const frozen = useKinVisualsFrozen() || asking;
+  // Open visuals load what they ask for, so only a sealed one has anything to ask.
+  const seal = useAtomValue(
+    canAllow
+      ? kinClient.visualHosts({
+          environmentId: props.environmentId,
+          input: { orgId: props.orgId },
+        })
+      : NOT_ASKED,
+  );
+  const sealed = Option.getOrNull(AsyncResult.value(seal))?.sealed === true;
+  const asking = canAllow && sealed && blocked !== null;
+  // While its own ask is open, this frame keeps its height: its page could slide the tap.
+  const frozen = asking;
   const [wasFrozen, setWasFrozen] = useState(frozen);
   if (frozen !== wasFrozen) {
     setWasFrozen(frozen);
@@ -432,7 +447,7 @@ export const KinVisual = memo(function KinVisual(props: {
           </View>
         )}
       </View>
-      {canAllow && blocked !== null ? (
+      {asking && blocked !== null ? (
         <KinVisualHostAsk
           key={blocked}
           host={blocked}

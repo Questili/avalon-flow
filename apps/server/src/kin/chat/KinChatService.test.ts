@@ -85,6 +85,7 @@ import * as Identity from "./KinIdentity.ts";
 import * as Service from "./KinChatService.ts";
 import { withLinks } from "./messageLinks.ts";
 import * as VisualHosts from "./KinVisualHosts.ts";
+import { KIN_VISUAL_OPEN } from "@t3tools/shared/kinVisual";
 import * as Presence from "../reply/KinPresence.ts";
 import * as ChatWake from "../lead/ChatWake.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
@@ -2150,17 +2151,29 @@ describe("KinChatService", () => {
   );
 
   it.effect(
-    "lets only the owner choose where visuals load from, as bare hosts, and serves exactly that list",
+    "visuals load over https until the owner seals them; sealed, they serve exactly the owner's bare hosts",
     () =>
       Effect.gen(function* () {
         const { repo, person } = yield* seed();
         const hosts = yield* VisualHosts.KinVisualHosts;
         const orgId = person.orgId;
-        assert.deepStrictEqual(yield* hosts.list([person], { orgId }), { orgId, hosts: [] });
+        assert.deepStrictEqual(yield* hosts.list([person], { orgId }), {
+          orgId,
+          hosts: [],
+          sealed: false,
+        });
+        assert.strictEqual(yield* hosts.served(orgId), KIN_VISUAL_OPEN);
+        assert.deepStrictEqual(yield* hosts.seal([person], { orgId, sealed: true }), {
+          orgId,
+          hosts: [],
+          sealed: true,
+        });
+        // Sealing twice keeps one row.
+        yield* hosts.seal([person], { orgId, sealed: true });
         assert.deepStrictEqual(yield* hosts.served(orgId), []);
         assert.deepStrictEqual(
           yield* hosts.allow([person], { orgId, host: " https://Tiles.Example.com/v1/ " }),
-          { orgId, hosts: ["tiles.example.com"] },
+          { orgId, hosts: ["tiles.example.com"], sealed: true },
         );
         // Allowing a host twice keeps one row.
         yield* hosts.allow([person], { orgId, host: "tiles.example.com" });
@@ -2186,6 +2199,7 @@ describe("KinChatService", () => {
           hosts.list([teammate], { orgId }),
           hosts.allow([teammate], { orgId, host: "evil.example.com" }),
           hosts.remove([teammate], { orgId, host: "tiles.example.com" }),
+          hosts.seal([teammate], { orgId, sealed: false }),
         ])
           assert.include(yield* refused.pipe(Effect.flip), { reason: "not_allowed" });
         // Someone outside the org learns nothing, not even that it exists.
@@ -2200,12 +2214,18 @@ describe("KinChatService", () => {
           {
             orgId,
             hosts: ["fonts.example.com"],
+            sealed: true,
           },
         );
         // A row that is not a bare host never reaches a policy, however it got there.
         const sql = yield* SqlClient.SqlClient;
         yield* sql`INSERT INTO kin_visual_hosts (org_id, host, added_by, created_at)
           VALUES (${orgId}, ${"x.example.com; script-src *"}, ${person.personId}, 0)`;
+        assert.deepStrictEqual(yield* hosts.served(orgId), ["fonts.example.com"]);
+        // Unsealing opens visuals again and keeps the list for the next seal.
+        assert.strictEqual((yield* hosts.seal([person], { orgId, sealed: false })).sealed, false);
+        assert.strictEqual(yield* hosts.served(orgId), KIN_VISUAL_OPEN);
+        yield* hosts.seal([person], { orgId, sealed: true });
         assert.deepStrictEqual(yield* hosts.served(orgId), ["fonts.example.com"]);
       }).pipe(Effect.provide(Layer.provideMerge(VisualHosts.layer, layer))),
   );

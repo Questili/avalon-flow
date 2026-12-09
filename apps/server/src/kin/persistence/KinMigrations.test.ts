@@ -5941,7 +5941,7 @@ it.effect(
       ]);
 
       // Running K279 a second time changes nothing.
-      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id = 279`;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 279`;
       assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(279));
       assert.deepStrictEqual(
         yield* sql`SELECT chat_id, shared_from_seq FROM kin_chats ORDER BY chat_id`,
@@ -5953,4 +5953,17 @@ it.effect(
       );
       assert.deepStrictEqual(yield* runKinMigrations(), []);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("K280 adds the visual seal table, empty, so every company's visuals start open", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* runKinMigrations();
+    yield* sql`DROP TABLE kin_visual_seal`;
+    yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 280`;
+    assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(280));
+    assert.deepStrictEqual(yield* sql`SELECT * FROM kin_visual_seal`, []);
+    yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 280`;
+    assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(280));
+  }).pipe(Effect.provide(layer)),
 );

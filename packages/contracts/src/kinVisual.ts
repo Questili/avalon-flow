@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 
@@ -25,16 +26,23 @@ export const KinVisualHostsInput = Schema.Struct({ orgId: KinOrgId });
 export type KinVisualHostsInput = typeof KinVisualHostsInput.Type;
 export const KinVisualHostInput = Schema.Struct({ orgId: KinOrgId, host: KinVisualHost });
 export type KinVisualHostInput = typeof KinVisualHostInput.Type;
-/** The hosts a visual in this organization may load images, fonts, styles, media and data from. */
+export const KinVisualSealInput = Schema.Struct({ orgId: KinOrgId, sealed: Schema.Boolean });
+export type KinVisualSealInput = typeof KinVisualSealInput.Type;
+/**
+ * Where a visual in this organization may load images, fonts, styles, media and data from:
+ * anywhere over https, or, once `sealed`, only `hosts`.
+ */
 export const KinVisualHosts = Schema.Struct({
   orgId: KinOrgId,
   hosts: Schema.Array(KinVisualHost),
+  // A host from before the switch sealed every visual.
+  sealed: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
 });
 export type KinVisualHosts = typeof KinVisualHosts.Type;
 
 const KinVisualError = Schema.Union([KinChatError, EnvironmentAuthorizationError]);
 
-/** Owner only: a host on this list is somewhere a page can send what it holds. */
+/** Owner only: an open visual, or a host on this list, is somewhere a page can send what it holds. */
 export const KinVisualRpcs = [
   Rpc.make("kin.visuals.hosts.list", {
     payload: KinVisualHostsInput,
@@ -51,10 +59,16 @@ export const KinVisualRpcs = [
     success: KinVisualHosts,
     error: KinVisualError,
   }),
+  Rpc.make("kin.visuals.seal.set", {
+    payload: KinVisualSealInput,
+    success: KinVisualHosts,
+    error: KinVisualError,
+  }),
 ] as const;
 
 export const KIN_VISUAL_RPC_SCOPES = {
   "kin.visuals.hosts.list": AuthKinChatScope,
   "kin.visuals.hosts.allow": AuthKinChatScope,
   "kin.visuals.hosts.remove": AuthKinChatScope,
+  "kin.visuals.seal.set": AuthKinChatScope,
 } as const;

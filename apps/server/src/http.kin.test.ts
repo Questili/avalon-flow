@@ -9,6 +9,7 @@ import * as Layer from "effect/Layer";
 import { HttpClient, HttpClientRequest, HttpRouter } from "effect/http";
 import {
   KIN_VISUAL_LIBRARIES,
+  KIN_VISUAL_OPEN,
   KIN_VISUAL_OUTER_DOCUMENT,
   kinVisualContentSecurityPolicy,
 } from "@t3tools/shared/kinVisual";
@@ -61,6 +62,8 @@ describe("Kin chat file URLs", () => {
       const visualHtml = `<!doctype html><title>t</title><img src="kin-file:${kinFileId}"><img src="kin-file:kin-chat-elsewhere"><a href="kin-file:${documentId}">PDF</a><audio src="kin-file:${audioId}"></audio><script>fetch("https://evil.example.com")</script>`;
       yield* fs.writeFileString(`${config.attachmentsDir}/${visualId}.html`, visualHtml);
       const allowedHosts: Array<string> = [];
+      // Sealed for most of this test; the end opens it as a company that never sealed would be.
+      const seal = { on: true };
       const member = AuthSessionId.make("member-session");
       const outsider = AuthSessionId.make("outsider-session");
       // Sessions in force, and the people whose chat holds the file.
@@ -100,7 +103,9 @@ describe("Kin chat file URLs", () => {
                 ],
               }),
           }),
-          Layer.mock(KinVisualHosts)({ served: () => Effect.succeed(allowedHosts) }),
+          Layer.mock(KinVisualHosts)({
+            served: () => Effect.succeed(seal.on ? allowedHosts : KIN_VISUAL_OPEN),
+          }),
         ),
       );
       const layerRouteServices = Layer.mergeAll(
@@ -285,6 +290,13 @@ describe("Kin chat file URLs", () => {
       const widened = (yield* page("?frame=1", { "sec-fetch-dest": "iframe" })).policy ?? "";
       expect(widened).toBe(kinVisualContentSecurityPolicy("page", ["tiles.example.com"]));
       expect(widened).toContain("script-src 'unsafe-inline' 'unsafe-eval' 'self';");
+      // Open, the page and its own policy take any https source, and the outer frame is unchanged.
+      seal.on = false;
+      const opened = yield* page("?frame=1", { "sec-fetch-dest": "iframe" });
+      expect(opened.policy).toBe(kinVisualContentSecurityPolicy("page", KIN_VISUAL_OPEN));
+      expect(opened.body).toContain(',"https:")</script>');
+      expect((yield* page("")).policy).toBe(kinVisualContentSecurityPolicy("outer"));
+      seal.on = true;
       const mailUrl = yield* mint(mailId, member, "text/html");
       const mailed = yield* client.execute(HttpClientRequest.get(mailUrl));
       expect(mailed.status).toBe(200);

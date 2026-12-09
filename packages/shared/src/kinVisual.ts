@@ -175,13 +175,26 @@ export function resolveKinVisualFileReferences(
 const SANDBOX = "sandbox allow-scripts";
 
 /**
+ * What a page may load from outside besides Kin: any https address (the default), or, once the
+ * owner seals visuals, only the hosts they allowed.
+ */
+export const KIN_VISUAL_OPEN = "open";
+export type KinVisualOutside = ReadonlyArray<string> | typeof KIN_VISUAL_OPEN;
+
+const outsideSources = (outside: KinVisualOutside): ReadonlyArray<string> =>
+  outside === KIN_VISUAL_OPEN
+    ? ["https:"]
+    : outside.flatMap((host) => (kinVisualHost(host) === host ? [`https://${host}`] : []));
+
+/**
  * Two documents share one URL. The outer one holds no agent content and frames the page, so the
  * page's own navigation is checked against the outer `frame-src`: a page cannot send itself to
- * another host. 'self' is this Kin server. `hosts` are the ones the owner allowed, over https.
+ * another host. 'self' is this Kin server. Only the outside sources differ between open and
+ * sealed: scripts, frames, workers, forms and the sandbox are the same either way.
  */
 export function kinVisualContentSecurityPolicy(
   part: "outer" | "page",
-  hosts: ReadonlyArray<string> = [],
+  outside: KinVisualOutside = [],
 ): string {
   if (part === "outer") {
     return [
@@ -195,9 +208,7 @@ export function kinVisualContentSecurityPolicy(
       SANDBOX,
     ].join("; ");
   }
-  const allowed = hosts.flatMap((host) =>
-    kinVisualHost(host) === host ? [`https://${host}`] : [],
-  );
+  const allowed = outsideSources(outside);
   const sources = (...fixed: ReadonlyArray<string>) => [...fixed, ...allowed].join(" ");
   return [
     "default-src 'none'",
@@ -485,7 +496,7 @@ function revive(f){var l=call(queryAll,f,["script"]),i,old,n,m,j,a;for(i=call(li
 function place(doc,s){var t=call(mkEl,D,["template"]),f,cur=doc===D?call(gCurrent,D):null,at,parent,end;call(IH.set,t,[trusted(scrub(s,false))]);f=revive(clean(call(gContent,t)));end=call(gLastChild,f);
 if(cur&&call(gConnected,cur)){at=call(markGet,marks,[cur]);if(!at||!call(gParent,at))at=cur;parent=call(gParent,at);if(parent){call(ins,parent,[f,call(gNext,at)]);if(end)call(markSet,marks,[cur,end]);return;}}
 parent=call(gBody,doc)||call(gRoot,doc);if(parent)call(ins,parent,[f,null]);}
-function policy(extra){var self=proto+"//"+host,files=self+${JSON.stringify(KIN_VISUAL_FILE_ROUTE)}+"/",more=call(test,/^(?:https:\\/\\/[a-z0-9.-]+ ?)*$/,[extra])?" "+extra:"";
+function policy(extra){var self=proto+"//"+host,files=self+${JSON.stringify(KIN_VISUAL_FILE_ROUTE)}+"/",more=call(test,/^(?:https:(?:\\/\\/[a-z0-9.-]+)? ?)*$/,[extra])?" "+extra:"";
 return "script-src 'unsafe-inline' 'unsafe-eval' "+self+${JSON.stringify(KIN_VISUAL_LIBRARY_ROUTE)}+"/; img-src data: blob: "+files+more+"; font-src data: "+files+more+"; media-src data: blob: "+files+more;}
 var own=true;
 [DcP,W.HTMLDocument&&HTMLDocument.prototype].forEach(function(p){["write","writeln"].forEach(function(n){wrap(p,n,function(f){return function(){var a=[],i,m;for(i=0;i<arguments.length;i++)a[a.length]=S(arguments[i]);
@@ -526,11 +537,11 @@ const THEME_SHEET = '<style id="t3-theme">';
  * T3's theme bootstrap, then Kin's tokens and helper, ahead of anything the agent wrote. The
  * agent's markup reaches the parser only through the prelude's `document.write`, which takes out
  * what must not exist with the browser's own parser, so no string reading of ours can disagree.
- * `hosts` are the ones the response's policy allows; the page's own policy repeats them.
+ * `outside` is what the response's policy allows; the page's own policy repeats it.
  */
 export function kinVisualPageDocument(
   html: string,
-  hosts: ReadonlyArray<string> = [],
+  outside: KinVisualOutside = [],
   look: KinVisualLook = {},
 ): string {
   const page = injectHtmlRenderBootstrap(withLogo(html, look.brand));
@@ -546,9 +557,7 @@ export function kinVisualPageDocument(
   const doctype = LEADING_DOCTYPE.exec(themed);
   const at = doctype === null ? 0 : doctype[0].length;
   const markup = JSON.stringify(themed.slice(at)).replace(/</g, "\\u003c");
-  const allowed = hosts.flatMap((host) =>
-    kinVisualHost(host) === host ? [`https://${host}`] : [],
-  );
+  const allowed = outsideSources(outside);
   return `${themed.slice(0, at)}<script>${KIN_VISUAL_PRELUDE}</script><script>document.write(${markup},${JSON.stringify(allowed.join(" "))})</script>`;
 }
 

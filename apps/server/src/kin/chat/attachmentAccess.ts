@@ -5,7 +5,7 @@ import {
   type AuthSessionId,
 } from "@t3tools/contracts";
 import type { KinOrgId } from "@t3tools/contracts";
-import type { KinVisualBrand } from "@t3tools/shared/kinVisual";
+import type { KinVisualBrand, KinVisualOutside } from "@t3tools/shared/kinVisual";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -120,8 +120,8 @@ export const authorizeAttachmentServe = Effect.fn("Kin.authorizeAttachmentServe"
 });
 
 export interface KinVisualSources {
-  /** Outside hosts the org's owner allowed; the served policy lists exactly these. */
-  readonly hosts: ReadonlyArray<string>;
+  /** Any https address, or, once the owner sealed visuals, exactly the hosts they allowed. */
+  readonly hosts: KinVisualOutside;
   /** The chat's other files, which the page may show by id. */
   readonly files: ReadonlyArray<{
     readonly attachmentId: string;

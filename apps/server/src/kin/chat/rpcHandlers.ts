@@ -230,6 +230,7 @@ export const makeKinChatHandlers = Effect.fn("makeKinChatHandlers")(function* (
       visualHosts((hosts, people) => hosts.allow(people, input)),
     "kin.visuals.hosts.remove": (input) =>
       visualHosts((hosts, people) => hosts.remove(people, input)),
+    "kin.visuals.seal.set": (input) => visualHosts((hosts, people) => hosts.seal(people, input)),
     "kin.orgs.list": () =>
       services.pipe(
         Effect.flatMap(({ identity, chat }) =>

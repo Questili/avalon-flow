@@ -736,6 +736,7 @@ describe("KinRefreshHub", () => {
       kin_team_agents: ["lead/KinLeadProvision.ts"],
       kin_trigger_settings: ["triggers/routines.ts"],
       kin_visual_hosts: ["chat/KinVisualHosts.ts"],
+      kin_visual_seal: ["chat/KinVisualHosts.ts"],
       kin_money_budgets: ["work/budgets.ts"],
       kin_bill_reads: ["work/bills.ts"],
       kin_github_watch: ["github/GitHubWatch.ts"],

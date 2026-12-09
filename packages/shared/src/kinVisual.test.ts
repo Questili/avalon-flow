@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  KIN_VISUAL_OPEN,
   KIN_VISUAL_OUTER_DOCUMENT,
   KIN_VISUAL_PAGE_GUIDE,
   kinVisualContentSecurityPolicy,
@@ -34,6 +35,27 @@ describe("kinVisualContentSecurityPolicy", () => {
     expect(allowed).toContain("script-src 'unsafe-inline' 'unsafe-eval' 'self';");
     expect(allowed).toContain("frame-src 'none'");
     expect(allowed).not.toMatch(/evil|\*|x\.example/);
+  });
+
+  it("opens only the outside sources: https for styles, pictures, fonts, media and data, nothing else", () => {
+    const directives = (policy: string) =>
+      new Map(policy.split("; ").map((part) => [part.split(" ", 1)[0], part] as const));
+    const sealed = directives(kinVisualContentSecurityPolicy("page"));
+    const open = directives(kinVisualContentSecurityPolicy("page", KIN_VISUAL_OPEN));
+    const changed = [...open].filter(([name, value]) => sealed.get(name) !== value);
+    expect(Object.fromEntries(changed)).toEqual({
+      "style-src": "style-src 'unsafe-inline' https:",
+      "img-src": "img-src data: blob: 'self' https:",
+      "font-src": "font-src data: 'self' https:",
+      "media-src": "media-src data: blob: 'self' https:",
+      "connect-src": "connect-src https:",
+    });
+    expect([...open.keys()]).toEqual([...sealed.keys()]);
+    expect(open.get("script-src")).toBe("script-src 'unsafe-inline' 'unsafe-eval' 'self'");
+    expect(open.get("sandbox")).toBe("sandbox allow-scripts");
+    expect(kinVisualContentSecurityPolicy("outer", KIN_VISUAL_OPEN)).toBe(
+      kinVisualContentSecurityPolicy("outer"),
+    );
   });
 });
 
@@ -106,6 +128,7 @@ describe("kinVisualPageDocument", () => {
       writeCall(kinVisualPageDocument("<p>x</p>", ["tiles.example.com", "x.com; script-src *"]))[1],
     ).toBe("https://tiles.example.com");
     expect(writeCall(kinVisualPageDocument("<p>x</p>"))[1]).toBe("");
+    expect(writeCall(kinVisualPageDocument("<p>x</p>", KIN_VISUAL_OPEN))[1]).toBe("https:");
   });
 
   it("gives the page the brand's colours, font and logo, each falling back to the theme", () => {

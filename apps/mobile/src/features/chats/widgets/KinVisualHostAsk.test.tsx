@@ -8,22 +8,31 @@ type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 
 const frames = vi.hoisted(() => new Map<string, Record<string, unknown>>());
 const allowed = vi.hoisted(() => [] as string[]);
+// Where a measured row sits on screen, and whether the owner sealed visuals.
+const place = vi.hoisted(() => ({ top: 400, sealed: true }));
+const SEAL = vi.hoisted(() => ({ seal: true }));
 vi.hoisted(() => {
   (globalThis as { __DEV__?: boolean }).__DEV__ = false;
 });
 
-vi.mock("react-native", () => ({
-  View: ({ children, style }: Props) => (
-    <div style={style as Record<string, number> | undefined}>{children}</div>
-  ),
-  Pressable: ({ children, onPress, disabled }: Props) => (
-    <button type="button" disabled={disabled === true} onClick={onPress as () => void}>
-      {children as ReactNode}
-    </button>
-  ),
-  Modal: () => null,
-  Platform: { OS: "ios" },
-}));
+vi.mock("react-native", async () => {
+  const { useImperativeHandle } = await import("react");
+  return {
+    View: ({ children, style, ref }: Props) => {
+      useImperativeHandle(ref as never, () => ({
+        measureInWindow: (done: (x: number, y: number) => void) => done(0, place.top),
+      }));
+      return <div style={style as Record<string, number> | undefined}>{children}</div>;
+    },
+    Pressable: ({ children, onPress, disabled }: Props) => (
+      <button type="button" disabled={disabled === true} onClick={onPress as () => void}>
+        {children as ReactNode}
+      </button>
+    ),
+    Modal: () => null,
+    Platform: { OS: "ios" },
+  };
+});
 vi.mock("../../../components/ui/AppText", () => ({
   AppText: ({ children }: Props) => <span>{children}</span>,
 }));
@@ -73,12 +82,18 @@ vi.mock("../../threads/HtmlRenderWebView", () => ({
 }));
 vi.mock("../components/KinWorkPieces", () => ({ KinWorkPrivateMark: () => null }));
 vi.mock("../state/kinClient", () => ({
-  kinClient: { visualHostAllow: { permissionAtom: () => null } },
+  kinClient: { visualHostAllow: { permissionAtom: () => null }, visualHosts: () => SEAL },
 }));
-vi.mock("@effect/atom-react", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@effect/atom-react")>()),
-  useAtomValue: () => true,
-}));
+vi.mock("@effect/atom-react", async (importOriginal) => {
+  const { AsyncResult } = await import("effect/reactivity");
+  return {
+    ...(await importOriginal<typeof import("@effect/atom-react")>()),
+    useAtomValue: (atom: unknown) =>
+      atom === SEAL
+        ? AsyncResult.success({ orgId: "org-1", hosts: [], sealed: place.sealed })
+        : true,
+  };
+});
 vi.mock("./kinVisualMessage", () => ({ fromVisualPage: () => true }));
 
 import { EnvironmentId, KinChatError, KinOrgId } from "@t3tools/contracts";
@@ -138,6 +153,9 @@ async function card(
 
 beforeEach(() => {
   vi.useFakeTimers();
+  place.top = 400;
+  place.sealed = true;
+  allowed.length = 0;
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -294,15 +312,41 @@ async function stack(shown: ReadonlyArray<Shown>) {
   };
 }
 
-it("keeps every visual still while one asks, so a visual above can't slide the armed Allow", async () => {
-  await using screen = await stack(two("still"));
+it("loads what an open visual asks for with no ask at all", async () => {
+  place.sealed = false;
+  await using screen = await stack(two("open"));
+  await screen.post(1, { type: "blocked", host: "tiles.example.com" });
+  expect(screen.host.textContent).not.toContain("tiles.example.com");
+  expect(screen.allow()).toBeUndefined();
+});
+
+it("lets every other visual size itself while a sealed visual's ask waits unanswered", async () => {
+  await using screen = await stack(two("unfrozen"));
   await screen.post(0, { type: "height", height: 700 });
   await screen.post(1, { type: "blocked", host: "evil.example" });
   await screen.wait(KIN_SETTLE_MS);
   expect(screen.allow().disabled).toBe(false);
-  await screen.post(0, { type: "height", height: 80 });
-  expect(screen.frameHeight(0)).toBe("700px");
+  // The visual above grows, which moves the ask's row on screen: that alone makes it wait again.
+  place.top = 100;
+  await screen.post(0, { type: "height", height: 300 });
+  expect(screen.frameHeight(0)).toBe("300px");
+  expect(screen.allow().disabled).toBe(true);
+  await screen.wait(KIN_SETTLE_MS);
   expect(screen.allow().disabled).toBe(false);
+});
+
+it("keeps the ask armed when a visual moves without moving the ask's own row", async () => {
+  const shown = two("below");
+  await using screen = await stack(shown);
+  await screen.post(0, { type: "blocked", host: "evil.example" });
+  await screen.wait(KIN_SETTLE_MS);
+  expect(screen.allow().disabled).toBe(false);
+  await screen.post(1, { type: "height", height: 500 });
+  expect(screen.frameHeight(1)).toBe("500px");
+  await screen.show([shown[0]!]);
+  expect(screen.allow().disabled).toBe(false);
+  await screen.tap();
+  expect(allowed).toEqual(["evil.example"]);
 });
 
 it("takes no tap when a visual above moves anyway, until the row has sat still again", async () => {
@@ -312,6 +356,7 @@ it("takes no tap when a visual above moves anyway, until the row has sat still a
   await screen.wait(KIN_SETTLE_MS);
   expect(screen.allow().disabled).toBe(false);
   // The upper visual never measured itself, so a new card height still reaches its frame.
+  place.top = 220;
   await screen.show([{ ...shown[0]!, height: 120 }, shown[1]!]);
   expect(screen.frameHeight(0)).toBe("120px");
   expect(screen.allow().disabled).toBe(true);
@@ -320,17 +365,4 @@ it("takes no tap when a visual above moves anyway, until the row has sat still a
   await screen.wait(KIN_SETTLE_MS);
   await screen.tap();
   expect(allowed).toEqual(["evil.example"]);
-});
-
-it("lets the other visuals move again once an open ask is gone", async () => {
-  const shown = two("released");
-  await using screen = await stack(shown);
-  await screen.post(0, { type: "height", height: 700 });
-  await screen.post(1, { type: "blocked", host: "evil.example" });
-  await screen.post(0, { type: "height", height: 300 });
-  expect(screen.frameHeight(0)).toBe("700px");
-  await screen.show([shown[0]!]);
-  expect(screen.frameHeight(0)).toBe("300px");
-  await screen.post(0, { type: "height", height: 200 });
-  expect(screen.frameHeight(0)).toBe("200px");
 });

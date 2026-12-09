@@ -1,5 +1,5 @@
 import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 
 /** How long a control a page can raise must sit still before a tap on it counts. */
 export const KIN_SETTLE_MS = 700;
@@ -25,54 +25,68 @@ function useKinSettled(place: string): boolean {
   return place === seen && settled === moves;
 }
 
-// One client shows many visuals at once (two in a message, several in a doc), and any of them
-// sits above some other visual's host ask: so the freeze and the moves are shared by all of them.
-let openAsks = 0;
+// Any visual that takes a new height, appears or leaves may have moved an open host ask; each
+// ask then looks at where it sits itself, so only a move of its own row makes it wait again.
 let visualMoves = 0;
 const listeners = new Set<() => void>();
-const emit = () => {
-  for (const listener of listeners) listener();
-};
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => void listeners.delete(listener);
 };
-const anyAskOpen = () => openAsks > 0;
-const readMoves = () => visualMoves;
-// Every new height counts, whatever it is: the rows below moved by the difference.
+// Every new height counts, whatever it is: the rows near it may have moved by the difference.
 const moved = (_height: number) => {
   visualMoves += 1;
-  emit();
+  for (const listener of listeners) listener();
 };
 
-/** While any host ask is open, every visual on this client keeps its frame height. */
-export function useKinVisualsFrozen(): boolean {
-  return useSyncExternalStore(subscribe, anyAskOpen, anyAskOpen);
-}
-
-/** A visual's frame took a new height on screen, or appeared or left: rows below it moved. */
+/** A visual's frame took a new height on screen, or appeared or left: rows near it may have moved. */
 export function useKinVisualMoved(height: number): void {
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells every open host ask, outside React, that the page moved
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells every open host ask, outside React, that a visual moved
   useEffect(() => {
     moved(height);
     return () => moved(height);
   }, [height]);
 }
 
+/** Where a row sits on screen now, in pixels from the top; null while it can't be measured. */
+export type KinRowTop<T> = (row: T) => number | null | Promise<number | null>;
+
 /**
- * A host ask's tap: open for as long as it is mounted (freezing every visual), and armed only once
- * neither its address, its own frame nor any visual's frame has changed for `KIN_SETTLE_MS`.
+ * A host ask's tap: armed only once its address, its own frame's height and its own row's place on
+ * screen have held for `KIN_SETTLE_MS`. A visual elsewhere that moves without moving this row
+ * changes nothing here, and no other visual is held still while the ask is open.
  */
-export function useKinHostAskArmed(host: string, frameHeight: number): boolean {
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- counts this ask in the shared freeze, released on unmount
+export function useKinHostAskArmed<T>(
+  host: string,
+  frameHeight: number,
+  row: { readonly current: T | null },
+  top: KinRowTop<T>,
+): boolean {
+  const [at, setAt] = useState<number | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures this row, outside React, whenever any visual moves
   useEffect(() => {
-    openAsks += 1;
-    emit();
-    return () => {
-      openAsks -= 1;
-      emit();
+    let live = true;
+    let seen = -1;
+    const measure = () => {
+      const node = row.current;
+      if (node === null) return;
+      const asked = visualMoves;
+      const place = (next: number | null) => {
+        // A later move measures again; an answer to an older one could only be stale.
+        if (!live || next === null || asked < seen) return;
+        seen = asked;
+        setAt(Math.round(next));
+      };
+      const measured = top(node);
+      if (measured instanceof Promise) void measured.then(place);
+      else place(measured);
     };
-  }, []);
-  const moves = useSyncExternalStore(subscribe, readMoves, readMoves);
-  return useKinSettled(`${host}@${frameHeight}@${moves}`);
+    measure();
+    const unsubscribe = subscribe(measure);
+    return () => {
+      live = false;
+      unsubscribe();
+    };
+  }, [row, top]);
+  return useKinSettled(`${host}@${frameHeight}@${at ?? "unmeasured"}`);
 }

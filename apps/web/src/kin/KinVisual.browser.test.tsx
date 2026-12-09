@@ -5,7 +5,7 @@ import { KIN_SETTLE_MS } from "@t3tools/client-runtime/kin/react/kinSettled";
 import { EnvironmentId, KinOrgId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 
-const host = vi.hoisted(() => ({ allowed: [] as string[] }));
+const host = vi.hoisted(() => ({ allowed: [] as string[], sealed: true }));
 
 vi.mock("../assets/longLivedAssetUrls", () => ({
   useLongLivedAssetUrl: () => ({ _tag: "Success", url: "about:blank" }),
@@ -27,11 +27,17 @@ vi.mock("../state/use-atom-command", async () => {
 vi.mock("./kinClient", async (importOriginal) => {
   const real = await importOriginal<typeof import("./kinClient")>();
   const { Atom } = await import("effect/reactivity");
+  const { AsyncResult } = await import("effect/reactivity");
   const owner = Atom.make(true);
+  const seal = (sealed: boolean) =>
+    Atom.make(AsyncResult.success({ orgId: "org-1", hosts: [], sealed }));
+  const sealed = seal(true);
+  const open = seal(false);
   return {
     ...real,
     kinClient: {
       ...real.kinClient,
+      visualHosts: () => (host.sealed ? sealed : open),
       visualHostAllow: { ...real.kinClient.visualHostAllow, permissionAtom: () => owner },
     },
   };
@@ -63,7 +69,8 @@ function visuals(shown: ReadonlyArray<Shown>) {
   );
 }
 
-async function visual(shown: ReadonlyArray<Shown> = ONE) {
+async function visual(shown: ReadonlyArray<Shown> = ONE, sealed = true) {
+  host.sealed = sealed;
   const screen = await render(visuals(shown));
   await expect.poll(() => screen.container.querySelectorAll("iframe").length).toBe(shown.length);
   host.allowed = [];
@@ -101,17 +108,44 @@ const two = (test: string): ReadonlyArray<Shown> => [
   { attachmentId: `${test}-lower`, height: 80 },
 ];
 
-it("keeps every visual still while one asks, so a visual above can't slide the armed Allow", async () => {
-  const view = await visual(two("still"));
+it("loads what an open visual asks for with no ask at all: nothing to allow, nothing to tap", async () => {
+  const view = await visual(ONE, false);
+  await using _screen = view.screen;
+  await view.post({ type: "blocked", host: "tiles.example.com" });
+  expect(view.screen.container.textContent).not.toContain("tiles.example.com");
+  expect(view.allow()).toBeUndefined();
+});
+
+it("lets every other visual size itself while a sealed visual's ask waits unanswered", async () => {
+  const view = await visual(two("unfrozen"));
   await using _screen = view.screen;
   using _timers = view.timers();
   await view.post({ type: "height", height: 700 }, 0);
   await view.post({ type: "blocked", host: "evil.example" }, 1);
   await view.wait(KIN_SETTLE_MS);
   expect(view.allow().disabled).toBe(false);
-  await view.post({ type: "height", height: 80 }, 0);
-  expect(view.frameHeight(0)).toBe("700px");
+  await view.post({ type: "height", height: 300 }, 0);
+  expect(view.frameHeight(0)).toBe("300px");
+  // That visual sits above the ask and moved it, so the ask waits again before a tap counts.
+  expect(view.allow().disabled).toBe(true);
+  await view.wait(KIN_SETTLE_MS);
   expect(view.allow().disabled).toBe(false);
+});
+
+it("keeps the ask armed when a visual below it moves, since its own row did not", async () => {
+  const shown = two("below");
+  const view = await visual(shown);
+  await using _screen = view.screen;
+  using _timers = view.timers();
+  await view.post({ type: "blocked", host: "evil.example" }, 0);
+  await view.wait(KIN_SETTLE_MS);
+  expect(view.allow().disabled).toBe(false);
+  await view.post({ type: "height", height: 500 }, 1);
+  expect(view.frameHeight(1)).toBe("500px");
+  await view.show([shown[0]!]);
+  expect(view.allow().disabled).toBe(false);
+  await view.tap();
+  expect(host.allowed).toEqual(["evil.example"]);
 });
 
 it("takes no tap when a visual above moves anyway, until the row has sat still again", async () => {
@@ -131,21 +165,6 @@ it("takes no tap when a visual above moves anyway, until the row has sat still a
   await view.wait(KIN_SETTLE_MS);
   await view.tap();
   expect(host.allowed).toEqual(["evil.example"]);
-});
-
-it("lets the other visuals move again once an open ask is gone", async () => {
-  const shown = two("released");
-  const view = await visual(shown);
-  await using _screen = view.screen;
-  using _timers = view.timers();
-  await view.post({ type: "height", height: 700 }, 0);
-  await view.post({ type: "blocked", host: "evil.example" }, 1);
-  await view.post({ type: "height", height: 300 }, 0);
-  expect(view.frameHeight(0)).toBe("700px");
-  await view.show([shown[0]!]);
-  expect(view.frameHeight(0)).toBe("300px");
-  await view.post({ type: "height", height: 200 }, 0);
-  expect(view.frameHeight(0)).toBe("200px");
 });
 
 it("takes no tap on Allow in the first moment after the page raises the ask", async () => {

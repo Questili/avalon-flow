@@ -5,10 +5,14 @@ import { KIN_RETRY, kinFailure, type KinFailure } from "@t3tools/client-runtime/
 import {
   useKinHostAskArmed,
   useKinVisualMoved,
-  useKinVisualsFrozen,
 } from "@t3tools/client-runtime/kin/react/kinSettled";
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, KinOrgId, KinVisualCardState } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  KinOrgId,
+  KinVisualCardState,
+  KinVisualHosts,
+} from "@t3tools/contracts";
 import {
   htmlRenderFileName,
   htmlRenderFrameHeight,
@@ -21,7 +25,8 @@ import {
   readKinVisualMessage,
 } from "@t3tools/shared/kinVisual";
 import { kinVisualSaveBytes } from "@t3tools/shared/kinVisualSvg";
-import { AsyncResult } from "effect/reactivity";
+import * as Option from "effect/Option";
+import { Atom, AsyncResult } from "effect/reactivity";
 import { Maximize2Icon, XIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
@@ -230,10 +235,15 @@ function KinVisualHostName(props: { readonly host: string }) {
   );
 }
 
+const rowTop = (row: HTMLDivElement) => row.getBoundingClientRect().top;
+// What a teammate's visual reads for the seal: never asked, since only the owner level can allow.
+const NOT_ASKED = Atom.make(AsyncResult.initial<KinVisualHosts>());
+
 /**
- * Owner only: the host a page asks to load from, and the one tap that allows it. The page can
- * raise this by itself, so it reads as the page's request and the warning sits before the tap.
- * The page also sizes the frame above it, so the tap counts only once the row has sat still.
+ * Owner only, and only once visuals are sealed: the host a page asks to load from, and the one
+ * tap that allows it. The page can raise this by itself, so it reads as the page's request and
+ * the warning sits before the tap. The page also sizes the frame above it, so the tap counts only
+ * once the row has sat still.
  */
 function KinVisualBlockedHost(props: {
   readonly host: string;
@@ -247,7 +257,8 @@ function KinVisualBlockedHost(props: {
   const allow = useAtomCommand(kinClient.visualHostAllow, { reportFailure: false });
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<KinFailure | null>(null);
-  const settled = useKinHostAskArmed(props.host, props.frameHeight);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const settled = useKinHostAskArmed(props.host, props.frameHeight, rowRef, rowTop);
   const run = async () => {
     if (!settled || saving) return;
     setSaving(true);
@@ -261,7 +272,7 @@ function KinVisualBlockedHost(props: {
     else setProblem(kinFailure(squashAtomCommandFailure(result), KIN_VISUAL_HOSTS.allowFailed));
   };
   return (
-    <div className="flex flex-col gap-1.5 text-xs text-muted-foreground">
+    <div ref={rowRef} className="flex flex-col gap-1.5 text-xs text-muted-foreground">
       <p className="min-w-0">
         {KIN_CARD_COPY.asksToLoadFrom} <KinVisualHostName host={props.host} />.
       </p>
@@ -327,9 +338,19 @@ export function KinVisual(props: {
   const [blocked, setBlocked] = useState<string | null>(null);
   const [declined, setDeclined] = useState(false);
   const canAllow = useAtomValue(kinClient.visualHostAllow.permissionAtom(props.environmentId));
-  const asking = canAllow && blocked !== null;
-  // While any visual's host ask is open, no visual moves: one above could slide that ask's tap.
-  const frozen = useKinVisualsFrozen() || asking;
+  // Open visuals load what they ask for, so only a sealed one has anything to ask.
+  const seal = useAtomValue(
+    canAllow
+      ? kinClient.visualHosts({
+          environmentId: props.environmentId,
+          input: { orgId: props.orgId },
+        })
+      : NOT_ASKED,
+  );
+  const sealed = Option.getOrNull(AsyncResult.value(seal))?.sealed === true;
+  const asking = canAllow && sealed && blocked !== null;
+  // While its own ask is open, this frame keeps its height: its page could slide the tap.
+  const frozen = asking;
   const [wasFrozen, setWasFrozen] = useState(frozen);
   if (frozen !== wasFrozen) {
     setWasFrozen(frozen);
@@ -415,7 +436,7 @@ export function KinVisual(props: {
           </p>
         )}
       </div>
-      {canAllow && blocked !== null ? (
+      {asking && blocked !== null ? (
         <KinVisualBlockedHost
           key={blocked}
           host={blocked}

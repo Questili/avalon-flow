@@ -4,8 +4,14 @@ import {
   type KinVisualHostInput,
   type KinVisualHosts as Hosts,
   type KinVisualHostsInput,
+  type KinVisualSealInput,
 } from "@t3tools/contracts";
-import { KIN_VISUAL_MAX_HOSTS, kinVisualHost } from "@t3tools/shared/kinVisual";
+import {
+  KIN_VISUAL_MAX_HOSTS,
+  KIN_VISUAL_OPEN,
+  type KinVisualOutside,
+  kinVisualHost,
+} from "@t3tools/shared/kinVisual";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -41,9 +47,9 @@ const mapError = (cause: unknown): HostsError =>
   isChatError(cause) ? cause : toPersistenceSqlError("KinVisualHosts")(cause);
 
 /**
- * Where an org's visuals may load images, fonts, styles, media and data from besides Kin itself.
- * Empty until the owner adds a host. Only a person who owns the org reads or changes it: no
- * agent, tool or teammate has a path here.
+ * Where an org's visuals may load images, fonts, styles, media and data from besides Kin itself:
+ * any https address, until the owner seals them to the hosts on this list. Only a person who owns
+ * the org reads or changes it: no agent, tool or teammate has a path here.
  */
 export class KinVisualHosts extends Context.Service<
   KinVisualHosts,
@@ -60,8 +66,12 @@ export class KinVisualHosts extends Context.Service<
       people: ReadonlyArray<PersonIdentity>,
       input: KinVisualHostInput,
     ) => Effect.Effect<Hosts, HostsError>;
+    readonly seal: (
+      people: ReadonlyArray<PersonIdentity>,
+      input: KinVisualSealInput,
+    ) => Effect.Effect<Hosts, HostsError>;
     /** For the route that serves a visual: the policy it sends is built from this. */
-    readonly served: (orgId: KinOrgId) => Effect.Effect<ReadonlyArray<string>, PersistenceSqlError>;
+    readonly served: (orgId: KinOrgId) => Effect.Effect<KinVisualOutside, PersistenceSqlError>;
   }
 >()("t3/kin/chat/KinVisualHosts") {}
 
@@ -88,8 +98,14 @@ const make = Effect.gen(function* () {
     // Stored rows are checked again: a row that is not a bare host never reaches a policy.
     return rows.flatMap((row) => (kinVisualHost(row.host) === row.host ? [row.host] : []));
   });
+  const sealed = Effect.fn("KinVisualHosts.sealed")(function* (orgId: KinOrgId) {
+    const rows = yield* sql`SELECT 1 FROM kin_visual_seal WHERE org_id = ${orgId}`;
+    return rows.length > 0;
+  });
   const view = (orgId: KinOrgId) =>
-    read(orgId).pipe(Effect.map((hosts): Hosts => ({ orgId, hosts })));
+    Effect.all({ hosts: read(orgId), sealed: sealed(orgId) }).pipe(
+      Effect.map((found): Hosts => ({ orgId, ...found })),
+    );
 
   return KinVisualHosts.of({
     list: Effect.fn("KinVisualHosts.list")(function* (people, input) {
@@ -121,8 +137,27 @@ const make = Effect.gen(function* () {
       yield* refresh.touch(input.orgId, "visualHosts");
       return yield* view(input.orgId);
     }, Effect.mapError(mapError)),
+    seal: Effect.fn("KinVisualHosts.seal")(
+      function* (people, input) {
+        const person = yield* owner(people, input.orgId);
+        if (input.sealed) {
+          const at = (yield* DateTime.now).epochMilliseconds;
+          yield* sql`INSERT INTO kin_visual_seal (org_id, sealed_by, sealed_at)
+            VALUES (${input.orgId}, ${person.personId}, ${at})
+            ON CONFLICT DO NOTHING`;
+        } else {
+          yield* sql`DELETE FROM kin_visual_seal WHERE org_id = ${input.orgId}`;
+        }
+        yield* refresh.touch(input.orgId, "visualHosts");
+        return yield* view(input.orgId);
+      },
+      sql.withTransaction,
+      Effect.mapError(mapError),
+    ),
     served: Effect.fn("KinVisualHosts.served")(
-      (orgId) => read(orgId),
+      function* (orgId) {
+        return (yield* sealed(orgId)) ? yield* read(orgId) : KIN_VISUAL_OPEN;
+      },
       Effect.mapError(toPersistenceSqlError("KinVisualHosts.served")),
     ),
   });

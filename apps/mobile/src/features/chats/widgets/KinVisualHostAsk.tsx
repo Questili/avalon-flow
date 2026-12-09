@@ -3,15 +3,18 @@ import { KIN_RETRY, kinFailure, type KinFailure } from "@t3tools/client-runtime/
 import { useKinHostAskArmed } from "@t3tools/client-runtime/kin/react/kinSettled";
 import { kinVisualHostUnicode } from "@t3tools/shared/kinVisual";
 import { T, useGT, Var } from "gt-react-native";
-import { useState } from "react";
+import { type ComponentRef, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import { MOBILE_MONO_FONT_FAMILIES } from "../../../lib/fontFamilies";
 import { kinAllowTap } from "./kinRefusal";
 
+const rowTop = (row: ComponentRef<typeof View>) =>
+  new Promise<number | null>((resolve) => row.measureInWindow((_x, top) => resolve(top)));
+
 /**
- * A visual's request to load from another host. The warning sits above the one tap that allows it,
+ * A sealed visual's request to load from another host. The warning sits above the one tap that allows it,
  * so it is read before anything is allowed; a refusal hides the tap. The visual can raise this and
  * size its frame above it, so the tap counts only once the row has sat still where it is.
  */
@@ -31,7 +34,8 @@ export function KinVisualHostAsk(props: {
   const unicode = kinVisualHostUnicode(host);
   const shownAs = unicode === null ? "" : gt`(shown as “${{ unicode }}”)`;
   const tap = kinAllowTap(problem);
-  const settled = useKinHostAskArmed(host, props.frameHeight);
+  const rowRef = useRef<ComponentRef<typeof View>>(null);
+  const settled = useKinHostAskArmed(host, props.frameHeight, rowRef, rowTop);
 
   const allowHost = async () => {
     if (!settled || allowing) return;
@@ -47,7 +51,7 @@ export function KinVisualHostAsk(props: {
   };
 
   return (
-    <View className="gap-1">
+    <View ref={rowRef} className="gap-1">
       <Text textRole="caption" className="text-foreground-muted">
         {/* The host keeps a code face, so a look-alike address stands out. */}
         <T>
