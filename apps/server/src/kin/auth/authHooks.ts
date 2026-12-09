@@ -1,4 +1,4 @@
-import type { AuthEnvironmentScope, AuthSessionId, AuthSessionMethod } from "@t3tools/contracts";
+import type { AuthEnvironmentScope, AuthSessionId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -23,7 +23,7 @@ export const authHooks = Effect.gen(function* () {
       S extends {
         readonly sessionId: AuthSessionId;
         readonly subject: string;
-        readonly method: AuthSessionMethod;
+        readonly method: string;
         readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
         readonly expiresAt?: DateTime.DateTime;
       },

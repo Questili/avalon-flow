@@ -1,13 +1,7 @@
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import {
-  Cookies,
-  Headers,
-  HttpEffect,
-  HttpServerResponse,
-  type HttpServerRequest,
-} from "effect/http";
+import { Cookies, Headers, HttpEffect, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { requestUrl } from "../../requestUrl.ts";
 
 /** WebKit can send a SameSite=Lax cookie on a cross-site sandboxed frame's requests. */
@@ -56,7 +50,7 @@ export const appendRefreshedBrowserCookie = (
             pragma: "no-cache",
           }),
         ),
-      ),
+      ).pipe(Effect.provideService(HttpServerRequest.HttpServerRequest, request)),
     ),
     Effect.ignore,
   );
