@@ -9,6 +9,7 @@ import {
   KinOrgId,
   KinPersonId,
   KinSpaceId,
+  type MemoryItemHead,
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -21,11 +22,12 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { ServerConfig } from "../../config.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
-import { recordAudience, turnAudience } from "../lead/Audience.ts";
+import { chatAsker, recordAudience, turnAudience } from "../lead/Audience.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import { SPACE_ASKER_REFUSAL, sharedToolAllowed, toolRefusal } from "../lead/SharedTools.ts";
+import { Memory, MemoryNotFound } from "../memory/Memory.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Deals from "../work/deals.ts";
@@ -384,36 +386,6 @@ it.effect(
       assert.strictEqual(groupRefusal, SPACE_ASKER_REFUSAL);
       assert.notInclude(groupRefusal!.toLowerCase(), "owner");
 
-      // Item 9: a person's own scheduled run / reminder lets that person read AND shape their own space.
-      const scheduledEvent = {
-        _tag: "deferral.due",
-        orgId,
-        agentId: lead,
-        eventId: "ask-event",
-        receivedAt: at,
-        dedupeKey: null,
-        chatId: "own-chat",
-        origin: { personId: zoya, chatId: "own-chat" },
-        subject: { type: "reminder", itemId: "rem-1" },
-      };
-      yield* sql`UPDATE kin_events SET tag = 'deferral.due', json = ${JSON.stringify(scheduledEvent)}
-        WHERE event_id = 'ask-event'`;
-      yield* recordAudience(turn, yield* turnAudience(turn));
-      assert.isUndefined(yield* toolRefusal(turn, "space_read", { space }));
-      assert.isUndefined(yield* toolRefusal(turn, "space_shape", { space }));
-      const schedShaped = yield* SpaceTools.shape(scope, {
-        space,
-        ops: [{ op: "name", name: "Zoya Scheduled View" }],
-      });
-      assert.isTrue(schedShaped.ok);
-      assert.strictEqual(
-        (yield* KinSpaces.view([{ _tag: "person", orgId, personId: zoya }], { orgId, space })).body
-          .name,
-        "Zoya Scheduled View",
-      );
-      // Rhea's page stayed untouched.
-      assert.strictEqual((yield* KinSpaces.view([owner], { orgId, space })).rev, 0);
-
       // A scheduled run with no single person behind it gets SPACE_ASKER_REFUSAL (both via toolRefusal in a shared room and via SpaceTools).
       const systemSchedule = {
         _tag: "deferral.due",
@@ -430,6 +402,182 @@ it.effect(
       yield* recordAudience(turn, yield* turnAudience(turn));
       assert.strictEqual(yield* toolRefusal(turn, "space_shape", { space }), SPACE_ASKER_REFUSAL);
     }).pipe(Effect.provide(layer)),
+);
+
+/** A wake-up's own typed message, as `chatAsker` reads one. */
+let typedSeq = 1;
+const typedIn = (wake: string, id: string, by: KinPersonId, tag = "chat.message") =>
+  Effect.gen(function* () {
+    typedSeq += 1;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+        author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
+      VALUES (${id}, ${orgId}, 'own-chat', ${typedSeq}, 'human', ${by}, 'own-chat-person', 'member', 'text',
+        'Every Monday, sum up my prospects page.', '[]', 'posted', ${at})`;
+    const event = {
+      _tag: tag,
+      orgId,
+      agentId: lead,
+      eventId: `${id}-event`,
+      receivedAt: at,
+      dedupeKey: null,
+      provenance: { _tag: "human", personId: by, memberId: "own-chat-person" },
+      chatId: "own-chat",
+      messageId: id,
+    };
+    yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+        queued_at, state, wakeup_id)
+      VALUES (${`${id}-event`}, ${orgId}, ${lead}, ${tag}, 'P0', ${JSON.stringify(event)}, 0, 0,
+        'done', ${wake})`;
+  });
+
+/** This turn's only event, now a due reminder or routine. */
+const dueNow = (
+  subject: { readonly type: string; readonly itemId: string },
+  origin?: KinPersonId,
+) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const event = {
+      _tag: "deferral.due",
+      orgId,
+      agentId: lead,
+      eventId: "ask-event",
+      receivedAt: at,
+      dedupeKey: null,
+      provenance: { _tag: "system" },
+      chatId: "own-chat",
+      subject,
+      lateByMs: 0,
+      origin: {
+        agentId: lead,
+        chatId: "own-chat",
+        ...(origin === undefined ? {} : { personId: origin }),
+      },
+    };
+    yield* sql`UPDATE kin_events SET tag = 'deferral.due', json = ${JSON.stringify(event)}
+      WHERE event_id = 'ask-event'`;
+  });
+
+const remembered = new Map<string, MemoryItemHead["status"]>();
+const memory = Layer.mock(Memory)({
+  readItemQuietly: (_orgId, id) => {
+    const status = remembered.get(id);
+    return status === undefined
+      ? Effect.fail(new MemoryNotFound({ orgId, id }))
+      : Effect.succeed({
+          head: { id, status, source_event: "set-event" } as unknown as MemoryItemHead,
+          body: "",
+        });
+  },
+});
+
+it.effect(
+  "a due reminder or routine opens only its one live setter's page: never a reaction, a second asker, a removed person or a gone item",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      remembered.clear();
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at,
+          status, event_ids, audience)
+        VALUES ('set-wake', ${orgId}, ${lead}, 'lead-thread', 'test', 0, 'completed', '["set-event"]', 'shared')`;
+      yield* typedIn("set-wake", "set", zoya);
+      const asker = chatAsker(turn);
+
+      // Kept in memory, made from Zoya's own typed message: hers, and her page alone changes.
+      remembered.set("rem-1", "open");
+      yield* dueNow({ type: "reminder", itemId: "rem-1" }, zoya);
+      yield* recordAudience(turn, yield* turnAudience(turn));
+      assert.strictEqual(yield* asker, zoya);
+      assert.isUndefined(yield* toolRefusal(turn, "space_shape", { space }));
+      assert.isTrue(
+        (yield* SpaceTools.shape(scope, { space, ops: [{ op: "name", name: "Zoya Mondays" }] })).ok,
+      );
+      const zoyaView = yield* KinSpaces.view([{ _tag: "person", orgId, personId: zoya }], {
+        orgId,
+        space,
+      });
+      assert.strictEqual(zoyaView.body.name, "Zoya Mondays");
+      assert.strictEqual((yield* KinSpaces.view([owner], { orgId, space })).rev, 0);
+
+      // Its origin naming someone else, a cancelled or replaced item, or none: nobody.
+      yield* dueNow({ type: "reminder", itemId: "rem-1" }, dev);
+      assert.isNull(yield* asker);
+      yield* dueNow({ type: "reminder", itemId: "rem-1" }, zoya);
+      for (const status of ["cancelled", "superseded"] as const) {
+        remembered.set("rem-1", status);
+        assert.isNull(yield* asker, status);
+      }
+      remembered.delete("rem-1");
+      assert.isNull(yield* asker);
+      // A scheduled task kept in memory follows the same rule.
+      remembered.set("task-1", "open");
+      yield* dueNow({ type: "scheduled_task", itemId: "task-1" }, zoya);
+      assert.strictEqual(yield* asker, zoya);
+
+      // Two people typed in the wake-up that set it: nobody.
+      yield* typedIn("set-wake", "set-dev", dev);
+      assert.isNull(yield* asker);
+      yield* sql`DELETE FROM kin_events WHERE event_id = 'set-dev-event'`;
+      assert.strictEqual(yield* asker, zoya);
+
+      // Set from a reaction, not a typed message: nobody.
+      yield* sql`UPDATE kin_events SET tag = 'chat.reaction' WHERE event_id = 'set-event'`;
+      assert.isNull(yield* asker);
+      yield* sql`UPDATE kin_events SET tag = 'chat.message' WHERE event_id = 'set-event'`;
+
+      // A removed setter's own due reminder names nobody; beside a live person's message, that person.
+      yield* sql`UPDATE kin_people SET removed_at = 1 WHERE person_id = ${zoya}`;
+      assert.isNull(yield* asker);
+      yield* typedIn("wake", "rhea-now", rhea);
+      assert.strictEqual(yield* asker, rhea);
+      yield* sql`DELETE FROM kin_events WHERE event_id = 'rhea-now-event'`;
+      yield* sql`UPDATE kin_people SET removed_at = NULL WHERE person_id = ${zoya}`;
+
+      // A native schedule decides for its own runs: its live setter, nobody once deleted.
+      const schedule = (id: string, saidBy: KinPersonId, audience = "shared") =>
+        sql`INSERT INTO kin_schedules (task_id, org_id, schedule_id, agent_id, chat_id, source_event,
+            said_by, audience, content_sha256, inbox_thread_id, created_at, updated_at)
+          VALUES (${`task-${id}`}, ${orgId}, ${id}, ${lead}, 'own-chat', 'set-event', ${saidBy},
+            ${audience}, 'sha', 'inbox', 0, 0)`;
+      yield* schedule("weekly", zoya);
+      yield* dueNow({ type: "scheduled_task", itemId: "weekly" }, zoya);
+      assert.strictEqual(yield* asker, zoya);
+      yield* dueNow({ type: "scheduled_task", itemId: "weekly" }, dev);
+      assert.isNull(yield* asker);
+      yield* dueNow({ type: "scheduled_task", itemId: "weekly" }, zoya);
+      yield* sql`UPDATE kin_schedules SET deleted_at = 1 WHERE schedule_id = 'weekly'`;
+      assert.isNull(yield* asker);
+      // Hard-deleted, with no item behind it in memory either: nobody.
+      yield* sql`DELETE FROM kin_schedules WHERE schedule_id = 'weekly'`;
+      assert.isNull(yield* asker);
+      // No person named in its origin and a member's: nobody.
+      yield* schedule("members", zoya);
+      yield* dueNow({ type: "scheduled_task", itemId: "members" });
+      assert.isNull(yield* asker);
+
+      // The owner's own routine carries no person in its origin, and opens her own page in a
+      // wake-up of its own (this one became shared for good once Zoya's run read it).
+      yield* schedule("owners", rhea, "owner_only");
+      yield* sql`UPDATE kin_wakeups SET audience = 'owner_only', shared_since = NULL
+        WHERE wakeup_id = 'wake'`;
+      yield* dueNow({ type: "scheduled_task", itemId: "owners" });
+      yield* recordAudience(turn, yield* turnAudience(turn));
+      assert.strictEqual(yield* asker, rhea);
+      assert.isTrue(
+        (yield* SpaceTools.shape(scope, { space, ops: [{ op: "name", name: "Rhea Mondays" }] })).ok,
+      );
+      assert.strictEqual(
+        (yield* KinSpaces.view([owner], { orgId, space })).body.name,
+        "Rhea Mondays",
+      );
+      assert.strictEqual(
+        (yield* KinSpaces.view([{ _tag: "person", orgId, personId: zoya }], { orgId, space })).body
+          .name,
+        "Zoya Mondays",
+      );
+    }).pipe(Effect.provide(Layer.merge(layer, memory))),
 );
 
 it.effect("stores a 500-character agent change note whole without slicing at 200", () =>

@@ -1,8 +1,11 @@
-import { KinPersonId, type KinAgentId, type KinOrgId } from "@t3tools/contracts";
+import { KinMemoryItemId, KinPersonId, type KinAgentId, type KinOrgId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import { typedSql } from "../chat/keySent.ts";
+import { Memory } from "../memory/Memory.ts";
+import { ownerRoutineSetter } from "../scheduled/personal.ts";
 import { ownerLevelPeople, ownerLevelSql } from "../people/KinAccess.ts";
 import { outsideTriage } from "./outsideTriage.ts";
 import { outsideReview } from "./outsideReview.ts";
@@ -251,49 +254,126 @@ export const turnAsker = Effect.fn("KinAudience.turnAsker")(function* (turn: Tur
   return askers.length === 1 ? (askers[0] ?? null) : null;
 });
 
+/** People among these who are still in the company. */
+const stillHere = Effect.fn("KinAudience.stillHere")(function* (
+  orgId: string,
+  people: ReadonlyArray<string>,
+) {
+  if (people.length === 0) return [];
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ personId: string }>`SELECT a.person_id AS "personId"
+    FROM kin_people a WHERE a.org_id = ${orgId} AND a.person_id IN ${sql.in([...people])}
+      AND a.removed_at IS NULL ORDER BY a.person_id`;
+  return rows.map((row) => row.personId);
+});
+
 /**
- * The one person who asked for their own space in this turn: either the sole human author of a
- * `chat.message` or `widget.action` (typed themselves, not relayed or key-sent), or the sole
- * active person who set up a scheduled run, routine or reminder (`deferral.due`). Reactions,
- * record changes, forwarded origins and unattributed wakes are not askers.
+ * Who set a reminder or routine kept in memory: the one person whose typed message or card tap
+ * it was made from, when theirs was the only one in that wake-up and the item still stands. A
+ * reaction, a second asker, or a cancelled, replaced or missing item names nobody.
+ */
+const memorySetter = Effect.fn("KinAudience.memorySetter")(function* (
+  orgId: KinOrgId,
+  itemId: string,
+) {
+  const memory = yield* Effect.serviceOption(Memory);
+  if (Option.isNone(memory)) return null;
+  const item = yield* memory.value
+    .readItemQuietly(orgId, KinMemoryItemId.make(itemId), "triggers")
+    .pipe(Effect.option);
+  if (Option.isNone(item)) return null;
+  const head = item.value.head;
+  if (head.status === "cancelled" || head.status === "superseded") return null;
+  if (head.source_event === undefined) return null;
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ personId: string }>`SELECT DISTINCT m.author_person_id AS "personId"
+    FROM kin_events src
+    JOIN kin_events e ON e.org_id = src.org_id AND e.agent_id = src.agent_id
+      AND e.wakeup_id = src.wakeup_id AND e.tag IN ('chat.message', 'widget.action')
+    JOIN kin_messages m ON m.org_id = e.org_id
+      AND m.message_id = json_extract(e.json, '$.messageId')
+      AND m.chat_id = json_extract(e.json, '$.chatId')
+      AND ${sql.literal(typedSql("m"))}
+      AND m.author_person_id IS NOT NULL
+      AND (m.kind = 'widget_action') = (e.tag = 'widget.action')
+    WHERE src.org_id = ${orgId} AND src.event_id = ${head.source_event}
+      AND src.tag IN ('chat.message', 'widget.action') AND src.wakeup_id IS NOT NULL
+    ORDER BY m.author_person_id`;
+  const [only] = rows;
+  if (rows.length !== 1 || only === undefined) return null;
+  // The item must come from that person's own message, not another event of the wake-up.
+  const [own] = yield* sql`SELECT 1 FROM kin_events src
+    JOIN kin_messages m ON m.org_id = src.org_id
+      AND m.message_id = json_extract(src.json, '$.messageId')
+      AND m.chat_id = json_extract(src.json, '$.chatId')
+    WHERE src.org_id = ${orgId} AND src.event_id = ${head.source_event}
+      AND m.author_person_id = ${only.personId}`;
+  return own === undefined ? null : only.personId;
+});
+
+/**
+ * The one person still here who asked in this turn: the sole typed author, or the setter behind a
+ * due reminder or routine (a live schedule's, or the one typist whose message a memory item came
+ * from). Reactions, record changes and forwarded origins never count.
  */
 export const chatAsker = Effect.fn("KinAudience.chatAsker")(function* (turn: Turn) {
   if (yield* aborted(turn)) return null;
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ personId: string }>`
-    SELECT DISTINCT person_id AS "personId" FROM (
-      SELECT m.author_person_id AS person_id
-      FROM kin_events e
-      JOIN kin_messages m ON m.org_id = e.org_id
-        AND m.message_id = json_extract(e.json, '$.messageId')
-        AND m.chat_id = json_extract(e.json, '$.chatId')
-        AND ${sql.literal(typedSql("m"))}
-        AND m.author_person_id IS NOT NULL
-        AND (m.kind = 'widget_action') = (e.tag = 'widget.action')
-      WHERE e.org_id = ${turn.orgId}
-        AND e.agent_id = ${turn.agentId}
-        AND e.wakeup_id = ${turn.wakeupId}
-        AND e.tag IN ('chat.message', 'widget.action')
-      UNION
-      SELECT json_extract(e.json, '$.origin.personId') AS person_id
-      FROM kin_events e
-      LEFT JOIN kin_schedules s ON s.org_id = e.org_id AND s.agent_id = e.agent_id
-        AND s.schedule_id = json_extract(e.json, '$.subject.itemId')
-      WHERE e.org_id = ${turn.orgId}
-        AND e.agent_id = ${turn.agentId}
-        AND e.wakeup_id = ${turn.wakeupId}
-        AND e.tag = 'deferral.due'
-        AND json_extract(e.json, '$.subject.type') IN ('scheduled_task', 'reminder')
-        AND json_extract(e.json, '$.origin.personId') IS NOT NULL
-        AND (s.schedule_id IS NULL OR (s.deleted_at IS NULL AND s.said_by = json_extract(e.json, '$.origin.personId')))
+  const typed = yield* sql<{ personId: string }>`
+    SELECT DISTINCT m.author_person_id AS "personId"
+    FROM kin_events e
+    JOIN kin_messages m ON m.org_id = e.org_id
+      AND m.message_id = json_extract(e.json, '$.messageId')
+      AND m.chat_id = json_extract(e.json, '$.chatId')
+      AND ${sql.literal(typedSql("m"))}
+      AND m.author_person_id IS NOT NULL
+      AND (m.kind = 'widget_action') = (e.tag = 'widget.action')
+    WHERE e.org_id = ${turn.orgId}
+      AND e.agent_id = ${turn.agentId}
+      AND e.wakeup_id = ${turn.wakeupId}
+      AND e.tag IN ('chat.message', 'widget.action')
+    ORDER BY m.author_person_id`;
+  const due = yield* sql<{
+    itemId: string | null;
+    origin: string | null;
+    native: number;
+    saidBy: string | null;
+    deleted: number;
+  }>`
+    SELECT json_extract(e.json, '$.subject.itemId') AS "itemId",
+      json_extract(e.json, '$.origin.personId') AS origin,
+      s.schedule_id IS NOT NULL AS native, s.said_by AS "saidBy",
+      COALESCE(s.deleted_at IS NOT NULL, 0) AS deleted
+    FROM kin_events e
+    LEFT JOIN kin_schedules s ON s.org_id = e.org_id AND s.agent_id = e.agent_id
+      AND s.schedule_id = json_extract(e.json, '$.subject.itemId')
+    WHERE e.org_id = ${turn.orgId}
+      AND e.agent_id = ${turn.agentId}
+      AND e.wakeup_id = ${turn.wakeupId}
+      AND e.tag = 'deferral.due'
+      AND json_extract(e.json, '$.subject.type') IN ('scheduled_task', 'reminder')
+    ORDER BY e.event_id`;
+  const askers = new Set(typed.map((row) => row.personId));
+  for (const one of due) {
+    if (one.itemId === null) continue;
+    // A schedule row decides for its own runs, even once deleted: then nobody asked.
+    const setter =
+      one.native === 1
+        ? one.deleted === 1 || one.saidBy === null
+          ? null
+          : one.saidBy
+        : yield* memorySetter(turn.orgId, one.itemId);
+    if (setter === null) continue;
+    // An owner-level setter's run carries no person in its origin; anyone else's names them.
+    if (
+      one.origin === null
+        ? yield* ownerRoutineSetter(sql, turn.orgId, setter)
+        : one.origin === setter
     )
-    WHERE person_id IS NOT NULL
-      AND EXISTS (
-        SELECT 1 FROM kin_people p
-        WHERE p.org_id = ${turn.orgId} AND p.person_id = person_id AND p.removed_at IS NULL
-      )
-    ORDER BY person_id`;
-  return rows.length === 1 ? KinPersonId.make(rows[0]!.personId) : null;
+      askers.add(setter);
+  }
+  const here = yield* stillHere(turn.orgId, [...askers]);
+  return here.length === 1 ? KinPersonId.make(here[0]!) : null;
 });
 
 /** Whether anyone besides the lead's owner reads or asks, including in the source chat. */
