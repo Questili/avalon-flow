@@ -182,8 +182,7 @@ it.effect(
     }).pipe(Effect.provide(fixture())),
 );
 
-// Walk 6 (Nov 2026): changing the company's quiet hours left what was already held on the old ones.
-it.effect("a change to the company's quiet hours moves what is held for its people", () =>
+it.effect("a change to the company's quiet hours updates settings without re-holding posts", () =>
   Effect.gen(function* () {
     yield* seed();
     const routines = yield* Routines.KinRoutines;
@@ -191,8 +190,6 @@ it.effect("a change to the company's quiet hours moves what is held for its peop
     yield* TestClock.setTime(Date.parse("2026-11-09T01:00:00.000Z"));
     const night = { ...settings, timeZone: "UTC", quietHours: { from: "22:00", to: "07:00" } };
     yield* routines.configure(night);
-    // A teammate on the company's clock, holding nothing to working hours; one line waits for
-    // 07:00, one for a time of its own (a nudge for 09:00).
     yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at,
       hold_outside_hours) VALUES ('zoya-a', ${orgA}, 'zoya', 'Zoya', '2026-11-07T00:00:00.000Z', 0)`;
     for (const [id, at] of [
@@ -207,19 +204,15 @@ it.effect("a change to the company's quiet hours moves what is held for its peop
       FROM kin_held_posts WHERE org_id = ${orgA} ORDER BY hold_id`;
     yield* routines.configure({ ...night, quietHours: { from: "22:00", to: "05:00" } });
     assert.deepStrictEqual(
-      (yield* held).map((row) => [row.id, Number(row.at)]),
-      [
-        ["own", Date.parse("2026-11-09T09:00:00.000Z")],
-        ["quiet", Date.parse("2026-11-09T05:00:00.000Z")],
-      ],
+      yield* sql<{ hours: string }>`SELECT quiet_hours_json AS hours FROM kin_trigger_settings
+        WHERE org_id = ${orgA}`,
+      [{ hours: '{"from":"22:00","to":"05:00"}' }],
     );
-    // Hours that already ended let it go at once.
-    yield* routines.configure({ ...night, quietHours: { from: "22:00", to: "00:30" } });
     assert.deepStrictEqual(
       (yield* held).map((row) => [row.id, Number(row.at)]),
       [
         ["own", Date.parse("2026-11-09T09:00:00.000Z")],
-        ["quiet", Date.parse("2026-11-09T01:00:00.000Z")],
+        ["quiet", Date.parse("2026-11-09T07:00:00.000Z")],
       ],
     );
   }).pipe(Effect.provide(fixture())),

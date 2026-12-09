@@ -1,0 +1,11 @@
+{
+  "name": "kin-agent-runner",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@anthropic-ai/sandbox-runtime": "0.0.83"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

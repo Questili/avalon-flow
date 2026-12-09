@@ -5,7 +5,7 @@ import type { KinMessage, KinMessageWhen, KinPersonProfile } from "@t3tools/cont
 
 import { kinSameTimeZone, kinZoneLabel } from "./kinTimeZone.ts";
 
-/** "Away until <day>" on a profile: what Kin holds meanwhile, and the way back. */
+/** "Away until <day>" on a profile: visible to teammates and agents, and the way back. */
 export const KIN_AWAY = {
   label: "Away",
   notAway: "Not away",
@@ -14,9 +14,9 @@ export const KIN_AWAY = {
   back: "I'm back",
   title: "Away until",
   mineHint:
-    "Avalon Flow holds messages that can wait until the day you're back, as it does outside your working hours. Agents see it and plan around it. Something urgent still reaches you.",
+    "Agents and teammates see when you're back and plan around it. Messages still arrive in chat.",
   theirHint: (name: string) =>
-    `Avalon Flow holds messages that can wait until the day ${name} is back. Agents see it and plan around it.`,
+    `Agents and teammates see when ${name} is back and plan around it. Messages still arrive in chat.`,
   dayLabel: "Back on",
   save: "Save",
   /** Web's form submit: the action, beside "I'm back". */

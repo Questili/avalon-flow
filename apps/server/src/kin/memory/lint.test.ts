@@ -347,4 +347,42 @@ it.layer(NodeServices.layer)((it) => {
       ]);
     }).pipe(Effect.scoped),
   );
+
+  it.effect(
+    "refuses tracked files swapped on disk to symlinks or through symlinked parent folders",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const root = yield* fs.makeTempDirectoryScoped();
+        const outside = yield* fs.makeTempDirectoryScoped();
+        yield* fs.writeFileString(`${outside}/secret.md`, fixtureItem({ id: "outside-1" }));
+        const git = (...args: ReadonlyArray<string>) =>
+          expect(NodeChildProcess.spawnSync("git", ["-C", root, ...args]).status).toBe(0);
+        git("init", "-q");
+        yield* fs.makeDirectory(`${root}/commitments`, { recursive: true });
+        yield* fs.makeDirectory(`${root}/claims`, { recursive: true });
+        yield* fs.writeFileString(`${root}/rules.md`, "Invented rules\n");
+        yield* fs.writeFileString(
+          `${root}/commitments/a.md`,
+          fixtureItem({ id: "com-1", kind: "commitment" }),
+        );
+        yield* fs.writeFileString(
+          `${root}/claims/secret.md`,
+          fixtureItem({ id: "clm-1", kind: "claim" }),
+        );
+        git("add", "rules.md", "commitments", "claims");
+        // Replace tracked file with symlink, and tracked directory with symlink to outside.
+        yield* fs.remove(`${root}/commitments/a.md`);
+        yield* fs.symlink(`${outside}/secret.md`, `${root}/commitments/a.md`);
+        yield* fs.remove(`${root}/claims`, { recursive: true });
+        yield* fs.symlink(outside, `${root}/claims`);
+
+        const files = yield* readMemoryDirectory(root);
+        const byPath = new Map(files.map((entry) => [entry.path, entry]));
+        expect(byPath.get("commitments/a.md")?.content).toBeUndefined();
+        expect(byPath.get("commitments/a.md")?.mode).toBe("120000");
+        expect(byPath.get("claims/secret.md")?.content).toBeUndefined();
+        expect(byPath.get("claims/secret.md")?.mode).toBe("120000");
+      }).pipe(Effect.scoped),
+  );
 });

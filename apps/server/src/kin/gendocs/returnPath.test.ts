@@ -7,7 +7,7 @@ import { assert, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import * as Effect from "effect/Effect";
 
-import { takeOutputs, typeMismatch } from "./returnPath.ts";
+import { takeFile, takeOutputs, typeMismatch } from "./returnPath.ts";
 import { types, zip } from "./zip.testkit.ts";
 
 const pdf = Buffer.from(
@@ -171,12 +171,16 @@ it.effect("reads only the out/ it checked, even when out/ is swapped right after
     NodeFS.writeFileSync(NodePath.join(other, "secret.txt"), "private other-job input");
     NodeFS.writeFileSync(NodePath.join(out, "mine.txt"), "mine");
     const real = NodeFS.realpathSync(out);
+    const outStat = NodeFS.lstatSync(out, { bigint: true });
     let swapped = false;
-    const swap = (path: unknown) => {
-      if (swapped || String(path) !== real) return;
+    const doSwap = () => {
       swapped = true;
       NodeFS.renameSync(out, `${out}-old`);
       NodeFS.symlinkSync(other, out);
+    };
+    const swapPath = (path: unknown) => {
+      if (swapped || String(path) !== real) return;
+      doSwap();
     };
     // The swap lands right after Kin first looks at out/, before it reads the files in it.
     const open = NodeFS.promises.open.bind(NodeFS.promises);
@@ -185,26 +189,43 @@ it.effect("reads only the out/ it checked, even when out/ is swapped right after
       .spyOn(NodeFS.promises, "open")
       .mockImplementation(async (path: NodeFS.PathLike, flags?: string | number) => {
         const handle = await open(path, flags);
-        swap(path);
+        if (!swapped) {
+          const info = await handle.stat({ bigint: true });
+          if (info.dev === outStat.dev && info.ino === outStat.ino) doSwap();
+        }
         return handle;
       });
     using _realpath = vi
       .spyOn(NodeFS.promises, "realpath")
       .mockImplementation(async (path: NodeFS.PathLike) => {
         const resolved = await realpath(path);
-        swap(path);
+        swapPath(path);
         return resolved;
       });
     const result = yield* takeOutputs({
       worktree: NodePath.join(root, "job"),
       named: ["secret.txt", "mine.txt"],
     });
+    assert.isTrue(swapped);
     // Linux reads through the open directory and takes mine.txt; elsewhere the swap refuses all.
     assert.notInclude(
       result.taken.map((one) => Buffer.from(one.bytes).toString()),
       "private other-job input",
     );
     assert.isTrue(result.refused.some((one) => one.name === "secret.txt"));
+
+    // Replacing the whole worktree itself with a symlink to another folder refuses all outputs.
+    const outsideJob = NodePath.join(root, "outside-job");
+    NodeFS.mkdirSync(NodePath.join(outsideJob, "out"), { recursive: true });
+    NodeFS.writeFileSync(NodePath.join(outsideJob, "out", "stolen.txt"), "private other-job");
+    const linkedWorktree = NodePath.join(root, "linked-job");
+    NodeFS.symlinkSync(outsideJob, linkedWorktree);
+    const linkedResult = yield* takeOutputs({
+      worktree: linkedWorktree,
+      named: ["stolen.txt"],
+    });
+    assert.isEmpty(linkedResult.taken);
+    assert.lengthOf(linkedResult.refused, 1);
   }).pipe(Effect.scoped),
 );
 
@@ -349,3 +370,98 @@ it("takes an SVG only when it parses as a drawing made of listed parts", async (
     "its bytes aren't an SVG file",
   );
 });
+
+it.effect(
+  "takeFile refuses escaping symlinks (file and parent folder), traversal, and swaps while allowing normal files",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* worktree;
+      const allowed = NodePath.join(root, "allowed");
+      const state = NodePath.join(root, "server-state");
+      NodeFS.mkdirSync(NodePath.join(allowed, "sub"), { recursive: true });
+      NodeFS.mkdirSync(state, { recursive: true });
+      const settingsPath = NodePath.join(state, "settings.json");
+      NodeFS.writeFileSync(settingsPath, '{"secret":"invented-token"}');
+      const normalPath = NodePath.join(allowed, "sub", "report.json");
+      NodeFS.writeFileSync(normalPath, '{"ok":true}');
+
+      // (a) symlinked final file -> refused
+      const fileLink = NodePath.join(allowed, "link.json");
+      NodeFS.symlinkSync(settingsPath, fileLink);
+      const resFileLink = yield* takeFile(fileLink, {
+        allowedRoots: [{ kind: "agent", path: allowed }],
+      });
+      assert.isFalse("bytes" in resFileLink, "symlinked final file must be refused");
+
+      // (b) symlinked parent folder (`out-link -> state`) -> refused
+      const dirLink = NodePath.join(allowed, "out-link");
+      NodeFS.symlinkSync(state, dirLink);
+      const resParentLink = yield* takeFile(NodePath.join(dirLink, "settings.json"), {
+        allowedRoots: [{ kind: "agent", path: allowed }],
+      });
+      assert.isFalse("bytes" in resParentLink, "symlinked parent folder must be refused");
+
+      // (c) `..` traversal and direct path outside allowed root -> refused with allowed-folder hint
+      const resTraversal = yield* takeFile(`${allowed}/../server-state/settings.json`, {
+        allowedRoots: [{ kind: "agent", path: allowed }],
+      });
+      assert.isFalse("bytes" in resTraversal, ".. traversal must be refused");
+      const resOutside = yield* takeFile(settingsPath, {
+        allowedRoots: [{ kind: "agent", path: allowed }],
+      });
+      assert.isFalse("bytes" in resOutside, "path outside allowedRoots must be refused");
+      if (!("bytes" in resOutside)) {
+        assert.include(resOutside.retry ?? "", allowed);
+      }
+
+      // (d) normal file inside folder -> works
+      const resNormal = yield* takeFile(normalPath, {
+        allowedRoots: [{ kind: "agent", path: allowed }],
+      });
+      assert.isTrue("bytes" in resNormal, "normal file inside allowed folder should succeed");
+      if ("bytes" in resNormal) {
+        assert.strictEqual(Buffer.from(resNormal.bytes).toString("utf8"), '{"ok":true}');
+      }
+
+      // S3: empty allowedRoots dies with RangeError instead of anchoring at `/`
+      const emptyExit = yield* Effect.exit(takeFile(normalPath, { allowedRoots: [] }));
+      assert.strictEqual(emptyExit._tag, "Failure");
+    }).pipe(Effect.scoped),
+);
+
+it.effect("takeFile refuses a parent folder swapped to a symlink between check and open", () =>
+  Effect.gen(function* () {
+    const root = yield* worktree;
+    const allowed = NodePath.join(root, "allowed");
+    const sub = NodePath.join(allowed, "sub");
+    const state = NodePath.join(root, "server-state");
+    NodeFS.mkdirSync(sub, { recursive: true });
+    NodeFS.mkdirSync(state, { recursive: true });
+    NodeFS.writeFileSync(NodePath.join(sub, "settings.json"), '{"safe":true}');
+    NodeFS.writeFileSync(NodePath.join(state, "settings.json"), '{"secret":"invented-token"}');
+    const subStat = NodeFS.lstatSync(sub, { bigint: true });
+
+    let swapped = false;
+    const open = NodeFS.promises.open.bind(NodeFS.promises);
+    using _open = vi
+      .spyOn(NodeFS.promises, "open")
+      .mockImplementation(async (target: NodeFS.PathLike, flags?: string | number) => {
+        const handle = await open(target, flags);
+        if (!swapped) {
+          const info = await handle.stat({ bigint: true });
+          if (info.dev === subStat.dev && info.ino === subStat.ino) {
+            swapped = true;
+            NodeFS.renameSync(sub, `${sub}-old`);
+            NodeFS.symlinkSync(state, sub);
+          }
+        }
+        return handle;
+      });
+
+    const result = yield* takeFile(NodePath.join(sub, "settings.json"), {
+      allowedRoots: [{ kind: "agent", path: allowed }],
+    });
+    assert.isTrue(swapped);
+    assert.isFalse("bytes" in result, "swapped parent directory must be refused");
+  }).pipe(Effect.scoped),
+);

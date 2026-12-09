@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Updates the Kin server from source. Run as the kin user on the Kin host:
 #
-#   ~/t3code/ops/kin/host/update.sh <commit>    # the commit the release check passed
-#   ~/t3code/ops/kin/host/update.sh --tip       # origin/main's tip, unchecked
+#   ~/t3code/ops/kin/host/update.sh <commit>      # the commit the release check passed
+#   ~/t3code/ops/kin/host/update.sh --tip         # origin/main's tip, unchecked
+#   ~/t3code/ops/kin/host/update.sh --sync-tools  # refresh /var/lib/kin-agent/tools after CLI upgrades
 #
 # Fetches the release branch into the clone, builds the commit in its own worktree (~/kin-builds/<sha>): install,
 # the server's Kin contract tests, Kin's name on the web app, build, and a check that the web
@@ -27,6 +28,8 @@ BUILDS="$HOME/kin-builds"
 DB="$HOME/.t3/userdata/statev2.sqlite"
 BACKUP_DIR="${KIN_UPDATE_BACKUPS:-$HOME/kin-update-backups}"
 SERVICE_ENV="$HOME/.t3/service.env"
+AGENT_TOOLS_DIR="${KIN_AGENT_TOOLS_DIR:-/var/lib/kin-agent/tools}"
+AGENT_OPT_DIR="${KIN_AGENT_OPT_DIR:-/opt/kin-agent}"
 # Written by backup.sh after each nightly run.
 BACKUP_STATUS="$HOME/.t3/userdata/kin-backup-status.json"
 # Free space kept on each disk beyond what the update writes there.
@@ -357,6 +360,81 @@ install_units() {
     install -m 0755 "$1/ops/kin/host/kin" "$HOME/.local/bin/kin" || return 1
 }
 
+agent_tools_stamp() {
+  local dir="$1"
+  if find "$dir" -maxdepth 0 -printf '' >/dev/null 2>&1; then
+    find "$dir" -printf '%P\t%y\t%s\t%T@\t%m\t%l\n' 2>/dev/null | LC_ALL=C sort | cksum
+  else
+    find "$dir" -print0 2>/dev/null | LC_ALL=C sort -z | xargs -0 stat -f '%N %HT %z %m %p %Y' 2>/dev/null | cksum
+  fi
+}
+
+# Copies kin's local toolchains (mise installs, Claude CLI, kin-tools, fonts) as kin into
+# /var/lib/kin-agent/tools (2750 kin:kin-agent, mounted read-only into kin-agent@.service)
+# so root never resolves or bind-mounts paths under ~kin. Skips cleanly when the fence
+# tools folder does not exist yet or a tree has not changed since the last sync.
+sync_agent_tools() {
+  [ -d "$AGENT_TOOLS_DIR" ] && [ ! -L "$AGENT_TOOLS_DIR" ] && [ -w "$AGENT_TOOLS_DIR" ] || return 0
+  (
+    # Inherit the tools folder's setgid group (kin-agent) without calling chmod on parent
+    # dirs (which would clear S_ISGID for non-members on Linux).
+    umask 027
+    local src rel dst parent stage old stamp stamp_file
+    local cp_args=(-RP --preserve=mode,timestamps)
+    cp --version >/dev/null 2>&1 || cp_args=(-RP)
+    for pair in \
+      "$HOME/.local/share/mise/installs|mise/installs" \
+      "$HOME/.local/share/claude|claude" \
+      "$HOME/.t3/kin-tools|kin-tools" \
+      "$HOME/.local/share/fonts|fonts"; do
+      src="${pair%%|*}"
+      rel="${pair#*|}"
+      [ -d "$src" ] && [ ! -L "$src" ] || continue
+      dst="$AGENT_TOOLS_DIR/$rel"
+      parent="$(dirname "$dst")"
+      mkdir -p "$parent" || return 1
+      stamp="$(agent_tools_stamp "$src")" || return 1
+      stamp_file="$parent/.stamp-$(basename "$dst")"
+      if [ -d "$dst" ] && [ -f "$stamp_file" ] && [ "$(cat "$stamp_file" 2>/dev/null)" = "$stamp" ]; then
+        continue
+      fi
+      stage="$(mktemp -d "$parent/.stage-XXXXXX")" || return 1
+      old="$parent/.old-$(basename "$dst")-$$"
+      if ! cp "${cp_args[@]}" "$src/." "$stage/" || ! chmod -R g+rX,o-w "$stage"; then
+        rm -rf "$stage"
+        return 1
+      fi
+      rm -rf "$old"
+      if [ -e "$dst" ]; then
+        if ! mv "$dst" "$old"; then
+          rm -rf "$stage"
+          return 1
+        fi
+      fi
+      if ! mv "$stage" "$dst"; then
+        if [ -e "$old" ]; then mv "$old" "$dst" || true; fi
+        rm -rf "$stage"
+        return 1
+      fi
+      rm -rf "$old"
+      printf '%s\n' "$stamp" >"$stamp_file" || return 1
+    done
+  )
+}
+
+# Notifies kin when the root-owned runner copy at /opt/kin-agent lags behind the new build.
+check_opt_runner_drift() {
+  local build="$1" file
+  [ -d "$AGENT_OPT_DIR" ] && [ -f "$build/ops/kin/agent/runner.ts" ] || return 0
+  for file in runner.ts client.ts protocol.ts internetRule.ts providers.ts inside.sh selftest.sh package.json package-lock.json; do
+    [ -f "$build/ops/kin/agent/$file" ] || continue
+    if [ ! -f "$AGENT_OPT_DIR/$file" ] || ! cmp -s "$build/ops/kin/agent/$file" "$AGENT_OPT_DIR/$file"; then
+      say "agent runner files changed ($file); update the root-owned copy with: sudo git -C /root/kin-ops pull --ff-only && sudo /root/kin-ops/ops/kin/host/setup.sh"
+      return 0
+    fi
+  done
+}
+
 # Back to the previous build's env file, units and link after a failure. Returns 1 if any step fails.
 restore_previous() {
   local previous="$1" ok=0
@@ -447,6 +525,11 @@ deploy() {
 main() {
   set -euo pipefail
   [ "$(id -un)" = kin ] || { say "run this as kin, not $(id -un)."; exit 1; }
+  if [ "${1:-}" = "--sync-tools" ]; then
+    sync_agent_tools
+    say "synced agent tools to $AGENT_TOOLS_DIR."
+    exit 0
+  fi
   user_bus
 
   # Read only KIN_REPO: sourcing the file would replace this shell's PATH with the unit's.
@@ -513,6 +596,10 @@ main() {
   # Unattended, like scripts/setup-worktree.ts: a stale lockfile must fail, not be rewritten.
   mise exec "node@$node_version" -- vp i --frozen-lockfile -- --yes </dev/null
   (cd apps/server && mise exec "node@$node_version" -- vp test run kin-contract)
+  if ! sync_agent_tools; then
+    say "warning: could not sync agent tools to $AGENT_TOOLS_DIR; continuing update. Re-run update.sh --sync-tools once fixed."
+  fi
+  check_opt_runner_drift "$BUILD"
   # Brand the served web app and host diagnostics without moving service or data identities.
   mise exec "node@$node_version" -- node scripts/kin-brand.ts --scope web --scope host --in-place
   mise exec "node@$node_version" -- vp run build:desktop

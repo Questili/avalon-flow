@@ -61,7 +61,7 @@ import { KinPersonTasks } from "./components/KinPersonTasks";
 import { KinPageFold } from "./components/KinPageFold";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinZoneLabel } from "@t3tools/client-runtime/kin/kinTimeZone";
-import { KinWorkFieldBox, KinWorkToggleRow } from "./components/KinWorkPieces";
+import { KinWorkFieldBox } from "./components/KinWorkPieces";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 
 export type KinProfileParams = {
@@ -723,15 +723,6 @@ function ProfileForm(props: {
             onChange={(end) => set({ end })}
           />
         </ListSection>
-        {props.mine ? (
-          <ListSection footer={KIN_PROFILE_COPY.holdHint}>
-            <KinWorkToggleRow
-              label={KIN_PROFILE_COPY.holdLabel}
-              value={draft.holdOutside}
-              onValueChange={(holdOutside) => set({ holdOutside })}
-            />
-          </ListSection>
-        ) : null}
       </KinPageFold>
     </Frame>
   );

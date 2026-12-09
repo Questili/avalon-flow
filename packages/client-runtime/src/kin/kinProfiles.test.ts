@@ -3,7 +3,6 @@ import { KinChatError, KinPersonId } from "@t3tools/contracts";
 
 import {
   KIN_GITHUB_LOGIN,
-  kinAnswersRing,
   kinGithubLoginFailure,
   kinGithubLoginInput,
   kinHoursLine,
@@ -59,37 +58,29 @@ describe("kinProfiles", () => {
     });
     expect(kinProfileChanges(profile, { ...draft, displayName: " " }).ok).toBe(false);
     expect(kinProfileChanges(profile, { ...draft, start: "9am" }).ok).toBe(false);
-    // Quiet hours and the switch go only from their own form, and only when they change.
+    // Quiet hours go only from their own form, and only when they change.
     const company = { companyQuiet: { from: "21:00", to: "08:00" }, isOwner: false };
     const own = kinProfileDraft(profile, company);
-    expect([own.quietFrom, own.quietTo, own.holdOutside]).toEqual(["21:00", "08:00", true]);
-    // Settings › Notifications says whose quiet hours apply, and the answers switch is on unset.
+    expect([own.quietFrom, own.quietTo]).toEqual(["21:00", "08:00"]);
+    // Settings › Notifications says whose quiet hours apply.
     expect(kinQuietSource(profile, company, "en-US")).toBe(
       "The company's quiet hours, 9:00 PM to 8:00 AM",
     );
     const set = { ...profile, quietHours: { from: "23:00", to: "06:30" } };
     expect(kinQuietSource(set, company, "en-US")).toBe("Your quiet hours, 11:00 PM to 6:30 AM");
     // A profile's row says whose the hours are only when they are the company's.
-    expect(kinQuietLine(profile, company, "en-GB")).toMatch(/^The company's, 21:00 – 08:00/);
-    expect(kinQuietLine(set, company, "en-GB")).toMatch(/^23:00 – 06:30/);
-    expect([kinAnswersRing(profile), kinAnswersRing({ ...profile, answersRing: false })]).toEqual([
-      true,
-      false,
-    ]);
+    expect(kinQuietLine(profile, company, "en-GB")).toBe("The company's, 21:00 – 08:00");
+    expect(kinQuietLine(set, company, "en-GB")).toBe("23:00 – 06:30");
     const mine = { ...company, mine: true };
     expect(kinProfileChanges(profile, own, mine)).toEqual({ ok: true, changes: {} });
-    expect(
-      kinProfileChanges(profile, { ...own, quietTo: "07:00", holdOutside: false }, mine),
-    ).toEqual({
+    expect(kinProfileChanges(profile, { ...own, quietTo: "07:00" }, mine)).toEqual({
       ok: true,
-      changes: { quietHours: { from: "21:00", to: "07:00" }, holdOutsideHours: false },
+      changes: { quietHours: { from: "21:00", to: "07:00" } },
     });
     expect(
-      kinProfileChanges(profile, { ...own, holdOutside: false }, { ...company, mine: false }),
+      kinProfileChanges(profile, { ...own, quietTo: "07:00" }, { ...company, mine: false }),
     ).toEqual({ ok: true, changes: {} });
     expect(kinProfileChanges(profile, { ...own, quietFrom: "10pm" }, mine).ok).toBe(false);
-    // The owner's switch starts off.
-    expect(kinProfileDraft(profile, { isOwner: true }).holdOutside).toBe(false);
     // Hours and a zone nobody set stay unset through a save that only moved quiet hours.
     const unset = { ...profile, timeZone: null, workHours: null };
     const blank = kinProfileDraft(unset, company);

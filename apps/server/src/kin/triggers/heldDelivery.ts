@@ -70,7 +70,8 @@ export const deliverHeld = Effect.fn("KinQuiet.deliver")(function* (
       agent_id AS "agentId", waits, relay_json AS relay, held_at AS "heldAt",
       deliver_at AS "deliverAt"
     FROM kin_held_posts
-    WHERE org_id = ${orgId} AND delivered_at IS NULL AND deliver_at <= ${now}
+    WHERE org_id = ${orgId} AND delivered_at IS NULL
+      AND (deliver_at <= ${now} OR why_code IN ('quiet_hours', 'off_hours', 'away'))
       AND substr(kind, 1, ${TASK_NEWS.length}) != ${TASK_NEWS}
       AND substr(kind, 1, ${DM_NEWS.length}) != ${DM_NEWS}
       AND NOT ${reservedByCheckIn(sql)}
@@ -175,7 +176,8 @@ const deliverNews = Effect.fn("KinQuiet.deliverNews")(function* (
   const due = yield* sql<{ holdId: string; personId: KinPersonId; by: string | null }>`SELECT
       hold_id AS "holdId", person_id AS "personId", json_extract(body, '$.by') AS by
     FROM kin_held_posts
-    WHERE org_id = ${orgId} AND delivered_at IS NULL AND deliver_at <= ${now}
+    WHERE org_id = ${orgId} AND delivered_at IS NULL
+      AND (deliver_at <= ${now} OR why_code IN ('quiet_hours', 'off_hours', 'away'))
       AND substr(kind, 1, ${TASK_NEWS.length}) = ${TASK_NEWS}
     ORDER BY held_at, rowid`;
   const bursts = new Map<string, Array<(typeof due)[number]>>();
@@ -208,7 +210,7 @@ const deliverDms = Effect.fn("KinQuiet.deliverDms")(function* (
   const due = yield* sql<{ holdId: string; personId: KinPersonId; chatId: string }>`SELECT
       hold_id AS "holdId", person_id AS "personId", chat_id AS "chatId"
     FROM kin_held_posts
-    WHERE org_id = ${orgId} AND delivered_at IS NULL AND deliver_at <= ${now}
+    WHERE org_id = ${orgId} AND delivered_at IS NULL
       AND substr(kind, 1, ${DM_NEWS.length}) = ${DM_NEWS}
     ORDER BY held_at, rowid`;
   const chats = new Map<string, Array<(typeof due)[number]>>();

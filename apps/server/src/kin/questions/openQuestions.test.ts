@@ -556,8 +556,8 @@ it.effect("a question is asked once, and its default is taken once at its day", 
       assert.strictEqual(yield* settle(orgId, TUE_1930 + 60_000), 0);
       assert.strictEqual((yield* questionRow(sql, questionId)).state, "default_taken");
       assert.lengthOf(yield* dueEvents(sql, orgId), 0);
-      assert.lengthOf(yield* told, 0);
-      // Quiet hours end at 21:00. One notice is posted on the owner's clock.
+      // Quiet hours mute alerts only; the taken-default notice posts immediately.
+      assert.lengthOf(yield* told, 1);
       yield* settle(orgId, TUE_1930 + 90 * 60_000);
       yield* settle(orgId, TUE_1930 + 91 * 60_000);
       const notices = yield* told;
@@ -1416,18 +1416,15 @@ it.effect("a taken default is owed until told, and held ones don't crowd out peo
       const posted = sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_messages
         WHERE org_id = ${orgId} AND chat_id = ${chatId}`.pipe(Effect.map((rows) => rows[0]!.n));
 
-      // A notice from six weeks ago is still owed. Start with the completed row so the fixture
-      // can also cover a plain default taken before Kin required a sealed plan.
+      // A notice from six weeks ago is still owed and posts immediately even when away is set.
+      const before = yield* posted;
       yield* owe("q-first", owner.personId, chatId, IST_MON_1130 - 42 * 86_400_000);
       yield* sql`UPDATE kin_people SET away_until = '2026-11-17' WHERE person_id = ${owner.personId}`;
       yield* settle(orgId, IST_MON_1130);
-      assert.lengthOf(yield* told("q-first"), 0);
-      const away = yield* posted;
-      yield* sql`UPDATE kin_people SET away_until = NULL WHERE person_id = ${owner.personId}`;
-      yield* settle(orgId, IST_MON_1130);
       yield* settle(orgId, IST_MON_1130 + 60_000);
       assert.lengthOf(yield* told("q-first"), 1);
-      assert.strictEqual(yield* posted, away + 1);
+      assert.strictEqual(yield* posted, before + 1);
+      yield* sql`UPDATE kin_people SET away_until = NULL WHERE person_id = ${owner.personId}`;
 
       const meera = { _tag: "person" as const, orgId, personId: KinPersonId.make("meera") };
       const meeraChat = (yield* chats.createDirect(meera, {
@@ -1439,6 +1436,7 @@ it.effect("a taken default is owed until told, and held ones don't crowd out peo
         yield* owe(`q-held-${index}`, meera.personId, meeraChat, index + 1);
       yield* owe("q-second", owner.personId, chatId, IST_MON_1130);
       yield* settle(orgId, IST_MON_1130 + 60_000);
+      yield* settle(orgId, IST_MON_1130 + 120_000);
       assert.lengthOf(yield* told("q-second"), 1);
     }).pipe(Effect.provide(layer)),
   ),
@@ -1656,7 +1654,7 @@ it.effect(
                   Effect.sync(() =>
                     assert.strictEqual(
                       asked.note,
-                      `Posted in Dev Malhotra's chat with you, waiting on them.${n === "held" ? " It didn't ring, as they are away." : ""} Their answer wakes you in their chat with you; Avalon Flow tells this chat when it is approved or made.`,
+                      "Posted in Dev Malhotra's chat with you, waiting on them. Their answer wakes you in their chat with you; Avalon Flow tells this chat when it is approved or made.",
                     ),
                   ),
                 ),
@@ -1702,25 +1700,19 @@ it.effect(
           yield* hold("dev");
           yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE status = 'running'`;
           yield* sql`UPDATE kin_events SET state = 'done' WHERE state = 'queued'`;
-          assert.strictEqual(
-            yield* silentOf(yield* askRecord(n)),
-            held ? 1 : 0,
-            `the ask record, ${n}`,
-          );
+          assert.strictEqual(yield* silentOf(yield* askRecord(n)), 0, `the ask record, ${n}`);
           const rhea = yield* wakeOn(
             "chief",
             "rhea",
             chatOf("chief"),
             `Ask Dev about the ${n} van.`,
           );
-          // Her line is a quarter of an hour old: it no longer makes her free there (`holdFor`).
           yield* sql`UPDATE kin_messages SET created_at = ${DateTime.formatIso(DateTime.makeUnsafe((yield* Clock.currentTimeMillis) - 15 * 60_000))}
             WHERE author_person_id = ${team.owner.personId}`;
           for (const [name, post] of posters(n, rhea)) {
-            // The legacy direct ask is Rhea's own, in her chat: she is the one held for it.
             const hers = name === "the legacy direct ask";
             if (hers) yield* hold(team.owner.personId);
-            assert.strictEqual(yield* silentOf(yield* post), held ? 1 : 0, `${name}, ${n}`);
+            assert.strictEqual(yield* silentOf(yield* post), 0, `${name}, ${n}`);
             if (hers)
               yield* sql`UPDATE kin_people SET away_until = NULL
                 WHERE person_id = ${team.owner.personId}`;
@@ -1736,9 +1728,8 @@ it.effect(
           yield* settle(orgId, now);
           const raise = (yield* questionRow(sql, raised.questionId)).raiseWidget;
           assert.isNotNull(raise, n);
-          assert.strictEqual(yield* silentOf(raise!), held ? 1 : 0, `the legacy re-raise, ${n}`);
-          // The compatibility post of a question stored before cards posted at once: it waits out
-          // his hold by its own check, and posts once he is free.
+          assert.strictEqual(yield* silentOf(raise!), 0, `the legacy re-raise, ${n}`);
+          // Pre-existing stored question cards post immediately without away withholding.
           yield* sql`INSERT INTO kin_questions (question_id, org_id, agent_id, person_id, chat_id, kind,
             widget_id, question, options_json, default_label, safe, about, intent, asked_at, due_at,
             act_at, state, for_chat_id, for_person_id, card_json, draft_json)
@@ -1752,8 +1743,7 @@ it.effect(
           FROM kin_questions WHERE question_id = ${`q-stored-${n}`}`) as [
             { stored: string | null },
           ];
-          if (held) assert.isNull(stored, "the compatibility post waits while he is held");
-          else assert.strictEqual(yield* silentOf(stored!), 0, "the compatibility post, free");
+          assert.strictEqual(yield* silentOf(stored!), 0, `the compatibility post, ${n}`);
           yield* sql`UPDATE kin_questions SET state = 'answered' WHERE person_id = 'dev'`;
           yield* sql`UPDATE kin_asks SET ending = 'withdrawn' WHERE person_id = 'dev'`;
         }

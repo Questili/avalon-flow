@@ -262,12 +262,7 @@ export function KinSettings(props: {
           profiles === null ||
           myPersonId === null ? null : (
             <>
-              <KinQuietHoursRows
-                environmentId={host.environmentId}
-                orgId={orgId}
-                profiles={profiles}
-                personId={myPersonId}
-              />
+              <KinQuietHoursRows profiles={profiles} personId={myPersonId} />
               <KinChatsSettleRows
                 environmentId={host.environmentId}
                 orgId={orgId}

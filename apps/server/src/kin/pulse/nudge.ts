@@ -11,10 +11,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { NUDGE_PREFIX } from "../reply/promises.ts";
 import { personMiss, personNamed } from "../people/personNamed.ts";
 import {
-  hoursStartAfter,
   isQuiet,
   KIN_DEFAULT_QUIET_HOURS,
-  quietEndAfter,
   storedWorkHours,
   workingAt,
 } from "../triggers/quietHours.ts";
@@ -66,8 +64,8 @@ export const teamHoursNow = Effect.fn("KinPulse.teamHoursNow")(function* (
 
 /**
  * One line to a teammate about a fact they can see, in their own chat with the agent: at most
- * one per person per working day, inside their hours. `chatFor` finds or opens that chat; `post`
- * writes the line as the agent.
+ * one per person per day on their clock, posted at once (alerts stay quiet outside their hours).
+ * `chatFor` finds or opens that chat; `post` writes the line as the agent.
  */
 export const nudge = Effect.fn("KinPulse.nudge")(function* (input: {
   readonly orgId: KinOrgId;
@@ -77,12 +75,11 @@ export const nudge = Effect.fn("KinPulse.nudge")(function* (input: {
   readonly factKey: string;
   readonly text: string;
   readonly chatFor: (personId: KinPersonId) => Effect.Effect<KinChatId, KinChatError>;
-  /** Writes it now, or holds it until `notBefore` or their quiet hours end: then when it posts. */
+  /** Writes the nudge line now. */
   readonly post: (
     chatId: KinChatId,
     clientMessageId: string,
     personId: KinPersonId,
-    notBefore: number | undefined,
   ) => Effect.Effect<{ readonly at: number; readonly zone: string } | undefined, KinChatError>;
 }) {
   const sql = yield* SqlClient.SqlClient;
@@ -130,25 +127,9 @@ export const nudge = Effect.fn("KinPulse.nudge")(function* (input: {
   if (recordId !== undefined && (yield* nudgeDeclined(orgId, recordId, personId, at)))
     return yield* declined();
   const zone = person.timeZone ?? (yield* ownerZone(orgId));
-  const inside = inHoursAt(person, zone, at);
-  let starts: number | undefined;
-  if (!inside) {
-    const hours = storedWorkHours(person.workHours);
-    if (hours === undefined) starts = quietEndAfter(KIN_DEFAULT_QUIET_HOURS, zone, at);
-    else if (hours.start !== hours.end) {
-      starts = hoursStartAfter(hours, zone, at);
-      // A spring-forward can shift a nonexistent start past the end of that shift.
-      if (starts !== undefined && !workingAt(hours, zone, starts)) {
-        const next = hoursStartAfter(hours, zone, starts);
-        starts = next !== undefined && workingAt(hours, zone, next) ? next : undefined;
-      }
-    }
-  }
-  if (!inside && starts === undefined)
-    return yield* refuse(
-      `${person.name} is outside their working hours. Leave it for the next check-in in their hours.`,
-    );
-  const day = dayIn(starts ?? at, zone);
+  // Counts against the day the nudge actually posts on their clock, so off-hours nudges never
+  // consume tomorrow's slot.
+  const day = dayIn(at, zone);
   const [today] = yield* sql`SELECT 1 FROM kin_pulse_nudges
     WHERE org_id = ${orgId} AND person_id = ${personId} AND day = ${day} LIMIT 1`;
   if (today !== undefined)
@@ -168,13 +149,11 @@ export const nudge = Effect.fn("KinPulse.nudge")(function* (input: {
   );
   if (claimed.length === 0)
     return yield* refuse(`${person.name} was already nudged today. One nudge a day: leave it.`);
-  const held = yield* input
-    .post(chatId, `${NUDGE_PREFIX}${personId}:${day}`, personId, starts)
-    .pipe(
-      Effect.tapError(() =>
-        sql`DELETE FROM kin_pulse_nudges
+  const held = yield* input.post(chatId, `${NUDGE_PREFIX}${personId}:${day}`, personId).pipe(
+    Effect.tapError(() =>
+      sql`DELETE FROM kin_pulse_nudges
           WHERE org_id = ${orgId} AND person_id = ${personId} AND day = ${day}`.pipe(Effect.ignore),
-      ),
-    );
+    ),
+  );
   return { person: person.name, chatId, day, held };
 });
