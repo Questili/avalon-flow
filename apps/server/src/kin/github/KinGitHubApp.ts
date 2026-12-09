@@ -77,6 +77,56 @@ const TICK = "30 seconds";
 const COMMAND_CAP = 400;
 /** The most of one answer a read takes in, unless it asks for less. */
 const READ_LIMIT = 2 * 1024 * 1024;
+/** How long GitHub may go quiet, before it answers and between pieces of a file. */
+const QUIET = "30 seconds";
+
+/**
+ * Up to `limit` bytes from `skip` on. What comes before `skip` streams past and is never kept, so
+ * a deep `from` takes as long as GitHub needs to send that much; only GitHub going quiet fails it.
+ */
+export const readWindow = <E, R>(
+  stream: Stream.Stream<Uint8Array, E, R>,
+  skip: number,
+  limit: number,
+) =>
+  Effect.suspend(() => {
+    const chunks: Array<Uint8Array> = [];
+    let size = 0;
+    let cut = false;
+    let toSkip = skip;
+    return stream.pipe(
+      Stream.timeoutOrElse({ duration: QUIET, orElse: () => Stream.fail("quiet" as const) }),
+      Stream.runForEachWhile((whole) =>
+        Effect.sync(() => {
+          if (toSkip >= whole.length) {
+            toSkip -= whole.length;
+            return true;
+          }
+          const chunk = whole.subarray(toSkip);
+          toSkip = 0;
+          const room = limit - size;
+          if (chunk.length > room) {
+            chunks.push(chunk.subarray(0, room));
+            size = limit;
+            cut = true;
+            return false;
+          }
+          chunks.push(chunk);
+          size += chunk.length;
+          return true;
+        }),
+      ),
+      Effect.map(() => {
+        const bytes = new Uint8Array(size);
+        let at = 0;
+        for (const chunk of chunks) {
+          bytes.set(chunk, at);
+          at += chunk.length;
+        }
+        return { bytes, cut };
+      }),
+    );
+  });
 
 /**
  * Never in a token an agent's shell holds: with these it could change a repo's settings, access or
@@ -747,12 +797,9 @@ export const make = Effect.gen(function* () {
     const outgoing = githubRequest("GET", path, accept).pipe(HttpClientRequest.bearerToken(token));
     const none: KinGitHubAppRead = { status: 0, headers: {}, bytes: new Uint8Array(), cut: false };
     return yield* client.execute(outgoing).pipe(
+      // Until GitHub answers; the body then has its own watch (`readWindow`).
+      Effect.timeout(QUIET),
       Effect.flatMap((response) => {
-        const chunks: Array<Uint8Array> = [];
-        let size = 0;
-        let cut = false;
-        // What comes before `skip` streams past and is never kept.
-        let toSkip = skip;
         // GitHub's 204 and 304 carry no body, which the stream reads as a failure.
         if (response.status === 204 || response.status === 304)
           return Effect.succeed<KinGitHubAppRead>({
@@ -761,41 +808,17 @@ export const make = Effect.gen(function* () {
             bytes: new Uint8Array(),
             cut: false,
           });
-        return response.stream.pipe(
-          Stream.runForEachWhile((whole) =>
-            Effect.sync(() => {
-              if (toSkip >= whole.length) {
-                toSkip -= whole.length;
-                return true;
-              }
-              const chunk = whole.subarray(toSkip);
-              toSkip = 0;
-              const room = limit - size;
-              if (chunk.length > room) {
-                chunks.push(chunk.subarray(0, room));
-                size = limit;
-                cut = true;
-                return false;
-              }
-              chunks.push(chunk);
-              size += chunk.length;
-              return true;
-            }),
-          ),
-          Effect.map((): KinGitHubAppRead => {
-            const bytes = new Uint8Array(size);
-            let at = 0;
-            for (const chunk of chunks) {
-              bytes.set(chunk, at);
-              at += chunk.length;
-            }
-            return { status: response.status, headers: { ...response.headers }, bytes, cut };
-          }),
+        return readWindow(response.stream, skip, limit).pipe(
+          Effect.map(({ bytes, cut }): KinGitHubAppRead => ({
+            status: response.status,
+            headers: { ...response.headers },
+            bytes,
+            cut,
+          })),
         );
       }),
       // A redirect is GitHub's answer, never another request.
       Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
-      Effect.timeout("30 seconds"),
       // No cause: requests and answers here can hold tokens.
       Effect.orElseSucceed(() => none),
     );

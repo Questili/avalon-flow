@@ -6,10 +6,12 @@ import { assert, describe, it } from "@effect/vitest";
 import { KinOrgId, KinPersonId } from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../config.ts";
@@ -23,7 +25,7 @@ import { emptyWorld, FakeGitHub, ghApiOutput, ghApiStderr } from "./fakeGitHub.t
 import { setAppRepos } from "./appRepos.ts";
 import { KinGitHubApi, parseGhApi } from "./GitHubWatch.ts";
 import { setRepo } from "./githubWatchStore.ts";
-import { agentsView, KinGitHubApp, make, parseOwnerUse } from "./KinGitHubApp.ts";
+import { agentsView, KinGitHubApp, make, parseOwnerUse, readWindow } from "./KinGitHubApp.ts";
 import { appHost, BOT_EMAIL, BOT_LOGIN, fakeHttp, installApp } from "./KinGitHubApp.testkit.ts";
 
 const orgId = KinOrgId.make("org-app");
@@ -745,4 +747,29 @@ it("takes the secrets out of a recorded command", () => {
   );
   assert.strictEqual(command("env GH_TOKEN=abc gh pr list"), "env GH_TOKEN=[secret] gh pr list");
   assert.isUndefined(parseOwnerUse("not a record"));
+});
+
+// A deep `from` streams everything before it: a slow but steady GitHub is waited for, however
+// long the whole takes, and only one that goes quiet ends the read.
+describe("a raw read from a byte", () => {
+  const piece = new Uint8Array(100).fill(120);
+  it.effect("is waited for while GitHub keeps sending, past 30 seconds in all", () =>
+    Effect.gen(function* () {
+      const steady = Stream.range(1, 10).pipe(
+        Stream.mapEffect(() => Effect.sleep("20 seconds").pipe(Effect.as(piece))),
+      );
+      const fiber = yield* readWindow(steady, 900, 100).pipe(Effect.forkChild);
+      yield* TestClock.adjust("200 seconds");
+      const read = yield* Fiber.join(fiber);
+      assert.deepStrictEqual([read.bytes.length, read.cut], [100, false]);
+    }),
+  );
+  it.effect("ends when GitHub sends nothing for 30 seconds", () =>
+    Effect.gen(function* () {
+      const stalled = Stream.make(piece).pipe(Stream.concat(Stream.never));
+      const fiber = yield* readWindow(stalled, 900, 100).pipe(Effect.flip, Effect.forkChild);
+      yield* TestClock.adjust("31 seconds");
+      assert.strictEqual(yield* Fiber.join(fiber), "quiet");
+    }),
+  );
 });

@@ -233,6 +233,40 @@ const problemOf = (answer: ApiAnswer) => {
   return `GitHub answered ${answer.status}. Avalon Flow tries again in a few minutes.`;
 };
 
+/**
+ * GitHub's own reason for refusing a post, from its answer's JSON `message` and `errors`, such as
+ * "Validation Failed: Body is too long (maximum is 65536 characters)". Never headers.
+ */
+const gitHubReason = (answer: ApiAnswer): string | undefined => {
+  const body = answer.body;
+  if (typeof body !== "object" || body === null) return undefined;
+  const errors = Reflect.get(body, "errors");
+  const parts = [
+    Reflect.get(body, "message"),
+    ...(Array.isArray(errors)
+      ? errors.map((error: unknown) =>
+          typeof error === "object" && error !== null ? Reflect.get(error, "message") : error,
+        )
+      : []),
+  ]
+    .filter((part): part is string => typeof part === "string")
+    .map((part) => part.replace(/\s+/g, " ").trim())
+    .filter((part) => part !== "");
+  return parts.length === 0 ? undefined : parts.join(": ");
+};
+
+/** Why GitHub didn't take a post, in plain words. Nothing retries a post, so none is promised. */
+const postProblem = (what: string, answer: ApiAnswer) => {
+  if (answer.status === 401 || /bad credentials|HTTP 401/i.test(answer.text))
+    return `GitHub didn't post the ${what}: it signed Avalon Flow out. The owner reconnects GitHub in Settings → Connections.`;
+  if (answer.status === 0)
+    return `Avalon Flow couldn't reach GitHub, so the ${what} wasn't posted.`;
+  const reason = answer.status >= 400 && answer.status < 500 ? gitHubReason(answer) : undefined;
+  return reason === undefined
+    ? `GitHub didn't post the ${what} (HTTP ${answer.status}).`
+    : `GitHub didn't post the ${what}. It said: ${reason} (HTTP ${answer.status}).`;
+};
+
 const Login = Schema.Struct({ login: Schema.String, type: Schema.optional(Schema.String) });
 const Notification = Schema.Struct({
   reason: Schema.String,
@@ -1996,7 +2030,7 @@ const ownerReview = Effect.fn("KinGitHubWatch.review")(
         : undefined;
     if (answer.status < 300 && typeof url === "string")
       return { _tag: "posted", url, asOwner: fellBack } satisfies Sent as Sent;
-    const message = `GitHub didn't post the review (${problemOf(answer)})`;
+    const message = postProblem("review", answer);
     // Only GitHub's own refusal says nothing was posted; no answer, or a server error, doesn't.
     return answer.status >= 400 && answer.status < 500
       ? ({ _tag: "refused", reason: "unavailable", message } satisfies Sent as Sent)
@@ -2094,7 +2128,7 @@ const COMMENT_SEND = {
   notCompany: "That repo isn't the company's. Nothing was posted.",
   app: (repo: string) => `Avalon Flow's GitHub App isn't installed on ${repo}. Nothing was posted.`,
   disconnected: "GitHub isn't connected. The owner connects it in Settings, Connections.",
-  rejected: (status: number) => `GitHub didn't post the comment (HTTP ${status}).`,
+  rejected: (answer: ApiAnswer) => postProblem("comment", answer),
   unavailable: "Avalon Flow couldn't read its repo list. Nothing was posted.",
 };
 
@@ -2155,7 +2189,7 @@ export const sendIssueComment = Effect.fn("KinGitHubWatch.sendIssueComment")(
       return {
         _tag: "refused",
         reason: "unavailable",
-        message: COMMENT_SEND.rejected(answer.status),
+        message: COMMENT_SEND.rejected(answer),
       } satisfies SentIssueComment as SentIssueComment;
     const posted =
       answer.status >= 200 && answer.status < 300

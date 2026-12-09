@@ -7,6 +7,20 @@
 
 import * as NodeCrypto from "node:crypto";
 
+/** GitHub's answer to a post whose body is too long, as its REST API words it. */
+const TOO_LONG = {
+  message: "Validation Failed",
+  errors: [
+    {
+      resource: "IssueComment",
+      code: "custom",
+      field: "body",
+      message: "body is too long (maximum is 65536 characters)",
+    },
+  ],
+  documentation_url: "https://docs.github.com/rest",
+};
+
 export interface FakeRepo {
   full_name: string;
   private: boolean;
@@ -171,7 +185,7 @@ export interface FakeWorld {
   down: number | null;
   /** Paths that answer 502 while listed, as GitHub does in a short outage. */
   failing?: string[];
-  /** Paths GitHub refuses while listed (422), having done nothing. */
+  /** Paths GitHub refuses while listed (422, as for a body too long), having done nothing. */
   refusing?: string[];
   /**
    * GitHub's rate limit: from the issue read after `reads` more, every call is refused (429),
@@ -912,7 +926,7 @@ export class FakeGitHub {
     if (this.world.failing?.includes(path) === true)
       return { status: 502, headers: {}, body: { message: "Server Error" } };
     if (this.world.refusing?.includes(path) === true)
-      return { status: 422, headers: {}, body: { message: "Validation Failed" } };
+      return { status: 422, headers: {}, body: TOO_LONG };
     const limit = this.world.limit;
     if (limit !== undefined) {
       if (/^repos\/[^/]+\/[^/]+\/issues\/\d+$/.test(path)) {

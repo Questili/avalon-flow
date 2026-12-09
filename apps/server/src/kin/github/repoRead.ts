@@ -122,7 +122,10 @@ export const READ_REFUSAL = {
 export const READ_NEXT = {
   listed: "Read a file with its path, or list a folder the same way.",
   end: "That is the end of the file.",
-  more: (line: number, of: number) => `More follows: call again with line ${line} (of ${of}).`,
+  more: (line: number, of: number, from?: number) =>
+    from === undefined
+      ? `More follows: call again with line ${line} (of ${of}).`
+      : `More follows: call again with from ${from} and line ${line} (of ${of}).`,
   past: (of: number) => `The file has ${of} lines; ask from a line inside it.`,
   tail: (line: number) =>
     `Line ${line} is longer than one answer holds, so the rest of that line can't be read here.`,
@@ -141,7 +144,8 @@ const SEARCH_PAGE = 20;
 const LINE_CUT = "…[this line goes on past what one answer holds]";
 
 /** One page of a file's text from `from`: whole when it fits one answer, else whole lines. */
-export const filePage = (text: string, from = 1) => {
+/** `byte`: the window's first byte in a file read 1 MB at a time, which the next call repeats. */
+export const filePage = (text: string, from = 1, byte?: number) => {
   const all = text.split("\n");
   const of = text.endsWith("\n") ? all.length - 1 : all.length;
   if (from <= 1 && text.length <= DIFF_CAP)
@@ -154,7 +158,7 @@ export const filePage = (text: string, from = 1) => {
     to += 1;
   }
   const page = all.slice(from - 1, to).join("\n");
-  const next = to < of ? READ_NEXT.more(to + 1, of) : READ_NEXT.end;
+  const next = to < of ? READ_NEXT.more(to + 1, of, byte) : READ_NEXT.end;
   return page.length > DIFF_CAP
     ? {
         text: `${page.slice(0, pieceEnd(page, DIFF_CAP))}${LINE_CUT}`,
@@ -498,7 +502,7 @@ export const readRepo = Effect.fn("KinGitHubRepoRead.read")(function* (
     text = textOf(raw.bytes.subarray(0, end));
   }
   if (text === undefined) return { repo, ref: at, path, next: READ_REFUSAL.binary(path, size) };
-  const page = filePage(text, input.line);
+  const page = filePage(text, input.line, window?.from);
   return yield* shown(
     {
       repo,

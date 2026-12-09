@@ -2071,13 +2071,16 @@ it.effect(
       yield* end("completed");
       yield* runReview(failedEvent.eventId);
       github.world.refusing = [`repos/${APP}/pulls/${number}/reviews`];
-      assert.isFalse(
-        (yield* callAs("tech", "kin_github_review", {
-          repo: APP,
-          number,
-          body: "Still broken.",
-          event: "COMMENT",
-        })).ok,
+      const refusedReview = yield* callAs("tech", "kin_github_review", {
+        repo: APP,
+        number,
+        body: "Still broken.",
+        event: "COMMENT",
+      });
+      assert.isFalse(refusedReview.ok);
+      assert.strictEqual(
+        refusedReview.value.message,
+        "GitHub didn't post the review. It said: Validation Failed: body is too long (maximum is 65536 characters) (HTTP 422).",
       );
       github.world.refusing = [];
       // Final attempt fails -> queue marks the event failed and settles it.
@@ -2244,6 +2247,11 @@ it.effect(
       const late = "export const lateAfter = (eta: number) => eta + 15 * 60_000;\n";
       const long = Array.from({ length: 3000 }, (_, index) => `const line${index} = ${index};`);
       const huge = `${"x".repeat(99)}\n`.repeat(12_000);
+      // Each line names its row, 100 bytes with its newline.
+      const numbered = Array.from(
+        { length: 12_000 },
+        (_, row) => `row ${String(row).padStart(5, "0")} ${"y".repeat(89)}\n`,
+      ).join("");
       const retry =
         "export const retry = { attempts: 3 }; // retry:3\nexport const wait = (): Promise<void> => Promise.resolve();\n";
       const repoOf = (name: string) => github.world.repos.find((one) => one.full_name === name)!;
@@ -2262,6 +2270,7 @@ it.effect(
           "src/oneline.js": `${"x".repeat(DIFF_CAP + 5_000)}\n`,
           "src/long.ts": `${long.join("\n")}\n`,
           "src/huge.txt": huge,
+          "src/numbered.txt": numbered,
           "logo.png": "\u0089PNG\r\n\u001a\n\u0000\u0000",
         },
         "release/1": { "src/alerts/late.ts": "export const lateAfter = () => 0;\n" },
@@ -2863,7 +2872,7 @@ it.effect(
       assert.strictEqual(hugeLines.of, Math.floor((1024 * 1024) / 100));
       assert.strictEqual(
         hugeRead.next,
-        `${READ_NEXT.part(0, firstEnd, 1_200_000)} ${READ_NEXT.more(hugeLines.to + 1, hugeLines.of)} ${READ_NEXT.onFrom(firstEnd)}`,
+        `${READ_NEXT.part(0, firstEnd, 1_200_000)} ${READ_NEXT.more(hugeLines.to + 1, hugeLines.of, 0)} ${READ_NEXT.onFrom(firstEnd)}`,
       );
       assert.strictEqual(
         (yield* read({ repo: APP, path: "src/huge.txt", line: hugeLines.of })).value.next,
@@ -2882,6 +2891,23 @@ it.effect(
       assert.strictEqual(
         rest.next,
         `${READ_NEXT.part(firstEnd, 1_200_000, 1_200_000)} ${READ_NEXT.end}`,
+      );
+      // Inside a later window, doing exactly what the answer says reads that window's next lines.
+      const window = (yield* read({ repo: APP, path: "src/numbered.txt", from: firstEnd })).value;
+      const windowLines = window.lines as { from: number; to: number; of: number };
+      const hint = /More follows: call again with ([^(]+) \(of \d+\)\./.exec(String(window.next));
+      assert.isNotNull(hint, String(window.next));
+      const args = Object.fromEntries(
+        [...hint![1]!.matchAll(/(from|line) (\d+)/g)].map(([, name, value]) => [
+          name,
+          Number(value),
+        ]),
+      );
+      const following = (yield* read({ repo: APP, path: "src/numbered.txt", ...args })).value;
+      const firstRow = firstEnd / 100;
+      assert.strictEqual(
+        String(following.text).split("\n")[0]!.slice(0, 9),
+        `row ${String(firstRow + windowLines.to).padStart(5, "0")}`,
       );
       // What was read for one person stays in their chat: the turn only reads and answers there.
       yield* ask("zoya", chatOf.zoya, "How do late alerts work?");
@@ -3233,7 +3259,13 @@ it.effect(
       const rejected = yield* startIssue();
       const path = (number: number) => `repos/${TRIAGE_REPO}/issues/${number}/comments`;
       github.world.refusing = [path(rejected.number)];
-      assert.isFalse((yield* postTriage("Digest arrives early.")).ok);
+      const refused = yield* postTriage("Digest arrives early.");
+      assert.isFalse(refused.ok);
+      // GitHub's own reason reaches the agent, with no promise of a retry nothing makes.
+      assert.strictEqual(
+        refused.value.message,
+        "GitHub didn't post the comment. It said: Validation Failed: body is too long (maximum is 65536 characters) (HTTP 422).",
+      );
       assert.deepStrictEqual(yield* handled(rejected.key), [{ outcome: "woke", url: null }]);
       assert.deepStrictEqual(yield* handled(`commentfail:${rejected.key}`), [
         { outcome: "failed", url: null },
