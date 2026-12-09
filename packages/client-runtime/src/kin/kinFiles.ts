@@ -80,6 +80,7 @@ export const KIN_FILES = {
   changed: msg("Changed"),
   ownersOnly: msg("Owners only"),
   fromOutside: msg("From outside"),
+  savedAfterReading: (source: string) => msg`Saved after reading: ${{ source }}`,
   docInDocs: msg("Rename it or delete it in Docs."),
   pickerTitle: msg("Move to"),
   pickerCopyTitle: msg("Copy to"),

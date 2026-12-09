@@ -96,12 +96,19 @@ import {
   OUTSIDE_REFUSAL,
   OUTSIDE_SCHEDULE_REFUSAL,
   followsOutsideRead,
+  labelledReadByAgent,
+  markLabelledRead,
   outsideRead,
+  outsideStamp,
   outsideToolAllowed,
   recordSetup,
+  renderLabelledForAgent,
   setUpHere,
   snapshotSource,
+  stampedTextSurvives,
+  turnAllTypedByPerson,
 } from "./OutsideContent.ts";
+import { privateTo } from "../connections/privateTurn.ts";
 import { validZone } from "../triggers/quietHold.ts";
 import { stillAway } from "../triggers/quietHours.ts";
 import { onHostClock } from "../pulse/checkInSeeds.ts";
@@ -286,8 +293,9 @@ export const ReadResult = Schema.Union([
     body: Schema.String,
     reviewOverdue: Schema.Boolean,
     misleading: Schema.Boolean,
+    afterReading: Schema.optional(Schema.String),
   }),
-  Schema.Struct({ item: SharedItem }),
+  Schema.Struct({ item: SharedItem, afterReading: Schema.optional(Schema.String) }),
 ]);
 /** What the owner's search returns of an item: enough to choose what to read, nothing more. */
 const SearchHit = Schema.Struct({
@@ -298,6 +306,7 @@ const SearchHit = Schema.Struct({
   duplicate: Schema.Boolean,
   // Another lead's deferral: that lead's name, so the owner's word can name it (`ownersOther`).
   agent: Schema.optional(Schema.String),
+  afterReading: Schema.optional(Schema.String),
 });
 const SEARCH_WHAT_CHARS = 200;
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
@@ -309,7 +318,14 @@ const clipTitle = (title: string) => {
     : `${parts.slice(0, NOTICE_TITLE_GRAPHEMES).join("")}…`;
 };
 export const SearchResult = Schema.Array(
-  Schema.Union([SearchHit, Schema.Struct({ ...SharedHead.fields, duplicate: Schema.Boolean })]),
+  Schema.Union([
+    SearchHit,
+    Schema.Struct({
+      ...SharedHead.fields,
+      duplicate: Schema.Boolean,
+      afterReading: Schema.optional(Schema.String),
+    }),
+  ]),
 );
 /** An authority refusal: who is calling, or when. Its reason is never spelled out. */
 const denied = () =>
@@ -1550,6 +1566,32 @@ const make = Effect.gen(function* () {
     )}---\n${body}`;
     const written = yield* parseFrontMatter(ctx.orgId, path, text, true);
     const saved = fingerprint({ head: written.frontMatter, body: written.body });
+    const turnStamp = yield* outsideStamp(ctx).pipe(provideSql);
+    const turnTypedByPerson =
+      turnStamp !== undefined
+        ? false
+        : yield* turnAllTypedByPerson(ctx, input.sourceEventId).pipe(provideSql);
+    const prior =
+      current._tag === "Some"
+        ? current.value
+        : replaced._tag === "Some"
+          ? replaced.value
+          : undefined;
+    const survives =
+      prior !== undefined &&
+      stampedTextSurvives(
+        [prior.head.title, prior.body],
+        [written.frontMatter.title, written.body],
+      );
+    const readByAgent =
+      prior !== undefined &&
+      (yield* labelledReadByAgent(ctx, "memory", prior.head.id).pipe(provideSql));
+    const outsideSource =
+      turnStamp !== undefined
+        ? turnStamp
+        : turnTypedByPerson && prior !== undefined && !survives && !readByAgent
+          ? null
+          : undefined;
     const first = yield* receipt(
       ctx,
       `item:${fields.id}`,
@@ -1567,6 +1609,7 @@ const make = Effect.gen(function* () {
               sourceEventId: input.sourceEventId,
               ...(input.supersedes === undefined ? {} : { supersedes: input.supersedes }),
               ...(input.besides === undefined ? {} : { besides: input.besides }),
+              ...(outsideSource === undefined ? {} : { outsideSource }),
             }),
           (reserved, exit) =>
             !reserved || Exit.isSuccess(exit)
@@ -1583,6 +1626,13 @@ const make = Effect.gen(function* () {
             ? Effect.fail(yield* sharedRefusal(ctx, audience, staged.failure))
             : Effect.fail(staged.failure);
         }
+        if (
+          prior !== undefined &&
+          prior.head.id !== fields.id &&
+          readByAgent &&
+          outsideSource === undefined
+        )
+          yield* markLabelledRead(ctx, "memory", fields.id).pipe(provideSql);
         // Who may know what was just written, from stored rows alone: the owner's own message
         // or a teammate's own words let the team know it; anything else only suggests it.
         if (sensitive) return;
@@ -1598,9 +1648,25 @@ const make = Effect.gen(function* () {
     );
     return { itemId: fields.id, newSharedClaim: first && shared && fields.kind === "claim" };
   });
+  const outsideLabelsOf = Effect.fn("LeadMemory.outsideLabelsOf")(function* (
+    orgId: KinOrgId,
+    itemIds: ReadonlyArray<string>,
+  ) {
+    if (itemIds.length === 0) return new Map<string, string>();
+    const rows = yield* sql<{ itemId: string; outsideSource: string }>`
+      SELECT item_id AS "itemId", outside_source AS "outsideSource"
+      FROM kin_memory_labels
+      WHERE org_id = ${orgId} AND item_id IN ${sql.in(itemIds)} AND outside_source IS NOT NULL`;
+    return new Map(rows.map((row) => [row.itemId, row.outsideSource] as const));
+  });
   return LeadMemory.of({
     search: Effect.fn("LeadMemory.search")(function* (scope, input) {
       const { ctx, audience } = yield* turn(scope);
+      const reader =
+        (yield* privateTo(ctx).pipe(
+          provideSql,
+          Effect.orElseSucceed(() => null),
+        )) ?? undefined;
       if (audience !== "owner_only") {
         // Only by what the turn may read, so no filter tells it about the fields it may not.
         if (
@@ -1621,9 +1687,32 @@ const make = Effect.gen(function* () {
         );
         const counts = new Map<string, number>();
         for (const { head } of visible) counts.set(head.id, (counts.get(head.id) ?? 0) + 1);
-        return visible.slice(0, input.limit ?? 50).map((item) => {
+        const shown = visible.slice(0, input.limit ?? 50);
+        const outside = yield* outsideLabelsOf(
+          ctx.orgId,
+          shown.map((item) => item.head.id),
+        );
+        const renderedOutside = new Map<string, string>();
+        for (const [itemId, stamp] of outside)
+          renderedOutside.set(
+            itemId,
+            yield* renderLabelledForAgent({
+              turn: ctx,
+              kind: "memory",
+              id: itemId,
+              stamp,
+              detailed: false,
+              reader,
+            }).pipe(provideSql),
+          );
+        return shown.map((item) => {
           const { body: _body, ...head } = shareable(item);
-          return { ...head, duplicate: (counts.get(item.head.id) ?? 0) > 1 };
+          const afterReading = renderedOutside.get(item.head.id);
+          return {
+            ...head,
+            duplicate: (counts.get(item.head.id) ?? 0) > 1,
+            ...(afterReading === undefined ? {} : { afterReading }),
+          };
         });
       }
       const found = yield* memory.query(
@@ -1648,6 +1737,23 @@ const make = Effect.gen(function* () {
       const counts = new Map<string, number>();
       for (const item of projected) counts.set(item.id, (counts.get(item.id) ?? 0) + 1);
       const shown = projected.slice(0, input.limit ?? 50);
+      const outside = yield* outsideLabelsOf(
+        ctx.orgId,
+        shown.map((item) => item.id),
+      );
+      const renderedOutside = new Map<string, string>();
+      for (const [itemId, stamp] of outside)
+        renderedOutside.set(
+          itemId,
+          yield* renderLabelledForAgent({
+            turn: ctx,
+            kind: "memory",
+            id: itemId,
+            stamp,
+            detailed: true,
+            reader,
+          }).pipe(provideSql),
+        );
       const made = shown.flatMap((item) =>
         item.kind === "deferral" && item.source_event !== undefined ? [item.source_event] : [],
       );
@@ -1661,25 +1767,29 @@ const make = Effect.gen(function* () {
               (row) => [row.eventId, row.name] as const,
             ),
       );
-      return shown.map((item) => ({
-        id: item.id,
-        kind: item.kind,
-        title: item.title,
-        ...(item.what === undefined
-          ? {}
-          : {
-              what: cutText(item.what, SEARCH_WHAT_CHARS),
-            }),
-        status: item.status,
-        due: item.due,
-        reviewOverdue: reviewOverdueBy(item, now),
-        ...(item.invalid_at === null ? {} : { misleading: true as const }),
-        ...(item.superseded_by === null ? {} : { supersededBy: item.superseded_by }),
-        duplicate: (counts.get(item.id) ?? 0) > 1,
-        ...(item.source_event !== undefined && makers.has(item.source_event)
-          ? { agent: makers.get(item.source_event)! }
-          : {}),
-      }));
+      return shown.map((item) => {
+        const afterReading = renderedOutside.get(item.id);
+        return {
+          id: item.id,
+          kind: item.kind,
+          title: item.title,
+          ...(item.what === undefined
+            ? {}
+            : {
+                what: cutText(item.what, SEARCH_WHAT_CHARS),
+              }),
+          status: item.status,
+          due: item.due,
+          reviewOverdue: reviewOverdueBy(item, now),
+          ...(item.invalid_at === null ? {} : { misleading: true as const }),
+          ...(item.superseded_by === null ? {} : { supersededBy: item.superseded_by }),
+          duplicate: (counts.get(item.id) ?? 0) > 1,
+          ...(item.source_event !== undefined && makers.has(item.source_event)
+            ? { agent: makers.get(item.source_event)! }
+            : {}),
+          ...(afterReading === undefined ? {} : { afterReading }),
+        };
+      });
     }, Effect.mapError(failure)),
     read: Effect.fn("LeadMemory.read")(function* (scope, input) {
       const { ctx, audience } = yield* turn(scope);
@@ -1693,8 +1803,30 @@ const make = Effect.gen(function* () {
         { lead: ctx.agentId, wakeup: ctx.wakeupId },
         labels === undefined ? undefined : (candidate) => reaches(audience, candidate, labels),
       );
+      const reader =
+        (yield* privateTo(ctx).pipe(
+          provideSql,
+          Effect.orElseSucceed(() => null),
+        )) ?? undefined;
+      const outside = yield* outsideLabelsOf(ctx.orgId, [item.head.id]);
+      const stamp = outside.get(item.head.id);
+      const afterReading =
+        stamp === undefined
+          ? undefined
+          : yield* renderLabelledForAgent({
+              turn: ctx,
+              kind: "memory",
+              id: item.head.id,
+              stamp,
+              detailed: !shared,
+              reader,
+            }).pipe(provideSql);
       // Review dates and invalidation are not in the projection, so a shared turn never gets them.
-      if (shared) return { item: shareable(item) };
+      if (shared)
+        return {
+          item: shareable(item),
+          ...(afterReading === undefined ? {} : { afterReading }),
+        };
       const now = DateTime.toEpochMillis(yield* DateTime.now);
       const [head] = yield* ownersView(
         ctx,
@@ -1705,6 +1837,7 @@ const make = Effect.gen(function* () {
         head: head!,
         reviewOverdue: reviewOverdueBy(item.head, now),
         misleading: item.head.invalid_at !== null,
+        ...(afterReading === undefined ? {} : { afterReading }),
       };
     }, Effect.mapError(failure)),
     write: Effect.fn("LeadMemory.write")(function* (scope, input) {
@@ -1889,11 +2022,13 @@ const make = Effect.gen(function* () {
             // Out of the team's memory, whoever set it.
             sensitive: true,
           };
+          const deferOutside = yield* outsideStamp(ctx).pipe(provideSql);
           const stage = writer.stage(ctx.orgId, ctx.wakeupId, {
             path: `deferrals/${id}.md`,
             createOnly: true,
             content: `---\n${stringify(fields)}---\n${input.what}\n`,
             sourceEventId: input.sourceEventId,
+            ...(deferOutside === undefined ? {} : { outsideSource: deferOutside }),
           });
           yield* receipt(
             ctx,

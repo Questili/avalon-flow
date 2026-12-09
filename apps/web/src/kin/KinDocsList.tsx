@@ -37,6 +37,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinLists";
 import { KIN_WORK_HOME, kinPlaceLists } from "@t3tools/client-runtime/kin/kinWorkHome";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
+import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
 import { kinWorkOffline } from "@t3tools/client-runtime/kin/kinWork";
 import { kinListShown } from "@t3tools/client-runtime/kin/kinWorkList";
 import type {
@@ -58,6 +59,7 @@ import {
   TableIcon,
   Undo2Icon,
 } from "lucide-react";
+import { useMessages } from "gt-react";
 import { useState } from "react";
 
 import { Badge } from "../components/ui/badge";
@@ -109,6 +111,7 @@ function KinDocRowButton(props: {
   readonly onRestore?: () => void;
   readonly restoring?: boolean;
 }) {
+  const m = useMessages();
   const { row, onFile, onRestore } = props;
   return (
     <div className="flex min-w-0 items-center gap-2">
@@ -127,6 +130,11 @@ function KinDocRowButton(props: {
                 {KIN_WHAT_WE_SELL.pinned}
               </Badge>
             ) : null}
+            {row.afterReading === null ? null : (
+              <Badge size="sm" variant="warning">
+                {m(KIN_FILES.fromOutside)}
+              </Badge>
+            )}
             {row.private ? <KinWorkPrivateMark /> : null}
           </span>
           <span className="truncate text-xs text-muted-foreground">{row.line}</span>

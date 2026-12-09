@@ -1,4 +1,6 @@
 import { KIN_DOCS } from "@t3tools/client-runtime/kin/kinDocs";
+import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
+import { useMessages } from "gt-react-native";
 import { useKinIsOwnerLevel, useKinOpensClients } from "./state/kinChatOnly";
 import { KIN_RETRY, kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
@@ -1475,6 +1477,7 @@ function KinActivity(props: {
   readonly projectNote?: ReturnType<typeof kinProjectNoteLine>;
   readonly onOpenProject: (key: KinRecordKey) => void;
 }) {
+  const m = useMessages();
   const pinned = props.projectNote;
   return (
     <View className="gap-3">
@@ -1514,6 +1517,11 @@ function KinActivity(props: {
             <Text textRole="body" selectable className="mt-1 text-foreground">
               {pinned.body}
             </Text>
+            {pinned.afterReading === null ? null : (
+              <Text textRole="footnote" className="mt-1 text-foreground-muted">
+                {m(KIN_FILES.savedAfterReading(pinned.afterReading))}
+              </Text>
+            )}
           </View>
         </View>
       )}

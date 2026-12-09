@@ -322,6 +322,7 @@ export function kinProjectNoteLine(note: KinProjectNote, names: KinWorkNames, no
     when: formatKinTime(new Date(note.at), now),
     body: note.body,
     project: note.project,
+    afterReading: note.afterReading ?? null,
   };
 }
 
@@ -751,6 +752,7 @@ export interface KinActivityLine {
     readonly files: ReadonlyArray<KinAttachment>;
     readonly removed: boolean;
     readonly canRemove: boolean;
+    readonly afterReading: string | null;
   } | null;
 }
 
@@ -850,6 +852,7 @@ function commentLine(comment: KinRecordComment, names: KinWorkNames, now: Date):
       files: comment.files,
       removed,
       canRemove: comment.canRemove === true,
+      afterReading: removed ? null : (comment.afterReading ?? null),
     },
   };
 }
