@@ -10,6 +10,7 @@ import {
   aborted,
   askedIn,
   askersDirectChat,
+  chatAsker,
   effectiveAudience,
   SHARED_REFUSAL,
   turnChat,
@@ -127,6 +128,11 @@ const ownDirectTurn: Condition = Effect.fnUntraced(function* (turn) {
   return (yield* mailboxPerson(turn)) !== null;
 });
 
+/** One person explicitly asked in chat (by message or card tap) in this turn. */
+const spaceAsker: Condition = Effect.fnUntraced(function* (turn) {
+  return (yield* chatAsker(turn)) !== null;
+});
+
 /** The turn answers in the company chat: what it makes is shared with the whole team. */
 export const inCompanyChat = Effect.fn("KinSharedTools.inCompanyChat")(function* (turn: Turn) {
   const chat = yield* turnChat(turn);
@@ -144,6 +150,9 @@ const t3ToolsRefused = Object.fromEntries(
 
 export const MONEY_IN_CHECK_REFUSAL =
   "Only the owner or a co-owner can check money received against the bank, in their own chat with you.";
+
+export const SPACE_ASKER_REFUSAL =
+  "I read or change a space page for one person at a time, for whoever asks. Ask me again in your own message.";
 
 export const SHARED_TOOLS = {
   kin_chat_post: inTurnChat,
@@ -267,10 +276,10 @@ export const SHARED_TOOLS = {
   company_profile: "refused",
   // How Kin is set up for the company is the owner level's to change.
   company_sections: "refused",
-  // A space is one person's own page: read and shaped only in their own chat with the agent.
-  space_read: ownDirectTurn,
-  space_shape: ownDirectTurn,
-  space_catalogue: ownDirectTurn,
+  // A space is one person's own page: read and shaped for the one person who asked, in any chat.
+  space_read: spaceAsker,
+  space_shape: spaceAsker,
+  space_catalogue: spaceAsker,
   numbers_watch: "refused",
   // A statement is the owner's bank account; reading one marks the turn as a sensitive read.
   statement_read: "refused",
@@ -372,7 +381,12 @@ export const toolRefusal = Effect.fn("KinSharedTools.refusal")(
     if (yield* aborted(turn)) return SHARED_REFUSAL;
     if ((yield* personalRunMayUse(turn, name, args)) === false) return PERSONAL_RUN_REFUSAL;
     if (confined) return undefined;
-    const refusal = name === "money_in_check" ? MONEY_IN_CHECK_REFUSAL : SHARED_REFUSAL;
+    const refusal =
+      name === "money_in_check"
+        ? MONEY_IN_CHECK_REFUSAL
+        : name === "space_read" || name === "space_shape" || name === "space_catalogue"
+          ? SPACE_ASKER_REFUSAL
+          : SHARED_REFUSAL;
     const triage = yield* triageToolAllowed(turn, name);
     if (triage !== undefined) return triage ? undefined : refusal;
     const review = yield* reviewToolAllowed(turn, name, args);

@@ -38,11 +38,10 @@ const readOrKeep = [
   "client_read",
   "numbers_read",
   "web_page",
+  "kin_skip",
   "space_catalogue",
   "space_read",
-  // Their own page only (`ownDirectTurn`), recorded and undoable.
   "space_shape",
-  "kin_skip",
 ] as const;
 
 const ownFields = new Set([

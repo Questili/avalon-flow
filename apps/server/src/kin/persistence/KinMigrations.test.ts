@@ -468,6 +468,7 @@ describe("Kin migrations", () => {
           { name: "idx_kin_lead_access_person" },
           { name: "idx_kin_lead_deliveries_pending" },
           { name: "idx_kin_leads_org_domain" },
+          { name: "idx_kin_message_outside_media_msg" },
           { name: "idx_kin_messages_agent_thread" },
           { name: "idx_kin_messages_changes" },
           { name: "idx_kin_messages_conversation" },
@@ -5941,7 +5942,7 @@ it.effect(
       ]);
 
       // Running K279 a second time changes nothing.
-      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id = 279`;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 279`;
       assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(279));
       assert.deepStrictEqual(
         yield* sql`SELECT chat_id, shared_from_seq FROM kin_chats ORDER BY chat_id`,
@@ -5951,6 +5952,76 @@ it.effect(
         yield* sql`SELECT member_id, joined_seq FROM kin_chat_members ORDER BY member_id`,
         membersAfterFirst,
       );
+      assert.deepStrictEqual(yield* runKinMigrations(), []);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "K280 keeps each register's latest change from the changes already there and every change after, and is idempotent",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runKinMigrations();
+      yield* sql`DROP TRIGGER kin_record_change_head`;
+      yield* sql`DROP TABLE kin_register_change_heads`;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 280`;
+      yield* sql`PRAGMA foreign_keys = OFF`;
+      yield* sql`INSERT INTO kin_orgs (org_id, name, created_at) VALUES ('org', 'Ambermill', ${timestamp})`;
+      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+        owner_id, created_by_kind, created_by_id, origin_key, created_at, updated_at)
+      VALUES ('org', 'c1', 'clients', 'C-1', 'Invented client', 'person', 'rhea', 'person', 'rhea', 'o1', 0, 0),
+             ('org', 't1', 'tasks', 'T-1', 'Invented task', 'person', 'rhea', 'person', 'rhea', 'o2', 0, 0)`;
+      const change = (recordId: string, rev: number) =>
+        sql`INSERT INTO kin_record_changes (org_id, record_id, rev, at, actor_kind, actor_id, via,
+          kind, fields_json)
+        VALUES ('org', ${recordId}, ${rev}, 0, 'person', 'rhea', 'owner', 'updated', '[]')`;
+      yield* change("c1", 1);
+      yield* change("t1", 1);
+      yield* change("c1", 2);
+      yield* change("t1", 2);
+      const heads = () =>
+        sql`SELECT register_id, seq FROM kin_register_change_heads ORDER BY register_id`;
+
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(280));
+      assert.deepStrictEqual(yield* heads(), [
+        { register_id: "clients", seq: 3 },
+        { register_id: "tasks", seq: 4 },
+      ]);
+      yield* change("t1", 3);
+      yield* change("c1", 3);
+      yield* change("t1", 4);
+      assert.deepStrictEqual(yield* heads(), [
+        { register_id: "clients", seq: 6 },
+        { register_id: "tasks", seq: 7 },
+      ]);
+
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 280`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(280));
+      assert.deepStrictEqual(yield* heads(), [
+        { register_id: "clients", seq: 6 },
+        { register_id: "tasks", seq: 7 },
+      ]);
+      assert.deepStrictEqual(yield* runKinMigrations(), []);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "K281 creates kin_message_outside_media on a database without it and is safe to run twice",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runKinMigrations();
+      yield* sql`DROP TABLE kin_message_outside_media`;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 281`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(281));
+      yield* sql`INSERT INTO kin_message_outside_media
+        (org_id, message_id, address, fetch_url, kind, host, load, position)
+        VALUES ('org', 'msg-1', 'https://cdn.example/a.png', 'https://cdn.example/a.png', 'media', NULL, 'auto', 0)`;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 281`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(281));
+      const rows = yield* sql<{ address: string; load: string }>`
+        SELECT address, load FROM kin_message_outside_media WHERE org_id = 'org' AND message_id = 'msg-1'`;
+      assert.deepStrictEqual(rows, [{ address: "https://cdn.example/a.png", load: "auto" }]);
       assert.deepStrictEqual(yield* runKinMigrations(), []);
     }).pipe(Effect.provide(layer)),
 );

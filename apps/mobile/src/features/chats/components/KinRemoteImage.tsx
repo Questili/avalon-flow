@@ -1,15 +1,17 @@
+import type { EnvironmentId } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
-import { useContext, useState } from "react";
+import { useContext } from "react";
 import { Alert } from "react-native";
 
 import type {
   MarkdownImageRequest,
   SelectableMarkdownTextProps,
 } from "../../../native/SelectableMarkdownText.types";
+import { tryOpenWebLink } from "../../../lib/openExternalUrl";
 import { PullRequestMediaContext } from "../../pull-requests/PullRequestMedia";
-import { ThreadMarkdownImageView } from "../../threads/ThreadMarkdownImage";
-import { KinOutsideCard, kinOutsideAddress } from "./KinOutsideCard";
-import { kinWaitsForTap } from "../kinWaitsForTap";
+import { kinOutsideAddress } from "./KinOutsideCard";
+import { KinOutsideMediaView, useKinOutsideInlineSource } from "./KinOutsideMedia";
+import { kinFromOutside } from "../kinFromOutside";
 
 // An empty source keeps the renderer's placeholder and requests nothing.
 const NO_REQUEST = { uri: "" };
@@ -18,10 +20,9 @@ const NO_REQUEST = { uri: "" };
 export const kinNoImages = () => NO_REQUEST;
 
 /**
- * The image props every phone markdown view renders with. An image from outside the app gets no
- * request: in a sentence, list or table it keeps the renderer's placeholder, and on a line of its
- * own it is a card that loads it on a tap. So text an agent writes can't make the phone fetch an
- * address that carries what the agent read.
+ * The image props every phone markdown view renders with. An image from outside the app loads
+ * only through our own server: on a line of its own it is drawn here, and inside a sentence the
+ * native view gets our server's address, or an empty source while it may not load.
  */
 export function useKinRemoteImages(
   props: SelectableMarkdownTextProps,
@@ -29,58 +30,53 @@ export function useKinRemoteImages(
   const gt = useGT();
   const { renderImage, resolveImageSource } = props;
   // A pull request's own media come through the host, as on the web.
-  const viaHost = useContext(PullRequestMediaContext) !== null;
-  const outside = (href: string) => kinWaitsForTap(href, viaHost);
+  const pullRequest = useContext(PullRequestMediaContext);
+  const viaHost = pullRequest !== null;
+  const outside = (href: string) => kinFromOutside(href, viaHost);
+  const inline = useKinOutsideInlineSource(pullRequest?.environmentId);
   const open = props.onImagePress ?? props.onLinkPress;
   return {
     ...props,
     renderImage: (image: MarkdownImageRequest) =>
       outside(image.href) ? (
-        <KinRemoteImage key={image.href} image={image} onOpen={open} />
+        <KinRemoteImage key={image.href} image={image} environmentId={pullRequest?.environmentId} />
       ) : (
         renderImage?.(image)
       ),
     resolveImageSource: (image: MarkdownImageRequest) =>
-      outside(image.href) ? NO_REQUEST : (resolveImageSource?.(image) ?? null),
-    // An inline outside image is an empty placeholder: a tap asks first, showing the address.
+      outside(image.href) ? inline(image.href) : (resolveImageSource?.(image) ?? null),
+    // A picture inside a sentence opens from our server; one that may not load yet opens its
+    // address in the browser, after asking, showing it whole.
     onImagePress:
       open === undefined
         ? undefined
-        : (href: string) => {
+        : async (href: string) => {
             if (!outside(href)) return open(href);
-            Alert.alert(gt`Load this image?`, kinOutsideAddress(href), [
+            const own = (await inline(href)).uri;
+            if (own !== "") return open(own);
+            Alert.alert(gt`Open this address?`, kinOutsideAddress(href), [
               { text: gt`Cancel`, style: "cancel" },
-              { text: gt`Show`, onPress: () => open(href) },
+              {
+                text: gt({ context: "verb, opens an address" })`Open`,
+                onPress: () => void tryOpenWebLink(kinOutsideAddress(href)),
+              },
             ]);
           },
   };
 }
 
-/** An outside image on a line of its own: its words and its whole address, until tapped. */
+/** An outside image on a line of its own, loaded through our own server. */
 export function KinRemoteImage(props: {
   readonly image: MarkdownImageRequest;
-  readonly onOpen: ((href: string) => void) | undefined;
+  readonly environmentId: EnvironmentId | undefined;
 }) {
   const gt = useGT();
-  const [shown, setShown] = useState(false);
-  const address = kinOutsideAddress(props.image.href);
   const alt = props.image.alt?.trim();
-  if (shown) {
-    return (
-      <ThreadMarkdownImageView
-        uri={address}
-        sourceKey={address}
-        unavailable={false}
-        alt={props.image.alt}
-        onPressPreview={() => props.onOpen?.(props.image.href)}
-      />
-    );
-  }
   return (
-    <KinOutsideCard
+    <KinOutsideMediaView
       address={props.image.href}
       label={alt ? gt`Image: ${{ alt }}` : gt`Image`}
-      onLoad={() => setShown(true)}
+      environmentId={props.environmentId}
     />
   );
 }

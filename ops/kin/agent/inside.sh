@@ -1,9 +1,21 @@
 #!/bin/sh
 # Runs inside the sandbox (after --unshare-net on Linux) before the requested program.
-# Starts the loopback-to-Unix-socket MCP bridge, applies the sanitized child env file
-# (and immediately unlinks it), raises OOM score so the runner survives an agent OOM
-# under OOMPolicy=continue, then execs the requested command.
+# Reads the program and its arguments (one file each) into "$@", starts the loopback-to-Unix-socket
+# MCP bridge, applies the sanitized child env file (and immediately unlinks it), enters the
+# working folder, raises OOM score so the runner survives an agent OOM under OOMPolicy=continue,
+# then execs the requested command.
 set -eu
+
+# Each argument's bytes as written; the trailing x keeps trailing newlines.
+argv_dir="${KIN_ARGV_DIR:?}"
+unset KIN_ARGV_DIR
+set --
+for arg_file in "$argv_dir"/*; do
+  [ -f "$arg_file" ] || continue
+  arg=$(cat -- "$arg_file" && printf x)
+  set -- "$@" "${arg%x}"
+done
+rm -rf -- "$argv_dir"
 
 if [ -n "${KIN_MCP_PORT:-}" ] && [ -n "${KIN_MCP_SOCK:-}" ]; then
   socat "TCP-LISTEN:${KIN_MCP_PORT},bind=127.0.0.1,fork,reuseaddr" "UNIX-CONNECT:${KIN_MCP_SOCK}" </dev/null >/dev/null 2>&1 &
@@ -46,8 +58,22 @@ fi
 
 unset KIN_MCP_SOCK KIN_CLEAR_NO_PROXY
 
+# Resolved here, inside the sandbox: a link another run of this thread swaps in can't take the
+# run outside its own folder, because the folder entered is checked after the move.
+work_dir="${KIN_WORK_DIR:?}"
+cd -P -- "${KIN_CWD:?}" || {
+  echo "kin-agent inside: can't enter the working folder ${KIN_CWD}" >&2
+  exit 1
+}
+case "$(pwd -P)/" in
+  "$work_dir"/*) ;;
+  *)
+    echo "kin-agent inside: the working folder resolves outside this thread's folder" >&2
+    exit 1
+    ;;
+esac
+unset KIN_WORK_DIR KIN_CWD
+
 { echo 300 >/proc/self/oom_score_adj; } 2>/dev/null || true
 
-# Close any directory fds passed to bwrap for TOCTOU-free /proc/self/fd/<n> mounts.
-exec 3>&- 4>&- 5>&-
 exec "$@"

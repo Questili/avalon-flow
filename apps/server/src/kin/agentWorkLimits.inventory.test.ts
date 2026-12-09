@@ -83,6 +83,10 @@ const exceptions: Readonly<Record<string, string>> = {
   "lead/toolCatalog.ts": "SUMMARY_MAX_CHARS",
   "lead/turn/shellOutsideRead.ts": "MAX_NESTED_SHELLS",
   "mcp/KinToolGate.ts": "TASK_LIMIT_REFUSAL",
+  // Server-survival bounds on outside media fetching and caching, a per-viewer queue (never a
+  // refusal) and the disk budget; not agent work.
+  "media/KinOutsideMedia.ts":
+    "OUTSIDE_MEDIA_MAX_REDIRECTS OUTSIDE_MEDIA_CACHE_MAX_BYTES OUTSIDE_MEDIA_STREAM_MAX_BYTES SNIFF_CACHE_MAX OUTSIDE_MEDIA_FETCHES_PER_VIEWER OUTSIDE_MEDIA_CACHE_BUDGET",
   "memory/MemoryChanges.ts": "PREVIEW_MAX",
   "memory/MemoryLander.ts": "MAX_BATCHES_PER_RUN",
   "memory/MemoryPullRequests.ts": "MAX_OPEN_PAGES MAX_RUNS CHECK_DEADLINE",
@@ -106,7 +110,6 @@ const exceptions: Readonly<Record<string, string>> = {
   "pulse/senses/capped.ts": "SENSE_CAP",
   "pulse/told.ts": "MAX_FAILED_ATTEMPTS",
   "pulse/weekly.ts": "CAP",
-  "push/KinPushDevices.ts": "KIN_PUSH_DEVICES_PER_PERSON",
   "push/KinPushSender.ts": "KIN_APNS_PAYLOAD_MAX KIN_FCM_DATA_MAX WITHDRAW_PAYLOAD_MAX",
   "push/turnAsks.ts": "MAX_TURNS",
   "questions/KinAsks.ts": "CLOSE_TEXT_MAX HOST_LIFE_MAX_MS",
@@ -120,8 +123,6 @@ const exceptions: Readonly<Record<string, string>> = {
   "sales/pageText.ts": "MAX_TAG_BUFFER",
   "sales/read.ts": "PLAIN_ADDRESS_MAX",
   "sales/webPage.ts": "REDIRECTS_MAX TITLE_MAX MAX_SKIP_WIRE_BYTES",
-  // A screen read size, says how many it left out; not agent work.
-  "spaces/KinSpaces.ts": "CLIENT_CAP",
   "tasksKey/chat.ts": "KEY_TEAM_MESSAGE_MAX_LENGTH",
   "tasksKey/tasks.ts": "LIST_CAP",
   "textLimits.ts": "MAIL_BODY_MAX NOTES_MAX",
@@ -163,6 +164,7 @@ const exceptions: Readonly<Record<string, string>> = {
   "work/statements/statementTable.ts": "LINE_CAPS",
   "work/unconfirmedFacts.ts": "SHOWN_MAX",
   "work/workPrompt.ts": "CHANGED_CAP",
+  "spaces/KinSpaces.ts": "CACHE_MAX_VIEWERS CACHE_MAX_QUERIES",
   "work/workStream.ts": "REPLAY_LIMIT",
   "work/zipStream.ts": "LIMIT",
 };

@@ -106,6 +106,7 @@ export function ThreadMarkdownImageView(props: {
   readonly format?: "svg";
   readonly actionsSource?: MediaActionsSource;
   readonly onPressPreview: (source: FilePreviewSource) => void;
+  readonly onFailed?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const withGallery = useFilePreviewGallery();
@@ -214,7 +215,10 @@ export function ThreadMarkdownImageView(props: {
                         : { sourceKey: props.sourceKey, size },
                     )
                   }
-                  onError={() => setFailure({ uri: props.uri, failed: true })}
+                  onError={() => {
+                    setFailure({ uri: props.uri, failed: true });
+                    props.onFailed?.();
+                  }}
                 />
               )}
             </ZoomableImagePressable>

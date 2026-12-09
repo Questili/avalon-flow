@@ -196,6 +196,7 @@ export const replayColumns = new Map([
   ["kin_memory_shared_writes", "bytes item_id org_id person_id wakeup_id written_at"],
   ["kin_message_attachments", "attachment_id chat_id message_id org_id"],
   ["kin_message_names", "message_id names_json org_id"],
+  ["kin_message_outside_media", "address fetch_url host kind load message_id org_id position"],
   [
     "kin_messages",
     "ask_ref_json attachments_json author_agent_id author_kind author_member_id author_owner_person_id author_person_id author_role author_thread_id body change_seq chat_id client_message_id created_at discussion_id edited_at embeds_json file_refs_json floor_run_id form group_manager_json intent kind lapsed_question_json mentions_json message_id org_id origin_json posting_wakeup_id refs_json relay_json reply_to sent_by seq silent source_wakeup_id status when_json why_no_turn widget_id withdrawn_json",
@@ -321,6 +322,7 @@ export const replayColumns = new Map([
     "failing_since last_attempt_at last_day last_error last_success_at source",
   ],
   ["kin_reference_rates", "currency day fetched_at per_eur source"],
+  ["kin_register_change_heads", "org_id register_id seq"],
   [
     "kin_registers",
     "archived_at bank_register built_in created_at definition_json key_prefix name next_number org_id register_id rev",
