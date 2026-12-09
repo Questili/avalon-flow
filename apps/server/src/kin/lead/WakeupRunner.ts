@@ -2817,8 +2817,20 @@ const make = Effect.gen(function* () {
               ? yield* sql<{ chatId: string | null }>`SELECT reply_chat_id AS "chatId"
                   FROM kin_wakeups WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`
               : [];
+            const folderChat = reply?.chatId ?? "";
+            const folderReaders =
+              ownFolder && !bills && folderChat !== ""
+                ? yield* sql<{ personId: string }>`SELECT DISTINCT person_id AS "personId"
+                    FROM kin_chat_members
+                    WHERE org_id = ${orgId} AND chat_id = ${folderChat}
+                      AND principal_kind = 'person' AND left_at IS NULL AND person_id IS NOT NULL
+                    ORDER BY person_id`
+                : [];
             const folder = ownFolder
-              ? yield* memory.chatCheckout(orgId, agentId, reply?.chatId ?? "")
+              ? yield* memory.chatCheckout(orgId, agentId, folderChat, {
+                  reset: bills || folderChat === "",
+                  audienceKey: folderReaders.map((member) => member.personId).join(","),
+                })
               : null;
             const ownerScoped = !shared && ownerAtBuild !== undefined;
             const mixed = !shared && ownerReaders !== undefined && !ownerScoped;

@@ -9549,6 +9549,11 @@ describe("WakeupRunner", () => {
       const leadFolder = `${folders}/memory-read-lead`;
       yield* fs.makeDirectory(leadFolder);
       const cwds = yield* Queue.unbounded<string | null>();
+      const checkoutCalls: Array<{
+        readonly chat: string;
+        readonly reset: boolean | undefined;
+        readonly audienceKey: string | undefined;
+      }> = [];
       const filesIn = (folder: string) =>
         fs
           .readDirectory(folder, { recursive: true })
@@ -9715,6 +9720,16 @@ describe("WakeupRunner", () => {
         const [shared] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n
           FROM kin_wakeups WHERE org_id = ${orgId} AND audience = 'shared'`;
         assert.strictEqual(shared?.n, 6);
+        // Shared chat turns pass sorted active human readers with reset: false; bills turns reset.
+        assert.deepStrictEqual(checkoutCalls, [
+          { chat: "teammate-direct", reset: false, audienceKey: "teammate" },
+          { chat: "team-room", reset: false, audienceKey: "owner,teammate" },
+          { chat: "task-room", reset: false, audienceKey: "owner,teammate" },
+          { chat: "direct", reset: true, audienceKey: "" },
+          { chat: "teammate-direct", reset: true, audienceKey: "" },
+          { chat: "team-room", reset: false, audienceKey: "owner,teammate" },
+          { chat: "task-room", reset: false, audienceKey: "owner,teammate" },
+        ]);
       }).pipe(
         Effect.provide(
           harnessWith(
@@ -9731,8 +9746,13 @@ describe("WakeupRunner", () => {
                     Effect.as({ head: "abc", indexAsOf: DateTime.makeUnsafe(0), read: leadFolder }),
                     Effect.orDie,
                   ),
-              chatCheckout: (_orgId, _lead, chat) =>
+              chatCheckout: (_orgId, _lead, chat, options) =>
                 Effect.gen(function* () {
+                  checkoutCalls.push({
+                    chat,
+                    reset: options?.reset,
+                    audienceKey: options?.audienceKey,
+                  });
                   const folder = `${folders}/memory-read-lead-c${chat}`;
                   yield* fs.remove(folder, { recursive: true, force: true });
                   yield* fs.makeDirectory(folder);

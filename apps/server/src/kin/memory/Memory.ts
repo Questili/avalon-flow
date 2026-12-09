@@ -305,15 +305,15 @@ export class Memory extends Context.Service<
       MemoryFailure
     >;
     /**
-     * A shared turn's folder, `memory-read-<lead>-c<chat>`: the chat's own, made fresh and empty
-     * for each of its turns. A shared turn reads memory only through `reaches`, so it holds none.
-     * No live turn loses it: one agent never runs two turns in one chat (`overlapBlockerSql` in
-     * KinEventQueue), and every turn has a chat to answer, the owner's when no event names one.
+     * A shared turn's folder, `memory-read-<lead>-c<chat>`: holds no memory, keeps agent files
+     * across turns while the chat's readers match (`audienceKey`), and swaps fresh when readers
+     * change or `reset` is set. One agent never runs two turns in one chat (`overlapBlockerSql`).
      */
     readonly chatCheckout: (
       orgId: KinOrgId,
       lead: KinAgentId,
       chat: string,
+      options?: { readonly reset?: boolean; readonly audienceKey?: string },
     ) => Effect.Effect<string, MemoryFailure>;
     /**
      * The writer's integrity check (`git fsck`) and default-branch sync with the remote, off the
@@ -2599,14 +2599,27 @@ const make = Effect.gen(function* () {
         ),
       );
     }),
-    chatCheckout: Effect.fn("Memory.chatCheckout")(function* (orgId, lead, chat) {
+    chatCheckout: Effect.fn("Memory.chatCheckout")(function* (orgId, lead, chat, options) {
       const folder = `${readDirFor(yield* pathsFor(orgId), { lead })}-c${shortHash(chat, 16)}`;
       yield* io(
         orgId,
         "memoryWorkspace",
         fs.makeDirectory(path.dirname(folder), { recursive: true }),
       );
-      yield* swapFolder(orgId, folder, () => Effect.void);
+      const audience = options?.audienceKey ?? "";
+      // Stored beside the working folder (outside the agent's fenced cwd) so a turn cannot alter it.
+      const marker = `${folder}.audience`;
+      const keep =
+        options?.reset !== true &&
+        (yield* fs.exists(path.join(folder, ".git")).pipe(Effect.orElseSucceed(() => false))) &&
+        (yield* fs.readFileString(marker).pipe(
+          Effect.map((stored) => stored === audience),
+          Effect.orElseSucceed(() => false),
+        ));
+      if (!keep) {
+        yield* swapFolder(orgId, folder, () => Effect.void);
+        yield* io(orgId, "memoryWorkspace", fs.writeFileString(marker, audience));
+      }
       return folder;
     }),
     syncCheckout: Effect.fn("Memory.awaitSync")(function* (orgId) {
