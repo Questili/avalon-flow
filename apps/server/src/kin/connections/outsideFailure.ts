@@ -315,7 +315,9 @@ export const withTries = Effect.fn("KinOutsideFailure.withTries")(function* <A, 
   });
   let timedOut = false;
   let out = yield* Effect.result(attempt);
-  while (out._tag === "Failure" && !stopped && tried < READ_TRIES) {
+  // `tried` and `stopped` change inside `attempt`; at most `READ_TRIES` attempts run.
+  for (let more = READ_TRIES - 1; more > 0; more--) {
+    if (out._tag === "Success" || stopped) break;
     const next = options.again(out.failure);
     if (next === undefined) return yield* Effect.fail(out.failure);
     timedOut ||= next.timedOut === true;
