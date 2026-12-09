@@ -21,6 +21,7 @@ import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../../config.ts";
 import * as ProcessRunner from "../../processRunner.ts";
+import { agentFenceSwitchedOn, agentFenceToggle } from "./switch.ts";
 import { SAFE_ID_PATTERN } from "../../../../../ops/kin/agent/protocol.ts";
 
 export const EXPECTED_FENCE_VERSION = 2;
@@ -297,8 +298,8 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
   const detectStatus = Effect.fn("AgentFence.status")(
     function* (): Effect.fn.Return<AgentFenceStatus> {
       // Off unless the owner set it on: with it off, nothing about today's runs changes.
-      const toggle = hostEnv.KIN_AGENT_FENCE?.trim().toLowerCase() ?? "";
-      if (toggle !== "on") {
+      const toggle = agentFenceToggle(hostEnv);
+      if (!agentFenceSwitchedOn(hostEnv)) {
         const reason =
           toggle === ""
             ? "not switched on (set KIN_AGENT_FENCE=on in the host's service.env)"
