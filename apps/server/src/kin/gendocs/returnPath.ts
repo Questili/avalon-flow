@@ -286,6 +286,15 @@ const anchorOut = (worktree: string): Promise<AnchoredDirectory | { readonly ref
     }
     try {
       const realWorktree = await NodeFS.promises.realpath(worktree);
+      const realInfo = await NodeFS.promises.lstat(realWorktree, { bigint: true });
+      if (
+        !realInfo.isDirectory() ||
+        realInfo.isSymbolicLink() ||
+        realInfo.dev !== worktreeDir.dev ||
+        realInfo.ino !== worktreeDir.ino
+      ) {
+        return { refused: "the worktree changed while Avalon Flow read it" };
+      }
       const outLogical = NodePath.join(realWorktree, OUT_DIR);
       const outTarget = worktreeDir.anchoredByFd
         ? NodePath.join(worktreeDir.base, OUT_DIR)

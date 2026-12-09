@@ -2,10 +2,26 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-import { type AssetResource, AssetWorkspaceAssetNotFoundError } from "@t3tools/contracts";
+import {
+  type AssetResource,
+  AssetProjectFaviconNotFoundError,
+  AssetWorkspaceAssetNotFoundError,
+} from "@t3tools/contracts";
+import {
+  isWorkspaceAudioPreviewPath,
+  isWorkspaceVideoPreviewPath,
+} from "@t3tools/shared/filePreview";
+import { MCP_APP_MAX_HTML_BYTES } from "@t3tools/shared/mcpApp";
 import { isNetworkPath } from "@t3tools/shared/path";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import { type HttpServerRequest, HttpServerResponse } from "effect/http";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 
+import { base64UrlDecodeUtf8 } from "../auth/utils.ts";
+import type { OpenMediaFile } from "../assets/MediaFile.ts";
 import * as ServerConfig from "../config.ts";
 
 export type ContainedFileRefusalCode =
@@ -137,16 +153,24 @@ const resolveOsTopPrefix = async (resolvedPath: string): Promise<string> => {
   return realTop === top ? resolvedPath : NodePath.join(realTop, rest.slice(sepIndex + 1));
 };
 
+type VerifiedWorkspaceRoot =
+  | { readonly _tag: "network" }
+  | {
+      readonly _tag: "dir";
+      readonly rootDir: AnchoredDirectory;
+      readonly openedDirs: ReadonlyArray<AnchoredDirectory>;
+      readonly close: () => Promise<void>;
+    };
+
 /**
- * Verifies that `workspaceRoot` is a real non-symlink directory; when it sits inside a
- * server-owned workspace parent (`<baseDir>/scratch`, `worktreesDir`, or `<stateDir>/kin`),
- * walks every segment from that parent down through `workspaceRoot` with `O_DIRECTORY | O_NOFOLLOW`.
+ * Opens `workspaceRoot` without following a symlink on `workspaceRoot` itself (or any segment
+ * under a server-owned workspace parent) and keeps the verified directory handle open for callers.
  */
-const verifyDirectWorkspaceRoot = async (
+const openVerifiedWorkspaceRoot = async (
   workspaceRoot: string,
   serverParents: ReadonlyArray<string>,
-): Promise<boolean> => {
-  if (isNetworkPath(workspaceRoot)) return true;
+): Promise<VerifiedWorkspaceRoot | null> => {
+  if (isNetworkPath(workspaceRoot)) return { _tag: "network" };
   const lexicalRoot = NodePath.resolve(workspaceRoot);
   const prefixedRoot = await resolveOsTopPrefix(lexicalRoot);
 
@@ -163,18 +187,26 @@ const verifyDirectWorkspaceRoot = async (
     if (relative === null) continue;
     const segments = relative.split(NodePath.sep).filter((segment) => segment.length > 0);
     if (segments.length === 0 || segments.some((segment) => segment === "." || segment === "..")) {
-      return false;
+      return null;
     }
     if (bestParent === null || realParent.length > bestParent.realParent.length) {
       bestParent = { realParent, segments };
     }
   }
 
-  if (bestParent !== null) {
-    const openedDirs: Array<AnchoredDirectory> = [];
-    try {
+  const openedDirs: Array<AnchoredDirectory> = [];
+  const close = async () => {
+    for (const dir of openedDirs.toReversed()) {
+      await dir.handle.close().catch(() => {});
+    }
+  };
+  try {
+    if (bestParent !== null) {
       const start = await openAnchoredDirectory(bestParent.realParent, { followFinal: true });
-      if ("_tag" in start) return false;
+      if ("_tag" in start) {
+        await close();
+        return null;
+      }
       openedDirs.push(start);
       let current = start;
       for (const segment of bestParent.segments) {
@@ -183,28 +215,25 @@ const verifyDirectWorkspaceRoot = async (
           ? NodePath.join(current.base, segment)
           : nextLogical;
         const opened = await openAnchoredDirectory(nextTarget);
-        if ("_tag" in opened) return false;
+        if ("_tag" in opened) {
+          await close();
+          return null;
+        }
         const recorded: AnchoredDirectory = { ...opened, path: nextLogical };
         openedDirs.push(recorded);
         current = recorded;
       }
-      if (!current.anchoredByFd) {
-        for (const dir of openedDirs.slice(1)) {
-          if (!(await isAnchoredDirectoryStillThere(dir))) return false;
-        }
-      }
-      return true;
-    } finally {
-      for (const dir of openedDirs.toReversed()) {
-        await dir.handle.close().catch(() => {});
-      }
+      return { _tag: "dir", rootDir: current, openedDirs, close };
     }
-  }
 
-  const direct = await openAnchoredDirectory(lexicalRoot);
-  if ("_tag" in direct) return false;
-  await direct.handle.close().catch(() => {});
-  return true;
+    const direct = await openAnchoredDirectory(lexicalRoot);
+    if ("_tag" in direct) return null;
+    openedDirs.push(direct);
+    return { _tag: "dir", rootDir: direct, openedDirs, close };
+  } catch {
+    await close();
+    return null;
+  }
 };
 
 const workspaceServerParents = (config: ServerConfig.ServerConfig["Service"]) => [
@@ -213,15 +242,187 @@ const workspaceServerParents = (config: ServerConfig.ServerConfig["Service"]) =>
   NodePath.join(config.stateDir, "kin"),
 ];
 
-/** Whether `workspaceRoot` is a real directory and not a symlink (nor behind one under server-owned parents). */
-export const isDirectWorkspaceRoot = Effect.fn("KinContainedFile.isDirectWorkspaceRoot")(function* (
-  workspaceRoot: string,
+const checkVerifiedRootMatchesPath = async (
+  verified: Extract<VerifiedWorkspaceRoot, { readonly _tag: "dir" }>,
+  canonicalRoot: string,
+): Promise<boolean> => {
+  const rootStat = await NodeFS.promises.lstat(canonicalRoot, { bigint: true }).catch(() => null);
+  if (
+    rootStat === null ||
+    !rootStat.isDirectory() ||
+    rootStat.isSymbolicLink() ||
+    rootStat.dev !== verified.rootDir.dev ||
+    rootStat.ino !== verified.rootDir.ino
+  ) {
+    return false;
+  }
+  if (!verified.rootDir.anchoredByFd) {
+    const dirsToCheck =
+      verified.openedDirs.length > 1 ? verified.openedDirs.slice(1) : verified.openedDirs;
+    for (const dir of dirsToCheck) {
+      if (!(await isAnchoredDirectoryStillThere(dir))) return false;
+    }
+  }
+  return true;
+};
+
+/**
+ * Opens `relativePath` through a verified open workspace root handle (`/proc/self/fd` on Linux),
+ * verifies `fstat` matches `canonicalFile`, and re-checks the workspace root's identity after.
+ */
+const openFileBoundToVerifiedRoot = async (
+  verified: Extract<VerifiedWorkspaceRoot, { readonly _tag: "dir" }>,
+  canonicalRoot: string,
+  relativePath: string,
+  canonicalFile: string,
+): Promise<OpenMediaFile | null> => {
+  if (!(await checkVerifiedRootMatchesPath(verified, canonicalRoot))) return null;
+  const directExpected = NodePath.resolve(canonicalRoot, relativePath) === canonicalFile;
+  const segments = relativePath.split(/[\\/]/).filter((segment) => segment.length > 0);
+  if (segments.length === 0 || segments.some((segment) => segment === "." || segment === "..")) {
+    return null;
+  }
+
+  const walkedDirs: Array<AnchoredDirectory> = [];
+  let handle: NodeFS.promises.FileHandle | null = null;
+  let viaRoot: string;
+  try {
+    if (directExpected) {
+      let current = verified.rootDir;
+      for (const segment of segments.slice(0, -1)) {
+        const nextLogical = NodePath.join(current.path, segment);
+        const nextTarget = current.anchoredByFd
+          ? NodePath.join(current.base, segment)
+          : nextLogical;
+        const opened = await openAnchoredDirectory(nextTarget);
+        if ("_tag" in opened) return null;
+        const recorded: AnchoredDirectory = { ...opened, path: nextLogical };
+        walkedDirs.push(recorded);
+        current = recorded;
+      }
+      const leaf = segments[segments.length - 1]!;
+      viaRoot = current.anchoredByFd
+        ? NodePath.join(current.base, leaf)
+        : NodePath.join(current.path, leaf);
+      handle = await NodeFS.promises
+        .open(
+          viaRoot,
+          NodeFS.constants.O_RDONLY |
+            (NodeFS.constants.O_NOFOLLOW ?? 0) |
+            (NodeFS.constants.O_NONBLOCK ?? 0),
+        )
+        .catch(() => null);
+    } else {
+      viaRoot = verified.rootDir.anchoredByFd
+        ? NodePath.join(verified.rootDir.base, relativePath)
+        : NodePath.join(canonicalRoot, relativePath);
+      handle = await NodeFS.promises
+        .open(viaRoot, NodeFS.constants.O_RDONLY | (NodeFS.constants.O_NONBLOCK ?? 0))
+        .catch(() => null);
+    }
+    if (handle === null) return null;
+
+    let kept = false;
+    try {
+      const info = await handle.stat({ bigint: true });
+      if (!info.isFile() || info.ino === 0n) return null;
+      const matchesCanonical = async () => {
+        const canonicalStat = await NodeFS.promises
+          .lstat(canonicalFile, { bigint: true })
+          .catch(() => null);
+        return (
+          canonicalStat !== null &&
+          canonicalStat.isFile() &&
+          !canonicalStat.isSymbolicLink() &&
+          canonicalStat.dev === info.dev &&
+          canonicalStat.ino === info.ino
+        );
+      };
+      if (!(await matchesCanonical())) return null;
+      if (verified.rootDir.anchoredByFd) {
+        const fdRealPath = await NodeFS.promises
+          .realpath(`/proc/self/fd/${handle.fd}`)
+          .catch(() => null);
+        if (fdRealPath !== canonicalFile) return null;
+      }
+      const resolvedViaRoot = await NodeFS.promises.realpath(viaRoot).catch(() => null);
+      if (resolvedViaRoot !== canonicalFile) return null;
+      if (!(await matchesCanonical())) return null;
+      if (!(await checkVerifiedRootMatchesPath(verified, canonicalRoot))) return null;
+      if (!verified.rootDir.anchoredByFd) {
+        for (const dir of walkedDirs) {
+          if (!(await isAnchoredDirectoryStillThere(dir))) return null;
+        }
+      }
+      kept = true;
+      return { handle, info } satisfies OpenMediaFile;
+    } catch {
+      return null;
+    } finally {
+      if (!kept) await handle.close().catch(() => {});
+    }
+  } finally {
+    for (const dir of walkedDirs.toReversed()) {
+      await dir.handle.close().catch(() => {});
+    }
+  }
+};
+
+/**
+ * Binds `resolveCanonicalWorkspaceFile`'s `canonicalRoot` and `canonicalFile` to a live
+ * `O_DIRECTORY | O_NOFOLLOW` handle of `workspaceRoot`, closing swap-then-restore races.
+ */
+export const bindWs = Effect.fn("KinContainedFile.bindWs")(function* (
+  input: { readonly workspaceRoot: string },
+  resolved: { readonly relativePath: string },
+  canonicalRoot: Option.Option<string>,
+  canonicalFile: Option.Option<string>,
 ) {
+  if (Option.isNone(canonicalRoot) || Option.isNone(canonicalFile)) return false;
   const config = yield* ServerConfig.ServerConfig;
-  return yield* Effect.promise(() =>
-    verifyDirectWorkspaceRoot(workspaceRoot, workspaceServerParents(config)),
-  );
+  return yield* Effect.promise(async () => {
+    const verified = await openVerifiedWorkspaceRoot(
+      input.workspaceRoot,
+      workspaceServerParents(config),
+    );
+    if (verified === null) return false;
+    if (verified._tag === "network") return true;
+    try {
+      const bound = await openFileBoundToVerifiedRoot(
+        verified,
+        canonicalRoot.value,
+        resolved.relativePath,
+        canonicalFile.value,
+      );
+      if (bound === null) return false;
+      await bound.handle.close().catch(() => {});
+      return true;
+    } finally {
+      await verified.close();
+    }
+  });
 });
+
+const resourceRequestedPath = (
+  workspaceRoot: string,
+  resource: AssetResource,
+  fallbackRequestedPath?: string,
+): string | undefined => {
+  if (
+    resource._tag === "workspace-file" ||
+    resource._tag === "draft-workspace-file" ||
+    resource._tag === "media-file"
+  ) {
+    const raw = resource.path;
+    if (raw.startsWith("~/") || raw.startsWith("~\\")) {
+      return fallbackRequestedPath !== undefined
+        ? NodePath.resolve(fallbackRequestedPath)
+        : undefined;
+    }
+    return NodePath.isAbsolute(raw) ? NodePath.resolve(raw) : NodePath.resolve(workspaceRoot, raw);
+  }
+  return fallbackRequestedPath !== undefined ? NodePath.resolve(fallbackRequestedPath) : undefined;
+};
 
 /**
  * Refuses outside workspace links for UNC targets, symlinked workspace roots, attachment
@@ -246,47 +447,65 @@ export const mayFollowOutsideWorkspaceLink = Effect.fn(
   }
   if (workspaceRoot === undefined) return true;
   const config = yield* ServerConfig.ServerConfig;
-  const directRoot = yield* Effect.promise(() =>
-    verifyDirectWorkspaceRoot(workspaceRoot, workspaceServerParents(config)),
-  );
-  if (!directRoot) return false;
-  const lexicalRoot = NodePath.resolve(workspaceRoot);
-  const [resolvedRoot, prefixedRoot, stateDir, worktreesDir] = yield* Effect.promise(() =>
-    Promise.all([
-      realOrResolved(workspaceRoot),
-      resolveOsTopPrefix(lexicalRoot),
-      realOrResolved(config.stateDir),
-      realOrResolved(config.worktreesDir),
-    ]),
-  );
-  if (requestedPath !== undefined && canonicalFile !== undefined) {
-    const lexicalRequested = NodePath.resolve(requestedPath);
-    const prefixedRequested = yield* Effect.promise(() => resolveOsTopPrefix(lexicalRequested));
-    const insideWorkspaceLexically =
-      isWithinRealRoot(lexicalRequested, lexicalRoot) ||
-      isWithinRealRoot(lexicalRequested, resolvedRoot) ||
-      isWithinRealRoot(prefixedRequested, resolvedRoot);
-    if (!insideWorkspaceLexically) return true;
-    const canonical = yield* Effect.promise(() => realOrResolved(canonicalFile));
-    if (isWithinRealRoot(canonical, resolvedRoot)) return true;
-  }
-  if (
-    (resource._tag === "draft-workspace-file" || resource._tag === "media-file") &&
-    resource.disposition === "attachment"
-  ) {
-    return false;
-  }
-  const kinDocumentsDir = NodePath.join(worktreesDir, "kin-documents");
-  return (
-    !isWithinRealRoot(resolvedRoot, stateDir) &&
-    !isWithinRealRoot(prefixedRoot, stateDir) &&
-    !isWithinRealRoot(resolvedRoot, kinDocumentsDir) &&
-    !isWithinRealRoot(prefixedRoot, kinDocumentsDir)
-  );
+  return yield* Effect.promise(async () => {
+    const verified = await openVerifiedWorkspaceRoot(workspaceRoot, workspaceServerParents(config));
+    if (verified === null) return false;
+    try {
+      const lexicalRoot = NodePath.resolve(workspaceRoot);
+      const [resolvedRoot, prefixedRoot, stateDir, worktreesDir] = await Promise.all([
+        realOrResolved(workspaceRoot),
+        resolveOsTopPrefix(lexicalRoot),
+        realOrResolved(config.stateDir),
+        realOrResolved(config.worktreesDir),
+      ]);
+      if (
+        verified._tag === "dir" &&
+        !(await checkVerifiedRootMatchesPath(verified, resolvedRoot))
+      ) {
+        return false;
+      }
+      const effectiveRequested = resourceRequestedPath(workspaceRoot, resource, requestedPath);
+      if (effectiveRequested !== undefined && canonicalFile !== undefined) {
+        const prefixedRequested = await resolveOsTopPrefix(effectiveRequested);
+        const relFromWorkspace =
+          isStrictlyWithin(effectiveRequested, resolvedRoot) ??
+          isStrictlyWithin(prefixedRequested, resolvedRoot) ??
+          isStrictlyWithin(effectiveRequested, lexicalRoot);
+        if (relFromWorkspace === null) return true;
+        if (verified._tag === "dir") {
+          const bound = await openFileBoundToVerifiedRoot(
+            verified,
+            resolvedRoot,
+            relFromWorkspace,
+            canonicalFile,
+          );
+          if (bound === null) return false;
+          await bound.handle.close().catch(() => {});
+        }
+        const canonical = await realOrResolved(canonicalFile);
+        if (isWithinRealRoot(canonical, resolvedRoot)) return true;
+      }
+      if (
+        (resource._tag === "draft-workspace-file" || resource._tag === "media-file") &&
+        resource.disposition === "attachment"
+      ) {
+        return false;
+      }
+      const kinDocumentsDir = NodePath.join(worktreesDir, "kin-documents");
+      return (
+        !isWithinRealRoot(resolvedRoot, stateDir) &&
+        !isWithinRealRoot(prefixedRoot, stateDir) &&
+        !isWithinRealRoot(resolvedRoot, kinDocumentsDir) &&
+        !isWithinRealRoot(prefixedRoot, kinDocumentsDir)
+      );
+    } finally {
+      if (verified._tag === "dir") await verified.close();
+    }
+  });
 });
 
 /** Fails with `AssetWorkspaceAssetNotFoundError` when a workspace link or root is disallowed. */
-export const assertWorkspaceLink = Effect.fn("KinContainedFile.assertWorkspaceLink")(function* (
+export const assertWsLink = Effect.fn("KinContainedFile.assertWsLink")(function* (
   input: { readonly workspaceRoot?: string | undefined; readonly resource: AssetResource },
   requestedPath?: string,
   canonicalFile?: string,
@@ -294,6 +513,253 @@ export const assertWorkspaceLink = Effect.fn("KinContainedFile.assertWorkspaceLi
   if (!(yield* mayFollowOutsideWorkspaceLink(input, requestedPath, canonicalFile))) {
     return yield* new AssetWorkspaceAssetNotFoundError({ resource: input.resource });
   }
+});
+
+/**
+ * Verifies right before token signing that `claims.workspaceRoot` still matches the live
+ * `O_DIRECTORY | O_NOFOLLOW` identity of `input.workspaceRoot`.
+ */
+export const assertSignedRoot = Effect.fn("KinContainedFile.assertSignedRoot")(function* (
+  input: { readonly workspaceRoot?: string | undefined; readonly resource: AssetResource },
+  claims:
+    | {
+        readonly kind: "workspace-file" | "workspace-file-exact" | "project-favicon";
+        readonly workspaceRoot: string;
+      }
+    | { readonly kind: string },
+) {
+  if (
+    claims.kind !== "workspace-file" &&
+    claims.kind !== "workspace-file-exact" &&
+    claims.kind !== "project-favicon"
+  ) {
+    return;
+  }
+  const claimedRoot = (claims as { readonly workspaceRoot: string }).workspaceRoot;
+  const originalRoot =
+    input.workspaceRoot ??
+    (input.resource._tag === "draft-workspace-file" || input.resource._tag === "project-favicon"
+      ? input.resource.cwd
+      : undefined);
+  if (originalRoot === undefined) return;
+  const config = yield* ServerConfig.ServerConfig;
+  const ok = yield* Effect.promise(async () => {
+    const verified = await openVerifiedWorkspaceRoot(originalRoot, workspaceServerParents(config));
+    if (verified === null) return false;
+    if (verified._tag === "network") return true;
+    try {
+      return await checkVerifiedRootMatchesPath(verified, claimedRoot);
+    } finally {
+      await verified.close();
+    }
+  });
+  if (!ok) {
+    return claims.kind === "project-favicon"
+      ? yield* new AssetProjectFaviconNotFoundError({ resource: input.resource })
+      : yield* new AssetWorkspaceAssetNotFoundError({ resource: input.resource });
+  }
+});
+
+const FILE_PREVIEW_BOUNDED_BYTES = 2 * 1024 * 1024;
+const HTML_PREVIEW_BOUNDED_BYTES = MCP_APP_MAX_HTML_BYTES + 128 * 1024;
+
+const readExactFromOpenHandle = async (
+  openFile: OpenMediaFile,
+  maxBytes: number,
+): Promise<Uint8Array | null> => {
+  if (openFile.info.size > BigInt(maxBytes)) return null;
+  const size = Number(openFile.info.size);
+  if (!Number.isSafeInteger(size) || size < 0) return null;
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  while (offset < size) {
+    const { bytesRead } = await openFile.handle.read(bytes, offset, size - offset, offset);
+    if (bytesRead === 0) break;
+    offset += bytesRead;
+  }
+  if (offset !== size) return null;
+  const after = await openFile.handle.stat({ bigint: true });
+  return after.size === openFile.info.size ? bytes : null;
+};
+
+const BoundAssetClaimsSchema = Schema.Struct({
+  kind: Schema.optionalKey(Schema.String),
+  workspaceRoot: Schema.optionalKey(Schema.String),
+  relativePath: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  baseRelativePath: Schema.optionalKey(Schema.String),
+});
+const decodeBoundAssetClaims = Schema.decodeUnknownOption(
+  Schema.fromJsonString(BoundAssetClaimsSchema),
+);
+
+const parseBoundAssetClaims = (encodedPayload: string) => {
+  try {
+    return Option.getOrNull(decodeBoundAssetClaims(base64UrlDecodeUtf8(encodedPayload)));
+  } catch {
+    return null;
+  }
+};
+
+const decodeAssetPathSegment = (raw: string): string | null => {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Opens a resolved workspace asset through its verified open workspace root handle before
+ * `assetFileResponse` runs so served bytes never re-open a swapped symlink by path.
+ */
+export const serveBoundAsset = Effect.fn("KinContainedFile.serveBoundAsset")(function* <R, E>(
+  suffix: string,
+  asset: {
+    readonly kind: "file";
+    readonly path: string;
+    readonly download?: boolean;
+    readonly fileName?: string;
+    readonly mimeType?: string;
+    readonly file?: OpenMediaFile;
+    readonly renderIntent?: "mcp-app" | "file-preview";
+    readonly mcpAppDocumentProof?: string;
+    readonly noStore?: boolean;
+  },
+  request: HttpServerRequest.HttpServerRequest,
+  url: URL,
+  respond: (
+    boundAsset: {
+      readonly path: string;
+      readonly download?: boolean;
+      readonly fileName?: string;
+      readonly mimeType?: string;
+      readonly file?: OpenMediaFile;
+      readonly renderIntent?: "mcp-app" | "file-preview";
+      readonly mcpAppDocumentProof?: string;
+      readonly forwardHtmlEscape?: boolean;
+      readonly noStore?: boolean;
+    },
+    rangeHeader?: string,
+    ifRangeHeader?: string,
+    method?: "GET" | "HEAD",
+    isFrameNavigation?: boolean,
+    conditionalHeaders?: {
+      readonly ifNoneMatch?: string | undefined;
+      readonly ifModifiedSince?: string | undefined;
+    },
+  ) => Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
+) {
+  if (asset.file !== undefined) return undefined;
+  const separatorIndex = suffix.indexOf("/");
+  if (separatorIndex <= 0) return undefined;
+  const [encodedPayload] = suffix.slice(0, separatorIndex).split(".");
+  if (!encodedPayload) return undefined;
+  const claims = parseBoundAssetClaims(encodedPayload);
+  if (
+    claims === null ||
+    (claims.kind !== "workspace-file-exact" &&
+      claims.kind !== "workspace-file" &&
+      claims.kind !== "project-favicon")
+  ) {
+    return undefined;
+  }
+  const workspaceRoot = claims.workspaceRoot;
+  if (typeof workspaceRoot !== "string") return undefined;
+  let relativePath: string | null = null;
+  if (claims.kind === "workspace-file-exact" || claims.kind === "project-favicon") {
+    relativePath = typeof claims.relativePath === "string" ? claims.relativePath : null;
+  } else {
+    const decoded = decodeAssetPathSegment(suffix.slice(separatorIndex + 1));
+    if (decoded === null) return HttpServerResponse.text("Not Found", { status: 404 });
+    const base = claims.baseRelativePath ?? ".";
+    relativePath = base === "." ? decoded : NodePath.join(base, decoded);
+  }
+  if (relativePath === null) return undefined;
+
+  const config = yield* ServerConfig.ServerConfig;
+  const openFile = yield* Effect.acquireRelease(
+    Effect.promise(async () => {
+      const verified = await openVerifiedWorkspaceRoot(
+        workspaceRoot,
+        workspaceServerParents(config),
+      );
+      if (verified === null || verified._tag !== "dir") return null;
+      try {
+        return await openFileBoundToVerifiedRoot(verified, workspaceRoot, relativePath, asset.path);
+      } finally {
+        await verified.close();
+      }
+    }),
+    (file) => (file ? Effect.promise(() => file.handle.close().catch(() => {})) : Effect.void),
+  );
+  if (openFile === null) {
+    return HttpServerResponse.text("Not Found", { status: 404 });
+  }
+
+  const forwardHtmlEscape = url.searchParams.has("fullscreen");
+  const range = request.method === "GET" ? request.headers.range : undefined;
+  const ifRange = request.headers["if-range"];
+  const method = request.method === "HEAD" ? ("HEAD" as const) : ("GET" as const);
+  const isFrameNav =
+    request.headers.origin === undefined &&
+    (request.headers["sec-fetch-mode"] ?? "navigate") === "navigate" &&
+    (request.headers["sec-fetch-dest"] ?? "iframe") === "iframe";
+  const conditional = {
+    ifNoneMatch: request.headers["if-none-match"],
+    ifModifiedSince: request.headers["if-modified-since"],
+  };
+
+  if (asset.renderIntent === "file-preview") {
+    const ext = NodePath.extname(asset.path).toLowerCase();
+    const isHtml = ext === ".html" || ext === ".htm";
+    const isAudioOrVideo =
+      /^(?:audio|video)\//i.test(asset.mimeType ?? "") ||
+      isWorkspaceAudioPreviewPath(asset.path) ||
+      isWorkspaceVideoPreviewPath(asset.path);
+    const byteLimit = isHtml ? HTML_PREVIEW_BOUNDED_BYTES : FILE_PREVIEW_BOUNDED_BYTES;
+    if (!isAudioOrVideo && !asset.download && openFile.info.size <= BigInt(byteLimit)) {
+      const bytes = yield* Effect.promise(() => readExactFromOpenHandle(openFile, byteLimit));
+      if (bytes === null) {
+        return HttpServerResponse.text("Not Found", { status: 404 });
+      }
+      const fs = yield* FileSystem.FileSystem;
+      const boundFs = FileSystem.FileSystem.of({
+        ...fs,
+        stream: (filePath, options) =>
+          filePath === asset.path
+            ? Stream.make(
+                options?.bytesToRead !== undefined
+                  ? bytes.subarray(0, Number(options.bytesToRead))
+                  : bytes,
+              )
+            : fs.stream(filePath, options),
+      });
+      return yield* respond(
+        { ...asset, forwardHtmlEscape },
+        range,
+        ifRange,
+        method,
+        isFrameNav,
+        conditional,
+      ).pipe(
+        Effect.provideService(FileSystem.FileSystem, boundFs),
+        Effect.orElseSucceed(() =>
+          HttpServerResponse.text("Internal Server Error", { status: 500 }),
+        ),
+      );
+    }
+  }
+
+  return yield* respond(
+    { ...asset, file: openFile, forwardHtmlEscape },
+    range,
+    ifRange,
+    method,
+    isFrameNav,
+    conditional,
+  ).pipe(
+    Effect.orElseSucceed(() => HttpServerResponse.text("Internal Server Error", { status: 500 })),
+  );
 });
 
 const openFlags = (flags: number) => flags;

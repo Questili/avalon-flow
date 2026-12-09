@@ -53,6 +53,7 @@ import { OtlpTracer, OtlpSerialization } from "effect/observability";
 
 import * as ServerConfig from "./config.ts";
 import { ASSET_ROUTE_PREFIX, readMcpAppHtml, resolveAsset } from "./assets/AssetAccess.ts";
+import { serveBoundAsset } from "./kin/containedFile.ts";
 import { sourceControlMediaResponse } from "./assets/sourceControlMediaResponse.ts";
 import { statMediaFile, streamMediaFile, type OpenMediaFile } from "./assets/MediaFile.ts";
 import {
@@ -771,6 +772,8 @@ export const layerAssetRoute = HttpRouter.add(
           ),
         );
     }
+    const bound = yield* serveBoundAsset(suffix, asset, request, url.value, assetFileResponse);
+    if (bound !== undefined) return bound;
     return yield* assetFileResponse(
       { ...asset, forwardHtmlEscape: url.value.searchParams.has(HTML_RENDER_FULLSCREEN_PARAM) },
       request.method === "GET" ? request.headers.range : undefined,

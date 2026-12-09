@@ -54,7 +54,7 @@ import * as AssetSigner from "./AssetSigner.ts";
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import { parseAttachmentFileExtension, resolveAttachmentPathById } from "../attachmentStore.ts";
 import * as AttachmentPolicy from "../kin/chat/attachmentServePolicy.ts";
-import { assertWorkspaceLink, isDirectWorkspaceRoot } from "../kin/containedFile.ts";
+import { assertSignedRoot, assertWsLink, bindWs } from "../kin/containedFile.ts";
 import * as ServerConfig from "../config.ts";
 import { findThemeBackground } from "../environmentTheme.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -375,7 +375,7 @@ const resolveCanonicalWorkspaceFile = Effect.fn("AssetAccess.resolveCanonicalWor
       ProjectFaviconResolver.optionOnNotFound(canonicalPath(resolved.value.absolutePath)),
     ]);
     if (Option.isNone(canonicalRoot) || Option.isNone(canonicalFile)) return null;
-    if (!(yield* isDirectWorkspaceRoot(input.workspaceRoot))) return null;
+    if (!(yield* bindWs(input, resolved.value, canonicalRoot, canonicalFile))) return null;
 
     const path = yield* Path.Path;
     const relative = path.relative(canonicalRoot.value, canonicalFile.value);
@@ -479,7 +479,7 @@ const finalizeAbsoluteMediaFileAsset = Effect.fn("AssetAccess.finalizeAbsoluteMe
         checkedPath: input.requestedPath,
       });
     }
-    yield* assertWorkspaceLink(input, requestedPath, canonicalFile);
+    yield* assertWsLink(input, requestedPath, canonicalFile);
     const download =
       (input.resource._tag === "media-file" || input.resource._tag === "draft-workspace-file") &&
       input.resource.disposition === "attachment";
@@ -584,7 +584,7 @@ const finalizeWorkspaceFileAsset = Effect.fn("AssetAccess.finalizeWorkspaceFileA
       if (linkedFile) {
         return yield* finalizeAbsoluteMediaFileAsset({
           ...input,
-          requestedPath: resolved.absolutePath,
+          requestedPath: linkedFile,
           expectedCanonicalPath: linkedFile,
         });
       }
@@ -1001,6 +1001,7 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
     }
   }
 
+  yield* assertSignedRoot(input, claims);
   if (claims.kind === "project-favicon" || claims.kind === "project-favicon-external") {
     const issuedAt = yield* Clock.currentTimeMillis;
     expiresAt =

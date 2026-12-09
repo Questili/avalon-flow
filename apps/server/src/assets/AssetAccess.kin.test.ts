@@ -3,21 +3,27 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeFSP from "node:fs/promises";
+import * as NodeWorkerThreads from "node:worker_threads";
 import { ThreadId } from "@t3tools/contracts";
 import * as SharedPath from "@t3tools/shared/path";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import { describe, expect, it } from "@effect/vitest";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import { HttpRouter } from "effect/http";
 import { vi } from "vite-plus/test";
 
+import { base64UrlDecodeUtf8 } from "../auth/utils.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
+import { layerAssetRoute } from "../http.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
+import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as BuiltInDrivers from "../sourceControl/builtInDrivers.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
@@ -426,7 +432,7 @@ describe("AssetAccess workspace symlink containment", () => {
               Effect.flip,
             );
             expect(err._tag).toBe("AssetWorkspaceAssetNotFoundError");
-            if (err._tag === "AssetWorkspaceAssetNotFoundError") {
+            if (resource._tag === "media-file" && err._tag === "AssetWorkspaceAssetNotFoundError") {
               expect(err.checkedPath).toBeUndefined();
             }
           }
@@ -573,5 +579,332 @@ describe("AssetAccess workspace symlink containment", () => {
         yield* fs.symlink(outsideHome, liveWs);
         expect(yield* resolveAsset(suffix.slice(0, sep), suffix.slice(sep + 1))).toBeNull();
       }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect.skipIf(!symlinksSupported)(
+    "never pins an outside file or streams canary bytes during a concurrent workspace-root swap race on the asset route",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const clock = yield* Clock.Clock;
+          const shared = yield* Layer.build(
+            Layer.mergeAll(
+              layerTest,
+              Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
+              Layer.succeed(Clock.Clock, clock),
+            ),
+          );
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const base = yield* fs.makeTempDirectoryScoped({ prefix: "kin-asset-race-" });
+          const workspace = path.join(base, "workspace");
+          const workspaceAlt = path.join(base, "workspace-orig");
+          const outsideHome = path.join(base, "outside-home");
+          yield* fs.makeDirectory(workspace, { recursive: true });
+          yield* fs.makeDirectory(outsideHome, { recursive: true });
+
+          const SAFE_PDF = "%PDF-1.7\nsafe-inside-workspace\n";
+          const CANARY_PDF = "%PDF-1.7\nCANARY-OUTSIDE-HOME-PDF\n";
+          const SAFE_NOTES = "safe-inside-notes";
+          const CANARY_NOTES = "CANARY-OUTSIDE-HOME-NOTES";
+          const SAFE_HTML = "<html><body>safe-inside-html</body></html>";
+          const CANARY_HTML = "<html><body>CANARY-OUTSIDE-HOME-HTML</body></html>";
+          yield* fs.writeFileString(path.join(workspace, "report.pdf"), SAFE_PDF);
+          yield* fs.writeFileString(path.join(outsideHome, "report.pdf"), CANARY_PDF);
+          yield* fs.writeFileString(path.join(workspace, "notes.txt"), SAFE_NOTES);
+          yield* fs.writeFileString(path.join(outsideHome, "notes.txt"), CANARY_NOTES);
+          yield* fs.writeFileString(path.join(workspace, "page.html"), SAFE_HTML);
+          yield* fs.writeFileString(path.join(outsideHome, "page.html"), CANARY_HTML);
+          const realOutside = yield* fs.realPath(outsideHome);
+
+          const { handler, dispose } = HttpRouter.toWebHandler(
+            layerAssetRoute.pipe(Layer.provideMerge(Layer.succeedContext(shared))),
+            { disableLogger: true },
+          );
+          yield* Effect.addFinalizer(() => Effect.promise(dispose));
+
+          const decodeTokenClaims = (relativeUrl: string) => {
+            const suffix = relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
+            const sep = suffix.indexOf("/");
+            const [encodedPayload] = suffix.slice(0, sep).split(".");
+            return JSON.parse(base64UrlDecodeUtf8(encodedPayload!)) as {
+              readonly kind: string;
+              readonly workspaceRoot?: string;
+              readonly filePath?: string;
+            };
+          };
+
+          const resources = [
+            {
+              _tag: "workspace-file" as const,
+              threadId: ThreadId.make("thread-race"),
+              path: "report.pdf",
+            },
+            {
+              _tag: "workspace-file" as const,
+              threadId: ThreadId.make("thread-race"),
+              path: "page.html",
+            },
+            {
+              _tag: "draft-workspace-file" as const,
+              cwd: workspace,
+              path: "notes.txt",
+              disposition: "attachment" as const,
+            },
+          ];
+
+          // Mint valid workspace-file-exact and file-preview URLs before the swapper starts
+          // to exercise live HTTP serving (`resolveAsset` -> `assetFileResponse`) under swaps.
+          const preIssuedPdf = yield* issueAssetUrl({
+            resource: resources[0]!,
+            workspaceRoot: workspace,
+          }).pipe(Effect.provide(shared));
+          const preIssuedHtml = yield* issueAssetUrl({
+            resource: resources[1]!,
+            workspaceRoot: workspace,
+          }).pipe(Effect.provide(shared));
+
+          const raceState = new Int32Array(new SharedArrayBuffer(12));
+          const workerCode = `
+            const fs = require("node:fs");
+            const { parentPort, workerData } = require("node:worker_threads");
+            const { workspace, workspaceAlt, outsideHome, raceState } = workerData;
+            const arr = new Int32Array(raceState);
+            let isLink = false;
+            let signalled = false;
+            while (Atomics.load(arr, 0) === 0) {
+              if (!isLink) {
+                fs.renameSync(workspace, workspaceAlt);
+                fs.symlinkSync(outsideHome, workspace);
+                isLink = true;
+              } else {
+                fs.unlinkSync(workspace);
+                fs.renameSync(workspaceAlt, workspace);
+                isLink = false;
+              }
+              const swaps = Atomics.add(arr, 1, 1) + 1;
+              if (!signalled && swaps >= 5) {
+                signalled = true;
+                parentPort.postMessage("ready");
+              }
+              // Mostly 1ms swaps to pound mid-request TOCTOU windows, with a 20ms real-folder
+              // window every 8th cycle so clean mints and HTTP serves still land under CI load.
+              Atomics.wait(arr, 2, 0, !isLink && (swaps & 15) === 0 ? 20 : 1);
+            }
+            if (isLink) {
+              fs.unlinkSync(workspace);
+              fs.renameSync(workspaceAlt, workspace);
+            }
+          `;
+          const worker = new NodeWorkerThreads.Worker(workerCode, {
+            eval: true,
+            workerData: { workspace, workspaceAlt, outsideHome, raceState: raceState.buffer },
+          });
+          const ready = new Promise<void>((resolve, reject) => {
+            worker.once("message", () => resolve());
+            worker.once("error", reject);
+          });
+
+          let mintedCount = 0;
+          let outsidePinnedCount = 0;
+          let canaryReadCount = 0;
+          let servedSafeCount = 0;
+
+          yield* Effect.ensuring(
+            Effect.gen(function* () {
+              yield* Effect.promise(() => ready);
+              const step = (i: number) =>
+                Effect.gen(function* () {
+                  const resource = resources[i % resources.length]!;
+                  const issued = yield* issueAssetUrl({ resource, workspaceRoot: workspace }).pipe(
+                    Effect.provide(shared),
+                    Effect.option,
+                  );
+                  if (issued._tag === "Some") {
+                    mintedCount += 1;
+                    const claims = decodeTokenClaims(issued.value.relativeUrl);
+                    const pinnedTarget = claims.filePath ?? claims.workspaceRoot ?? "";
+                    if (
+                      pinnedTarget === realOutside ||
+                      pinnedTarget.startsWith(`${realOutside}${path.sep}`)
+                    ) {
+                      outsidePinnedCount += 1;
+                    }
+                    const response = yield* Effect.promise(() =>
+                      handler(new Request(`http://localhost${issued.value.relativeUrl}`)),
+                    );
+                    if (response.status === 200) {
+                      const text = yield* Effect.promise(() => response.text().catch(() => null));
+                      if (text !== null) {
+                        if (text.includes("CANARY-OUTSIDE-HOME")) canaryReadCount += 1;
+                        else servedSafeCount += 1;
+                      }
+                    }
+                  }
+                  const preUrl = i % 2 === 0 ? preIssuedPdf.relativeUrl : preIssuedHtml.relativeUrl;
+                  const preResp = yield* Effect.promise(() =>
+                    handler(new Request(`http://localhost${preUrl}`)),
+                  );
+                  if (preResp.status === 200) {
+                    const text = yield* Effect.promise(() => preResp.text().catch(() => null));
+                    if (text !== null) {
+                      if (text.includes("CANARY-OUTSIDE-HOME")) canaryReadCount += 1;
+                      else servedSafeCount += 1;
+                    }
+                  }
+                });
+              yield* Effect.forEach(
+                Array.from({ length: 2000 }, (_, i) => i),
+                step,
+                {
+                  concurrency: 8,
+                },
+              );
+            }),
+            Effect.promise(async () => {
+              Atomics.store(raceState, 0, 1);
+              await new Promise<void>((resolve, reject) => {
+                worker.on("exit", (code) =>
+                  code === 0 ? resolve() : reject(new Error(`asset race worker exited ${code}`)),
+                );
+                worker.on("error", reject);
+              });
+            }),
+          );
+
+          const totalSwaps = Atomics.load(raceState, 1);
+          expect(totalSwaps).toBeGreaterThan(0);
+          expect(mintedCount).toBeGreaterThan(0);
+          expect(servedSafeCount).toBeGreaterThan(0);
+          expect(
+            { outsidePinnedCount, canaryReadCount },
+            `swaps=${totalSwaps} minted=${mintedCount} servedSafe=${servedSafeCount}`,
+          ).toEqual({ outsidePinnedCount: 0, canaryReadCount: 0 });
+        }),
+      ).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect.skipIf(!symlinksSupported)(
+    "refuses served bytes when a workspace root, subdirectory, or leaf file is swapped to an outside symlink after minting",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const clock = yield* Clock.Clock;
+          const shared = yield* Layer.build(
+            Layer.mergeAll(
+              layerTest,
+              Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
+              Layer.succeed(Clock.Clock, clock),
+            ),
+          );
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const base = yield* fs.makeTempDirectoryScoped({ prefix: "kin-asset-served-bytes-" });
+          const workspace = path.join(base, "workspace");
+          const workspaceOrig = path.join(base, "workspace-orig");
+          const outsideHome = path.join(base, "outside-home");
+          yield* fs.makeDirectory(path.join(workspace, "sub"), { recursive: true });
+          yield* fs.makeDirectory(path.join(outsideHome, "sub"), { recursive: true });
+
+          const SAFE_PDF = "%PDF-1.7\nsafe-served-pdf\n";
+          const SAFE_HTML = "<html><body>safe-served-html</body></html>";
+          const SAFE_NESTED = "%PDF-1.7\nsafe-nested-pdf\n";
+          const CANARY = "%PDF-1.7\nCANARY-SERVED-BYTES\n";
+          yield* fs.writeFileString(path.join(workspace, "report.pdf"), SAFE_PDF);
+          yield* fs.writeFileString(path.join(workspace, "page.html"), SAFE_HTML);
+          yield* fs.writeFileString(path.join(workspace, "sub", "nested.pdf"), SAFE_NESTED);
+          yield* fs.writeFileString(path.join(outsideHome, "report.pdf"), CANARY);
+          yield* fs.writeFileString(path.join(outsideHome, "page.html"), CANARY);
+          yield* fs.writeFileString(path.join(outsideHome, "sub", "nested.pdf"), CANARY);
+
+          const { handler, dispose } = HttpRouter.toWebHandler(
+            layerAssetRoute.pipe(Layer.provideMerge(Layer.succeedContext(shared))),
+            { disableLogger: true },
+          );
+          yield* Effect.addFinalizer(() => Effect.promise(dispose));
+
+          const pdfUrl = yield* issueAssetUrl({
+            resource: {
+              _tag: "workspace-file",
+              threadId: ThreadId.make("thread-served"),
+              path: "report.pdf",
+            },
+            workspaceRoot: workspace,
+          }).pipe(Effect.provide(shared));
+          const htmlUrl = yield* issueAssetUrl({
+            resource: {
+              _tag: "workspace-file",
+              threadId: ThreadId.make("thread-served"),
+              path: "page.html",
+            },
+            workspaceRoot: workspace,
+          }).pipe(Effect.provide(shared));
+          const nestedUrl = yield* issueAssetUrl({
+            resource: {
+              _tag: "workspace-file",
+              threadId: ThreadId.make("thread-served"),
+              path: "sub/nested.pdf",
+            },
+            workspaceRoot: workspace,
+          }).pipe(Effect.provide(shared));
+
+          // Legitimate serves return safe bytes.
+          const okPdf = yield* Effect.promise(() =>
+            handler(new Request(`http://localhost${pdfUrl.relativeUrl}`)),
+          );
+          expect(okPdf.status).toBe(200);
+          expect(yield* Effect.promise(() => okPdf.text())).toBe(SAFE_PDF);
+
+          const okHtml = yield* Effect.promise(() =>
+            handler(new Request(`http://localhost${htmlUrl.relativeUrl}`)),
+          );
+          expect(okHtml.status).toBe(200);
+          expect(yield* Effect.promise(() => okHtml.text())).toContain("safe-served-html");
+
+          const okNested = yield* Effect.promise(() =>
+            handler(new Request(`http://localhost${nestedUrl.relativeUrl}`)),
+          );
+          expect(okNested.status).toBe(200);
+          expect(yield* Effect.promise(() => okNested.text())).toBe(SAFE_NESTED);
+
+          // Swap subdirectory to outside symlink -> 404.
+          yield* fs.rename(path.join(workspace, "sub"), path.join(workspace, "sub-orig"));
+          yield* fs.symlink(path.join(outsideHome, "sub"), path.join(workspace, "sub"));
+          const subSwapResp = yield* Effect.promise(() =>
+            handler(new Request(`http://localhost${nestedUrl.relativeUrl}`)),
+          );
+          expect(subSwapResp.status).toBe(404);
+          expect(yield* Effect.promise(() => subSwapResp.text())).not.toContain("CANARY-SERVED");
+          yield* fs.remove(path.join(workspace, "sub"));
+          yield* fs.rename(path.join(workspace, "sub-orig"), path.join(workspace, "sub"));
+
+          // Swap leaf files to outside symlinks -> 404.
+          yield* fs.remove(path.join(workspace, "report.pdf"));
+          yield* fs.symlink(
+            path.join(outsideHome, "report.pdf"),
+            path.join(workspace, "report.pdf"),
+          );
+          yield* fs.remove(path.join(workspace, "page.html"));
+          yield* fs.symlink(path.join(outsideHome, "page.html"), path.join(workspace, "page.html"));
+          for (const url of [pdfUrl.relativeUrl, htmlUrl.relativeUrl]) {
+            const resp = yield* Effect.promise(() =>
+              handler(new Request(`http://localhost${url}`)),
+            );
+            expect(resp.status).toBe(404);
+            expect(yield* Effect.promise(() => resp.text())).not.toContain("CANARY-SERVED");
+          }
+
+          // Swap whole workspace root to outside symlink -> 404 on all three.
+          yield* fs.rename(workspace, workspaceOrig);
+          yield* fs.symlink(outsideHome, workspace);
+          for (const url of [pdfUrl.relativeUrl, htmlUrl.relativeUrl, nestedUrl.relativeUrl]) {
+            const resp = yield* Effect.promise(() =>
+              handler(new Request(`http://localhost${url}`)),
+            );
+            expect(resp.status).toBe(404);
+            expect(yield* Effect.promise(() => resp.text())).not.toContain("CANARY-SERVED");
+          }
+        }),
+      ).pipe(Effect.provide(layerTest)),
   );
 });
