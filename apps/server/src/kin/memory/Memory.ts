@@ -25,6 +25,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -730,21 +731,25 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * Fills a staged folder and swaps it in for `target` with two renames, so a reader sees the old
-   * folder, the new one or none, never a mix. The old one leaves with the staging folder; a process
-   * still in it must restart. Staged beside the target: the system temp dir can be another
-   * filesystem (EXDEV).
+   * Swaps a staged folder in for `target` with two renames; a reader sees old, new or none. Staged
+   * beside `target` (EXDEV), where a turn can't write, and rename never follows a link at its last
+   * name. The old one leaves with the staging folder, or with `park` stays there until
+   * `removeParked`, so a turn still working in it keeps its directory; its `.git` moves across.
    */
   const swapFolder = <E>(
     orgId: KinOrgId,
     target: string,
     fill: (folder: string) => Effect.Effect<unknown, E>,
+    park = false,
   ) =>
     io(
       orgId,
       "readSnapshot",
       Effect.acquireUseRelease(
-        fs.makeTempDirectory({ directory: path.dirname(target), prefix: "memory-read.next-" }),
+        fs.makeTempDirectory({
+          directory: path.dirname(target),
+          prefix: park ? `${path.basename(target)}.parked-` : "memory-read.next-",
+        }),
         (staging) =>
           Effect.gen(function* () {
             const read = path.join(staging, "read");
@@ -766,14 +771,54 @@ const make = Effect.gen(function* () {
               Effect.as(true),
               Effect.orElseSucceed(() => false),
             );
-            if (existing) yield* fs.rename(target, path.join(staging, "old"));
+            const old = path.join(staging, "old");
+            if (existing) yield* fs.rename(target, old);
+            if (existing && park)
+              yield* carryGit(orgId, old, read, path.join(staging, "fresh.git"));
             yield* fs.rename(read, target);
-            yield* removeFolder(staging);
+            if (!park) yield* removeFolder(staging);
           }),
         // After a failure; whatever stays is a stale clone the next start removes.
-        (staging) => removeFolder(staging).pipe(Effect.ignore),
+        (staging, exit) =>
+          park && Exit.isSuccess(exit) ? Effect.void : removeFolder(staging).pipe(Effect.ignore),
       ),
     );
+  /**
+   * Moves the old folder's `.git` into the new one. Both now sit in the server's staging folder,
+   * out of the turn's reach, so the lstat after the rename sees what stays; a link is dropped
+   * unfollowed and the fresh repo kept.
+   */
+  const carryGit = Effect.fn("Memory.carryGit")(function* (
+    orgId: KinOrgId,
+    old: string,
+    read: string,
+    fresh: string,
+  ) {
+    const git = path.join(read, ".git");
+    yield* fs.rename(git, fresh);
+    const carried = yield* fs.rename(path.join(old, ".git"), git).pipe(
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    );
+    if (carried && (yield* fs.lstat(git)).type === "Directory") return;
+    if (carried) {
+      yield* Effect.logWarning("Kin memory checkout dropped a .git that was not a folder", {
+        orgId,
+      });
+      yield* fs.remove(git);
+    }
+    yield* fs.rename(fresh, git);
+  });
+  /** Folders `swapFolder` parked for `target`; call only while no turn works in `target`. */
+  const removeParked = Effect.fn("Memory.removeParked")(function* (
+    orgId: KinOrgId,
+    target: string,
+  ) {
+    const prefix = `${path.basename(target)}.parked-`;
+    for (const entry of yield* io(orgId, "clones", fs.readDirectory(path.dirname(target))))
+      if (entry.startsWith(prefix) && /^[A-Za-z0-9]+$/.test(entry.slice(prefix.length)))
+        yield* io(orgId, "recoverClone", removeFolder(path.join(path.dirname(target), entry)));
+  });
 
   const markerPath = (root: string) => path.join(root, "purge-in-flight");
   /** Half-finished clones from a crash; after a purge they can hold the old history. */
@@ -1372,8 +1417,9 @@ const make = Effect.gen(function* () {
       orgId,
       "writeIndex",
       Effect.gen(function* () {
+        // Made beside the folder, where a turn can't swap it for a link; rename lands it in.
         const temporary = yield* fs.makeTempFileScoped({
-          directory: read,
+          directory: path.dirname(read),
           prefix: ".kin-index-",
         });
         yield* fs.writeFileString(temporary, snapshot.index ?? "");
@@ -2242,8 +2288,8 @@ const make = Effect.gen(function* () {
 
   /**
    * `beside` is another of the lead's turns still reading. Its checkout is then refreshed only for
-   * a turn with file tools, in place so the other's working directory stays; a shared turn reads
-   * through its pin. A missing checkout is always made.
+   * a turn with file tools, swapped with the old folder parked so the other's working directory
+   * stays; a shared turn reads through its pin. A missing checkout is always made.
    */
   const prepare = Effect.fn("Memory.prepare")(function* (
     orgId: KinOrgId,
@@ -2275,7 +2321,7 @@ const make = Effect.gen(function* () {
         Effect.map((info) => info.type === "Directory"),
         Effect.orElseSucceed(() => false),
       ));
-    const refresh = beside === undefined || !present ? "swap" : beside.files ? "inPlace" : "keep";
+    const refresh = beside === undefined || !present ? "swap" : beside.files ? "park" : "keep";
     const refreshCheckout = refresh !== "keep";
     if (refreshCheckout) {
       // The lead runs full-access here, so the checkout holds only memory files, never provider config.
@@ -2362,27 +2408,14 @@ const make = Effect.gen(function* () {
         const text = unquoted.get(relative);
         if (text !== undefined) blobs[index] = Buffer.from(text);
       }
-      const keptPaths = new Set(kept.map(({ relative }) => relative));
-      if (refresh === "inPlace")
-        yield* io(
-          orgId,
-          "readSnapshot",
-          Effect.gen(function* () {
-            for (const [index, { relative }] of kept.entries()) {
-              const target = path.join(readTarget, relative);
-              yield* fs.makeDirectory(path.dirname(target), { recursive: true });
-              yield* fs.writeFile(target, blobs[index]!);
-            }
-            for (const relative of yield* fs.readDirectory(readTarget, { recursive: true })) {
-              if (relative === ".git" || relative.startsWith(`.git${path.sep}`)) continue;
-              if (keptPaths.has(relative.split(path.sep).join("/"))) continue;
-              const target = path.join(readTarget, relative);
-              if ((yield* fs.stat(target)).type === "File") yield* fs.remove(target);
-            }
-          }),
-        );
-      else
-        yield* swapFolder(orgId, readTarget, (read) =>
+      // No other turn works here, so nothing still runs in a folder parked beside an earlier one.
+      if (beside === undefined) yield* removeParked(orgId, readTarget);
+      // Beside a running turn the folder is still swapped, never written in place: that turn's
+      // command line can plant links in it. The old folder is parked so its working directory stays.
+      yield* swapFolder(
+        orgId,
+        readTarget,
+        (read) =>
           Effect.forEach(kept, ({ relative }, index) =>
             Effect.gen(function* () {
               const target = path.join(read, relative);
@@ -2390,7 +2423,8 @@ const make = Effect.gen(function* () {
               yield* fs.writeFile(target, blobs[index]!);
             }),
           ),
-        );
+        refresh === "park",
+      );
       checkoutBranches.set(checkoutKey(orgId, view), checkoutBranch);
     } else {
       const directory = yield* io(orgId, "memoryWorkspace", fs.lstat(readTarget));
@@ -2429,7 +2463,7 @@ const make = Effect.gen(function* () {
       yield* io(orgId, "quarantine", removeFolder(directory));
     if (yield* io(orgId, "exists", fs.exists(paths.root))) {
       for (const entry of yield* io(orgId, "quarantine", fs.readDirectory(paths.root)))
-        if (/^memory-read-[A-Za-z0-9_-]+$/.test(entry))
+        if (/^memory-read(?:-[A-Za-z0-9_-]+)?(?:\.parked-[A-Za-z0-9]+)?$/.test(entry))
           yield* io(orgId, "quarantine", removeFolder(path.join(paths.root, entry)));
       yield* removeStaleClones(orgId, paths.root);
     }
