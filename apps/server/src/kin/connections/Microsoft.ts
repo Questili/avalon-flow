@@ -311,7 +311,6 @@ const recurrenceOf = (event: unknown) => {
       return null;
   }
 };
-const DAY_MS = 86_400_000;
 const SERIES_INSTANCE_MAX_PAGES = 20;
 const SERIES_WINDOW_PAD_MS = 366 * DAY_MS;
 
