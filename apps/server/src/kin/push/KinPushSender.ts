@@ -707,6 +707,7 @@ const make = Effect.gen(function* () {
       mentions_json: string;
       reply_author: KinPersonId | null;
       reply_at: string | null;
+      reply_seq: number | null;
       turn_id: string | null;
       awaits_card: number;
       is_card: number;
@@ -730,6 +731,8 @@ const make = Effect.gen(function* () {
           WHERE r.org_id = m.org_id AND r.message_id = m.reply_to) AS reply_author,
         (SELECT r.created_at FROM kin_messages r
           WHERE r.org_id = m.org_id AND r.message_id = m.reply_to) AS reply_at,
+        (SELECT r.seq FROM kin_messages r
+          WHERE r.org_id = m.org_id AND r.message_id = m.reply_to) AS reply_seq,
         -- The turn that posted it: what it answers (\`turnAsks\`).
         ${postingTurn(sql)} AS turn_id,
         EXISTS (SELECT 1 FROM kin_widgets w WHERE w.org_id = m.org_id
@@ -792,12 +795,15 @@ const make = Effect.gen(function* () {
     const chat = yield* chatName(orgId, row.chat_id);
     const mentions = new Set<string>(yield* decodeIds(row.mentions_json));
     const turn = row.turn_id === null ? undefined : yield* turnOf(orgId, row.turn_id);
-    // When each person asked what this answers: their message it replies to, one its turn
-    // carries out here, or one in an earlier turn whose work this one carries on.
-    const askedAt = (personId: KinPersonId) => {
+    // When each person asked what this answers: their message it replies to (if above their floor),
+    // one its turn carries out here, or one in an earlier turn whose work this one carries on.
+    const askedAt = (personId: KinPersonId, joinedSeq: number) => {
       const asked = lastAsk(turn?.asks ?? [], personId, row.chat_id);
       const replied =
-        row.reply_author === personId && row.reply_at !== null
+        row.reply_author === personId &&
+        row.reply_at !== null &&
+        row.reply_seq !== null &&
+        joinedSeq <= row.reply_seq
           ? Date.parse(row.reply_at)
           : undefined;
       return asked === undefined || replied === undefined
@@ -856,10 +862,14 @@ const make = Effect.gen(function* () {
             // A two-person task chat rings on every message like a DM.
             direct: chat.direct || twoPersonTask || ownerTimed,
             mentioned: mentions.has(person.memberId),
-            repliesToThem: askedAt(person.personId) !== undefined,
+            repliesToThem: askedAt(person.personId, person.joinedSeq) !== undefined,
           }),
       )
-      .map((person) => ({ personId: person.personId, muted: person.muted }));
+      .map((person) => ({
+        personId: person.personId,
+        muted: person.muted,
+        joinedSeq: person.joinedSeq,
+      }));
     // Per-chat mute sets only the badge; quiet hours delivers silently; otherwise it rings.
     const recipients: Array<Recipient> = [];
     let answersAnyone = false;
@@ -872,7 +882,7 @@ const make = Effect.gen(function* () {
             )
           : "urgent";
       if (mode === "later") continue;
-      const asked = askedAt(recipient.personId);
+      const asked = askedAt(recipient.personId, recipient.joinedSeq);
       const answers = asked !== undefined;
       answersAnyone ||= answers;
       const hold =

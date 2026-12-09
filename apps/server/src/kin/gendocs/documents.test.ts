@@ -1714,14 +1714,13 @@ describe("recipe documents", () => {
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
         VALUES ('teammate', ${orgId}, 'teammate', 'Teammate', ${at}, 'member')`;
       yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at, left_at)
-        VALUES ('lead-chat-teammate', ${orgId}, 'lead-chat', 'person', 'teammate', 'member', ${at}, ${at})`;
-      yield* sql`UPDATE kin_chats SET shared_at = ${at} WHERE chat_id = 'lead-chat'`;
+        VALUES ('lead-chat-teammate', ${orgId}, 'lead-chat', 'person', 'teammate', 'member', ${at}, NULL)`;
       assert.deepStrictEqual(yield* Amounts.reportIssuedWithoutAmount(orgId), {
         reported: [],
         kept: ["INV-5"],
       });
       assert.lengthOf(notices, 3);
-      yield* sql`UPDATE kin_chats SET shared_at = NULL WHERE chat_id = 'lead-chat'`;
+      yield* sql`UPDATE kin_chat_members SET left_at = ${at} WHERE member_id = 'lead-chat-teammate'`;
       assert.deepStrictEqual(yield* Amounts.reportIssuedWithoutAmount(orgId), {
         reported: ["INV-5"],
         kept: [],
