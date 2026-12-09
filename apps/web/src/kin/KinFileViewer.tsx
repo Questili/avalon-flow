@@ -40,7 +40,6 @@ function useKinFileBytes(target: KinWorkTarget, open: Opened | null, version: st
   const [held, setHeld] = useState<{ readonly key: string; readonly bytes: Bytes } | null>(null);
   const url = open?.url ?? null;
   const size = open?.bytes ?? 0;
-  const mimeType = open?.mimeType ?? "";
   const key = url === null ? "" : `${url}:${version}`;
   const { environmentId } = target;
   const large = size > KIN_FILE_VIEW_MAX_BYTES;
@@ -56,16 +55,13 @@ function useKinFileBytes(target: KinWorkTarget, open: Opened | null, version: st
       if (stale) return;
       setHeld({
         key,
-        bytes:
-          blob === null
-            ? { _tag: "failed" }
-            : { _tag: "ready", blob: new Blob([blob], { type: mimeType }) },
+        bytes: blob === null ? { _tag: "failed" } : { _tag: "ready", blob },
       });
     })();
     return () => {
       stale = true;
     };
-  }, [key, url, large, mimeType, environmentId]);
+  }, [key, url, large, environmentId]);
   if (large) return { _tag: "large" } as const;
   return held?.key === key ? held.bytes : ({ _tag: "reading" } as const);
 }
