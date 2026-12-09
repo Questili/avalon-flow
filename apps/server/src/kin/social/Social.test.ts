@@ -2037,7 +2037,7 @@ it.effect("media uploads follow transfer progress past 30 seconds and fail when 
   );
 });
 
-it.effect("a post the service kept failing past its time says so, not that Kin was off", () => {
+it.effect("a post the service kept failing past its time says only what is known", () => {
   const { fake, run } = harness();
   return run(
     Effect.gen(function* () {
@@ -2070,7 +2070,7 @@ it.effect("a post the service kept failing past its time says so, not that Kin w
       assert.equal(card!.card.posts[0]?.state, "failed");
       assert.equal(
         card!.card.posts[0]?.reason,
-        "Zernio couldn't be reached or failed at every try until 15 minutes past its time. Avalon Flow can't tell if it posted it there. Retry posts it now, never twice.",
+        "Zernio hadn't taken it by 15 minutes past its time, and an earlier try may have reached it, so Avalon Flow can't tell if it posted it there. Retry posts it now, never twice.",
       );
       assert.lengthOf(fake.load().posts, 0);
     }),

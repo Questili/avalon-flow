@@ -72,11 +72,12 @@ export const heldCallOutcome = Effect.fn("KinLeadDelivery.heldCallOutcome")(func
     state: string;
     reason: string | null;
     quoted: string | null;
+    mayHaveGone: number | null;
     tool: string;
     connection: string;
     decider: string | null;
   }>`SELECT k.state, k.reason, json_extract(k.result_json, '$.quoted') AS quoted,
-      k.tool_name AS tool, COALESCE(c.label, 'the connection') AS connection,
+      json_extract(k.result_json, '$.mayHaveGone') AS "mayHaveGone", k.tool_name AS tool, COALESCE(c.label, 'the connection') AS connection,
       p.display_name AS decider
     FROM kin_connection_asks k
     LEFT JOIN kin_connections c ON c.org_id = k.org_id AND c.connection_id = k.connection_id
@@ -104,7 +105,9 @@ export const heldCallText = (
         .join("\n");
     case "failed":
       return [
-        `${who} confirmed ${what}, but it didn't go through: ${call.reason ?? "Avalon Flow couldn't run it."} Tell the person who asked, in one short line.`,
+        call.mayHaveGone === 1
+          ? `${who} confirmed ${what}, and Avalon Flow can't tell whether it ran: ${call.reason ?? "it gave no clear answer."} Tell the person who asked, in one short line.`
+          : `${who} confirmed ${what}, but it didn't go through: ${call.reason ?? "Avalon Flow couldn't run it."} Tell the person who asked, in one short line.`,
         call.quoted,
       ]
         .filter((part) => part !== null)
@@ -118,18 +121,22 @@ export const heldCallText = (
   }
 };
 
-/** Whether an ask's wake in `chatId` shows a teammate's held call's result: sensitive, as a read. */
+/**
+ * Whether an ask's wake in `chatId` shows a teammate's held call's result, sensitive as a read
+ * is, and the outside stamp stored with that result: a wake showing it reads outside text.
+ */
 export const heldResultShown = Effect.fn("KinLeadDelivery.heldResultShown")(function* (
   orgId: KinOrgId,
   askId: string,
   chatId: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql`SELECT 1 FROM kin_asks a
+  const [row] = yield* sql<{ outside: string | null }>`SELECT
+      json_extract(k.result_json, '$.outside') AS outside FROM kin_asks a
     JOIN kin_connection_asks k ON k.org_id = a.org_id AND k.widget_id = a.widget_id
     WHERE a.org_id = ${orgId} AND a.ask_id = ${askId} AND a.asker_chat_id = ${chatId}
       AND a.chat_id <> a.asker_chat_id AND k.teammate_held = 1 AND k.state IN ('sent', 'failed')
       AND json_extract(k.result_json, '$.quoted') IS NOT NULL
     LIMIT 1`;
-  return rows.length > 0;
+  return row === undefined ? undefined : { outside: row.outside ?? undefined };
 });

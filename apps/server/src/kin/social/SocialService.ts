@@ -1269,17 +1269,15 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
         seen.state === "failed" ? yield* run(provider.retry(key, post.servicePostId)) : seen;
       return yield* settle(post, after.state, after.url, after.reason, now);
     }
-    // Confirmed for a time that passed while Kin was off, or while the service kept failing:
-    // never sent late on its own. A try in the last two passes means Kin was on and trying.
+    // Confirmed for a time long past: never sent late on its own. Whether Kin was off or the
+    // service kept failing isn't known; only whether a try was made.
     if (post.atMs < now - LATE_MS && (post.confirmedAt ?? 0) < post.atMs)
       return yield* setPost(post, {
         state: "failed",
         reason:
           post.attemptAt === null
-            ? "Avalon Flow was off at its time, so it wasn't sent. Retry posts it now."
-            : post.attemptAt >= now - 2 * Duration.toMillis(TICK)
-              ? `${provider.label} couldn't be reached or failed at every try until 15 minutes past its time. Avalon Flow can't tell if it posted it there. Retry posts it now, never twice.`
-              : `Avalon Flow was off at its time and can't tell if ${provider.label} posted it. Retry posts it now, never twice.`,
+            ? "Avalon Flow hadn't tried to send it by 15 minutes past its time, so it wasn't sent. Retry posts it now."
+            : `${provider.label} hadn't taken it by 15 minutes past its time, and an earlier try may have reached it, so Avalon Flow can't tell if it posted it there. Retry posts it now, never twice.`,
       });
     // "Nothing was sent" holds only when no earlier attempt may have reached the service.
     const unsure =

@@ -81,6 +81,7 @@ import {
   unfinishedLine,
 } from "./askedFor.ts";
 import { emptyWorld, FakeGitHub, ghApiOutput, ghApiStderr, runGh } from "./fakeGitHub.ts";
+import { ReadWaits, withOutsideReason } from "../connections/outsideFailure.ts";
 import * as GitHubWatch from "./GitHubWatch.ts";
 import { KinGitHubApp, make as makeApp } from "./KinGitHubApp.ts";
 import { appHost, fakeHttp, installApp } from "./KinGitHubApp.testkit.ts";
@@ -2369,6 +2370,8 @@ it.effect(
         readonly during?: (call: string) => void;
         readonly answer?: Record<string, unknown>;
         readonly refused?: Record<string, unknown>;
+        /** A refusal that passes GitHub's own words on: the turn read outside text. */
+        readonly marked?: true;
         /** No call reached GitHub's collaborator reads. */
         readonly unchecked?: true;
       }> = [
@@ -2801,6 +2804,51 @@ it.effect(
           },
         },
         {
+          name: "GitHub failing once, read on its next try",
+          who: "zoya",
+          args: { repo: APP, path: "README.md" },
+          before: () => {
+            github.world.failing = [`repos/${APP}/contents/README.md`];
+          },
+          during: (() => {
+            let seen = 0;
+            return (call: string) => {
+              if (call === `GET repos/${APP}/contents/README.md` && ++seen === 2)
+                github.world.failing = [];
+            };
+          })(),
+          after: () => {
+            delete github.world.failing;
+          },
+          answer: {
+            repo: APP,
+            ref: "the default branch",
+            path: "README.md",
+            text: "# App\n",
+            lines: { from: 1, to: 1, of: 1 },
+            next: READ_NEXT.end,
+          },
+        },
+        {
+          name: "GitHub's own reason for a read it refused",
+          who: "zoya",
+          args: { repo: APP, path: "README.md" },
+          before: () => {
+            github.world.refusing = [`repos/${APP}/contents/README.md`];
+          },
+          after: () => {
+            delete github.world.refusing;
+          },
+          refused: refusal(
+            withOutsideReason(
+              READ_REFUSAL.refusedRead(422),
+              "GitHub",
+              "Validation Failed (body is too long (maximum is 65536 characters))",
+            ),
+          ),
+          marked: true,
+        },
+        {
           name: "GitHub's 429",
           who: "zoya",
           args: { repo: APP, path: "README.md" },
@@ -2840,7 +2888,7 @@ it.effect(
         const calls = github.world.calls.length;
         const requests = github.requests.length;
         github.onRequest = row.during;
-        const called = yield* read(row.args);
+        const called = yield* read(row.args).pipe(Effect.provideService(ReadWaits, [0, 0]));
         github.onRequest = undefined;
         row.after?.();
         const checked = github.world.calls
@@ -2851,7 +2899,11 @@ it.effect(
         const stamp = yield* outsideStamp(turn);
         if (row.refused !== undefined) {
           assert.deepStrictEqual(called.value, row.refused, row.name);
-          assert.strictEqual(stamp, undefined, row.name);
+          assert.strictEqual(
+            stamp === undefined ? undefined : stampKey(stamp),
+            row.marked === true ? "github" : undefined,
+            row.name,
+          );
           continue;
         }
         assert.deepStrictEqual(called.value, row.answer, row.name);

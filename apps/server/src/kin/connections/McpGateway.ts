@@ -13,7 +13,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as HttpClient from "effect/http/HttpClient";
 
 import { EgressRefused } from "./EgressGuard.ts";
-import { inbound, type ListedPage } from "./Inbound.ts";
+import { Answered, inbound, type ListedPage } from "./Inbound.ts";
 import { CONNECTION_LIMITS } from "./limits.ts";
 import { neverLeft, outsideReason } from "./outsideFailure.ts";
 import { faithful, type ListedTool, sentOpenWorld } from "./Pinning.ts";
@@ -110,13 +110,7 @@ const optionalSaid = (said: string | undefined) => (said === undefined ? {} : { 
 const serverSaid = (
   reason: { readonly description?: string | undefined; readonly data?: unknown },
   credentials: ReadonlyArray<string>,
-) => {
-  const data = outsideReason(reason.data, credentials);
-  const said = outsideReason(reason.description, credentials);
-  return said !== undefined && data !== undefined && data !== said
-    ? `${said} (${data})`
-    : (said ?? data);
-};
+) => outsideReason({ message: reason.description, innerError: reason.data }, credentials);
 
 const gatewayError = (
   error: McpClientError.McpClientError,
@@ -378,15 +372,26 @@ const make = Effect.gen(function* () {
       args,
       confirmed = false,
     ) {
+      const seen = { count: 0 };
       const run = (client: McpClient.McpClient) =>
-        client.callTool({ tool, arguments: args }, { timeout: CONNECTION_LIMITS.timeout });
-      if (!confirmed) return yield* withClient(target, run);
+        Effect.suspend(() => {
+          seen.count = 0;
+          return client.callTool({ tool, arguments: args }, { timeout: CONNECTION_LIMITS.timeout });
+        }).pipe(Effect.provideService(Answered, seen));
+      // A call the server answered at all reached it, even when a later request never left.
+      const reached = (error: KinGatewayError) =>
+        seen.count === 0 || error.neverLeft !== true
+          ? error
+          : new KinGatewayError({ reason: error.reason, message: error.message });
+      if (!confirmed) return yield* withClient(target, run).pipe(Effect.mapError(reached));
       // Its own fresh session, retried only while opening: any later error may follow the work.
       return yield* Effect.acquireUseRelease(
         connect(target).pipe(Effect.catchIf(stale, () => connect(target))),
         ({ client }) => run(client),
         ({ scope }) => Scope.close(scope, Exit.void),
-      ).pipe(Effect.mapError((error) => gatewayError(error, new URL(target.url).host, target)));
+      ).pipe(
+        Effect.mapError((error) => reached(gatewayError(error, new URL(target.url).host, target))),
+      );
     }),
     invalidate,
   });

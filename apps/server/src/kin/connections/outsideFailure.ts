@@ -1,10 +1,12 @@
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
+import * as Stream from "effect/Stream";
 
 import { quote } from "../lead/quote.ts";
 import { looksLikeSecret } from "../memory/sensitivity.ts";
-import { capText } from "../text.ts";
+import { capText, cutText } from "../text.ts";
 import { clean } from "./ResultText.ts";
 
 /**
@@ -13,6 +15,10 @@ import { clean } from "./ResultText.ts";
  */
 
 const REASON_CHARS = 300;
+/** The most of a refusal's body read: its reason sits near the start, whatever follows. */
+export const ERROR_BODY_BYTES = 8 * 1024;
+// Far past anything passed on; only keeps the scrubbing below cheap on a huge message.
+const SCRUBBED_CHARS = 16_000;
 const REMOVED = "[removed]";
 
 const text = (value: unknown) =>
@@ -20,37 +26,97 @@ const text = (value: unknown) =>
 const field = (value: unknown, key: string) =>
   Predicate.hasProperty(value, key) ? value[key] : undefined;
 
+/**
+ * Up to `limit` bytes of a body however it is split into chunks, and nothing after them: a
+ * refusal is read for its reason, never in full.
+ */
+export const firstBytes = <E, R>(stream: Stream.Stream<Uint8Array, E, R>, limit: number) =>
+  Effect.suspend(() => {
+    const chunks: Array<Uint8Array> = [];
+    let size = 0;
+    return stream.pipe(
+      Stream.runForEachWhile((chunk) =>
+        Effect.sync(() => {
+          const piece = chunk.subarray(0, limit - size);
+          chunks.push(piece);
+          size += piece.length;
+          return size < limit;
+        }),
+      ),
+      Effect.map(() => {
+        const bytes = new Uint8Array(size);
+        let at = 0;
+        for (const chunk of chunks) {
+          bytes.set(chunk, at);
+          at += chunk.length;
+        }
+        return bytes;
+      }),
+    );
+  });
+
+/** A JSON body, or undefined when it isn't one (or was cut short). */
+export const jsonOf = (bytes: Uint8Array): unknown => {
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return undefined;
+  }
+};
+
 /** The message fields of an error body and nothing else: no headers, ids or echoed request. */
 const messageOf = (body: unknown, depth = 0): string | undefined => {
   if (depth > 3) return undefined;
   if (typeof body === "string") return text(body);
+  if (Array.isArray(body)) {
+    const each = body.slice(0, 3).flatMap((one) => messageOf(one, depth + 1) ?? []);
+    return each.length > 0 ? each.join("; ") : undefined;
+  }
   if (!Predicate.isObject(body)) return undefined;
   const error = field(body, "error");
   const listed = field(body, "errors");
-  const each = Array.isArray(listed)
-    ? listed.slice(0, 3).flatMap((one) => text(one) ?? text(field(one, "message")) ?? [])
-    : [];
-  return (
+  const own =
     (Predicate.isObject(error) ? messageOf(error, depth + 1) : undefined) ??
     text(field(body, "message")) ??
     text(field(body, "error_description")) ??
     text(field(body, "detail")) ??
-    (each.length > 0 ? each.join("; ") : undefined) ??
     text(error) ??
-    text(field(body, "title"))
-  );
+    text(field(body, "title"));
+  // The specific cause after a general one: Microsoft Graph's `innerError`, GitHub's `errors`.
+  const inner =
+    messageOf(field(body, "innerError") ?? field(body, "innererror"), depth + 1) ??
+    (Array.isArray(listed) ? messageOf(listed, depth + 1) : undefined);
+  return own !== undefined && inner !== undefined && inner !== own
+    ? `${own} (${inner})`
+    : (own ?? inner);
 };
 
 // A long run of letters and digits together reads as a key or token, whatever its prefix.
-const KEY_SHAPED = /[A-Za-z0-9_+/=.-]{20,}/g;
-// A credential written after its name: `Bearer x`, `token=x`, `"api_key": "x"`.
+const KEY_SHAPED = /[A-Za-z0-9_+/=.%-]{20,}/g;
+// A credential written after its name: `Bearer x`, `token=x`, `"api_key": "x"`, `?sig=x`.
 const NAMED_SECRET =
-  /\b(bearer|basic)\s+[^\s"',;]+|\b(access[_-]?token|refresh[_-]?token|id[_-]?token|token|api[_-]?key|apikey|secret|client[_-]?secret|password|passwd|signature|cookie)("?\s*[:=]\s*"?)[^\s"',;&]+/gi;
+  /\b(bearer|basic)\s+[^\s"',;]+|\b(access[_-]?token|refresh[_-]?token|id[_-]?token|token|api[_-]?key|apikey|key|secret|client[_-]?secret|password|passwd|signature|sig|code|cookie)("?\s*[:=]\s*"?)[^\s"',;&]+/gi;
+// Every cookie on a `Cookie:` or `Set-Cookie:` line, to its end.
+const COOKIE_LINE = /\b(set-)?cookie\s*:[^\r\n]*/gi;
+
+/** The forms a credential may take in an echoed request: as sent, JSON-escaped, URL-encoded. */
+const formsOf = (credentials: ReadonlyArray<string>) =>
+  [
+    ...new Set(
+      credentials.flatMap((one) => [
+        one,
+        JSON.stringify(one).slice(1, -1),
+        encodeURIComponent(one),
+      ]),
+    ),
+  ]
+    .filter((one) => one.length >= 4)
+    .toSorted((a, b) => b.length - a.length);
 
 /**
  * What an outside service said when it refused or failed: its message fields only, with hidden
- * characters, the call's own credentials and anything shaped like a credential taken out, cut
- * short. Undefined when there is nothing safe to pass on.
+ * characters, the call's own credentials and anything shaped like a credential taken out, then
+ * cut short on a whole character. Undefined when there is nothing safe to pass on.
  */
 export const outsideReason = (
   body: unknown,
@@ -58,25 +124,76 @@ export const outsideReason = (
 ): string | undefined => {
   const raw = messageOf(body);
   if (raw === undefined) return undefined;
-  let said = clean(capText(raw, REASON_CHARS * 8))
-    .replace(/\s+/g, " ")
-    .trim();
-  for (const form of credentials
-    .filter((one) => one.length >= 4)
-    .toSorted((a, b) => b.length - a.length))
-    said = said.replaceAll(form, REMOVED);
-  said = said.replace(NAMED_SECRET, (_match, scheme: string | undefined, name, joint) =>
-    scheme !== undefined ? `${scheme} ${REMOVED}` : `${name}${joint}${REMOVED}`,
-  );
+  let said = clean(capText(raw, SCRUBBED_CHARS));
+  for (const form of formsOf(credentials)) said = said.replaceAll(form, REMOVED);
   said = said
+    .replace(COOKIE_LINE, (_line, set: string | undefined) => `${set ?? ""}Cookie: ${REMOVED}`)
+    .replace(NAMED_SECRET, (_match, scheme: string | undefined, name, joint) =>
+      scheme !== undefined ? `${scheme} ${REMOVED}` : `${name}${joint}${REMOVED}`,
+    )
     .replace(KEY_SHAPED, (run) => (/[A-Za-z]/.test(run) && /\d/.test(run) ? REMOVED : run))
+    .replace(/\s+/g, " ")
+    .trim()
     .split(" ")
     .map((word) => (looksLikeSecret(word) ? REMOVED : word))
     .join(" ");
   if (looksLikeSecret(said)) return undefined;
-  said = capText(said, REASON_CHARS).trim();
+  said = cutText(said, REASON_CHARS).trim();
   return said === "" || said === REMOVED ? undefined : said;
 };
+
+// What a status says by itself: a reason that only repeats it tells the agent nothing more.
+const STATUS_ECHOES = new Set([
+  "bad request",
+  "invalid request",
+  "not found",
+  "resource not found",
+  "the requested resource was not found",
+  "requested entity was not found",
+  "conflict",
+  "precondition failed",
+  "payload too large",
+  "request entity too large",
+  "content too large",
+  "unsupported media type",
+  "unprocessable entity",
+  "unprocessable content",
+  "validation failed",
+  "unauthorized",
+  "forbidden",
+  "access denied",
+  "invalid credentials",
+  "too many requests",
+  "rate limit exceeded",
+  "service unavailable",
+  "internal server error",
+  "bad gateway",
+  "gateway timeout",
+  "error",
+]);
+
+const echoesStatus = (said: string) =>
+  STATUS_ECHOES.has(
+    said
+      .toLowerCase()
+      .replace(/\b(http|error|status|code)\b|\d+|[^a-z ]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim() || "error",
+  );
+
+// Where Kin's own line can't say what was wrong with the call: the service's words can.
+const REASON_STATUSES = new Set([400, 404, 409, 412, 413, 415, 422]);
+
+/**
+ * The reason worth passing on for a refusal with this status. A sign-in, a missing permission,
+ * "too often", a service that is down, a timeout or no answer: Kin's own line says all of it, so
+ * nothing outside is passed and the turn stays unmarked. `undefined` status is a tool's own error
+ * result, or a JSON-RPC error the server gave with no HTTP status.
+ */
+export const reasonFor = (status: number | undefined, said: string | undefined) =>
+  said === undefined || echoesStatus(said) || (status !== undefined && !REASON_STATUSES.has(status))
+    ? undefined
+    : said;
 
 /** Kin's own line, then what the service said, quoted as outside text. */
 export const withOutsideReason = (line: string, service: string, said: string | undefined) =>
@@ -105,11 +222,17 @@ export const neverLeft = (error: unknown, depth = 0): boolean => {
 };
 
 /**
- * A read is tried this many times in all. Each try is bounded by its own timeout (30 seconds for
- * a connection or a mail service), and once a try ran out of time only two are made, so one call
- * ends within about a minute.
+ * A read is tried this many times in all, within one minute for the whole tool call
+ * (`CALL_MS`): once a try ran out of its own time only two are made.
  */
 const READ_TRIES = 3;
+/** The whole of one tool call that reads, across its tries and its requests. */
+export const CALL_MS = 60_000;
+/** When the tool call in progress must be done by; a call reading several places shares one. */
+export const CallDeadline = Context.Reference<number | undefined>(
+  "t3/kin/connections/outsideFailure/CallDeadline",
+  { defaultValue: () => undefined },
+);
 /** The wait before the second and the third try; tests that don't drive a clock set none. */
 export const ReadWaits = Context.Reference<readonly [number, number]>(
   "t3/kin/connections/outsideFailure/ReadWaits",
@@ -157,28 +280,54 @@ export const againAfter = (error: Failed, read: boolean): Again | undefined => {
 
 /**
  * Runs `effect`, and again while `again` says so, up to `READ_TRIES` in all, or two once a try
- * ran out of time. When the tries run out, `exhausted` says so in the error the caller returns.
+ * ran out of time. No try starts past the call's deadline, and a read is cut off at it
+ * (`ranOut`); a write that is under way is never cut off, since it may be done by then. When the
+ * tries run out, `exhausted` says so in the error the caller returns.
  */
 export const withTries = Effect.fn("KinOutsideFailure.withTries")(function* <A, E, R>(
   effect: Effect.Effect<A, E, R>,
-  again: (error: E) => Again | undefined,
-  exhausted: (error: E, tries: number) => E,
+  options: {
+    readonly read: boolean;
+    readonly again: (error: E) => Again | undefined;
+    readonly exhausted: (error: E, tries: number) => E;
+    readonly ranOut: (tries: number) => E;
+  },
 ): Effect.fn.Return<A, E, R> {
   const waits = yield* ReadWaits;
+  const deadline = (yield* CallDeadline) ?? (yield* Clock.currentTimeMillis) + CALL_MS;
+  let tried = 0;
+  let stopped = false;
+  const stop = (tries: number) =>
+    Effect.suspend(() => {
+      stopped = true;
+      return Effect.fail(options.ranOut(tries));
+    });
+  const attempt = Effect.gen(function* () {
+    const left = deadline - (yield* Clock.currentTimeMillis);
+    if (left <= 0) return yield* stop(tried);
+    tried++;
+    if (!options.read) return yield* effect;
+    const triedNow = tried;
+    return yield* effect.pipe(
+      Effect.timeoutOrElse({ duration: left, orElse: () => stop(triedNow) }),
+    );
+  });
   let timedOut = false;
-  let tried = 1;
-  let out = yield* Effect.result(effect);
-  while (out._tag === "Failure" && tried < READ_TRIES) {
-    const next = again(out.failure);
+  let out = yield* Effect.result(attempt);
+  while (out._tag === "Failure" && !stopped && tried < READ_TRIES) {
+    const next = options.again(out.failure);
     if (next === undefined) return yield* Effect.fail(out.failure);
     timedOut ||= next.timedOut === true;
     if (timedOut && tried >= 2) break;
-    yield* Effect.sleep(next.waitMs ?? waits[tried - 1]!);
-    tried++;
-    out = yield* Effect.result(effect);
+    const wait = next.waitMs ?? waits[tried - 1]!;
+    if ((yield* Clock.currentTimeMillis) + wait >= deadline) break;
+    yield* Effect.sleep(wait);
+    out = yield* Effect.result(attempt);
   }
   if (out._tag === "Success") return out.success;
   return yield* Effect.fail(
-    again(out.failure) === undefined ? out.failure : exhausted(out.failure, tried),
+    stopped || options.again(out.failure) === undefined
+      ? out.failure
+      : options.exhausted(out.failure, tried),
   );
 });
