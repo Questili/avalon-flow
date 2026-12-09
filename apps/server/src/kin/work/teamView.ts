@@ -402,10 +402,7 @@ const docGateSeen = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement
  * or task's folder open to them (`gateRecordSeen`), nothing in Trash wider than when it went, the
  * chain whole. With `fileOpen` it is the one rule for who may see a file.
  */
-const fileChainOpen = (
-  sql: SqlClient.SqlClient,
-  personId: KinPersonId | Statement.Fragment,
-) =>
+const fileChainOpen = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
   sql`(s.chain_json IS NOT NULL AND json_array_length(s.chain_json) = (SELECT COUNT(*)
       FROM kin_files z WHERE z.org_id = s.org_id
         AND z.file_id IN (SELECT value FROM json_each(s.chain_json)))

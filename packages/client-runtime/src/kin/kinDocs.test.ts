@@ -836,12 +836,10 @@ describe("createKinSearch", () => {
     expect(kinSearchFull(state)).toBeNull();
   });
 
-  it("carries afterReading on doc rows and versions", () => {
+  // A doc's row is a Files row now: its mark is `kinFileRow`'s (kinFiles.test.ts).
+  it("carries afterReading on doc versions", () => {
     const source = "mail from Lena Rao <lena@brightwell.example>: Launch terms";
     const v = version({ afterReading: source });
-    const rowView = kinDocRow(row("D-1", { latest: v }), names, now);
-    expect(rowView.afterReading).toBe(source);
-    expect(rowView.accessibilityLabel).toContain(`Saved after reading: ${source}`);
     const versionView = kinDocVersionView(v, 1, names, now);
     expect(versionView.afterReading).toBe(source);
     expect(versionView.accessibilityLabel).toContain(`Saved after reading: ${source}`);

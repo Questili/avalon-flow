@@ -130,6 +130,11 @@ describe("kinFileVersions", () => {
 });
 
 describe("kinFileRow", () => {
+  it("marks a doc saved after an outside read as from outside, as main's Docs list did", () => {
+    expect(kinFileRow(item({}), names, now).untrusted).toBe(false);
+    expect(kinFileRow(item({ afterReading: true }), names, now).untrusted).toBe(true);
+    expect(kinFileRow(item({ untrusted: true }), names, now).untrusted).toBe(true);
+  });
   it("says what a row is, who changed it and when, in a person's words", () => {
     const row = kinFileRow(
       item({ bytes: 3_500_000, mimeType: "application/pdf", name: "Price list.pdf" }),

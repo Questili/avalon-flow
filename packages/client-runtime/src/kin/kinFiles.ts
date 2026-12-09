@@ -307,6 +307,7 @@ export interface KinFileRowView {
   /** In Trash: "Moved to Trash by Maya · 12 days left". */
   readonly trashed: string | null;
   readonly ownersOnly: boolean;
+  /** Shows "From outside": it came from outside, or a doc saved after reading outside text. */
   readonly untrusted: boolean;
   readonly accessibilityLabel: string;
 }
@@ -334,7 +335,7 @@ export function kinFileRow(
     changed,
     trashed,
     ownersOnly: item.narrower === true,
-    untrusted: item.untrusted === true,
+    untrusted: item.untrusted === true || item.afterReading === true,
     accessibilityLabel: [item.name, kind, size, trashed ?? changed]
       .filter((one) => one !== "")
       .join(", "),

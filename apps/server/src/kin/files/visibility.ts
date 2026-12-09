@@ -82,6 +82,8 @@ export type Row = {
   readonly trashedReach: string | null;
   /** A doc deleted in Docs before the move: kept in Trash until a person deletes it. */
   readonly trashKept: number;
+  /** A doc's version here was saved after its turn read outside text (`outside_source`). */
+  readonly afterReading: number;
 };
 const ROW = `f.file_id AS "fileId", f.serial, f.kind, f.parent_id AS "parentId", f.name,
   f.disk_name AS "diskName", f.device, f.inode, f.trashed_reach_json AS "trashedReach",
@@ -94,7 +96,10 @@ const ROW = `f.file_id AS "fileId", f.serial, f.kind, f.parent_id AS "parentId",
   f.changed_by_key AS "changedByKey", f.trashed_at AS "trashedAt",
   f.trashed_by_kind AS "trashedByKind", f.trashed_by_id AS "trashedById",
   f.trashed_by_key AS "trashedByKey", EXISTS (SELECT 1 FROM kin_files_trash_kept k
-    WHERE k.org_id = f.org_id AND k.record_id = f.record_id) AS "trashKept"`;
+    WHERE k.org_id = f.org_id AND k.record_id = f.record_id) AS "trashKept",
+  EXISTS (SELECT 1 FROM kin_doc_versions ov WHERE ov.org_id = f.org_id
+    AND ov.record_id = f.record_id AND ov.version = f.doc_version
+    AND ov.outside_source IS NOT NULL) AS "afterReading"`;
 
 export type Person = {
   readonly personId: KinPersonId;

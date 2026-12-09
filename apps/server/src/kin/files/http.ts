@@ -6,14 +6,15 @@ import {
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import { downloadContentDisposition } from "../../http.ts";
+import * as ServerConfig from "../../config.ts";
 import { requestUrl } from "../../requestUrl.ts";
+import { readContainedFile } from "../containedFile.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinServer } from "../KinServer.ts";
@@ -42,19 +43,24 @@ export const fileHeaders = (name: string) => ({
   "referrer-policy": "no-referrer",
 });
 
-export const downloadFile = Effect.fn("KinFiles.http.download")(function* (file: {
-  readonly path: string;
-  readonly name: string;
-  readonly bytes: number;
-}) {
-  const fs = yield* FileSystem.FileSystem;
-  const stat = yield* fs.stat(file.path).pipe(Effect.option);
-  if (Option.isNone(stat) || stat.value.type !== "File" || stat.value.size !== BigInt(file.bytes))
-    return missing();
-  return yield* HttpServerResponse.file(file.path, {
-    headers: fileHeaders(file.name),
-    bytesToRead: file.bytes,
-  });
+/**
+ * A file's stored copy, read only inside the attachment store the server owns, through the one
+ * contained read (`containedFile.ts`): no link followed, no file changed under it, exactly the
+ * bytes Files recorded. A copy shares its bytes with an attachment as a hard link, so one is fine.
+ */
+export const downloadFile = Effect.fn("KinFiles.http.download")(function* (
+  file: { readonly path: string; readonly name: string; readonly bytes: number },
+  attachmentsDir: string,
+) {
+  const read = yield* Effect.promise(() =>
+    readContainedFile(file.path, {
+      allowedRoots: [{ kind: "server", path: attachmentsDir }],
+      maxBytes: file.bytes,
+      singleLink: false,
+    }),
+  );
+  if (read._tag !== "ok" || read.bytes.byteLength !== file.bytes) return missing();
+  return HttpServerResponse.uint8Array(read.bytes, { headers: fileHeaders(file.name) });
 });
 
 /**
@@ -121,7 +127,7 @@ export const layer = HttpRouter.add(
     }).pipe(Effect.provideContext(services), Effect.option);
     if (Option.isNone(file) || file.value === undefined) return missing();
     if (file.value._tag === "tooLarge") return tooLarge();
-    return yield* downloadFile(file.value);
+    return yield* downloadFile(file.value, (yield* ServerConfig.ServerConfig).attachmentsDir);
   }).pipe(
     Effect.catchCause((cause) =>
       Effect.logWarning("Kin Files download refused.", cause).pipe(Effect.as(missing())),

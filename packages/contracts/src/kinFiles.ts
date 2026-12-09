@@ -81,6 +81,8 @@ export const KinFileItem = Schema.Struct({
   mimeType: Schema.optional(KinTrimmedText),
   /** Came from outside the company, such as a mail attachment. */
   untrusted: Schema.optional(Schema.Literal(true)),
+  /** A doc whose version here an agent saved after reading outside text (its doc says what). */
+  afterReading: Schema.optional(Schema.Literal(true)),
   changedAt: IsoDateTime,
   changedBy: KinFileBy,
   /**

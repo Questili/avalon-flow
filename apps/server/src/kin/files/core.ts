@@ -308,6 +308,7 @@ export function build(
       ...(row.kind === "file" && row.bytes !== null ? { bytes: row.bytes } : {}),
       ...(row.kind === "file" && row.mimeType !== null ? { mimeType: row.mimeType } : {}),
       ...(row.untrusted === 1 ? { untrusted: true as const } : {}),
+      ...(row.afterReading === 1 ? { afterReading: true as const } : {}),
       changedAt: iso(row.changedAt),
       changedBy: byOf(row.changedByKind, row.changedById, row.changedByKey),
       ...(row.trashedAt === null
@@ -1532,6 +1533,7 @@ export function build(
     trashedByKey: null,
     trashedReach: null,
     trashKept: 0,
+    afterReading: 0,
     ...fields,
   });
   /** A new item under `parent`: it opens to no one its folder doesn't, so only its fit is asked. */

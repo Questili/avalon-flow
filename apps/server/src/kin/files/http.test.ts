@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- append to a fixture's tracked restore copy.
 import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe } from "@effect/vitest";
@@ -80,7 +81,7 @@ describe("Files bytes", () => {
 
   test("serves the authorized restore copy as bounded passive bytes, even for HTML and SVG", () =>
     Effect.gen(function* () {
-      const { files, roleOf, upload } = yield* setup;
+      const { files, roleOf, upload, stateDir } = yield* setup;
       const company = yield* roleOf("company");
       for (const [name, body] of [
         ["Example.html", "<p>Invented example</p>"],
@@ -96,7 +97,8 @@ describe("Files bytes", () => {
         );
         if (file?._tag !== "bytes")
           return yield* Effect.die("The test reader must be able to open the file.");
-        const receive = downloadFile(file).pipe(
+        const attachmentsDir = NodePath.join(stateDir, "attachments");
+        const receive = downloadFile(file, attachmentsDir).pipe(
           Effect.map(HttpServerResponse.toWeb),
           Effect.provide(Layer.mergeAll(NodeHttpPlatform.layer, NodeServices.layer)),
         );
@@ -118,6 +120,14 @@ describe("Files bytes", () => {
         const changed = yield* receive;
         assert.strictEqual(changed.status, 404);
         assert.strictEqual(yield* Effect.promise(() => changed.text()), "");
+        // The stored copy swapped for a link to a file outside the store: never served.
+        const outside = NodePath.join(stateDir, `outside-${name}`);
+        yield* Effect.promise(async () => {
+          await NodeFS.promises.writeFile(outside, body);
+          await NodeFS.promises.rm(file.path);
+          await NodeFS.promises.symlink(outside, file.path);
+        });
+        assert.strictEqual((yield* receive).status, 404);
       }
     }));
   test("R4. a file too large to keep a copy of tells its reader so in plain text, never its bytes", () =>

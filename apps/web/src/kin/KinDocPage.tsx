@@ -39,7 +39,6 @@ import type { KinDocDetail, KinRecordKey, KinWidgetId } from "@t3tools/contracts
 import { AsyncResult } from "effect/reactivity";
 import { ArrowLeftIcon, XIcon } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
-import { useMessages } from "gt-react";
 import { useState } from "react";
 
 import { DiffWorkerPoolProvider } from "../components/DiffWorkerPoolProvider";

@@ -384,7 +384,6 @@ function KinDocBody(
   const sinceLooked = !isLatestView
     ? null
     : kinDocSinceLooked(doc, pinnedLook?.lookedAt, pinnedLook?.sinceLooked, names, now);
-  const m = useMessages();
   const styles = useMarkdownPreviewStyles();
   const openLink = useOpenPullRequest();
   const restore = useKinDocRestore(target, doc.key, doc);

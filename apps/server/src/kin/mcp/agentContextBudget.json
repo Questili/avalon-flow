@@ -5,7 +5,7 @@
     "owner": 11083,
     "confined": 11072
   },
-  "kinSharedInstructionsHash": "ddf4868eb88f69139d8685de9ce914aba049401d8589e5037f6ced9a37dae267",
+  "kinSharedInstructionsHash": "914b97e666df5a434bfc8eb98f25cf2f90e9256b80a384efbb02c3d475366da5",
   "kinLeadOwnerNativeTools": ["Bash", "Read", "Edit", "Write", "WebSearch"],
   "kinLeadToolBytes": {
     "agent_update": {
@@ -85,7 +85,7 @@
       "schema": 820
     },
     "files_list": {
-      "desc": 222,
+      "desc": 315,
       "schema": 115
     },
     "files_read": {
@@ -209,7 +209,7 @@
       "schema": 46
     },
     "kin_picture": {
-      "desc": 3482,
+      "desc": 3483,
       "schema": 344
     },
     "kin_place": {

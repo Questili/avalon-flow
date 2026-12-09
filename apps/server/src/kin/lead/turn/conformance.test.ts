@@ -271,9 +271,9 @@ it.effect.each([false, true, "defect"] as const)(
 );
 
 it.each([
-  ["codex", "593a8936031ef32c1aec51b18dbbb6350bfbde62471632ebcf81ec47fc1c73f4"],
-  ["acpRegistry", "94a74179430a9db90df1e9e61368a8bbd0478f0a0dc20a5d39bd452e54150160"],
-  ["antigravity", "94a74179430a9db90df1e9e61368a8bbd0478f0a0dc20a5d39bd452e54150160"],
+  ["codex", "54aab7dde1744bbfa735c59c0dd867e2fb0cf2ba73ac01b77fa1626ea08ada1a"],
+  ["acpRegistry", "2cdf241b0be028b92d2ed4cad88887ba8e342733c43a5092ad382c01826c0429"],
+  ["antigravity", "2cdf241b0be028b92d2ed4cad88887ba8e342733c43a5092ad382c01826c0429"],
 ])("pins both %s seats at the provider boundary", (driver, expected) => {
   const pair = [kinInstructions("owner", driver), kinInstructions("confined", driver)];
   assert.deepStrictEqual(
