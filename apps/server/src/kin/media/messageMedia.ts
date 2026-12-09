@@ -104,14 +104,26 @@ const decideAddress = Effect.fnUntraced(function* (
 const decideText = Effect.fnUntraced(function* (
   body: string,
   decide: (address: string) => Effect.Effect<Verdict, SqlError, SqlClient.SqlClient>,
+  /** A decision already stored for this address of this kind, which then stands undecided. */
+  storedFor: (kind: KinOutsideMediaKind, address: string) => Verdict | undefined = () => undefined,
 ): Effect.fn.Return<ReadonlyArray<DecidedOutsideMedia>, SqlError, SqlClient.SqlClient> {
   const extracted = extractMessageOutsideMedia(body);
   const decided: Array<DecidedOutsideMedia> = [];
   for (const address of extracted.mediaAddresses) {
-    const verdict = yield* decide(address);
+    const verdict = storedFor("media", address) ?? (yield* decide(address));
     decided.push({ address, kind: "media", host: null, ...verdict });
   }
   for (const linkHost of extracted.linkHosts) {
+    const stored = storedFor("favicon", linkHost.faviconUrl);
+    if (stored !== undefined) {
+      decided.push({
+        address: linkHost.faviconUrl,
+        kind: "favicon",
+        host: linkHost.host,
+        ...stored,
+      });
+      continue;
+    }
     // A site icon names only its host: it loads by itself if any of its links would.
     let load: KinOutsideMediaLoad = "tap";
     for (const linkUrl of linkHost.linkUrls) {
@@ -132,8 +144,9 @@ const decideText = Effect.fnUntraced(function* (
 });
 
 /**
- * Persists a message's outside-media decisions inside the caller's transaction so they survive
- * server restarts and turn link-cache evictions.
+ * The one rule every write goes through: a stored decision for an address the message still holds
+ * stands, so a tap never becomes auto through an edit; only a new address is decided by its writer.
+ * `replace` drops decisions for addresses the rewritten body no longer holds.
  */
 export const recordMessageOutsideMedia = Effect.fn("KinOutsideMedia.recordMessage")(function* (
   input: MessageAuthorContext & {
@@ -143,12 +156,21 @@ export const recordMessageOutsideMedia = Effect.fn("KinOutsideMedia.recordMessag
   },
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const rows = mayContainOutsideMedia(input.body)
+    ? yield* decideText(input.body, (address) => decideAddress(input, address))
+    : [];
   if (input.replace === true) {
-    yield* sql`DELETE FROM kin_message_outside_media
-      WHERE org_id = ${input.orgId} AND message_id = ${input.messageId}`;
+    const held = new Set(rows.map((row) => `${row.kind}\0${row.address}`));
+    const stored = yield* sql<{ kind: string; address: string }>`SELECT kind, address
+      FROM kin_message_outside_media
+      WHERE org_id = ${input.orgId} AND message_id = ${input.messageId}
+      ORDER BY kind, address`;
+    for (const row of stored)
+      if (!held.has(`${row.kind}\0${row.address}`))
+        yield* sql`DELETE FROM kin_message_outside_media
+          WHERE org_id = ${input.orgId} AND message_id = ${input.messageId}
+            AND kind = ${row.kind} AND address = ${row.address}`;
   }
-  if (!mayContainOutsideMedia(input.body)) return;
-  const rows = yield* decideText(input.body, (address) => decideAddress(input, address));
   for (let i = 0; i < rows.length; i += 1) {
     const row = rows[i]!;
     yield* sql`INSERT INTO kin_message_outside_media (
@@ -157,12 +179,7 @@ export const recordMessageOutsideMedia = Effect.fn("KinOutsideMedia.recordMessag
         ${input.orgId}, ${input.messageId}, ${row.address}, ${row.fetchUrl},
         ${row.kind}, ${row.host}, ${row.load}, ${i}
       )
-      ON CONFLICT (org_id, message_id, kind, address) DO UPDATE SET
-        fetch_url = CASE WHEN kin_message_outside_media.load = 'tap' AND excluded.load = 'auto'
-          THEN kin_message_outside_media.fetch_url ELSE excluded.fetch_url END,
-        host = excluded.host,
-        load = CASE WHEN kin_message_outside_media.load = 'tap' OR excluded.load = 'tap'
-          THEN 'tap' ELSE 'auto' END`;
+      ON CONFLICT (org_id, message_id, kind, address) DO NOTHING`;
   }
 });
 
@@ -251,15 +268,15 @@ const decidedForMessages = Effect.fn("KinOutsideMedia.decidedForMessages")(funct
       stored.filter((row) => row.messageId === text.messageId).map((row) => [key(row), row]),
     );
     const context = { ...text, relayed: text.relayed === 1 };
-    const fresh = yield* decideText(text.body, (address) => decideAddress(context, address));
-    const rows = new Map<string, DecidedOutsideMedia>();
-    for (const row of fresh) {
-      const was = kept.get(key(row));
-      rows.set(
-        key(row),
-        was === undefined ? row : { ...row, fetchUrl: was.fetchUrl, load: was.load },
-      );
-    }
+    const fresh = yield* decideText(
+      text.body,
+      (address) => decideAddress(context, address),
+      (kind, address) => {
+        const was = kept.get(key({ kind, address }));
+        return was === undefined ? undefined : { load: was.load, fetchUrl: was.fetchUrl };
+      },
+    );
+    const rows = new Map(fresh.map((row) => [key(row), row]));
     if (text.draft !== null) {
       const card = yield* cardVerdict(text);
       for (const row of yield* decideText(text.draft, card)) {

@@ -1255,7 +1255,7 @@ const make = Effect.gen(function* () {
               serverPosted: true,
               relayed: true,
               composedIn: { agentId: ctx.agentId, wakeupId: ctx.wakeupId },
-              body: foldedBody,
+              body: addition,
             }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
             const updated = yield* repo.getMessage({
               orgId: ctx.orgId,

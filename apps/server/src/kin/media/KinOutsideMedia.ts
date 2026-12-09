@@ -125,6 +125,15 @@ const parseEncodings = (header: string | undefined): ReadonlyArray<ContentEncodi
   return parsed.length > 1 ? undefined : parsed;
 };
 
+/**
+ * The encodings to decode, or undefined for a failed load: a slice (`206`) of encoded bytes can't
+ * be decoded on its own, so only a whole answer (`200`) may carry one.
+ */
+const encodingsOf = (status: number, header: string | undefined) => {
+  const encodings = parseEncodings(header);
+  return status === 206 && encodings !== undefined && encodings.length > 0 ? undefined : encodings;
+};
+
 const makeDecoder = (encoding: ContentEncoding) => {
   switch (encoding) {
     case "gzip":
@@ -346,14 +355,15 @@ const make = Effect.gen(function* () {
 
   /** Bytes the cache holds, counted at start and on each commit; eviction runs when over budget. */
   let cachedBytes = 0;
-  const cacheEntries = Effect.gen(function* () {
+  /** The cache's files; at start (`sweep`) also the temporary files of fills a stop cut short. */
+  const cacheEntries = Effect.fnUntraced(function* (sweep: boolean) {
     const names = yield* fs.readDirectory(cacheDir).pipe(Effect.orElseSucceed(() => []));
     const entries: Array<{ readonly bin: string; readonly size: number; readonly at: number }> = [];
     for (const name of names) {
       const full = path.join(cacheDir, name);
-      // A temporary file is a fill that never finished (a crash or a stop): nothing reads it.
+      // While running, a temporary file is a fill in progress: only at start is it abandoned.
       if (name.endsWith(".tmp")) {
-        yield* fs.remove(full).pipe(Effect.ignore);
+        if (sweep) yield* fs.remove(full).pipe(Effect.ignore);
         continue;
       }
       if (!name.endsWith(".bin")) continue;
@@ -367,8 +377,12 @@ const make = Effect.gen(function* () {
     }
     return entries;
   });
+  let evicting = false;
   const evict = Effect.gen(function* () {
-    const entries = (yield* cacheEntries).toSorted((a, b) => a.at - b.at);
+    // One sweep at a time; a commit during it is counted and the next one picks it up.
+    if (evicting) return;
+    evicting = true;
+    const entries = (yield* cacheEntries(false)).toSorted((a, b) => a.at - b.at);
     let total = entries.reduce((sum, entry) => sum + entry.size, 0);
     // Oldest-read first, down below the budget so the next commits don't each sweep again.
     for (const entry of entries) {
@@ -378,13 +392,13 @@ const make = Effect.gen(function* () {
       total -= entry.size;
     }
     cachedBytes = total;
-  });
+  }).pipe(Effect.ensuring(Effect.sync(() => (evicting = false))));
   const counted = (bytes: number) =>
     Effect.suspend(() => {
       cachedBytes += bytes;
       return cachedBytes > budgetBytes ? evict : Effect.void;
     });
-  yield* cacheEntries.pipe(
+  yield* cacheEntries(true).pipe(
     Effect.flatMap((entries) =>
       counted(entries.reduce((sum, entry) => sum + entry.size, 0) - cachedBytes),
     ),
@@ -394,43 +408,35 @@ const make = Effect.gen(function* () {
   /** One fill per address at a time: others wait for it, then read what it cached. */
   const filling = new Map<string, Deferred.Deferred<void>>();
   const viewers = new Map<string, { readonly permits: Semaphore.Semaphore; users: number }>();
-  /**
-   * A miss's hold on its viewer's queue and on its address's fill, let go once: when its answer is
-   * sent, or when its streamed body ends or its viewer leaves.
-   */
-  const lease = Effect.fnUntraced(function* (viewer: string, fillKey: string | undefined) {
+  const viewerQueue = (viewer: string) => {
     let entry = viewers.get(viewer);
     if (entry === undefined) {
       entry = { permits: Semaphore.makeUnsafe(OUTSIDE_MEDIA_FETCHES_PER_VIEWER), users: 0 };
       viewers.set(viewer, entry);
     }
+    entry.users += 1;
     const held = entry;
-    held.users += 1;
-    const fill = fillKey === undefined ? undefined : Deferred.makeUnsafe<void>();
-    if (fillKey !== undefined && fill !== undefined) filling.set(fillKey, fill);
-    let released = false;
     let taken = false;
-    const release = Effect.suspend(() => {
-      if (released) return Effect.void;
-      released = true;
+    let left = false;
+    /** Leaves the queue once, giving back its turn if it had one. */
+    const leave = Effect.suspend(() => {
+      if (left) return Effect.void;
+      left = true;
       held.users -= 1;
-      if (held.users === 0) viewers.delete(viewer);
-      if (fillKey !== undefined && filling.get(fillKey) === fill) filling.delete(fillKey);
-      return Effect.all(
-        [
-          taken ? held.permits.release(1) : Effect.void,
-          fill === undefined ? Effect.void : Deferred.succeed(fill, undefined),
-        ],
-        { discard: true },
-      );
+      if (held.users === 0 && viewers.get(viewer) === held) viewers.delete(viewer);
+      return taken ? held.permits.release(1) : Effect.void;
     });
-    if (!(yield* held.permits.takeIfAvailable(1))) {
+    /** Waits for a turn; run it restored, then `took` in the masked scope it returns to. */
+    const turn = Effect.gen(function* () {
+      if (yield* held.permits.takeIfAvailable(1)) return;
       yield* Effect.logDebug("Outside media waits its turn in this viewer's queue.");
-      yield* held.permits.take(1).pipe(Effect.onInterrupt(() => release));
-    }
-    taken = true;
-    return { release, streamed: false };
-  });
+      yield* held.permits.take(1);
+    });
+    const took = () => {
+      taken = true;
+    };
+    return { turn, took, leave };
+  };
 
   const rememberSniffed = (key: string, sniffed: SniffedMedia) => {
     sniffCache.delete(key);
@@ -730,8 +736,7 @@ const make = Effect.gen(function* () {
           ),
         );
       }
-      const encodings =
-        response.status === 200 ? parseEncodings(response.headers["content-encoding"]) : [];
+      const encodings = encodingsOf(response.status, response.headers["content-encoding"]);
       if (encodings === undefined) {
         return yield* Effect.fail(plainErrorResponse(502, OUTSIDE_MEDIA_REASONS.unreachable));
       }
@@ -787,25 +792,62 @@ const make = Effect.gen(function* () {
     if (hit !== undefined) return hit;
 
     const parsedRange = input.method === "GET" ? parseRangeHeader(input.rangeHeader) : undefined;
-    // A whole-file read fills the cache; a second one waits for that fill rather than fetching again.
+    // Only a read of the whole file fills the cache; a second one waits for that fill, not a fetch.
     const fills =
       input.method === "GET" &&
-      (parsedRange === undefined || (parsedRange._tag === "range" && parsedRange.start === 0));
-    if (fills) {
-      for (
-        let pending = filling.get(cacheKey);
-        pending !== undefined;
-        pending = filling.get(cacheKey)
-      ) {
-        yield* Effect.logDebug("Outside media waits for the same address's fill in progress.");
-        yield* Deferred.await(pending);
-        const filled = yield* fromCache;
-        if (filled !== undefined) return filled;
-      }
-    }
-    const held = yield* lease(input.viewer ?? "", fills ? cacheKey : undefined);
-    return yield* serveMiss(input, { canonicalUrl, cacheKey, paths, held }).pipe(
-      Effect.onExit((exit) => (Exit.isSuccess(exit) && held.streamed ? Effect.void : held.release)),
+      (parsedRange === undefined ||
+        (parsedRange._tag === "range" && parsedRange.start === 0 && parsedRange.end === undefined));
+    // Taking a turn and handing back what it holds is one scope: an interrupt anywhere gives the
+    // turn back and wakes anyone waiting on this fill, who then fetch for themselves.
+    return yield* Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        for (;;) {
+          const pending = fills ? filling.get(cacheKey) : undefined;
+          if (pending !== undefined) {
+            yield* Effect.logDebug("Outside media waits for the same address's fill in progress.");
+            yield* restore(Deferred.await(pending));
+            const filled = yield* restore(fromCache);
+            if (filled !== undefined) return filled;
+            continue;
+          }
+          const queue = viewerQueue(input.viewer ?? "");
+          yield* restore(queue.turn).pipe(Effect.onInterrupt(() => queue.leave));
+          queue.took();
+          const held: {
+            readonly release: Effect.Effect<void>;
+            streamed: boolean;
+            fill?: Deferred.Deferred<void> | undefined;
+          } = {
+            release: Effect.suspend(() => {
+              const fill = held.fill;
+              if (fill === undefined) return queue.leave;
+              held.fill = undefined;
+              if (filling.get(cacheKey) === fill) filling.delete(cacheKey);
+              return Effect.andThen(queue.leave, Deferred.succeed(fill, undefined));
+            }),
+            streamed: false,
+          };
+          const answer = yield* restore(
+            Effect.gen(function* () {
+              if (!fills) return yield* serveMiss(input, { canonicalUrl, cacheKey, paths, held });
+              // Another viewer's fill may have started or finished while this one waited its turn.
+              const filled = yield* fromCache;
+              if (filled !== undefined) return filled;
+              if (filling.has(cacheKey)) return undefined;
+              held.fill = Deferred.makeUnsafe<void>();
+              filling.set(cacheKey, held.fill);
+              return yield* serveMiss(input, { canonicalUrl, cacheKey, paths, held });
+            }),
+          ).pipe(
+            Effect.onExit((exit) =>
+              Exit.isSuccess(exit) && exit.value !== undefined && held.streamed
+                ? Effect.void
+                : held.release,
+            ),
+          );
+          if (answer !== undefined) return answer;
+        }
+      }),
     );
   });
 
@@ -956,8 +998,7 @@ const make = Effect.gen(function* () {
         OUTSIDE_MEDIA_REASONS.unreachable,
       );
     }
-    const encodings =
-      response.status === 200 ? parseEncodings(response.headers["content-encoding"]) : [];
+    const encodings = encodingsOf(response.status, response.headers["content-encoding"]);
     if (encodings === undefined) {
       yield* Scope.close(streamScope, Exit.void).pipe(Effect.ignore);
       return plainErrorResponse(502, OUTSIDE_MEDIA_REASONS.unreachable);
@@ -986,9 +1027,17 @@ const make = Effect.gen(function* () {
     }
     rememberSniffed(cacheKey, sniffed);
 
+    // Asked from byte 0: a slice that starts anywhere else, or can't be read, is a failed load.
+    const span =
+      response.status === 206 ? parseContentRange(response.headers["content-range"]) : undefined;
+    if (response.status === 206 && (span === undefined || span.start !== 0)) {
+      yield* Scope.close(streamScope, Exit.void).pipe(Effect.ignore);
+      return plainErrorResponse(502, OUTSIDE_MEDIA_REASONS.unreachable);
+    }
+
     const smallTotal =
       response.status === 206
-        ? parseContentRangeTotal(response.headers["content-range"])
+        ? span?.total
         : encodings.length === 0
           ? (parseContentLength(response.headers["content-length"]) ??
             (eof ? prefix.byteLength : undefined))
@@ -1031,12 +1080,6 @@ const make = Effect.gen(function* () {
       });
     }
 
-    const span =
-      response.status === 206 ? parseContentRange(response.headers["content-range"]) : undefined;
-    if (response.status === 206 && span === undefined) {
-      yield* Scope.close(streamScope, Exit.void).pipe(Effect.ignore);
-      return plainErrorResponse(502, OUTSIDE_MEDIA_REASONS.unreachable);
-    }
     const totalSize =
       response.status === 206
         ? span?.total
@@ -1054,14 +1097,22 @@ const make = Effect.gen(function* () {
     // Small complete response already finished during sniffing: cache atomically and answer directly.
     if (eof && leftover.length === 0) {
       yield* Scope.close(streamScope, Exit.void).pipe(Effect.ignore);
-      if (isCompleteFromZero) {
-        yield* commitSmallCache(paths, canonicalUrl, sniffed, prefix);
+      // A slice sends what it stated: one that ended short is a failed load, never a smaller file.
+      const stated = span === undefined ? undefined : span.end - span.start + 1;
+      if (stated !== undefined && prefix.byteLength < stated)
+        return plainErrorResponse(502, OUTSIDE_MEDIA_REASONS.unreachable);
+      const bytes = stated === undefined ? prefix : prefix.subarray(0, stated);
+      // Only every byte of the file is kept: a slice only when it is the whole file.
+      const whole =
+        totalSize === undefined ? response.status === 200 : bytes.byteLength === totalSize;
+      if (isCompleteFromZero && whole) {
+        yield* commitSmallCache(paths, canonicalUrl, sniffed, bytes);
       }
       const extra: Record<string, string> = {
-        "content-length": String(prefix.byteLength),
+        "content-length": String(bytes.byteLength),
         ...(span === undefined ? {} : { "content-range": contentRangeHeader(span) }),
       };
-      return HttpServerResponse.uint8Array(prefix, {
+      return HttpServerResponse.uint8Array(bytes, {
         status: response.status === 206 ? 206 : 200,
         contentType: sniffed.mimeType,
         headers: lockedMediaHeaders(sniffed, onlyImage, extra),
@@ -1163,19 +1214,37 @@ const make = Effect.gen(function* () {
     );
     let emittedInitial = false;
     let totalStreamed = 0;
+    // A slice sends no more than it stated, whatever the site sends after.
+    const spanBytes = span === undefined ? undefined : span.end - span.start + 1;
+    let spanDone = false;
+    const withinSpan = (chunks: ReadonlyArray<Uint8Array>) => {
+      if (spanBytes === undefined) return chunks;
+      const out: Array<Uint8Array> = [];
+      for (const chunk of chunks) {
+        const room = spanBytes - totalStreamed;
+        if (room <= 0) break;
+        const kept = chunk.byteLength > room ? chunk.subarray(0, room) : chunk;
+        out.push(kept);
+        totalStreamed += kept.byteLength;
+      }
+      if (totalStreamed > OUTSIDE_MEDIA_STREAM_MAX_BYTES) spanDone = true;
+      if (totalStreamed >= spanBytes) spanDone = true;
+      return out;
+    };
 
     const livePull: BytePull = Effect.gen(function* () {
       if (!emittedInitial) {
         emittedInitial = true;
-        for (const chunk of initialChunks) {
-          totalStreamed += chunk.byteLength;
+        const first = spanBytes === undefined ? initialChunks : withinSpan(initialChunks);
+        for (const chunk of first) {
+          if (spanBytes === undefined) totalStreamed += chunk.byteLength;
           yield* writeCacheChunk(chunk);
         }
-        if (initialChunks.length > 0) {
-          return initialChunks as unknown as readonly [Uint8Array, ...Array<Uint8Array>];
+        if (first.length > 0) {
+          return first as unknown as readonly [Uint8Array, ...Array<Uint8Array>];
         }
       }
-      if (eof) {
+      if (eof || spanDone) {
         yield* commitCacheWriter();
         return yield* Cause.done();
       }
@@ -1194,6 +1263,15 @@ const make = Effect.gen(function* () {
       if (next === undefined) {
         yield* commitCacheWriter();
         return yield* Cause.done();
+      }
+      if (spanBytes !== undefined) {
+        const kept = withinSpan(next);
+        for (const chunk of kept) yield* writeCacheChunk(chunk);
+        if (kept.length === 0) {
+          yield* commitCacheWriter();
+          return yield* Cause.done();
+        }
+        return kept as unknown as readonly [Uint8Array, ...Array<Uint8Array>];
       }
       for (const chunk of next) {
         totalStreamed += chunk.byteLength;

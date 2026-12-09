@@ -29,16 +29,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
-import {
-  Fragment,
-  memo,
-  use,
-  useEffect,
-  useEffectEvent,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { Fragment, memo, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { Alert, AppState, Pressable, ScrollView, TextInput, View } from "react-native";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
@@ -451,12 +442,12 @@ function SendDetail(props: {
 function ChoiceDraft(props: {
   readonly draft: KinChoiceDraftView;
   readonly choice: KinChoiceCardView;
+  readonly environmentId: EnvironmentId;
   readonly onOpen: (open: NonNullable<KinChoiceDraftView["open"]>) => void;
 }) {
   const { draft } = props;
   const [open, setOpen] = useState(false);
   const styles = useMarkdownPreviewStyles();
-  const around = use(KinOutsideMediaPlaceContext);
   const line = (text: string | null) =>
     text === null ? null : (
       <Text textRole="footnote" className="text-foreground-secondary">
@@ -470,7 +461,7 @@ function ChoiceDraft(props: {
         <KinOutsideMediaPlaceContext
           value={{
             place: kinMessageOutsideMedia(props.choice),
-            environmentId: around.environmentId,
+            environmentId: props.environmentId,
           }}
         >
           <SelectableMarkdownText
@@ -1193,6 +1184,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
           <ChoiceDraft
             draft={choice.draft}
             choice={choice}
+            environmentId={environmentId}
             onOpen={(open) =>
               navigation.navigate("KinDoc", {
                 environmentId: String(environmentId),

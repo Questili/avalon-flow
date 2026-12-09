@@ -1588,8 +1588,18 @@ describe("message images", () => {
       '<img data-src="https://cdn.example/p.png" src="file:///p.png">',
       "Image",
     ],
+    [
+      "an HTML image whose outside address sits inside another attribute's words",
+      '<img alt="a src=https://cdn.example/p.png" src="file:///p.png">',
+      "Image",
+    ],
   ])("writes %s as its words", (_name, body, rendered) => {
     expect(kinBodyMarkdown(body)).toBe(rendered);
+  });
+
+  it("keeps a whole HTML image whose words hold a `>`", () => {
+    const body = '<img alt="a > b" src="https://cdn.example/p.png">';
+    expect(kinBodyMarkdown(body)).toBe(body);
   });
 
   it.each([

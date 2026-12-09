@@ -3016,17 +3016,22 @@ const make = Effect.gen(function* () {
               });
             yield* keepNames(input.orgId, input.messageId, named.json);
             yield* keepFigures(input, placed.figures);
+            const turnOf = postingWakeupId ?? (author._tag === "agent" ? (posted ?? null) : null);
             yield* recordMessageOutsideMedia({
               orgId: input.orgId,
               messageId: input.messageId,
               authorKind: author._tag,
               authorAgentId: author._tag === "agent" ? author.agentId : null,
-              postingWakeupId:
-                postingWakeupId ?? (author._tag === "agent" ? (posted ?? null) : null),
+              postingWakeupId: turnOf,
               clientMessageId: clientId,
               serverPosted: input.serverPosted !== undefined,
               relayed: input.relay !== undefined,
-              composedIn: input.composedIn,
+              // A relay an agent sends itself in its turn is that turn's words.
+              composedIn:
+                input.composedIn ??
+                (author._tag === "agent" && input.serverPosted === undefined && turnOf !== null
+                  ? { agentId: author.agentId, wakeupId: turnOf }
+                  : undefined),
               body: named.body,
             }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
             // Which chat owns each file: what reading one by id is checked against.

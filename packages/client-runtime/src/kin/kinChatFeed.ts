@@ -1181,11 +1181,13 @@ function replaceMarkdownImages(
     },
   );
 }
-const HTML_IMAGE = /<img\b[^>]*>/gi;
+const HTML_IMAGE = /<img\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
 const imageAsText = (alt: string) => (alt.trim() ? `Image: ${alt.trim()}` : "Image");
 
 const OUTSIDE_SOURCE = /^\s*<?\s*(?:https?:|\/\/)/i;
-const HTML_OUTSIDE_SOURCE = /\ssrc\s*=\s*["']?\s*(?:https?:|\/\/)/i;
+// Quoted values are stepped over whole, so a `src=` written inside another attribute never counts.
+const HTML_OUTSIDE_SOURCE =
+  /^<img\b(?:[^>"']|"[^"]*"|'[^']*')*?\ssrc\s*=\s*["']?\s*(?:https?:|\/\/)/i;
 
 /**
  * The body a bubble renders. A picture from an outside web address stays, for the renderer to

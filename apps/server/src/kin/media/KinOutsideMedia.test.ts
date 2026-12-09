@@ -960,4 +960,321 @@ describe("KinOutsideMedia service", () => {
       );
     },
   );
+  /** A picture's bytes of any length: PNG's header, then filler. */
+  const pngOf = (length: number) => {
+    const bytes = new Uint8Array(length);
+    bytes.set(PNG_BYTES, 0);
+    for (let i = PNG_BYTES.length; i < length; i += 1) bytes[i] = i & 0xff;
+    return bytes;
+  };
+
+  const withBudget = <A, E>(
+    megabytes: number,
+    handler: (request: HttpClientRequest.HttpClientRequest) => Effect.Effect<FakeUpstreamResponse>,
+    body: Effect.Effect<
+      A,
+      E,
+      KinOutsideMedia | ServerConfig.ServerConfig | FileSystem.FileSystem | Path.Path
+    >,
+  ) =>
+    body.pipe(
+      Effect.provide(
+        layerFromClient.pipe(
+          Layer.provide(makeFakeClient(handler)),
+          Layer.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromUnknown({ T3CODE_KIN_OUTSIDE_MEDIA_CACHE_MB: megabytes }),
+            ),
+          ),
+          Layer.provideMerge(
+            ServerConfig.layerTest(process.cwd(), { prefix: "kin-outside-media-" }),
+          ),
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      ),
+    );
+
+  it.effect("an eviction while running never touches a fill in progress", () => {
+    const big = pngOf(16_384);
+    return Effect.gen(function* () {
+      const gate = yield* Deferred.make<void>();
+      return yield* withBudget(
+        0,
+        (request) =>
+          Effect.succeed(
+            request.url.endsWith("/filling.png")
+              ? {
+                  headers: { "content-length": String(big.length) },
+                  stream: Stream.concat(
+                    Stream.make(big.subarray(0, 8192)),
+                    Stream.fromEffect(Deferred.await(gate).pipe(Effect.as(big.subarray(8192)))),
+                  ),
+                }
+              : { body: PNG_BYTES },
+          ),
+        Effect.gen(function* () {
+          const media = yield* KinOutsideMedia;
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const config = yield* ServerConfig.ServerConfig;
+          const dir = path.join(config.stateDir, OUTSIDE_MEDIA_CACHE_DIR);
+          const temporary = Effect.map(fs.readDirectory(dir), (names) =>
+            names.filter((name) => name.endsWith(".tmp")),
+          );
+          const filling = yield* media.serve({
+            url: "https://cdn.example/filling.png",
+            method: "GET",
+          });
+          const reading = yield* Effect.forkChild(readResponse(filling));
+          const before = yield* temporary;
+          assert.isAbove(before.length, 0);
+          // Another picture commits while that fill runs: over a budget of nothing, it evicts.
+          yield* media
+            .serve({ url: "https://cdn.example/small.png", method: "GET" })
+            .pipe(Effect.flatMap(readResponse));
+          assert.deepStrictEqual(yield* temporary, before);
+          yield* Deferred.succeed(gate, undefined);
+          const read = yield* Fiber.join(reading);
+          assert.strictEqual(read.status, 200);
+          assert.deepStrictEqual(read.bytes, big);
+        }),
+      );
+    });
+  });
+
+  it.effect("a viewer's full queue never holds up another viewer of the same address", () => {
+    return Effect.gen(function* () {
+      const gate = yield* Deferred.make<void>();
+      const queued = yield* Deferred.make<void>();
+      return yield* withMedia(
+        (request) =>
+          request.url.includes("/slow-")
+            ? Deferred.await(gate).pipe(Effect.as({ body: PNG_BYTES }))
+            : Effect.succeed({ body: PNG_BYTES }),
+        Effect.gen(function* () {
+          const media = yield* KinOutsideMedia;
+          const read = (url: string, viewer: string) =>
+            media.serve({ url, method: "GET", viewer }).pipe(Effect.flatMap(readResponse));
+          const busy = yield* Effect.forEach(
+            Array.from({ length: 6 }, (_, index) => `https://cdn.example/slow-${index}.png`),
+            (url) => Effect.forkChild(read(url, "viewer-a")),
+          );
+          const waiting = yield* Effect.forkChild(
+            read("https://cdn.example/shared.png", "viewer-a"),
+          );
+          yield* Deferred.await(queued);
+          const other = yield* read("https://cdn.example/shared.png", "viewer-b");
+          assert.strictEqual(other.status, 200);
+          yield* Deferred.succeed(gate, undefined);
+          yield* Effect.forEach([...busy, waiting], Fiber.join);
+        }).pipe(
+          Effect.provide(onLog("Outside media waits its turn in this viewer's queue.", queued)),
+        ),
+      );
+    });
+  });
+
+  it.effect("a small range from the start fills nothing, so nobody waits on it", () => {
+    let calls = 0;
+    return Effect.gen(function* () {
+      const gate = yield* Deferred.make<void>();
+      return yield* withMedia(
+        () => {
+          calls += 1;
+          return calls === 1
+            ? Deferred.await(gate).pipe(Effect.as({ body: PNG_BYTES }))
+            : Effect.succeed({ body: PNG_BYTES });
+        },
+        Effect.gen(function* () {
+          const media = yield* KinOutsideMedia;
+          const url = "https://cdn.example/probe.png";
+          const probe = yield* Effect.forkChild(
+            media
+              .serve({ url, method: "GET", rangeHeader: "bytes=0-1", viewer: "viewer-a" })
+              .pipe(Effect.flatMap(readResponse)),
+          );
+          yield* Effect.yieldNow;
+          const whole = yield* media
+            .serve({ url, method: "GET", viewer: "viewer-b" })
+            .pipe(Effect.flatMap(readResponse));
+          assert.deepStrictEqual(whole.bytes, PNG_BYTES);
+          yield* Deferred.succeed(gate, undefined);
+          yield* Fiber.join(probe);
+        }),
+      );
+    });
+  });
+
+  it.effect(
+    "a fill whose viewer leaves wakes those waiting on it, who fetch for themselves",
+    () => {
+      let calls = 0;
+      return Effect.gen(function* () {
+        const never = yield* Deferred.make<void>();
+        const waiting = yield* Deferred.make<void>();
+        return yield* withMedia(
+          () => {
+            calls += 1;
+            return calls === 1
+              ? Deferred.await(never).pipe(Effect.as({ body: PNG_BYTES }))
+              : Effect.succeed({ body: PNG_BYTES });
+          },
+          Effect.gen(function* () {
+            const media = yield* KinOutsideMedia;
+            const read = (viewer: string) =>
+              media
+                .serve({ url: "https://cdn.example/left.png", method: "GET", viewer })
+                .pipe(Effect.flatMap(readResponse));
+            const leaving = yield* Effect.forkChild(read("viewer-a"));
+            yield* Effect.yieldNow;
+            const staying = yield* Effect.forkChild(read("viewer-b"));
+            yield* Deferred.await(waiting);
+            yield* Fiber.interrupt(leaving);
+            const answer = yield* Fiber.join(staying);
+            assert.strictEqual(answer.status, 200);
+            assert.strictEqual(calls, 2);
+          }).pipe(
+            Effect.provide(
+              onLog("Outside media waits for the same address's fill in progress.", waiting),
+            ),
+          ),
+        );
+      });
+    },
+  );
+
+  it.effect("every turn an interrupted request held comes back to its viewer", () => {
+    return Effect.gen(function* () {
+      const never = yield* Deferred.make<void>();
+      const queued = yield* Deferred.make<void>();
+      const allIn = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      let fresh = 0;
+      return yield* withMedia(
+        (request) => {
+          if (request.url.includes("/hung-")) return Deferred.await(never).pipe(Effect.as({}));
+          fresh += 1;
+          if (fresh === 6) Deferred.doneUnsafe(allIn, Exit.void);
+          return Deferred.await(release).pipe(Effect.as({ body: PNG_BYTES }));
+        },
+        Effect.gen(function* () {
+          const media = yield* KinOutsideMedia;
+          const read = (url: string) =>
+            media
+              .serve({ url, method: "GET", viewer: "viewer-a" })
+              .pipe(Effect.flatMap(readResponse));
+          const hung = yield* Effect.forEach(
+            Array.from({ length: 8 }, (_, index) => `https://cdn.example/hung-${index}.png`),
+            (url) => Effect.forkChild(read(url)),
+          );
+          yield* Deferred.await(queued);
+          yield* Effect.forEach(hung, Fiber.interrupt);
+          // All six turns are free again: six new pictures are all fetched at once.
+          const next = yield* Effect.forEach(
+            Array.from({ length: 6 }, (_, index) => `https://cdn.example/after-${index}.png`),
+            (url) => Effect.forkChild(read(url)),
+          );
+          yield* Deferred.await(allIn);
+          yield* Deferred.succeed(release, undefined);
+          const answers = yield* Effect.forEach(next, Fiber.join);
+          assert.deepStrictEqual(
+            answers.map((answer) => answer.status),
+            Array.from({ length: 6 }, () => 200),
+          );
+        }).pipe(
+          Effect.provide(onLog("Outside media waits its turn in this viewer's queue.", queued)),
+        ),
+      );
+    });
+  });
+
+  it.effect("a slice from the start is kept only when it is the whole file", () => {
+    let calls = 0;
+    const whole = pngOf(100_000);
+    return withMedia(
+      (request) => {
+        calls += 1;
+        return Effect.succeed(
+          request.headers["range"] === "bytes=0-"
+            ? {
+                status: 206,
+                headers: { "content-range": `bytes 0-1023/${whole.length}` },
+                body: whole.subarray(0, 1024),
+              }
+            : { headers: { "content-length": String(whole.length) }, body: whole },
+        );
+      },
+      Effect.gen(function* () {
+        const media = yield* KinOutsideMedia;
+        const url = "https://cdn.example/slice.png";
+        const slice = yield* media
+          .serve({ url, method: "GET", rangeHeader: "bytes=0-" })
+          .pipe(Effect.flatMap(readResponse));
+        assert.strictEqual(slice.status, 206);
+        assert.strictEqual(slice.headers["content-range"], `bytes 0-1023/${whole.length}`);
+        assert.strictEqual(slice.bytes.length, 1024);
+        const after = yield* media.serve({ url, method: "GET" }).pipe(Effect.flatMap(readResponse));
+        assert.strictEqual(after.bytes.length, whole.length);
+        assert.strictEqual(calls, 2);
+      }),
+    );
+  });
+
+  it.effect("a slice from the start sends no more than it stated", () => {
+    const whole = pngOf(200_000);
+    return withMedia(
+      () =>
+        Effect.succeed({
+          status: 206,
+          headers: { "content-range": `bytes 0-65535/${whole.length}` },
+          // States 64 KiB, sends twice that.
+          body: whole.subarray(0, 131_072),
+        }),
+      Effect.gen(function* () {
+        const media = yield* KinOutsideMedia;
+        const read = yield* media
+          .serve({
+            url: "https://cdn.example/long.png",
+            method: "GET",
+            rangeHeader: "bytes=0-65535",
+          })
+          .pipe(Effect.flatMap(readResponse));
+        assert.strictEqual(read.status, 206);
+        assert.strictEqual(read.headers["content-length"], "65536");
+        assert.deepStrictEqual(read.bytes, whole.subarray(0, 65_536));
+      }),
+    );
+  });
+
+  it.effect("a slice that starts elsewhere than asked, or arrives encoded, is a failed load", () =>
+    withMedia(
+      (request) =>
+        Effect.succeed(
+          request.url.endsWith("/elsewhere.png")
+            ? {
+                status: 206,
+                headers: { "content-range": "bytes 500-999/1000" },
+                body: pngOf(500),
+              }
+            : {
+                status: 206,
+                headers: { "content-range": "bytes 0-4095/9000", "content-encoding": "gzip" },
+                body: NodeZlib.gzipSync(pngOf(4096)),
+              },
+        ),
+      Effect.gen(function* () {
+        const media = yield* KinOutsideMedia;
+        for (const [url, method] of [
+          ["https://cdn.example/elsewhere.png", "GET"],
+          ["https://cdn.example/encoded.png", "GET"],
+          ["https://cdn.example/encoded-head.png", "HEAD"],
+        ] as const) {
+          const read = yield* media
+            .serve({ url, method, ...(method === "GET" ? { rangeHeader: "bytes=0-" } : {}) })
+            .pipe(Effect.flatMap(readResponse));
+          assert.strictEqual(read.status, 502, url);
+        }
+      }),
+    ),
+  );
 });
