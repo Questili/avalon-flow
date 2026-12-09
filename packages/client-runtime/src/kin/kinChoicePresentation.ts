@@ -224,6 +224,8 @@ export interface KinSendView {
  * the card draws `label` as its own words and `claim` apart, inside quotation marks it draws.
  */
 export interface KinSendCall {
+  /** On a teammate's held ask: who asked, and why it waits for an owner or co-owner. */
+  readonly askedBy: string | null;
   readonly service: string;
   readonly tool: string;
   readonly says: { readonly label: string; readonly claim: string } | null;
@@ -556,6 +558,30 @@ function kinSendView(
   };
 }
 
+/** Who asked for a held call and why it waits, in the reader's language. */
+export function kinSendAskedBy(
+  askedBy: NonNullable<KinSendCard["askedBy"]>,
+  resolve: M = mFallback,
+): string {
+  const name = kinVisibleText(askedBy.name) || askedBy.name;
+  const asked = resolve(msg`${{ name }} asked for this.`);
+  const why =
+    askedBy.why === "money"
+      ? msg("It may send money, so it waits for an owner or co-owner.")
+      : askedBy.why === "mail"
+        ? msg("It may send mail, so it waits for an owner or co-owner.")
+        : askedBy.why === "delete"
+          ? msg("It may delete something for good, so it waits for an owner or co-owner.")
+          : askedBy.why === "access"
+            ? msg("It may change who has access, so it waits for an owner or co-owner.")
+            : askedBy.why === "unjudged"
+              ? msg(
+                  "Avalon Flow hasn't checked what this tool does yet, so it waits for an owner or co-owner.",
+                )
+              : msg("It waits for an owner or co-owner.");
+  return `${asked} ${resolve(why)}`;
+}
+
 function kinSendCall(send: KinSendCard, resolve: M): KinSendCall {
   const service = kinVisibleText(send.service) || send.service;
   // Cut again here: a card stored before the host cut at quotation marks shows the same claim.
@@ -563,6 +589,7 @@ function kinSendCall(send: KinSendCard, resolve: M): KinSendCall {
   const args = kinCallArgs(send.body, resolve);
   const count = args?.length ?? 0;
   return {
+    askedBy: send.askedBy === undefined ? null : kinSendAskedBy(send.askedBy, resolve),
     service,
     tool: kinVisibleText(send.subject) || send.subject,
     says: claim === "" ? null : { label: resolve(msg`${{ service }} says:`), claim },

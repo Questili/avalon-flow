@@ -11,6 +11,7 @@ import {
   EnvironmentAuthorizationError,
   EnvironmentId,
   KinAgentId,
+  KinChatId,
   KinPersonId,
   KinWidgetId,
   ProviderInstanceId,
@@ -27,11 +28,15 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import { KinDocRenderer } from "../gendocs/render.ts";
+import { KinWorkspace } from "../gendocs/workspace.ts";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
 
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import { ServerConfig } from "../../config.ts";
@@ -44,11 +49,17 @@ import * as DocumentText from "../../provider/DocumentText.ts";
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import * as KinAsks from "../questions/KinAsks.ts";
 import * as KinAttachmentStore from "../chat/KinAttachmentStore.ts";
+import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
+import { makeKinChatHandlers } from "../chat/rpcHandlers.ts";
 import { KinIdentity, KinIdentityConfig } from "../chat/KinIdentity.ts";
 import * as KinChatLayer from "../chat/layer.ts";
 import * as ConnectionSecrets from "../connections/ConnectionSecrets.ts";
-import { KinConnections, layer as connectionsLayer } from "../connections/ConnectionsService.ts";
+import {
+  ASKED_FOR_OWNER_CONFIRM,
+  KinConnections,
+  layer as connectionsLayer,
+} from "../connections/ConnectionsService.ts";
 import { guarded } from "../connections/EgressGuard.ts";
 import * as McpGateway from "../connections/McpGateway.ts";
 import {
@@ -63,12 +74,15 @@ import { KinServer, type Services } from "../KinServer.ts";
 import { turnAskerIsOwnerLevel } from "../lead/Audience.ts";
 import { leadProjectId } from "../lead/leadProject.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
+import { heldResultShown } from "../lead/cardTapDeliveries.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import { restartWatch } from "../tasksKey/acts.ts";
+import { TASKS_KEY_TOOLS } from "../tasksKey/mcp.ts";
 import type { TasksKeyHolder } from "../tasksKey/TasksKeys.ts";
 import * as KinTriggerSink from "../triggers/KinTriggerSink.ts";
 import { KIN_SCHEDULE_TASK_PREFIX } from "../triggers/taskIds.ts";
 import { makeKinWatchHandlers } from "../watches/rpcHandlers.ts";
+import { answerChoice } from "../work/cardAnswers.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import * as Work from "../work/ownerWork.ts";
 import * as Operations from "./Operations.ts";
@@ -204,14 +218,30 @@ const makeLayer = (fetch: typeof globalThis.fetch, decisionModel?: KinDecisionMo
     Layer.provide(McpGateway.layer.pipe(Layer.provide(http))),
     Layer.provide(http),
     Layer.provide(
-      Layer.mock(KinLevelGate)({
-        ask: (_agent, input, bind) =>
-          Effect.gen(function* () {
-            const widget = { widgetId: `choice:${input.clientMessageId}` } as never;
-            if (bind !== undefined) yield* bind(widget).pipe(Effect.orDie);
-            return widget;
-          }),
-      }),
+      Layer.unwrap(
+        Effect.gen(function* () {
+          const chat = yield* KinChatService;
+          return Layer.mock(KinLevelGate)({
+            ask: (_agent, input, bind) =>
+              Effect.gen(function* () {
+                const widget = { widgetId: `choice:${input.clientMessageId}` } as never;
+                if (bind !== undefined) yield* bind(widget).pipe(Effect.orDie);
+                return widget;
+              }),
+            closeReplaced: (agent, widgetIds, by) =>
+              Effect.forEach(
+                widgetIds,
+                (widgetId) =>
+                  chat.closeReplaced({
+                    orgId: agent.orgId,
+                    widgetId: KinWidgetId.make(widgetId),
+                    ...(by === undefined ? {} : { by }),
+                  }),
+                { discard: true },
+              ).pipe(Effect.orDie),
+          });
+        }),
+      ),
     ),
     Layer.provideMerge(KinAsks.layer),
     Layer.provideMerge(core),
@@ -1748,11 +1778,22 @@ describe("Spaces Backbone Step 1 proofs", () => {
             afterRecovery.tools.find((t) => t.name === "quiet_note")!.mode,
             "read",
           );
-          const lapseNotices = yield* sql<{ body: string }>`SELECT body FROM kin_messages
+          const lapseNotices = yield* sql<{ body: string; lapsed: string | null }>`SELECT body,
+              tool_lapsed_json AS lapsed FROM kin_messages
             WHERE org_id = ${orgId} AND message_id LIKE 'kin-tool-lapsed:%' ORDER BY seq`;
           assert.lengthOf(lapseNotices, 1);
           assert.include(lapseNotices[0]!.body, "list_orders");
           assert.include(lapseNotices[0]!.body, "sends mail");
+          // The setting as Settings › Connections names it, and kept for the reader's language.
+          assert.include(lapseNotices[0]!.body, "was set back to Waits for your tap because");
+          assert.deepStrictEqual(JSON.parse(lapseNotices[0]!.lapsed!), {
+            tool: "list_orders",
+            connection: added.connection.label,
+            mail: false,
+            mode: true,
+            ownerOnly: false,
+            why: "sendsMail",
+          });
           const ordersBefore = fakeMcp.calls.filter((c) => c.tool === "list_orders").length;
           yield* sql`DELETE FROM kin_wakeup_outside_reads
             WHERE org_id = ${orgId} AND wakeup_id = 'r2-wake-member'`;
@@ -2025,6 +2066,626 @@ describe("Spaces Backbone Step 1 proofs", () => {
           gateNextDecide = null;
           assert.strictEqual(gate.count, 1);
         }).pipe(Effect.provide(makeLayer(fakeMcp.fetch, model)));
+      }).pipe(Effect.scoped),
+  );
+});
+
+/**
+ * Round 3: a teammate's risky ask on a company connection is a Confirm card an owner or co-owner
+ * answers, from a real tool listing to the result back in the teammate's chat.
+ */
+const TEAMMATE_TOOLS: ReadonlyArray<FakeToolSpec> = [
+  { name: "list_orders", description: "List recent customer orders." },
+  {
+    name: "refund_payment",
+    description: "Refund a customer payment back to their card.",
+    onCall: (args) => `refunded ${JSON.stringify(args)}`,
+  },
+  { name: "maybe_delete", description: "Tidy old records; may remove some of them." },
+  { name: "maybe_mail", description: "Possibly email a summary to contacts." },
+  { name: "fresh_tool", description: "Sync the ledger with the bank." },
+];
+const no = { sendsMoney: "no", sendsMail: "no", changesAccess: "no", irreversibleDelete: "no" };
+const TEAMMATE_VERDICTS: Readonly<Record<string, Partial<Record<string, KinDecisionVerdict>>>> = {
+  list_orders: { ...no } as Record<string, KinDecisionVerdict>,
+  refund_payment: { ...no, sendsMoney: "yes" } as Record<string, KinDecisionVerdict>,
+  maybe_delete: { ...no, irreversibleDelete: "unsure" } as Record<string, KinDecisionVerdict>,
+  maybe_mail: { ...no, sendsMail: "unsure" } as Record<string, KinDecisionVerdict>,
+  fresh_tool: { ...no } as Record<string, KinDecisionVerdict>,
+};
+
+const teammateHarness = Effect.fnUntraced(function* (
+  fakeMcp: Effect.Success<ReturnType<typeof makeFakeMcp>>,
+) {
+  const seeded = yield* seedOrgAndLead();
+  const { orgId, ownerId, memberId, agentId } = seeded;
+  const sql = yield* SqlClient.SqlClient;
+  const identity = yield* KinIdentity;
+  const connections = yield* KinConnections;
+  const chat = yield* KinChatService;
+  const hub = yield* KinChatHub;
+  // The app's own card answers: a tap runs its plan, and a Confirm's send follows it.
+  const testScope = yield* Effect.scope;
+  // These cards make no docs, so the doc services are empty stand-ins.
+  const answerServices =
+    yield* Effect.context<
+      Exclude<Effect.Services<ReturnType<typeof answerChoice>>, KinDocRenderer | KinWorkspace>
+    >();
+  yield* chat.attachChoiceAnswers((input) =>
+    answerChoice(input, testScope).pipe(
+      Effect.provide(Layer.mergeAll(Layer.mock(KinDocRenderer)({}), Layer.mock(KinWorkspace)({}))),
+      Effect.provide(answerServices),
+    ),
+  );
+  const owner = [identity.owner];
+  const added = yield* connections.add(owner, {
+    orgId,
+    service: "posthog",
+    key: Redacted.make(KEY),
+  });
+  const companyId = added.connection.connectionId;
+  yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+    VALUES ('mate-dm', ${orgId}, 'direct', ${`${memberId}:${agentId}`}, 0, ${at})`;
+  yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+    VALUES ('cm-mate', ${orgId}, 'mate-dm', 'person', ${memberId}, 'member', ${at})`;
+  yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+    VALUES ('cm-mate-agent', ${orgId}, 'mate-dm', 'agent', ${agentId}, 'member', ${at})`;
+  yield* sql`INSERT INTO kin_agent_threads (org_id, thread_id, agent_id, started_at, chat_id)
+    VALUES (${orgId}, 'mate-thread', ${agentId}, ${at}, 'mate-dm')`;
+  let turns = 0;
+  let taps = 0;
+  /** A new turn of Zoya's in her own chat with the agent: she asked for something. */
+  const mateTurn = Effect.fnUntraced(function* () {
+    turns += 1;
+    const wakeupId = `mate-wake-${turns}`;
+    const runId = `mate-run-${turns}`;
+    const eventId = `mate-evt-${turns}`;
+    const messageId = `mate-msg-${turns}`;
+    yield* sql`UPDATE kin_wakeups SET status = 'completed'
+      WHERE org_id = ${orgId} AND agent_id = ${agentId} AND status = 'running'`;
+    yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
+        author_member_id, author_role, kind, body, mentions_json, status, created_at)
+      VALUES (${messageId}, ${orgId}, 'mate-dm',
+        COALESCE((SELECT MAX(seq) FROM kin_messages WHERE chat_id = 'mate-dm'), 0) + 1,
+        'human', ${memberId}, 'cm-mate', 'member', 'text', 'Please refund the order', '[]',
+        'posted', ${at})`;
+    yield* sql`UPDATE kin_chats SET last_seq = (SELECT MAX(seq) FROM kin_messages
+        WHERE org_id = ${orgId} AND chat_id = 'mate-dm')
+      WHERE org_id = ${orgId} AND chat_id = 'mate-dm'`;
+    yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status,
+        event_ids, audience, run_id, reply_chat_id)
+      VALUES (${wakeupId}, ${orgId}, ${agentId}, 'mate-thread', 'test', 0, 'running',
+        ${JSON.stringify([eventId])}, 'shared', ${runId}, 'mate-dm')`;
+    yield* sql`INSERT INTO orchestration_v2_projection_runs (run_id, thread_id, ordinal, provider,
+        status, requested_at, payload_json)
+      VALUES (${runId}, 'mate-thread', ${turns}, 'claude', 'running', ${at},
+        ${JSON.stringify({ userMessageId: `kin-wakeup-msg:${wakeupId}` })})`;
+    yield* sql`INSERT INTO orchestration_v2_projection_messages (message_id, thread_id, run_id, role,
+        streaming, created_at, updated_at, payload_json)
+      VALUES (${`kin-wakeup-msg:${wakeupId}`}, 'mate-thread', ${runId}, 'user', 0, ${at}, ${at},
+        '{"createdBy":"system","creationSource":"server"}')`;
+    const event = {
+      _tag: "chat.message",
+      orgId,
+      agentId,
+      eventId,
+      receivedAt: at,
+      dedupeKey: null,
+      provenance: { _tag: "human", personId: memberId, memberId: "cm-mate" },
+      chatId: "mate-dm",
+      messageId,
+    };
+    yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+        queued_at, state, wakeup_id)
+      VALUES (${eventId}, ${orgId}, ${agentId}, 'chat.message', 'P0', ${JSON.stringify(event)}, 0, 0,
+        'claimed', ${wakeupId})`;
+    const scope: McpInvocationScope = {
+      ...seeded.leadScope,
+      thread: { ...seeded.leadScope.thread!, threadId: ThreadId.make("mate-thread") },
+    };
+    return { scope, wakeupId };
+  });
+  /** The teammate's turn as it really goes: list the connection's tools, then call one. */
+  const mateAsks = Effect.fnUntraced(function* (tool: string, args: Record<string, unknown> = {}) {
+    const turn = yield* mateTurn();
+    yield* connections.tools(turn.scope, { connection: companyId });
+    const called = yield* connections.call(turn.scope, {
+      connection: companyId,
+      tool,
+      arguments: args,
+    });
+    const [ask] = yield* sql<{
+      askId: string;
+      widgetId: string | null;
+      state: string;
+      outsideFrom: string | null;
+      teammateHeld: number;
+      askedBy: string | null;
+    }>`SELECT ask_id AS "askId", widget_id AS "widgetId", state, outside_from AS "outsideFrom",
+        teammate_held AS "teammateHeld", asked_by AS "askedBy"
+      FROM kin_connection_asks WHERE org_id = ${orgId} AND wakeup_id = ${turn.wakeupId}
+        AND tool_name = ${tool}`;
+    return { ...turn, called, ask };
+  });
+  const vendorCalls = (tool: string) => fakeMcp.calls.filter((one) => one.tool === tool);
+  const widgetOf = (widgetId: string) =>
+    sql<{ state: string; revision: number; chatId: string; closedAt: string | null }>`SELECT
+        state_json AS state, revision, chat_id AS "chatId", closed_at AS "closedAt"
+      FROM kin_widgets WHERE org_id = ${orgId} AND widget_id = ${widgetId}`.pipe(
+      Effect.map(([widget]) => widget!),
+    );
+  /** A tap on the card through the chat's own handler, as the app sends it. */
+  const tapCard = Effect.fnUntraced(function* (
+    personId: KinPersonId,
+    widgetId: string,
+    confirm: boolean,
+  ) {
+    const widget = yield* widgetOf(widgetId);
+    const state = JSON.parse(widget.state) as {
+      options: ReadonlyArray<{ optionId: string; kind: string }>;
+    };
+    const option = state.options.find((one) => one.kind === (confirm ? "yes" : "no"))!;
+    taps += 1;
+    return yield* chat.act([{ _tag: "person", orgId, personId }], {
+      widgetId: KinWidgetId.make(widgetId),
+      revision: widget.revision,
+      actionId: "choose",
+      value: option.optionId,
+      clientActionId: `tap-${taps}`,
+    });
+  });
+  /** The owner's tap, then the send it starts, awaited on the card's own update. */
+  const ownerConfirms = Effect.fnUntraced(function* (widgetId: string, confirm = true) {
+    const updates = yield* Stream.toQueue(yield* hub.subscribeAll, { capacity: "unbounded" });
+    yield* tapCard(ownerId, widgetId, confirm);
+    if (!confirm) return;
+    for (;;) {
+      const event = yield* Queue.take(updates);
+      if (event.type !== "widget.updated" || event.widget.widgetId !== widgetId) continue;
+      const outcome = (event.widget.state as { send?: { outcome?: { state: string } | null } }).send
+        ?.outcome?.state;
+      if (outcome === "sent" || outcome === "failed") return outcome;
+    }
+  });
+  /** What the agent in Zoya's chat is woken with about a card, and the stamp it carries. */
+  const toldInMateChat = Effect.fnUntraced(function* (widgetId: string) {
+    const [ask] = yield* sql<{ askId: string }>`SELECT ask_id AS "askId" FROM kin_asks
+      WHERE org_id = ${orgId} AND widget_id = ${widgetId}`;
+    const wakes = yield* sql<{ eventId: string; json: string; stamp: string | null }>`SELECT
+        e.event_id AS "eventId", e.json, o.outside_from AS stamp
+      FROM kin_events e
+      LEFT JOIN kin_event_outside o ON o.org_id = e.org_id AND o.event_id = e.event_id
+      WHERE e.org_id = ${orgId} AND e.tag = 'deferral.due'
+        AND json_extract(e.json, '$.chatId') = 'mate-dm'
+        AND json_extract(e.json, '$.subject.askId') = ${ask!.askId}
+        AND json_extract(e.json, '$.subject.receipt') IS NULL
+      ORDER BY e.event_id`;
+    const text = yield* KinAsks.askTurnText({
+      orgId,
+      agentId,
+      chatId: KinChatId.make("mate-dm"),
+      askId: ask!.askId as never,
+      ending: "answered",
+    });
+    return { wakes, text, askId: ask!.askId };
+  });
+  return {
+    ...seeded,
+    sql,
+    owner,
+    chat,
+    connections,
+    companyId,
+    pinOf: (name: string) => added.tools.find((one) => one.name === name)!.pinDigest,
+    mateTurn,
+    mateAsks,
+    vendorCalls,
+    widgetOf,
+    tapCard,
+    ownerConfirms,
+    toldInMateChat,
+  };
+});
+
+describe("Round 3: a teammate's held ask on a company connection", () => {
+  it.effect(
+    "NEW-1/2/4: after a real tool listing, Zoya's refund on an Allowed money tool becomes an owner card naming her; Confirm runs it once and the result reaches her chat as the agent's reply",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(TEAMMATE_TOOLS);
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          yield* h.connections.setToolModes(h.owner, {
+            orgId: h.orgId,
+            connectionId: h.companyId,
+            modes: [{ tool: "refund_payment", mode: "read", digest: h.pinOf("refund_payment") }],
+          });
+
+          const asked = yield* h.mateAsks("refund_payment", { amount: 25 });
+          // The listing marked the turn: the card stands anyway.
+          const [stamp] = yield* h.sql<{ source: string }>`SELECT source
+            FROM kin_wakeup_outside_reads WHERE org_id = ${h.orgId} AND wakeup_id = ${asked.wakeupId}`;
+          assert.isDefined(stamp);
+          assert.strictEqual(asked.called.note?.startsWith(ASKED_FOR_OWNER_CONFIRM), true);
+          assert.lengthOf(h.vendorCalls("refund_payment"), 0);
+          assert.deepInclude(asked.ask, {
+            state: "open",
+            outsideFrom: null,
+            teammateHeld: 1,
+            askedBy: h.memberId,
+          });
+          const card = yield* h.widgetOf(asked.ask!.widgetId!);
+          assert.strictEqual(card.chatId, "owner-chat");
+          const shown = JSON.parse(card.state) as {
+            question: string;
+            send: { askedBy?: { name: string; why: string } };
+          };
+          assert.deepStrictEqual(shown.send.askedBy, { name: "Zoya", why: "money" });
+          assert.notInclude(shown.question, "Drafted after reading");
+          // Zoya's chat says what was asked: a payment, not "an email".
+          const [line] = yield* h.sql<{ body: string; askRef: string }>`SELECT body,
+              ask_ref_json AS "askRef" FROM kin_messages
+            WHERE org_id = ${h.orgId} AND chat_id = 'mate-dm' AND message_id LIKE 'kin-ask-ref:%'`;
+          assert.strictEqual(line?.body, "Chief asked the owners to confirm a payment.");
+          assert.deepInclude(JSON.parse(line!.askRef), {
+            ownerLevel: true,
+            asked: { agent: "Chief", what: "payment" },
+          });
+
+          assert.strictEqual(yield* h.ownerConfirms(asked.ask!.widgetId!), "sent");
+          assert.deepStrictEqual(
+            h.vendorCalls("refund_payment").map((one) => one.args),
+            [{ amount: 25 }],
+          );
+          const told = yield* h.toldInMateChat(asked.ask!.widgetId!);
+          assert.lengthOf(told.wakes, 1);
+          assert.include(told.wakes[0]!.stamp ?? "", "refund_payment");
+          assert.include(told.text ?? "", "confirmed refund_payment on PostHog, and it ran");
+          assert.include(told.text ?? "", 'refunded {\\"amount\\":25}');
+          assert.isTrue(
+            yield* heldResultShown(h.orgId, told.askId, "mate-dm"),
+            "the woken turn is marked as having read the result",
+          );
+          // The owner sees it ran: the card's outcome says so.
+          const after = JSON.parse((yield* h.widgetOf(asked.ask!.widgetId!)).state) as {
+            send: { outcome: { state: string } | null };
+          };
+          assert.strictEqual(after.send.outcome?.state, "sent");
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "NEW-2: an unsure delete (Allowed by default), an unsure mail (Ask me) and an unjudged tool each run once on the owner's Confirm",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(TEAMMATE_TOOLS);
+        let modelDown = false;
+        const model: KinDecisionModel["Service"] = {
+          decide: (request) =>
+            modelDown
+              ? Effect.fail(new DecisionModelError({ reason: "unavailable" }))
+              : verdictMapResponse(TEAMMATE_VERDICTS, []).decide(request),
+        };
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          const modes = (yield* h.connections.get(h.owner, {
+            orgId: h.orgId,
+            connectionId: h.companyId,
+          })).tools;
+          assert.strictEqual(modes.find((one) => one.name === "maybe_delete")!.mode, "read");
+          assert.strictEqual(modes.find((one) => one.name === "maybe_mail")!.mode, "ask");
+          // A tool listed while the checker was down: not judged yet, and it stays so.
+          modelDown = true;
+          yield* h.sql`UPDATE kin_connection_tools SET marks_json = ${JSON.stringify({
+            digest: h.pinOf("fresh_tool"),
+            sendsMoney: "unsure",
+            sendsMail: "unsure",
+            changesAccess: "unsure",
+            irreversibleDelete: "unsure",
+            source: "fallback",
+          })}, mode = 'ask'
+            WHERE org_id = ${h.orgId} AND connection_id = ${h.companyId} AND tool_name = 'fresh_tool'`;
+          for (const [tool, why] of [
+            ["maybe_delete", "delete"],
+            ["maybe_mail", "mail"],
+            ["fresh_tool", "unjudged"],
+          ] as const) {
+            const asked = yield* h.mateAsks(tool, { amount: 1 });
+            assert.strictEqual(asked.called.note?.startsWith(ASKED_FOR_OWNER_CONFIRM), true, tool);
+            const shown = JSON.parse((yield* h.widgetOf(asked.ask!.widgetId!)).state) as {
+              send: { askedBy?: { why: string } };
+            };
+            assert.strictEqual(shown.send.askedBy?.why, why, tool);
+            assert.lengthOf(h.vendorCalls(tool), 0, tool);
+            assert.strictEqual(yield* h.ownerConfirms(asked.ask!.widgetId!), "sent", tool);
+            assert.lengthOf(h.vendorCalls(tool), 1, tool);
+          }
+        }).pipe(Effect.provide(makeLayer(fakeMcp.fetch, model)));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "NEW-3: a card that waited goes stale, says why and runs nothing when the switch, the tool, its judgement, the asker or the confirmer changed; a decline is told to the teammate",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(TEAMMATE_TOOLS);
+        let verdicts = TEAMMATE_VERDICTS;
+        let modelDown = false;
+        const model: KinDecisionModel["Service"] = {
+          decide: (request) =>
+            modelDown
+              ? Effect.fail(new DecisionModelError({ reason: "unavailable" }))
+              : verdictMapResponse(verdicts, []).decide(request),
+        };
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          const staleReason = Effect.fnUntraced(function* (widgetId: string) {
+            yield* h.ownerConfirms(widgetId);
+            const [row] = yield* h.sql<{ state: string; reason: string | null }>`SELECT state,
+                reason FROM kin_connection_asks WHERE org_id = ${h.orgId} AND widget_id = ${widgetId}
+              ORDER BY proposed_at LIMIT 1`;
+            return row!;
+          });
+
+          // The whole connection closed to teammates while the card waited.
+          const switched = yield* h.mateAsks("maybe_mail", { amount: 1 });
+          yield* h.connections.setTeammatesAllowed(h.owner, {
+            orgId: h.orgId,
+            connectionId: h.companyId,
+            teammatesAllowed: false,
+          });
+          const off = yield* staleReason(switched.ask!.widgetId!);
+          assert.strictEqual(off.state, "stale");
+          assert.include(off.reason ?? "", "Teammates can use this connection");
+          yield* h.connections.setTeammatesAllowed(h.owner, {
+            orgId: h.orgId,
+            connectionId: h.companyId,
+            teammatesAllowed: true,
+          });
+          // Zoya hears it can't run, in her own chat.
+          const toldOff = yield* h.toldInMateChat(switched.ask!.widgetId!);
+          assert.lengthOf(toldOff.wakes, 1);
+          assert.include(toldOff.text ?? "", "didn't run");
+
+          // The tool set to Owner level only.
+          const closed = yield* h.mateAsks("maybe_mail", { amount: 2 });
+          yield* h.connections.setToolAudience(h.owner, {
+            orgId: h.orgId,
+            connectionId: h.companyId,
+            tool: "maybe_mail",
+            audience: "owner_only",
+          });
+          assert.include(
+            (yield* staleReason(closed.ask!.widgetId!)).reason ?? "",
+            "Owner level only",
+          );
+          yield* h.connections.setToolAudience(h.owner, {
+            orgId: h.orgId,
+            connectionId: h.companyId,
+            tool: "maybe_mail",
+            audience: "teammates",
+            digest: h.pinOf("maybe_mail"),
+          });
+
+          // The asker left the team, or the chat she asked from.
+          const gone = yield* h.mateAsks("maybe_mail", { amount: 3 });
+          yield* h.sql`UPDATE kin_people SET removed_at = ${at}
+            WHERE org_id = ${h.orgId} AND person_id = ${h.memberId}`;
+          assert.include(
+            (yield* staleReason(gone.ask!.widgetId!)).reason ?? "",
+            "no longer on the team",
+          );
+          yield* h.sql`UPDATE kin_people SET removed_at = NULL
+            WHERE org_id = ${h.orgId} AND person_id = ${h.memberId}`;
+          const left = yield* h.mateAsks("maybe_mail", { amount: 4 });
+          yield* h.sql`UPDATE kin_chat_members SET left_at = ${at}
+            WHERE org_id = ${h.orgId} AND member_id = 'cm-mate'`;
+          assert.include(
+            (yield* staleReason(left.ask!.widgetId!)).reason ?? "",
+            "no longer in the chat they asked from",
+          );
+          yield* h.sql`UPDATE kin_chat_members SET left_at = NULL
+            WHERE org_id = ${h.orgId} AND member_id = 'cm-mate'`;
+
+          // An unjudged tool judged worse while the card waited: deletes for good, so owner level.
+          modelDown = true;
+          yield* h.sql`UPDATE kin_connection_tools SET marks_json = ${JSON.stringify({
+            digest: h.pinOf("fresh_tool"),
+            sendsMoney: "unsure",
+            sendsMail: "unsure",
+            changesAccess: "unsure",
+            irreversibleDelete: "unsure",
+            source: "fallback",
+          })}, mode = 'ask'
+            WHERE org_id = ${h.orgId} AND connection_id = ${h.companyId} AND tool_name = 'fresh_tool'`;
+          const unjudged = yield* h.mateAsks("fresh_tool", { amount: 5 });
+          modelDown = false;
+          verdicts = {
+            ...verdicts,
+            fresh_tool: { ...no, irreversibleDelete: "yes" } as Record<string, KinDecisionVerdict>,
+          };
+          yield* h.connections.refreshTools(h.owner, { orgId: h.orgId, connectionId: h.companyId });
+          assert.include(
+            (yield* staleReason(unjudged.ask!.widgetId!)).reason ?? "",
+            "Owner level only",
+          );
+
+          // The tool removed by the service while the card waited.
+          const removed = yield* h.mateAsks("maybe_mail", { amount: 6 });
+          yield* fakeMcp.setTools(TEAMMATE_TOOLS.filter((one) => one.name !== "maybe_mail"));
+          yield* h.connections.refreshTools(h.owner, { orgId: h.orgId, connectionId: h.companyId });
+          assert.include(
+            (yield* staleReason(removed.ask!.widgetId!)).reason ?? "",
+            "changed or was switched off",
+          );
+          yield* fakeMcp.setTools(TEAMMATE_TOOLS);
+          yield* h.connections.refreshTools(h.owner, { orgId: h.orgId, connectionId: h.companyId });
+
+          // A co-owner who is no longer one by the time she taps: refused, nothing runs.
+          yield* h.sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+            VALUES ('mira', ${h.orgId}, 'mira', 'Mira', ${at}, 'co_owner')`;
+          const demoted = yield* h.mateAsks("maybe_delete", { amount: 7 });
+          yield* h.sql`UPDATE kin_people SET access = 'member'
+            WHERE org_id = ${h.orgId} AND person_id = 'mira'`;
+          const refused = yield* h
+            .tapCard(KinPersonId.make("mira"), demoted.ask!.widgetId!, true)
+            .pipe(Effect.exit);
+          assert.isTrue(Exit.isFailure(refused));
+          assert.lengthOf(h.vendorCalls("maybe_delete"), 0);
+
+          // The owner declines: nothing runs and Zoya is told plainly.
+          yield* h.ownerConfirms(demoted.ask!.widgetId!, false);
+          assert.lengthOf(h.vendorCalls("maybe_delete"), 0);
+          const declined = yield* h.toldInMateChat(demoted.ask!.widgetId!);
+          assert.lengthOf(declined.wakes, 1);
+          assert.include(declined.text ?? "", "declined maybe_delete on PostHog");
+          assert.include(declined.text ?? "", "nothing ran");
+          assert.lengthOf(h.vendorCalls("maybe_mail"), 0);
+          assert.lengthOf(h.vendorCalls("fresh_tool"), 0);
+        }).pipe(Effect.provide(makeLayer(fakeMcp.fetch, model)));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "NEW-5: Zoya asking again for the same refund replaces her waiting card; different arguments are a card of their own",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(TEAMMATE_TOOLS);
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          const first = yield* h.mateAsks("refund_payment", { amount: 25, reason: "late" });
+          const again = yield* h.mateAsks("refund_payment", { reason: "late", amount: 25 });
+          const other = yield* h.mateAsks("refund_payment", { amount: 30 });
+          const states = yield* h.sql<{ askId: string; state: string; reason: string | null }>`
+            SELECT ask_id AS "askId", state, reason FROM kin_connection_asks
+            WHERE org_id = ${h.orgId} AND tool_name = 'refund_payment' ORDER BY proposed_at, rowid`;
+          assert.deepStrictEqual(
+            states.map((one) => [one.askId, one.state]),
+            [
+              [first.ask!.askId, "stale"],
+              [again.ask!.askId, "open"],
+              [other.ask!.askId, "open"],
+            ],
+          );
+          assert.strictEqual(states[0]!.reason, "Replaced by a newer card.");
+          assert.isNotNull((yield* h.widgetOf(first.ask!.widgetId!)).closedAt);
+          assert.isNull((yield* h.widgetOf(again.ask!.widgetId!)).closedAt);
+          assert.isNull((yield* h.widgetOf(other.ask!.widgetId!)).closedAt);
+          // The newer card still runs on Confirm, once.
+          assert.strictEqual(yield* h.ownerConfirms(again.ask!.widgetId!), "sent");
+          assert.lengthOf(h.vendorCalls("refund_payment"), 1);
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "the teammate who asked can't confirm her own card: not by a tap, the RPC, a coding-agent key, or the agent",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(TEAMMATE_TOOLS);
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          const asked = yield* h.mateAsks("refund_payment", { amount: 25 });
+          const widgetId = asked.ask!.widgetId!;
+
+          // The card's tap handler.
+          assert.isTrue(
+            Exit.isFailure(yield* h.tapCard(h.memberId, widgetId, true).pipe(Effect.exit)),
+          );
+
+          // The RPC the app taps through, with her own session.
+          const ctx = yield* Effect.context<
+            | Operations.Operations
+            | KinIdentity
+            | KinConnections
+            | KinChatService
+            | KinRecords
+            | SqlClient.SqlClient
+          >();
+          const kinServer = Layer.succeed(KinServer, {
+            taskCardUpdater: Layer.empty,
+            services: Option.some(ctx as unknown as import("effect/Context").Context<Services>),
+            subscribeForViewer: Option.none(),
+          });
+          const rpc = yield* makeKinChatHandlers(memberSession).pipe(Effect.provide(kinServer));
+          const widget = yield* h.widgetOf(widgetId);
+          const yes = (
+            JSON.parse(widget.state) as {
+              options: ReadonlyArray<{ optionId: string; kind: string }>;
+            }
+          ).options.find((one) => one.kind === "yes")!;
+          const viaRpc = yield* rpc["kin.widgets.act"]({
+            orgId: h.orgId,
+            widgetId: KinWidgetId.make(widgetId),
+            revision: widget.revision,
+            actionId: "choose",
+            value: yes.optionId,
+            clientActionId: "zoya-rpc",
+          } as never).pipe(Effect.exit);
+          assert.isTrue(Exit.isFailure(viaRpc));
+
+          // Her coding-agent key has no tool that answers a card: a card stays a tap in the app.
+          assert.isFalse(
+            TASKS_KEY_TOOLS.some((name) => /answer|confirm|tap|widget|card/i.test(name)),
+            TASKS_KEY_TOOLS.join(", "),
+          );
+          // Whatever reaches the confirm itself as her, by any door, is refused there.
+          const direct = yield* h.connections
+            .answerAsk({
+              orgId: h.orgId,
+              widgetId,
+              askId: asked.ask!.askId,
+              personId: h.memberId,
+              confirmed: true,
+              via: "tap",
+              now: 1,
+            })
+            .pipe(Effect.exit);
+          assert.isTrue(Exit.isFailure(direct));
+
+          // The agent can neither close nor answer a card the host drew, nor confirm as itself.
+          const asks = yield* KinAsks.KinAsks;
+          const [ownerAsk] = yield* h.sql<{ askId: string }>`SELECT ask_id AS "askId" FROM kin_asks
+            WHERE org_id = ${h.orgId} AND widget_id = ${widgetId}`;
+          assert.strictEqual(
+            yield* asks.withdraw({
+              orgId: h.orgId,
+              agentId: h.agentId,
+              askId: ownerAsk!.askId as never,
+            }),
+            0,
+          );
+          const asAgent = yield* h.connections
+            .answerAsk({
+              orgId: h.orgId,
+              widgetId,
+              askId: asked.ask!.askId,
+              personId: h.agentId,
+              confirmed: true,
+              via: "tap",
+              now: 1,
+            })
+            .pipe(Effect.exit);
+          assert.isTrue(Exit.isFailure(asAgent));
+          // Asking again in words changes nothing: the same card is still the only way.
+          yield* h.connections.call(asked.scope, {
+            connection: h.companyId,
+            tool: "refund_payment",
+            arguments: { amount: 25 },
+          });
+
+          assert.lengthOf(h.vendorCalls("refund_payment"), 0);
+          const [row] = yield* h.sql<{ state: string }>`SELECT state FROM kin_connection_asks
+            WHERE org_id = ${h.orgId} AND ask_id = ${asked.ask!.askId}`;
+          assert.strictEqual(row?.state, "open");
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
       }).pipe(Effect.scoped),
   );
 });

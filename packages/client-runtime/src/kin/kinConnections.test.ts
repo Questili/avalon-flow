@@ -715,3 +715,12 @@ describe("Connections, grouped", () => {
     expect(kinToolAudienceOptionLabel("owner_only")).toBe("Owner level only");
   });
 });
+
+describe("the teammate switch's words", () => {
+  it("says what teammates can do and what waits for an owner, not whose agents act", () => {
+    const detail = String(KIN_CONNECTIONS_COPY.teammatesDetail);
+    expect(detail).not.toContain("teammates' agents");
+    expect(detail).toContain("through the company's agents");
+    expect(detail).toContain("waits for an owner or co-owner to confirm");
+  });
+});

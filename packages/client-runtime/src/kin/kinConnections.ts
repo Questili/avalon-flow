@@ -5,6 +5,7 @@ import {
   kinIsOwnerClientService,
   type KinOwnerClientService,
   type KinConnection,
+  type KinToolLapsed,
   type KinConnectionAcceptInput,
   type KinConnectionAddInput,
   type KinConnectionCall,
@@ -31,7 +32,7 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { msg } from "gt-i18n";
+import { mFallback, msg, type M } from "gt-i18n";
 
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
 import { formatKinTime } from "./kinScreenState.ts";
@@ -112,13 +113,14 @@ export const KIN_CONNECTIONS_COPY = {
   sendsFrom: "Sends from",
   defaultAddress: "default",
   toolsTitle: "Tools",
-  toolsDetail:
+  toolsDetail: msg(
     "Off: agents can't use it. Allowed: agents use it when they need to; events with another guest, on a shared calendar, or when sharing can't be read still ask you (your main calendar skips the sharing check). Ask me first: nothing happens until you tap Confirm on a card showing exactly what it will do.",
+  ),
   modeOff: "Off",
   modeAllowed: msg("Allowed"),
   modeRead: "Read",
   modeAsk: "Ask me",
-  modeAskFirst: "Ask me first",
+  modeAskFirst: msg("Ask me first"),
   modeWaitsForTap: msg("Waits for your tap"),
   audienceLabel: msg("Who can use it"),
   audienceTeammates: msg("Teammates can use this"),
@@ -127,7 +129,7 @@ export const KIN_CONNECTIONS_COPY = {
   audienceDeletes: msg("Owner level only by default: deletes permanently."),
   teammatesTitle: msg("Teammates can use this connection"),
   teammatesDetail: msg(
-    "On: teammates' agents can use its tools unless a tool is owner level only. Off: only owner-level asks can use this connection.",
+    "On: teammates can use this connection through the company's agents, except tools set to Owner level only. Anything that sends money or mail, or might delete something or change who has access, waits for an owner or co-owner to confirm. Off: only the owner and co-owners can use it.",
   ),
   toolsDetailHeld: msg(
     "Off: agents can't use it. Allowed: agents use it when they need to. Waits for your tap: nothing happens until you tap Confirm on a card showing exactly what it will do.",
@@ -916,6 +918,38 @@ const KIN_MAIL_TOOL_COPY: Readonly<
 
 const kinMailToolGroup = (toolName: string): KinMailPermission | null =>
   MAIL_TOOL_GROUP[toolName] ?? null;
+
+/** The owner's notice that a tool choice was set back, in the reader's language. */
+export function kinToolLapsedLine(lapsed: KinToolLapsed, resolve: M = mFallback): string {
+  const { tool, connection } = lapsed;
+  const setting = resolve(
+    lapsed.mail ? KIN_CONNECTIONS_COPY.modeAskFirst : KIN_CONNECTIONS_COPY.modeWaitsForTap,
+  );
+  const audience = resolve(KIN_CONNECTIONS_COPY.audienceOwnerOnly);
+  const what =
+    lapsed.mode && lapsed.ownerOnly
+      ? resolve(
+          msg`${{ tool }} on ${{ connection }} was set back to ${{ setting }} and ${{ audience }}.`,
+        )
+      : resolve(
+          msg`${{ tool }} on ${{ connection }} was set back to ${{ setting: lapsed.mode ? setting : audience }}.`,
+        );
+  const why =
+    lapsed.why === "replaced"
+      ? msg("The service replaced it with a different tool under the same name.")
+      : lapsed.why === "sendsMoney"
+        ? msg("Its updated description now says it sends money.")
+        : lapsed.why === "sendsMail"
+          ? msg("Its updated description now says it sends mail.")
+          : lapsed.why === "irreversibleDelete"
+            ? msg("Its updated description now says it deletes data permanently.")
+            : lapsed.why === "changesAccess"
+              ? msg("Its updated description now says it changes access.")
+              : lapsed.why === "sendsOut"
+                ? msg("It sends out of the company.")
+                : msg("Its description changed in a riskier way.");
+  return `${what} ${resolve(why)} ${resolve(msg("You can review it in Settings › Connections."))}`;
+}
 
 /** A mail account: Google or Microsoft, signed in through Kin. */
 export const kinIsMailConnection = (connection: Pick<KinConnection, "kind" | "preset">) =>
