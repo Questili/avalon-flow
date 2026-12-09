@@ -55,6 +55,9 @@ const kinChoiceReplacedText = (decided: { readonly name: string; readonly label:
 export interface KinChoiceCardView {
   readonly orgId: KinWidget["orgId"];
   readonly widgetId: KinWidget["widgetId"];
+  /** The card's message: its draft's outside pictures are that message's to sign. */
+  readonly chatId: KinWidget["chatId"];
+  readonly messageId: KinWidget["messageId"];
   readonly revision: number;
   /** Asked for someone else: who asks, and through which agent, shown above the question. */
   readonly askedBy: string | null;
@@ -224,6 +227,8 @@ export interface KinSendView {
  * the card draws `label` as its own words and `claim` apart, inside quotation marks it draws.
  */
 export interface KinSendCall {
+  /** On a teammate's held ask: who asked, and while it waits, why an owner or co-owner decides. */
+  readonly askedBy: string | null;
   readonly service: string;
   readonly tool: string;
   readonly says: { readonly label: string; readonly claim: string } | null;
@@ -454,6 +459,7 @@ function kinSendView(
   send: KinSendCard,
   now: Date,
   confirmId: string | null,
+  settled: boolean,
   resolve: M,
 ): KinSendView {
   // Cards from before accounts carry only the account, in `from`.
@@ -552,17 +558,46 @@ function kinSendView(
             confirmId,
           },
     call:
-      send.action === "call" && send.calendarDelete !== true ? kinSendCall(send, resolve) : null,
+      send.action === "call" && send.calendarDelete !== true
+        ? kinSendCall(send, settled, resolve)
+        : null,
   };
 }
 
-function kinSendCall(send: KinSendCard, resolve: M): KinSendCall {
+/** Who asked for a held call and, until it is settled, why it waits, in the reader's language. */
+function kinSendAskedBy(
+  askedBy: NonNullable<KinSendCard["askedBy"]>,
+  settled: boolean,
+  resolve: M = mFallback,
+): string {
+  const name = kinVisibleText(askedBy.name) || askedBy.name;
+  const asked = resolve(msg`${{ name }} asked for this.`);
+  if (settled) return asked;
+  const why =
+    askedBy.why === "money"
+      ? msg("It may send money, so it waits for an owner or co-owner.")
+      : askedBy.why === "mail"
+        ? msg("It may send mail, so it waits for an owner or co-owner.")
+        : askedBy.why === "delete"
+          ? msg("It may delete something for good, so it waits for an owner or co-owner.")
+          : askedBy.why === "access"
+            ? msg("It may change who has access, so it waits for an owner or co-owner.")
+            : askedBy.why === "unjudged"
+              ? msg(
+                  "Avalon Flow hasn't checked what this tool does yet, so it waits for an owner or co-owner.",
+                )
+              : msg("It waits for an owner or co-owner.");
+  return `${asked} ${resolve(why)}`;
+}
+
+function kinSendCall(send: KinSendCard, settled: boolean, resolve: M): KinSendCall {
   const service = kinVisibleText(send.service) || send.service;
   // Cut again here: a card stored before the host cut at quotation marks shows the same claim.
   const claim = kinClaimText(send.does ?? "");
   const args = kinCallArgs(send.body, resolve);
   const count = args?.length ?? 0;
   return {
+    askedBy: send.askedBy === undefined ? null : kinSendAskedBy(send.askedBy, settled, resolve),
     service,
     tool: kinVisibleText(send.subject) || send.subject,
     says: claim === "" ? null : { label: resolve(msg`${{ service }} says:`), claim },
@@ -600,6 +635,10 @@ const callQuestion = (question: string, send: KinSendCard | undefined, resolve: 
 };
 // The lead writes these, so they are shown as plain text on one line.
 const line = (text: string) => text.replace(/\s+/g, " ").trim();
+
+/** A card's detail long enough to show folded, the whole of it a tap away. */
+export const kinChoiceDetailLong = (detail: string) =>
+  detail.length > 600 || detail.split("\n").length > 8;
 
 export function kinChoiceCardView(
   widget: KinWidget,
@@ -655,11 +694,14 @@ export function kinChoiceCardView(
           card.send,
           now,
           card.options.find((option) => option.kind === "yes")?.optionId ?? null,
+          card.answer !== null || widget.closedAt !== null || card.send.outcome != null,
           resolve,
         );
   return {
     orgId: widget.orgId,
     widgetId: widget.widgetId,
+    chatId: widget.chatId,
+    messageId: widget.messageId,
     revision: widget.revision,
     askedBy: by === undefined ? null : line(by),
     // Answered, the title says what happened, never the question it asked.

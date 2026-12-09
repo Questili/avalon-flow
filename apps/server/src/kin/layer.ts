@@ -6,6 +6,8 @@ import * as ServerHttp from "../http.ts";
 import * as KinPeopleHttp from "./people/http.ts";
 import * as KinExportHttp from "./work/exportHttp.ts";
 import * as KinFilesHttp from "./files/http.ts";
+import * as KinOutsideMediaHttp from "./media/http.ts";
+import * as KinOutsideMedia from "./media/KinOutsideMedia.ts";
 import * as KinVisualFonts from "./visualFonts.ts";
 import * as KinGitHubAppSetupHttp from "./github/appSetupHttp.ts";
 import * as KinGitHubHookHttp from "./github/hookHttp.ts";
@@ -262,6 +264,7 @@ const enabled = Layer.effect(
       ),
     ).pipe(
       Layer.merge(KinShell.layer),
+      Layer.merge(KinOutsideMedia.layer),
       Layer.merge(AgentFence.layer()),
       Layer.merge(Operations.layer),
       Layer.merge(KinFiles.layer),
@@ -396,6 +399,7 @@ export const layerRoutes = Layer.mergeAll(
   KinPeopleHttp.layer,
   KinExportHttp.layer,
   KinFilesHttp.layer,
+  KinOutsideMediaHttp.layer,
   KinGitHubAppSetupHttp.layer,
   KinGitHubHookHttp.layer,
 );

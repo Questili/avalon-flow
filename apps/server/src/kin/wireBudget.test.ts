@@ -442,13 +442,14 @@ const moneyChange = Effect.fn("KinWireBudget.moneyChange")(function* () {
 
 /**
  * The chat list at 300 chats whose last message is an agent's 1,500-character page: the
- * snapshot every app open and reconnect sends, and one chat's row after a message.
+ * snapshot every app open and reconnect sends, and one chat's row after a message. Then the same
+ * with a 200,000-character message that is no page, as a list that reads previews gets it.
  */
 const chatList = () => {
   const section = "- An invented invoice for the venue was paid in full today.\n".repeat(25);
-  const body = `## Needs you\n- Approve the venue deposit\n\n## Money\n${section}`.slice(0, 1_500);
+  const page = `## Needs you\n- Approve the venue deposit\n\n## Money\n${section}`.slice(0, 1_500);
   const decode = Schema.decodeUnknownSync(KinChatSummary);
-  const chat = (i: number) =>
+  const chat = (i: number, body = page) =>
     decode({
       orgId,
       chatId: `chat-${i}`,
@@ -516,6 +517,23 @@ const chatList = () => {
       chat: row(chats[0]!),
     });
   }
+  const long = `${"An invented note about the venue booking. ".repeat(2_400)}\n\n`.padEnd(
+    200_000,
+    "x",
+  );
+  const longChats = Array.from({ length: 300 }, (_, i) => chat(i, long));
+  const short = (summary: KinChatSummary) => previewRow(summary, () => false);
+  measured["chatList.longBubble.preview.snapshotBytes"] = wireBytes(KinChatListEvent, {
+    _tag: "snapshot",
+    cursor: null,
+    chats: longChats.map(short),
+    waiting: [],
+  });
+  measured["chatList.longBubble.preview.chatBytes"] = wireBytes(KinChatListEvent, {
+    _tag: "chat",
+    cursor: null,
+    chat: short(longChats[0]!),
+  });
   return measured;
 };
 

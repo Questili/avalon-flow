@@ -13,11 +13,7 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
-import {
-  KIN_JOIN_DEVICE_LIMIT,
-  KIN_JOIN_LINK_SPENT,
-  mapKinInviteError,
-} from "./kinInviteOnboarding.ts";
+import { KIN_JOIN_LINK_SPENT, mapKinInviteError } from "./kinInviteOnboarding.ts";
 import { BearerConnectionCredential, BearerConnectionProfile } from "../connection/catalog.ts";
 import * as Connectivity from "../connection/connectivity.ts";
 import * as ConnectionCredentialStore from "../connection/credentialStore.ts";
@@ -291,12 +287,6 @@ describe("mapKinInviteError", () => {
       reason: "authentication",
       detail: KIN_JOIN_LINK_SPENT,
     });
-    // A full set of devices is said as such, not as a used link.
-    expect(
-      mapKinInviteError(
-        new RemoteEnvironmentAuthUndeclaredStatusError({ status: 409, requestUrl }),
-      ),
-    ).toMatchObject({ _tag: "ConnectionBlockedError", detail: KIN_JOIN_DEVICE_LIMIT });
     // Kin switched off answers 503: the link is not spent, so it must not read as used.
     expect(
       mapKinInviteError(

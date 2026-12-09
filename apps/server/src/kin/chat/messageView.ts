@@ -23,6 +23,7 @@ const withdrawnLine = (message: KinMessage): KinMessage => {
     links: _links,
     embeds: _embeds,
     turnChanges: _turnChanges,
+    outsideMedia: _outsideMedia,
     ...rest
   } = message;
   return { ...rest, body: "" };

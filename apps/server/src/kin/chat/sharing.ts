@@ -230,7 +230,7 @@ const joinedFrom = (sql: SqlClient.SqlClient, orgId: string, memberId: string) =
   sql`COALESCE((SELECT joined.joined_seq FROM kin_chat_members joined
     WHERE joined.org_id = ${orgId} AND joined.member_id = ${memberId}), 0)`;
 
-const handoffPrefixes = ["kin-handoff:", "kin-handoff-back:", "kin-forwarded-context-"] as const;
+const handoffPrefixes = ["kin-handoff:", "kin-handoff-back:"] as const;
 
 export const visibleToPeople = (sql: SqlClient.SqlClient, alias = "kin_messages") =>
   sql`NOT (${sql.literal(`${alias}.discussion_id IS NULL AND (${alias}.relay_json IS NULL

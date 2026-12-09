@@ -190,8 +190,6 @@ export function kinDeviceLinkedOwnerNotice(displayName: string): string {
 export function kinDeviceRemovedNotice(removedDevice: string, fromDevice: string): string {
   return `You signed out ${removedDevice} from ${fromDevice}. If that wasn't you, check Your devices.`;
 }
-/** Devices one person may have signed in at once. */
-export const KIN_DEVICE_LIMIT = 10;
 
 /** Signs a person out everywhere and cancels their unused invite links. They stay a person. */
 export const KinPeopleRemoveAccessInput = Schema.Struct({

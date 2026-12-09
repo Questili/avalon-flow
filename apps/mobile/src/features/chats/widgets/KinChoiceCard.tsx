@@ -1,6 +1,7 @@
 import { KIN_DEVICE_COPY } from "@t3tools/client-runtime/kin/kinDevice";
 import { KIN_CARD_COPY } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import { kinBodyMarkdown } from "@t3tools/client-runtime/kin/kinChatFeed";
+import { kinMessageOutsideMedia } from "@t3tools/client-runtime/kin/kinOutsideMedia";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import type {
@@ -36,6 +37,7 @@ import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { cn } from "../../../lib/cn";
+import { KinOutsideMediaPlaceContext } from "../components/kinOutsidePlace";
 import { kinLines, useKinTextGrows } from "../components/kinTextGrows";
 import { SelectableMarkdownText } from "../../../native/SelectableMarkdownText";
 import { useMarkdownPreviewStyles } from "../../files/FileMarkdownPreview";
@@ -94,6 +96,7 @@ import {
   type KinSendEditDraft,
   type KinSendEditAck,
   type KinSendEditing,
+  kinChoiceDetailLong,
 } from "@t3tools/client-runtime/kin/kinChoicePresentation";
 import {
   createKinCardActions,
@@ -151,6 +154,11 @@ function SendCallHead(props: { readonly call: SendCallView }) {
   const { call } = props;
   return (
     <View className="gap-1">
+      {call.askedBy === null ? null : (
+        <Text textRole="footnote" className="text-foreground-secondary">
+          {call.askedBy}
+        </Text>
+      )}
       <Text textRole="footnote" className="text-foreground-muted">
         {call.service} ·{" "}
         <Text textRole="footnote" className="font-mono text-foreground">
@@ -439,6 +447,8 @@ function SendDetail(props: {
 /** A teammate's sent-up draft, rendered as a doc is; a long one opens under Show all. */
 function ChoiceDraft(props: {
   readonly draft: KinChoiceDraftView;
+  readonly choice: KinChoiceCardView;
+  readonly environmentId: EnvironmentId;
   readonly onOpen: (open: NonNullable<KinChoiceDraftView["open"]>) => void;
 }) {
   const { draft } = props;
@@ -454,11 +464,18 @@ function ChoiceDraft(props: {
     <View className="gap-2">
       {line(draft.before)}
       <View className="rounded-lg border border-border-subtle px-3 py-2">
-        <SelectableMarkdownText
-          markdown={kinBodyMarkdown(draft.folds && !open ? draft.preview : draft.markdown)}
-          textStyle={styles.nativeTextStyle}
-          selectable
-        />
+        <KinOutsideMediaPlaceContext
+          value={{
+            place: kinMessageOutsideMedia(props.choice),
+            environmentId: props.environmentId,
+          }}
+        >
+          <SelectableMarkdownText
+            markdown={kinBodyMarkdown(draft.folds && !open ? draft.preview : draft.markdown)}
+            textStyle={styles.nativeTextStyle}
+            selectable
+          />
+        </KinOutsideMediaPlaceContext>
         {draft.folds ? (
           <View className="flex-row">
             <Button
@@ -1172,6 +1189,8 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
         ) : choice.draft !== null ? (
           <ChoiceDraft
             draft={choice.draft}
+            choice={choice}
+            environmentId={environmentId}
             onOpen={(open) =>
               navigation.navigate("KinDoc", {
                 environmentId: String(environmentId),
@@ -1182,9 +1201,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
             }
           />
         ) : choice.detail === null ? null : (
-          <Text textRole="footnote" className="text-foreground-secondary">
-            {choice.detail}
-          </Text>
+          <KinChoiceDetail text={choice.detail} fold={answered !== null || phase !== "open"} />
         )}
       </View>
       {choice.send !== null && shownEdit === null && choice.send.folds ? (
@@ -1407,6 +1424,39 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
     </View>
   );
 });
+
+/**
+ * A card's detail. A card still waiting for an answer shows all of it, so nothing a person must read
+ * before Confirm sits behind Show more; a settled long one shows its opening.
+ */
+function KinChoiceDetail(props: { readonly text: string; readonly fold: boolean }) {
+  const gt = useGT();
+  const [whole, setWhole] = useState(false);
+  const long = props.fold && kinChoiceDetailLong(props.text);
+  return (
+    <View className="gap-1">
+      <Text
+        textRole="footnote"
+        numberOfLines={long && !whole ? 6 : undefined}
+        className="text-foreground-secondary"
+      >
+        {props.text}
+      </Text>
+      {long ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: whole }}
+          onPress={() => setWhole((current) => !current)}
+          className="min-h-11 justify-center active:opacity-70"
+        >
+          <Text className="text-xs font-t3-medium text-foreground">
+            {whole ? gt`Show less` : gt`Show more`}
+          </Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
 
 /** An ended ask's outcome; a long one shows two lines until pressed, as the question does. */
 function KinAskEndedOutcome(props: { readonly text: string; readonly grows: boolean }) {

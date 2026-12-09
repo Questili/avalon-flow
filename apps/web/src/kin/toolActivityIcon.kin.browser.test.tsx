@@ -23,14 +23,17 @@ describe("a tool's site icon or logo from outside", () => {
       },
     ],
     ["a connector's logo", { _tag: "themed-logo", logoUrl: "https://attacker.example/l.png?d=3" }],
-  ] as const)("%s draws the plain icon and loads nothing", async (_name, icon) => {
-    await using screen = await render(
-      <TimelineRowCtx value={row}>
-        <ToolActivityIconView icon={icon} fallbackName="bot" className="size-4" muted={false} />
-      </TimelineRowCtx>,
-    );
-    await expect.poll(() => screen.container.querySelector("svg")).not.toBeNull();
-    expect(screen.container.querySelector("img")).toBeNull();
-    expect(outsideRequests()).toEqual([]);
-  });
+  ] as const)(
+    "%s draws the plain icon until our server signs it, and loads nothing from outside",
+    async (_name, icon) => {
+      await using screen = await render(
+        <TimelineRowCtx value={row}>
+          <ToolActivityIconView icon={icon} fallbackName="bot" className="size-4" muted={false} />
+        </TimelineRowCtx>,
+      );
+      await expect.poll(() => screen.container.querySelector("svg")).not.toBeNull();
+      expect(screen.container.querySelector("img")).toBeNull();
+      expect(outsideRequests()).toEqual([]);
+    },
+  );
 });

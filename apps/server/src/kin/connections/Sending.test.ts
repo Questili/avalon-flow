@@ -87,6 +87,7 @@ describe("solo calendar safety invariants (H1, H2, H3, SF3, SF4)", () => {
       complete: true,
     }),
     preset: "google" | "microsoft" = "google",
+    ownedUnshared?: (calendarId: string) => boolean,
   ) =>
     ({
       name: preset === "google" ? "Google" : "Microsoft",
@@ -101,6 +102,8 @@ describe("solo calendar safety invariants (H1, H2, H3, SF3, SF4)", () => {
         return instances;
       },
       calendarName: () => Effect.succeed(null),
+      isOwnedUnsharedCalendar: (_h: unknown, _t: unknown, _m: unknown, calendarId: string) =>
+        Effect.succeed(ownedUnshared ? ownedUnshared(calendarId) : false),
     }) as unknown as MailProvider;
 
   const prep = (
@@ -112,11 +115,12 @@ describe("solo calendar safety invariants (H1, H2, H3, SF3, SF4)", () => {
       readonly preset?: "google" | "microsoft";
       readonly sendAs?: ReadonlyArray<string>;
       readonly instances?: Effect.Effect<MailSeriesInstances, KinGatewayError>;
+      readonly ownedUnshared?: (calendarId: string) => boolean;
     },
   ) =>
     prepareMail({
       fillRecipient: false,
-      provider: makeStub(event, calls, options?.instances, options?.preset),
+      provider: makeStub(event, calls, options?.instances, options?.preset, options?.ownedUnshared),
       http: {} as HttpClient.HttpClient,
       token: Effect.succeed("tok"),
       orgId: ORG,
@@ -450,6 +454,298 @@ describe("solo calendar safety invariants (H1, H2, H3, SF3, SF4)", () => {
           { preset: "microsoft" },
         );
         assert.strictEqual(msSingleDelete.solo, true);
+      }),
+  );
+
+  it.effect(
+    "E1: guest-less event on an owned, unshared second calendar runs solo; shared or unowned calendars ask",
+    () =>
+      Effect.gen(function* () {
+        const ownedId = "personal-focus@group.calendar.example";
+        const sharedId = "team-shared@group.calendar.example";
+        const ownedUnshared = (id: string) => id === ownedId;
+
+        const ownedCreate = yield* prep(
+          baseEvent,
+          [],
+          "calendar_save_event",
+          {
+            calendarId: ownedId,
+            title: "Focus block",
+            start: "2026-12-20T10:00:00Z",
+            end: "2026-12-20T11:00:00Z",
+          },
+          { ownedUnshared },
+        );
+        assert.strictEqual(ownedCreate.solo, true);
+
+        const ownedDelete = yield* prep(
+          baseEvent,
+          [],
+          "calendar_delete_event",
+          { calendarId: ownedId, eventId: "e1" },
+          { ownedUnshared },
+        );
+        assert.strictEqual(ownedDelete.solo, true);
+
+        // Even on an owned unshared calendar, adding a guest still asks.
+        const ownedWithGuest = yield* prep(
+          baseEvent,
+          [],
+          "calendar_save_event",
+          {
+            calendarId: ownedId,
+            title: "Sync",
+            start: "2026-12-20T10:00:00Z",
+            end: "2026-12-20T11:00:00Z",
+            invitees: ["guest@invented-co.example"],
+          },
+          { ownedUnshared },
+        );
+        assert.strictEqual(ownedWithGuest.solo, false);
+
+        // Shared calendar still asks for both create and delete.
+        const sharedCreate = yield* prep(
+          baseEvent,
+          [],
+          "calendar_save_event",
+          {
+            calendarId: sharedId,
+            title: "Team holiday",
+            start: "2026-12-20T10:00:00Z",
+            end: "2026-12-20T11:00:00Z",
+          },
+          { ownedUnshared },
+        );
+        assert.strictEqual(sharedCreate.solo, false);
+
+        const sharedDelete = yield* prep(
+          baseEvent,
+          [],
+          "calendar_delete_event",
+          { calendarId: sharedId, eventId: "e1" },
+          { ownedUnshared },
+        );
+        assert.strictEqual(sharedDelete.solo, false);
+
+        // Google adapter: checks calendarList.accessRole === "owner" and acl.items for self only.
+        const googleHttp = (
+          responses: Readonly<Record<string, { readonly status?: number; readonly body: unknown }>>,
+        ) =>
+          HttpClient.make((request) => {
+            const url = new URL(request.url);
+            const match = responses[url.pathname];
+            return Effect.succeed(
+              HttpClientResponse.fromWeb(
+                request,
+                new Response(JSON.stringify(match?.body ?? {}), {
+                  status: match?.status ?? 404,
+                  headers: { "content-type": "application/json" },
+                }),
+              ),
+            );
+          });
+        const mailbox = { account: ACCOUNT, addresses: [ACCOUNT] };
+        const enc = encodeURIComponent(ownedId);
+        assert.isTrue(
+          yield* googleMail.isOwnedUnsharedCalendar(
+            googleHttp({
+              [`/calendar/v3/users/me/calendarList/${enc}`]: {
+                status: 200,
+                body: { id: ownedId, accessRole: "owner" },
+              },
+              [`/calendar/v3/calendars/${enc}/acl`]: {
+                status: 200,
+                body: {
+                  items: [{ role: "owner", scope: { type: "user", value: ACCOUNT } }],
+                },
+              },
+            }),
+            "tok",
+            mailbox,
+            ownedId,
+          ),
+        );
+        // Google shared with another user -> false.
+        assert.isFalse(
+          yield* googleMail.isOwnedUnsharedCalendar(
+            googleHttp({
+              [`/calendar/v3/users/me/calendarList/${enc}`]: {
+                status: 200,
+                body: { id: ownedId, accessRole: "owner" },
+              },
+              [`/calendar/v3/calendars/${enc}/acl`]: {
+                status: 200,
+                body: {
+                  items: [
+                    { role: "owner", scope: { type: "user", value: ACCOUNT } },
+                    { role: "reader", scope: { type: "user", value: "mate@invented-co.example" } },
+                  ],
+                },
+              },
+            }),
+            "tok",
+            mailbox,
+            ownedId,
+          ),
+        );
+        // Google public calendar (scope.type === "default") -> false.
+        assert.isFalse(
+          yield* googleMail.isOwnedUnsharedCalendar(
+            googleHttp({
+              [`/calendar/v3/users/me/calendarList/${enc}`]: {
+                status: 200,
+                body: { id: ownedId, accessRole: "owner" },
+              },
+              [`/calendar/v3/calendars/${enc}/acl`]: {
+                status: 200,
+                body: {
+                  items: [
+                    { role: "owner", scope: { type: "user", value: ACCOUNT } },
+                    { role: "reader", scope: { type: "default" } },
+                  ],
+                },
+              },
+            }),
+            "tok",
+            mailbox,
+            ownedId,
+          ),
+        );
+        // Google writable but not owned -> false.
+        assert.isFalse(
+          yield* googleMail.isOwnedUnsharedCalendar(
+            googleHttp({
+              [`/calendar/v3/users/me/calendarList/${enc}`]: {
+                status: 200,
+                body: { id: ownedId, accessRole: "writer" },
+              },
+            }),
+            "tok",
+            mailbox,
+            ownedId,
+          ),
+        );
+
+        // Microsoft adapter: checks canShare === true, owner matches, and calendarPermissions has no active other entry.
+        const msCalId = "cal-second-1";
+        assert.isTrue(
+          yield* microsoftMail.isOwnedUnsharedCalendar(
+            googleHttp({
+              [`/v1.0/me/calendars/${msCalId}`]: {
+                status: 200,
+                body: {
+                  id: msCalId,
+                  isDefaultCalendar: false,
+                  canShare: true,
+                  owner: { address: ACCOUNT },
+                },
+              },
+              [`/v1.0/me/calendars/${msCalId}/calendarPermissions`]: {
+                status: 200,
+                body: {
+                  value: [
+                    {
+                      role: "none",
+                      isInsideOrganization: true,
+                      emailAddress: { name: "My Organization", address: null },
+                    },
+                  ],
+                },
+              },
+            }),
+            "tok",
+            mailbox,
+            msCalId,
+          ),
+        );
+        // Microsoft shared with org (freeBusyRead) -> false.
+        assert.isFalse(
+          yield* microsoftMail.isOwnedUnsharedCalendar(
+            googleHttp({
+              [`/v1.0/me/calendars/${msCalId}`]: {
+                status: 200,
+                body: {
+                  id: msCalId,
+                  isDefaultCalendar: false,
+                  canShare: true,
+                  owner: { address: ACCOUNT },
+                },
+              },
+              [`/v1.0/me/calendars/${msCalId}/calendarPermissions`]: {
+                status: 200,
+                body: {
+                  value: [
+                    {
+                      role: "freeBusyRead",
+                      isInsideOrganization: true,
+                      emailAddress: { name: "My Organization", address: null },
+                    },
+                  ],
+                },
+              },
+            }),
+            "tok",
+            mailbox,
+            msCalId,
+          ),
+        );
+        // Microsoft marked isShared: true or missing owner.address -> false.
+        assert.isFalse(
+          yield* microsoftMail.isOwnedUnsharedCalendar(
+            googleHttp({
+              [`/v1.0/me/calendars/${msCalId}`]: {
+                status: 200,
+                body: {
+                  id: msCalId,
+                  isDefaultCalendar: false,
+                  isShared: true,
+                  canShare: true,
+                  owner: { address: ACCOUNT },
+                },
+              },
+            }),
+            "tok",
+            mailbox,
+            msCalId,
+          ),
+        );
+        assert.isFalse(
+          yield* microsoftMail.isOwnedUnsharedCalendar(
+            googleHttp({
+              [`/v1.0/me/calendars/${msCalId}`]: {
+                status: 200,
+                body: {
+                  id: msCalId,
+                  isDefaultCalendar: false,
+                  canShare: true,
+                },
+              },
+            }),
+            "tok",
+            mailbox,
+            msCalId,
+          ),
+        );
+        // Microsoft not owned (canShare: false) -> false.
+        assert.isFalse(
+          yield* microsoftMail.isOwnedUnsharedCalendar(
+            googleHttp({
+              [`/v1.0/me/calendars/${msCalId}`]: {
+                status: 200,
+                body: {
+                  id: msCalId,
+                  isDefaultCalendar: false,
+                  canShare: false,
+                  owner: { address: "colleague@invented-co.example" },
+                },
+              },
+            }),
+            "tok",
+            mailbox,
+            msCalId,
+          ),
+        );
       }),
   );
 });

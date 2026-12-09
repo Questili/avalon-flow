@@ -58,6 +58,8 @@ export * from "./kinSpaceOutline.ts";
 export * from "./kinTasksKey.ts";
 
 export * from "./kinEmbed.ts";
+export * from "./kinOutsideMedia.ts";
+export * from "./kinOutsideMediaRpcs.ts";
 export { scanKinDocFences } from "./kinDocFences.ts";
 
 export * from "./kinReplay.ts";

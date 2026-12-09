@@ -37,14 +37,22 @@ type Opening = {
 export function KinSpacePage(props: KinWorkTarget & Opening & { readonly space: string }) {
   const m = useMessages();
   const target = { environmentId: props.environmentId, orgId: props.orgId };
-  const state = useKinSpace(target, props.space);
+  const open =
+    props.openPage !== null && props.openKey !== null
+      ? { page: props.openPage, key: props.openKey }
+      : undefined;
+  const state = useKinSpace(target, props.space, open);
   const send = useKinSpaceSend(target, props.space);
   const reload = () => {
     retryKinAccess(props.environmentId);
     appAtomRegistry.refresh(
       kinClient.spaceLive({
         environmentId: props.environmentId,
-        input: { orgId: props.orgId, space: props.space },
+        input: {
+          orgId: props.orgId,
+          space: props.space,
+          ...(open === undefined ? {} : { openPage: open.page, openKey: open.key }),
+        },
       }),
     );
   };

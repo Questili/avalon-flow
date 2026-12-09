@@ -1538,3 +1538,60 @@ it("kin_chat_post description does not advertise unenforced notice or wake-up ca
   assert.notMatch(description, /at most 10 per chat per hour/i);
   assert.notMatch(description, /at most 8 messages per chat/i);
 });
+
+it.effect(
+  "an agent's chat read cuts a long body with a pointer, and reads that message whole",
+  () =>
+    Effect.gen(function* () {
+      const { chat } = yield* seed();
+      const long = `${"word ".repeat(5_000)}LAST`;
+      const posted = yield* call("kin_chat_post", {
+        chatId: chat.chatId,
+        body: long,
+        intent: "evidence",
+        clientMessageId: "long-body",
+      });
+      assert.isFalse(posted.isError);
+      const textOf = (result: McpSchema.CallToolResult) =>
+        result.content.find((item) => item.type === "text")?.text ?? "";
+      const { messageId } = JSON.parse(textOf(posted)) as { messageId: string };
+      assert.notInclude(textOf(posted), "LAST");
+      const listed = yield* call("kin_chat_read", { chatId: chat.chatId });
+      const page = JSON.parse(textOf(listed)) as ReadonlyArray<{ messageId: string; body: string }>;
+      const shown = page.find((message) => message.messageId === messageId)!;
+      assert.notInclude(shown.body, "LAST");
+      assert.isAtMost(shown.body.length, 16_200);
+      assert.include(
+        shown.body,
+        `continues: 9005 more characters. Read message ${messageId} whole`,
+      );
+      assert.isTrue(page.some((message) => message.body === "Owner question"));
+      const whole = yield* call("kin_chat_read", { chatId: chat.chatId, messageId });
+      assert.deepStrictEqual(
+        (JSON.parse(textOf(whole)) as ReadonlyArray<{ body: string }>).map(
+          (message) => message.body,
+        ),
+        [long],
+      );
+      // Named under another chat, it is not read from there.
+      assert.notInclude(
+        textOf(yield* call("kin_chat_read", { chatId: "room", messageId })),
+        "LAST",
+      );
+      // Once it is no longer readable, its id reads nothing, never the next message.
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE kin_messages SET status = 'dismissed', author_member_id = (SELECT member_id
+        FROM kin_chat_members WHERE chat_id = ${chat.chatId} AND principal_kind = 'person' LIMIT 1)
+        WHERE message_id = ${messageId}`;
+      yield* call("kin_chat_post", {
+        chatId: chat.chatId,
+        body: "A later line",
+        intent: "evidence",
+        clientMessageId: "later-line",
+      });
+      assert.deepStrictEqual(
+        JSON.parse(textOf(yield* call("kin_chat_read", { chatId: chat.chatId, messageId }))),
+        [],
+      );
+    }).pipe(Effect.provide(layerWith({ KIN_ENABLED: true }))),
+);

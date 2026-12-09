@@ -2,7 +2,8 @@ import { kinSentences } from "@t3tools/client-runtime/kin/kinScreenState";
 import { KIN_DEVICE_COPY } from "@t3tools/client-runtime/kin/kinDevice";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinBodyMarkdown } from "@t3tools/client-runtime/kin/kinChatFeed";
-import { msg, useMessages } from "gt-react";
+import { kinMessageOutsideMedia } from "@t3tools/client-runtime/kin/kinOutsideMedia";
+import { msg, useGT, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
   KIN_BILLS,
@@ -70,6 +71,7 @@ import {
   type KinSendEditDraft,
   type KinSendEditAck,
   type KinSendEditing,
+  kinChoiceDetailLong,
 } from "@t3tools/client-runtime/kin/kinChoicePresentation";
 import {
   kinHasAskBlocks,
@@ -1112,9 +1114,9 @@ function KinChoiceCard(props: {
           }
         />
       ) : choice.draft !== null ? (
-        <KinChoiceDraft draft={choice.draft} environmentId={environmentId} orgId={choice.orgId} />
+        <KinChoiceDraft draft={choice.draft} environmentId={environmentId} choice={choice} />
       ) : choice.detail === null ? null : (
-        <p className="whitespace-pre-line text-xs text-muted-foreground">{choice.detail}</p>
+        <KinChoiceDetail text={choice.detail} fold={answered !== null || phase !== "open"} />
       )}
       {choice.image === null ? null : (
         <KinChoiceImage environmentId={environmentId} image={choice.image} />
@@ -1321,6 +1323,37 @@ function KinAskEndedQuestion(props: { readonly text: string }) {
     >
       {props.text}
     </button>
+  );
+}
+
+/**
+ * A card's detail. A card still waiting for an answer shows all of it, so nothing a person must read
+ * before Confirm sits behind Show more; a settled long one shows its opening.
+ */
+function KinChoiceDetail(props: { readonly text: string; readonly fold: boolean }) {
+  const gt = useGT();
+  const [whole, setWhole] = useState(false);
+  if (!props.fold || !kinChoiceDetailLong(props.text))
+    return <p className="whitespace-pre-line text-xs text-muted-foreground">{props.text}</p>;
+  return (
+    <div className="flex min-w-0 flex-col items-start gap-1">
+      <p
+        className={cn(
+          "whitespace-pre-line text-xs text-muted-foreground",
+          whole ? null : "line-clamp-6",
+        )}
+      >
+        {props.text}
+      </p>
+      <button
+        type="button"
+        aria-expanded={whole}
+        className="cursor-pointer text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+        onClick={() => setWhole((current) => !current)}
+      >
+        {whole ? gt`Show less` : gt`Show more`}
+      </button>
+    </div>
   );
 }
 
@@ -1552,6 +1585,9 @@ function KinSendCallHead(props: { readonly call: KinSendCallView }) {
   const { call } = props;
   return (
     <div className="flex min-w-0 flex-col gap-1 text-xs">
+      {call.askedBy === null ? null : (
+        <p className="min-w-0 wrap-break-word text-muted-foreground">{call.askedBy}</p>
+      )}
       <p className="min-w-0 wrap-anywhere text-muted-foreground">
         {call.service} ·{" "}
         <code className="rounded-sm bg-muted px-1 py-0.5 font-mono text-foreground">
@@ -1877,7 +1913,7 @@ function KinChoiceOpenLink(props: {
 function KinChoiceDraft(props: {
   readonly draft: KinChoiceDraftView;
   readonly environmentId: EnvironmentId;
-  readonly orgId: string;
+  readonly choice: KinChoiceCardView;
 }) {
   const { draft } = props;
   const [open, setOpen] = useState(false);
@@ -1893,6 +1929,7 @@ function KinChoiceDraft(props: {
           text={kinBodyMarkdown(draft.folds && !open ? draft.preview : draft.markdown)}
           cwd={undefined}
           environmentId={props.environmentId}
+          outsideMedia={kinMessageOutsideMedia(props.choice)}
         />
         {draft.folds ? (
           <Button size="xs" variant="ghost" onClick={() => setOpen(!open)}>
@@ -1909,7 +1946,7 @@ function KinChoiceDraft(props: {
             render={
               <Link
                 to="/kin/$environmentId/$orgId/files"
-                params={{ environmentId: props.environmentId, orgId: props.orgId }}
+                params={{ environmentId: props.environmentId, orgId: props.choice.orgId }}
                 search={{ doc: draft.open.key, v: draft.open.version }}
               />
             }
