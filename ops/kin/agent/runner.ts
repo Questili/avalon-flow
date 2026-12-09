@@ -1,0 +1,1531 @@
+// @effect-diagnostics nodeBuiltinImport:off -- standalone runner outside Effect runtime.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodeNet from "node:net";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
+
+import {
+  NetworkConfigSchema,
+  SandboxManager,
+  type SandboxRuntimeConfig,
+} from "@anthropic-ai/sandbox-runtime";
+
+import {
+  DENIED_RESOLVED_ADDRESSES,
+  decide,
+  hostNamesForMachine,
+  validateTrustedDomain,
+} from "./internetRule.ts";
+import {
+  DEFAULT_AGENT_ROOT,
+  FrameReader,
+  SAFE_ENV_KEY_PATTERN,
+  SAFE_ID_PATTERN,
+  encodeFrame,
+  type RunRequest,
+  type RunnerFrame,
+} from "./protocol.ts";
+import { isAgentProviderId, providerHosts } from "./providers.ts";
+
+const AGENT_DIR = NodePath.dirname(NodeURL.fileURLToPath(import.meta.url));
+const INSIDE_SH = NodePath.join(AGENT_DIR, "inside.sh");
+const SELFTEST_SH = NodePath.join(AGENT_DIR, "selftest.sh");
+const SRT_PACKAGE_NAME = "@anthropic-ai/sandbox-runtime";
+const JAVA_AGENT_JAR = NodePath.join(
+  AGENT_DIR,
+  "node_modules",
+  SRT_PACKAGE_NAME,
+  "vendor",
+  "java-proxy-agent",
+  "srt-proxy-agent.jar",
+);
+
+const PROXY_ENV_KEYS = [
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "http_proxy",
+  "https_proxy",
+  "ALL_PROXY",
+  "all_proxy",
+  "NO_PROXY",
+  "no_proxy",
+] as const;
+
+// Stripped from request env before writing the inner child env file; runner/srt own these.
+const RESERVED_CHILD_ENV_KEYS = new Set<string>([
+  ...PROXY_ENV_KEYS,
+  "HOME",
+  "TMPDIR",
+  "PATH",
+  "LANG",
+  "DISABLE_AUTOUPDATER",
+  "NODE_USE_ENV_PROXY",
+  "SANDBOX_RUNTIME",
+  "GIT_SSH_COMMAND",
+  "JAVA_TOOL_OPTIONS",
+  "CLAUDE_CODE_TMPDIR",
+  "CLAUDE_TMPDIR",
+  "KIN_MCP_PORT",
+  "KIN_MCP_SOCK",
+  "KIN_CHILD_ENV_FILE",
+  "KIN_CLEAR_NO_PROXY",
+  "KIN_AGENT_ROOT",
+  "KIN_HOST_HOME",
+  // Loader / shell-startup variables (critique #2).
+  "LD_PRELOAD",
+  "LD_LIBRARY_PATH",
+  "LD_AUDIT",
+  "LD_DYNAMIC_WEAK",
+  "LD_ORIGIN_PATH",
+  "LD_DEBUG",
+  "DYLD_INSERT_LIBRARIES",
+  "DYLD_LIBRARY_PATH",
+  "DYLD_FRAMEWORK_PATH",
+  "BASH_ENV",
+  "ENV",
+  "CDPATH",
+  "SHELLOPTS",
+  "BASHOPTS",
+  "PS4",
+  "PROMPT_COMMAND",
+  "IFS",
+  "GLOBIGNORE",
+  "PERL5OPT",
+  "PYTHONSTARTUP",
+]);
+
+function currentPlatform(): NodeJS.Platform {
+  // oxlint-disable-next-line t3code/no-global-process-runtime -- standalone runner outside Effect runtime
+  return process.platform;
+}
+
+function shellQuote(value: string): string {
+  return `'${value.replaceAll("'", `'\\''`)}'`;
+}
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const signal = AbortSignal.timeout(ms);
+    signal.addEventListener("abort", () => resolve(), { once: true });
+  });
+}
+
+export function assertCleanRunnerEnv(env: NodeJS.ProcessEnv): void {
+  for (const key of PROXY_ENV_KEYS) {
+    const value = env[key];
+    if (value !== undefined && value.length > 0) {
+      throw new Error(
+        `Refusing to start: runner environment has ${key} set (parent proxy would bypass resolved-address guard).`,
+      );
+    }
+  }
+}
+
+export function readPinnedSrtVersion(agentDir = AGENT_DIR): {
+  readonly pinned: string;
+  readonly installed: string;
+} {
+  const manifest = JSON.parse(
+    NodeFS.readFileSync(NodePath.join(agentDir, "package.json"), "utf8"),
+  ) as { dependencies?: Record<string, string> };
+  const pinned = manifest.dependencies?.[SRT_PACKAGE_NAME];
+  if (typeof pinned !== "string" || !/^\d+\.\d+\.\d+$/.test(pinned)) {
+    throw new Error(`Invalid or missing exact pin for ${SRT_PACKAGE_NAME} in package.json`);
+  }
+  const installedPkgPath = NodePath.join(
+    agentDir,
+    "node_modules",
+    SRT_PACKAGE_NAME,
+    "package.json",
+  );
+  if (!NodeFS.existsSync(installedPkgPath)) {
+    throw new Error(`Missing installed ${SRT_PACKAGE_NAME} at ${installedPkgPath}`);
+  }
+  const installedPkg = JSON.parse(NodeFS.readFileSync(installedPkgPath, "utf8")) as {
+    version?: string;
+  };
+  const installed = installedPkg.version ?? "";
+  if (installed !== pinned) {
+    throw new Error(
+      `${SRT_PACKAGE_NAME} version mismatch: installed ${installed}, expected pinned ${pinned}`,
+    );
+  }
+  return { pinned, installed };
+}
+
+export function probeBwrapDisableUserns(bwrapBin = "/usr/bin/bwrap"): {
+  readonly ok: boolean;
+  readonly version: string;
+  readonly detail?: string;
+} {
+  const ver = NodeChildProcess.spawnSync(bwrapBin, ["--version"], {
+    encoding: "utf8",
+    timeout: 5000,
+  });
+  const version = (ver.stdout || ver.stderr || "").trim() || "unknown";
+  if (ver.status !== 0) {
+    return { ok: false, version, detail: `bwrap --version failed (${ver.status})` };
+  }
+  const trueBin = NodeFS.existsSync("/usr/bin/true") ? "/usr/bin/true" : "/bin/true";
+  const probe = NodeChildProcess.spawnSync(
+    bwrapBin,
+    ["--unshare-user", "--disable-userns", "--ro-bind", "/", "/", trueBin],
+    { encoding: "utf8", timeout: 5000 },
+  );
+  if (probe.status !== 0) {
+    return {
+      ok: false,
+      version,
+      detail: (probe.stderr || probe.stdout || `exit ${probe.status}`).trim(),
+    };
+  }
+  return { ok: true, version };
+}
+
+function checkTrustedEntryWithSrt(candidate: string): boolean {
+  return NetworkConfigSchema.safeParse({
+    allowedDomains: [candidate],
+    deniedDomains: [],
+  }).success;
+}
+
+export function isAllowedExecutable(
+  executable: string,
+  allowedRoots: ReadonlyArray<string>,
+): boolean {
+  if (!NodePath.isAbsolute(executable) || executable.includes("\0")) return false;
+  const normalized = NodePath.posix.normalize(executable);
+  if (normalized !== executable) return false;
+  for (const root of allowedRoots) {
+    const cleanRoot = root.endsWith("/") ? root : `${root}/`;
+    if (executable.startsWith(cleanRoot)) return true;
+  }
+  return false;
+}
+
+export function resolveBwrapBin(localMode: boolean): string {
+  if (!localMode) {
+    const privateBwrap = NodePath.join(AGENT_DIR, "bwrap");
+    if (NodeFS.existsSync(privateBwrap)) return privateBwrap;
+  }
+  return NodeFS.existsSync("/usr/bin/bwrap") ? "/usr/bin/bwrap" : "bwrap";
+}
+
+export function defaultAllowedExecutableRoots(
+  hostHome: string,
+  localMode: boolean,
+  agentRoot = DEFAULT_AGENT_ROOT,
+): ReadonlyArray<string> {
+  const roots = ["/usr/bin", "/bin", "/usr/local/bin", AGENT_DIR];
+  if (localMode) {
+    roots.push(
+      NodePath.dirname(process.execPath),
+      NodePath.join(hostHome, ".local", "share", "mise", "installs"),
+      NodePath.join(hostHome, ".local", "share", "claude"),
+      NodePath.join(hostHome, ".t3", "kin-tools"),
+    );
+    // macOS Homebrew / system paths when running locally
+    if (currentPlatform() === "darwin") {
+      roots.push("/opt/homebrew/bin");
+    }
+  } else {
+    const toolsRoot = NodePath.join(agentRoot, "tools");
+    roots.push(
+      NodePath.join(toolsRoot, "mise", "installs"),
+      NodePath.join(toolsRoot, "claude"),
+      NodePath.join(toolsRoot, "kin-tools"),
+    );
+  }
+  return [...new Set(roots)];
+}
+
+export function buildChildToolchainPath(
+  hostHome: string,
+  localMode: boolean,
+  agentRoot = DEFAULT_AGENT_ROOT,
+): string {
+  const parts: string[] = [];
+  if (localMode) {
+    parts.push(NodePath.dirname(process.execPath));
+  }
+  const miseNodeRoot = localMode
+    ? NodePath.join(hostHome, ".local", "share", "mise", "installs", "node")
+    : NodePath.join(agentRoot, "tools", "mise", "installs", "node");
+  if (NodeFS.existsSync(miseNodeRoot)) {
+    try {
+      for (const entry of NodeFS.readdirSync(miseNodeRoot)) {
+        const binDir = NodePath.join(miseNodeRoot, entry, "bin");
+        if (NodeFS.existsSync(binDir)) parts.push(binDir);
+      }
+    } catch {
+      // Ignore unreadable mise directory.
+    }
+  }
+  const claudeRoot = localMode
+    ? NodePath.join(hostHome, ".local", "share", "claude")
+    : NodePath.join(agentRoot, "tools", "claude");
+  if (NodeFS.existsSync(claudeRoot)) parts.push(claudeRoot);
+  const claudeVersions = NodePath.join(claudeRoot, "versions");
+  if (NodeFS.existsSync(claudeVersions)) parts.push(claudeVersions);
+  const kinTools = localMode
+    ? NodePath.join(hostHome, ".t3", "kin-tools")
+    : NodePath.join(agentRoot, "tools", "kin-tools");
+  if (NodeFS.existsSync(kinTools)) parts.push(kinTools);
+  if (localMode && currentPlatform() === "darwin" && NodeFS.existsSync("/opt/homebrew/bin")) {
+    parts.push("/opt/homebrew/bin");
+  }
+  parts.push("/usr/local/bin", "/usr/bin", "/bin");
+  return [...new Set(parts)].join(":");
+}
+
+/** Verify no symlink exists on any path component from `baseDir` down to `targetPath`. */
+export function assertNoSymlinkComponents(baseDir: string, targetPath: string): void {
+  const resolvedBase = NodePath.resolve(baseDir);
+  const resolvedTarget = NodePath.resolve(targetPath);
+  const baseStat = NodeFS.lstatSync(resolvedBase);
+  if (baseStat.isSymbolicLink() || !baseStat.isDirectory()) {
+    throw new Error(`Base directory is not a real directory: ${resolvedBase}`);
+  }
+  const relative = NodePath.relative(resolvedBase, resolvedTarget);
+  if (relative.startsWith("..") || NodePath.isAbsolute(relative)) {
+    throw new Error(`Path ${resolvedTarget} escapes base ${resolvedBase}`);
+  }
+  if (relative === "") return;
+  let current = resolvedBase;
+  for (const part of relative.split(NodePath.sep)) {
+    if (!part) continue;
+    current = NodePath.join(current, part);
+    const stat = NodeFS.lstatSync(current);
+    if (stat.isSymbolicLink() || !stat.isDirectory()) {
+      throw new Error(`Path component is not a real directory: ${current}`);
+    }
+  }
+}
+
+export interface PinnedDirHandle {
+  readonly fd: number;
+  readonly path: string;
+  readonly dev: number;
+  readonly ino: number;
+  readonly uid: number;
+}
+
+/**
+ * Open `<parentDir>/<entryName>` once with `O_DIRECTORY | O_NOFOLLOW` so the kernel
+ * refuses symlinks atomically, then verify owner and dev/ino on the open handle.
+ * Returns `undefined` only when `allowMissing` is true and the entry does not exist.
+ */
+export function openPinnedDir(
+  parentDir: string,
+  entryName: string,
+  options: {
+    readonly allowMissing?: boolean | undefined;
+    readonly requireParentOwner?: boolean | undefined;
+  } = {},
+): PinnedDirHandle | undefined {
+  const realParent = NodeFS.realpathSync(parentDir);
+  const parentStat = NodeFS.lstatSync(realParent);
+  if (parentStat.isSymbolicLink() || !parentStat.isDirectory()) {
+    throw new Error(`Parent directory is not a real directory: ${realParent}`);
+  }
+  const candidate = NodePath.join(realParent, entryName);
+  const openFlags =
+    NodeFS.constants.O_RDONLY | NodeFS.constants.O_DIRECTORY | NodeFS.constants.O_NOFOLLOW;
+  let fd: number;
+  try {
+    fd = NodeFS.openSync(candidate, openFlags);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (options.allowMissing && code === "ENOENT") {
+      return undefined;
+    }
+    if (code === "ELOOP" || code === "ENOTDIR") {
+      throw new Error(`Path component is not a real directory: ${candidate}`, { cause: err });
+    }
+    throw err;
+  }
+  try {
+    const handleStat = NodeFS.fstatSync(fd);
+    if (!handleStat.isDirectory()) {
+      throw new Error(`Opened handle is not a directory: ${candidate}`);
+    }
+    if (options.requireParentOwner !== false && handleStat.uid !== parentStat.uid) {
+      throw new Error(`Opened directory ${candidate} owner does not match ${realParent}`);
+    }
+    // Verify the directory entry at candidate still matches the opened inode (no swap during open).
+    const pathStat = NodeFS.lstatSync(candidate);
+    if (
+      pathStat.isSymbolicLink() ||
+      !pathStat.isDirectory() ||
+      pathStat.dev !== handleStat.dev ||
+      pathStat.ino !== handleStat.ino
+    ) {
+      throw new Error(`Directory changed while opening: ${candidate}`);
+    }
+    return {
+      fd,
+      path: candidate,
+      dev: handleStat.dev,
+      ino: handleStat.ino,
+      uid: handleStat.uid,
+    };
+  } catch (err) {
+    try {
+      NodeFS.closeSync(fd);
+    } catch {
+      // Ignore close error on failure path.
+    }
+    throw err;
+  }
+}
+
+/**
+ * Snapshot an open `O_DIRECTORY | O_NOFOLLOW` fd via `/proc/self/fd/<dirFd>/<entry>` into an
+ * agent-private dir (bwrap 0.9.0 calls `realpath()` on `--ro-bind` sources, re-opening the race).
+ */
+export function stagePinnedDir(dirFd: number, destDir: string): void {
+  NodeFS.mkdirSync(destDir, { recursive: true, mode: 0o700 });
+  const entries = NodeFS.readdirSync(`/proc/self/fd/${dirFd}`);
+  for (const name of entries) {
+    if (name === "." || name === "..") continue;
+    const entryPath = `/proc/self/fd/${dirFd}/${name}`;
+    let entryFd: number;
+    try {
+      entryFd = NodeFS.openSync(entryPath, NodeFS.constants.O_RDONLY | NodeFS.constants.O_NOFOLLOW);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === "ELOOP" || code === "ENOENT") {
+        // Never follow symlinks inside in/<thread>; skip vanished entries.
+        continue;
+      }
+      throw err;
+    }
+    try {
+      const st = NodeFS.fstatSync(entryFd);
+      const target = NodePath.join(destDir, name);
+      if (st.isDirectory()) {
+        stagePinnedDir(entryFd, target);
+      } else if (st.isFile()) {
+        const outFd = NodeFS.openSync(
+          target,
+          NodeFS.constants.O_WRONLY | NodeFS.constants.O_CREAT | NodeFS.constants.O_TRUNC,
+          0o600,
+        );
+        try {
+          const buf = Buffer.allocUnsafe(64 * 1024);
+          let bytesRead = 0;
+          do {
+            bytesRead = NodeFS.readSync(entryFd, buf, 0, buf.length, null);
+            if (bytesRead > 0) {
+              NodeFS.writeSync(outFd, buf, 0, bytesRead);
+            }
+          } while (bytesRead > 0);
+        } finally {
+          NodeFS.closeSync(outFd);
+        }
+      }
+    } finally {
+      NodeFS.closeSync(entryFd);
+    }
+  }
+}
+
+/**
+ * Rewrite `--bind <path> <path>` / `--ro-bind <path> <path>` in the bwrap argument
+ * prefix (before ` -- `) to bind from a verified source path (or `/proc/self/fd/<n>`)
+ * so bwrap never re-resolves a caller-writable path.
+ */
+export function pinBwrapMountsToFds(
+  wrapped: string,
+  bindings: ReadonlyArray<{
+    readonly flag: "--bind" | "--ro-bind";
+    readonly hostPath: string;
+    readonly sourcePath: string;
+  }>,
+): string {
+  const sep = " -- ";
+  const sepIdx = wrapped.indexOf(sep);
+  if (sepIdx === -1) {
+    throw new Error("Wrapped bwrap command is missing ' -- ' separator");
+  }
+  let head = wrapped.slice(0, sepIdx);
+  const tail = wrapped.slice(sepIdx);
+
+  for (const { flag, hostPath, sourcePath } of bindings) {
+    const candidates = [hostPath, shellQuote(hostPath)];
+    let matched = false;
+    for (const token of candidates) {
+      const needle = `${flag} ${token} ${token}`;
+      if (head.includes(needle)) {
+        head = head.replaceAll(needle, `${flag} ${shellQuote(sourcePath)} ${token}`);
+        matched = true;
+      }
+    }
+    if (!matched) {
+      // Mounts omitted from srt's allowRead (such as in/<thread>) are injected directly
+      // right before `--` so srt never re-resolves the path on disk.
+      head = `${head} ${flag} ${shellQuote(sourcePath)} ${shellQuote(hostPath)}`;
+    }
+  }
+  return `${head}${tail}`;
+}
+
+/**
+ * Resolve `in/<thread>` safely: reject symlinks, verify the resolved path is
+ * directly inside `realpath(inRoot)` with matching owner, and return `undefined`
+ * when the thread has no input folder.
+ */
+export function resolveInThreadDir(inRoot: string, thread: string): string | undefined {
+  const handle = openPinnedDir(inRoot, thread, { allowMissing: true });
+  if (handle === undefined) return undefined;
+  try {
+    return handle.path;
+  } finally {
+    NodeFS.closeSync(handle.fd);
+  }
+}
+
+export function validateRunRequest(
+  raw: unknown,
+  options: {
+    readonly agentRoot: string;
+    readonly allowedExecutableRoots: ReadonlyArray<string>;
+  },
+): RunRequest {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw new Error("Request must be a JSON object");
+  }
+  const obj = raw as Record<string, unknown>;
+  if (obj.type !== "request") throw new Error("Request type must be 'request'");
+  const kind = obj.kind;
+  if (kind !== "run" && kind !== "selftest") {
+    throw new Error("Request kind must be 'run' or 'selftest'");
+  }
+  const thread = obj.thread;
+  const run = obj.run;
+  if (typeof thread !== "string" || !SAFE_ID_PATTERN.test(thread)) {
+    throw new Error("Invalid thread id");
+  }
+  if (typeof run !== "string" || !SAFE_ID_PATTERN.test(run)) {
+    throw new Error("Invalid run id");
+  }
+  if (!isAgentProviderId(obj.provider)) {
+    throw new Error(`Unknown provider: ${String(obj.provider)}`);
+  }
+
+  const internetRaw = obj.internet;
+  if (typeof internetRaw !== "object" || internetRaw === null || Array.isArray(internetRaw)) {
+    throw new Error("Invalid internet policy");
+  }
+  const internetObj = internetRaw as Record<string, unknown>;
+  const mode = internetObj.mode;
+  if (mode !== "full" && mode !== "trusted" && mode !== "none") {
+    throw new Error(`Invalid internet mode: ${String(mode)}`);
+  }
+  if (!Array.isArray(internetObj.trusted)) {
+    throw new Error("internet.trusted must be an array");
+  }
+  const trusted: string[] = [];
+  for (const entry of internetObj.trusted) {
+    if (typeof entry !== "string") throw new Error("internet.trusted entries must be strings");
+    const check = validateTrustedDomain(entry, checkTrustedEntryWithSrt);
+    if (!check.ok) {
+      throw new Error(`Invalid trusted domain '${entry}': ${check.reason}`);
+    }
+    trusted.push(entry);
+  }
+
+  const envRaw = obj.env;
+  const env: Record<string, string> = {};
+  if (envRaw !== undefined) {
+    if (typeof envRaw !== "object" || envRaw === null || Array.isArray(envRaw)) {
+      throw new Error("env must be a string map");
+    }
+    for (const [k, v] of Object.entries(envRaw as Record<string, unknown>)) {
+      if (!SAFE_ENV_KEY_PATTERN.test(k)) throw new Error(`Invalid env key: ${k}`);
+      if (typeof v !== "string" || v.includes("\0")) {
+        throw new Error(`Invalid env value for ${k}`);
+      }
+      env[k] = v;
+    }
+  }
+
+  let argv: string[] = [];
+  if (kind === "run") {
+    if (!Array.isArray(obj.argv) || obj.argv.length === 0) {
+      throw new Error("argv must be a non-empty array");
+    }
+    for (const item of obj.argv) {
+      if (typeof item !== "string" || item.includes("\0")) {
+        throw new Error("argv entries must be strings without NUL");
+      }
+      argv.push(item);
+    }
+    if (!isAllowedExecutable(argv[0]!, options.allowedExecutableRoots)) {
+      throw new Error(`Executable not allowed: ${argv[0]}`);
+    }
+  } else {
+    argv = [SELFTEST_SH];
+  }
+
+  const cwd = obj.cwd;
+  if (typeof cwd !== "string" || !NodePath.isAbsolute(cwd) || cwd.includes("\0")) {
+    throw new Error("cwd must be an absolute path");
+  }
+  const workRoot = NodePath.join(options.agentRoot, "work");
+  const normalizedCwd = NodePath.resolve(cwd);
+  const threadWork = NodePath.join(workRoot, thread);
+  const underThread =
+    normalizedCwd === threadWork || normalizedCwd.startsWith(`${threadWork}${NodePath.sep}`);
+  if (!underThread) {
+    throw new Error(`cwd ${normalizedCwd} must sit under ${threadWork}`);
+  }
+
+  let selftest: RunRequest["selftest"];
+  if (kind === "selftest" && obj.selftest !== undefined) {
+    if (typeof obj.selftest !== "object" || obj.selftest === null || Array.isArray(obj.selftest)) {
+      throw new Error("selftest options must be an object");
+    }
+    const st = obj.selftest as Record<string, unknown>;
+    if (
+      typeof st.forbiddenPort !== "number" ||
+      !Number.isInteger(st.forbiddenPort) ||
+      st.forbiddenPort < 1 ||
+      st.forbiddenPort > 65535
+    ) {
+      throw new Error("selftest.forbiddenPort must be a valid TCP port");
+    }
+    selftest = {
+      forbiddenPort: st.forbiddenPort,
+      hostIp: typeof st.hostIp === "string" ? st.hostIp : undefined,
+      hostCanaryPath: typeof st.hostCanaryPath === "string" ? st.hostCanaryPath : undefined,
+      onlineCheckUrl: typeof st.onlineCheckUrl === "string" ? st.onlineCheckUrl : undefined,
+      skipOnline: st.skipOnline === true,
+    };
+  }
+
+  return {
+    type: "request",
+    kind,
+    thread,
+    run,
+    argv,
+    cwd: normalizedCwd,
+    env,
+    internet: { mode, trusted },
+    provider: obj.provider,
+    selftest,
+  };
+}
+
+export interface BuildSandboxConfigInput {
+  readonly platform: NodeJS.Platform;
+  readonly localMode: boolean;
+  readonly agentRoot: string;
+  readonly hostHome: string;
+  readonly workDir: string;
+  readonly homeDir: string;
+  readonly inThreadDir: string | undefined;
+  readonly mcpPort: number;
+  readonly internet: RunRequest["internet"];
+  readonly provider: RunRequest["provider"];
+  readonly runTmpDir?: string | undefined;
+  readonly bwrapPath?: string | undefined;
+  readonly extraAllowRead?: ReadonlyArray<string>;
+}
+
+/**
+ * If a denyRead root is an ancestor of `runTmpDir`, denying the root directly mounts a tmpfs
+ * over `srt`'s earlier `--bind <httpSocketPath>` (critique M2). Split the deny into every
+ * sibling entry along the path down to `runTmpDir` so all other files remain hidden while
+ * `runTmpDir` stays visible (and read-only via `--ro-bind / /`).
+ */
+function expandDenyAvoidingRunnerTmp(denyDir: string, runTmpDir: string | undefined): string[] {
+  if (!runTmpDir) return [denyDir];
+  const normDeny = NodePath.resolve(denyDir);
+  const normTmp = NodePath.resolve(runTmpDir);
+  if (normTmp === normDeny) return [];
+  if (!normTmp.startsWith(`${normDeny}${NodePath.sep}`)) return [denyDir];
+
+  const result: string[] = [];
+  let cursor = normDeny;
+  const relParts = NodePath.relative(normDeny, normTmp).split(NodePath.sep).filter(Boolean);
+  for (const keep of relParts) {
+    try {
+      for (const entry of NodeFS.readdirSync(cursor)) {
+        if (entry === keep) continue;
+        result.push(NodePath.join(cursor, entry));
+      }
+    } catch {
+      // Directory unreadable; skip expansion at this level.
+    }
+    cursor = NodePath.join(cursor, keep);
+  }
+  return result;
+}
+
+export function buildSandboxConfig(input: BuildSandboxConfigInput): SandboxRuntimeConfig {
+  const isLinux = input.platform === "linux";
+  const workRoot = NodePath.join(input.agentRoot, "work");
+  const homesRoot = NodePath.join(input.agentRoot, "homes");
+  const inRoot = NodePath.join(input.agentRoot, "in");
+
+  // Never put runner's TMPDIR (/tmp/kin-runner) in denyRead (critique M2): srt mounts
+  // its bridge sockets before fsArgs, so denying it hides the sockets behind a tmpfs.
+  const rawDenyRead: string[] = [workRoot, homesRoot, inRoot, "/etc/kin-agent"];
+  if (input.localMode && isLinux) {
+    rawDenyRead.push("/home", "/root", "/run");
+    if (
+      input.hostHome &&
+      !input.hostHome.startsWith("/home/") &&
+      !input.hostHome.startsWith("/root/") &&
+      input.hostHome !== "/home" &&
+      input.hostHome !== "/root"
+    ) {
+      rawDenyRead.push(input.hostHome);
+    }
+  } else if (input.localMode && input.platform === "darwin" && input.hostHome) {
+    rawDenyRead.push(NodePath.join(input.hostHome, ".t3"));
+    rawDenyRead.push(NodePath.join(input.hostHome, ".ssh"));
+    rawDenyRead.push(NodePath.join(input.hostHome, ".config", "kin"));
+  }
+
+  const denyRead: string[] = [];
+  for (const entry of rawDenyRead) {
+    for (const expanded of expandDenyAvoidingRunnerTmp(entry, input.runTmpDir)) {
+      denyRead.push(expanded);
+    }
+  }
+
+  const allowRead: string[] = [input.workDir, input.homeDir];
+  if (input.inThreadDir !== undefined) {
+    allowRead.push(input.inThreadDir);
+  }
+  if (input.localMode && isLinux) {
+    allowRead.push(AGENT_DIR);
+    allowRead.push(NodePath.dirname(process.execPath));
+    for (const rel of [
+      NodePath.join(".local", "share", "mise", "installs"),
+      NodePath.join(".local", "share", "claude"),
+      NodePath.join(".t3", "kin-tools"),
+      NodePath.join(".local", "share", "fonts"),
+    ]) {
+      const candidate = NodePath.join(input.hostHome, rel);
+      if (NodeFS.existsSync(candidate)) allowRead.push(candidate);
+    }
+    // Keep DNS resolution working when /run is hidden in --local mode.
+    for (const resolveFile of [
+      "/run/systemd/resolve/stub-resolv.conf",
+      "/run/systemd/resolve/resolv.conf",
+    ]) {
+      if (NodeFS.existsSync(resolveFile)) allowRead.push(resolveFile);
+    }
+  }
+  if (input.extraAllowRead) {
+    for (const p of input.extraAllowRead) allowRead.push(p);
+  }
+
+  const baseAllowed =
+    input.internet.mode === "full"
+      ? []
+      : input.internet.mode === "trusted"
+        ? [...providerHosts(input.provider), ...input.internet.trusted]
+        : [...providerHosts(input.provider)];
+
+  // On Linux, MCP goes through the direct Unix-socket bridge (critique #1), so
+  // 127.0.0.1:<port> is NOT added to allowedDomains. macOS has no private loopback (B2.4).
+  const allowedDomains =
+    !isLinux && input.mcpPort > 0
+      ? [`127.0.0.1:${input.mcpPort}`, ...baseAllowed]
+      : [...baseAllowed];
+
+  return {
+    network: {
+      allowedDomains: [...new Set(allowedDomains)],
+      deniedDomains: [],
+      strictAllowlist: input.internet.mode !== "full",
+      allowAllUnixSockets: isLinux,
+      allowLocalBinding: false,
+      deniedResolvedAddresses: [...DENIED_RESOLVED_ADDRESSES],
+    },
+    filesystem: {
+      denyRead: [...new Set(denyRead)],
+      allowRead: [...new Set(allowRead)],
+      allowWrite: [input.workDir, input.homeDir],
+      denyWrite: [],
+      // Critique M8: agent owns its clone; allowing .git/config enables git remote/config.
+      allowGitConfig: true,
+    },
+    enableWeakerNestedSandbox: false,
+    allowNestedUserNamespaces: false,
+    bwrapPath:
+      isLinux && input.bwrapPath && NodePath.isAbsolute(input.bwrapPath)
+        ? input.bwrapPath
+        : undefined,
+    javaAgentJarPath: NodeFS.existsSync(JAVA_AGENT_JAR) ? JAVA_AGENT_JAR : undefined,
+  };
+}
+
+function readOwnCgroupOomKills(): number | undefined {
+  try {
+    const cg = NodeFS.readFileSync("/proc/self/cgroup", "utf8");
+    const match = /^0::(.*)$/m.exec(cg);
+    const relPath = match?.[1]?.trim();
+    if (!relPath) return undefined;
+    const events = NodeFS.readFileSync(
+      NodePath.join("/sys/fs/cgroup", relPath, "memory.events"),
+      "utf8",
+    );
+    const oom = /^oom_kill (\d+)$/m.exec(events);
+    return oom ? Number(oom[1]) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function createRunnerTmpDir(preferredBase: string, avoidHomeAndRoot: boolean): string {
+  const resolved = NodePath.resolve(preferredBase);
+  const collidesWithDeny =
+    avoidHomeAndRoot &&
+    (resolved === "/home" ||
+      resolved.startsWith("/home/") ||
+      resolved === "/root" ||
+      resolved.startsWith("/root/") ||
+      resolved === "/run" ||
+      resolved.startsWith("/run/"));
+  if (collidesWithDeny) {
+    const shortDir = NodeFS.mkdtempSync("/tmp/kr-");
+    NodeFS.chmodSync(shortDir, 0o700);
+    return shortDir;
+  }
+  NodeFS.mkdirSync(resolved, { recursive: true, mode: 0o700 });
+  NodeFS.chmodSync(resolved, 0o700);
+  const candidate = NodeFS.mkdtempSync(NodePath.join(resolved, "r-"));
+  NodeFS.chmodSync(candidate, 0o700);
+  // Unix socket paths are limited to 108 bytes on Linux (SUN_LEN); fall back to /tmp if needed.
+  if (NodePath.join(candidate, "mcp.sock").length >= 100) {
+    NodeFS.rmSync(candidate, { recursive: true, force: true });
+    const shortDir = NodeFS.mkdtempSync("/tmp/kr-");
+    NodeFS.chmodSync(shortDir, 0o700);
+    return shortDir;
+  }
+  return candidate;
+}
+
+async function startHostMcpBridge(
+  mcpSockPath: string,
+  mcpPort: number,
+  cleanEnv: NodeJS.ProcessEnv,
+): Promise<NodeChildProcess.ChildProcess> {
+  const socatBin = NodeFS.existsSync("/usr/bin/socat") ? "/usr/bin/socat" : "socat";
+  const child = NodeChildProcess.spawn(
+    socatBin,
+    [`UNIX-LISTEN:${mcpSockPath},fork,mode=0600`, `TCP:127.0.0.1:${mcpPort}`],
+    {
+      stdio: "ignore",
+      env: cleanEnv,
+    },
+  );
+  let exited = false;
+  child.once("exit", () => {
+    exited = true;
+  });
+  for (let i = 0; i < 100; i++) {
+    if (exited) {
+      throw new Error(`Host MCP bridge socat exited early for port ${mcpPort}`);
+    }
+    if (NodeFS.existsSync(mcpSockPath)) {
+      return child;
+    }
+    await sleepMs(20);
+  }
+  child.kill("SIGKILL");
+  throw new Error(`Timed out waiting for host MCP bridge socket ${mcpSockPath}`);
+}
+
+function writeChildEnvFile(
+  envFilePath: string,
+  requestEnv: Readonly<Record<string, string>>,
+  enforcedEnv: Readonly<Record<string, string>>,
+): void {
+  const lines: string[] = [];
+  for (const [key, value] of Object.entries(requestEnv)) {
+    if (RESERVED_CHILD_ENV_KEYS.has(key)) continue;
+    lines.push(`export ${key}=${shellQuote(value)}`);
+  }
+  for (const [key, value] of Object.entries(enforcedEnv)) {
+    lines.push(`export ${key}=${shellQuote(value)}`);
+  }
+  NodeFS.writeFileSync(envFilePath, `${lines.join("\n")}\n`, { mode: 0o600 });
+}
+
+function parseMcpPort(raw: string | undefined): number {
+  if (!raw || raw.trim() === "") return 0;
+  if (!/^\d+$/.test(raw.trim())) {
+    throw new Error(`Invalid KIN_MCP_PORT: ${raw}`);
+  }
+  const port = Number(raw.trim());
+  if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    throw new Error(`KIN_MCP_PORT out of range: ${raw}`);
+  }
+  return port;
+}
+
+interface ExecutionCallbacks {
+  readonly onStarted?: (pid: number) => void;
+  readonly onStdout?: (chunk: Buffer) => void;
+  readonly onStderr?: (chunk: Buffer) => void;
+  readonly inheritStdio?: boolean;
+  readonly attachStdin?: (write: (chunk: Buffer) => void, end: () => void) => void;
+  readonly attachControl?: (
+    signalChild: (sig: NodeJS.Signals) => void,
+    abortRun: () => void,
+  ) => void;
+}
+
+export interface ExecutionResult {
+  readonly code: number | null;
+  readonly signal: NodeJS.Signals | null;
+  readonly oomKilled: boolean;
+}
+
+export async function executeRequest(
+  req: RunRequest,
+  options: {
+    readonly localMode: boolean;
+    readonly agentRoot: string;
+    readonly hostHome: string;
+    readonly mcpPort: number;
+    readonly bwrapVersion: string;
+    readonly bwrapBin?: string | undefined;
+  },
+  callbacks: ExecutionCallbacks,
+): Promise<ExecutionResult> {
+  const platform = currentPlatform();
+  const isLinux = platform === "linux";
+
+  const workRoot = NodePath.join(options.agentRoot, "work");
+  const homesRoot = NodePath.join(options.agentRoot, "homes");
+  const inRoot = NodePath.join(options.agentRoot, "in");
+
+  NodeFS.mkdirSync(workRoot, { recursive: true, mode: 0o700 });
+  NodeFS.mkdirSync(homesRoot, { recursive: true, mode: 0o700 });
+
+  const workDir = NodePath.join(workRoot, req.thread);
+
+  if (!NodeFS.existsSync(workDir)) {
+    NodeFS.mkdirSync(workDir, { mode: 0o700 });
+  }
+  const pinnedHandles: PinnedDirHandle[] = [];
+  const closePinnedHandles = (): void => {
+    while (pinnedHandles.length > 0) {
+      const h = pinnedHandles.pop()!;
+      try {
+        NodeFS.closeSync(h.fd);
+      } catch {
+        // Already closed.
+      }
+    }
+  };
+
+  let workPin: PinnedDirHandle;
+  let homePin: PinnedDirHandle;
+  let inPin: PinnedDirHandle | undefined;
+  let realWorkDir: string;
+  let realCwd: string;
+  let homeDir: string;
+  let homeTmpDir: string;
+  let inThreadDir: string | undefined;
+
+  try {
+    workPin = openPinnedDir(workRoot, req.thread)!;
+    pinnedHandles.push(workPin);
+    realWorkDir = workPin.path;
+
+    if (req.cwd !== workDir) {
+      assertNoSymlinkComponents(realWorkDir, req.cwd);
+    }
+    realCwd = NodeFS.realpathSync(req.cwd);
+    if (realCwd !== realWorkDir && !realCwd.startsWith(`${realWorkDir}${NodePath.sep}`)) {
+      throw new Error(`Resolved cwd ${realCwd} escapes ${realWorkDir}`);
+    }
+
+    homeDir = NodePath.join(homesRoot, req.run);
+    if (!NodeFS.existsSync(homeDir)) {
+      NodeFS.mkdirSync(homeDir, { mode: 0o700 });
+    }
+    homePin = openPinnedDir(homesRoot, req.run)!;
+    pinnedHandles.push(homePin);
+    homeDir = homePin.path;
+
+    homeTmpDir = NodePath.join(homeDir, "tmp");
+    if (!NodeFS.existsSync(homeTmpDir)) {
+      NodeFS.mkdirSync(homeTmpDir, { mode: 0o700 });
+    }
+    assertNoSymlinkComponents(homeDir, homeTmpDir);
+
+    if (NodeFS.existsSync(inRoot)) {
+      inPin = openPinnedDir(inRoot, req.thread, { allowMissing: true });
+      if (inPin !== undefined) {
+        pinnedHandles.push(inPin);
+        inThreadDir = inPin.path;
+      }
+    }
+  } catch (err) {
+    closePinnedHandles();
+    throw err;
+  }
+
+  // Create temporary peer folder as agent user (H1) during selftest to prove cross-run isolation.
+  let selftestPeerDir: string | undefined;
+  let selftestPeerFile: string | undefined;
+  if (req.kind === "selftest") {
+    selftestPeerDir = NodeFS.mkdtempSync(NodePath.join(workRoot, ".selftest-peer-"));
+    NodeFS.chmodSync(selftestPeerDir, 0o700);
+    selftestPeerFile = NodePath.join(selftestPeerDir, "canary");
+    NodeFS.writeFileSync(selftestPeerFile, "peer-run-secret\n", { mode: 0o600 });
+  }
+
+  const preferredTmp = process.env.TMPDIR || "/tmp/kin-runner";
+  const runTmpDir = createRunnerTmpDir(preferredTmp, options.localMode && isLinux);
+  const mcpSockPath = NodePath.join(runTmpDir, "mcp.sock");
+
+  const savedTmpdir = process.env.TMPDIR;
+  const savedClaudeTmpdir = process.env.CLAUDE_CODE_TMPDIR;
+  process.env.TMPDIR = runTmpDir;
+  process.env.CLAUDE_CODE_TMPDIR = homeTmpDir;
+
+  const cleanHostEnv: NodeJS.ProcessEnv = {
+    PATH: "/usr/bin:/bin",
+    TMPDIR: runTmpDir,
+    HOME: homeDir,
+  };
+
+  let hostMcpBridge: NodeChildProcess.ChildProcess | undefined;
+  let sandboxInitialized = false;
+  let child: NodeChildProcess.ChildProcess | undefined;
+  let aborted = false;
+
+  const terminateChild = async (): Promise<void> => {
+    if (!child || child.pid === undefined || child.exitCode !== null || child.signalCode !== null) {
+      return;
+    }
+    try {
+      process.kill(-child.pid, "SIGTERM");
+    } catch {
+      try {
+        child.kill("SIGTERM");
+      } catch {
+        // Already exited.
+      }
+    }
+    for (let i = 0; i < 25; i++) {
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      await sleepMs(20);
+    }
+    try {
+      process.kill(-child.pid, "SIGKILL");
+    } catch {
+      try {
+        child.kill("SIGKILL");
+      } catch {
+        // Already exited.
+      }
+    }
+  };
+
+  try {
+    if (isLinux && options.mcpPort > 0) {
+      hostMcpBridge = await startHostMcpBridge(mcpSockPath, options.mcpPort, cleanHostEnv);
+    }
+
+    const hostNames = hostNamesForMachine(NodeOS.hostname());
+    const extraAllowRead: string[] = [];
+    if (options.localMode && isLinux) {
+      const execDir = NodePath.dirname(req.argv[0]!);
+      if (execDir.startsWith("/home/") || execDir.startsWith("/root/")) {
+        extraAllowRead.push(execDir);
+      }
+    }
+
+    const config = buildSandboxConfig({
+      platform,
+      localMode: options.localMode,
+      agentRoot: options.agentRoot,
+      hostHome: options.hostHome,
+      workDir: realWorkDir,
+      homeDir,
+      // On Linux, in/<thread> is mounted directly from its pinned O_DIRECTORY|O_NOFOLLOW fd
+      // (/proc/self/fd/5) so srt never re-resolves the path on disk during wrapWithSandbox.
+      inThreadDir: isLinux ? undefined : inThreadDir,
+      mcpPort: options.mcpPort,
+      internet: req.internet,
+      provider: req.provider,
+      runTmpDir,
+      bwrapPath: options.bwrapBin,
+      extraAllowRead,
+    });
+
+    const askCallback =
+      req.internet.mode === "full"
+        ? async (params: { host: string; port: number | undefined }) => {
+            const verdict = decide(params, { hostNames });
+            if (verdict !== true) {
+              process.stderr.write(
+                `[kin-agent] run=${req.run} denied ${params.host}:${params.port ?? "?"} (${verdict.reason})\n`,
+              );
+              return { allow: false as const, reason: verdict.reason };
+            }
+            return true;
+          }
+        : undefined;
+
+    await SandboxManager.initialize(config, askCallback, false);
+    sandboxInitialized = true;
+
+    const childEnvFile = NodePath.join(homeDir, ".kin-env.sh");
+    const enforcedEnv: Record<string, string> = {
+      HOME: homeDir,
+      TMPDIR: homeTmpDir,
+      PATH: buildChildToolchainPath(options.hostHome, options.localMode, options.agentRoot),
+      LANG: "C.UTF-8",
+      DISABLE_AUTOUPDATER: "1",
+      NODE_USE_ENV_PROXY: "1",
+    };
+    if (req.kind === "selftest") {
+      enforcedEnv.SELFTEST_BWRAP_VERSION = options.bwrapVersion;
+      enforcedEnv.SELFTEST_AGENT_DIR = AGENT_DIR;
+      enforcedEnv.SELFTEST_RUNNER_TMP = runTmpDir;
+      enforcedEnv.SELFTEST_MCP_PORT = String(options.mcpPort);
+      enforcedEnv.SELFTEST_HOSTNAME = NodeOS.hostname();
+      if (selftestPeerFile) enforcedEnv.SELFTEST_OTHER_RUN_FILE = selftestPeerFile;
+      if (req.selftest) {
+        enforcedEnv.SELFTEST_FORBIDDEN_PORT = String(req.selftest.forbiddenPort);
+        if (req.selftest.hostIp) enforcedEnv.SELFTEST_HOST_IP = req.selftest.hostIp;
+        if (req.selftest.hostCanaryPath) {
+          enforcedEnv.SELFTEST_HOST_CANARY = req.selftest.hostCanaryPath;
+        }
+        if (req.selftest.onlineCheckUrl) {
+          enforcedEnv.SELFTEST_ONLINE_URL = req.selftest.onlineCheckUrl;
+        }
+        if (req.selftest.skipOnline) enforcedEnv.SELFTEST_SKIP_ONLINE = "1";
+      }
+    }
+    writeChildEnvFile(childEnvFile, req.env, enforcedEnv);
+
+    const innerAssignments = [
+      `KIN_CHILD_ENV_FILE=${shellQuote(childEnvFile)}`,
+      ...(isLinux && options.mcpPort > 0
+        ? [
+            `KIN_MCP_PORT=${shellQuote(String(options.mcpPort))}`,
+            `KIN_MCP_SOCK=${shellQuote(mcpSockPath)}`,
+          ]
+        : []),
+      ...(!isLinux ? ["KIN_CLEAR_NO_PROXY=1"] : []),
+    ];
+    const innerCommand = `${innerAssignments.join(" ")} exec ${shellQuote(INSIDE_SH)} ${req.argv.map(shellQuote).join(" ")}`;
+
+    const wrapped = await SandboxManager.wrapWithSandbox(
+      innerCommand,
+      "/bin/sh",
+      undefined,
+      undefined,
+      {
+        commandId: `${req.run}-${NodeCrypto.randomBytes(12).toString("base64url")}`,
+      },
+    );
+
+    // Pin work/<thread> and homes/<run> to their already-opened O_DIRECTORY|O_NOFOLLOW
+    // descriptors (/proc/self/fd/<n>), and snapshot in/<thread> from its open fd into
+    // agent-private runTmpDir/in-stage (since bwrap 0.9.0 calls realpath() on --ro-bind
+    // sources, which would otherwise re-resolve /proc/self/fd/<n> back to kin-writable in/).
+    let spawnCommand = wrapped;
+    const baseStdio: Array<"inherit" | "pipe" | number> = callbacks.inheritStdio
+      ? ["inherit", "inherit", "inherit"]
+      : ["pipe", "pipe", "pipe"];
+    if (isLinux) {
+      const fdBindings: Array<{
+        readonly flag: "--bind" | "--ro-bind";
+        readonly hostPath: string;
+        readonly sourcePath: string;
+      }> = [];
+      baseStdio.push(workPin.fd);
+      fdBindings.push({ flag: "--bind", hostPath: workPin.path, sourcePath: "/proc/self/fd/3" });
+      baseStdio.push(homePin.fd);
+      fdBindings.push({ flag: "--bind", hostPath: homePin.path, sourcePath: "/proc/self/fd/4" });
+      if (inPin !== undefined) {
+        const stagedInDir = NodePath.join(runTmpDir, "in-stage");
+        stagePinnedDir(inPin.fd, stagedInDir);
+        fdBindings.push({ flag: "--ro-bind", hostPath: inPin.path, sourcePath: stagedInDir });
+      }
+      spawnCommand = pinBwrapMountsToFds(wrapped, fdBindings);
+    }
+
+    const beforeOom = isLinux ? readOwnCgroupOomKills() : undefined;
+
+    // Spawn bwrap with ONLY cleanHostEnv so request env (LD_PRELOAD, BASH_ENV, etc.)
+    // never reaches bwrap itself before --unshare-net (critique #2).
+    child = NodeChildProcess.spawn("/bin/sh", ["-c", spawnCommand], {
+      cwd: realCwd,
+      env: cleanHostEnv,
+      detached: true,
+      stdio: baseStdio,
+    });
+
+    if (child.pid !== undefined) {
+      callbacks.onStarted?.(child.pid);
+    }
+
+    if (!callbacks.inheritStdio) {
+      child.stdout?.on("data", (chunk: Buffer) => callbacks.onStdout?.(chunk));
+      child.stderr?.on("data", (chunk: Buffer) => callbacks.onStderr?.(chunk));
+      callbacks.attachStdin?.(
+        (chunk) => {
+          if (child?.stdin && !child.stdin.destroyed) child.stdin.write(chunk);
+        },
+        () => {
+          if (child?.stdin && !child.stdin.destroyed) child.stdin.end();
+        },
+      );
+    }
+
+    callbacks.attachControl?.(
+      (sig) => {
+        if (!child || child.pid === undefined) return;
+        try {
+          process.kill(-child.pid, sig);
+        } catch {
+          try {
+            child.kill(sig);
+          } catch {
+            // Already exited.
+          }
+        }
+      },
+      () => {
+        aborted = true;
+        void terminateChild();
+      },
+    );
+
+    const exitResult = await new Promise<{
+      code: number | null;
+      signal: NodeJS.Signals | null;
+    }>((resolve, reject) => {
+      child!.once("error", reject);
+      child!.once("exit", (code, signal) => resolve({ code, signal }));
+    });
+
+    // Reap any surviving members of the child's process group (e.g. backgrounded daemons).
+    if (child.pid !== undefined) {
+      try {
+        process.kill(-child.pid, "SIGKILL");
+      } catch {
+        // Process group already empty.
+      }
+    }
+
+    const afterOom = isLinux ? readOwnCgroupOomKills() : undefined;
+    const oomKilled =
+      beforeOom !== undefined &&
+      afterOom !== undefined &&
+      afterOom > beforeOom &&
+      (exitResult.signal === "SIGKILL" || exitResult.code === 137);
+
+    const violations = SandboxManager.getSandboxViolationStore().getViolations();
+    for (const v of violations) {
+      process.stderr.write(`[kin-agent] run=${req.run} violation: ${v.line}\n`);
+    }
+
+    return {
+      code: aborted ? null : exitResult.code,
+      signal: aborted ? "SIGTERM" : exitResult.signal,
+      oomKilled,
+    };
+  } finally {
+    await terminateChild();
+    if (hostMcpBridge && hostMcpBridge.exitCode === null) {
+      try {
+        hostMcpBridge.kill("SIGTERM");
+      } catch {
+        // Already exited.
+      }
+    }
+    if (sandboxInitialized) {
+      try {
+        SandboxManager.cleanupAfterCommand();
+      } catch {
+        // Ignore cleanup errors.
+      }
+      try {
+        await SandboxManager.reset();
+      } catch {
+        // Ignore reset errors.
+      }
+    }
+    if (savedTmpdir === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = savedTmpdir;
+    if (savedClaudeTmpdir === undefined) delete process.env.CLAUDE_CODE_TMPDIR;
+    else process.env.CLAUDE_CODE_TMPDIR = savedClaudeTmpdir;
+
+    // Critique #4: remove homes/<run> on exit so per-run caches don't accumulate.
+    closePinnedHandles();
+    NodeFS.rmSync(homeDir, { recursive: true, force: true });
+    NodeFS.rmSync(runTmpDir, { recursive: true, force: true });
+    if (selftestPeerDir) {
+      NodeFS.rmSync(selftestPeerDir, { recursive: true, force: true });
+    }
+  }
+}
+
+function startupChecks(localMode: boolean): {
+  readonly bwrapVersion: string;
+  readonly bwrapBin: string;
+} {
+  assertCleanRunnerEnv(process.env);
+  readPinnedSrtVersion(AGENT_DIR);
+  if (SandboxManager.askCallbackDenyReason !== true) {
+    throw new Error("SandboxManager.askCallbackDenyReason is not true; refusing to run");
+  }
+  if (!SandboxManager.isSupportedPlatform()) {
+    throw new Error(`Unsupported platform for sandbox-runtime: ${currentPlatform()}`);
+  }
+  const bwrapBin = resolveBwrapBin(localMode);
+  const deps = SandboxManager.checkDependencies();
+  if (deps.errors.length > 0) {
+    throw new Error(`Sandbox dependency errors: ${deps.errors.join("; ")}`);
+  }
+  let bwrapVersion = "n/a";
+  if (currentPlatform() === "linux") {
+    const probe = probeBwrapDisableUserns(bwrapBin);
+    if (!probe.ok) {
+      throw new Error(`bwrap --disable-userns probe failed: ${probe.detail}`);
+    }
+    bwrapVersion = probe.version;
+  }
+  return { bwrapVersion, bwrapBin };
+}
+
+async function runSocketMode(bwrapVersion: string, bwrapBin: string): Promise<void> {
+  const socket = new NodeNet.Socket({ fd: 3, readable: true, writable: true });
+  const send = (frame: RunnerFrame): void => {
+    if (!socket.destroyed && socket.writable) {
+      socket.write(encodeFrame(frame));
+    }
+  };
+
+  const agentRoot = process.env.KIN_AGENT_ROOT || DEFAULT_AGENT_ROOT;
+  const hostHome = process.env.KIN_HOST_HOME || "";
+  const mcpPort = parseMcpPort(process.env.KIN_MCP_PORT);
+  const allowedExecutableRoots = defaultAllowedExecutableRoots(hostHome, false, agentRoot);
+
+  const reader = new FrameReader();
+  let gotRequest = false;
+  let writeStdin: ((chunk: Buffer) => void) | undefined;
+  let endStdin: (() => void) | undefined;
+  let signalChild: ((sig: NodeJS.Signals) => void) | undefined;
+  let abortRun: (() => void) | undefined;
+  const pendingStdin: Array<Buffer | null> = [];
+
+  await new Promise<void>((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+
+    const failAndClose = (message: string) => {
+      send({ type: "error", message });
+      socket.end(finish);
+    };
+
+    socket.on("close", () => {
+      abortRun?.();
+      finish();
+    });
+
+    socket.on("error", () => {
+      abortRun?.();
+      finish();
+    });
+
+    socket.on("data", (chunk: Buffer) => {
+      try {
+        reader.push(chunk, (frame) => {
+          if (typeof frame !== "object" || frame === null || Array.isArray(frame)) {
+            failAndClose("Frame must be an object");
+            return;
+          }
+          const msg = frame as Record<string, unknown>;
+          if (!gotRequest) {
+            gotRequest = true;
+            let req: RunRequest;
+            try {
+              req = validateRunRequest(msg, { agentRoot, allowedExecutableRoots });
+            } catch (err) {
+              failAndClose(err instanceof Error ? err.message : String(err));
+              return;
+            }
+            void executeRequest(
+              req,
+              { localMode: false, agentRoot, hostHome, mcpPort, bwrapVersion, bwrapBin },
+              {
+                onStarted: (pid) => send({ type: "started", pid }),
+                onStdout: (data) => send({ type: "stdout", data: data.toString("base64") }),
+                onStderr: (data) => send({ type: "stderr", data: data.toString("base64") }),
+                attachStdin: (write, end) => {
+                  writeStdin = write;
+                  endStdin = end;
+                  for (const item of pendingStdin) {
+                    if (item === null) end();
+                    else write(item);
+                  }
+                  pendingStdin.length = 0;
+                },
+                attachControl: (sig, abort) => {
+                  signalChild = sig;
+                  abortRun = abort;
+                },
+              },
+            )
+              .then((result) => {
+                send({
+                  type: "exit",
+                  code: result.code,
+                  signal: result.signal,
+                  oomKilled: result.oomKilled,
+                });
+                socket.end(finish);
+              })
+              .catch((err) => {
+                failAndClose(err instanceof Error ? err.message : String(err));
+              });
+            return;
+          }
+
+          if (msg.type === "stdin" && typeof msg.data === "string") {
+            const buf = Buffer.from(msg.data, "base64");
+            if (writeStdin) writeStdin(buf);
+            else pendingStdin.push(buf);
+          } else if (msg.type === "stdin_eof") {
+            if (endStdin) endStdin();
+            else pendingStdin.push(null);
+          } else if (
+            msg.type === "signal" &&
+            (msg.signal === "SIGTERM" || msg.signal === "SIGINT" || msg.signal === "SIGKILL")
+          ) {
+            signalChild?.(msg.signal);
+          }
+        });
+      } catch (err) {
+        failAndClose(err instanceof Error ? err.message : String(err));
+      }
+    });
+  });
+}
+
+async function runLocalMode(
+  args: ReadonlyArray<string>,
+  bwrapVersion: string,
+  bwrapBin: string,
+): Promise<number> {
+  let requestFile: string | undefined;
+  let oomFile: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--request-file") {
+      requestFile = args[++i];
+    } else if (args[i] === "--oom-file") {
+      oomFile = args[++i];
+    }
+  }
+  if (!requestFile) {
+    throw new Error("runner.ts --local requires --request-file <path>");
+  }
+
+  // Critique M6: read and immediately unlink the 0600 request file.
+  let rawText: string;
+  try {
+    rawText = NodeFS.readFileSync(requestFile, "utf8");
+  } finally {
+    try {
+      NodeFS.unlinkSync(requestFile);
+    } catch {
+      // Already unlinked.
+    }
+  }
+
+  const parsed: unknown = JSON.parse(rawText);
+  const agentRoot = process.env.KIN_AGENT_ROOT || DEFAULT_AGENT_ROOT;
+  const hostHome = process.env.KIN_HOST_HOME || NodeOS.homedir();
+  const mcpPort = parseMcpPort(process.env.KIN_MCP_PORT);
+  const allowedExecutableRoots = defaultAllowedExecutableRoots(hostHome, true, agentRoot);
+
+  const req = validateRunRequest(parsed, { agentRoot, allowedExecutableRoots });
+
+  let abortRun: (() => void) | undefined;
+  const onSig = () => {
+    abortRun?.();
+  };
+  process.once("SIGTERM", onSig);
+  process.once("SIGINT", onSig);
+
+  try {
+    const result = await executeRequest(
+      req,
+      { localMode: true, agentRoot, hostHome, mcpPort, bwrapVersion, bwrapBin },
+      {
+        inheritStdio: true,
+        attachControl: (_sig, abort) => {
+          abortRun = abort;
+        },
+      },
+    );
+    if (result.oomKilled && oomFile) {
+      NodeFS.writeFileSync(oomFile, "1\n", { mode: 0o600 });
+    }
+    if (result.code !== null) return result.code;
+    if (result.signal === "SIGKILL") return 137;
+    if (result.signal === "SIGTERM") return 143;
+    return 1;
+  } finally {
+    process.removeListener("SIGTERM", onSig);
+    process.removeListener("SIGINT", onSig);
+  }
+}
+
+async function main(): Promise<void> {
+  const args = process.argv.slice(2);
+  const localMode = args.includes("--local");
+  const { bwrapVersion, bwrapBin } = startupChecks(localMode);
+  if (localMode) {
+    const exitCode = await runLocalMode(args, bwrapVersion, bwrapBin);
+    process.exitCode = exitCode;
+  } else {
+    await runSocketMode(bwrapVersion, bwrapBin);
+  }
+}
+
+function isMainModule(): boolean {
+  if (!process.argv[1]) return false;
+  try {
+    return (
+      NodeFS.realpathSync(process.argv[1]) ===
+      NodeFS.realpathSync(NodeURL.fileURLToPath(import.meta.url))
+    );
+  } catch {
+    return NodeURL.pathToFileURL(process.argv[1]).href === import.meta.url;
+  }
+}
+
+if (isMainModule()) {
+  main().catch((err) => {
+    process.stderr.write(
+      `kin-agent runner error: ${err instanceof Error ? err.message : String(err)}\n`,
+    );
+    process.exitCode = 1;
+  });
+}

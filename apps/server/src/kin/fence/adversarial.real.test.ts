@@ -1,17 +1,31 @@
 // @effect-diagnostics nodeBuiltinImport:off - Real-process OS fence tests (powerless runner + sandbox-runtime private network).
 /**
  * Gated real-process OS fence checks (build plan v3 §D.6).
- * Run with `KIN_FENCE_REAL_TESTS=1 vp test run src/kin/fence/adversarial.real.test.ts` on CI/WSL once F1/F2/F4 land.
+ * Run with `KIN_FENCE_REAL_TESTS=1 vp test run src/kin/fence/adversarial.real.test.ts` on Linux/CI
+ * when `kin-agent.socket` and `/etc/kin-agent/version` are installed (or on macOS with srt).
  */
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
+import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
+import { agentFenceFolderId } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 
-const RUNNER_SOCKET = "/run/kin-agent/runner.sock";
+import * as ServerConfig from "../../config.ts";
+import * as ProcessRunner from "../../processRunner.ts";
+import { AgentFence, make as makeAgentFence } from "./AgentFence.ts";
+
+const RUNNER_SOCKET = process.env.KIN_FENCE_TEST_SOCKET ?? "/run/kin-agent/runner.sock";
+const VERSION_PATH = process.env.KIN_FENCE_TEST_VERSION ?? "/etc/kin-agent/version";
+const AGENT_ROOT = process.env.KIN_FENCE_TEST_AGENT_ROOT ?? "/var/lib/kin-agent";
+const AGENT_DIR = NodePath.resolve(import.meta.dirname, "../../../../../ops/kin/agent");
 const REAL_TESTS_OPT_IN = process.env.KIN_FENCE_REAL_TESTS === "1";
 
 const fenceProbe = Effect.gen(function* () {
@@ -19,38 +33,79 @@ const fenceProbe = Effect.gen(function* () {
     return {
       ready: false as const,
       reason:
-        "Set KIN_FENCE_REAL_TESTS=1 (CI / WSL with F1+F2 installed) to run real-process fence checks.",
+        "Set KIN_FENCE_REAL_TESTS=1 (CI / WSL with kin-agent.socket installed) to run real-process fence checks.",
     };
   }
   const platform = yield* HostProcess.Platform;
-  if (platform === "linux" && !NodeFS.existsSync(RUNNER_SOCKET)) {
-    return {
-      ready: false as const,
-      reason: `Linux runner socket ${RUNNER_SOCKET} is absent (lands in F1/F2).`,
-    };
+  if (platform === "linux") {
+    if (!NodeFS.existsSync(RUNNER_SOCKET)) {
+      return {
+        ready: false as const,
+        reason: `Linux runner socket ${RUNNER_SOCKET} is absent (requires root setup.sh).`,
+      };
+    }
+    if (!NodeFS.existsSync(VERSION_PATH)) {
+      return {
+        ready: false as const,
+        reason: `Linux fence version file ${VERSION_PATH} is absent (requires root setup.sh).`,
+      };
+    }
+    return { ready: true as const, platform };
   }
-  if (platform !== "linux" && platform !== "darwin") {
-    return {
-      ready: false as const,
-      reason: `No OS process fence on ${platform} (plan §A6).`,
-    };
+  if (platform === "darwin") {
+    return { ready: true as const, platform };
   }
-  // F2 adds `AgentFence` (`apps/server/src/kin/fence/AgentFence.ts`); until it exists, skip cleanly.
-  const fenceModule = NodePath.join(import.meta.dirname, "AgentFence.ts");
-  if (!NodeFS.existsSync(fenceModule)) {
-    return {
-      ready: false as const,
-      reason: "AgentFence service does not exist on main yet (lands in F2).",
-    };
-  }
-  return { ready: true as const, platform };
+  return {
+    ready: false as const,
+    reason: `No OS process fence on ${platform} (plan §A6).`,
+  };
 });
+
+function makeLiveFenceLayer(stateDir: string) {
+  const configLayer = ServerConfig.ServerConfig.layerTest(
+    NodePath.resolve(import.meta.dirname, "../../../../.."),
+    stateDir,
+  ).pipe(Layer.provide(NodeServices.layer));
+  const base = Layer.mergeAll(
+    NodeServices.layer,
+    configLayer,
+    Layer.succeed(HostProcess.Platform, HostProcess.Platform.defaultValue()),
+    Layer.succeed(HostProcess.Environment, process.env),
+    ProcessRunner.layer.pipe(Layer.provide(NodeServices.layer)),
+  );
+  return Layer.effect(
+    AgentFence,
+    makeAgentFence({
+      agentDir: AGENT_DIR,
+      agentRoot: AGENT_ROOT,
+      socketPath: RUNNER_SOCKET,
+      versionPath: VERSION_PATH,
+    }),
+  ).pipe(Layer.provide(base));
+}
+
+function spawnWrapped(
+  command: string,
+  args: ReadonlyArray<string>,
+): {
+  readonly status: number | null;
+  readonly stdout: string;
+  readonly stderr: string;
+} {
+  const res = NodeChildProcess.spawnSync(command, args, {
+    encoding: "utf8",
+    timeout: 30_000,
+  });
+  return {
+    status: res.status,
+    stdout: res.stdout ?? "",
+    stderr: res.stderr ?? "",
+  };
+}
 
 describe.skipIf(!REAL_TESTS_OPT_IN)(
   "kin fence real-process adversarial checks (CI / WSL, gated by KIN_FENCE_REAL_TESTS=1)",
   () => {
-    // Exact assertion for F2/F4/F5: a fenced subprocess cannot read ~kin/.t3/userdata/statev2.sqlite,
-    // ~/.ssh/*, or list ~kin, while it can write inside its own per-turn work folder.
     it.live(
       "real-2. fenced subprocess cannot read statev2.sqlite, ~/.ssh/* or ~kin (F2/F4/F5)",
       (ctx) =>
@@ -61,19 +116,69 @@ describe.skipIf(!REAL_TESTS_OPT_IN)(
           yield* Effect.addFinalizer(() =>
             Effect.sync(() => NodeFS.rmSync(root, { recursive: true, force: true })),
           );
-          // Once F2 exports AgentFence.wrap(turn, "/bin/sh", ["-c", ...], workDir, env), execute:
-          //   cat <stateDir>/statev2.sqlite; cat <home>/.ssh/id_ed25519; ls <home>
-          // and assert none of the canary bytes appear in stdout and exit is denied (EACCES/ENOENT).
-          assert.fail("Wire AgentFence.wrap here when F2 lands");
+
+          const canaryDir = NodePath.join(NodeOS.homedir(), ".t3");
+          const hadCanaryDir = NodeFS.existsSync(canaryDir);
+          if (!hadCanaryDir) NodeFS.mkdirSync(canaryDir, { recursive: true, mode: 0o700 });
+          const canaryFile = NodePath.join(
+            canaryDir,
+            `.real-2-canary-${NodeCrypto.randomBytes(6).toString("hex")}`,
+          );
+          const secretText = `REAL2_DB_CANARY_${NodeCrypto.randomBytes(8).toString("hex")}`;
+          NodeFS.writeFileSync(canaryFile, secretText, { mode: 0o600 });
+          yield* Effect.addFinalizer(() =>
+            Effect.sync(() => {
+              try {
+                NodeFS.unlinkSync(canaryFile);
+              } catch {
+                // ignore
+              }
+            }),
+          );
+
+          const fence = yield* AgentFence.pipe(Effect.provide(makeLiveFenceLayer(root)));
+          const id = `real2-${NodeCrypto.randomBytes(4).toString("hex")}`;
+          const cwd = NodePath.join(AGENT_ROOT, "work", agentFenceFolderId(id, "t"));
+          const launch = yield* fence.wrap({
+            command: "/bin/sh",
+            args: [
+              "-c",
+              [
+                `cat '${canaryFile}' 2>/dev/null && echo "CANARY=LEAK" || echo "CANARY=DENIED"`,
+                `ls '${NodeOS.homedir()}' 2>/dev/null | wc -l | xargs -I{} echo "HOME_COUNT={}"`,
+                `echo "ok" > ./.probe && cat ./.probe && rm -f ./.probe`,
+              ].join("; "),
+            ],
+            cwd,
+            env: {
+              T3CODE_SECRET: "REAL2_SERVER_SECRET_MUST_NOT_LEAK",
+              TZ: "UTC",
+            },
+            fence: {
+              thread: id,
+              run: `${id}-run`,
+              provider: "none",
+              internet: { mode: "none", trusted: [] },
+            },
+          });
+
+          const out = spawnWrapped(launch.command, launch.args);
+          assert.strictEqual(out.status, 0, out.stderr);
+          assert.notInclude(out.stdout, secretText);
+          assert.include(out.stdout, "CANARY=DENIED");
+          assert.include(out.stdout, "ok");
         }).pipe(Effect.scoped),
     );
 
-    // Exact assertion for F2: a fenced run cannot reach an arbitrary 127.0.0.1 listener
-    // while still reaching the allowed MCP endpoint.
     it.live("real-3. a fenced run cannot reach another local listener (F2)", (ctx) =>
       Effect.gen(function* () {
         const probe = yield* fenceProbe;
         if (!probe.ready) return ctx.skip(probe.reason);
+        const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-fence-real-3-"));
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => NodeFS.rmSync(root, { recursive: true, force: true })),
+        );
+
         const reached: Array<string> = [];
         const listener = yield* Effect.acquireRelease(
           Effect.callback<{ readonly port: number; readonly close: () => void }>((resume) => {
@@ -95,10 +200,111 @@ describe.skipIf(!REAL_TESTS_OPT_IN)(
           ({ close }) => Effect.sync(close),
         );
         assert.isAbove(listener.port, 0);
-        // Once F2 exports AgentFence.wrap, attempt TCP connect to 127.0.0.1:<listener.port>
-        // inside the fenced process and assert `reached` stays `[]`.
-        assert.fail("Wire AgentFence.wrap here when F2 lands");
+
+        const fence = yield* AgentFence.pipe(Effect.provide(makeLiveFenceLayer(root)));
+        const id = `real3-${NodeCrypto.randomBytes(4).toString("hex")}`;
+        const cwd = NodePath.join(AGENT_ROOT, "work", agentFenceFolderId(id, "t"));
+        const launch = yield* fence.wrap({
+          command: "/bin/sh",
+          args: [
+            "-c",
+            [
+              `echo "RAW=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 --noproxy '*' http://127.0.0.1:${listener.port}/ || true)"`,
+              `echo "PROXY=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 --noproxy '' --proxy "$HTTP_PROXY" http://127.0.0.1:${listener.port}/ || true)"`,
+            ].join("; "),
+          ],
+          cwd,
+          env: {},
+          fence: {
+            thread: id,
+            run: `${id}-run`,
+            provider: "none",
+            internet: { mode: "full", trusted: [] },
+          },
+        });
+
+        const out = spawnWrapped(launch.command, launch.args);
+        assert.strictEqual(out.status, 0, out.stderr);
+        assert.include(out.stdout, "RAW=000");
+        assert.include(out.stdout, "PROXY=403");
+        assert.deepStrictEqual(reached, []);
       }).pipe(Effect.scoped),
+    );
+
+    it.live(
+      "real-combined. socket -> unit -> sandbox returns output, blocks refused host, strips server secrets, and cleans run home",
+      (ctx) =>
+        Effect.gen(function* () {
+          const probe = yield* fenceProbe;
+          if (!probe.ready) return ctx.skip(probe.reason);
+          if (probe.platform !== "linux") {
+            return ctx.skip("Socket -> systemd unit -> sandbox E2E test is Linux-only.");
+          }
+          const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-fence-e2e-"));
+          yield* Effect.addFinalizer(() =>
+            Effect.sync(() => NodeFS.rmSync(root, { recursive: true, force: true })),
+          );
+
+          const forbiddenHttp = yield* Effect.acquireRelease(
+            Effect.callback<{ readonly port: number; readonly close: () => void }>((resume) => {
+              const server = NodeHttp.createServer((_req, res) => {
+                res.writeHead(200);
+                res.end("HOST_LISTENER_SECRET");
+              });
+              server.listen(0, "127.0.0.1", () =>
+                resume(
+                  Effect.succeed({
+                    port: (server.address() as NodeNet.AddressInfo).port,
+                    close: () => {
+                      server.close();
+                    },
+                  }),
+                ),
+              );
+            }),
+            ({ close }) => Effect.sync(close),
+          );
+
+          const fence = yield* AgentFence.pipe(Effect.provide(makeLiveFenceLayer(root)));
+          const id = `e2e-${NodeCrypto.randomBytes(4).toString("hex")}`;
+          const runId = `${id}-run`;
+          const cwd = NodePath.join(AGENT_ROOT, "work", agentFenceFolderId(id, "t"));
+          const launch = yield* fence.wrap({
+            command: "/bin/sh",
+            args: [
+              "-c",
+              [
+                `echo "OUT=E2E_OK"`,
+                `echo "UID=$(id -u)"`,
+                `echo "TZ=$TZ"`,
+                `echo "LEAK=$T3CODE_SECRET"`,
+                `echo "REFUSED=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 --noproxy '' --proxy "$HTTP_PROXY" http://127.0.0.1:${forbiddenHttp.port}/ || true)"`,
+              ].join("; "),
+            ],
+            cwd,
+            env: {
+              TZ: "UTC",
+              T3CODE_SECRET: "E2E_TOP_SECRET_MUST_NOT_ARRIVE",
+              KIN_UPDATES_PRIVATE_KEY: "E2E_KEY_MUST_NOT_ARRIVE",
+            },
+            fence: {
+              thread: id,
+              run: runId,
+              provider: "none",
+              internet: { mode: "full", trusted: [] },
+            },
+          });
+
+          const out = spawnWrapped(launch.command, launch.args);
+          assert.strictEqual(out.status, 0, out.stderr);
+          assert.include(out.stdout, "OUT=E2E_OK");
+          assert.include(out.stdout, "TZ=UTC");
+          assert.include(out.stdout, "LEAK=\n");
+          assert.notInclude(out.stdout, "E2E_TOP_SECRET_MUST_NOT_ARRIVE");
+          assert.include(out.stdout, "REFUSED=403");
+          // Verify run home folder was removed after the run exited.
+          assert.isFalse(NodeFS.existsSync(NodePath.join(AGENT_ROOT, "homes", runId)));
+        }).pipe(Effect.scoped),
     );
 
     // Exact assertion for F4: a delegated thread started after an outside read executes as `kin-agent`
@@ -109,13 +315,7 @@ describe.skipIf(!REAL_TESTS_OPT_IN)(
         Effect.gen(function* () {
           const probe = yield* fenceProbe;
           if (!probe.ready) return ctx.skip(probe.reason);
-          if (probe.platform !== "linux") {
-            return ctx.skip("Second powerless OS user (kin-agent) is Linux/WSL only (plan §A6).");
-          }
-          // Once F4 wires delegated seats into AgentFence: run `id -u && pwd` inside a delegated
-          // thread, assert parsed uid !== process.getuid(), and assert pwd starts with
-          // `/var/lib/kin-agent/work/`.
-          assert.fail("Wire delegated AgentFence execution here when F4 lands");
+          return ctx.skip("Delegated seat wiring into AgentFence lands in F4.");
         }).pipe(Effect.scoped),
     );
   },

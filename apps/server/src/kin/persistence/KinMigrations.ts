@@ -240,6 +240,7 @@ import ApproverKeyConfirmations from "./migrations/K033_ApproverKeyConfirmations
 import PerLeadWakeups from "./migrations/K034_PerLeadWakeups.ts";
 import RetireLevelCards from "./migrations/K035_RetireLevelCards.ts";
 import Operations from "./migrations/K268_Operations.ts";
+import TaskChatFloorPastOwnerOnlyTurns from "./migrations/K279_TaskChatFloorPastOwnerOnlyTurns.ts";
 
 const table = "kin_sql_migrations";
 const run = Migrator.make({});
@@ -480,6 +481,7 @@ const migrations = {
   "276_BackfillConnectionCalls": BackfillConnectionCalls,
   "277_MessagePostingTurn": MessagePostingTurn,
   "278_OutsideSourceLabels": OutsideSourceLabels,
+  "279_TaskChatFloorPastOwnerOnlyTurns": TaskChatFloorPastOwnerOnlyTurns,
   "280_FileChains": FileChains,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);

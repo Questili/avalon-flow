@@ -101,6 +101,7 @@ import * as KinFiles from "./files/KinFiles.ts";
 import * as FollowUps from "./watches/followUps.ts";
 import * as KinWhy from "./why/KinWhy.ts";
 import * as Operations from "./operations/Operations.ts";
+import * as AgentFence from "./fence/AgentFence.ts";
 
 const enabled = Layer.effect(
   KinServer,
@@ -261,6 +262,7 @@ const enabled = Layer.effect(
       ),
     ).pipe(
       Layer.merge(KinShell.layer),
+      Layer.merge(AgentFence.layer()),
       Layer.merge(Operations.layer),
       Layer.merge(KinFiles.layer),
       Layer.merge(KinScheduled.layer),

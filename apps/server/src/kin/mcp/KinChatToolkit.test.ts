@@ -467,7 +467,7 @@ it.effect("an owner-only turn posts nothing where a teammate reads, and the owne
         intent: "evidence",
       })).isError,
     );
-    // Nor where a teammate once read: a group stays shared after everyone else leaves.
+    // Once the last non-owner-level teammate leaves, owner-only access returns at once.
     const groups = Context.get(Option.getOrThrow((yield* Kin.KinServer).services), KinGroups);
     const past = yield* groups.create([person], {
       orgId: person.orgId,
@@ -481,21 +481,18 @@ it.effect("an owner-only turn posts nothing where a teammate reads, and the owne
       chatId: past.chatId,
       memberId: KinMemberId.make(left!.memberId),
     });
-    assert.include(
-      errorOf(
-        yield* call("kin_chat_post", {
-          chatId: past.chatId,
-          body: "Invented private brief",
-          intent: "evidence",
-          clientMessageId: "routine-3",
-        }),
-      ),
-      { reason: "not_allowed", message: PRIVATE_DESTINATION },
+    assert.isFalse(
+      (yield* call("kin_chat_post", {
+        chatId: past.chatId,
+        body: "Invented private brief",
+        intent: "evidence",
+        clientMessageId: "routine-3",
+      })).isError,
     );
     assert.deepStrictEqual(
       yield* sql`SELECT body FROM kin_messages WHERE chat_id = ${past.chatId}
         AND author_kind = 'agent' ORDER BY seq`,
-      [],
+      [{ body: "Invented private brief" }],
     );
 
     // A message written for the teammate reaches their own chat with the lead (H03), checked
