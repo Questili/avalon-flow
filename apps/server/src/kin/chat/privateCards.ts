@@ -238,21 +238,39 @@ const loadPlansByWidget = Effect.fn("KinPrivateCards.loadPlans")(function* (
   return map;
 });
 
-/** Whom a card asks: its own `addressedTo`, else, on one drawn before cards carried it, its ask's. */
+/**
+ * Whose a person's own mailbox's mail card is, from its connection: cards drawn before they
+ * carried `addressedTo` have only that. Asks in `kin_asks` always carried it.
+ */
+const mailboxOwners = Effect.fn("KinPrivateCards.mailboxOwners")(function* (
+  orgId: KinOrgId,
+  widgetIds: ReadonlyArray<KinWidgetId>,
+) {
+  const owners = new Map<KinWidgetId, KinPersonId>();
+  if (widgetIds.length === 0) return owners;
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ widgetId: KinWidgetId; personId: KinPersonId }>`
+    SELECT k.widget_id AS "widgetId", c.person_id AS "personId"
+    FROM kin_connection_asks k JOIN kin_connections c ON c.org_id = k.org_id
+      AND c.connection_id = k.connection_id
+    WHERE k.org_id = ${orgId} AND k.widget_id IN ${sql.in(widgetIds)}
+      AND c.person_id IS NOT NULL`;
+  for (const row of rows) owners.set(row.widgetId, row.personId);
+  return owners;
+});
+
 const cardAddressee = (
   card: ChoiceCard,
-  ask: Pick<AskRowMeta, "recipient" | "personId"> | undefined,
+  mailboxOwner: KinPersonId | undefined,
 ): ChoiceCard["addressedTo"] =>
   card.addressedTo ??
-  (ask === undefined
+  (card.send === undefined || mailboxOwner === undefined
     ? undefined
-    : ask.recipient === "person"
-      ? { kind: "person", personId: ask.personId }
-      : { kind: "owner_level" });
+    : { kind: "person", personId: mailboxOwner });
 
 /**
- * Whether `personId` may tap this send card: not when the card or its ask is someone else's, so
- * an owner reading a teammate's mail card never confirms it, however old the card.
+ * Whether `personId` may tap this send card: not when the card or its mailbox is someone else's,
+ * so an owner reading a teammate's mail card never confirms it, however old the card.
  */
 export const sendTapRefused = Effect.fn("KinPrivateCards.sendTapRefused")(function* (
   orgId: KinOrgId,
@@ -261,8 +279,8 @@ export const sendTapRefused = Effect.fn("KinPrivateCards.sendTapRefused")(functi
   personId: KinPersonId,
 ) {
   if (card.send === undefined) return false;
-  const ask = (yield* loadAsksByWidget(orgId, [widgetId])).get(widgetId);
-  return [card.addressedTo, cardAddressee(card, ask)].some(
+  const owner = (yield* mailboxOwners(orgId, [widgetId])).get(widgetId);
+  return [card.addressedTo, cardAddressee(card, owner)].some(
     (to) => to?.kind === "person" && to.personId !== personId,
   );
 });
@@ -650,13 +668,14 @@ export const cardsForViewer = Effect.fn("KinPrivateCards.forViewer")(function* (
   if (widgetMap.size === 0) return page;
   const widgetIds = [...widgetMap.keys()];
   const asksByWidget = yield* loadAsksByWidget(orgId, widgetIds);
-  // A card drawn before cards carried `addressedTo` takes it from its ask, so clients show whose it is.
+  const owners = yield* mailboxOwners(orgId, widgetIds);
+  // A mail card drawn before cards carried `addressedTo` takes it from its mailbox, so clients
+  // show whose it is.
   const addressed = {
     ...page,
     widgets: page.widgets.map((widget) => {
       const card = widgetMap.get(widget.widgetId)?.card;
-      const to =
-        card === undefined ? undefined : cardAddressee(card, asksByWidget.get(widget.widgetId));
+      const to = card === undefined ? undefined : cardAddressee(card, owners.get(widget.widgetId));
       return card?.addressedTo !== undefined ||
         to === undefined ||
         typeof widget.state !== "object" ||
