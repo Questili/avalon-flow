@@ -277,6 +277,9 @@ export const withUpkeep = (core: FilesCore) => {
             ),
           );
           if (made === undefined) return false;
+          // Changed when its latest version was written, not when Files first held it.
+          yield* sql`UPDATE kin_files SET changed_at = ${doc.versionAt}
+            WHERE org_id = ${orgId} AND file_id = ${made}`;
           if (dropped)
             yield* trashItems(orgId, mover, { all: true }, batch(), [yield* chainOf(orgId, made)]);
           return true;

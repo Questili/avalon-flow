@@ -110,7 +110,7 @@ export const replayColumns = new Map([
   ],
   [
     "kin_file_changes",
-    "actor_id actor_kind after_audience after_sha at batch_id before_audience before_sha chat_id coding_agent_key file_id for_person_id from_name from_parent op org_id seq source_key to_name to_parent undone_in wakeup_id",
+    "actor_id actor_kind after_audience after_sha at batch_id before_audience before_sha chat_id coding_agent_key file_id for_person_id from_name from_parent op org_id readers_json seq source_key to_name to_parent undone_in wakeup_id",
   ],
   ["kin_file_copies", "attachment_id bytes made_at org_id sha256"],
   ["kin_file_plans", "ask expires_at made_at org_id person_id plan_id seal used_at"],

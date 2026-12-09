@@ -410,4 +410,27 @@ describe("Files replacing Docs: the review's harms", () => {
         );
       }),
   );
+  flowTest("P3-1. a save by name revises the file it sees, past a hidden one of that name", () =>
+    Effect.gen(function* () {
+      const { files } = yield* seedFlow;
+      const sql = yield* SqlClient.SqlClient;
+      const folder = yield* files.folderFor(orgId, "client:c1");
+      const save = (personId: KinPersonId, key: string, body: string) =>
+        files.saveForAgent(
+          orgId,
+          Effect.succeed(agentFor(personId)),
+          { parentId: folder, name: "Notes.md" },
+          key,
+          text(body),
+        );
+      const hidden = yield* save(rhea, "owner-notes", "the owner's notes");
+      yield* files.label(orgId, tap(rhea), hidden.id, "owners");
+      const mine = yield* save(people.member, "meera-1", "Meera's first");
+      const again = yield* save(people.member, "meera-2", "Meera's second");
+      assert.strictEqual(again.id, mine.id, "her own file, revised");
+      const [count] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_files
+        WHERE org_id = ${orgId} AND parent_id = ${folder} AND trashed_at IS NULL`;
+      assert.strictEqual(count!.n, 2);
+    }),
+  );
 });

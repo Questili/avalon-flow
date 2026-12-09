@@ -46,7 +46,7 @@ const CASES = [
 describe("a file someone uploaded, opened in Kin", () => {
   for (const one of CASES)
     it(`never runs what ${one.name} (${JSON.stringify(one.mimeType)}) carries`, async () => {
-      window.__kinRan = undefined;
+      delete window.__kinRan;
       const minted: Array<string> = [];
       const original = URL.createObjectURL.bind(URL);
       const spy = vi.spyOn(URL, "createObjectURL").mockImplementation((object) => {

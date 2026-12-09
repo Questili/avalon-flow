@@ -3795,19 +3795,23 @@ export function build(
       return yield* refused("Change the source document instead of replacing this file.");
     if (!chain.some((node) => roleRecord(node.role) !== undefined))
       return yield* refused("Save this file in a client or project folder.");
-    // A file of that name already there, which this turn sees, is the one it saves over.
-    const named =
+    // A file of that name already there, which this turn sees, is the one it saves over; one it
+    // can't see is passed over, never chosen and then dropped.
+    const same =
       "id" in target
-        ? undefined
+        ? []
         : (yield* rowsBy(sql`f.org_id = ${orgId} AND f.parent_id = ${row.fileId}
             AND f.trashed_at IS NULL AND f.kind = 'file' AND f.record_id IS NULL
-            AND f.source_key IS NULL ORDER BY f.serial`)).find(
+            AND f.source_key IS NULL ORDER BY f.serial`)).filter(
             (one) => nameKey(one.name) === nameKey(target.name),
           );
-    const over =
-      named === undefined
-        ? undefined
-        : (yield* visible(orgId, viewer, [named.fileId])).get(named.fileId);
+    const shownSame = yield* visible(
+      orgId,
+      viewer,
+      same.map((one) => one.fileId),
+    );
+    const named = same.find((one) => shownSame.has(one.fileId));
+    const over = named === undefined ? undefined : shownSame.get(named.fileId);
     const reach = reachOf(over ?? chain);
     if (!reach.owners && reach.money !== true && (yield* turnSensitive(orgId, actor.wakeupId)))
       return yield* refused("This turn saw private information and can't save a file here.");
