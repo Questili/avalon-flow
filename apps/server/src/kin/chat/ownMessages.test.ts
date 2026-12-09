@@ -795,3 +795,144 @@ it.effect(
       }).pipe(Effect.provide(layer)),
     ),
 );
+
+it.effect("a rewrite keeps a held picture held, and decides only the addresses it adds", () =>
+  Effect.andThen(
+    TestClock.setTime(IST_MON_0930),
+    Effect.gen(function* () {
+      const { sql, orgId, say, wake } = yield* ambermill;
+      const services = Option.getOrThrow((yield* Kin.KinServer).services);
+      const picture = (name: string) => `![${name}](https://cdn.example/${name}.png)`;
+      const loads = (messageId: string) =>
+        sql<{ address: string; load: string }>`SELECT address, load
+          FROM kin_message_outside_media
+          WHERE org_id = ${orgId} AND message_id = ${messageId} AND kind = 'media'
+          ORDER BY address`.pipe(
+          Effect.map((rows) => Object.fromEntries(rows.map((row) => [row.address, row.load]))),
+        );
+      const turn = yield* wake("finance");
+      const replace = (messageId: string, body: string) =>
+        replaceOwn({
+          orgId,
+          agentId: KinAgentId.make("finance"),
+          wakeupId: turn,
+          messageId: KinMessageId.make(messageId),
+          body,
+          now: 0,
+        }).pipe(Effect.provide(Layer.succeedContext(services)));
+
+      // Posted by the server on a turn's behalf, so its picture waits for a tap.
+      const first = `The proof: ${picture("proof")}`;
+      yield* say("finance", "m-proof", first);
+      assert.deepStrictEqual(yield* loads("m-proof"), {
+        "https://cdn.example/proof.png": "tap",
+      });
+
+      // A clean turn rewrites it: the held picture stays held; the one it adds loads.
+      yield* replace("m-proof", `${first} and the mock: ${picture("mock")}`);
+      assert.deepStrictEqual(yield* loads("m-proof"), {
+        "https://cdn.example/mock.png": "auto",
+        "https://cdn.example/proof.png": "tap",
+      });
+      // Taken out, the held picture keeps its decision; put back by a later edit, it still waits.
+      yield* replace("m-proof", `Only the mock: ${picture("mock")}`);
+      assert.deepStrictEqual(yield* loads("m-proof"), {
+        "https://cdn.example/mock.png": "auto",
+        "https://cdn.example/proof.png": "tap",
+      });
+      yield* replace("m-proof", `${first} again`);
+      assert.deepStrictEqual(yield* loads("m-proof"), {
+        "https://cdn.example/proof.png": "tap",
+      });
+    }).pipe(Effect.provide(layer)),
+  ),
+);
+
+it.effect(
+  "an extension keeps a held picture held, and a turn that read outside holds what it adds",
+  () =>
+    Effect.andThen(
+      TestClock.setTime(IST_MON_0930),
+      Effect.gen(function* () {
+        const { sql, repo, orgId, chatOf, say, wake } = yield* ambermill;
+        const chat = chatOf("finance");
+        const picture = (name: string) => `![${name}](https://cdn.example/${name}.png)`;
+        const loads = (messageId: string) =>
+          sql<{ address: string; load: string }>`SELECT address, load
+          FROM kin_message_outside_media
+          WHERE org_id = ${orgId} AND message_id = ${messageId} AND kind = 'media'
+          ORDER BY address`.pipe(
+            Effect.map((rows) => Object.fromEntries(rows.map((row) => [row.address, row.load]))),
+          );
+        const turn = yield* wake("finance");
+        const extend = (messageId: string, body: string) =>
+          repo.extendAgentReply({
+            orgId,
+            chatId: chat,
+            messageId: KinMessageId.make(messageId),
+            agentId: KinAgentId.make("finance"),
+            threadId: ThreadId.make("finance-thread"),
+            wakeupId: turn,
+            audience: "owner",
+            body,
+          });
+
+        // Posted by the server on a turn's behalf, so its picture waits for a tap.
+        const draft = `The draft: ${picture("draft")}`;
+        yield* say("finance", "m-draft", draft);
+        const longer = `${draft} and the cover: ${picture("cover")}`;
+        yield* extend("m-draft", longer);
+        assert.deepStrictEqual(yield* loads("m-draft"), {
+          "https://cdn.example/cover.png": "auto",
+          "https://cdn.example/draft.png": "tap",
+        });
+
+        // Once the turn has read outside content, what it adds waits for a tap.
+        yield* markOutside({ orgId, wakeupId: turn }, "mail-connection");
+        yield* extend("m-draft", `${longer} and the back: ${picture("back")}`);
+        assert.deepStrictEqual(yield* loads("m-draft"), {
+          "https://cdn.example/back.png": "tap",
+          "https://cdn.example/cover.png": "auto",
+          "https://cdn.example/draft.png": "tap",
+        });
+      }).pipe(Effect.provide(layer)),
+    ),
+);
+
+it.effect("a system line carrying an agent's words loads only as its composer's turn would", () =>
+  Effect.andThen(
+    TestClock.setTime(IST_MON_0930),
+    Effect.gen(function* () {
+      const { sql, orgId, chatOf, wake } = yield* ambermill;
+      const services = Option.getOrThrow((yield* Kin.KinServer).services);
+      const chats = Context.get(services, KinChatService);
+      const load = (messageId: string) =>
+        sql<{ load: string }>`SELECT load FROM kin_message_outside_media
+          WHERE org_id = ${orgId} AND message_id = ${messageId} AND kind = 'media'`.pipe(
+          Effect.map((rows) => rows.map((row) => row.load)),
+        );
+      const notice = (messageId: string, composedIn?: { agentId: KinAgentId; wakeupId: string }) =>
+        chats.notice({
+          audience: "chat",
+          orgId,
+          chatId: chatOf("finance"),
+          messageId: KinMessageId.make(messageId),
+          body: `Task finished: ![result](https://cdn.example/${messageId}.png)`,
+          ...(composedIn === undefined ? {} : { composedIn }),
+        });
+      const finance = KinAgentId.make("finance");
+
+      // Whose words these are is unknown: it waits.
+      yield* notice("m-news");
+      assert.deepStrictEqual(yield* load("m-news"), ["tap"]);
+      // Named as a clean turn's words, it loads.
+      const turn = yield* wake("finance");
+      yield* notice("m-clean", { agentId: finance, wakeupId: turn });
+      assert.deepStrictEqual(yield* load("m-clean"), ["auto"]);
+      // Named as the words of a turn that read outside content, it waits.
+      yield* markOutside({ orgId, wakeupId: turn }, "mail-connection");
+      yield* notice("m-outside", { agentId: finance, wakeupId: turn });
+      assert.deepStrictEqual(yield* load("m-outside"), ["tap"]);
+    }).pipe(Effect.provide(layer)),
+  ),
+);

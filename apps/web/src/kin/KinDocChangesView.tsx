@@ -1,6 +1,6 @@
 import { KIN_CHECK_CONNECTION } from "@t3tools/client-runtime/kin/kinAnswers";
 import { useAtomValue } from "@effect/atom-react";
-import { kinBodyMarkdown } from "@t3tools/client-runtime/kin/kinChatFeed";
+import { kinDocMarkdown } from "@t3tools/client-runtime/kin/kinChatFeed";
 import {
   KIN_DOC_CHANGES,
   kinDocChanges,
@@ -69,7 +69,7 @@ function Markdown(props: KinWorkTarget & { readonly markdown: string; readonly m
         </span>
       )}
       <KinMarkdown
-        text={kinBodyMarkdown(props.markdown)}
+        text={kinDocMarkdown(props.markdown)}
         cwd={undefined}
         environmentId={props.environmentId}
       />

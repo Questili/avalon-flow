@@ -1,18 +1,14 @@
 import {
-  KIN_SPACE_LIMITS,
   KinChatError,
   KinSpaceCatalogue,
   KinOrgId,
-  KinPersonId,
   KinSpaceBody,
   KinSpaceChangeNote,
   KinSpaceId,
   KinSpaceOpInput,
   KinSpaceProblem,
   formatKinMoney,
-  kinSpaceBlocks,
   kinSpaceOutline,
-  kinSpaceRowsOf,
   NonNegativeInt,
   OrchestratorMcpFailure,
   type KinSpaceView,
@@ -28,12 +24,14 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
-import { KinIdentity } from "../chat/KinIdentity.ts";
-import { mailboxPerson } from "../connections/turnMailbox.ts";
+import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
+import { chatAsker } from "../lead/Audience.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
+import { SPACE_ASKER_REFUSAL } from "../lead/SharedTools.ts";
 import { KinRecords } from "../work/KinRecords.ts";
-import { admitted, type Lead, leadTool } from "../work/leadWork.ts";
+import { admitted, type Lead, leadTool, viewOf } from "../work/leadWork.ts";
 import { sensitiveShown } from "../work/sensitiveReads.ts";
+import { viewerOfPeople } from "../work/teamView.ts";
 import * as KinSpaces from "./KinSpaces.ts";
 
 /**
@@ -44,7 +42,7 @@ import * as KinSpaces from "./KinSpaces.ts";
 const isKinChatError = Schema.is(KinChatError);
 const noAsker = new KinChatError({
   reason: "invalid_state",
-  message: "A space is read and shaped for one person: ask in that person's own chat with you.",
+  message: SPACE_ASKER_REFUSAL,
 });
 const notData = (part: string) =>
   new KinChatError({
@@ -83,6 +81,9 @@ export const SpaceReadInput = Schema.Struct({
   behind: Schema.optional(Schema.String).annotate({
     description: "A list, figure or chart part's id: also list the records behind its number.",
   }),
+  historyBefore: Schema.optional(NonNegativeInt).annotate({
+    description: "A read's historyBefore: the layout changes before it.",
+  }),
 });
 export const SpaceReadResult = Schema.Struct({
   space: Schema.String,
@@ -92,6 +93,8 @@ export const SpaceReadResult = Schema.Struct({
   definition: KinSpaceBody,
   ...Outline,
   history: Schema.Array(KinSpaceChangeNote),
+  /** Set when they made older changes: send it back as historyBefore to read them. */
+  historyBefore: Schema.optional(Schema.Number),
   behind: Schema.optional(
     Schema.Array(
       Schema.Struct({
@@ -110,9 +113,7 @@ export const SpaceShapeInput = Schema.Struct({
   rev: Schema.optional(NonNegativeInt).annotate({
     description: "The rev from space_read or the last space_shape.",
   }),
-  ops: Schema.optional(
-    Schema.Array(KinSpaceOpInput).check(Schema.isMaxLength(KIN_SPACE_LIMITS.opsPerChange)),
-  ).annotate({
+  ops: Schema.optional(Schema.Array(KinSpaceOpInput)).annotate({
     description: "Small changes by id, applied in order, all or none.",
   }),
   undo: Schema.optional(Schema.Literal(true)).annotate({
@@ -142,21 +143,32 @@ export const SpaceShapeResult = Schema.Union([
   }),
 ]);
 
-/** The one person whose own direct chat with this agent the turn is, as their mailbox is (`mailboxPerson`). */
+/** The one person who explicitly asked in chat (by message or card tap) in this turn. */
 const personOf = Effect.fn("KinSpaceTools.person")(function* (lead: Lead) {
+  const asker = yield* chatAsker(lead);
+  if (asker === null) return yield* noAsker;
   const orgId = KinOrgId.make(lead.orgId);
-  const alone = yield* mailboxPerson(lead);
-  if (alone === null) return yield* noAsker;
-  const personId = KinPersonId.make(alone);
-  const person = { _tag: "person" as const, orgId, personId };
-  return { orgId, personId, person, people: [person] };
+  const person = { _tag: "person" as const, orgId, personId: asker };
+  return { orgId, personId: asker, person, people: [person] };
+});
+
+/**
+ * Whose sight record data in this turn is read through: in an owner-only turn, the asker's own;
+ * in any turn others read, the shared view (`viewOf`) so record tools and space tools agree.
+ */
+const readViewerOf = Effect.fn("KinSpaceTools.readViewer")(function* (
+  lead: Lead,
+  people: ReadonlyArray<PersonIdentity>,
+) {
+  const team = yield* viewOf(lead);
+  return team === undefined
+    ? yield* KinSpaces.viewerFor(people, lead.orgId)
+    : viewerOfPeople(team.people);
 });
 
 /** A view that counted a confidential row marks the turn, as reading that row would. */
-const marked = (lead: Lead, view: KinSpaceView) =>
-  view.lists.some((one) => one.rows.some((row) => row.sensitive === true))
-    ? sensitiveShown({ orgId: lead.orgId, wakeupId: lead.wakeupId })
-    : Effect.void;
+const marked = (lead: Lead, hasSensitive: boolean) =>
+  hasSensitive ? sensitiveShown({ orgId: lead.orgId, wakeupId: lead.wakeupId }) : Effect.void;
 
 const outlineOf = (view: KinSpaceView, now: number) => {
   const { text, parts, warnings } = kinSpaceOutline(view, now);
@@ -176,7 +188,8 @@ const runCatalogue = Effect.fnUntraced(function* (
 ) {
   yield* admitted(lead, "space_catalogue", input);
   const { orgId, people } = yield* personOf(lead);
-  const all = yield* KinSpaces.catalogue(people, orgId);
+  const viewer = yield* readViewerOf(lead, people);
+  const all = yield* KinSpaces.catalogueFor(people, orgId, viewer);
   return input.space === undefined
     ? all
     : { ...all, spaces: all.spaces.filter((one) => one.id === input.space) };
@@ -185,15 +198,33 @@ const runCatalogue = Effect.fnUntraced(function* (
 const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceReadInput.Type) {
   yield* admitted(lead, "space_read", input);
   const { orgId, people } = yield* personOf(lead);
-  const view = yield* KinSpaces.view(people, { orgId, space: input.space });
-  yield* marked(lead, view);
+  const viewer = yield* readViewerOf(lead, people);
+  const { view, hasSensitive } = yield* KinSpaces.viewWithMeta(
+    people,
+    { orgId, space: input.space },
+    viewer,
+    true,
+  );
+  yield* marked(lead, hasSensitive);
   const now = yield* Clock.currentTimeMillis;
-  const part =
+  const behindPart =
     input.behind === undefined
       ? undefined
-      : kinSpaceBlocks(view.body).find((block) => block.id === input.behind);
-  if (input.behind !== undefined && (part === undefined || !("source" in part)))
-    return yield* notData(input.behind);
+      : yield* KinSpaces.partRows(
+          people,
+          { orgId, space: input.space, part: input.behind },
+          viewer,
+        );
+  if (input.behind !== undefined && behindPart === null) return yield* notData(input.behind);
+  const history =
+    input.historyBefore === undefined
+      ? { notes: view.history, next: view.historyBefore }
+      : yield* KinSpaces.history(people, {
+          orgId,
+          space: input.space,
+          before: input.historyBefore,
+        });
+  const part = behindPart?.block;
   const summed =
     part !== undefined && "agg" in part && part.agg.op === "sum"
       ? part.agg.field
@@ -206,11 +237,12 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceRead
     from: view.from,
     definition: view.body,
     ...outlineOf(view, now),
-    history: view.history,
-    ...(part === undefined
+    history: history.notes,
+    ...(history.next === undefined ? {} : { historyBefore: history.next }),
+    ...(behindPart === undefined || behindPart === null
       ? {}
       : {
-          behind: kinSpaceRowsOf(view, part, now).map((row) => {
+          behind: behindPart.rows.map((row) => {
             const amount = summed === undefined ? undefined : amountText(row.values[summed]);
             const title = row.values.title;
             return {
@@ -227,6 +259,8 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceRead
 const runShape = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceShapeInput.Type) {
   yield* admitted(lead, "space_shape", input);
   const { orgId, personId, person, people } = yield* personOf(lead);
+  const viewer = yield* readViewerOf(lead, people);
+  const why = input.why?.trim();
   const result = yield* KinSpaces.shape(
     {
       people,
@@ -245,12 +279,17 @@ const runShape = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceSha
       ...(input.ops === undefined ? {} : { ops: input.ops }),
       ...(input.undo === undefined ? {} : { undo: input.undo }),
       ...(input.restore === undefined ? {} : { restore: input.restore }),
-      ...(input.why === undefined ? {} : { why: input.why.trim().slice(0, 200) }),
+      ...(why === undefined || why === "" ? {} : { why }),
     },
   );
   if (!result.ok) return result;
-  const view = yield* KinSpaces.view(people, { orgId, space: input.space });
-  yield* marked(lead, view);
+  const { view, hasSensitive } = yield* KinSpaces.viewWithMeta(
+    people,
+    { orgId, space: input.space },
+    viewer,
+    true,
+  );
+  yield* marked(lead, hasSensitive);
   return { ...result, ...outlineOf(view, yield* Clock.currentTimeMillis) };
 });
 
@@ -287,7 +326,7 @@ const shared = {
 export const spaceCatalogueTool = Tool.make("space_catalogue", {
   ...shared,
   description:
-    "What the person asking can build their own spaces (pages such as prospects) from: each block kind and what it takes, the lists they may read with each field's name, label and type, what a block may run for them, and the sizes a space keeps to. A list or field that isn't here doesn't exist for them. Read-only.",
+    "What the person asking can build their own spaces (pages such as prospects) from: each block kind and what it takes, the lists they may read with each field's name, label and type, and what a block may run for them. A list or field that isn't here doesn't exist for them. Read-only.",
   parameters: SpaceCatalogueInput,
   success: KinSpaceCatalogue,
 }).annotate(McpSchema.EnabledWhen, enabled);
@@ -295,7 +334,7 @@ export const spaceCatalogueTool = Tool.make("space_catalogue", {
 export const spaceReadTool = Tool.make("space_read", {
   ...shared,
   description:
-    "Read the asking person's own layout of a space (prospects): an outline of exactly what their page shows (each part by id, counts, up to three titles per list or column, figure values, warnings, how it looks on a phone), the same as parts, the definition with its rev, and their last five layout changes. behind: a part's id also lists the records behind its number. Read-only; records change with the record tools.",
+    "Read the asking person's own layout of a space (prospects): an outline of exactly what their page shows (each part by id, counts, up to three titles per list or column, figure values, warnings, how it looks on a phone), the same as parts, the definition with its rev, and their latest layout changes. behind: a part's id also lists the records behind its number. Read-only; records change with the record tools.",
   parameters: SpaceReadInput,
   success: SpaceReadResult,
 }).annotate(McpSchema.EnabledWhen, enabled);

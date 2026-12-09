@@ -1807,6 +1807,10 @@ const RAW_ROUTES: Record<string, string> = Object.fromEntries(
       ],
       [["GET /api/kin/export/*"], "a signed link, its session still live and still the owner's"],
       [
+        ["GET /api/kin/outside-media/*"],
+        "a signed URL bound to a live Kin chat session (and message sight for message claims), which refuses a key",
+      ],
+      [
         ["GET /api/kin/github-app/new", "GET /api/kin/github-app/created"],
         "the GitHub App setup's one-time state",
       ],
