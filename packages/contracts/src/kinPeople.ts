@@ -295,13 +295,11 @@ export const KinPersonProfile = Schema.Struct({
   /** Their own quiet hours; absent, the company's (`KinPeopleProfilesResult.quietHours`). */
   quietHours: Schema.optional(KinPersonQuietHours),
   /**
-   * Kin holds non-urgent lines outside their working hours until those start. Absent, the
-   * default: on for everyone but the owner.
+   * Deprecated: kept optional on the wire for older installed clients; no longer read or written.
    */
   holdOutsideHours: Schema.optional(Schema.Boolean),
   /**
-   * In their quiet hours a reply to what they asked still rings (`ANSWER_RINGS_WITHIN_MS`);
-   * absent, on. Only on their own profile.
+   * Deprecated: kept optional on the wire for older installed clients; no longer read or written.
    */
   answersRing: Schema.optional(Schema.Boolean),
   /**
@@ -312,8 +310,8 @@ export const KinPersonProfile = Schema.Struct({
   /** Where what they open from a chat shows; absent, beside it ("side"). Only on their own profile. */
   chatOpensIn: Schema.optional(KinChatOpensIn),
   /**
-   * Away until this day, on their own calendar: Kin holds non-urgent lines until it starts.
-   * Absent once the day has come, and from older hosts.
+   * Away until this day, on their own calendar: shown on their profile so teammates and agents
+   * can plan around it. Absent once the day has come, and from older hosts.
    */
   awayUntil: Schema.optional(KinDay),
   /** The tasks they hold now; only the owner reads it. */
@@ -348,8 +346,9 @@ export const KinPeopleUpdateProfileInput = Schema.Struct({
   talkStyle: Schema.optional(Schema.String.check(Schema.isMaxLength(KIN_PROFILE_TALK_MAX))),
   /** Null goes back to the company's. */
   quietHours: Schema.optional(Schema.NullOr(KinPersonQuietHours)),
+  /** Deprecated: kept optional on the wire for older installed clients; accepted and ignored. */
   holdOutsideHours: Schema.optional(Schema.Boolean),
-  /** Only their own. */
+  /** Deprecated: kept optional on the wire for older installed clients; accepted and ignored. */
   answersRing: Schema.optional(Schema.Boolean),
   /** Only their own. */
   chatsSettleAfterHours: Schema.optional(KinChatsSettleAfterHours),

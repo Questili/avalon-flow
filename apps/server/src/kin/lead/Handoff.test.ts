@@ -2954,7 +2954,7 @@ it.effect("a teammate's words passed on still show", () =>
   ),
 );
 
-it.effect("quiet hours hold a personal question's push and the sender hears once", () =>
+it.effect("personal questions post immediately during quiet hours without a hold notice", () =>
   runTeammate(({ ctx, mate }) =>
     Effect.gen(function* () {
       const { sql, orgId, owner, chats, services } = ctx;
@@ -2995,9 +2995,7 @@ it.effect("quiet hours hold a personal question's push and the sender hears once
       const notes = Effect.map(history(), (page) =>
         page.messages.filter((message) => message.body.includes("Rhea will be notified")),
       );
-      const [notice] = yield* notes;
-      assert.strictEqual(notice?.author._tag, "system");
-      assert.lengthOf(yield* notes, 1);
+      assert.lengthOf(yield* notes, 0);
       for (const { questionId } of [withdrew, delivered]) {
         const [row] = yield* sql<{ widgetId: string | null }>`SELECT widget_id AS "widgetId"
           FROM kin_questions WHERE org_id = ${orgId} AND question_id = ${questionId}`;
@@ -3015,7 +3013,7 @@ it.effect("quiet hours hold a personal question's push and the sender hears once
           queue,
         ),
       );
-      assert.lengthOf(yield* notes, 1);
+      assert.lengthOf(yield* notes, 0);
     }),
   ),
 );

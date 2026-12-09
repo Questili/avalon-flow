@@ -1,0 +1,12 @@
+# Aggregate resource slice shared by all fenced Avalon Flow agent runs.
+# Installed by setup.sh into /etc/systemd/system/. Limits are relative shares of the
+# host so concurrent runaway agents cannot starve or OOM-kill kin-server or sshd.
+[Unit]
+Description=Avalon Flow fenced agent slice
+Documentation=https://github.com/Questili/avalon-flow/tree/main/ops/kin/host
+
+[Slice]
+CPUWeight=10
+IOWeight=10
+MemoryMax=75%
+TasksMax=25%

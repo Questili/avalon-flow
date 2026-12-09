@@ -36,8 +36,6 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
-import { Label } from "../components/ui/label";
-import { Switch } from "../components/ui/switch";
 import { Textarea } from "../components/ui/textarea";
 import { Toggle } from "../components/ui/toggle";
 import { type ComposerImageAttachment } from "../composerDraftStore";
@@ -795,19 +793,6 @@ function KinProfileForm(props: {
             </div>
           )}
         </KinSettingsField>
-      ) : null}
-      {props.mine ? (
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex flex-col gap-0.5">
-            <Label htmlFor="kin-profile-hold">{KIN_PROFILE_COPY.holdLabel}</Label>
-            <p className="text-xs text-muted-foreground">{KIN_PROFILE_COPY.holdHint}</p>
-          </div>
-          <Switch
-            id="kin-profile-hold"
-            checked={draft.holdOutside}
-            onCheckedChange={(checked) => set({ holdOutside: checked })}
-          />
-        </div>
       ) : null}
     </KinSettingsFormDialog>
   );

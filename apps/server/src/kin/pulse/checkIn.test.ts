@@ -578,15 +578,11 @@ describe("pulse check-ins", () => {
       const evening = activity === "evening" || dst;
       if (evening)
         yield* companyClock(dst ? "America/New_York" : "UTC", '{"from":"02:00","to":"03:00"}');
-      // Quiet hours past the slot's whole hour: the check-in first comes due when they end.
+      // Quiet hours mute alerts only: the check-in runs at its scheduled slot without waiting.
       if (activity === "after-quiet") yield* companyClock("UTC", '{"from":"14:00","to":"17:00"}');
       // 23:40 in New York on Sunday 1 November 2026, a 25-hour day: 04:40 UTC the next day.
       const opens = dst ? Date.UTC(2026, 10, 2, 4, 40) : evening ? MONDAY + DAY - 3 * MINUTE : SLOT;
-      const due = evening
-        ? opens + 20_000
-        : activity === "after-quiet"
-          ? MONDAY + 17 * HOUR
-          : SLOT + looseOffsetMs(afternoon, "2026-11-16");
+      const due = evening ? opens + 20_000 : SLOT + looseOffsetMs(afternoon, "2026-11-16");
       const personWrites = (seq: number, at: number) =>
         chatLine({ id: `owner-${seq}`, to: chief, person: owner, seq, at });
       yield* TestClock.setTime(opens);
@@ -1130,15 +1126,14 @@ describe("pulse check-ins", () => {
           facts: 0,
           outside: 0,
         });
-        // An evening summary its owner's quiet hours would hold past midnight in the company's
-        // zone isn't queued: 22:30 in Tokyo is 13:30 on this UTC host, and 08:00 there still today.
+        // Quiet hours mute alerts only; an evening summary at 22:30 Tokyo queues immediately.
         yield* companyClock("Asia/Tokyo", '{"from":"22:00","to":"08:00"}');
-        assert.deepStrictEqual(
+        assert.include(
           yield* run("checkin-evening", MONDAY + 4 * DAY + 13 * HOUR + 30 * MINUTE, {
             lines: [mail("late", "Dev", "Another change")],
             seen: [],
           }),
-          { _tag: "past_its_day" },
+          { _tag: "queued", outside: 1 },
         );
       }).pipe(Effect.provide(layer)),
   );
@@ -1212,14 +1207,13 @@ describe("pulse check-ins", () => {
           outside: nothingOutside,
         });
       const held = yield* at("checkin-late");
-      assert.strictEqual(held._tag === "queued" ? held.notBefore : 0, MONDAY + DAY + 8 * HOUR);
-      // Stored on the event: fired again after a restart, the same hold stands.
+      assert.strictEqual(held._tag, "queued");
+      assert.strictEqual(held._tag === "queued" ? held.notBefore : 0, night);
       const again = yield* at("checkin-late");
-      assert.strictEqual(again._tag === "duplicate" ? again.notBefore : 0, MONDAY + DAY + 8 * HOUR);
+      assert.strictEqual(again._tag, "duplicate");
       const asked = yield* at("checkin-late", "run-now-2");
       assert.strictEqual(asked._tag === "queued" ? asked.notBefore : 0, night);
-      // Away until Friday: the week's morning briefs wait for them, and only the latest goes, with
-      // what the earlier ones carried.
+      // Away no longer holds check-ins; each morning brief queues for its own day.
       const sql = yield* SqlClient.SqlClient;
       yield* sql`UPDATE kin_people SET away_until = '2026-11-20' WHERE person_id = ${owner}`;
       yield* record({ key: "W-2", list: "work", title: "Invented brochure", dueAt: MONDAY - DAY });
@@ -1243,16 +1237,8 @@ describe("pulse check-ins", () => {
           facts: 1,
         },
       );
-      assert.include(yield* morning(2), { _tag: "queued", facts: 2, outside: 1 });
-      assert.include(yield* morning(3), { _tag: "queued", facts: 2, outside: 1 });
-      const briefs = yield* sql<{ key: string; state: string }>`SELECT dedupe_key AS key, state
-        FROM kin_events WHERE org_id = ${orgId} AND dedupe_key LIKE 'checkin:checkin-morning:%'
-        ORDER BY dedupe_key`;
-      assert.deepStrictEqual(briefs, [
-        { key: "checkin:checkin-morning:2026-11-17", state: "expired" },
-        { key: "checkin:checkin-morning:2026-11-18", state: "expired" },
-        { key: "checkin:checkin-morning:2026-11-19", state: "queued" },
-      ]);
+      assert.include(yield* morning(2), { _tag: "queued", facts: 2, outside: 0 });
+      assert.include(yield* morning(3), { _tag: "queued", facts: 0, outside: 0 });
     }).pipe(Effect.provide(layer)),
   );
 
@@ -1279,26 +1265,26 @@ describe("pulse check-ins", () => {
         });
       yield* TestClock.setTime(MONDAY + 15 * HOUR);
       assert.isFalse(yield* line("Invented daytime line."));
+      // Quiet hours mute alerts only; holdIfQuiet never withholds lines.
       yield* TestClock.setTime(MONDAY + 23 * HOUR);
-      assert.isTrue(yield* line("Invented first night line."));
-      yield* TestClock.setTime(MONDAY + DAY + 3 * HOUR);
-      assert.isTrue(yield* line("Invented second night line."));
+      assert.isFalse(yield* line("Invented first night line."));
+      // Pre-existing legacy rows in kin_held_posts still drain once, merged per chat.
+      const sql = yield* SqlClient.SqlClient;
+      const due = MONDAY + DAY + 8 * HOUR;
+      yield* sql`INSERT INTO kin_held_posts (hold_id, org_id, chat_id, person_id, kind, body,
+          audience, held_at, deliver_at)
+        VALUES ('h1', ${orgId}, 'chat-cos', ${owner}, 'memory', 'Invented first night line.',
+            'owner', ${MONDAY + 23 * HOUR}, ${due}),
+          ('h2', ${orgId}, 'chat-cos', ${owner}, 'memory', 'Invented second night line.',
+            'owner', ${MONDAY + DAY + 3 * HOUR}, ${due})`;
       assert.strictEqual(yield* deliverHeld(orgId, chat), 0);
-      yield* TestClock.setTime(MONDAY + DAY + 8 * HOUR);
+      yield* TestClock.setTime(due);
       assert.strictEqual(yield* deliverHeld(orgId, chat), 1);
       assert.strictEqual(yield* deliverHeld(orgId, chat), 0);
       assert.deepStrictEqual(
         posted.map((one) => one.body),
         ["Invented first night line.\n\nInvented second night line."],
       );
-      // Kin asleep all day wakes in the next night: the line waits for that night's end.
-      yield* TestClock.setTime(MONDAY + DAY + 23 * HOUR);
-      assert.isTrue(yield* line("Invented third night line."));
-      yield* TestClock.setTime(MONDAY + 2 * DAY + 23 * HOUR);
-      assert.strictEqual(yield* deliverHeld(orgId, chat), 0);
-      yield* TestClock.setTime(MONDAY + 3 * DAY + 8 * HOUR);
-      assert.strictEqual(yield* deliverHeld(orgId, chat), 1);
-      assert.lengthOf(posted, 2);
     }).pipe(Effect.provide(layer)),
   );
 
@@ -1453,7 +1439,7 @@ describe("pulse check-ins", () => {
       yield* morning(1, many("c", 70));
       assert.strictEqual((yield* listed("morning:2026-11-17")).notListed, 10);
       yield* morning(2, many("d", 5));
-      assert.strictEqual((yield* listed("morning:2026-11-18")).notListed, 15);
+      assert.isUndefined((yield* listed("morning:2026-11-18")).notListed);
     }).pipe(Effect.provide(layer)),
   );
 
@@ -1579,7 +1565,7 @@ describe("pulse check-ins", () => {
         const hours = { days: [1, 2, 3, 4, 5], start: "09:02", end: "18:00" };
         yield* sql`UPDATE kin_people SET work_hours_json = ${JSON.stringify(hours)}
           WHERE org_id = ${orgId} AND person_id = ${mate}`;
-        const posted: Array<readonly [string, number | undefined]> = [];
+        const posted: Array<string> = [];
         const send = (at: number, factKey: string, person = "Meera") =>
           nudge({
             orgId,
@@ -1589,9 +1575,9 @@ describe("pulse check-ins", () => {
             factKey,
             text: "W-8 was due Saturday; the launch waits on it. Still on for today?",
             chatFor: () => Effect.succeed(KinChatId.make("chat-mate")),
-            post: (_chatId, clientMessageId, _personId, notBefore) =>
+            post: (_chatId, clientMessageId) =>
               Effect.sync(() => {
-                posted.push([clientMessageId, notBefore]);
+                posted.push(clientMessageId);
                 return undefined;
               }),
           }).pipe(
@@ -1604,12 +1590,8 @@ describe("pulse check-ins", () => {
           viewer: { _tag: "people", people: [mate] },
         });
         const factKey = facts.find((fact) => fact.subject.key === "W-8")!.key;
-        // Before their hours it is taken and held until they start, as that day's nudge.
-        assert.strictEqual(yield* send(MONDAY + 7 * HOUR, factKey), "sent");
-        assert.isAbove(posted[0]![1]!, MONDAY + 7 * HOUR);
-        const questionRaisesAt = raiseAt(MONDAY + 7 * HOUR, "UTC", hours);
-        assert.strictEqual(questionRaisesAt, MONDAY + 9 * HOUR + 2 * MINUTE);
-        assert.strictEqual(posted[0]![1], questionRaisesAt);
+        // Monday morning nudge posts immediately and reserves Monday's slot.
+        assert.strictEqual(yield* send(MONDAY + 10 * HOUR, factKey), "sent");
         assert.include(yield* send(MONDAY + 10 * HOUR, "task_late:nope"), "can't see that fact");
         // Found as clients are: any case, a start of the name, a close spelling, the handle.
         for (const typed of ["meera", "Mee", "Meeru", "@mate"])
@@ -1618,12 +1600,20 @@ describe("pulse check-ins", () => {
           yield* send(MONDAY + 10 * HOUR, factKey, "Meena Rao"),
           "No one called Meena Rao",
         );
-        // Same-day dedupe still holds.
-        assert.include(yield* send(MONDAY + 10 * HOUR, factKey), "already nudged today");
-        // Next working day sends even when yesterday's nudge went unanswered (no 7-day backoff).
+        // Monday evening (outside working hours) still counts as Monday — refused as already
+        // nudged today, never consuming Tuesday's slot.
+        assert.include(yield* send(MONDAY + 20 * HOUR, factKey), "already nudged today");
+        // Tuesday's nudge is still available and posts immediately.
         assert.strictEqual(yield* send(MONDAY + DAY + 10 * HOUR, factKey), "sent");
-        assert.deepStrictEqual(posted.slice(1), [["pulse-nudge:mate:2026-11-17", undefined]]);
-        assert.strictEqual(posted[0]![0], "pulse-nudge:mate:2026-11-16");
+        assert.deepStrictEqual(posted, [
+          "pulse-nudge:mate:2026-11-16",
+          "pulse-nudge:mate:2026-11-17",
+        ]);
+        // Keep raiseAt check for question timing helper.
+        assert.strictEqual(
+          raiseAt(MONDAY + 7 * HOUR, "UTC", hours),
+          MONDAY + 9 * HOUR + 2 * MINUTE,
+        );
       }).pipe(Effect.provide(layer)),
   );
 

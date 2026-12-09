@@ -704,35 +704,39 @@ describe("a teammate's morning page", () => {
       }).pipe(Effect.provide(chatLayer)),
   );
 
-  it.effect("keeps her own time, days and zone, and waits out her quiet hours", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const sql = yield* SqlClient.SqlClient;
-      // Auckland, working Monday and Wednesday from 09:00: Monday 09:00 there is Sunday 20:00 UTC.
-      yield* sql`UPDATE kin_people SET time_zone = 'Pacific/Auckland',
+  it.effect(
+    "keeps her own time, days and zone, posting at her scheduled time even in quiet hours",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        // Auckland, working Monday and Wednesday from 09:00: Monday 09:00 there is Sunday 20:00 UTC.
+        yield* sql`UPDATE kin_people SET time_zone = 'Pacific/Auckland',
           work_hours_json = ${JSON.stringify({ days: [1, 3], start: "09:00", end: "17:00" })},
           quiet_hours_json = ${JSON.stringify({ from: "09:00", to: "09:30" })}
         WHERE person_id = ${zoya}`;
-      const monday = Date.UTC(2026, 10, 1, 20);
-      yield* tickAt(monday - MINUTE);
-      // Her quiet hours hold it; it goes once they end.
-      yield* tickAt(monday);
-      assert.lengthOf(yield* pagesTo(zoya), 0);
-      yield* tickAt(monday + 30 * MINUTE);
-      assert.lengthOf(yield* pagesTo(zoya), 1);
-      // A day ahead of the company, she still reads its day: Sunday, not her Monday.
-      assert.include((yield* pagesTo(zoya))[0]!.body, "is expected by Sun 8 Nov.");
-      // Tuesday is not one of her days; a new fact waits for Wednesday.
-      yield* insert({ id: "C-5", list: "clients", title: "Saltvik", category: "prospect" });
-      yield* tickAt(monday + DAY + 30 * MINUTE);
-      assert.lengthOf(yield* pagesTo(zoya), 1);
-      yield* tickAt(monday + 2 * DAY + 30 * MINUTE);
-      assert.lengthOf(yield* pagesTo(zoya), 2);
-      assert.deepStrictEqual(morningOf(null), { at: "08:00", days: [1, 2, 3, 4, 5], on: true });
-      // Six hours past her start it no longer comes that day.
-      assert.isUndefined(morningDue({ at: "08:00", days: [1] }, "UTC", MONDAY + 6 * HOUR));
-      assert.strictEqual(morningDue({ at: "08:00", days: [1] }, "UTC", MONDAY), "2026-11-02");
-    }).pipe(Effect.provide(chatLayer)),
+        const monday = Date.UTC(2026, 10, 1, 20);
+        yield* tickAt(monday - MINUTE);
+        assert.lengthOf(yield* pagesTo(zoya), 0);
+        // Posts at her scheduled Monday 09:00 (alert silenced during quiet hours); a second pass
+        // after quiet hours end posts nothing more.
+        yield* tickAt(monday);
+        assert.lengthOf(yield* pagesTo(zoya), 1);
+        yield* tickAt(monday + 30 * MINUTE);
+        assert.lengthOf(yield* pagesTo(zoya), 1);
+        // A day ahead of the company, she still reads its day: Sunday, not her Monday.
+        assert.include((yield* pagesTo(zoya))[0]!.body, "is expected by Sun 8 Nov.");
+        // Tuesday is not one of her days; a new fact waits for Wednesday.
+        yield* insert({ id: "C-5", list: "clients", title: "Saltvik", category: "prospect" });
+        yield* tickAt(monday + DAY + 30 * MINUTE);
+        assert.lengthOf(yield* pagesTo(zoya), 1);
+        yield* tickAt(monday + 2 * DAY + 30 * MINUTE);
+        assert.lengthOf(yield* pagesTo(zoya), 2);
+        assert.deepStrictEqual(morningOf(null), { at: "08:00", days: [1, 2, 3, 4, 5], on: true });
+        // Six hours past her start it no longer comes that day.
+        assert.isUndefined(morningDue({ at: "08:00", days: [1] }, "UTC", MONDAY + 6 * HOUR));
+        assert.strictEqual(morningDue({ at: "08:00", days: [1] }, "UTC", MONDAY), "2026-11-02");
+      }).pipe(Effect.provide(chatLayer)),
   );
 
   it.effect("is hers to set in Settings: its time and days in her zone, and nobody else's", () =>

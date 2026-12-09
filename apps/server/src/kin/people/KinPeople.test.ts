@@ -2688,18 +2688,8 @@ it.effect(
         "reason",
         "not_allowed",
       );
-      // Whether a reply to what she asked rings in her quiet hours is hers alone to set and read.
-      assert.propertyVal(
-        yield* service
-          .updateProfile(ownerSession, {
-            orgId,
-            personId: asha.person.personId,
-            answersRing: false,
-          })
-          .pipe(Effect.flip),
-        "reason",
-        "not_allowed",
-      );
+      // Deprecated wire fields from older clients (`answersRing`, `holdOutsideHours`) are accepted
+      // without error and ignored (neither persisted nor returned).
       const ashaAs = (session: Parameters<typeof service.profiles>[0]) =>
         service
           .profiles(session, orgId)
@@ -2709,20 +2699,21 @@ it.effect(
             ),
           );
       assert.notProperty(yield* ashaAs(asha.session), "answersRing");
-      assert.propertyVal(
-        yield* service.updateProfile(asha.session, {
-          orgId,
-          personId: asha.person.personId,
-          answersRing: false,
-        }),
-        "answersRing",
-        false,
-      );
-      assert.propertyVal(yield* ashaAs(asha.session), "answersRing", false);
+      assert.notProperty(yield* ashaAs(asha.session), "holdOutsideHours");
+      const ignored = yield* service.updateProfile(asha.session, {
+        orgId,
+        personId: asha.person.personId,
+        answersRing: false,
+        holdOutsideHours: true,
+      });
+      assert.notProperty(ignored, "answersRing");
+      assert.notProperty(ignored, "holdOutsideHours");
+      assert.notProperty(yield* ashaAs(asha.session), "answersRing");
       assert.notProperty(yield* ashaAs(ownerSession), "answersRing");
-      const [switched] = yield* sql<{ ring: number }>`SELECT answers_ring AS ring FROM kin_people
+      const [untouched] = yield* sql<{ ring: number | null; hold: number | null }>`
+        SELECT answers_ring AS ring, hold_outside_hours AS hold FROM kin_people
         WHERE person_id = ${asha.person.personId}`;
-      assert.strictEqual(switched?.ring, 0);
+      assert.deepStrictEqual(untouched, { ring: null, hold: null });
       // How long a read chat stays up before settling is hers alone to set and read; unset by default.
       assert.propertyVal(
         yield* service
@@ -2868,12 +2859,12 @@ it.effect(
         return { shown: profile?.awayUntil, held: yield* personHoldNow(orgId, owner.personId) };
       });
       // 10:29 on the 18th in Los Angeles is a minute before midnight in Kolkata.
+      // Away is shown on the profile and silences unprompted agent alerts until their day back.
       yield* TestClock.setTime(Date.parse("2026-11-18T18:29:00.000Z"));
       assert.deepStrictEqual(yield* ownerAway, { shown: "2026-11-19", held: "away" });
       yield* TestClock.setTime(Date.parse("2026-11-18T18:30:00.000Z"));
       assert.deepStrictEqual(yield* ownerAway, { shown: undefined, held: undefined });
-      // His working hours, a night shift included, are on his own clock too, while he holds to
-      // them, once back: 21:00 Thursday in Kolkata he is off, and midnight is Thursday's shift.
+      // Outside working hours silences unprompted agent alerts (posts still land immediately).
       yield* service.updateProfile(ownerSession, {
         orgId,
         personId: owner.personId,

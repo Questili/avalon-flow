@@ -505,92 +505,273 @@ describe("AssetAccess workspace symlink containment", () => {
   );
 
   it.effect.skipIf(!symlinksSupported)(
-    "refuses when the whole workspace folder is replaced by a symlink on the asset route",
+    "refuses when an agent-owned workspace folder is replaced by a symlink, while serving a person-chosen project whose root is a symlink",
     () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const config = yield* ServerConfig.ServerConfig;
-        const base = yield* fs.makeTempDirectoryScoped({ prefix: "kin-asset-root-swap-" });
-        const outsideHome = path.join(base, "outside-home");
-        yield* fs.makeDirectory(outsideHome, { recursive: true });
-        yield* fs.writeFileString(path.join(outsideHome, "id_rsa"), "INVENTED-PRIVATE-KEY");
-        yield* fs.writeFileString(path.join(outsideHome, "private.pdf"), "%PDF-1.7\n");
-        yield* fs.writeFileString(path.join(outsideHome, "diagram.png"), "png-bytes");
-        yield* fs.writeFileString(path.join(outsideHome, "page.html"), "<p>secret</p>");
+      Effect.scoped(
+        Effect.gen(function* () {
+          const clock = yield* Clock.Clock;
+          const shared = yield* Layer.build(
+            Layer.mergeAll(
+              layerTest,
+              Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
+              Layer.succeed(Clock.Clock, clock),
+            ),
+          );
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const config = yield* ServerConfig.ServerConfig.pipe(Effect.provide(shared));
+          const base = yield* fs.makeTempDirectoryScoped({ prefix: "kin-asset-root-swap-" });
+          const outsideHome = path.join(base, "outside-home");
+          const projReal = path.join(base, "ext-disk", "proj-real");
+          const otherFolder = path.join(base, "other-folder");
+          yield* fs.makeDirectory(outsideHome, { recursive: true });
+          yield* fs.makeDirectory(projReal, { recursive: true });
+          yield* fs.makeDirectory(otherFolder, { recursive: true });
 
-        const ordinaryWs = path.join(base, "ordinary-workspace");
-        const kinMemoryWs = path.join(config.stateDir, "kin", "org-swap", "memory-read-lead");
-        const kinDocWs = path.join(config.worktreesDir, "kin-documents", "job-swap");
-        yield* fs.makeDirectory(path.dirname(kinMemoryWs), { recursive: true });
-        yield* fs.makeDirectory(path.dirname(kinDocWs), { recursive: true });
+          const SECRET_KEY = "INVENTED-PRIVATE-KEY";
+          const PROJ_PDF = "%PDF-1.7\nlinked-project-pdf-content-0123456789\n";
+          const PROJ_HTML = "<html><body>linked-project-html</body></html>";
+          const PROJ_NOTES = "linked-project-download-notes";
+          const PROJ_FAVICON = "linked-project-favicon-png";
+          const OTHER_CANARY = "%PDF-1.7\nCANARY-OTHER-FOLDER\n";
 
-        for (const wsRoot of [ordinaryWs, kinMemoryWs, kinDocWs]) {
-          // Replace the whole workspace folder with a symlink to outsideHome.
-          yield* fs.symlink(outsideHome, wsRoot);
+          yield* fs.writeFileString(path.join(outsideHome, "id_rsa"), SECRET_KEY);
+          yield* fs.writeFileString(path.join(outsideHome, "private.pdf"), "%PDF-1.7\n");
+          yield* fs.writeFileString(path.join(outsideHome, "diagram.png"), "png-bytes");
+          yield* fs.writeFileString(path.join(outsideHome, "page.html"), "<p>secret</p>");
+          yield* fs.writeFileString(path.join(outsideHome, "favicon.png"), "outside-favicon");
 
-          for (const resource of [
-            {
-              _tag: "workspace-file" as const,
-              threadId: ThreadId.make("thread-swap"),
-              path: "private.pdf",
+          yield* fs.writeFileString(path.join(projReal, "report.pdf"), PROJ_PDF);
+          yield* fs.writeFileString(path.join(projReal, "page.html"), PROJ_HTML);
+          yield* fs.writeFileString(path.join(projReal, "notes.txt"), PROJ_NOTES);
+          yield* fs.writeFileString(path.join(projReal, "favicon.png"), PROJ_FAVICON);
+          yield* fs.symlink(path.join(outsideHome, "id_rsa"), path.join(projReal, "escape-key"));
+          yield* fs.symlink(outsideHome, path.join(projReal, "escape-dir"));
+
+          yield* fs.writeFileString(path.join(otherFolder, "report.pdf"), OTHER_CANARY);
+          yield* fs.writeFileString(path.join(otherFolder, "page.html"), OTHER_CANARY);
+          yield* fs.writeFileString(path.join(otherFolder, "favicon.png"), OTHER_CANARY);
+
+          const { handler, dispose } = HttpRouter.toWebHandler(
+            layerAssetRoute.pipe(Layer.provideMerge(Layer.succeedContext(shared))),
+            { disableLogger: true },
+          );
+          yield* Effect.addFinalizer(() => Effect.promise(dispose));
+
+          // 1. Agent-owned workspace roots (scratch, worktrees, stateDir/kin) may never be a symlink.
+          const scratchWs = path.join(config.baseDir, "scratch", "task-swap");
+          const kinMemoryWs = path.join(config.stateDir, "kin", "org-swap", "memory-read-lead");
+          const kinDocWs = path.join(config.worktreesDir, "kin-documents", "job-swap");
+          yield* fs.makeDirectory(path.dirname(scratchWs), { recursive: true });
+          yield* fs.makeDirectory(path.dirname(kinMemoryWs), { recursive: true });
+          yield* fs.makeDirectory(path.dirname(kinDocWs), { recursive: true });
+
+          for (const wsRoot of [scratchWs, kinMemoryWs, kinDocWs]) {
+            yield* fs.symlink(outsideHome, wsRoot);
+
+            for (const resource of [
+              {
+                _tag: "workspace-file" as const,
+                threadId: ThreadId.make("thread-swap"),
+                path: "private.pdf",
+              },
+              {
+                _tag: "workspace-file" as const,
+                threadId: ThreadId.make("thread-swap"),
+                path: "diagram.png",
+              },
+              {
+                _tag: "workspace-file" as const,
+                threadId: ThreadId.make("thread-swap"),
+                path: "page.html",
+              },
+              {
+                _tag: "draft-workspace-file" as const,
+                cwd: wsRoot,
+                path: "id_rsa",
+                disposition: "attachment" as const,
+              },
+              {
+                _tag: "draft-workspace-file" as const,
+                cwd: wsRoot,
+                path: path.join(wsRoot, "id_rsa"),
+                disposition: "attachment" as const,
+              },
+              {
+                _tag: "media-file" as const,
+                threadId: ThreadId.make("thread-swap"),
+                path: "diagram.png",
+              },
+              {
+                _tag: "media-file" as const,
+                threadId: ThreadId.make("thread-swap"),
+                path: path.join(wsRoot, "diagram.png"),
+              },
+            ]) {
+              const err = yield* issueAssetUrl({ resource, workspaceRoot: wsRoot }).pipe(
+                Effect.provide(shared),
+                Effect.flip,
+              );
+              expect(err._tag).toBe("AssetWorkspaceAssetNotFoundError");
+            }
+            const favErr = yield* issueAssetUrl({
+              resource: { _tag: "project-favicon", cwd: wsRoot },
+            }).pipe(Effect.provide(shared), Effect.flip);
+            expect(favErr._tag).toBe("AssetProjectFaviconNotFoundError");
+          }
+
+          // 2. Person-chosen project whose root is a symlink: previews, range requests, draft
+          //    downloads, and project favicons all serve.
+          const ordinaryWs = path.join(base, "ordinary-workspace");
+          yield* fs.symlink(projReal, ordinaryWs);
+
+          const pdfIssued = yield* issueAssetUrl({
+            resource: {
+              _tag: "workspace-file",
+              threadId: ThreadId.make("thread-linked-root"),
+              path: "report.pdf",
             },
-            {
-              _tag: "workspace-file" as const,
-              threadId: ThreadId.make("thread-swap"),
-              path: "diagram.png",
-            },
-            {
-              _tag: "workspace-file" as const,
-              threadId: ThreadId.make("thread-swap"),
+            workspaceRoot: ordinaryWs,
+          }).pipe(Effect.provide(shared));
+          const htmlIssued = yield* issueAssetUrl({
+            resource: {
+              _tag: "workspace-file",
+              threadId: ThreadId.make("thread-linked-root"),
               path: "page.html",
             },
-            {
-              _tag: "draft-workspace-file" as const,
-              cwd: wsRoot,
-              path: "id_rsa",
-              disposition: "attachment" as const,
+            workspaceRoot: ordinaryWs,
+          }).pipe(Effect.provide(shared));
+          const draftIssued = yield* issueAssetUrl({
+            resource: {
+              _tag: "draft-workspace-file",
+              cwd: ordinaryWs,
+              path: "notes.txt",
+              disposition: "attachment",
             },
-            {
-              _tag: "draft-workspace-file" as const,
-              cwd: wsRoot,
-              path: path.join(wsRoot, "id_rsa"),
-              disposition: "attachment" as const,
+            workspaceRoot: ordinaryWs,
+          }).pipe(Effect.provide(shared));
+          const faviconIssued = yield* issueAssetUrl({
+            resource: {
+              _tag: "project-favicon",
+              cwd: ordinaryWs,
             },
-            {
-              _tag: "media-file" as const,
-              threadId: ThreadId.make("thread-swap"),
-              path: "diagram.png",
-            },
-            {
-              _tag: "media-file" as const,
-              threadId: ThreadId.make("thread-swap"),
-              path: path.join(wsRoot, "diagram.png"),
-            },
+          }).pipe(Effect.provide(shared));
+          expect(decodeClaimKind(faviconIssued.relativeUrl)).toBe("project-favicon");
+
+          const pdfResp = yield* Effect.promise(() =>
+            handler(new Request(`http://localhost${pdfIssued.relativeUrl}`)),
+          );
+          expect(pdfResp.status).toBe(200);
+          expect(yield* Effect.promise(() => pdfResp.text())).toBe(PROJ_PDF);
+
+          const pdfRangeResp = yield* Effect.promise(() =>
+            handler(
+              new Request(`http://localhost${pdfIssued.relativeUrl}`, {
+                headers: { range: "bytes=0-15" },
+              }),
+            ),
+          );
+          expect(pdfRangeResp.status).toBe(206);
+          expect(pdfRangeResp.headers.get("content-range")).toBe(`bytes 0-15/${PROJ_PDF.length}`);
+          expect(yield* Effect.promise(() => pdfRangeResp.text())).toBe(PROJ_PDF.slice(0, 16));
+
+          const htmlResp = yield* Effect.promise(() =>
+            handler(new Request(`http://localhost${htmlIssued.relativeUrl}`)),
+          );
+          expect(htmlResp.status).toBe(200);
+          expect(yield* Effect.promise(() => htmlResp.text())).toContain("linked-project-html");
+
+          const draftResp = yield* Effect.promise(() =>
+            handler(new Request(`http://localhost${draftIssued.relativeUrl}`)),
+          );
+          expect(draftResp.status).toBe(200);
+          expect(draftResp.headers.get("content-disposition")).toContain("attachment");
+          expect(yield* Effect.promise(() => draftResp.text())).toBe(PROJ_NOTES);
+
+          const favResp = yield* Effect.promise(() =>
+            handler(new Request(`http://localhost${faviconIssued.relativeUrl}`)),
+          );
+          expect(favResp.status).toBe(200);
+          expect(yield* Effect.promise(() => favResp.text())).toBe(PROJ_FAVICON);
+
+          // 3. A link planted INSIDE that linked project pointing outside is still refused.
+          for (const escaped of [
+            "escape-key",
+            "escape-dir/id_rsa",
+            path.join(ordinaryWs, "escape-key"),
+            path.join(ordinaryWs, "escape-dir", "id_rsa"),
           ]) {
-            const err = yield* issueAssetUrl({ resource, workspaceRoot: wsRoot }).pipe(Effect.flip);
+            const err = yield* issueAssetUrl({
+              resource: {
+                _tag: "draft-workspace-file",
+                cwd: ordinaryWs,
+                path: escaped,
+                disposition: "attachment",
+              },
+              workspaceRoot: ordinaryWs,
+            }).pipe(Effect.provide(shared), Effect.flip);
             expect(err._tag).toBe("AssetWorkspaceAssetNotFoundError");
           }
-        }
 
-        // Replacing the whole workspace folder AFTER a workspace-file-exact URL was issued also fails closed.
-        const liveWs = path.join(base, "live-workspace");
-        yield* fs.makeDirectory(liveWs, { recursive: true });
-        yield* fs.writeFileString(path.join(liveWs, "private.pdf"), "%PDF-1.7\ninside");
-        const issued = yield* issueAssetUrl({
-          resource: {
-            _tag: "workspace-file",
-            threadId: ThreadId.make("thread-live"),
-            path: "private.pdf",
-          },
-          workspaceRoot: liveWs,
-        });
-        const suffix = issued.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
-        const sep = suffix.indexOf("/");
-        yield* fs.rename(liveWs, `${liveWs}-orig`);
-        yield* fs.symlink(outsideHome, liveWs);
-        expect(yield* resolveAsset(suffix.slice(0, sep), suffix.slice(sep + 1))).toBeNull();
-      }).pipe(Effect.provide(layerTest)),
+          // 4. Re-pointing the root link to a different folder after minting is refused at serve time.
+          yield* fs.remove(ordinaryWs);
+          yield* fs.symlink(otherFolder, ordinaryWs);
+          for (const url of [
+            pdfIssued.relativeUrl,
+            htmlIssued.relativeUrl,
+            faviconIssued.relativeUrl,
+          ]) {
+            const suffix = url.slice(`${ASSET_ROUTE_PREFIX}/`.length);
+            const sep = suffix.indexOf("/");
+            expect(
+              yield* resolveAsset(suffix.slice(0, sep), suffix.slice(sep + 1)).pipe(
+                Effect.provide(shared),
+              ),
+            ).toBeNull();
+            const resp = yield* Effect.promise(() =>
+              handler(new Request(`http://localhost${url}`)),
+            );
+            expect(resp.status).toBe(404);
+            expect(yield* Effect.promise(() => resp.text())).not.toContain("CANARY-OTHER-FOLDER");
+          }
+
+          // 5. Replacing a real workspace folder with a symlink OR a different real folder after
+          //    minting also fails closed (real path's device/inode no longer match).
+          const liveWs = path.join(base, "live-workspace");
+          yield* fs.makeDirectory(liveWs, { recursive: true });
+          yield* fs.writeFileString(path.join(liveWs, "private.pdf"), "%PDF-1.7\ninside");
+          const issued = yield* issueAssetUrl({
+            resource: {
+              _tag: "workspace-file",
+              threadId: ThreadId.make("thread-live"),
+              path: "private.pdf",
+            },
+            workspaceRoot: liveWs,
+          }).pipe(Effect.provide(shared));
+          const suffix = issued.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
+          const sep = suffix.indexOf("/");
+          yield* fs.rename(liveWs, `${liveWs}-orig`);
+          yield* fs.symlink(outsideHome, liveWs);
+          expect(
+            yield* resolveAsset(suffix.slice(0, sep), suffix.slice(sep + 1)).pipe(
+              Effect.provide(shared),
+            ),
+          ).toBeNull();
+
+          yield* fs.remove(liveWs);
+          yield* fs.makeDirectory(liveWs, { recursive: true });
+          yield* fs.writeFileString(path.join(liveWs, "private.pdf"), OTHER_CANARY);
+          expect(
+            yield* resolveAsset(suffix.slice(0, sep), suffix.slice(sep + 1)).pipe(
+              Effect.provide(shared),
+            ),
+          ).toBeNull();
+          const swappedDirResp = yield* Effect.promise(() =>
+            handler(new Request(`http://localhost${issued.relativeUrl}`)),
+          );
+          expect(swappedDirResp.status).toBe(404);
+        }),
+      ).pipe(Effect.provide(layerTest)),
   );
 
   it.effect.skipIf(!symlinksSupported)(
@@ -608,9 +789,10 @@ describe("AssetAccess workspace symlink containment", () => {
           );
           const fs = yield* FileSystem.FileSystem;
           const path = yield* Path.Path;
+          const config = yield* ServerConfig.ServerConfig.pipe(Effect.provide(shared));
           const base = yield* fs.makeTempDirectoryScoped({ prefix: "kin-asset-race-" });
-          const workspace = path.join(base, "workspace");
-          const workspaceAlt = path.join(base, "workspace-orig");
+          const workspace = path.join(config.worktreesDir, "race-workspace");
+          const workspaceAlt = path.join(config.worktreesDir, "race-workspace-orig");
           const outsideHome = path.join(base, "outside-home");
           yield* fs.makeDirectory(workspace, { recursive: true });
           yield* fs.makeDirectory(outsideHome, { recursive: true });
