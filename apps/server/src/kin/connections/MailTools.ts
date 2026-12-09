@@ -152,7 +152,8 @@ const QUIET_MS = 30_000;
 const PIECE_BYTES = 64 * 1024;
 
 /**
- * A write's body handed out piece by piece as the line takes it, so Kin sees it moving. It
+ * A write's body over one piece handed out piece by piece as the line takes it, so Kin sees it
+ * moving. It
  * fails only once the line went quiet: a slow upload of a large mail is never cut off while
  * it is still going out, since a cut-off send may have gone all the same.
  */
@@ -167,8 +168,10 @@ const untilQuiet = Effect.fnUntraced(function* (
       : undefined;
   let moved = yield* Clock.currentTimeMillis;
   const pieces = body === undefined ? 0 : Math.ceil(body.body.byteLength / PIECE_BYTES);
+  // One piece goes as it is: a plain body every client sends as before, and can send again on
+  // a redirect. Only a larger one is handed out piece by piece.
   const streamed =
-    body === undefined
+    body === undefined || pieces <= 1
       ? request
       : HttpClientRequest.bodyStream(
           request,

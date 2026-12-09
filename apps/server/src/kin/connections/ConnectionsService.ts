@@ -859,10 +859,9 @@ const askBlocked = Effect.fnUntraced(function* (
   );
 });
 /**
- * How a confirmed send that failed ended, judged where its request leaves Kin. Before that,
- * nothing went. After it, only a proven rejection before it ran (a 4xx, a refused key, JSON-RPC's
- * own parse, request, method and params codes) says it didn't go; a tool's own error result, any
- * other error code, no answer, one Kin couldn't read, or any 5xx may have gone.
+ * How a failed confirmed send ended. Before its request leaves Kin nothing went; after, only a
+ * proven rejection before it ran (4xx, 307/308, a refused key, JSON-RPC parse/request/method/params
+ * codes) says it didn't go. Anything else may have gone.
  */
 const sendEnded = (started: boolean, error: unknown): "not_sent" | "refused" | "unknown" => {
   if (!started) return "not_sent";
@@ -874,7 +873,8 @@ const sendEnded = (started: boolean, error: unknown): "not_sent" | "refused" | "
     case "key_refused":
       return "refused";
     case "unreachable":
-      return /\((?:HTTP )?4\d\d\)/.test(error.message) ? "refused" : "unknown";
+      // A 307 or 308 sends the request elsewhere unrun; Kin follows no redirect for it.
+      return /\((?:HTTP )?(?:4\d\d|30[78])\)/.test(error.message) ? "refused" : "unknown";
     case "protocol":
       return /\((?:code -32(?:700|60[0-2])|4\d\d)\)/.test(error.message) ? "refused" : "unknown";
     default:
