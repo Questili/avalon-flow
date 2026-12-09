@@ -2008,9 +2008,7 @@ export class KinLeadPrompt extends Context.Service<
             (message) =>
               message.seq >= from &&
               message.status === "posted" &&
-              (ownerOnly ||
-                !isAgentHandoff(message) ||
-                message.messageId.startsWith("kin-forwarded-context-")) &&
+              (ownerOnly || !isAgentHandoff(message)) &&
               (message.author._tag !== "system" ||
                 isOutcomeLine(message.messageId) ||
                 (continued && ownerOnly && message.messageId.startsWith("bills:"))) &&

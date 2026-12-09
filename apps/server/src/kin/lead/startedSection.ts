@@ -17,7 +17,6 @@ export const STARTED_RULE =
 const TASKS_CAP = 8;
 const HANDOFFS_CAP = 5;
 const ASSIGNED_CAP = 8;
-const RELAYS_CAP = 8;
 const SUMMARY_CHARS = 240;
 
 const cut = (text: string) => {
@@ -70,7 +69,7 @@ export const relaysFor = Effect.fn("KinLeadPrompt.relays")(function* (input: {
       AND json_extract(m.relay_json, '$.agentId') = ${agentId}
       ${personId === undefined ? sql`` : sql`AND json_extract(m.relay_json, '$.personId') = ${personId}`}
       AND (w.resolved_at IS NULL OR w.resolved_at >= ${sinceIso})
-    ORDER BY w.created_at DESC, w.waiting_id LIMIT ${RELAYS_CAP}`;
+    ORDER BY w.created_at DESC, w.waiting_id`;
   const out: Array<{
     readonly to: string;
     readonly asked: string;

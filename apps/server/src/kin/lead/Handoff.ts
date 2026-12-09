@@ -29,7 +29,6 @@ import { ownerZone, recordName } from "../work/recordRows.ts";
 
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
-import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
@@ -367,7 +366,6 @@ const make = Effect.gen(function* () {
   const identity = yield* KinIdentity;
   const chat = yield* KinChatService;
   const repo = yield* KinChatRepository;
-  const hub = yield* Effect.serviceOption(KinChatHub);
   const queue = yield* KinEventQueue;
   const dailyTurns = yield* LeadAccess.dailyTurns;
   const lead = (scope: McpInvocationScope) =>
@@ -1193,90 +1191,58 @@ const make = Effect.gen(function* () {
             ...named,
           };
         }
-        const foldWindowMs = 15 * 60_000;
-        const now = yield* Clock.currentTimeMillis;
-        const [openRelay] = toOwnerSide
-          ? yield* sql<{
-              messageId: KinMessageId;
-              body: string;
-              updatedAt: string;
-            }>`SELECT m.message_id AS "messageId", m.body,
-                COALESCE(m.edited_at, m.created_at) AS "updatedAt"
-              FROM kin_waiting w
-              JOIN kin_messages m ON m.org_id = w.org_id AND m.message_id = w.message_id
-              WHERE w.org_id = ${ctx.orgId} AND w.chat_id = ${chatId}
-                AND w.person_id = ${to.personId} AND w.reason = 'question'
-                AND w.widget_id IS NULL AND w.resolved_at IS NULL
-                AND m.status = 'posted' AND m.message_id <> ${messageId}
-                AND json_extract(m.relay_json, '$.kind') = 'sent_by'
-                AND json_extract(m.relay_json, '$.agentId') = ${ctx.agentId}
-                AND json_extract(m.relay_json, '$.personId') = ${asker}
-                AND NOT EXISTS (
-                  SELECT 1 FROM kin_messages reply
-                  WHERE reply.org_id = m.org_id
-                    AND ${typedBy(sql, "reply", to.personId, sql.literal("m.chat_id"))}
-                    AND reply.status = 'posted' AND reply.seq > m.seq
-                )
-              ORDER BY m.seq DESC LIMIT 1`
-          : [];
-        const addition =
-          original === undefined
-            ? quoted(input.text)
-            : `${quoted(original.body)}\n${self.name} suggests: ${flat(input.text)}`;
-        const age =
-          openRelay === undefined
-            ? Number.POSITIVE_INFINITY
-            : now - Date.parse(openRelay.updatedAt);
-        const canFold =
-          openRelay !== undefined &&
-          Number.isFinite(age) &&
-          age >= 0 &&
-          age <= foldWindowMs &&
-          (openRelay.body.includes(addition) ||
-            openRelay.body.length + 1 + addition.length <= messageBodyLimit);
-        let postedId = messageId;
-        if (canFold && openRelay !== undefined) {
-          postedId = openRelay.messageId;
-          if (!openRelay.body.includes(addition)) {
-            const foldedBody = `${openRelay.body}\n${addition}`;
-            yield* sql`UPDATE kin_messages SET body = ${foldedBody},
-                edited_at = ${DateTime.formatIso(DateTime.makeUnsafe(now))}
-              WHERE org_id = ${ctx.orgId} AND message_id = ${openRelay.messageId}`;
-            const updated = yield* repo.getMessage({
-              orgId: ctx.orgId,
-              messageId: openRelay.messageId,
-            });
-            if (Option.isSome(hub) && Option.isSome(updated))
-              yield* sql.afterCommit(
-                hub.value.publish({
-                  type: "message.changed",
-                  orgId: ctx.orgId,
-                  message: updated.value,
-                }),
-              );
-          }
-        } else {
-          yield* chat.notice({
-            orgId: ctx.orgId,
-            chatId,
-            audience: "chat",
-            messageId,
-            waitingFor: to.personId,
-            body,
-            from: ctx.agentId,
-            relay,
-          });
-        }
-        yield* queuePersonPush(
-          {
-            ...where,
-            messageId: postedId,
-            senderId: asker,
-            ...(source.chatId === null ? {} : { sourceChatId: KinChatId.make(source.chatId) }),
-            urgent: input.urgent !== undefined,
-          },
-          chat,
-        ).pipe(access);
+        const [unreadOpenRelay] =
+          input.urgent === undefined
+            ? yield* sql<{ messageId: KinMessageId }>`SELECT m.message_id AS "messageId"
+                FROM kin_waiting w
+                JOIN kin_messages m ON m.org_id = w.org_id AND m.message_id = w.message_id
+                WHERE w.org_id = ${ctx.orgId} AND w.chat_id = ${chatId}
+                  AND w.person_id = ${to.personId} AND w.reason = 'question'
+                  AND w.widget_id IS NULL AND w.resolved_at IS NULL
+                  AND m.status = 'posted' AND m.message_id <> ${messageId}
+                  AND json_extract(m.relay_json, '$.kind') = 'sent_by'
+                  AND json_extract(m.relay_json, '$.agentId') = ${ctx.agentId}
+                  AND json_extract(m.relay_json, '$.personId') = ${asker}
+                  AND m.seq > COALESCE((
+                    SELECT r.last_read_seq FROM kin_read_state r
+                    JOIN kin_chat_members cm ON cm.org_id = r.org_id AND cm.chat_id = r.chat_id
+                      AND cm.member_id = r.member_id
+                    WHERE r.org_id = m.org_id AND r.chat_id = m.chat_id
+                      AND cm.principal_kind = 'person' AND cm.person_id = ${to.personId}
+                      AND cm.left_at IS NULL
+                    LIMIT 1
+                  ), 0)
+                  AND NOT EXISTS (
+                    SELECT 1 FROM kin_messages reply
+                    WHERE reply.org_id = m.org_id
+                      AND ${typedBy(sql, "reply", to.personId, sql.literal("m.chat_id"))}
+                      AND reply.status = 'posted' AND reply.seq > m.seq
+                  )
+                ORDER BY m.seq DESC LIMIT 1`
+            : [];
+        const quietBurst = unreadOpenRelay !== undefined;
+        yield* chat.notice({
+          orgId: ctx.orgId,
+          chatId,
+          audience: "chat",
+          messageId,
+          waitingFor: to.personId,
+          body,
+          from: ctx.agentId,
+          relay,
+          ...(quietBurst ? { silent: true as const } : {}),
+        });
+        if (!quietBurst)
+          yield* queuePersonPush(
+            {
+              ...where,
+              messageId,
+              senderId: asker,
+              ...(source.chatId === null ? {} : { sourceChatId: KinChatId.make(source.chatId) }),
+              urgent: input.urgent !== undefined,
+            },
+            chat,
+          ).pipe(access);
         return {
           to: to.name,
           sent: true as const,
