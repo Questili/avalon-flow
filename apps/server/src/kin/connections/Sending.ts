@@ -162,8 +162,8 @@ const otherOrganizerOf = (
 
 /**
  * Shared per-date safety check for series-level calendar changes and deletes.
- * Microsoft cannot suppress notices and guards series writes only by the master etag,
- * so Microsoft series writes always ask (still checking occurrences to warn on deletes).
+ * Adapters that cannot suppress notices always ask on series writes (still checking
+ * occurrences so delete cards warn when an exception has guests).
  */
 const checkSeriesInstances = Effect.fnUntraced(function* (input: {
   readonly provider: MailProvider;
@@ -187,7 +187,7 @@ const checkSeriesInstances = Effect.fnUntraced(function* (input: {
           )
           .pipe(Effect.orElseSucceed((): MailSeriesInstances => ({ events: [], complete: false })))
       : { events: [], complete: false };
-  let solo = input.provider.preset !== "microsoft" && instances.complete;
+  let solo = input.provider.suppressesCalendarNotices === true && instances.complete;
   let hasOccurrenceGuests = false;
   if (instances.complete) {
     for (const occurrence of instances.events) {

@@ -91,6 +91,7 @@ describe("solo calendar safety invariants (H1, H2, H3, SF3, SF4)", () => {
     ({
       name: preset === "google" ? "Google" : "Microsoft",
       preset,
+      suppressesCalendarNotices: preset === "google",
       calendarEvent: (_h: unknown, _t: unknown, _m: unknown, _c: unknown, id: string) => {
         calls.push(`calendarEvent:${id}`);
         return Effect.succeed({ ...event, eventId: id });

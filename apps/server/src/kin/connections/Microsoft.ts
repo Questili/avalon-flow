@@ -912,6 +912,7 @@ const microsoft: MailVendor = {
   },
   canSend,
   readsCalendar: microsoftReadsCalendar,
+  suppressesCalendarNotices: false,
   threads: (context, page) => {
     const at = pageOr(
       page.pageToken,

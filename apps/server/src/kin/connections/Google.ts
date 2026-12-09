@@ -678,6 +678,7 @@ const google: MailVendor = {
   signIn: { server: GOOGLE_SERVER, scope: GOOGLE_SCOPES, extra: GOOGLE_AUTH_EXTRA },
   canSend,
   readsCalendar: (granted) => googleGrant(granted).readsCalendar,
+  suppressesCalendarNotices: true,
   threads: (context, page) =>
     threadsOf(context, {
       ...(page.query === null ? { labelIds: "INBOX" } : { q: page.query }),

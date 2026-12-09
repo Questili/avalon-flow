@@ -686,6 +686,7 @@ export const mailProvider = (vendor: MailVendor): MailProvider => {
     },
     canSend: vendor.canSend,
     readsCalendar: vendor.readsCalendar,
+    suppressesCalendarNotices: vendor.suppressesCalendarNotices,
     agenda: (http, token, window) => vendor.agenda({ http, token }, window),
     tools: readTools(vendor),
     attachment: vendor.attachment,

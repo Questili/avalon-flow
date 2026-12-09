@@ -337,6 +337,8 @@ export interface MailVendor {
   };
   readonly canSend: (granted: string | undefined) => boolean;
   readonly readsCalendar: (granted: string | undefined) => boolean;
+  /** True when the vendor can suppress guest notifications on solo calendar writes (e.g. sendUpdates=none). */
+  readonly suppressesCalendarNotices: boolean;
   /** A page of threads: the inbox when `query` is null, else what the vendor's search found. */
   readonly threads: (
     context: MailContext,
@@ -450,6 +452,8 @@ export interface MailProvider {
   /** Whether the granted scopes allow sending; an older sign-in may lack them. */
   readonly canSend: (granted: string | undefined) => boolean;
   readonly readsCalendar: (granted: string | undefined) => boolean;
+  /** True when the vendor can suppress guest notifications on solo calendar writes (e.g. sendUpdates=none). */
+  readonly suppressesCalendarNotices: boolean;
   /** Reads, and the tools that send (always Ask me), named as in MAIL_TOOL. */
   readonly attachment: MailVendor["attachment"];
   readonly tools: ReadonlyArray<ListedTool>;
