@@ -92,6 +92,8 @@ export function kinChatScreen(input: {
   readonly viewer: KinFeedViewer;
   /** The inbox's chats; null until it is read. */
   readonly chats: ReadonlyArray<KinChatSummary> | null;
+  /** The org's Team room id when already extracted from the inbox. */
+  readonly teamRoomId?: KinChatId | null;
   /** As `kinChatReads` asks; null until read or when not asked. */
   readonly leads: KinLeadsListResult | null;
   readonly group: KinChatMembersResult | null;
@@ -104,8 +106,11 @@ export function kinChatScreen(input: {
   const { viewer, leads, group } = input;
   const summary = input.chats?.find((chat) => chat.chatId === input.chatId);
   const teamRoomId =
-    input.chats?.find((chat) => chat.orgId === input.orgId && chat.teamId === KIN_TEAM_ROOM_TEAM_ID)
-      ?.chatId ?? null;
+    input.teamRoomId !== undefined
+      ? input.teamRoomId
+      : (input.chats?.find(
+          (chat) => chat.orgId === input.orgId && chat.teamId === KIN_TEAM_ROOM_TEAM_ID,
+        )?.chatId ?? null);
   const ownedAgentId = summary === undefined ? null : kinOwnedLeadAgentId(summary, viewer.personId);
   const isGroup = summary !== undefined && summary.kind !== "direct";
   const lead =

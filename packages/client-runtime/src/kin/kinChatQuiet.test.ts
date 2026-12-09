@@ -1,15 +1,63 @@
 import { describe, expect, it } from "vite-plus/test";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
-import { kinChatQuiet } from "./kinChatQuiet.ts";
-import { applyKinChatEvent, emptyKinChat, type KinChatState } from "./kinInboxModel.ts";
+import { kinChatInbox, kinChatQuiet } from "./kinChatQuiet.ts";
+import {
+  applyKinChatEvent,
+  applyKinInboxEvent,
+  emptyKinChat,
+  type KinChatState,
+  type KinInboxState,
+} from "./kinInboxModel.ts";
 import type { KinSynced } from "./kinStreams.ts";
-import type { KinChatStreamEvent } from "@t3tools/contracts";
+import {
+  KIN_TEAM_ROOM_TEAM_ID,
+  KinAgentId,
+  KinChatId,
+  KinOrgId,
+  KinWakeupId,
+  type KinChatStreamEvent,
+  type KinChatSummary,
+  type KinMessage,
+  type KinWaitingItem,
+} from "@t3tools/contracts";
+
+type KinInboxEvent = Parameters<typeof applyKinInboxEvent>[1];
 
 type ChatResult = AsyncResult.AsyncResult<KinSynced<KinChatState>, unknown> | null;
+type InboxResult = AsyncResult.AsyncResult<KinSynced<KinInboxState>, unknown> | null;
 
 const synced = (value: KinChatState, savedAt: string): ChatResult =>
   AsyncResult.success({ value, live: true, savedAt });
+
+const syncedInbox = (value: KinInboxState, savedAt: string): InboxResult =>
+  AsyncResult.success({ value, live: true, savedAt });
+
+const makeSummary = (
+  chatId: string,
+  lastSeq: number,
+  extra: Partial<KinChatSummary> = {},
+): KinChatSummary =>
+  ({
+    orgId: KinOrgId.make("org-1"),
+    chatId: KinChatId.make(chatId),
+    kind: "direct",
+    title: chatId,
+    teamId: null,
+    members: [],
+    lastSeq,
+    unreadCount: 0,
+    archivedAt: null,
+    ...extra,
+  }) as KinChatSummary;
+
+const makeWaiting = (waitingId: string, chatId: string, messageId: string): KinWaitingItem =>
+  ({
+    waitingId,
+    chatId: KinChatId.make(chatId),
+    messageId,
+    resolvedAt: null,
+  }) as KinWaitingItem;
 
 describe("kinChatQuiet", () => {
   it("keeps typing and read marks from waking the feed, and only those wake the peers", () => {
@@ -46,6 +94,101 @@ describe("kinChatQuiet", () => {
     expect(registry.get(feed)).toBe(registry.get(source));
   });
 
+  it("keeps feed reference stable across streaming draft text deltas while waking draftText", () => {
+    const registry = AtomRegistry.make();
+    const source = Atom.make<ChatResult>(synced(emptyKinChat, "2026-12-08T10:00:00.000Z"));
+    const quiet = kinChatQuiet(source);
+    const draftA = quiet.draftText("draft-a");
+    const draftB = quiet.draftText("draft-b");
+
+    let feedWakes = 0;
+    let draftAWakes = 0;
+    let draftBWakes = 0;
+    registry.subscribe(quiet.feed, () => (feedWakes += 1));
+    registry.subscribe(draftA, () => (draftAWakes += 1));
+    registry.subscribe(draftB, () => (draftBWakes += 1));
+
+    let state = emptyKinChat;
+    const apply = (event: KinChatStreamEvent, at: string) => {
+      state = applyKinChatEvent(state, event, at);
+      registry.set(source, synced(state, at));
+    };
+
+    // Starting a draft wakes both feed and draftA.
+    apply(
+      {
+        _tag: "draft",
+        draftId: "draft-a",
+        agentId: KinAgentId.make("agent-ada"),
+        sourceWakeupId: KinWakeupId.make("w-1"),
+        offset: 0,
+        text: "Hello",
+      },
+      "2026-12-08T10:00:01.000Z",
+    );
+    expect(feedWakes).toBe(1);
+    expect(draftAWakes).toBe(1);
+    expect(draftBWakes).toBe(0);
+    const feedAfterStart = registry.get(quiet.feed);
+    expect(registry.get(draftA)).toBe("Hello");
+
+    // 60 streaming text deltas never wake the feed or change its object reference.
+    let offset = "Hello".length;
+    for (let i = 1; i <= 60; i++) {
+      const chunk = ` token-${i}`;
+      apply(
+        {
+          _tag: "draft",
+          draftId: "draft-a",
+          agentId: KinAgentId.make("agent-ada"),
+          sourceWakeupId: KinWakeupId.make("w-1"),
+          offset,
+          text: chunk,
+        },
+        `2026-12-08T10:00:02.${String(i).padStart(3, "0")}Z`,
+      );
+      offset += chunk.length;
+    }
+    expect(feedWakes).toBe(1);
+    expect(registry.get(quiet.feed)).toBe(feedAfterStart);
+    expect(draftAWakes).toBe(61);
+    expect(draftBWakes).toBe(0);
+    expect(registry.get(draftA)).toContain("Hello token-1");
+    expect(registry.get(draftA)).toContain("token-60");
+
+    // Metadata change on a draft (e.g. startedAt) wakes the feed.
+    const metaChanged: KinChatState = {
+      ...state,
+      drafts: state.drafts.map((d) => ({ ...d, startedAt: "2026-12-08T10:00:05.000Z" })),
+    };
+    registry.set(source, synced(metaChanged, "2026-12-08T10:00:05.000Z"));
+    expect(feedWakes).toBe(2);
+
+    // Settling the draft into a posted message wakes both feed and draftA.
+    apply(
+      {
+        _tag: "message",
+        message: {
+          orgId: KinOrgId.make("org-1"),
+          chatId: KinChatId.make("chat-1"),
+          messageId: "m-1",
+          seq: 1,
+          clientMessageId: "reply:draft-a",
+          author: { _tag: "agent", agentId: KinAgentId.make("agent-ada"), memberId: "m-ada" },
+          kind: "text",
+          status: "posted",
+          body: registry.get(draftA)!,
+          widgetId: null,
+          createdAt: "2026-12-08T10:00:06.000Z",
+          editedAt: null,
+        } as KinMessage,
+      },
+      "2026-12-08T10:00:06.000Z",
+    );
+    expect(feedWakes).toBe(3);
+    expect(registry.get(draftA)).toBeNull();
+  });
+
   it("has no peers until the stream is live", () => {
     const registry = AtomRegistry.make();
     const source = Atom.make<ChatResult>(
@@ -54,5 +197,57 @@ describe("kinChatQuiet", () => {
     expect(registry.get(kinChatQuiet(source).peers)).toBeNull();
     registry.set(source, null);
     expect(registry.get(kinChatQuiet(source).feed)).toBeNull();
+  });
+});
+
+describe("kinChatInbox", () => {
+  it("ignores updates to other chats and other chats' waiting items", () => {
+    const registry = AtomRegistry.make();
+    const openChatId = KinChatId.make("chat-open");
+    const teamRoom = makeSummary("chat-team", 1, { teamId: KIN_TEAM_ROOM_TEAM_ID });
+    let inboxState: KinInboxState = {
+      chats: [makeSummary("chat-open", 1), makeSummary("chat-other", 1), teamRoom],
+      waiting: [makeWaiting("w-open", "chat-open", "m-1")],
+    };
+    const inboxAtom = Atom.make<InboxResult>(syncedInbox(inboxState, "2026-12-08T10:00:00.000Z"));
+    const sliceAtom = kinChatInbox(inboxAtom, openChatId, "org-1");
+
+    let wakes = 0;
+    registry.subscribe(sliceAtom, () => (wakes += 1));
+    const initial = registry.get(sliceAtom);
+    expect(initial.loaded).toBe(true);
+    expect(initial.summary?.chatId).toBe(openChatId);
+    expect(initial.teamRoomId).toBe(KinChatId.make("chat-team"));
+    expect(initial.waiting).toHaveLength(1);
+
+    const applyInbox = (event: Record<string, unknown>, at: string) => {
+      inboxState = applyKinInboxEvent(inboxState, event as unknown as KinInboxEvent);
+      registry.set(inboxAtom, syncedInbox(inboxState, at));
+    };
+
+    // Unrelated chat updates, team room messages, and unrelated waiting items never wake the open chat.
+    applyInbox({ _tag: "chat", chat: makeSummary("chat-other", 2) }, "2026-12-08T10:00:01.000Z");
+    applyInbox(
+      { _tag: "chat", chat: makeSummary("chat-team", 2, { teamId: KIN_TEAM_ROOM_TEAM_ID }) },
+      "2026-12-08T10:00:02.000Z",
+    );
+    applyInbox(
+      { _tag: "waiting", item: makeWaiting("w-other", "chat-other", "m-9") },
+      "2026-12-08T10:00:03.000Z",
+    );
+    expect(wakes).toBe(0);
+    expect(registry.get(sliceAtom)).toBe(initial);
+
+    // Updating the open chat's own summary or waiting item does wake it.
+    applyInbox({ _tag: "chat", chat: makeSummary("chat-open", 2) }, "2026-12-08T10:00:04.000Z");
+    expect(wakes).toBe(1);
+    expect(registry.get(sliceAtom).summary?.lastSeq).toBe(2);
+
+    applyInbox(
+      { _tag: "waiting", item: makeWaiting("w-open-2", "chat-open", "m-2") },
+      "2026-12-08T10:00:05.000Z",
+    );
+    expect(wakes).toBe(2);
+    expect(registry.get(sliceAtom).waiting).toHaveLength(2);
   });
 });
