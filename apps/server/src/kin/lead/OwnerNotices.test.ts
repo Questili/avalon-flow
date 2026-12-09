@@ -204,7 +204,7 @@ it.effect.each(["burst", "restart", "loss"] as const)(
 );
 
 it.effect(
-  "postPrivateNotice denies a demoted member on the Team room, archived chats, and removed people",
+  "postPrivateNotice denies a stale Team room row below owner level, archived chats, and removed people",
   () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -235,7 +235,7 @@ it.effect(
           isGroup: false,
           personId: aliceId,
           messageId: KinMessageId.make("notice-alice-tr"),
-          body: "Should not post to demoted member",
+          body: "Should not post below owner level",
         }),
       );
       assert.isFalse(

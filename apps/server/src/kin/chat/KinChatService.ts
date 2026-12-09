@@ -176,7 +176,7 @@ import {
   personCanReadChat,
   repliesForViewer,
   taskChatRoleFor,
-  visibleTaskChatsForPerson,
+  visibleChatsForPerson,
 } from "./memberAccess.ts";
 import * as Reactions from "./reactions.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
@@ -935,7 +935,7 @@ export const waitingFor = Effect.fn("KinChatService.waitingFor")(function* (
       ? [...waiting, ...(yield* repo.listOwnersOpenWaiting(identity))]
       : waiting;
   if (combined.length === 0 || Option.isNone(sqlOpt)) return combined;
-  const visible = yield* visibleTaskChatsForPerson(
+  const visible = yield* visibleChatsForPerson(
     identity,
     combined.map((item) => item.chatId),
   ).pipe(
@@ -1106,8 +1106,8 @@ const make = Effect.gen(function* () {
       if (chat === undefined) return yield* notFound;
       return { member, taskRecordId: chat.taskRecordId };
     }
-    const [chat] = yield* sql<{ teamId: string | null; taskRecordId: string | null }>`SELECT
-        team_id AS "teamId", task_record_id AS "taskRecordId"
+    const [chat] = yield* sql<{ taskRecordId: string | null }>`SELECT
+        task_record_id AS "taskRecordId"
       FROM kin_chats WHERE org_id = ${identity.orgId} AND chat_id = ${chatId} LIMIT 1`.pipe(
       Effect.mapError(toPersistenceSqlError("KinChatService.activeMemberFor")),
     );
@@ -1116,7 +1116,7 @@ const make = Effect.gen(function* () {
       repo.activeMember({ orgId: identity.orgId, chatId, principal: identity }),
     );
     if (
-      !(yield* actorCanSeeChat(identity, { chatId, ...chat }).pipe(
+      !(yield* actorCanSeeChat(identity, chatId).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
       ))
     )
@@ -2994,25 +2994,15 @@ const make = Effect.gen(function* () {
                 chatIds: members.map((member) => member.chatId),
               });
         const byId = new Map(found.map((chat) => [chat.chatId, chat]));
-        const room = found.find((chat) => chat.teamId === KIN_TEAM_ROOM_TEAM_ID);
-        const readsRoom =
-          room === undefined ||
-          (yield* actorCanSeeChat(identity, { chatId: room.chatId }).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-          ));
-        const taskChatIds = found.flatMap((chat) => (chat.task === undefined ? [] : [chat.chatId]));
-        const visibleTaskChats =
-          taskChatIds.length === 0
-            ? undefined
-            : yield* visibleTaskChatsForPerson(identity, taskChatIds).pipe(
-                Effect.provideService(SqlClient.SqlClient, sql),
-              );
+        const visibleChats = yield* visibleChatsForPerson(
+          identity,
+          found.map((chat) => chat.chatId),
+        ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
         const entries = [];
         for (const member of members) {
           const chat = byId.get(member.chatId);
           if (chat === undefined) return yield* notFound;
-          if (chat.teamId === KIN_TEAM_ROOM_TEAM_ID && !readsRoom) continue;
-          if (chat.task !== undefined && !visibleTaskChats?.has(chat.chatId)) continue;
+          if (!visibleChats.has(chat.chatId)) continue;
           entries.push({ chat, member, unread: unread.get(chat.chatId) ?? 0 });
         }
         chats.push(...(yield* linkRows(identity, yield* unlinkedRows(identity, entries))));
@@ -4088,11 +4078,7 @@ const make = Effect.gen(function* () {
                 if (marks.length === 0) return Effect.void;
                 const emit = Queue.offer(readBatches, { _tag: "reads", marks }).pipe(Effect.asVoid);
                 if (linkedTaskRecordId === null) return emit;
-                return actorCanSeeChat(identity, {
-                  chatId: input.chatId,
-                  teamId: null,
-                  taskRecordId: linkedTaskRecordId,
-                }).pipe(
+                return actorCanSeeChat(identity, input.chatId).pipe(
                   Effect.provideService(SqlClient.SqlClient, sql),
                   Effect.orElseSucceed(() => false),
                   Effect.flatMap((canSee) => (canSee ? emit : Effect.void)),
@@ -4220,11 +4206,7 @@ const make = Effect.gen(function* () {
             Stream.map((event) => event.value),
             Stream.filterEffect((event) =>
               linkedTaskRecordId !== null && event._tag !== "member"
-                ? actorCanSeeChat(identity, {
-                    chatId: input.chatId,
-                    teamId: null,
-                    taskRecordId: linkedTaskRecordId,
-                  }).pipe(
+                ? actorCanSeeChat(identity, input.chatId).pipe(
                     Effect.provideService(SqlClient.SqlClient, sql),
                     Effect.orElseSucceed(() => false),
                   )
@@ -4474,7 +4456,7 @@ const make = Effect.gen(function* () {
                     !(yield* (
                       item.resolvedAt === null
                         ? personCanReadChat(viewer.orgId, viewer.personId, item.chatId)
-                        : actorCanSeeChat(viewer, { chatId: item.chatId })
+                        : actorCanSeeChat(viewer, item.chatId)
                     ).pipe(Effect.provideService(SqlClient.SqlClient, sql)))
                   )
                     return yield* notFound;
@@ -4692,7 +4674,7 @@ const make = Effect.gen(function* () {
         const chatRow = yield* repo.getChat(owner.value);
         if (
           Option.isSome(chatRow) &&
-          !(yield* actorCanSeeChat(identity, { chatId: chatRow.value.chatId }).pipe(
+          !(yield* actorCanSeeChat(identity, chatRow.value.chatId).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
           ))
         )
@@ -4876,16 +4858,14 @@ const make = Effect.gen(function* () {
             }
           | undefined;
         if (options?.allowTaskViewer === true && identity._tag === "person") {
-          const [chat] = yield* sql<{
-            teamId: string | null;
-            taskRecordId: string | null;
-          }>`SELECT team_id AS "teamId", task_record_id AS "taskRecordId"
+          const [chat] = yield* sql<{ taskRecordId: string | null }>`SELECT
+              task_record_id AS "taskRecordId"
             FROM kin_chats WHERE org_id = ${identity.orgId} AND chat_id = ${input.chatId} LIMIT 1`.pipe(
             Effect.mapError(toPersistenceSqlError("KinChatService.history")),
           );
           if (chat === undefined) return yield* notFound;
           if (
-            !(yield* actorCanSeeChat(identity, { chatId: input.chatId, ...chat }).pipe(
+            !(yield* actorCanSeeChat(identity, input.chatId).pipe(
               Effect.provideService(SqlClient.SqlClient, sql),
             ))
           )

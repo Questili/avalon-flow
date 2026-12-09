@@ -1875,7 +1875,7 @@ it.effect.each([
 );
 
 it.effect(
-  "fails a memory scheduled run targeting the Team room after its setter is demoted",
+  "fails a memory scheduled run into the Team room whose setter keeps only a stale row there",
   () => {
     const teamChatId = KinChatId.make("team-room-sched");
     const teamMemoryItem = item("sch-team-room", {
@@ -1911,7 +1911,7 @@ it.effect(
       };
       assert.strictEqual((yield* scheduledGate(sql, fire, at)).kind, "run");
 
-      // Demote co-owner to member while retaining Team room membership row (left_at IS NULL).
+      // A row from before demotion ended Team room rows: still active, now below owner level.
       yield* sql`UPDATE kin_people SET access = 'member'
       WHERE org_id = ${orgId} AND person_id = ${coOwner.personId}`;
       const gated = yield* scheduledGate(sql, fire, at);

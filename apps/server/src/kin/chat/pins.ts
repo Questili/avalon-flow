@@ -197,7 +197,7 @@ const make = Effect.gen(function* () {
     if (
       chat === undefined ||
       chat.archivedAt !== null ||
-      !(yield* actorCanSeeChat(person, { chatId: chat.chatId }))
+      !(yield* actorCanSeeChat(person, chat.chatId))
     )
       return yield* notFound;
     const member = Option.getOrUndefined(

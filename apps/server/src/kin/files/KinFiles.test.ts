@@ -413,8 +413,8 @@ describe("KinFiles", () => {
         (yield* failure(files.reach(orgId, member, chatId, [pay.id]))).reason,
         "not_found",
       );
-      // A demoted member whose Team room row stayed active cannot probe Team room reach,
-      // and the owner's reach excludes them.
+      // A stale Team room row below owner level cannot probe the room's reach, and the owner's
+      // reach leaves that person out.
       const teamRoomId = KinChatId.make("team-room-reach");
       yield* sql`INSERT INTO kin_chats (org_id, chat_id, kind, team_id, last_seq, created_at)
         VALUES (${orgId}, ${teamRoomId}, 'team_group', ${KIN_TEAM_ROOM_TEAM_ID}, 0, '2026-11-01T00:00:00Z')`;

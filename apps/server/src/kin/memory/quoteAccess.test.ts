@@ -81,7 +81,7 @@ it.effect("leaves an item without a quote alone, whatever its body says", () =>
 );
 
 it.effect(
-  "actorCanSeeChat and readableSources deny a demoted member on the Team room, archived chats, and removed people",
+  "actorCanSeeChat and readableSources deny a stale Team room row below owner level, archived chats, and removed people",
   () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -112,26 +112,11 @@ it.effect(
                ('msg-arch', ${orgId}, ${archivedChatId}, 1, 'human', ${ownerId}, 'm-owner-arch', 'owner', 'text',
                 'Archived note', '[]', 'posted', ${at})`;
 
-      // Compile-time guard: partial `{ chatId, teamId: null }` without `taskRecordId` is rejected.
-      const _rejectPartial = () =>
-        actorCanSeeChat(
-          { _tag: "person", orgId, personId: aliceId },
-          // @ts-expect-error -- callers must not override teamId without authoritative taskRecordId
-          { chatId: teamChatId, teamId: null },
-        );
-      void _rejectPartial;
-
       assert.isTrue(
-        yield* actorCanSeeChat(
-          { _tag: "person", orgId, personId: ownerId },
-          { chatId: teamChatId },
-        ),
+        yield* actorCanSeeChat({ _tag: "person", orgId, personId: ownerId }, teamChatId),
       );
       assert.isFalse(
-        yield* actorCanSeeChat(
-          { _tag: "person", orgId, personId: aliceId },
-          { chatId: teamChatId },
-        ),
+        yield* actorCanSeeChat({ _tag: "person", orgId, personId: aliceId }, teamChatId),
       );
 
       const teamSource = `kin:chat:${teamChatId}:message:msg-team`;

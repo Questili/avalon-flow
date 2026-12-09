@@ -1,4 +1,10 @@
-import { KinMemberId, KinPersonId, type KinChatId, type KinOrgId } from "@t3tools/contracts";
+import {
+  KIN_TEAM_ROOM_TEAM_ID,
+  KinMemberId,
+  KinPersonId,
+  type KinChatId,
+  type KinOrgId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -78,8 +84,10 @@ export const mentionsInChat = Effect.fn("KinMentions.inChat")(function* (
   const [linked] = yield* sql<{ teamId: string | null; taskRecordId: string | null }>`SELECT
       team_id AS "teamId", task_record_id AS "taskRecordId"
     FROM kin_chats WHERE org_id = ${orgId} AND chat_id = ${chatId} LIMIT 1`;
-  const teamId = linked?.teamId ?? null;
-  const taskRecordId = linked?.taskRecordId ?? null;
+  // Only those who may see the chat itself can be named: a task's viewers, the Team room's owners.
+  const checkSight =
+    linked !== undefined &&
+    (linked.taskRecordId !== null || linked.teamId === KIN_TEAM_ROOM_TEAM_ID);
   const rows = yield* sql<{
     memberId: string;
     name: string;
@@ -106,11 +114,11 @@ export const mentionsInChat = Effect.fn("KinMentions.inChat")(function* (
     ORDER BY m.joined_at, CASE m.principal_kind WHEN 'agent' THEN 0 ELSE 1 END, m.member_id`;
   const candidates: Array<MentionCandidate> = [];
   for (const row of rows) {
-    if (taskRecordId !== null) {
+    if (checkSight) {
       if (row.personId === null) continue;
       const canSee = yield* actorCanSeeChat(
         { _tag: "person", orgId, personId: KinPersonId.make(row.personId) },
-        { chatId, teamId, taskRecordId },
+        chatId,
       ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
       if (!canSee) continue;
     }
