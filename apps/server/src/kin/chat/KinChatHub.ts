@@ -231,13 +231,15 @@ const make = Effect.gen(function* () {
             identity._tag === "person"
               ? yield* readableMemberForPerson(identity.orgId, identity.personId, chatId).pipe(
                   Effect.provideService(SqlClient.SqlClient, sql),
-                  Effect.orElseSucceed(() => Option.none<KinChatMember>()),
+                  Effect.orElseSucceed(() => undefined),
                 )
               : yield* repo.activeMember({
                   orgId: identity.orgId,
                   chatId,
                   principal: identity,
                 });
+          // A failed read withholds this event only; the next event in the batch reads again.
+          if (read === undefined) return Option.none<KinChatMember>();
           members.set(chatId, read);
           return read;
         });
