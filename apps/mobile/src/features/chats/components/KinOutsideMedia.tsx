@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   KIN_OUTSIDE_MEDIA_COPY,
+  kinOutsideMediaAsk,
   kinOutsideMediaPlan,
   kinOutsideMediaProblem,
   type KinOutsideMediaPlan,
@@ -37,7 +38,9 @@ const NO_URL = Atom.make(AsyncResult.initial<never, never>(false));
 
 type OwnServerUrl =
   | { readonly _tag: "waiting" }
-  | { readonly _tag: "ready"; readonly url: string; readonly load: "auto" | "tap" }
+  /** Waits for a person's tap before anything is asked or loaded. */
+  | { readonly _tag: "waits" }
+  | { readonly _tag: "ready"; readonly url: string }
   | { readonly _tag: "refused"; readonly problem: KinOutsideMediaProblem };
 
 /**
@@ -63,30 +66,35 @@ function refusalOf(cause: Cause.Cause<unknown>): KinOutsideMediaProblem {
 function useOwnServerUrl(
   environmentId: EnvironmentId | null,
   plan: KinOutsideMediaPlan | null,
+  tapped: boolean,
 ): OwnServerUrl {
   const connection = usePreparedConnection(environmentId);
   const base = Option.isSome(connection) ? connection.value.httpBaseUrl : null;
+  const input = kinOutsideMediaAsk(plan, tapped);
   const result = useAtomValue(
-    plan?._tag === "ask" && environmentId !== null
-      ? kinClient.outsideMediaUrl({ environmentId, input: plan.input })
+    input !== null && environmentId !== null
+      ? kinClient.outsideMediaUrl({ environmentId, input })
       : NO_URL,
   );
   if (plan === null || environmentId === null) return { _tag: "refused", problem: "unreachable" };
   if (plan._tag === "refused") return plan;
   if (plan._tag === "hold") return { _tag: "waiting" };
+  if (plan._tag === "tap" && !tapped) return { _tag: "waits" };
   const relative =
     plan._tag === "listed"
-      ? { url: plan.url, load: plan.load }
+      ? plan.url
       : AsyncResult.isSuccess(result)
-        ? { url: result.value.url, load: result.value.load }
+        ? (result.value.url ?? null)
         : null;
   if (relative === null) {
+    // Our server listed it as waiting for a tap: it signed nothing.
+    if (AsyncResult.isSuccess(result)) return { _tag: "waits" };
     return AsyncResult.isFailure(result)
       ? { _tag: "refused", problem: refusalOf(result.cause) }
       : { _tag: "waiting" };
   }
-  const url = base === null ? null : resolveAssetUrl(base, relative.url);
-  return url === null ? { _tag: "waiting" } : { _tag: "ready", url, load: relative.load };
+  const url = base === null ? null : resolveAssetUrl(base, relative);
+  return url === null ? { _tag: "waiting" } : { _tag: "ready", url };
 }
 
 /** Our server's status for an address that failed to show; `null` when it can't be read. */
@@ -109,7 +117,8 @@ const NO_REQUEST = { uri: "" };
 
 /**
  * The source for an outside picture inside a sentence, which the native view fetches itself: our
- * server's address when it may load now, else an empty source that requests nothing.
+ * server's address when it may load now, or once tapped, else an empty source that requests
+ * nothing.
  */
 export function useKinOutsideInlineSource(screen: EnvironmentId | null | undefined) {
   const scope = use(KinOutsideMediaPlaceContext);
@@ -117,19 +126,19 @@ export function useKinOutsideInlineSource(screen: EnvironmentId | null | undefin
   const connection = usePreparedConnection(environmentId);
   const base = Option.isSome(connection) ? connection.value.httpBaseUrl : null;
   const ask = useAtomQueryRunner(kinClient.outsideMediaUrl, { reportFailure: false });
-  return async (href: string) => {
+  return async (href: string, tapped = false) => {
     const plan = kinOutsideMediaPlan(scope.place, href);
     if (environmentId === null || base === null) return NO_REQUEST;
-    const signed =
+    const input = kinOutsideMediaAsk(plan, tapped);
+    const relative =
       plan._tag === "listed"
-        ? plan
-        : plan._tag === "ask"
-          ? await ask({ environmentId, input: plan.input }).then((result) =>
-              result._tag === "Success" ? result.value : null,
-            )
-          : null;
-    if (signed === null || signed.load !== "auto") return NO_REQUEST;
-    const uri = resolveAssetUrl(base, signed.url);
+        ? plan.url
+        : input === null
+          ? undefined
+          : await ask({ environmentId, input }).then((result) =>
+              result._tag === "Success" ? result.value.url : undefined,
+            );
+    const uri = relative === undefined ? null : resolveAssetUrl(base, relative);
     return uri === null ? NO_REQUEST : { uri };
   };
 }
@@ -207,7 +216,7 @@ export function KinOutsideMediaView(props: {
   } | null>(null);
   const [preview, setPreview] = useState<FilePreviewSource | null>(null);
   const plan = kinOutsideMediaPlan(scope.place, props.address);
-  const source = useOwnServerUrl(environmentId, plan);
+  const source = useOwnServerUrl(environmentId, plan, tapped);
   const kind = props.kind ?? kindOf(props.address);
   const url = renewed ?? (source._tag === "ready" ? source.url : null);
 
@@ -219,7 +228,7 @@ export function KinOutsideMediaView(props: {
         : null;
   if (problem !== null)
     return <KinOutsideRefused address={props.address} label={props.label} problem={problem} />;
-  if (source._tag === "ready" && source.load === "tap" && !tapped)
+  if (source._tag === "waits")
     return (
       <KinOutsideWaits
         address={props.address}
@@ -231,16 +240,17 @@ export function KinOutsideMediaView(props: {
   // A signed address that expired is asked for again, once, as the message or screen asks it.
   const renew = async (): Promise<string | null> => {
     if (retried || environmentId === null || base === null) return null;
-    const again =
-      plan._tag === "ask"
-        ? plan
-        : plan._tag === "listed" && scope.place._tag === "message"
-          ? kinOutsideMediaPlan({ ...scope.place, items: undefined }, props.address)
-          : null;
-    if (again?._tag !== "ask") return null;
+    const input = kinOutsideMediaAsk(
+      plan._tag === "listed" && scope.place._tag === "message"
+        ? kinOutsideMediaPlan({ ...scope.place, items: undefined }, props.address)
+        : plan,
+      tapped,
+    );
+    if (input === null) return null;
     setRetried(true);
-    const result = await ask({ environmentId, input: again.input });
-    const fresh = result._tag === "Success" ? resolveAssetUrl(base, result.value.url) : null;
+    const result = await ask({ environmentId, input });
+    const relative = result._tag === "Success" ? result.value.url : undefined;
+    const fresh = relative === undefined ? null : resolveAssetUrl(base, relative);
     if (fresh !== null) setRenewed(fresh);
     return fresh;
   };

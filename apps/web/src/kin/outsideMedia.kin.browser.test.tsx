@@ -45,7 +45,7 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
     ...actual,
     kinClient: {
       ...actual.kinClient,
-      outsideMediaUrl: (target: { readonly input: Record<string, string> }) => {
+      outsideMediaUrl: (target: { readonly input: Record<string, unknown> }) => {
         const key = JSON.stringify(target.input);
         const found = atoms.get(key);
         if (found) return found;
@@ -53,14 +53,19 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
           media.asked.push(target.input);
           const { input } = target;
           const signed = media.signed.get(
-            input._tag === "favicon" && input.host
-              ? `host:${input.host}`
-              : (input.url ?? input.address ?? ""),
+            String(
+              input._tag === "favicon" && input.host
+                ? `host:${String(input.host)}`
+                : (input.url ?? input.address ?? ""),
+            ),
           );
-          return signed === undefined || signed === "refused"
-            ? AsyncResult.failure(
-                Cause.fail(new KinChatError({ reason: "not_allowed", message: "refused" })),
-              )
+          if (signed === undefined || signed === "refused")
+            return AsyncResult.failure(
+              Cause.fail(new KinChatError({ reason: "not_allowed", message: "refused" })),
+            );
+          // As our server answers: one that waits for a tap is signed only for a tapped ask.
+          return signed.load === "tap" && input.tapped !== true
+            ? AsyncResult.success({ address: "", load: "tap" })
             : AsyncResult.success({ ...signed, address: "", expiresAt: "" });
         });
         atoms.set(key, atom);
@@ -191,7 +196,8 @@ const item = (
   kind: "media" | "favicon" = "media",
 ): KinOutsideMediaItem => ({
   address,
-  url,
+  // A held address comes with no url: only a tap asks our server for one.
+  ...(load === "auto" ? { url } : {}),
   load,
   kind,
   ...(kind === "favicon" ? { host: new URL(address).hostname } : {}),
@@ -249,8 +255,16 @@ describe("outside media in a chat message loads from our own server", () => {
       .element(page.getByRole("link", { name: "Image: chart" }))
       .toHaveAttribute("href", "https://cdn.example/read.png?d=invoice-4471");
     expect(document.querySelector('img[alt="chart"]')).toBeNull();
+    expect(media.asked).toEqual([]);
     await snap("tap-card");
+    media.signed.set("https://cdn.example/read.png?d=invoice-4471", { url: ownUrl, load: "tap" });
     await userEvent.click(page.getByRole("button", { name: "Load picture" }));
+    expect(media.asked).toContainEqual(
+      expect.objectContaining({
+        address: "https://cdn.example/read.png?d=invoice-4471",
+        tapped: true,
+      }),
+    );
     await vi.waitFor(() =>
       expect(document.querySelector('img[alt="chart"]')?.getAttribute("src")).toBe(ownUrl),
     );

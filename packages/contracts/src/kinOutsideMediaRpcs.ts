@@ -8,7 +8,8 @@ import { KinOutsideMediaKind, KinOutsideMediaLoad } from "./kinOutsideMedia.ts";
 
 /**
  * Asks for a signed own-server URL for an outside address in one message the caller may read now
- * (its body, or a card's draft on it). The server fetches only an address it finds there.
+ * (its body, or a card's draft on it). The server fetches only an address it finds there. One that
+ * waits for a tap is signed only when `tapped` says the person tapped it.
  */
 export const KinOutsideMediaIssueInput = Schema.TaggedStruct("message", {
   orgId: KinOrgId,
@@ -16,14 +17,16 @@ export const KinOutsideMediaIssueInput = Schema.TaggedStruct("message", {
   messageId: KinMessageId,
   address: TrimmedNonEmptyString,
   mediaKind: Schema.optionalKey(KinOutsideMediaKind),
+  tapped: Schema.optionalKey(Schema.Boolean),
 });
 export type KinOutsideMediaIssueInput = typeof KinOutsideMediaIssueInput.Type;
 
+/** `url` and `expiresAt` are absent for an address that waits for a tap and wasn't tapped. */
 export const KinOutsideMediaIssueResult = Schema.Struct({
   address: TrimmedNonEmptyString,
-  url: TrimmedNonEmptyString,
+  url: Schema.optionalKey(TrimmedNonEmptyString),
   load: KinOutsideMediaLoad,
-  expiresAt: IsoDateTime,
+  expiresAt: Schema.optionalKey(IsoDateTime),
 });
 export type KinOutsideMediaIssueResult = typeof KinOutsideMediaIssueResult.Type;
 

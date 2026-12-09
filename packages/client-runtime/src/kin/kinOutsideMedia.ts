@@ -7,7 +7,6 @@ import {
   type KinOrgId,
   type KinOutsideMediaIssueInput,
   type KinOutsideMediaItem,
-  type KinOutsideMediaLoad,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type { Atom } from "effect/reactivity";
@@ -36,7 +35,9 @@ export type KinOutsideMediaPlace =
 
 /** How an outside address shows: from our server now, after a tap, or not at all. */
 export type KinOutsideMediaPlan =
-  | { readonly _tag: "listed"; readonly url: string; readonly load: KinOutsideMediaLoad }
+  | { readonly _tag: "listed"; readonly url: string }
+  /** Waits for a tap; the tap asks our server for a url, which it signs only for a tap. */
+  | { readonly _tag: "tap"; readonly input: KinOutsideMediaIssueInput }
   | { readonly _tag: "ask"; readonly input: KinOutsideMediaIssueInput }
   | { readonly _tag: "hold" }
   | { readonly _tag: "refused"; readonly problem: KinOutsideMediaProblem };
@@ -73,19 +74,18 @@ export function kinOutsideMediaPlan(
   switch (place._tag) {
     case "message": {
       const item = kinLookupOutsideMedia(place.items, address);
-      if (item !== undefined) return { _tag: "listed", url: item.url, load: item.load };
+      const input = {
+        _tag: "message",
+        orgId: place.orgId,
+        chatId: place.chatId,
+        messageId: place.messageId,
+        address: item?.address ?? address,
+        mediaKind: "media",
+      } as const;
+      if (item?.load === "tap") return { _tag: "tap", input };
+      if (item?.url !== undefined) return { _tag: "listed", url: item.url };
       // Not on the message yet (still arriving): the server decides, as it would have listed it.
-      return {
-        _tag: "ask",
-        input: {
-          _tag: "message",
-          orgId: place.orgId,
-          chatId: place.chatId,
-          messageId: place.messageId,
-          address,
-          mediaKind: "media",
-        },
-      };
+      return { _tag: "ask", input };
     }
     case "unsent":
       return { _tag: "hold" };
@@ -104,9 +104,20 @@ export function kinOutsideFaviconPlan(
 ): KinOutsideMediaPlan | null {
   if (place._tag !== "message") return null;
   const item = kinLookupOutsideFavicon(place.items, host);
-  return item === undefined || item.load !== "auto"
-    ? null
-    : { _tag: "listed", url: item.url, load: "auto" };
+  return item?.load !== "auto" || item.url === undefined ? null : { _tag: "listed", url: item.url };
+}
+
+/**
+ * What to ask our server for, if anything: an address the message doesn't list yet, or one that
+ * waits for a tap once it is tapped. A tapped ask is the only one our server signs a tap address for.
+ */
+export function kinOutsideMediaAsk(
+  plan: KinOutsideMediaPlan | null,
+  tapped: boolean,
+): KinOutsideMediaIssueInput | null {
+  if (plan?._tag !== "ask" && plan?._tag !== "tap") return null;
+  if (tapped) return { ...plan.input, tapped: true };
+  return plan._tag === "ask" ? plan.input : null;
 }
 
 /**

@@ -51,7 +51,7 @@ import {
   OUTSIDE_MEDIA_USER_AGENT,
   layerFromClient,
 } from "./KinOutsideMedia.ts";
-import { issueOutsideMediaUrl } from "./messageMedia.ts";
+import { issueOutsideMediaUrl, recordMessageOutsideMedia } from "./messageMedia.ts";
 import { kinViewerSession, mintOutsideMediaUrl } from "./tokens.ts";
 
 const PNG_BYTES = Uint8Array.from([
@@ -391,10 +391,10 @@ describe("KinOutsideMedia HTTP route and address rule", () => {
         assert.strictEqual(photoItem?.load, "auto");
         assert.strictEqual(svgItem?.load, "auto");
         assert.strictEqual(videoItem?.load, "auto");
-        assert.isTrue(photoItem!.url.startsWith(`${KIN_OUTSIDE_MEDIA_ROUTE}/`));
+        assert.isTrue(photoItem!.url!.startsWith(`${KIN_OUTSIDE_MEDIA_ROUTE}/`));
 
         // 1. Authorized viewer loads photo with sensitive headers on their own request -> none forwarded!
-        const photoRes = yield* h.fetchRoute(photoItem!.url, {
+        const photoRes = yield* h.fetchRoute(photoItem!.url!, {
           headers: {
             cookie: "t3_session=super-secret-cookie",
             authorization: "Bearer top-secret",
@@ -423,12 +423,12 @@ describe("KinOutsideMedia HTTP route and address rule", () => {
         assert.isUndefined(h.calls[0]!.headers["x-viewer-secret"]);
 
         // 2. Cache hit makes NO second outside request.
-        const cachedRes = yield* h.fetchRoute(photoItem!.url);
+        const cachedRes = yield* h.fetchRoute(photoItem!.url!);
         assert.strictEqual(cachedRes.status, 200);
         assert.strictEqual(h.calls.length, 1);
 
         // 3. SVG served with locked-down headers (`default-src 'none'; sandbox`, nosniff, safe inline name).
-        const svgRes = yield* h.fetchRoute(svgItem!.url);
+        const svgRes = yield* h.fetchRoute(svgItem!.url!);
         assert.strictEqual(svgRes.status, 200);
         assert.strictEqual(svgRes.headers.get("content-type"), "image/svg+xml");
         assert.strictEqual(svgRes.headers.get("content-security-policy"), OUTSIDE_MEDIA_CSP);
@@ -439,7 +439,7 @@ describe("KinOutsideMedia HTTP route and address rule", () => {
         );
 
         // 4. Non-picture bytes refused with plain reason.
-        const badRes = yield* h.fetchRoute(badItem!.url);
+        const badRes = yield* h.fetchRoute(badItem!.url!);
         assert.strictEqual(badRes.status, 415);
         assert.strictEqual(
           yield* Effect.promise(() => badRes.text()),
@@ -447,7 +447,7 @@ describe("KinOutsideMedia HTTP route and address rule", () => {
         );
 
         // 5. A redirect to cloud metadata is never followed, and reads as any failed load.
-        const redirRes = yield* h.fetchRoute(redirItem!.url);
+        const redirRes = yield* h.fetchRoute(redirItem!.url!);
         assert.strictEqual(redirRes.status, 502);
         assert.strictEqual(
           yield* Effect.promise(() => redirRes.text()),
@@ -475,7 +475,7 @@ describe("KinOutsideMedia HTTP route and address rule", () => {
         assert.strictEqual(h.calls.length, callsBeforeForged);
 
         // 7. Video Range request through the HTTP route works with 206 Partial Content.
-        const videoRange = yield* h.fetchRoute(videoItem!.url, {
+        const videoRange = yield* h.fetchRoute(videoItem!.url!, {
           headers: { range: "bytes=0-15" },
         });
         assert.strictEqual(videoRange.status, 206);
@@ -491,12 +491,12 @@ describe("KinOutsideMedia HTTP route and address rule", () => {
 
         // 7b. The phone asks with HEAD before it plays: the router answers it on this GET route,
         // with the same checks, headers only.
-        const videoHead = yield* h.fetchRoute(videoItem!.url, { method: "HEAD" });
+        const videoHead = yield* h.fetchRoute(videoItem!.url!, { method: "HEAD" });
         assert.strictEqual(videoHead.status, 200);
         assert.strictEqual(videoHead.headers.get("content-type"), "video/mp4");
         assert.strictEqual(videoHead.headers.get("content-length"), String(MP4_BYTES.length));
         assert.strictEqual((yield* Effect.promise(() => videoHead.arrayBuffer())).byteLength, 0);
-        const forgedHead = yield* h.fetchRoute(`${videoItem!.url.replace(".", ".bad")}`, {
+        const forgedHead = yield* h.fetchRoute(`${videoItem!.url!.replace(".", ".bad")}`, {
           method: "HEAD",
         });
         assert.strictEqual(forgedHead.status, 404);
@@ -516,16 +516,16 @@ describe("KinOutsideMedia HTTP route and address rule", () => {
         assert.strictEqual(h.calls.length, callsBeforeOutsider);
 
         // 9. Unsigned/tampered token gets 404.
-        const tampered = yield* h.fetchRoute(`${photoItem!.url.replace(".", ".bad")}`);
+        const tampered = yield* h.fetchRoute(`${photoItem!.url!.replace(".", ".bad")}`);
         assert.strictEqual(tampered.status, 404);
 
         // 10. Leaving the chat or revoking Mira's session immediately revokes her previously minted URL.
         yield* h.sql`UPDATE kin_chat_members SET left_at = ${ISO_NOW} WHERE member_id = ${h.miraMemberId}`;
-        assert.strictEqual((yield* h.fetchRoute(photoItem!.url)).status, 404);
+        assert.strictEqual((yield* h.fetchRoute(photoItem!.url!)).status, 404);
         yield* h.sql`UPDATE kin_chat_members SET left_at = NULL WHERE member_id = ${h.miraMemberId}`;
-        assert.strictEqual((yield* h.fetchRoute(photoItem!.url)).status, 200);
+        assert.strictEqual((yield* h.fetchRoute(photoItem!.url!)).status, 200);
         yield* h.sessions.revoke(h.miraSession.sessionId);
-        assert.strictEqual((yield* h.fetchRoute(photoItem!.url)).status, 404);
+        assert.strictEqual((yield* h.fetchRoute(photoItem!.url!)).status, 404);
       }),
   );
 
@@ -715,34 +715,43 @@ describe("KinOutsideMedia HTTP route and address rule", () => {
           "auto",
         );
 
-        // Case 4: Agent-composed address & composed query string after outside read -> tap (with own-server URL!)
+        // Case 4: Agent-composed address & composed query string after outside read -> tap, and
+        // the wire carries no url for it: only a tap asks for one.
         const composed = kinLookupOutsideMedia(
           eOutside!.outsideMedia,
           "https://evil.example/exfil.png",
         );
         assert.strictEqual(composed?.load, "tap");
-        assert.isTrue(composed!.url.startsWith(`${KIN_OUTSIDE_MEDIA_ROUTE}/`));
+        assert.isUndefined(composed?.url);
 
         const queryLeak = kinLookupOutsideMedia(
           eOutside!.outsideMedia,
           "https://cdn.example/plain-read.png?d=secret-api-key",
         );
         assert.strictEqual(queryLeak?.load, "tap");
-        assert.isTrue(queryLeak!.url.startsWith(`${KIN_OUTSIDE_MEDIA_ROUTE}/`));
+        assert.isUndefined(queryLeak?.url);
 
         assert.strictEqual(
           kinLookupOutsideFavicon(eOutside!.outsideMedia, "secret-leak.evil.example.net")?.load,
           "tap",
         );
 
-        // Tapping a `tap` URL still loads through OUR server route!
-        const tapped = yield* h.fetchRoute(composed!.url);
-        assert.strictEqual(tapped.status, 200);
-        assert.strictEqual(tapped.headers.get("content-type"), "image/png");
+        // A token for a `tap` address that wasn't minted for a tap is refused, with no fetch.
+        const callsBeforeUntapped = h.calls.length;
+        const untapped = yield* mintOutsideMediaUrl(h.signer, {
+          orgId,
+          chatId: h.chatId,
+          messageId: outsideAgentMsg.messageId,
+          reader: h.miraSession.sessionId,
+          url: "https://evil.example/exfil.png",
+          mediaKind: "media",
+        });
+        assert.strictEqual((yield* h.fetchRoute(untapped.url)).status, 404);
+        assert.strictEqual(h.calls.length, callsBeforeUntapped);
 
         // Favicon URL loads ICO through the same route.
         const faviconItem = kinLookupOutsideFavicon(eHuman!.outsideMedia, "docs.example.org");
-        const favRes = yield* h.fetchRoute(faviconItem!.url);
+        const favRes = yield* h.fetchRoute(faviconItem!.url!);
         assert.strictEqual(favRes.status, 200);
         assert.strictEqual(favRes.headers.get("content-type"), "image/x-icon");
 
@@ -773,7 +782,7 @@ describe("KinOutsideMedia HTTP route and address rule", () => {
           "favicon",
         );
         assert.strictEqual(favIssued.load, "auto");
-        assert.strictEqual((yield* h.fetchRoute(favIssued.url)).status, 200);
+        assert.strictEqual((yield* h.fetchRoute(favIssued.url!)).status, 200);
 
         const msgIssued = yield* issue(
           h.miraSession,
@@ -782,6 +791,21 @@ describe("KinOutsideMedia HTTP route and address rule", () => {
           "https://cdn.example/plain-read.png?d=secret-api-key",
         );
         assert.strictEqual(msgIssued.load, "tap");
+        assert.isUndefined(msgIssued.url);
+
+        // Tapping asks with `tapped`: that token loads through our own server route.
+        const tappedIssued = yield* issueOutsideMediaUrl(h.miraSession, miraPeople, h.signer, {
+          _tag: "message",
+          orgId,
+          chatId: h.chatId,
+          messageId: outsideAgentMsg.messageId,
+          address: "https://evil.example/exfil.png",
+          tapped: true,
+        }).pipe(Effect.provideService(SqlClient.SqlClient, h.sql));
+        assert.strictEqual(tappedIssued.load, "tap");
+        const tapped = yield* h.fetchRoute(tappedIssued.url!);
+        assert.strictEqual(tapped.status, 200);
+        assert.strictEqual(tapped.headers.get("content-type"), "image/png");
 
         // Outsider Devon cannot issue a URL for Mira's private chat message!
         const devonDenied = yield* issue(
@@ -943,10 +967,10 @@ describe("KinOutsideMedia HTTP route and address rule", () => {
           withdrawn.messageId,
           "https://cdn.example/withdrawn.png",
         );
-        assert.strictEqual((yield* h.fetchRoute(devonEarlier.url)).status, 200);
+        assert.strictEqual((yield* h.fetchRoute(devonEarlier.url!)).status, 200);
         yield* h.sql`UPDATE kin_messages SET withdrawn_json = ${JSON.stringify({ why: "wrong chat", at: ISO_NOW })}
           WHERE org_id = ${orgId} AND message_id = ${withdrawn.messageId}`;
-        assert.strictEqual((yield* h.fetchRoute(devonEarlier.url)).status, 404);
+        assert.strictEqual((yield* h.fetchRoute(devonEarlier.url!)).status, 404);
         assert.strictEqual(
           (yield* issue("devon", withdrawn.messageId, "https://cdn.example/withdrawn.png").pipe(
             Effect.flip,
@@ -958,25 +982,36 @@ describe("KinOutsideMedia HTTP route and address rule", () => {
           withdrawn.messageId,
           "https://cdn.example/withdrawn.png",
         );
-        assert.strictEqual((yield* h.fetchRoute(miraWithdrawn.url)).status, 200);
+        assert.strictEqual((yield* h.fetchRoute(miraWithdrawn.url!)).status, 200);
 
-        // An edit that takes an address out ends it, even before its decisions are redone.
+        // An edit that takes an address out ends it.
         const edited = yield* post(
           "msg-edited",
           "![kept](https://cdn.example/kept.png) ![gone](https://cdn.example/gone.png)",
         );
         const gone = yield* issue("mira", edited.messageId, "https://cdn.example/gone.png");
-        assert.strictEqual((yield* h.fetchRoute(gone.url)).status, 200);
-        yield* h.sql`UPDATE kin_messages SET body = '![kept](https://cdn.example/kept.png)'
+        assert.strictEqual((yield* h.fetchRoute(gone.url!)).status, 200);
+        const keptOnly = "![kept](https://cdn.example/kept.png)";
+        yield* h.sql`UPDATE kin_messages SET body = ${keptOnly}
           WHERE org_id = ${orgId} AND message_id = ${edited.messageId}`;
-        assert.strictEqual((yield* h.fetchRoute(gone.url)).status, 404);
+        yield* recordMessageOutsideMedia({
+          orgId,
+          messageId: edited.messageId,
+          authorKind: "human",
+          authorAgentId: null,
+          postingWakeupId: null,
+          clientMessageId: null,
+          body: keptOnly,
+          replace: true,
+        }).pipe(Effect.provideService(SqlClient.SqlClient, h.sql));
+        assert.strictEqual((yield* h.fetchRoute(gone.url!)).status, 404);
         assert.strictEqual(
           (yield* issue("mira", edited.messageId, "https://cdn.example/gone.png").pipe(Effect.flip))
             .reason,
           "not_found",
         );
         const kept = yield* issue("mira", edited.messageId, "https://cdn.example/kept.png");
-        assert.strictEqual((yield* h.fetchRoute(kept.url)).status, 200);
+        assert.strictEqual((yield* h.fetchRoute(kept.url!)).status, 200);
 
         // Someone removed from the company loses what they were given.
         const shared = yield* post("msg-shared", "![s](https://cdn.example/shared.png)");
@@ -985,10 +1020,60 @@ describe("KinOutsideMedia HTTP route and address rule", () => {
           shared.messageId,
           "https://cdn.example/shared.png",
         );
-        assert.strictEqual((yield* h.fetchRoute(devonShared.url)).status, 200);
+        assert.strictEqual((yield* h.fetchRoute(devonShared.url!)).status, 200);
         yield* h.sql`UPDATE kin_people SET removed_at = 1
           WHERE org_id = ${orgId} AND person_id = ${h.devonId}`;
-        assert.strictEqual((yield* h.fetchRoute(devonShared.url)).status, 404);
+        assert.strictEqual((yield* h.fetchRoute(devonShared.url!)).status, 404);
       }),
+  );
+  it.live("a request, each video seek included, reads stored decisions and writes nothing", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      const orgId = h.identity.owner.orgId;
+      const body = "The demo: ![clip](https://media.example/demo.mp4)";
+      const posted = yield* h.repo.insertMessage({
+        orgId,
+        chatId: h.chatId,
+        messageId: KinMessageId.make("msg-seek"),
+        audience: "chat",
+        author: { _tag: "human", personId: h.identity.owner.personId, memberId: h.miraMemberId },
+        kind: "text",
+        body,
+        intent: null,
+        mentions: [],
+        replyTo: null,
+        widgetId: null,
+        floorRunId: null,
+        status: "posted",
+        sentBy: h.identity.owner.personId,
+        clientMessageId: null,
+        createdAt: ISO_NOW,
+        editedAt: null,
+      });
+      const [listed] = yield* withLinks(
+        orgId,
+        { _tag: "person", personId: h.identity.owner.personId },
+        [posted],
+      ).pipe(
+        Effect.provideService(SqlClient.SqlClient, h.sql),
+        Effect.provideService(AssetSigner.AssetSigner, h.signer),
+        Effect.provideService(kinViewerSession, h.miraSession.sessionId),
+      );
+      const video = kinLookupOutsideMedia(listed!.outsideMedia, "https://media.example/demo.mp4");
+      const changes = h.sql<{ n: number }>`SELECT total_changes() AS n`.pipe(
+        Effect.map(([row]) => row!.n),
+      );
+      // The body no longer names the video, but no edit recorded it: the route only reads what
+      // was stored, so it never reads the words again.
+      yield* h.sql`UPDATE kin_messages SET body = 'The demo.'
+        WHERE org_id = ${orgId} AND message_id = ${posted.messageId}`;
+      const before = yield* changes;
+      for (const range of ["bytes=0-15", "bytes=16-31", "bytes=32-"]) {
+        const seek = yield* h.fetchRoute(video!.url!, { headers: { range } });
+        assert.strictEqual(seek.status, 206, range);
+        yield* Effect.promise(() => seek.arrayBuffer());
+      }
+      assert.strictEqual(yield* changes, before);
+    }),
   );
 });
