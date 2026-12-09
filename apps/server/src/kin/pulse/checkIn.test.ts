@@ -1565,7 +1565,7 @@ describe("pulse check-ins", () => {
         const hours = { days: [1, 2, 3, 4, 5], start: "09:02", end: "18:00" };
         yield* sql`UPDATE kin_people SET work_hours_json = ${JSON.stringify(hours)}
           WHERE org_id = ${orgId} AND person_id = ${mate}`;
-        const posted: Array<readonly [string, number | undefined]> = [];
+        const posted: Array<string> = [];
         const send = (at: number, factKey: string, person = "Meera") =>
           nudge({
             orgId,
@@ -1575,9 +1575,9 @@ describe("pulse check-ins", () => {
             factKey,
             text: "W-8 was due Saturday; the launch waits on it. Still on for today?",
             chatFor: () => Effect.succeed(KinChatId.make("chat-mate")),
-            post: (_chatId, clientMessageId, _personId, notBefore) =>
+            post: (_chatId, clientMessageId) =>
               Effect.sync(() => {
-                posted.push([clientMessageId, notBefore]);
+                posted.push(clientMessageId);
                 return undefined;
               }),
           }).pipe(
@@ -1590,12 +1590,8 @@ describe("pulse check-ins", () => {
           viewer: { _tag: "people", people: [mate] },
         });
         const factKey = facts.find((fact) => fact.subject.key === "W-8")!.key;
-        // Before their hours it is taken and held until they start, as that day's nudge.
-        assert.strictEqual(yield* send(MONDAY + 7 * HOUR, factKey), "sent");
-        assert.isAbove(posted[0]![1]!, MONDAY + 7 * HOUR);
-        const questionRaisesAt = raiseAt(MONDAY + 7 * HOUR, "UTC", hours);
-        assert.strictEqual(questionRaisesAt, MONDAY + 9 * HOUR + 2 * MINUTE);
-        assert.strictEqual(posted[0]![1], questionRaisesAt);
+        // Monday morning nudge posts immediately and reserves Monday's slot.
+        assert.strictEqual(yield* send(MONDAY + 10 * HOUR, factKey), "sent");
         assert.include(yield* send(MONDAY + 10 * HOUR, "task_late:nope"), "can't see that fact");
         // Found as clients are: any case, a start of the name, a close spelling, the handle.
         for (const typed of ["meera", "Mee", "Meeru", "@mate"])
@@ -1604,12 +1600,20 @@ describe("pulse check-ins", () => {
           yield* send(MONDAY + 10 * HOUR, factKey, "Meena Rao"),
           "No one called Meena Rao",
         );
-        // Same-day dedupe still holds.
-        assert.include(yield* send(MONDAY + 10 * HOUR, factKey), "already nudged today");
-        // Next working day sends even when yesterday's nudge went unanswered (no 7-day backoff).
+        // Monday evening (outside working hours) still counts as Monday — refused as already
+        // nudged today, never consuming Tuesday's slot.
+        assert.include(yield* send(MONDAY + 20 * HOUR, factKey), "already nudged today");
+        // Tuesday's nudge is still available and posts immediately.
         assert.strictEqual(yield* send(MONDAY + DAY + 10 * HOUR, factKey), "sent");
-        assert.deepStrictEqual(posted.slice(1), [["pulse-nudge:mate:2026-11-17", undefined]]);
-        assert.strictEqual(posted[0]![0], "pulse-nudge:mate:2026-11-16");
+        assert.deepStrictEqual(posted, [
+          "pulse-nudge:mate:2026-11-16",
+          "pulse-nudge:mate:2026-11-17",
+        ]);
+        // Keep raiseAt check for question timing helper.
+        assert.strictEqual(
+          raiseAt(MONDAY + 7 * HOUR, "UTC", hours),
+          MONDAY + 9 * HOUR + 2 * MINUTE,
+        );
       }).pipe(Effect.provide(layer)),
   );
 

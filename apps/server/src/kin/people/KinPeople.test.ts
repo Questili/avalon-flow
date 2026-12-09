@@ -2376,12 +2376,12 @@ it.effect(
         return { shown: profile?.awayUntil, held: yield* personHoldNow(orgId, owner.personId) };
       });
       // 10:29 on the 18th in Los Angeles is a minute before midnight in Kolkata.
-      // Away is still shown on the profile, without holding messages or alerts.
+      // Away is shown on the profile and silences unprompted agent alerts until their day back.
       yield* TestClock.setTime(Date.parse("2026-11-18T18:29:00.000Z"));
-      assert.deepStrictEqual(yield* ownerAway, { shown: "2026-11-19", held: undefined });
+      assert.deepStrictEqual(yield* ownerAway, { shown: "2026-11-19", held: "away" });
       yield* TestClock.setTime(Date.parse("2026-11-18T18:30:00.000Z"));
       assert.deepStrictEqual(yield* ownerAway, { shown: undefined, held: undefined });
-      // Working hours no longer hold messages or alerts; only quiet hours mute alerts.
+      // Outside working hours silences unprompted agent alerts (posts still land immediately).
       yield* service.updateProfile(ownerSession, {
         orgId,
         personId: owner.personId,
@@ -2390,7 +2390,7 @@ it.effect(
       });
       assert.strictEqual((yield* personClock(orgId, owner.personId)).zone, "Asia/Kolkata");
       yield* TestClock.setTime(Date.parse("2026-11-19T15:30:00.000Z"));
-      assert.isUndefined(yield* personHoldNow(orgId, owner.personId));
+      assert.strictEqual(yield* personHoldNow(orgId, owner.personId), "off");
       yield* TestClock.setTime(Date.parse("2026-11-19T18:30:00.000Z"));
       assert.isUndefined(yield* personHoldNow(orgId, owner.personId));
       yield* service.updateProfile(ownerSession, {
@@ -2418,7 +2418,7 @@ it.effect(
         personId: ravi.person.personId,
         workHours: { days: [2], start: "09:00", end: "10:00" },
       });
-      assert.isUndefined(yield* personHoldNow(orgId, ravi.person.personId));
+      assert.strictEqual(yield* personHoldNow(orgId, ravi.person.personId), "off");
       yield* sql`UPDATE kin_people SET work_hours_json = ${JSON.stringify(allWeek)}
         WHERE person_id = ${ravi.person.personId}`;
       assert.isUndefined(yield* personHoldNow(orgId, ravi.person.personId));

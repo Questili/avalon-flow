@@ -61,12 +61,13 @@ whoever runs your team's Avalon Flow. The owner can see and remove a teammate's 
 Open **Settings → Profile** to set your
 name, skills, time zone and working hours, and in **How to talk to me** how you like agents to
 write to you ("short, numbers first, nothing after 8 pm"). Only you can set that line. Agents read
-your profile when they decide who should do something, when to message you and how. An agent nudges you about the same thing at most once a day,
-inside your hours.
+your profile when they decide who should do something, when to message you and how. An agent nudges you about the same thing at most once a day.
 
 Your **Quiet hours** (22:00 to 07:00 unless you change them) run on your own clock. Messages always
 arrive in chat right away; quiet hours and a chat's mute only silence the alert (notifications
-arrive without sound during quiet hours). Only you can change your quiet hours.
+arrive without sound during quiet hours). Outside your working hours, and while you are marked
+away, unprompted agent alerts also arrive quietly without ringing; a person's own message to you
+and a reply you asked for alert as normal outside quiet hours. Only you can change your quiet hours.
 
 **Settings → Notifications** sets how this device tells you about new messages. On the web and the
 desktop app it alerts you while Avalon Flow is open in a window you aren't looking at; on the phone it opens

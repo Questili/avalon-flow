@@ -380,13 +380,12 @@ const runNudge = Effect.fnUntraced(function* (lead: Lead, input: typeof PulseNud
               }),
           ),
         ),
-    post: (chatId, clientMessageId, personId, notBefore) =>
+    post: (chatId, clientMessageId, personId) =>
       postTo(agent, personId, {
         chatId,
         body: input.text,
         intent: "question",
         clientMessageId,
-        notBefore,
       }).pipe(
         Effect.map((posted) => (isHeld(posted) ? posted : undefined)),
         Effect.mapError(failure),

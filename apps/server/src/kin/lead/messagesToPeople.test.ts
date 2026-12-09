@@ -532,7 +532,7 @@ const routes = (phase: Phase, checkPush?: PushCase) =>
             (row) => row.author === "system" && row.body.startsWith("Arjun Rao will be notified"),
           );
           assert.lengthOf(notices, 0);
-          if (phase === "night") expectQuiet(bodies);
+          if (phase === "night" || phase === "off") expectQuiet(bodies);
           else expectRings(bodies);
           assert.strictEqual(yield* release, 0);
           return [];
@@ -560,7 +560,7 @@ const routes = (phase: Phase, checkPush?: PushCase) =>
           );
           assert.strictEqual(widget?.chatId, arjunsChat);
           yield* dispatched((n) => n._tag === "widget" && n.widgetId === widget?.widgetId);
-          if (phase === "night") expectQuiet([question]);
+          if (phase === "night" || phase === "off") expectQuiet([question]);
           else expectRings([question]);
           return [];
         }
@@ -595,7 +595,7 @@ const routes = (phase: Phase, checkPush?: PushCase) =>
             tellHolding({ orgId, agentId: chief, wakeupId }, movedNotices(undefined, row!)),
           );
           const body = yield* posted(title);
-          if (phase === "night") expectQuiet([body]);
+          if (phase === "night" || phase === "off") expectQuiet([body]);
           else expectRings([body]);
         } else if (checkPush === "hand-back" || checkPush === "kept-task") {
           const sourceEventId = yield* says(owner, ownerChat, "Give Arjun the delivery paperwork.");
@@ -607,7 +607,7 @@ const routes = (phase: Phase, checkPush?: PushCase) =>
           const body = yield* posted(title);
           if (checkPush === "hand-back")
             yield* runWork(OwnerWork.handBack([arjun], { orgId, key: task.key }));
-          if (phase === "night") expectQuiet([body]);
+          if (phase === "night" || phase === "off") expectQuiet([body]);
           else expectRings([body]);
         } else {
           yield* runWork(OwnerWork.assign([owner], { orgId, key: task.key, to: arjun }));

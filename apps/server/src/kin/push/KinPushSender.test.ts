@@ -1471,8 +1471,8 @@ describe("KinPushSender", () => {
       yield* sql`UPDATE kin_people SET time_zone = 'Asia/Kolkata',
           work_hours_json = '{"days":[1,2,3,4,5],"start":"10:00","end":"18:00"}'
         WHERE person_id = ${member}`;
-      // Sunday 12:00 in India: outside working hours (not quiet hours), so Priya rings.
-      // 01:30 in New York: the owner's quiet hours, so the owner does not ring.
+      // Sunday 12:00 in India: outside Priya's working hours, so an unprompted agent line alerts
+      // quietly (no ring); 01:30 in New York: the owner's quiet hours, also quiet.
       yield* TestClock.setTime(Date.parse("2026-11-08T06:30:00Z"));
       apns.sent.length = 0;
       yield* notify({
@@ -1484,7 +1484,49 @@ describe("KinPushSender", () => {
         tokens().toSorted(),
         [ownerPhone, ownerTablet, memberPhone].toSorted(),
       );
+      assert.deepStrictEqual(rung(), []);
+      // A person's own message to Priya on her day off still rings.
+      apns.sent.length = 0;
+      yield* notify({
+        _tag: "message",
+        orgId,
+        messageId: yield* postMessage(sql, { personId: owner, memberId: "m_owner" }, "posted", {
+          mentions: ["m_priya"],
+        }),
+      });
       assert.deepStrictEqual(rung(), [memberPhone]);
+      // Monday 11:00 in India: inside Priya's working hours, so an unprompted agent line rings.
+      yield* TestClock.setTime(Date.parse("2026-11-09T05:30:00Z"));
+      apns.sent.length = 0;
+      yield* notify({
+        _tag: "message",
+        orgId,
+        messageId: yield* postMessage(sql, fin, "posted", { mentions: ["m_priya"] }),
+      });
+      assert.deepStrictEqual(rung(), [memberPhone]);
+      // Marked away on Monday 11:00: an unprompted agent line arrives quietly (no ring), while a
+      // person's own message still rings.
+      yield* sql`UPDATE kin_people SET away_until = '2026-11-12' WHERE person_id = ${member}`;
+      apns.sent.length = 0;
+      yield* notify({
+        _tag: "message",
+        orgId,
+        messageId: yield* postMessage(sql, fin, "posted", { mentions: ["m_priya"] }),
+      });
+      assert.deepStrictEqual(tokens(), [memberPhone]);
+      assert.deepStrictEqual(rung(), []);
+      apns.sent.length = 0;
+      yield* notify({
+        _tag: "message",
+        orgId,
+        messageId: yield* postMessage(sql, { personId: owner, memberId: "m_owner" }, "posted", {
+          mentions: ["m_priya"],
+        }),
+      });
+      assert.deepStrictEqual(rung(), [memberPhone]);
+      yield* sql`UPDATE kin_people SET away_until = NULL WHERE person_id = ${member}`;
+      // Back to Sunday 12:00 in India for the requested-reply check below.
+      yield* TestClock.setTime(Date.parse("2026-11-08T06:30:00Z"));
       // Her tap on Friday started work whose helper finished now: its result answers her, so it
       // rings on her day off. The owner, who asked nothing and isn't named, hears nothing.
       yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json,
@@ -1522,7 +1564,7 @@ describe("KinPushSender", () => {
         }),
       });
       assert.deepStrictEqual(rung(), [memberPhone]);
-      // Her switch off: the agent's line rings her on her day off too.
+      // The old hold_outside_hours column is ignored: unprompted agent lines stay quiet on a day off.
       yield* sql`UPDATE kin_people SET hold_outside_hours = 0 WHERE person_id = ${member}`;
       apns.sent.length = 0;
       yield* notify({
@@ -1530,8 +1572,8 @@ describe("KinPushSender", () => {
         orgId,
         messageId: yield* postMessage(sql, fin, "posted", { mentions: ["m_priya"] }),
       });
-      assert.deepStrictEqual(rung(), [memberPhone]);
-      // Switched back on, Monday 12:00 in India: working, so it rings.
+      assert.deepStrictEqual(rung(), []);
+      // Monday 12:00 in India: inside working hours, so an unprompted agent line rings.
       yield* sql`UPDATE kin_people SET hold_outside_hours = NULL WHERE person_id = ${member}`;
       yield* TestClock.setTime(Date.parse("2026-11-09T06:30:00Z"));
       apns.sent.length = 0;

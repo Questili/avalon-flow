@@ -864,6 +864,16 @@ const make = Effect.gen(function* () {
         mode === "urgent" || (ownerTimed && chat.direct)
           ? undefined
           : yield* holdNow(orgId, recipient.personId);
+      // Quiet hours silence all non-urgent alerts; outside working hours and away silence
+      // unprompted agent lines while a person's own message or a requested reply rings as normal.
+      const quietReason =
+        hold === "quiet"
+          ? ("quiet_hours" as const)
+          : (hold === "off" || hold === "away") && row.author_kind !== "human" && !answers
+            ? hold === "off"
+              ? ("off_hours" as const)
+              : ("away" as const)
+            : undefined;
       // A brief opens at itself; a reply whose turn left a card waiting on them, at the card.
       // Task chat messages always land in the task chat at the message itself.
       const card = turnCards.find((one) => one.awaiting.includes(recipient.personId));
@@ -895,8 +905,8 @@ const make = Effect.gen(function* () {
       recipients.push(
         recipient.muted
           ? { ...told, delivery: "badge", reason: "muted" }
-          : hold === "quiet"
-            ? { ...told, delivery: "quiet", reason: "quiet_hours" }
+          : quietReason !== undefined
+            ? { ...told, delivery: "quiet", reason: quietReason }
             : { ...told, delivery: "ring" },
       );
     }
@@ -1064,6 +1074,14 @@ const make = Effect.gen(function* () {
         mode === "urgent" || row.phase === "heads_up"
           ? undefined
           : yield* holdNow(orgId, person.personId);
+      const quietReason =
+        held === "quiet"
+          ? ("quiet_hours" as const)
+          : held === "off"
+            ? ("off_hours" as const)
+            : held === "away"
+              ? ("away" as const)
+              : undefined;
       const subject = { _tag: "message", messageId: row.message_id } as const;
       recipients.push(
         person.muted || (row.silent === 1 && mode !== "urgent")
@@ -1073,8 +1091,8 @@ const make = Effect.gen(function* () {
               subject,
               reason: person.muted ? "muted" : "card_silent",
             }
-          : held === "quiet"
-            ? { personId: person.personId, delivery: "quiet", subject, reason: "quiet_hours" }
+          : quietReason !== undefined
+            ? { personId: person.personId, delivery: "quiet", subject, reason: quietReason }
             : { personId: person.personId, delivery: "ring", subject },
       );
     }

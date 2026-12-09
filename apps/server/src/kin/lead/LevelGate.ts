@@ -64,8 +64,6 @@ type PostInput = KinMessagesSendInput & {
 type PostToInput = PostInput & {
   /** Why it should alert through quiet hours: logged, and its push rings now. */
   readonly urgent?: string | undefined;
-  /** Kept for caller compatibility; messages post immediately. */
-  readonly notBefore?: number | undefined;
   readonly heldWords?: "relay_delivery" | "recipient_not_signed_in" | undefined;
   /** Another person's words the agent passes on (`kin_relay`), drawn as sent by them. */
   readonly relay?: KinMessageRelay | undefined;
@@ -687,7 +685,6 @@ const make = Effect.gen(function* () {
                 messageId: sent.messageId,
                 urgent: input.urgent !== undefined,
                 ...(source === undefined ? {} : { sourceChatId: KinChatId.make(source.chatId) }),
-                ...(input.notBefore === undefined ? {} : { notBefore: input.notBefore }),
               },
               chat,
             );

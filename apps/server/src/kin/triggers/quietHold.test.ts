@@ -72,37 +72,54 @@ it.effect(
     }).pipe(Effect.provide(Layer.provideMerge(KinPersistence.layer, makeMigratedSqliteLayer()))),
 );
 
-it.effect("pre-existing rows in kin_held_posts are delivered once even during quiet hours", () =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    const orgId = KinOrgId.make("fixture");
-    const personId = KinPersonId.make("member");
-    const chatId = KinChatId.make("fixture-chat");
-    yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Fixture', '1970-01-01')`;
-    yield* sql`INSERT INTO kin_people (org_id, person_id, handle, display_name, time_zone, created_at)
+it.effect(
+  "legacy quiet, off-hours, and away rows drain immediately in original order while scheduled and check-in holds stay held",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const orgId = KinOrgId.make("fixture");
+      const personId = KinPersonId.make("member");
+      const chatId = KinChatId.make("fixture-chat");
+      yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Fixture', '1970-01-01')`;
+      yield* sql`INSERT INTO kin_people (org_id, person_id, handle, display_name, time_zone, created_at)
       VALUES (${orgId}, ${personId}, 'member', 'Fixture member', 'UTC', '1970-01-01')`;
-    yield* sql`INSERT INTO kin_chats (org_id, chat_id, kind, last_seq, created_at)
-      VALUES (${orgId}, ${chatId}, 'team_group', 0, '1970-01-01')`;
-    const due = Date.parse("2026-11-16T22:30:00Z");
-    yield* sql`INSERT INTO kin_held_posts (hold_id, org_id, chat_id, person_id, kind, body,
-        audience, held_at, deliver_at, why_code)
-      VALUES ('legacy-hold-1', ${orgId}, ${chatId}, ${personId}, 'notice', 'Legacy held line',
-        'chat', ${due - 60_000}, ${due}, 'quiet_hours')`;
-    // Start up during quiet hours (23:00 UTC) after deliver_at has passed.
-    yield* TestClock.setTime(Date.parse("2026-11-16T23:00:00Z"));
-    const posted: Array<string> = [];
-    const chat = {
-      notice: (input: { readonly body: string }) =>
-        Effect.sync(() => {
-          posted.push(input.body);
-          return undefined as never;
-        }),
-      dismissArrival: () => Effect.void,
-    };
-    assert.strictEqual(yield* deliverHeld(orgId, chat), 1);
-    assert.deepStrictEqual(posted, ["Legacy held line"]);
-    // A second pass does not re-deliver.
-    assert.strictEqual(yield* deliverHeld(orgId, chat), 0);
-    assert.deepStrictEqual(posted, ["Legacy held line"]);
-  }).pipe(Effect.provide(Layer.provideMerge(KinPersistence.layer, makeMigratedSqliteLayer()))),
+      yield* sql`INSERT INTO kin_chats (org_id, chat_id, kind, last_seq, created_at)
+        VALUES (${orgId}, ${chatId}, 'team_group', 0, '1970-01-01')`;
+      const now = Date.parse("2026-11-16T23:00:00Z");
+      const nextWeek = Date.parse("2026-11-23T09:00:00Z");
+      // Legacy quiet_hours, off_hours, and away rows with future deliver_at (held under the old rule).
+      yield* sql`INSERT INTO kin_held_posts (hold_id, org_id, chat_id, person_id, kind, body,
+          audience, held_at, deliver_at, why_code)
+        VALUES
+          ('legacy-away', ${orgId}, ${chatId}, ${personId}, 'k-away', '1. Away line',
+            'chat', ${now - 300_000}, ${nextWeek}, 'away'),
+          ('legacy-off', ${orgId}, ${chatId}, ${personId}, 'k-off', '2. Off-hours line',
+            'chat', ${now - 200_000}, ${nextWeek}, 'off_hours'),
+          ('legacy-quiet', ${orgId}, ${chatId}, ${personId}, 'k-quiet', '3. Quiet-hours line',
+            'chat', ${now - 100_000}, ${nextWeek}, 'quiet_hours'),
+          ('keep-scheduled', ${orgId}, ${chatId}, ${personId}, 'k-sched', 'Scheduled line',
+            'chat', ${now - 50_000}, ${nextWeek}, NULL),
+          ('keep-checkin', ${orgId}, ${chatId}, ${personId}, 'k-ci', 'Check-in line',
+            'chat', ${now - 40_000}, ${nextWeek}, 'next_check_in')`;
+      yield* TestClock.setTime(now);
+      const posted: Array<string> = [];
+      const chat = {
+        notice: (input: { readonly body: string }) =>
+          Effect.sync(() => {
+            posted.push(input.body);
+            return undefined as never;
+          }),
+        dismissArrival: () => Effect.void,
+      };
+      // All three legacy rows release at once in held_at order; scheduled and check-in holds stay.
+      assert.strictEqual(yield* deliverHeld(orgId, chat), 3);
+      assert.deepStrictEqual(posted, ["1. Away line", "2. Off-hours line", "3. Quiet-hours line"]);
+      // A second pass does not re-deliver anything.
+      assert.strictEqual(yield* deliverHeld(orgId, chat), 0);
+      assert.deepStrictEqual(
+        yield* sql<{ holdId: string }>`SELECT hold_id AS "holdId" FROM kin_held_posts
+          WHERE org_id = ${orgId} AND delivered_at IS NULL ORDER BY held_at`,
+        [{ holdId: "keep-scheduled" }, { holdId: "keep-checkin" }],
+      );
+    }).pipe(Effect.provide(Layer.provideMerge(KinPersistence.layer, makeMigratedSqliteLayer()))),
 );

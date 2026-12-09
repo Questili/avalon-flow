@@ -25,7 +25,7 @@ import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { HOUR_MS } from "../durations.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import { isOrgPaused } from "../lead/orgState.ts";
-import { personQuietUntil } from "../triggers/quietHold.ts";
+import { personHoldNow } from "../triggers/quietHold.ts";
 import { type RecommendPlan, sealPlans } from "../widgets/cardPlans.ts";
 import { BANK_SENDER_RULE } from "../work/statements/bankSenderRows.ts";
 import {
@@ -191,8 +191,7 @@ export const tick = Effect.fn("KinRecommend.tick")(function* (orgId: KinOrgId, a
   if (found === undefined) return skipped("no_owner");
   const { lead, ctx } = found;
   if (yield* isOrgPaused(orgId)) return skipped("paused");
-  if ((yield* personQuietUntil(orgId, ctx.ownerId, at)) !== undefined)
-    return skipped("quiet_hours");
+  if ((yield* personHoldNow(orgId, ctx.ownerId, at)) === "quiet") return skipped("quiet_hours");
   const latest = yield* storedRows(orgId, {}, LIST_CAP);
   if (latest.some((row) => row.state === "open" && ranOutAt(row, at) === undefined))
     return skipped("card_open");

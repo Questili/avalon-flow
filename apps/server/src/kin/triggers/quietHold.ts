@@ -21,7 +21,13 @@ import type { KinChatService } from "../chat/KinChatServiceKey.ts";
 import type { WriteAudience } from "../chat/KinChatRepository.ts";
 import { turnChat } from "../lead/Audience.ts";
 import { ownerZone } from "../work/recordRows.ts";
-import { isQuiet, KIN_DEFAULT_QUIET_HOURS, stillAway } from "./quietHours.ts";
+import {
+  isQuiet,
+  KIN_DEFAULT_QUIET_HOURS,
+  stillAway,
+  storedWorkHours,
+  workingAt,
+} from "./quietHours.ts";
 import { MINUTE_MS } from "../durations.ts";
 
 /** A message they sent this recently is one a line to them answers, whatever the hour. */
@@ -40,8 +46,8 @@ export const validZone = (zone: string | null | undefined) => {
 };
 
 /**
- * `personId`'s quiet hours on their own clock (their own, else the company's, else 22:00 to 07:00).
- * Quiet hours mute alerts only; messages always post immediately.
+ * `personId`'s quiet hours, working hours, and away status on their own clock.
+ * Quiet hours, outside working hours, and away silence alerts only; messages always post immediately.
  */
 const personQuietConfig = Effect.fn("KinQuiet.config")(function* (
   orgId: KinOrgId,
@@ -52,8 +58,11 @@ const personQuietConfig = Effect.fn("KinQuiet.config")(function* (
     zone: string | null;
     owner: number;
     quiet: string | null;
+    workHours: string | null;
+    away: string | null;
   }>`
-    SELECT time_zone AS zone, quiet_hours_json AS quiet, EXISTS (SELECT 1 FROM kin_agents a
+    SELECT time_zone AS zone, quiet_hours_json AS quiet, work_hours_json AS "workHours",
+      away_until AS away, EXISTS (SELECT 1 FROM kin_agents a
         WHERE a.org_id = p.org_id AND a.owner_person_id = p.person_id) AS owner
     FROM kin_people p WHERE org_id = ${orgId} AND person_id = ${personId} ORDER BY person_id`;
   const [settings] = yield* sql<{ hours: string }>`SELECT quiet_hours_json AS hours
@@ -68,7 +77,13 @@ const personQuietConfig = Effect.fn("KinQuiet.config")(function* (
     ),
     () => KIN_DEFAULT_QUIET_HOURS,
   );
-  return { zone, own, quiet };
+  return {
+    zone,
+    own,
+    quiet,
+    workHours: storedWorkHours(person?.workHours ?? null),
+    away: person?.away ?? null,
+  };
 });
 
 /** Quiet hours mute alerts only and no longer hold posts, so profile changes need no re-holding. */
@@ -110,13 +125,21 @@ export const awayBackOn = Effect.fn("KinQuiet.awayBackOn")(function* (
   return stillAway(person.away, own, yield* Clock.currentTimeMillis) ? person.away : undefined;
 });
 
-/** For a push: whether `personId` is currently in their quiet hours (alerts muted). */
+/**
+ * Whether `personId` is currently away, in their quiet hours, or outside their working hours
+ * (on their own clock). Used to silence alerts and inform askers; messages always post at once.
+ */
 export const personHoldNow = Effect.fn("KinQuiet.holdNow")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
+  at?: number,
 ) {
-  const { zone, quiet } = yield* personQuietConfig(orgId, personId);
-  return isQuiet(yield* Clock.currentTimeMillis, zone, quiet) ? ("quiet" as const) : undefined;
+  const { zone, own, quiet, workHours, away } = yield* personQuietConfig(orgId, personId);
+  const now = at ?? (yield* Clock.currentTimeMillis);
+  if (away !== null && stillAway(away, own, now)) return "away" as const;
+  if (isQuiet(now, zone, quiet)) return "quiet" as const;
+  if (workHours !== undefined && !workingAt(workHours, own, now)) return "off" as const;
+  return undefined;
 });
 
 /** Messages post immediately during quiet hours; never withholds. */
@@ -155,7 +178,6 @@ export const holdFor = Effect.fn("KinQuiet.holdFor")(
     readonly orgId: KinOrgId;
     readonly personId: KinPersonId;
     readonly chatId: KinChatId | undefined;
-    readonly notBefore?: number | undefined;
     readonly unasked?: boolean;
   }) =>
     Effect.succeed(
