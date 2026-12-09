@@ -257,9 +257,9 @@ never counts as unread; a small dot means something new.
   One from a discussion an agent started waits for the same moment.
 - Agents act inside the company, then tell you what they changed. Say "undo it" and they reverse
   those changes. Anything that leaves the company, such as an email, still waits for your Confirm.
-- Discretionary agent work limits are off by default; when the host enables them with
-  `KIN_AGENT_WORK_LIMITS=true`, agents start at most 6 discussions a day and have 2 open at once,
-  while a discussion you ask for always starts.
+- A discussion runs until its agents end it, however many agents it asks or messages it takes. To
+  end one yourself, press Stop in the Team room: it is parked where it stands, and the outcome line
+  says you stopped it.
 
 ## Tasks
 

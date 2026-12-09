@@ -173,14 +173,14 @@ export const KinLeadToolkit = turnEventToolkit(
   Tool.make("team_open", {
     ...team,
     description:
-      "Open a Team-room discussion for agents to settle something: you need another agent's answer, you're about to decide in another agent's lane, or the owner says \"sort it out between you\". decider is whose call it is; to asks up to two agents; text opens it. Avalon Flow wakes them in turn; others with a stake may pitch in. When the owner asked, the outcome comes back to you to tell the owner. A refusal says why: then work it out in your own lane.",
+      "Open a Team-room discussion for agents to settle something: you need another agent's answer, you're about to decide in another agent's lane, or the owner says \"sort it out between you\". decider is whose call it is; to: the agents you ask; text opens it. Avalon Flow wakes them in turn; others with a stake may pitch in. When the owner asked, the outcome comes back to you to tell the owner. A refusal says why: then work it out in your own lane.",
     parameters: Team.TeamOpenInput,
     success: Team.TeamResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("team_say", {
     ...team,
     description:
-      "Your one message when Avalon Flow wakes you in a Team-room discussion; nothing else you write there is posted. To pass, end without it. to asks up to two agents next. The decider or Chief of staff may widen the question once, decide (end decide: outcome is the one line the owner reads, did what you already changed) or bring the owner a disagreement that is the owner's (end bring, with positions, lean and options). After a decision one agent may object once (intent objection). Only the Chief of staff may park it (end park).",
+      "Your one message when Avalon Flow wakes you in a Team-room discussion; nothing else you write there is posted. To pass, end without it. to: who you ask next. The decider or Chief of staff may widen the question once, decide (end decide: outcome is the one line the owner reads, did what you already changed) or bring the owner a disagreement that is the owner's (end bring, with positions, lean and options). After a decision one agent may object once (intent objection). Only the Chief of staff may park it (end park).",
     parameters: Team.TeamSayInput,
     success: Team.TeamResult,
   }).annotate(McpSchema.EnabledWhen, enabled),

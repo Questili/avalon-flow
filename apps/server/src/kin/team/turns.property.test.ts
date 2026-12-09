@@ -53,15 +53,15 @@ const play = (seeds: ReadonlyArray<number>, decider: string) => {
 };
 
 it.prop(
-  "every discussion ends decided, parked or brought to the owner, within its caps",
+  "every discussion ends decided, parked or brought to the owner once its agents stop talking",
   [moves],
   ([seeds]) => {
     const { d, steps } = play(seeds, "finance");
+    // After the agents' last message, only the turns still owed and the closing turn are left.
     return (
       d.final &&
       ["decided", "parked", "escalated"].includes(d.state) &&
-      d.messages <= Turns.TEAM_MAX_MESSAGES + 1 &&
-      steps <= 400
+      steps <= seeds.length + AGENTS.length + 2
     );
   },
 );
@@ -122,48 +122,37 @@ it("refuses a second widening on the decider's bring, but allows the bring alone
 });
 
 it.prop(
-  "agents start two at once and six a day at most; the owner's own ask always opens",
+  "only spending past the budget share refuses an agent's discussion; the owner's always opens",
   [moves],
   ([seeds]) =>
     seeds.every((seed) => {
-      const input = {
-        byOwner: seed % 2 === 0,
-        agentStartedToday: seed % 9,
-        openNow: (seed >> 4) % 4,
-        overShare: (seed >> 6) % 3 === 0,
-      };
-      const refused = Turns.openRefusal(input) !== null;
-      const allowed =
-        input.byOwner ||
-        (!input.overShare &&
-          input.agentStartedToday < Turns.TEAM_AGENT_STARTED_PER_DAY &&
-          input.openNow < Turns.TEAM_OPEN_AT_ONCE);
-      return refused === !allowed;
+      const input = { byOwner: seed % 2 === 0, overShare: (seed >> 6) % 3 === 0 };
+      return (Turns.openRefusal(input) !== null) === (!input.byOwner && input.overShare);
     }),
 );
 
-it.prop(
-  "spending past the unit cap, or a day idle, leaves only the closing turn",
-  [moves],
-  ([seeds]) => {
-    const d = Turns.opened({ openedBy: "social", decider: "finance", chair: "chief" });
-    const spent = Turns.afterUnits(d, Turns.TEAM_UNITS_CAP + (seeds[0] ?? 0));
-    const idle = Turns.afterIdle(d);
-    // Ten warm owner-seat turns (about 32,800 units each) stay under the cap.
-    const talked = Turns.afterUnits(d, 10 * 32_800);
-    return (
-      talked.state === "open" &&
-      talked.turn?.kind !== "closing" &&
-      spent.turn?.kind === "closing" &&
-      idle.turn?.kind === "closing" &&
-      Turns.afterIdle(idle).state === "parked"
-    );
-  },
-);
+it.prop("spending past the unit cap leaves only the closing turn", [moves], ([seeds]) => {
+  const d = Turns.opened({ openedBy: "social", decider: "finance", chair: "chief" });
+  const spent = Turns.afterUnits(d, Turns.TEAM_UNITS_CAP + (seeds[0] ?? 0));
+  // Ten warm owner-seat turns (about 32,800 units each) stay under the cap.
+  const talked = Turns.afterUnits(d, 10 * 32_800);
+  return (
+    talked.state === "open" && talked.turn?.kind !== "closing" && spent.turn?.kind === "closing"
+  );
+});
+
+it("a person's stop ends it where it stands, parked, at any turn", () => {
+  const d = Turns.opened({ openedBy: "social", decider: "finance", chair: "chief" });
+  const stopped = Turns.afterStop(d);
+  assert.isTrue(stopped.final);
+  assert.strictEqual(stopped.state, "parked");
+  assert.isNull(stopped.turn);
+  assert.strictEqual(Turns.afterStop(stopped), stopped);
+});
 
 // The model check (verification/kin/discussion): an objection that also decided invited a second
-// objection, and a decision at the message limit invited one that ran past it.
-it("an objection can't also decide, and a decision at the limit stands", () => {
+// objection.
+it("an objection can't also decide, and a decision after many messages may still be objected to", () => {
   const said = (agentId: string, extra: Partial<Turns.Said> = {}): Turns.Said => ({
     agentId,
     intent: "answer",
@@ -178,22 +167,22 @@ it("an objection can't also decide, and a decision at the limit stands", () => {
   d = Turns.afterSay(d, said("finance", { end: "decide", intent: "decision" }));
   assert.deepStrictEqual(d.turn, { agentId: "social", kind: "object" });
   assert.isNotNull(Turns.sayRefusal(d, said("social", { intent: "objection", end: "decide" })));
-  const full = {
+  const long = {
     ...Turns.opened({ openedBy: "social", decider: "finance", chair: "chief" }),
-    messages: Turns.TEAM_MAX_MESSAGES - 1,
+    messages: 40,
     speakers: ["social"],
     turn: { agentId: "finance", kind: "decider" as const },
   };
-  const decided = Turns.afterSay(full, said("finance", { end: "decide", intent: "decision" }));
-  assert.isTrue(decided.final);
-  assert.strictEqual(decided.state, "decided");
+  const decided = Turns.afterSay(long, said("finance", { end: "decide", intent: "decision" }));
+  assert.isFalse(decided.final);
+  assert.deepStrictEqual(decided.turn, { agentId: "social", kind: "object" });
 });
 
 // A pending or current chair turn in a stored discussion still runs (below); none is scheduled.
-it("no chair turn is scheduled at any message count", () => {
+it("no chair turn is scheduled at any message count, and talk goes on past 16 messages", () => {
   let d = Turns.opened({ openedBy: "social", decider: "finance", chair: "chief" });
   const kinds = new Set<Turns.TurnKind>();
-  while (!d.final && d.turn!.kind !== "closing") {
+  for (let i = 0; i < 40; i++) {
     const agentId = d.turn!.agentId;
     d = Turns.afterSay(d, {
       agentId,
@@ -205,8 +194,10 @@ it("no chair turn is scheduled at any message count", () => {
     });
     for (const turn of [d.turn, ...d.pending]) if (turn !== null) kinds.add(turn.kind);
   }
-  assert.strictEqual(d.messages, Turns.TEAM_MAX_MESSAGES);
+  assert.strictEqual(d.messages, 40);
+  assert.strictEqual(d.state, "open");
   assert.isFalse(kinds.has("chair"));
+  assert.isFalse(kinds.has("closing"));
 });
 
 it("the decider brings a disagreement to the owner; a stored chair turn still runs once", () => {
@@ -246,37 +237,69 @@ it("the decider brings a disagreement to the owner; a stored chair turn still ru
   assert.notStrictEqual(after.turn?.kind, "chair");
 });
 
-it("team-room caps apply when limited = true and lift when limited = false", () => {
-  const overInput = {
-    byOwner: false,
-    agentStartedToday: Turns.TEAM_AGENT_STARTED_PER_DAY,
-    openNow: Turns.TEAM_OPEN_AT_ONCE,
-    overShare: true,
-  };
-  assert.isNotNull(Turns.openRefusal(overInput, true));
-  assert.isNull(Turns.openRefusal(overInput, false));
-
-  const atCap: Turns.Discussion = {
-    ...Turns.opened({ openedBy: "social", decider: "finance", chair: "chief" }),
-    messages: Turns.TEAM_MAX_MESSAGES - 1,
-  };
-  const said: Turns.Said = {
-    agentId: "social",
+// Each was a cap: two named, 16 messages, two after an objection, two pitch-in offers.
+it("every named agent gets a turn, and talk runs past the old counts", () => {
+  const said = (agentId: string, extra: Partial<Turns.Said> = {}): Turns.Said => ({
+    agentId,
     intent: "answer",
-    to: ["finance", "ops", "legal"],
+    to: [],
     widen: false,
     end: null,
     stakes: [],
-  };
-  const capped = Turns.afterSay(atCap, said, true);
-  assert.strictEqual(capped.state, "closing");
-  const uncapped = Turns.afterSay(atCap, said, false);
-  assert.strictEqual(uncapped.state, "open");
-  assert.strictEqual(uncapped.pending.length, 2);
+    ...extra,
+  });
+  const d = Turns.opened({ openedBy: "social", decider: "finance", chair: "chief" });
+  const asked = Turns.afterSay(d, said("social", { to: ["finance", "ops", "legal", "growth"] }));
+  assert.deepStrictEqual(
+    [asked.turn, ...asked.pending].map((turn) => turn?.agentId),
+    ["finance", "ops", "legal", "growth"],
+  );
 
-  const unitCapped = Turns.afterUnits(atCap, Turns.TEAM_UNITS_CAP, true);
-  assert.strictEqual(unitCapped.state, "closing");
-  const unitUncapped = Turns.afterUnits(atCap, Turns.TEAM_UNITS_CAP, false);
-  assert.strictEqual(unitUncapped.state, "open");
-  assert.strictEqual(unitUncapped.units, Turns.TEAM_UNITS_CAP);
+  const byPerson = Turns.askedByPerson({
+    first: "social",
+    asked: ["social", "finance", "ops", "legal", "growth"],
+    decider: "finance",
+    chair: "chief",
+  });
+  assert.deepStrictEqual(
+    byPerson.pending.map((turn) => turn.agentId),
+    ["finance", "ops", "legal", "growth"],
+  );
+
+  // Social and Finance trade messages; Growth's lane is touched every time and may pitch in.
+  let talk = Turns.afterSay(d, said("social", { to: ["finance"] }));
+  let pitchIns = 0;
+  for (let i = 0; i < 30; i++) {
+    const holder = talk.turn!;
+    if (holder.kind === "pitch_in") pitchIns++;
+    const other = holder.agentId === "social" ? "finance" : "social";
+    talk = Turns.afterSay(talk, said(holder.agentId, { to: [other], stakes: ["growth"] }));
+  }
+  assert.strictEqual(talk.state, "open");
+  assert.isAbove(talk.messages, 16);
+  assert.isAbove(pitchIns, 2);
+
+  // After the one objection, talk goes on until someone ends it.
+  let objected = Turns.afterSay(
+    { ...d, speakers: ["social"], turn: { agentId: "finance", kind: "decider" } },
+    said("finance", { end: "decide", intent: "decision" }),
+  );
+  objected = Turns.afterSay(objected, said("social", { intent: "objection" }));
+  for (let i = 0; i < 5; i++) {
+    const holder = objected.turn!.agentId;
+    objected = Turns.afterSay(
+      objected,
+      said(holder, { to: [holder === "social" ? "finance" : "social"] }),
+    );
+  }
+  assert.strictEqual(objected.state, "open");
+  assert.notStrictEqual(objected.turn?.kind, "closing");
+});
+
+it("the unit cap applies only with the host's limits on", () => {
+  const d = Turns.opened({ openedBy: "social", decider: "finance", chair: "chief" });
+  assert.strictEqual(Turns.afterUnits(d, Turns.TEAM_UNITS_CAP, true).state, "closing");
+  const free = Turns.afterUnits(d, Turns.TEAM_UNITS_CAP, false);
+  assert.strictEqual(free.state, "open");
+  assert.strictEqual(free.units, Turns.TEAM_UNITS_CAP);
 });

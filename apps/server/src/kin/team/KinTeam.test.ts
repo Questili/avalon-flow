@@ -58,6 +58,7 @@ import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
 import type { KinDecision } from "../memory/MemoryWriter.ts";
 import { handlers as leadHandlers } from "../lead/mcp/handlers.ts";
 import { KinLeadToolkit } from "../lead/mcp/tools.ts";
+import { KinStop } from "../lead/KinStop.ts";
 import { laneFor } from "../reply/replyLane.ts";
 import * as People from "../people/KinPeople.ts";
 import * as Team from "./KinTeam.ts";
@@ -735,10 +736,10 @@ const passedTurn = Effect.fn("test.passedTurn")(function* (
   return KinWakeupId.make(wakeupId);
 });
 
-// Agents start at most two at once and six a day; one started by an agent waits for the owner's
-// next check-in to be told, and then is told once, silently, beside it. Its disagreement card
-// waits too, and with no check-in set the sweep brings it outside his quiet hours.
-it.effect("an agent-started discussion is capped, held, and told at the owner's next note", () =>
+// One started by an agent waits for the owner's next check-in to be told, and then is told once,
+// silently, beside it. Its disagreement card waits too, and with no check-in set the sweep brings
+// it outside his quiet hours.
+it.effect("an agent-started discussion is held and told at the owner's next note", () =>
   Effect.andThen(
     TestClock.setTime(Date.UTC(2026, 10, 16, 6)),
     Effect.gen(function* () {
@@ -757,14 +758,16 @@ it.effect("an agent-started discussion is capped, held, and told at the owner's 
         });
         assert.isTrue(opened.ok, JSON.stringify(opened.value));
       }
+      // A third at once opens too; it is set aside here so the two above are what this follows.
       const third = yield* callAs("growth", "team_open", {
         topic: "Lanyards",
         question: "Do we print lanyards?",
         decider: "Social",
         text: "Thoughts?",
       });
-      assert.isFalse(third.ok);
-      assert.match(String(third.value.message ?? JSON.stringify(third.value)), /open|two/i);
+      assert.isTrue(third.ok, JSON.stringify(third.value));
+      yield* sql`UPDATE kin_discussions SET final = 1, state = 'parked', told_at = 0
+        WHERE org_id = ${orgId} AND discussion_id = ${String(third.value.discussion)}`;
 
       // The chair parks the first at its closing turn: the owner isn't told yet.
       const [first] = yield* sql<{ id: string }>`SELECT discussion_id AS id FROM kin_discussions
@@ -1318,11 +1321,13 @@ it.effect("an agent's Team-room escalations still count toward its five open ask
   ),
 );
 
-it.effect.each([false, true])("team-room open cap enabled = %s", (limited) =>
+// Each was a cap with the host's limits on: two at once, six a day, two named, 2,000 characters.
+it.effect("with the host's limits on, agents open and speak past the old counts", () =>
   Effect.gen(function* () {
-    const { wake } = yield* ambermill;
+    const { sql, orgId, wake } = yield* ambermill;
     yield* wake("growth");
-    for (const topic of ["Stand size", "Kochi hotel"]) {
+    const topics = ["Stand size", "Kochi hotel", "Lanyards", "Banners", "Badges", "Flyers", "Mugs"];
+    for (const topic of topics) {
       const opened = yield* callAs("growth", "team_open", {
         topic,
         question: `${topic}: which option?`,
@@ -1331,12 +1336,149 @@ it.effect.each([false, true])("team-room open cap enabled = %s", (limited) =>
       });
       assert.isTrue(opened.ok, JSON.stringify(opened.value));
     }
-    const third = yield* callAs("growth", "team_open", {
-      topic: "Lanyards",
-      question: "Do we print lanyards?",
-      decider: "Social",
-      text: "Thoughts?",
+    const long = `The stand plan, in full. ${"Each table seats four and faces the aisle. ".repeat(60)}`;
+    assert.isAbove(long.length, 2_000);
+    yield* wake("growth");
+    const named = yield* callAs("growth", "team_open", {
+      topic: "Stand plan",
+      question: "Which stand plan do we book?",
+      decider: "Chief of staff",
+      text: long,
+      to: ["Finance", "Social", "Chief of staff"],
     });
-    assert.strictEqual(third.ok, !limited);
-  }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
+    assert.isTrue(named.ok, JSON.stringify(named.value));
+    const asked = yield* sql<{ agent: string }>`SELECT agent_id AS agent FROM kin_events
+      WHERE org_id = ${orgId} AND dedupe_key LIKE ${`team:${String(named.value.discussion)}:%`}
+      ORDER BY rowid`;
+    assert.deepStrictEqual(
+      asked.map((row) => row.agent),
+      ["finance"],
+    );
+    const [row] = yield* sql<{ pending: string }>`SELECT pending_json AS pending
+      FROM kin_discussions WHERE org_id = ${orgId}
+        AND discussion_id = ${String(named.value.discussion)}`;
+    assert.deepStrictEqual(
+      (JSON.parse(row!.pending) as Array<{ agentId: string }>).map((turn) => turn.agentId),
+      ["social", "chief"],
+    );
+    yield* wake("finance");
+    const said = yield* callAs("finance", "team_say", {
+      discussion: named.value.discussion,
+      text: long,
+      intent: "answer",
+      to: ["Growth", "Social", "Chief of staff"],
+    });
+    assert.isTrue(said.ok, JSON.stringify(said.value));
+  }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
+);
+
+// A long discussion's turn reads its latest 16 messages; the rest are a kin_chat_read away.
+it.effect("a long discussion's turn names where its earlier messages are", () =>
+  Effect.gen(function* () {
+    const { sql, orgId, wake } = yield* ambermill;
+    yield* wake("growth");
+    const opened = yield* callAs("growth", "team_open", {
+      topic: "Booth lighting",
+      question: "Warm or cool lighting for the booth?",
+      decider: "Finance",
+      text: "Warm costs ₹4,000 more.",
+    });
+    assert.isTrue(opened.ok, JSON.stringify(opened.value));
+    const id = String(opened.value.discussion);
+    for (let i = 0; i < 19; i++) {
+      const [row] = yield* sql<{ turn: string }>`SELECT turn_json AS turn FROM kin_discussions
+        WHERE org_id = ${orgId} AND discussion_id = ${id}`;
+      const holder = (JSON.parse(row!.turn) as { agentId: string }).agentId;
+      yield* wake(holder);
+      const said = yield* callAs(holder, "team_say", {
+        discussion: id,
+        text: `Point ${i + 1}: still weighing it.`,
+        intent: "answer",
+        to: [holder === "finance" ? "Growth" : "Finance"],
+      });
+      assert.isTrue(said.ok, JSON.stringify(said.value));
+    }
+    const [room] = yield* sql<{ chatId: string }>`SELECT chat_id AS "chatId" FROM kin_discussions
+      WHERE org_id = ${orgId} AND discussion_id = ${id}`;
+    const facts = yield* teamTurnFacts(orgId, "finance", id);
+    const soFar = facts!.so_far;
+    assert.lengthOf(soFar, 17);
+    assert.match(
+      soFar[0]!,
+      new RegExp(
+        `^4 earlier messages: kin_chat_read with chatId "${room!.chatId}" and beforeSeq \\d+ reads them\\.$`,
+      ),
+    );
+    assert.match(soFar.at(-1)!, /Point 19: still weighing it\.$/);
+  }).pipe(Effect.provide(layer)),
+);
+
+// A discussion ends when its agents end it, or when a person stops it: a Stop in the Team room
+// before the next turn runs, or while it runs, parks it and says who stopped it.
+it.effect("a person's Stop in the Team room ends the discussion there", () =>
+  Effect.andThen(
+    TestClock.setTime(Date.UTC(2026, 10, 16, 6)),
+    Effect.gen(function* () {
+      const { sql, chats, owner, orgId, chatOf, wake } = yield* ambermill;
+      const team = yield* Team.KinTeam;
+      const room = (yield* team.ensureRoom(orgId)).chatId;
+      const ask = yield* chats.send(owner, {
+        chatId: chatOf("social"),
+        body: "Settle the stand plan with Finance.",
+        clientMessageId: "stand",
+      });
+      yield* wake("social", ask);
+      const opened = yield* callAs("social", "team_open", {
+        topic: "Stand plan",
+        question: "Which stand plan do we book?",
+        decider: "Finance",
+        text: "Two plans; I lean to the corner stand.",
+      });
+      assert.isTrue(opened.ok, JSON.stringify(opened.value));
+      // Finance's turn is queued: Rhea stops the room before it runs.
+      const stop = Context.get(Option.getOrThrow((yield* Kin.KinServer).services), KinStop);
+      yield* stop.stopAll([owner], { chatId: room });
+      yield* team.sweep();
+      const ended = yield* discussion(sql, orgId);
+      assert.strictEqual(ended.state, "parked");
+      assert.strictEqual(ended.final, 1);
+      const back = yield* relayed(sql, orgId, chatOf("social"));
+      assert.match(back.at(-1)!.body, /^Parked: Rhea Rao stopped it\./);
+
+      // Another, stopped while Finance's turn runs; Finance had already spoken in it.
+      const again = yield* chats.send(owner, {
+        chatId: chatOf("social"),
+        body: "Settle the banner size with Finance.",
+        clientMessageId: "banner",
+      });
+      yield* wake("social", again);
+      const second = yield* callAs("social", "team_open", {
+        topic: "Banner size",
+        question: "Which banner size do we print?",
+        decider: "Finance",
+        text: "Two sizes; I lean to the tall one.",
+      });
+      assert.isTrue(second.ok, JSON.stringify(second.value));
+      const running = yield* passedTurn(sql, orgId, "finance", yield* wake("finance"));
+      const spoke = yield* callAs("finance", "team_say", {
+        text: "The tall one is over budget by ₹2,000.",
+        intent: "answer",
+        to: ["Social"],
+      });
+      assert.isTrue(spoke.ok, JSON.stringify(spoke.value));
+      // What KinStop.interrupt records when a person stops a running turn.
+      yield* sql`UPDATE kin_events SET state = 'done', json = json_set(json, '$._personStopped', 1,
+          '$._stopRequest', json_object('personId', ${owner.personId}))
+        WHERE org_id = ${orgId} AND wakeup_id = ${running}`;
+      yield* team.wakeupEnded({ orgId, agentId: KinAgentId.make("finance"), wakeupId: running });
+      const [stopped] = yield* sql<{ state: string; final: number; outcome: string }>`SELECT state,
+          final, outcome FROM kin_discussions
+        WHERE org_id = ${orgId} AND discussion_id = ${String(second.value.discussion)}`;
+      assert.deepStrictEqual(stopped, {
+        state: "parked",
+        final: 1,
+        outcome: "Rhea Rao stopped it.",
+      });
+    }).pipe(Effect.provide(layer)),
+  ),
 );

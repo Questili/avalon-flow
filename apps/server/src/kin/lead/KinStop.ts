@@ -673,7 +673,7 @@ const make = Effect.gen(function* () {
             messageId: string | null;
             personId: string | null;
           }>`UPDATE kin_events
-            SET state = 'expired'
+            SET state = 'expired', json = json_set(json, '$._stoppedBy', ${person.personId})
             WHERE org_id = ${found.orgId} AND state = 'queued'
               AND json_extract(json, '$.chatId') = ${input.chatId}
               AND (${messageFilter} IS NULL OR json_extract(json, '$.messageId') = ${messageFilter})
