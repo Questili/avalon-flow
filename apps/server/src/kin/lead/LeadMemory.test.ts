@@ -773,8 +773,12 @@ it.live(
           yield* sql`SELECT * FROM kin_lead_tool_calls ORDER BY call_key`,
           before,
         );
-        assert.deepStrictEqual(yield* service.write(scope, quoted), { itemId: "new-claim" });
-        assert.deepStrictEqual(yield* service.write(scope, quoted), { itemId: "new-claim" });
+        assert.deepStrictEqual(yield* service.write(scope, quoted), {
+          itemId: KinMemoryItemId.make("new-claim"),
+        });
+        assert.deepStrictEqual(yield* service.write(scope, quoted), {
+          itemId: KinMemoryItemId.make("new-claim"),
+        });
         const closing = "Me despido con «Un abrazo, Rhea».";
         const writeVoice = yield* server
           .callTool({
@@ -832,7 +836,7 @@ it.live(
             item: { body, ...fields },
             op: input.op,
           }),
-          { itemId: "new-claim" },
+          { itemId: KinMemoryItemId.make("new-claim") },
         );
         // K055: a create needs no id; it is the title's slug, numbered past what is taken.
         const {
@@ -847,8 +851,12 @@ it.live(
           ...unnamed
         } = quoted.item;
         const fresh = yield* decodeWrite({ ...quoted, item: unnamed });
-        assert.deepStrictEqual(yield* service.write(scope, fresh), { itemId: "invented-claim" });
-        assert.deepStrictEqual(yield* service.write(scope, fresh), { itemId: "invented-claim" });
+        assert.deepStrictEqual(yield* service.write(scope, fresh), {
+          itemId: KinMemoryItemId.make("invented-claim"),
+        });
+        assert.deepStrictEqual(yield* service.write(scope, fresh), {
+          itemId: KinMemoryItemId.make("invented-claim"),
+        });
         for (const [changed, itemId] of [
           [{ body: "Another invented body" }, "invented-claim-2"],
           [{ title: "A item" }, "a-item-2"],
@@ -1098,7 +1106,9 @@ it.live(
             .pipe(Effect.flip)).message,
           "Memory item a-item already exists. Update it, or leave out `id` to make a new item.",
         );
-        assert.deepStrictEqual(yield* service.write(scope, status), { itemId: "status-claim" });
+        assert.deepStrictEqual(yield* service.write(scope, status), {
+          itemId: KinMemoryItemId.make("status-claim"),
+        });
         // A turn that was shown something sensitive writes for the owner alone, whatever it says.
         yield* sql`INSERT INTO kin_wakeup_sensitive_reads (org_id, wakeup_id, read_at)
           VALUES (${orgId}, 'fixture-wakeup', 0)`;
@@ -1997,7 +2007,7 @@ it.live(
           item: { ...said.item, id: KinMemoryItemId.make(id), links },
         });
         assert.deepStrictEqual(yield* service.write(scope, topic("plan-claim", ["topic:plan"])), {
-          itemId: "plan-claim",
+          itemId: KinMemoryItemId.make("plan-claim"),
         });
         // No daily write or byte cap refuses a teammate's shared-chat saves; secret scan,
         // sensitivity, and who-may-write checks still apply.
@@ -2006,8 +2016,12 @@ it.live(
           yield* sql`INSERT INTO kin_memory_shared_writes
               (org_id, wakeup_id, item_id, person_id, bytes, written_at)
             VALUES (${orgId}, 'earlier-wakeup', ${`earlier-${index}`}, 'fixture-member', 5000, ${now})`;
-        assert.deepStrictEqual(yield* service.write(scope, said), { itemId: "member-claim" });
-        assert.deepStrictEqual(yield* service.write(scope, said), { itemId: "member-claim" });
+        assert.deepStrictEqual(yield* service.write(scope, said), {
+          itemId: KinMemoryItemId.make("member-claim"),
+        });
+        assert.deepStrictEqual(yield* service.write(scope, said), {
+          itemId: KinMemoryItemId.make("member-claim"),
+        });
         assert.deepStrictEqual(
           yield* sql`SELECT rule, attempted, person_id FROM kin_gate_hits WHERE org_id = ${orgId}
             AND wakeup_id = 'team-wakeup' AND rule IN ('memory.claim', 'memory.claims_only') ORDER BY rowid`,

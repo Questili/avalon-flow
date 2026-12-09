@@ -507,9 +507,10 @@ it.effect("concurrent shared memory writes succeed without a daily write or byte
     );
     const second = yield* write(leads.b, "b-claim").pipe(Effect.result);
     yield* Deferred.succeed(release, undefined);
-    assert.deepStrictEqual(yield* Fiber.join(first), { itemId: "a-claim" });
+    assert.deepStrictEqual(yield* Fiber.join(first), { itemId: KinMemoryItemId.make("a-claim") });
     assert.strictEqual(second._tag, "Success");
-    if (second._tag === "Success") assert.deepStrictEqual(second.success, { itemId: "b-claim" });
+    if (second._tag === "Success")
+      assert.deepStrictEqual(second.success, { itemId: KinMemoryItemId.make("b-claim") });
   }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
 );
 
