@@ -3474,11 +3474,11 @@
   "9db018625ee17aef": "Diesen Bereich gibt es nicht mehr",
   "836000c7f1f89123": "Öffne einen anderen über die Seitenleiste.",
   "10da7d087cc8511f": "Schließen",
+  "795f6b613f378165": "Entfernen",
   "3d7bbc303ccd2dd1": "Weitere Aktionen",
   "956adcc722552806": "Entfernt",
   "9ce2ee375ccbe40c": "Zurückgeholt",
   "ba30007427030d21": "Keine",
-  "414e3f6e0e5b0df9": "Leer",
   "4e4e43e162b49612": "Hier ist nichts",
   "d51ed9d6d48600ea": "Anzeigen als",
   "8542eed2eb4b7c54": "Liste",
@@ -19972,6 +19972,7 @@
       }
     ]
   ],
+  "414e3f6e0e5b0df9": "Leer",
   "d75009ff8e9d41d5": "Benutzerdefiniert",
   "636bd8a40cf879c5": "Übernimmt",
   "3c99f6570374198e": "Standard",

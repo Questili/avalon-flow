@@ -3442,11 +3442,11 @@
   "9db018625ee17aef": "Este espaço não está mais aqui",
   "836000c7f1f89123": "Abra outro pela barra lateral.",
   "10da7d087cc8511f": "Fechar",
+  "795f6b613f378165": "Remover",
   "3d7bbc303ccd2dd1": "Mais ações",
   "956adcc722552806": "Removido",
   "9ce2ee375ccbe40c": "Restaurado",
   "ba30007427030d21": "Nenhum",
-  "414e3f6e0e5b0df9": "Vazio",
   "4e4e43e162b49612": "Nada aqui",
   "d51ed9d6d48600ea": "Mostrar como",
   "8542eed2eb4b7c54": "Lista",
@@ -19928,6 +19928,7 @@
       }
     ]
   ],
+  "414e3f6e0e5b0df9": "Vazio",
   "d75009ff8e9d41d5": "Personalizado",
   "636bd8a40cf879c5": "Herda",
   "3c99f6570374198e": "Padrão",

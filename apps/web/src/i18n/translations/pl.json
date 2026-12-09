@@ -4102,11 +4102,11 @@
   "9db018625ee17aef": "Tej przestrzeni już tu nie ma",
   "836000c7f1f89123": "Otwórz inną z paska bocznego.",
   "10da7d087cc8511f": "Zamknij",
+  "795f6b613f378165": "Usuń",
   "3d7bbc303ccd2dd1": "Więcej działań",
   "956adcc722552806": "Usunięto",
   "9ce2ee375ccbe40c": "Przywrócono",
   "ba30007427030d21": "Brak",
-  "414e3f6e0e5b0df9": "Puste",
   "4e4e43e162b49612": "Nic tu nie ma",
   "d51ed9d6d48600ea": "Pokaż jako",
   "8542eed2eb4b7c54": "Lista",
@@ -21356,6 +21356,7 @@
       }
     ]
   ],
+  "414e3f6e0e5b0df9": "Puste",
   "d75009ff8e9d41d5": "Niestandardowe",
   "636bd8a40cf879c5": "Dziedziczy",
   "3c99f6570374198e": "Domyślne",
