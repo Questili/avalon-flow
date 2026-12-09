@@ -2,11 +2,13 @@ import { formatKinMoney } from "./kinCurrency.ts";
 import {
   kinSpaceAggregate,
   kinSpaceCurrencyOf,
+  kinSpaceDateBucket,
   kinSpaceGroups,
   kinSpaceListOf,
   kinSpaceSourceRows,
   kinSpaceValueKey,
   type KinSpaceBlock,
+  type KinSpaceBucket,
   type KinSpaceField,
   type KinSpaceRow,
   type KinSpaceSource,
@@ -45,6 +47,28 @@ const PHONE =
   "On a phone: the side column follows the main one; a board scrolls sideways a column at a time; a table scrolls sideways; an opened record takes the whole screen.";
 const DRAWN_LATER = new Set(["chart", "slot", "calendar"]);
 
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+/** A date group as words: its day, the week from its Monday, or its month. */
+const bucketText = (value: string, bucket: KinSpaceBucket) =>
+  bucket === "week"
+    ? `week of ${value}`
+    : bucket === "month"
+      ? `${MONTHS[Number(value.slice(5, 7)) - 1] ?? value} ${value.slice(0, 4)}`
+      : value.slice(0, 10);
+
 const amountText = (one: { readonly amount: number; readonly currency: string | null }) =>
   one.currency === null ? String(one.amount) : formatKinMoney(one.amount, one.currency);
 
@@ -61,12 +85,17 @@ export function kinSpaceRowsOf(
   if (!("source" in block)) return [];
   const list = view.lists.find((one) => one.list === block.source.list);
   if (list === undefined) return [];
-  return kinSpaceSourceRows(block.source, list.fields, list.rows, { me: view.me, now, param });
+  return kinSpaceSourceRows(block.source, list.fields, list.rows, {
+    me: view.me,
+    now,
+    param,
+    zone: view.zone,
+  });
 }
 
 export function kinSpaceOutline(view: KinSpaceView, now: number): KinSpaceOutline {
   const names = new Map(view.people.map((one) => [one.id, one.name]));
-  const context = { me: view.me, now };
+  const context = { me: view.me, now, zone: view.zone };
   const lines = [
     `${view.body.name} · rev ${view.rev} · ${view.from === "mine" ? "their own layout" : "the starter layout"}${view.body.dock === false ? " · left out of the dock" : ""}`,
   ];
@@ -160,11 +189,21 @@ export function kinSpaceOutline(view: KinSpaceView, now: number): KinSpaceOutlin
             `${without} of ${totalCount} have no ${label(name)}${note === undefined ? "" : ` (${note})`}, so ${then}`,
           );
       };
-      const grouped = (rows: ReadonlyArray<KinSpaceRow>, source: KinSpaceSource, by: string) =>
+      const grouped = (
+        rows: ReadonlyArray<KinSpaceRow>,
+        source: KinSpaceSource,
+        by: string,
+        bucket?: KinSpaceBucket,
+      ) =>
         list === undefined
           ? []
           : kinSpaceGroups(source, list.fields, rows, by, context).map((one) => ({
-              value: one.value === null ? "None" : (valueText(fieldOf(by), one.value) ?? one.value),
+              value:
+                one.value === null
+                  ? "None"
+                  : bucket === undefined
+                    ? (valueText(fieldOf(by), one.value) ?? one.value)
+                    : bucketText(one.value, bucket),
               rows: one.rows,
             }));
 
@@ -275,8 +314,12 @@ export function kinSpaceOutline(view: KinSpaceView, now: number): KinSpaceOutlin
           const currency = summary?.currency ?? kinSpaceCurrencyOf(block.agg, list.rows);
           const value = sumText(summary?.sums ?? kinSpaceAggregate(block.agg, rows, currency));
           const along = block.type === "chart" ? block.axis : block.groupBy;
+          const bucket =
+            along === undefined || fieldOf(along)?.kind !== "date"
+              ? undefined
+              : (summary?.bucket ?? kinSpaceDateBucket(rows, along));
           lines.push(
-            `${named} · ${what} of ${block.source.list}${along === undefined ? "" : ` by ${label(along)}`} · ${value} over ${count}`,
+            `${named} · ${what} of ${block.source.list}${along === undefined ? "" : ` by ${label(along)}${bucket === undefined ? "" : `, per ${bucket}`}`} · ${value} over ${count}`,
           );
           const groups =
             along === undefined
@@ -286,11 +329,13 @@ export function kinSpaceOutline(view: KinSpaceView, now: number): KinSpaceOutlin
                     value:
                       one.value === null
                         ? "None"
-                        : (valueText(fieldOf(along), one.value) ?? one.value),
+                        : bucket === undefined
+                          ? (valueText(fieldOf(along), one.value) ?? one.value)
+                          : bucketText(one.value, bucket),
                     count: one.count,
                     amount: sumText(one.sums ?? [{ amount: one.count, currency: null }]),
                   }))
-                : grouped(rows, block.source, along).map((one) => ({
+                : grouped(rows, block.source, along, bucket).map((one) => ({
                     value: one.value,
                     count: one.rows.length,
                     amount: sumText(kinSpaceAggregate(block.agg, one.rows, currency)),

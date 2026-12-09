@@ -9,8 +9,11 @@ import {
   KinSpaceWhere,
   kinSpaceBlockKit,
   kinSpaceBlocks,
+  kinSpaceDayIn,
   kinSpaceGroups,
+  kinSpaceNextDayAt,
   kinSpaceMisfits,
+  KinSpaceRowsInput,
   type KinSpaceBlock,
   type KinSpaceContainer,
   type KinSpaceField,
@@ -23,6 +26,9 @@ import { kinSpaceOutline } from "./kinSpaceOutline.ts";
 const fits = <S extends Schema.Top>(schema: S, value: unknown) =>
   Schema.decodeUnknownExit(schema as never)(value)._tag === "Success";
 const decodeBody = Schema.decodeSync(KinSpaceBody);
+const decodeAnyBody = Schema.decodeUnknownSync(KinSpaceBody);
+const decodeBodyExit = Schema.decodeUnknownExit(KinSpaceBody);
+const decodeRowsInput = Schema.decodeSync(KinSpaceRowsInput);
 
 describe("a space's sizes stop nothing a person would really ask for", () => {
   const longName =
@@ -200,5 +206,94 @@ describe("a space's sizes stop nothing a person would really ask for", () => {
     });
     expect(monthGroups.map((g) => g.value)).toEqual(["2024-03", "2027-06"]);
     expect(monthGroups[0]?.rows).toHaveLength(2);
+  });
+});
+
+describe("round four", () => {
+  const nest = (leaf: unknown, depth: number) => {
+    let node: unknown = leaf;
+    for (let level = 1; level <= depth; level += 1)
+      node = { id: `level-${level}`, type: "container", blocks: [node] };
+    return { name: "Deep Space", version: 1, pages: [{ id: "home", blocks: [node] }] };
+  };
+  const list = {
+    id: "deep-list",
+    type: "list",
+    title: "  Invented Deep List  ",
+    layout: "rows",
+    source: { list: "clients" },
+    columns: ["title"],
+  };
+
+  it("T2: decodes a container 5,000 deep, trims its parts, and says where a bad part is", () => {
+    const decoded = decodeAnyBody(nest(list, 5_000));
+    const leaf = kinSpaceBlocks(decoded).find((block) => block.id === "deep-list");
+    expect(leaf?.title).toBe("Invented Deep List");
+    const bad = decodeBodyExit(nest({ ...list, source: { list: "nowhere" } }, 40));
+    expect(bad._tag).toBe("Failure");
+    expect(String(bad)).toContain('["blocks"][0]["source"]["list"]');
+  });
+
+  it("T2: the JSON Schema describes nested parts by reference, with no depth of its own", () => {
+    const text = JSON.stringify(Schema.toJsonSchemaDocument(KinSpaceBody));
+    expect(text).toContain("KinSpaceContainer");
+    expect(text).toContain("KinSpacePart");
+    expect(text).toMatch(/"\$ref":"#\/\$defs\/KinSpacePart"/);
+  });
+
+  it("A: a delta's window is any size", () => {
+    const input = decodeRowsInput({
+      orgId: "org",
+      space: "prospects",
+      part: "prospects",
+      sinceSeq: 4,
+      sinceStamp: "s",
+      window: 5_000,
+    });
+    expect([input.window, input.sinceStamp]).toEqual([5_000, "s"]);
+  });
+
+  it("I: a day is the company's day, and its next one starts at its own midnight", () => {
+    const utc = kinSpaceDayIn("UTC");
+    const kolkata = kinSpaceDayIn("Asia/Kolkata");
+    const newYork = kinSpaceDayIn("America/New_York");
+    const dec10 = utc(Date.parse("2026-12-10T12:00:00.000Z"));
+    expect(kolkata(Date.parse("2026-12-09T18:29:59.000Z"))).toBe(dec10 - 1);
+    expect(kolkata(Date.parse("2026-12-09T18:30:00.000Z"))).toBe(dec10);
+    expect(newYork(Date.parse("2026-12-10T04:59:59.000Z"))).toBe(dec10 - 1);
+    expect(newYork(Date.parse("2026-12-10T05:00:00.000Z"))).toBe(dec10);
+    expect(kinSpaceNextDayAt(Date.parse("2026-12-09T12:00:00.000Z"), "Asia/Kolkata")).toBe(
+      Date.parse("2026-12-09T18:30:00.000Z"),
+    );
+    // Clocks going forward and back: a 23-hour day and a 25-hour one.
+    expect(kinSpaceNextDayAt(Date.parse("2026-03-08T12:00:00.000Z"), "America/New_York")).toBe(
+      Date.parse("2026-03-09T04:00:00.000Z"),
+    );
+    expect(kinSpaceNextDayAt(Date.parse("2026-11-01T12:00:00.000Z"), "America/New_York")).toBe(
+      Date.parse("2026-11-02T05:00:00.000Z"),
+    );
+    expect(kinSpaceNextDayAt(Date.parse("2026-12-09T12:00:00.000Z"), undefined)).toBe(
+      Date.parse("2026-12-10T00:00:00.000Z"),
+    );
+  });
+
+  it("I: date groups fall on the company's day", () => {
+    const created: KinSpaceField = { name: "created", label: "Added", kind: "date", writes: false };
+    const rows: Array<KinSpaceRow> = [
+      {
+        key: "CL-1",
+        rev: 1,
+        values: { title: "Invented Late Client", created: "2026-12-09T20:00:00.000Z" },
+        can: { edit: false, remove: false },
+      },
+    ];
+    const at = (zone?: string) =>
+      kinSpaceGroups({ list: "clients" }, [created], rows, "created", {
+        me: "person:rhea",
+        now: 0,
+        ...(zone === undefined ? {} : { zone }),
+      })[0]?.value;
+    expect(at()).toBe("2026-12-09");
+    expect(at("Asia/Kolkata")).toBe("2026-12-10");
   });
 });

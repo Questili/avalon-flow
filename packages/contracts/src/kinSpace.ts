@@ -1,7 +1,11 @@
 import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
 import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
+import * as SchemaIssue from "effect/SchemaIssue";
+import * as SchemaParser from "effect/SchemaParser";
+import * as SchemaTransformation from "effect/SchemaTransformation";
 
 import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { KinTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
@@ -234,39 +238,105 @@ const KinSpaceLeafBlock = Schema.Union([
   KinSpaceRecordBlock,
   KinSpaceSlot,
 ]);
-const KinSpaceContainerShell = Schema.Struct({
+const containerFields = {
   ...outer,
   type: Schema.Literal("container"),
   direction: Schema.optional(Schema.Literals(["row", "column"])),
+};
+const KinSpaceContainerShell = Schema.Struct({
+  ...containerFields,
   blocks: Schema.Array(Schema.Unknown),
 });
-const isLeafBlock = Schema.is(KinSpaceLeafBlock);
-const isContainerShell = Schema.is(KinSpaceContainerShell);
 
-// Explicit stack so deeply nested containers validate without growing the JS call stack.
-function isKinSpaceContainerTree(raw: unknown): raw is KinSpaceContainer {
-  if (!isContainerShell(raw)) return false;
-  const stack: Array<unknown> = [];
-  for (let i = raw.blocks.length - 1; i >= 0; i -= 1) stack.push(raw.blocks[i]);
-  while (stack.length > 0) {
-    const current = stack.pop();
-    if (
-      typeof current === "object" &&
-      current !== null &&
-      (current as { readonly type?: unknown }).type === "container"
-    ) {
-      if (!isContainerShell(current)) return false;
-      for (let i = current.blocks.length - 1; i >= 0; i -= 1) stack.push(current.blocks[i]);
-    } else if (!isLeafBlock(current)) {
-      return false;
-    }
-  }
-  return true;
+/** The part's shape, recursive, for types and JSON Schema; decoding walks it without recursion. */
+const KinSpacePartShape: Schema.Codec<KinSpaceBlock> = Schema.suspend(
+  (): Schema.Codec<KinSpaceBlock> =>
+    Schema.Union([
+      KinSpaceContainerShape,
+      KinSpaceListBlock,
+      KinSpaceFigure,
+      KinSpaceChart,
+      KinSpaceActions,
+      KinSpaceRecordBlock,
+      KinSpaceSlot,
+    ]),
+).annotate({ identifier: "KinSpacePart" });
+const KinSpaceContainerShape = Schema.Struct({
+  ...containerFields,
+  blocks: Schema.Array(KinSpacePartShape),
+}).annotate({ identifier: "KinSpaceContainer" });
+
+const decodeLeaf = SchemaParser.decodeUnknownEffect(KinSpaceLeafBlock);
+const decodeShell = SchemaParser.decodeUnknownEffect(KinSpaceContainerShell);
+const isContainerLike = (raw: unknown) =>
+  typeof raw === "object" &&
+  raw !== null &&
+  (raw as { readonly type?: unknown }).type === "container";
+
+interface Level {
+  readonly shell: typeof KinSpaceContainerShell.Type;
+  readonly out: Array<KinSpaceBlock>;
 }
 
-export const KinSpaceContainer = Schema.declare(isKinSpaceContainerTree, {
-  expected: "a space container",
-}).annotate({ jsonSchema: { type: "object" } });
+/**
+ * Decodes a container and everything in it through each part's own schema, depth first with an
+ * explicit stack: a recursive decode overflows the call stack near a thousand levels, and how
+ * deep a person nests is theirs to choose.
+ */
+const decodeContainerTree = Effect.fnUntraced(function* (
+  input: unknown,
+  ast: SchemaAST.Declaration,
+  options: SchemaAST.ParseOptions,
+) {
+  const levels: Array<Level> = [];
+  const at = (issue: SchemaIssue.Issue) => {
+    const path: Array<PropertyKey> = [];
+    for (const level of levels) path.push("blocks", level.out.length);
+    return new SchemaIssue.Composite(ast, [new SchemaIssue.Pointer(path, issue)], input, options);
+  };
+  levels.push({ shell: yield* decodeShell(input, options).pipe(Effect.mapError(at)), out: [] });
+  while (true) {
+    const top = levels[levels.length - 1]!;
+    if (top.out.length === top.shell.blocks.length) {
+      levels.pop();
+      const built: KinSpaceContainer = { ...top.shell, blocks: top.out };
+      const parent = levels[levels.length - 1];
+      if (parent === undefined) return built;
+      parent.out.push(built);
+      continue;
+    }
+    const raw = top.shell.blocks[top.out.length];
+    if (isContainerLike(raw))
+      levels.push({ shell: yield* decodeShell(raw, options).pipe(Effect.mapError(at)), out: [] });
+    else top.out.push(yield* decodeLeaf(raw, options).pipe(Effect.mapError(at)));
+  }
+});
+
+/** Gives the declared container its recursive shape in JSON Schema, so agents see its parts. */
+const containerShape = Schema.makeFilter<unknown>(() => true, {
+  representation: {
+    id: "kin/space/containerShape",
+    payload: null,
+    schemas: [KinSpaceContainerShape.ast],
+  },
+  toJsonSchema: ({ schemas }) => schemas[0]!,
+});
+
+export const KinSpaceContainer = Schema.declareConstructor<KinSpaceContainer>()(
+  [],
+  () => decodeContainerTree,
+  {
+    expected: "a space container",
+    toCodecJson: () =>
+      Schema.link<KinSpaceContainer>()(
+        Schema.Json.check(containerShape),
+        SchemaTransformation.transform({
+          decode: (raw) => raw as unknown as KinSpaceContainer,
+          encode: (container) => container as unknown as Schema.Json,
+        }),
+      ),
+  },
+);
 
 /** Any one part, a container with what it holds. */
 export const KinSpacePart: Schema.Codec<KinSpaceBlock> = Schema.Union([
@@ -340,6 +410,10 @@ export const KinSpaceSum = Schema.Struct({
 });
 export type KinSpaceSum = typeof KinSpaceSum.Type;
 
+/** How a date axis groups its records, chosen from how far apart they are. */
+export const KIN_SPACE_BUCKETS = ["day", "week", "month"] as const;
+export type KinSpaceBucket = (typeof KIN_SPACE_BUCKETS)[number];
+
 export const KinSpaceGroupSummary = Schema.Struct({
   value: Schema.NullOr(Schema.String),
   count: NonNegativeInt,
@@ -364,6 +438,8 @@ export const KinSpaceBlockSummary = Schema.Struct({
   currency: Schema.optional(Schema.NullOr(Schema.String)),
   unseen: Schema.optional(Schema.Literal(true)),
   groups: Schema.optional(Schema.Array(KinSpaceGroupSummary)),
+  /** Date groups' span: each group's value is the day, the week's Monday, or the month (`YYYY-MM`). */
+  bucket: Schema.optional(Schema.Literals(KIN_SPACE_BUCKETS)),
   /** Top rows of this block under its sort, for truthful outlines. */
   sampleRows: Schema.optional(Schema.Array(KinSpaceRow)),
   /** Exact count of matching rows missing key fields (total, dateField, groupBy, agg.field). */
@@ -409,8 +485,12 @@ export const KinSpaceView = Schema.Struct({
   summaries: Schema.optional(Schema.Array(KinSpaceBlockSummary)),
   /** Direct reads for the opened record page's key, whatever page of the list it sits on. */
   opened: Schema.optional(Schema.Array(KinSpaceOpenedRecord)),
-  /** Org-wide records change counter when this view was built; lets paged clients refresh only what changed. */
+  /** The change number of the records a space reads when this view was built: a paged list's `sinceSeq`. */
   seq: Schema.optional(NonNegativeInt),
+  /** What this reader's rows depend on besides record changes (access, sections, stages, the day); a paged list's `sinceStamp`. */
+  stamp: Schema.optional(Schema.String),
+  /** The company's time zone, whose calendar days "today" and date groups count in. */
+  zone: Schema.optional(Schema.String),
 });
 export type KinSpaceView = typeof KinSpaceView.Type;
 
@@ -432,6 +512,10 @@ export const KinSpaceRowsInput = Schema.Struct({
   groupValue: Schema.optional(Schema.NullOr(Schema.String)),
   /** When set, return only rows changed/removed since this records seq within the loaded prefix. */
   sinceSeq: Schema.optional(NonNegativeInt),
+  /** With `sinceSeq`: the `stamp` the loaded rows were read at; a different one gets a whole page. */
+  sinceStamp: Schema.optional(Schema.String),
+  /** With `sinceSeq`: how many rows the reader holds from the top, however far they scrolled. */
+  window: Schema.optional(NonNegativeInt),
   ...KinPageInputFields,
 });
 export type KinSpaceRowsInput = typeof KinSpaceRowsInput.Type;
@@ -446,6 +530,8 @@ export const KinSpaceRowsResult = Schema.Struct({
   rows: Schema.Array(KinSpaceRow),
   /** Set when `sinceSeq` was supplied and only a small set of rows changed. */
   delta: Schema.optional(KinSpaceRowsDelta),
+  /** What these rows were read at besides `seq`: the next request's `sinceStamp`. */
+  stamp: Schema.optional(Schema.String),
   ...KinWorkPageFields,
 });
 export type KinSpaceRowsResult = typeof KinSpaceRowsResult.Type;
@@ -906,14 +992,59 @@ export interface KinSpaceGroup {
 }
 
 const DAY = 86_400_000;
-/** "today", "today+7", "today-30" or an ISO day, as the start of that day in UTC milliseconds. */
-const dayOf = (text: string, now: number): number | null => {
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+const dayCounters = new Map<string, (ms: number) => number>();
+
+/**
+ * The calendar day a moment falls on in `zone` (the company's), as whole days since 1970-01-01 on
+ * that calendar; UTC without one. An offset is looked up once per UTC day, and per moment only on
+ * a day the zone's offset changes.
+ */
+export const kinSpaceDayIn = (zone: string | undefined): ((ms: number) => number) => {
+  if (zone === undefined || zone === "UTC") return (ms) => Math.floor(ms / DAY);
+  const known = dayCounters.get(zone);
+  if (known !== undefined) return known;
+  const offsetAt = (ms: number) =>
+    DateTime.zonedOffset(DateTime.makeZonedUnsafe(ms, { timeZone: zone }));
+  const byUtcDay = new Map<number, number | null>();
+  const count = (ms: number) => {
+    const utcDay = Math.floor(ms / DAY);
+    let steady = byUtcDay.get(utcDay);
+    if (steady === undefined) {
+      const start = offsetAt(utcDay * DAY);
+      steady = start === offsetAt(utcDay * DAY + DAY - 1) ? start : null;
+      byUtcDay.set(utcDay, steady);
+    }
+    return Math.floor((ms + (steady ?? offsetAt(ms))) / DAY);
+  };
+  dayCounters.set(zone, count);
+  return count;
+};
+
+/** The first moment of the calendar day after `now`'s in `zone`: when "today" next changes. */
+export const kinSpaceNextDayAt = (now: number, zone: string | undefined): number => {
+  const dayIn = kinSpaceDayIn(zone);
+  const today = dayIn(now);
+  let before = now;
+  let after = now + 2 * DAY;
+  while (after - before > 1) {
+    const middle = Math.floor((before + after) / 2);
+    if (dayIn(middle) > today) after = middle;
+    else before = middle;
+  }
+  return after;
+};
+
+/** "today", "today+7", "today-30", an ISO day or a moment, as its calendar day in the context's zone. */
+const dayOf = (text: string, context: KinSpaceContext): number | null => {
+  const dayIn = kinSpaceDayIn(context.zone);
   const relative = /^today(?:([+-])(\d{1,4}))?$/.exec(text);
-  const today = Math.floor(now / DAY) * DAY;
   if (relative !== null)
-    return today + (relative[1] === "-" ? -1 : 1) * Number(relative[2] ?? 0) * DAY;
+    return dayIn(context.now) + (relative[1] === "-" ? -1 : 1) * Number(relative[2] ?? 0);
   const at = Date.parse(text);
-  return Number.isNaN(at) ? null : Math.floor(at / DAY) * DAY;
+  if (Number.isNaN(at)) return null;
+  // A bare day names that calendar day wherever it is read.
+  return DATE_ONLY.test(text) ? Math.floor(at / DAY) : dayIn(at);
 };
 
 /** A value as text for comparing and grouping: a link by key, money by amount. */
@@ -935,6 +1066,8 @@ export interface KinSpaceContext {
   readonly now: number;
   /** The open page's record. */
   readonly param?: string | undefined;
+  /** The company's zone, whose calendar days "today" and date groups count in; UTC without one. */
+  readonly zone?: string | undefined;
 }
 
 const matches = (
@@ -970,8 +1103,8 @@ const matches = (
         if (at === null || !Number.isFinite(bound)) return false;
         return where.op === "before" ? at < bound : at > bound;
       }
-      const at = dayOf(value, context.now);
-      const bound = dayOf(one, context.now);
+      const at = dayOf(value, context);
+      const bound = dayOf(one, context);
       if (at === null || bound === null) return false;
       return where.op === "before" ? at < bound : at > bound;
     }
@@ -1020,13 +1153,11 @@ export function kinSpaceSourceRows(
   });
 }
 
-const ISO_DAY_PREFIX = /^\d{4}-\d{2}-\d{2}/;
-
 /** Bucket granularity for a date axis chosen automatically from the span of the data. */
-const dateBucketSpan = (
+export const kinSpaceDateBucket = (
   rows: ReadonlyArray<KinSpaceRow>,
   groupBy: string,
-): "day" | "week" | "month" => {
+): KinSpaceBucket => {
   let min = Number.POSITIVE_INFINITY;
   let max = Number.NEGATIVE_INFINITY;
   for (const row of rows) {
@@ -1044,26 +1175,23 @@ const dateBucketSpan = (
   return "month";
 };
 
+const isoDayOf = (day: number) => DateTime.formatIsoDateUtc(DateTime.makeUnsafe(day * DAY));
+
+/** A date's group: its calendar day in the zone, that week's Monday, or the month (`YYYY-MM`). */
 const dateBucketKey = (
   raw: string,
-  granularity: "day" | "week" | "month",
-  weekLabels: Map<number, string>,
+  bucket: KinSpaceBucket,
+  context: KinSpaceContext,
+  labels: Map<number, string>,
 ): string => {
-  if (granularity === "day" && ISO_DAY_PREFIX.test(raw)) return raw.slice(0, 10);
-  if (granularity === "month" && ISO_DAY_PREFIX.test(raw)) return raw.slice(0, 7);
-  const ms = Date.parse(raw);
-  if (Number.isNaN(ms)) return raw;
-  const dayIndex = Math.floor(ms / DAY);
-  if (granularity === "day") return DateTime.formatIsoDateUtc(DateTime.makeUnsafe(dayIndex * DAY));
-  if (granularity === "month")
-    return DateTime.formatIsoDateUtc(DateTime.makeUnsafe(dayIndex * DAY)).slice(0, 7);
-  // 1970-01-01 (day 0) was Thursday, 3 days after Monday.
-  const offsetFromMonday = (((dayIndex + 3) % 7) + 7) % 7;
-  const mondayMs = (dayIndex - offsetFromMonday) * DAY;
-  let label = weekLabels.get(mondayMs);
+  const day = dayOf(raw, context);
+  if (day === null) return raw;
+  // 1970-01-01 (day 0) was a Thursday, 3 days after a Monday.
+  const first = bucket === "week" ? day - ((((day + 3) % 7) + 7) % 7) : day;
+  let label = labels.get(first);
   if (label === undefined) {
-    label = DateTime.formatIsoDateUtc(DateTime.makeUnsafe(mondayMs));
-    weekLabels.set(mondayMs, label);
+    label = bucket === "month" ? isoDayOf(first).slice(0, 7) : isoDayOf(first);
+    labels.set(first, label);
   }
   return label;
 };
@@ -1090,8 +1218,8 @@ export function kinSpaceGroups(
         .every((where) => matches(where, option, context, field)),
     );
   const isDate = field?.kind === "date";
-  const granularity = isDate ? dateBucketSpan(rows, groupBy) : null;
-  const weekLabels = isDate ? new Map<number, string>() : null;
+  const bucket = isDate ? kinSpaceDateBucket(rows, groupBy) : null;
+  const labels = new Map<number, string>();
   const buckets = new Map<string, Array<KinSpaceRow>>();
   for (const option of options) buckets.set(option, []);
   const none: Array<KinSpaceRow> = [];
@@ -1101,7 +1229,7 @@ export function kinSpaceGroups(
       none.push(row);
       continue;
     }
-    const key = isDate ? dateBucketKey(raw, granularity!, weekLabels!) : raw;
+    const key = bucket === null ? raw : dateBucketKey(raw, bucket, context, labels);
     let list = buckets.get(key);
     if (list === undefined) {
       list = [];
