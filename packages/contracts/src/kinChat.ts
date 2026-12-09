@@ -331,7 +331,7 @@ export const KinMessageRelay = Schema.Struct({
    * What the sending agent's turn had read from outside (a mail, a web page) before it sent this,
    * as a person reads it: the words follow that text, not only the asker's own. Absent otherwise.
    */
-  afterReading: Schema.optional(Schema.String.check(Schema.isMaxLength(300))),
+  afterReading: Schema.optional(Schema.String),
 });
 export type KinMessageRelay = typeof KinMessageRelay.Type;
 
@@ -402,6 +402,38 @@ export const KinAskRefEnded = Schema.Struct({
   stale: Schema.optionalKey(Schema.Literal(true)),
 });
 export type KinAskRefEnded = typeof KinAskRefEnded.Type;
+/**
+ * What an owner card from another chat asks, so the asking chat's line says it in the reader's
+ * language: a payment, an email, a calendar change, a delete, an access change, or an action.
+ * Absent from older hosts, which say it in `body` only.
+ */
+export const KinAskRefAsked = Schema.Struct({
+  agent: KinTrimmedText.check(Schema.isMaxLength(200)),
+  what: Schema.Literals(["payment", "email", "calendar", "delete", "access", "action"]),
+});
+export type KinAskRefAsked = typeof KinAskRefAsked.Type;
+/**
+ * The owner's notice that a tool choice was set back, said in the reader's language: which
+ * settings went back (`mode` to Ask me first or Waits for your tap, by `mail`; `ownerOnly` to
+ * Owner level only) and why. Absent from older hosts, which say it in `body` only.
+ */
+export const KinToolLapsed = Schema.Struct({
+  tool: KinTrimmedText.check(Schema.isMaxLength(400)),
+  connection: KinTrimmedText.check(Schema.isMaxLength(200)),
+  mail: Schema.Boolean,
+  mode: Schema.Boolean,
+  ownerOnly: Schema.Boolean,
+  why: Schema.Literals([
+    "replaced",
+    "sendsMoney",
+    "sendsMail",
+    "irreversibleDelete",
+    "changesAccess",
+    "sendsOut",
+    "riskier",
+  ]),
+});
+export type KinToolLapsed = typeof KinToolLapsed.Type;
 
 export const KinMessage = Schema.Struct({
   orgId: KinOrgId,
@@ -443,6 +475,7 @@ export const KinMessage = Schema.Struct({
         personId: KinPersonId,
         ownerLevel: Schema.Literal(true),
         ended: Schema.optionalKey(KinAskRefEnded),
+        asked: Schema.optionalKey(KinAskRefAsked),
       }),
       Schema.Struct({
         askId: KinAskId,
@@ -479,6 +512,7 @@ export const KinMessage = Schema.Struct({
   lapsedQuestion: Schema.optional(Schema.Struct({ question: Schema.String, at: IsoDateTime })),
   /** Kin's line that this person now manages the group, said in the reader's language from it. Absent from older hosts. */
   groupManager: Schema.optional(Schema.Struct({ name: Schema.String })),
+  toolLapsed: Schema.optional(KinToolLapsed),
   // Outside pictures, video, audio, and link site icons in this message, decided by the server for
   // this viewer; absent when the message has none or on older hosts.
   outsideMedia: Schema.optional(Schema.Array(KinOutsideMediaItem)),
@@ -651,6 +685,16 @@ export const KinSendCard = Schema.Struct({
   /** A call's tool as its maker describes it: the description's first sentence, if it has one. */
   // Cut to 200 characters by the host; 400 leaves room for characters that take two code units.
   does: Schema.optionalKey(KinTrimmedText.check(Schema.isMaxLength(400))),
+  /**
+   * On a card a teammate's ask is held on: who asked, and why it waits for an owner or co-owner
+   * (it may send money or mail, delete for good, change access, or isn't judged yet).
+   */
+  askedBy: Schema.optionalKey(
+    Schema.Struct({
+      name: KinTrimmedText.check(Schema.isMaxLength(200)),
+      why: Schema.Literals(["money", "mail", "delete", "access", "unjudged", "other"]),
+    }),
+  ),
   /** Set while the words shown are a person's saved edit, not the agent's draft: who, by name. */
   edited: Schema.optionalKey(
     Schema.Struct({
@@ -662,7 +706,7 @@ export const KinSendCard = Schema.Struct({
 export type KinSendCard = typeof KinSendCard.Type;
 export const KinChoiceCardState = Schema.Struct({
   question: KinTrimmedText.check(Schema.isMaxLength(240)),
-  detail: Schema.NullOr(KinText.check(Schema.isMaxLength(2000))),
+  detail: Schema.NullOr(KinText),
   /** Decode separately with decodeKinAskBlocks; keep question, detail and options for older clients. */
   blocks: Schema.optionalKey(Schema.Unknown),
   /** The ask this card represents; absent on legacy cards. */

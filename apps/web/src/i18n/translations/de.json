@@ -2971,6 +2971,18 @@
   "affd2eb00ece338d": "This isn't here any more.",
   "daa982a812973109": "You're offline",
   "18d1e93c74541b79": "This comes back when the connection does.",
+  "5e94729e75c7aba9": [["agent"], " hat die Eigentümer gebeten, eine Zahlung zu bestätigen."],
+  "a5cf49593aef4d8c": [["agent"], " hat die Eigentümer gebeten, eine E-Mail freizugeben."],
+  "0519a7dad127b739": [
+    ["agent"],
+    " hat die Eigentümer gebeten, eine Kalenderänderung zu bestätigen."
+  ],
+  "9abd189549c399f3": [["agent"], " hat die Eigentümer gebeten, eine Löschung zu bestätigen."],
+  "9e69370adbc35be1": [
+    ["agent"],
+    " hat die Eigentümer gebeten, eine Zugriffsänderung zu bestätigen."
+  ],
+  "27fcf759457f48ca": [["agent"], " hat die Eigentümer gebeten, eine Aktion zu bestätigen."],
   "2428f72fe953e28e": "Alle in diesem Chat sehen deine Antwort.",
   "7077440eb88e4644": "Du hast das verworfen.",
   "722a60728c372f98": [["name"], " hat das verworfen."],
@@ -3058,6 +3070,13 @@
       }
     ]
   ],
+  "206ff8e10efce204": [["name"], " hat darum gebeten."],
+  "f5738fd6d5921355": "Es kann Geld senden, daher wartet es auf einen Eigentümer oder Miteigentümer.",
+  "c6db0419a460e4c7": "Es kann E-Mails senden, daher wartet es auf einen Eigentümer oder Miteigentümer.",
+  "9369a9a6d22f1545": "Es kann etwas endgültig löschen, daher wartet es auf einen Eigentümer oder Miteigentümer.",
+  "6b0f7105a66a78c8": "Es kann ändern, wer Zugriff hat, daher wartet es auf einen Eigentümer oder Miteigentümer.",
+  "5dd72d84091b1eb2": "Avalon Flow hat noch nicht geprüft, was dieses Tool tut, daher wartet es auf einen Eigentümer oder Miteigentümer.",
+  "b0b4685daf357c60": "Es wartet auf einen Eigentümer oder Miteigentümer.",
   "2dbe34dbdb71b624": [["service"], " sagt:"],
   "b7c1692327ee3683": [
     [
@@ -3070,8 +3089,18 @@
     ]
   ],
   "216536fd25102307": ["In ", ["service"], " ausführen?"],
+  "4fe5d3811db58af3": "„Off“: Agenten können es nicht nutzen. „Allowed“: Agenten nutzen es, wenn sie es brauchen; Termine mit einem weiteren Gast, in einem geteilten Kalender oder wenn die Freigabe nicht lesbar ist, fragen dich trotzdem (dein Hauptkalender überspringt die Freigabeprüfung). Zuerst fragen: Nichts passiert, bis du auf einer Karte, die genau zeigt, was es tun wird, auf „Confirm“ tippst.",
   "f9b2b1de6e5fba04": "Erlaubt",
+  "5932fbb44557c363": "Zuerst fragen",
   "f00478933da55caf": "Wartet auf deinen Tipp",
+  "66b1e11fdac14b2e": "Bei Anfrage",
+  "86a440274b24a324": "Wer es verwenden kann",
+  "827b4a91554865e2": "Teammitglieder können dies nutzen",
+  "914b4c30bb6b15e0": "Nur Eigentümer-Ebene",
+  "e6f963b11645a0eb": "Standardmäßig nur Eigentümer-Ebene: ändert Zugriffsrechte.",
+  "20cd852eead416eb": "Standardmäßig nur Eigentümer-Ebene: löscht dauerhaft.",
+  "817925558e958631": "Teammitglieder können diese Verbindung verwenden",
+  "9040b2799b9bff68": "Ein: Teammitglieder können diese Verbindung über die Agenten der Firma nutzen, außer Tools mit „Nur Eigentümer-Ebene“. Alles, was Geld oder E-Mails sendet oder etwas löschen oder ändern könnte, wer Zugriff hat, wartet auf die Bestätigung eines Eigentümers oder Miteigentümers. Aus: Nur der Eigentümer und die Miteigentümer können sie nutzen.",
   "5ad9f5add8506f4d": "„Off“: Agenten können es nicht nutzen. „Allowed“: Agenten nutzen es, wenn sie es brauchen. Wartet auf deinen Tipp: Nichts passiert, bis du auf einer Karte, die genau zeigt, was es tun wird, auf „Confirm“ tippst.",
   "e414a44451c54eea": "Noch nicht angesehen.",
   "5d6ab3406802c51c": "Unklar, was das tut.",
@@ -3080,10 +3109,36 @@
   "843b64bbd73c0b0d": "Geändert, seit du es erlaubt hast.",
   "677be0e3ca6860e2": "Geändert, seit du es erlaubt hast, und sendet Geld. Mit „Allowed“ läuft es ohne deinen Tipp.",
   "e8fe244ac0b83be1": "Geändert, seit du es erlaubt hast, und sendet E-Mails. Mit „Allowed“ läuft es ohne deinen Tipp.",
-  "009edb8f63cd2ae8": "Ein Termin in deinem Hauptkalender ohne weiteren Gast kann ohne Tippen laufen. Eine Terminserie fragt möglicherweise weiterhin; alles mit einem weiteren Gast oder in einem anderen Kalender fragt dich zuerst.",
+  "7a94d3e20ed28d55": "Ein Termin ohne weitere Gäste kann ohne Tippen in Ihrem Hauptkalender (ohne dessen Freigabe zu prüfen) und in einem anderen eigenen Kalender ausgeführt werden, wenn sich dessen Freigabe lesen lässt und niemanden sonst zeigt. Eine Terminserie fragt möglicherweise weiterhin nach; alles mit einem weiteren Gast, in einem freigegebenen Kalender oder wenn die Freigabe nicht gelesen werden kann, fragt Sie zuerst.",
   "7ccf96c0cc4cca88": "Termin löschen",
   "6643608ded5cc876": "Einladung ablehnen",
   "c4ed44c663a8cb72": "Lehne einen Termin ab, zu dem dich jemand anderes eingeladen hat. Fragt dich immer.",
+  "9905464bddddccb9": [
+    ["tool"],
+    " auf ",
+    ["connection"],
+    " wurde auf ",
+    ["setting"],
+    " und ",
+    ["audience"],
+    " zurückgesetzt."
+  ],
+  "108d1a39fde5c8f3": [
+    ["tool"],
+    " auf ",
+    ["connection"],
+    " wurde auf ",
+    ["setting"],
+    " zurückgesetzt."
+  ],
+  "df566e3669db7261": "Der Dienst hat es durch ein anderes Tool mit demselben Namen ersetzt.",
+  "7e2e2a7f1896e8ef": "Laut seiner aktualisierten Beschreibung sendet es jetzt Geld.",
+  "0b3b2ac4597e1df8": "Laut seiner aktualisierten Beschreibung sendet es jetzt E-Mails.",
+  "46bc910ee12c7c26": "Laut seiner aktualisierten Beschreibung löscht es jetzt Daten endgültig.",
+  "eabf7b2f12c6ca91": "Laut seiner aktualisierten Beschreibung ändert es jetzt Zugriffsrechte.",
+  "e296fe045eed8b78": "Es sendet nach außerhalb der Firma.",
+  "588e1c7205d8e6be": "Seine Beschreibung hat sich auf riskantere Weise geändert.",
+  "a6b5a72a230811ea": "Du kannst es unter Einstellungen › Verbindungen prüfen.",
   "a4518f47f78ddd8f": ["Meldet am ", ["date"], " bei Nichtnutzung ab"],
   "e80ac53c256085a3": "Dateien",
   "4fb7ff89f6c5f46c": "Trash",
@@ -23867,5 +23922,17 @@
   "8a7fde7c3ead39fc": "Review-Leitfaden bereit",
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
-  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden"
+  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
+  "e53924ade13b56ba": ["Nur ", ["name"], " kann dies bestätigen."],
+  "b48519aabd817ae3": "Nur die Person, die gefragt wurde, kann dies bestätigen.",
+  "aadab1f6c517e860": "Erneut starten",
+  "3590667b393218ce": "Diese Nachverfolgung erneut starten",
+  "bba3969e8f075977": "Avalon Flow hat diese Antwort nicht angenommen. Schreib stattdessen deinem Agenten im Chat.",
+  "74754782915b7d1c": "Diese Karte nimmt diese Antwort nicht mehr an.",
+  "3c8b8a0ab4e7e7b0": "Erneut gestartet.",
+  "adf9ae9de29db0b2": "Diese Nachverfolgung konnte nicht entfernt werden.",
+  "181cb35495fb973f": ["Abgebrochen von dir, ", ["day"], ", ", ["time"], "."],
+  "443697d7fc827241": ["Abgebrochen von ", ["name"], ", ", ["day"], ", ", ["time"], "."],
+  "30d41926a851344e": ["Gestoppt von dir, ", ["day"], ", ", ["time"], "."],
+  "8819eebda1bc04ff": ["Gestoppt von ", ["name"], ", ", ["day"], ", ", ["time"], "."]
 }

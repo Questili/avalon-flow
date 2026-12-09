@@ -25,12 +25,22 @@ import { ThreadManagementService } from "../../orchestration-v2/ThreadManagement
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { turnChat } from "../lead/Audience.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
-import { OUTSIDE_REFUSAL, outsideToolAllowed } from "../lead/OutsideContent.ts";
+import {
+  OUTSIDE_REFUSAL,
+  outsideSource,
+  outsideToolAllowed,
+  replacementStamp,
+  stampEvent,
+  stampKey,
+  stampReads,
+  storedStamp,
+} from "../lead/OutsideContent.ts";
 import { askOwner } from "../work/leadMoney.ts";
 import { KinToolText } from "../work/leadSchemas.ts";
 import { admitted, type Lead, leadTool, retryKey } from "../work/leadWork.ts";
 import { ownerLevelNumbers } from "./KinNumbers.ts";
 import {
+  FEED_EVENT,
   feedSchedules,
   NUMBERS_CHANGE,
   NumbersChangeJson,
@@ -255,6 +265,32 @@ const runWatch = Effect.fnUntraced(function* (lead: Lead, asked: typeof NumbersW
   if (chatId === undefined) return yield* invalid("There is no owner chat to confirm this in.");
   const patch = yield* encodeChange(change).pipe(Effect.orDie);
   const changeId = `${NUMBERS_CHANGE}${retryKey(`${lead.orgId}|${lead.agentId}|${lead.wakeupId}|${patch}`)}`;
+  // Its feed's runs start from this event (`makeFeeds`), so they carry what this turn read, and
+  // what the feed it replaces had read while its wording stays (`replacementStamp`).
+  if (input.feed !== undefined) {
+    const feed = input.feed;
+    let prior: { stamp: string; texts: Array<string> } | undefined;
+    for (const one of yield* feedSchedules(lead.orgId)) {
+      if (one.feed.source !== feed.source) continue;
+      const stamp = yield* storedStamp(lead.orgId, one.sourceEvent);
+      if (stamp === undefined) continue;
+      prior = {
+        stamp:
+          prior === undefined
+            ? stamp
+            : outsideSource(stampKey(prior.stamp), [
+                ...stampReads(prior.stamp),
+                ...stampReads(stamp),
+              ]),
+        texts: [...(prior?.texts ?? []), one.feed.how ?? one.feed.source],
+      };
+    }
+    yield* stampEvent(
+      lead.orgId,
+      `${FEED_EVENT}${changeId}`,
+      yield* replacementStamp(lead, undefined, [feed.how ?? feed.source], prior),
+    );
+  }
   let older: ReadonlyArray<string> = [];
   const widgetId = yield* askOwner(
     lead,

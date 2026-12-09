@@ -156,6 +156,13 @@ export const originLevel = Effect.fn("KinLevels.originLevel")(function* (
     chatId: origin.chatId,
   }).pipe(Effect.catchTags({ KinLevelRefused: () => Effect.succeed<KinLevel>("L0") }));
   if (origin.personId === undefined) return level;
+  const sql = yield* SqlClient.SqlClient;
+  // Someone removed from the company since asks for nothing.
+  const [person] = yield* sql<{ active: number }>`SELECT removed_at IS NULL AS active
+    FROM kin_people WHERE org_id = ${orgId} AND person_id = ${origin.personId}`.pipe(
+    Effect.orElseSucceed(() => []),
+  );
+  if (person?.active !== 1) return "L0" as KinLevel;
   if (yield* ownerLevel(orgId, origin.personId).pipe(Effect.orElseSucceed(() => false)))
     return level;
   return lowest(level, TEAMMATE_LEVEL);

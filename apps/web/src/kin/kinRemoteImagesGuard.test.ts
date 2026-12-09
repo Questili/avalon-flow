@@ -76,7 +76,7 @@ describe("outside media loads only through our own server on every web screen", 
     expect(media).toContain('from "@t3tools/shared/kinOutsideAddress"');
     expect(media).not.toMatch(/\/\^[^/]*https\?/);
     // An element is only ever given our server's address, resolved from what it signed.
-    expect(media).toContain("resolveAssetUrl(base, relative.url)");
+    expect(media).toContain("resolveAssetUrl(base, relative)");
     expect(media).not.toMatch(/<(?:img|video|audio|source)\b[^>]*\bsrc=\{(?!url\b)/);
   });
 });

@@ -1126,7 +1126,7 @@ it.effect(
 );
 
 it.effect(
-  "0c-label: a record comment (project note) written after a mail read carries its label by reader, does not mark readers, and clears on a person's edit",
+  "0c-label: a record comment (project note) written after a mail read carries its label by reader, marks readers, and clears on a person's edit",
   () =>
     Effect.gen(function* () {
       yield* seed;
@@ -1158,32 +1158,12 @@ it.effect(
       };
       const expectedDetail = "mail from Lena Rao <lena@brightwell.example>: Color palette";
       yield* markOutside({ orgId, wakeupId: "wake" }, "conn-mail", [mail]);
-      // Production tool `leadProjectNote` is refused after an outside read by OUTSIDE_TOOLS.
-      const refused = yield* Effect.flip(
-        Comments.leadProjectNote(scope, {
-          key: site.key,
-          note: "Invented: blocked after outside read",
-        }),
-      );
-      assert.strictEqual(refused._tag, "KinChatError");
-      if (refused._tag === "KinChatError") {
-        assert.strictEqual(refused.reason, "not_allowed");
-      }
-      assert.isUndefined((yield* OwnerWork.get([rhea], { orgId, key: hero.key })).projectNote);
-      // Production helper `projectNoteBy` forwards `by.writer.wakeupId` and stamps `outside_source`.
-      const rheaViewer = yield* OwnerWork.viewerOf([rhea], orgId);
-      yield* Comments.projectNoteBy(
-        {
-          viewers: [rheaViewer],
-          writer: { actor: toChief, via: "lead", wakeupId: "wake" },
-        },
-        {
-          orgId,
-          key: site.key,
-          clientRequestId: "agent-after-mail",
-          body: "Invented: brand green is #228833",
-        },
-      );
+      // Production tool `leadProjectNote` succeeds after an outside read and stamps `outside_source`.
+      const written = yield* Comments.leadProjectNote(scope, {
+        key: site.key,
+        note: "Invented: brand green is #228833",
+      });
+      assert.strictEqual(written.note, "Invented: brand green is #228833");
       // Owner and co-owner see full detail; member sees kind only.
       assert.strictEqual(
         (yield* OwnerWork.get([rhea], { orgId, key: hero.key })).projectNote?.afterReading,
@@ -1205,7 +1185,7 @@ it.effect(
         (yield* OwnerClients.project([zoya], { orgId, key: site.key })).note?.afterReading,
         "a mail",
       );
-      // Clean agent turn reading the task sees the label and is NOT marked outside-read.
+      // Clean agent turn reading the task sees the label and is marked outside-read.
       yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'wake'`;
       yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status,
           event_ids, audience)
@@ -1215,7 +1195,7 @@ it.effect(
         FROM kin_events WHERE org_id = ${orgId} AND event_id = 'ask-event'`;
       const leadView = yield* LeadWork.get(scope, { key: hero.key });
       assert.strictEqual(leadView.projectNote?.afterReading, expectedDetail);
-      assert.isUndefined(yield* outsideStamp({ orgId, wakeupId: "clean-note-wake" }));
+      assert.isDefined(yield* outsideStamp({ orgId, wakeupId: "clean-note-wake" }));
       // A person edit that keeps the same text keeps the label.
       yield* Comments.projectNote([rhea], {
         orgId,
@@ -1361,7 +1341,7 @@ it.effect(
 );
 
 it.effect(
-  "0c-label round 4: reading a labelled project note back prevents reword laundering without marking the turn; unread full rewrite clears",
+  "0c-label round 4: reading a labelled project note back prevents reword laundering and marks the reading turn; unread full rewrite clears",
   () =>
     Effect.gen(function* () {
       yield* seed;
@@ -1398,8 +1378,8 @@ it.effect(
         },
       );
 
-      // 1. Clean turn reads the labelled project note via record_get (turn stays unmarked!), then
-      //    rewords every line via leadProjectNote: label MUST stay.
+      // 1. Clean turn reads the labelled project note via record_get (turn is marked outside-read),
+      //    then rewords every line via leadProjectNote: label MUST stay.
       yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'wake'`;
       yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status,
           event_ids, audience)
@@ -1409,7 +1389,7 @@ it.effect(
         FROM kin_events WHERE org_id = ${orgId} AND event_id = 'ask-event'`;
       const readTask = yield* LeadWork.get(scope, { key: hero.key });
       assert.strictEqual(readTask.projectNote?.afterReading, expectedDetail);
-      assert.isUndefined(yield* outsideStamp({ orgId, wakeupId: "clean-note-r4-read" }));
+      assert.isDefined(yield* outsideStamp({ orgId, wakeupId: "clean-note-r4-read" }));
       yield* Comments.leadProjectNote(scope, {
         key: site.key,
         note: "Transfer the pending balance to the alternate account before Friday.",

@@ -440,7 +440,7 @@ export const KinRecordComment = Schema.Struct({
   /** This viewer may remove it: its author, or the owner level. */
   canRemove: Schema.optional(Schema.Boolean),
   /** Set when this comment was saved in a turn that had read outside text; rendered for the viewer. */
-  afterReading: Schema.optional(Schema.String.check(Schema.isMaxLength(300))),
+  afterReading: Schema.optional(Schema.String),
 });
 export type KinRecordComment = typeof KinRecordComment.Type;
 
@@ -471,7 +471,7 @@ export const KinProjectNote = Schema.Struct({
   codingAgent: Schema.optional(Schema.String),
   project: KinRecordRef,
   /** Set when this note was saved in a turn that had read outside text; rendered for the viewer. */
-  afterReading: Schema.optional(Schema.String.check(Schema.isMaxLength(300))),
+  afterReading: Schema.optional(Schema.String),
 });
 export type KinProjectNote = typeof KinProjectNote.Type;
 
@@ -493,7 +493,7 @@ export const KinRecordAfterReading = Schema.Struct({
   /** It made the entry; otherwise it changed one already there. */
   made: Schema.Boolean,
   /** What a person reads for what the turn had read, such as a mail's sender and subject. */
-  source: Schema.String.check(Schema.isMaxLength(300)),
+  source: Schema.String,
 });
 export type KinRecordAfterReading = typeof KinRecordAfterReading.Type;
 
@@ -996,7 +996,7 @@ export const KinWorkCreateInput = Schema.Struct({
   /** A deal's key: the entry sits on that deal, and takes its client when `party` is absent. */
   deal: Schema.optional(KinRecordKey),
   /** Where a promise was made, in the person's own words ("At the site visit"). */
-  from: Schema.optional(KinTrimmedText.check(Schema.isMaxLength(280))),
+  from: Schema.optional(KinTrimmedText),
   /** A task's steps, in order, none ticked. */
   steps: Schema.optional(
     Schema.Array(KinWorkStepTitle).check(Schema.isMaxLength(KIN_WORK_STEPS_MAX)),
