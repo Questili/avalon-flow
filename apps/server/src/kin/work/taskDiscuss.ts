@@ -16,6 +16,7 @@ import {
   type KinWorkDiscussResult,
   type KinWorkPrincipal,
 } from "@t3tools/contracts";
+import type * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -49,6 +50,9 @@ const taskChatIdFor = (orgId: KinOrgId, recordId: string) =>
 const taskMemberIdFor = (orgId: KinOrgId, chatId: KinChatId, personId: KinPersonId) =>
   KinMemberId.make(`tcm-${shortHash(`${orgId}:${chatId}:p:${personId}`, 24)}`);
 
+/** Open Tasks views learn of the new chat on their next change or reload; the log says which. */
+const rereadFailed = (orgId: KinOrgId, recordId: string) => (cause: Cause.Cause<unknown>) =>
+  Effect.logWarning("Kin couldn't tell Tasks a task's chat opened", { orgId, recordId, cause });
 const chatTitleOf = (row: Pick<RecordRow, "title" | "key">) =>
   row.title.trim().slice(0, 120) || row.key;
 
@@ -441,7 +445,9 @@ export const discuss = Effect.fn("KinTaskDiscuss.discuss")(function* (
 
   if (result.created) {
     yield* hub.publish({ type: "chat.created", orgId, chat: result.chat });
-    yield* records.announce(orgId, [row.recordId]).pipe(Effect.ignore);
+    yield* records
+      .announce(orgId, [row.recordId])
+      .pipe(Effect.catchCause(rereadFailed(orgId, row.recordId)));
   } else {
     for (const member of result.addedMembers) {
       yield* hub.publish({
@@ -571,7 +577,11 @@ export const planTaskChatForAgent = Effect.fn("KinTaskDiscuss.planForAgent")(fun
       yield* migrateTaskCommentsForRecord(orgId, row.recordId, target.chatId);
       chat = Option.getOrElse(yield* repo.getChat({ orgId, chatId: target.chatId }), () => target);
       yield* sql.afterCommit(hub.publish({ type: "chat.created", orgId, chat }));
-      yield* sql.afterCommit(records.announce(orgId, [row.recordId]).pipe(Effect.ignore));
+      yield* sql.afterCommit(
+        records
+          .announce(orgId, [row.recordId])
+          .pipe(Effect.catchCause(rereadFailed(orgId, row.recordId))),
+      );
     }
 
     // The agent joins so it can post, without becoming the chat's lead.
