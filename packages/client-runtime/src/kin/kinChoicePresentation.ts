@@ -101,6 +101,8 @@ export interface KinChoiceCardView {
   } | null;
   /** What a send card would send, in full: shown instead of `detail`. */
   readonly send: KinSendView | null;
+  /** Whom the card asks, when the host named them; null on legacy cards. */
+  readonly addressedTo: KinChoiceCardState["addressedTo"] | null;
   /** A teammate's draft sent up for approval: rendered as a doc is, instead of `detail`. */
   readonly draft: KinChoiceDraftView | null;
   /** Who it asks: only they see Dismiss, and the host decides. */
@@ -742,6 +744,7 @@ export function kinChoiceCardView(
     options,
     image: card.image === undefined ? null : card.image,
     send,
+    addressedTo: card.addressedTo ?? null,
     answer:
       card.answer === null
         ? null
@@ -805,6 +808,30 @@ export function kinChoiceClosedLine(
 }
 
 export type KinChoicePhase = "open" | "answered" | "expired" | "dismissed";
+
+/**
+ * When a send card belongs to one specific teammate and someone else (such as an owner reading
+ * a shared chat) is viewing it, returns that teammate's id so the client hides the tap buttons
+ * and shows one plain line saying whose tap it is.
+ */
+export function kinSendTapOwner(
+  choice: Pick<KinChoiceCardView, "send" | "addressedTo">,
+  viewerPersonId: KinPersonId | null,
+): KinPersonId | null {
+  if (
+    choice.send === null ||
+    choice.addressedTo?.kind !== "person" ||
+    viewerPersonId === null ||
+    choice.addressedTo.personId === viewerPersonId
+  )
+    return null;
+  return choice.addressedTo.personId;
+}
+
+export const KIN_SEND_TAP_OWNER_COPY = {
+  onlyPerson: (name: string) => msg`Only ${{ name }} can confirm this.`,
+  onlyMailboxOwner: msg("Only the person this was asked of can confirm this."),
+} as const;
 
 export function kinChoicePhase(view: KinChoiceCardView, nowMs: number): KinChoicePhase {
   if (view.answer !== null) return "answered";

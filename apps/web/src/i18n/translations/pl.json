@@ -25857,5 +25857,17 @@
   "8a7fde7c3ead39fc": "Przewodnik przeglądu gotowy",
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
-  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu"
+  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
+  "e53924ade13b56ba": ["Tylko ", ["name"], " może to potwierdzić."],
+  "b48519aabd817ae3": "Tylko osoba, do której skierowano prośbę, może to potwierdzić.",
+  "aadab1f6c517e860": "Uruchom ponownie",
+  "3590667b393218ce": "Uruchom to przypomnienie ponownie",
+  "bba3969e8f075977": "Avalon Flow nie przyjął tej odpowiedzi. Napisz zamiast tego do swojego agenta na czacie.",
+  "74754782915b7d1c": "Ta karta nie może już przyjąć tej odpowiedzi.",
+  "3c8b8a0ab4e7e7b0": "Uruchomiono ponownie.",
+  "adf9ae9de29db0b2": "Nie udało się usunąć tego przypomnienia.",
+  "181cb35495fb973f": ["Anulowane przez Ciebie, ", ["day"], ", ", ["time"], "."],
+  "443697d7fc827241": ["Anulowane przez: ", ["name"], ", ", ["day"], ", ", ["time"], "."],
+  "30d41926a851344e": ["Zatrzymane przez Ciebie, ", ["day"], ", ", ["time"], "."],
+  "8819eebda1bc04ff": ["Zatrzymane przez: ", ["name"], ", ", ["day"], ", ", ["time"], "."]
 }

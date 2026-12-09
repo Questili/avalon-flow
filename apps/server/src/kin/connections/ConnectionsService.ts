@@ -999,6 +999,8 @@ export type FreshAsk = {
   readonly bind: (widgetId: string) => Effect.Effect<void, SqlError.SqlError>;
   /** A company mailbox's card: opened as an ask and bound in one step, in place of `bind`. */
   readonly open?: Effect.Effect<void, KinChatError>;
+  /** A person's own mailbox's card: still theirs alone to confirm when drawn again. */
+  readonly addressedTo?: { readonly kind: "person"; readonly personId: KinPersonId };
 };
 export type AskOutcome = {
   /** `sending`: another dispatch already claimed it, and this one did nothing. */
@@ -6305,6 +6307,7 @@ const make = Effect.gen(function* () {
                   detail: card.detail,
                   options: sendOptions,
                   send,
+                  addressedTo: { kind: "person", personId: KinPersonId.make(row.personId) },
                 },
                 (widget) =>
                   sql`UPDATE kin_connection_asks SET widget_id = ${widget.widgetId}
@@ -7264,7 +7267,7 @@ const make = Effect.gen(function* () {
         ),
       // A company mailbox's mail comes back as an ask to the owners, as it was first drawn.
       ...(named?.personId != null
-        ? {}
+        ? { addressedTo: { kind: "person" as const, personId: KinPersonId.make(named.personId) } }
         : {
             open: openSendCard({
               orgId,

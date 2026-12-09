@@ -216,7 +216,7 @@
   "packages/client-runtime/src/kin/kinCurrency.ts": 2,
   "packages/client-runtime/src/kin/kinDates.ts": 4,
   "packages/client-runtime/src/kin/kinDeals.ts": 35,
-  "packages/client-runtime/src/kin/kinDeferralPresentation.ts": 37,
+  "packages/client-runtime/src/kin/kinDeferralPresentation.ts": 35,
   "packages/client-runtime/src/kin/kinDeveloper.ts": 22,
   "packages/client-runtime/src/kin/kinDevice.ts": 6,
   "packages/client-runtime/src/kin/kinDevices.ts": 11,

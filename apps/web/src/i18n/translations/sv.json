@@ -24034,5 +24034,17 @@
   "8a7fde7c3ead39fc": "Granskningsguiden är klar",
   "6d7f7e9d1c304fbf": "Granskningsguiden misslyckades",
   "3c0251c48f1b09b1": "Öppna guiden",
-  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide"
+  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide",
+  "e53924ade13b56ba": ["Endast ", ["name"], " kan bekräfta detta."],
+  "b48519aabd817ae3": "Endast personen som tillfrågades kan bekräfta detta.",
+  "aadab1f6c517e860": "Starta igen",
+  "3590667b393218ce": "Starta denna uppföljning igen",
+  "bba3969e8f075977": "Avalon Flow tog inte emot svaret. Skriv till din agent i chatten istället.",
+  "74754782915b7d1c": "Det här kortet kan inte ta emot det svaret längre.",
+  "3c8b8a0ab4e7e7b0": "Startad igen.",
+  "adf9ae9de29db0b2": "Det gick inte att ta bort den här uppföljningen.",
+  "181cb35495fb973f": ["Avbruten av dig, ", ["day"], ", ", ["time"], "."],
+  "443697d7fc827241": ["Avbruten av ", ["name"], ", ", ["day"], ", ", ["time"], "."],
+  "30d41926a851344e": ["Stoppad av dig, ", ["day"], ", ", ["time"], "."],
+  "8819eebda1bc04ff": ["Stoppad av ", ["name"], ", ", ["day"], ", ", ["time"], "."]
 }

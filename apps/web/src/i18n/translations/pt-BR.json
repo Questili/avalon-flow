@@ -24204,5 +24204,17 @@
   "8a7fde7c3ead39fc": "Guia de revisão pronto",
   "6d7f7e9d1c304fbf": "O guia de revisão falhou",
   "3c0251c48f1b09b1": "Abrir guia",
-  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão"
+  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão",
+  "e53924ade13b56ba": ["Somente ", ["name"], " pode confirmar isto."],
+  "b48519aabd817ae3": "Somente a pessoa consultada pode confirmar isto.",
+  "aadab1f6c517e860": "Iniciar novamente",
+  "3590667b393218ce": "Iniciar este acompanhamento novamente",
+  "bba3969e8f075977": "O Avalon Flow não aceitou essa resposta. Avise seu agente no chat.",
+  "74754782915b7d1c": "Este cartão não aceita mais essa resposta.",
+  "3c8b8a0ab4e7e7b0": "Iniciado novamente.",
+  "adf9ae9de29db0b2": "Não foi possível remover este acompanhamento.",
+  "181cb35495fb973f": ["Cancelado por você, ", ["day"], ", ", ["time"], "."],
+  "443697d7fc827241": ["Cancelado por ", ["name"], ", ", ["day"], ", ", ["time"], "."],
+  "30d41926a851344e": ["Interrompido por você, ", ["day"], ", ", ["time"], "."],
+  "8819eebda1bc04ff": ["Interrompido por ", ["name"], ", ", ["day"], ", ", ["time"], "."]
 }

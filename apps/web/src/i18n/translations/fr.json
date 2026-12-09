@@ -24302,5 +24302,17 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
+  "e53924ade13b56ba": ["Seul(e) ", ["name"], " peut confirmer cela."],
+  "b48519aabd817ae3": "Seule la personne sollicitée peut confirmer cela.",
+  "aadab1f6c517e860": "Redémarrer",
+  "3590667b393218ce": "Redémarrer ce suivi",
+  "bba3969e8f075977": "Avalon Flow n’a pas pris cette réponse. Dites-le plutôt à votre agent dans la discussion.",
+  "74754782915b7d1c": "Cette carte n’accepte plus cette réponse.",
+  "3c8b8a0ab4e7e7b0": "Redémarré.",
+  "adf9ae9de29db0b2": "Impossible de retirer ce suivi.",
+  "181cb35495fb973f": ["Annulé par vous, ", ["day"], ", ", ["time"], "."],
+  "443697d7fc827241": ["Annulé par ", ["name"], ", ", ["day"], ", ", ["time"], "."],
+  "30d41926a851344e": ["Arrêté par vous, ", ["day"], ", ", ["time"], "."],
+  "8819eebda1bc04ff": ["Arrêté par ", ["name"], ", ", ["day"], ", ", ["time"], "."]
 }

@@ -4,7 +4,6 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { effectiveAudience } from "../lead/Audience.ts";
-import { OUTSIDE_REFUSAL, outsideRead } from "../lead/OutsideContent.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
 import { KIN_OWNER_LEVEL, seenBy, viewerOfPeople } from "../work/teamView.ts";
 import { isWatchedRepo } from "./githubWatchStore.ts";
@@ -46,7 +45,6 @@ const sharedRepoRefusal = new KinChatError({
   message:
     "Only a pull request on a watched repo everyone here can see can be linked. Nothing changed.",
 });
-const outsideRefusal = new KinChatError({ reason: "not_allowed", message: OUTSIDE_REFUSAL });
 const entryNotFound = new KinChatError({
   reason: "not_found",
   message: "Avalon Flow record not found.",
@@ -70,7 +68,6 @@ export const linkGithubItem = Effect.fn("KinGitHubLink.link")(function* (
   const sql = yield* SqlClient.SqlClient;
   const shared = (yield* effectiveAudience(lead)) === "shared";
   if (shared) {
-    if (yield* outsideRead(lead)) return yield* outsideRefusal;
     if (issue || !(yield* isWatchedRepo(lead.orgId, repo))) return yield* sharedRepoRefusal;
     if (!(yield* maySeeInChat(lead, repo))) return yield* sharedRepoRefusal;
   }
@@ -79,7 +76,6 @@ export const linkGithubItem = Effect.fn("KinGitHubLink.link")(function* (
       if (!(yield* toolAdmitted(lead, "kin_github_link", input))) return yield* sharedRepoRefusal;
       const view = yield* viewOf(lead);
       if (view !== undefined) {
-        if (yield* outsideRead(lead)) return yield* outsideRefusal;
         yield* sourceOf(lead, input.sourceEventId);
         if (!shared || !(yield* isWatchedRepo(lead.orgId, repo))) return yield* sharedRepoRefusal;
       }

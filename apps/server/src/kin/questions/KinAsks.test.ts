@@ -4437,3 +4437,80 @@ it.effect(
       assert.strictEqual(decode(closed.widget.state).outcome?.title, "Nothing was done");
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "owner level can read a teammate's email-approval card in a shared chat, cannot tap it, and other teammates still see only a withheld notice",
+  () =>
+    Effect.gen(function* () {
+      const { open, asks, chat, sql } = yield* seed();
+      const opened = yield* open({
+        to: zoya.personId,
+        question: "Send reply to client@invented.example?",
+        options: [{ label: "Confirm" }, { label: "Cancel" }],
+        clientId: "teammate-mail-owner-read",
+      });
+      const { widget } = yield* asks.read(opened.askId, [zoya]);
+      const sendCard = {
+        service: "Gmail",
+        action: "email",
+        from: "zoya@invented.example",
+        to: ["client@invented.example"],
+        cc: [],
+        subject: "Shipment ETA for Friday",
+        body: "Hello, your shipment arrives Friday afternoon.",
+        attachments: [],
+        outcome: null,
+      };
+      yield* sql`UPDATE kin_widgets
+        SET state_json = json_set(state_json, '$.send', json(${JSON.stringify(sendCard)}))
+        WHERE org_id = ${orgId} AND widget_id = ${widget.widgetId}`;
+
+      // Owner (Rhea) and co-owner (Meera) in the shared chat CAN read the card (what will be sent, to whom).
+      for (const ownerViewer of [rhea, meera]) {
+        const view = yield* chat.history([ownerViewer], {
+          chatId: groupId,
+          beforeSeq: 100,
+          limit: 20,
+        });
+        const shown = view.widgets.find((w) => w.widgetId === widget.widgetId);
+        assert.isDefined(shown, `${ownerViewer.personId} should read teammate's mail card`);
+        const state = decode(shown!.state);
+        assert.deepStrictEqual(state.send?.to, ["client@invented.example"]);
+        assert.strictEqual(state.send?.subject, "Shipment ETA for Friday");
+        assert.deepStrictEqual(state.addressedTo, { kind: "person", personId: zoya.personId });
+        // The tap stays with Zoya: owner level cannot tap it.
+        const tapRefused = yield* Effect.flip(
+          chat.act([ownerViewer], {
+            ...tap(shown!),
+            clientActionId: `owner-tap-${ownerViewer.personId}`,
+          }),
+        );
+        assert.include(tapRefused, { reason: "not_allowed" });
+      }
+
+      // Another teammate (Arjun) still sees only a figure-free withheld notice, never the email details.
+      const arjunView = yield* chat.history([arjun], {
+        chatId: groupId,
+        beforeSeq: 100,
+        limit: 20,
+      });
+      assert.isFalse(arjunView.widgets.some((w) => w.widgetId === widget.widgetId));
+      const arjunNotice = arjunView.messages.find((m) =>
+        m.body.includes("asked Zoya to approve an email."),
+      );
+      assert.isDefined(arjunNotice);
+      assert.notInclude(JSON.stringify(arjunView), "Shipment ETA for Friday");
+
+      // Zoya (whose mail it is) can read and tap it.
+      const zoyaView = yield* chat.history([zoya], {
+        chatId: groupId,
+        beforeSeq: 100,
+        limit: 20,
+      });
+      const zoyaCard = zoyaView.widgets.find((w) => w.widgetId === widget.widgetId);
+      assert.isDefined(zoyaCard);
+      yield* chat.act([zoya], { ...tap(zoyaCard!), clientActionId: "zoya-confirms-own-mail" });
+      const after = yield* asks.read(opened.askId, [zoya]);
+      assert.isNotNull(after.widget.closedAt);
+    }).pipe(Effect.provide(layer)),
+);

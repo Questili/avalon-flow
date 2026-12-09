@@ -24192,5 +24192,17 @@
   "8a7fde7c3ead39fc": "Guía de revisión lista",
   "6d7f7e9d1c304fbf": "Falló la guía de revisión",
   "3c0251c48f1b09b1": "Abrir guía",
-  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión"
+  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión",
+  "e53924ade13b56ba": ["Solo ", ["name"], " puede confirmar esto."],
+  "b48519aabd817ae3": "Solo la persona a la que se le preguntó puede confirmar esto.",
+  "aadab1f6c517e860": "Volver a iniciar",
+  "3590667b393218ce": "Volver a iniciar este seguimiento",
+  "bba3969e8f075977": "Avalon Flow no aceptó esa respuesta. Díselo a tu agente en el chat.",
+  "74754782915b7d1c": "Esta tarjeta ya no acepta esa respuesta.",
+  "3c8b8a0ab4e7e7b0": "Iniciado de nuevo.",
+  "adf9ae9de29db0b2": "No se pudo quitar este seguimiento.",
+  "181cb35495fb973f": ["Cancelado por ti, ", ["day"], ", ", ["time"], "."],
+  "443697d7fc827241": ["Cancelado por ", ["name"], ", ", ["day"], ", ", ["time"], "."],
+  "30d41926a851344e": ["Detenido por ti, ", ["day"], ", ", ["time"], "."],
+  "8819eebda1bc04ff": ["Detenido por ", ["name"], ", ", ["day"], ", ", ["time"], "."]
 }

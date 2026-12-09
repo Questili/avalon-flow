@@ -43,7 +43,6 @@ import { directKey } from "../lead/LeadAccess.ts";
 import { docHeadStart } from "../pulse/draftWake.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import {
-  markLabelledRead,
   markOutside,
   outsideStamp,
   rememberTextLinks,
@@ -940,12 +939,22 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof ReadInput
           AND version = ${version.version} ORDER BY version`
     : undefined;
   const picture = pages === undefined ? undefined : (pages[0] ?? { page: null, prompt: null });
+  // Mail is outside text this turn read; company text is decided by `findStoredWebAddress` alone.
   if (mail)
     yield* rememberTextLinks(lead, [
       ...(whole ? [version.body] : []),
       ...(asked?.map((part) => part.text) ?? []),
     ]);
-  if (docVersion.afterReading !== undefined) yield* markLabelledRead(lead, "doc", row.recordId);
+  if (version.outsideSource !== null) {
+    yield* renderLabelledForAgent({
+      turn: lead,
+      kind: "doc",
+      id: row.recordId,
+      stamp: version.outsideSource,
+      detailed: sourceViewer.detailed,
+      reader: sourceViewer.reader,
+    });
+  }
   return {
     key: row.key,
     title: row.title,
@@ -1159,11 +1168,14 @@ const runSearch = Effect.fnUntraced(function* (lead: Lead, input: typeof SearchI
           WHERE w.org_id = v.org_id AND w.record_id = v.record_id)`;
     if (latestDocs.some((one) => one.isMailFile === 1)) {
       yield* mailAttachmentShown(lead);
-      yield* rememberTextLinks(
-        lead,
-        hits.flatMap((hit) => [hit.title, hit.snippet]),
-      );
     }
+    const mailDocIds = new Set(
+      latestDocs.filter((one) => one.isMailFile === 1).map((one) => one.recordId),
+    );
+    yield* rememberTextLinks(
+      lead,
+      hits.flatMap((hit) => (mailDocIds.has(hit.recordId) ? [hit.title, hit.snippet] : [])),
+    );
     for (const one of latestDocs) {
       if (one.outsideSource !== null)
         docOutside.set(
@@ -1209,29 +1221,38 @@ const runHistory = Effect.fnUntraced(function* (lead: Lead, input: typeof Histor
   });
   const name = yield* namer(lead);
   const sourceViewer = yield* sourceViewerForTurn(lead, team === undefined);
-  const versions = rows
-    .filter((one) => seen(one.version))
-    .map((one) => {
-      const version = Docs.toVersionFor(one, sourceViewer);
-      const sections = version.operations.flatMap((op) =>
-        op.section === undefined ? [] : [op.section],
-      );
-      return {
-        version: version.version,
-        at: version.at,
-        by:
-          version.provenance.by._tag === "system"
-            ? "Avalon Flow"
-            : (name(version.provenance.by) ?? "someone"),
-        kind: version.kind,
-        summary: version.summary,
-        ...(version.restoredFrom === null ? {} : { restoredFrom: version.restoredFrom }),
-        ...(sections.length === 0 ? {} : { sections: [...new Set(sections)] }),
-        ...(version.afterReading === undefined ? {} : { afterReading: version.afterReading }),
-      };
-    });
-  if (versions.some((version) => version.afterReading !== undefined))
-    yield* markLabelledRead(lead, "doc", row.recordId);
+  const shownRows = rows.filter((one) => seen(one.version));
+  const versions = shownRows.map((one) => {
+    const version = Docs.toVersionFor(one, sourceViewer);
+    const sections = version.operations.flatMap((op) =>
+      op.section === undefined ? [] : [op.section],
+    );
+    return {
+      version: version.version,
+      at: version.at,
+      by:
+        version.provenance.by._tag === "system"
+          ? "Avalon Flow"
+          : (name(version.provenance.by) ?? "someone"),
+      kind: version.kind,
+      summary: version.summary,
+      ...(version.restoredFrom === null ? {} : { restoredFrom: version.restoredFrom }),
+      ...(sections.length === 0 ? {} : { sections: [...new Set(sections)] }),
+      ...(version.afterReading === undefined ? {} : { afterReading: version.afterReading }),
+    };
+  });
+  for (const one of shownRows) {
+    if (one.outsideSource !== null) {
+      yield* renderLabelledForAgent({
+        turn: lead,
+        kind: "doc",
+        id: row.recordId,
+        stamp: one.outsideSource,
+        detailed: sourceViewer.detailed,
+        reader: sourceViewer.reader,
+      });
+    }
+  }
   return {
     key: row.key,
     latestVersion: latest.version,
