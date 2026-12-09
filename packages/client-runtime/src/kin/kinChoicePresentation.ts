@@ -559,7 +559,7 @@ function kinSendView(
 }
 
 /** Who asked for a held call and why it waits, in the reader's language. */
-export function kinSendAskedBy(
+function kinSendAskedBy(
   askedBy: NonNullable<KinSendCard["askedBy"]>,
   resolve: M = mFallback,
 ): string {

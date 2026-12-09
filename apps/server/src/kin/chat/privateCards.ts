@@ -162,7 +162,7 @@ export const canPersonReadCard = Effect.fn("KinPrivateCards.canPersonRead")(func
  * What a send card asks of the owners, for the asking chat's line: an email, a calendar change,
  * or for a call what its teammate's hold says it may do (a payment, a delete, an access change).
  */
-export const sendAsked = (send: KinSendCard): KinAskRefAsked["what"] => {
+const sendAsked = (send: KinSendCard): KinAskRefAsked["what"] => {
   if (send.action === "email" || send.action === "reply") return "email";
   if (send.action === "event" || send.calendarDelete === true) return "calendar";
   switch (send.askedBy?.why) {

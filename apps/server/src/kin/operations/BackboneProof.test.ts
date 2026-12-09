@@ -35,7 +35,6 @@ import * as Redacted from "effect/Redacted";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
@@ -2239,13 +2238,17 @@ const teammateHarness = Effect.fnUntraced(function* (
     const updates = yield* Stream.toQueue(yield* hub.subscribeAll, { capacity: "unbounded" });
     yield* tapCard(ownerId, widgetId, confirm);
     if (!confirm) return;
-    for (;;) {
-      const event = yield* Queue.take(updates);
-      if (event.type !== "widget.updated" || event.widget.widgetId !== widgetId) continue;
-      const outcome = (event.widget.state as { send?: { outcome?: { state: string } | null } }).send
-        ?.outcome?.state;
-      if (outcome === "sent" || outcome === "failed") return outcome;
-    }
+    const outcome = yield* Stream.fromQueue(updates).pipe(
+      Stream.map((event) =>
+        event.type === "widget.updated" && event.widget.widgetId === widgetId
+          ? (event.widget.state as { send?: { outcome?: { state: string } | null } }).send?.outcome
+              ?.state
+          : undefined,
+      ),
+      Stream.filter((state) => state === "sent" || state === "failed"),
+      Stream.runHead,
+    );
+    return Option.getOrThrow(outcome);
   });
   /** What the agent in Zoya's chat is woken with about a card, and the stamp it carries. */
   const toldInMateChat = Effect.fnUntraced(function* (widgetId: string) {
