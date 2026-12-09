@@ -515,3 +515,171 @@ describe("one rule for deal values", () => {
       }).pipe(Effect.provide(layer)),
   );
 });
+
+describe("no ceilings and full paging", () => {
+  it.effect(
+    "saves and loads a space with 9 pages, 30 blocks in one container, 10 filters, 6 actions and a body over 32 KB",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const thirtyBlocks = Array.from({ length: 30 }, (_, index) => ({
+          id: `row-${index}`,
+          type: "list",
+          title: `Invented Block ${index} — ${"summary ".repeat(80).trim()}`,
+          layout: "rows",
+          source: {
+            list: "clients",
+            where: Array.from({ length: 10 }, (_, w) => ({
+              field: "source",
+              op: "not",
+              value: `skip-${w}-${"v".repeat(30)}`,
+            })),
+          },
+          columns: ["title", "source"],
+        }));
+        const saved = yield* shape("rhea", {
+          ops: [
+            ...Array.from({ length: 6 }, (_, index) => ({
+              op: "page.add" as const,
+              page: { id: `extra-${index}`, title: `Extra ${index}` },
+            })),
+            {
+              op: "add" as const,
+              into: "home",
+              part: { id: "big-box", type: "container", blocks: thirtyBlocks },
+            },
+            {
+              op: "add" as const,
+              into: "home",
+              part: {
+                id: "six-actions",
+                type: "actions",
+                items: Array.from({ length: 6 }, (_, index) => ({
+                  id: `act-${index}`,
+                  label: `Add prospect ${index}`,
+                  op: "record.add",
+                  list: "clients",
+                  ask: ["title"],
+                  set: { kind: "prospect" },
+                })),
+              },
+            },
+          ],
+        });
+        assert.isTrue(saved.ok);
+        const loaded = yield* KinSpaces.view(who("rhea"), { orgId, space: "prospects" });
+        assert.strictEqual(loaded.from, "mine");
+        assert.strictEqual(loaded.body.pages.length, 9);
+        assert.isAbove(new TextEncoder().encode(JSON.stringify(loaded.body)).length, 32_768);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("saves, loads and outlines a deeply nested container without stack overflow", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      let deep: Record<string, unknown> = { id: "leaf", type: "container", blocks: [] };
+      for (let depth = 1; depth <= 250; depth += 1) {
+        deep = { id: `level-${depth}`, type: "container", blocks: [deep] };
+      }
+      const saved = yield* shape("rhea", {
+        ops: [{ op: "add", into: "home", part: deep }],
+      });
+      assert.isTrue(saved.ok);
+      const loaded = yield* KinSpaces.view(who("rhea"), { orgId, space: "prospects" });
+      assert.strictEqual(loaded.from, "mine");
+      const outline = kinSpaceOutline(loaded, Date.parse(at));
+      assert.isTrue(outline.parts.some((part) => part.id === "leaf"));
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "pages over 600+ seeded clients without a silent stop, and computes list and figure totals over all of them",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const baseTime = Date.parse(at);
+        const bulk = Array.from({ length: 620 }, (_, index) => {
+          const n = index + 1;
+          return {
+            org_id: orgId,
+            record_id: `rec-bulk-${n}`,
+            register_id: "clients",
+            key: `CL-B${n}`,
+            title: `Invented Prospect ${n}`,
+            state: "open",
+            owner_kind: "person",
+            owner_id: "rhea",
+            side: "ours",
+            category: "prospect",
+            sensitive: 0,
+            confirmed: 1,
+            notes: "",
+            fields_json: "{}",
+            rev: 1,
+            created_by_kind: "person",
+            created_by_id: "rhea",
+            origin_key: `bulk-origin-${n}`,
+            created_at: baseTime + n,
+            updated_at: baseTime + n,
+          };
+        });
+        const [firstBulk, ...restBulk] = bulk;
+        yield* sql`INSERT INTO kin_records ${sql.insert([firstBulk!, ...restBulk])}`;
+        // 2 seeded prospects + 620 inserted = 622 prospects total.
+        const view = yield* KinSpaces.view(who("rhea"), { orgId, space: "prospects" });
+        const clientsList = view.lists.find((one) => one.list === "clients")!;
+        assert.strictEqual(clientsList.rows.length, 50);
+        assert.strictEqual(clientsList.total, 622);
+        assert.strictEqual(clientsList.more, 572);
+        assert.isNotNull(clientsList.nextCursor);
+
+        const listSummary = view.summaries?.find((one) => one.id === "prospects");
+        const figureSummary = view.summaries?.find((one) => one.id === "prospect-count");
+        assert.strictEqual(listSummary?.count, 622);
+        assert.strictEqual(figureSummary?.count, 622);
+        assert.deepStrictEqual(figureSummary?.sums, [{ amount: 622, currency: null }]);
+
+        const outline = kinSpaceOutline(view, baseTime);
+        assert.strictEqual(outline.parts.find((one) => one.id === "prospects")?.count, 622);
+        assert.strictEqual(outline.parts.find((one) => one.id === "prospect-count")?.value, "622");
+
+        // Page through all matching rows via KinSpaces.rows until nextCursor is null.
+        const seen = new Set<string>();
+        let cursor: string | undefined;
+        let hasMore = true;
+        let pages = 0;
+        while (hasMore) {
+          const page = yield* KinSpaces.rows(who("rhea"), {
+            orgId,
+            space: "prospects",
+            part: "prospects",
+            limit: 100,
+            ...(cursor === undefined ? {} : { cursor }),
+          });
+          assert.strictEqual(page.total, 622);
+          for (const row of page.rows) seen.add(row.key);
+          pages += 1;
+          cursor = page.nextCursor ?? undefined;
+          hasMore = page.nextCursor !== null;
+        }
+        assert.strictEqual(seen.size, 622);
+        assert.strictEqual(pages, 7);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("stores a 500-character change note whole without truncation", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const longNote = "Invented detailed rationale: " + "w".repeat(480);
+      assert.isAbove(longNote.length, 500);
+      const saved = yield* shape("rhea", {
+        ops: [{ op: "name", name: "Prospects Hub" }],
+        why: longNote,
+      });
+      assert.isTrue(saved.ok);
+      const view = yield* KinSpaces.view(who("rhea"), { orgId, space: "prospects" });
+      assert.strictEqual(view.history[0]?.why, longNote);
+    }).pipe(Effect.provide(layer)),
+  );
+});

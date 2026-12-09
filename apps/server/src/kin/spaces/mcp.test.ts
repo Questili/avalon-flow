@@ -34,6 +34,7 @@ import * as Clients from "../work/ownerClients.ts";
 import * as RecordReads from "../work/recordReads.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 import * as SpaceTools from "./mcp.ts";
+import * as KinSpaces from "./KinSpaces.ts";
 
 // Invented company, people, prospects and deals only.
 const orgId = KinOrgId.make("org");
@@ -172,7 +173,7 @@ const refused = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   );
 
 it.effect(
-  "the space tools act only for the one person in their own direct chat, never in a chat others read",
+  "the space tools work in a group chat for the one person who asked, changing only their own page",
   () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -182,29 +183,90 @@ it.effect(
       assert.strictEqual(mine.rev, 0);
       assert.isTrue(yield* sharedToolAllowed(turn, "space_read", {}));
 
-      // Dev joins her chat and the turn is read by two: nothing of hers reaches it, and nothing
-      // of hers changes from it.
+      // Turn the chat into a group with Rhea, Zoya and Dev; Zoya asks to change her page.
       yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
-        VALUES ('own-chat-dev', ${orgId}, 'own-chat', 'person', ${dev}, 'member', ${at})`;
+        VALUES ('own-chat-zoya', ${orgId}, 'own-chat', 'person', ${zoya}, 'member', ${at}),
+          ('own-chat-dev', ${orgId}, 'own-chat', 'person', ${dev}, 'member', ${at})`;
       yield* sql`UPDATE kin_chats SET kind = 'team_group', direct_key = NULL WHERE chat_id = 'own-chat'`;
+      yield* sql`UPDATE kin_messages SET author_person_id = ${zoya}, author_role = 'member'
+        WHERE message_id = 'ask'`;
+      yield* sql`UPDATE kin_events SET json = json_set(json, '$.provenance.personId', ${zoya})
+        WHERE event_id = 'ask-event'`;
+      yield* recordAudience(turn, yield* turnAudience(turn));
+
+      for (const tool of ["space_read", "space_shape", "space_catalogue"])
+        assert.isTrue(yield* sharedToolAllowed(turn, tool, { space }), tool);
+
+      const shaped = yield* SpaceTools.shape(scope, {
+        space,
+        ops: [{ op: "set", part: "pipeline", props: { layout: "table", groupBy: "owner" } }],
+        why: "Zoya asked in group chat",
+      });
+      assert.isTrue(shaped.ok);
+
+      // Only Zoya's page changed; Rhea's and Dev's stay at rev 0 (starter).
+      const zoyaView = yield* KinSpaces.view([{ _tag: "person", orgId, personId: zoya }], {
+        orgId,
+        space,
+      });
+      const rheaView = yield* KinSpaces.view([owner], { orgId, space });
+      const devView = yield* KinSpaces.view([{ _tag: "person", orgId, personId: dev }], {
+        orgId,
+        space,
+      });
+      assert.strictEqual(zoyaView.rev, 1);
+      assert.strictEqual(zoyaView.from, "mine");
+      assert.strictEqual(rheaView.rev, 0);
+      assert.strictEqual(rheaView.from, "starter");
+      assert.strictEqual(devView.rev, 0);
+      assert.strictEqual(devView.from, "starter");
+
+      // When two people asked in the same turn, the asker is ambiguous and the tool refuses.
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
+          author_member_id, author_role, kind, body, mentions_json, status, created_at)
+        VALUES ('ask-2', ${orgId}, 'own-chat', 2, 'human', ${rhea}, 'own-chat-person', 'owner',
+          'text', 'Change mine too.', '[]', 'posted', ${at})`;
+      const secondEvent = {
+        _tag: "chat.message",
+        orgId,
+        agentId: lead,
+        eventId: "ask-event-2",
+        receivedAt: at,
+        dedupeKey: null,
+        provenance: { _tag: "human", personId: rhea, memberId: "own-chat-person" },
+        chatId: "own-chat",
+        messageId: "ask-2",
+      };
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+          queued_at, state, wakeup_id)
+        VALUES ('ask-event-2', ${orgId}, ${lead}, 'chat.message', 'P0', ${JSON.stringify(secondEvent)}, 1, 1,
+          'claimed', 'wake')`;
       yield* recordAudience(turn, yield* turnAudience(turn));
       for (const tool of ["space_read", "space_shape", "space_catalogue"])
         assert.isFalse(yield* sharedToolAllowed(turn, tool, { space }), tool);
       assert.strictEqual(
-        yield* refused(SpaceTools.read(scope, { space, behind: "open-value" })),
-        "not_allowed",
-      );
-      assert.strictEqual(yield* refused(SpaceTools.catalogue(scope, {})), "not_allowed");
-      assert.strictEqual(
         yield* refused(
-          SpaceTools.shape(scope, { space, ops: [{ op: "name", name: "Not hers to rename" }] }),
+          SpaceTools.shape(scope, { space, ops: [{ op: "name", name: "Ambiguous" }] }),
         ),
         "not_allowed",
       );
-      const [{ shapes } = { shapes: -1 }] = yield* sql<{ shapes: number }>`SELECT COUNT(*) AS shapes
-        FROM kin_space_shapes`;
-      assert.strictEqual(shapes, 0);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("stores a 500-character agent change note whole without slicing at 200", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const longWhy = "Invented agent rationale: " + "a".repeat(480);
+    assert.isAbove(longWhy.length, 500);
+    const out = yield* SpaceTools.shape(scope, {
+      space,
+      ops: [{ op: "name", name: "Prospects Wide" }],
+      why: longWhy,
+    });
+    assert.isTrue(out.ok);
+    const readBack = yield* SpaceTools.read(scope, { space });
+    assert.strictEqual(readBack.history[0]?.why, longWhy);
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect("a removed person's own turn reads and changes nothing of the space", () =>

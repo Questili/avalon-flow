@@ -72,11 +72,14 @@ export function kinSpaceOutline(view: KinSpaceView, now: number): KinSpaceOutlin
   ];
   const parts: Array<KinSpaceOutlinePart> = [];
   const warnings: Array<string> = [];
-  for (const one of view.lists)
-    if (one.more > 0)
-      warnings.push(
-        `${one.list}: only the first ${one.rows.length} are read here; ${one.more} more are left out.`,
-      );
+  const summaryById = new Map((view.summaries ?? []).map((one) => [one.id, one] as const));
+  if (view.summaries === undefined) {
+    for (const one of view.lists)
+      if (one.more > 0)
+        warnings.push(
+          `${one.list}: only the first ${one.rows.length} are read here; ${one.more} more are left out.`,
+        );
+  }
 
   const valueText = (field: KinSpaceField | undefined, value: KinSpaceValue | undefined) => {
     if (value === null || value === undefined || value === "") return null;
@@ -94,7 +97,11 @@ export function kinSpaceOutline(view: KinSpaceView, now: number): KinSpaceOutlin
     lines.push(
       `Page ${page.id}${page.title === undefined ? "" : ` "${page.title}"`}${index === 0 ? " (opens first)" : ""}${page.param === undefined ? "" : " · one record, opened from a list"}`,
     );
-    const draw = (block: KinSpaceBlock, depth: number) => {
+    const stack: Array<{ readonly block: KinSpaceBlock; readonly depth: number }> = [];
+    for (let i = page.blocks.length - 1; i >= 0; i -= 1)
+      stack.push({ block: page.blocks[i]!, depth: 0 });
+    while (stack.length > 0) {
+      const { block, depth } = stack.pop()!;
       const pad = "  ".repeat(depth);
       const named = `${pad}[${block.id}] ${block.type}${block.title === undefined ? "" : ` "${block.title}"`}`;
       const own: Array<string> = [];
@@ -105,7 +112,7 @@ export function kinSpaceOutline(view: KinSpaceView, now: number): KinSpaceOutlin
       if (block.hidden === true) {
         lines.push(`${named} · hidden`);
         parts.push({ id: block.id, kind: block.type, page: page.id, hidden: true, warnings: [] });
-        return;
+        continue;
       }
       const drawnLater =
         block.type === "list" && block.layout === "calendar" ? "calendar" : block.type;
@@ -125,13 +132,17 @@ export function kinSpaceOutline(view: KinSpaceView, now: number): KinSpaceOutlin
               .map((name) => valueText(fieldOf(name), row.values[name]))
               .filter((text): text is string => text !== null)
               .join(" · ") || row.key;
-      const titles = (rows: ReadonlyArray<KinSpaceRow>, shows: ReadonlyArray<string>) =>
+      const titles = (
+        rows: ReadonlyArray<KinSpaceRow>,
+        shows: ReadonlyArray<string>,
+        totalCount = rows.length,
+      ) =>
         rows.length === 0
           ? ""
           : `${rows
               .slice(0, TITLES)
               .map((row) => titleOf(row, shows))
-              .join("; ")}${rows.length > TITLES ? ` (+${rows.length - TITLES})` : ""}`;
+              .join("; ")}${totalCount > TITLES ? ` (+${totalCount - TITLES})` : ""}`;
       const missing = (rows: ReadonlyArray<KinSpaceRow>, name: string, then: string) => {
         const without = rows.filter((row) => kinSpaceValueKey(row.values[name]) === null).length;
         const note = fieldOf(name)?.note;
@@ -154,8 +165,9 @@ export function kinSpaceOutline(view: KinSpaceView, now: number): KinSpaceOutlin
             `${named} · ${block.direction === "row" ? "side by side" : "stacked"}, ${block.blocks.length} parts${block.column === "side" ? " · side column" : ""}`,
           );
           parts.push({ id: block.id, kind: "container", page: page.id, warnings: own });
-          for (const child of block.blocks) draw(child, depth + 1);
-          return;
+          for (let i = block.blocks.length - 1; i >= 0; i -= 1)
+            stack.push({ block: block.blocks[i]!, depth: depth + 1 });
+          continue;
         }
         case "list": {
           const shows = block.columns.map(label);
@@ -171,29 +183,51 @@ export function kinSpaceOutline(view: KinSpaceView, now: number): KinSpaceOutlin
               shows,
               warnings: own,
             });
-            return;
+            continue;
           }
           const rows = kinSpaceSourceRows(block.source, list.fields, list.rows, context);
+          const summary = summaryById.get(block.id);
+          const count = summary?.count ?? rows.length;
           const total =
             block.total === undefined
               ? undefined
-              : sumText(kinSpaceAggregate({ op: "sum", field: block.total }, rows));
+              : sumText(
+                  summary?.sums ?? kinSpaceAggregate({ op: "sum", field: block.total }, rows),
+                );
           const sort =
             block.source.sort === undefined
               ? ""
               : ` · sorted ${label(block.source.sort.field)} ${block.source.sort.dir === "desc" ? "↓" : "↑"}`;
           const group = block.groupBy;
           lines.push(
-            `${named} · ${block.layout}${group === undefined ? "" : ` by ${label(group)}`} of ${block.source.list} · ${rows.length} this person can see${sort}${total === undefined ? "" : ` · total ${total}`} · shows ${shows.join(", ")}`,
+            `${named} · ${block.layout}${group === undefined ? "" : ` by ${label(group)}`} of ${block.source.list} · ${count} this person can see${sort}${total === undefined ? "" : ` · total ${total}`} · shows ${shows.join(", ")}`,
           );
-          const groups = group === undefined ? undefined : grouped(rows, block.source, group);
+          const groups =
+            group === undefined
+              ? undefined
+              : summary?.groups !== undefined
+                ? summary.groups.map((one) => {
+                    const labelValue =
+                      one.value === null
+                        ? "None"
+                        : (valueText(fieldOf(group), one.value) ?? one.value);
+                    const sample = rows.filter(
+                      (row) => kinSpaceValueKey(row.values[group]) === one.value,
+                    );
+                    return { value: labelValue, count: one.count, rows: sample };
+                  })
+                : grouped(rows, block.source, group).map((one) => ({
+                    value: one.value,
+                    count: one.rows.length,
+                    rows: one.rows,
+                  }));
           if (groups === undefined) {
-            const listed = titles(rows, block.columns);
+            const listed = titles(rows, block.columns, count);
             if (listed !== "") lines.push(`${pad}    ${listed}`);
           } else
             for (const one of groups)
               lines.push(
-                `${pad}    ${one.value} ${one.rows.length}${one.rows.length === 0 ? "" : `: ${titles(one.rows, block.columns.slice(0, 1))}`}`,
+                `${pad}    ${one.value} ${one.count}${one.rows.length === 0 ? "" : `: ${titles(one.rows, block.columns.slice(0, 1), one.count)}`}`,
               );
           if (block.total !== undefined)
             missing(rows, block.total, "they add nothing to the total");
@@ -204,15 +238,15 @@ export function kinSpaceOutline(view: KinSpaceView, now: number): KinSpaceOutlin
             kind: "list",
             page: page.id,
             layout: block.layout,
-            count: rows.length,
+            count,
             ...(groups === undefined
               ? {}
-              : { groups: groups.map((one) => ({ value: one.value, count: one.rows.length })) }),
+              : { groups: groups.map((one) => ({ value: one.value, count: one.count })) }),
             shows,
             ...(total === undefined ? {} : { value: total }),
             warnings: own,
           });
-          return;
+          continue;
         }
         case "figure":
         case "chart": {
@@ -220,23 +254,34 @@ export function kinSpaceOutline(view: KinSpaceView, now: number): KinSpaceOutlin
           if (list === undefined) {
             lines.push(`${named} · ${what} of ${block.source.list}`);
             parts.push({ id: block.id, kind: block.type, page: page.id, warnings: own });
-            return;
+            continue;
           }
           const rows = kinSpaceSourceRows(block.source, list.fields, list.rows, context);
-          const currency = kinSpaceCurrencyOf(block.agg, list.rows);
-          const value = sumText(kinSpaceAggregate(block.agg, rows, currency));
+          const summary = summaryById.get(block.id);
+          const count = summary?.count ?? rows.length;
+          const currency = summary?.currency ?? kinSpaceCurrencyOf(block.agg, list.rows);
+          const value = sumText(summary?.sums ?? kinSpaceAggregate(block.agg, rows, currency));
           const along = block.type === "chart" ? block.axis : block.groupBy;
           lines.push(
-            `${named} · ${what} of ${block.source.list}${along === undefined ? "" : ` by ${label(along)}`} · ${value} over ${rows.length}`,
+            `${named} · ${what} of ${block.source.list}${along === undefined ? "" : ` by ${label(along)}`} · ${value} over ${count}`,
           );
           const groups =
             along === undefined
               ? undefined
-              : grouped(rows, block.source, along).map((one) => ({
-                  value: one.value,
-                  count: one.rows.length,
-                  amount: sumText(kinSpaceAggregate(block.agg, one.rows, currency)),
-                }));
+              : summary?.groups !== undefined
+                ? summary.groups.map((one) => ({
+                    value:
+                      one.value === null
+                        ? "None"
+                        : (valueText(fieldOf(along), one.value) ?? one.value),
+                    count: one.count,
+                    amount: sumText(one.sums ?? [{ amount: one.count, currency: null }]),
+                  }))
+                : grouped(rows, block.source, along).map((one) => ({
+                    value: one.value,
+                    count: one.rows.length,
+                    amount: sumText(kinSpaceAggregate(block.agg, one.rows, currency)),
+                  }));
           if (groups !== undefined)
             lines.push(`${pad}    ${groups.map((one) => `${one.value} ${one.amount}`).join("; ")}`);
           if (block.agg.op === "sum") missing(rows, block.agg.field, "they add nothing");
@@ -244,14 +289,14 @@ export function kinSpaceOutline(view: KinSpaceView, now: number): KinSpaceOutlin
             id: block.id,
             kind: block.type,
             page: page.id,
-            count: rows.length,
+            count,
             value,
             ...(groups === undefined
               ? {}
               : { groups: groups.map((one) => ({ value: one.value, count: one.count })) }),
             warnings: own,
           });
-          return;
+          continue;
         }
         case "actions": {
           lines.push(
@@ -263,22 +308,21 @@ export function kinSpaceOutline(view: KinSpaceView, now: number): KinSpaceOutlin
                 `"${item.label}" adds to ${item.list}, which this person can't add to, so it doesn't show`,
               );
           parts.push({ id: block.id, kind: "actions", page: page.id, warnings: own });
-          return;
+          continue;
         }
         case "record": {
           const shows = block.fields.map(label);
           lines.push(`${named} of ${block.list} · ${shows.join(", ")}`);
           parts.push({ id: block.id, kind: "record", page: page.id, shows, warnings: own });
-          return;
+          continue;
         }
         case "slot": {
           lines.push(`${named} · ${block.slot}`);
           parts.push({ id: block.id, kind: "slot", page: page.id, warnings: own });
-          return;
+          continue;
         }
       }
-    };
-    for (const block of page.blocks) draw(block, 0);
+    }
   }
   for (const warning of warnings) lines.push(`! ${warning}`);
   lines.push(PHONE);

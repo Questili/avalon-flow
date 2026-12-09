@@ -39,7 +39,9 @@ export function RecordBlock(props: { readonly block: KinSpaceRecordBlock; readon
   const { block, kit } = props;
   const { m, view } = kit;
   const { fields, rows } = kinSpaceListView(view, block.list);
-  const row = rows.find((one) => one.key === kit.param);
+  const row =
+    rows.find((one) => one.key === kit.param) ??
+    (kit.param === undefined ? undefined : kit.rowOf?.(block.list, kit.param));
   // Removed, stale or hidden: still a way back, since a phone shows nothing else.
   if (row === undefined)
     return (

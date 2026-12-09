@@ -6,7 +6,12 @@ import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { KinTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
 import { KinChatError, KinOrgId } from "./kinChat.ts";
 import { KinMoney } from "./kinMoney.ts";
-import { KinRequestId } from "./kinSchemas.ts";
+import {
+  KinNextPageCursor,
+  KinPageInputFields,
+  KinRequestId,
+  KinWorkPageFields,
+} from "./kinSchemas.ts";
 import { KinRecordKey } from "./kinWork.ts";
 
 /**
@@ -18,26 +23,8 @@ export const KinSpaceId = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{
 export type KinSpaceId = typeof KinSpaceId.Type;
 const PartId = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/));
 export const KinSpaceFieldName = Schema.String.check(Schema.isPattern(/^[a-z][a-zA-Z0-9]{0,39}$/));
-const Label = KinTrimmedText.check(Schema.isMaxLength(60));
-
-/** The sizes a definition keeps to, so a page stays readable on a phone; the catalogue lists them. */
-export const KIN_SPACE_LIMITS = {
-  pages: 8,
-  partsPerPlace: 24,
-  /** Every field a list can have (20 of its own and the built-in ones), in one table. */
-  shows: 40,
-  where: 8,
-  actions: 4,
-  opsPerChange: 40,
-  /** Parts in the whole space, containers nested at most this deep, and its stored size. */
-  parts: 100,
-  depth: 4,
-  bodyBytes: 32_768,
-  paramChars: 80,
-  /** A filter's or an action's value: a long name or a note, never a document. */
-  valueChars: 1_000,
-} as const;
-const Value = KinTrimmedText.check(Schema.isMaxLength(KIN_SPACE_LIMITS.valueChars));
+const Label = KinTrimmedText;
+const Value = KinTrimmedText;
 
 /** The lists a source may read; each is read and written by its own governed code on the host. */
 export const KIN_SPACE_LISTS = ["clients", "deals"] as const;
@@ -81,7 +68,7 @@ export const KIN_SPACE_OPS = ["is", "not", "in", "has", "empty", "set", "before"
 export const KinSpaceWhere = Schema.Struct({
   field: KinSpaceFieldName,
   op: Schema.Literals(KIN_SPACE_OPS),
-  value: Schema.optional(Schema.Union([Value, Schema.Array(Value).check(Schema.isMaxLength(20))])),
+  value: Schema.optional(Schema.Union([Value, Schema.Array(Value)])),
 });
 export type KinSpaceWhere = typeof KinSpaceWhere.Type;
 
@@ -90,7 +77,7 @@ export type KinSpaceWhere = typeof KinSpaceWhere.Type;
  * What a source may later be asked for besides its rows: changes since a moment, the state as of
  * one, a what-if scenario, or the records around one anchor. Accepted and kept; not used yet.
  */
-const Param = Schema.String.check(Schema.isMaxLength(KIN_SPACE_LIMITS.paramChars));
+const Param = Schema.String;
 export const KinSpaceSourceParams = Schema.Struct({
   since: Schema.optional(Param),
   asOf: Schema.optional(Param),
@@ -102,9 +89,7 @@ export type KinSpaceSourceParams = typeof KinSpaceSourceParams.Type;
 export const KinSpaceSource = Schema.Struct({
   list: KinSpaceList,
   params: Schema.optional(KinSpaceSourceParams),
-  where: Schema.optional(
-    Schema.Array(KinSpaceWhere).check(Schema.isMaxLength(KIN_SPACE_LIMITS.where)),
-  ),
+  where: Schema.optional(Schema.Array(KinSpaceWhere)),
   sort: Schema.optional(
     Schema.Struct({
       field: KinSpaceFieldName,
@@ -121,10 +106,7 @@ const outer = {
   /** Beside the main column on a wide screen; in order on a narrow one. */
   column: Schema.optional(Schema.Literals(["main", "side"])),
 };
-const Fields = Schema.Array(KinSpaceFieldName).check(
-  Schema.isMinLength(1),
-  Schema.isMaxLength(KIN_SPACE_LIMITS.shows),
-);
+const Fields = Schema.Array(KinSpaceFieldName).check(Schema.isMinLength(1));
 const PageId = PartId;
 
 /** How a list draws its records; `views` are the ones a reader may pick for themselves. */
@@ -135,9 +117,7 @@ const listBase = {
   type: Schema.Literal("list"),
   source: KinSpaceSource,
   columns: Fields,
-  views: Schema.optional(
-    Schema.Array(Schema.Literals(KIN_SPACE_LAYOUTS)).check(Schema.isMaxLength(4)),
-  ),
+  views: Schema.optional(Schema.Array(Schema.Literals(KIN_SPACE_LAYOUTS))),
   /** A number or money field summed per group and overall (money per currency). */
   total: Schema.optional(KinSpaceFieldName),
   /** The page a record opens in place, given its key. */
@@ -205,7 +185,7 @@ export const KinSpaceActions = Schema.Struct({
       /** Values it always sets, such as a client's kind. */
       set: Schema.optional(Schema.Record(KinSpaceFieldName, Value)),
     }),
-  ).check(Schema.isMinLength(1), Schema.isMaxLength(KIN_SPACE_LIMITS.actions)),
+  ).check(Schema.isMinLength(1)),
 });
 export type KinSpaceActions = typeof KinSpaceActions.Type;
 
@@ -245,26 +225,59 @@ export type KinSpaceBlock =
   | KinSpaceRecordBlock
   | KinSpaceSlot;
 
-/** Any one part, a container with what it holds. */
-export const KinSpacePart = Schema.suspend((): Schema.Codec<KinSpaceBlock> =>
-  Schema.Union([
-    KinSpaceContainer,
-    KinSpaceListBlock,
-    KinSpaceFigure,
-    KinSpaceChart,
-    KinSpaceActions,
-    KinSpaceRecordBlock,
-    KinSpaceSlot,
-  ]),
-);
-const Blocks = Schema.Array(KinSpacePart).check(Schema.isMaxLength(KIN_SPACE_LIMITS.partsPerPlace));
-
-export const KinSpaceContainer = Schema.Struct({
+const KinSpaceLeafBlock = Schema.Union([
+  KinSpaceListBlock,
+  KinSpaceFigure,
+  KinSpaceChart,
+  KinSpaceActions,
+  KinSpaceRecordBlock,
+  KinSpaceSlot,
+]);
+const KinSpaceContainerShell = Schema.Struct({
   ...outer,
   type: Schema.Literal("container"),
   direction: Schema.optional(Schema.Literals(["row", "column"])),
-  blocks: Blocks,
+  blocks: Schema.Array(Schema.Unknown),
 });
+const isLeafBlock = Schema.is(KinSpaceLeafBlock);
+const isContainerShell = Schema.is(KinSpaceContainerShell);
+
+// Explicit stack so deeply nested containers validate without growing the JS call stack.
+function isKinSpaceContainerTree(raw: unknown): raw is KinSpaceContainer {
+  if (!isContainerShell(raw)) return false;
+  const stack: Array<unknown> = [];
+  for (let i = raw.blocks.length - 1; i >= 0; i -= 1) stack.push(raw.blocks[i]);
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (
+      typeof current === "object" &&
+      current !== null &&
+      (current as { readonly type?: unknown }).type === "container"
+    ) {
+      if (!isContainerShell(current)) return false;
+      for (let i = current.blocks.length - 1; i >= 0; i -= 1) stack.push(current.blocks[i]);
+    } else if (!isLeafBlock(current)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export const KinSpaceContainer = Schema.declare(isKinSpaceContainerTree, {
+  expected: "a space container",
+}).annotate({ jsonSchema: { type: "object" } });
+
+/** Any one part, a container with what it holds. */
+export const KinSpacePart: Schema.Codec<KinSpaceBlock> = Schema.Union([
+  KinSpaceContainer,
+  KinSpaceListBlock,
+  KinSpaceFigure,
+  KinSpaceChart,
+  KinSpaceActions,
+  KinSpaceRecordBlock,
+  KinSpaceSlot,
+]);
+const Blocks = Schema.Array(KinSpacePart);
 
 export const KinSpacePage = Schema.Struct({
   id: PageId,
@@ -278,47 +291,11 @@ export type KinSpacePage = typeof KinSpacePage.Type;
 export const KinSpaceBody = Schema.Struct({
   name: Label,
   version: Schema.Literal(1),
-  pages: Schema.Array(KinSpacePage).check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(KIN_SPACE_LIMITS.pages),
-  ),
+  pages: Schema.Array(KinSpacePage).check(Schema.isMinLength(1)),
   /** Left out of the dock; it still opens by its address, and `dock` true brings it back. */
   dock: Schema.optional(Schema.Literal(false)),
-}).check(
-  Schema.makeFilter((body) => kinSpaceTooBig(body) === undefined, {
-    expected: "a space within its sizes",
-  }),
-);
+});
 export type KinSpaceBody = typeof KinSpaceBody.Type;
-
-/**
- * Which size a definition passes, in words, or undefined: its parts, how deep containers nest,
- * its stored size. Read from plain data, so a change is measured before it decodes.
- */
-export function kinSpaceTooBig(body: {
-  readonly pages: ReadonlyArray<{ readonly blocks: ReadonlyArray<unknown> }>;
-}): string | undefined {
-  let parts = 0;
-  let depth = 0;
-  const walk = (blocks: ReadonlyArray<unknown>, level: number): void => {
-    for (const block of blocks) {
-      parts += 1;
-      if (typeof block !== "object" || block === null || !("blocks" in block)) continue;
-      if (!Array.isArray(block.blocks)) continue;
-      depth = Math.max(depth, level + 1);
-      if (level < KIN_SPACE_LIMITS.depth) walk(block.blocks, level + 1);
-    }
-  };
-  for (const page of body.pages) walk(page.blocks, 0);
-  if (parts > KIN_SPACE_LIMITS.parts)
-    return `A space holds ${KIN_SPACE_LIMITS.parts} parts in all; this has ${parts}.`;
-  if (depth > KIN_SPACE_LIMITS.depth)
-    return `Containers nest ${KIN_SPACE_LIMITS.depth} deep at most.`;
-  const bytes = new TextEncoder().encode(JSON.stringify(body)).length;
-  if (bytes > KIN_SPACE_LIMITS.bodyBytes)
-    return `A space keeps to ${KIN_SPACE_LIMITS.bodyBytes} bytes; this is ${bytes}.`;
-  return undefined;
-}
 
 /** A value as a space carries it: text (a day ISO, a person `person:<id>`), a number, money, a link. */
 export const KinSpaceValue = Schema.Union([
@@ -356,6 +333,31 @@ export const KinSpaceChangeNote = Schema.Struct({
 });
 export type KinSpaceChangeNote = typeof KinSpaceChangeNote.Type;
 
+export const KinSpaceSum = Schema.Struct({
+  amount: Schema.Number,
+  currency: Schema.NullOr(Schema.String),
+});
+export type KinSpaceSum = typeof KinSpaceSum.Type;
+
+export const KinSpaceGroupSummary = Schema.Struct({
+  value: Schema.NullOr(Schema.String),
+  count: NonNegativeInt,
+  sums: Schema.optional(Schema.Array(KinSpaceSum)),
+  unseen: Schema.optional(Schema.Literal(true)),
+});
+export type KinSpaceGroupSummary = typeof KinSpaceGroupSummary.Type;
+
+/** Server-computed totals and group counts for one data block across all matching records. */
+export const KinSpaceBlockSummary = Schema.Struct({
+  id: PartId,
+  count: NonNegativeInt,
+  sums: Schema.optional(Schema.Array(KinSpaceSum)),
+  currency: Schema.optional(Schema.NullOr(Schema.String)),
+  unseen: Schema.optional(Schema.Literal(true)),
+  groups: Schema.optional(Schema.Array(KinSpaceGroupSummary)),
+});
+export type KinSpaceBlockSummary = typeof KinSpaceBlockSummary.Type;
+
 export const KinSpaceView = Schema.Struct({
   space: KinSpaceId,
   /** This person's definition: their own copy, or the starter one until they change it. */
@@ -370,21 +372,41 @@ export const KinSpaceView = Schema.Struct({
   /** The reader, as a person field holds them. */
   me: Schema.String,
   people: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
-  /** Per list the definition reads that this person may read: its fields and their rows. */
+  /** Per list the definition reads that this person may read: its fields and first page of rows. */
   lists: Schema.Array(
     Schema.Struct({
       list: KinSpaceList,
       fields: Schema.Array(KinSpaceField),
       rows: Schema.Array(KinSpaceRow),
-      /** Rows past what is sent, left out. */
+      /** Rows past what is sent in this initial page; load more through `kin.spaces.rows`. */
       more: NonNegativeInt,
+      /** Total rows on the host for this list, across all pages. */
+      total: Schema.optional(NonNegativeInt),
+      /** Cursor for the next page, or null when all rows are sent. */
+      nextCursor: Schema.optional(KinNextPageCursor),
     }),
   ),
+  /** Totals, figures and group counts per data block, computed over all matching records on the host. */
+  summaries: Schema.optional(Schema.Array(KinSpaceBlockSummary)),
 });
 export type KinSpaceView = typeof KinSpaceView.Type;
 
 export const KinSpaceInput = Schema.Struct({ orgId: KinOrgId, space: KinSpaceId });
 export type KinSpaceInput = typeof KinSpaceInput.Type;
+
+export const KinSpaceRowsInput = Schema.Struct({
+  ...KinSpaceInput.fields,
+  part: PartId,
+  param: Schema.optional(Schema.String),
+  ...KinPageInputFields,
+});
+export type KinSpaceRowsInput = typeof KinSpaceRowsInput.Type;
+
+export const KinSpaceRowsResult = Schema.Struct({
+  rows: Schema.Array(KinSpaceRow),
+  ...KinWorkPageFields,
+});
+export type KinSpaceRowsResult = typeof KinSpaceRowsResult.Type;
 
 export const KinSpaceListResult = Schema.Struct({
   spaces: Schema.Array(
@@ -471,14 +493,12 @@ export const KinSpaceShapeInput = Schema.Struct({
   ...KinSpaceInput.fields,
   /** The revision the change was made over; left out, the latest. */
   rev: Schema.optional(NonNegativeInt),
-  ops: Schema.optional(
-    Schema.Array(KinSpaceOpInput).check(Schema.isMaxLength(KIN_SPACE_LIMITS.opsPerChange)),
-  ),
+  ops: Schema.optional(Schema.Array(KinSpaceOpInput)),
   /** Back to before the last change. */
   undo: Schema.optional(Schema.Literal(true)),
   /** Back to an earlier revision; 0 is the starter layout. */
   restore: Schema.optional(NonNegativeInt),
-  why: Schema.optional(KinTrimmedText.check(Schema.isMaxLength(200))),
+  why: Schema.optional(KinTrimmedText),
 });
 export type KinSpaceShapeInput = typeof KinSpaceShapeInput.Type;
 
@@ -525,7 +545,7 @@ export type KinSpaceShapeResult = typeof KinSpaceShapeResult.Type;
 
 /**
  * What one person can build a space from: the block kinds (the same for everyone), the lists
- * they may read with their fields, what they may run from a block, the slots, and the sizes.
+ * they may read with their fields, what they may run from a block, and the slots.
  */
 export const KinSpaceCatalogue = Schema.Struct({
   spaces: KinSpaceListResult.fields.spaces,
@@ -533,19 +553,6 @@ export const KinSpaceCatalogue = Schema.Struct({
   sources: Schema.Array(Schema.Struct({ list: KinSpaceList, fields: Schema.Array(KinSpaceField) })),
   ops: Schema.Array(Schema.Struct({ id: Schema.String, list: KinSpaceList, what: Schema.String })),
   slots: Schema.Array(Schema.Struct({ id: Schema.String, what: Schema.String })),
-  limits: Schema.Struct({
-    pages: Schema.Number,
-    partsPerPlace: Schema.Number,
-    shows: Schema.Number,
-    valueChars: Schema.Number,
-    where: Schema.Number,
-    actions: Schema.Number,
-    opsPerChange: Schema.Number,
-    parts: Schema.Number,
-    depth: Schema.Number,
-    bodyBytes: Schema.Number,
-    paramChars: Schema.Number,
-  }),
 });
 export type KinSpaceCatalogue = typeof KinSpaceCatalogue.Type;
 
@@ -561,6 +568,11 @@ export const KinSpaceRpcs = [
     success: KinSpaceView,
     error,
     stream: true,
+  }),
+  Rpc.make("kin.spaces.rows", {
+    payload: KinSpaceRowsInput,
+    success: KinSpaceRowsResult,
+    error,
   }),
   Rpc.make("kin.spaces.change", {
     payload: KinSpaceChangeInput,
@@ -582,6 +594,7 @@ export const KinSpaceRpcs = [
 export const KIN_SPACE_RPC_SCOPES = {
   "kin.spaces.list": AuthKinChatScope,
   "kin.spaces.subscribe": AuthKinChatScope,
+  "kin.spaces.rows": AuthKinChatScope,
   "kin.spaces.change": AuthKinChatScope,
   "kin.spaces.shape": AuthKinChatScope,
   "kin.spaces.catalogue": AuthKinChatScope,
@@ -590,11 +603,17 @@ export const KIN_SPACE_RPC_SCOPES = {
 /** Every block of a definition, depth first, page by page. */
 export function kinSpaceBlocks(body: KinSpaceBody): ReadonlyArray<KinSpaceBlock> {
   const out: Array<KinSpaceBlock> = [];
-  const walk = (block: KinSpaceBlock) => {
-    out.push(block);
-    if (block.type === "container") for (const child of block.blocks) walk(child);
-  };
-  for (const page of body.pages) for (const block of page.blocks) walk(block);
+  const stack: Array<KinSpaceBlock> = [];
+  for (const page of body.pages) {
+    for (let i = page.blocks.length - 1; i >= 0; i -= 1) stack.push(page.blocks[i]!);
+    while (stack.length > 0) {
+      const block = stack.pop()!;
+      out.push(block);
+      if (block.type === "container") {
+        for (let i = block.blocks.length - 1; i >= 0; i -= 1) stack.push(block.blocks[i]!);
+      }
+    }
+  }
   return out;
 }
 
@@ -644,7 +663,7 @@ export const kinSpaceLayoutsFor = (fields: ReadonlyArray<KinSpaceField>) =>
   );
 
 const BLOCK_SCHEMAS = {
-  container: [KinSpaceContainer],
+  container: [KinSpaceContainerShell],
   list: KinSpaceListBlock.members,
   figure: [KinSpaceFigure],
   chart: [KinSpaceChart],
@@ -917,6 +936,8 @@ const matches = (
   }
 };
 
+const spaceCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
 /** A source's rows for one reader: those meeting every condition, sorted. */
 export function kinSpaceSourceRows(
   source: KinSpaceSource,
@@ -952,7 +973,7 @@ export function kinSpaceSourceRows(
         ? options.indexOf(x) - options.indexOf(y)
         : p !== null && q !== null
           ? p - q
-          : x.localeCompare(y, undefined, { numeric: true, sensitivity: "base" });
+          : spaceCollator.compare(x, y);
     return sort.dir === "desc" ? -order : order;
   });
 }

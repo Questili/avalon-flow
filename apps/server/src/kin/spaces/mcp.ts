@@ -1,5 +1,4 @@
 import {
-  KIN_SPACE_LIMITS,
   KinChatError,
   KinSpaceCatalogue,
   KinOrgId,
@@ -10,9 +9,7 @@ import {
   KinSpaceOpInput,
   KinSpaceProblem,
   formatKinMoney,
-  kinSpaceBlocks,
   kinSpaceOutline,
-  kinSpaceRowsOf,
   NonNegativeInt,
   OrchestratorMcpFailure,
   type KinSpaceView,
@@ -30,6 +27,7 @@ import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { mailboxPerson } from "../connections/turnMailbox.ts";
+import { aborted, turnAsker } from "../lead/Audience.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { admitted, type Lead, leadTool } from "../work/leadWork.ts";
@@ -44,7 +42,8 @@ import * as KinSpaces from "./KinSpaces.ts";
 const isKinChatError = Schema.is(KinChatError);
 const noAsker = new KinChatError({
   reason: "invalid_state",
-  message: "A space is read and shaped for one person: ask in that person's own chat with you.",
+  message:
+    "A space is read and shaped for one person at a time: only the person who asked can change their own page.",
 });
 const notData = (part: string) =>
   new KinChatError({
@@ -110,9 +109,7 @@ export const SpaceShapeInput = Schema.Struct({
   rev: Schema.optional(NonNegativeInt).annotate({
     description: "The rev from space_read or the last space_shape.",
   }),
-  ops: Schema.optional(
-    Schema.Array(KinSpaceOpInput).check(Schema.isMaxLength(KIN_SPACE_LIMITS.opsPerChange)),
-  ).annotate({
+  ops: Schema.optional(Schema.Array(KinSpaceOpInput)).annotate({
     description: "Small changes by id, applied in order, all or none.",
   }),
   undo: Schema.optional(Schema.Literal(true)).annotate({
@@ -142,21 +139,20 @@ export const SpaceShapeResult = Schema.Union([
   }),
 ]);
 
-/** The one person whose own direct chat with this agent the turn is, as their mailbox is (`mailboxPerson`). */
+/** The one person asking this turn (in any chat), or whose own direct chat it is. */
 const personOf = Effect.fn("KinSpaceTools.person")(function* (lead: Lead) {
+  if (yield* aborted(lead)) return yield* noAsker;
   const orgId = KinOrgId.make(lead.orgId);
-  const alone = yield* mailboxPerson(lead);
-  if (alone === null) return yield* noAsker;
-  const personId = KinPersonId.make(alone);
+  const asker = (yield* turnAsker(lead)) ?? (yield* mailboxPerson(lead));
+  if (asker === null) return yield* noAsker;
+  const personId = KinPersonId.make(asker);
   const person = { _tag: "person" as const, orgId, personId };
   return { orgId, personId, person, people: [person] };
 });
 
 /** A view that counted a confidential row marks the turn, as reading that row would. */
-const marked = (lead: Lead, view: KinSpaceView) =>
-  view.lists.some((one) => one.rows.some((row) => row.sensitive === true))
-    ? sensitiveShown({ orgId: lead.orgId, wakeupId: lead.wakeupId })
-    : Effect.void;
+const marked = (lead: Lead, hasSensitive: boolean) =>
+  hasSensitive ? sensitiveShown({ orgId: lead.orgId, wakeupId: lead.wakeupId }) : Effect.void;
 
 const outlineOf = (view: KinSpaceView, now: number) => {
   const { text, parts, warnings } = kinSpaceOutline(view, now);
@@ -185,15 +181,18 @@ const runCatalogue = Effect.fnUntraced(function* (
 const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceReadInput.Type) {
   yield* admitted(lead, "space_read", input);
   const { orgId, people } = yield* personOf(lead);
-  const view = yield* KinSpaces.view(people, { orgId, space: input.space });
-  yield* marked(lead, view);
+  const { view, hasSensitive } = yield* KinSpaces.viewWithMeta(people, {
+    orgId,
+    space: input.space,
+  });
+  yield* marked(lead, hasSensitive);
   const now = yield* Clock.currentTimeMillis;
-  const part =
+  const behindPart =
     input.behind === undefined
       ? undefined
-      : kinSpaceBlocks(view.body).find((block) => block.id === input.behind);
-  if (input.behind !== undefined && (part === undefined || !("source" in part)))
-    return yield* notData(input.behind);
+      : yield* KinSpaces.partRows(people, { orgId, space: input.space, part: input.behind });
+  if (input.behind !== undefined && behindPart === null) return yield* notData(input.behind);
+  const part = behindPart?.block;
   const summed =
     part !== undefined && "agg" in part && part.agg.op === "sum"
       ? part.agg.field
@@ -207,10 +206,10 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceRead
     definition: view.body,
     ...outlineOf(view, now),
     history: view.history,
-    ...(part === undefined
+    ...(behindPart === undefined || behindPart === null
       ? {}
       : {
-          behind: kinSpaceRowsOf(view, part, now).map((row) => {
+          behind: behindPart.rows.map((row) => {
             const amount = summed === undefined ? undefined : amountText(row.values[summed]);
             const title = row.values.title;
             return {
@@ -227,6 +226,7 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceRead
 const runShape = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceShapeInput.Type) {
   yield* admitted(lead, "space_shape", input);
   const { orgId, personId, person, people } = yield* personOf(lead);
+  const why = input.why?.trim();
   const result = yield* KinSpaces.shape(
     {
       people,
@@ -245,12 +245,15 @@ const runShape = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceSha
       ...(input.ops === undefined ? {} : { ops: input.ops }),
       ...(input.undo === undefined ? {} : { undo: input.undo }),
       ...(input.restore === undefined ? {} : { restore: input.restore }),
-      ...(input.why === undefined ? {} : { why: input.why.trim().slice(0, 200) }),
+      ...(why === undefined || why === "" ? {} : { why }),
     },
   );
   if (!result.ok) return result;
-  const view = yield* KinSpaces.view(people, { orgId, space: input.space });
-  yield* marked(lead, view);
+  const { view, hasSensitive } = yield* KinSpaces.viewWithMeta(people, {
+    orgId,
+    space: input.space,
+  });
+  yield* marked(lead, hasSensitive);
   return { ...result, ...outlineOf(view, yield* Clock.currentTimeMillis) };
 });
 
@@ -287,7 +290,7 @@ const shared = {
 export const spaceCatalogueTool = Tool.make("space_catalogue", {
   ...shared,
   description:
-    "What the person asking can build their own spaces (pages such as prospects) from: each block kind and what it takes, the lists they may read with each field's name, label and type, what a block may run for them, and the sizes a space keeps to. A list or field that isn't here doesn't exist for them. Read-only.",
+    "What the person asking can build their own spaces (pages such as prospects) from: each block kind and what it takes, the lists they may read with each field's name, label and type, and what a block may run for them. A list or field that isn't here doesn't exist for them. Read-only.",
   parameters: SpaceCatalogueInput,
   success: KinSpaceCatalogue,
 }).annotate(McpSchema.EnabledWhen, enabled);

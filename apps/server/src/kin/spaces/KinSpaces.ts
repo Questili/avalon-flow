@@ -1,15 +1,24 @@
 import {
   EnvironmentAuthorizationError,
-  KIN_SPACE_LIMITS,
+  KIN_RECORDS_PAGE_CAP,
   KIN_SPACE_LISTS,
   KIN_SPACE_SLOTS,
   KinChatError,
   KinDealStageId,
   KinSpaceBody,
+  kinSpaceAggregate,
   kinSpaceBlockKit,
+  kinSpaceBlocks,
+  kinSpaceCurrencyOf,
+  kinSpaceFits,
+  kinSpaceGroups,
   kinSpaceListsRead,
+  kinSpaceSourceRows,
+  kinSpaceValueKey,
   type KinOrgId,
   type KinPersonId,
+  type KinSpaceBlock,
+  type KinSpaceBlockSummary,
   type KinSpaceCatalogue,
   type KinSpaceChangeInput,
   type KinSpaceChangeNote,
@@ -18,6 +27,8 @@ import {
   type KinSpaceList,
   type KinSpaceProblem,
   type KinSpaceRow,
+  type KinSpaceRowsInput,
+  type KinSpaceRowsResult,
   type KinSpaceShapeInput,
   type KinSpaceShapeResult,
   type KinSpaceSourceParams,
@@ -218,7 +229,7 @@ interface ClientRow {
   readonly createdAt: number;
   readonly updatedAt: number;
 }
-const CLIENT_CAP = 500;
+const SPACE_LIST_PAGE = 50;
 
 /** Clients as this person may read them, through Clients' own scoping. */
 const readClients = Effect.fn("KinSpaces.readClients")(function* (
@@ -237,16 +248,15 @@ const readClients = Effect.fn("KinSpaces.readClients")(function* (
       c.sensitive, c.created_at AS "createdAt", c.updated_at AS "updatedAt"
     FROM kin_records c
     WHERE ${sql.and([sql`c.org_id = ${orgId}`, sql`c.register_id = 'clients'`, ...where])}
-    ORDER BY c.updated_at DESC, c.key LIMIT ${CLIENT_CAP + 1}`;
-  const kept = stored.slice(0, CLIENT_CAP);
+    ORDER BY c.updated_at DESC, c.key`;
   const campaigns = works
     ? yield* campaignsNamed(
         orgId,
-        kept.map((row) => text(parseFields(row.fieldsJson).source)),
+        stored.map((row) => text(parseFields(row.fieldsJson).source)),
         viewer,
       )
     : new Map();
-  const rows: ReadonlyArray<KinSpaceRow> = kept.map((row) => {
+  const rows: ReadonlyArray<KinSpaceRow> = stored.map((row) => {
     const fields = parseFields(row.fieldsJson);
     const owner = `${row.ownerKind}:${row.ownerId}`;
     const values: KinSpaceValues = works
@@ -268,14 +278,9 @@ const readClients = Effect.fn("KinSpaces.readClients")(function* (
       can: { edit: ownerLevel || (works && owner === me), remove: ownerLevel },
     };
   });
-  const [counted] =
-    stored.length > CLIENT_CAP
-      ? yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM kin_records c
-          WHERE ${sql.and([sql`c.org_id = ${orgId}`, sql`c.register_id = 'clients'`, ...where])}`
-      : [];
   return {
     rows,
-    more: Math.max(0, (counted?.count ?? stored.length) - CLIENT_CAP),
+    more: 0,
     full: works,
     ownerLevel,
     add: ownerLevel || works,
@@ -288,30 +293,37 @@ const readDeals = Effect.fn("KinSpaces.readDeals")(function* (
   orgId: KinOrgId,
   _params: KinSpaceSourceParams,
 ) {
-  const result = yield* Deals.deals(people, { orgId });
   const allMoney = yield* seesAllMoney(people, orgId);
-  const rows: ReadonlyArray<KinSpaceRow> = result.deals.map((deal) => {
-    const owner =
-      deal.owner._tag === "person"
-        ? `person:${deal.owner.personId}`
-        : `agent:${deal.owner.agentId}`;
-    return {
-      key: deal.key,
-      rev: deal.rev,
-      values: {
-        title: deal.title,
-        party: { key: deal.party.key, title: deal.party.title },
-        stage: deal.stage,
-        value: deal.value ?? null,
-        owner,
-        expected: deal.expectedAt,
-        state: deal.state,
-      },
-      ...(deal.sensitive ? { sensitive: true as const } : {}),
-      can: { edit: deal.can.move, remove: false },
-    };
-  });
-  return { rows, more: result.more, allMoney };
+  const rows: Array<KinSpaceRow> = [];
+  let offset = 0;
+  let more = 1;
+  while (more > 0) {
+    const result = yield* Deals.deals(people, { orgId }, { offset });
+    for (const deal of result.deals) {
+      const owner =
+        deal.owner._tag === "person"
+          ? `person:${deal.owner.personId}`
+          : `agent:${deal.owner.agentId}`;
+      rows.push({
+        key: deal.key,
+        rev: deal.rev,
+        values: {
+          title: deal.title,
+          party: { key: deal.party.key, title: deal.party.title },
+          stage: deal.stage,
+          value: deal.value ?? null,
+          owner,
+          expected: deal.expectedAt,
+          state: deal.state,
+        },
+        ...(deal.sensitive ? { sensitive: true as const } : {}),
+        can: { edit: deal.can.move, remove: false },
+      });
+    }
+    more = result.deals.length === 0 ? 0 : result.more;
+    offset += result.deals.length;
+  }
+  return { rows, more: 0, allMoney };
 });
 
 /** Whether this person reads every deal's value, by the one rule (`dealValuesSeen`). */
@@ -570,8 +582,123 @@ const historyOf = Effect.fn("KinSpaces.history")(function* (
   });
 });
 
-/** The space for this person: their definition, and per list they may read its fields and rows. */
-export const view = Effect.fn("KinSpaces.view")(function* (
+const summariesFor = (
+  body: KinSpaceBody,
+  lists: ReadonlyArray<{
+    readonly list: KinSpaceList;
+    readonly fields: ReadonlyArray<KinSpaceField>;
+    readonly rows: ReadonlyArray<KinSpaceRow>;
+  }>,
+  me: string,
+  now: number,
+): ReadonlyArray<KinSpaceBlockSummary> => {
+  const listByName = new Map(lists.map((one) => [one.list, one] as const));
+  const context = { me, now };
+  const out: Array<KinSpaceBlockSummary> = [];
+  for (const page of body.pages) {
+    if (page.param !== undefined) continue;
+    const stack: Array<KinSpaceBlock> = [];
+    for (let i = page.blocks.length - 1; i >= 0; i -= 1) stack.push(page.blocks[i]!);
+    while (stack.length > 0) {
+      const block = stack.pop()!;
+      if (block.hidden === true) continue;
+      if (block.type === "container") {
+        for (let i = block.blocks.length - 1; i >= 0; i -= 1) stack.push(block.blocks[i]!);
+        continue;
+      }
+      if (block.type === "list") {
+        const list = listByName.get(block.source.list);
+        if (list === undefined) continue;
+        const kept = kinSpaceSourceRows(block.source, list.fields, list.rows, context);
+        const groupBy =
+          block.layout === "board"
+            ? (block.groupBy ?? list.fields.find(kinSpaceFits.group)?.name)
+            : block.groupBy;
+        const sumField = block.total;
+        const currency =
+          sumField === undefined ? null : kinSpaceCurrencyOf({ op: "sum", field: sumField }, kept);
+        const sums =
+          sumField === undefined
+            ? undefined
+            : kinSpaceAggregate({ op: "sum", field: sumField }, kept, currency);
+        const unseen =
+          sumField !== undefined &&
+          kept.length > 0 &&
+          kept.every((row) => kinSpaceValueKey(row.values[sumField]) === null);
+        const groups =
+          groupBy === undefined
+            ? undefined
+            : kinSpaceGroups(block.source, list.fields, kept, groupBy, context).map((group) => {
+                const groupUnseen =
+                  sumField !== undefined &&
+                  group.rows.length > 0 &&
+                  group.rows.every((row) => kinSpaceValueKey(row.values[sumField]) === null);
+                return {
+                  value: group.value,
+                  count: group.rows.length,
+                  ...(sumField === undefined
+                    ? {}
+                    : {
+                        sums: kinSpaceAggregate(
+                          { op: "sum", field: sumField },
+                          group.rows,
+                          currency,
+                        ),
+                      }),
+                  ...(groupUnseen ? { unseen: true as const } : {}),
+                };
+              });
+        out.push({
+          id: block.id,
+          count: kept.length,
+          ...(sums === undefined ? {} : { sums }),
+          ...(sumField === undefined ? {} : { currency }),
+          ...(unseen ? { unseen: true as const } : {}),
+          ...(groups === undefined ? {} : { groups }),
+        });
+      } else if (block.type === "figure" || block.type === "chart") {
+        const list = listByName.get(block.source.list);
+        if (list === undefined) continue;
+        const kept = kinSpaceSourceRows(block.source, list.fields, list.rows, context);
+        const sumField = block.agg.op === "sum" ? block.agg.field : undefined;
+        const currency = kinSpaceCurrencyOf(block.agg, kept);
+        const sums = kinSpaceAggregate(block.agg, kept, currency);
+        const unseen =
+          sumField !== undefined &&
+          kept.length > 0 &&
+          kept.every((row) => kinSpaceValueKey(row.values[sumField]) === null);
+        const along = block.type === "chart" ? block.axis : block.groupBy;
+        const groups =
+          along === undefined
+            ? undefined
+            : kinSpaceGroups(block.source, list.fields, kept, along, context).map((group) => {
+                const groupUnseen =
+                  sumField !== undefined &&
+                  group.rows.length > 0 &&
+                  group.rows.every((row) => kinSpaceValueKey(row.values[sumField]) === null);
+                return {
+                  value: group.value,
+                  count: group.rows.length,
+                  sums: kinSpaceAggregate(block.agg, group.rows, currency),
+                  ...(groupUnseen ? { unseen: true as const } : {}),
+                };
+              });
+        out.push({
+          id: block.id,
+          count: kept.length,
+          sums,
+          currency,
+          ...(unseen ? { unseen: true as const } : {}),
+          ...(groups === undefined ? {} : { groups }),
+        });
+      }
+    }
+  }
+  return out;
+};
+
+/** Full view build including whether any counted row is confidential across all pages. */
+export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinSpaceInput,
 ) {
@@ -580,20 +707,122 @@ export const view = Effect.fn("KinSpaces.view")(function* (
   const { body, rev, from } = yield* current(orgId, input.space, person.personId);
   const lists = yield* readLists(people, orgId, kinSpaceListsRead(body));
   const names = yield* toolNamesOf(orgId, null);
+  const now = yield* Clock.currentTimeMillis;
+  const me = `person:${person.personId}`;
+  const hasSensitive = lists.some((one) => one.rows.some((row) => row.sensitive === true));
+  const summaries = summariesFor(body, lists, me, now);
   return {
-    space: input.space,
-    body,
-    from,
-    rev,
-    history: yield* historyOf(orgId, input.space, person.personId),
-    can: { add: lists.filter((one) => one.add).map((one) => one.list) },
+    hasSensitive,
+    view: {
+      space: input.space,
+      body,
+      from,
+      rev,
+      history: yield* historyOf(orgId, input.space, person.personId),
+      can: { add: lists.filter((one) => one.add).map((one) => one.list) },
+      me,
+      people: [
+        ...[...names.people].map(([id, name]) => ({ id: `person:${id}`, name })),
+        ...[...names.agents].map(([id, name]) => ({ id: `agent:${id}`, name })),
+      ],
+      lists: lists.map(({ add: _add, ...one }) => {
+        const page = one.rows.slice(0, SPACE_LIST_PAGE);
+        const more = Math.max(0, one.rows.length - page.length);
+        return {
+          list: one.list,
+          fields: one.fields,
+          rows: page,
+          more,
+          total: one.rows.length,
+          nextCursor: more > 0 ? `o:${page.length}` : null,
+        };
+      }),
+      summaries,
+    } satisfies KinSpaceView,
+  };
+}, settled);
+
+/** The space for this person: their definition, server summaries, and first page of each list. */
+export const view = Effect.fn("KinSpaces.view")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  input: KinSpaceInput,
+) {
+  return (yield* viewWithMeta(people, input)).view;
+}, settled);
+
+const offsetOf = (cursor: string | undefined) => {
+  if (cursor === undefined) return Effect.succeed(0);
+  const found = /^o:(\d{1,9})$/.exec(cursor);
+  if (found === null)
+    return Effect.fail(
+      new KinChatError({ reason: "invalid_state", message: "That page cursor is stale." }),
+    );
+  return Effect.succeed(Number(found[1]));
+};
+
+/** One page of matching rows for a data block, filtered and sorted on the host. */
+export const rows = Effect.fn("KinSpaces.rows")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  input: KinSpaceRowsInput,
+) {
+  const { orgId } = input;
+  const person = yield* personIn(people, orgId);
+  const offset = yield* offsetOf(input.cursor);
+  const limit = Math.max(1, Math.min(input.limit ?? SPACE_LIST_PAGE, KIN_RECORDS_PAGE_CAP));
+  const { body } = yield* current(orgId, input.space, person.personId);
+  const block = kinSpaceBlocks(body).find((one) => one.id === input.part);
+  if (block === undefined || !("source" in block))
+    return yield* invalid(`There is no data part ${input.part} in this space.`);
+  const now = yield* Clock.currentTimeMillis;
+  const seq = yield* (yield* KinRecords).seq(orgId);
+  const lists = yield* readLists(people, orgId, [block.source.list]);
+  const list = lists[0];
+  if (list === undefined)
+    return {
+      rows: [],
+      total: 0,
+      nextCursor: null,
+      seq,
+      asOf: isoOf(now),
+    } satisfies KinSpaceRowsResult;
+  const kept = kinSpaceSourceRows(block.source, list.fields, list.rows, {
     me: `person:${person.personId}`,
-    people: [
-      ...[...names.people].map(([id, name]) => ({ id: `person:${id}`, name })),
-      ...[...names.agents].map(([id, name]) => ({ id: `agent:${id}`, name })),
-    ],
-    lists: lists.map(({ add: _add, ...one }) => one),
-  } satisfies KinSpaceView;
+    now,
+    param: input.param,
+  });
+  const slice = kept.slice(offset, offset + limit);
+  const next = offset + slice.length;
+  return {
+    rows: slice,
+    total: kept.length,
+    nextCursor: next < kept.length ? `o:${next}` : null,
+    seq,
+    asOf: isoOf(now),
+  } satisfies KinSpaceRowsResult;
+}, settled);
+
+/** Every matching row behind a data part (for agent `space_read` `behind`). */
+export const partRows = Effect.fn("KinSpaces.partRows")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  input: KinSpaceInput & { readonly part: string; readonly param?: string },
+) {
+  const { orgId } = input;
+  const person = yield* personIn(people, orgId);
+  const { body } = yield* current(orgId, input.space, person.personId);
+  const block = kinSpaceBlocks(body).find((one) => one.id === input.part);
+  if (block === undefined || !("source" in block)) return null;
+  const lists = yield* readLists(people, orgId, [block.source.list]);
+  const list = lists[0];
+  if (list === undefined) return { block, rows: [] as ReadonlyArray<KinSpaceRow> };
+  const now = yield* Clock.currentTimeMillis;
+  return {
+    block,
+    rows: kinSpaceSourceRows(block.source, list.fields, list.rows, {
+      me: `person:${person.personId}`,
+      now,
+      param: input.param,
+    }),
+  };
 }, settled);
 
 /** The spaces this person has, by the name their definition gives each. */
@@ -619,7 +848,7 @@ export const list = Effect.fn("KinSpaces.list")(function* (
 
 /**
  * What this person can build a space from: every block kind (the same for everyone), the lists
- * they may read with the fields they may read, what a block may run for them, slots and sizes.
+ * they may read with the fields they may read, what a block may run for them, and the slots.
  * A list they can't read isn't named at all.
  */
 export const catalogue = Effect.fn("KinSpaces.catalogue")(function* (
@@ -667,7 +896,6 @@ export const catalogue = Effect.fn("KinSpaces.catalogue")(function* (
       id,
       what: "The company's deal stages, as Clients draws them.",
     })),
-    limits: KIN_SPACE_LIMITS,
   } satisfies KinSpaceCatalogue;
 }, settled);
 

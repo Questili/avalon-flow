@@ -12,6 +12,7 @@ import {
   askersDirectChat,
   effectiveAudience,
   SHARED_REFUSAL,
+  turnAsker,
   turnChat,
 } from "./Audience.ts";
 import { billToolAllowed } from "./billsOnly.ts";
@@ -125,6 +126,12 @@ const ownReminderCancel: Condition = Effect.fnUntraced(function* (turn) {
 /** Every chat and person behind this turn belongs to one person's own direct chat. */
 const ownDirectTurn: Condition = Effect.fnUntraced(function* (turn) {
   return (yield* mailboxPerson(turn)) !== null;
+});
+
+/** One person asked this turn (in any chat), or it is their own direct chat. */
+const spaceAsker: Condition = Effect.fnUntraced(function* (turn) {
+  if (yield* aborted(turn)) return false;
+  return (yield* turnAsker(turn)) !== null || (yield* mailboxPerson(turn)) !== null;
 });
 
 /** The turn answers in the company chat: what it makes is shared with the whole team. */
@@ -264,10 +271,10 @@ export const SHARED_TOOLS = {
   company_profile: "refused",
   // How Kin is set up for the company is the owner level's to change.
   company_sections: "refused",
-  // A space is one person's own page: read and shaped only in their own chat with the agent.
-  space_read: ownDirectTurn,
-  space_shape: ownDirectTurn,
-  space_catalogue: ownDirectTurn,
+  // A space is one person's own page: read and shaped for the one person who asked, in any chat.
+  space_read: spaceAsker,
+  space_shape: spaceAsker,
+  space_catalogue: spaceAsker,
   numbers_watch: "refused",
   // A statement is the owner's bank account; reading one marks the turn as a sensitive read.
   statement_read: "refused",

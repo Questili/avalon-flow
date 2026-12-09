@@ -186,6 +186,7 @@ const MEMBER = [
   "kin.spaces.catalogue",
   "kin.spaces.change",
   "kin.spaces.list",
+  "kin.spaces.rows",
   "kin.spaces.shape",
   "kin.spaces.subscribe",
   "kin.tasksKeys.issue",

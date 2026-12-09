@@ -1,9 +1,4 @@
-import {
-  KIN_SPACE_LIMITS,
-  kinSpaceBlocks,
-  type KinSpaceField,
-  type KinSpaceList,
-} from "@t3tools/contracts";
+import { kinSpaceBlocks, type KinSpaceField, type KinSpaceList } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 
 import { applyOps, describeOps } from "./patch.ts";
@@ -223,7 +218,7 @@ describe("applyOps", () => {
     expect(out.ok).toBe(true);
   });
 
-  it("names what a part is missing and keeps to the sizes", () => {
+  it("names what a part is missing and keeps at least one page", () => {
     const missing = applyOps(
       starter,
       [{ op: "add", into: "home", part: { id: "x", type: "list", layout: "rows" } }],
@@ -238,13 +233,12 @@ describe("applyOps", () => {
         {
           op: "set",
           part: "prospects",
-          props: { columns: Array.from({ length: KIN_SPACE_LIMITS.shows + 1 }, () => "title") },
+          props: { columns: Array.from({ length: 45 }, () => "title") },
         },
       ],
       both,
     );
-    expect(wide.ok).toBe(false);
-    if (!wide.ok) expect(wide.errors[0]!.code).toBe("limit");
+    expect(wide.ok).toBe(true);
 
     const last = applyOps(
       { ...starter, pages: [starter.pages[0]!] },
@@ -325,47 +319,73 @@ describe("every route into a stored layout passes the same checks (review H5, H6
     ]);
   });
 
-  it("keeps to the space's depth, parts and size", () => {
-    const chain = (depth: number): Record<string, unknown> =>
-      depth === 0
-        ? { id: "leaf", type: "container", blocks: [] }
-        : { id: `level-${depth}`, type: "container", blocks: [chain(depth - 1)] };
-    expect(codes(applyOps(starter, [{ op: "add", into: "home", part: chain(8) }], both))).toEqual([
-      ["limit", null],
-    ]);
-    const wide = (n: number, prefix: string) =>
-      Array.from({ length: n }, (_, index) => ({
-        id: `${prefix}-${index}`,
-        type: "list",
-        layout: "rows",
-        source: { list: "clients" },
-        columns: ["title"],
-      }));
-    const many = Array.from({ length: 6 }, (_, index) => ({
-      op: "add",
-      into: "home",
-      part: { id: `box-${index}`, type: "container", blocks: wide(20, `row-${index}`) },
+  it("allows deeply nested containers, many pages, many blocks, many filters, many actions and bodies over 32 KB", () => {
+    let deep: Record<string, unknown> = { id: "leaf", type: "container", blocks: [] };
+    for (let depth = 1; depth <= 250; depth += 1) {
+      deep = { id: `level-${depth}`, type: "container", blocks: [deep] };
+    }
+    const deepOut = applyOps(starter, [{ op: "add", into: "home", part: deep }], both);
+    expect(deepOut.ok).toBe(true);
+
+    const thirtyBlocks = Array.from({ length: 30 }, (_, index) => ({
+      id: `row-${index}`,
+      type: "list",
+      title: `Invented Block ${index} — ${"summary ".repeat(80).trim()}`,
+      layout: "rows",
+      source: {
+        list: "clients",
+        where: Array.from({ length: 10 }, (_, w) => ({
+          field: "source",
+          op: "not",
+          value: `skip-${w}-${"v".repeat(30)}`,
+        })),
+      },
+      columns: ["title", "source"],
     }));
-    expect(codes(applyOps(starter, many, both))).toEqual([["limit", null]]);
-    const long = "x".repeat(81);
-    const params = applyOps(
-      starter,
-      [
-        {
-          op: "add",
-          into: "home",
-          part: {
-            id: "dated",
-            type: "list",
-            layout: "rows",
-            source: { list: "clients", params: { asOf: long, scenario: long } },
-            columns: ["title"],
-          },
+    const ops = [
+      ...Array.from({ length: 6 }, (_, index) => ({
+        op: "page.add" as const,
+        page: { id: `extra-${index}`, title: `Extra ${index}` },
+      })),
+      {
+        op: "add" as const,
+        into: "home",
+        part: { id: "big-box", type: "container", blocks: thirtyBlocks },
+      },
+      {
+        op: "add" as const,
+        into: "home",
+        part: {
+          id: "six-actions",
+          type: "actions",
+          items: Array.from({ length: 6 }, (_, index) => ({
+            id: `act-${index}`,
+            label: `Add prospect ${index}`,
+            op: "record.add",
+            list: "clients",
+            ask: ["title"],
+            set: { kind: "prospect" },
+          })),
         },
-      ],
-      both,
-    );
-    expect(params.ok).toBe(false);
+      },
+      {
+        op: "add" as const,
+        into: "home",
+        part: {
+          id: "dated",
+          type: "list",
+          layout: "rows",
+          source: { list: "clients", params: { asOf: "x".repeat(120), scenario: "y".repeat(120) } },
+          columns: ["title"],
+        },
+      },
+    ];
+    const large = applyOps(starter, ops, both);
+    expect(large.ok).toBe(true);
+    if (large.ok) {
+      expect(large.body.pages.length).toBe(9);
+      expect(new TextEncoder().encode(JSON.stringify(large.body)).length).toBeGreaterThan(32_768);
+    }
   });
 
   it("refuses moving a container into one inside it", () => {
