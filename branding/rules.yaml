@@ -1556,9 +1556,12 @@ leaks:
       files: [apps/server/src/project/AgentSessionScanner.ts]
     - reason: >-
         The Kin host runs the server from source with `--base-dir ~/.t3` (ops/kin/host). The host
-        scripts and the host CLI's hints read that home; all name the host's real paths.
+        scripts, the agent runner/client, and the host CLI's hints read or guard that home; all
+        name the host's real paths.
       leak: t3-home
       files:
+        - ops/kin/agent/client.ts
+        - ops/kin/agent/runner.ts
         - ops/kin/host/backup.sh
         - ops/kin/host/kin
         - ops/kin/host/kin-server.service
