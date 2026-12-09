@@ -571,6 +571,139 @@ export const checkProductName = (files: ReadonlyMap<string, string>) =>
         ),
     );
 
+const FOOTPRINT_PATH = "scripts/kin-t3-footprint.json";
+const ACTIVE_KIN_DOC_PATTERNS = [
+  "docs/user/kin*.md",
+  "ops/kin/**/README.md",
+  "docs/kin/KT.md",
+  "docs/kin/PLAN.md",
+  "docs/kin/RULES.md",
+] as const;
+const DOC_DRIFT_EXCLUDED_FILES = new Set([
+  "docs/kin/specs/approvals.md",
+  "docs/kin/prompts/lane-b-orchestrator.md",
+]);
+const DOC_DRIFT_ALLOW_RE = /<!--\s*kin-doc-allow:\s*([^\s>]+)\s+--\s+\S[\s\S]*?-->/g;
+const REPO_PATH_ROOT =
+  /^(?:apps|packages|ops|docs|scripts|branding|infra|evals|verification|oxlint-plugin-t3code|\.agents)\//;
+const GLOB_OR_PLACEHOLDER = /[*?[\]{}<>]|…|\.\.\./;
+const KIN_ENV_VAR_RE = /\b(KIN_[A-Z0-9_]+)(\*)?/g;
+const DOC_DRIFT_CODE_ROOTS = [
+  "apps",
+  "packages",
+  "ops",
+  "scripts",
+  "branding",
+  "infra",
+  "evals",
+  "oxlint-plugin-t3code",
+  ".github",
+] as const;
+
+const FootprintKinOwned = Schema.fromJsonString(
+  Schema.Struct({ kinOwned: Schema.Array(Schema.String) }),
+);
+const decodeFootprintKinOwned = Schema.decodeEffect(FootprintKinOwned);
+
+const docAllowedTokens = (source: string) =>
+  new Set([...source.matchAll(DOC_DRIFT_ALLOW_RE)].map((match) => match[1]!.replace(/\/+$/, "")));
+
+const isAllowedToken = (allowed: ReadonlySet<string>, token: string) =>
+  allowed.has(token) || allowed.has(token.replace(/\/+$/, ""));
+
+const resolveRelativeDocPath = (doc: string, target: string) => {
+  const docDir = doc.includes("/") ? doc.slice(0, doc.lastIndexOf("/")) : "";
+  const parts = (docDir === "" ? target : `${docDir}/${target}`).split("/");
+  const stack: Array<string> = [];
+  for (const part of parts) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") stack.pop();
+    else stack.push(part);
+  }
+  return stack.join("/");
+};
+
+/** Repo paths cited in an active doc via inline code spans or relative Markdown links. */
+const docReferencedRepoPaths = (doc: string, source: string) => {
+  const allowed = docAllowedTokens(source);
+  const body = source.replace(DOC_DRIFT_ALLOW_RE, "");
+  const refs = new Set<string>();
+  const addInline = (raw: string) => {
+    const cleaned = raw
+      .replace(/^[("'[]+|[)"'.,;:]+$/g, "")
+      .replace(/#.*$/, "")
+      .replace(/:L?\d+(?:-L?\d+)?$/, "");
+    if (!REPO_PATH_ROOT.test(cleaned)) return;
+    if (GLOB_OR_PLACEHOLDER.test(cleaned)) return;
+    if (cleaned.includes("/dist/")) return;
+    if (isAllowedToken(allowed, cleaned)) return;
+    refs.add(cleaned);
+  };
+  for (const match of body.matchAll(/`([^`\n]+)`/g)) {
+    for (const token of match[1]!.trim().split(/\s+/)) addInline(token);
+  }
+  for (const match of body.matchAll(/\]\(([^)#\s]+)(?:#[^)\s]*)?\)/g)) {
+    const target = match[1]!;
+    if (/^(?:https?:|mailto:)/i.test(target) || target.startsWith("/")) continue;
+    const resolved = resolveRelativeDocPath(doc, target);
+    if (
+      resolved !== "" &&
+      !GLOB_OR_PLACEHOLDER.test(resolved) &&
+      !isAllowedToken(allowed, resolved)
+    )
+      refs.add(resolved);
+  }
+  return [...refs].toSorted();
+};
+
+/**
+ * Checks literal `kinOwned` entries in `scripts/kin-t3-footprint.json` and active Kin docs for
+ * missing repo paths and undeclared `KIN_*` environment variables.
+ */
+export const checkDocAndManifestDrift = (input: {
+  readonly kinOwned: ReadonlyArray<string>;
+  readonly docs: ReadonlyMap<string, string>;
+  readonly declaredKinVars: ReadonlySet<string>;
+  readonly exists: (repoPath: string) => boolean;
+}) => {
+  const problems: Array<string> = [];
+  for (const entry of input.kinOwned) {
+    if (GLOB_OR_PLACEHOLDER.test(entry)) continue;
+    if (!input.exists(entry))
+      problems.push(
+        `kin drift: ${FOOTPRINT_PATH} lists kinOwned path "${entry}", which does not exist on disk.`,
+      );
+  }
+  const declaredList = [...input.declaredKinVars];
+  for (const [doc, source] of input.docs) {
+    if (DOC_DRIFT_EXCLUDED_FILES.has(doc)) continue;
+    const allowed = docAllowedTokens(source);
+    const body = source.replace(DOC_DRIFT_ALLOW_RE, "");
+    for (const ref of docReferencedRepoPaths(doc, source)) {
+      if (!input.exists(ref))
+        problems.push(
+          `kin drift: ${doc} references missing repo path "${ref}". Update or remove it, or allow a historical note with \`<!-- kin-doc-allow: ${ref} -- <reason> -->\`.`,
+        );
+    }
+    const missingVars = new Set<string>();
+    for (const match of body.matchAll(KIN_ENV_VAR_RE)) {
+      const name = match[1]!;
+      const isPrefixGlob = match[2] === "*";
+      const display = isPrefixGlob ? `${name}*` : name;
+      if (isAllowedToken(allowed, display) || isAllowedToken(allowed, name)) continue;
+      const declared = isPrefixGlob
+        ? declaredList.some((known) => known.startsWith(name))
+        : input.declaredKinVars.has(name);
+      if (!declared) missingVars.add(display);
+    }
+    for (const missing of [...missingVars].toSorted())
+      problems.push(
+        `kin drift: ${doc} documents undeclared env var "${missing}" (not found in source code or ops scripts). Remove it or allow a historical note with \`<!-- kin-doc-allow: ${missing} -- <reason> -->\`.`,
+      );
+  }
+  return problems;
+};
+
 /**
  * Kin's checks read Kin's files at the ref. Upstream's `main` has none, so
  * against it they would skip silently; they run against the closest Kin trunk instead.
@@ -687,6 +820,54 @@ export const kinBranchChecks = Effect.fn("kinBranchChecks")(function* (
   const named = new Map<string, string>();
   for (const dir of KIN_NAME_DIRS) for (const entry of yield* copyFiles(dir)) named.set(...entry);
   problems.push(...checkProductName(named));
+
+  const footprintText = yield* onDisk(FOOTPRINT_PATH);
+  const kinOwned = Option.isNone(footprintText)
+    ? []
+    : yield* decodeFootprintKinOwned(footprintText.value).pipe(
+        Effect.map((decoded) => decoded.kinOwned),
+        Effect.catch((error) =>
+          Effect.sync(() => {
+            problems.push(`${FOOTPRINT_PATH}: ${error.message}`);
+            return [] as ReadonlyArray<string>;
+          }),
+        ),
+      );
+  const activeDocFiles = yield* gitLines(root, ["ls-files", "--", ...ACTIVE_KIN_DOC_PATTERNS]);
+  if (kinOwned.length > 0 || activeDocFiles.length > 0) {
+    const docs = new Map<string, string>();
+    for (const doc of activeDocFiles) {
+      if (DOC_DRIFT_EXCLUDED_FILES.has(doc)) continue;
+      const text = yield* onDisk(doc);
+      if (Option.isSome(text)) docs.set(doc, text.value);
+    }
+    const declaredKinVars = new Set<string>();
+    if (docs.size > 0) {
+      const sourceFiles = yield* gitLines(root, ["ls-files", "--", ...DOC_DRIFT_CODE_ROOTS]);
+      for (const file of sourceFiles) {
+        if (file.endsWith(".md") || TEST_PATH.test(file)) continue;
+        const text = yield* onDisk(file);
+        if (Option.isNone(text)) continue;
+        for (const match of text.value.matchAll(KIN_ENV_VAR_RE)) declaredKinVars.add(match[1]!);
+      }
+    }
+    const candidates = new Set<string>();
+    for (const entry of kinOwned) if (!GLOB_OR_PLACEHOLDER.test(entry)) candidates.add(entry);
+    for (const [doc, text] of docs)
+      for (const ref of docReferencedRepoPaths(doc, text)) candidates.add(ref);
+    const existingPaths = new Set<string>();
+    for (const candidate of candidates) {
+      if (yield* fs.exists(path.join(root, candidate))) existingPaths.add(candidate);
+    }
+    problems.push(
+      ...checkDocAndManifestDrift({
+        kinOwned,
+        docs,
+        declaredKinVars,
+        exists: (repoPath) => existingPaths.has(repoPath),
+      }),
+    );
+  }
 
   // The iOS build brands a copy and fails on any upstream identity left; catch that here.
   if (yield* fs.exists(path.join(root, "branding/rules.yaml"))) {

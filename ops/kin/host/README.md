@@ -101,8 +101,8 @@ KIN_MEMORY_SSH_COMMAND="ssh -i /home/kin/.config/kin/kin-memory-deploy-key -o Id
 
 Point `KIN_MEMORY_REPOSITORIES` at the SSH URL (`git@github.com:<owner>/<memory repo>.git`), make sure `~/.ssh/known_hosts` holds GitHub's host key, and restart `kin-server`. Keeping the key out of `~/.ssh` keeps it to the memory repo alone. **Who can read the key.** Anything that runs as `kin`: Avalon Flow's server, and an agent's shell in a turn only the owner and co-owners read that has read no outside text (chats with other people, and turns that read outside text, get no shell). Keep GitHub's own containment as a second wall:
 
-- While every lead is at L0, protect `main` in the memory repo with a ruleset that requires a pull request and the `memory-check` workflow, with no bypass for this deploy key. The key can then update every ref except `main`, so a branch it pushes is never trusted on its own (see `ops/kin/memory-repo/README.md`, Workflow permissions).
-- Raising a lead to L1 (whose memory writes Avalon Flow merges into `main`) wants a key no agent can read. An owner-only turn's shell can read this one, so L1 gives that agent's shell `main` too. It stays the owner's call.
+- Protect `main` in the memory repo with a ruleset that requires a pull request and the `memory-check` workflow, with no bypass for this deploy key. The key can then update every ref except `main`, so a branch it pushes is never trusted on its own (see `ops/kin/memory-repo/README.md`, Workflow permissions).
+- Keep the deploy key scoped to the memory repo alone and outside `~/.ssh`: an owner-only turn's shell runs as `kin`, so GitHub's ruleset and `CODEOWNERS` are what protect `main` and guard-rail files.
 
 **HTTPS.** Set `KIN_MEMORY_CREDENTIAL_HELPER` to a git credential helper's name or absolute path, with an `https://` repo URL.
 
@@ -143,18 +143,7 @@ Running it again with the same name and domain changes nothing and prints the ex
 
 - `kin lead list` shows every lead with its level, owner chat and whether it's retired.
 - `kin lead character` lists each lead's character doc; `--agent <agent id> --file <path>` or `--from-dir <dir>` sets characters from Markdown files on the host, as a new version each. See [Setting agents' characters](../../../docs/operations/kin-characters.md).
-- `kin lead retire <agent id>` retires one and `kin lead restore <agent id>` brings it back; the owner's last lead can't be retired. Nothing is deleted. Its queued events expire, its timers and schedules pause and its approval requests close at once; a running server stops its current turn within a minute, or at its next start if it's stopped.
-
-## Approve from the phone
-
-Level raises need your signature from a phone's approval key. Any phone paired as you can become one: only the genuine Avalon Flow app on a real phone can make a key Avalon Flow accepts, and only your own session can register it.
-
-1. Pair the phone (above). On it, open Avalon Flow, then Approvals, and tap **Set up approvals on this phone**. It makes a key in the phone's secure hardware, and the phone can approve straight away. Every approval asks for Face ID.
-2. Avalon Flow posts a notice in your own chat (the chief of staff's, if you have one) and pushes it to your phones, saying which phone and when. If that wasn't you, remove it.
-
-**Settings → Approvals** in Avalon Flow on the web or desktop, and **Approvals** in the phone app, list the phones that can approve and the last few changes. Remove a lost phone there; anything it approved that hadn't run yet is cancelled. You can remove the last one, and then nothing can be approved until a phone is set up again. At most 10 phones can approve at once.
-
-The host must recognise the Avalon Flow app: set `KIN_IOS_APP_ID` (`<teamId>.<bundleId>`) and, for Android, `KIN_ANDROID_PACKAGE` and `KIN_ANDROID_SIGNING_CERT_SHA256` in `~/.t3/service.env`. Without them every phone is refused. `KIN_IOS_APP_ATTEST_DEVELOPMENT=true` also accepts development builds of the iPhone app; leave it unset on a real host. Simulators are always refused.
+- `kin lead retire <agent id>` retires one and `kin lead restore <agent id>` brings it back; the owner's last lead can't be retired. Nothing is deleted. Its queued events expire, its timers, schedules and mail rules pause, and its held questions, watches and host troubles close at once; a running server stops its current turn within a minute, or at its next start if it's stopped.
 
 ## Phone notifications
 

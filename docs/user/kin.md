@@ -19,7 +19,7 @@ where you were. What you see in each depends on your place in the team; see
 [Who sees and does what](#who-sees-and-does-what).
 
 Settings has **You** (your profile, notifications and appearance) for everyone, and for the owner and co-owners
-**Company** (Team, Agents, Check-ins, Connections, Deals, Memory, Company details, Approvals, and
+**Company** (Team, Agents, Check-ins, Connections, Deals, Memory, Company details, and
 Standing rules and Recommendations for the owner alone). A member with **Can see Clients** has a Company group with
 Deals only, to read the company's deal stages. On the
 computer Avalon Flow runs on, **This computer** holds the app's own settings, such as providers and models,
@@ -71,7 +71,7 @@ and a reply you asked for alert as normal outside quiet hours. Only you can chan
 **Settings → Notifications** sets how this device tells you about new messages. On the web and the
 desktop app it alerts you while Avalon Flow is open in a window you aren't looking at; on the phone it opens
 the phone's own notification settings. On Android those list Avalon Flow's kinds apart (Messages, Questions
-and approvals, Briefs, Devices and security), so you can silence one and keep the rest.
+and decisions, Briefs, Devices and security, Quiet hours), so you can silence one and keep the rest.
 
 Opening a chat clears its unread dot and takes its notifications away. A **New** line marks where
 the messages you hadn't seen begin, and stays there while the chat is open. An agent may still
@@ -206,10 +206,6 @@ card, and typing "yes" in the chat doesn't count:
 - recording money received for a receipt that has no payment yet;
 - changing the company details.
 
-Changing what an agent may do needs more: an approval with Face ID on a
-phone set up under **Settings → Approvals** in the Avalon Flow app. Until one is set up, nothing that needs
-approval can happen.
-
 ## Messaging a teammate or an agent
 
 Anyone can message anyone else on the team: **New → Message someone**, or **Message** on their
@@ -321,7 +317,7 @@ Money.
 
 Everything a key changes, and every message it sends, shows as from your coding agent. Some things
 stay a tap in Avalon Flow itself
-and have no way in through a key: answering cards (Confirm, choices, approvals), sending money or
+and have no way in through a key: answering cards (Confirm, choices), sending money or
 mail out of the company, recording or changing money (an invoice draft aside), people and their
 access, connections, sign-ins and keys, updates, backups and company settings, and deleting or
 archiving anything.
@@ -841,7 +837,7 @@ on the projects they lead.
 | Add or take people off a project                     | Yes                                 | No                                                                               | On their projects                                    |
 | Docs                                                 | All                                 | Company docs with **Can see Docs**, and their projects' docs                     |                                                      |
 | Restore an older version of a doc                    | Yes                                 | No                                                                               |                                                      |
-| Confirm an email, statement or receipt; approve      | Yes                                 | No                                                                               |                                                      |
+| Confirm an email, statement or receipt               | Yes                                 | No                                                                               |                                                      |
 | Settings, Check-ins, Connections, Memory, Team       | Yes                                 | Their own profile, and Deals to read with **Can see Clients**                    |                                                      |
 
 The owner and co-owners edit a member's profile. Only the owner himself edits a co-owner's

@@ -44,8 +44,6 @@
     "apps/web/src/routes/_chat.settings.check-ins.tsx",
     "apps/web/src/routes/_chat.settings.company.tsx",
     "apps/web/src/routes/_chat.settings.kin-connections.tsx",
-    "apps/web/src/components/settings/ApprovalsSettings*",
-    "apps/mobile/plugins/withKinApprovalKey.cjs",
     "apps/mobile/src/lib/kinOnly*",
     "apps/mobile/src/features/layout/workspace/AppHomeScreen.tsx",
     "apps/mobile/src/features/review/PatchDiffView.tsx",

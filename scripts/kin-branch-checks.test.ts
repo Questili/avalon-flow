@@ -14,6 +14,7 @@ import {
   APPROVED_GUARDS,
   ApprovedGuards,
   branchCommits,
+  checkDocAndManifestDrift,
   checkInstructions,
   checkPeopleChange,
   checkProductName,
@@ -529,5 +530,129 @@ export const { useKinDeals } = makeKinDealsHooks(kinHookApp);
       'kin name: kin/Welcome.tsx:2 says "T3 Kin"; the product is called Kin.',
       'kin name: kin/Label.tsx:4 says "T3 Kin"; the product is called Kin.',
     ]);
+  });
+
+  it("passes doc-and-manifest drift check for valid docs and existing kinOwned paths", () => {
+    const existing = new Set([
+      "apps/web/src/routes/_chat.settings.approvals.tsx",
+      "apps/server/src/kin/lead/Retirement.ts",
+      "docs/kin/RULES.md",
+      "ops/kin/memory-repo/README.md",
+    ]);
+    const problems = checkDocAndManifestDrift({
+      kinOwned: ["apps/server/src/kin/**", "apps/web/src/routes/_chat.settings.approvals.tsx"],
+      docs: new Map([
+        [
+          "ops/kin/host/README.md",
+          "Set `KIN_ENABLED=true` and `KIN_APNS_*` in service.env. See `ops/kin/memory-repo/README.md` and [rules](../../../docs/kin/RULES.md).\nBuild output lives in `apps/server/dist/client`.\n",
+        ],
+        [
+          "docs/kin/KT.md",
+          "Lead retirement lives in `apps/server/src/kin/lead/Retirement.ts:L139-L151` and [RULES.md](RULES.md).\n",
+        ],
+      ]),
+      declaredKinVars: new Set(["KIN_ENABLED", "KIN_APNS_KEY_ID"]),
+      exists: (repoPath) => existing.has(repoPath),
+    });
+    assert.deepStrictEqual(problems, []);
+  });
+
+  it("flags missing literal kinOwned paths, deleted doc paths, and undeclared KIN_* vars", () => {
+    const existing = new Set(["apps/server/src/kin/push/index.ts"]);
+    const problems = checkDocAndManifestDrift({
+      kinOwned: [
+        "apps/mobile/plugins/withKinApprovalKey.cjs",
+        "apps/web/src/components/settings/ApprovalsSettings*",
+      ],
+      docs: new Map([
+        [
+          "ops/kin/host/README.md",
+          "Set `KIN_IOS_APP_ID` and `KIN_RETIRED_*`. See `apps/server/src/kin/approvals/` and [missing](../../../docs/kin/gone.md).\n",
+        ],
+      ]),
+      declaredKinVars: new Set(["KIN_ENABLED"]),
+      exists: (repoPath) => existing.has(repoPath),
+    });
+    assert.lengthOf(problems, 5);
+    assert.include(problems[0], 'kinOwned path "apps/mobile/plugins/withKinApprovalKey.cjs"');
+    assert.include(problems[1], 'missing repo path "apps/server/src/kin/approvals/"');
+    assert.include(problems[2], 'missing repo path "docs/kin/gone.md"');
+    assert.include(problems[3], 'undeclared env var "KIN_IOS_APP_ID"');
+    assert.include(problems[4], 'undeclared env var "KIN_RETIRED_*"');
+  });
+
+  it("skips excluded historical docs and honours kin-doc-allow comments", () => {
+    const problems = checkDocAndManifestDrift({
+      kinOwned: [],
+      docs: new Map([
+        [
+          "docs/kin/specs/approvals.md",
+          "Historical reference to `KIN_IOS_APP_ID` and `apps/server/src/kin/approvals/`.\n",
+        ],
+        [
+          "docs/kin/prompts/lane-b-orchestrator.md",
+          "Historical reference to `apps/mobile/modules/kin-approval-key/`.\n",
+        ],
+        [
+          "docs/kin/RULES.md",
+          "<!-- kin-doc-allow: KIN_OLD_FLAG -- historical migration note -->\n<!-- kin-doc-allow: apps/server/src/kin/old.ts -- historical migration note -->\nOld flag `KIN_OLD_FLAG` lived in `apps/server/src/kin/old.ts`.\n",
+        ],
+      ]),
+      declaredKinVars: new Set(),
+      exists: () => false,
+    });
+    assert.deepStrictEqual(problems, []);
+  });
+
+  it.effect("runs the doc-and-manifest drift check in kinBranchChecks", () => {
+    const root = NodeFS.realpathSync(
+      NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-kin-drift-")),
+    );
+    const env = {
+      ...Object.fromEntries(
+        Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
+      ),
+      GIT_CONFIG_GLOBAL: NodeOS.devNull,
+      GIT_CONFIG_NOSYSTEM: "1",
+    };
+    const git = (...args: Array<string>) =>
+      NodeChildProcess.execFileSync(
+        "git",
+        ["-c", "user.name=Rhea", "-c", "user.email=rhea@ambermill.invalid", ...args],
+        { cwd: root, encoding: "utf8", env },
+      ).trim();
+    const write = (file: string, content: string) => {
+      NodeFS.mkdirSync(NodePath.dirname(NodePath.join(root, file)), { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(root, file), content);
+    };
+    return Effect.gen(function* () {
+      git("init", "-q", "-b", "main");
+      write(MIGRATIONS, loader("1_First"));
+      write("apps/server/src/kin/env.ts", 'export const flag = process.env["KIN_ENABLED"];\n');
+      write(
+        "scripts/kin-t3-footprint.json",
+        JSON.stringify({ kinOwned: ["apps/server/src/kin/env.ts", "apps/mobile/gone.cjs"] }),
+      );
+      write(
+        "ops/kin/host/README.md",
+        "Use `KIN_ENABLED` and `KIN_MISSING_FLAG`. See `apps/server/src/kin/deleted.ts`.\n",
+      );
+      git("add", ".");
+      git("commit", "-q", "-m", "base");
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const { problems } = yield* kinBranchChecks(root, "main", 14).pipe(
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make((command) => spawner.spawn(ChildProcess.setEnv(command, env))),
+        ),
+      );
+      assert.lengthOf(problems, 3);
+      assert.include(problems[0], 'kinOwned path "apps/mobile/gone.cjs"');
+      assert.include(problems[1], 'missing repo path "apps/server/src/kin/deleted.ts"');
+      assert.include(problems[2], 'undeclared env var "KIN_MISSING_FLAG"');
+    }).pipe(
+      Effect.provide(NodeServices.layer),
+      Effect.ensuring(Effect.sync(() => NodeFS.rmSync(root, { recursive: true, force: true }))),
+    );
   });
 });
