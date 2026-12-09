@@ -666,6 +666,23 @@ export const prepareMail = Effect.fn("KinSending.prepareMail")(function* (
   return { prepared, picked: billed?.note ?? null, solo };
 });
 
+const isSoloCalendar = Effect.fnUntraced(function* (input: {
+  readonly provider: MailProvider;
+  readonly http: HttpClient.HttpClient;
+  readonly token: Effect.Effect<string, KinGatewayError | KinChatError>;
+  readonly mailbox: Mailbox;
+  readonly calendarId: string;
+  readonly resolvedToken?: string | null;
+}) {
+  if (input.calendarId === "primary") return true;
+  const check = input.provider.isOwnedUnsharedCalendar;
+  if (check === undefined) return false;
+  const tok = input.resolvedToken ?? (yield* input.token);
+  return yield* check(input.http, tok, input.mailbox, input.calendarId).pipe(
+    Effect.orElseSucceed(() => false),
+  );
+});
+
 /** What a mail send tool would send, checked and filled in from the thread it answers. */
 const prepareOne = Effect.fn("KinSending.prepareOne")(function* (input: {
   readonly provider: MailProvider;
@@ -702,7 +719,17 @@ const prepareOne = Effect.fn("KinSending.prepareOne")(function* (input: {
       eventId,
     );
     const { target, solo: masterSolo } = yield* deleteTarget(event, eventId, mailbox);
-    let solo = calendarId === "primary" && masterSolo;
+    const ownCalendar = masterSolo
+      ? yield* isSoloCalendar({
+          provider: input.provider,
+          http: input.http,
+          token: input.token,
+          mailbox,
+          calendarId,
+          resolvedToken: token,
+        })
+      : false;
+    let solo = ownCalendar && masterSolo;
     let notifyGuests = target.notifyGuests;
     if (solo && event.recurrence === "series") {
       const checked = yield* checkSeriesInstances({
@@ -793,12 +820,22 @@ const prepareOne = Effect.fn("KinSending.prepareOne")(function* (input: {
         otherOrganizerOf(mailbox, existing));
     const canGuardUpdate =
       existing === null || (Boolean(existing.revision) && existing.status !== "cancelled");
-    let solo =
-      calendarId === "primary" &&
+    const eventSolo =
       input.account !== null &&
       canGuardUpdate &&
       !existingHasOthers &&
       !hasOtherInvitees(mailbox, invitees);
+    const ownCalendar = eventSolo
+      ? yield* isSoloCalendar({
+          provider: input.provider,
+          http: input.http,
+          token: input.token,
+          mailbox,
+          calendarId,
+          resolvedToken: token,
+        })
+      : false;
+    let solo = ownCalendar && eventSolo;
     if (solo && existing !== null && existing.recurrence === "series" && token !== null) {
       const checked = yield* checkSeriesInstances({
         provider: input.provider,

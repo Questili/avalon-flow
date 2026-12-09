@@ -36,6 +36,8 @@ import {
   kinToolHoldCopy,
   kinToolModeLabel,
   kinToolModeOptionLabel,
+  kinToolAudienceOptionLabel,
+  kinToolOwnerOnlyCopy,
   kinToolRows,
   kinToolMark,
   KIN_CONNECTIONS_COPY,
@@ -520,14 +522,14 @@ describe("one account's mail permissions", () => {
 
     const saveCopy = kinToolCopy({ name: "calendar_save_event", title: "save" });
     const delCopy = kinToolCopy({ name: "calendar_delete_event", title: "delete" });
-    expect(saveCopy.line).toContain("main calendar");
+    expect(saveCopy.line).toContain("own unshared calendars");
     expect(saveCopy.line).toContain("repeating series may still ask");
-    expect(saveCopy.line).toContain("another calendar");
+    expect(saveCopy.line).toContain("shared calendar");
     expect(saveCopy.line).not.toContain("Solo");
     expect(saveCopy.line).not.toContain("repeating series on your main calendar");
-    expect(delCopy.line).toContain("main calendar");
+    expect(delCopy.line).toContain("own unshared calendars");
     expect(delCopy.line).toContain("repeating series may still ask");
-    expect(delCopy.line).toContain("another calendar");
+    expect(delCopy.line).toContain("shared calendar");
     expect(delCopy.line).not.toContain("Solo");
   });
 
@@ -646,5 +648,69 @@ describe("Connections, grouped", () => {
     const rows = [{ state: "waiting" }, { state: "approved" }, { state: "waiting" }];
     expect(kinWaitingCount(rows, (row) => row.state === "waiting")).toBe(2);
     expect(kinWaitingCount(null, () => true)).toBeNull();
+  });
+
+  it("maps tool audience and default owner-only reasons for Settings controls", () => {
+    const base = {
+      connectionId: KinConnectionId.make("conn-1"),
+      definition: {
+        name: "purge",
+        title: "Purge",
+        description: "Delete permanently.",
+        inputSchema: {},
+        annotations: null,
+      },
+      accepted: null,
+      pinDigest: "sha256:1",
+      mode: "read" as const,
+      suggestedMode: "read" as const,
+      openWorld: false,
+      changed: false,
+      firstSeenAt: 0,
+      changedAt: null,
+      acceptedAt: 0,
+      removedAt: null,
+    };
+    const rows = kinToolRows([
+      {
+        ...base,
+        name: "purge",
+        audience: "owner_only",
+        marks: {
+          sendsMoney: "no",
+          sendsMail: "no",
+          changesAccess: "no",
+          irreversibleDelete: "yes",
+          unsure: false,
+          ownerSet: false,
+          source: "smallModel",
+        },
+      },
+      {
+        ...base,
+        name: "purge_opened",
+        audience: "teammates",
+        audienceOwnerSet: true,
+        marks: {
+          sendsMoney: "no",
+          sendsMail: "no",
+          changesAccess: "no",
+          irreversibleDelete: "yes",
+          unsure: false,
+          ownerSet: false,
+          source: "smallModel",
+        },
+      },
+    ]);
+    const purge = rows.find((r) => r.name === "purge")!;
+    const opened = rows.find((r) => r.name === "purge_opened")!;
+    expect(purge.audience).toBe("owner_only");
+    expect(purge.ownerOnlyReason).toBe("irreversibleDelete");
+    expect(kinToolOwnerOnlyCopy(purge)).toContain("deletes permanently");
+    expect(opened.audience).toBe("teammates");
+    expect(opened.audienceOwnerSet).toBe(true);
+    expect(kinToolOwnerOnlyCopy(opened)).toBeNull();
+    expect(kinToolAudienceOptionLabel("teammates")).toBe("Teammates can use this");
+    expect(kinToolAudienceOptionLabel("owner_only")).toBe("Owner level only");
   });
 });

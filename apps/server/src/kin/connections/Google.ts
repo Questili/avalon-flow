@@ -11,6 +11,7 @@ import {
   SERIES_INSTANCE_MAX_PAGES,
   addressesIn,
   isPlainAddress,
+  isPrimaryAccount,
   type MailAgendaEvent,
   type MailArrival,
   type MailCalendarEvent,
@@ -82,6 +83,7 @@ const GOOGLE_AUTH_EXTRA = {
 
 const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me";
 const CALENDAR = "https://www.googleapis.com/calendar/v3/calendars";
+const CALENDAR_LIST = "https://www.googleapis.com/calendar/v3/users/me/calendarList";
 
 const GOOGLE = {
   name: "Google",
@@ -764,6 +766,33 @@ const google: MailVendor = {
     api(context, `${CALENDAR}/${encodeURIComponent(calendarId)}`).pipe(
       Effect.map((calendar) => text(field(calendar, "summary")) ?? null),
     ),
+  isOwnedUnsharedCalendar: Effect.fn("KinGoogle.isOwnedUnsharedCalendar")(
+    function* (context, calendarId) {
+      if (calendarId === "primary") return true;
+      const entry = yield* api(context, `${CALENDAR_LIST}/${encodeURIComponent(calendarId)}`);
+      if (text(field(entry, "accessRole")) !== "owner") return false;
+      if (field(entry, "primary") === true) return true;
+      const acl = yield* api(context, `${CALENDAR}/${encodeURIComponent(calendarId)}/acl`, {
+        maxResults: "250",
+      });
+      if (text(field(acl, "nextPageToken")) !== undefined) return false;
+      const items = field(acl, "items");
+      if (!Array.isArray(items)) return false;
+      for (const rule of items) {
+        if (text(field(rule, "role")) === "none") continue;
+        const scopeType = text(field(rule, "scope", "type"));
+        const scopeValue = text(field(rule, "scope", "value"));
+        if (
+          scopeType !== "user" ||
+          scopeValue === undefined ||
+          !isPrimaryAccount(context.mailbox, scopeValue)
+        ) {
+          return false;
+        }
+      }
+      return true;
+    },
+  ),
   // Deleted and cancelled events come back as `cancelled`; a series, one occurrence at a time.
   activity: (context, since, _cursor, now) =>
     Effect.all({

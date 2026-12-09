@@ -5,9 +5,11 @@ import * as Operations from "../operations/Operations.ts";
 import { requiresTap, type OperationMark } from "../operations/registry.ts";
 import {
   KinDecisionModel,
+  activeOwnerAudience,
   activeOwnerMarks,
   classifyConnectionTools,
   clearLapsedFlag,
+  clearOwnerModeMarks,
   decodeOwnerMarks,
   decodeStoredMarks,
   encodeOwnerMarks,
@@ -15,12 +17,16 @@ import {
   fallbackMarks,
   marksWorsened,
   mergeChangedMarks,
+  mergeOwnerAudienceMarks,
+  mergeOwnerModeMarks,
   needsModelJudgment,
   operationMarkFromTool,
   requiresOwnerLevelTool,
   toolHold,
   strictestMode,
   suggestedModeFromMarks,
+  worsenedDimensions,
+  type WorsenedDimension,
 } from "./marking.ts";
 import { McpSchema } from "effect/ai";
 import { pauseMailRulesFor } from "../arrivals/ruleLifecycle.ts";
@@ -57,11 +63,13 @@ import {
   type KinConnectionSetReachInput,
   type KinConnectionSetSendFrom,
   type KinConnectionSetSendFromInput,
+  type KinConnectionSetToolAudienceInput,
   type KinConnectionSetToolModesInput,
   type KinConnectionUpdateInput,
   type KinConnectionsInput,
   type KinConnectionsView,
   type KinConnectionToolMode,
+  KinMessageId,
   type KinMineCalendarInput,
   type KinMineCalendarResult,
   type KinMyMailbox,
@@ -120,7 +128,8 @@ import { type AgentIdentity, KinIdentity, type PersonIdentity } from "../chat/Ki
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { KIN_MAIL_FILE_OWNER } from "../chat/KinAttachmentStore.ts";
 import { chatShared } from "../chat/sharing.ts";
-import { peopleBehind, turnChat } from "../lead/Audience.ts";
+import { peopleBehind, turnAskerIsOwnerLevel, turnChat } from "../lead/Audience.ts";
+import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { KinAsks } from "../questions/KinAsks.ts";
@@ -253,7 +262,7 @@ import { SECRET_REQUEST_REFUSAL } from "../lead/SharedTools.ts";
 export const SHARED_CONNECTIONS =
   "I don't use the company's connected services in chats with other people.";
 export const OWNER_ONLY_TOOL = (toolName: string) =>
-  `${toolName} can only be run in an owner-level chat.`;
+  `${toolName} can only be run when asked by the owner or a co-owner.`;
 export const ALWAYS_ASK =
   "This tool sends something out of the company: it can be Off or Ask me, never Read.";
 const sendOptions = [
@@ -952,6 +961,7 @@ export class KinConnections extends Context.Service<
     readonly setKey: Owner<KinConnectionSetKeyInput, KinConnectionDetail>;
     readonly refreshTools: Owner<KinConnectionRef, KinConnectionDetail>;
     readonly setToolModes: Owner<KinConnectionSetToolModesInput, KinConnectionDetail>;
+    readonly setToolAudience: Owner<KinConnectionSetToolAudienceInput, KinConnectionDetail>;
     readonly acceptToolChanges: Owner<KinConnectionAcceptInput, KinConnectionDetail>;
     readonly update: Owner<KinConnectionUpdateInput, KinConnectionDetail>;
     readonly setReach: Owner<KinConnectionSetReachInput, KinConnectionDetail>;
@@ -1313,7 +1323,7 @@ const make = Effect.gen(function* () {
     const tools = yield* toolsOf(orgId, connectionId).pipe(provideSql);
     return {
       connection: yield* withSendState(row, connectionView(row, tools)),
-      tools: tools.map((tool) => toolView(tool, alwaysAsk(row, tool.name))),
+      tools: tools.map((tool) => toolView(tool, alwaysAsk(row, tool.name), row.kind === "builtin")),
     };
   });
   /** A mail sign-in from before Kin sent anything shows "Sign in again to allow sending". */
@@ -1986,6 +1996,13 @@ const make = Effect.gen(function* () {
       tools: toMark,
       fallbackModel: attachedModel,
     });
+    const lapsedNotices: Array<{
+      readonly toolName: string;
+      readonly toolTitle: string | null;
+      readonly digest: string;
+      readonly reasons: ReadonlyArray<WorsenedDimension>;
+      readonly isAlwaysAsk: boolean;
+    }> = [];
     yield* sql.withTransaction(
       Effect.gen(function* () {
         const stored = yield* toolsOf(orgId, row.connectionId).pipe(provideSql);
@@ -2021,6 +2038,7 @@ const make = Effect.gen(function* () {
               prev === undefined
                 ? Option.none()
                 : activeOwnerMarks(prev.ownerMarksJson, prev.pinDigest);
+            const prevAudience = activeOwnerAudience(prev?.ownerMarksJson ?? null);
             const keepStrictOwner =
               Option.isSome(prevOwner) &&
               (prevOwner.value.mode === "off" || prevOwner.value.mode === "ask");
@@ -2034,10 +2052,11 @@ const make = Effect.gen(function* () {
                 ? undefined
                 : mergeChangedMarks(prev?.marksJson ?? null, rawMarks);
             const toolAlwaysAsk = alwaysAsk(row, tool.name);
+            const gained = worsenedDimensions(prev?.marksJson ?? null, rawMarks);
             const worsened = marksWorsened(prev?.marksJson ?? null, rawMarks, baseMarks);
             const keepAllowedOwner = hadActiveAllowed && !worsened && !toolAlwaysAsk;
-            const lapsedAllowed =
-              (hadActiveAllowed && (worsened || toolAlwaysAsk)) || hadStaleAllowed;
+            const lapsedActiveAllowed = hadActiveAllowed && (worsened || toolAlwaysAsk);
+            const lapsedAllowed = lapsedActiveAllowed || hadStaleAllowed;
             const suggested =
               baseMarks === undefined ? "ask" : suggestedModeFromMarks(baseMarks, toolAlwaysAsk);
             const prevParsed =
@@ -2053,34 +2072,78 @@ const make = Effect.gen(function* () {
               ? prev!.mode
               : keepAllowedOwner
                 ? "read"
-                : lapsedAllowed
-                  ? suggested
-                  : prev === undefined
+                : lapsedActiveAllowed
+                  ? "ask"
+                  : lapsedAllowed
                     ? suggested
-                    : prev.mode === "off"
-                      ? "off"
-                      : strictestMode(prevWasOnlyUnjudgedOrUnsure ? "read" : prev.mode, suggested);
+                    : prev === undefined
+                      ? suggested
+                      : prev.mode === "off"
+                        ? "off"
+                        : strictestMode(
+                            prevWasOnlyUnjudgedOrUnsure ? "read" : prev.mode,
+                            suggested,
+                          );
             const finalMarks =
               baseMarks === undefined
                 ? undefined
                 : lapsedAllowed && nextMode === "ask"
                   ? { ...baseMarks, lapsedFromAllowed: true }
                   : baseMarks;
-            const nextOwnerMarksJson = lapsedAllowed
-              ? null
-              : keepAllowedOwner && Option.isSome(prevActiveOwner)
-                ? encodeOwnerMarks({ ...prevActiveOwner.value, digest })
-                : undefined;
+            const nextOwnerPayload: Record<string, unknown> = {};
+            if (keepStrictOwner && Option.isSome(prevOwner)) {
+              nextOwnerPayload.mode = prevOwner.value.mode;
+              if (prevOwner.value.setAt !== undefined)
+                nextOwnerPayload.setAt = prevOwner.value.setAt;
+              if (prevOwner.value.digest !== undefined)
+                nextOwnerPayload.digest = prevOwner.value.digest;
+              if (prevOwner.value.setBy !== undefined)
+                nextOwnerPayload.setBy = prevOwner.value.setBy;
+            } else if (keepAllowedOwner && Option.isSome(prevActiveOwner)) {
+              nextOwnerPayload.mode = "read";
+              nextOwnerPayload.setAt = prevActiveOwner.value.setAt;
+              nextOwnerPayload.digest = digest;
+              if (prevActiveOwner.value.setBy !== undefined)
+                nextOwnerPayload.setBy = prevActiveOwner.value.setBy;
+            }
+            if (Option.isSome(prevAudience)) {
+              const keepAudience = prevAudience.value.audience === "owner_only" || !worsened;
+              if (keepAudience) {
+                nextOwnerPayload.audience = prevAudience.value.audience;
+                nextOwnerPayload.audienceSetAt = prevAudience.value.setAt;
+                nextOwnerPayload.audienceDigest = digest;
+                if (prevAudience.value.setBy !== undefined)
+                  nextOwnerPayload.audienceSetBy = prevAudience.value.setBy;
+              }
+            }
+            const nextOwnerMarksJson =
+              Object.keys(nextOwnerPayload).length === 0
+                ? null
+                : encodeOwnerMarks(nextOwnerPayload as Parameters<typeof encodeOwnerMarks>[0]);
             yield* sql`UPDATE kin_connection_tools SET definition_json = ${json},
                 pin_digest = ${digest},
                 marks_json = ${finalMarks === undefined ? sql`marks_json` : encodeStoredMarks(finalMarks)},
-                owner_marks_json = ${nextOwnerMarksJson === undefined ? sql`owner_marks_json` : nextOwnerMarksJson},
+                owner_marks_json = ${nextOwnerMarksJson},
                 suggested_mode = ${suggested},
                 mode = ${nextMode},
                 open_world = ${open}, removed_at = NULL, changed_at = ${now},
                 accepted_digest = ${digest}, accepted_json = ${json}, accepted_at = ${now}
               WHERE org_id = ${orgId} AND connection_id = ${row.connectionId}
                 AND tool_name = ${tool.name}`;
+            if (lapsedActiveAllowed) {
+              const title =
+                Predicate.hasProperty(tool.definition, "title") &&
+                typeof tool.definition.title === "string"
+                  ? tool.definition.title
+                  : null;
+              lapsedNotices.push({
+                toolName: tool.name,
+                toolTitle: title,
+                digest,
+                reasons: gained,
+                isAlwaysAsk: toolAlwaysAsk,
+              });
+            }
             if (lapsedAllowed) {
               yield* ops
                 .run(
@@ -2104,7 +2167,7 @@ const make = Effect.gen(function* () {
                             finalMarks === undefined
                               ? (prev?.marksJson ?? null)
                               : encodeStoredMarks(finalMarks),
-                          ownerMarksJson: null,
+                          ownerMarksJson: nextOwnerMarksJson,
                           pinDigest: digest,
                           alwaysAsk: alwaysAsk(row, tool.name),
                         }) ?? null,
@@ -2165,6 +2228,146 @@ const make = Effect.gen(function* () {
             listed_at = ${now}, last_ok_at = ${now}, last_error = NULL,
             send_as_json = COALESCE(${sendAsJson}, send_as_json)
           WHERE org_id = ${orgId} AND connection_id = ${row.connectionId}`;
+        yield* restate(orgId, row.connectionId, now);
+        yield* touched(orgId);
+      }),
+    );
+    for (const lapsed of lapsedNotices) {
+      yield* notifyToolLapsed({
+        orgId,
+        connectionId: row.connectionId,
+        connectionLabel: row.label,
+        ...lapsed,
+      });
+    }
+  });
+
+  const WORSENED_WORDS: Record<WorsenedDimension, string> = {
+    sendsMoney: "sends money",
+    sendsMail: "sends mail",
+    changesAccess: "changes access",
+    irreversibleDelete: "deletes data permanently",
+  };
+  const joinWords = (items: ReadonlyArray<string>) =>
+    items.length <= 1
+      ? (items[0] ?? "")
+      : items.length === 2
+        ? `${items[0]} and ${items[1]}`
+        : `${items.slice(0, -1).join(", ")}, and ${items.at(-1)}`;
+
+  /** Tells the owner once, in plain words, when an Allowed tool lapses after gaining new risk. */
+  const notifyToolLapsed = Effect.fn("KinConnections.notifyToolLapsed")(
+    function* (input: {
+      readonly orgId: KinOrgId;
+      readonly connectionId: string;
+      readonly connectionLabel: string;
+      readonly toolName: string;
+      readonly toolTitle: string | null;
+      readonly digest: string;
+      readonly reasons: ReadonlyArray<WorsenedDimension>;
+      readonly isAlwaysAsk: boolean;
+    }) {
+      const lead = yield* liveLead(sql, input.orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
+      if (lead === undefined) return;
+      const label =
+        input.toolTitle !== null && input.toolTitle !== input.toolName
+          ? `${input.toolTitle} (${input.toolName})`
+          : input.toolName;
+      const why =
+        input.reasons.length > 0
+          ? `its updated description now says it ${joinWords(input.reasons.map((dim) => WORSENED_WORDS[dim]))}`
+          : input.isAlwaysAsk
+            ? "it sends out of the company"
+            : "its description changed in a riskier way";
+      const body = `${label} on ${input.connectionLabel} was set back to Ask me because ${why}. You can review it in Settings › Connections.`;
+      const messageId = KinMessageId.make(
+        `kin-tool-lapsed:${shortHash(JSON.stringify([input.orgId, input.connectionId, input.toolName, input.digest]), 24)}`,
+      );
+      yield* chatService.notice({
+        orgId: input.orgId,
+        chatId: lead.ownerChatId,
+        messageId,
+        audience: "owner",
+        body,
+      });
+    },
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Kin couldn't notify the owner that a tool's Allowed choice lapsed", {
+        cause,
+      }),
+    ),
+  );
+
+  /** Retries judging never-judged tools on a remote connection once the classifier is reachable. */
+  const judgeUnjudged = Effect.fn("KinConnections.judgeUnjudged")(function* (
+    orgId: KinOrgId,
+    row: ConnectionRow,
+  ) {
+    if (row.kind === "builtin") return;
+    const storedTools = yield* toolsOf(orgId, row.connectionId).pipe(provideSql);
+    const pendingTools = storedTools.filter(
+      (tool) =>
+        tool.removedAt === null &&
+        needsModelJudgment(
+          tool.marksJson,
+          tool.ownerMarksJson,
+          alwaysAsk(row, tool.name),
+          tool.pinDigest,
+        ),
+    );
+    if (pendingTools.length === 0) return;
+    const toMark = pendingTools.map((tool) => ({
+      tool: {
+        name: tool.name,
+        definition: stored(tool.definitionJson),
+        openWorld: tool.openWorld === 1,
+      },
+      digest: tool.pinDigest,
+    }));
+    const marksByName = yield* classifyConnectionTools({
+      isBuiltinMail: false,
+      tools: toMark,
+      fallbackModel: attachedModel,
+    });
+    const judged = [...marksByName.entries()].filter(([, marks]) => marks.source !== "fallback");
+    if (judged.length === 0) return;
+    const now = yield* Clock.currentTimeMillis;
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const fresh = new Map(
+          (yield* toolsOf(orgId, row.connectionId).pipe(provideSql)).map((tool) => [
+            tool.name,
+            tool,
+          ]),
+        );
+        for (const [toolName, rawMarks] of judged) {
+          const prev = fresh.get(toolName);
+          if (prev === undefined || prev.removedAt !== null || prev.pinDigest !== rawMarks.digest)
+            continue;
+          const prevParsed =
+            prev.marksJson == null ? Option.none() : decodeStoredMarks(prev.marksJson);
+          const merged = mergeChangedMarks(prev.marksJson, rawMarks);
+          const suggested = suggestedModeFromMarks(merged, alwaysAsk(row, toolName));
+          const wasFallback = Option.isNone(prevParsed) || prevParsed.value.source === "fallback";
+          const prevHadLapse =
+            Option.isSome(prevParsed) && prevParsed.value.lapsedFromAllowed === true;
+          const finalMarks =
+            prevHadLapse && suggested === "ask" ? { ...merged, lapsedFromAllowed: true } : merged;
+          const activeOwner = activeOwnerMarks(prev.ownerMarksJson, prev.pinDigest);
+          const nextMode = Option.isSome(activeOwner)
+            ? prev.mode
+            : prev.mode === "off"
+              ? "off"
+              : wasFallback
+                ? suggested
+                : strictestMode(prev.mode, suggested);
+          yield* sql`UPDATE kin_connection_tools
+            SET marks_json = ${encodeStoredMarks(finalMarks)},
+                suggested_mode = ${suggested},
+                mode = ${nextMode}
+            WHERE org_id = ${orgId} AND connection_id = ${row.connectionId}
+              AND tool_name = ${toolName}`;
+        }
         yield* restate(orgId, row.connectionId, now);
         yield* touched(orgId);
       }),
@@ -2270,8 +2473,10 @@ const make = Effect.gen(function* () {
     const allowed = yield* sql<{
       toolName: string;
       marksJson: string | null;
+      ownerMarksJson: string | null;
       pinDigest: string;
-    }>`SELECT tool_name AS "toolName", marks_json AS "marksJson", pin_digest AS "pinDigest"
+    }>`SELECT tool_name AS "toolName", marks_json AS "marksJson",
+        owner_marks_json AS "ownerMarksJson", pin_digest AS "pinDigest"
         FROM kin_connection_tools
         WHERE org_id = ${orgId} AND connection_id = ${row.connectionId}
           AND removed_at IS NULL AND json_extract(owner_marks_json, '$.mode') = 'read'`;
@@ -2287,15 +2492,16 @@ const make = Effect.gen(function* () {
         marks === undefined || nextMode !== "ask"
           ? tool.marksJson
           : encodeStoredMarks({ ...marks, lapsedFromAllowed: true });
+      const nextOwnerMarksJson = clearOwnerModeMarks(tool.ownerMarksJson, false);
       yield* sql`UPDATE kin_connection_tools
-          SET owner_marks_json = NULL, mode = ${nextMode}, marks_json = ${marksJson}
+          SET owner_marks_json = ${nextOwnerMarksJson}, mode = ${nextMode}, marks_json = ${marksJson}
           WHERE org_id = ${orgId} AND connection_id = ${row.connectionId}
             AND tool_name = ${tool.toolName}`;
       const hold =
         toolHold({
           mode: nextMode,
           marksJson,
-          ownerMarksJson: null,
+          ownerMarksJson: nextOwnerMarksJson,
           pinDigest: tool.pinDigest,
           alwaysAsk: alwaysAsk(row, tool.toolName),
         }) ?? null;
@@ -2408,7 +2614,7 @@ const make = Effect.gen(function* () {
             const cleanedMarks = clearLapsedFlag(toolRow.marksJson);
             yield* sql`UPDATE kin_connection_tools SET mode = ${entry.mode},
                 marks_json = ${cleanedMarks},
-                owner_marks_json = ${encodeOwnerMarks({
+                owner_marks_json = ${mergeOwnerModeMarks(toolRow.ownerMarksJson, {
                   mode: entry.mode,
                   setAt: now,
                   digest: toolRow.pinDigest,
@@ -2461,6 +2667,76 @@ const make = Effect.gen(function* () {
         } else {
           yield* applyModes;
         }
+        return [];
+      }),
+    );
+    const shown = yield* detail(input.orgId, input.connectionId);
+    return refused.length === 0 ? shown : { ...shown, refused };
+  }, settle);
+
+  const setToolAudience: Owner<KinConnectionSetToolAudienceInput, KinConnectionDetail> = Effect.fn(
+    "KinConnections.setToolAudience",
+  )(function* (people: People, input: KinConnectionSetToolAudienceInput) {
+    yield* owner(people, input.orgId);
+    const callerPerson = people.find((person) => person.orgId === input.orgId)!;
+    const refused = yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const row = yield* live(input.orgId, input.connectionId);
+        if (row.kind === "builtin")
+          return yield* fail(
+            "invalid_state",
+            "Mail and calendar tools follow mailbox access and can't be opened to teammates.",
+          );
+        const tools = yield* toolsOf(input.orgId, input.connectionId).pipe(provideSql);
+        const toolRow = tools.find((tool) => tool.name === input.tool && tool.removedAt === null);
+        if (toolRow === undefined)
+          return yield* fail("not_found", `This connection has no tool named ${input.tool}.`);
+        if (input.digest !== undefined && input.digest !== toolRow.pinDigest) return [input.tool];
+        const now = yield* Clock.currentTimeMillis;
+        const previous = requiresOwnerLevelTool(toolRow.marksJson, false, toolRow.ownerMarksJson)
+          ? "owner_only"
+          : "teammates";
+        const [callerRow] = yield* sql<{
+          displayName: string;
+        }>`SELECT display_name AS "displayName"
+          FROM kin_people WHERE org_id = ${input.orgId} AND person_id = ${callerPerson.personId}`;
+        yield* ops
+          .run(
+            "connections.setToolAudience",
+            {
+              orgId: input.orgId,
+              actor: { kind: "person", personId: callerPerson.personId },
+              via: "rpc",
+              rpcTag: "kin.connections.setToolAudience",
+            },
+            {
+              target: input.connectionId,
+              args: {
+                actorName: callerRow?.displayName ?? callerPerson.personId,
+                tool: input.tool,
+                from: previous,
+                to: input.audience,
+              },
+              execute: () =>
+                Effect.gen(function* () {
+                  yield* sql`UPDATE kin_connection_tools
+                    SET owner_marks_json = ${mergeOwnerAudienceMarks(toolRow.ownerMarksJson, {
+                      audience: input.audience,
+                      setAt: now,
+                      digest: toolRow.pinDigest,
+                      setBy: callerPerson.personId,
+                    })}
+                    WHERE org_id = ${input.orgId} AND connection_id = ${input.connectionId}
+                      AND tool_name = ${input.tool}`;
+                  yield* touched(input.orgId);
+                }),
+            },
+          )
+          .pipe(
+            Effect.mapError((error) =>
+              isChatError(error) ? error : fail("not_allowed", error.message),
+            ),
+          );
         return [];
       }),
     );
@@ -4001,8 +4277,9 @@ const make = Effect.gen(function* () {
     );
 
   /**
-   * The lead's running turn: `ownerOnly` when only the owner level reads it, and `reach`, the
-   * connections it may use (`turnMailboxes`); anything else is refused.
+   * The lead's running turn: `ownerOnly` when only the owner level reads it (mailboxes),
+   * `ownerAsker` when who asked (or who set up the schedule) is owner-level, and `reach`, the
+   * connections it may use (`turnMailboxes`).
    */
   const ownerTurn = Effect.fn("KinConnections.ownerTurn")(function* (scope: McpInvocationScope) {
     const turn = yield* resolveLead(scope).pipe(
@@ -4010,7 +4287,8 @@ const make = Effect.gen(function* () {
       provideSql,
     );
     const reach = yield* turnMailboxes(turn).pipe(provideSql);
-    return { turn, ownerOnly: reach.company, reach };
+    const ownerAsker = yield* turnAskerIsOwnerLevel(turn).pipe(provideSql);
+    return { turn, ownerOnly: reach.company, ownerAsker, reach };
   });
   /** A turn with no connection it may use: shared, or one person's without their own mailbox. */
   const unreached = (reach: Effect.Success<ReturnType<typeof turnMailboxes>>) =>
@@ -4037,21 +4315,21 @@ const make = Effect.gen(function* () {
       return yield* run(scope, input);
     }, settle);
 
-  const toolVisibleToTurn = (row: ConnectionRow, tool: ToolRow, ownerOnly: boolean) =>
-    ownerOnly ||
+  const toolVisibleToTurn = (row: ConnectionRow, tool: ToolRow, ownerAsker: boolean) =>
+    ownerAsker ||
     row.personId != null ||
-    !requiresOwnerLevelTool(tool.marksJson, row.kind === "builtin");
-  const readable = (orgId: KinOrgId, row: ConnectionRow, ownerOnly: boolean) =>
+    !requiresOwnerLevelTool(tool.marksJson, row.kind === "builtin", tool.ownerMarksJson);
+  const readable = (orgId: KinOrgId, row: ConnectionRow, ownerAsker: boolean) =>
     toolsOf(orgId, row.connectionId).pipe(
       provideSql,
       Effect.map((tools) =>
         tools.filter(
           (tool) =>
-            callable(tool) && tool.mode === "read" && toolVisibleToTurn(row, tool, ownerOnly),
+            callable(tool) && tool.mode === "read" && toolVisibleToTurn(row, tool, ownerAsker),
         ),
       ),
     );
-  const confirmable = (orgId: KinOrgId, row: ConnectionRow, ownerOnly: boolean) =>
+  const confirmable = (orgId: KinOrgId, row: ConnectionRow, ownerAsker: boolean) =>
     toolsOf(orgId, row.connectionId).pipe(
       provideSql,
       Effect.map((tools) =>
@@ -4060,7 +4338,7 @@ const make = Effect.gen(function* () {
             (tool) =>
               callable(tool) &&
               (tool.mode === "ask" || alwaysAsk(row, tool.name)) &&
-              toolVisibleToTurn(row, tool, ownerOnly),
+              toolVisibleToTurn(row, tool, ownerAsker),
           )
           .map((tool) => tool.name),
       ),
@@ -4073,7 +4351,7 @@ const make = Effect.gen(function* () {
     input: ToolsInput,
     memory?: SenderMemory,
   ) {
-    const { turn, ownerOnly, reach } = yield* ownerTurn(scope);
+    const { turn, ownerOnly, ownerAsker, reach } = yield* ownerTurn(scope);
     const owner = turn.orgId === identity.owner.orgId ? identity.owner.personId : null;
     const voices = (rows: ReadonlyArray<ConnectionRow>) =>
       mailSenderVoices(turn, owner, rows, memory).pipe(provideSql);
@@ -4084,14 +4362,14 @@ const make = Effect.gen(function* () {
       args: input,
       reason: undefined,
     };
-    if (!ownerOnly && reach.person === null) return yield* refuse(turn, entry, unreached(reach));
+    if (!ownerOnly && reach.rows.length === 0) return yield* refuse(turn, entry, unreached(reach));
     if (input.connection === undefined) {
       const rows = reach.rows;
       const voice = yield* voices(rows);
       const connections = yield* Effect.forEach(rows, (row) =>
         Effect.all([
-          readable(turn.orgId, row, ownerOnly),
-          confirmable(turn.orgId, row, ownerOnly),
+          readable(turn.orgId, row, ownerAsker),
+          confirmable(turn.orgId, row, ownerAsker),
         ]).pipe(
           Effect.map(([read, withConfirm]) => {
             const sendsAs = sendAsOf(row).map((one) => one.address);
@@ -4157,9 +4435,15 @@ const make = Effect.gen(function* () {
         ),
       );
       row = (yield* connectionById(turn.orgId, row.connectionId).pipe(provideSql)) ?? row;
+    } else {
+      yield* judgeUnjudged(turn.orgId, row).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Kin couldn't retry judging connection tools", { cause }),
+        ),
+      );
     }
     const all = yield* toolsOf(turn.orgId, row.connectionId).pipe(provideSql);
-    const read = all.filter((tool) => usable(tool) && toolVisibleToTurn(row, tool, ownerOnly));
+    const read = all.filter((tool) => usable(tool) && toolVisibleToTurn(row, tool, ownerAsker));
     // Instructions, names, descriptions and schemas are the server's words: the turn is
     // outside-read before any of them reaches it, even a listing with nothing to read.
     const connectionId = row.connectionId;
@@ -4209,7 +4493,7 @@ const make = Effect.gen(function* () {
       return {
         note: `${tool.name} is off. Only the owner can turn it on.`,
       };
-    if (!toolVisibleToTurn(row, tool, ownerOnly)) {
+    if (!toolVisibleToTurn(row, tool, ownerAsker)) {
       const opMark = operationMarkFromTool(
         tool.marksJson,
         tool.ownerMarksJson,
@@ -4429,7 +4713,7 @@ const make = Effect.gen(function* () {
     row: ConnectionRow,
     input: CallInput,
     base: Omit<Parameters<typeof record>[1], "status">,
-    ownerOnly: boolean,
+    ownerAsker: boolean,
   ) {
     const args = input.arguments ?? {};
     if (row.pausedAt !== null)
@@ -4475,7 +4759,7 @@ const make = Effect.gen(function* () {
       alwaysAsk(row, tool.name),
       tool.pinDigest,
     );
-    if (!toolVisibleToTurn(row, tool, ownerOnly)) {
+    if (!toolVisibleToTurn(row, tool, ownerAsker)) {
       return yield* refuse(
         turn,
         { ...entry, mark: baseMark },
@@ -4545,6 +4829,9 @@ const make = Effect.gen(function* () {
       privateTo,
     };
     const loggedArgs = isBuiltinMailSend ? mailCallArgsSummary(args) : args;
+    // Company remote tools are authorized per tool by asker level in `toolVisibleToTurn`.
+    const allowCall =
+      row.personId != null || (opName === "connection.call" && row.kind === "remote");
     if (mustHold) {
       const outcome = yield* ops
         .run(opName, caller, {
@@ -4552,7 +4839,7 @@ const make = Effect.gen(function* () {
           mark,
           target: row.connectionId,
           args: loggedArgs,
-          allowPersonalMailbox: row.personId != null,
+          allowPersonalMailbox: allowCall,
           forceHold: true,
           onHold: () =>
             askFor(turn, row, tool, args, { ...entry, mark }, preparedCalendar).pipe(
@@ -4687,7 +4974,7 @@ const make = Effect.gen(function* () {
         mark,
         target: row.connectionId,
         args: loggedArgs,
-        allowPersonalMailbox: row.personId != null,
+        allowPersonalMailbox: allowCall,
         execute: () =>
           preparedCalendar !== undefined
             ? runSoloCalendar()
@@ -4786,7 +5073,7 @@ const make = Effect.gen(function* () {
       const read = readCallArguments(given.arguments, given.reason);
       if (read === undefined) return yield* fail("invalid_state", CALL_ARGUMENTS_REFUSAL);
       const input: CallInput = { connection: given.connection, tool: given.tool, ...read };
-      const { turn, ownerOnly, reach } = yield* ownerTurn(scope);
+      const { turn, ownerOnly, ownerAsker, reach } = yield* ownerTurn(scope);
       const args = input.arguments ?? {};
       const base: Omit<Parameters<typeof record>[1], "status"> = {
         connectionId: null,
@@ -4795,7 +5082,7 @@ const make = Effect.gen(function* () {
         args: input.tool === MAIL_TOOL.saveAttachment ? undefined : args,
         reason: input.tool === MAIL_TOOL.saveAttachment ? undefined : input.reason,
       };
-      if (!ownerOnly && reach.person === null) return yield* refuse(turn, base, unreached(reach));
+      if (!ownerOnly && reach.rows.length === 0) return yield* refuse(turn, base, unreached(reach));
       const found = resolveAmong(reach.rows, input.connection);
       const wanted = input.connection.trim().toLowerCase();
       if (input.tool === MAIL_TOOL.reply) {
@@ -4805,9 +5092,9 @@ const make = Effect.gen(function* () {
           args["threadId"],
           reach.rows,
         );
-        if (home !== undefined) return yield* callOn(turn, home, input, base, ownerOnly);
+        if (home !== undefined) return yield* callOn(turn, home, input, base, ownerAsker);
       }
-      if (found._tag === "found") return yield* callOn(turn, found.row, input, base, ownerOnly);
+      if (found._tag === "found") return yield* callOn(turn, found.row, input, base, ownerAsker);
       const several = found.live.filter(
         (row) =>
           row.preset === wanted ||
@@ -4822,7 +5109,7 @@ const make = Effect.gen(function* () {
         several.every((row) => mailProviderOf(row) !== undefined)
       ) {
         const parts = yield* Effect.forEach(several, (row) =>
-          callOn(turn, row, input, base, ownerOnly).pipe(
+          callOn(turn, row, input, base, ownerAsker).pipe(
             Effect.map((result) => ({
               row,
               text: "quoted" in result ? result.quoted : result.note,
@@ -7313,7 +7600,8 @@ const make = Effect.gen(function* () {
     input: typeof KinConnectionKeyInput.Type,
     ask: KinKeyAsk,
   ) {
-    const { turn, reach } = yield* ownerTurn(scope);
+    const { turn, ownerOnly, reach } = yield* ownerTurn(scope);
+    const keyRows = ownerOnly ? reach.rows : reach.rows.filter((row) => row.personId != null);
     const entry = {
       connectionId: null,
       toolName: "kin_connection_key",
@@ -7325,14 +7613,14 @@ const make = Effect.gen(function* () {
       privateTo: reach.alone ?? undefined,
     };
     // The company's connections where only the owner level reads, else the person's own.
-    if (reach.rows.length === 0)
+    if (keyRows.length === 0)
       return yield* refuse(turn, entry, fail("not_allowed", KEY_FROM_TEAMMATE));
     if (yield* outsideRead(turn).pipe(provideSql))
       return yield* refuse(turn, entry, fail("not_allowed", OUTSIDE_REFUSAL));
     const asker = yield* secretAsker(turn).pipe(provideSql);
     if (asker === undefined)
       return yield* refuse(turn, entry, fail("not_allowed", SECRET_REQUEST_REFUSAL));
-    const found = resolveAmong(reach.rows, input.connection);
+    const found = resolveAmong(keyRows, input.connection);
     if (found._tag !== "found")
       return yield* refuse(
         turn,
@@ -7411,12 +7699,40 @@ const make = Effect.gen(function* () {
   if (runDailyLoops)
     yield* Effect.forkScoped(sweepKeys.pipe(Effect.repeat(Schedule.spaced(Duration.days(1)))));
 
+  // Reuses the existing daily maintenance sweep to classify any never-judged tools without a new timer.
+  const judgeUnjudgedAll = Effect.gen(function* () {
+    const rows = yield* sql<{ orgId: KinOrgId; connectionId: string }>`SELECT DISTINCT
+        c.org_id AS "orgId", c.connection_id AS "connectionId"
+      FROM kin_connections c
+      JOIN kin_connection_tools t ON t.org_id = c.org_id AND t.connection_id = c.connection_id
+      WHERE c.removed_at IS NULL AND c.kind <> 'builtin' AND t.removed_at IS NULL
+        AND (t.marks_json IS NULL OR json_extract(t.marks_json, '$.source') = 'fallback')
+      ORDER BY c.org_id, c.connection_id`;
+    yield* Effect.forEach(
+      rows,
+      ({ orgId, connectionId }) =>
+        connectionById(orgId, connectionId).pipe(
+          provideSql,
+          Effect.flatMap((row) => (row === undefined ? Effect.void : judgeUnjudged(orgId, row))),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Kin couldn't retry judging connection tools", { cause }),
+          ),
+        ),
+      { discard: true },
+    );
+  }).pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Kin unjudged connection tools sweep failed", { cause }),
+    ),
+  );
+
   // Operations log and turn spend are kept 90 days: pruned at start and daily in bounded batches.
   const prune = Effect.gen(function* () {
     const before =
       (yield* Clock.currentTimeMillis) - Duration.toMillis(CONNECTION_LIMITS.keepCalls);
     yield* Operations.pruneOldOperations(sql, before);
     yield* sql`DELETE FROM kin_connection_turn_spend WHERE updated_at < ${before}`;
+    yield* judgeUnjudgedAll;
   }).pipe(
     Effect.catchCause((cause) =>
       Effect.logWarning("Kin connection call log prune failed", { cause }),
@@ -7467,6 +7783,7 @@ const make = Effect.gen(function* () {
     setKey,
     refreshTools,
     setToolModes,
+    setToolAudience,
     acceptToolChanges,
     update,
     setReach,

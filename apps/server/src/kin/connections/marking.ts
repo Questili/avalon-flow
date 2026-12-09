@@ -1,4 +1,5 @@
 import {
+  KinConnectionToolAudience,
   KinDecisionRequest,
   KinDecisionVerdict,
   type KinConnectionToolHold,
@@ -125,12 +126,16 @@ const StoredToolMarksSchema = Schema.Struct({
 export type StoredToolMarks = typeof StoredToolMarksSchema.Type;
 
 const StoredOwnerMarksSchema = Schema.Struct({
-  mode: Schema.Literals(["off", "read", "ask"]),
-  setAt: Schema.Number,
+  mode: Schema.optional(Schema.Literals(["off", "read", "ask"])),
+  setAt: Schema.optional(Schema.Number),
   digest: Schema.optional(Schema.String),
   setBy: Schema.optional(Schema.String),
+  audience: Schema.optional(KinConnectionToolAudience),
+  audienceSetAt: Schema.optional(Schema.Number),
+  audienceDigest: Schema.optional(Schema.String),
+  audienceSetBy: Schema.optional(Schema.String),
 });
-type StoredOwnerMarks = typeof StoredOwnerMarksSchema.Type;
+export type StoredOwnerMarks = typeof StoredOwnerMarksSchema.Type;
 
 const StoredToolMarksJson = Schema.fromJsonString(StoredToolMarksSchema);
 const StoredOwnerMarksJson = Schema.fromJsonString(StoredOwnerMarksSchema);
@@ -238,24 +243,109 @@ export const suggestedModeFromMarks = (
   requiresTap(riskMarkFromStoredMarks(marks, alwaysAsk)) ? "ask" : "read";
 
 /**
- * Access changes and irreversible deletes (`"yes"` or `"unsure"`) are owner-level sources:
- * owner-level turns run them at once, while non-owner and shared/group turns are not offered them.
+ * Positively judged access changes and irreversible deletes (`"yes"` only) are owner-level by
+ * default. Unsure and never-judged tools stay available to teammates, and an explicit owner
+ * audience override (`owner_marks_json.audience`) takes precedence either way.
  */
 const requiresOwnerLevelFromMarks = (marks: StoredToolMarks): boolean =>
-  marks.changesAccess === "yes" ||
-  marks.changesAccess === "unsure" ||
-  marks.irreversibleDelete === "yes" ||
-  marks.irreversibleDelete === "unsure";
+  marks.source !== "fallback" &&
+  (marks.changesAccess === "yes" || marks.irreversibleDelete === "yes");
 
-/** Same owner-level predicate from stored `marksJson` (unjudged non-builtin tools count as unsure). */
+/** Returns the explicit owner-level audience choice if set (`teammates` or `owner_only`). */
+export const activeOwnerAudience = (
+  ownerMarksJson: string | null,
+): Option.Option<{
+  readonly audience: KinConnectionToolAudience;
+  readonly setAt: number;
+  readonly digest?: string | undefined;
+  readonly setBy?: string | undefined;
+}> => {
+  if (ownerMarksJson === null) return Option.none();
+  const parsed = decodeOwnerMarks(ownerMarksJson);
+  if (Option.isNone(parsed) || parsed.value.audience === undefined) return Option.none();
+  return Option.some({
+    audience: parsed.value.audience,
+    setAt: parsed.value.audienceSetAt ?? 0,
+    ...(parsed.value.audienceDigest === undefined ? {} : { digest: parsed.value.audienceDigest }),
+    ...(parsed.value.audienceSetBy === undefined ? {} : { setBy: parsed.value.audienceSetBy }),
+  });
+};
+
+/** Same owner-level predicate from stored `marksJson` and optional owner audience override. */
 export const requiresOwnerLevelTool = (
   marksJson: string | null,
   isBuiltinMail = false,
+  ownerMarksJson: string | null = null,
 ): boolean => {
   if (isBuiltinMail) return false;
-  if (marksJson === null) return true;
+  const audience = activeOwnerAudience(ownerMarksJson);
+  if (Option.isSome(audience)) return audience.value.audience === "owner_only";
+  if (marksJson === null) return false;
   const parsed = decodeStoredMarks(marksJson);
-  return Option.isNone(parsed) || requiresOwnerLevelFromMarks(parsed.value);
+  return Option.isSome(parsed) && requiresOwnerLevelFromMarks(parsed.value);
+};
+
+/** Updates the mode fields in `owner_marks_json` while keeping any audience override. */
+export const mergeOwnerModeMarks = (
+  existingOwnerMarksJson: string | null,
+  next: {
+    readonly mode: KinConnectionToolMode;
+    readonly setAt: number;
+    readonly digest?: string | undefined;
+    readonly setBy?: string | undefined;
+  },
+): string => {
+  const existing =
+    existingOwnerMarksJson === null ? Option.none() : decodeOwnerMarks(existingOwnerMarksJson);
+  const base = Option.isSome(existing) ? existing.value : {};
+  return encodeOwnerMarks({
+    ...base,
+    mode: next.mode,
+    setAt: next.setAt,
+    ...(next.digest === undefined ? {} : { digest: next.digest }),
+    ...(next.setBy === undefined ? {} : { setBy: next.setBy }),
+  });
+};
+
+/** Updates the audience override in `owner_marks_json` while keeping any mode choice. */
+export const mergeOwnerAudienceMarks = (
+  existingOwnerMarksJson: string | null,
+  next: {
+    readonly audience: KinConnectionToolAudience;
+    readonly setAt: number;
+    readonly digest?: string | undefined;
+    readonly setBy?: string | undefined;
+  },
+): string => {
+  const existing =
+    existingOwnerMarksJson === null ? Option.none() : decodeOwnerMarks(existingOwnerMarksJson);
+  const base = Option.isSome(existing) ? existing.value : {};
+  return encodeOwnerMarks({
+    ...base,
+    audience: next.audience,
+    audienceSetAt: next.setAt,
+    ...(next.digest === undefined ? {} : { audienceDigest: next.digest }),
+    ...(next.setBy === undefined ? {} : { audienceSetBy: next.setBy }),
+  });
+};
+
+/** Drops mode choice fields while preserving an explicit `owner_only` (or kept) audience choice. */
+export const clearOwnerModeMarks = (
+  existingOwnerMarksJson: string | null,
+  keepTeammatesAudience: boolean,
+): string | null => {
+  if (existingOwnerMarksJson === null) return null;
+  const existing = decodeOwnerMarks(existingOwnerMarksJson);
+  if (Option.isNone(existing)) return null;
+  const { audience, audienceSetAt, audienceDigest, audienceSetBy } = existing.value;
+  if (audience === undefined) return null;
+  if (audience === "teammates" && !keepTeammatesAudience) return null;
+  return encodeOwnerMarks({
+    audience,
+    ...(audienceSetAt === undefined ? {} : { audienceSetAt }),
+    ...(audienceDigest === undefined ? {} : { audienceDigest }),
+    ...(audienceSetBy === undefined ? {} : { audienceSetBy }),
+  });
 };
 
 const MODE_STRICTNESS: Record<KinConnectionToolMode, number> = {
@@ -308,18 +398,39 @@ export const mergeChangedMarks = (
   };
 };
 
-const allFirmNo = (marks: StoredToolMarks): boolean =>
-  marks.source !== "fallback" &&
-  marks.sendsMoney === "no" &&
-  marks.sendsMail === "no" &&
-  marks.changesAccess === "no" &&
-  marks.irreversibleDelete === "no";
+export type WorsenedDimension = "sendsMoney" | "sendsMail" | "changesAccess" | "irreversibleDelete";
+
+const RISK_DIMENSIONS: ReadonlyArray<WorsenedDimension> = [
+  "sendsMoney",
+  "sendsMail",
+  "changesAccess",
+  "irreversibleDelete",
+];
 
 /**
- * True when an owner's active Allowed choice must lapse on a tool definition change.
- * Only tools whose previous AND new marks are all a firm `no` (with the classifier up)
- * keep Allowed across wording changes. Any non-`no` prior mark (including `unsure` or `yes`),
- * any worsening mark, or a classifier outage lapses Allowed back to Ask me.
+ * Dimensions that newly became a positive `"yes"` in `nextRaw`. Checker down (`fallback`),
+ * `"unsure"`, or unchanged risk returns an empty list so an owner's choice stays in place.
+ */
+export const worsenedDimensions = (
+  previousMarksJson: string | null,
+  nextRaw: StoredToolMarks | undefined,
+): ReadonlyArray<WorsenedDimension> => {
+  if (nextRaw === undefined || nextRaw.source === "fallback") return [];
+  const prev = previousMarksJson === null ? Option.none() : decodeStoredMarks(previousMarksJson);
+  const gained: Array<WorsenedDimension> = [];
+  for (const dim of RISK_DIMENSIONS) {
+    if (nextRaw[dim] === "yes" && (Option.isNone(prev) || prev.value[dim] !== "yes")) {
+      gained.push(dim);
+    }
+  }
+  return gained;
+};
+
+/**
+ * True when an owner's active Allowed choice must lapse on a tool definition change:
+ * only when a positive judgement adds a new `"yes"` risk mark (sends money, sends mail,
+ * changes access, or irreversible delete). Checker outages, `"unsure"`, or unchanged risk
+ * keep the owner's choice.
  */
 export const marksWorsened = (
   previousMarksJson: string | null,
@@ -327,30 +438,36 @@ export const marksWorsened = (
   nextMerged: StoredToolMarks | undefined,
 ): boolean => {
   if (nextRaw === undefined || nextMerged === undefined || nextRaw.source === "fallback") {
-    return true;
+    return false;
   }
-  const prev = previousMarksJson === null ? Option.none() : decodeStoredMarks(previousMarksJson);
-  if (Option.isNone(prev) || !allFirmNo(prev.value)) {
-    return true;
-  }
-  return !allFirmNo(nextMerged);
+  return worsenedDimensions(previousMarksJson, nextRaw).length > 0;
 };
 
 /**
- * Returns the active owner choice for `pinDigest`: `off` and `ask` never lapse on vendor edits,
- * whereas `read` ("Allowed") applies to its recorded digest (which relist advances on wording-only
- * drift and clears when any risk mark worsens).
+ * Returns the active owner mode choice for `pinDigest`: `off` and `ask` never lapse on vendor
+ * edits, whereas `read` ("Allowed") applies to its recorded digest (which relist advances on
+ * non-worsening drift and clears when a positive risk mark worsens).
  */
 export const activeOwnerMarks = (
   ownerMarksJson: string | null,
   pinDigest: string,
-): Option.Option<StoredOwnerMarks> => {
+): Option.Option<{
+  readonly mode: KinConnectionToolMode;
+  readonly setAt: number;
+  readonly digest?: string | undefined;
+  readonly setBy?: string | undefined;
+}> => {
   if (ownerMarksJson === null) return Option.none();
   const parsed = decodeOwnerMarks(ownerMarksJson);
-  if (Option.isNone(parsed)) return Option.none();
+  if (Option.isNone(parsed) || parsed.value.mode === undefined) return Option.none();
   // An Allowed that names no definition was chosen against nothing a person saw: never honoured.
   if (parsed.value.mode === "read" && parsed.value.digest !== pinDigest) return Option.none();
-  return parsed;
+  return Option.some({
+    mode: parsed.value.mode,
+    setAt: parsed.value.setAt ?? 0,
+    ...(parsed.value.digest === undefined ? {} : { digest: parsed.value.digest }),
+    ...(parsed.value.setBy === undefined ? {} : { setBy: parsed.value.setBy }),
+  });
 };
 
 /** An owner-level Allowed that no longer applies because the tool changed since it was chosen. */
@@ -387,7 +504,7 @@ export const toolHold = (input: {
   const unsure =
     Option.isSome(parsed) &&
     (parsed.value.sendsMoney === "unsure" || parsed.value.sendsMail === "unsure");
-  if (!notJudged && !unsure) return undefined;
+  if (!notJudged && !unsure) return lapsed && input.mode === "ask" ? "changed" : undefined;
   return lapsed ? "changed" : notJudged ? "not_judged" : "unsure";
 };
 

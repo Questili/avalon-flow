@@ -13,10 +13,11 @@ import type {
 import { KIN_CHOICE_CARD_TTL_MS } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { toolHold, toolMarksView } from "./marking.ts";
+import { activeOwnerAudience, requiresOwnerLevelTool, toolHold, toolMarksView } from "./marking.ts";
 import * as Operations from "../operations/Operations.ts";
 
 export type ConnectionRow = {
@@ -234,9 +235,19 @@ const definition = (json: string | null): KinConnectionToolDefinition | null => 
   };
 };
 
-export const toolView = (row: ToolRow, alwaysAsk = false): KinConnectionTool => {
+export const toolView = (
+  row: ToolRow,
+  alwaysAsk = false,
+  isBuiltinMail = false,
+): KinConnectionTool => {
   const marks = toolMarksView(row.marksJson, row.ownerMarksJson, row.pinDigest);
   const hold = toolHold({ ...row, alwaysAsk });
+  const audienceOverride = activeOwnerAudience(row.ownerMarksJson);
+  const audience = isBuiltinMail
+    ? undefined
+    : requiresOwnerLevelTool(row.marksJson, false, row.ownerMarksJson)
+      ? ("owner_only" as const)
+      : ("teammates" as const);
   return {
     connectionId: row.connectionId,
     name: row.name,
@@ -247,6 +258,8 @@ export const toolView = (row: ToolRow, alwaysAsk = false): KinConnectionTool => 
     suggestedMode: row.suggestedMode,
     ...(marks === undefined ? {} : { marks }),
     ...(hold === undefined ? {} : { hold }),
+    ...(audience === undefined ? {} : { audience }),
+    ...(Option.isSome(audienceOverride) && !isBuiltinMail ? { audienceOwnerSet: true } : {}),
     ...(alwaysAsk ? { alwaysAsk: true } : {}),
     openWorld: row.openWorld === 1,
     changed: changed(row),

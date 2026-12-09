@@ -54,6 +54,9 @@ export const KinConnectionToolMarks = Schema.Struct({
 });
 export type KinConnectionToolMarks = typeof KinConnectionToolMarks.Type;
 
+export const KinConnectionToolAudience = Schema.Literals(["teammates", "owner_only"]);
+export type KinConnectionToolAudience = typeof KinConnectionToolAudience.Type;
+
 /**
  * Why a callable tool waits for a person's tap when nobody owner-level chose that. `changed*`:
  * an owner-level Allowed lapsed because the vendor changed the tool after it was chosen.

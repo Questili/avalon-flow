@@ -20,6 +20,7 @@ import {
   type KinConnectionSignInStartInput,
   type KinConnectionsView,
   type KinConnectionTool,
+  type KinConnectionToolAudience,
   type KinConnectionToolHold,
   type KinConnectionToolDefinition,
   type KinConnectionToolMode,
@@ -112,13 +113,17 @@ export const KIN_CONNECTIONS_COPY = {
   defaultAddress: "default",
   toolsTitle: "Tools",
   toolsDetail:
-    "Off: agents can't use it. Allowed: agents use it when they need to; events with another guest or on another calendar still ask you. Ask me first: nothing happens until you tap Confirm on a card showing exactly what it will do.",
+    "Off: agents can't use it. Allowed: agents use it when they need to; events with another guest or on a shared calendar still ask you. Ask me first: nothing happens until you tap Confirm on a card showing exactly what it will do.",
   modeOff: "Off",
   modeAllowed: msg("Allowed"),
   modeRead: "Read",
   modeAsk: "Ask me",
   modeAskFirst: "Ask me first",
   modeWaitsForTap: msg("Waits for your tap"),
+  audienceTeammates: msg("Teammates can use this"),
+  audienceOwnerOnly: msg("Owner level only"),
+  audienceChangesAccess: msg("Owner level only by default: changes access."),
+  audienceDeletes: msg("Owner level only by default: deletes permanently."),
   toolsDetailHeld: msg(
     "Off: agents can't use it. Allowed: agents use it when they need to. Waits for your tap: nothing happens until you tap Confirm on a card showing exactly what it will do.",
   ),
@@ -332,9 +337,27 @@ export interface KinToolRow {
   readonly openWeb: boolean;
   /** Why each call waits for a tap nobody owner-level chose, shown under the description. */
   readonly hold: KinConnectionToolHold | null;
+  /** Who may ask an agent to run this tool on a company remote connection. */
+  readonly audience: KinConnectionToolAudience | null;
+  readonly audienceOwnerSet: boolean;
+  readonly ownerOnlyReason: "changesAccess" | "irreversibleDelete" | null;
   readonly change: KinToolChange | null;
   readonly digest: string;
 }
+
+export const KIN_TOOL_AUDIENCES = ["teammates", "owner_only"] as const;
+
+export const kinToolAudienceOptionLabel = (audience: KinConnectionToolAudience): string =>
+  audience === "teammates"
+    ? KIN_CONNECTIONS_COPY.audienceTeammates
+    : KIN_CONNECTIONS_COPY.audienceOwnerOnly;
+
+export const kinToolOwnerOnlyCopy = (row: Pick<KinToolRow, "ownerOnlyReason">) =>
+  row.ownerOnlyReason === "changesAccess"
+    ? KIN_CONNECTIONS_COPY.audienceChangesAccess
+    : row.ownerOnlyReason === "irreversibleDelete"
+      ? KIN_CONNECTIONS_COPY.audienceDeletes
+      : null;
 
 const HOLD_COPY = {
   not_judged: KIN_CONNECTIONS_COPY.holdNotJudged,
@@ -374,6 +397,16 @@ export function kinToolRows(tools: ReadonlyArray<KinConnectionTool>): ReadonlyAr
       // The server's reason is the call path's own; while it holds, the row shows the wait.
       const hold = on && tool.alwaysAsk !== true ? (tool.hold ?? null) : null;
       const mode: KinConnectionToolMode = !on ? "off" : hold !== null ? "ask" : tool.mode;
+      const audience = tool.audience ?? null;
+      const audienceOwnerSet = tool.audienceOwnerSet === true;
+      const ownerOnlyReason =
+        audience === "owner_only" && !audienceOwnerSet && tool.marks !== undefined
+          ? tool.marks.changesAccess === "yes"
+            ? ("changesAccess" as const)
+            : tool.marks.irreversibleDelete === "yes"
+              ? ("irreversibleDelete" as const)
+              : null
+          : null;
       return {
         name: tool.name,
         title: tool.definition.title ?? tool.name,
@@ -392,6 +425,9 @@ export function kinToolRows(tools: ReadonlyArray<KinConnectionTool>): ReadonlyAr
             : null,
         openWeb: tool.openWorld,
         hold,
+        audience,
+        audienceOwnerSet,
+        ownerOnlyReason,
         change: tool.changed ? toolChange(tool.definition, tool.accepted) : null,
         digest: tool.pinDigest,
       };
@@ -845,7 +881,7 @@ const MAIL_TOOL_GROUP: Readonly<Record<string, KinMailPermission>> = {
 };
 
 const MAIN_CALENDAR_RULE = msg(
-  "An event on your main calendar with no other guest can run without a tap. A repeating series may still ask; anything with another guest or on another calendar asks you first.",
+  "An event on your own unshared calendars with no other guest can run without a tap. A repeating series may still ask; anything with another guest or on a shared calendar asks you first.",
 );
 
 /** Each mail and calendar tool in a person's words, keyed by its stable name. */
@@ -887,11 +923,11 @@ export const KIN_MAIL_COPY = {
     preset === "google" ? "Google accounts" : "Microsoft accounts",
   open: "Open",
   sectionDetail:
-    "For every company account. Sending mail, declining invitations, and events with another guest or on another calendar always wait for you.",
+    "For every company account. Sending mail, declining invitations, and events with another guest or on a shared calendar always wait for you.",
   /** Under a choice one account's tools don't share. */
   differsByTool: "Set differently for each tool below. Pick one to set them all.",
   accountDetail:
-    "Sending mail, declining invitations, and events with another guest or on another calendar always wait for you.",
+    "Sending mail, declining invitations, and events with another guest or on a shared calendar always wait for you.",
   add: "Add company account",
   addTitle: (provider: string) => `Add a ${provider} account`,
   empty: "Add a Google or Microsoft account and your agents can read mail and your calendar.",
@@ -1141,7 +1177,7 @@ export const KIN_CONNECTIONS_LIST = {
   ownMail: "Your own mail",
   companyMail: "Company mail",
   companyMailDetail:
-    "Every agent can use these. Sending mail, declining invitations, and events with another guest or on another calendar always wait for you.",
+    "Every agent can use these. Sending mail, declining invitations, and events with another guest or on a shared calendar always wait for you.",
   addCompanyMail: "Add company mail",
   /** Company mailboxes shown before "Show N more": about a screen's worth. */
   companyMailShown: 8,

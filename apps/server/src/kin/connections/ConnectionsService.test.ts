@@ -1070,6 +1070,7 @@ describe("KinConnections", () => {
           connections.setKey(people, { ...ref, key: Redacted.make("other") }),
           connections.refreshTools(people, ref),
           connections.setToolModes(people, { ...ref, modes: [{ tool: "query", mode: "read" }] }),
+          connections.setToolAudience(people, { ...ref, tool: "query", audience: "teammates" }),
           connections.acceptToolChanges(people, { ...ref, tools: [] }),
           connections.setReach(people, { ...ref, reach: "open" }),
           connections.remove(people, ref),
@@ -1087,30 +1088,25 @@ describe("KinConnections", () => {
     ),
   );
 
-  it.effect("keeps connections out of turns other people read", () =>
-    withFake(BASE, () =>
-      Effect.gen(function* () {
-        const connections = yield* KinConnections;
-        const id = (yield* addPosthog).connection.connectionId;
-        yield* markRead(id, ["query"]);
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE kin_wakeups SET audience = 'shared' WHERE wakeup_id = 'wake'`;
-        const shared: ReadonlyArray<Effect.Effect<unknown, KinChatError>> = [
-          connections.tools(scope, {}),
-          connections.call(scope, { connection: id, tool: "query" }),
-          connections.offer(scope, { service: "github" }),
-        ];
-        for (const attempt of shared)
-          assert.strictEqual(
-            (yield* attempt.pipe(Effect.asVoid, Effect.flip)).message,
-            SHARED_CONNECTIONS,
-          );
-        const [count] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_operations
-          WHERE org_id = ${orgId} AND status = 'refused'`;
-        assert.strictEqual(count!.n, 3);
-        assert.isFalse(yield* outsideRead(turn));
-      }),
-    ),
+  it.effect(
+    "keeps company offers out of shared turns while allowing owner-asked remote tools",
+    () =>
+      withFake(BASE, () =>
+        Effect.gen(function* () {
+          const connections = yield* KinConnections;
+          const id = (yield* addPosthog).connection.connectionId;
+          yield* markRead(id, ["query"]);
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`UPDATE kin_wakeups SET audience = 'shared' WHERE wakeup_id = 'wake'`;
+          const offerRefused = yield* connections
+            .offer(scope, { service: "github" })
+            .pipe(Effect.flip);
+          assert.strictEqual(offerRefused.message, SHARED_CONNECTIONS);
+          // Owner asked on this turn, so company remote tools are still reachable in the shared chat.
+          const ran = yield* connections.call(scope, { connection: id, tool: "query" });
+          assert.include(ran.quoted ?? "", "PostHog result");
+        }),
+      ),
   );
 
   it.effect(

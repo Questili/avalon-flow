@@ -4,7 +4,11 @@ import * as Schema from "effect/Schema";
 import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { IsoDateTime, NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { KinChatError, KinOrgId, KinPersonId, KinSendTry } from "./kinChat.ts";
-import { KinConnectionToolHold, KinConnectionToolMarks } from "./kinDecisionModel.ts";
+import {
+  KinConnectionToolAudience,
+  KinConnectionToolHold,
+  KinConnectionToolMarks,
+} from "./kinDecisionModel.ts";
 
 /**
  * Connections: an owner's sign-in to an outside service, reached by Kin's server as an MCP client.
@@ -138,6 +142,10 @@ export const KinConnectionTool = Schema.Struct({
   marks: Schema.optional(KinConnectionToolMarks),
   /** Set while each call waits for a tap that no owner-level person chose; absent otherwise. */
   hold: Schema.optional(KinConnectionToolHold),
+  /** Who may ask an agent to run this tool on a company connection. */
+  audience: Schema.optional(KinConnectionToolAudience),
+  /** True when the owner level explicitly set `audience` (survives vendor rewording). */
+  audienceOwnerSet: Schema.optional(Schema.Boolean),
   openWorld: Schema.Boolean,
   changed: Schema.Boolean,
   firstSeenAt: NonNegativeInt,
@@ -324,6 +332,15 @@ export const KinConnectionSetToolModesInput = Schema.Struct({
   ).check(Schema.isMinLength(1), Schema.isMaxLength(500)),
 });
 export type KinConnectionSetToolModesInput = typeof KinConnectionSetToolModesInput.Type;
+
+export const KinConnectionSetToolAudienceInput = Schema.Struct({
+  orgId: KinOrgId,
+  connectionId: KinConnectionId,
+  tool: Schema.String,
+  audience: KinConnectionToolAudience,
+  digest: Schema.optional(Schema.String),
+});
+export type KinConnectionSetToolAudienceInput = typeof KinConnectionSetToolAudienceInput.Type;
 
 export const KinConnectionAcceptInput = Schema.Struct({
   orgId: KinOrgId,
@@ -908,6 +925,11 @@ export const KinConnectionRpcs = [
     success: KinConnectionDetail,
     error: KinError,
   }),
+  Rpc.make("kin.connections.setToolAudience", {
+    payload: KinConnectionSetToolAudienceInput,
+    success: KinConnectionDetail,
+    error: KinError,
+  }),
   Rpc.make("kin.connections.acceptToolChanges", {
     payload: KinConnectionAcceptInput,
     success: KinConnectionDetail,
@@ -1073,6 +1095,7 @@ export const KIN_CONNECTION_RPC_SCOPES = {
   "kin.connections.setKey": AuthKinChatScope,
   "kin.connections.refreshTools": AuthKinChatScope,
   "kin.connections.setToolModes": AuthKinChatScope,
+  "kin.connections.setToolAudience": AuthKinChatScope,
   "kin.connections.acceptToolChanges": AuthKinChatScope,
   "kin.connections.update": AuthKinChatScope,
   "kin.connections.setReach": AuthKinChatScope,

@@ -393,6 +393,11 @@ export interface MailVendor {
   /** A calendar's name as the account shows it, or null when it has none. */
   readonly calendarName: (context: MailContext, calendarId: string) => Call<string | null>;
   /**
+   * True when `calendarId` is owned by the connected account and not shared with anyone else.
+   * Defaults to false when ownership or sharing cannot be verified.
+   */
+  readonly isOwnedUnsharedCalendar: (context: MailContext, calendarId: string) => Call<boolean>;
+  /**
    * Inbox mail that arrived and events that changed, were cancelled or deleted since `since`,
    * each occurrence of a series on its own. `cursor` is what the last read returned. A read holds
    * at most `ACTIVITY_MAIL` threads and `ACTIVITY_EVENTS` events; one that stops there sets `until`.
@@ -591,6 +596,13 @@ export interface MailProvider {
     mailbox: Mailbox,
     calendarId: string,
   ) => Call<string | null>;
+  /** True when `calendarId` is owned by the connected account and not shared with anyone else. */
+  readonly isOwnedUnsharedCalendar: (
+    http: HttpClient.HttpClient,
+    token: string,
+    mailbox: Mailbox,
+    calendarId: string,
+  ) => Call<boolean>;
 }
 
 /** Every address in a header such as `Ana <ana@example.com>, bo@example.com`. */

@@ -252,6 +252,50 @@ export const turnAsker = Effect.fn("KinAudience.turnAsker")(function* (turn: Tur
   return askers.length === 1 ? (askers[0] ?? null) : null;
 });
 
+/**
+ * Whether the person(s) this turn is acting for are owner-level: decided by who asked (in any
+ * chat, including groups with teammates) or, for a schedule/routine/reminder with no human asker,
+ * the person who set it up.
+ */
+export const turnAskerIsOwnerLevel = Effect.fn("KinAudience.turnAskerIsOwnerLevel")(
+  function* (turn: Turn) {
+    if (yield* aborted(turn)) return false;
+    if ((yield* outsideTriage(turn)) !== undefined || (yield* outsideReview(turn)) !== undefined)
+      return false;
+    const behind = yield* peopleBehind(turn);
+    if (behind === undefined) return false;
+    const sql = yield* SqlClient.SqlClient;
+    const setters = yield* sql<{ setter: string | null }>`
+      SELECT COALESCE(
+        (SELECT s.said_by FROM kin_schedules s
+          WHERE s.org_id = e.org_id AND s.schedule_id = json_extract(e.json, '$.subject.itemId')
+          LIMIT 1),
+        (SELECT m.owner_person_id FROM kin_scheduled_memory m
+          WHERE m.org_id = e.org_id AND m.item_id = json_extract(e.json, '$.subject.itemId')
+          ORDER BY m.id LIMIT 1)
+      ) AS setter
+      FROM kin_events e
+      WHERE e.org_id = ${turn.orgId} AND e.agent_id = ${turn.agentId} AND e.wakeup_id = ${turn.wakeupId}
+        AND e.tag = 'deferral.due'
+        AND json_extract(e.json, '$.subject.type') IN ('scheduled_task', 'reminder', 'deferral')
+      ORDER BY e.event_id`;
+    const actors = new Set<string>(behind.askers);
+    let sawUnownedSchedule = false;
+    for (const row of setters) {
+      if (row.setter !== null) actors.add(row.setter);
+      else sawUnownedSchedule = true;
+    }
+    if (sawUnownedSchedule && actors.size === 0) return false;
+    if (actors.size > 0) return [...actors].every((person) => behind.level.has(person));
+    return (yield* effectiveAudience(turn)) === "owner_only";
+  },
+  Effect.catchCause((cause) =>
+    Effect.logWarning("Kin turn asker level unavailable; treating as non-owner", { cause }).pipe(
+      Effect.as(false),
+    ),
+  ),
+);
+
 /** Whether anyone besides the lead's owner reads or asks, including in the source chat. */
 export const ownerAlone = Effect.fn("KinAudience.ownerAlone")(function* (turn: Turn) {
   const behind = yield* peopleBehind(turn);

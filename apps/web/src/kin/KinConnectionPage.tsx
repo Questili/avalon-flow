@@ -3,6 +3,7 @@ import {
   KIN_CONNECTIONS_COPY as COPY,
   KIN_MAIL_COPY as MAIL,
   KIN_MY_MAILBOX_COPY as MINE,
+  KIN_TOOL_AUDIENCES,
   kinTakesMailbox,
   KIN_MAIL_PERMISSIONS,
   kinAcceptAll,
@@ -12,10 +13,12 @@ import {
   kinMailAccountValue,
   kinMailModes,
   kinSuggestedModes,
+  kinToolAudienceOptionLabel,
   kinToolCopy,
   kinToolHoldCopy,
   kinToolMark,
   kinToolModeOptionLabel,
+  kinToolOwnerOnlyCopy,
   kinMailToolOrder,
   kinToolRows,
   kinUseRow,
@@ -34,6 +37,7 @@ import {
   type EnvironmentId,
   type KinConnection,
   type KinConnectionCallsInput,
+  type KinConnectionToolAudience,
   type KinConnectionToolMode,
   type KinOrgId,
 } from "@t3tools/contracts";
@@ -100,6 +104,10 @@ export function KinConnectionPage(props: {
   const reload = useAtomRefresh(detailAtom);
   const nowMs = useNowMinuteMs();
   const setModes = useAtomCommand(kinClient.connectionSetToolModes, { reportFailure: false });
+  const setAudience = useAtomCommand(kinClient.connectionSetToolAudience, { reportFailure: false });
+  const canSetAudience = useAtomValue(
+    kinClient.connectionSetToolAudience.permissionAtom(environmentId),
+  );
   const accept = useAtomCommand(kinClient.connectionAccept, { reportFailure: false });
   const refresh = useAtomCommand(kinClient.connectionRefresh, { reportFailure: false });
   const update = useAtomCommand(kinClient.connectionUpdate, { reportFailure: false });
@@ -163,6 +171,13 @@ export function KinConnectionPage(props: {
     run("tools", `tool:${row.name}`, "change that tool", () =>
       setModes({ environmentId, input: { ...ref, modes: kinToolMark(row, mode) } }),
     );
+  const markAudience = (row: KinToolRow, audience: KinConnectionToolAudience) =>
+    run("tools", `audience:${row.name}`, "change who can use that tool", () =>
+      setAudience({
+        environmentId,
+        input: { ...ref, tool: row.name, audience, digest: row.digest },
+      }),
+    );
   const markPermission = (permission: KinMailPermission, mode: KinConnectionToolMode) => {
     const modes = kinMailModes(tools, permission, mode);
     if (modes.length === 0) return;
@@ -196,10 +211,28 @@ export function KinConnectionPage(props: {
     const description = mail ? copy.line : row.description;
     const holdCopy = kinToolHoldCopy(row);
     const reasonLine = holdCopy === null ? null : m(holdCopy);
+    const ownerOnlyCopy = mail ? null : kinToolOwnerOnlyCopy(row);
+    const ownerOnlyLine = ownerOnlyCopy === null ? null : m(ownerOnlyCopy);
     const secondLine = row.change !== null ? COPY.changedDetail : reasonLine;
     const openWebLine = row.openWeb ? COPY.openWeb : null;
     const hasDetail =
-      (description !== null && description !== "") || secondLine !== null || openWebLine !== null;
+      (description !== null && description !== "") ||
+      secondLine !== null ||
+      ownerOnlyLine !== null ||
+      openWebLine !== null;
+    const showAudience = !mail && row.audience !== null && canSetAudience;
+    const modeChoice = (
+      <KinSettingsChoice
+        label={copy.title}
+        value={row.mode}
+        options={row.modes.map((mode) => ({
+          value: mode,
+          label: m(kinToolModeOptionLabel(mode, mail)),
+        }))}
+        disabled={save.busy !== null}
+        onChange={(mode) => void markTool(row, mode)}
+      />
+    );
     return (
       <KinSettingsRow
         key={row.name}
@@ -216,6 +249,9 @@ export function KinConnectionPage(props: {
               {secondLine !== null ? (
                 <span className="text-foreground/80">{secondLine}</span>
               ) : null}
+              {ownerOnlyLine !== null ? (
+                <span className="text-foreground/80">{ownerOnlyLine}</span>
+              ) : null}
               {openWebLine !== null ? <span>{openWebLine}</span> : null}
             </span>
           ) : undefined
@@ -227,17 +263,22 @@ export function KinConnectionPage(props: {
         }
         {...(row.change === null
           ? {
-              control: (
-                <KinSettingsChoice
-                  label={copy.title}
-                  value={row.mode}
-                  options={row.modes.map((mode) => ({
-                    value: mode,
-                    label: m(kinToolModeOptionLabel(mode, mail)),
-                  }))}
-                  disabled={save.busy !== null}
-                  onChange={(mode) => void markTool(row, mode)}
-                />
+              control: showAudience ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  {modeChoice}
+                  <KinSettingsChoice
+                    label={`${copy.title}: who can use it`}
+                    value={row.audience}
+                    options={KIN_TOOL_AUDIENCES.map((audience) => ({
+                      value: audience,
+                      label: m(kinToolAudienceOptionLabel(audience)),
+                    }))}
+                    disabled={save.busy !== null}
+                    onChange={(audience) => void markAudience(row, audience)}
+                  />
+                </div>
+              ) : (
+                modeChoice
               ),
             }
           : { onOpen: () => setLooking(row), openLabel: `${COPY.lookAt}: ${copy.title}` })}
