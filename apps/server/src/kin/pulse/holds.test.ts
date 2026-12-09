@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
+import { KinRecordId } from "@t3tools/contracts";
 
 import { asideOf, type Hold, holdsFor, indexHolds, indexHoldsByPerson } from "./holds.ts";
 
@@ -90,22 +91,28 @@ describe("pulse hold indexing", () => {
 
     const facts = [
       // Matches p1 project (idx 0), company client (idx 1), company direct (idx 2), p2 direct (idx 3)
-      { subject: { recordId: "r-W-1" }, scope: { clientKey: "C-1", projectKey: "P-1" } },
+      {
+        subject: { recordId: KinRecordId.make("r-W-1") },
+        scope: { clientKey: "C-1", projectKey: "P-1" },
+      },
       // Matches p1 project (idx 0) and company project (idx 7) directly and by scope
-      { subject: { recordId: "r-P-1" }, scope: { projectKey: "P-1" } },
+      { subject: { recordId: KinRecordId.make("r-P-1") }, scope: { projectKey: "P-1" } },
       // Matches company client (idx 1) and company direct (idx 2)
-      { subject: { recordId: "r-W-1" }, scope: { clientKey: "C-1" } },
+      { subject: { recordId: KinRecordId.make("r-W-1") }, scope: { clientKey: "C-1" } },
       // Matches only non-COVERS_ALL scope key C-2 -> must NOT match
-      { subject: { recordId: "r-W-99" }, scope: { clientKey: "C-2" } },
+      { subject: { recordId: KinRecordId.make("r-W-99") }, scope: { clientKey: "C-2" } },
       // Matches non-COVERS_ALL record directly -> MUST match
-      { subject: { recordId: "r-INV-C2" }, scope: {} },
+      { subject: { recordId: KinRecordId.make("r-INV-C2") }, scope: {} },
       // Matches p2 project (idx 5) before company direct (idx 6)
-      { subject: { recordId: "r-W-2" }, scope: { projectKey: "P-2" } },
+      { subject: { recordId: KinRecordId.make("r-W-2") }, scope: { projectKey: "P-2" } },
       // Missing recordId and scope keys
       { subject: {}, scope: {} },
       { subject: { recordId: undefined }, scope: { clientKey: undefined, projectKey: undefined } },
       // Unmatched keys
-      { subject: { recordId: "r-none" }, scope: { clientKey: "C-none", projectKey: "P-none" } },
+      {
+        subject: { recordId: KinRecordId.make("r-none") },
+        scope: { clientKey: "C-none", projectKey: "P-none" },
+      },
     ] as const;
 
     const readers = [
@@ -153,7 +160,10 @@ describe("pulse hold indexing", () => {
     const emptyIdx = indexHolds([], { _tag: "owner" });
     const emptyPeopleIdx = indexHolds([], { _tag: "people", people: [] });
     const emptyByPerson = indexHoldsByPerson([]);
-    const fact = { subject: { recordId: "r-1" }, scope: { clientKey: "C-1", projectKey: "P-1" } };
+    const fact = {
+      subject: { recordId: KinRecordId.make("r-1") },
+      scope: { clientKey: "C-1", projectKey: "P-1" },
+    };
 
     assert.isUndefined(emptyIdx.asideOf(fact));
     assert.isUndefined(emptyPeopleIdx.asideOf(fact));
