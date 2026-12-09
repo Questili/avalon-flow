@@ -34,12 +34,14 @@ export const CHAT_ANSWER_TAGS = [
 
 /**
  * Active non-owner-level people currently in the chat (`kin_chats.shared_at` is left unused).
- * When the last non-owner-level member leaves, owner-tier access returns at once.
+ * Task chats stay always shared; group chats return to owner-tier access when the last
+ * non-owner-level member leaves.
  */
 interface ChatPeople {
   readonly others: number;
+  readonly taskRecordId: string | null;
 }
-const ownerTierChat = (row: ChatPeople) => row.others === 0;
+const ownerTierChat = (row: ChatPeople) => row.others === 0 && row.taskRecordId === null;
 const othersIn = (sql: SqlClient.SqlClient, agentId: string) =>
   sql`(SELECT COUNT(*) FROM kin_chat_members m
     WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id AND m.principal_kind = 'person'
@@ -142,7 +144,7 @@ export const turnAudience = Effect.fn("KinAudience.turnAudience")(
     }
     if (!answersChat) chats.add(lead.ownerChatId);
     const rows = yield* sql<ChatPeople>`
-      SELECT ${othersIn(sql, input.agentId)} AS others
+      SELECT ${othersIn(sql, input.agentId)} AS others, c.task_record_id AS "taskRecordId"
       FROM kin_chats c WHERE c.org_id = ${input.orgId} AND c.chat_id IN ${sql.in([...chats])}
       ORDER BY c.chat_id`;
     return rows.length === chats.size && rows.every(ownerTierChat)
@@ -391,7 +393,7 @@ export const ownerOnlyChat = Effect.fn("KinAudience.ownerOnlyChat")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<ChatPeople>`
-    SELECT ${othersIn(sql, turn.agentId)} AS others
+    SELECT ${othersIn(sql, turn.agentId)} AS others, c.task_record_id AS "taskRecordId"
     FROM kin_chats c WHERE c.org_id = ${turn.orgId} AND c.chat_id = ${chatId}
     ORDER BY c.chat_id`;
   return rows.every(ownerTierChat);

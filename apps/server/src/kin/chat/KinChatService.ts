@@ -184,7 +184,7 @@ import { arrivalNoteId } from "./arrivalNotes.ts";
 import { isDismissedSystemLine } from "./messageView.ts";
 import { keyMessageSourceKey, typedSql } from "./keySent.ts";
 import { stampEvent } from "../lead/OutsideContent.ts";
-import { canManageGroup, memberReads } from "./sharing.ts";
+import { canManageGroup, memberReads, repliesForViewer } from "./sharing.ts";
 import { mentionsInChat } from "./mentions.ts";
 import { KinChatService } from "./KinChatServiceKey.ts";
 import { turnThreadSql } from "../lead/turnThread.ts";
@@ -1216,6 +1216,11 @@ const make = Effect.gen(function* () {
   ) =>
     docsForViewer(orgId, viewer, page).pipe(
       Effect.flatMap((next) => cardsForViewer(orgId, viewer, next)),
+      Effect.flatMap((next) =>
+        repliesForViewer(orgId, viewer, next.messages).pipe(
+          Effect.map((messages) => ({ ...next, messages })),
+        ),
+      ),
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.mapError(toPersistenceSqlError("KinChatService.privateDocs")),
     );

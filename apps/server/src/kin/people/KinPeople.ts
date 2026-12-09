@@ -87,7 +87,7 @@ import {
   onPersonRemoved,
   settleCards,
 } from "../lead/ChatSharing.ts";
-import { recordJoin } from "../chat/sharing.ts";
+import { advanceSharedFloor, recordJoin } from "../chat/sharing.ts";
 import { KinStop } from "../lead/KinStop.ts";
 import { KinPresence, syncQueued } from "../reply/KinPresence.ts";
 import { KinPushSender } from "../push/KinPushSender.ts";
@@ -495,15 +495,11 @@ export const make = Effect.gen(function* () {
       expiresAt: DateTime.formatIso(DateTime.makeUnsafe(expiresAt)),
     };
   });
-  const gainedChat = Effect.fn("KinPeople.gainedChat")(function* (
-    input: {
-      readonly orgId: KinOrgId;
-      readonly chatId: string;
-      readonly memberId: string;
-      readonly personId: KinPersonId;
-    },
-    preserveHistory: boolean,
-  ) {
+  const settleSharedChat = Effect.fn("KinPeople.settleSharedChat")(function* (input: {
+    readonly orgId: KinOrgId;
+    readonly chatId: string;
+    readonly personId: KinPersonId;
+  }) {
     const provideSql = Effect.provideService(SqlClient.SqlClient, sql);
     const withChat = <A, E>(
       effect: Effect.Effect<A, E, SqlClient.SqlClient | KinChatRepository | KinChatHub>,
@@ -513,10 +509,6 @@ export const make = Effect.gen(function* () {
         Effect.provideService(KinChatRepository, repo),
         Effect.provideService(KinChatHub, hub),
       );
-    yield* recordJoin(sql, {
-      ...input,
-      ...(preserveHistory ? { preserveHistory: true as const } : {}),
-    }).pipe(Effect.mapError(toPersistenceSqlError("KinPeople.gainedChat")));
     const joined = yield* onPersonJoined(input).pipe(
       provideSql,
       Effect.mapError(toPersistenceSqlError("KinPeople.gainedChat")),
@@ -540,6 +532,21 @@ export const make = Effect.gen(function* () {
       ...(Option.isSome(stop) ? { stop: stop.value } : {}),
       ...(Option.isSome(presence) ? { presence: presence.value } : {}),
     }).pipe(provideSql, Effect.mapError(sqlError("KinPeople.gainedChatNotice")));
+  });
+  const gainedChat = Effect.fn("KinPeople.gainedChat")(function* (
+    input: {
+      readonly orgId: KinOrgId;
+      readonly chatId: string;
+      readonly memberId: string;
+      readonly personId: KinPersonId;
+    },
+    preserveHistory: boolean,
+  ) {
+    yield* recordJoin(sql, {
+      ...input,
+      ...(preserveHistory ? { preserveHistory: true as const } : {}),
+    }).pipe(Effect.mapError(toPersistenceSqlError("KinPeople.gainedChat")));
+    yield* settleSharedChat(input);
   });
   /**
    * The same person let back in: the level, places, leads and chats their access was removed
@@ -1641,11 +1648,30 @@ export const make = Effect.gen(function* () {
                 { orgId: input.orgId, agentId: lead.agentId },
               );
           }
-          // Their turns were built at the owner's level; none may finish at it.
+          // Their turns were built at the owner's level; none may finish at it. Any owner-only
+          // group this demotion turns shared also advances its shared floor and expires queued
+          // owner-only events, while keeping the demoted person's own history start.
           const turns: Array<{ agentId: string; wakeupId: string }> = [];
           if (input.access === "member")
             for (const member of yield* repo.listMembersByPerson(input)) {
               if (member.leftAt !== null) continue;
+              const becameShared =
+                before === "co_owner" &&
+                (yield* advanceSharedFloor(sql, {
+                  orgId: input.orgId,
+                  chatId: member.chatId,
+                  memberId: member.memberId,
+                  groupOnly: true,
+                  preserveOwnerFloor: true,
+                }).pipe(Effect.mapError(toPersistenceSqlError("KinPeople.setAccessFloor"))));
+              if (becameShared) {
+                yield* settleSharedChat({
+                  orgId: input.orgId,
+                  chatId: member.chatId,
+                  personId: input.personId,
+                });
+                continue;
+              }
               turns.push(
                 ...(yield* abortChatTurns({
                   orgId: input.orgId,

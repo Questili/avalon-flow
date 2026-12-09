@@ -95,9 +95,10 @@ export const deferralOrigin = Effect.fn("Deferrals.origin")(function* (
 });
 
 /**
- * One rule for the owner's index and dreams: an item asked by a teammate, or from a chat that was
- * ever shared or has someone else in it, is not the owner's. Naming a chat or source event whose
- * provenance stored rows can't resolve counts as shared; naming neither is the owner's own note.
+ * One rule for the owner's index and dreams: an item asked by a teammate, or from a chat that is
+ * currently shared or has someone else in it, is not the owner's. Naming a chat or source event
+ * whose provenance stored rows can't resolve counts as shared; naming neither is the owner's own
+ * note.
  */
 export const askedWhereOthersRead = Effect.fn("Deferrals.askedWhereOthersRead")(function* (
   sql: SqlClient.SqlClient,

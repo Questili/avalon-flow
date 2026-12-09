@@ -63,7 +63,7 @@ import {
   canPersonReadChoiceWidget,
   readableChoiceWidgetIds,
 } from "./privateCards.ts";
-import { chatShared, recordJoin } from "./sharing.ts";
+import { chatShared, historyFloor, recordJoin } from "./sharing.ts";
 import { environment } from "./TaskCard.testkit.ts";
 
 const NOW = Date.parse("2026-11-12T09:00:00.000Z");
@@ -511,8 +511,9 @@ it.effect(
       );
 
       // 5e. Live stream: subscribe Priya, then perform post-rejoin actions referencing away items
-      //     (reaction on away msg, answer on open away card, quoted reply to away msg), followed by
-      //     one genuinely new post-join message. ONLY the new post-join message arrives.
+      //     (reaction on away msg, answer on open away card, edit on pre-floor msg, quoted reply
+      //     to away msg), followed by a plain post-join message. Actions on pre-floor items stay
+      //     hidden; the new post-join reply arrives with its pre-floor replyTo stripped.
       const received = yield* Queue.unbounded<KinChatStreamEvent>();
       const streamFiber = yield* chats
         .subscribe(priya, { chatId: group.chatId, afterSeq: 0, afterChangeSeq: 0 })
@@ -564,10 +565,10 @@ it.effect(
         orgId,
         message: { ...opening, body: "Edited again after rejoin", editedAt: AT, changeSeq: 99 },
       });
-      // Post-rejoin quoted reply targeting away message -> must not reach Priya!
+      // Post-rejoin quoted reply targeting away message -> reaches Priya WITHOUT the quote link.
       const postRejoinQuote = yield* chats.send(owner, {
         chatId: group.chatId,
-        body: "Quoting away margin after rejoin",
+        body: "Post-rejoin follow-up",
         replyTo: awayMsg.messageId,
         clientMessageId: "post-rejoin-quote",
       });
@@ -586,27 +587,33 @@ it.effect(
         ev._tag === "reaction" ? [ev.reaction] : [],
       );
       assert.deepStrictEqual(
-        liveMessages.map((m) => m.body),
-        ["Welcome back Priya"],
+        liveMessages.map((m) => ({ body: m.body, replyTo: m.replyTo })),
+        [
+          { body: "Post-rejoin follow-up", replyTo: null },
+          { body: "Welcome back Priya", replyTo: null },
+        ],
       );
       assert.isEmpty(liveWidgets);
       assert.isEmpty(liveReactions);
 
-      // History after those post-rejoin actions STILL shows ONLY "Welcome back Priya".
+      // History after those post-rejoin actions shows only the post-rejoin lines, with replyTo null.
       const histAfter = yield* chats.history(priya, {
         chatId: group.chatId,
         beforeSeq: 999,
         limit: 50,
       });
       assert.deepStrictEqual(
-        histAfter.messages.map((m) => m.body),
-        ["Welcome back Priya"],
+        histAfter.messages.map((m) => ({ body: m.body, replyTo: m.replyTo })),
+        [
+          { body: "Post-rejoin follow-up", replyTo: null },
+          { body: "Welcome back Priya", replyTo: null },
+        ],
       );
       assert.isEmpty(histAfter.widgets);
       assert.isEmpty(histAfter.reactions);
 
-      // 5f. Alerts (KinPushSender): away messages, away cards, and post-rejoin quoted reply to away
-      //     message deliver ZERO pushes to Priya's device, while a post-rejoin mention DOES ring.
+      // 5f. Alerts (KinPushSender): away messages, away cards, and unmentioned post-rejoin replies
+      //     deliver ZERO pushes to Priya's device, while a post-rejoin mention DOES ring.
       apnsSent.length = 0;
       yield* Fiber.join(
         yield* push.notify({ _tag: "message", orgId, messageId: awayMsg.messageId }),
@@ -645,7 +652,7 @@ it.effect(
       assert.isNotEmpty(ownerHits.hits);
 
       // 5h. Agent's chat-reading tools (shared turn): read, history, and groupDigest see ONLY from
-      //     the latest join floor onward.
+      //     the latest join floor onward, with pre-floor replyTo references stripped.
       const priyaRejoinMember = yield* activeMemberId(group.chatId, priya.personId);
       const sharedTurn = yield* startWakeup({
         agentId: tech.agentId,
@@ -668,8 +675,12 @@ it.effect(
       };
       const agentRead = yield* chats.read(sharedAgent, { chatId: group.chatId });
       assert.deepStrictEqual(
-        agentRead.map((m) => m.body),
-        ["Welcome back Priya", "@priya post-rejoin ping"],
+        agentRead.map((m) => ({ body: m.body, replyTo: m.replyTo })),
+        [
+          { body: "Post-rejoin follow-up", replyTo: null },
+          { body: "Welcome back Priya", replyTo: null },
+          { body: "@priya post-rejoin ping", replyTo: null },
+        ],
       );
       const agentHist = yield* chats.history(sharedAgent, {
         chatId: group.chatId,
@@ -677,8 +688,12 @@ it.effect(
         limit: 50,
       });
       assert.deepStrictEqual(
-        agentHist.messages.map((m) => m.body),
-        ["Welcome back Priya", "@priya post-rejoin ping"],
+        agentHist.messages.map((m) => ({ body: m.body, replyTo: m.replyTo })),
+        [
+          { body: "Post-rejoin follow-up", replyTo: null },
+          { body: "Welcome back Priya", replyTo: null },
+          { body: "@priya post-rejoin ping", replyTo: null },
+        ],
       );
       assert.isEmpty(agentHist.widgets);
 
@@ -693,6 +708,7 @@ it.effect(
         ownerOnly: false,
       });
       assert.isDefined(digest);
+      assert.include(digest!, "Post-rejoin follow-up");
       assert.include(digest!, "Welcome back Priya");
       assert.notInclude(digest!, "margin 42%");
       assert.notInclude(digest!, "Approve away vendor");
@@ -712,8 +728,12 @@ it.effect(
         limit: 50,
       });
       assert.deepStrictEqual(
-        samHist.messages.map((m) => m.body),
-        ["Welcome back Priya", "@priya post-rejoin ping"],
+        samHist.messages.map((m) => ({ body: m.body, replyTo: m.replyTo })),
+        [
+          { body: "Post-rejoin follow-up", replyTo: null },
+          { body: "Welcome back Priya", replyTo: null },
+          { body: "@priya post-rejoin ping", replyTo: null },
+        ],
       );
     }).pipe(Effect.provide(layer));
   },
@@ -1245,6 +1265,547 @@ it.effect(
       assert.notInclude(
         continuousHist.messages.map((m) => m.body),
         secret.body,
+      );
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+const demotionStretchSetup = Effect.gen(function* () {
+  const s = yield* seed;
+  const { sql, chats, groups, people, owner, orgId, tech, priya, meera, activeMemberId } = s;
+  const group = yield* groups.create([owner], {
+    orgId,
+    title: "Exec demotion",
+    agentIds: [tech.agentId],
+    personIds: [priya.personId, meera.personId],
+  });
+  yield* chats.send(owner, { chatId: group.chatId, body: "Shared opener", clientMessageId: "d-1" });
+  const priyaFirstMember = yield* activeMemberId(group.chatId, priya.personId);
+  const meeraMember = yield* activeMemberId(group.chatId, meera.personId);
+  yield* groups.removeMember([owner], { chatId: group.chatId, memberId: priyaFirstMember });
+  assert.isFalse(yield* chatShared(sql, { orgId, chatId: group.chatId }));
+  assert.isTrue(yield* ownerOnlyChat({ orgId, agentId: tech.agentId }, group.chatId));
+
+  const stretchMsg = yield* chats.send(owner, {
+    chatId: group.chatId,
+    body: "OWNER-ONLY-STRETCH runway 9 months",
+    clientMessageId: "d-2",
+  });
+  // Queue a chat.message event from the owner-only stretch (simulating a pending agent wake).
+  const ownerMember = yield* activeMemberId(group.chatId, owner.personId);
+  yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state)
+    VALUES ('ev-stretch-queued', ${orgId}, ${tech.agentId}, 'chat.message', 'P0', ${JSON.stringify({
+      _tag: "chat.message",
+      orgId,
+      agentId: tech.agentId,
+      eventId: "ev-stretch-queued",
+      receivedAt: AT,
+      dedupeKey: null,
+      provenance: { _tag: "human", personId: owner.personId, memberId: ownerMember },
+      chatId: group.chatId,
+      messageId: stretchMsg.messageId,
+    })}, ${NOW}, ${NOW}, 'queued')`;
+
+  const [meeraBefore] = yield* sql<{ joinedSeq: number }>`SELECT joined_seq AS "joinedSeq"
+    FROM kin_chat_members WHERE org_id = ${orgId} AND member_id = ${meeraMember}`;
+
+  yield* people.setAccess(ownerSession, { orgId, personId: meera.personId, access: "member" });
+  assert.isTrue(yield* chatShared(sql, { orgId, chatId: group.chatId }));
+
+  return {
+    ...s,
+    group,
+    priyaFirstMember,
+    meeraMember,
+    meeraBeforeJoinedSeq: meeraBefore!.joinedSeq,
+    stretchMsg,
+  };
+});
+
+it.effect(
+  "demotion moves shared floor and expires queued stretch events while keeping the demoted member's own floor (probe A1, A2, preserveHistory)",
+  () => {
+    const { layer } = makeHarness();
+    return Effect.gen(function* () {
+      const {
+        sql,
+        chats,
+        groups,
+        owner,
+        orgId,
+        priya,
+        sam,
+        meera,
+        group,
+        priyaFirstMember,
+        meeraMember,
+        meeraBeforeJoinedSeq,
+        stretchMsg,
+      } = yield* demotionStretchSetup;
+
+      // Demoted co-owner keeps her own history floor (what she could already read).
+      const [meeraAfter] = yield* sql<{ joinedSeq: number }>`SELECT joined_seq AS "joinedSeq"
+        FROM kin_chat_members WHERE org_id = ${orgId} AND member_id = ${meeraMember}`;
+      assert.strictEqual(meeraAfter!.joinedSeq, meeraBeforeJoinedSeq);
+      assert.include(
+        (yield* chats.history(meera, { chatId: group.chatId, beforeSeq: 999, limit: 50 })).messages
+          .map((m) => m.body)
+          .join("|"),
+        "OWNER-ONLY-STRETCH",
+      );
+
+      // Shared floor advanced past the owner-only stretch.
+      const [floorRow] = yield* sql<{ floor: number | null }>`
+        SELECT ${historyFloor(sql, orgId, group.chatId)} AS floor`;
+      assert.strictEqual(floorRow!.floor, stretchMsg.seq + 1);
+
+      // Queued event from the owner-only stretch was expired so it never runs in a shared turn.
+      const [evRow] = yield* sql<{ state: string }>`SELECT state FROM kin_events
+        WHERE org_id = ${orgId} AND event_id = 'ev-stretch-queued'`;
+      assert.strictEqual(evRow!.state, "expired");
+
+      // Probe A1: third teammate Sam joining with showEarlier sees nothing from the stretch.
+      yield* groups.addMember([owner], {
+        chatId: group.chatId,
+        principal: { _tag: "person", personId: sam.personId },
+        showEarlier: true,
+      });
+      const samHist = yield* chats.history(sam, {
+        chatId: group.chatId,
+        beforeSeq: 999,
+        limit: 50,
+      });
+      assert.notInclude(samHist.messages.map((m) => m.body).join("|"), "OWNER-ONLY-STRETCH");
+
+      // Probe A2: former teammate Priya brought back with preserveHistory sees nothing from the stretch.
+      yield* sql`UPDATE kin_chat_members SET left_at = NULL
+        WHERE org_id = ${orgId} AND member_id = ${priyaFirstMember}`;
+      yield* recordJoin(sql, {
+        orgId,
+        chatId: group.chatId,
+        memberId: priyaFirstMember,
+        preserveHistory: true,
+      });
+      const priyaPreserveHist = yield* chats.history(priya, {
+        chatId: group.chatId,
+        beforeSeq: 999,
+        limit: 50,
+      });
+      assert.notInclude(
+        priyaPreserveHist.messages.map((m) => m.body).join("|"),
+        "OWNER-ONLY-STRETCH",
+      );
+
+      // Probe A2 (showEarlier): Priya removed and re-added with showEarlier still sees nothing from the stretch.
+      yield* groups.removeMember([owner], { chatId: group.chatId, memberId: priyaFirstMember });
+      yield* groups.addMember([owner], {
+        chatId: group.chatId,
+        principal: { _tag: "person", personId: priya.personId },
+        showEarlier: true,
+      });
+      const priyaShowEarlierHist = yield* chats.history(priya, {
+        chatId: group.chatId,
+        beforeSeq: 999,
+        limit: 50,
+      });
+      assert.notInclude(
+        priyaShowEarlierHist.messages.map((m) => m.body).join("|"),
+        "OWNER-ONLY-STRETCH",
+      );
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "shared turn right after demotion sees nothing from the owner-only stretch (probe A4)",
+  () => {
+    const { layer } = makeHarness();
+    return Effect.gen(function* () {
+      const { chats, owner, orgId, tech, meera, startWakeup, activeMemberId, group } =
+        yield* demotionStretchSetup;
+      const ask = yield* chats.send(meera, {
+        chatId: group.chatId,
+        body: "What did we decide?",
+        clientMessageId: "d-3",
+      });
+      const turn = yield* startWakeup({
+        agentId: tech.agentId,
+        wakeupId: "wake-probe-a4",
+        chatId: group.chatId,
+        messageId: ask.messageId,
+        authorPersonId: meera.personId,
+        authorMemberId: yield* activeMemberId(group.chatId, meera.personId),
+        audience: "shared",
+      });
+      const agent = {
+        _tag: "agent" as const,
+        orgId,
+        agentId: tech.agentId,
+        ownerPersonId: owner.personId,
+        threadId: threadOf(tech.agentId),
+        wakeupId: turn.wakeupId,
+        sharedTurn: true as const,
+      };
+      const hist = yield* chats.history(agent, { chatId: group.chatId, beforeSeq: 999, limit: 50 });
+      assert.deepStrictEqual(
+        hist.messages.map((m) => m.body),
+        ["What did we decide?"],
+      );
+      const read = yield* chats.read(agent, { chatId: group.chatId });
+      assert.deepStrictEqual(
+        read.map((m) => m.body),
+        ["What did we decide?"],
+      );
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect("task chats stay always shared even when only owners are present (probe B)", () => {
+  const { layer } = makeHarness();
+  return Effect.gen(function* () {
+    const { sql, repo, chats, records, owner, orgId, tech, priya, startWakeup } = yield* seed;
+    const { row: task } = yield* records.create(
+      orgId,
+      ownerWriter(owner.personId, KinChatId.make("none")),
+      {
+        list: "work",
+        title: "Probe task",
+        owner: { _tag: "person", personId: priya.personId },
+        originKey: "probe-task-always-shared",
+      },
+    );
+    const chat = yield* repo.createChat({
+      orgId,
+      chatId: KinChatId.make("probe-task-chat"),
+      kind: "team_group",
+      title: "Probe task",
+      teamId: null,
+      directKey: null,
+      lastMessageAt: null,
+      createdAt: AT as never,
+      archivedAt: null,
+      leadAgentId: null,
+      defaultAnswerer: false,
+      taskRecordId: task.recordId,
+    });
+    yield* repo.addMember({
+      orgId,
+      chatId: chat.chatId,
+      memberId: KinMemberId.make("probe-owner"),
+      principal: { _tag: "person", personId: owner.personId },
+      role: "owner",
+      joinedAt: AT as never,
+      leftAt: null,
+      mutedUntil: null,
+    });
+    yield* repo.addMember({
+      orgId,
+      chatId: chat.chatId,
+      memberId: KinMemberId.make("probe-tech"),
+      principal: { _tag: "agent", agentId: tech.agentId },
+      role: "member",
+      joinedAt: AT as never,
+      leftAt: null,
+      mutedUntil: null,
+    });
+
+    // Even with ONLY the owner and lead in the task chat, it is ALWAYS shared.
+    assert.isTrue(yield* chatShared(sql, { orgId, chatId: chat.chatId }));
+    assert.isFalse(yield* ownerOnlyChat({ orgId, agentId: tech.agentId }, chat.chatId));
+
+    const ownerAsk = yield* chats.send(owner, {
+      chatId: chat.chatId,
+      body: "Check task progress",
+      clientMessageId: "t-owner-only",
+    });
+    const turn = yield* startWakeup({
+      agentId: tech.agentId,
+      wakeupId: "wake-task-owner-only",
+      chatId: chat.chatId,
+      messageId: ownerAsk.messageId,
+      authorPersonId: owner.personId,
+      authorMemberId: KinMemberId.make("probe-owner"),
+      audience: "shared",
+    });
+    assert.strictEqual(yield* turnAudience(turn), "shared");
+
+    // Adding and removing a teammate still never makes a task chat owner-only.
+    yield* repo.addMember({
+      orgId,
+      chatId: chat.chatId,
+      memberId: KinMemberId.make("probe-priya"),
+      principal: { _tag: "person", personId: priya.personId },
+      role: "member",
+      joinedAt: AT as never,
+      leftAt: null,
+      mutedUntil: null,
+      preserveHistory: true,
+    });
+    yield* repo.leaveChat({
+      orgId,
+      chatId: chat.chatId,
+      memberId: KinMemberId.make("probe-priya"),
+      leftAt: AT as never,
+    });
+    assert.isTrue(yield* chatShared(sql, { orgId, chatId: chat.chatId }));
+    assert.isFalse(yield* ownerOnlyChat({ orgId, agentId: tech.agentId }, chat.chatId));
+    assert.strictEqual(yield* turnAudience(turn), "shared");
+  }).pipe(Effect.provide(layer));
+});
+
+it.effect(
+  "replies to pre-floor lines stay visible to newcomers and shared turns with replyTo stripped (probe C)",
+  () => {
+    const { layer, apnsSent } = makeHarness();
+    return Effect.gen(function* () {
+      const {
+        chats,
+        groups,
+        devices,
+        push,
+        owner,
+        orgId,
+        tech,
+        growth,
+        sam,
+        priya,
+        startWakeup,
+        activeMemberId,
+      } = yield* seed;
+
+      const group = yield* groups.create([owner], {
+        orgId,
+        title: "Probe reply",
+        agentIds: [tech.agentId],
+        personIds: [priya.personId],
+      });
+      // Priya posts a message, then leaves and re-joins after an owner-only line.
+      const priyaOld = yield* chats.send(priya, {
+        chatId: group.chatId,
+        body: "Priya old question",
+        clientMessageId: "rc-0",
+      });
+      yield* groups.removeMember([owner], {
+        chatId: group.chatId,
+        memberId: yield* activeMemberId(group.chatId, priya.personId),
+      });
+      const old = yield* chats.send(owner, {
+        chatId: group.chatId,
+        body: "Old owner-only line",
+        clientMessageId: "rc-1",
+      });
+      yield* groups.addMember([owner], {
+        chatId: group.chatId,
+        principal: { _tag: "person", personId: sam.personId },
+      });
+      yield* groups.addMember([owner], {
+        chatId: group.chatId,
+        principal: { _tag: "person", personId: priya.personId },
+      });
+
+      const priyaToken = "q".repeat(64) as KinPushToken;
+      const priyaSess = AuthSessionId.make("priya-probe-c");
+      yield* pairSession(priyaSess);
+      yield* devices.register(
+        {
+          session: {
+            sessionId: priyaSess,
+            subject: "mobile",
+            method: "bearer-access-token",
+            scopes: AuthStandardClientScopes,
+          },
+          people: [priya],
+        },
+        {
+          orgId,
+          platform: "ios",
+          apsEnvironment: "development",
+          token: priyaToken,
+          deviceLabel: "Priya phone",
+        },
+      );
+
+      // Subscribe Sam live before the quote-reply is sent.
+      const liveReceived = yield* Queue.unbounded<KinChatStreamEvent>();
+      const streamFiber = yield* chats
+        .subscribe(sam, { chatId: group.chatId, afterSeq: 0, afterChangeSeq: 0 })
+        .pipe(
+          Stream.tap((ev) => Queue.offer(liveReceived, ev)),
+          Stream.takeUntil((ev) => ev._tag === "message" && ev.message.body === "Plain new line"),
+          Stream.runDrain,
+          Effect.forkChild,
+        );
+      yield* Queue.take(liveReceived); // backlog
+
+      const replyToOld = yield* chats.send(owner, {
+        chatId: group.chatId,
+        body: "NEW reply written for Sam",
+        replyTo: old.messageId,
+        clientMessageId: "rc-2",
+      });
+      // Reply to Priya's own pre-floor message (no mention) -> should NOT ring Priya as repliesToThem.
+      const replyToPriyaOld = yield* chats.send(owner, {
+        chatId: group.chatId,
+        body: "Reply to Priya old line",
+        replyTo: priyaOld.messageId,
+        clientMessageId: "rc-2b",
+      });
+      const plain = yield* chats.send(owner, {
+        chatId: group.chatId,
+        body: "Plain new line",
+        clientMessageId: "rc-3",
+      });
+
+      yield* Fiber.join(streamFiber);
+      const liveMsgs = (yield* Queue.takeAll(liveReceived)).flatMap((ev) =>
+        ev._tag === "message" ? [ev.message] : [],
+      );
+      const liveReply = liveMsgs.find((m) => m.messageId === replyToOld.messageId);
+      assert.isDefined(liveReply);
+      assert.isNull(liveReply!.replyTo);
+
+      // Person history: Sam sees the reply with replyTo stripped; owner keeps replyTo intact.
+      const samHist = yield* chats.history(sam, {
+        chatId: group.chatId,
+        beforeSeq: 999,
+        limit: 50,
+      });
+      const samReply = samHist.messages.find((m) => m.messageId === replyToOld.messageId);
+      assert.isDefined(samReply);
+      assert.isNull(samReply!.replyTo);
+      const ownerHist = yield* chats.history(owner, {
+        chatId: group.chatId,
+        beforeSeq: 999,
+        limit: 50,
+      });
+      const ownerReply = ownerHist.messages.find((m) => m.messageId === replyToOld.messageId);
+      assert.strictEqual(ownerReply!.replyTo, old.messageId);
+
+      // Push: reply to Priya's pre-floor message (without mention) does NOT ring Priya.
+      apnsSent.length = 0;
+      yield* Fiber.join(
+        yield* push.notify({ _tag: "message", orgId, messageId: replyToPriyaOld.messageId }),
+      );
+      assert.isEmpty(apnsSent.filter((p) => p.token === priyaToken));
+
+      // Push: reply to pre-floor message WITH a mention of Priya DOES ring Priya.
+      const mentionedReply = yield* chats.send(owner, {
+        chatId: group.chatId,
+        body: "@priya check this update",
+        replyTo: old.messageId,
+        clientMessageId: "rc-4",
+      });
+      yield* Fiber.join(
+        yield* push.notify({ _tag: "message", orgId, messageId: mentionedReply.messageId }),
+      );
+      assert.isNotEmpty(apnsSent.filter((p) => p.token === priyaToken));
+
+      // Shared turn agent: sees the reply in read, history, and groupDigest, with replyTo stripped.
+      const sharedTurn = yield* startWakeup({
+        agentId: tech.agentId,
+        wakeupId: "wake-probe-c-agent",
+        chatId: group.chatId,
+        messageId: plain.messageId,
+        authorPersonId: sam.personId,
+        authorMemberId: yield* activeMemberId(group.chatId, sam.personId),
+        audience: "shared",
+      });
+      const sharedAgent = {
+        _tag: "agent" as const,
+        orgId,
+        agentId: tech.agentId,
+        ownerPersonId: owner.personId,
+        threadId: threadOf(tech.agentId),
+        wakeupId: sharedTurn.wakeupId,
+        sharedTurn: true as const,
+      };
+      const agentRead = yield* chats.read(sharedAgent, { chatId: group.chatId });
+      const agentReadReply = agentRead.find((m) => m.messageId === replyToOld.messageId);
+      assert.isDefined(agentReadReply);
+      assert.isNull(agentReadReply!.replyTo);
+
+      const agentHist = yield* chats.history(sharedAgent, {
+        chatId: group.chatId,
+        beforeSeq: 999,
+        limit: 50,
+      });
+      const agentHistReply = agentHist.messages.find((m) => m.messageId === replyToOld.messageId);
+      assert.isDefined(agentHistReply);
+      assert.isNull(agentHistReply!.replyTo);
+
+      yield* groups.addMember([owner], {
+        chatId: group.chatId,
+        principal: { _tag: "agent", agentId: growth.agentId },
+      });
+      const digest = yield* buildAddedAgentGroupDigest({
+        orgId,
+        chatId: group.chatId,
+        agentId: growth.agentId,
+        ownerOnly: false,
+      });
+      assert.isDefined(digest);
+      assert.include(digest!, "NEW reply written for Sam");
+      assert.notInclude(digest!, "Old owner-only line");
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "showEarlier never grants history earlier than the chooser's own floor (late-joining co-owner)",
+  () => {
+    const { layer } = makeHarness();
+    return Effect.gen(function* () {
+      const { sql, chats, groups, owner, orgId, tech, priya, sam, meera } = yield* seed;
+
+      // Group starts shared with Owner + Priya (shared_from_seq = 1).
+      const group = yield* groups.create([owner], {
+        orgId,
+        title: "Late co-owner",
+        agentIds: [tech.agentId],
+        personIds: [priya.personId],
+      });
+      const early = yield* chats.send(owner, {
+        chatId: group.chatId,
+        body: "Before Meera joined",
+        clientMessageId: "lc-1",
+      });
+      // Co-owner Meera joins late without showEarlier -> her joined_seq is early.seq + 1.
+      yield* groups.addMember([owner], {
+        chatId: group.chatId,
+        principal: { _tag: "person", personId: meera.personId },
+      });
+      const afterMeera = yield* chats.send(owner, {
+        chatId: group.chatId,
+        body: "After Meera joined",
+        clientMessageId: "lc-2",
+      });
+      assert.deepStrictEqual(
+        (yield* chats.history(meera, {
+          chatId: group.chatId,
+          beforeSeq: 999,
+          limit: 50,
+        })).messages.map((m) => m.body),
+        [afterMeera.body],
+      );
+
+      // Meera adds Sam with showEarlier: true -> Sam's floor is capped at Meera's joined_seq, NOT 1.
+      yield* groups.addMember([meera], {
+        chatId: group.chatId,
+        principal: { _tag: "person", personId: sam.personId },
+        showEarlier: true,
+      });
+      const [samRow] = yield* sql<{ joinedSeq: number }>`SELECT joined_seq AS "joinedSeq"
+        FROM kin_chat_members WHERE org_id = ${orgId} AND chat_id = ${group.chatId}
+          AND person_id = ${sam.personId} AND left_at IS NULL`;
+      assert.strictEqual(samRow!.joinedSeq, early.seq + 1);
+      const samHist = yield* chats.history(sam, {
+        chatId: group.chatId,
+        beforeSeq: 999,
+        limit: 50,
+      });
+      assert.deepStrictEqual(
+        samHist.messages.map((m) => m.body),
+        [afterMeera.body],
       );
     }).pipe(Effect.provide(layer));
   },

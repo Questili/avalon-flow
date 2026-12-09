@@ -826,6 +826,7 @@ export class KinChatRepository extends Context.Service<
       input: KinChatMember & {
         readonly preserveHistory?: true;
         readonly showEarlier?: boolean | undefined;
+        readonly showEarlierBy?: KinMemberId | undefined;
       },
     ) => Effect.Effect<KinChatMember, RepositoryError>;
     /** Sets an active member's mute; `null` unmutes. None when the member isn't active. */
