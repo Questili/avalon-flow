@@ -5884,27 +5884,99 @@ it.effect(
 );
 
 it.effect(
-  "K279 adds teammates_allowed (default 1) to kin_connections on a K278 database and is safe to run twice",
+  "K279 raises task-chat floors past legacy owner-only wake-up posts, leaves clean task chats and owner-level rows untouched, and is idempotent",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runKinMigrations();
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 279`;
+      const [k278] = yield* sql<{ name: string }>`
+        SELECT name FROM kin_sql_migrations WHERE migration_id = 278`;
+      assert.strictEqual(k278?.name, "OutsideSourceLabels");
+
+      yield* sql`PRAGMA foreign_keys = OFF`;
+      yield* sql`INSERT INTO kin_orgs (org_id, name, created_at) VALUES ('org', 'Kin', ${timestamp})`;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES ('owner', 'org', 'owner', 'Owner', ${timestamp}, 'owner'),
+               ('co', 'org', 'co', 'CoOwner', ${timestamp}, 'co_owner'),
+               ('mate', 'org', 'mate', 'Teammate', ${timestamp}, 'member')`;
+      yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+        VALUES ('lead', 'org', 'Lead', 'lead', 'owner', ${timestamp})`;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, started_at, status, event_ids, audience)
+        VALUES ('w-owner', 'org', 'lead', 'test', 1000, 'completed', '[]', 'owner_only'),
+               ('w-shared', 'org', 'lead', 'test', 2000, 'completed', '[]', 'shared')`;
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at, task_record_id, shared_from_seq)
+        VALUES ('task-owner-posts', 'org', 'team_group', 'Legacy owner task', 4, ${timestamp}, 'rec-1', 1),
+               ('task-clean', 'org', 'team_group', 'Clean task', 2, ${timestamp}, 'rec-2', 1),
+               ('group-owner-posts', 'org', 'team_group', 'Plain group', 2, ${timestamp}, NULL, 1)`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at, joined_seq)
+        VALUES ('m-owner', 'org', 'task-owner-posts', 'person', 'owner', 'owner', ${timestamp}, 0),
+               ('m-co', 'org', 'task-owner-posts', 'person', 'co', 'member', ${timestamp}, 0),
+               ('m-mate', 'org', 'task-owner-posts', 'person', 'mate', 'member', ${timestamp}, 0),
+               ('m-clean-mate', 'org', 'task-clean', 'person', 'mate', 'member', ${timestamp}, 0),
+               ('m-group-mate', 'org', 'group-owner-posts', 'person', 'mate', 'member', ${timestamp}, 0)`;
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_agent_id, author_member_id, author_owner_person_id, author_thread_id, author_role, kind, body, mentions_json, status, created_at, posting_wakeup_id, source_wakeup_id)
+        VALUES ('msg-1', 'org', 'task-owner-posts', 1, 'agent', 'lead', 'm-lead', 'owner', 'lead-thread', 'member', 'text', 'Owner post 1', '[]', 'posted', ${timestamp}, 'w-owner', NULL),
+               ('msg-2', 'org', 'task-owner-posts', 2, 'agent', 'lead', 'm-lead', 'owner', 'lead-thread', 'member', 'text', 'Owner post 2', '[]', 'posted', ${timestamp}, NULL, 'w-owner'),
+               ('msg-3', 'org', 'task-owner-posts', 3, 'agent', 'lead', 'm-lead', 'owner', 'lead-thread', 'member', 'text', 'Shared post', '[]', 'posted', ${timestamp}, 'w-shared', 'w-shared'),
+               ('msg-c1', 'org', 'task-clean', 1, 'agent', 'lead', 'm-lead', 'owner', 'lead-thread', 'member', 'text', 'Shared task post', '[]', 'posted', ${timestamp}, 'w-shared', 'w-shared'),
+               ('msg-g1', 'org', 'group-owner-posts', 1, 'agent', 'lead', 'm-lead', 'owner', 'lead-thread', 'member', 'text', 'Group owner post', '[]', 'posted', ${timestamp}, 'w-owner', 'w-owner')`;
+
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(279));
+      const chatsAfterFirst =
+        yield* sql`SELECT chat_id, shared_from_seq FROM kin_chats ORDER BY chat_id`;
+      assert.deepStrictEqual(chatsAfterFirst, [
+        { chat_id: "group-owner-posts", shared_from_seq: 1 },
+        { chat_id: "task-clean", shared_from_seq: 1 },
+        { chat_id: "task-owner-posts", shared_from_seq: 3 },
+      ]);
+      const membersAfterFirst =
+        yield* sql`SELECT member_id, joined_seq FROM kin_chat_members ORDER BY member_id`;
+      assert.deepStrictEqual(membersAfterFirst, [
+        { member_id: "m-clean-mate", joined_seq: 0 },
+        { member_id: "m-co", joined_seq: 0 },
+        { member_id: "m-group-mate", joined_seq: 0 },
+        { member_id: "m-mate", joined_seq: 3 },
+        { member_id: "m-owner", joined_seq: 0 },
+      ]);
+
+      // Running K279 a second time changes nothing.
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 279`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(279));
+      assert.deepStrictEqual(
+        yield* sql`SELECT chat_id, shared_from_seq FROM kin_chats ORDER BY chat_id`,
+        chatsAfterFirst,
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT member_id, joined_seq FROM kin_chat_members ORDER BY member_id`,
+        membersAfterFirst,
+      );
+      assert.deepStrictEqual(yield* runKinMigrations(), []);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "K280 adds teammates_allowed (default 1) to kin_connections on a K279 database and is safe to run twice",
   () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* runKinMigrations();
       yield* sql`ALTER TABLE kin_connections DROP COLUMN teammates_allowed`;
-      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 279`;
-      const [k278] = yield* sql<{ name: string }>`
-        SELECT name FROM kin_sql_migrations WHERE migration_id = 278`;
-      assert.strictEqual(k278?.name, "OutsideSourceLabels");
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 280`;
+      const [k279] = yield* sql<{ name: string }>`
+        SELECT name FROM kin_sql_migrations WHERE migration_id = 279`;
+      assert.strictEqual(k279?.name, "TaskChatFloorPastOwnerOnlyTurns");
       yield* sql`PRAGMA foreign_keys = OFF`;
       yield* sql`INSERT INTO kin_connections (org_id, connection_id, label, kind, url_host, auth,
           reach, state, created_at, updated_at)
         VALUES ('org', 'conn-legacy', 'Tracker', 'remote', 'tracker.example', 'key',
           'closed', 'active', 0, 0)`;
-      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(279));
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(280));
       const [row] = yield* sql<{ teammates_allowed: number }>`
         SELECT teammates_allowed FROM kin_connections WHERE org_id = 'org' AND connection_id = 'conn-legacy'`;
       assert.strictEqual(row?.teammates_allowed, 1);
-      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 279`;
-      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(279));
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 280`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(280));
       assert.deepStrictEqual(yield* runKinMigrations(), []);
     }).pipe(Effect.provide(layer)),
 );

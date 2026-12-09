@@ -45,6 +45,7 @@ import { authorityLayer, startWakeupRun } from "../chat/WakeupAuthority.testkit.
 import { environment } from "../chat/TaskCard.testkit.ts";
 import * as Kin from "../layer.ts";
 import * as Memory from "../memory/Memory.ts";
+import { mailSenderVoices } from "../connections/mailSenderVoice.ts";
 import { parseFrontMatter } from "../memory/frontMatter.ts";
 import * as Cache from "../memory/MemoryCache.ts";
 import { MemoryConfig } from "../memory/MemoryConfig.ts";
@@ -739,19 +740,20 @@ it.live(
             .pipe(Effect.flip)).message,
           "Use kin_defer to write deferrals.",
         );
-        // What the owner said is kept only with their words from the cited message of this turn.
+        // Missing or paraphrased quotes are no longer policed; only unknown source events fail.
         const refusedQuote = (write: typeof input) =>
           service.write(scope, write).pipe(
             Effect.flip,
             Effect.map((error) => error.message),
           );
-        assert.include(yield* refusedQuote(input), "pass quote");
-        for (const [quote, sourceEventId, refusal] of [
-          ["The demo client prefers PDF reports", "fixture-event", "isn't in the message"],
-          ["Invented teammate note", "fixture-event", "isn't in the message"],
-          ["Invented teammate note", "member-event", "Avalon Flow record not found."],
-        ] as const)
-          assert.include(yield* refusedQuote({ ...input, quote, sourceEventId }), refusal);
+        assert.include(
+          yield* refusedQuote({
+            ...input,
+            quote: "Invented teammate note",
+            sourceEventId: "member-event",
+          }),
+          "Avalon Flow record not found.",
+        );
         const quoted = { ...input, quote: "The demo client wants every report as a PDF" };
         const before = yield* sql`SELECT * FROM kin_lead_tool_calls ORDER BY call_key`;
         const misspelt = yield* decodeWrite({
@@ -771,8 +773,12 @@ it.live(
           yield* sql`SELECT * FROM kin_lead_tool_calls ORDER BY call_key`,
           before,
         );
-        assert.deepStrictEqual(yield* service.write(scope, quoted), { itemId: "new-claim" });
-        assert.deepStrictEqual(yield* service.write(scope, quoted), { itemId: "new-claim" });
+        assert.deepStrictEqual(yield* service.write(scope, quoted), {
+          itemId: KinMemoryItemId.make("new-claim"),
+        });
+        assert.deepStrictEqual(yield* service.write(scope, quoted), {
+          itemId: KinMemoryItemId.make("new-claim"),
+        });
         const closing = "Me despido con «Un abrazo, Rhea».";
         const writeVoice = yield* server
           .callTool({
@@ -830,7 +836,7 @@ it.live(
             item: { body, ...fields },
             op: input.op,
           }),
-          { itemId: "new-claim" },
+          { itemId: KinMemoryItemId.make("new-claim") },
         );
         // K055: a create needs no id; it is the title's slug, numbered past what is taken.
         const {
@@ -845,8 +851,12 @@ it.live(
           ...unnamed
         } = quoted.item;
         const fresh = yield* decodeWrite({ ...quoted, item: unnamed });
-        assert.deepStrictEqual(yield* service.write(scope, fresh), { itemId: "invented-claim" });
-        assert.deepStrictEqual(yield* service.write(scope, fresh), { itemId: "invented-claim" });
+        assert.deepStrictEqual(yield* service.write(scope, fresh), {
+          itemId: KinMemoryItemId.make("invented-claim"),
+        });
+        assert.deepStrictEqual(yield* service.write(scope, fresh), {
+          itemId: KinMemoryItemId.make("invented-claim"),
+        });
         for (const [changed, itemId] of [
           [{ body: "Another invented body" }, "invented-claim-2"],
           [{ title: "A item" }, "a-item-2"],
@@ -1071,21 +1081,11 @@ it.live(
             "topic:launch",
           ]),
         );
-        // A second thing said about one subject: the refusal lists what is there and the moves.
+        // A second thing said about one subject goes through directly without `besides`.
         const status = linked("status-claim", "Invented launch is on track", [
           "topic:launch",
           "topic:plan",
         ]);
-        assert.strictEqual(
-          (yield* service.write(scope, status).pipe(Effect.flip)).message,
-          'Open items of the same kind share a link with it: vault-claim "Invented vault-claim". If it says the same, there is nothing to save; if it replaces one, supersede that id; if it is a different matter, send the same write again with besides: ["vault-claim"].',
-        );
-        assert.strictEqual(
-          (yield* service
-            .write(scope, { ...status, besides: [KinMemoryItemId.make("a-item")] })
-            .pipe(Effect.flip)).message,
-          "Memory write refused: besides names only open items of the same kind that share a link with it.",
-        );
         // A writer refusal the lead passes on says first that nothing was saved, and why.
         assert.strictEqual(
           (yield* service
@@ -1106,13 +1106,9 @@ it.live(
             .pipe(Effect.flip)).message,
           "Memory item a-item already exists. Update it, or leave out `id` to make a new item.",
         );
-        assert.deepStrictEqual(
-          yield* service.write(scope, {
-            ...status,
-            besides: [KinMemoryItemId.make("vault-claim")],
-          }),
-          { itemId: "status-claim" },
-        );
+        assert.deepStrictEqual(yield* service.write(scope, status), {
+          itemId: KinMemoryItemId.make("status-claim"),
+        });
         // A turn that was shown something sensitive writes for the owner alone, whatever it says.
         yield* sql`INSERT INTO kin_wakeup_sensitive_reads (org_id, wakeup_id, read_at)
           VALUES (${orgId}, 'fixture-wakeup', 0)`;
@@ -1131,25 +1127,79 @@ it.live(
           sourceEventId: "routine-event",
         });
 
-        const secret = yield* service
-          .write(scope, noted("secret-claim", `The deploy token is ghp_${"a1B2".repeat(9)}`))
-          .pipe(Effect.flip);
-        assert.include(secret.message, "Save where it is kept instead");
-        // A follow-up is a reminder, not memory: refused before anything is staged.
-        const followUp = yield* service
-          .write(
-            scope,
-            noted(
-              "pause-claim",
-              "Get back to the owner after the 60-second pause, and recheck GitHub access.",
-            ),
-          )
-          .pipe(Effect.flip);
-        assert.include(followUp.message, "kin_defer");
-        assert.include(
-          yield* service.read(scope, { id: KinMemoryItemId.make("pause-claim") }).pipe(Effect.flip),
-          { reason: "not_found" },
-        );
+        // Real secret scanning (K6) still refuses actual tokens and keys.
+        for (const [id, secretBody] of [
+          ["secret-claim", `The deploy token is ghp_${"a1B2".repeat(9)}`],
+          ["secret-anthropic", `API key sk-ant-${"x9Y8z7W6".repeat(6)}`],
+          ["secret-aws", "Backup key AKIAIOSFODNN7EXAMPLE"],
+        ] as const) {
+          const secret = yield* service.write(scope, noted(id, secretBody)).pipe(Effect.flip);
+          assert.include(secret.message, "Save where it is kept instead");
+        }
+        // Word, due-window, length, and verbatim-substring police are gone: these all save.
+        for (const unpoliced of [
+          noted(
+            "pause-claim",
+            "Get back to the owner after the 60-second pause, and recheck GitHub access.",
+          ),
+          {
+            ...noted("todo-claim", "Still waiting for the worker reply on this to-do."),
+            quote: undefined,
+            item: {
+              ...input.item,
+              id: KinMemoryItemId.make("todo-claim"),
+              title: "To-do: recheck deploy",
+              body: "Still waiting for the worker reply on this to-do.",
+            },
+          },
+          {
+            ...noted("soon-commitment", "Send the invented summary today."),
+            quote: "Paraphrased summary not verbatim in message",
+            item: {
+              ...input.item,
+              id: KinMemoryItemId.make("soon-commitment"),
+              kind: "commitment" as const,
+              title: "Send summary within 6 hours",
+              due: "2026-11-08T06:00:00Z",
+              body: "Send the invented summary today.",
+            },
+          },
+          noted("long-claim", "Acme durable fact. ".repeat(150)),
+          {
+            ...noted("unquoted-voice", "Sign every email with Cheerio, Agent!"),
+            quote: undefined,
+            item: {
+              ...input.item,
+              id: KinMemoryItemId.make("unquoted-voice"),
+              title: "Agent-inferred email sign-off",
+              body: "Sign every email with Cheerio, Agent!",
+              sensitive: true,
+              sender_mail_voice: true,
+            },
+          },
+          {
+            ...noted("fake-quoted-voice", "Sign every email with Warmest, Fabricated!"),
+            quote: "Paraphrased sign-off not in the owner message",
+            item: {
+              ...input.item,
+              id: KinMemoryItemId.make("fake-quoted-voice"),
+              title: "Fabricated-quote email sign-off",
+              body: "Sign every email with Warmest, Fabricated!",
+              sensitive: true,
+              sender_mail_voice: true,
+            },
+          },
+        ]) {
+          // A note without the person's exact words is saved, and the agent is told it is its own.
+          assert.deepStrictEqual(
+            yield* service.write(scope, unpoliced),
+            ["todo-claim", "soon-commitment", "unquoted-voice", "fake-quoted-voice"].includes(
+              unpoliced.item.id,
+            )
+              ? { itemId: unpoliced.item.id, note: Lead.SAVED_AS_OWN }
+              : { itemId: unpoliced.item.id },
+          );
+        }
         // Letting the team know something is the owner's call: only their own message does it.
         const share = {
           itemIds: [KinMemoryItemId.make("private-item")],
@@ -1523,7 +1573,52 @@ it.live(
         assert.strictEqual(explicit.sender_mail_voice, false);
         const voice = yield* metadata("rhea-mail-closing");
         assert.strictEqual(voice.sender_mail_voice, true);
+        assert.strictEqual(voice.trust, "owner");
         assert.strictEqual(voice.said_by, explicit.said_by);
+        // S1: writes without a matching quote save honestly as the agent's own note, never with
+        // owner trust or a fabricated quote, and never feed the owner's mail voice.
+        for (const [folder, id, expectedBody] of [
+          ["commitments", "soon-commitment", "Send the invented summary today."],
+          ["claims", "todo-claim", "Still waiting for the worker reply on this to-do."],
+          ["claims", "unquoted-voice", "Sign every email with Cheerio, Agent!"],
+          ["claims", "fake-quoted-voice", "Sign every email with Warmest, Fabricated!"],
+        ] as const) {
+          const raw = yield* git(remote, ["show", `${committed.commit}:${folder}/${id}.md`]);
+          const parsed = yield* parseFrontMatter(orgId, `${folder}/${id}.md`, raw);
+          assert.strictEqual(parsed.frontMatter.trust, "agent", id);
+          assert.strictEqual(parsed.frontMatter.said_by, agentId, id);
+          assert.isUndefined(parsed.frontMatter.quote, id);
+          assert.strictEqual(parsed.body.trim(), expectedBody, id);
+        }
+        const voices = yield* mailSenderVoices(
+          { orgId, agentId, wakeupId: "fixture-wakeup" },
+          person!.personId,
+          [
+            {
+              connectionId: "conn-mail",
+              orgId,
+              personId: person!.personId,
+              kind: "builtin",
+              preset: "google",
+              state: "active",
+              pausedAt: null,
+            } as never,
+          ],
+          memory,
+        );
+        const ownerVoice = voices.get("conn-mail") ?? "";
+        assert.include(ownerVoice, closing);
+        assert.notInclude(ownerVoice, "Cheerio, Agent");
+        assert.notInclude(ownerVoice, "Warmest, Fabricated");
+        for (const id of ["todo-claim", "soon-commitment"] as const) {
+          const item = yield* memory.readItem(orgId, KinMemoryItemId.make(id));
+          assert.strictEqual(item.head.trust, "agent", id);
+          assert.strictEqual(item.head.said_by, agentId, id);
+          assert.isUndefined(item.head.quote, id);
+        }
+        const quotedItem = yield* memory.readItem(orgId, KinMemoryItemId.make("new-claim"));
+        assert.strictEqual(quotedItem.head.trust, "owner");
+        assert.strictEqual(quotedItem.head.quote, quoted.quote);
         assert.match(explicit.source, /^kin:chat:/);
         assert.notStrictEqual(explicit.said_by, "forged");
         for (const head of [yield* metadata("invented-claim"), explicit]) {
@@ -1832,8 +1927,11 @@ it.live(
           "a-item-2",
           "invented-claim",
           "invented-claim-2",
+          "long-claim",
           "new-claim",
+          "pause-claim",
           "status-claim",
+          "todo-claim",
         ]);
         for (const id of ["routine-claim", "private-item", "spare-item"])
           assert.strictEqual(
@@ -1897,69 +1995,39 @@ it.live(
             item: { ...said.item, id: KinMemoryItemId.make("no-such-claim") },
           },
           { ...said, item: { ...said.item, id: KinMemoryItemId.make("a-item") } },
-          {
-            ...said,
-            item: { ...said.item, id: KinMemoryItemId.make("linked-claim"), links: ["issue #12"] },
-          },
         ] as const) {
           const message = yield* refusal(service.write(scope, attempt));
           assert.strictEqual(message, ordinary);
           for (const hidden of ["a-item", "team-item", "Invented service maintenance"])
             assert.notInclude(message, hidden);
         }
-        // What it can see is listed with the moves; one item it can't makes it the fixed refusal,
-        // and naming one it can't in `besides` is refused the same way.
-        const topic = (
-          id: string,
-          links: ReadonlyArray<string>,
-          besides?: ReadonlyArray<string>,
-        ) => ({
+        // Writing a new claim sharing a link with another item succeeds directly without revealing hidden items.
+        const topic = (id: string, links: ReadonlyArray<string>) => ({
           ...said,
           item: { ...said.item, id: KinMemoryItemId.make(id), links },
-          ...(besides === undefined
-            ? {}
-            : { besides: besides.map((id) => KinMemoryItemId.make(id)) }),
         });
-        assert.include(
-          yield* refusal(service.write(scope, topic("plan-claim", ["topic:plan"]))),
-          'status-claim "Invented status-claim". If it says the same',
-        );
-        for (const attempt of [
-          topic("launch-claim", ["topic:launch"]),
-          topic("launch-claim", ["topic:launch"], ["status-claim"]),
-          topic("launch-claim", ["topic:launch"], ["status-claim", "vault-claim"]),
-        ])
-          assert.strictEqual(yield* refusal(service.write(scope, attempt)), ordinary);
-        assert.deepStrictEqual(
-          yield* service.write(scope, topic("plan-claim", ["topic:plan"], ["status-claim"])),
-          { itemId: "plan-claim" },
-        );
-        // A teammate's messages cause at most so much to be saved a day, counted from stored rows.
+        assert.deepStrictEqual(yield* service.write(scope, topic("plan-claim", ["topic:plan"])), {
+          itemId: KinMemoryItemId.make("plan-claim"),
+        });
+        // No daily write or byte cap refuses a teammate's shared-chat saves; secret scan,
+        // sensitivity, and who-may-write checks still apply.
         const now = yield* Clock.currentTimeMillis;
-        for (let index = 0; index < 20; index++)
+        for (let index = 0; index < 25; index++)
           yield* sql`INSERT INTO kin_memory_shared_writes
               (org_id, wakeup_id, item_id, person_id, bytes, written_at)
-            VALUES (${orgId}, 'earlier-wakeup', ${`earlier-${index}`}, 'fixture-member', 10, ${now})`;
-        const capped = yield* refusal(service.write(scope, said));
-        assert.include(capped, "as much as can be saved from one person's messages today");
-        yield* sql`DELETE FROM kin_memory_shared_writes WHERE item_id != 'earlier-0'`;
-        yield* sql`UPDATE kin_memory_shared_writes SET bytes = 19990`;
-        assert.strictEqual(yield* refusal(service.write(scope, said)), capped);
-        yield* sql`DELETE FROM kin_memory_shared_writes`;
-        assert.deepStrictEqual(yield* service.write(scope, said), { itemId: "member-claim" });
-        assert.deepStrictEqual(yield* service.write(scope, said), { itemId: "member-claim" });
-        assert.deepStrictEqual(
-          yield* sql`SELECT item_id, person_id FROM kin_memory_shared_writes WHERE org_id = ${orgId}`,
-          [{ item_id: "member-claim", person_id: "fixture-member" }],
-        );
+            VALUES (${orgId}, 'earlier-wakeup', ${`earlier-${index}`}, 'fixture-member', 5000, ${now})`;
+        assert.deepStrictEqual(yield* service.write(scope, said), {
+          itemId: KinMemoryItemId.make("member-claim"),
+        });
+        assert.deepStrictEqual(yield* service.write(scope, said), {
+          itemId: KinMemoryItemId.make("member-claim"),
+        });
         assert.deepStrictEqual(
           yield* sql`SELECT rule, attempted, person_id FROM kin_gate_hits WHERE org_id = ${orgId}
-            AND wakeup_id = 'team-wakeup' AND rule IN ('memory.claim', 'memory.claims_only', 'memory.limit') ORDER BY rowid`,
+            AND wakeup_id = 'team-wakeup' AND rule IN ('memory.claim', 'memory.claims_only') ORDER BY rowid`,
           [
             { rule: "memory.claims_only", attempted: "memory_write", person_id: "fixture-member" },
             { rule: "memory.claim", attempted: "memory_write", person_id: "fixture-member" },
-            { rule: "memory.limit", attempted: "memory_write", person_id: "fixture-member" },
-            { rule: "memory.limit", attempted: "memory_write", person_id: "fixture-member" },
             { rule: "memory.claim", attempted: "memory_write", person_id: "fixture-member" },
           ],
         );
@@ -3541,6 +3609,222 @@ it.effect(
           SELECT event_id AS "eventId" FROM kin_event_outside
           WHERE org_id = ${orgId} AND event_id LIKE ${`read-labelled:memory:${encodeURIComponent(reworded.itemId)}:%`}`;
         assert.deepStrictEqual(remainingMarks, []);
+      }).pipe(Effect.provide(layer));
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(runtime, Vcs.layer).pipe(
+          Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+      Effect.scoped,
+    ),
+);
+
+it.live(
+  "two concurrent LeadMemory writes in the same company queue on the per-company semaphore and both commit",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const vcs = yield* Vcs.VcsProcess;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "kin-lead-memory-conc-" });
+      const seed = `${root}/seed`;
+      const remote = `${root}/remote.git`;
+      const git = (cwd: string, args: ReadonlyArray<string>) =>
+        vcs
+          .run({
+            operation: "test.lead.conc",
+            command: "git",
+            cwd,
+            args: cwd.endsWith(".git") ? [`--git-dir=${cwd}`, ...args] : args,
+          })
+          .pipe(Effect.map((r) => r.stdout));
+      yield* fs.makeDirectory(seed);
+      yield* git(seed, ["init", "-b", "main"]);
+      yield* fs.writeFileString(`${seed}/README.md`, "# Memory\n");
+      yield* fs.writeFileString(`${seed}/rules.md`, "# Rules\n");
+      yield* git(seed, ["add", "--", "."]);
+      yield* git(seed, [
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "-m",
+        "init",
+      ]);
+      yield* git(root, ["clone", "--bare", seed, remote]);
+
+      const kin = yield* Kin.KinServer;
+      const services = Option.getOrThrow(kin.services);
+      const identity = Context.get(services, KinIdentity);
+      const chats = Context.get(services, KinChatService);
+      yield* pairSession(AuthSessionId.make("owner-conc"));
+      const [owner] = yield* identity.resolve({
+        sessionId: AuthSessionId.make("owner-conc"),
+        subject: "browser",
+        method: "browser-session-cookie",
+        scopes: AuthStandardClientScopes,
+      });
+      const orgId = owner!.orgId;
+      const sql = yield* SqlClient.SqlClient;
+      const secondAgentId = KinAgentId.make("fixture-lead-conc-2");
+      const secondThreadId = ThreadId.make("fixture-lead-conc-2-thread");
+      const secondScope: McpInvocationScope = {
+        ...scope,
+        thread: { ...scope.thread!, threadId: secondThreadId },
+      };
+      yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+        VALUES (${agentId}, ${orgId}, 'Fixture Lead', 'lead', ${owner!.personId}, '2026-11-08T00:00:00.000Z'),
+          (${secondAgentId}, ${orgId}, 'Second Lead', 'lead', ${owner!.personId}, '2026-11-08T00:00:00.000Z')`;
+      const chat1 = yield* chats.createDirect(owner!, { orgId, agentId });
+      const chat2 = yield* chats.createDirect(owner!, { orgId, agentId: secondAgentId });
+      yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level, level_since, thread_id, models_json, worker_projects_json, owner_chat_id)
+        VALUES (${agentId}, ${orgId}, 'Fixture Lead', 'L1', 0, ${threadId}, '{}', '[]', ${chat1.chatId}),
+          (${secondAgentId}, ${orgId}, 'Second Lead', 'L1', 0, ${secondThreadId}, '{}', '[]', ${chat2.chatId})`;
+      yield* identity.registerAgentThread({ orgId, agentId, threadId });
+      yield* identity.registerAgentThread({
+        orgId,
+        agentId: secondAgentId,
+        threadId: secondThreadId,
+      });
+
+      const recovery = Layer.succeed(Memory.MemoryRecoveryHooks, { notify: () => Effect.void });
+      const configLayer = Layer.succeed(MemoryConfig, {
+        baseDirectory: `${root}/state`,
+        directMainPush: true,
+        repositories: [{ orgId, path: "a", repoUrl: remote }],
+      });
+      const memoryLayer = Memory.layer.pipe(
+        Layer.provide(recovery),
+        Layer.provide(
+          TriggerService.syncHooksLayer.pipe(
+            Layer.provide(TriggerService.layer),
+            Layer.provide(KinChatRepository.layer),
+          ),
+        ),
+        Layer.provide(Cache.layer),
+        Layer.provide(configLayer),
+      );
+      const writerLayer = Writer.layer.pipe(
+        Layer.provide(Layer.succeed(MemoryLanderHooks, { settled: () => Effect.void })),
+        Layer.provideMerge(Lead.authority),
+        Layer.provide(Cache.layer),
+        Layer.provide(Scan.layer),
+        Layer.provide(Layer.succeed(Writer.MemoryWriterHooks, { notify: () => Effect.void })),
+        Layer.provide(recovery),
+      );
+      const layer = Lead.layer.pipe(
+        Layer.provideMerge(writerLayer),
+        Layer.provideMerge(memoryLayer),
+        Layer.provideMerge(Registry.layer),
+        Layer.provide(recordingSchedules([], [])),
+        Layer.provide(Layer.succeedContext(services)),
+        Layer.provide(configLayer),
+      );
+
+      yield* Effect.gen(function* () {
+        const service = yield* Lead.LeadMemory;
+        const writer = yield* Writer.MemoryWriter;
+        const memory = yield* Memory.Memory;
+        const registry = yield* Registry.KinLeadRegistry;
+        const msg1 = yield* chats.send(owner!, {
+          chatId: chat1.chatId,
+          body: "Note first concurrent update",
+          clientMessageId: "conc-msg-1",
+        });
+        const msg2 = yield* chats.send(owner!, {
+          chatId: chat2.chatId,
+          body: "Note second concurrent update",
+          clientMessageId: "conc-msg-2",
+        });
+        const wake1 = KinWakeupId.make("wake-conc-1");
+        const wake2 = KinWakeupId.make("wake-conc-2");
+        const run1 = yield* startWakeupRun(threadId, wake1);
+        const run2 = yield* startWakeupRun(secondThreadId, wake2);
+        const insertEvent = (
+          who: KinAgentId,
+          wake: KinWakeupId,
+          eventId: string,
+          chatId: KinChatId,
+          msg: typeof msg1,
+          tid: ThreadId,
+          runId: typeof run1.id,
+        ) =>
+          Effect.gen(function* () {
+            const event = {
+              _tag: "chat.message",
+              orgId,
+              agentId: who,
+              eventId,
+              receivedAt: "2026-11-08T01:00:00.000Z",
+              dedupeKey: null,
+              provenance: msg.author,
+              chatId,
+              messageId: msg.messageId,
+              body: msg.body,
+              senderName: "Owner",
+            };
+            yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, run_id, model, started_at, status, event_ids, audience)
+              VALUES (${wake}, ${orgId}, ${who}, ${tid}, ${runId}, 'fixture', 1794099600000, 'running', ${JSON.stringify([eventId])}, 'owner_only')`;
+            yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+              VALUES (${eventId}, ${orgId}, ${who}, 'chat.message', 'P0', ${JSON.stringify(event)}, 0, 0, 'claimed', ${wake})`;
+          });
+        yield* insertEvent(agentId, wake1, "event-conc-1", chat1.chatId, msg1, threadId, run1.id);
+        yield* insertEvent(
+          secondAgentId,
+          wake2,
+          "event-conc-2",
+          chat2.chatId,
+          msg2,
+          secondThreadId,
+          run2.id,
+        );
+        yield* registry.register(threadId, { orgId, agentId, wakeupId: wake1, level: "L1" });
+        yield* registry.register(secondThreadId, {
+          orgId,
+          agentId: secondAgentId,
+          wakeupId: wake2,
+          level: "L1",
+        });
+        yield* memory.prepareWakeup(orgId, wake1);
+        yield* memory.prepareWakeup(orgId, wake2);
+
+        const writeOne = (callScope: McpInvocationScope, sourceEventId: string, body: string) =>
+          decodeWrite({
+            op: "create",
+            sourceEventId,
+            item: {
+              kind: "claim",
+              title: "Shared concurrent note",
+              status: "open",
+              due: null,
+              trust: "owner",
+              links: ["topic:concurrent"],
+              sensitive: false,
+              body,
+            },
+          }).pipe(Effect.flatMap((write) => service.write(callScope, write)));
+
+        const [first, second] = yield* Effect.all(
+          [
+            writeOne(scope, "event-conc-1", "First concurrent body."),
+            writeOne(secondScope, "event-conc-2", "Second concurrent body."),
+          ],
+          { concurrency: "unbounded" },
+        );
+        assert.notStrictEqual(first.itemId, second.itemId);
+        const [commit1, commit2] = yield* Effect.all(
+          [
+            writer.commitWakeup(orgId, wake1, "completed"),
+            writer.commitWakeup(orgId, wake2, "completed"),
+          ],
+          { concurrency: "unbounded" },
+        );
+        assert.isUndefined(commit1.conflicts);
+        assert.isUndefined(commit2.conflicts);
+        const ids = (yield* memory.items(orgId)).map(({ head }) => head.id);
+        assert.include(ids, first.itemId);
+        assert.include(ids, second.itemId);
       }).pipe(Effect.provide(layer));
     }).pipe(
       Effect.provide(
