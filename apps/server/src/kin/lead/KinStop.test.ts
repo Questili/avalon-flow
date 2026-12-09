@@ -1222,4 +1222,274 @@ describe("KinStop", () => {
       assert.notStrictEqual(commandIds[2], commandIds[1]);
     }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
   );
+
+  it.effect(
+    "active group member stops only the targeted turn in that chat; other turns, sent calls, and open cards stay intact; removed/non-members are hidden",
+    () =>
+      Effect.gen(function* () {
+        const entered = yield* Queue.unbounded<ThreadId>();
+        yield* Effect.gen(function* () {
+          yield* seed;
+          const sql = yield* SqlClient.SqlClient;
+          const identity = yield* KinIdentity;
+          const stop = yield* KinStop.KinStop;
+          const threads = yield* ThreadManagement.ThreadManagementService;
+          const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+          const startedAt = yield* Clock.currentTimeMillis;
+          const createdAt = DateTime.formatIso(DateTime.makeUnsafe(startedAt));
+
+          yield* stop.attach(yield* KinStop.makeFanOut(Option.none()));
+          // Allow concurrent wake-ups across chats (same agent in two chats + two agents in one chat).
+          yield* sql`DROP INDEX idx_kin_wakeups_running_lead`;
+
+          const secondAgent = KinAgentId.make("lead-two");
+          yield* sql`INSERT INTO kin_agents (agent_id, org_id, owner_person_id, role, display_name, created_at)
+            VALUES (${secondAgent}, ${orgId}, 'owner', 'lead', 'Ops', ${createdAt})`;
+          yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+            VALUES ('ops-dm', ${orgId}, 'direct', 'owner:lead-two', 0, ${createdAt})`;
+          yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+            VALUES (${secondAgent}, ${orgId}, 'Ops', 0, '{}', '[]', 'ops-dm')`;
+
+          const priyaId = KinPersonId.make("priya");
+          const samId = KinPersonId.make("sam");
+          const outsiderId = KinPersonId.make("outsider");
+          const leftId = KinPersonId.make("left-member");
+          for (const [id, name] of [
+            [priyaId, "Priya"],
+            [samId, "Sam"],
+            [outsiderId, "Outsider"],
+            [leftId, "Former"],
+          ] as const) {
+            yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+              VALUES (${id}, ${orgId}, ${id}, ${name}, ${createdAt})`;
+          }
+
+          const groupChat = KinChatId.make("team-group-1");
+          const otherGroup = KinChatId.make("team-group-2");
+          const samPrivate = KinChatId.make("sam-dm");
+          yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at)
+            VALUES (${groupChat}, ${orgId}, 'team_group', 'Delivery', 3, ${createdAt}),
+              (${otherGroup}, ${orgId}, 'team_group', 'Other', 1, ${createdAt})`;
+          yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+            VALUES (${samPrivate}, ${orgId}, 'direct', 'sam:lead-two', 1, ${createdAt})`;
+
+          // Group 1 has owner, active regular members Priya and Sam, and former member leftId.
+          yield* sql`INSERT INTO kin_chat_members
+            (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at, left_at)
+            VALUES
+              ('m-g1-owner', ${orgId}, ${groupChat}, 'person', 'owner', 'owner', ${createdAt}, NULL),
+              ('m-g1-priya', ${orgId}, ${groupChat}, 'person', ${priyaId}, 'member', ${createdAt}, NULL),
+              ('m-g1-sam', ${orgId}, ${groupChat}, 'person', ${samId}, 'member', ${createdAt}, NULL),
+              ('m-g1-left', ${orgId}, ${groupChat}, 'person', ${leftId}, 'member', ${createdAt}, ${createdAt}),
+              ('m-g2-owner', ${orgId}, ${otherGroup}, 'person', 'owner', 'owner', ${createdAt}, NULL),
+              ('m-g2-sam', ${orgId}, ${otherGroup}, 'person', ${samId}, 'member', ${createdAt}, NULL),
+              ('m-dm-sam', ${orgId}, ${samPrivate}, 'person', ${samId}, 'member', ${createdAt}, NULL)`;
+
+          const spawnTurn = (spec: {
+            readonly key: string;
+            readonly agent: KinAgentId;
+            readonly chat: KinChatId;
+            readonly asker: KinPersonId;
+            readonly memberId: string;
+            readonly seq: number;
+          }) =>
+            Effect.gen(function* () {
+              const threadId = ThreadId.make(`t-${spec.key}`);
+              const wakeupId = KinWakeupId.make(`w-${spec.key}`);
+              const eventId = `e-${spec.key}`;
+              const messageId = `msg-${spec.key}`;
+              yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+                author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
+                VALUES (${messageId}, ${orgId}, ${spec.chat}, ${spec.seq}, 'human', ${spec.asker},
+                  ${spec.memberId}, 'member', 'text', 'Invented ask.', '[]', 'posted', ${createdAt})`;
+              yield* identity.registerAgentThread({
+                orgId,
+                agentId: spec.agent,
+                chatId: spec.chat,
+                threadId,
+              });
+              yield* launchThread(threadId);
+              assert.strictEqual(yield* Queue.take(entered), threadId);
+              const runId = (yield* threads.getThreadProjection(threadId)).runs[0]!.id;
+              yield* sql`INSERT INTO kin_wakeups (org_id, agent_id, wakeup_id, model, started_at,
+                status, event_ids, thread_id, run_id, reply_chat_id)
+                VALUES (${orgId}, ${spec.agent}, ${wakeupId}, 'fixture', ${startedAt}, 'running',
+                  json_array(${eventId}), ${threadId}, ${runId}, ${spec.chat})`;
+              yield* sql`INSERT INTO kin_events (org_id, agent_id, event_id, tag, priority, json,
+                state, wakeup_id, received_at, queued_at)
+                VALUES (${orgId}, ${spec.agent}, ${eventId}, 'chat.message', 'P2',
+                  json_object('chatId', ${spec.chat}, 'messageId', ${messageId}), 'claimed',
+                  ${wakeupId}, ${startedAt}, ${startedAt})`;
+              return { threadId, wakeupId };
+            });
+
+          // Two turns running at once in groupChat, plus same agent in otherGroup and Sam's private DM.
+          const g1TurnA = yield* spawnTurn({
+            key: "g1-a",
+            agent: agentId,
+            chat: groupChat,
+            asker: samId,
+            memberId: "m-g1-sam",
+            seq: 1,
+          });
+          const g1TurnB = yield* spawnTurn({
+            key: "g1-b",
+            agent: secondAgent,
+            chat: groupChat,
+            asker: priyaId,
+            memberId: "m-g1-priya",
+            seq: 2,
+          });
+          const g2SameAgent = yield* spawnTurn({
+            key: "g2-a",
+            agent: agentId,
+            chat: otherGroup,
+            asker: samId,
+            memberId: "m-g2-sam",
+            seq: 1,
+          });
+          const dmPrivate = yield* spawnTurn({
+            key: "dm-sam",
+            agent: secondAgent,
+            chat: samPrivate,
+            asker: samId,
+            memberId: "m-dm-sam",
+            seq: 1,
+          });
+
+          // Seed an already-sent connection call (mail/money) and an open Confirm card waiting for a tap.
+          yield* sql`INSERT INTO kin_connection_calls
+            (org_id, call_id, connection_id, tool_name, agent_id, wakeup_id, mode, status, created_at)
+            VALUES (${orgId}, 'call-sent-1', 'conn-1', 'mail_send', ${agentId}, ${g1TurnA.wakeupId}, 'ask', 'ok', ${startedAt})`;
+          yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+            author_role, kind, body, mentions_json, status, created_at)
+            VALUES ('msg-card-1', ${orgId}, ${groupChat}, 3, 'system',
+              'member', 'text', '', '[]', 'posted', ${createdAt})`;
+          yield* sql`INSERT INTO kin_widgets
+            (widget_id, org_id, chat_id, message_id, widget_class, type, revision, state_json, awaiting_json, closed_at, updated_at)
+            VALUES ('card-open-1', ${orgId}, ${groupChat}, 'msg-card-1', 'native', 'choice', 1,
+              '{"question":"Send receipt?"}', '[]', NULL, ${createdAt})`;
+
+          const asPerson = (personId: KinPersonId) => [
+            { _tag: "person" as const, orgId, personId },
+          ];
+          const errorOf = <A, E>(eff: Effect.Effect<A, E>) =>
+            eff.pipe(
+              Effect.flip,
+              Effect.map((e) => {
+                const { reason, message } = e as {
+                  readonly reason?: string;
+                  readonly message?: string;
+                };
+                return { reason, message };
+              }),
+            );
+
+          // Non-member and removed member receive the exact same answer as for a missing chat/run.
+          const missingRunErr = yield* errorOf(
+            stop.interrupt(asPerson(outsiderId), {
+              orgId,
+              wakeupId: KinWakeupId.make("no-such-wakeup"),
+            }),
+          );
+          const missingChatErr = yield* errorOf(
+            stop.stopAll(asPerson(outsiderId), { chatId: KinChatId.make("no-such-chat") }),
+          );
+          for (const hidden of [outsiderId, leftId]) {
+            assert.deepStrictEqual(
+              yield* errorOf(
+                stop.interrupt(asPerson(hidden), { orgId, wakeupId: g1TurnA.wakeupId }),
+              ),
+              missingRunErr,
+            );
+            assert.deepStrictEqual(
+              yield* errorOf(stop.stopAll(asPerson(hidden), { chatId: groupChat })),
+              missingChatErr,
+            );
+          }
+
+          // Priya cannot stop turns in otherGroup or Sam's private DM by naming their IDs.
+          assert.deepStrictEqual(
+            yield* errorOf(stop.stopAll(asPerson(priyaId), { chatId: otherGroup })),
+            missingChatErr,
+          );
+          assert.deepStrictEqual(
+            yield* errorOf(stop.stopAll(asPerson(priyaId), { chatId: samPrivate })),
+            missingChatErr,
+          );
+          assert.deepStrictEqual(
+            yield* errorOf(
+              stop.interrupt(asPerson(priyaId), { orgId, wakeupId: g2SameAgent.wakeupId }),
+            ),
+            missingRunErr,
+          );
+          assert.deepStrictEqual(
+            yield* errorOf(
+              stop.interrupt(asPerson(priyaId), { orgId, wakeupId: dmPrivate.wakeupId }),
+            ),
+            missingRunErr,
+          );
+
+          // Priya (active member) stops ONLY g1TurnA (started by Sam) via interrupt.
+          assert.deepStrictEqual(
+            yield* stop.interrupt(asPerson(priyaId), { orgId, wakeupId: g1TurnA.wakeupId }),
+            { interrupted: true },
+          );
+          yield* worker.drain();
+          assert.strictEqual(yield* lastRunStatus(g1TurnA.threadId), "interrupted");
+          assert.strictEqual(yield* lastRunStatus(g1TurnB.threadId), "running");
+          assert.strictEqual(yield* lastRunStatus(g2SameAgent.threadId), "running");
+          assert.strictEqual(yield* lastRunStatus(dmPrivate.threadId), "running");
+
+          // Settle the stopped notice: records who stopped it and reveals nothing else.
+          yield* stop.settleStopped(orgId, g1TurnA.wakeupId);
+          assert.deepStrictEqual(
+            yield* sql<{ body: string }>`SELECT body FROM kin_messages
+              WHERE org_id = ${orgId} AND chat_id = ${groupChat}
+                AND message_id = ${`kin-stopped:${g1TurnA.wakeupId}`}`,
+            [{ body: "Priya stopped Lead." }],
+          );
+
+          // Priya calls stopAll on groupChat: stops remaining g1TurnB, leaves otherGroup and dmPrivate running.
+          assert.deepStrictEqual(yield* stop.stopAll(asPerson(priyaId), { chatId: groupChat }), {
+            interrupted: 1,
+            cancelled: 0,
+          });
+          yield* worker.drain();
+          assert.strictEqual(yield* lastRunStatus(g1TurnB.threadId), "interrupted");
+          assert.strictEqual(yield* lastRunStatus(g2SameAgent.threadId), "running");
+          assert.strictEqual(yield* lastRunStatus(dmPrivate.threadId), "running");
+
+          // Already-sent call stays ok, and the open Confirm card remains open and tappable.
+          assert.deepStrictEqual(
+            yield* sql<{ status: string }>`SELECT status FROM kin_connection_calls
+              WHERE org_id = ${orgId} AND call_id = 'call-sent-1'`,
+            [{ status: "ok" }],
+          );
+          assert.deepStrictEqual(
+            yield* sql<{ closedAt: string | null }>`SELECT closed_at AS "closedAt"
+              FROM kin_widgets WHERE org_id = ${orgId} AND widget_id = 'card-open-1'`,
+            [{ closedAt: null }],
+          );
+
+          // Clean up remaining running turns so the test harness exits immediately.
+          assert.deepStrictEqual(
+            yield* stop.interrupt(asPerson(samId), { orgId, wakeupId: g2SameAgent.wakeupId }),
+            { interrupted: true },
+          );
+          assert.deepStrictEqual(
+            yield* stop.interrupt(asPerson(samId), { orgId, wakeupId: dmPrivate.wakeupId }),
+            { interrupted: true },
+          );
+          yield* worker.drain();
+        }).pipe(
+          Effect.provide(
+            harness({
+              untilInterrupted: true,
+              onTurn: ({ threadId }) => Queue.offer(entered, threadId).pipe(Effect.asVoid),
+            }),
+          ),
+        );
+      }).pipe(provideDeterministicTestRuntime),
+  );
 });
