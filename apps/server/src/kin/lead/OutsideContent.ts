@@ -7,6 +7,7 @@ import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
+import * as NodeURL from "node:url";
 
 import { sensitiveShown, turnSensitive } from "../work/sensitiveReads.ts";
 import { LEAD_T3_TOOLS } from "./t3Tools.ts";
@@ -389,10 +390,15 @@ const KINDS = new Set([
   "repo",
   "coding-agent",
 ]);
-const part = (value: unknown) =>
-  typeof value === "string" && value.trim() !== ""
-    ? capText(value.replace(/\s+/g, " ").trim(), PART_MAX)
-    : undefined;
+// Bidi and other control characters would reorder or hide what a label shows.
+const part = (value: unknown) => {
+  if (typeof value !== "string") return undefined;
+  const clean = value
+    .replace(/[\p{Bidi_Control}\p{Cc}]/gu, (char) => (/\s/.test(char) ? " " : ""))
+    .replace(/\s+/g, " ")
+    .trim();
+  return clean === "" ? undefined : capText(clean, PART_MAX);
+};
 /** One read as stored, its parts bounded; anything else is dropped. */
 const cleanRead = (value: unknown): OutsideReadItem | undefined => {
   if (typeof value !== "object" || value === null) return undefined;
@@ -534,8 +540,8 @@ export const renderSource = (stamp: string, detailed: boolean, reader?: string) 
             ? detailOf(read)
             : neutralOf(read),
         )
-        // "; " parts sources (`joinRenderedSources`): a subject never adds one.
-        .map((part) => part.replace(/;/g, ",")),
+        // "; " parts sources (`joinRenderedSources`): a subject never adds one, lookalikes neither.
+        .map((part) => part.replace(/[;\u037E\uFF1B\u061B\uFE54\uFE14\u204F]/g, ",")),
     ),
   ].join("; ");
   // Whole: a person reads every read it names; a client shortens it only for display.
@@ -966,38 +972,24 @@ const URL_TOKEN = /(?:^|[\s([<>"'`“‘«*_~])(https?:\/\/[^\s<>'"`“”‘’
 const BARE_DOMAIN_TOKEN =
   /(?:^|[\s([<>"'`“‘«*_~])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}(?::\d{1,5})?(?:[/?#][^\s<>'"`“”‘’»]*)?)/gi;
 const HTML_URL_ATTR = /\b(?:href|src|poster)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'=<>`]+))/gi;
-const TRAILING_PUNCT = /[.,;:!?'"`”’»>*]+$/;
-const CLOSERS = [
-  [")", "("],
-  ["]", "["],
-  ["}", "{"],
-] as const;
+const TRAILING_PUNCT = new Set(".,;:!?'\"`”’»>*");
+const OPENER_OF: Readonly<Record<string, string>> = { ")": "(", "]": "[", "}": "{" };
 
-const countChar = (text: string, char: string) => {
-  let count = 0;
-  for (let i = 0; i < text.length; i += 1) if (text[i] === char) count += 1;
-  return count;
-};
-
+/** Drops trailing punctuation and each closer with no opener left, counting brackets once. */
 const stripTrailing = (raw: string) => {
-  let value = raw;
-  for (let step = 0; step < raw.length; step += 1) {
-    const trimmed = value.replace(TRAILING_PUNCT, "");
-    if (trimmed !== value) {
-      value = trimmed;
-      continue;
-    }
-    let changed = false;
-    for (const [close, open] of CLOSERS) {
-      if (value.endsWith(close) && countChar(value, close) > countChar(value, open)) {
-        value = value.slice(0, -1);
-        changed = true;
-        break;
-      }
-    }
-    if (!changed) return value;
+  const count = new Map<string, number>();
+  for (const char of raw) if ("()[]{}".includes(char)) count.set(char, (count.get(char) ?? 0) + 1);
+  let end = raw.length;
+  while (end > 0) {
+    const last = raw[end - 1]!;
+    const opener = OPENER_OF[last];
+    if (TRAILING_PUNCT.has(last)) end -= 1;
+    else if (opener !== undefined && count.get(last)! > (count.get(opener) ?? 0)) {
+      count.set(last, count.get(last)! - 1);
+      end -= 1;
+    } else break;
   }
-  return value;
+  return raw.slice(0, end);
 };
 
 const decodeHrefEntities = (raw: string) =>
@@ -1043,28 +1035,37 @@ export const normalizeWebAddress = (raw: string): string | undefined => parseWeb
 export const extractWebLinks = (
   text: string,
   options?: { readonly htmlHref?: boolean },
-): ReadonlyArray<string> => {
+): ReadonlyArray<string> => canonicalLinks(linkTokens(text, options?.htmlHref === true));
+
+const canonicalLinks = (tokens: ReadonlyArray<string>) => {
   const found = new Map<string, string>();
+  for (const token of tokens) {
+    const parsed = parseWebAddress(token);
+    if (parsed !== undefined && !found.has(parsed.key)) found.set(parsed.key, parsed.canonical);
+  }
+  return [...found.values()];
+};
+
+const linkTokens = (text: string, htmlHref: boolean) => {
   const source =
-    options?.htmlHref === true && /\b(?:href|src|poster)\s*=/i.test(text)
+    htmlHref && /\b(?:href|src|poster)\s*=/i.test(text)
       ? text.replace(HTML_URL_ATTR, (whole, doubleQ?: string, singleQ?: string, bare?: string) => {
           const href = decodeHrefEntities((doubleQ ?? singleQ ?? bare ?? "").trim());
           return /^https?:\/\//i.test(href) ? ` ${href} ` : whole;
         })
       : text;
-  for (const match of source.matchAll(URL_TOKEN)) {
-    const parsed = parseWebAddress(stripTrailing(match[1]!));
-    if (parsed !== undefined && !found.has(parsed.key)) found.set(parsed.key, parsed.canonical);
-  }
-  return [...found.values()];
+  return Array.from(source.matchAll(URL_TOKEN), (match) => stripTrailing(match[1]!));
 };
 
 /**
  * Extracts schemeless domains (and optional path/query) typed without `https://`, skipping email
  * addresses (`user@host`) and returning canonical `https://` URLs deduped by `normalizeWebAddress`.
  */
-const extractBareDomains = (text: string): ReadonlyArray<string> => {
-  const found = new Map<string, string>();
+const extractBareDomains = (text: string): ReadonlyArray<string> =>
+  canonicalLinks(bareTokens(text));
+
+const bareTokens = (text: string) => {
+  const tokens: Array<string> = [];
   for (const match of text.matchAll(BARE_DOMAIN_TOKEN)) {
     const full = match[0]!;
     const token = match[1]!;
@@ -1075,10 +1076,9 @@ const extractBareDomains = (text: string): ReadonlyArray<string> => {
       const next = text[afterIndex + 1];
       if (next !== undefined && /[a-z0-9_-]/i.test(next)) continue;
     }
-    const parsed = parseWebAddress(`https://${stripTrailing(token)}`);
-    if (parsed !== undefined && !found.has(parsed.key)) found.set(parsed.key, parsed.canonical);
+    tokens.push(`https://${stripTrailing(token)}`);
   }
-  return [...found.values()];
+  return tokens;
 };
 
 /** The addresses `text` names as the opening check reads them: links, HTML `href`s and bare domains. */
@@ -1088,7 +1088,11 @@ const addressesIn = (text: string) => ({
 });
 
 /** A host as the URL parser opens it, so `a.example.` and `a.example` are one host. */
-export const webHostKey = (host: string) => host.replace(/\.+$/, "");
+export const webHostKey = (host: string) => {
+  let end = host.length;
+  while (host[end - 1] === ".") end -= 1;
+  return host.slice(0, end);
+};
 
 /**
  * Every host an address in `text` has, as `matchWebAddressInText` reads them (`webHostKey`): it
@@ -1569,16 +1573,77 @@ const outsideTextUnits = (text: string): ReadonlyArray<string> => {
 
 const isWordChar = (ch: string | undefined) => ch !== undefined && /[\p{L}\p{N}]/u.test(ch);
 
-const containsNormalizedUnit = (haystack: string, needle: string): boolean => {
-  let from = 0;
-  while (from <= haystack.length - needle.length) {
-    const idx = haystack.indexOf(needle, from);
-    if (idx === -1) return false;
-    const leftOk = !isWordChar(needle[0]) || !isWordChar(haystack[idx - 1]);
-    const rightOk =
-      !isWordChar(needle[needle.length - 1]) || !isWordChar(haystack[idx + needle.length]);
-    if (leftOk && rightOk) return true;
-    from = idx + 1;
+// Each run of word characters fenced by two marks, so a plain substring search finds a unit only
+// where it starts and ends on a word edge, as the unit check needs.
+const fencedWords = (text: string) => {
+  let out = "";
+  let inWord = false;
+  for (let at = 0; at < text.length; at += 1) {
+    const word = isWordChar(text[at]);
+    if (word !== inWord) out += word ? "\u0000" : "\u0001";
+    out += text[at];
+    inWord = word;
+  }
+  return inWord ? `${out}\u0001` : out;
+};
+
+/** Whether any of `needles` occurs in any of `hays`, in time linear in their lengths (Aho-Corasick). */
+const containsAny = (hays: Iterable<string>, needles: Iterable<string>) => {
+  const words = [...new Set(needles)].filter((word) => word !== "");
+  if (words.length === 0) return false;
+  const nodes = words.reduce((sum, word) => sum + word.length, 1);
+  // A node's first child is kept inline; any further child is in `more`.
+  const firstUnit = new Int32Array(nodes).fill(-1);
+  const firstChild = new Int32Array(nodes);
+  const more = new Map<number, number>();
+  const parent = new Int32Array(nodes);
+  const unitOf = new Int32Array(nodes);
+  const ends = new Uint8Array(nodes);
+  const fail = new Int32Array(nodes);
+  const childOf = (node: number, unit: number) =>
+    firstUnit[node] === unit ? firstChild[node]! : (more.get(node * 0x10000 + unit) ?? -1);
+  let size = 1;
+  const at = new Int32Array(words.length);
+  // Built a level at a time, so each node's id is above every shallower node's.
+  for (let depth = 0, live = words.map((_, i) => i); live.length > 0; depth += 1) {
+    const longer: Array<number> = [];
+    for (const i of live) {
+      const from = at[i]!;
+      const unit = words[i]!.charCodeAt(depth);
+      let node = childOf(from, unit);
+      if (node === -1) {
+        node = size;
+        size += 1;
+        parent[node] = from;
+        unitOf[node] = unit;
+        if (firstUnit[from] === -1) {
+          firstUnit[from] = unit;
+          firstChild[from] = node;
+        } else more.set(from * 0x10000 + unit, node);
+      }
+      at[i] = node;
+      if (depth + 1 < words[i]!.length) longer.push(i);
+      else ends[node] = 1;
+    }
+    live = longer;
+  }
+  const step = (from: number, unit: number) => {
+    for (let node = from; ; node = fail[node]!) {
+      const next = childOf(node, unit);
+      if (next !== -1) return next;
+      if (node === 0) return 0;
+    }
+  };
+  for (let node = 1; node < size; node += 1) {
+    if (parent[node] !== 0) fail[node] = step(fail[parent[node]!]!, unitOf[node]!);
+    ends[node] = ends[node]! | ends[fail[node]!]!;
+  }
+  for (const hay of hays) {
+    let node = 0;
+    for (let i = 0; i < hay.length; i += 1) {
+      node = step(node, hay.charCodeAt(i));
+      if (ends[node] === 1) return true;
+    }
   }
   return false;
 };
@@ -1596,36 +1661,51 @@ export const stampedTextSurvives = (
   const nextList = typeof next === "string" ? [next] : next;
   const nextNormalized = nextList.map(normalizeOutsideText).filter((value) => value.length > 0);
   if (nextNormalized.length === 0) return false;
-  for (const source of stampedList) {
-    for (const unit of outsideTextUnits(source)) {
-      if (nextNormalized.some((candidate) => containsNormalizedUnit(candidate, unit))) return true;
-    }
-  }
-  return markedHostSurvives(stampedList, nextList);
+  return (
+    containsAny(
+      nextNormalized.map(fencedWords),
+      stampedList.flatMap(outsideTextUnits).map(fencedWords),
+    ) || markedHostSurvives(stampedList, nextList)
+  );
 };
 
 // Survival reads more than opening does: keeping a mark it needn't costs a label, never an open.
 // Entities and defanged forms are undone, and a host is read after any character, `//host` too.
 const looseText = (text: string) =>
   text
-    .replace(
-      /&#(\d{1,7});?|&#x([0-9a-f]{1,6});?|&(colon|sol|period|amp);/gi,
-      (whole, dec, hex, named) => {
-        const code =
-          dec === undefined ? (hex === undefined ? undefined : parseInt(hex, 16)) : Number(dec);
-        if (code !== undefined) return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
-        return (
-          { colon: ":", sol: "/", period: ".", amp: "&" }[String(named).toLowerCase()] ?? whole
-        );
-      },
-    )
+    .replace(/&#(\d+);?|&#x([0-9a-f]+);?|&(colon|sol|period|amp);/gi, (whole, dec, hex, named) => {
+      const code =
+        dec === undefined ? (hex === undefined ? undefined : parseInt(hex, 16)) : Number(dec);
+      if (code !== undefined) return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+      return { colon: ":", sol: "/", period: ".", amp: "&" }[String(named).toLowerCase()] ?? whole;
+    })
     .replace(/\bh(?:xx|\*\*)p(s?)/gi, "http$1")
     .replace(/[[({]\s*(?:\.|dot)\s*[\])}]/gi, ".")
     .replace(/\[:\]/g, ":")
     .toLowerCase();
 const LOOSE_HOST = /\/\/([^\s/?#\\"'<>|()[\]{},;`]+)(?:\s([a-z0-9-]+(?:\.[a-z0-9-]+)*))?/g;
-const LOOSE_BARE =
-  /(?<![a-z0-9-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63})(?![a-z0-9-])/g;
+const LOOSE_RUN = /[a-z0-9.-]+/g;
+const LOOSE_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const LOOSE_TOP = /^[a-z]{2,63}$/;
+/** Bare hosts in loose text: in each run of host characters, whole labels up to the last all-letter one. */
+const looseBareHosts = (loose: string) => {
+  const hosts: Array<string> = [];
+  for (const [run] of loose.matchAll(LOOSE_RUN)) {
+    const labels = run.split(".");
+    let start = 0;
+    let top = -1;
+    for (let at = 0; at <= labels.length; at += 1) {
+      if (at < labels.length && LOOSE_LABEL.test(labels[at]!)) {
+        if (at > start && LOOSE_TOP.test(labels[at]!)) top = at;
+        continue;
+      }
+      if (top > start) hosts.push(labels.slice(start, top + 1).join("."));
+      start = at + 1;
+      top = -1;
+    }
+  }
+  return hosts;
+};
 const looseHost = (token: string) => {
   const host = token.slice(token.lastIndexOf("@") + 1).replace(/:\d*$/, "");
   const parsed = URL.parse(`https://${host}`)?.hostname;
@@ -1642,26 +1722,62 @@ const markedHostsIn = (text: string) => {
     // A host split by one space or line break, as a wrapped line leaves it.
     if (match[2] !== undefined) for (const host of looseHost(match[1]! + match[2])) hosts.add(host);
   }
-  for (const match of loose.matchAll(LOOSE_BARE)) hosts.add(webHostKey(match[1]!));
+  for (const host of looseBareHosts(loose)) hosts.add(webHostKey(host));
   return hosts;
 };
 
+const squashed = (text: string) =>
+  text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "");
+// What a person tidying a host takes out: tags such as `<wbr>`, entities nothing here decodes,
+// the word "dot", and `%XX` escapes.
+const tidiedText = (text: string) =>
+  looseText(text.replace(/<[^<>]*>/g, ""))
+    .replace(/&[a-z][a-z0-9]*;|\bdot\b/g, "")
+    .replace(/(?:%[0-9a-f]{2})+/g, (run) => {
+      try {
+        return decodeURIComponent(run);
+      } catch {
+        return run;
+      }
+    });
+/** The host of an address as written: after the scheme and any user, before the path and port. */
+const writtenHost = (token: string) => {
+  const rest = token.replace(/^[a-z]+:[/\\]*/i, "");
+  const authority = rest.slice(0, rest.search(/[/?#\\]|$/));
+  return authority.slice(authority.lastIndexOf("@") + 1).replace(/:\d*$/, "");
+};
+/** Each host the opening check opens in `text`, as written, as parsed and in Unicode, `squashed`. */
+const openedHostSpellings = (text: string) => {
+  const spellings = new Set<string>();
+  for (const token of [...linkTokens(text, true), ...bareTokens(text)]) {
+    const host = parseWebAddress(token) === undefined ? "" : (URL.parse(token)?.hostname ?? "");
+    if (host === "") continue;
+    for (const one of [writtenHost(token), host, NodeURL.domainToUnicode(host)])
+      spellings.add(squashed(one));
+  }
+  spellings.delete("");
+  return spellings;
+};
+
 /**
- * Whether a host the marked text named (`markedHostsIn`) is still in the new text, however it is
- * reworded: an address the opening check reads (`addressHostsIn`), or anywhere in it as written. A
- * person's own edit of marked text clears the mark only once none is (docs, records, notes, files).
+ * Whether a person's edit of marked text keeps the mark (docs, records, notes, files): an address
+ * the opening check reads in the new text has its host's letters and digits in the marked text, or
+ * a host the marked text named (`markedHostsIn`) is still in the new text, however it is reworded.
  */
 export const markedHostSurvives = (
   stamped: string | ReadonlyArray<string>,
   next: string | ReadonlyArray<string>,
 ): boolean => {
   const nextText = typeof next === "string" ? next : next.join("\n");
-  const nextHosts = addressHostsIn(nextText);
-  const nextLoose = looseText(nextText);
   const stampedList = typeof stamped === "string" ? [stamped] : stamped;
-  return stampedList.some((source) =>
-    [...markedHostsIn(source)].some((host) => nextHosts.has(host) || nextLoose.includes(host)),
-  );
+  const marked = stampedList.flatMap((source) => [squashed(source), squashed(tidiedText(source))]);
+  if (containsAny(marked, openedHostSpellings(nextText))) return true;
+  const nextHosts = addressHostsIn(nextText);
+  const hosts = stampedList.flatMap((source) => [...markedHostsIn(source)]);
+  return hosts.some((host) => nextHosts.has(host)) || containsAny([looseText(nextText)], hosts);
 };
 
 /**
@@ -1694,20 +1810,22 @@ export const renderLabelledForAgent = Effect.fn("KinOutsideContent.renderLabelle
 /** What a standing prompt section shows for a web address in a title written after an outside read. */
 export const ADDRESS_IN_TITLE = "[address: open the item to see it]";
 const NUMERIC_PART = "(?:0x[0-9a-f]*|\\d+)";
-// The URL parser reads a backslash as a slash in a web address.
-const PATH_OR_PORT = "\\.?(?:(?::\\d+)(?:[/?#\\\\]\\S*)?|[/?#\\\\]\\S*)";
+// The URL parser reads a backslash as a slash in a web address. A port masks the rest of its word.
+const PATH_OR_PORT = "(?:(?::\\d+|[/?#\\\\])\\S*)";
+// Host and scheme words start only where a run of their characters starts, and that run may hold
+// empty or hyphen-edged labels, so each run is read once: linear in the title.
 const TITLE_ADDRESS = new RegExp(
   [
-    "[a-z][a-z0-9+.-]*:\\/\\/\\S*",
+    "(?<![a-z0-9+.-])[a-z0-9+.-]+:\\/\\/\\S*",
     "\\b(?:data|mailto):\\S+",
-    "\\[[0-9a-f.]*:[0-9a-f:.]*\\](?::\\d+)?(?:[/?#\\\\]\\S*)?",
-    "(?:[\\p{L}\\p{N}](?:[\\p{L}\\p{N}-]*[\\p{L}\\p{N}])?\\.)+\\p{L}[\\p{L}\\p{N}-]*[\\p{L}\\p{N}]\\.?(?::\\d+)?(?:[/?#\\\\]\\S*)?",
+    `\\[[0-9a-f.]*:[0-9a-f:.]*\\]${PATH_OR_PORT}?`,
+    `(?<![\\p{L}\\p{N}.-])\\.*(?:[\\p{L}\\p{N}-]+\\.+)+\\p{L}[\\p{L}\\p{N}-]*[\\p{L}\\p{N}]\\.?${PATH_OR_PORT}?`,
     // IPv4 as the URL parser reads it: four numbers in any base, a hex number with a path or
     // port, or one big decimal (2130706433) or octal number with a path or port. Shorter
     // decimals stay prices.
-    `\\b${NUMERIC_PART}(?:\\.${NUMERIC_PART}){3}\\b\\.?(?::\\d+)?(?:[/?#\\\\]\\S*)?`,
-    `\\b(?=[x0-9a-f.]*0x)(?:${NUMERIC_PART}\\.){0,2}${NUMERIC_PART}${PATH_OR_PORT}`,
-    `\\b(?:\\d{8,10}|0[0-7]{10,12})${PATH_OR_PORT}`,
+    `\\b${NUMERIC_PART}(?:\\.${NUMERIC_PART}){3}\\b\\.?${PATH_OR_PORT}?`,
+    `\\b(?=(?:[x0-9a-f]*\\.){0,2}0x)(?:${NUMERIC_PART}\\.){0,2}${NUMERIC_PART}\\.?${PATH_OR_PORT}`,
+    `\\b(?:\\d{8,10}|0[0-7]{10,12})\\.?${PATH_OR_PORT}`,
   ].join("|"),
   "giu",
 );
@@ -1724,8 +1842,10 @@ const asHostCopy = (title: string) => {
   const emit = (text: string, start: number, end: number) => {
     for (const one of text.normalize("NFKC")) {
       if (IGNORED_IN_HOST.test(one)) continue;
-      for (const unit of LABEL_DOT.test(one) ? "." : one) {
-        copy += unit;
+      const out = LABEL_DOT.test(one) ? "." : one;
+      copy += out;
+      // One entry per UTF-16 unit, since match indexes count units, not code points.
+      for (let unit = 0; unit < out.length; unit += 1) {
         from.push(start);
         to.push(end);
       }

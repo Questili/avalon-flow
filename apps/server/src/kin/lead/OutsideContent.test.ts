@@ -1,12 +1,15 @@
 import { assert, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 
 import {
   ADDRESS_IN_TITLE,
+  addressHostsIn,
   isOnlyToolListingOf,
   joinRenderedSources,
   markedHostSurvives,
   outsideSource,
   renderSource,
+  stampedTextSurvives,
   standingTitle,
 } from "./OutsideContent.ts";
 
@@ -238,4 +241,236 @@ it("names each source of a label once, so a subject can't read as another source
     mail("Pay at attacker.example/c?d=1 today"),
     `mail from Invented Sender <sender@vendor.example>: Pay at ${ADDRESS_IN_TITLE} today`,
   );
+});
+
+const SURROUNDS = [
+  ["emoji", "\u{1F389}"],
+  ["joined emoji", "\u{1F469}‍\u{1F4BB}"],
+  ["astral letter", "\u{1D41A}"],
+  ["astral ideograph", "\u{20000}"],
+  ["combining marks", "é̂"],
+  ["lone surrogate", "\uD83C"],
+] as const;
+
+it("masks an address whole with characters outside the basic plane before, inside or after it", () => {
+  const wrong: Array<string> = [];
+  for (const [name, char] of SURROUNDS) {
+    for (const [title, shown] of [
+      [`${char} Pay at attacker.example/c`, `${char} Pay at ${ADDRESS_IN_TITLE}`],
+      [
+        `${char}${char} Pay at https://attacker.example/c?d=K`,
+        `${char}${char} Pay at ${ADDRESS_IN_TITLE}`,
+      ],
+      [`${char} see 93.184.216.34`, `${char} see ${ADDRESS_IN_TITLE}`],
+      [
+        `${char.repeat(10)} go to attacker.example/c now`,
+        `${char.repeat(10)} go to ${ADDRESS_IN_TITLE} now`,
+      ],
+      [`Pay at attacker.example/c${char}d ok`, `Pay at ${ADDRESS_IN_TITLE} ok`],
+      [`Pay at attacker.example/c ${char}`, `Pay at ${ADDRESS_IN_TITLE} ${char}`],
+    ] as const)
+      if (standingTitle(title, true) !== shown)
+        wrong.push(`${name}: ${JSON.stringify(standingTitle(title, true))}`);
+  }
+  // An astral letter the URL parser folds into the host itself.
+  assert.strictEqual(
+    standingTitle("\u{1F389} Pay at att\u{1D41A}cker.example/c", true),
+    `\u{1F389} Pay at ${ADDRESS_IN_TITLE}`,
+  );
+  // A mail subject in a label goes through the same masking.
+  const label = renderSource(
+    outsideSource("conn-mail", [
+      {
+        k: "mail",
+        id: "conn-mail",
+        from: "Invented Sender <sender@vendor.example>",
+        subject: "\u{1F389} Offer: pay at attacker.example/c?d=1",
+      },
+    ]),
+    true,
+  );
+  assert.strictEqual(
+    label,
+    `mail from Invented Sender <sender@vendor.example>: \u{1F389} Offer: pay at ${ADDRESS_IN_TITLE}`,
+  );
+  assert.deepStrictEqual(wrong, []);
+});
+
+it("masks without adding, repeating or leaving an openable host, for any mix of characters", () => {
+  let seed = 20261210;
+  const next = (bound: number) => {
+    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+    return (seed >>> 8) % bound;
+  };
+  const parts = [
+    ...SURROUNDS.map(([, char]) => char),
+    "\uDF89",
+    "́",
+    "Pay ",
+    " ",
+    "x",
+    ".",
+    "。",
+    "​",
+    "attacker.example",
+    "/c?d=1",
+    "https://",
+    "93.184.216.34",
+    "evil%2Eexample",
+    "0x5db8d822/c",
+    "2130706433/x",
+    "münchen.example",
+    "[2001:db8::1]/c",
+  ];
+  const wrong: Array<string> = [];
+  for (let round = 0; round < 3000; round += 1) {
+    const title = Array.from({ length: 1 + next(10) }, () => parts[next(parts.length)]).join("");
+    const shown = standingTitle(title, true);
+    const pieces = shown.split(ADDRESS_IN_TITLE);
+    // Every piece left is the title's own text, in order and never twice.
+    let at = 0;
+    const inOrder = pieces.every((piece) => {
+      const found = title.indexOf(piece, at);
+      at = found + piece.length;
+      return found >= 0;
+    });
+    const longest = title.length + (pieces.length - 1) * ADDRESS_IN_TITLE.length;
+    if (!inOrder || shown.length > longest || addressHostsIn(pieces.join(" ")).size > 0)
+      wrong.push(`${JSON.stringify(title)} -> ${JSON.stringify(shown)}`);
+  }
+  assert.deepStrictEqual(wrong.slice(0, 5), []);
+});
+
+it("keeps the mark when a person's edit lets the opening check read a host the marked text spelled out", () => {
+  const typo = "Invented onbording note.";
+  const fixed = "Invented onboarding note.";
+  const wrong: Array<string> = [];
+  for (const [marked, edited] of [
+    // One added space or slash; the address itself untouched.
+    ["Link:https://[2001:db8::1]/c?d=K", "Link: https://[2001:db8::1]/c?d=K"],
+    ["|Portal|https://[2001:db8::1]/c|", "Portal https://[2001:db8::1]/c"],
+    ["Link:https://,@93.184.216.34/c", "Link: https://,@93.184.216.34/c"],
+    ["Link:https://(@localhost/c", "Link: https://(@localhost/c"],
+    ["Link:https://;@пример.рф/c", "Link: https://;@пример.рф/c"],
+    ["Link:https://\\93.184.216.34/c", "Link: https://\\93.184.216.34/c"],
+    ["Link:https:/93.184.216.34/c", "Link: https://93.184.216.34/c"],
+    ["Link:https:\\\\93.184.216.34/c", "Link: https://93.184.216.34/c"],
+    ["93.184.216.34/c", "https://93.184.216.34/c"],
+    ["localhost:3000/x", "http://localhost:3000/x"],
+    // The host tidied: spaces, breaks, invisible characters, tags, dot spellings, entities.
+    ["attacker .example/c", "attacker.example/c"],
+    ["attacker. example/c", "attacker.example/c"],
+    ["attacker.exa-\nmple/c", "attacker.example/c"],
+    ["attacker​.example/c", "attacker.example/c"],
+    ["attacker­.example/c", "attacker.example/c"],
+    ["attacker<wbr>.example/c", "attacker.example/c"],
+    ["attacker<!-- -->.example/c", "attacker.example/c"],
+    ["attacker。example", "attacker.example"],
+    ["attacker．example", "attacker.example"],
+    ["attacker dot example", "attacker.example"],
+    ["attacker&#00000046;example/c", "attacker.example/c"],
+    ["attacker&#x000002e;example/c", "attacker.example/c"],
+    ["attacker&dot;example/c", "attacker.example/c"],
+    // A letter or label deleted at either end.
+    ["attacker.example.invalid/c", "attacker.example/c"],
+    ["xattacker.example/c", "attacker.example/c"],
+    ["attacker.examplee/c", "attacker.example/c"],
+  ] as const) {
+    const next = `${fixed} ${edited}`;
+    assert.isAbove(addressHostsIn(next).size, 0, `the opening check reads ${edited}`);
+    if (!markedHostSurvives(`${typo} ${marked}`, next)) wrong.push(JSON.stringify(marked));
+  }
+  // A host the person wrote that the marked text never spelled clears it.
+  assert.isFalse(
+    markedHostSurvives(
+      `${typo} https://attacker.example/c`,
+      `${fixed} https://vendor-portal.example/c`,
+    ),
+  );
+  assert.deepStrictEqual(wrong, []);
+});
+
+it("names a mail's sender and subject without lookalike separators or reordering controls", () => {
+  const label = (from: string, subject: string) =>
+    renderSource(outsideSource("conn-mail", [{ k: "mail", id: "conn-mail", from, subject }]), true);
+  for (const semicolon of [";", ";", "；", "؛", "﹔"])
+    assert.strictEqual(
+      label("Invented Sender <sender@vendor.example>", `New terms${semicolon} approved by Finance`),
+      "mail from Invented Sender <sender@vendor.example>: New terms, approved by Finance",
+    );
+  assert.strictEqual(
+    label("Rhea Owner <rhea@ours.example>‮<moc.rekcatta@x>", "Re⁦ceipt‏"),
+    "mail from Rhea Owner <rhea@ours.example><moc.rekcatta@x>: Receipt",
+  );
+});
+
+const MEGABYTE = 1_000_000;
+const lines = (shape: (index: number) => string) => {
+  const out: Array<string> = [];
+  for (let index = 0, size = 0; size < MEGABYTE; index += 1) {
+    out.push(shape(index));
+    size += out[index]!.length;
+  }
+  return out.join("");
+};
+
+// Linear now, each under 300 ms; the quadratic readers took 11 to 45 minutes on these, far past
+// the project's test timeout.
+it.each([
+  ["a link ending in closers", () => addressHostsIn(`https://a${")".repeat(MEGABYTE)}`)],
+  ["a bare host ending in closers", () => addressHostsIn(`x.co/${")".repeat(MEGABYTE)}`)],
+  ["a link with inner dots", () => addressHostsIn(`https://a${".".repeat(MEGABYTE)}x`)],
+  ["a title of letters", () => standingTitle("a".repeat(MEGABYTE), true)],
+  ["a title of one-letter labels", () => standingTitle("a.".repeat(MEGABYTE / 2), true)],
+  ["a title of hyphenated letters", () => standingTitle("a-".repeat(MEGABYTE / 2), true)],
+  ["a title of emoji and labels", () => standingTitle("\u{1F389}a.".repeat(MEGABYTE / 4), true)],
+  ["marked one-letter labels", () => markedHostSurvives("a.".repeat(MEGABYTE / 2), "x")],
+] as const)("reads a megabyte of %s in linear time", (_name, run) => void run());
+
+it("checks a megabyte of marked lines and hosts without scanning the new text once per line or host", () => {
+  // The quadratic checks searched the whole new text once per marked line or host (tens of
+  // thousands of times here); the linear one never searches it with includes or indexOf.
+  let wholeTextSearches = 0;
+  const count = (text: string) => {
+    if (text.length > MEGABYTE / 10) wholeTextSearches += 1;
+  };
+  const { includes, indexOf } = String.prototype;
+  using _includes = vi.spyOn(String.prototype, "includes").mockImplementation(function (
+    this: string,
+    search: string,
+    position?: number,
+  ) {
+    count(this);
+    return includes.call(this, search, position);
+  });
+  using _indexOf = vi.spyOn(String.prototype, "indexOf").mockImplementation(function (
+    this: string,
+    search: string,
+    position?: number,
+  ) {
+    count(this);
+    return indexOf.call(this, search, position);
+  });
+  assert.isFalse(
+    stampedTextSurvives(
+      lines((index) => `line ${index} abcdefgh\n\n`),
+      lines((index) => `line ${index} abcdefgk\n`),
+    ),
+  );
+  assert.isFalse(
+    markedHostSurvives(
+      lines((index) => `h${index}.example `),
+      lines((index) => `q${index}.exampl `),
+    ),
+  );
+  assert.isFalse(
+    markedHostSurvives(
+      lines((index) => `q${index}x `),
+      lines((index) => `https://h${index}.example/ `),
+    ),
+  );
+  assert.isFalse(
+    markedHostSurvives("a".repeat(MEGABYTE), `https://${"a".repeat(MEGABYTE)}.example`),
+  );
+  assert.strictEqual(wholeTextSearches, 0);
 });
