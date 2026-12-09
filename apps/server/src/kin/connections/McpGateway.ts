@@ -333,11 +333,16 @@ const make = Effect.gen(function* () {
   const withClient = <A>(
     target: GatewayTarget,
     use: (client: McpClient.McpClient) => Effect.Effect<A, McpClientError.McpClientError>,
+    /** Whether an expired session means the request never ran; false once it was answered. */
+    unrun: () => boolean = () => true,
   ) => {
     const once = client(target).pipe(Effect.flatMap(use));
     const host = new URL(target.url).host;
     return once.pipe(
-      Effect.catchIf(stale, () => invalidate(target.connectionId).pipe(Effect.andThen(once))),
+      Effect.catchIf(
+        (error) => stale(error) && unrun(),
+        () => invalidate(target.connectionId).pipe(Effect.andThen(once)),
+      ),
       Effect.tapError((error) =>
         stale(error) || error.reason._tag === "HttpError"
           ? invalidate(target.connectionId)
@@ -378,20 +383,28 @@ const make = Effect.gen(function* () {
           seen.count = 0;
           return client.callTool({ tool, arguments: args }, { timeout: CONNECTION_LIMITS.timeout });
         }).pipe(Effect.provideService(Answered, seen));
-      // A call the server answered at all reached it, even when a later request never left.
-      const reached = (error: KinGatewayError) =>
-        seen.count === 0 || error.neverLeft !== true
+      const host = new URL(target.url).host;
+      // A call the server answered at all reached it, even when a later request never left. A
+      // failure of a later request of the same call (the reply to a server's ping, say) speaks
+      // for that request alone: the call may have run, so it is not expired, refused or unsent.
+      const reached = (error: KinGatewayError) => {
+        if (seen.count > 1 && error.reason !== "timeout" && error.reason !== "too_large")
+          return new KinGatewayError({
+            reason: "unreachable",
+            message: `${host} broke off partway through the call.`,
+          });
+        return seen.count === 0 || error.neverLeft !== true
           ? error
           : new KinGatewayError({ reason: error.reason, message: error.message });
-      if (!confirmed) return yield* withClient(target, run).pipe(Effect.mapError(reached));
+      };
+      if (!confirmed)
+        return yield* withClient(target, run, () => seen.count <= 1).pipe(Effect.mapError(reached));
       // Its own fresh session, retried only while opening: any later error may follow the work.
       return yield* Effect.acquireUseRelease(
         connect(target).pipe(Effect.catchIf(stale, () => connect(target))),
         ({ client }) => run(client),
         ({ scope }) => Scope.close(scope, Exit.void),
-      ).pipe(
-        Effect.mapError((error) => reached(gatewayError(error, new URL(target.url).host, target))),
-      );
+      ).pipe(Effect.mapError((error) => reached(gatewayError(error, host, target))));
     }),
     invalidate,
   });

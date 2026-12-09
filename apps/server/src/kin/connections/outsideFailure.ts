@@ -91,11 +91,19 @@ const messageOf = (body: unknown, depth = 0): string | undefined => {
     : (own ?? inner);
 };
 
-// A long run of letters and digits together reads as a key or token, whatever its prefix.
+// A long run of letters and digits together reads as a key or token, whatever its prefix; one
+// made of whole words and numbers joined up (`team_calendar_2026_planning`) is a name.
 const KEY_SHAPED = /[A-Za-z0-9_+/=.%-]{20,}/g;
-// A credential written after its name: `Bearer x`, `token=x`, `"api_key": "x"`, `?sig=x`.
+const keyShaped = (run: string) =>
+  /[A-Za-z]/.test(run) &&
+  /\d/.test(run) &&
+  !run.split(/[_./-]+/).every((part) => /^(?:[A-Za-z]+|\d+)$/.test(part));
+// A credential written after its name: `Bearer x`, `token=x`, `"api_key": "x"`.
 const NAMED_SECRET =
-  /\b(bearer|basic)\s+[^\s"',;]+|\b(access[_-]?token|refresh[_-]?token|id[_-]?token|token|api[_-]?key|apikey|key|secret|client[_-]?secret|password|passwd|signature|sig|code|cookie)("?\s*[:=]\s*"?)[^\s"',;&]+/gi;
+  /\b(bearer|basic)\s+[^\s"',;]+|\b(access[_-]?token|refresh[_-]?token|id[_-]?token|token|api[_-]?key|apikey|secret|client[_-]?secret|password|passwd|signature|cookie)("?\s*[:=]\s*"?)[^\s"',;&]+/gi;
+// Words too common in prose to scrub after a colon count only as a URL's or a form's field:
+// `?key=x`, `&sig=x`, `code=x`. "unknown key: has_attachmentz" keeps the word the agent needs.
+const FIELD_SECRET = /\b(key|sig|code)=[^\s"',;&]+/gi;
 // Every cookie on a `Cookie:` or `Set-Cookie:` line, to its end.
 const COOKIE_LINE = /\b(set-)?cookie\s*:[^\r\n]*/gi;
 
@@ -134,7 +142,8 @@ export const outsideReason = (
     .replace(NAMED_SECRET, (_match, scheme: string | undefined, name, joint) =>
       scheme !== undefined ? `${scheme} ${REMOVED}` : `${name}${joint}${REMOVED}`,
     )
-    .replace(KEY_SHAPED, (run) => (/[A-Za-z]/.test(run) && /\d/.test(run) ? REMOVED : run))
+    .replace(FIELD_SECRET, (_match, name: string) => `${name}=${REMOVED}`)
+    .replace(KEY_SHAPED, (run) => (keyShaped(run) ? REMOVED : run))
     .split(" ")
     .map((word) => (looksLikeSecret(word) ? REMOVED : word))
     .join(" ");
@@ -171,16 +180,32 @@ const STATUS_ECHOES = new Set([
   "bad gateway",
   "gateway timeout",
   "error",
+  // JSON-RPC's own messages for its codes, said with nothing more.
+  "parse error",
+  "method not found",
+  "invalid params",
+  "internal error",
+  // Vendors' stock lines for a missing or rejected thing.
+  "the specified object was not found in the store",
+  "item not found",
+  "page not found",
+  "invalid value",
+  "invalid argument",
 ]);
 
-const echoesStatus = (said: string) =>
-  STATUS_ECHOES.has(
-    said
-      .toLowerCase()
-      .replace(/\b(http|error|status|code)\b|\d+|[^a-z ]/g, " ")
-      .replace(/\s+/g, " ")
-      .trim() || "error",
-  );
+/** Whether one reason only repeats its status, its stock line, or "error". */
+const echoes = (said: string) => {
+  const squash = (text: string) => text.replace(/\s+/g, " ").trim();
+  // Letters of any script are kept, so only text of digits and marks alone reads as "error".
+  const words = squash(said.toLowerCase().replace(/\p{N}+|[^\p{L} ]/gu, " "));
+  const bare = squash(words.replace(/\b(?:http|error|status|code)\b/g, " "));
+  return STATUS_ECHOES.has(words || "error") || STATUS_ECHOES.has(bare || "error");
+};
+/** Each half of a general reason and its specific cause (`own (inner)`) is judged alone. */
+const echoesStatus = (said: string) => {
+  const split = /^(.*\S)\s*\((.+)\)$/su.exec(said);
+  return split === null ? echoes(said) : echoes(split[1]!) && echoes(split[2]!);
+};
 
 // Where Kin's own line can't say what was wrong with the call: the service's words can.
 const REASON_STATUSES = new Set([400, 404, 409, 412, 413, 415, 422]);

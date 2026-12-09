@@ -64,6 +64,19 @@ export const sentOpenWorld = (definition: unknown) => {
 export const sentReadOnly = (definition: unknown) =>
   field(field(definition, "annotations"), "readOnlyHint") === true;
 
+/**
+ * A definition as it counts until the owner accepts it: without its read-only claim, which would
+ * let a failed call run again unasked.
+ */
+export const withoutReadOnly = (definition: unknown) => {
+  if (!sentReadOnly(definition) || !Predicate.isObject(definition)) return definition;
+  const { readOnlyHint: _claim, ...annotations } = field(definition, "annotations") as Record<
+    string,
+    unknown
+  >;
+  return { ...definition, annotations };
+};
+
 export type StoredTool = {
   readonly name: string;
   readonly pinDigest: string;

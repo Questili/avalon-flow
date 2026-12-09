@@ -146,6 +146,8 @@ type Spec = {
   readonly refuseCalls?: number;
   /** A call of this tool is answered with the server's ping, and the reply to it is refused. */
   readonly pingThenRefuse?: string;
+  /** With `pingThenRefuse`: the reply gets this status instead of finding no server. */
+  readonly pingReply?: number;
   /** The first this many tool calls reach the server, which drops the connection unanswered. */
   readonly resetCalls?: number;
   /** Holds each request of this JSON-RPC method until `until` resolves. */
@@ -273,6 +275,8 @@ const makeFake = Effect.fnUntraced(function* (initial: Spec) {
           .clone()
           .json()
           .catch(() => undefined);
+        if (pinged && Predicate.hasProperty(sent, "result") && spec.pingReply !== undefined)
+          return new Response(null, { status: spec.pingReply });
         if (pinged && Predicate.hasProperty(sent, "result"))
           throw new TypeError("fetch failed", {
             cause: Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }),
@@ -5927,6 +5931,30 @@ describe("KinConnections outside failures", () => {
     ),
   );
 
+  it.effect("a tool a relist added runs again only once the owner next accepts the listing", () =>
+    withFake(BASE, (fake) =>
+      Effect.gen(function* () {
+        const connections = yield* KinConnections;
+        const id = (yield* addPosthog).connection.connectionId;
+        const ref = { orgId, connectionId: id };
+        const PEEK: FakeTool = { name: "peek_flag", annotations: { readOnlyHint: true } };
+        yield* fake.set({ ...BASE, tools: [QUERY, DELETE, SEARCH, PEEK] });
+        yield* connections.refreshTools(owner, ref);
+        yield* markRead(id, ["query", "peek_flag"]);
+        yield* fake.set({
+          ...BASE,
+          tools: [QUERY, DELETE, SEARCH, PEEK],
+          callError: { status: 503 },
+        });
+        yield* call(id, "peek_flag").pipe(Effect.flip);
+        assert.strictEqual(yield* ranTimes(fake, "peek_flag"), 1);
+        yield* connections.acceptToolChanges(owner, { ...ref, tools: [] });
+        yield* call(id, "peek_flag").pipe(Effect.flip);
+        assert.strictEqual(yield* ranTimes(fake, "peek_flag"), 4);
+      }).pipe(noWaits),
+    ),
+  );
+
   it.effect(
     "a tool runs again only as the read-only tool the owner accepted, in closed reach",
     () =>
@@ -5976,7 +6004,11 @@ describe("KinConnections outside failures", () => {
         yield* markRead(id, ["query"]);
         yield* call(id, "query");
         yield* fake.set({ ...BASE, resetCalls: 1 });
-        yield* call(id, "delete_flag").pipe(Effect.flip);
+        // It left and nothing says it didn't run: the agent is told to check, not to retry.
+        assert.strictEqual(
+          (yield* call(id, "delete_flag").pipe(Effect.flip)).message,
+          "Avalon Flow couldn't reach mcp.posthog.com. It may or may not have run; check before calling it again.",
+        );
         assert.strictEqual(yield* ranTimes(fake, "delete_flag"), 1);
         yield* fake.set({ ...BASE, callError: { status: 429, retryAfter: "0" } });
         yield* call(id, "delete_flag").pipe(Effect.flip);
@@ -5999,6 +6031,82 @@ describe("KinConnections outside failures", () => {
         assert.strictEqual(yield* ranTimes(fake, "delete_flag"), 3);
       }).pipe(noWaits),
     ),
+  );
+
+  it.effect.each([
+    { version: "2026-07-28", protocols: [McpProtocol.v2026_07_28] as const },
+    { version: "2025-11-25", protocols: [McpProtocol.v2025_11_25] as const },
+  ])(
+    "a write the server answered is never sent again when a later reply is refused ($version)",
+    ({ protocols }) =>
+      withFake({ ...BASE, protocols }, (fake) =>
+        Effect.gen(function* () {
+          const id = (yield* addPosthog).connection.connectionId;
+          yield* markRead(id, ["query"]);
+          yield* call(id, "query");
+          for (const [status, ran] of [
+            [404, 1],
+            [401, 2],
+            [403, 3],
+          ] as const) {
+            yield* fake.set({
+              ...BASE,
+              protocols,
+              pingThenRefuse: "delete_flag",
+              pingReply: status,
+            });
+            const ended = yield* call(id, "delete_flag").pipe(Effect.flip);
+            assert.strictEqual(yield* ranTimes(fake, "delete_flag"), ran, String(status));
+            assert.include(ended.message, "broke off partway through the call", String(status));
+            assert.include(ended.message, "may or may not have run", String(status));
+          }
+        }).pipe(noWaits),
+      ),
+  );
+
+  it.effect(
+    "a confirmed call on a signed-in connection runs once when its ping's reply is refused",
+    () =>
+      withVendor({}, (vendor, cards) =>
+        Effect.gen(function* () {
+          const connections = yield* KinConnections;
+          const done = yield* signInSentry(vendor);
+          const id = done.connection.connectionId;
+          yield* markRead(id, ["query", "search_web"]);
+          // After an outside read, an open-world call waits on a Confirm card.
+          yield* call(id, "query");
+          yield* search(id, { q: "Invented" });
+          const asked = yield* answer(cards.at(-1)!.widgetId, ownerId, true);
+          yield* vendor.fake.set({ ...BASE, pingThenRefuse: "search_web", pingReply: 401 });
+          const ended = yield* connections.sendAsk(orgId, asked!.askId);
+          assert.strictEqual(yield* ranTimes(vendor.fake, "search_web"), 1);
+          assert.strictEqual(ended.state, "failed");
+          assert.include(ended.reason ?? "", "may or may not have gone");
+        }),
+      ),
+  );
+
+  it.effect(
+    "a confirmed call on a keyed connection whose ping's reply is refused may have gone",
+    () =>
+      withAsks(BASE, (fake, cards) =>
+        Effect.gen(function* () {
+          const connections = yield* KinConnections;
+          const id = (yield* addPosthog).connection.connectionId;
+          yield* markRead(id, ["query", "search_web"]);
+          yield* call(id, "query");
+          for (const status of [401, 403, 404]) {
+            yield* search(id, { q: `Invented ${status}` });
+            const asked = yield* answer(cards.at(-1)!.widgetId, ownerId, true);
+            const before = yield* ranTimes(fake, "search_web");
+            yield* fake.set({ ...BASE, pingThenRefuse: "search_web", pingReply: status });
+            const ended = yield* connections.sendAsk(orgId, asked!.askId);
+            assert.strictEqual(yield* ranTimes(fake, "search_web"), before + 1, String(status));
+            assert.include(ended.reason ?? "", "may or may not have gone", String(status));
+            yield* fake.set(BASE);
+          }
+        }),
+      ),
   );
 
   it.effect(
@@ -6113,7 +6221,7 @@ describe("KinConnections outside failures", () => {
           const unsure = yield* call(id, "delete_flag").pipe(Effect.flip);
           assert.strictEqual(
             unsure.message,
-            `mcp.posthog.com answered with an error (HTTP ${status}).`,
+            `mcp.posthog.com answered with an error (HTTP ${status}). It may or may not have run; check before calling it again.`,
           );
           assert.strictEqual(yield* ranTimes(fake, "delete_flag"), before + 1);
         }

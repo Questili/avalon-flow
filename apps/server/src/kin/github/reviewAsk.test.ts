@@ -30,6 +30,7 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Fiber from "effect/Fiber";
 import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer } from "effect/ai";
 
@@ -2943,6 +2944,25 @@ it.effect(
       })).value;
       assert.deepStrictEqual(rest.lines, { from: restLines, to: restLines, of: restLines });
       assert.strictEqual(rest.text, "x".repeat(99));
+      // On a line too slow to bring a part that far in within the read's minute, the agent is
+      // told so, and to search, rather than to ask again for the same part.
+      github.stall = (call, accept) =>
+        call === `GET repos/${APP}/contents/src/huge.txt` &&
+        accept === "application/vnd.github.raw";
+      const deep = yield* read({ repo: APP, path: "src/huge.txt", from: firstEnd }).pipe(
+        Effect.provideService(ReadWaits, [0, 0]),
+        Effect.forkChild,
+      );
+      // The read waits on the database between its requests: let real time pass between steps.
+      for (let step = 0; step < 30; step++) {
+        yield* TestClock.adjust("3 seconds");
+        yield* TestClock.withLive(Effect.sleep("5 millis"));
+      }
+      assert.deepStrictEqual(
+        (yield* Fiber.join(deep)).value,
+        refusal(READ_REFUSAL.ranOutDeep, "unavailable"),
+      );
+      github.stall = undefined;
       assert.strictEqual(
         rest.next,
         `${READ_NEXT.part(firstEnd, 1_200_000, 1_200_000)} ${READ_NEXT.end}`,

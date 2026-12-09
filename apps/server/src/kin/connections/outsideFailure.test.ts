@@ -138,6 +138,55 @@ describe("reasonFor", () => {
   });
 });
 
+describe("round three: reasons and scrubbing", () => {
+  it("keeps a reason in any script, and drops only a real echo", () => {
+    for (const said of [
+      "ラベル「請求書」は存在しません",
+      "Метка «Счета» не найдена",
+      "标签不存在：发票",
+      "التسمية غير موجودة",
+      "लेबल मौजूद नहीं है",
+    ])
+      assert.strictEqual(reasonFor(400, outsideReason({ message: said })), said, said);
+    for (const echo of [
+      "Invalid params",
+      "Method not found",
+      "Parse error",
+      "Internal error",
+      "Invalid Request",
+      "The specified object was not found in the store.",
+      "Item not found",
+      "404 page not found",
+      "Bad Request (Bad Request)",
+    ])
+      assert.isUndefined(reasonFor(undefined, outsideReason({ message: echo })), echo);
+    // A stock message with the server's own detail is a reason.
+    assert.strictEqual(
+      reasonFor(
+        undefined,
+        outsideReason({ message: "Invalid params", innerError: "date is in the past" }),
+      ),
+      "Invalid params (date is in the past)",
+    );
+  });
+
+  it("keeps the word the agent needs, and still takes out a real secret", () => {
+    for (const said of [
+      "Invalid query: unknown key: has_attachmentz",
+      "Invalid currency code: XYZ",
+      'Validation: "code":"invalid_type" at path amount',
+      "No calendar team_calendar_2026_planning",
+    ])
+      assert.strictEqual(outsideReason({ message: said }), said, said);
+    const secret = outsideReason({
+      message:
+        "Bad link https://files.invented/a?key=INVKEY1&sig=INVSIG2 redirect code=INVCODE3 token: INVTOK4 with 7k2m9q4xA8w1z3v5b6n0p",
+    })!;
+    for (const gone of ["INVKEY1", "INVSIG2", "INVCODE3", "INVTOK4", "7k2m9q4xA8w1z3v5b6n0p"])
+      assert.notInclude(secret, gone);
+  });
+});
+
 describe("firstBytes", () => {
   it.effect("reads a few KB of a body split in many small chunks, and stops there", () =>
     Effect.gen(function* () {

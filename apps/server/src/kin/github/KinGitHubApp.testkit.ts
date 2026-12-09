@@ -7,6 +7,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import { FetchHttpClient, HttpClient, HttpClientResponse, UrlParams } from "effect/http";
 
 import type { FakeApp, FakeGitHub } from "./fakeGitHub.ts";
@@ -49,8 +50,25 @@ export const fakeHttp = (
 ) =>
   Layer.succeed(
     HttpClient.HttpClient,
-    HttpClient.make((request, _url, _signal, fiber) =>
-      Effect.sync(() => {
+    HttpClient.make((request, _url, _signal, fiber) => {
+      const stalled = github.stall?.(
+        `${request.method} ${new URL(request.url).pathname.replace(/^\//, "")}`,
+        request.headers.accept,
+      );
+      if (stalled === true)
+        // A line that keeps moving, too slowly: a byte every 20 seconds, never quiet for 30.
+        return Stream.toReadableStreamEffect(
+          Stream.range(1, 1_000).pipe(
+            Stream.mapEffect(() =>
+              Effect.sleep("20 seconds").pipe(Effect.as(new Uint8Array([120]))),
+            ),
+          ),
+        ).pipe(
+          Effect.map((body: ReadableStream<Uint8Array>) =>
+            HttpClientResponse.fromWeb(request, new Response(body, { status: 200 })),
+          ),
+        );
+      return Effect.sync(() => {
         const query = UrlParams.toString(request.urlParams);
         let url = new URL(`${request.url}${query === "" ? "" : `?${query}`}`);
         const headers = Object.fromEntries(
@@ -85,8 +103,8 @@ export const fakeHttp = (
             { status: answer.status, headers: answer.headers },
           ),
         );
-      }),
-    ),
+      });
+    }),
   );
 
 /** The App's key, or none, and the env lines that name the App. */

@@ -106,6 +106,7 @@ export const READ_REFUSAL = {
     `GitHub refused Avalon Flow's requests for now${minutes === undefined ? "" : `; it takes them again in about ${minutes} minutes`}: tell them so, and to ask again then. ${NOTHING}`,
   unreachable: `Avalon Flow couldn't reach GitHub just now. ${NOTHING}`,
   ranOut: `GitHub didn't finish within a minute, so Avalon Flow stopped waiting. ${NOTHING} You can ask again.`,
+  ranOutDeep: `GitHub didn't send that part within a minute: everything before it in the file comes first, so a part this far in can't be reached on this line. ${NOTHING} Search the repo for what you need instead.`,
   refusedRead: (status: number) => `GitHub refused that read (HTTP ${status}). ${NOTHING}`,
   missing: (repo: string, path: string, ref: string) =>
     `${repo} has nothing at ${path === "" ? "its top" : path} on ${ref}: list the folder above it, or check the ref. ${NOTHING}`,
@@ -379,7 +380,11 @@ export const readRepo = Effect.fn("KinGitHubRepoRead.read")(function* (
     }).pipe(Effect.map(asApi));
   const failed = Effect.fn("KinGitHubRepoRead.failed")(function* (answer: ApiAnswer) {
     if (moved(answer.status)) return yield* refuse(READ_REFUSAL.moved(named));
-    if (outOfTime) return yield* refuse(READ_REFUSAL.ranOut, "unavailable");
+    if (outOfTime)
+      return yield* refuse(
+        (input.from ?? 0) > 0 ? READ_REFUSAL.ranOutDeep : READ_REFUSAL.ranOut,
+        "unavailable",
+      );
     const refused = refusedFor(answer, yield* Clock.currentTimeMillis);
     const said = reasonFor(answer.status, outsideReason(answer.body));
     if (refused === undefined && said !== undefined) {

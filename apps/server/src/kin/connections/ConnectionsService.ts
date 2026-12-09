@@ -221,7 +221,13 @@ import type { Memory } from "../memory/Memory.ts";
 import { MAIL_PRESETS, mailProviderOf } from "./mailProviders.ts";
 import { mailSenderVoices } from "./mailSenderVoice.ts";
 import * as OAuth from "./OAuth.ts";
-import { instructionsDigest, pinDigest, reconcile, sentReadOnly } from "./Pinning.ts";
+import {
+  instructionsDigest,
+  pinDigest,
+  reconcile,
+  sentReadOnly,
+  withoutReadOnly,
+} from "./Pinning.ts";
 import {
   CUSTOM_REACH,
   DEFAULT_KEY_HEADER,
@@ -855,7 +861,7 @@ const askBlocked = Effect.fnUntraced(function* (
 /**
  * How a confirmed send that failed ended, judged where its request leaves Kin. Before that,
  * nothing went. After it, only a proven rejection before it ran (a 4xx, a refused key, JSON-RPC's
- * own parse, request, method and params codes) or a tool's error result says it didn't go; any
+ * own parse, request, method and params codes) says it didn't go; a tool's own error result, any
  * other error code, no answer, one Kin couldn't read, or any 5xx may have gone.
  */
 const sendEnded = (started: boolean, error: unknown): "not_sent" | "refused" | "unknown" => {
@@ -875,6 +881,11 @@ const sendEnded = (started: boolean, error: unknown): "not_sent" | "refused" | "
       return "unknown";
   }
 };
+/** A write that left and wasn't proven refused may have run: the agent hears so, not "retry". */
+const mayHaveRun = (message: string, error: unknown) =>
+  isGatewayError(error) && error.neverLeft !== true && sendEnded(true, error) === "unknown"
+    ? `${message} It may or may not have run; check before calling it again.`
+    : message;
 /** A call that failed on every try: how many were made, and that the agent may call again. */
 // A write runs again only when its request never left, so then no try reached the service.
 const triedOut = (error: KinGatewayError, tries: number, read: boolean) =>
@@ -2146,11 +2157,14 @@ const make = Effect.gen(function* () {
               marks === undefined
                 ? "ask"
                 : suggestedModeFromMarks(marks, alwaysAsk(row, tool.name));
+            // Usable at once, as before; its read-only claim counts only once the owner next
+            // accepts the listing, since no one has seen it yet.
             yield* sql`INSERT INTO kin_connection_tools (org_id, connection_id, tool_name,
                 definition_json, pin_digest, mode, suggested_mode, open_world, first_seen_at,
                 accepted_json, accepted_digest, accepted_at, marks_json)
               VALUES (${orgId}, ${row.connectionId}, ${tool.name}, ${json}, ${digest},
-                ${mode}, ${mode}, ${open}, ${now}, ${json}, ${digest}, ${now},
+                ${mode}, ${mode}, ${open}, ${now}, ${toJson(withoutReadOnly(tool.definition))},
+                ${digest}, ${now},
                 ${marks === undefined ? null : encodeStoredMarks(marks)})
               ON CONFLICT (org_id, connection_id, tool_name) DO NOTHING`;
           } else if (change._tag === "changed") {
@@ -3130,6 +3144,11 @@ const make = Effect.gen(function* () {
               WHERE org_id = ${input.orgId} AND connection_id = ${input.connectionId}
                 AND tool_name = ${entry.tool}`;
           }
+          // Accepting the listing accepts the tools a relist added unseen as they stand.
+          yield* sql`UPDATE kin_connection_tools SET accepted_json = definition_json
+            WHERE org_id = ${input.orgId} AND connection_id = ${input.connectionId}
+              AND removed_at IS NULL AND accepted_digest = pin_digest
+              AND accepted_json IS NOT definition_json`;
           if (input.instructionsDigest !== undefined) {
             if (input.instructionsDigest !== row.instructionsDigest)
               return yield* fail(
@@ -4994,12 +5013,14 @@ const make = Effect.gen(function* () {
     row: ConnectionRow,
     tool: string,
     error: KinGatewayError,
+    read: boolean,
   ) {
+    const line = read ? error.message : mayHaveRun(error.message, error);
     const said = reasonFor(error.status, error.said);
-    if (said === undefined) return yield* fail("unavailable", error.message);
+    if (said === undefined) return yield* fail("unavailable", line);
     const service = mailProviderOf(row)?.name ?? row.label;
     yield* shown(turn, row.connectionId, { k: "service", label: row.label, tool });
-    return yield* fail("unavailable", withOutsideReason(error.message, service, said));
+    return yield* fail("unavailable", withOutsideReason(line, service, said));
   });
 
   const saveAttachment = Effect.fn("KinConnections.saveAttachment")(function* (
@@ -5436,7 +5457,7 @@ const make = Effect.gen(function* () {
           current = fresh;
           continue;
         }
-        return yield* fail("unavailable", error.message);
+        return yield* fail("unavailable", mayHaveRun(error.message, error));
       }
       return yield* Effect.die("Unreachable: bounded solo calendar retry always returns.");
     });
@@ -5503,7 +5524,7 @@ const make = Effect.gen(function* () {
       .pipe(
         Effect.catch((error) =>
           isGatewayError(error)
-            ? toldAgent(turn, row, definition.name, error)
+            ? toldAgent(turn, row, definition.name, error, readOnly)
             : Effect.fail(isChatError(error) ? error : fail("not_allowed", error.message)),
         ),
       );
