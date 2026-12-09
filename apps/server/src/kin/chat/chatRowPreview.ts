@@ -27,8 +27,10 @@ export const previewRow = (
 ): KinChatSummary => {
   const last = chat.lastMessage;
   if (last === null || waitedOn(last.messageId)) return chat;
-  const body = cut(last.body);
-  if (body.length === last.body.length || body.trim() === "") return chat;
+  if (last.body.trim() === "") return chat;
+  const text = last.body.trimStart();
+  const body = cut(text);
+  if (body.length === text.length) return chat;
   const { embeds: _embeds, turnChanges: _turnChanges, ...message } = last;
   if (kinMessageShape(last) === "bubble") return { ...chat, lastMessage: { ...message, body } };
   const gist = cut(kinPageGist(last.body));

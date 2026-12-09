@@ -1585,5 +1585,20 @@ it.effect(
         textOf(yield* call("kin_chat_read", { chatId: "room", messageId })),
         "LAST",
       );
+      // Once it is no longer readable, its id reads nothing, never the next message.
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE kin_messages SET status = 'dismissed', author_member_id = (SELECT member_id
+        FROM kin_chat_members WHERE chat_id = ${chat.chatId} AND principal_kind = 'person' LIMIT 1)
+        WHERE message_id = ${messageId}`;
+      yield* call("kin_chat_post", {
+        chatId: chat.chatId,
+        body: "A later line",
+        intent: "evidence",
+        clientMessageId: "later-line",
+      });
+      assert.deepStrictEqual(
+        JSON.parse(textOf(yield* call("kin_chat_read", { chatId: chat.chatId, messageId }))),
+        [],
+      );
     }).pipe(Effect.provide(layerWith({ KIN_ENABLED: true }))),
 );

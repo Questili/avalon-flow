@@ -4281,7 +4281,7 @@ const make = Effect.gen(function* () {
             if (input.acceptPreview !== true) return chat;
             const waited = new Set(open.values());
             const row = previewRow(chat, (messageId) => waited.has(`${chat.orgId}:${messageId}`));
-            if (row.lastPreview !== undefined && row.lastMessage !== null)
+            if (row !== chat && row.lastMessage !== null)
               short.set(keyOf(row), row.lastMessage.messageId);
             else short.delete(keyOf(row));
             return row;
@@ -4801,7 +4801,7 @@ const make = Effect.gen(function* () {
               latest: request.afterSeq === undefined,
               limit: request.limit ?? 50,
             }
-          : { afterSeq: one.seq - 1, latest: false, limit: 1 }),
+          : { afterSeq: one.seq - 1, beforeSeq: one.seq + 1, latest: false, limit: 1 }),
         viewerMemberId: member.memberId,
         // Whatever page it asks for, a shared turn sees nothing below the chat's history floor.
         fromHistoryFloor: "sharedTurn" in viewer && viewer.sharedTurn,
