@@ -1897,8 +1897,11 @@ it.effect("an old agent reminder wakes its promiser, else the chief of staff", (
       { itemId: "def-p", agentId: "finance" },
       { itemId: "def-q", agentId: "chief" },
     ]);
-    // Armed once its chat was shared, a start's card goes to its maker's owner chat.
-    yield* sql`UPDATE kin_chats SET shared_at = 1 WHERE chat_id = 'group-a'`;
+    // Armed once its chat is shared, a start's card goes to its maker's owner chat.
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES ('teammate-a', ${orgId}, 'teammate-a', 'Teammate', '1970-01-01T00:00:00.000Z', 'member')`;
+    yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+      VALUES ('group-teammate', ${orgId}, 'group-a', 'person', 'teammate-a', 'member', '1970-01-01T00:00:00.000Z')`;
     yield* service.syncItem(started);
     const card = yield* sql<{ chatId: string }>`SELECT chat_id AS "chatId" FROM kin_messages
       WHERE message_id = ${widgetFor("def-c")}`;
