@@ -1585,6 +1585,9 @@ function KinSendCallHead(props: { readonly call: KinSendCallView }) {
   const { call } = props;
   return (
     <div className="flex min-w-0 flex-col gap-1 text-xs">
+      {call.askedBy === null ? null : (
+        <p className="min-w-0 wrap-break-word text-muted-foreground">{call.askedBy}</p>
+      )}
       <p className="min-w-0 wrap-anywhere text-muted-foreground">
         {call.service} ·{" "}
         <code className="rounded-sm bg-muted px-1 py-0.5 font-mono text-foreground">
