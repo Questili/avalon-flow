@@ -108,7 +108,9 @@ jobs:
 
       - name: Verify setup.sh agent fence on throwaway users
         run: |
-          NODE_BIN="$(readlink -f "$(command -v node)")"
+          # The real binary, not the toolchain's launcher on PATH: a copied launcher starts for root
+          # and then fails for any other user with "Permission denied".
+          NODE_BIN="$(node -p 'process.execPath')"
           sudo install -d -m 0755 -o root -g root /usr/local/lib/kin-test-node /usr/local/lib/kin-test-node/bin
           sudo install -m 0755 -o root -g root "$NODE_BIN" /usr/local/lib/kin-test-node/bin/node
           trap 'sudo rm -rf /usr/local/lib/kin-test-node' EXIT
