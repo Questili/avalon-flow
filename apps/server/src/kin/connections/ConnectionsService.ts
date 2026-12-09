@@ -5303,9 +5303,8 @@ const make = Effect.gen(function* () {
       ),
     );
     const started = yield* Clock.currentTimeMillis;
-    // Runs again only a read: no tap needed, not open-world, and its pinned definition as sent
-    // says it only reads.
-    // The tap's class alone can't say: a plain write needs no tap either.
+    // Runs again only a read: no tap needed, not open-world, and its definition as sent says it
+    // only reads. The tap's class alone can't say: a plain write needs no tap either.
     const readOnly =
       mark === "read" && tool.openWorld !== 1 && sentReadOnly(stored(tool.definitionJson));
     const writeSoloCalendarOnce = Effect.fnUntraced(function* (prepared: Prepared) {
