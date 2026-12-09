@@ -1234,3 +1234,122 @@ it.effect(
       assert.isUndefined((yield* LeadWork.get(scope, { key: hero.key })).projectNote?.afterReading);
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "0c-label round 3: agent project note edits keep the label while any stamped line survives; person hand edits still clear",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const site = yield* OwnerClients.createProject([rhea], {
+        orgId,
+        name: "Invented site round 3",
+        clientRequestId: "site-0c-r3",
+      });
+      const hero = yield* task("hero banner r3", {
+        project: site.key,
+        owner: { _tag: "person", personId: zoyaId },
+      });
+      yield* rheaTurn;
+      const mail = {
+        k: "mail" as const,
+        id: "conn-mail",
+        from: "Lena Rao <lena@brightwell.example>",
+        subject: "Color palette",
+      };
+      const expectedDetail = "mail from Lena Rao <lena@brightwell.example>: Color palette";
+      yield* markOutside({ orgId, wakeupId: "wake" }, "conn-mail", [mail]);
+      const rheaViewer = yield* OwnerWork.viewerOf([rhea], orgId);
+      yield* Comments.projectNoteBy(
+        {
+          viewers: [rheaViewer],
+          writer: { actor: toChief, via: "lead", wakeupId: "wake" },
+        },
+        {
+          orgId,
+          key: site.key,
+          clientRequestId: "agent-after-mail-r3",
+          body: "Brand green is #228833.\n\nConfirm proofs with Brightwell.",
+        },
+      );
+      assert.strictEqual(
+        (yield* OwnerWork.get([rhea], { orgId, key: hero.key })).projectNote?.afterReading,
+        expectedDetail,
+      );
+
+      // Clean agent turn answering Rhea's typed message.
+      yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'wake'`;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status,
+          event_ids, audience)
+        VALUES ('clean-note-r3', ${orgId}, ${chief}, 'chief-thread', 'test', 2, 'running', '["clean-note-r3-event"]', 'owner_only')`;
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+        SELECT 'clean-note-r3-event', org_id, agent_id, tag, priority, json, received_at, queued_at, 'claimed', 'clean-note-r3'
+        FROM kin_events WHERE org_id = ${orgId} AND event_id = 'ask-event'`;
+
+      // 1. Append-only agent edit KEEPS the label.
+      yield* Comments.leadProjectNote(scope, {
+        key: site.key,
+        note: "Brand green is #228833.\n\nConfirm proofs with Brightwell.\nUpdated 2026-12-09.",
+      });
+      assert.strictEqual(
+        (yield* OwnerWork.get([rhea], { orgId, key: hero.key })).projectNote?.afterReading,
+        expectedDetail,
+      );
+
+      // 2. Whitespace-only and case-only agent edit KEEPS the label.
+      yield* Comments.leadProjectNote(scope, {
+        key: site.key,
+        note: "  BRAND   GREEN IS #228833.\n\nconfirm proofs with brightwell.  ",
+      });
+      assert.strictEqual(
+        (yield* OwnerWork.get([rhea], { orgId, key: hero.key })).projectNote?.afterReading,
+        expectedDetail,
+      );
+
+      // 3. Agent rewrite keeping one original paragraph KEEPS the label.
+      yield* Comments.leadProjectNote(scope, {
+        key: site.key,
+        note: "Owner picked a fresh headline.\n\nConfirm proofs with Brightwell.",
+      });
+      assert.strictEqual(
+        (yield* OwnerWork.get([rhea], { orgId, key: hero.key })).projectNote?.afterReading,
+        expectedDetail,
+      );
+
+      // 4. Agent rewrite with NONE of the original lines CLEARS the label.
+      yield* Comments.leadProjectNote(scope, {
+        key: site.key,
+        note: "Owner approved #114499 for all Q4 print banners.",
+      });
+      assert.isUndefined(
+        (yield* OwnerWork.get([rhea], { orgId, key: hero.key })).projectNote?.afterReading,
+      );
+
+      // 5. Person's direct hand edit still clears even when appending text.
+      yield* Comments.projectNoteBy(
+        {
+          viewers: [rheaViewer],
+          writer: { actor: toChief, via: "lead", wakeupId: "wake" },
+        },
+        {
+          orgId,
+          key: site.key,
+          clientRequestId: "agent-after-mail-r3-restamp",
+          body: "Brand green is #228833.\n\nConfirm proofs with Brightwell.",
+        },
+      );
+      assert.strictEqual(
+        (yield* OwnerWork.get([rhea], { orgId, key: hero.key })).projectNote?.afterReading,
+        expectedDetail,
+      );
+      yield* Comments.projectNote([rhea], {
+        orgId,
+        key: site.key,
+        clientRequestId: "rhea-append-hand-edit",
+        body: "Brand green is #228833.\n\nConfirm proofs with Brightwell.\nOwner checked.",
+      });
+      assert.isUndefined(
+        (yield* OwnerWork.get([rhea], { orgId, key: hero.key })).projectNote?.afterReading,
+      );
+    }).pipe(Effect.provide(layer)),
+);

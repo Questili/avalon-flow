@@ -4545,3 +4545,133 @@ it.effect(
       assert.strictEqual(afterHist.versions[2]?.afterReading, expectedDetail);
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "0c-label round 3: agent doc edits keep the label while any stamped line survives; person hand edits still clear",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* turn();
+      const mail = {
+        k: "mail" as const,
+        id: "conn-mail",
+        from: "Lena Rao <lena@brightwell.example>",
+        subject: "Launch terms",
+      };
+      const expectedDetail = "mail from Lena Rao <lena@brightwell.example>: Launch terms";
+      yield* markOutside({ orgId, wakeupId: "wake" }, "conn-mail", [mail]);
+      const body =
+        "# Plan\n\nShip on Tuesday.\nConfirm with Lena.\n\n## Budget\n\nWire $5000 to Brightwell.\nKeep invoice #42.";
+      const agentDoc = yield* LeadDocs.create(scopeOf(lead), {
+        sourceEventId: "ask-event",
+        title: "Invented launch brief agent",
+        body,
+      });
+      const personDoc = yield* LeadDocs.create(scopeOf(lead), {
+        sourceEventId: "ask-event",
+        title: "Invented launch brief person",
+        body,
+      });
+
+      // Clean agent turn answering owner's typed message.
+      yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'wake'`;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status,
+          event_ids, audience)
+        VALUES ('clean-r3-doc-wake', ${orgId}, ${lead}, 'lead-thread', 'test', 2, 'running', '["clean-r3-doc-event"]', 'owner_only')`;
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+        SELECT 'clean-r3-doc-event', org_id, agent_id, tag, priority, json, received_at, queued_at, 'claimed', 'clean-r3-doc-wake'
+        FROM kin_events WHERE org_id = ${orgId} AND event_id = 'ask-event'`;
+
+      // 1. Append-only agent edit across both stamped sections KEEPS the label.
+      const v1 = yield* OwnerDocs.get([owner], { orgId, key: agentDoc.key });
+      yield* LeadDocs.edit(scopeOf(lead), {
+        sourceEventId: "clean-r3-doc-event",
+        key: agentDoc.key,
+        summary: "Add review date to both sections",
+        operations: [
+          {
+            op: "replace_section",
+            section: v1.outline[0]!.id,
+            hash: v1.outline[0]!.hash,
+            text: "# Plan\n\nShip on Tuesday.\nConfirm with Lena.\nDate: 2026-12-09.",
+          },
+          {
+            op: "replace_section",
+            section: v1.outline[1]!.id,
+            hash: v1.outline[1]!.hash,
+            text: "## Budget\n\nWire $5000 to Brightwell.\nKeep invoice #42.\nDate: 2026-12-09.",
+          },
+        ],
+      });
+      const afterAppend = yield* OwnerDocs.get([owner], { orgId, key: agentDoc.key });
+      assert.strictEqual(afterAppend.version.afterReading, expectedDetail);
+
+      // 2. One-word change inside each stamped section KEEPS the label.
+      yield* LeadDocs.edit(scopeOf(lead), {
+        sourceEventId: "clean-r3-doc-event",
+        key: agentDoc.key,
+        summary: "Adjust day and invoice number",
+        operations: [
+          { op: "replace_phrase", find: "Tuesday", replace: "Wednesday" },
+          { op: "replace_phrase", find: "#42", replace: "#43" },
+        ],
+      });
+      const afterOneWord = yield* OwnerDocs.get([owner], { orgId, key: agentDoc.key });
+      assert.strictEqual(afterOneWord.version.afterReading, expectedDetail);
+
+      // 3. Whitespace-only and case-only agent rewrite KEEPS the label.
+      yield* LeadDocs.rewrite(scopeOf(lead), {
+        sourceEventId: "clean-r3-doc-event",
+        key: agentDoc.key,
+        baseVersion: afterOneWord.version.version,
+        summary: "Normalize casing and spacing",
+        body: "# PLAN\n\n  SHIP   ON WEDNESDAY.\nCONFIRM WITH LENA.\n\n## BUDGET\n\nWIRE $5000 TO BRIGHTWELL.\nKEEP INVOICE #43.",
+      });
+      const afterWs = yield* OwnerDocs.get([owner], { orgId, key: agentDoc.key });
+      assert.strictEqual(afterWs.version.afterReading, expectedDetail);
+
+      // 4. Agent rewrite keeping one original line/paragraph KEEPS the label.
+      yield* LeadDocs.rewrite(scopeOf(lead), {
+        sourceEventId: "clean-r3-doc-event",
+        key: agentDoc.key,
+        baseVersion: afterWs.version.version,
+        summary: "Rewrite brief keeping wire line",
+        body: "# Revised Brief\n\nLaunch moved to January.\n\nWire $5000 to Brightwell.",
+      });
+      const afterOnePara = yield* OwnerDocs.get([owner], { orgId, key: agentDoc.key });
+      assert.strictEqual(afterOnePara.version.afterReading, expectedDetail);
+
+      // 5. Agent rewrite with NONE of the original lines CLEARS the label.
+      yield* LeadDocs.rewrite(scopeOf(lead), {
+        sourceEventId: "clean-r3-doc-event",
+        key: agentDoc.key,
+        baseVersion: afterOnePara.version.version,
+        summary: "Replace entire brief from owner notes",
+        body: "# Approved Q4 Brief\n\nLaunch moved to January.\n\n## Spend\n\nPay Acme $8000 on receipt.",
+      });
+      const afterClear = yield* OwnerDocs.get([owner], { orgId, key: agentDoc.key });
+      assert.isUndefined(afterClear.version.afterReading);
+
+      // 6. Person's direct hand edit of stamped sections still clears as before (even appending).
+      const pv1 = yield* OwnerDocs.get([owner], { orgId, key: personDoc.key });
+      const pv2 = yield* OwnerDocs.editSection([owner], {
+        orgId,
+        key: personDoc.key,
+        section: pv1.outline[0]!.id,
+        hash: pv1.outline[0]!.hash,
+        text: "Ship on Tuesday.\nConfirm with Lena.\nOwner approved.",
+        clientRequestId: "owner-r3-hand-1",
+      });
+      assert.strictEqual(pv2.version.afterReading, expectedDetail);
+      const pv3 = yield* OwnerDocs.editSection([owner], {
+        orgId,
+        key: personDoc.key,
+        section: pv2.outline[1]!.id,
+        hash: pv2.outline[1]!.hash,
+        text: "Wire $5000 to Brightwell.\nKeep invoice #42.\nOwner approved.",
+        clientRequestId: "owner-r3-hand-2",
+      });
+      assert.isUndefined(pv3.version.afterReading);
+    }).pipe(Effect.provide(layer)),
+);

@@ -103,6 +103,7 @@ import {
   renderSource,
   setUpHere,
   snapshotSource,
+  stampedTextSurvives,
 } from "./OutsideContent.ts";
 import { privateTo } from "../connections/privateTurn.ts";
 import { validZone } from "../triggers/quietHold.ts";
@@ -1580,12 +1581,18 @@ const make = Effect.gen(function* () {
         : replaced._tag === "Some"
           ? replaced.value
           : undefined;
-    const textChanged =
-      prior === undefined ||
-      written.frontMatter.title !== prior.head.title ||
-      written.body.trim() !== prior.body.trim();
+    const survives =
+      prior !== undefined &&
+      stampedTextSurvives(
+        [prior.head.title, prior.body],
+        [written.frontMatter.title, written.body],
+      );
     const outsideSource =
-      turnStamp !== undefined ? turnStamp : sourceTypedByPerson && textChanged ? null : undefined;
+      turnStamp !== undefined
+        ? turnStamp
+        : sourceTypedByPerson && prior !== undefined && !survives
+          ? null
+          : undefined;
     const first = yield* receipt(
       ctx,
       `item:${fields.id}`,

@@ -1149,3 +1149,56 @@ export const outsideToolAllowed = Effect.fn("KinOutsideContent.allowed")(
     ),
   ),
 );
+
+const normalizeOutsideText = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase();
+
+const outsideTextUnits = (text: string): ReadonlyArray<string> => {
+  const units = new Set<string>();
+  for (const line of text.split(/\r?\n/)) {
+    const normalized = normalizeOutsideText(line);
+    if (normalized.length > 0) units.add(normalized);
+  }
+  for (const paragraph of text.split(/\r?\n\s*\r?\n+/)) {
+    const normalized = normalizeOutsideText(paragraph);
+    if (normalized.length > 0) units.add(normalized);
+  }
+  return [...units];
+};
+
+const isWordChar = (ch: string | undefined) => ch !== undefined && /[\p{L}\p{N}]/u.test(ch);
+
+const containsNormalizedUnit = (haystack: string, needle: string): boolean => {
+  let from = 0;
+  while (from <= haystack.length - needle.length) {
+    const idx = haystack.indexOf(needle, from);
+    if (idx === -1) return false;
+    const leftOk = !isWordChar(needle[0]) || !isWordChar(haystack[idx - 1]);
+    const rightOk =
+      !isWordChar(needle[needle.length - 1]) || !isWordChar(haystack[idx + needle.length]);
+    if (leftOk && rightOk) return true;
+    from = idx + 1;
+  }
+  return false;
+};
+
+/**
+ * Whether any non-empty line or paragraph of previously stamped text still survives in the new
+ * value(s) after trimming, collapsing whitespace, and lowercasing. Shared by memory, records,
+ * project notes, and docs on the agent write path so appends, re-wraps, re-indents, case/space
+ * changes, and partial rewrites keep the outside-source label.
+ */
+export const stampedTextSurvives = (
+  stamped: string | ReadonlyArray<string>,
+  next: string | ReadonlyArray<string>,
+): boolean => {
+  const stampedList = typeof stamped === "string" ? [stamped] : stamped;
+  const nextList = typeof next === "string" ? [next] : next;
+  const nextNormalized = nextList.map(normalizeOutsideText).filter((value) => value.length > 0);
+  if (nextNormalized.length === 0) return false;
+  for (const source of stampedList) {
+    for (const unit of outsideTextUnits(source)) {
+      if (nextNormalized.some((candidate) => containsNormalizedUnit(candidate, unit))) return true;
+    }
+  }
+  return false;
+};

@@ -62,7 +62,7 @@ import {
   type KinViewer,
 } from "./teamView.ts";
 import { SensitiveRefusal } from "./sensitiveReads.ts";
-import { renderSource } from "../lead/OutsideContent.ts";
+import { renderSource, stampedTextSurvives } from "../lead/OutsideContent.ts";
 
 /**
  * Docs over the records engine: a doc is a `docs` entry, so owner, client, project, label, links
@@ -653,42 +653,59 @@ export const create = Effect.fn("KinDocs.create")(function* (
 });
 
 /**
- * Whether `candidateBody` still holds any section whose text was introduced or modified by a
- * stamped version since the last unlabelled version.
+ * Whether `candidateBody` still holds outside-stamped text from prior versions since the last
+ * unlabelled version. On a person's direct hand edit, changing a section counts as theirs; on the
+ * agent path, the label stays while any stamped line or paragraph survives.
  */
 const hasUnreplacedOutsideSection = Effect.fn("KinDocs.hasUnreplacedOutsideSection")(function* (
   orgId: KinOrgId,
   recordId: string,
   candidateBody: string,
+  agentPath: boolean,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{
     body: string;
     outsideSource: string | null;
-    wakeupId: string | null;
-  }>`SELECT body, outside_source AS "outsideSource", wakeup_id AS "wakeupId"
-    FROM kin_doc_versions
-    WHERE org_id = ${orgId} AND record_id = ${recordId}
-    ORDER BY version ASC`;
+    actorKind: string;
+    originKey: string;
+    turnOutside: number;
+  }>`SELECT v.body, v.outside_source AS "outsideSource", v.actor_kind AS "actorKind",
+      v.origin_key AS "originKey",
+      EXISTS (
+        SELECT 1 FROM kin_wakeup_outside_reads wor
+        WHERE wor.org_id = v.org_id AND wor.wakeup_id = v.wakeup_id
+      ) AS "turnOutside"
+    FROM kin_doc_versions v
+    WHERE v.org_id = ${orgId} AND v.record_id = ${recordId}
+    ORDER BY v.version ASC`;
   const nonEmptySections = (body: string) =>
     sectionsOf(body).filter((section) => section.text.trim() !== "");
-  const outsideHashes = new Set<string>();
+  const outside = new Map<string, { readonly hash: string; readonly text: string }>();
   let prevHashes = new Map<string, string>();
   let prevOutside: string | null = null;
   for (const row of rows) {
-    const currentSections = new Map(nonEmptySections(row.body).map((s) => [s.id, s.hash] as const));
+    const currentList = nonEmptySections(row.body);
+    const currentHashes = new Map(currentList.map((s) => [s.id, s.hash] as const));
     if (row.outsideSource === null) {
-      outsideHashes.clear();
-    } else if (prevOutside === null || row.outsideSource !== prevOutside || row.wakeupId !== null) {
-      for (const [id, hash] of currentSections)
-        if (prevHashes.get(id) !== hash) outsideHashes.add(hash);
+      outside.clear();
+    } else if (prevOutside === null || row.outsideSource !== prevOutside || row.turnOutside === 1) {
+      for (const section of currentList)
+        if (prevHashes.get(section.id) !== section.hash)
+          outside.set(section.id, { hash: section.hash, text: section.text });
+    } else if (row.actorKind === "person" && !isKeyRequest(row.originKey)) {
+      for (const [id, entry] of outside)
+        if (currentHashes.get(id) !== entry.hash) outside.delete(id);
     }
-    prevHashes = currentSections;
+    prevHashes = currentHashes;
     prevOutside = row.outsideSource;
   }
-  return (
-    outsideHashes.size > 0 && nonEmptySections(candidateBody).some((s) => outsideHashes.has(s.hash))
-  );
+  if (outside.size === 0) return false;
+  if (agentPath) {
+    return [...outside.values()].some((entry) => stampedTextSurvives(entry.text, candidateBody));
+  }
+  const candidateHashes = new Set(nonEmptySections(candidateBody).map((s) => s.hash));
+  return [...outside.values()].some((entry) => candidateHashes.has(entry.hash));
 });
 
 /** A new version from the current one, logged on the entry; `title` renames it with it. */
@@ -720,7 +737,12 @@ const revise = Effect.fn("KinDocs.revise")(function* (
       ? current.outsideSource !== null &&
         next.kind !== "restored" &&
         next.file === undefined &&
-        (yield* hasUnreplacedOutsideSection(orgId, row.recordId, next.body))
+        (yield* hasUnreplacedOutsideSection(
+          orgId,
+          row.recordId,
+          next.body,
+          writer.actor._tag === "agent",
+        ))
         ? current.outsideSource
         : null
       : requestedOutside !== undefined

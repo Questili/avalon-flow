@@ -69,6 +69,7 @@ import {
   outsideRead,
   outsideStamp,
   stampEvent,
+  stampedTextSurvives,
 } from "../lead/OutsideContent.ts";
 import { companyMoney, countryFirst, homeCurrency } from "./companyProfile.ts";
 import { indexRecord, indexRecords, keysOfSearch } from "./searchIndex.ts";
@@ -1218,8 +1219,8 @@ const make = Effect.gen(function* () {
               AND e.tag = 'chat.message' AND ${sql.literal(ownTypedSql("m"))}
             LIMIT 1`).length > 0);
       if (personTyped) {
-        const [rec] = yield* sql<{ clearedSeq: number | null; notes: string }>`
-          SELECT outside_cleared_seq AS "clearedSeq", notes FROM kin_records
+        const [rec] = yield* sql<{ clearedSeq: number | null; title: string; notes: string }>`
+          SELECT outside_cleared_seq AS "clearedSeq", title, notes FROM kin_records
           WHERE org_id = ${orgId} AND record_id = ${row.recordId}`;
         const clearedSeq = rec?.clearedSeq ?? 0;
         const rows = yield* sql<{
@@ -1246,32 +1247,48 @@ const make = Effect.gen(function* () {
           const firstNotesUpdate = parsed.find(
             (r) => r.kind === "updated" && r.fields.some((f) => f.field === "notes"),
           );
-          const createdHadNotes =
+          const createdNotes =
             firstNotesUpdate !== undefined
-              ? (firstNotesUpdate.fields.find((f) => f.field === "notes")?.from ?? "") !== ""
-              : (rec?.notes ?? "") !== "";
-          const dirty = new Set<string>();
+              ? (firstNotesUpdate.fields.find((f) => f.field === "notes")?.from ?? "")
+              : (rec?.notes ?? "");
+          const dirty = new Map<string, Array<string>>();
+          const addDirty = (field: string, value: string | null) => {
+            const list = dirty.get(field) ?? [];
+            list.push(value ?? "");
+            dirty.set(field, list);
+          };
+          const fieldText = (field: string, value: string) =>
+            field === "steps" ? value.split(/,\s*/).join("\n") : value;
           let dirtyBeforeCurrent = 0;
           for (const one of parsed) {
             if (one.seq === seq) dirtyBeforeCurrent = dirty.size;
             if (one.stamped === 1) {
-              const content = one.fields
-                .map((f) => f.field)
-                .filter((field) => !NON_CONTENT_FIELDS.has(field));
+              const content = one.fields.filter((f) => !NON_CONTENT_FIELDS.has(f.field));
               if (one.kind === "created") {
-                dirty.add("title");
-                if (createdHadNotes) dirty.add("notes");
-                for (const field of content) dirty.add(field);
+                const titleChange = one.fields.find((f) => f.field === "title");
+                addDirty("title", titleChange?.to ?? rec?.title ?? "");
+                if (createdNotes !== "") addDirty("notes", createdNotes);
+                for (const f of content) if (f.field !== "title") addDirty(f.field, f.to);
               } else if (content.length > 0) {
-                for (const field of content) dirty.add(field);
+                for (const f of content) addDirty(f.field, f.to);
               } else {
-                for (const f of one.fields) dirty.add(f.field);
+                for (const f of one.fields) addDirty(f.field, f.to);
               }
-            } else if (
-              (one.actorKind === "person" && one.codingAgentKey === null) ||
-              one.seq === seq
-            ) {
+            } else if (one.actorKind === "person" && one.codingAgentKey === null) {
               for (const f of one.fields) if (f.from !== f.to) dirty.delete(f.field);
+            } else if (one.seq === seq) {
+              for (const f of one.fields) {
+                if (f.from === f.to) continue;
+                const stampedTexts = dirty.get(f.field);
+                if (stampedTexts === undefined) continue;
+                if (
+                  !stampedTextSurvives(
+                    stampedTexts.map((t) => fieldText(f.field, t)),
+                    fieldText(f.field, f.to ?? ""),
+                  )
+                )
+                  dirty.delete(f.field);
+              }
             }
           }
           if (dirtyBeforeCurrent > 0 && dirty.size === 0)

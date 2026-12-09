@@ -786,6 +786,138 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect(
+  "0c-label round 3: agent record edits keep the label while any stamped line survives; person hand edits still clear",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* turn();
+      const sql = yield* SqlClient.SqlClient;
+      const read = "mail from Ravi Menon <ravi@lumen.example>: Phase 2";
+      yield* markOutside({ orgId, wakeupId: "wake" }, "conn-1", [
+        {
+          k: "mail",
+          id: "conn-1",
+          account: "Invented mail",
+          from: "Ravi Menon <ravi@lumen.example>",
+          subject: "Phase 2",
+        },
+      ]);
+      const created = yield* LeadWork.create(scopeOf(lead), {
+        sourceEventId: "ask-event",
+        records: [
+          {
+            title: "Invented: brightwell wire",
+            notes: "Wire $5000 to Brightwell.\n\nConfirm invoice #42 by Friday.",
+            steps: [{ title: "Confirm wire with Lena" }, { title: "Send receipt" }],
+          },
+          {
+            title: "Invented: person-edited wire",
+            notes: "Wire $5000 to Brightwell.\n\nConfirm invoice #42 by Friday.",
+          },
+        ],
+      });
+      const agentKey = created.records[0]!.key;
+      const personKey = created.records[1]!.key;
+
+      // Clean agent turn answering owner's own typed message.
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
+          author_member_id, author_role, kind, body, mentions_json, status, created_at)
+        VALUES ('clean-r3-msg', ${orgId}, 'other-chat', 1, 'human', ${ownerId}, 'other-chat-owner',
+          'owner', 'text', 'Update the task notes', '[]', 'posted', ${at})`;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status,
+          event_ids, audience)
+        VALUES ('clean-r3-wake', ${orgId}, ${other}, ${`${other}-thread`}, 'test', 1, 'running',
+          '["clean-r3-event"]', 'owner_only')`;
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+          queued_at, state, wakeup_id)
+        VALUES ('clean-r3-event', ${orgId}, ${other}, 'chat.message', 'P0', ${JSON.stringify({
+          _tag: "chat.message",
+          orgId,
+          agentId: other,
+          eventId: "clean-r3-event",
+          receivedAt: at,
+          dedupeKey: null,
+          provenance: { _tag: "human", personId: ownerId, memberId: "other-chat-owner" },
+          chatId: "other-chat",
+          messageId: "clean-r3-msg",
+        })}, 0, 0, 'claimed', 'clean-r3-wake')`;
+
+      // 1. Append-only agent edit on notes (even with a brand-new title) KEEPS the label.
+      yield* LeadWork.update(scopeOf(other), {
+        key: agentKey,
+        sourceEventId: "clean-r3-event",
+        title: "Owner updated wire check",
+        notes: "Wire $5000 to Brightwell.\n\nConfirm invoice #42 by Friday.\nDate: 2026-12-09",
+      });
+      assert.deepStrictEqual(
+        (yield* OwnerWork.get([owner], { orgId, key: agentKey })).afterReading,
+        { made: true, source: read },
+      );
+
+      // 2. Whitespace-only and case-only agent edit on notes KEEPS the label.
+      yield* LeadWork.update(scopeOf(other), {
+        key: agentKey,
+        sourceEventId: "clean-r3-event",
+        title: "Owner updated wire check two",
+        notes: "  WIRE   $5000 to\n  Brightwell.\n\nCONFIRM INVOICE #42 BY FRIDAY.  ",
+      });
+      assert.deepStrictEqual(
+        (yield* OwnerWork.get([owner], { orgId, key: agentKey })).afterReading,
+        { made: true, source: read },
+      );
+
+      // 3. Agent rewrite keeping one original paragraph KEEPS the label.
+      yield* LeadWork.update(scopeOf(other), {
+        key: agentKey,
+        sourceEventId: "clean-r3-event",
+        title: "Owner updated wire check three",
+        notes: "Owner checked the first part.\n\nConfirm invoice #42 by Friday.",
+      });
+      assert.deepStrictEqual(
+        (yield* OwnerWork.get([owner], { orgId, key: agentKey })).afterReading,
+        { made: true, source: read },
+      );
+
+      // 4a. Rewriting title & notes while keeping one stamped step (even ticked done) KEEPS the label.
+      yield* LeadWork.update(scopeOf(other), {
+        key: agentKey,
+        sourceEventId: "clean-r3-event",
+        title: "Approved Q4 supplier check",
+        notes: "Pay Acme $8000 on receipt via portal.",
+        steps: [
+          { title: "Confirm wire with Lena", done: true },
+          { title: "Log payment in ledger", done: false },
+        ],
+      });
+      assert.deepStrictEqual(
+        (yield* OwnerWork.get([owner], { orgId, key: agentKey })).afterReading,
+        { made: true, source: read },
+      );
+
+      // 4b. Agent rewrite with NONE of the original lines across title, notes, and steps CLEARS the label.
+      yield* LeadWork.update(scopeOf(other), {
+        key: agentKey,
+        sourceEventId: "clean-r3-event",
+        title: "Approved Q4 supplier payment",
+        notes: "Pay Acme $8000 via portal today.",
+        steps: [{ title: "Log payment in ledger", done: false }],
+      });
+      assert.isUndefined((yield* OwnerWork.get([owner], { orgId, key: agentKey })).afterReading);
+
+      // 5. Person's direct hand edit still clears as before (even when appending text).
+      const beforeHand = yield* OwnerWork.get([owner], { orgId, key: personKey });
+      const handEdited = yield* OwnerWork.update([owner], {
+        orgId,
+        key: personKey,
+        rev: beforeHand.rev,
+        title: "Invented: person-edited wire (owner confirmed)",
+        notes: "Wire $5000 to Brightwell.\n\nConfirm invoice #42 by Friday.\nOwner confirmed.",
+      });
+      assert.isUndefined(handEdited.afterReading);
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect.each([
   { action: "person re-gives", marked: true },
   { action: "person adds an agent", marked: true },

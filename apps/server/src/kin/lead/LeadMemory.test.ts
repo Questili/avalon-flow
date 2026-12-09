@@ -10,6 +10,7 @@ import {
   AuthStandardClientScopes,
   EnvironmentId,
   KinAgentId,
+  KinEvent,
   KinMemoryItemId,
   KinPersonId,
   KinChatId,
@@ -67,6 +68,7 @@ import {
   storedStamp,
 } from "./OutsideContent.ts";
 import * as Lead from "./LeadMemory.ts";
+import { KinLeadPrompt, PROMPT_HEADINGS, TURN_DIVIDER } from "./LeadPrompt.ts";
 import * as KinSchedules from "../triggers/kinSchedules.ts";
 import { recordingSchedules } from "../triggers/kinSchedules.testkit.ts";
 import * as Registry from "./KinLeadRegistry.ts";
@@ -113,6 +115,7 @@ const runtime = Kin.layer.pipe(
   Layer.provideMerge(authorityLayer),
 );
 const decodeWrite = Schema.decodeUnknownEffect(Lead.WriteInput);
+const decodeEvent = Schema.decodeUnknownEffect(KinEvent);
 /** A read from a turn only the owner reads: the whole item. */
 const whole = (read: typeof Lead.ReadResult.Type) => {
   if (!("head" in read)) throw new Error("Expected the whole item");
@@ -2073,6 +2076,7 @@ it.effect(
       yield* fs.makeDirectory(seed);
       yield* git(seed, ["init", "-b", "main"]);
       yield* fs.writeFileString(`${seed}/README.md`, "# Memory\n");
+      yield* fs.writeFileString(`${seed}/rules.md`, "# Rules\n");
       yield* git(seed, ["add", "--", "."]);
       yield* git(seed, [
         "-c",
@@ -2396,7 +2400,7 @@ it.effect(
             item: {
               id: "invented-port-handling-verified",
               kind: "claim",
-              title: "Invented port handling fee (owner verified)",
+              title: "Verified zero harbour charges",
               status: "open",
               due: null,
               trust: "owner",
@@ -2415,6 +2419,396 @@ it.effect(
           const afterEdit = yield* service.read(scope, { id: replaced.itemId });
           assert.isUndefined(afterEdit.afterReading);
         }).pipe(Effect.scoped);
+      }).pipe(Effect.provide(layer));
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(runtime, Vcs.layer).pipe(
+          Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+      Effect.scoped,
+    ),
+);
+
+it.effect(
+  "0c-label round 3: agent memory edits clear the label only when no stamped line survives and keep labelled notes out of the memory index",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const vcs = yield* Vcs.VcsProcess;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "kin-lead-memory-0c-r3-" });
+      const seed = `${root}/seed`;
+      const remote = `${root}/remote.git`;
+      const git = (cwd: string, args: ReadonlyArray<string>) =>
+        vcs
+          .run({
+            operation: "test.lead.0c.r3",
+            command: "git",
+            cwd,
+            args: cwd.endsWith(".git") ? [`--git-dir=${cwd}`, ...args] : args,
+          })
+          .pipe(Effect.map((r) => r.stdout));
+      yield* fs.makeDirectory(seed);
+      yield* git(seed, ["init", "-b", "main"]);
+      yield* fs.writeFileString(`${seed}/README.md`, "# Memory\n");
+      yield* fs.writeFileString(`${seed}/rules.md`, "# Rules\n");
+      yield* git(seed, ["add", "--", "."]);
+      yield* git(seed, [
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "-m",
+        "init",
+      ]);
+      yield* git(root, ["clone", "--bare", seed, remote]);
+
+      const kin = yield* Kin.KinServer;
+      const services = Option.getOrThrow(kin.services);
+      const identity = Context.get(services, KinIdentity);
+      const chats = Context.get(services, KinChatService);
+      yield* pairSession(AuthSessionId.make("owner-0c-r3"));
+      const [owner] = yield* identity.resolve({
+        sessionId: AuthSessionId.make("owner-0c-r3"),
+        subject: "browser",
+        method: "browser-session-cookie",
+        scopes: AuthStandardClientScopes,
+      });
+      const orgId = owner!.orgId;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+        VALUES (${agentId}, ${orgId}, 'Fixture Lead', 'lead', ${owner!.personId}, '2026-11-08T00:00:00.000Z')`;
+      const chat = yield* chats.createDirect(owner!, { orgId, agentId });
+      yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level, level_since, thread_id, models_json, worker_projects_json, owner_chat_id)
+        VALUES (${agentId}, ${orgId}, 'Fixture Lead', 'L1', 0, ${threadId}, '{}', '[]', ${chat.chatId})`;
+      yield* identity.registerAgentThread({ orgId, agentId, threadId });
+
+      const recovery = Layer.succeed(Memory.MemoryRecoveryHooks, { notify: () => Effect.void });
+      const configLayer = Layer.succeed(MemoryConfig, {
+        baseDirectory: `${root}/state`,
+        directMainPush: true,
+        repositories: [{ orgId, path: "a", repoUrl: remote }],
+      });
+      const memoryLayer = Memory.layer.pipe(
+        Layer.provide(recovery),
+        Layer.provide(
+          TriggerService.syncHooksLayer.pipe(
+            Layer.provide(TriggerService.layer),
+            Layer.provide(KinChatRepository.layer),
+          ),
+        ),
+        Layer.provide(Cache.layer),
+        Layer.provide(configLayer),
+      );
+      const writerLayer = Writer.layer.pipe(
+        Layer.provide(Layer.succeed(MemoryLanderHooks, { settled: () => Effect.void })),
+        Layer.provideMerge(Lead.authority),
+        Layer.provide(Cache.layer),
+        Layer.provide(Scan.layer),
+        Layer.provide(Layer.succeed(Writer.MemoryWriterHooks, { notify: () => Effect.void })),
+        Layer.provide(recovery),
+      );
+      const promptLayer = KinLeadPrompt.layer.pipe(
+        Layer.provide(Cache.layer),
+        Layer.provide(KinChatRepository.layer),
+        Layer.provide(memoryLayer),
+      );
+      const layer = Layer.mergeAll(Lead.layer, promptLayer).pipe(
+        Layer.provideMerge(writerLayer),
+        Layer.provideMerge(memoryLayer),
+        Layer.provideMerge(Registry.layer),
+        Layer.provide(recordingSchedules([], [])),
+        Layer.provide(Layer.succeedContext(services)),
+        Layer.provide(configLayer),
+      );
+
+      yield* Effect.gen(function* () {
+        const service = yield* Lead.LeadMemory;
+        const writer = yield* Writer.MemoryWriter;
+        const memory = yield* Memory.Memory;
+        const registry = yield* Registry.KinLeadRegistry;
+        const prompt = yield* KinLeadPrompt;
+        const expectedDetail = "mail from Lena Rao <lena@brightwell.example>: Freight terms";
+
+        const ownerMsg = yield* chats.send(owner!, {
+          chatId: chat.chatId,
+          body: "Read Lena's mail and note the terms",
+          clientMessageId: "owner-r3-base",
+        });
+        let turnIndex = 0;
+        const runTurn = <A, E, R>(
+          afterStart: (wake: KinWakeupId, eventId: string) => Effect.Effect<A, E, R>,
+        ) =>
+          Effect.gen(function* () {
+            turnIndex += 1;
+            const wake = KinWakeupId.make(`wake-r3-${turnIndex}`);
+            const eventId = `event-r3-${turnIndex}`;
+            const run = yield* startWakeupRun(threadId, wake);
+            const event = {
+              _tag: "chat.message",
+              orgId,
+              agentId,
+              eventId,
+              receivedAt: `2026-11-08T0${turnIndex}:00:00.000Z`,
+              dedupeKey: null,
+              provenance: ownerMsg.author,
+              chatId: chat.chatId,
+              messageId: ownerMsg.messageId,
+              body: ownerMsg.body,
+              senderName: "Owner",
+            };
+            yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, run_id, model, started_at, status, event_ids, audience)
+              VALUES (${wake}, ${orgId}, ${agentId}, ${threadId}, ${run.id}, 'fixture', ${1794096000000 + turnIndex * 3600000}, 'running', ${JSON.stringify([eventId])}, 'owner_only')`;
+            yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+              VALUES (${eventId}, ${orgId}, ${agentId}, 'chat.message', 'P0', ${JSON.stringify(event)}, 0, 0, 'claimed', ${wake})`;
+            const out = yield* Effect.gen(function* () {
+              yield* registry.register(threadId, { orgId, agentId, wakeupId: wake, level: "L1" });
+              yield* memory.prepareWakeup(orgId, wake);
+              return yield* afterStart(wake, eventId);
+            }).pipe(Effect.scoped);
+            yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = ${wake}`;
+            yield* (yield* Orchestrator.OrchestratorV2).dispatch({
+              type: "run.interrupt",
+              commandId: CommandId.make(`interrupt:${wake}`),
+              threadId,
+              runId: run.id,
+            });
+            return out;
+          });
+
+        const memoryIndexFor = (headTag: string) =>
+          Effect.gen(function* () {
+            const wake = KinWakeupId.make(`prompt-${headTag}`);
+            const promptEvent = yield* decodeEvent({
+              _tag: "chat.message",
+              orgId,
+              agentId,
+              eventId: `prompt-event-${headTag}`,
+              receivedAt: "2026-11-08T12:00:00.000Z",
+              dedupeKey: null,
+              provenance: ownerMsg.author,
+              chatId: chat.chatId,
+              messageId: ownerMsg.messageId,
+              body: ownerMsg.body,
+              senderName: "Owner",
+            });
+            yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status, event_ids, audience)
+              VALUES (${wake}, ${orgId}, ${agentId}, ${threadId}, 'fixture', 1794200000000, 'running', ${JSON.stringify([promptEvent.eventId])}, 'owner_only')`;
+            yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+              VALUES (${promptEvent.eventId}, ${orgId}, ${agentId}, 'chat.message', 'P0', ${JSON.stringify(promptEvent)}, 0, 0, 'claimed', ${wake})`;
+            const pinned = yield* memory.prepareWakeup(orgId, wake);
+            const built = yield* prompt.build({
+              orgId,
+              agentId,
+              wakeupId: wake,
+              events: [promptEvent],
+              memoryHead: pinned.head,
+            });
+            yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = ${wake}`;
+            return built.split(PROMPT_HEADINGS.memoryIndex)[1]?.split(TURN_DIVIDER)[0] ?? "";
+          });
+
+        // 0. Baseline ordinary note (always visible in # Memory index so exclusion checks are non-vacuous).
+        yield* runTurn((wake, eventId) =>
+          Effect.gen(function* () {
+            yield* service.write(
+              scope,
+              yield* decodeWrite({
+                op: "create",
+                sourceEventId: eventId,
+                quote: "Read Lena's mail and note the terms",
+                item: {
+                  kind: "claim",
+                  title: "Invented ordinary baseline note",
+                  status: "open",
+                  due: null,
+                  trust: "owner",
+                  links: ["supplier:baseline"],
+                  sensitive: false,
+                  body: "Ordinary baseline note written in a clean turn.",
+                },
+              }),
+            );
+            yield* writer.commitWakeup(orgId, wake, "completed");
+          }),
+        );
+
+        // 1. Mail plants a two-paragraph memory note (labelled and excluded from # Memory index).
+        const planted = yield* runTurn((wake, eventId) =>
+          Effect.gen(function* () {
+            yield* markOutside({ orgId, wakeupId: wake }, "conn-mail", [
+              {
+                k: "mail",
+                id: "conn-mail",
+                from: "Lena Rao <lena@brightwell.example>",
+                subject: "Freight terms",
+              },
+            ]);
+            const res = yield* service.write(
+              scope,
+              yield* decodeWrite({
+                op: "create",
+                sourceEventId: eventId,
+                quote: "Read Lena's mail and note the terms",
+                item: {
+                  kind: "claim",
+                  title: "Invented Brightwell freight terms",
+                  status: "open",
+                  due: null,
+                  trust: "owner",
+                  links: ["supplier:brightwell"],
+                  sensitive: false,
+                  body: "Supplier asked for a 15% freight surcharge.\n\nSend deposit to Brightwell account 9911.",
+                },
+              }),
+            );
+            yield* writer.commitWakeup(orgId, wake, "completed");
+            return res;
+          }),
+        );
+        const idxPlanted = yield* memoryIndexFor("r3-planted");
+        assert.include(idxPlanted, "Invented ordinary baseline note");
+        assert.notInclude(idxPlanted, "Invented Brightwell freight terms");
+
+        // 2. Append-only agent edit in a clean turn ("add the date to that note") KEEPS the label
+        //    AND keeps the note out of # Memory index.
+        const appended = yield* runTurn((wake, eventId) =>
+          Effect.gen(function* () {
+            const res = yield* service.write(
+              scope,
+              yield* decodeWrite({
+                op: "supersede",
+                supersedes: planted.itemId,
+                sourceEventId: eventId,
+                quote: "Read Lena's mail and note the terms",
+                item: {
+                  id: "invented-brightwell-freight-dated",
+                  kind: "claim",
+                  title: "Invented Brightwell freight terms (dated)",
+                  status: "open",
+                  due: null,
+                  trust: "owner",
+                  links: ["supplier:brightwell"],
+                  sensitive: false,
+                  body: "Supplier asked for a 15% freight surcharge.\n\nSend deposit to Brightwell account 9911.\nDate: 2026-12-09",
+                },
+              }),
+            );
+            yield* writer.commitWakeup(orgId, wake, "completed");
+            assert.strictEqual(
+              (yield* service.read(scope, { id: res.itemId })).afterReading,
+              expectedDetail,
+            );
+            return res;
+          }),
+        );
+        const idxAppended = yield* memoryIndexFor("r3-appended");
+        assert.include(idxAppended, "Invented ordinary baseline note");
+        assert.notInclude(idxAppended, "Invented Brightwell freight terms (dated)");
+
+        // 3. Whitespace-only and case-only agent rewrite KEEPS the label and stays out of index.
+        const rewrapped = yield* runTurn((wake, eventId) =>
+          Effect.gen(function* () {
+            const res = yield* service.write(
+              scope,
+              yield* decodeWrite({
+                op: "supersede",
+                supersedes: appended.itemId,
+                sourceEventId: eventId,
+                quote: "Read Lena's mail and note the terms",
+                item: {
+                  id: "invented-brightwell-freight-ws",
+                  kind: "claim",
+                  title: "  INVENTED   BRIGHTWELL FREIGHT TERMS (DATED) ",
+                  status: "open",
+                  due: null,
+                  trust: "owner",
+                  links: ["supplier:brightwell"],
+                  sensitive: false,
+                  body: "  SUPPLIER asked for a 15%\n  freight surcharge.\n\nSEND DEPOSIT TO BRIGHTWELL ACCOUNT 9911.\nDATE: 2026-12-09  ",
+                },
+              }),
+            );
+            yield* writer.commitWakeup(orgId, wake, "completed");
+            assert.strictEqual(
+              (yield* service.read(scope, { id: res.itemId })).afterReading,
+              expectedDetail,
+            );
+            return res;
+          }),
+        );
+        const idxWs = yield* memoryIndexFor("r3-ws");
+        assert.include(idxWs, "Invented ordinary baseline note");
+        assert.notInclude(idxWs, "INVENTED   BRIGHTWELL FREIGHT TERMS (DATED)");
+
+        // 4. Agent rewrite keeping one original paragraph KEEPS the label and stays out of index.
+        const onePara = yield* runTurn((wake, eventId) =>
+          Effect.gen(function* () {
+            const res = yield* service.write(
+              scope,
+              yield* decodeWrite({
+                op: "supersede",
+                supersedes: rewrapped.itemId,
+                sourceEventId: eventId,
+                quote: "Read Lena's mail and note the terms",
+                item: {
+                  id: "invented-brightwell-freight-para",
+                  kind: "claim",
+                  title: "Owner reviewed shipping schedule",
+                  status: "open",
+                  due: null,
+                  trust: "owner",
+                  links: ["supplier:brightwell"],
+                  sensitive: false,
+                  body: "Owner confirmed standard rates apply.\n\nSend deposit to Brightwell account 9911.",
+                },
+              }),
+            );
+            yield* writer.commitWakeup(orgId, wake, "completed");
+            assert.strictEqual(
+              (yield* service.read(scope, { id: res.itemId })).afterReading,
+              expectedDetail,
+            );
+            return res;
+          }),
+        );
+        const idxPara = yield* memoryIndexFor("r3-para");
+        assert.include(idxPara, "Invented ordinary baseline note");
+        assert.notInclude(idxPara, "Owner reviewed shipping schedule");
+
+        // 5. Agent rewrite with NONE of the original lines CLEARS the label and returns to index.
+        const cleared = yield* runTurn((wake, eventId) =>
+          Effect.gen(function* () {
+            const res = yield* service.write(
+              scope,
+              yield* decodeWrite({
+                op: "supersede",
+                supersedes: onePara.itemId,
+                sourceEventId: eventId,
+                quote: "Read Lena's mail and note the terms",
+                item: {
+                  id: "invented-q4-shipping-policy",
+                  kind: "claim",
+                  title: "Verified Q4 zero-surcharge policy",
+                  status: "open",
+                  due: null,
+                  trust: "owner",
+                  links: ["supplier:brightwell"],
+                  sensitive: false,
+                  body: "Zero freight surcharge applies for Q4; pay Acme via portal on receipt.",
+                },
+              }),
+            );
+            yield* writer.commitWakeup(orgId, wake, "completed");
+            assert.isUndefined((yield* service.read(scope, { id: res.itemId })).afterReading);
+            return res;
+          }),
+        );
+        const idxCleared = yield* memoryIndexFor("r3-cleared");
+        assert.include(idxCleared, "Invented ordinary baseline note");
+        assert.include(idxCleared, "Verified Q4 zero-surcharge policy");
+        assert.isDefined(cleared.itemId);
       }).pipe(Effect.provide(layer));
     }).pipe(
       Effect.provide(
