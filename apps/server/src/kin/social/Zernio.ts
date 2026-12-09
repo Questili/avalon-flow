@@ -6,6 +6,7 @@ import * as Redacted from "effect/Redacted";
 import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as Stream from "effect/Stream";
 
 import {
   SocialProviderError,
@@ -298,14 +299,28 @@ export const zernio: SocialProvider = {
     const publicUrl = text(field(body, "publicUrl"));
     if (uploadUrl === null || publicUrl === null)
       return yield* fail("unavailable", "Zernio gave no place to upload the file.");
+    if (file.onProgress !== undefined) yield* file.onProgress;
     const http = yield* HttpClient.HttpClient;
+    const uploadBody =
+      file.bytes.byteLength === 0
+        ? HttpBody.uint8Array(file.bytes, file.mimeType)
+        : HttpBody.stream(
+            Stream.unfold(0, (offset) =>
+              offset >= file.bytes.byteLength
+                ? Effect.undefined
+                : (file.onProgress ?? Effect.void).pipe(
+                    Effect.map(() => {
+                      const next = Math.min(offset + 16 * 1024, file.bytes.byteLength);
+                      return [file.bytes.subarray(offset, next), next] as const;
+                    }),
+                  ),
+            ),
+            file.mimeType,
+            file.bytes.byteLength,
+          );
     // The upload address carries its own signature; the key never goes there.
     const put = yield* http
-      .execute(
-        HttpClientRequest.put(uploadUrl).pipe(
-          HttpClientRequest.setBody(HttpBody.uint8Array(file.bytes, file.mimeType)),
-        ),
-      )
+      .execute(HttpClientRequest.put(uploadUrl).pipe(HttpClientRequest.setBody(uploadBody)))
       .pipe(
         Effect.mapError(() =>
           fail("unavailable", "Avalon Flow couldn't upload the file to Zernio."),

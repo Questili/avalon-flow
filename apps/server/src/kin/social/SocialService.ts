@@ -80,7 +80,6 @@ import {
   ownerLevelGroups,
   postById,
   postsOfCard,
-  UNDO_CLOSES_MS,
   whenLabel,
   type GroupRow,
   type PostRow,
@@ -232,6 +231,43 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
     effect.pipe(Effect.provide(context), Effect.mapError(asKinError));
   const held = new Map<string, Held>();
   const single = yield* Semaphore.make(1);
+
+  const UPLOAD_STALL_MS = 60_000;
+
+  const runUpload = Effect.fn("KinSocial.runUpload")(function* <A>(
+    makeEffect: (
+      onProgress: Effect.Effect<void>,
+    ) => Effect.Effect<A, SocialProviderError, HttpClient.HttpClient>,
+  ) {
+    let lastProgress = yield* Clock.currentTimeMillis;
+    const onProgress = Clock.currentTimeMillis.pipe(
+      Effect.tap((now) =>
+        Effect.sync(() => {
+          lastProgress = now;
+        }),
+      ),
+      Effect.asVoid,
+    );
+    const watchdog = Effect.gen(function* () {
+      while (true) {
+        const now = yield* Clock.currentTimeMillis;
+        const remaining = UPLOAD_STALL_MS - (now - lastProgress);
+        if (remaining <= 0) {
+          return yield* Effect.fail(
+            new SocialProviderError({
+              kind: "unavailable",
+              message: `Uploading the file to ${provider.label} stalled with no progress. Nothing is known to have changed there.`,
+            }),
+          );
+        }
+        yield* Effect.sleep(Duration.millis(remaining));
+      }
+    });
+    return yield* Effect.raceFirst(
+      makeEffect(onProgress).pipe(Effect.provideService(HttpClient.HttpClient, http)),
+      watchdog,
+    );
+  });
 
   const run = <A>(effect: Effect.Effect<A, SocialProviderError, HttpClient.HttpClient>) =>
     effect.pipe(
@@ -872,12 +908,6 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
           ? "That post is already publishing or has been published, so it can't be edited now."
           : `That post is ${existing.state}; it can't change now.`,
       );
-    // An edit closes when Undo does: after that the service may already be sending the post.
-    if (
-      existing?.state === "scheduled" &&
-      (existing.atMs - UNDO_CLOSES_MS <= now || existing.polledAt !== null)
-    )
-      return yield* invalid("That post is already publishing, so it can't be edited now.");
     const groupName =
       input.group ??
       (existing?.groupId === undefined || existing.groupId === null
@@ -931,16 +961,12 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
     if (existing?.state === "scheduled") {
       if (group.groupId !== existing.groupId)
         return yield* invalid("A scheduled post stays in its own group.");
-      // (a) Outside any transaction: re-read the row and refuse if already claimed or due.
+      // (a) Outside any transaction: re-read the row and refuse only once no longer scheduled.
       const fresh = yield* postById(lead.orgId, postId);
-      const checkNow = yield* Clock.currentTimeMillis;
-      if (
-        fresh === undefined ||
-        fresh.state !== "scheduled" ||
-        fresh.polledAt !== null ||
-        fresh.atMs - UNDO_CLOSES_MS <= checkNow
-      )
-        return yield* invalid("That post is already publishing, so it can't be edited now.");
+      if (fresh === undefined || fresh.state !== "scheduled")
+        return yield* invalid(
+          "That post is already publishing or has been published, so it can't be edited now.",
+        );
       const servicePostId = fresh.servicePostId;
       // (b) Outside any transaction: cancel the provider's copy first so SQLite's writer never waits on the network.
       if (servicePostId !== null) {
@@ -950,10 +976,12 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
             (error) => error.kind === "not_found",
             () => Effect.void,
           ),
-          Effect.mapError(() =>
-            unavailable(
-              `Couldn't take the scheduled post back from ${provider.label} just now, so nothing changed. Try again in a minute.`,
-            ),
+          Effect.mapError((error) =>
+            error.kind === "unavailable" || error.kind === "rate_limit"
+              ? unavailable(
+                  `Couldn't take the scheduled post back from ${provider.label} just now, so nothing changed. ${error.message}`,
+                )
+              : invalid(error.message),
           ),
         );
       }
@@ -968,8 +996,7 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
               service_post_id = NULL, attempt_at = NULL, reason = NULL, polled_at = NULL,
               updated_at = ${currentNow}
             WHERE org_id = ${lead.orgId} AND post_id = ${postId}
-              AND state = 'scheduled' AND polled_at IS NULL
-              AND at_ms - ${UNDO_CLOSES_MS} > ${currentNow}
+              AND state = 'scheduled'
               AND service_post_id IS ${servicePostId}
             RETURNING post_id`;
         if (updated.length === 0) return false;
@@ -1232,14 +1259,16 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
         reason: `Avalon Flow no longer knows this account, ${unsure}`,
       });
     const media = mediaOf(post);
+    const bytes = media === null ? null : yield* fileBytes(media.attachmentId);
     const uploaded =
-      media === null
+      media === null || bytes === null
         ? null
-        : yield* run(
+        : yield* runUpload((onProgress) =>
             provider.upload(key, {
               name: media.name,
               mimeType: media.mimeType,
-              bytes: yield* fileBytes(media.attachmentId),
+              bytes,
+              onProgress,
             }),
           );
     yield* sql`UPDATE kin_social_posts SET attempt_at = ${now}

@@ -99,6 +99,12 @@ const harness = (renderer: Layer.Layer<never> = Layer.empty) => {
   const keys = new Map<string, Redacted.Redacted<string>>();
   // What runs before each key is stored, so a test can hold saves there.
   const keySave = { before: Effect.void as Effect.Effect<void> };
+  // Optional hook before each HTTP call so a test can pace or stall a streaming upload.
+  const beforeFetch = {
+    run: undefined as
+      | ((request: Request, next: (request: Request) => Promise<Response>) => Promise<Response>)
+      | undefined,
+  };
   // Optional hook after each HTTP response so a test can interleave between provider cancel and DB update.
   const afterFetch = {
     run: undefined as ((request: Request, response: Response) => Promise<void> | void) | undefined,
@@ -132,7 +138,10 @@ const harness = (renderer: Layer.Layer<never> = Layer.empty) => {
         Object.assign(
           async (input: string | URL | Request, init?: RequestInit) => {
             const request = new Request(input, init);
-            const response = await fakeFetch(request);
+            const response =
+              beforeFetch.run !== undefined
+                ? await beforeFetch.run(request, fakeFetch)
+                : await fakeFetch(request);
             if (afterFetch.run !== undefined) await afterFetch.run(request, response);
             return response;
           },
@@ -154,7 +163,7 @@ const harness = (renderer: Layer.Layer<never> = Layer.empty) => {
       yield* at(NOW);
       return yield* body.pipe(Effect.provide(layer));
     });
-  return { fake, run, keys, keySave, afterFetch };
+  return { fake, run, keys, keySave, beforeFetch, afterFetch };
 };
 
 /** The time on Kin's clock and the fake service's, together. */
@@ -1209,8 +1218,8 @@ it.effect(
           ["Behind the scenes", "Launch day, updated 🚀"],
         );
 
-        // A post already claimed by the publisher (polled_at set) cannot be edited.
-        yield* sql`UPDATE kin_social_posts SET polled_at = ${NOW} WHERE post_id = ${second.postId}`;
+        // A post already marked posted cannot be edited.
+        yield* sql`UPDATE kin_social_posts SET state = 'posted' WHERE post_id = ${second.postId}`;
         assert.match(
           yield* failure(
             social.draft(scope, {
@@ -1218,22 +1227,24 @@ it.effect(
               caption: "Too late to change",
             }),
           ),
-          /already publishing/i,
+          /already publishing or has been published/i,
         );
         const [stillSecond] = yield* sql<{ caption: string; state: string }>`SELECT caption, state
           FROM kin_social_posts WHERE org_id = ${orgId} AND post_id = ${second.postId}`;
-        assert.deepStrictEqual(stillSecond, { caption: "Behind the scenes", state: "scheduled" });
+        assert.deepStrictEqual(stillSecond, { caption: "Behind the scenes", state: "posted" });
 
-        // Once the publish time has arrived, editing is refused and the post stays unchanged.
+        // Once the service has actually published the post, editing is refused with the service's reason.
         yield* at(NOW + 3 * DAY);
+        fake.publishDue();
         assert.match(
           yield* failure(
             social.draft(scope, {
               postId: first.postId,
               caption: "Too late at publish time",
+              at: iso(NOW + 4 * DAY),
             }),
           ),
-          /already publishing/i,
+          /Published posts cannot be deleted/i,
         );
         const [stillFirst] = yield* sql<{ caption: string; state: string }>`SELECT caption, state
           FROM kin_social_posts WHERE org_id = ${orgId} AND post_id = ${first.postId}`;
@@ -1380,8 +1391,8 @@ it.effect(
           }),
         ).pipe(Effect.forkChild);
         yield* Effect.promise(() => cancelPromise);
-        // Simulate a concurrent claim arriving between cancel and UPDATE.
-        yield* sql`UPDATE kin_social_posts SET polled_at = ${NOW}
+        // Simulate a concurrent Undo arriving between cancel and UPDATE.
+        yield* sql`UPDATE kin_social_posts SET state = 'undoing'
           WHERE org_id = ${orgId} AND post_id = ${made.postId}`;
         allowContinue();
         const message = yield* Fiber.join(editFiber);
@@ -1394,50 +1405,83 @@ it.effect(
           servicePostId: string | null;
         }>`SELECT caption, state, service_post_id AS "servicePostId"
           FROM kin_social_posts WHERE org_id = ${orgId} AND post_id = ${made.postId}`;
-        assert.deepStrictEqual(afterRow, beforeRow);
-        // Read-back pass later settles the scheduled row whose provider copy is gone as cancelled.
+        assert.deepStrictEqual(afterRow, { ...beforeRow, state: "undoing" });
+        // Pass later settles the undoing row whose provider copy is gone as cancelled.
         yield* at(NOW + DAY + 15 * 60_000);
         yield* social.runDue;
         [card] = yield* weekCard;
         assert.equal(card!.card.posts[0]!.state, "cancelled");
-        assert.match(card!.card.posts[0]!.reason ?? "", /Removed at Zernio/);
       }),
     );
   },
 );
 
 // The owner approved Meera's post: its turn saves that post, and its card carries it alone.
-it.effect("a scheduled post can't be edited once its Undo has closed", () => {
-  const { fake, run } = harness();
-  return run(
-    Effect.gen(function* () {
-      yield* setUp;
-      const social = yield* KinSocial;
-      yield* connectGroup(fake, { kind: "own" }, OWN);
-      const made = (yield* social.draft(scope, {
-        group: "our own",
-        account: "linkedin",
-        caption: "Going out soon",
-        at: iso(NOW + DAY),
-      })) as { postId: string };
-      yield* social.week(scope, { group: "our own" });
-      const [card] = yield* weekCard;
-      yield* tap(card!, "confirm", card!.card.digest);
-      yield* social.runDue;
-      assert.lengthOf(fake.load().posts, 1);
-      // Two minutes before its time the service may already be sending it: no take-back, no edit.
-      yield* at(NOW + DAY - 2 * 60_000);
-      assert.match(
-        yield* failure(social.draft(scope, { postId: made.postId, caption: "Too late" })),
-        /already publishing/,
-      );
-      assert.lengthOf(fake.load().posts, 1);
-      const [after] = yield* weekCard;
-      assert.equal(after!.card.posts[0]!.caption, "Going out soon");
-      assert.equal(after!.card.posts[0]!.state, "scheduled");
-    }),
-  );
-});
+it.effect(
+  "a scheduled post can be edited until the service refuses, even inside five minutes",
+  () => {
+    const { fake, run } = harness();
+    return run(
+      Effect.gen(function* () {
+        yield* setUp;
+        const social = yield* KinSocial;
+        const sql = yield* SqlClient.SqlClient;
+        yield* connectGroup(fake, { kind: "own" }, OWN);
+        const made = (yield* social.draft(scope, {
+          group: "our own",
+          account: "linkedin",
+          caption: "Going out soon",
+          at: iso(NOW + DAY),
+        })) as { postId: string };
+        yield* social.week(scope, { group: "our own" });
+        let [card] = yield* weekCard;
+        yield* tap(card!, "confirm", card!.card.digest);
+        yield* social.runDue;
+        assert.lengthOf(fake.load().posts, 1);
+
+        // Two minutes before its time, editing still tries to cancel at Zernio and succeeds.
+        yield* at(NOW + DAY - 2 * 60_000);
+        yield* social.draft(scope, {
+          postId: made.postId,
+          caption: "Updated two minutes before",
+          at: iso(NOW + 2 * DAY),
+        });
+        assert.lengthOf(fake.load().posts, 0);
+        [card] = yield* weekCard;
+        assert.equal(card!.card.posts[0]!.caption, "Updated two minutes before");
+        assert.equal(card!.card.posts[0]!.state, "proposed");
+
+        // Re-confirm on the refreshed card; even with polled_at set, editing works while scheduled.
+        yield* tap(card!, "confirm", card!.card.digest);
+        yield* social.runDue;
+        yield* sql`UPDATE kin_social_posts SET polled_at = ${NOW + DAY}
+          WHERE org_id = ${orgId} AND post_id = ${made.postId}`;
+        yield* social.draft(scope, { postId: made.postId, caption: "Edited after poll" });
+        assert.lengthOf(fake.load().posts, 0);
+
+        // Once Zernio actually publishes the post, editing is refused with Zernio's own reason.
+        [card] = yield* weekCard;
+        yield* tap(card!, "confirm", card!.card.digest);
+        yield* social.runDue;
+        yield* at(NOW + 2 * DAY + 60_000);
+        fake.publishDue();
+        assert.match(
+          yield* failure(
+            social.draft(scope, {
+              postId: made.postId,
+              caption: "Too late after publish",
+              at: iso(NOW + 3 * DAY),
+            }),
+          ),
+          /Published posts cannot be deleted/,
+        );
+        const [still] = yield* sql<{ caption: string; state: string }>`SELECT caption, state
+          FROM kin_social_posts WHERE org_id = ${orgId} AND post_id = ${made.postId}`;
+        assert.deepStrictEqual(still, { caption: "Edited after poll", state: "scheduled" });
+      }),
+    );
+  },
+);
 
 it.effect("an approved post's card carries only the saved post", () => {
   const { fake, run } = harness();
@@ -1731,3 +1775,144 @@ it.effect(
     );
   },
 );
+
+it.effect("media uploads follow transfer progress past 30 seconds and fail when stalled", () => {
+  const { fake, run, beforeFetch } = harness();
+  return run(
+    Effect.gen(function* () {
+      yield* setUp;
+      const social = yield* KinSocial;
+      const sql = yield* SqlClient.SqlClient;
+      const fs = yield* FileSystem.FileSystem;
+      const { attachmentsDir } = yield* ServerConfig;
+      const largeBytes = new Uint8Array(256 * 1024).fill(9);
+      yield* fs.writeFile(`${attachmentsDir}/${PICTURE}.png`, largeBytes);
+
+      yield* connectGroup(fake, { kind: "own" }, OWN);
+      const first = (yield* social.draft(scope, {
+        group: "our own",
+        account: "instagram",
+        caption: "Slow steady upload",
+        media: PICTURE,
+        at: iso(NOW + DAY),
+      })) as { postId: string };
+      yield* social.week(scope, { group: "our own" });
+      let [card] = yield* weekCard;
+
+      // Pace each 16 KiB chunk by 5s (16 chunks = 80s total, well past the old 30s total ceiling).
+      const gates: Array<() => void> = [];
+      let nextChunkReady: ((done: boolean) => void) | undefined;
+      let chunkArrived = new Promise<boolean>((resolve) => {
+        nextChunkReady = resolve;
+      });
+      const waitChunk = () =>
+        Effect.promise(async () => {
+          const finished = await chunkArrived;
+          chunkArrived = new Promise<boolean>((resolve) => {
+            nextChunkReady = resolve;
+          });
+          return finished;
+        });
+      let chunksSeen = 0;
+      beforeFetch.run = async (request, next) => {
+        if (request.method !== "PUT" || new URL(request.url).host !== "uploads.zernio.example") {
+          return next(request);
+        }
+        const reader = request.body!.getReader();
+        const parts: Array<Uint8Array> = [];
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            chunksSeen++;
+            parts.push(value);
+            nextChunkReady?.(false);
+            await new Promise<void>((resolve) => {
+              gates.push(resolve);
+            });
+          }
+        } finally {
+          nextChunkReady?.(true);
+        }
+        const total = parts.reduce((sum, part) => sum + part.byteLength, 0);
+        const merged = new Uint8Array(total);
+        let offset = 0;
+        for (const part of parts) {
+          merged.set(part, offset);
+          offset += part.byteLength;
+        }
+        return next(
+          new Request(request.url, {
+            method: "PUT",
+            headers: request.headers,
+            body: merged,
+          }),
+        );
+      };
+
+      // Install beforeFetch before confirming: confirming triggers a background runDue via the hub.
+      yield* tap(card!, "confirm", card!.card.digest);
+      const slowFiber = yield* social.runDue.pipe(Effect.forkChild);
+      while (!(yield* waitChunk())) {
+        yield* at(clock + 5_000);
+        gates.shift()?.();
+      }
+      yield* Fiber.join(slowFiber);
+      beforeFetch.run = undefined;
+      assert.isAtLeast(chunksSeen, 16);
+      assert.lengthOf(fake.load().posts, 1);
+      const [scheduled] = yield* sql<{ state: string }>`SELECT state FROM kin_social_posts
+        WHERE org_id = ${orgId} AND post_id = ${first.postId}`;
+      assert.strictEqual(scheduled?.state, "scheduled");
+
+      // A stalled upload (no progress for 60s) fails cleanly instead of hanging forever.
+      const second = (yield* social.draft(scope, {
+        group: "our own",
+        account: "instagram",
+        caption: "Stalled upload",
+        media: PICTURE,
+        at: iso(NOW + 2 * DAY),
+      })) as { postId: string };
+      yield* social.week(scope, { group: "our own" });
+      const cards = yield* weekCard;
+      card = cards.at(-1)!;
+
+      let signalPutStarted!: () => void;
+      const putStarted = new Promise<void>((resolve) => {
+        signalPutStarted = resolve;
+      });
+      let aborted = false;
+      beforeFetch.run = async (request, next) => {
+        if (request.method !== "PUT" || new URL(request.url).host !== "uploads.zernio.example") {
+          return next(request);
+        }
+        if (aborted) return new Response("unavailable", { status: 503 });
+        signalPutStarted();
+        return await new Promise<Response>((_, reject) => {
+          request.signal.addEventListener("abort", () => {
+            aborted = true;
+            reject(new Error("aborted"));
+          });
+        });
+      };
+
+      yield* tap(card, "confirm", card.card.digest);
+      const stallFiber = yield* social.runDue.pipe(Effect.forkChild);
+      yield* Effect.promise(() => putStarted);
+      // Past the old 30s ceiling, it is still waiting on the 60s stall window.
+      yield* at(clock + 35_000);
+      assert.isFalse(aborted);
+      // Past 60s with no progress, the stall watchdog interrupts the upload cleanly.
+      yield* at(clock + 30_000);
+      yield* Fiber.join(stallFiber);
+      beforeFetch.run = undefined;
+      assert.isTrue(aborted);
+      assert.lengthOf(fake.load().posts, 1);
+      const [stalled] = yield* sql<{ state: string; polledAt: number | null }>`SELECT state,
+        polled_at AS "polledAt" FROM kin_social_posts
+        WHERE org_id = ${orgId} AND post_id = ${second.postId}`;
+      assert.strictEqual(stalled?.state, "scheduling");
+      assert.isNotNull(stalled?.polledAt);
+    }),
+  );
+});
