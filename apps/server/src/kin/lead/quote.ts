@@ -16,16 +16,17 @@ const cut = (field: string, limit: number, rest?: ReadRest) => {
     mark: (omitted) =>
       rest === undefined
         ? `…[truncated ${omitted} chars]`
-        : `…[truncated ${omitted} chars; read it whole: kin_chat_read with messageId ${rest.message}${rest.chat === undefined ? "" : ` and chatId ${rest.chat}`}]`,
+        : `…[truncated ${omitted} chars; read on: kin_chat_read with ${rest.chat === undefined ? "" : `chatId ${rest.chat}, `}messageId ${rest.message}, start ${field.length - omitted}]`,
   });
 };
 
 /** The message a quoted body belongs to, when the quote names it. */
-const restOf = (holder: unknown): ReadRest | undefined => {
+const restOf = (holder: unknown, inChat: string | undefined): ReadRest | undefined => {
   if (typeof holder !== "object" || holder === null) return undefined;
   const { message, chat } = holder as { message?: unknown; chat?: unknown };
+  const where = typeof chat === "string" ? chat : inChat;
   return typeof message === "string"
-    ? { message, ...(typeof chat === "string" ? { chat } : {}) }
+    ? { message, ...(where === undefined ? {} : { chat: where }) }
     : undefined;
 };
 
@@ -53,17 +54,23 @@ const controls: Readonly<Record<string, string>> = {
 export const cappedText = (field: string, limit = textFieldLimit) =>
   cut(field, limit).replace(unsafeCharacter, unicodeEscape);
 
-/** Text fields cut past their limits, but for those named in `whole`, which go in whole. */
-export type CapText = boolean | { readonly whole: ReadonlyArray<string> };
+/**
+ * Text fields cut past their limits, but for those named in `whole`, which go in whole. `chat` is
+ * the chat a quoted message is in when the quote leaves it out, so a cut body says where to read on.
+ */
+export type CapText =
+  | boolean
+  | { readonly whole: ReadonlyArray<string>; readonly chat?: string | undefined };
 
 export function encoded(value: unknown, capText: CapText = false): string {
   const whole = typeof capText === "object" ? capText.whole : [];
+  const inChat = typeof capText === "object" ? capText.chat : undefined;
   const json =
     JSON.stringify(value, function (this: unknown, key, field: unknown) {
       return !capText || typeof field !== "string" || whole.includes(key)
         ? field
         : key === "body"
-          ? cut(field, messageBodyLimit, restOf(this))
+          ? cut(field, messageBodyLimit, restOf(this, inChat))
           : cut(field, textFieldLimit);
     }) ?? "null";
   return json.replace(unsafeOrEscape, (character) =>

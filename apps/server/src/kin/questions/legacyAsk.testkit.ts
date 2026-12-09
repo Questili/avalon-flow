@@ -35,7 +35,7 @@ const LegacyAskInput = Schema.Struct({
       action: Schema.optional(CardPlans.CardActionInput),
     }),
     // Fewer than two is refused in the handler, with what to do instead (`FEWER_THAN_TWO`).
-  ).check(Schema.isMaxLength(4)),
+  ),
   default: KinTrimmedText.check(Schema.isMaxLength(80)),
   by: Schema.optional(KinTrimmedText.check(Schema.isMaxLength(10))),
   about: Schema.optional(

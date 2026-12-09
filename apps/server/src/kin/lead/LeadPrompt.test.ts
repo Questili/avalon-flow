@@ -2587,12 +2587,12 @@ it.effect.each([
         expect(built).not.toContain("xxxxxxxxxx");
       } else if (astral) {
         expect(built).toContain(
-          `…[truncated ${size * 2} chars; read it whole: kin_chat_read with messageId sized and chatId fixture-chat]`,
+          `…[truncated ${size * 2} chars; read on: kin_chat_read with chatId fixture-chat, messageId sized, start 7999]`,
         );
         expect(built).not.toContain("\\ud83d");
       } else {
         expect(built).toContain(
-          "…[truncated 192000 chars; read it whole: kin_chat_read with messageId sized and chatId fixture-chat]",
+          "…[truncated 192000 chars; read on: kin_chat_read with chatId fixture-chat, messageId sized, start 8000]",
         );
         expect(built.length).toBeLessThan(25_000);
       }

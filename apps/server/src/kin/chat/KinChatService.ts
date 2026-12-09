@@ -11,6 +11,7 @@ import * as TaskCard from "../widgets/taskCard.ts";
 import {
   KIN_ASK_SUBMIT_ACTION,
   KIN_CHOICE_CARD_ACTION,
+  KIN_MESSAGE_BODY_MAX_LENGTH,
   KIN_CHOICE_DISMISS_ACTION,
   KIN_CHOICE_UNDISMISS_ACTION,
   KIN_CHOICE_UNDO_ACTION,
@@ -822,6 +823,17 @@ const decodeTapBody = Schema.decodeUnknownOption(
   ),
 );
 const invalidState = new KinChatError({ reason: "invalid_state", message: "Invalid chat input." });
+/** A card answer the host can't take: words past a message's bound are said as such. */
+const answerRefusal = (value: unknown) => {
+  const words =
+    typeof value === "object" && value !== null && "words" in value ? value.words : undefined;
+  return typeof words === "string" && words.length > KIN_MESSAGE_BODY_MAX_LENGTH
+    ? new KinChatError({
+        reason: "invalid_state",
+        message: `Too long to send: ${words.length.toLocaleString("en-US")} of ${KIN_MESSAGE_BODY_MAX_LENGTH.toLocaleString("en-US")} characters.`,
+      })
+    : invalidState;
+};
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const relayPerson = (message: KinMessage) =>
   message.relay?.kind === "sent_by" ? message.relay.personId : undefined;
@@ -2451,7 +2463,9 @@ const make = Effect.gen(function* () {
         : request.actionId === KIN_CHOICE_CARD_ACTION && typeof request.value === "string"
           ? { button: request.value }
           : request.actionId === KIN_ASK_SUBMIT_ACTION
-            ? yield* decodeAskSubmit(request.value).pipe(Effect.mapError(() => invalidState))
+            ? yield* decodeAskSubmit(request.value).pipe(
+                Effect.mapError(() => answerRefusal(request.value)),
+              )
             : undefined;
     if (input === undefined) return yield* invalidState;
     const handler = onChoice;

@@ -69,14 +69,14 @@ function PinChip(props: {
       <button
         type="button"
         onClick={() => props.onOpen(target)}
-        className="flex min-w-40 max-w-xs flex-1 items-center gap-1.5 rounded-md border border-border/70 bg-card/60 px-2.5 py-1 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
+        className="flex min-w-56 max-w-xs flex-1 shrink-0 items-center gap-1.5 rounded-md border border-border/70 bg-card/60 px-2.5 py-1 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
       >
         <PinChipContent view={view} />
       </button>
     );
   }
   return (
-    <div className="flex min-w-40 max-w-xs flex-1 items-center gap-1.5 rounded-md border border-border/50 bg-muted/40 px-2.5 py-1">
+    <div className="flex min-w-56 max-w-xs flex-1 shrink-0 items-center gap-1.5 rounded-md border border-border/50 bg-muted/40 px-2.5 py-1">
       <PinChipContent view={view} />
     </div>
   );

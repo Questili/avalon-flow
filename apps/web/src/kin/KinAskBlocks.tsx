@@ -446,6 +446,7 @@ export function KinAskWordsBox(props: {
   readonly onCancel: () => void;
   readonly onSend: () => void;
 }) {
+  const tooLong = kinAskWordsTooLong(props.value);
   return (
     <div className="flex flex-col gap-1.5 pt-1">
       <Textarea
@@ -459,6 +460,11 @@ export function KinAskWordsBox(props: {
           if (event.key === "Escape") props.onCancel();
         }}
       />
+      {tooLong === null ? null : (
+        <p role="alert" className="text-xs text-destructive-foreground">
+          {tooLong}
+        </p>
+      )}
       <div className="flex justify-end gap-1.5">
         <Button variant="ghost" size="sm" disabled={props.sending} onClick={props.onCancel}>
           {KIN_ASK_WORDS_COPY.cancel}
@@ -466,7 +472,7 @@ export function KinAskWordsBox(props: {
         <Button
           size="sm"
           aria-busy={props.sending}
-          disabled={props.sending || props.value.trim() === ""}
+          disabled={props.sending || props.value.trim() === "" || tooLong !== null}
           onClick={props.onSend}
         >
           {KIN_ASK_WORDS_COPY.send}

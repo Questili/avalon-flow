@@ -24,6 +24,7 @@ import { kinWaitingAskView } from "@t3tools/client-runtime/kin/kinWaitingAsk";
 
 import { fakeTimers, render } from "../../test/render";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
+import { KinAskWordsBox } from "./KinAskBlocks";
 import { KinCard } from "./KinCards";
 import { KinWaiting } from "./KinChatList";
 import { KinSystemRow } from "./KinMessageRows";
@@ -1124,6 +1125,23 @@ const oneAsk = (blocks: unknown, change: Record<string, unknown> = {}): KinWidge
   });
 
 describe("an ask card", () => {
+  it("a Reply in words box says when its words are too long to send, and holds Send", async () => {
+    await using screen = await render(
+      <KinAskWordsBox
+        label="Your answer"
+        value={"x".repeat(1_000_001)}
+        sending={false}
+        onChange={() => {}}
+        onCancel={() => {}}
+        onSend={() => {}}
+      />,
+    );
+    await expect
+      .element(screen.getByRole("alert"))
+      .toHaveTextContent("Too long to send: 1,000,001 of 1,000,000 characters.");
+    await expect.element(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  });
+
   it.each([
     {
       name: "a money proposal",

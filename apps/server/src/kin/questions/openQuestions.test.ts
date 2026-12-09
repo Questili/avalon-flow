@@ -348,6 +348,52 @@ const settle = Effect.fn("test.settle")(function* (orgId: string, at: number) {
   });
 });
 
+it.effect(
+  "a waiting ask past 8 options leaves its summary out, so older apps keep the chat list",
+  () =>
+    Effect.andThen(
+      TestClock.setTime(IST_MON_1130),
+      Effect.gen(function* () {
+        const { chats, owner, orgId, services, chatOf, wake } = yield* ambermill;
+        const repo = Context.get(services, KinChatRepository);
+        const chatId = chatOf("finance");
+        const ask = Effect.fn("test.ask")(function* (count: number, message: string) {
+          yield* wake(
+            "finance",
+            yield* chats.send(owner, { chatId, body: message, clientMessageId: message }),
+          );
+          const asked = yield* callAs("finance", "legacy_ask", {
+            question: `Which invented supplier for the ${message}?`,
+            options: Array.from({ length: count }, (_, at) => ({ label: `Supplier ${at + 1}` })),
+            default: "none",
+          });
+          assert.isTrue(asked.ok, JSON.stringify(asked.value));
+        });
+        yield* ask(8, "spring order");
+        yield* ask(9, "summer order");
+        const waiting = yield* repo.listOpenWaiting({ orgId, personId: owner.personId });
+        const of = (word: string) => waiting.find((item) => item.question?.includes(word));
+        // Eight still carry the summary; nine leave it out, and the item itself stays.
+        assert.lengthOf(of("spring")?.ask?.options ?? [], 8);
+        assert.isDefined(of("summer"));
+        assert.isUndefined(of("summer")?.ask);
+        // As an older app decodes it: at most 8 options in the summary.
+        const older = Schema.decodeUnknownEffect(
+          Schema.Array(
+            Schema.Struct({
+              ask: Schema.optional(
+                Schema.Struct({
+                  options: Schema.Array(Schema.Unknown).check(Schema.isMaxLength(8)),
+                }),
+              ),
+            }),
+          ),
+        );
+        yield* older(waiting);
+      }).pipe(Effect.provide(layer)),
+    ),
+);
+
 it.effect("a plain default waits at its day while a sealed task default is taken", () =>
   Effect.andThen(
     TestClock.setTime(IST_MON_1130),

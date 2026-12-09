@@ -1633,6 +1633,7 @@ it.effect("a long typed answer stays whole on the settled card, up to a message'
       }),
     );
     assert.propertyVal(over, "_tag", "KinChatError");
+    assert.strictEqual(over.message, "Too long to send: 1,000,001 of 1,000,000 characters.");
     yield* chat.act([zoya], {
       ...tap(widget),
       actionId: KIN_ASK_SUBMIT_ACTION,

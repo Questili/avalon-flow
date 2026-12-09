@@ -324,7 +324,7 @@ import { KIN_CARD_REREAD_COPY } from "@t3tools/client-runtime/kin/kinChoicePrese
 import { KinFeedReveal } from "../components/kinFeedReveal";
 import { KinAttachments, KinMessageBubble, KinSystemLine } from "../components/KinMessageBubble";
 import { KinWidgetView } from "./KinWidgetView";
-import { kinAskFiles, uploadKinAskFiles } from "./KinAskBlocks";
+import { KinAskWordsBox, kinAskFiles, uploadKinAskFiles } from "./KinAskBlocks";
 import { kinDraftKey } from "../state/kinDraftKey";
 import { composerAttachmentUploadKey } from "../../../lib/composerAttachmentUploadQueue";
 
@@ -495,6 +495,23 @@ it("a card waiting for its answer shows its whole long detail; once answered it 
   );
   expect(screen.container.textContent).toContain("Show more");
   expect(screen.container.textContent).not.toContain("Invented term 30.");
+});
+
+it("a Reply in words box says when its words are too long to send", () => {
+  using screen = setup();
+  screen.render(
+    <KinAskWordsBox
+      label="Your answer"
+      value={"x".repeat(1_000_001)}
+      sending={false}
+      onChange={() => {}}
+      onCancel={() => {}}
+      onSend={() => {}}
+    />,
+  );
+  expect(screen.container.textContent).toContain(
+    "Too long to send: 1,000,001 of 1,000,000 characters.",
+  );
 });
 
 it("a protected ask draws its facts line above one primary button", async () => {

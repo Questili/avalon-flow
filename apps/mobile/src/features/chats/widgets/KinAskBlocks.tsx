@@ -568,6 +568,7 @@ export function KinAskWordsBox(props: {
 }) {
   const reveal = use(KinFeedReveal);
   const box = useRef<ComponentRef<typeof View>>(null);
+  const tooLong = kinAskWordsTooLong(props.value);
   return (
     <View ref={box} className="gap-2 rounded-xl bg-subtle px-3 py-2">
       <TextInput
@@ -584,6 +585,11 @@ export function KinAskWordsBox(props: {
         onChangeText={props.onChange}
         className="max-h-32 min-h-10 font-sans text-base text-foreground"
       />
+      {tooLong === null ? null : (
+        <Text accessibilityRole="alert" textRole="footnote" className="text-danger-foreground">
+          {tooLong}
+        </Text>
+      )}
       <View className="flex-row items-center justify-end gap-2">
         <Button
           label={KIN_ASK_WORDS_COPY.cancel}
@@ -597,7 +603,7 @@ export function KinAskWordsBox(props: {
           tone="primary"
           size="compact"
           loading={props.sending}
-          disabled={props.value.trim() === ""}
+          disabled={props.value.trim() === "" || tooLong !== null}
           onPress={props.onSend}
         />
       </View>

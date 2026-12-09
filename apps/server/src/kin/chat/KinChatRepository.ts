@@ -584,6 +584,8 @@ const WaitingAskRow = Schema.Struct({
   ),
   waitsForName: Schema.optional(Schema.NullOr(Schema.String)),
 });
+/** The most options a waiting ask carries that apps from before this release decode. */
+const OLD_APP_ASK_OPTIONS = 8;
 const EXCERPT_LINES = 3;
 const EXCERPT_CHARS = 300;
 /** A card's first lines of what it asks about, past the asker's and while-open lines. */
@@ -619,7 +621,9 @@ const withoutNoQuestion = ({
   return {
     ...item,
     ...(question == null ? {} : { question }),
-    ...(ask == null ? {} : { ask }),
+    // Apps from before options were unbounded read at most 8 here, and a list event that fails
+    // to decode costs them the whole chat list: past 8 the summary is left out, the card has them.
+    ...(ask == null || ask.options.length > OLD_APP_ASK_OPTIONS ? {} : { ask }),
     ...(ordinaryTurnAsk === null ? {} : { ordinaryTurnAsk }),
     ...(card == null ? {} : { card }),
     ...(excerpt === undefined ? {} : { excerpt }),
