@@ -1,7 +1,19 @@
-import type { EnvironmentId, UsageModelFilter, UsageSummaryInput } from "@t3tools/contracts";
+import {
+  AuthProvidersManageScope,
+  USAGE_CONTRACT_VERSION,
+  sessionGrantsScope,
+  type EnvironmentId,
+  type UsageAccessRequest,
+  type UsageBucket,
+  type UsageModelFilter,
+  type UsageProviderKind,
+  type UsageSummary,
+  type UsageSummaryInput,
+} from "@t3tools/contracts";
+import { mergeUsage, type EnvironmentUsage, type MergedUsage } from "@t3tools/shared/usageMerge";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
-import type { AtomRegistry } from "effect/reactivity";
+import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
@@ -10,8 +22,234 @@ import { EnvironmentRpcUnavailableError } from "../rpc/client.ts";
 import type { createEnvironmentPresentationAtoms } from "./presentation.ts";
 import { executeAtomQuery, runAtomCommand, squashAtomCommandFailure } from "./runtime.ts";
 import type { createServerEnvironmentAtoms } from "./server.ts";
+import type { createEnvironmentSessionAtoms } from "./session.ts";
+import { resolveUsageAccess, unansweredUsageAccessRequests } from "./usageAccess.ts";
 
 const isEnvironmentRpcUnavailable = Schema.is(EnvironmentRpcUnavailableError);
+
+export interface EnvironmentUsageStatus {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+  readonly pinned: boolean;
+  readonly isPending: boolean;
+  readonly isConnected: boolean;
+  readonly canReadDiagnostics: boolean;
+  /** Agents still waiting for a usage access answer that this session may save. */
+  readonly accessRequests: readonly UsageAccessRequest[];
+  readonly error: string | null;
+  readonly summary: UsageSummary | null;
+}
+
+export function createUsageAtoms({
+  presentations,
+  session,
+  server,
+  labelPrefix,
+}: {
+  readonly presentations: Pick<
+    ReturnType<typeof createEnvironmentPresentationAtoms>,
+    "presentationsAtom"
+  >;
+  readonly session: Pick<ReturnType<typeof createEnvironmentSessionAtoms>, "sessionStateAtom">;
+  readonly server: Pick<
+    ReturnType<typeof createServerEnvironmentAtoms>,
+    "usageSummary" | "usageModelFilterAtom" | "configValueAtom"
+  >;
+  readonly labelPrefix: string;
+}) {
+  const usageByWindowAtom = Atom.family((windowKey: string) =>
+    Atom.make((get): readonly EnvironmentUsageStatus[] => {
+      const input = JSON.parse(windowKey) as UsageSummaryInput;
+      const statuses: EnvironmentUsageStatus[] = [];
+      for (const [environmentId, presentation] of get(presentations.presentationsAtom)) {
+        const isConnected = presentation.connection.phase === "connected";
+        const pinned = presentation.entry.pinned === true;
+        const sessionResult = get(session.sessionStateAtom(environmentId));
+        const sessionState = AsyncResult.getOrElse(sessionResult, () => null);
+        const access = resolveUsageAccess(
+          {
+            connectionPhase: presentation.connection.phase,
+            session: sessionState,
+            hasSessionError: sessionResult._tag === "Failure",
+          },
+          // Keep raw English markers in the cache; each client resolves them in render so locale switches update immediately.
+          mFallback,
+        );
+        if (!access.canReadDiagnostics) {
+          statuses.push({
+            environmentId,
+            label: presentation.entry.target.label,
+            pinned,
+            isConnected,
+            ...access,
+            accessRequests: [],
+            summary: null,
+          });
+          continue;
+        }
+        const result = get(
+          server.usageSummary({
+            environmentId,
+            input: usageSummaryInput(input, get(server.usageModelFilterAtom(environmentId))),
+          }),
+        );
+        const summary = AsyncResult.getOrElse(result, () => null);
+        statuses.push({
+          environmentId,
+          label: presentation.entry.target.label,
+          pinned,
+          isPending: result.waiting,
+          isConnected,
+          canReadDiagnostics: true,
+          accessRequests:
+            (summary?.accessRequests?.length ?? 0) === 0
+              ? []
+              : unansweredUsageAccessRequests({
+                  canAnswer:
+                    sessionResult._tag !== "Failure" &&
+                    sessionState !== null &&
+                    sessionGrantsScope(sessionState, AuthProvidersManageScope),
+                  summary,
+                  config: get(server.configValueAtom(environmentId)),
+                }),
+          error: result._tag === "Failure" ? msg("This environment could not report usage.") : null,
+          summary,
+        });
+      }
+      return statuses;
+    }).pipe(Atom.withLabel(`${labelPrefix}:window:${windowKey}`)),
+  );
+
+  /** Every environment usage can come from, without asking any of them for usage. */
+  const usageEnvironmentsAtom = Atom.make((get): readonly EnvironmentUsageStatus[] =>
+    [...get(presentations.presentationsAtom)].map(([environmentId, presentation]) => ({
+      environmentId,
+      label: presentation.entry.target.label,
+      pinned: presentation.entry.pinned === true,
+      isPending: true,
+      isConnected: presentation.connection.phase === "connected",
+      canReadDiagnostics: false,
+      accessRequests: [],
+      error: null,
+      summary: null,
+    })),
+  ).pipe(Atom.withLabel(`${labelPrefix}:environments`));
+
+  return {
+    usageByWindowAtom,
+    usageEnvironmentsAtom,
+  };
+}
+
+export function usageWindowKey(input: UsageSummaryInput): string {
+  return JSON.stringify({
+    sinceDay: input.sinceDay,
+    untilDay: input.untilDay,
+    timeZone: input.timeZone,
+    resolution: input.resolution,
+    sinceTime: input.sinceTime,
+    untilTime: input.untilTime,
+  });
+}
+
+export function withoutHiddenUsageProviders(
+  environments: readonly EnvironmentUsageStatus[],
+  hiddenProviders: ReadonlySet<UsageProviderKind>,
+): readonly EnvironmentUsageStatus[] {
+  if (hiddenProviders.size === 0) return environments;
+  return environments.map((environment) =>
+    environment.summary === null
+      ? environment
+      : {
+          ...environment,
+          summary: {
+            ...environment.summary,
+            buckets: environment.summary.buckets.filter(
+              (bucket) => !hiddenProviders.has(bucket.provider),
+            ),
+            sources: environment.summary.sources.filter(
+              (source) => !hiddenProviders.has(source.fingerprint.provider),
+            ),
+          },
+        },
+  );
+}
+
+export function mergeAnsweredUsage(
+  environments: readonly EnvironmentUsageStatus[],
+  keepBucket?: (bucket: UsageBucket) => boolean,
+): MergedUsage {
+  const answered: EnvironmentUsage[] = environments.flatMap(({ environmentId, label, summary }) =>
+    summary === null
+      ? []
+      : [
+          {
+            environmentId,
+            label,
+            summary:
+              keepBucket === undefined
+                ? summary
+                : { ...summary, buckets: summary.buckets.filter(keepBucket) },
+          },
+        ],
+  );
+  return mergeUsage(answered, USAGE_CONTRACT_VERSION);
+}
+
+export function translateUsageStatusErrors(
+  environments: readonly EnvironmentUsageStatus[],
+  resolve: M = mFallback,
+): readonly EnvironmentUsageStatus[] {
+  if (environments.every((environment) => environment.error === null)) return environments;
+  return environments.map((environment) =>
+    environment.error === null
+      ? environment
+      : { ...environment, error: resolve(environment.error) },
+  );
+}
+
+export function deriveUsageViewState({
+  environments,
+  selectedEnvironmentIds,
+  hiddenProviders,
+}: {
+  readonly environments: readonly EnvironmentUsageStatus[];
+  readonly selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null;
+  readonly hiddenProviders?: ReadonlySet<UsageProviderKind>;
+}): {
+  readonly selectedEnvironments: readonly EnvironmentUsageStatus[];
+  readonly merged: MergedUsage;
+  readonly isPending: boolean;
+  readonly isPartial: boolean;
+  readonly refreshableEnvironmentIds: readonly EnvironmentId[];
+} {
+  const selectedEnvironments =
+    selectedEnvironmentIds === null
+      ? environments
+      : environments.filter((environment) => selectedEnvironmentIds.has(environment.environmentId));
+  const merged = mergeAnsweredUsage(
+    hiddenProviders === undefined || hiddenProviders.size === 0
+      ? selectedEnvironments
+      : withoutHiddenUsageProviders(selectedEnvironments, hiddenProviders),
+  );
+  const answeredCount = selectedEnvironments.filter(
+    (environment) => environment.summary !== null,
+  ).length;
+  const stillReporting = selectedEnvironments.filter(
+    (environment) => environment.summary === null && environment.error === null,
+  ).length;
+  const refreshableEnvironmentIds = selectedEnvironments
+    .filter((environment) => environment.canReadDiagnostics)
+    .map(({ environmentId }) => environmentId);
+
+  return {
+    selectedEnvironments,
+    merged,
+    isPending: answeredCount === 0 && stillReporting > 0,
+    isPartial: answeredCount > 0 && stillReporting > 0,
+    refreshableEnvironmentIds,
+  };
+}
 
 /** The Usage tab asks each environment with that environment's configured model filter. */
 export function usageSummaryInput(
