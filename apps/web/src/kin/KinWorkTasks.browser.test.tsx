@@ -239,7 +239,7 @@ function Tasks(props: {
         <KinWorkTaskList
           environmentId={EnvironmentId.make("env-1")}
           orgId={KinOrgId.make(props.org)}
-          live={{ seq: 1, summary } as never}
+          live={{ seq: 1, summary, lists: {}, unnamed: 0, unlisted: 0 } as never}
           stale={false}
           directory={
             {
