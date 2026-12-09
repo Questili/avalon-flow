@@ -321,6 +321,7 @@ export const replayColumns = new Map([
     "failing_since last_attempt_at last_day last_error last_success_at source",
   ],
   ["kin_reference_rates", "currency day fetched_at per_eur source"],
+  ["kin_register_change_heads", "org_id register_id seq"],
   [
     "kin_registers",
     "archived_at bank_register built_in created_at definition_json key_prefix name next_number org_id register_id rev",
