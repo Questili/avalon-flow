@@ -163,24 +163,58 @@ type VerifiedWorkspaceRoot =
       readonly close: () => Promise<void>;
     };
 
+export const boundRootClaimFields = {
+  rootDevice: Schema.optionalKey(Schema.String),
+  rootInode: Schema.optionalKey(Schema.String),
+  rootLink: Schema.optionalKey(Schema.String),
+};
+
+interface BoundRootPin {
+  readonly rootDevice?: string | undefined;
+  readonly rootInode?: string | undefined;
+  readonly rootLink?: string | undefined;
+}
+
+const workspaceServerParents = (config: ServerConfig.ServerConfig["Service"]) => [
+  NodePath.join(config.baseDir, "scratch"),
+  config.worktreesDir,
+  NodePath.join(config.stateDir, "kin"),
+];
+
+type WorkspaceRootOwner =
+  | {
+      readonly _tag: "agent";
+      readonly realParent: string;
+      readonly segments: ReadonlyArray<string>;
+    }
+  | { readonly _tag: "person" };
+
 /**
- * Opens `workspaceRoot` without following a symlink on `workspaceRoot` itself (or any segment
- * under a server-owned workspace parent) and keeps the verified directory handle open for callers.
+ * Decides whether `workspaceRoot` lies inside the server's agent-owned areas
+ * (`<baseDir>/scratch`, `config.worktreesDir`, `<stateDir>/kin`) or is a person-chosen root.
  */
-const openVerifiedWorkspaceRoot = async (
+const classifyWorkspaceRoot = async (
   workspaceRoot: string,
-  serverParents: ReadonlyArray<string>,
-): Promise<VerifiedWorkspaceRoot | null> => {
-  if (isNetworkPath(workspaceRoot)) return { _tag: "network" };
+  config: ServerConfig.ServerConfig["Service"],
+): Promise<WorkspaceRootOwner | null> => {
   const lexicalRoot = NodePath.resolve(workspaceRoot);
   const prefixedRoot = await resolveOsTopPrefix(lexicalRoot);
 
-  let bestParent: { readonly realParent: string; readonly segments: ReadonlyArray<string> } | null =
-    null;
-  for (const parent of serverParents) {
+  let bestAgent: Extract<WorkspaceRootOwner, { readonly _tag: "agent" }> | null = null;
+  for (const parent of workspaceServerParents(config)) {
     const lexicalParent = NodePath.resolve(parent);
     const realParent = await NodeFS.promises.realpath(lexicalParent).catch(() => null);
     if (realParent === null) continue;
+    if (
+      lexicalRoot === realParent ||
+      prefixedRoot === realParent ||
+      lexicalRoot === lexicalParent
+    ) {
+      if (bestAgent === null || realParent.length > bestAgent.realParent.length) {
+        bestAgent = { _tag: "agent", realParent, segments: [] };
+      }
+      continue;
+    }
     const relative =
       isStrictlyWithin(lexicalRoot, realParent) ??
       isStrictlyWithin(prefixedRoot, realParent) ??
@@ -190,10 +224,27 @@ const openVerifiedWorkspaceRoot = async (
     if (segments.length === 0 || segments.some((segment) => segment === "." || segment === "..")) {
       return null;
     }
-    if (bestParent === null || realParent.length > bestParent.realParent.length) {
-      bestParent = { realParent, segments };
+    if (bestAgent === null || realParent.length > bestAgent.realParent.length) {
+      bestAgent = { _tag: "agent", realParent, segments };
     }
   }
+  return bestAgent ?? { _tag: "person" };
+};
+
+/**
+ * Opens `workspaceRoot` and keeps the verified directory handle open for callers.
+ * Agent-owned roots never follow symlinks; person-chosen roots resolve once at mint time
+ * (`allowPersonRootLink: true`) and open with `O_NOFOLLOW` on their real path at serve time.
+ */
+const openVerifiedWorkspaceRoot = async (
+  workspaceRoot: string,
+  config: ServerConfig.ServerConfig["Service"],
+  options?: { readonly allowPersonRootLink?: boolean },
+): Promise<VerifiedWorkspaceRoot | null> => {
+  if (isNetworkPath(workspaceRoot)) return { _tag: "network" };
+  const lexicalRoot = NodePath.resolve(workspaceRoot);
+  const owner = await classifyWorkspaceRoot(workspaceRoot, config);
+  if (owner === null) return null;
 
   const openedDirs: Array<AnchoredDirectory> = [];
   const close = async () => {
@@ -202,15 +253,21 @@ const openVerifiedWorkspaceRoot = async (
     }
   };
   try {
-    if (bestParent !== null) {
-      const start = await openAnchoredDirectory(bestParent.realParent, { followFinal: true });
+    if (owner._tag === "agent") {
+      if (owner.segments.length === 0) {
+        const direct = await openAnchoredDirectory(lexicalRoot);
+        if ("_tag" in direct) return null;
+        openedDirs.push(direct);
+        return { _tag: "dir", rootDir: direct, openedDirs, close };
+      }
+      const start = await openAnchoredDirectory(owner.realParent, { followFinal: true });
       if ("_tag" in start) {
         await close();
         return null;
       }
       openedDirs.push(start);
       let current = start;
-      for (const segment of bestParent.segments) {
+      for (const segment of owner.segments) {
         const nextLogical = NodePath.join(current.path, segment);
         const nextTarget = current.anchoredByFd
           ? NodePath.join(current.base, segment)
@@ -227,7 +284,12 @@ const openVerifiedWorkspaceRoot = async (
       return { _tag: "dir", rootDir: current, openedDirs, close };
     }
 
-    const direct = await openAnchoredDirectory(lexicalRoot);
+    const targetRoot =
+      options?.allowPersonRootLink === true
+        ? await NodeFS.promises.realpath(lexicalRoot).catch(() => null)
+        : lexicalRoot;
+    if (targetRoot === null) return null;
+    const direct = await openAnchoredDirectory(targetRoot);
     if ("_tag" in direct) return null;
     openedDirs.push(direct);
     return { _tag: "dir", rootDir: direct, openedDirs, close };
@@ -237,11 +299,23 @@ const openVerifiedWorkspaceRoot = async (
   }
 };
 
-const workspaceServerParents = (config: ServerConfig.ServerConfig["Service"]) => [
-  NodePath.join(config.baseDir, "scratch"),
-  config.worktreesDir,
-  NodePath.join(config.stateDir, "kin"),
-];
+const checkBoundRootPin = async (
+  verified: Extract<VerifiedWorkspaceRoot, { readonly _tag: "dir" }>,
+  canonicalRoot: string,
+  pin?: BoundRootPin,
+): Promise<boolean> => {
+  if (pin?.rootDevice !== undefined && verified.rootDir.dev.toString() !== pin.rootDevice) {
+    return false;
+  }
+  if (pin?.rootInode !== undefined && verified.rootDir.ino.toString() !== pin.rootInode) {
+    return false;
+  }
+  if (pin?.rootLink !== undefined) {
+    const currentReal = await NodeFS.promises.realpath(pin.rootLink).catch(() => null);
+    if (currentReal !== canonicalRoot) return false;
+  }
+  return true;
+};
 
 const checkVerifiedRootMatchesPath = async (
   verified: Extract<VerifiedWorkspaceRoot, { readonly _tag: "dir" }>,
@@ -374,7 +448,13 @@ const openFileBoundToVerifiedRoot = async (
  * `O_DIRECTORY | O_NOFOLLOW` handle of `workspaceRoot`, closing swap-then-restore races.
  */
 export const bindWs = Effect.fn("KinContainedFile.bindWs")(function* (
-  input: { readonly workspaceRoot: string },
+  input: {
+    readonly workspaceRoot: string;
+    readonly fromClaim?: boolean | undefined;
+    readonly rootDevice?: string | undefined;
+    readonly rootInode?: string | undefined;
+    readonly rootLink?: string | undefined;
+  },
   resolved: { readonly relativePath: string },
   canonicalRoot: Option.Option<string>,
   canonicalFile: Option.Option<string>,
@@ -382,13 +462,13 @@ export const bindWs = Effect.fn("KinContainedFile.bindWs")(function* (
   if (Option.isNone(canonicalRoot) || Option.isNone(canonicalFile)) return false;
   const config = yield* ServerConfig.ServerConfig;
   return yield* Effect.promise(async () => {
-    const verified = await openVerifiedWorkspaceRoot(
-      input.workspaceRoot,
-      workspaceServerParents(config),
-    );
+    const verified = await openVerifiedWorkspaceRoot(input.workspaceRoot, config, {
+      allowPersonRootLink: input.fromClaim !== true,
+    });
     if (verified === null) return false;
     if (verified._tag === "network") return true;
     try {
+      if (!(await checkBoundRootPin(verified, canonicalRoot.value, input))) return false;
       const bound = await openFileBoundToVerifiedRoot(
         verified,
         canonicalRoot.value,
@@ -449,7 +529,9 @@ export const mayFollowOutsideWorkspaceLink = Effect.fn(
   if (workspaceRoot === undefined) return true;
   const config = yield* ServerConfig.ServerConfig;
   return yield* Effect.promise(async () => {
-    const verified = await openVerifiedWorkspaceRoot(workspaceRoot, workspaceServerParents(config));
+    const verified = await openVerifiedWorkspaceRoot(workspaceRoot, config, {
+      allowPersonRootLink: true,
+    });
     if (verified === null) return false;
     try {
       const lexicalRoot = NodePath.resolve(workspaceRoot);
@@ -518,47 +600,56 @@ export const assertWsLink = Effect.fn("KinContainedFile.assertWsLink")(function*
 
 /**
  * Verifies right before token signing that `claims.workspaceRoot` still matches the live
- * `O_DIRECTORY | O_NOFOLLOW` identity of `input.workspaceRoot`.
+ * verified directory identity of `input.workspaceRoot`, and pins its `(dev, ino)` (and link
+ * path when a person-chosen root is a symlink) into the signed claims.
  */
-export const assertSignedRoot = Effect.fn("KinContainedFile.assertSignedRoot")(function* (
+export const assertSignedRoot = Effect.fn("KinContainedFile.assertSignedRoot")(function* <
+  T extends { readonly kind: string },
+>(
   input: { readonly workspaceRoot?: string | undefined; readonly resource: AssetResource },
-  claims:
-    | {
-        readonly kind: "workspace-file" | "workspace-file-exact" | "project-favicon";
-        readonly workspaceRoot: string;
-      }
-    | { readonly kind: string },
+  claims: T,
 ) {
   if (
     claims.kind !== "workspace-file" &&
     claims.kind !== "workspace-file-exact" &&
     claims.kind !== "project-favicon"
   ) {
-    return;
+    return claims;
   }
-  const claimedRoot = (claims as { readonly workspaceRoot: string }).workspaceRoot;
+  const claimedRoot = (claims as unknown as { readonly workspaceRoot: string }).workspaceRoot;
   const originalRoot =
     input.workspaceRoot ??
     (input.resource._tag === "draft-workspace-file" || input.resource._tag === "project-favicon"
       ? input.resource.cwd
       : undefined);
-  if (originalRoot === undefined) return;
+  if (originalRoot === undefined) return claims;
   const config = yield* ServerConfig.ServerConfig;
-  const ok = yield* Effect.promise(async () => {
-    const verified = await openVerifiedWorkspaceRoot(originalRoot, workspaceServerParents(config));
-    if (verified === null) return false;
-    if (verified._tag === "network") return true;
+  const pin = yield* Effect.promise(async (): Promise<BoundRootPin | "network" | null> => {
+    const verified = await openVerifiedWorkspaceRoot(originalRoot, config, {
+      allowPersonRootLink: true,
+    });
+    if (verified === null) return null;
+    if (verified._tag === "network") return "network";
     try {
-      return await checkVerifiedRootMatchesPath(verified, claimedRoot);
+      if (!(await checkVerifiedRootMatchesPath(verified, claimedRoot))) return null;
+      const lexicalOriginal = NodePath.resolve(originalRoot);
+      const prefixedOriginal = await resolveOsTopPrefix(lexicalOriginal);
+      return {
+        rootDevice: verified.rootDir.dev.toString(),
+        rootInode: verified.rootDir.ino.toString(),
+        ...(prefixedOriginal !== claimedRoot ? { rootLink: lexicalOriginal } : {}),
+      };
     } finally {
       await verified.close();
     }
   });
-  if (!ok) {
+  if (pin === null) {
     return claims.kind === "project-favicon"
       ? yield* new AssetProjectFaviconNotFoundError({ resource: input.resource })
       : yield* new AssetWorkspaceAssetNotFoundError({ resource: input.resource });
   }
+  if (pin === "network") return claims;
+  return { ...claims, ...pin } as T;
 });
 
 const FILE_PREVIEW_BOUNDED_BYTES = 2 * 1024 * 1024;
@@ -588,6 +679,7 @@ const BoundAssetClaimsSchema = Schema.Struct({
   workspaceRoot: Schema.optionalKey(Schema.String),
   relativePath: Schema.optionalKey(Schema.NullOr(Schema.String)),
   baseRelativePath: Schema.optionalKey(Schema.String),
+  ...boundRootClaimFields,
 });
 const decodeBoundAssetClaims = Schema.decodeUnknownOption(
   Schema.fromJsonString(BoundAssetClaimsSchema),
@@ -758,20 +850,27 @@ export const serveBoundAsset = <R, E>(suffix: string, respond: BoundAssetRespond
     const config = yield* ServerConfig.ServerConfig;
     const opened = yield* Effect.acquireRelease(
       Effect.promise(async () => {
-        const verified = await openVerifiedWorkspaceRoot(
-          workspaceRoot,
-          workspaceServerParents(config),
-        );
+        const verified = await openVerifiedWorkspaceRoot(workspaceRoot, config, {
+          allowPersonRootLink: false,
+        });
         if (verified === null) return { _tag: "refused" as const };
         if (verified._tag === "network") return { _tag: "network" as const };
         try {
+          if (!(await checkBoundRootPin(verified, workspaceRoot, claims))) {
+            return { _tag: "refused" as const };
+          }
           const file = await openFileBoundToVerifiedRoot(
             verified,
             workspaceRoot,
             relativePath,
             asset.path,
           );
-          return file === null ? { _tag: "refused" as const } : { _tag: "file" as const, file };
+          if (file === null) return { _tag: "refused" as const };
+          if (!(await checkBoundRootPin(verified, workspaceRoot, claims))) {
+            await file.handle.close().catch(() => {});
+            return { _tag: "refused" as const };
+          }
+          return { _tag: "file" as const, file };
         } finally {
           await verified.close();
         }
@@ -781,6 +880,7 @@ export const serveBoundAsset = <R, E>(suffix: string, respond: BoundAssetRespond
           ? Effect.promise(() => result.file.handle.close().catch(() => {}))
           : Effect.void,
     );
+    // Open-by-path fallback is deliberate here: the workspace root is a network share the person chose.
     if (opened._tag === "network") return yield* callRespond(asset);
     if (opened._tag === "refused") {
       return HttpServerResponse.text("Not Found", { status: 404 });
