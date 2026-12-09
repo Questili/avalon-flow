@@ -7,6 +7,8 @@ import * as NodeStream from "@effect/platform-node/NodeStream";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
+import { openCanonicalFile } from "../kin/openBeneath.ts";
+
 class MediaFileOpenError extends Schema.TaggedError<MediaFileOpenError>()("MediaFileOpenError", {
   path: Schema.String,
   cause: Schema.Defect(),
@@ -55,6 +57,8 @@ export const openMediaFile = Effect.fn("openMediaFile")(function* (
   return yield* Effect.acquireRelease(
     Effect.tryPromise({
       try: async () => {
+        const bound = await openCanonicalFile(filePath, identity);
+        if (bound !== undefined) return bound;
         const before = await NodeFSP.lstat(filePath, { bigint: true });
         if (!before.isFile() || before.ino === 0n) return null;
         if (
