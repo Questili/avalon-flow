@@ -1141,8 +1141,9 @@ describe("KinConnections", () => {
           // Before any outside text, an open-world tool marked Read runs as the owner set it.
           assert.include((yield* call(posthog, "search_web")).quoted ?? "", "found");
           assert.isTrue(yield* outsideRead(turn));
-          assert.isFalse(yield* outsideToolAllowed(turn, "delegate_task", {}));
-          assert.isFalse(yield* outsideToolAllowed(turn, "t3_thread_send", {}));
+          assert.isTrue(yield* outsideToolAllowed(turn, "delegate_task", {}));
+          assert.isTrue(yield* outsideToolAllowed(turn, "t3_thread_send", {}));
+          assert.isFalse(yield* outsideToolAllowed(turn, "t3_project_clone", {}));
           assert.isFalse(yield* outsideToolAllowed(turn, "payment_record", {}));
           assert.isFalse(yield* outsideToolAllowed(turn, "not_a_listed_tool", {}));
           assert.isTrue(yield* outsideToolAllowed(turn, "kin_chat_post", {}));
@@ -1575,7 +1576,9 @@ describe("KinConnections", () => {
         const listed = yield* connections.tools(scope, { connection: "posthog" });
         assert.include(listed.quoted ?? "", "Start a task");
         assert.isTrue(yield* outsideRead(turn));
-        assert.isFalse(yield* outsideToolAllowed(turn, "delegate_task", {}));
+        assert.isTrue(yield* outsideToolAllowed(turn, "delegate_task", {}));
+        assert.isFalse(yield* outsideToolAllowed(turn, "t3_project_clone", {}));
+        assert.isFalse(yield* outsideToolAllowed(turn, "payment_record", {}));
         // The gate leaves connection calls to the service, which knows no tool x.
         assert.strictEqual((yield* call("posthog", "x").pipe(Effect.flip)).reason, "not_found");
       }),
