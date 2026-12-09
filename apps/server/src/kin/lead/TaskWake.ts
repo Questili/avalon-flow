@@ -12,6 +12,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schedule from "effect/Schedule";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
@@ -145,6 +146,23 @@ export const make = Effect.gen(function* () {
       );
   });
 
+  /**
+   * One notice, tried again twice: it is keyed on T3's message, so a repeat queues nothing more.
+   * One that still fails is logged and left, so it never holds back the notices after it.
+   */
+  const deliver = (message: OrchestrationV2ConversationMessage) =>
+    enqueue(message).pipe(
+      Effect.sandbox,
+      Effect.retry({ schedule: Schedule.exponential("1 second"), times: 2 }),
+      Effect.catch((cause) =>
+        Effect.logWarning("Kin couldn't queue a finished-task notice", {
+          threadId: message.threadId,
+          messageId: message.id,
+          cause,
+        }),
+      ),
+    );
+
   // A notice T3 sent while this server was down, or re-sent when it started, still waits.
   const scan = Effect.gen(function* () {
     const live = yield* sql<{ threadId: string }>`
@@ -167,11 +185,11 @@ export const make = Effect.gen(function* () {
           message.delegatedCompletion !== undefined &&
           noticeState(records, message.id)._tag === "live"
         )
-          yield* enqueue(message);
+          yield* deliver(message);
     }
   });
 
-  return { enqueue, scan };
+  return { enqueue, deliver, scan };
 });
 
 export const layer = Layer.effectDiscard(
@@ -182,16 +200,17 @@ export const layer = Layer.effectDiscard(
     const watch = threads.streamDomainEvents.pipe(
       Stream.runForEach((event) =>
         event.type === "message.updated" && event.payload.delegatedCompletion !== undefined
-          ? wake.enqueue(event.payload)
+          ? wake.deliver(event.payload)
           : Effect.void,
       ),
     );
-    // A notice that couldn't be queued would leave its lead waiting on the task: following again
-    // rescans, and the rescan queues it (keyed on T3's message, so never twice).
+    // Each notice handles its own failure; only the feed (or the scan's thread list) failing
+    // follows again, and rescans what it may have missed meanwhile.
     yield* Effect.all([watch, wake.scan], { concurrency: "unbounded", discard: true }).pipe(
-      // Any failure, a defect too, follows again rather than leaving the lead waiting.
       Effect.sandbox,
-      Effect.tapError((cause) => Effect.logWarning("Kin task notice not queued", { cause })),
+      Effect.tapError((cause) =>
+        Effect.logWarning("Kin task notices stopped following", { cause }),
+      ),
       reconnect("task notice"),
       forkParked,
     );
