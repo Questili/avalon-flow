@@ -2,6 +2,7 @@ import {
   KinAgentId,
   KinChatError,
   KinChatId,
+  KIN_MESSAGE_BODY_MAX_LENGTH,
   KinEvent,
   KinEventId,
   KinMemberId,
@@ -129,15 +130,14 @@ export const TakePrivateResult = Schema.Struct({
   continued: Schema.Literal(true),
 });
 
-/** Room for a message with the pointers it was asked for; the description still asks for brief. */
-const RELAY_MAX = 2_000;
 export const RelayInput = Schema.Struct({
   to: TrimmedNonEmptyString.check(Schema.isMaxLength(200)).annotate({
     description: "The person, by name as people_read gives it.",
   }),
-  text: TrimmedNonEmptyString.check(Schema.isMaxLength(RELAY_MAX)).annotate({
+  // Transport safety only: it goes out as one chat message, which can't be longer.
+  text: TrimmedNonEmptyString.check(Schema.isMaxLength(KIN_MESSAGE_BODY_MAX_LENGTH)).annotate({
     description:
-      "The message, written for them, in at most 2,000 characters: a request in the asker's words with the task key, or the answer back.",
+      "The message, written for them: a request in the asker's words with the task key, or the answer back.",
   }),
   sourceEventId: TurnEvent,
   urgent: Schema.optional(

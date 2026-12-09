@@ -28,8 +28,7 @@ const exceptions: Readonly<Record<string, string>> = {
     "MAX_RECIPIENTS MAX_INVITEES MAX_BODY MAX_ATTACHMENTS MAX_ATTACHMENT_BYTES MAX_CARD_ARGS",
   "connections/ghTool.ts": "MAX_DOWNLOAD_BYTES",
   "connections/limits.ts": "CONNECTION_LIMITS",
-  "dreaming/edits.ts":
-    "EDIT_SIDE_MAX COMPARED_MAX EDITS_PER_NIGHT CHANGED_PER_EDIT CHANGED_PART_MAX",
+  "dreaming/edits.ts": "EDIT_SIDE_MAX COMPARED_MAX CHANGED_PER_EDIT CHANGED_PART_MAX",
   "dreaming/retryWindow.ts": "DREAM_DRAIN_LIMIT",
   // The server's own bookkeeping of fenced launches it answers for, not agent work.
   "fence/AgentFence.ts": "MAX_TRACKED_LAUNCHES",
@@ -60,14 +59,12 @@ const exceptions: Readonly<Record<string, string>> = {
   "github/repoRead.ts": "META_LIMIT CONTENTS_LIMIT",
   "handler/stale.ts": "GIVE_UP_MS",
   "host/troubleCauses.ts": "MAX_DETAIL",
-  "lead/Handoff.ts": "RELAY_MAX",
   "lead/KinEventQueue.ts": "RUN_ATTEMPTS",
   "lead/LeadDelivery.ts": "CARD_TAP_DEADLINE_MS DELIVERY_DEADLINE_MS EXCERPT_MAX",
   "lead/LeadPrompt.ts":
     "SESSION_CHANGES_CAP RECENT_BODY_LIMIT BUDGET_LOW_PERCENT FEEDBACK_LIMIT INDEX_MAX_LINES ATTACHED_NAME_LIMIT",
   "lead/OutsideContent.ts": "READS_MAX PART_MAX PAGE_CONTINUES_PER_TURN",
   "lead/RoutineContent.ts": "GITHUB_BUDGET OUTCOMES_CAP",
-  "lead/agentPage.ts": "CHARACTER_MAX PLAYBOOKS_MAX PLAYBOOKS_READ_MAX",
   "lead/characters.ts": "LINE_CAP",
   "lead/dayRecord.ts": "LIST_CAP",
   "lead/declinedSection.ts": "DECLINED_CAP",

@@ -11,8 +11,6 @@ import { ownerLevelSql } from "../people/KinAccess.ts";
 import { cutAt } from "../work/draftOpening.ts";
 import { sensitiveNow } from "../work/recordRows.ts";
 
-/** The most edits one night reads, newest first; the material says how many it left out. */
-const EDITS_PER_NIGHT = 20;
 /** Each side of an edit is given whole up to this; a longer one is cut and says so. */
 const EDIT_SIDE_MAX = 6_000;
 
@@ -252,11 +250,8 @@ export const draftEdits = Effect.fn("DreamMaterial.draftEdits")(function* (
     });
   }
   const newest = edits.toSorted((a, b) => b.at - a.at || (a.ref < b.ref ? -1 : 1));
-  return {
-    edits: newest.slice(0, EDITS_PER_NIGHT).map((edit) => ({
-      ...edit,
-      at: DateTime.formatIso(DateTime.makeUnsafe(edit.at)),
-    })),
-    leftOut: Math.max(0, newest.length - EDITS_PER_NIGHT),
-  };
+  return newest.map((edit) => ({
+    ...edit,
+    at: DateTime.formatIso(DateTime.makeUnsafe(edit.at)),
+  }));
 });

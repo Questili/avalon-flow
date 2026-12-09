@@ -52,7 +52,7 @@ import { classify, storedLabels, suggest } from "../memory/sensitivity.ts";
 import { checkDream, DreamJson } from "./checkDream.ts";
 import { keepLabels } from "./labels.ts";
 import * as DreamSession from "./DreamSession.ts";
-import { collectMaterial, type DreamMaterial } from "./material.ts";
+import { collectMaterial, type DreamMaterial, materialFile } from "./material.ts";
 import {
   DREAM_DRAIN_LIMIT,
   dreamFireWindow,
@@ -104,7 +104,6 @@ const scratch = ".kin-dream";
 const decodeModel = Schema.decodeUnknownEffect(Schema.fromJsonString(ModelSelection));
 const decodeDream = Schema.decodeUnknownEffect(Schema.fromJsonString(DreamJson));
 const encodeDream = Schema.encodeEffect(Schema.fromJsonString(DreamJson));
-const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 const FAILED_NIGHTS_NOTICE = 3;
 const DREAM_RETRY_AFTER_MS = 2 * 60 * 60 * 1000;
@@ -121,10 +120,10 @@ const leftOutLine = (leftOut: ReadonlyArray<string>) =>
   leftOut.length === 0 ? null : capText(leftOut.join("\n"), 4000);
 const zoned = (ms: number, timeZone: string) => DateTime.makeZonedUnsafe(ms, { timeZone });
 
-const extractPrompt = (input: { orgId: string; head: string; full: boolean }) =>
+const extractPrompt = (input: { orgId: string; head: string; full: boolean; guide: string }) =>
   `You are Avalon Flow's nightly dream for organization ${input.orgId}. Your working directory is a scratch copy of the memory repository at main ${input.head}. Older material and items that say "Kin" mean Avalon Flow, which was called Kin until December 2026; leave their wording as it is.
 
-Read ${scratch}/material.json. It lists every original since the last good dream${input.full ? ", plus every current item" : ""}. Cite entries by their "ref".
+Read ${scratch}/material.json. It lists every original since the last good dream${input.full ? ", plus every current item" : ""}. ${input.guide} Cite entries by their "ref".
 
 1. Extract durable facts, meaning only what will still matter weeks from now and could not be cheaply found again: lasting facts about the company, clients, people and projects, how the owner wants things done, decisions with their reasons, and promises with their dates. Never make an item of a to-do, a follow-up minutes or hours away, where work stands or what someone is waiting for, anything readable again from a repo, PR or check, or small talk; one item holds one thing. Put them into item files under objectives/, commitments/, deferrals/, decisions/, people/, claims/ or relationships/, and fold journal/ entries. Merge duplicate items with trust agent or external and mark the replaced ones with invalid_at and superseded_by.
 1b. Keep one relationship item per client with trust agent (kind relationship, links ["client:C-3"] with its key), from that client's touches, chats and work: who they are and who decides, how they like to work, what was promised and what annoyed them (with dates), the dynamic with us and why, and what they might want next. Never put to-dos, status, meeting dates, amounts owed or last contact in it. Revise yours as they change; what a person said about them stays in its own item, as rule 4 says. Commercial terms and what they are charged go in a second relationship item with sensitive true.
@@ -362,10 +361,9 @@ const make = Effect.gen(function* () {
       args: ["init", "--quiet", "--", root],
       env: { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_TEMPLATE_DIR: "" },
     });
-    yield* fs.writeFileString(
-      path.join(root, scratch, "material.json"),
-      yield* encodeJson(material),
-    );
+    const file = materialFile(material);
+    yield* fs.writeFileString(path.join(root, scratch, "material.json"), file.text);
+    return file.guide;
   });
 
   const readCheckout = Effect.fn("DreamRunner.readCheckout")(function* (root: string) {
@@ -528,7 +526,7 @@ const make = Effect.gen(function* () {
     }
     return yield* Effect.gen(function* () {
       const root = yield* acquireCheckout(orgId, dreamId);
-      yield* prepareCheckout(root, files, material);
+      const guide = yield* prepareCheckout(root, files, material);
       const turn = Effect.fn("DreamRunner.turn")(function* (
         name: "extract" | "resolve",
         model: ModelSelection,
@@ -553,7 +551,7 @@ const make = Effect.gen(function* () {
       const extracted = yield* turn(
         "extract",
         claimed.model,
-        extractPrompt({ orgId, head: base.head, full }),
+        extractPrompt({ orgId, head: base.head, full, guide }),
       );
       if (extracted === "paused") return failed([pausedFailure]);
       if (extracted !== "completed") return failed([`The dream session ${extracted}`]);
