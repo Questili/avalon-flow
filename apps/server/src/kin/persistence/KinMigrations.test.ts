@@ -5941,7 +5941,8 @@ it.effect(
       ]);
 
       // Running K279 a second time changes nothing.
-      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id = 279`;
+      // What came after it runs again too: a migration below an applied one never runs alone.
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 279`;
       assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(279));
       assert.deepStrictEqual(
         yield* sql`SELECT chat_id, shared_from_seq FROM kin_chats ORDER BY chat_id`,
