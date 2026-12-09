@@ -539,7 +539,7 @@ export const rearmDeferralRun = Effect.fn("KinTriggerService.rearmDeferralRun")(
       snapshot_json = CASE WHEN json_valid(snapshot_json)
         THEN json_set(json_remove(snapshot_json, '$.stoppedBy', '$.stoppedAt', '$.removedAt'),
           '$.restartedBy', ${restartedBy})
-        ELSE snapshot_json END,
+        ELSE json_object('restartedBy', ${restartedBy}) END,
       updated_at = ${now}
     WHERE org_id = ${orgId} AND item_id = ${itemId} AND state = 'undone'
     RETURNING due_at AS "dueAt"`;

@@ -228,6 +228,33 @@ export const promiserLead = Effect.fn("Deferrals.promiserLead")(function* (
   );
 });
 
+export const RESTARTER_LEFT = "Whoever started it again has left the company.";
+
+/**
+ * A follow-up started again by someone removed from the company since: it no longer runs for
+ * them. Its run goes back to stopped, where anyone who can see it may start it again.
+ */
+export const stopIfRestarterLeft = Effect.fn("Deferrals.stopIfRestarterLeft")(function* (
+  sql: SqlClient.SqlClient,
+  input: {
+    readonly orgId: KinOrgId;
+    readonly itemId: KinMemoryItemId;
+    readonly dueAt: number;
+    readonly from: string;
+    readonly restartedBy: KinPersonId | undefined;
+    readonly now: number;
+  },
+) {
+  if (input.restartedBy === undefined) return false;
+  const [person] = yield* sql<{ active: number }>`SELECT removed_at IS NULL AS active
+    FROM kin_people WHERE org_id = ${input.orgId} AND person_id = ${input.restartedBy}`;
+  if (person?.active === 1) return false;
+  yield* sql`UPDATE kin_deferral_runs SET state = 'undone', updated_at = ${input.now}
+    WHERE org_id = ${input.orgId} AND item_id = ${input.itemId} AND due_at = ${input.dueAt}
+      AND state = ${input.from}`;
+  return true;
+});
+
 /** A restarted follow-up answers where it was asked, with its restarter's reach, not its setter's. */
 const restartedOrigin = (
   origin: KinLevels.KinOrigin | undefined,
@@ -465,6 +492,17 @@ export const makeDeferralStarter = Effect.gen(function* () {
         AS "restartedBy"
       FROM kin_deferral_runs WHERE org_id = ${orgId} AND item_id = ${itemId} AND due_at = ${dueAt}`;
     const restartedBy = run?.restartedBy ?? undefined;
+    if (
+      yield* stopIfRestarterLeft(sql, {
+        orgId,
+        itemId,
+        dueAt,
+        from: input.from,
+        restartedBy,
+        now,
+      })
+    )
+      return false;
     const origin = restartedOrigin(
       yield* firingOrigin(sql, orgId, input.item, lead),
       lead,

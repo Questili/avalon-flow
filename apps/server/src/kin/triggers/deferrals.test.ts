@@ -3099,7 +3099,19 @@ it.effect.each(["start", "chase"] as const)(
       // The owner set it and cancels it; a teammate who sees it starts it again.
       assert.equal(outcome(yield* tap("undo")), "ok");
       assert.equal((yield* runOf("def-1"))?.state, "undone");
-      assert.equal(outcome(yield* tap("start_again", "arjun")), "ok");
+      const closedRevision = (yield* cardOf("def-1")).revision;
+      const startAgain = {
+        widgetId: widgetFor("def-1"),
+        revision: closedRevision,
+        actionId: "start_again",
+        value: "def-1",
+        clientActionId: "start-again-arjun-once",
+      };
+      const arjunTaps = { _tag: "person", orgId, personId: KinPersonId.make("arjun") } as const;
+      const chat = yield* Chat.KinChatService;
+      const first = yield* chat.act(arjunTaps, startAgain);
+      // A retry of the same tap gets the same answer and starts nothing more.
+      assert.deepStrictEqual(yield* chat.act(arjunTaps, startAgain), first);
       const [restart] = yield* sql<{ by: string | null }>`SELECT
           json_extract(snapshot_json, '$.restartedBy') AS by
         FROM kin_deferral_runs WHERE org_id = ${orgId} AND item_id = 'def-1'`;
@@ -3114,6 +3126,65 @@ it.effect.each(["start", "chase"] as const)(
       assert.equal((yield* runOf("def-1"))?.state, onDue === "start" ? "asked" : "chased");
       if (onDue === "start")
         assert.isTrue((yield* cardOf("def-1")).actions?.some((action) => action === "start_now"));
+    }).pipe(Effect.provide(layerFor([followUp])));
+  },
+);
+
+/** The owner's follow-up, cancelled, then started again by `personId` through the list's path. */
+const restartedBy = Effect.fn("test.restartedBy")(function* (itemId: string, personId: string) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at)
+    VALUES (${personId}, ${orgId}, ${personId}, ${personId}, 'member', 0)
+    ON CONFLICT DO NOTHING`;
+  const id = KinMemoryItemId.make(itemId);
+  assert.isTrue(
+    yield* sql.withTransaction(
+      TriggerService.cancelDeferralRun({ orgId, itemId: id, now: startsAt }),
+    ),
+  );
+  assert.isTrue(
+    yield* TriggerService.rearmDeferralRun({
+      orgId,
+      itemId: id,
+      now: startsAt,
+      restartedBy: KinPersonId.make(personId),
+    }),
+  );
+});
+
+it.effect("a teammate's restart of the owner's reminder reminds with the teammate's reach", () => {
+  const reminder = makeDeferral("def-1", { on_due: "remind" });
+  return Effect.gen(function* () {
+    yield* setup();
+    const sql = yield* SqlClient.SqlClient;
+    yield* (yield* TriggerService.KinTriggerService).syncItem(reminder);
+    yield* restartedBy("def-1", "arjun");
+    yield* tick(dueAt);
+    const handed = yield* sql<{ personId: string | null }>`SELECT
+        json_extract(json, '$.origin.personId') AS "personId"
+      FROM kin_events WHERE org_id = ${orgId} AND tag = 'deferral.due'
+        AND json_extract(json, '$.subject.itemId') = 'def-1'`;
+    assert.deepStrictEqual(handed, [{ personId: "arjun" }]);
+  }).pipe(Effect.provide(layerFor([reminder])));
+});
+
+it.effect.each(["start", "remind", "chase"] as const)(
+  "a %s follow-up started again by someone since removed from the company doesn't fire",
+  (onDue) => {
+    const followUp = makeDeferral("def-1", { on_due: onDue });
+    return Effect.gen(function* () {
+      yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      yield* (yield* TriggerService.KinTriggerService).syncItem(followUp);
+      yield* restartedBy("def-1", "arjun");
+      yield* sql`UPDATE kin_people SET removed_at = 1 WHERE org_id = ${orgId} AND person_id = 'arjun'`;
+      yield* tick(dueAt);
+      assert.deepStrictEqual(
+        yield* sql`SELECT 1 FROM kin_events WHERE org_id = ${orgId} AND tag = 'deferral.due'`,
+        [],
+      );
+      // Back to stopped, where anyone who sees it may start it again.
+      assert.equal((yield* runOf("def-1"))?.state, "undone");
     }).pipe(Effect.provide(layerFor([followUp])));
   },
 );
