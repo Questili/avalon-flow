@@ -1520,7 +1520,7 @@ it.effect.each([
         /Couldn't check the post at Zernio, so nothing changed/,
       );
       beforeFetch.run = undefined;
-      assert.deepStrictEqual(yield* row, [before]);
+      assert.deepStrictEqual(yield* row, [before!]);
       assert.isFalse(
         fake
           .load()
