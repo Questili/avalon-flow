@@ -110,7 +110,6 @@ const exceptions: Readonly<Record<string, string>> = {
   "pulse/senses/capped.ts": "SENSE_CAP",
   "pulse/told.ts": "MAX_FAILED_ATTEMPTS",
   "pulse/weekly.ts": "CAP",
-  "push/KinPushDevices.ts": "KIN_PUSH_DEVICES_PER_PERSON",
   "push/KinPushSender.ts": "KIN_APNS_PAYLOAD_MAX KIN_FCM_DATA_MAX WITHDRAW_PAYLOAD_MAX",
   "push/turnAsks.ts": "MAX_TURNS",
   "questions/KinAsks.ts": "CLOSE_TEXT_MAX HOST_LIFE_MAX_MS",
