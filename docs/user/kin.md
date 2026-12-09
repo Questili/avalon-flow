@@ -258,8 +258,9 @@ never counts as unread; a small dot means something new.
 - Agents act inside the company, then tell you what they changed. Say "undo it" and they reverse
   those changes. Anything that leaves the company, such as an email, still waits for your Confirm.
 - A discussion runs until its agents end it, however many agents it asks or messages it takes. To
-  end one yourself, press Stop in the Team room: it is parked where it stands, and the outcome line
-  says you stopped it.
+  end one yourself, press Stop in the Team room: every open discussion there is parked where it
+  stands, and the outcome line says you stopped it. While one is open, a message naming two agents
+  doesn't start another; the room tells you so, and you can ask again once it ends.
 
 ## Tasks
 

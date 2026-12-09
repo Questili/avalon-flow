@@ -41,7 +41,7 @@ import { KinIdentity } from "../chat/KinIdentity.ts";
 import { SHARED_REFUSAL, aborted } from "../lead/Audience.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
 import { finishPersonJoin, onPersonJoined } from "../lead/ChatSharing.ts";
-import { KinStop } from "../lead/KinStop.ts";
+import { KinStop, type KinStopChatEnd } from "../lead/KinStop.ts";
 import { outsideStamp, stampEvent, storedStamp } from "../lead/OutsideContent.ts";
 import { privateTo } from "../connections/privateTurn.ts";
 import { teamAgent } from "../lead/LeadAccess.ts";
@@ -940,7 +940,7 @@ const make = Effect.gen(function* () {
    * A person's Team-room message naming two or more of the room's agents opens their discussion,
    * as the first-named agent's team_open would, with no turn spent opening it. True when this
    * message has its discussion, so no agent answers it as a plain reply. While another
-   * discussion is open, it stays an ordinary message.
+   * discussion is open, it stays an ordinary message, and the room says so.
    */
   const personAsked = Effect.fn("KinTeam.personAsked")(function* (message: KinMessage) {
     const { orgId } = message;
@@ -981,9 +981,19 @@ const make = Effect.gen(function* () {
         // Answered as an ordinary message once (another discussion was open): that stands.
         const [plain] = yield* sql`SELECT 1 FROM kin_events WHERE org_id = ${orgId}
           AND dedupe_key LIKE ${`chat-message:${message.messageId}:%`} LIMIT 1`;
-        const [busy] = yield* sql`SELECT 1 FROM kin_discussions
-          WHERE org_id = ${orgId} AND final = 0 LIMIT 1`;
-        if (plain !== undefined || busy !== undefined) return false;
+        if (plain !== undefined) return false;
+        const [busy] = yield* sql<{ topic: string }>`SELECT topic FROM kin_discussions
+          WHERE org_id = ${orgId} AND final = 0 ORDER BY created_at LIMIT 1`;
+        if (busy !== undefined) {
+          yield* chat.notice({
+            orgId,
+            chatId: message.chatId,
+            audience: "owner",
+            messageId: KinMessageId.make(`kin-team-busy:${message.messageId}`),
+            body: `This didn't start a discussion: "${oneLine(busy.topic)}" is still open here, so it goes to the agents as an ordinary message. Stop here ends the open discussion; then ask again.`,
+          });
+          return false;
+        }
         const chair = (yield* chairOf(orgId, all)) ?? first;
         const decider = named.find((agent) => agent.agentId === chair.agentId) ?? first;
         const d = Turns.askedByPerson({
@@ -1126,20 +1136,46 @@ const make = Effect.gen(function* () {
     );
   }, guarded("KinTeam.say"));
 
-  /** A person's Stop in the Team room ends a discussion where it stands, saying who stopped it. */
+  /**
+   * A person's Stop in the Team room ends a discussion where it stands, saying who stopped it.
+   * Its queued turn is dropped with it; returns that turn's agent.
+   */
   const stopped = Effect.fn("KinTeam.stopped")(function* (
     orgId: KinOrgId,
     discussionId: string,
-    personId: string,
+    personId: string | null,
   ) {
     const row = yield* read(orgId, discussionId);
-    if (row === undefined || row.d.final) return;
+    if (row === undefined || row.d.final) return [];
     const [person] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
       WHERE org_id = ${orgId} AND person_id = ${personId}`;
+    const dropped =
+      row.turn === null || row.turn.eventId === null
+        ? []
+        : yield* sql<{ agentId: KinAgentId }>`UPDATE kin_events
+            SET state = 'expired', json = json_set(json, '$._stoppedBy', ${personId})
+            WHERE org_id = ${orgId} AND event_id = ${row.turn.eventId} AND state = 'queued'
+            RETURNING agent_id AS "agentId"`;
     yield* settle(orgId, row, Turns.afterStop(row.d), {
       outcome: `${person?.name ?? "A person"} stopped it.`,
     });
+    return dropped.map((one) => one.agentId);
   });
+
+  /** Stop in the Team room (or on one message there) ends its open discussions at once. */
+  const roomStopped: KinStopChatEnd = Effect.fn("KinTeam.roomStopped")(function* (input) {
+    const open = yield* sql<{ discussionId: string }>`SELECT discussion_id AS "discussionId"
+        FROM kin_discussions WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}
+          AND final = 0 AND (${input.messageId} IS NULL OR discussion_id = (
+            SELECT discussion_id FROM kin_messages
+            WHERE org_id = ${input.orgId} AND message_id = ${input.messageId}))
+        ORDER BY created_at`;
+    const dropped: Array<KinAgentId> = [];
+    for (const { discussionId } of open)
+      dropped.push(...(yield* stopped(input.orgId, discussionId, input.personId)));
+    return dropped;
+  }, guarded("KinTeam.roomStopped"));
+  if (Option.isSome(stop)) yield* stop.value.onChatStopped(roomStopped);
 
   /** The outside stamp the turn's own wake carried, which its pass hands on. */
   const turnStamp = (orgId: KinOrgId, turn: StoredTurn) =>
@@ -1164,11 +1200,12 @@ const make = Effect.gen(function* () {
         FROM kin_events WHERE org_id = ${input.orgId} AND wakeup_id = ${input.wakeupId}
           AND dedupe_key LIKE 'team:TD-%' ORDER BY 1`;
       // Stopped by a person: every discussion it took a turn in ends, even one it already spoke in.
-      const [stopper] = yield* sql<{ personId: string }>`SELECT
+      // `_personStopped` outlives a restart; the stopper's name may not (`KinStop.settleStopped`).
+      const [stopper] = yield* sql<{ personId: string | null }>`SELECT
           json_extract(json, '$._stopRequest.personId') AS "personId" FROM kin_events
         WHERE org_id = ${input.orgId} AND wakeup_id = ${input.wakeupId} AND state = 'done'
           AND json_extract(json, '$._personStopped') = 1
-          AND json_extract(json, '$._stopRequest.personId') IS NOT NULL LIMIT 1`;
+        ORDER BY json_extract(json, '$._stopRequest.personId') IS NULL LIMIT 1`;
       if (stopper !== undefined) {
         for (const discussionId of new Set([...ran, ...held].map((d) => d.discussionId)))
           yield* sql.withTransaction(stopped(input.orgId, discussionId, stopper.personId));
