@@ -68,6 +68,8 @@ const PROSPECTS: KinSpaceBody = {
           total: "value",
           opens: "deal",
         },
+        // Won and lost, read a page at a time from Deals; nothing shows until one is closed.
+        { type: "slot", id: "closed-deals", title: "Won and lost", slot: "closedDeals" },
         {
           type: "list",
           id: "prospects",

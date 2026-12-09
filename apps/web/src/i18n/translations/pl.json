@@ -25507,5 +25507,12 @@
   "7bc8dd153c83717e": ["Pokaż ", ["rest"], ", aby zobaczyć resztę."],
   "f904c19d17ef9ec8": "Pokaż Każdy, aby zobaczyć wszystkich klientów.",
   "05ee028bbcd943ae": "Nie ma jeszcze klientów",
-  "39530f60fe2a5cd6": "Dodaj firmy, którym sprzedajesz lub dla których pracujesz. Albo wklej umowę do czatu z agentem i poproś go o dodanie klienta."
+  "39530f60fe2a5cd6": "Dodaj firmy, którym sprzedajesz lub dla których pracujesz. Albo wklej umowę do czatu z agentem i poproś go o dodanie klienta.",
+  "7c3c66ec1700c36c": "Wygrane i przegrane",
+  "2259839dca7fd5d5": "Wygrane",
+  "4e29bcf035b0a454": "Przegrane",
+  "6a71a2360ffea8a8": "Nie udało się wczytać wygranych i przegranych transakcji",
+  "da603cc4be186e68": "Oznaczono jako wygraną",
+  "af1ceba809fcb211": "Oznaczono jako przegraną",
+  "3d351df57c2cb22f": "Otwarto ponownie"
 }

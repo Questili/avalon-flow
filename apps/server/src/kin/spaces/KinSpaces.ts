@@ -1558,6 +1558,8 @@ export const list = Effect.fn("KinSpaces.list")(function* (
 const SLOT_WHAT: Record<(typeof KIN_SPACE_SLOTS)[number], string> = {
   dealStages: "The company's deal stages, as Clients draws them.",
   deal: "On a deal's page: the whole deal, as Deals shows it, with its stage, value, history, people, notes, files and tasks, and Won and Lost for whoever may move it.",
+  closedDeals:
+    "The deals won and lost, newest first and a page at a time, each opening on the deal's page, where whoever may move it reopens it. Nothing shows while there are none.",
 };
 
 /**

@@ -22,6 +22,8 @@ const held = vi.hoisted(() => ({
   deal: null as unknown,
   move: null as unknown as (...args: Array<unknown>) => unknown,
   create: null as unknown as (...args: Array<unknown>) => unknown,
+  closed: { won: [] as Array<unknown>, lost: [] as Array<unknown> },
+  asked: [] as Array<unknown>,
 }));
 
 vi.mock(import("../useKinSpace"), () => ({
@@ -54,7 +56,17 @@ vi.mock(import("../useKinDeals"), () => {
     refresh: () => {},
   });
   return {
-    useKinDeals: (() => ready(null)) as never,
+    // Deals' own list, a page of the won or the lost at a time, as the closed part reads it.
+    useKinDeals: ((
+      _: unknown,
+      input: { state: "won" | "lost"; offset?: number; limit: number },
+    ) => {
+      held.asked.push(input);
+      const all = held.closed[input.state];
+      const from = input.offset ?? 0;
+      const deals = all.slice(from, from + input.limit);
+      return ready({ stages: STAGES, deals, more: all.length - from - deals.length });
+    }) as never,
     useKinDealPage: (() => ready(held.deal)) as never,
     useKinDealStages: (() => ready({ stages: STAGES, quietDays: 14, canSet: true })) as never,
     useKinDealSend: (() => ({
@@ -120,6 +132,7 @@ vi.mock(import("../useKinOwnerLevel"), async (importOriginal) => ({
 
 import "~/index.css";
 import { render } from "../../../test/render";
+import { ToastProvider } from "../../components/ui/toast";
 import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
 import { KinSpacePage } from "../KinSpacePage";
 
@@ -191,6 +204,7 @@ const STARTER: KinSpaceBody = {
           total: "value",
           opens: "deal",
         },
+        { type: "slot", id: "closed-deals", title: "Won and lost", slot: "closedDeals" },
         {
           type: "list",
           id: "prospects",
@@ -353,36 +367,61 @@ function Space(props: { readonly openKey?: string }) {
   );
   return (
     <AppAtomRegistryProvider>
-      <div className="flex h-screen flex-col">
-        <KinSpacePage
-          {...target}
-          space="prospects"
-          openPage={open?.page ?? null}
-          openKey={open?.key ?? null}
-          onOpen={setOpen}
-        />
-      </div>
+      <ToastProvider>
+        <div className="flex h-screen flex-col">
+          <KinSpacePage
+            {...target}
+            space="prospects"
+            openPage={open?.page ?? null}
+            openKey={open?.key ?? null}
+            onOpen={setOpen}
+          />
+        </div>
+      </ToastProvider>
     </AppAtomRegistryProvider>
   );
 }
 
-function setup(openDeal = 3) {
+/** `count` invented closed deals, the newest first, as Deals lists them. */
+const closedDeals = (state: "won" | "lost", count: number): Array<KinDealRow> =>
+  Array.from({ length: count }, (_, index) => ({
+    ...dealOf((index % 4) + 1),
+    recordId: KinRecordId.make(`rec-${state}-${index}`),
+    key: KinRecordKey.make(`DL-${state === "won" ? 100 + index : 300 + index}`),
+    title: `Invented ${state} deal ${index + 1}`,
+    state,
+    closedAt: "2026-12-08T10:00:00.000Z",
+  }));
+
+function setup(openDeal = 3, closed: { won?: number; lost?: number } = {}) {
   held.view = VIEW;
   held.deal = pageOf(dealOf(openDeal));
   held.move = vi.fn();
   held.create = vi.fn();
+  held.closed = {
+    won: closedDeals("won", closed.won ?? 0),
+    lost: closedDeals("lost", closed.lost ?? 0),
+  };
+  held.asked = [];
   return { move: held.move, create: held.create };
 }
 
 // Set VITE_KIN_PROSPECTS_PICTURES=1 to save the states as pictures next to this file.
-async function snap(name: string) {
+async function snap(name: string, widths: ReadonlyArray<number> = [1100, 390]) {
   if (!import.meta.env.VITE_KIN_PROSPECTS_PICTURES) return;
   // The app shell paints the page; a bare test page has to be painted to match.
   document.body.style.background = "var(--background)";
   for (const theme of ["light", "dark"] as const) {
     document.documentElement.classList.toggle("dark", theme === "dark");
-    for (const width of [1100, 390]) {
+    for (const width of widths) {
       await page.viewport(width, 900);
+      // A toast slides in and a tooltip fades in: the picture is of where they come to rest.
+      await Promise.all(
+        document
+          .getAnimations()
+          .filter((one) => one.effect?.getComputedTiming().endTime !== Infinity)
+          .map((one) => one.finished.catch(() => undefined)),
+      );
       await page.screenshot({
         path: `__screenshots__/prospects-stage/${name}-${width}-${theme}.png`,
       });
@@ -403,6 +442,13 @@ describe("deals in the Prospects space", () => {
     await expect.element(page.getByRole("button", { name: "New deal" })).toBeVisible();
     await expect.element(page.getByText("Invented clinic scheduling pilot")).toBeVisible();
     await snap("1-prospects-list");
+    // At phone width the second add is a deal's own mark, named on hover.
+    await page.viewport(390, 900);
+    await userEvent.hover(page.getByRole("button", { name: "New deal" }));
+    await expect
+      .poll(() => document.querySelector("[data-slot=tooltip-popup]")?.textContent)
+      .toBe("New deal");
+    await snap("11-new-deal-tooltip", [390]);
   });
 
   it("adds a deal through Deals' own form", async () => {
@@ -446,5 +492,56 @@ describe("deals in the Prospects space", () => {
     await expect
       .element(page.getByRole("heading", { name: "Invented clinic scheduling pilot", level: 2 }))
       .not.toBeInTheDocument();
+  });
+
+  it("offers Undo right after Won, and Undo reopens the deal through Deals", async () => {
+    await page.viewport(1100, 900);
+    const { move } = setup(3);
+    await using _screen = await render(<Space openKey="DL-3" />);
+    const deal = (held.deal as KinDealPageValue).deal;
+    await userEvent.click(page.getByRole("button", { name: "Won", exact: true }));
+    await expect
+      .element(page.getByText("Marked won: Invented clinic scheduling pilot"))
+      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Undo" })).toBeVisible();
+    await snap("7-undo-toast");
+    await userEvent.click(page.getByRole("button", { name: "Undo" }));
+    expect(move).toHaveBeenLastCalledWith(deal, { _tag: "reopen" });
+    await expect.element(page.getByText("Reopened")).toBeVisible();
+  });
+
+  it("shows nothing about closed deals while there are none", async () => {
+    await page.viewport(1100, 900);
+    setup(3);
+    await using _screen = await render(<Space />);
+    await expect.element(page.getByText("Invented clinic scheduling pilot")).toBeVisible();
+    expect(page.getByText("Won and lost").elements()).toHaveLength(0);
+  });
+
+  it("lists the won and the lost a page at a time, each opening where it reopens", async () => {
+    await page.viewport(1100, 900);
+    setup(3, { won: 60, lost: 2 });
+    await using _screen = await render(<Space />);
+    const closed = page.getByRole("heading", { name: "Won and lost" });
+    await expect.element(closed).toBeVisible();
+    // Collapsed until asked: the count only, then the won, fifty at a time.
+    expect(page.getByText("Invented won deal 1", { exact: true }).elements()).toHaveLength(0);
+    await snap("8-closed-collapsed");
+    await userEvent.click(page.getByRole("button", { name: /^Won\s*60/ }));
+    await expect.element(page.getByText("Invented won deal 1", { exact: true })).toBeVisible();
+    expect(page.getByText("Invented won deal 51", { exact: true }).elements()).toHaveLength(0);
+    await userEvent.click(page.getByRole("button", { name: "Show more" }));
+    await expect.element(page.getByText("Invented won deal 60", { exact: true })).toBeVisible();
+    expect(held.asked).toContainEqual(
+      expect.objectContaining({ state: "won", offset: 50, limit: 50 }),
+    );
+    await userEvent.click(page.getByRole("button", { name: /^Lost\s*2/ }));
+    await expect.element(page.getByText("Invented lost deal 2", { exact: true })).toBeVisible();
+    await snap("9-closed-lost");
+    // A closed deal opens on the space's deal page, where Reopen is.
+    held.deal = pageOf({ ...dealOf(3), key: KinRecordKey.make("DL-301"), state: "lost" });
+    await userEvent.click(page.getByRole("button", { name: /^Invented lost deal 2/ }));
+    await expect.element(page.getByRole("button", { name: "Reopen" })).toBeVisible();
+    await snap("10-closed-deal-page");
   });
 });

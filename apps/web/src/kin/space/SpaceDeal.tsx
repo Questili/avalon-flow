@@ -1,12 +1,18 @@
+import { kinDealRow } from "@t3tools/client-runtime/kin/kinDeals";
+import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import type { KinWorkDraft, KinWorkRef } from "@t3tools/client-runtime/kin/kinWork";
-import type { KinRecordKey } from "@t3tools/contracts";
+import { KIN_UNDO_MS } from "@t3tools/client-runtime/kin/kinWorkChanges";
+import type { KinDealsInput, KinRecordKey, KinSpaceBody, KinSpaceSlot } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
-import { PlusIcon } from "lucide-react";
-import { useState } from "react";
+import { PlusIcon, TrendingUpIcon } from "lucide-react";
+import { useState, type ReactElement } from "react";
 
 import { Button } from "../../components/ui/button";
+import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../../components/ui/tooltip";
 import { kinClient } from "../kinClient";
+import { KinDealRowButton } from "../KinDealRow";
 import { KinLazy } from "../KinLazy";
 import { KinLoadingLine } from "../KinPageLine";
 import {
@@ -16,10 +22,37 @@ import {
   KinWorkNewDialog,
 } from "../kinPlacePanels";
 import { kinRecordPlace } from "../kinPlaces";
-import { KinWorkRowSkeletons } from "../KinWorkParts";
+import { toastKinUndo } from "../kinUndoToast";
+import { KinLoadFailed, KinWorkRowSkeletons } from "../KinWorkParts";
+import { useNowMinuteMs } from "../useKinClock";
+import { useKinDeals, useKinDealSend } from "../useKinDeals";
 import { useKinOwnerLevel } from "../useKinOwnerLevel";
 import { useKinWorkChoices, useKinWorkDirectory, type KinWorkTarget } from "../useKinWork";
+import { BlockHeader } from "./BlockHeader";
 import type { Kit } from "./kit";
+
+/** The page that draws a whole deal (`slot: "deal"`), where a deal opens in the space. */
+export const dealPageOf = (body: KinSpaceBody) =>
+  body.pages.find(
+    (page) =>
+      page.param === "key" &&
+      page.blocks.some((block) => block.type === "slot" && block.slot === "deal"),
+  )?.id ?? null;
+
+/** A header button that shows only its icon at phone width says what it does on hover too. */
+export function CompactTip(props: {
+  readonly label: string;
+  readonly compact: boolean;
+  readonly children: ReactElement;
+}) {
+  if (!props.compact) return props.children;
+  return (
+    <Tooltip>
+      <TooltipTrigger render={props.children} />
+      <TooltipPopup>{props.label}</TooltipPopup>
+    </Tooltip>
+  );
+}
 
 type Adding =
   | { readonly type: "task"; readonly draft: KinWorkDraft }
@@ -52,6 +85,8 @@ export function SpaceDeal(props: { readonly kit: Kit; readonly dealKey: KinRecor
   );
   const [adding, setAdding] = useState<Adding>(null);
   const choices = useKinWorkChoices(target, adding !== null, adding?.type === "task");
+  const send = useKinDealSend(target);
+  const { m } = props.kit;
   return (
     <>
       <KinLazy fallback={<KinWorkRowSkeletons />}>
@@ -67,6 +102,19 @@ export function SpaceDeal(props: { readonly kit: Kit; readonly dealKey: KinRecor
             canAddProject && ownerLevel ? (party) => setAdding({ type: "project", party }) : null
           }
           onAddTask={canAddTask ? (draft) => setAdding({ type: "task", draft }) : null}
+          // Won or Lost takes the deal off the open list; the toast's Undo reopens it as Deals does.
+          onMoved={(deal, to) => {
+            if (to._tag !== "won" && to._tag !== "lost") return;
+            toastKinUndo({
+              title: `${m(to._tag === "won" ? KIN_SPACE_COPY.markedWon : KIN_SPACE_COPY.markedLost)}: ${deal.title}`,
+              timeout: KIN_UNDO_MS,
+              undone: m(KIN_SPACE_COPY.reopened),
+              undo: async () => {
+                const out = await send.move(deal, { _tag: "reopen" });
+                return out.ok ? null : out.problem;
+              },
+            });
+          }}
           onClose={() => props.kit.close?.()}
         />
       </KinLazy>
@@ -124,15 +172,19 @@ export function SpaceNewDeal(props: {
   const choices = useKinWorkChoices(kit.target, open);
   return (
     <>
-      <Button
-        size="sm"
-        variant={props.primary ? "default" : "outline"}
-        aria-label={props.compact ? props.label : undefined}
-        onClick={() => setOpen(true)}
-      >
-        <PlusIcon />
-        <span className={props.compact ? "max-sm:hidden" : undefined}>{props.label}</span>
-      </Button>
+      <CompactTip label={props.label} compact={props.compact}>
+        <Button
+          size="sm"
+          variant={props.primary ? "default" : "outline"}
+          aria-label={props.compact ? props.label : undefined}
+          onClick={() => setOpen(true)}
+        >
+          {/* At phone width a deal's own mark, so it isn't a second plus beside the first. */}
+          {props.compact ? <TrendingUpIcon className="sm:hidden" /> : null}
+          <PlusIcon className={props.compact ? "max-sm:hidden" : undefined} />
+          <span className={props.compact ? "max-sm:hidden" : undefined}>{props.label}</span>
+        </Button>
+      </CompactTip>
       <KinLazy line fallback={<KinLoadingLine />} onDismiss={() => setOpen(false)}>
         {open ? (
           <KinDealNewDialog
@@ -148,6 +200,136 @@ export function SpaceNewDeal(props: {
           />
         ) : null}
       </KinLazy>
+    </>
+  );
+}
+
+const CLOSED_PAGE = 50;
+type Closed = "won" | "lost";
+
+/**
+ * The deals won and lost, read from Deals a page at a time with its counts, so a closed deal has
+ * a way back: each opens on the space's deal page, where whoever may move it reopens it. Nothing
+ * shows while there are none, or for a reader Deals doesn't answer.
+ */
+export function SpaceClosedDeals(props: { readonly block: KinSpaceSlot; readonly kit: Kit }) {
+  const { kit } = props;
+  const { orgId } = kit.target;
+  const [shown, setShown] = useState<Closed | null>(null);
+  const first = (state: Closed): KinDealsInput => ({ orgId, state, limit: CLOSED_PAGE });
+  const won = useKinDeals(kit.target, first("won"));
+  const lost = useKinDeals(kit.target, first("lost"));
+  const countOf = (read: typeof won) =>
+    read.state._tag === "ready" ? read.state.value.deals.length + read.state.value.more : null;
+  const counts = { won: countOf(won), lost: countOf(lost) };
+  if (won.state._tag === "failed" || lost.state._tag === "failed")
+    return (
+      <section className="flex flex-col gap-3" data-kin-block={props.block.id}>
+        <BlockHeader block={props.block} kit={kit} />
+        <KinLoadFailed
+          what={kit.m(KIN_SPACE_COPY.closedFailed)}
+          cause={
+            won.state._tag === "failed"
+              ? won.state.cause
+              : lost.state._tag === "failed"
+                ? lost.state.cause
+                : null
+          }
+          onRetry={() => {
+            won.refresh();
+            lost.refresh();
+          }}
+        />
+      </section>
+    );
+  if (counts.won === null || counts.lost === null || counts.won + counts.lost === 0) return null;
+  return (
+    <section className="flex flex-col gap-3" data-kin-block={props.block.id}>
+      <BlockHeader block={props.block} kit={kit} count={counts.won + counts.lost} />
+      <ToggleGroup
+        aria-label={kinBlockName(props.block, kit)}
+        value={shown === null ? [] : [shown]}
+        onValueChange={(value) => setShown((value[0] as Closed | undefined) ?? null)}
+        className="self-start"
+      >
+        {(["won", "lost"] as const).map((state) => (
+          <Toggle key={state} value={state} disabled={counts[state] === 0}>
+            {kit.m(state === "won" ? KIN_SPACE_COPY.won : KIN_SPACE_COPY.lost)}
+            <span className="tabular-nums text-muted-foreground">{counts[state]}</span>
+          </Toggle>
+        ))}
+      </ToggleGroup>
+      {shown === null ? null : <ClosedRows key={shown} kit={kit} state={shown} />}
+    </section>
+  );
+}
+
+const kinBlockName = (block: KinSpaceSlot, kit: Kit) =>
+  block.title ?? kit.m(KIN_SPACE_COPY.closedDeals);
+
+function ClosedRows(props: { readonly kit: Kit; readonly state: Closed }) {
+  const [pages, setPages] = useState(1);
+  return (
+    <ul className="-mx-2 flex flex-col">
+      {Array.from({ length: pages }, (_, index) => (
+        <ClosedPage
+          key={index}
+          kit={props.kit}
+          state={props.state}
+          offset={index * CLOSED_PAGE}
+          last={index === pages - 1}
+          onMore={() => setPages(pages + 1)}
+        />
+      ))}
+    </ul>
+  );
+}
+
+function ClosedPage(props: {
+  readonly kit: Kit;
+  readonly state: Closed;
+  readonly offset: number;
+  readonly last: boolean;
+  readonly onMore: () => void;
+}) {
+  const { kit } = props;
+  const { orgId } = kit.target;
+  const read = useKinDeals(kit.target, {
+    orgId,
+    state: props.state,
+    limit: CLOSED_PAGE,
+    ...(props.offset === 0 ? {} : { offset: props.offset }),
+  });
+  const directory = useKinWorkDirectory(kit.target, true);
+  const elsewhere = useOpenElsewhere(kit.target);
+  const now = new Date(useNowMinuteMs());
+  const opens = dealPageOf(kit.view.body);
+  if (read.state._tag === "loading") return <li aria-busy className="h-9" />;
+  if (read.state._tag !== "ready") return null;
+  // An older host answers with all of them, not a page: keep only this page's share.
+  const deals = read.state.value.deals.slice(0, CLOSED_PAGE);
+  const more = read.state.value.more + read.state.value.deals.length - deals.length;
+  return (
+    <>
+      {deals.map((deal) => (
+        <li key={deal.key}>
+          <KinDealRowButton
+            row={kinDealRow(deal, directory.names, now)}
+            selected={kit.param === deal.key}
+            onOpen={() =>
+              // A deal key opens on Deals, whatever kind it comes as.
+              opens === null ? elsewhere("task", deal.key) : kit.open(opens, deal.key)
+            }
+          />
+        </li>
+      ))}
+      {props.last && more > 0 ? (
+        <li>
+          <Button size="xs" variant="ghost" className="ms-2" onClick={props.onMore}>
+            {kit.m(KIN_SPACE_COPY.showMore)}
+          </Button>
+        </li>
+      ) : null}
     </>
   );
 }

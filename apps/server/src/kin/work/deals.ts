@@ -1462,10 +1462,12 @@ export const deals = Effect.fn("KinDeals.list")(function* (
     stored === "open"
       ? sql`r.due_at IS NULL, r.due_at, r.created_at, r.key`
       : sql`r.state = 'open' DESC, r.due_at IS NULL, r.due_at, r.closed_at DESC, r.key`;
-  const offset = options.offset ?? 0;
+  const offset = options.offset ?? input.offset ?? 0;
+  // A page asked for by size is only its rows and counts: the figures and concerns stay with Deals.
+  const paged = input.limit !== undefined;
   const result = yield* Effect.gen(function* () {
     const rows = yield* sql<RecordRow>`${selectRecords(sql)} WHERE ${sql.and(filtered)}
-      ORDER BY ${order} LIMIT ${KIN_DEALS_CAP} OFFSET ${offset}`;
+      ORDER BY ${order} LIMIT ${input.limit ?? KIN_DEALS_CAP} OFFSET ${offset}`;
     const [{ total } = { total: 0 }] = yield* sql<{
       total: number;
     }>`SELECT COUNT(*) AS total FROM kin_records r WHERE ${sql.and(filtered)}`;
@@ -1477,7 +1479,7 @@ export const deals = Effect.fn("KinDeals.list")(function* (
       GROUP BY ${valueSql(sql, seen, "currency")} ORDER BY ${valueSql(sql, seen, "currency")}`;
     const { stages } = yield* stagesOf(input.orgId);
     const shown = rows;
-    const numbers = party === undefined ? yield* summary(input.orgId, viewer) : undefined;
+    const numbers = party === undefined && !paged ? yield* summary(input.orgId, viewer) : undefined;
     return {
       stages,
       deals: yield* dealsOut(input.orgId, viewer, shown),
@@ -1491,7 +1493,7 @@ export const deals = Effect.fn("KinDeals.list")(function* (
         ),
       },
       canCreate: party === undefined ? true : party.category !== "vendor" && party.state === "open",
-      concerns: (yield* concernCounts(where)).concerns,
+      ...(paged ? {} : { concerns: (yield* concernCounts(where)).concerns }),
       ...(numbers === undefined ? {} : { numbers }),
     };
   }).pipe(workFailure);

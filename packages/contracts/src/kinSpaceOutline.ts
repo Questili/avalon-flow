@@ -146,7 +146,7 @@ export function kinSpaceOutline(view: KinSpaceView, now: number): KinSpaceOutlin
       const drawnLater =
         block.type === "list" && block.layout === "calendar"
           ? "calendar"
-          : block.type === "slot" && block.slot === "deal"
+          : block.type === "slot" && (block.slot === "deal" || block.slot === "closedDeals")
             ? "drawn"
             : block.type;
       if (DRAWN_LATER.has(drawnLater))

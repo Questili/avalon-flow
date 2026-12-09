@@ -1,5 +1,5 @@
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
-import type { KinSpaceActions, KinSpaceBody } from "@t3tools/contracts";
+import type { KinSpaceActions } from "@t3tools/contracts";
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -9,17 +9,9 @@ import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../../compo
 import { randomUUID } from "../../lib/utils";
 import { toastKinDone } from "../kinUndoToast";
 import { fieldsOf, type Kit } from "./kit";
-import { SpaceNewDeal } from "./SpaceDeal";
+import { CompactTip, dealPageOf, SpaceNewDeal } from "./SpaceDeal";
 
 type Item = KinSpaceActions["items"][number];
-
-/** The page that draws a whole deal (`slot: "deal"`), where a new deal opens. */
-const dealPageOf = (body: KinSpaceBody) =>
-  body.pages.find(
-    (page) =>
-      page.param === "key" &&
-      page.blocks.some((block) => block.type === "slot" && block.slot === "deal"),
-  )?.id ?? null;
 
 /** The items this reader may start; none means the block draws nothing. */
 export const actionItems = (block: KinSpaceActions, kit: Kit) =>
@@ -81,18 +73,20 @@ function ActionItem(props: {
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        render={
-          <Button
-            size="sm"
-            variant={props.primary ? "default" : "outline"}
-            aria-label={props.compact ? props.item.label : undefined}
-          />
-        }
-      >
-        <PlusIcon />
-        <span className={props.compact ? "max-sm:hidden" : undefined}>{props.item.label}</span>
-      </PopoverTrigger>
+      <CompactTip label={props.item.label} compact={props.compact}>
+        <PopoverTrigger
+          render={
+            <Button
+              size="sm"
+              variant={props.primary ? "default" : "outline"}
+              aria-label={props.compact ? props.item.label : undefined}
+            />
+          }
+        >
+          <PlusIcon />
+          <span className={props.compact ? "max-sm:hidden" : undefined}>{props.item.label}</span>
+        </PopoverTrigger>
+      </CompactTip>
       <PopoverPopup align="end" width="md">
         <AskForm kit={props.kit} item={props.item} onDone={() => setOpen(false)} />
       </PopoverPopup>

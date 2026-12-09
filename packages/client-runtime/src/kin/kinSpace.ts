@@ -79,6 +79,13 @@ export const KIN_SPACE_COPY = {
   showMore: msg("Show more"),
   notHere: msg("Update Avalon Flow to see this part."),
   notOpen: msg("This one isn't in this space."),
+  closedDeals: msg("Won and lost"),
+  won: msg("Won"),
+  lost: msg("Lost"),
+  closedFailed: msg("Couldn't load the won and lost deals"),
+  markedWon: msg("Marked won"),
+  markedLost: msg("Marked lost"),
+  reopened: msg("Reopened"),
 } as const;
 
 /** The lists' fields and rows the host sent, by list. */

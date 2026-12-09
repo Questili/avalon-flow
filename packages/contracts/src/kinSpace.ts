@@ -204,7 +204,7 @@ export const KinSpaceRecordBlock = Schema.Struct({
 export type KinSpaceRecordBlock = typeof KinSpaceRecordBlock.Type;
 
 /** Pieces the clients draw themselves, by name; a client without one says to update. */
-export const KIN_SPACE_SLOTS = ["dealStages", "deal"] as const;
+export const KIN_SPACE_SLOTS = ["dealStages", "deal", "closedDeals"] as const;
 export const KinSpaceSlot = Schema.Struct({
   ...outer,
   type: Schema.Literal("slot"),
@@ -830,7 +830,7 @@ const BLOCK_NEEDS: Record<KinSpaceBlockType, string> = {
   chart: `chart is bar or line; axis is a choice, person or date field; agg as a figure's`,
   actions: `items: [{id, label, op: ${KIN_SPACE_ACTIONS.join(" | ")}, list, ask: fields asked for, set?: values it always sets}]`,
   record: `the page's own record (a page with param "key"): fields to show, changeable where the list lets the person`,
-  slot: `slot is ${KIN_SPACE_SLOTS.join(", ")}: a piece the app draws itself; deal is the page's whole deal (a page with param "key")`,
+  slot: `slot is ${KIN_SPACE_SLOTS.join(", ")}: a piece the app draws itself; deal is the page's whole deal (a page with param "key"); closedDeals is the deals won and lost, a page at a time`,
 };
 
 /**
