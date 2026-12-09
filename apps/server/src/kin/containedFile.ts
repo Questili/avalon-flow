@@ -90,6 +90,11 @@ export interface ReadContainedFileOptions {
    * read into a folder it writes.
    */
   readonly singleLink?: boolean | undefined;
+  /**
+   * Whether the agent sandbox is on. Left out, it counts as on. `readContained` passes the switch
+   * from the provided host environment.
+   */
+  readonly agentSandbox?: boolean | undefined;
 }
 
 export interface AnchoredDirectory {
@@ -1182,10 +1187,16 @@ export const readFromAnchoredDirectory = async (
         descriptorPath(handle),
         descriptorPath(anchor.handle),
       ]);
-      if (fileReal === null || dirReal === null || NodePath.dirname(fileReal) !== dirReal) {
+      if (dirReal === null) return { _tag: "refused", code: "changed" };
+      if (fileReal !== null && NodePath.dirname(fileReal) === dirReal) {
+        realPath = fileReal;
+      } else if (info.nlink > 1n) {
+        // macOS may name a hard-linked file by another of its links. It was opened as the single
+        // name `fileName` beneath this folder's descriptor without following a link, so it is here.
+        realPath = NodePath.join(dirReal, fileName);
+      } else {
         return { _tag: "refused", code: "changed" };
       }
-      realPath = fileReal;
     }
     const maxBytes = options?.maxBytes;
     if (maxBytes !== undefined && info.size > BigInt(maxBytes))
@@ -1399,9 +1410,7 @@ export const readContainedFile = async (
 
     const read = await readFromAnchoredDirectory(current, fileName, {
       maxBytes: options.maxBytes,
-      singleLink:
-        (agentWritable && agentFenceSwitchedOn(HostProcess.Environment.defaultValue())) ||
-        options.singleLink,
+      singleLink: (agentWritable && (options.agentSandbox ?? true)) || options.singleLink,
     });
     if (read._tag === "refused") return read;
 
@@ -1417,8 +1426,8 @@ export const readContainedFile = async (
     }
 
     if (current.anchoredByFd) {
-      // Proven on the descriptors: the kernel names the file the bytes came from at the requested
-      // path, and the root it was opened under as the expected root.
+      // Proven on the descriptors: the kernel names the file the bytes came from (or, for a hard
+      // link, the folder it was opened in) at the requested path, and its root as the expected root.
       const rootReal = await descriptorPath(
         openedDirs[verifyFirstOpenedDir ? 0 : rootSegments.length]!.handle,
       );
@@ -1453,3 +1462,12 @@ export const readContainedFile = async (
     }
   }
 };
+
+/** `readContainedFile`, with the agent sandbox switch read from the provided host environment. */
+export const readContained = Effect.fn("KinContainedFile.readContained")(function* (
+  rawFilePath: string,
+  options: Omit<ReadContainedFileOptions, "agentSandbox">,
+) {
+  const agentSandbox = agentFenceSwitchedOn(yield* HostProcess.Environment);
+  return yield* Effect.promise(() => readContainedFile(rawFilePath, { ...options, agentSandbox }));
+});

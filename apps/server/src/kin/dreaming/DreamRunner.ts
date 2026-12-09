@@ -1,5 +1,5 @@
 import { agentWorkLimits } from "../agentWorkLimits.ts";
-import { readContainedFile } from "../containedFile.ts";
+import { readContained } from "../containedFile.ts";
 import { capText } from "../text.ts";
 import {
   KinOrgId,
@@ -374,7 +374,7 @@ const make = Effect.gen(function* () {
         special.push(normalized);
         continue;
       }
-      const read = yield* Effect.promise(() => readContainedFile(fullPath, { allowedRoots }));
+      const read = yield* readContained(fullPath, { allowedRoots });
       if (read._tag === "refused") {
         special.push(normalized);
         continue;
@@ -382,7 +382,7 @@ const make = Effect.gen(function* () {
       tree.set(normalized, Buffer.from(read.bytes).toString("utf8"));
     }
     const dreamPath = path.join(root, scratch, "dream.json");
-    const dreamRead = yield* Effect.promise(() => readContainedFile(dreamPath, { allowedRoots }));
+    const dreamRead = yield* readContained(dreamPath, { allowedRoots });
     let dreamJson: string | undefined;
     if (dreamRead._tag === "ok") {
       dreamJson = Buffer.from(dreamRead.bytes).toString("utf8");

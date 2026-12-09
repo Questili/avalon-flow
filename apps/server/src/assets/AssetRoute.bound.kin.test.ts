@@ -213,6 +213,21 @@ const beforeNodeReadStream = (target: string, run: () => void) =>
 
 const OUTSIDE = "CANARY-OUTSIDE-SECRET";
 
+/** An `.icns` holding one PNG of `size` pixels, enough for the icon route to serve it. */
+const icnsWithPng = (size: number) => {
+  const png = new Uint8Array(24);
+  png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+  new DataView(png.buffer).setUint32(16, size);
+  new DataView(png.buffer).setUint32(20, size);
+  const bytes = new Uint8Array(16 + png.length);
+  bytes.set(new TextEncoder().encode("icns"));
+  new DataView(bytes.buffer).setUint32(4, bytes.length);
+  bytes.set(new TextEncoder().encode("ic09"), 8);
+  new DataView(bytes.buffer).setUint32(12, 8 + png.length);
+  bytes.set(png, 16);
+  return bytes;
+};
+
 describe.skipIf(!symlinksSupported).each<Fence>(["off", "on"])(
   "asset route serves only the opened file (agent sandbox %s)",
   (fence) => {
@@ -462,6 +477,52 @@ describe.skipIf(!symlinksSupported).each<Fence>(["off", "on"])(
             ]);
           }),
         ).pipe(Effect.provide(layerTest)),
+    );
+
+    it.effect("serves a workspace reached through a linked folder", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { shared, workspace, get } = yield* servedWorkspace;
+          // Like /tmp or /var/folders on a Mac: the folder is named through a link.
+          const viaLink = `${workspace}-via-link`;
+          NodeFS.symlinkSync(workspace, viaLink);
+          NodeFS.writeFileSync(`${workspace}/icon.icns`, icnsWithPng(512));
+          NodeFS.writeFileSync(`${workspace}/doc.pdf`, "%PDF-1.7 via-link");
+          const mint = (
+            resource: Parameters<typeof issueAssetUrl>[0]["resource"],
+            projectFaviconPath?: string,
+          ) =>
+            issueAssetUrl({
+              resource,
+              workspaceRoot: viaLink,
+              ...(projectFaviconPath === undefined ? {} : { projectFaviconPath }),
+            }).pipe(Effect.provide(shared));
+
+          const icon = yield* mint({ _tag: "project-favicon", cwd: viaLink }, "icon.icns");
+          const media = yield* mint({
+            _tag: "draft-workspace-file",
+            cwd: viaLink,
+            path: `${viaLink}/doc.pdf`,
+          });
+          const preview = yield* mint({
+            _tag: "workspace-file",
+            threadId: ThreadId.make("thread-bound"),
+            path: "doc.pdf",
+          });
+          expect(claimKind(media.relativeUrl)).toBe("media-file-exact");
+          const served = [
+            yield* get(icon.relativeUrl),
+            yield* get(media.relativeUrl),
+            yield* get(preview.relativeUrl),
+          ];
+          expect(served.map(({ status }) => status)).toEqual([200, 200, 200]);
+          expect(served[0]!.text.startsWith("\uFFFDPNG")).toBe(true);
+          expect(served.slice(1).map(({ text }) => text)).toEqual([
+            "%PDF-1.7 via-link",
+            "%PDF-1.7 via-link",
+          ]);
+        }),
+      ).pipe(Effect.provide(layerTest)),
     );
 
     it.live("a favicon swapped for a FIFO after its checks is refused, not waited on", () =>

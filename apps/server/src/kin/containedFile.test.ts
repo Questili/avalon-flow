@@ -1,23 +1,83 @@
 // @effect-diagnostics nodeBuiltinImport:off -- tests plant symlinks and inject swaps at the open boundary.
 import * as NodeFS from "node:fs";
+import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeWorkerThreads from "node:worker_threads";
 
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import { vi } from "vite-plus/test";
 
-import { readContainedFile } from "./containedFile.ts";
-import { aroundChildOpen, useDescriptorBackend } from "./openBeneath.ts";
+import { readContained, readContainedFile } from "./containedFile.ts";
+import { aroundChildOpen, descriptorPath, useDescriptorBackend } from "./openBeneath.ts";
 
 const tempDir = Effect.acquireRelease(
   Effect.sync(() => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-contained-"))),
   (root) => Effect.sync(() => NodeFS.rmSync(root, { recursive: true, force: true })),
 );
 
+/** Runs `then` each time Node's `fs.promises.realpath` has resolved `target`. */
+const afterRealPathOf = (target: string, then: () => Promise<void>) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const fsp = NodeModule.createRequire(import.meta.url)("node:fs/promises") as {
+        realpath: (path: NodeFS.PathLike) => Promise<string>;
+      };
+      const original = fsp.realpath;
+      fsp.realpath = async (path) => {
+        const resolved = await original(path);
+        if (String(path) === target) await then();
+        return resolved;
+      };
+      NodeModule.syncBuiltinESMExports();
+      return { fsp, original };
+    }),
+    ({ fsp, original }) =>
+      Effect.sync(() => {
+        fsp.realpath = original;
+        NodeModule.syncBuiltinESMExports();
+      }),
+  );
+
 describe("readContainedFile", () => {
+  it.effect("reads a hard-linked file however the kernel names it", () =>
+    Effect.gen(function* () {
+      const root = NodeFS.realpathSync(yield* tempDir);
+      const inside = NodePath.join(root, "inside");
+      const outside = NodePath.join(root, "outside");
+      NodeFS.mkdirSync(inside);
+      NodeFS.mkdirSync(outside);
+      // macOS may name a hard-linked file by its other link when that link was looked up after the
+      // root was resolved and before its folder was opened: another process can do so at any time.
+      let lookUpOther: (() => Promise<void>) | undefined;
+      yield* afterRealPathOf(inside, () => lookUpOther?.() ?? Promise.resolve());
+      const refused: Array<string> = [];
+      for (let i = 0; i < 500; i += 1) {
+        const original = NodePath.join(outside, `shared-${i}.txt`);
+        const linked = NodePath.join(inside, `linked-${i}.txt`);
+        NodeFS.writeFileSync(original, `shared-${i}`);
+        NodeFS.linkSync(original, linked);
+        lookUpOther = async () => {
+          const other = await NodeFS.promises.open(original, "r");
+          await descriptorPath(other);
+          await other.close();
+        };
+        const read = yield* Effect.promise(() =>
+          readContainedFile(linked, {
+            allowedRoots: [{ kind: "server", path: inside }],
+            singleLink: false,
+          }),
+        );
+        if (read._tag !== "ok") refused.push(`${i}:${read.code}`);
+        else assert.strictEqual(new TextDecoder().decode(read.bytes), `shared-${i}`);
+      }
+      assert.deepStrictEqual(refused, []);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect.skipIf(!symlinksSupported)(
     "refuses symlinked files, symlinked parent folders, traversal, denied roots, and hard links while allowing normal nested files",
     () =>
@@ -580,22 +640,24 @@ describe("readContainedFile", () => {
         NodeFS.writeFileSync(outsideSecret, "CANARY-OUTSIDE");
         NodeFS.linkSync(outsideSecret, NodePath.join(agentRoot, "linked.txt"));
         NodeFS.linkSync(outsideSecret, NodePath.join(serverRoot, "linked.txt"));
+        // The switch comes from the provided host environment, never this process's own.
         const read = (fence: "on" | "off") =>
-          Effect.acquireUseRelease(
-            Effect.sync(() => vi.stubEnv("KIN_AGENT_FENCE", fence)),
-            () =>
-              Effect.promise(async () => ({
-                agent: await readContainedFile(NodePath.join(agentRoot, "linked.txt"), {
-                  allowedRoots: [{ kind: "agent", path: agentRoot, trustedParent: root }],
-                  singleLink: false,
-                }),
-                server: await readContainedFile(NodePath.join(serverRoot, "linked.txt"), {
-                  allowedRoots: [{ kind: "server", path: serverRoot }],
-                  singleLink: false,
-                }),
-              })),
-            () => Effect.sync(() => vi.unstubAllEnvs()),
-          );
+          Effect.gen(function* () {
+            yield* Effect.acquireRelease(
+              Effect.sync(() => vi.stubEnv("KIN_AGENT_FENCE", fence === "on" ? "off" : "on")),
+              () => Effect.sync(() => vi.unstubAllEnvs()),
+            );
+            return yield* Effect.all({
+              agent: readContained(NodePath.join(agentRoot, "linked.txt"), {
+                allowedRoots: [{ kind: "agent", path: agentRoot, trustedParent: root }],
+                singleLink: false,
+              }),
+              server: readContained(NodePath.join(serverRoot, "linked.txt"), {
+                allowedRoots: [{ kind: "server", path: serverRoot }],
+                singleLink: false,
+              }),
+            }).pipe(Effect.provideService(HostProcess.Environment, { KIN_AGENT_FENCE: fence }));
+          }).pipe(Effect.scoped);
 
         const on = yield* read("on");
         assert.deepStrictEqual(on.agent, { _tag: "refused", code: "hard_link" });

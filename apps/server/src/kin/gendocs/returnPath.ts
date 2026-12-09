@@ -15,7 +15,7 @@ import {
   isAnchoredDirectoryStillThere,
   openAnchoredDirectory,
   openChildDirectory,
-  readContainedFile,
+  readContained,
   readFromAnchoredDirectory,
 } from "../containedFile.ts";
 import { hasPdfSignature } from "./fileSignatures.ts";
@@ -435,13 +435,7 @@ export const takeFile = Effect.fn("KinGenDocs.takeFile")(function* (
     );
   if (!isExtension(extension))
     return refuse(`.${extension || "(none)"} isn't a file type Avalon Flow keeps`);
-  const read = yield* Effect.promise(() =>
-    readContainedFile(trimmed, {
-      allowedRoots,
-      deniedRoots,
-      maxBytes: fileBytes,
-    }),
-  );
+  const read = yield* readContained(trimmed, { allowedRoots, deniedRoots, maxBytes: fileBytes });
   if (read._tag === "refused") {
     const retry =
       read.code === "outside_root" || read.code === "traversal"
