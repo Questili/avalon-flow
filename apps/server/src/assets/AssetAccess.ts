@@ -313,7 +313,8 @@ const projectFaviconAsset = Effect.fn("AssetAccess.projectFaviconAsset")(functio
   if (!filePath.toLowerCase().endsWith(".icns")) {
     return { kind: "file", path: filePath } satisfies ResolvedAsset;
   }
-  const bytes = yield* readOpenedFile(filePath).pipe(
+  const fileSystem = { readFile: readOpenedFile };
+  const bytes = yield* fileSystem.readFile(filePath).pipe(
     Effect.tapError((cause) =>
       Effect.logError("Failed to read project icon image.", { filePath, cause }),
     ),
