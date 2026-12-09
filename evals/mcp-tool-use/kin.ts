@@ -1989,7 +1989,7 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
   }),
   // message_withdraw or message_replace refused, as `chat/ownMessages.ts` says it.
   ownMessageRefusal: (input: {
-    readonly why: "read" | "otherAuthor" | "outside" | "moreThanWords";
+    readonly why: "read" | "otherAuthor" | "moreThanWords";
     readonly name?: string;
   }) => ({
     $error: {
