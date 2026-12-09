@@ -289,7 +289,7 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
       if (toggle !== "on") {
         const reason =
           toggle === ""
-            ? "not switched on (set KIN_AGENT_FENCE=on in ~/.t3/service.env)"
+            ? "not switched on (set KIN_AGENT_FENCE=on in the host's service.env)"
             : `switched off by KIN_AGENT_FENCE=${toggle} (set it to on to use the fence)`;
         return { backend: "none", label: agentFenceLabel("none", reason), reason };
       }
