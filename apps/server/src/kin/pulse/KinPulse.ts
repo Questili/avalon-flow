@@ -84,8 +84,11 @@ import {
   type Hold,
   holdRecord,
   holdsFor,
+  indexHolds,
+  indexHoldsByPerson,
   liftHold,
   liveHolds,
+  type PersonHoldIndex,
   setHold,
 } from "./holds.ts";
 
@@ -239,12 +242,12 @@ export const standingNow = Effect.fn("KinPulse.standingNow")(function* (
     orgId,
     sensed.map((fact) => fact.key),
   );
-  const holds = yield* liveHolds(orgId, at);
+  const holds = indexHolds(yield* liveHolds(orgId, at), { _tag: "owner" });
   return sensed.flatMap((one): Array<KinPulseFact> => {
     if (
       quiet(one, shell, onDeals) ||
       handledOf(stored.get(one.key), at, one) !== null ||
-      asideOf(one, holds, { _tag: "owner" }) !== undefined
+      holds.asideOf(one) !== undefined
     )
       return [];
     const {
@@ -480,13 +483,13 @@ export const read = Effect.fn("KinPulse.read")(function* (input: {
     ? current.filter((fact) => fact.sense !== "sense_overflow")
     : current;
   const holds = yield* liveHolds(orgId, at);
+  const holdIndex = indexHolds(holds, input.viewer);
   // Before a teammate's view drops the scope it can't name: a hold on that client still counts.
-  const asides = new Map(
-    sensed.flatMap((fact) => {
-      const hold = asideOf(fact, holds, input.viewer);
-      return hold === undefined ? [] : [[fact.key, hold] as const];
-    }),
-  );
+  const asides = new Map<string, Hold>();
+  for (const fact of sensed) {
+    const hold = holdIndex.asideOf(fact);
+    if (hold !== undefined) asides.set(fact.key, hold);
+  }
   const visible = yield* visibleTo(orgId, input.viewer, sensed, shell, !input.excludeOverflow);
   const scoped = visible.filter(
     (fact) =>
@@ -512,6 +515,20 @@ export const read = Effect.fn("KinPulse.read")(function* (input: {
   // A teammate sees their own holds, and the company's only where it covers what they see; a
   // scoped read, those on what it is about or covering a fact in it.
   const narrowed = scope?.client !== undefined || scope?.project !== undefined;
+  const visibleHoldIds = new Set<string>();
+  if (input.viewer._tag !== "owner") {
+    for (const fact of visible) {
+      const id = asides.get(fact.key)?.holdId;
+      if (id !== undefined) visibleHoldIds.add(id);
+    }
+  }
+  const scopedHoldIds = new Set<string>();
+  if (narrowed) {
+    for (const fact of scoped) {
+      const id = asides.get(fact.key)?.holdId;
+      if (id !== undefined) scopedHoldIds.add(id);
+    }
+  }
   const shownHolds = holdsFor(holds, input.viewer).filter(
     (hold) =>
       (input.withAside !== true ||
@@ -520,12 +537,12 @@ export const read = Effect.fn("KinPulse.read")(function* (input: {
         )) &&
       (input.viewer._tag === "owner" ||
         hold.forPersonId !== null ||
-        visible.some((fact) => asides.get(fact.key)?.holdId === hold.holdId)) &&
+        visibleHoldIds.has(hold.holdId)) &&
       (!narrowed ||
         [scope?.client, scope?.project].some(
           (name) => name !== undefined && matches(hold.title, hold.recordKey, name),
         ) ||
-        scoped.some((fact) => asides.get(fact.key)?.holdId === hold.holdId)),
+        scopedHoldIds.has(hold.holdId)),
   );
   return {
     asOf: iso(at),
@@ -551,7 +568,7 @@ const tellHolders = Effect.fn("KinPulse.tellHolders")(function* (
   ctx: SenseContext,
   facts: ReadonlyArray<SensedFact>,
   stored: ReadonlyMap<string, StoredRow>,
-  holds: ReadonlyArray<Hold>,
+  holds: PersonHoldIndex,
   shell: Shell,
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -572,7 +589,7 @@ const tellHolders = Effect.fn("KinPulse.tellHolders")(function* (
     const open = { ...fact, handled: handledOf(stored.get(fact.key), at, sensed) };
     return open.handled === null &&
       (forHolder(open, at, zone) || entryForHolder(open, at, zone)) &&
-      asideOf(fact, holds, { _tag: "owner" }) === undefined
+      holds.owner.asideOf(fact) === undefined
       ? [open]
       : [];
   });
@@ -596,10 +613,7 @@ const tellHolders = Effect.fn("KinPulse.tellHolders")(function* (
           : undefined;
     if (party === undefined) continue;
     // A teammate's own hold on it, or one on its project or client, keeps it from them.
-    if (
-      fact.actor._tag === "person" &&
-      asideOf(fact, holds, { _tag: "people", people: [fact.actor.personId] }) !== undefined
-    )
+    if (fact.actor._tag === "person" && holds.forPerson(fact.actor.personId, fact) !== undefined)
       continue;
     const entry = parties.get(party.to) ?? { agentId: party.agentId, facts: [] };
     entry.facts.push(fact);
@@ -717,7 +731,7 @@ const promisedTold = Effect.fn("KinPulse.promisedTold")(function* (
   chief: KinAgentId,
   due: ReadonlyArray<KinPulseFact>,
   present: ReadonlySet<string>,
-  holds: ReadonlyArray<Hold>,
+  holds: PersonHoldIndex,
   shell: Shell,
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -775,7 +789,7 @@ const promisedTold = Effect.fn("KinPulse.promisedTold")(function* (
       personId === fact.actor.personId ||
       !here.has(personId) ||
       level.has(personId) ||
-      asideOf(fact, holds, { _tag: "people", people: [personId] }) !== undefined
+      holds.forPerson(personId, fact) !== undefined
     )
       continue;
     const [tell] = yield* untold({ orgId, personId, facts: [fact], at, zone, anyState: true });
@@ -901,12 +915,13 @@ export const tick = Effect.fn("KinPulse.tick")(function* (orgId: KinOrgId, at: n
         facts.map((fact) => fact.key),
       );
       const holds = yield* liveHolds(orgId, at);
+      const holdIndex = indexHoldsByPerson(holds);
       // Owner-level screens read Needs attention again only on this topic, so any change to what
       // was sensed or is set aside moves it: a fact's words, progress, or a handling running out.
       const handled = facts.filter(
         (fact) =>
           handledOf(stored.get(fact.key), at, fact) !== null ||
-          asideOf(fact, holds, { _tag: "owner" }) !== undefined,
+          holdIndex.owner.asideOf(fact) !== undefined,
       );
       const sensedNow = shortHash(
         `${sensedText}\0${handled.map((fact) => fact.key).join("\n")}`,
@@ -961,7 +976,7 @@ export const tick = Effect.fn("KinPulse.tick")(function* (orgId: KinOrgId, at: n
         )
           continue;
         // Set aside: it wakes no one; when the hold ends, the check-in tells it once.
-        if (asideOf(fact, holds, { _tag: "owner" }) !== undefined) continue;
+        if (holdIndex.owner.asideOf(fact) !== undefined) continue;
         // A wake for it still queued (held for the morning, say) carries it: one turn per fact.
         const [waiting] = yield* sql<{ one: number }>`SELECT 1 AS one FROM kin_events
           WHERE org_id = ${orgId} AND tag = 'pulse' AND state = 'queued'
@@ -1022,7 +1037,7 @@ export const tick = Effect.fn("KinPulse.tick")(function* (orgId: KinOrgId, at: n
         sees: (personId) => visibleTo(orgId, { _tag: "people", people: [personId] }, facts, shell),
         shell,
       });
-      const told = yield* tellHolders(ctx, facts, stored, holds, shell);
+      const told = yield* tellHolders(ctx, facts, stored, holdIndex, shell);
       const open = facts.flatMap((sensed): Array<KinPulseFact> => {
         const {
           yours: _yours,
@@ -1035,9 +1050,9 @@ export const tick = Effect.fn("KinPulse.tick")(function* (orgId: KinOrgId, at: n
         } = sensed;
         const handled = handledOf(stored.get(fact.key), at, sensed);
         const aside =
-          asideOf(fact, holds, { _tag: "owner" }) !== undefined ||
-          (fact.actor._tag === "person" &&
-            asideOf(fact, holds, { _tag: "people", people: [fact.actor.personId] }) !== undefined);
+          (fact.actor._tag === "person"
+            ? holdIndex.forPerson(fact.actor.personId, fact)
+            : holdIndex.owner.asideOf(fact)) !== undefined;
         return handled === null && !aside ? [{ ...fact, handled }] : [];
       });
       // What only a person can answer: one tap on Kin's own card (`factCards.ts`).

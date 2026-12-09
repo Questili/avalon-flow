@@ -4587,3 +4587,135 @@ describe("list sections", () => {
       }).pipe(Effect.provide(chatLayer)),
   );
 });
+
+describe("indexed pulse holds", () => {
+  it.effect(
+    "shownHolds filters company holds by visible/scoped hold IDs and preserves teammate holds",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const at = B + 12 * DAY;
+        const company = { _tag: "may" as const, forPersonId: null, onWordOf: owner };
+        // Company holds C-1 (covers INV-5 & W-10, neither visible to Meera) and W-9 (shared, visible to Meera).
+        yield* KinPulse.aside({
+          orgId,
+          at,
+          viewer: { _tag: "owner" },
+          by: { _tag: "person", personId: owner },
+          recordKey: "C-1",
+          action: "set",
+          until: null,
+          note: null,
+          holding: company,
+        });
+        yield* KinPulse.aside({
+          orgId,
+          at: at + 1,
+          viewer: { _tag: "owner" },
+          by: { _tag: "person", personId: owner },
+          recordKey: "W-9",
+          action: "set",
+          until: null,
+          note: null,
+          holding: company,
+        });
+        // Meera holds her own task W-8.
+        const meera = { _tag: "people" as const, people: [mate] };
+        yield* KinPulse.aside({
+          orgId,
+          at: at + 2,
+          viewer: meera,
+          by: { _tag: "person", personId: mate },
+          recordKey: "W-8",
+          action: "set",
+          until: null,
+          note: null,
+          holding: { _tag: "may", forPersonId: mate, onWordOf: null },
+        });
+        // Owner sees all company holds, not Meera's personal hold.
+        const ownerAll = yield* KinPulse.read({
+          orgId,
+          at: at + 3,
+          viewer: { _tag: "owner" },
+          includeHandled: true,
+        });
+        assert.deepStrictEqual(
+          ownerAll.setAside?.map((one) => one.record.key),
+          ["C-1", "W-9"],
+        );
+        // Owner scoped to client C-1 sees only C-1's hold (W-9 is outside C-1).
+        const ownerScoped = yield* KinPulse.read({
+          orgId,
+          at: at + 3,
+          viewer: { _tag: "owner" },
+          scope: { client: "C-1" },
+          includeHandled: true,
+        });
+        assert.deepStrictEqual(
+          ownerScoped.setAside?.map((one) => one.record.key),
+          ["C-1"],
+        );
+        // Meera sees company hold W-9 (covers a visible fact) and her own hold W-8, but NOT C-1.
+        const mateAll = yield* KinPulse.read({
+          orgId,
+          at: at + 3,
+          viewer: meera,
+          includeHandled: true,
+        });
+        assert.deepStrictEqual(
+          mateAll.setAside?.map((one) => one.record.key),
+          ["W-9", "W-8"],
+        );
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "KinPulse.tick respects company and teammate holds across wakes, holder notices, and open facts",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const at = B + 12 * DAY;
+        // Company sets C-1 aside (suppresses agent wakes for INV-5 and W-10).
+        yield* KinPulse.aside({
+          orgId,
+          at,
+          viewer: { _tag: "owner" },
+          by: { _tag: "person", personId: owner },
+          recordKey: "C-1",
+          action: "set",
+          until: null,
+          note: null,
+          holding: { _tag: "may", forPersonId: null, onWordOf: null },
+        });
+        // Meera sets her own late task W-8 aside (suppresses holder notice to Meera, not owner view).
+        yield* KinPulse.aside({
+          orgId,
+          at: at + 1,
+          viewer: { _tag: "people", people: [mate] },
+          by: { _tag: "person", personId: mate },
+          recordKey: "W-8",
+          action: "set",
+          until: null,
+          note: null,
+          holding: { _tag: "may", forPersonId: mate, onWordOf: null },
+        });
+        const tickResult = yield* KinPulse.tick(orgId, at + 2);
+        const woke = yield* sql<{ json: string }>`SELECT json FROM kin_events WHERE tag = 'pulse'
+          ORDER BY event_id`;
+        // C-1's invoice INV-5 does not wake finance; unheld INV-1 does.
+        assert.isFalse(woke.some((event) => event.json.includes("INV-5")));
+        assert.isTrue(woke.some((event) => event.json.includes("INV-1")));
+        // Meera is not told about W-8 because of her personal hold.
+        assert.isFalse(
+          tickResult.told.some((entry) => entry.to === mate && entry.key.includes("W-8")),
+        );
+        // Owner still sees W-8 as open (personal hold does not hide from owner).
+        const ownerRead = yield* KinPulse.read({ orgId, at: at + 2, viewer: { _tag: "owner" } });
+        assert.include(
+          ownerRead.facts.map((fact) => fact.subject.key),
+          "W-8",
+        );
+      }).pipe(Effect.provide(chatLayer)),
+  );
+});

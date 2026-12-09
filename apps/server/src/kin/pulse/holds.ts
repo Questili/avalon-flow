@@ -122,9 +122,97 @@ const counts = (hold: Hold, reader: Reader) =>
 export const asideOf = (fact: Covered, holds: ReadonlyArray<Hold>, reader: Reader) =>
   holds.find((hold) => counts(hold, reader) && covers(hold, fact));
 
+type IndexedHold = { readonly hold: Hold; readonly index: number };
+
+interface HoldBuckets {
+  readonly byRecordId: Map<string, IndexedHold>;
+  readonly byScopeKey: Map<string, IndexedHold>;
+}
+
+const addToBuckets = (buckets: HoldBuckets, hold: Hold, index: number) => {
+  if (!buckets.byRecordId.has(hold.recordId))
+    buckets.byRecordId.set(hold.recordId, { hold, index });
+  if (COVERS_ALL.has(hold.register) && !buckets.byScopeKey.has(hold.recordKey))
+    buckets.byScopeKey.set(hold.recordKey, { hold, index });
+};
+
+const pickEarlier = (a: IndexedHold | undefined, b: IndexedHold | undefined) =>
+  a === undefined ? b : b === undefined ? a : a.index <= b.index ? a : b;
+
+const lookupBuckets = (
+  buckets: HoldBuckets | undefined,
+  fact: Covered,
+): IndexedHold | undefined => {
+  if (buckets === undefined) return undefined;
+  const byRecord =
+    fact.subject.recordId === undefined ? undefined : buckets.byRecordId.get(fact.subject.recordId);
+  const byClient =
+    fact.scope.clientKey === undefined ? undefined : buckets.byScopeKey.get(fact.scope.clientKey);
+  const byProject =
+    fact.scope.projectKey === undefined ? undefined : buckets.byScopeKey.get(fact.scope.projectKey);
+  return pickEarlier(pickEarlier(byRecord, byClient), byProject);
+};
+
+export interface HoldIndex {
+  readonly asideOf: (fact: Covered) => Hold | undefined;
+}
+
+/**
+ * Pre-indexes applicable holds for `reader` in O(H) so repeated `asideOf` lookups run in O(1)
+ * while preserving exact `holds.find(...)` order precedence across record, client, and project keys.
+ */
+export const indexHolds = (holds: ReadonlyArray<Hold>, reader: Reader): HoldIndex => {
+  const people = reader._tag === "people" ? new Set(reader.people) : undefined;
+  const buckets: HoldBuckets = { byRecordId: new Map(), byScopeKey: new Map() };
+  for (let index = 0; index < holds.length; index++) {
+    const hold = holds[index]!;
+    if (hold.forPersonId === null || (people !== undefined && people.has(hold.forPersonId)))
+      addToBuckets(buckets, hold, index);
+  }
+  return {
+    asideOf: (fact) => lookupBuckets(buckets, fact)?.hold,
+  };
+};
+
+export interface PersonHoldIndex {
+  readonly owner: HoldIndex;
+  readonly forPerson: (personId: string, fact: Covered) => Hold | undefined;
+}
+
+/**
+ * Pre-indexes company holds and per-person holds in a single O(H) pass so multi-person callers
+ * (such as `KinPulse.tick`) can resolve owner and single-person `asideOf` queries in O(1).
+ */
+export const indexHoldsByPerson = (holds: ReadonlyArray<Hold>): PersonHoldIndex => {
+  const ownerBuckets: HoldBuckets = { byRecordId: new Map(), byScopeKey: new Map() };
+  const byPerson = new Map<string, HoldBuckets>();
+  for (let index = 0; index < holds.length; index++) {
+    const hold = holds[index]!;
+    if (hold.forPersonId === null) {
+      addToBuckets(ownerBuckets, hold, index);
+    } else {
+      let personBuckets = byPerson.get(hold.forPersonId);
+      if (personBuckets === undefined) {
+        personBuckets = { byRecordId: new Map(), byScopeKey: new Map() };
+        byPerson.set(hold.forPersonId, personBuckets);
+      }
+      addToBuckets(personBuckets, hold, index);
+    }
+  }
+  return {
+    owner: { asideOf: (fact) => lookupBuckets(ownerBuckets, fact)?.hold },
+    forPerson: (personId, fact) =>
+      pickEarlier(lookupBuckets(ownerBuckets, fact), lookupBuckets(byPerson.get(personId), fact))
+        ?.hold,
+  };
+};
+
 /** The holds a reader sees, one per record: theirs and the company's. */
-export const holdsFor = (holds: ReadonlyArray<Hold>, reader: Reader) =>
-  holds.filter((hold) => counts(hold, reader));
+export const holdsFor = (holds: ReadonlyArray<Hold>, reader: Reader) => {
+  if (reader._tag === "owner") return holds.filter((hold) => hold.forPersonId === null);
+  const people = new Set(reader.people);
+  return holds.filter((hold) => hold.forPersonId === null || people.has(hold.forPersonId));
+};
 
 /** A hold as a screen or an agent reads it; `liftable` for this reader. */
 export const asideView = (hold: Hold, reader: Reader, readerId?: string): KinPulseAside => ({
