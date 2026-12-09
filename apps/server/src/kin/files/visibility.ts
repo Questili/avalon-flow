@@ -223,20 +223,16 @@ export const recordsSeen = Effect.fn("KinFiles.recordsSeen")(function* (
   return seen;
 });
 /**
- * What gates a chain: the client, project or task of the deepest role folder in it (a project's
- * own people reach it inside a client they can't see), and each mirrored doc at the version Files
- * holds. A doc is open only when that version is the latest and the person reads it in Docs now:
- * while the mirror is behind, it is closed below the owner level.
+ * What gates a chain: the client, project or task behind each role folder in it, and each
+ * mirrored doc at the version Files holds. A doc is open only when that version is the latest and
+ * the person reads it in Docs now: while the mirror is behind, it is closed below the owner level.
  */
-const gatesOf = (chain: ReadonlyArray<Row>) => {
-  const record = chain.map((node) => roleRecord(node.role)).findLast((one) => one !== undefined);
-  return [
-    ...(record === undefined ? [] : [record]),
-    ...chain.flatMap((node) =>
-      node.recordId === null ? [] : [`${node.recordId}@${node.docVersion ?? 0}`],
-    ),
-  ];
-};
+const gatesOf = (chain: ReadonlyArray<Row>) =>
+  chain.flatMap((node) => {
+    const record = roleRecord(node.role);
+    if (record !== undefined) return [record];
+    return node.recordId === null ? [] : [`${node.recordId}@${node.docVersion ?? 0}`];
+  });
 /**
  * A chain's reach as structure, the same whoever is on the team today. Kin's own owners-only mark
  * under Money (`money`) opens to people with Money; any other owners-only mark to nobody below the

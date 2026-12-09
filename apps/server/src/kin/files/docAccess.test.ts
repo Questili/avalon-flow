@@ -194,9 +194,8 @@ describe("Files is the one rule for docs", () => {
       // Nothing changes on a second run, nor after a restart's full sweep.
       assert.strictEqual(yield* t.files.syncDocs(orgId), 0);
       assert.deepStrictEqual(yield* counts(), once, "a second run adds nothing");
-      // Nobody sees a doc after the move they did not see before it. The one doc refiled wider
-      // in Docs after it was mirrored goes home kept to the owners (Files never widens on a move),
-      // so below the owner level it is the one doc anyone stops seeing, until someone lifts it.
+      // Nobody sees a doc after the move they did not see before it, nor loses one: the doc
+      // refiled to the company after it was mirrored goes home, as the same people read it there.
       for (const persona of PERSONAS) {
         const now = yield* docsSeen(persona, "now");
         const was = before.get(persona)!;
@@ -207,8 +206,8 @@ describe("Files is the one rule for docs", () => {
         );
         assert.deepStrictEqual(
           sorted([...was].filter((key) => !now.has(key))),
-          ["owner", "coOwner"].includes(persona) ? [] : ["D-3"],
-          `${persona} loses only the doc refiled wider`,
+          [],
+          `${persona} loses nothing`,
         );
       }
     }));

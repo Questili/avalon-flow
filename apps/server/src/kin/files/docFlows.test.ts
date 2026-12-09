@@ -100,21 +100,24 @@ describe("The one-time move", () => {
     }),
   );
 
-  flowTest("files a doc refiled after it was copied into its new home, once", () =>
-    Effect.gen(function* () {
-      const { files } = yield* seedFlow;
-      yield* files.syncDocs(orgId);
-      const sql = yield* SqlClient.SqlClient;
-      // Refiled the way a host with Files off left it: the doc moved, its file never told.
-      yield* sql`UPDATE kin_records SET project_id = 'p1', party_id = 'c1'
+  flowTest(
+    "files a doc refiled while Files was off in its new home, once, when its readers are the same",
+    () =>
+      Effect.gen(function* () {
+        const { files } = yield* seedFlow;
+        yield* files.syncDocs(orgId);
+        const sql = yield* SqlClient.SqlClient;
+        // Refiled the way a host with Files off left it: the doc moved, its file never told.
+        yield* sql`UPDATE kin_records SET project_id = 'p1', party_id = 'c1'
         WHERE org_id = ${orgId} AND key = 'D-14'`;
-      assert.strictEqual(yield* folderOf("D-14"), "Clients › Quay lights");
-      yield* files.syncDocs(orgId);
-      assert.strictEqual(yield* folderOf("D-14"), "Clients › Harbourline › Harbour refit");
-      const once = yield* counts;
-      yield* files.syncDocs(orgId);
-      assert.deepStrictEqual(yield* counts, once);
-    }),
+        assert.strictEqual(yield* folderOf("D-14"), "Clients › Quay lights");
+        // Both projects open to the same people, so it goes to its new home.
+        yield* files.syncDocs(orgId);
+        assert.strictEqual(yield* folderOf("D-14"), "Clients › Harbourline › Harbour refit");
+        const once = yield* counts;
+        yield* files.syncDocs(orgId);
+        assert.deepStrictEqual(yield* counts, once);
+      }),
   );
 
   flowTest("follows a refile at once, and never lets more people in than before", () =>

@@ -1340,8 +1340,8 @@ const make = Effect.gen(function* () {
   ) {
     const owner = yield* ownerLevel(person.orgId, person.personId);
     const rows = yield* sql<{ served: number }>`SELECT
-          ${owner ? sql`NOT ${docFileGone(sql)}` : docFileServed(sql, person.personId)} AS served
-        FROM kin_doc_versions pv JOIN kin_records r ON r.org_id = pv.org_id AND r.record_id = pv.record_id
+          (r.record_id IS NOT NULL AND ${owner ? sql`NOT ${docFileGone(sql)}` : docFileServed(sql, person.personId)}) AS served
+        FROM kin_doc_versions pv LEFT JOIN kin_records r ON r.org_id = pv.org_id AND r.record_id = pv.record_id
         WHERE pv.org_id = ${person.orgId}
           AND ${pictures ? sql`r.origin_key LIKE ${`${PICTURE_DOC_ORIGIN}%`}` : sql`1 = 1`}
           AND (pv.record_id, pv.version) IN (SELECT record_id, version FROM kin_doc_versions
@@ -1353,14 +1353,33 @@ const make = Effect.gen(function* () {
     return rows.length === 0 ? undefined : rows.some((row) => row.served === 1);
   });
   /**
-   * A doc version's file (made, saved from mail, uploaded) by `docVersionsServed`. A file a doc's
+   * A doc version's file only where `docVersionsServed` lets it, and then still narrower: mail
+   * saved for one person is theirs alone, the owner's included; a made file is the asking
+   * person's or its agent's owner's, and the company's mail the owner level's. A file a doc's
    * markdown shows, or the company's logo, is read by the org's owner.
    */
   const docFileReadable = (caller: PersonCaller, attachmentId: string) =>
     Effect.forEach("_tag" in caller ? [caller] : caller, (person) =>
       Effect.gen(function* () {
         const served = yield* docVersionsServed(person, attachmentId, false);
-        if (served !== undefined) return served;
+        if (served === false) return false;
+        const [imported] = yield* sql<{ privateTo: string | null }>`SELECT
+            json_extract(file_json, '$.source.privateTo') AS "privateTo"
+          FROM kin_doc_versions
+          WHERE org_id = ${person.orgId} AND file_attachment_id = ${attachmentId}
+            AND json_extract(file_json, '$.source.kind') = 'mail'
+          LIMIT 1`;
+        if (imported !== undefined)
+          return imported.privateTo === null
+            ? yield* ownerLevel(person.orgId, person.personId)
+            : imported.privateTo === person.personId;
+        const made = yield* sql`SELECT 1 FROM kin_doc_versions v
+          JOIN kin_doc_jobs j ON j.org_id = v.org_id AND j.worker_id = v.worker_id
+          LEFT JOIN kin_agents a ON a.org_id = j.org_id AND a.agent_id = j.agent_id
+          WHERE v.org_id = ${person.orgId} AND v.file_attachment_id = ${attachmentId}
+            AND (a.owner_person_id = ${person.personId} OR j.asked_by_person_id = ${person.personId})
+          LIMIT 1`;
+        if (made.length > 0) return true;
         const shown = yield* sql`SELECT 1 FROM kin_doc_files
           WHERE org_id = ${person.orgId} AND attachment_id = ${attachmentId}
           UNION ALL SELECT 1 FROM kin_company_profile

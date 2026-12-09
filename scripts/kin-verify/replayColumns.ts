@@ -118,6 +118,7 @@ export const replayColumns = new Map([
     "kin_files",
     "audience bytes chain_json changed_at changed_by_id changed_by_key changed_by_kind created_at device disk_key disk_name doc_version file_id inode kind mime_type name name_key org_id owners_only parent_id record_id role serial sha256 source_key trashed_at trashed_by_id trashed_by_key trashed_by_kind trashed_reach_json untrusted",
   ],
+  ["kin_files_trash_kept", "org_id record_id"],
   ["kin_floor_notices", "agent_id chat_id message_id org_id posted_at"],
   [
     "kin_floor_runs",

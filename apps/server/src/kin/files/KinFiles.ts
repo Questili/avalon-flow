@@ -50,7 +50,7 @@ export const layer = Layer.effectContext(
     const mirror = {
       written: Effect.fn("KinDocMirror.written")((orgId: KinOrgId, recordId: string) =>
         sql.afterCommit(
-          files.syncDoc(orgId, recordId).pipe(
+          files.syncDoc(orgId, recordId, undefined, true).pipe(
             Effect.catchCause((cause) =>
               Effect.logWarning("Kin couldn't mirror a doc into Files.", cause),
             ),

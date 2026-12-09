@@ -4231,16 +4231,15 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
       readersCan: ["draft", "owners", "team"],
     });
     assert.notProperty(yield* listed(rhea), "draftOf");
-    const arjunRead = yield* OwnerDocs.get([arjun], { orgId, key });
-    assert.notProperty(arjunRead, "readers");
-    assert.notProperty(arjunRead, "readersCan");
+    // Owners means the owners and Zoya, in a project too: Arjun, on it, no longer reads it.
+    assert.isFalse(yield* reads(arjun, key));
     assert.deepInclude(yield* Effect.flip(set(arjun, "team")), {
-      reason: "not_allowed",
-      message: "Only the person writing this doc, or an owner, can change who reads it.",
+      reason: "not_found",
+      message: `No doc ${key}.`,
     });
+    const arjunRead = yield* OwnerDocs.get([zoya], { orgId, key });
     yield* projectMembers([`person:${zoya.personId}`]);
-    // Filed in a project, it is everyone's to read, Arjun's off the project too.
-    assert.isTrue(yield* reads(arjun, key));
+    assert.isFalse(yield* reads(arjun, key));
     const team = yield* set(zoya, "team", arjunRead.rev);
     assert.strictEqual(team.readers, "team");
     assert.isTrue(yield* reads(arjun, key));
@@ -4270,7 +4269,8 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
     assert.strictEqual(reasonOf(yield* Effect.flip(set(zoya, "draft", team.rev))), "conflict");
     assert.isTrue(yield* reads(arjun, key), "a project's doc, not on the project");
     assert.strictEqual((yield* set(meera, "owners")).readers, "owners");
-    assert.isTrue(yield* reads(arjun, key), "filed in a project, unlabelled");
+    // Owners on a draft filed in a project is the owners and Zoya, nobody else (the review's HARM 4).
+    assert.isFalse(yield* reads(arjun, key), "owners, in a project too");
     const keptToOwners = yield* OwnerDocs.label([rhea], { orgId, key, sensitive: true });
     assert.notProperty(keptToOwners, "readers");
     assert.notProperty(keptToOwners, "readersCan");

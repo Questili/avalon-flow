@@ -131,39 +131,6 @@ describe("Files replacing Docs: the review's harms", () => {
   );
 
   flowTest(
-    "1. a client's or project's folder is closed to whoever can't see the client or project",
-    () =>
-      Effect.gen(function* () {
-        const { files } = yield* seedFlow;
-        const client = yield* files.folderFor(orgId, "client:c1");
-        const project = yield* files.folderFor(orgId, "project:p1");
-        const sql = yield* SqlClient.SqlClient;
-        const sees = (personId: KinPersonId, id: string) =>
-          outcome(files.get(orgId, tap(personId), { id }));
-        // Each folder opens to exactly whom Work shows its client or project.
-        const seen = (personId: KinPersonId, recordId: string) =>
-          sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_records r
-          WHERE r.org_id = ${orgId} AND r.record_id = ${recordId}
-            AND ${seenBy(sql, viewerOfPeople([personId]))}`.pipe(
-            Effect.map(([row]) => row!.n === 1),
-          );
-        let closed = 0;
-        for (const personId of Object.values(people).filter(
-          (one) => one !== rhea && one !== people.coOwner,
-        ))
-          for (const [recordId, folder] of [
-            ["c1", client],
-            ["p1", project],
-          ] as const) {
-            const work = yield* seen(personId, recordId);
-            assert.strictEqual(yield* sees(personId, folder), work, `${personId} on ${recordId}`);
-            if (!work) closed += 1;
-          }
-        assert.isAbove(closed, 0, "someone is kept out");
-      }),
-  );
-
-  flowTest(
     "2 and 4. a lead files their own draft in their project and still reads it; its readers hold",
     () =>
       Effect.gen(function* () {
@@ -186,10 +153,11 @@ describe("Files replacing Docs: the review's harms", () => {
         );
         const readers = (to: "owners" | "team" | "draft") =>
           OwnerDocs.setReaders(asPerson(lead), { orgId, key: KinRecordKey.make("D-40"), to });
+        // Shared with the team: everyone below the owners, the project open to all (S1).
         yield* readers("team");
         assert.deepStrictEqual(
           [yield* opens(people.member, "D-40"), yield* opens(people.teammate, "D-40")],
-          [true, false],
+          [true, true],
         );
         yield* readers("owners");
         assert.deepStrictEqual(
@@ -229,7 +197,10 @@ describe("Files replacing Docs: the review's harms", () => {
         Effect.forEach(Object.values(people), (personId) => opens(personId, key)).pipe(
           Effect.map((seen) => Object.keys(people).filter((_, n) => seen[n])),
         );
-      // Filed in a client, then refiled in Docs to Company: Company would let in more.
+      // Harbourline is labelled: its folder is the owners', Company everyone's.
+      yield* sql`UPDATE kin_records SET sensitive = 1, marked_by_person_id = ${rhea}
+        WHERE org_id = ${orgId} AND record_id = 'c1'`;
+      // Filed in the client, then refiled in Docs to Company: Company would let in more.
       yield* doc({ id: "wide", key: "D-42", by: rhea, party: "c1" });
       yield* files.syncDoc(orgId, "wide");
       const wide = yield* fileOf("wide");

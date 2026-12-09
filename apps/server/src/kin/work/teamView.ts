@@ -352,9 +352,8 @@ const legacyPersonSees = (sql: SqlClient.SqlClient, personId: KinPersonId | Stat
     AND ${teamListRow(sql, personId)})) END), 0)`;
 
 /** `role` of folder `n` without a given-up suffix (`client:<record>~<file>`), as `roleRecord` reads it. */
-const folderRole = (sql: SqlClient.SqlClient, alias = "n") =>
-  sql`(CASE WHEN instr(${sql(alias)}.role, '~') > 0
-    THEN substr(${sql(alias)}.role, 1, instr(${sql(alias)}.role, '~') - 1) ELSE ${sql(alias)}.role END)`;
+const folderRole = (sql: SqlClient.SqlClient) =>
+  sql`(CASE WHEN instr(n.role, '~') > 0 THEN substr(n.role, 1, instr(n.role, '~') - 1) ELSE n.role END)`;
 /** `role` names a client's, project's or task's folder (`files/visibility.ts` `roleRecord`). */
 const recordFolder = (sql: SqlClient.SqlClient, role: Statement.Fragment) =>
   sql`(${role} LIKE 'client:%' OR ${role} LIKE 'project:%' OR ${role} LIKE 'task:%')`;
@@ -368,14 +367,17 @@ const fileOwnerHas = (
     AND sp.person_id = ${typeof personId === "string" ? stableBinding(sql, personId) : personId}
     AND sp.${sql.literal(place)} = 1)`;
 /**
- * The client, project or task `r` behind a folder, as this person reaches it: by the rule Work
- * reads the record itself by, so whoever can't see it can't see its folder, and its holder sees
- * a task they labelled. The one gate every Files read asks, here and in `files/visibility.ts`.
+ * The client, project or task `r` behind a folder, as this person reaches it: a task by Work's
+ * own rule, so only who sees the task sees its folder, its holder whatever they labelled; a
+ * client or project open to everyone unless it, its client or its project's client is labelled.
+ * The one gate every Files read asks, here and in `files/visibility.ts`.
  */
 export const gateRecordSeen = (
   sql: SqlClient.SqlClient,
   personId: KinPersonId | Statement.Fragment,
-) => sql`COALESCE(${recordSeesNotDoc(sql, personId)}, 0)`;
+) =>
+  sql`(CASE WHEN r.register_id = 'work' THEN COALESCE(${recordSeesNotDoc(sql, personId)}, 0)
+    ELSE NOT ${sensitiveNow(sql)} END)`;
 const gateSeen = (
   sql: SqlClient.SqlClient,
   personId: KinPersonId | Statement.Fragment,
@@ -400,7 +402,7 @@ const docGateSeen = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement
  * or task's folder open to them (`gateRecordSeen`), nothing in Trash wider than when it went, the
  * chain whole. With `fileOpen` it is the one rule for who may see a file.
  */
-export const fileChainOpen = (
+const fileChainOpen = (
   sql: SqlClient.SqlClient,
   personId: KinPersonId | Statement.Fragment,
 ) =>
@@ -412,10 +414,6 @@ export const fileChainOpen = (
       AND ((n.audience = 'owners' AND n.owners_only = 0)
         OR (n.owners_only = 1 AND NOT ${moneyOpen(sql, personId)})
         OR (${recordFolder(sql, folderRole(sql))}
-          AND NOT EXISTS (SELECT 1 FROM kin_files dn WHERE dn.org_id = s.org_id
-            AND (dn.file_id = s.file_id OR dn.file_id IN (SELECT value FROM json_each(s.chain_json)))
-            AND ${recordFolder(sql, folderRole(sql, "dn"))}
-            AND n.file_id IN (SELECT value FROM json_each(dn.chain_json)))
           AND NOT ${gateSeen(sql, personId, sql`substr(${folderRole(sql)}, instr(${folderRole(sql)}, ':') + 1)`)})
         OR (n.trashed_reach_json IS NOT NULL AND (NOT json_valid(n.trashed_reach_json)
           OR json_extract(n.trashed_reach_json, '$.owners') IS NOT 0

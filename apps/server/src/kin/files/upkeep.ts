@@ -21,6 +21,7 @@ import {
   chainIn,
   type FilesActor,
   filingRole,
+  reachOf,
   roleRecord,
   type Row,
 } from "./visibility.ts";
@@ -51,6 +52,7 @@ export const withUpkeep = (core: FilesCore) => {
     restoreOne,
     replaceBytes,
     readersOf,
+    checkChange,
     draftOf,
     chainNow,
     planMove,
@@ -209,6 +211,8 @@ export const withUpkeep = (core: FilesCore) => {
     orgId: KinOrgId,
     recordId: string,
     by?: { readonly actor: FilesActor; readonly batchId: string },
+    /** A refile someone just made in Docs: follow it at once, never wider. */
+    follow = by !== undefined,
   ) {
     yield* rootOf(orgId);
     // The doc is read inside the change that files it, so a newer write is never undone.
@@ -301,9 +305,34 @@ export const withUpkeep = (core: FilesCore) => {
         chain = yield* chainNow(draft, held.fileId);
         const row = chain.at(-1)!;
         let to = stays ? chain.slice(0, -1) : yield* chainNow(draft, homeId);
-        if (!stays) {
-          // Home only when exactly the same people read it there; otherwise it stays put, read
-          // as before, and the owners can see why in the log.
+        let narrow = false;
+        if (!stays && follow) {
+          // A refile just made follows at once; where its home would let in more, it is kept to
+          // the owners there, and the log says so.
+          const verdict = yield* checkChange({
+            orgId,
+            actor: mover,
+            viewer: { all: true },
+            outcomes: [
+              {
+                before: reachOf(chain),
+                after: [...to, { ...row, name, parentId: to.at(-1)!.fileId }],
+              },
+            ],
+            whenWider: "keepNarrow",
+          });
+          narrow = verdict._tag === "go" && verdict.narrow.size > 0;
+          if (narrow)
+            yield* Effect.logWarning(
+              "Kin kept a refiled doc to the owners in Files: its home has more readers.",
+              {
+                recordId,
+                home,
+              },
+            );
+        } else if (!stays) {
+          // The sweep's catch-up (the move): home only when exactly the same people read it
+          // there; otherwise it stays put, read as before, and the owners can see why in the log.
           const after = [...to, { ...row, name, parentId: to.at(-1)!.fileId }];
           const { gains } = yield* readersOf(orgId, [...chain, ...after]);
           const wider = gains(chain, after);
@@ -326,7 +355,7 @@ export const withUpkeep = (core: FilesCore) => {
         yield* planMove(draft, homeId === placed.parentId ? actor : mover, batch(), chain, to, {
           op: homeId === placed.parentId ? "rename" : "move",
           name,
-          audience: keep ? "owners" : row.audience,
+          audience: keep || narrow ? "owners" : row.audience,
         });
         yield* run(draft.steps);
         return true;
