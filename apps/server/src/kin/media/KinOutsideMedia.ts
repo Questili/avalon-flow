@@ -204,6 +204,10 @@ const lockedMediaHeaders = (
   ...extra,
 });
 
+// Our statuses name our reasons (403 refused address, 415 not media, 502 could not load, 504 too slow),
+// so an outside 404 or 403 is our 502; only 416 keeps its meaning for a seek past the end.
+const upstreamFailureStatus = (status: number | undefined) => (status === 416 ? 416 : 502);
+
 const plainErrorResponse = (status: number, reason: string) =>
   HttpServerResponse.text(reason, {
     status,
@@ -383,9 +387,7 @@ const make = Effect.gen(function* () {
         return plainErrorResponse(504, OUTSIDE_MEDIA_REASONS.timedOut);
       case "unreachable":
         return plainErrorResponse(
-          error.status !== undefined && error.status >= 400 && error.status < 500
-            ? error.status
-            : 502,
+          upstreamFailureStatus(error.status),
           OUTSIDE_MEDIA_REASONS.unreachable,
         );
     }
@@ -556,7 +558,7 @@ const make = Effect.gen(function* () {
       if (response.status >= 400) {
         return yield* Effect.fail(
           plainErrorResponse(
-            response.status >= 500 ? 502 : response.status,
+            upstreamFailureStatus(response.status),
             OUTSIDE_MEDIA_REASONS.unreachable,
           ),
         );
@@ -665,7 +667,7 @@ const make = Effect.gen(function* () {
       if (response.status >= 400) {
         yield* Scope.close(rangeScope, Exit.void).pipe(Effect.ignore);
         return plainErrorResponse(
-          response.status >= 500 ? 502 : response.status,
+          upstreamFailureStatus(response.status),
           OUTSIDE_MEDIA_REASONS.unreachable,
         );
       }
@@ -734,7 +736,7 @@ const make = Effect.gen(function* () {
     if (response.status >= 400) {
       yield* Scope.close(streamScope, Exit.void).pipe(Effect.ignore);
       return plainErrorResponse(
-        response.status >= 500 ? 502 : response.status,
+        upstreamFailureStatus(response.status),
         OUTSIDE_MEDIA_REASONS.unreachable,
       );
     }

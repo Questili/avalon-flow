@@ -128,6 +128,7 @@ import {
   type EnvironmentId,
   type KinChatId,
   type KinChatMembersResult,
+  KinOrgId,
   type KinPersonId,
   KinRecordKey,
   type KinSendTry,
@@ -1888,6 +1889,7 @@ function KinChoiceDraft(props: {
           text={kinBodyMarkdown(draft.folds && !open ? draft.preview : draft.markdown)}
           cwd={undefined}
           environmentId={props.environmentId}
+          outsideMedia={{ _tag: "mail", orgId: KinOrgId.make(props.orgId) }}
         />
         {draft.folds ? (
           <Button size="xs" variant="ghost" onClick={() => setOpen(!open)}>

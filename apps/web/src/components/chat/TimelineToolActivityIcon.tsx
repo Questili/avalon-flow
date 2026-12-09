@@ -24,7 +24,7 @@ import {
   ZapIcon,
 } from "lucide-react";
 import { useAssetUrlState } from "../../assets/assetUrls";
-import { useKinBlocksAddress } from "../../kin/KinBlockedImage";
+import { useKinOutsideIcon } from "../../kin/KinOutsideMedia";
 import { cn } from "~/lib/utils";
 import { TimelineRowCtx } from "./timelineRowContext";
 
@@ -180,14 +180,19 @@ function ToolActivityImageIcon(props: {
   const [displayedSrc, setDisplayedSrc] = useState<string | null>(
     () => loadedToolActivityIconSrcs.get(props.cacheKey) ?? null,
   );
-  const isLoading = displayedSrc !== props.src;
+  const src = useKinOutsideIcon(
+    props.src,
+    props.own === true,
+    use(TimelineRowCtx).activeThreadEnvironmentId,
+  );
+  const isLoading = displayedSrc !== src;
   const handleLoadError = (failedSrc: string) => {
     if (loadedToolActivityIconSrcs.get(props.cacheKey) === failedSrc) {
       loadedToolActivityIconSrcs.delete(props.cacheKey);
     }
     setDisplayedSrc((currentSrc) => (currentSrc === failedSrc ? null : currentSrc));
   };
-  if (useKinBlocksAddress(props.src) && !props.own)
+  if (src === null)
     return (
       <WorkEntryIcon
         name={props.fallbackName}
@@ -223,17 +228,17 @@ function ToolActivityImageIcon(props: {
       ) : null}
       {isLoading ? (
         <img
-          src={props.src}
+          src={src}
           alt=""
           aria-hidden
           decoding="async"
           referrerPolicy="no-referrer"
           className="hidden"
           onLoad={() => {
-            loadedToolActivityIconSrcs.set(props.cacheKey, props.src);
-            setDisplayedSrc(props.src);
+            loadedToolActivityIconSrcs.set(props.cacheKey, src);
+            setDisplayedSrc(src);
           }}
-          onError={() => handleLoadError(props.src)}
+          onError={() => handleLoadError(src)}
         />
       ) : null}
     </>

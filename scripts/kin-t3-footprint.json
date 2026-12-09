@@ -482,6 +482,7 @@
     "apps/web/src/components/ThreadNotificationCoordinator.tsx",
     "apps/web/src/components/WorkspacePageHeader.tsx",
     "apps/web/src/components/chat/ComposerAttachmentStrip.tsx",
+    "apps/web/src/components/chat/MarkdownExternalLink.tsx",
     "apps/web/src/components/chat/SecretRequestCard.tsx",
     "apps/web/src/components/chat/TimelineToolActivityIcon.tsx",
     "apps/web/src/components/chat/TimelineWorkGroupRows.tsx",

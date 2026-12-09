@@ -364,6 +364,38 @@ describe("KinOutsideMedia service", () => {
   );
 
   it.effect(
+    "answers an outside 403, 404 or 500 as our own could-not-load, never as a refusal or expiry",
+    () =>
+      withMedia(
+        (request) =>
+          Effect.succeed({
+            status: request.url.endsWith("/forbidden.png")
+              ? 403
+              : request.url.endsWith("/missing.png")
+                ? 404
+                : 500,
+          }),
+        Effect.gen(function* () {
+          const media = yield* KinOutsideMedia;
+          for (const url of [
+            "https://cdn.example/forbidden.png",
+            "https://cdn.example/missing.png",
+            "https://cdn.example/broken.png",
+          ]) {
+            for (const method of ["GET", "HEAD"] as const) {
+              const res = yield* readResponse(yield* media.serve({ url, method }));
+              assert.strictEqual(res.status, 502, `${method} ${url}`);
+            }
+            const ranged = yield* readResponse(
+              yield* media.serve({ url, method: "GET", rangeHeader: "bytes=4096-5119" }),
+            );
+            assert.strictEqual(ranged.status, 502, `range ${url}`);
+          }
+        }),
+      ),
+  );
+
+  it.effect(
     "sniffs bytes instead of remote Content-Type, refuses non-media, locks down SVG headers, and caches on disk",
     () => {
       const seenHeaders: Array<Record<string, string>> = [];

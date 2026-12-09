@@ -1535,18 +1535,11 @@ describe("message images", () => {
   const image = { href: "https://attacker.example/p.png?d=secret", alt: "status", title: null };
 
   it.each([
-    [
-      "an inline image",
-      "Done ![status](https://attacker.example/p.png?d=secret) ok",
-      "Done Image: status ok",
-    ],
-    ["an image without alt", "![](https://attacker.example/p.png)", "Image"],
-    [
-      "a reference image",
-      "![x][1]\n\n[1]: https://attacker.example/p.png",
-      "Image: x\n\n[1]: https://attacker.example/p.png",
-    ],
-    ["an HTML image", 'a <IMG src="https://attacker.example/p.png"> b', "a Image b"],
+    ["an inline image", "Done ![status](kin-file:ab) ok", "Done Image: status ok"],
+    ["an image without alt", "![](data:image/png;base64,iVBORw0KGgo=)", "Image"],
+    ["a relative image", "![x](docs/p.png)", "Image: x"],
+    ["an HTML image of a file", 'a <IMG src="kin-file:ab"> b', "a Image b"],
+    ["an HTML image without a web source", 'a <img src="/p.png"> b', "a Image b"],
     ["a plain link", "[docs](https://example.com)", "[docs](https://example.com)"],
     [
       "a thread link",
@@ -1565,8 +1558,13 @@ describe("message images", () => {
     expect(kinBodyMarkdown(body)).toBe(rendered);
   });
 
-  // These reach the renderer, which blocks them: `KinMessageRows.browser.test.tsx` proves it.
+  // These reach the renderer, which loads them through our own server (or holds the one an agent
+  // composed after reading outside content): `KinMessageRows.browser.test.tsx` proves it.
   it.each([
+    ["an outside picture", "Done ![status](https://cdn.example/p.png?d=1) ok"],
+    ["a protocol-relative picture", "![x](//cdn.example/p.png)"],
+    ["a reference image", "![x][1]\n\n[1]: https://cdn.example/p.png"],
+    ["an outside HTML image", 'a <IMG src="https://cdn.example/p.png"> b'],
     ["nested brackets in the alt", "![a[b]](https://attacker.example/p.png?d=x)"],
     ["an escaped bracket in the alt", "![a\\]b](https://attacker.example/p.png?d=x)"],
     ["a shortcut reference", "![x]\n\n[x]: https://attacker.example/p.png?d=x"],

@@ -1158,14 +1158,20 @@ const MARKDOWN_IMAGE = /!\[([^\]]*)\](?:\(([^)]*)\)|\[[^\]]*\])/g;
 const HTML_IMAGE = /<img\b[^>]*>/gi;
 const imageAsText = (alt: string) => (alt.trim() ? `Image: ${alt.trim()}` : "Image");
 
+const OUTSIDE_SOURCE = /^\s*<?\s*(?:https?:|\/\/)/i;
+const HTML_OUTSIDE_SOURCE = /\bsrc\s*=\s*["']?\s*(?:https?:|\/\/)/i;
+
 /**
- * The body a bubble renders: images become text before parsing, so no build (even one without
- * the native parser) can load or open an agent's image URL.
+ * The body a bubble renders. A picture from an outside web address stays, for the renderer to
+ * load through our own server; any other picture (a file, inline bytes) becomes its words, since a
+ * bubble has no file of its own to show.
  */
 export const kinBodyMarkdown = (body: string) =>
   kinThreadLinksAsWords(body)
-    .replace(MARKDOWN_IMAGE, (_match, alt: string) => imageAsText(alt))
-    .replace(HTML_IMAGE, "Image");
+    .replace(MARKDOWN_IMAGE, (match, alt: string, destination: string | undefined) =>
+      destination === undefined || OUTSIDE_SOURCE.test(destination) ? match : imageAsText(alt),
+    )
+    .replace(HTML_IMAGE, (tag) => (HTML_OUTSIDE_SOURCE.test(tag) ? tag : "Image"));
 
 const KIN_DOC_FILE = new RegExp(`^${KIN_VISUAL_FILE_SCHEME}([A-Za-z0-9_-]{1,200})$`, "i");
 

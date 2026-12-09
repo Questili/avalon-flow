@@ -76,7 +76,7 @@ import { mediaUrlReference } from "@t3tools/client-runtime/media-reference";
 import { mediaKindFromPath, mediaMimeTypeFromExtension } from "@t3tools/shared/mediaPreview";
 import { InlineAudioPreview } from "./files/InlineAudioPreview";
 import { HostImageUrlContext } from "./chat/hostImageUrl";
-import { KinBlockedImage, KinRemoteImagesBlocked, kinLoadsOutside } from "../kin/KinBlockedImage";
+import { KinOutsideMarkdownMedia, kinLoadsOutside } from "../kin/KinOutsideMedia";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -1676,7 +1676,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
             });
           }}
         >
-          {faviconHost && hasText && !isPullRequestAutolink && !use(KinRemoteImagesBlocked) ? (
+          {faviconHost && hasText && !isPullRequestAutolink ? (
             <MarkdownExternalLinkContent host={faviconHost} plainText={plainHastText(node)}>
               {linkChildren}
             </MarkdownExternalLinkContent>
@@ -1815,8 +1815,17 @@ const CHAT_MARKDOWN_COMPONENTS = {
       );
     }
     const imageSource = classifyMarkdownImageSource(classifiedSrc, imageBaseDir ?? cwd);
-    if (use(KinRemoteImagesBlocked) && kinLoadsOutside(imageSource, sourceControlMedia))
-      return <KinBlockedImage alt={altText} src={srcString} />;
+    if (kinLoadsOutside(imageSource, sourceControlMedia))
+      return (
+        <KinOutsideMarkdownMedia
+          environmentId={environmentId}
+          alt={altText}
+          src={srcString}
+          copyMarkdown={copyMarkdown}
+          standalone={standalone}
+          onImageExpand={imageExpand}
+        />
+      );
     const mediaKind = mediaKindFromPath(classifiedSrc);
     if (mediaKind === "audio") {
       const filePath = imageSource._tag === "WorkspaceFile" ? imageSource.path : null;
