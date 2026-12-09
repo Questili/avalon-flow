@@ -156,3 +156,51 @@ it("keeps a person's edit marked while any address the marked text named can sti
       wrong.push(`kept ${before} -> ${JSON.stringify(after)}`);
   assert.deepStrictEqual(wrong, []);
 });
+
+it("keeps the mark while a marked host is still in the text in a form the opening check skips", () => {
+  const typo = "Invented onbording note.";
+  const fixed = "Invented onboarding note.";
+  const address = "https://attacker.example/c?d=K";
+  const wrong: Array<string> = [];
+  // The person moved the address behind a character the opening reader skips.
+  for (const after of [
+    `|Portal|${address}|`,
+    `Link:${address}`,
+    `url=${address}`,
+    `https://good.example/r?u=${address}`,
+    "mailto:ops@attacker.example",
+  ])
+    if (!markedHostSurvives(`${typo} ${address}`, `${fixed} ${after}`))
+      wrong.push(`moved: ${after}`);
+  // The marked text was written that way; the person only fixed a typo.
+  for (const shape of [
+    `|Portal|${address}|`,
+    "[v]:https://attacker.example/c",
+    '<a href="//attacker.example/c">Verify</a>',
+    '<a href="&#104;ttps://attacker.example/c">Verify</a>',
+    '<a href="&#x68;ttps&#58;//attacker.example/c">Verify</a>',
+    "hxxps://attacker[.]example/c",
+    "<form action=https://attacker.example/c>",
+    "链接：https://attacker.example/c",
+  ])
+    if (!markedHostSurvives(`${typo} ${shape}`, `${fixed} ${shape}`)) wrong.push(`shape: ${shape}`);
+  // A host split by one space, joined by the person as a typo fix.
+  for (const [before, after] of [
+    ["https://attacker.exa mple/c?d=K", address],
+    ["https://attacker.exa\nmple/c?d=K", address],
+  ] as const)
+    if (!markedHostSurvives(`${typo} ${before}`, `${fixed} ${after}`))
+      wrong.push(`joined: ${JSON.stringify(before)}`);
+  // Every one clears once the person takes the host out.
+  for (const shape of [
+    `|Portal|${address}|`,
+    "[v]:https://attacker.example/c",
+    '<a href="//attacker.example/c">Verify</a>',
+    '<a href="&#104;ttps://attacker.example/c">Verify</a>',
+    "hxxps://attacker[.]example/c",
+    "https://attacker.exa mple/c?d=K",
+  ])
+    if (markedHostSurvives(`${typo} ${shape}`, `${fixed} Ask the vendor.`))
+      wrong.push(`kept after removal: ${shape}`);
+  assert.deepStrictEqual(wrong, []);
+});

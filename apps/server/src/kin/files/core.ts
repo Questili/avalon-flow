@@ -46,7 +46,7 @@ import { personCanReadChat } from "../chat/memberAccess.ts";
 import { DAY_MS } from "../durations.ts";
 import {
   addressHostsIn,
-  markedHostsSurvive,
+  markedHostSurvives,
   webHostKey,
   clearFileOutsideStamp,
   fileOutsideStamps,
@@ -2153,23 +2153,19 @@ export function build(
   };
   const hostsKeyOf = (sha: string, mimeType: string | null) =>
     `${mimeType?.toLowerCase().split(";", 1)[0]?.trim() === "application/pdf" ? "pdf" : "text"}:${sha}`;
-  /** The hosts stored bytes name as text, or undefined when they can't be read as text. */
-  const hostsOfBytes = Effect.fn("KinFiles.hostsOfBytes")(function* (
-    bytes: { readonly path: string; readonly bytes: number; readonly sha256: string },
+  /** Stored bytes as text, or undefined when they can't be read as text. */
+  const textOf = (
+    bytes: { readonly path: string; readonly bytes: number },
     mimeType: string | null,
-  ) {
-    const key = hostsKeyOf(bytes.sha256, mimeType);
-    const known = textHosts.get(key);
-    if (known !== undefined) return known;
-    const read = yield* Effect.result(readAllText({ ...bytes, mimeType }));
-    if (read._tag === "Failure") return undefined;
-    const hosts = addressHostsIn(read.success);
-    rememberHosts(key, hosts);
-    return hosts;
-  });
+  ) =>
+    Effect.result(readAllText({ ...bytes, mimeType })).pipe(
+      Effect.map((read) => (read._tag === "Success" ? read.success : undefined)),
+    );
   /**
-   * Whether a person's own edit of a marked file leaves its mark: while a host the marked bytes
-   * named is still an address in the new ones (`markedHostSurvives`), or either can't be read.
+   * Whether a person's own edit of a marked file leaves its mark. Bytes this file held before,
+   * from a person or a turn that read nothing outside, come back clean (an Undo); otherwise it stays
+   * while a host the marked bytes named is still in the new ones (`markedHostSurvives`), or either
+   * can't be read.
    */
   const personEditKeepsMark = Effect.fn("KinFiles.personEditKeepsMark")(function* (
     orgId: KinOrgId,
@@ -2177,11 +2173,20 @@ export function build(
     next: { readonly path: string; readonly bytes: number; readonly sha256: string },
   ) {
     if (!(yield* readFileOutsideStamps(orgId, [row.fileId])).has(row.fileId)) return false;
+    const outsideWrite = sql`ch.actor_kind = 'agent' AND EXISTS (SELECT 1 FROM kin_wakeup_outside_reads r
+      WHERE r.org_id = ch.org_id AND r.wakeup_id = ch.wakeup_id)`;
+    const [cleanBefore] = yield* sql`SELECT 1 FROM kin_file_changes ch
+      WHERE ch.org_id = ${orgId} AND ch.file_id = ${row.fileId} AND ch.after_sha = ${next.sha256}
+        AND ch.coding_agent_key IS NULL AND ch.actor_kind IN ('person', 'agent') AND NOT (${outsideWrite})
+        AND NOT EXISTS (SELECT 1 FROM kin_file_changes ch WHERE ch.org_id = ${orgId}
+          AND ch.after_sha = ${next.sha256} AND ${outsideWrite})
+      LIMIT 1`;
+    if (cleanBefore !== undefined) return false;
     const before = yield* copyOf(orgId, row.sha256);
-    if (before === undefined || row.sha256 === null) return true;
-    const stamped = yield* hostsOfBytes({ ...before, sha256: row.sha256 }, row.mimeType);
-    const after = yield* hostsOfBytes(next, row.mimeType);
-    return stamped === undefined || after === undefined || markedHostsSurvive(stamped, after);
+    if (before === undefined) return true;
+    const stamped = yield* textOf(before, row.mimeType);
+    const after = yield* textOf(next, row.mimeType);
+    return stamped === undefined || after === undefined || markedHostSurvives(stamped, after);
   });
   /** Searches live text/PDF files visible to `actor` for a verbatim web address match. */
   const findWebAddress = Effect.fn("KinFiles.findWebAddress")(function* (

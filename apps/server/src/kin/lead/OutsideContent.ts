@@ -1601,23 +1601,65 @@ export const stampedTextSurvives = (
   return markedHostSurvives(stampedList, nextList);
 };
 
+// Survival reads more than opening does: keeping a mark it needn't costs a label, never an open.
+// Entities and defanged forms are undone, and a host is read after any character, `//host` too.
+const looseText = (text: string) =>
+  text
+    .replace(
+      /&#(\d{1,7});?|&#x([0-9a-f]{1,6});?|&(colon|sol|period|amp);/gi,
+      (whole, dec, hex, named) => {
+        const code =
+          dec === undefined ? (hex === undefined ? undefined : parseInt(hex, 16)) : Number(dec);
+        if (code !== undefined) return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+        return (
+          { colon: ":", sol: "/", period: ".", amp: "&" }[String(named).toLowerCase()] ?? whole
+        );
+      },
+    )
+    .replace(/\bh(?:xx|\*\*)p(s?)/gi, "http$1")
+    .replace(/[[({]\s*(?:\.|dot)\s*[\])}]/gi, ".")
+    .replace(/\[:\]/g, ":")
+    .toLowerCase();
+const LOOSE_HOST = /\/\/([^\s/?#\\"'<>|()[\]{},;`]+)(?:\s([a-z0-9-]+(?:\.[a-z0-9-]+)*))?/g;
+const LOOSE_BARE =
+  /(?<![a-z0-9-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63})(?![a-z0-9-])/g;
+const looseHost = (token: string) => {
+  const host = token.slice(token.lastIndexOf("@") + 1).replace(/:\d*$/, "");
+  const parsed = URL.parse(`https://${host}`)?.hostname;
+  return [host, ...(parsed === undefined ? [] : [parsed])]
+    .map(webHostKey)
+    .filter((one) => one !== "");
+};
+/** The hosts marked text names, read loosely: `addressHostsIn` and every host-like spelling. */
+const markedHostsIn = (text: string) => {
+  const loose = looseText(text);
+  const hosts = new Set(addressHostsIn(text));
+  for (const match of loose.matchAll(LOOSE_HOST)) {
+    for (const host of looseHost(match[1]!)) hosts.add(host);
+    // A host split by one space or line break, as a wrapped line leaves it.
+    if (match[2] !== undefined) for (const host of looseHost(match[1]! + match[2])) hosts.add(host);
+  }
+  for (const match of loose.matchAll(LOOSE_BARE)) hosts.add(webHostKey(match[1]!));
+  return hosts;
+};
+
 /**
- * Whether a host the marked text named is still an address in the new text, however it is
- * reworded or respelled (`addressHostsIn`, the opening check's own reading). A person's own edit
- * of marked text clears the mark only once none is (docs, records, notes, files).
+ * Whether a host the marked text named (`markedHostsIn`) is still in the new text, however it is
+ * reworded: an address the opening check reads (`addressHostsIn`), or anywhere in it as written. A
+ * person's own edit of marked text clears the mark only once none is (docs, records, notes, files).
  */
 export const markedHostSurvives = (
   stamped: string | ReadonlyArray<string>,
   next: string | ReadonlyArray<string>,
 ): boolean => {
-  const nextHosts = addressHostsIn(typeof next === "string" ? next : next.join("\n"));
+  const nextText = typeof next === "string" ? next : next.join("\n");
+  const nextHosts = addressHostsIn(nextText);
+  const nextLoose = looseText(nextText);
   const stampedList = typeof stamped === "string" ? [stamped] : stamped;
-  return stampedList.some((source) => markedHostsSurvive(addressHostsIn(source), nextHosts));
+  return stampedList.some((source) =>
+    [...markedHostsIn(source)].some((host) => nextHosts.has(host) || nextLoose.includes(host)),
+  );
 };
-
-/** `markedHostSurvives` on hosts already read (`addressHostsIn`), as Files keeps them by sha. */
-export const markedHostsSurvive = (stamped: ReadonlySet<string>, next: ReadonlySet<string>) =>
-  [...stamped].some((host) => next.has(host));
 
 /**
  * The one definition of a person's own direct hand edit across memory, records, project notes, and

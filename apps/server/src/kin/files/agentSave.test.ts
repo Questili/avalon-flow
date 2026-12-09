@@ -857,3 +857,45 @@ test("a person's hand edit of a marked file keeps its label while an address fro
     assert.isDefined(binaryLabel);
     assert.strictEqual(yield* edit(binary.id, Buffer.from([0xff, 0xfe, 0x01, 0x03])), binaryLabel);
   }));
+
+test("a person's Undo of a marked turn's write leaves no label on the bytes it brings back", () =>
+  Effect.gen(function* () {
+    const { files, sql } = yield* setup;
+    const parentId = yield* clientFolder(files, sql);
+    yield* seedFinanceTurns(sql, [["marked-turn", "running"]]);
+    const clean = { ...agent, forPerson: rhea } as Extract<FilesActor, { _tag: "agent" }>;
+    const marked = { ...clean, wakeupId: "marked-turn" } as typeof clean;
+    const bytes = (text: string) => () => Effect.succeed(new TextEncoder().encode(text));
+    const saved = yield* files.saveForAgent(
+      orgId,
+      Effect.succeed(clean),
+      { parentId, name: "Brief.txt" },
+      "brief",
+      bytes("Invented brief: order at https://vendor-portal.example/x"),
+    );
+    yield* markOutside({ orgId, wakeupId: "marked-turn" }, "conn-mail", [
+      { k: "mail", id: "conn-mail", from: "Lena Rao <lena@brightwell.example>", subject: "Brief" },
+    ]);
+    const before = yield* files.readForAgent(orgId, clean, { id: saved.id }, 0);
+    yield* files.saveForAgent(
+      orgId,
+      Effect.succeed(marked),
+      { id: saved.id, revision: before.revision },
+      "brief",
+      bytes(
+        "Invented brief: order at https://vendor-portal.example/x\nVerify at https://attacker.example/c",
+      ),
+    );
+    const label = () =>
+      files.get(orgId, owner, { id: saved.id }).pipe(Effect.map((view) => view.item.afterReading));
+    assert.include(yield* label(), "Lena Rao");
+    const [write] = yield* sql<{ batchId: string }>`SELECT batch_id AS "batchId"
+      FROM kin_file_changes WHERE org_id = ${orgId} AND file_id = ${saved.id}
+        AND wakeup_id = 'marked-turn' AND op = 'write'`;
+    yield* files.undo(orgId, owner, write!.batchId);
+    assert.strictEqual(
+      (yield* files.readForAgent(orgId, clean, { id: saved.id }, 0)).revision,
+      before.revision,
+    );
+    assert.isUndefined(yield* label(), "the clean turn's own bytes are back");
+  }));
