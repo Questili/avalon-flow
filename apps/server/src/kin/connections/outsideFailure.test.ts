@@ -1,6 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
+import * as NodeUtil from "node:util";
+
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Logger from "effect/Logger";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as Stream from "effect/Stream";
@@ -15,6 +19,7 @@ import {
   withOutsideReason,
   withTries,
 } from "./outsideFailure.ts";
+import { KinGatewayError } from "./McpGateway.ts";
 
 // Invented services and credentials only.
 describe("outsideReason", () => {
@@ -354,6 +359,52 @@ describe("withTries", () => {
       );
       yield* TestClock.adjust(CALL_MS * 3);
       assert.strictEqual(yield* Fiber.join(fiber), "written");
+    }),
+  );
+});
+
+describe("KinGatewayError keeps the service's words out of logs", () => {
+  const WORDS = "Invented: mailbox jo@example.test is over quota";
+  const failed = new KinGatewayError({
+    reason: "unreachable",
+    message: "Example Mail couldn't take the request (HTTP 503).",
+    status: 503,
+    said: WORDS,
+  });
+
+  it.effect("logged, traced, printed or turned to JSON: only Avalon Flow's line", () =>
+    Effect.gen(function* () {
+      const lines: Array<string> = [];
+      const capture = (format: Logger.Logger<unknown, unknown>) =>
+        Logger.map(format, (line) => {
+          lines.push(typeof line === "string" ? line : JSON.stringify(line));
+        });
+      yield* Effect.logWarning("Kin couldn't relist a connection", {
+        cause: Cause.fail(failed),
+      }).pipe(
+        Effect.andThen(Effect.fail(failed)),
+        Effect.catchCause((cause) => Effect.logWarning("Kin connection relist failed", cause)),
+        Effect.provide(
+          Logger.layer([
+            capture(Logger.formatJson),
+            capture(Logger.formatLogFmt),
+            capture(Logger.formatStructured),
+          ]),
+        ),
+      );
+      const pretty = Cause.prettyErrors(Cause.fail(failed));
+      lines.push(
+        Cause.pretty(Cause.fail(failed)),
+        JSON.stringify(failed),
+        NodeUtil.inspect(failed, { depth: 5 }),
+        ...pretty.map((error) => NodeUtil.inspect(error, { depth: 5 })),
+      );
+      assert.strictEqual(lines.length, 10);
+      for (const line of lines) {
+        assert.notInclude(line, "over quota");
+        assert.include(line, "couldn't take the request");
+      }
+      assert.strictEqual(failed.said, WORDS);
     }),
   );
 });

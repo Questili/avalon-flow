@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off -- a real local HTTP server for the real clients to reach.
 import * as NodeHttp from "node:http";
 
 import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";

@@ -35,7 +35,7 @@ export type GatewayTarget = {
  * person or the call log sees. `said` is the service's own reason, outside text: it reaches an
  * agent only quoted, in a turn marked as having read outside text.
  */
-export class KinGatewayError extends Schema.TaggedError<KinGatewayError>()("KinGatewayError", {
+const GatewayErrorFields = Schema.Struct({
   reason: Schema.Literals([
     "refused_address",
     "key_refused",
@@ -50,7 +50,23 @@ export class KinGatewayError extends Schema.TaggedError<KinGatewayError>()("KinG
   said: Schema.optional(Schema.String),
   /** The request's connection never opened, so it never left. */
   neverLeft: Schema.optional(Schema.Boolean),
-}) {}
+});
+
+export class KinGatewayError extends Schema.TaggedError<KinGatewayError>()(
+  "KinGatewayError",
+  GatewayErrorFields.fields,
+) {
+  // @effect-diagnostics-next-line overriddenSchemaConstructor:off -- made in Kin, never decoded.
+  constructor(props: typeof GatewayErrorFields.Type) {
+    super(props);
+    // Loggers and spans copy an error's own keys and its JSON; the service's words stay out.
+    Object.defineProperty(this, "said", { value: this.said, enumerable: false });
+  }
+  override toJSON() {
+    const { said: _said, ...rest } = super.toJSON() as Record<string, unknown>;
+    return rest;
+  }
+}
 
 export class KinMcpGateway extends Context.Service<
   KinMcpGateway,
