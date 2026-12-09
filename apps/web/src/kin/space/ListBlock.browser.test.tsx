@@ -460,4 +460,309 @@ describe("ListBlock paging over 600+ clients", () => {
     await expect.element(screen.getByText("Invented Proposal 1", { exact: true })).toBeVisible();
     await expect.element(screen.getByText("Invented Proposal 12", { exact: true })).toBeVisible();
   });
+
+  it("Round 3 (Item 2): moves deal 30 from New to Proposal on a 60-deal board with a stable send", async () => {
+    const STAGE: KinSpaceField = {
+      name: "stage",
+      label: "Stage",
+      kind: "choice",
+      writes: true,
+      options: [
+        { id: "new", name: "New" },
+        { id: "proposal", name: "Proposal" },
+      ],
+    };
+    const BOARD_BLOCK: KinSpaceListBlock = {
+      id: "deals-board",
+      type: "list",
+      title: "Deals",
+      source: { list: "deals" },
+      layout: "board",
+      groupBy: "stage",
+      columns: ["title", "stage"],
+    };
+    const baseDeals: Array<KinSpaceRow> = Array.from({ length: 60 }, (_, i) => ({
+      key: `DL-${i + 1}`,
+      rev: 1,
+      values: {
+        title: `Invented Deal ${i + 1}`,
+        stage: i < 48 ? "new" : "proposal",
+      },
+      can: { edit: true, remove: false },
+    }));
+
+    let isMoved = false;
+    // Stable send reference across renders (just like React Compiler produces in the real app).
+    const stableSend = {
+      rows: async (input: {
+        readonly groupValue?: string | null;
+        readonly cursor?: string;
+        readonly limit?: number;
+        readonly sinceSeq?: number;
+      }) => {
+        const current = isMoved
+          ? baseDeals.map((d) =>
+              d.key === "DL-30" ? { ...d, rev: 2, values: { ...d.values, stage: "proposal" } } : d,
+            )
+          : baseDeals;
+        const lane = current.filter((d) => d.values.stage === input.groupValue);
+        const curSeq = isMoved ? 2 : 1;
+        if (input.sinceSeq !== undefined && input.sinceSeq < curSeq) {
+          const deal30 = lane.findIndex((d) => d.key === "DL-30");
+          return {
+            ok: true as const,
+            value: {
+              rows: [],
+              delta:
+                deal30 >= 0
+                  ? { updated: [{ index: deal30, row: lane[deal30]! }], removed: [] }
+                  : { updated: [], removed: ["DL-30"] },
+              total: lane.length,
+              nextCursor: null,
+              seq: curSeq,
+              asOf: "2026-12-09T00:00:00.000Z",
+            },
+          };
+        }
+        const offset = input.cursor === undefined ? 0 : Number(input.cursor.slice(2));
+        const limit = input.limit ?? 50;
+        const slice = lane.slice(offset, offset + limit);
+        return {
+          ok: true as const,
+          value: {
+            rows: slice,
+            total: lane.length,
+            nextCursor: offset + slice.length < lane.length ? `o:${offset + slice.length}` : null,
+            seq: curSeq,
+            asOf: "2026-12-09T00:00:00.000Z",
+          },
+        };
+      },
+    } as unknown as Kit["send"];
+
+    function StableSendBoard() {
+      const m = useMessages();
+      const [moved, setMoved] = useState(false);
+      const deals = moved
+        ? baseDeals.map((d) =>
+            d.key === "DL-30" ? { ...d, rev: 2, values: { ...d.values, stage: "proposal" } } : d,
+          )
+        : baseDeals;
+      const newDeals = deals.filter((d) => d.values.stage === "new");
+      const propDeals = deals.filter((d) => d.values.stage === "proposal");
+      const seq = moved ? 2 : 1;
+      const view: KinSpaceView = {
+        space: "prospects",
+        body: { name: "Prospects", version: 1, pages: [{ id: "home", blocks: [BOARD_BLOCK] }] },
+        from: "starter",
+        rev: 0,
+        seq,
+        history: [],
+        can: { add: [] },
+        me: "me",
+        people: [],
+        lists: [
+          {
+            list: "deals",
+            fields: [NAME, STAGE],
+            // Notice: deal 30 is NOT row 0; row 0 is DL-1 and never changes!
+            rows: deals.slice(0, 50),
+            more: 10,
+            total: 60,
+            nextCursor: "o:50",
+          },
+        ],
+        summaries: [
+          {
+            id: "deals-board",
+            count: 60,
+            groups: [
+              { value: "new", count: newDeals.length },
+              { value: "proposal", count: propDeals.length },
+            ],
+          },
+        ],
+      };
+      const kit: Kit = {
+        view,
+        m,
+        now: 0,
+        param: undefined,
+        settling: false,
+        text: (field, value) =>
+          kinSpaceValueText(view, field, value, { day: (iso) => iso, locale: "en-US" }),
+        amount: (amount, currency) => kinSpaceAmount(amount, currency, "en-US"),
+        reshape: () => undefined,
+        edit: async () => true,
+        send: stableSend,
+        openKey: null,
+        open: () => undefined,
+      };
+      return (
+        <div>
+          <button
+            type="button"
+            onClick={() => {
+              isMoved = true;
+              setMoved(true);
+            }}
+          >
+            Move deal 30
+          </button>
+          <ListBlock block={BOARD_BLOCK} kit={kit} />
+        </div>
+      );
+    }
+
+    await using screen = await render(<StableSendBoard />);
+    await expect.element(screen.getByText("Invented Deal 30", { exact: true })).toBeVisible();
+    // Before move, DL-30 is in the first lane (New) and not in the second lane (Proposal).
+    const lanesBefore = screen.container.querySelectorAll('[role="listitem"]');
+    expect(lanesBefore[0]?.textContent).toContain("Invented Deal 30");
+    expect(lanesBefore[1]?.textContent).not.toContain("Invented Deal 30");
+
+    await screen.getByRole("button", { name: "Move deal 30" }).click();
+
+    // After move, DL-30 leaves New and appears in Proposal even with a stable send!
+    await expect
+      .poll(() => {
+        const lanesAfter = screen.container.querySelectorAll('[role="listitem"]');
+        return (
+          !(lanesAfter[0]?.textContent ?? "").includes("Invented Deal 30") &&
+          (lanesAfter[1]?.textContent ?? "").includes("Invented Deal 30")
+        );
+      })
+      .toBe(true);
+  });
+
+  it("Round 3 (Item 6): does not double-fetch page 1 on mount and refreshes scrolled rows via sinceSeq delta", async () => {
+    const rpcCalls: Array<{ cursor?: string; sinceSeq?: number; limit?: number }> = [];
+    let isEdited = false;
+    const stableSend = {
+      rows: async (input: {
+        readonly cursor?: string;
+        readonly limit?: number;
+        readonly sinceSeq?: number;
+      }) => {
+        rpcCalls.push({
+          ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
+          ...(input.sinceSeq === undefined ? {} : { sinceSeq: input.sinceSeq }),
+          ...(input.limit === undefined ? {} : { limit: input.limit }),
+        });
+        const current = isEdited
+          ? allClients.map((r, i) =>
+              i === 0 ? { ...r, rev: 2, values: { title: "Invented Client 1 (delta)" } } : r,
+            )
+          : allClients;
+        if (input.sinceSeq !== undefined) {
+          return {
+            ok: true as const,
+            value: {
+              rows: [],
+              delta: { updated: [{ index: 0, row: current[0]! }], removed: [] },
+              total: current.length,
+              nextCursor: "o:100",
+              seq: 2,
+              asOf: "2026-12-09T00:00:00.000Z",
+            },
+          };
+        }
+        const offset = input.cursor === undefined ? 0 : Number(input.cursor.slice(2));
+        const limit = input.limit ?? 50;
+        const slice = current.slice(offset, offset + limit);
+        return {
+          ok: true as const,
+          value: {
+            rows: slice,
+            total: current.length,
+            nextCursor:
+              offset + slice.length < current.length ? `o:${offset + slice.length}` : null,
+            seq: isEdited ? 2 : 1,
+            asOf: "2026-12-09T00:00:00.000Z",
+          },
+        };
+      },
+    } as unknown as Kit["send"];
+
+    function DeltaList() {
+      const m = useMessages();
+      const [edited, setEdited] = useState(false);
+      const rowsNow = edited
+        ? allClients.map((r, i) =>
+            i === 0 ? { ...r, rev: 2, values: { title: "Invented Client 1 (delta)" } } : r,
+          )
+        : allClients;
+      const view: KinSpaceView = {
+        space: "prospects",
+        body: { name: "Prospects", version: 1, pages: [{ id: "home", blocks: [LIST_BLOCK] }] },
+        from: "starter",
+        rev: 0,
+        seq: edited ? 2 : 1,
+        history: [],
+        can: { add: [] },
+        me: "me",
+        people: [],
+        lists: [
+          {
+            list: "clients",
+            fields: [NAME],
+            rows: rowsNow.slice(0, 50),
+            more: rowsNow.length - 50,
+            total: rowsNow.length,
+            nextCursor: "o:50",
+          },
+        ],
+        summaries: [{ id: "prospects", count: rowsNow.length }],
+      };
+      const kit: Kit = {
+        view,
+        m,
+        now: 0,
+        param: undefined,
+        settling: false,
+        text: (field, value) =>
+          kinSpaceValueText(view, field, value, { day: (iso) => iso, locale: "en-US" }),
+        amount: (amount, currency) => kinSpaceAmount(amount, currency, "en-US"),
+        reshape: () => undefined,
+        edit: async () => true,
+        send: stableSend,
+        openKey: null,
+        open: () => undefined,
+      };
+      return (
+        <div>
+          <button
+            type="button"
+            onClick={() => {
+              isEdited = true;
+              setEdited(true);
+            }}
+          >
+            Edit row 1
+          </button>
+          <ListBlock block={LIST_BLOCK} kit={kit} />
+        </div>
+      );
+    }
+
+    await using screen = await render(<DeltaList />);
+    await expect.element(screen.getByText("Invented Client 1", { exact: true })).toBeVisible();
+    // 0 RPC calls on mount (page 1 came from kit.view.lists).
+    expect(rpcCalls).toHaveLength(0);
+
+    // Load page 2+ (scrolling to "Show more" also exercises IntersectionObserver prefetch).
+    await screen.getByRole("button", { name: "Show more" }).click();
+    await expect.element(screen.getByText("Invented Client 100", { exact: true })).toBeVisible();
+    expect(rpcCalls[0]).toEqual({ cursor: "o:50", limit: 50 });
+    const callsBeforeEdit = rpcCalls.length;
+
+    // Live refresh sends ONE sinceSeq delta RPC (never re-downloading every scrolled page) and keeps loaded rows mounted.
+    await screen.getByRole("button", { name: "Edit row 1" }).click();
+    await expect
+      .element(screen.getByText("Invented Client 1 (delta)", { exact: true }))
+      .toBeVisible();
+    await expect.element(screen.getByText("Invented Client 100", { exact: true })).toBeVisible();
+    expect(rpcCalls).toHaveLength(callsBeforeEdit + 1);
+    expect(rpcCalls.at(-1)?.sinceSeq).toBe(1);
+  });
 });

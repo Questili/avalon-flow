@@ -1440,9 +1440,9 @@ it.effect.each([
       assert.isFalse(yield* toolAdmitted(turn, "kin_relay", {}));
       assert.isFalse(yield* toolAdmitted(turn, "kin_chat_post", { chatId: "chat-a" }));
       assert.isTrue(yield* toolAdmitted(turn, "records_query", {}));
-      // A scheduled run has no chat asker, so space tools refuse rather than reshaping a page unasked.
-      assert.isFalse(yield* toolAdmitted(turn, "space_read", { space: "prospects" }));
-      assert.isFalse(
+      // A person's own scheduled run treats the person who set it up as the asker for their own space.
+      assert.isTrue(yield* toolAdmitted(turn, "space_read", { space: "prospects" }));
+      assert.isTrue(
         yield* toolAdmitted(turn, "space_shape", {
           space: "prospects",
           ops: [{ op: "name", name: "Mine" }],

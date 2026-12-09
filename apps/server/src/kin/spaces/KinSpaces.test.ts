@@ -849,8 +849,20 @@ describe("no ceilings and full paging", () => {
           ],
         });
         assert.isTrue(sorted.ok);
-        const view = yield* KinSpaces.view(who("rhea"), { orgId, space: "prospects" });
-        const outline = kinSpaceOutline(view, baseTime);
+        // Item 8: web view omits sampleRows & missing, while agent outline view includes them.
+        const webView = yield* KinSpaces.view(who("rhea"), { orgId, space: "prospects" });
+        assert.isNumber(webView.seq);
+        assert.isTrue(
+          webView.summaries?.every((s) => s.sampleRows === undefined && s.missing === undefined),
+        );
+        const rheaViewer = yield* KinSpaces.viewerFor(who("rhea"), orgId);
+        const { view: outlineView } = yield* KinSpaces.viewWithMeta(
+          who("rhea"),
+          { orgId, space: "prospects" },
+          rheaViewer,
+          true,
+        );
+        const outline = kinSpaceOutline(outlineView, baseTime);
         // Real top title under alphabetical sort appears even though CL-S1 is outside raw page 1.
         assert.include(outline.text, "AAA Invented First Alphabetical");
         assert.include(outline.text, "showing first 3 of 82");
@@ -892,12 +904,172 @@ describe("no ceilings and full paging", () => {
 
         const sameAgain = yield* shape("rhea", {
           ops: [{ op: "name", name: "My Prospects" }],
+          why: "No-op rename with custom note",
         });
         assert.isTrue(sameAgain.ok);
         assert.strictEqual(sameAgain.rev, 1);
+        if (sameAgain.ok) assert.strictEqual(sameAgain.receipt, "No change");
         const [{ count: afterCount } = { count: -1 }] = yield* sql<{ count: number }>`
         SELECT COUNT(*) AS count FROM kin_space_shapes WHERE org_id = ${orgId} AND person_id = 'rhea'`;
         assert.strictEqual(afterCount, 1);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "Round 3: undo skips duplicate earlier revisions and back-to-starter stores no duplicate null rows",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const r1 = yield* shape("rhea", { ops: [{ op: "name", name: "First Name" }] });
+        assert.isTrue(r1.ok);
+        const r2 = yield* shape("rhea", { ops: [{ op: "name", name: "Second Name" }] });
+        assert.isTrue(r2.ok);
+        // Simulate a legacy duplicate revision 3 with the same body as rev 2 pointing undoTo -> 2.
+        const [rev2Row] = yield* sql<{ body: string | null }>`SELECT body_json AS body
+          FROM kin_space_shapes WHERE org_id = ${orgId} AND person_id = 'rhea' AND rev = 2`;
+        yield* sql`INSERT INTO kin_space_shapes
+            (org_id, space_id, person_id, rev, body_json, undo_to, set_by, via, set_at, why)
+          VALUES (${orgId}, 'prospects', 'rhea', 3, ${rev2Row!.body}, 2, 'person:rhea', 'rpc', 1, 'dup')`;
+
+        // Undo from rev 3 must walk past identical rev 2 and land on "First Name" (rev 1's body).
+        const undone = yield* shape("rhea", { undo: true });
+        assert.isTrue(undone.ok);
+        assert.strictEqual(undone.rev, 4);
+        assert.strictEqual(
+          (yield* KinSpaces.view(who("rhea"), { orgId, space: "prospects" })).body.name,
+          "First Name",
+        );
+
+        // Restoring starter (0) writes one null row; restoring 0 again is a no-op (no duplicate null).
+        const toStarter = yield* shape("rhea", { restore: 0 });
+        assert.isTrue(toStarter.ok);
+        assert.strictEqual(toStarter.rev, 5);
+        const toStarterAgain = yield* shape("rhea", { restore: 0 });
+        assert.isTrue(toStarterAgain.ok);
+        assert.strictEqual(toStarterAgain.rev, 5);
+        if (toStarterAgain.ok) assert.strictEqual(toStarterAgain.receipt, "No change");
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "Round 3: today filters advance past midnight without writes, deal stage changes clear cache, and cache evicts stale org entries",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        // Set TestClock to 2026-12-09.
+        const dec09 = Date.parse("2026-12-09T12:00:00.000Z");
+        yield* TestClock.setTime(dec09);
+        // Give one deal an expected date of 2026-12-10 (after Dec 09, before Dec 12).
+        const partyKey = (yield* Clients.createParty([owner], {
+          orgId,
+          name: "Invented Clock Co",
+          clientRequestId: "clock-party",
+          prospect: true,
+        })).key;
+        yield* Deals.create([owner], {
+          orgId,
+          party: partyKey,
+          title: "Invented Timed Deal",
+          clientRequestId: "clock-deal",
+          value: { minor: 50_000, currency: "EUR" },
+          owner: { _tag: "person", personId: id("rhea") },
+          expectedOn: "2026-12-10",
+        });
+        const added = yield* shape("rhea", {
+          ops: [
+            {
+              op: "add",
+              into: "home",
+              part: {
+                id: "future-deals",
+                type: "figure",
+                title: "Expected after today",
+                source: {
+                  list: "deals",
+                  where: [{ field: "expected", op: "after", value: "today" }],
+                },
+                agg: { op: "count" },
+              },
+            },
+          ],
+        });
+        assert.isTrue(added.ok);
+
+        const vDec09 = yield* KinSpaces.view(who("rhea"), { orgId, space: "prospects" });
+        assert.strictEqual(vDec09.summaries?.find((s) => s.id === "future-deals")?.count, 1);
+
+        // Advance clock 3 days to 2026-12-12 with NO writes -> count must drop to 0.
+        yield* TestClock.setTime(Date.parse("2026-12-12T12:00:00.000Z"));
+        const vDec12 = yield* KinSpaces.view(who("rhea"), { orgId, space: "prospects" });
+        assert.strictEqual(vDec12.summaries?.find((s) => s.id === "future-deals")?.count, 0);
+
+        // Item 10: changing deal stages in kin_registers clears the cache immediately.
+        const beforeStages = vDec12.lists
+          .find((l) => l.list === "deals")
+          ?.fields.find((f) => f.name === "stage")
+          ?.options?.map((o) => o.name);
+        assert.isDefined(beforeStages);
+        const [reg] = yield* sql<{ def: string | null }>`SELECT definition_json AS def
+          FROM kin_registers WHERE org_id = ${orgId} AND register_id = 'deals'`;
+        const parsed = reg?.def ? (JSON.parse(reg.def) as Record<string, unknown>) : {};
+        const nextStages = [
+          { id: "new", name: "Invented Custom Stage" },
+          { id: "won", name: "Won" },
+        ];
+        yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at, definition_json)
+          VALUES (${orgId}, 'deals', 'Deals', 'DL', 1, 0, ${JSON.stringify({ ...parsed, stages: nextStages })})
+          ON CONFLICT (org_id, register_id) DO UPDATE SET definition_json = excluded.definition_json`;
+        const afterStageView = yield* KinSpaces.view(who("rhea"), { orgId, space: "prospects" });
+        const afterStages = afterStageView.lists
+          .find((l) => l.list === "deals")
+          ?.fields.find((f) => f.name === "stage")
+          ?.options?.map((o) => o.name);
+        assert.include(afterStages ?? [], "Invented Custom Stage");
+
+        // Item 3: cache evicts older org entries when the company's token moves.
+        yield* KinSpaces.view(who("zoya"), { orgId, space: "prospects" });
+        yield* KinSpaces.view(who("mira"), { orgId, space: "prospects" });
+        assert.isAtLeast(KinSpaces.cachedViewerCount(sql), 3);
+        yield* Clients.createParty([owner], {
+          orgId,
+          name: "Invented Eviction Trigger",
+          clientRequestId: "evict-party",
+          prospect: true,
+        });
+        yield* KinSpaces.view(who("rhea"), { orgId, space: "prospects" });
+        // Only Rhea's fresh entry remains for this org; Zoya and Mira's older-token entries were dropped.
+        assert.strictEqual(KinSpaces.cachedViewerCount(sql), 1);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "Round 3: KinSpaces.rows with sinceSeq returns only changed/removed rows in delta",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const v1 = yield* KinSpaces.view(who("rhea"), { orgId, space: "prospects" });
+        const seq1 = v1.seq!;
+        // Create one new prospect -> bumps seq by 1.
+        const added = yield* Clients.createParty([owner], {
+          orgId,
+          name: "Invented Delta Prospect",
+          clientRequestId: "delta-1",
+          prospect: true,
+        });
+        const deltaPage = yield* KinSpaces.rows(who("rhea"), {
+          orgId,
+          space: "prospects",
+          part: "prospects",
+          limit: 50,
+          sinceSeq: seq1,
+        });
+        assert.isDefined(deltaPage.delta);
+        assert.deepStrictEqual(deltaPage.rows, []);
+        assert.strictEqual(deltaPage.delta!.updated.length, 1);
+        assert.strictEqual(deltaPage.delta!.updated[0]!.row.key, added.key);
+        assert.deepStrictEqual(deltaPage.delta!.removed, []);
       }).pipe(Effect.provide(layer)),
   );
 });

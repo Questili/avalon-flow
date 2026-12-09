@@ -7,6 +7,7 @@ import { Skeleton } from "../../components/ui/skeleton";
 import { cn } from "../../lib/utils";
 import { groupName } from "./kit";
 import {
+  applySpaceRowsDelta,
   fieldOf,
   GroupLabel,
   openRow,
@@ -44,6 +45,7 @@ export function ListBoard(props: Drawn) {
   const [moving, setMoving] = useState<string | null>(null);
   const [lanes, setLanes] = useState<Record<string, ColumnPage>>({});
   const laneCountsRef = useRef<Record<string, number>>({});
+  const laneSeqRef = useRef<Record<string, number | undefined>>({});
   const paging = props.paging === true && typeof kit.send.rows === "function";
   const refreshKey = props.refreshKey ?? "";
   const nonEmptyLaneKeys = groups
@@ -51,7 +53,7 @@ export function ListBoard(props: Drawn) {
     .map((column) => laneKey(column.value))
     .join("\0");
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads each non-empty board column's own first page (and refreshes loaded counts in place) when the list is paged
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads each non-empty board column's own first page and refreshes loaded cards incrementally via sinceSeq when rows change
   useEffect(() => {
     if (!paging || nonEmptyLaneKeys === "") return;
     let cancelled = false;
@@ -60,10 +62,44 @@ export function ListBoard(props: Drawn) {
       for (const key of keys) {
         const groupValue = key === NULL_LANE_KEY ? null : key;
         const targetCount = laneCountsRef.current[key] ?? BOARD_COLUMN_PAGE;
+        const sinceSeq = laneSeqRef.current[key];
+        if (sinceSeq !== undefined) {
+          const out = await kit.send.rows({
+            part: block.id,
+            ...(kit.param === undefined ? {} : { param: kit.param }),
+            groupValue,
+            limit: targetCount,
+            sinceSeq,
+          });
+          if (cancelled || !out.ok) continue;
+          laneSeqRef.current[key] = out.value.seq;
+          if (out.value.delta !== undefined) {
+            const delta = out.value.delta;
+            setLanes((prev) => {
+              const base = prev[key]?.rows ?? [];
+              const nextRows = applySpaceRowsDelta(base, delta, targetCount);
+              laneCountsRef.current[key] = Math.max(BOARD_COLUMN_PAGE, nextRows.length);
+              return {
+                ...prev,
+                [key]: { rows: nextRows, nextCursor: out.value.nextCursor, loading: false },
+              };
+            });
+            continue;
+          }
+          if (out.value.rows.length >= targetCount || out.value.nextCursor === null) {
+            laneCountsRef.current[key] = Math.max(BOARD_COLUMN_PAGE, out.value.rows.length);
+            setLanes((prev) => ({
+              ...prev,
+              [key]: { rows: out.value.rows, nextCursor: out.value.nextCursor, loading: false },
+            }));
+            continue;
+          }
+        }
         const collected: Array<KinSpaceRow> = [];
         const seen = new Set<string>();
         let cursor: string | undefined;
         let nextCursor: string | null = null;
+        let lastSeq: number | undefined;
         let keepReading = true;
         while (keepReading) {
           const limit = Math.max(BOARD_COLUMN_PAGE, Math.min(targetCount - collected.length, 100));
@@ -76,6 +112,7 @@ export function ListBoard(props: Drawn) {
           });
           if (cancelled || !out.ok) break;
           nextCursor = out.value.nextCursor;
+          lastSeq = out.value.seq;
           for (const row of out.value.rows) {
             if (!seen.has(row.key)) {
               seen.add(row.key);
@@ -86,6 +123,7 @@ export function ListBoard(props: Drawn) {
           keepReading = nextCursor !== null && collected.length < targetCount;
         }
         if (cancelled) return;
+        laneSeqRef.current[key] = lastSeq;
         laneCountsRef.current[key] = Math.max(BOARD_COLUMN_PAGE, collected.length);
         setLanes((prev) => ({
           ...prev,
@@ -120,6 +158,7 @@ export function ListBoard(props: Drawn) {
       });
       return;
     }
+    laneSeqRef.current[key] = out.value.seq;
     setLanes((prev) => {
       const existing = prev[key];
       const base = existing?.rows ?? [];
@@ -175,8 +214,8 @@ export function ListBoard(props: Drawn) {
       {groups.map((column, at) => {
         const count = props.groupCount?.(column.value) ?? column.rows.length;
         const columnSum = props.groupSum?.(column.value) ?? props.sum(column.rows) ?? "";
-        const lane = paging ? lanes[laneKey(column.value)] : undefined;
-        const laneRows = lane !== undefined ? lane.rows : column.rows;
+        const lane = paging && count > 0 ? lanes[laneKey(column.value)] : undefined;
+        const laneRows = count === 0 ? [] : lane !== undefined ? lane.rows : column.rows;
         const laneWaiting = paging && count > 0 && lane === undefined && laneRows.length === 0;
         const laneNext = lane?.nextCursor ?? null;
         return (

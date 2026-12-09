@@ -25,7 +25,7 @@ import { recordAudience, turnAudience } from "../lead/Audience.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
-import { sharedToolAllowed } from "../lead/SharedTools.ts";
+import { SPACE_ASKER_REFUSAL, sharedToolAllowed, toolRefusal } from "../lead/SharedTools.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Deals from "../work/deals.ts";
@@ -366,7 +366,69 @@ it.effect(
       yield* recordAudience(turn, yield* turnAudience(turn));
       const reactionErr = yield* SpaceTools.read(scope, { space }).pipe(Effect.flip);
       assert.isTrue(isChatError(reactionErr));
-      if (isChatError(reactionErr)) assert.include(reactionErr.message, "ask in chat");
+      if (isChatError(reactionErr)) {
+        assert.strictEqual(reactionErr.message, SPACE_ASKER_REFUSAL);
+        assert.notInclude(reactionErr.message.toLowerCase(), "owner");
+      }
+
+      // Item 5: in a shared group turn with a record change, toolRefusal returns SPACE_ASKER_REFUSAL (never owner-only advice).
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at)
+        VALUES ('group-chat', ${orgId}, 'team_group', 1, ${at})`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('gm-rhea', ${orgId}, 'group-chat', 'person', ${rhea}, 'member', ${at}),
+          ('gm-zoya', ${orgId}, 'group-chat', 'person', ${zoya}, 'member', ${at})`;
+      yield* sql`UPDATE kin_events SET tag = 'record.changed', json = ${JSON.stringify({ ...recordChangeEvent, chatId: "group-chat" })}
+        WHERE event_id = 'ask-event'`;
+      yield* recordAudience(turn, yield* turnAudience(turn));
+      const groupRefusal = yield* toolRefusal(turn, "space_shape", { space });
+      assert.strictEqual(groupRefusal, SPACE_ASKER_REFUSAL);
+      assert.notInclude(groupRefusal!.toLowerCase(), "owner");
+
+      // Item 9: a person's own scheduled run / reminder lets that person read AND shape their own space.
+      const scheduledEvent = {
+        _tag: "deferral.due",
+        orgId,
+        agentId: lead,
+        eventId: "ask-event",
+        receivedAt: at,
+        dedupeKey: null,
+        chatId: "own-chat",
+        origin: { personId: zoya, chatId: "own-chat" },
+        subject: { type: "reminder", itemId: "rem-1" },
+      };
+      yield* sql`UPDATE kin_events SET tag = 'deferral.due', json = ${JSON.stringify(scheduledEvent)}
+        WHERE event_id = 'ask-event'`;
+      yield* recordAudience(turn, yield* turnAudience(turn));
+      assert.isUndefined(yield* toolRefusal(turn, "space_read", { space }));
+      assert.isUndefined(yield* toolRefusal(turn, "space_shape", { space }));
+      const schedShaped = yield* SpaceTools.shape(scope, {
+        space,
+        ops: [{ op: "name", name: "Zoya Scheduled View" }],
+      });
+      assert.isTrue(schedShaped.ok);
+      assert.strictEqual(
+        (yield* KinSpaces.view([{ _tag: "person", orgId, personId: zoya }], { orgId, space })).body
+          .name,
+        "Zoya Scheduled View",
+      );
+      // Rhea's page stayed untouched.
+      assert.strictEqual((yield* KinSpaces.view([owner], { orgId, space })).rev, 0);
+
+      // A scheduled run with no single person behind it gets SPACE_ASKER_REFUSAL (both via toolRefusal in a shared room and via SpaceTools).
+      const systemSchedule = {
+        _tag: "deferral.due",
+        orgId,
+        agentId: lead,
+        eventId: "ask-event",
+        receivedAt: at,
+        dedupeKey: null,
+        chatId: "group-chat",
+        subject: { type: "scheduled_task", itemId: "sys-1" },
+      };
+      yield* sql`UPDATE kin_events SET tag = 'deferral.due', json = ${JSON.stringify(systemSchedule)}
+        WHERE event_id = 'ask-event'`;
+      yield* recordAudience(turn, yield* turnAudience(turn));
+      assert.strictEqual(yield* toolRefusal(turn, "space_shape", { space }), SPACE_ASKER_REFUSAL);
     }).pipe(Effect.provide(layer)),
 );
 

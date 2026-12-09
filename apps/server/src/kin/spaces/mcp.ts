@@ -27,6 +27,7 @@ import { ThreadManagementService } from "../../orchestration-v2/ThreadManagement
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { chatAsker } from "../lead/Audience.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
+import { SPACE_ASKER_REFUSAL } from "../lead/SharedTools.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { admitted, type Lead, leadTool, viewOf } from "../work/leadWork.ts";
 import { sensitiveShown } from "../work/sensitiveReads.ts";
@@ -41,7 +42,7 @@ import * as KinSpaces from "./KinSpaces.ts";
 const isKinChatError = Schema.is(KinChatError);
 const noAsker = new KinChatError({
   reason: "invalid_state",
-  message: "Someone has to ask in chat before a space can be read or changed.",
+  message: SPACE_ASKER_REFUSAL,
 });
 const notData = (part: string) =>
   new KinChatError({
@@ -197,6 +198,7 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceRead
     people,
     { orgId, space: input.space },
     viewer,
+    true,
   );
   yield* marked(lead, hasSensitive);
   const now = yield* Clock.currentTimeMillis;
@@ -271,6 +273,7 @@ const runShape = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceSha
     people,
     { orgId, space: input.space },
     viewer,
+    true,
   );
   yield* marked(lead, hasSensitive);
   return { ...result, ...outlineOf(view, yield* Clock.currentTimeMillis) };

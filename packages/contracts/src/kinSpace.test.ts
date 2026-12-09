@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 
 import {
@@ -8,9 +9,12 @@ import {
   KinSpaceWhere,
   kinSpaceBlockKit,
   kinSpaceBlocks,
+  kinSpaceGroups,
   kinSpaceMisfits,
   type KinSpaceBlock,
   type KinSpaceContainer,
+  type KinSpaceField,
+  type KinSpaceRow,
   type KinSpaceView,
 } from "./kinSpace.ts";
 import { kinSpaceOutline } from "./kinSpaceOutline.ts";
@@ -139,5 +143,62 @@ describe("a space's sizes stop nothing a person would really ask for", () => {
   it("does not mention removed size ceilings in kinSpaceBlockKit", () => {
     const kitText = JSON.stringify(kinSpaceBlockKit());
     expect(kitText).not.toMatch(/32.?768|partsPerPlace|opsPerChange|bodyBytes/i);
+  });
+
+  it("groups 20,000 date rows in one pass and auto-buckets by day, week, or month", () => {
+    const createdField: KinSpaceField = {
+      name: "created",
+      label: "Added",
+      kind: "date",
+      writes: false,
+    };
+    const baseMs = Date.parse("2025-01-01T00:00:00.000Z");
+    const dayMs = 86_400_000;
+    const makeRow = (i: number, iso: string): KinSpaceRow => ({
+      key: `CL-${i}`,
+      rev: 1,
+      values: { title: `Client ${i}`, created: iso },
+      can: { edit: false, remove: false },
+    });
+    // 1. Day span (<= 90 days): 20,000 rows over 60 days -> ~60 day buckets, single pass.
+    const twentyK: Array<KinSpaceRow> = Array.from({ length: 20_000 }, (_, i) => {
+      const ms = baseMs + Math.floor((i / 20_000) * 60 * dayMs);
+      return makeRow(i, DateTime.formatIso(DateTime.makeUnsafe(ms)));
+    });
+    const dayGroups = kinSpaceGroups({ list: "clients" }, [createdField], twentyK, "created", {
+      me: "person:rhea",
+      now: baseMs,
+    });
+    expect(dayGroups.length).toBeGreaterThanOrEqual(59);
+    expect(dayGroups.length).toBeLessThanOrEqual(61);
+    expect(dayGroups[0]?.value).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(dayGroups.reduce((n, g) => n + g.rows.length, 0)).toBe(20_000);
+
+    // 2. Week span (91..540 days): 200 days -> weekly Monday buckets.
+    const weekRows = [
+      makeRow(1, "2025-01-02T10:00:00.000Z"),
+      makeRow(2, "2025-01-03T15:00:00.000Z"),
+      makeRow(3, "2025-07-25T10:00:00.000Z"),
+    ];
+    const weekGroups = kinSpaceGroups({ list: "clients" }, [createdField], weekRows, "created", {
+      me: "person:rhea",
+      now: baseMs,
+    });
+    expect(weekGroups).toHaveLength(2);
+    expect(weekGroups[0]?.value).toBe("2024-12-30");
+    expect(weekGroups[0]?.rows).toHaveLength(2);
+
+    // 3. Month span (> 540 days): 3 years -> YYYY-MM buckets sorted chronologically.
+    const monthRows = [
+      makeRow(1, "2027-06-15T00:00:00.000Z"),
+      makeRow(2, "2024-03-01T00:00:00.000Z"),
+      makeRow(3, "2024-03-28T00:00:00.000Z"),
+    ];
+    const monthGroups = kinSpaceGroups({ list: "clients" }, [createdField], monthRows, "created", {
+      me: "person:rhea",
+      now: baseMs,
+    });
+    expect(monthGroups.map((g) => g.value)).toEqual(["2024-03", "2027-06"]);
+    expect(monthGroups[0]?.rows).toHaveLength(2);
   });
 });

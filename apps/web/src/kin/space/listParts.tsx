@@ -3,6 +3,7 @@ import type {
   KinSpaceList,
   KinSpaceListBlock,
   KinSpaceRow,
+  KinSpaceRowsDelta,
   kinSpaceGroups,
 } from "@t3tools/contracts";
 
@@ -68,6 +69,23 @@ export const rowTotal = (props: Drawn, row: KinSpaceRow) => {
   const name = amountColumn(props);
   return name === undefined ? null : props.kit.text(fieldOf(props, name), row.values[name]);
 };
+
+/** Applies an incremental host delta (`sinceSeq`) onto an already-loaded row prefix. */
+export function applySpaceRowsDelta(
+  prev: ReadonlyArray<KinSpaceRow>,
+  delta: KinSpaceRowsDelta,
+  limit: number,
+): ReadonlyArray<KinSpaceRow> {
+  if (delta.updated.length === 0 && delta.removed.length === 0) return prev;
+  const drop = new Set<string>(delta.removed);
+  for (const item of delta.updated) drop.add(item.row.key);
+  const next = prev.filter((row) => !drop.has(row.key));
+  for (const item of delta.updated) {
+    const at = Math.max(0, Math.min(item.index, next.length));
+    next.splice(at, 0, item.row);
+  }
+  return next.length > limit ? next.slice(0, limit) : next;
+}
 
 /** The record's name, with its private mark. */
 export function RowName(props: {

@@ -1,3 +1,4 @@
+import * as DateTime from "effect/DateTime";
 import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
@@ -408,6 +409,8 @@ export const KinSpaceView = Schema.Struct({
   summaries: Schema.optional(Schema.Array(KinSpaceBlockSummary)),
   /** Direct reads for the opened record page's key, whatever page of the list it sits on. */
   opened: Schema.optional(Schema.Array(KinSpaceOpenedRecord)),
+  /** Org-wide records change counter when this view was built; lets paged clients refresh only what changed. */
+  seq: Schema.optional(NonNegativeInt),
 });
 export type KinSpaceView = typeof KinSpaceView.Type;
 
@@ -427,12 +430,22 @@ export const KinSpaceRowsInput = Schema.Struct({
   param: Schema.optional(Schema.String),
   /** When set, page only the rows belonging to this group value (e.g. one board column). */
   groupValue: Schema.optional(Schema.NullOr(Schema.String)),
+  /** When set, return only rows changed/removed since this records seq within the loaded prefix. */
+  sinceSeq: Schema.optional(NonNegativeInt),
   ...KinPageInputFields,
 });
 export type KinSpaceRowsInput = typeof KinSpaceRowsInput.Type;
 
+export const KinSpaceRowsDelta = Schema.Struct({
+  updated: Schema.Array(Schema.Struct({ index: NonNegativeInt, row: KinSpaceRow })),
+  removed: Schema.Array(KinRecordKey),
+});
+export type KinSpaceRowsDelta = typeof KinSpaceRowsDelta.Type;
+
 export const KinSpaceRowsResult = Schema.Struct({
   rows: Schema.Array(KinSpaceRow),
+  /** Set when `sinceSeq` was supplied and only a small set of rows changed. */
+  delta: Schema.optional(KinSpaceRowsDelta),
   ...KinWorkPageFields,
 });
 export type KinSpaceRowsResult = typeof KinSpaceRowsResult.Type;
@@ -1007,9 +1020,58 @@ export function kinSpaceSourceRows(
   });
 }
 
+const ISO_DAY_PREFIX = /^\d{4}-\d{2}-\d{2}/;
+
+/** Bucket granularity for a date axis chosen automatically from the span of the data. */
+const dateBucketSpan = (
+  rows: ReadonlyArray<KinSpaceRow>,
+  groupBy: string,
+): "day" | "week" | "month" => {
+  let min = Number.POSITIVE_INFINITY;
+  let max = Number.NEGATIVE_INFINITY;
+  for (const row of rows) {
+    const raw = kinSpaceValueKey(row.values[groupBy]);
+    if (raw === null) continue;
+    const ms = Date.parse(raw);
+    if (Number.isNaN(ms)) continue;
+    if (ms < min) min = ms;
+    if (ms > max) max = ms;
+  }
+  if (!Number.isFinite(min) || !Number.isFinite(max)) return "day";
+  const spanDays = (max - min) / DAY;
+  if (spanDays <= 90) return "day";
+  if (spanDays <= 540) return "week";
+  return "month";
+};
+
+const dateBucketKey = (
+  raw: string,
+  granularity: "day" | "week" | "month",
+  weekLabels: Map<number, string>,
+): string => {
+  if (granularity === "day" && ISO_DAY_PREFIX.test(raw)) return raw.slice(0, 10);
+  if (granularity === "month" && ISO_DAY_PREFIX.test(raw)) return raw.slice(0, 7);
+  const ms = Date.parse(raw);
+  if (Number.isNaN(ms)) return raw;
+  const dayIndex = Math.floor(ms / DAY);
+  if (granularity === "day") return DateTime.formatIsoDateUtc(DateTime.makeUnsafe(dayIndex * DAY));
+  if (granularity === "month")
+    return DateTime.formatIsoDateUtc(DateTime.makeUnsafe(dayIndex * DAY)).slice(0, 7);
+  // 1970-01-01 (day 0) was Thursday, 3 days after Monday.
+  const offsetFromMonday = (((dayIndex + 3) % 7) + 7) % 7;
+  const mondayMs = (dayIndex - offsetFromMonday) * DAY;
+  let label = weekLabels.get(mondayMs);
+  if (label === undefined) {
+    label = DateTime.formatIsoDateUtc(DateTime.makeUnsafe(mondayMs));
+    weekLabels.set(mondayMs, label);
+  }
+  return label;
+};
+
 /**
- * Rows grouped by a field: a choice in its options' order, every option a group even when empty
- * (unless the source's own conditions rule it out), then any other value; none come last, under null.
+ * Rows grouped in a single pass: a choice in its options' order, every option a group even when
+ * empty (unless the source's own conditions rule it out), date fields bucketed by day/week/month
+ * based on data span, then any other value; none come last, under null.
  */
 export function kinSpaceGroups(
   source: KinSpaceSource,
@@ -1027,20 +1089,32 @@ export function kinSpaceGroups(
         .filter((where) => where.field === groupBy)
         .every((where) => matches(where, option, context, field)),
     );
-  const keyOf = (row: KinSpaceRow) => kinSpaceValueKey(row.values[groupBy]);
-  const values = [
-    ...options,
-    ...new Set(
-      rows
-        .map(keyOf)
-        .filter((value): value is string => value !== null && !options.includes(value)),
-    ),
-  ];
-  const grouped = values.map((value) => ({
+  const isDate = field?.kind === "date";
+  const granularity = isDate ? dateBucketSpan(rows, groupBy) : null;
+  const weekLabels = isDate ? new Map<number, string>() : null;
+  const buckets = new Map<string, Array<KinSpaceRow>>();
+  for (const option of options) buckets.set(option, []);
+  const none: Array<KinSpaceRow> = [];
+  for (const row of rows) {
+    const raw = kinSpaceValueKey(row.values[groupBy]);
+    if (raw === null) {
+      none.push(row);
+      continue;
+    }
+    const key = isDate ? dateBucketKey(raw, granularity!, weekLabels!) : raw;
+    let list = buckets.get(key);
+    if (list === undefined) {
+      list = [];
+      buckets.set(key, list);
+    }
+    list.push(row);
+  }
+  const entries = [...buckets.entries()];
+  if (isDate) entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const grouped: Array<KinSpaceGroup> = entries.map(([value, groupRows]) => ({
     value,
-    rows: rows.filter((row) => keyOf(row) === value),
+    rows: groupRows,
   }));
-  const none = rows.filter((row) => keyOf(row) === null);
   return none.length === 0 ? grouped : [...grouped, { value: null, rows: none }];
 }
 

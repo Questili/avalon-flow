@@ -254,27 +254,47 @@ export const turnAsker = Effect.fn("KinAudience.turnAsker")(function* (turn: Tur
 });
 
 /**
- * The one person who explicitly asked in chat (by posting a message or tapping a card) in this
- * turn, or null when nobody asked that way or more than one person did. Reactions, record changes,
- * forwarded origins, schedules and other wakes are not askers.
+ * The one person who asked for their own space in this turn: either the sole human author of a
+ * `chat.message` or `widget.action` (typed themselves, not relayed or key-sent), or the sole
+ * active person who set up a scheduled run, routine or reminder (`deferral.due`). Reactions,
+ * record changes, forwarded origins and unattributed wakes are not askers.
  */
 export const chatAsker = Effect.fn("KinAudience.chatAsker")(function* (turn: Turn) {
   if (yield* aborted(turn)) return null;
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{ personId: string }>`
-    SELECT DISTINCT m.author_person_id AS "personId"
-    FROM kin_events e
-    JOIN kin_messages m ON m.org_id = e.org_id
-      AND m.message_id = json_extract(e.json, '$.messageId')
-      AND m.chat_id = json_extract(e.json, '$.chatId')
-      AND ${sql.literal(typedSql("m"))}
-      AND m.author_person_id IS NOT NULL
-      AND (m.kind = 'widget_action') = (e.tag = 'widget.action')
-    WHERE e.org_id = ${turn.orgId}
-      AND e.agent_id = ${turn.agentId}
-      AND e.wakeup_id = ${turn.wakeupId}
-      AND e.tag IN ('chat.message', 'widget.action')
-    ORDER BY m.author_person_id`;
+    SELECT DISTINCT person_id AS "personId" FROM (
+      SELECT m.author_person_id AS person_id
+      FROM kin_events e
+      JOIN kin_messages m ON m.org_id = e.org_id
+        AND m.message_id = json_extract(e.json, '$.messageId')
+        AND m.chat_id = json_extract(e.json, '$.chatId')
+        AND ${sql.literal(typedSql("m"))}
+        AND m.author_person_id IS NOT NULL
+        AND (m.kind = 'widget_action') = (e.tag = 'widget.action')
+      WHERE e.org_id = ${turn.orgId}
+        AND e.agent_id = ${turn.agentId}
+        AND e.wakeup_id = ${turn.wakeupId}
+        AND e.tag IN ('chat.message', 'widget.action')
+      UNION
+      SELECT json_extract(e.json, '$.origin.personId') AS person_id
+      FROM kin_events e
+      LEFT JOIN kin_schedules s ON s.org_id = e.org_id AND s.agent_id = e.agent_id
+        AND s.schedule_id = json_extract(e.json, '$.subject.itemId')
+      WHERE e.org_id = ${turn.orgId}
+        AND e.agent_id = ${turn.agentId}
+        AND e.wakeup_id = ${turn.wakeupId}
+        AND e.tag = 'deferral.due'
+        AND json_extract(e.json, '$.subject.type') IN ('scheduled_task', 'reminder')
+        AND json_extract(e.json, '$.origin.personId') IS NOT NULL
+        AND (s.schedule_id IS NULL OR (s.deleted_at IS NULL AND s.said_by = json_extract(e.json, '$.origin.personId')))
+    )
+    WHERE person_id IS NOT NULL
+      AND EXISTS (
+        SELECT 1 FROM kin_people p
+        WHERE p.org_id = ${turn.orgId} AND p.person_id = person_id AND p.removed_at IS NULL
+      )
+    ORDER BY person_id`;
   return rows.length === 1 ? KinPersonId.make(rows[0]!.personId) : null;
 });
 

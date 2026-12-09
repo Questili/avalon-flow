@@ -162,6 +162,7 @@ const exceptions: Readonly<Record<string, string>> = {
   "work/statements/statementTable.ts": "LINE_CAPS",
   "work/unconfirmedFacts.ts": "SHOWN_MAX",
   "work/workPrompt.ts": "CHANGED_CAP",
+  "spaces/KinSpaces.ts": "CACHE_MAX_VIEWERS CACHE_MAX_QUERIES",
   "work/workStream.ts": "REPLAY_LIMIT",
   "work/zipStream.ts": "LIMIT",
 };

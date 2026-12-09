@@ -37,6 +37,9 @@ const readOrKeep = [
   "pipeline_read",
   "web_page",
   "kin_skip",
+  "space_catalogue",
+  "space_read",
+  "space_shape",
 ] as const;
 
 const ownFields = new Set([
@@ -145,9 +148,6 @@ export const PERSONAL_RUN_TOOLS = new Map<
     "social_draft",
     "request_secret",
     "kin_connection_key",
-    "space_catalogue",
-    "space_read",
-    "space_shape",
   ].map((name) => [name, "refused"] as const),
 ]);
 

@@ -151,6 +151,9 @@ const t3ToolsRefused = Object.fromEntries(
 export const MONEY_IN_CHECK_REFUSAL =
   "Only the owner or a co-owner can check money received against the bank, in their own chat with you.";
 
+export const SPACE_ASKER_REFUSAL =
+  "I read or change a space page for one person at a time, for whoever asks. Ask me again in your own message.";
+
 export const SHARED_TOOLS = {
   kin_chat_post: inTurnChat,
   kin_widget_upsert: inTurnChat,
@@ -375,7 +378,12 @@ export const toolRefusal = Effect.fn("KinSharedTools.refusal")(
     if (yield* aborted(turn)) return SHARED_REFUSAL;
     if ((yield* personalRunMayUse(turn, name, args)) === false) return PERSONAL_RUN_REFUSAL;
     if (confined) return undefined;
-    const refusal = name === "money_in_check" ? MONEY_IN_CHECK_REFUSAL : SHARED_REFUSAL;
+    const refusal =
+      name === "money_in_check"
+        ? MONEY_IN_CHECK_REFUSAL
+        : name === "space_read" || name === "space_shape" || name === "space_catalogue"
+          ? SPACE_ASKER_REFUSAL
+          : SHARED_REFUSAL;
     const triage = yield* triageToolAllowed(turn, name);
     if (triage !== undefined) return triage ? undefined : refusal;
     const review = yield* reviewToolAllowed(turn, name, args);
