@@ -79,10 +79,14 @@ const exceptions: Readonly<Record<string, string>> = {
   "lead/seat.ts": "PEOPLE_CAP LISTED_CAP",
   "lead/sessionCarry.ts": "FORK_MAX_CONTEXT_TOKENS FINGERPRINT_ROWS_LIMIT SESSION_HISTORY_LIMIT",
   "lead/sessionChanges.ts": "CHANGE_ROWS_LIMIT OVERFLOW_GROUPS_LIMIT CHAT_CURSOR_LIMIT",
-  "lead/startedSection.ts": "TASKS_CAP HANDOFFS_CAP ASSIGNED_CAP RELAYS_CAP",
+  "lead/startedSection.ts": "TASKS_CAP HANDOFFS_CAP ASSIGNED_CAP",
   "lead/toolCatalog.ts": "SUMMARY_MAX_CHARS",
   "lead/turn/shellOutsideRead.ts": "MAX_NESTED_SHELLS",
   "mcp/KinToolGate.ts": "TASK_LIMIT_REFUSAL",
+  // Server-survival bounds on outside media fetching and caching, a per-viewer queue (never a
+  // refusal) and the disk budget; not agent work.
+  "media/KinOutsideMedia.ts":
+    "OUTSIDE_MEDIA_MAX_REDIRECTS OUTSIDE_MEDIA_CACHE_MAX_BYTES OUTSIDE_MEDIA_STREAM_MAX_BYTES SNIFF_CACHE_MAX OUTSIDE_MEDIA_FETCHES_PER_VIEWER OUTSIDE_MEDIA_CACHE_BUDGET",
   "memory/MemoryChanges.ts": "PREVIEW_MAX",
   "memory/MemoryLander.ts": "MAX_BATCHES_PER_RUN",
   "memory/MemoryPullRequests.ts": "MAX_OPEN_PAGES MAX_RUNS CHECK_DEADLINE",
@@ -119,8 +123,6 @@ const exceptions: Readonly<Record<string, string>> = {
   "sales/pageText.ts": "MAX_TAG_BUFFER",
   "sales/read.ts": "PLAIN_ADDRESS_MAX",
   "sales/webPage.ts": "REDIRECTS_MAX TITLE_MAX MAX_SKIP_WIRE_BYTES",
-  // A screen read size, says how many it left out; not agent work.
-  "spaces/KinSpaces.ts": "CLIENT_CAP",
   "tasksKey/chat.ts": "KEY_TEAM_MESSAGE_MAX_LENGTH",
   "tasksKey/tasks.ts": "LIST_CAP",
   "textLimits.ts": "MAIL_BODY_MAX NOTES_MAX",
@@ -157,14 +159,13 @@ const exceptions: Readonly<Record<string, string>> = {
   "work/statements/statementTable.ts": "LINE_CAPS",
   "work/unconfirmedFacts.ts": "SHOWN_MAX",
   "work/workPrompt.ts": "CHANGED_CAP",
+  "spaces/KinSpaces.ts": "CACHE_MAX_VIEWERS CACHE_MAX_QUERIES",
   "work/workStream.ts": "REPLAY_LIMIT",
   "work/zipStream.ts": "LIMIT",
 };
 
 const wired = [
   ["arrivals/ruleDraft.ts", "DEFAULT_MAIL_RULE_CAP", "arrivals/ruleLimit.ts"],
-  ["chat/KinChatService.ts", "KIN_WAKEUP_MESSAGE_LIMIT", "chat/KinChatService.ts"],
-  ["chat/KinChatService.ts", "KIN_WAKEUP_CHAR_LIMIT", "chat/KinChatService.ts"],
   ["dreaming/DreamRunner.ts", "DREAM_RUNS_ON_A_SPENT_BUDGET", "lead/KinBudget.ts"],
   ["floor/FloorManager.ts", "FLOOR_MAX_AGENT_TURNS", "floor/KinFloor.ts"],
   ["floor/KinFloor.ts", "NOTICE_LIMIT", "floor/KinFloor.ts"],

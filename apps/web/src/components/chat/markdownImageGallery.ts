@@ -2,7 +2,6 @@ import { mediaKindFromPath } from "@t3tools/shared/mediaPreview";
 import { mediaUrlReference } from "@t3tools/client-runtime/media-reference";
 import type { ExpandedImageItem, ExpandedImagePreview } from "./ExpandedImagePreview";
 import { resolveExternalWebLinkHost } from "./externalLinkContextMenu";
-import { resolveProtocolRelativeMediaUrl } from "../media/mediaContent";
 
 export const markdownImageItems = new WeakMap<Element, ExpandedImageItem>();
 
@@ -19,8 +18,11 @@ export function markdownImageGallery(
     const link = image.closest("a");
     const href = link?.getAttribute("href") ?? "";
     if (link && mediaKindFromPath(href) !== "image") continue;
+    // An outside link's file opens from our server's address, or the picture shown stands in.
     const linkedSource =
-      resolveExternalWebLinkHost(href) !== null ? resolveProtocolRelativeMediaUrl(href) : null;
+      resolveExternalWebLinkHost(href) !== null
+        ? (link?.getAttribute("data-own-media-src") ?? null)
+        : null;
     const reference = mediaUrlReference(href);
     const item = linkedSource
       ? {

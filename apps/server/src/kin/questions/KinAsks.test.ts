@@ -347,7 +347,7 @@ it.effect("in a task's turn, asking Rhea leaves Meera's separate ask open", () =
 );
 
 it.effect(
-  "a card a turn's tool posts is that turn's and counts toward its limit; Kin's own is no turn's",
+  "a card a turn's tool posts is that turn's without capping card count; Kin's own is no turn's",
   () =>
     Effect.gen(function* () {
       const { asks, chat, sql, direct } = yield* seed();
@@ -370,8 +370,9 @@ it.effect(
       const propose = (sender: string) =>
         inToolCall(chat.showMailRule(host, { chatId: direct.chatId, state: mailRule(sender) }));
       const rules = [];
-      for (const n of [1, 2, 3, 4, 5, 6, 7]) rules.push(yield* propose(`vendor-${n}.example`));
-      assert.include(yield* Effect.flip(propose("vendor-8.example")), { reason: "limit" });
+      for (const n of Array.from({ length: 12 }, (_, i) => i + 1))
+        rules.push(yield* propose(`vendor-${n}.example`));
+      assert.lengthOf(rules, 12);
       assert.deepStrictEqual(
         yield* sql`SELECT a.ask_id AS "askId", m.posting_wakeup_id AS "postedBy"
           FROM kin_asks a JOIN kin_widgets w ON w.org_id = a.org_id AND w.widget_id = a.widget_id

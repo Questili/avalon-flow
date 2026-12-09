@@ -2,6 +2,7 @@ import { kinSentences } from "@t3tools/client-runtime/kin/kinScreenState";
 import { KIN_DEVICE_COPY } from "@t3tools/client-runtime/kin/kinDevice";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinBodyMarkdown } from "@t3tools/client-runtime/kin/kinChatFeed";
+import { kinMessageOutsideMedia } from "@t3tools/client-runtime/kin/kinOutsideMedia";
 import { msg, useGT, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -1113,7 +1114,7 @@ function KinChoiceCard(props: {
           }
         />
       ) : choice.draft !== null ? (
-        <KinChoiceDraft draft={choice.draft} environmentId={environmentId} orgId={choice.orgId} />
+        <KinChoiceDraft draft={choice.draft} environmentId={environmentId} choice={choice} />
       ) : choice.detail === null ? null : (
         <KinChoiceDetail text={choice.detail} />
       )}
@@ -1901,7 +1902,7 @@ function KinChoiceOpenLink(props: {
 function KinChoiceDraft(props: {
   readonly draft: KinChoiceDraftView;
   readonly environmentId: EnvironmentId;
-  readonly orgId: string;
+  readonly choice: KinChoiceCardView;
 }) {
   const { draft } = props;
   const [open, setOpen] = useState(false);
@@ -1917,6 +1918,7 @@ function KinChoiceDraft(props: {
           text={kinBodyMarkdown(draft.folds && !open ? draft.preview : draft.markdown)}
           cwd={undefined}
           environmentId={props.environmentId}
+          outsideMedia={kinMessageOutsideMedia(props.choice)}
         />
         {draft.folds ? (
           <Button size="xs" variant="ghost" onClick={() => setOpen(!open)}>
@@ -1933,7 +1935,7 @@ function KinChoiceDraft(props: {
             render={
               <Link
                 to="/kin/$environmentId/$orgId/docs"
-                params={{ environmentId: props.environmentId, orgId: props.orgId }}
+                params={{ environmentId: props.environmentId, orgId: props.choice.orgId }}
                 search={{ doc: draft.open.key, v: draft.open.version }}
               />
             }

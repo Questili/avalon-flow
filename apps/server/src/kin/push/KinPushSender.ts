@@ -1,4 +1,5 @@
 import { backgroundLoopsEnabled } from "../backgroundLoops.ts";
+import { relayBurst } from "../lead/relayBurst.ts";
 import { isSealed, unlessSealed } from "../replay/sealed.ts";
 import type {
   EnvironmentId,
@@ -882,6 +883,19 @@ const make = Effect.gen(function* () {
             )
           : "urgent";
       if (mode === "later") continue;
+      const burst =
+        mode !== "urgent" &&
+        relay?.kind === "sent_by" &&
+        relay.personId !== undefined &&
+        (yield* relayBurst({
+          orgId,
+          chatId: row.chat_id,
+          personId: recipient.personId,
+          agentId: relay.agentId,
+          asker: relay.personId,
+          messageId,
+          beforeSeq: row.seq,
+        }).pipe(Effect.provideService(SqlClient.SqlClient, sql)));
       const asked = askedAt(recipient.personId, recipient.joinedSeq);
       const answers = asked !== undefined;
       answersAnyone ||= answers;
@@ -930,9 +944,11 @@ const make = Effect.gen(function* () {
       recipients.push(
         recipient.muted
           ? { ...told, delivery: "badge", reason: "muted" }
-          : quietReason !== undefined
-            ? { ...told, delivery: "quiet", reason: quietReason }
-            : { ...told, delivery: "ring" },
+          : burst
+            ? { ...told, delivery: "badge" }
+            : quietReason !== undefined
+              ? { ...told, delivery: "quiet", reason: quietReason }
+              : { ...told, delivery: "ring" },
       );
     }
     const told = recipients.find((recipient) => recipient.subject !== undefined)?.subject;
