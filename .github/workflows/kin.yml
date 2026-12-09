@@ -106,29 +106,6 @@ jobs:
           (cd ops/kin/agent && npm ci --ignore-scripts --omit=dev --no-audit --no-fund)
           chmod -R a+rX ops/kin/agent
 
-      - name: TEMPORARY probe, which unit setting blocks a fresh /proc in a sandbox
-        run: |
-          sudo apt-get install -y --no-install-recommends bubblewrap >/dev/null 2>&1 || true
-          old="$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)"
-          sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0 || true
-          mapfile -t props < <(grep -E '^(Protect|Private|Restrict|Temporary|Inaccessible|NoNew|SystemCall|Lock)[A-Za-z]*=' 'ops/kin/host/kin-agent@.service')
-          try() {
-            local args=() p
-            for p in "$@"; do args+=(-p "$p"); done
-            sudo systemd-run --wait --pipe --quiet --collect -p User=runner "${args[@]}" \
-              /usr/bin/bwrap --unshare-user --unshare-pid --ro-bind / / --proc /proc /bin/true 2>&1
-          }
-          if out="$(try "${props[@]}")"; then echo "PROBE all-together ok"; else echo "PROBE all-together FAIL :: $out"; fi
-          for skip in "${props[@]}"; do
-            rest=()
-            for p in "${props[@]}"; do [ "$p" = "$skip" ] || rest+=("$p"); done
-            if out="$(try "${rest[@]}")"; then echo "PROBE ok-without   $skip"; else echo "PROBE fail-without $skip :: $out"; fi
-          done
-          for only in "${props[@]}"; do
-            if out="$(try "$only")"; then echo "PROBE ok-alone   $only"; else echo "PROBE FAIL-alone $only :: $out"; fi
-          done
-          sudo sysctl -q "kernel.apparmor_restrict_unprivileged_userns=$old" || true
-
       - name: Verify setup.sh agent fence on throwaway users
         run: |
           # The real binary, not the toolchain's launcher on PATH: a copied launcher starts for root

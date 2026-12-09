@@ -56,12 +56,14 @@ NoNewPrivileges=yes
 AppArmorProfile=-kin-agent-bwrap
 RestrictSUIDSGID=yes
 ProtectKernelModules=yes
-# No ProtectKernelLogs: it covers /proc/kmsg with a mount, and the kernel then refuses the
-# sandbox's own fresh /proc ("Can't mount proc on /newroot/proc"). The agent user cannot read
-# the kernel log anyway (no CAP_SYSLOG, dmesg_restrict), and inside the sandbox /dev is private.
+# No ProtectKernelLogs and no ProtectHostname: each covers part of /proc with a mount
+# (/proc/kmsg; /proc/sys/kernel/hostname once the unit has its own mounts), and the kernel then
+# refuses the sandbox's own fresh /proc ("Can't mount proc on /newroot/proc"). Found by trying
+# each setting on a host where AppArmor enforces the user-namespace restriction. Neither is
+# needed: the agent user has no CAP_SYSLOG or CAP_SYS_ADMIN, so it can read no kernel log and
+# set no host name.
 ProtectControlGroups=yes
 ProtectClock=yes
-ProtectHostname=yes
 ProtectProc=invisible
 RestrictNamespaces=user net mnt pid
 RestrictRealtime=yes

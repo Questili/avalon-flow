@@ -144,6 +144,9 @@ describe("kin setup.sh agent fence", () => {
     expect(service).toContain("NoNewPrivileges=yes");
     expect(service).toContain("AppArmorProfile=-kin-agent-bwrap");
     expect(service).toContain("ProtectProc=invisible");
+    // Either setting covers part of /proc, and the kernel then refuses the sandbox's own /proc.
+    expect(service).not.toMatch(/^ProtectKernelLogs=/m);
+    expect(service).not.toMatch(/^ProtectHostname=/m);
     expect(service).toContain("RestrictNamespaces=user net mnt pid");
     expect(service).toContain("RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK");
     expect(service).toContain(
