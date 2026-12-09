@@ -18,5 +18,7 @@ With Avalon Flow on, `SessionHooks` ([sessionHooks.ts](../../apps/server/src/kin
 
 - **The host CLI's revoke ends only the session.** T3 Code revokes a key-bound session's key with it; on an Avalon Flow host a revoke with no caller, or from the `cli` session, signs out that session and leaves the device's key trusted (`revokesSessionOnly`).
 - **A revoked key stays blocked.** An individual revoke that ended an active session, or "sign out other devices", blocks that proof key: a fresh exchange with it, a cloud re-mint included, is refused (`checkExchange`) until the owner re-pairs it with `t3 auth pairing create --repair-proof-key`.
+- **A teammate's session slides.** A session holding only `kin:chat` keeps its deadline on its session row and lasts 30 days from its last use: activity on a live socket extends it, at most once a day (`makeMemberSessionTouch`).
+- **Signing out ends only what that session made.** Its open device-link invites, its bindings and the coding-agent keys it made end with it (`revokeLinkedDevices`, [linkedDevices.ts](../../apps/server/src/kin/auth/linkedDevices.ts)); devices linked from it stay signed in.
 
 These rules apply to session proof keys. The separate keys used for [phone-signed approvals](./specs/approvals.md) were retired.
