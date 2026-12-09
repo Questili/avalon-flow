@@ -95,7 +95,11 @@ const REPOS_EVERY_MS = 6 * HOUR_MS;
 const OVERLAP_MS = 5 * MINUTE_MS;
 /** How long an agent's sent text is known as its own. */
 const POSTS_KEPT_MS = 7 * 24 * HOUR_MS;
-/** Handled rows that only stop a re-weigh are kept 30 days. */
+/**
+ * Only cap-note rows are pruned: their key names an hour no look meets again. Every other handled
+ * row stays, since a look can re-meet any old trigger (GitHub relists an edited comment; a look
+ * after downtime reads back), and that row is what stops it waking an agent twice.
+ */
 const HANDLED_KEPT_MS = 30 * 24 * HOUR_MS;
 const PRUNE_EVERY_MS = 24 * HOUR_MS;
 const THREADS_PER_LOOK = 30;
@@ -1089,12 +1093,12 @@ export const make = Effect.gen(function* () {
     return new Set(postLog.keys.keys());
   }).pipe(postsLock.withPermits(1));
   const pruned = new Map<KinOrgId, number>();
-  /** Drops handled rows that only stop a re-weigh, once a day; what stops a second wake stays. */
+  /** Drops spent cap-note rows once a day (`HANDLED_KEPT_MS`); every row a look can meet stays. */
   const prune = Effect.fn("KinGitHubWatch.prune")(function* (orgId: KinOrgId, now: number) {
     if (now - (pruned.get(orgId) ?? -Infinity) < PRUNE_EVERY_MS) return;
     pruned.set(orgId, now);
     yield* sql`DELETE FROM kin_github_handled WHERE org_id = ${orgId} AND at < ${now - HANDLED_KEPT_MS}
-      AND (trigger_key LIKE 'seen:%' OR outcome IN ('stale', 'note'))`;
+      AND outcome = 'note' AND trigger_key LIKE 'capnote:%'`;
   });
   /** Kin's own writes on a repo: as the App where it is installed, else as the owner. */
   const writer = Effect.fn("KinGitHubWatch.writer")(function* (repo: string) {
@@ -1641,9 +1645,18 @@ export const make = Effect.gen(function* () {
       // Changes GitHub wouldn't give are read again on the next look; nothing is claimed.
       if (moved === null) continue;
       const triage = isTriage(trigger.kind);
-      const related = triage ? yield* readRelatedIssues(get, current, trigger.inside) : undefined;
+      // A reply `handle` will answer "seen" or "spent" costs no reads. The history read at the
+      // start of this look only grows more spent within it, so this never skips a live reply.
+      const exhausted =
+        trigger.kind === "triage_reply" &&
+        history !== undefined &&
+        (history.kinSaid === undefined ||
+          history.kinSaid >= happenedAt ||
+          history.repliesLeft <= 0);
+      const related =
+        triage && !exhausted ? yield* readRelatedIssues(get, current, trigger.inside) : undefined;
       const triageConversation =
-        triage && trigger.kind === "triage_reply"
+        triage && trigger.kind === "triage_reply" && !exhausted
           ? yield* readConversation(get, read.thread, decide, trigger.inside)
           : undefined;
       const ownerLogin = account.login.toLowerCase();

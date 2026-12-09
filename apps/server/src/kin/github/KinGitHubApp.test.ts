@@ -202,9 +202,17 @@ describe("Kin's GitHub App", () => {
       const { app, github } = yield* setup({ appId: "9001" }, false);
       const many = Array.from({ length: 1_050 }, (_, n) => `invented-co/repo-${n + 1}`);
       installApp(github, [{ ...INSTALLED[0]!, repos: many }]);
+      github.world.calls.length = 0;
       yield* app.refresh();
       assert.isDefined(yield* app.on("invented-co/repo-1050"));
       assert.isDefined(yield* app.on("invented-co/repo-1"));
+      // A page short of 100 is the last: one installations page, eleven repo pages, none past.
+      const pages = (prefix: string) =>
+        github.world.calls.filter((call) => call.startsWith(`GET ${prefix}`)).length;
+      assert.deepStrictEqual(
+        [pages("app/installations"), pages("installation/repositories")],
+        [1, 11],
+      );
     }).pipe(Effect.provide(layer)),
   );
 

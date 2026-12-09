@@ -711,7 +711,7 @@ describe("KinGitHubWatch", () => {
   );
 
   it.effect(
-    "the agents' post log is read on from where it stopped and moves aside past a week; old weigh-only rows go",
+    "the agents' post log is read on from where it stopped and moves aside past a week; spent cap notes go",
     () => {
       const { github, layer } = setup();
       return Effect.gen(function* () {
@@ -761,7 +761,7 @@ describe("KinGitHubWatch", () => {
           ["/kin go ahead"],
         );
 
-        // A month on, rows that only stop a re-weigh go; what stops a second wake stays.
+        // A month on, only spent cap notes go: every row a look can meet again stays.
         const old = T0 - 31 * 24 * HOUR;
         for (const [key, outcome] of [
           [`seen:${REPO}#${issue}:c1`, "seen"],
@@ -777,11 +777,78 @@ describe("KinGitHubWatch", () => {
         assert.deepStrictEqual(
           (yield* sql<{ key: string }>`SELECT trigger_key AS key FROM kin_github_handled
             WHERE org_id = ${orgId} AND at = ${old} ORDER BY trigger_key`).map((row) => row.key),
-          [`draft:${REPO}#${issue}`, `label:${REPO}#${issue}`, `review:${REPO}#${issue}`],
+          [
+            `call:${REPO}#${issue}:c2`,
+            `draft:${REPO}#${issue}`,
+            `label:${REPO}#${issue}`,
+            `review:${REPO}#${issue}`,
+            `seen:${REPO}#${issue}:c1`,
+          ],
         );
       }).pipe(Effect.provide(layer));
     },
   );
+
+  // Pruning once made a weighed comment new again: edited a month later, by someone who can write
+  // by then, it woke an agent for activity already set aside.
+  it.effect("a comment weighed and set aside a month ago, met again, wakes nobody", () => {
+    const { github, layer } = setup();
+    return Effect.gen(function* () {
+      const issue = github.openItem({
+        repo: REPO,
+        pull: false,
+        author: "teammate-a",
+        association: "MEMBER",
+        title: "Rename the config",
+      });
+      yield* start(github, { triage: false });
+      github.world.repos[0]!.roles = { "stranger-one": "read" };
+      const id = github.comment({
+        repo: REPO,
+        number: issue,
+        author: "stranger-one",
+        association: "NONE",
+        body: "/kin please rename X",
+      });
+      yield* look(github);
+      assert.lengthOf(yield* events, 0);
+      // A month and a day on, the daily prune has run; the stranger can write now and edits it.
+      yield* look(github, 31 * 24 * 60);
+      github.world.repos[0]!.roles = { "stranger-one": "write" };
+      github.editComment(id, "/kin please rename X, edited");
+      yield* look(github);
+      assert.lengthOf(yield* events, 0);
+    }).pipe(Effect.provide(layer));
+  });
+
+  // Nothing is skipped for being old: a call no look ever read, met after a long downtime, wakes.
+  it.effect("a call no look has seen wakes its agent however old it is", () => {
+    const { github, layer } = setup();
+    return Effect.gen(function* () {
+      const issue = github.openItem({
+        repo: REPO,
+        pull: false,
+        author: "teammate-a",
+        association: "MEMBER",
+        title: "Rename the config",
+      });
+      yield* start(github, { triage: false });
+      github.world.repos[0]!.roles = { "teammate-a": "write" };
+      github.comment({
+        repo: REPO,
+        number: issue,
+        author: "teammate-a",
+        association: "MEMBER",
+        body: "/kin please rename X",
+      });
+      // The server was down for 40 days; its next look reads on from where the last one stopped.
+      yield* look(github, 40 * 24 * 60);
+      assert.deepStrictEqual(
+        (yield* events).map((trigger) => [trigger.kind, trigger.text]),
+        [["call", "/kin please rename X"]],
+      );
+    }).pipe(Effect.provide(layer));
+  });
 
   it.effect("Kin's own memory PRs never wake anyone, in the memory repo or any other", () => {
     const { github, layer } = setup();
@@ -1383,7 +1450,7 @@ describe("KinGitHubWatch", () => {
       ),
     );
 
-    it.effect("keeps the triage row when old handled rows are pruned", () =>
+    it.effect("keeps the triage row and weighed comments when old rows are pruned", () =>
       triageTest((github) =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
@@ -1391,9 +1458,10 @@ describe("KinGitHubWatch", () => {
           VALUES (${orgId}, 'seen:tidewater/dispatch#1:c1', ${repo}, 1, 'seen', ${T0})`;
           yield* look(github, 31 * 24 * 60);
           assert.deepEqual(yield* triageRow, { outcome: "on", at: T0 });
-          assert.deepEqual(
+          // A weighed comment's row stays too: a look may meet that comment again.
+          assert.lengthOf(
             yield* sql`SELECT 1 FROM kin_github_handled WHERE trigger_key LIKE 'seen:%'`,
-            [],
+            1,
           );
         }),
       ),
@@ -1935,9 +2003,22 @@ describe("automatic issue triage", () => {
             association: "MEMBER",
             body: `Shipment ${round}`,
           });
+          github.world.calls.length = 0;
           yield* look(github);
           const replies = (yield* events).filter(({ kind }) => kind === "triage_reply");
           assert.lengthOf(replies, Math.min(round, 3));
+          // The fourth is spent: only the look's own read of the thread, no related issues or
+          // whole conversation for a reply that wakes no one.
+          if (round === 4)
+            assert.deepStrictEqual(
+              github.world.calls.filter(
+                (call) =>
+                  call === "GET search/issues" ||
+                  call === `GET repos/${repo}/issues` ||
+                  call === `GET repos/${repo}/issues/${number}/comments`,
+              ),
+              [`GET repos/${repo}/issues/${number}/comments`],
+            );
           if (round <= 3) {
             const reply = replies.find(({ key }) => key.endsWith(`:c${comment}`));
             assert.isDefined(reply);

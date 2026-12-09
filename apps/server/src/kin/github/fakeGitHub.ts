@@ -126,6 +126,8 @@ export interface FakeComment {
   user: string;
   association: string;
   created_at: number;
+  /** Set by an edit; GitHub's `since` on a comment list reads this, not `created_at`. */
+  updated_at?: number;
   path?: string;
   line?: number;
 }
@@ -389,6 +391,13 @@ export class FakeGitHub {
     );
     return id;
   }
+  /** Someone edits a comment: GitHub lists it again from its new `updated_at`. */
+  editComment(id: number, body: string) {
+    const comment = this.world.comments.find((one) => one.id === id)!;
+    comment.body = body;
+    comment.updated_at = this.world.now;
+    this.happened(comment.repo, comment.number, comment.user, "IssueCommentEvent");
+  }
   label(input: { repo: string; number: number; label: string; actor: string }) {
     const item = this.item(input.repo, input.number);
     item.labels.push(input.label);
@@ -490,6 +499,7 @@ export class FakeGitHub {
       user: { login: comment.user },
       author_association: comment.association,
       created_at: iso(comment.created_at),
+      updated_at: iso(comment.updated_at ?? comment.created_at),
       ...(comment.path === undefined ? {} : { path: comment.path, line: comment.line }),
     };
   }
@@ -1413,7 +1423,7 @@ export class FakeGitHub {
                 comment.repo.toLowerCase() === repo.toLowerCase() &&
                 comment.number === Number(found![2]) &&
                 comment.kind === kind &&
-                comment.created_at >= sinceMs,
+                (comment.updated_at ?? comment.created_at) >= sinceMs,
             )
             .map((comment) => this.commentJson(comment)),
         );

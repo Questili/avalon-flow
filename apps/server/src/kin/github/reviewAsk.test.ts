@@ -2271,6 +2271,9 @@ it.effect(
           "src/long.ts": `${long.join("\n")}\n`,
           "src/huge.txt": huge,
           "src/numbered.txt": numbered,
+          // Two bytes a character: 81 bytes a line, and one long line with no break at all.
+          "src/accents.txt": `${"é".repeat(40)}\n`.repeat(15_000),
+          "src/accents-one-line.txt": "é".repeat(600_000),
           "logo.png": "\u0089PNG\r\n\u001a\n\u0000\u0000",
         },
         "release/1": { "src/alerts/late.ts": "export const lateAfter = () => 0;\n" },
@@ -2909,6 +2912,19 @@ it.effect(
         String(following.text).split("\n")[0]!.slice(0, 9),
         `row ${String(firstRow + windowLines.to).padStart(5, "0")}`,
       );
+      // A hand-typed byte inside a two-byte character still reads: from the next line, or, in a
+      // line longer than the window, from the next whole character, and the answer says where.
+      const accents = (yield* read({ repo: APP, path: "src/accents.txt", from: 1_000_001 })).value;
+      assert.strictEqual(String(accents.text).split("\n")[0], "é".repeat(40));
+      assert.include(String(accents.next), READ_NEXT.moved(1_000_001, 1_000_026, "line"));
+      assert.include(String(accents.next), READ_NEXT.part(1_000_026, 1_215_000, 1_215_000));
+      const oneLine = (yield* read({
+        repo: APP,
+        path: "src/accents-one-line.txt",
+        from: 1_000_001,
+      })).value;
+      assert.isTrue(String(oneLine.text).startsWith("é".repeat(100)), String(oneLine.next));
+      assert.include(String(oneLine.next), READ_NEXT.moved(1_000_001, 1_000_002, "character"));
       // What was read for one person stays in their chat: the turn only reads and answers there.
       yield* ask("zoya", chatOf.zoya, "How do late alerts work?");
       assert.isTrue((yield* read({ repo: APP, path: "src/alerts/late.ts" })).ok);
