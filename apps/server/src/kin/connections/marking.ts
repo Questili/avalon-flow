@@ -295,17 +295,6 @@ export const requiresOwnerLevelTool = (
 };
 
 /**
- * True when a company-connection tool's stored marks judge sending money or mail as "yes" or
- * "unsure" (or when no marks exist yet). Non-owner askers always go to an owner Confirm card.
- */
-export const toolSendsMoneyOrMail = (marksJson: string | null): boolean => {
-  if (marksJson === null) return true;
-  const parsed = decodeStoredMarks(marksJson);
-  if (Option.isNone(parsed)) return true;
-  return parsed.value.sendsMoney !== "no" || parsed.value.sendsMail !== "no";
-};
-
-/**
  * Single policy decision for non-owner asks on company remote tools:
  * - Money/mail judged "yes" or "unsure" (or unjudged) ALWAYS waits on an owner Confirm card.
  * - Unsure delete or access-change (with money & mail "no") waits on an owner Confirm card unless

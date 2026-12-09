@@ -5877,7 +5877,7 @@ it.effect(
         SELECT outside_source FROM kin_memory_labels WHERE org_id = 'org' AND item_id = 'legacy-item'`;
       assert.isNull(row?.outside_source);
       // Safe to run a second time without dropping or touching existing columns.
-      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id = 278`;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 278`;
       assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(278));
       assert.deepStrictEqual(yield* runKinMigrations(), []);
     }).pipe(Effect.provide(layer)),
@@ -5903,7 +5903,7 @@ it.effect(
       const [row] = yield* sql<{ teammates_allowed: number }>`
         SELECT teammates_allowed FROM kin_connections WHERE org_id = 'org' AND connection_id = 'conn-legacy'`;
       assert.strictEqual(row?.teammates_allowed, 1);
-      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id = 279`;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 279`;
       assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(279));
       assert.deepStrictEqual(yield* runKinMigrations(), []);
     }).pipe(Effect.provide(layer)),
