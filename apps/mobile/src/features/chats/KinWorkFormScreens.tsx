@@ -1177,7 +1177,9 @@ function ProjectFormGate(
         <EmptyState variant="plain" {...kinWorkOnlyOwner("clients")} />
       </FormMessage>
     );
-  return <ProjectForm {...props} detailsOnly={props.editing !== null && !ownerLevel} />;
+  // A teammate's project is theirs to lead: who else is on it, its money and Keep private are the
+  // owner level's, so their form leaves those out. A new one still takes a client they see.
+  return <ProjectForm {...props} detailsOnly={!ownerLevel} />;
 }
 
 function ProjectForm(
@@ -1280,7 +1282,7 @@ function ProjectForm(
         />
       </ListSection>
       <ListSection>
-        {detailsOnly ? null : (
+        {detailsOnly && editing !== null ? null : (
           <KinWorkPlacePicker
             target={{ environmentId, orgId }}
             noun="client"
@@ -1304,7 +1306,7 @@ function ProjectForm(
           onPick={(target) => form.edit({ target })}
         />
       </ListSection>
-      {editing === null ? (
+      {editing === null && !detailsOnly ? (
         <KinFoldSection
           title={KIN_PROJECTS.people}
           summary={
@@ -1316,7 +1318,7 @@ function ProjectForm(
           onOpenChange={setPeopleOpen}
         />
       ) : null}
-      {editing === null && peopleOpen ? (
+      {editing === null && !detailsOnly && peopleOpen ? (
         <KinProjectPeoplePicker
           people={directory.people}
           names={directory.names}

@@ -64,8 +64,8 @@ const TEAMMATE_LEVEL: KinLevel = "L1";
 
 /**
  * Whether `chatId` is the direct chat of someone other than the lead's owner who may message it
- * (`Reach`): anyone in the company, unless removed or their pair with it is restricted. From
- * stored rows only.
+ * (`Reach`): anyone in the company, unless removed or their pair with it is restricted; or a group
+ * such a person runs (its `owner` member) with the lead in it. From stored rows only.
  */
 const teammateChatSql = (sql: SqlClient.SqlClient, chatId: KinChatId | null) => sql`(EXISTS (
     SELECT 1 FROM kin_chats t
@@ -73,7 +73,17 @@ const teammateChatSql = (sql: SqlClient.SqlClient, chatId: KinChatId | null) => 
       AND t.direct_key = tp.person_id || ':' || l.agent_id
     WHERE t.org_id = l.org_id AND t.chat_id = ${chatId} AND t.kind = 'direct'
       AND tp.person_id IS NOT a.owner_person_id
-      AND NOT ${sql.literal(restrictedSql("t.org_id", "l.agent_id", "tp.person_id"))}))`;
+      AND NOT ${sql.literal(restrictedSql("t.org_id", "l.agent_id", "tp.person_id"))})
+  OR EXISTS (
+    SELECT 1 FROM kin_chats g
+    JOIN kin_chat_members o ON o.org_id = g.org_id AND o.chat_id = g.chat_id
+      AND o.principal_kind = 'person' AND o.role = 'owner' AND o.left_at IS NULL
+    JOIN kin_people op ON op.org_id = o.org_id AND op.person_id = o.person_id
+      AND op.removed_at IS NULL
+    JOIN kin_chat_members lm ON lm.org_id = g.org_id AND lm.chat_id = g.chat_id
+      AND lm.principal_kind = 'agent' AND lm.agent_id = l.agent_id AND lm.left_at IS NULL
+    WHERE g.org_id = l.org_id AND g.chat_id = ${chatId} AND g.kind <> 'direct'
+      AND NOT ${sql.literal(restrictedSql("g.org_id", "l.agent_id", "o.person_id"))}))`;
 
 /**
  * A chat's level before its cap: the lead's, raised to `OWNER_PLACED_LEVEL` where its owner put

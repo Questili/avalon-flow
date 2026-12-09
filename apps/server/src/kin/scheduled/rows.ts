@@ -1,5 +1,5 @@
 import { isSealed } from "../replay/sealed.ts";
-import { nativeSetupMissing, reminderSetupMissing } from "./personal.ts";
+import { nativeSetupMissing, reminderSetupMissing, teammateScheduleSql } from "./personal.ts";
 import {
   type KinScheduledId,
   KinTriggerSchedule,
@@ -156,10 +156,12 @@ export const scheduleRows = Effect.fn("KinScheduled.rows")(function* (
       n.schedule_json AS schedule, s.owner_time_json AS owner_time, s.loose_at AS loose_at,
       NULL AS snoozed_until, COALESCE(s.scheduled_zone, ${hostTimeZone()}) AS zone,
       NULL AS due_at, NULL AS due_state, unixepoch(n.next_run_at, 'subsec') * 1000 AS next_at, s.created_at,
-      unixepoch(n.last_run_at, 'subsec') * 1000 AS settled_at, s.run_now_at, s.task_id, s.check_in
+      unixepoch(n.last_run_at, 'subsec') * 1000 AS settled_at, s.run_now_at, s.task_id,
+      -- A teammate's own check-in is their routine here, theirs to pause, edit and delete.
+      s.check_in = 1 AND NOT ${teammateScheduleSql(sql)} AS check_in
     FROM kin_schedules s JOIN ${sql.literal(nativeTable)} n ON n.task_id = s.task_id
     WHERE s.org_id = ${orgId} AND s.deleted_at IS NULL
-      AND ((s.check_in = 0 AND (s.source_event NOT LIKE 'kin-settings:%'
+      AND (((s.check_in = 0 OR ${teammateScheduleSql(sql)}) AND (s.source_event NOT LIKE 'kin-settings:%'
         OR s.source_event = 'kin-settings:scheduled:' || s.org_id || ':' || s.schedule_id))
         ${filter.includeCheckIns ? sql`OR s.check_in = 1` : sql``})
       ${where("'native:' || s.schedule_id", "s.said_by")}

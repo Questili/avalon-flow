@@ -5,6 +5,7 @@ import {
   KinPulseOutsideLine,
   KinWorkHours,
   type KinAgentId,
+  type KinChatId,
   type KinPersonId,
   type KinMemoryItemId,
   type KinOrgId,
@@ -175,11 +176,24 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
   readonly at: number;
   readonly outside: OutsideRead;
   readonly sumUp?: boolean;
+  /** A teammate's own check-in: what they see, told to them, answered in their chat. */
+  readonly forPerson?: { readonly personId: KinPersonId; readonly chatId: KinChatId } | undefined;
 }) {
   const queue = yield* KinEventQueue.KinEventQueue;
   const { orgId, at } = input;
+  // The company's connected sources are the owner level's: never in a teammate's check-in.
+  const given: OutsideRead =
+    input.forPerson === undefined ? input.outside : { lines: [], seen: [] };
   // Only open facts: one in hand or set aside is not news, and comes back as news when it ends.
-  const read = yield* KinPulse.read({ orgId, at, viewer: { _tag: "owner" }, limit: 200 });
+  const read = yield* KinPulse.read({
+    orgId,
+    at,
+    viewer:
+      input.forPerson === undefined
+        ? { _tag: "owner" }
+        : { _tag: "people", people: [input.forPerson.personId] },
+    limit: 200,
+  });
   const facts = read.facts;
   const slot = input.manualId ?? dayIn(input.dueAt, input.zone);
   const dedupeKey = `checkin:${input.scheduleId}:${slot}`;
@@ -216,7 +230,7 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
     return {
       _tag: "duplicate",
       facts: (yield* toldBy(orgId, [eventId])).size,
-      outside: input.outside.lines.length,
+      outside: given.lines.length,
       notBefore: stored.notBefore ?? stored.queuedAt,
     } as const;
   const [agent] = yield* sql<{ owner: KinPersonId; hours: string | null }>`
@@ -224,7 +238,7 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
     FROM kin_agents a LEFT JOIN kin_people p ON p.org_id = a.org_id AND p.person_id = a.owner_person_id
     WHERE a.org_id = ${orgId} AND a.agent_id = ${input.agentId} ORDER BY a.agent_id`;
   if (agent === undefined) return { _tag: "nothing_new" } as const;
-  const told = { orgId, personId: agent.owner, at, zone: company };
+  const told = { orgId, personId: input.forPerson?.personId ?? agent.owner, at, zone: company };
   // Its earlier slots that a hold kept past their own day: this one goes instead, with their news.
   const heldPast =
     day === undefined
@@ -250,7 +264,7 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
   );
   const outside = [
     ...heldPast.flatMap((row) => Option.getOrElse(decodeLines(row.outside), () => [])),
-    ...input.outside.lines,
+    ...given.lines,
   ];
   const mailKeys = [...new Set(outside.filter((line) => line.source === "mail").map(outsideKey))];
   const handled = new Set<string>();
@@ -279,7 +293,7 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
   );
   const byId = new Map(remaining.map((line) => [outsideKey(line), line]));
   for (const { line } of matched) byId.set(outsideKey(line), line);
-  const marked = yield* markMailLines(orgId, byId.values(), input.outside.mailThreads);
+  const marked = yield* markMailLines(orgId, byId.values(), given.mailThreads);
   for (const line of marked) byId.set(outsideKey(line), line);
   const sent = [...byId.values()]
     .toSorted((a, b) => Number(b.matched !== undefined) - Number(a.matched !== undefined))
@@ -301,7 +315,7 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
   const tell = fresh.filter(
     (fact) => fact.subject.recordId === undefined || !imported.has(fact.subject.recordId),
   );
-  const left = yield* leftOpen(orgId, input.agentId, agent.owner);
+  const left = yield* leftOpen(orgId, input.agentId, told.personId);
   const declines = { ...told, replacing: heldPast.map(({ eventId }) => eventId) };
   if (
     tell.length === 0 &&
@@ -357,6 +371,16 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
           dedupeKey,
           provenance: { _tag: "system" },
           factKeys: [],
+          ...(input.forPerson === undefined
+            ? {}
+            : {
+                chatId: input.forPerson.chatId,
+                origin: {
+                  agentId: input.agentId,
+                  chatId: input.forPerson.chatId,
+                  personId: input.forPerson.personId,
+                },
+              }),
           checkIn: {
             scheduleId: input.scheduleId,
             title: input.title.slice(0, 200),

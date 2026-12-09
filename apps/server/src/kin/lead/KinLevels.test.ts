@@ -125,8 +125,8 @@ it.effect(
       yield* sql`UPDATE kin_people SET removed_at = 1 WHERE person_id = 'teammate'`;
       assert.strictEqual(yield* level(teammateDm), "L0");
       yield* sql`UPDATE kin_people SET removed_at = NULL WHERE person_id = 'teammate'`;
-      // A group the lead's owner owns, with the lead in it, works at L2 too; one someone else
-      // owns, or one the lead has left, keeps the lead's own level.
+      // A group the lead's owner owns, with the lead in it, works at L2 too; one a teammate runs
+      // works at a teammate's L1; one the lead has left keeps the lead's own level.
       for (const [chat, owner] of [
         ["group-owner", "owner-org"],
         ["group-teammate", "teammate"],
@@ -142,8 +142,16 @@ it.effect(
       }
       const ownerGroup = KinChatId.make("group-owner");
       assert.strictEqual(yield* level(ownerGroup), "L2");
-      assert.strictEqual(yield* level(KinChatId.make("group-teammate")), "L0");
+      const teammateGroup = KinChatId.make("group-teammate");
+      assert.strictEqual(yield* level(teammateGroup), "L1");
       assert.strictEqual(yield* level(KinChatId.make("group-left")), "L0");
+      // A teammate restricted from the lead doesn't place it in their group either.
+      yield* sql`INSERT INTO kin_reach_limits (limit_id, org_id, one_kind, one_id, other_kind,
+          other_id, set_by_person_id, set_at)
+        VALUES ('limit-group', ${orgId}, 'agent', ${lead.agentId}, 'person', 'teammate', 'owner-org', 0)`;
+      assert.strictEqual(yield* level(teammateGroup), "L0");
+      yield* sql`DELETE FROM kin_reach_limits WHERE limit_id = 'limit-group'`;
+      assert.strictEqual(yield* level(teammateGroup), "L1");
       // The owner who once owned a group no longer places the lead there after leaving it.
       yield* sql`UPDATE kin_chat_members SET left_at = ${at} WHERE member_id = 'group-owner-owner'`;
       assert.strictEqual(yield* level(ownerGroup), "L0");

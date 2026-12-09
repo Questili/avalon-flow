@@ -118,7 +118,13 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
     const paused = yield* isOrgPaused(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
     const checkIn =
       schedule.checkIn === 1 && confirmed && admitted && !paused && lead !== undefined
-        ? yield* prepareCheckIn(orgId, lead.agentId, schedule.scheduleId, manual)
+        ? yield* prepareCheckIn(
+            orgId,
+            lead.agentId,
+            schedule.scheduleId,
+            manual,
+            (yield* nativeLane(sql, schedule)) === "personal",
+          )
         : undefined;
     return Effect.gen(function* () {
       const row = yield* KinSchedules.readSchedule(sql, orgId, schedule.scheduleId);
@@ -249,6 +255,9 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
             manualId: manual ? fire.fireId : undefined,
             zone: KinSchedules.hostTimeZone(),
             at: now,
+            forPerson: personal
+              ? { personId: KinPersonId.make(row.saidBy), chatId: KinChatId.make(row.chatId) }
+              : undefined,
           },
           at,
           settleCard,

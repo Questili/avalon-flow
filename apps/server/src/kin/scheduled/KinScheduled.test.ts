@@ -1017,13 +1017,14 @@ it.effect.each([
   "gives up and notices only the setter",
   "skips when the company is paused and notices only the setter",
   "settles without a notice when the chat is no longer private",
-  "replaces a reminder at the item cap",
+  "replaces a reminder with work limits on, past the old item cap",
   "admits a reminder beyond the old item cap",
 ] as const)(
   "creates a teammate’s recurring run and fixed reminder from their own chat and %s",
   (scenario) => {
     const limited = scenario !== "admits a reminder beyond the old item cap";
-    const atCap = scenario === "replaces a reminder at the item cap" || !limited;
+    const atCap =
+      scenario === "replaces a reminder with work limits on, past the old item cap" || !limited;
     const items = [...seedItems];
     const agentId = KinAgentId.make("lead-a");
     const threadId = ThreadId.make("member-schedules-thread");
@@ -1148,10 +1149,9 @@ it.effect.each([
           assert.lengthOf(yield* reserved(), 20);
           return;
         }
-        const refused = yield* Effect.flip(
-          lead.defer(invocation, { ...request, what: "Over the cap" }),
-        );
-        assert.include(refused.message, "You already have 20 scheduled items");
+        // Work limits on as well: a teammate's own items have no count cap.
+        yield* lead.defer(invocation, { ...request, what: "Past the old cap" });
+        assert.lengthOf(yield* reserved(), 20);
         const other = yield* Effect.flip(
           lead.defer(invocation, {
             ...request,
@@ -1171,7 +1171,7 @@ it.effect.each([
         );
         assert.include(failed.message, "fixture-conflict");
         assert.deepEqual(yield* state(), [{ state: "armed" }]);
-        assert.lengthOf(yield* reserved(), 19);
+        assert.lengthOf(yield* reserved(), 20);
         const changed = yield* lead.defer(invocation, {
           ...request,
           what: "File the brief at the new time",
@@ -1179,11 +1179,7 @@ it.effect.each([
         });
         assert.notStrictEqual(changed.itemId, fixed.itemId);
         assert.deepEqual(yield* state(), [{ state: "undone" }]);
-        assert.lengthOf(yield* reserved(), 20);
-        const extra = yield* Effect.flip(
-          lead.defer(invocation, { ...request, what: "Still at the cap" }),
-        );
-        assert.include(extra.message, "You already have 20 scheduled items");
+        assert.lengthOf(yield* reserved(), 21);
         return;
       }
 

@@ -227,7 +227,7 @@ suggested true only on an expense, quote or invoice you inferred or couldn't rea
   Tool.make("project_note", {
     ...shared,
     description:
-      "Set a project's one note for every task (P-2), shown on each of its tasks as from the project; note null clears it. Only for the owner or a co-owner.",
+      "Set a project's one note for every task (P-2), shown on each of its tasks as from the project; note null clears it. For the owner level, or its lead when only they and the owner level read.",
     parameters: Comments.NoteInput,
     success: Comments.NoteResult,
   }).annotate(McpSchema.EnabledWhen, enabled),

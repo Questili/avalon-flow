@@ -89,7 +89,7 @@ import {
 import { leftGiven } from "../pulse/leftForCheckIn.ts";
 import { setAsideOverdue } from "../pulse/invoiceAsides.ts";
 import { toldBy } from "../pulse/told.ts";
-import { cardTapText, DRAFT_NOTHING_NOW, draftWakeText } from "../pulse/draftWake.ts";
+import { cardTapText, DRAFT_NOTHING_NOW, draftWakeText, isDraftWake } from "../pulse/draftWake.ts";
 import { inheritPrivacy, privateTo } from "../connections/privateTurn.ts";
 import {
   buildWeeklySection,
@@ -1223,7 +1223,7 @@ export class KinLeadPrompt extends Context.Service<
             continue;
           }
           // A wake Kin made for one person's own follow-up (`draftWake.ts`): theirs, in their chat.
-          if (event._tag === "pulse" && event.origin?.personId !== undefined) {
+          if (event._tag === "pulse" && isDraftWake(event)) {
             fromOwner = false;
             const made = yield* draftWakeText(orgId, event).pipe(
               Effect.provideService(SqlClient.SqlClient, sql),

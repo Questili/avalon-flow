@@ -14,11 +14,12 @@ import {
   clientOnRecord,
   type Lead,
   leadTool,
-  ownerTurn,
   refRecord,
   retryKey,
   sourceOf,
+  viewOf,
 } from "./leadWork.ts";
+import { KIN_OWNER_LEVEL, viewerOfPeople } from "./teamView.ts";
 import { endOfDay, iso, ownerZone, recordName } from "./recordRows.ts";
 import * as Touches from "./touches.ts";
 import { TurnEvent } from "../lead/eventIds.ts";
@@ -130,10 +131,17 @@ export const logTouch = leadTool("KinClientTools.logTouch", runLog);
 
 /** Last contact and the recent touches, for `client_read`. */
 const runContact = Effect.fnUntraced(function* (lead: Lead, input: typeof ContactInput.Type) {
-  yield* ownerTurn(lead);
+  // In a turn others read, the client and its log as every person behind it sees them.
+  const team = yield* viewOf(lead);
   const client = yield* refRecord(lead, input.key, "clients");
   const now = yield* Clock.currentTimeMillis;
-  const touches = yield* Touches.touchesOf(lead.orgId, client.recordId, now, TOUCHES_READ);
+  const touches = yield* Touches.touchesOf(
+    lead.orgId,
+    client.recordId,
+    now,
+    TOUCHES_READ,
+    team === undefined ? KIN_OWNER_LEVEL : viewerOfPeople(team.people),
+  );
   const last = touches[0] === undefined ? null : Date.parse(touches[0].at);
   const quiet = Touches.quietLine(last, client.createdAt, now);
   return {

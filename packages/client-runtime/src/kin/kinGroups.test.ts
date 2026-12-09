@@ -228,9 +228,13 @@ describe("kinGroupManaged", () => {
     expect(managed(company, "cole", true)).toBe(true);
   });
 
-  it("offers nothing to a co-owner outside the group, a teammate, or anyone the host refuses", () => {
+  it("offers a teammate who runs a group what the host allows them", () => {
+    expect(managed(company, "tess", false)).toBe(true);
+  });
+
+  it("offers nothing to a co-owner outside the group, or anyone the host refuses", () => {
     expect(managed(company, "nell", true)).toBe(false);
-    expect(managed(company, "tess", false)).toBe(false);
+    expect(managed(group({ kind: "team_group", teamId: null }, false), "tess", false)).toBe(false);
     expect(managed(group({ kind: "team_group", teamId: null }, false), "cole", true)).toBe(false);
     const left = {
       ...company,
@@ -250,6 +254,8 @@ describe("kinGroupManaged", () => {
     const older = group({ kind: "team_group", teamId: null }, undefined);
     expect(managed(older, "ana", true)).toBe(true);
     expect(managed(older, "cole", true)).toBe(false);
+    // An older host let only an owner-level maker change a group.
+    expect(managed(older, "ana", false)).toBe(false);
   });
 
   it("says a refusal in the host's words", () => {

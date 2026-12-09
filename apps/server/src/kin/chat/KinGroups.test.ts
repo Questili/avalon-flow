@@ -214,75 +214,132 @@ const reason = <A, E>(effect: Effect.Effect<A, E>) =>
     Effect.map((error) => (error as { readonly reason?: string }).reason),
   );
 
-it.effect("only the owner makes a group or changes it; a teammate reads and writes in theirs", () =>
-  Effect.gen(function* () {
-    const { groups, chats, owner, orgId, tech, growth, priya, sam, say } = yield* seed;
-    const input = { orgId, title: "Launch", agentIds: [tech, growth], personIds: [priya.personId] };
-    // A teammate can't make one, and nobody makes one with a lead that isn't the owner's.
-    assert.strictEqual(yield* reason(groups.create([priya], input)), "not_allowed");
-    assert.strictEqual(
-      yield* reason(groups.create([owner], { ...input, agentIds: [KinAgentId.make("nobody")] })),
-      "not_found",
-    );
-    assert.strictEqual(
-      yield* reason(groups.create([owner], { ...input, agentIds: [], personIds: [] })),
-      "invalid_state",
-    );
-    const chat = yield* groups.create([owner], input);
-    assert.include(chat, { kind: "team_group", title: "Launch", leadAgentId: tech });
-    const { chatId } = chat;
-    const view = yield* groups.members([priya], { chatId });
-    assert.deepStrictEqual(
-      view.members.map((member) => [member.displayName, member.role]),
-      [
-        ["Owner", "owner"],
-        ["Growth lead", "member"],
-        ["Tech lead", "member"],
-        ["Priya", "member"],
-      ],
-    );
-    const member = (name: string) =>
-      view.members.find((candidate) => candidate.displayName === name)!.memberId;
-    // Priya is in it: she reads and writes. Sam is not: for him it does not exist.
-    yield* say(priya, chatId, "Morning all");
-    assert.lengthOf(
-      (yield* chats.history([priya], { chatId, beforeSeq: 100, limit: 50 })).messages,
-      1,
-    );
-    assert.strictEqual(yield* reason(groups.members([sam], { chatId })), "not_found");
-    assert.strictEqual(yield* reason(say(sam, chatId, "Hello?")), "not_found");
-    // Every change is the owner's alone, whoever is in the group.
-    const changes = (who: Identity.PersonIdentity) => [
-      groups.addMember([who], { chatId, principal: { _tag: "person", personId: sam.personId } }),
-      groups.removeMember([who], { chatId, memberId: member("Growth lead") }),
-      groups.setLead([who], { chatId, agentId: growth }),
-      groups.rename([who], { chatId, title: "Mine now" }),
-      groups.remove([who], { chatId }),
-    ];
-    for (const change of changes(priya)) assert.strictEqual(yield* reason(change), "not_allowed");
-    for (const change of changes(sam)) assert.strictEqual(yield* reason(change), "not_found");
-    assert.include((yield* groups.members([owner], { chatId })).chat, {
-      title: "Launch",
-      leadAgentId: tech,
-    });
-    // A direct chat never takes a third: the owner makes a group instead.
-    const direct = yield* chats.createDirect(owner, { orgId, agentId: tech });
-    assert.strictEqual(
-      yield* reason(
-        groups.addMember([owner], {
-          chatId: direct.chatId,
-          principal: { _tag: "agent", agentId: growth },
-        }),
-      ),
-      "not_allowed",
-    );
-    // The list row stays small: the viewer's own member, and who wrote the last line.
-    const list = Option.getOrThrow(yield* Stream.runHead(chats.subscribeChats([owner], {})));
-    if (list._tag !== "snapshot") return assert.fail("Expected a snapshot");
-    const row = list.chats.find((candidate) => candidate.chatId === chatId)!;
-    assert.lengthOf(row.members, 1);
-    assert.strictEqual(row.lastAuthorName, "Priya");
-  }).pipe(Effect.provide(layer)),
+it.effect(
+  "whoever makes a group runs it; a teammate in someone else's reads and writes there",
+  () =>
+    Effect.gen(function* () {
+      const { groups, chats, owner, orgId, tech, growth, priya, sam, say } = yield* seed;
+      const input = {
+        orgId,
+        title: "Launch",
+        agentIds: [tech, growth],
+        personIds: [priya.personId],
+      };
+      // A teammate makes one with agents they can message, and runs it: they add, rename, remove.
+      const theirs = yield* groups.create([priya], {
+        orgId,
+        title: "Invented crew",
+        agentIds: [tech],
+        personIds: [sam.personId],
+      });
+      assert.include(theirs, { kind: "team_group", leadAgentId: tech });
+      const crew = yield* groups.members([priya], { chatId: theirs.chatId });
+      assert.deepStrictEqual(
+        crew.members.map((one) => [one.displayName, one.role]),
+        [
+          ["Priya", "owner"],
+          ["Tech lead", "member"],
+          ["Sam", "member"],
+        ],
+      );
+      yield* groups.rename([priya], { chatId: theirs.chatId, title: "Invented crew two" });
+      // Only agents they may message: one the owner kept from them can't be added.
+      const kept = (restricted: boolean) =>
+        Reach.setLimit({
+          orgId,
+          by: owner.personId,
+          a: Reach.person(priya.personId),
+          b: Reach.agent(growth),
+          restricted,
+        });
+      yield* kept(true);
+      const addGrowth = groups.addMember([priya], {
+        chatId: theirs.chatId,
+        principal: { _tag: "agent", agentId: growth },
+      });
+      assert.deepInclude(yield* Effect.flip(addGrowth), {
+        reason: "not_allowed",
+        message: "You can't message that agent here, so you can't add it to a group.",
+      });
+      assert.strictEqual(
+        yield* reason(groups.create([priya], { ...input, agentIds: [growth], personIds: [] })),
+        "not_allowed",
+      );
+      yield* kept(false);
+      yield* addGrowth;
+      // Sam is in it but doesn't run it; the owner, not in it, doesn't see it.
+      assert.strictEqual(
+        yield* reason(groups.rename([sam], { chatId: theirs.chatId, title: "Sam's" })),
+        "not_allowed",
+      );
+      assert.strictEqual(
+        yield* reason(groups.members([owner], { chatId: theirs.chatId })),
+        "not_found",
+      );
+      yield* groups.remove([priya], { chatId: theirs.chatId });
+      assert.strictEqual(
+        yield* reason(groups.create([owner], { ...input, agentIds: [KinAgentId.make("nobody")] })),
+        "not_found",
+      );
+      assert.strictEqual(
+        yield* reason(groups.create([owner], { ...input, agentIds: [], personIds: [] })),
+        "invalid_state",
+      );
+      const chat = yield* groups.create([owner], input);
+      assert.include(chat, { kind: "team_group", title: "Launch", leadAgentId: tech });
+      const { chatId } = chat;
+      const view = yield* groups.members([priya], { chatId });
+      assert.deepStrictEqual(
+        view.members.map((member) => [member.displayName, member.role]),
+        [
+          ["Owner", "owner"],
+          ["Growth lead", "member"],
+          ["Tech lead", "member"],
+          ["Priya", "member"],
+        ],
+      );
+      const member = (name: string) =>
+        view.members.find((candidate) => candidate.displayName === name)!.memberId;
+      // Priya is in it: she reads and writes. Sam is not: for him it does not exist.
+      yield* say(priya, chatId, "Morning all");
+      assert.lengthOf(
+        (yield* chats.history([priya], { chatId, beforeSeq: 100, limit: 50 })).messages,
+        1,
+      );
+      assert.strictEqual(yield* reason(groups.members([sam], { chatId })), "not_found");
+      assert.strictEqual(yield* reason(say(sam, chatId, "Hello?")), "not_found");
+      // In the owner's group, every change is the owner's: a teammate in it reads and writes.
+      const changes = (who: Identity.PersonIdentity) => [
+        groups.addMember([who], { chatId, principal: { _tag: "person", personId: sam.personId } }),
+        groups.removeMember([who], { chatId, memberId: member("Growth lead") }),
+        groups.setLead([who], { chatId, agentId: growth }),
+        groups.rename([who], { chatId, title: "Mine now" }),
+        groups.remove([who], { chatId }),
+      ];
+      for (const change of changes(priya)) assert.strictEqual(yield* reason(change), "not_allowed");
+      for (const change of changes(sam)) assert.strictEqual(yield* reason(change), "not_found");
+      assert.include((yield* groups.members([owner], { chatId })).chat, {
+        title: "Launch",
+        leadAgentId: tech,
+      });
+      // A direct chat never takes a third: the owner makes a group instead.
+      const direct = yield* chats.createDirect(owner, { orgId, agentId: tech });
+      assert.strictEqual(
+        yield* reason(
+          groups.addMember([owner], {
+            chatId: direct.chatId,
+            principal: { _tag: "agent", agentId: growth },
+          }),
+        ),
+        "not_allowed",
+      );
+      // The list row stays small: the viewer's own member, and who wrote the last line.
+      const list = Option.getOrThrow(yield* Stream.runHead(chats.subscribeChats([owner], {})));
+      if (list._tag !== "snapshot") return assert.fail("Expected a snapshot");
+      const row = list.chats.find((candidate) => candidate.chatId === chatId)!;
+      assert.lengthOf(row.members, 1);
+      assert.strictEqual(row.lastAuthorName, "Priya");
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("anyone messages a teammate in one chat only the two of them read, with no agent", () =>
@@ -2178,7 +2235,8 @@ it.effect("owner-level group management keeps membership and private-chat bounda
         "A chat between two people can't be cleared.",
       );
     }
-    const groupRefusal = "Only the owner or a co-owner can change this group.";
+    const groupRefusal =
+      "Only the person who runs this group, or the owner or a co-owner in it, can change it.";
     const opened = {
       canManage: true,
       rename: "allowed",

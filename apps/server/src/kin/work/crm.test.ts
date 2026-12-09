@@ -3199,6 +3199,7 @@ it.effect("a teammate gets none of the client calls, and a client change ticks s
       Clients.updateParty([mate], { orgId, key: "C-1", rev: 1, name: "x" }),
       Clients.createContact([mate], { orgId, party: "C-1", name: "x", clientRequestId: "m" }),
       Clients.updateContact([mate], { orgId, key: "CT-1", rev: 1, name: "x" }),
+      // Without Clients a teammate starts no project either: their project list is behind it.
       Clients.createProject([mate], { orgId, name: "x", clientRequestId: "m" }),
     ];
     for (const refused of refusals)
@@ -3233,6 +3234,61 @@ it.effect("a teammate gets none of the client calls, and a client change ticks s
     assert.include(touched, { key: "C-1", registerId: "clients" });
     assert.deepStrictEqual([...(touched?.team?.keys() ?? [])], []);
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a teammate with Clients on starts a project they lead, on a client they see; who else and its money stay the owner level's",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      yield* setup("ask-event");
+      yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+        VALUES ('s-mate', ${orgId}, ${mateId}, 0)`;
+      yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id = ${mateId}`;
+      const quiet = yield* Clients.createParty([owner], {
+        orgId,
+        name: "Invented Quiet Co",
+        sensitive: true,
+        clientRequestId: "quiet",
+      });
+      const start = { orgId, name: "Invented freight study", clientRequestId: "study" };
+      for (const extra of [
+        { owner: { _tag: "person" as const, personId: ownerId } },
+        { members: [{ _tag: "person" as const, personId: ownerId }] },
+        { billing: null },
+        { renewsOn: "2027-01-01" },
+        { noticeDays: 30 },
+        { sensitive: true },
+        { campaign: true },
+      ])
+        assert.propertyVal(
+          yield* Clients.createProject([mate], { ...start, ...extra }).pipe(Effect.flip),
+          "reason",
+          "not_allowed",
+        );
+      // A client hidden from them is no client at all.
+      assert.propertyVal(
+        yield* Clients.createProject([mate], { ...start, party: quiet.key }).pipe(Effect.flip),
+        "reason",
+        "not_found",
+      );
+      const made = yield* Clients.createProject([mate], {
+        ...start,
+        party: "C-1",
+        notes: "Invented notes",
+      });
+      assert.deepInclude(made, {
+        name: "Invented freight study",
+        owner: { _tag: "person", personId: mateId },
+      });
+      const keys = (who: typeof mate | typeof owner) =>
+        Clients.projects([who], { orgId }).pipe(
+          Effect.map(({ projects }) => projects.map((project) => project.key)),
+        );
+      assert.include(yield* keys(mate), made.key);
+      assert.include(yield* keys(owner), made.key);
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect(
@@ -5097,9 +5153,14 @@ it.effect(
         records: [{ list: "clients", title: "Invented Acme" }],
       }).pipe(Effect.flip);
       assert.notInclude(String(again.message), "C-1");
-      // The whole client stays the owner's, even past the gate.
-      assert.include(yield* Effect.flip(LeadClients.contact(scope, { key: "C-2" })), {
-        reason: "not_allowed",
+      // A client's contact log reads as everyone there sees it; a hidden one is not there.
+      const read = yield* LeadClients.contact(scope, { key: "C-2" });
+      assert.deepStrictEqual(
+        read.touches.map((touch) => touch.note),
+        ["Invented call"],
+      );
+      assert.include(yield* Effect.flip(LeadClients.contact(scope, { key: "C-1" })), {
+        reason: "not_found",
       });
       // Its terms and tax details too, through the agent's reads, whatever the turn asks.
       const open = (yield* Clients.party([owner], { orgId, key: "C-2" })).party;

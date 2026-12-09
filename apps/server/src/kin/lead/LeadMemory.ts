@@ -117,12 +117,7 @@ import { pauseTriggers } from "../triggers/KinTriggerStore.ts";
 import { DAY_MS } from "../durations.ts";
 import { keySentSql, typedSql } from "../chat/keySent.ts";
 import { ownTypedSql, ownTypedTurn } from "./awaySet.ts";
-import {
-  MEMBER_SCHEDULE_LIMIT,
-  dropPersonalReminderSetup,
-  memberScheduleRoom,
-  recordPersonalSetup,
-} from "../scheduled/personal.ts";
+import { dropPersonalReminderSetup, recordPersonalSetup } from "../scheduled/personal.ts";
 import { personAccess } from "../scheduled/rows.ts";
 import { knownArguments } from "../mcp/knownArguments.ts";
 
@@ -842,22 +837,6 @@ const make = Effect.gen(function* () {
     "Teammates can only set schedules and reminders for themselves, from their own message in their direct chat with this agent.";
   const ownerOnly =
     "Only the owner's own message can set up a scheduled task. Ask the owner to say what to run and when.";
-  const checkItemLimit = Effect.fn("LeadMemory.checkScheduledItemLimit")(function* (
-    ctx: Effect.Success<ReturnType<typeof resolve>>,
-    id: KinMemoryItemId,
-    kind: "schedule" | "deferral",
-    personId: KinPersonId | undefined,
-    sourceEventId: string,
-    replacing?: string,
-  ) {
-    if (
-      personId !== undefined &&
-      !(yield* memberScheduleRoom(sql, ctx, personId, id, kind, sourceEventId, replacing))
-    )
-      return yield* invalid(
-        `You already have ${MEMBER_SCHEDULE_LIMIT} scheduled items. Delete one in Scheduled before adding another.`,
-      );
-  });
   const scheduledSetup = Effect.fn("LeadMemory.scheduledSetup")(function* (
     scope: McpInvocationScope,
     input: typeof ScheduleInput.Type | typeof DeferInput.Type,
@@ -898,10 +877,9 @@ const make = Effect.gen(function* () {
         speaker.chatId !== input.chatId ||
         !speaker.eventIds.includes(input.sourceEventId) ||
         source.trust !== "member" ||
-        (schedule
-          ? input.checkIn === true
-          : (input.onDue !== "remind" && input.onDue !== "ask" && input.onDue !== "start") ||
-            input.ask !== undefined)
+        (!schedule &&
+          ((input.onDue !== "remind" && input.onDue !== "ask" && input.onDue !== "start") ||
+            input.ask !== undefined))
       )
         return yield* invalid(memberOnly);
       if (
@@ -1988,7 +1966,6 @@ const make = Effect.gen(function* () {
             if (replaced !== undefined) return yield* invalid(SHARED_REFUSAL);
             yield* cancelOwn(ctx, oldReminder, input.sourceEventId, true, true);
           }
-          yield* checkItemLimit(ctx, id, "deferral", member, input.sourceEventId, oldReminder);
           const cut =
             member === undefined &&
             replaced === undefined &&
@@ -2196,7 +2173,6 @@ const make = Effect.gen(function* () {
               !(yield* setUpHere(ctx, id, "schedule").pipe(provideSql))
             )
               return yield* new Writer.MemoryConflict({ existingId: id });
-            yield* checkItemLimit(ctx, id, "schedule", member, input.sourceEventId);
             if (member !== undefined)
               yield* recordPersonalSetup(sql, ctx, id, "schedule", input.sourceEventId, member);
             yield* save(id, false, kept);

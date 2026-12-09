@@ -987,7 +987,10 @@ export function KinProjectDialog(
   },
 ) {
   const { environmentId, orgId, editing, directory } = props;
-  const detailsOnly = props.detailsOnly === true;
+  // A teammate's project is theirs to lead: who else is on it, its money and Keep private are the
+  // owner level's, so their form leaves those out. A new one still takes a client they see.
+  const ownerLevel = useKinOwnerLevel(environmentId);
+  const detailsOnly = props.detailsOnly === true || !ownerLevel;
   const named = useKinSectionNamed(environmentId);
   const [members, setMembers] = useState<ReadonlyArray<KinWorkPrincipal>>([]);
   // The form keeps the `send` it was made with, so it reads who is picked at save time.
@@ -1078,7 +1081,7 @@ export function KinProjectDialog(
         />
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">
-        {detailsOnly ? null : (
+        {detailsOnly && editing !== null ? null : (
           <div className="flex flex-col gap-1.5">
             <KinPlaceCombobox
               target={{ environmentId, orgId }}
@@ -1190,7 +1193,7 @@ export function KinProjectDialog(
           </Field>
         )}
       </div>
-      {editing === null && directory !== undefined ? (
+      {editing === null && directory !== undefined && !detailsOnly ? (
         <div className="flex flex-col gap-1.5">
           <Label>{KIN_PROJECTS.people}</Label>
           <div className="flex flex-wrap items-center gap-1.5">

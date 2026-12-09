@@ -2481,6 +2481,11 @@ it.effect(
         "dates_query",
         "deal_stages",
         "touch_log",
+        // Each reads or writes only what everyone there sees.
+        "client_read",
+        "number_record",
+        "numbers_read",
+        "project_note",
       ]);
       assert.lengthOf(Object.keys(KinWorkToolkit.tools), 28);
       for (const tool of Object.keys(KinWorkToolkit.tools))
@@ -2593,6 +2598,8 @@ it.effect(
         "kin.work.projectPeople",
         "kin.work.updateProject",
         "kin.work.projectNote",
+        // One they lead, on a client they see, behind their Clients switch (`createProject`).
+        "kin.work.createProject",
         // A member with the Clients switch on; the service checks each call (`memberParty`).
         "kin.work.history",
         "kin.work.createParty",

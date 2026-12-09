@@ -356,8 +356,8 @@ export const runHandle = Effect.fnUntraced(function* (
 });
 
 const runNudge = Effect.fnUntraced(function* (lead: Lead, input: typeof PulseNudgeInput.Type) {
-  if ((yield* viewerOf(lead))._tag !== "owner")
-    return yield* new KinChatError({ reason: "not_allowed", message: SHARED_REFUSAL });
+  // In a turn others read, only about a fact every person behind it sees as well.
+  const viewer = yield* viewerOf(lead);
   const kin = yield* KinServer;
   if (Option.isNone(kin.services))
     return yield* new KinChatError({
@@ -373,6 +373,7 @@ const runNudge = Effect.fnUntraced(function* (lead: Lead, input: typeof PulseNud
     person: input.person,
     factKey: input.factKey,
     text: input.text,
+    ...(viewer._tag === "people" ? { alsoSeenBy: viewer.people } : {}),
     chatFor: (personId) =>
       chat
         .createDirect(

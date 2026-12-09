@@ -5,6 +5,7 @@ import {
   kinIsPeopleChat,
   type KinAgentId,
   type KinChatMembersResult,
+  type KinLeadsListResult,
   type KinMemberId,
   type KinMessage,
   type KinPrincipal,
@@ -56,8 +57,7 @@ export function kinGroupManaged(
   group: Pick<KinChatMembersResult, "chat" | "members" | "canManage">,
   viewer: { readonly personId: string | null; readonly ownerLevel: boolean },
 ): boolean {
-  if (!viewer.ownerLevel || group.chat.kind === "direct" || kinIsPeopleChat(group.chat))
-    return false;
+  if (group.chat.kind === "direct" || kinIsPeopleChat(group.chat)) return false;
   const mine = group.members.find(
     (member) =>
       member.leftAt === null &&
@@ -65,8 +65,34 @@ export function kinGroupManaged(
       member.principal.personId === viewer.personId,
   );
   if (mine === undefined) return false;
-  // An older host doesn't say; there only the group's maker could change it.
-  return group.canManage ?? mine.role === "owner";
+  // The host says who runs it: whoever made or took it over, or anyone owner level in it. An
+  // older host doesn't say; there only an owner-level maker could change it.
+  return group.canManage ?? (viewer.ownerLevel && mine.role === "owner");
+}
+
+/**
+ * The agents a group's form offers: the viewer's own, with their area, then every other agent
+ * they may message (a teammate's whole list). The host checks each one again.
+ */
+export function kinGroupAgentChoices(
+  leads: Pick<KinLeadsListResult, "leads" | "messageable" | "contacts">,
+): ReadonlyArray<{
+  readonly agentId: KinAgentId;
+  readonly name: string;
+  readonly domain: string | null;
+}> {
+  const own = leads.leads
+    .filter((lead) => lead.retired === undefined)
+    .map((lead) => ({
+      agentId: lead.agentId,
+      name: lead.name,
+      domain: lead.domain as string | null,
+    }));
+  const held = new Set<string>(own.map((lead) => lead.agentId));
+  const others = (leads.messageable ?? leads.contacts ?? [])
+    .filter((agent) => !held.has(agent.agentId))
+    .map((agent) => ({ agentId: agent.agentId, name: agent.name, domain: null }));
+  return [...own, ...others];
 }
 
 /** A group's name as the host will store it, or what to fix. */

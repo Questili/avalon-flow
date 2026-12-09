@@ -74,6 +74,8 @@ export const nudge = Effect.fn("KinPulse.nudge")(function* (input: {
   readonly person: string;
   readonly factKey: string;
   readonly text: string;
+  /** In a turn others read, the people behind it: each of them must see the fact too. */
+  readonly alsoSeenBy?: ReadonlyArray<KinPersonId>;
   readonly chatFor: (personId: KinPersonId) => Effect.Effect<KinChatId, KinChatError>;
   /** Writes the nudge line now. */
   readonly post: (
@@ -119,6 +121,18 @@ export const nudge = Effect.fn("KinPulse.nudge")(function* (input: {
       `${person.name} can't see that fact, or it no longer needs attention. Nudge only about their own open Work; tell the owner about anything else.`,
     );
   if (fact === undefined) return yield* unavailable();
+  if (input.alsoSeenBy !== undefined) {
+    const ours = yield* KinPulse.read({
+      orgId,
+      at,
+      viewer: { _tag: "people", people: input.alsoSeenBy },
+      limit: 200,
+    });
+    if (!ours.facts.some((one) => one.key === input.factKey))
+      return yield* refuse(
+        "Everyone you are working for here must see that fact too, so nothing was sent.",
+      );
+  }
   const recordId = fact.subject.recordId;
   const declined = () =>
     refuse(
