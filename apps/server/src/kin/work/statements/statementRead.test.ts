@@ -422,9 +422,12 @@ describe("hostile statement files", () => {
       });
       if (slow._tag !== "unreadable") return assert.fail(slow._tag);
       assert.include(slow.reason, "too complex to read safely");
+      // On a busy machine a reader this short of memory can spend the default 30 seconds
+      // collecting garbage; the longer clock leaves memory (or the processor cap) to stop it.
       const big = yield* readIsolated(ledgerCsv(20_000), "INR", undefined, {
         ...READER_LIMITS,
         heapMb: 32,
+        timeoutMs: 100_000,
       });
       if (big._tag !== "unreadable") return assert.fail(big._tag);
       assert.strictEqual(big.reason, TOO_LARGE);
