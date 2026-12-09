@@ -1706,7 +1706,7 @@ const TITLE_ADDRESS = new RegExp(
     // port, or one big decimal (2130706433) or octal number with a path or port. Shorter
     // decimals stay prices.
     `\\b${NUMERIC_PART}(?:\\.${NUMERIC_PART}){3}\\b\\.?(?::\\d+)?(?:[/?#\\\\]\\S*)?`,
-    `\\b(?=[0-9a-fx.]*0x)(?:${NUMERIC_PART}\\.){0,2}${NUMERIC_PART}${PATH_OR_PORT}`,
+    `\\b(?=[x0-9a-f.]*0x)(?:${NUMERIC_PART}\\.){0,2}${NUMERIC_PART}${PATH_OR_PORT}`,
     `\\b(?:\\d{8,10}|0[0-7]{10,12})${PATH_OR_PORT}`,
   ].join("|"),
   "giu",
