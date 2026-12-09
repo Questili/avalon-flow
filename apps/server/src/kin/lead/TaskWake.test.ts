@@ -197,3 +197,55 @@ it.effect("resumes delivering task notices after the domain event stream fails",
     assert.deepStrictEqual([event.messageId, event.chatId], [notice, "org:owner-chat"]);
   }).pipe(Effect.provide(KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
+
+it.effect("a notice that couldn't be queued is queued by the rescan when following resumes", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* ownerOnlyWakeup({ orgId, agentId, wakeupId: "w0" });
+    yield* sql`INSERT INTO kin_agent_threads (thread_id, org_id, agent_id, started_at)
+        VALUES (${leadThread}, ${orgId}, ${agentId}, '2026-11-08T00:00:00.000Z')`;
+    const refused = yield* Deferred.make<void>();
+    const delivered = yield* Deferred.make<KinEvent>();
+    let subscriptions = 0;
+    let attempts = 0;
+    let records = { messages: [] as Array<unknown>, runs: [] as Array<unknown> };
+    yield* Layer.build(
+      TaskWake.layer.pipe(
+        Layer.provideMerge(
+          Layer.mock(KinEventQueue)({
+            enqueue: (event) =>
+              attempts++ === 0
+                ? Deferred.succeed(refused, undefined).pipe(
+                    Effect.andThen(Effect.die("invented queue failure")),
+                  )
+                : Deferred.succeed(delivered, event).pipe(Effect.as({ event, duplicate: false })),
+          }),
+        ),
+        Layer.provide(
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadRecords: () => Effect.sync(() => records as never),
+            streamDomainEvents: Stream.suspend(() =>
+              ++subscriptions === 1
+                ? Stream.make({
+                    id: EventId.make("notice-event"),
+                    threadId: leadThread,
+                    occurredAt: DateTime.makeUnsafe(0),
+                    type: "message.updated" as const,
+                    payload: message(notice, "wake"),
+                  }).pipe(Stream.concat(Stream.never))
+                : Stream.never,
+            ),
+          }),
+        ),
+      ),
+    );
+    yield* Deferred.await(refused);
+    // T3's run for the notice is still waiting for a wake-up to take it over.
+    records = { messages: [message(notice, "wake")], runs: [run("wake", 2, notice, "running")] };
+    yield* TestClock.adjust(1_000);
+    assert.strictEqual(subscriptions, 2);
+    const event = yield* Deferred.await(delivered);
+    if (event._tag !== "task.finished") assert.fail(`Unexpected event: ${event._tag}`);
+    assert.strictEqual(event.messageId, notice);
+  }).pipe(Effect.provide(KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
+);

@@ -11,6 +11,7 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
@@ -150,10 +151,17 @@ export const make = Effect.gen(function* () {
       SELECT DISTINCT thread_id AS "threadId" FROM kin_agent_threads
       WHERE ended_at IS NULL AND substr(thread_id, 1, 4) = 'kin:' ORDER BY thread_id`;
     for (const { threadId } of live) {
-      const records = yield* threads.getThreadRecords(ThreadId.make(threadId), [
-        "messages",
-        "runs",
-      ]);
+      // One thread that can't be read doesn't hold back the others' notices.
+      const read = yield* threads
+        .getThreadRecords(ThreadId.make(threadId), ["messages", "runs"])
+        .pipe(
+          Effect.tapCause((cause) =>
+            Effect.logWarning("Kin couldn't read a thread for finished tasks", { threadId, cause }),
+          ),
+          Effect.option,
+        );
+      if (Option.isNone(read)) continue;
+      const records = read.value;
       for (const message of records.messages)
         if (
           message.delegatedCompletion !== undefined &&
@@ -174,14 +182,18 @@ export const layer = Layer.effectDiscard(
     const watch = threads.streamDomainEvents.pipe(
       Stream.runForEach((event) =>
         event.type === "message.updated" && event.payload.delegatedCompletion !== undefined
-          ? wake.enqueue(event.payload).pipe(Effect.ignoreCause({ log: true }))
+          ? wake.enqueue(event.payload)
           : Effect.void,
       ),
-      reconnect("task notice"),
     );
-    yield* Effect.all([watch, wake.scan.pipe(Effect.ignoreCause({ log: true }))], {
-      concurrency: "unbounded",
-      discard: true,
-    }).pipe(forkParked);
+    // A notice that couldn't be queued would leave its lead waiting on the task: following again
+    // rescans, and the rescan queues it (keyed on T3's message, so never twice).
+    yield* Effect.all([watch, wake.scan], { concurrency: "unbounded", discard: true }).pipe(
+      // Any failure, a defect too, follows again rather than leaving the lead waiting.
+      Effect.sandbox,
+      Effect.tapError((cause) => Effect.logWarning("Kin task notice not queued", { cause })),
+      reconnect("task notice"),
+      forkParked,
+    );
   }),
 );
