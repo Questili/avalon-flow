@@ -101,7 +101,7 @@ const aboutKeys = (about: string) => new Set(about.split(/\s+/).filter((word) =>
 // A project's note for every task is a comment on the project whose id starts so.
 const NOTE_ID = "pnote_";
 
-const standingProjectNote = Effect.fn("KinRecordComments.standingProjectNote")(function* (
+export const standingProjectNote = Effect.fn("KinRecordComments.standingProjectNote")(function* (
   orgId: KinOrgId,
   projectId: string,
 ) {

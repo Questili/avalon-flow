@@ -5,6 +5,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert } from "@effect/vitest";
 import {
   KinAgentId,
+  KinMemoryItemId,
   KinPersonId,
   NodeId,
   ProviderInstanceId,
@@ -56,6 +57,7 @@ import { KinBillToolkit } from "../../work/mcp/billTools.ts";
 import { handlers as billHandlers } from "../../work/mcp/billHandlers.ts";
 import * as Handoff from "../Handoff.ts";
 import { LeadMemory } from "../LeadMemory.ts";
+import { snapshotSource } from "../OutsideContent.ts";
 import { handlers as leadHandlers } from "../mcp/handlers.ts";
 import { KinLeadToolkit } from "../mcp/tools.ts";
 import { acpFake } from "./providers/acp.testkit.ts";
@@ -262,6 +264,27 @@ export const company = Effect.fn("test.journeyCompany")(function* () {
     ),
   );
   const mcp = Context.get(registry, McpSessions.McpSessionRegistry);
+  const savedSchedules: Array<{ readonly itemId: string; readonly what: string }> = [];
+  const leadMemoryMock = Layer.mock(LeadMemory)({
+    schedule: (caller, input) =>
+      Effect.gen(function* () {
+        const itemId = KinMemoryItemId.make(`journey-schedule-${savedSchedules.length + 1}`);
+        savedSchedules.push({ itemId, what: input.what });
+        const threadId = caller.thread?.threadId;
+        if (threadId !== undefined) {
+          const [wake] = yield* sql<{ wakeupId: string }>`
+            SELECT wakeup_id AS "wakeupId" FROM kin_wakeups
+            WHERE org_id = ${orgId} AND thread_id = ${threadId} AND status = 'running'
+            ORDER BY started_at DESC LIMIT 1`;
+          if (wake !== undefined) {
+            yield* snapshotSource({ orgId, wakeupId: wake.wakeupId }, itemId).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+            );
+          }
+        }
+        return { itemId };
+      }).pipe(Effect.orDie),
+  });
   const http = yield* HttpRouter.toHttpEffect(
     KinMcp.endpoint(registrations).pipe(
       Layer.provide(Layer.succeedContext(registry)),
@@ -274,8 +297,7 @@ export const company = Effect.fn("test.journeyCompany")(function* () {
         }),
       ),
       Layer.provide(build.layer),
-      // The two tested calls are refused at the policy boundary before memory or schedules run.
-      Layer.provide(Layer.mock(LeadMemory)({})),
+      Layer.provide(leadMemoryMock),
       Layer.provide(Layer.succeedContext(services)),
     ),
   );
@@ -391,6 +413,7 @@ export const company = Effect.fn("test.journeyCompany")(function* () {
     tap,
     taps: () => taps,
     buildStatus: build.status,
+    savedSchedules,
     attachmentsDir: config.attachmentsDir,
   };
 });
