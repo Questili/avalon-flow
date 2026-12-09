@@ -82,11 +82,8 @@ export const fakeHttp = (
         const manual =
           Context.getOrUndefined(fiber.context, FetchHttpClient.RequestInit)?.redirect === "manual";
         let answer = github.handle(request.method, `${url.pathname}${url.search}`, headers, body);
-        for (
-          let hops = 0;
-          !manual && hops < 5 && answer.status >= 300 && answer.status < 400;
-          hops++
-        ) {
+        for (let hops = manual ? 5 : 0; hops < 5; hops++) {
+          if (answer.status < 300 || answer.status >= 400) break;
           const location = answer.headers.location;
           if (location === undefined) break;
           url = new URL(location, url);
