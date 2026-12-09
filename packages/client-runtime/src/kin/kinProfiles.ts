@@ -48,7 +48,7 @@ export const KIN_PROFILE_COPY = {
   timeZoneLabel: "Time zone",
   quietLabel: "Quiet hours",
   quietHint:
-    "Messages always arrive in chat right away. Quiet hours and a chat's mute only silence alerts, on your own clock.",
+    "Alerts stay silent then, on your own clock. Messages still arrive in chat right away.",
   noHours: "Not set",
   noSkills: "Nothing yet",
   noTags: "No roles yet",
@@ -228,18 +228,15 @@ export function kinQuietLine(
   locale?: string,
 ): string {
   const quiet = kinProfileQuiet(profile, holding);
-  return [
-    profile.quietHours === undefined
-      ? `The company's, ${kinClockSpan(quiet.from, quiet.to, locale)}`
-      : kinClockSpan(quiet.from, quiet.to, locale),
-  ].join(" · ");
+  const span = kinClockSpan(quiet.from, quiet.to, locale);
+  return profile.quietHours === undefined ? `The company's, ${span}` : span;
 }
 
 /** Settings › Notifications: the quiet hours that apply to someone. */
 export const KIN_QUIET_NOTIFICATIONS = {
   title: "Quiet hours",
-  arrive:
-    "Messages always arrive in chat right away. Quiet hours and a chat's mute only silence the alert.",
+  arrive: "Alerts stay silent then, as in a muted chat. Messages still arrive right away.",
+  change: "Change your quiet hours",
 } as const;
 
 /** "The company's quiet hours, 10:00 PM to 7:00 AM", or "Your quiet hours, …" once they set some. */
