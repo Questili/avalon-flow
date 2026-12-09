@@ -1,13 +1,16 @@
 import { kinSpaceAmount, kinSpaceValueText } from "@t3tools/client-runtime/kin/kinSpace";
-import type {
-  KinSpaceContainer,
-  KinSpaceField,
-  KinSpaceFigure,
-  KinSpaceListBlock,
-  KinSpaceRecordBlock,
-  KinSpaceRow,
-  KinSpaceView,
+import {
+  KinSpaceRowsInput,
+  type KinSpaceContainer,
+  type KinSpaceField,
+  type KinSpaceFigure,
+  type KinSpaceListBlock,
+  type KinSpaceRecordBlock,
+  type KinSpaceRow,
+  type KinSpaceView,
 } from "@t3tools/contracts";
+import * as Exit from "effect/Exit";
+import * as Schema from "effect/Schema";
 import { useMessages } from "gt-react";
 import { useState } from "react";
 import { describe, expect, it } from "vite-plus/test";
@@ -635,69 +638,76 @@ describe("ListBlock paging over 600+ clients", () => {
       .toBe(true);
   });
 
-  it("Round 3 (Item 6): does not double-fetch page 1 on mount and refreshes scrolled rows via sinceSeq delta", async () => {
-    const rpcCalls: Array<{ cursor?: string; sinceSeq?: number; limit?: number }> = [];
-    let isEdited = false;
-    const stableSend = {
-      rows: async (input: {
-        readonly cursor?: string;
-        readonly limit?: number;
-        readonly sinceSeq?: number;
-      }) => {
-        rpcCalls.push({
-          ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
-          ...(input.sinceSeq === undefined ? {} : { sinceSeq: input.sinceSeq }),
-          ...(input.limit === undefined ? {} : { limit: input.limit }),
-        });
-        const current = isEdited
-          ? allClients.map((r, i) =>
-              i === 0 ? { ...r, rev: 2, values: { title: "Invented Client 1 (delta)" } } : r,
-            )
-          : allClients;
-        if (input.sinceSeq !== undefined) {
-          return {
-            ok: true as const,
-            value: {
-              rows: [],
-              delta: { updated: [{ index: 0, row: current[0]! }], removed: [] },
-              total: current.length,
-              nextCursor: "o:100",
-              seq: 2,
-              asOf: "2026-12-09T00:00:00.000Z",
-            },
-          };
+  it("keeps a list scrolled past 100 rows current, even when a page lands after the change", async () => {
+    // The host's side, decoded through the real request schema as the server would.
+    const decodeInput = Schema.decodeUnknownExit(KinSpaceRowsInput);
+    const base = allClients.slice(0, 200);
+    let hostSeq = 1;
+    const hostRows = () =>
+      hostSeq === 1
+        ? base
+        : base.map((row, index) =>
+            index === 4 || index === 120
+              ? { ...row, rev: 2, values: { title: `${row.values.title} (live)` } }
+              : row,
+          );
+    const calls: Array<KinSpaceRowsInput | "refused"> = [];
+    const send = {
+      rows: async (raw: unknown) => {
+        const decoded = decodeInput({ orgId: "org", space: "prospects", ...(raw as object) });
+        if (Exit.isFailure(decoded)) {
+          calls.push("refused");
+          return { ok: false as const, error: "invalid" };
         }
-        const offset = input.cursor === undefined ? 0 : Number(input.cursor.slice(2));
-        const limit = input.limit ?? 50;
-        const slice = current.slice(offset, offset + limit);
+        const input = decoded.value;
+        calls.push(input);
+        const now = hostRows();
+        const meta = {
+          total: now.length,
+          seq: hostSeq,
+          stamp: "st",
+          asOf: "2026-12-09T00:00:00.000Z",
+        };
+        const page = (from: number, size: number) => {
+          const slice = now.slice(from, from + size);
+          const next = from + slice.length;
+          return { ...meta, rows: slice, nextCursor: next < now.length ? `o:${next}` : null };
+        };
+        if (input.sinceSeq === undefined || input.cursor !== undefined) {
+          const from = input.cursor === undefined ? 0 : Number(input.cursor.slice(2));
+          return { ok: true as const, value: page(from, Math.min(input.limit ?? 50, 100)) };
+        }
+        const size = input.window ?? input.limit ?? 50;
+        if (input.sinceStamp !== "st") return { ok: true as const, value: page(0, size) };
+        const updated =
+          input.sinceSeq >= hostSeq
+            ? []
+            : [4, 120]
+                .filter((index) => index < size)
+                .map((index) => ({ index, row: now[index]! }));
         return {
           ok: true as const,
           value: {
-            rows: slice,
-            total: current.length,
-            nextCursor:
-              offset + slice.length < current.length ? `o:${offset + slice.length}` : null,
-            seq: isEdited ? 2 : 1,
-            asOf: "2026-12-09T00:00:00.000Z",
+            ...meta,
+            rows: [],
+            delta: { updated, removed: [] },
+            nextCursor: size < now.length ? `o:${size}` : null,
           },
         };
       },
     } as unknown as Kit["send"];
 
-    function DeltaList() {
+    function LiveList() {
       const m = useMessages();
-      const [edited, setEdited] = useState(false);
-      const rowsNow = edited
-        ? allClients.map((r, i) =>
-            i === 0 ? { ...r, rev: 2, values: { title: "Invented Client 1 (delta)" } } : r,
-          )
-        : allClients;
+      const [seq, setSeq] = useState(1);
+      const now = seq === 1 ? base : hostRows();
       const view: KinSpaceView = {
         space: "prospects",
         body: { name: "Prospects", version: 1, pages: [{ id: "home", blocks: [LIST_BLOCK] }] },
         from: "starter",
         rev: 0,
-        seq: edited ? 2 : 1,
+        seq,
+        stamp: "st",
         history: [],
         can: { add: [] },
         me: "me",
@@ -706,13 +716,13 @@ describe("ListBlock paging over 600+ clients", () => {
           {
             list: "clients",
             fields: [NAME],
-            rows: rowsNow.slice(0, 50),
-            more: rowsNow.length - 50,
-            total: rowsNow.length,
+            rows: now.slice(0, 50),
+            more: now.length - 50,
+            total: now.length,
             nextCursor: "o:50",
           },
         ],
-        summaries: [{ id: "prospects", count: rowsNow.length }],
+        summaries: [{ id: "prospects", count: now.length }],
       };
       const kit: Kit = {
         view,
@@ -725,44 +735,61 @@ describe("ListBlock paging over 600+ clients", () => {
         amount: (amount, currency) => kinSpaceAmount(amount, currency, "en-US"),
         reshape: () => undefined,
         edit: async () => true,
-        send: stableSend,
+        send,
         openKey: null,
         open: () => undefined,
       };
       return (
         <div>
-          <button
-            type="button"
-            onClick={() => {
-              isEdited = true;
-              setEdited(true);
-            }}
-          >
-            Edit row 1
+          <button type="button" onClick={() => setSeq(hostSeq)}>
+            Hear the change
           </button>
           <ListBlock block={LIST_BLOCK} kit={kit} />
         </div>
       );
     }
 
-    await using screen = await render(<DeltaList />);
+    await using screen = await render(<LiveList />);
     await expect.element(screen.getByText("Invented Client 1", { exact: true })).toBeVisible();
-    // 0 RPC calls on mount (page 1 came from kit.view.lists).
-    expect(rpcCalls).toHaveLength(0);
+    // Page 1 came with the view: nothing is fetched on mount.
+    expect(calls).toHaveLength(0);
+    const section = screen.container.querySelector('[data-kin-block="prospects"]')!;
+    const rowCount = () => section.querySelectorAll("[data-kin-row]").length;
+    const showMoreUntil = async (count: number) => {
+      while (rowCount() < count) {
+        const before = rowCount();
+        const more = [...section.querySelectorAll("button")].find(
+          (button) => button.textContent?.trim() === "Show more",
+        );
+        more?.click();
+        await expect.poll(rowCount).toBeGreaterThan(before);
+      }
+    };
+    await showMoreUntil(150);
 
-    // Load page 2+ (scrolling to "Show more" also exercises IntersectionObserver prefetch).
-    await screen.getByRole("button", { name: "Show more" }).click();
-    await expect.element(screen.getByText("Invented Client 100", { exact: true })).toBeVisible();
-    expect(rpcCalls[0]).toEqual({ cursor: "o:50", limit: 50 });
-    const callsBeforeEdit = rpcCalls.length;
+    // The record changes on the host; the last page is read after it, before the view hears.
+    hostSeq = 2;
+    await showMoreUntil(200);
+    await expect.element(screen.getByText("Invented Client 200", { exact: true })).toBeVisible();
+    await screen.getByRole("button", { name: "Hear the change" }).click();
 
-    // Live refresh sends ONE sinceSeq delta RPC (never re-downloading every scrolled page) and keeps loaded rows mounted.
-    await screen.getByRole("button", { name: "Edit row 1" }).click();
     await expect
-      .element(screen.getByText("Invented Client 1 (delta)", { exact: true }))
+      .element(screen.getByText("Invented Client 121 (live)", { exact: true }))
       .toBeVisible();
-    await expect.element(screen.getByText("Invented Client 100", { exact: true })).toBeVisible();
-    expect(rpcCalls).toHaveLength(callsBeforeEdit + 1);
-    expect(rpcCalls.at(-1)?.sinceSeq).toBe(1);
+    await expect
+      .element(screen.getByText("Invented Client 5 (live)", { exact: true }))
+      .toBeVisible();
+    expect(rowCount()).toBe(200);
+    expect(calls).not.toContain("refused");
+    const refreshes = calls.filter(
+      (call): call is KinSpaceRowsInput => call !== "refused" && call.sinceSeq !== undefined,
+    );
+    expect(refreshes.at(-1)).toMatchObject({ sinceSeq: 1, sinceStamp: "st", window: 200 });
+    // Every row is fetched at most once by paging; the refresh never re-reads them.
+    expect(
+      calls.filter(
+        (call) => call !== "refused" && call.cursor === undefined && call.sinceSeq === undefined,
+      ),
+    ).toEqual([]);
   });
 });

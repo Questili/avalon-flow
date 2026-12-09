@@ -10,9 +10,12 @@ import {
   kinSpaceBlockKit,
   kinSpaceBlocks,
   kinSpaceCurrencyOf,
+  kinSpaceDateBucket,
+  kinSpaceDayIn,
   kinSpaceFits,
   kinSpaceGroups,
   kinSpaceListsRead,
+  kinSpaceNextDayAt,
   kinSpaceSourceRows,
   kinSpaceValueKey,
   type KinOrgId,
@@ -22,6 +25,7 @@ import {
   type KinSpaceCatalogue,
   type KinSpaceChangeInput,
   type KinSpaceChangeNote,
+  type KinSpaceContext,
   type KinSpaceField,
   type KinSpaceInput,
   type KinSpaceList,
@@ -30,6 +34,7 @@ import {
   type KinSpacePage,
   type KinSpaceProblem,
   type KinSpaceRow,
+  type KinSpaceRowsDelta,
   type KinSpaceRowsInput,
   type KinSpaceRowsResult,
   type KinSpaceShapeInput,
@@ -52,7 +57,7 @@ import * as Stream from "effect/Stream";
 
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinRefreshHub, KinRefreshObserver } from "../chat/KinRefreshHub.ts";
-import { DAY_MS, MINUTE_MS } from "../durations.ts";
+import { MINUTE_MS } from "../durations.ts";
 import { coalesced, viewHash } from "../hashedLive.ts";
 import * as Operations from "../operations/Operations.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
@@ -65,6 +70,7 @@ import { KinRecords } from "../work/KinRecords.ts";
 import { parseFields } from "../work/lists.ts";
 import * as Clients from "../work/ownerClients.ts";
 import { principalOfText } from "../work/projectSpine.ts";
+import { ownerZone } from "../work/recordRows.ts";
 import { crmSeenBy, placesOf, type KinViewer } from "../work/teamView.ts";
 import { toolNamesOf } from "../work/toolNames.ts";
 import { applyOps, describeOps } from "./patch.ts";
@@ -122,14 +128,90 @@ const personIn = Effect.fn("KinSpaces.personIn")(function* (
   return person;
 });
 
-interface Version {
-  readonly rev: number;
+/** A stored revision as read: its body parsed once (null when it is the starter or broken). */
+interface Parsed {
   readonly body: KinSpaceBody | null;
-  readonly rawBody: string | null;
+  /** The stored text, null for a clean starter row. */
+  readonly json: string | null;
+  readonly hash: string;
+  /** Its parts by id and the lists it reads, walked once on first need. */
+  walked?: {
+    readonly byId: ReadonlyMap<string, KinSpaceBlock>;
+    readonly lists: ReadonlyArray<KinSpaceList>;
+  };
+}
+
+interface Version extends Parsed {
+  readonly rev: number;
   readonly undoTo: number;
 }
 
-const bodyOf = (json: string | null) => (json === null ? null : Option.getOrNull(decodeBody(json)));
+/**
+ * Parsed bodies by revision: a revision never changes, so each is read and parsed once and every
+ * view, rows call, outline and undo after it reuses it. Housekeeping only: the least recently used
+ * go once the kept text passes `BODY_CACHE_CHARS`, and are read again when asked for.
+ */
+const BODY_CACHE_CHARS = 32_000_000;
+const bodyCaches = new WeakMap<
+  SqlClient.SqlClient,
+  { readonly byRev: Map<string, Parsed>; chars: number }
+>();
+const parsedOf = (json: string | null): Parsed => ({
+  body: json === null ? null : Option.getOrNull(decodeBody(json)),
+  json,
+  hash: viewHash(json ?? ""),
+});
+const revKey = (orgId: string, space: string, personId: string, rev: number) =>
+  `${orgId}\u0000${space}\u0000${personId}\u0000${rev}`;
+
+/** Test/diagnostic helper: how many parsed revisions are kept for a SqlClient. */
+export const cachedBodyCount = (sql: SqlClient.SqlClient) => bodyCaches.get(sql)?.byRev.size ?? 0;
+
+const bodyCacheOf = (sql: SqlClient.SqlClient) => {
+  let cache = bodyCaches.get(sql);
+  if (cache === undefined) {
+    cache = { byRev: new Map(), chars: 0 };
+    bodyCaches.set(sql, cache);
+  }
+  return cache;
+};
+
+const keepParsed = (sql: SqlClient.SqlClient, key: string, parsed: Parsed) => {
+  const cache = bodyCacheOf(sql);
+  const before = cache.byRev.get(key);
+  if (before !== undefined) {
+    cache.byRev.delete(key);
+    cache.chars -= before.json?.length ?? 0;
+  }
+  cache.byRev.set(key, parsed);
+  cache.chars += parsed.json?.length ?? 0;
+  while (cache.chars > BODY_CACHE_CHARS && cache.byRev.size > 1) {
+    const [oldestKey, oldest] = cache.byRev.entries().next().value!;
+    cache.byRev.delete(oldestKey);
+    cache.chars -= oldest.json?.length ?? 0;
+  }
+};
+
+const parsedAt = Effect.fn("KinSpaces.parsedAt")(function* (
+  orgId: KinOrgId,
+  space: string,
+  personId: KinPersonId,
+  rev: number,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const key = revKey(orgId, space, personId, rev);
+  const hit = bodyCacheOf(sql).byRev.get(key);
+  if (hit !== undefined) {
+    keepParsed(sql, key, hit);
+    return hit;
+  }
+  const [row] = yield* sql<{ body: string | null }>`SELECT body_json AS body FROM kin_space_shapes
+    WHERE org_id = ${orgId} AND space_id = ${space} AND person_id = ${personId} AND rev = ${rev}`;
+  if (row === undefined) return undefined;
+  const parsed = parsedOf(row.body);
+  keepParsed(sql, key, parsed);
+  return parsed;
+});
 
 const latest = Effect.fn("KinSpaces.latest")(function* (
   orgId: KinOrgId,
@@ -137,14 +219,42 @@ const latest = Effect.fn("KinSpaces.latest")(function* (
   personId: KinPersonId,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ rev: number; body: string | null; undoTo: number }>`SELECT rev,
-      body_json AS body, undo_to AS "undoTo" FROM kin_space_shapes
+  const [row] = yield* sql<{ rev: number; undoTo: number }>`SELECT rev, undo_to AS "undoTo"
+    FROM kin_space_shapes
     WHERE org_id = ${orgId} AND space_id = ${space} AND person_id = ${personId}
     ORDER BY rev DESC LIMIT 1`;
-  return row === undefined
-    ? null
-    : ({ ...row, rawBody: row.body, body: bodyOf(row.body) } satisfies Version);
+  if (row === undefined) return null;
+  const parsed = yield* parsedAt(orgId, space, personId, row.rev);
+  return parsed === undefined ? null : ({ ...row, ...parsed } satisfies Version);
 });
+
+const presetWalks = new Map<string, NonNullable<Parsed["walked"]>>();
+/** A body's parts by id and the lists it reads, kept with its revision or starter. */
+const walkOf = (now: {
+  readonly body: KinSpaceBody;
+  readonly stored: Parsed | null;
+  readonly space: string;
+}) => {
+  const kept = now.stored?.body != null ? now.stored.walked : presetWalks.get(now.space);
+  if (kept !== undefined) return kept;
+  const walked = {
+    byId: new Map(kinSpaceBlocks(now.body).map((block) => [block.id, block] as const)),
+    lists: kinSpaceListsRead(now.body),
+  };
+  if (now.stored?.body != null) now.stored.walked = walked;
+  else presetWalks.set(now.space, walked);
+  return walked;
+};
+
+const presetHashes = new Map<string, string>();
+const presetHash = (space: string, body: KinSpaceBody) => {
+  let hash = presetHashes.get(space);
+  if (hash === undefined) {
+    hash = viewHash(JSON.stringify(body));
+    presetHashes.set(space, hash);
+  }
+  return hash;
+};
 
 /** Every space this person has: the starter ones and any they made. */
 const spaceIds = Effect.fn("KinSpaces.ids")(function* (orgId: KinOrgId, personId: KinPersonId) {
@@ -161,13 +271,16 @@ const current = Effect.fn("KinSpaces.current")(function* (
   personId: KinPersonId,
 ) {
   const stored = yield* latest(orgId, space, personId);
-  const body = stored?.body ?? KIN_SPACE_PRESETS[space];
+  const preset = KIN_SPACE_PRESETS[space];
+  const body = stored?.body ?? preset;
   if (body === undefined) return yield* unknownSpace;
   return {
+    space,
     body,
     rev: stored?.rev ?? 0,
     stored,
     from: stored?.body == null ? ("starter" as const) : ("mine" as const),
+    bodyHash: stored?.body == null ? presetHash(space, body) : stored.hash,
   };
 });
 
@@ -249,10 +362,11 @@ interface LoadedList {
   readonly fields: ReadonlyArray<KinSpaceField>;
   readonly rows: ReadonlyArray<KinSpaceRow>;
   readonly add: boolean;
+  /** Every key this reader may see in the list, built on first need. */
+  keys?: ReadonlySet<string>;
 }
 
 interface ViewerCache {
-  readonly orgId: string;
   readonly orgToken: string;
   readonly token: string;
   lastUsed: number;
@@ -261,11 +375,19 @@ interface ViewerCache {
   sorted: Map<string, ReadonlyArray<KinSpaceRow>>;
 }
 
-// Scoped to each SqlClient instance so separate databases/tests never share cached rows.
-const spaceCaches = new WeakMap<SqlClient.SqlClient, Map<string, ViewerCache>>();
+// Scoped to each SqlClient instance so separate databases/tests never share cached rows, and to
+// each company within it, so one busy company never pushes out another's readers.
+const spaceCaches = new WeakMap<SqlClient.SqlClient, Map<string, Map<string, ViewerCache>>>();
 
-/** Test/diagnostic helper: current number of cached viewer entries for a SqlClient. */
-export const cachedViewerCount = (sql: SqlClient.SqlClient) => spaceCaches.get(sql)?.size ?? 0;
+/** Test/diagnostic helper: cached viewer entries for a SqlClient, or for one company in it. */
+export const cachedViewerCount = (sql: SqlClient.SqlClient, orgId?: string) => {
+  const byOrg = spaceCaches.get(sql);
+  if (byOrg === undefined) return 0;
+  if (orgId !== undefined) return byOrg.get(orgId)?.size ?? 0;
+  let count = 0;
+  for (const one of byOrg.values()) count += one.size;
+  return count;
+};
 
 const putLru = <K, V>(map: Map<K, V>, key: K, value: V, max: number) => {
   if (map.has(key)) map.delete(key);
@@ -285,29 +407,35 @@ const cacheFor = (
   token: string,
   now: number,
 ): ViewerCache => {
-  let byKey = spaceCaches.get(sql);
-  if (byKey === undefined) {
-    byKey = new Map();
-    spaceCaches.set(sql, byKey);
+  let byOrg = spaceCaches.get(sql);
+  if (byOrg === undefined) {
+    byOrg = new Map();
+    spaceCaches.set(sql, byOrg);
   }
-  // Drop stale entries for this company as soon as its token moves, and evict idle entries.
-  for (const [entryKey, entry] of byKey) {
-    if (
-      (entry.orgId === orgId && entry.orgToken !== orgToken) ||
-      now - entry.lastUsed > CACHE_IDLE_MS
-    ) {
-      byKey.delete(entryKey);
+  // Drop this company's entries as soon as its token moves, and anyone's left idle.
+  for (const [entryOrg, entries] of byOrg) {
+    for (const [entryKey, entry] of entries) {
+      if (
+        (entryOrg === orgId && entry.orgToken !== orgToken) ||
+        now - entry.lastUsed > CACHE_IDLE_MS
+      )
+        entries.delete(entryKey);
     }
+    if (entries.size === 0) byOrg.delete(entryOrg);
   }
-  const existing = byKey.get(key);
+  let entries = byOrg.get(orgId);
+  if (entries === undefined) {
+    entries = new Map();
+    byOrg.set(orgId, entries);
+  }
+  const existing = entries.get(key);
   if (existing !== undefined && existing.token === token) {
     existing.lastUsed = now;
-    byKey.delete(key);
-    byKey.set(key, existing);
+    entries.delete(key);
+    entries.set(key, existing);
     return existing;
   }
   const fresh: ViewerCache = {
-    orgId,
     orgToken,
     token,
     lastUsed: now,
@@ -315,51 +443,86 @@ const cacheFor = (
     filtered: new Map(),
     sorted: new Map(),
   };
-  putLru(byKey, key, fresh, CACHE_MAX_VIEWERS);
+  putLru(entries, key, fresh, CACHE_MAX_VIEWERS);
   return fresh;
 };
 
 const viewerKeyOf = (viewer: KinViewer, me: string) =>
-  viewer._tag === "ownerLevel"
-    ? `owner:${me}`
-    : `people:${viewer.people.join(",")}:${viewer.keyed === true ? "k" : "u"}:${me}`;
+  `${viewer._tag === "ownerLevel" ? "owner" : `people:${viewer.people.join(",")}`}:${viewer.keyed === true ? "k" : "u"}:${me}`;
+
+/** The lists a space reads, and those whose records decide what of them a reader sees. */
+const SOURCE_REGISTERS = ["clients", "deals", "projects"] as const;
+
+/**
+ * The latest change to a record a space can show or hide by (`SOURCE_REGISTERS`): a task, doc or
+ * invoice written elsewhere moves nothing here.
+ */
+const sourceSeq = Effect.fn("KinSpaces.sourceSeq")(function* (orgId: KinOrgId) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ seq: number }>`SELECT c.seq FROM kin_record_changes c
+    JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
+    WHERE c.org_id = ${orgId} AND r.register_id IN ${sql.in(SOURCE_REGISTERS)}
+    ORDER BY c.seq DESC LIMIT 1`;
+  return row?.seq ?? 0;
+});
 
 const recordsStamp = Effect.fn("KinSpaces.recordsStamp")(function* (orgId: KinOrgId) {
   const sql = yield* SqlClient.SqlClient;
   const [stats] = yield* sql<{ count: number; maxUpdated: number }>`SELECT
       COUNT(*) AS count, COALESCE(MAX(updated_at), 0) AS "maxUpdated"
-    FROM kin_records WHERE org_id = ${orgId} AND register_id IN ('clients', 'deals')`;
+    FROM kin_records WHERE org_id = ${orgId} AND register_id IN ${sql.in(SOURCE_REGISTERS)}`;
   const registers = yield* sql<{ id: string; def: string }>`SELECT
       register_id AS id, COALESCE(definition_json, '') AS def
-    FROM kin_registers WHERE org_id = ${orgId} AND register_id IN ('clients', 'deals')
+    FROM kin_registers WHERE org_id = ${orgId} AND register_id IN ${sql.in(SOURCE_REGISTERS)}
     ORDER BY register_id`;
-  const regStamp = registers.map((one) => `${one.id}=${one.def}`).join("|");
-  return `${stats?.count ?? 0}:${stats?.maxUpdated ?? 0}:${regStamp}`;
+  return {
+    records: `${stats?.count ?? 0}:${stats?.maxUpdated ?? 0}`,
+    registers: registers.map((one) => `${one.id}=${one.def}`).join("|"),
+  };
 });
 
-const changedKeysSince = Effect.fn("KinSpaces.changedKeysSince")(function* (
+/**
+ * Keys of this list's records changed since `sinceSeq`, and whether every change to a record a
+ * space reads (`SOURCE_REGISTERS`) was one of them. Past `max` keys it stops: the caller then
+ * sends a page instead.
+ */
+const changesSince = Effect.fn("KinSpaces.changesSince")(function* (
   orgId: KinOrgId,
-  registerId: KinSpaceList,
+  list: KinSpaceList,
   sinceSeq: number,
+  max: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ key: string }>`SELECT DISTINCT r.key
-    FROM kin_record_changes c
+  const rows = yield* sql<{ list: string; key: string }>`SELECT DISTINCT r.register_id AS list,
+      r.key FROM kin_record_changes c
     JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
-    WHERE c.org_id = ${orgId} AND c.seq > ${sinceSeq} AND r.register_id = ${registerId}
-    ORDER BY r.key`;
-  return new Set(rows.map((row) => row.key));
+    WHERE c.org_id = ${orgId} AND c.seq > ${sinceSeq}
+      AND r.register_id IN ${sql.in(SOURCE_REGISTERS)}
+    LIMIT ${max + 1}`;
+  return {
+    keys: new Set(rows.map((row) => row.key)),
+    onlyThisList: rows.length <= max && rows.every((row) => row.list === list),
+  };
 });
 
+/**
+ * What a reader's rows rest on, in three parts: `seq`, the source records' latest change; `stamp`,
+ * everything besides record changes that moves what they see (stages and fields, sections, their
+ * places, who they are, the company's day); and the cache tokens built from both.
+ */
 const cacheToken = Effect.fn("KinSpaces.cacheToken")(function* (
   orgId: KinOrgId,
   viewer: KinViewer,
+  me: string,
+  now: number,
 ) {
-  const seq = yield* (yield* KinRecords).seq(orgId);
-  const stamp = yield* recordsStamp(orgId);
+  const seq = yield* sourceSeq(orgId);
+  const { records, registers } = yield* recordsStamp(orgId);
   const clientsOn = yield* sectionOnFor(orgId, "clients");
   const dealsOn = yield* sectionOnFor(orgId, "deals");
-  const orgToken = `${seq}:${stamp}:${clientsOn ? 1 : 0}:${dealsOn ? 1 : 0}`;
+  const zone = yield* ownerZone(orgId);
+  const sections = `${clientsOn ? 1 : 0}${dealsOn ? 1 : 0}`;
+  const orgToken = `${seq}:${records}:${sections}:${viewHash(registers)}`;
   let placesKey = "owner";
   if (viewer._tag === "people") {
     const parts: Array<string> = [];
@@ -371,7 +534,16 @@ const cacheToken = Effect.fn("KinSpaces.cacheToken")(function* (
     }
     placesKey = parts.join(",");
   }
-  return { orgToken, token: `${orgToken}:${placesKey}` };
+  const day = kinSpaceDayIn(zone)(now);
+  return {
+    seq,
+    zone,
+    orgToken,
+    token: `${orgToken}:${placesKey}`,
+    stamp: viewHash(
+      `${sections}:${registers}:${placesKey}:${viewerKeyOf(viewer, me)}:${zone}:${day}`,
+    ),
+  };
 });
 
 const parseFieldsFast = (json: string): Record<string, unknown> =>
@@ -441,7 +613,7 @@ interface DealSpaceRow {
   readonly key: string;
   readonly rev: number;
   readonly title: string;
-  readonly ownerKind: string;
+  readonly ownerKind: "person" | "agent";
   readonly ownerId: string;
   readonly fieldsJson: string;
   readonly dueAt: number | null;
@@ -454,11 +626,9 @@ interface DealSpaceRow {
 const readDealsForViewer = Effect.fn("KinSpaces.readDeals")(function* (
   orgId: KinOrgId,
   viewer: KinViewer,
-  me: string,
   _params: KinSpaceSourceParams,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const ownerLevel = viewer._tag === "ownerLevel";
   if (viewer._tag === "people") {
     if (viewer.people.length === 0) return null;
     for (const personId of viewer.people) {
@@ -510,7 +680,7 @@ const readDealsForViewer = Effect.fn("KinSpaces.readDeals")(function* (
         state: "open",
       },
       ...(row.sensitive === 1 ? { sensitive: true as const } : {}),
-      can: { edit: ownerLevel || owner === me, remove: false },
+      can: { edit: Deals.canFor(viewer, row).move, remove: false },
     };
   }
   return { rows, allMoney: seen.all };
@@ -551,8 +721,8 @@ const readLists = Effect.fn("KinSpaces.readLists")(function* (
   const me = `person:${person.personId}`;
   const sql = yield* SqlClient.SqlClient;
   const now = yield* Clock.currentTimeMillis;
-  const { orgToken, token } = yield* cacheToken(orgId, viewer);
-  const cache = cacheFor(sql, orgId, `${orgId}:${viewerKeyOf(viewer, me)}`, orgToken, token, now);
+  const { seq, stamp, zone, orgToken, token } = yield* cacheToken(orgId, viewer, me, now);
+  const cache = cacheFor(sql, orgId, viewerKeyOf(viewer, me), orgToken, token, now);
   const out: Array<LoadedList> = [];
   for (const list of lists) {
     if (cache.lists.has(list)) {
@@ -582,7 +752,7 @@ const readLists = Effect.fn("KinSpaces.readLists")(function* (
       cache.lists.set(list, loaded);
       out.push(loaded);
     } else {
-      const read = yield* readDealsForViewer(orgId, viewer, me, params).pipe(
+      const read = yield* readDealsForViewer(orgId, viewer, params).pipe(
         Effect.catchIf(refusedRead, () => Effect.succeed(null)),
       );
       if (read === null) {
@@ -599,7 +769,7 @@ const readLists = Effect.fn("KinSpaces.readLists")(function* (
       out.push(loaded);
     }
   }
-  return { lists: out, cache, me };
+  return { lists: out, cache, me, now, seq, stamp, zone };
 });
 
 /** Who is asking, as a person: their own session, or the person an agent's turn works for. */
@@ -644,21 +814,19 @@ const readableFields = Effect.fn("KinSpaces.readableFields")(function* (
   return new Map(lists.map((one) => [one.list, one] as const));
 });
 
-/** The body a change starts from: the latest, or a revision `restore` or `undo` names. */
-const bodyAt = Effect.fn("KinSpaces.bodyAt")(function* (
+/** A revision's stored text and where its Undo goes, unparsed (rev 0: the starter). */
+const rawAt = Effect.fn("KinSpaces.rawAt")(function* (
   orgId: KinOrgId,
   space: string,
   personId: KinPersonId,
   rev: number,
 ) {
-  if (rev === 0) return { found: true, body: null, undoTo: 0 };
+  if (rev === 0) return { json: null, undoTo: 0 };
   const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ body: string | null; undoTo: number }>`SELECT body_json AS body,
+  const [row] = yield* sql<{ json: string | null; undoTo: number }>`SELECT body_json AS json,
       undo_to AS "undoTo" FROM kin_space_shapes
     WHERE org_id = ${orgId} AND space_id = ${space} AND person_id = ${personId} AND rev = ${rev}`;
-  return row === undefined
-    ? { found: false, body: null, undoTo: 0 }
-    : { found: true, body: bodyOf(row.body), undoTo: row.undoTo };
+  return row;
 });
 
 const refused = (rev: number, errors: ReadonlyArray<KinSpaceProblem>) =>
@@ -696,7 +864,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
         return refused(now.rev, [
           { code: "bad_value", message: "Send exactly one of ops, undo or restore." },
         ]);
-      let next: { body: KinSpaceBody | null; undoTo: number };
+      let next: { body: KinSpaceBody | null; json: string | null; undoTo: number };
       let receipt: string;
       let rebasedFrom: number | undefined;
       if (input.ops !== undefined) {
@@ -728,31 +896,35 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
               : applied.errors,
           );
         if (input.rev !== undefined && input.rev < now.rev) rebasedFrom = input.rev;
-        next = { body: applied.body, undoTo: now.rev };
+        next = { body: applied.body, json: yield* encodeBody(applied.body), undoTo: now.rev };
         receipt = input.why ?? describeOps(now.body, input.ops);
       } else if (input.undo === true) {
         if (now.stored === null)
           return refused(now.rev, [
             { code: "bad_value", message: "There is nothing to undo; this is the starter layout." },
           ]);
-        // Walk past any duplicate earlier revisions so Undo never gets stuck on an identical copy.
-        const currentEncoded = yield* encodeBody(now.body);
+        // Walk past any duplicate earlier revisions so Undo never gets stuck on an identical copy;
+        // stored text is compared, and only the revision it lands on is parsed.
         const visited = new Set<number>([now.rev]);
         let stepRev = now.stored.undoTo;
-        let back = yield* bodyAt(orgId, space, personId, stepRev);
-        while (back.found && stepRev > 0 && !visited.has(stepRev)) {
+        let back = yield* rawAt(orgId, space, personId, stepRev);
+        while (back !== undefined && stepRev > 0 && !visited.has(stepRev)) {
           visited.add(stepRev);
-          const candidateEncoded = back.body === null ? null : yield* encodeBody(back.body);
-          if (candidateEncoded !== currentEncoded) break;
+          if (back.json !== now.stored.json) break;
           stepRev = back.undoTo;
-          back = yield* bodyAt(orgId, space, personId, stepRev);
+          back = yield* rawAt(orgId, space, personId, stepRev);
         }
-        next = { body: back.body, undoTo: back.undoTo };
+        const landed = parsedOf(back?.json ?? null);
+        next = {
+          body: landed.body,
+          json: landed.body === null ? null : landed.json,
+          undoTo: back?.undoTo ?? 0,
+        };
         receipt = input.why ?? "Last change undone";
       } else {
         const rev = input.restore ?? 0;
-        const back = yield* bodyAt(orgId, space, personId, rev);
-        if (!back.found || rev > now.rev)
+        const back = yield* rawAt(orgId, space, personId, rev);
+        if (back === undefined || rev > now.rev)
           return refused(now.rev, [
             {
               code: "bad_value",
@@ -760,16 +932,23 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
               allowed: Array.from({ length: now.rev + 1 }, (_, index) => String(index)),
             },
           ]);
-        next = { body: back.body, undoTo: now.rev };
+        const landed = parsedOf(back.json);
+        next = {
+          body: landed.body,
+          json: landed.body === null ? null : landed.json,
+          undoTo: now.rev,
+        };
         receipt = input.why ?? (rev === 0 ? "Back to the starter layout" : `Back to rev ${rev}`);
       }
       const at = yield* Clock.currentTimeMillis;
-      const bodyJson = next.body === null ? null : yield* encodeBody(next.body);
+      const bodyJson = next.json;
       // Skip writing an identical layout revision so no-op changes do not bloat history.
       // For starter (null), compare raw stored body_json so corrupted rows still clear on restore 0.
-      const alreadyCleanStarter = now.stored === null || now.stored.rawBody === null;
+      const alreadyCleanStarter = now.stored === null || now.stored.json === null;
       const unchanged =
-        next.body === null ? alreadyCleanStarter : bodyJson === (yield* encodeBody(now.body));
+        next.body === null
+          ? alreadyCleanStarter
+          : bodyJson === (now.stored?.body != null ? now.stored.json : yield* encodeBody(now.body));
       if (unchanged) {
         return {
           ok: true as const,
@@ -833,14 +1012,15 @@ const sourceRowsCached = (
   cache: ViewerCache,
   source: KinSpaceSource,
   list: LoadedList,
-  context: { readonly me: string; readonly now: number; readonly param?: string },
+  context: KinSpaceContext,
   needSort: boolean,
 ): ReadonlyArray<KinSpaceRow> => {
   const filterKey = JSON.stringify({
     list: source.list,
     where: source.where ?? [],
     param: context.param ?? null,
-    day: Math.floor(context.now / DAY_MS),
+    zone: context.zone ?? null,
+    day: kinSpaceDayIn(context.zone)(context.now),
   });
   let filtered = cache.filtered.get(filterKey);
   if (filtered === undefined) {
@@ -886,15 +1066,18 @@ const summariesForPages = Effect.fn("KinSpaces.summariesForPages")(function* (
   pages: ReadonlyArray<{ readonly page: KinSpacePage; readonly param?: string }>,
   lists: ReadonlyArray<LoadedList>,
   cache: ViewerCache,
-  me: string,
-  now: number,
+  base: KinSpaceContext,
   forOutline = false,
 ) {
   const listByName = new Map(lists.map((one) => [one.list, one] as const));
   const out: Array<KinSpaceBlockSummary> = [];
   let hasSensitive = false;
+  const bucketOf = (list: LoadedList, kept: ReadonlyArray<KinSpaceRow>, along?: string) =>
+    along !== undefined && list.fields.find((field) => field.name === along)?.kind === "date"
+      ? kinSpaceDateBucket(kept, along)
+      : undefined;
   for (const { page, param } of pages) {
-    const context = { me, now, ...(param === undefined ? {} : { param }) };
+    const context = { ...base, ...(param === undefined ? {} : { param }) };
     const stack: Array<KinSpaceBlock> = [];
     for (let i = page.blocks.length - 1; i >= 0; i -= 1) stack.push(page.blocks[i]!);
     while (stack.length > 0) {
@@ -959,6 +1142,7 @@ const summariesForPages = Effect.fn("KinSpaces.summariesForPages")(function* (
               block.layout === "board" ? groupBy : undefined,
             ])
           : undefined;
+        const bucket = bucketOf(list, kept, groupBy);
         out.push({
           id: block.id,
           count: kept.length,
@@ -966,6 +1150,7 @@ const summariesForPages = Effect.fn("KinSpaces.summariesForPages")(function* (
           ...(sumField === undefined ? {} : { currency }),
           ...(unseen ? { unseen: true as const } : {}),
           ...(groups === undefined ? {} : { groups }),
+          ...(bucket === undefined ? {} : { bucket }),
           ...(forOutline && kept.length > 0 ? { sampleRows: kept.slice(0, OUTLINE_SAMPLE) } : {}),
           ...(missing === undefined ? {} : { missing }),
         });
@@ -998,6 +1183,7 @@ const summariesForPages = Effect.fn("KinSpaces.summariesForPages")(function* (
                 };
               });
         const missing = forOutline ? missingCounts(kept, [sumField]) : undefined;
+        const bucket = bucketOf(list, kept, along);
         out.push({
           id: block.id,
           count: kept.length,
@@ -1005,6 +1191,7 @@ const summariesForPages = Effect.fn("KinSpaces.summariesForPages")(function* (
           currency,
           ...(unseen ? { unseen: true as const } : {}),
           ...(groups === undefined ? {} : { groups }),
+          ...(bucket === undefined ? {} : { bucket }),
           ...(missing === undefined ? {} : { missing }),
         });
       }
@@ -1022,11 +1209,15 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
 ) {
   const { orgId } = input;
   const person = yield* personIn(people, orgId);
-  const { body, rev, from } = yield* current(orgId, input.space, person.personId);
-  const seq = yield* (yield* KinRecords).seq(orgId);
-  const { lists, cache, me } = yield* readLists(people, orgId, kinSpaceListsRead(body), viewer);
+  const now$ = yield* current(orgId, input.space, person.personId);
+  const { body, rev, from, bodyHash } = now$;
+  const { lists, cache, me, now, seq, stamp, zone } = yield* readLists(
+    people,
+    orgId,
+    walkOf(now$).lists,
+    viewer,
+  );
   const names = yield* toolNamesOf(orgId, null);
-  const now = yield* Clock.currentTimeMillis;
 
   const pagesToSummarize: Array<{ readonly page: KinSpacePage; readonly param?: string }> =
     body.pages.filter((page) => page.param === undefined).map((page) => ({ page }));
@@ -1060,14 +1251,14 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
     pagesToSummarize,
     lists,
     cache,
-    me,
-    now,
+    { me, now, zone },
     forOutline,
   );
   const listSensitive = lists.some((one) => one.rows.some((row) => row.sensitive === true));
   const openedSensitive = opened.some((one) => one.row.sensitive === true);
   return {
     hasSensitive: hasSensitive || listSensitive || openedSensitive,
+    bodyHash,
     view: {
       space: input.space,
       body,
@@ -1095,6 +1286,8 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
       summaries,
       ...(opened.length > 0 ? { opened } : {}),
       seq,
+      stamp,
+      zone,
     } satisfies KinSpaceView,
   };
 }, settled);
@@ -1118,7 +1311,15 @@ const offsetOf = (token: string | undefined) => {
   return Effect.succeed(Number(found[1]));
 };
 
-/** One page of matching rows for a data block (or one column of a board), reusing the seq cache. */
+/** Past this many changed records a paged list is sent its rows again rather than a delta. */
+const DELTA_KEYS = SPACE_LIST_PAGE;
+
+/**
+ * One page of matching rows for a data block (or one column of a board), from the reader's cache.
+ * With `sinceSeq`, only what changed in the `window` rows the reader holds: a delta when every
+ * change since is to this list's records the reader still sees and nothing else they rest on moved
+ * (`sinceStamp`); otherwise those `window` rows again, so a removed or hidden row never stays.
+ */
 export const rows = Effect.fn("KinSpaces.rows")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinSpaceRowsInput,
@@ -1127,14 +1328,17 @@ export const rows = Effect.fn("KinSpaces.rows")(function* (
   const person = yield* personIn(people, orgId);
   const offset = yield* offsetOf(input.cursor);
   const limit = Math.max(1, Math.min(input.limit ?? SPACE_LIST_PAGE, KIN_RECORDS_PAGE_CAP));
-  const { body } = yield* current(orgId, input.space, person.personId);
-  const block = kinSpaceBlocks(body).find((one) => one.id === input.part);
+  const now$ = yield* current(orgId, input.space, person.personId);
+  const block = walkOf(now$).byId.get(input.part);
   if (block === undefined || !("source" in block))
     return yield* invalid(`There is no data part ${input.part} in this space.`);
-  const now = yield* Clock.currentTimeMillis;
-  const seq = yield* (yield* KinRecords).seq(orgId);
   const viewer = yield* viewerFor(people, orgId);
-  const { lists, cache, me } = yield* readLists(people, orgId, [block.source.list], viewer);
+  const { lists, cache, me, now, seq, stamp, zone } = yield* readLists(
+    people,
+    orgId,
+    [block.source.list],
+    viewer,
+  );
   const list = lists[0];
   if (list === undefined)
     return {
@@ -1142,13 +1346,14 @@ export const rows = Effect.fn("KinSpaces.rows")(function* (
       total: 0,
       nextCursor: null,
       seq,
+      stamp,
       asOf: isoOf(now),
     } satisfies KinSpaceRowsResult;
   const allKept = sourceRowsCached(
     cache,
     block.source,
     list,
-    { me, now, ...(input.param === undefined ? {} : { param: input.param }) },
+    { me, now, zone, ...(input.param === undefined ? {} : { param: input.param }) },
     true,
   );
   let kept = allKept;
@@ -1161,62 +1366,60 @@ export const rows = Effect.fn("KinSpaces.rows")(function* (
       kept = allKept.filter((row) => kinSpaceValueKey(row.values[groupBy]) === input.groupValue);
     }
   }
-  if (input.sinceSeq !== undefined && offset === 0) {
-    const windowSize = Math.max(1, input.limit ?? SPACE_LIST_PAGE);
-    const prefix = kept.slice(0, windowSize);
-    const nextCursor = prefix.length < kept.length ? `o:${prefix.length}` : null;
-    if (input.sinceSeq >= seq) {
-      return {
-        rows: [],
-        delta: { updated: [], removed: [] },
-        total: kept.length,
-        nextCursor,
-        seq,
-        asOf: isoOf(now),
-      } satisfies KinSpaceRowsResult;
-    }
-    const changed = yield* changedKeysSince(orgId, block.source.list, input.sinceSeq);
-    if (changed.size <= SPACE_LIST_PAGE) {
-      const updatedByIndex = new Map<number, KinSpaceRow>();
-      const inPrefix = new Set<string>();
-      for (let i = 0; i < prefix.length; i += 1) {
-        const row = prefix[i]!;
-        inPrefix.add(row.key);
-        if (changed.has(row.key)) updatedByIndex.set(i, row);
-      }
-      const removed: Array<string> = [];
-      for (const key of changed) {
-        if (!inPrefix.has(key)) removed.push(key);
-      }
-      // If rows left the loaded prefix, include replacement tail rows so the prefix stays full.
-      if (removed.length > 0 && prefix.length > 0) {
-        const tailStart = Math.max(0, prefix.length - removed.length);
-        for (let i = tailStart; i < prefix.length; i += 1) {
-          if (!updatedByIndex.has(i)) updatedByIndex.set(i, prefix[i]!);
-        }
-      }
-      const updated = [...updatedByIndex.entries()]
-        .sort(([a], [b]) => a - b)
-        .map(([index, row]) => ({ index, row }));
-      return {
-        rows: [],
-        delta: { updated, removed },
-        total: kept.length,
-        nextCursor,
-        seq,
-        asOf: isoOf(now),
-      } satisfies KinSpaceRowsResult;
+  const page = (from: number, size: number): KinSpaceRowsResult => {
+    const slice = kept.slice(from, from + size);
+    const next = from + slice.length;
+    return {
+      rows: slice,
+      total: kept.length,
+      nextCursor: next < kept.length ? `o:${next}` : null,
+      seq,
+      stamp,
+      asOf: isoOf(now),
+    };
+  };
+  if (input.sinceSeq === undefined || offset !== 0) return page(offset, limit);
+  const windowSize = Math.max(1, input.window ?? input.limit ?? SPACE_LIST_PAGE);
+  if (input.sinceStamp !== stamp) return page(0, windowSize);
+  const prefix = kept.slice(0, windowSize);
+  const delta = (
+    updated: KinSpaceRowsDelta["updated"],
+    removed: KinSpaceRowsDelta["removed"],
+  ): KinSpaceRowsResult => ({
+    rows: [],
+    delta: { updated, removed },
+    total: kept.length,
+    nextCursor: prefix.length < kept.length ? `o:${prefix.length}` : null,
+    seq,
+    stamp,
+    asOf: isoOf(now),
+  });
+  if (input.sinceSeq >= seq) return delta([], []);
+  const changed = yield* changesSince(orgId, block.source.list, input.sinceSeq, DELTA_KEYS);
+  if (!changed.onlyThisList) return page(0, windowSize);
+  // A key the reader can't see now is never named; they get their rows again instead.
+  list.keys ??= new Set(list.rows.map((row) => row.key));
+  for (const key of changed.keys) if (!list.keys.has(key)) return page(0, windowSize);
+  const updatedByIndex = new Map<number, KinSpaceRow>();
+  const inPrefix = new Set<string>();
+  for (let i = 0; i < prefix.length; i += 1) {
+    const row = prefix[i]!;
+    inPrefix.add(row.key);
+    if (changed.keys.has(row.key)) updatedByIndex.set(i, row);
+  }
+  const removed: Array<string> = [];
+  for (const key of changed.keys) if (!inPrefix.has(key)) removed.push(key);
+  // Rows that left the held window make room at its end: send what now fills it.
+  if (removed.length > 0 && prefix.length > 0) {
+    const tailStart = Math.max(0, prefix.length - removed.length);
+    for (let i = tailStart; i < prefix.length; i += 1) {
+      if (!updatedByIndex.has(i)) updatedByIndex.set(i, prefix[i]!);
     }
   }
-  const slice = kept.slice(offset, offset + limit);
-  const next = offset + slice.length;
-  return {
-    rows: slice,
-    total: kept.length,
-    nextCursor: next < kept.length ? `o:${next}` : null,
-    seq,
-    asOf: isoOf(now),
-  } satisfies KinSpaceRowsResult;
+  return delta(
+    [...updatedByIndex.entries()].sort(([a], [b]) => a - b).map(([index, row]) => ({ index, row })),
+    removed,
+  );
 }, settled);
 
 /** Every matching row behind a data part (for agent `space_read` `behind`). */
@@ -1227,20 +1430,24 @@ export const partRows = Effect.fn("KinSpaces.partRows")(function* (
 ) {
   const { orgId } = input;
   const person = yield* personIn(people, orgId);
-  const { body } = yield* current(orgId, input.space, person.personId);
-  const block = kinSpaceBlocks(body).find((one) => one.id === input.part);
+  const now$ = yield* current(orgId, input.space, person.personId);
+  const block = walkOf(now$).byId.get(input.part);
   if (block === undefined || !("source" in block)) return null;
-  const { lists, cache, me } = yield* readLists(people, orgId, [block.source.list], viewer);
+  const { lists, cache, me, now, zone } = yield* readLists(
+    people,
+    orgId,
+    [block.source.list],
+    viewer,
+  );
   const list = lists[0];
   if (list === undefined) return { block, rows: [] as ReadonlyArray<KinSpaceRow> };
-  const now = yield* Clock.currentTimeMillis;
   return {
     block,
     rows: sourceRowsCached(
       cache,
       block.source,
       list,
-      { me, now, ...(input.param === undefined ? {} : { param: input.param }) },
+      { me, now, zone, ...(input.param === undefined ? {} : { param: input.param }) },
       true,
     ),
   };
@@ -1458,12 +1665,15 @@ export const change = Effect.fn("KinSpaces.change")(function* (
 }, settled);
 
 const BATCH_WINDOW = Duration.millis(50);
-const hashOf = (built: KinSpaceView) => viewHash(JSON.stringify(built));
+/** A view's hash, its body by the revision's own hash so a large page isn't re-read for it. */
+const hashOf = (built: { readonly view: KinSpaceView; readonly bodyHash: string }) =>
+  viewHash(JSON.stringify({ ...built.view, body: built.bodyHash }));
 
 /**
  * `kin.spaces.subscribe`: the view at once, then again whenever a record or the definition moves
  * and the viewer's view differs from what they hold. Built per viewer each time, so access taken
- * away takes its rows with the next build.
+ * away takes its rows with the next build. A write to records no space reads changes nothing in
+ * the view, so nothing is sent; at the company's midnight it is built once more, for "today".
  */
 export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinSpaceInput) =>
   Stream.unwrap(
@@ -1472,22 +1682,35 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinSpace
       const hub = yield* KinRefreshHub;
       let sent: string | null = null;
       const build = Effect.gen(function* () {
-        const built = yield* view(people, input);
+        const viewer = yield* viewerFor(people, input.orgId);
+        const built = yield* viewWithMeta(people, input, viewer);
         const hash = hashOf(built);
         if (hash === sent) return [];
         sent = hash;
-        return [built];
+        return [built.view];
       });
       let started = false;
-      const moved = Stream.merge(
-        records.changes(input.orgId).pipe(
-          Stream.map(() => {
-            if (started) return "tick" as const;
-            started = true;
-            return "start" as const;
-          }),
-        ),
-        hub.changes(input.orgId).pipe(Stream.map(() => "topic" as const)),
+      const midnights = Stream.fromEffectRepeat(
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis;
+          const zone = yield* ownerZone(input.orgId);
+          yield* Effect.sleep(Duration.millis(kinSpaceNextDayAt(now, zone) - now));
+          return "day" as const;
+        }),
+      );
+      const moved = Stream.mergeAll(
+        [
+          records.changes(input.orgId).pipe(
+            Stream.map(() => {
+              if (started) return "tick" as const;
+              started = true;
+              return "start" as const;
+            }),
+          ),
+          hub.changes(input.orgId).pipe(Stream.map(() => "topic" as const)),
+          midnights,
+        ],
+        { concurrency: "unbounded" },
       );
       return coalesced(
         moved,

@@ -70,6 +70,18 @@ export const rowTotal = (props: Drawn, row: KinSpaceRow) => {
   return name === undefined ? null : props.kit.text(fieldOf(props, name), row.values[name]);
 };
 
+/**
+ * What a paged list holds after loading one more page: the older change number, so a later
+ * `sinceSeq` still covers rows read earlier, and its stamp only while every page agrees on it.
+ */
+export const heldAfterPage = (
+  held: { readonly seq: number | undefined; readonly stamp: string | undefined },
+  page: { readonly seq: number; readonly stamp?: string | undefined },
+) => ({
+  seq: held.seq === undefined ? undefined : Math.min(held.seq, page.seq),
+  stamp: held.stamp === page.stamp ? held.stamp : "",
+});
+
 /** Applies an incremental host delta (`sinceSeq`) onto an already-loaded row prefix. */
 export function applySpaceRowsDelta(
   prev: ReadonlyArray<KinSpaceRow>,

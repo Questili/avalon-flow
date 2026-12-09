@@ -15,7 +15,7 @@ import { Button } from "../../components/ui/button";
 import { BlockHeader } from "./BlockHeader";
 import { reads, summaryOf, summarySumText, sumText, type Kit } from "./kit";
 import { ListBoard } from "./ListBoard";
-import { applySpaceRowsDelta, type Drawn } from "./listParts";
+import { applySpaceRowsDelta, heldAfterPage, type Drawn } from "./listParts";
 import { ListRows } from "./ListRows";
 import { ListTable } from "./ListTable";
 import { SpaceNote } from "./surfaces";
@@ -88,7 +88,7 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
   const needsInitialFetch =
     (block.source.where?.length ?? 0) > 0 || block.source.sort !== undefined;
   const scopeKey = `${list}:${block.id}:${JSON.stringify(block.source)}:${kit.param ?? ""}`;
-  const refreshKey = `${kit.view.rev}:${kit.view.seq ?? 0}:${list}:${more}:${rows.length}:${rows[0]?.key ?? ""}:${rows[0]?.rev ?? 0}:${summarySig}`;
+  const refreshKey = `${kit.view.rev}:${kit.view.seq ?? 0}:${kit.view.stamp ?? ""}:${list}:${more}:${rows.length}:${rows[0]?.key ?? ""}:${rows[0]?.rev ?? 0}:${summarySig}`;
   const [paged, setPaged] = useState<PagedState | null>(null);
   const loadedCountRef = useRef(SPACE_PAGE_SIZE);
   const loadingRef = useRef(false);
@@ -97,6 +97,7 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
     scopeKey: string;
     refreshKey: string;
     seq: number | undefined;
+    stamp: string | undefined;
   } | null>(null);
 
   const loadMore = async (scope: string, cursor: string) => {
@@ -126,9 +127,9 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
       );
       return;
     }
-    if (syncedRef.current !== null && syncedRef.current.scopeKey === scope) {
-      syncedRef.current.seq = out.value.seq;
-    }
+    const synced = syncedRef.current;
+    if (synced !== null && synced.scopeKey === scope)
+      Object.assign(synced, heldAfterPage(synced, out.value));
     loadedCountRef.current = Math.max(
       SPACE_PAGE_SIZE,
       Math.min(out.value.total, loadedCountRef.current + out.value.rows.length),
@@ -151,52 +152,53 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
   useEffect(() => {
     if (!canPageList) return;
     let cancelled = false;
-    loadingRef.current = false;
     const prevSync = syncedRef.current;
     const scopeChanged = prevSync === null || prevSync.scopeKey !== scopeKey;
     if (scopeChanged) {
+      loadingRef.current = false;
       loadedCountRef.current = SPACE_PAGE_SIZE;
       if (!needsInitialFetch) {
         // Page 1 is already present in kit.view.lists at kit.view.seq; no mount RPC needed.
-        syncedRef.current = { scopeKey, refreshKey, seq: kit.view.seq };
+        syncedRef.current = { scopeKey, refreshKey, seq: kit.view.seq, stamp: kit.view.stamp };
         return;
       }
     } else if (prevSync.refreshKey === refreshKey) {
       return;
     }
     const targetCount = loadedCountRef.current;
-    const sinceSeq = scopeChanged ? undefined : prevSync.seq;
+    const since = scopeChanged ? undefined : prevSync;
     const refreshInPlace = async () => {
-      if (sinceSeq !== undefined) {
+      if (since?.seq !== undefined) {
         const out = await kit.send.rows({
           part: block.id,
           ...(kit.param === undefined ? {} : { param: kit.param }),
-          limit: targetCount,
-          sinceSeq,
+          window: targetCount,
+          sinceSeq: since.seq,
+          ...(since.stamp === undefined ? {} : { sinceStamp: since.stamp }),
         });
         if (cancelled || !out.ok) return;
-        syncedRef.current = { scopeKey, refreshKey, seq: out.value.seq };
-        if (out.value.delta !== undefined) {
-          const delta = out.value.delta;
-          loadedCountRef.current = Math.max(
-            SPACE_PAGE_SIZE,
-            Math.min(out.value.total, targetCount),
-          );
-          setPaged((prev) => {
-            const base = prev !== null && prev.scopeKey === scopeKey ? prev.rows : rows;
-            const nextRows = applySpaceRowsDelta(base, delta, targetCount);
-            return {
-              scopeKey,
-              rows: nextRows,
-              total: out.value.total,
-              nextCursor: out.value.nextCursor,
-              loading: false,
-            };
+        syncedRef.current = { scopeKey, refreshKey, seq: out.value.seq, stamp: out.value.stamp };
+        const delta = out.value.delta;
+        const base = paged !== null && paged.scopeKey === scopeKey ? paged.rows : rows;
+        const nextRows =
+          delta === undefined ? undefined : applySpaceRowsDelta(base, delta, targetCount);
+        // A delta that leaves a different number of rows than the host holds is re-read whole.
+        if (nextRows !== undefined && nextRows.length === Math.min(out.value.total, targetCount)) {
+          loadedCountRef.current = Math.max(SPACE_PAGE_SIZE, nextRows.length);
+          setPaged({
+            scopeKey,
+            rows: nextRows,
+            total: out.value.total,
+            nextCursor: out.value.nextCursor,
+            loading: false,
           });
           return;
         }
-        // Fallback when host returned a full page (e.g. bulk > 50 changes or test mock without delta).
-        if (out.value.rows.length >= targetCount || out.value.nextCursor === null) {
+        // The host sent the held rows again (anything else moved, or many changed).
+        if (
+          delta === undefined &&
+          (out.value.rows.length >= targetCount || out.value.nextCursor === null)
+        ) {
           loadedCountRef.current = Math.max(SPACE_PAGE_SIZE, out.value.rows.length);
           setPaged({
             scopeKey,
@@ -214,6 +216,7 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
       let total = 0;
       let nextCursor: string | null = null;
       let lastSeq: number | undefined;
+      let lastStamp: string | undefined;
       let keepReading = true;
       while (keepReading) {
         const remaining = targetCount - collected.length;
@@ -227,7 +230,8 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
         if (cancelled || !out.ok) return;
         total = out.value.total;
         nextCursor = out.value.nextCursor;
-        lastSeq = out.value.seq;
+        lastSeq = lastSeq === undefined ? out.value.seq : Math.min(lastSeq, out.value.seq);
+        lastStamp = lastStamp === undefined || lastStamp === out.value.stamp ? out.value.stamp : "";
         for (const row of out.value.rows) {
           if (!seen.has(row.key)) {
             seen.add(row.key);
@@ -238,7 +242,7 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
         keepReading = nextCursor !== null && collected.length < targetCount;
       }
       if (cancelled) return;
-      syncedRef.current = { scopeKey, refreshKey, seq: lastSeq };
+      syncedRef.current = { scopeKey, refreshKey, seq: lastSeq, stamp: lastStamp };
       loadedCountRef.current = Math.max(SPACE_PAGE_SIZE, collected.length);
       setPaged({
         scopeKey,
@@ -261,7 +265,9 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
     kit.send,
     block.id,
     kit.param,
+    kit.view.stamp,
     rows,
+    paged,
     loadedCountRef,
     syncedRef,
   ]);
@@ -303,7 +309,7 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
         <SpaceNote>{kit.m(KIN_SPACE_COPY.notYours)}</SpaceNote>
       </section>
     );
-  const context = { me: kit.view.me, now: kit.now, param: kit.param };
+  const context = { me: kit.view.me, now: kit.now, param: kit.param, zone: kit.view.zone };
   const kept =
     activePaged !== null && activePaged.rows.length > 0
       ? activePaged.rows

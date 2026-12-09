@@ -8,6 +8,7 @@ import { cn } from "../../lib/utils";
 import { groupName } from "./kit";
 import {
   applySpaceRowsDelta,
+  heldAfterPage,
   fieldOf,
   GroupLabel,
   openRow,
@@ -44,8 +45,12 @@ export function ListBoard(props: Drawn) {
   const [dragging, setDragging] = useState<KinSpaceRow | null>(null);
   const [moving, setMoving] = useState<string | null>(null);
   const [lanes, setLanes] = useState<Record<string, ColumnPage>>({});
+  // The cards each lane holds, beside `lanes`, so a refresh can check a delta before drawing it.
+  const laneRowsRef = useRef<Record<string, ReadonlyArray<KinSpaceRow>>>({});
   const laneCountsRef = useRef<Record<string, number>>({});
-  const laneSeqRef = useRef<Record<string, number | undefined>>({});
+  const laneSeqRef = useRef<
+    Record<string, { seq: number | undefined; stamp: string | undefined } | undefined>
+  >({});
   const paging = props.paging === true && typeof kit.send.rows === "function";
   const refreshKey = props.refreshKey ?? "";
   const nonEmptyLaneKeys = groups
@@ -62,32 +67,42 @@ export function ListBoard(props: Drawn) {
       for (const key of keys) {
         const groupValue = key === NULL_LANE_KEY ? null : key;
         const targetCount = laneCountsRef.current[key] ?? BOARD_COLUMN_PAGE;
-        const sinceSeq = laneSeqRef.current[key];
-        if (sinceSeq !== undefined) {
+        const since = laneSeqRef.current[key];
+        if (since?.seq !== undefined) {
           const out = await kit.send.rows({
             part: block.id,
             ...(kit.param === undefined ? {} : { param: kit.param }),
             groupValue,
-            limit: targetCount,
-            sinceSeq,
+            window: targetCount,
+            sinceSeq: since.seq,
+            ...(since.stamp === undefined ? {} : { sinceStamp: since.stamp }),
           });
           if (cancelled || !out.ok) continue;
-          laneSeqRef.current[key] = out.value.seq;
-          if (out.value.delta !== undefined) {
-            const delta = out.value.delta;
-            setLanes((prev) => {
-              const base = prev[key]?.rows ?? [];
-              const nextRows = applySpaceRowsDelta(base, delta, targetCount);
-              laneCountsRef.current[key] = Math.max(BOARD_COLUMN_PAGE, nextRows.length);
-              return {
-                ...prev,
-                [key]: { rows: nextRows, nextCursor: out.value.nextCursor, loading: false },
-              };
-            });
+          laneSeqRef.current[key] = { seq: out.value.seq, stamp: out.value.stamp };
+          const delta = out.value.delta;
+          const nextRows =
+            delta === undefined
+              ? undefined
+              : applySpaceRowsDelta(laneRowsRef.current[key] ?? [], delta, targetCount);
+          // A delta that leaves a different number of cards than the host holds is re-read whole.
+          if (
+            nextRows !== undefined &&
+            nextRows.length === Math.min(out.value.total, targetCount)
+          ) {
+            laneCountsRef.current[key] = Math.max(BOARD_COLUMN_PAGE, nextRows.length);
+            laneRowsRef.current[key] = nextRows;
+            setLanes((prev) => ({
+              ...prev,
+              [key]: { rows: nextRows, nextCursor: out.value.nextCursor, loading: false },
+            }));
             continue;
           }
-          if (out.value.rows.length >= targetCount || out.value.nextCursor === null) {
+          if (
+            delta === undefined &&
+            (out.value.rows.length >= targetCount || out.value.nextCursor === null)
+          ) {
             laneCountsRef.current[key] = Math.max(BOARD_COLUMN_PAGE, out.value.rows.length);
+            laneRowsRef.current[key] = out.value.rows;
             setLanes((prev) => ({
               ...prev,
               [key]: { rows: out.value.rows, nextCursor: out.value.nextCursor, loading: false },
@@ -100,6 +115,7 @@ export function ListBoard(props: Drawn) {
         let cursor: string | undefined;
         let nextCursor: string | null = null;
         let lastSeq: number | undefined;
+        let lastStamp: string | undefined;
         let keepReading = true;
         while (keepReading) {
           const limit = Math.max(BOARD_COLUMN_PAGE, Math.min(targetCount - collected.length, 100));
@@ -112,7 +128,9 @@ export function ListBoard(props: Drawn) {
           });
           if (cancelled || !out.ok) break;
           nextCursor = out.value.nextCursor;
-          lastSeq = out.value.seq;
+          lastSeq = lastSeq === undefined ? out.value.seq : Math.min(lastSeq, out.value.seq);
+          lastStamp =
+            lastStamp === undefined || lastStamp === out.value.stamp ? out.value.stamp : "";
           for (const row of out.value.rows) {
             if (!seen.has(row.key)) {
               seen.add(row.key);
@@ -123,8 +141,9 @@ export function ListBoard(props: Drawn) {
           keepReading = nextCursor !== null && collected.length < targetCount;
         }
         if (cancelled) return;
-        laneSeqRef.current[key] = lastSeq;
+        laneSeqRef.current[key] = { seq: lastSeq, stamp: lastStamp };
         laneCountsRef.current[key] = Math.max(BOARD_COLUMN_PAGE, collected.length);
+        laneRowsRef.current[key] = collected;
         setLanes((prev) => ({
           ...prev,
           [key]: { rows: collected, nextCursor, loading: false },
@@ -158,13 +177,15 @@ export function ListBoard(props: Drawn) {
       });
       return;
     }
-    laneSeqRef.current[key] = out.value.seq;
+    const held = laneSeqRef.current[key];
+    if (held !== undefined) laneSeqRef.current[key] = heldAfterPage(held, out.value);
     setLanes((prev) => {
       const existing = prev[key];
       const base = existing?.rows ?? [];
       const seen = new Set(base.map((row) => row.key));
       const merged = [...base, ...out.value.rows.filter((row) => !seen.has(row.key))];
       laneCountsRef.current[key] = Math.max(BOARD_COLUMN_PAGE, merged.length);
+      laneRowsRef.current[key] = merged;
       return {
         ...prev,
         [key]: { rows: merged, nextCursor: out.value.nextCursor, loading: false },
