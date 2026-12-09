@@ -84,7 +84,7 @@ export interface FileViewedPress {
   readonly revision: string | undefined;
 }
 
-export function toFileViewedBatch(
+function toFileViewedBatch(
   presses: ReadonlyMap<string, FileViewedPress>,
 ): ReadonlyArray<{ readonly path: string; readonly viewed: boolean; readonly revision?: string }> {
   return [...presses].map(([path, { viewed, revision }]) =>
