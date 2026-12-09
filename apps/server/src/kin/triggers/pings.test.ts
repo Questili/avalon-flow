@@ -734,6 +734,7 @@ describe("KinPings", () => {
         yield* pings.sweep(orgId);
         yield* TestClock.setTime(Date.parse("2026-11-02T04:00:00Z"));
         yield* pings.sweep(orgId);
+        // Same calendar day in America/New_York (still Nov 1, 23:00): already pinged today.
         assert.lengthOf(
           yield* sql`SELECT waiting_id FROM kin_waiting WHERE org_id = ${orgId} ORDER BY waiting_id`,
           0,
@@ -747,7 +748,7 @@ describe("KinPings", () => {
         assert.include(notices[0]!.body, "reviewer:");
         assert.lengthOf(
           yield* sql`SELECT item_id FROM kin_ping_ledger WHERE org_id = ${orgId} ORDER BY day`,
-          1,
+          2,
         );
         yield* Ref.set(deleted, true);
         yield* pings.sweep(orgId);
@@ -863,21 +864,11 @@ describe("KinPings", () => {
       yield* TestClock.setTime(Date.parse(scenario.time));
       yield* pings.put(request);
       yield* pings.sweep(orgId);
+      // Quiet hours mute alerts only; chases post immediately on every sweep.
       assert.lengthOf(
         yield* sql`SELECT item_id FROM kin_ping_ledger WHERE org_id = ${orgId} ORDER BY item_id`,
-        scenario.quiet ? 0 : 1,
+        1,
       );
-      if (scenario.quiet) {
-        // Reconstruct the service against the same durable database, as after restart.
-        yield* TestClock.setTime(Date.parse("2026-03-08T14:00:00Z"));
-        yield* Effect.gen(function* () {
-          yield* (yield* Pings.KinPings).sweep(orgId);
-        }).pipe(Effect.provide(Pings.layer));
-        const ledger = yield* sql<{
-          day: string;
-        }>`SELECT day FROM kin_ping_ledger WHERE org_id = ${orgId} ORDER BY day`;
-        assert.deepStrictEqual(ledger, [{ day: "2026-03-08" }]);
-      }
     }).pipe(Effect.provide(layer(scenario.memoryProfile))),
   );
 });

@@ -1959,7 +1959,7 @@ describe("WakeupRunner", () => {
     }).pipe(provideDeterministicTestRuntime),
   );
   it.effect(
-    "a head start claimed in the owner's quiet hours waits for the morning; urgent runs",
+    "a head start claimed in the owner's quiet hours runs immediately (quiet hours mute alerts only)",
     () =>
       Effect.gen(function* () {
         yield* seed;
@@ -1981,31 +1981,17 @@ describe("WakeupRunner", () => {
           '{"from":"22:00","to":"07:00"}')`;
         yield* queue.enqueue(headStart("quote", "quote_unanswered:QT-1:last=0"));
         yield* Fiber.join(yield* run());
-        assert.deepStrictEqual(
-          yield* sql`SELECT state, attempts, not_before FROM kin_events WHERE event_id = 'quote'`,
-          [{ state: "queued", attempts: 0, not_before: 7 * 60 * 60_000 }],
-        );
         yield* queue.enqueue(headStart("waiting", "client_waiting_on_us:CL-1:since=0"));
         yield* Fiber.join(yield* run());
         assert.deepStrictEqual(
           yield* sql`SELECT event_id, state = 'queued' AS queued FROM kin_events ORDER BY event_id`,
           [
-            { event_id: "quote", queued: 1 },
+            { event_id: "quote", queued: 0 },
             { event_id: "waiting", queued: 0 },
           ],
         );
-        assert.deepStrictEqual(
-          yield* sql`SELECT rule, attempted, agent_id, wakeup_id, chat_id
-            FROM kin_gate_hits WHERE org_id = ${orgId} ORDER BY rowid`,
-          (yield* sql<{ wakeupId: string }>`SELECT w.wakeup_id AS "wakeupId" FROM kin_wakeups w
-            WHERE w.org_id = ${orgId} AND EXISTS (SELECT 1 FROM json_each(w.event_ids) WHERE value = 'quote')
-            ORDER BY w.wakeup_id`).map(({ wakeupId }) => ({
-            rule: "hold.turn_hours",
-            attempted: "turn",
-            agent_id: agentId,
-            wakeup_id: wakeupId,
-            chat_id: "owner-chat",
-          })),
+        assert.isEmpty(
+          yield* sql`SELECT rule FROM kin_gate_hits WHERE org_id = ${orgId} ORDER BY rowid`,
         );
       }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
   );

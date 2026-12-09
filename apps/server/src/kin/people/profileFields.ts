@@ -23,8 +23,6 @@ export type ProfileFields = Pick<
   | "workHours"
   | "talkStyle"
   | "quietHours"
-  | "holdOutsideHours"
-  | "answersRing"
   | "chatsSettleAfterHours"
   | "chatOpensIn"
   | "awayUntil"
@@ -58,10 +56,6 @@ export const profileSets = Effect.fn("KinPeople.profileSets")(function* (
     workHours === undefined ? null : sql`work_hours_json = ${workHours}`,
     fields.talkStyle === undefined ? null : sql`talk_style = ${fields.talkStyle.trim()}`,
     quietHours === undefined ? null : sql`quiet_hours_json = ${quietHours}`,
-    fields.holdOutsideHours === undefined
-      ? null
-      : sql`hold_outside_hours = ${fields.holdOutsideHours ? 1 : 0}`,
-    fields.answersRing === undefined ? null : sql`answers_ring = ${fields.answersRing ? 1 : 0}`,
     fields.chatsSettleAfterHours === undefined
       ? null
       : sql`chats_settle_after_hours = ${fields.chatsSettleAfterHours}`,

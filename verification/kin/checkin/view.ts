@@ -29,13 +29,11 @@ export const rules: Record<string, string> = {
   OmissionsReleased: "A fact the check-in left out can be offered again.",
   ToldOnce: "A fact that hasn't changed is told at most once.",
   HeldDeliveredOnce:
-    "A post held through your quiet hours, or left for your next check-in, reaches you exactly once.",
+    "A post left for your next check-in (or an existing held post) reaches you exactly once.",
   HeldNeverLost:
-    "A held post is never lost, even when Avalon Flow restarts before your quiet hours end or a check-in says nothing.",
-  QuietIsQuiet:
-    "Nothing anyone didn't ask for lands in their quiet hours, on their own clock: yours, or a member's half a day ahead.",
-  OffHoursWait:
-    "Nothing a member didn't ask for lands outside her working hours while she holds messages then.",
+    "A held post is never lost, even when Avalon Flow restarts or a check-in says nothing.",
+  QuietIsSilent:
+    "Quiet hours silence alerts on each person's own clock while messages still post to chat right away.",
 };
 
 export const variants = [
@@ -77,21 +75,11 @@ export const variants = [
     breaks: "HeldDeliveredOnce",
     what: "delivering a held post doesn't mark it delivered",
   },
-  { name: "post-in-quiet", breaks: "QuietIsQuiet", what: "quiet hours only silence the sound" },
-  {
-    name: "deliver-late-night",
-    breaks: "QuietIsQuiet",
-    what: "a host that slept all day posts the held line in the next night",
-  },
+  { name: "ring-in-quiet", breaks: "QuietIsSilent", what: "quiet hours fail to silence the alert" },
   {
     name: "company-clock",
-    breaks: "QuietIsQuiet",
-    what: "a member's hours are read on the company's clock, not hers",
-  },
-  {
-    name: "quiet-only",
-    breaks: "OffHoursWait",
-    what: "only quiet hours hold a line; working hours don't (the code before this change)",
+    breaks: "QuietIsSilent",
+    what: "a member's quiet hours are read on the company's clock, not hers",
   },
   {
     name: "deliver-taken",
