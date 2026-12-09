@@ -221,6 +221,19 @@ describe("AgentFence", () => {
           expect(reqEnv.LD_PRELOAD).toBeUndefined();
           expect(reqEnv.HOME).toBeUndefined();
 
+          const signIns = selectFencedEnv(
+            {
+              CLAUDE_CODE_OAUTH_TOKEN: "setup-token-value",
+              CLAUDE_CONFIG_DIR: "/home/kin/.claude",
+              CODEX_HOME: "/home/kin/.codex",
+            },
+            "claude",
+          );
+          expect(signIns).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: "setup-token-value" });
+          expect(
+            selectFencedEnv({ CODEX_HOME: "/home/kin/.codex", OPENAI_API_KEY: "k" }, "codex"),
+          ).toEqual({ OPENAI_API_KEY: "k" });
+
           const codexEnv = selectFencedEnv(serverEnv, "codex");
           expect(codexEnv.OPENAI_API_KEY).toBe("openai-provider-key");
           expect(codexEnv.ANTHROPIC_API_KEY).toBeUndefined();

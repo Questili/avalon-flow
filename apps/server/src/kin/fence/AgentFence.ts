@@ -33,9 +33,9 @@ const DEFAULT_INTERNET: AgentFenceInternetPolicy = { mode: "full", trusted: [] }
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 /**
- * Single explicit allowlist of environment variables a fenced agent request may carry.
- * Server secrets (T3CODE_SECRET, KIN_UPDATES_PRIVATE_KEY, memory SSH keys, etc.) and
- * runner-owned variables (HOME, TMPDIR, PATH, *PROXY*, LD_*) are never forwarded.
+ * The only environment variables a fenced request may carry: never server secrets or runner-owned
+ * variables (HOME, TMPDIR, PATH, *PROXY*, LD_*). Providers sign in from here alone; folders naming
+ * the server's home (CLAUDE_CONFIG_DIR, CODEX_HOME) stay out, as the run has its own home.
  */
 export const FENCED_ENV_ALLOWLIST = {
   common: [
@@ -63,13 +63,14 @@ export const FENCED_ENV_ALLOWLIST = {
   claude: [
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",
+    // `claude setup-token`'s long-lived subscription token: the subscription's only route in.
+    "CLAUDE_CODE_OAUTH_TOKEN",
     "ANTHROPIC_BASE_URL",
     "ANTHROPIC_MODEL",
     "ANTHROPIC_DEFAULT_HAIKU_MODEL",
     "ANTHROPIC_DEFAULT_OPUS_MODEL",
     "ANTHROPIC_DEFAULT_SONNET_MODEL",
     "ANTHROPIC_CUSTOM_HEADERS",
-    "CLAUDE_CONFIG_DIR",
     "CLAUDE_CODE_USE_BEDROCK",
     "CLAUDE_CODE_USE_VERTEX",
     "CLAUDE_CODE_USE_FOUNDRY",
@@ -91,7 +92,6 @@ export const FENCED_ENV_ALLOWLIST = {
     "OPENAI_BASE_URL",
     "OPENAI_ORGANIZATION",
     "OPENAI_PROJECT",
-    "CODEX_HOME",
     "CODEX_API_KEY",
     "CODEX_OSS_BASE_URL",
   ],
