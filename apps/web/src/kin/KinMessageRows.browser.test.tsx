@@ -55,12 +55,19 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
     AsyncResult.success({ people: [{ personId: "zoya", displayName: "Zoya Sheikh" }] }),
   );
   const cards = new Map<string, Atom.Atom<unknown>>();
+  const { Cause } = await import("effect");
+  const { KinChatError } = await import("@t3tools/contracts");
+  const refusedMedia = Atom.make(
+    AsyncResult.failure(Cause.fail(new KinChatError({ reason: "not_found", message: "gone" }))),
+  );
   return {
     ...actual,
     kinClient: {
       ...actual.kinClient,
       widgetAction: { label: "kin:widget:act", permissionAtom: () => allowed },
       people: () => people,
+      // Our server signs nothing here: what isn't served shows as its link.
+      outsideMediaUrl: () => refusedMedia,
       askCard: (target: { readonly input: { readonly askId: string } }) => {
         const id = target.input.askId;
         const key = JSON.stringify(target.input);
@@ -241,7 +248,7 @@ describe("an agent's reply opens what it names from its words, never from button
     await expect.element(opens("Harbourline").button).not.toBeInTheDocument();
   });
 
-  it("loads no picture from outside the app; each shows as a link to open on purpose", async () => {
+  it("loads no picture from outside the app; one our server doesn't send shows as its link", async () => {
     await using _screen = await drawn(
       reply(
         3,
@@ -275,13 +282,12 @@ describe("an agent's reply opens what it names from its words, never from button
         .element(article.getByRole("link", { name: `Image: ${alt}`, exact: true }))
         .toHaveAttribute("href", `https://attacker.example/${file}`);
     }
-    // The forms `kinBodyMarkdown` already turns into words before parsing.
     for (const alt of ["collapsed", "full", "plain"]) {
       await expect.element(article.getByText(`Image: ${alt}`, { exact: true })).toBeVisible();
     }
   });
 
-  it("still shows an image from one of the team's own files beside a blocked one", async () => {
+  it("still shows an image from one of the team's own files beside an outside one", async () => {
     await using _screen = await render(
       <KinMarkdown
         text={"![Plan](#kin-file:plan-1)\n\n![a[b]](https://attacker.example/p.png?d=1)"}

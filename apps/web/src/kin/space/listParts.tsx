@@ -3,6 +3,7 @@ import type {
   KinSpaceList,
   KinSpaceListBlock,
   KinSpaceRow,
+  KinSpaceRowsDelta,
   kinSpaceGroups,
 } from "@t3tools/contracts";
 
@@ -19,6 +20,16 @@ export interface Drawn {
   readonly groups: ReturnType<typeof kinSpaceGroups>;
   /** A group's total, or the block's currency's zero when the group has none to add. */
   readonly sum: (rows: ReadonlyArray<KinSpaceRow>) => string | null;
+  /** Server-computed total across all matching records, when available. */
+  readonly totalText?: string | null;
+  /** Server-computed group count across all matching records, when available. */
+  readonly groupCount?: (value: string | null) => number | undefined;
+  /** Server-computed group sum across all matching records, when available. */
+  readonly groupSum?: (value: string | null) => string | null | undefined;
+  /** Whether the underlying list has more rows on the host and supports per-column paging. */
+  readonly paging?: boolean;
+  /** Changes when the host's rows moved, so paged board lanes refresh their loaded cards in place. */
+  readonly refreshKey?: string;
 }
 
 export const fieldOf = (props: Drawn, name: string | undefined) =>
@@ -58,6 +69,23 @@ export const rowTotal = (props: Drawn, row: KinSpaceRow) => {
   const name = amountColumn(props);
   return name === undefined ? null : props.kit.text(fieldOf(props, name), row.values[name]);
 };
+
+/** Applies an incremental host delta (`sinceSeq`) onto an already-loaded row prefix. */
+export function applySpaceRowsDelta(
+  prev: ReadonlyArray<KinSpaceRow>,
+  delta: KinSpaceRowsDelta,
+  limit: number,
+): ReadonlyArray<KinSpaceRow> {
+  if (delta.updated.length === 0 && delta.removed.length === 0) return prev;
+  const drop = new Set<string>(delta.removed);
+  for (const item of delta.updated) drop.add(item.row.key);
+  const next = prev.filter((row) => !drop.has(row.key));
+  for (const item of delta.updated) {
+    const at = Math.max(0, Math.min(item.index, next.length));
+    next.splice(at, 0, item.row);
+  }
+  return next.length > limit ? next.slice(0, limit) : next;
+}
 
 /** The record's name, with its private mark. */
 export function RowName(props: {

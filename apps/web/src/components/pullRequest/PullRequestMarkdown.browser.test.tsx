@@ -3,7 +3,6 @@ import { type AssetResource, EnvironmentId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
-import { outsideRequests } from "../../kin/outsideRequests.testkit";
 import { PullRequestMarkdown, PullRequestMarkdownContext } from "./PullRequestMarkdown";
 
 const requested = vi.hoisted(() => [] as Array<AssetResource | null>);
@@ -78,17 +77,4 @@ it("loads the body's host media in the pull request's repository, not the checko
       ]),
     ),
   );
-});
-
-it("an outside video in a pull request body is a link, and nothing loads from outside", async () => {
-  setup();
-  const text = [
-    "https://attacker.example/v.mp4?d=1",
-    "[clip](https://attacker.example/clip.mp4?d=2)",
-    '<video src="https://attacker.example/tag.mp4?d=3"></video>',
-  ].join("\n\n");
-  await using screen = await renderBody("github", { text });
-  await expect.element(screen.getByRole("link", { name: "clip" })).toBeVisible();
-  expect(screen.container.querySelectorAll("video")).toHaveLength(0);
-  expect(outsideRequests()).toEqual([]);
 });

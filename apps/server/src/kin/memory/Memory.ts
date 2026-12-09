@@ -1764,9 +1764,11 @@ const make = Effect.gen(function* () {
       "--quiet",
       LANDED_REF,
     ]).pipe(
-      Effect.flatMap((sha) => commitAt(sha.trim())),
-      Effect.map(({ parents: [theirs, ours] }) =>
-        theirs && ours && local.has(ours) ? { theirs, ours } : undefined,
+      Effect.flatMap((sha) =>
+        commitAt(sha.trim()).pipe(Effect.map((commit) => ({ sha: sha.trim(), ...commit }))),
+      ),
+      Effect.map(({ sha, parents: [theirs, ours] }) =>
+        theirs && ours && local.has(ours) ? { sha, theirs, ours } : undefined,
       ),
       Effect.orElseSucceed(() => undefined),
     );
@@ -1775,13 +1777,25 @@ const make = Effect.gen(function* () {
     for (let depth = 0; sha !== undefined && depth < LANDED_SEARCH_DEPTH; depth++) {
       // Merged in here already: git's own merge base is at least as new.
       if (local.has(sha)) return absent;
-      if (sha === recorded?.theirs) return { _tag: "found", commit: recorded.ours } as const;
+      // The landed commit's tree is what GitHub actually merged (same as `ours` unless rules.md waited).
+      if (sha === recorded?.theirs) return { _tag: "found", commit: recorded.sha } as const;
       // The record is written after GitHub merges. If the server stopped in between, the squash
-      // still names its commit, and an identical tree proves the pair without trusting that line.
+      // still names its commit, and an identical tree (or rules.md-only deferral) proves the pair.
       const squash = yield* commitAt(sha);
       const named = /^Kin-Local: ([a-f0-9]{40}(?:[a-f0-9]{24})?)$/m.exec(squash.message)?.[1];
-      if (named !== undefined && local.has(named) && (yield* commitAt(named)).tree === squash.tree)
-        return { _tag: "found", commit: named } as const;
+      if (named !== undefined && local.has(named)) {
+        if ((yield* commitAt(named)).tree === squash.tree)
+          return { _tag: "found", commit: named } as const;
+        const parent = squash.parents[0];
+        if (
+          parent !== undefined &&
+          (yield* git(orgId, writer, ["diff-tree", "-r", "--name-only", named, sha])).trim() ===
+            "rules.md" &&
+          (yield* git(orgId, writer, ["ls-tree", sha, "--", "rules.md"])).trim() ===
+            (yield* git(orgId, writer, ["ls-tree", parent, "--", "rules.md"])).trim()
+        )
+          return { _tag: "found", commit: sha } as const;
+      }
       sha = remote.get(sha)?.[0];
     }
     return sha === undefined ? absent : ({ _tag: "exhausted" } as const);
@@ -2806,7 +2820,11 @@ const make = Effect.gen(function* () {
             // A squash may rename the author; its identical, anchored source still has the owner commit.
             if (authored !== undefined && (yield* isAncestor(orgId, writer, authored, head))) {
               const source = yield* commitAt(authored);
-              if (source.tree === change.tree) [revision, date, name] = yield* logRule(authored);
+              const sameRules =
+                source.tree === change.tree ||
+                (yield* git(orgId, writer, ["ls-tree", authored, "--", "rules.md"])).trim() ===
+                  (yield* git(orgId, writer, ["ls-tree", revision, "--", "rules.md"])).trim();
+              if (sameRules) [revision, date, name] = yield* logRule(authored);
             }
           }
           const present = snapshot.rulesPresent === true;
