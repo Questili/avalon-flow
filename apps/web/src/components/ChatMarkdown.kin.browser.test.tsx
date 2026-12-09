@@ -37,6 +37,22 @@ vi.mock(import("~/assets/assetUrls"), async (original) => ({
       : { _tag: "Loading" },
 }));
 
+// Our server refuses these addresses, so each shows as its link with the reason; what it does
+// serve loads from it (`outsideMedia.kin.browser.test.tsx`).
+vi.mock(import("../kin/kinClient"), async (importOriginal) => {
+  const actual = await importOriginal();
+  const { Atom, AsyncResult } = await import("effect/reactivity");
+  const { Cause } = await import("effect");
+  const { KinChatError } = await import("@t3tools/contracts");
+  const refused = Atom.make(
+    AsyncResult.failure(Cause.fail(new KinChatError({ reason: "not_allowed", message: "no" }))),
+  );
+  return {
+    ...actual,
+    kinClient: { ...actual.kinClient, outsideMediaUrl: () => refused },
+  } as never;
+});
+
 const ENVIRONMENT_ID = EnvironmentId.make("environment-local");
 const CREATED_AT = "2026-11-23T08:00:00.000Z";
 
@@ -76,8 +92,8 @@ async function expectBlocked(alt: string, address: string) {
     .toHaveAttribute("href", address);
 }
 
-describe("outside pictures outside Avalon Flow's own screens", () => {
-  it("a coding thread's agent reply loads nothing from outside; each picture is a link to open", async () => {
+describe("outside pictures outside Avalon Flow's own screens load nothing from outside", () => {
+  it("a coding thread's agent reply loads nothing from outside; a refused picture is its link", async () => {
     await using _screen = await render(
       <div style={{ height: 900, width: 900, display: "flex", flexDirection: "column" }}>
         <MessagesTimeline
@@ -132,7 +148,7 @@ describe("outside pictures outside Avalon Flow's own screens", () => {
     expect(outsideRequests()).toEqual([]);
   });
 
-  it("still shows the thread's own attachment and a picture the app serves, beside a blocked one", async () => {
+  it("still shows the thread's own attachment and a picture the app serves, beside an outside one", async () => {
     await using _screen = await render(
       <HostImageUrlContext value={() => ownFileUrl}>
         <ChatMarkdown
@@ -177,9 +193,10 @@ describe("outside pictures outside Avalon Flow's own screens", () => {
     await expectBlocked("cased", "https://attacker.example/c.png?d=3");
     await expectBlocked("themed", "https://attacker.example/light.png?d=7");
     // Raw <img> backslashes reach the renderer percent-encoded, an address naming no host: words.
-    for (const alt of ["slash-back", "backs", "clip"]) {
+    for (const alt of ["slash-back", "backs"]) {
       await expect.element(page.getByText(`Image: ${alt}`, { exact: true })).toBeVisible();
     }
+    await expect.element(page.getByText("clip", { exact: true })).toBeVisible();
     // The whole address is on screen before anything opens, its host in bold.
     const hosts = [...document.querySelectorAll("strong")].filter(
       (node) => node.textContent === "attacker.example",

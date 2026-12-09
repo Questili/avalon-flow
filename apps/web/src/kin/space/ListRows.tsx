@@ -45,9 +45,11 @@ export function ListRows(props: Drawn) {
                 )}
               >
                 <GroupLabel drawn={props} value={group.value} />
-                <span className="tabular-nums text-foreground/70">{group.rows.length}</span>
+                <span className="tabular-nums text-foreground/70">
+                  {props.groupCount?.(group.value) ?? group.rows.length}
+                </span>
                 <Amount
-                  text={props.sum(group.rows) ?? ""}
+                  text={props.groupSum?.(group.value) ?? props.sum(group.rows) ?? ""}
                   className="ms-auto font-semibold text-foreground"
                 />
               </h3>

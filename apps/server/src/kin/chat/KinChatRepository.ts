@@ -8,7 +8,6 @@ import {
   KIN_MONEY_SECTION,
   KIN_TEAM_ROOM_TEAM_ID,
   KIN_MESSAGE_FIGURES_MAX,
-  KIN_MESSAGE_BODY_MAX_LENGTH,
   KIN_FIGURE_SCHEME,
   KinEmbed,
   KinWakeupId,
@@ -68,6 +67,7 @@ import { sectionsOf } from "../work/docBody.ts";
 import { sensitiveNow } from "../work/recordRows.ts";
 import { viewVersionVisible } from "../work/teamView.ts";
 import { encodeNames, linkAccessStamp, nameKeys, nameThreads, withLinks } from "./messageLinks.ts";
+import { type OutsideMediaComposer, recordMessageOutsideMedia } from "../media/messageMedia.ts";
 import { dismissedSystemLineSql, messageForViewer } from "./messageView.ts";
 import { typedSql } from "./keySent.ts";
 import {
@@ -146,6 +146,8 @@ type InsertMessage = Omit<KinMessage, "seq" | "authorRole" | "clientMessageId" |
   readonly pictureRefs?: ReadonlyArray<PictureDoc> | undefined;
   // Only Kin itself (worker task cards, a failed send's mail again) posts outside a wake-up.
   readonly serverPosted?: true | "mail_rule";
+  /** Who wrote a notice's words (`OutsideMediaComposer`), when Kin posts them for an agent. */
+  readonly composedIn?: OutsideMediaComposer | undefined;
   /** Shown in the chat, but never pushed and never counted as unread or on the badge. */
   readonly silent?: true;
   readonly clientMessageId: {
@@ -715,10 +717,6 @@ export class KinChatRepository extends Context.Service<
         readonly wakeupId: KinWakeupId;
       },
     ) => Effect.Effect<boolean, RepositoryError>;
-    /** What the running turn whose tool call this is, else the thread's, has posted in the chat. */
-    readonly wakeupPosts: (
-      input: ChatScope & { readonly agentId: KinAgentId; readonly threadId: ThreadId },
-    ) => Effect.Effect<{ readonly messages: number; readonly chars: number }, RepositoryError>;
     readonly findAgentThread: (
       threadId: ThreadId,
     ) => Effect.Effect<Option.Option<KinAgentThread>, RepositoryError>;
@@ -1044,14 +1042,13 @@ const make = Effect.gen(function* () {
   const linked = (...args: Parameters<typeof withLinks>) =>
     withLinks(...args).pipe(Effect.provideService(SqlClient.SqlClient, sql));
   // People read an agent's helper threads and entries by their names, never a link or a key.
-  const named_ = (orgId: KinOrgId, chatId: KinChatId, body: string, max = Infinity) =>
+  const named_ = (orgId: KinOrgId, chatId: KinChatId, body: string) =>
     nameThreads(orgId, chatId, body).pipe(
       Effect.flatMap((worded) => nameKeys(orgId, chatId, worded)),
-      Effect.map((named) =>
-        named.body.length > max
-          ? { body, json: null }
-          : { body: named.body, json: named.names.length === 0 ? null : encodeNames(named.names) },
-      ),
+      Effect.map((named) => ({
+        body: named.body,
+        json: named.names.length === 0 ? null : encodeNames(named.names),
+      })),
       Effect.provideService(SqlClient.SqlClient, sql),
     );
   const keepNames = (orgId: KinOrgId, messageId: string, json: string | null) =>
@@ -1416,21 +1413,6 @@ const make = Effect.gen(function* () {
       const thread = given ?? Option.getOrUndefined(scope)?.thread;
       return thread === undefined || thread.subagent === true ? undefined : thread.threadId;
     });
-  const wakeupPosts = Effect.fn("KinChatRepository.wakeupPosts")(
-    function* (input: ChatScope & { readonly agentId: KinAgentId; readonly threadId: ThreadId }) {
-      const threadId = (yield* callingThread()) ?? input.threadId;
-      const rows = yield* sql<{ messages: number; chars: number }>`
-        SELECT COUNT(m.message_id) AS messages, COALESCE(SUM(length(m.body)), 0) AS chars
-        FROM kin_wakeups w JOIN kin_messages m ON m.org_id = w.org_id AND m.chat_id = ${input.chatId}
-          AND m.posting_wakeup_id = w.wakeup_id
-        WHERE w.org_id = ${input.orgId} AND w.agent_id = ${input.agentId}
-          AND w.thread_id = ${threadId} AND w.status = 'running'
-          AND NOT ${isContinuation(sql, "m")}
-        GROUP BY w.wakeup_id ORDER BY w.wakeup_id LIMIT 1`;
-      return { messages: rows[0]?.messages ?? 0, chars: rows[0]?.chars ?? 0 };
-    },
-    Effect.mapError(toRepositoryError("KinChatRepository.wakeupPosts")),
-  );
   const wakeupRunning = Effect.fn("KinChatRepository.wakeupRunning")(
     function* (input: Scope & { agentId: KinAgentId; threadId: ThreadId; wakeupId: KinWakeupId }) {
       const rows = yield* sql`SELECT 1 FROM kin_wakeups WHERE org_id = ${input.orgId}
@@ -1537,11 +1519,7 @@ const make = Effect.gen(function* () {
     const placed = new Map<string, typeof StoredFigure.Type>();
     const room = KIN_MESSAGE_FIGURES_MAX - existing.length;
     const accept = (next: string, figure: typeof StoredFigure.Type) => {
-      if (
-        placed.size >= room ||
-        next.length > KIN_MESSAGE_BODY_MAX_LENGTH ||
-        !kinDocBlocks(next).some((block) => block.content === figure.id)
-      )
+      if (placed.size >= room || !kinDocBlocks(next).some((block) => block.content === figure.id))
         return false;
       body = next;
       placed.set(figure.id, figure);
@@ -1850,7 +1828,6 @@ const make = Effect.gen(function* () {
     hasRunningWakeup,
     runningWakeupOf,
     wakeupRunning,
-    wakeupPosts,
     getOrg: orgOne,
     getPerson: personOne,
     getAgent: agentOne,
@@ -2668,6 +2645,16 @@ const make = Effect.gen(function* () {
             if (input.money !== undefined) {
               yield* sql`UPDATE kin_messages SET body = ${input.body}
                 WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId} AND message_id = ${input.messageId}`;
+              yield* recordMessageOutsideMedia({
+                orgId: input.orgId,
+                messageId: input.messageId,
+                authorKind: "agent",
+                authorAgentId: input.agentId,
+                postingWakeupId: input.wakeupId,
+                clientMessageId: null,
+                body: input.body,
+                replace: true,
+              }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
               return yield* requireRecord(messageOne(input));
             }
             const kept =
@@ -2676,12 +2663,7 @@ const make = Effect.gen(function* () {
                 : yield* briefForm({ ...input, kind: message.kind, author: message.author });
             const shaped = briefed(kept, input.body, message.body);
             const placed = yield* placeFigures({ ...input, body: shaped.body, previous: message });
-            const named = yield* named_(
-              input.orgId,
-              input.chatId,
-              placed.body,
-              KIN_MESSAGE_BODY_MAX_LENGTH,
-            );
+            const named = yield* named_(input.orgId, input.chatId, placed.body);
             yield* sql`UPDATE kin_messages SET body = ${named.body}, form = ${shaped.form},
               embeds_json = ${placed.embeds.length === 0 ? null : yield* encodeEmbeds(placed.embeds)}
               WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId} AND message_id = ${input.messageId}`;
@@ -2703,6 +2685,16 @@ const make = Effect.gen(function* () {
             }
             yield* keepFigures(input, placed.figures);
             yield* keepNames(input.orgId, input.messageId, named.json);
+            yield* recordMessageOutsideMedia({
+              orgId: input.orgId,
+              messageId: input.messageId,
+              authorKind: "agent",
+              authorAgentId: input.agentId,
+              postingWakeupId: input.wakeupId,
+              clientMessageId: null,
+              body: named.body,
+              replace: true,
+            }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
             return yield* requireRecord(messageOne(input));
           }),
         );
@@ -2929,12 +2921,7 @@ const make = Effect.gen(function* () {
             // People read an entry by its name, not Kin's key for it.
             const named =
               author._tag === "agent" && input.kind === "text"
-                ? yield* named_(
-                    input.orgId,
-                    input.chatId,
-                    placed.body,
-                    input.placeReplyFigures === undefined ? undefined : KIN_MESSAGE_BODY_MAX_LENGTH,
-                  )
+                ? yield* named_(input.orgId, input.chatId, placed.body)
                 : { body: placed.body, json: null };
             const sourceWakeupId =
               author._tag === "system" && input.kind === "system"
@@ -2993,6 +2980,24 @@ const make = Effect.gen(function* () {
               });
             yield* keepNames(input.orgId, input.messageId, named.json);
             yield* keepFigures(input, placed.figures);
+            const turnOf = postingWakeupId ?? (author._tag === "agent" ? (posted ?? null) : null);
+            yield* recordMessageOutsideMedia({
+              orgId: input.orgId,
+              messageId: input.messageId,
+              authorKind: author._tag,
+              authorAgentId: author._tag === "agent" ? author.agentId : null,
+              postingWakeupId: turnOf,
+              clientMessageId: clientId,
+              serverPosted: input.serverPosted !== undefined,
+              relayed: input.relay !== undefined,
+              // A relay an agent sends itself in its turn is that turn's words.
+              composedIn:
+                input.composedIn ??
+                (author._tag === "agent" && input.serverPosted === undefined && turnOf !== null
+                  ? { agentId: author.agentId, wakeupId: turnOf }
+                  : undefined),
+              body: named.body,
+            }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
             // Which chat owns each file: what reading one by id is checked against.
             for (const attachment of attachments)
               yield* sql`INSERT INTO kin_message_attachments (attachment_id, org_id, chat_id, message_id)

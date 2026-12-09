@@ -23,6 +23,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import { streamBehind } from "../streamBehind.ts";
+import { AssetSigner } from "../../assets/AssetSigner.ts";
+import { kinViewerSession } from "../media/tokens.ts";
 import { withLinks } from "./messageLinks.ts";
 import { isDismissedSystemLine, messageForViewer } from "./messageView.ts";
 import { isAgentHandoff, memberReads } from "./sharing.ts";
@@ -201,6 +203,8 @@ const make = Effect.gen(function* () {
       );
     }),
     subscribeForViewer: Effect.fn("KinChatHub.subscribeForViewer")(function* (identity, only) {
+      const viewerSession = yield* kinViewerSession;
+      const viewerSigner = yield* Effect.serviceOption(AssetSigner);
       const queue = yield* Queue.dropping<KinChatHubEvent, KinChatError>(KIN_CHAT_HUB_BACKLOG);
       const queues = screens.get(identity.orgId) ?? new Set();
       screens.set(identity.orgId, queues);
@@ -352,6 +356,10 @@ const make = Effect.gen(function* () {
           event.type === "message.posted" || event.type === "message.changed"
             ? withLinks(identity.orgId, identity, [messageForViewer(event.message, identity)]).pipe(
                 Effect.provideService(SqlClient.SqlClient, sql),
+                Effect.provideService(kinViewerSession, viewerSession),
+                Option.isSome(viewerSigner)
+                  ? Effect.provideService(AssetSigner, viewerSigner.value)
+                  : (self) => self,
                 Effect.map(([message]): KinChatHubEvent => ({ ...event, message: message! })),
                 // The words still arrive when the links can't be read; only the links are missing.
                 Effect.orElseSucceed((): KinChatHubEvent => ({

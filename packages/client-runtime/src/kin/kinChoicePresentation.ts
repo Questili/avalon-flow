@@ -55,6 +55,9 @@ const kinChoiceReplacedText = (decided: { readonly name: string; readonly label:
 export interface KinChoiceCardView {
   readonly orgId: KinWidget["orgId"];
   readonly widgetId: KinWidget["widgetId"];
+  /** The card's message: its draft's outside pictures are that message's to sign. */
+  readonly chatId: KinWidget["chatId"];
+  readonly messageId: KinWidget["messageId"];
   readonly revision: number;
   /** Asked for someone else: who asks, and through which agent, shown above the question. */
   readonly askedBy: string | null;
@@ -660,6 +663,8 @@ export function kinChoiceCardView(
   return {
     orgId: widget.orgId,
     widgetId: widget.widgetId,
+    chatId: widget.chatId,
+    messageId: widget.messageId,
     revision: widget.revision,
     askedBy: by === undefined ? null : line(by),
     // Answered, the title says what happened, never the question it asked.
