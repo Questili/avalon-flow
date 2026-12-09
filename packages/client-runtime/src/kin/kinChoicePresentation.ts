@@ -604,6 +604,10 @@ const callQuestion = (question: string, send: KinSendCard | undefined, resolve: 
 // The lead writes these, so they are shown as plain text on one line.
 const line = (text: string) => text.replace(/\s+/g, " ").trim();
 
+/** A card's detail long enough to show folded, the whole of it a tap away. */
+export const kinChoiceDetailLong = (detail: string) =>
+  detail.length > 600 || detail.split("\n").length > 8;
+
 export function kinChoiceCardView(
   widget: KinWidget,
   now: Date = kinNow(),

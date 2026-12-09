@@ -662,7 +662,7 @@ export const KinSendCard = Schema.Struct({
 export type KinSendCard = typeof KinSendCard.Type;
 export const KinChoiceCardState = Schema.Struct({
   question: KinTrimmedText.check(Schema.isMaxLength(240)),
-  detail: Schema.NullOr(KinText.check(Schema.isMaxLength(2000))),
+  detail: Schema.NullOr(KinText),
   /** Decode separately with decodeKinAskBlocks; keep question, detail and options for older clients. */
   blocks: Schema.optionalKey(Schema.Unknown),
   /** The ask this card represents; absent on legacy cards. */
