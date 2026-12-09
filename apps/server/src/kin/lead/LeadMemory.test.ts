@@ -1304,7 +1304,7 @@ it.live(
             yield* markOutside(outsideTurn, "invented-mail", [mail]);
             expect
               .soft(yield* outsideToolAllowed(outsideTurn, "kin_schedule", request), body)
-              .toBe(false);
+              .toBe(true);
             yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id = 'fixture-wakeup'`;
             return made;
           }),
@@ -1323,14 +1323,6 @@ it.live(
         });
         const olderRoutine = KinMemoryItemId.make("older-routine");
         yield* native(olderRoutine, "fixture-event");
-        const oldCancel = yield* service
-          .cancel(scope, cancelling(olderRoutine))
-          .pipe(Effect.result);
-        expect
-          .soft(
-            oldCancel._tag === "Failure" ? oldCancel.failure.message : oldCancel.success.outcome,
-          )
-          .toContain("Finish what you can here and say what you'd do");
         const oldReplace = yield* service
           .defer(scope, {
             ...deferred,
@@ -1340,16 +1332,24 @@ it.live(
           .pipe(Effect.result);
         expect
           .soft(
-            oldReplace._tag === "Failure"
-              ? oldReplace.failure.message
-              : oldReplace.success.scheduled,
+            oldReplace._tag === "Success"
+              ? oldReplace.success.scheduled
+              : oldReplace.failure.message,
           )
-          .toContain("Finish what you can here and say what you'd do");
+          .toBe("due_card");
         expect
           .soft((yield* KinSchedules.readSchedule(sql, orgId, olderRoutine))?.deletedAt)
-          .toBeNull();
+          .not.toBeNull();
+        const oldCancel = yield* service
+          .cancel(scope, cancelling(olderRoutine))
+          .pipe(Effect.result);
+        expect
+          .soft(
+            oldCancel._tag === "Success" ? oldCancel.success.outcome : oldCancel.failure.message,
+          )
+          .toBe("stopped");
         yield* sql`DELETE FROM kin_schedules WHERE org_id = ${orgId} AND schedule_id = ${olderRoutine}`;
-        if (nativeCancels.at(-1) === olderRoutine) nativeCancels.pop();
+        while (nativeCancels.at(-1) === olderRoutine) nativeCancels.pop();
         const ownCancel = yield* service.cancel(scope, cancelling(daily.itemId));
         assert.strictEqual(ownCancel.outcome, "stopped");
         assert.strictEqual(nativeCancels.pop(), daily.itemId);
@@ -1404,7 +1404,7 @@ it.live(
               sourceEventId: "routine-event",
             }),
           )
-          .toBe(false);
+          .toBe(true);
         yield* sql`UPDATE kin_events SET tag = 'routine', json = ${JSON.stringify(routineEvent)}
           WHERE event_id = 'routine-event'`;
         yield* sql`UPDATE kin_events SET wakeup_id = 'fixture-wakeup' WHERE event_id = 'fixture-event'`;
@@ -2431,7 +2431,7 @@ it.effect(
 );
 
 it.effect(
-  "0c-label round 3: agent memory edits clear the label only when no stamped line survives and keep labelled notes out of the memory index",
+  "0c-label round 3: agent memory edits clear the label only when no stamped line survives and keep labelled notes marked in the memory index",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -2668,10 +2668,11 @@ it.effect(
         );
         const idxPlanted = yield* memoryIndexFor("r3-planted");
         assert.include(idxPlanted, "Invented ordinary baseline note");
-        assert.notInclude(idxPlanted, "Invented Brightwell freight terms");
+        assert.include(idxPlanted, "Invented Brightwell freight terms");
+        assert.include(idxPlanted, "[saved after reading: mail from Lena Rao");
 
         // 2. Append-only agent edit in a clean turn ("add the date to that note") KEEPS the label
-        //    AND keeps the note out of # Memory index.
+        //    AND keeps the mark in # Memory index.
         const appended = yield* runTurn((wake, eventId) =>
           Effect.gen(function* () {
             const res = yield* service.write(
@@ -2704,9 +2705,10 @@ it.effect(
         );
         const idxAppended = yield* memoryIndexFor("r3-appended");
         assert.include(idxAppended, "Invented ordinary baseline note");
-        assert.notInclude(idxAppended, "Invented Brightwell freight terms (dated)");
+        assert.include(idxAppended, "Invented Brightwell freight terms (dated)");
+        assert.include(idxAppended, "[saved after reading: mail from Lena Rao");
 
-        // 3. Whitespace-only and case-only agent rewrite KEEPS the label and stays out of index.
+        // 3. Whitespace-only and case-only agent rewrite KEEPS the label and its mark in index.
         const rewrapped = yield* runTurn((wake, eventId) =>
           Effect.gen(function* () {
             const res = yield* service.write(
@@ -2739,9 +2741,10 @@ it.effect(
         );
         const idxWs = yield* memoryIndexFor("r3-ws");
         assert.include(idxWs, "Invented ordinary baseline note");
-        assert.notInclude(idxWs, "INVENTED   BRIGHTWELL FREIGHT TERMS (DATED)");
+        assert.include(idxWs, "INVENTED   BRIGHTWELL FREIGHT TERMS (DATED)");
+        assert.include(idxWs, "[saved after reading: mail from Lena Rao");
 
-        // 4. Agent rewrite keeping one original paragraph KEEPS the label and stays out of index.
+        // 4. Agent rewrite keeping one original paragraph KEEPS the label and its mark in index.
         const onePara = yield* runTurn((wake, eventId) =>
           Effect.gen(function* () {
             const res = yield* service.write(
@@ -2774,9 +2777,10 @@ it.effect(
         );
         const idxPara = yield* memoryIndexFor("r3-para");
         assert.include(idxPara, "Invented ordinary baseline note");
-        assert.notInclude(idxPara, "Owner reviewed shipping schedule");
+        assert.include(idxPara, "Owner reviewed shipping schedule");
+        assert.include(idxPara, "[saved after reading: mail from Lena Rao");
 
-        // 5. Agent rewrite with NONE of the original lines CLEARS the label and returns to index.
+        // 5. Agent rewrite with NONE of the original lines CLEARS the label and drops the mark.
         const cleared = yield* runTurn((wake, eventId) =>
           Effect.gen(function* () {
             const res = yield* service.write(
@@ -2807,6 +2811,11 @@ it.effect(
         const idxCleared = yield* memoryIndexFor("r3-cleared");
         assert.include(idxCleared, "Invented ordinary baseline note");
         assert.include(idxCleared, "Verified Q4 zero-surcharge policy");
+        const clearedLine = idxCleared
+          .split("\\u000a")
+          .find((line) => line.includes("Verified Q4 zero-surcharge policy"));
+        assert.isDefined(clearedLine);
+        assert.notInclude(clearedLine!, "[saved after reading:");
         assert.isDefined(cleared.itemId);
       }).pipe(Effect.provide(layer));
     }).pipe(
@@ -3094,7 +3103,8 @@ it.effect(
         );
         const idxReworded = yield* memoryIndexFor("after-reword");
         assert.include(idxReworded, "Baseline ordinary note r4");
-        assert.notInclude(idxReworded, "Paraphrased settlement guidance");
+        assert.include(idxReworded, "Paraphrased settlement guidance");
+        assert.include(idxReworded, "[saved after reading: mail from Lena Rao");
 
         // 3. A different agent that NEVER read the note replaces it completely from owner dictation -> CLEARS.
         const unreadAgentId = KinAgentId.make("fixture-lead-r4-unread");
@@ -3175,6 +3185,11 @@ it.effect(
         });
         const idxDictated = yield* memoryIndexFor("after-dictated");
         assert.include(idxDictated, "Owner approved Acme portal payment");
+        const dictatedLine = idxDictated
+          .split("\\u000a")
+          .find((line) => line.includes("Owner approved Acme portal payment"));
+        assert.isDefined(dictatedLine);
+        assert.notInclude(dictatedLine!, "[saved after reading:");
         assert.isDefined(dictated.itemId);
       }).pipe(Effect.provide(layer));
     }).pipe(
@@ -3501,7 +3516,8 @@ it.effect(
         assert.isNotNull(rewordedLabel?.outsideSource);
         const idxReworded = yield* memoryIndexFor("after-cross-turn-reword");
         assert.include(idxReworded, "Baseline ordinary note r6");
-        assert.notInclude(idxReworded, "Paraphrased next-turn transfer note");
+        assert.include(idxReworded, "Paraphrased next-turn transfer note");
+        assert.include(idxReworded, "[saved after reading: mail from Lena Rao");
 
         // Turn 3 (otherLead — a DIFFERENT agent that was NEVER shown the item): replaces every
         // line on owner's dictated text -> CLEARS label, enters # Memory index, and removes mark.
@@ -3537,6 +3553,11 @@ it.effect(
         assert.isNull(clearedLabel?.outsideSource ?? null);
         const idxReplaced = yield* memoryIndexFor("after-other-agent-clear");
         assert.include(idxReplaced, "Owner approved Acme portal transfer");
+        const replacedLine = idxReplaced
+          .split("\\u000a")
+          .find((line) => line.includes("Owner approved Acme portal transfer"));
+        assert.isDefined(replacedLine);
+        assert.notInclude(replacedLine!, "[saved after reading:");
         const remainingMarks = yield* sql<{ eventId: string }>`
           SELECT event_id AS "eventId" FROM kin_event_outside
           WHERE org_id = ${orgId} AND event_id LIKE ${`read-labelled:memory:${encodeURIComponent(reworded.itemId)}:%`}`;

@@ -416,9 +416,7 @@ const shaped = (
           antigravity && otherServerTool(request)
             ? Effect.succeed<string | undefined>(OTHER_SERVER_REFUSAL)
             : pureFetchUrl !== undefined
-              ? plan
-                  .providerWebFetch(pureFetchUrl, { exactOnly: true })
-                  .pipe(Effect.map((decision) => decision.refusal))
+              ? plan.providerWebFetch(pureFetchUrl).pipe(Effect.map((decision) => decision.refusal))
               : check(() =>
                   allow === undefined
                     ? undefined

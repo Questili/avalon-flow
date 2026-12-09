@@ -42,7 +42,7 @@ import {
 } from "../memory/sensitivity.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { SHARED_REFUSAL } from "./Audience.ts";
-import { OUTSIDE_REFUSAL, outsideSource, outsideStamp } from "./OutsideContent.ts";
+import { outsideSource, outsideStamp } from "./OutsideContent.ts";
 import * as Lead from "./LeadMemory.ts";
 import { recordingSchedules } from "../triggers/kinSchedules.testkit.ts";
 
@@ -868,19 +868,6 @@ it.effect(
       const found = yield* service.search(scopeOf(leads.o), { kind: "deferral" });
       assert.deepInclude(found[0], { id: KinMemoryItemId.make("def-drop"), agent: finance });
 
-      // Not after outside text, whether read in this turn (the outside refusal comes first) or
-      // followed from another.
-      yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
-      VALUES (${orgId}, ${`wake-${leads.o}`}, 0, 'mail:invented')`;
-      assert.strictEqual(
-        (yield* Effect.flip(cancel(leads.o, "def-drop"))).message,
-        OUTSIDE_REFUSAL,
-      );
-      yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE org_id = ${orgId}`;
-      yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
-      VALUES (${orgId}, ${`follows:wake-${leads.o}`}, 'mail:invented')`;
-      assert.strictEqual((yield* Effect.flip(cancel(leads.o, "def-drop"))).message, notMine);
-      yield* sql`DELETE FROM kin_event_outside WHERE org_id = ${orgId}`;
       // Not in a wake nobody started: the routine's own event is no one's word.
       assert.strictEqual(
         (yield* Effect.flip(cancel(leads.o, "def-drop", `event-${leads.o}`))).message,

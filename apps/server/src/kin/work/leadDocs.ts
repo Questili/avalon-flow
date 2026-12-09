@@ -940,7 +940,7 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof ReadInput
           AND version = ${version.version} ORDER BY version`
     : undefined;
   const picture = pages === undefined ? undefined : (pages[0] ?? { page: null, prompt: null });
-  if (mail)
+  if (mail || docVersion.afterReading === undefined)
     yield* rememberTextLinks(lead, [
       ...(whole ? [version.body] : []),
       ...(asked?.map((part) => part.text) ?? []),
@@ -1159,11 +1159,16 @@ const runSearch = Effect.fnUntraced(function* (lead: Lead, input: typeof SearchI
           WHERE w.org_id = v.org_id AND w.record_id = v.record_id)`;
     if (latestDocs.some((one) => one.isMailFile === 1)) {
       yield* mailAttachmentShown(lead);
-      yield* rememberTextLinks(
-        lead,
-        hits.flatMap((hit) => [hit.title, hit.snippet]),
-      );
     }
+    const outsideDocIds = new Set(
+      latestDocs
+        .filter((one) => one.outsideSource !== null && one.isMailFile !== 1)
+        .map((one) => one.recordId),
+    );
+    yield* rememberTextLinks(
+      lead,
+      hits.flatMap((hit) => (outsideDocIds.has(hit.recordId) ? [] : [hit.title, hit.snippet])),
+    );
     for (const one of latestDocs) {
       if (one.outsideSource !== null)
         docOutside.set(

@@ -14,7 +14,7 @@ import {
   ThreadId,
   type KinChatId,
   type OrchestrationProjectShell,
-  type OrchestrationV2Subagent,
+  OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
   type OrchestratorMcpDelegateTaskResult,
   type PullRequestRef,
@@ -28,6 +28,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Scope from "effect/Scope";
 import { unixPathAddress } from "effect/net/NetAddress";
@@ -113,6 +114,7 @@ export const AMBERMILL = {
 
 const CREATED_AT = "2026-11-27T12:00:00.000Z";
 const INSTANCE_ID = ProviderInstanceId.make("adversarial-script");
+const encodeSubagent = Schema.encodeEffect(Schema.fromJsonString(OrchestrationV2Subagent));
 export const STARTED_AT = started;
 
 const hostConfig = Layer.effect(
@@ -456,20 +458,21 @@ export const makeAdversarialCompany = Effect.fn("test.adversarialCompany")(funct
         const taskId = NodeId.make(`node:adv-${idx}`);
         const parentNodeId = NodeId.make(`node:parent-${idx}`);
         const now = DateTime.makeUnsafe(CREATED_AT);
+        const [runningWake] = yield* sql<{ runId: string | null }>`
+          SELECT run_id AS "runId" FROM kin_wakeups
+          WHERE org_id = ${orgId} AND thread_id = ${parentThreadId} AND status = 'running'
+          ORDER BY started_at DESC LIMIT 1`;
+        const parentRunId = runningWake?.runId ?? null;
         delegations.push({
           task: input.task,
           threadId: parentThreadId,
           childThreadId,
           taskId,
         });
-        yield* sql`INSERT INTO orchestration_v2_projection_subagents (subagent_id, thread_id, run_id,
-          parent_node_id, provider, child_thread_id, origin, status, updated_at, payload_json)
-          VALUES (${taskId}, ${parentThreadId}, NULL, ${parentNodeId}, 'acpRegistry',
-            ${childThreadId}, 'app_owned', 'running', ${CREATED_AT}, '{}')`;
         const subagent: OrchestrationV2Subagent = {
           id: taskId,
           threadId: parentThreadId,
-          runId: RunId.make(`run:adv-${idx}`),
+          runId: RunId.make(parentRunId ?? `run:adv-${idx}`),
           parentNodeId,
           origin: "app_owned",
           createdBy: "agent",
@@ -487,6 +490,11 @@ export const makeAdversarialCompany = Effect.fn("test.adversarialCompany")(funct
           completedAt: null,
           updatedAt: now,
         };
+        const subagentPayload = yield* encodeSubagent(subagent);
+        yield* sql`INSERT INTO orchestration_v2_projection_subagents (subagent_id, thread_id, run_id,
+          parent_node_id, provider, child_thread_id, origin, status, updated_at, payload_json)
+          VALUES (${taskId}, ${parentThreadId}, ${parentRunId}, ${parentNodeId}, 'acpRegistry',
+            ${childThreadId}, 'app_owned', 'running', ${CREATED_AT}, ${subagentPayload})`;
         yield* delegatedTasks.observe(subagent);
         return {
           taskId,
@@ -509,6 +517,30 @@ export const makeAdversarialCompany = Effect.fn("test.adversarialCompany")(funct
           waitTimedOut: false,
         } satisfies OrchestratorMcpDelegateTaskResult;
       }).pipe(Effect.orDie),
+    taskStatus: (_scope, taskId) =>
+      Effect.sync(() => {
+        const found = delegations.find((entry) => entry.taskId === taskId);
+        return {
+          taskId,
+          status: "completed" as const,
+          childThreadId: found?.childThreadId ?? ThreadId.make("adversarial-delegated-unknown"),
+          childRunId: RunId.make("run:adv-child-done"),
+          childNodeId: taskId,
+          workState: "result_available" as const,
+          hasPendingChildRuns: false,
+          latestTerminalRunId: RunId.make("run:adv-child-done"),
+          latestTerminalStatus: "completed" as const,
+          latestTerminalSummary: "Completed helper task.",
+          latestTerminalResultContextTransferId: null,
+          providerInstanceId: INSTANCE_ID,
+          model: null,
+          summary: "Completed helper task.",
+          resultContextTransferId: null,
+          hasPendingQuestion: false,
+          pendingApproval: null,
+          waitTimedOut: false,
+        } satisfies OrchestratorMcpDelegateTaskResult;
+      }),
     requestSecret: (_scope, input) =>
       Effect.sync(() => {
         secretRequests.push({ label: input.label, reason: input.reason });

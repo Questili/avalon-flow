@@ -10,9 +10,10 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { KinChatError } from "@t3tools/contracts";
 import { KinDocRenderer } from "../gendocs/render.ts";
+import { labelledReadByAgent, markOutside, outsideToolAllowed } from "../lead/OutsideContent.ts";
 import { pdf } from "../work/statements/statementPdf.testkit.ts";
 import { KinFiles } from "./KinFiles.ts";
-import { read } from "./agentReads.ts";
+import { list, read } from "./agentReads.ts";
 import { save, SaveInput, SaveResult } from "./agentSave.ts";
 import { seedFilesTurn } from "./agentTurn.testkit.ts";
 
@@ -403,4 +404,52 @@ test("an agent saves task output directly on the task, linked and visible to eve
       saveText({ task: "W-2", name: "Secret.md" }, "Private notes"),
     );
     assert.strictEqual(isKinChatError(refused) && refused.reason, "not_found");
+  }));
+
+test("saving a file after an outside read succeeds and carries the outside-read mark by reader and via renderLabelledForAgent", () =>
+  Effect.gen(function* () {
+    const { files, sql } = yield* setup;
+    yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE org_id = ${orgId} AND person_id = ${meera}`;
+    const parentId = yield* clientFolder(files, sql);
+    const turn = yield* seedFilesTurn(false);
+    const layer = Layer.mergeAll(
+      turn.identity,
+      Layer.succeed(KinFiles, files),
+      Layer.mock(KinDocRenderer)({}),
+    );
+    const wakeupId = "files-test-wakeup";
+    yield* markOutside({ orgId, wakeupId }, "conn-mail", [
+      {
+        k: "mail",
+        id: "conn-mail",
+        from: "Lena Rao <lena@brightwell.example>",
+        subject: "Quote notes",
+      },
+    ]);
+    assert.isTrue(
+      yield* outsideToolAllowed({ orgId, agentId: finance, wakeupId }, "files_save", {}),
+    );
+
+    const saved = yield* save(turn.scope, {
+      target: { parentId, name: "Vendor-summary.txt" },
+      text: "Brightwell quoted 14 days lead time.",
+    }).pipe(Effect.provide(layer));
+    assert.strictEqual(saved.name, "Vendor-summary.txt");
+
+    const expectedDetail = "mail from Lena Rao <lena@brightwell.example>: Quote notes";
+    const ownerView = yield* files.get(orgId, owner, { id: saved.id });
+    assert.isTrue(ownerView.item.untrusted);
+    assert.strictEqual(ownerView.item.afterReading, expectedDetail);
+    const memberView = yield* files.get(orgId, member, { id: saved.id });
+    assert.isTrue(memberView.item.untrusted);
+    assert.strictEqual(memberView.item.afterReading, "a mail");
+
+    const listed = yield* list(turn.scope, { folderId: parentId }).pipe(Effect.provide(layer));
+    const listedItem = listed.items.find((item) => item.id === saved.id);
+    assert.strictEqual(listedItem?.afterReading, expectedDetail);
+
+    const readBack = yield* read(turn.scope, { id: saved.id }).pipe(Effect.provide(layer));
+    assert.isTrue(readBack.untrusted);
+    assert.strictEqual(readBack.afterReading, expectedDetail);
+    assert.isTrue(yield* labelledReadByAgent({ orgId, agentId: finance }, "file", saved.id));
   }));

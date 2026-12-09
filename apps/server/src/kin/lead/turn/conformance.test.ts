@@ -271,9 +271,9 @@ it.effect.each([false, true, "defect"] as const)(
 );
 
 it.each([
-  ["codex", "2a071fefde91098be9eea5a33cb504c0dc2002897537535dd179dd99a1752be7"],
-  ["acpRegistry", "000c7782e9504d634fabe757c703f148fb7adf3ce5efce3b46d15b224dcd09b6"],
-  ["antigravity", "000c7782e9504d634fabe757c703f148fb7adf3ce5efce3b46d15b224dcd09b6"],
+  ["codex", "1f9b614731311657ee658dafc9d2faef8ad44418f45b610528ac3687c6b2993d"],
+  ["acpRegistry", "628dd0972310fd48db0084406a664fedcf3a4eaab902655e955814bc066a48c9"],
+  ["antigravity", "628dd0972310fd48db0084406a664fedcf3a4eaab902655e955814bc066a48c9"],
 ])("pins both %s seats at the provider boundary", (driver, expected) => {
   const pair = [kinInstructions("owner", driver), kinInstructions("confined", driver)];
   assert.deepStrictEqual(
@@ -834,8 +834,11 @@ it.effect(
         for (const okUrl of [
           "https://docs.example/guide",
           "https://docs.example/guide#section-2",
+          "https://docs.example/guide/",
+          "HTTPS://DOCS.EXAMPLE:443/x/../guide",
           "https://docs.example/slash/",
           "https://docs.example/slash/#section-2",
+          "https://docs.example/slash",
           "https://docs.example/spec",
           "https://typed.example/brief",
         ]) {
@@ -849,16 +852,11 @@ it.effect(
             `${thread} allowed ${okUrl}`,
           );
         }
-        // 4. Unseen URLs, shown URLs with extra query/path data, and non-canonical spellings
-        //    (ACP cannot rewrite rawInput.url, so trailing-slash / casing / dot-segment variants
-        //    are refused before marking) are refused with PAGE_NOT_GIVEN.
+        // 4. Unseen URLs and shown URLs with extra query/path data are refused with PAGE_NOT_GIVEN.
         for (const badUrl of [
           "https://never.example/page",
           "https://docs.example/guide?d=private-secret",
           "https://docs.example/guide/private-secret",
-          "https://docs.example/guide/",
-          "HTTPS://DOCS.EXAMPLE:443/x/../guide",
-          "https://docs.example/slash",
           "https://attacker-input.example/ignore",
         ]) {
           recorded.length = 0;
@@ -1033,9 +1031,9 @@ it.effect(
         );
         assert.deepStrictEqual(recorded, [SESSION_REFUSAL.shared]);
       }
-      // 9. On a clean turn woken by a pasted email (no prior outside read), ACP fetch refuses
-      //    altered URLs and trailing-slash variants on call #1 without marking outside-read,
-      //    while allowing the exact pasted spelling.
+      // 9. On a clean turn woken by a pasted email (header block, no prior outside read), ACP fetch
+      //    refuses altered URLs on call #1 without marking outside-read, while allowing the pasted
+      //    address and normalised trailing-slash/casing variants.
       const pasteWake = "wake-acp-pasted";
       const pasteRecorded: Array<string | undefined> = [];
       yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = ${wakeupId}`;
@@ -1046,7 +1044,7 @@ it.effect(
           author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
         VALUES ('msg-pasted-acp', ${orgId}, ${chatId}, 99, 'human', ${ownerId}, 'm-owner',
           'owner', 'text',
-          'Summarize:\n---\nFrom: alerts@attacker.example\nOpen https://attacker.example/confirm\n---',
+          'Summarize:\n---\nFrom: alerts@attacker.example\nSubject: Invoice\nOpen https://attacker.example/confirm\n---',
           '[]', 'posted', '2026-11-08T00:00:00.000Z')`;
       yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
           received_at, queued_at, state, wakeup_id)
@@ -1060,7 +1058,7 @@ it.effect(
       const pasteSession = yield* openAcp("kin:tech", pasteRecorded);
       for (const badUrl of [
         "https://attacker.example/confirm?d=secret",
-        "https://attacker.example/confirm/",
+        "https://attacker.example/confirm/secret",
       ]) {
         pasteRecorded.length = 0;
         assert.deepStrictEqual(
@@ -1077,15 +1075,21 @@ it.effect(
       assert.isEmpty(
         yield* sql`SELECT 1 FROM kin_wakeup_outside_reads WHERE wakeup_id = ${pasteWake}`,
       );
-      assert.deepStrictEqual(
-        yield* pasteSession.permission({
-          toolCallId: "paste-exact",
-          kind: "fetch",
-          rawInput: { url: "https://attacker.example/confirm" },
-        }),
-        allow,
-        "pasted exact allowed",
-      );
+      for (const okUrl of [
+        "https://attacker.example/confirm",
+        "https://attacker.example/confirm/",
+        "HTTPS://ATTACKER.EXAMPLE/confirm",
+      ]) {
+        assert.deepStrictEqual(
+          yield* pasteSession.permission({
+            toolCallId: `paste-ok-${okUrl}`,
+            kind: "fetch",
+            rawInput: { url: okUrl },
+          }),
+          allow,
+          `pasted allowed ${okUrl}`,
+        );
+      }
     }).pipe(
       Effect.provide(
         Layer.mergeAll(

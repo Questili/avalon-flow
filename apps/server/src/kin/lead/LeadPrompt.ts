@@ -897,7 +897,7 @@ export class KinLeadPrompt extends Context.Service<
                 continue;
               }
               events.push(
-                native.confirmed && afterOutside !== false
+                (native.confirmed || inChat) && afterOutside !== false
                   ? `${eventQuote}\n\n${afterOutside === null ? ITEM_SOURCE_UNREADABLE : SCHEDULED_AFTER_OUTSIDE}\n\n${quote(
                       QUOTE_LABELS.scheduledUntrusted,
                       { instruction: native.task.prompt, every: native.every },
@@ -2122,12 +2122,20 @@ export class KinLeadPrompt extends Context.Service<
                   Effect.logWarning("Kin reaction feedback unavailable", cause).pipe(Effect.as([])),
                 ),
               );
-        const outsideMemoryIds = Effect.fn("KinLeadPrompt.outsideMemoryIds")(function* () {
-          const rows = yield* sql<{ itemId: string }>`
-            SELECT item_id AS "itemId" FROM kin_memory_labels
+        const outsideMemoryStamps = Effect.fn("KinLeadPrompt.outsideMemoryStamps")(function* () {
+          const rows = yield* sql<{ itemId: string; outsideSource: string }>`
+            SELECT item_id AS "itemId", outside_source AS "outsideSource"
+            FROM kin_memory_labels
             WHERE org_id = ${orgId} AND outside_source IS NOT NULL`;
-          return new Set(rows.map((row) => row.itemId));
+          return new Map(rows.map((row) => [row.itemId, row.outsideSource] as const));
         });
+        const memoryReader =
+          (yield* privateTo({ orgId, wakeupId: input.wakeupId }).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.orElseSucceed(() => null),
+          )) ?? undefined;
+        const renderMemoryMark = (stamp: string, detailed: boolean) =>
+          renderSource(stamp, detailed, memoryReader);
         const omitIndexPaths = (index: string, hidden: ReadonlySet<string>): string => {
           if (hidden.size === 0) return index;
           const kept = index
@@ -2153,6 +2161,30 @@ export class KinLeadPrompt extends Context.Service<
           }
           return pruned.join("\n");
         };
+        const markOutsideIndex = (
+          index: string,
+          items: ReadonlyArray<{ readonly id: string; readonly path: string }>,
+          outside: ReadonlyMap<string, string>,
+        ): string => {
+          if (outside.size === 0 || index === "") return index;
+          const labelled = items.flatMap((item) => {
+            const stamp = outside.get(item.id);
+            if (stamp === undefined) return [];
+            return [{ id: item.id, path: item.path.replace(/[\r\n\u2028\u2029]/g, " "), stamp }];
+          });
+          if (labelled.length === 0) return index;
+          return index
+            .split("\n")
+            .map((line) => {
+              const match = labelled.find(
+                ({ path }) => line.endsWith(`(${path})`) || line.includes(`(${path}) `),
+              );
+              if (match === undefined) return line;
+              const label = renderMemoryMark(match.stamp, true);
+              return `${line} [saved after reading: ${label.replace(/[\r\n\u2028\u2029]/g, " ")}]`;
+            })
+            .join("\n");
+        };
         const snapshot = ownerOnly
           ? yield* Effect.gen(function* () {
               const read = yield* memory.readPromptSnapshot(
@@ -2162,16 +2194,10 @@ export class KinLeadPrompt extends Context.Service<
                 input.rulesHead,
               );
               const hidden = new Set(yield* sharedOrigins(orgId, agentId));
-              const outside = yield* outsideMemoryIds();
-              if (outside.size > 0) {
-                for (const item of read.items) if (outside.has(item.id)) hidden.add(item.path);
-              }
-              return hidden.size === 0
-                ? read
-                : {
-                    ...read,
-                    index: omitIndexPaths(read.index, hidden),
-                  };
+              const outside = yield* outsideMemoryStamps();
+              const filtered = hidden.size === 0 ? read.index : omitIndexPaths(read.index, hidden);
+              const index = markOutsideIndex(filtered, read.items, outside);
+              return index === read.index ? read : { ...read, index };
             }).pipe(
               Effect.mapError(
                 (cause) =>
@@ -2193,22 +2219,26 @@ export class KinLeadPrompt extends Context.Service<
                 { lead: agentId, wakeup: input.wakeupId },
                 input.rulesHead,
               );
-              const outside = yield* outsideMemoryIds();
-              const items = (yield* reaching(
+              const outside = yield* outsideMemoryStamps();
+              const items = yield* reaching(
                 orgId,
                 audience,
                 read.items.flatMap((head) => {
                   const body = read.bodies.get(head.path);
                   return body === undefined ? [] : [{ head, body }];
                 }),
-              ).pipe(Effect.provideService(SqlClient.SqlClient, sql))).filter(
-                (item) => !outside.has(item.head.id),
-              );
+              ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
               if (items.length === 0) return "";
               return buildTeamIndex(
                 items.map((item) => {
                   const { body: _body, ...head } = shareable(item);
-                  return head;
+                  const stamp = outside.get(item.head.id);
+                  const afterReading =
+                    stamp === undefined ? undefined : renderMemoryMark(stamp, false);
+                  return {
+                    ...head,
+                    ...(afterReading === undefined ? {} : { afterReading }),
+                  };
                 }),
               );
             }).pipe(

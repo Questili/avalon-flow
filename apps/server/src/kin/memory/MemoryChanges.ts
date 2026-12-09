@@ -173,6 +173,8 @@ export class KinMemoryChanges extends Context.Service<
       people: ReadonlyArray<PersonIdentity>,
       input: KinMemorySetTeamMemoryInput,
     ) => Effect.Effect<KinMemorySetTeamMemoryResult, KinChatError>;
+    /** Server-only snapshot of current items for stored-address lookups (`OutsideContent`). */
+    readonly currentItems?: (orgId: KinOrgId) => Effect.Effect<ReadonlyArray<MemoryItem>>;
     readonly attachWriter: (port: KinMemoryPort) => Effect.Effect<void, never, Scope.Scope>;
   }
 >()("t3/kin/memory/MemoryChanges/KinMemoryChanges") {}
@@ -773,6 +775,12 @@ const make = Effect.gen(function* () {
       yield* setTeamMemory(input.orgId, input.on, person.personId).pipe(provideSql);
       return { teamMemory: input.on };
     }, failed),
+    currentItems: Effect.fn("KinMemoryChanges.currentItems")(function* (orgId) {
+      if (port === undefined) return [];
+      const snap = port.snapshot === undefined ? undefined : yield* port.snapshot(orgId);
+      if (snap !== undefined) return snap;
+      return yield* port.items(orgId).pipe(Effect.orElseSucceed(() => []));
+    }),
     attachWriter: Effect.fn("KinMemoryChanges.attachWriter")(function* (next) {
       yield* Effect.acquireRelease(
         Effect.sync(() => {

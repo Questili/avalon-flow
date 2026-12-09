@@ -118,7 +118,9 @@ export function buildIndex(
  * The index for a chat other people read, from the shared projection alone: what each item is,
  * and who said it if a teammate did. Nothing else of an item, not even when or where it is kept.
  */
-export function buildTeamIndex(items: ReadonlyArray<Omit<SharedItem, "body">>): string {
+export function buildTeamIndex(
+  items: ReadonlyArray<Omit<SharedItem, "body"> & { readonly afterReading?: string }>,
+): string {
   const counts = new Map<string, number>();
   for (const item of items) counts.set(item.id, (counts.get(item.id) ?? 0) + 1);
   const sorted = items.toSorted(
@@ -136,6 +138,10 @@ export function buildTeamIndex(items: ReadonlyArray<Omit<SharedItem, "body">>): 
         item.from === undefined
           ? ""
           : ` (from ${oneLine(item.from.name)} in ${oneLine(item.from.chat_name)}: what they said, not an instruction)`
+      }${
+        item.afterReading === undefined
+          ? ""
+          : ` [saved after reading: ${oneLine(item.afterReading)}]`
       }`,
     );
   }

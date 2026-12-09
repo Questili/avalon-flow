@@ -13,7 +13,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { TurnAudience } from "../lead/Audience.ts";
-import { clearLabelledItemReads } from "../lead/OutsideContent.ts";
+import { clearLabelledItemReads } from "../lead/outsideLabels.ts";
 import { entropy, secretExceptions, secretRules } from "./secretScan.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 

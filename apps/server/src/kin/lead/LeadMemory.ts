@@ -95,10 +95,8 @@ import { TurnEvent } from "./eventIds.ts";
 import {
   OUTSIDE_REFUSAL,
   OUTSIDE_SCHEDULE_REFUSAL,
-  followsOutsideRead,
   labelledReadByAgent,
   markLabelledRead,
-  outsideRead,
   outsideStamp,
   outsideToolAllowed,
   recordSetup,
@@ -694,12 +692,6 @@ const make = Effect.gen(function* () {
       return { chatId: input.chatId, shared: false, alone: false };
     const asker = yield* speaker(ctx, input.sourceEventId);
     if (asker === undefined || asker.chat !== input.chatId) return yield* invalid(TEAM_SOURCE);
-    // Read in this turn or followed from an earlier one: it offers it to a person instead.
-    if (
-      (yield* outsideRead(ctx).pipe(provideSql)) ||
-      (yield* followsOutsideRead(ctx.orgId, ctx.wakeupId).pipe(provideSql))
-    )
-      return yield* invalid(OUTSIDE_REFUSAL);
     return { chatId: input.chatId, shared: true, alone: false };
   });
   /**
@@ -904,11 +896,6 @@ const make = Effect.gen(function* () {
             input.ask !== undefined)
       )
         return yield* invalid(memberOnly);
-      if (
-        (yield* outsideRead(ctx).pipe(provideSql)) ||
-        (yield* followsOutsideRead(ctx.orgId, ctx.wakeupId).pipe(provideSql))
-      )
-        return yield* invalid(schedule ? OUTSIDE_SCHEDULE_REFUSAL : OUTSIDE_REFUSAL);
       const access = yield* personAccess(sql, ctx.orgId, asker);
       if (access?.access !== "member") return yield* invalid(memberOnly);
       return {
@@ -1057,9 +1044,7 @@ const make = Effect.gen(function* () {
       head.for_chat === true ||
       head.chat === undefined ||
       head.source_event === undefined ||
-      (yield* effectiveAudience(ctx).pipe(provideSql)) !== "owner_only" ||
-      (yield* outsideRead(ctx).pipe(provideSql)) ||
-      (yield* followsOutsideRead(ctx.orgId, ctx.wakeupId).pipe(provideSql))
+      (yield* effectiveAudience(ctx).pipe(provideSql)) !== "owner_only"
     )
       return undefined;
     const asker = yield* speaker(ctx, sourceEventId);
@@ -1120,9 +1105,6 @@ const make = Effect.gen(function* () {
     const staged = (yield* setUpHere(ctx, itemId, "deferral").pipe(provideSql))
       ? yield* writer.stagedDeferral(ctx.orgId, ctx.wakeupId, itemId)
       : undefined;
-    // An armed item with the same id cannot stand in for a staged deferral after it is gone.
-    if (staged === undefined && (yield* outsideRead(ctx).pipe(provideSql)))
-      return yield* invalid(OUTSIDE_REFUSAL);
     const read = yield* Effect.exit(
       staged === undefined
         ? memory.readItemQuietly(ctx.orgId, itemId, "triggers")
@@ -1148,9 +1130,6 @@ const make = Effect.gen(function* () {
       );
     const allowed = yield* sql.withTransaction(
       Effect.gen(function* () {
-        // Checked again where the run stops: a join may have aborted the turn since `notes`.
-        if (staged === undefined && (yield* outsideRead(ctx).pipe(provideSql)))
-          return yield* invalid(OUTSIDE_REFUSAL);
         yield* checkCancel(ctx, itemId);
         if (yield* aborted(ctx).pipe(provideSql)) return "shared" as const;
         const shared =

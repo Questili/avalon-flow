@@ -533,7 +533,10 @@ it.effect.each([
       );
       assert.include(yield* call(caller, "preview_snapshot", {}), "ran");
       assert.include(yield* call(caller, "t3_thread_read", { threadId: caller }), "ran");
-      const after = yield* call(caller, "t3_thread_send", { threadId: caller, message: MESSAGE });
+      const after = yield* call(caller, "t3_thread_send_attachments", {
+        threadId: caller,
+        attachments: [],
+      });
       assert.include(after, "refused");
       assert.include(after, OUTSIDE_REFUSAL);
       const recorded = yield* hits();
@@ -689,12 +692,15 @@ it.effect.each(routes.flatMap((route) => shapes.map((shape) => ({ ...route, ...s
         assert.lengthOf(yield* hits("tool.other_machine"), 1);
         return;
       }
-      // It may read the page; the turn then holds outside text, so acting tools are refused while
-      // pure reads of its own thread/children stay open.
+      // It may read the page; the turn then holds outside text, so non-helper acting tools are
+      // refused while pure reads of its own thread/children stay open.
       assert.include(said, "ran");
       const ownRead = yield* call(caller, "t3_thread_read", { threadId: caller });
       assert.include(ownRead, "ran");
-      const after = yield* call(caller, "t3_thread_send", { threadId: caller, message: MESSAGE });
+      const after = yield* call(caller, "t3_thread_send_attachments", {
+        threadId: caller,
+        attachments: [],
+      });
       assert.include(after, "refused");
       assert.include(after, OUTSIDE_REFUSAL);
     }).pipe(Effect.provide(authorityLayer)),

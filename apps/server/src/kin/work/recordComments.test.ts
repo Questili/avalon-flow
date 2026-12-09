@@ -1156,32 +1156,12 @@ it.effect(
       };
       const expectedDetail = "mail from Lena Rao <lena@brightwell.example>: Color palette";
       yield* markOutside({ orgId, wakeupId: "wake" }, "conn-mail", [mail]);
-      // Production tool `leadProjectNote` is refused after an outside read by OUTSIDE_TOOLS.
-      const refused = yield* Effect.flip(
-        Comments.leadProjectNote(scope, {
-          key: site.key,
-          note: "Invented: blocked after outside read",
-        }),
-      );
-      assert.strictEqual(refused._tag, "KinChatError");
-      if (refused._tag === "KinChatError") {
-        assert.strictEqual(refused.reason, "not_allowed");
-      }
-      assert.isUndefined((yield* OwnerWork.get([rhea], { orgId, key: hero.key })).projectNote);
-      // Production helper `projectNoteBy` forwards `by.writer.wakeupId` and stamps `outside_source`.
-      const rheaViewer = yield* OwnerWork.viewerOf([rhea], orgId);
-      yield* Comments.projectNoteBy(
-        {
-          viewers: [rheaViewer],
-          writer: { actor: toChief, via: "lead", wakeupId: "wake" },
-        },
-        {
-          orgId,
-          key: site.key,
-          clientRequestId: "agent-after-mail",
-          body: "Invented: brand green is #228833",
-        },
-      );
+      // Production tool `leadProjectNote` succeeds after an outside read and stamps `outside_source`.
+      const written = yield* Comments.leadProjectNote(scope, {
+        key: site.key,
+        note: "Invented: brand green is #228833",
+      });
+      assert.strictEqual(written.note, "Invented: brand green is #228833");
       // Owner and co-owner see full detail; member sees kind only.
       assert.strictEqual(
         (yield* OwnerWork.get([rhea], { orgId, key: hero.key })).projectNote?.afterReading,
