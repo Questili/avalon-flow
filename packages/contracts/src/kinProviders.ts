@@ -99,6 +99,32 @@ export const KIN_PROVIDER_FACTS: ReadonlyArray<KinProviderFacts> = [
 export const kinProviderFacts = (driver: string | undefined) =>
   KIN_PROVIDER_FACTS.find((facts) => facts.driver === driver);
 
+const joinLabels = (labels: ReadonlyArray<string>) =>
+  labels.length < 2 ? labels.join("") : `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
+
+/**
+ * Plain-English summary of which providers agents may run on, derived from `KIN_PROVIDER_FACTS`:
+ * default production providers, switch-gated production providers, and dev-only providers.
+ */
+export const kinAgentProvidersSummary = (
+  providers: ReadonlyArray<KinProviderFacts> = KIN_PROVIDER_FACTS,
+): string => {
+  const defaults = providers
+    .filter((facts) => !facts.behindSwitch && !facts.devOnly)
+    .map((facts) => facts.label);
+  const switched = providers
+    .filter((facts) => facts.behindSwitch && !facts.devOnly)
+    .map((facts) => facts.label);
+  const devOnly = providers.filter((facts) => facts.devOnly).map((facts) => facts.label);
+
+  const parts: Array<string> = [];
+  if (defaults.length > 0) parts.push(`${joinLabels(defaults)} by default`);
+  if (switched.length > 0)
+    parts.push(`${joinLabels(switched)} with Agents on other providers enabled in Settings`);
+  if (devOnly.length > 0) parts.push(`${joinLabels(devOnly)} on a dev server`);
+  return parts.join("; ");
+};
+
 /** Whether an agent may run on this driver, by the host's switch and whether it's a dev server. */
 export const kinAgentDriverAllowed = (
   driver: string | undefined,

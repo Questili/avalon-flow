@@ -5,6 +5,7 @@ import {
   KinLeadCharter,
   KinLeadDomain,
   KinPersonId,
+  kinAgentProvidersSummary,
   ModelSelection,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
@@ -51,7 +52,7 @@ const modelFlag = Flag.String("model").pipe(
   // Older host notes say --strong.
   Flag.withAlias("strong"),
   Flag.withDescription(
-    "The agent's model as <provider instance id>:<model>, on a Claude instance, for example `claudeAgent:claude-sonnet-4-6`. Omit it to use the company default, else the org's first agent's model.",
+    `The agent's model as <provider instance id>:<model> (${kinAgentProvidersSummary()}). Omit it to use the company default, else the org's first agent's model.`,
   ),
   Flag.optional,
 );
