@@ -1,5 +1,6 @@
 import {
   decodeKinAskBlocks,
+  KIN_DOC_CARD,
   KinChoiceCardState,
   type KinAskId,
   type KinChatId,
@@ -18,6 +19,7 @@ import { iso } from "../dayText.ts";
 import { isOwnerLevelSql, ownerLevel } from "../people/KinAccess.ts";
 import { CardPlan, isCompanyAskPlan, isMailAskPlan, isMoneyAskPlan } from "../widgets/cardPlans.ts";
 import { unreadableBy, viewVisible } from "../work/teamView.ts";
+import { sensitiveDocs } from "./privateDocs.ts";
 import { chatShared } from "./sharing.ts";
 
 const decodeChoiceCard = Schema.decodeUnknownOption(KinChoiceCardState);
@@ -312,6 +314,78 @@ export const canChatAudienceReadWidget = Effect.fn("KinPrivateCards.canChatAudie
       if (!readable) return false;
     }
     return true;
+  },
+);
+
+const OWNER_ONLY_OPEN_CARD_TYPES = new Set([
+  "approval",
+  "owner_check",
+  "mail_rule",
+  "statement_review",
+  "statement_password",
+  "bill_batch",
+  "money_in_check",
+  "social_week",
+  "social_pack",
+  "memory_changes",
+  "country",
+  "host_trouble",
+]);
+
+const decodeOpenCardMeta = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      key: Schema.optionalKey(Schema.String),
+      recordId: Schema.optionalKey(Schema.String),
+    }),
+  ),
+);
+
+/**
+ * Decides per open card whether a chat's turn audience may read its title, reusing the same
+ * person-level visibility rules (`canChatAudienceReadWidget`, `sensitiveDocs`, `viewVisible`,
+ * `unreadableBy`, `chatShared`).
+ */
+export const canChatAudienceReadOpenCard = Effect.fn("KinPrivateCards.canChatAudienceReadOpenCard")(
+  function* (input: {
+    readonly orgId: KinOrgId;
+    readonly chatId: KinChatId;
+    readonly widgetId: KinWidgetId;
+    readonly type: string;
+    readonly title: string;
+    readonly stateJson: string;
+    readonly ask?: Pick<AskRowMeta, "recipient" | "personId" | "aboutJson"> | undefined;
+  }) {
+    const sql = yield* SqlClient.SqlClient;
+    if (input.type === "choice") {
+      const readable = yield* canChatAudienceReadWidget({
+        orgId: input.orgId,
+        chatId: input.chatId,
+        widgetId: input.widgetId,
+        ask: input.ask,
+      });
+      if (readable) return "readable" as const;
+      return input.ask?.recipient === "owner_level" ? ("owner_only" as const) : ("other" as const);
+    }
+    const shared = yield* chatShared(sql, { orgId: input.orgId, chatId: input.chatId });
+    if (!shared) return "readable" as const;
+    if (OWNER_ONLY_OPEN_CARD_TYPES.has(input.type)) {
+      return "owner_only" as const;
+    }
+    if (input.type === "secret_request") return "other" as const;
+    const meta = Option.getOrUndefined(decodeOpenCardMeta(input.stateJson));
+    if (input.type === KIN_DOC_CARD && meta?.key !== undefined) {
+      if ((yield* sensitiveDocs(input.orgId, [meta.key])).size > 0) return "other" as const;
+    }
+    const others = yield* nonOwnerMembers(input.orgId, input.chatId);
+    for (const personId of others) {
+      if (meta?.recordId !== undefined) {
+        if (!(yield* viewVisible(input.orgId, [personId], meta.recordId))) return "other" as const;
+      }
+      if ((yield* unreadableBy(input.orgId, personId, input.title)) !== undefined)
+        return "other" as const;
+    }
+    return "readable" as const;
   },
 );
 

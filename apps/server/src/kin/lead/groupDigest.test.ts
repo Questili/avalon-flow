@@ -190,3 +190,94 @@ it.effect(
       assert.include(digest!, "Approve quote for Juniper ($44,000)?");
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "buildAddedAgentGroupDigest shows titles of ordinary open task and deferral cards while still hiding priced or sensitive cards",
+  () =>
+    Effect.gen(function* () {
+      const { chat, repo } = yield* seed();
+      yield* chat.send(arjun, {
+        chatId: groupId,
+        body: "Preparing the dock schedule.",
+        clientMessageId: "digest-ordinary-msg",
+      });
+      const taskAnchor = yield* chat.send(arjun, {
+        chatId: groupId,
+        body: "Opened task card",
+        clientMessageId: "digest-ordinary-task-anchor",
+      });
+      yield* repo.insertWidget({
+        orgId,
+        chatId: groupId,
+        widgetId: KinWidgetId.make("digest-ordinary-task"),
+        messageId: taskAnchor.messageId,
+        widgetClass: "native",
+        type: "task",
+        state: { title: "Print labels for Dock 4" },
+        source: null,
+        feed: null,
+        awaiting: [],
+        pinnedAt: null,
+        closedAt: null,
+        updatedAt: at,
+        audience: "chat",
+      });
+      const defAnchor = yield* chat.send(zoya, {
+        chatId: groupId,
+        body: "Opened deferral card",
+        clientMessageId: "digest-ordinary-deferral-anchor",
+      });
+      yield* repo.insertWidget({
+        orgId,
+        chatId: groupId,
+        widgetId: KinWidgetId.make("digest-ordinary-deferral"),
+        messageId: defAnchor.messageId,
+        widgetClass: "native",
+        type: "deferral",
+        state: { title: "Check shipment arrival Friday" },
+        source: null,
+        feed: null,
+        awaiting: [],
+        pinnedAt: null,
+        closedAt: null,
+        updatedAt: at,
+        audience: "chat",
+      });
+      const pricedAnchor = yield* chat.send(rhea, {
+        chatId: groupId,
+        body: "Opened priced card",
+        clientMessageId: "digest-priced-task-anchor",
+      });
+      yield* repo.insertWidget({
+        orgId,
+        chatId: groupId,
+        widgetId: KinWidgetId.make("digest-priced-task"),
+        messageId: pricedAnchor.messageId,
+        widgetClass: "native",
+        type: "task",
+        state: { title: "Wire vendor deposit ($75,000)" },
+        source: null,
+        feed: null,
+        awaiting: [],
+        pinnedAt: null,
+        closedAt: null,
+        updatedAt: at,
+        audience: "chat",
+      });
+
+      yield* addMidGroupAgent(groupId);
+      const digest = yield* buildAddedAgentGroupDigest({
+        orgId,
+        chatId: groupId,
+        agentId: opsAgentId,
+        ownerOnly: false,
+      });
+
+      assert.isDefined(digest);
+      assert.include(digest!, "Print labels for Dock 4");
+      assert.include(digest!, "Check shipment arrival Friday");
+      assert.include(digest!, "an item is waiting on someone else");
+      assert.notInclude(digest!, "$75,000");
+      assert.notInclude(digest!, "Wire vendor deposit");
+    }).pipe(Effect.provide(layer)),
+);

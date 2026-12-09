@@ -9,7 +9,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { canChatAudienceReadWidget } from "../chat/privateCards.ts";
+import { canChatAudienceReadOpenCard } from "../chat/privateCards.ts";
 import { historyFloor, visibleToPeople } from "../chat/sharing.ts";
 
 /** Hard UTF-8 byte ceiling for an added agent's group catch-up digest (under 2 KB). */
@@ -102,6 +102,7 @@ export const buildAddedAgentGroupDigest = Effect.fn("KinGroupDigest.build")(func
     widgetId: KinWidgetId;
     type: string;
     title: string;
+    stateJson: string;
     recipient: "person" | "owner_level" | null;
     personId: KinPersonId | null;
     aboutJson: string | null;
@@ -111,6 +112,7 @@ export const buildAddedAgentGroupDigest = Effect.fn("KinGroupDigest.build")(func
         NULLIF(json_extract(w.state_json, '$.title'), ''),
         NULLIF(json_extract(w.state_json, '$.question'), '')
       ) AS title,
+      w.state_json AS "stateJson",
       a.recipient, a.person_id AS "personId", a.about_json AS "aboutJson"
     FROM kin_widgets w
     JOIN kin_messages m ON m.org_id = w.org_id AND m.message_id = w.message_id
@@ -135,32 +137,25 @@ export const buildAddedAgentGroupDigest = Effect.fn("KinGroupDigest.build")(func
       addOpenItem(clip(card.title, 80));
       continue;
     }
-    if (card.type === "choice") {
-      const readable = yield* canChatAudienceReadWidget({
-        orgId: input.orgId,
-        chatId: input.chatId,
-        widgetId: card.widgetId,
-        ask:
-          card.recipient !== null && card.personId !== null && card.aboutJson !== null
-            ? { recipient: card.recipient, personId: card.personId, aboutJson: card.aboutJson }
-            : undefined,
-      });
-      if (readable) {
-        addOpenItem(clip(card.title, 80));
-      } else {
-        addOpenItem(
-          card.recipient === "owner_level"
-            ? "an item is waiting on the owners"
-            : "an item is waiting on someone else",
-        );
-      }
-      continue;
-    }
-    if (card.type === "approval") {
+    const visibility = yield* canChatAudienceReadOpenCard({
+      orgId: input.orgId,
+      chatId: input.chatId,
+      widgetId: card.widgetId,
+      type: card.type,
+      title: card.title,
+      stateJson: card.stateJson,
+      ask:
+        card.recipient !== null && card.personId !== null && card.aboutJson !== null
+          ? { recipient: card.recipient, personId: card.personId, aboutJson: card.aboutJson }
+          : undefined,
+    });
+    if (visibility === "readable") {
+      addOpenItem(clip(card.title, 80));
+    } else if (visibility === "owner_only") {
       addOpenItem("an item is waiting on the owners");
-      continue;
+    } else {
+      addOpenItem("an item is waiting on someone else");
     }
-    addOpenItem("an item is waiting on someone else");
   }
 
   const recentPeople = yield* sql<{ name: string; body: string }>`
