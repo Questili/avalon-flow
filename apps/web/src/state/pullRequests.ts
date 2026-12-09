@@ -1,4 +1,5 @@
 import { findProjectOnChangeRequestHost } from "@t3tools/client-runtime/change-request-links";
+import { createFilesViewedAnswerListeners } from "@t3tools/client-runtime/pull-request-files-viewed";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { useAtomValue } from "@effect/atom-react";
@@ -445,35 +446,16 @@ export function restoredPullRequestList(
   return restorePullRequestList(snapshotStorage(), targets);
 }
 
-const filesViewedAnswerListeners = new Map<
-  string,
-  Set<(answer: PullRequestFilesViewedResult) => void>
->();
-
-function filesViewedAnswerKey({ environmentId, input }: EnvironmentQueryTarget<PullRequestRef>) {
-  return JSON.stringify([
-    environmentId,
-    input.projectId,
-    input.host,
-    input.expectedAccountId,
-    input.allowStale,
-    input.repository,
-    input.number,
-  ]);
-}
+const filesViewedAnswers = createFilesViewedAnswerListeners();
 
 export function subscribePullRequestFilesViewedAnswers(
   target: EnvironmentQueryTarget<PullRequestRef>,
   onAnswer: (answer: PullRequestFilesViewedResult) => void,
 ) {
-  const key = filesViewedAnswerKey(target);
-  let listeners = filesViewedAnswerListeners.get(key);
-  if (listeners === undefined) filesViewedAnswerListeners.set(key, (listeners = new Set()));
-  listeners.add(onAnswer);
-  return () => {
-    listeners.delete(onAnswer);
-    if (listeners.size === 0) filesViewedAnswerListeners.delete(key);
-  };
+  return filesViewedAnswers.subscribe(
+    { environmentId: target.environmentId, reference: target.input },
+    onAnswer,
+  );
 }
 
 // Answers are stamped on arrival: older servers leave no other ordering for same-dated reads.
@@ -498,8 +480,10 @@ export const pullRequestEnvironment = createPullRequestEnvironmentAtoms(connecti
     }),
   filesViewed: (target, answer) =>
     Effect.sync(() => {
-      for (const listener of filesViewedAnswerListeners.get(filesViewedAnswerKey(target)) ?? [])
-        listener(answer);
+      filesViewedAnswers.notify(
+        { environmentId: target.environmentId, reference: target.input },
+        answer,
+      );
     }),
   list: ({ environmentId, input }, answer, registry) =>
     Effect.map(Clock.currentTimeMillis, (observedAt) => {

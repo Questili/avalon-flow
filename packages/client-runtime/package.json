@@ -16,6 +16,10 @@
       "types": "./src/pullRequestDiffFold.ts",
       "default": "./src/pullRequestDiffFold.ts"
     },
+    "./pull-request-files-viewed": {
+      "types": "./src/pullRequestFilesViewed.ts",
+      "default": "./src/pullRequestFilesViewed.ts"
+    },
     "./turn-fold-replies": {
       "types": "./src/turnFoldReplies.ts",
       "default": "./src/turnFoldReplies.ts"

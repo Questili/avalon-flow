@@ -98,6 +98,23 @@ describe("buildReviewParsedDiff", () => {
     );
   });
 
+  it("preserves newObjectId from git index headers on renderable files", () => {
+    const patch = [
+      "diff --git a/a.ts b/a.ts",
+      "index 1111111..2222222 100644",
+      "--- a/a.ts",
+      "+++ b/a.ts",
+      "@@ -1 +1 @@",
+      "-before",
+      "+after",
+      "",
+    ].join("\n");
+    const parsed = buildReviewParsedDiff(patch, "object-id");
+    expect(parsed.kind).toBe("files");
+    if (parsed.kind !== "files") return;
+    expect(parsed.files[0]?.newObjectId).toBe("2222222");
+  });
+
   it.each([[true, true]])(
     "preserves missing-newline flags for old=%s and new=%s",
     (oldMissing, newMissing) => {
