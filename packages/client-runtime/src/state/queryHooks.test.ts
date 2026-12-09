@@ -12,7 +12,7 @@ import {
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
-import { mFallback, msg } from "gt-i18n";
+import { mFallback } from "gt-i18n";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { translatableError } from "../errors/index.ts";
@@ -421,7 +421,7 @@ describe("createStateQueryHooks", () => {
     const pendingAtom = Atom.make(AsyncResult.initial<VcsListRefsResult, Error>(true));
     const failedAtom = Atom.make(
       AsyncResult.failure<VcsListRefsResult, Error>(
-        Cause.fail(translatableError(msg("Custom branch error."))),
+        Cause.fail(translatableError("Custom branch error.")),
       ),
     );
     const errorHooks = createStateQueryHooks(
