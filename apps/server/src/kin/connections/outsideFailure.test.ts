@@ -77,15 +77,16 @@ describe("outsideReason", () => {
   });
 
   it("cuts on a whole character, never half of one", () => {
-    const said = outsideReason({ message: `${"a".repeat(298)}😀😀😀` })!;
+    const said = outsideReason({ message: `${"a".repeat(299)}😀😀😀` })!;
     assert.isAtMost(said.length, 300);
     assert.notMatch(said, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
   });
 
-  it("takes a credential out before the cut, so no part of one is left at the end", () => {
-    const token = "INVENTEDtok" + "x".repeat(40);
-    const said = outsideReason({ message: `${"a ".repeat(140)}see ${token} and more` }, [token]);
-    assert.notInclude(said!, "INVENTEDtok");
+  it("takes a credential out before any cut, so no part of one is left", () => {
+    const token = "INVENTED-own-key-77";
+    // Far-off whitespace collapses: the credential would sit at the start of what is passed.
+    const said = outsideReason({ message: `Refused:${" ".repeat(2391)}${token} here` }, [token]);
+    assert.strictEqual(said, "Refused: [removed] here");
   });
 
   it("takes out encoded, signed and cookie-borne credentials", () => {

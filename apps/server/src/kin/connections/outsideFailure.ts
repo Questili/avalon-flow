@@ -124,16 +124,17 @@ export const outsideReason = (
 ): string | undefined => {
   const raw = messageOf(body);
   if (raw === undefined) return undefined;
-  let said = clean(capText(raw, SCRUBBED_CHARS));
+  // The call's own credentials go first, whole, before anything is cut or moved.
+  let said = clean(raw).replace(
+    COOKIE_LINE,
+    (_line, set: string | undefined) => `${set ?? ""}Cookie: ${REMOVED}`,
+  );
   for (const form of formsOf(credentials)) said = said.replaceAll(form, REMOVED);
-  said = said
-    .replace(COOKIE_LINE, (_line, set: string | undefined) => `${set ?? ""}Cookie: ${REMOVED}`)
+  said = capText(said.replace(/\s+/g, " ").trim(), SCRUBBED_CHARS)
     .replace(NAMED_SECRET, (_match, scheme: string | undefined, name, joint) =>
       scheme !== undefined ? `${scheme} ${REMOVED}` : `${name}${joint}${REMOVED}`,
     )
     .replace(KEY_SHAPED, (run) => (/[A-Za-z]/.test(run) && /\d/.test(run) ? REMOVED : run))
-    .replace(/\s+/g, " ")
-    .trim()
     .split(" ")
     .map((word) => (looksLikeSecret(word) ? REMOVED : word))
     .join(" ");
