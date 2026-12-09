@@ -1,3 +1,4 @@
+// must stay dependency-free: imported by the server and copied alone to /opt/kin-agent
 export const FRAME_HEADER_BYTES = 4;
 export const FRAME_MAX_BYTES = 1024 * 1024;
 export const SAFE_ID_PATTERN = /^[a-z0-9-]{1,64}$/;

@@ -13,6 +13,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
+import { agentFenceFolderId } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -137,7 +138,7 @@ describe.skipIf(!REAL_TESTS_OPT_IN)(
 
           const fence = yield* AgentFence.pipe(Effect.provide(makeLiveFenceLayer(root)));
           const id = `real2-${NodeCrypto.randomBytes(4).toString("hex")}`;
-          const cwd = NodePath.join(AGENT_ROOT, "work", id);
+          const cwd = NodePath.join(AGENT_ROOT, "work", agentFenceFolderId(id, "t"));
           const launch = yield* fence.wrap({
             command: "/bin/sh",
             args: [
@@ -202,7 +203,7 @@ describe.skipIf(!REAL_TESTS_OPT_IN)(
 
         const fence = yield* AgentFence.pipe(Effect.provide(makeLiveFenceLayer(root)));
         const id = `real3-${NodeCrypto.randomBytes(4).toString("hex")}`;
-        const cwd = NodePath.join(AGENT_ROOT, "work", id);
+        const cwd = NodePath.join(AGENT_ROOT, "work", agentFenceFolderId(id, "t"));
         const launch = yield* fence.wrap({
           command: "/bin/sh",
           args: [
@@ -267,7 +268,7 @@ describe.skipIf(!REAL_TESTS_OPT_IN)(
           const fence = yield* AgentFence.pipe(Effect.provide(makeLiveFenceLayer(root)));
           const id = `e2e-${NodeCrypto.randomBytes(4).toString("hex")}`;
           const runId = `${id}-run`;
-          const cwd = NodePath.join(AGENT_ROOT, "work", id);
+          const cwd = NodePath.join(AGENT_ROOT, "work", agentFenceFolderId(id, "t"));
           const launch = yield* fence.wrap({
             command: "/bin/sh",
             args: [

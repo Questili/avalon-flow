@@ -345,14 +345,19 @@ describe("ops/kin/agent runner unit guards and protocol", () => {
     }
   });
 
-  it("resolveInThreadDir rejects symlinks and cannot be raced via renameat2(RENAME_EXCHANGE)", () => {
-    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-in-race-"));
+  it("keeps ops/kin/agent/protocol.ts completely dependency-free (copied standalone to /opt/kin-agent)", () => {
+    const protocolText = NodeFS.readFileSync(NodePath.join(AGENT_DIR, "protocol.ts"), "utf8");
+    expect(protocolText).not.toMatch(/^\s*import\b/m);
+    expect(protocolText).not.toMatch(/\brequire\s*\(/);
+  });
+
+  it("resolveInThreadDir rejects symlinks and opens pinned directories with O_NOFOLLOW", () => {
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-in-pin-"));
     const inRoot = NodePath.join(root, "in");
     const otherWork = NodePath.join(root, "work", "t-other");
     NodeFS.mkdirSync(inRoot, { recursive: true });
     NodeFS.mkdirSync(otherWork, { recursive: true });
     const realInRoot = NodeFS.realpathSync(inRoot);
-    const realOtherWork = NodeFS.realpathSync(otherWork);
 
     try {
       expect(resolveInThreadDir(inRoot, "missing")).toBeUndefined();
@@ -364,53 +369,6 @@ describe("ops/kin/agent runner unit guards and protocol", () => {
       const plainLink = NodePath.join(inRoot, "t-link");
       NodeFS.symlinkSync(otherWork, plainLink);
       expect(() => resolveInThreadDir(inRoot, "t-link")).toThrow(/not a real directory/i);
-
-      if (isLinux) {
-        const raceDir = NodePath.join(inRoot, "t4");
-        const swapLink = NodePath.join(inRoot, "t4-swap");
-        NodeFS.mkdirSync(raceDir);
-        NodeFS.symlinkSync(otherWork, swapLink);
-
-        const flipper = NodeChildProcess.spawn(
-          "python3",
-          [
-            "-I",
-            "-c",
-            [
-              "import ctypes, platform, sys",
-              'libc = ctypes.CDLL("libc.so.6", use_errno=True)',
-              'nr = 316 if platform.machine() == "x86_64" else 276',
-              "a = sys.argv[1].encode()",
-              "b = sys.argv[2].encode()",
-              "while True:",
-              "    libc.syscall(nr, -100, a, -100, b, 2)",
-            ].join("\n"),
-            raceDir,
-            swapLink,
-          ],
-          { stdio: "ignore" },
-        );
-
-        let ok = 0;
-        let refused = 0;
-        const expected = NodePath.join(realInRoot, "t4");
-        try {
-          for (let i = 0; i < 2000; i++) {
-            try {
-              const resolved = resolveInThreadDir(inRoot, "t4");
-              expect(resolved).toBe(expected);
-              expect(resolved).not.toBe(realOtherWork);
-              ok++;
-            } catch {
-              refused++;
-            }
-          }
-        } finally {
-          flipper.kill("SIGKILL");
-        }
-        expect(ok + refused).toBe(2000);
-        expect(refused).toBeGreaterThan(0);
-      }
     } finally {
       NodeFS.rmSync(root, { recursive: true, force: true });
     }
@@ -909,5 +867,68 @@ describe.skipIf(!canRunLinuxBwrap)("ops/kin/agent real-process --local sandbox t
       NodeFS.rmSync(canaryDir, { recursive: true, force: true });
       NodeFS.rmSync(testTmp, { recursive: true, force: true });
     }
+  });
+
+  it("cannot be raced across bwrap mount via renameat2(RENAME_EXCHANGE) on in/<thread>", async () => {
+    const root = makeIsolatedTmpDir("krt-in-mount-race-");
+    const inRoot = NodePath.join(root, "in");
+    const workT4 = NodePath.join(root, "work", "t4");
+    const otherWork = NodePath.join(root, "work", "t-other");
+    const realIn = NodePath.join(inRoot, "t4");
+    const swapLink = NodePath.join(inRoot, "t4-swap");
+    NodeFS.mkdirSync(inRoot, { recursive: true });
+    NodeFS.mkdirSync(workT4, { recursive: true });
+    NodeFS.mkdirSync(otherWork, { recursive: true });
+    NodeFS.mkdirSync(realIn);
+    NodeFS.writeFileSync(NodePath.join(realIn, "secret.txt"), "IN_THREAD_OK\n");
+    NodeFS.writeFileSync(NodePath.join(otherWork, "secret.txt"), "OTHER_THREAD_SECRET\n");
+    NodeFS.symlinkSync(otherWork, swapLink);
+
+    const flipper = NodeChildProcess.spawn(
+      "python3",
+      [
+        "-I",
+        "-c",
+        [
+          "import ctypes, platform, sys",
+          'libc = ctypes.CDLL("libc.so.6", use_errno=True)',
+          'nr = 316 if platform.machine() == "x86_64" else 276',
+          "a = sys.argv[1].encode()",
+          "b = sys.argv[2].encode()",
+          "while True:",
+          "    libc.syscall(nr, -100, a, -100, b, 2)",
+        ].join("\n"),
+        realIn,
+        swapLink,
+      ],
+      { stdio: "ignore" },
+    );
+
+    let leaks = 0;
+    let ok = 0;
+    let refused = 0;
+    try {
+      for (let i = 0; i < 20; i++) {
+        const res = await runLocal(root, {
+          type: "request",
+          kind: "run",
+          thread: "t4",
+          run: `mount-race-${i}`,
+          argv: ["/bin/sh", "-c", `cat "${realIn}/secret.txt" 2>/dev/null || echo MISSING`],
+          cwd: workT4,
+          env: {},
+          internet: { mode: "none", trusted: [] },
+          provider: "none",
+        });
+        if (res.stdout.includes("OTHER_THREAD_SECRET")) leaks++;
+        else if (res.stdout.includes("IN_THREAD_OK")) ok++;
+        else refused++;
+      }
+    } finally {
+      flipper.kill("SIGKILL");
+      NodeFS.rmSync(root, { recursive: true, force: true });
+    }
+    expect(leaks).toBe(0);
+    expect(ok + refused).toBe(20);
   });
 });

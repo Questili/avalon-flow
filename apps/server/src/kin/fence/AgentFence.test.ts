@@ -4,7 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { NodeServices } from "@effect/platform-node";
-import { AgentScope } from "@t3tools/shared/AgentScope";
+import { AgentScope, agentFenceFolderId } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
@@ -393,7 +393,7 @@ describe("AgentFence", () => {
   );
 
   it.effect(
-    "validates thread and run ids before building filenames and keys OOM markers by thread and run",
+    "derives folder-safe ids from real thread/run shapes, rejects empty ids, and keys OOM markers by thread and run",
     () =>
       Effect.gen(function* () {
         const fixture = makeTempFixture(true);
@@ -409,7 +409,7 @@ describe("AgentFence", () => {
               command: "/usr/bin/true",
               args: [],
               cwd: "/var/lib/kin-agent/work/t1",
-              fence: { thread: "../escape", run: "run-1", provider: "none" },
+              fence: { thread: "   ", run: "run-1", provider: "none" },
             }),
           );
           expect(badThread).toBeInstanceOf(AgentFenceUnavailableError);
@@ -420,7 +420,7 @@ describe("AgentFence", () => {
               command: "/usr/bin/true",
               args: [],
               cwd: "/var/lib/kin-agent/work/t1",
-              fence: { thread: "thread-1", run: "BAD/RUN", provider: "none" },
+              fence: { thread: "kin:lead", run: "", provider: "none" },
             }),
           );
           expect(badRun).toBeInstanceOf(AgentFenceUnavailableError);
@@ -429,35 +429,63 @@ describe("AgentFence", () => {
             false,
           );
 
+          // Real thread ids with colons, percent signs, and >64 chars derive safe folder ids.
+          const realThreadIds = [
+            `mcp:launch:${"a".repeat(64)}`,
+            "thread:delegated-task:command%3Amcp%3Aa1%3Adelegate-task%3Ab2%3Aextra-long-id-past-64",
+            "550e8400-e29b-41d4-a716-446655440000",
+          ];
+          for (const rawThread of realThreadIds) {
+            const expectedFolder = agentFenceFolderId(rawThread, "t");
+            const wrapped = yield* fence.wrap({
+              command: "/usr/bin/true",
+              args: [],
+              cwd: `/var/lib/kin-agent/work/${expectedFolder}`,
+              fence: { thread: rawThread, run: `run:${rawThread}`, provider: "none" },
+            });
+            const reqPath = wrapped.args[wrapped.args.indexOf("--request-file") + 1]!;
+            const oomPath = wrapped.args[wrapped.args.indexOf("--oom-file") + 1]!;
+            expect(NodePath.basename(reqPath)).toMatch(/^req-r-[0-9a-f]{32}-[0-9a-f-]+\.json$/);
+            expect(NodePath.basename(oomPath)).toMatch(/^oom-r-[0-9a-f]{32}-[0-9a-f-]+$/);
+            const body = JSON.parse(NodeFS.readFileSync(reqPath, "utf8")) as {
+              thread: string;
+              run: string;
+            };
+            expect(body.thread).toBe(expectedFolder);
+            expect(body.run).toBe(agentFenceFolderId(`run:${rawThread}`, "r"));
+          }
+
           // Two runs on the same thread keep independent OOM markers.
+          const sharedThread = "thread:delegated-task:command%3Amcp%3Ashared";
+          const sharedFolder = agentFenceFolderId(sharedThread, "t");
           const first = yield* fence.wrap({
             command: "/usr/bin/true",
             args: [],
-            cwd: "/var/lib/kin-agent/work/shared-thread",
-            fence: { thread: "shared-thread", run: "run-a", provider: "none" },
+            cwd: `/var/lib/kin-agent/work/${sharedFolder}`,
+            fence: { thread: sharedThread, run: "run-a", provider: "none" },
           });
           const second = yield* fence.wrap({
             command: "/usr/bin/true",
             args: [],
-            cwd: "/var/lib/kin-agent/work/shared-thread",
-            fence: { thread: "shared-thread", run: "run-b", provider: "none" },
+            cwd: `/var/lib/kin-agent/work/${sharedFolder}`,
+            fence: { thread: sharedThread, run: "run-b", provider: "none" },
           });
           const oomA = first.args[first.args.indexOf("--oom-file") + 1]!;
           const oomB = second.args[second.args.indexOf("--oom-file") + 1]!;
           expect(oomA).not.toBe(oomB);
 
           NodeFS.writeFileSync(oomA, "1\n");
-          expect(yield* fence.oomKilled("shared-thread", "run-a")).toBe(true);
-          expect(yield* fence.oomKilled("shared-thread", "run-b")).toBe(false);
-          expect(yield* fence.oomKilled("shared-thread")).toBe(true);
+          expect(yield* fence.oomKilled(sharedThread, "run-a")).toBe(true);
+          expect(yield* fence.oomKilled(sharedThread, "run-b")).toBe(false);
+          expect(yield* fence.oomKilled(sharedThread)).toBe(true);
 
-          yield* fence.clear("shared-thread", "run-a");
-          expect(yield* fence.oomKilled("shared-thread", "run-a")).toBe(false);
+          yield* fence.clear(sharedThread, "run-a");
+          expect(yield* fence.oomKilled(sharedThread, "run-a")).toBe(false);
           NodeFS.writeFileSync(oomB, "1\n");
-          expect(yield* fence.oomKilled("shared-thread", "run-b")).toBe(true);
-          expect(yield* fence.oomKilled("shared-thread")).toBe(true);
-          yield* fence.clear("shared-thread");
-          expect(yield* fence.oomKilled("shared-thread")).toBe(false);
+          expect(yield* fence.oomKilled(sharedThread, "run-b")).toBe(true);
+          expect(yield* fence.oomKilled(sharedThread)).toBe(true);
+          yield* fence.clear(sharedThread);
+          expect(yield* fence.oomKilled(sharedThread)).toBe(false);
         } finally {
           fixture.cleanup();
         }

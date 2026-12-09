@@ -48,4 +48,6 @@ unset KIN_MCP_SOCK KIN_CLEAR_NO_PROXY
 
 { echo 300 >/proc/self/oom_score_adj; } 2>/dev/null || true
 
+# Close any directory fds passed to bwrap for TOCTOU-free /proc/self/fd/<n> mounts.
+exec 3>&- 4>&- 5>&-
 exec "$@"

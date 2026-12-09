@@ -305,37 +305,187 @@ export function assertNoSymlinkComponents(baseDir: string, targetPath: string): 
   }
 }
 
+export interface PinnedDirHandle {
+  readonly fd: number;
+  readonly path: string;
+  readonly dev: number;
+  readonly ino: number;
+  readonly uid: number;
+}
+
+/**
+ * Open `<parentDir>/<entryName>` once with `O_DIRECTORY | O_NOFOLLOW` so the kernel
+ * refuses symlinks atomically, then verify owner and dev/ino on the open handle.
+ * Returns `undefined` only when `allowMissing` is true and the entry does not exist.
+ */
+export function openPinnedDir(
+  parentDir: string,
+  entryName: string,
+  options: {
+    readonly allowMissing?: boolean | undefined;
+    readonly requireParentOwner?: boolean | undefined;
+  } = {},
+): PinnedDirHandle | undefined {
+  const realParent = NodeFS.realpathSync(parentDir);
+  const parentStat = NodeFS.lstatSync(realParent);
+  if (parentStat.isSymbolicLink() || !parentStat.isDirectory()) {
+    throw new Error(`Parent directory is not a real directory: ${realParent}`);
+  }
+  const candidate = NodePath.join(realParent, entryName);
+  const openFlags =
+    NodeFS.constants.O_RDONLY | NodeFS.constants.O_DIRECTORY | NodeFS.constants.O_NOFOLLOW;
+  let fd: number;
+  try {
+    fd = NodeFS.openSync(candidate, openFlags);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (options.allowMissing && code === "ENOENT") {
+      return undefined;
+    }
+    if (code === "ELOOP" || code === "ENOTDIR") {
+      throw new Error(`Path component is not a real directory: ${candidate}`, { cause: err });
+    }
+    throw err;
+  }
+  try {
+    const handleStat = NodeFS.fstatSync(fd);
+    if (!handleStat.isDirectory()) {
+      throw new Error(`Opened handle is not a directory: ${candidate}`);
+    }
+    if (options.requireParentOwner !== false && handleStat.uid !== parentStat.uid) {
+      throw new Error(`Opened directory ${candidate} owner does not match ${realParent}`);
+    }
+    // Verify the directory entry at candidate still matches the opened inode (no swap during open).
+    const pathStat = NodeFS.lstatSync(candidate);
+    if (
+      pathStat.isSymbolicLink() ||
+      !pathStat.isDirectory() ||
+      pathStat.dev !== handleStat.dev ||
+      pathStat.ino !== handleStat.ino
+    ) {
+      throw new Error(`Directory changed while opening: ${candidate}`);
+    }
+    return {
+      fd,
+      path: candidate,
+      dev: handleStat.dev,
+      ino: handleStat.ino,
+      uid: handleStat.uid,
+    };
+  } catch (err) {
+    try {
+      NodeFS.closeSync(fd);
+    } catch {
+      // Ignore close error on failure path.
+    }
+    throw err;
+  }
+}
+
+/**
+ * Snapshot an open `O_DIRECTORY | O_NOFOLLOW` fd via `/proc/self/fd/<dirFd>/<entry>` into an
+ * agent-private dir (bwrap 0.9.0 calls `realpath()` on `--ro-bind` sources, re-opening the race).
+ */
+export function stagePinnedDir(dirFd: number, destDir: string): void {
+  NodeFS.mkdirSync(destDir, { recursive: true, mode: 0o700 });
+  const entries = NodeFS.readdirSync(`/proc/self/fd/${dirFd}`);
+  for (const name of entries) {
+    if (name === "." || name === "..") continue;
+    const entryPath = `/proc/self/fd/${dirFd}/${name}`;
+    let entryFd: number;
+    try {
+      entryFd = NodeFS.openSync(entryPath, NodeFS.constants.O_RDONLY | NodeFS.constants.O_NOFOLLOW);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === "ELOOP" || code === "ENOENT") {
+        // Never follow symlinks inside in/<thread>; skip vanished entries.
+        continue;
+      }
+      throw err;
+    }
+    try {
+      const st = NodeFS.fstatSync(entryFd);
+      const target = NodePath.join(destDir, name);
+      if (st.isDirectory()) {
+        stagePinnedDir(entryFd, target);
+      } else if (st.isFile()) {
+        const outFd = NodeFS.openSync(
+          target,
+          NodeFS.constants.O_WRONLY | NodeFS.constants.O_CREAT | NodeFS.constants.O_TRUNC,
+          0o600,
+        );
+        try {
+          const buf = Buffer.allocUnsafe(64 * 1024);
+          let bytesRead = 0;
+          do {
+            bytesRead = NodeFS.readSync(entryFd, buf, 0, buf.length, null);
+            if (bytesRead > 0) {
+              NodeFS.writeSync(outFd, buf, 0, bytesRead);
+            }
+          } while (bytesRead > 0);
+        } finally {
+          NodeFS.closeSync(outFd);
+        }
+      }
+    } finally {
+      NodeFS.closeSync(entryFd);
+    }
+  }
+}
+
+/**
+ * Rewrite `--bind <path> <path>` / `--ro-bind <path> <path>` in the bwrap argument
+ * prefix (before ` -- `) to bind from a verified source path (or `/proc/self/fd/<n>`)
+ * so bwrap never re-resolves a caller-writable path.
+ */
+export function pinBwrapMountsToFds(
+  wrapped: string,
+  bindings: ReadonlyArray<{
+    readonly flag: "--bind" | "--ro-bind";
+    readonly hostPath: string;
+    readonly sourcePath: string;
+  }>,
+): string {
+  const sep = " -- ";
+  const sepIdx = wrapped.indexOf(sep);
+  if (sepIdx === -1) {
+    throw new Error("Wrapped bwrap command is missing ' -- ' separator");
+  }
+  let head = wrapped.slice(0, sepIdx);
+  const tail = wrapped.slice(sepIdx);
+
+  for (const { flag, hostPath, sourcePath } of bindings) {
+    const candidates = [hostPath, shellQuote(hostPath)];
+    let matched = false;
+    for (const token of candidates) {
+      const needle = `${flag} ${token} ${token}`;
+      if (head.includes(needle)) {
+        head = head.replaceAll(needle, `${flag} ${shellQuote(sourcePath)} ${token}`);
+        matched = true;
+      }
+    }
+    if (!matched) {
+      // Mounts omitted from srt's allowRead (such as in/<thread>) are injected directly
+      // right before `--` so srt never re-resolves the path on disk.
+      head = `${head} ${flag} ${shellQuote(sourcePath)} ${shellQuote(hostPath)}`;
+    }
+  }
+  return `${head}${tail}`;
+}
+
 /**
  * Resolve `in/<thread>` safely: reject symlinks, verify the resolved path is
  * directly inside `realpath(inRoot)` with matching owner, and return `undefined`
  * when the thread has no input folder.
  */
 export function resolveInThreadDir(inRoot: string, thread: string): string | undefined {
-  const candidateIn = NodePath.join(inRoot, thread);
+  const handle = openPinnedDir(inRoot, thread, { allowMissing: true });
+  if (handle === undefined) return undefined;
   try {
-    NodeFS.lstatSync(candidateIn);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
-      return undefined;
-    }
-    throw err;
+    return handle.path;
+  } finally {
+    NodeFS.closeSync(handle.fd);
   }
-  assertNoSymlinkComponents(inRoot, candidateIn);
-  const realInRoot = NodeFS.realpathSync(inRoot);
-  const realCandidate = NodeFS.realpathSync(candidateIn);
-  const expected = NodePath.join(realInRoot, thread);
-  if (realCandidate !== expected) {
-    throw new Error(`Resolved in dir ${realCandidate} escapes ${realInRoot}`);
-  }
-  const inRootStat = NodeFS.lstatSync(realInRoot);
-  const candidateStat = NodeFS.lstatSync(realCandidate);
-  if (candidateStat.isSymbolicLink() || !candidateStat.isDirectory()) {
-    throw new Error(`Path component is not a real directory: ${realCandidate}`);
-  }
-  if (candidateStat.uid !== inRootStat.uid) {
-    throw new Error(`Resolved in dir ${realCandidate} owner does not match ${realInRoot}`);
-  }
-  return realCandidate;
 }
 
 export function validateRunRequest(
@@ -769,28 +919,65 @@ export async function executeRequest(
   if (!NodeFS.existsSync(workDir)) {
     NodeFS.mkdirSync(workDir, { mode: 0o700 });
   }
-  assertNoSymlinkComponents(workRoot, workDir);
-  if (req.cwd !== workDir) {
-    assertNoSymlinkComponents(workDir, req.cwd);
-  }
-  const realWorkDir = NodeFS.realpathSync(workDir);
-  const realCwd = NodeFS.realpathSync(req.cwd);
-  if (realCwd !== realWorkDir && !realCwd.startsWith(`${realWorkDir}${NodePath.sep}`)) {
-    throw new Error(`Resolved cwd ${realCwd} escapes ${realWorkDir}`);
-  }
+  const pinnedHandles: PinnedDirHandle[] = [];
+  const closePinnedHandles = (): void => {
+    while (pinnedHandles.length > 0) {
+      const h = pinnedHandles.pop()!;
+      try {
+        NodeFS.closeSync(h.fd);
+      } catch {
+        // Already closed.
+      }
+    }
+  };
 
-  const homeDir = NodePath.join(homesRoot, req.run);
-  const homeTmpDir = NodePath.join(homeDir, "tmp");
-  if (!NodeFS.existsSync(homeDir)) {
-    NodeFS.mkdirSync(homeDir, { mode: 0o700 });
-  }
-  assertNoSymlinkComponents(homesRoot, homeDir);
-  if (!NodeFS.existsSync(homeTmpDir)) {
-    NodeFS.mkdirSync(homeTmpDir, { mode: 0o700 });
-  }
-  assertNoSymlinkComponents(homeDir, homeTmpDir);
+  let workPin: PinnedDirHandle;
+  let homePin: PinnedDirHandle;
+  let inPin: PinnedDirHandle | undefined;
+  let realWorkDir: string;
+  let realCwd: string;
+  let homeDir: string;
+  let homeTmpDir: string;
+  let inThreadDir: string | undefined;
 
-  const inThreadDir = resolveInThreadDir(inRoot, req.thread);
+  try {
+    workPin = openPinnedDir(workRoot, req.thread)!;
+    pinnedHandles.push(workPin);
+    realWorkDir = workPin.path;
+
+    if (req.cwd !== workDir) {
+      assertNoSymlinkComponents(realWorkDir, req.cwd);
+    }
+    realCwd = NodeFS.realpathSync(req.cwd);
+    if (realCwd !== realWorkDir && !realCwd.startsWith(`${realWorkDir}${NodePath.sep}`)) {
+      throw new Error(`Resolved cwd ${realCwd} escapes ${realWorkDir}`);
+    }
+
+    homeDir = NodePath.join(homesRoot, req.run);
+    if (!NodeFS.existsSync(homeDir)) {
+      NodeFS.mkdirSync(homeDir, { mode: 0o700 });
+    }
+    homePin = openPinnedDir(homesRoot, req.run)!;
+    pinnedHandles.push(homePin);
+    homeDir = homePin.path;
+
+    homeTmpDir = NodePath.join(homeDir, "tmp");
+    if (!NodeFS.existsSync(homeTmpDir)) {
+      NodeFS.mkdirSync(homeTmpDir, { mode: 0o700 });
+    }
+    assertNoSymlinkComponents(homeDir, homeTmpDir);
+
+    if (NodeFS.existsSync(inRoot)) {
+      inPin = openPinnedDir(inRoot, req.thread, { allowMissing: true });
+      if (inPin !== undefined) {
+        pinnedHandles.push(inPin);
+        inThreadDir = inPin.path;
+      }
+    }
+  } catch (err) {
+    closePinnedHandles();
+    throw err;
+  }
 
   // Create temporary peer folder as agent user (H1) during selftest to prove cross-run isolation.
   let selftestPeerDir: string | undefined;
@@ -871,7 +1058,9 @@ export async function executeRequest(
       hostHome: options.hostHome,
       workDir: realWorkDir,
       homeDir,
-      inThreadDir,
+      // On Linux, in/<thread> is mounted directly from its pinned O_DIRECTORY|O_NOFOLLOW fd
+      // (/proc/self/fd/5) so srt never re-resolves the path on disk during wrapWithSandbox.
+      inThreadDir: isLinux ? undefined : inThreadDir,
       mcpPort: options.mcpPort,
       internet: req.internet,
       provider: req.provider,
@@ -949,15 +1138,41 @@ export async function executeRequest(
       },
     );
 
+    // Pin work/<thread> and homes/<run> to their already-opened O_DIRECTORY|O_NOFOLLOW
+    // descriptors (/proc/self/fd/<n>), and snapshot in/<thread> from its open fd into
+    // agent-private runTmpDir/in-stage (since bwrap 0.9.0 calls realpath() on --ro-bind
+    // sources, which would otherwise re-resolve /proc/self/fd/<n> back to kin-writable in/).
+    let spawnCommand = wrapped;
+    const baseStdio: Array<"inherit" | "pipe" | number> = callbacks.inheritStdio
+      ? ["inherit", "inherit", "inherit"]
+      : ["pipe", "pipe", "pipe"];
+    if (isLinux) {
+      const fdBindings: Array<{
+        readonly flag: "--bind" | "--ro-bind";
+        readonly hostPath: string;
+        readonly sourcePath: string;
+      }> = [];
+      baseStdio.push(workPin.fd);
+      fdBindings.push({ flag: "--bind", hostPath: workPin.path, sourcePath: "/proc/self/fd/3" });
+      baseStdio.push(homePin.fd);
+      fdBindings.push({ flag: "--bind", hostPath: homePin.path, sourcePath: "/proc/self/fd/4" });
+      if (inPin !== undefined) {
+        const stagedInDir = NodePath.join(runTmpDir, "in-stage");
+        stagePinnedDir(inPin.fd, stagedInDir);
+        fdBindings.push({ flag: "--ro-bind", hostPath: inPin.path, sourcePath: stagedInDir });
+      }
+      spawnCommand = pinBwrapMountsToFds(wrapped, fdBindings);
+    }
+
     const beforeOom = isLinux ? readOwnCgroupOomKills() : undefined;
 
     // Spawn bwrap with ONLY cleanHostEnv so request env (LD_PRELOAD, BASH_ENV, etc.)
     // never reaches bwrap itself before --unshare-net (critique #2).
-    child = NodeChildProcess.spawn("/bin/sh", ["-c", wrapped], {
+    child = NodeChildProcess.spawn("/bin/sh", ["-c", spawnCommand], {
       cwd: realCwd,
       env: cleanHostEnv,
       detached: true,
-      stdio: callbacks.inheritStdio ? "inherit" : ["pipe", "pipe", "pipe"],
+      stdio: baseStdio,
     });
 
     if (child.pid !== undefined) {
@@ -1057,6 +1272,7 @@ export async function executeRequest(
     else process.env.CLAUDE_CODE_TMPDIR = savedClaudeTmpdir;
 
     // Critique #4: remove homes/<run> on exit so per-run caches don't accumulate.
+    closePinnedHandles();
     NodeFS.rmSync(homeDir, { recursive: true, force: true });
     NodeFS.rmSync(runTmpDir, { recursive: true, force: true });
     if (selftestPeerDir) {

@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 
 import {
   AgentScope,
+  agentFenceFolderId,
   agentFenceLabel,
   agentScopeLauncherScript,
   type AgentFenceBackend,
@@ -55,5 +56,29 @@ describe("AgentScope fence seam", () => {
     expect(script).toContain("'/opt/kin-agent/node'");
     expect(script).toContain("'--request-file'");
     expect(script).toContain("'/tmp/kin run/req-1.json'");
+  });
+
+  it("derives valid, stable, distinct folder-safe fence ids for every real thread id shape", () => {
+    const safePattern = /^[a-z0-9-]{1,64}$/;
+    const realShapes = [
+      `mcp:launch:${"a".repeat(64)}`,
+      "thread:delegated-task:command%3Amcp%3Aa1%3Adelegate-task%3Ab2%3Avery-long-suffix-over-64-chars",
+      "550e8400-e29b-41d4-a716-446655440000",
+      "kin:lead",
+      "kin-host:zoya",
+      "shared:finance:group",
+    ];
+    const derived = new Set<string>();
+    for (const raw of realShapes) {
+      const first = agentFenceFolderId(raw, "t");
+      const second = agentFenceFolderId(raw, "t");
+      expect(first).toMatch(safePattern);
+      expect(first).toBe(second);
+      expect(first.startsWith("t-")).toBe(true);
+      derived.add(first);
+    }
+    expect(derived.size).toBe(realShapes.length);
+    expect(agentFenceFolderId("run:1", "r")).toMatch(/^r-[0-9a-f]{32}$/);
+    expect(() => agentFenceFolderId("   ", "t")).toThrow(/non-empty/i);
   });
 });

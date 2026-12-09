@@ -448,15 +448,18 @@ JSON
   # - unit walls (/etc/resolv.conf readable, /mnt/c absent, /run sockets absent, nested unshare refused,
   #   AF_VSOCK / io_uring / request_key / ptrace blocked)
   # - run home folder /var/lib/kin-agent/homes/<run> cleaned up after exit
-  runuser -u "$KIN_USER" -- sh -c '
+  install -m 0755 -o "$KIN_USER" -g "$KIN_USER" "$SRC_STAGE/host/update.sh" "/home/$KIN_USER/update.sh"
+  runuser -u "$KIN_USER" -- bash -c '
     set -eu
     mkdir -p "$HOME/.t3/kin-tools" "$HOME/.local/share/mise/installs/node/26.0.0/bin"
     printf "#!/bin/sh\necho SYNCED_TOOL_OK\n" >"$HOME/.t3/kin-tools/hello-tool"
     chmod 0700 "$HOME/.t3/kin-tools/hello-tool"
     printf "#!/bin/sh\necho NESTED_TOOL_OK\n" >"$HOME/.local/share/mise/installs/node/26.0.0/bin/nested-tool"
     chmod 0700 "$HOME/.local/share/mise/installs/node/26.0.0/bin/nested-tool"
-    bash -c ". \"$1\" && sync_agent_tools" _ "$2"
-  ' sh "$SRC_STAGE/host/update.sh" "$SRC_STAGE/host/update.sh"
+    . "$HOME/update.sh"
+    sync_agent_tools
+  '
+  rm -f "/home/$KIN_USER/update.sh"
   # Verify synced tools inherited group $AGENT_USER and parent sub-folder kept setgid.
   [ "$(stat -c '%G' /var/lib/kin-agent/tools/kin-tools/hello-tool)" = "$AGENT_USER" ] ||
     fail "synced tool did not inherit group $AGENT_USER (got $(stat -c '%U:%G %a' /var/lib/kin-agent/tools/kin-tools/hello-tool))"
