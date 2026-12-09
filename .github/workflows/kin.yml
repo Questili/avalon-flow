@@ -106,6 +106,26 @@ jobs:
           (cd ops/kin/agent && npm ci --ignore-scripts --omit=dev --no-audit --no-fund)
           chmod -R a+rX ops/kin/agent
 
+      - name: TEMPORARY probe, which unit setting blocks a fresh /proc in a sandbox
+        run: |
+          sudo apt-get install -y --no-install-recommends bubblewrap >/dev/null 2>&1 || true
+          old="$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)"
+          sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0 || true
+          for prop in "NoNewPrivileges=yes" "ProtectProc=invisible" "ProtectHostname=yes" \
+            "ProtectControlGroups=yes" "ProtectKernelModules=yes" "ProtectKernelLogs=yes" \
+            "PrivateDevices=yes" "ProtectClock=yes" "ProtectHome=tmpfs" "ProtectSystem=strict" \
+            "PrivateTmp=yes" "PrivateIPC=yes" "TemporaryFileSystem=/run:ro" \
+            "RestrictNamespaces=user net mnt pid" "PrivateMounts=yes"; do
+            if out="$(sudo systemd-run --wait --pipe --quiet --collect -p User=runner \
+              -p "$prop" /usr/bin/bwrap --unshare-user --unshare-pid --ro-bind / / \
+              --proc /proc /bin/true 2>&1)"; then
+              echo "PROBE ok    $prop"
+            else
+              echo "PROBE FAIL  $prop :: $out"
+            fi
+          done
+          sudo sysctl -q "kernel.apparmor_restrict_unprivileged_userns=$old" || true
+
       - name: Verify setup.sh agent fence on throwaway users
         run: |
           # The real binary, not the toolchain's launcher on PATH: a copied launcher starts for root
