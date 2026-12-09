@@ -56,7 +56,9 @@ NoNewPrivileges=yes
 AppArmorProfile=-kin-agent-bwrap
 RestrictSUIDSGID=yes
 ProtectKernelModules=yes
-ProtectKernelLogs=yes
+# No ProtectKernelLogs: it covers /proc/kmsg with a mount, and the kernel then refuses the
+# sandbox's own fresh /proc ("Can't mount proc on /newroot/proc"). The agent user cannot read
+# the kernel log anyway (no CAP_SYSLOG, dmesg_restrict), and inside the sandbox /dev is private.
 ProtectControlGroups=yes
 ProtectClock=yes
 ProtectHostname=yes
