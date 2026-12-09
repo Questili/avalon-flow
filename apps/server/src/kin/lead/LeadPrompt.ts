@@ -161,7 +161,7 @@ import {
   undoneTurnText,
 } from "../questions/openQuestions.ts";
 import { askTurnText, inheritAskPrivacy, openAskLines } from "../questions/KinAsks.ts";
-import { heldResultShown } from "./cardTapDeliveries.ts";
+import { heldResultShown, LATE_NOTICE_PREFIX, lateNoticeId } from "./cardTapDeliveries.ts";
 /** A lead with no finished wake-up yet reads the last day's reactions. */
 import { DAY_MS as FEEDBACK_FIRST_WINDOW_MS } from "../durations.ts";
 import { approvedTurnText } from "../questions/sentUpDraft.ts";
@@ -1605,6 +1605,19 @@ export class KinLeadPrompt extends Context.Service<
           { orgId, agentId, wakeupId: input.wakeupId, ownerOnly },
           follows,
         ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+        // A scheduled run or card tap that waited past its time: the person was told it's late.
+        const late =
+          events.length > silent
+            ? yield* sql<{ messageId: string }>`SELECT message_id AS "messageId"
+                FROM kin_messages WHERE org_id = ${orgId} AND message_id IN ${sql.in(
+                  input.events.map((event) => lateNoticeId(event.eventId)),
+                )}`.pipe(
+                Effect.catch(readFailed("Kin late notices unavailable")),
+                Effect.map((rows) => rows ?? []),
+              )
+            : [];
+        if (late.length > 0)
+          events.push(lateLine(late.map((row) => row.messageId.slice(LATE_NOTICE_PREFIX.length))));
         if (outsideLine !== undefined && events.length > 0) events.unshift(outsideLine);
         return {
           events,
@@ -4475,6 +4488,8 @@ const RECENT_WINDOW = {
 const RECENT_GAP_MS = 6 * 60 * 60 * 1000;
 const RECENT_BODY_LIMIT = { other: 600, ownLatest: 800, own: 240 };
 const LATE_MINUTES = 5;
+const lateLine = (eventIds: ReadonlyArray<string>) =>
+  `Late: ${eventIds.length === 1 ? `event ${eventIds[0]}` : `events ${eventIds.join(", ")}`} waited past ${eventIds.length === 1 ? "its" : "their"} time, and Avalon Flow already told them it was running late. Do it now, and say plainly in what you send that it is late.`;
 const BUDGET_LOW_PERCENT = 20;
 const GITHUB_ACCOUNTS_SHOWN = 12;
 const FEEDBACK_EXCERPT = 80;

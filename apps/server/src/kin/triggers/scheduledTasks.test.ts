@@ -207,7 +207,7 @@ it.effect("a scheduled task wakes the lead at its time and its card records the 
 );
 
 it.effect(
-  "a run whose time passes while Kin's computer is in trouble says why once, ringing no one again",
+  "a run whose time passes while Kin's computer is in trouble says once it's late and why, ringing no one, and stays queued",
   () => {
     const refreshed: Array<string> = [];
     const care = Layer.mock(KinHostCare)({
@@ -223,23 +223,33 @@ it.effect(
       yield* TestClock.setTime(tuesday + LeadDelivery.DELIVERY_DEADLINE_MS.scheduled_task + 1);
       yield* (yield* LeadDelivery.KinLeadDelivery).settle(orgId);
       const sql = yield* SqlClient.SqlClient;
-      const said = yield* sql<{
-        body: string;
-        silent: number;
-      }>`SELECT body, silent FROM kin_messages
-      WHERE org_id = ${orgId} AND chat_id = 'chat-a' AND message_id LIKE 'kin-run-failed:%'`;
-      assert.deepStrictEqual(said, [
+      const said = () =>
+        sql<{ body: string; silent: number }>`SELECT body, silent FROM kin_messages
+          WHERE org_id = ${orgId} AND chat_id = 'chat-a'
+            AND (message_id LIKE 'kin-run-failed:%' OR message_id LIKE 'kin-late:%')`;
+      assert.deepStrictEqual(yield* said(), [
         {
-          body: '"Open PRs digest" didn\'t run: its AI account is signed out.',
+          body: '"Open PRs digest" is running late: its AI account is signed out. Lead will still do it and post when it does.',
           silent: 1,
         },
       ]);
-      assert.deepStrictEqual(refreshed, [orgId]);
-      yield* (yield* LeadDelivery.KinLeadDelivery).settle(orgId);
-      assert.lengthOf(
-        yield* sql`SELECT 1 FROM kin_messages WHERE message_id LIKE 'kin-run-failed:%'`,
-        1,
+      // Nothing lapsed: the run waits for its turn, and its card still says it is running.
+      assert.deepStrictEqual(refreshed, []);
+      assert.deepStrictEqual(
+        yield* sql`SELECT state FROM kin_events WHERE org_id = ${orgId} AND tag = 'deferral.due'`,
+        [{ state: "queued" }],
       );
+      assert.include((yield* card()).state.lastRun, { status: "running" });
+      yield* (yield* LeadDelivery.KinLeadDelivery).settle(orgId);
+      assert.lengthOf(yield* said(), 1);
+      // When its turn comes, late, the run settles as any other does, never as a failure.
+      yield* sql`UPDATE kin_events SET state = 'done' WHERE org_id = ${orgId} AND tag = 'deferral.due'`;
+      yield* (yield* LeadDelivery.KinLeadDelivery).settle(orgId);
+      assert.deepStrictEqual(
+        yield* sql`SELECT status FROM kin_lead_deliveries WHERE org_id = ${orgId}`,
+        [{ status: "delivered" }],
+      );
+      assert.include((yield* card()).state.lastRun, { status: "skipped" });
     }).pipe(Effect.provide(harness(undefined, care).layer));
   },
 );

@@ -21,6 +21,11 @@ export const decodeCardTapAnswer = Schema.decodeUnknownEffect(CardTapAnswer);
 export const cardTapFailureId = (eventId: KinEventId) =>
   KinMessageId.make(`kin-card-tap-failed:${eventId}`);
 
+export const LATE_NOTICE_PREFIX = "kin-late:";
+/** Kin's "running late" line for a delivery still queued past its time; it marks the event late. */
+export const lateNoticeId = (eventId: KinEventId) =>
+  KinMessageId.make(`${LATE_NOTICE_PREFIX}${eventId}`);
+
 export const trackedCardTapIds = Effect.fn("KinLeadDelivery.trackedCardTapIds")(function* (
   orgId: KinOrgId,
   eventIds: ReadonlyArray<KinEventId>,

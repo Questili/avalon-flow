@@ -130,6 +130,7 @@ import {
   stored,
   promptChunks,
 } from "./LeadPrompt.testkit.ts";
+import { lateNoticeId } from "./cardTapDeliveries.ts";
 
 const { database, repository, layer: baseLayer } = makePromptFixture();
 
@@ -259,6 +260,40 @@ it.effect(
       expect(changed.replaceAll("head-two", "head-one")).toBe(current);
       expect(changed.split("# Standing rules")[0]).toBe(first.split("# Standing rules")[0]);
       expect(changed.split(TURN_DIVIDER)[1]).toBe(current.split(TURN_DIVIDER)[1]);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "an event Kin already told someone was running late tells the lead to say it is late",
+  () =>
+    Effect.gen(function* () {
+      yield* leadWithOwner;
+      yield* stored(input.wakeupId, [routineEvent]);
+      const prompt = yield* KinLeadPrompt;
+      const turn = { ...input, events: [routineEvent] };
+      expect(yield* prompt.build(turn)).not.toContain("Late:");
+      yield* (yield* Chat.KinChatRepository).insertMessage({
+        orgId,
+        chatId,
+        audience: "owner",
+        messageId: lateNoticeId(routineEvent.eventId),
+        author: { _tag: "system" },
+        kind: "system",
+        body: "Invented is running late.",
+        intent: null,
+        mentions: [],
+        replyTo: null,
+        widgetId: null,
+        floorRunId: null,
+        status: "posted",
+        sentBy: null,
+        clientMessageId: null,
+        createdAt: timestamp,
+        editedAt: null,
+      });
+      expect(yield* prompt.build(turn)).toContain(
+        `Late: event ${routineEvent.eventId} waited past its time, and Avalon Flow already told them it was running late. Do it now, and say plainly in what you send that it is late.`,
+      );
     }).pipe(Effect.provide(layer)),
 );
 
