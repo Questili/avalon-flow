@@ -135,13 +135,19 @@ export const Answered = Context.Reference<{ count: number } | undefined>(
 
 /**
  * A refusal whose JSON body isn't JSON-RPC, as one the MCP client reads: the body itself as the
- * error's data, so its reason isn't dropped. A JSON-RPC body passes unchanged.
+ * error's data, so its reason isn't dropped. A JSON-RPC body passes unchanged. One cut short at
+ * `ERROR_BODY_BYTES`, or no JSON at all, is never handed on: only its status, and Kin's own line
+ * then says the rest.
  */
-const asRpcError = (bytes: Uint8Array) => {
+const asRpcError = (bytes: Uint8Array, status: number) => {
   const body = jsonOf(bytes);
-  if (body === undefined || Predicate.hasProperty(body, "jsonrpc")) return bytes;
+  if (Predicate.hasProperty(body, "jsonrpc")) return bytes;
   return new TextEncoder().encode(
-    JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: 0, message: "", data: body } }),
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id: null,
+      error: { code: 0, message: "", data: body === undefined ? { status } : body },
+    }),
   );
 };
 
@@ -178,7 +184,7 @@ export const inbound = (
             Effect.map((bytes) =>
               HttpClientResponse.fromWeb(
                 request,
-                new Response(asRpcError(bytes), {
+                new Response(asRpcError(bytes, response.status), {
                   status: response.status,
                   headers: { ...headers, "content-type": "application/json" },
                 }),
