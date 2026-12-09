@@ -1261,6 +1261,20 @@ describe("KinLeadProvision", () => {
           assert.strictEqual(yield* reason(create(name)), unsafe, JSON.stringify(name));
           assert.strictEqual(yield* reason(rename(name)), unsafe, JSON.stringify(name));
         }
+        // A joiner spells real words in Hindi and Persian, so a name may carry one; it does not
+        // make a second name out of a live agent's.
+        assert.strictEqual(
+          yield* reason(create("Gro\u200dwth")),
+          "Another agent is already called Growth.",
+        );
+        assert.deepInclude(
+          (yield* Provision.create({
+            ...input(owner, []),
+            name: "\u0915\u094d\u200d\u0937 \u091f\u0940\u092e",
+            domain: "support",
+          })).lead,
+          { name: "\u0915\u094d\u200d\u0937 \u091f\u0940\u092e" },
+        );
         // A full-width spelling is the same name as the live agent's.
         const lookalike = "\uff27\uff52\uff4f\uff57\uff54\uff48";
         assert.strictEqual(
