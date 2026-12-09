@@ -57,10 +57,12 @@ import {
   kinSendEditUnsaved,
   kinSendEditWarned,
   kinSendCheckPending,
+  kinSendTapOwner,
   kinSendTicked,
   KIN_SEND_CHECKED,
   KIN_SEND_EDIT_COPY,
   KIN_SEND_CALL_COPY,
+  KIN_SEND_TAP_OWNER_COPY,
   KIN_CHOICE_DRAFT_COPY,
   KIN_CHOICE_OPEN_LABEL,
   type KinChoiceDraftView,
@@ -129,6 +131,7 @@ import {
   type EnvironmentId,
   type KinChatId,
   type KinChatMembersResult,
+  type KinOrgId,
   type KinPersonId,
   KinRecordKey,
   type KinSendTry,
@@ -831,8 +834,12 @@ function KinChoiceCard(props: {
       ? (blocks?.buttons.find((button) => button.id === lastStatus?.optionId)?.label ?? null)
       : null);
   const answered = kinChoiceAnswered(choice, props.viewerPersonId, sentLabel);
+  const sendTapOwner = kinSendTapOwner(choice, props.viewerPersonId);
   const editable =
-    answered === null && pending === null && kinSendEditOffered(choice, phase, canAct && canEdit);
+    sendTapOwner === null &&
+    answered === null &&
+    pending === null &&
+    kinSendEditOffered(choice, phase, canAct && canEdit);
   const shownEdit = kinSendEditShown(editing, editable) ? editing : null;
   const undone = kinChoiceUndoneLine(choice, props.viewerPersonId, new Date(nowMs));
   const undoLineId = useId();
@@ -949,7 +956,8 @@ function KinChoiceCard(props: {
     );
     props.onTapped?.();
   };
-  const dismissible = canAct && kinChoiceDismissible(choice, phase, props.viewerPersonId);
+  const dismissible =
+    sendTapOwner === null && canAct && kinChoiceDismissible(choice, phase, props.viewerPersonId);
   const dismissed = kinChoiceDismissedLine(choice, props.viewerPersonId);
   // An open ask's status sits under its buttons; a settled one's after what became of it.
   const openAsk = blocks !== null && answered === null && phase !== "expired" && canAct;
@@ -1109,7 +1117,11 @@ function KinChoiceCard(props: {
           send={choice.send}
           edited={edited}
           pickFrom={
-            phase === "open" && canAct && answered === null && choice.send.fromChoices.length > 1
+            sendTapOwner === null &&
+            phase === "open" &&
+            canAct &&
+            answered === null &&
+            choice.send.fromChoices.length > 1
               ? { busy: switching, problem: switchProblem, pick: (id) => void pickFrom(id) }
               : null
           }
@@ -1117,14 +1129,20 @@ function KinChoiceCard(props: {
       ) : choice.draft !== null ? (
         <KinChoiceDraft draft={choice.draft} environmentId={environmentId} choice={choice} />
       ) : choice.detail === null ? null : (
-        <KinFoldText text={choice.detail} fold={KIN_FOLD_DETAIL}>
+        <KinFoldText
+          text={choice.detail}
+          fold={answered !== null || phase !== "open" ? KIN_FOLD_DETAIL : null}
+        >
           {(shown) => <p className="whitespace-pre-line text-xs text-muted-foreground">{shown}</p>}
         </KinFoldText>
       )}
       {choice.image === null ? null : (
         <KinChoiceImage environmentId={environmentId} image={choice.image} />
       )}
-      {warnedView.send?.mayHaveGone == null || answered !== null || phase !== "open" ? null : (
+      {sendTapOwner !== null ||
+      warnedView.send?.mayHaveGone == null ||
+      answered !== null ||
+      phase !== "open" ? null : (
         <KinSendMayHaveGone
           line={warnedView.send.mayHaveGone.line}
           checked={checked}
@@ -1153,6 +1171,12 @@ function KinChoiceCard(props: {
             {kinChoiceClosedLine(choice, props.viewerPersonId, new Date(nowMs))}
           </p>
         </>
+      ) : sendTapOwner !== null ? (
+        <KinSendTapOwnerLine
+          personId={sendTapOwner}
+          environmentId={environmentId}
+          orgId={choice.orgId}
+        />
       ) : !canAct ? (
         <p className="text-xs text-muted-foreground">{CANT_ACT_TEXT}</p>
       ) : shownEdit !== null ? null : held !== null ? (
@@ -1311,6 +1335,30 @@ function KinChoiceCard(props: {
   );
 }
 
+/** Plain line shown to an owner reading a teammate's open email-approval card in a shared chat. */
+function KinSendTapOwnerLine(props: {
+  readonly personId: KinPersonId;
+  readonly environmentId: EnvironmentId;
+  readonly orgId: KinOrgId;
+}) {
+  const m = useMessages();
+  const people = useAtomValue(
+    kinClient.people({ environmentId: props.environmentId, input: { orgId: props.orgId } }),
+  );
+  const name = Option.getOrNull(AsyncResult.value(people))?.people.find(
+    (person) => person.personId === props.personId,
+  )?.displayName;
+  return (
+    <p role="status" className="text-xs font-medium text-muted-foreground">
+      {m(
+        name !== undefined
+          ? KIN_SEND_TAP_OWNER_COPY.onlyPerson(name)
+          : KIN_SEND_TAP_OWNER_COPY.onlyMailboxOwner,
+      )}
+    </p>
+  );
+}
+
 /** An ended ask's question on one line; a press shows the whole of it. */
 function KinAskEndedQuestion(props: { readonly text: string }) {
   const [whole, setWhole] = useState(false);
@@ -1329,6 +1377,10 @@ function KinAskEndedQuestion(props: { readonly text: string }) {
   );
 }
 
+/**
+ * A card's detail. A card still waiting for an answer shows all of it, so nothing a person must read
+ * before Confirm sits behind Show more; a settled long one shows its opening.
+ */
 /** An ended ask's outcome; a long one shows two lines until pressed, as the question does. */
 function KinAskEndedOutcome(props: { readonly text: string }) {
   const [whole, setWhole] = useState(false);
@@ -1557,6 +1609,9 @@ function KinSendCallHead(props: { readonly call: KinSendCallView }) {
   const { call } = props;
   return (
     <div className="flex min-w-0 flex-col gap-1 text-xs">
+      {call.askedBy === null ? null : (
+        <p className="min-w-0 wrap-break-word text-muted-foreground">{call.askedBy}</p>
+      )}
       <p className="min-w-0 wrap-anywhere text-muted-foreground">
         {call.service} ·{" "}
         <code className="rounded-sm bg-muted px-1 py-0.5 font-mono text-foreground">
@@ -1992,7 +2047,7 @@ function KinDeferralCard(props: {
     setLastStatus(kinCardStatusAfter(outcome, actionId, revision, deferral.agent));
   };
 
-  // A settled card has nothing left to press, so it shrinks to how it ended and what it was.
+  // A settled card shrinks to how it ended and what it was, keeping Start again on stopped ones.
   if (deferral.summary !== undefined)
     return (
       <CardFrame label={deferral.accessibilityLabel}>
@@ -2002,6 +2057,23 @@ function KinDeferralCard(props: {
           </p>
         ))}
         <CardNotice notice={status?.notice} />
+        {deferral.actions.length === 0 || !canAct ? null : (
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            {deferral.actions.map((action) => (
+              <Button
+                key={action.id}
+                variant="outline"
+                size="sm"
+                aria-label={action.accessibilityLabel}
+                aria-busy={pending === action.id}
+                disabled={status?.holding === true || pending !== null}
+                onClick={() => void press(action.id)}
+              >
+                {action.label}
+              </Button>
+            ))}
+          </div>
+        )}
       </CardFrame>
     );
 

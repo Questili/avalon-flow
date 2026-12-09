@@ -305,6 +305,25 @@ it("a held connection call reads in words, and a long value opens in place", asy
   expect((value.element() as HTMLElement).clientHeight).toBeGreaterThan(clipped);
 });
 
+it("a teammate's held call names who asked in a quiet context line that wraps between words", async () => {
+  setup();
+  await page.viewport(390, 700);
+  const held = heldCall("refund_payment", "Refunds a payment.", { amount: "$40" }) as KinWidget;
+  const drawn = held.state as { send: Record<string, unknown> };
+  const widget = {
+    ...held,
+    state: { ...drawn, send: { ...drawn.send, askedBy: { name: "Zoya Sheikh", why: "money" } } },
+  } as never;
+  await using screen = await render(view(widget));
+  const asked = screen.getByText(/^Zoya Sheikh asked for this\./);
+  await expect.element(asked).toBeVisible();
+  const style = getComputedStyle(asked.element());
+  const says = getComputedStyle(screen.getByText("Ledgerly says: “Refunds a payment.”").element());
+  expect(style.fontWeight).toBe("400");
+  expect(style.color).toBe(says.color);
+  expect(style.overflowWrap).toBe("break-word");
+});
+
 it("a held call always names its tool, and nothing it is given hides that or the buttons", async () => {
   setup();
   await page.viewport(390, 700);
@@ -1105,6 +1124,33 @@ const oneAsk = (blocks: unknown, change: Record<string, unknown> = {}): KinWidge
   });
 
 describe("an ask card", () => {
+  it("a card waiting for its answer shows its whole long detail; once answered it folds", async () => {
+    setup();
+    const lines = Array.from({ length: 30 }, (_, at) => `Invented term ${at + 1}.`);
+    const detail = lines.join("\n");
+    await using screen = await render(view(oneAsk(null, { detail })));
+    await expect.element(screen.getByText(/Invented term 30\./)).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Show more" })).not.toBeInTheDocument();
+    await screen.rerender(
+      view(
+        oneAsk(null, {
+          detail,
+          answer: {
+            optionId: "record",
+            personId: "rhea",
+            via: "tap",
+            emoji: null,
+            answeredAt: "2026-11-19T09:30:00.000Z",
+          },
+        }),
+      ),
+    );
+    await expect.element(page.getByRole("button", { name: "Show more" })).toBeVisible();
+    await expect.element(screen.getByText(/Invented term 30\./)).not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Show more" }).click();
+    await expect.element(screen.getByText(/Invented term 30\./)).toBeVisible();
+  });
+
   it("an ask with a protected button draws one primary button, first in one row, with its facts line above it", async () => {
     setup();
     const viewport = { width: window.innerWidth, height: window.innerHeight };

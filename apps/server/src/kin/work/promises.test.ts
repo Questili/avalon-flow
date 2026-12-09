@@ -172,6 +172,25 @@ const promise = (title: string, extra: object) => ({
 });
 
 it.effect(
+  "a deal's page lists every promise on it, and where one was made in any number of words",
+  () =>
+    Effect.gen(function* () {
+      const { deal } = yield* seed;
+      const said = `At the site visit, ${"walking the loading dock with the invented foreman, ".repeat(8)}`;
+      // Past the 280 characters and 50 promises the host used to refuse or leave out.
+      yield* OwnerWork.create([rhea], promise("Invented promise 0", { deal, from: said }));
+      for (let at = 1; at < 55; at += 1)
+        yield* OwnerWork.create([rhea], promise(`Invented promise ${at}`, { deal }));
+      const page = yield* Deals.page([rhea], { orgId, key: deal });
+      assert.strictEqual(page.promises?.length, 55);
+      assert.strictEqual(
+        page.promises?.find((one) => one.title === "Invented promise 0")?.from?.note,
+        said.trim(),
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
   "a promise made naming a deal sits on it, in the same write; dropped it leaves the deal, a closed deal keeps it",
   () =>
     Effect.gen(function* () {

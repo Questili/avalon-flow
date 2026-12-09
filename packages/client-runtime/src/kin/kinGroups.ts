@@ -13,7 +13,8 @@ import * as Schema from "effect/Schema";
 import { mFallback, msg, type M } from "gt-i18n";
 
 import { KIN_RETIRED_LABEL } from "./kinAgentRetire.ts";
-import { kinAskRefStatus } from "./kinAskBlocks.ts";
+import { kinAskRefAskedLine, kinAskRefStatus } from "./kinAskBlocks.ts";
+import { kinToolLapsedLine } from "./kinConnections.ts";
 import { kinAgentAvatar, type KinAvatarView } from "./kinScreenState.ts";
 import { kinFailureText } from "./kinAnswers.ts";
 
@@ -30,7 +31,7 @@ type GroupMember = KinChatMembersResult["members"][number];
 /** A system line as its reader reads it: Kin's "now manages this group" line in their language. */
 export function kinSystemLineText(
   row: {
-    readonly message: Pick<KinMessage, "groupManager" | "askRef">;
+    readonly message: Pick<KinMessage, "groupManager" | "askRef" | "toolLapsed">;
     readonly text: string;
   },
   resolve: M = mFallback,
@@ -40,8 +41,15 @@ export function kinSystemLineText(
     const { name } = manager;
     return resolve(msg`${{ name }} now manages this group.`);
   }
+  if (row.message.toolLapsed !== undefined)
+    return kinToolLapsedLine(row.message.toolLapsed, resolve);
+  const asked =
+    row.message.askRef !== undefined && "asked" in row.message.askRef
+      ? row.message.askRef.asked
+      : undefined;
+  const text = asked === undefined ? row.text : kinAskRefAskedLine(asked, resolve);
   const askStatus = kinAskRefStatus(row.message);
-  return askStatus === null ? row.text : `${row.text} · ${askStatus}`;
+  return askStatus === null ? text : `${text} · ${askStatus}`;
 }
 
 /** Whether its owner may add to this group: the host refuses every add to the Team room. */

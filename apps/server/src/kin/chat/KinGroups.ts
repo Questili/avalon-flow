@@ -50,7 +50,7 @@ import {
 } from "../lead/ChatSharing.ts";
 import { KinStop } from "../lead/KinStop.ts";
 import { KinRecords } from "../work/KinRecords.ts";
-import { putOnTask } from "../work/taskDiscuss.ts";
+import { putOnTask, syncTaskChatHistoryFloor } from "../work/taskDiscuss.ts";
 import * as Reach from "../lead/Reach.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { KinPresence, syncQueued } from "../reply/KinPresence.ts";
@@ -398,6 +398,18 @@ const make = Effect.gen(function* () {
       const recordsService = records.value;
       const row = yield* recordsService.get(chat.orgId, task.key);
       if (row === undefined) return yield* notFound;
+      yield* syncTaskChatHistoryFloor(sql, {
+        orgId: chat.orgId,
+        chatId: chat.chatId,
+        memberId: member.memberId,
+        personId: putOn,
+      }).pipe(
+        Effect.mapError((cause) =>
+          SqlError.isSqlError(cause)
+            ? toPersistenceSqlError("KinGroups.syncTaskChatHistoryFloor")(cause)
+            : cause,
+        ),
+      );
       yield* putOnTask(by, chat.orgId, row, putOn).pipe(
         Effect.provideService(KinRecords, recordsService),
         Effect.provideService(SqlClient.SqlClient, sql),

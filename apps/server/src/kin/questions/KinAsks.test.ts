@@ -2604,18 +2604,27 @@ it.effect(
         "not_allowed",
       );
       assert.isNull((yield* asks.read(agents.askId, [zoya])).widget.closedAt);
-      // Its line is short and the host's own.
+      // Its line is the host's own, as long as it needs; an empty one is refused.
       const another = yield* kinCard(asks, { clientId: "kin-long", about: ["P-30"] });
-      for (const text of ["", "x".repeat(201)])
-        assert.propertyVal(
-          yield* Effect.flip(asks.close({ orgId, askId: another.askId, text })),
-          "reason",
-          "invalid_state",
-        );
+      assert.propertyVal(
+        yield* Effect.flip(asks.close({ orgId, askId: another.askId, text: "" })),
+        "reason",
+        "invalid_state",
+      );
+      const why =
+        `Juniper rebooked by phone. ${"The invented depot moved the pickup again. ".repeat(8)}`.trim();
+      yield* asks.close({ orgId, askId: another.askId, text: why });
+      assert.deepStrictEqual(
+        decode((yield* asks.read(another.askId, [zoya])).widget.state).outcome,
+        {
+          title: "Closed",
+          text: why,
+        },
+      );
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect("a host-made ask may state its own expiry within thirty days; an agent's may not", () =>
+it.effect("a host-made ask may state its own expiry, however far ahead; an agent's may not", () =>
   Effect.gen(function* () {
     const { asks, open, sql } = yield* seed();
     const lasting = (expiresAt: number, clientId: string) =>
@@ -2643,19 +2652,18 @@ it.effect("a host-made ask may state its own expiry within thirty days; an agent
     assert.strictEqual(yield* asks.expire(orgId, started + 2 * DAY_MS), 1);
     assert.isNotNull((yield* asks.read(short.askId, [zoya])).widget.closedAt);
     assert.isNull((yield* asks.read(long.askId, [zoya])).widget.closedAt);
-    // Past the ceiling, or already over: refused, nothing asked.
-    for (const [at, clientId] of [
-      [started + 30 * DAY_MS + 1, "too-long"],
-      [started, "over"],
-    ] as const)
-      assert.propertyVal(yield* Effect.flip(lasting(at, clientId)), "reason", "invalid_state");
+    // Past the 30 days once refused, it holds as stated too.
+    const longer = yield* lasting(started + 90 * DAY_MS, "longer");
+    assert.strictEqual(yield* expiry(longer.askId), started + 90 * DAY_MS);
+    // Already over: refused, nothing asked.
+    assert.propertyVal(yield* Effect.flip(lasting(started, "over")), "reason", "invalid_state");
     // An agent's ask keeps its own life: a stated expiry is refused.
     assert.propertyVal(
       yield* Effect.flip(open({ clientId: "agent-life", expiresAt: started + DAY_MS } as never)),
       "reason",
       "invalid_state",
     );
-    assert.lengthOf(yield* sql`SELECT 1 FROM kin_asks`, 2);
+    assert.lengthOf(yield* sql`SELECT 1 FROM kin_asks`, 3);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -4453,5 +4461,82 @@ it.effect(
       const closed = yield* asks.read(readableAsk.askId, [zoya]);
       assert.isNotNull(closed.widget.closedAt);
       assert.strictEqual(decode(closed.widget.state).outcome?.title, "Nothing was done");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "owner level can read a teammate's email-approval card in a shared chat, cannot tap it, and other teammates still see only a withheld notice",
+  () =>
+    Effect.gen(function* () {
+      const { open, asks, chat, sql } = yield* seed();
+      const opened = yield* open({
+        to: zoya.personId,
+        question: "Send reply to client@invented.example?",
+        options: [{ label: "Confirm" }, { label: "Cancel" }],
+        clientId: "teammate-mail-owner-read",
+      });
+      const { widget } = yield* asks.read(opened.askId, [zoya]);
+      const sendCard = {
+        service: "Gmail",
+        action: "email",
+        from: "zoya@invented.example",
+        to: ["client@invented.example"],
+        cc: [],
+        subject: "Shipment ETA for Friday",
+        body: "Hello, your shipment arrives Friday afternoon.",
+        attachments: [],
+        outcome: null,
+      };
+      yield* sql`UPDATE kin_widgets
+        SET state_json = json_set(state_json, '$.send', json(${JSON.stringify(sendCard)}))
+        WHERE org_id = ${orgId} AND widget_id = ${widget.widgetId}`;
+
+      // Owner (Rhea) and co-owner (Meera) in the shared chat CAN read the card (what will be sent, to whom).
+      for (const ownerViewer of [rhea, meera]) {
+        const view = yield* chat.history([ownerViewer], {
+          chatId: groupId,
+          beforeSeq: 100,
+          limit: 20,
+        });
+        const shown = view.widgets.find((w) => w.widgetId === widget.widgetId);
+        assert.isDefined(shown, `${ownerViewer.personId} should read teammate's mail card`);
+        const state = decode(shown!.state);
+        assert.deepStrictEqual(state.send?.to, ["client@invented.example"]);
+        assert.strictEqual(state.send?.subject, "Shipment ETA for Friday");
+        assert.deepStrictEqual(state.addressedTo, { kind: "person", personId: zoya.personId });
+        // The tap stays with Zoya: owner level cannot tap it.
+        const tapRefused = yield* Effect.flip(
+          chat.act([ownerViewer], {
+            ...tap(shown!),
+            clientActionId: `owner-tap-${ownerViewer.personId}`,
+          }),
+        );
+        assert.include(tapRefused, { reason: "not_allowed" });
+      }
+
+      // Another teammate (Arjun) still sees only a figure-free withheld notice, never the email details.
+      const arjunView = yield* chat.history([arjun], {
+        chatId: groupId,
+        beforeSeq: 100,
+        limit: 20,
+      });
+      assert.isFalse(arjunView.widgets.some((w) => w.widgetId === widget.widgetId));
+      const arjunNotice = arjunView.messages.find((m) =>
+        m.body.includes("asked Zoya to approve an email."),
+      );
+      assert.isDefined(arjunNotice);
+      assert.notInclude(JSON.stringify(arjunView), "Shipment ETA for Friday");
+
+      // Zoya (whose mail it is) can read and tap it.
+      const zoyaView = yield* chat.history([zoya], {
+        chatId: groupId,
+        beforeSeq: 100,
+        limit: 20,
+      });
+      const zoyaCard = zoyaView.widgets.find((w) => w.widgetId === widget.widgetId);
+      assert.isDefined(zoyaCard);
+      yield* chat.act([zoya], { ...tap(zoyaCard!), clientActionId: "zoya-confirms-own-mail" });
+      const after = yield* asks.read(opened.askId, [zoya]);
+      assert.isNotNull(after.widget.closedAt);
     }).pipe(Effect.provide(layer)),
 );

@@ -22,9 +22,11 @@ import {
 import {
   DEFAULT_AGENT_ROOT,
   FrameReader,
+  MAX_ARGV_ENTRIES,
   SAFE_ENV_KEY_PATTERN,
   SAFE_ID_PATTERN,
   encodeFrame,
+  splitTrailingArgs,
   type RunRequest,
   type RunnerFrame,
 } from "./protocol.ts";
@@ -71,6 +73,16 @@ const RESERVED_CHILD_ENV_KEYS = new Set<string>([
   "KIN_MCP_PORT",
   "KIN_MCP_SOCK",
   "KIN_CHILD_ENV_FILE",
+  "KIN_ARGV_DIR",
+  "KIN_WORK_DIR",
+  "KIN_CWD",
+  // inside.sh's own variables: the environment file is sourced in the same shell.
+  "argv_dir",
+  "work_dir",
+  "run_cwd",
+  "arg_file",
+  "arg",
+  "env_file",
   "KIN_CLEAR_NO_PROXY",
   "KIN_AGENT_ROOT",
   "KIN_HOST_HOME",
@@ -281,30 +293,6 @@ export function buildChildToolchainPath(
   return [...new Set(parts)].join(":");
 }
 
-/** Verify no symlink exists on any path component from `baseDir` down to `targetPath`. */
-export function assertNoSymlinkComponents(baseDir: string, targetPath: string): void {
-  const resolvedBase = NodePath.resolve(baseDir);
-  const resolvedTarget = NodePath.resolve(targetPath);
-  const baseStat = NodeFS.lstatSync(resolvedBase);
-  if (baseStat.isSymbolicLink() || !baseStat.isDirectory()) {
-    throw new Error(`Base directory is not a real directory: ${resolvedBase}`);
-  }
-  const relative = NodePath.relative(resolvedBase, resolvedTarget);
-  if (relative.startsWith("..") || NodePath.isAbsolute(relative)) {
-    throw new Error(`Path ${resolvedTarget} escapes base ${resolvedBase}`);
-  }
-  if (relative === "") return;
-  let current = resolvedBase;
-  for (const part of relative.split(NodePath.sep)) {
-    if (!part) continue;
-    current = NodePath.join(current, part);
-    const stat = NodeFS.lstatSync(current);
-    if (stat.isSymbolicLink() || !stat.isDirectory()) {
-      throw new Error(`Path component is not a real directory: ${current}`);
-    }
-  }
-}
-
 export interface PinnedDirHandle {
   readonly fd: number;
   readonly path: string;
@@ -435,10 +423,10 @@ export function stagePinnedDir(dirFd: number, destDir: string): void {
 
 /**
  * Rewrite `--bind <path> <path>` / `--ro-bind <path> <path>` in the bwrap argument
- * prefix (before ` -- `) to bind from a verified source path (or `/proc/self/fd/<n>`)
- * so bwrap never re-resolves a caller-writable path.
+ * prefix (before ` -- `) to bind from a verified source path, so bwrap never resolves
+ * a caller-writable path.
  */
-export function pinBwrapMountsToFds(
+export function rebindMountSources(
   wrapped: string,
   bindings: ReadonlyArray<{
     readonly flag: "--bind" | "--ro-bind";
@@ -557,6 +545,11 @@ export function validateRunRequest(
   if (kind === "run") {
     if (!Array.isArray(obj.argv) || obj.argv.length === 0) {
       throw new Error("argv must be a non-empty array");
+    }
+    if (obj.argv.length > MAX_ARGV_ENTRIES) {
+      throw new Error(
+        `argv has ${obj.argv.length} entries; at most ${MAX_ARGV_ENTRIES} are accepted`,
+      );
     }
     for (const item of obj.argv) {
       if (typeof item !== "string" || item.includes("\0")) {
@@ -846,11 +839,100 @@ async function startHostMcpBridge(
   throw new Error(`Timed out waiting for host MCP bridge socket ${mcpSockPath}`);
 }
 
+/** A folder the runner writes into by handle, so swapping its path for a link moves nothing. */
+export interface DirHandle {
+  readonly fd: number;
+  readonly path: string;
+}
+
+const O_DIR_NOFOLLOW =
+  NodeFS.constants.O_RDONLY | NodeFS.constants.O_DIRECTORY | NodeFS.constants.O_NOFOLLOW;
+
+/** Opens a folder for writing into by handle; refuses a link. */
+export function openDirHandle(dirPath: string): DirHandle {
+  return { fd: NodeFS.openSync(dirPath, O_DIR_NOFOLLOW), path: dirPath };
+}
+
+/** Linux resolves `/proc/self/fd/<n>/<name>` inside the held folder; elsewhere the runner is its own user. */
+function entryIn(dir: DirHandle, name: string): string {
+  if (name === "" || name === "." || name === ".." || name.includes("/") || name.includes("\0")) {
+    throw new Error(`Not a plain entry name: ${JSON.stringify(name)}`);
+  }
+  return currentPlatform() === "linux"
+    ? `/proc/self/fd/${dir.fd}/${name}`
+    : NodePath.join(dir.path, name);
+}
+
+/** Creates a file inside the held folder: never an existing file, never through a link, 0600. */
+export function writeNewFileIn(dir: DirHandle, name: string, content: string): void {
+  const fd = NodeFS.openSync(
+    entryIn(dir, name),
+    NodeFS.constants.O_WRONLY |
+      NodeFS.constants.O_CREAT |
+      NodeFS.constants.O_EXCL |
+      NodeFS.constants.O_NOFOLLOW,
+    0o600,
+  );
+  try {
+    NodeFS.writeFileSync(fd, content);
+  } finally {
+    NodeFS.closeSync(fd);
+  }
+}
+
+/** Creates a new folder inside the held folder (never an existing one) and holds it. */
+export function makeDirIn(dir: DirHandle, name: string): DirHandle {
+  NodeFS.mkdirSync(entryIn(dir, name), { mode: 0o700 });
+  return {
+    fd: NodeFS.openSync(entryIn(dir, name), O_DIR_NOFOLLOW),
+    path: NodePath.join(dir.path, name),
+  };
+}
+
+function closeDirHandle(dir: DirHandle | undefined): void {
+  if (dir === undefined) return;
+  try {
+    NodeFS.closeSync(dir.fd);
+  } catch {
+    // Already closed.
+  }
+}
+
+/**
+ * Removes a run's folder even when the run locked parts of it (`chmod 000`): restores the owner's
+ * access to each folder first, never following a link. Runs only after the run's processes are gone.
+ */
+export function removeTree(target: string): void {
+  const restore = (entry: string): void => {
+    let stat: NodeFS.Stats;
+    try {
+      stat = NodeFS.lstatSync(entry);
+    } catch {
+      return;
+    }
+    if (stat.isSymbolicLink() || !stat.isDirectory()) return;
+    try {
+      NodeFS.chmodSync(entry, 0o700);
+    } catch {
+      // Not ours to change; rmSync reports what it can't remove.
+    }
+    let names: string[] = [];
+    try {
+      names = NodeFS.readdirSync(entry);
+    } catch {
+      return;
+    }
+    for (const name of names) restore(NodePath.join(entry, name));
+  };
+  restore(target);
+  NodeFS.rmSync(target, { recursive: true, force: true });
+}
+
 function writeChildEnvFile(
-  envFilePath: string,
+  home: DirHandle,
   requestEnv: Readonly<Record<string, string>>,
   enforcedEnv: Readonly<Record<string, string>>,
-): void {
+): string {
   const lines: string[] = [];
   for (const [key, value] of Object.entries(requestEnv)) {
     if (RESERVED_CHILD_ENV_KEYS.has(key)) continue;
@@ -859,7 +941,22 @@ function writeChildEnvFile(
   for (const [key, value] of Object.entries(enforcedEnv)) {
     lines.push(`export ${key}=${shellQuote(value)}`);
   }
-  NodeFS.writeFileSync(envFilePath, `${lines.join("\n")}\n`, { mode: 0o600 });
+  writeNewFileIn(home, ".kin-env.sh", `${lines.join("\n")}\n`);
+  return NodePath.join(home.path, ".kin-env.sh");
+}
+
+/**
+ * One file per argument, read back by inside.sh into "$@": no argument is ever joined into a
+ * command string or parsed by a shell, and none shows on the host's command lines.
+ */
+function writeArgvDir(home: DirHandle, argv: ReadonlyArray<string>): string {
+  const argvDir = makeDirIn(home, ".kin-argv");
+  try {
+    argv.forEach((arg, index) => writeNewFileIn(argvDir, String(index).padStart(6, "0"), arg));
+  } finally {
+    closeDirHandle(argvDir);
+  }
+  return argvDir.path;
 }
 
 function parseMcpPort(raw: string | undefined): number {
@@ -884,6 +981,8 @@ interface ExecutionCallbacks {
     signalChild: (sig: NodeJS.Signals) => void,
     abortRun: () => void,
   ) => void;
+  /** The run's own result, reported before clean-up starts. */
+  readonly onExit?: (result: ExecutionResult) => void;
 }
 
 export interface ExecutionResult {
@@ -910,105 +1009,17 @@ export async function executeRequest(
   const workRoot = NodePath.join(options.agentRoot, "work");
   const homesRoot = NodePath.join(options.agentRoot, "homes");
   const inRoot = NodePath.join(options.agentRoot, "in");
-
-  NodeFS.mkdirSync(workRoot, { recursive: true, mode: 0o700 });
-  NodeFS.mkdirSync(homesRoot, { recursive: true, mode: 0o700 });
-
   const workDir = NodePath.join(workRoot, req.thread);
 
-  if (!NodeFS.existsSync(workDir)) {
-    NodeFS.mkdirSync(workDir, { mode: 0o700 });
-  }
-  const pinnedHandles: PinnedDirHandle[] = [];
-  const closePinnedHandles = (): void => {
-    while (pinnedHandles.length > 0) {
-      const h = pinnedHandles.pop()!;
-      try {
-        NodeFS.closeSync(h.fd);
-      } catch {
-        // Already closed.
-      }
-    }
+  // Every clean-up step runs, last registered first; a failing step is logged, never thrown, so
+  // it can neither stop the others nor replace the run's own result.
+  const cleanUps: Array<{ readonly label: string; readonly step: () => void | Promise<void> }> = [];
+  const atCleanUp = (label: string, step: () => void | Promise<void>): void => {
+    cleanUps.push({ label, step });
   };
 
-  let workPin: PinnedDirHandle;
-  let homePin: PinnedDirHandle;
-  let inPin: PinnedDirHandle | undefined;
-  let realWorkDir: string;
-  let realCwd: string;
-  let homeDir: string;
-  let homeTmpDir: string;
-  let inThreadDir: string | undefined;
-
-  try {
-    workPin = openPinnedDir(workRoot, req.thread)!;
-    pinnedHandles.push(workPin);
-    realWorkDir = workPin.path;
-
-    if (req.cwd !== workDir) {
-      assertNoSymlinkComponents(realWorkDir, req.cwd);
-    }
-    realCwd = NodeFS.realpathSync(req.cwd);
-    if (realCwd !== realWorkDir && !realCwd.startsWith(`${realWorkDir}${NodePath.sep}`)) {
-      throw new Error(`Resolved cwd ${realCwd} escapes ${realWorkDir}`);
-    }
-
-    homeDir = NodePath.join(homesRoot, req.run);
-    if (!NodeFS.existsSync(homeDir)) {
-      NodeFS.mkdirSync(homeDir, { mode: 0o700 });
-    }
-    homePin = openPinnedDir(homesRoot, req.run)!;
-    pinnedHandles.push(homePin);
-    homeDir = homePin.path;
-
-    homeTmpDir = NodePath.join(homeDir, "tmp");
-    if (!NodeFS.existsSync(homeTmpDir)) {
-      NodeFS.mkdirSync(homeTmpDir, { mode: 0o700 });
-    }
-    assertNoSymlinkComponents(homeDir, homeTmpDir);
-
-    if (NodeFS.existsSync(inRoot)) {
-      inPin = openPinnedDir(inRoot, req.thread, { allowMissing: true });
-      if (inPin !== undefined) {
-        pinnedHandles.push(inPin);
-        inThreadDir = inPin.path;
-      }
-    }
-  } catch (err) {
-    closePinnedHandles();
-    throw err;
-  }
-
-  // Create temporary peer folder as agent user (H1) during selftest to prove cross-run isolation.
-  let selftestPeerDir: string | undefined;
-  let selftestPeerFile: string | undefined;
-  if (req.kind === "selftest") {
-    selftestPeerDir = NodeFS.mkdtempSync(NodePath.join(workRoot, ".selftest-peer-"));
-    NodeFS.chmodSync(selftestPeerDir, 0o700);
-    selftestPeerFile = NodePath.join(selftestPeerDir, "canary");
-    NodeFS.writeFileSync(selftestPeerFile, "peer-run-secret\n", { mode: 0o600 });
-  }
-
-  const preferredTmp = process.env.TMPDIR || "/tmp/kin-runner";
-  const runTmpDir = createRunnerTmpDir(preferredTmp, options.localMode && isLinux);
-  const mcpSockPath = NodePath.join(runTmpDir, "mcp.sock");
-
-  const savedTmpdir = process.env.TMPDIR;
-  const savedClaudeTmpdir = process.env.CLAUDE_CODE_TMPDIR;
-  process.env.TMPDIR = runTmpDir;
-  process.env.CLAUDE_CODE_TMPDIR = homeTmpDir;
-
-  const cleanHostEnv: NodeJS.ProcessEnv = {
-    PATH: "/usr/bin:/bin",
-    TMPDIR: runTmpDir,
-    HOME: homeDir,
-  };
-
-  let hostMcpBridge: NodeChildProcess.ChildProcess | undefined;
-  let sandboxInitialized = false;
   let child: NodeChildProcess.ChildProcess | undefined;
   let aborted = false;
-
   const terminateChild = async (): Promise<void> => {
     if (!child || child.pid === undefined || child.exitCode !== null || child.signalCode !== null) {
       return;
@@ -1038,8 +1049,91 @@ export async function executeRequest(
   };
 
   try {
+    NodeFS.mkdirSync(workRoot, { recursive: true, mode: 0o700 });
+    try {
+      NodeFS.mkdirSync(workDir, { mode: 0o700 });
+    } catch (err) {
+      // Another run of this thread may have made it first; openPinnedDir checks what is there.
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+    }
+    const workPin = openPinnedDir(workRoot, req.thread)!;
+    NodeFS.closeSync(workPin.fd);
+    const realWorkDir = workPin.path;
+    // Entered inside the sandbox (inside.sh): resolving it out here could follow a link that
+    // another run of this thread swaps in before the run starts.
+    const cwdInWork = NodePath.join(realWorkDir, NodePath.relative(workDir, req.cwd));
+
+    let inPin: PinnedDirHandle | undefined;
+    if (NodeFS.existsSync(inRoot)) {
+      inPin = openPinnedDir(inRoot, req.thread, { allowMissing: true });
+      if (inPin !== undefined) {
+        const held = inPin;
+        atCleanUp("close in/<thread>", () => NodeFS.closeSync(held.fd));
+      }
+    }
+
+    const preferredTmp = process.env.TMPDIR || "/tmp/kin-runner";
+    const runTmpDir = createRunnerTmpDir(preferredTmp, options.localMode && isLinux);
+    atCleanUp("remove the runner's temporary folder", () => removeTree(runTmpDir));
+    const mcpSockPath = NodePath.join(runTmpDir, "mcp.sock");
+
+    // The launch's own home. Under the unit it sits in the instance's private /tmp, which no other
+    // run can see and systemd removes when the instance stops, however it stops. In local mode,
+    // a fresh folder under homes/, which every sandbox sees only as its own.
+    let homePath: string;
+    if (options.localMode) {
+      NodeFS.mkdirSync(homesRoot, { recursive: true, mode: 0o700 });
+      homePath = NodeFS.mkdtempSync(NodePath.join(homesRoot, `${req.run}-`));
+    } else {
+      homePath = NodePath.join(runTmpDir, "home");
+      NodeFS.mkdirSync(homePath, { mode: 0o700 });
+    }
+    atCleanUp("remove the run's home", () => removeTree(homePath));
+    // Its real path: the sandbox binds real paths, and the agent root may sit behind a link.
+    homePath = NodeFS.realpathSync(homePath);
+    const home = openDirHandle(homePath);
+    atCleanUp("close the run's home", () => closeDirHandle(home));
+    const homeTmp = makeDirIn(home, "tmp");
+    closeDirHandle(homeTmp);
+    const homeDir = home.path;
+    const homeTmpDir = homeTmp.path;
+
+    // A temporary peer folder made as the agent user (H1) proves cross-run isolation.
+    let selftestPeerFile: string | undefined;
+    if (req.kind === "selftest") {
+      const peerDir = NodeFS.mkdtempSync(NodePath.join(workRoot, ".selftest-peer-"));
+      atCleanUp("remove the self-test peer folder", () => removeTree(peerDir));
+      const peer = openDirHandle(peerDir);
+      try {
+        writeNewFileIn(peer, "canary", "peer-run-secret\n");
+      } finally {
+        closeDirHandle(peer);
+      }
+      selftestPeerFile = NodePath.join(peerDir, "canary");
+    }
+
+    const savedTmpdir = process.env.TMPDIR;
+    const savedClaudeTmpdir = process.env.CLAUDE_CODE_TMPDIR;
+    process.env.TMPDIR = runTmpDir;
+    process.env.CLAUDE_CODE_TMPDIR = homeTmpDir;
+    atCleanUp("restore the runner's environment", () => {
+      if (savedTmpdir === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = savedTmpdir;
+      if (savedClaudeTmpdir === undefined) delete process.env.CLAUDE_CODE_TMPDIR;
+      else process.env.CLAUDE_CODE_TMPDIR = savedClaudeTmpdir;
+    });
+
+    const cleanHostEnv: NodeJS.ProcessEnv = {
+      PATH: "/usr/bin:/bin",
+      TMPDIR: runTmpDir,
+      HOME: homeDir,
+    };
+
     if (isLinux && options.mcpPort > 0) {
-      hostMcpBridge = await startHostMcpBridge(mcpSockPath, options.mcpPort, cleanHostEnv);
+      const bridge = await startHostMcpBridge(mcpSockPath, options.mcpPort, cleanHostEnv);
+      atCleanUp("stop the MCP bridge", () => {
+        if (bridge.exitCode === null) bridge.kill("SIGTERM");
+      });
     }
 
     const hostNames = hostNamesForMachine(NodeOS.hostname());
@@ -1058,9 +1152,9 @@ export async function executeRequest(
       hostHome: options.hostHome,
       workDir: realWorkDir,
       homeDir,
-      // On Linux, in/<thread> is mounted directly from its pinned O_DIRECTORY|O_NOFOLLOW fd
-      // (/proc/self/fd/5) so srt never re-resolves the path on disk during wrapWithSandbox.
-      inThreadDir: isLinux ? undefined : inThreadDir,
+      // On Linux, in/<thread> is mounted from a copy staged through its O_NOFOLLOW handle below,
+      // so neither srt nor bwrap ever resolves the kin-writable path.
+      inThreadDir: isLinux ? undefined : inPin?.path,
       mcpPort: options.mcpPort,
       internet: req.internet,
       provider: req.provider,
@@ -1084,9 +1178,14 @@ export async function executeRequest(
         : undefined;
 
     await SandboxManager.initialize(config, askCallback, false);
-    sandboxInitialized = true;
+    atCleanUp("reset the sandbox runtime", async () => {
+      try {
+        SandboxManager.cleanupAfterCommand();
+      } finally {
+        await SandboxManager.reset();
+      }
+    });
 
-    const childEnvFile = NodePath.join(homeDir, ".kin-env.sh");
     const enforcedEnv: Record<string, string> = {
       HOME: homeDir,
       TMPDIR: homeTmpDir,
@@ -1114,10 +1213,14 @@ export async function executeRequest(
         if (req.selftest.skipOnline) enforcedEnv.SELFTEST_SKIP_ONLINE = "1";
       }
     }
-    writeChildEnvFile(childEnvFile, req.env, enforcedEnv);
+    const childEnvFile = writeChildEnvFile(home, req.env, enforcedEnv);
+    const argvDir = writeArgvDir(home, req.argv);
 
     const innerAssignments = [
       `KIN_CHILD_ENV_FILE=${shellQuote(childEnvFile)}`,
+      `KIN_ARGV_DIR=${shellQuote(argvDir)}`,
+      `KIN_WORK_DIR=${shellQuote(realWorkDir)}`,
+      `KIN_CWD=${shellQuote(cwdInWork)}`,
       ...(isLinux && options.mcpPort > 0
         ? [
             `KIN_MCP_PORT=${shellQuote(String(options.mcpPort))}`,
@@ -1126,7 +1229,7 @@ export async function executeRequest(
         : []),
       ...(!isLinux ? ["KIN_CLEAR_NO_PROXY=1"] : []),
     ];
-    const innerCommand = `${innerAssignments.join(" ")} exec ${shellQuote(INSIDE_SH)} ${req.argv.map(shellQuote).join(" ")}`;
+    const innerCommand = `${innerAssignments.join(" ")} exec ${shellQuote(INSIDE_SH)}`;
 
     const wrapped = await SandboxManager.wrapWithSandbox(
       innerCommand,
@@ -1138,68 +1241,60 @@ export async function executeRequest(
       },
     );
 
-    // Pin work/<thread> and homes/<run> to their already-opened O_DIRECTORY|O_NOFOLLOW
-    // descriptors (/proc/self/fd/<n>), and snapshot in/<thread> from its open fd into
-    // agent-private runTmpDir/in-stage (since bwrap 0.9.0 calls realpath() on --ro-bind
-    // sources, which would otherwise re-resolve /proc/self/fd/<n> back to kin-writable in/).
+    // work/ binds by path: only this uid renames in it, and a passed fd would hand the command
+    // a host folder handle (bwrap 0.9.0 re-resolves /proc/self/fd sources anyway).
+    // in/<thread>, which kin can rename, is copied through its O_NOFOLLOW handle and bound.
     let spawnCommand = wrapped;
-    const baseStdio: Array<"inherit" | "pipe" | number> = callbacks.inheritStdio
+    const baseStdio: Array<"inherit" | "pipe"> = callbacks.inheritStdio
       ? ["inherit", "inherit", "inherit"]
       : ["pipe", "pipe", "pipe"];
-    if (isLinux) {
-      const fdBindings: Array<{
-        readonly flag: "--bind" | "--ro-bind";
-        readonly hostPath: string;
-        readonly sourcePath: string;
-      }> = [];
-      baseStdio.push(workPin.fd);
-      fdBindings.push({ flag: "--bind", hostPath: workPin.path, sourcePath: "/proc/self/fd/3" });
-      baseStdio.push(homePin.fd);
-      fdBindings.push({ flag: "--bind", hostPath: homePin.path, sourcePath: "/proc/self/fd/4" });
-      if (inPin !== undefined) {
-        const stagedInDir = NodePath.join(runTmpDir, "in-stage");
-        stagePinnedDir(inPin.fd, stagedInDir);
-        fdBindings.push({ flag: "--ro-bind", hostPath: inPin.path, sourcePath: stagedInDir });
-      }
-      spawnCommand = pinBwrapMountsToFds(wrapped, fdBindings);
+    if (isLinux && inPin !== undefined) {
+      const stagedInDir = NodePath.join(runTmpDir, "in-stage");
+      stagePinnedDir(inPin.fd, stagedInDir);
+      spawnCommand = rebindMountSources(wrapped, [
+        { flag: "--ro-bind", hostPath: inPin.path, sourcePath: stagedInDir },
+      ]);
     }
 
     const beforeOom = isLinux ? readOwnCgroupOomKills() : undefined;
 
+    atCleanUp("stop the run's processes", terminateChild);
     // Spawn bwrap with ONLY cleanHostEnv so request env (LD_PRELOAD, BASH_ENV, etc.)
     // never reaches bwrap itself before --unshare-net (critique #2).
-    child = NodeChildProcess.spawn("/bin/sh", ["-c", spawnCommand], {
-      cwd: realCwd,
+    const spawned = NodeChildProcess.spawn("/bin/sh", ["-c", spawnCommand], {
+      // The folder's own mount point: no run can rename or swap it from inside a sandbox.
+      cwd: realWorkDir,
       env: cleanHostEnv,
       detached: true,
       stdio: baseStdio,
     });
+    child = spawned;
 
-    if (child.pid !== undefined) {
-      callbacks.onStarted?.(child.pid);
+    if (spawned.pid !== undefined) {
+      callbacks.onStarted?.(spawned.pid);
     }
 
     if (!callbacks.inheritStdio) {
-      child.stdout?.on("data", (chunk: Buffer) => callbacks.onStdout?.(chunk));
-      child.stderr?.on("data", (chunk: Buffer) => callbacks.onStderr?.(chunk));
+      spawned.stdout?.on("data", (chunk: Buffer) => callbacks.onStdout?.(chunk));
+      spawned.stderr?.on("data", (chunk: Buffer) => callbacks.onStderr?.(chunk));
       callbacks.attachStdin?.(
         (chunk) => {
-          if (child?.stdin && !child.stdin.destroyed) child.stdin.write(chunk);
+          if (spawned.stdin && !spawned.stdin.destroyed) spawned.stdin.write(chunk);
         },
         () => {
-          if (child?.stdin && !child.stdin.destroyed) child.stdin.end();
+          if (spawned.stdin && !spawned.stdin.destroyed) spawned.stdin.end();
         },
       );
     }
 
     callbacks.attachControl?.(
       (sig) => {
-        if (!child || child.pid === undefined) return;
+        if (spawned.pid === undefined) return;
         try {
-          process.kill(-child.pid, sig);
+          process.kill(-spawned.pid, sig);
         } catch {
           try {
-            child.kill(sig);
+            spawned.kill(sig);
           } catch {
             // Already exited.
           }
@@ -1215,14 +1310,14 @@ export async function executeRequest(
       code: number | null;
       signal: NodeJS.Signals | null;
     }>((resolve, reject) => {
-      child!.once("error", reject);
-      child!.once("exit", (code, signal) => resolve({ code, signal }));
+      spawned.once("error", reject);
+      spawned.once("exit", (code, signal) => resolve({ code, signal }));
     });
 
     // Reap any surviving members of the child's process group (e.g. backgrounded daemons).
-    if (child.pid !== undefined) {
+    if (spawned.pid !== undefined) {
       try {
-        process.kill(-child.pid, "SIGKILL");
+        process.kill(-spawned.pid, "SIGKILL");
       } catch {
         // Process group already empty.
       }
@@ -1240,43 +1335,23 @@ export async function executeRequest(
       process.stderr.write(`[kin-agent] run=${req.run} violation: ${v.line}\n`);
     }
 
-    return {
+    const result: ExecutionResult = {
       code: aborted ? null : exitResult.code,
       signal: aborted ? "SIGTERM" : exitResult.signal,
       oomKilled,
     };
+    // The run's own result is reported before anything is cleaned up.
+    callbacks.onExit?.(result);
+    return result;
   } finally {
-    await terminateChild();
-    if (hostMcpBridge && hostMcpBridge.exitCode === null) {
+    for (const { label, step } of cleanUps.reverse()) {
       try {
-        hostMcpBridge.kill("SIGTERM");
-      } catch {
-        // Already exited.
+        await step();
+      } catch (err) {
+        process.stderr.write(
+          `[kin-agent] run=${req.run} clean-up step "${label}" failed: ${err instanceof Error ? err.message : String(err)}\n`,
+        );
       }
-    }
-    if (sandboxInitialized) {
-      try {
-        SandboxManager.cleanupAfterCommand();
-      } catch {
-        // Ignore cleanup errors.
-      }
-      try {
-        await SandboxManager.reset();
-      } catch {
-        // Ignore reset errors.
-      }
-    }
-    if (savedTmpdir === undefined) delete process.env.TMPDIR;
-    else process.env.TMPDIR = savedTmpdir;
-    if (savedClaudeTmpdir === undefined) delete process.env.CLAUDE_CODE_TMPDIR;
-    else process.env.CLAUDE_CODE_TMPDIR = savedClaudeTmpdir;
-
-    // Critique #4: remove homes/<run> on exit so per-run caches don't accumulate.
-    closePinnedHandles();
-    NodeFS.rmSync(homeDir, { recursive: true, force: true });
-    NodeFS.rmSync(runTmpDir, { recursive: true, force: true });
-    if (selftestPeerDir) {
-      NodeFS.rmSync(selftestPeerDir, { recursive: true, force: true });
     }
   }
 }
@@ -1348,6 +1423,12 @@ async function runSocketMode(bwrapVersion: string, bwrapBin: string): Promise<vo
       finish();
     });
 
+    // `systemctl stop` sends SIGTERM: stop the run and clean up as when the client leaves.
+    process.once("SIGTERM", () => {
+      if (abortRun !== undefined) abortRun();
+      else socket.destroy();
+    });
+
     socket.on("error", () => {
       abortRun?.();
       finish();
@@ -1390,15 +1471,16 @@ async function runSocketMode(bwrapVersion: string, bwrapBin: string): Promise<vo
                   signalChild = sig;
                   abortRun = abort;
                 },
+                onExit: (result) =>
+                  send({
+                    type: "exit",
+                    code: result.code,
+                    signal: result.signal,
+                    oomKilled: result.oomKilled,
+                  }),
               },
             )
-              .then((result) => {
-                send({
-                  type: "exit",
-                  code: result.code,
-                  signal: result.signal,
-                  oomKilled: result.oomKilled,
-                });
+              .then(() => {
                 socket.end(finish);
               })
               .catch((err) => {
@@ -1435,11 +1517,12 @@ async function runLocalMode(
 ): Promise<number> {
   let requestFile: string | undefined;
   let oomFile: string | undefined;
-  for (let i = 0; i < args.length; i++) {
-    if (args[i] === "--request-file") {
-      requestFile = args[++i];
-    } else if (args[i] === "--oom-file") {
-      oomFile = args[++i];
+  const { own, trailing } = splitTrailingArgs(args);
+  for (let i = 0; i < own.length; i++) {
+    if (own[i] === "--request-file") {
+      requestFile = own[++i];
+    } else if (own[i] === "--oom-file") {
+      oomFile = own[++i];
     }
   }
   if (!requestFile) {
@@ -1458,7 +1541,11 @@ async function runLocalMode(
     }
   }
 
-  const parsed: unknown = JSON.parse(rawText);
+  const raw: unknown = JSON.parse(rawText);
+  const parsed =
+    typeof raw === "object" && raw !== null && Array.isArray((raw as { argv?: unknown }).argv)
+      ? { ...raw, argv: [...(raw as { argv: ReadonlyArray<unknown> }).argv, ...trailing] }
+      : raw;
   const agentRoot = process.env.KIN_AGENT_ROOT || DEFAULT_AGENT_ROOT;
   const hostHome = process.env.KIN_HOST_HOME || NodeOS.homedir();
   const mcpPort = parseMcpPort(process.env.KIN_MCP_PORT);
@@ -1482,11 +1569,13 @@ async function runLocalMode(
         attachControl: (_sig, abort) => {
           abortRun = abort;
         },
+        onExit: (exited) => {
+          if (exited.oomKilled && oomFile) {
+            NodeFS.writeFileSync(oomFile, "1\n", { mode: 0o600 });
+          }
+        },
       },
     );
-    if (result.oomKilled && oomFile) {
-      NodeFS.writeFileSync(oomFile, "1\n", { mode: 0o600 });
-    }
     if (result.code !== null) return result.code;
     if (result.signal === "SIGKILL") return 137;
     if (result.signal === "SIGTERM") return 143;
@@ -1499,7 +1588,7 @@ async function runLocalMode(
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
-  const localMode = args.includes("--local");
+  const localMode = splitTrailingArgs(args).own.includes("--local");
   const { bwrapVersion, bwrapBin } = startupChecks(localMode);
   if (localMode) {
     const exitCode = await runLocalMode(args, bwrapVersion, bwrapBin);

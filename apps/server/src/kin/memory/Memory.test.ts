@@ -1684,8 +1684,10 @@ it.live("gives a shared turn its chat's own folder, made fresh and holding no me
       const lead = KinAgentId.make("lead-a");
       const own = yield* memory.prepareWakeup(orgA, "owner", { lead });
       expect(yield* filesIn(own.read)).toContain("deferrals/def-001.md");
-      const member = yield* memory.chatCheckout(orgA, lead, "teammate-direct");
-      const group = yield* memory.chatCheckout(orgA, lead, "team-room");
+      const member = yield* memory.chatCheckout(orgA, lead, "teammate-direct", {
+        audienceKey: "zoya",
+      });
+      const group = yield* memory.chatCheckout(orgA, lead, "team-room", { audienceKey: "zoya" });
       expect(member.startsWith(`${own.read}-c`)).toBe(true);
       expect(group.startsWith(`${own.read}-c`)).toBe(true);
       expect(member).not.toBe(group);
@@ -1693,10 +1695,18 @@ it.live("gives a shared turn its chat's own folder, made fresh and holding no me
         expect(yield* filesIn(folder)).toEqual([]);
         expect(yield* fs.exists(`${folder}/.git`)).toBe(true);
       }
-      // Whatever a turn left is gone at the chat's next turn; the other chat's stays its own.
+      // Files the agent writes stay across turns in the same chat; reset empties it fresh.
       yield* fs.writeFileString(`${member}/left.md`, "Invented leftover");
       const before = (yield* fs.stat(member)).ino;
-      expect(yield* memory.chatCheckout(orgA, lead, "teammate-direct")).toBe(member);
+      expect(
+        yield* memory.chatCheckout(orgA, lead, "teammate-direct", { audienceKey: "zoya" }),
+      ).toBe(member);
+      expect((yield* fs.stat(member)).ino).toEqual(before);
+      expect(yield* filesIn(member)).toEqual(["left.md"]);
+      expect(yield* filesIn(group)).toEqual([]);
+      expect(yield* memory.chatCheckout(orgA, lead, "teammate-direct", { reset: true })).toBe(
+        member,
+      );
       expect((yield* fs.stat(member)).ino).not.toEqual(before);
       expect(yield* filesIn(member)).toEqual([]);
       expect(yield* filesIn(group)).toEqual([]);
@@ -1720,6 +1730,83 @@ it.live("gives a shared turn its chat's own folder, made fresh and holding no me
   ),
 );
 
+it.live(
+  "keeps agent files in a chat folder across turns while readers match, and empties it when readers change or reset is requested",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const filesIn = (folder: string) =>
+        fs
+          .readDirectory(folder, { recursive: true })
+          .pipe(
+            Effect.map((all) =>
+              all.filter((file) => file !== ".git" && !file.startsWith(".git/")).toSorted(),
+            ),
+          );
+      const { root, source } = yield* fixtureRepository();
+      yield* Effect.gen(function* () {
+        const memory = yield* Memory.Memory;
+        const lead = KinAgentId.make("lead-a");
+        const folder = yield* memory.chatCheckout(orgA, lead, "team-room", {
+          audienceKey: "owner,zoya",
+        });
+        yield* fs.writeFileString(`${folder}/draft.md`, "Invented draft");
+        const inoBefore = (yield* fs.stat(folder)).ino;
+
+        // Same chat, same readers: agent's files persist across turns.
+        expect(
+          yield* memory.chatCheckout(orgA, lead, "team-room", { audienceKey: "owner,zoya" }),
+        ).toBe(folder);
+        expect((yield* fs.stat(folder)).ino).toEqual(inoBefore);
+        expect(yield* filesIn(folder)).toEqual(["draft.md"]);
+        expect(yield* fs.readFileString(`${folder}/draft.md`)).toBe("Invented draft");
+
+        // Readers change (new teammate joins): folder is emptied so pre-join files cannot leak.
+        expect(
+          yield* memory.chatCheckout(orgA, lead, "team-room", {
+            audienceKey: "arjun,owner,zoya",
+          }),
+        ).toBe(folder);
+        expect(yield* filesIn(folder)).toEqual([]);
+
+        // Explicit reset (e.g. bills turn): folder is emptied even with the same readers.
+        yield* fs.writeFileString(`${folder}/bill-note.md`, "Invented bill note");
+        expect(yield* memory.chatCheckout(orgA, lead, "team-room", { reset: true })).toBe(folder);
+        expect(yield* filesIn(folder)).toEqual([]);
+
+        // Outside content has a folder of its own, which no chat id can name.
+        const outside = yield* memory.chatCheckout(orgA, lead, "team-room", {
+          reset: true,
+          outside: true,
+        });
+        assert.notStrictEqual(outside, folder);
+        assert.notStrictEqual(
+          yield* memory.chatCheckout(orgA, lead, "team-room#outside", { reset: true }),
+          outside,
+        );
+
+        // A reset leaves no key: a later turn whose readers key is empty (a chat with no
+        // members) still starts fresh rather than inheriting the reset turn's files.
+        yield* fs.writeFileString(`${folder}/outside-note.md`, "Invented outside note");
+        expect(yield* memory.chatCheckout(orgA, lead, "team-room", { audienceKey: "" })).toBe(
+          folder,
+        );
+        expect(yield* filesIn(folder)).toEqual([]);
+      }).pipe(
+        Effect.provide(
+          memoryTestLayer.pipe(
+            Layer.provide(configLayer(`${root}/state`, source)),
+            Layer.provide(gitLayer),
+            Layer.provide(NodeServices.layer),
+          ),
+        ),
+      );
+    }).pipe(
+      Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+      Effect.scoped,
+    ),
+);
+
 it.live.each(["lead", "chat"] as const)(
   "rebuilds a %s folder a turn left a read-only folder in, leaving nothing staged",
   (kind) =>
@@ -1735,7 +1822,7 @@ it.live.each(["lead", "chat"] as const)(
             ? memory
                 .prepareWakeup(orgA, `owner-${++turns}`, { lead })
                 .pipe(Effect.map(({ read }) => read))
-            : memory.chatCheckout(orgA, lead, "team-room");
+            : memory.chatCheckout(orgA, lead, "team-room", { reset: true });
         const folder = yield* build();
         yield* fs.makeDirectory(`${folder}/locked`);
         yield* fs.writeFileString(`${folder}/locked/kept.md`, "Invented leftover");

@@ -4,6 +4,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { typedBy } from "../chat/keySent.ts";
 import { heldWork } from "./KinBudget.ts";
+import { markLabelledRecordsShown, standingTitle } from "./OutsideContent.ts";
 import { DAY_MS } from "../durations.ts";
 import { iso } from "../dayText.ts";
 
@@ -83,9 +84,13 @@ export const relaysFor = Effect.fn("KinLeadPrompt.relays")(function* (input: {
     resolvedAt: string | null;
     resolution: string | null;
     reply: string | null;
+    afterOutside: number;
   }>`SELECT COALESCE(p.display_name, w.person_id) AS "toName", m.body,
       w.created_at AS "createdAt", w.resolved_at AS "resolvedAt", w.resolution,
-      ${reply} AS reply
+      ${reply} AS reply,
+      (json_extract(m.relay_json, '$.afterReading') IS NOT NULL OR EXISTS (
+        SELECT 1 FROM kin_wakeup_outside_reads o WHERE o.org_id = m.org_id
+          AND o.wakeup_id IN (m.source_wakeup_id, m.posting_wakeup_id))) AS "afterOutside"
     FROM ${relayRows(sql, input, personId)}
     ORDER BY w.created_at DESC, w.waiting_id LIMIT ${RELAYS_SHOWN}`;
   const rest =
@@ -100,7 +105,7 @@ export const relaysFor = Effect.fn("KinLeadPrompt.relays")(function* (input: {
           GROUP BY name, "chatId" ORDER BY n DESC, name`;
   const relays = rows.map((row) => ({
     to: row.toName,
-    asked: cut(row.body),
+    asked: standingTitle(cut(row.body), row.afterOutside === 1),
     at: row.createdAt,
     state:
       row.resolvedAt !== null && row.resolution !== "answered"
@@ -134,16 +139,30 @@ export const buildStartedSection = Effect.fn("KinLeadPrompt.started")(function* 
       AND (w.closed_at IS NULL OR w.updated_at >= ${iso(since)})`;
   const tasks = yield* sql<{
     task: string;
-    title: string;
+    title: string | null;
     status: string;
     updated: string;
     error: string | null;
     pullRequest: string | null;
+    pullRequestByAgent: number;
+    afterOutside: number;
   }>`SELECT json_extract(w.state_json, '$.taskId') AS task,
       json_extract(w.state_json, '$.title') AS title,
       json_extract(w.state_json, '$.status') AS status, w.updated_at AS updated,
       json_extract(w.state_json, '$.lastError') AS error,
-      json_extract(w.state_json, '$.pullRequests[0].url') AS "pullRequest"
+      json_extract(w.state_json, '$.pullRequests[0].url') AS "pullRequest",
+      -- A link the thread recorded itself (made, detected from its branch, or a person's) is the
+      -- server's; one an agent linked by address (source 'agent'), or one no longer found, isn't.
+      NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_threads t
+        WHERE t.thread_id = json_extract(w.state_json, '$.threadId')
+          AND (json_extract(t.payload_json, '$.branchPullRequest.url')
+              = json_extract(w.state_json, '$.pullRequests[0].url')
+            OR EXISTS (SELECT 1 FROM json_each(t.payload_json, '$.pullRequests') link
+              WHERE json_extract(link.value, '$.url') = json_extract(w.state_json, '$.pullRequests[0].url')
+                AND json_extract(link.value, '$.source') <> 'agent'))) AS "pullRequestByAgent",
+      EXISTS (SELECT 1 FROM kin_wakeup_outside_reads o WHERE o.org_id = m.org_id
+        AND o.wakeup_id IN (m.source_wakeup_id, m.posting_wakeup_id,
+          'task:' || json_extract(w.state_json, '$.threadId'))) AS "afterOutside"
     FROM ${taskRows}
     ORDER BY w.updated_at DESC, w.widget_id LIMIT ${TASKS_CAP}`;
   const moreTasks =
@@ -185,6 +204,10 @@ export const buildStartedSection = Effect.fn("KinLeadPrompt.started")(function* 
     SELECT r.key, r.title, r.state, COALESCE(p.display_name, a.display_name, r.owner_id) AS "to"
     FROM ${assignedRows}
     ORDER BY r.rev DESC, r.record_id LIMIT ${ASSIGNED_CAP}`;
+  const afterOutside = yield* markLabelledRecordsShown(
+    { orgId, agentId },
+    { keys: assigned.map((entry) => entry.key) },
+  );
   const moreAssigned =
     assigned.length < ASSIGNED_CAP
       ? []
@@ -222,17 +245,30 @@ export const buildStartedSection = Effect.fn("KinLeadPrompt.started")(function* 
   ];
   return {
     asOf: iso(input.now),
-    tasks: tasks.map(({ error, pullRequest, ...task }) => ({
-      ...task,
-      ...(error === null ? {} : { error: cut(error) }),
-      ...(pullRequest === null ? {} : { pullRequest }),
-    })),
+    tasks: tasks.map(
+      ({ error, pullRequest, pullRequestByAgent, afterOutside: taskAfterOutside, ...task }) => ({
+        ...task,
+        title: task.title === null ? null : standingTitle(task.title, taskAfterOutside === 1),
+        ...(error === null ? {} : { error: standingTitle(cut(error), taskAfterOutside === 1) }),
+        ...(pullRequest === null
+          ? {}
+          : {
+              pullRequest: standingTitle(
+                pullRequest,
+                taskAfterOutside === 1 && pullRequestByAgent === 1,
+              ),
+            }),
+      }),
+    ),
     handoffs: handoffs.map((handoff) => ({
       to: handoff.to,
       at: iso(handoff.at),
       state: HANDOFF_STATE[handoff.state ?? ""] ?? "unknown",
     })),
-    assignedToOthers: assigned,
+    assignedToOthers: assigned.map((entry) => ({
+      ...entry,
+      title: standingTitle(entry.title, afterOutside.has(entry.key)),
+    })),
     ...(relays.length === 0 ? {} : { relays }),
     ...(more.length === 0 ? {} : { more }),
     waitingOnDailyLimit: {

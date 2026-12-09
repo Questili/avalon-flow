@@ -8,12 +8,13 @@ import { useState, type ReactNode } from "react";
  */
 export function KinFoldText(props: {
   readonly text: string;
-  readonly fold: KinFold;
+  /** Null shows it whole, as a card still waiting for its answer does. */
+  readonly fold: KinFold | null;
   readonly children: (shown: string) => ReactNode;
 }) {
   const gt = useGT();
   const [whole, setWhole] = useState(false);
-  const start = kinFoldStart(props.text, props.fold);
+  const start = props.fold === null ? null : kinFoldStart(props.text, props.fold);
   if (start === null) return props.children(props.text);
   return (
     <>

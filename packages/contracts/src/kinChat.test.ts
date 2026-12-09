@@ -265,6 +265,28 @@ const samples = {
     { ending: "answered", at: "2026-12-01T09:00:00.000Z" },
     { ending: "expired", at: "2026-12-09T00:00:00.000Z" },
   ],
+  KinAskRefAsked: [
+    { agent: "Chief", what: "payment" },
+    { agent: "Chief", what: "action" },
+  ],
+  KinToolLapsed: [
+    {
+      tool: "refund_payment",
+      connection: "Payments",
+      mail: false,
+      mode: true,
+      ownerOnly: false,
+      why: "sendsMoney",
+    },
+    {
+      tool: "Archive (archive_record)",
+      connection: "Records",
+      mail: false,
+      mode: false,
+      ownerOnly: true,
+      why: "replaced",
+    },
+  ],
   KinChatId: ["chat-1"],
   KinMemberId: ["member-1"],
   KinMessageId: ["message-1"],

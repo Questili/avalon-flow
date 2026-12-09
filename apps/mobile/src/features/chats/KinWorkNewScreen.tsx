@@ -440,7 +440,6 @@ function KinWorkNewForm(props: KinWorkTarget & { readonly start: KinWorkDraft })
                   label={KIN_WORK_NEW_COPY.fromLabel}
                   value={draft.from ?? ""}
                   disabled={saving}
-                  maxLength={280}
                   onChangeText={(from) => setDraft((held) => ({ ...held, from }))}
                   placeholder={KIN_WORK_NEW_COPY.fromPlaceholder}
                 />

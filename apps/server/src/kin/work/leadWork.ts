@@ -54,9 +54,9 @@ import { resolveLead } from "../lead/LeadMemory.ts";
 import {
   codingAgentSource,
   codingAgentTextShown,
-  entryAfterReading,
   expenseFileRefusal,
-  markLabelledRead,
+  firstOutsideChange,
+  markOutside,
   renderLabelledForAgent,
   renderSource,
 } from "../lead/OutsideContent.ts";
@@ -138,7 +138,7 @@ import {
   parseAmount,
 } from "./money.ts";
 import { KEY_SENT_STORED, isKeySent } from "../chat/keySent.ts";
-import { projectNoteOf } from "./recordComments.ts";
+import { projectNoteOf, standingProjectNote } from "./recordComments.ts";
 import {
   endOfDay,
   byNumber,
@@ -2920,12 +2920,22 @@ const runGet = Effect.fnUntraced(function* (lead: Lead, input: typeof GetInput.T
     return { comments: items, older: Math.max(0, total - items.length) };
   });
   const reader = (yield* privateTo(lead).pipe(Effect.orElseSucceed(() => null))) ?? undefined;
-  const recordAfterReading = (yield* entryAfterReading(
-    lead.orgId,
-    row.recordId,
-    team === undefined,
-    reader,
-  ))?.source;
+  const recordOutside = yield* firstOutsideChange(lead.orgId, row.recordId);
+  const recordAfterReading =
+    recordOutside === undefined
+      ? undefined
+      : yield* renderLabelledForAgent({
+          turn: lead,
+          kind: "record",
+          id: row.recordId,
+          stamp: recordOutside.source,
+          detailed: team === undefined,
+          reader,
+        });
+  for (const one of said.comments) {
+    if (one.outsideSource !== undefined)
+      yield* markOutside(lead, one.outsideSource, undefined, "wakeup");
+  }
   const keyed = [...said.comments, ...detail.changes].find((one) => one.codingAgent !== undefined);
   if (keyed?.codingAgent !== undefined)
     yield* codingAgentTextShown(lead, codingAgentSource(keyed.codingAgent));
@@ -2964,9 +2974,19 @@ const runGet = Effect.fnUntraced(function* (lead: Lead, input: typeof GetInput.T
     (team !== undefined && !(yield* viewVisible(lead.orgId, team.people, noteFrom)))
       ? undefined
       : yield* projectNoteOf(lead.orgId, noteFrom, { detailed: team === undefined, reader });
-  if (recordAfterReading !== undefined) yield* markLabelledRead(lead, "record", row.recordId);
-  if (note !== undefined && note.afterReading !== undefined && noteFrom !== null)
-    yield* markLabelledRead(lead, "project_note", noteFrom);
+  if (note !== undefined && note.afterReading !== undefined && noteFrom !== null) {
+    const rawNote = yield* standingProjectNote(lead.orgId, noteFrom);
+    if (rawNote?.outsideSource != null) {
+      yield* renderLabelledForAgent({
+        turn: lead,
+        kind: "project_note",
+        id: noteFrom,
+        stamp: rawNote.outsideSource,
+        detailed: team === undefined,
+        reader,
+      });
+    }
+  }
   if (note?.codingAgent !== undefined)
     yield* codingAgentTextShown(lead, codingAgentSource(note.codingAgent));
   const fromProject =
