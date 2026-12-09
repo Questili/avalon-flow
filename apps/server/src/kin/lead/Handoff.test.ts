@@ -34,9 +34,11 @@ import type { RelayAttempt } from "../reply/promises.ts";
 import { McpInvocationContext, type McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import type { OrchestratorV2 } from "../../orchestration-v2/Orchestrator.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
+import { KinLeadToolkit } from "./mcp/tools.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatService.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
+import { isAgentHandoff } from "../chat/sharing.ts";
 import { ownerLevelAsked } from "../people/KinAccess.ts";
 import { followsOutside, KinLeadPrompt, QUOTE_LABELS } from "./LeadPrompt.ts";
 import { encoded, quote } from "./quote.ts";
@@ -350,6 +352,12 @@ it.effect(
           'Check the failing test.\nThe owner wrote: "Why is CI red on the app repo?"',
         );
         assert.equal(row.chatId, ctx.techChat);
+        // An owner's own hand-off writes no brief: only a teammate's ask posts one, in their chat.
+        assert.lengthOf(
+          yield* ctx.sql`SELECT 1 FROM kin_messages WHERE org_id = ${ctx.orgId}
+            AND message_id LIKE 'kin-forwarded-context-%'`,
+          0,
+        );
         const turn = yield* techTurn(ctx, passed!.event.eventId);
         const read = yield* ctx.chats.read(
           {
@@ -2041,6 +2049,47 @@ it.effect.each([
     ),
 );
 
+// The asker reads the brief: it is theirs, in their chat with the agent it went to, and an
+// owner's own hand-off never writes one anywhere.
+it.effect(
+  "a hand-off brief is posted, readable, only in the asker's chat with the agent it went to",
+  () =>
+    runTeammate(({ ctx, handoff, mate }) =>
+      Effect.gen(function* () {
+        const { sql, orgId } = ctx;
+        // What the agent is shown: the field's own description isn't advertised for this type.
+        assert.include(
+          KinLeadToolkit.tools.kin_hand_off.description,
+          "When a teammate asked, they read your request in their chat with that agent",
+        );
+        yield* mate.ask("meera-event", "Why did the deploy fail?");
+        yield* handoff.handOff(scopeFor(chief), {
+          to: "Tech lead",
+          request: "Checked the staging logs: the queue timed out.",
+          sourceEventId: "meera-event",
+          wantsAnswer: false,
+        });
+        const briefs = yield* sql<{ chatId: string; messageId: string }>`
+        SELECT chat_id AS "chatId", message_id AS "messageId" FROM kin_messages
+        WHERE org_id = ${orgId} AND message_id LIKE 'kin-forwarded-context-%'`;
+        const [theirs] = yield* sql<{ chatId: string }>`SELECT chat_id AS "chatId" FROM kin_chats
+        WHERE org_id = ${orgId} AND direct_key = ${`meera:${tech}`}`;
+        assert.deepStrictEqual(
+          briefs.map((brief) => brief.chatId),
+          [theirs!.chatId],
+        );
+        const seen = yield* ctx.chats.history(mate.meera, {
+          chatId: theirs!.chatId as KinChatId,
+          beforeSeq: 1_000,
+          limit: 50,
+        });
+        const brief = seen.messages.find((message) => message.messageId === briefs[0]!.messageId);
+        assert.include(brief?.body, "the queue timed out");
+        assert.isFalse(isAgentHandoff(brief!));
+      }),
+    ),
+);
+
 /** The owner's card in his chat with the Chief of staff, and his tap on one of its options. */
 const ownerCard = Effect.fn("HandoffTest.ownerCard")(function* (ctx: Effect.Success<typeof setup>) {
   const cards = yield* ctx.sql<{
@@ -3202,59 +3251,6 @@ it.effect(
         SELECT silent FROM kin_messages
         WHERE org_id = ${orgId} AND message_id = ${afterRelayed[afterRelayed.length - 1]!.messageId}`;
         assert.strictEqual(latestSilent[0]!.silent, 0);
-
-        // Forwarded hand-off brief in a chat a member reads is readable by that member;
-        // an owner-only brief stays hidden from teammates by the existing owner-level rule.
-        const { isAgentHandoff } = yield* Effect.promise(() => import("../chat/sharing.ts"));
-        const { message: brief } = yield* chats.notice({
-          orgId,
-          chatId: mate.direct,
-          audience: "chat",
-          messageId: KinMessageId.make("kin-forwarded-context-test-1"),
-          body: "Context from Chief of staff: customer asked for staging window",
-          relay: { kind: "sent_by", agentId: chief },
-          silent: true,
-        });
-        assert.isFalse(isAgentHandoff(brief));
-        const mateView = yield* chats.history(mate.meera, {
-          chatId: mate.direct,
-          beforeSeq: 100,
-          limit: 50,
-        });
-        assert.isTrue(
-          mateView.messages.some((m) => m.messageId === "kin-forwarded-context-test-1"),
-        );
-
-        // Owner-only brief cannot be posted into a shared chat, and one in the owner's chat is unreadable by a teammate.
-        const sharedOwnerWrite = yield* chats
-          .notice({
-            orgId,
-            chatId: mate.direct,
-            audience: "owner",
-            messageId: KinMessageId.make("kin-forwarded-context-owner-shared"),
-            body: "Context from Chief of staff: confidential owner margin",
-            relay: { kind: "sent_by", agentId: chief },
-            silent: true,
-          })
-          .pipe(Effect.flip);
-        assert.include(sharedOwnerWrite, { reason: "not_allowed" });
-        yield* chats.notice({
-          orgId,
-          chatId: chiefChat,
-          audience: "owner",
-          messageId: KinMessageId.make("kin-forwarded-context-owner-1"),
-          body: "Context from Chief of staff: confidential owner margin",
-          relay: { kind: "sent_by", agentId: chief },
-          silent: true,
-        });
-        const ownerView = yield* personHistory(ctx, chiefChat);
-        assert.isTrue(
-          ownerView.messages.some((m) => m.messageId === "kin-forwarded-context-owner-1"),
-        );
-        const mateOnOwnerChat = yield* chats
-          .history(mate.meera, { chatId: chiefChat, beforeSeq: 100, limit: 50 })
-          .pipe(Effect.flip);
-        assert.include(mateOnOwnerChat, { reason: "not_found" });
       }),
     ),
 );

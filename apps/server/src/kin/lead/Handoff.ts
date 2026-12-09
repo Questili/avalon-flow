@@ -85,7 +85,7 @@ export const HandOffInput = Schema.Struct({
   }),
   request: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)).annotate({
     description:
-      "What you are passing on, in the owner's terms, with anything useful you already found. The owner's own message goes along with it.",
+      "What you are passing on, with anything useful you already found. Their own message goes along with it. When a teammate asked, they read this in their chat with that agent: write it for them, and put in nothing they may not know.",
   }),
   sourceEventId: TurnEvent,
   wantsAnswer: Schema.Boolean.annotate({
