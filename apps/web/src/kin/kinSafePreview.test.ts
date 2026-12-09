@@ -13,19 +13,26 @@ describe("kinSafePreview", () => {
     expect(kinSafePreview({ name: "notes.md", mimeType: ";" }).mimeType).toBe("text/markdown");
   });
 
-  it("shows HTML, SVG and other text as source, and the rest as nothing to preview", () => {
+  it("shows HTML and other text as source, and the rest as nothing to preview", () => {
     for (const [name, mimeType] of [
       ["page.html", "text/html"],
       ["page.htm", ";"],
-      ["logo.svg", "image/svg+xml"],
       ["feed.xml", "application/xml"],
       ["noextension", "text/html"],
-      ["drawing", "image/svg+xml"],
     ] as const)
       expect(kinSafePreview({ name, mimeType })).toEqual({
         name: `${name}.txt`,
         mimeType: "text/plain",
       });
+    // Images as the outside-media route shows them: an SVG drawn as an image, never as a page.
+    expect(kinSafePreview({ name: "logo.svg", mimeType: "text/html" })).toEqual({
+      name: "logo.svg",
+      mimeType: "image/svg+xml",
+    });
+    expect(kinSafePreview({ name: "drawing", mimeType: "image/svg+xml" }).mimeType).toBe(
+      "image/svg+xml",
+    );
+    expect(kinSafePreview({ name: "scan.tiff", mimeType: ";" }).mimeType).toBe("image/tiff");
     expect(kinSafePreview({ name: "tool.exe", mimeType: ";\u0080" })).toEqual({
       name: "tool.exe.bin",
       mimeType: "application/octet-stream",

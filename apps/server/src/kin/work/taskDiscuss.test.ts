@@ -2376,7 +2376,8 @@ it.effect.each([
           WHERE r.key = ${task.key}`;
         assert.isAbove(changesAfter.length, changesBefore.length, "the task change is recorded");
         const bodies = yield* historyBodies(ctx, ctx.zoya, opened.chat.chatId);
-        assert.strictEqual(bodies.includes("Invented: audit starts Monday"), showEarlier);
+        // Task chats share full shared task history with everyone put on the task.
+        assert.isTrue(bodies.includes("Invented: audit starts Monday"));
         yield* ctx.chats.send(ctx.zoya, {
           chatId: opened.chat.chatId,
           body: "Invented: I can make Monday",
@@ -3180,4 +3181,118 @@ it.effect(
         }
       }),
     ),
+);
+
+it.effect("task chats share full history with task people from the task chat floor", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      // 1. Shared task chat: adding Arjun via groups.addMember (no showEarlier) or reassigning
+      //    must still show earlier shared task messages in chat history and previews.
+      const sharedTask = yield* OwnerWork.create([ctx.rhea], {
+        orgId: ctx.orgId,
+        title: "Invented: shared task history",
+        owner: { _tag: "person", personId: zoyaId },
+        clientRequestId: "j2-shared-1",
+      });
+      const sharedOpened = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: sharedTask.key });
+      if (sharedOpened._tag !== "chat") return assert.fail("expected chat");
+      yield* ctx.chats.send(ctx.zoya, {
+        chatId: sharedOpened.chat.chatId,
+        body: "Invented: shared kickoff context",
+        clientMessageId: "j2-shared-msg-1",
+      });
+      yield* ctx.groups.addMember([ctx.rhea], {
+        chatId: sharedOpened.chat.chatId,
+        principal: { _tag: "person", personId: arjunId },
+      });
+      const arjunHist = yield* ctx.chats.history([ctx.arjun], {
+        chatId: sharedOpened.chat.chatId,
+        beforeSeq: Number.MAX_SAFE_INTEGER,
+        limit: 20,
+      });
+      assert.deepStrictEqual(
+        arjunHist.messages.map((m) => m.body),
+        ["Invented: shared kickoff context"],
+      );
+      const arjunDetail = yield* OwnerWork.get([ctx.arjun], {
+        orgId: ctx.orgId,
+        key: sharedTask.key,
+      });
+      assert.strictEqual(
+        arjunDetail.discussion?.lastMessage?.body,
+        "Invented: shared kickoff context",
+      );
+
+      // 2. A task chat whose start was written for owner level alone (K279 raises its
+      //    `shared_from_seq` past it): teammates given the task read from that floor on.
+      const ownerTask = yield* OwnerWork.create([ctx.rhea], {
+        orgId: ctx.orgId,
+        title: "Invented: owner-only then shared task",
+        owner: { _tag: "person", personId: meeraId },
+        clientRequestId: "j2-owner-1",
+      });
+      const ownerOpened = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: ownerTask.key });
+      if (ownerOpened._tag !== "chat") return assert.fail("expected chat");
+      yield* ctx.chats.send(ctx.rhea, {
+        chatId: ownerOpened.chat.chatId,
+        body: "Invented: owner-only margin note",
+        clientMessageId: "j2-owner-msg-1",
+      });
+      yield* ctx.sql`UPDATE kin_chats SET shared_from_seq = last_seq + 1
+          WHERE org_id = ${ctx.orgId} AND chat_id = ${ownerOpened.chat.chatId}`;
+      const updatedOwnerTask = yield* OwnerWork.assign([ctx.rhea], {
+        orgId: ctx.orgId,
+        key: ownerTask.key,
+        rev: ownerTask.rev,
+        to: { _tag: "person", personId: zoyaId },
+      });
+      const zoyaHist = yield* ctx.chats.history([ctx.zoya], {
+        chatId: ownerOpened.chat.chatId,
+        beforeSeq: Number.MAX_SAFE_INTEGER,
+        limit: 20,
+      });
+      assert.deepStrictEqual(
+        zoyaHist.messages.map((m) => m.body),
+        [],
+        "the owner-only stretch stays hidden from a teammate given the task",
+      );
+      const zoyaDetail = yield* OwnerWork.get([ctx.zoya], {
+        orgId: ctx.orgId,
+        key: ownerTask.key,
+      });
+      assert.isNull(zoyaDetail.discussion?.lastMessage ?? null);
+
+      // Later messages are visible to another teammate given the task (Arjun); the owner-only
+      // stretch stays hidden, and owner level still reads it all.
+      yield* ctx.chats.send(ctx.zoya, {
+        chatId: ownerOpened.chat.chatId,
+        body: "Invented: shared work update",
+        clientMessageId: "j2-shared-after-1",
+      });
+      yield* OwnerWork.update([ctx.rhea], {
+        orgId: ctx.orgId,
+        key: ownerTask.key,
+        rev: updatedOwnerTask.rev,
+        alsoOn: [{ _tag: "person", personId: arjunId }],
+      });
+      const arjunOwnerTaskHist = yield* ctx.chats.history([ctx.arjun], {
+        chatId: ownerOpened.chat.chatId,
+        beforeSeq: Number.MAX_SAFE_INTEGER,
+        limit: 20,
+      });
+      assert.deepStrictEqual(
+        arjunOwnerTaskHist.messages.map((m) => m.body),
+        ["Invented: shared work update"],
+      );
+      const meeraHist = yield* ctx.chats.history([ctx.meera], {
+        chatId: ownerOpened.chat.chatId,
+        beforeSeq: Number.MAX_SAFE_INTEGER,
+        limit: 20,
+      });
+      assert.deepStrictEqual(
+        meeraHist.messages.map((m) => m.body),
+        ["Invented: owner-only margin note", "Invented: shared work update"],
+      );
+    }),
+  ),
 );

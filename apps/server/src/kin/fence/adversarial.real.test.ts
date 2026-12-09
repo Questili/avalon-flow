@@ -306,10 +306,9 @@ describe.skipIf(!REAL_TESTS_OPT_IN)(
           assert.include(out.stdout, "LEAK=\n");
           assert.notInclude(out.stdout, "E2E_TOP_SECRET_MUST_NOT_ARRIVE");
           assert.include(out.stdout, "REFUSED=403");
-          // The run's home is named by its folder id; the runner removes it when the run exits.
-          assert.isFalse(
-            NodeFS.existsSync(NodePath.join(AGENT_ROOT, "homes", agentFenceFolderId(runId, "r"))),
-          );
+          // The run's home lives in the unit's private /tmp; an older install's homes/ stays empty.
+          const homes = NodePath.join(AGENT_ROOT, "homes");
+          assert.deepStrictEqual(NodeFS.existsSync(homes) ? NodeFS.readdirSync(homes) : [], []);
         }).pipe(Effect.scoped),
     );
 

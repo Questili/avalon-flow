@@ -83,7 +83,7 @@ export type Row = {
   /** A doc deleted in Docs before the move: kept in Trash until a person deletes it. */
   readonly trashKept: number;
   /** A doc's version here was saved after its turn read outside text (`outside_source`). */
-  readonly afterReading: number;
+  readonly afterReading: string | null;
   /** Saved from this person's own mailbox (`source.privateTo`): theirs alone (`privateOk`). */
   readonly privateTo: string | null;
 };
@@ -99,9 +99,8 @@ const ROW = `f.file_id AS "fileId", f.serial, f.kind, f.parent_id AS "parentId",
   f.trashed_by_kind AS "trashedByKind", f.trashed_by_id AS "trashedById",
   f.trashed_by_key AS "trashedByKey", EXISTS (SELECT 1 FROM kin_files_trash_kept k
     WHERE k.org_id = f.org_id AND k.record_id = f.record_id) AS "trashKept",
-  EXISTS (SELECT 1 FROM kin_doc_versions ov WHERE ov.org_id = f.org_id
-    AND ov.record_id = f.record_id AND ov.version = f.doc_version
-    AND ov.outside_source IS NOT NULL) AS "afterReading",
+  (SELECT ov.outside_source FROM kin_doc_versions ov WHERE ov.org_id = f.org_id
+    AND ov.record_id = f.record_id AND ov.version = f.doc_version) AS "afterReading",
   (SELECT json_extract(pv.file_json, '$.source.privateTo') FROM kin_doc_versions pv
     WHERE pv.org_id = f.org_id AND pv.record_id = f.record_id AND pv.version = f.doc_version
       AND json_valid(pv.file_json) AND json_extract(pv.file_json, '$.source.kind') = 'mail') AS "privateTo"`;

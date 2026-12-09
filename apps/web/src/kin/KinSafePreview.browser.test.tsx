@@ -69,10 +69,22 @@ describe("a file someone uploaded, opened in Kin", () => {
       if (one.name.endsWith(".pdf")) {
         // Handed over as a PDF and nothing else, whatever it claimed to be.
         await vi.waitFor(() => expect(minted).toContain("application/pdf"), { timeout: 10_000 });
+      } else if (one.name.endsWith(".svg")) {
+        // Drawn as an image from a data: URL, as outside media shows one: nothing in it runs, and
+        // no SVG blob is minted that could be opened as a page.
+        await vi.waitFor(
+          () =>
+            expect(screen.container.querySelector("img")?.getAttribute("src")).toMatch(
+              /^data:image\/svg\+xml/,
+            ),
+          { timeout: 10_000 },
+        );
+        expect(minted).not.toContain("image/svg+xml");
+        expect(screen.container.querySelector("iframe, object, embed")).toBeNull();
       } else {
         // Shown as its source: the script is text on the page, in no frame.
         await vi.waitFor(() => expect(screen.container.textContent).toContain("__kinRan"), {
-          timeout: 5_000,
+          timeout: 10_000,
         });
         expect(screen.container.querySelector("iframe, object, embed")).toBeNull();
       }

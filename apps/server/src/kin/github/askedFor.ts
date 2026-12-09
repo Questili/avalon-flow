@@ -127,7 +127,7 @@ export const fillAskedChats = Effect.fn("KinGitHubReviewAsk.fillChats")(function
   }
 });
 
-const notice = Effect.fn("KinGitHubReviewAsk.notice")(function* (
+export const notice = Effect.fn("KinGitHubReviewAsk.notice")(function* (
   deps: {
     readonly repo: KinChatRepository["Service"];
     readonly hub: Option.Option<KinChatHub["Service"]>;

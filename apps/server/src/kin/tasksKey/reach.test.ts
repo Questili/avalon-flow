@@ -797,6 +797,7 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.watches.look": "not a person action (screens only: watch detail)",
   "kin.watches.stopFollowUp": "stays in the app: 6 (stopping follow-ups)",
   "kin.watches.startFollowUp": "stays in the app: 6 (restarting follow-ups)",
+  "kin.watches.removeFollowUp": "stays in the app: 6 (removing stopped follow-ups)",
   "kin.watches.stop": "stays in the app: 6 (deleting or archiving)",
   "kin.watches.again": ["restart_watch"],
   "kin.goals.list": "not a person action (screens only: goals screen)",

@@ -1141,8 +1141,9 @@ describe("KinConnections", () => {
           // Before any outside text, an open-world tool marked Read runs as the owner set it.
           assert.include((yield* call(posthog, "search_web")).quoted ?? "", "found");
           assert.isTrue(yield* outsideRead(turn));
-          assert.isFalse(yield* outsideToolAllowed(turn, "delegate_task", {}));
-          assert.isFalse(yield* outsideToolAllowed(turn, "t3_thread_send", {}));
+          assert.isTrue(yield* outsideToolAllowed(turn, "delegate_task", {}));
+          assert.isTrue(yield* outsideToolAllowed(turn, "t3_thread_send", {}));
+          assert.isFalse(yield* outsideToolAllowed(turn, "t3_project_clone", {}));
           assert.isFalse(yield* outsideToolAllowed(turn, "payment_record", {}));
           assert.isFalse(yield* outsideToolAllowed(turn, "not_a_listed_tool", {}));
           assert.isTrue(yield* outsideToolAllowed(turn, "kin_chat_post", {}));
@@ -1575,7 +1576,9 @@ describe("KinConnections", () => {
         const listed = yield* connections.tools(scope, { connection: "posthog" });
         assert.include(listed.quoted ?? "", "Start a task");
         assert.isTrue(yield* outsideRead(turn));
-        assert.isFalse(yield* outsideToolAllowed(turn, "delegate_task", {}));
+        assert.isTrue(yield* outsideToolAllowed(turn, "delegate_task", {}));
+        assert.isFalse(yield* outsideToolAllowed(turn, "t3_project_clone", {}));
+        assert.isFalse(yield* outsideToolAllowed(turn, "payment_record", {}));
         // The gate leaves connection calls to the service, which knows no tool x.
         assert.strictEqual((yield* call("posthog", "x").pipe(Effect.flip)).reason, "not_found");
       }),
@@ -3326,6 +3329,30 @@ describe("KinConnections sending", () => {
           assert.deepStrictEqual(cards.at(-1)?.send?.to, ["zed@client.example"]);
         }),
       ),
+  );
+
+  it.effect("a person's own mailbox's mail drawn again stays theirs alone to confirm", () =>
+    withGoogle((vendor, cards) =>
+      Effect.gen(function* () {
+        const connections = yield* KinConnections;
+        const sql = yield* SqlClient.SqlClient;
+        const google = (yield* connectGoogle(vendor)).connectionId;
+        yield* sendCall("mail_send", {
+          to: ["ana@client.example"],
+          subject: "Invoice",
+          body: "Attached.",
+          attachments: ["INV-1"],
+        });
+        yield* fileVersion(2);
+        const stale = yield* answer(cards[0]!.widgetId, ownerId, true);
+        if (stale?._tag !== "stale" || stale.fresh === undefined) return assert.fail("not stale");
+        yield* sql`UPDATE kin_connections SET person_id = ${mateId} WHERE connection_id = ${google}`;
+        const fresh = yield* connections.freshAsk(orgId, stale.fresh, 2);
+        if (fresh === undefined) return assert.fail("no fresh card");
+        assert.isUndefined(fresh.open);
+        assert.deepStrictEqual(fresh.addressedTo, { kind: "person", personId: mateId });
+      }),
+    ),
   );
 
   it.effect(

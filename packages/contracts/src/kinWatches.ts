@@ -159,6 +159,8 @@ export const KinFollowUp = Schema.Struct({
         name: KinText,
         you: Schema.Boolean,
       }),
+      /** Stopped by cancelling its card, which then reads "Cancelled": the list says so too. */
+      cancelled: Schema.optional(Schema.Boolean),
     }),
   ),
   held: Schema.optional(
@@ -182,6 +184,7 @@ export type KinWatchesStopFollowUpInput = typeof KinWatchesStopFollowUpInput.Typ
 const KIN_WATCH_WS_METHODS = {
   stopFollowUp: "kin.watches.stopFollowUp",
   startFollowUp: "kin.watches.startFollowUp",
+  removeFollowUp: "kin.watches.removeFollowUp",
   followUps: "kin.watches.followUps",
   list: "kin.watches.list",
   log: "kin.watches.log",
@@ -198,6 +201,10 @@ export const KinWatchRpcs = [
     error,
   }),
   Rpc.make(KIN_WATCH_WS_METHODS.startFollowUp, {
+    payload: KinWatchesStopFollowUpInput,
+    error,
+  }),
+  Rpc.make(KIN_WATCH_WS_METHODS.removeFollowUp, {
     payload: KinWatchesStopFollowUpInput,
     error,
   }),
@@ -236,6 +243,7 @@ export const KinWatchRpcs = [
 export const KIN_WATCH_RPC_SCOPES = {
   [KIN_WATCH_WS_METHODS.stopFollowUp]: AuthKinChatScope,
   [KIN_WATCH_WS_METHODS.startFollowUp]: AuthKinChatScope,
+  [KIN_WATCH_WS_METHODS.removeFollowUp]: AuthKinChatScope,
   [KIN_WATCH_WS_METHODS.followUps]: AuthKinChatScope,
   [KIN_WATCH_WS_METHODS.list]: AuthKinChatScope,
   [KIN_WATCH_WS_METHODS.log]: AuthKinChatScope,

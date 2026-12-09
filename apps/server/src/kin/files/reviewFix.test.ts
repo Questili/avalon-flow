@@ -249,7 +249,7 @@ describe("Files replacing Docs: the review's harms", () => {
           project: "p1",
           state: "dropped",
         });
-        // As K283 records them on the day of the move.
+        // As K284 records them on the day of the move.
         yield* sql`INSERT OR IGNORE INTO kin_files_trash_kept (org_id, record_id)
         SELECT org_id, record_id FROM kin_records WHERE register_id = 'docs' AND state = 'dropped'`;
         // One deleted since, by a person: Trash's 30 days are for that one.

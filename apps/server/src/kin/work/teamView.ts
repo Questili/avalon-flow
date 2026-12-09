@@ -2136,7 +2136,9 @@ const figuresIn = (text: string) => {
   end();
   return [...found];
 };
-const ENTRY_KEY = /\b[A-Z]{1,4}-\d{1,6}\b/g;
+/** An entry's key in text: its list's prefix (`KinListDefinition.prefix`, up to six letters and
+ * digits, such as `BK9`) and its number. The one pattern for keys read out of text. */
+export const ENTRY_KEY = /\b[A-Z][A-Z0-9]{0,5}-\d{1,6}\b/g;
 const FIGURE_RUN = /\d(?:[\d.,'’]*\d)?/g;
 const digitsOf = (run: string) => run.replace(/[.,]00?$/, "").replace(/\D/g, "");
 

@@ -335,7 +335,7 @@ export function kinFileRow(
     changed,
     trashed,
     ownersOnly: item.narrower === true,
-    untrusted: item.untrusted === true || item.afterReading === true,
+    untrusted: item.untrusted === true || item.afterReading !== undefined,
     accessibilityLabel: [item.name, kind, size, trashed ?? changed]
       .filter((one) => one !== "")
       .join(", "),

@@ -491,6 +491,24 @@ describe("Kin watches", () => {
         (yield* looks).map((one) => one.why),
         ["routine", "asked", "asked"],
       );
+      // Stopped again, it stays listed past 30 days until its subject closes.
+      yield* KinWatches.stop(orgId, owner, watch!.watchId);
+      yield* TestClock.setTime(T0 + 45 * DAY);
+      assert.isTrue(
+        (yield* WatchReads.list(orgId, owner, {})).watches.some(
+          (one) => one.watchId === watch!.watchId && one.state === "stopped",
+        ),
+      );
+      assert.deepInclude(yield* WatchReads.lineOn(orgId, owner, "r-INV-11"), {
+        watchId: watch!.watchId,
+        state: "stopped",
+      });
+      yield* sql`UPDATE kin_records SET state = 'done' WHERE org_id = ${orgId} AND record_id = 'r-INV-11'`;
+      assert.isFalse(
+        (yield* WatchReads.list(orgId, owner, {})).watches.some(
+          (one) => one.watchId === watch!.watchId,
+        ),
+      );
     }).pipe(Effect.provide(layer)),
   );
 

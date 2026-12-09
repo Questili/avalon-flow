@@ -200,7 +200,7 @@ import MessagePostingTurn from "./migrations/K277_MessagePostingTurn.ts";
 import OutsideSourceLabels from "./migrations/K278_OutsideSourceLabels.ts";
 import MessageOutsideMedia from "./migrations/K281_MessageOutsideMedia.ts";
 import ConnectionTeammates from "./migrations/K282_ConnectionTeammates.ts";
-import FileChains from "./migrations/K283_FileChains.ts";
+import FileChains from "./migrations/K284_FileChains.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -244,6 +244,7 @@ import RetireLevelCards from "./migrations/K035_RetireLevelCards.ts";
 import Operations from "./migrations/K268_Operations.ts";
 import TaskChatFloorPastOwnerOnlyTurns from "./migrations/K279_TaskChatFloorPastOwnerOnlyTurns.ts";
 import RegisterChangeHeads from "./migrations/K280_RegisterChangeHeads.ts";
+import OutsideMediaFollowsWords from "./migrations/K283_OutsideMediaFollowsWords.ts";
 
 const table = "kin_sql_migrations";
 const run = Migrator.make({});
@@ -488,7 +489,8 @@ const migrations = {
   "280_RegisterChangeHeads": RegisterChangeHeads,
   "281_MessageOutsideMedia": MessageOutsideMedia,
   "282_ConnectionTeammates": ConnectionTeammates,
-  "283_FileChains": FileChains,
+  "283_OutsideMediaFollowsWords": OutsideMediaFollowsWords,
+  "284_FileChains": FileChains,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 

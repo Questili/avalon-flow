@@ -332,7 +332,7 @@ export const KinMessageRelay = Schema.Struct({
    * What the sending agent's turn had read from outside (a mail, a web page) before it sent this,
    * as a person reads it: the words follow that text, not only the asker's own. Absent otherwise.
    */
-  afterReading: Schema.optional(Schema.String.check(Schema.isMaxLength(300))),
+  afterReading: Schema.optional(Schema.String),
 });
 export type KinMessageRelay = typeof KinMessageRelay.Type;
 

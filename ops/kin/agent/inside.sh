@@ -6,9 +6,15 @@
 # then execs the requested command.
 set -eu
 
-# Each argument's bytes as written; the trailing x keeps trailing newlines.
+# The runner's own values, taken before the request's environment file is sourced below, so
+# nothing in that file can change them.
 argv_dir="${KIN_ARGV_DIR:?}"
-unset KIN_ARGV_DIR
+work_dir="${KIN_WORK_DIR:?}"
+run_cwd="${KIN_CWD:?}"
+unset KIN_ARGV_DIR KIN_WORK_DIR KIN_CWD
+readonly work_dir run_cwd
+
+# Each argument's bytes as written; the trailing x keeps trailing newlines.
 set --
 for arg_file in "$argv_dir"/*; do
   [ -f "$arg_file" ] || continue
@@ -16,6 +22,10 @@ for arg_file in "$argv_dir"/*; do
   set -- "$@" "${arg%x}"
 done
 rm -rf -- "$argv_dir"
+if [ "$#" -eq 0 ]; then
+  echo "kin-agent inside: no command to run" >&2
+  exit 127
+fi
 
 if [ -n "${KIN_MCP_PORT:-}" ] && [ -n "${KIN_MCP_SOCK:-}" ]; then
   socat "TCP-LISTEN:${KIN_MCP_PORT},bind=127.0.0.1,fork,reuseaddr" "UNIX-CONNECT:${KIN_MCP_SOCK}" </dev/null >/dev/null 2>&1 &
@@ -60,9 +70,8 @@ unset KIN_MCP_SOCK KIN_CLEAR_NO_PROXY
 
 # Resolved here, inside the sandbox: a link another run of this thread swaps in can't take the
 # run outside its own folder, because the folder entered is checked after the move.
-work_dir="${KIN_WORK_DIR:?}"
-cd -P -- "${KIN_CWD:?}" || {
-  echo "kin-agent inside: can't enter the working folder ${KIN_CWD}" >&2
+cd -P -- "$run_cwd" || {
+  echo "kin-agent inside: can't enter the working folder ${run_cwd}" >&2
   exit 1
 }
 case "$(pwd -P)/" in
@@ -72,7 +81,6 @@ case "$(pwd -P)/" in
     exit 1
     ;;
 esac
-unset KIN_WORK_DIR KIN_CWD
 
 { echo 300 >/proc/self/oom_score_adj; } 2>/dev/null || true
 

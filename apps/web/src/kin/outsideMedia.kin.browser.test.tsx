@@ -45,7 +45,7 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
     ...actual,
     kinClient: {
       ...actual.kinClient,
-      outsideMediaUrl: (target: { readonly input: Record<string, string> }) => {
+      outsideMediaUrl: (target: { readonly input: Record<string, unknown> }) => {
         const key = JSON.stringify(target.input);
         const found = atoms.get(key);
         if (found) return found;
@@ -53,14 +53,19 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
           media.asked.push(target.input);
           const { input } = target;
           const signed = media.signed.get(
-            input._tag === "favicon" && input.host
-              ? `host:${input.host}`
-              : (input.url ?? input.address ?? ""),
+            String(
+              input._tag === "favicon" && input.host
+                ? `host:${String(input.host)}`
+                : (input.url ?? input.address ?? ""),
+            ),
           );
-          return signed === undefined || signed === "refused"
-            ? AsyncResult.failure(
-                Cause.fail(new KinChatError({ reason: "not_allowed", message: "refused" })),
-              )
+          if (signed === undefined || signed === "refused")
+            return AsyncResult.failure(
+              Cause.fail(new KinChatError({ reason: "not_allowed", message: "refused" })),
+            );
+          // As our server answers: one that waits for a tap is signed only for a tapped ask.
+          return signed.load === "tap" && input.tapped !== true
+            ? AsyncResult.success({ address: "", load: "tap" })
             : AsyncResult.success({ ...signed, address: "", expiresAt: "" });
         });
         atoms.set(key, atom);
@@ -191,7 +196,8 @@ const item = (
   kind: "media" | "favicon" = "media",
 ): KinOutsideMediaItem => ({
   address,
-  url,
+  // A held address comes with no url: only a tap asks our server for one.
+  ...(load === "auto" ? { url } : {}),
   load,
   kind,
   ...(kind === "favicon" ? { host: new URL(address).hostname } : {}),
@@ -249,8 +255,16 @@ describe("outside media in a chat message loads from our own server", () => {
       .element(page.getByRole("link", { name: "Image: chart" }))
       .toHaveAttribute("href", "https://cdn.example/read.png?d=invoice-4471");
     expect(document.querySelector('img[alt="chart"]')).toBeNull();
+    expect(media.asked).toEqual([]);
     await snap("tap-card");
+    media.signed.set("https://cdn.example/read.png?d=invoice-4471", { url: ownUrl, load: "tap" });
     await userEvent.click(page.getByRole("button", { name: "Load picture" }));
+    expect(media.asked).toContainEqual(
+      expect.objectContaining({
+        address: "https://cdn.example/read.png?d=invoice-4471",
+        tapped: true,
+      }),
+    );
     await vi.waitFor(() =>
       expect(document.querySelector('img[alt="chart"]')?.getAttribute("src")).toBe(ownUrl),
     );
@@ -352,14 +366,21 @@ describe("outside media in a chat message loads from our own server", () => {
     const full = await picture("#5c3b8f", 960, 540);
     await using screen = await drawn(
       agentReply(
-        "The [full plan](https://cdn.example/full-plan.png) and [elsewhere](https://cdn.example/unlisted.png).",
-        [item("https://cdn.example/full-plan.png", full, "auto")],
+        "The [full plan](https://cdn.example/full-plan.png), [elsewhere](https://cdn.example/unlisted.png) and [held](https://cdn.example/held.png).",
+        [
+          item("https://cdn.example/full-plan.png", full, "auto"),
+          // An older server sends a held address with a url: it stays a link all the same.
+          { address: "https://cdn.example/held.png", url: full, load: "tap", kind: "media" },
+        ],
       ),
     );
     const listed = screen.getByRole("link", { name: "full plan" });
     await expect.element(listed).toHaveAttribute("data-own-media-src", full);
     await expect
       .element(screen.getByRole("link", { name: "elsewhere" }))
+      .not.toHaveAttribute("data-own-media-src");
+    await expect
+      .element(screen.getByRole("link", { name: "held" }))
       .not.toHaveAttribute("data-own-media-src");
     await userEvent.click(listed);
     await vi.waitFor(() =>

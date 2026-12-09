@@ -60,6 +60,7 @@ import * as MailRules from "../arrivals/KinMailRules.ts";
 import * as Chat from "../chat/KinChatRepository.ts";
 import * as ChatHub from "../chat/KinChatHub.ts";
 import * as ChatService from "../chat/KinChatService.ts";
+import * as Floor from "../floor/KinFloor.ts";
 import * as BillFiles from "../chat/KinAttachmentStore.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as Bills from "../work/bills.ts";
@@ -10031,6 +10032,8 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
     readonly gates: Gates;
     /** Rhea's message wakes the Chief of staff in her chat; the chat counts it as posted. */
     readonly turn: Effect.Effect<void>;
+    /** The floor a person's latest message in this chat opened, as the chat opens it. */
+    readonly openFloor: (chatId: string) => Effect.Effect<void>;
     readonly proposal: (
       widgetId: string,
     ) => Effect.Effect<{ readonly state: string; readonly decidedBy: string | null } | undefined>;
@@ -10089,10 +10092,23 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
               FROM kin_messages m WHERE m.org_id = kin_chats.org_id
                 AND m.chat_id = kin_chats.chat_id), 0)`;
         }).pipe(Effect.orDie, Effect.provideService(SqlClient.SqlClient, sql));
+        const floor = yield* Floor.KinFloor;
+        const openFloor = (chatId: string) =>
+          Effect.gen(function* () {
+            const [asked] = yield* sql<{ messageId: string }>`SELECT message_id AS "messageId"
+              FROM kin_messages WHERE chat_id = ${chatId} ORDER BY seq DESC LIMIT 1`;
+            yield* floor.open(
+              Option.getOrThrow(
+                yield* repo.getMessage({ orgId, messageId: KinMessageId.make(asked!.messageId) }),
+              ),
+              Option.getOrThrow(yield* repo.getChat({ orgId, chatId: KinChatId.make(chatId) })),
+            );
+          }).pipe(Effect.orDie);
         yield* body(fake, {
           gates,
           chat,
           turn,
+          openFloor,
           latest,
           press: (personId, widget, clientActionId, value = "option-1") =>
             chat.act(people(personId), {
@@ -10136,6 +10152,61 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
         assert.strictEqual(yield* ended(card.widgetId), "sent");
         assert.lengthOf(fake.sent(), 1);
         assert.include(fake.sent()[0]!.body, "two slots are held");
+      }),
+    ),
+  );
+
+  it.effect("a member's mail card drawn before cards named whose it was stays hers alone", () =>
+    withTaps((fake, { chat, openFloor, latest, press, ended, proposal }) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        fake.addAccount({ provider: "google", address: MEERA, name: "Meera" });
+        yield* connectOwn(fake, member, MEERA);
+        yield* wake({ person: member });
+        // A member's own turn is read by her, not the owner level alone: a shared turn, on the floor
+        // her message opened.
+        yield* sql`UPDATE kin_wakeups SET audience = 'shared' WHERE status = 'running'`;
+        yield* sql`UPDATE kin_chats SET last_seq = COALESCE((SELECT MAX(m.seq)
+            FROM kin_messages m WHERE m.org_id = kin_chats.org_id
+              AND m.chat_id = kin_chats.chat_id), 0)`;
+        yield* openFloor(`cos-${member}`);
+        yield* callTool(MEERA, "mail_send", {
+          to: ["ravi@lumen.example"],
+          subject: "Following up on the kickoff",
+          body: "Here is what we agreed.",
+        });
+        const card = yield* latest;
+        assert.strictEqual(card.chatId, `cos-${member}`);
+        // The owner was in her chat when it was drawn.
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+            person_id, role, joined_at)
+          VALUES ('cos-mate-owner', ${orgId}, ${`cos-${member}`}, 'person', ${owner}, 'member',
+            ${stamp})`;
+        // As drawn before cards carried `addressedTo`: none, and it awaited everyone in the chat.
+        // Only its mailbox says whose it is.
+        yield* sql`UPDATE kin_widgets SET state_json = json_remove(state_json, '$.addressedTo'),
+            awaiting_json = ${JSON.stringify([member, owner])}
+          WHERE widget_id = ${card.widgetId}`;
+        // The chat's own guard refuses him, before the mail side is asked.
+        assert.deepInclude(yield* Effect.flip(press(owner, card, "owner-confirm")), {
+          reason: "not_allowed",
+          message: "Chat operation not allowed.",
+        });
+        const page = yield* chat.history(people(owner), {
+          chatId: KinChatId.make(`cos-${member}`),
+          beforeSeq: 1000,
+          limit: 20,
+        });
+        assert.deepInclude(
+          page.widgets.find((widget) => widget.widgetId === card.widgetId)?.state,
+          { addressedTo: { kind: "person", personId: member } },
+        );
+        // Hers still confirms it, and it goes (once he left: a send waits for a chat as drafted).
+        yield* sql`UPDATE kin_chat_members SET left_at = ${stamp} WHERE member_id = 'cos-mate-owner'`;
+        yield* press(member, card, "meera-confirm");
+        assert.strictEqual((yield* proposal(card.widgetId))?.decidedBy, member);
+        assert.strictEqual(yield* ended(card.widgetId), "sent");
+        assert.lengthOf(fake.sent(), 1);
       }),
     ),
   );
