@@ -128,16 +128,12 @@ export const queuePersonPush = Effect.fn("KinPush.queuePerson")(function* (
     readonly sourceChatId?: KinChatId;
     readonly urgent?: boolean;
     readonly groupDirect?: true;
-    readonly notBefore?: number;
     readonly assignmentIds?: ReadonlyArray<string>;
   },
   chat?: Pick<KinChatService["Service"], "notice" | "createDirect">,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const held =
-    input.urgent === true
-      ? undefined
-      : yield* holdFor({ ...input, chatId: undefined, notBefore: input.notBefore });
+  const held = input.urgent === true ? undefined : yield* holdFor({ ...input, chatId: undefined });
   if (held?.why === "away" || (held === undefined && input.urgent !== true)) return;
   const direct = held !== undefined && input.groupDirect === true;
   const kind =
