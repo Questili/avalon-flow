@@ -250,7 +250,13 @@ export const JournalInput = Schema.Struct({
   did: Schema.Array(text).check(Schema.isMaxLength(100)),
   skipped: Schema.optional(Schema.Array(text).check(Schema.isMaxLength(100))),
 });
-export const ItemResult = Schema.Struct({ itemId: KinMemoryItemId });
+export const ItemResult = Schema.Struct({
+  itemId: KinMemoryItemId,
+  note: Schema.optional(Schema.String),
+});
+/** Told to the agent when a note it offered as a person's words was kept as its own. */
+export const SAVED_AS_OWN =
+  "Saved as your own note, not as their words: the quote isn't word for word in their message. A standing permission or their mail voice counts only in their exact words. To save it as theirs, supersede this item with their exact words as the quote; otherwise say it is your note.";
 /**
  * A follow-up posts nothing now. `scheduled` is what its due run does (`deferralFlow`): a reminder;
  * a start or an ask of someone else handed to a lead; a card asking whoever set it; a chase's
@@ -1546,15 +1552,7 @@ const make = Effect.gen(function* () {
         : turnTypedByPerson && prior !== undefined && !survives && !readByAgent
           ? null
           : undefined;
-    const owner =
-      ownerRow !== undefined &&
-      (current._tag === "Some" ||
-        given.kind === "deferral" ||
-        (given.trust !== "agent" &&
-          given.trust !== "external" &&
-          quoteMatches(input.quote, ownerRow.body)))
-        ? ownerRow.person
-        : undefined;
+    const owner = ownerRow?.person;
     const first = yield* receipt(
       ctx,
       `item:${fields.id}`,
@@ -1594,7 +1592,21 @@ const make = Effect.gen(function* () {
         else yield* suggest(ctx.orgId, fields.id, saved).pipe(provideSql);
       }),
     );
-    return { itemId: fields.id, newSharedClaim: first && shared && fields.kind === "claim" };
+    // The writer keeps a new note as the agent's own when its quote isn't in the cited message.
+    const cited = (yield* writerAuthority.resolve(ctx.orgId, ctx.wakeupId)).sources.get(
+      input.sourceEventId,
+    );
+    const savedAsOwn =
+      current._tag === "None" &&
+      fields.kind !== "deferral" &&
+      (written.frontMatter.trust === "owner" || written.frontMatter.trust === "member") &&
+      (cited?.trust === "owner" || cited?.trust === "member") &&
+      !quoteMatches(input.quote, cited.text);
+    return {
+      itemId: fields.id,
+      newSharedClaim: first && shared && fields.kind === "claim",
+      savedAsOwn,
+    };
   });
   const outsideLabelsOf = Effect.fn("LeadMemory.outsideLabelsOf")(function* (
     orgId: KinOrgId,
@@ -1811,7 +1823,7 @@ const make = Effect.gen(function* () {
           }),
         ),
       );
-      const { itemId, newSharedClaim } = yield* locked(
+      const { itemId, newSharedClaim, savedAsOwn } = yield* locked(
         ctx.orgId,
         ctx.agentId,
         Effect.gen(function* () {
@@ -1844,7 +1856,7 @@ const make = Effect.gen(function* () {
         }),
       );
       if (newSharedClaim) yield* note("memory.claim");
-      return { itemId };
+      return savedAsOwn ? { itemId, note: SAVED_AS_OWN } : { itemId };
     }, Effect.mapError(writeFailure)),
     label: Effect.fn("LeadMemory.label")(function* (scope, input) {
       const ctx = yield* notes(scope);

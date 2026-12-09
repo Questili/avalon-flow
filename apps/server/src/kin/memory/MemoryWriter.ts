@@ -1547,6 +1547,13 @@ const make = Effect.gen(function* () {
                     ),
                   ),
                 );
+              // Any saved change is a new proposal, whatever was declined before.
+              yield* git(orgId, writer, [
+                "update-ref",
+                "--no-deref",
+                "-d",
+                MemoryLander.STANDING_RULES_DECLINED,
+              ]).pipe(Effect.ignore);
               yield* lander.signal(orgId);
             }),
           );

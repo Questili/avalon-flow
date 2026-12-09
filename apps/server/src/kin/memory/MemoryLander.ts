@@ -916,13 +916,14 @@ const make = Effect.gen(function* () {
       return { _tag: "waiting" } as const;
     }
     if (landed.success._tag === "closed") {
-      yield* forgetRulesBatch(orgId, writer, batch);
+      // The decline is stored first: a crash between the two must not re-propose what was closed.
       yield* recordDeclinedRules(orgId, writer, localRules);
+      yield* forgetRulesBatch(orgId, writer, batch);
       stuck.delete(orgId);
       yield* recovery.writeEpisode?.(orgId, "online-copy", undefined) ?? Effect.void;
       yield* tellOwner(orgId, `rules:${batch}:closed`, {
         branch,
-        reason: `The standing rules pull request was closed (${landed.success.url}). Your local standing rules stay on this server and won't be re-sent until you save them again in Standing rules.`,
+        reason: `The standing rules pull request was closed (${landed.success.url}). Your local standing rules stay on this server and won't be re-sent until you change them in Standing rules.`,
       });
       return { _tag: "idle" } as const;
     }

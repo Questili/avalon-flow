@@ -1180,9 +1180,15 @@ it.live(
             },
           },
         ]) {
-          assert.deepStrictEqual(yield* service.write(scope, unpoliced), {
-            itemId: unpoliced.item.id,
-          });
+          // A note without the person's exact words is saved, and the agent is told it is its own.
+          assert.deepStrictEqual(
+            yield* service.write(scope, unpoliced),
+            ["todo-claim", "soon-commitment", "unquoted-voice", "fake-quoted-voice"].includes(
+              unpoliced.item.id,
+            )
+              ? { itemId: unpoliced.item.id, note: Lead.SAVED_AS_OWN }
+              : { itemId: unpoliced.item.id },
+          );
         }
         // Letting the team know something is the owner's call: only their own message does it.
         const share = {
@@ -1915,8 +1921,9 @@ it.live(
           "new-claim",
           "pause-claim",
           "status-claim",
+          "todo-claim",
         ]);
-        for (const id of ["routine-claim", "private-item", "spare-item", "todo-claim"])
+        for (const id of ["routine-claim", "private-item", "spare-item"])
           assert.strictEqual(
             visibility(
               yield* memory.readItemQuietly(orgId, KinMemoryItemId.make(id)),
