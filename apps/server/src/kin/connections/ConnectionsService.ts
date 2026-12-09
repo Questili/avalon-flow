@@ -5540,6 +5540,7 @@ const make = Effect.gen(function* () {
                   detail: card.detail,
                   options: sendOptions,
                   send,
+                  addressedTo: { kind: "person", personId: KinPersonId.make(row.personId) },
                 },
                 (widget) =>
                   sql`UPDATE kin_connection_asks SET widget_id = ${widget.widgetId}

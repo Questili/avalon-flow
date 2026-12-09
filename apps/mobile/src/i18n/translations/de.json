@@ -7694,6 +7694,8 @@
     ]
   ],
   "216536fd25102307": ["In ", ["service"], " ausführen?"],
+  "e53924ade13b56ba": ["Nur ", ["name"], " kann dies bestätigen."],
+  "b48519aabd817ae3": "Nur die Person, die gefragt wurde, kann dies bestätigen.",
   "f9b2b1de6e5fba04": "Erlaubt",
   "f00478933da55caf": "Wartet auf deinen Tipp",
   "5ad9f5add8506f4d": "„Off“: Agenten können es nicht nutzen. „Allowed“: Agenten nutzen es, wenn sie es brauchen. Wartet auf deinen Tipp: Nichts passiert, bis du auf einer Karte, die genau zeigt, was es tun wird, auf „Confirm“ tippst.",

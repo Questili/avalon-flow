@@ -7729,6 +7729,8 @@
     ]
   ],
   "216536fd25102307": ["Faire ceci dans ", ["service"], " ?"],
+  "e53924ade13b56ba": ["Seul(e) ", ["name"], " peut confirmer cela."],
+  "b48519aabd817ae3": "Seule la personne sollicitée peut confirmer cela.",
   "f9b2b1de6e5fba04": "Autorisé",
   "f00478933da55caf": "Attend votre validation",
   "5ad9f5add8506f4d": "« Off » : les agents ne peuvent pas l’utiliser. « Allowed » : les agents l’utilisent quand ils en ont besoin. Attend votre validation : rien ne se passe tant que vous n’appuyez pas sur « Confirm » sur une carte qui montre exactement ce qu’il fera.",

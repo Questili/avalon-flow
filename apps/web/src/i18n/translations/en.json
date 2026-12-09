@@ -2986,6 +2986,8 @@
     ]
   ],
   "216536fd25102307": ["Do this in ", ["service"], "?"],
+  "e53924ade13b56ba": ["Only ", ["name"], " can confirm this."],
+  "b48519aabd817ae3": "Only the person this was asked of can confirm this.",
   "f9b2b1de6e5fba04": "Allowed",
   "f00478933da55caf": "Waits for your tap",
   "5ad9f5add8506f4d": "Off: agents can't use it. Allowed: agents use it when they need to. Waits for your tap: nothing happens until you tap Confirm on a card showing exactly what it will do.",

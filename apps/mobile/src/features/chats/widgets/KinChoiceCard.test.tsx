@@ -1266,3 +1266,42 @@ it("a withheld group card notice renders as a system line with its ended status 
   expect(screen.text("Finance asked the owners a question. · Answered")).not.toBeNull();
   expect(screen.buttons()).toHaveLength(0);
 });
+
+it("an owner reading a teammate's email-approval card sees the email details without buttons and with one line naming the tap owner", () => {
+  using screen = setup();
+  const zoyaMail = oneAsk(undefined, {
+    question: "Send reply to client@invented.example?",
+    addressedTo: { kind: "person", personId: "zoya" },
+    options: [
+      { optionId: "confirm", label: "Confirm", kind: "yes" },
+      { optionId: "cancel", label: "Cancel", kind: "no" },
+    ],
+    send: {
+      service: "Gmail",
+      action: "email",
+      account: "zoya@invented.example",
+      from: "zoya@invented.example",
+      to: ["client@invented.example"],
+      cc: [],
+      subject: "Shipment ETA",
+      body: "Arrives Friday afternoon.",
+      attachments: [],
+      outcome: null,
+    },
+  });
+  // Rhea (owner) reads Zoya's mail card: sees To/Subject, no Confirm/Cancel/Edit buttons, one plain line.
+  screen.render(card(zoyaMail, "rhea", true));
+  const ownerText = (screen.container.textContent ?? "").replaceAll("\u200b", "");
+  expect(ownerText).toContain("client@invented.example");
+  expect(ownerText).toContain("Shipment ETA");
+  expect(ownerText).toContain("Only Zoya Iyer can confirm this.");
+  expect(screen.buttons().map((b) => b.textContent)).not.toContain("Confirm");
+  expect(screen.buttons().map((b) => b.textContent)).not.toContain("Cancel");
+  expect(screen.buttons().map((b) => b.textContent)).not.toContain("Edit");
+
+  // Zoya (whose mail it is) sees Confirm and Cancel buttons without the owner-only notice.
+  screen.render(card(zoyaMail, "zoya", false));
+  expect(screen.buttons().map((b) => b.textContent)).toContain("Confirm");
+  expect(screen.buttons().map((b) => b.textContent)).toContain("Cancel");
+  expect(screen.container.textContent).not.toContain("Only Zoya Iyer can confirm this.");
+});

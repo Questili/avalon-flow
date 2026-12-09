@@ -8450,6 +8450,8 @@
     ]
   ],
   "216536fd25102307": ["Wykonać to w ", ["service"], "?"],
+  "e53924ade13b56ba": ["Tylko ", ["name"], " może to potwierdzić."],
+  "b48519aabd817ae3": "Tylko osoba, do której skierowano prośbę, może to potwierdzić.",
   "f9b2b1de6e5fba04": "Dozwolone",
   "f00478933da55caf": "Czeka na twoje stuknięcie",
   "5ad9f5add8506f4d": "„Off”: agenci nie mogą tego używać. „Allowed”: agenci używają tego, gdy potrzebują. Czeka na twoje stuknięcie: nic się nie dzieje, dopóki nie stukniesz „Confirm” na karcie, która dokładnie pokazuje, co to zrobi.",

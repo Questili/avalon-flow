@@ -3038,6 +3038,8 @@
     ]
   ],
   "216536fd25102307": ["Fazer isto no ", ["service"], "?"],
+  "e53924ade13b56ba": ["Somente ", ["name"], " pode confirmar isto."],
+  "b48519aabd817ae3": "Somente a pessoa consultada pode confirmar isto.",
   "f9b2b1de6e5fba04": "Permitido",
   "f00478933da55caf": "Espera seu toque",
   "5ad9f5add8506f4d": "\"Off\": os agentes não podem usar. \"Allowed\": os agentes usam quando precisam. Espera seu toque: nada acontece até você tocar em \"Confirm\" em um cartão que mostra exatamente o que vai fazer.",

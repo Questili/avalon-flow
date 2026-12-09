@@ -128,19 +128,13 @@ export const canPersonReadCard = Effect.fn("KinPrivateCards.canPersonRead")(func
   readonly ask: Pick<AskRowMeta, "recipient" | "personId" | "aboutJson"> | undefined;
   readonly plans: ReadonlyArray<CardPlan>;
 }) {
-  if (input.isOwner) {
-    if (
-      input.card.send !== undefined &&
-      input.ask?.recipient === "person" &&
-      input.ask.personId !== input.personId
-    )
-      return false;
-    return true;
-  }
+  if (input.isOwner) return true;
   if (
     input.card.send !== undefined &&
-    input.ask?.recipient === "person" &&
-    input.ask.personId === input.personId
+    ((input.ask?.recipient === "person" && input.ask.personId === input.personId) ||
+      (input.ask === undefined &&
+        input.card.addressedTo?.kind === "person" &&
+        input.card.addressedTo.personId === input.personId))
   )
     return true;
   if (isOwnerOnlyCard(input.card, input.ask, input.plans)) return false;

@@ -3041,6 +3041,8 @@
     ]
   ],
   "216536fd25102307": ["Gör detta i ", ["service"], "?"],
+  "e53924ade13b56ba": ["Endast ", ["name"], " kan bekräfta detta."],
+  "b48519aabd817ae3": "Endast personen som tillfrågades kan bekräfta detta.",
   "f9b2b1de6e5fba04": "Tillåtet",
   "f00478933da55caf": "Väntar på ditt tryck",
   "5ad9f5add8506f4d": "”Off”: agenter kan inte använda det. ”Allowed”: agenter använder det när de behöver. Väntar på ditt tryck: inget händer förrän du trycker på ”Confirm” på ett kort som visar exakt vad det kommer att göra.",

@@ -1878,6 +1878,13 @@ const make = Effect.gen(function* () {
         return repeat.value;
     }
     const choice = widget.type === "choice" ? yield* ChoiceCard.readChoice(widget, request) : null;
+    if (
+      choice !== null &&
+      choice.card.send !== undefined &&
+      choice.card.addressedTo?.kind === "person" &&
+      choice.card.addressedTo.personId !== identity.personId
+    )
+      return yield* notAllowed;
     const reminder =
       widget.type === "reminder"
         ? yield* ReminderCard.describeReminderTap(widget, request.actionId, request.value)
@@ -5698,6 +5705,9 @@ const make = Effect.gen(function* () {
             type: "choice",
             intent: "question",
             state: validateState("choice", ChoiceCard.choiceCardState(input)),
+            ...(input.addressedTo?.kind === "person"
+              ? { askPersonId: input.addressedTo.personId }
+              : {}),
             ...(input.forChat === true ? { forChat: true as const } : {}),
             silent: input.silent,
           }),
