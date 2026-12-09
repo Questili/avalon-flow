@@ -137,8 +137,32 @@ const personAgentChat = Effect.fn("KinTaskDiscuss.personAgentChat")(function* (
 });
 
 /**
- * Ensures `personId` is an active member of `chat` with `preserveHistory: true` (seeing earlier
- * messages). Returns the member row if newly added or rejoined, else undefined.
+ * Someone on the task reads its chat from the task chat's floor (`taskViewerFloor`), not from
+ * when they were added: owner level from 0, anyone else from `shared_from_seq`.
+ */
+export const syncTaskChatHistoryFloor = Effect.fn("KinTaskDiscuss.syncHistoryFloor")(function* (
+  sql: SqlClient.SqlClient,
+  input: {
+    readonly orgId: KinOrgId;
+    readonly chatId: KinChatId;
+    readonly memberId: KinMemberId;
+    readonly personId: KinPersonId;
+  },
+) {
+  const isOwner = yield* ownerLevel(input.orgId, input.personId).pipe(
+    Effect.provideService(SqlClient.SqlClient, sql),
+  );
+  yield* sql`UPDATE kin_chat_members SET joined_seq = ${
+    isOwner
+      ? sql`0`
+      : sql`COALESCE((SELECT shared_from_seq FROM kin_chats
+          WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}), 1)`
+  } WHERE org_id = ${input.orgId} AND member_id = ${input.memberId}`;
+});
+
+/**
+ * Ensures `personId` is an active member of `chat` reading from the task chat's floor
+ * (`syncTaskChatHistoryFloor`). Returns the member row if newly added or rejoined, else undefined.
  */
 const ensureTaskChatMember = Effect.fn("KinTaskDiscuss.ensureMember")(function* (
   repo: KinChatRepository["Service"],
@@ -146,11 +170,20 @@ const ensureTaskChatMember = Effect.fn("KinTaskDiscuss.ensureMember")(function* 
   personId: KinPersonId,
   joinedAt: string,
 ) {
+  const sql = yield* SqlClient.SqlClient;
   const members = yield* repo.listMembers(chat);
   const existing = members.find(
     (m) => m.principal._tag === "person" && m.principal.personId === personId,
   );
-  if (existing !== undefined && existing.leftAt === null) return undefined;
+  if (existing !== undefined && existing.leftAt === null) {
+    yield* syncTaskChatHistoryFloor(sql, {
+      orgId: chat.orgId,
+      chatId: chat.chatId,
+      memberId: existing.memberId,
+      personId,
+    });
+    return undefined;
+  }
   // Whoever opened the chat doesn't matter: its one owner is the first owner-level person in it,
   // so a teammate is a member like the rest and leaves it as the task moves on.
   const role = yield* taskChatRoleFor(chat.orgId, members, personId);
@@ -164,6 +197,12 @@ const ensureTaskChatMember = Effect.fn("KinTaskDiscuss.ensureMember")(function* 
     leftAt: null,
     mutedUntil: existing?.mutedUntil ?? null,
     preserveHistory: true,
+  });
+  yield* syncTaskChatHistoryFloor(sql, {
+    orgId: chat.orgId,
+    chatId: chat.chatId,
+    memberId: member.memberId,
+    personId,
   });
   return member;
 });
