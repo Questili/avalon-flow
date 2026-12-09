@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type {
+  KinRecordKey,
   KinSpaceChange,
   KinSpaceRowsInput,
   KinSpaceShapeInput,
@@ -26,12 +27,22 @@ export function makeKinSpaceHooks<R, ER>(app: KinHookApp<R, ER>) {
   }
 
   /** One space, live: the definition this viewer is shown and the rows they may read. */
-  function useKinSpace(target: KinScreenTarget, space: string) {
+  function useKinSpace(
+    target: KinScreenTarget,
+    space: string,
+    open?: { readonly page: string | null; readonly key: KinRecordKey | null },
+  ) {
     return kinWorkReadState<KinSpaceView>(
       useAtomValue(
         kinClient.spaceLive({
           environmentId: target.environmentId,
-          input: { orgId: target.orgId, space },
+          input: {
+            orgId: target.orgId,
+            space,
+            ...(open?.page != null && open?.key != null
+              ? { openPage: open.page, openKey: open.key }
+              : {}),
+          },
         }),
       ),
     );

@@ -344,8 +344,16 @@ export const KinSpaceGroupSummary = Schema.Struct({
   count: NonNegativeInt,
   sums: Schema.optional(Schema.Array(KinSpaceSum)),
   unseen: Schema.optional(Schema.Literal(true)),
+  /** Top rows of this group under the block's sort, for truthful outlines. */
+  sampleRows: Schema.optional(Schema.Array(KinSpaceRow)),
 });
 export type KinSpaceGroupSummary = typeof KinSpaceGroupSummary.Type;
+
+export const KinSpaceMissingCount = Schema.Struct({
+  field: KinSpaceFieldName,
+  count: NonNegativeInt,
+});
+export type KinSpaceMissingCount = typeof KinSpaceMissingCount.Type;
 
 /** Server-computed totals and group counts for one data block across all matching records. */
 export const KinSpaceBlockSummary = Schema.Struct({
@@ -355,8 +363,18 @@ export const KinSpaceBlockSummary = Schema.Struct({
   currency: Schema.optional(Schema.NullOr(Schema.String)),
   unseen: Schema.optional(Schema.Literal(true)),
   groups: Schema.optional(Schema.Array(KinSpaceGroupSummary)),
+  /** Top rows of this block under its sort, for truthful outlines. */
+  sampleRows: Schema.optional(Schema.Array(KinSpaceRow)),
+  /** Exact count of matching rows missing key fields (total, dateField, groupBy, agg.field). */
+  missing: Schema.optional(Schema.Array(KinSpaceMissingCount)),
 });
 export type KinSpaceBlockSummary = typeof KinSpaceBlockSummary.Type;
+
+export const KinSpaceOpenedRecord = Schema.Struct({
+  list: KinSpaceList,
+  row: KinSpaceRow,
+});
+export type KinSpaceOpenedRecord = typeof KinSpaceOpenedRecord.Type;
 
 export const KinSpaceView = Schema.Struct({
   space: KinSpaceId,
@@ -388,16 +406,27 @@ export const KinSpaceView = Schema.Struct({
   ),
   /** Totals, figures and group counts per data block, computed over all matching records on the host. */
   summaries: Schema.optional(Schema.Array(KinSpaceBlockSummary)),
+  /** Direct reads for the opened record page's key, whatever page of the list it sits on. */
+  opened: Schema.optional(Schema.Array(KinSpaceOpenedRecord)),
 });
 export type KinSpaceView = typeof KinSpaceView.Type;
 
-export const KinSpaceInput = Schema.Struct({ orgId: KinOrgId, space: KinSpaceId });
+export const KinSpaceInput = Schema.Struct({
+  orgId: KinOrgId,
+  space: KinSpaceId,
+  /** Opened record page id and key, so the host sends that record and its page summaries. */
+  openPage: Schema.optional(PartId),
+  openKey: Schema.optional(KinRecordKey),
+});
 export type KinSpaceInput = typeof KinSpaceInput.Type;
 
 export const KinSpaceRowsInput = Schema.Struct({
-  ...KinSpaceInput.fields,
+  orgId: KinOrgId,
+  space: KinSpaceId,
   part: PartId,
   param: Schema.optional(Schema.String),
+  /** When set, page only the rows belonging to this group value (e.g. one board column). */
+  groupValue: Schema.optional(Schema.NullOr(Schema.String)),
   ...KinPageInputFields,
 });
 export type KinSpaceRowsInput = typeof KinSpaceRowsInput.Type;

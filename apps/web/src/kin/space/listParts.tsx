@@ -25,6 +25,10 @@ export interface Drawn {
   readonly groupCount?: (value: string | null) => number | undefined;
   /** Server-computed group sum across all matching records, when available. */
   readonly groupSum?: (value: string | null) => string | null | undefined;
+  /** Whether the underlying list has more rows on the host and supports per-column paging. */
+  readonly paging?: boolean;
+  /** Changes when the host's rows moved, so paged board lanes refresh their loaded cards in place. */
+  readonly refreshKey?: string;
 }
 
 export const fieldOf = (props: Drawn, name: string | undefined) =>
@@ -57,12 +61,7 @@ export const restColumns = (props: Drawn) =>
     .filter((name) => name !== props.block.groupBy && name !== amountColumn(props));
 
 export const openRow = (props: Drawn, row: KinSpaceRow) =>
-  props.block.opens === undefined
-    ? undefined
-    : () => {
-        props.kit.rememberRow?.(props.list, row);
-        props.kit.open(props.block.opens!, row.key);
-      };
+  props.block.opens === undefined ? undefined : () => props.kit.open(props.block.opens!, row.key);
 
 /** The row's amount, as text, when the block shows one. */
 export const rowTotal = (props: Drawn, row: KinSpaceRow) => {

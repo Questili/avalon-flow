@@ -253,6 +253,123 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect(
+  "H1: in a group chat with a teammate without Money, space_read and space_shape hide confidential deals and other people's deal values just like records_query",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      const party = (yield* Clients.parties([owner], { orgId })).parties[0]!.key;
+      // Add a non-confidential deal owned by Rhea (€3,000) alongside her confidential deal (€9,000) and Zoya's (€1,000).
+      yield* Deals.create([owner], {
+        orgId,
+        party,
+        title: "Invented open owner deal",
+        clientRequestId: "open-owner-deal",
+        value: { minor: 300_000, currency: "EUR" },
+        owner: { _tag: "person", personId: rhea },
+      });
+      // Group chat with Rhea (owner, asks) and Zoya (member, Clients on, Money off).
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('own-chat-zoya', ${orgId}, 'own-chat', 'person', ${zoya}, 'member', ${at})`;
+      yield* sql`UPDATE kin_chats SET kind = 'team_group', direct_key = NULL WHERE chat_id = 'own-chat'`;
+      yield* recordAudience(turn, yield* turnAudience(turn));
+
+      const queried = JSON.stringify(yield* RecordReads.query(scope, { list: "deals" }));
+      assert.notInclude(queried, "Invented stealth merger");
+      assert.notInclude(queried, "9,000");
+      assert.notInclude(queried, "3,000");
+      assert.include(queried, "1,000");
+
+      const readOpenValue = yield* SpaceTools.read(scope, { space, behind: "open-value" });
+      const readText = JSON.stringify(readOpenValue);
+      assert.notInclude(readText, "Invented stealth merger");
+      assert.notInclude(readText, "9,000");
+      assert.notInclude(readText, "900000");
+      assert.notInclude(readText, "10,000");
+      assert.notInclude(readText, "13,000");
+      assert.notInclude(readText, "3,000");
+      assert.notInclude(readText, "300000");
+      assert.include(readText, "1,000");
+      assert.isFalse(yield* turnSensitive(orgId, "wake"));
+
+      const shaped = yield* SpaceTools.shape(scope, {
+        space,
+        ops: [{ op: "name", name: "Rhea Prospects" }],
+      });
+      assert.isTrue(shaped.ok);
+      const shapedText = JSON.stringify(shaped);
+      assert.notInclude(shapedText, "Invented stealth merger");
+      assert.notInclude(shapedText, "9,000");
+      assert.notInclude(shapedText, "3,000");
+      assert.include(shapedText, "1,000");
+      assert.isFalse(yield* turnSensitive(orgId, "wake"));
+      // Rhea's own layout changed; Zoya's did not.
+      assert.strictEqual((yield* KinSpaces.view([owner], { orgId, space })).rev, 1);
+      assert.strictEqual(
+        (yield* KinSpaces.view([{ _tag: "person", orgId, personId: zoya }], { orgId, space })).rev,
+        0,
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "H2: a record change, reaction, or scheduled wake without a chat message or card tap cannot read or change anyone's page",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      // Replace the chat.message event with a record.changed event caused by Zoya waking Rhea's agent.
+      const recordChangeEvent = {
+        _tag: "record.changed",
+        orgId,
+        agentId: lead,
+        eventId: "ask-event",
+        receivedAt: at,
+        dedupeKey: null,
+        provenance: { _tag: "human", personId: zoya },
+        chatId: "own-chat",
+        recordId: "rec-1",
+      };
+      yield* sql`UPDATE kin_events SET tag = 'record.changed', json = ${JSON.stringify(recordChangeEvent)}
+        WHERE event_id = 'ask-event'`;
+      yield* recordAudience(turn, yield* turnAudience(turn));
+
+      for (const tool of ["space_read", "space_shape", "space_catalogue"])
+        assert.isFalse(yield* sharedToolAllowed(turn, tool, { space }), tool);
+
+      const err = yield* SpaceTools.shape(scope, {
+        space,
+        ops: [{ op: "name", name: "Changed unasked" }],
+      }).pipe(Effect.flip);
+      assert.isTrue(isChatError(err));
+      assert.strictEqual((yield* KinSpaces.view([owner], { orgId, space })).rev, 0);
+      assert.strictEqual(
+        (yield* KinSpaces.view([{ _tag: "person", orgId, personId: zoya }], { orgId, space })).rev,
+        0,
+      );
+
+      // Even in Rhea's own owner-only turn, a reaction is not an asker.
+      const reactionEvent = {
+        _tag: "chat.reaction",
+        orgId,
+        agentId: lead,
+        eventId: "ask-event",
+        receivedAt: at,
+        dedupeKey: null,
+        provenance: { _tag: "human", personId: rhea },
+        chatId: "own-chat",
+        messageId: "ask",
+      };
+      yield* sql`UPDATE kin_events SET tag = 'chat.reaction', json = ${JSON.stringify(reactionEvent)}
+        WHERE event_id = 'ask-event'`;
+      yield* recordAudience(turn, yield* turnAudience(turn));
+      const reactionErr = yield* SpaceTools.read(scope, { space }).pipe(Effect.flip);
+      assert.isTrue(isChatError(reactionErr));
+      if (isChatError(reactionErr)) assert.include(reactionErr.message, "ask in chat");
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect("stores a 500-character agent change note whole without slicing at 200", () =>
   Effect.gen(function* () {
     yield* seed;

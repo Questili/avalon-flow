@@ -2,7 +2,6 @@ import {
   KinChatError,
   KinSpaceCatalogue,
   KinOrgId,
-  KinPersonId,
   KinSpaceBody,
   KinSpaceChangeNote,
   KinSpaceId,
@@ -25,13 +24,13 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
-import { KinIdentity } from "../chat/KinIdentity.ts";
-import { mailboxPerson } from "../connections/turnMailbox.ts";
-import { aborted, turnAsker } from "../lead/Audience.ts";
+import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
+import { chatAsker } from "../lead/Audience.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import { KinRecords } from "../work/KinRecords.ts";
-import { admitted, type Lead, leadTool } from "../work/leadWork.ts";
+import { admitted, type Lead, leadTool, viewOf } from "../work/leadWork.ts";
 import { sensitiveShown } from "../work/sensitiveReads.ts";
+import { viewerOfPeople } from "../work/teamView.ts";
 import * as KinSpaces from "./KinSpaces.ts";
 
 /**
@@ -42,8 +41,7 @@ import * as KinSpaces from "./KinSpaces.ts";
 const isKinChatError = Schema.is(KinChatError);
 const noAsker = new KinChatError({
   reason: "invalid_state",
-  message:
-    "A space is read and shaped for one person at a time: only the person who asked can change their own page.",
+  message: "Someone has to ask in chat before a space can be read or changed.",
 });
 const notData = (part: string) =>
   new KinChatError({
@@ -139,15 +137,27 @@ export const SpaceShapeResult = Schema.Union([
   }),
 ]);
 
-/** The one person asking this turn (in any chat), or whose own direct chat it is. */
+/** The one person who explicitly asked in chat (by message or card tap) in this turn. */
 const personOf = Effect.fn("KinSpaceTools.person")(function* (lead: Lead) {
-  if (yield* aborted(lead)) return yield* noAsker;
-  const orgId = KinOrgId.make(lead.orgId);
-  const asker = (yield* turnAsker(lead)) ?? (yield* mailboxPerson(lead));
+  const asker = yield* chatAsker(lead);
   if (asker === null) return yield* noAsker;
-  const personId = KinPersonId.make(asker);
-  const person = { _tag: "person" as const, orgId, personId };
-  return { orgId, personId, person, people: [person] };
+  const orgId = KinOrgId.make(lead.orgId);
+  const person = { _tag: "person" as const, orgId, personId: asker };
+  return { orgId, personId: asker, person, people: [person] };
+});
+
+/**
+ * Whose sight record data in this turn is read through: in an owner-only turn, the asker's own;
+ * in any turn others read, the shared view (`viewOf`) so record tools and space tools agree.
+ */
+const readViewerOf = Effect.fn("KinSpaceTools.readViewer")(function* (
+  lead: Lead,
+  people: ReadonlyArray<PersonIdentity>,
+) {
+  const team = yield* viewOf(lead);
+  return team === undefined
+    ? yield* KinSpaces.viewerFor(people, lead.orgId)
+    : viewerOfPeople(team.people);
 });
 
 /** A view that counted a confidential row marks the turn, as reading that row would. */
@@ -172,7 +182,8 @@ const runCatalogue = Effect.fnUntraced(function* (
 ) {
   yield* admitted(lead, "space_catalogue", input);
   const { orgId, people } = yield* personOf(lead);
-  const all = yield* KinSpaces.catalogue(people, orgId);
+  const viewer = yield* readViewerOf(lead, people);
+  const all = yield* KinSpaces.catalogueFor(people, orgId, viewer);
   return input.space === undefined
     ? all
     : { ...all, spaces: all.spaces.filter((one) => one.id === input.space) };
@@ -181,16 +192,22 @@ const runCatalogue = Effect.fnUntraced(function* (
 const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceReadInput.Type) {
   yield* admitted(lead, "space_read", input);
   const { orgId, people } = yield* personOf(lead);
-  const { view, hasSensitive } = yield* KinSpaces.viewWithMeta(people, {
-    orgId,
-    space: input.space,
-  });
+  const viewer = yield* readViewerOf(lead, people);
+  const { view, hasSensitive } = yield* KinSpaces.viewWithMeta(
+    people,
+    { orgId, space: input.space },
+    viewer,
+  );
   yield* marked(lead, hasSensitive);
   const now = yield* Clock.currentTimeMillis;
   const behindPart =
     input.behind === undefined
       ? undefined
-      : yield* KinSpaces.partRows(people, { orgId, space: input.space, part: input.behind });
+      : yield* KinSpaces.partRows(
+          people,
+          { orgId, space: input.space, part: input.behind },
+          viewer,
+        );
   if (input.behind !== undefined && behindPart === null) return yield* notData(input.behind);
   const part = behindPart?.block;
   const summed =
@@ -226,6 +243,7 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceRead
 const runShape = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceShapeInput.Type) {
   yield* admitted(lead, "space_shape", input);
   const { orgId, personId, person, people } = yield* personOf(lead);
+  const viewer = yield* readViewerOf(lead, people);
   const why = input.why?.trim();
   const result = yield* KinSpaces.shape(
     {
@@ -249,10 +267,11 @@ const runShape = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceSha
     },
   );
   if (!result.ok) return result;
-  const { view, hasSensitive } = yield* KinSpaces.viewWithMeta(people, {
-    orgId,
-    space: input.space,
-  });
+  const { view, hasSensitive } = yield* KinSpaces.viewWithMeta(
+    people,
+    { orgId, space: input.space },
+    viewer,
+  );
   yield* marked(lead, hasSensitive);
   return { ...result, ...outlineOf(view, yield* Clock.currentTimeMillis) };
 });

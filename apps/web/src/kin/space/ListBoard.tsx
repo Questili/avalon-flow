@@ -1,7 +1,9 @@
 import { KIN_SPACE_COPY, kinSpaceBlockTitle } from "@t3tools/client-runtime/kin/kinSpace";
 import { kinSpaceValueKey, type KinSpaceRow } from "@t3tools/contracts";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
+import { Button } from "../../components/ui/button";
+import { Skeleton } from "../../components/ui/skeleton";
 import { cn } from "../../lib/utils";
 import { groupName } from "./kit";
 import {
@@ -17,6 +19,15 @@ import { SPACE_HAIRLINE, SPACE_RAISED, SPACE_WELL } from "./surfaces";
 import { Amount, FieldValue } from "./values";
 
 const DRAG_TYPE = "application/x-kin-space-row";
+const BOARD_COLUMN_PAGE = 50;
+const NULL_LANE_KEY = "__null__";
+const laneKey = (value: string | null) => value ?? NULL_LANE_KEY;
+
+interface ColumnPage {
+  readonly rows: ReadonlyArray<KinSpaceRow>;
+  readonly nextCursor: string | null;
+  readonly loading: boolean;
+}
 
 /**
  * Lanes are the group's values and share the width; on a phone one lane fills the screen and the
@@ -31,6 +42,96 @@ export function ListBoard(props: Drawn) {
   const [over, setOver] = useState<string | null>(null);
   const [dragging, setDragging] = useState<KinSpaceRow | null>(null);
   const [moving, setMoving] = useState<string | null>(null);
+  const [lanes, setLanes] = useState<Record<string, ColumnPage>>({});
+  const laneCountsRef = useRef<Record<string, number>>({});
+  const paging = props.paging === true && typeof kit.send.rows === "function";
+  const refreshKey = props.refreshKey ?? "";
+  const nonEmptyLaneKeys = groups
+    .filter((column) => (props.groupCount?.(column.value) ?? column.rows.length) > 0)
+    .map((column) => laneKey(column.value))
+    .join("\0");
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads each non-empty board column's own first page (and refreshes loaded counts in place) when the list is paged
+  useEffect(() => {
+    if (!paging || nonEmptyLaneKeys === "") return;
+    let cancelled = false;
+    const keys = nonEmptyLaneKeys.split("\0");
+    const loadColumns = async (_stamp: string) => {
+      for (const key of keys) {
+        const groupValue = key === NULL_LANE_KEY ? null : key;
+        const targetCount = laneCountsRef.current[key] ?? BOARD_COLUMN_PAGE;
+        const collected: Array<KinSpaceRow> = [];
+        const seen = new Set<string>();
+        let cursor: string | undefined;
+        let nextCursor: string | null = null;
+        let keepReading = true;
+        while (keepReading) {
+          const limit = Math.max(BOARD_COLUMN_PAGE, Math.min(targetCount - collected.length, 100));
+          const out = await kit.send.rows({
+            part: block.id,
+            ...(kit.param === undefined ? {} : { param: kit.param }),
+            groupValue,
+            limit,
+            ...(cursor === undefined ? {} : { cursor }),
+          });
+          if (cancelled || !out.ok) break;
+          nextCursor = out.value.nextCursor;
+          for (const row of out.value.rows) {
+            if (!seen.has(row.key)) {
+              seen.add(row.key);
+              collected.push(row);
+            }
+          }
+          cursor = nextCursor ?? undefined;
+          keepReading = nextCursor !== null && collected.length < targetCount;
+        }
+        if (cancelled) return;
+        laneCountsRef.current[key] = Math.max(BOARD_COLUMN_PAGE, collected.length);
+        setLanes((prev) => ({
+          ...prev,
+          [key]: { rows: collected, nextCursor, loading: false },
+        }));
+      }
+    };
+    void loadColumns(refreshKey);
+    return () => {
+      cancelled = true;
+    };
+  }, [paging, block.id, kit.param, kit.send, refreshKey, nonEmptyLaneKeys]);
+
+  const loadMoreLane = async (value: string | null, cursor: string) => {
+    if (!paging) return;
+    const key = laneKey(value);
+    setLanes((prev) => {
+      const existing = prev[key];
+      return existing === undefined ? prev : { ...prev, [key]: { ...existing, loading: true } };
+    });
+    const out = await kit.send.rows({
+      part: block.id,
+      ...(kit.param === undefined ? {} : { param: kit.param }),
+      groupValue: value,
+      limit: BOARD_COLUMN_PAGE,
+      cursor,
+    });
+    if (!out.ok) {
+      setLanes((prev) => {
+        const existing = prev[key];
+        return existing === undefined ? prev : { ...prev, [key]: { ...existing, loading: false } };
+      });
+      return;
+    }
+    setLanes((prev) => {
+      const existing = prev[key];
+      const base = existing?.rows ?? [];
+      const seen = new Set(base.map((row) => row.key));
+      const merged = [...base, ...out.value.rows.filter((row) => !seen.has(row.key))];
+      laneCountsRef.current[key] = Math.max(BOARD_COLUMN_PAGE, merged.length);
+      return {
+        ...prev,
+        [key]: { rows: merged, nextCursor: out.value.nextCursor, loading: false },
+      };
+    });
+  };
   const rest = restColumns(props);
   const person = rest.find((name) => fieldOf(props, name)?.kind === "person");
   const lines = rest.filter((name) => name !== person);
@@ -74,6 +175,10 @@ export function ListBoard(props: Drawn) {
       {groups.map((column, at) => {
         const count = props.groupCount?.(column.value) ?? column.rows.length;
         const columnSum = props.groupSum?.(column.value) ?? props.sum(column.rows) ?? "";
+        const lane = paging ? lanes[laneKey(column.value)] : undefined;
+        const laneRows = lane !== undefined ? lane.rows : column.rows;
+        const laneWaiting = paging && count > 0 && lane === undefined && laneRows.length === 0;
+        const laneNext = lane?.nextCursor ?? null;
         return (
           <section
             key={column.value ?? ""}
@@ -96,15 +201,18 @@ export function ListBoard(props: Drawn) {
               />
             </h3>
             <ul className="flex flex-1 flex-col gap-1.5">
-              {/* An empty lane is a quiet slot: its header already says 0, and a word in every
-                empty lane reads like a template. */}
-              {column.rows.length === 0 ? (
+              {/* An empty lane is a quiet slot: its header already says 0; a non-empty lane waiting on its first page draws a loading slot instead of looking empty. */}
+              {count === 0 ? (
                 <li
                   aria-hidden
                   className="min-h-20 flex-1 rounded-lg border border-dashed border-foreground/12"
                 />
+              ) : laneWaiting ? (
+                <li aria-busy className="flex flex-col gap-1.5 p-1">
+                  <Skeleton className="h-14 w-full" />
+                </li>
               ) : null}
-              {column.rows.map((row) => {
+              {laneRows.map((row) => {
                 const canMove = movable && row.can.edit && moving === null;
                 const open = openRow(props, row);
                 const total = rowTotal(props, row);
@@ -204,6 +312,19 @@ export function ListBoard(props: Drawn) {
                 );
               })}
             </ul>
+            {laneNext === null ? null : (
+              <div className="flex justify-center pt-1.5">
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={lane?.loading === true}
+                  aria-busy={lane?.loading === true}
+                  onClick={() => void loadMoreLane(column.value, laneNext)}
+                >
+                  {kit.m(KIN_SPACE_COPY.showMore)}
+                </Button>
+              </div>
+            )}
           </section>
         );
       })}

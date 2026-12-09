@@ -20,7 +20,7 @@ import {
   type KinSpaceView,
 } from "@t3tools/contracts";
 import { useLocale, useMessages } from "gt-react";
-import { useRef, useState } from "react";
+import { useState } from "react";
 
 import { toastKinDone, toastKinUndo } from "../kinUndoToast";
 import { useNowMinuteMs } from "../useKinClock";
@@ -52,9 +52,6 @@ export interface Kit {
   readonly open: (page: string, key: KinRecordKey) => void;
   /** Closes the open record's page, where the kit draws one. */
   readonly close?: (() => void) | undefined;
-  /** Caches rows loaded past the first page so opening one from a scrolled list still finds it. */
-  readonly rememberRow?: ((list: KinSpaceList, row: KinSpaceRow) => void) | undefined;
-  readonly rowOf?: ((list: KinSpaceList, key: string) => KinSpaceRow | undefined) | undefined;
 }
 
 type ShapeSent = Awaited<ReturnType<Send["shape"]>>;
@@ -74,7 +71,6 @@ export function useKit(
   const locale = useLocale();
   const now = useNowMinuteMs();
   const [sentRev, setSentRev] = useState(0);
-  const loadedRows = useRef(new Map<string, KinSpaceRow>());
   const day = (iso: string) => formatKinWhen(Date.parse(iso), "dateYear", { locale });
   return {
     view,
@@ -112,10 +108,6 @@ export function useKit(
     },
     openKey: open.openKey,
     open: (page, key) => open.onOpen({ page, key }),
-    rememberRow: (list, row) => {
-      loadedRows.current.set(`${list}:${row.key}`, row);
-    },
-    rowOf: (list, key) => loadedRows.current.get(`${list}:${key}`),
   };
 }
 

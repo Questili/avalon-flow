@@ -49,7 +49,7 @@ export function FigureBlock(props: {
     );
   const { fields, rows } = kinSpaceListView(kit.view, block.source.list);
   const context = { me: kit.view.me, now: kit.now, param: kit.param };
-  const serverSummary = kit.param === undefined ? summaryOf(kit, block.id) : undefined;
+  const serverSummary = summaryOf(kit, block.id);
   const kept =
     serverSummary !== undefined ? [] : kinSpaceSourceRows(block.source, fields, rows, context);
   const summed =

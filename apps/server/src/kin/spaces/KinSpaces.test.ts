@@ -682,4 +682,222 @@ describe("no ceilings and full paging", () => {
       assert.strictEqual(view.history[0]?.why, longNote);
     }).pipe(Effect.provide(layer)),
   );
+
+  it.effect(
+    "H3: opens record 51+ directly by link and computes record-page figures over all matching records",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const baseTime = Date.parse(at);
+        const bulk = Array.from({ length: 120 }, (_, index) => {
+          const n = index + 1;
+          return {
+            org_id: orgId,
+            record_id: `rec-h3-${n}`,
+            register_id: "clients",
+            key: `CL-H${n}`,
+            title: `Invented Linked Client ${n}`,
+            state: "open",
+            owner_kind: "person",
+            owner_id: "rhea",
+            side: "ours",
+            category: "prospect",
+            sensitive: 0,
+            confirmed: 1,
+            notes: "",
+            fields_json: "{}",
+            rev: 1,
+            created_by_kind: "person",
+            created_by_id: "rhea",
+            origin_key: `h3-origin-${n}`,
+            created_at: baseTime + n,
+            updated_at: baseTime + n,
+          };
+        });
+        const [firstBulk, ...restBulk] = bulk;
+        yield* sql`INSERT INTO kin_records ${sql.insert([firstBulk!, ...restBulk])}`;
+
+        // Add a figure on the `prospect` record page counting all deals for `$param.key`.
+        const addFig = yield* shape("rhea", {
+          ops: [
+            {
+              op: "add",
+              into: "prospect",
+              part: {
+                id: "prospect-deal-count",
+                type: "figure",
+                title: "Deals for this client",
+                source: {
+                  list: "deals",
+                  where: [{ field: "party", op: "is", value: "$param.key" }],
+                },
+                agg: { op: "count" },
+              },
+            },
+          ],
+        });
+        assert.isTrue(addFig.ok);
+
+        // Seed 60 deals for CL-H1 (which is the oldest client, well past the first 50!).
+        const bulkDeals = Array.from({ length: 60 }, (_, index) => {
+          const n = index + 1;
+          return {
+            org_id: orgId,
+            record_id: `rec-h3-deal-${n}`,
+            register_id: "deals",
+            key: `DL-H${n}`,
+            title: `Invented Deal ${n}`,
+            state: "open",
+            owner_kind: "person",
+            owner_id: "rhea",
+            party_id: "rec-h3-1",
+            side: "ours",
+            category: null,
+            sensitive: 0,
+            confirmed: 1,
+            notes: "",
+            fields_json: JSON.stringify({
+              stage: "new",
+              value: { minor: 10_000, currency: "EUR" },
+            }),
+            rev: 1,
+            created_by_kind: "person",
+            created_by_id: "rhea",
+            origin_key: `h3-deal-origin-${n}`,
+            created_at: baseTime + n,
+            updated_at: baseTime + n,
+          };
+        });
+        const [firstDeal, ...restDeals] = bulkDeals;
+        yield* sql`INSERT INTO kin_records ${sql.insert([firstDeal!, ...restDeals])}`;
+
+        // Open CL-H1 by link (it is outside the first 50 clients, which are newest-first CL-H120..CL-H71).
+        const view = yield* KinSpaces.view(who("rhea"), {
+          orgId,
+          space: "prospects",
+          openPage: "prospect",
+          openKey: "CL-H1",
+        });
+        const firstPageKeys = new Set(
+          view.lists.find((one) => one.list === "clients")!.rows.map((r) => r.key),
+        );
+        assert.isFalse(firstPageKeys.has("CL-H1"));
+        const opened = view.opened?.find(
+          (one) => one.list === "clients" && one.row.key === "CL-H1",
+        );
+        assert.isDefined(opened);
+        assert.strictEqual(opened?.row.values.title, "Invented Linked Client 1");
+
+        // Record-page figure counts all 60 deals for CL-H1, not just the first 50.
+        const recordFig = view.summaries?.find((one) => one.id === "prospect-deal-count");
+        assert.strictEqual(recordFig?.count, 60);
+        assert.deepStrictEqual(recordFig?.sums, [{ amount: 60, currency: null }]);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "S3 & S4: pages a single board column via groupValue and builds truthful outlines with top titles and truncation notice",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const baseTime = Date.parse(at);
+        const bulk = Array.from({ length: 80 }, (_, index) => {
+          const n = index + 1;
+          return {
+            org_id: orgId,
+            record_id: `rec-s4-${n}`,
+            register_id: "clients",
+            key: `CL-S${n}`,
+            // Alphabetically first title sits at the oldest timestamp (outside raw first 50).
+            title: n === 1 ? "AAA Invented First Alphabetical" : `ZZZ Invented Client ${n}`,
+            state: "open",
+            owner_kind: "person",
+            owner_id: "rhea",
+            side: "ours",
+            category: "prospect",
+            sensitive: 0,
+            confirmed: 1,
+            notes: "",
+            fields_json: "{}",
+            rev: 1,
+            created_by_kind: "person",
+            created_by_id: "rhea",
+            origin_key: `s4-origin-${n}`,
+            created_at: baseTime + n,
+            updated_at: baseTime + n,
+          };
+        });
+        const [firstBulk, ...restBulk] = bulk;
+        yield* sql`INSERT INTO kin_records ${sql.insert([firstBulk!, ...restBulk])}`;
+
+        // Sort prospects list alphabetically by title asc.
+        const sorted = yield* shape("rhea", {
+          ops: [
+            {
+              op: "set",
+              part: "prospects",
+              props: {
+                source: {
+                  list: "clients",
+                  where: [{ field: "kind", op: "is", value: "prospect" }],
+                  sort: { field: "title", dir: "asc" },
+                },
+              },
+            },
+          ],
+        });
+        assert.isTrue(sorted.ok);
+        const view = yield* KinSpaces.view(who("rhea"), { orgId, space: "prospects" });
+        const outline = kinSpaceOutline(view, baseTime);
+        // Real top title under alphabetical sort appears even though CL-S1 is outside raw page 1.
+        assert.include(outline.text, "AAA Invented First Alphabetical");
+        assert.include(outline.text, "showing first 3 of 82");
+
+        // Board column paging via groupValue.
+        const colPage = yield* KinSpaces.rows(who("rhea"), {
+          orgId,
+          space: "prospects",
+          part: "pipeline",
+          groupValue: "new",
+          limit: 2,
+        });
+        assert.strictEqual(colPage.total, 3);
+        assert.strictEqual(colPage.rows.length, 2);
+        assert.strictEqual(colPage.nextCursor, "o:2");
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "S5: skips writing a duplicate revision when a change produces an identical layout",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const first = yield* shape("rhea", {
+          ops: [{ op: "name", name: "Prospects" }],
+        });
+        assert.isTrue(first.ok);
+        assert.strictEqual(first.rev, 0);
+        const [{ count: beforeCount } = { count: -1 }] = yield* sql<{ count: number }>`
+        SELECT COUNT(*) AS count FROM kin_space_shapes WHERE org_id = ${orgId} AND person_id = 'rhea'`;
+        assert.strictEqual(beforeCount, 0);
+
+        const renamed = yield* shape("rhea", {
+          ops: [{ op: "name", name: "My Prospects" }],
+        });
+        assert.isTrue(renamed.ok);
+        assert.strictEqual(renamed.rev, 1);
+
+        const sameAgain = yield* shape("rhea", {
+          ops: [{ op: "name", name: "My Prospects" }],
+        });
+        assert.isTrue(sameAgain.ok);
+        assert.strictEqual(sameAgain.rev, 1);
+        const [{ count: afterCount } = { count: -1 }] = yield* sql<{ count: number }>`
+        SELECT COUNT(*) AS count FROM kin_space_shapes WHERE org_id = ${orgId} AND person_id = 'rhea'`;
+        assert.strictEqual(afterCount, 1);
+      }).pipe(Effect.provide(layer)),
+  );
 });

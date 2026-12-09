@@ -63,7 +63,7 @@ function totalShownAbove(kit: Kit, block: KinSpaceListBlock) {
 }
 
 interface PagedState {
-  readonly key: string;
+  readonly scopeKey: string;
   readonly rows: ReadonlyArray<KinSpaceRow>;
   readonly total: number | null;
   readonly nextCursor: string | null;
@@ -75,16 +75,23 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
   const { block, kit } = props;
   const canRead = reads(kit, block.source.list);
   const { list, fields, rows, more } = kinSpaceListView(kit.view, block.source.list);
-  const canPage = canRead && more > 0 && typeof kit.send.rows === "function";
-  const resetKey = `${kit.view.rev}:${list}:${more}:${rows.length}:${rows[0]?.key ?? ""}:${rows[0]?.rev ?? 0}:${block.id}:${kit.param ?? ""}`;
+  const layout = block.layout;
+  const hasRowsRpc = typeof kit.send.rows === "function";
+  const canPageBoard = canRead && more > 0 && hasRowsRpc && layout === "board";
+  const canPageList = canRead && more > 0 && hasRowsRpc && layout !== "board";
+  const scopeKey = `${list}:${block.id}:${JSON.stringify(block.source)}:${kit.param ?? ""}`;
+  const refreshKey = `${kit.view.rev}:${list}:${more}:${rows.length}:${rows[0]?.key ?? ""}:${rows[0]?.rev ?? 0}`;
   const [paged, setPaged] = useState<PagedState | null>(null);
+  const loadedCountRef = useRef(SPACE_PAGE_SIZE);
   const loadingRef = useRef(false);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
-  const loadMore = async (key: string, cursor: string) => {
-    if (!canPage || loadingRef.current) return;
+  const loadMore = async (scope: string, cursor: string) => {
+    if (!canPageList || loadingRef.current) return;
     loadingRef.current = true;
-    setPaged((prev) => (prev !== null && prev.key === key ? { ...prev, loading: true } : prev));
+    setPaged((prev) =>
+      prev !== null && prev.scopeKey === scope ? { ...prev, loading: true } : prev,
+    );
     const out = await kit.send.rows({
       part: block.id,
       ...(kit.param === undefined ? {} : { param: kit.param }),
@@ -93,15 +100,18 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
     });
     loadingRef.current = false;
     if (!out.ok) {
-      setPaged((prev) => (prev !== null && prev.key === key ? { ...prev, loading: false } : prev));
+      setPaged((prev) =>
+        prev !== null && prev.scopeKey === scope ? { ...prev, loading: false } : prev,
+      );
       return;
     }
     setPaged((prev) => {
-      if (prev === null || prev.key !== key) return prev;
+      if (prev === null || prev.scopeKey !== scope) return prev;
       const seen = new Set(prev.rows.map((row) => row.key));
       const merged = [...prev.rows, ...out.value.rows.filter((row) => !seen.has(row.key))];
+      loadedCountRef.current = Math.max(SPACE_PAGE_SIZE, merged.length);
       return {
-        key,
+        scopeKey: scope,
         rows: merged,
         total: out.value.total,
         nextCursor: out.value.nextCursor,
@@ -110,52 +120,76 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
     });
   };
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads the first page from the host RPC when a list has more rows than the initial view window
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes the currently loaded range from the host RPC when rows change without collapsing scroll progress
   useEffect(() => {
-    if (!canPage) return;
+    if (!canPageList) return;
     let cancelled = false;
     loadingRef.current = false;
-    void kit.send
-      .rows({
-        part: block.id,
-        ...(kit.param === undefined ? {} : { param: kit.param }),
-        limit: SPACE_PAGE_SIZE,
-      })
-      .then((out) => {
-        if (cancelled || !out.ok) return;
-        setPaged({
-          key: resetKey,
-          rows: out.value.rows,
-          total: out.value.total,
-          nextCursor: out.value.nextCursor,
-          loading: false,
+    const targetCount = loadedCountRef.current;
+    const refreshInPlace = async (_stamp: string) => {
+      const collected: Array<KinSpaceRow> = [];
+      const seen = new Set<string>();
+      let cursor: string | undefined;
+      let total = 0;
+      let nextCursor: string | null = null;
+      let keepReading = true;
+      while (keepReading) {
+        const remaining = targetCount - collected.length;
+        const limit = Math.max(SPACE_PAGE_SIZE, Math.min(remaining, 100));
+        const out = await kit.send.rows({
+          part: block.id,
+          ...(kit.param === undefined ? {} : { param: kit.param }),
+          limit,
+          ...(cursor === undefined ? {} : { cursor }),
         });
+        if (cancelled || !out.ok) return;
+        total = out.value.total;
+        nextCursor = out.value.nextCursor;
+        for (const row of out.value.rows) {
+          if (!seen.has(row.key)) {
+            seen.add(row.key);
+            collected.push(row);
+          }
+        }
+        cursor = nextCursor ?? undefined;
+        keepReading = nextCursor !== null && collected.length < targetCount;
+      }
+      if (cancelled) return;
+      loadedCountRef.current = Math.max(SPACE_PAGE_SIZE, collected.length);
+      setPaged({
+        scopeKey,
+        rows: collected,
+        total,
+        nextCursor,
+        loading: false,
       });
+    };
+    void refreshInPlace(refreshKey);
     return () => {
       cancelled = true;
     };
-  }, [canPage, resetKey, kit.send, block.id, kit.param]);
+  }, [canPageList, scopeKey, refreshKey, kit.send, block.id, kit.param]);
 
-  const activePaged = canPage && paged !== null && paged.key === resetKey ? paged : null;
+  const activePaged = canPageList && paged !== null && paged.scopeKey === scopeKey ? paged : null;
   const nextCursor = activePaged?.nextCursor ?? null;
   const loadingMore = activePaged?.loading ?? false;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to IntersectionObserver to load the next page as the user scrolls
   useEffect(() => {
-    if (!canPage || nextCursor === null || loadingMore) return;
+    if (!canPageList || nextCursor === null || loadingMore) return;
     const node = sentinelRef.current;
     if (node === null || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {
-          void loadMore(resetKey, nextCursor);
+          void loadMore(scopeKey, nextCursor);
         }
       },
       { rootMargin: "200px" },
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [canPage, nextCursor, loadingMore, resetKey, loadMore]);
+  }, [canPageList, nextCursor, loadingMore, scopeKey, loadMore]);
 
   if (!canRead)
     return (
@@ -173,9 +207,8 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
     activePaged !== null && activePaged.rows.length > 0
       ? activePaged.rows
       : kinSpaceSourceRows(block.source, fields, rows, context);
-  const serverSummary = kit.param === undefined ? summaryOf(kit, block.id) : undefined;
+  const serverSummary = summaryOf(kit, block.id);
   const totalCount = serverSummary?.count ?? activePaged?.total ?? kept.length;
-  const layout = block.layout;
   const groupBy =
     layout === "board" ? (block.groupBy ?? fields.find(kinSpaceFits.group)?.name) : block.groupBy;
   const groups = kinSpaceGroups(block.source, fields, kept, groupBy, context);
@@ -207,6 +240,8 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
     groups,
     sum: (some) => sumText(kit, block.total, some, currency),
     totalText,
+    paging: canPageBoard,
+    refreshKey,
     ...(groupSummaryByValue === undefined
       ? {}
       : {
@@ -252,7 +287,7 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
             variant="outline"
             disabled={loadingMore}
             aria-busy={loadingMore}
-            onClick={() => void loadMore(resetKey, nextCursor)}
+            onClick={() => void loadMore(scopeKey, nextCursor)}
           >
             {kit.m(KIN_SPACE_COPY.showMore)}
           </Button>

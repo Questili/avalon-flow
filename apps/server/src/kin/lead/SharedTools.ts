@@ -10,9 +10,9 @@ import {
   aborted,
   askedIn,
   askersDirectChat,
+  chatAsker,
   effectiveAudience,
   SHARED_REFUSAL,
-  turnAsker,
   turnChat,
 } from "./Audience.ts";
 import { billToolAllowed } from "./billsOnly.ts";
@@ -128,10 +128,9 @@ const ownDirectTurn: Condition = Effect.fnUntraced(function* (turn) {
   return (yield* mailboxPerson(turn)) !== null;
 });
 
-/** One person asked this turn (in any chat), or it is their own direct chat. */
+/** One person explicitly asked in chat (by message or card tap) in this turn. */
 const spaceAsker: Condition = Effect.fnUntraced(function* (turn) {
-  if (yield* aborted(turn)) return false;
-  return (yield* turnAsker(turn)) !== null || (yield* mailboxPerson(turn)) !== null;
+  return (yield* chatAsker(turn)) !== null;
 });
 
 /** The turn answers in the company chat: what it makes is shared with the whole team. */

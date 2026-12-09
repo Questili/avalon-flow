@@ -4,16 +4,19 @@ import type {
   KinSpaceField,
   KinSpaceFigure,
   KinSpaceListBlock,
+  KinSpaceRecordBlock,
   KinSpaceRow,
   KinSpaceView,
 } from "@t3tools/contracts";
 import { useMessages } from "gt-react";
+import { useState } from "react";
 import { describe, expect, it } from "vite-plus/test";
 
 import { render } from "../../../test/render";
 import { FigureBlock } from "./FigureBlock";
 import type { Kit } from "./kit";
 import { ListBlock } from "./ListBlock";
+import { RecordBlock } from "./RecordBlock";
 import { SpaceBlocks } from "./SpaceBlocks";
 
 const NAME: KinSpaceField = { name: "title", label: "Name", kind: "text", writes: true };
@@ -190,5 +193,271 @@ describe("ListBlock paging over 600+ clients", () => {
   it("renders a deeply nested container page without crashing", async () => {
     await using screen = await render(<DeepSpace />);
     await expect.element(screen.getByText("Deepest Leaf")).toBeVisible();
+  });
+
+  it("H3: opens record 51+ directly from view.opened and shows full server figure total on a record page", async () => {
+    const RECORD_BLOCK: KinSpaceRecordBlock = {
+      type: "record",
+      id: "prospect-record",
+      list: "clients",
+      fields: ["title"],
+    };
+    const RECORD_FIGURE: KinSpaceFigure = {
+      type: "figure",
+      id: "record-deals-count",
+      title: "Linked deals",
+      source: { list: "clients", where: [{ field: "title", op: "is", value: "$param.key" }] },
+      agg: { op: "count" },
+    };
+    function DirectLinkedRecord() {
+      const m = useMessages();
+      const view: KinSpaceView = {
+        space: "prospects",
+        body: {
+          name: "Prospects",
+          version: 1,
+          pages: [
+            { id: "home", blocks: [LIST_BLOCK] },
+            { id: "prospect", param: "key", blocks: [RECORD_BLOCK, RECORD_FIGURE] },
+          ],
+        },
+        from: "starter",
+        rev: 0,
+        history: [],
+        can: { add: [] },
+        me: "me",
+        people: [],
+        lists: [{ list: "clients", fields: [NAME], rows: allClients.slice(0, 50), more: 570 }],
+        summaries: [
+          { id: "record-deals-count", count: 85, sums: [{ amount: 85, currency: null }] },
+        ],
+        opened: [{ list: "clients", row: allClients[599]! }],
+      };
+      const kit: Kit = {
+        view,
+        m,
+        now: 0,
+        param: "CL-600",
+        settling: false,
+        text: (field, value) =>
+          kinSpaceValueText(view, field, value, { day: (iso) => iso, locale: "en-US" }),
+        amount: (amount, currency) => kinSpaceAmount(amount, currency, "en-US"),
+        reshape: () => undefined,
+        edit: async () => true,
+        send: {} as Kit["send"],
+        openKey: "CL-600",
+        open: () => undefined,
+      };
+      return (
+        <div>
+          <RecordBlock block={RECORD_BLOCK} kit={kit} />
+          <FigureBlock block={RECORD_FIGURE} kit={kit} />
+        </div>
+      );
+    }
+    await using screen = await render(<DirectLinkedRecord />);
+    await expect.element(screen.getByRole("textbox")).toHaveValue("Invented Client 600");
+    const fig = screen.container.querySelector('[data-kin-block="record-deals-count"]');
+    expect(fig?.textContent).toContain("85");
+  });
+
+  it("S2: keeps loaded pages in place when an unrelated edit refreshes the list", async () => {
+    function LivePagedSpace() {
+      const m = useMessages();
+      const [row1Rev, setRow1Rev] = useState(1);
+      const liveClients = allClients.map((row, idx) =>
+        idx === 0
+          ? { ...row, rev: row1Rev, values: { title: `Invented Client 1 (rev ${row1Rev})` } }
+          : row,
+      );
+      const view: KinSpaceView = {
+        space: "prospects",
+        body: { name: "Prospects", version: 1, pages: [{ id: "home", blocks: [LIST_BLOCK] }] },
+        from: "starter",
+        rev: 0,
+        history: [],
+        can: { add: [] },
+        me: "me",
+        people: [],
+        lists: [
+          {
+            list: "clients",
+            fields: [NAME],
+            rows: liveClients.slice(0, 50),
+            more: liveClients.length - 50,
+            total: liveClients.length,
+            nextCursor: "o:50",
+          },
+        ],
+        summaries: [{ id: "prospects", count: liveClients.length }],
+      };
+      const send = {
+        rows: async (input: { readonly cursor?: string; readonly limit?: number }) => {
+          const offset = input.cursor === undefined ? 0 : Number(input.cursor.slice(2));
+          const limit = input.limit ?? 50;
+          const slice = liveClients.slice(offset, offset + limit);
+          const next = offset + slice.length;
+          return {
+            ok: true as const,
+            value: {
+              rows: slice,
+              total: liveClients.length,
+              nextCursor: next < liveClients.length ? `o:${next}` : null,
+              seq: row1Rev,
+              asOf: "2026-12-09T00:00:00.000Z",
+            },
+          };
+        },
+      } as unknown as Kit["send"];
+      const kit: Kit = {
+        view,
+        m,
+        now: 0,
+        param: undefined,
+        settling: false,
+        text: (field, value) =>
+          kinSpaceValueText(view, field, value, { day: (iso) => iso, locale: "en-US" }),
+        amount: (amount, currency) => kinSpaceAmount(amount, currency, "en-US"),
+        reshape: () => undefined,
+        edit: async () => true,
+        send,
+        openKey: null,
+        open: () => undefined,
+      };
+      return (
+        <div>
+          <button type="button" onClick={() => setRow1Rev((r) => r + 1)}>
+            Bump row 1
+          </button>
+          <ListBlock block={LIST_BLOCK} kit={kit} />
+        </div>
+      );
+    }
+    await using screen = await render(<LivePagedSpace />);
+    const listSection = screen.container.querySelector('[data-kin-block="prospects"]')!;
+    await expect.poll(() => listSection.querySelectorAll("[data-kin-row]").length).toBe(50);
+
+    // Load page 2 -> 100 rows rendered.
+    const more = [...listSection.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "Show more",
+    )!;
+    more.click();
+    await expect.poll(() => listSection.querySelectorAll("[data-kin-row]").length).toBe(100);
+
+    // Trigger an unrelated edit to row 1: row 1 updates in place AND 100 rows stay loaded!
+    await screen.getByRole("button", { name: "Bump row 1" }).click();
+    await expect.element(screen.getByText("Invented Client 1 (rev 2)")).toBeVisible();
+    expect(listSection.querySelectorAll("[data-kin-row]").length).toBe(100);
+  });
+
+  it("S3: board columns load their own pages and never show an empty lane under a non-zero header", async () => {
+    const STAGE: KinSpaceField = {
+      name: "stage",
+      label: "Stage",
+      kind: "choice",
+      writes: true,
+      options: [
+        { id: "new", name: "New" },
+        { id: "proposal", name: "Proposal" },
+      ],
+    };
+    const BOARD_BLOCK: KinSpaceListBlock = {
+      type: "list",
+      id: "pipeline",
+      title: "Pipeline",
+      layout: "board",
+      groupBy: "stage",
+      source: { list: "deals" },
+      columns: ["title"],
+    };
+    const newRows: ReadonlyArray<KinSpaceRow> = Array.from({ length: 55 }, (_, i) => ({
+      key: `DL-N${i + 1}`,
+      rev: 1,
+      values: { title: `Invented New Deal ${i + 1}`, stage: "new" },
+      can: { edit: true, remove: false },
+    }));
+    const proposalRows: ReadonlyArray<KinSpaceRow> = Array.from({ length: 12 }, (_, i) => ({
+      key: `DL-P${i + 1}`,
+      rev: 1,
+      values: { title: `Invented Proposal ${i + 1}`, stage: "proposal" },
+      can: { edit: true, remove: false },
+    }));
+    function PagedBoard() {
+      const m = useMessages();
+      const view: KinSpaceView = {
+        space: "prospects",
+        body: { name: "Prospects", version: 1, pages: [{ id: "home", blocks: [BOARD_BLOCK] }] },
+        from: "starter",
+        rev: 0,
+        history: [],
+        can: { add: [] },
+        me: "me",
+        people: [],
+        lists: [
+          {
+            list: "deals",
+            fields: [NAME, STAGE],
+            // First 50 raw rows are all in "new", so "proposal" has 0 rows in raw page 1!
+            rows: newRows.slice(0, 50),
+            more: 17,
+            total: 67,
+            nextCursor: "o:50",
+          },
+        ],
+        summaries: [
+          {
+            id: "pipeline",
+            count: 67,
+            groups: [
+              { value: "new", count: 55 },
+              { value: "proposal", count: 12 },
+            ],
+          },
+        ],
+      };
+      const send = {
+        rows: async (input: {
+          readonly groupValue?: string | null;
+          readonly cursor?: string;
+          readonly limit?: number;
+        }) => {
+          const source = input.groupValue === "proposal" ? proposalRows : newRows;
+          const offset = input.cursor === undefined ? 0 : Number(input.cursor.slice(2));
+          const limit = input.limit ?? 50;
+          const slice = source.slice(offset, offset + limit);
+          const next = offset + slice.length;
+          return {
+            ok: true as const,
+            value: {
+              rows: slice,
+              total: source.length,
+              nextCursor: next < source.length ? `o:${next}` : null,
+              seq: 1,
+              asOf: "2026-12-09T00:00:00.000Z",
+            },
+          };
+        },
+      } as unknown as Kit["send"];
+      const kit: Kit = {
+        view,
+        m,
+        now: 0,
+        param: undefined,
+        settling: false,
+        text: (field, value) =>
+          kinSpaceValueText(view, field, value, { day: (iso) => iso, locale: "en-US" }),
+        amount: (amount, currency) => kinSpaceAmount(amount, currency, "en-US"),
+        reshape: () => undefined,
+        edit: async () => true,
+        send,
+        openKey: null,
+        open: () => undefined,
+      };
+      return <ListBlock block={BOARD_BLOCK} kit={kit} />;
+    }
+    await using screen = await render(<PagedBoard />);
+    // Proposal lane loads its own 12 cards even though raw page 1 had 0 proposal rows!
+    await expect.element(screen.getByText("Invented Proposal 1", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText("Invented Proposal 12", { exact: true })).toBeVisible();
   });
 });

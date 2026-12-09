@@ -2,6 +2,7 @@ import { KinPersonId, type KinAgentId, type KinOrgId } from "@t3tools/contracts"
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
+import { typedSql } from "../chat/keySent.ts";
 import { ownerLevelPeople, ownerLevelSql } from "../people/KinAccess.ts";
 import { outsideTriage } from "./outsideTriage.ts";
 import { outsideReview } from "./outsideReview.ts";
@@ -250,6 +251,31 @@ export const turnPeople = Effect.fn("KinAudience.turnPeople")(function* (turn: T
 export const turnAsker = Effect.fn("KinAudience.turnAsker")(function* (turn: Turn) {
   const askers = [...((yield* peopleBehind(turn))?.askers ?? [])];
   return askers.length === 1 ? (askers[0] ?? null) : null;
+});
+
+/**
+ * The one person who explicitly asked in chat (by posting a message or tapping a card) in this
+ * turn, or null when nobody asked that way or more than one person did. Reactions, record changes,
+ * forwarded origins, schedules and other wakes are not askers.
+ */
+export const chatAsker = Effect.fn("KinAudience.chatAsker")(function* (turn: Turn) {
+  if (yield* aborted(turn)) return null;
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ personId: string }>`
+    SELECT DISTINCT m.author_person_id AS "personId"
+    FROM kin_events e
+    JOIN kin_messages m ON m.org_id = e.org_id
+      AND m.message_id = json_extract(e.json, '$.messageId')
+      AND m.chat_id = json_extract(e.json, '$.chatId')
+      AND ${sql.literal(typedSql("m"))}
+      AND m.author_person_id IS NOT NULL
+      AND (m.kind = 'widget_action') = (e.tag = 'widget.action')
+    WHERE e.org_id = ${turn.orgId}
+      AND e.agent_id = ${turn.agentId}
+      AND e.wakeup_id = ${turn.wakeupId}
+      AND e.tag IN ('chat.message', 'widget.action')
+    ORDER BY m.author_person_id`;
+  return rows.length === 1 ? KinPersonId.make(rows[0]!.personId) : null;
 });
 
 /** Whether anyone besides the lead's owner reads or asks, including in the source chat. */

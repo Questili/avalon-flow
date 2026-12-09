@@ -136,19 +136,28 @@ export function kinSpaceOutline(view: KinSpaceView, now: number): KinSpaceOutlin
         rows: ReadonlyArray<KinSpaceRow>,
         shows: ReadonlyArray<string>,
         totalCount = rows.length,
-      ) =>
-        rows.length === 0
-          ? ""
-          : `${rows
-              .slice(0, TITLES)
-              .map((row) => titleOf(row, shows))
-              .join("; ")}${totalCount > TITLES ? ` (+${totalCount - TITLES})` : ""}`;
-      const missing = (rows: ReadonlyArray<KinSpaceRow>, name: string, then: string) => {
-        const without = rows.filter((row) => kinSpaceValueKey(row.values[name]) === null).length;
+      ) => {
+        if (rows.length === 0) return "";
+        const shown = rows.slice(0, TITLES);
+        const text = shown.map((row) => titleOf(row, shows)).join("; ");
+        return totalCount > shown.length
+          ? `${text} (+${totalCount - shown.length}; showing first ${shown.length} of ${totalCount})`
+          : text;
+      };
+      const missing = (
+        rows: ReadonlyArray<KinSpaceRow>,
+        name: string,
+        then: string,
+        totalCount = rows.length,
+        serverMissing?: ReadonlyArray<{ readonly field: string; readonly count: number }>,
+      ) => {
+        const fromServer = serverMissing?.find((one) => one.field === name)?.count;
+        const without =
+          fromServer ?? rows.filter((row) => kinSpaceValueKey(row.values[name]) === null).length;
         const note = fieldOf(name)?.note;
         if (without > 0)
           warn(
-            `${without} of ${rows.length} have no ${label(name)}${note === undefined ? "" : ` (${note})`}, so ${then}`,
+            `${without} of ${totalCount} have no ${label(name)}${note === undefined ? "" : ` (${note})`}, so ${then}`,
           );
       };
       const grouped = (rows: ReadonlyArray<KinSpaceRow>, source: KinSpaceSource, by: string) =>
@@ -185,8 +194,10 @@ export function kinSpaceOutline(view: KinSpaceView, now: number): KinSpaceOutlin
             });
             continue;
           }
-          const rows = kinSpaceSourceRows(block.source, list.fields, list.rows, context);
           const summary = summaryById.get(block.id);
+          const rows =
+            summary?.sampleRows ??
+            kinSpaceSourceRows(block.source, list.fields, list.rows, context);
           const count = summary?.count ?? rows.length;
           const total =
             block.total === undefined
@@ -211,9 +222,9 @@ export function kinSpaceOutline(view: KinSpaceView, now: number): KinSpaceOutlin
                       one.value === null
                         ? "None"
                         : (valueText(fieldOf(group), one.value) ?? one.value);
-                    const sample = rows.filter(
-                      (row) => kinSpaceValueKey(row.values[group]) === one.value,
-                    );
+                    const sample =
+                      one.sampleRows ??
+                      rows.filter((row) => kinSpaceValueKey(row.values[group]) === one.value);
                     return { value: labelValue, count: one.count, rows: sample };
                   })
                 : grouped(rows, block.source, group).map((one) => ({
@@ -230,9 +241,11 @@ export function kinSpaceOutline(view: KinSpaceView, now: number): KinSpaceOutlin
                 `${pad}    ${one.value} ${one.count}${one.rows.length === 0 ? "" : `: ${titles(one.rows, block.columns.slice(0, 1), one.count)}`}`,
               );
           if (block.total !== undefined)
-            missing(rows, block.total, "they add nothing to the total");
-          if (block.layout === "calendar") missing(rows, block.dateField, "they aren't on it");
-          if (block.layout === "board") missing(rows, block.groupBy, "they sit under None");
+            missing(rows, block.total, "they add nothing to the total", count, summary?.missing);
+          if (block.layout === "calendar")
+            missing(rows, block.dateField, "they aren't on it", count, summary?.missing);
+          if (block.layout === "board")
+            missing(rows, block.groupBy, "they sit under None", count, summary?.missing);
           parts.push({
             id: block.id,
             kind: "list",
@@ -284,7 +297,8 @@ export function kinSpaceOutline(view: KinSpaceView, now: number): KinSpaceOutlin
                   }));
           if (groups !== undefined)
             lines.push(`${pad}    ${groups.map((one) => `${one.value} ${one.amount}`).join("; ")}`);
-          if (block.agg.op === "sum") missing(rows, block.agg.field, "they add nothing");
+          if (block.agg.op === "sum")
+            missing(rows, block.agg.field, "they add nothing", count, summary?.missing);
           parts.push({
             id: block.id,
             kind: block.type,
