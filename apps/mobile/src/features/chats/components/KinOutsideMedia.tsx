@@ -16,16 +16,17 @@ import * as Option from "effect/Option";
 import { Atom, AsyncResult } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
 import { use, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Modal, Pressable, View } from "react-native";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 
 import { MediaVideoPlayer } from "../../../components/MediaVideoPlayer";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { FilePreviewModal, type FilePreviewSource } from "../../../components/ui/FilePreviewModal";
-import { tryOpenWebLink } from "../../../lib/openExternalUrl";
 import { usePreparedConnection } from "../../../state/session";
 import { useAtomQueryRunner } from "../../../state/use-atom-query-runner";
 import { useWorkspaceEnvironments } from "../../../state/workspace";
+import { AudioFilePreview } from "../../files/AudioFilePreview";
 import { ThreadMarkdownImageView } from "../../threads/ThreadMarkdownImage";
 import { kinClient } from "../state/kinClient";
 import { KinAddressText, kinOutsideAddress } from "./KinOutsideCard";
@@ -303,37 +304,77 @@ export function KinOutsideMediaView(props: {
   );
 }
 
-/** An outside audio file, served by our server: a row that opens it in the system player. */
+/**
+ * An outside audio file, served by our server: a row that plays it in the app's own player, so
+ * the signed address never leaves the app.
+ */
 function KinOutsideAudio(props: {
   readonly address: string;
   readonly label: string;
-  /** The address to open, fresh if the one signed expired; `null` while it is signed. */
+  /** The address to play, fresh if the one signed expired; `null` while it is signed. */
   readonly open: (() => Promise<string | null>) | null;
 }) {
   const gt = useGT();
   const { open } = props;
+  const [playing, setPlaying] = useState<string | null>(null);
+  const play =
+    open === null
+      ? undefined
+      : () =>
+          void open().then((url) => {
+            if (url !== null) setPlaying(url);
+          });
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={props.label}
-      accessibilityHint={gt`Plays it through Avalon Flow`}
-      onPress={
-        open === null
-          ? undefined
-          : () =>
-              void open().then((url) => {
-                if (url !== null) void tryOpenWebLink(url);
-              })
-      }
-      className="flex-row items-center gap-3 self-stretch rounded-[10px] bg-md-code-bg px-3 py-2.5"
-    >
-      <SymbolView name="play" size={16} tintColorClassName="accent-icon-subtle" />
-      <View className="min-w-0 flex-1 gap-0.5">
-        <Text textRole="footnote" className="text-foreground">
-          {props.label}
-        </Text>
-        <KinAddressText address={kinOutsideAddress(props.address)} />
-      </View>
-    </Pressable>
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={props.label}
+        accessibilityHint={gt`Plays it through Avalon Flow`}
+        onPress={play}
+        className="flex-row items-center gap-3 self-stretch rounded-[10px] bg-md-code-bg px-3 py-2.5"
+      >
+        <SymbolView name="play" size={16} tintColorClassName="accent-icon-subtle" />
+        <View className="min-w-0 flex-1 gap-0.5">
+          <Text textRole="footnote" className="text-foreground">
+            {props.label}
+          </Text>
+          <KinAddressText address={kinOutsideAddress(props.address)} />
+        </View>
+      </Pressable>
+      {playing === null ? null : (
+        <Modal
+          visible
+          animationType="slide"
+          presentationStyle="pageSheet"
+          onRequestClose={() => setPlaying(null)}
+        >
+          {/* A Modal is its own native hierarchy, so it measures its own safe area. */}
+          <SafeAreaProvider style={{ flex: 1 }}>
+            <View className="flex-1 bg-sheet">
+              <SafeAreaView style={{ flex: 1 }}>
+                <View className="flex-row items-center gap-3 border-b border-border px-4 py-3">
+                  <View className="min-w-0 flex-1 gap-0.5">
+                    <Text textRole="headline" numberOfLines={1} className="text-foreground">
+                      {props.label}
+                    </Text>
+                    <KinAddressText address={kinOutsideAddress(props.address)} />
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    hitSlop={12}
+                    onPress={() => setPlaying(null)}
+                  >
+                    <Text textRole="body" className="font-t3-medium text-primary">
+                      {gt`Close`}
+                    </Text>
+                  </Pressable>
+                </View>
+                <AudioFilePreview key={playing} uri={playing} onRetry={() => play?.()} />
+              </SafeAreaView>
+            </View>
+          </SafeAreaProvider>
+        </Modal>
+      )}
+    </>
   );
 }

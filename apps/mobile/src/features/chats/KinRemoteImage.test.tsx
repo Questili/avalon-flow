@@ -47,6 +47,7 @@ vi.mock("react-native", () => {
     useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
     View: box,
     Text: box,
+    Modal: box,
     ScrollView: box,
     Image: box,
     Pressable: ({ children, onPress, accessibilityLabel, accessibilityHint }: Props) => (
@@ -149,6 +150,19 @@ vi.mock("../../components/ui/FilePreviewModal", () => ({
   FilePreviewModal: (props: { readonly source: { readonly uri?: string } | null }) => {
     if (props.source?.uri !== undefined) phone.previews.push(props.source.uri);
     return null;
+  },
+}));
+vi.mock("react-native-safe-area-context", () => ({
+  SafeAreaProvider: ({ children }: Props) => children,
+  SafeAreaView: ({ children }: Props) => children,
+}));
+// The app's own audio player, which loads its `uri` as soon as it is drawn.
+vi.mock("../files/AudioFilePreview", () => ({
+  AudioFilePreview: (props: { readonly uri: string }) => {
+    useLayoutEffect(() => {
+      markdownRequests.push(props.uri);
+    }, [props.uri]);
+    return <audio />;
   },
 }));
 vi.mock("../../lib/openExternalUrl", () => ({
@@ -489,4 +503,25 @@ describe("outside pictures on the phone load through our own server", () => {
       }
     },
   );
+
+  it("outside audio plays in the app from our server, and nothing opens in the browser", async () => {
+    phone.browsed.length = 0;
+    const address = "https://cdn.example/talk.mp3";
+    const signed = "/api/kin/outside-media/talk/media";
+    using screen = await draw(
+      inMessage(
+        <SelectableMarkdownText markdown={`![talk](${address})`} textStyle={{} as never} />,
+        [{ address, url: signed, load: "auto", kind: "media" }],
+      ),
+    );
+    await act(async () => {});
+    expect(markdownRequests).toEqual([]);
+    const row = screen.container.querySelector<HTMLButtonElement>(
+      'button[aria-description="Plays it through Avalon Flow"]',
+    );
+    await act(async () => row!.click());
+    await act(async () => {});
+    expect(markdownRequests).toEqual([`${OWN}${signed}`]);
+    expect(phone.browsed).toEqual([]);
+  });
 });

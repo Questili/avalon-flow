@@ -82,6 +82,26 @@ const message = {
   createdAt: at,
   editedAt: null,
 };
+// A tap item carries no url (signed only once asked for after a tap); hosts before that send one.
+const withOutside = {
+  ...message,
+  messageId: "message-outside",
+  outsideMedia: [
+    {
+      address: "https://cdn.example/a.png",
+      url: "/api/kin/outside-media/a",
+      load: "auto",
+      kind: "media",
+    },
+    { address: "https://cdn.example/b.png", load: "tap", kind: "media" },
+    {
+      address: "https://cdn.example/c.png",
+      url: "/api/kin/outside-media/c",
+      load: "tap",
+      kind: "media",
+    },
+  ],
+};
 const decodeMessage = Schema.decodeUnknownSync(Kin.KinMessage);
 const decodeChoiceCard = Schema.decodeUnknownSync(Kin.KinChoiceCardState);
 const decodeWaitingNew = Schema.decodeUnknownSync(Kin.KinWaitingItem);
@@ -413,6 +433,8 @@ const samples = {
   ],
   KinChatStreamEvent: [
     { _tag: "backlog", messages: [message], widgets: [widget], lastSeq: 1 },
+    { _tag: "backlog", messages: [message, withOutside], widgets: [], lastSeq: 2 },
+    { _tag: "message", message: withOutside },
     { _tag: "reset", lastSeq: 1 },
     { _tag: "backlog", messages: [message], widgets: [widget], lastSeq: 1, lastChangeSeq: 2 },
     { _tag: "backlog", messages: [message], widgets: [widget], lastSeq: 1, clearUpdates: true },
@@ -528,6 +550,7 @@ const samples = {
   KinChatHistoryResult: [
     { messages: [message], widgets: [widget], hasMore: false },
     { messages: [message], widgets: [widget], hasMore: false, reactions: [reaction] },
+    { messages: [withOutside, message], widgets: [], hasMore: false },
   ],
   KinMessagesSendInput: [send, { ...send, replyTo: "message-1" }],
   KinMessagesMarkReadInput: [{ chatId: "chat-1", seq: 1 }],

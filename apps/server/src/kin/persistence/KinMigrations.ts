@@ -242,6 +242,7 @@ import RetireLevelCards from "./migrations/K035_RetireLevelCards.ts";
 import Operations from "./migrations/K268_Operations.ts";
 import TaskChatFloorPastOwnerOnlyTurns from "./migrations/K279_TaskChatFloorPastOwnerOnlyTurns.ts";
 import RegisterChangeHeads from "./migrations/K280_RegisterChangeHeads.ts";
+import OutsideMediaFollowsWords from "./migrations/K283_OutsideMediaFollowsWords.ts";
 
 const table = "kin_sql_migrations";
 const run = Migrator.make({});
@@ -485,6 +486,7 @@ const migrations = {
   "279_TaskChatFloorPastOwnerOnlyTurns": TaskChatFloorPastOwnerOnlyTurns,
   "280_RegisterChangeHeads": RegisterChangeHeads,
   "281_MessageOutsideMedia": MessageOutsideMedia,
+  "283_OutsideMediaFollowsWords": OutsideMediaFollowsWords,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 

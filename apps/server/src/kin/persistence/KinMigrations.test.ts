@@ -6025,3 +6025,23 @@ it.effect(
       assert.deepStrictEqual(yield* runKinMigrations(), []);
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect("K283 adds the outside media triggers once and is safe to run twice", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* runKinMigrations();
+    const triggers = sql<{ name: string }>`SELECT name FROM sqlite_master
+      WHERE type = 'trigger' AND name LIKE 'kin_message_outside_media_%' ORDER BY name`;
+    const names = [
+      { name: "kin_message_outside_media_draft" },
+      { name: "kin_message_outside_media_words" },
+    ];
+    assert.deepStrictEqual(yield* triggers, names);
+    yield* sql`DROP TRIGGER kin_message_outside_media_words`;
+    yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 283`;
+    assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(283));
+    yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 283`;
+    assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(283));
+    assert.deepStrictEqual(yield* triggers, names);
+  }).pipe(Effect.provide(layer)),
+);
