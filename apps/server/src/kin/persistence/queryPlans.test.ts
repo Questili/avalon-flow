@@ -14,6 +14,7 @@ import * as ServerConfig from "../../config.ts";
 import { makeMigratedSqliteLayer } from "./migratedSqlite.testkit.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import * as RefreshHub from "../chat/KinRefreshHub.ts";
+import { rowsFor } from "../arrivals/ArrivalStore.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { loads } from "../lead/peopleRead.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
@@ -102,6 +103,13 @@ const HOT_QUERIES: ReadonlyArray<HotQuery> = [
     match: /GROUP BY owner_kind, owner_id/,
     alias: "kin_records",
     index: "idx_kin_records_open_work_load",
+  },
+  {
+    name: "A mail-feed pass's open invoices and quotes",
+    run: rowsFor(orgId, "mailbox", [], []),
+    match: /AS shown/,
+    alias: "r",
+    index: "idx_kin_records_register",
   },
 ];
 
