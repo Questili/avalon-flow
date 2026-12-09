@@ -373,6 +373,7 @@
     "apps/server/src/assets/AssetAccess.ts",
     "apps/server/src/assets/AttachmentUpload.test.ts",
     "apps/server/src/assets/AttachmentUpload.ts",
+    "apps/server/src/assets/MediaFile.ts",
     "apps/server/src/assets/PendingUploadOwners.ts",
     "apps/server/src/attachmentStore.ts",
     "apps/server/src/auth/EnvironmentAuth.ts",
