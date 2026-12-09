@@ -872,7 +872,7 @@ const make = Effect.gen(function* () {
           }),
         );
       // Nobody is waiting on a restart's catch-up, so a run it couldn't stop is tried again,
-      // backing off, until it stops or the org resumes; each try reads the pause afresh.
+      // backing off for about eight minutes; each try reads the pause afresh.
       for (const { orgId } of orgs)
         yield* catchUp(orgId).pipe(
           Effect.catchCause((cause) =>
@@ -881,12 +881,19 @@ const make = Effect.gen(function* () {
                 catchUp(orgId).pipe(
                   Effect.retry({
                     schedule: CATCH_UP_RETRY,
+                    times: 20,
                     while: () =>
                       Effect.as(
                         Effect.logWarning("Kin stop catch-up failed again", { orgId }),
                         true,
                       ),
                   }),
+                  Effect.catchCause((last) =>
+                    Effect.logError("Kin stop catch-up gave up; pause again to retry", {
+                      orgId,
+                      cause: last,
+                    }),
+                  ),
                   Effect.forkScoped,
                 ),
               ),
