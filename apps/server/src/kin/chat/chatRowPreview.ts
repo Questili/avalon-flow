@@ -17,8 +17,9 @@ const cut = (body: string) => {
 };
 
 /**
- * A row for a client with `acceptPreview`. A page goes as its line, which is all a row, a push or
- * an alert shows of it; a message an open waiting item names keeps its body, which that item shows.
+ * A row for a client with `acceptPreview`. Any long body goes short: a page as its line, which is
+ * all a row, a push or an alert shows of it, anything else as its start. The chat holds it whole.
+ * A message an open waiting item names keeps its body, which that item shows.
  */
 export const previewRow = (
   chat: KinChatSummary,
@@ -26,11 +27,15 @@ export const previewRow = (
   fullBodyLength?: number,
 ): KinChatSummary => {
   const last = chat.lastMessage;
-  if (last === null || kinMessageShape(last) === "bubble" || waitedOn(last.messageId)) return chat;
-  const body = cut(last.body);
-  if (body.length === (fullBodyLength ?? last.body.length) || body.trim() === "") return chat;
-  const gist = kinPageGist(last.body);
+  if (last === null || waitedOn(last.messageId)) return chat;
+  if (last.body.trim() === "") return chat;
+  const text = last.body.trimStart();
+  const body = cut(text);
+  const fullTextLength = (fullBodyLength ?? last.body.length) - (last.body.length - text.length);
+  if (body.length === fullTextLength) return chat;
   const { embeds: _embeds, turnChanges: _turnChanges, ...message } = last;
+  if (kinMessageShape(last) === "bubble") return { ...chat, lastMessage: { ...message, body } };
+  const gist = cut(kinPageGist(last.body));
   return {
     ...chat,
     // Tap previews read the body itself, not lastPreview. An empty body also means "card" or "files".

@@ -502,7 +502,7 @@ const make = Effect.gen(function* () {
               AND reader.principal_kind = 'person' AND reader.role = 'owner'
               AND reader.left_at IS NULL AND ${sql.literal(ownerLevelSql("reader.org_id", "reader.person_id"))}
             WHERE c.org_id = m.org_id AND c.chat_id = m.chat_id
-              AND c.archived_at IS NULL AND c.shared_at IS NULL
+              AND c.archived_at IS NULL AND c.task_record_id IS NULL
               AND NOT EXISTS (SELECT 1 FROM kin_chat_members other
                 WHERE other.org_id = c.org_id AND other.chat_id = c.chat_id
                   AND other.principal_kind = 'person' AND other.person_id <> reader.person_id)
@@ -627,21 +627,15 @@ const make = Effect.gen(function* () {
       return { interrupted: outcome !== false };
     }, Effect.mapError(mapError)),
     stopAll: Effect.fn("KinStop.stopAll")(function* (people, input) {
-      const [found] = yield* sql<{
-        orgId: KinOrgId;
-        teamId: string | null;
-        taskRecordId: string | null;
-      }>`SELECT org_id AS "orgId", team_id AS "teamId", task_record_id AS "taskRecordId"
+      const [found] = yield* sql<{ orgId: KinOrgId }>`SELECT org_id AS "orgId"
         FROM kin_chats
         WHERE chat_id = ${input.chatId} AND archived_at IS NULL ORDER BY chat_id LIMIT 1`;
       if (found === undefined) return yield* notFound;
       const person = yield* member(people, found.orgId);
       if (
-        !(yield* actorCanSeeChat(person, {
-          chatId: input.chatId,
-          teamId: found.teamId,
-          taskRecordId: found.taskRecordId,
-        }).pipe(Effect.provideService(SqlClient.SqlClient, sql)))
+        !(yield* actorCanSeeChat(person, input.chatId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        ))
       )
         return yield* notFound;
       const rule = yield* kinStopRule({

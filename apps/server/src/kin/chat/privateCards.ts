@@ -18,7 +18,8 @@ import { iso } from "../dayText.ts";
 import { isOwnerLevelSql, ownerLevel } from "../people/KinAccess.ts";
 import { CardPlan, isCompanyAskPlan, isMailAskPlan, isMoneyAskPlan } from "../widgets/cardPlans.ts";
 import { unreadableBy, viewVisible } from "../work/teamView.ts";
-import { chatShared } from "./sharing.ts";
+import { actorCanSeeChat, readableMemberForPerson } from "./memberAccess.ts";
+import { chatShared, historyFloor, readableBy, readableFrom, taskViewerFloor } from "./sharing.ts";
 
 const decodeChoiceCard = Schema.decodeUnknownOption(KinChoiceCardState);
 const decodeChoiceJson = Schema.decodeUnknownOption(Schema.fromJsonString(KinChoiceCardState));
@@ -295,10 +296,15 @@ export const canChatAudienceReadWidget = Effect.fn("KinPrivateCards.canChatAudie
     const shared = yield* chatShared(sql, { orgId: input.orgId, chatId: input.chatId });
     if (!shared) return true;
     if (input.ask?.recipient === "owner_level") return false;
-    const [widgetRow] = yield* sql<{ stateJson: string }>`
-      SELECT state_json AS "stateJson" FROM kin_widgets
-      WHERE org_id = ${input.orgId} AND widget_id = ${input.widgetId} AND type = 'choice' LIMIT 1`;
-    if (widgetRow === undefined) return false;
+    const [widgetRow] = yield* sql<{ stateJson: string; seq: number; floor: number | null }>`
+      SELECT w.state_json AS "stateJson", kin_messages.seq,
+        ${historyFloor(sql, input.orgId, input.chatId)} AS floor
+      FROM kin_widgets w
+      JOIN kin_messages ON kin_messages.org_id = w.org_id AND kin_messages.message_id = w.message_id
+      WHERE w.org_id = ${input.orgId} AND w.chat_id = ${input.chatId}
+        AND w.widget_id = ${input.widgetId} AND w.type = 'choice' LIMIT 1`;
+    if (widgetRow === undefined || widgetRow.floor === null || widgetRow.seq < widgetRow.floor)
+      return false;
     const parsed = decodeChoiceJson(widgetRow.stateJson);
     if (Option.isNone(parsed)) return false;
     const card = parsed.value;
@@ -327,10 +333,33 @@ export const canPersonReadChoiceWidget = Effect.fn("KinPrivateCards.canPersonRea
     const isOwner = yield* ownerLevel(orgId, personId);
     if (isOwner) return true;
     const sql = yield* SqlClient.SqlClient;
-    const [row] = yield* sql<{ type: string; stateJson: string }>`
-      SELECT type, state_json AS "stateJson" FROM kin_widgets
-      WHERE org_id = ${orgId} AND widget_id = ${widgetId} LIMIT 1`;
+    const [row] = yield* sql<{
+      chatId: KinChatId;
+      messageId: string;
+      type: string;
+      stateJson: string;
+      taskRecordId: string | null;
+    }>`SELECT w.chat_id AS "chatId", w.message_id AS "messageId", w.type,
+        w.state_json AS "stateJson", c.task_record_id AS "taskRecordId"
+      FROM kin_widgets w
+      JOIN kin_chats c ON c.org_id = w.org_id AND c.chat_id = w.chat_id
+      WHERE w.org_id = ${orgId} AND w.widget_id = ${widgetId}
+      LIMIT 1`;
     if (row === undefined) return false;
+    const member = yield* readableMemberForPerson(orgId, personId, row.chatId);
+    const predicate = Option.isSome(member)
+      ? readableBy(sql, orgId, member.value.memberId)
+      : row.taskRecordId !== null &&
+          (yield* actorCanSeeChat({ _tag: "person", orgId, personId }, row.chatId))
+        ? readableFrom(sql, orgId, taskViewerFloor(sql, orgId, row.chatId, personId))
+        : undefined;
+    if (predicate === undefined) return false;
+    const [visible] = yield* sql<{ ok: number }>`SELECT 1 AS ok FROM kin_messages
+      WHERE kin_messages.org_id = ${orgId} AND kin_messages.chat_id = ${row.chatId}
+        AND kin_messages.message_id = ${row.messageId}
+        AND ${predicate}
+      LIMIT 1`;
+    if (visible === undefined) return false;
     if (row.type !== "choice") return true;
     const parsed = decodeChoiceJson(row.stateJson);
     if (Option.isNone(parsed)) return false;
@@ -359,9 +388,46 @@ export const readableChoiceWidgetIds = Effect.fn("KinPrivateCards.readableChoice
     }
     const uniqueIds = [...new Set(widgetIds)];
     const sql = yield* SqlClient.SqlClient;
-    const rows = yield* sql<{ widgetId: KinWidgetId; type: string; stateJson: string }>`
-      SELECT widget_id AS "widgetId", type, state_json AS "stateJson" FROM kin_widgets
-      WHERE org_id = ${orgId} AND widget_id IN ${sql.in(uniqueIds)}`;
+    const candidates = yield* sql<{
+      widgetId: KinWidgetId;
+      chatId: KinChatId;
+      messageId: string;
+      type: string;
+      stateJson: string;
+      taskRecordId: string | null;
+    }>`SELECT w.widget_id AS "widgetId", w.chat_id AS "chatId", w.message_id AS "messageId",
+        w.type, w.state_json AS "stateJson", c.task_record_id AS "taskRecordId"
+      FROM kin_widgets w
+      JOIN kin_chats c ON c.org_id = w.org_id AND c.chat_id = w.chat_id
+      WHERE w.org_id = ${orgId} AND w.widget_id IN ${sql.in(uniqueIds)}`;
+    const byChat = new Map<
+      KinChatId,
+      { taskRecordId: string | null; rows: Array<(typeof candidates)[number]> }
+    >();
+    for (const row of candidates) {
+      const entry = byChat.get(row.chatId) ?? { taskRecordId: row.taskRecordId, rows: [] };
+      entry.rows.push(row);
+      byChat.set(row.chatId, entry);
+    }
+    const rows: Array<(typeof candidates)[number]> = [];
+    for (const [chatId, { taskRecordId, rows: chatRows }] of byChat) {
+      const member = yield* readableMemberForPerson(orgId, personId, chatId);
+      const predicate = Option.isSome(member)
+        ? readableBy(sql, orgId, member.value.memberId)
+        : taskRecordId !== null &&
+            (yield* actorCanSeeChat({ _tag: "person", orgId, personId }, chatId))
+          ? readableFrom(sql, orgId, taskViewerFloor(sql, orgId, chatId, personId))
+          : undefined;
+      if (predicate === undefined) continue;
+      const visibleMsgs = new Set(
+        (yield* sql<{ messageId: string }>`SELECT kin_messages.message_id AS "messageId"
+            FROM kin_messages
+            WHERE kin_messages.org_id = ${orgId} AND kin_messages.chat_id = ${chatId}
+              AND kin_messages.message_id IN ${sql.in(chatRows.map((row) => row.messageId))}
+              AND ${predicate}`).map((row) => row.messageId),
+      );
+      for (const row of chatRows) if (visibleMsgs.has(row.messageId)) rows.push(row);
+    }
     const byId = new Map(rows.map((row) => [row.widgetId, row]));
     const choiceIds = rows.filter((row) => row.type === "choice").map((row) => row.widgetId);
     const [asks, plansByWidget] =

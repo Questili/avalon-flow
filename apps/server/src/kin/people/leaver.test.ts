@@ -355,7 +355,7 @@ it.effect(
     ),
 );
 
-it.effect("promotion fences the Team room if the member's row never left", () =>
+it.effect("demotion removes the Team room row and re-promotion restores and fences it", () =>
   run((ctx) =>
     Effect.gen(function* () {
       const { orgId, sql } = ctx;
@@ -388,9 +388,9 @@ it.effect("promotion fences the Team room if the member's row never left", () =>
         });
       yield* ctx.people.setAccess(ownerSession, { orgId, personId: meeraId, access: "member" });
       const member = { orgId, personId: meeraId };
-      const [row] = yield* sql`SELECT left_at FROM kin_chat_members WHERE org_id = ${orgId}
-        AND chat_id = ${chatId} AND person_id = ${meeraId}`;
-      assert.deepStrictEqual(row, { left_at: null });
+      const [row] = yield* sql<{ left_at: string | null }>`SELECT left_at FROM kin_chat_members
+        WHERE org_id = ${orgId} AND chat_id = ${chatId} AND person_id = ${meeraId}`;
+      assert.isNotNull(row?.left_at);
       const page = { chatId, beforeSeq: 1_000, limit: 100 };
       assert.strictEqual(
         (yield* ctx.chats.history(ctx.person(meeraId), page).pipe(Effect.result))._tag,
@@ -399,6 +399,9 @@ it.effect("promotion fences the Team room if the member's row never left", () =>
       const threadId = ThreadId.make("kin-shared:ambermill-team");
       yield* identity.registerAgentThread({ orgId, agentId: chief, threadId, chatId });
       yield* ctx.people.setAccess(ownerSession, { ...member, access: "co_owner" });
+      const [restored] = yield* sql<{ left_at: string | null }>`SELECT left_at FROM kin_chat_members
+        WHERE org_id = ${orgId} AND chat_id = ${chatId} AND person_id = ${meeraId}`;
+      assert.isNull(restored?.left_at);
       assert.isFalse(identity.isLeadThread(threadId));
       assert.strictEqual(
         (yield* ctx.chats.history(ctx.person(meeraId), page).pipe(Effect.result))._tag,
