@@ -51,7 +51,6 @@ import * as KinToolGate from "../mcp/KinToolGate.ts";
 import * as Handoff from "../lead/Handoff.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { KinStop } from "../lead/KinStop.ts";
-import { GROUP_STOP_REFUSAL } from "../lead/groupStop.ts";
 import { wakeEvent } from "../lead/ChatWake.ts";
 import { agentChanges, ownerLevelUndoAgentChange } from "../lead/agentChanges.ts";
 import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
@@ -580,33 +579,32 @@ it.effect(
           assert.deepStrictEqual(yield* readStatus(wakeup), [{ status: "interrupted" }]);
         });
 
-        // Dev asked, but is a member: Stop is refused and nothing stops; Keep going is his to tap.
+        // Any active group member can tap Keep going or Stop on a quiet-run card, even when the owner is in the group.
         const wakeup = yield* kin.turn("finance", chatId, "An invented request", dev);
         const ask = yield* post(wakeup, 1);
-        assert.include(yield* kin.tap(dev, ask, "option-2", "member-stop").pipe(Effect.flip), {
-          reason: "not_allowed",
-          message: GROUP_STOP_REFUSAL,
-        });
-        assert.isNull((yield* kin.widget(ask)).closedAt);
-        assert.deepStrictEqual(yield* readStatus(wakeup), [{ status: "running" }]);
-        assert.deepStrictEqual(stopped, []);
-        yield* kin.tap(dev, ask, "option-1", "member-keep");
+        yield* kin.tap(zoya, ask, "option-1", "member-keep");
         assert.strictEqual(card(yield* kin.widget(ask)).outcome?.title, "Kept going");
         yield* queue.finish({ orgId, wakeupId: wakeup, status: "completed" });
 
+        // Regular members (both asker and non-asker) and owners/co-owners can stop.
+        yield* stopsAs(dev, "member-asker");
+        yield* stopsAs(zoya, "member-non-asker", dev);
         yield* stopsAs(owner, "owner");
         yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = ${zoya.personId}`;
         yield* stopsAs(zoya, "co-owner");
         yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${zoya.personId}`;
 
-        // Dev made the group and no owner or co-owner is left in it: now his Stop works.
+        // A member who left the group gets not_found and stops nothing.
+        const afterLeave = yield* kin.turn("finance", chatId, "After leave request", dev);
+        const askAfter = yield* post(afterLeave, 1);
         yield* sql`UPDATE kin_chat_members SET left_at = ${at}
-        WHERE org_id = ${orgId} AND chat_id = ${chatId} AND person_id = ${owner.personId}`;
-        yield* sql`UPDATE kin_chat_members SET role = 'owner'
-        WHERE org_id = ${orgId} AND chat_id = ${chatId} AND person_id = ${dev.personId}`;
-        yield* stopsAs(dev, "creator");
-        // The rule alone decides: the creator stops a run the card asked someone else about.
-        yield* stopsAs(dev, "creator-of-zoyas-run", zoya);
+        WHERE org_id = ${orgId} AND chat_id = ${chatId} AND person_id = ${zoya.personId}`;
+        assert.include(yield* kin.tap(zoya, askAfter, "option-2", "left-stop").pipe(Effect.flip), {
+          reason: "not_found",
+        });
+        assert.isNull((yield* kin.widget(askAfter)).closedAt);
+        assert.deepStrictEqual(yield* readStatus(afterLeave), [{ status: "running" }]);
+        yield* queue.finish({ orgId, wakeupId: afterLeave, status: "completed" });
       }).pipe(Effect.scoped, Effect.provide(layer)),
     ),
 );

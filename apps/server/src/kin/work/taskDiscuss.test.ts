@@ -3077,17 +3077,28 @@ it.effect(
             Effect.map((error) => (error as { readonly reason?: string }).reason),
           );
         assert.isTrue(yield* may(ctx.rhea));
-        assert.isFalse(yield* may(ctx.zoya));
-        assert.strictEqual(yield* refusedBy(ctx.zoya), "not_allowed");
+        assert.isTrue(yield* may(ctx.zoya));
+        assert.isTrue(yield* may(ctx.arjun));
+        assert.deepStrictEqual(yield* stop.stopAll([ctx.zoya], { chatId }), {
+          interrupted: 0,
+          cancelled: 0,
+        });
+        assert.deepStrictEqual(yield* stop.stopAll([ctx.arjun], { chatId }), {
+          interrupted: 0,
+          cancelled: 0,
+        });
         // Meera, a co-owner who isn't in it, is told nothing about it.
         assert.strictEqual(yield* refusedBy(ctx.meera), "not_found");
 
-        // With no owner or co-owner left in it, the task's holder stops; the one also on it can't.
+        // After Rhea leaves, active members Zoya and Arjun can still stop; Rhea cannot.
         yield* ctx.sql`UPDATE kin_chat_members SET left_at = ${ISO}
           WHERE chat_id = ${chatId} AND person_id = ${ctx.rhea.personId}`;
         assert.isTrue(yield* may(ctx.zoya));
-        assert.isFalse(yield* may(ctx.arjun));
-        assert.strictEqual(yield* refusedBy(ctx.arjun), "not_allowed");
+        assert.isTrue(yield* may(ctx.arjun));
+        assert.deepStrictEqual(yield* stop.stopAll([ctx.arjun], { chatId }), {
+          interrupted: 0,
+          cancelled: 0,
+        });
         assert.strictEqual(yield* refusedBy(ctx.rhea), "not_found");
       }),
     ),

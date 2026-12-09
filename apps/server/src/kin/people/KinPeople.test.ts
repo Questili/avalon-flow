@@ -4097,6 +4097,6 @@ it.effect(
         [{ body: "Priya now manages this group.", manager: '{"name":"Priya"}' }],
       );
       assert.isTrue((yield* groups.members([priya], { chatId })).canStopAgents);
-      assert.isFalse((yield* groups.members([ravi], { chatId })).canStopAgents);
+      assert.isTrue((yield* groups.members([ravi], { chatId })).canStopAgents);
     }).pipe(Effect.provide(teamLayer)),
 );
