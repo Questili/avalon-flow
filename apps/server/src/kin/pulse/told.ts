@@ -289,11 +289,7 @@ export const settleCheckInTold = Effect.fn("KinPulse.settleCheckInTold")(functio
       FROM kin_wakeups w JOIN kin_messages m ON m.org_id = w.org_id AND m.author_agent_id = w.agent_id
       WHERE w.org_id = ${orgId} AND w.wakeup_id = ${wakeupId}
         AND m.chat_id = ${chatId} AND m.author_kind = 'agent' AND m.status = 'posted'
-        AND (m.source_wakeup_id = w.wakeup_id OR
-          (m.source_wakeup_id IS NULL AND m.author_thread_id = w.thread_id
-            AND m.created_at >= strftime('%Y-%m-%dT%H:%M:%fZ', w.started_at / 1000.0, 'unixepoch')
-            AND (w.ended_at IS NULL OR
-              m.created_at <= strftime('%Y-%m-%dT%H:%M:%fZ', w.ended_at / 1000.0, 'unixepoch'))))
+        AND m.posting_wakeup_id = w.wakeup_id
         AND COALESCE(m.client_message_id, '') NOT GLOB '*kin-week:' || w.wakeup_id || ':*'
       ) SELECT body AS text, automated FROM posts WHERE trim(body) <> ''
       UNION ALL

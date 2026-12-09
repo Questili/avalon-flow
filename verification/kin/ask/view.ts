@@ -187,6 +187,11 @@ export const variants = [
     breaks: "AlwaysEnds",
     what: "the expiry is a timer in memory, which a restart loses",
   },
+  {
+    name: "read-unreadable-person",
+    breaks: "WhoMayAnswer",
+    what: "kin.asks.get returns a protected personal ask to its named person after they can no longer read it",
+  },
 ];
 
 /** Bounds other than the default, run with `--bound <name>`. */

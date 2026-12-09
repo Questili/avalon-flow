@@ -21,6 +21,7 @@ import { KinServer } from "../KinServer.ts";
 import { approvalOf } from "../questions/approval.ts";
 import { aborted, effectiveAudience, SESSION_REFUSAL, SHARED_THREAD_PREFIX } from "./Audience.ts";
 import { markFileRead, markOutside, outsideRead, OUTSIDE_TOOLS } from "./OutsideContent.ts";
+import { PAGE_NOT_GIVEN } from "../sales/text.ts";
 import { type CompanyWork, KinAgentSessionPolicy, workOfId } from "./sessionPolicy.ts";
 import { isLeadTool, listedOnSharedThread } from "./SharedTools.ts";
 import { BILLS_REFUSAL, BILLS_THREAD_PREFIX, BILLS_TOOLS } from "./billsOnly.ts";
@@ -446,7 +447,11 @@ export const recordRefusal = Effect.fn("KinAgentSession.recordRefusal")(
     // A refusal with words this table doesn't know is not a shared-chat block: count it apart.
     const rule =
       confined ??
-      (why === ANSWER_REFUSAL ? "answer" : (reason ?? (why === undefined ? "shared" : "other")));
+      (why === ANSWER_REFUSAL
+        ? "answer"
+        : why === PAGE_NOT_GIVEN
+          ? "outside"
+          : (reason ?? (why === undefined ? "shared" : "other")));
     const place =
       work === "task" || work === "ended"
         ? "delegated"

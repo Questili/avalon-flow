@@ -22,11 +22,7 @@ import { dayIn } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import * as KinPulse from "./KinPulse.ts";
 import { nudgeDeclined } from "./declines.ts";
-import { DAY_MS } from "./thresholds.ts";
-import { iso } from "../dayText.ts";
 
-/** An unanswered nudge holds off the next for this long; after it, Kin may try once more. */
-const NUDGE_BACK_OFF_MS = 7 * DAY_MS;
 const refuse = (message: string) => new KinChatError({ reason: "not_allowed", message });
 
 /**
@@ -70,8 +66,8 @@ export const teamHoursNow = Effect.fn("KinPulse.teamHoursNow")(function* (
 
 /**
  * One line to a teammate about a fact they can see, in their own chat with the agent: at most
- * one per person per working day, inside their hours, and none while the last went unanswered.
- * `chatFor` finds or opens that chat; `post` writes the line as the agent.
+ * one per person per working day, inside their hours. `chatFor` finds or opens that chat; `post`
+ * writes the line as the agent.
  */
 export const nudge = Effect.fn("KinPulse.nudge")(function* (input: {
   readonly orgId: KinOrgId;
@@ -153,23 +149,12 @@ export const nudge = Effect.fn("KinPulse.nudge")(function* (input: {
       `${person.name} is outside their working hours. Leave it for the next check-in in their hours.`,
     );
   const day = dayIn(starts ?? at, zone);
-  const [last] = yield* sql<{ day: string; chatId: string; factKey: string; sentAt: number }>`
-    SELECT day, chat_id AS "chatId", fact_key AS "factKey", sent_at AS "sentAt"
-    FROM kin_pulse_nudges WHERE org_id = ${orgId} AND person_id = ${personId}
-    ORDER BY sent_at DESC LIMIT 1`;
-  if (last?.day === day)
+  const [today] = yield* sql`SELECT 1 FROM kin_pulse_nudges
+    WHERE org_id = ${orgId} AND person_id = ${personId} AND day = ${day} LIMIT 1`;
+  if (today !== undefined)
     return yield* refuse(
       `${person.name} was already nudged today. One nudge a day: leave it, or tell the owner.`,
     );
-  if (last !== undefined && at - last.sentAt < NUDGE_BACK_OFF_MS) {
-    const [answered] = yield* sql`SELECT 1 FROM kin_messages
-      WHERE org_id = ${orgId} AND chat_id = ${last.chatId} AND author_person_id = ${personId}
-        AND origin_json IS NULL AND created_at > ${iso(last.sentAt)} LIMIT 1`;
-    if (answered === undefined)
-      return yield* refuse(
-        `${person.name} hasn't answered your last nudge (${last.factKey}, ${last.day}). Don't nag: replan, take it over, or tell the owner.`,
-      );
-  }
   const chatId = yield* input.chatFor(personId);
   const claimed = yield* sql.withTransaction(
     Effect.gen(function* () {

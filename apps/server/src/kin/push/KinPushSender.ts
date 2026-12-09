@@ -57,6 +57,7 @@ import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { actorCanSeeChat } from "../chat/memberAccess.ts";
 import { withLinks } from "../chat/messageLinks.ts";
+import { canPersonReadChoiceWidget } from "../chat/privateCards.ts";
 import { memberReads, visibleToPeople } from "../chat/sharing.ts";
 import { MemoryCache } from "../memory/MemoryCache.ts";
 import { isHolderNotice } from "../pulse/holderNotice.ts";
@@ -278,18 +279,13 @@ const kinBannerTitle = (
       : `${chat.name} · ${author}`;
 
 /**
- * The check-in of the turn that wrote message `m`, by its own wake-up or the author's turn it was
- * written in, so a banner sent after that turn ended still names it.
+ * The check-in of the turn that wrote message `m`, by the turn it records, so a banner sent after
+ * that turn ended still names it and Kin's own card beside it never does.
  */
 const CHECK_IN_OF_MESSAGE = `(SELECT json_extract(e.json, '$.checkIn.scheduleId') FROM kin_events e
   WHERE e.org_id = m.org_id AND e.tag = 'pulse'
     AND json_extract(e.json, '$.checkIn.scheduleId') IS NOT NULL
-    AND e.wakeup_id = COALESCE(m.source_wakeup_id, (SELECT k.wakeup_id FROM kin_wakeups k
-      WHERE k.org_id = m.org_id AND k.agent_id = m.author_agent_id
-        AND strftime('%Y-%m-%dT%H:%M:%fZ', k.started_at / 1000.0, 'unixepoch') <= m.created_at
-        AND (k.ended_at IS NULL
-          OR strftime('%Y-%m-%dT%H:%M:%fZ', k.ended_at / 1000.0, 'unixepoch') >= m.created_at)
-      ORDER BY k.started_at DESC, k.wakeup_id LIMIT 1))
+    AND e.wakeup_id = COALESCE(m.posting_wakeup_id, m.source_wakeup_id)
   ORDER BY e.event_id LIMIT 1)`;
 
 /** What a brief is called on its banner: its check-in's name, else its hour's. */
@@ -387,18 +383,15 @@ const segment = encodeURIComponent;
 /** Every Kin host shares org id `kin-default`, so links name the host too (mobile spec, routes). */
 
 /**
- * The turn that posted message `m`: its own, else the agent's running turn on its thread or
- * answering its chat, else the agent's only running turn. Never a guess between two turns.
+ * The turn that posted message `m` or that a system note names, else, for Kin's own card, the
+ * agent's running turn answering its chat: never a turn answering someone else, whose thread the
+ * card may have borrowed.
  */
-const postingTurn = (sql: SqlClient.SqlClient) => {
-  const running = sql`FROM kin_wakeups pk WHERE pk.org_id = m.org_id
-    AND pk.agent_id = m.author_agent_id AND pk.status = 'running'`;
-  return sql`COALESCE(m.source_wakeup_id,
-    (SELECT pk.wakeup_id ${running}
-      AND (pk.thread_id = m.author_thread_id OR pk.reply_chat_id = m.chat_id)
-      ORDER BY pk.thread_id IS m.author_thread_id DESC, pk.started_at DESC, pk.wakeup_id LIMIT 1),
-    (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(pk.wakeup_id) END ${running}))`;
-};
+const postingTurn = (sql: SqlClient.SqlClient) =>
+  sql`COALESCE(m.posting_wakeup_id, m.source_wakeup_id,
+    (SELECT pk.wakeup_id FROM kin_wakeups pk WHERE pk.org_id = m.org_id
+      AND pk.agent_id = m.author_agent_id AND pk.status = 'running' AND pk.reply_chat_id = m.chat_id
+      ORDER BY pk.started_at DESC, pk.wakeup_id LIMIT 1))`;
 
 export const kinPushChatLink = (environmentId: EnvironmentId, orgId: KinOrgId, chatId: KinChatId) =>
   `/kin/${segment(environmentId)}/${segment(orgId)}/chats/${segment(chatId)}`;
@@ -1129,6 +1122,14 @@ const make = Effect.gen(function* () {
     for (const person of people) {
       if (person.joinedSeq > row.seq || !awaiting.has(person.personId)) continue;
       if (releasedFor !== undefined && releasedFor !== person.personId) continue;
+      if (
+        row.type === "choice" &&
+        !(yield* canPersonReadChoiceWidget(orgId, person.personId, widgetId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.orElseSucceed(() => false),
+        ))
+      )
+        continue;
       const mode =
         releasedFor === undefined
           ? yield* personPushMode(orgId, person.personId, row.message_id).pipe(

@@ -2467,8 +2467,6 @@ export const flagTextQuestion = Effect.fn("KinQuestions.flagText")(function* (wa
   readonly orgId: KinOrgId;
   readonly agentId: KinAgentId;
   readonly wakeupId: string;
-  readonly threadId: string;
-  readonly startedAt: number;
   readonly chatId: KinChatId;
 }) {
   const sql = yield* SqlClient.SqlClient;
@@ -2482,10 +2480,8 @@ export const flagTextQuestion = Effect.fn("KinQuestions.flagText")(function* (wa
       }>`SELECT
         message_id AS "messageId", seq, body,
         widget_id IS NOT NULL AS card FROM kin_messages
-      WHERE org_id = ${wake.orgId} AND chat_id = ${wake.chatId} AND author_kind = 'agent'
-        AND author_agent_id = ${wake.agentId} AND author_thread_id = ${wake.threadId}
-        AND relay_json IS NULL
-        AND created_at >= ${iso(wake.startedAt)} AND status = 'posted'
+      WHERE org_id = ${wake.orgId} AND chat_id = ${wake.chatId}
+        AND posting_wakeup_id = ${wake.wakeupId} AND relay_json IS NULL AND status = 'posted'
       ORDER BY seq`;
       const last = said.at(-1);
       if (last === undefined || said.some((row) => row.card === 1)) return undefined;

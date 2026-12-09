@@ -191,6 +191,7 @@ const MEMBER = [
   "kin.watches.list",
   "kin.watches.log",
   "kin.watches.look",
+  "kin.watches.startFollowUp",
   "kin.watches.stop",
   "kin.watches.stopFollowUp",
   "kin.widgets.act",

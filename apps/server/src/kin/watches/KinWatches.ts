@@ -1,21 +1,28 @@
 import { capText } from "../text.ts";
 import {
-  type KinAgentId,
+  KinAgentId,
   KinChatError,
+  KinChatId,
+  KinMessageId,
   type KinOrgId,
-  type KinPersonId,
+  KinPersonId,
   type KinWatchDid,
   type KinWatchOutcome,
   type KinWatchWhy,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { shortHash } from "../shortHash.ts";
+import { KinChatHub } from "../chat/KinChatHub.ts";
+import * as Repository from "../chat/KinChatRepository.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
+import { iso } from "../dayText.ts";
 import { DAY_MS, MINUTE_MS } from "../durations.ts";
+import * as LeadAccess from "../lead/LeadAccess.ts";
 import type { CodeOutcome, Evidence, Found, WatchKind, WatchRow } from "./kinds/kind.ts";
 import { keyWithheld } from "../work/recordRows.ts";
 import { CodingAgentCall } from "../work/keyCall.ts";
@@ -320,11 +327,14 @@ const seenWatch = Effect.fn("KinWatches.seen")(function* (
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{
     state: string;
-    source: string;
+    about: string;
+    agentId: string | null;
     setByKind: string;
     setById: string | null;
+    forPersonId: string | null;
     retired: number;
-  }>`SELECT w.state, w.source, w.set_by_kind AS "setByKind", w.set_by_id AS "setById",
+  }>`SELECT w.state, w.about, w.agent_id AS "agentId", w.set_by_kind AS "setByKind",
+      w.set_by_id AS "setById", w.for_person_id AS "forPersonId",
       EXISTS (SELECT 1 FROM kin_agents a WHERE a.org_id = w.org_id
         AND a.agent_id = w.agent_id AND a.retired_at IS NOT NULL) AS retired
     FROM kin_watches w
@@ -369,8 +379,7 @@ export const look = Effect.fn("KinWatches.look")(function* (
 });
 
 /**
- * Stop watching. A watch a person asked for stops only on their own tap or the owner level's
- * (code evidence closes it otherwise).
+ * Stop watching. Anyone who can see the watch may stop it (and re-open it with Watch again).
  */
 export const stop = Effect.fn("KinWatches.stop")(function* (
   orgId: KinOrgId,
@@ -387,19 +396,66 @@ export const stop = Effect.fn("KinWatches.stop")(function* (
           reason: "invalid_state",
           message: "Avalon Flow isn't watching this now.",
         });
-      if (
-        reader.viewer._tag === "people" &&
-        watch.source === "person" &&
-        watch.setById !== reader.personId
-      )
-        return yield* new KinChatError({
-          reason: "not_allowed",
-          message: "Only the person who asked for this watch, or an owner, can stop it.",
-        });
       yield* sql`UPDATE kin_watches SET state = 'stopped', closed_at = ${at}, closed_how = NULL,
           closed_by_kind = 'person', closed_by_id = ${reader.personId}, asked_look_at = NULL,
           updated_at = ${at}
         WHERE org_id = ${orgId} AND watch_id = ${watchId} AND state = 'open'`;
+      const setterId =
+        watch.setByKind === "person" && watch.setById !== null
+          ? KinPersonId.make(watch.setById)
+          : watch.forPersonId !== null
+            ? KinPersonId.make(watch.forPersonId)
+            : null;
+      if (setterId !== null && setterId !== reader.personId) {
+        const repo = yield* Effect.serviceOption(Repository.KinChatRepository);
+        if (Option.isSome(repo)) {
+          const preferredKey =
+            watch.agentId === null
+              ? null
+              : LeadAccess.directKey(setterId, KinAgentId.make(watch.agentId));
+          const [chat] = yield* sql<{ chatId: string }>`SELECT c.chat_id AS "chatId"
+            FROM kin_chats c
+            JOIN kin_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
+              AND m.principal_kind = 'person' AND m.person_id = ${setterId} AND m.left_at IS NULL
+            WHERE c.org_id = ${orgId} AND c.kind = 'direct' AND c.archived_at IS NULL
+            ORDER BY CASE WHEN ${preferredKey} IS NOT NULL AND c.direct_key = ${preferredKey}
+              THEN 0 ELSE 1 END, c.chat_id LIMIT 1`;
+          if (chat !== undefined) {
+            const [stopper] = yield* sql<{ name: string }>`SELECT display_name AS name
+              FROM kin_people WHERE org_id = ${orgId} AND person_id = ${reader.personId}`;
+            const who = stopper?.name ?? "Someone";
+            const messageId = KinMessageId.make(
+              `kin-watch-stopped:${shortHash(`${orgId}:${watchId}:${reader.personId}:${at}`, 24)}`,
+            );
+            if (Option.isNone(yield* repo.value.getMessage({ orgId, messageId }))) {
+              const message = yield* repo.value.insertMessage({
+                orgId,
+                chatId: KinChatId.make(chat.chatId),
+                audience: "chat",
+                messageId,
+                author: { _tag: "system" },
+                kind: "system",
+                body: `${who} stopped watching: ${watch.about}`,
+                intent: null,
+                mentions: [],
+                replyTo: null,
+                widgetId: null,
+                floorRunId: null,
+                status: "posted",
+                sentBy: null,
+                clientMessageId: null,
+                createdAt: iso(at),
+                editedAt: null,
+              });
+              const hub = yield* Effect.serviceOption(KinChatHub);
+              if (Option.isSome(hub))
+                yield* sql.afterCommit(
+                  hub.value.publish({ type: "message.posted", orgId, message }),
+                );
+            }
+          }
+        }
+      }
       yield* (yield* KinRefreshObserver).touch(orgId, "watches");
     }),
   );

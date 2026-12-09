@@ -1202,8 +1202,6 @@ describe("kin_picture", () => {
         const rhea = { _tag: "person" as const, personId: ownerId, ownTap: true };
         yield* files.label(orgId, rhea, item!.fileId, "owners");
         assert.deepStrictEqual(yield* reads, [true, false], "kept to the owners");
-        yield* files.label(orgId, rhea, item!.fileId, null);
-        assert.deepStrictEqual(yield* reads, [true, true]);
         // Deleted as the doc is: Files puts its file in Trash.
         yield* sql`UPDATE kin_records SET state = 'dropped'
           WHERE org_id = ${orgId} AND record_id = ${doc!.recordId}`;

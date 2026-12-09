@@ -58,21 +58,18 @@ export const weekMeasure = Effect.fn("KinWeekMeasure.read")(function* (input: {
   }
   const askedIds = encodeWakeupIds(asked);
   const turnsAndCards = sql`WITH turns AS (
-      SELECT w.*, w.wakeup_id IN (SELECT value FROM json_each(${askedIds})) AS asked,
-        strftime('%Y-%m-%dT%H:%M:%fZ', w.started_at / 1000.0, 'unixepoch') AS started_iso,
-        strftime('%Y-%m-%dT%H:%M:%fZ', w.ended_at / 1000.0, 'unixepoch') AS ended_iso
+      SELECT w.*, w.wakeup_id IN (SELECT value FROM json_each(${askedIds})) AS asked
       FROM (${weekTurns}) w
     ), posts AS (
       SELECT DISTINCT w.org_id, w.wakeup_id, m.chat_id, m.message_id, m.seq
       FROM turns w JOIN kin_messages m ON m.org_id = w.org_id AND m.author_agent_id = w.agent_id
-        AND m.author_thread_id = w.thread_id
+        AND (m.posting_wakeup_id = w.wakeup_id OR m.author_thread_id = w.thread_id)
       LEFT JOIN kin_widgets send ON send.org_id = m.org_id AND send.chat_id = m.chat_id
         AND send.message_id = m.message_id AND send.type = 'choice'
         AND json_extract(send.state_json, '$.send') IS NOT NULL
       LEFT JOIN kin_connection_asks k ON k.org_id = send.org_id AND k.chat_id = send.chat_id
         AND k.widget_id = send.widget_id
-      WHERE (COALESCE(k.wakeup_id, m.source_wakeup_id) = w.wakeup_id OR (k.wakeup_id IS NULL AND m.source_wakeup_id IS NULL
-          AND m.created_at >= w.started_iso AND m.created_at < COALESCE(w.ended_iso, ${before})))
+      WHERE COALESCE(k.wakeup_id, m.posting_wakeup_id) = w.wakeup_id
         AND m.author_kind = 'agent' AND m.status = 'posted' AND m.created_at < ${before}
         AND EXISTS (SELECT 1 FROM kin_chat_members p WHERE p.org_id = m.org_id
           AND p.chat_id = m.chat_id AND p.principal_kind = 'person'

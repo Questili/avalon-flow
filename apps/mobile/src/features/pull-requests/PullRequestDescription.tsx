@@ -19,6 +19,7 @@ import type { FilePreviewItem } from "../../components/ui/FilePreviewModal";
 import { isBotBadgeImage } from "./botBadgeImages";
 import { PullRequestMarkdown } from "./PullRequestMarkdown";
 import { pullRequestDescriptionContent } from "./pullRequestDescriptionContent";
+import { kinWaitsForTap } from "../chats/kinWaitsForTap";
 
 const COLLAPSED_HEIGHT = 240;
 
@@ -53,7 +54,7 @@ export function PullRequestDescription(props: {
       attachments: content.attachments.filter((attachment) => !isBotBadgeImage(attachment.uri)),
     };
   }, [props.markdown, messages]);
-  const gallery: FilePreviewItem[] = content.attachments
+  const images: FilePreviewItem[] = content.attachments
     .filter((attachment) => attachment.kind === "image")
     .map((attachment) => {
       return {
@@ -61,6 +62,9 @@ export function PullRequestDescription(props: {
         name: mediaReferenceFileName({ kind: "url", url: attachment.uri }) || gt`Image`,
       };
     });
+  // Swiping the preview must not load an outside picture nobody tapped.
+  const waits = (uri: string) => kinWaitsForTap(uri, mediaContext !== null);
+  const gallery = images.filter((image) => !("uri" in image && waits(image.uri)));
   const canCollapse = collapse !== undefined && bodyHeight > COLLAPSED_HEIGHT;
   const collapsed = canCollapse && !expanded;
   return (
@@ -183,13 +187,13 @@ export function PullRequestDescription(props: {
                   url={attachment.uri}
                   caption={attachment.caption}
                   source={
-                    gallery[
+                    images[
                       content.attachments
                         .filter((item) => item.kind === "image")
                         .indexOf(attachment)
                     ]!
                   }
-                  gallery={gallery}
+                  gallery={waits(attachment.uri) ? [] : gallery}
                 />
               ),
             )}

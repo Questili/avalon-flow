@@ -322,7 +322,7 @@ vi.mock("../components/KinMessagePage", () => ({
 import { KIN_CARD_REREAD_COPY } from "@t3tools/client-runtime/kin/kinChoicePresentation";
 
 import { KinFeedReveal } from "../components/kinFeedReveal";
-import { KinAttachments, KinMessageBubble } from "../components/KinMessageBubble";
+import { KinAttachments, KinMessageBubble, KinSystemLine } from "../components/KinMessageBubble";
 import { KinWidgetView } from "./KinWidgetView";
 import { kinAskFiles, uploadKinAskFiles } from "./KinAskBlocks";
 import { kinDraftKey } from "../state/kinDraftKey";
@@ -1222,4 +1222,52 @@ it("a stalled card offers Stop to whoever may stop agents in the group, and in a
   screen.render(card(stalled("group-member"), "rhea", true));
   expect(screen.buttons().some((one) => one.textContent === "Stop")).toBe(true);
   expect(screen.text(CARD_STOP_ONLY)).toBeNull();
+});
+
+it("a withheld group card notice renders as a system line with its ended status and no card buttons", () => {
+  using screen = setup();
+  screen.render(
+    <KinSystemLine
+      row={
+        {
+          type: "system",
+          key: "withheld-1",
+          title: null,
+          text: "Finance asked the owners a question.",
+          openAgents: false,
+          retry: null,
+          open: null,
+          discussionId: null,
+          message: {
+            orgId: "org-1",
+            chatId: "team-chat",
+            messageId: "withheld-1",
+            author: { _tag: "system" },
+            kind: "system",
+            body: "Finance asked the owners a question.",
+            widgetId: null,
+            askRef: {
+              askId: "ASK-OWNER",
+              personId: "rhea",
+              ownerLevel: true,
+              ended: { ending: "answered", at: "2026-11-30T09:00:00.000Z" },
+            },
+          },
+        } as never
+      }
+      onRetry={null}
+      retryDisabled={false}
+      onOpen={() => {}}
+      onOpenDiscussion={null}
+      onLinkPress={() => {}}
+      onOpenAgents={() => {}}
+      askContext={{
+        environmentId: ENV,
+        viewerPersonId: "arjun" as KinPersonId,
+        direct: false,
+      }}
+    />,
+  );
+  expect(screen.text("Finance asked the owners a question. · Answered")).not.toBeNull();
+  expect(screen.buttons()).toHaveLength(0);
 });
