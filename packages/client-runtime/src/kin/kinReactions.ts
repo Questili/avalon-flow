@@ -87,6 +87,69 @@ export interface KinReactionChip {
   readonly label: string;
 }
 
+const EMPTY_REACTION_CHIPS: ReadonlyArray<KinReactionChip> = Object.freeze([]);
+
+/** Groups active reactions by message id in one pass, dropping withdrawn entries. */
+export function indexKinReactionsByMessage(
+  reactions: ReadonlyArray<KinReaction>,
+): ReadonlyMap<string, ReadonlyArray<KinReaction>> {
+  const byMessage = new Map<string, Array<KinReaction>>();
+  for (const reaction of reactions) {
+    if (reaction.removedAt !== null) continue;
+    const list = byMessage.get(reaction.messageId);
+    if (list === undefined) {
+      byMessage.set(reaction.messageId, [reaction]);
+    } else {
+      list.push(reaction);
+    }
+  }
+  return byMessage;
+}
+
+/** One chip per emoji on one message's reactions, in the picker's order. */
+export function kinReactionChipsForMessage(
+  reactions: ReadonlyArray<KinReaction> | undefined,
+  viewerMemberId: string | null,
+  /** Who reacted, for the label; the lead's own reaction reads "Lead". */
+  nameOf: (memberId: string) => string | null = () => null,
+): ReadonlyArray<KinReactionChip> {
+  if (reactions === undefined || reactions.length === 0) return EMPTY_REACTION_CHIPS;
+  const byEmoji = new Map<KinReactionEmoji, Array<KinReaction>>();
+  for (const reaction of reactions) {
+    if (reaction.removedAt !== null) continue;
+    const list = byEmoji.get(reaction.emoji);
+    if (list === undefined) {
+      byEmoji.set(reaction.emoji, [reaction]);
+    } else {
+      list.push(reaction);
+    }
+  }
+  if (byEmoji.size === 0) return EMPTY_REACTION_CHIPS;
+  const chips: Array<KinReactionChip> = [];
+  for (const emoji of KIN_REACTION_EMOJI) {
+    const by = byEmoji.get(emoji);
+    if (by === undefined) continue;
+    let mine = false;
+    const others: Array<string> = [];
+    for (const reaction of by) {
+      if (viewerMemberId !== null && reaction.memberId === viewerMemberId) {
+        mine = true;
+      } else {
+        const name = nameOf(reaction.memberId);
+        if (name !== null) others.push(name);
+      }
+    }
+    const who = mine ? ["you", ...others] : others;
+    chips.push({
+      emoji,
+      count: by.length,
+      mine,
+      label: `${KIN_REACTION_NAMES[emoji]}, ${by.length}${who.length > 0 ? `, ${who.join(" and ")}` : ""}`,
+    });
+  }
+  return chips.length === 0 ? EMPTY_REACTION_CHIPS : chips;
+}
+
 /** One chip per emoji on the message, in the picker's order. */
 export function kinReactionChips(
   reactions: ReadonlyArray<KinReaction>,
@@ -95,27 +158,11 @@ export function kinReactionChips(
   /** Who reacted, for the label; the lead's own reaction reads "Lead". */
   nameOf: (memberId: string) => string | null = () => null,
 ): ReadonlyArray<KinReactionChip> {
+  if (reactions.length === 0) return EMPTY_REACTION_CHIPS;
   const onMessage = reactions.filter(
     (reaction) => reaction.messageId === messageId && reaction.removedAt === null,
   );
-  return KIN_REACTION_EMOJI.flatMap((emoji) => {
-    const by = onMessage.filter((reaction) => reaction.emoji === emoji);
-    if (by.length === 0) return [];
-    const mine = viewerMemberId !== null && by.some((r) => r.memberId === viewerMemberId);
-    const others = by
-      .filter((reaction) => reaction.memberId !== viewerMemberId)
-      .map((reaction) => nameOf(reaction.memberId))
-      .filter((name): name is string => name !== null);
-    const who = [...(mine ? ["you"] : []), ...others];
-    return [
-      {
-        emoji,
-        count: by.length,
-        mine,
-        label: `${KIN_REACTION_NAMES[emoji]}, ${by.length}${who.length > 0 ? `, ${who.join(" and ")}` : ""}`,
-      },
-    ];
-  });
+  return kinReactionChipsForMessage(onMessage, viewerMemberId, nameOf);
 }
 
 /**

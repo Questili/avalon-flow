@@ -87,7 +87,8 @@ import { kinLatestStop, useKinStopsNow } from "@t3tools/client-runtime/kin/react
 import { kinNowMs } from "@t3tools/client-runtime/kin/kinNow";
 import { KIN_MESSAGE_MAX_LENGTH, KIN_COMPOSER_COPY } from "@t3tools/client-runtime/kin/kinOutbox";
 import {
-  kinReactionChips,
+  indexKinReactionsByMessage,
+  kinReactionChipsForMessage,
   kinReactionToggle,
   kinViewerMemberId,
 } from "@t3tools/client-runtime/kin/kinReactions";
@@ -830,6 +831,16 @@ const NO_PRESENCE: ReadonlyArray<KinPresence> = [];
 const NO_TARGETS: ReadonlyArray<KinMentionTarget> = [];
 const NO_MENTION_NAMES: ReadonlyArray<KinMentionName> = [];
 
+function indexKinMembersById(
+  members: ReadonlyArray<KinChatMember>,
+): ReadonlyMap<string, KinChatMember> {
+  const byId = new Map<string, KinChatMember>();
+  for (const member of members) {
+    if (!byId.has(member.memberId)) byId.set(member.memberId, member);
+  }
+  return byId;
+}
+
 function KinChatFeed(props: {
   readonly orgId: string;
   readonly title: string;
@@ -1014,8 +1025,9 @@ function KinChatFeed(props: {
     canReactHere &&
     viewerMemberId !== null &&
     props.members.some((member) => member.memberId === viewerMemberId && member.role !== "guest");
+  const membersById = indexKinMembersById(props.members);
   const reactorName = (memberId: string) => {
-    const member = props.members.find((candidate) => candidate.memberId === memberId);
+    const member = membersById.get(memberId);
     if (member === undefined) return null;
     return member.principal._tag === "agent"
       ? (props.viewer.agentNames.get(member.principal.agentId) ?? "Agent")
@@ -1345,6 +1357,7 @@ function KinChatFeed(props: {
         connected: props.connected,
       })
     : null;
+  const reactionsByMessage = indexKinReactionsByMessage(streamed.reactions);
   const renderMessage = (
     item: Extract<KinFeedRow, { readonly type: "message" }>,
     group?: Extract<KinChatRow, { readonly type: "cards" }>,
@@ -1352,9 +1365,8 @@ function KinChatFeed(props: {
     const { message } = item;
     const shown = display.get(item.key);
     const widget = message.widgetId === null ? undefined : widgets.get(message.widgetId);
-    const chips = kinReactionChips(
-      streamed.reactions,
-      message.messageId,
+    const chips = kinReactionChipsForMessage(
+      reactionsByMessage.get(message.messageId),
       viewerMemberId,
       reactorName,
     );
