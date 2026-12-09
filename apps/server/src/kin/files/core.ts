@@ -1086,6 +1086,7 @@ export function build(
       const viewer: Viewer = {
         all: false,
         people: [{ personId: person.personId, owner: false, money: person.money === 1 }],
+        who: [person.personId],
       };
       each.push({ viewer, seen: yield* recordsSeen(orgId, viewer, all) });
     }
@@ -1534,6 +1535,7 @@ export function build(
     trashedReach: null,
     trashKept: 0,
     afterReading: 0,
+    privateTo: null,
     ...fields,
   });
   /** A new item under `parent`: it opens to no one its folder doesn't, so only its fit is asked. */

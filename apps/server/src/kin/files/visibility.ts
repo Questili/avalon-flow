@@ -84,6 +84,8 @@ export type Row = {
   readonly trashKept: number;
   /** A doc's version here was saved after its turn read outside text (`outside_source`). */
   readonly afterReading: number;
+  /** Saved from this person's own mailbox (`source.privateTo`): theirs alone (`privateOk`). */
+  readonly privateTo: string | null;
 };
 const ROW = `f.file_id AS "fileId", f.serial, f.kind, f.parent_id AS "parentId", f.name,
   f.disk_name AS "diskName", f.device, f.inode, f.trashed_reach_json AS "trashedReach",
@@ -99,7 +101,10 @@ const ROW = `f.file_id AS "fileId", f.serial, f.kind, f.parent_id AS "parentId",
     WHERE k.org_id = f.org_id AND k.record_id = f.record_id) AS "trashKept",
   EXISTS (SELECT 1 FROM kin_doc_versions ov WHERE ov.org_id = f.org_id
     AND ov.record_id = f.record_id AND ov.version = f.doc_version
-    AND ov.outside_source IS NOT NULL) AS "afterReading"`;
+    AND ov.outside_source IS NOT NULL) AS "afterReading",
+  (SELECT json_extract(pv.file_json, '$.source.privateTo') FROM kin_doc_versions pv
+    WHERE pv.org_id = f.org_id AND pv.record_id = f.record_id AND pv.version = f.doc_version
+      AND json_valid(pv.file_json) AND json_extract(pv.file_json, '$.source.kind') = 'mail') AS "privateTo"`;
 
 export type Person = {
   readonly personId: KinPersonId;
@@ -107,10 +112,18 @@ export type Person = {
   /** Money's own owners-only mark opens to them (`reachOf`). */
   readonly money: boolean;
 };
-/** Every person behind the ask must be able to open an item; the owner level opens everything. */
+/**
+ * Every person behind the ask must be able to open an item; the owner level opens everything but
+ * mail saved from someone else's own mailbox. `who` is everyone asking, the owner level included;
+ * only Kin's own filing has no one behind it.
+ */
 export type Viewer =
-  | { readonly all: true }
-  | { readonly all: false; readonly people: ReadonlyArray<Person> };
+  | { readonly all: true; readonly who?: ReadonlyArray<KinPersonId> }
+  | {
+      readonly all: false;
+      readonly people: ReadonlyArray<Person>;
+      readonly who?: ReadonlyArray<KinPersonId>;
+    };
 const ALL: Viewer = { all: true };
 
 export const peopleOf = (actor: FilesActor): ReadonlyArray<KinPersonId> =>
@@ -179,7 +192,7 @@ export const viewerOf = Effect.fn("KinFiles.viewerOf")(function* (
   const sql = yield* SqlClient.SqlClient;
   if (actor._tag === "system") return ALL;
   const ids = [...new Set(peopleOf(actor))];
-  if (ids.length === 0) return { all: false, people: [] } satisfies Viewer;
+  if (ids.length === 0) return { all: false, people: [], who: [] } satisfies Viewer;
   const rows = yield* sql<{ personId: KinPersonId; owner: number; money: number }>`
     SELECT p.person_id AS "personId",
       ${sql.literal(isOwnerLevelSql("p"))} AS owner,
@@ -187,15 +200,19 @@ export const viewerOf = Effect.fn("KinFiles.viewerOf")(function* (
     FROM kin_people p
     WHERE p.org_id = ${orgId} AND p.person_id IN ${sql.in(ids)} AND p.removed_at IS NULL`;
   // Someone the company doesn't know, or who has left, sees nothing: the whole ask does neither.
-  if (rows.length !== ids.length) return { all: false, people: [] } satisfies Viewer;
+  if (rows.length !== ids.length) return { all: false, people: [], who: ids } satisfies Viewer;
   const people = rows.map((row) => ({
     personId: row.personId,
     owner: row.owner === 1,
     money: row.money === 1,
   }));
   return people.every((person) => person.owner)
-    ? ALL
-    : ({ all: false, people: people.filter((person) => !person.owner) } satisfies Viewer);
+    ? ({ all: true, who: ids } satisfies Viewer)
+    : ({
+        all: false,
+        people: people.filter((person) => !person.owner),
+        who: ids,
+      } satisfies Viewer);
 });
 /**
  * Which entries each person sees, for judging a chain a change would leave (`sees`): the client,
@@ -317,6 +334,7 @@ export const sees = (
   seen: ReadonlyMap<string, ReadonlySet<string>>,
 ) =>
   chain.length > 0 &&
+  privateOk(viewer, chain) &&
   (viewer.all ||
     (viewer.people.length > 0 &&
       viewer.people.every((person) => {
@@ -368,10 +386,19 @@ export const visible = Effect.fn("KinFiles.visible")(function* (
   }
   for (const id of ids) {
     const chain = chainIn(rows, id);
-    if (chain.length > 0 && open.has(id)) out.set(id, chain);
+    if (chain.length > 0 && open.has(id) && privateOk(viewer, chain)) out.set(id, chain);
   }
   return out;
 });
+
+/**
+ * Mail someone saved from their own mailbox is theirs alone: no one else asking, the owner level
+ * included, reaches it, as the asset route and the company's export already hold it.
+ */
+export const privateOk = (viewer: Viewer, chain: ReadonlyArray<Row>) => {
+  const to = chain.at(-1)?.privateTo ?? null;
+  return to === null || viewer.who === undefined || viewer.who.every((person) => person === to);
+};
 
 const pathText = (chain: ReadonlyArray<Row>) =>
   chain

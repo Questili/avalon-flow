@@ -396,16 +396,11 @@ describe("KinFiles", () => {
           ('m2', ${orgId}, ${chatId}, 'person', ${meera}, 'member', '2026-11-01T00:00:00Z'),
           ('m3', ${orgId}, ${chatId}, 'person', ${kai}, 'member', '2026-11-01T00:00:00Z')`;
       const pay = yield* upload(owner, quotes, "Pay.txt", "p");
+      // Kai has left the company: no longer in the chat's reach at all (main's `personCanReadChat`).
       assert.deepStrictEqual(yield* files.reach(orgId, owner, chatId, [open.id, pay.id]), {
         files: [
-          { id: open.id, cannotOpen: [{ personId: kai, name: "Kai" }] },
-          {
-            id: pay.id,
-            cannotOpen: [
-              { personId: kai, name: "Kai" },
-              { personId: meera, name: "Meera" },
-            ],
-          },
+          { id: open.id, cannotOpen: [] },
+          { id: pay.id, cannotOpen: [{ personId: meera, name: "Meera" }] },
         ],
       });
       // A teammate can't ask about a file they can't open: it reads as missing.

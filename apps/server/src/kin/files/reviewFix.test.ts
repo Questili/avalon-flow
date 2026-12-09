@@ -332,4 +332,48 @@ describe("Files replacing Docs: the review's harms", () => {
           assert.deepStrictEqual(yield* reach(rhea, id), all, id);
       }),
   );
+  flowTest(
+    "P0-2. a doc saved from someone's own mailbox is theirs: the owner and a co-owner never reach it in Files",
+    () =>
+      Effect.gen(function* () {
+        const { files } = yield* seedFlow;
+        yield* files.syncDocs(orgId);
+        const [row] = yield* (yield* SqlClient.SqlClient)<{ recordId: string }>`SELECT
+            record_id AS "recordId" FROM kin_records WHERE org_id = ${orgId} AND key = 'D-15'`;
+        const item = yield* fileOf(row!.recordId);
+        const reach = (personId: KinPersonId) =>
+          Effect.gen(function* () {
+            const actor = tap(personId);
+            const listed = yield* files.list(orgId, actor, { folderId: item.parentId }).pipe(
+              Effect.map((read) => read.items.some((one) => one.id === item.fileId)),
+              Effect.orElseSucceed(() => false),
+            );
+            const found = yield* files
+              .search(orgId, actor, "Berth", 50)
+              .pipe(Effect.map((read) => read.hits.some((hit) => hit.item.id === item.fileId)));
+            const changes = yield* files
+              .activity(orgId, actor, { limit: 200 })
+              .pipe(
+                Effect.map((read) => read.changes.some((change) => change.item.id === item.fileId)),
+              );
+            return [
+              listed,
+              found,
+              changes,
+              yield* outcome(files.get(orgId, actor, { id: item.fileId })),
+              (yield* files.bytesFor(orgId, actor, item.fileId)) !== undefined,
+              // Reached when the answer is anything but "not found" (the seed's PDF has no text).
+              yield* files.readForAgent(orgId, agentFor(personId), { id: item.fileId }, 0).pipe(
+                Effect.as(true),
+                Effect.catch((error) => Effect.succeed(error.reason !== "not_found")),
+              ),
+            ];
+          });
+        const none = [false, false, false, false, false, false];
+        // Meera saved it from her own mailbox: it is hers, everywhere in Files.
+        assert.deepStrictEqual(yield* reach(people.member), [true, true, true, true, true, true]);
+        assert.deepStrictEqual(yield* reach(rhea), none, "the owner");
+        assert.deepStrictEqual(yield* reach(people.coOwner), none, "a co-owner");
+      }),
+  );
 });

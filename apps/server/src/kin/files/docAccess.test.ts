@@ -100,11 +100,13 @@ describe("Files is the one rule for docs", () => {
           [],
           `${persona} opens nothing kept to the owners`,
         );
-        // Files' own tree answers as the doc rule does; an agent's character is no Files item.
+        // Files' own tree answers as the doc rule does; an agent's character is no Files item,
+        // and mail Meera saved from her own mailbox is hers alone, the owner level's neither.
         const files = yield* inFiles(persona);
+        const ownerLevel = persona === "owner" || persona === "coOwner";
         assert.deepStrictEqual(
           sorted(files),
-          sorted([...now].filter((key) => key !== "D-12")),
+          sorted([...now].filter((key) => key !== "D-12" && !(ownerLevel && key === "D-15"))),
           `${persona} in Files`,
         );
       }
