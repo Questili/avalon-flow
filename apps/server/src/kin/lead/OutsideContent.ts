@@ -137,8 +137,8 @@ export const setUpHere = Effect.fn("KinOutsideContent.setUpHere")(function* (
 
 // Reminders, starts, asks and chases in this turn's own chat carry the read into their wake
 // (`snapshotSource` -> `inheritOutside`). Naming someone else in `ask` would reach another chat.
-// A chase with no `ask` pings whoever set it, in that chat; its ping is a notice the deferral
-// sweep posts (`KinPings`), not a wake, so no tool gate sees it.
+// A chase pings whoever set it there, as a notice (`KinPings`), not a wake: its title masked
+// (`chaseTitle`), and a turn reading it or its escalation marked (`markNoticesRead`).
 const defersHere: Condition = (_turn, args) => Effect.succeed(field(args, "ask") === undefined);
 
 export const OUTSIDE_TOOLS = {
@@ -824,6 +824,60 @@ export const itemSource = Effect.fn("KinOutsideContent.itemSource")(function* (
   const snapshot = yield* storedStamp(orgId, itemSourceKey(itemId));
   if (snapshot !== undefined) return snapshot === "" ? undefined : snapshot;
   return sourceEvent === undefined ? undefined : yield* storedStamp(orgId, sourceEvent);
+});
+
+/** The stamp of an item a chase quotes: the read it was made after (`itemSource`), or its label. */
+export const chasedItemStamp = Effect.fn("KinOutsideContent.chasedItemStamp")(function* (
+  orgId: KinOrgId,
+  itemId: string,
+  sourceEvent: string | undefined,
+) {
+  const made = yield* itemSource(orgId, itemId, sourceEvent);
+  if (made !== undefined) return made;
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ source: string }>`SELECT outside_source AS source
+    FROM kin_memory_labels
+    WHERE org_id = ${orgId} AND item_id = ${itemId} AND outside_source IS NOT NULL`;
+  return row?.source;
+});
+
+/** An item's title as a chase quotes it: its addresses masked when it was made after a read. */
+export const chaseTitle = Effect.fn("KinOutsideContent.chaseTitle")(function* (
+  orgId: KinOrgId,
+  item: { readonly id: string; readonly title: string; readonly source_event?: string },
+) {
+  const stamp = yield* chasedItemStamp(orgId, item.id, item.source_event);
+  return standingTitle(item.title, stamp !== undefined);
+});
+
+const noticeKey = (messageId: string) => `notice-outside:${messageId}`;
+
+/** Keeps on a notice Kin posts the stamps of the items it quotes (`markNoticesRead`). */
+export const stampNotice = Effect.fn("KinOutsideContent.stampNotice")(function* (
+  orgId: KinOrgId,
+  messageId: string,
+  stamps: ReadonlyArray<string>,
+) {
+  const [first] = stamps;
+  if (first === undefined) return;
+  const stamp = outsideSource(stampKey(first), stamps.flatMap(stampReads));
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
+    VALUES (${orgId}, ${noticeKey(messageId)}, ${stamp})
+    ON CONFLICT (org_id, event_id) DO UPDATE SET outside_from = excluded.outside_from`;
+});
+
+/** A turn that reads a notice quoting an item made after an outside read is marked by it. */
+export const markNoticesRead = Effect.fn("KinOutsideContent.markNoticesRead")(function* (
+  turn: Pick<Turn, "orgId" | "wakeupId">,
+  messageIds: ReadonlyArray<string>,
+) {
+  if (messageIds.length === 0) return;
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ source: string }>`SELECT outside_from AS source FROM kin_event_outside
+    WHERE org_id = ${turn.orgId} AND event_id IN ${sql.in(messageIds.map(noticeKey))}
+    ORDER BY event_id`;
+  for (const row of rows) yield* markOutside(turn, row.source, undefined, "wakeup");
 });
 
 /**
