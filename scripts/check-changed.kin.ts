@@ -165,6 +165,19 @@ export const kinTests = (files: ReadonlyArray<string>, code: RegExp, test: RegEx
     )
   )
     tests.push("scripts/kin-pr-reminders.test.mjs");
+  if (
+    files.some(
+      (file) =>
+        file === "docs/kin/RULES.md" ||
+        file === "KIN.md" ||
+        /^oxlint-plugin-t3code\/rules\/kin-[^/]+\.ts$/.test(file) ||
+        file === "scripts/kin-lint-overrides.ts" ||
+        file === "scripts/kin-bounded-work.ts" ||
+        file === "scripts/kin-pr-reminders.mjs" ||
+        file === ".github/workflows/kin-pr-reminders.yml",
+    )
+  )
+    tests.push("scripts/kin-rules-parity.test.ts");
   if (files.some((file) => COMPANY_SEATS.some((seat) => seat.test(file))))
     tests.push(
       "apps/server/src/kin/mcp/outsideWork.test.ts",

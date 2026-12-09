@@ -68,6 +68,13 @@ it.each([
     "packages/client-runtime/src/kin/kinOutbox.ts",
     ["phone", "wire", "outboxMobile", "client", "places"],
   ],
+  ["docs/kin/RULES.md", ["rulesParity"]],
+  ["KIN.md", ["rulesParity"]],
+  ["oxlint-plugin-t3code/rules/kin-untranslated-copy.ts", ["rulesParity"]],
+  ["scripts/kin-lint-overrides.ts", ["rulesParity"]],
+  ["scripts/kin-bounded-work.ts", ["rulesParity"]],
+  ["scripts/kin-pr-reminders.mjs", ["prReminders", "rulesParity"]],
+  [".github/workflows/kin-pr-reminders.yml", ["rulesParity"]],
 ] as const)("runs cross-file checks for %s", (file, checks) => {
   const tests = {
     coverage: [
@@ -110,6 +117,8 @@ it.each([
       "apps/server/src/kin/lead/sharedChatTools.test.ts",
     ],
     releaseCheck: ["scripts/kin-release-check.test.ts"],
+    prReminders: ["scripts/kin-pr-reminders.test.mjs"],
+    rulesParity: ["scripts/kin-rules-parity.test.ts"],
     seats: [
       "apps/server/src/kin/mcp/outsideWork.test.ts",
       "apps/server/src/kin/mcp/KinToolGate.test.ts",
