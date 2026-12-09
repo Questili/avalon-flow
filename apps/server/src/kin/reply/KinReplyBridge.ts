@@ -9,7 +9,6 @@ import {
   type KinSecretRequestCardState,
   KinWidgetId,
   KIN_MESSAGE_BODY_MAX_LENGTH,
-  KIN_REPLY_BUBBLES_MAX,
   KIN_REPLY_FAILURE_KIND,
   KinAgentMessageBody,
   KinChatId,
@@ -861,15 +860,6 @@ const make = Effect.gen(function* () {
         options.answers === false ? () => Effect.void : repliedBy(wake, ordinal),
       )
       .pipe(
-        Effect.tap((messages) =>
-          messages.length > KIN_REPLY_BUBBLES_MAX
-            ? Effect.logWarning("Kin reply posted in many parts", {
-                wakeupId: wake.wakeupId,
-                parts: messages.length,
-                chars: messages.reduce((total, message) => total + message.body.length, 0),
-              })
-            : Effect.void,
-        ),
         Effect.map((messages) => {
           const last = messages.at(-1)!;
           return {

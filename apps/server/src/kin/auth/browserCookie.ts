@@ -1,4 +1,8 @@
-import { Headers, type HttpServerRequest } from "effect/http";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import { Cookies, Headers, HttpEffect, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { requestUrl } from "../../requestUrl.ts";
 
 /** WebKit can send a SameSite=Lax cookie on a cross-site sandboxed frame's requests. */
 export const ignoresBrowserCookie = (
@@ -16,3 +20,37 @@ export const filterBrowserCookies = (
   ignoresBrowserCookie(request.headers, trustedOrigins)
     ? request.modify({ headers: Headers.remove(request.headers, "cookie") })
     : request;
+
+const isHttpsRequest = (request: HttpServerRequest.HttpServerRequest) =>
+  typeof request.modify === "function"
+    ? Option.exists(requestUrl(request), (url) => url.protocol === "https:")
+    : request.headers["x-forwarded-proto"] === "https";
+
+/** Refresh a teammate browser cookie's Expires with the exact flags used when it was issued. */
+export const appendRefreshedBrowserCookie = (
+  request: HttpServerRequest.HttpServerRequest,
+  cookieName: string,
+  token: string,
+  expiresAt: DateTime.DateTime,
+) =>
+  Effect.fromResult(
+    Cookies.set(Cookies.empty, cookieName, token, {
+      httpOnly: true,
+      path: "/",
+      sameSite: "lax",
+      secure: isHttpsRequest(request),
+      expires: DateTime.toDate(expiresAt),
+    }),
+  ).pipe(
+    Effect.flatMap((cookies) =>
+      HttpEffect.appendPreResponseHandler((_request, response) =>
+        Effect.succeed(
+          HttpServerResponse.setHeaders(HttpServerResponse.mergeCookies(response, cookies), {
+            "cache-control": "no-store",
+            pragma: "no-cache",
+          }),
+        ),
+      ).pipe(Effect.provideService(HttpServerRequest.HttpServerRequest, request)),
+    ),
+    Effect.ignore,
+  );

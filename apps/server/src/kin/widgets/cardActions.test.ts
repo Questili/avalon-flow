@@ -51,7 +51,6 @@ import * as KinToolGate from "../mcp/KinToolGate.ts";
 import * as Handoff from "../lead/Handoff.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { KinStop } from "../lead/KinStop.ts";
-import { GROUP_STOP_REFUSAL } from "../lead/groupStop.ts";
 import { wakeEvent } from "../lead/ChatWake.ts";
 import { agentChanges, ownerLevelUndoAgentChange } from "../lead/agentChanges.ts";
 import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
@@ -580,33 +579,32 @@ it.effect(
           assert.deepStrictEqual(yield* readStatus(wakeup), [{ status: "interrupted" }]);
         });
 
-        // Dev asked, but is a member: Stop is refused and nothing stops; Keep going is his to tap.
+        // Any active group member can tap Keep going or Stop on a quiet-run card, even when the owner is in the group.
         const wakeup = yield* kin.turn("finance", chatId, "An invented request", dev);
         const ask = yield* post(wakeup, 1);
-        assert.include(yield* kin.tap(dev, ask, "option-2", "member-stop").pipe(Effect.flip), {
-          reason: "not_allowed",
-          message: GROUP_STOP_REFUSAL,
-        });
-        assert.isNull((yield* kin.widget(ask)).closedAt);
-        assert.deepStrictEqual(yield* readStatus(wakeup), [{ status: "running" }]);
-        assert.deepStrictEqual(stopped, []);
-        yield* kin.tap(dev, ask, "option-1", "member-keep");
+        yield* kin.tap(zoya, ask, "option-1", "member-keep");
         assert.strictEqual(card(yield* kin.widget(ask)).outcome?.title, "Kept going");
         yield* queue.finish({ orgId, wakeupId: wakeup, status: "completed" });
 
+        // Regular members (both asker and non-asker) and owners/co-owners can stop.
+        yield* stopsAs(dev, "member-asker");
+        yield* stopsAs(zoya, "member-non-asker", dev);
         yield* stopsAs(owner, "owner");
         yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = ${zoya.personId}`;
         yield* stopsAs(zoya, "co-owner");
         yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${zoya.personId}`;
 
-        // Dev made the group and no owner or co-owner is left in it: now his Stop works.
+        // A member who left the group gets not_found and stops nothing.
+        const afterLeave = yield* kin.turn("finance", chatId, "After leave request", dev);
+        const askAfter = yield* post(afterLeave, 1);
         yield* sql`UPDATE kin_chat_members SET left_at = ${at}
-        WHERE org_id = ${orgId} AND chat_id = ${chatId} AND person_id = ${owner.personId}`;
-        yield* sql`UPDATE kin_chat_members SET role = 'owner'
-        WHERE org_id = ${orgId} AND chat_id = ${chatId} AND person_id = ${dev.personId}`;
-        yield* stopsAs(dev, "creator");
-        // The rule alone decides: the creator stops a run the card asked someone else about.
-        yield* stopsAs(dev, "creator-of-zoyas-run", zoya);
+        WHERE org_id = ${orgId} AND chat_id = ${chatId} AND person_id = ${zoya.personId}`;
+        assert.include(yield* kin.tap(zoya, askAfter, "option-2", "left-stop").pipe(Effect.flip), {
+          reason: "not_found",
+        });
+        assert.isNull((yield* kin.widget(askAfter)).closedAt);
+        assert.deepStrictEqual(yield* readStatus(afterLeave), [{ status: "running" }]);
+        yield* queue.finish({ orgId, wakeupId: afterLeave, status: "completed" });
       }).pipe(Effect.scoped, Effect.provide(layer)),
     ),
 );
@@ -2305,9 +2303,12 @@ it.effect("a default that closes a task is taken at its day, told once, and undo
       assert.isTrue(asked.ok, JSON.stringify(asked.value));
       const due = Date.parse(asked.value.by as string);
 
-      // Away until the day after: the default is taken at its day, the news waits for her.
+      // Away until the day after: the default is taken at its day and told right away (alert quiet).
       const back = DateTime.formatIsoDate(DateTime.makeUnsafe(due + 86_400_000));
       yield* sql`UPDATE kin_people SET away_until = ${back} WHERE person_id = ${owner.personId}`;
+      const posted = sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_messages
+        WHERE org_id = ${orgId} AND chat_id = ${chatId}`.pipe(Effect.map((rows) => rows[0]!.n));
+      const beforeSettle = yield* posted;
       assert.strictEqual(yield* settle(due), 1);
       assert.deepStrictEqual(yield* kin.stateOf(row.key), { state: "done", rev: row.rev + 1 });
       const [change] = yield* sql<{ actor: string; via: string; fields: string }>`SELECT
@@ -2334,16 +2335,14 @@ it.effect("a default that closes a task is taken at its day, told once, and undo
         card(yield* kin.widget(asked.value.widgetId)).outcome?.title,
         `Went with “Mark ${row.key} done”`,
       );
-      assert.lengthOf(yield* notices(asked.value.question), 0);
+      assert.lengthOf(yield* notices(asked.value.question), 1);
+      assert.strictEqual(yield* posted, beforeSettle + 1);
 
-      // Back: one card, from Finance, and a second pass posts nothing more, in her chat itself.
-      const posted = sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_messages
-        WHERE org_id = ${orgId} AND chat_id = ${chatId}`.pipe(Effect.map((rows) => rows[0]!.n));
-      const away = yield* posted;
+      // Back: subsequent settle passes post nothing more (told once).
       const home = Date.parse(`${back}T12:00:00.000Z`);
       yield* settle(home);
       yield* settle(home + 60_000);
-      assert.strictEqual(yield* posted, away + 1);
+      assert.strictEqual(yield* posted, beforeSettle + 1);
       const told = yield* notices(asked.value.question);
       assert.lengthOf(told, 1);
       const note = yield* kin.widget(told[0]!.widgetId);
@@ -2626,10 +2625,10 @@ it.effect("a taken default's note names a task only to someone who sees it now",
       const hidden = yield* askToClose(kin, retouch, devChat, dev);
       const shown = yield* askToClose(kin, shortlist, devChat, dev);
       const due = Math.max(hidden.due, shown.due);
-      const back = DateTime.formatIsoDate(DateTime.makeUnsafe(due + 86_400_000));
-      yield* sql`UPDATE kin_people SET away_until = ${back} WHERE person_id = 'dev'`;
       assert.strictEqual(yield* settleAt(kin, due), 2);
       assert.strictEqual((yield* kin.stateOf(retouch.key)).state, "done");
+      // Make `retouch` sensitive and move ownership to Rhea, then verify `tellTaken` omits its
+      // title when Dev can no longer see the task.
       yield* kin.records.update(
         orgId,
         { actor: { _tag: "person", personId: owner.personId }, via: "owner" },
@@ -2638,8 +2637,30 @@ it.effect("a taken default's note names a task only to someone who sees it now",
       );
       yield* sql`UPDATE kin_records SET owner_id = ${owner.personId}
         WHERE org_id = ${orgId} AND record_id = ${retouch.recordId}`;
-
-      yield* settleAt(kin, Date.parse(`${back}T12:00:00.000Z`));
+      const [initialHidden] = yield* noticesOf(kin, hidden.question);
+      yield* sql`DELETE FROM kin_pulse_told WHERE org_id = ${orgId}
+        AND fact_key = ${`default_taken:${hidden.question}`}`;
+      yield* sql`UPDATE kin_messages SET client_message_id = 'replaced-before-redaction'
+        WHERE org_id = ${orgId} AND message_id = ${initialHidden!.messageId}`;
+      const hiddenRow = (yield* Questions.readQuestion(orgId, hidden.question))!;
+      yield* sql.withTransaction(
+        tellTaken(
+          {
+            orgId,
+            questionId: hiddenRow.questionId,
+            agentId: hiddenRow.agentId,
+            personId: hiddenRow.personId,
+            chatId: hiddenRow.chatId,
+            label: hiddenRow.defaultLabel!,
+            question: hiddenRow.question,
+            about: hiddenRow.about,
+            dueAt: hiddenRow.dueAt,
+            zone: (yield* Questions.personClock(orgId, hiddenRow.personId)).zone,
+            now: due + 60_000,
+          },
+          kin.chats,
+        ),
+      );
       const [hiddenNote] = yield* noticesOf(kin, hidden.question);
       const hiddenCard = yield* kin.widget(hiddenNote!.widgetId);
       assert.strictEqual(
@@ -3148,10 +3169,11 @@ it.effect("whoever holds a task a default closed hears once that an Undo reopene
       ]);
       const told = `${devs.key} Print the Apex badges is open again: Rhea Rao undid a default Avalon Flow had taken.`;
       assert.deepStrictEqual(yield* reopenedFor("dev"), [{ body: told }]);
-      const [held] = yield* sql<{ delivered: number | null }>`SELECT delivered_at AS delivered
-        FROM kin_held_posts WHERE org_id = ${orgId} AND person_id = 'dev'
-          AND body = ${told}`;
-      assert.isNull(held!.delivered);
+      // Posted immediately to Dev's chat even while away (alert quiet), nothing held.
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM kin_held_posts WHERE org_id = ${orgId} AND person_id = 'dev'`,
+        0,
+      );
     }).pipe(Effect.provide(layer)),
   ),
 );
@@ -3222,16 +3244,15 @@ it.effect("a default undone before its person is told reaches them once, as put 
         yield* sql`SELECT 1 FROM kin_held_posts WHERE org_id = ${orgId} AND person_id = 'meera'`,
         0,
       );
+      // Both defaults were taken and told immediately at due (alert quiet while away).
+      // A stale pass that calls tellTaken after Rhea already undid `printed` writes the
+      // "has since put it back" line once with no Undo card, and later settle passes add nothing.
       const home = Date.parse(`${back}T12:00:00.000Z`);
       yield* settleAt(kin, home);
       yield* settleAt(kin, home + 60_000);
       assert.deepStrictEqual((yield* said).slice(before), [
         {
           body: "You didn't answer by 7:30 pm (Tue 17 Nov), so I went with “Mark Print the Apex brief done” for Print the Apex brief. Rhea Rao has since put it back.",
-          widgetId: null,
-        },
-        {
-          body: "You didn't answer by 7:30 pm (Tue 17 Nov), so I went with “Mark Review the Apex brief done” for Review the Apex brief. Rhea Rao has since put it back.",
           widgetId: null,
         },
       ]);

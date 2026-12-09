@@ -285,9 +285,9 @@ export function kinAgentUsageLine(used: KinAgentPage["usedThisMonth"]): string {
   return `${replies}, about ${formatKinBudgetUnits(used.tokens)} tokens.`;
 }
 
-/** When its unprompted messages wait: the company's quiet hours. */
+/** The company's quiet hours: messages still arrive right away, alerts stay silent. */
 export function kinAgentQuietLine(hours: KinAgentPage["quietHours"]): string {
-  return `Quiet hours ${hours.from}–${hours.to}: anything it would send unprompted waits until they end.`;
+  return `Quiet hours ${hours.from}–${hours.to}: messages still arrive right away, with alerts silenced.`;
 }
 
 /** The line put in its chat when the owner asks it to rewrite its own character. */

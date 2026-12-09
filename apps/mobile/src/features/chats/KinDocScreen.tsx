@@ -48,6 +48,7 @@ import {
   type KinDocEditOpened,
 } from "@t3tools/client-runtime/kin/kinDocs";
 import { kinDocLookedUpTo, kinDocSinceLooked } from "@t3tools/client-runtime/kin/kinSinceLooked";
+import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import {
   EnvironmentId,
@@ -383,6 +384,7 @@ function KinDocBody(
   const sinceLooked = !isLatestView
     ? null
     : kinDocSinceLooked(doc, pinnedLook?.lookedAt, pinnedLook?.sinceLooked, names, now);
+  const m = useMessages();
   const styles = useMarkdownPreviewStyles();
   const openLink = useOpenPullRequest();
   const restore = useKinDocRestore(target, doc.key, doc);
@@ -795,6 +797,11 @@ function KinDocBody(
                   m,
                 )}
               />
+            )}
+            {doc.version.afterReading === undefined ? null : (
+              <Text textRole="footnote" className="text-foreground-muted">
+                {m(KIN_FILES.savedAfterReading(doc.version.afterReading))}
+              </Text>
             )}
             {props.stale ? <Notice message="Offline. Showing the last copy read." /> : null}
             {restore.problem === null ? null : (

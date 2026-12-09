@@ -2907,7 +2907,7 @@ it.effect.each([
   },
   {
     read: "doc version",
-    query: "SELECT v.body FROM kin_records r",
+    query: 'SELECT r.record_id AS "recordId", v.body, v.outside_source AS "outsideSource"',
     line: "Avalon Flow couldn't read this version of the document this turn, so don't say it is gone or guess what it says.",
     turn: "doc",
   },
@@ -3367,8 +3367,7 @@ it.effect.each([
       expect(built.sections.recentChat).not.toContain("Invented-reacted-plan-zq");
     }
     if (coOwner) expect(built.message).not.toContain("> BEGIN QUOTE: co-owner message");
-    if (query === "SELECT v.body FROM kin_records r")
-      expect(built.message).not.toContain("no longer there");
+    if (read === "doc version") expect(built.message).not.toContain("no longer there");
     if (turn === "work")
       expect(built.delta).not.toContain(`${PROMPT_HEADINGS.work}\n\n${NOTHING_NOW}`);
     if (turn === "feed") expect(built.message).not.toContain("Do the work now");
@@ -5671,4 +5670,36 @@ it.each(["system", "first_block"] as const)(
     expect(full).toContain("Settings → Team → teammate → What they can do → Access");
     expect(full).toMatch(/Use display names.*recorded assignment dates, not join dates/);
   },
+);
+
+it.effect(
+  "0c-label: leaves outside-sourced memory items out of the always-loaded memory index while keeping ordinary items",
+  () =>
+    Effect.gen(function* () {
+      const { sharedInput, ownerInput } = yield* richPromptFixture;
+      const sql = yield* SqlClient.SqlClient;
+      const prompt = yield* KinLeadPrompt;
+      const mailStamp = outsideSource("conn-mail", [
+        {
+          k: "mail",
+          id: "conn-mail",
+          from: "Lena Rao <lena@brightwell.example>",
+          subject: "Terms",
+        },
+      ]);
+      yield* sql`INSERT INTO kin_memory_labels (org_id, item_id, outside_source)
+        VALUES (${orgId}, 'terms', ${mailStamp}), (${orgId}, 'team', ${mailStamp})
+        ON CONFLICT (org_id, item_id) DO UPDATE SET outside_source = excluded.outside_source`;
+      const ownerPrompt = yield* Effect.flatMap(ownerInput("owner-0c-wake"), prompt.build);
+      const memorySection =
+        ownerPrompt.split(PROMPT_HEADINGS.memoryIndex)[1]?.split(TURN_DIVIDER)[0] ?? "";
+      expect(memorySection).not.toContain("Invented-client-terms-zq");
+      expect(memorySection).not.toContain("claims/terms.md");
+      expect(memorySection).not.toContain("Invented-team-status-zq");
+      expect(memorySection).toContain("Invented-unlabelled-zq");
+      // Shared turn's team index also leaves out the outside-sourced team item.
+      const sharedPrompt = yield* Effect.flatMap(sharedInput("shared-0c-wake"), prompt.build);
+      expect(sharedPrompt).not.toContain("Invented-team-status-zq");
+      expect(sharedPrompt).toContain("Invented-teammate-said-zq");
+    }).pipe(Effect.provide(layer)),
 );

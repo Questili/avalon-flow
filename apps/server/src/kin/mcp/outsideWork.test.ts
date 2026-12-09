@@ -27,7 +27,8 @@ import { KinServer, type Services } from "../KinServer.ts";
 import { companyWork } from "../lead/AgentSession.ts";
 import { KinBudget } from "../lead/KinBudget.ts";
 import { wakeupRun } from "../lead/Audience.testkit.ts";
-import { OUTSIDE_REFUSAL } from "../lead/OutsideContent.ts";
+import { OUTSIDE_REFUSAL, outsideRead } from "../lead/OutsideContent.ts";
+import { taskOutsideTurn } from "../lead/AgentSession.ts";
 import { CHANGES_CONFIG, MOVES_WORK, OUTSIDE_WORK_REFUSAL } from "../lead/outsideWork.ts";
 import { LEAD_T3_TOOLS } from "../lead/t3Tools.ts";
 import * as KinToolGate from "./KinToolGate.ts";
@@ -105,6 +106,7 @@ const standIn = (name: string) =>
       name: loose,
       arguments: loose,
       task: loose,
+      taskId: loose,
       target: loose,
     }),
     success: Schema.Struct({ ran: Schema.String }),
@@ -121,6 +123,7 @@ const names = [
     "t3_project_create",
     ...BROWSING,
     "delegate_task",
+    "task_status",
   ]),
 ];
 const StandIns = Toolkit.make(...names.map(standIn));
@@ -286,11 +289,14 @@ const harness = Effect.fn("test.harness")(function* (endpoint: "lead" | "worker"
   const gate =
     endpoint === "lead"
       ? KinToolGate.layer
-      : McpToolPolicy.toolCallRefusal(
-          Effect.map(
-            KinToolGate.helperModelHost,
-            (host) => KinToolGate.workerPolicy(kinServices, host).refusal,
-          ),
+      : Layer.unwrap(
+          Effect.map(KinToolGate.helperModelHost, (host) => {
+            const policy = KinToolGate.workerPolicy(kinServices, host);
+            return Layer.mergeAll(
+              McpToolPolicy.toolCallRefusal(Effect.succeed(policy.refusal)),
+              policy.around,
+            );
+          }),
         );
   const context = yield* Layer.build(
     Layer.mergeAll(gate, McpHttpServer.toolkitRegistration(StandIns, handlers)).pipe(
@@ -347,7 +353,9 @@ it.effect.each([
             }
           : {}),
       };
+      const sql = yield* SqlClient.SqlClient;
       for (const tool of threadTools) {
+        yield* sql`DELETE FROM kin_wakeup_outside_reads`;
         for (const [what, target] of Object.entries(outside)) {
           const said = yield* call(caller, tool, THREAD_CALLS[tool](target));
           assert.include(said, "refused", `${tool} → ${what}`);
@@ -524,7 +532,8 @@ it.effect.each([
         "ran",
       );
       assert.include(yield* call(caller, "preview_snapshot", {}), "ran");
-      const after = yield* call(caller, "t3_thread_read", { threadId: caller });
+      assert.include(yield* call(caller, "t3_thread_read", { threadId: caller }), "ran");
+      const after = yield* call(caller, "t3_thread_send", { threadId: caller, message: MESSAGE });
       assert.include(after, "refused");
       assert.include(after, OUTSIDE_REFUSAL);
       const recorded = yield* hits();
@@ -680,9 +689,12 @@ it.effect.each(routes.flatMap((route) => shapes.map((shape) => ({ ...route, ...s
         assert.lengthOf(yield* hits("tool.other_machine"), 1);
         return;
       }
-      // It may read the page; the turn then holds outside text, so the next call is refused.
+      // It may read the page; the turn then holds outside text, so acting tools are refused while
+      // pure reads of its own thread/children stay open.
       assert.include(said, "ran");
-      const after = yield* call(caller, "t3_thread_read", { threadId: caller });
+      const ownRead = yield* call(caller, "t3_thread_read", { threadId: caller });
+      assert.include(ownRead, "ran");
+      const after = yield* call(caller, "t3_thread_send", { threadId: caller, message: MESSAGE });
       assert.include(after, "refused");
       assert.include(after, OUTSIDE_REFUSAL);
     }).pipe(Effect.provide(authorityLayer)),
@@ -739,5 +751,25 @@ it.effect(
           OUTSIDE_WORK_REFUSAL.ended_thread,
         );
       assert.lengthOf(ran, 0);
+    }).pipe(Effect.provide(authorityLayer)),
+);
+
+it.effect(
+  "workerPolicy.around shares the same post-call child-result rule on /mcp: clean child stays unmarked, missing task_status link fails closed",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      ran.length = 0;
+      const call = yield* harness("worker");
+      const taskScope = taskOutsideTurn({ orgId, agentId: leadA, wakeupId: "wake-now" }, task1);
+      // Reading clean child task2 does not mark task1's scope.
+      assert.include(yield* call(task1, "t3_thread_read", { threadId: task2 }), "ran");
+      assert.isFalse(yield* outsideRead(taskScope));
+      // task_status for an unlinked taskId fails closed and marks task1's scope.
+      assert.include(
+        yield* call(task1, "task_status", { taskId: "node:missing-worker-link" }),
+        "ran",
+      );
+      assert.isTrue(yield* outsideRead(taskScope));
     }).pipe(Effect.provide(authorityLayer)),
 );

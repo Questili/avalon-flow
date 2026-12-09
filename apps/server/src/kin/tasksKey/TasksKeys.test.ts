@@ -1332,7 +1332,7 @@ it.effect("Remove is offered exactly where revoke would take it", () =>
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("removing a device ends the keys made on it and down its chain, and nothing else", () =>
+it.effect("removing a device ends only the keys made on that device, never on linked devices", () =>
   Effect.gen(function* () {
     const { orgId, rhea, zoya } = yield* team;
     const people = yield* People.KinPeople;
@@ -1398,9 +1398,15 @@ it.effect("removing a device ends the keys made on it and down its chain, and no
       WHERE session_id = ${watch.sessionId}`;
     assert.isTrue(yield* works(onWatch));
 
-    // The owner removes her first phone: every key made down its chain ends, two links down,
-    // lapsed or already signed out too.
+    // Removing her first phone signs out only that phone; keys made on other devices stay working.
     yield* remove(rhea.app, zoya.app);
+    assert.deepStrictEqual(yield* Effect.forEach([onStrap, onWatch, unrecorded], works), [
+      true,
+      true,
+      false,
+    ]);
+    // Removing the person ends every one of their keys in one transaction.
+    yield* people.removeAccess(rhea.app, { orgId, personId: zoya.personId });
     assert.deepStrictEqual(yield* Effect.forEach([onStrap, onWatch, unrecorded], works), [
       false,
       false,

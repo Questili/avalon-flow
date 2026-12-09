@@ -259,9 +259,10 @@ it.effect(
     run((ctx) =>
       Effect.gen(function* () {
         assert.deepStrictEqual([ctx.quote, ctx.brief], ["W-1", "W-2"]);
-        // 03:00 is inside their quiet hours: nothing yet; the next pass in their hours posts it.
+        // 03:00 is inside their quiet hours: the card posts right away (alert stays quiet), and
+        // later passes post nothing more.
         yield* tickAt(ctx, NOW - 7 * HOUR);
-        assert.deepStrictEqual(yield* cards(ctx), []);
+        assert.lengthOf(yield* cards(ctx), 1);
         yield* TestClock.setTime(NOW);
         yield* tickAt(ctx, NOW);
         yield* tickAt(ctx, NOW + HOUR);
@@ -270,7 +271,7 @@ it.effect(
         assert.strictEqual(card!.who, arjunId);
         assert.strictEqual(
           card!.question,
-          "Zoya's W-1 Revised pilot quote has waited on you for 6 days. Where is it?",
+          "Zoya's W-1 Revised pilot quote has waited on you for 5 days. Where is it?",
         );
         assert.deepStrictEqual(card!.labels, ["Done", "By Thu 26 Nov", "By Wed 2 Dec", "Not mine"]);
         assert.deepStrictEqual(card!.lines, [
@@ -1226,9 +1227,10 @@ it.effect(
     run((ctx) =>
       Effect.gen(function* () {
         const { project } = yield* contract(ctx, { _tag: "person", personId: zoyaId });
-        // 03:00 is inside Zoya's quiet hours: nothing yet; the next pass in Zoya's hours posts it.
+        // 03:00 is inside Zoya's quiet hours: the card posts right away (alert stays quiet), and
+        // later passes post nothing more.
         yield* tickAt(ctx, NOW - 7 * HOUR);
-        assert.deepStrictEqual(yield* noticeCards(ctx), []);
+        assert.lengthOf(yield* noticeCards(ctx), 1);
         yield* TestClock.setTime(NOW);
         yield* tickAt(ctx, NOW);
         yield* tickAt(ctx, NOW + HOUR);

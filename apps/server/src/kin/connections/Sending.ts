@@ -11,7 +11,6 @@ import {
   type KinSendCard,
   formatKinWhen,
 } from "@t3tools/contracts";
-import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -38,10 +37,13 @@ import { logTouch } from "../work/touches.ts";
 import { MAIL_BODY_MAX } from "../textLimits.ts";
 import { KinGatewayError } from "./McpGateway.ts";
 import {
+  hasOtherInvitees,
+  isPrimaryAccount,
   MAIL_TOOL,
   type Mailbox,
   type MailCalendarEvent,
   type MailProvider,
+  type MailSeriesInstances,
 } from "./MailProvider.ts";
 
 /**
@@ -111,6 +113,8 @@ export const Prepared = Schema.Union([
     location: Schema.NullOr(Schema.String),
     notes: Schema.NullOr(Schema.String),
     invitees: Schema.Array(Schema.String),
+    /** Checked event revision for conditional solo updates (`If-Match`). */
+    revision: Schema.optionalKey(Schema.NullOr(Schema.String)),
   }),
   Schema.TaggedStruct("eventDelete", {
     calendarId: Schema.String,
@@ -120,8 +124,27 @@ export const Prepared = Schema.Union([
     start: Schema.String,
     end: Schema.String,
     occurrence: Schema.Boolean,
+    series: Schema.optionalKey(Schema.Boolean),
     notifyGuests: Schema.Boolean,
     revision: Schema.String,
+  }),
+  Schema.TaggedStruct("eventDecline", {
+    calendarId: Schema.String,
+    calendarName: Schema.NullOr(Schema.String),
+    eventId: Schema.String,
+    title: Schema.String,
+    start: Schema.String,
+    end: Schema.String,
+    organizer: Schema.NullOr(Schema.String),
+    occurrence: Schema.Boolean,
+    series: Schema.Boolean,
+    revision: Schema.String,
+    guests: Schema.Array(
+      Schema.Struct({
+        email: Schema.NullOr(Schema.String),
+        response: Schema.NullOr(Schema.String),
+      }),
+    ),
   }),
   Schema.TaggedStruct("call", { args: Schema.Record(Schema.String, Schema.Unknown) }),
 ]);
@@ -129,25 +152,66 @@ export type Prepared = typeof Prepared.Type;
 export const PreparedJson = Schema.fromJsonString(Prepared);
 
 const decodeFile = Schema.decodeUnknownOption(Schema.fromJsonString(KinDocFile));
-const decodeEvent = Schema.decodeUnknownOption(
-  Schema.fromJsonString(
-    Schema.Struct({
-      summary: Schema.NullOr(Schema.String),
-      start: Schema.NullOr(Schema.String),
-      end: Schema.NullOr(Schema.String),
-    }),
-  ),
-);
 const refused = (message: string) => new KinGatewayError({ reason: "protocol", message });
 
+const otherOrganizerOf = (
+  mailbox: Mailbox,
+  event: Pick<MailCalendarEvent, "organizer" | "notifiesGuests">,
+) =>
+  event.organizer === null ? !event.notifiesGuests : !isPrimaryAccount(mailbox, event.organizer);
+
+/**
+ * Shared per-date safety check for series-level calendar changes and deletes.
+ * Adapters that cannot suppress notices always ask on series writes (still checking
+ * occurrences so delete cards warn when an exception has guests).
+ */
+const checkSeriesInstances = Effect.fnUntraced(function* (input: {
+  readonly provider: MailProvider;
+  readonly http: HttpClient.HttpClient;
+  readonly token: string;
+  readonly mailbox: Mailbox;
+  readonly calendarId: string;
+  readonly eventId: string;
+  readonly master: MailCalendarEvent;
+}) {
+  const instances: MailSeriesInstances =
+    typeof input.provider.calendarSeriesInstances === "function"
+      ? yield* input.provider
+          .calendarSeriesInstances(
+            input.http,
+            input.token,
+            input.mailbox,
+            input.calendarId,
+            input.eventId,
+            input.master,
+          )
+          .pipe(Effect.orElseSucceed((): MailSeriesInstances => ({ events: [], complete: false })))
+      : { events: [], complete: false };
+  let solo = input.provider.suppressesCalendarNotices === true && instances.complete;
+  let hasOccurrenceGuests = false;
+  if (instances.complete) {
+    for (const occurrence of instances.events) {
+      if (occurrence.status === "cancelled") continue;
+      const occOtherGuests =
+        occurrence.attendeesOmitted === true ||
+        hasOtherInvitees(
+          input.mailbox,
+          occurrence.guests.map((guest) => guest.email),
+        );
+      if (occOtherGuests) {
+        solo = false;
+        hasOccurrenceGuests = true;
+      }
+      if (otherOrganizerOf(input.mailbox, occurrence)) {
+        solo = false;
+      }
+    }
+  }
+  return { solo, hasOccurrenceGuests };
+});
+
 // A title or calendar name is outside text: one line, so it can't add lines to the card.
-const deleteTarget = (event: MailCalendarEvent, eventId: string) => {
-  if (event.recurrence === "series")
-    return Effect.fail(
-      refused(
-        "This is a whole repeating series, so nothing was deleted. Avalon Flow deletes one occurrence at a time; a whole series is deleted in the calendar itself.",
-      ),
-    );
+const deleteTarget = (event: MailCalendarEvent, eventId: string, mailbox: Mailbox) => {
   if (
     event.eventId !== eventId ||
     event.recurrence === null ||
@@ -161,10 +225,56 @@ const deleteTarget = (event: MailCalendarEvent, eventId: string) => {
         "Avalon Flow couldn't check this event (it may be cancelled or gone), so nothing was deleted. Check it in the calendar itself.",
       ),
     );
-  if (event.guests.length > 0 && !event.notifiesGuests)
+  const otherGuests =
+    event.attendeesOmitted === true ||
+    hasOtherInvitees(
+      mailbox,
+      event.guests.map((guest) => guest.email),
+    );
+  const otherOrganizer = otherOrganizerOf(mailbox, event);
+  // Only refuse when someone else organized an event that has other guests (guest-less events ask on a card).
+  if (otherGuests && !event.notifiesGuests)
     return Effect.fail(
       refused(
-        "Someone else organized this event and it has guests, so nothing was deleted. To take it off this calendar, decline or remove it in the calendar itself.",
+        "Someone else organized this event, so nothing was deleted. Use calendar_decline_event to decline it.",
+      ),
+    );
+  return Effect.succeed({
+    target: {
+      eventId,
+      title: capText(oneLine(event.summary ?? ""), 300) || "Untitled event",
+      start: event.start,
+      end: event.end,
+      occurrence: event.recurrence === "occurrence",
+      ...(event.recurrence === "series" ? { series: true } : {}),
+      notifyGuests: otherGuests,
+      revision: event.revision,
+    },
+    solo: !otherGuests && !otherOrganizer,
+  });
+};
+
+const declineTarget = (event: MailCalendarEvent, eventId: string, mailbox: Mailbox) => {
+  if (
+    event.eventId !== eventId ||
+    event.recurrence === null ||
+    !event.revision ||
+    !event.start ||
+    !event.end ||
+    event.status === "cancelled"
+  )
+    return Effect.fail(
+      refused(
+        "Avalon Flow couldn't check this event (it may be cancelled or gone), so nothing was declined. Check it in the calendar itself.",
+      ),
+    );
+  if (
+    event.notifiesGuests ||
+    (event.organizer !== null && isPrimaryAccount(mailbox, event.organizer))
+  )
+    return Effect.fail(
+      refused(
+        "This account organized this event, so it can't be declined. Use calendar_delete_event to cancel or delete it instead.",
       ),
     );
   return Effect.succeed({
@@ -172,9 +282,11 @@ const deleteTarget = (event: MailCalendarEvent, eventId: string) => {
     title: capText(oneLine(event.summary ?? ""), 300) || "Untitled event",
     start: event.start,
     end: event.end,
+    organizer: event.organizer ? capText(oneLine(event.organizer), 200) : null,
     occurrence: event.recurrence === "occurrence",
-    notifyGuests: event.guests.length > 0,
+    series: event.recurrence === "series",
     revision: event.revision,
+    guests: event.guests.map((guest) => ({ email: guest.email, response: guest.response })),
   });
 };
 
@@ -548,10 +660,10 @@ export const prepareMail = Effect.fn("KinSending.prepareMail")(function* (
     fillRecipient && mail.tool === MAIL_TOOL.send && recipients(mail.args.to).length === 0
       ? yield* billedTo(mail.orgId, strings(mail.args.attachments))
       : null;
-  const prepared = yield* prepareOne(
+  const { prepared, solo } = yield* prepareOne(
     billed === null ? mail : { ...mail, args: { ...mail.args, to: [billed.email] } },
   );
-  return { prepared, picked: billed?.note ?? null };
+  return { prepared, picked: billed?.note ?? null, solo };
 });
 
 /** What a mail send tool would send, checked and filled in from the thread it answers. */
@@ -589,11 +701,63 @@ const prepareOne = Effect.fn("KinSending.prepareOne")(function* (input: {
       calendarId,
       eventId,
     );
-    const target = yield* deleteTarget(event, eventId);
+    const { target, solo: masterSolo } = yield* deleteTarget(event, eventId, mailbox);
+    let solo = calendarId === "primary" && masterSolo;
+    let notifyGuests = target.notifyGuests;
+    if (solo && event.recurrence === "series") {
+      const checked = yield* checkSeriesInstances({
+        provider: input.provider,
+        http: input.http,
+        token,
+        mailbox,
+        calendarId,
+        eventId,
+        master: event,
+      });
+      if (!checked.solo) solo = false;
+      if (checked.hasOccurrenceGuests) notifyGuests = true;
+    }
     const calendarName = yield* input.provider
       .calendarName(input.http, token, mailbox, calendarId)
       .pipe(Effect.orElseSucceed(() => null));
-    return { _tag: "eventDelete", calendarId, calendarName, ...target } satisfies Prepared;
+    return {
+      prepared: {
+        _tag: "eventDelete",
+        calendarId,
+        calendarName,
+        ...target,
+        notifyGuests,
+      } satisfies Prepared,
+      solo,
+    };
+  }
+  if (input.tool === MAIL_TOOL.declineEvent) {
+    const eventId = optional(args, "eventId");
+    if (eventId === null)
+      return yield* refused(
+        `${MAIL_TOOL.declineEvent} needs eventId, the id ${MAIL_TOOL.events} gives for the event.`,
+      );
+    if (input.account === null)
+      return yield* refused(
+        "Avalon Flow doesn't know which account this calendar is signed in as, so nothing was declined. Signing in to it again in Settings › Connections fixes this.",
+      );
+    const calendarId = optional(args, "calendarId") ?? "primary";
+    const token = yield* input.token;
+    const event = yield* input.provider.calendarEvent(
+      input.http,
+      token,
+      mailbox,
+      calendarId,
+      eventId,
+    );
+    const target = yield* declineTarget(event, eventId, mailbox);
+    const calendarName = yield* input.provider
+      .calendarName(input.http, token, mailbox, calendarId)
+      .pipe(Effect.orElseSucceed(() => null));
+    return {
+      prepared: { _tag: "eventDecline", calendarId, calendarName, ...target } satisfies Prepared,
+      solo: false,
+    };
   }
   if (input.tool === MAIL_TOOL.saveEvent) {
     const title = optional(args, "title");
@@ -610,52 +774,65 @@ const prepareOne = Effect.fn("KinSending.prepareOne")(function* (input: {
     const calendarId = optional(args, "calendarId") ?? "primary";
     const eventId = optional(args, "eventId");
     // A change names the event it changes, read now from that calendar with the account's token.
-    const current =
-      eventId === null
+    const token = eventId === null ? null : yield* input.token;
+    const existing =
+      eventId === null || token === null
         ? null
-        : yield* input.provider
-            .call(
-              input.http,
-              yield* input.token,
-              mailbox,
-              MAIL_TOOL.event,
-              { calendarId, eventId },
-              yield* Clock.currentTimeMillis,
-            )
-            .pipe(
-              Effect.flatMap((result) => {
-                const [first] = result.content;
-                const read =
-                  first?.type === "text"
-                    ? Option.getOrUndefined(decodeEvent(first.text))
-                    : undefined;
-                return read === undefined
-                  ? Effect.fail(
-                      refused(`${input.provider.name} sent an answer Avalon Flow couldn't read.`),
-                    )
-                  : Effect.succeed({ title: read.summary, start: read.start, end: read.end });
-              }),
-            );
-    const calendarName = yield* input.token.pipe(
-      Effect.flatMap((token) =>
-        input.provider.calendarName(input.http, token, mailbox, calendarId),
-      ),
+        : yield* input.provider.calendarEvent(input.http, token, mailbox, calendarId, eventId);
+    const current =
+      existing === null
+        ? null
+        : { title: existing.summary, start: existing.start, end: existing.end };
+    const existingHasOthers =
+      existing !== null &&
+      (existing.attendeesOmitted === true ||
+        hasOtherInvitees(
+          mailbox,
+          existing.guests.map((guest) => guest.email),
+        ) ||
+        otherOrganizerOf(mailbox, existing));
+    const canGuardUpdate =
+      existing === null || (Boolean(existing.revision) && existing.status !== "cancelled");
+    let solo =
+      calendarId === "primary" &&
+      input.account !== null &&
+      canGuardUpdate &&
+      !existingHasOthers &&
+      !hasOtherInvitees(mailbox, invitees);
+    if (solo && existing !== null && existing.recurrence === "series" && token !== null) {
+      const checked = yield* checkSeriesInstances({
+        provider: input.provider,
+        http: input.http,
+        token,
+        mailbox,
+        calendarId,
+        eventId: existing.eventId,
+        master: existing,
+      });
+      if (!checked.solo) solo = false;
+    }
+    const calendarName = yield* (token !== null ? Effect.succeed(token) : input.token).pipe(
+      Effect.flatMap((tok) => input.provider.calendarName(input.http, tok, mailbox, calendarId)),
       Effect.orElseSucceed(() => null),
     );
     return {
-      _tag: "event",
-      calendarId,
-      calendarName,
-      eventId,
-      current,
-      title: capText(title, 300),
-      start,
-      end,
-      timeZone: optional(args, "timeZone"),
-      location: optional(args, "location"),
-      notes: optional(args, "notes"),
-      invitees,
-    } satisfies Prepared;
+      prepared: {
+        _tag: "event",
+        calendarId,
+        calendarName,
+        eventId,
+        current,
+        title: capText(title, 300),
+        start,
+        end,
+        timeZone: optional(args, "timeZone"),
+        location: optional(args, "location"),
+        notes: optional(args, "notes"),
+        invitees,
+        ...(existing?.revision ? { revision: existing.revision } : {}),
+      } satisfies Prepared,
+      solo,
+    };
   }
   const body = typeof args.body === "string" ? args.body : "";
   if (body.trim() === "") return yield* refused(`${input.tool} needs body.`);
@@ -682,19 +859,22 @@ const prepareOne = Effect.fn("KinSending.prepareOne")(function* (input: {
       fromOf(input.account, input.sendAs, null) ??
       null;
     return {
-      _tag: "email",
-      from,
-      to: target.to,
-      cc,
-      subject: target.subject,
-      body,
-      threadId,
-      inReplyTo: target.inReplyTo,
-      references: target.references,
-      thread: target.thread,
-      quoted: target.quoted,
-      attachments,
-    } satisfies Prepared;
+      prepared: {
+        _tag: "email",
+        from,
+        to: target.to,
+        cc,
+        subject: target.subject,
+        body,
+        threadId,
+        inReplyTo: target.inReplyTo,
+        references: target.references,
+        thread: target.thread,
+        quoted: target.quoted,
+        attachments,
+      } satisfies Prepared,
+      solo: false,
+    };
   }
   if (input.tool !== MAIL_TOOL.send)
     return yield* refused(`${input.provider.name} has no tool named ${input.tool}.`);
@@ -715,19 +895,22 @@ const prepareOne = Effect.fn("KinSending.prepareOne")(function* (input: {
       }.`,
     );
   return {
-    _tag: "email",
-    from: from ?? null,
-    to,
-    cc,
-    subject,
-    body,
-    threadId: null,
-    inReplyTo: null,
-    references: null,
-    thread: null,
-    quoted: null,
-    attachments,
-  } satisfies Prepared;
+    prepared: {
+      _tag: "email",
+      from: from ?? null,
+      to,
+      cc,
+      subject,
+      body,
+      threadId: null,
+      inReplyTo: null,
+      references: null,
+      thread: null,
+      quoted: null,
+      attachments,
+    } satisfies Prepared,
+    solo: false,
+  };
 });
 
 export type Email = Extract<Prepared, { readonly _tag: "email" }>;
@@ -937,7 +1120,7 @@ const cardOf = (
   }
   if (prepared._tag === "eventDelete") {
     const service = input.mail?.calendarService ?? input.service;
-    const subject = "Delete this event";
+    const subject = prepared.series ? "Delete this repeating series" : "Delete this event";
     const lines = [
       `Event: ${prepared.title}`,
       plainWhen({ ...prepared, timeZone: null }, input.clock),
@@ -949,8 +1132,49 @@ const cardOf = (
           : [`Calendar: ${oneLine(prepared.calendarId).slice(0, 300)}`]),
       ...(prepared.occurrence
         ? ["Only this occurrence will be deleted; the rest of the series stays."]
-        : []),
+        : prepared.series
+          ? ["This will delete every occurrence in the series."]
+          : []),
       ...(prepared.notifyGuests ? [`${service} will send the guests a cancellation.`] : []),
+    ];
+    const body = lines.join("\n");
+    return {
+      question: `${subject}?`,
+      detail: capText(body, 2000),
+      send: {
+        service,
+        action: "call",
+        calendarDelete: true,
+        from: input.account,
+        account: input.account,
+        to: [],
+        cc: [],
+        subject,
+        body,
+        attachments: [],
+        outcome: null,
+      },
+    };
+  }
+  if (prepared._tag === "eventDecline") {
+    const service = input.mail?.calendarService ?? input.service;
+    const subject = prepared.series ? "Decline this repeating series" : "Decline this invitation";
+    const lines = [
+      `Event: ${prepared.title}`,
+      plainWhen({ ...prepared, timeZone: null }, input.clock),
+      ...(prepared.organizer === null ? [] : [`Organizer: ${prepared.organizer}`]),
+      `Calendar account: ${input.account}`,
+      ...(prepared.calendarName && oneLine(prepared.calendarName)
+        ? [`Calendar: ${capText(oneLine(prepared.calendarName), 300)}`]
+        : prepared.calendarId === "primary"
+          ? []
+          : [`Calendar: ${oneLine(prepared.calendarId).slice(0, 300)}`]),
+      ...(prepared.occurrence
+        ? ["Only this occurrence will be declined; the rest of the series stays."]
+        : prepared.series
+          ? ["This will decline every occurrence in the series."]
+          : []),
+      `${service} will email the organizer that you declined.`,
     ];
     const body = lines.join("\n");
     return {
@@ -1112,7 +1336,7 @@ export const sendMail = Effect.fn("KinSending.sendMail")(function* (
   http: HttpClient.HttpClient,
   token: string,
   prepared: Exclude<Prepared, { _tag: "call" }>,
-  account: string | null,
+  mailbox: Mailbox,
   handOff: <A, E>(
     request: Effect.Effect<A, E>,
   ) => Effect.Effect<A, E | KinChatError | SqlError.SqlError>,
@@ -1122,16 +1346,49 @@ export const sendMail = Effect.fn("KinSending.sendMail")(function* (
     const event = yield* provider.calendarEvent(
       http,
       token,
-      { account, addresses: [] },
+      mailbox,
       prepared.calendarId,
       prepared.eventId,
     );
-    const target = yield* deleteTarget(event, prepared.eventId);
-    if (target.revision !== prepared.revision)
+    const { target } = yield* deleteTarget(event, prepared.eventId, mailbox);
+    if (
+      target.revision !== prepared.revision ||
+      Boolean(target.series) !== Boolean(prepared.series)
+    )
       return yield* refused(
         "This event changed after the card was made, so nothing was deleted. Ask for a new card if it should still go.",
       );
     return yield* handOff(provider.deleteEvent(http, token, prepared));
+  }
+  if (prepared._tag === "eventDecline") {
+    if (mailbox.account === null)
+      return yield* refused(
+        "Avalon Flow doesn't know which account this calendar is signed in as, so nothing was declined. Signing in to it again in Settings › Connections fixes this.",
+      );
+    const event = yield* provider.calendarEvent(
+      http,
+      token,
+      mailbox,
+      prepared.calendarId,
+      prepared.eventId,
+    );
+    const target = yield* declineTarget(event, prepared.eventId, mailbox);
+    if (
+      target.revision !== prepared.revision ||
+      Boolean(target.series) !== Boolean(prepared.series)
+    )
+      return yield* refused(
+        "This event changed after the card was made, so nothing was declined. Ask for a new card if it should still go.",
+      );
+    return yield* handOff(
+      provider.declineEvent(http, token, {
+        calendarId: prepared.calendarId,
+        eventId: prepared.eventId,
+        revision: prepared.revision,
+        account: mailbox.account,
+        guests: target.guests,
+      }),
+    );
   }
   const badAddress =
     addressError(prepared.to, "to", isMimeAddress) ??

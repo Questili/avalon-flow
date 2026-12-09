@@ -83,6 +83,7 @@ export const KIN_FILES = {
   ownersOnly: msg("Owners only"),
   fromOutside: msg("From outside"),
   fromOutsideNote: msg("From outside the company. Open it only if you expected it."),
+  savedAfterReading: (source: string) => msg`Saved after reading: ${{ source }}`,
   pickerTitle: msg("Move to"),
   pickerCopyTitle: msg("Copy to"),
   pickerEmpty: msg("No folders in here."),

@@ -31,6 +31,15 @@ import { proposalWaits } from "../connections/ConnectionRows.ts";
 import { PreparedJson, shownMail } from "../connections/Sending.ts";
 import { readableChoiceWidgetIds } from "../chat/privateCards.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
+import {
+  clearLabelledItemReads,
+  isDirectPersonHandEdit,
+  labelledReadByAgent,
+  outsideStamp,
+  renderSource,
+  stampedTextSurvives,
+  turnAllTypedByPerson,
+} from "../lead/OutsideContent.ts";
 import { personSeesRecord } from "./recordSight.ts";
 import { iso } from "../dayText.ts";
 
@@ -49,13 +58,14 @@ type CommentRow = {
   readonly removedByKind: "person" | "agent" | null;
   readonly removedById: string | null;
   readonly codingAgent: string | null;
+  readonly outsideSource: string | null;
 };
 // Read unaliased, and in RETURNING: the key's name is looked up by the table's own name.
 const COLUMNS = `comment_id AS "commentId", record_id AS "recordId", seq,
   author_kind AS "authorKind", author_id AS "authorId", asked_by_person_id AS "askedBy", body,
   files_json AS "filesJson", request_hash AS "requestHash", created_at AS "createdAt",
   removed_at AS "removedAt", removed_by_kind AS "removedByKind", removed_by_id AS "removedById",
-  ${CODING_AGENT_NAME("kin_record_comments")} AS "codingAgent"`;
+  ${CODING_AGENT_NAME("kin_record_comments")} AS "codingAgent", outside_source AS "outsideSource"`;
 
 const decodePrepared = Schema.decodeUnknownOption(PreparedJson);
 const hash = (parts: ReadonlyArray<string>) => sha256Hex(parts.join("\n"));
@@ -125,6 +135,7 @@ export const projectNoteRevision = Effect.fn("KinRecordComments.projectNoteRevis
 export const projectNoteOf = Effect.fn("KinRecordComments.projectNote")(function* (
   orgId: KinOrgId,
   projectId: string,
+  viewer?: { readonly detailed: boolean; readonly reader?: string | undefined },
 ) {
   const sql = yield* SqlClient.SqlClient;
   const row = yield* standingProjectNote(orgId, projectId);
@@ -132,6 +143,10 @@ export const projectNoteOf = Effect.fn("KinRecordComments.projectNote")(function
   const [project] = yield* sql<{ key: string; title: string }>`SELECT key, title FROM kin_records
     WHERE org_id = ${orgId} AND record_id = ${projectId} AND register_id = 'projects'`;
   if (project === undefined) return undefined;
+  const afterReading =
+    row.outsideSource === null
+      ? undefined
+      : renderSource(row.outsideSource, viewer?.detailed ?? false, viewer?.reader);
   const note: KinProjectNote = {
     body: row.body,
     at: iso(row.createdAt),
@@ -142,6 +157,7 @@ export const projectNoteOf = Effect.fn("KinRecordComments.projectNote")(function
       key: KinRecordKey.make(project.key),
       title: project.title,
     },
+    ...(afterReading === undefined ? {} : { afterReading }),
   };
   return note;
 });
@@ -159,14 +175,14 @@ export const writeProjectNote = Effect.fn("KinRecordComments.writeProjectNote")(
   readonly requestId: string;
   readonly body: string;
   readonly now: number;
+  readonly wakeupId?: string;
+  readonly outsideSource?: string | null;
 }) {
   const sql = yield* SqlClient.SqlClient;
   const body = input.body.trim();
   const codingAgentKey = (yield* markedKey({})) ?? null;
-  if (codingAgentKey !== null) {
-    const standing = yield* standingProjectNote(input.orgId, input.projectId);
-    if ((standing?.body ?? "") === body) return;
-  }
+  const standing = yield* standingProjectNote(input.orgId, input.projectId);
+  if (codingAgentKey !== null && (standing?.body ?? "") === body) return;
   const requestHash = requestHashOf(body, []);
   const by = input.by._tag === "person" ? input.by.personId : input.by.agentId;
   const commentId = `${NOTE_ID}${hash([input.orgId, input.projectId, by, input.requestId]).slice(0, 24)}`;
@@ -179,19 +195,50 @@ export const writeProjectNote = Effect.fn("KinRecordComments.writeProjectNote")(
       message: "That retry key already wrote a different note.",
     });
   }
+  const turnOutside =
+    input.by._tag === "agent" && input.wakeupId !== undefined
+      ? yield* outsideStamp({ orgId: input.orgId, wakeupId: input.wakeupId })
+      : undefined;
+  const keptPrior = standing?.outsideSource ?? null;
+  const personReplaced =
+    isDirectPersonHandEdit(input.by._tag, codingAgentKey !== null) &&
+    body !== (standing?.body ?? "");
+  const agentReplaced =
+    input.by._tag === "agent" &&
+    input.wakeupId !== undefined &&
+    turnOutside === undefined &&
+    input.outsideSource === undefined &&
+    keptPrior !== null &&
+    (yield* turnAllTypedByPerson({ orgId: input.orgId, wakeupId: input.wakeupId })) &&
+    !(yield* labelledReadByAgent(
+      { orgId: input.orgId, agentId: input.by.agentId },
+      "project_note",
+      input.projectId,
+    )) &&
+    !stampedTextSurvives(standing?.body ?? "", body);
+  const outsideSource =
+    input.outsideSource !== undefined
+      ? input.outsideSource
+      : turnOutside !== undefined
+        ? turnOutside
+        : personReplaced || agentReplaced
+          ? null
+          : keptPrior;
   yield* sql`UPDATE kin_record_comments
     SET removed_at = ${input.now}, removed_by_kind = ${input.by._tag}, removed_by_id = ${by}
     WHERE org_id = ${input.orgId} AND record_id = ${input.projectId} AND removed_at IS NULL
       AND substr(comment_id, 1, ${NOTE_ID.length}) = ${NOTE_ID}`;
+  if ((keptPrior !== null && outsideSource === null) || body === "")
+    yield* clearLabelledItemReads(input.orgId, "project_note", input.projectId);
   if (body === "" && codingAgentKey === null) return;
   yield* sql`INSERT INTO kin_record_comments (org_id, comment_id, record_id, seq, author_kind,
-      author_id, body, files_json, request_hash, created_at, coding_agent_key, removed_at,
-      removed_by_kind, removed_by_id)
+      author_id, body, files_json, request_hash, created_at, coding_agent_key, outside_source,
+      removed_at, removed_by_kind, removed_by_id)
     VALUES (${input.orgId}, ${commentId}, ${input.projectId},
       (SELECT COALESCE(MAX(seq), 0) + 1 FROM kin_record_comments
         WHERE org_id = ${input.orgId} AND record_id = ${input.projectId}),
       ${input.by._tag}, ${by}, ${body}, '[]', ${requestHash}, ${input.now}, ${codingAgentKey},
-      ${body === "" ? input.now : null}, ${body === "" ? input.by._tag : null},
+      ${outsideSource}, ${body === "" ? input.now : null}, ${body === "" ? input.by._tag : null},
       ${body === "" ? by : null})
     ON CONFLICT DO NOTHING`;
 });
@@ -344,7 +391,10 @@ export const sheetExtras = Effect.fn("KinRecordComments.sheetExtras")(function* 
     projectId === undefined ||
     (viewer.teammate && !(yield* personSeesRecord(orgId, viewer.person.personId, projectId)))
       ? undefined
-      : yield* projectNoteOf(orgId, projectId);
+      : yield* projectNoteOf(orgId, projectId, {
+          detailed: !viewer.teammate,
+          reader: viewer.person.personId,
+        });
   return {
     ...(detail.askedBy === undefined ? {} : { askedBy: detail.askedBy }),
     ...(waiting === undefined ? {} : { waiting }),

@@ -4,7 +4,11 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { codingAgentSource, codingAgentTextShown } from "../lead/OutsideContent.ts";
+import {
+  codingAgentSource,
+  codingAgentTextShown,
+  markLabelledRecordsShown,
+} from "../lead/OutsideContent.ts";
 import { dayIn, dayWords, timeIn } from "./money.ts";
 import { requireOwnerZone } from "./recordRows.ts";
 import { crmSeenBy, KIN_OWNER_LEVEL, seenBy, type KinViewer } from "./teamView.ts";
@@ -273,13 +277,14 @@ export const buildWorkSection = Effect.fn("KinWorkPrompt.build")(function* (inpu
     KIN_OWNER_LEVEL,
   );
   const helping = yield* sql<{
+    recordId: string;
     key: string;
     title: string;
     state: string;
     holder: string | null;
     dueAt: number | null;
     dueAllDay: number;
-  }>`SELECT r.key, r.title, r.state, COALESCE(p.display_name, a.display_name) AS holder,
+  }>`SELECT r.record_id AS "recordId", r.key, r.title, r.state, COALESCE(p.display_name, a.display_name) AS holder,
       r.due_at AS "dueAt", r.due_all_day AS "dueAllDay"
     FROM kin_records r
     LEFT JOIN kin_people p ON r.owner_kind = 'person' AND p.org_id = r.org_id
@@ -290,6 +295,20 @@ export const buildWorkSection = Effect.fn("KinWorkPrompt.build")(function* (inpu
       AND EXISTS (SELECT 1 FROM json_each(r.fields_json, '$.alsoOn') o
         WHERE o.value = ${`agent:${agentId}`})
     ORDER BY r.due_at IS NULL, r.due_at, r.key LIMIT ${CHANGED_CAP}`;
+  const factKeys: string[] = [];
+  for (const fact of about.values()) {
+    for (const named of [fact.client, fact.project, ...(fact.contacts ?? [])]) {
+      const key = named?.match(/\(([^)]+)\)$/)?.[1];
+      if (key !== undefined) factKeys.push(key);
+    }
+  }
+  yield* markLabelledRecordsShown(
+    { orgId, agentId },
+    {
+      recordIds: [...shown.map(({ row }) => row.recordId), ...helping.map((task) => task.recordId)],
+      keys: factKeys,
+    },
+  );
   const dueOf = (dueAt: number | null, allDay: boolean) =>
     dueAt === null ? null : allDay ? dayIn(dueAt, zone) : timeIn(dueAt, zone);
   return {

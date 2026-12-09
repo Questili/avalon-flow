@@ -1169,7 +1169,9 @@ const shownTo = Effect.fn("KinWork.shownTo")(function* (
     ...safe,
     changes: safe.changes ?? [],
   }).pipe(
-    Effect.flatMap((linked) => afterReadingFor(read.orgId, !viewer.teammate, linked)),
+    Effect.flatMap((linked) =>
+      afterReadingFor(read.orgId, !viewer.teammate, linked, viewer.person.personId),
+    ),
     workFailure,
   );
   const can = (yield* cansOf(viewer, detail.orgId, [{ ...detail, registerId: row.registerId }]))(

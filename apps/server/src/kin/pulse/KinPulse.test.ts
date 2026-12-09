@@ -867,8 +867,7 @@ describe("KinPulse", () => {
               AND dedupe_key NOT LIKE 'holders:%' ORDER BY key`,
           (rows) => rows.filter((row) => PREPARED.includes(row.key.split(":")[0]!)),
         );
-        // The owner sleeps 22:00 to 07:00 UTC: the quote waits for the morning; a client
-        // waiting on us is urgent, so its agent starts now.
+        // Quiet hours mute alerts only; both quote and client-waiting wakes queue immediately.
         yield* sql`UPDATE kin_people SET quiet_hours_json = '{"from":"22:00","to":"07:00"}'
           WHERE person_id = ${owner}`;
         const night = B + 6 * DAY + MINUTE;
@@ -877,7 +876,7 @@ describe("KinPulse", () => {
         const [waiting] = (yield* wakes).filter((wake) => wake.key !== quote);
         assert.deepStrictEqual(yield* wakes, [
           { agent: chief, key: waiting!.key, at: null },
-          { agent: finance, key: quote, at: B + 6 * DAY + 7 * HOUR },
+          { agent: finance, key: quote, at: null },
         ]);
         assert.match(waiting!.key, /^client_waiting_on_us:/);
         // Once per fact: later passes add nothing, even when it clears and comes back while
@@ -898,7 +897,7 @@ describe("KinPulse", () => {
         assert.deepInclude(yield* wakes, {
           agent: finance,
           key: `renewal_due:DT-1:due=${B + 40 * DAY}`,
-          at: B + 33 * DAY + 7 * HOUR,
+          at: null,
         });
         // As its turn starts it senses again: answered since the last tick, the quote has nothing.
         const live = (at: number) =>
@@ -1969,14 +1968,10 @@ describe("KinPulse", () => {
       yield* TestClock.setTime(NOON_LA);
       yield* KinPulse.tick(orgId, NOON_LA);
       const [made] = yield* draftEvents;
-      // In her quiet hours now: back to the queue until they end, and the slot it took as it
-      // queued stays its own.
+      // Quiet hours mute alerts only; wakeHeldUntil never delays a wake.
       yield* sql`UPDATE kin_people SET quiet_hours_json = '{"from":"11:00","to":"13:00"}'
         WHERE person_id = ${mate}`;
-      assert.strictEqual(
-        yield* wakeHeldUntil(orgId, made!.agentId, [made!], NOON_LA),
-        NOON_LA + HOUR,
-      );
+      assert.isUndefined(yield* wakeHeldUntil(orgId, made!.agentId, [made!], NOON_LA));
       assert.deepStrictEqual(
         (yield* slots).map((slot) => slot.key),
         ["task:r-W-30"],
@@ -2509,18 +2504,15 @@ describe("KinPulse", () => {
         yield* seed;
         yield* letMate;
         const sql = yield* SqlClient.SqlClient;
-        const chats = yield* KinChatService;
         const at = B + 3 * DAY + 12 * HOUR;
         yield* TestClock.setTime(at);
         yield* sql`UPDATE kin_people SET away_until = '2026-11-06' WHERE person_id = ${mate}`;
         yield* KinPulse.tick(orgId, at);
-        yield* deliverHeld(orgId, chats);
-        assert.lengthOf(yield* mateNotices, 0);
+        // Away does not withhold notices; the late-task notice posts immediately, and again in a new band.
+        assert.deepStrictEqual(yield* mateNotices, ["W-8 Invented W-8 was due yesterday."]);
         const back = B + 5 * DAY + 12 * HOUR;
         yield* TestClock.setTime(back);
-        yield* deliverHeld(orgId, chats);
         yield* KinPulse.tick(orgId, back);
-        yield* deliverHeld(orgId, chats);
         assert.deepStrictEqual(yield* mateNotices, [
           "W-8 Invented W-8 was due yesterday.",
           "W-8 Invented W-8 was due 3 days ago. Still open since 2026-11-03.",
@@ -2543,18 +2535,21 @@ describe("KinPulse", () => {
       const chats = yield* KinChatService;
       const at = B + 3 * DAY + 12 * HOUR;
       yield* TestClock.setTime(at);
-      yield* sql`UPDATE kin_people SET away_until = '2026-11-06' WHERE person_id = ${mate}`;
-      yield* KinPulse.tick(orgId, at);
-      // The held notice keeps which facts it tells, by key.
-      const [held] = yield* sql<{ kind: string }>`SELECT kind FROM kin_held_posts
-        WHERE org_id = ${orgId} AND person_id = ${mate} AND delivered_at IS NULL`;
-      assert.deepStrictEqual(yield* sql`SELECT key FROM kin_push_about WHERE ref = ${held!.kind}`, [
-        { key: `fact:task_late:W-8:due=${B + 2 * DAY}` },
-      ]);
-      // W-8 is done while she is away: its fact clears, and the notice has nothing left to say.
+      // Seed a legacy held notice whose fact settled before delivery.
+      const mateChat = yield* chats.createDirect(
+        { _tag: "person", orgId, personId: mate },
+        { orgId, agentId: chief },
+      );
+      const back = B + 5 * DAY + 12 * HOUR;
+      yield* sql`INSERT INTO kin_held_posts (hold_id, org_id, chat_id, person_id, kind, body,
+          audience, held_at, deliver_at)
+        VALUES ('legacy-fact-hold', ${orgId}, ${mateChat.chatId}, ${mate}, 'kin-holder-W-8',
+          'W-8 Invented W-8 was due yesterday.', 'chat', ${at}, ${back})`;
+      yield* sql`INSERT INTO kin_push_about (org_id, ref, key, at)
+        VALUES (${orgId}, 'kin-holder-W-8', ${`fact:task_late:W-8:due=${B + 2 * DAY}`}, ${at})`;
+      // W-8 is done before delivery: its fact clears, and the legacy held notice is cancelled.
       yield* sql`UPDATE kin_records SET state = 'done' WHERE record_id = 'r-W-8'`;
       yield* KinPulse.tick(orgId, at + HOUR);
-      const back = B + 5 * DAY + 12 * HOUR;
       yield* TestClock.setTime(back);
       yield* deliverHeld(orgId, chats);
       assert.deepStrictEqual(yield* mateNotices, []);
@@ -2594,13 +2589,13 @@ describe("KinPulse", () => {
       const [held] = yield* wakes;
       assert.include(held!.keys, "task_late:W-20:");
       assert.notInclude(held!.keys, "W-30");
-      assert.strictEqual(held!.at, B + 5 * DAY + 7 * HOUR);
-      // "I'm back": the wake for his own late work goes now, not at the old cutoff.
+      // Away no longer holds wakes.
+      assert.isNull(held!.at);
       yield* TestClock.setTime(at + HOUR);
       yield* ownerAway(null);
       assert.deepStrictEqual(
         (yield* wakes).map((wake) => wake.at),
-        [at + HOUR],
+        [null],
       );
     }).pipe(Effect.provide(chatLayer)),
   );
@@ -4573,7 +4568,7 @@ describe("list sections", () => {
           fifth.told.filter((one) => one.key.startsWith("entry_")),
           [],
         );
-        assert.deepStrictEqual(yield* mateNotices, []);
+        assert.isFalse((yield* mateNotices).some((notice) => notice.includes("STK-5")));
         // Back inside: it clears; off again later, it is a new episode, told again.
         yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.onHand', '50')
         WHERE record_id = 'r-STK-1'`;

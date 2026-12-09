@@ -1414,7 +1414,9 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           search(name).pipe(Effect.map((tools) => tools.some((tool) => tool.name === name)));
         const readIndex = leadCatalog(threadId).pipe(Effect.provideService(Kin.KinServer, kin));
         const indexBeforeLookup = yield* readIndex;
-        assert.include(indexBeforeLookup, "doc_create: ");
+        assert.isTrue(indexBeforeLookup.startsWith("delegate_task: "));
+        assert.include(indexBeforeLookup, "doc_edit: ");
+        assert.notInclude(indexBeforeLookup, "doc_create:");
         assert.notInclude(indexBeforeLookup, "record_create:");
         assert.notInclude(indexBeforeLookup, "records_query:");
         assert.notInclude(indexBeforeLookup, "kin_ask:");

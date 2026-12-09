@@ -699,6 +699,8 @@ export interface KinDocVersionView {
   readonly asked: string | null;
   /** The version to compare it with; null for the first. */
   readonly previous: number | null;
+  /** Rendered outside-read source on this version; null otherwise. */
+  readonly afterReading: string | null;
   readonly accessibilityLabel: string;
 }
 
@@ -715,6 +717,7 @@ export function kinDocVersionView(
   const asked = answered === null ? null : `Asked by ${kinWorkName(answered.author, names, "you")}`;
   const restored =
     version.restoredFrom === null ? null : `Brought back version ${version.restoredFrom}`;
+  const afterReading = version.afterReading ?? null;
   return {
     version: version.version,
     label,
@@ -722,7 +725,14 @@ export function kinDocVersionView(
     line: restored !== null && line.summary === null ? { ...line, summary: restored } : line,
     asked,
     previous: kinDocPrevious(version),
-    accessibilityLabel: [label, current ? "Current" : null, line.text, asked]
+    afterReading,
+    accessibilityLabel: [
+      label,
+      current ? "Current" : null,
+      line.text,
+      asked,
+      afterReading === null ? null : `Saved after reading: ${afterReading}`,
+    ]
       .filter(Boolean)
       .join(". "),
   };

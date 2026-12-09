@@ -30,6 +30,7 @@ import {
   kinDocVersionView,
 } from "@t3tools/client-runtime/kin/kinDocs";
 import type { KinNotificationDestination } from "@t3tools/client-runtime/kin/kinNotificationDestination";
+import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
 import { KIN_TASK_RECORD } from "@t3tools/client-runtime/kin/kinTaskRecord";
 import { KIN_DOC_CHANGES } from "@t3tools/client-runtime/kin/kinDocChanges";
 import { kinDocLookedUpTo, kinDocSinceLooked } from "@t3tools/client-runtime/kin/kinSinceLooked";
@@ -38,6 +39,7 @@ import type { KinDocDetail, KinRecordKey, KinWidgetId } from "@t3tools/contracts
 import { AsyncResult } from "effect/reactivity";
 import { ArrowLeftIcon, XIcon } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
+import { useMessages } from "gt-react";
 import { useState } from "react";
 
 import { DiffWorkerPoolProvider } from "../components/DiffWorkerPoolProvider";
@@ -678,6 +680,7 @@ function KinDocHistory(
   const { doc } = props;
   const { names } = props.directory;
   const now = new Date(useNowMinuteMs());
+  const m = useMessages();
   const latest = doc.latest.version;
   const { state, list } = useKinDocHistory(props, doc.key, doc.seq);
   return (
@@ -715,7 +718,7 @@ function KinDocHistory(
                     aria-label={view.accessibilityLabel}
                     className="flex flex-col gap-1.5 border-b border-border/60 py-3"
                   >
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-medium text-foreground">{view.label}</span>
                       {view.current ? (
                         <Badge size="sm" variant="outline">
@@ -727,6 +730,11 @@ function KinDocHistory(
                       {view.line.lead}
                       {view.asked === null ? null : ` · ${view.asked}`}
                     </p>
+                    {view.afterReading === null ? null : (
+                      <p className="text-xs text-muted-foreground">
+                        {m(KIN_FILES.savedAfterReading(view.afterReading))}
+                      </p>
+                    )}
                     {view.line.summary === null ? null : (
                       <p className="text-sm text-foreground">{view.line.summary}</p>
                     )}

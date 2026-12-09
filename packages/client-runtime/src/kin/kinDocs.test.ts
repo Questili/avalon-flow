@@ -43,6 +43,7 @@ import {
   kinDocSameWords,
   kinDocSections,
   kinDocState,
+  kinDocVersionView,
   kinWhatWeSellAgent,
   type KinSearchState,
 } from "./kinDocs.ts";
@@ -833,5 +834,17 @@ describe("createKinSearch", () => {
     await Promise.resolve();
     expect(state.hits).toHaveLength(KIN_SEARCH_LIMIT - 1);
     expect(kinSearchFull(state)).toBeNull();
+  });
+
+  it("carries afterReading on doc rows and versions", () => {
+    const source = "mail from Lena Rao <lena@brightwell.example>: Launch terms";
+    const v = version({ afterReading: source });
+    const rowView = kinDocRow(row("D-1", { latest: v }), names, now);
+    expect(rowView.afterReading).toBe(source);
+    expect(rowView.accessibilityLabel).toContain(`Saved after reading: ${source}`);
+    const versionView = kinDocVersionView(v, 1, names, now);
+    expect(versionView.afterReading).toBe(source);
+    expect(versionView.accessibilityLabel).toContain(`Saved after reading: ${source}`);
+    expect(kinDocVersionView(version(), 1, names, now).afterReading).toBeNull();
   });
 });
