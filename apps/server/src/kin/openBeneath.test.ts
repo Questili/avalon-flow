@@ -6,15 +6,18 @@ import * as NodeWorkerThreads from "node:worker_threads";
 
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import { assert, describe, it } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import { vi } from "vite-plus/test";
 
+import { openMediaFile } from "../assets/MediaFile.ts";
 import { readContainedFile } from "./containedFile.ts";
 import {
   type DescriptorBackend,
   descriptorBackend,
   linuxOpenatBackend,
   openCanonicalFile,
+  unavailableBackend,
   useDescriptorBackend,
 } from "./openBeneath.ts";
 
@@ -84,7 +87,12 @@ const readAll = async (handle: NodeFS.promises.FileHandle) => {
   }
 };
 
+const onMac = HostProcess.Platform.defaultValue() === "darwin";
+const onLinux = NodeFS.existsSync("/proc/self/fd");
+
+/** On Linux, the macOS code path (`openat` through libc) with glibc and `/proc` for names. */
 const libcOpenat = (() => {
+  if (!onLinux) return null;
   try {
     return linuxOpenatBackend();
   } catch {
@@ -92,12 +100,18 @@ const libcOpenat = (() => {
   }
 })();
 
+/** The `openat` backend: the Mac's own, or on Linux the same code through glibc. */
+const openatBackend = async () => (onMac ? descriptorBackend() : libcOpenat);
+
 const backends = [
-  { name: "/proc/self/fd (Linux)", make: () => descriptorBackend() },
-  { name: "openat through libc (the macOS code path)", make: async () => libcOpenat },
+  {
+    name: onMac ? "openat and F_GETPATH (macOS)" : "/proc/self/fd (Linux)",
+    make: () => descriptorBackend(),
+  },
+  ...(onLinux ? [{ name: "openat through libc (the macOS code path)", make: openatBackend }] : []),
 ];
 
-describe.skipIf(!NodeFS.existsSync("/proc/self/fd") || libcOpenat === null || !symlinksSupported)(
+describe.skipIf(!(onMac || (onLinux && libcOpenat !== null)) || !symlinksSupported)(
   "openBeneath",
   () => {
     it.effect.each(backends)(
@@ -127,6 +141,75 @@ describe.skipIf(!NodeFS.existsSync("/proc/self/fd") || libcOpenat === null || !s
           NodeFS.symlinkSync(NodePath.join(outside, "data.txt"), linkedFile);
           assert.isNull(yield* Effect.promise(() => openCanonicalFile(linkedFile)));
           assert.isNull(yield* Effect.promise(() => openCanonicalFile(`${sub}/../sub/data.txt`)));
+          assert.isNull(yield* Effect.promise(() => openCanonicalFile(`${file}/`)));
+          assert.isNull(yield* Effect.promise(() => openCanonicalFile(`${file}\0.txt`)));
+          const subDir = yield* Effect.promise(() =>
+            NodeFS.promises.open(sub, NodeFS.constants.O_RDONLY | NodeFS.constants.O_DIRECTORY),
+          );
+          // A NUL would end libc's C string early and open `data.txt` itself.
+          const truncated = yield* Effect.promise(() =>
+            chosen!.openChild(subDir, "data.txt\0.txt", NodeFS.constants.O_RDONLY).then(
+              (handle) => handle.close().then(() => "opened"),
+              (error: NodeJS.ErrnoException) => error.code,
+            ),
+          );
+          yield* Effect.promise(() => subDir.close());
+          assert.notStrictEqual(truncated, "opened");
+        }).pipe(Effect.scoped),
+    );
+
+    it.effect.skipIf(!onMac)("uses the macOS backend on a Mac", () =>
+      Effect.gen(function* () {
+        const chosen = yield* Effect.promise(descriptorBackend);
+        assert.isNotNull(chosen);
+        // macOS walks folders it can list; Linux's O_PATH is never set there.
+        assert.strictEqual(chosen!.walkFlags & 0o10000000, 0);
+        const root = yield* tempDir;
+        const { file } = plantInsideAndOutside(root);
+        const opened = yield* Effect.promise(() => openCanonicalFile(file));
+        assert.isOk(opened);
+        assert.strictEqual(yield* Effect.promise(() => readAll(opened!.handle)), "safe-inside");
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect("refuses rather than checking by path when the backend can't start on a Mac", () =>
+      Effect.gen(function* () {
+        yield* withBackend(unavailableBackend("no openat here"));
+        const root = yield* tempDir;
+        const { file } = plantInsideAndOutside(root);
+        assert.isNull(yield* Effect.promise(() => openCanonicalFile(file)));
+        assert.isNull(yield* openMediaFile(file));
+        const read = yield* Effect.promise(() =>
+          readContainedFile(file, { allowedRoots: [{ kind: "agent", path: root }] }),
+        );
+        assert.strictEqual(read._tag, "refused");
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect.each(backends)(
+      "opens a hard-linked file however the kernel names it, via $name",
+      (backend) =>
+        Effect.gen(function* () {
+          const chosen = yield* Effect.promise(backend.make);
+          yield* withBackend(chosen!);
+          // The Mac's own disk names a hard-linked file by whichever link was last opened.
+          const root = onMac
+            ? yield* Effect.acquireRelease(
+                Effect.sync(() => NodeFS.mkdtempSync("/private/tmp/kin-beneath-")),
+                (dir) => Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
+              )
+            : yield* tempDir;
+          const { file, outside } = plantInsideAndOutside(root);
+          const other = NodePath.join(outside, "linked.txt");
+          NodeFS.linkSync(file, other);
+          const first = yield* Effect.promise(() => NodeFS.promises.open(other, "r"));
+          const firstName = yield* Effect.promise(() => chosen!.descriptorPath(first));
+          yield* Effect.promise(() => first.close());
+          assert.strictEqual(firstName, NodeFS.realpathSync(other));
+
+          const opened = yield* Effect.promise(() => openCanonicalFile(file));
+          assert.isOk(opened);
+          assert.strictEqual(yield* Effect.promise(() => readAll(opened!.handle)), "safe-inside");
         }).pipe(Effect.scoped),
     );
 
@@ -173,7 +256,7 @@ describe.skipIf(!NodeFS.existsSync("/proc/self/fd") || libcOpenat === null || !s
       "never returns an outside file when the parent is swapped out and back around every by-path check (the macOS gap)",
       () =>
         Effect.gen(function* () {
-          yield* withBackend(libcOpenat!);
+          yield* withBackend((yield* Effect.promise(openatBackend))!);
           yield* withoutProc;
           const root = yield* tempDir;
           const { sub, outside, file } = plantInsideAndOutside(root);
@@ -229,7 +312,7 @@ describe.skipIf(!NodeFS.existsSync("/proc/self/fd") || libcOpenat === null || !s
       "never returns an outside canary during a real concurrent parent swap race through openat (the macOS code path)",
       () =>
         Effect.gen(function* () {
-          yield* withBackend(libcOpenat!);
+          yield* withBackend((yield* Effect.promise(openatBackend))!);
           yield* withoutProc;
           const root = yield* tempDir;
           const { sub, outside, file } = plantInsideAndOutside(root);

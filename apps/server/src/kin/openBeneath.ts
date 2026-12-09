@@ -4,6 +4,8 @@ import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Effect from "effect/Effect";
 import type * as Koffi from "koffi";
 
 type FileHandle = NodeFS.promises.FileHandle;
@@ -58,6 +60,10 @@ const openatBackend = (input: {
   const close = libc.func("int close(int fd)");
   return {
     openChild: async (dir, relative, flags) => {
+      // A C string ends at NUL, so libc would open a shorter name; Node refuses such paths too.
+      if (relative.includes("\0")) {
+        throw Object.assign(new Error(`EINVAL: openat '${relative}'`), { code: "EINVAL" });
+      }
       const raw = openat(dir.fd, relative, flags | input.cloexec) as number;
       if (raw < 0) {
         const code = errnoName(koffi.errno());
@@ -107,9 +113,20 @@ const probe = async (backend: DescriptorBackend): Promise<DescriptorBackend | nu
   }
 };
 
+/**
+ * macOS without its backend: every descriptor-relative open fails with `reason`, so the reads this
+ * protects are refused instead of falling back to path checks a folder swap can race.
+ */
+export const unavailableBackend = (reason: string): DescriptorBackend => ({
+  openChild: () => Promise.reject(Object.assign(new Error(reason), { code: "ENOTSUP" })),
+  descriptorPath: async () => null,
+  walkFlags: O_RDONLY | O_DIRECTORY | O_NOFOLLOW,
+});
+
 // Chosen by what works rather than by platform name: a Linux without /proc, or any other
 // system, falls through to macOS's libc, and then to none.
 const selectBackend = async (): Promise<DescriptorBackend | null> => {
+  let failure: unknown;
   for (const candidate of [
     () => procBackend,
     () =>
@@ -119,12 +136,19 @@ const selectBackend = async (): Promise<DescriptorBackend | null> => {
         walkFlags: O_RDONLY | O_DIRECTORY | O_NOFOLLOW,
       }),
   ]) {
+    failure = "its probe named /usr wrongly";
     const chosen = await Promise.resolve()
       .then(() => probe(candidate()))
-      .catch(() => null);
+      .catch((cause: unknown) => {
+        failure = cause;
+        return null;
+      });
     if (chosen !== null) return chosen;
   }
-  return null;
+  if (HostProcess.Platform.defaultValue() !== "darwin") return null;
+  const reason = `Avalon Flow can't open files inside a folder safely on this Mac, so it refuses those reads: ${String(failure)}`;
+  Effect.runFork(Effect.logWarning(reason));
+  return unavailableBackend(reason);
 };
 
 let selected: Promise<DescriptorBackend | null> | undefined;
@@ -136,6 +160,27 @@ export const descriptorBackend = (): Promise<DescriptorBackend | null> =>
 /** Tests only: run every caller through a given backend (null: as if the platform had none). */
 export const useDescriptorBackend = (backend: DescriptorBackend | null | undefined) => {
   selected = backend === undefined ? undefined : Promise.resolve(backend);
+};
+
+/**
+ * Tests only: the platform's backend, with each open of a child called `name` run through
+ * `around`, so a test can swap folders at the call the backend really makes. Undo with
+ * `useDescriptorBackend(undefined)`. False when the platform has no backend.
+ */
+export const aroundChildOpen = async (
+  name: string,
+  around: (open: () => Promise<FileHandle>) => Promise<FileHandle>,
+): Promise<boolean> => {
+  const platform = await descriptorBackend();
+  if (platform === null) return false;
+  useDescriptorBackend({
+    ...platform,
+    openChild: (dir, relative, flags) =>
+      relative === name
+        ? around(() => platform.openChild(dir, relative, flags))
+        : platform.openChild(dir, relative, flags),
+  });
+  return true;
 };
 
 /** Linux's libc `openat`, so the macOS code path can be exercised on Linux. */
@@ -210,7 +255,14 @@ export const openCanonicalFile = async (
       ) {
         return null;
       }
-      if ((await backend.descriptorPath(handle)) !== filePath) return null;
+      // macOS may name a hard-linked file by another of its links. The leaf was opened as one
+      // name without following a link, so the folder it was opened in names it as well.
+      if (
+        (await backend.descriptorPath(handle)) !== filePath &&
+        (info.nlink === 1n || (await backend.descriptorPath(dir)) !== NodePath.dirname(filePath))
+      ) {
+        return null;
+      }
       kept = true;
       return { handle, info };
     } finally {

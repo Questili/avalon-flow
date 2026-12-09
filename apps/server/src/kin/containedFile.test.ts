@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect";
 import { vi } from "vite-plus/test";
 
 import { readContainedFile } from "./containedFile.ts";
+import { aroundChildOpen, useDescriptorBackend } from "./openBeneath.ts";
 
 const tempDir = Effect.acquireRelease(
   Effect.sync(() => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-contained-"))),
@@ -283,18 +284,27 @@ describe("readContainedFile", () => {
         let restored = false;
         const realOpen = NodeFS.promises.open.bind(NodeFS.promises);
         const realRealpath = NodeFS.promises.realpath.bind(NodeFS.promises);
-        const isFileOpenTarget = (target: NodeFS.PathLike) => {
-          const text = String(target);
-          return text === realFile || /^\/proc\/self\/fd\/\d+\/data\.txt$/.test(text);
+        const swapOut = () => {
+          if (swapped) return;
+          swapped = true;
+          NodeFS.renameSync(sub, `${sub}-orig`);
+          NodeFS.symlinkSync(outside, sub);
         };
+        // With a descriptor backend the file is opened beneath its folder's descriptor; without
+        // one, by its path.
+        yield* Effect.acquireRelease(
+          Effect.promise(() =>
+            aroundChildOpen("data.txt", (open) => {
+              swapOut();
+              return open();
+            }),
+          ),
+          () => Effect.sync(() => useDescriptorBackend(undefined)),
+        );
         using _open = vi
           .spyOn(NodeFS.promises, "open")
           .mockImplementation(async (target: NodeFS.PathLike, flags?: string | number) => {
-            if (!swapped && isFileOpenTarget(target)) {
-              swapped = true;
-              NodeFS.renameSync(sub, `${sub}-orig`);
-              NodeFS.symlinkSync(outside, sub);
-            }
+            if (String(target) === realFile) swapOut();
             return realOpen(target, flags);
           });
         using _realpath = vi
@@ -313,8 +323,8 @@ describe("readContainedFile", () => {
         );
         assert.isTrue(swapped);
         assert.isTrue(restored);
-        // On Linux (/proc/self/fd), the open targets the pinned directory fd so the read stays on
-        // the original inside file; elsewhere swap->read->restore is caught by post-read lstat.
+        // With a descriptor backend the open targets the pinned directory fd so the read stays on
+        // the original inside file; without one, swap->read->restore is caught by post-read lstat.
         if (result._tag === "ok") {
           assert.strictEqual(Buffer.from(result.bytes).toString("utf8"), "safe-inside");
         } else {

@@ -33,6 +33,7 @@ import * as BuiltInDrivers from "../sourceControl/builtInDrivers.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { ASSET_ROUTE_PREFIX, issueAssetUrl, resolveAsset } from "./AssetAccess.ts";
 import { mayFollowOutsideWorkspaceLink, serveBoundAsset } from "../kin/containedFile.ts";
+import { aroundChildOpen, useDescriptorBackend } from "../kin/openBeneath.ts";
 import * as AssetSigner from "./AssetSigner.ts";
 import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
 import * as WorkspacePreviewRevisions from "./WorkspacePreviewRevisions.ts";
@@ -368,25 +369,22 @@ describe("AssetAccess workspace symlink containment", () => {
 
         const openSpy = vi.mocked(NodeFSP.open);
         const actualOpen = openSpy.getMockImplementation()!;
-        const actualDescriptorOpen = NodeFS.promises.open.bind(NodeFS.promises);
         let swapped = false;
+        const swapToLink = async () => {
+          if (swapped) return;
+          swapped = true;
+          await NodeFSP.unlink(realInside);
+          await NodeFSP.symlink(secretFile, realInside);
+        };
         // The leaf is opened through its folder's descriptor once the platform has one.
-        using _descriptorOpen = vi
-          .spyOn(NodeFS.promises, "open")
-          .mockImplementation(async (target, ...rest) => {
-            if (!swapped && /^\/proc\/self\/fd\/\d+\/notes\.txt$/.test(String(target))) {
-              swapped = true;
-              await NodeFSP.unlink(realInside);
-              await NodeFSP.symlink(secretFile, realInside);
-            }
-            return actualDescriptorOpen(target, ...rest);
-          });
+        yield* Effect.promise(() =>
+          aroundChildOpen("notes.txt", async (open) => {
+            await swapToLink();
+            return open();
+          }),
+        );
         openSpy.mockImplementation(async (target, ...rest) => {
-          if (!swapped && String(target) === realInside) {
-            swapped = true;
-            await NodeFSP.unlink(realInside);
-            await NodeFSP.symlink(secretFile, realInside);
-          }
+          if (String(target) === realInside) await swapToLink();
           return actualOpen(target, ...rest);
         });
         try {
@@ -406,6 +404,7 @@ describe("AssetAccess workspace symlink containment", () => {
           ]).toContain(error._tag);
         } finally {
           openSpy.mockImplementation(actualOpen);
+          useDescriptorBackend(undefined);
         }
       }).pipe(Effect.provide(layerTest)),
   );
@@ -1635,12 +1634,10 @@ describe("AssetAccess workspace symlink containment", () => {
           let realpathSeen = false;
           const byMediaFilePath = (target: unknown, expected: string) =>
             String(target) === expected && (new Error().stack ?? "").includes("MediaFile.ts");
-          const leafViaDescriptor = /^\/proc\/self\/fd\/\d+\/notes\.txt$/;
 
           const lstatSpy = vi.mocked(NodeFSP.lstat);
           const realpathSpy = vi.mocked(NodeFS.realpath);
           const actualLstat = lstatSpy.getMockImplementation()!;
-          const actualOpen = NodeFS.promises.open.bind(NodeFS.promises);
           const actualRealpath = realpathSpy.getMockImplementation()!;
           lstatSpy.mockImplementation((async (lstatTarget: NodeFS.PathLike, options?: never) => {
             if (!byMediaFilePath(lstatTarget, target)) return actualLstat(lstatTarget, options);
@@ -1654,19 +1651,17 @@ describe("AssetAccess workspace symlink containment", () => {
               if (restoreAfter) toReal();
             }
           }) as typeof NodeFSP.lstat);
-          const openSpy = vi
-            .spyOn(NodeFS.promises, "open")
-            .mockImplementation(async (openTarget, ...rest) => {
-              if (!leafViaDescriptor.test(String(openTarget)))
-                return actualOpen(openTarget, ...rest);
+          yield* Effect.promise(() =>
+            aroundChildOpen("notes.txt", async (open) => {
               descriptorOpens += 1;
               toLink();
               try {
-                return await actualOpen(openTarget, ...rest);
+                return await open();
               } finally {
                 toReal();
               }
-            });
+            }),
+          );
           realpathSpy.mockImplementation(((realTarget: NodeFS.PathLike, ...rest: Array<never>) => {
             if (byMediaFilePath(realTarget, target)) {
               toReal();
@@ -1702,7 +1697,7 @@ describe("AssetAccess workspace symlink containment", () => {
             }
           } finally {
             lstatSpy.mockImplementation(actualLstat);
-            openSpy.mockRestore();
+            useDescriptorBackend(undefined);
             realpathSpy.mockImplementation(actualRealpath);
             toReal();
           }
