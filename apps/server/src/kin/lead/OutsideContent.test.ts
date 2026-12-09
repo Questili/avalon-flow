@@ -80,6 +80,13 @@ it("masks address spellings a URL parser opens in a title written after an outsi
     "0x5db8d822\\c?d=1",
     "0x7f.1\\x",
     "evil.example\\c?d=1",
+    // Percent-encoded digits in a numeric host, and compatibility forms the parser folds.
+    "%39%33.184.216.34/c",
+    "%30x5db8d822/c",
+    "93%E2%80%8B.184.216.34/c",
+    "9%33.184.216.34/c",
+    "\u24d4\u24e5\u24d8\u24db.example/x",
+    "\u2460\u2461\u2466.0.0.1/x",
   ];
   const unmasked = openable.filter((address) => {
     assert.isTrue(URL.canParse(`https://${address}`), JSON.stringify(address));
@@ -102,6 +109,9 @@ it("masks address spellings a URL parser opens in a title written after an outsi
     "Invented: \uFF12\uFF10\uFF12\uFF14年 budget \uFF11\uFF12\uFF0E\uFF15\uFF10",
     "Invented: back\\slash notes",
     "Invented: zero\u200Bwidth note",
+    "Invented: step \u2461 of \u2462",
+    "Invented: 50%25 done",
+    "Invented: caf%C3%A9 menu",
   ].filter((title) => standingTitle(title, true) !== title);
   assert.deepStrictEqual(changed, []);
   // Written before any outside read: whole.

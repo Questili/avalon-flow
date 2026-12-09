@@ -1708,39 +1708,46 @@ const TITLE_ADDRESS = new RegExp(
   ].join("|"),
   "giu",
 );
-// The URL parser reads these as the dot between host labels (UTS #46), and folds fullwidth
-// forms to ASCII. Each is one UTF-16 unit, so the copy keeps the title's length.
-const LABEL_DOTS = /[。．｡]/gu;
-const FULLWIDTH = /[！-～]/gu;
-// It also decodes `%2E`, a run that becomes letters or dots of the same length.
-const PERCENT_RUN = /(?:%[0-9a-f]{2})+/gi;
-// And drops these from a host; the copy leaves them out and maps back to the title.
+// The URL parser folds each code point by NFKC and reads these as the dot between host labels
+// (UTS #46); it decodes `%XX` in a host, and drops ignorable characters. The copy does the same,
+// each of its units mapped back to the span of the title it came from.
+const LABEL_DOT = /^[。．｡]$/u;
+const PERCENT_RUN = /(?:%[0-9a-f]{2})+/iy;
 const IGNORED_IN_HOST = /^\p{Default_Ignorable_Code_Point}$/u;
 const asHostCopy = (title: string) => {
-  const folded = title
-    .replace(LABEL_DOTS, ".")
-    .replace(FULLWIDTH, (one) => String.fromCharCode(one.charCodeAt(0) - 0xfee0))
-    .replace(PERCENT_RUN, (run) => {
-      let decoded: string;
-      try {
-        decoded = decodeURIComponent(run);
-      } catch {
-        return run;
-      }
-      return /[.。．｡]/u.test(decoded) ? `a.${"a".repeat(run.length - 2)}` : "a".repeat(run.length);
-    });
   let copy = "";
-  const at: Array<number> = [];
-  let index = 0;
-  for (const one of folded) {
-    if (!IGNORED_IN_HOST.test(one)) {
-      copy += one;
-      for (let unit = 0; unit < one.length; unit += 1) at.push(index + unit);
+  const from: Array<number> = [];
+  const to: Array<number> = [];
+  const emit = (text: string, start: number, end: number) => {
+    for (const one of text.normalize("NFKC")) {
+      if (IGNORED_IN_HOST.test(one)) continue;
+      for (const unit of LABEL_DOT.test(one) ? "." : one) {
+        copy += unit;
+        from.push(start);
+        to.push(end);
+      }
     }
-    index += one.length;
+  };
+  let at = 0;
+  while (at < title.length) {
+    PERCENT_RUN.lastIndex = at;
+    const run = PERCENT_RUN.exec(title)?.[0];
+    let decoded: string | undefined;
+    try {
+      decoded = run === undefined ? undefined : decodeURIComponent(run);
+    } catch {
+      decoded = undefined;
+    }
+    if (run !== undefined && decoded !== undefined) {
+      emit(decoded, at, at + run.length);
+      at += run.length;
+      continue;
+    }
+    const one = String.fromCodePoint(title.codePointAt(at)!);
+    emit(one, at, at + one.length);
+    at += one.length;
   }
-  at.push(title.length);
-  return { copy, at };
+  return { copy, from, to };
 };
 /**
  * A text for a standing prompt section: whole, but when written after an outside read, each web
@@ -1748,14 +1755,14 @@ const asHostCopy = (title: string) => {
  */
 export const standingTitle = (title: string, afterOutside: boolean) => {
   if (!afterOutside) return title;
-  const { copy, at } = asHostCopy(title);
+  const { copy, from, to } = asHostCopy(title);
   let shown = "";
-  let from = 0;
+  let done = 0;
   for (const match of copy.matchAll(TITLE_ADDRESS)) {
-    shown += title.slice(from, at[match.index]) + ADDRESS_IN_TITLE;
-    from = at[match.index + match[0].length]!;
+    shown += title.slice(done, Math.max(done, from[match.index]!)) + ADDRESS_IN_TITLE;
+    done = Math.max(done, to[match.index + match[0].length - 1]!);
   }
-  return shown + title.slice(from);
+  return shown + title.slice(done);
 };
 
 /**
