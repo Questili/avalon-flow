@@ -194,6 +194,18 @@ describe("Kin's GitHub App", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  // Ten pages of 100 was the old stop: an installation's 1,050th repo is reached too.
+  it.effect("reads every page of an installation's repos", () =>
+    Effect.gen(function* () {
+      const { app, github } = yield* setup({ appId: "9001" }, false);
+      const many = Array.from({ length: 1_050 }, (_, n) => `invented-co/repo-${n + 1}`);
+      installApp(github, [{ ...INSTALLED[0]!, repos: many }]);
+      yield* app.refresh();
+      assert.isDefined(yield* app.on("invented-co/repo-1050"));
+      assert.isDefined(yield* app.on("invented-co/repo-1"));
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("gives agents' shells the App's identity and a token it renews before it lapses", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

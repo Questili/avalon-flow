@@ -74,7 +74,6 @@ const DESCRIBE_EVERY_MS = MINUTE_MS;
 const VISIBILITY_EVERY_MS = 15 * MINUTE_MS;
 const RENEW_BEFORE_MS = 30 * MINUTE_MS;
 const TICK = "30 seconds";
-const MAX_PAGES = 10;
 const COMMAND_CAP = 400;
 /** The most of one answer a read takes in, unless it asks for less. */
 const READ_LIMIT = 2 * 1024 * 1024;
@@ -207,7 +206,10 @@ export type AppState =
   | { readonly _tag: "broken"; readonly problem: string }
   | { readonly _tag: "ok"; readonly app: Described; readonly coverageUnverified?: true };
 
-/** One read's answer: its bytes up to the read's limit, and whether GitHub sent more (`cut`). */
+/**
+ * One read's answer: its bytes from `skip` up to the read's limit, and whether GitHub sent more
+ * after them (`cut`).
+ */
 export interface KinGitHubAppRead {
   readonly status: number;
   readonly headers: Readonly<Record<string, string>>;
@@ -222,7 +224,7 @@ export interface KinGitHubAppRead {
 export interface KinGitHubAppReader {
   readonly get: (
     path: string,
-    options?: { readonly accept?: string; readonly limit?: number },
+    options?: { readonly accept?: string; readonly limit?: number; readonly skip?: number },
   ) => Effect.Effect<KinGitHubAppRead>;
 }
 
@@ -451,12 +453,16 @@ export const make = Effect.gen(function* () {
     const botLogin = `${about.value.slug}[bot]`;
     const installations: Array<Installation> = [];
     let coverageUnverified = false;
-    for (let page = 1; page <= MAX_PAGES; page++) {
+    // Every page GitHub has: a page short of 100 is the last, and a page that brings nothing new
+    // is GitHub repeating itself.
+    for (let page = 1, added = true; added; page++) {
       const answer = yield* request(appToken, {
         path: `app/installations?per_page=100&page=${page}`,
       });
       const listed = answer.status === 200 ? decodeInstallations(answer.body) : Option.none();
       if (Option.isNone(listed)) return short("where it is installed", answer.status);
+      added = listed.value.some((one) => !installations.some((had) => had.id === one.id));
+      if (!added) continue;
       for (const installation of listed.value) {
         const account = installation.account?.login?.toLowerCase() ?? "";
         if (!/^[a-z0-9-]+$/.test(account)) continue;
@@ -468,7 +474,7 @@ export const make = Effect.gen(function* () {
         const repos = new Set<string>();
         const suspended = installation.suspended_at != null;
         if (token === undefined && !suspended) coverageUnverified = true;
-        for (let reposPage = 1; token !== undefined && reposPage <= MAX_PAGES; reposPage++) {
+        for (let reposPage = 1; token !== undefined; reposPage++) {
           let answer = yield* request(token.token, {
             path: `installation/repositories?per_page=100&page=${reposPage}`,
           });
@@ -488,8 +494,9 @@ export const make = Effect.gen(function* () {
             if (!suspended) coverageUnverified = true;
             break;
           }
+          const before = repos.size;
           for (const repo of found.value.repositories) repos.add(repo.full_name.toLowerCase());
-          if (found.value.repositories.length < 100) break;
+          if (found.value.repositories.length < 100 || repos.size === before) break;
         }
         installations.push({
           id: installation.id,
@@ -735,6 +742,7 @@ export const make = Effect.gen(function* () {
     path: string,
     accept: string | undefined,
     limit: number,
+    skip = 0,
   ) {
     const outgoing = githubRequest("GET", path, accept).pipe(HttpClientRequest.bearerToken(token));
     const none: KinGitHubAppRead = { status: 0, headers: {}, bytes: new Uint8Array(), cut: false };
@@ -743,6 +751,8 @@ export const make = Effect.gen(function* () {
         const chunks: Array<Uint8Array> = [];
         let size = 0;
         let cut = false;
+        // What comes before `skip` streams past and is never kept.
+        let toSkip = skip;
         // GitHub's 204 and 304 carry no body, which the stream reads as a failure.
         if (response.status === 204 || response.status === 304)
           return Effect.succeed<KinGitHubAppRead>({
@@ -752,8 +762,14 @@ export const make = Effect.gen(function* () {
             cut: false,
           });
         return response.stream.pipe(
-          Stream.runForEachWhile((chunk) =>
+          Stream.runForEachWhile((whole) =>
             Effect.sync(() => {
+              if (toSkip >= whole.length) {
+                toSkip -= whole.length;
+                return true;
+              }
+              const chunk = whole.subarray(toSkip);
+              toSkip = 0;
               const room = limit - size;
               if (chunk.length > room) {
                 chunks.push(chunk.subarray(0, room));
@@ -789,7 +805,8 @@ export const make = Effect.gen(function* () {
     const token = yield* tokenFor(repo);
     if (token === undefined) return undefined;
     return {
-      get: (path, options) => readGet(token, path, options?.accept, options?.limit ?? READ_LIMIT),
+      get: (path, options) =>
+        readGet(token, path, options?.accept, options?.limit ?? READ_LIMIT, options?.skip),
     } satisfies KinGitHubAppReader;
   });
 

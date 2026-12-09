@@ -2855,18 +2855,33 @@ it.effect(
         );
       }
       delete github.world.limit;
-      // A file over GitHub's 1 MB comes raw, and gh's output stops at Kin's limit: said, not hidden.
+      // A file over GitHub's 1 MB comes raw, read 1 MB at a time: every part of it can be read.
       yield* ask("zoya", chatOf.zoya, "Read the huge file");
       const hugeRead = (yield* read({ repo: APP, path: "src/huge.txt" })).value;
       const hugeLines = hugeRead.lines as { from: number; to: number; of: number };
-      assert.isBelow(hugeLines.of, 12_000);
+      const firstEnd = hugeLines.of * 100;
+      assert.strictEqual(hugeLines.of, Math.floor((1024 * 1024) / 100));
       assert.strictEqual(
         hugeRead.next,
-        `${READ_NEXT.more(hugeLines.to + 1, hugeLines.of)} ${READ_NEXT.partial(hugeLines.of)}`,
+        `${READ_NEXT.part(0, firstEnd, 1_200_000)} ${READ_NEXT.more(hugeLines.to + 1, hugeLines.of)} ${READ_NEXT.onFrom(firstEnd)}`,
       );
       assert.strictEqual(
         (yield* read({ repo: APP, path: "src/huge.txt", line: hugeLines.of })).value.next,
-        READ_NEXT.partial(hugeLines.of),
+        `${READ_NEXT.part(0, firstEnd, 1_200_000)} ${READ_NEXT.onFrom(firstEnd)}`,
+      );
+      // The rest, past the old 1 MB stop: the file's last line, its 12,000th, is read.
+      const restLines = 12_000 - hugeLines.of;
+      const rest = (yield* read({
+        repo: APP,
+        path: "src/huge.txt",
+        from: firstEnd,
+        line: restLines,
+      })).value;
+      assert.deepStrictEqual(rest.lines, { from: restLines, to: restLines, of: restLines });
+      assert.strictEqual(rest.text, "x".repeat(99));
+      assert.strictEqual(
+        rest.next,
+        `${READ_NEXT.part(firstEnd, 1_200_000, 1_200_000)} ${READ_NEXT.end}`,
       );
       // What was read for one person stays in their chat: the turn only reads and answers there.
       yield* ask("zoya", chatOf.zoya, "How do late alerts work?");
@@ -3074,7 +3089,6 @@ it.effect.each([
     "See tidewater/billing#1.",
     "Avalon Flow posts links only into tidewater/portal on GitHub.",
   ],
-  ["length", "x".repeat(2001), "Avalon Flow posts at most 2,000 characters."],
 ] as const)("triage refuses %s before claiming the receipt", ([_name, body, message]) => {
   const { github, layer } = harness({}, { app: true });
   return Effect.gen(function* () {
@@ -3116,6 +3130,13 @@ it.effect.each([
     "See https://example.org and ask @arjun-gh.",
     "See https://example.org and ask @arjun-gh.",
     true,
+  ],
+  // Was refused past 2,000 characters with the host's limits on (this harness has them on).
+  [
+    "a body past 2,000 characters",
+    "Digest. ".repeat(400).trim(),
+    "Digest. ".repeat(400).trim(),
+    false,
   ],
 ] as const)("triage posts with %s", ([_name, body, posted, inside]) => {
   const { github, layer } = harness({}, { app: true });

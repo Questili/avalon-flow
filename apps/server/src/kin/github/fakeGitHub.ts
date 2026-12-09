@@ -485,6 +485,13 @@ export class FakeGitHub {
     return { login: owner.login, id: owner.id, type: owner.type };
   }
   /** The account by login, as GitHub would describe it; unknown ones get a stable invented id. */
+  /** One page of a list as GitHub pages it: `per_page` (30 unless asked) from `page` 1. */
+  paged<T>(all: ReadonlyArray<T>, params: URLSearchParams): ReadonlyArray<T> {
+    const size = Number(params.get("per_page") ?? 30);
+    const page = Number(params.get("page") ?? 1);
+    return all.slice((page - 1) * size, page * size);
+  }
+
   account(login: string): FakeAccount {
     const listed = this.world.accounts?.find(
       (entry) => entry.login.toLowerCase() === login.toLowerCase(),
@@ -979,7 +986,7 @@ export class FakeGitHub {
       if (method === "GET" && path === "app/hook/deliveries") return ok(app.deliveries ?? []);
       if (method === "GET" && path === "app/installations")
         return ok(
-          app.installations.map((entry) => {
+          this.paged(app.installations, url.searchParams).map((entry) => {
             const account = this.account(entry.account);
             return {
               id: entry.id,
@@ -1032,7 +1039,7 @@ export class FakeGitHub {
         return ok({
           total_count: reached.length,
           repository_selection: installation.selection ?? "selected",
-          repositories: reached.map((full_name) => ({ full_name })),
+          repositories: this.paged(reached, url.searchParams).map((full_name) => ({ full_name })),
         });
       // Code search reaches only the installation's repos; any other call names one of them.
       if (method === "GET" && path === "search/code")

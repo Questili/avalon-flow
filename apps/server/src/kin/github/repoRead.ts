@@ -47,6 +47,11 @@ export const ReadInput = Schema.Struct({
       description: "The line to read a long file on from, as the last answer names it.",
     }),
   ),
+  from: Schema.optional(
+    Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+      description: "The byte to read on from, as the last answer names it.",
+    }),
+  ),
 });
 export const ReadResult = Schema.Struct({
   repo: Schema.String,
@@ -121,8 +126,9 @@ export const READ_NEXT = {
   past: (of: number) => `The file has ${of} lines; ask from a line inside it.`,
   tail: (line: number) =>
     `Line ${line} is longer than one answer holds, so the rest of that line can't be read here.`,
-  partial: (read: number) =>
-    `Avalon Flow reads at most a file's first 1 MB, so only its first ${read} lines are here; the rest of the file can't be read with this tool.`,
+  part: (from: number, to: number, size: number) =>
+    `This is bytes ${from} to ${to} of the file's ${size}, read 1 MB at a time; line numbers here count from byte ${from}.`,
+  onFrom: (to: number) => `Past the last line here, call again with from ${to}.`,
   found: "Read a file a match is in for the whole of it.",
   untrusted: (repo: string) =>
     `GitHub's search answered with code from outside ${repo} too, which Avalon Flow left out, so this search can't be trusted: list folders and read files instead.`,
@@ -211,8 +217,8 @@ const textOf = (bytes: Uint8Array) => {
 const META_LIMIT = 256 * 1024;
 /** A folder's listing, or a file under 1 MB, base64 in JSON. */
 const CONTENTS_LIMIT = 2 * 1024 * 1024;
-/** The most of a larger file, raw, that one read takes in. */
-const RAW_LIMIT = 1024 * 1024;
+/** How much of a larger file, raw, one read takes in; `from` reads on. */
+const RAW_WINDOW = 1024 * 1024;
 const parsed = (answer: KinGitHubAppRead): unknown => {
   if (answer.cut) return null;
   try {
@@ -473,19 +479,23 @@ export const readRepo = Effect.fn("KinGitHubRepoRead.read")(function* (
     return { repo, ref: at, path, next: READ_REFUSAL.link(path, file.value.path) };
   const size = Math.round(file.value.size);
   let text: string | undefined;
-  let partial = false;
+  let window: { readonly from: number; readonly to: number; readonly more: boolean } | undefined;
   if (file.value.encoding === "base64") {
     text = textOf(Buffer.from(file.value.content ?? "", "base64"));
   } else {
-    // GitHub sends a file over 1 MB only raw.
+    // GitHub sends a file over 1 MB only raw: read a window from `from`, so any part can be read.
+    const from = input.from ?? 0;
     const raw = yield* reader.get(contents, {
       accept: "application/vnd.github.raw",
-      limit: RAW_LIMIT,
+      limit: RAW_WINDOW,
+      skip: from,
     });
     if (raw.status !== 200) return yield* failed(asApi(raw));
-    partial = raw.cut;
-    // A cut answer's last line may be cut too: only whole lines are shown.
-    text = textOf(partial ? raw.bytes.subarray(0, raw.bytes.lastIndexOf(10) + 1) : raw.bytes);
+    // A window's last line may run past it: it ends at its last whole line, unless it has none.
+    const end =
+      raw.cut && raw.bytes.lastIndexOf(10) >= 0 ? raw.bytes.lastIndexOf(10) + 1 : raw.bytes.length;
+    window = { from, to: from + end, more: raw.cut };
+    text = textOf(raw.bytes.subarray(0, end));
   }
   if (text === undefined) return { repo, ref: at, path, next: READ_REFUSAL.binary(path, size) };
   const page = filePage(text, input.line);
@@ -496,11 +506,20 @@ export const readRepo = Effect.fn("KinGitHubRepoRead.read")(function* (
       path,
       text: page.text,
       lines: page.lines,
-      next: !partial
-        ? page.next
-        : page.lines.to < page.lines.of
-          ? `${page.next} ${READ_NEXT.partial(page.lines.of)}`
-          : READ_NEXT.partial(page.lines.of),
+      next:
+        window === undefined
+          ? page.next
+          : [
+              READ_NEXT.part(window.from, window.to, size),
+              page.lines.to < page.lines.of ? page.next : "",
+              window.more
+                ? READ_NEXT.onFrom(window.to)
+                : page.lines.to < page.lines.of
+                  ? ""
+                  : READ_NEXT.end,
+            ]
+              .filter((line) => line !== "")
+              .join(" "),
     },
     [page.text],
   );

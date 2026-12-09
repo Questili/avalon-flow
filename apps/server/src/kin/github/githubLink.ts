@@ -19,14 +19,14 @@ const githubItem = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/(issues|pull)\/([1-9
 const ReviewComment = Schema.Struct({
   path: TrimmedNonEmptyString.check(Schema.isMaxLength(500)),
   line: Schema.Int.check(Schema.isGreaterThan(0)),
-  body: TrimmedNonEmptyString.check(Schema.isMaxLength(4_000)),
+  body: TrimmedNonEmptyString,
 });
 export const ReviewInput = Schema.Struct({
   repo: Schema.String.annotate({ description: "owner/name." }),
   number: Schema.Int.check(Schema.isGreaterThan(0)),
-  body: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(30_000))),
+  body: Schema.optional(TrimmedNonEmptyString),
   event: Schema.optional(Schema.Literals(["COMMENT", "REQUEST_CHANGES"])),
-  comments: Schema.optional(Schema.Array(ReviewComment).check(Schema.isMaxLength(50))),
+  comments: Schema.optional(Schema.Array(ReviewComment)),
   sourceEventId: TurnEvent,
 });
 export const ReviewResult = Schema.Struct({
