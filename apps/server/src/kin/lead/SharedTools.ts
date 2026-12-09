@@ -21,7 +21,7 @@ import { reviewToolAllowed } from "./outsideReview.ts";
 import { boundIssue } from "../github/boundIssue.ts";
 import { boundReview } from "../github/boundReview.ts";
 import { PERSONAL_RUN_REFUSAL, personalRunMayUse } from "../scheduled/personalTools.ts";
-import { mailboxPerson } from "../connections/turnMailbox.ts";
+import { mailboxPerson, turnMailboxes } from "../connections/turnMailbox.ts";
 import { secretAddressee, teammateAlone } from "./secretAddressee.ts";
 
 type Turn = {
@@ -126,6 +126,12 @@ const ownReminderCancel: Condition = Effect.fnUntraced(function* (turn) {
 /** Every chat and person behind this turn belongs to one person's own direct chat. */
 const ownDirectTurn: Condition = Effect.fnUntraced(function* (turn) {
   return (yield* mailboxPerson(turn)) !== null;
+});
+
+/** A person's own direct chat, or any internal turn that can reach a live connection. */
+const connectionToolAllowed: Condition = Effect.fnUntraced(function* (turn, args) {
+  if (yield* ownDirectTurn(turn, args)) return true;
+  return (yield* turnMailboxes(turn)).rows.length > 0;
 });
 
 /** One person explicitly asked in chat (by message or card tap) in this turn. */
@@ -294,11 +300,11 @@ export const SHARED_TOOLS = {
   kin_issue: "refused",
   kin_recipe_undo: "refused",
   kin_receipt: "refused",
-  // Connected services are the owner's accounts, and a person's own mailboxes and connections
-  // theirs alone, in a turn that is theirs alone; the service decides which again
-  // (`turnMailboxes`), and a key only on their own connection's card (`keyFromCard`).
-  kin_connection_tools: ownDirectTurn,
-  kin_connection_call: ownDirectTurn,
+  // Company mailboxes stay owner-only and personal connections stay own-direct (`turnMailboxes`);
+  // company remote tools are authorized per tool by who asked (`ConnectionsService`), and a key
+  // only on their own connection's card (`keyFromCard`).
+  kin_connection_tools: connectionToolAllowed,
+  kin_connection_call: connectionToolAllowed,
   kin_connection_offer: "refused",
   kin_connection_note: "refused",
   kin_connection_key: ownDirectTurn,

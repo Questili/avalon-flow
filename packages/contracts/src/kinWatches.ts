@@ -2,7 +2,7 @@ import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 
 import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
-import { IsoDateTime, KinText, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { IsoDateTime, KinText, NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { KinDayShape } from "./kinMoney.ts";
 import { KinAgentId, KinChatError, KinOrgId, KinPersonId } from "./kinChat.ts";
 import { KinCardAsker, KinDeferralCard, KinMemoryItemId } from "./kinLead.ts";
@@ -63,10 +63,16 @@ export type KinWatch = typeof KinWatch.Type;
 export const KinWatchesListInput = Schema.Struct({
   orgId: KinOrgId,
   recordKey: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
+  /** Where this page starts: the `watches` already read. */
+  offset: Schema.optional(NonNegativeInt),
 });
 export type KinWatchesListInput = typeof KinWatchesListInput.Type;
 
-export const KinWatchesListResult = Schema.Struct({ watches: Schema.Array(KinWatch) });
+export const KinWatchesListResult = Schema.Struct({
+  watches: Schema.Array(KinWatch),
+  /** How many come after this page; read them with `offset`. Absent from older hosts. */
+  more: Schema.optional(NonNegativeInt),
+});
 export type KinWatchesListResult = typeof KinWatchesListResult.Type;
 
 /** One look in the log, with the watch it was about. */
@@ -153,6 +159,8 @@ export const KinFollowUp = Schema.Struct({
         name: KinText,
         you: Schema.Boolean,
       }),
+      /** Stopped by cancelling its card, which then reads "Cancelled": the list says so too. */
+      cancelled: Schema.optional(Schema.Boolean),
     }),
   ),
   held: Schema.optional(
@@ -176,6 +184,7 @@ export type KinWatchesStopFollowUpInput = typeof KinWatchesStopFollowUpInput.Typ
 const KIN_WATCH_WS_METHODS = {
   stopFollowUp: "kin.watches.stopFollowUp",
   startFollowUp: "kin.watches.startFollowUp",
+  removeFollowUp: "kin.watches.removeFollowUp",
   followUps: "kin.watches.followUps",
   list: "kin.watches.list",
   log: "kin.watches.log",
@@ -192,6 +201,10 @@ export const KinWatchRpcs = [
     error,
   }),
   Rpc.make(KIN_WATCH_WS_METHODS.startFollowUp, {
+    payload: KinWatchesStopFollowUpInput,
+    error,
+  }),
+  Rpc.make(KIN_WATCH_WS_METHODS.removeFollowUp, {
     payload: KinWatchesStopFollowUpInput,
     error,
   }),
@@ -230,6 +243,7 @@ export const KinWatchRpcs = [
 export const KIN_WATCH_RPC_SCOPES = {
   [KIN_WATCH_WS_METHODS.stopFollowUp]: AuthKinChatScope,
   [KIN_WATCH_WS_METHODS.startFollowUp]: AuthKinChatScope,
+  [KIN_WATCH_WS_METHODS.removeFollowUp]: AuthKinChatScope,
   [KIN_WATCH_WS_METHODS.followUps]: AuthKinChatScope,
   [KIN_WATCH_WS_METHODS.list]: AuthKinChatScope,
   [KIN_WATCH_WS_METHODS.log]: AuthKinChatScope,

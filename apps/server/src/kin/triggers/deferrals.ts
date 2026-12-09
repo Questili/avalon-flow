@@ -11,6 +11,7 @@ import {
   KinMemoryItemId,
   KinMessageId,
   KinOrgId,
+  KinPersonId,
   KinTriggerId,
   type KinWakeupId,
   KinWidgetId,
@@ -100,6 +101,8 @@ export const DeferralSnapshot = Schema.Struct({
   drawn: Schema.optional(Schema.Struct({ fingerprint: Schema.String })),
   /** Starts a changed item dropped before their turn; each new start takes its own key. */
   restarts: Schema.optional(Schema.Number),
+  /** Who started it again after it was stopped: its due work runs with their reach. */
+  restartedBy: Schema.optional(KinPersonId),
 });
 export type DeferralSnapshot = typeof DeferralSnapshot.Type;
 
@@ -225,6 +228,47 @@ export const promiserLead = Effect.fn("Deferrals.promiserLead")(function* (
   );
 });
 
+export const RESTARTER_LEFT = "Whoever started it again has left the company.";
+
+/**
+ * A follow-up started again by someone removed from the company since: it no longer runs for
+ * them. Its run goes back to stopped, where anyone who can see it may start it again.
+ */
+export const stopIfRestarterLeft = Effect.fn("Deferrals.stopIfRestarterLeft")(function* (
+  sql: SqlClient.SqlClient,
+  input: {
+    readonly orgId: KinOrgId;
+    readonly itemId: KinMemoryItemId;
+    readonly dueAt: number;
+    readonly from: string;
+    readonly restartedBy: KinPersonId | undefined;
+    readonly now: number;
+  },
+) {
+  if (input.restartedBy === undefined) return false;
+  const [person] = yield* sql<{ active: number }>`SELECT removed_at IS NULL AS active
+    FROM kin_people WHERE org_id = ${input.orgId} AND person_id = ${input.restartedBy}`;
+  if (person?.active === 1) return false;
+  yield* sql`UPDATE kin_deferral_runs SET state = 'undone', updated_at = ${input.now}
+    WHERE org_id = ${input.orgId} AND item_id = ${input.itemId} AND due_at = ${input.dueAt}
+      AND state = ${input.from}`;
+  return true;
+});
+
+/** A restarted follow-up answers where it was asked, with its restarter's reach, not its setter's. */
+const restartedOrigin = (
+  origin: KinLevels.KinOrigin | undefined,
+  lead: { readonly agentId: KinAgentId; readonly ownerChatId: KinChatId },
+  restartedBy: KinPersonId | undefined,
+): KinLevels.KinOrigin | undefined =>
+  restartedBy === undefined
+    ? origin
+    : {
+        agentId: origin?.agentId ?? lead.agentId,
+        chatId: origin?.chatId ?? lead.ownerChatId,
+        personId: restartedBy,
+      };
+
 /**
  * The lead a deferral's due work goes to (`promiserLead`). Its level is the one in its owner's
  * direct chat, where a `deferral.due` wake-up runs, capped by the chat the deferral was asked from.
@@ -235,10 +279,11 @@ export const deferralLead = Effect.fn("Deferrals.lead")(function* (
   item:
     | (DeferralSource & Partial<Pick<MemoryItemHead, "said_by" | "trust" | "on_due">>)
     | undefined,
+  restartedBy?: KinPersonId,
 ) {
   const lead = yield* promiserLead(sql, orgId, item);
   if (lead === undefined) return undefined;
-  const origin = yield* firingOrigin(sql, orgId, item, lead);
+  const origin = restartedOrigin(yield* firingOrigin(sql, orgId, item, lead), lead, restartedBy);
   const level = yield* KinLevels.effectiveLevel({
     orgId,
     agentId: lead.agentId,
@@ -442,10 +487,31 @@ export const makeDeferralStarter = Effect.gen(function* () {
     const { orgId, itemId, dueAt, at, now } = input;
     const lead = yield* promiserLead(sql, orgId, input.item);
     if (lead === undefined) return false;
-    const origin = yield* firingOrigin(sql, orgId, input.item, lead);
-    // The turn that set it up: what it does when due answers whoever asked there.
+    const [run] = yield* sql<{ restartedBy: KinPersonId | null }>`SELECT CASE
+        WHEN json_valid(snapshot_json) THEN json_extract(snapshot_json, '$.restartedBy') END
+        AS "restartedBy"
+      FROM kin_deferral_runs WHERE org_id = ${orgId} AND item_id = ${itemId} AND due_at = ${dueAt}`;
+    const restartedBy = run?.restartedBy ?? undefined;
+    if (
+      yield* stopIfRestarterLeft(sql, {
+        orgId,
+        itemId,
+        dueAt,
+        from: input.from,
+        restartedBy,
+        now,
+      })
+    )
+      return false;
+    const origin = restartedOrigin(
+      yield* firingOrigin(sql, orgId, input.item, lead),
+      lead,
+      restartedBy,
+    );
+    // The turn that set it up: what it does when due answers whoever asked there, unless
+    // someone else started it again.
     const asked =
-      input.item?.source_event === undefined
+      input.item?.source_event === undefined || restartedBy !== undefined
         ? []
         : yield* sql<{ wakeupId: KinWakeupId }>`SELECT wakeup_id AS "wakeupId" FROM kin_events
             WHERE org_id = ${orgId} AND event_id = ${input.item.source_event}
@@ -580,7 +646,7 @@ export const makeDeferralRedraw = Effect.gen(function* () {
     const { orgId, itemId, run, item, now } = input;
     if (item === undefined || !deferralOpen(item.head))
       return yield* cards.close({ orgId, itemId, now, closed: memoryCloseReason(item?.head) });
-    const lead = yield* deferralLead(sql, orgId, item.head);
+    const lead = yield* deferralLead(sql, orgId, item.head, input.run.snapshot.restartedBy);
     const snapshot: DeferralSnapshot = {
       ...run.snapshot,
       links: item.head.links,

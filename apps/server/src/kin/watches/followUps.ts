@@ -23,7 +23,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Repository from "../chat/KinChatRepository.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { personReads } from "../chat/sharing.ts";
-import { DAY_MS } from "../durations.ts";
 import { MemorySyncHooks, type MemorySyncSnapshot } from "../memory/Memory.ts";
 import { CHAT_SOURCE, readableSources } from "../memory/quoteAccess.ts";
 import { accessSql } from "../people/KinAccess.ts";
@@ -82,7 +81,7 @@ export const rememberSnapshots = Layer.effect(
 );
 
 const activeStates = ["armed", "heads_up", "asked", "grace", "snoozed"];
-const LIST_STOPPED_MS = 30 * DAY_MS;
+const CLOSED_RECORD_STATES = ["done", "closed", "cancelled", "void", "paid", "dropped"];
 const decodeCard = Schema.decodeUnknownOption(Schema.fromJsonString(KinDeferralCard));
 
 const recordReferences = (head: MemoryItemHead) => {
@@ -103,6 +102,7 @@ interface Run {
   readonly itemId: KinMemoryItemId;
   readonly state: string;
   readonly dueAt: number | null;
+  readonly updatedAt: number;
   readonly movedFrom: number | null;
   readonly stoppedBy: string | null;
   readonly stoppedByName: string | null;
@@ -115,12 +115,11 @@ interface Run {
 const runs = Effect.fn("KinFollowUps.runs")(function* (
   orgId: KinOrgId,
   reader: WatchReader,
-  now: number,
   itemId?: KinMemoryItemId,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const since = now - LIST_STOPPED_MS;
   return yield* sql<Run>`SELECT d.item_id AS "itemId", d.state, d.due_at AS "dueAt",
+      d.updated_at AS "updatedAt",
       CASE WHEN json_valid(d.snapshot_json) THEN json_extract(d.snapshot_json, '$.movedFrom') END AS "movedFrom",
       CASE WHEN json_valid(d.snapshot_json) THEN json_extract(d.snapshot_json, '$.stoppedBy') END AS "stoppedBy",
       sp.display_name AS "stoppedByName",
@@ -140,12 +139,24 @@ const runs = Effect.fn("KinFollowUps.runs")(function* (
       ${
         itemId === undefined
           ? sql`AND (d.state IN ${sql.in(activeStates)}
-              OR (d.state = 'undone' AND json_valid(d.snapshot_json)
-                AND json_extract(d.snapshot_json, '$.stoppedBy') IS NOT NULL
-                AND json_extract(d.snapshot_json, '$.stoppedAt') >= ${since}))`
+              OR (d.state = 'undone' AND NOT (json_valid(d.snapshot_json)
+                AND json_extract(d.snapshot_json, '$.removedAt') IS NOT NULL)))`
           : sql`AND d.item_id = ${itemId}`
       }
     ORDER BY d.due_at, d.item_id`;
+});
+
+const subjectClosed = Effect.fn("KinFollowUps.subjectClosed")(function* (
+  orgId: KinOrgId,
+  refs: ReadonlySet<string>,
+) {
+  if (refs.size === 0) return false;
+  const sql = yield* SqlClient.SqlClient;
+  const upper = [...refs].map((ref) => ref.toUpperCase());
+  const rows = yield* sql<{ state: string }>`SELECT r.state FROM kin_records r
+    WHERE r.org_id = ${orgId}
+      AND (r.key IN ${sql.in(upper)} OR json_extract(r.fields_json, '$.number') IN ${sql.in([...refs])})`;
+  return rows.length > 0 && rows.every((row) => CLOSED_RECORD_STATES.includes(row.state));
 });
 
 const titleMayName = Effect.fn("KinFollowUps.titleMayName")(function* (
@@ -232,7 +243,7 @@ export const list = Effect.fn("KinFollowUps.list")(function* (
   const followUps: Array<KinFollowUp> = [];
   const snapshot = items.get(orgId);
   if (snapshot === undefined) return { followUps };
-  const rows = yield* runs(orgId, reader, now);
+  const rows = yield* runs(orgId, reader);
   const heads = new Map(snapshot.items.map(({ head }) => [head.id, head]));
   const shell = rows.some((row) => row.state !== "undone" && row.dueAt !== null && row.dueAt <= now)
     ? yield* KinShell.get(orgId)
@@ -251,15 +262,17 @@ export const list = Effect.fn("KinFollowUps.list")(function* (
       continue;
     const access = yield* followUpAccess(sql, orgId, reader, head, run);
     if (!access.visible) continue;
+    if (run.state === "undone" && (yield* subjectClosed(orgId, access.refs))) continue;
     const stopped =
-      run.state === "undone" && run.stoppedBy !== null && run.stoppedAt !== null
+      run.state === "undone"
         ? {
-            at: iso(run.stoppedAt),
+            at: iso(run.stoppedAt ?? run.updatedAt),
             by: {
-              personId: KinPersonId.make(run.stoppedBy),
+              personId: KinPersonId.make(run.stoppedBy ?? "someone"),
               name: run.stoppedByName ?? "Someone",
-              you: run.stoppedBy === reader.personId,
+              you: run.stoppedBy !== null && run.stoppedBy === reader.personId,
             },
+            ...(access.card?.closed === "cancelled" ? { cancelled: true } : {}),
           }
         : undefined;
     let held: KinFollowUp["held"];
@@ -340,7 +353,7 @@ export const stop = Effect.fn("KinFollowUps.stop")(function* (
     Effect.gen(function* () {
       const { person, effective } = yield* activeReader(sql, orgId, reader);
       const now = yield* Clock.currentTimeMillis;
-      const [run] = yield* runs(orgId, effective, now, itemId);
+      const [run] = yield* runs(orgId, effective, itemId);
       if (run === undefined) return yield* notFound();
       const snapshot = items.get(orgId);
       if (snapshot === undefined) return yield* notFound();
@@ -428,20 +441,99 @@ export const stop = Effect.fn("KinFollowUps.stop")(function* (
   );
 });
 
+/**
+ * Starts a stopped follow-up again: the one path for the list and the card's Start again. Whoever
+ * may see it may restart it, and it then runs with the restarter's reach (`restartedBy`). False
+ * when it is no longer open, its due moved, or its subject closed.
+ */
+export const restartFollowUp = Effect.fn("KinFollowUps.restart")(function* (
+  orgId: KinOrgId,
+  reader: WatchReader,
+  itemId: KinMemoryItemId,
+  head: MemoryItemHead | undefined,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const repo = yield* Repository.KinChatRepository;
+  const cards = yield* makeDeferralCards;
+  const { effective } = yield* activeReader(sql, orgId, reader);
+  const now = yield* Clock.currentTimeMillis;
+  const [run] = yield* runs(orgId, effective, itemId);
+  if (run === undefined) return yield* notFound();
+  if (head === undefined || head.kind !== "deferral" || head.every !== undefined)
+    return yield* notFound();
+  const access = yield* followUpAccess(sql, orgId, effective, head, run);
+  if (!access.visible) return yield* notFound();
+  if (
+    !deferralOpen(head) ||
+    run.state !== "undone" ||
+    !matchesDue(head, run) ||
+    (yield* subjectClosed(orgId, access.refs))
+  )
+    return false;
+  if (!(yield* rearmDeferralRun({ orgId, itemId, now, restartedBy: effective.personId })))
+    return false;
+  const widget = yield* repo.getWidget({
+    orgId,
+    widgetId: KinWidgetId.make(deferralWidgetId(orgId, itemId)),
+  });
+  if (
+    Option.isSome(widget) &&
+    widget.value.closedAt !== null &&
+    (access.card?.closed === "cancelled" || access.card?.closed === "undone")
+  ) {
+    const {
+      closed: _closed,
+      phase: _phase,
+      graceEndsAt: _grace,
+      note: _note,
+      lateSince: _late,
+      ...openCard
+    } = access.card;
+    const reopened = yield* repo.updateWidget({
+      ...widget.value,
+      audience: "chat",
+      state: { ...openCard, actions: ["undo"] },
+      expectedRevision: widget.value.revision,
+      closedAt: null,
+      updatedAt: iso(now),
+    });
+    yield* cards.publish({ type: "widget.updated", orgId, widget: reopened });
+  }
+  yield* touchWatches(orgId);
+  return true;
+});
+
 export const start = Effect.fn("KinFollowUps.start")(function* (
   orgId: KinOrgId,
   reader: WatchReader,
   itemId: KinMemoryItemId,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const repo = yield* Repository.KinChatRepository;
   const items = yield* KinFollowUpItems;
-  const cards = yield* makeDeferralCards;
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const snapshot = items.get(orgId);
+      if (snapshot === undefined || snapshot.duplicateIds.has(itemId)) return yield* notFound();
+      const head = snapshot.items.find(
+        ({ head }) => head.id === itemId && head.orgId === orgId,
+      )?.head;
+      yield* restartFollowUp(orgId, reader, itemId, head);
+    }),
+  );
+});
+
+export const remove = Effect.fn("KinFollowUps.remove")(function* (
+  orgId: KinOrgId,
+  reader: WatchReader,
+  itemId: KinMemoryItemId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const items = yield* KinFollowUpItems;
   return yield* sql.withTransaction(
     Effect.gen(function* () {
       const { effective } = yield* activeReader(sql, orgId, reader);
       const now = yield* Clock.currentTimeMillis;
-      const [run] = yield* runs(orgId, effective, now, itemId);
+      const [run] = yield* runs(orgId, effective, itemId);
       if (run === undefined) return yield* notFound();
       const snapshot = items.get(orgId);
       if (snapshot === undefined) return yield* notFound();
@@ -457,29 +549,13 @@ export const start = Effect.fn("KinFollowUps.start")(function* (
         return yield* notFound();
       const access = yield* followUpAccess(sql, orgId, effective, head, run);
       if (!access.visible) return yield* notFound();
-      if (run.state === "undone" && run.stoppedBy === null) return yield* notFound();
-      if (!deferralOpen(head) || run.state !== "undone" || !matchesDue(head, run)) return;
-      if (!(yield* rearmDeferralRun({ orgId, itemId, now }))) return;
-      const widget = yield* repo.getWidget({
-        orgId,
-        widgetId: KinWidgetId.make(deferralWidgetId(orgId, itemId)),
-      });
-      if (
-        Option.isSome(widget) &&
-        widget.value.closedAt !== null &&
-        access.card?.closed === "cancelled"
-      ) {
-        const { closed: _closed, ...openCard } = access.card;
-        const reopened = yield* repo.updateWidget({
-          ...widget.value,
-          audience: "chat",
-          state: openCard,
-          expectedRevision: widget.value.revision,
-          closedAt: null,
-          updatedAt: iso(now),
-        });
-        yield* cards.publish({ type: "widget.updated", orgId, widget: reopened });
-      }
+      if (run.state !== "undone") return;
+      yield* sql`UPDATE kin_deferral_runs SET
+          snapshot_json = CASE WHEN json_valid(snapshot_json)
+            THEN json_set(snapshot_json, '$.removedAt', ${now})
+            ELSE json_object('removedAt', ${now}) END,
+          updated_at = ${now}
+        WHERE org_id = ${orgId} AND item_id = ${itemId} AND state = 'undone'`;
       yield* touchWatches(orgId);
     }),
   );

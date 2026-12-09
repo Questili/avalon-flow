@@ -583,6 +583,7 @@ export const KIN_DEFERRAL_CARD_ACTIONS = [
   "start_now",
   "monday",
   "cancel",
+  "start_again",
 ] as const;
 export type KinDeferralCardAction = (typeof KIN_DEFERRAL_CARD_ACTIONS)[number];
 

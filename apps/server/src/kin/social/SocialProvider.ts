@@ -92,7 +92,9 @@ export type ServicePostState =
   | "posted"
   | "failed"
   | "cancelled"
-  | "gone";
+  | "gone"
+  /** An answer Kin doesn't recognise: never read as safe to change. */
+  | "unknown";
 export type ServicePost = {
   readonly state: ServicePostState;
   readonly url: string | null;
@@ -148,7 +150,12 @@ export interface SocialProvider {
   /** Puts a file where the service can fetch it; the host itself needs no public address. */
   readonly upload: (
     key: SocialKey,
-    file: { readonly name: string; readonly mimeType: string; readonly bytes: Uint8Array },
+    file: {
+      readonly name: string;
+      readonly mimeType: string;
+      readonly bytes: Uint8Array;
+      readonly onProgress?: Effect.Effect<void>;
+    },
   ) => Call<{ readonly url: string }>;
   readonly schedule: (key: SocialKey, request: ScheduleRequest) => Call<{ readonly id: string }>;
   readonly status: (key: SocialKey, id: string) => Call<ServicePost>;
