@@ -2162,10 +2162,9 @@ export function build(
       Effect.map((read) => (read._tag === "Success" ? read.success : undefined)),
     );
   /**
-   * Whether a person's own edit of a marked file leaves its mark. Bytes this file held before,
-   * from a person or a turn that read nothing outside, come back clean (an Undo); otherwise it stays
-   * while a host the marked bytes named is still in the new ones (`markedHostSurvives`), or either
-   * can't be read.
+   * Whether a person's own edit of a marked file leaves its mark. Only bytes it held before it could
+   * first be marked (an outside turn's make or write, or a copy) come back clean, as by Undo; else it
+   * stays while a marked host is in the new bytes (`markedHostSurvives`) or either can't be read.
    */
   const personEditKeepsMark = Effect.fn("KinFiles.personEditKeepsMark")(function* (
     orgId: KinOrgId,
@@ -2173,13 +2172,17 @@ export function build(
     next: { readonly path: string; readonly bytes: number; readonly sha256: string },
   ) {
     if (!(yield* readFileOutsideStamps(orgId, [row.fileId])).has(row.fileId)) return false;
-    const outsideWrite = sql`ch.actor_kind = 'agent' AND EXISTS (SELECT 1 FROM kin_wakeup_outside_reads r
-      WHERE r.org_id = ch.org_id AND r.wakeup_id = ch.wakeup_id)`;
+    const outsideTurn = (alias: string) =>
+      sql.literal(`EXISTS (SELECT 1 FROM kin_wakeup_outside_reads r
+        WHERE r.org_id = ${alias}.org_id AND r.wakeup_id = ${alias}.wakeup_id)`);
     const [cleanBefore] = yield* sql`SELECT 1 FROM kin_file_changes ch
       WHERE ch.org_id = ${orgId} AND ch.file_id = ${row.fileId} AND ch.after_sha = ${next.sha256}
-        AND ch.coding_agent_key IS NULL AND ch.actor_kind IN ('person', 'agent') AND NOT (${outsideWrite})
-        AND NOT EXISTS (SELECT 1 FROM kin_file_changes ch WHERE ch.org_id = ${orgId}
-          AND ch.after_sha = ${next.sha256} AND ${outsideWrite})
+        AND ch.coding_agent_key IS NULL
+        AND ch.seq < (SELECT MIN(m.seq) FROM kin_file_changes m
+          WHERE m.org_id = ch.org_id AND m.file_id = ch.file_id
+            AND (m.op = 'copy' OR (m.op IN ('make', 'write') AND ${outsideTurn("m")})))
+        AND NOT EXISTS (SELECT 1 FROM kin_file_changes o WHERE o.org_id = ${orgId}
+          AND o.after_sha = ${next.sha256} AND ${outsideTurn("o")})
       LIMIT 1`;
     if (cleanBefore !== undefined) return false;
     const before = yield* copyOf(orgId, row.sha256);
@@ -2196,6 +2199,8 @@ export function build(
     match: (text: string, allowBare?: boolean) => string | undefined,
   ) {
     const viewer = yield* viewerOf(orgId, actor);
+    // The remembered hosts are as the URL parser spells them (punycode, dotted IPv4).
+    const hostKey = webHostKey(URL.parse(`https://${host}`)?.hostname ?? host);
     const agentWritten = agentWrittenShas({ orgId, wakeupId: actor.wakeupId }, false);
     const candidates = yield* sql<{
       fileId: string;
@@ -2250,7 +2255,7 @@ export function build(
       });
     }
     for (const file of [...textFiles, ...pdfFiles]) {
-      if (textHosts.get(file.hostsKey)?.has(webHostKey(host)) === false) continue;
+      if (textHosts.get(file.hostsKey)?.has(hostKey) === false) continue;
       const copy = yield* copyOf(orgId, file.sha256);
       if (copy === undefined) continue;
       const read = yield* Effect.result(readAllText({ ...copy, mimeType: file.mimeType }));
