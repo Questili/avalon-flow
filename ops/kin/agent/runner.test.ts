@@ -20,6 +20,7 @@ import {
   readPinnedSrtVersion,
   resolveInThreadDir,
   validateRunRequest,
+  writeNewPrivateFile,
 } from "./runner.ts";
 
 const AGENT_DIR = NodePath.dirname(NodeURL.fileURLToPath(import.meta.url));
@@ -56,6 +57,7 @@ function runLocal(
   agentRoot: string,
   request: RunRequest,
   extraRunnerEnv: Record<string, string> = {},
+  trailingArgs: ReadonlyArray<string> = [],
 ): Promise<{ readonly code: number | null; readonly stdout: string; readonly stderr: string }> {
   const testTmp = makeIsolatedTmpDir("krt-");
   const reqFile = NodePath.join(
@@ -70,7 +72,7 @@ function runLocal(
   }>((resolve, reject) => {
     const child = NodeChildProcess.spawn(
       process.execPath,
-      [RUNNER_TS, "--local", "--request-file", reqFile],
+      [RUNNER_TS, "--local", "--request-file", reqFile, "--", ...trailingArgs],
       {
         env: cleanEnvForRunner({
           TMPDIR: testTmp,
@@ -271,7 +273,18 @@ describe("ops/kin/agent runner unit guards and protocol", () => {
         (resolve, reject) => {
           const child = NodeChildProcess.spawn(
             process.execPath,
-            [CLIENT_TS, "--request-file", reqPath, "--socket", sockPath, "--oom-file", oomPath],
+            [
+              CLIENT_TS,
+              "--request-file",
+              reqPath,
+              "--socket",
+              sockPath,
+              "--oom-file",
+              oomPath,
+              "--",
+              "--output-format",
+              "stream-json",
+            ],
             { stdio: ["pipe", "pipe", "pipe"] },
           );
           let stdout = "";
@@ -288,6 +301,12 @@ describe("ops/kin/agent runner unit guards and protocol", () => {
       expect(result.stdout).toBe("hello-wire\n");
       expect(receivedStdin).toBe("from-client");
       expect((receivedRequest as Record<string, unknown>).thread).toBe("t-wire");
+      // What a launcher appends after the wrapper's `--` reaches the agent's argv, in order.
+      expect((receivedRequest as Record<string, unknown>).argv).toEqual([
+        "/usr/bin/true",
+        "--output-format",
+        "stream-json",
+      ]);
       // Request file must be unlinked immediately (M6).
       expect(NodeFS.existsSync(reqPath)).toBe(false);
       // OOM marker written when oomKilled: true (M7c).
@@ -349,6 +368,55 @@ describe("ops/kin/agent runner unit guards and protocol", () => {
     const protocolText = NodeFS.readFileSync(NodePath.join(AGENT_DIR, "protocol.ts"), "utf8");
     expect(protocolText).not.toMatch(/^\s*import\b/m);
     expect(protocolText).not.toMatch(/\brequire\s*\(/);
+  });
+
+  it("fails a request too large to send with a plain message, not a crash", () => {
+    const dir = makeIsolatedTmpDir("krt-bigreq-");
+    try {
+      const reqPath = NodePath.join(dir, "req.json");
+      const req: RunRequest = {
+        type: "request",
+        kind: "run",
+        thread: "t-big",
+        run: "r-big",
+        argv: ["/usr/bin/true", "z".repeat(1100 * 1024)],
+        cwd: "/var/lib/kin-agent/work/t-big",
+        env: {},
+        internet: { mode: "full", trusted: [] },
+        provider: "none",
+      };
+      NodeFS.writeFileSync(reqPath, JSON.stringify(req), { mode: 0o600 });
+      const res = NodeChildProcess.spawnSync(
+        process.execPath,
+        [CLIENT_TS, "--request-file", reqPath, "--socket", NodePath.join(dir, "absent.sock")],
+        { encoding: "utf8" },
+      );
+      expect(res.status).toBe(1);
+      expect(res.stderr).toContain("too large to send");
+      expect(res.stderr).not.toContain("    at ");
+    } finally {
+      NodeFS.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("writes a private file only where nothing exists, never through a link", () => {
+    const dir = makeIsolatedTmpDir("krt-private-");
+    try {
+      const target = NodePath.join(dir, "target.txt");
+      const link = NodePath.join(dir, ".kin-env.sh");
+      NodeFS.symlinkSync(target, link);
+      expect(() => writeNewPrivateFile(link, "export TOKEN='t'\n")).toThrow();
+      expect(NodeFS.existsSync(target)).toBe(false);
+      const existing = NodePath.join(dir, "existing");
+      NodeFS.writeFileSync(existing, "kept");
+      expect(() => writeNewPrivateFile(existing, "new")).toThrow();
+      expect(NodeFS.readFileSync(existing, "utf8")).toBe("kept");
+      const fresh = NodePath.join(dir, "fresh");
+      writeNewPrivateFile(fresh, "ok");
+      expect(NodeFS.statSync(fresh).mode & 0o777).toBe(0o600);
+    } finally {
+      NodeFS.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("resolveInThreadDir rejects symlinks and opens pinned directories with O_NOFOLLOW", () => {
@@ -506,6 +574,254 @@ describe.skipIf(!canRunLinuxBwrap)("ops/kin/agent real-process --local sandbox t
     } finally {
       NodeFS.rmSync(root, { recursive: true, force: true });
       NodeFS.rmSync(hostCanaryDir, { recursive: true, force: true });
+    }
+  });
+
+  it("appends what a launcher adds after `--` to the agent's argv in --local mode", async () => {
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-local-args-"));
+    const ownDir = NodePath.join(root, "work", "args-thread");
+    NodeFS.mkdirSync(ownDir, { recursive: true, mode: 0o700 });
+    try {
+      const res = await runLocal(
+        root,
+        {
+          type: "request",
+          kind: "run",
+          thread: "args-thread",
+          run: "run-args-1",
+          argv: ["/bin/sh", "-c", 'for a in "$@"; do echo "ARG=$a"; done', "sh"],
+          cwd: ownDir,
+          env: {},
+          internet: { mode: "none", trusted: [] },
+          provider: "none",
+        },
+        {},
+        ["--input-format", "stream-json", "two words"],
+      );
+      expect(res.code, res.stderr).toBe(0);
+      expect(res.stdout).toBe("ARG=--input-format\nARG=stream-json\nARG=two words\n");
+    } finally {
+      NodeFS.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a run whose home is left over, and writes no sign-in through a link planted there", async () => {
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-local-home-"));
+    const ownDir = NodePath.join(root, "work", "home-thread");
+    const leftHome = NodePath.join(root, "homes", "run-reused");
+    const target = NodePath.join(ownDir, "leaked-env.txt");
+    NodeFS.mkdirSync(ownDir, { recursive: true, mode: 0o700 });
+    NodeFS.mkdirSync(leftHome, { recursive: true, mode: 0o700 });
+    // What an earlier run with the same id could leave in its home.
+    NodeFS.symlinkSync(target, NodePath.join(leftHome, ".kin-env.sh"));
+    try {
+      const res = await runLocal(root, {
+        type: "request",
+        kind: "run",
+        thread: "home-thread",
+        run: "run-reused",
+        argv: ["/bin/sh", "-c", "echo RAN"],
+        cwd: ownDir,
+        env: { CLAUDE_CODE_OAUTH_TOKEN: "INVENTED-TOKEN-7731" },
+        internet: { mode: "none", trusted: [] },
+        provider: "claude",
+      });
+      expect(res.code).not.toBe(0);
+      expect(res.stdout).not.toContain("RAN");
+      expect(res.stderr).toContain("already exists");
+      expect(NodeFS.existsSync(target)).toBe(false);
+      // The leftover is not removed by the refused run either: only its creator removes it.
+      expect(NodeFS.lstatSync(NodePath.join(leftHome, ".kin-env.sh")).isSymbolicLink()).toBe(true);
+    } finally {
+      NodeFS.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("hands every argument to the agent exactly, with no shell parsing and no single-string limit", async () => {
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-local-argv-"));
+    const ownDir = NodePath.join(root, "work", "argv-thread");
+    NodeFS.mkdirSync(ownDir, { recursive: true, mode: 0o700 });
+    const big = "y".repeat(100 * 1024);
+    const awkward = [
+      'it\'s "quoted"',
+      "two  spaces",
+      "$(touch /tmp/kin-argv-pwned) `id` $HOME",
+      "line one\nline two\n",
+      "--",
+      "--socket",
+      "",
+      "tail\n\n",
+    ];
+    const hex = (value: string) => Buffer.from(value, "utf8").toString("hex");
+    try {
+      const res = await runLocal(
+        root,
+        {
+          type: "request",
+          kind: "run",
+          thread: "argv-thread",
+          run: "run-argv-1",
+          argv: [
+            "/bin/sh",
+            "-c",
+            'for a in "$@"; do printf "%s" "$a" | od -An -tx1 -v | tr -d " \\n"; echo; done',
+            "sh",
+            ...awkward.slice(0, 4),
+          ],
+          cwd: ownDir,
+          env: {},
+          internet: { mode: "none", trusted: [] },
+          provider: "none",
+        },
+        {},
+        // Three 100 KiB arguments: over the kernel's 128 KiB limit for one string together.
+        [...awkward.slice(4), big, big, big],
+      );
+      expect(res.code, res.stderr).toBe(0);
+      const lines = res.stdout.split("\n").slice(0, -1);
+      expect(lines).toEqual([...awkward, big, big, big].map(hex));
+      expect(NodeFS.existsSync("/tmp/kin-argv-pwned")).toBe(false);
+    } finally {
+      NodeFS.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("works in a subfolder even when the agent root sits behind a link", async () => {
+    const realRoot = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-local-linkroot-"));
+    const linkRoot = `${realRoot}-link`;
+    NodeFS.symlinkSync(realRoot, linkRoot);
+    NodeFS.mkdirSync(NodePath.join(realRoot, "work", "sub-thread", "site"), { recursive: true });
+    try {
+      const res = await runLocal(linkRoot, {
+        type: "request",
+        kind: "run",
+        thread: "sub-thread",
+        run: "run-sub-1",
+        argv: ["/bin/sh", "-c", "pwd -P"],
+        cwd: NodePath.join(linkRoot, "work", "sub-thread", "site"),
+        env: {},
+        internet: { mode: "none", trusted: [] },
+        provider: "none",
+      });
+      expect(res.code, res.stderr).toBe(0);
+      expect(res.stdout.trim()).toBe(NodePath.join(realRoot, "work", "sub-thread", "site"));
+    } finally {
+      NodeFS.rmSync(linkRoot, { force: true });
+      NodeFS.rmSync(realRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a working subfolder that is a link out of the thread's folder", async () => {
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-local-cwdlink-"));
+    const ownDir = NodePath.join(root, "work", "cwd-thread");
+    NodeFS.mkdirSync(ownDir, { recursive: true, mode: 0o700 });
+    NodeFS.symlinkSync("/etc", NodePath.join(ownDir, "out"));
+    try {
+      const res = await runLocal(root, {
+        type: "request",
+        kind: "run",
+        thread: "cwd-thread",
+        run: "run-cwdlink-1",
+        argv: ["/bin/sh", "-c", "echo RAN; pwd -P"],
+        cwd: NodePath.join(ownDir, "out"),
+        env: {},
+        internet: { mode: "none", trusted: [] },
+        provider: "none",
+      });
+      expect(res.code).not.toBe(0);
+      expect(res.stdout).not.toContain("RAN");
+    } finally {
+      NodeFS.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps the working folder inside the thread's folder while another run swaps a link in", async () => {
+    const root = makeIsolatedTmpDir("krt-cwd-race-");
+    const ownDir = NodePath.join(root, "work", "t5");
+    const otherDir = NodePath.join(root, "work", "t-other");
+    const site = NodePath.join(ownDir, "site");
+    const swap = NodePath.join(ownDir, "site-swap");
+    NodeFS.mkdirSync(site, { recursive: true });
+    NodeFS.mkdirSync(otherDir, { recursive: true });
+    NodeFS.writeFileSync(NodePath.join(otherDir, "secret.txt"), "OTHER_THREAD_SECRET\n");
+    NodeFS.symlinkSync(otherDir, swap);
+    // As a concurrent run of the same thread could: swap the subfolder and a link, endlessly.
+    const flipper = NodeChildProcess.spawn(
+      "python3",
+      [
+        "-I",
+        "-c",
+        [
+          "import ctypes, platform, sys",
+          'libc = ctypes.CDLL("libc.so.6", use_errno=True)',
+          'nr = 316 if platform.machine() == "x86_64" else 276',
+          "a = sys.argv[1].encode()",
+          "b = sys.argv[2].encode()",
+          "while True:",
+          "    libc.syscall(nr, -100, a, -100, b, 2)",
+        ].join("\n"),
+        site,
+        swap,
+      ],
+      { stdio: "ignore" },
+    );
+    const outside: string[] = [];
+    let inside = 0;
+    let refused = 0;
+    try {
+      for (let i = 0; i < 20; i++) {
+        const res = await runLocal(root, {
+          type: "request",
+          kind: "run",
+          thread: "t5",
+          run: `cwd-race-${i}`,
+          argv: ["/bin/sh", "-c", 'echo "PWD=$(pwd -P)"; cat secret.txt 2>/dev/null || true'],
+          cwd: site,
+          env: {},
+          internet: { mode: "none", trusted: [] },
+          provider: "none",
+        });
+        const pwd = /PWD=(.*)/.exec(res.stdout)?.[1];
+        if (res.code !== 0 || pwd === undefined) refused++;
+        else if (pwd.startsWith(`${ownDir}/`) && !res.stdout.includes("OTHER_THREAD_SECRET"))
+          inside++;
+        else outside.push(res.stdout);
+      }
+    } finally {
+      flipper.kill("SIGKILL");
+      NodeFS.rmSync(root, { recursive: true, force: true });
+    }
+    expect(outside).toEqual([]);
+    expect(inside + refused).toBe(20);
+  });
+
+  it("starts the agent command with no descriptor beyond stdio, so no host folder handle reaches it", async () => {
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-local-fds-"));
+    const ownDir = NodePath.join(root, "work", "fd-thread");
+    NodeFS.mkdirSync(ownDir, { recursive: true, mode: 0o700 });
+    NodeFS.mkdirSync(NodePath.join(root, "in", "fd-thread"), { recursive: true, mode: 0o750 });
+    NodeFS.writeFileSync(NodePath.join(root, "in", "fd-thread", "brief.txt"), "brief");
+    try {
+      const res = await runLocal(root, {
+        type: "request",
+        kind: "run",
+        thread: "fd-thread",
+        run: "run-fds-1",
+        argv: [
+          "/bin/sh",
+          "-c",
+          // `$$` is the agent command itself: inside.sh execs it. readlink runs as its own process.
+          `for n in 3 4 5 6 7 8 9; do if [ -e /proc/$$/fd/$n ]; then echo "FD$n=OPEN $(readlink /proc/$$/fd/$n)"; else echo "FD$n=CLOSED"; fi; done`,
+        ],
+        cwd: ownDir,
+        env: {},
+        internet: { mode: "none", trusted: [] },
+        provider: "none",
+      });
+      expect(res.code, res.stderr).toBe(0);
+      for (const n of [3, 4, 5, 6, 7, 8, 9]) expect(res.stdout).toContain(`FD${n}=CLOSED`);
+    } finally {
+      NodeFS.rmSync(root, { recursive: true, force: true });
     }
   });
 
