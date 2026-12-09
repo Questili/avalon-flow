@@ -1403,7 +1403,7 @@ const make = Effect.gen(function* () {
       if (row === undefined || !(yield* mayAnswer(row, person.personId))) continue;
       // A row left in a task's chat after its person lost sight of the task opens nothing.
       if (
-        !(yield* actorCanSeeChat(person, { chatId: row.chatId }).pipe(
+        !(yield* actorCanSeeChat(person, row.chatId).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
         ))
       )

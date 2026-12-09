@@ -3,7 +3,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import { assert, describe } from "@effect/vitest";
-import { KinChatId } from "@t3tools/contracts";
+import { KIN_TEAM_ROOM_TEAM_ID, KinChatId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -411,6 +411,42 @@ describe("KinFiles", () => {
       // A teammate can't ask about a file they can't open: it reads as missing.
       assert.strictEqual(
         (yield* failure(files.reach(orgId, member, chatId, [pay.id]))).reason,
+        "not_found",
+      );
+      // A stale Team room row below owner level cannot probe the room's reach, and the owner's
+      // reach leaves that person out.
+      const teamRoomId = KinChatId.make("team-room-reach");
+      yield* sql`INSERT INTO kin_chats (org_id, chat_id, kind, team_id, last_seq, created_at)
+        VALUES (${orgId}, ${teamRoomId}, 'team_group', ${KIN_TEAM_ROOM_TEAM_ID}, 0, '2026-11-01T00:00:00Z')`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id,
+          role, joined_at)
+        VALUES ('tr1', ${orgId}, ${teamRoomId}, 'person', ${rhea}, 'owner', '2026-11-01T00:00:00Z'),
+          ('tr2', ${orgId}, ${teamRoomId}, 'person', ${meera}, 'member', '2026-11-01T00:00:00Z')`;
+      assert.strictEqual(
+        (yield* failure(files.reach(orgId, member, teamRoomId, [open.id]))).reason,
+        "not_found",
+      );
+      assert.deepStrictEqual(yield* files.reach(orgId, owner, teamRoomId, [open.id, pay.id]), {
+        files: [
+          { id: open.id, cannotOpen: [] },
+          { id: pay.id, cannotOpen: [] },
+        ],
+      });
+      // Archived chats and removed people are also rejected.
+      const archivedChatId = KinChatId.make("archived-reach");
+      yield* sql`INSERT INTO kin_chats (org_id, chat_id, kind, last_seq, created_at, archived_at)
+        VALUES (${orgId}, ${archivedChatId}, 'team_group', 0, '2026-11-01T00:00:00Z', '2026-11-02T00:00:00Z')`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id,
+          role, joined_at)
+        VALUES ('ar1', ${orgId}, ${archivedChatId}, 'person', ${meera}, 'member', '2026-11-01T00:00:00Z')`;
+      assert.strictEqual(
+        (yield* failure(files.reach(orgId, member, archivedChatId, [open.id]))).reason,
+        "not_found",
+      );
+      yield* sql`UPDATE kin_people SET removed_at = '2026-11-02T00:00:00Z'
+        WHERE org_id = ${orgId} AND person_id = ${meera}`;
+      assert.strictEqual(
+        (yield* failure(files.reach(orgId, member, chatId, [open.id]))).reason,
         "not_found",
       );
     }));
