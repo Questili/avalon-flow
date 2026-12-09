@@ -136,7 +136,7 @@ const notADeal = (key: string) =>
 const me = (personId: KinPersonId): KinWorkPrincipal => ({ _tag: "person", personId });
 const ownerOf = (row: RecordRow): KinWorkPrincipal =>
   principal(row.ownerKind, row.ownerId) ?? { _tag: "agent", agentId: KinAgentId.make(row.ownerId) };
-const looksAfter = (row: RecordRow, personId: KinPersonId) =>
+const looksAfter = (row: Pick<RecordRow, "ownerKind" | "ownerId">, personId: KinPersonId) =>
   samePrincipal(principal(row.ownerKind, row.ownerId), me(personId));
 
 /** A person calling from their own app. */
@@ -662,7 +662,11 @@ const dealState = (state: RecordRow["state"]) =>
 
 const NOTHING_CAN: KinDealCan = { edit: false, move: false, give: false, mark: false };
 const ALL_CAN: KinDealCan = { edit: true, move: true, give: true, mark: true };
-const canFor = (viewer: KinViewer, row: RecordRow): KinDealCan => {
+/** What this viewer may do to a deal: the one rule Deals and spaces both answer with. */
+export const canFor = (
+  viewer: KinViewer,
+  row: Pick<RecordRow, "ownerKind" | "ownerId">,
+): KinDealCan => {
   if (viewer._tag === "ownerLevel") return ALL_CAN;
   return viewer.people.every((personId) => looksAfter(row, personId))
     ? { edit: true, move: true, give: true, mark: false }
