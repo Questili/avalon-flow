@@ -4465,9 +4465,11 @@ const make = Effect.gen(function* () {
                 if (event.type === "waiting.updated") {
                   const item = yield* requireRecord(repo.getWaiting(event.item));
                   if (
-                    !(yield* personCanReadChat(viewer.orgId, viewer.personId, item.chatId).pipe(
-                      Effect.provideService(SqlClient.SqlClient, sql),
-                    ))
+                    !(yield* (
+                      item.resolvedAt === null
+                        ? personCanReadChat(viewer.orgId, viewer.personId, item.chatId)
+                        : actorCanSeeChat(viewer, { chatId: item.chatId })
+                    ).pipe(Effect.provideService(SqlClient.SqlClient, sql)))
                   )
                     return yield* notFound;
                   return { _tag: "waiting" as const, item, cursor: null };
