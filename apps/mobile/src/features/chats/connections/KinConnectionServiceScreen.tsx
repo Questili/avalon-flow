@@ -6,6 +6,7 @@ import { KIN_PICTURES_COPY, kinPicturesRows } from "@t3tools/client-runtime/kin/
 import { KIN_SOCIAL_COPY, kinSocialRows } from "@t3tools/client-runtime/kin/kinSocial";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
+import { useMessages } from "gt-react-native";
 import { View } from "react-native";
 
 import { AppBar } from "../../../components/ui/AppBar";
@@ -39,10 +40,11 @@ const TITLE = {
 export function KinConnectionServiceScreen({
   route,
 }: StaticScreenProps<KinConnectionServiceParams>) {
+  const m = useMessages();
   const navigation = useNavigation();
   const target = decodeConnectionsTarget(route.params);
   const service = route.params.service;
-  const title = TITLE[service] ?? LIST.otherConnections;
+  const title = TITLE[service] ?? m(LIST.otherConnections);
   if (target === null || TITLE[service] === undefined)
     return <KinConnectionsMissing title={title} />;
   const params = { environmentId: route.params.environmentId, orgId: route.params.orgId };
@@ -68,14 +70,14 @@ export function KinConnectionServiceScreen({
   );
 }
 
-const NOT_CONNECTED = { label: LIST.notConnected, attention: false } as const;
-
 /** One row each for GitHub, Social accounts and Pictures; their setup lives on their own pages. */
 export function KinOtherConnections(props: {
   readonly params: KinConnectionsParams;
   readonly target: KinConnectionsTarget;
 }) {
+  const m = useMessages();
   const navigation = useNavigation();
+  const notConnected = { label: m(LIST.notConnected), attention: false } as const;
   const input = { environmentId: props.target.environmentId, input: { orgId: props.target.orgId } };
   // Each page reuses the read its row already made.
   const github = Option.getOrNull(AsyncResult.value(useAtomValue(kinClient.github(input))));
@@ -92,7 +94,7 @@ export function KinOtherConnections(props: {
         githubRow === null
           ? null
           : githubRow.action === "connect"
-            ? NOT_CONNECTED
+            ? notConnected
             : {
                 label:
                   githubRow.tone === "ok"
@@ -108,7 +110,7 @@ export function KinOtherConnections(props: {
         socialRows === null
           ? null
           : socialRows.length === 0
-            ? NOT_CONNECTED
+            ? notConnected
             : {
                 label: socialRows.map((row) => row.title).join(", "),
                 attention: socialRows.some((row) => row.tone === "error"),
@@ -122,11 +124,11 @@ export function KinOtherConnections(props: {
           ? null
           : picturesRows.connected
             ? { label: picturesRows.usage, attention: false }
-            : NOT_CONNECTED,
+            : notConnected,
     },
   ] as const;
   return (
-    <ListSection title={LIST.otherConnections}>
+    <ListSection title={m(LIST.otherConnections)}>
       {rows.map((row, index) => (
         <View
           key={row.service}

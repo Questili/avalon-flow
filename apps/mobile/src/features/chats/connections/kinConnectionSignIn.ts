@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts";
 import Constants from "expo-constants";
 import * as WebBrowser from "expo-web-browser";
+import { useMessages } from "gt-react-native";
 
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { kinClient } from "../state/kinClient";
@@ -47,6 +48,7 @@ export function useKinConnectionActions(
   orgId: KinOrgId,
   refresh: () => void,
 ) {
+  const m = useMessages();
   const add = useAtomCommand(kinClient.connectionAdd, { reportFailure: false });
   const remove = useAtomCommand(kinClient.connectionRemove, { reportFailure: false });
   const signInStart = useAtomCommand(kinClient.connectionSignInStart, { reportFailure: false });
@@ -62,5 +64,6 @@ export function useKinConnectionActions(
     signInFinish: (input) => signInFinish({ environmentId, input }),
     setSignInClient: (input) => setSignInClient({ environmentId, input }),
     refresh,
+    resolve: m,
   });
 }

@@ -11,6 +11,7 @@ import {
 import type { KinConnectionId, KinConnectionPreset, KinOwnMailbox } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
+import { useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -39,9 +40,10 @@ import {
  * and their own key connections below it.
  */
 export function KinMyMailboxScreen({ route }: StaticScreenProps<KinConnectionsParams>) {
+  const m = useMessages();
   const target = decodeConnectionsTarget(route.params);
   return target === null ? (
-    <KinConnectionsMissing title={COPY.title} />
+    <KinConnectionsMissing title={m(COPY.title)} />
   ) : (
     <MyMailbox params={route.params} target={target} />
   );
@@ -52,6 +54,7 @@ function MyMailbox(props: {
   readonly target: KinConnectionsTarget;
 }) {
   const navigation = useNavigation();
+  const m = useMessages();
   const { environmentId, orgId } = props.target;
   const atom = kinClient.myMailbox({ environmentId, input: { orgId } });
   const result = useAtomValue(atom);
@@ -107,16 +110,16 @@ function MyMailbox(props: {
     else reload();
   };
 
-  const line = view === null ? null : kinMyMailboxLine(view);
+  const line = view === null ? null : kinMyMailboxLine(view, m);
   const confirmGive = (connected: KinOwnMailbox) => {
     // iOS cuts an alert title after two lines, so a long address goes in the message.
     Dialog.alert(
-      `${COPY.makeCompanys}?`,
-      `${connected.account ?? COPY.title}\n\n${COPY.makeCompanysDetail}`,
+      `${m(COPY.makeCompanys)}?`,
+      `${connected.account ?? m(COPY.title)}\n\n${m(COPY.makeCompanysDetail)}`,
       [
         { text: "Cancel", style: "cancel" },
         {
-          text: COPY.makeCompanysAction,
+          text: m(COPY.makeCompanysAction),
           onPress: () => {
             setBusy(true);
             setProblem(null);
@@ -125,7 +128,7 @@ function MyMailbox(props: {
               input: { orgId, connectionId: connected.connectionId, to: "company" },
             }).then((done) => {
               setBusy(false);
-              if (!AsyncResult.isSuccess(done)) setProblem(kinFailureText(done, COPY.moving));
+              if (!AsyncResult.isSuccess(done)) setProblem(kinFailureText(done, m(COPY.moving)));
             });
           },
         },
@@ -134,7 +137,7 @@ function MyMailbox(props: {
   };
   return (
     <View collapsable={false} className="flex-1 bg-screen">
-      <AppBar title={COPY.title} onBack={() => navigation.goBack()} />
+      <AppBar title={m(COPY.title)} onBack={() => navigation.goBack()} />
       <ScreenContent surface="screen">
         <KinScrollView
           className="flex-1"
@@ -146,8 +149,8 @@ function MyMailbox(props: {
             AsyncResult.isFailure(result) ? (
               <Notice
                 tone="danger"
-                message={COPY.loadFailed}
-                action={{ label: KIN_RETRY, onPress: reload }}
+                message={m(COPY.loadFailed)}
+                action={{ label: m(KIN_RETRY), onPress: reload }}
               />
             ) : (
               <AppActivityIndicator />
@@ -161,13 +164,15 @@ function MyMailbox(props: {
                 >
                   <ListActionRow
                     tone="accent"
-                    label={COPY.connect(service.label)}
+                    label={COPY.connect(service.label, m)}
                     {...(service.ready
                       ? {}
                       : {
-                          description: COPY.notReady(service.label, {
-                            connectionsInSettings: false,
-                          }),
+                          description: COPY.notReady(
+                            service.label,
+                            { connectionsInSettings: false },
+                            m,
+                          ),
                         })}
                     disabled={!service.ready}
                     loading={busy}
@@ -181,15 +186,15 @@ function MyMailbox(props: {
               {all.map((mailbox, index) => (
                 <ListSection
                   key={mailbox.connectionId}
-                  title={`${mailbox.account ?? COPY.title} · ${COPY.yours}`}
+                  title={`${mailbox.account ?? m(COPY.title)} · ${m(COPY.yours)}`}
                   {...(index === all.length - 1
-                    ? { footer: `${line.text} ${kinOwnMailboxReads(viewer, all.length)}` }
+                    ? { footer: `${line.text} ${kinOwnMailboxReads(viewer, all.length, m)}` }
                     : {})}
                 >
                   {mailbox.state === "needs_sign_in" && mailbox.preset !== null ? (
                     <ListActionRow
                       tone="accent"
-                      label={COPY.signInAgain}
+                      label={m(COPY.signInAgain)}
                       loading={busy}
                       onPress={() => void signIn(mailbox.preset!, mailbox.connectionId)}
                     />
@@ -197,20 +202,20 @@ function MyMailbox(props: {
                   {canMove ? (
                     <ListActionRow
                       tone="accent"
-                      label={COPY.makeCompanys}
+                      label={m(COPY.makeCompanys)}
                       loading={busy}
                       onPress={() => confirmGive(mailbox)}
                     />
                   ) : null}
                   <ListActionRow
-                    label={COPY.disconnect}
+                    label={m(COPY.disconnect)}
                     tone="danger"
                     loading={busy}
                     onPress={() => void disconnect(mailbox.connectionId)}
                   />
                 </ListSection>
               ))}
-              <ListSection title={COPY.connectAnother}>
+              <ListSection title={m(COPY.connectAnother)}>
                 {view.services.map((service, index) => (
                   <View
                     key={service.service}
@@ -218,13 +223,15 @@ function MyMailbox(props: {
                   >
                     <ListActionRow
                       tone="accent"
-                      label={COPY.connect(service.label)}
+                      label={COPY.connect(service.label, m)}
                       {...(service.ready
                         ? {}
                         : {
-                            description: COPY.notReady(service.label, {
-                              connectionsInSettings: false,
-                            }),
+                            description: COPY.notReady(
+                              service.label,
+                              { connectionsInSettings: false },
+                              m,
+                            ),
                           })}
                       disabled={!service.ready}
                       loading={busy}

@@ -5,6 +5,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import type { EnvironmentId, KinOrgId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
+import { useMessages } from "gt-react";
 import { useState } from "react";
 
 import { Button } from "../components/ui/button";
@@ -20,6 +21,7 @@ export function KinVisualHosts(props: {
   readonly orgId: KinOrgId;
 }) {
   const { environmentId, orgId } = props;
+  const m = useMessages();
   const hostsAtom = kinClient.visualHosts({ environmentId, input: { orgId } });
   const hosts = Option.getOrNull(AsyncResult.value(useAtomValue(hostsAtom)))?.hosts ?? null;
   const reload = useAtomRefresh(hostsAtom);
@@ -42,17 +44,22 @@ export function KinVisualHosts(props: {
       return;
     }
     setProblem(
-      kinFailureText(squashAtomCommandFailure(result), on ? COPY.addFailed : COPY.removeFailed),
+      kinFailureText(
+        squashAtomCommandFailure(result),
+        on ? m(COPY.addFailed) : m(COPY.removeFailed),
+        undefined,
+        m,
+      ),
     );
   };
 
   return (
     <>
-      <KinSettingsSection title={COPY.section}>
+      <KinSettingsSection title={m(COPY.section)}>
         <KinSettingsRow
-          title={COPY.title}
+          title={m(COPY.title)}
           wrap
-          detail={hosts === null ? undefined : COPY.summary(hosts)}
+          detail={hosts === null ? undefined : COPY.summary(hosts, m)}
           onOpen={() => {
             setProblem(null);
             setOpen(true);
@@ -61,14 +68,14 @@ export function KinVisualHosts(props: {
       </KinSettingsSection>
       {!open ? null : (
         <KinSettingsDialog
-          title={COPY.title}
-          description={COPY.detail}
+          title={m(COPY.title)}
+          description={m(COPY.detail)}
           busy={busy}
           problem={problem}
           onClose={() => setOpen(false)}
         >
           {hosts === null || hosts.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{COPY.none}</p>
+            <p className="text-sm text-muted-foreground">{m(COPY.none)}</p>
           ) : (
             <ul className="flex flex-col divide-y rounded-lg border">
               {hosts.map((host) => (
@@ -78,10 +85,10 @@ export function KinVisualHosts(props: {
                     size="xs"
                     variant="ghost"
                     disabled={busy}
-                    aria-label={`${COPY.remove} ${host}`}
+                    aria-label={`${m(COPY.remove)} ${host}`}
                     onClick={() => void change(host, false)}
                   >
-                    {COPY.remove}
+                    {m(COPY.remove)}
                   </Button>
                 </li>
               ))}
@@ -95,7 +102,7 @@ export function KinVisualHosts(props: {
             }}
           >
             <Input
-              aria-label={COPY.inputLabel}
+              aria-label={m(COPY.inputLabel)}
               placeholder={COPY.placeholder}
               value={draft}
               autoCapitalize="none"
@@ -104,7 +111,7 @@ export function KinVisualHosts(props: {
               onChange={(event) => setDraft(event.target.value)}
             />
             <Button type="submit" variant="outline" disabled={busy || draft.trim() === ""}>
-              {COPY.add}
+              {m(COPY.add)}
             </Button>
           </form>
         </KinSettingsDialog>

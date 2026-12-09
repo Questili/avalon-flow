@@ -3,6 +3,7 @@ import {
   KIN_OWNER_CLIENT_SETUP,
   type KinOwnerClientService,
 } from "@t3tools/client-runtime/kin/kinConnections";
+import { useMessages } from "gt-react";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useId, useState } from "react";
 
@@ -21,6 +22,7 @@ export function openSignInWindow(): Window | null {
 
 /** The address to copy, with a Copy button. */
 function CopyAddress(props: { readonly address: string }) {
+  const m = useMessages();
   const [copied, setCopied] = useState(false);
   return (
     <div className="flex items-center gap-2">
@@ -36,7 +38,7 @@ function CopyAddress(props: { readonly address: string }) {
         }
       >
         {copied ? <CheckIcon /> : <CopyIcon />}
-        {copied ? COPY.copied : COPY.copy}
+        {copied ? m(COPY.copied) : m(COPY.copy)}
       </Button>
     </div>
   );
@@ -49,6 +51,7 @@ export function OwnerClientSetup(props: {
   readonly disabled: boolean;
   readonly onSave: (clientId: string, clientSecret: string) => Promise<string | null>;
 }) {
+  const m = useMessages();
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
   const [busy, setBusy] = useState(false);
@@ -58,36 +61,36 @@ export function OwnerClientSetup(props: {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-1">
-        <h3 className="text-sm font-medium">{setup.title}</h3>
-        <p className="text-xs text-muted-foreground">{setup.detail}</p>
+        <h3 className="text-sm font-medium">{m(setup.title)}</h3>
+        <p className="text-xs text-muted-foreground">{m(setup.detail)}</p>
       </div>
       <ol className="flex list-decimal flex-col gap-2 pl-5 text-sm">
         {setup.steps.map((step) => (
           <li key={step.text}>
             {step.address ? (
               <div className="flex flex-col gap-1.5">
-                <span>{step.text}</span>
+                <span>{m(step.text)}</span>
                 <CopyAddress address={props.signInAddress} />
               </div>
             ) : (
-              step.text
+              m(step.text)
             )}
           </li>
         ))}
       </ol>
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor={ids.id}>{setup.clientIdLabel}</Label>
+        <Label htmlFor={ids.id}>{m(setup.clientIdLabel)}</Label>
         <Input
           id={ids.id}
           value={clientId}
-          placeholder={setup.clientIdPlaceholder}
+          placeholder={m(setup.clientIdPlaceholder)}
           autoComplete="off"
           spellCheck={false}
           onChange={(event) => setClientId(event.target.value)}
         />
       </div>
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor={ids.secret}>{setup.secretLabel}</Label>
+        <Label htmlFor={ids.secret}>{m(setup.secretLabel)}</Label>
         <Input
           id={ids.secret}
           type="password"
@@ -96,7 +99,7 @@ export function OwnerClientSetup(props: {
           spellCheck={false}
           onChange={(event) => setClientSecret(event.target.value)}
         />
-        <p className="text-xs text-muted-foreground">{COPY.keyHint}</p>
+        <p className="text-xs text-muted-foreground">{m(COPY.keyHint)}</p>
       </div>
       {problem === null ? null : (
         <Alert variant="error">
@@ -117,7 +120,7 @@ export function OwnerClientSetup(props: {
           });
         }}
       >
-        {COPY.saveClient}
+        {m(COPY.saveClient)}
       </Button>
     </div>
   );
@@ -134,6 +137,7 @@ export function SignInWaiting(props: {
   readonly opened: boolean;
   readonly onFinish: (response: string) => Promise<string | null>;
 }) {
+  const m = useMessages();
   const [pasted, setPasted] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -165,24 +169,24 @@ export function SignInWaiting(props: {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-1">
-        <h3 className="text-sm font-medium">{COPY.waiting}</h3>
-        <p className="text-xs text-muted-foreground">{COPY.waitingDetail(props.host)}</p>
+        <h3 className="text-sm font-medium">{m(COPY.waiting)}</h3>
+        <p className="text-xs text-muted-foreground">{COPY.waitingDetail(props.host, m)}</p>
       </div>
       {props.opened ? null : (
         <Button
           className="self-start"
           render={<a href={props.authorizationUrl} target="_blank" rel="noopener noreferrer" />}
         >
-          {COPY.signInTo(props.host)}
+          {COPY.signInTo(props.host, m)}
         </Button>
       )}
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor={id}>{COPY.pasteLabel}</Label>
+        <Label htmlFor={id}>{m(COPY.pasteLabel)}</Label>
         <div className="flex gap-2">
           <Input
             id={id}
             value={pasted}
-            placeholder={COPY.pastePlaceholder}
+            placeholder={m(COPY.pastePlaceholder)}
             autoComplete="off"
             spellCheck={false}
             onChange={(event) => setPasted(event.target.value)}
@@ -194,10 +198,10 @@ export function SignInWaiting(props: {
             aria-busy={busy}
             onClick={() => finish(pasted)}
           >
-            {COPY.finish}
+            {m(COPY.finish)}
           </Button>
         </div>
-        <p className="text-xs text-muted-foreground">{COPY.pasteHint}</p>
+        <p className="text-xs text-muted-foreground">{m(COPY.pasteHint)}</p>
       </div>
       {problem === null ? null : (
         <Alert variant="error">

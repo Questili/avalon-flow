@@ -123,7 +123,7 @@ export function KinConnectionPage(props: {
 
   const connection = detail?.connection ?? props.connection;
   const mail = kinIsMailConnection(connection);
-  const status = kinConnectionStatus(connection);
+  const status = kinConnectionStatus(connection, m);
   const tools = detail?.tools ?? [];
   const rows = mail ? kinMailToolOrder(kinToolRows(tools)) : kinToolRows(tools);
   // On a mail account the three choices above say what "suggested" would.
@@ -196,8 +196,8 @@ export function KinConnectionPage(props: {
     const description = mail ? copy.line : row.description;
     const holdCopy = kinToolHoldCopy(row);
     const reasonLine = holdCopy === null ? null : m(holdCopy);
-    const secondLine = row.change !== null ? COPY.changedDetail : reasonLine;
-    const openWebLine = row.openWeb ? COPY.openWeb : null;
+    const secondLine = row.change !== null ? m(COPY.changedDetail) : reasonLine;
+    const openWebLine = row.openWeb ? m(COPY.openWeb) : null;
     const hasDetail =
       (description !== null && description !== "") || secondLine !== null || openWebLine !== null;
     return (
@@ -222,7 +222,7 @@ export function KinConnectionPage(props: {
         }
         status={
           row.state === "changed" ? (
-            <KinSettingsStatus tone="attention">{COPY.changedShort}</KinSettingsStatus>
+            <KinSettingsStatus tone="attention">{m(COPY.changedShort)}</KinSettingsStatus>
           ) : null
         }
         {...(row.change === null
@@ -240,7 +240,7 @@ export function KinConnectionPage(props: {
                 />
               ),
             }
-          : { onOpen: () => setLooking(row), openLabel: `${COPY.lookAt}: ${copy.title}` })}
+          : { onOpen: () => setLooking(row), openLabel: `${m(COPY.lookAt)}: ${copy.title}` })}
       />
     );
   });
@@ -249,7 +249,7 @@ export function KinConnectionPage(props: {
     <KinSettingsPage
       purpose={
         connection.paused
-          ? COPY.pausedDetail
+          ? m(COPY.pausedDetail)
           : mail || connection.url === null
             ? undefined
             : connection.urlHost
@@ -257,12 +257,12 @@ export function KinConnectionPage(props: {
     >
       {stopped ? (
         <Alert variant="error">
-          <AlertTitle>{ACCOUNT.stoppedTitle}</AlertTitle>
-          <AlertDescription>{ACCOUNT.stoppedDetail}</AlertDescription>
+          <AlertTitle>{m(ACCOUNT.stoppedTitle)}</AlertTitle>
+          <AlertDescription>{m(ACCOUNT.stoppedDetail)}</AlertDescription>
           {waiting === null ? (
             <AlertAction>
               <Button size="sm" disabled={save.busy !== null} onClick={() => setAskingSignIn(true)}>
-                {COPY.signInAgain}
+                {m(COPY.signInAgain)}
               </Button>
             </AlertAction>
           ) : null}
@@ -274,7 +274,7 @@ export function KinConnectionPage(props: {
           {notFine && !stopped ? (
             <KinSettingsRow
               wrap
-              title={signInNeeded ? MAIL.signInLapsed : status.detail}
+              title={signInNeeded ? m(MAIL.signInLapsed) : status.detail}
               control={
                 signInNeeded && waiting === null ? (
                   <Button
@@ -282,7 +282,7 @@ export function KinConnectionPage(props: {
                     disabled={save.busy !== null}
                     onClick={() => setAskingSignIn(true)}
                   >
-                    {COPY.signInAgain}
+                    {m(COPY.signInAgain)}
                   </Button>
                 ) : changed.length > 1 ? (
                   <Button
@@ -295,7 +295,7 @@ export function KinConnectionPage(props: {
                       )
                     }
                   >
-                    {COPY.acceptAll}
+                    {m(COPY.acceptAll)}
                   </Button>
                 ) : null
               }
@@ -324,8 +324,8 @@ export function KinConnectionPage(props: {
       {mail ? (
         <div className={stopped ? "opacity-60" : undefined}>
           <KinSettingsSection
-            title={MAIL.agentsMay}
-            description={stopped ? ACCOUNT.pausedUntil : m(MAIL.accountDetail)}
+            title={m(MAIL.agentsMay)}
+            description={stopped ? m(ACCOUNT.pausedUntil) : m(MAIL.accountDetail)}
             problem={problemAt("permissions")}
           >
             {detail === null ? (
@@ -338,11 +338,11 @@ export function KinConnectionPage(props: {
                   <KinSettingsRow
                     key={one.permission}
                     wrap
-                    title={one.title}
-                    detail={value === "mixed" ? MAIL.differsByTool : undefined}
+                    title={m(one.title)}
+                    detail={value === "mixed" ? m(MAIL.differsByTool) : undefined}
                     control={
                       <KinSettingsChoice
-                        label={one.title}
+                        label={m(one.title)}
                         value={value === "mixed" ? null : value}
                         options={one.options.map((opt) => ({ ...opt, label: m(opt.label) }))}
                         disabled={save.busy !== null || stopped}
@@ -366,24 +366,24 @@ export function KinConnectionPage(props: {
         />
       ) : null}
 
-      <KinSettingsSection title={MAIL.accountSection(mail)} problem={problemAt("account")}>
+      <KinSettingsSection title={MAIL.accountSection(mail, m)} problem={problemAt("account")}>
         <KinSettingsRow
-          title={mail ? ACCOUNT.nameTitle : MAIL.nameTitle}
-          detail={mail ? (kinAccountName(connection) ?? ACCOUNT.addName) : connection.label}
-          openLabel={COPY.renameTitle(mail)}
+          title={mail ? m(ACCOUNT.nameTitle) : m(MAIL.nameTitle)}
+          detail={mail ? (kinAccountName(connection) ?? m(ACCOUNT.addName)) : connection.label}
+          openLabel={COPY.renameTitle(mail, m)}
           onOpen={() => setEditing("rename")}
         />
         {connection.kind === "builtin" ? (
           <KinSettingsRow
-            title={MAIL.noteTitle}
-            detail={connection.note ?? MAIL.noteNone}
-            openLabel={COPY.noteTitle}
+            title={m(MAIL.noteTitle)}
+            detail={connection.note ?? m(MAIL.noteNone)}
+            openLabel={m(COPY.noteTitle)}
             onOpen={() => setEditing("note")}
           />
         ) : null}
         {(connection.sendAs ?? []).length === 0 ? null : (
           <KinSettingsRow
-            title={MAIL.sendsFromTitle}
+            title={m(MAIL.sendsFromTitle)}
             detail={(connection.sendAs ?? [])
               .map((one) => (one.name === null ? one.address : `${one.name} <${one.address}>`))
               .join(", ")}
@@ -391,18 +391,18 @@ export function KinConnectionPage(props: {
         )}
         {connection.auth === "key" ? (
           <KinSettingsRow
-            title={COPY.keyLabel}
+            title={m(COPY.keyLabel)}
             wrap
-            detail={MAIL.keyDetail}
-            openLabel={COPY.replaceKeyTitle}
+            detail={m(MAIL.keyDetail)}
+            openLabel={m(COPY.replaceKeyTitle)}
             onOpen={() => setEditing("key")}
           />
         ) : null}
         {connection.auth === "oauth" && !signInNeeded ? (
           <KinSettingsRow
-            title={MAIL.signInTitle}
+            title={m(MAIL.signInTitle)}
             wrap
-            detail={MAIL.signInDetail}
+            detail={m(MAIL.signInDetail)}
             control={
               <Button
                 size="sm"
@@ -410,18 +410,18 @@ export function KinConnectionPage(props: {
                 disabled={save.busy !== null || waiting !== null}
                 onClick={() => setAskingSignIn(true)}
               >
-                {COPY.signInAgain}
+                {m(COPY.signInAgain)}
               </Button>
             }
           />
         ) : null}
         <KinSettingsRow
-          title={COPY.reachRow}
+          title={m(COPY.reachRow)}
           wrap
-          detail={COPY.reachShort}
+          detail={m(COPY.reachShort)}
           control={
             <Switch
-              aria-label={COPY.reachRow}
+              aria-label={m(COPY.reachRow)}
               checked={connection.reach === "closed"}
               disabled={save.busy !== null}
               onCheckedChange={(checked) =>
@@ -438,21 +438,21 @@ export function KinConnectionPage(props: {
       </KinSettingsSection>
 
       <KinSettingsSection
-        {...(mail ? {} : { title: COPY.toolsTitle })}
+        {...(mail ? {} : { title: m(COPY.toolsTitle) })}
         problem={problemAt("tools")}
       >
         {mail ? (
           <KinSettingsRow
-            title={MAIL.eachTool}
+            title={m(MAIL.eachTool)}
             wrap
             detail={
               detail === null
                 ? undefined
-                : MAIL.eachToolDetail(rows.filter((row) => row.on).length, rows.length)
+                : MAIL.eachToolDetail(rows.filter((row) => row.on).length, rows.length, m)
             }
             status={
               changed.length === 0 ? null : (
-                <KinSettingsStatus tone="attention">{COPY.changedShort}</KinSettingsStatus>
+                <KinSettingsStatus tone="attention">{m(COPY.changedShort)}</KinSettingsStatus>
               )
             }
             control={
@@ -462,7 +462,7 @@ export function KinConnectionPage(props: {
                 aria-expanded={toolsOpen}
                 onClick={() => setToolsOpen(!toolsOpen)}
               >
-                {toolsOpen ? MAIL.hide : MAIL.show}
+                {toolsOpen ? m(MAIL.hide) : m(MAIL.show)}
               </Button>
             }
           />
@@ -470,14 +470,14 @@ export function KinConnectionPage(props: {
         {mail && !toolsOpen ? null : detail === null ? (
           <KinSettingsLoading rows={4} />
         ) : rows.length === 0 ? (
-          <KinSettingsEmpty>{COPY.noTools}</KinSettingsEmpty>
+          <KinSettingsEmpty>{m(COPY.noTools)}</KinSettingsEmpty>
         ) : (
           <>
             {suggested.length > 0 ? (
               <KinSettingsRow
-                title={COPY.suggested}
+                title={m(COPY.suggested)}
                 wrap
-                detail={COPY.suggestedDetail}
+                detail={m(COPY.suggestedDetail)}
                 control={
                   <Button
                     size="xs"
@@ -489,16 +489,16 @@ export function KinConnectionPage(props: {
                       )
                     }
                   >
-                    {MAIL.turnOn(suggested.length)}
+                    {MAIL.turnOn(suggested.length, m)}
                   </Button>
                 }
               />
             ) : null}
             {toolRows}
             <KinSettingsRow
-              title={COPY.refresh}
+              title={m(COPY.refresh)}
               wrap
-              detail={MAIL.refreshDetail}
+              detail={m(MAIL.refreshDetail)}
               control={
                 <Button
                   size="xs"
@@ -510,7 +510,7 @@ export function KinConnectionPage(props: {
                     )
                   }
                 >
-                  {save.busy === "refresh" ? COPY.refreshing : MAIL.check}
+                  {save.busy === "refresh" ? m(COPY.refreshing) : m(MAIL.check)}
                 </Button>
               }
             />
@@ -518,7 +518,7 @@ export function KinConnectionPage(props: {
         )}
       </KinSettingsSection>
 
-      <KinSettingsSection title={COPY.callsTitle}>
+      <KinSettingsSection title={m(COPY.callsTitle)}>
         <CallsPage
           environmentId={environmentId}
           input={ref}
@@ -530,11 +530,11 @@ export function KinConnectionPage(props: {
         />
       </KinSettingsSection>
 
-      <KinSettingsSection title={MAIL.pauseOrRemove} problem={problemAt("end")}>
+      <KinSettingsSection title={m(MAIL.pauseOrRemove)} problem={problemAt("end")}>
         <KinSettingsRow
-          title={connection.paused ? MAIL.resumeTitle : MAIL.pauseTitle}
+          title={connection.paused ? m(MAIL.resumeTitle) : m(MAIL.pauseTitle)}
           wrap
-          detail={connection.paused ? MAIL.pausedDetail : MAIL.pauseDetail}
+          detail={connection.paused ? m(MAIL.pausedDetail) : m(MAIL.pauseDetail)}
           control={
             <Button
               size="sm"
@@ -546,18 +546,18 @@ export function KinConnectionPage(props: {
                 )
               }
             >
-              {connection.paused ? COPY.resume : COPY.pause}
+              {connection.paused ? m(COPY.resume) : m(COPY.pause)}
             </Button>
           }
         />
         {mail && canMove && !takes ? (
-          <KinSettingsRow title={MINE.makeMine} wrap detail={MINE.takeAsCoOwner} />
+          <KinSettingsRow title={m(MINE.makeMine)} wrap detail={m(MINE.takeAsCoOwner)} />
         ) : null}
         {mail && canMove && takes ? (
           <KinSettingsRow
-            title={MINE.makeMine}
+            title={m(MINE.makeMine)}
             wrap
-            detail={MINE.makeMineRow}
+            detail={m(MINE.makeMineRow)}
             control={
               <Button
                 size="sm"
@@ -565,15 +565,15 @@ export function KinConnectionPage(props: {
                 disabled={save.busy !== null}
                 onClick={() => setTaking(true)}
               >
-                {MINE.makeMineAction}
+                {m(MINE.makeMineAction)}
               </Button>
             }
           />
         ) : null}
         <KinSettingsRow
-          title={mail ? MAIL.removeAccount : MAIL.removeService}
+          title={mail ? m(MAIL.removeAccount) : m(MAIL.removeService)}
           wrap
-          detail={MAIL.removeRowDetail}
+          detail={m(MAIL.removeRowDetail)}
           control={
             <Button
               size="sm"
@@ -581,7 +581,7 @@ export function KinConnectionPage(props: {
               disabled={save.busy !== null}
               onClick={() => setConfirming(true)}
             >
-              {COPY.removeConfirm}
+              {m(COPY.removeConfirm)}
             </Button>
           }
         />
@@ -639,9 +639,9 @@ export function KinConnectionPage(props: {
         ask={
           confirming
             ? {
-                title: COPY.removeTitle(address),
-                detail: mail ? MAIL.removeAccountDetail : COPY.removeDetail,
-                action: COPY.removeConfirm,
+                title: COPY.removeTitle(address, m),
+                detail: mail ? m(MAIL.removeAccountDetail) : m(COPY.removeDetail),
+                action: m(COPY.removeConfirm),
                 destructive: true,
               }
             : null
@@ -660,9 +660,9 @@ export function KinConnectionPage(props: {
         ask={
           taking
             ? {
-                title: MINE.makeMineTitle(address),
-                detail: MINE.makeMineDetail,
-                action: MINE.makeMineAction,
+                title: MINE.makeMineTitle(address, m),
+                detail: m(MINE.makeMineDetail),
+                action: m(MINE.makeMineAction),
               }
             : null
         }
@@ -674,7 +674,7 @@ export function KinConnectionPage(props: {
             input: { orgId, connectionId: connection.connectionId, to: "mine" },
           }).then((done) => {
             if (AsyncResult.isSuccess(done)) props.onRemoved();
-            else setAside(kinFailureText(done, MINE.moving));
+            else setAside(kinFailureText(done, m(MINE.moving)));
           });
         }}
         onClose={() => setTaking(false)}
@@ -683,9 +683,9 @@ export function KinConnectionPage(props: {
         ask={
           askingSignIn && waiting === null
             ? {
-                title: ACCOUNT.againTitle(address),
-                detail: ACCOUNT.againDetail(mail ? (rules?.rules.length ?? null) : null),
-                action: ACCOUNT.againAction(kinConnectionProvider(connection)),
+                title: ACCOUNT.againTitle(address, m),
+                detail: ACCOUNT.againDetail(mail ? (rules?.rules.length ?? null) : null, m),
+                action: ACCOUNT.againAction(kinConnectionProvider(connection), m),
               }
             : null
         }
@@ -705,6 +705,7 @@ function EditDialog(props: {
   readonly onSave: (value: string) => Promise<boolean>;
   readonly onClose: () => void;
 }) {
+  const m = useMessages();
   const rename = props.editing === "rename";
   const note = props.editing === "note";
   const [opened] = useState(rename || note ? props.value : "");
@@ -715,18 +716,24 @@ function EditDialog(props: {
   const notReady =
     !note && value.trim() === ""
       ? rename
-        ? MAIL.nameNeeded
-        : MAIL.keyNeeded
+        ? m(MAIL.nameNeeded)
+        : m(MAIL.keyNeeded)
       : value.trim().length > max
-        ? MAIL.tooLong
+        ? m(MAIL.tooLong)
         : rename && value.trim() === opened.trim()
           ? ""
           : null;
   return (
     <KinSettingsFormDialog
-      title={rename ? COPY.renameTitle(props.mail) : note ? COPY.noteTitle : COPY.replaceKeyTitle}
-      description={rename ? undefined : note ? COPY.noteHint : COPY.replaceKeyDetail}
-      submitLabel={rename || note ? KIN_SETTINGS_COPY.save : COPY.replaceKey}
+      title={
+        rename
+          ? COPY.renameTitle(props.mail, m)
+          : note
+            ? m(COPY.noteTitle)
+            : m(COPY.replaceKeyTitle)
+      }
+      description={rename ? undefined : note ? m(COPY.noteHint) : m(COPY.replaceKeyDetail)}
+      submitLabel={rename || note ? KIN_SETTINGS_COPY.save : m(COPY.replaceKey)}
       busy={busy}
       notReady={notReady}
       problem={tried ? props.problem : null}
@@ -742,13 +749,21 @@ function EditDialog(props: {
         label={
           rename
             ? props.mail
-              ? ACCOUNT.nameTitle
-              : COPY.nameLabel
+              ? m(ACCOUNT.nameTitle)
+              : m(COPY.nameLabel)
             : note
-              ? COPY.noteLabel
-              : COPY.keyLabel
+              ? m(COPY.noteLabel)
+              : m(COPY.keyLabel)
         }
-        help={rename ? (props.mail ? COPY.renameHint : undefined) : note ? undefined : MAIL.keyHint}
+        help={
+          rename
+            ? props.mail
+              ? m(COPY.renameHint)
+              : undefined
+            : note
+              ? undefined
+              : m(MAIL.keyHint)
+        }
       >
         {(ids) => (
           <Input
@@ -757,7 +772,11 @@ function EditDialog(props: {
             value={value}
             maxLength={max}
             placeholder={
-              rename ? COPY.namePlaceholder : note ? COPY.notePlaceholder : COPY.keyPlaceholder
+              rename
+                ? m(COPY.namePlaceholder)
+                : note
+                  ? m(COPY.notePlaceholder)
+                  : m(COPY.keyPlaceholder)
             }
             autoComplete="off"
             spellCheck={false}
@@ -779,12 +798,13 @@ function ToolChangeDialog(props: {
   readonly onAccept: () => Promise<void>;
   readonly onClose: () => void;
 }) {
+  const m = useMessages();
   const change = props.row.change;
   return (
     <KinSettingsFormDialog
       title={props.title}
-      description={COPY.changedDetail}
-      submitLabel={COPY.accept}
+      description={m(COPY.changedDetail)}
+      submitLabel={m(COPY.accept)}
       busy={props.busy}
       problem={props.problem}
       onSubmit={() => void props.onAccept()}
@@ -793,19 +813,19 @@ function ToolChangeDialog(props: {
       {change === null ? null : (
         <div className="flex flex-col gap-3 text-sm">
           <div className="flex flex-col gap-1">
-            <span className="text-xs font-medium text-muted-foreground">{MAIL.before}</span>
+            <span className="text-xs font-medium text-muted-foreground">{m(MAIL.before)}</span>
             <p className="whitespace-pre-line text-muted-foreground">
-              {change.before ?? MAIL.noDescription}
+              {change.before ?? m(MAIL.noDescription)}
             </p>
           </div>
           <div className="flex flex-col gap-1">
-            <span className="text-xs font-medium text-muted-foreground">{MAIL.now}</span>
+            <span className="text-xs font-medium text-muted-foreground">{m(MAIL.now)}</span>
             <p className="whitespace-pre-line text-foreground">
-              {change.after ?? MAIL.noDescription}
+              {change.after ?? m(MAIL.noDescription)}
             </p>
           </div>
-          {change.inputsChanged ? <p className="text-xs">{COPY.inputsChanged}</p> : null}
-          {change.labelsChanged ? <p className="text-xs">{COPY.describedChanged}</p> : null}
+          {change.inputsChanged ? <p className="text-xs">{m(COPY.inputsChanged)}</p> : null}
+          {change.labelsChanged ? <p className="text-xs">{m(COPY.describedChanged)}</p> : null}
         </div>
       )}
     </KinSettingsFormDialog>
@@ -826,6 +846,7 @@ function CallsPage(props: {
   readonly nowMs: number;
   readonly rows: ReadonlyArray<KinToolRow>;
 }) {
+  const m = useMessages();
   const result = useAtomValue(
     kinClient.connectionCalls({
       environmentId: props.environmentId,
@@ -839,16 +860,16 @@ function CallsPage(props: {
   const calls = Option.getOrNull(AsyncResult.value(result));
   if (calls === null)
     return AsyncResult.isFailure(result) ? (
-      <KinSettingsEmpty>{MAIL.callsFailed}</KinSettingsEmpty>
+      <KinSettingsEmpty>{m(MAIL.callsFailed)}</KinSettingsEmpty>
     ) : (
       <KinSettingsLoading rows={2} />
     );
   if (calls.calls.length === 0 && props.before === null)
-    return <KinSettingsEmpty>{COPY.noCalls}</KinSettingsEmpty>;
+    return <KinSettingsEmpty>{m(COPY.noCalls)}</KinSettingsEmpty>;
   return (
     <>
       {calls.calls.map((call) => {
-        const line = kinUseRow(call, new Date(props.nowMs), props.rows);
+        const line = kinUseRow(call, new Date(props.nowMs), props.rows, m);
         return <KinSettingsRow key={line.key} title={line.title} detail={line.detail} />;
       })}
       {calls.next === null ? null : props.earlier > 0 ? (
@@ -856,7 +877,7 @@ function CallsPage(props: {
       ) : (
         <div className="px-4 py-2">
           <Button size="xs" variant="outline" onClick={props.onEarlier}>
-            {COPY.earlierCalls}
+            {m(COPY.earlierCalls)}
           </Button>
         </div>
       )}

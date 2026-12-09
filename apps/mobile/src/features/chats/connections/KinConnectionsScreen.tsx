@@ -43,9 +43,10 @@ import { useMessages } from "gt-react-native";
 
 /** Settings → Connections: the owner's connections; one opens as its record. */
 export function KinConnectionsScreen({ route }: StaticScreenProps<KinConnectionsParams>) {
+  const m = useMessages();
   const target = decodeConnectionsTarget(route.params);
   return target === null ? (
-    <KinConnectionsMissing title={COPY.title} />
+    <KinConnectionsMissing title={m(COPY.title)} />
   ) : (
     <ConnectionsList params={route.params} target={target} />
   );
@@ -55,8 +56,9 @@ function ConnectionRow(props: {
   readonly connection: KinConnection;
   readonly onPress: () => void;
 }) {
+  const m = useMessages();
   const { connection } = props;
-  const status = kinConnectionStatus(connection);
+  const status = kinConnectionStatus(connection, m);
   return (
     <ListRow
       icon={
@@ -71,7 +73,7 @@ function ConnectionRow(props: {
       label={connection.accountLabel ?? connection.label}
       description={
         kinIsMailConnection(connection)
-          ? kinCompanyMailLine(connection).text
+          ? kinCompanyMailLine(connection, m).text
           : [kinConnectionProvider(connection), status.detail].join(" · ")
       }
       detail={status.label}
@@ -114,7 +116,7 @@ function ConnectionsList(props: {
 
   return (
     <View collapsable={false} className="flex-1 bg-screen">
-      <AppBar title={COPY.title} onBack={() => navigation.goBack()} />
+      <AppBar title={m(COPY.title)} onBack={() => navigation.goBack()} />
       <ScreenContent surface="screen">
         <KinScrollView
           className="flex-1"
@@ -126,23 +128,23 @@ function ConnectionsList(props: {
               tone="danger"
               message={
                 stopped.length === 1
-                  ? `${LIST.stopped(firstStopped.accountLabel ?? firstStopped.label)}. ${LIST.stoppedDetail}`
-                  : `${LIST.stoppedSeveral(stopped.length)}. ${LIST.stoppedSeveralDetail}`
+                  ? `${LIST.stopped(firstStopped.accountLabel ?? firstStopped.label, m)}. ${m(LIST.stoppedDetail)}`
+                  : `${LIST.stoppedSeveral(stopped.length, m)}. ${m(LIST.stoppedSeveralDetail)}`
               }
               {...(stopped.length === 1
                 ? {
                     action: {
-                      label: COPY.signInAgain,
+                      label: m(COPY.signInAgain),
                       onPress: () => openConnection(firstStopped),
                     },
                   }
                 : {})}
             />
           )}
-          <ListSection title={LIST.ownMail}>
+          <ListSection title={m(LIST.ownMail)}>
             <ListRow
               icon="envelope"
-              label={KIN_MY_MAILBOX_COPY.title}
+              label={m(KIN_MY_MAILBOX_COPY.title)}
               onPress={() => navigation.navigate("KinMyMailbox", route.params)}
             />
             <View className="border-t border-border-subtle">
@@ -157,24 +159,24 @@ function ConnectionsList(props: {
             AsyncResult.isFailure(result) ? (
               <Notice
                 tone="danger"
-                message={COPY.loadFailed}
-                action={{ label: KIN_RETRY, onPress: reload }}
+                message={m(COPY.loadFailed)}
+                action={{ label: m(KIN_RETRY), onPress: reload }}
               />
             ) : (
               <AppActivityIndicator />
             )
           ) : view.connections.length === 0 ? (
             <>
-              <EmptyState variant="plain" title={COPY.emptyTitle} detail={COPY.emptyDetail} />
+              <EmptyState variant="plain" title={m(COPY.emptyTitle)} detail={m(COPY.emptyDetail)} />
               <ListSection>
-                <ListActionRow tone="accent" icon="plus" label={COPY.add} onPress={add} />
+                <ListActionRow tone="accent" icon="plus" label={m(COPY.add)} onPress={add} />
               </ListSection>
             </>
           ) : (
             <>
               {[
-                { key: "mail", title: LIST.companyMail, list: mail },
-                { key: "other", title: MAIL.otherServices, list: others },
+                { key: "mail", title: m(LIST.companyMail), list: mail },
+                { key: "other", title: m(MAIL.otherServices), list: others },
               ].map((group) =>
                 group.list.length === 0 ? null : (
                   <ListSection key={group.key} title={group.title}>
@@ -192,8 +194,8 @@ function ConnectionsList(props: {
                   </ListSection>
                 ),
               )}
-              <ListSection footer={COPY.intro}>
-                <ListActionRow tone="accent" icon="plus" label={COPY.add} onPress={add} />
+              <ListSection footer={m(COPY.intro)}>
+                <ListActionRow tone="accent" icon="plus" label={m(COPY.add)} onPress={add} />
               </ListSection>
             </>
           )}

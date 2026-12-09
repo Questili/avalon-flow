@@ -15,6 +15,7 @@ import { KinConnectionKey, type KinConnectionId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
+import { useMessages } from "gt-react-native";
 import { useRef, useState, type ComponentRef, type ReactNode, type RefObject } from "react";
 import { TextInput, View } from "react-native";
 
@@ -47,9 +48,10 @@ const makeKey = Schema.decodeSync(KinConnectionKey);
 
 /** The Add sheet: pick a service, paste its key (or a server's address), Connect. */
 export function KinConnectionAddScreen({ route }: StaticScreenProps<KinConnectionsParams>) {
+  const m = useMessages();
   const target = decodeConnectionsTarget(route.params);
   return target === null ? (
-    <KinConnectionsMissing title={COPY.addTitle} sheet />
+    <KinConnectionsMissing title={m(COPY.addTitle)} sheet />
   ) : (
     <AddForm params={route.params} target={target} />
   );
@@ -59,6 +61,7 @@ function AddForm(props: {
   readonly params: KinConnectionsParams;
   readonly target: KinConnectionsTarget;
 }) {
+  const m = useMessages();
   const urlInput = useRef<ComponentRef<typeof TextInput>>(null);
   const nameInput = useRef<ComponentRef<typeof TextInput>>(null);
   const orgInput = useRef<ComponentRef<typeof TextInput>>(null);
@@ -126,10 +129,10 @@ function AddForm(props: {
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
-        title={COPY.addTitle}
+        title={m(COPY.addTitle)}
         onClose={() => navigation.goBack()}
         confirm={{
-          label: busy ? COPY.connecting : signIn ? COPY.signIn : COPY.connect,
+          label: busy ? m(COPY.connecting) : signIn ? m(COPY.signIn) : m(COPY.connect),
           onPress: () => void connect(),
           loading: busy,
           disabled: busy || view === null || setup,
@@ -145,60 +148,63 @@ function AddForm(props: {
         >
           {view === null ? (
             AsyncResult.isFailure(list) ? (
-              <KinLoadFailed title={COPY.loadFailed} cause={list} onRetry={reload} />
+              <KinLoadFailed title={m(COPY.loadFailed)} cause={list} onRetry={reload} />
             ) : (
               <AppActivityIndicator />
             )
           ) : (
             <>
               <Text textRole="body" className="px-2 text-foreground-muted">
-                {COPY.intro}
+                {m(COPY.intro)}
               </Text>
               {problem === null ? null : <ErrorBanner message={problem} />}
-              <ListSection title={COPY.serviceLabel} footer={service?.setup ?? undefined}>
-                {services.map((entry, index) => (
-                  <ListChoiceRow
-                    key={entry.service}
-                    label={entry.label}
-                    description={kinServiceNote(entry)}
-                    selected={entry.service === shown.service}
-                    separated={index > 0}
-                    disabled={!entry.available || busy}
-                    onPress={() => {
-                      setProblem(null);
-                      setChangingClient(false);
-                      setOwnClient(false);
-                      setDraft({ ...kinConnectionDraft(entry.service), key: shown.key });
-                    }}
-                  />
-                ))}
+              <ListSection title={m(COPY.serviceLabel)} footer={service?.setup ?? undefined}>
+                {services.map((entry, index) => {
+                  const note = kinServiceNote(entry);
+                  return (
+                    <ListChoiceRow
+                      key={entry.service}
+                      label={entry.label}
+                      description={note === undefined ? undefined : m(note)}
+                      selected={entry.service === shown.service}
+                      separated={index > 0}
+                      disabled={!entry.available || busy}
+                      onPress={() => {
+                        setProblem(null);
+                        setChangingClient(false);
+                        setOwnClient(false);
+                        setDraft({ ...kinConnectionDraft(entry.service), key: shown.key });
+                      }}
+                    />
+                  );
+                })}
               </ListSection>
               {custom ? (
-                <Field input={urlInput} label={COPY.urlLabel}>
+                <Field input={urlInput} label={m(COPY.urlLabel)}>
                   <TextInput
                     ref={urlInput}
-                    accessibilityLabel={COPY.urlLabel}
+                    accessibilityLabel={m(COPY.urlLabel)}
                     value={shown.url}
                     editable={!busy}
                     autoCapitalize="none"
                     autoCorrect={false}
                     keyboardType="url"
-                    placeholder={COPY.urlPlaceholder}
+                    placeholder={m(COPY.urlPlaceholder)}
                     placeholderTextColorClassName="accent-placeholder"
                     onChangeText={(url) => setDraft({ ...shown, url })}
                     className="min-h-8 font-sans text-base text-foreground"
                   />
                 </Field>
               ) : null}
-              <Field input={nameInput} label={COPY.nameLabel}>
+              <Field input={nameInput} label={m(COPY.nameLabel)}>
                 <TextInput
                   ref={nameInput}
-                  accessibilityLabel={COPY.nameLabel}
+                  accessibilityLabel={m(COPY.nameLabel)}
                   value={shown.label}
                   editable={!busy}
                   maxLength={80}
                   autoCorrect={false}
-                  placeholder={custom ? COPY.namePlaceholder : (service?.label ?? "")}
+                  placeholder={custom ? m(COPY.namePlaceholder) : (service?.label ?? "")}
                   placeholderTextColorClassName="accent-placeholder"
                   onChangeText={(label) => setDraft({ ...shown, label })}
                   className="min-h-8 font-sans text-base text-foreground"
@@ -206,12 +212,12 @@ function AddForm(props: {
               </Field>
               {signIn ? null : (
                 <Field
-                  label={COPY.keyLabel}
-                  hint={custom ? `${COPY.keyOptional} ${COPY.keyHint}` : COPY.keyHint}
+                  label={m(COPY.keyLabel)}
+                  hint={custom ? `${m(COPY.keyOptional)} ${m(COPY.keyHint)}` : m(COPY.keyHint)}
                 >
                   <SecretTextInput
-                    accessibilityLabel={COPY.keyLabel}
-                    placeholder={COPY.keyPlaceholder}
+                    accessibilityLabel={m(COPY.keyLabel)}
+                    placeholder={m(COPY.keyPlaceholder)}
                     value={shown.key}
                     editable={!busy}
                     onChangeText={(key) => setDraft({ ...shown, key })}
@@ -220,15 +226,15 @@ function AddForm(props: {
                 </Field>
               )}
               {service?.fields.includes("org") === true ? (
-                <Field input={orgInput} label={COPY.orgLabel}>
+                <Field input={orgInput} label={m(COPY.orgLabel)}>
                   <TextInput
                     ref={orgInput}
-                    accessibilityLabel={COPY.orgLabel}
+                    accessibilityLabel={m(COPY.orgLabel)}
                     value={shown.org}
                     editable={!busy}
                     autoCapitalize="none"
                     autoCorrect={false}
-                    placeholder={COPY.orgPlaceholder}
+                    placeholder={m(COPY.orgPlaceholder)}
                     placeholderTextColorClassName="accent-placeholder"
                     onChangeText={(org) => setDraft({ ...shown, org })}
                     className="min-h-8 font-sans text-base text-foreground"
@@ -236,10 +242,10 @@ function AddForm(props: {
                 </Field>
               ) : null}
               {service?.fields.includes("secretUrl") === true ? (
-                <Field label={COPY.secretUrlLabel} hint={COPY.secretUrlHint}>
+                <Field label={m(COPY.secretUrlLabel)} hint={m(COPY.secretUrlHint)}>
                   <SecretTextInput
-                    accessibilityLabel={COPY.secretUrlLabel}
-                    placeholder={COPY.secretUrlPlaceholder}
+                    accessibilityLabel={m(COPY.secretUrlLabel)}
+                    placeholder={m(COPY.secretUrlPlaceholder)}
                     value={shown.secretUrl}
                     editable={!busy}
                     onChangeText={(secretUrl) => setDraft({ ...shown, secretUrl })}
@@ -249,41 +255,41 @@ function AddForm(props: {
               ) : null}
               {setup && clientSetup !== null ? (
                 <>
-                  <ListSection title={clientSetup.title} footer={clientSetup.detail}>
+                  <ListSection title={m(clientSetup.title)} footer={m(clientSetup.detail)}>
                     {clientSetup.steps.map((step, index) => (
                       <View key={step.text} className="flex-row gap-3 px-4 py-3">
                         <Text className="text-foreground-muted">{index + 1}.</Text>
                         <Text className="flex-1 text-foreground">
-                          {step.address ? `${step.text} ${view.signInAddress}` : step.text}
+                          {step.address ? `${m(step.text)} ${view.signInAddress}` : m(step.text)}
                         </Text>
                       </View>
                     ))}
                     <ListActionRow
                       tone="accent"
-                      label={`${COPY.copy}: ${COPY.redirectLabel}`}
+                      label={`${m(COPY.copy)}: ${m(COPY.redirectLabel)}`}
                       onPress={() =>
                         void tryCopyTextWithHaptic(view.signInAddress, { target: "address" })
                       }
                     />
                   </ListSection>
-                  <Field input={clientIdInput} label={clientSetup.clientIdLabel}>
+                  <Field input={clientIdInput} label={m(clientSetup.clientIdLabel)}>
                     <TextInput
                       ref={clientIdInput}
-                      accessibilityLabel={clientSetup.clientIdLabel}
+                      accessibilityLabel={m(clientSetup.clientIdLabel)}
                       value={clientId}
                       editable={!busy}
                       autoCapitalize="none"
                       autoCorrect={false}
-                      placeholder={clientSetup.clientIdPlaceholder}
+                      placeholder={m(clientSetup.clientIdPlaceholder)}
                       placeholderTextColorClassName="accent-placeholder"
                       onChangeText={setClientId}
                       className="min-h-8 font-sans text-base text-foreground"
                     />
                   </Field>
-                  <Field label={clientSetup.secretLabel} hint={COPY.keyHint}>
+                  <Field label={m(clientSetup.secretLabel)} hint={m(COPY.keyHint)}>
                     <SecretTextInput
-                      accessibilityLabel={clientSetup.secretLabel}
-                      placeholder={clientSetup.secretLabel}
+                      accessibilityLabel={m(clientSetup.secretLabel)}
+                      placeholder={m(clientSetup.secretLabel)}
                       value={clientSecret}
                       editable={!busy}
                       onChangeText={setClientSecret}
@@ -293,7 +299,7 @@ function AddForm(props: {
                   <ListSection>
                     <ListActionRow
                       tone="accent"
-                      label={COPY.saveClient}
+                      label={m(COPY.saveClient)}
                       loading={busy}
                       onPress={() => void saveClient()}
                     />
@@ -303,13 +309,13 @@ function AddForm(props: {
                 <ListSection>
                   <ListActionRow
                     tone="accent"
-                    label={clientSetup.changeClient}
+                    label={m(clientSetup.changeClient)}
                     onPress={() => setChangingClient(true)}
                   />
                   {accountClient === null ? null : (
                     <ListActionRow
                       tone="accent"
-                      label={accountClient.label}
+                      label={m(accountClient.label)}
                       onPress={() => setOwnClient(true)}
                     />
                   )}
@@ -318,26 +324,26 @@ function AddForm(props: {
               {accountClient !== null && clientSetup !== null && ownClient ? (
                 <>
                   <Text textRole="body" className="px-2 text-foreground-muted">
-                    {accountClient.detail}
+                    {m(accountClient.detail)}
                   </Text>
-                  <Field input={ownClientIdInput} label={clientSetup.clientIdLabel}>
+                  <Field input={ownClientIdInput} label={m(clientSetup.clientIdLabel)}>
                     <TextInput
                       ref={ownClientIdInput}
-                      accessibilityLabel={clientSetup.clientIdLabel}
+                      accessibilityLabel={m(clientSetup.clientIdLabel)}
                       value={shown.clientId}
                       editable={!busy}
                       autoCapitalize="none"
                       autoCorrect={false}
-                      placeholder={clientSetup.clientIdPlaceholder}
+                      placeholder={m(clientSetup.clientIdPlaceholder)}
                       placeholderTextColorClassName="accent-placeholder"
                       onChangeText={(clientId) => setDraft({ ...shown, clientId })}
                       className="min-h-8 font-sans text-base text-foreground"
                     />
                   </Field>
-                  <Field label={clientSetup.secretLabel} hint={COPY.keyHint}>
+                  <Field label={m(clientSetup.secretLabel)} hint={m(COPY.keyHint)}>
                     <SecretTextInput
-                      accessibilityLabel={clientSetup.secretLabel}
-                      placeholder={clientSetup.secretLabel}
+                      accessibilityLabel={m(clientSetup.secretLabel)}
+                      placeholder={m(clientSetup.secretLabel)}
                       value={shown.clientSecret}
                       editable={!busy}
                       onChangeText={(clientSecret) => setDraft({ ...shown, clientSecret })}
@@ -347,7 +353,7 @@ function AddForm(props: {
                   <ListSection>
                     <ListActionRow
                       tone="accent"
-                      label={COPY.usualClient}
+                      label={m(COPY.usualClient)}
                       onPress={() => {
                         setOwnClient(false);
                         setDraft({ ...shown, clientId: "", clientSecret: "" });
@@ -370,15 +376,16 @@ export type KinConnectionEditParams = KinConnectionParams & {
 
 /** Rename, note what an account is for, or replace the key: one field, saved by the host. */
 export function KinConnectionEditScreen({ route }: StaticScreenProps<KinConnectionEditParams>) {
+  const m = useMessages();
   const target = decodeConnectionsTarget(route.params);
   const connectionId = decodeConnectionId(route.params);
   const edit = route.params.edit;
   const title =
     edit === "rename"
-      ? COPY.renameTitle(true)
+      ? COPY.renameTitle(true, m)
       : edit === "note"
-        ? COPY.noteTitle
-        : COPY.replaceKeyTitle;
+        ? m(COPY.noteTitle)
+        : m(COPY.replaceKeyTitle);
   return target === null || connectionId === null ? (
     <KinConnectionsMissing title={title} sheet />
   ) : edit === "note" ? (
@@ -392,6 +399,7 @@ function NoteForm(props: {
   readonly target: KinConnectionsTarget;
   readonly connectionId: KinConnectionId;
 }) {
+  const m = useMessages();
   const noteInput = useRef<ComponentRef<typeof TextInput>>(null);
   const navigation = useNavigation();
   const { environmentId, orgId } = props.target;
@@ -415,6 +423,7 @@ function NoteForm(props: {
     const failed = await kinConnectionChange<unknown>(
       update({ environmentId, input: { ...ref, note: note === "" ? null : note } }),
       "save the note",
+      m,
     );
     setBusy(false);
     if (failed === null) navigation.goBack();
@@ -424,10 +433,10 @@ function NoteForm(props: {
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
-        title={COPY.noteTitle}
+        title={m(COPY.noteTitle)}
         onClose={() => navigation.goBack()}
         confirm={{
-          label: COPY.save,
+          label: m(COPY.save),
           onPress: () => void save(),
           loading: busy,
           disabled: busy || detail === null || shown.trim().length > 200,
@@ -448,16 +457,16 @@ function NoteForm(props: {
               <AppActivityIndicator />
             )
           ) : (
-            <Field input={noteInput} label={COPY.noteLabel} hint={COPY.noteHint}>
+            <Field input={noteInput} label={m(COPY.noteLabel)} hint={m(COPY.noteHint)}>
               <TextInput
                 ref={noteInput}
-                accessibilityLabel={COPY.noteLabel}
+                accessibilityLabel={m(COPY.noteLabel)}
                 value={shown}
                 editable={!busy}
                 autoFocus
                 maxLength={200}
                 returnKeyType="done"
-                placeholder={COPY.notePlaceholder}
+                placeholder={m(COPY.notePlaceholder)}
                 placeholderTextColorClassName="accent-placeholder"
                 onChangeText={setValue}
                 onSubmitEditing={() => void save()}
@@ -476,6 +485,7 @@ function EditForm(props: {
   readonly connectionId: KinConnectionId;
   readonly rename: boolean;
 }) {
+  const m = useMessages();
   const nameInput = useRef<ComponentRef<typeof TextInput>>(null);
   const navigation = useNavigation();
   const { environmentId, orgId } = props.target;
@@ -501,6 +511,7 @@ function EditForm(props: {
         ? update({ environmentId, input: { ...ref, label: text.trim() } })
         : setKey({ environmentId, input: { ...ref, key: makeKey(text.trim()) } }),
       props.rename ? "rename it" : "replace the key",
+      m,
     );
     setBusy(false);
     if (failed === null) navigation.goBack();
@@ -512,12 +523,12 @@ function EditForm(props: {
       <AppBar
         title={
           props.rename
-            ? COPY.renameTitle(detail === null || kinIsMailConnection(detail.connection))
-            : COPY.replaceKeyTitle
+            ? COPY.renameTitle(detail === null || kinIsMailConnection(detail.connection), m)
+            : m(COPY.replaceKeyTitle)
         }
         onClose={() => navigation.goBack()}
         confirm={{
-          label: COPY.save,
+          label: m(COPY.save),
           onPress: () => void save(),
           loading: busy,
           disabled: busy || !valid,
@@ -534,21 +545,21 @@ function EditForm(props: {
           {props.rename ? (
             <Field
               input={nameInput}
-              label={COPY.nameLabel}
+              label={m(COPY.nameLabel)}
               {...(detail !== null && kinIsMailConnection(detail.connection)
-                ? { hint: COPY.renameHint }
+                ? { hint: m(COPY.renameHint) }
                 : {})}
             >
               <TextInput
                 ref={nameInput}
-                accessibilityLabel={COPY.nameLabel}
+                accessibilityLabel={m(COPY.nameLabel)}
                 value={shown}
                 editable={!busy}
                 autoFocus
                 maxLength={80}
                 autoCorrect={false}
                 returnKeyType="done"
-                placeholder={COPY.namePlaceholder}
+                placeholder={m(COPY.namePlaceholder)}
                 placeholderTextColorClassName="accent-placeholder"
                 onChangeText={setValue}
                 onSubmitEditing={() => void save()}
@@ -556,10 +567,10 @@ function EditForm(props: {
               />
             </Field>
           ) : (
-            <Field label={COPY.keyLabel} hint={`${COPY.replaceKeyDetail} ${COPY.keyHint}`}>
+            <Field label={m(COPY.keyLabel)} hint={`${m(COPY.replaceKeyDetail)} ${m(COPY.keyHint)}`}>
               <SecretTextInput
-                accessibilityLabel={COPY.keyLabel}
-                placeholder={COPY.keyPlaceholder}
+                accessibilityLabel={m(COPY.keyLabel)}
+                placeholder={m(COPY.keyPlaceholder)}
                 value={shown}
                 editable={!busy}
                 onChangeText={setValue}

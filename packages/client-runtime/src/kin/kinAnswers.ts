@@ -24,25 +24,26 @@ export type KinFailure =
   | { readonly kind: "offline"; readonly text: string; readonly retry: true };
 
 /** A Retry button's label. Show it only where `failure.retry` is true. */
-export const KIN_RETRY = "Try again";
+export const KIN_RETRY = msg("Try again");
 /** A list's next page didn't come. */
-export const KIN_MORE_FAILED = "Couldn't load more.";
+export const KIN_MORE_FAILED = msg("Couldn't load more.");
 /** The heading while the Kin host can't be reached. */
-export const KIN_HOST_OFFLINE = "Avalon Flow is offline";
+export const KIN_HOST_OFFLINE = msg("Avalon Flow is offline");
 /** Under a heading that already says what failed, for a request that got no answer. */
-export const KIN_CHECK_CONNECTION = "Check your connection to the server and try again.";
-export const KIN_BUSY = "Avalon Flow isn't answering right now. Try again in a moment.";
-export const KIN_CHANGED =
-  "This changed while you were looking at it. Here is the latest, so check it and try again.";
+export const KIN_CHECK_CONNECTION = msg("Check your connection to the server and try again.");
+export const KIN_BUSY = msg("Avalon Flow isn't answering right now. Try again in a moment.");
+export const KIN_CHANGED = msg(
+  "This changed while you were looking at it. Here is the latest, so check it and try again.",
+);
 /** A page with nothing held, once a connection failed or was lost. */
 export const KIN_OFFLINE_PAGE = {
-  title: "You're offline",
-  detail: "This comes back when the connection does.",
+  title: msg("You're offline"),
+  detail: msg("This comes back when the connection does."),
 };
 /** Said before sending at all while the device is offline. */
-export const KIN_OFFLINE_NOT_SENT = "You're offline. Try again when you're back.";
+export const KIN_OFFLINE_NOT_SENT = msg("You're offline. Try again when you're back.");
 
-const KIN_REFUSED_PLAIN = "You can't do that here.";
+const KIN_REFUSED_PLAIN = msg("You can't do that here.");
 
 const isChatError = Schema.is(KinChatError);
 const isAuthorizationError = Schema.is(EnvironmentAuthorizationError);
@@ -83,47 +84,79 @@ const MACHINE_WORDS =
   /_|::|\(\)|\.\w+:\d+:\d+|\b[a-z]{2,}[A-Z][a-z]|\b[A-Z][a-z]+(?:[A-Z][a-z]*){2,}|[A-Za-z](?:Error|Exception|Failure)\b|^\S*[a-z][A-Z]\S*$/;
 export const kinPersonWords = (said: string) => said !== "" && !MACHINE_WORDS.test(said);
 
-export function kinFailure(cause: unknown, what: string, words: KinFailureWords = {}): KinFailure {
+export function kinFailure(
+  cause: unknown,
+  what: string,
+  words: KinFailureWords = {},
+  resolve: M = mFallback,
+): KinFailure {
   const error = errorOf(cause);
   if (isAuthorizationError(error))
     return {
       kind: "refused",
-      text: words.device ?? "This device isn't allowed to do that.",
+      text: words.device ?? resolve(msg("This device isn't allowed to do that.")),
       retry: false,
     };
   if (!isChatError(error))
-    return { kind: "offline", text: `${what} ${KIN_CHECK_CONNECTION}`, retry: true };
+    return {
+      kind: "offline",
+      text: resolve(msg`${{ what }} Check your connection to the server and try again.`),
+      retry: true,
+    };
   const said = error.message.trim();
   const own = kinPersonWords(said) ? said : null;
   switch (error.reason) {
     case "not_allowed":
       return {
         kind: "refused",
-        text: words.refused ?? own ?? KIN_REFUSED_PLAIN,
+        text: words.refused ?? own ?? resolve(KIN_REFUSED_PLAIN),
         retry: false,
       };
     case "not_found":
-      return { kind: "gone", text: words.gone ?? "That isn't there any more.", retry: false };
+      return {
+        kind: "gone",
+        text: words.gone ?? resolve(msg("That isn't there any more.")),
+        retry: false,
+      };
     case "conflict":
-      return { kind: "changed", text: KIN_CHANGED, retry: false };
+      return { kind: "changed", text: resolve(KIN_CHANGED), retry: false };
     case "unavailable":
     case "disabled":
-      return { kind: "busy", text: words.busy ?? `${what} ${KIN_BUSY}`.trim(), retry: true };
+      return {
+        kind: "busy",
+        text:
+          words.busy ??
+          (what === ""
+            ? resolve(KIN_BUSY)
+            : resolve(
+                msg`${{ what }} Avalon Flow isn't answering right now. Try again in a moment.`,
+              )),
+        retry: true,
+      };
     default:
-      return { kind: "invalid", text: own ?? `${what} Check the details.`, retry: false };
+      return {
+        kind: "invalid",
+        text: own ?? resolve(msg`${{ what }} Check the details.`),
+        retry: false,
+      };
   }
 }
 
 /** A failure's text where only words fit, such as a toast: never offers a Retry it can't keep. */
-export const kinFailureText = (cause: unknown, what: string, words?: KinFailureWords) =>
-  kinFailure(cause, what, words).text;
+export const kinFailureText = (
+  cause: unknown,
+  what: string,
+  words?: KinFailureWords,
+  resolve: M = mFallback,
+) => kinFailure(cause, what, words, resolve).text;
 
 /** `what` with a Try again, for a request that never got an answer (no cause to read). */
-export const kinRetryText = (what: string) => `${what} ${KIN_RETRY}.`;
+export const kinRetryText = (what: string, resolve: M = mFallback) =>
+  resolve(msg`${{ what }} Try again.`);
 
 /** After a connected service's own failure the host passes on: the service, not this device. */
-export const KIN_SERVICE_UNREACHED = "Check the address, or try again in a minute.";
-export const KIN_SERVICE_SLOW = "Try again in a minute.";
+export const KIN_SERVICE_UNREACHED = msg("Check the address, or try again in a minute.");
+export const KIN_SERVICE_SLOW = msg("Try again in a minute.");
 
 // Reading: one answer for every screen while a read is on its way, failed or refused
 

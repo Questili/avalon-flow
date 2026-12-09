@@ -3,6 +3,7 @@ import { expect, it } from "vite-plus/test";
 import {
   baselineProblems,
   boundedWorkMessage,
+  copyBaselineProblems,
   countCopySuppressions,
   ownedSource,
   scanBoundedWork,
@@ -63,4 +64,24 @@ it("counts copy suppressions without treating unrelated lint directives as debt"
   ).toBe(1);
   expect(countCopySuppressions("/* eslint-disable */")).toBe(1);
   expect(countCopySuppressions("// oxlint-disable-next-line react/jsx-key -- fixture")).toBe(0);
+});
+
+it("rejects rising, deleted, out-of-scope, and stale untranslated copy baseline entries", () => {
+  const existing = new Set([file]);
+  expect(copyBaselineProblems({ [file]: 2 }, existing, { [file]: 2 }, { [file]: 2 })).toEqual([]);
+  expect(copyBaselineProblems({ [file]: 3 }, existing, { [file]: 2 }, { [file]: 3 })).toHaveLength(
+    1,
+  );
+  expect(copyBaselineProblems({ [file]: 2 }, existing, { [file]: 2 }, { [file]: 1 })).toEqual([
+    `${file}: untranslated copy baseline is 2, but only 1 violations remain. Lower or remove its entry in scripts/kin-untranslated-copy-baseline.json.`,
+  ]);
+  expect(copyBaselineProblems({ [file]: 2 }, new Set(), { [file]: 2 })).toEqual([
+    `${file}: stale untranslated copy baseline entry (2). Remove deleted or out-of-scope files from scripts/kin-untranslated-copy-baseline.json.`,
+  ]);
+  expect(
+    copyBaselineProblems(
+      { "apps/web/src/routes/index.tsx": 1 },
+      new Set(["apps/web/src/routes/index.tsx"]),
+    ),
+  ).toHaveLength(1);
 });

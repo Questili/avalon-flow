@@ -16,10 +16,18 @@ export default defineRule({
   meta: {
     type: "problem",
     docs: { description: "Do not add untranslated copy to Avalon Flow's client surfaces." },
+    schema: [
+      {
+        type: "object",
+        properties: { baseline: { type: "integer", minimum: 0 } },
+        additionalProperties: false,
+      },
+    ],
   },
   create(context) {
     const file = NodePath.relative(root, context.filename).split(NodePath.sep).join("/");
-    const allowed = counts[file] ?? 0;
+    const option = context.options[0] as { readonly baseline?: number } | undefined;
+    const allowed = option?.baseline ?? counts[file] ?? 0;
     const hits: Array<Parameters<typeof context.report>[0]> = [];
     const capture = Object.create(context, {
       report: { value: (diagnostic: (typeof hits)[number]) => hits.push(diagnostic) },
@@ -30,9 +38,15 @@ export default defineRule({
     const visitor = createVisitor(capture);
     return {
       ...visitor,
-      "Program:exit"() {
+      "Program:exit"(node) {
         for (const diagnostic of hits.slice(allowed)) {
           context.report({ ...diagnostic, message: MESSAGE });
+        }
+        if (hits.length < allowed) {
+          context.report({
+            node,
+            message: `Untranslated copy baseline for ${file} is ${allowed}, but only ${hits.length} violations remain. Lower or remove its entry in scripts/kin-untranslated-copy-baseline.json.`,
+          });
         }
       },
     };

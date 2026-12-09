@@ -5,6 +5,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import type { EnvironmentId, KinOrgId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
+import { useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 
@@ -21,6 +22,7 @@ export function KinVisualHosts(props: {
   readonly orgId: KinOrgId;
 }) {
   const { environmentId, orgId } = props;
+  const m = useMessages();
   const hostsAtom = kinClient.visualHosts({ environmentId, input: { orgId } });
   const hosts = Option.getOrNull(AsyncResult.value(useAtomValue(hostsAtom)))?.hosts ?? null;
   const reload = useAtomRefresh(hostsAtom);
@@ -43,7 +45,12 @@ export function KinVisualHosts(props: {
       return;
     }
     setProblem(
-      kinFailureText(squashAtomCommandFailure(result), on ? COPY.addFailed : COPY.removeFailed),
+      kinFailureText(
+        squashAtomCommandFailure(result),
+        on ? m(COPY.addFailed) : m(COPY.removeFailed),
+        undefined,
+        m,
+      ),
     );
   };
   const add = () => {
@@ -52,10 +59,10 @@ export function KinVisualHosts(props: {
 
   if (!open)
     return (
-      <ListSection title={COPY.advanced}>
+      <ListSection title={m(COPY.advanced)}>
         <ListRow
-          label={COPY.title}
-          detail={hosts === null ? "" : COPY.count(hosts.length)}
+          label={m(COPY.title)}
+          detail={hosts === null ? "" : COPY.count(hosts.length, m)}
           onPress={() => setOpen(true)}
         />
       </ListSection>
@@ -63,11 +70,11 @@ export function KinVisualHosts(props: {
   return (
     <View className="gap-2">
       {problem === null ? null : <ErrorBanner message={problem} />}
-      <ListSection title={COPY.title} footer={COPY.detail}>
+      <ListSection title={m(COPY.title)} footer={m(COPY.detail)}>
         {hosts?.length === 0 ? (
           <View className="border-b border-border-subtle px-4 py-3">
             <Text textRole="body" className="text-foreground-muted">
-              {COPY.none}
+              {m(COPY.none)}
             </Text>
           </View>
         ) : null}
@@ -87,20 +94,20 @@ export function KinVisualHosts(props: {
                 </Text>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`${COPY.remove} ${host}`}
+                  accessibilityLabel={`${m(COPY.remove)} ${host}`}
                   hitSlop={12}
                   disabled={busy}
                   onPress={() => void change(host, false)}
                 >
                   <Text textRole="body" className="font-t3-medium text-danger-foreground">
-                    {COPY.remove}
+                    {m(COPY.remove)}
                   </Text>
                 </Pressable>
               </View>
             ))}
         <View className="flex-row items-center gap-3 px-4 py-3">
           <TextInput
-            accessibilityLabel={COPY.inputLabel}
+            accessibilityLabel={m(COPY.inputLabel)}
             value={draft}
             editable={!busy}
             autoCapitalize="none"
@@ -127,7 +134,7 @@ export function KinVisualHosts(props: {
                   : "font-t3-medium text-primary"
               }
             >
-              {COPY.add}
+              {m(COPY.add)}
             </Text>
           </Pressable>
         </View>
