@@ -186,6 +186,9 @@ export const KIN_DEVICE_LINKED_NOTICE =
 export function kinDeviceLinkedOwnerNotice(displayName: string): string {
   return `${displayName} linked a new device to Avalon Flow. If that's unexpected, remove their access in Settings → Team.`;
 }
+export function kinDeviceRemovedNotice(removedDevice: string, fromDevice: string): string {
+  return `You signed out ${removedDevice} from ${fromDevice}. If that wasn't you, check Your devices.`;
+}
 /** Devices one person may have signed in at once. */
 export const KIN_DEVICE_LIMIT = 10;
 

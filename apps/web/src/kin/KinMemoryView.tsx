@@ -15,14 +15,17 @@ import {
   type KinMemoryRow,
   KIN_MEMORY_COPY,
 } from "@t3tools/client-runtime/kin/kinMemoryScreen";
+import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
 import { KIN_SETTINGS_COPY } from "@t3tools/client-runtime/kin/kinSettingsSpread";
 import type { EnvironmentId, KinMemoryItemId, KinOrgId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { GlobeIcon, MessageSquareIcon, BrainIcon } from "lucide-react";
 import { Link } from "@tanstack/react-router";
+import { useMessages } from "gt-react";
 import { useState } from "react";
 
+import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Switch } from "../components/ui/switch";
@@ -77,6 +80,7 @@ function KinMemoryBody({
   orgId,
   find,
 }: KinMemoryTarget & { readonly find?: string }) {
+  const m = useMessages();
   const listAtom = kinClient.memory({ environmentId, input: { orgId } });
   const result = useAtomValue(listAtom);
   const setVisibility = useAtomCommand(kinClient.memorySetVisibility, { reportFailure: false });
@@ -201,6 +205,13 @@ function KinMemoryBody({
                   key={item.itemId}
                   title={item.title}
                   detail={item.preview ?? item.from ?? item.origin?.line}
+                  status={
+                    item.afterReading === null ? undefined : (
+                      <Badge size="sm" variant="warning">
+                        {m(KIN_FILES.fromOutside)}
+                      </Badge>
+                    )
+                  }
                   openLabel={`${KIN_MEMORY_SETTINGS.open}: ${item.title}`}
                   onOpen={() => setOpened(item.itemId)}
                 />
@@ -256,6 +267,7 @@ function KinMemoryItemDialog(
     readonly onClose: () => void;
   },
 ) {
+  const m = useMessages();
   const { item } = props;
   const [first, second] = item.actions;
   return (
@@ -283,6 +295,11 @@ function KinMemoryItemDialog(
     >
       {item.preview === null ? null : (
         <p className="whitespace-pre-wrap text-pretty text-sm text-foreground">{item.preview}</p>
+      )}
+      {item.afterReading === null ? null : (
+        <p className="text-xs text-muted-foreground">
+          {m(KIN_FILES.savedAfterReading(item.afterReading))}
+        </p>
       )}
       {item.from === null ? null : <p className="text-xs text-muted-foreground">{item.from}</p>}
       {item.origin === null ? null : (

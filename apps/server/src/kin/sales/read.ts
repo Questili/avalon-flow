@@ -5,16 +5,19 @@ import * as Schema from "effect/Schema";
 import { quote } from "../lead/quote.ts";
 import {
   extractWebLinks,
+  issuePageContinue,
   markOutside,
   rememberPages,
+  resolvePageContinue,
   webAddressForFetch,
 } from "../lead/OutsideContent.ts";
 import { leadTool, type Lead } from "../work/leadWork.ts";
-import { PAGE_NOT_GIVEN, PAGE_QUOTE_LABEL, pageLine } from "./text.ts";
+import { PAGE_CONTINUE_UNKNOWN, PAGE_NOT_GIVEN, PAGE_QUOTE_LABEL, pageLine } from "./text.ts";
 import { KinWebPages } from "./webPage.ts";
 
 export const WebPageInput = Schema.Struct({
   url: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2_000)),
+  continueFrom: Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(40))),
 });
 export const WebPageResult = Schema.Struct({
   /** Where the page ended up, after any redirect, without its query. */
@@ -22,6 +25,8 @@ export const WebPageResult = Schema.Struct({
   /** The page's title and readable text, quoted as outside text. */
   text: Schema.String,
   cut: Schema.optional(Schema.Literal(true)),
+  /** Token to pass as `continueFrom` on the next `web_page` call when more content follows. */
+  continueFrom: Schema.optional(Schema.String),
   answer: Schema.String,
 });
 
@@ -34,7 +39,25 @@ const runWebPage = Effect.fnUntraced(function* (lead: Lead, input: typeof WebPag
   const decision = yield* webAddressForFetch(lead, input.url);
   if (decision._tag === "refused")
     return yield* new KinChatError({ reason: "not_allowed", message: PAGE_NOT_GIVEN });
-  const page = yield* (yield* KinWebPages).read(decision.url);
+  let storedContinue: string | undefined;
+  if (input.continueFrom !== undefined) {
+    storedContinue = yield* resolvePageContinue(lead, decision.url, input.continueFrom);
+    if (storedContinue === undefined) {
+      const shown = URL.canParse(decision.url)
+        ? (() => {
+            const parsed = new URL(decision.url);
+            parsed.search = "";
+            return parsed.href;
+          })()
+        : decision.url;
+      return {
+        url: shown,
+        text: "",
+        answer: PAGE_CONTINUE_UNKNOWN,
+      };
+    }
+  }
+  const page = yield* (yield* KinWebPages).read(decision.url, { continueFrom: storedContinue });
   yield* markOutside(lead, `web:${new URL(page.url).hostname.slice(0, 120)}`);
   yield* rememberPages(lead, [
     decision.url,
@@ -42,6 +65,10 @@ const runWebPage = Effect.fnUntraced(function* (lead: Lead, input: typeof WebPag
     ...page.links,
     ...extractWebLinks(page.text),
   ]);
+  const continueToken =
+    page.continueFrom === undefined
+      ? undefined
+      : yield* issuePageContinue(lead, [decision.url, page.url], page.continueFrom);
   const moreLinks = page.links.filter((link) => !page.text.includes(`(${link})`));
   const shown = new URL(page.url);
   shown.search = "";
@@ -55,7 +82,8 @@ const runWebPage = Effect.fnUntraced(function* (lead: Lead, input: typeof WebPag
       ...(moreLinks.length > 0 ? { more_links: moreLinks } : {}),
     }),
     ...(page.cut ? { cut: true as const } : {}),
-    answer: pageLine(page.text.length, page.cut),
+    ...(continueToken !== undefined ? { continueFrom: continueToken } : {}),
+    answer: pageLine(page.text.length, page.cut, continueToken),
   };
 });
 

@@ -369,7 +369,8 @@ export const make = Effect.gen(function* () {
     execute: ({ sessionId, expiresAt, now, onlyIfExpiresBy }) =>
       sql`
         UPDATE auth_sessions
-        SET expires_at = ${expiresAt}
+        SET expires_at = ${expiresAt},
+            last_connected_at = ${now}
         WHERE session_id = ${sessionId}
           AND revoked_at IS NULL
           AND expires_at > ${now}

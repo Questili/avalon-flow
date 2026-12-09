@@ -61,7 +61,7 @@ const exceptions: Readonly<Record<string, string>> = {
   "lead/LeadMemory.ts": "TEAM_CAP_REFUSAL",
   "lead/LeadPrompt.ts":
     "SESSION_CHANGES_CAP RECENT_BODY_LIMIT BUDGET_LOW_PERCENT FEEDBACK_LIMIT INDEX_MAX_LINES ATTACHED_NAME_LIMIT",
-  "lead/OutsideContent.ts": "READS_MAX PART_MAX RENDERED_MAX",
+  "lead/OutsideContent.ts": "READS_MAX PART_MAX RENDERED_MAX PAGE_CONTINUES_PER_TURN",
   "lead/RoutineContent.ts": "GITHUB_BUDGET OUTCOMES_CAP",
   "lead/agentPage.ts": "CHARACTER_MAX PLAYBOOKS_MAX PLAYBOOKS_READ_MAX",
   "lead/characters.ts": "LINE_CAP",
@@ -116,8 +116,10 @@ const exceptions: Readonly<Record<string, string>> = {
   "recommend/rules.ts": "DAILY_LIMIT LIMIT_DAYS LIMIT_WINDOW_DAYS",
   "reply/KinReplyBridge.ts": "LINE_MAX",
   "reply/classify.ts": "NOTE_MAX_CHARS LABEL_MAX_CHARS",
+  // Streaming HTML parser guard for unclosed tags; safety bound, not agent work.
+  "sales/pageText.ts": "MAX_TAG_BUFFER",
   "sales/read.ts": "PLAIN_ADDRESS_MAX",
-  "sales/webPage.ts": "REDIRECTS_MAX TITLE_MAX",
+  "sales/webPage.ts": "REDIRECTS_MAX TITLE_MAX MAX_SKIP_WIRE_BYTES",
   // A screen read size, says how many it left out; not agent work.
   "spaces/KinSpaces.ts": "CLIENT_CAP",
   "tasksKey/chat.ts": "KEY_TEAM_MESSAGE_MAX_LENGTH",

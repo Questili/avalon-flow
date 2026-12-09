@@ -8,6 +8,7 @@ import type * as Statement from "effect/sql/Statement";
 
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { unvoidEntry } from "../gendocs/numbering.ts";
+import { clearLabelledItemReads } from "../lead/OutsideContent.ts";
 import { KinRecords, clientsPinned } from "./KinRecords.ts";
 import { parseFields, type FieldValue } from "./lists.ts";
 import { FUNDED_BY, REIMBURSEMENT } from "./reimbursement.ts";
@@ -149,6 +150,11 @@ const removeChunk = Effect.fn("KinImport.removeChunk")(function* (
   // Loaded late: the chat stack imports this module's neighbours.
   const { closeTaskChatsOf } = yield* Effect.promise(() => import("./taskDiscuss.ts"));
   yield* closeTaskChatsOf(orgId, chunk);
+  for (const recordId of chunk) {
+    yield* clearLabelledItemReads(orgId, "record", recordId);
+    yield* clearLabelledItemReads(orgId, "doc", recordId);
+    yield* clearLabelledItemReads(orgId, "project_note", recordId);
+  }
   yield* sql`DELETE FROM kin_records WHERE org_id = ${orgId} AND record_id IN ${these}`;
 });
 

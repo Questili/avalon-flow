@@ -138,12 +138,13 @@ const registrations = Layer.mergeAll(
 );
 
 const taskId = NodeId.make("node:build-dispatch-labels");
-const tasks = () => {
+const tasks = (sql: SqlClient.SqlClient) => {
   let state: OrchestratorMcpDelegateTaskResult["status"] | "absent" = "absent";
+  const childThreadId = ThreadId.make("fixture-build");
   const snapshot = (status: OrchestratorMcpDelegateTaskResult["status"]) => ({
     taskId,
     status,
-    childThreadId: ThreadId.make("fixture-build"),
+    childThreadId,
     childRunId: null,
     childNodeId: NodeId.make("node:build"),
     workState: "working" as const,
@@ -163,9 +164,17 @@ const tasks = () => {
   return {
     status: () => state,
     layer: Layer.mock(OrchestratorMcpService)({
-      delegateTask: () =>
-        Effect.sync(() => {
+      delegateTask: (caller) =>
+        Effect.gen(function* () {
           state = "running";
+          const parentThreadId = caller.thread?.threadId;
+          if (parentThreadId !== undefined) {
+            yield* sql`INSERT OR REPLACE INTO orchestration_v2_projection_subagents
+              (subagent_id, thread_id, run_id, parent_node_id, provider, child_thread_id,
+               origin, status, updated_at, payload_json)
+              VALUES (${taskId}, ${parentThreadId}, NULL, 'node:build', 'codex', ${childThreadId},
+               'app_owned', 'running', '', '{}')`.pipe(Effect.orDie);
+          }
           return snapshot(state);
         }),
       taskStatus: (_caller, id) =>
@@ -246,7 +255,7 @@ export const company = Effect.fn("test.journeyCompany")(function* () {
     yield* identity.registerAgentThread({ orgId, agentId, threadId });
     return { orgId, agentId, threadId, chatId: direct.chatId };
   });
-  const build = tasks();
+  const build = tasks(sql);
   const registry = yield* Layer.build(
     KinMcp.registry(McpSessions.layer).pipe(
       Layer.provide(Layer.mock(HttpServer.HttpServer)({ address: unixPathAddress("in-process") })),

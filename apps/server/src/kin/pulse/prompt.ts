@@ -18,6 +18,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { sentMail, type SentMail } from "../connections/Sending.ts";
 import { DAY_MS } from "../durations.ts";
 import { cappedText, encoded } from "../lead/quote.ts";
+import { markLabelledRecordsShown } from "../lead/OutsideContent.ts";
 import { tracked } from "../lead/tracked.ts";
 import { ownerLevelSql } from "../people/KinAccess.ts";
 import { dayIn, timeIn } from "../work/money.ts";
@@ -223,6 +224,20 @@ export const buildPulseSection = Effect.fn("KinLeadPrompt.pulse")(function* (inp
         ? "No project"
         : `${fact.scope.projectTitle ?? ""} (${fact.scope.projectKey})`.trim();
     groups.set(project, [...(groups.get(project) ?? []), row(fact)]);
+  }
+  if (shown.length > 0) {
+    yield* markLabelledRecordsShown(
+      { orgId: input.orgId, agentId: input.agentId },
+      {
+        recordIds: shown.flatMap((fact) =>
+          fact.subject.recordId === undefined ? [] : [fact.subject.recordId],
+        ),
+        keys: shown.flatMap((fact) => [
+          ...(fact.scope.projectKey === undefined ? [] : [fact.scope.projectKey]),
+          ...(fact.measure?.from._tag === "playbook" ? [fact.measure.from.key] : []),
+        ]),
+      },
+    );
   }
   const team = yield* teamHoursNow(input.orgId, input.now);
   return {

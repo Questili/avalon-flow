@@ -132,6 +132,7 @@ export const kinSlimDocRow = (row: KinDocRow): KinDocListRow => ({
     kind: row.latest.kind,
     summary: row.latest.summary,
     provenance: { by: row.latest.provenance.by },
+    ...(row.latest.afterReading !== undefined ? { afterReading: row.latest.afterReading } : {}),
   },
 });
 

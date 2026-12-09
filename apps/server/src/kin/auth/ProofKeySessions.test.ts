@@ -681,16 +681,19 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("Kin proof key se
         // failure later in that write must take back what the store would have announced.
         const phone = yield* sessions.issue({ proofKeyThumbprint: "phone" });
         const linked = yield* sessions.issue({ proofKeyThumbprint: "linked" });
+        const keyMade = yield* sessions.issue({ subject: "kin-tasks-tasks" });
         yield* sessions.markConnected(phone.sessionId);
-        for (let i = 0; i < 3; i++)
+        for (let i = 0; i < 4; i++)
           expect((yield* Queue.take(changes)).type).toBe("clientUpserted");
         yield* sql`INSERT INTO kin_orgs (org_id, name, created_at) VALUES ('org', 'Org', '')`;
         yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
           VALUES ('asha', 'org', 'asha', 'Asha', '', 'member')`;
         yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at, parent_session_id)
           VALUES (${phone.sessionId}, 'org', 'asha', 0, NULL), (${linked.sessionId}, 'org', 'asha', 0, ${phone.sessionId})`;
+        yield* sql`INSERT INTO kin_tasks_keys (session_id, org_id, person_id, label, created_at, expires_at, made_by_session_id)
+          VALUES (${keyMade.sessionId}, 'org', 'asha', 'Key', 0, 9999999999999, ${phone.sessionId})`;
         yield* sql`DELETE FROM reject_revoke_ids`;
-        yield* sql`INSERT INTO reject_revoke_ids VALUES (${linked.sessionId})`;
+        yield* sql`INSERT INTO reject_revoke_ids VALUES (${keyMade.sessionId})`;
         yield* sql`CREATE TRIGGER reject_revoke BEFORE UPDATE ON auth_sessions WHEN NEW.session_id IN (SELECT session_id FROM reject_revoke_ids) BEGIN SELECT RAISE(ABORT, 'cannot revoke'); END`;
         expect(
           Exit.isFailure(
@@ -707,6 +710,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("Kin proof key se
           (yield* sessions.listActive()).find((session) => session.sessionId === phone.sessionId)
             ?.connected,
         ).toBe(true);
+        // Without the failure, revoking phone ends its own key but never cascades to linked.
+        yield* sql`DROP TRIGGER reject_revoke`;
+        yield* sessions.revokeByProofKey("phone");
+        expect(Exit.isFailure(yield* sessions.verify(keyMade.token).pipe(Effect.exit))).toBe(true);
+        expect((yield* sessions.verify(linked.token)).sessionId).toBe(linked.sessionId);
       }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 
