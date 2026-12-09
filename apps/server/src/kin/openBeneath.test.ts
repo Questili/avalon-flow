@@ -192,24 +192,27 @@ describe.skipIf(!(onMac || (onLinux && libcOpenat !== null)) || !symlinksSupport
         Effect.gen(function* () {
           const chosen = yield* Effect.promise(backend.make);
           yield* withBackend(chosen!);
-          // The Mac's own disk names a hard-linked file by whichever link was last opened.
-          const root = onMac
-            ? yield* Effect.acquireRelease(
-                Effect.sync(() => NodeFS.mkdtempSync("/private/tmp/kin-beneath-")),
-                (dir) => Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
-              )
-            : yield* tempDir;
-          const { file, outside } = plantInsideAndOutside(root);
-          const other = NodePath.join(outside, "linked.txt");
-          NodeFS.linkSync(file, other);
-          const first = yield* Effect.promise(() => NodeFS.promises.open(other, "r"));
-          const firstName = yield* Effect.promise(() => chosen!.descriptorPath(first));
-          yield* Effect.promise(() => first.close());
-          assert.strictEqual(firstName, NodeFS.realpathSync(other));
-
-          const opened = yield* Effect.promise(() => openCanonicalFile(file));
-          assert.isOk(opened);
-          assert.strictEqual(yield* Effect.promise(() => readAll(opened!.handle)), "safe-inside");
+          const root = yield* tempDir;
+          const { sub, outside } = plantInsideAndOutside(root);
+          // macOS sometimes (a few in a hundred here) names the file by the link opened last.
+          const refused: Array<number> = [];
+          for (let i = 0; i < 500; i += 1) {
+            const original = NodePath.join(outside, `shared-${i}.txt`);
+            const linked = NodePath.join(sub, `linked-${i}.txt`);
+            NodeFS.writeFileSync(original, `shared-${i}`);
+            NodeFS.linkSync(original, linked);
+            const first = yield* Effect.promise(() => NodeFS.promises.open(original, "r"));
+            yield* Effect.promise(() => chosen!.descriptorPath(first));
+            yield* Effect.promise(() => first.close());
+            const opened = yield* Effect.promise(() => openCanonicalFile(linked));
+            if (opened === null || opened === undefined) refused.push(i);
+            else
+              assert.strictEqual(
+                yield* Effect.promise(() => readAll(opened.handle)),
+                `shared-${i}`,
+              );
+          }
+          assert.deepStrictEqual(refused, []);
         }).pipe(Effect.scoped),
     );
 
