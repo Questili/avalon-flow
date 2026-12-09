@@ -36,10 +36,10 @@ export function agentFenceLabel(backend: AgentFenceBackend, reason?: string): st
  * `thread:delegated-task:command%3A...`, `kin:lead`, or a plain UUID).
  */
 export function agentFenceFolderId(rawId: string, prefix: "t" | "r" = "t"): string {
-  const trimmed = rawId.trim();
-  if (trimmed.length === 0) {
+  if (rawId.trim().length === 0) {
     throw new Error(`Fence ${prefix === "t" ? "thread" : "run"} id must be non-empty`);
   }
-  const digest = NodeCrypto.createHash("sha256").update(trimmed, "utf8").digest("hex").slice(0, 32);
+  // Hash the id as given: two ids that differ only by spaces are two threads with two folders.
+  const digest = NodeCrypto.createHash("sha256").update(rawId, "utf8").digest("hex").slice(0, 32);
   return `${prefix}-${digest}`;
 }
