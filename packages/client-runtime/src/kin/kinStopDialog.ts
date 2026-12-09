@@ -62,15 +62,14 @@ export function kinStopDialogView(input: {
 
 /**
  * A card's options as this viewer may use them: where the host says they may not stop agents in
- * this chat, an option that stops one is left out and `stopNote` says who can.
+ * this chat, an option that stops one is left out.
  */
 export function kinCardStopOptions<O extends { readonly stopsAgent: boolean }>(
   options: ReadonlyArray<O>,
   canStopAgents: boolean | undefined,
-): { readonly options: ReadonlyArray<O>; readonly stopNote: boolean } {
-  if (canStopAgents !== false || !options.some((option) => option.stopsAgent))
-    return { options, stopNote: false };
-  return { options: options.filter((option) => !option.stopsAgent), stopNote: true };
+): ReadonlyArray<O> {
+  if (canStopAgents !== false || !options.some((option) => option.stopsAgent)) return options;
+  return options.filter((option) => !option.stopsAgent);
 }
 
 /** The host's answer that this person may not stop it, with its own sentence. */
@@ -126,8 +125,6 @@ export function kinStopDialogCopy(resolve: M = mFallback) {
     close: resolve(msg({ context: "button, closes the dialog" })`Close`),
     failedOne: (name: string) => resolve(msg`Couldn't stop ${{ name }}.`),
     failedSome: resolve(msg("Couldn't stop them.")),
-    refusedHere: resolve(msg("Only an owner here or whoever manages this group can stop agents.")),
-    cardStopOnly: resolve(msg("Only an owner here or whoever manages this group can stop it.")),
   };
 }
 

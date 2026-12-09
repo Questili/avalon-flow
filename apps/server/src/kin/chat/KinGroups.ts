@@ -714,13 +714,11 @@ const make = Effect.gen(function* () {
       const canManage = yield* query("KinGroups.manage")(
         canManageGroup(chat, person.personId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
       );
-      const canStopAgents = yield* query("KinGroups.mayStop")(
-        kinStopRule({
-          orgId: chat.orgId,
-          personId: person.personId,
-          target: { chatId: chat.chatId },
-        }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
-      );
+      const canStopAgents = yield* kinStopRule({
+        orgId: chat.orgId,
+        personId: person.personId,
+        target: { chatId: chat.chatId },
+      }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
       const members = yield* repo.listMembers(chat);
       const people = new Map(
         (yield* repo.listPeople(chat)).map((row) => [row.personId as string, row.displayName]),

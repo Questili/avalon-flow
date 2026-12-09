@@ -1,5 +1,4 @@
 {
-  "414e3f6e0e5b0df9": "Vide",
   "1cddd78588e82fc5": "Messages",
   "b6bcd5a674924f68": "Pull requests",
   "fa6d4078ba835d1f": "Tickets",
@@ -8108,6 +8107,7 @@
   "956adcc722552806": "Retiré",
   "9ce2ee375ccbe40c": "Rétabli",
   "ba30007427030d21": "Aucun",
+  "414e3f6e0e5b0df9": "Vide",
   "4e4e43e162b49612": "Rien ici",
   "d51ed9d6d48600ea": "Afficher comme",
   "8542eed2eb4b7c54": "Liste",
@@ -8145,8 +8145,6 @@
   "d1e37949be64f38d": "Fermer",
   "91f2605ea8d7f345": ["Impossible d’arrêter ", ["name"], "."],
   "00fb0bbe5db598a6": "Impossible de les arrêter.",
-  "6a92444c0ddca751": "Seul un propriétaire présent ici ou la personne qui gère ce groupe peut arrêter des agents.",
-  "42f7489ed5deac8d": "Seul un propriétaire présent ici ou la personne qui gère ce groupe peut l’arrêter.",
   "66572d546ffcd6f8": "Cette tâche a été abandonnée, son chat est donc en lecture seule.",
   "3072a03c925c9612": "Vous n’êtes pas encore dans ce chat. L’ouvrir vous y ajoute.",
   "d77dc946d3b31b93": "Vous êtes seul sur cette tâche. Choisissez avec qui en discuter.",
@@ -14481,8 +14479,8 @@
   "6af877e8802bedbb": ["(shown as “", ["unicode"], "”)"],
   "9733eb832d61bbbe": "Allow this host for every visual?",
   "636ac6481143620a": "The visual asked for this itself; nobody checked the host. Once allowed, every visual in this workspace can load from it and send it anything a visual shows. Allow only a host you trust. You can remove it later under Team.",
-  "ec137a7ff4ad9eff": "Allow for every visual",
   "97d2cd12765ccb15": "Allowing…",
+  "ec137a7ff4ad9eff": "Allow for every visual",
   "c4ea177c81a5cbb1": [
     "This visual asks to load from",
     " ",

@@ -1,5 +1,4 @@
 {
-  "414e3f6e0e5b0df9": "Vazio",
   "1cddd78588e82fc5": "Chats",
   "b6bcd5a674924f68": "Pull requests",
   "fa6d4078ba835d1f": "Issues",
@@ -8057,6 +8056,7 @@
   "956adcc722552806": "Removido",
   "9ce2ee375ccbe40c": "Restaurado",
   "ba30007427030d21": "Nenhum",
+  "414e3f6e0e5b0df9": "Vazio",
   "4e4e43e162b49612": "Nada aqui",
   "d51ed9d6d48600ea": "Mostrar como",
   "8542eed2eb4b7c54": "Lista",
@@ -8094,8 +8094,6 @@
   "d1e37949be64f38d": "Fechar",
   "91f2605ea8d7f345": ["Não foi possível parar ", ["name"], "."],
   "00fb0bbe5db598a6": "Não foi possível pará-los.",
-  "6a92444c0ddca751": "Só um proprietário que está aqui ou quem gerencia este grupo pode parar agentes.",
-  "42f7489ed5deac8d": "Só um proprietário que está aqui ou quem gerencia este grupo pode parar.",
   "66572d546ffcd6f8": "Esta tarefa foi descartada, então o chat dela é somente leitura.",
   "3072a03c925c9612": "Você ainda não está neste chat. Abrir adiciona você.",
   "d77dc946d3b31b93": "Só você está nesta tarefa. Escolha com quem conversar sobre ela.",
@@ -14428,8 +14426,8 @@
   "6af877e8802bedbb": ["(shown as “", ["unicode"], "”)"],
   "9733eb832d61bbbe": "Allow this host for every visual?",
   "636ac6481143620a": "The visual asked for this itself; nobody checked the host. Once allowed, every visual in this workspace can load from it and send it anything a visual shows. Allow only a host you trust. You can remove it later under Team.",
-  "ec137a7ff4ad9eff": "Allow for every visual",
   "97d2cd12765ccb15": "Allowing…",
+  "ec137a7ff4ad9eff": "Allow for every visual",
   "c4ea177c81a5cbb1": [
     "This visual asks to load from",
     " ",

@@ -1,5 +1,4 @@
 {
-  "414e3f6e0e5b0df9": "비어 있음",
   "1cddd78588e82fc5": "채팅",
   "b6bcd5a674924f68": "풀 리퀘스트",
   "fa6d4078ba835d1f": "이슈",
@@ -7554,6 +7553,7 @@
   "956adcc722552806": "삭제됨",
   "9ce2ee375ccbe40c": "되돌렸습니다",
   "ba30007427030d21": "없음",
+  "414e3f6e0e5b0df9": "비어 있음",
   "4e4e43e162b49612": "여기에는 아무것도 없습니다",
   "d51ed9d6d48600ea": "표시 방식",
   "8542eed2eb4b7c54": "목록",
@@ -7591,8 +7591,6 @@
   "d1e37949be64f38d": "닫기",
   "91f2605ea8d7f345": [["name"], "을(를) 중지하지 못했습니다."],
   "00fb0bbe5db598a6": "중지하지 못했습니다.",
-  "6a92444c0ddca751": "여기 있는 소유자나 이 그룹을 관리하는 사람만 에이전트를 중지할 수 있습니다.",
-  "42f7489ed5deac8d": "여기 있는 소유자나 이 그룹을 관리하는 사람만 중지할 수 있습니다.",
   "66572d546ffcd6f8": "이 작업은 중단되어 채팅은 읽기 전용입니다.",
   "3072a03c925c9612": "아직 이 채팅에 없습니다. 열면 참여하게 됩니다.",
   "d77dc946d3b31b93": "이 작업에는 나만 있습니다. 함께 논의할 사람을 고르세요.",
@@ -13582,8 +13580,8 @@
   "6af877e8802bedbb": ["(shown as “", ["unicode"], "”)"],
   "9733eb832d61bbbe": "Allow this host for every visual?",
   "636ac6481143620a": "The visual asked for this itself; nobody checked the host. Once allowed, every visual in this workspace can load from it and send it anything a visual shows. Allow only a host you trust. You can remove it later under Team.",
-  "ec137a7ff4ad9eff": "Allow for every visual",
   "97d2cd12765ccb15": "Allowing…",
+  "ec137a7ff4ad9eff": "Allow for every visual",
   "c4ea177c81a5cbb1": [
     "This visual asks to load from",
     " ",

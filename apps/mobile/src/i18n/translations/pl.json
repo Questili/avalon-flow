@@ -1,5 +1,4 @@
 {
-  "414e3f6e0e5b0df9": "Puste",
   "1cddd78588e82fc5": "Czaty",
   "b6bcd5a674924f68": "Pull requesty",
   "fa6d4078ba835d1f": "Zgłoszenia",
@@ -8831,6 +8830,7 @@
   "956adcc722552806": "Usunięto",
   "9ce2ee375ccbe40c": "Przywrócono",
   "ba30007427030d21": "Brak",
+  "414e3f6e0e5b0df9": "Puste",
   "4e4e43e162b49612": "Nic tu nie ma",
   "d51ed9d6d48600ea": "Pokaż jako",
   "8542eed2eb4b7c54": "Lista",
@@ -8868,8 +8868,6 @@
   "d1e37949be64f38d": "Zamknij",
   "91f2605ea8d7f345": ["Nie udało się zatrzymać: ", ["name"], "."],
   "00fb0bbe5db598a6": "Nie udało się ich zatrzymać.",
-  "6a92444c0ddca751": "Agentów może zatrzymać tylko właściciel, który tu jest, lub osoba zarządzająca tą grupą.",
-  "42f7489ed5deac8d": "Zatrzymać to może tylko właściciel, który tu jest, lub osoba zarządzająca tą grupą.",
   "66572d546ffcd6f8": "To zadanie zostało porzucone, więc jego czat jest tylko do odczytu.",
   "3072a03c925c9612": "Nie jesteś jeszcze w tym czacie. Otwarcie go doda cię.",
   "d77dc946d3b31b93": "Tylko ty jesteś przy tym zadaniu. Wybierz, z kim je omówić.",
@@ -15537,8 +15535,8 @@
   "6af877e8802bedbb": ["(shown as “", ["unicode"], "”)"],
   "9733eb832d61bbbe": "Allow this host for every visual?",
   "636ac6481143620a": "The visual asked for this itself; nobody checked the host. Once allowed, every visual in this workspace can load from it and send it anything a visual shows. Allow only a host you trust. You can remove it later under Team.",
-  "ec137a7ff4ad9eff": "Allow for every visual",
   "97d2cd12765ccb15": "Allowing…",
+  "ec137a7ff4ad9eff": "Allow for every visual",
   "c4ea177c81a5cbb1": [
     "This visual asks to load from",
     " ",

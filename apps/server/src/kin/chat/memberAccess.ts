@@ -121,6 +121,37 @@ export const actorCanSeeChat = Effect.fn("KinChatMembers.actorCanSeeChat")(funct
   return true;
 });
 
+/**
+ * Whether a person can read a chat right now: the chat is unarchived, the person is still on the
+ * team (`removed_at IS NULL`), has an active membership row (`left_at IS NULL`), and passes the
+ * canonical sight check (`actorCanSeeChat` with the chat's real `team_id` and `task_record_id`).
+ */
+export const personCanReadChat = Effect.fn("KinChatMembers.personCanReadChat")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+  chatId: KinChatId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [chat] = yield* sql<{
+    teamId: string | null;
+    taskRecordId: string | null;
+  }>`SELECT c.team_id AS "teamId", c.task_record_id AS "taskRecordId"
+    FROM kin_chats c
+    JOIN kin_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
+      AND m.principal_kind = 'person' AND m.person_id = ${personId} AND m.left_at IS NULL
+    JOIN kin_people p ON p.org_id = m.org_id AND p.person_id = m.person_id
+      AND p.removed_at IS NULL
+    WHERE c.org_id = ${orgId} AND c.chat_id = ${chatId} AND c.archived_at IS NULL
+    ORDER BY m.member_id LIMIT 1`.pipe(
+    Effect.mapError(toPersistenceSqlError("KinChatMembers.personCanReadChat")),
+  );
+  if (chat === undefined) return false;
+  return yield* actorCanSeeChat(
+    { _tag: "person", orgId, personId },
+    { chatId, teamId: chat.teamId, taskRecordId: chat.taskRecordId },
+  );
+});
+
 /** Batched task-record visibility for one person: returns the subset of `recordIds` they see. */
 export const personVisibleTaskRecords = Effect.fn("KinChatMembers.personVisibleTaskRecords")(
   function* (orgId: KinOrgId, personId: KinPersonId, recordIds: ReadonlyArray<string>) {

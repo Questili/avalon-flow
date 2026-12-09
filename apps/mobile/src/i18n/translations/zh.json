@@ -1,5 +1,4 @@
 {
-  "414e3f6e0e5b0df9": "空",
   "1cddd78588e82fc5": "聊天",
   "b6bcd5a674924f68": "PR",
   "fa6d4078ba835d1f": "issue",
@@ -7363,6 +7362,7 @@
   "956adcc722552806": "已移除",
   "9ce2ee375ccbe40c": "已恢复",
   "ba30007427030d21": "无",
+  "414e3f6e0e5b0df9": "空",
   "4e4e43e162b49612": "这里什么都没有",
   "d51ed9d6d48600ea": "显示为",
   "8542eed2eb4b7c54": "列表",
@@ -7400,8 +7400,6 @@
   "d1e37949be64f38d": "关闭",
   "91f2605ea8d7f345": ["无法停止 ", ["name"], "。"],
   "00fb0bbe5db598a6": "无法停止它们。",
-  "6a92444c0ddca751": "只有在这里的所有者或管理此群组的人可以停止智能体。",
-  "42f7489ed5deac8d": "只有在这里的所有者或管理此群组的人可以停止它。",
   "66572d546ffcd6f8": "此任务已放弃，因此其聊天为只读。",
   "3072a03c925c9612": "你还不在这个聊天中。打开即可加入。",
   "d77dc946d3b31b93": "只有你在这个任务上。选择要和谁讨论。",
@@ -13270,8 +13268,8 @@
   "6af877e8802bedbb": ["(shown as “", ["unicode"], "”)"],
   "9733eb832d61bbbe": "Allow this host for every visual?",
   "636ac6481143620a": "The visual asked for this itself; nobody checked the host. Once allowed, every visual in this workspace can load from it and send it anything a visual shows. Allow only a host you trust. You can remove it later under Team.",
-  "ec137a7ff4ad9eff": "Allow for every visual",
   "97d2cd12765ccb15": "Allowing…",
+  "ec137a7ff4ad9eff": "Allow for every visual",
   "c4ea177c81a5cbb1": [
     "This visual asks to load from",
     " ",

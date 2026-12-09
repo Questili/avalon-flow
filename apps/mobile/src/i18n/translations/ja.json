@@ -1,5 +1,4 @@
 {
-  "414e3f6e0e5b0df9": "空",
   "1cddd78588e82fc5": "チャット",
   "b6bcd5a674924f68": "プルリクエスト",
   "fa6d4078ba835d1f": "Issue",
@@ -7608,6 +7607,7 @@
   "956adcc722552806": "削除しました",
   "9ce2ee375ccbe40c": "元に戻しました",
   "ba30007427030d21": "なし",
+  "414e3f6e0e5b0df9": "空",
   "4e4e43e162b49612": "ここには何もありません",
   "d51ed9d6d48600ea": "表示形式",
   "8542eed2eb4b7c54": "リスト",
@@ -7645,8 +7645,6 @@
   "d1e37949be64f38d": "閉じる",
   "91f2605ea8d7f345": [["name"], "を停止できませんでした。"],
   "00fb0bbe5db598a6": "停止できませんでした。",
-  "6a92444c0ddca751": "エージェントを停止できるのは、ここにいるオーナーかこのグループの管理者だけです。",
-  "42f7489ed5deac8d": "停止できるのは、ここにいるオーナーかこのグループの管理者だけです。",
   "66572d546ffcd6f8": "このタスクは取りやめになったため、チャットは読み取り専用です。",
   "3072a03c925c9612": "まだこのチャットに参加していません。開くと参加します。",
   "d77dc946d3b31b93": "このタスクにいるのはあなただけです。話し合う相手を選んでください。",
@@ -13667,8 +13665,8 @@
   "6af877e8802bedbb": ["(shown as “", ["unicode"], "”)"],
   "9733eb832d61bbbe": "Allow this host for every visual?",
   "636ac6481143620a": "The visual asked for this itself; nobody checked the host. Once allowed, every visual in this workspace can load from it and send it anything a visual shows. Allow only a host you trust. You can remove it later under Team.",
-  "ec137a7ff4ad9eff": "Allow for every visual",
   "97d2cd12765ccb15": "Allowing…",
+  "ec137a7ff4ad9eff": "Allow for every visual",
   "c4ea177c81a5cbb1": [
     "This visual asks to load from",
     " ",
