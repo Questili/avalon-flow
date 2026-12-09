@@ -57,23 +57,53 @@ it("masks address spellings a URL parser opens in a title written after an outsi
     "0x7f.0.0.1",
     "0x7f000001/x",
     "0177.0.0.1/x",
+    // Invisible characters the parser drops inside a numeric host.
+    "93\u200B.184.216.34/c?d=1",
+    "127.0\u00AD.0.1/x",
+    "1572\u200B395042/c?d=1",
+    "1572395042\u200B/c?d=1",
+    // Fullwidth digits, hex and letters, which it folds.
+    "\uFF19\uFF13\uFF0E\uFF11\uFF18\uFF14\uFF0E\uFF12\uFF11\uFF16\uFF0E\uFF13\uFF14/c?d=1",
+    "\uFF10\uFF58\uFF15\uFF44\uFF42\uFF18\uFF44\uFF18\uFF12\uFF12/c?d=1",
+    "\uFF12\uFF11\uFF13\uFF10\uFF17\uFF10\uFF16\uFF14\uFF13\uFF13/x",
+    // A trailing dot on a short numeric host.
+    "1572395042./c?d=1",
+    "0x5db8d822./c?d=1",
+    "0x7f.1./x",
+    "0x7f.0.1./x",
+    // Octal with 11 or more digits.
+    "013556066042/c?d=1",
+    "017700000001/x",
+    "002130706433/x",
+    // A backslash, which it reads as a slash.
+    "1572395042\\c?d=1",
+    "0x5db8d822\\c?d=1",
+    "0x7f.1\\x",
+    "evil.example\\c?d=1",
   ];
-  for (const address of openable) {
-    const shown = standingTitle(`Invented: pay at ${address} today`, true);
-    assert.strictEqual(
-      shown,
-      `Invented: pay at ${ADDRESS_IN_TITLE} today`,
-      JSON.stringify(address),
+  const unmasked = openable.filter((address) => {
+    assert.isTrue(URL.canParse(`https://${address}`), JSON.stringify(address));
+    return (
+      standingTitle(`Invented: pay at ${address} today`, true) !==
+      `Invented: pay at ${ADDRESS_IN_TITLE} today`
     );
-  }
-  for (const title of [
+  });
+  assert.deepStrictEqual(unmasked, []);
+  const changed = [
     "Invented: invoice 20241105",
     "Invented: rate 12.50/hr",
     "Invented: budget 2024/25",
     "Invented: release 1.2.3",
     "Invented: 50% done",
-  ])
-    assert.strictEqual(standingTitle(title, true), title);
+    "Invented: v2.0.1/notes",
+    "Invented: meet 10.30/am",
+    "Invented: pi 3.14/2",
+    "Invented: invoice 20241105.",
+    "Invented: \uFF12\uFF10\uFF12\uFF14年 budget \uFF11\uFF12\uFF0E\uFF15\uFF10",
+    "Invented: back\\slash notes",
+    "Invented: zero\u200Bwidth note",
+  ].filter((title) => standingTitle(title, true) !== title);
+  assert.deepStrictEqual(changed, []);
   // Written before any outside read: whole.
   assert.strictEqual(
     standingTitle("Invented: evil%2Eexample/c", false),

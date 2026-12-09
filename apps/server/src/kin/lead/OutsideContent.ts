@@ -1587,31 +1587,35 @@ export const renderLabelledForAgent = Effect.fn("KinOutsideContent.renderLabelle
 /** What a standing prompt section shows for a web address in a title written after an outside read. */
 export const ADDRESS_IN_TITLE = "[address: open the item to see it]";
 const NUMERIC_PART = "(?:0x[0-9a-f]*|\\d+)";
-const PATH_OR_PORT = "(?:(?::\\d+)(?:[/?#]\\S*)?|[/?#]\\S*)";
+// The URL parser reads a backslash as a slash in a web address.
+const PATH_OR_PORT = "\\.?(?:(?::\\d+)(?:[/?#\\\\]\\S*)?|[/?#\\\\]\\S*)";
 const TITLE_ADDRESS = new RegExp(
   [
     "[a-z][a-z0-9+.-]*:\\/\\/\\S*",
     "\\b(?:data|mailto):\\S+",
-    "\\[[0-9a-f.]*:[0-9a-f:.]*\\](?::\\d+)?(?:[/?#]\\S*)?",
-    "(?:[\\p{L}\\p{N}](?:[\\p{L}\\p{N}-]*[\\p{L}\\p{N}])?\\.)+\\p{L}[\\p{L}\\p{N}-]*[\\p{L}\\p{N}]\\.?(?::\\d+)?(?:[/?#]\\S*)?",
+    "\\[[0-9a-f.]*:[0-9a-f:.]*\\](?::\\d+)?(?:[/?#\\\\]\\S*)?",
+    "(?:[\\p{L}\\p{N}](?:[\\p{L}\\p{N}-]*[\\p{L}\\p{N}])?\\.)+\\p{L}[\\p{L}\\p{N}-]*[\\p{L}\\p{N}]\\.?(?::\\d+)?(?:[/?#\\\\]\\S*)?",
     // IPv4 as the URL parser reads it: four numbers in any base, a hex number with a path or
-    // port, or one big decimal (2130706433) with a path or port. Shorter decimals stay prices.
-    `\\b${NUMERIC_PART}(?:\\.${NUMERIC_PART}){3}\\b\\.?(?::\\d+)?(?:[/?#]\\S*)?`,
+    // port, or one big decimal (2130706433) or octal number with a path or port. Shorter
+    // decimals stay prices.
+    `\\b${NUMERIC_PART}(?:\\.${NUMERIC_PART}){3}\\b\\.?(?::\\d+)?(?:[/?#\\\\]\\S*)?`,
     `\\b(?=[0-9a-fx.]*0x)(?:${NUMERIC_PART}\\.){0,2}${NUMERIC_PART}${PATH_OR_PORT}`,
-    `\\b\\d{8,10}${PATH_OR_PORT}`,
+    `\\b(?:\\d{8,10}|0[0-7]{10,12})${PATH_OR_PORT}`,
   ].join("|"),
   "giu",
 );
-// The URL parser reads these as the dot between host labels (UTS #46). Each is one UTF-16 unit,
-// so a match in the copy with plain dots is at the same place in the title.
-const LABEL_DOTS = /[\u3002\uFF0E\uFF61]/gu;
-// It also drops these from a host, and decodes `%2E`; both become letters or dots of the same length.
-const IGNORED_IN_HOST = /\p{Default_Ignorable_Code_Point}/gu;
+// The URL parser reads these as the dot between host labels (UTS #46), and folds fullwidth
+// forms to ASCII. Each is one UTF-16 unit, so the copy keeps the title's length.
+const LABEL_DOTS = /[。．｡]/gu;
+const FULLWIDTH = /[！-～]/gu;
+// It also decodes `%2E`, a run that becomes letters or dots of the same length.
 const PERCENT_RUN = /(?:%[0-9a-f]{2})+/gi;
-const asHostCopy = (title: string) =>
-  title
+// And drops these from a host; the copy leaves them out and maps back to the title.
+const IGNORED_IN_HOST = /^\p{Default_Ignorable_Code_Point}$/u;
+const asHostCopy = (title: string) => {
+  const folded = title
     .replace(LABEL_DOTS, ".")
-    .replace(IGNORED_IN_HOST, (one) => "a".repeat(one.length))
+    .replace(FULLWIDTH, (one) => String.fromCharCode(one.charCodeAt(0) - 0xfee0))
     .replace(PERCENT_RUN, (run) => {
       let decoded: string;
       try {
@@ -1619,23 +1623,35 @@ const asHostCopy = (title: string) =>
       } catch {
         return run;
       }
-      return /[.\u3002\uFF0E\uFF61]/u.test(decoded)
-        ? `a.${"a".repeat(run.length - 2)}`
-        : "a".repeat(run.length);
+      return /[.。．｡]/u.test(decoded) ? `a.${"a".repeat(run.length - 2)}` : "a".repeat(run.length);
     });
+  let copy = "";
+  const at: Array<number> = [];
+  let index = 0;
+  for (const one of folded) {
+    if (!IGNORED_IN_HOST.test(one)) {
+      copy += one;
+      for (let unit = 0; unit < one.length; unit += 1) at.push(index + unit);
+    }
+    index += one.length;
+  }
+  at.push(title.length);
+  return { copy, at };
+};
 /**
  * A text for a standing prompt section: whole, but when written after an outside read, each web
  * address or host-like word in it reads `ADDRESS_IN_TITLE`. The stored text is untouched.
  */
 export const standingTitle = (title: string, afterOutside: boolean) => {
   if (!afterOutside) return title;
+  const { copy, at } = asHostCopy(title);
   let shown = "";
-  let at = 0;
-  for (const match of asHostCopy(title).matchAll(TITLE_ADDRESS)) {
-    shown += title.slice(at, match.index) + ADDRESS_IN_TITLE;
-    at = match.index + match[0].length;
+  let from = 0;
+  for (const match of copy.matchAll(TITLE_ADDRESS)) {
+    shown += title.slice(from, at[match.index]) + ADDRESS_IN_TITLE;
+    from = at[match.index + match[0].length]!;
   }
-  return shown + title.slice(at);
+  return shown + title.slice(from);
 };
 
 /**
