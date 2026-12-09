@@ -1608,6 +1608,41 @@ const fieldCards = Effect.fn("test.fieldCards")(function* () {
   return { answer, sql };
 });
 
+it.effect("a long typed answer stays whole on the settled card, up to a message's wire bound", () =>
+  Effect.gen(function* () {
+    const { chat, open, asks } = yield* seed();
+    const opened = yield* open({
+      clientId: "long-words",
+      question: "What should the crew know about the west bay?",
+      options: [{ label: "Send" }],
+      blocks: {
+        v: 1,
+        show: [],
+        ask: [{ type: "words", id: "words", label: "Your answer", fallback: "Your answer" }],
+        buttons: [{ id: "submit", label: "Send", does: "submit" }],
+      },
+    });
+    const { widget } = yield* asks.read(opened.askId, [zoya]);
+    // Past the 2,000 characters the settled card used to keep.
+    const words = "Keep the invented west bay free until the van leaves. ".repeat(80).trim();
+    const over = yield* Effect.flip(
+      chat.act([zoya], {
+        ...tap(widget),
+        actionId: KIN_ASK_SUBMIT_ACTION,
+        value: { button: "submit", words: "x".repeat(1_000_001) },
+      }),
+    );
+    assert.propertyVal(over, "_tag", "KinChatError");
+    yield* chat.act([zoya], {
+      ...tap(widget),
+      actionId: KIN_ASK_SUBMIT_ACTION,
+      value: { button: "submit", words },
+    });
+    const settled = decode((yield* asks.read(opened.askId, [zoya])).widget.state);
+    assert.strictEqual(settled.answerWords, words);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("an ordinary card shows every answer as typed, to everyone in the chat it is in", () =>
   Effect.gen(function* () {
     const { answer, sql } = yield* fieldCards();

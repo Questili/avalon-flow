@@ -168,6 +168,9 @@ const STALL_MS = 120_000;
 // Room left for the heading and for entry keys Kin replaces with longer names when it stores.
 /** Where a long reply turns into its next message: each part whole, in order, nothing cut. */
 const REPLY_PART_CHARS = 16_000;
+/** What a reply's readers are told when figures made for it couldn't be posted after it. */
+export const figuresUnshownLine = (count: number) =>
+  `${count === 1 ? "1 figure" : `${count} figures`} made for the reply above couldn't be shown.`;
 const MORNING_HEADROOM = 200;
 /** The morning page Kin posts when the turn wrote none: its one quiet line, under Needs you. */
 export const QUIET_PAGE = "## Needs you\n\nNothing new needs you.";
@@ -1867,18 +1870,31 @@ const make = Effect.gen(function* () {
       if (result._tag === "withheld") wake.withheld = { ...result, auxiliary: true };
     }
     if (!(yield* hasFigures(wake))) return;
-    // What the reply had no room for follows it, each in a message of its own, never dropped.
+    // What the reply had no room for follows it, each in a message of its own, never dropped: a
+    // failed post is tried once more, and what still can't go is said in the chat, not only logged.
     if (wake.withheld === null) {
-      const posted = yield* gate
+      const settle = gate
         .settleFigures(lead, wake.lane.chatId, wake.lane.mode === "reply" ? "answer" : "evidence")
         .pipe(
           Effect.as(true),
           Effect.orElseSucceed(() => false),
         );
-      if (posted) return;
+      if ((yield* settle) || (yield* settle)) return;
     }
     const removed = yield* chat.discardFigures({ ...wake, chatId: wake.lane.chatId });
-    if (removed > 0) yield* journal(wake, [`Omitted ${removed} unplaced answer figures.`]);
+    if (removed === 0) return;
+    yield* journal(wake, [`Omitted ${removed} unplaced answer figures.`]);
+    if (wake.withheld === null && slot !== undefined)
+      yield* chat
+        .notice({
+          orgId: wake.orgId,
+          chatId: wake.lane.chatId,
+          audience: "chat",
+          messageId: KinMessageId.make(`kin-figures-unshown:${wake.wakeupId}`),
+          sourceWakeupId: wake.wakeupId,
+          body: figuresUnshownLine(removed),
+        })
+        .pipe(Effect.catchCause(() => Effect.logWarning("Kin couldn't say figures went unshown")));
   });
   const orderedItems = (projection: {
     readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;

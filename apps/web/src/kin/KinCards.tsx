@@ -140,7 +140,7 @@ import {
 import { Link, useNavigate } from "@tanstack/react-router";
 import { KinMarkdown } from "./KinMarkdown";
 import { KinFoldText } from "./KinFold";
-import { KIN_FOLD_DETAIL } from "@t3tools/client-runtime/kin/kinFold";
+import { kinCardFold } from "@t3tools/client-runtime/kin/kinFold";
 import { SecretRequestCard } from "../components/chat/SecretRequestCard";
 import { openKinDoc } from "./KinFilePreview";
 import type { KinPlaceSearch } from "./kinPlaces";
@@ -834,6 +834,7 @@ function KinChoiceCard(props: {
       ? (blocks?.buttons.find((button) => button.id === lastStatus?.optionId)?.label ?? null)
       : null);
   const answered = kinChoiceAnswered(choice, props.viewerPersonId, sentLabel);
+  const cardFold = kinCardFold(answered === null && phase === "open");
   const sendTapOwner = kinSendTapOwner(choice, props.viewerPersonId);
   const editable =
     sendTapOwner === null &&
@@ -1092,7 +1093,7 @@ function KinChoiceCard(props: {
       )}
       <p className="font-medium text-foreground">{choice.question}</p>
       {blocks !== null ? (
-        <KinAskShows show={blocks.show} environmentId={environmentId} />
+        <KinAskShows show={blocks.show} environmentId={environmentId} fold={cardFold} />
       ) : choice.send !== null && shownEdit !== null ? (
         <KinSendEditor
           send={choice.send}
@@ -1129,10 +1130,7 @@ function KinChoiceCard(props: {
       ) : choice.draft !== null ? (
         <KinChoiceDraft draft={choice.draft} environmentId={environmentId} choice={choice} />
       ) : choice.detail === null ? null : (
-        <KinFoldText
-          text={choice.detail}
-          fold={answered !== null || phase !== "open" ? KIN_FOLD_DETAIL : null}
-        >
+        <KinFoldText text={choice.detail} fold={cardFold}>
           {(shown) => <p className="whitespace-pre-line text-xs text-muted-foreground">{shown}</p>}
         </KinFoldText>
       )}

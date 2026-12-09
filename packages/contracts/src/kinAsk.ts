@@ -2,7 +2,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
 import { EnvironmentAuthorizationError } from "./auth.ts";
-import { KinChatError, KinOrgId } from "./kinChat.ts";
+import { KIN_MESSAGE_BODY_MAX_LENGTH, KinChatError, KinOrgId } from "./kinChat.ts";
 
 import { KinText, KinTrimmedText, NonNegativeInt, PositiveInt } from "./baseSchemas.ts";
 import { ChatAttachmentId } from "./chatAttachment.ts";
@@ -115,7 +115,8 @@ export const KIN_ASK_SUBMIT_ACTION = "submit";
 export const KinAskSubmit = Schema.Struct({
   button: id,
   values: Schema.optionalKey(Schema.Record(id, fieldValue)),
-  words: Schema.optionalKey(longText),
+  /** A person's own words, bounded only as a message is, by the wire. */
+  words: Schema.optionalKey(KinText.check(Schema.isMaxLength(KIN_MESSAGE_BODY_MAX_LENGTH))),
   attachmentId: Schema.optionalKey(ChatAttachmentId),
 });
 export type KinAskSubmit = typeof KinAskSubmit.Type;

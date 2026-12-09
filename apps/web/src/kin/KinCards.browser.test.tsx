@@ -1124,6 +1124,51 @@ const oneAsk = (blocks: unknown, change: Record<string, unknown> = {}): KinWidge
   });
 
 describe("an ask card", () => {
+  it.each([
+    {
+      name: "a money proposal",
+      text: Array.from(
+        { length: 14 },
+        (_, at) => `Invented line ${at + 1}: ₹${at + 1},000.00`,
+      ).join("\n"),
+      buttons: [
+        {
+          id: "option-1",
+          label: "Record the payment",
+          line: "See the exact figures above.",
+          main: true,
+          protected: true,
+          does: { action: "payment.correct" },
+        },
+        { id: "option-2", label: "Not now", does: "answer" },
+      ],
+    },
+    {
+      name: "an agent's ask",
+      text: "Invented terms for the warehouse lease, as the landlord sent them. ".repeat(20).trim(),
+      buttons: [
+        { id: "option-1", label: "Sign it", does: "answer" },
+        { id: "option-2", label: "Ask for changes", does: "answer" },
+      ],
+    },
+  ])(
+    "$name built from blocks shows every word while it waits for its answer",
+    async ({ text, buttons }) => {
+      setup();
+      const blocks = {
+        v: 1,
+        show: [{ type: "text", text, fallback: text.slice(0, 600) }],
+        ask: [],
+        buttons,
+      };
+      const end = text.slice(-12).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      await using screen = await render(view(oneAsk(blocks, { detail: text })));
+      await expect.element(screen.getByText(new RegExp(end))).toBeVisible();
+      await expect.element(page.getByRole("button", { name: "Show more" })).not.toBeInTheDocument();
+      await expect.element(page.getByRole("button", { name: buttons[0]!.label })).toBeVisible();
+    },
+  );
+
   it("a card waiting for its answer shows its whole long detail; once answered it folds", async () => {
     setup();
     const lines = Array.from({ length: 30 }, (_, at) => `Invented term ${at + 1}.`);

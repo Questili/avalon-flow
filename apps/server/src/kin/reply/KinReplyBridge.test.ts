@@ -308,6 +308,8 @@ const setup = Effect.fn("test.setup")(function* (input: {
   readonly removedSecrets?: Array<string>;
   readonly sendOnly?: true | "default";
   readonly postError?: KinChatError;
+  /** Posting the reply's follow-on figures fails once, or every time. */
+  readonly settleFigures?: "once" | "always";
   readonly onNotice?: () => void;
   readonly leadName?: string;
   /** What the turn was given, as the runner says it on begin. */
@@ -417,8 +419,22 @@ const setup = Effect.fn("test.setup")(function* (input: {
   };
   const gate = Context.get(services, KinLevelGate);
   const { beforeReply, beforeExtend, afterExtend, journalLines, postError, onNotice } = input;
+  let settleFails =
+    input.settleFigures === "always" ? Infinity : input.settleFigures === "once" ? 1 : 0;
   const gated = Context.add(services, KinLevelGate, {
     ...gate,
+    settleFigures: (...args) =>
+      Effect.suspend(() =>
+        settleFails > 0
+          ? Effect.sync(() => (settleFails -= 1)).pipe(
+              Effect.andThen(
+                Effect.fail(
+                  new KinChatError({ reason: "unavailable", message: "Invented post failure." }),
+                ),
+              ),
+            )
+          : gate.settleFigures(...args),
+      ),
     postReply:
       beforeReply === undefined && postError === undefined
         ? gate.postReply
@@ -2135,7 +2151,49 @@ it.effect("charts past what the reply holds follow it as messages, never dropped
       2,
     );
     assert.lengthOf(yield* sql`SELECT 1 FROM kin_turn_figures WHERE message_id IS NOT NULL`, 6);
+    // Each follow-on is the turn's own, as the reply is: same wake-up, so the same outside mark.
+    const turns = yield* sql<{ source: string | null; posting: string | null }>`SELECT
+        source_wakeup_id AS source, posting_wakeup_id AS posting FROM kin_messages
+      WHERE chat_id = ${chatId} AND author_kind = 'agent'`;
+    assert.isAtLeast(turns.length, 3);
+    for (const turn of turns) assert.strictEqual(turn.source ?? turn.posting, wakeupId);
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["once", "always"] as const)(
+  "follow-on figures whose post fails %s are tried again, else the reply's readers are told",
+  (fails) =>
+    Effect.gen(function* () {
+      const { chats, identity, owner, chatId, wakeupId, fake, runId, complete, posted, sql } =
+        yield* setup({ ask: "How were signups this week?", settleFigures: fails });
+      const lead = Option.getOrThrow(
+        yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId }),
+      );
+      for (let at = 1; at <= 6; at += 1)
+        yield* chats.chart(lead, {
+          chatId,
+          clientMessageId: `signups-${at}`,
+          intent: "answer",
+          chart: "bar",
+          title: `Invented signups ${at}`,
+          unit: { kind: "count" },
+          labels: ["Mon", "Tue"],
+          series: [{ name: "Signups", values: [at, at + 1] }],
+        });
+      fake.items = [text("a", 1, "Signups doubled.", runId)];
+      yield* complete;
+      const rows = yield* posted;
+      const charts = rows.filter((row) => (row.widgetId ?? "").startsWith("chart:"));
+      const told = rows.filter((row) => row.body === ReplyBridge.figuresUnshownLine(2));
+      if (fails === "once") {
+        assert.lengthOf(charts, 2);
+        assert.lengthOf(told, 0);
+      } else {
+        assert.lengthOf(charts, 0);
+        assert.lengthOf(told, 1);
+      }
+      assert.lengthOf(yield* sql`SELECT 1 FROM kin_turn_figures WHERE message_id IS NULL`, 0);
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect.each([

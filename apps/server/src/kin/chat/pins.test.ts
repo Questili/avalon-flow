@@ -2,6 +2,7 @@
 import { assert, it } from "@effect/vitest";
 import { KinAgentId, KinPersonId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Tracer from "effect/Tracer";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as NodeFS from "node:fs";
@@ -95,6 +96,48 @@ const setup = Effect.gen(function* () {
     });
   return { sql, rhea, meera, zoya, chats, pins, input, project, addZoya, task, create };
 });
+
+it.effect("reads any number of pins in the same number of statements", () =>
+  Effect.gen(function* () {
+    const { sql, rhea, zoya, pins, input, task, addZoya } = yield* setup;
+    yield* addZoya;
+    const statementsOf = Effect.fn("test.statementsOf")(function* (
+      who: Parameters<typeof pins.list>[0],
+    ) {
+      let count = 0;
+      const tracer = Tracer.make({
+        span(options) {
+          const span = new Tracer.NativeSpan(options);
+          const end = span.end.bind(span);
+          span.end = (endTime, exit) => {
+            end(endTime, exit);
+            if (typeof span.attributes.get("db.query.text") === "string") count += 1;
+          };
+          return span;
+        },
+      });
+      const read = yield* pins.list(who, input).pipe(Effect.withTracer(tracer));
+      return { count, pins: read.pins.length };
+    });
+    const pinNew = Effect.fn("test.pinNew")(function* (from: number, to: number) {
+      for (let at = from; at < to; at += 1) {
+        const row = yield* task(`import:pin-count:${at}`);
+        yield* sql`INSERT INTO kin_chat_pins (org_id, chat_id, record_id, pinned_by_person_id,
+            pinned_at, pin_id)
+          VALUES (${input.orgId}, ${input.chatId}, ${row.recordId}, ${rhea.personId}, ${at},
+            ${`pin-count-${at}`})`;
+      }
+    });
+    yield* pinNew(0, 3);
+    const few = { owner: yield* statementsOf([rhea]), member: yield* statementsOf([zoya]) };
+    yield* pinNew(3, 200);
+    const many = { owner: yield* statementsOf([rhea]), member: yield* statementsOf([zoya]) };
+    assert.strictEqual(many.owner.pins, 200);
+    assert.strictEqual(many.member.pins, 200);
+    assert.strictEqual(many.owner.count, few.owner.count);
+    assert.strictEqual(many.member.count, few.member.count);
+  }).pipe(Effect.provide(layer)),
+);
 
 it.effect("refuses a project a group member cannot open", () =>
   Effect.gen(function* () {

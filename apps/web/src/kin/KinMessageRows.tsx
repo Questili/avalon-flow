@@ -965,7 +965,9 @@ export function KinPendingRow(props: {
           aria-label={label}
           className={cn(BUBBLE, "whitespace-pre-wrap", !failed && "opacity-70")}
         >
-          {entry.body}
+          <KinFoldText text={entry.body} fold={KIN_FOLD_MESSAGE}>
+            {(shown) => shown}
+          </KinFoldText>
         </div>
       ) : null}
       <div className="flex items-center gap-1 px-1">

@@ -739,7 +739,7 @@ export const KinChoiceCardState = Schema.Struct({
   draftDoc: Schema.optionalKey(
     Schema.Struct({ recordId: KinTrimmedText, key: KinRefKey, version: PositiveInt }),
   ),
-  // An agent's kin_ask offers at most four; Kin's own cards, such as a statement's currency, up to eight.
+  // As many options as the asker gives: an agent's kin_ask or one of Kin's own cards, such as a statement's currency.
   /** For one-button asks, include that button plus the ask's other option or "Reply in words". */
   options: Schema.Array(KinChoiceOption).check(Schema.isMinLength(2)),
   /** A picture of what is asked about, such as a new logo: a file in this card's chat. */
@@ -771,7 +771,7 @@ export const KinChoiceCardState = Schema.Struct({
    */
   toldTo: Schema.optionalKey(KinTrimmedText.check(Schema.isMaxLength(200))),
   /** What the person wrote: their words (on the card or in chat), else the values they filled in. */
-  answerWords: Schema.optionalKey(KinText.check(Schema.isMaxLength(2000))),
+  answerWords: Schema.optionalKey(KinText),
   /** Who settled the card, by name at the time; set by the host beside `answer`. */
   decidedBy: Schema.optionalKey(
     Schema.Struct({

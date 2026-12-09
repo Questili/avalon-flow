@@ -1,5 +1,5 @@
 import { KIN_DEVICE_COPY } from "@t3tools/client-runtime/kin/kinDevice";
-import { KIN_FOLD_DETAIL } from "@t3tools/client-runtime/kin/kinFold";
+import { kinCardFold } from "@t3tools/client-runtime/kin/kinFold";
 import { KinFoldText } from "../components/KinFold";
 import { KIN_CARD_COPY } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import { kinBodyMarkdown } from "@t3tools/client-runtime/kin/kinChatFeed";
@@ -837,6 +837,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
       ? (blocks?.buttons.find((button) => button.id === lastStatus?.optionId)?.label ?? null)
       : null);
   const answered = kinChoiceAnswered(choice, props.viewerPersonId, sentLabel);
+  const cardFold = kinCardFold(answered === null && phase === "open");
   const sendTapOwner = kinSendTapOwner(choice, props.viewerPersonId);
   const editable =
     sendTapOwner === null &&
@@ -1174,7 +1175,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
           className="font-t3-bold text-foreground"
         />
         {blocks !== null ? (
-          <KinAskShows show={blocks.show} />
+          <KinAskShows show={blocks.show} fold={cardFold} />
         ) : choice.send !== null && shownEdit !== null ? (
           <SendEditor
             send={choice.send}
@@ -1211,10 +1212,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
             }
           />
         ) : choice.detail === null ? null : (
-          <KinFoldText
-            text={choice.detail}
-            fold={answered !== null || phase !== "open" ? KIN_FOLD_DETAIL : null}
-          >
+          <KinFoldText text={choice.detail} fold={cardFold}>
             {(shown) => (
               <Text textRole="footnote" className="text-foreground-secondary">
                 {shown}

@@ -4,14 +4,29 @@ import { cutText } from "../text.ts";
 export const messageBodyLimit = 8_000;
 const textFieldLimit = 2_000;
 
-const cut = (field: string, limit: number) => {
+/** Where the rest of a cut message is: its read, by the ids the quote carries. */
+type ReadRest = { readonly message: string; readonly chat?: string | undefined };
+
+const cut = (field: string, limit: number, rest?: ReadRest) => {
   if (field.length <= limit) return field;
   const code = field.charCodeAt(limit - 1);
   const end = code >= 0xd800 && code <= 0xdbff ? limit - 1 : limit;
   return cutText(field, end, {
     boundary: "codeUnit",
-    mark: (omitted) => `…[truncated ${omitted} chars]`,
+    mark: (omitted) =>
+      rest === undefined
+        ? `…[truncated ${omitted} chars]`
+        : `…[truncated ${omitted} chars; read it whole: kin_chat_read with messageId ${rest.message}${rest.chat === undefined ? "" : ` and chatId ${rest.chat}`}]`,
   });
+};
+
+/** The message a quoted body belongs to, when the quote names it. */
+const restOf = (holder: unknown): ReadRest | undefined => {
+  if (typeof holder !== "object" || holder === null) return undefined;
+  const { message, chat } = holder as { message?: unknown; chat?: unknown };
+  return typeof message === "string"
+    ? { message, ...(typeof chat === "string" ? { chat } : {}) }
+    : undefined;
 };
 
 // Markup, control, format (bidi, zero-width) and line-separator characters.
@@ -44,11 +59,13 @@ export type CapText = boolean | { readonly whole: ReadonlyArray<string> };
 export function encoded(value: unknown, capText: CapText = false): string {
   const whole = typeof capText === "object" ? capText.whole : [];
   const json =
-    JSON.stringify(value, (key, field: unknown) =>
-      !capText || typeof field !== "string" || whole.includes(key)
+    JSON.stringify(value, function (this: unknown, key, field: unknown) {
+      return !capText || typeof field !== "string" || whole.includes(key)
         ? field
-        : cut(field, key === "body" ? messageBodyLimit : textFieldLimit),
-    ) ?? "null";
+        : key === "body"
+          ? cut(field, messageBodyLimit, restOf(this))
+          : cut(field, textFieldLimit);
+    }) ?? "null";
   return json.replace(unsafeOrEscape, (character) =>
     character.startsWith("\\") ? (controls[character] ?? character) : unicodeEscape(character),
   );

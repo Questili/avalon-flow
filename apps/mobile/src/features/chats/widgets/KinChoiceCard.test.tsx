@@ -431,6 +431,48 @@ const card = (widget: KinWidget, viewer = "rhea", direct = false) => (
 const before = (first: Element, second: Element) =>
   (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 
+it.each([
+  {
+    name: "a money proposal",
+    text: Array.from({ length: 14 }, (_, at) => `Invented line ${at + 1}: ₹${at + 1},000.00`).join(
+      "\n",
+    ),
+    buttons: [
+      {
+        id: "option-1",
+        label: "Record the payment",
+        line: "See the exact figures above.",
+        main: true,
+        protected: true,
+        does: { action: "payment.correct" },
+      },
+      { id: "option-2", label: "Not now", does: "answer" },
+    ],
+  },
+  {
+    name: "an agent's ask",
+    text: "Invented terms for the warehouse lease, as the landlord sent them. ".repeat(20).trim(),
+    buttons: [
+      { id: "option-1", label: "Sign it", does: "answer" },
+      { id: "option-2", label: "Ask for changes", does: "answer" },
+    ],
+  },
+])(
+  "$name built from blocks shows every word while it waits for its answer",
+  ({ text, buttons }) => {
+    using screen = setup();
+    const blocks = {
+      v: 1,
+      show: [{ type: "text", text, fallback: text.slice(0, 600) }],
+      ask: [],
+      buttons,
+    };
+    screen.render(card(oneAsk(blocks, { detail: text })));
+    expect(screen.container.textContent).toContain(text.slice(-40));
+    expect(screen.container.textContent).not.toContain("Show more");
+  },
+);
+
 it("a card waiting for its answer shows its whole long detail; once answered it folds", () => {
   using screen = setup();
   const detail = Array.from({ length: 30 }, (_, at) => `Invented term ${at + 1}.`).join("\n");
@@ -951,6 +993,58 @@ const groupLine = (viewer: string, ended?: { readonly ending: string; readonly a
     onOpenReceipt={() => {}}
   />
 );
+it("a person's long message folds on the phone, and reads aloud folded with Show more", () => {
+  using screen = setup();
+  const body = Array.from({ length: 60 }, (_, at) => `Invented site note ${at + 1}.`).join("\n");
+  screen.render(
+    <KinMessageBubble
+      row={
+        {
+          type: "message",
+          own: true,
+          continues: false,
+          showAuthor: false,
+          authorLabel: "Rhea",
+          authorKind: "person",
+          footerInFeed: true,
+          message: {
+            orgId: "org-1",
+            chatId: "finance-rhea",
+            messageId: "long-1",
+            author: { _tag: "human", personId: "rhea", memberId: "member-rhea" },
+            body,
+            status: "posted",
+            createdAt: "2026-11-30T08:00:00.000Z",
+            editedAt: null,
+            widgetId: null,
+          },
+        } as never
+      }
+      markdownStyle={{} as never}
+      ownMarkdownStyle={{} as never}
+      updateMarkdownStyle={{} as never}
+      onLinkPress={() => {}}
+      widget={undefined}
+      environmentId={ENV}
+      viewerPersonId={"rhea" as KinPersonId}
+      reactions={[]}
+      onReact={null}
+      onOpenActions={null}
+      direct={false}
+      onPressPreview={() => {}}
+      onOpenReceipt={() => {}}
+    />,
+  );
+  expect(screen.container.textContent).toContain("Invented site note 40.");
+  expect(screen.container.textContent).not.toContain("Invented site note 60.");
+  const labelled = [...screen.container.querySelectorAll("[aria-label]")]
+    .map((one) => one.getAttribute("aria-label") ?? "")
+    .find((label) => label.includes("Invented site note 1."));
+  expect(labelled).toContain("Show more");
+  expect(labelled).not.toContain("Invented site note 60.");
+  expect(screen.container.textContent).toContain("Show more");
+});
+
 const withdrawnAsk = (widget: KinWidget): KinWidget =>
   ({
     ...widget,

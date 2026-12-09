@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { KIN_FOLD_DETAIL } from "@t3tools/client-runtime/kin/kinFold";
+import { kinCardFold } from "@t3tools/client-runtime/kin/kinFold";
 import { KinFoldText } from "../components/KinFold";
 import {
   kinCardView,
@@ -8,6 +8,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import {
   kinChoiceAnswered,
+  kinChoicePhase,
   kinChoiceCardView,
   kinChoiceUndoneLine,
 } from "@t3tools/client-runtime/kin/kinChoicePresentation";
@@ -87,6 +88,7 @@ const KinGroupQuestion = memo(function KinGroupQuestion(props: {
   const choice = kinChoiceCardView(props.widget);
   if (choice === null) return null;
   const answered = kinChoiceAnswered(choice, props.viewerPersonId, null);
+  const cardFold = kinCardFold(answered === null && kinChoicePhase(choice, nowMs) === "open");
   const undone = kinChoiceUndoneLine(choice, props.viewerPersonId, new Date(nowMs));
   return (
     <Pressable
@@ -106,7 +108,7 @@ const KinGroupQuestion = memo(function KinGroupQuestion(props: {
         {choice.question}
       </Text>
       {expanded && choice.detail !== null ? (
-        <KinFoldText text={choice.detail} fold={KIN_FOLD_DETAIL}>
+        <KinFoldText text={choice.detail} fold={cardFold}>
           {(shown) => (
             <Text textRole="footnote" className="text-foreground-secondary">
               {shown}

@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { KIN_FOLD_DETAIL } from "@t3tools/client-runtime/kin/kinFold";
+import type { KinFold } from "@t3tools/client-runtime/kin/kinFold";
 import { KinFoldText } from "../components/KinFold";
 import {
   KIN_ASK_FOR_COPY,
@@ -9,6 +9,7 @@ import {
   type KinAskFilled,
   type KinAskInputView,
   type KinAskShowView,
+  kinAskWordsTooLong,
 } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, KinOrgId, KinPersonId, KinWidgetId } from "@t3tools/contracts";
@@ -123,7 +124,11 @@ const showKey = (block: KinAskShowView) => {
 };
 
 /** What the card shows, in the host's order: words, figures, tables with what changed, files. */
-export function KinAskShows(props: { readonly show: ReadonlyArray<KinAskShowView> }) {
+export function KinAskShows(props: {
+  readonly show: ReadonlyArray<KinAskShowView>;
+  /** `kinCardFold`: null while the card waits for an answer, so nothing in it folds. */
+  readonly fold: KinFold | null;
+}) {
   return props.show.map((block) => {
     const key = showKey(block);
     switch (block.kind) {
@@ -138,7 +143,7 @@ export function KinAskShows(props: { readonly show: ReadonlyArray<KinAskShowView
             {block.text}
           </Text>
         ) : (
-          <KinFoldText key={key} text={block.text} fold={KIN_FOLD_DETAIL}>
+          <KinFoldText key={key} text={block.text} fold={props.fold}>
             {(shown) => (
               <Text textRole="footnote" className="text-foreground-secondary">
                 {shown}
@@ -307,6 +312,15 @@ export function KinAskInputs(props: {
                   : "min-h-8 font-sans text-base text-foreground"
               }
             />
+            {input.kind === "words" && kinAskWordsTooLong(filled[input.id] ?? "") !== null ? (
+              <Text
+                accessibilityRole="alert"
+                textRole="footnote"
+                className="text-danger-foreground"
+              >
+                {kinAskWordsTooLong(filled[input.id] ?? "")}
+              </Text>
+            ) : null}
           </View>
         );
       })}

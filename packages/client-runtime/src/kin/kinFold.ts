@@ -36,5 +36,29 @@ export function kinFoldStart(text: string, fold: KinFold): string | null {
   if (byLines.length <= fold.chars) return byLines.trimEnd();
   const cut = byLines.slice(0, fold.chars);
   const space = cut.search(/\s\S*$/);
-  return (space > fold.chars / 2 ? cut.slice(0, space) : cut).trimEnd();
+  if (space > fold.chars / 2) return cut.slice(0, space).trimEnd();
+  return byLines.slice(0, whole(byLines, fold.chars)).trimEnd();
 }
+
+// What only ever joins the character before it: a mark, a joiner, a variation selector.
+const JOINS_BEFORE = /^(?:\p{M}|\u200d|\ufe0e|\ufe0f)/u;
+/** An end at or before `end` that splits no character: no surrogate pair, mark or joined emoji. */
+function whole(text: string, end: number): number {
+  let at = end;
+  while (at > 0 && at < text.length) {
+    const unit = text.charCodeAt(at);
+    const point = text.codePointAt(at) ?? 0;
+    const lowHalf = unit >= 0xdc00 && unit <= 0xdfff;
+    const skinTone = point >= 0x1f3fb && point <= 0x1f3ff;
+    if (lowHalf || skinTone || JOINS_BEFORE.test(text.slice(at)) || text[at - 1] === "\u200d")
+      at -= 1;
+    else break;
+  }
+  return at;
+}
+
+/**
+ * How a card's words fold: never while it waits for an answer, so everything a person confirms,
+ * pays or sends from is in view; once answered or no longer open, as any long detail.
+ */
+export const kinCardFold = (waiting: boolean): KinFold | null => (waiting ? null : KIN_FOLD_DETAIL);
