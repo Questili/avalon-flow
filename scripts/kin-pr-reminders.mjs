@@ -481,6 +481,25 @@ export function remindersFor({
   const vendorNamed = /^Vendor name:[^\S\r\n]*\S[^\r\n]*$/im.test(pr?.body ?? "");
   const regionNamed = /^Region:[^\S\r\n]*\S[^\r\n]*$/im.test(pr?.body ?? "");
   const evalCompared = /^Eval comparison:[^\S\r\n]*\S[^\r\n]*$/im.test(pr?.body ?? "");
+  const specsExplained = /^Specs:[^\S\r\n]*\S[^\r\n]*$/im.test(pr?.body ?? "");
+  const changedFiles = new Set(changes.map(({ file }) => file));
+  const specDriftMap = new Map();
+  for (const { globs = [], specs = [] } of config.specCoverage ?? []) {
+    if (!globs.length || !specs.length) continue;
+    if (specs.some((spec) => changedFiles.has(spec))) continue;
+    const matches = ownership(globs);
+    const matched = changes
+      .map(({ file }) => file)
+      .filter((file) => !skipped.test(file) && !nonProduct.test(file) && matches(file));
+    if (!matched.length) continue;
+    const key = specs.join(", ");
+    const list = specDriftMap.get(key) ?? new Set();
+    for (const file of matched) list.add(showPath(file));
+    specDriftMap.set(key, list);
+  }
+  const specDrift = [...specDriftMap].map(
+    ([specs, files]) => `${specs} (changed: ${[...files].join(", ")})`,
+  );
   const bodyReferences = repository ? otherRepositoryReferences(pr?.body ?? "", repository) : [];
   const commitReferences = repository
     ? commits.flatMap(([commit, message]) =>
@@ -565,6 +584,15 @@ export function remindersFor({
       bypass: "Write Eval comparison: <result or why not needed> in the pull request description.",
     },
     {
+      label: "docs-spec-unchecked",
+      files: pr ? specDrift : [],
+      bypassed: acknowledged || specsExplained,
+      why: "Runtime code covered by a spec changed without an update to its doc under docs/kin/.",
+      fix: "Update the listed spec doc to match the new behavior.",
+      bypass:
+        "If no documented behavior changed, write Specs: <why> in the pull request description.",
+    },
+    {
       label: "people-change-none",
       files: pr && /^none\b/.test(latestPeopleChange ?? "") ? visual : [],
       bypassed: acknowledged || noVisualChange,
@@ -594,6 +622,11 @@ export function remindersFor({
   if (!pr && modelText.length > 0) {
     info.push(
       `This branch changes model-facing text: add Eval comparison: <result or why not needed> to the pull request.\n${modelText.map((file) => `  ${file}`).join("\n")}`,
+    );
+  }
+  if (!pr && specDrift.length > 0) {
+    info.push(
+      `This branch changes runtime code covered by a spec: update the spec or add Specs: <why> to the pull request.\n${specDrift.map((entry) => `  ${entry}`).join("\n")}`,
     );
   }
   const blocks = reminders.map(({ label, files, bypassed, why, fix, bypass, hard }) =>
@@ -643,6 +676,20 @@ function validateConfig(config, head, writingKnown) {
     ) {
       throw new Error(`${configPath}: ${field} must be an array of paths.`);
     }
+  }
+  if (
+    config.specCoverage !== undefined &&
+    (!Array.isArray(config.specCoverage) ||
+      !config.specCoverage.every(
+        (entry) =>
+          entry &&
+          Array.isArray(entry.globs) &&
+          entry.globs.every((value) => typeof value === "string") &&
+          Array.isArray(entry.specs) &&
+          entry.specs.every((value) => typeof value === "string"),
+      ))
+  ) {
+    throw new Error(`${configPath}: specCoverage must be an array of { globs, specs } entries.`);
   }
 }
 

@@ -774,3 +774,72 @@ it("rejects a People-change none trailer for a screen diff unless it explains wh
     }).ok,
   ).toBe(true);
 });
+
+const specCoverage = JSON.parse(
+  NodeFS.readFileSync(new URL("./kin-t3-footprint.json", import.meta.url), "utf8"),
+).specCoverage;
+const specConfig = {
+  ...config,
+  kinOwned: [...config.kinOwned, "docs/kin/**"],
+  specCoverage,
+};
+const specDriftLabel = "docs-spec-unchecked";
+const triggerRuntime = "apps/server/src/kin/triggers/quietHours.ts";
+const triggerSpec = "docs/kin/specs/triggers.md";
+
+it("flags runtime changes covered by specCoverage when the owning spec is untouched", () => {
+  const result = run({
+    changes: [change(triggerRuntime)],
+    config: specConfig,
+    pr: { body: "" },
+  });
+  expect(result.reminders).toEqual([{ label: specDriftLabel, bypassed: false }]);
+  expect(result.ok).toBe(false);
+  expect(result.output).toContain(triggerSpec);
+  expect(result.output).toContain(triggerRuntime);
+});
+
+it("clears docs-spec-unchecked when the owning spec is updated or only tests change", () => {
+  expect(
+    run({
+      changes: [change(triggerRuntime), change(triggerSpec)],
+      config: specConfig,
+      pr: { body: "" },
+    }),
+  ).toMatchObject({ reminders: [], ok: true });
+
+  expect(
+    run({
+      changes: [change("apps/server/src/kin/triggers/quietHours.test.ts")],
+      config: specConfig,
+      pr: { body: "" },
+    }),
+  ).toMatchObject({ reminders: [], ok: true });
+});
+
+it.each([
+  ["Specs: no contract change", [], true],
+  ["Specs:   \nreason on the next line", [], false],
+  ["Not a reason: Specs: text", [], false],
+  ["", ["reminders-acknowledged"], true],
+])("bypasses docs-spec-unchecked for %j with labels %j: %s", (body, labels, bypassed) => {
+  const result = run({
+    changes: [change(triggerRuntime)],
+    config: specConfig,
+    pr: { body, labels },
+  });
+  expect(result.reminders).toEqual([{ label: specDriftLabel, bypassed }]);
+  expect(result.ok).toBe(bypassed);
+});
+
+it("prints spec drift as an informational note locally without emitting a reminder", () => {
+  const result = run({
+    changes: [change(triggerRuntime)],
+    config: specConfig,
+  });
+  expect(result.reminders).toEqual([]);
+  expect(result.ok).toBe(true);
+  expect(result.output).toContain("add Specs: <why>");
+  expect(result.output).toContain(triggerSpec);
+  expect(result.output).toContain(triggerRuntime);
+});

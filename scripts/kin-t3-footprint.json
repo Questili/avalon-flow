@@ -207,6 +207,44 @@
     ],
     "modelInstructionFiles": ["apps/server/src/kin/**/instructions.ts"]
   },
+  "specCoverage": [
+    {
+      "globs": ["apps/server/src/kin/lead/**", "apps/server/src/kin/fence/**"],
+      "specs": ["docs/kin/specs/lead.md"]
+    },
+    {
+      "globs": ["apps/server/src/kin/connections/**"],
+      "specs": ["docs/kin/specs/lead.md"]
+    },
+    {
+      "globs": [
+        "apps/server/src/kin/triggers/**",
+        "apps/server/src/kin/dreaming/**",
+        "apps/server/src/kin/scheduled/**"
+      ],
+      "specs": ["docs/kin/specs/triggers.md"]
+    },
+    {
+      "globs": ["apps/server/src/kin/floor/**"],
+      "specs": ["docs/kin/specs/chat.md"]
+    },
+    {
+      "globs": ["apps/server/src/kin/auth/**"],
+      "specs": ["docs/kin/auth.md"]
+    },
+    {
+      "globs": ["apps/server/src/kin/chat/**"],
+      "specs": ["docs/kin/specs/chat.md"]
+    },
+    {
+      "globs": ["apps/server/src/kin/work/**"],
+      "specs": ["docs/kin/specs/lead.md", "docs/kin/DESIGN.md"]
+    },
+    {
+      "globs": ["apps/mobile/src/features/chats/**", "apps/mobile/src/lib/kinOnly*"],
+      "specs": ["docs/kin/specs/mobile.md"]
+    }
+  ],
   "knownT3Files": [
     ".env.example",
     ".github/ISSUE_TEMPLATE/bug_report.yml",

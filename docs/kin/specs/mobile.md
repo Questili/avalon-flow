@@ -301,7 +301,8 @@ and “Approvals were removed from Avalon Flow.” It has no action buttons or s
 New, all under `apps/mobile/src/features/chats/` unless noted:
 
 - `routes.tsx`: Avalon Flow's root-stack screens, including `KinCompanyChats` for old notifications.
-- `KinHomeEntry.tsx`, `KinChatsScreen.tsx`, `KinChatScreen.tsx`, `KinWaitingScreen.tsx`
+- `apps/mobile/src/lib/kinOnlyStackNavigator.ts`: wraps `createWorkspaceStackNavigator`, imports `KIN_SCREENS` from `features/chats/routes`, registers them in `withKin` (before `SettingsLegal`, with a fallback append if `SettingsLegal` is renamed), wires `AppHomeScreen` as `Home`, and filters routes in Kin-only builds.
+- `KinChatsScreen.tsx`, `KinChatScreen.tsx`, `KinWaitingScreen.tsx`
 - `components/KinAvatar.tsx`, `KinChatRow.tsx`, `KinWaitingBanner.tsx`, `KinMessageBubble.tsx`, `KinFoldLine.tsx`, `KinComposer.tsx`, `KinScreenState.tsx` (the state table as one component)
 - `widgets/KinWidgetView.tsx`, `KinTaskCard.tsx`, `KinDeferralCard.tsx`, `KinApprovalCard.tsx`, `kinCardPresentation.ts` (pure copy and format functions, unit-tested)
 - `state/kinClient.ts`, `state/kinStreams.ts`, `state/kinCache.ts`, `state/useKinHost.ts`, `state/kinOutbox.ts`, `state/kinInboxModel.ts` (sorting, merge of deltas, unit-tested)
@@ -312,8 +313,7 @@ Upstream files touched, one hook each:
 
 | File                                                              | Hook                                                                                                                                                          |
 | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/mobile/src/Stack.tsx`                                       | `import { KIN_SCREENS } from "./features/chats/routes";` and `...KIN_SCREENS,` in `screens`                                                                   |
-| `apps/mobile/src/features/home/HomeScreen.tsx`                    | `import { KinHomeEntry } ...` and `<KinHomeEntry />` after `{listHeader}` in `v2ListHeader`                                                                   |
+| `apps/mobile/src/Stack.tsx`                                       | `import { createWorkspaceStackNavigator } from "./lib/kinOnlyStackNavigator";` (which registers `KIN_SCREENS` and wires `AppHomeScreen` as `Home`)            |
 | `apps/mobile/src/App.tsx`                                         | `import { installKin } ...` and `installKin(linkToAppPath),` in `appServiceDisposers`, before `installAgentNotificationNavigation` (outbox and notifications) |
 | `apps/mobile/src/connection/platform.ts`                          | `import { clearKinOutboxEnvironment } ...` and its call in `layerEnvironmentOwnedDataCleanup`, beside the thread outbox                                       |
 | `apps/mobile/src/components/ComposerEditor.tsx`                   | `pasteContext?: boolean` prop: `false` keeps pasted context as plain text, since Avalon Flow sends text only                                                  |

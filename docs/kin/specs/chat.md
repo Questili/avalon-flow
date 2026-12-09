@@ -397,40 +397,17 @@ Task-card creation is server-only and unavailable through this toolkit. Updates 
 
 ### Floor manager (plain code)
 
-`apps/server/src/kin/floor/FloorManager.ts` is a pure module: state in, decision out, no Effect services. `KinFloor` stores state in `kin_floor_runs` and `kin_floor_grants` and calls it; `KinChatService` calls `KinFloor.open` on every human message.
+`apps/server/src/kin/floor/FloorManager.ts` holds only the pure constants and intent helper: `FLOOR_GRANT_TTL_MS` (5 minutes) and `noticeIntentAllowed` (`evidence`, `decision`, or `question`). `apps/server/src/kin/floor/KinFloor.ts` owns floor runs (`kin_floor_runs`), grants (`kin_floor_grants`), answerer selection, and reply/notice admission; `KinChatService` calls `KinFloor.open` on every posted human message.
 
-Who speaks is decided by code alone. There is no judge model and there are no bids (owner decision, 10 Nov 2026). If a month of real groups shows the code picking the wrong speaker, that is the case for reopening it.
+Who speaks is decided by code alone. There is no judge model and there are no bids (owner decision, 10 Nov 2026).
 
-```ts
-interface FloorRun {
-  runId: string;
-  chatId: KinChatId;
-  openedBy: KinMessageId; // the human message that opened it
-  mentionQueue: KinAgentId[]; // @mentioned agents, in order
-  agentTurns: number; // since the last human message
-  lastSpeaker: KinAgentId | null;
-  spoken: KinAgentId[];
-  grant: { agentId: KinAgentId; token: string; expiresAt: number } | null;
-  state: "open" | "closed";
-}
-type FloorDecision =
-  | { _tag: "grant"; agentId: KinAgentId }
-  | { _tag: "wait" }
-  | { _tag: "close"; reason: "turn_budget" | "no_bids" | "nothing_to_add" };
-
-export const FLOOR_MAX_AGENT_TURNS = 6; // rule 4
-```
-
-- **Rule 1:** a human message opens a new run and closes the old one. Its @mentioned agents fill `mentionQueue`, and the first that may speak (rule 3) gets the grant.
-- **Rule 2:** with no mention, the group's lead speaks. An agent brings another in by @mentioning it, inside the six-turn budget.
-- **Rule 3:** a mention of `lastSpeaker` is skipped. Only a human message clears `lastSpeaker`.
-- **Rule 4:** at `agentTurns === 6` the run closes with `turn_budget`. Later agent posts get `floor_closed` until a human speaks.
-- **Rule 5:** the first agent turn after a human may be `answer` or `question`. Later turns must be `evidence`, `objection` or `decision`; others are refused.
-- **Where the code is today:** rules 1, 3, 4 and 5 are enforced. Rule 2 and agent-to-agent mentions land in W3-1. Until then `decideFloor` still carries the old bid parameters (a bid list and a 2 s window); `KinFloor` always passes no bids, so a group message without a mention gets no grant.
-- **Enforcement:** an agent post in a group needs a live grant for the current run, or it fails with `floor_not_granted`. A wake-up's first post consumes the grant, adds one to `agentTurns` and sets `lastSpeaker`; its later posts in the run share one `floorRunId`. Intent order is guidance only for natural text, which declares no intent.
-- **Replies vs notices:** posts woken by a `KinEvent` that is not a chat message (routine, webhook, deferral, worker report) are notices. They need no grant, don't open or count in a run, and must use `evidence`, `decision` or `question` (interface rule 2). They are limited to 10 per agent per chat per hour; status belongs in widget updates.
-- **Direct chats:** one agent, so rule 1 always picks it. Rules 3, 4 and 5 still apply to replies: the server opens a run on each owner message and grants the lead implicitly.
-- **Who is woken:** waking an agent costs a lead session (lead spec, budget), so only the agent the floor picked is woken.
+- **Answerer selection (`selectAnswerers` and `speakerOrder` in `KinFloor.ts`):** active, non-retired agents in the chat are ordered with the chat's chosen `lead_agent_id` first, then agents with role `lead`, then by join order. In a `direct` chat, the first agent answers. In a group chat, explicitly `@mentioned` agents answer; with no mention, the first ordered agent answers when `defaultAnswerer` is enabled (otherwise none).
+- **Opening a run (`KinFloor.open`):** a posted human message closes any prior open run (expiring its unused grants), opens a new `kin_floor_runs` row, and issues a 5-minute grant (`FLOOR_GRANT_TTL_MS`) to each selected answerer plus any active agent that still held an unconsumed grant from the immediately preceding open run.
+- **Grant renewal (`KinFloor.renew`):** extends an agent's unused grant on the open run of the chat(s) containing its claimed messages (never issuing a new grant and never re-arming a consumed grant).
+- **Enforcement (`KinFloor.authorize`):** a reply post needs a live grant for the current run, or it fails with `floor_not_granted`. A wake-up's first post consumes the grant; its later posts in the same run share one `floorRunId`.
+- **Replies vs notices (`noticeOnly`, `admitNotice`, `admitToPerson`):** posts woken only by server notices (`routine`, `github`, `deferral.due`, `watchdog`, `pulse`, `action.resolved`, `resume`, `record.changed`, `task.finished`) or passed-on requests need no floor grant and must use an allowed notice intent (`evidence`, `decision`, or `question`). Notices are capped at 10 per agent per chat per hour, except owed notices (`task.finished`, assigned `record.changed`, passed-on requests, and asked GitHub reviews). Direct-chat relays/nudges/notices posted through `KinLevelGate.postTo` use `admitToPerson`, leaving any reply grant untouched.
+- **Direct chats:** one agent, so `selectAnswerers` always picks it; `KinFloor.open` opens a run on each posted human message and grants it.
+- **Who is woken:** waking an agent costs a lead session (lead spec, budget), so only the agents `KinFloor.open` grants are woken.
 - **Folding (interface rule 3):** clients fold two or more consecutive agent messages with one `floorRunId` into one line showing the last `decision` message. When a run closes with an `objection` and no later `decision`, the server posts a `decision` card (CHAT-13) awaiting the owner.
 - **Authority:** the floor decides who may talk, never what may be done.
 

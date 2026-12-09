@@ -35,6 +35,7 @@ A file that exists at `upstreamBase` in [scripts/kin-t3-footprint.json](scripts/
 - **Name a vendor in feature code:** write `Vendor name: <why>` in the PR body. Explain what the shared interface cannot express.
 - **Bake a regional value into feature code:** write `Region: <why>` in the PR body. Explain why team settings or the region module cannot supply it.
 - **Change text a model reads:** write `Eval comparison: <result or why not needed>` in the PR body. Summarize the comparison verdict or explain why it would not measure a behavior change.
+- **Change runtime code covered by a spec without changing documented behavior:** write `Specs: <why>` in the PR body. Explain why the owning spec under `docs/kin/` does not need an update.
 
 Put each body explanation on one line with a reason after the colon. The `reminders-acknowledged` label lets reminders pass while keeping their findings visible, except for a new footprint omission. An acknowledgement is a statement a reviewer will read, not a way to skip thinking.
 
@@ -48,6 +49,7 @@ Put each body explanation on one line with a reason after the colon. The `remind
 | Vendor named            | Our code gains a provider, model, or mail service name or a vendor comparison outside its adapter                                                         | `vendor-named`          | Use the shared interface, or write `Vendor name: <why>`.                                             |
 | Region baked in         | Our code gains a regional value outside the region and currency modules                                                                                   | `region-baked`          | Read team settings or the region module, or write `Region: <why>`.                                   |
 | Model text unmeasured   | A tool description, required list, or agent instructions change without an eval comparison note                                                           | `model-text-unmeasured` | Write `Eval comparison: <result or why not needed>`.                                                 |
+| Spec doc unchecked      | Runtime code covered by `specCoverage` in `scripts/kin-t3-footprint.json` changes without updating its owning `docs/kin/` spec                            | `docs-spec-unchecked`   | Update the spec doc, or write `Specs: <why>`.                                                        |
 
 ## Branding at build time
 

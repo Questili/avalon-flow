@@ -12,11 +12,16 @@ What Avalon Flow changes in [environment authentication](../internals/04_environ
 - Older clients don't know either scope, so a refusal for one names `orchestration:read` (`authScopeRequiredResponse`).
 - The server calls a session chat-only when every scope it holds is `kin:chat` (`isChatOnly`); the clients' `sessionIsChatOnly` says chat-only for `kin:chat` without `orchestration:read`. They differ only for a session holding `kin:chat` and some other scope, which nothing grants today.
 
+## Teammate session renewal
+
+- **30-day sliding renewal for `kin:chat` teammate sessions.** A teammate session (`subject === "kin-member"` holding only `kin:chat`, checked by `isKinMemberSession` in [sessionHooks.ts](../../apps/server/src/kin/auth/sessionHooks.ts)) uses its session row deadline (`usesRowDeadline`) with a 30-day TTL (`KIN_MEMBER_SESSION_TTL`). Live WebSocket RPC activity slides the expiry forward by 30 days via `makeMemberSessionTouch`, throttled to at most one extension per day (`KIN_MEMBER_RENEWAL_STEP`).
+
 ## Revoking and blocking a device
 
 With Avalon Flow on, `SessionHooks` ([sessionHooks.ts](../../apps/server/src/kin/auth/sessionHooks.ts), implemented in [ProofKeySessions.ts](../../apps/server/src/kin/auth/ProofKeySessions.ts)) changes T3's rules:
 
 - **The host CLI's revoke ends only the session.** T3 Code revokes a key-bound session's key with it; on an Avalon Flow host a revoke with no caller, or from the `cli` session, signs out that session and leaves the device's key trusted (`revokesSessionOnly`).
 - **A revoked key stays blocked.** An individual revoke that ended an active session, or "sign out other devices", blocks that proof key: a fresh exchange with it, a cloud re-mint included, is refused (`checkExchange`) until the owner re-pairs it with `t3 auth pairing create --repair-proof-key`.
+- **Device removal does not cascade.** Signing out or revoking a session (`revokeLinkedDevices` in [linkedDevices.ts](../../apps/server/src/kin/auth/linkedDevices.ts)) cleans up only that session's own open device-link invites, `kin_session_bindings` rows, coding-agent keys (`kin_tasks_keys` and their auth sessions), and paired-session records. It never cascades to sign out other devices linked from that session.
 
 These rules apply to session proof keys. The separate keys used for [phone-signed approvals](./specs/approvals.md) were retired.
