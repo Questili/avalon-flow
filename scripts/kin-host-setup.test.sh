@@ -5,6 +5,11 @@
 # throwaway users already exist, and cleans up everything it creates in an EXIT trap.
 #
 #   sudo bash scripts/kin-host-setup.test.sh
+#
+# KIN_TEST_REQUIRE_NPM_CI=1 drops any node_modules from the staged runner so setup.sh installs the
+# pinned sandbox-runtime itself with npm ci, as on a real host. KIN_TEST_VP=<path to vp> (with
+# KIN_TEST_VP_HOME, the home vp was installed under) also runs the server's own socket tests
+# (adversarial.real.test.ts) as root while the fence is installed.
 set -euo pipefail
 
 while [ $# -gt 0 ]; do
@@ -78,6 +83,9 @@ mkdir -p -m 0755 "$SRC_STAGE/host" "$SRC_STAGE/agent"
 cp -a "$HOST_SRC/." "$SRC_STAGE/host/"
 if [ -d "$AGENT_SRC" ]; then
   cp -a "$AGENT_SRC/." "$SRC_STAGE/agent/"
+fi
+if [ "${KIN_TEST_REQUIRE_NPM_CI:-0}" = 1 ]; then
+  rm -rf "$SRC_STAGE/agent/node_modules"
 fi
 chown -R root:root "$SRC_STAGE"
 chmod -R go-w "$SRC_STAGE"
@@ -264,11 +272,15 @@ if grep -Eq 'Skipping agent fence setup:|– agent fence: skipped' "$LOG_DIR/run
   fail "agent fence was skipped on Step 3 (this run is meant to prove the full fence install)"
 fi
 
+if [ "${KIN_TEST_REQUIRE_NPM_CI:-0}" = 1 ]; then
+  assert_grep "Installing the pinned sandbox-runtime into /opt/kin-agent with npm ci" "$LOG_DIR/run1.log" "setup.sh ran its own npm ci"
+fi
 assert_grep "✓ agent user $AGENT_USER exists, no login, no extra groups" "$LOG_DIR/run1.log" "check 1: agent user"
 assert_grep "✓ agent folders owned correctly \(/var/lib/kin-agent\)" "$LOG_DIR/run1.log" "check 2: agent folders"
 assert_grep "✓ agent runner socket listening \(/run/kin-agent/runner\.sock, $KIN_USER only\)" "$LOG_DIR/run1.log" "check 3: runner socket"
 assert_grep "✓ sandbox tools installed \(bubblewrap .*, fixed version; socat; ripgrep\)" "$LOG_DIR/run1.log" "check 4: sandbox tools"
 assert_grep "✓ sandbox can start here \(AppArmor: .*; nested sandboxes refused\)" "$LOG_DIR/run1.log" "check 5: sandbox can start"
+assert_grep "✓ runner's Node starts as $KIN_USER and as $AGENT_USER \(/opt/kin-agent/node\)" "$LOG_DIR/run1.log" "check 5b: runner Node runs as both users"
 if [ -f "$AGENT_SRC/runner.ts" ]; then
   assert_grep "✓ fence self-test:" "$LOG_DIR/run1.log" "check 6: real fence self-test passed"
   # Verify /opt/kin-agent is root-owned, non-writable by others, and has ZERO symlinks.
@@ -308,7 +320,7 @@ grep -q '^IOWeight=10$' /etc/systemd/system/kin-agent.slice || fail "kin-agent.s
 if grep -q "/home/$KIN_USER" /etc/systemd/system/kin-agent@.service; then
   fail "kin-agent@.service still references /home/$KIN_USER (H1 violation)"
 fi
-grep -q '^FENCE_VERSION=1$' /etc/kin-agent/version || fail "/etc/kin-agent/version missing FENCE_VERSION=1"
+grep -q '^FENCE_VERSION=2$' /etc/kin-agent/version || fail "/etc/kin-agent/version missing FENCE_VERSION=2"
 grep -q '^FENCE_MCP_PORT=3773$' /etc/kin-agent/version || fail "/etc/kin-agent/version missing FENCE_MCP_PORT=3773"
 
 echo "== 5. Second real run (idempotency) =="
@@ -447,7 +459,7 @@ JSON
   # - internet rule refusing a host listener with HTTP 403 via --noproxy '' AND raw TCP 000
   # - unit walls (/etc/resolv.conf readable, /mnt/c absent, /run sockets absent, nested unshare refused,
   #   AF_VSOCK / io_uring / request_key / ptrace blocked)
-  # - run home folder /var/lib/kin-agent/homes/<run> cleaned up after exit
+  # - the run's home lives in the unit's private /tmp: no homes/ folder exists to leave one in
   install -m 0755 -o "$KIN_USER" -g "$KIN_USER" "$SRC_STAGE/host/update.sh" "/home/$KIN_USER/update.sh"
   runuser -u "$KIN_USER" -- bash -c '
     set -eu
@@ -566,9 +578,19 @@ PY
   if printf '%s' "$E2E_OUT" | grep -q "HOST_LISTENER_SECRET"; then
     fail "Combined E2E leaked host listener secret!"
   fi
-  [ ! -e "/var/lib/kin-agent/homes/$E2E_RUN_ID" ] || fail "Run home /var/lib/kin-agent/homes/$E2E_RUN_ID was not cleaned up"
+  [ ! -e /var/lib/kin-agent/homes ] || fail "setup made /var/lib/kin-agent/homes; run homes belong in the unit's private /tmp"
 else
   echo "SKIP: /opt/kin-agent/runner.ts not installed; skipping combined E2E."
+fi
+
+if [ -n "${KIN_TEST_VP:-}" ]; then
+  echo "== 7c. Server-side socket tests (AgentFence -> client.ts -> socket -> unit) =="
+  # Root may connect to the kin-only socket; the runner still runs as $AGENT_USER.
+  # vp keeps its runtime under the invoking user's home, so it runs with that HOME.
+  if ! (cd "$REPO_ROOT/apps/server" && env KIN_FENCE_REAL_TESTS=1 KIN_AGENT_FENCE=on \
+    "HOME=${KIN_TEST_VP_HOME:-$HOME}" "$KIN_TEST_VP" test run src/kin/fence/adversarial.real.test.ts); then
+    fail "server-side socket tests failed"
+  fi
 fi
 
 echo "== 8. Cleanup & verify clean machine =="

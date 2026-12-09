@@ -42,7 +42,7 @@ function jsxElements(text: string, name: string): Array<string> {
   return elements;
 }
 
-describe("phone markdown has one path, and it loads no outside picture without a tap", () => {
+describe("phone markdown has one path, and it loads outside media only through our own server", () => {
   it("only the app's markdown view reaches the native markdown renderer", () => {
     const drawers = sources.filter(({ text }) => LIBRARY_VALUE.test(text)).map(({ path }) => path);
     expect(drawers).toEqual(["native/EnrichedMarkdownText.tsx"]);
@@ -95,18 +95,38 @@ describe("phone markdown has one path, and it loads no outside picture without a
     expect(view).toContain("useRetryingImageSource(resolveImageSource)");
   });
 
-  it("a pull request's lifted pictures and videos wait for the gate before anything loads", () => {
+  it("a pull request's lifted pictures and videos from outside go through our server first", () => {
     const media = source("features/pull-requests/PullRequestMedia.tsx");
     for (const name of ["PullRequestMedia", "PullRequestImageAttachment"]) {
       const body = media.split(new RegExp(String.raw`export function ${name}\(`))[1]!;
       const firstReturn = body.slice(0, body.indexOf("\n}\n"));
-      expect(firstReturn).toMatch(/useKinOutsideCard\(props\.url,/);
+      expect(firstReturn).toMatch(
+        /const card = kinOutsidePullRequestMedia\(useContext\(PullRequestMediaContext\), [^;]*\);\s*return card \?\? <PullRequest(?:Media|Image)Shown\b/,
+      );
     }
-    // Nothing else in the app draws them, so nothing skips that gate.
+    // Nothing else in the app draws them, so nothing skips that check.
     const users = sources
       .filter(({ text }) => /<PullRequest(?:Media|ImageAttachment)Shown\b/.test(text))
       .map(({ path }) => path);
     expect(users).toEqual(["features/pull-requests/PullRequestMedia.tsx"]);
     expect(media).not.toMatch(/export\s+(?:function|const)\s+PullRequest(?:Media|Image)Shown/);
+  });
+
+  it("outside media is only ever handed our server's address", () => {
+    const media = source("features/chats/components/KinOutsideMedia.tsx");
+    // Every own-server address is resolved from what our server signed (`relative`).
+    expect(media.match(/resolveAssetUrl\(base, [^)]*\)/g)).toEqual(
+      Array.from({ length: 3 }, () => "resolveAssetUrl(base, relative)"),
+    );
+    // Players and pictures get `url`, resolved from what our server signed, never the address.
+    for (const element of [
+      ...jsxElements(media, "ThreadMarkdownImageView"),
+      ...jsxElements(media, "MediaVideoPlayer"),
+    ]) {
+      expect(element).toMatch(/\buri=\{(?:url|null)\}/);
+    }
+    const icon = source("features/threads/thread-work-log.tsx");
+    expect(icon).toMatch(/const source = kinOutsideIcon\(props\.source, props\.own === true\);/);
+    expect(icon).not.toMatch(/source=\{props\.source\}/);
   });
 });

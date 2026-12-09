@@ -5,6 +5,7 @@ import {
   kinIsOwnerClientService,
   type KinOwnerClientService,
   type KinConnection,
+  type KinToolLapsed,
   type KinConnectionAcceptInput,
   type KinConnectionAddInput,
   type KinConnectionCall,
@@ -20,6 +21,7 @@ import {
   type KinConnectionSignInStartInput,
   type KinConnectionsView,
   type KinConnectionTool,
+  type KinConnectionToolAudience,
   type KinConnectionToolHold,
   type KinConnectionToolDefinition,
   type KinConnectionToolMode,
@@ -30,7 +32,7 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { msg } from "gt-i18n";
+import { mFallback, msg, type M } from "gt-i18n";
 
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
 import { formatKinTime } from "./kinScreenState.ts";
@@ -111,14 +113,25 @@ export const KIN_CONNECTIONS_COPY = {
   sendsFrom: "Sends from",
   defaultAddress: "default",
   toolsTitle: "Tools",
-  toolsDetail:
-    "Off: agents can't use it. Allowed: agents use it when they need to; events with another guest or on another calendar still ask you. Ask me first: nothing happens until you tap Confirm on a card showing exactly what it will do.",
+  toolsDetail: msg(
+    "Off: agents can't use it. Allowed: agents use it when they need to; events with another guest, on a shared calendar, or when sharing can't be read still ask you (your main calendar skips the sharing check). Ask me first: nothing happens until you tap Confirm on a card showing exactly what it will do.",
+  ),
   modeOff: "Off",
   modeAllowed: msg("Allowed"),
   modeRead: "Read",
   modeAsk: "Ask me",
-  modeAskFirst: "Ask me first",
+  modeAskFirst: msg("Ask me first"),
   modeWaitsForTap: msg("Waits for your tap"),
+  modeLabel: msg("When asked"),
+  audienceLabel: msg("Who can use it"),
+  audienceTeammates: msg("Teammates can use this"),
+  audienceOwnerOnly: msg("Owner level only"),
+  audienceChangesAccess: msg("Owner level only by default: changes access."),
+  audienceDeletes: msg("Owner level only by default: deletes permanently."),
+  teammatesTitle: msg("Teammates can use this connection"),
+  teammatesDetail: msg(
+    "On: teammates can use this connection through the company's agents, except tools set to Owner level only. Anything that sends money or mail, or might delete something or change who has access, waits for an owner or co-owner to confirm. Off: only the owner and co-owners can use it.",
+  ),
   toolsDetailHeld: msg(
     "Off: agents can't use it. Allowed: agents use it when they need to. Waits for your tap: nothing happens until you tap Confirm on a card showing exactly what it will do.",
   ),
@@ -342,9 +355,33 @@ export interface KinToolRow {
   readonly openWeb: boolean;
   /** Why each call waits for a tap nobody owner-level chose, shown under the description. */
   readonly hold: KinConnectionToolHold | null;
+  /** Who may ask an agent to run this tool on a company remote connection. */
+  readonly audience: KinConnectionToolAudience | null;
+  readonly audienceOwnerSet: boolean;
+  readonly ownerOnlyReason: "changesAccess" | "irreversibleDelete" | null;
   readonly change: KinToolChange | null;
   readonly digest: string;
 }
+
+export const KIN_TOOL_AUDIENCES = ["teammates", "owner_only"] as const;
+
+export const kinToolAudienceOptionLabel = (audience: KinConnectionToolAudience): string =>
+  audience === "teammates"
+    ? KIN_CONNECTIONS_COPY.audienceTeammates
+    : KIN_CONNECTIONS_COPY.audienceOwnerOnly;
+
+/** Why a tool is owner level only by default; nothing while teammates can't use it at all. */
+export const kinToolOwnerOnlyCopy = (
+  row: Pick<KinToolRow, "ownerOnlyReason">,
+  connection: { readonly teammatesAllowed?: boolean | undefined },
+) =>
+  connection.teammatesAllowed === false
+    ? null
+    : row.ownerOnlyReason === "changesAccess"
+      ? KIN_CONNECTIONS_COPY.audienceChangesAccess
+      : row.ownerOnlyReason === "irreversibleDelete"
+        ? KIN_CONNECTIONS_COPY.audienceDeletes
+        : null;
 
 const HOLD_COPY = {
   not_judged: KIN_CONNECTIONS_COPY.holdNotJudged,
@@ -384,6 +421,16 @@ export function kinToolRows(tools: ReadonlyArray<KinConnectionTool>): ReadonlyAr
       // The server's reason is the call path's own; while it holds, the row shows the wait.
       const hold = on && tool.alwaysAsk !== true ? (tool.hold ?? null) : null;
       const mode: KinConnectionToolMode = !on ? "off" : hold !== null ? "ask" : tool.mode;
+      const audience = tool.audience ?? null;
+      const audienceOwnerSet = tool.audienceOwnerSet === true;
+      const ownerOnlyReason =
+        audience === "owner_only" && !audienceOwnerSet && tool.marks !== undefined
+          ? tool.marks.changesAccess === "yes"
+            ? ("changesAccess" as const)
+            : tool.marks.irreversibleDelete === "yes"
+              ? ("irreversibleDelete" as const)
+              : null
+          : null;
       return {
         name: tool.name,
         title: tool.definition.title ?? tool.name,
@@ -402,6 +449,9 @@ export function kinToolRows(tools: ReadonlyArray<KinConnectionTool>): ReadonlyAr
             : null,
         openWeb: tool.openWorld,
         hold,
+        audience,
+        audienceOwnerSet,
+        ownerOnlyReason,
         change: tool.changed ? toolChange(tool.definition, tool.accepted) : null,
         digest: tool.pinDigest,
       };
@@ -855,7 +905,7 @@ const MAIL_TOOL_GROUP: Readonly<Record<string, KinMailPermission>> = {
 };
 
 const MAIN_CALENDAR_RULE = msg(
-  "An event on your main calendar with no other guest can run without a tap. A repeating series may still ask; anything with another guest or on another calendar asks you first.",
+  "An event with no other guest can run without a tap on your main calendar (without checking its sharing) and on another calendar you own when its sharing can be read and shows no one else. A repeating series may still ask; anything with another guest, on a shared calendar, or when sharing can't be read asks you first.",
 );
 
 /** Each mail and calendar tool in a person's words, keyed by its stable name. */
@@ -886,6 +936,43 @@ const KIN_MAIL_TOOL_COPY: Readonly<
 const kinMailToolGroup = (toolName: string): KinMailPermission | null =>
   MAIL_TOOL_GROUP[toolName] ?? null;
 
+/** The owner's notice that a tool choice was set back, in the reader's language. */
+export function kinToolLapsedLine(lapsed: KinToolLapsed, resolve: M = mFallback): string {
+  const { tool, connection } = lapsed;
+  const setting = resolve(
+    lapsed.mail ? KIN_CONNECTIONS_COPY.modeAskFirst : KIN_CONNECTIONS_COPY.modeWaitsForTap,
+  );
+  const audience = resolve(KIN_CONNECTIONS_COPY.audienceOwnerOnly);
+  const what =
+    lapsed.mode && lapsed.ownerOnly
+      ? resolve(
+          msg`${{ tool }} on ${{ connection }} was set back to ${{ setting }} and ${{ audience }}.`,
+        )
+      : resolve(
+          msg`${{ tool }} on ${{ connection }} was set back to ${{ setting: lapsed.mode ? setting : audience }}.`,
+        );
+  const why =
+    lapsed.why === "replaced"
+      ? msg("The service replaced it with a different tool under the same name.")
+      : lapsed.why === "sendsMoney"
+        ? msg("Its updated description now says it sends money.")
+        : lapsed.why === "sendsMail"
+          ? msg("Its updated description now says it sends mail.")
+          : lapsed.why === "irreversibleDelete"
+            ? msg("Its updated description now says it deletes data permanently.")
+            : lapsed.why === "changesAccess"
+              ? msg("Its updated description now says it changes access.")
+              : lapsed.why === "sendsOut"
+                ? msg("It sends out of the company.")
+                : msg("Its description changed in a riskier way.");
+  // Non-breaking spaces keep the settings path on one line in every language.
+  const where = resolve(msg("You can review it in Settings › Connections.")).replaceAll(
+    " › ",
+    "\u00a0›\u00a0",
+  );
+  return `${what} ${resolve(why)} ${where}`;
+}
+
 /** A mail account: Google or Microsoft, signed in through Kin. */
 export const kinIsMailConnection = (connection: Pick<KinConnection, "kind" | "preset">) =>
   connection.kind === "builtin" &&
@@ -897,11 +984,11 @@ export const KIN_MAIL_COPY = {
     preset === "google" ? "Google accounts" : "Microsoft accounts",
   open: "Open",
   sectionDetail:
-    "For every company account. Sending mail, declining invitations, and events with another guest or on another calendar always wait for you.",
+    "For every company account. Sending mail, declining invitations, and events with another guest or on a shared calendar always wait for you.",
   /** Under a choice one account's tools don't share. */
   differsByTool: "Set differently for each tool below. Pick one to set them all.",
   accountDetail:
-    "Sending mail, declining invitations, and events with another guest or on another calendar always wait for you.",
+    "Sending mail, declining invitations, and events with another guest or on a shared calendar always wait for you.",
   add: "Add company account",
   addTitle: (provider: string) => `Add a ${provider} account`,
   empty: "Add a Google or Microsoft account and your agents can read mail and your calendar.",
@@ -1151,7 +1238,7 @@ export const KIN_CONNECTIONS_LIST = {
   ownMail: "Your own mail",
   companyMail: "Company mail",
   companyMailDetail:
-    "Every agent can use these. Sending mail, declining invitations, and events with another guest or on another calendar always wait for you.",
+    "Every agent can use these. Sending mail, declining invitations, and events with another guest or on a shared calendar always wait for you.",
   addCompanyMail: "Add company mail",
   /** Company mailboxes shown before "Show N more": about a screen's worth. */
   companyMailShown: 8,

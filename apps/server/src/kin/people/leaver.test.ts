@@ -1223,7 +1223,8 @@ const HOLDS_SOMEONE: Record<string, string> = {
   kin_client_touches: "logged_by_id person_id",
   kin_company_profile: "updated_by_id",
   kin_company_shell: "set_by",
-  kin_connection_asks: "agent_id decided_by",
+  // A teammate's held card names its asker; once she leaves it goes stale at Confirm and runs nothing.
+  kin_connection_asks: "agent_id asked_by decided_by",
   kin_connection_calls: "agent_id",
   // A person's own mailbox: removing them removes it and stales its asks (`KinPeople.test.ts`).
   kin_connections: "person_id",

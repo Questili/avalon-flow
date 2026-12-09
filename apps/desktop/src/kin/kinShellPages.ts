@@ -1,5 +1,3 @@
-import { KIN_DEVICE_LIMIT } from "@t3tools/contracts";
-
 /** What the app's own page shows; the main process owns it, the page only renders it. */
 export interface KinShellView {
   readonly view: "join" | "unreachable" | "stopped";
@@ -13,7 +11,6 @@ export interface KinShellView {
 export const KIN_SHELL_COPY = {
   notALink: "That isn't an Avalon Flow join link. Ask whoever sent it for a new one.",
   spent: "That link has already been used or has run out. Ask whoever sent it for a new one.",
-  limit: `You already have ${KIN_DEVICE_LIMIT} devices signed in. Remove one you no longer use under Settings → Your devices, then make a new link.`,
   signedOut:
     "You've been signed out of your team's Avalon Flow. Paste a new join link to sign in again.",
   stillUnreachable: "Still can't reach it.",

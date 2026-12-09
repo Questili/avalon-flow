@@ -194,7 +194,11 @@ const make = Effect.gen(function* () {
     );
     if (person === undefined) return yield* notFound;
     const chat = Option.getOrUndefined(yield* repo.getChat(input));
-    if (chat === undefined || chat.archivedAt !== null || !(yield* actorCanSeeChat(person, chat)))
+    if (
+      chat === undefined ||
+      chat.archivedAt !== null ||
+      !(yield* actorCanSeeChat(person, chat.chatId))
+    )
       return yield* notFound;
     const member = Option.getOrUndefined(
       yield* repo.activeMember({

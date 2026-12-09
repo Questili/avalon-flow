@@ -85,6 +85,18 @@ export type KinStopFanOut = {
   readonly abort?: (orgId: KinOrgId, wakeupId: KinWakeupId) => Effect.Effect<void>;
 };
 type StopError = KinChatError | PersistenceSqlError;
+/**
+ * What a person's Stop also ends in the Team room (`KinTeam`, which depends on this service, so it
+ * registers here): by chat, its open discussions; by wake-up, only those it held a turn in. KinTeam
+ * decides whether this person's Stop may end them. Returns the agents whose queued turns it dropped.
+ */
+export type KinStopChatEnd = (input: {
+  readonly orgId: KinOrgId;
+  readonly personId: KinPersonId;
+  readonly target:
+    | { readonly chatId: KinChatId; readonly messageId: KinMessageId | null }
+    | { readonly wakeupId: KinWakeupId };
+}) => Effect.Effect<ReadonlyArray<KinAgentId>, StopError>;
 
 const notFound = new KinChatError({
   reason: "not_found",
@@ -135,6 +147,7 @@ export class KinStop extends Context.Service<
       input: KinOrgResumeInput,
     ) => Effect.Effect<KinOrgState, StopError>;
     readonly attach: (fanOut: KinStopFanOut) => Effect.Effect<void, never, Scope.Scope>;
+    readonly onChatStopped: (end: KinStopChatEnd) => Effect.Effect<void, never, Scope.Scope>;
     /**
      * After the commit that marked them (`abortChatTurns`): stops each wake-up's run without
      * showing anything. Its events wait for a fresh wake-up; no person's authority is involved.
@@ -176,6 +189,7 @@ const make = Effect.gen(function* () {
   const chat = yield* Chat.KinChatRepository;
   const hub = yield* Hub.KinChatHub;
   let attached: KinStopFanOut | undefined;
+  let chatEnd: KinStopChatEnd | undefined;
   // Pause plus its fan-out and resume plus resumeAll run one at a time per org, so the last
   // routine write always matches the stop switch.
   const locks = new Map<KinOrgId, Semaphore.Semaphore>();
@@ -608,6 +622,30 @@ const make = Effect.gen(function* () {
       const outcome = yield* attached
         .interrupt(input.orgId, input.wakeupId, person.personId)
         .pipe(Effect.mapError(() => unavailable));
+      if (outcome !== false && chatEnd !== undefined) {
+        // The stop is recorded on its events (`_personStopped`, `_personStoppedBy`); a restart
+        // before this still ends what it held when the wake-up ends (`KinTeam.wakeupEnded`).
+        const ended = yield* sql
+          .withTransaction(
+            chatEnd({
+              orgId: input.orgId,
+              personId: person.personId,
+              target: { wakeupId: input.wakeupId },
+            }),
+          )
+          .pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Kin stop could not end the Team room's discussions", {
+                cause,
+              }).pipe(Effect.as([])),
+            ),
+          );
+        if (Option.isSome(presence))
+          for (const agentId of new Set(ended))
+            yield* syncQueued(presence.value, input.orgId, agentId).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+            );
+      }
       if (outcome === "held" && lane !== undefined)
         yield* sql
           .withTransaction(
@@ -627,21 +665,15 @@ const make = Effect.gen(function* () {
       return { interrupted: outcome !== false };
     }, Effect.mapError(mapError)),
     stopAll: Effect.fn("KinStop.stopAll")(function* (people, input) {
-      const [found] = yield* sql<{
-        orgId: KinOrgId;
-        teamId: string | null;
-        taskRecordId: string | null;
-      }>`SELECT org_id AS "orgId", team_id AS "teamId", task_record_id AS "taskRecordId"
+      const [found] = yield* sql<{ orgId: KinOrgId }>`SELECT org_id AS "orgId"
         FROM kin_chats
         WHERE chat_id = ${input.chatId} AND archived_at IS NULL ORDER BY chat_id LIMIT 1`;
       if (found === undefined) return yield* notFound;
       const person = yield* member(people, found.orgId);
       if (
-        !(yield* actorCanSeeChat(person, {
-          chatId: input.chatId,
-          teamId: found.teamId,
-          taskRecordId: found.taskRecordId,
-        }).pipe(Effect.provideService(SqlClient.SqlClient, sql)))
+        !(yield* actorCanSeeChat(person, input.chatId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        ))
       )
         return yield* notFound;
       const rule = yield* kinStopRule({
@@ -679,7 +711,7 @@ const make = Effect.gen(function* () {
             messageId: string | null;
             personId: string | null;
           }>`UPDATE kin_events
-            SET state = 'expired'
+            SET state = 'expired', json = json_set(json, '$._stoppedBy', ${person.personId})
             WHERE org_id = ${found.orgId} AND state = 'queued'
               AND json_extract(json, '$.chatId') = ${input.chatId}
               AND (${messageFilter} IS NULL OR json_extract(json, '$.messageId') = ${messageFilter})
@@ -717,9 +749,17 @@ const make = Effect.gen(function* () {
               ).pipe(noticeServices);
             }
           }
+          const ended =
+            stopsAny && chatEnd !== undefined
+              ? yield* chatEnd({
+                  orgId: found.orgId,
+                  personId: person.personId,
+                  target: { chatId: input.chatId, messageId: input.messageId ?? null },
+                })
+              : [];
           return {
             cancelled: expired.length,
-            agents: [...new Set(expired.map((row) => row.agentId))],
+            agents: [...new Set([...expired.map((row) => row.agentId), ...ended])],
             running,
           };
         }),
@@ -762,6 +802,17 @@ const make = Effect.gen(function* () {
       return { interrupted, cancelled };
     }, Effect.mapError(mapError)),
     settleStopped,
+    onChatStopped: Effect.fn("KinStop.onChatStopped")(function* (end) {
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          chatEnd = end;
+        }),
+        () =>
+          Effect.sync(() => {
+            if (chatEnd === end) chatEnd = undefined;
+          }),
+      );
+    }),
     attach: Effect.fn("KinStop.attach")(function* (next) {
       // Startup recovery runs after T3 reconciles provider runs left open by the old process.
       const pending = yield* sql<{
@@ -849,7 +900,7 @@ export const clearStopRequest = Effect.fn("KinStop.clearStopRequest")(function* 
       SELECT 1 FROM kin_wakeups w WHERE w.org_id = ${orgId}
         AND w.wakeup_id = ${wakeupId} AND w.status = 'running'
     ) THEN 'claimed' ELSE 'done' END,
-      json = json_remove(json, '$._personStopped', '$._stopRequest')
+      json = json_remove(json, '$._personStopped', '$._personStoppedBy', '$._stopRequest')
     WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId} AND state = 'done'
       AND json_extract(json, '$._stopRequest.runId') = ${runId}`;
 });
@@ -1026,7 +1077,8 @@ export const makeFanOut = Effect.fn("KinStop.makeFanOut")(function* (
                 : yield* stoppedBody(sql, orgId, personId, lane.leadName);
             // Persist attribution with the reply fence, before the provider can settle.
             const released = yield* sql`UPDATE kin_events
-              SET state = 'done', json = json_set(json, '$._personStopped', 1, '$._stopRequest',
+              SET state = 'done', json = json_set(json, '$._personStopped', 1, '$._personStoppedBy', ${personId},
+                '$._stopRequest',
                 json_object('runId', ${run.id}, 'commandId', ${commandId}, 'personId', ${personId},
                   'chatId', ${lane?.chatId ?? null}, 'body', ${body ?? null}))
               WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId} AND state = 'claimed'

@@ -18,6 +18,7 @@ import type { KinEventQueue } from "../lead/KinEventQueue.ts";
 import { KinChatHub } from "./KinChatHub.ts";
 import { isContinuation, KinChatRepository, replyGroupKey } from "./KinChatRepository.ts";
 import { encodeNames, nameKeys, nameThreads } from "./messageLinks.ts";
+import { recordMessageOutsideMedia } from "../media/messageMedia.ts";
 import { historyFloor, visibleToPeople } from "./sharing.ts";
 import { iso } from "../dayText.ts";
 
@@ -165,8 +166,6 @@ export const OWN_MESSAGE_REFUSALS = {
   moreThanWords: "That message carries more than words. Say what changed in a new message.",
   openQuestion:
     "It asks a question that is still open: withdraw it, or say what changed in a new message.",
-  outside:
-    "You read text from outside in this turn, so your earlier message stays as it is. Say what changed in a new message, with where you read it.",
 } as const;
 
 type Stored = {
@@ -442,6 +441,16 @@ export const replaceOwn = Effect.fn("KinOwnMessages.replace")(function* (
         VALUES (${input.orgId}, ${leadId}, ${encodeNames(named.names)})
         ON CONFLICT (org_id, message_id) DO UPDATE SET names_json = excluded.names_json`;
   yield* told(input.orgId, leadId, []);
+  yield* recordMessageOutsideMedia({
+    orgId: input.orgId,
+    messageId: leadId,
+    authorKind: "agent",
+    authorAgentId: input.agentId,
+    postingWakeupId: input.wakeupId,
+    clientMessageId: null,
+    body: named.body,
+    replace: true,
+  });
   yield* removeContinuations(input.orgId, continued);
   return { messageId: input.messageId, replaced: true, changed: true } as const;
 });

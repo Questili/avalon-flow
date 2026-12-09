@@ -199,9 +199,9 @@ const pureAcpFetchUrl = (request: AcpSchema.RequestPermissionRequest): string | 
     if (value === undefined || value === null) continue;
     if (ACP_FETCH_URL_KEYS.has(key)) {
       if (foundUrl !== undefined || typeof value !== "string") return undefined;
-      const trimmed = value.trim();
-      if (normalizeWebAddress(trimmed) === undefined) return undefined;
-      foundUrl = trimmed;
+      if (normalizeWebAddress(value.trim()) === undefined) return undefined;
+      // As given: the exact-spelling check compares the very string the agent will fetch.
+      foundUrl = value;
       continue;
     }
     if (ACP_FETCH_STRING_KEYS.has(key)) {
@@ -417,7 +417,7 @@ const shaped = (
             ? Effect.succeed<string | undefined>(OTHER_SERVER_REFUSAL)
             : pureFetchUrl !== undefined
               ? plan
-                  .providerWebFetch(pureFetchUrl, { exactOnly: true })
+                  .providerWebFetch(pureFetchUrl, { exactSpelling: true })
                   .pipe(Effect.map((decision) => decision.refusal))
               : check(() =>
                   allow === undefined

@@ -16,7 +16,7 @@ A new capability goes in the shared layer only. If it needs a provider to do som
 
 ## What a provider supplies
 
-One descriptor in [`lead/turn/providers/`](../../apps/server/src/kin/lead/turn/providers), registered in `providers.ts`:
+One descriptor in [`lead/turn/providers/`](../../apps/server/src/kin/lead/turn/providers), registered in [`lead/turn/providers.ts`](../../apps/server/src/kin/lead/turn/providers.ts):
 
 - `driver`, T3's driver kind.
 - `capabilities`: its names for each built-in Avalon Flow knows (shell, files, web, images, sub-agents). One it lacks is left out, and its row in the providers table must list it under `lacks`.
