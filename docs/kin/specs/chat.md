@@ -393,44 +393,20 @@ Avalon Flow serves these tools at **`/kin/mcp`**, alongside the existing T3 tool
 
 `kin_chat_post` accepts an optional `clientMessageId` retry key. Reusing it with identical content returns the stored row; changed content fails `not_allowed`. Omission creates a fresh post on each call. Bodies are nonblank and contain no NUL; mentions are capped at 100. Reads are per-call, ascending after a non-negative safe-integer `afterSeq`, with a default limit of 50 and a maximum of 100, and preserve the viewer's suggestion visibility. No agent stream is exposed.
 
-Task-card creation is server-only and unavailable through this toolkit. Updates require `widgetId` plus the expected `revision`; missing revision is refused and stale revision fails `widget_changed`. The anchor is immutable, and an agent can update only cards anchored by its own member. Neither trusted waiting APIs nor hub subscriptions are exposed. `approval` is refused by the service. There is no bid tool. CHAT-9 keeps group grant tokens internal; direct-chat grants are implicit. W3-1 in [PLAN.md](../PLAN.md) binds group grants to the wake-up on the server, so no token ever reaches a prompt or a tool argument. Until then, a mentioned agent in a group cannot reply. Grants expire after five minutes. The first post consumes the grant and records its wake-up; that wake-up's later posts in the same floor run reuse it while no other agent has spoken, share its `floorRunId`, and count as one agent turn. When a wake-up carrying the message that opened a direct-chat run starts, the runner extends the lead's unused grant on that run to the wake-up's deadline (lead spec, `KinFloor.renew`); it never issues one. Trusted server notices (`KinChatService.notice`) bypass the floor and agent-notice quota; agent notices are classified from the running wake-up's stored events, never from a model-provided flag. Notice classification applies to the entire wake-up across all of the agent's chats, not only the destination chat. A batch containing chat events is treated as replies.
+Task-card creation is server-only and unavailable through this toolkit. Updates require `widgetId` plus the expected `revision`; missing revision is refused and stale revision fails `widget_changed`. The anchor is immutable, and an agent can update only cards anchored by its own member. Neither trusted waiting APIs nor hub subscriptions are exposed. `approval` is refused by the service. There is no bid tool. CHAT-9 keeps group grant tokens internal; direct-chat grants are implicit. W3-1 in [PLAN.md](../PLAN.md) binds group grants to the wake-up on the server, so no token ever reaches a prompt or a tool argument. Until then, a mentioned agent in a group cannot reply. Grants expire after five minutes. The first post consumes the grant and records its wake-up; that wake-up's later posts in that chat stay authorized and share its `floorRunId`. A wake-up may post any number of messages of any length in a chat. When a wake-up carrying the message that opened a direct-chat run starts, the runner extends the lead's unused grant on that run to the wake-up's deadline (lead spec, `KinFloor.renew`); it never issues one. Trusted server notices (`KinChatService.notice`) bypass the floor and agent-notice quota; agent notices are classified from the running wake-up's stored events, never from a model-provided flag. Notice classification applies to the entire wake-up across all of the agent's chats, not only the destination chat. A batch containing chat events is treated as replies.
 
 ### Floor manager (plain code)
 
-`apps/server/src/kin/floor/FloorManager.ts` is a pure module: state in, decision out, no Effect services. `KinFloor` stores state in `kin_floor_runs` and `kin_floor_grants` and calls it; `KinChatService` calls `KinFloor.open` on every human message.
+`apps/server/src/kin/floor/FloorManager.ts` holds the grant lifetime (`FLOOR_GRANT_TTL_MS`, five minutes) and the notice-intent check (`noticeIntentAllowed`). `apps/server/src/kin/floor/KinFloor.ts` stores runs in `kin_floor_runs` and grants in `kin_floor_grants`, and owns who answers (`speakerOrder`, `selectAnswerers`) and the floor's lifecycle (`open`, `renew`, `authorize`, `noticeOnly`, `admitNotice`, `admitToPerson`); `KinChatService` calls `KinFloor.open` on every posted human message.
 
-Who speaks is decided by code alone. There is no judge model and there are no bids (owner decision, 10 Nov 2026). If a month of real groups shows the code picking the wrong speaker, that is the case for reopening it.
+Who speaks is decided by code alone. There is no judge model and there are no bids (owner decision, 10 Nov 2026).
 
-```ts
-interface FloorRun {
-  runId: string;
-  chatId: KinChatId;
-  openedBy: KinMessageId; // the human message that opened it
-  mentionQueue: KinAgentId[]; // @mentioned agents, in order
-  agentTurns: number; // since the last human message
-  lastSpeaker: KinAgentId | null;
-  spoken: KinAgentId[];
-  grant: { agentId: KinAgentId; token: string; expiresAt: number } | null;
-  state: "open" | "closed";
-}
-type FloorDecision =
-  | { _tag: "grant"; agentId: KinAgentId }
-  | { _tag: "wait" }
-  | { _tag: "close"; reason: "turn_budget" | "no_bids" | "nothing_to_add" };
-
-export const FLOOR_MAX_AGENT_TURNS = 6; // rule 4
-```
-
-- **Rule 1:** a human message opens a new run and closes the old one. Its @mentioned agents fill `mentionQueue`, and the first that may speak (rule 3) gets the grant.
-- **Rule 2:** with no mention, the group's lead speaks. An agent brings another in by @mentioning it, inside the six-turn budget.
-- **Rule 3:** a mention of `lastSpeaker` is skipped. Only a human message clears `lastSpeaker`.
-- **Rule 4:** at `agentTurns === 6` the run closes with `turn_budget`. Later agent posts get `floor_closed` until a human speaks.
-- **Rule 5:** the first agent turn after a human may be `answer` or `question`. Later turns must be `evidence`, `objection` or `decision`; others are refused.
-- **Where the code is today:** rules 1, 3, 4 and 5 are enforced. Rule 2 and agent-to-agent mentions land in W3-1. Until then `decideFloor` still carries the old bid parameters (a bid list and a 2 s window); `KinFloor` always passes no bids, so a group message without a mention gets no grant.
-- **Enforcement:** an agent post in a group needs a live grant for the current run, or it fails with `floor_not_granted`. A wake-up's first post consumes the grant, adds one to `agentTurns` and sets `lastSpeaker`; its later posts in the run share one `floorRunId`. Intent order is guidance only for natural text, which declares no intent.
-- **Replies vs notices:** posts woken by a `KinEvent` that is not a chat message (routine, webhook, deferral, worker report) are notices. They need no grant, don't open or count in a run, and must use `evidence`, `decision` or `question` (interface rule 2). They are limited to 10 per agent per chat per hour; status belongs in widget updates.
-- **Direct chats:** one agent, so rule 1 always picks it. Rules 3, 4 and 5 still apply to replies: the server opens a run on each owner message and grants the lead implicitly.
-- **Who is woken:** waking an agent costs a lead session (lead spec, budget), so only the agent the floor picked is woken.
+- **Who answers (`selectAnswerers`):** in a direct chat, its agent. In a group, the agents the message @mentions; with no mention, the chat's first agent by `speakerOrder` (the lead chosen for the chat, then leads, then join order), unless the chat's default answerer is turned off, in which case nobody is granted. Retired agents and agents who left are never picked.
+- **Opening a run (`KinFloor.open`):** a posted human message closes the chat's open run, expiring its unused grants, opens a new one, and grants each answerer one reply for five minutes. An agent that still held an unused grant on the run just closed is granted again, so a lead asked a moment ago still answers once.
+- **Renewal (`KinFloor.renew`):** when a wake-up starts, the runner extends the agent's unused grant on the open run to the wake-up's deadline. It never issues a grant and never re-arms a consumed one.
+- **Enforcement (`KinFloor.authorize`):** an agent's reply needs a live grant on the current run, or it fails with `floor_not_granted` (`floor_closed` once the run is closed). The first post consumes the grant; the same wake-up's later posts in that chat stay authorized, even after another agent spoke or a newer message closed the run, and share one `floorRunId`.
+- **Replies vs notices (`noticeOnly`, `admitNotice`):** a wake-up woken only by server events (a routine, GitHub, a due deferral, the watchdog, a pulse, a resolved action, a resume, a changed record or a finished task) or by a request another lead passed on posts notices. They need no grant and must use `evidence`, `decision` or `question` (a passed-on request may also `answer`). When the host turns agent work limits on (`KIN_AGENT_WORK_LIMITS`, off by default), notices are limited to 10 per agent per chat per hour, except those someone waits on: a finished task's report, an assignment, a passed-on request and a GitHub review someone asked for. In a task's discussion chat an agent may post such a notice from any turn, under the same limit. Relays and nudges to a person's direct chat (`admitToPerson`) need no grant, leave any reply grant alone and count against the same limit. Status belongs in widget updates.
+- **Who is woken:** waking an agent costs a lead session (lead spec, budget), so only the agents `KinFloor.open` granted are woken.
 - **Folding (interface rule 3):** clients fold two or more consecutive agent messages with one `floorRunId` into one line showing the last `decision` message. When a run closes with an `objection` and no later `decision`, the server posts a `decision` card (CHAT-13) awaiting the owner.
 - **Authority:** the floor decides who may talk, never what may be done.
 
