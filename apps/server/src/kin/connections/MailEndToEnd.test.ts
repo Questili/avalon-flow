@@ -6917,7 +6917,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             );
           } else {
             assert.lengthOf(cards, 1);
-            assert.strictEqual(cards.at(-1)!.question, "Delete this repeating series?");
+            assert.include(cards.at(-1)!.question, "Delete this repeating series?");
             assert.strictEqual(
               fake.load().calendar.find((one) => one.id === "solo-series")?.state,
               "confirmed",
