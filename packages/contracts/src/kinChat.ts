@@ -1347,10 +1347,7 @@ export const KinChatHistoryResult = Schema.Struct({
 export type KinChatHistoryResult = typeof KinChatHistoryResult.Type;
 export const KIN_MESSAGE_BODY_MAX_LENGTH = 16_000;
 /** What an agent may post: text, always. Only a person's message can be files alone. */
-export const KinAgentMessageBody = KinText.check(
-  isNonBlankBody,
-  Schema.isMaxLength(KIN_MESSAGE_BODY_MAX_LENGTH),
-);
+export const KinAgentMessageBody = KinText.check(isNonBlankBody);
 export const KinMessagesSendInput = Schema.Struct({
   chatId: KinChatId,
   clientMessageId: TrimmedNonEmptyString,
