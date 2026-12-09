@@ -453,9 +453,9 @@ describe("Kin migrations", () => {
           { name: "idx_kin_connection_calls_wakeup" },
           { name: "idx_kin_doc_versions_file" },
           { name: "idx_kin_dream_runs_material" },
-          { name: "idx_kin_events_agent_wakeup" },
           { name: "idx_kin_events_dedupe" },
           { name: "idx_kin_events_held_by" },
+          { name: "idx_kin_events_org_wakeup" },
           { name: "idx_kin_events_queue" },
           { name: "idx_kin_events_wakeup" },
           { name: "idx_kin_floor_grant_scope" },
@@ -6105,13 +6105,13 @@ it.effect("K284 adds the hot-path indexes once and is safe to run twice", () =>
     const sql = yield* SqlClient.SqlClient;
     yield* runKinMigrations();
     const indexes = sql<{ name: string }>`SELECT name FROM sqlite_master WHERE type = 'index'
-      AND name IN ('idx_kin_events_agent_wakeup', 'idx_kin_records_open_work_load') ORDER BY name`;
+      AND name IN ('idx_kin_events_org_wakeup', 'idx_kin_records_open_work_load') ORDER BY name`;
     const names = [
-      { name: "idx_kin_events_agent_wakeup" },
+      { name: "idx_kin_events_org_wakeup" },
       { name: "idx_kin_records_open_work_load" },
     ];
     assert.deepStrictEqual(yield* indexes, names);
-    yield* sql`DROP INDEX idx_kin_events_agent_wakeup`;
+    yield* sql`DROP INDEX idx_kin_events_org_wakeup`;
     yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 284`;
     assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(284));
     yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 284`;

@@ -11,7 +11,8 @@ export default Effect.gen(function* () {
   yield* sql`CREATE INDEX IF NOT EXISTS idx_kin_records_open_work_load
     ON kin_records (org_id, owner_kind, owner_id, due_at, json_extract(fields_json, '$.size'))
     WHERE register_id = 'work' AND state NOT IN ('done', 'dropped')`;
-  // A turn's own events (by org, agent and wake-up): without it they walk the agent's history.
-  yield* sql`CREATE INDEX IF NOT EXISTS idx_kin_events_agent_wakeup
-    ON kin_events (org_id, agent_id, wakeup_id)`;
+  // A turn's own events (by org and wake-up, often agent too): without it a read naming the
+  // agent walks that agent's whole history through `idx_kin_events_queue`.
+  yield* sql`CREATE INDEX IF NOT EXISTS idx_kin_events_org_wakeup
+    ON kin_events (org_id, wakeup_id, agent_id)`;
 });
