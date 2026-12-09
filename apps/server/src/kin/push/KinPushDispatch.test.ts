@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import {
   KinAgentId,
+  KinChatError,
   KinChatId,
   KinMemberId,
   KinMessageId,
@@ -12,10 +13,12 @@ import {
   type KinMessage,
   type KinWidget,
 } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import { KinChatHub, type KinChatHubEvent } from "../chat/KinChatHub.ts";
 import * as Dispatch from "./KinPushDispatch.ts";
@@ -246,5 +249,41 @@ it.effect("each commit that settles something asks to withdraw just what it sett
         { messageIds: [KinMessageId.make("msg_gone")], topics: ["c:chat_dm"] },
       ]);
     }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("following tasks outlives one failed settle and a dropped feed", () =>
+  Effect.gen(function* () {
+    const settled = yield* Queue.unbounded<string>();
+    const firstTried = yield* Deferred.make<void>();
+    let subscriptions = 0;
+    const changes = Stream.suspend(() =>
+      ++subscriptions === 1
+        ? Stream.make({ key: "T-1" }, { key: "T-2" }).pipe(
+            Stream.concat(
+              Stream.fail(new KinChatError({ reason: "unavailable", message: "Invented." })),
+            ),
+          )
+        : Stream.make({ key: "T-3" }).pipe(Stream.concat(Stream.never)),
+    );
+    yield* Dispatch.settleTasks(orgId, changes).pipe(
+      Effect.provide(
+        Layer.mock(KinPushSender)({
+          settle: (_, what) =>
+            what.keys?.[0] === "task:T-1"
+              ? Deferred.succeed(firstTried, undefined).pipe(
+                  Effect.andThen(Effect.die("invented settle failure")),
+                )
+              : Queue.offer(settled, what.keys?.[0] ?? "").pipe(Effect.asVoid),
+        }),
+      ),
+    );
+    yield* Deferred.await(firstTried);
+    yield* TestClock.adjust(1_000);
+    assert.strictEqual(subscriptions, 2);
+    assert.deepStrictEqual(
+      [yield* Queue.take(settled), yield* Queue.take(settled)],
+      ["task:T-2", "task:T-3"],
+    );
   }),
 );
