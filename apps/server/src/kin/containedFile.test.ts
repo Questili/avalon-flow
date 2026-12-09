@@ -40,7 +40,9 @@ describe("readContainedFile", () => {
         const fileLink = NodePath.join(allowed, "link.json");
         NodeFS.symlinkSync(outsideSecret, fileLink);
         assert.deepStrictEqual(
-          yield* Effect.promise(() => readContainedFile(fileLink, { allowedRoots: [allowed] })),
+          yield* Effect.promise(() =>
+            readContainedFile(fileLink, { allowedRoots: [{ kind: "agent", path: allowed }] }),
+          ),
           { _tag: "refused", code: "symlink" },
         );
 
@@ -49,7 +51,9 @@ describe("readContainedFile", () => {
         NodeFS.symlinkSync(outside, dirLink);
         assert.deepStrictEqual(
           yield* Effect.promise(() =>
-            readContainedFile(NodePath.join(dirLink, "secret.json"), { allowedRoots: [allowed] }),
+            readContainedFile(NodePath.join(dirLink, "secret.json"), {
+              allowedRoots: [{ kind: "agent", path: allowed }],
+            }),
           ),
           { _tag: "refused", code: "symlink" },
         );
@@ -58,7 +62,7 @@ describe("readContainedFile", () => {
         assert.deepStrictEqual(
           yield* Effect.promise(() =>
             readContainedFile(`${allowed}/../outside/secret.json`, {
-              allowedRoots: [allowed],
+              allowedRoots: [{ kind: "agent", path: allowed }],
             }),
           ),
           { _tag: "refused", code: "traversal" },
@@ -66,7 +70,7 @@ describe("readContainedFile", () => {
         assert.deepStrictEqual(
           yield* Effect.promise(() =>
             readContainedFile(`${allowed}/nested/../nested/deep/report.json`, {
-              allowedRoots: [allowed],
+              allowedRoots: [{ kind: "agent", path: allowed }],
             }),
           ),
           { _tag: "refused", code: "traversal" },
@@ -75,7 +79,7 @@ describe("readContainedFile", () => {
         // Outside root directly -> refused
         assert.deepStrictEqual(
           yield* Effect.promise(() =>
-            readContainedFile(outsideSecret, { allowedRoots: [allowed] }),
+            readContainedFile(outsideSecret, { allowedRoots: [{ kind: "agent", path: allowed }] }),
           ),
           { _tag: "refused", code: "outside_root" },
         );
@@ -84,7 +88,7 @@ describe("readContainedFile", () => {
         assert.deepStrictEqual(
           yield* Effect.promise(() =>
             readContainedFile(deniedSecret, {
-              allowedRoots: [allowed],
+              allowedRoots: [{ kind: "agent", path: allowed }],
               deniedRoots: [denied],
             }),
           ),
@@ -95,13 +99,18 @@ describe("readContainedFile", () => {
         const hardLink = NodePath.join(allowed, "hard.json");
         NodeFS.linkSync(outsideSecret, hardLink);
         assert.deepStrictEqual(
-          yield* Effect.promise(() => readContainedFile(hardLink, { allowedRoots: [allowed] })),
+          yield* Effect.promise(() =>
+            readContainedFile(hardLink, { allowedRoots: [{ kind: "agent", path: allowed }] }),
+          ),
           { _tag: "refused", code: "hard_link" },
         );
 
         // (d) normal file inside allowed folder -> works
         const ok = yield* Effect.promise(() =>
-          readContainedFile(normalFile, { allowedRoots: [allowed], deniedRoots: [denied] }),
+          readContainedFile(normalFile, {
+            allowedRoots: [{ kind: "agent", path: allowed }],
+            deniedRoots: [denied],
+          }),
         );
         assert.strictEqual(ok._tag, "ok");
         if (ok._tag === "ok") {
@@ -112,13 +121,22 @@ describe("readContainedFile", () => {
         // Size cap -> refused
         assert.deepStrictEqual(
           yield* Effect.promise(() =>
-            readContainedFile(normalFile, { allowedRoots: [allowed], maxBytes: 4 }),
+            readContainedFile(normalFile, {
+              allowedRoots: [{ kind: "agent", path: allowed }],
+              maxBytes: 4,
+            }),
           ),
           { _tag: "refused", code: "too_large" },
         );
 
         // S3: empty allowedRoots is an explicit error, never an anchor at `/`.
-        for (const badRoots of [[], ["", "   "]]) {
+        for (const badRoots of [
+          [],
+          [
+            { kind: "agent" as const, path: "" },
+            { kind: "server" as const, path: "   " },
+          ],
+        ]) {
           const err = yield* Effect.promise(() =>
             readContainedFile(normalFile, { allowedRoots: badRoots }).then(
               () => null,
@@ -158,7 +176,11 @@ describe("readContainedFile", () => {
         NodeFS.writeFileSync(keyFile, "key-secret");
         NodeFS.writeFileSync(dbPath, "sqlite-secret");
 
-        const allowedRoots = [browserArtifacts, ownLead, fakeTmp];
+        const allowedRoots = [
+          { kind: "server" as const, path: browserArtifacts },
+          { kind: "agent" as const, path: ownLead, trustedParent: NodePath.dirname(ownLead) },
+          { kind: "server" as const, path: fakeTmp },
+        ];
         const deniedRoots = [secretsDir, dbPath, kinDir];
 
         // Allowed subfolders nested inside a wider denied ancestor succeed.
@@ -187,7 +209,9 @@ describe("readContainedFile", () => {
         assert.deepStrictEqual(
           yield* Effect.promise(() =>
             readContainedFile(innerSecret, {
-              allowedRoots: [ownLead],
+              allowedRoots: [
+                { kind: "agent", path: ownLead, trustedParent: NodePath.dirname(ownLead) },
+              ],
               deniedRoots: [innerDenied],
             }),
           ),
@@ -228,7 +252,9 @@ describe("readContainedFile", () => {
           });
 
         const result = yield* Effect.promise(() =>
-          readContainedFile(NodePath.join(sub, "data.txt"), { allowedRoots: [allowed] }),
+          readContainedFile(NodePath.join(sub, "data.txt"), {
+            allowedRoots: [{ kind: "agent", path: allowed }],
+          }),
         );
         assert.isTrue(swapped);
         assert.strictEqual(result._tag, "refused");
@@ -283,7 +309,7 @@ describe("readContainedFile", () => {
           });
 
         const result = yield* Effect.promise(() =>
-          readContainedFile(insideFile, { allowedRoots: [allowed] }),
+          readContainedFile(insideFile, { allowedRoots: [{ kind: "agent", path: allowed }] }),
         );
         assert.isTrue(swapped);
         assert.isTrue(restored);
@@ -354,7 +380,9 @@ describe("readContainedFile", () => {
             const target = NodePath.join(sub, "data.txt");
             let canaryLeaks = 0;
             for (let i = 0; i < 1000; i += 1) {
-              const res = await readContainedFile(target, { allowedRoots: [allowed] });
+              const res = await readContainedFile(target, {
+                allowedRoots: [{ kind: "agent", path: allowed }],
+              });
               if (res._tag === "ok") {
                 const text = Buffer.from(res.bytes).toString("utf8");
                 if (text !== "safe-inside") canaryLeaks += 1;
@@ -368,6 +396,159 @@ describe("readContainedFile", () => {
             await new Promise<void>((resolve, reject) => {
               worker.on("exit", (code) =>
                 code === 0 ? resolve() : reject(new Error(`race worker exited ${code}`)),
+              );
+              worker.on("error", reject);
+            });
+          }),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect.skipIf(!symlinksSupported)(
+    "refuses an agent root replaced by a symlink (with or without trustedParent) while allowing a symlinked server root",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* tempDir;
+        const serverParent = NodePath.join(root, "scratch-parent");
+        const outsideHome = NodePath.join(root, "outside-home");
+        const realServerTarget = NodePath.join(root, "private-tmp");
+        const serverRootLink = NodePath.join(root, "tmp-link");
+        NodeFS.mkdirSync(serverParent, { recursive: true });
+        NodeFS.mkdirSync(outsideHome, { recursive: true });
+        NodeFS.mkdirSync(realServerTarget, { recursive: true });
+        NodeFS.writeFileSync(NodePath.join(outsideHome, "creds.json"), '{"secret":"cloud"}');
+        NodeFS.writeFileSync(NodePath.join(realServerTarget, "ok.json"), '{"ok":"server-link"}');
+
+        // Simulate macOS `/tmp -> /private/tmp`: a server-owned root symlink is followed safely.
+        NodeFS.symlinkSync(realServerTarget, serverRootLink);
+        const serverOk = yield* Effect.promise(() =>
+          readContainedFile(NodePath.join(serverRootLink, "ok.json"), {
+            allowedRoots: [{ kind: "server", path: serverRootLink }],
+          }),
+        );
+        assert.strictEqual(serverOk._tag, "ok");
+        if (serverOk._tag === "ok") {
+          assert.strictEqual(Buffer.from(serverOk.bytes).toString("utf8"), '{"ok":"server-link"}');
+        }
+
+        // An agent root replaced by a symlink is refused both with and without trustedParent.
+        const swappedTask = NodePath.join(serverParent, "own-task");
+        NodeFS.symlinkSync(outsideHome, swappedTask);
+        assert.deepStrictEqual(
+          yield* Effect.promise(() =>
+            readContainedFile(NodePath.join(swappedTask, "creds.json"), {
+              allowedRoots: [{ kind: "agent", path: swappedTask, trustedParent: serverParent }],
+            }),
+          ),
+          { _tag: "refused", code: "symlink" },
+        );
+        assert.deepStrictEqual(
+          yield* Effect.promise(() =>
+            readContainedFile(NodePath.join(swappedTask, "creds.json"), {
+              allowedRoots: [{ kind: "agent", path: swappedTask }],
+            }),
+          ),
+          { _tag: "refused", code: "symlink" },
+        );
+
+        // An intermediate folder between trustedParent and the agent root replaced by a symlink is also refused.
+        const repoLink = NodePath.join(serverParent, "repo-link");
+        NodeFS.symlinkSync(outsideHome, repoLink);
+        const nestedTarget = NodePath.join(outsideHome, "wt");
+        NodeFS.mkdirSync(nestedTarget, { recursive: true });
+        NodeFS.writeFileSync(NodePath.join(nestedTarget, "creds.json"), '{"secret":"nested"}');
+        assert.deepStrictEqual(
+          yield* Effect.promise(() =>
+            readContainedFile(NodePath.join(repoLink, "wt", "creds.json"), {
+              allowedRoots: [
+                {
+                  kind: "agent",
+                  path: NodePath.join(repoLink, "wt"),
+                  trustedParent: serverParent,
+                },
+              ],
+            }),
+          ),
+          { _tag: "refused", code: "symlink" },
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect.skipIf(!symlinksSupported)(
+    "never returns an outside canary when an agent root itself is swapped for a symlink in a concurrent race",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* tempDir;
+        const parent = NodePath.join(root, "scratch-parent");
+        const taskRoot = NodePath.join(parent, "own-task");
+        const taskAlt = NodePath.join(parent, "own-task-orig");
+        const outside = NodePath.join(root, "outside-home");
+        NodeFS.mkdirSync(taskRoot, { recursive: true });
+        NodeFS.mkdirSync(outside, { recursive: true });
+        NodeFS.writeFileSync(NodePath.join(taskRoot, "data.json"), '{"ok":"safe-inside"}');
+        NodeFS.writeFileSync(NodePath.join(outside, "data.json"), '{"secret":"CANARY-HOME"}');
+
+        const shared = new Int32Array(new SharedArrayBuffer(8));
+        const workerCode = `
+          const fs = require("node:fs");
+          const { parentPort, workerData } = require("node:worker_threads");
+          const { taskRoot, taskAlt, outside, shared } = workerData;
+          const arr = new Int32Array(shared);
+          let isLink = false;
+          let signalled = false;
+          while (Atomics.load(arr, 0) === 0) {
+            if (!isLink) {
+              fs.renameSync(taskRoot, taskAlt);
+              fs.symlinkSync(outside, taskRoot);
+              isLink = true;
+            } else {
+              fs.unlinkSync(taskRoot);
+              fs.renameSync(taskAlt, taskRoot);
+              isLink = false;
+            }
+            const swaps = Atomics.add(arr, 1, 1) + 1;
+            if (!signalled && swaps >= 5) {
+              signalled = true;
+              parentPort.postMessage("ready");
+            }
+          }
+          if (isLink) {
+            fs.unlinkSync(taskRoot);
+            fs.renameSync(taskAlt, taskRoot);
+          }
+        `;
+        const worker = new NodeWorkerThreads.Worker(workerCode, {
+          eval: true,
+          workerData: { taskRoot, taskAlt, outside, shared: shared.buffer },
+        });
+        const ready = new Promise<void>((resolve, reject) => {
+          worker.once("message", () => resolve());
+          worker.once("error", reject);
+        });
+        yield* Effect.ensuring(
+          Effect.promise(async () => {
+            await ready;
+            const target = NodePath.join(taskRoot, "data.json");
+            let canaryLeaks = 0;
+            for (let i = 0; i < 1000; i += 1) {
+              const allowedRoots =
+                i % 2 === 0
+                  ? [{ kind: "agent" as const, path: taskRoot, trustedParent: parent }]
+                  : [{ kind: "agent" as const, path: taskRoot }];
+              const res = await readContainedFile(target, { allowedRoots });
+              if (res._tag === "ok") {
+                const text = Buffer.from(res.bytes).toString("utf8");
+                if (text !== '{"ok":"safe-inside"}') canaryLeaks += 1;
+              }
+            }
+            assert.strictEqual(canaryLeaks, 0);
+            assert.isAbove(Atomics.load(shared, 1), 0);
+          }),
+          Effect.promise(async () => {
+            Atomics.store(shared, 0, 1);
+            await new Promise<void>((resolve, reject) => {
+              worker.on("exit", (code) =>
+                code === 0 ? resolve() : reject(new Error(`root race worker exited ${code}`)),
               );
               worker.on("error", reject);
             });

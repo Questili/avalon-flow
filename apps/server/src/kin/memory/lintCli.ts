@@ -80,7 +80,7 @@ export const readMemoryDirectory = Effect.fn("MemoryLint.readDirectory")(functio
     ) {
       const read = yield* Effect.promise(() =>
         readContainedFile(path.resolve(root, entry.path), {
-          allowedRoots: [root],
+          allowedRoots: [{ kind: "agent", path: root }],
           singleLink: false,
         }),
       );

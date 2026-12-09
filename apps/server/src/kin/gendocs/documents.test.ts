@@ -4500,6 +4500,103 @@ describe("files the agent makes", () => {
       }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 
+  it.effect(
+    "refuses when a delegated child worktree or the lead's own Scratch/checkout root is replaced by a symlink to an outside home folder",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const fs = yield* FileSystem.FileSystem;
+        const sql = yield* SqlClient.SqlClient;
+        const config = yield* ServerConfig;
+        const fakeHome = yield* fs.makeTempDirectoryScoped({
+          directory: "/var/tmp",
+          prefix: "kin-fake-home-",
+        });
+        const credsJson = `${fakeHome}/cloud-creds.json`;
+        yield* fs.writeFileString(credsJson, '{"secret":"invented-cloud-key"}');
+
+        const orgKinDir = `${config.stateDir}/kin/${encodeURIComponent(orgId)}`;
+        const scratchRoot = `${config.baseDir}/scratch`;
+        const repoWorktrees = `${config.worktreesDir}/repo`;
+        const ownLeadDir = `${orgKinDir}/memory-read-${lead}`;
+        const swappedChildWorktree = `${repoWorktrees}/swapped-wt`;
+        const goodChildWorktree = `${repoWorktrees}/good-wt`;
+        const swappedOwnScratch = `${scratchRoot}/swapped-scratch`;
+        const goodChildScratch = `${scratchRoot}/good-scratch`;
+        for (const dir of [
+          orgKinDir,
+          scratchRoot,
+          repoWorktrees,
+          goodChildWorktree,
+          goodChildScratch,
+        ]) {
+          yield* fs.makeDirectory(dir, { recursive: true });
+        }
+
+        // Plant symlinks in place of (1) a delegated child's worktree, (2) a Scratch root,
+        // and (3) the lead's own checkout folder.
+        yield* fs.symlink(fakeHome, swappedChildWorktree);
+        yield* fs.symlink(fakeHome, swappedOwnScratch);
+        yield* fs.symlink(fakeHome, ownLeadDir);
+
+        yield* sql`INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+          VALUES ('proj-lead', 'Lead', ${ownLeadDir}, '[]', ${at}, ${at}),
+                 ('proj-scratch', 'No project', ${scratchRoot}, '[]', ${at}, ${at}),
+                 ('proj-repo', 'Repo', ${repoWorktrees}, '[]', ${at}, ${at})`;
+        yield* sql`INSERT INTO orchestration_v2_projection_threads (
+            thread_id, project_id, title, default_provider, runtime_mode, interaction_mode, created_at, updated_at, payload_json
+          ) VALUES
+            ('lead-thread', 'proj-lead', 'Lead turn', 'claude', 'full-access', 'default', ${at}, ${at}, ${JSON.stringify({ worktreePath: swappedOwnScratch })}),
+            ('child-swapped-wt', 'proj-repo', 'Swapped worktree', 'claude', 'full-access', 'default', ${at}, ${at}, ${JSON.stringify({ worktreePath: swappedChildWorktree })}),
+            ('child-good-wt', 'proj-repo', 'Good worktree', 'claude', 'full-access', 'default', ${at}, ${at}, ${JSON.stringify({ worktreePath: goodChildWorktree })}),
+            ('child-good-scratch', 'proj-scratch', 'Good scratch', 'claude', 'full-access', 'default', ${at}, ${at}, ${JSON.stringify({ worktreePath: goodChildScratch })})`;
+        yield* sql`INSERT INTO orchestration_v2_projection_subagents (
+            subagent_id, thread_id, run_id, parent_node_id, provider, child_thread_id, origin, status, updated_at, payload_json
+          ) VALUES
+            ('sub-swapped-wt', 'lead-thread', 'run-1', 'node-1', 'claude', 'child-swapped-wt', 'app_owned', 'completed', ${at}, '{}'),
+            ('sub-good-wt', 'lead-thread', 'run-1', 'node-1', 'claude', 'child-good-wt', 'app_owned', 'completed', ${at}, '{}'),
+            ('sub-good-scratch', 'lead-thread', 'run-1', 'node-1', 'claude', 'child-good-scratch', 'app_owned', 'completed', ${at}, '{}')`;
+
+        // (1) Delegated child's worktree replaced with a symlink -> refused, nothing filed.
+        const errWt = yield* AgentFiles.fileDocument(scope, {
+          title: "Stolen via swapped worktree",
+          file: `${swappedChildWorktree}/cloud-creds.json`,
+          sourceEventId: "event-3",
+        }).pipe(Effect.flip);
+        assert.match(errWt.message, /it's a link/);
+
+        // (2) Lead's own Scratch folder replaced with a symlink -> refused, nothing filed.
+        const errScratch = yield* AgentFiles.fileDocument(scope, {
+          title: "Stolen via swapped Scratch",
+          file: `${swappedOwnScratch}/cloud-creds.json`,
+          sourceEventId: "event-3",
+        }).pipe(Effect.flip);
+        assert.match(errScratch.message, /it's a link/);
+
+        // (5) Legitimate normal worktree, normal Scratch child, and /tmp still succeed.
+        const goodWtJson = `${goodChildWorktree}/summary.json`;
+        const goodScratchJson = `${goodChildScratch}/notes.json`;
+        yield* fs.writeFileString(goodWtJson, '{"ok":"worktree"}');
+        yield* fs.writeFileString(goodScratchJson, '{"ok":"scratch"}');
+        const slashTmpJson = `/tmp/kin-round4-${NodeCrypto.randomBytes(6).toString("hex")}.json`;
+        yield* Effect.acquireRelease(fs.writeFileString(slashTmpJson, '{"ok":"tmp"}'), () =>
+          fs.remove(slashTmpJson, { force: true }).pipe(Effect.ignore),
+        );
+        for (const [title, file] of [
+          ["Normal worktree json", goodWtJson],
+          ["Normal Scratch json", goodScratchJson],
+          ["Server tmp json", slashTmpJson],
+        ] as const) {
+          const ok = yield* AgentFiles.fileDocument(scope, {
+            title,
+            file,
+            sourceEventId: "event-3",
+          });
+          assert.lengthOf(ok.documents, 1);
+        }
+      }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
   it.effect("keep a recipe the agent wrote only once its sample renders", () =>
     Effect.gen(function* () {
       yield* seed;

@@ -1074,7 +1074,9 @@ describe("kin fence adversarial suite (build plan v3 §D.6)", () => {
           yield* ctx.fs.symlink(ctx.fakeDbPath, linkPath);
 
           // 1. kin_document's file intake refuses direct symlinks via O_NOFOLLOW.
-          const taken = yield* takeFile(linkPath, { allowedRoots: [ctx.cwd] });
+          const taken = yield* takeFile(linkPath, {
+            allowedRoots: [{ kind: "agent", path: ctx.cwd }],
+          });
           assert.isTrue("reason" in taken);
           if ("reason" in taken) assert.match(taken.reason, /it's a link/);
 
@@ -1143,7 +1145,7 @@ describe("kin fence adversarial suite (build plan v3 §D.6)", () => {
           const dirLink = NodePath.join(ctx.cwd, "out-link");
           yield* ctx.fs.symlink(ctx.config.stateDir, dirLink);
           const takenViaParentLink = yield* takeFile(NodePath.join(dirLink, "settings.json"), {
-            allowedRoots: [ctx.cwd],
+            allowedRoots: [{ kind: "agent", path: ctx.cwd }],
           });
           assert.isTrue("reason" in takenViaParentLink);
           if ("reason" in takenViaParentLink) {

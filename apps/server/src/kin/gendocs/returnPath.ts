@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect";
 
 import { withArticle } from "../article.ts";
 import {
+  type AllowedRoot,
   type AnchoredDirectory,
   type ContainedFileRefusalCode,
   isAnchoredDirectoryStillThere,
@@ -277,14 +278,31 @@ const NOT_PLAIN = { refused: "out/ isn't a plain folder" } as const;
  */
 const anchorOut = (worktree: string): Promise<AnchoredDirectory | { readonly refused: string }> =>
   (async () => {
-    const root = await NodeFS.promises.realpath(worktree);
-    const outPath = NodePath.join(root, OUT_DIR);
-    const opened = await openAnchoredDirectory(outPath);
-    if ("_tag" in opened)
-      return opened.code === "not_found"
-        ? { refused: "the worktree has no out/ folder" }
-        : NOT_PLAIN;
-    return opened;
+    const worktreeDir = await openAnchoredDirectory(worktree);
+    if ("_tag" in worktreeDir) {
+      return worktreeDir.code === "symlink"
+        ? { refused: "the worktree isn't a plain folder" }
+        : { refused: "Avalon Flow couldn't read the worktree" };
+    }
+    try {
+      const realWorktree = await NodeFS.promises.realpath(worktree);
+      const outLogical = NodePath.join(realWorktree, OUT_DIR);
+      const outTarget = worktreeDir.anchoredByFd
+        ? NodePath.join(worktreeDir.base, OUT_DIR)
+        : outLogical;
+      const opened = await openAnchoredDirectory(outTarget);
+      if ("_tag" in opened)
+        return opened.code === "not_found"
+          ? { refused: "the worktree has no out/ folder" }
+          : NOT_PLAIN;
+      if (!worktreeDir.anchoredByFd && !(await isAnchoredDirectoryStillThere(worktreeDir))) {
+        await opened.handle.close().catch(() => {});
+        return { refused: "the worktree changed while Avalon Flow read it" };
+      }
+      return { ...opened, path: outLogical };
+    } finally {
+      await worktreeDir.handle.close().catch(() => {});
+    }
   })().catch(() => ({ refused: "Avalon Flow couldn't read the worktree" }));
 
 /**
@@ -378,7 +396,7 @@ export const takeOutputs = Effect.fn("KinGenDocs.takeOutputs")(function* (input:
 }, Effect.scoped);
 
 export type TakeFileOptions = {
-  readonly allowedRoots: ReadonlyArray<string>;
+  readonly allowedRoots: ReadonlyArray<AllowedRoot>;
   readonly deniedRoots?: ReadonlyArray<string>;
   readonly fileBytes?: number;
 };
@@ -425,7 +443,7 @@ export const takeFile = Effect.fn("KinGenDocs.takeFile")(function* (
   if (read._tag === "refused") {
     const retry =
       read.code === "outside_root" || read.code === "traversal"
-        ? `Save it in an allowed folder: ${allowedRoots.join(", ")}.`
+        ? `Save it in an allowed folder: ${allowedRoots.map((root) => root.path).join(", ")}.`
         : undefined;
     return refuse(refusalReason(read.code, fileBytes, "it isn't in an allowed folder"), retry);
   }

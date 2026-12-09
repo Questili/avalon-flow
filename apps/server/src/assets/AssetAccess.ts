@@ -54,7 +54,7 @@ import * as AssetSigner from "./AssetSigner.ts";
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import { parseAttachmentFileExtension, resolveAttachmentPathById } from "../attachmentStore.ts";
 import * as AttachmentPolicy from "../kin/chat/attachmentServePolicy.ts";
-import { mayFollowOutsideWorkspaceLink as mayFollowLink } from "../kin/containedFile.ts";
+import { assertWorkspaceLink, isDirectWorkspaceRoot } from "../kin/containedFile.ts";
 import * as ServerConfig from "../config.ts";
 import { findThemeBackground } from "../environmentTheme.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -375,6 +375,7 @@ const resolveCanonicalWorkspaceFile = Effect.fn("AssetAccess.resolveCanonicalWor
       ProjectFaviconResolver.optionOnNotFound(canonicalPath(resolved.value.absolutePath)),
     ]);
     if (Option.isNone(canonicalRoot) || Option.isNone(canonicalFile)) return null;
+    if (!(yield* isDirectWorkspaceRoot(input.workspaceRoot))) return null;
 
     const path = yield* Path.Path;
     const relative = path.relative(canonicalRoot.value, canonicalFile.value);
@@ -478,8 +479,7 @@ const finalizeAbsoluteMediaFileAsset = Effect.fn("AssetAccess.finalizeAbsoluteMe
         checkedPath: input.requestedPath,
       });
     }
-    if (!(yield* mayFollowLink(input, requestedPath, canonicalFile)))
-      return yield* new AssetWorkspaceAssetNotFoundError({ resource: input.resource });
+    yield* assertWorkspaceLink(input, requestedPath, canonicalFile);
     const download =
       (input.resource._tag === "media-file" || input.resource._tag === "draft-workspace-file") &&
       input.resource.disposition === "attachment";

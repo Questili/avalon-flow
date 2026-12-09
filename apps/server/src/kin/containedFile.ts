@@ -2,7 +2,7 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-import type { AssetResource } from "@t3tools/contracts";
+import { type AssetResource, AssetWorkspaceAssetNotFoundError } from "@t3tools/contracts";
 import { isNetworkPath } from "@t3tools/shared/path";
 import * as Effect from "effect/Effect";
 
@@ -31,12 +31,32 @@ export type ContainedFileResult =
       readonly code: ContainedFileRefusalCode;
     };
 
+export type AllowedRoot =
+  | {
+      /**
+       * A root owned by the server/OS that no agent can replace (for example `/tmp`, `os.tmpdir()`,
+       * or `browserArtifactsDir`). Resolved with `realpath` and opened following the root link.
+       */
+      readonly kind: "server";
+      readonly path: string;
+    }
+  | {
+      /**
+       * A root an agent can replace with a symlink (worktree, Scratch task, memory checkout).
+       * Never followed on its own name: walks from `trustedParent` (or `dirname(path)`) with
+       * `O_DIRECTORY | O_NOFOLLOW` on every segment including `path`'s final segment.
+       */
+      readonly kind: "agent";
+      readonly path: string;
+      readonly trustedParent?: string | undefined;
+    };
+
 export interface ReadContainedFileOptions {
   /**
-   * Required allowed roots; paths must stay inside one without symlinked parents or final files.
+   * Required allowed roots, each explicitly declared `"server"` or `"agent"` (no default).
    * Passing an empty list throws `RangeError`.
    */
-  readonly allowedRoots: ReadonlyArray<string>;
+  readonly allowedRoots: ReadonlyArray<AllowedRoot>;
   /**
    * Directories or files refused when they sit within the matched allowed root (so a more specific
    * allowed folder can sit under a broader denied ancestor while secrets stay blocked).
@@ -118,10 +138,94 @@ const resolveOsTopPrefix = async (resolvedPath: string): Promise<string> => {
 };
 
 /**
- * Whether a workspace asset request through a symlink escaping `workspaceRoot` may be served:
- * never when `canonicalFile` targets a network/UNC share outside `workspaceRoot`, never for
- * `disposition: "attachment"` downloads (`draft-workspace-file` or `media-file`), and never for
- * Avalon Flow workspaces (`<stateDir>` or `<worktreesDir>/kin-documents`).
+ * Verifies that `workspaceRoot` is a real non-symlink directory; when it sits inside a
+ * server-owned workspace parent (`<baseDir>/scratch`, `worktreesDir`, or `<stateDir>/kin`),
+ * walks every segment from that parent down through `workspaceRoot` with `O_DIRECTORY | O_NOFOLLOW`.
+ */
+const verifyDirectWorkspaceRoot = async (
+  workspaceRoot: string,
+  serverParents: ReadonlyArray<string>,
+): Promise<boolean> => {
+  if (isNetworkPath(workspaceRoot)) return true;
+  const lexicalRoot = NodePath.resolve(workspaceRoot);
+  const prefixedRoot = await resolveOsTopPrefix(lexicalRoot);
+
+  let bestParent: { readonly realParent: string; readonly segments: ReadonlyArray<string> } | null =
+    null;
+  for (const parent of serverParents) {
+    const lexicalParent = NodePath.resolve(parent);
+    const realParent = await NodeFS.promises.realpath(lexicalParent).catch(() => null);
+    if (realParent === null) continue;
+    const relative =
+      isStrictlyWithin(lexicalRoot, realParent) ??
+      isStrictlyWithin(prefixedRoot, realParent) ??
+      isStrictlyWithin(lexicalRoot, lexicalParent);
+    if (relative === null) continue;
+    const segments = relative.split(NodePath.sep).filter((segment) => segment.length > 0);
+    if (segments.length === 0 || segments.some((segment) => segment === "." || segment === "..")) {
+      return false;
+    }
+    if (bestParent === null || realParent.length > bestParent.realParent.length) {
+      bestParent = { realParent, segments };
+    }
+  }
+
+  if (bestParent !== null) {
+    const openedDirs: Array<AnchoredDirectory> = [];
+    try {
+      const start = await openAnchoredDirectory(bestParent.realParent, { followFinal: true });
+      if ("_tag" in start) return false;
+      openedDirs.push(start);
+      let current = start;
+      for (const segment of bestParent.segments) {
+        const nextLogical = NodePath.join(current.path, segment);
+        const nextTarget = current.anchoredByFd
+          ? NodePath.join(current.base, segment)
+          : nextLogical;
+        const opened = await openAnchoredDirectory(nextTarget);
+        if ("_tag" in opened) return false;
+        const recorded: AnchoredDirectory = { ...opened, path: nextLogical };
+        openedDirs.push(recorded);
+        current = recorded;
+      }
+      if (!current.anchoredByFd) {
+        for (const dir of openedDirs.slice(1)) {
+          if (!(await isAnchoredDirectoryStillThere(dir))) return false;
+        }
+      }
+      return true;
+    } finally {
+      for (const dir of openedDirs.toReversed()) {
+        await dir.handle.close().catch(() => {});
+      }
+    }
+  }
+
+  const direct = await openAnchoredDirectory(lexicalRoot);
+  if ("_tag" in direct) return false;
+  await direct.handle.close().catch(() => {});
+  return true;
+};
+
+const workspaceServerParents = (config: ServerConfig.ServerConfig["Service"]) => [
+  NodePath.join(config.baseDir, "scratch"),
+  config.worktreesDir,
+  NodePath.join(config.stateDir, "kin"),
+];
+
+/** Whether `workspaceRoot` is a real directory and not a symlink (nor behind one under server-owned parents). */
+export const isDirectWorkspaceRoot = Effect.fn("KinContainedFile.isDirectWorkspaceRoot")(function* (
+  workspaceRoot: string,
+) {
+  const config = yield* ServerConfig.ServerConfig;
+  return yield* Effect.promise(() =>
+    verifyDirectWorkspaceRoot(workspaceRoot, workspaceServerParents(config)),
+  );
+});
+
+/**
+ * Refuses outside workspace links for UNC targets, symlinked workspace roots, attachment
+ * downloads, and Avalon Flow workspaces (`<stateDir>` or `<worktreesDir>/kin-documents`).
  */
 export const mayFollowOutsideWorkspaceLink = Effect.fn(
   "KinContainedFile.mayFollowOutsideWorkspaceLink",
@@ -142,15 +246,20 @@ export const mayFollowOutsideWorkspaceLink = Effect.fn(
   }
   if (workspaceRoot === undefined) return true;
   const config = yield* ServerConfig.ServerConfig;
-  const [resolvedRoot, stateDir, worktreesDir] = yield* Effect.promise(() =>
+  const directRoot = yield* Effect.promise(() =>
+    verifyDirectWorkspaceRoot(workspaceRoot, workspaceServerParents(config)),
+  );
+  if (!directRoot) return false;
+  const lexicalRoot = NodePath.resolve(workspaceRoot);
+  const [resolvedRoot, prefixedRoot, stateDir, worktreesDir] = yield* Effect.promise(() =>
     Promise.all([
       realOrResolved(workspaceRoot),
+      resolveOsTopPrefix(lexicalRoot),
       realOrResolved(config.stateDir),
       realOrResolved(config.worktreesDir),
     ]),
   );
   if (requestedPath !== undefined && canonicalFile !== undefined) {
-    const lexicalRoot = NodePath.resolve(workspaceRoot);
     const lexicalRequested = NodePath.resolve(requestedPath);
     const prefixedRequested = yield* Effect.promise(() => resolveOsTopPrefix(lexicalRequested));
     const insideWorkspaceLexically =
@@ -167,10 +276,24 @@ export const mayFollowOutsideWorkspaceLink = Effect.fn(
   ) {
     return false;
   }
+  const kinDocumentsDir = NodePath.join(worktreesDir, "kin-documents");
   return (
     !isWithinRealRoot(resolvedRoot, stateDir) &&
-    !isWithinRealRoot(resolvedRoot, NodePath.join(worktreesDir, "kin-documents"))
+    !isWithinRealRoot(prefixedRoot, stateDir) &&
+    !isWithinRealRoot(resolvedRoot, kinDocumentsDir) &&
+    !isWithinRealRoot(prefixedRoot, kinDocumentsDir)
   );
+});
+
+/** Fails with `AssetWorkspaceAssetNotFoundError` when a workspace link or root is disallowed. */
+export const assertWorkspaceLink = Effect.fn("KinContainedFile.assertWorkspaceLink")(function* (
+  input: { readonly workspaceRoot?: string | undefined; readonly resource: AssetResource },
+  requestedPath?: string,
+  canonicalFile?: string,
+) {
+  if (!(yield* mayFollowOutsideWorkspaceLink(input, requestedPath, canonicalFile))) {
+    return yield* new AssetWorkspaceAssetNotFoundError({ resource: input.resource });
+  }
 });
 
 const openFlags = (flags: number) => flags;
@@ -295,37 +418,110 @@ export const readFromAnchoredDirectory = async (
   }
 };
 
+type ResolvedAnchor = {
+  readonly openStart: string;
+  readonly rootSegments: ReadonlyArray<string>;
+  readonly expectedRootPath: string;
+  readonly relative: string;
+  readonly hasTrustedParent: boolean;
+};
+
 const resolveAnchor = async (
   normalizedFile: string,
-  allowedRoots: ReadonlyArray<string>,
-): Promise<{ readonly realRoot: string; readonly relative: string } | null> => {
-  let best: { readonly realRoot: string; readonly relative: string } | null = null;
+  allowedRoots: ReadonlyArray<AllowedRoot>,
+): Promise<ResolvedAnchor | null> => {
+  let best: ResolvedAnchor | null = null;
   for (const root of allowedRoots) {
-    const trimmedRoot = root.trim();
+    const trimmedRoot = root.path.trim();
     if (trimmedRoot.length === 0) continue;
     const lexicalRoot = NodePath.resolve(trimmedRoot);
-    const realRoot = await NodeFS.promises.realpath(lexicalRoot).catch(() => null);
-    if (realRoot === null) continue;
+
+    if (root.kind === "server") {
+      const realRoot = await NodeFS.promises.realpath(lexicalRoot).catch(() => null);
+      if (realRoot === null) continue;
+      const relative =
+        isStrictlyWithin(normalizedFile, realRoot) ?? isStrictlyWithin(normalizedFile, lexicalRoot);
+      if (relative === null) continue;
+      if (best === null || realRoot.length > best.expectedRootPath.length) {
+        best = {
+          openStart: realRoot,
+          rootSegments: [],
+          expectedRootPath: realRoot,
+          relative,
+          hasTrustedParent: true,
+        };
+      }
+      continue;
+    }
+
+    // Agent-controlled root: never follow `lexicalRoot` via `realpath`. Anchor at a server-owned
+    // `trustedParent` when provided (else `dirname(lexicalRoot)`) and walk every remaining segment
+    // including the root's own final name with `O_DIRECTORY | O_NOFOLLOW`.
+    let openStart: string | null = null;
+    let rootSegments: ReadonlyArray<string> | null = null;
+    let hasTrustedParent = false;
+
+    const trimmedParent = root.trustedParent?.trim();
+    if (trimmedParent !== undefined && trimmedParent.length > 0) {
+      const lexicalParent = NodePath.resolve(trimmedParent);
+      const realParent = await NodeFS.promises.realpath(lexicalParent).catch(() => null);
+      if (realParent !== null) {
+        const rootRel =
+          isStrictlyWithin(lexicalRoot, realParent) ?? isStrictlyWithin(lexicalRoot, lexicalParent);
+        if (rootRel !== null) {
+          const segments = rootRel.split(NodePath.sep).filter((segment) => segment.length > 0);
+          if (
+            segments.length > 0 &&
+            !segments.some((segment) => segment === "." || segment === "..")
+          ) {
+            openStart = realParent;
+            rootSegments = segments;
+            hasTrustedParent = true;
+          }
+        }
+      }
+    }
+
+    if (openStart === null || rootSegments === null) {
+      const parentDir = NodePath.dirname(lexicalRoot);
+      const rootBase = NodePath.basename(lexicalRoot);
+      if (parentDir === lexicalRoot || rootBase.length === 0) continue;
+      const realParentDir = await NodeFS.promises.realpath(parentDir).catch(() => null);
+      if (realParentDir === null) continue;
+      openStart = realParentDir;
+      rootSegments = [rootBase];
+      hasTrustedParent = false;
+    }
+
+    const expectedRootPath = NodePath.join(openStart, ...rootSegments);
     const relative =
-      isStrictlyWithin(normalizedFile, realRoot) ?? isStrictlyWithin(normalizedFile, lexicalRoot);
+      isStrictlyWithin(normalizedFile, expectedRootPath) ??
+      isStrictlyWithin(normalizedFile, lexicalRoot);
     if (relative === null) continue;
-    if (best === null || realRoot.length > best.realRoot.length) {
-      best = { realRoot, relative };
+    if (best === null || expectedRootPath.length > best.expectedRootPath.length) {
+      best = {
+        openStart,
+        rootSegments,
+        expectedRootPath,
+        relative,
+        hasTrustedParent,
+      };
     }
   }
   return best;
 };
 
 /**
- * Reads a regular file strictly inside an allowed root: walks every directory segment with
- * `O_DIRECTORY | O_NOFOLLOW`, opens the file with `O_NOFOLLOW | O_NONBLOCK`, verifies `fstat`
- * and `realpath` containment, and re-checks `(dev, ino)` after reading to close TOCTOU swaps.
+ * Reads a regular file strictly inside an allowed root: walks every directory segment (including
+ * agent-controlled root segments) with `O_DIRECTORY | O_NOFOLLOW`, opens the file with
+ * `O_NOFOLLOW | O_NONBLOCK`, verifies `fstat` and `realpath` containment, and re-checks `(dev, ino)`
+ * after reading to close TOCTOU swaps.
  */
 export const readContainedFile = async (
   rawFilePath: string,
   options: ReadContainedFileOptions,
 ): Promise<ContainedFileResult> => {
-  const nonEmptyAllowedRoots = options.allowedRoots.filter((root) => root.trim().length > 0);
+  const nonEmptyAllowedRoots = options.allowedRoots.filter((root) => root.path.trim().length > 0);
   if (nonEmptyAllowedRoots.length === 0) {
     throw new RangeError("readContainedFile requires at least one allowed root");
   }
@@ -350,23 +546,46 @@ export const readContainedFile = async (
   if (anchor === null) {
     return { _tag: "refused", code: "outside_root" };
   }
-  const { realRoot, relative } = anchor;
-  const activeDeniedRoots = deniedRoots.filter((denied) => isWithinRealRoot(denied, realRoot));
+  const { openStart, rootSegments, expectedRootPath, relative, hasTrustedParent } = anchor;
+  const activeDeniedRoots = deniedRoots.filter((denied) =>
+    isWithinRealRoot(denied, expectedRootPath),
+  );
   const segments = relative.split(NodePath.sep).filter((segment) => segment.length > 0);
   if (segments.length === 0 || segments.some((segment) => segment === "." || segment === "..")) {
     return { _tag: "refused", code: "traversal" };
   }
-  const dirSegments = segments.slice(0, -1);
+  const fileDirSegments = segments.slice(0, -1);
   const fileName = segments[segments.length - 1]!;
 
   const openedDirs: Array<AnchoredDirectory> = [];
+  let verifyFirstOpenedDir = false;
   try {
-    const rootDir = await openAnchoredDirectory(realRoot, { followFinal: true });
-    if ("_tag" in rootDir) return rootDir;
-    openedDirs.push(rootDir);
+    const startDir = await openAnchoredDirectory(openStart, { followFinal: true });
+    let walkSegments: ReadonlyArray<string>;
+    if ("_tag" in startDir) {
+      // Under an execute-only (0711) unowned parent, open the agent root itself with O_NOFOLLOW.
+      if (!hasTrustedParent && startDir.code === "unreadable") {
+        const directRoot = await openAnchoredDirectory(expectedRootPath);
+        if ("_tag" in directRoot) return directRoot;
+        openedDirs.push({ ...directRoot, path: expectedRootPath });
+        verifyFirstOpenedDir = true;
+        walkSegments = fileDirSegments;
+      } else {
+        return startDir;
+      }
+    } else {
+      openedDirs.push(startDir);
+      walkSegments = [...rootSegments, ...fileDirSegments];
+    }
 
-    let current = rootDir;
-    for (const segment of dirSegments) {
+    let current = openedDirs[0]!;
+    if (
+      verifyFirstOpenedDir &&
+      activeDeniedRoots.some((denied) => isWithinRealRoot(current.path, denied))
+    ) {
+      return { _tag: "refused", code: "outside_root" };
+    }
+    for (const segment of walkSegments) {
       const nextLogicalPath = NodePath.join(current.path, segment);
       if (activeDeniedRoots.some((denied) => isWithinRealRoot(nextLogicalPath, denied))) {
         return { _tag: "refused", code: "outside_root" };
@@ -400,7 +619,7 @@ export const readContainedFile = async (
     const realFinal = await NodeFS.promises.realpath(finalLogicalPath).catch(() => null);
     if (realFinal === null) return { _tag: "refused", code: "changed" };
     if (realFinal !== finalLogicalPath) return { _tag: "refused", code: "symlink" };
-    if (!isWithinRealRoot(realFinal, realRoot)) {
+    if (!isWithinRealRoot(realFinal, expectedRootPath)) {
       return { _tag: "refused", code: "outside_root" };
     }
     if (activeDeniedRoots.some((denied) => isWithinRealRoot(realFinal, denied))) {
@@ -408,8 +627,8 @@ export const readContainedFile = async (
     }
 
     if (!current.anchoredByFd) {
-      // Skip index 0 (`realRoot`) for lstat symlink check only when it is `/` (not a symlink anyway).
-      for (const dir of openedDirs.slice(1)) {
+      // Check every walked directory (including the agent root itself) via lstat (dev, ino).
+      for (const dir of verifyFirstOpenedDir ? openedDirs : openedDirs.slice(1)) {
         if (!(await isAnchoredDirectoryStillThere(dir))) {
           return { _tag: "refused", code: "changed" };
         }

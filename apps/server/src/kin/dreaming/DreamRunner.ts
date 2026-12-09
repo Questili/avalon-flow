@@ -373,7 +373,7 @@ const make = Effect.gen(function* () {
         continue;
       }
       const read = yield* Effect.promise(() =>
-        readContainedFile(fullPath, { allowedRoots: [root] }),
+        readContainedFile(fullPath, { allowedRoots: [{ kind: "agent", path: root }] }),
       );
       if (read._tag === "refused") {
         special.push(normalized);
@@ -383,7 +383,7 @@ const make = Effect.gen(function* () {
     }
     const dreamPath = path.join(root, scratch, "dream.json");
     const dreamRead = yield* Effect.promise(() =>
-      readContainedFile(dreamPath, { allowedRoots: [root] }),
+      readContainedFile(dreamPath, { allowedRoots: [{ kind: "agent", path: root }] }),
     );
     let dreamJson: string | undefined;
     if (dreamRead._tag === "ok") {

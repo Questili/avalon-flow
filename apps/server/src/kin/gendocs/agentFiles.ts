@@ -47,6 +47,7 @@ import {
   sampleLeak,
 } from "./references.ts";
 import { KinDocRenderer } from "./render.ts";
+import type { AllowedRoot } from "../containedFile.ts";
 import { type Taken, takeFile } from "./returnPath.ts";
 import { type CheckedRecipe, jobWorktree, KinWorkspace, type VerifyChange } from "./workspace.ts";
 
@@ -155,27 +156,87 @@ const addRoot = (roots: Array<string>, value: string | null | undefined) => {
   if (trimmed.length > 0 && !roots.includes(trimmed)) roots.push(trimmed);
 };
 
+const addAllowedRoot = (roots: Array<AllowedRoot>, next: AllowedRoot) => {
+  const trimmed = next.path.trim();
+  if (trimmed.length === 0) return;
+  if (!roots.some((existing) => existing.kind === next.kind && existing.path === trimmed)) {
+    roots.push(
+      next.kind === "server"
+        ? { kind: "server", path: trimmed }
+        : {
+            kind: "agent",
+            path: trimmed,
+            ...(next.trustedParent === undefined ? {} : { trustedParent: next.trustedParent }),
+          },
+    );
+  }
+};
+
+const nearestTrustedParent = (
+  path: Path.Path,
+  folderPath: string,
+  serverParents: ReadonlyArray<string>,
+): string | undefined => {
+  const resolvedFolder = path.resolve(folderPath);
+  let best: string | undefined;
+  for (const parent of serverParents) {
+    const resolvedParent = path.resolve(parent);
+    const rel = path.relative(resolvedParent, resolvedFolder);
+    if (
+      rel.length > 0 &&
+      rel !== "." &&
+      rel !== ".." &&
+      !rel.startsWith(`..${path.sep}`) &&
+      !path.isAbsolute(rel) &&
+      (best === undefined || resolvedParent.length > best.length)
+    ) {
+      best = resolvedParent;
+    }
+  }
+  return best;
+};
+
 const fileDocumentRoots = Effect.fn("KinAgentFiles.fileDocumentRoots")(function* (lead: Lead) {
   const config = yield* ServerConfig;
   const path = yield* Path.Path;
   const sql = yield* SqlClient.SqlClient;
   const memory = yield* Effect.serviceOption(Memory.Memory);
 
-  const allowedRoots: Array<string> = [];
+  const allowedRoots: Array<AllowedRoot> = [];
   const deniedRoots: Array<string> = [];
 
-  addRoot(allowedRoots, config.browserArtifactsDir);
+  // Server-owned roots: no agent can replace them, and they may live behind OS symlinks (/tmp -> /private/tmp).
+  addAllowedRoot(allowedRoots, { kind: "server", path: config.browserArtifactsDir });
 
   const memoryPaths = Option.isSome(memory)
     ? yield* memory.value.checkoutPaths(lead.orgId).pipe(Effect.option)
     : Option.none();
   const readName = leadReadDirName(lead.agentId);
-  const fallbackLeadDir = Option.isSome(memoryPaths)
-    ? path.join(path.dirname(memoryPaths.value.read), `memory-read-${readName}`)
-    : path.join(config.stateDir, "kin", encodeURIComponent(lead.orgId), `memory-read-${readName}`);
-  if (Option.isSome(memoryPaths)) {
-    addRoot(deniedRoots, path.dirname(path.dirname(memoryPaths.value.read)));
+  const orgKinDir = path.join(config.stateDir, "kin", encodeURIComponent(lead.orgId));
+  const memoryOrgDir = Option.isSome(memoryPaths)
+    ? path.dirname(memoryPaths.value.read)
+    : undefined;
+  const fallbackLeadDir =
+    memoryOrgDir !== undefined
+      ? path.join(memoryOrgDir, `memory-read-${readName}`)
+      : path.join(orgKinDir, `memory-read-${readName}`);
+  if (memoryOrgDir !== undefined) {
+    addRoot(deniedRoots, path.dirname(memoryOrgDir));
   }
+
+  // Nearest server-owned parents under which agent folders live; walked downward with O_NOFOLLOW.
+  const serverParents = [
+    path.join(config.baseDir, "scratch"),
+    config.worktreesDir,
+    orgKinDir,
+    ...(memoryOrgDir !== undefined && memoryOrgDir !== orgKinDir ? [memoryOrgDir] : []),
+  ];
+  const addAgentFolder = (folderPath: string) =>
+    addAllowedRoot(allowedRoots, {
+      kind: "agent",
+      path: folderPath,
+      trustedParent: nearestTrustedParent(path, folderPath, serverParents),
+    });
 
   // This turn's own thread folder plus any delegated child tasks' Scratch or worktree folders.
   const threadRoots = yield* sql<{
@@ -210,16 +271,16 @@ const fileDocumentRoots = Effect.fn("KinAgentFiles.fileDocumentRoots")(function*
           ? row.workspaceRoot
           : null;
     if (typeof candidate === "string" && candidate.trim().length > 0) {
-      addRoot(allowedRoots, candidate);
+      addAgentFolder(candidate);
       if (row.depth === 0) addedOwnThreadRoot = true;
     }
   }
   if (!addedOwnThreadRoot) {
-    addRoot(allowedRoots, fallbackLeadDir);
+    addAgentFolder(fallbackLeadDir);
   }
 
-  addRoot(allowedRoots, NodeOS.tmpdir());
-  addRoot(allowedRoots, "/tmp");
+  addAllowedRoot(allowedRoots, { kind: "server", path: NodeOS.tmpdir() });
+  addAllowedRoot(allowedRoots, { kind: "server", path: "/tmp" });
 
   // Deny the server install root so wider temp roots (/tmp, TMPDIR) cannot reach other people's
   // folders or state files when baseDir sits under /tmp; specific allowed folders inside baseDir

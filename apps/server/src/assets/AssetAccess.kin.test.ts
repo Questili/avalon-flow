@@ -485,4 +485,93 @@ describe("AssetAccess workspace symlink containment", () => {
         ).toBe(true);
       }).pipe(Effect.provide(layerTest)),
   );
+
+  it.effect.skipIf(!symlinksSupported)(
+    "refuses when the whole workspace folder is replaced by a symlink on the asset route",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const config = yield* ServerConfig.ServerConfig;
+        const base = yield* fs.makeTempDirectoryScoped({ prefix: "kin-asset-root-swap-" });
+        const outsideHome = path.join(base, "outside-home");
+        yield* fs.makeDirectory(outsideHome, { recursive: true });
+        yield* fs.writeFileString(path.join(outsideHome, "id_rsa"), "INVENTED-PRIVATE-KEY");
+        yield* fs.writeFileString(path.join(outsideHome, "private.pdf"), "%PDF-1.7\n");
+        yield* fs.writeFileString(path.join(outsideHome, "diagram.png"), "png-bytes");
+        yield* fs.writeFileString(path.join(outsideHome, "page.html"), "<p>secret</p>");
+
+        const ordinaryWs = path.join(base, "ordinary-workspace");
+        const kinMemoryWs = path.join(config.stateDir, "kin", "org-swap", "memory-read-lead");
+        const kinDocWs = path.join(config.worktreesDir, "kin-documents", "job-swap");
+        yield* fs.makeDirectory(path.dirname(kinMemoryWs), { recursive: true });
+        yield* fs.makeDirectory(path.dirname(kinDocWs), { recursive: true });
+
+        for (const wsRoot of [ordinaryWs, kinMemoryWs, kinDocWs]) {
+          // Replace the whole workspace folder with a symlink to outsideHome.
+          yield* fs.symlink(outsideHome, wsRoot);
+
+          for (const resource of [
+            {
+              _tag: "workspace-file" as const,
+              threadId: ThreadId.make("thread-swap"),
+              path: "private.pdf",
+            },
+            {
+              _tag: "workspace-file" as const,
+              threadId: ThreadId.make("thread-swap"),
+              path: "diagram.png",
+            },
+            {
+              _tag: "workspace-file" as const,
+              threadId: ThreadId.make("thread-swap"),
+              path: "page.html",
+            },
+            {
+              _tag: "draft-workspace-file" as const,
+              cwd: wsRoot,
+              path: "id_rsa",
+              disposition: "attachment" as const,
+            },
+            {
+              _tag: "draft-workspace-file" as const,
+              cwd: wsRoot,
+              path: path.join(wsRoot, "id_rsa"),
+              disposition: "attachment" as const,
+            },
+            {
+              _tag: "media-file" as const,
+              threadId: ThreadId.make("thread-swap"),
+              path: "diagram.png",
+            },
+            {
+              _tag: "media-file" as const,
+              threadId: ThreadId.make("thread-swap"),
+              path: path.join(wsRoot, "diagram.png"),
+            },
+          ]) {
+            const err = yield* issueAssetUrl({ resource, workspaceRoot: wsRoot }).pipe(Effect.flip);
+            expect(err._tag).toBe("AssetWorkspaceAssetNotFoundError");
+          }
+        }
+
+        // Replacing the whole workspace folder AFTER a workspace-file-exact URL was issued also fails closed.
+        const liveWs = path.join(base, "live-workspace");
+        yield* fs.makeDirectory(liveWs, { recursive: true });
+        yield* fs.writeFileString(path.join(liveWs, "private.pdf"), "%PDF-1.7\ninside");
+        const issued = yield* issueAssetUrl({
+          resource: {
+            _tag: "workspace-file",
+            threadId: ThreadId.make("thread-live"),
+            path: "private.pdf",
+          },
+          workspaceRoot: liveWs,
+        });
+        const suffix = issued.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
+        const sep = suffix.indexOf("/");
+        yield* fs.rename(liveWs, `${liveWs}-orig`);
+        yield* fs.symlink(outsideHome, liveWs);
+        expect(yield* resolveAsset(suffix.slice(0, sep), suffix.slice(sep + 1))).toBeNull();
+      }).pipe(Effect.provide(layerTest)),
+  );
 });
