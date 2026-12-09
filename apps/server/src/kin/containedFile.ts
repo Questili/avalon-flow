@@ -673,7 +673,7 @@ const streamBoundHandle = (
       : DEFAULT_BOUND_CHUNK_BYTES;
   return Stream.unfold(startNum, (pos) =>
     pos >= endNum
-      ? Effect.succeed(undefined)
+      ? Effect.undefined
       : Effect.promise(async () => {
           const want = Math.min(step, endNum - pos);
           const buf = new Uint8Array(want);
