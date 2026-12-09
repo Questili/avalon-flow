@@ -4,7 +4,7 @@ import type { FilePreviewItem } from "../../components/ui/FilePreviewModal.types
 import { remoteAttachmentImageSource } from "../../lib/filePreviewGallery";
 import { markdownImageSources } from "../../lib/markdownImageSources";
 import { resolveMarkdownMediaPreview } from "../../lib/markdownMedia";
-import { kinWaitsForTap } from "../chats/kinWaitsForTap";
+import { kinFromOutside } from "../chats/kinFromOutside";
 
 /** A message's attached pictures, in order, as one gallery. */
 export function attachmentImageGallery(
@@ -29,8 +29,8 @@ export function messageImageGallery(
 ): FilePreviewItem[] {
   const images = attachmentImageGallery(message.attachments ?? [], context.environmentId);
   for (const href of markdownImageSources(message.text)) {
-    // An outside picture waits for its own tap; a viewer would fetch every gallery item.
-    if (kinWaitsForTap(href, false)) continue;
+    // An outside picture is signed by our server as it shows; it opens in a viewer of its own.
+    if (kinFromOutside(href, false)) continue;
     const preview = resolveMarkdownMediaPreview(href, { ...context, imageEmbed: true });
     if (preview?.kind === "image") images.push(preview.source);
   }
