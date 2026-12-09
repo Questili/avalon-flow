@@ -5957,19 +5957,19 @@ it.effect(
 );
 
 it.effect(
-  "K281 creates kin_message_outside_media on a database without it and is safe to run twice",
+  "K280 creates kin_message_outside_media on a database without it and is safe to run twice",
   () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* runKinMigrations();
       yield* sql`DROP TABLE kin_message_outside_media`;
-      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 281`;
-      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(281));
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 280`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(280));
       yield* sql`INSERT INTO kin_message_outside_media
         (org_id, message_id, address, fetch_url, kind, host, load, position)
         VALUES ('org', 'msg-1', 'https://cdn.example/a.png', 'https://cdn.example/a.png', 'media', NULL, 'auto', 0)`;
-      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 281`;
-      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(281));
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 280`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(280));
       const rows = yield* sql<{ address: string; load: string }>`
         SELECT address, load FROM kin_message_outside_media WHERE org_id = 'org' AND message_id = 'msg-1'`;
       assert.deepStrictEqual(rows, [{ address: "https://cdn.example/a.png", load: "auto" }]);
