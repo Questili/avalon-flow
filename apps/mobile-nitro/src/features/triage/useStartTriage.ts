@@ -92,6 +92,8 @@ export async function startTriage(environmentId: EnvironmentId): Promise<void> {
       ),
     isRouteChanged,
     resolveMessage: mNow,
+    prepareFailureMessage: msg("The server could not prepare it."),
+    openScratchFailureMessage: msg("This machine cannot start threads without a project."),
     onFailure: showTriageFailure,
     openDraft: ({ prepared, scratch }) => {
       beginNewChat();

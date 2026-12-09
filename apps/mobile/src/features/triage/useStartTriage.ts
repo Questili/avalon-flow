@@ -68,6 +68,9 @@ export function useStartTriage() {
       beforeOpenDraft: waitForComposerDraftsLoaded,
       isRouteChanged,
       resolveMessage: m,
+      prepareFailureMessage: gt`The server could not prepare it.`,
+      openScratchFailureMessage: gt`This machine cannot start threads without a project.`,
+      beforeOpenDraftFailureMessage: gt`Drafts could not be loaded.`,
       onFailure: fail,
       openDraft: ({ prepared, scratch }) => {
         const draftId = createNewTaskDraft({

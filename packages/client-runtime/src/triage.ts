@@ -1,4 +1,4 @@
-import { mFallback, msg, type M } from "gt-i18n";
+import { mFallback, type M } from "gt-i18n";
 
 import { errorDisplayMessage, type Marked } from "./errors/translatable.ts";
 import {
@@ -9,12 +9,10 @@ import {
 
 export const TRIAGE_CLI_COMMAND = "npx t3 triage";
 
-const DEFAULT_PREPARE_FAILURE_MESSAGE: Marked = msg("The server could not prepare it.");
-const DEFAULT_OPEN_SCRATCH_FAILURE_MESSAGE: Marked = msg(
-  "This machine cannot start threads without a project.",
-);
-const DEFAULT_BEFORE_OPEN_DRAFT_FAILURE_MESSAGE: Marked = msg("Drafts could not be loaded.");
-const DEFAULT_OPEN_DRAFT_FAILURE_MESSAGE: Marked = msg("An error occurred.");
+const DEFAULT_PREPARE_FAILURE_MESSAGE = "The server could not prepare it.";
+const DEFAULT_OPEN_SCRATCH_FAILURE_MESSAGE = "This machine cannot start threads without a project.";
+const DEFAULT_BEFORE_OPEN_DRAFT_FAILURE_MESSAGE = "Drafts could not be loaded.";
+const DEFAULT_OPEN_DRAFT_FAILURE_MESSAGE = "An error occurred.";
 
 export interface ExecuteStartTriageOptions<TPrepared, TScratch> {
   readonly prepareTriage: () => Promise<AtomCommandResult<TPrepared, unknown>>;
@@ -27,10 +25,10 @@ export interface ExecuteStartTriageOptions<TPrepared, TScratch> {
   readonly beforeOpenDraft?: (() => Promise<void>) | undefined;
   readonly onFailure: (message: string) => void;
   readonly resolveMessage?: M | undefined;
-  readonly prepareFailureMessage?: Marked | undefined;
-  readonly openScratchFailureMessage?: Marked | undefined;
-  readonly beforeOpenDraftFailureMessage?: Marked | undefined;
-  readonly openDraftFailureMessage?: Marked | undefined;
+  readonly prepareFailureMessage?: Marked | string | undefined;
+  readonly openScratchFailureMessage?: Marked | string | undefined;
+  readonly beforeOpenDraftFailureMessage?: Marked | string | undefined;
+  readonly openDraftFailureMessage?: Marked | string | undefined;
 }
 
 export type ExecuteStartTriageOutcome =
@@ -43,8 +41,11 @@ export type ExecuteStartTriageOutcome =
       readonly message: string;
     };
 
-function resolveFailureMessage(error: unknown, resolve: M, fallback: Marked): string {
-  return errorDisplayMessage(error, resolve) ?? resolve(fallback);
+function resolveFailureMessage(error: unknown, resolve: M, fallback: Marked | string): string {
+  return (
+    errorDisplayMessage(error, resolve) ??
+    (typeof fallback === "string" ? fallback : resolve(fallback))
+  );
 }
 
 /**
