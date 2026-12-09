@@ -1,5 +1,6 @@
 // @effect-diagnostics globalDate:off globalTimers:off - Pure view helpers format a mail thread's date, and a held press waits on the device's timer, outside an Effect runtime.
 import { mFallback, msg, part, plural, type M } from "gt-i18n";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import {
   kinClaimText,
   kinMarkedParts,
@@ -1612,8 +1613,12 @@ export interface KinHeldPress {
 
 /** The device's own timers, for `createKinHeldPress`. */
 export const kinDeviceTimers = {
-  set: (run: () => void, ms: number) => globalThis.setTimeout(run, ms),
-  clear: (handle: ReturnType<typeof setTimeout>) => globalThis.clearTimeout(handle),
+  set: (run: () => void, ms: number) =>
+    scheduleKinBounded(
+      { delayMs: Math.min(2_147_483_647, Math.max(0, Math.ceil(ms))), maxRuns: 1 },
+      run,
+    ),
+  clear: (cancel: () => void) => cancel(),
 };
 
 /** A press held back `delayMs` so it can be undone; it is sent at most once. */

@@ -225,13 +225,14 @@ export async function typingLatency(page: Page, text: string): Promise<Array<num
 
 /** Scrolls the page's tallest scroll area step by step; counts slow frames and long tasks. */
 export async function scrollJank(page: Page, direction: "up" | "down", steps = 60) {
-  return page.evaluate(
+  const initial = await page.evaluate(
     async ({ direction, steps }) => {
       const scope = globalThis as unknown as {
         document: any;
         requestAnimationFrame: (fn: (t: number) => void) => void;
         PerformanceObserver: any;
         getComputedStyle: (el: unknown) => { overflowY: string };
+        __kinBenchScroll?: { observer: any; longTasks: number; longTaskMs: number };
       };
       const all = [...scope.document.querySelectorAll("main *, [role=main] *")] as Array<any>;
       const scroller = all
@@ -241,16 +242,16 @@ export async function scrollJank(page: Page, direction: "up" | "down", steps = 6
             /auto|scroll/.test(scope.getComputedStyle(el).overflowY),
         )
         .sort((a, b) => b.scrollHeight - a.scrollHeight)[0];
-      if (scroller === undefined)
-        return { frames: 0, slow: 0, longTasks: 0, longTaskMs: 0, worst: 0, found: false };
-      let longTasks = 0;
-      let longTaskMs = 0;
+      if (scroller === undefined) return { deltas: [] as Array<number>, found: false };
+      const state = { observer: undefined as any, longTasks: 0, longTaskMs: 0 };
       const observer = new scope.PerformanceObserver((list: any) => {
         for (const entry of list.getEntries()) {
-          longTasks++;
-          longTaskMs += entry.duration;
+          state.longTasks++;
+          state.longTaskMs += entry.duration;
         }
       });
+      state.observer = observer;
+      scope.__kinBenchScroll = state;
       observer.observe({ type: "longtask" });
       const deltas: Array<number> = [];
       let last = await new Promise<number>((resolve) => scope.requestAnimationFrame(resolve));
@@ -260,19 +261,30 @@ export async function scrollJank(page: Page, direction: "up" | "down", steps = 6
         deltas.push(now - last);
         last = now;
       }
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      observer.disconnect();
-      return {
-        frames: deltas.length,
-        slow: deltas.filter((delta) => delta > 34).length,
-        longTasks,
-        longTaskMs,
-        worst: Math.max(...deltas),
-        found: true,
-      };
+      return { deltas, found: true };
     },
     { direction, steps },
   );
+  if (!initial.found)
+    return { frames: 0, slow: 0, longTasks: 0, longTaskMs: 0, worst: 0, found: false };
+  await sleep(300);
+  const { longTasks, longTaskMs } = await page.evaluate(() => {
+    const scope = globalThis as unknown as {
+      __kinBenchScroll?: { observer: any; longTasks: number; longTaskMs: number };
+    };
+    const state = scope.__kinBenchScroll;
+    delete scope.__kinBenchScroll;
+    state?.observer?.disconnect();
+    return { longTasks: state?.longTasks ?? 0, longTaskMs: state?.longTaskMs ?? 0 };
+  });
+  return {
+    frames: initial.deltas.length,
+    slow: initial.deltas.filter((delta) => delta > 34).length,
+    longTasks,
+    longTaskMs,
+    worst: Math.max(...initial.deltas),
+    found: true,
+  };
 }
 
 /** Main-thread busy time and frame work over `seconds` of doing nothing. */

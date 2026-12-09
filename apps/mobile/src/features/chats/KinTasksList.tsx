@@ -1,4 +1,5 @@
 import { kinAccessMeAtom } from "@t3tools/client-runtime/kin/kinAccess";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import { useAtomValue } from "@effect/atom-react";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { useNavigation } from "@react-navigation/native";
@@ -197,10 +198,11 @@ export function KinTasksList(
                 .get(kinWorkLiveAtom({ environmentId, orgId }))
                 .pipe(AsyncResult.value, Option.getOrNull)?.summary ?? null,
             ),
-          schedule: (run, ms) => {
-            const timer = setTimeout(run, ms);
-            return () => clearTimeout(timer);
-          },
+          schedule: (run, ms) =>
+            scheduleKinBounded(
+              { delayMs: Math.min(2_147_483_647, Math.max(0, Math.ceil(ms))), maxRuns: 1 },
+              run,
+            ),
           rows: () =>
             appAtomRegistry
               .get(kinWorkLiveAtom({ environmentId, orgId }))

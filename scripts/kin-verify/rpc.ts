@@ -7,6 +7,7 @@ import {
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_VERSION_TEXT,
 } from "@t3tools/contracts";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 
 import { evidenceDir, wireLogger } from "./evidence.ts";
 
@@ -148,17 +149,18 @@ export class RpcConnection {
     const id = String(this.next++);
     const timeoutMs = options.timeoutMs ?? 30_000;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
+      const delayMs = Math.min(2_147_483_647, Math.max(0, Math.ceil(timeoutMs)));
+      const cancel = scheduleKinBounded({ delayMs, maxRuns: 1 }, () => {
         this.waiters.delete(id);
         reject(new VerifyError(`${method} gave no answer in ${timeoutMs / 1000}s`));
-      }, timeoutMs);
+      });
       this.waiters.set(id, {
         resolve: (value) => {
-          clearTimeout(timer);
+          cancel();
           resolve(value);
         },
         reject: (error) => {
-          clearTimeout(timer);
+          cancel();
           error.message = `${method}: ${error.message}`;
           reject(error);
         },

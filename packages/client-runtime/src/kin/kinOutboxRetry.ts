@@ -1,4 +1,5 @@
-// @effect-diagnostics globalTimers:off - Promise-based retry scheduling for the React outbox, outside an Effect runtime.
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
+
 const KIN_RETRY_BASE_MS = 5_000;
 const KIN_RETRY_MAX_MS = 60_000;
 
@@ -16,13 +17,13 @@ export function createKinOutboxRetry(options: {
   readonly isForeground: () => boolean;
 }) {
   let delay = KIN_RETRY_BASE_MS;
-  let timer: ReturnType<typeof setTimeout> | null = null;
+  let cancelTimer: (() => void) | null = null;
   let sessions: ReadonlySet<string> = new Set();
 
   const cancel = () => {
-    if (timer === null) return;
-    clearTimeout(timer);
-    timer = null;
+    if (cancelTimer === null) return;
+    cancelTimer();
+    cancelTimer = null;
   };
 
   const attempt = async (retrying: boolean, fresh = false): Promise<void> => {
@@ -33,11 +34,11 @@ export function createKinOutboxRetry(options: {
       return;
     }
     if (retrying) delay = Math.min(delay * 2, KIN_RETRY_MAX_MS);
-    if (timer !== null || !options.isForeground()) return;
-    timer = setTimeout(() => {
-      timer = null;
+    if (cancelTimer !== null || !options.isForeground()) return;
+    cancelTimer = scheduleKinBounded({ delayMs: delay, maxRuns: 1 }, () => {
+      cancelTimer = null;
       void attempt(true);
-    }, delay);
+    });
   };
 
   const restart = () => {

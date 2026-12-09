@@ -15,6 +15,7 @@ import type {
   KinWorkHistoryItem,
   KinRecordKey,
 } from "@t3tools/contracts";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useEffect, useState } from "react";
@@ -109,10 +110,11 @@ export function useKinViewer<R, ER>(
   return useAtomValue(kinAccessMeAtom(runtime, environmentId))?.personId ?? null;
 }
 
-export const kinSchedule = (run: () => void, ms: number) => {
-  const timer = setTimeout(run, ms);
-  return () => clearTimeout(timer);
-};
+export const kinSchedule = (run: () => void, ms: number) =>
+  scheduleKinBounded(
+    { delayMs: Math.min(2_147_483_647, Math.max(0, Math.ceil(ms))), maxRuns: 1 },
+    run,
+  );
 
 type Paged<Filter extends { readonly text: string }, Row> = ReturnType<
   typeof createKinPagedList<Filter, Row>

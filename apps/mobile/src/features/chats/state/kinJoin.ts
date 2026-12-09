@@ -7,6 +7,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinJoin";
 import { sendInvitesWith } from "@t3tools/client-runtime/kin/kinInviteOnboarding";
 import type { EnvironmentId } from "@t3tools/contracts";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { fetch as expoFetch } from "expo/fetch";
 import * as Cause from "effect/Cause";
@@ -63,10 +64,13 @@ export async function joinKin(
   if (!AsyncResult.isSuccess(result)) {
     return { ok: false, problem: kinJoinFailureMessage(Cause.squash(result.cause)) };
   }
+  let cancelTimeout: (() => void) | undefined;
   await Promise.race([
     whenEnvironmentSessionKnown(result.value),
-    new Promise((resolve) => setTimeout(resolve, SESSION_WAIT_MS)),
-  ]);
+    new Promise<void>((resolve) => {
+      cancelTimeout = scheduleKinBounded({ delayMs: SESSION_WAIT_MS, maxRuns: 1 }, () => resolve());
+    }),
+  ]).finally(() => cancelTimeout?.());
   // The same computer may have been this phone's as someone else a moment ago: ask who we are now.
   appAtomRegistry.refresh(kinClient.orgs({ environmentId: result.value, input: {} }));
   appAtomRegistry.set(kinJoinedNameAtom, result.value);

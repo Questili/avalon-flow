@@ -176,6 +176,14 @@ export function baselineProblems(current: Counts, baseline: Counts, previous?: C
     if (found > allowed)
       problems.push(`${file}: ${found} violations, ${allowed} baseline. ${boundedWorkMessage}`);
   }
+  for (const [file, allowed] of Object.entries(baseline)) {
+    const found = current[file] ?? 0;
+    if (allowed > found) {
+      problems.push(
+        `${file}: ${found} violations, ${allowed} baseline. Run \`node scripts/kin-bounded-work.ts --sync-baseline\` to lower the baseline.`,
+      );
+    }
+  }
   return problems;
 }
 
@@ -195,7 +203,19 @@ export const countCopySuppressions = (source: string) =>
     return !ruleList || ruleList.includes("kin-untranslated-copy");
   }).length;
 
-function run(base: string | undefined) {
+function parseArgs(argv: readonly string[]) {
+  let mode: "check" | "counts" | "sync" = "check";
+  let base: string | undefined;
+  for (const arg of argv) {
+    if (arg === "--counts") mode = "counts";
+    else if (arg === "--sync-baseline") mode = "sync";
+    else if (!base) base = arg;
+  }
+  return { mode, base };
+}
+
+function run(argv: readonly string[]) {
+  const { mode, base } = parseArgs(argv);
   const git = (...args: string[]) =>
     NodeChildProcess.execFileSync("git", args, {
       cwd: root,
@@ -225,7 +245,7 @@ function run(base: string | undefined) {
     }
     if (violations.length) counts[file] = violations.length;
   }
-  if (base === "--counts") {
+  if (mode === "counts") {
     console.log(JSON.stringify(counts, null, 2));
     return;
   }
@@ -241,10 +261,31 @@ function run(base: string | undefined) {
     const contents = previousFile(file);
     return contents === undefined ? undefined : readCounts(file, contents);
   };
+  const previous = previousCounts(baselinePath);
+  if (mode === "sync") {
+    const rising = [
+      ...risingCounts(counts, baseline, "bounded-work"),
+      ...(previous ? risingCounts(counts, previous, "bounded-work") : []),
+    ];
+    if (rising.length) {
+      console.error([...new Set(rising)].join("\n"));
+      process.exitCode = 1;
+      return;
+    }
+    NodeFS.writeFileSync(
+      NodePath.join(root, baselinePath),
+      `${JSON.stringify(counts, null, 2)}\n`,
+      "utf8",
+    );
+    console.log(
+      `Updated ${baselinePath}: ${size(counts)} violations across ${Object.keys(counts).length} files.`,
+    );
+    return;
+  }
   console.log(
     `Bounded work baseline: ${size(baseline)} violations across ${Object.keys(baseline).length} files.`,
   );
-  const problems = baselineProblems(counts, baseline, previousCounts(baselinePath));
+  const problems = baselineProblems(counts, baseline, previous);
   for (const [file, count] of copySuppressions) {
     if (count <= countCopySuppressions(previousFile(file) ?? "")) continue;
     problems.push(
@@ -254,11 +295,11 @@ function run(base: string | undefined) {
   const copyPath = "scripts/kin-untranslated-copy-baseline.json";
   if (NodeFS.existsSync(NodePath.join(root, copyPath))) {
     const copy = workingCounts(copyPath);
-    const previous = previousCounts(copyPath);
+    const previousCopy = previousCounts(copyPath);
     console.log(
       `Untranslated copy baseline: ${size(copy)} violations across ${Object.keys(copy).length} files.`,
     );
-    if (previous) problems.push(...risingCounts(copy, previous, "untranslated copy"));
+    if (previousCopy) problems.push(...risingCounts(copy, previousCopy, "untranslated copy"));
   }
   if (problems.length) {
     console.error(problems.join("\n"));
@@ -267,5 +308,5 @@ function run(base: string | undefined) {
 }
 
 if (process.argv[1] && import.meta.url === NodeURL.pathToFileURL(process.argv[1]).href) {
-  run(process.argv[2]);
+  run(process.argv.slice(2));
 }

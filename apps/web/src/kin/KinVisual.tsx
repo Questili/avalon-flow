@@ -21,6 +21,7 @@ import {
   readKinVisualMessage,
 } from "@t3tools/shared/kinVisual";
 import { kinVisualSaveBytes } from "@t3tools/shared/kinVisualSvg";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import { AsyncResult } from "effect/reactivity";
 import { Maximize2Icon, XIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -73,7 +74,7 @@ function saveFile(name: string, mimeType: string, data: string) {
   link.download = name;
   link.click();
   // Browsers may start downloading after the click's task; defer revocation.
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  scheduleKinBounded({ delayMs: 60_000, maxRuns: 1 }, () => URL.revokeObjectURL(url));
 }
 
 /**

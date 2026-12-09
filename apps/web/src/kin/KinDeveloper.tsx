@@ -13,6 +13,7 @@ import {
   type KinMessageId,
   type KinWakeupId,
 } from "@t3tools/contracts";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import { useParams } from "@tanstack/react-router";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { MessageCircleQuestionIcon, ShieldAlertIcon, XIcon } from "lucide-react";
@@ -165,24 +166,27 @@ function Marker(props: { readonly atom: ReturnType<typeof kinClient.blocksTop> }
   const count = AsyncResult.isSuccess(result) ? kinBlocksTotal(result.value.groups) : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- no change signal exists for blocks; a slow timer, only while the tab is visible, keeps the count from going stale.
   useEffect(() => {
-    let timer: number | null = null;
+    let cancelTimer: (() => void) | null = null;
     const sync = () => {
       const visible = document.visibilityState === "visible";
-      if (visible && timer === null)
-        timer = window.setInterval(
-          () => appAtomRegistry.refresh(props.atom),
-          KIN_DEVELOPER_MARKER_REFRESH_MS,
+      if (visible && cancelTimer === null)
+        cancelTimer = scheduleKinBounded(
+          { delayMs: KIN_DEVELOPER_MARKER_REFRESH_MS, maxRuns: 10_000 },
+          () => {
+            appAtomRegistry.refresh(props.atom);
+            return true;
+          },
         );
-      if (!visible && timer !== null) {
-        window.clearInterval(timer);
-        timer = null;
+      if (!visible && cancelTimer !== null) {
+        cancelTimer();
+        cancelTimer = null;
       }
     };
     sync();
     document.addEventListener("visibilitychange", sync);
     return () => {
       document.removeEventListener("visibilitychange", sync);
-      if (timer !== null) window.clearInterval(timer);
+      cancelTimer?.();
     };
   }, [props.atom]);
 

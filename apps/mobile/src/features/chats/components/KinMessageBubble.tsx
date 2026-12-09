@@ -1,4 +1,5 @@
 import { KinAttachmentImage } from "./KinAttachmentImage";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import {
   kinPageShape,
   KIN_REACTION_EMOJI,
@@ -1047,8 +1048,8 @@ export function KinPendingBubble(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- one repaint when a wait turns into "Not sent yet"
   useEffect(() => {
     if (turnsIn === null) return;
-    const timer = setTimeout(() => setNow(Date.now()), turnsIn);
-    return () => clearTimeout(timer);
+    const delayMs = Math.min(2_147_483_647, Math.max(0, Math.ceil(turnsIn)));
+    return scheduleKinBounded({ delayMs, maxRuns: 1 }, () => setNow(Date.now()));
   }, [turnsIn]);
   const attachments = entry.attachments ?? [];
   const refs = entry.refs ?? [];

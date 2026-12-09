@@ -12,6 +12,7 @@ import {
   type KinOrgId,
   type KinPushTopic,
 } from "@t3tools/contracts";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import * as Notifications from "expo-notifications";
 import { AppState, Platform } from "react-native";
 
@@ -48,9 +49,9 @@ async function askHost(
   environmentId: EnvironmentId,
   input: { readonly orgId: KinOrgId; readonly topics: ReadonlyArray<KinPushTopic> },
 ) {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let cancelTimeout: (() => void) | undefined;
   const late = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), ASK_WITHIN_MS);
+    cancelTimeout = scheduleKinBounded({ delayMs: ASK_WITHIN_MS, maxRuns: 1 }, () => resolve(null));
   });
   const asked = runAtomCommand(
     appAtomRegistry,
@@ -58,7 +59,7 @@ async function askHost(
     { environmentId, input: { orgId: input.orgId, topics: [...input.topics] } },
     { reportFailure: false },
   ).then((result) => (result._tag === "Success" ? result.value : null));
-  return Promise.race([asked, late]).finally(() => clearTimeout(timer));
+  return Promise.race([asked, late]).finally(() => cancelTimeout?.());
 }
 
 /**

@@ -10,6 +10,7 @@ import {
   type KinMessage,
   type KinPresenceState,
 } from "@t3tools/contracts";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import * as Schema from "effect/Schema";
 
 // Hub-only stream state: a lead's streaming reply and what it is doing. Never cached.
@@ -431,7 +432,7 @@ function carryLabelHold(prev: KinPresence | undefined, next: KinPresence, now: n
  */
 export function createKinLabelHold(): KinLabelHold {
   const entries = new Map<string, KinHeldLabel>();
-  const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  const timers = new Map<string, () => void>();
   const holding = new Set<string>();
   const latest = new Map<string, KinPresence>();
   const expired = new WeakSet<KinPresence>();
@@ -443,19 +444,19 @@ export function createKinLabelHold(): KinLabelHold {
   };
 
   const cancel = (agentId: string) => {
-    const timer = timers.get(agentId);
-    if (timer !== undefined) {
-      clearTimeout(timer);
+    const stop = timers.get(agentId);
+    if (stop !== undefined) {
+      stop();
       timers.delete(agentId);
     }
   };
 
   const arm = (agentId: string, until: number, now: number) => {
     cancel(agentId);
-    const wait = Math.max(0, until - now);
+    const wait = Math.min(2_147_483_647, Math.max(0, Math.ceil(until - now)));
     timers.set(
       agentId,
-      setTimeout(() => {
+      scheduleKinBounded({ delayMs: wait, maxRuns: 1 }, () => {
         timers.delete(agentId);
         const wasHolding = holding.delete(agentId);
         const active = latest.get(agentId);
@@ -464,7 +465,7 @@ export function createKinLabelHold(): KinLabelHold {
           current = { entries: new Map(entries), expired };
           if (wasHolding) notifyAll();
         }
-      }, wait),
+      }),
     );
   };
 
@@ -575,7 +576,7 @@ export function createKinLabelHold(): KinLabelHold {
       };
     },
     dispose() {
-      for (const timer of timers.values()) clearTimeout(timer);
+      for (const stop of timers.values()) stop();
       timers.clear();
       holding.clear();
       latest.clear();

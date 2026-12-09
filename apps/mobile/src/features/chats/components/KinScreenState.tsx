@@ -1,4 +1,5 @@
 import { KIN_HOST_OFFLINE, KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import { m } from "../../../i18n/messages";
 import { KIN_ONLY } from "../../../lib/kinOnly";
 import {
@@ -181,11 +182,13 @@ export function KinLoading(props: { readonly label: string; readonly onRetry: ()
   const [phase, setPhase] = useState<"loading" | "slow">("loading");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- one timer from mount (or Retry) to the slow line, cleared on unmount
   useEffect(() => {
-    const timer = setTimeout(
-      () => setPhase(kinLoadPhase(startedAt, kinNowMs())),
-      Math.max(0, startedAt + KIN_SLOW_LOAD_MS - kinNowMs()),
+    const delayMs = Math.min(
+      2_147_483_647,
+      Math.max(0, Math.ceil(startedAt + KIN_SLOW_LOAD_MS - kinNowMs())),
     );
-    return () => clearTimeout(timer);
+    return scheduleKinBounded({ delayMs, maxRuns: 1 }, () =>
+      setPhase(kinLoadPhase(startedAt, kinNowMs())),
+    );
   }, [startedAt]);
   if (phase === "loading") {
     return (

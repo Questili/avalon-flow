@@ -1,4 +1,5 @@
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import { formatKinWhen, KIN_REPLAY_STATE_ROUTE, KinReplayState } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
@@ -21,11 +22,12 @@ export function KinReplayFrame({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!isLocalLoopbackHost(window.location.hostname)) return;
     let request: AbortController | undefined;
-    let retry: ReturnType<typeof setTimeout> | undefined;
+    let cancelRetry: (() => void) | undefined;
     let knownSealed = sealedBuild;
     const refresh = async () => {
       request?.abort();
-      clearTimeout(retry);
+      cancelRetry?.();
+      cancelRetry = undefined;
       const next = new AbortController();
       request = next;
       const state = await fetch(KIN_REPLAY_STATE_ROUTE, {
@@ -39,7 +41,8 @@ export function KinReplayFrame({ children }: { children: ReactNode }) {
       if (next.signal.aborted) return;
       if (state !== null) knownSealed = true;
       setReplay(state ?? (knownSealed ? "unknown" : null));
-      if (state === null && knownSealed) retry = setTimeout(refresh, 3000);
+      if (state === null && knownSealed)
+        cancelRetry = scheduleKinBounded({ delayMs: 3000, maxRuns: 1 }, () => void refresh());
     };
     void refresh();
     // An ordinary local build has no replay endpoint: ask once, not on every focus.
@@ -52,7 +55,7 @@ export function KinReplayFrame({ children }: { children: ReactNode }) {
       window.removeEventListener("online", again);
       window.removeEventListener("focus", again);
       request?.abort();
-      clearTimeout(retry);
+      cancelRetry?.();
     };
   }, [sealedBuild]);
   if (replay === null) return children;

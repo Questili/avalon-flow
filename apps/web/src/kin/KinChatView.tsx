@@ -1,4 +1,5 @@
 import { KIN_PEOPLE_CHAT } from "@t3tools/client-runtime/kin/kinPeopleChat";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import { kinChatDirect } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import { kinAwayLine } from "@t3tools/client-runtime/kin/kinAway";
 import { KinComposerNotice } from "./KinComposerNotice";
@@ -1254,8 +1255,7 @@ function KinChatFeed(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer: the mark on the message a row opened lasts a moment, then goes
   useEffect(() => {
     if (!marked || landOn === null) return;
-    const timer = setTimeout(() => setMarkDone(landOn), KIN_LAND_MARK_MS);
-    return () => clearTimeout(timer);
+    return scheduleKinBounded({ delayMs: KIN_LAND_MARK_MS, maxRuns: 1 }, () => setMarkDone(landOn));
   }, [marked, landOn]);
 
   const checkEnd = () => {

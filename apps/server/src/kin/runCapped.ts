@@ -3,6 +3,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import * as Effect from "effect/Effect";
 
 type Stop =
@@ -68,15 +69,14 @@ export const runCapped = Effect.fn("Kin.runCapped")(function* (input: {
       windowsHide: true,
       detached: grouped,
     });
-    let grace: ReturnType<typeof setTimeout> | undefined;
+    let cancelGrace: (() => void) | undefined;
     const killWithGrace = () => {
-      if (grace !== undefined) return;
-      // @effect-diagnostics-next-line globalTimers:off -- Descendants may keep the child's pipes open after it exits.
-      grace = setTimeout(() => {
+      if (cancelGrace !== undefined) return;
+      cancelGrace = scheduleKinBounded({ delayMs: POST_KILL_GRACE_MS, maxRuns: 1 }, () => {
         child.stdin?.destroy();
         child.stdout?.destroy();
         child.stderr?.destroy();
-      }, POST_KILL_GRACE_MS);
+      });
       try {
         if (child.pid !== undefined && grouped) process.kill(-child.pid, "SIGKILL");
       } catch {
@@ -92,21 +92,26 @@ export const runCapped = Effect.fn("Kin.runCapped")(function* (input: {
       stopped = why;
       killWithGrace();
     };
-    // @effect-diagnostics-next-line globalTimersInEffect:off -- Node's child deadline does not depend on the fiber clock.
-    const timer = setTimeout(() => {
+    const timeoutMs = Math.min(2_147_483_647, Math.max(0, Math.ceil(input.timeoutMs)));
+    const cancelTimeout = scheduleKinBounded({ delayMs: timeoutMs, maxRuns: 1 }, () => {
       if (input.deadlineWinsUntilClose && stopped?._tag === "tooLarge")
         stopped = { _tag: "timedOut" };
       else stop({ _tag: "timedOut" });
-    }, input.timeoutMs);
+    });
     let peakKib = 0;
     let sampling = false;
     const maxResidentKib = input.maxResidentKib;
-    const watch =
+    const watchIntervalMs = 250;
+    const maxWatchRuns = Math.max(
+      1,
+      Math.ceil((timeoutMs + POST_KILL_GRACE_MS) / watchIntervalMs) + 10,
+    );
+    const cancelWatch =
       maxResidentKib === undefined || platform === "win32"
         ? undefined
-        : // @effect-diagnostics-next-line globalTimersInEffect:off -- OS resident-memory samples follow wall time.
-          setInterval(() => {
-            if (sampling || closing || stopped !== undefined || child.pid === undefined) return;
+        : scheduleKinBounded({ delayMs: watchIntervalMs, maxRuns: maxWatchRuns }, () => {
+            if (closing || stopped !== undefined) return false;
+            if (sampling || child.pid === undefined) return true;
             sampling = true;
             void residentKib(platform, child.pid).then((kib) => {
               sampling = false;
@@ -115,7 +120,8 @@ export const runCapped = Effect.fn("Kin.runCapped")(function* (input: {
               peakKib = Math.max(peakKib, kib);
               if (kib > maxResidentKib) stop({ _tag: "tooLarge", resource: "memory" });
             });
-          }, 250);
+            return true;
+          });
 
     const chunks: Array<Buffer> = [];
     let size = 0;
@@ -131,13 +137,13 @@ export const runCapped = Effect.fn("Kin.runCapped")(function* (input: {
     });
     child.on("error", (error) => stop({ _tag: "processError", message: error.message }));
     const clearTimers = () => {
-      clearTimeout(timer);
-      clearInterval(watch);
+      cancelTimeout();
+      cancelWatch?.();
     };
     const closed = new Promise<void>((resolve) => {
       child.once("close", (code, signal) => {
         clearTimers();
-        clearTimeout(grace);
+        cancelGrace?.();
         resolve();
         if (closing) return;
         closing = true;

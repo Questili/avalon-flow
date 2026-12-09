@@ -1,5 +1,6 @@
 // @effect-diagnostics globalTimers:off globalDate:off - One timer per watched chat, outside an Effect runtime.
 import type { KinMessage, KinPresence } from "@t3tools/contracts";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import type { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import type { KinInboxState } from "./kinInboxModel.ts";
@@ -73,7 +74,7 @@ export function createKinWaitingWatcher(options: {
   const now = options.now ?? kinNowMs;
   const open = new Map<string, KinWaitingOpenChat>();
   const seen = new Map<string, ReadonlyArray<KinMessage>>();
-  const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  const timers = new Map<string, () => void>();
   const hosts = new Map<string, () => void>();
   let foreground = true;
   // When the app stopped being in front, by this device's clock; null while it is in front.
@@ -194,13 +195,15 @@ export function createKinWaitingWatcher(options: {
     }
     if (view === null) return;
     const next = kinWaitingStep(current, view);
-    clearTimeout(timers.get(id));
+    timers.get(id)?.();
     timers.delete(id);
-    if (next.wakeAt !== null)
+    if (next.wakeAt !== null) {
+      const delayMs = Math.min(2_147_483_647, Math.max(0, Math.ceil(next.wakeAt - now())));
       timers.set(
         id,
-        setTimeout(() => step(id), Math.max(0, next.wakeAt - now())),
+        scheduleKinBounded({ delayMs, maxRuns: 1 }, () => step(id)),
       );
+    }
     if (next.send !== null) {
       // Claimed in storage before it leaves `items`, so no other window can take it too.
       const claimed = store.claim(key, next.send.id);
@@ -267,7 +270,7 @@ export function createKinWaitingWatcher(options: {
     store.line(() => store.write(key, next(store.read(key))));
 
   const stopTimers = () => {
-    for (const timer of timers.values()) clearTimeout(timer);
+    for (const stop of timers.values()) stop();
     timers.clear();
   };
 

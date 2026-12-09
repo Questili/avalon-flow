@@ -8,6 +8,7 @@ import type {
   KinOwnerTimeZone,
   KinPeopleProfilesResult,
 } from "@t3tools/contracts";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -101,19 +102,25 @@ export function makeKinPinsHooks<R, ER>({
     useEffect(() => {
       if (!company && !reader) return;
       const zones = [...(company ? [companyZone] : []), ...(reader ? [readerZone] : [])];
-      let timeout: ReturnType<typeof setTimeout> | undefined;
+      let cancelTimeout: (() => void) | undefined;
       const update = () => {
-        if (timeout !== undefined) clearTimeout(timeout);
+        cancelTimeout?.();
+        cancelTimeout = undefined;
         const at = localNow();
         setNow(at);
         const next = kinNextDayStart(at, zones);
-        // @effect-diagnostics-next-line globalTimers:off -- React owns and cancels this one midnight timer.
-        if (next !== null) timeout = setTimeout(update, next.getTime() - at.getTime());
+        if (next !== null) {
+          const delayMs = Math.min(
+            2_147_483_647,
+            Math.max(0, Math.ceil(next.getTime() - at.getTime())),
+          );
+          cancelTimeout = scheduleKinBounded({ delayMs, maxRuns: 1 }, update);
+        }
       };
       update();
       const stop = subscribeForeground?.(update);
       return () => {
-        if (timeout !== undefined) clearTimeout(timeout);
+        cancelTimeout?.();
         stop?.();
       };
     }, [company, reader, companyZone, readerZone, subscribeForeground]);

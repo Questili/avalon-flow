@@ -16,6 +16,7 @@ import type {
   KinWorkFile,
   KinWorkListInput,
 } from "@t3tools/contracts";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { mFallback, type M } from "gt-i18n";
@@ -86,10 +87,11 @@ const noBankSendersAtom: Atom.Atom<AsyncResult.AsyncResult<KinBankSendersResult,
 const noBillSendersAtom: Atom.Atom<AsyncResult.AsyncResult<KinBillSendersResult, unknown>> =
   Atom.make(AsyncResult.initial());
 
-const schedule = (run: () => void, ms: number) => {
-  const timer = setTimeout(run, ms);
-  return () => clearTimeout(timer);
-};
+const schedule = (run: () => void, ms: number) =>
+  scheduleKinBounded(
+    { delayMs: Math.min(2_147_483_647, Math.max(0, Math.ceil(ms))), maxRuns: 1 },
+    run,
+  );
 
 export type KinDatesState =
   | { readonly _tag: "loading" }

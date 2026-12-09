@@ -12,6 +12,7 @@ import {
   KIN_CHAT_COPY,
 } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { kinMessageSummary } from "@t3tools/client-runtime/kin/kinAttachments";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import { kinTurnReceiptLine } from "@t3tools/client-runtime/kin/kinTurnReceipt";
 import { kinCardDraws, KIN_CARD_COPY } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import { kinAskInPlace, kinAskRefStatus } from "@t3tools/client-runtime/kin/kinAskBlocks";
@@ -889,8 +890,8 @@ export function KinPendingRow(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- one repaint when a wait turns into "Not sent yet"
   useEffect(() => {
     if (turnsIn === null) return;
-    const timer = window.setTimeout(() => setNow(Date.now()), turnsIn);
-    return () => window.clearTimeout(timer);
+    const delayMs = Math.min(2_147_483_647, Math.max(0, Math.ceil(turnsIn)));
+    return scheduleKinBounded({ delayMs, maxRuns: 1 }, () => setNow(Date.now()));
   }, [turnsIn]);
   const attachments = entry.attachments ?? [];
   const hasBody = entry.body.trim().length > 0;

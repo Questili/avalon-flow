@@ -1,5 +1,4 @@
-// @effect-diagnostics globalTimers:off - A render clock for a React hook, outside an Effect runtime.
-
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import { useMemo, useSyncExternalStore } from "react";
 
 import { kinStopsNow, type KinStopState } from "../kinLive.ts";
@@ -18,16 +17,17 @@ export function kinStopsClock(
   return {
     getSnapshot: () => now,
     subscribe: (listener: () => void) => {
-      let timer: ReturnType<typeof setTimeout> | undefined;
+      let cancelTimer: (() => void) | undefined;
       // Armed from the time it runs, so a late subscribe never stretches the window.
       const arm = () => {
         const ends = kinStopsNow(stops, pressedAt, now).ends;
         if (ends === null) return;
-        timer = setTimeout(() => {
+        const delayMs = Math.min(2_147_483_647, Math.max(0, Math.ceil(ends - kinNowMs())));
+        cancelTimer = scheduleKinBounded({ delayMs, maxRuns: 1 }, () => {
           now = Math.max(kinNowMs(), ends);
           arm();
           listener();
-        }, ends - kinNowMs());
+        });
       };
       const ends = kinStopsNow(stops, pressedAt, now).ends;
       if (ends !== null && kinNowMs() >= ends) {
@@ -35,7 +35,7 @@ export function kinStopsClock(
         listener();
       }
       arm();
-      return () => clearTimeout(timer);
+      return () => cancelTimer?.();
     },
   };
 }

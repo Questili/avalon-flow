@@ -4,6 +4,8 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
+
 import { VerifyError } from "./rpc.ts";
 
 export const ROOT = NodePath.resolve(import.meta.dirname, "..", "..");
@@ -123,7 +125,11 @@ export function processTree(pid: number): Array<number> {
   return out;
 }
 
-export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+export const sleep = (ms: number) =>
+  new Promise<void>((resolve) => {
+    const delayMs = Math.min(2_147_483_647, Math.max(0, Math.ceil(ms)));
+    scheduleKinBounded({ delayMs, maxRuns: 1 }, () => resolve());
+  });
 
 /** Stops a captured PID and its descendants: TERM, then KILL whatever is left after 8 s. */
 export async function stopTree(pid: number | undefined): Promise<number> {

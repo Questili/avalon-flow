@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import { AccessibilityInfo, View } from "react-native";
 import Animated, {
   cancelAnimation,
@@ -43,16 +44,16 @@ export function useKinPresenceNow(active: boolean): number {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer for the presence line's elapsed text
   useEffect(() => {
     if (!active) return;
-    let timer: ReturnType<typeof setTimeout>;
+    let cancelTimer: (() => void) | undefined;
     const schedule = () => {
       const wait = KIN_PRESENCE_TICK_MS - (Date.now() % KIN_PRESENCE_TICK_MS);
-      timer = setTimeout(() => {
+      cancelTimer = scheduleKinBounded({ delayMs: wait, maxRuns: 1 }, () => {
         setNow(Date.now());
         schedule();
-      }, wait);
+      });
     };
     schedule();
-    return () => clearTimeout(timer);
+    return () => cancelTimer?.();
   }, [active]);
   return now;
 }

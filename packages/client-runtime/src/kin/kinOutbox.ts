@@ -11,6 +11,7 @@ import {
   type KinMessage,
   type KinOrgsListResult,
 } from "@t3tools/contracts";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import * as Schema from "effect/Schema";
 import { Atom, type AtomRegistry } from "effect/reactivity";
 import { mFallback, msg, type M } from "gt-i18n";
@@ -555,18 +556,19 @@ export function createKinOutbox(options: KinOutboxOptions) {
   };
 
   const sendWithTimeout = (entry: KinOutboxEntry, attempt: number): Promise<KinSendOutcome> => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let cancelTimeout: (() => void) | undefined;
     let timedOut = false;
     const timeout = new Promise<KinSendOutcome>((resolve) => {
-      timer = setTimeout(() => {
+      const delayMs = Math.min(2_147_483_647, Math.max(0, Math.ceil(sendTimeoutMs)));
+      cancelTimeout = scheduleKinBounded({ delayMs, maxRuns: 1 }, () => {
         timedOut = true;
         resolve(TIMED_OUT);
-      }, sendTimeoutMs);
+      });
     });
     const sent = options
       .send(entry)
       .catch(classifyKinSendFailure)
-      .finally(() => clearTimeout(timer));
+      .finally(() => cancelTimeout?.());
     void sent.then((outcome) => {
       if (timedOut) settleLate(entry.clientMessageId, attempt, outcome);
       else answered(entry.clientMessageId, attempt, outcome);

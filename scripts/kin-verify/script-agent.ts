@@ -12,6 +12,8 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeReadline from "node:readline";
 
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
+
 interface JsonRpcMessage {
   readonly id?: string | number | null;
   readonly method?: string;
@@ -182,12 +184,14 @@ type TurnHost = {
 function waitMs(ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) return Promise.resolve();
   return new Promise((done) => {
+    const delayMs = Math.min(2_147_483_647, Math.max(0, Math.ceil(ms)));
+    let cancel: (() => void) | undefined;
     const finish = () => {
-      clearTimeout(timer);
+      cancel?.();
       signal?.removeEventListener("abort", finish);
       done();
     };
-    const timer = setTimeout(finish, ms);
+    cancel = scheduleKinBounded({ delayMs, maxRuns: 1 }, finish);
     signal?.addEventListener("abort", finish, { once: true });
   });
 }

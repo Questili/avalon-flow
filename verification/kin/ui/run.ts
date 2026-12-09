@@ -8,6 +8,8 @@ import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 import * as NodeUtil from "node:util";
 
+import { scheduleKinBounded } from "../../../packages/shared/src/kinBoundedTimer.ts";
+
 const here = import.meta.dirname;
 const root = NodePath.resolve(here, "../../..");
 const { values: args } = NodeUtil.parseArgs({
@@ -63,10 +65,14 @@ const listening = (origin: string) =>
     () => true,
     () => false,
   );
+const sleep = (delayMs: number) =>
+  new Promise<void>((resolve) => {
+    scheduleKinBounded({ delayMs, maxRuns: 1 }, () => resolve());
+  });
 const closes = async (origin: string) => {
   for (let i = 0; i < 40; i++) {
     if (!(await listening(origin))) return;
-    await new Promise((r) => setTimeout(r, 250));
+    await sleep(250);
   }
 };
 const stopServer = async () => {
@@ -104,7 +110,7 @@ const startServer = async (log: string) => {
       const match = NodeFS.readFileSync(log, "utf8").match(pattern);
       if (match) return match;
       if (server?.exitCode !== null) throw new Error(`dev server exited; see ${log}`);
-      await new Promise((r) => setTimeout(r, 500));
+      await sleep(500);
     }
     throw new Error(`timed out waiting for ${pattern}; see ${log}`);
   };

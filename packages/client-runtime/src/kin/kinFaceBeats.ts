@@ -1,4 +1,6 @@
-// @effect-diagnostics globalDate:off globalTimers:off - A face's gesture timer runs in the client, outside an Effect runtime.
+// @effect-diagnostics globalDate:off - A face's gesture timer runs in the client, outside an Effect runtime.
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
+
 import { KIN_FACE_DOZE_AFTER_MS } from "./kinFaces.ts";
 import {
   KIN_FACE_GESTURES,
@@ -25,7 +27,7 @@ export function createKinFaceMotion(
   seed: number,
   play: (gesture: KinFaceGestureName) => KinFacePlaying | null,
 ) {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let cancelTimer: (() => void) | undefined;
   let playing: KinFacePlaying | null = null;
   let moving = false;
   let pose: KinFacePose | null = null;
@@ -33,8 +35,8 @@ export function createKinFaceMotion(
   let step = 0;
 
   const clear = () => {
-    if (timer !== undefined) clearTimeout(timer);
-    timer = undefined;
+    cancelTimer?.();
+    cancelTimer = undefined;
   };
   const cancel = () => {
     playing?.cancel();
@@ -47,11 +49,12 @@ export function createKinFaceMotion(
     return KIN_FACE_GESTURES[gesture].ms;
   };
   const schedule = (delayMs: number) => {
-    timer = setTimeout(() => {
+    const waitMs = Math.min(2_147_483_647, Math.max(0, Math.ceil(delayMs)));
+    cancelTimer = scheduleKinBounded({ delayMs: waitMs, maxRuns: 1 }, () => {
       if (pose === null) return;
       const next = kinFaceNextGesture(pose, step++, seed, previous);
       schedule(run(next.gesture) + next.restMs);
-    }, delayMs);
+    });
   };
 
   return {
@@ -87,10 +90,10 @@ export function createKinFaceMotion(
  * and reads the quiet as it stands each time it is asked, so a still face can still doze.
  */
 export function createKinFaceDoze(onDoze: () => void) {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let cancelTimer: (() => void) | undefined;
   const stop = () => {
-    if (timer !== undefined) clearTimeout(timer);
-    timer = undefined;
+    cancelTimer?.();
+    cancelTimer = undefined;
   };
   return {
     update(input: {
@@ -101,8 +104,10 @@ export function createKinFaceDoze(onDoze: () => void) {
       stop();
       if (!input.resting) return;
       const waitMs = input.quietSince + KIN_FACE_DOZE_AFTER_MS - Date.now();
-      if (input.moving) timer = setTimeout(onDoze, Math.max(0, waitMs));
-      else if (waitMs <= 0) onDoze();
+      if (input.moving) {
+        const delayMs = Math.min(2_147_483_647, Math.max(0, Math.ceil(waitMs)));
+        cancelTimer = scheduleKinBounded({ delayMs, maxRuns: 1 }, onDoze);
+      } else if (waitMs <= 0) onDoze();
     },
     dispose: stop,
   };

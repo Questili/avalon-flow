@@ -5,6 +5,7 @@ import {
   kinNowMs,
   setKinDevClockOffset,
 } from "@t3tools/client-runtime/kin/kinNow";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 /** `kv clock` keeps its dev server's offset here (whole minutes); a built client never reads it. */
@@ -31,16 +32,16 @@ export function useKinPresenceNow(active: boolean): number {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer for the presence line's elapsed text
   useEffect(() => {
     if (!active) return;
-    let timer: ReturnType<typeof setTimeout>;
+    let cancelTimer: (() => void) | undefined;
     const schedule = () => {
       const wait = KIN_PRESENCE_TICK_MS - (Date.now() % KIN_PRESENCE_TICK_MS);
-      timer = setTimeout(() => {
+      cancelTimer = scheduleKinBounded({ delayMs: wait, maxRuns: 1 }, () => {
         setNow(kinNowMs());
         schedule();
-      }, wait);
+      });
     };
     schedule();
-    return () => clearTimeout(timer);
+    return () => cancelTimer?.();
   }, [active]);
   return now;
 }

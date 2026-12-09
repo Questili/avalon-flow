@@ -9,6 +9,7 @@ import {
   type EnvironmentId,
   type KinWidgetsActInput,
 } from "@t3tools/contracts";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import * as Effect from "effect/Effect";
@@ -217,17 +218,19 @@ async function takeBackPush(environmentId: EnvironmentId) {
       }),
     );
   };
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let cancelTimeout: (() => void) | undefined;
   const answers = await Promise.race([
     answer().catch((cause: unknown) => {
       console.warn("Kin push unregister failed", cause);
       return null;
     }),
     new Promise<null>((resolve) => {
-      timer = setTimeout(() => resolve(null), UNREGISTER_WAIT_MS);
+      cancelTimeout = scheduleKinBounded({ delayMs: UNREGISTER_WAIT_MS, maxRuns: 1 }, () =>
+        resolve(null),
+      );
     }),
   ]);
-  clearTimeout(timer);
+  cancelTimeout?.();
   return { outcome: kinPushLeaveOutcome({ orgs: orgIds.length, answers }), team };
 }
 

@@ -1,5 +1,6 @@
-// @effect-diagnostics globalDate:off globalTimers:off - A face's one-shot timers run in React, outside an Effect runtime.
+// @effect-diagnostics globalDate:off - A face's one-shot timers run in React, outside an Effect runtime.
 import type { KinMessage, KinPresence } from "@t3tools/contracts";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { createKinFaceDoze } from "../kinFaceBeats.ts";
@@ -48,8 +49,7 @@ export function useKinShownFace(
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ends the done moment on a timer
   useEffect(() => {
     if (!hopping) return;
-    const timer = setTimeout(() => setHopping(false), KIN_FACE_DONE_MS);
-    return () => clearTimeout(timer);
+    return scheduleKinBounded({ delayMs: KIN_FACE_DONE_MS, maxRuns: 1 }, () => setHopping(false));
   }, [hopping]);
   const person = kinLastPersonMessage(messages);
   const [seen, setSeen] = useState(person);
@@ -61,8 +61,9 @@ export function useKinShownFace(
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ends the noticed moment on a timer
   useEffect(() => {
     if (!noticing) return;
-    const timer = setTimeout(() => setNoticing(false), KIN_FACE_NOTICE_MS);
-    return () => clearTimeout(timer);
+    return scheduleKinBounded({ delayMs: KIN_FACE_NOTICE_MS, maxRuns: 1 }, () =>
+      setNoticing(false),
+    );
   }, [noticing]);
   if (state !== "idle") return state;
   return hopping ? "done" : noticing ? "noticed" : "idle";
@@ -132,14 +133,12 @@ export function useKinDoneFaces(
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- gives up on a reply that hasn't landed
   useEffect(() => {
     if (ended.length === 0) return;
-    const timer = setTimeout(() => setEnded([]), LANDING_GRACE_MS);
-    return () => clearTimeout(timer);
+    return scheduleKinBounded({ delayMs: LANDING_GRACE_MS, maxRuns: 1 }, () => setEnded([]));
   }, [ended]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the done moment on a timer
   useEffect(() => {
     if (done.length === 0) return;
-    const timer = setTimeout(() => setDone([]), KIN_FACE_DONE_MS);
-    return () => clearTimeout(timer);
+    return scheduleKinBounded({ delayMs: KIN_FACE_DONE_MS, maxRuns: 1 }, () => setDone([]));
   }, [done]);
   return done;
 }

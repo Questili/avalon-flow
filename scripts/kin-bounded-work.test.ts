@@ -42,11 +42,16 @@ it("accepts a cancellable bounded timer or finite retry schedule", () => {
   ).toEqual([]);
 });
 
-it("baseline never grows; removing old debt does not require editing it", () => {
+it("baseline never grows and rejects stale counts or deleted files", () => {
   expect(baselineProblems({ [file]: 2 }, { [file]: 2 }, { [file]: 1 })).toHaveLength(1);
-  expect(baselineProblems({ [file]: 1 }, { [file]: 2 }, { [file]: 2 })).toEqual([]);
-  expect(baselineProblems({}, { [file]: 2 }, { [file]: 2 })).toEqual([]);
+  expect(baselineProblems({ [file]: 1 }, { [file]: 2 }, { [file]: 2 })).toEqual([
+    `${file}: 1 violations, 2 baseline. Run \`node scripts/kin-bounded-work.ts --sync-baseline\` to lower the baseline.`,
+  ]);
+  expect(baselineProblems({}, { [file]: 2 }, { [file]: 2 })).toEqual([
+    `${file}: 0 violations, 2 baseline. Run \`node scripts/kin-bounded-work.ts --sync-baseline\` to lower the baseline.`,
+  ]);
   expect(baselineProblems({ [file]: 1 }, { [file]: 1 }, { [file]: 2 })).toEqual([]);
+  expect(baselineProblems({}, {}, { [file]: 2 })).toEqual([]);
 });
 
 it("includes Avalon files but not neighboring T3 features", () => {

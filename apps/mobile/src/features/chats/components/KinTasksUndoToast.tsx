@@ -1,4 +1,5 @@
 import { KIN_UNDO_MS, KIN_WORK_COPY } from "@t3tools/client-runtime/kin/kinWorkChanges";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import { useEffect } from "react";
 import { View } from "react-native";
 
@@ -17,8 +18,7 @@ export function KinTasksUndoToast(props: {
   const { onDismiss, onUndo } = props;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the Undo stays eight seconds, then the change only lives in the task's Activity
   useEffect(() => {
-    const timer = setTimeout(onDismiss, KIN_UNDO_MS);
-    return () => clearTimeout(timer);
+    return scheduleKinBounded({ delayMs: KIN_UNDO_MS, maxRuns: 1 }, onDismiss);
   }, [onDismiss]);
   const toast = (
     <Toast

@@ -1,4 +1,5 @@
 import { kinReplyButtons } from "@t3tools/client-runtime/kin/kinReplyButtons";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import { kinChatDirect } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import type { KinCardGroupRow } from "@t3tools/client-runtime/kin/kinCardGroups";
 import {
@@ -624,10 +625,15 @@ function KinFixtureChat({ fixtures }: { readonly fixtures: KinFixtures }) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- plays the fixture's scripted stream on timers, as a host would
   useEffect(() => {
     const script = fixtures.kinFixtureReplyScript(latestKinSeq(getFixtureMessages()), Date.now());
-    const timers = script.map(({ atMs, event }) =>
-      setTimeout(() => setValue((current) => applyKinChatEvent(current, event)), atMs),
+    const cancels = script.map(({ atMs, event }) =>
+      scheduleKinBounded(
+        { delayMs: Math.min(2_147_483_647, Math.max(0, Math.ceil(atMs))), maxRuns: 1 },
+        () => setValue((current) => applyKinChatEvent(current, event)),
+      ),
     );
-    return () => timers.forEach(clearTimeout);
+    return () => {
+      for (const cancel of cancels) cancel();
+    };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- plays once per open.
   }, []);
   const chat: KinSynced<KinChatState> = { value, live: true, savedAt: null };
@@ -1583,8 +1589,7 @@ function KinChatFeed(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer: the mark on the message a row opened lasts a moment, then goes
   useEffect(() => {
     if (!marked || landOn === null) return;
-    const timer = setTimeout(() => setMarkDone(landOn), KIN_LAND_MARK_MS);
-    return () => clearTimeout(timer);
+    return scheduleKinBounded({ delayMs: KIN_LAND_MARK_MS, maxRuns: 1 }, () => setMarkDone(landOn));
   }, [marked, landOn]);
 
   const pinToEnd = (animated: boolean) => {
