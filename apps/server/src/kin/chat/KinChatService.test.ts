@@ -4856,7 +4856,8 @@ it.effect(
       assert.strictEqual(previewedRow?.lastMessage?.body, "Approve the venue deposit");
 
       const previewQueries = statements.filter(
-        (query) => query.includes("FROM kin_messages") && query.includes('length(body) AS "bodyLength"'),
+        (query) =>
+          query.includes("FROM kin_messages") && query.includes('length(body) AS "bodyLength"'),
       );
       assert.isAtLeast(previewQueries.length, 1);
       for (const query of previewQueries) {
@@ -4992,4 +4993,3 @@ it.effect(
       }
     }).pipe(Effect.provide(layer)),
 );
-

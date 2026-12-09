@@ -106,10 +106,7 @@ export function compactInboxSnapshot(
         continue;
       }
       viewerMember = chat.members[0];
-      if (
-        viewerMember?.principal._tag !== "person" ||
-        !plainMember(viewerMember, chat.createdAt)
-      ) {
+      if (viewerMember?.principal._tag !== "person" || !plainMember(viewerMember, chat.createdAt)) {
         chats.push(chat);
         continue;
       }

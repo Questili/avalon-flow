@@ -2865,7 +2865,9 @@ const make = Effect.gen(function* () {
         const fallbackIds = candidates.slice(1).map((message) => message.messageId);
         return fallbackIds.length === 0 ? [] : [{ chatId: chat.chatId, fallbackIds }];
       });
-      const allFallbackIds = [...new Set(missingFallbacks.flatMap(({ fallbackIds }) => fallbackIds))];
+      const allFallbackIds = [
+        ...new Set(missingFallbacks.flatMap(({ fallbackIds }) => fallbackIds)),
+      ];
       if (allFallbackIds.length > 0) {
         const loaded = yield* repo.previewMessages({
           orgId,
@@ -3052,10 +3054,7 @@ const make = Effect.gen(function* () {
             }
           : undefined;
         chats.push(
-          ...(yield* linkRows(
-            identity,
-            yield* unlinkedRows(identity, entries, previewOptions),
-          )),
+          ...(yield* linkRows(identity, yield* unlinkedRows(identity, entries, previewOptions))),
         );
         if (resumable) {
           const links = yield* linkAccessStamp(identity.orgId, identity.personId).pipe(
@@ -4479,7 +4478,9 @@ const make = Effect.gen(function* () {
               rowFor(
                 chat,
                 waited,
-                chat.lastMessage === null ? undefined : bodyLengths?.get(chat.lastMessage.messageId),
+                chat.lastMessage === null
+                  ? undefined
+                  : bodyLengths?.get(chat.lastMessage.messageId),
               ),
             ),
             cursor: null,

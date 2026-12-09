@@ -825,4 +825,3 @@ describe("extended compact inbox group expansion", () => {
     expect(kinBadgeCount(state)).toBe(3);
   });
 });
-
