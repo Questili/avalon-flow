@@ -418,10 +418,7 @@ export const canPersonReadChoiceWidget = Effect.fn("KinPrivateCards.canPersonRea
     const predicate = Option.isSome(member)
       ? readableBy(sql, orgId, member.value.memberId)
       : row.taskRecordId !== null &&
-          (yield* actorCanSeeChat(
-            { _tag: "person", orgId, personId },
-            { chatId: row.chatId, taskRecordId: row.taskRecordId },
-          ))
+          (yield* actorCanSeeChat({ _tag: "person", orgId, personId }, row.chatId))
         ? readableFrom(sql, orgId, taskViewerFloor(sql, orgId, row.chatId, personId))
         : undefined;
     if (predicate === undefined) return false;
@@ -486,7 +483,7 @@ export const readableChoiceWidgetIds = Effect.fn("KinPrivateCards.readableChoice
       const predicate = Option.isSome(member)
         ? readableBy(sql, orgId, member.value.memberId)
         : taskRecordId !== null &&
-            (yield* actorCanSeeChat({ _tag: "person", orgId, personId }, { chatId, taskRecordId }))
+            (yield* actorCanSeeChat({ _tag: "person", orgId, personId }, chatId))
           ? readableFrom(sql, orgId, taskViewerFloor(sql, orgId, chatId, personId))
           : undefined;
       if (predicate === undefined) continue;

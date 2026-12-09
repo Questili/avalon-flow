@@ -15,7 +15,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as KinBlocks from "../blocks/KinBlocks.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
-import { actorCanSeeChat } from "../chat/memberAccess.ts";
+import { personCanReadChat } from "../chat/memberAccess.ts";
 import { ownsAgent } from "../people/KinAccess.ts";
 import { privateDirectChat } from "../scheduled/personal.ts";
 import * as LeadAccess from "./LeadAccess.ts";
@@ -179,10 +179,9 @@ export const postPrivateNotice = Effect.fn("KinPrivateNotice.post")(function* <E
   const repo = yield* KinChatRepository;
   const hub = yield* KinChatHub;
   if (
-    !(yield* actorCanSeeChat(
-      { _tag: "person", orgId: input.orgId, personId: input.personId },
-      { chatId: input.sourceChatId, teamId: null },
-    ).pipe(Effect.provideService(SqlClient.SqlClient, sql)))
+    !(yield* personCanReadChat(input.orgId, input.personId, input.sourceChatId).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    ))
   )
     return false;
   if (
