@@ -1289,6 +1289,8 @@ export const KinChatMembersResult = Schema.Struct({
   canManage: Schema.optional(Schema.Boolean),
   /** The host would let the caller clear its history. Absent from older hosts. */
   canClear: Schema.optional(Schema.Boolean),
+  /** The host would let the caller delete it. Absent from older hosts. */
+  canDelete: Schema.optional(Schema.Boolean),
   /** The host would let the caller stop agents working here. Absent from older hosts. */
   canStopAgents: Schema.optional(Schema.Boolean),
 });

@@ -2323,7 +2323,7 @@ it.effect(
   "a teammate never wipes a group an owner or co-owner is in, nor a Confirm someone waits on",
   () =>
     Effect.gen(function* () {
-      const { groups, chats, owner, orgId, sql, tech, priya, sam } = yield* seed;
+      const { groups, chats, owner, orgId, sql, tech, priya, sam, say } = yield* seed;
       const probe = <A, E extends { readonly message: string }>(action: Effect.Effect<A, E>) =>
         action.pipe(
           Effect.match({ onFailure: (error) => error.message, onSuccess: () => "allowed" }),
@@ -2352,10 +2352,24 @@ it.effect(
         (row) => row.principal._tag === "person" && row.principal.personId === owner.personId,
       )!;
       yield* groups.removeMember([owner], { chatId, memberId: ownerRow.memberId });
-      // Teammates only, but a Confirm still waits on someone's tap: not cleared from under them.
-      yield* sql`INSERT INTO kin_card_plans (org_id, widget_id, option_id, chat_id, plan_json,
-          created_at, ran_message_id)
-        VALUES (${orgId}, 'w-confirm', 'yes', ${chatId}, '{}', 0, NULL)`;
+      // Cards answered, expired or closed keep the plans of the options nobody tapped: those wait
+      // for nothing. One still open waits on someone's tap: not cleared from under them.
+      yield* say(priya, chatId, "Invented: which van?");
+      const [line] = yield* sql<{ messageId: string }>`SELECT message_id AS "messageId"
+        FROM kin_messages WHERE chat_id = ${chatId} ORDER BY seq DESC LIMIT 1`;
+      const card = (widgetId: string, closed: boolean) =>
+        Effect.gen(function* () {
+          yield* sql`INSERT INTO kin_widgets (widget_id, org_id, chat_id, message_id, widget_class,
+              type, revision, state_json, awaiting_json, closed_at, updated_at)
+            VALUES (${widgetId}, ${orgId}, ${chatId}, ${line!.messageId}, 'native', 'choice', 1,
+              '{}', '[]', ${closed ? "1970-01-01T00:00:00.000Z" : null}, '1970-01-01T00:00:00.000Z')`;
+          yield* sql`INSERT INTO kin_card_plans (org_id, widget_id, option_id, chat_id, plan_json,
+              created_at, ran_message_id)
+            VALUES (${orgId}, ${widgetId}, 'other', ${chatId}, '{}', 0, NULL)`;
+        });
+      for (const done of ["w-declined", "w-expired", "w-closed"]) yield* card(done, true);
+      assert.include(yield* groups.members([sam], { chatId }), { canClear: true });
+      yield* card("w-confirm", false);
       assert.equal(
         yield* probe(chats.clear([sam], { chatId, preview: true })),
         "A Confirm card here still waits on someone's tap. Clear the group once it is answered, or ask the owner or a co-owner.",

@@ -333,6 +333,7 @@ const make = Effect.gen(function* () {
     [OTHERS_CHAT, "level.private_read"],
     [SHARED_REFUSAL, "tool.shared"],
     [OUTSIDE_ASK, "level.outside_ask"],
+    [UNREADABLE_FOR_THEM.message, "level.unreadable"],
     ["The floor is not granted.", "floor.not_granted"],
     ["Agent notice limit reached.", "floor.notice_limit"],
   ]);

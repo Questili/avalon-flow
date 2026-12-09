@@ -13,6 +13,7 @@ import {
   KIN_GROUP_PEOPLE_NOTE,
   kinApplyMention,
   kinGroupClears,
+  kinGroupDeletes,
   kinGroupManaged,
   kinGroupProblem,
   kinGroupTakesAdds,
@@ -240,6 +241,12 @@ describe("kinGroupManaged", () => {
     expect(kinGroupClears(company, { personId: "ana", ownerLevel: true })).toBe(true);
     const refused = group({ kind: "team_group", teamId: null }, false);
     expect(kinGroupClears(refused, { personId: "tess", ownerLevel: false })).toBe(false);
+  });
+
+  it("offers Delete only where the host says, and on an older host to whoever runs it", () => {
+    const held = { ...company, canDelete: false } as KinChatMembersResult;
+    expect(kinGroupDeletes(held, { personId: "tess", ownerLevel: false })).toBe(false);
+    expect(kinGroupDeletes(company, { personId: "tess", ownerLevel: false })).toBe(true);
   });
 
   it("offers nothing to a co-owner outside the group, or anyone the host refuses", () => {

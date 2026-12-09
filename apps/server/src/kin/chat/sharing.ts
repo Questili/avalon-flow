@@ -61,11 +61,14 @@ export const teammateWipeBlock = Effect.fn("KinChatSharing.teammateWipeBlock")(f
         WHERE m.org_id = ${chat.orgId} AND m.chat_id = ${chat.chatId}
           AND m.principal_kind = 'person' AND m.left_at IS NULL
           AND ${sql.literal(isOwnerLevelSql("p"))}) AS owners,
-      -- A Confirm still waiting: a held mail or connection call, a tap's sealed plan, an approval.
+      -- A Confirm still waiting: a held mail or connection call, an open card's sealed plan (one
+      -- answered, expired or closed waits for nothing, as in closeSubject), an open approval.
       (EXISTS (SELECT 1 FROM kin_connection_asks a WHERE a.org_id = ${chat.orgId}
           AND a.chat_id = ${chat.chatId} AND a.state IN ('open', 'sending'))
-        OR EXISTS (SELECT 1 FROM kin_card_plans cp WHERE cp.org_id = ${chat.orgId}
-          AND cp.chat_id = ${chat.chatId} AND cp.ran_message_id IS NULL)
+        OR EXISTS (SELECT 1 FROM kin_card_plans cp JOIN kin_widgets w ON w.org_id = cp.org_id
+            AND w.widget_id = cp.widget_id AND w.chat_id = cp.chat_id AND w.closed_at IS NULL
+          WHERE cp.org_id = ${chat.orgId} AND cp.chat_id = ${chat.chatId}
+            AND cp.ran_message_id IS NULL)
         OR EXISTS (SELECT 1 FROM kin_widgets w WHERE w.org_id = ${chat.orgId}
           AND w.chat_id = ${chat.chatId} AND w.type = 'approval' AND w.closed_at IS NULL)) AS open`;
   if (row === undefined || row.caller === 1) return undefined;

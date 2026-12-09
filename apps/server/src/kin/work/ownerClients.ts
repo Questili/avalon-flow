@@ -1099,7 +1099,7 @@ export const projectPeople = Effect.fn("KinWork.projectPeople")(function* (
     Effect.forEach(add, (who) =>
       who._tag === "person"
         ? sql`SELECT 1 FROM kin_people WHERE org_id = ${input.orgId}
-            AND person_id = ${who.personId}`
+            AND person_id = ${who.personId} AND removed_at IS NULL`
         : sql`SELECT 1 FROM kin_agents WHERE org_id = ${input.orgId}
             AND agent_id = ${who.agentId} AND retired_at IS NULL`,
     ),
@@ -1112,6 +1112,8 @@ export const projectPeople = Effect.fn("KinWork.projectPeople")(function* (
   const { before, after } = yield* asViewer(
     viewer,
     Effect.gen(function* () {
+      // A project's lead below the owner level puts on it only people they may message.
+      if (viewer.teammate) yield* namesTheyMayReach(input.orgId, viewer.person.personId, add);
       const before = yield* inList(input.orgId, input.key, "projects");
       const gone = new Set((input.remove ?? []).map(principalText));
       const now = fieldList(parseFields(before.fieldsJson), "members");
@@ -1238,7 +1240,7 @@ export const createProject = Effect.fn("KinWork.createProject")(function* (
         input.noticeDays !== undefined
       )
         return yield* PROJECT_OWNERS_FIELDS;
-      // Who they name: on the team now, and someone they may message (`Reach`), as `projectPeople`.
+      // Who they name: on the team now, and someone they may message (`Reach`), as in `projectPeople`.
       yield* namesTheyMayReach(input.orgId, person.personId, input.members ?? []);
       let partyId: string | undefined;
       if (input.party !== undefined) {

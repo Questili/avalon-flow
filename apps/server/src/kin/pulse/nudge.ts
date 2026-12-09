@@ -110,18 +110,12 @@ export const nudge = Effect.fn("KinPulse.nudge")(function* (input: {
   if (person.isOwner === 1)
     return yield* refuse("That's the owner: tell them in your own chat instead of nudging.");
   const personId = KinPersonId.make(person.personId);
-  const theirs = yield* KinPulse.read({
-    orgId,
-    at,
-    viewer: { _tag: "people", people: [personId] },
-    limit: 200,
-  });
-  const fact = theirs.facts.find((one) => one.key === input.factKey);
   const unavailable = () =>
     refuse(
       `${person.name} can't see that fact, or it no longer needs attention. Nudge only about their own open Work; tell the owner about anything else.`,
     );
-  if (fact === undefined) return yield* unavailable();
+  // In a turn others read, their own view first, and one answer whichever of them can't see the
+  // fact: a refusal never tells them a colleague has one they don't.
   if (input.alsoSeenBy !== undefined) {
     const ours = yield* KinPulse.read({
       orgId,
@@ -129,10 +123,17 @@ export const nudge = Effect.fn("KinPulse.nudge")(function* (input: {
       viewer: { _tag: "people", people: input.alsoSeenBy },
       limit: 200,
     });
-    if (!ours.facts.some((one) => one.key === input.factKey))
-      return yield* refuse(
-        "Everyone you are working for here must see that fact too, so nothing was sent.",
-      );
+    if (!ours.facts.some((one) => one.key === input.factKey)) return yield* unavailable();
+  }
+  const theirs = yield* KinPulse.read({
+    orgId,
+    at,
+    viewer: { _tag: "people", people: [personId] },
+    limit: 200,
+  });
+  const fact = theirs.facts.find((one) => one.key === input.factKey);
+  if (fact === undefined) return yield* unavailable();
+  if (input.alsoSeenBy !== undefined) {
     // And may message them: a nudge is never a way round a pair the owner kept apart.
     for (const asker of input.alsoSeenBy)
       if (

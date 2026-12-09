@@ -83,6 +83,12 @@ export const kinGroupClears = (
   viewer: { readonly personId: string | null; readonly ownerLevel: boolean },
 ) => kinGroupManaged(group, viewer) && (group.canClear ?? true);
 
+/** Whether the viewer is offered Delete: the host says; an older host, whoever runs the group. */
+export const kinGroupDeletes = (
+  group: Pick<KinChatMembersResult, "chat" | "members" | "canManage" | "canDelete">,
+  viewer: { readonly personId: string | null; readonly ownerLevel: boolean },
+) => kinGroupManaged(group, viewer) && (group.canDelete ?? true);
+
 /**
  * The agents a group's form offers: the viewer's own, with their area, then every other agent
  * they may message (a teammate's whole list). The host checks each one again.

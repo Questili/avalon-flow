@@ -8,6 +8,7 @@ import {
   KIN_GROUP_NAME_MAX,
   kinGroupClears,
   kinGroupCountLabel,
+  kinGroupDeletes,
   kinGroupManaged,
   kinGroupMemberViews,
   kinGroupNameCheck,
@@ -104,6 +105,7 @@ export function KinGroupSheet(props: {
   const ownerLevel = useKinOwnerLevel(environmentId);
   const manages = kinGroupManaged(group, { personId, ownerLevel });
   const clears = kinGroupClears(group, { personId, ownerLevel });
+  const deletes = kinGroupDeletes(group, { personId, ownerLevel });
   // The host decides again on every call; this only hides what it would refuse.
   const canChange = useAtomValue(kinClient.groupRename.permissionAtom(environmentId)) && manages;
   // Any agent at work, or none: a message that names no one goes to the one chosen.
@@ -384,7 +386,7 @@ export function KinGroupSheet(props: {
                       {KIN_CLEAR_CHAT_ACTION}
                     </Button>
                   ) : null}
-                  {taskChat ? null : (
+                  {taskChat || !deletes ? null : (
                     <Button
                       size="sm"
                       variant="destructive-outline"

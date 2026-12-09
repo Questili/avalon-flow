@@ -22,6 +22,7 @@ import { kinFeedViewer } from "@t3tools/client-runtime/kin/kinChatFeed";
 import {
   kinGroupClears,
   kinGroupCountLabel,
+  kinGroupDeletes,
   kinGroupManaged,
   kinGroupMemberViews,
   kinGroupNameCheck,
@@ -202,6 +203,7 @@ function KinGroupDetails(props: {
   const ownerLevel = useKinIsOwnerLevel(environmentId);
   const manages = kinGroupManaged(group, { personId, ownerLevel });
   const clears = kinGroupClears(group, { personId, ownerLevel });
+  const deletes = kinGroupDeletes(group, { personId, ownerLevel });
   // The host decides again on every call; this only hides what it would refuse.
   const canChange = useAtomValue(kinClient.groupRename.permissionAtom(environmentId)) && manages;
   // Where the answerer is chosen, its row needn't say the same words again.
@@ -331,7 +333,7 @@ function KinGroupDetails(props: {
   const current =
     confirming !== null &&
     confirming.chatId === chatId &&
-    (confirming.kind === "delete" ? canChange : canClear)
+    (confirming.kind === "delete" ? canChange && deletes : canClear)
       ? confirming
       : null;
   if (confirming !== null && current === null) setConfirming(null);
@@ -503,7 +505,9 @@ function KinGroupDetails(props: {
       ) : null}
       {canChange && current === null && (!taskChat || canClear) ? (
         <ListSection
-          {...(taskChat ? {} : { footer: gt`Deleting closes the group for everyone in it.` })}
+          {...(taskChat || !deletes
+            ? {}
+            : { footer: gt`Deleting closes the group for everyone in it.` })}
         >
           {/* A task's chat keeps its task's name and goes with its task. */}
           {taskChat ? null : (
@@ -527,7 +531,7 @@ function KinGroupDetails(props: {
               />
             </View>
           ) : null}
-          {taskChat ? null : (
+          {taskChat || !deletes ? null : (
             <View className="border-t border-border-subtle">
               <ListActionRow
                 label={gt`Delete group`}

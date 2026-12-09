@@ -818,6 +818,14 @@ const make = Effect.gen(function* () {
             Effect.provideService(SqlClient.SqlClient, sql),
           ),
         )) === undefined;
+      const canDelete =
+        canManage &&
+        chat.task === undefined &&
+        (yield* query("KinGroups.manage")(
+          teammateWipeBlock(chat, person.personId, "delete").pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          ),
+        )) === undefined;
       const canStopAgents = yield* kinStopRule({
         orgId: chat.orgId,
         personId: person.personId,
@@ -837,6 +845,7 @@ const make = Effect.gen(function* () {
         chat,
         canManage,
         canClear,
+        canDelete,
         canStopAgents: canStopAgents === "allowed" || canStopAgents === "own_turns",
         members: members
           .flatMap((member) => {

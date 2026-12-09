@@ -3877,7 +3877,8 @@ const make = Effect.gen(function* () {
             ? "A chat between two people can't be cleared."
             : "Only the owner, a co-owner, or the teammate who made this group and still runs it can clear it.",
         });
-      // A teammate never wipes what an owner or co-owner wrote, nor a Confirm someone waits on.
+      // A teammate never clears a group while an owner or co-owner is in it, or while a Confirm
+      // in it still waits; once they have left, what they wrote goes with the rest.
       const blocked =
         chat.kind === "direct" || kinIsPeopleChat(chat)
           ? undefined

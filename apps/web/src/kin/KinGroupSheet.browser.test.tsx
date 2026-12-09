@@ -121,6 +121,7 @@ const group = (
     readonly teamId?: string;
     readonly coleLeft?: boolean;
     readonly onlyWhenNamed?: boolean;
+    readonly canDelete?: boolean;
   } = {},
 ) =>
   ({
@@ -134,6 +135,7 @@ const group = (
       ...(options.onlyWhenNamed ? { defaultAnswerer: false } : {}),
     },
     ...(options.canManage === undefined ? {} : { canManage: options.canManage }),
+    ...(options.canDelete === undefined ? {} : { canDelete: options.canDelete }),
     members: [
       person("ana", "Ana Ruiz", "owner"),
       agent("tech", "Tech lead"),
@@ -243,6 +245,19 @@ describe("a group's controls", () => {
     );
     await expect
       .element(page.getByRole("button", { name: "Rename group" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("offers no Delete where the host says it would refuse", async () => {
+    setup(true);
+    state.ownerLevel = false;
+    await using _screen = await render(
+      sheet(group({ canManage: true, canDelete: false }), "cole"),
+      { router: "/kin" },
+    );
+    await expect.element(page.getByRole("button", { name: "Rename group" })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Delete group" }))
       .not.toBeInTheDocument();
   });
 

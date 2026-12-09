@@ -3321,6 +3321,27 @@ it.effect(
           Effect.map(({ projects }) => projects.map((project) => project.key)),
         );
       assert.include(yield* keys(mate), made.key);
+      // Adding people later is held to the same: never someone kept apart from them, or gone.
+      yield* apart(true);
+      assert.propertyVal(
+        yield* Clients.projectPeople([mate], {
+          orgId,
+          key: made.key,
+          add: [{ _tag: "person", personId: KinPersonId.make("apart") }],
+        }).pipe(Effect.flip),
+        "message",
+        "You can't message someone you picked here, so you can't put them on a project.",
+      );
+      yield* apart(false);
+      assert.propertyVal(
+        yield* Clients.projectPeople([mate], {
+          orgId,
+          key: made.key,
+          add: [{ _tag: "person", personId: KinPersonId.make("gone") }],
+        }).pipe(Effect.flip),
+        "message",
+        "Someone you picked isn't on the team any more.",
+      );
       assert.include(yield* keys(owner), made.key);
     }).pipe(Effect.provide(layer)),
 );

@@ -210,6 +210,13 @@ const all = [
 ];
 
 describe("the phone's group details", () => {
+  it("offers no Clear or Delete the host says would refuse, and every other change", () => {
+    const held = { ...group(true), canClear: false, canDelete: false } as KinChatMembersResult;
+    expect(offered(held, "cole", false)).toEqual(
+      all.filter((one) => one !== "Delete group" && one !== "Clear chat"),
+    );
+  });
+
   it("offers a co-owner in the group every change, with no Remove on their own row", () => {
     expect(offered(group(true), "cole", true)).toEqual(all);
     expect(offered(group(true), "ana", true)).toEqual([

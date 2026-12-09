@@ -383,10 +383,25 @@ it.effect("a nudge the person declined is not repeated until the thing changes",
 it.effect("in a turn others read, a nudge goes only about a fact every one of them sees", () =>
   Effect.gen(function* () {
     yield* seedDecline();
-    assert.strictEqual(
-      yield* nudgeFreight(tomorrow, "Zoya", [mate]),
-      "Everyone you are working for here must see that fact too, so nothing was sent.",
+    // Meera can't see Zoya's fact: answered exactly as a fact Zoya has none of, so a guessed key
+    // never tells her that a colleague has one.
+    const hidden = yield* nudgeFreight(tomorrow, "Zoya", [mate]);
+    const none = yield* nudge({
+      orgId,
+      agentId: chief,
+      at: tomorrow,
+      person: "Zoya",
+      alsoSeenBy: [mate],
+      factKey: "task_late:W-999",
+      text: "W-999 was due.",
+      chatFor: (id) => Effect.succeed(KinChatId.make(`chat-${id}`)),
+      post: () => Effect.undefined,
+    }).pipe(
+      Effect.as("sent"),
+      Effect.catchTags({ KinChatError: (error) => Effect.succeed(error.message) }),
     );
+    assert.strictEqual(hidden, none);
+    assert.include(hidden, "Zoya can't see that fact, or it no longer needs attention.");
     assert.strictEqual(yield* nudgeFreight(tomorrow, "Zoya", [arjun]), "sent");
   }).pipe(Effect.provide(layer)),
 );

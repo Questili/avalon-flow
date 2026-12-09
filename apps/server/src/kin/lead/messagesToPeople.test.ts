@@ -1405,6 +1405,110 @@ it.effect(
         assert.include(realSum, "those words carry something they may not read");
         // What both of them read still goes.
         assert.strictEqual(yield* answer("The Invented brochure copy is late."), "sent");
+        // The refusal is a block on record, as every other one is.
+        assert.isAbove(
+          (yield* sql`SELECT 1 FROM kin_gate_hits WHERE org_id = ${orgId} AND rule = 'level.unreadable'`)
+            .length,
+          0,
+        );
+
+        // Owner-level fields on rows Dev does see, with Clients on and Money off: a client's terms,
+        // tax details and address, and the value of a deal that isn't his. A right guess at any of
+        // them is answered exactly as a wrong one, by a nudge and by a relay alike.
+        yield* sql`UPDATE kin_people SET sees_clients = 1, sees_money = 0 WHERE person_id = 'dev'`;
+        yield* sql`UPDATE kin_people SET sees_clients = 0, sees_money = 0 WHERE person_id = 'zoya'`;
+        yield* sql`INSERT OR IGNORE INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+          VALUES (${orgId}, 'clients', 'Clients', 'C', 1, 0), (${orgId}, 'deals', 'Deals', 'DL', 1, 0)`;
+        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
+            owner_kind, owner_id, fields_json, created_by_kind, created_by_id, origin_key,
+            created_at, updated_at)
+          VALUES (${orgId}, 'r-c-80', 'clients', 'C-80', 'Invented Tallmoor Freight', 'open',
+            'person', 'dev', ${JSON.stringify({
+              terms: "Invented retainer 75000 a month",
+              gstin: "27ABCDE1234F1Z5",
+              placeOfSupply: "Invented Province",
+              address: "2 Harbour Road",
+            })}, 'person', ${owner.personId}, 'r-c-80', 0, 0)`;
+        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
+            owner_kind, owner_id, party_id, amount_minor, currency, fields_json, created_by_kind,
+            created_by_id, origin_key, created_at, updated_at)
+          VALUES (${orgId}, 'r-d-80', 'deals', 'D-80', 'Invented Tallmoor renewal', 'open',
+            'person', ${owner.personId}, 'r-c-80', 64_000_000, 'INR', '{}', 'person',
+            ${owner.personId}, 'r-d-80', 0, 0)`;
+        const pairs = [
+          ["Is it about 75000 now?", "Is it about 98765 now?"],
+          ["Invented retainer 75000 a month, right?", "Invented retainer 12345 a week, right?"],
+          ["Their number is 27ABCDE1234F1Z5.", "Their number is 29ZZZZZ9999Z9Z9."],
+          ["It ships to Invented Province.", "It ships to Invented Prairie."],
+          ["It goes to 2 Harbour Road.", "It goes to 9 Pier Lane."],
+          ["The renewal is about 640000.", "The renewal is about 123456."],
+        ] as const;
+        for (const [right, wrong] of pairs)
+          assert.strictEqual(yield* answer(right), yield* answer(wrong), right);
+        const relayed = (text: string) =>
+          Effect.gen(function* () {
+            const asked = yield* says(dev, devsChat, `Tell Zoya: ${text}`);
+            return yield* call("kin_relay", { to: "Zoya Sheikh", text, sourceEventId: asked }).pipe(
+              Effect.map((result) =>
+                result.ok ? "sent" : `refused ${String(result.value.message ?? "")}`,
+              ),
+              Effect.catch((error) => Effect.succeed(`refused ${String(error.message)}`)),
+            );
+          });
+        for (const [right, wrong] of pairs)
+          assert.strictEqual(yield* relayed(right), yield* relayed(wrong), right);
+
+        // Two of them asked in one turn: the nudge names both, in the same words a relay uses.
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at,
+            access, time_zone)
+          VALUES ('priya', ${orgId}, 'priya', 'Priya Rao', ${at}, 'member', 'UTC')`;
+        yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.alsoOn',
+            json('["person:dev","person:priya"]'))
+          WHERE org_id = ${orgId} AND title = 'Invented brochure copy'`;
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at)
+          VALUES ('brochure-crew', ${orgId}, 'team_group', 'Brochure crew', 0, ${at})`;
+        for (const [member, kind, who] of [
+          ["crew-dev", "person", "dev"],
+          ["crew-priya", "person", "priya"],
+          ["crew-chief", "agent", chief],
+        ] as const)
+          yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+              person_id, agent_id, role, joined_at)
+            VALUES (${member}, ${orgId}, 'brochure-crew', ${kind}, ${kind === "person" ? who : null},
+              ${kind === "agent" ? who : null}, ${member === "crew-dev" ? "owner" : "member"}, ${at})`;
+        const crew = KinChatId.make("brochure-crew");
+        const priya = { _tag: "person" as const, orgId, personId: KinPersonId.make("priya") };
+        const second = yield* chats.send(priya, {
+          chatId: crew,
+          body: "Yes, nudge her please.",
+          clientMessageId: "priya-too",
+        });
+        yield* says(dev, crew, "Nudge Zoya about the brochure copy.");
+        const [turn] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
+          FROM kin_events WHERE org_id = ${orgId} AND json_extract(json, '$.chatId') = ${crew}
+            AND wakeup_id IS NOT NULL ORDER BY received_at DESC LIMIT 1`;
+        yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+            received_at, queued_at, state, wakeup_id)
+          VALUES ('priya-too-event', ${orgId}, ${chief}, 'chat.message', 'P0', ${JSON.stringify({
+            _tag: "chat.message",
+            chatId: crew,
+            messageId: second.messageId,
+          })}, 0, 0, 'claimed', ${turn!.wakeupId})`;
+        yield* TestClock.adjust("1 day");
+        const both = yield* call("pulse_nudge", {
+          person: "Zoya Sheikh",
+          factKey: late!.key,
+          text: "The brochure copy is late; the printer is waiting on it.",
+        });
+        assert.isTrue(both.ok, JSON.stringify(both.value));
+        const [named] = yield* sql<{
+          name: string | null;
+        }>`SELECT json_extract(relay_json, '$.personName') AS name
+          FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${zoyasChat}
+            AND body LIKE '%printer is waiting on it%'
+          UNION ALL SELECT json_extract(relay_json, '$.personName') FROM kin_held_posts
+            WHERE org_id = ${orgId} AND chat_id = ${zoyasChat} AND body LIKE '%printer is waiting on it%'`;
+        assert.strictEqual(named?.name, "Dev Kulkarni and Priya Rao");
       }).pipe(Effect.provide(layer)),
     ),
 );
