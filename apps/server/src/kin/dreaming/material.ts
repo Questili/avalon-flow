@@ -90,9 +90,25 @@ export const collectMaterial = Effect.fn("DreamMaterial.collect")(
     readonly files: ReadonlyMap<string, string>;
     /** Items the nightly pass has already labelled (`kin_memory_labels`). */
     readonly classified?: ReadonlySet<string>;
+    /**
+     * Each chat's `last_seq` as JSON, at the last good night's claim and at this one's. Messages
+     * are windowed by these, not by `created_at`: a wall clock that steps back stamps a message
+     * written after a claim before that claim's `until`. `from` is null before nights kept them.
+     */
+    readonly messageSeqs?: { readonly from: string | null; readonly until: string };
   }) {
     const sql = yield* SqlClient.SqlClient;
     const { orgId, from, until } = input;
+    const createdMs = sql`CAST(unixepoch(m.created_at, 'subsec') * 1000 AS INTEGER)`;
+    const seqAt = (seqs: string) =>
+      sql`COALESCE((SELECT s.value FROM json_each(${seqs}) s WHERE s.key = m.chat_id), 0)`;
+    const fromSeqs = input.messageSeqs?.from ?? null;
+    const afterFrom =
+      fromSeqs === null ? sql`${createdMs} > ${from}` : sql`m.seq > ${seqAt(fromSeqs)}`;
+    const untilEnd =
+      input.messageSeqs === undefined
+        ? sql`${createdMs} <= ${until}`
+        : sql`m.seq <= ${seqAt(input.messageSeqs.until)}`;
     const entries: Array<MaterialEntry> = [];
     // A dream may edit journal files, so a heading names a lead only if it is one of this org's.
     const leads = new Set(
@@ -141,8 +157,7 @@ export const collectMaterial = Effect.fn("DreamMaterial.collect")(
       LEFT JOIN kin_people p ON p.org_id = m.org_id AND p.person_id = m.author_person_id
       WHERE m.org_id = ${orgId} AND m.status = 'posted' AND m.kind = 'text'
         AND (m.author_kind = 'agent' OR ${sql.literal(typedSql("m"))})
-        AND CAST(unixepoch(m.created_at, 'subsec') * 1000 AS INTEGER) > ${from}
-        AND CAST(unixepoch(m.created_at, 'subsec') * 1000 AS INTEGER) <= ${until}
+        AND ${afterFrom} AND ${untilEnd}
         AND ${ownerOnlyChat(sql, sql`m.chat_id`)}
         AND (m.author_kind = 'human' OR (m.author_thread_id NOT LIKE ${`${SHARED_THREAD_PREFIX}%`}
           AND NOT EXISTS (SELECT 1 FROM kin_wakeups w

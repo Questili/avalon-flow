@@ -201,20 +201,30 @@ const make = Effect.gen(function* () {
         if (lead === undefined) return yield* Effect.fail("No active agent for this organization");
         const [previous] = yield* sql<{
           until: number;
-        }>`SELECT material_until AS until FROM kin_dream_runs
+          seqs: string | null;
+        }>`SELECT material_until AS until, material_until_seqs AS seqs FROM kin_dream_runs
           WHERE org_id = ${orgId} AND status = 'succeeded' AND owner_date < ${ownerDate}
           ORDER BY material_until DESC LIMIT 1`;
         const from = previous?.until ?? 0;
+        const fromSeqs = previous === undefined ? "{}" : previous.seqs;
+        // Read in this transaction, so a message is either under these seqs or posted after.
+        const [snapshot] = yield* sql<{
+          seqs: string;
+        }>`SELECT json_group_object(chat_id, last_seq) AS seqs FROM kin_chats WHERE org_id = ${orgId}`;
+        const untilSeqs = snapshot?.seqs ?? "{}";
         const inserted = yield* sql`INSERT INTO kin_dream_runs
-          (org_id, owner_date, dream_id, full, status, branch, material_from, material_until, started_at)
-          VALUES (${orgId}, ${ownerDate}, ${dreamId}, ${full ? 1 : 0}, 'running', ${branch}, ${from}, ${now}, ${now})
+          (org_id, owner_date, dream_id, full, status, branch, material_from, material_until,
+            material_from_seqs, material_until_seqs, started_at)
+          VALUES (${orgId}, ${ownerDate}, ${dreamId}, ${full ? 1 : 0}, 'running', ${branch}, ${from}, ${now},
+            ${fromSeqs}, ${untilSeqs}, ${now})
           ON CONFLICT DO NOTHING RETURNING dream_id`;
         const replaced =
           inserted.length > 0
             ? inserted
             : yield* sql`UPDATE kin_dream_runs SET dream_id = ${dreamId}, full = ${full ? 1 : 0},
                 status = 'running', branch = ${branch}, base_head = NULL, head = NULL,
-                material_from = ${from}, material_until = ${now}, thread_id = NULL, dream_json = NULL,
+                material_from = ${from}, material_until = ${now}, material_from_seqs = ${fromSeqs},
+                material_until_seqs = ${untilSeqs}, thread_id = NULL, dream_json = NULL,
                 failure = NULL, started_at = ${now}, ended_at = NULL
               WHERE org_id = ${orgId} AND owner_date = ${ownerDate} AND status <> 'running'
               RETURNING dream_id`;
@@ -224,6 +234,7 @@ const make = Effect.gen(function* () {
           branch,
           from,
           until: now,
+          messageSeqs: { from: fromSeqs, until: untilSeqs },
           owner: lead.ownerPersonId,
           model: yield* decodeModel(lead.model),
         };
@@ -260,7 +271,8 @@ const make = Effect.gen(function* () {
       yield* sql`UPDATE kin_dream_runs SET status = 'succeeded', head = ${outcome.head},
         dream_json = ${yield* encodeDream(outcome.dream)}, ended_at = ${now},
         failure = ${leftOutLine(outcome.leftOut)},
-        material_until = ${EMPTY_DREAM_CONSUMES_MATERIAL ? sql`material_until` : sql`material_from`}
+        material_until = ${EMPTY_DREAM_CONSUMES_MATERIAL ? sql`material_until` : sql`material_from`},
+        material_until_seqs = ${EMPTY_DREAM_CONSUMES_MATERIAL ? sql`material_until_seqs` : sql`material_from_seqs`}
         WHERE org_id = ${orgId} AND dream_id = ${dreamId} AND status = 'running' RETURNING dream_id`;
       return;
     }
@@ -495,6 +507,7 @@ const make = Effect.gen(function* () {
       orgId,
       from: claimed.from,
       until: claimed.until,
+      messageSeqs: claimed.messageSeqs,
       full,
       timeZone,
       files: shown,
