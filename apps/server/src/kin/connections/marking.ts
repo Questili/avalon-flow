@@ -308,9 +308,38 @@ export const mergeChangedMarks = (
   };
 };
 
+const allFirmNo = (marks: StoredToolMarks): boolean =>
+  marks.source !== "fallback" &&
+  marks.sendsMoney === "no" &&
+  marks.sendsMail === "no" &&
+  marks.changesAccess === "no" &&
+  marks.irreversibleDelete === "no";
+
+/**
+ * True when an owner's active Allowed choice must lapse on a tool definition change.
+ * Only tools whose previous AND new marks are all a firm `no` (with the classifier up)
+ * keep Allowed across wording changes. Any non-`no` prior mark (including `unsure` or `yes`),
+ * any worsening mark, or a classifier outage lapses Allowed back to Ask me.
+ */
+export const marksWorsened = (
+  previousMarksJson: string | null,
+  nextRaw: StoredToolMarks | undefined,
+  nextMerged: StoredToolMarks | undefined,
+): boolean => {
+  if (nextRaw === undefined || nextMerged === undefined || nextRaw.source === "fallback") {
+    return true;
+  }
+  const prev = previousMarksJson === null ? Option.none() : decodeStoredMarks(previousMarksJson);
+  if (Option.isNone(prev) || !allFirmNo(prev.value)) {
+    return true;
+  }
+  return !allFirmNo(nextMerged);
+};
+
 /**
  * Returns the active owner choice for `pinDigest`: `off` and `ask` never lapse on vendor edits,
- * whereas `read` ("Allowed") applies only while the tool's definition digest is unchanged.
+ * whereas `read` ("Allowed") applies to its recorded digest (which relist advances on wording-only
+ * drift and clears when any risk mark worsens).
  */
 export const activeOwnerMarks = (
   ownerMarksJson: string | null,
@@ -346,6 +375,7 @@ export const toolHold = (input: {
   if (input.mode === "off" || input.alwaysAsk) return undefined;
   if (Option.isSome(activeOwnerMarks(input.ownerMarksJson, input.pinDigest))) return undefined;
   const parsed = input.marksJson === null ? Option.none() : decodeStoredMarks(input.marksJson);
+  if (Option.isSome(parsed) && parsed.value.source === "code") return undefined;
   const lapsed =
     allowedLapsed(input.ownerMarksJson, input.pinDigest) ||
     (Option.isSome(parsed) && parsed.value.lapsedFromAllowed === true);

@@ -11,6 +11,7 @@ import { billingHint, isBillFile } from "./MailSignals.ts";
 import {
   ACTIVITY_MAIL,
   AGENDA_LIMIT,
+  SERIES_INSTANCE_MAX_PAGES,
   isPlainAddress,
   type MailAgendaEvent,
   type MailArrival,
@@ -311,31 +312,95 @@ const recurrenceOf = (event: unknown) => {
       return null;
   }
 };
-const eventOf = (event: unknown): MailCalendarEvent => ({
-  eventId: text(field(event, "id")) ?? "",
-  summary: text(field(event, "subject")) ?? null,
-  start: instant(field(event, "start")),
-  end: instant(field(event, "end")),
-  allDay: field(event, "isAllDay") === true,
-  location: text(field(event, "location", "displayName")) || null,
-  organizer: addressOf(field(event, "organizer")),
-  guests: list(field(event, "attendees")).map((guest) => ({
-    email: addressOf(guest),
-    name: text(field(guest, "emailAddress", "name")) ?? null,
-    response: text(field(guest, "status", "response")) ?? null,
-  })),
-  // A delta round names a deleted event by its id alone.
-  status:
-    field(event, "@removed") !== undefined || field(event, "isCancelled") === true
-      ? "cancelled"
-      : "confirmed",
-  notes: bodyText(event),
-  meeting: text(field(event, "onlineMeeting", "joinUrl")) ?? null,
-  updated: text(field(event, "lastModifiedDateTime")) ?? null,
-  recurrence: recurrenceOf(event),
-  revision: text(field(event, "@odata.etag")) ?? null,
-  notifiesGuests: field(event, "isOrganizer") === true,
-});
+const SERIES_WINDOW_PAD_MS = 366 * DAY_MS;
+
+const seriesWindowOf = (
+  event: unknown,
+  startIso: string | null,
+): { readonly start: string; readonly end: string } | null => {
+  if (recurrenceOf(event) !== "series") return null;
+  const rangeType = text(field(event, "recurrence", "range", "type"));
+  if (rangeType === "noEnd" || rangeType === undefined) return null;
+  const startDate = text(field(event, "recurrence", "range", "startDate"));
+  const parsedStart = startDate !== undefined ? Date.parse(`${startDate}T00:00:00Z`) : Number.NaN;
+  const eventStart = startIso !== null ? Date.parse(startIso) : Number.NaN;
+  const startMs = Number.isFinite(parsedStart)
+    ? Number.isFinite(eventStart)
+      ? Math.min(parsedStart, eventStart)
+      : parsedStart
+    : eventStart;
+  if (!Number.isFinite(startMs)) return null;
+  let endMs: number | null = null;
+  if (rangeType === "endDate") {
+    const endDate = text(field(event, "recurrence", "range", "endDate"));
+    const parsedEnd = endDate !== undefined ? Date.parse(`${endDate}T23:59:59Z`) : Number.NaN;
+    if (Number.isFinite(parsedEnd)) endMs = parsedEnd;
+  } else if (rangeType === "numbered") {
+    const count = field(event, "recurrence", "range", "numberOfOccurrences");
+    const patternType = text(field(event, "recurrence", "pattern", "type"));
+    const interval = field(event, "recurrence", "pattern", "interval");
+    const stepDays =
+      patternType === "daily"
+        ? 1
+        : patternType === "weekly"
+          ? 7
+          : patternType === "absoluteMonthly" || patternType === "relativeMonthly"
+            ? 31
+            : patternType === "absoluteYearly" || patternType === "relativeYearly"
+              ? 366
+              : null;
+    if (
+      stepDays !== null &&
+      typeof count === "number" &&
+      Number.isInteger(count) &&
+      count >= 1 &&
+      count <= 500 &&
+      typeof interval === "number" &&
+      Number.isInteger(interval) &&
+      interval >= 1 &&
+      interval <= 100
+    ) {
+      endMs = startMs + count * interval * stepDays * DAY_MS;
+    }
+  }
+  if (endMs === null || endMs < startMs) return null;
+  return {
+    start: iso(startMs - SERIES_WINDOW_PAD_MS),
+    end: iso(endMs + SERIES_WINDOW_PAD_MS),
+  };
+};
+
+const eventOf = (event: unknown): MailCalendarEvent => {
+  const start = instant(field(event, "start"));
+  const recurrence = recurrenceOf(event);
+  return {
+    eventId: text(field(event, "id")) ?? "",
+    summary: text(field(event, "subject")) ?? null,
+    start,
+    end: instant(field(event, "end")),
+    allDay: field(event, "isAllDay") === true,
+    location: text(field(event, "location", "displayName")) || null,
+    organizer: addressOf(field(event, "organizer")),
+    guests: list(field(event, "attendees")).map((guest) => ({
+      email: addressOf(guest),
+      name: text(field(guest, "emailAddress", "name")) ?? null,
+      response: text(field(guest, "status", "response")) ?? null,
+    })),
+    // A delta round names a deleted event by its id alone.
+    status:
+      field(event, "@removed") !== undefined || field(event, "isCancelled") === true
+        ? "cancelled"
+        : "confirmed",
+    notes: bodyText(event),
+    meeting: text(field(event, "onlineMeeting", "joinUrl")) ?? null,
+    updated: text(field(event, "lastModifiedDateTime")) ?? null,
+    recurrence,
+    seriesId: text(field(event, "seriesMasterId")) ?? null,
+    ...(recurrence === "series" ? { seriesWindow: seriesWindowOf(event, start) } : {}),
+    revision: text(field(event, "@odata.etag")) ?? null,
+    notifiesGuests: field(event, "isOrganizer") === true,
+  };
+};
 const agendaBoundary = (value: unknown, allDay: boolean) =>
   agendaTime(
     allDay ? text(field(value, "dateTime"))?.split("T")[0] : (instant(value) ?? undefined),
@@ -363,7 +428,7 @@ const agendaEvent = (event: unknown): ReadonlyArray<MailAgendaEvent> => {
 };
 
 const EVENT_FIELDS =
-  "id,subject,start,end,isAllDay,location,organizer,attendees,isCancelled,bodyPreview";
+  "id,subject,start,end,isAllDay,location,organizer,attendees,isCancelled,bodyPreview,type,seriesMasterId";
 const UTC = 'outlook.timezone="UTC"';
 
 const calendarBase = (calendarId: string | undefined) =>
@@ -780,7 +845,10 @@ const utc = (when: string) => ({
   timeZone: "UTC",
 });
 
-/** Outlook sends the invitations itself when an event with attendees is saved. */
+/**
+ * Outlook sends invitations itself when an event with attendees is saved (Graph v1.0 has no
+ * sendUpdates=none parameter). Solo writes omit attendees and guard updates with If-Match.
+ */
 const saveEvent = Effect.fn("KinMicrosoft.saveEvent")(function* (
   http: HttpClient.HttpClient,
   token: string,
@@ -793,17 +861,27 @@ const saveEvent = Effect.fn("KinMicrosoft.saveEvent")(function* (
     end: utc(event.end),
     ...(event.location === null ? {} : { location: { displayName: event.location } }),
     ...(event.notes === null ? {} : { body: { contentType: "text", content: event.notes } }),
-    attendees: event.invitees.map((address) => ({
-      emailAddress: { address },
-      type: "required",
-    })),
+    ...(event.solo
+      ? {}
+      : {
+          attendees: event.invitees.map((address) => ({
+            emailAddress: { address },
+            type: "required",
+          })),
+        }),
   };
   const saved = yield* api(
     { http, token },
     event.eventId === null
       ? `${base}/events`
       : `${base}/events/${encodeURIComponent(event.eventId)}`,
-    { method: event.eventId === null ? "POST" : "PATCH", json: body },
+    {
+      method: event.eventId === null ? "POST" : "PATCH",
+      json: body,
+      ...(event.solo && event.eventId !== null && event.revision != null
+        ? { revision: event.revision }
+        : {}),
+    },
   );
   return { messageId: null, threadId: null, eventId: text(field(saved, "id")) ?? event.eventId };
 });
@@ -834,6 +912,7 @@ const microsoft: MailVendor = {
   },
   canSend,
   readsCalendar: microsoftReadsCalendar,
+  suppressesCalendarNotices: false,
   threads: (context, page) => {
     const at = pageOr(
       page.pageToken,
@@ -921,6 +1000,34 @@ const microsoft: MailVendor = {
     api(context, `${calendarBase(calendarId)}/events/${encodeURIComponent(eventId)}`, {
       prefer: `${UTC}, outlook.body-content-type="html"`,
     }).pipe(Effect.map(eventOf)),
+  seriesInstances: Effect.fn("KinMicrosoft.seriesInstances")(
+    function* (context, calendarId, eventId, master) {
+      if (master.seriesWindow == null) return { events: [], complete: false };
+      const baseUrl = `${calendarBase(calendarId)}/events/${encodeURIComponent(eventId)}/instances`;
+      const events: Array<MailCalendarEvent> = [];
+      let url: string | null = baseUrl;
+      for (let page = 0; page < SERIES_INSTANCE_MAX_PAGES && url !== null; page++) {
+        const answer = yield* api(context, url, {
+          ...(page === 0
+            ? {
+                params: {
+                  startDateTime: master.seriesWindow.start,
+                  endDateTime: master.seriesWindow.end,
+                  $select: EVENT_FIELDS,
+                  $top: "100",
+                },
+              }
+            : {}),
+          prefer: UTC,
+        });
+        for (const item of list(field(answer, "value"))) {
+          events.push(eventOf(item));
+        }
+        url = nextPage(answer);
+      }
+      return url === null ? { events, complete: true } : { events: [], complete: false };
+    },
+  ),
   calendarName: (context, calendarId) =>
     api(context, calendarId === "primary" ? `${GRAPH}/calendar` : calendarBase(calendarId)).pipe(
       Effect.map((calendar) => text(field(calendar, "name")) ?? null),
@@ -950,6 +1057,16 @@ const microsoft: MailVendor = {
       method: "DELETE",
       revision,
     }).pipe(Effect.as({ messageId: null, threadId: null, eventId })),
+  declineEvent: (http, token, { calendarId, eventId, revision }) =>
+    api(
+      { http, token },
+      `${calendarBase(calendarId)}/events/${encodeURIComponent(eventId)}/decline`,
+      {
+        method: "POST",
+        revision,
+        json: { sendResponse: true },
+      },
+    ).pipe(Effect.as({ messageId: null, threadId: null, eventId })),
 };
 
 /** Outlook mail and calendar, for work or school and personal Microsoft accounts. */
