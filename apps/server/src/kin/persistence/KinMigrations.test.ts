@@ -513,6 +513,7 @@ describe("Kin migrations", () => {
           { name: "idx_kin_records_date" },
           { name: "idx_kin_records_due" },
           { name: "idx_kin_records_number" },
+          { name: "idx_kin_records_open_work_load" },
           { name: "idx_kin_records_owner" },
           { name: "idx_kin_records_owner_list" },
           { name: "idx_kin_records_party" },

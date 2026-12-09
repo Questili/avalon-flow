@@ -244,6 +244,7 @@ import Operations from "./migrations/K268_Operations.ts";
 import TaskChatFloorPastOwnerOnlyTurns from "./migrations/K279_TaskChatFloorPastOwnerOnlyTurns.ts";
 import RegisterChangeHeads from "./migrations/K280_RegisterChangeHeads.ts";
 import OutsideMediaFollowsWords from "./migrations/K283_OutsideMediaFollowsWords.ts";
+import HotPathIndexes from "./migrations/K290_HotPathIndexes.ts";
 
 const table = "kin_sql_migrations";
 const run = Migrator.make({});
@@ -489,6 +490,7 @@ const migrations = {
   "281_MessageOutsideMedia": MessageOutsideMedia,
   "282_ConnectionTeammates": ConnectionTeammates,
   "283_OutsideMediaFollowsWords": OutsideMediaFollowsWords,
+  "290_HotPathIndexes": HotPathIndexes,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 
