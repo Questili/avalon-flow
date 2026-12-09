@@ -389,9 +389,6 @@ export const waitingOnCountry = Effect.fn("KinCompanyProfile.waitingOnCountry")(
   return { pending, waiting };
 });
 
-/** At most this many agent and chat pairs wait on one company's country. */
-const WAITING_MAX = 50;
-
 /**
  * An agent's write was refused for want of the country: remember its chat, once per agent and
  * chat, so saving the country wakes it there (`countryWake.ts`). One statement, so it never writes
@@ -415,7 +412,6 @@ export const rememberRefused = Effect.fn("KinCompanyProfile.rememberRefused")(fu
       '$.countryWaiting', json_insert(COALESCE(json_extract(profile_json, '$.countryWaiting'),
         json('[]')), '$[#]', json(${entry})))
     WHERE org_id = ${input.orgId} AND json_extract(profile_json, '$.countryPending') = 1
-      AND COALESCE(json_array_length(profile_json, '$.countryWaiting'), 0) < ${WAITING_MAX}
       AND NOT EXISTS (SELECT 1 FROM json_each(profile_json, '$.countryWaiting') w
         WHERE json_extract(w.value, '$.agentId') = ${input.agentId}
           AND json_extract(w.value, '$.chatId') = ${input.chatId})`;

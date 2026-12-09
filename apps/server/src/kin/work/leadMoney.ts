@@ -132,19 +132,10 @@ import { choiceExpired } from "../widgets/choiceCard.ts";
 
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 
-/** The most a choice card's detail holds (`KinChoiceCardState`). */
-const CARD_DETAIL_MAX = 2000;
-const tooLongForCard = (detail: string) =>
-  detail.length <= CARD_DETAIL_MAX
-    ? undefined
-    : invalid(
-        "The owner's card can't show all of this change, so nothing was stored or asked. Change fewer fields per request.",
-      );
-
 /**
  * A yes/no choice card Kin posts for a lead, so the owner's tap answers exactly the one thing it
  * was made for, bound to it by `bind` in the card's own commit. A retry with the same
- * `clientMessageId` finds the same card. Its detail is shown whole or not at all.
+ * `clientMessageId` finds the same card. Its detail is shown whole; a long one folds on screen.
  */
 /** The yes option's id on an `askOwner` card: it is listed first. */
 const OWNER_CARD_YES = "option-1";
@@ -162,8 +153,6 @@ export const askOwner = Effect.fn("KinOwnerCards.ask")(function* (
   },
   bind: (widgetId: string) => Effect.Effect<void, SqlError.SqlError, SqlClient.SqlClient>,
 ) {
-  const refused = tooLongForCard(input.detail);
-  if (refused !== undefined) return yield* refused;
   const sql = yield* SqlClient.SqlClient;
   const widget = yield* (yield* KinLevelGate).ask(
     { ...lead, wakeupId: KinWakeupId.make(lead.wakeupId) },
@@ -1382,8 +1371,6 @@ const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof Profil
       ...(logoId === undefined ? {} : { logo: taken?.logo ?? null }),
     };
     const lines = changeLines(current, patch);
-    const refused = tooLongForCard(lines.join("\n"));
-    if (refused !== undefined) return yield* refused;
     if (lines.length > 0) {
       // Asked where the turn was asked: a co-owner's turn can't post in the owner's own chat.
       const chat = yield* turnChat(lead);

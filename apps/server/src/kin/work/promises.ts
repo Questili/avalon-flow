@@ -19,7 +19,6 @@ import { crmSees } from "./teamView.ts";
  * one the client owes us. Every rule here is plain code over stored rows.
  */
 
-const FROM_MAX = 280;
 const SOURCE = /^(meeting|mail|chat):(\S{1,200})$/;
 
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
@@ -46,8 +45,6 @@ export const checkedFrom = Effect.fn("KinPromises.checkedFrom")(function* (
   switch (parts.kind) {
     case "note": {
       if (parts.note === "") return yield* invalid("Say where it was promised.");
-      if (parts.note.length > FROM_MAX)
-        return yield* invalid(`Say where it was promised in under ${FROM_MAX} characters.`);
       return parts.note;
     }
     case "meeting":

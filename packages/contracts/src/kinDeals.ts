@@ -64,7 +64,7 @@ export type KinDealCan = typeof KinDealCan.Type;
 /** A worry raised on a deal: a short label in the company's own words, and what was said. */
 export const KinDealConcern = Schema.Struct({
   label: KinTrimmedText.check(Schema.isMinLength(1), Schema.isMaxLength(80)),
-  heard: Schema.optional(KinTrimmedText.check(Schema.isMaxLength(200))),
+  heard: Schema.optional(KinTrimmedText),
 });
 export type KinDealConcern = typeof KinDealConcern.Type;
 /** One concern across the deals the reader sees: how many raised it, and how those stand. */

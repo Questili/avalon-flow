@@ -1446,6 +1446,42 @@ describe("lists through the tools", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("totals any number of entries, added up by the database", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* defined(1, { template: "expenses" });
+      const records = yield* KinRecords.KinRecords;
+      const sql = yield* SqlClient.SqlClient;
+      yield* records.create(orgId, system, {
+        list: "expenses",
+        title: "Invented coffee",
+        owner: { _tag: "person", personId: ownerId },
+        amount: { minor: 1, currency: "INR" },
+        dateAt: Date.parse("2026-11-10T06:00:00.000Z"),
+        category: "travel",
+        originKey: "coffee",
+      });
+      // Past the 20,000 entries totals used to refuse.
+      yield* sql`CREATE TEMP TABLE copies AS
+        WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20500)
+        SELECT r.* FROM kin_records r JOIN n WHERE r.org_id = ${orgId} AND r.origin_key = 'coffee'`;
+      yield* sql`UPDATE copies SET record_id = record_id || '-' || rowid,
+        key = key || '-' || rowid, origin_key = origin_key || '-' || rowid`;
+      yield* sql`INSERT INTO kin_records SELECT * FROM copies`;
+      const all = yield* records.totals(orgId, { list: "expenses" });
+      assert.strictEqual(all.counted, 20_501);
+      assert.deepStrictEqual(all.total, [{ minor: 20_501, currency: "INR" }]);
+      const byMonth = yield* records.totals(orgId, { list: "expenses" }, "month");
+      assert.deepStrictEqual(byMonth.groups, [
+        { group: "2026-11", count: 20_501, total: [{ minor: 20_501, currency: "INR" }] },
+      ]);
+      const byCategory = yield* records.totals(orgId, { list: "expenses" }, "category");
+      assert.deepStrictEqual(byCategory.groups, [
+        { group: "travel", count: 20_501, total: [{ minor: 20_501, currency: "INR" }] },
+      ]);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect(
     "keep a receipt from the turn's own message, and an unreadable one as a suggestion",
     () =>
@@ -6753,6 +6789,15 @@ describe("the company profile", () => {
       const theirs = yield* sql`SELECT profile_json AS json
         FROM kin_company_profile WHERE org_id = ${otherOrg}`;
 
+      // Past the 50 that used to be kept: every one waiting is remembered, and woken below.
+      for (let at = 0; at < 60; at += 1)
+        yield* rememberRefused({
+          orgId,
+          agentId: lead,
+          chatId: `extra-chat-${at}`,
+          personId: ownerId,
+          wakeupId: `extra-wake-${at}`,
+        });
       // Choosing it wakes each once, in the chat it was refused in, and clears the list.
       const chosen = { orgId, rev: yield* rev(), country: "GB" } as const;
       yield* OwnerMoney.setCompanyProfile(people, chosen);
@@ -6788,7 +6833,14 @@ describe("the company profile", () => {
           askedIn: ["wake-1"],
         },
       ];
-      assert.sameDeepMembers(yield* woken(), expected);
+      const all = yield* woken();
+      const extra = (event: { readonly dedupeKey: string }) =>
+        event.dedupeKey.startsWith("country-chosen:lead:extra-chat-");
+      assert.strictEqual(all.filter(extra).length, 60);
+      assert.sameDeepMembers(
+        all.filter((event) => !extra(event)),
+        expected,
+      );
       assert.deepStrictEqual(yield* waiting, [{ waiting: null }]);
       assert.strictEqual(
         countryChosenLine("GB", "GBP"),
@@ -6802,7 +6854,7 @@ describe("the company profile", () => {
         rev: yield* rev(),
         tradeName: "Ambermill",
       });
-      assert.sameDeepMembers(yield* woken(), expected);
+      assert.sameDeepMembers(yield* woken(), all);
       assert.deepStrictEqual(
         yield* sql`SELECT profile_json AS json FROM kin_company_profile WHERE org_id = ${otherOrg}`,
         theirs,
@@ -7164,7 +7216,7 @@ describe("the company profile", () => {
         now: NOW,
       });
 
-      // A change the card can't show whole is refused before anything is stored or asked.
+      // A change of any length is put to the owner whole; nothing is stored before their tap.
       yield* OwnerMoney.setCompanyProfile(people, {
         orgId,
         rev: 3,
@@ -7173,9 +7225,11 @@ describe("the company profile", () => {
         address: "A".repeat(500),
       });
       const long = yield* turn(3, "Update our details");
-      const changes = sql`SELECT change_id FROM kin_profile_changes ORDER BY change_id`;
+      const changes = sql<{
+        change_id: string;
+      }>`SELECT change_id FROM kin_profile_changes ORDER BY change_id`;
       const before = yield* changes;
-      const tooLong = yield* LeadMoney.profile(scope, {
+      const whole = yield* LeadMoney.profile(scope, {
         sourceEventId: long,
         set: {
           legalName: "N".repeat(500),
@@ -7183,9 +7237,16 @@ describe("the company profile", () => {
           address: "B".repeat(500),
           bank: { accountNumber: "9999999999" },
         },
-      }).pipe(Effect.flip);
-      assert.include(tooLong.message, "Change fewer fields per request");
-      assert.deepStrictEqual(yield* changes, before);
+      });
+      const added = (yield* changes).filter(
+        (one) => !before.some((was) => was.change_id === one.change_id),
+      );
+      assert.strictEqual(added.length, 1);
+      const [card] = yield* sql<{ detail: string }>`SELECT json_extract(w.state_json, '$.detail')
+          AS detail FROM kin_profile_changes c JOIN kin_widgets w ON w.widget_id = c.widget_id
+        WHERE c.change_id = ${added[0]!.change_id}`;
+      assert.isAbove(card!.detail.length, 2000);
+      assert.strictEqual(card!.detail, whole.proposed!.join("\n"));
       assert.strictEqual(
         (yield* OwnerMoney.companyProfile(people, { orgId })).bank.accountNumber,
         "1234567890",

@@ -996,7 +996,7 @@ export const KinWorkCreateInput = Schema.Struct({
   /** A deal's key: the entry sits on that deal, and takes its client when `party` is absent. */
   deal: Schema.optional(KinRecordKey),
   /** Where a promise was made, in the person's own words ("At the site visit"). */
-  from: Schema.optional(KinTrimmedText.check(Schema.isMaxLength(280))),
+  from: Schema.optional(KinTrimmedText),
   /** A task's steps, in order, none ticked. */
   steps: Schema.optional(
     Schema.Array(KinWorkStepTitle).check(Schema.isMaxLength(KIN_WORK_STEPS_MAX)),

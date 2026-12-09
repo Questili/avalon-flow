@@ -29,6 +29,9 @@ const FORMATTED = new Set([
   "links",
 ]);
 
+// Words kept as the person said them, however long: where a promise was made.
+const OWN_WORDS = new Set(["from"]);
+
 /** Each string property's name whose validated schema states no bound and no allowed values. */
 const unbounded = (schema: unknown, name = ""): ReadonlyArray<string> => {
   if (Array.isArray(schema)) return schema.flatMap((item) => unbounded(item, name));
@@ -58,7 +61,9 @@ it("the batch-write tools validate every free-text field's bound", () => {
   };
   for (const [name, tool] of Object.entries(tools))
     assert.deepStrictEqual(
-      unbounded(Tool.getJsonSchema(tool)).filter((field) => !FORMATTED.has(field)),
+      unbounded(Tool.getJsonSchema(tool)).filter(
+        (field) => !FORMATTED.has(field) && !OWN_WORDS.has(field),
+      ),
       [],
       name,
     );

@@ -8,6 +8,7 @@ import {
   type KinMoney,
   type KinOrgId,
   type KinWorkPrincipal,
+  TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -48,10 +49,12 @@ const From = Schema.NullOr(
 /** A new row's `from`: a plan's doc section, or where a promise was made. */
 export const CreateFrom = Schema.Union([
   From,
-  KinToolText(
-    280,
-    'Where a promise was made: chat:<message id> for a message this turn, else a few words ("At the site visit").',
-  ),
+  Schema.String.check(Schema.isMinLength(1))
+    .annotate({
+      description:
+        'Where a promise was made: chat:<message id> for a message this turn, else a few words ("At the site visit").',
+    })
+    .pipe(Schema.decodeTo(TrimmedNonEmptyString)),
 ]);
 
 /** What a Work or project row may also carry; rows of other lists refuse them. */

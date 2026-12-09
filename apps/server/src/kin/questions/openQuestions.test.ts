@@ -3243,7 +3243,7 @@ it.effect("a teammate's drafts are cards of their own, and Send to raises one Ap
         posts[0]!.note,
         `This draft is its own card in the chat, with Copy text and Send to Rhea Rao: don't repeat it or name ${posts[0]!.key}; say in one line what it is; Rhea Rao hasn't seen it, and it reaches Rhea Rao only when the person in this chat presses Send to Rhea Rao: that tap is the whole way up, so don't also put it to Rhea Rao with kin_ask, and don't mention the card's length. No Instagram account is connected, so Avalon Flow can't post it; Rhea Rao can connect one in Settings on a computer. Say both: it can't be posted yet, and Rhea Rao can connect one.`,
       );
-      // A blank draft, or one whose Approve card would be too long to carry, files nothing.
+      // A blank draft files nothing.
       const docCount = sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_records
         WHERE org_id = ${orgId} AND register_id = 'docs'
           AND json_extract(fields_json, '$.draftFor') = 'zoya'`.pipe(
@@ -3251,10 +3251,6 @@ it.effect("a teammate's drafts are cards of their own, and Send to raises one Ap
       );
       const reasonOf = (error: object) => ("reason" in error ? error.reason : undefined);
       assert.strictEqual(reasonOf(yield* Effect.flip(file("Blank", "  \n "))), "invalid_state");
-      assert.strictEqual(
-        reasonOf(yield* Effect.flip(file("Long one", "x".repeat(1800), "C-8"))),
-        "invalid_state",
-      );
       assert.strictEqual(yield* docCount, 4);
       const cards = yield* sql<{ widgetId: string; state: string }>`SELECT widget_id AS "widgetId",
           state_json AS state FROM kin_widgets WHERE org_id = ${orgId} AND chat_id = ${zoyaChat}
@@ -3285,6 +3281,9 @@ it.effect("a teammate's drafts are cards of their own, and Send to raises one Ap
         (revised.state as { draft: { text: string } }).draft.text,
         "Thank you for joining us.\n",
       );
+      // A long one is filed too: its Approve card carries it whole, folded on screen.
+      yield* file("Long one", "x".repeat(1800), "C-8");
+      assert.strictEqual(yield* docCount, 5);
       // A mail at the retainer she named, and one with a figure she didn't give: pressed below.
       const mail = (title: string, body: string) =>
         LeadDocs.create(scopeOf("chief"), {

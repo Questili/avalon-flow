@@ -517,6 +517,33 @@ describe("Kin watches", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("the watch list pages past 500, saying how many more there are", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      yield* runAt(T0);
+      yield* sql`CREATE TEMP TABLE copies AS
+        WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 504)
+        SELECT w.* FROM kin_watches w JOIN n WHERE w.org_id = ${orgId}
+          AND w.watch_id = (SELECT MIN(watch_id) FROM kin_watches WHERE org_id = ${orgId})`;
+      yield* sql`UPDATE copies SET watch_id = watch_id || '-' || rowid,
+        source_key = source_key || '-' || rowid`;
+      const [{ n } = { n: 0 }] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_watches`;
+      assert.strictEqual(n, 1);
+      yield* sql`INSERT INTO kin_watches SELECT * FROM copies`;
+      const first = yield* WatchReads.list(orgId, owner, {});
+      assert.strictEqual(first.watches.length, 500);
+      assert.strictEqual(first.more, 5);
+      const rest = yield* WatchReads.list(orgId, owner, { offset: 500 });
+      assert.strictEqual(rest.watches.length, 5);
+      assert.strictEqual(rest.more, 0);
+      assert.strictEqual(
+        new Set([...first.watches, ...rest.watches].map((one) => one.watchId)).size,
+        505,
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("a teammate never reaches a money watch, nor anyone another company's", () =>
     Effect.gen(function* () {
       yield* seed;

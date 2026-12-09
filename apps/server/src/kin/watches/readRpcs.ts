@@ -78,7 +78,8 @@ export const withWatch = Effect.fn("KinWatches.withWatch")(function* <
 
 /** Closed and stopped watches stay in the list this long; the log keeps their looks as long. */
 const LIST_CLOSED_MS = 30 * DAY_MS;
-const LIST_CAP = 500;
+/** One page of the watch list; `more` says how many follow, read with `offset`. */
+const LIST_PAGE = 500;
 /** A folded run of nothing-new looks carries at most this many to open. */
 const FOLD_SHOWN = 50;
 /** Its line offers Watch again this long after it closed or stopped. */
@@ -169,21 +170,27 @@ const watchOf = (row: Row, reader: WatchReader): KinWatch => ({
   createdAt: iso(row.createdAt),
 });
 
-/** Every watch this reader may see, or one record's: open first, then the newest. */
+/** Every watch this reader may see, or one record's: open first, then the newest, a page at a time. */
 export const list = Effect.fn("KinWatches.list")(function* (
   orgId: KinOrgId,
   reader: WatchReader,
-  input: Pick<KinWatchesListInput, "recordKey">,
+  input: Pick<KinWatchesListInput, "recordKey" | "offset">,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const at = yield* Clock.currentTimeMillis;
-  const rows = yield* sql<Row>`SELECT ${columns(sql)} FROM ${joins(sql)}
-    WHERE w.org_id = ${orgId} AND ${watchSeen(sql, reader)}
+  const offset = input.offset ?? 0;
+  const where = sql`w.org_id = ${orgId} AND ${watchSeen(sql, reader)}
       AND (w.state = 'open' OR w.closed_at >= ${at - LIST_CLOSED_MS})
-      ${input.recordKey === undefined ? sql`` : sql`AND rec.key = ${input.recordKey}`}
+      ${input.recordKey === undefined ? sql`` : sql`AND rec.key = ${input.recordKey}`}`;
+  const rows = yield* sql<Row>`SELECT ${columns(sql)} FROM ${joins(sql)} WHERE ${where}
     ORDER BY w.state = 'open' DESC, COALESCE(w.closed_at, w.created_at) DESC, w.watch_id
-    LIMIT ${LIST_CAP}`;
-  return { watches: rows.map((row) => watchOf(row, reader)) };
+    LIMIT ${LIST_PAGE} OFFSET ${offset}`;
+  const [{ total } = { total: 0 }] = yield* sql<{ total: number }>`SELECT COUNT(*) AS total
+    FROM ${joins(sql)} WHERE ${where}`;
+  return {
+    watches: rows.map((row) => watchOf(row, reader)),
+    more: Math.max(0, total - offset - rows.length),
+  };
 });
 
 /** A record's line: its open watch, else one closed or stopped in the last 3 days. */

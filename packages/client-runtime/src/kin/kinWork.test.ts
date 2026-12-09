@@ -1442,15 +1442,11 @@ describe("kinWorkDraftCheck", () => {
     expect(
       kinWorkDraftCheck({ ...KIN_WORK_NO_DRAFT, title: "Plan", party, from: "Ignored" }),
     ).toEqual({ ok: true, input: { title: "Plan", party: "C-1" } });
+    // Where it was promised goes as said, past the 280 characters once refused.
+    const said = "At the invented site visit, by the loading dock. ".repeat(8).trim();
     expect(
-      kinWorkDraftCheck({
-        ...KIN_WORK_NO_DRAFT,
-        title: "Plan",
-        party,
-        side: "ours",
-        from: "x".repeat(281),
-      }).ok,
-    ).toBe(false);
+      kinWorkDraftCheck({ ...KIN_WORK_NO_DRAFT, title: "Plan", party, side: "ours", from: said }),
+    ).toMatchObject({ ok: true, input: { from: said } });
   });
 });
 

@@ -130,7 +130,7 @@ type Open = {
        * endings wake carries it, so its continuation runs as confined as that turn was.
        */
       readonly outside?: string;
-      /** When it stops taking answers, if not due + 7 days: at most `HOST_LIFE_MAX_MS` from now. */
+      /** When it stops taking answers, if not due + 7 days. */
       readonly expiresAt?: number;
       /**
        * On a card Kin asks for itself: the one agent told when a person answers it, in the card's
@@ -325,9 +325,6 @@ const plainOutcomeWord = (button: string) => {
   return undefined;
 };
 
-const CLOSE_TEXT_MAX = 200;
-/** The longest a host-made ask may state it lives, from when it is asked. */
-const HOST_LIFE_MAX_MS = 30 * DAY_MS;
 /** The action catalogue imports much of Kin, so it is read at the call: at load it is a cycle. */
 const catalogue = Effect.promise(() => import("../widgets/actionCatalogue.ts"));
 type EntryFor = Effect.Success<typeof catalogue>["entryFor"];
@@ -1149,12 +1146,9 @@ const make = Effect.gen(function* () {
     const stated = "expiresAt" in input ? input.expiresAt : undefined;
     if (
       stated !== undefined &&
-      (input.source !== "host" ||
-        !Number.isSafeInteger(stated) ||
-        stated <= now ||
-        stated > now + HOST_LIFE_MAX_MS)
+      (input.source !== "host" || !Number.isSafeInteger(stated) || stated <= now)
     )
-      return yield* invalid("The ask needs an end in the next 30 days.");
+      return yield* invalid("The ask needs an end in the future.");
     const expiresAt = stated ?? dueAt + 7 * DAY_MS;
     const [next] = yield* sql<{ serial: number }>`SELECT COALESCE(MAX(serial), 0) + 1 AS serial
       FROM kin_asks WHERE org_id = ${orgId}`;
@@ -1353,8 +1347,7 @@ const make = Effect.gen(function* () {
     readonly text: string;
   }) {
     const text = input.text.trim();
-    if (text === "" || text.length > CLOSE_TEXT_MAX)
-      return yield* invalid(`Say why in one line of up to ${CLOSE_TEXT_MAX} characters.`);
+    if (text === "") return yield* invalid("Say why it is closed.");
     const [row] = yield* byId(input.orgId, input.askId);
     if (row === undefined) return yield* notFound;
     if (row.source !== "kin" && row.source !== "kin-told") return yield* notAllowed;
