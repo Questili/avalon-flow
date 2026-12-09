@@ -78,8 +78,6 @@ function useActiveDevices(target: KinDevicesTarget) {
   const held = Option.getOrNull(AsyncResult.value(result));
   return {
     devices: held === null ? null : kinActiveDevices(held.devices, nowMs),
-    all: held?.devices ?? [],
-    nowMs,
     failure:
       held === null && AsyncResult.isFailure(result)
         ? kinFailure(squashAtomCommandFailure(result), `${KIN_DEVICES_COPY.loadFailed}.`)
@@ -197,6 +195,7 @@ function KinDeviceRows(
   },
 ) {
   const gt = useGT();
+  const m = useMessages();
   const { removal } = props;
   if (removal.shown === null)
     return removal.failure === null ? (
@@ -217,8 +216,8 @@ function KinDeviceRows(
       title={kinDeviceLabel(device)}
       detail={
         device.current === true
-          ? `${gt`This browser`} · ${kinDeviceLine(device, removal.now)}`
-          : kinDeviceLine(device, removal.now)
+          ? `${gt`This browser`} · ${kinDeviceLine(device, removal.now, m)}`
+          : kinDeviceLine(device, removal.now, m)
       }
       control={
         !props.readOnly && device.current !== true && kinDeviceRemovable(device) ? (
@@ -240,12 +239,12 @@ function KinDeviceRows(
 function useDeviceRemoval(target: KinDevicesTarget, mine: boolean, owner: boolean) {
   const gt = useGT();
   const { environmentId, orgId, personId } = target;
-  const { devices, all, nowMs, failure, now } = useActiveDevices(target);
+  const { devices, failure, now } = useActiveDevices(target);
   const remove = useAtomCommand(kinClient.deviceRemove, { reportFailure: false });
   const [asked, setAsked] = useState<KinPersonDevice | null>(null);
   const [removing, setRemoving] = useState<ReadonlySet<string>>(new Set());
   const [problem, setProblem] = useState<string | null>(null);
-  const copy = asked === null ? null : kinRemoveDeviceCopy(asked, mine, all, nowMs);
+  const copy = asked === null ? null : kinRemoveDeviceCopy(asked, mine);
 
   const removeDevice = async (device: KinPersonDevice) => {
     setProblem(null);

@@ -17,7 +17,7 @@ import { allowsGeneralSession, allowsSessionToken } from "../tasksKey/audience.t
 
 export const KIN_MEMBER_SUBJECT = "kin-member";
 export const KIN_MEMBER_SESSION_TTL = Duration.days(30);
-const KIN_MEMBER_RENEWAL_STEP = Duration.days(1);
+export const KIN_MEMBER_RENEWAL_STEP = Duration.days(1);
 
 export const isKinMemberSession = (session: {
   readonly subject: string;

@@ -6,6 +6,7 @@ import {
   type KinPersonDevice,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
+import { mFallback, msg, type M } from "gt-i18n";
 
 import { kinFailureText } from "./kinAnswers.ts";
 import { formatKinTime } from "./kinScreenState.ts";
@@ -62,8 +63,8 @@ export function kinDeviceLabel(device: KinPersonDevice): string {
 }
 
 // @effect-diagnostics globalDate:off - the shared clock-and-day labels take a Date.
-/** "Linked 3 Nov · Last connected 9:41": when it last opened a connection, not its last use. */
-export function kinDeviceLine(device: KinPersonDevice, now: Date): string {
+/** "Linked 3 Nov · Last connected 9:41 · Signs out 1 Dec if unused" */
+export function kinDeviceLine(device: KinPersonDevice, now: Date, resolve: M = mFallback): string {
   const linked = new Date(device.boundAt);
   const day =
     linked.toDateString() === now.toDateString() ? "today" : formatKinWhen(linked, "date");
@@ -71,7 +72,18 @@ export function kinDeviceLine(device: KinPersonDevice, now: Date): string {
     device.lastConnectedAt === null || device.lastConnectedAt === undefined
       ? ""
       : ` · Last connected ${formatKinTime(new Date(device.lastConnectedAt), now)}`;
-  return `Linked ${day}${used}`;
+  const signsOut =
+    device.expiresAt === null
+      ? ""
+      : (() => {
+          const expires = new Date(device.expiresAt);
+          const date = formatKinWhen(
+            expires,
+            expires.getFullYear() === now.getFullYear() ? "date" : "dateYear",
+          );
+          return ` · ${resolve(msg`Signs out ${{ date }} if unused`)}`;
+        })();
+  return `Linked ${day}${used}${signsOut}`;
 }
 
 /** Whether the asking device may remove this one. Older hosts don't say, and allowed it. */
@@ -94,8 +106,6 @@ export function kinDeviceJustLinked(
 export function kinRemoveDeviceCopy(
   device: KinPersonDevice,
   mine: boolean,
-  _devices: ReadonlyArray<KinPersonDevice> = [],
-  _nowMs?: number,
 ): { readonly title: string; readonly detail: string } {
   const keys = device.keysMade ?? 0;
   const ends =

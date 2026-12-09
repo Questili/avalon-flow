@@ -176,73 +176,183 @@ it.effect("guards cookie invites and identifies the device that redeems a bearer
 
 class AuthTestApi extends HttpApi.make("environment").add(EnvironmentHttpApi.groups.auth) {}
 
-it.live("refreshes a teammate browser cookie's Expires header when the session slides", () =>
-  Effect.gen(function* () {
-    const people = yield* People.KinPeople;
-    const identity = yield* KinIdentity;
-    const auth = yield* EnvironmentAuth;
-    const sessions = yield* SessionStore;
-    const random = yield* SecureRandom.SecureRandom;
-    const sql = yield* SqlClient.SqlClient;
-    const unusedSecretStore = ServerSecretStore.of({
-      get: () => Effect.succeedNone,
-      set: () => Effect.void,
-      create: () => Effect.void,
-      getOrCreateRandom: () => Effect.die("Not used by these routes."),
-      remove: () => Effect.void,
-    });
-    const requestContext = Context.make(SecureRandom.SecureRandom, random).pipe(
-      Context.add(ServerSecretStore, unusedSecretStore),
-    );
-    yield* pairSession(ownerSession.sessionId);
-    const invite = yield* people.createInvite(ownerSession, {
-      orgId: identity.owner.orgId,
-      displayName: "Cookie Teammate",
-    });
-    const accepted = yield* people.accept({ secret: invite.secret, label: "Browser" });
-    // Simulate a device 20 days into its 30-day window (10 days remaining, past the 1-day step).
-    const earlierExpiry = DateTime.add(yield* DateTime.now, { days: 10 });
-    yield* sql`UPDATE auth_sessions SET expires_at = ${DateTime.formatIso(earlierExpiry)}
-      WHERE session_id = ${accepted.sessionId}`;
-    const authRoutes = HttpApiBuilder.layer(AuthTestApi).pipe(
-      Layer.provide(AuthHttp.layer),
-      Layer.provide(AuthHttp.layerAuthenticatedAuth),
-      Layer.provide(Layer.succeed(EnvironmentAuth, auth)),
-      Layer.provide(Layer.succeed(SessionStore, sessions)),
-      Layer.provideMerge(
-        HttpPlatform.layer.pipe(
-          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-          Layer.provideMerge(Etag.layerWeak),
-        ),
-      ),
-      Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-    );
-    const { handler, dispose } = HttpRouter.toWebHandler(authRoutes, { disableLogger: true });
-    yield* Effect.addFinalizer(() => Effect.promise(dispose));
+it.live(
+  "refreshes a teammate browser cookie on any authenticated HTTP slide, never on non-cookie or dropped-cookie requests",
+  () =>
+    Effect.gen(function* () {
+      const people = yield* People.KinPeople;
+      const identity = yield* KinIdentity;
+      const auth = yield* EnvironmentAuth;
+      const sessions = yield* SessionStore;
+      const random = yield* SecureRandom.SecureRandom;
+      const sql = yield* SqlClient.SqlClient;
+      const unusedSecretStore = ServerSecretStore.of({
+        get: () => Effect.succeedNone,
+        set: () => Effect.void,
+        create: () => Effect.void,
+        getOrCreateRandom: () => Effect.die("Not used by these routes."),
+        remove: () => Effect.void,
+      });
+      const requestContext = Context.make(SecureRandom.SecureRandom, random).pipe(
+        Context.add(ServerSecretStore, unusedSecretStore),
+      );
+      yield* pairSession(ownerSession.sessionId);
+      const joinTeammate = Effect.fn("test.joinTeammate")(function* (name: string, label: string) {
+        const invite = yield* people.createInvite(ownerSession, {
+          orgId: identity.owner.orgId,
+          displayName: name,
+        });
+        return yield* people.accept({ secret: invite.secret, label });
+      });
+      const backdate = (sessionId: AuthSessionId) =>
+        Effect.gen(function* () {
+          const earlierExpiry = DateTime.add(yield* DateTime.now, { days: 10 });
+          yield* sql`UPDATE auth_sessions SET expires_at = ${DateTime.formatIso(earlierExpiry)}
+            WHERE session_id = ${sessionId}`;
+          return earlierExpiry;
+        });
 
-    const response = yield* Effect.promise(() =>
-      handler(
-        new Request("http://kin.example/api/auth/session", {
-          headers: {
-            host: "kin.example",
-            origin: "http://kin.example",
-            cookie: `${sessions.cookieName}=${accepted.accessToken}`,
-          },
-        }),
-        requestContext,
-      ),
-    );
-    assert.equal(response.status, 200);
-    const body = (yield* Effect.promise(() => response.json())) as {
-      authenticated: boolean;
-      expiresAt?: string;
-    };
-    assert.isTrue(body.authenticated);
-    assert.isAbove(Date.parse(body.expiresAt ?? ""), earlierExpiry.epochMilliseconds);
-    const setCookie = response.headers.get("set-cookie") ?? "";
-    assert.include(setCookie, `${sessions.cookieName}=${accepted.accessToken}`);
-    const expiresMatch = /Expires=([^;]+)/i.exec(setCookie);
-    assert.isNotNull(expiresMatch);
-    assert.isAbove(Date.parse(expiresMatch![1]!), earlierExpiry.epochMilliseconds);
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layer, NodeCrypto.layer))),
+      const cookieMember = yield* joinTeammate("Cookie Teammate", "Browser");
+      const bearerMember = yield* joinTeammate("Bearer Teammate", "Phone");
+
+      const authRoutes = HttpApiBuilder.layer(AuthTestApi).pipe(
+        Layer.provide(AuthHttp.layer),
+        Layer.provide(AuthHttp.layerAuthenticatedAuth),
+        Layer.provide(Layer.succeed(EnvironmentAuth, auth)),
+        Layer.provide(Layer.succeed(SessionStore, sessions)),
+        Layer.provideMerge(
+          HttpPlatform.layer.pipe(
+            Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+            Layer.provideMerge(Etag.layerWeak),
+          ),
+        ),
+        Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      );
+      const { handler, dispose } = HttpRouter.toWebHandler(authRoutes, { disableLogger: true });
+      yield* Effect.addFinalizer(() => Effect.promise(dispose));
+
+      // 1. Authenticated non-session HTTP route (POST /api/auth/websocket-ticket) over HTTPS refreshes the cookie on slide.
+      const firstEarlier = yield* backdate(cookieMember.sessionId);
+      const wsTicketRes = yield* Effect.promise(() =>
+        handler(
+          new Request("https://kin.example/api/auth/websocket-ticket", {
+            method: "POST",
+            headers: {
+              host: "kin.example",
+              origin: "https://kin.example",
+              "x-forwarded-proto": "https",
+              cookie: `${sessions.cookieName}=${cookieMember.accessToken}`,
+            },
+          }),
+          requestContext,
+        ),
+      );
+      assert.equal(wsTicketRes.status, 200);
+      const wsSetCookie = wsTicketRes.headers.get("set-cookie") ?? "";
+      assert.include(wsSetCookie, `${sessions.cookieName}=${cookieMember.accessToken}`);
+      assert.match(wsSetCookie, /HttpOnly/i);
+      assert.match(wsSetCookie, /Path=\//i);
+      assert.match(wsSetCookie, /SameSite=Lax/i);
+      assert.match(wsSetCookie, /Secure/i);
+      assert.notMatch(wsSetCookie, /Domain=/i);
+      const wsExpires = /Expires=([^;]+)/i.exec(wsSetCookie);
+      assert.isNotNull(wsExpires);
+      assert.isAbove(Date.parse(wsExpires![1]!), firstEarlier.epochMilliseconds);
+      assert.equal(wsTicketRes.headers.get("cache-control"), "no-store");
+
+      // 2. Immediate follow-up within the same day does not slide and emits no Set-Cookie.
+      const wsTicketAgain = yield* Effect.promise(() =>
+        handler(
+          new Request("https://kin.example/api/auth/websocket-ticket", {
+            method: "POST",
+            headers: {
+              host: "kin.example",
+              origin: "https://kin.example",
+              "x-forwarded-proto": "https",
+              cookie: `${sessions.cookieName}=${cookieMember.accessToken}`,
+            },
+          }),
+          requestContext,
+        ),
+      );
+      assert.equal(wsTicketAgain.status, 200);
+      assert.isNull(wsTicketAgain.headers.get("set-cookie"));
+
+      // 3. Plain HTTP GET /api/auth/session refreshes on slide without Secure or Domain flags.
+      const secondEarlier = yield* backdate(cookieMember.sessionId);
+      const plainSession = yield* Effect.promise(() =>
+        handler(
+          new Request("http://kin.example/api/auth/session", {
+            headers: {
+              host: "kin.example",
+              origin: "http://kin.example",
+              cookie: `${sessions.cookieName}=${cookieMember.accessToken}`,
+            },
+          }),
+          requestContext,
+        ),
+      );
+      assert.equal(plainSession.status, 200);
+      const plainBody = (yield* Effect.promise(() => plainSession.json())) as {
+        authenticated: boolean;
+        expiresAt?: string;
+      };
+      assert.isTrue(plainBody.authenticated);
+      assert.isAbove(Date.parse(plainBody.expiresAt ?? ""), secondEarlier.epochMilliseconds);
+      const plainSetCookie = plainSession.headers.get("set-cookie") ?? "";
+      assert.include(plainSetCookie, `${sessions.cookieName}=${cookieMember.accessToken}`);
+      assert.match(plainSetCookie, /HttpOnly/i);
+      assert.match(plainSetCookie, /SameSite=Lax/i);
+      assert.notMatch(plainSetCookie, /Secure/i);
+      assert.notMatch(plainSetCookie, /Domain=/i);
+
+      // 4. Bearer-only caller slides its session but never receives Set-Cookie.
+      yield* backdate(bearerMember.sessionId);
+      const bearerRes = yield* Effect.promise(() =>
+        handler(
+          new Request("https://kin.example/api/auth/websocket-ticket", {
+            method: "POST",
+            headers: {
+              host: "kin.example",
+              authorization: `Bearer ${bearerMember.accessToken}`,
+            },
+          }),
+          requestContext,
+        ),
+      );
+      assert.equal(bearerRes.status, 200);
+      assert.isNull(bearerRes.headers.get("set-cookie"));
+
+      // 5. Cross-site sandboxed request carrying a dropped cookie X + valid bearer Y never refreshes X.
+      const xEarlier = yield* backdate(cookieMember.sessionId);
+      yield* backdate(bearerMember.sessionId);
+      const crossSiteRes = yield* Effect.promise(() =>
+        handler(
+          new Request("https://kin.example/api/auth/session", {
+            headers: {
+              host: "kin.example",
+              origin: "https://sandbox.example",
+              "sec-fetch-site": "cross-site",
+              "sec-fetch-mode": "cors",
+              "sec-fetch-dest": "empty",
+              cookie: `${sessions.cookieName}=${cookieMember.accessToken}`,
+              authorization: `Bearer ${bearerMember.accessToken}`,
+            },
+          }),
+          requestContext,
+        ),
+      );
+      assert.equal(crossSiteRes.status, 200);
+      const crossBody = (yield* Effect.promise(() => crossSiteRes.json())) as {
+        authenticated: boolean;
+        sessionId?: string;
+      };
+      assert.isTrue(crossBody.authenticated);
+      assert.equal(crossBody.sessionId, bearerMember.sessionId);
+      assert.isNull(crossSiteRes.headers.get("set-cookie"));
+      // Dropped cookie X's DB expiry was untouched.
+      const xRows = yield* sql<{ expires_at: string }>`SELECT expires_at FROM auth_sessions
+        WHERE session_id = ${cookieMember.sessionId}`;
+      assert.equal(xRows[0]?.expires_at, DateTime.formatIso(xEarlier));
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layer, NodeCrypto.layer))),
 );

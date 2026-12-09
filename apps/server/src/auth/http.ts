@@ -41,7 +41,7 @@ import { traceAuthenticatedRelayRequest, traceRelayRequest } from "../cloud/trac
 import { deriveAuthClientMetadata } from "./utils.ts";
 import { checkRequestDpopProof } from "./dpop.ts";
 import { requestUrl } from "../requestUrl.ts";
-import { makeSignOut, shouldRefreshBrowserCookie } from "../kin/auth/signOut.ts";
+import { makeSignOut } from "../kin/auth/signOut.ts";
 
 const CREDENTIAL_RESPONSE_HEADERS = {
   "cache-control": "no-store",
@@ -305,8 +305,9 @@ export const layer = HttpApiBuilder.group(
               sessions.legacyCookieName,
             );
             if (
-              credential &&
-              shouldRefreshBrowserCookie(credential.source, result) &&
+              credential?.source === "legacy-cookie" &&
+              result.authenticated &&
+              result.sessionMethod === "browser-session-cookie" &&
               result.expiresAt
             ) {
               yield* appendSessionCookie(

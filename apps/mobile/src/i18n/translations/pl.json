@@ -1,5 +1,4 @@
 {
-  "414e3f6e0e5b0df9": "Puste",
   "1cddd78588e82fc5": "Czaty",
   "b6bcd5a674924f68": "Pull requesty",
   "fa6d4078ba835d1f": "Zgłoszenia",
@@ -8460,6 +8459,7 @@
   "843b64bbd73c0b0d": "Zmienione, odkąd na to zezwoliłeś.",
   "677be0e3ca6860e2": "Zmienione, odkąd na to zezwoliłeś, i wysyła pieniądze. Po wybraniu „Allowed” działa bez twojego stuknięcia.",
   "e8fe244ac0b83be1": "Zmienione, odkąd na to zezwoliłeś, i wysyła pocztę. Po wybraniu „Allowed” działa bez twojego stuknięcia.",
+  "a4518f47f78ddd8f": ["Wylogowanie ", ["date"], ", jeśli nieużywane"],
   "4fb7ff89f6c5f46c": "Trash",
   "31528bb428d7dbe9": "Search files by name",
   "c18b042e98f914ee": "No files match that name.",
@@ -8831,6 +8831,7 @@
   "956adcc722552806": "Usunięto",
   "9ce2ee375ccbe40c": "Przywrócono",
   "ba30007427030d21": "Brak",
+  "414e3f6e0e5b0df9": "Puste",
   "4e4e43e162b49612": "Nic tu nie ma",
   "d51ed9d6d48600ea": "Pokaż jako",
   "8542eed2eb4b7c54": "Lista",
@@ -15537,8 +15538,8 @@
   "6af877e8802bedbb": ["(shown as “", ["unicode"], "”)"],
   "9733eb832d61bbbe": "Allow this host for every visual?",
   "636ac6481143620a": "The visual asked for this itself; nobody checked the host. Once allowed, every visual in this workspace can load from it and send it anything a visual shows. Allow only a host you trust. You can remove it later under Team.",
-  "ec137a7ff4ad9eff": "Allow for every visual",
   "97d2cd12765ccb15": "Allowing…",
+  "ec137a7ff4ad9eff": "Allow for every visual",
   "c4ea177c81a5cbb1": [
     "This visual asks to load from",
     " ",

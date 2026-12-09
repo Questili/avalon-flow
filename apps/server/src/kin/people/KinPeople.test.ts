@@ -9,6 +9,7 @@ import {
   AuthStandardClientScopes,
   AuthSessionId,
   KIN_DEVICE_LINKED_NOTICE,
+  kinDeviceRemovedNotice,
   KIN_INVITE_DEFAULT_TTL_HOURS,
   KinRpcs,
   kinRpcAccess,
@@ -1107,10 +1108,15 @@ it.effect(
       const expiryOf = (sessionId: AuthSessionId) =>
         sql<{ expires_at: string }>`SELECT expires_at FROM auth_sessions
           WHERE session_id = ${sessionId}`.pipe(Effect.map(([row]) => row?.expires_at ?? null));
+      const lastConnectedOf = (sessionId: AuthSessionId) =>
+        sql<{ last_connected_at: string | null }>`SELECT last_connected_at FROM auth_sessions
+          WHERE session_id = ${sessionId}`.pipe(
+          Effect.map(([row]) => row?.last_connected_at ?? null),
+        );
 
-      // Count every DB update to auth_sessions.expires_at so we prove writes are bounded.
+      // Count every DB update to auth_sessions so we prove writes stay bounded (no extra write for last_connected_at).
       yield* sql`CREATE TABLE test_expiry_writes (session_id TEXT NOT NULL)`;
-      yield* sql`CREATE TRIGGER test_count_expiry_writes AFTER UPDATE OF expires_at ON auth_sessions
+      yield* sql`CREATE TRIGGER test_count_expiry_writes AFTER UPDATE ON auth_sessions
         BEGIN INSERT INTO test_expiry_writes VALUES (NEW.session_id); END`;
       const writesFor = (sessionId: AuthSessionId) =>
         sql<{ n: number }>`SELECT count(*) AS n FROM test_expiry_writes
@@ -1153,9 +1159,14 @@ it.effect(
       assert.equal(yield* writesFor(asha.sessionId), 0);
       assert.equal(yield* writesFor(kiran.sessionId), 0);
       assert.equal(yield* writesFor(socketDevice.sessionId), 0);
+      assert.isNull(yield* lastConnectedOf(asha.sessionId));
+      assert.isNull(yield* lastConnectedOf(kiran.sessionId));
+      assert.isNull(yield* lastConnectedOf(socketDevice.sessionId));
 
-      // Day 20: first active use writes once; repeated calls the same day write zero more times.
+      // Day 20: first active use writes once (updating both expires_at and last_connected_at);
+      // repeated calls the same day write zero more times.
       yield* TestClock.adjust("20 days");
+      const day20Iso = DateTime.formatIso(yield* DateTime.now);
       const ashaDay20 = yield* auth.authenticateHttpRequest(bearerRequest(asha.accessToken));
       const kiranDay20 = yield* auth.authenticateHttpRequest(cookieRequest(kiran.accessToken));
       yield* touchSocket;
@@ -1167,6 +1178,22 @@ it.effect(
       assert.equal(yield* writesFor(asha.sessionId), 1);
       assert.equal(yield* writesFor(kiran.sessionId), 1);
       assert.equal(yield* writesFor(socketDevice.sessionId), 1);
+      assert.equal(yield* lastConnectedOf(asha.sessionId), day20Iso);
+      assert.equal(yield* lastConnectedOf(kiran.sessionId), day20Iso);
+      assert.equal(yield* lastConnectedOf(socketDevice.sessionId), day20Iso);
+      const ashaListed = (yield* service.listDevices(ashaDay20, {
+        orgId,
+        personId: asha.person.personId,
+      })).devices;
+      assert.equal(
+        ashaListed.find((d) => d.sessionId === asha.sessionId)?.lastConnectedAt,
+        day20Iso,
+      );
+      assert.equal(
+        ashaListed.find((d) => d.sessionId === socketDevice.sessionId)?.lastConnectedAt,
+        day20Iso,
+      );
+      assert.isNull(ashaListed.find((d) => d.sessionId === idleDevice.sessionId)?.lastConnectedAt);
       assert.isTrue(
         DateTime.isGreaterThan(ashaDay20.expiresAt!, DateTime.makeUnsafe(asha.expiresAt)),
       );
@@ -2181,6 +2208,140 @@ it.effect("linked devices notify the owner only in Team and preserve the teammat
     );
     assert.deepStrictEqual(yield* ownerNotices, expectedOwnerNotices);
   }).pipe(Effect.provide(teamLayer)),
+);
+
+it.effect(
+  "posts one system line to a person's own chat when one of their devices signs out another, and tells nobody else",
+  () =>
+    Effect.gen(function* () {
+      const service = yield* People.KinPeople;
+      const identity = yield* KinIdentity;
+      const sessions = yield* SessionStore;
+      const sql = yield* SqlClient.SqlClient;
+      const repo = yield* Repository.KinChatRepository;
+      const chats = yield* Service.KinChatService;
+      const { owner } = identity;
+      const { orgId } = owner;
+      yield* pairSession(ownerSession.sessionId);
+
+      const team = KinAgentId.make("team");
+      yield* repo.insertAgent({
+        orgId,
+        agentId: team,
+        ownerPersonId: owner.personId,
+        displayName: "Team",
+        role: "lead",
+        createdAt: at,
+      });
+      const ownerChat = yield* chats.createDirect(owner, { orgId, agentId: team });
+      yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+        VALUES (${team}, ${orgId}, 'Team', 0, '{}', '[]', ${ownerChat.chatId})`;
+      yield* sql`INSERT INTO kin_team_agents (org_id, agent_id, set_by, set_at)
+        VALUES (${orgId}, ${team}, ${owner.personId}, 0)`;
+
+      const other = yield* service.accept({
+        secret: (yield* service.createInvite(ownerSession, { orgId, displayName: "Other Person" }))
+          .secret,
+        label: "Other Browser",
+      });
+      const phone = yield* service.accept({
+        secret: (yield* service.createInvite(ownerSession, { orgId, displayName: "Asha" })).secret,
+        label: "Asha Phone",
+      });
+      const ashaPerson = { _tag: "person" as const, orgId, personId: phone.person.personId };
+      const ashaTeamChat = yield* chats.createDirect(ashaPerson, { orgId, agentId: team });
+      const otherTeamChat = yield* chats.createDirect(
+        { _tag: "person" as const, orgId, personId: other.person.personId },
+        { orgId, agentId: team },
+      );
+
+      const link1 = yield* service.linkDevice(yield* sessions.verify(phone.accessToken), { orgId });
+      const laptop = yield* service.accept({ secret: link1.secret, label: "Asha Laptop" });
+      const link2 = yield* service.linkDevice(yield* sessions.verify(phone.accessToken), { orgId });
+      const tablet = yield* service.accept({ secret: link2.secret, label: "Asha Tablet" });
+      const link3 = yield* service.linkDevice(yield* sessions.verify(phone.accessToken), { orgId });
+      const desktop = yield* service.accept({ secret: link3.secret, label: "Asha Desktop" });
+
+      const removedNotices = sql<{ chat_id: string; message_id: string; body: string }>`
+        SELECT chat_id, message_id, body FROM kin_messages
+        WHERE author_kind = 'system' AND message_id LIKE 'device-removed:%'
+        ORDER BY rowid`;
+
+      // Teammate signs out Laptop from Phone -> one system line in Asha's Team chat; nothing to owner or Other.
+      yield* service.revokeDevice(yield* sessions.verify(phone.accessToken), {
+        orgId,
+        personId: phone.person.personId,
+        sessionId: laptop.sessionId,
+      });
+      assert.deepStrictEqual(yield* removedNotices, [
+        {
+          chat_id: ashaTeamChat.chatId,
+          message_id: `device-removed:${laptop.sessionId}:${ashaTeamChat.chatId}`,
+          body: kinDeviceRemovedNotice("Asha Laptop", "Asha Phone"),
+        },
+      ]);
+      assert.strictEqual(
+        (yield* removedNotices).filter(
+          (row) => row.chat_id === ownerChat.chatId || row.chat_id === otherTeamChat.chatId,
+        ).length,
+        0,
+      );
+
+      // Owner removing Asha's Tablet -> NOT self-removal, so no self-removal line is posted.
+      yield* service.revokeDevice(ownerSession, {
+        orgId,
+        personId: phone.person.personId,
+        sessionId: tablet.sessionId,
+      });
+      assert.strictEqual((yield* removedNotices).length, 1);
+
+      // Device signing itself out -> no self-removal line is posted.
+      yield* service.revokeDevice(yield* sessions.verify(desktop.accessToken), {
+        orgId,
+        personId: phone.person.personId,
+        sessionId: desktop.sessionId,
+      });
+      assert.strictEqual((yield* removedNotices).length, 1);
+
+      // Restricted from Team -> falls back to Asha's own open direct chat.
+      const helper = KinAgentId.make("helper");
+      yield* repo.insertAgent({
+        orgId,
+        agentId: helper,
+        ownerPersonId: owner.personId,
+        displayName: "Helper",
+        role: "lead",
+        createdAt: at,
+      });
+      const fallbackChat = yield* chats.createDirect(ashaPerson, { orgId, agentId: helper });
+      yield* Reach.setLimit({
+        orgId,
+        by: owner.personId,
+        a: Reach.person(phone.person.personId),
+        b: Reach.agent(team),
+        restricted: true,
+      });
+      const link4 = yield* service.linkDevice(yield* sessions.verify(phone.accessToken), { orgId });
+      const spare = yield* service.accept({ secret: link4.secret, label: "Spare Browser" });
+      yield* service.revokeDevice(yield* sessions.verify(phone.accessToken), {
+        orgId,
+        personId: phone.person.personId,
+        sessionId: spare.sessionId,
+      });
+      assert.isTrue(
+        (yield* removedNotices).some(
+          (row) =>
+            row.chat_id === fallbackChat.chatId &&
+            row.body === kinDeviceRemovedNotice("Spare Browser", "Asha Phone"),
+        ),
+      );
+      assert.strictEqual(
+        (yield* removedNotices).filter(
+          (row) => row.chat_id === ownerChat.chatId || row.chat_id === otherTeamChat.chatId,
+        ).length,
+        0,
+      );
+    }).pipe(Effect.provide(teamLayer)),
 );
 
 // Review 14: removing someone left their turns running and their events queued.

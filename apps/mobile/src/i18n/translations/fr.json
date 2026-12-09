@@ -1,5 +1,4 @@
 {
-  "414e3f6e0e5b0df9": "Vide",
   "1cddd78588e82fc5": "Messages",
   "b6bcd5a674924f68": "Pull requests",
   "fa6d4078ba835d1f": "Tickets",
@@ -7739,6 +7738,7 @@
   "843b64bbd73c0b0d": "Modifié depuis que vous l’avez autorisé.",
   "677be0e3ca6860e2": "Modifié depuis que vous l’avez autorisé, et envoie de l’argent. Avec « Allowed », il s’exécute sans votre validation.",
   "e8fe244ac0b83be1": "Modifié depuis que vous l’avez autorisé, et envoie des e-mails. Avec « Allowed », il s’exécute sans votre validation.",
+  "a4518f47f78ddd8f": ["Déconnexion le ", ["date"], " en cas d’inactivité"],
   "4fb7ff89f6c5f46c": "Trash",
   "31528bb428d7dbe9": "Search files by name",
   "c18b042e98f914ee": "No files match that name.",
@@ -8108,6 +8108,7 @@
   "956adcc722552806": "Retiré",
   "9ce2ee375ccbe40c": "Rétabli",
   "ba30007427030d21": "Aucun",
+  "414e3f6e0e5b0df9": "Vide",
   "4e4e43e162b49612": "Rien ici",
   "d51ed9d6d48600ea": "Afficher comme",
   "8542eed2eb4b7c54": "Liste",
@@ -14481,8 +14482,8 @@
   "6af877e8802bedbb": ["(shown as “", ["unicode"], "”)"],
   "9733eb832d61bbbe": "Allow this host for every visual?",
   "636ac6481143620a": "The visual asked for this itself; nobody checked the host. Once allowed, every visual in this workspace can load from it and send it anything a visual shows. Allow only a host you trust. You can remove it later under Team.",
-  "ec137a7ff4ad9eff": "Allow for every visual",
   "97d2cd12765ccb15": "Allowing…",
+  "ec137a7ff4ad9eff": "Allow for every visual",
   "c4ea177c81a5cbb1": [
     "This visual asks to load from",
     " ",

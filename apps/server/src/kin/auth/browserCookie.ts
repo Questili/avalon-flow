@@ -1,6 +1,14 @@
-import type { AuthSessionState } from "@t3tools/contracts";
-import { Headers, type HttpServerRequest } from "effect/http";
-import { isChatOnly } from "../../auth/chatOnlyConfig.ts";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import {
+  Cookies,
+  Headers,
+  HttpEffect,
+  HttpServerResponse,
+  type HttpServerRequest,
+} from "effect/http";
+import { requestUrl } from "../../requestUrl.ts";
 
 /** WebKit can send a SameSite=Lax cookie on a cross-site sandboxed frame's requests. */
 export const ignoresBrowserCookie = (
@@ -19,10 +27,36 @@ export const filterBrowserCookies = (
     ? request.modify({ headers: Headers.remove(request.headers, "cookie") })
     : request;
 
-/** Legacy cookies migrate to the new name; teammate cookies refresh to match their sliding expiry. */
-export const shouldRefreshBrowserCookie = (source: string | undefined, result: AuthSessionState) =>
-  result.authenticated &&
-  result.sessionMethod === "browser-session-cookie" &&
-  result.expiresAt !== undefined &&
-  (source === "legacy-cookie" ||
-    (source === "cookie" && isChatOnly(result.permissions ?? result.scopes ?? [])));
+const isHttpsRequest = (request: HttpServerRequest.HttpServerRequest) =>
+  typeof request.modify === "function"
+    ? Option.exists(requestUrl(request), (url) => url.protocol === "https:")
+    : request.headers["x-forwarded-proto"] === "https";
+
+/** Refresh a teammate browser cookie's Expires with the exact flags used when it was issued. */
+export const appendRefreshedBrowserCookie = (
+  request: HttpServerRequest.HttpServerRequest,
+  cookieName: string,
+  token: string,
+  expiresAt: DateTime.DateTime,
+) =>
+  Effect.fromResult(
+    Cookies.set(Cookies.empty, cookieName, token, {
+      httpOnly: true,
+      path: "/",
+      sameSite: "lax",
+      secure: isHttpsRequest(request),
+      expires: DateTime.toDate(expiresAt),
+    }),
+  ).pipe(
+    Effect.flatMap((cookies) =>
+      HttpEffect.appendPreResponseHandler((_request, response) =>
+        Effect.succeed(
+          HttpServerResponse.setHeaders(HttpServerResponse.mergeCookies(response, cookies), {
+            "cache-control": "no-store",
+            pragma: "no-cache",
+          }),
+        ),
+      ),
+    ),
+    Effect.ignore,
+  );

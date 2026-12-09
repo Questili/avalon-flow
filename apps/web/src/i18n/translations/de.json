@@ -3079,6 +3079,7 @@
   "843b64bbd73c0b0d": "Geändert, seit du es erlaubt hast.",
   "677be0e3ca6860e2": "Geändert, seit du es erlaubt hast, und sendet Geld. Mit „Allowed“ läuft es ohne deinen Tipp.",
   "e8fe244ac0b83be1": "Geändert, seit du es erlaubt hast, und sendet E-Mails. Mit „Allowed“ läuft es ohne deinen Tipp.",
+  "a4518f47f78ddd8f": ["Meldet am ", ["date"], " bei Nichtnutzung ab"],
   "e80ac53c256085a3": "Dateien",
   "4fb7ff89f6c5f46c": "Trash",
   "31528bb428d7dbe9": "Search files by name",
@@ -3469,11 +3470,11 @@
   "9db018625ee17aef": "Diesen Bereich gibt es nicht mehr",
   "836000c7f1f89123": "Öffne einen anderen über die Seitenleiste.",
   "10da7d087cc8511f": "Schließen",
-  "795f6b613f378165": "Entfernen",
   "3d7bbc303ccd2dd1": "Weitere Aktionen",
   "956adcc722552806": "Entfernt",
   "9ce2ee375ccbe40c": "Zurückgeholt",
   "ba30007427030d21": "Keine",
+  "414e3f6e0e5b0df9": "Leer",
   "4e4e43e162b49612": "Hier ist nichts",
   "d51ed9d6d48600ea": "Anzeigen als",
   "8542eed2eb4b7c54": "Liste",
@@ -19967,7 +19968,6 @@
       }
     ]
   ],
-  "414e3f6e0e5b0df9": "Leer",
   "d75009ff8e9d41d5": "Benutzerdefiniert",
   "636bd8a40cf879c5": "Übernimmt",
   "3c99f6570374198e": "Standard",

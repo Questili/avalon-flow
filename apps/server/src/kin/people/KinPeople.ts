@@ -16,6 +16,7 @@ import {
   KIN_TEAM_ROOM_TEAM_ID,
   formatKinWhen,
   kinDeviceLinkedOwnerNotice,
+  kinDeviceRemovedNotice,
   KinPerson,
   KinPersonId,
   KinWakeupId,
@@ -767,43 +768,15 @@ export const make = Effect.gen(function* () {
                 )).chatId,
               );
           }
-          if (parent !== null && told.length === 0)
-            for (const joined of yield* repo
-              .listMembersByPerson({ orgId: member.orgId, personId })
-              .pipe(Effect.mapError(toPersistenceSqlError("KinPeople.linkedNoticeChats")))) {
-              if (joined.leftAt !== null) continue;
-              const chat = yield* repo
-                .getChat({ orgId: member.orgId, chatId: joined.chatId })
-                .pipe(Effect.mapError(toPersistenceSqlError("KinPeople.linkedNoticeChat")));
-              if (Option.isSome(chat) && chat.value.kind === "direct") told.push(joined.chatId);
-            }
           if (parent !== null)
-            for (const chatId of new Set(told)) {
-              const notice = yield* repo
-                .insertMessage({
-                  orgId: member.orgId,
-                  chatId,
-                  audience: "chat",
-                  messageId: KinMessageId.make(`device-linked:${issued.sessionId}:${chatId}`),
-                  author: { _tag: "system" },
-                  kind: "text",
-                  body: KIN_DEVICE_LINKED_NOTICE,
-                  intent: null,
-                  mentions: [],
-                  replyTo: null,
-                  widgetId: null,
-                  floorRunId: null,
-                  status: "posted",
-                  sentBy: null,
-                  clientMessageId: null,
-                  createdAt: DateTime.formatIso(DateTime.makeUnsafe(now)),
-                  editedAt: null,
-                })
-                .pipe(Effect.mapError(toPersistenceSqlError("KinPeople.linkedNotice")));
-              yield* sql.afterCommit(
-                hub.publish({ type: "message.posted", orgId: member.orgId, message: notice }),
-              );
-            }
+            yield* postPersonDeviceNotice(
+              member.orgId,
+              personId,
+              `device-linked:${issued.sessionId}`,
+              KIN_DEVICE_LINKED_NOTICE,
+              now,
+              told,
+            );
           if (
             parent !== null &&
             !isOwnerHimself(identity.owner, personId) &&
@@ -1017,6 +990,85 @@ export const make = Effect.gen(function* () {
       Effect.mapError(toPersistenceSqlError("KinPeople.listDevices")),
     );
   });
+  const shownDeviceName = (label: string | null, deviceType: string | null): string => {
+    const clean = label === null ? "" : kinShownClientLabel(label).replace(/\s+/g, " ").trim();
+    if (clean.length > 0) return clean;
+    if (deviceType === "mobile") return "Phone";
+    if (deviceType === "desktop") return "Computer";
+    return "Device";
+  };
+  const personDirectNoticeChats = Effect.fn("KinPeople.personDirectNoticeChats")(function* (
+    orgId: KinOrgId,
+    personId: KinPersonId,
+    initial: ReadonlyArray<KinChatId> = [],
+  ) {
+    const told: Array<KinChatId> = [...initial];
+    if (told.length === 0 && Option.isSome(chats)) {
+      const teamAgent = yield* LeadAccess.teamAgent(orgId).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.mapError(toPersistenceSqlError("KinPeople.teamAgent")),
+      );
+      if (
+        teamAgent !== null &&
+        (yield* Reach.reaches(orgId, Reach.person(personId), Reach.agent(teamAgent)).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.mapError(toPersistenceSqlError("KinPeople.teamAgentReach")),
+        ))
+      ) {
+        told.push(
+          (yield* chats.value.createDirect(
+            { _tag: "person", orgId, personId },
+            { orgId, agentId: teamAgent },
+          )).chatId,
+        );
+      }
+    }
+    if (told.length === 0) {
+      for (const joined of yield* repo
+        .listMembersByPerson({ orgId, personId })
+        .pipe(Effect.mapError(toPersistenceSqlError("KinPeople.linkedNoticeChats")))) {
+        if (joined.leftAt !== null) continue;
+        const chat = yield* repo
+          .getChat({ orgId, chatId: joined.chatId })
+          .pipe(Effect.mapError(toPersistenceSqlError("KinPeople.linkedNoticeChat")));
+        if (Option.isSome(chat) && chat.value.kind === "direct") told.push(joined.chatId);
+      }
+    }
+    return [...new Set(told)];
+  });
+  const postPersonDeviceNotice = Effect.fn("KinPeople.postPersonDeviceNotice")(function* (
+    orgId: KinOrgId,
+    personId: KinPersonId,
+    key: string,
+    body: string,
+    now: number,
+    initial: ReadonlyArray<KinChatId> = [],
+  ) {
+    for (const chatId of yield* personDirectNoticeChats(orgId, personId, initial)) {
+      const notice = yield* repo
+        .insertMessage({
+          orgId,
+          chatId,
+          audience: "chat",
+          messageId: KinMessageId.make(`${key}:${chatId}`),
+          author: { _tag: "system" },
+          kind: "text",
+          body,
+          intent: null,
+          mentions: [],
+          replyTo: null,
+          widgetId: null,
+          floorRunId: null,
+          status: "posted",
+          sentBy: null,
+          clientMessageId: null,
+          createdAt: DateTime.formatIso(DateTime.makeUnsafe(now)),
+          editedAt: null,
+        })
+        .pipe(Effect.mapError(toPersistenceSqlError("KinPeople.linkedNotice")));
+      yield* sql.afterCommit(hub.publish({ type: "message.posted", orgId, message: notice }));
+    }
+  });
   /** Whether the caller reaches this person's devices as the owner level, not as themself. */
   const asOwnerLevel = (caller: { readonly personId: KinPersonId }, personId: KinPersonId) =>
     caller.personId !== personId;
@@ -1108,8 +1160,10 @@ export const make = Effect.gen(function* () {
     if (isOwnerHimself(identity.owner, input.personId)) {
       yield* deviceViewer(session, input.orgId, input.personId);
       const devices = yield* pairedOwnerDevices(session, input.orgId);
-      if (!devices.some((device) => device.sessionId === input.sessionId && device.removable))
-        return yield* missing;
+      const target = devices.find(
+        (device) => device.sessionId === input.sessionId && device.removable,
+      );
+      if (target === undefined) return yield* missing;
       if (Option.isNone(auth))
         return yield* new KinChatError({
           reason: "unavailable",
@@ -1127,7 +1181,25 @@ export const make = Effect.gen(function* () {
               : toPersistenceSqlError("KinPeople.revokeOwnerDevice")(cause),
           ),
         );
-      if (revoked) yield* refresh.touch(input.orgId, "people");
+      if (revoked) {
+        yield* refresh.touch(input.orgId, "people");
+        const from = devices.find((device) => device.current);
+        const now = (yield* DateTime.now).epochMilliseconds;
+        yield* sql
+          .withTransaction(
+            postPersonDeviceNotice(
+              input.orgId,
+              input.personId,
+              `device-removed:${input.sessionId}`,
+              kinDeviceRemovedNotice(
+                shownDeviceName(target.label, target.deviceType),
+                shownDeviceName(from?.label ?? null, from?.deviceType ?? null),
+              ),
+              now,
+            ),
+          )
+          .pipe(Effect.mapError(sqlError("KinPeople.revokeOwnerNotice")));
+      }
       return { revoked };
     }
     const gone = yield* sql
@@ -1156,6 +1228,23 @@ export const make = Effect.gen(function* () {
           yield* sessions
             .revoke(input.sessionId)
             .pipe(Effect.mapError(toPersistenceSqlError("KinPeople.revokeSession")));
+          if (
+            bound.length > 0 &&
+            caller.personId === input.personId &&
+            input.sessionId !== session.sessionId
+          ) {
+            const from = rows.find((r) => r.session_id === session.sessionId);
+            yield* postPersonDeviceNotice(
+              input.orgId,
+              input.personId,
+              `device-removed:${input.sessionId}`,
+              kinDeviceRemovedNotice(
+                shownDeviceName(target.client_label, target.client_device_type),
+                shownDeviceName(from?.client_label ?? null, from?.client_device_type ?? null),
+              ),
+              now,
+            );
+          }
           yield* refresh.touch(input.orgId, "people");
           return bound;
         }),
