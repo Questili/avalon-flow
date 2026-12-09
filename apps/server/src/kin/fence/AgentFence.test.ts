@@ -39,6 +39,7 @@ function makeTempFixture(withRunnerFiles: boolean) {
   if (withRunnerFiles) {
     NodeFS.writeFileSync(NodePath.join(agentDir, "runner.ts"), "");
     NodeFS.writeFileSync(NodePath.join(agentDir, "client.ts"), "");
+    NodeFS.writeFileSync(NodePath.join(agentDir, "node"), "");
     NodeFS.mkdirSync(NodePath.join(agentDir, "node_modules"), { recursive: true });
   }
   return {
@@ -104,7 +105,7 @@ function makeLayer(options: {
     AgentFence,
     makeAgentFence({
       agentDir: options.fixture.agentDir,
-      nodePath: "/opt/kin-agent/node",
+      nodePath: NodePath.join(options.fixture.agentDir, "node"),
       socketPath: options.fixture.socketPath,
       versionPath: options.fixture.versionPath,
     }),
@@ -143,6 +144,35 @@ describe("AgentFence", () => {
     expect(failed.ok).toBe(false);
     expect(failed.error).toBe("FAIL proxy_blocked: got 200");
   });
+
+  it.effect(
+    "is off on Linux when the runner's Node is missing, so no request file is left behind",
+    () =>
+      Effect.gen(function* () {
+        const fixture = makeTempFixture(true);
+        try {
+          NodeFS.writeFileSync(fixture.versionPath, `FENCE_VERSION=${EXPECTED_FENCE_VERSION}\n`);
+          NodeFS.writeFileSync(fixture.socketPath, "");
+          NodeFS.unlinkSync(NodePath.join(fixture.agentDir, "node"));
+          const fence = yield* AgentFence.pipe(
+            Effect.provide(makeLayer({ fixture, platform: "linux" })),
+          );
+          expect((yield* fence.status).backend).toBe("none");
+          yield* Effect.flip(
+            fence.wrap({
+              command: "/usr/bin/true",
+              args: [],
+              cwd: "/",
+              fence: { thread: "thread-5", run: "run-5", provider: "claude" },
+            }),
+          );
+          const runtime = NodePath.join(fixture.stateDir, "run", "agent-fence");
+          expect(NodeFS.existsSync(runtime) ? NodeFS.readdirSync(runtime) : []).toEqual([]);
+        } finally {
+          fixture.cleanup();
+        }
+      }),
+  );
 
   it("runs setup.sh's installed client and Node on Linux, and the build's own copy elsewhere", () => {
     const build = { buildAgentDir: "/srv/build/ops/kin/agent", execPath: "/usr/bin/node" };
@@ -197,7 +227,7 @@ describe("AgentFence", () => {
             env: serverEnv,
             fence: { thread: "thread-1", run: "run-1", provider: "claude" },
           });
-          expect(wrapped.command).toBe("/opt/kin-agent/node");
+          expect(wrapped.command).toBe(NodePath.join(fixture.agentDir, "node"));
           expect(wrapped.args).toContain("--request-file");
           expect(wrapped.args).toContain("--socket");
           expect(wrapped.args).toContain(fixture.socketPath);
@@ -392,6 +422,15 @@ describe("AgentFence", () => {
           const offStatus = yield* offFence.status;
           expect(offStatus.backend).toBe("none");
           expect(offStatus.reason).toContain("KIN_AGENT_FENCE=off");
+          // "1" or "true" is not a quiet surprise: the reason says only "on" turns it on.
+          const trueFence = yield* AgentFence.pipe(
+            Effect.provide(
+              makeLayer({ fixture, platform: "linux", env: { KIN_AGENT_FENCE: "true" } }),
+            ),
+          );
+          const trueStatus = yield* trueFence.status;
+          expect(trueStatus.backend).toBe("none");
+          expect(trueStatus.reason).toContain("only KIN_AGENT_FENCE=on turns it on");
 
           // Installed but never switched on: off, and nothing is fenced.
           const unsetFence = yield* AgentFence.pipe(
@@ -446,6 +485,8 @@ describe("AgentFence", () => {
         });
         const oomIdx = fenced.args.indexOf("--oom-file");
         const oomPath = fenced.args[oomIdx + 1]!;
+        const requestPath = fenced.args[fenced.args.indexOf("--request-file") + 1]!;
+        expect(NodeFS.existsSync(requestPath)).toBe(true);
         expect(yield* decorated.oomKilled("thread-oom")).toBe(false);
         NodeFS.writeFileSync(oomPath, "1\n");
         expect(yield* decorated.oomKilled("thread-oom")).toBe(true);
@@ -454,6 +495,8 @@ describe("AgentFence", () => {
         expect(yield* decorated.oomKilled("thread-oom")).toBe(true);
         yield* decorated.clear("thread-oom");
         expect(yield* decorated.oomKilled("thread-oom")).toBe(false);
+        // A request the client never read (its sign-in included) does not outlive clear.
+        expect(NodeFS.existsSync(requestPath)).toBe(false);
       } finally {
         fixture.cleanup();
       }
