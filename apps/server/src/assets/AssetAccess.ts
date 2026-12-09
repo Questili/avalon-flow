@@ -59,6 +59,7 @@ import {
   assertWsLink,
   bindWs,
   boundRootClaimFields,
+  readOpenedFile,
 } from "../kin/containedFile.ts";
 import * as ServerConfig from "../config.ts";
 import { findThemeBackground } from "../environmentTheme.ts";
@@ -312,7 +313,7 @@ const projectFaviconAsset = Effect.fn("AssetAccess.projectFaviconAsset")(functio
   if (!filePath.toLowerCase().endsWith(".icns")) {
     return { kind: "file", path: filePath } satisfies ResolvedAsset;
   }
-  const fileSystem = yield* FileSystem.FileSystem;
+  const fileSystem = { readFile: readOpenedFile };
   const bytes = yield* fileSystem.readFile(filePath).pipe(
     Effect.tapError((cause) =>
       Effect.logError("Failed to read project icon image.", { filePath, cause }),
@@ -928,7 +929,7 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
             };
       if (sourceFaviconPath && canonicalFaviconPath) {
         const digest = yield* Digest.Digest;
-        const faviconBytes = yield* fileSystem.readFile(canonicalFaviconPath).pipe(
+        const faviconBytes = yield* readOpenedFile(canonicalFaviconPath).pipe(
           Effect.mapError(
             (cause) =>
               new AssetProjectFaviconInspectionError({
