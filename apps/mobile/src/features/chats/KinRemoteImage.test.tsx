@@ -158,11 +158,11 @@ vi.mock("react-native-safe-area-context", () => ({
 }));
 // The app's own audio player, which loads its `uri` as soon as it is drawn.
 vi.mock("../files/AudioFilePreview", () => ({
-  AudioFilePreview: (props: { readonly uri: string }) => {
+  AudioFilePreview: (props: { readonly uri: string; readonly failedText?: string }) => {
     useLayoutEffect(() => {
       markdownRequests.push(props.uri);
     }, [props.uri]);
-    return <audio />;
+    return <audio data-failed={props.failedText} />;
   },
 }));
 vi.mock("../../lib/openExternalUrl", () => ({
@@ -523,5 +523,9 @@ describe("outside pictures on the phone load through our own server", () => {
     await act(async () => {});
     expect(markdownRequests).toEqual([`${OWN}${signed}`]);
     expect(phone.browsed).toEqual([]);
+    // There is no way to save it here, so its failure line doesn't offer one.
+    expect(screen.container.querySelector("audio")?.dataset.failed).toBe(
+      "This audio could not be played.",
+    );
   });
 });

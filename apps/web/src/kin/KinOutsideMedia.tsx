@@ -325,7 +325,9 @@ export function useKinOutsideLinkMedia(href: string | undefined): string | null 
   if (href === undefined || !kinLoadsFromOutside(href, kinPage())) return undefined;
   if (scope.place._tag !== "message" || connection._tag !== "Some") return null;
   const item = kinLookupOutsideMedia(scope.place.items, resolveProtocolRelativeMediaUrl(href));
-  return item?.url === undefined ? null : resolveAssetUrl(connection.value.httpBaseUrl, item.url);
+  return item?.load !== "auto" || item.url === undefined
+    ? null
+    : resolveAssetUrl(connection.value.httpBaseUrl, item.url);
 }
 
 /**

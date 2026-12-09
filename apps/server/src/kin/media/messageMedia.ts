@@ -21,6 +21,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 
 import { AssetSigner } from "../../assets/AssetSigner.ts";
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
@@ -320,31 +321,56 @@ const decidedForMessages = Effect.fn("KinOutsideMedia.decidedForMessages")(funct
 });
 
 /**
- * Stores what a feed read decided for addresses with no stored decision (a message from before
- * they were stored, or an unrecorded rewrite), in one write, so the read-only route can load them.
+ * Stores what a read decided for addresses with no live stored row (a message from before they
+ * were stored, or one a rewrite marked to check again), in one write on the writer, so the
+ * read-only route can load them. A stored decision stands: only its place comes back.
  */
-const keepUnstored = Effect.fn("KinOutsideMedia.keepUnstored")(
-  function* (orgId: KinOrgId, unstored: ReadonlyArray<Unstored>) {
-    if (unstored.length === 0) return;
-    const sql = yield* SqlClient.SqlClient;
-    const [first, ...rest] = unstored.map(({ messageId, row, position }) => ({
-      org_id: orgId,
-      message_id: messageId,
-      address: row.address,
-      fetch_url: row.fetchUrl,
-      kind: row.kind,
-      host: row.host,
-      load: row.load,
-      position,
-    }));
-    yield* sql`INSERT INTO kin_message_outside_media ${sql.insert([first!, ...rest])}
-      ON CONFLICT (org_id, message_id, kind, address) DO UPDATE SET position = excluded.position
-      WHERE kin_message_outside_media.position < 0`;
-  },
-  Effect.catch((cause) =>
-    Effect.logWarning("Kin outside media could not store a feed read's decisions.", cause),
-  ),
-);
+const keepUnstored = Effect.fn("KinOutsideMedia.keepUnstored")(function* (
+  orgId: KinOrgId,
+  unstored: ReadonlyArray<Unstored>,
+) {
+  if (unstored.length === 0) return true;
+  const sql = yield* SqlClient.SqlClient;
+  const rows = unstored.map(({ messageId, row, position }) => ({
+    org_id: orgId,
+    message_id: messageId,
+    address: row.address,
+    fetch_url: row.fetchUrl,
+    kind: row.kind,
+    host: row.host,
+    load: row.load,
+    position,
+  }));
+  // SQLite binds at most 32,766 values a statement; 500 rows of 8 stay well under it.
+  const write = Effect.forEach(
+    Array.from({ length: Math.ceil(rows.length / 500) }, (_, i) =>
+      rows.slice(i * 500, i * 500 + 500),
+    ),
+    ([first, ...rest]) =>
+      sql`INSERT INTO kin_message_outside_media ${sql.insert([first!, ...rest])}
+        ON CONFLICT (org_id, message_id, kind, address) DO UPDATE SET position = excluded.position
+        WHERE kin_message_outside_media.position < 0`,
+    { discard: true },
+  );
+  return yield* NodeSqliteClient.onWriter(sql.withTransaction(write)).pipe(
+    Effect.as(true),
+    Effect.catch((cause) =>
+      Effect.logWarning(
+        `Kin outside media could not store ${rows.length} decisions a read made; they go out unsigned.`,
+        cause,
+      ).pipe(Effect.as(false)),
+    ),
+  );
+});
+
+/** Checks one message's stored decisions against its words and its card's draft again. */
+export const recheckMessageOutsideMedia = Effect.fn("KinOutsideMedia.recheckMessage")(function* (
+  orgId: KinOrgId,
+  messageId: KinMessageId,
+) {
+  const { unstored } = yield* decidedForMessages(yield* readMessageText(orgId, [messageId]));
+  return yield* keepUnstored(orgId, unstored);
+});
 
 /**
  * Attaches signed `outsideMedia` entries to messages for the viewing session. No-op when no
@@ -372,7 +398,9 @@ export const attachOutsideMedia = Effect.fn("KinOutsideMedia.attachOutsideMedia"
   const { byMessage, unstored } = yield* decidedForMessages(
     texts.map((text) => ({ ...text, draft: null })),
   );
-  yield* keepUnstored(orgId, unstored);
+  const unsigned = (yield* keepUnstored(orgId, unstored))
+    ? new Set<string>()
+    : new Set(unstored.map(({ messageId, row }) => `${messageId}\0${row.kind}\0${row.address}`));
   const signer = signerOption.value;
   const out: Array<KinMessage> = [];
   for (const message of messages) {
@@ -383,8 +411,9 @@ export const attachOutsideMedia = Effect.fn("KinOutsideMedia.attachOutsideMedia"
     }
     const items: Array<KinOutsideMediaItem> = [];
     for (const row of rows) {
-      // An address that waits for a tap goes out with no url: the tap asks for one.
-      if (row.load === "tap") {
+      // An address that waits for a tap goes out with no url: the tap asks for one. So does one
+      // whose decision could not be stored: the route would refuse its url, and an ask stores it.
+      if (row.load === "tap" || unsigned.has(`${message.messageId}\0${row.kind}\0${row.address}`)) {
         items.push({
           address: row.address,
           load: row.load,

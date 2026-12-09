@@ -52,6 +52,31 @@ export const readOnly = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect
     restore(Effect.provideService(effect, ReadOnly, restore)),
   );
 
+// A reader's connections, so `onWriter` can tell a reader's transaction from the writer's.
+const readerConnections = new WeakSet<Connection>();
+
+/**
+ * Runs `effect` on the writer when the caller reads on a reader (a `readOnly` scope or a reader's
+ * transaction). Inside the writer's own transaction it runs there, never waiting on its own lock.
+ */
+export const onWriter = <A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R | Client.SqlClient> =>
+  Effect.flatMap(Client.SqlClient, (sql) =>
+    Effect.withFiber((fiber) => {
+      const transaction = Context.getOrUndefined(fiber.context, sql.transactionService);
+      if (transaction !== undefined && !readerConnections.has(transaction[0])) return effect;
+      // The transaction is SqlClient's own service, never one `effect` asks for.
+      return Effect.updateContext(effect, (context: Context.Context<R>) =>
+        Context.add(
+          Context.omit(sql.transactionService)(context) as Context.Context<R>,
+          ReadOnly,
+          undefined,
+        ),
+      );
+    }),
+  );
+
 interface Acquired {
   readonly connection: "writer" | "reader";
   readonly lockWaitMs: number;
@@ -1026,14 +1051,15 @@ const make = Effect.fn("makeWithDatabase")(function* (
         (reader) =>
           Effect.flatMap(
             Effect.provideService(reader.acquire, ReadOnly, restore),
-            (readerConnection) =>
-              readerConnection === undefined
-                ? writer
-                : Effect.succeed<Target>({
-                    name: "reader",
-                    lock: reader.lock,
-                    connection: readerConnection,
-                  }),
+            (readerConnection) => {
+              if (readerConnection === undefined) return writer;
+              readerConnections.add(readerConnection);
+              return Effect.succeed<Target>({
+                name: "reader",
+                lock: reader.lock,
+                connection: readerConnection,
+              });
+            },
           ),
       );
     });

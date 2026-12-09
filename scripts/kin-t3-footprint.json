@@ -299,6 +299,7 @@
     "apps/mobile/src/features/connection/pairing.ts",
     "apps/mobile/src/features/connection/useConnectionController.ts",
     "apps/mobile/src/features/development/ComponentCatalogScreen.tsx",
+    "apps/mobile/src/features/files/AudioFilePreview.tsx",
     "apps/mobile/src/features/issues/IssueRouteScreen.tsx",
     "apps/mobile/src/features/keyboard/HardwareKeyboardCommandProvider.tsx",
     "apps/mobile/src/features/layout/createWorkspaceStackNavigator.ios.tsx",

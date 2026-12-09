@@ -366,14 +366,21 @@ describe("outside media in a chat message loads from our own server", () => {
     const full = await picture("#5c3b8f", 960, 540);
     await using screen = await drawn(
       agentReply(
-        "The [full plan](https://cdn.example/full-plan.png) and [elsewhere](https://cdn.example/unlisted.png).",
-        [item("https://cdn.example/full-plan.png", full, "auto")],
+        "The [full plan](https://cdn.example/full-plan.png), [elsewhere](https://cdn.example/unlisted.png) and [held](https://cdn.example/held.png).",
+        [
+          item("https://cdn.example/full-plan.png", full, "auto"),
+          // An older server sends a held address with a url: it stays a link all the same.
+          { address: "https://cdn.example/held.png", url: full, load: "tap", kind: "media" },
+        ],
       ),
     );
     const listed = screen.getByRole("link", { name: "full plan" });
     await expect.element(listed).toHaveAttribute("data-own-media-src", full);
     await expect
       .element(screen.getByRole("link", { name: "elsewhere" }))
+      .not.toHaveAttribute("data-own-media-src");
+    await expect
+      .element(screen.getByRole("link", { name: "held" }))
       .not.toHaveAttribute("data-own-media-src");
     await userEvent.click(listed);
     await vi.waitFor(() =>

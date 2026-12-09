@@ -369,7 +369,12 @@ function KinOutsideAudio(props: {
                     </Text>
                   </Pressable>
                 </View>
-                <AudioFilePreview key={playing} uri={playing} onRetry={() => play?.()} />
+                <AudioFilePreview
+                  key={playing}
+                  uri={playing}
+                  onRetry={() => play?.()}
+                  failedText={gt`This audio could not be played.`}
+                />
               </SafeAreaView>
             </View>
           </SafeAreaProvider>
