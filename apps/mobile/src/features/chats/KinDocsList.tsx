@@ -6,6 +6,7 @@ import { useKinViewerScope } from "./state/kinChatOnly";
 import { KIN_MORE_FAILED, KIN_RETRY, kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { LegendList } from "@legendapp/list/react-native";
 import { useNavigation } from "@react-navigation/native";
+import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
 import { KIN_LIST_NEW } from "@t3tools/client-runtime/kin/kinListNew";
 import { useMessages } from "gt-react-native";
 import {
@@ -131,6 +132,7 @@ function KinDocRowButton(props: {
   readonly onRestore?: () => void;
   readonly restoring?: boolean;
 }) {
+  const m = useMessages();
   const { row, onFile, onRestore } = props;
   const grows = useKinTextGrows();
   return (
@@ -155,6 +157,11 @@ function KinDocRowButton(props: {
                 {KIN_WHAT_WE_SELL.pinned}
               </Text>
             ) : null}
+            {row.afterReading === null ? null : (
+              <Text textRole="footnote" className="font-t3-medium text-warning-foreground">
+                {m(KIN_FILES.fromOutside)}
+              </Text>
+            )}
             {row.private ? <KinWorkPrivateMark label="" /> : null}
           </View>
           <Text textRole="footnote" numberOfLines={2} className="text-foreground-muted">

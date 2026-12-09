@@ -406,7 +406,9 @@ export const project = Effect.fn("KinWork.project")(function* (
   const leads =
     row.ownerKind === "person" && row.ownerId === person.person.personId && row.sensitive === 0;
   const edits = !person.teammate || (yield* read(mayLeadWriteProject(input.orgId, personId, row)));
-  const note = yield* read(projectNoteOf(input.orgId, row.recordId));
+  const note = yield* read(
+    projectNoteOf(input.orgId, row.recordId, { detailed: !person.teammate, reader: personId }),
+  );
   // A campaign's results are Clients' own: counted for those who read Clients, as they see it.
   const results =
     row.category === "campaign" && (yield* switchedOn(input.orgId, viewer))

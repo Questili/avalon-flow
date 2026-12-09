@@ -1,8 +1,10 @@
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
+import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
 import { KIN_PROJECT_NOTE, KIN_TASK_RECORD } from "@t3tools/client-runtime/kin/kinTaskRecord";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { KIN_RECORD_COMMENT_MAX, type KinProjectNote, type KinRecordKey } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
+import { useMessages } from "gt-react";
 import { PencilIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
@@ -26,6 +28,7 @@ export function KinProjectNoteSection(
     readonly onChanged: () => void;
   },
 ) {
+  const m = useMessages();
   const save = useAtomCommand(kinClient.workProjectNote, { reportFailure: false });
   const { canEdit } = props;
   const [draft, setDraft] = useState<string | null>(null);
@@ -85,6 +88,11 @@ export function KinProjectNoteSection(
           >
             {props.note?.body ?? KIN_PROJECT_NOTE.empty}
           </p>
+          {props.note?.afterReading === undefined ? null : (
+            <p className="text-xs text-muted-foreground">
+              {m(KIN_FILES.savedAfterReading(props.note.afterReading))}
+            </p>
+          )}
           <p className="text-xs text-muted-foreground">{KIN_PROJECT_NOTE.hint}</p>
         </>
       ) : (

@@ -27,7 +27,7 @@ import { mayLeadWriteProject } from "./teamView.ts";
  * The owner level sets a project's one note for every task, or clears it with empty words. Each
  * of its tasks reads it at the top of its Activity, to whoever sees the project.
  */
-const projectNoteBy = Effect.fn("KinWorkComments.projectNote")(function* (
+export const projectNoteBy = Effect.fn("KinWorkComments.projectNote")(function* (
   by: ActingBy,
   input: KinProjectNoteInput,
 ) {
@@ -58,8 +58,16 @@ const projectNoteBy = Effect.fn("KinWorkComments.projectNote")(function* (
       requestId: input.clientRequestId,
       body: input.body,
       now: yield* Clock.currentTimeMillis,
+      ...(by.writer.wakeupId === undefined ? {} : { wakeupId: by.writer.wakeupId }),
+      ...(by.writer.outside === undefined ? {} : { outsideSource: by.writer.outside }),
     });
-    return { note: (yield* projectNoteOf(input.orgId, project.recordId)) ?? null };
+    return {
+      note:
+        (yield* projectNoteOf(input.orgId, project.recordId, {
+          detailed: owners,
+          reader: author._tag === "person" ? author.personId : undefined,
+        })) ?? null,
+    };
   }).pipe(sql.withTransaction, workFailure);
 });
 export const projectNote = (people: ReadonlyArray<PersonIdentity>, input: KinProjectNoteInput) =>

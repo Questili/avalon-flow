@@ -78,6 +78,8 @@ import * as Memory from "../memory/Memory.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
 import { MemoryConfig } from "../memory/MemoryConfig.ts";
 import * as MemoryWriter from "../memory/MemoryWriter.ts";
+import { parseFrontMatter } from "../memory/frontMatter.ts";
+import { recordOutsideLabels } from "../memory/sensitivity.ts";
 import { fakeRepository } from "../memory/__fixtures__/repository.ts";
 import { KinSalesToolkit } from "../sales/mcp.ts";
 import { webPage } from "../sales/read.ts";
@@ -325,13 +327,23 @@ export const makeAdversarialCompany = Effect.fn("test.adversarialCompany")(funct
   });
 
   const writerLayer = Layer.mock(MemoryWriter.MemoryWriter)({
-    stage: (_orgId, _wakeupId, item) =>
+    stage: (stageOrgId, _wakeupId, item) =>
       Effect.gen(function* () {
         // Real MemoryWriter fills default `review_by` on commit; parseFrontMatter requires it on read.
         const committed = item.content.includes("\nreview_by:")
           ? item.content
           : item.content.replace(/^---\n/, '---\nreview_by: "2026-12-27"\n');
         memoryRepo.files.set(item.path, committed);
+        const parsed = yield* parseFrontMatter(stageOrgId, item.path, committed, true).pipe(
+          Effect.orDie,
+        );
+        yield* recordOutsideLabels(stageOrgId, [
+          {
+            itemId: parsed.frontMatter.id,
+            outsideSource: item.outsideSource,
+            ...(item.supersedes === undefined ? {} : { supersedes: item.supersedes }),
+          },
+        ]).pipe(Effect.provideContext(services), Effect.orDie);
         yield* rebuildMemoryIndex();
       }),
     dropStagedDeferral: () => Effect.void,

@@ -1068,9 +1068,10 @@ export const chatLinksFor = Effect.fn("KinRecords.chatLinksFor")(function* <
  */
 export const afterReadingFor = Effect.fn("KinRecords.afterReadingFor")(function* <
   A extends { readonly recordId: string; readonly afterReading?: KinRecordDetail["afterReading"] },
->(orgId: KinOrgId, ownerLevelReader: boolean, detail: A) {
-  if (detail.afterReading === undefined || !ownerLevelReader) return detail;
-  const afterReading = yield* entryAfterReading(orgId, detail.recordId, true);
+>(orgId: KinOrgId, ownerLevelReader: boolean, detail: A, reader?: string) {
+  if (detail.afterReading === undefined) return detail;
+  if (!ownerLevelReader && reader === undefined) return detail;
+  const afterReading = yield* entryAfterReading(orgId, detail.recordId, ownerLevelReader, reader);
   return afterReading === undefined ? detail : { ...detail, afterReading };
 });
 
