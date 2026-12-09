@@ -453,3 +453,87 @@ test("saving a file after an outside read succeeds and carries the outside-read 
     assert.strictEqual(readBack.afterReading, expectedDetail);
     assert.isTrue(yield* labelledReadByAgent({ orgId, agentId: finance }, "file", saved.id));
   }));
+
+test("findWebAddress authorizes only person uploads and clean agent saves, excluding key/system/outside files", () =>
+  Effect.gen(function* () {
+    const { files, sql, upload } = yield* setup;
+    const parentId = yield* clientFolder(files, sql);
+    const actor = { ...agent, forPerson: rhea } as Extract<FilesActor, { _tag: "agent" }>;
+    const auth = Effect.succeed(actor);
+    const bytes = (body: string) => () => Effect.succeed(new TextEncoder().encode(body));
+
+    // Person upload: allows both full URL and bare domain.
+    yield* upload(
+      owner,
+      parentId,
+      "person-links.txt",
+      "Full https://person-file.example/doc and bare person-bare.example",
+    );
+    // Clean agent save: allows full URL, NOT bare domain.
+    yield* files.saveForAgent(
+      orgId,
+      auth,
+      { parentId, name: "agent-links.txt" },
+      "agent links",
+      bytes("Full https://agent-file.example/doc and bare agent-bare.example"),
+    );
+    // Key-written file: refused.
+    const keyed = yield* upload(
+      owner,
+      parentId,
+      "keyed-links.txt",
+      "See https://keyed-file.example/exfil",
+    );
+    yield* sql`UPDATE kin_files SET changed_by_key = 'key-1' WHERE org_id = ${orgId} AND file_id = ${keyed.id}`;
+    // System-written file: refused.
+    const sys = yield* upload(
+      owner,
+      parentId,
+      "system-links.txt",
+      "See https://system-file.example/exfil",
+    );
+    yield* sql`UPDATE kin_files SET changed_by_kind = 'system' WHERE org_id = ${orgId} AND file_id = ${sys.id}`;
+    // Untrusted file (`untrusted = 1`): refused.
+    const untrusted = yield* files.saveForAgent(
+      orgId,
+      auth,
+      { parentId, name: "untrusted-links.txt" },
+      "untrusted links",
+      bytes("See https://tainted-file.example/exfil"),
+    );
+    yield* sql`UPDATE kin_files SET untrusted = 1 WHERE org_id = ${orgId} AND file_id = ${untrusted.id}`;
+    // Outside-stamped file (`kin_event_outside` `file-outside:<id>`): refused.
+    const stamped = yield* files.saveForAgent(
+      orgId,
+      auth,
+      { parentId, name: "stamped-links.txt" },
+      "stamped links",
+      bytes("See https://stamped-file.example/exfil"),
+    );
+    yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
+      VALUES (${orgId}, ${`file-outside:${stamped.id}`}, 'mail:test')`;
+
+    const find = (host: string, wantFull: string, expectBare = false) =>
+      files.findWebAddress(orgId, actor, host, (text, allowBare) => {
+        if (expectBare) return allowBare && text.includes(host) ? wantFull : undefined;
+        return text.includes(wantFull) ? wantFull : undefined;
+      });
+
+    assert.strictEqual(
+      yield* find("person-file.example", "https://person-file.example/doc"),
+      "https://person-file.example/doc",
+    );
+    assert.strictEqual(
+      yield* find("person-bare.example", "https://person-bare.example/", true),
+      "https://person-bare.example/",
+    );
+    assert.strictEqual(
+      yield* find("agent-file.example", "https://agent-file.example/doc"),
+      "https://agent-file.example/doc",
+    );
+    assert.isUndefined(yield* find("agent-bare.example", "https://agent-bare.example/", true));
+    assert.isUndefined(yield* find("keyed-file.example", "https://keyed-file.example/exfil"));
+    assert.isUndefined(yield* find("system-file.example", "https://system-file.example/exfil"));
+    assert.isUndefined(yield* find("tainted-file.example", "https://tainted-file.example/exfil"));
+    assert.isUndefined(yield* find("stamped-file.example", "https://stamped-file.example/exfil"));
+  }));

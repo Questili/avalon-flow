@@ -93,14 +93,19 @@ import { TurnEvent } from "./eventIds.ts";
 import {
   OUTSIDE_REFUSAL,
   OUTSIDE_SCHEDULE_REFUSAL,
+  itemSource,
   labelledReadByAgent,
   markLabelledRead,
+  markOutside,
+  outsideSource,
   outsideStamp,
   outsideToolAllowed,
   recordSetup,
   renderLabelledForAgent,
   setUpHere,
   snapshotSource,
+  stampKey,
+  stampReads,
   stampedTextSurvives,
   turnAllTypedByPerson,
 } from "./OutsideContent.ts";
@@ -1057,6 +1062,67 @@ const make = Effect.gen(function* () {
     if (setter !== undefined && setter.personId !== asker.person) return undefined;
     return { chatId: KinChatId.make(head.chat), by: maker.by, asker: asker.name };
   });
+  /** The stamp a schedule or deferral was made under, with the instruction text it holds now. */
+  const markedItem = Effect.fn("LeadMemory.markedItem")(function* (
+    ctx: Effect.Success<ReturnType<typeof resolve>>,
+    itemId: KinMemoryItemId,
+  ) {
+    const schedule = yield* KinSchedules.readSchedule(sql, ctx.orgId, itemId);
+    if (schedule !== undefined) {
+      const stamp = yield* itemSource(ctx.orgId, schedule.scheduleId, schedule.sourceEvent).pipe(
+        provideSql,
+      );
+      if (stamp === undefined) return undefined;
+      const task = yield* KinSchedules.readNativeTask(sql, schedule.taskId);
+      return { stamp, texts: task === undefined ? [] : [task.prompt, task.title] };
+    }
+    const staged = (yield* setUpHere(ctx, itemId, "deferral").pipe(provideSql))
+      ? yield* writer.stagedDeferral(ctx.orgId, ctx.wakeupId, itemId)
+      : undefined;
+    const item =
+      staged ??
+      (yield* memory
+        .readItemQuietly(ctx.orgId, itemId, "triggers")
+        .pipe(Effect.orElseSucceed(() => undefined)));
+    const stamp = yield* itemSource(ctx.orgId, itemId, item?.head.source_event).pipe(provideSql);
+    if (stamp === undefined) return undefined;
+    return {
+      stamp,
+      texts: item === undefined ? [] : [item.head.what ?? "", item.head.title, item.body],
+    };
+  });
+  /**
+   * The stamp a new or replacing schedule or deferral is saved under: the turn's own, plus the
+   * replaced item's unless the person's own typed words replaced its instruction text. An edit
+   * never erases a mark (the rule records and memory use).
+   */
+  const scheduledStamp = Effect.fn("LeadMemory.scheduledStamp")(function* (
+    ctx: Effect.Success<ReturnType<typeof resolve>>,
+    input: {
+      readonly sourceEventId: string;
+      readonly what: string;
+      readonly title?: string | undefined;
+    },
+    prior: { readonly stamp: string; readonly texts: ReadonlyArray<string> } | undefined,
+  ) {
+    const turnStamp = yield* outsideStamp(ctx).pipe(provideSql);
+    if (prior === undefined) return turnStamp;
+    // Text it can't read back can't be shown replaced, so the mark stays.
+    const replacedByPerson =
+      turnStamp === undefined &&
+      prior.texts.some((text) => text !== "") &&
+      (yield* turnAllTypedByPerson(ctx, input.sourceEventId).pipe(provideSql)) &&
+      !stampedTextSurvives(
+        prior.texts.filter((text) => text !== ""),
+        [input.what, input.title ?? ""],
+      );
+    if (replacedByPerson) return undefined;
+    if (turnStamp === undefined) return prior.stamp;
+    return outsideSource(stampKey(turnStamp), [
+      ...stampReads(turnStamp),
+      ...stampReads(prior.stamp),
+    ]);
+  });
   const checkCancel = Effect.fn("LeadMemory.checkCancel")(function* (
     ctx: Effect.Success<ReturnType<typeof resolve>>,
     itemId: KinMemoryItemId,
@@ -1922,6 +1988,10 @@ const make = Effect.gen(function* () {
             input.replaces !== undefined &&
             (yield* receipted(ctx, `item:${id}`, { ...input, itemId: id }));
           if (input.replaces !== undefined && !retried) yield* checkCancel(ctx, input.replaces);
+          const replacedPrior =
+            input.replaces === undefined || retried
+              ? undefined
+              : yield* markedItem(ctx, input.replaces);
           const replaced =
             input.replaces === undefined || retried
               ? undefined
@@ -1968,7 +2038,11 @@ const make = Effect.gen(function* () {
             // Out of the team's memory, whoever set it.
             sensitive: true,
           };
-          const deferOutside = yield* outsideStamp(ctx).pipe(provideSql);
+          const deferOutside = yield* scheduledStamp(
+            ctx,
+            { sourceEventId: input.sourceEventId, what: input.what },
+            replacedPrior,
+          );
           const stage = writer.stage(ctx.orgId, ctx.wakeupId, {
             path: `deferrals/${id}.md`,
             createOnly: true,
@@ -2007,8 +2081,8 @@ const make = Effect.gen(function* () {
           );
           yield* recordSetup(ctx, id, "deferral").pipe(provideSql);
           if (cut !== undefined) yield* cut.told;
-          // What it was set up after, as of now: a later read in this turn is not its source.
-          yield* snapshotSource(ctx, id).pipe(provideSql);
+          // What it was set up after, as of now, with the mark of what it replaced.
+          yield* snapshotSource(ctx, id, false, deferOutside ?? "").pipe(provideSql);
           if (replaced !== undefined && replaced.deletedAt === null) {
             yield* checkCancel(ctx, replaced.scheduleId);
             yield* schedules.cancel(ctx.orgId, replaced.scheduleId);
@@ -2148,10 +2222,13 @@ const make = Effect.gen(function* () {
             yield* save(id, false, kept);
             yield* recordSetup(ctx, id, "schedule").pipe(provideSql);
           });
+          const replacedPrior =
+            input.replaces === undefined ? undefined : yield* markedItem(ctx, input.replaces);
           const replaced =
             input.replaces === undefined
               ? undefined
               : yield* KinSchedules.readSchedule(sql, ctx.orgId, input.replaces);
+          const scheduleOutside = yield* scheduledStamp(ctx, input, replacedPrior);
           // Another place to report is another routine: the old one ends, its card closing there.
           if (
             replaced !== undefined &&
@@ -2166,7 +2243,7 @@ const make = Effect.gen(function* () {
                 Effect.andThen(schedules.cancel(ctx.orgId, replaced.scheduleId)),
               ),
             );
-            yield* snapshotSource(ctx, id).pipe(provideSql);
+            yield* snapshotSource(ctx, id, false, scheduleOutside ?? "").pipe(provideSql);
             return { itemId: id };
           }
           if (replaced !== undefined) {
@@ -2188,7 +2265,9 @@ const make = Effect.gen(function* () {
                   )
               ).pipe(Effect.andThen(save(replaced.scheduleId, true, replaced))),
             );
-            yield* snapshotSource(ctx, replaced.scheduleId, true).pipe(provideSql);
+            yield* snapshotSource(ctx, replaced.scheduleId, true, scheduleOutside ?? "").pipe(
+              provideSql,
+            );
             return { itemId: replaced.scheduleId };
           }
           const cut =
@@ -2197,7 +2276,7 @@ const make = Effect.gen(function* () {
               : yield* cancelOwn(ctx, input.replaces, input.sourceEventId, true);
           yield* receipt(ctx, `schedule:${id}`, { ...input, itemId: id }, saveNew());
           if (cut !== undefined) yield* cut.told;
-          yield* snapshotSource(ctx, id).pipe(provideSql);
+          yield* snapshotSource(ctx, id, false, scheduleOutside ?? "").pipe(provideSql);
           return { itemId: id };
         }),
       );
@@ -2213,16 +2292,27 @@ const make = Effect.gen(function* () {
           yield* checkCancel(ctx, input.itemId);
           const schedule = yield* KinSchedules.readSchedule(sql, ctx.orgId, input.itemId);
           if (schedule === undefined) {
+            const marked = yield* markedItem(ctx, input.itemId);
             const { told: _told, ...cancelled } = yield* cancelOwn(
               ctx,
               input.itemId,
               input.sourceEventId,
             );
+            // Its outside-written title reaches this turn, so the mark follows into what it writes.
+            if (marked !== undefined)
+              yield* markOutside(ctx, marked.stamp, undefined, "wakeup").pipe(provideSql);
             return { itemId: input.itemId, ...cancelled };
           }
           yield* ownSchedule(ctx, schedule, input.sourceEventId, true);
           // Read first: the cancel deletes the native task, and Kin's tick then its row.
           const task = yield* KinSchedules.readNativeTask(sql, schedule.taskId);
+          const cancelledStamp = yield* itemSource(
+            ctx.orgId,
+            schedule.scheduleId,
+            schedule.sourceEvent,
+          ).pipe(provideSql);
+          if (cancelledStamp !== undefined)
+            yield* markOutside(ctx, cancelledStamp, undefined, "wakeup").pipe(provideSql);
           if (schedule.deletedAt === null) {
             yield* checkCancel(ctx, schedule.scheduleId);
             yield* schedules.cancel(ctx.orgId, schedule.scheduleId);
@@ -2260,6 +2350,7 @@ const make = Effect.gen(function* () {
                 path: `deferrals/${schedule.scheduleId}.md`,
                 content: `---\n${stringify(fields)}---\n${task.title}\n`,
                 sourceEventId: input.sourceEventId,
+                ...(cancelledStamp === undefined ? {} : { outsideSource: cancelledStamp }),
               }),
             );
           }

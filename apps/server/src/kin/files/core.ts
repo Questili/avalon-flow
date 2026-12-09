@@ -2118,17 +2118,21 @@ export function build(
     orgId: KinOrgId,
     actor: Extract<FilesActor, { readonly _tag: "agent" }>,
     host: string,
-    match: (text: string) => string | undefined,
+    match: (text: string, allowBare?: boolean) => string | undefined,
   ) {
     const viewer = yield* viewerOf(orgId, actor);
     const candidates = yield* sql<{
       fileId: string;
       sha256: string;
       mimeType: string | null;
-    }>`SELECT file_id AS "fileId", sha256, mime_type AS "mimeType"
+      changedByKind: string;
+    }>`SELECT file_id AS "fileId", sha256, mime_type AS "mimeType",
+        changed_by_kind AS "changedByKind"
       FROM kin_files
       WHERE org_id = ${orgId} AND kind = 'file' AND trashed_at IS NULL AND sha256 IS NOT NULL
         AND untrusted = 0
+        AND changed_by_key IS NULL
+        AND changed_by_kind IN ('person', 'agent')
         AND NOT EXISTS (
           SELECT 1 FROM kin_event_outside o
           WHERE o.org_id = kin_files.org_id AND o.event_id = 'file-outside:' || kin_files.file_id
@@ -2141,15 +2145,27 @@ export function build(
       viewer,
       readable.map((row) => row.fileId),
     );
-    const textFiles: Array<{ readonly sha256: string; readonly mimeType: string | null }> = [];
-    const pdfFiles: Array<{ readonly sha256: string; readonly mimeType: string | null }> = [];
+    type CandidateFile = {
+      readonly sha256: string;
+      readonly mimeType: string | null;
+      readonly personTyped: boolean;
+    };
+    const textFiles: Array<CandidateFile> = [];
+    const pdfFiles: Array<CandidateFile> = [];
     const seenSha = new Set<string>();
     for (const row of readable) {
       const chain = shown.get(row.fileId);
-      if (chain === undefined || trashedIn(chain) || seenSha.has(row.sha256)) continue;
-      seenSha.add(row.sha256);
+      if (chain === undefined || trashedIn(chain)) continue;
+      const personTyped = row.changedByKind === "person";
+      const shaKey = `${row.sha256}:${personTyped ? "p" : "a"}`;
+      if (seenSha.has(shaKey)) continue;
+      seenSha.add(shaKey);
       const isPdf = row.mimeType?.toLowerCase().split(";", 1)[0]?.trim() === "application/pdf";
-      (isPdf ? pdfFiles : textFiles).push({ sha256: row.sha256, mimeType: row.mimeType });
+      (isPdf ? pdfFiles : textFiles).push({
+        sha256: row.sha256,
+        mimeType: row.mimeType,
+        personTyped,
+      });
     }
     for (const file of [...textFiles, ...pdfFiles]) {
       const copy = yield* copyOf(orgId, file.sha256);
@@ -2158,7 +2174,7 @@ export function build(
         Effect.orElseSucceed(() => undefined),
       );
       if (body === undefined || !body.toLowerCase().includes(host)) continue;
-      const found = match(body);
+      const found = match(body, file.personTyped);
       if (found !== undefined) return found;
     }
     return undefined;

@@ -29,7 +29,7 @@ import { KinFiles } from "../../files/KinFiles.ts";
 import { KinMemoryChanges } from "../../memory/MemoryChanges.ts";
 import { whyHealthState } from "../../why/healthState.ts";
 import { wakeupOfRuns } from "../../chat/wakeupRuns.ts";
-import { PAGE_NOT_GIVEN } from "../../sales/text.ts";
+import { PAGE_NOT_GIVEN, pageSpelling } from "../../sales/text.ts";
 import { SESSION_REFUSAL, SHARED_THREAD_PREFIX } from "../Audience.ts";
 import {
   isWebOnlyStamp,
@@ -69,6 +69,15 @@ type ProviderWebFetchDecision =
   | { readonly refusal?: undefined; readonly url: string | undefined; readonly matched: boolean };
 
 const denyFetch = (refusal: string): ProviderWebFetchDecision => ({ refusal });
+// What reaches the server: clients send the host lowercased and drop a default port, but not
+// every client rewrites the path, so the path and query count as written.
+const wireForm = (address: string) => {
+  const parsed = URL.parse(address);
+  const rest = address.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, "");
+  return parsed === null
+    ? address
+    : `${parsed.protocol}//${parsed.host}${rest === "" ? "/" : rest}`;
+};
 
 /**
  * - `owner`: an owner-only turn; the provider's built-ins, each call decided by `refusal`.
@@ -124,8 +133,13 @@ export interface KinSessionPlan {
   /**
    * Owner or delegated provider page fetch (`WebFetch` or pure ACP `fetch`): checks full refusal
    * and pasted mail in chat messages, routing every provider through `webAddressForFetch`.
+   * Providers that cannot rewrite `rawInput.url` (ACP) pass `exactSpelling`: an allowed address
+   * goes out only as it was given, so the agent's own spelling (a trailing slash) carries nothing.
    */
-  readonly providerWebFetch: (url: unknown) => Effect.Effect<ProviderWebFetchDecision>;
+  readonly providerWebFetch: (
+    url: unknown,
+    options?: { readonly exactSpelling?: boolean },
+  ) => Effect.Effect<ProviderWebFetchDecision>;
   /** Records links shown to the turn by a provider web search or page fetch result. */
   readonly recordWebLinks: (input: {
     readonly urls?: ReadonlyArray<string>;
@@ -471,7 +485,7 @@ export class KinSessions extends Context.Service<
               );
             }),
           ),
-          providerWebFetch: (url: unknown) =>
+          providerWebFetch: (url: unknown, options?: { readonly exactSpelling?: boolean }) =>
             sessions.refusal(thread).pipe(
               Effect.flatMap((why): Effect.Effect<ProviderWebFetchDecision> => {
                 const raw = typeof url === "string" ? stripWebFragment(url.trim()) : undefined;
@@ -514,6 +528,14 @@ export class KinSessions extends Context.Service<
                       matched = decision.matched;
                     }
                   }
+                  if (
+                    options?.exactSpelling === true &&
+                    matched &&
+                    raw !== undefined &&
+                    target !== undefined &&
+                    wireForm(raw) !== wireForm(target)
+                  )
+                    return denyFetch(pageSpelling(target));
                   const host =
                     target !== undefined && normalizeWebAddress(target) !== undefined
                       ? new URL(target).hostname || undefined

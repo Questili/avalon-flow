@@ -116,7 +116,7 @@ export interface StoredWebFileFinder {
       readonly chatId?: string | undefined;
     },
     host: string,
-    match: (text: string) => string | undefined,
+    match: (text: string, allowBare?: boolean) => string | undefined,
   ) => Effect.Effect<string | undefined, SqlError>;
 }
 

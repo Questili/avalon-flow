@@ -12,6 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { oneLine } from "../text.ts";
 import { effectiveAudience } from "../lead/Audience.ts";
+import { outsideRead } from "../lead/OutsideContent.ts";
 import { ownerLevelSql } from "../people/KinAccess.ts";
 import * as Questions from "../questions/openQuestions.ts";
 import type { KinEventQueue } from "../lead/KinEventQueue.ts";
@@ -432,9 +433,14 @@ export const replaceOwn = Effect.fn("KinOwnMessages.replace")(function* (
   );
   if (named.body === row.body && continued.length === 0)
     return { messageId: input.messageId, replaced: true, changed: false } as const;
-  yield* sql`UPDATE kin_messages SET body = ${named.body}, edited_at = ${iso(input.now)},
-      lapsed_question_json = NULL
-    WHERE org_id = ${input.orgId} AND message_id = ${leadId} AND status = 'posted'`;
+  const editingOutside = yield* outsideRead(input);
+  yield* editingOutside
+    ? sql`UPDATE kin_messages SET body = ${named.body}, edited_at = ${iso(input.now)},
+        posting_wakeup_id = ${input.wakeupId}, lapsed_question_json = NULL
+      WHERE org_id = ${input.orgId} AND message_id = ${leadId} AND status = 'posted'`
+    : sql`UPDATE kin_messages SET body = ${named.body}, edited_at = ${iso(input.now)},
+        lapsed_question_json = NULL
+      WHERE org_id = ${input.orgId} AND message_id = ${leadId} AND status = 'posted'`;
   yield* named.names.length === 0
     ? sql`DELETE FROM kin_message_names WHERE org_id = ${input.orgId}
         AND message_id = ${leadId}`

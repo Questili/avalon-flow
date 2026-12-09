@@ -23,7 +23,7 @@ import * as Refresh from "../chat/KinRefreshHub.ts";
 import { SHARED_REFUSAL } from "../lead/Audience.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
-import { inheritOutside, OUTSIDE_REFUSAL, stampEvent } from "../lead/OutsideContent.ts";
+import { inheritOutside, itemSource, stampEvent } from "../lead/OutsideContent.ts";
 import { withFixtureClock } from "../fixtureClock.testkit.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { numberSenses } from "../pulse/senses/numbers.ts";
@@ -465,7 +465,7 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect("a shared chat or a turn that read outside text can't propose numbers", () =>
+it.effect("a shared chat can't propose numbers", () =>
   Effect.gen(function* () {
     yield* seed;
     const sql = yield* SqlClient.SqlClient;
@@ -474,16 +474,31 @@ it.effect("a shared chat or a turn that read outside text can't propose numbers"
       reason: "not_allowed",
       message: SHARED_REFUSAL,
     });
-    yield* turn(2);
-    yield* stampEvent(orgId, "event-2", "connection:conn-mail");
-    yield* inheritOutside({ orgId, wakeupId: "wake-2", eventIds: ["event-2"] });
-    assert.deepInclude(yield* Effect.flip(watch(scope, dailyUsers)), {
-      reason: "not_allowed",
-      message: OUTSIDE_REFUSAL,
-    });
     assert.lengthOf(yield* sql`SELECT 1 FROM kin_profile_changes`, 0);
     assert.lengthOf(yield* sql`SELECT 1 FROM kin_widgets`, 0);
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "after an outside read numbers go to the owner's card, and the feed they confirm runs marked",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* turn(2);
+      yield* stampEvent(orgId, "event-2", "connection:conn-mail");
+      yield* inheritOutside({ orgId, wakeupId: "wake-2", eventIds: ["event-2"] });
+      const proposed = yield* watch(scope, dailyUsers);
+      assert.lengthOf(proposed.proposed, dailyUsers.numbers.length);
+      const [card] = yield* cards;
+      assert.deepInclude(yield* answer(card!.widgetId, ownerId), { title: "Watching" });
+      yield* makeFeeds(orgId, yield* KinSchedules.KinSchedules);
+      const [save] = saves;
+      assert.include(
+        (yield* itemSource(orgId, save!.scheduleId, save!.sourceEvent)) ?? "",
+        "connection:conn-mail",
+        "each run of the feed starts marked by the read its proposal followed",
+      );
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("a source given as a connection's id reads as that connection's name", () =>

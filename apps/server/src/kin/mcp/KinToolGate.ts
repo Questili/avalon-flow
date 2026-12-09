@@ -27,6 +27,7 @@ import {
   OUTSIDE_REFUSAL,
   OUTSIDE_SCHEDULE_REFUSAL,
   outsideToolAllowed,
+  outsideToolRefusal,
   repoReadRefusal,
   REPO_READ_REFUSAL,
 } from "../lead/OutsideContent.ts";
@@ -715,14 +716,18 @@ export const workerPolicy = (services: Context.Context<Services>, host: HelperMo
         if (triage !== undefined) return yield* deny("tool.triage", triage, attempted);
         for (const [check, refusal, rule] of kinChecks)
           if (!(yield* check(turn, tool, args).pipe(Effect.provideContext(services))))
-            return yield* deny(rule, refusal, attempted);
+            return yield* deny(
+              rule,
+              rule === "tool.outside" ? outsideToolRefusal(tool) : refusal,
+              attempted,
+            );
         if (
           taskRoot !== undefined &&
           !(yield* outsideToolAllowed(taskOutsideTurn(turn, taskRoot), tool, args).pipe(
             Effect.provideContext(services),
           ))
         )
-          return yield* deny("tool.outside", OUTSIDE_REFUSAL, attempted);
+          return yield* deny("tool.outside", outsideToolRefusal(tool), attempted);
         if (reach === "engineering" && !(yield* engineering(turn)))
           return yield* deny("tool.worker", WORKER_REFUSAL, attempted);
         const outside = yield* outsideWorkRefusal(
@@ -823,7 +828,7 @@ export const layer = ReadTools.layer.pipe(
           ? OWN_MESSAGE_REFUSALS.outside
           : tool === "kin_schedule"
             ? OUTSIDE_SCHEDULE_REFUSAL
-            : OUTSIDE_REFUSAL,
+            : outsideToolRefusal(tool),
       ),
       leadCallRefusal(Effect.succeed(privateGate), recordTool("tool.private")),
       gate("cap.daily_task", taskAdmitted, TASK_LIMIT_REFUSAL),

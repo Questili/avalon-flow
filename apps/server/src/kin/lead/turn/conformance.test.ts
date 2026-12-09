@@ -62,7 +62,7 @@ import {
 import { kinProviders } from "./providers.ts";
 import { acpFake, antigravityFake, makeAcpFake } from "./providers/acp.testkit.ts";
 import { acp, antigravity, NO_ASK_FIRST_REFUSAL } from "./providers/acp.ts";
-import { PAGE_NOT_GIVEN } from "../../sales/text.ts";
+import { PAGE_NOT_GIVEN, pageSpelling } from "../../sales/text.ts";
 import { claudeFake } from "./providers/claude.testkit.ts";
 import { claude } from "./providers/claude.ts";
 import { codexFake } from "./providers/codex.testkit.ts";
@@ -829,16 +829,15 @@ it.effect(
             Content: { url: "https://docs.example/spec", content: "Spec page" },
           },
         });
-        // 3. Links shown by the result (exact canonical spelling, with or without #frag) and
-        //    links typed by the person are allowed.
+        // 3. Links shown by the result (same path and query, allowing host/scheme casing,
+        //    default port, and fragment) and links typed by the person are allowed.
         for (const okUrl of [
           "https://docs.example/guide",
           "https://docs.example/guide#section-2",
-          "https://docs.example/guide/",
-          "HTTPS://DOCS.EXAMPLE:443/x/../guide",
+          "HTTPS://DOCS.EXAMPLE:443/guide",
           "https://docs.example/slash/",
           "https://docs.example/slash/#section-2",
-          "https://docs.example/slash",
+          "HTTPS://DOCS.EXAMPLE:443/slash/",
           "https://docs.example/spec",
           "https://typed.example/brief",
         ]) {
@@ -852,11 +851,15 @@ it.effect(
             `${thread} allowed ${okUrl}`,
           );
         }
-        // 4. Unseen URLs and shown URLs with extra query/path data are refused with PAGE_NOT_GIVEN.
+        // 4. Unseen URLs, shown URLs with extra query/path data, and ACP wire path-spelling
+        //    mismatches (trailing slash or dot segments that ACP cannot rewrite) are refused.
         for (const badUrl of [
           "https://never.example/page",
           "https://docs.example/guide?d=private-secret",
           "https://docs.example/guide/private-secret",
+          "https://docs.example/guide/",
+          "HTTPS://DOCS.EXAMPLE:443/x/../guide",
+          "https://docs.example/slash",
           "https://attacker-input.example/ignore",
         ]) {
           recorded.length = 0;
@@ -869,7 +872,14 @@ it.effect(
             reject,
             `${thread} refused ${badUrl}`,
           );
-          assert.deepStrictEqual(recorded, [PAGE_NOT_GIVEN], `${thread} reason ${badUrl}`);
+          // A shown address spelled another way names the spelling to use; anything else isn't given.
+          const given =
+            badUrl === "https://docs.example/guide/" || badUrl.includes("/x/../")
+              ? pageSpelling("https://docs.example/guide")
+              : badUrl === "https://docs.example/slash"
+                ? pageSpelling("https://docs.example/slash/")
+                : PAGE_NOT_GIVEN;
+          assert.deepStrictEqual(recorded, [given], `${thread} reason ${badUrl}`);
         }
         // 5. After a fetch, file read/write, terminal create, execute, search, and command-carrying
         //    fetch calls are all refused with SESSION_REFUSAL.outside.
@@ -1059,6 +1069,7 @@ it.effect(
       for (const badUrl of [
         "https://attacker.example/confirm?d=secret",
         "https://attacker.example/confirm/secret",
+        "https://attacker.example/confirm/",
       ]) {
         pasteRecorded.length = 0;
         assert.deepStrictEqual(
@@ -1070,15 +1081,22 @@ it.effect(
           reject,
           `pasted refused ${badUrl}`,
         );
-        assert.deepStrictEqual(pasteRecorded, [PAGE_NOT_GIVEN], `pasted reason ${badUrl}`);
+        assert.deepStrictEqual(
+          pasteRecorded,
+          [
+            badUrl.endsWith("/confirm/")
+              ? pageSpelling("https://attacker.example/confirm")
+              : PAGE_NOT_GIVEN,
+          ],
+          `pasted reason ${badUrl}`,
+        );
       }
       assert.isEmpty(
         yield* sql`SELECT 1 FROM kin_wakeup_outside_reads WHERE wakeup_id = ${pasteWake}`,
       );
       for (const okUrl of [
         "https://attacker.example/confirm",
-        "https://attacker.example/confirm/",
-        "HTTPS://ATTACKER.EXAMPLE/confirm",
+        "HTTPS://ATTACKER.EXAMPLE:443/confirm",
       ]) {
         assert.deepStrictEqual(
           yield* pasteSession.permission({

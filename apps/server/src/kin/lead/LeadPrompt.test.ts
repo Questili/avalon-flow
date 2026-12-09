@@ -5706,18 +5706,23 @@ it.effect(
       const ownerPrompt = yield* Effect.flatMap(ownerInput("owner-0c-wake"), prompt.build);
       const memorySection =
         ownerPrompt.split(PROMPT_HEADINGS.memoryIndex)[1]?.split(TURN_DIVIDER)[0] ?? "";
-      expect(memorySection).toContain("Invented-client-terms-zq");
+      // Outside-sourced notes appear by path and label only (omitting agent-written title/body).
+      expect(memorySection).not.toContain("Invented-client-terms-zq");
       expect(memorySection).toContain(
-        "claims/terms.md) [saved after reading: mail from Lena Rao \\u003clena@brightwell.example\\u003e: Terms]",
+        "- [claim] (claims/terms.md) [saved after reading mail from Lena Rao \\u003clena@brightwell.example\\u003e: Terms; title hidden, open it with memory_read to read it]",
       );
-      expect(memorySection).toContain("Invented-team-status-zq");
-      expect(memorySection).toContain("[saved after reading: a web search]");
+      expect(memorySection).not.toContain("Invented-team-status-zq");
+      expect(memorySection).toContain(
+        "- [claim] (claims/team.md) [saved after reading a web search; title hidden, open it with memory_read to read it]",
+      );
       expect(memorySection).toContain("Invented-unlabelled-zq");
-      expect(memorySection).not.toContain("Invented-unlabelled-zq (claims/unlabelled.md) [saved");
-      // Shared turn's team index also keeps the outside-sourced team item with its mark.
+      expect(memorySection).not.toContain("claims/unlabelled.md) (saved");
+      // Shared turn's team index also shows outside-sourced team items by id + label without title.
       const sharedPrompt = yield* Effect.flatMap(sharedInput("shared-0c-wake"), prompt.build);
-      expect(sharedPrompt).toContain("Invented-team-status-zq");
-      expect(sharedPrompt).toContain("[saved after reading: a web search]");
+      expect(sharedPrompt).not.toContain("Invented-team-status-zq");
+      expect(sharedPrompt).toContain(
+        "- [claim] (id team) [saved after reading a web search; title hidden, open it with memory_read to read it]",
+      );
       expect(sharedPrompt).toContain("Invented-teammate-said-zq");
     }).pipe(Effect.provide(layer)),
 );

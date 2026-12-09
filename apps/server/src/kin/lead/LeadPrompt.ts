@@ -38,7 +38,7 @@ import { fingerprintPrompt, type PromptFingerprint } from "./sessionCarry.ts";
 
 import * as Memory from "../memory/Memory.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
-import { buildTeamIndex } from "../memory/buildIndex.ts";
+import { afterReadingIndexLine, buildTeamIndex } from "../memory/buildIndex.ts";
 import { reaches, reaching, shareable, storedLabels } from "../memory/sensitivity.ts";
 import { checkRuleWake } from "../arrivals/ruleWake.ts";
 import * as Chat from "../chat/KinChatRepository.ts";
@@ -2164,25 +2164,34 @@ export class KinLeadPrompt extends Context.Service<
         };
         const markOutsideIndex = (
           index: string,
-          items: ReadonlyArray<{ readonly id: string; readonly path: string }>,
+          items: ReadonlyArray<{
+            readonly id: string;
+            readonly kind: string;
+            readonly path: string;
+          }>,
           outside: ReadonlyMap<string, string>,
         ): string => {
           if (outside.size === 0 || index === "") return index;
           const labelled = items.flatMap((item) => {
             const stamp = outside.get(item.id);
-            if (stamp === undefined) return [];
-            return [{ id: item.id, path: item.path.replace(/[\r\n\u2028\u2029]/g, " "), stamp }];
+            return stamp === undefined
+              ? []
+              : [{ kind: item.kind, path: item.path.replace(/[\r\n\u2028\u2029]/g, " "), stamp }];
           });
           if (labelled.length === 0) return index;
+          // Any line naming a labelled path loses its title; a title can't keep its own path out.
           return index
             .split("\n")
             .map((line) => {
-              const match = labelled.find(
-                ({ path }) => line.endsWith(`(${path})`) || line.includes(`(${path}) `),
-              );
-              if (match === undefined) return line;
-              const label = renderMemoryMark(match.stamp, true);
-              return `${line} [saved after reading: ${label.replace(/[\r\n\u2028\u2029]/g, " ")}]`;
+              if (!line.startsWith("- [")) return line;
+              const match = labelled.find(({ path }) => line.includes(`(${path})`));
+              return match === undefined
+                ? line
+                : afterReadingIndexLine(
+                    match.kind,
+                    match.path,
+                    renderMemoryMark(match.stamp, true),
+                  );
             })
             .join("\n");
         };

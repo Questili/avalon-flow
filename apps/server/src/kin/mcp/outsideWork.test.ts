@@ -27,7 +27,13 @@ import { KinServer, type Services } from "../KinServer.ts";
 import { companyWork } from "../lead/AgentSession.ts";
 import { KinBudget } from "../lead/KinBudget.ts";
 import { wakeupRun } from "../lead/Audience.testkit.ts";
-import { OUTSIDE_REFUSAL, outsideRead } from "../lead/OutsideContent.ts";
+import {
+  markOutside,
+  OUTSIDE_HTML_REFUSAL,
+  OUTSIDE_REFUSAL,
+  outsideRead,
+  outsideToolAllowed,
+} from "../lead/OutsideContent.ts";
 import { taskOutsideTurn } from "../lead/AgentSession.ts";
 import { CHANGES_CONFIG, MOVES_WORK, OUTSIDE_WORK_REFUSAL } from "../lead/outsideWork.ts";
 import { LEAD_T3_TOOLS } from "../lead/t3Tools.ts";
@@ -121,6 +127,21 @@ const names = [
     ...MOVES_WORK,
     ...CHANGES_CONFIG,
     "t3_project_create",
+    "t3_project_list",
+    "t3_project_read",
+    "t3_environment_links",
+    "t3_environment_read",
+    "read_pull_request_guide",
+    "device_list",
+    "device_screenshot",
+    "preview_resize",
+    "preview_set_appearance",
+    "preview_dialog",
+    "t3_attachment_discard",
+    "device_close",
+    "preview_recording_stop",
+    "html_render",
+    "html_preview",
     ...BROWSING,
     "delegate_task",
     "task_status",
@@ -777,5 +798,61 @@ it.effect(
         "ran",
       );
       assert.isTrue(yield* outsideRead(taskScope));
+    }).pipe(Effect.provide(authorityLayer)),
+);
+
+it.effect(
+  "F7: after an outside read, read-only T3 tools, unwatch/link PR and attachment discard run, while a preview's size, theme and dialogs stay refused and html_render and html_preview say why",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* markOutside({ orgId, wakeupId: "wake-now" }, "mail:test");
+      ran.length = 0;
+      const call = yield* harness("lead");
+      const allowed: ReadonlyArray<readonly [string, object]> = [
+        ["t3_project_list", {}],
+        ["t3_project_read", { projectId: "project-1" }],
+        ["t3_worktree_status", { threadId: threadA }],
+        ["t3_worktree_list", { threadId: threadA }],
+        ["t3_environment_links", {}],
+        ["t3_environment_read", {}],
+        ["list_thread_pull_requests", { threadId: threadA }],
+        ["read_pull_request_guide", {}],
+        ["device_list", {}],
+        ["device_screenshot", {}],
+        ["unwatch_pull_request", { threadId: threadA }],
+        ["link_pull_request", { threadId: threadA, url: "https://example.invalid/pr/1" }],
+        ["link_pull_requests", { threadId: threadA, targets: [] }],
+        ["unlink_pull_request", { threadId: threadA }],
+        ["unlink_pull_requests", { threadId: threadA }],
+        ["t3_attachment_discard", {}],
+        ["device_close", {}],
+        ["preview_recording_stop", {}],
+      ];
+      for (const [tool, args] of allowed) {
+        const res = yield* call(threadA, tool, args);
+        assert.include(res, "ran", tool);
+      }
+      // t3_thread_list is allowed by OUTSIDE_TOOLS (only the cross-thread isolation gate still scopes it).
+      assert.isTrue(
+        yield* outsideToolAllowed(
+          { orgId, agentId: leadA, wakeupId: "wake-now" },
+          "t3_thread_list",
+          {},
+        ),
+      );
+      const threadListRes = yield* call(threadA, "t3_thread_list", {});
+      assert.notInclude(threadListRes, OUTSIDE_REFUSAL);
+      assert.include(threadListRes, OUTSIDE_WORK_REFUSAL.thread);
+      // A live outside page's script can read these and send them on.
+      for (const tool of ["preview_resize", "preview_set_appearance", "preview_dialog"]) {
+        const res = yield* call(threadA, tool, {});
+        assert.include(res, OUTSIDE_REFUSAL, tool);
+      }
+      for (const htmlTool of ["html_render", "html_preview"] as const) {
+        const res = yield* call(threadA, htmlTool, {});
+        assert.include(res, "refused", htmlTool);
+        assert.include(res, OUTSIDE_HTML_REFUSAL, htmlTool);
+      }
     }).pipe(Effect.provide(authorityLayer)),
 );

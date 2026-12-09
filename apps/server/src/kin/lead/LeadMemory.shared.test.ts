@@ -1064,7 +1064,7 @@ it.effect(
 );
 
 it.effect(
-  "0c-label: memory_search and memory_read show afterReading by reader level without marking the turn",
+  "0c-label: memory_search and memory_read show afterReading by reader level and mark the reading turn",
   () =>
     Effect.gen(function* () {
       yield* setup;
@@ -1092,21 +1092,24 @@ it.effect(
         VALUES (${orgId}, ${planted.head.id}, ${mailStamp})
         ON CONFLICT (org_id, item_id) DO UPDATE SET outside_source = excluded.outside_source`;
 
-      // Owner-only turn gets full source detail on search & read, and reading does NOT mark the turn.
+      // Owner-only turn gets full source detail on search & read, and reading marks the turn (F3).
       const ownerSearch = yield* service.search(scopeOf(leads.o), { text: "tariff" });
       const ownerHit = ownerSearch.find((h) => h.id === planted.head.id);
       assert.strictEqual(ownerHit?.afterReading, expectedDetail);
       const ownerRead = yield* service.read(scopeOf(leads.o), { id: planted.head.id });
       assert.strictEqual(ownerRead.afterReading, expectedDetail);
-      assert.isUndefined(yield* outsideStamp({ orgId, wakeupId: `wake-${leads.o}` }));
+      assert.include(
+        (yield* outsideStamp({ orgId, wakeupId: `wake-${leads.o}` })) ?? "",
+        "lena@brightwell.example",
+      );
 
-      // Shared (member) turn sees kind only ("a mail") — never who mailed the owner — and stays unmarked.
+      // Shared (member) turn sees kind only ("a mail") — never who mailed the owner — and is marked too.
       const memberSearch = yield* service.search(scopeOf(leads.a), {});
       const memberHit = memberSearch.find((h) => h.id === planted.head.id);
       assert.strictEqual(memberHit?.afterReading, "a mail");
       assert.notInclude(memberHit?.afterReading ?? "", "lena@brightwell.example");
       const memberRead = yield* service.read(scopeOf(leads.a), { id: planted.head.id });
       assert.strictEqual(memberRead.afterReading, "a mail");
-      assert.isUndefined(yield* outsideStamp({ orgId, wakeupId: `wake-${leads.a}` }));
+      assert.isDefined(yield* outsideStamp({ orgId, wakeupId: `wake-${leads.a}` }));
     }).pipe(Effect.provide(layer)),
 );

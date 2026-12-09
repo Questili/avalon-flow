@@ -63,7 +63,10 @@ export const PAGE_PORT =
 export const PAGE_SELF =
   "Refused: that address is this Avalon Flow itself, which web_page never reads.";
 export const PAGE_NOT_GIVEN =
-  "That address wasn't typed by a person, shown in what this turn read, or saved in company material you can read, so it wasn't opened after reading outside text. Ask the person for the address, or search for it first and open a result link.";
+  "That address wasn't typed by a person, shown in what this turn read, or saved in company material you can read, so it wasn't opened after reading outside text. Ask the person to paste the link, or open an address from something read in this turn.";
+/** ACP sends the agent's spelling as is, so an allowed address opens only as it was given. */
+export const pageSpelling = (address: string) =>
+  `Not opened: after reading outside text, open the address exactly as it was given: ${address}`;
 export const PAGE_NOT_HTTPS = "Refused: Avalon Flow reads only https addresses.";
 export const pageTooSlow = (seconds: number) =>
   `Not read: the page took longer than ${seconds} seconds, so Avalon Flow stopped. Try again later or another page.`;

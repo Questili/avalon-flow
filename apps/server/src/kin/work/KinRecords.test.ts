@@ -616,7 +616,7 @@ it.effect(
       assert.strictEqual(gotByAgent.afterReading, read);
       const queriedByAgent = yield* RecordReads.query(scopeOf(other), { keys: [after] });
       assert.strictEqual(queriedByAgent.records[0]?.afterReading, read);
-      assert.isUndefined(yield* outsideStamp({ orgId, wakeupId: "clean-read-wake" }));
+      assert.isDefined(yield* outsideStamp({ orgId, wakeupId: "clean-read-wake" }));
 
       // Changing state or due date does NOT clear the label.
       const beforeState = yield* OwnerWork.get([owner], { orgId, key: withNotes });
@@ -1019,7 +1019,7 @@ it.effect(
         })}, 0, 0, 'claimed', 'r4-read-wake')`;
       const got = yield* RecordReads.get(scopeOf(other), { key });
       assert.strictEqual(got.afterReading, read);
-      assert.isUndefined(yield* outsideStamp({ orgId, wakeupId: "r4-read-wake" }));
+      assert.isDefined(yield* outsideStamp({ orgId, wakeupId: "r4-read-wake" }));
       yield* LeadWork.update(scopeOf(other), {
         key,
         sourceEventId: "r4-read-event",

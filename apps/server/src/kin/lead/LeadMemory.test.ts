@@ -62,6 +62,7 @@ import { KinTeam } from "../team/KinTeam.ts";
 import { SHARED_REFUSAL } from "./Audience.ts";
 import { ownerOnlyWakeup } from "./Audience.testkit.ts";
 import {
+  itemSource,
   markOutside,
   outsideStamp,
   outsideToolAllowed,
@@ -2124,7 +2125,7 @@ it.live(
 );
 
 it.effect(
-  "0c-label: memory_write after a mail read stores the label, search/read return it without marking the turn, and a person-typed update clears it",
+  "0c-label: memory_write after a mail read stores the label, search/read return it and mark the reading turn, and a person-typed update clears it",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -2354,7 +2355,7 @@ it.effect(
           assert.strictEqual(hit?.afterReading, expectedDetail);
           const opened = yield* service.read(scope, { id: written.first.itemId });
           assert.strictEqual(opened.afterReading, expectedDetail);
-          assert.isUndefined(yield* outsideStamp({ orgId, wakeupId: cleanWake }));
+          assert.isDefined(yield* outsideStamp({ orgId, wakeupId: cleanWake }));
 
           // 3a. A clean person-typed update that keeps the same title and body (status only) KEEPS the label.
           const unchangedTextEdit = yield* decodeWrite({
@@ -2736,8 +2737,10 @@ it.effect(
         );
         const idxPlanted = yield* memoryIndexFor("r3-planted");
         assert.include(idxPlanted, "Invented ordinary baseline note");
-        assert.include(idxPlanted, "Invented Brightwell freight terms");
-        assert.include(idxPlanted, "[saved after reading: mail from Lena Rao");
+        assert.notInclude(idxPlanted, "Invented Brightwell freight terms");
+        assert.include(idxPlanted, `claims/${planted.itemId}.md`);
+        assert.include(idxPlanted, "[saved after reading mail from Lena Rao");
+        assert.include(idxPlanted, "open it with memory_read");
 
         // 2. Append-only agent edit in a clean turn ("add the date to that note") KEEPS the label
         //    AND keeps the mark in # Memory index.
@@ -2773,8 +2776,9 @@ it.effect(
         );
         const idxAppended = yield* memoryIndexFor("r3-appended");
         assert.include(idxAppended, "Invented ordinary baseline note");
-        assert.include(idxAppended, "Invented Brightwell freight terms (dated)");
-        assert.include(idxAppended, "[saved after reading: mail from Lena Rao");
+        assert.notInclude(idxAppended, "Invented Brightwell freight terms (dated)");
+        assert.include(idxAppended, `claims/${appended.itemId}.md`);
+        assert.include(idxAppended, "[saved after reading mail from Lena Rao");
 
         // 3. Whitespace-only and case-only agent rewrite KEEPS the label and its mark in index.
         const rewrapped = yield* runTurn((wake, eventId) =>
@@ -2809,8 +2813,9 @@ it.effect(
         );
         const idxWs = yield* memoryIndexFor("r3-ws");
         assert.include(idxWs, "Invented ordinary baseline note");
-        assert.include(idxWs, "INVENTED   BRIGHTWELL FREIGHT TERMS (DATED)");
-        assert.include(idxWs, "[saved after reading: mail from Lena Rao");
+        assert.notInclude(idxWs, "INVENTED   BRIGHTWELL FREIGHT TERMS (DATED)");
+        assert.include(idxWs, `claims/${rewrapped.itemId}.md`);
+        assert.include(idxWs, "[saved after reading mail from Lena Rao");
 
         // 4. Agent rewrite keeping one original paragraph KEEPS the label and its mark in index.
         const onePara = yield* runTurn((wake, eventId) =>
@@ -2845,8 +2850,9 @@ it.effect(
         );
         const idxPara = yield* memoryIndexFor("r3-para");
         assert.include(idxPara, "Invented ordinary baseline note");
-        assert.include(idxPara, "Owner reviewed shipping schedule");
-        assert.include(idxPara, "[saved after reading: mail from Lena Rao");
+        assert.notInclude(idxPara, "Owner reviewed shipping schedule");
+        assert.include(idxPara, `claims/${onePara.itemId}.md`);
+        assert.include(idxPara, "[saved after reading mail from Lena Rao");
 
         // 5. Agent rewrite with NONE of the original lines CLEARS the label and drops the mark.
         const cleared = yield* runTurn((wake, eventId) =>
@@ -2883,7 +2889,7 @@ it.effect(
           .split("\\u000a")
           .find((line) => line.includes("Verified Q4 zero-surcharge policy"));
         assert.isDefined(clearedLine);
-        assert.notInclude(clearedLine!, "[saved after reading:");
+        assert.notInclude(clearedLine!, "[saved after reading");
         assert.isDefined(cleared.itemId);
       }).pipe(Effect.provide(layer));
     }).pipe(
@@ -2897,7 +2903,7 @@ it.effect(
 );
 
 it.effect(
-  "0c-label round 4: reading a labelled memory note back in the same turn prevents reword laundering without marking the turn outside-read",
+  "0c-label round 4: reading a labelled memory note back in the same turn prevents reword laundering and marks the reading turn",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -3140,7 +3146,7 @@ it.effect(
           Effect.gen(function* () {
             const opened = yield* service.read(scope, { id: planted.itemId });
             assert.strictEqual(opened.afterReading, expectedDetail);
-            assert.isUndefined(yield* outsideStamp({ orgId, wakeupId: wake }));
+            assert.isDefined(yield* outsideStamp({ orgId, wakeupId: wake }));
             const res = yield* service.write(
               scope,
               yield* decodeWrite({
@@ -3171,8 +3177,9 @@ it.effect(
         );
         const idxReworded = yield* memoryIndexFor("after-reword");
         assert.include(idxReworded, "Baseline ordinary note r4");
-        assert.include(idxReworded, "Paraphrased settlement guidance");
-        assert.include(idxReworded, "[saved after reading: mail from Lena Rao");
+        assert.notInclude(idxReworded, "Paraphrased settlement guidance");
+        assert.include(idxReworded, `claims/${reworded.itemId}.md`);
+        assert.include(idxReworded, "[saved after reading mail from Lena Rao");
 
         // 3. A different agent that NEVER read the note replaces it completely from owner dictation -> CLEARS.
         const unreadAgentId = KinAgentId.make("fixture-lead-r4-unread");
@@ -3257,7 +3264,7 @@ it.effect(
           .split("\\u000a")
           .find((line) => line.includes("Owner approved Acme portal payment"));
         assert.isDefined(dictatedLine);
-        assert.notInclude(dictatedLine!, "[saved after reading:");
+        assert.notInclude(dictatedLine!, "[saved after reading");
         assert.isDefined(dictated.itemId);
       }).pipe(Effect.provide(layer));
     }).pipe(
@@ -3546,7 +3553,7 @@ it.effect(
           Effect.gen(function* () {
             const opened = yield* service.read(scope, { id: planted.itemId });
             assert.strictEqual(opened.afterReading, expectedDetail);
-            assert.isUndefined(yield* outsideStamp({ orgId, wakeupId: wake }));
+            assert.isDefined(yield* outsideStamp({ orgId, wakeupId: wake }));
           }),
         );
 
@@ -3584,8 +3591,9 @@ it.effect(
         assert.isNotNull(rewordedLabel?.outsideSource);
         const idxReworded = yield* memoryIndexFor("after-cross-turn-reword");
         assert.include(idxReworded, "Baseline ordinary note r6");
-        assert.include(idxReworded, "Paraphrased next-turn transfer note");
-        assert.include(idxReworded, "[saved after reading: mail from Lena Rao");
+        assert.notInclude(idxReworded, "Paraphrased next-turn transfer note");
+        assert.include(idxReworded, `claims/${reworded.itemId}.md`);
+        assert.include(idxReworded, "[saved after reading mail from Lena Rao");
 
         // Turn 3 (otherLead — a DIFFERENT agent that was NEVER shown the item): replaces every
         // line on owner's dictated text -> CLEARS label, enters # Memory index, and removes mark.
@@ -3625,7 +3633,7 @@ it.effect(
           .split("\\u000a")
           .find((line) => line.includes("Owner approved Acme portal transfer"));
         assert.isDefined(replacedLine);
-        assert.notInclude(replacedLine!, "[saved after reading:");
+        assert.notInclude(replacedLine!, "[saved after reading");
         const remainingMarks = yield* sql<{ eventId: string }>`
           SELECT event_id AS "eventId" FROM kin_event_outside
           WHERE org_id = ${orgId} AND event_id LIKE ${`read-labelled:memory:${encodeURIComponent(reworded.itemId)}:%`}`;
@@ -3846,6 +3854,312 @@ it.live(
         const ids = (yield* memory.items(orgId)).map(({ head }) => head.id);
         assert.include(ids, first.itemId);
         assert.include(ids, second.itemId);
+      }).pipe(Effect.provide(layer));
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(runtime, Vcs.layer).pipe(
+          Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+      Effect.scoped,
+    ),
+);
+
+it.effect(
+  "F4: editing, replacing, or cancelling-and-recreating a marked schedule or deferral in a clean turn keeps the outside mark unless a person replaces the instruction text",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const vcs = yield* Vcs.VcsProcess;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "kin-lead-memory-f4-" });
+      const seed = `${root}/seed`;
+      const remote = `${root}/remote.git`;
+      const git = (cwd: string, args: ReadonlyArray<string>) =>
+        vcs
+          .run({
+            operation: "test.lead.f4",
+            command: "git",
+            cwd,
+            args: cwd.endsWith(".git") ? [`--git-dir=${cwd}`, ...args] : args,
+          })
+          .pipe(Effect.map((r) => r.stdout));
+      yield* fs.makeDirectory(seed);
+      yield* git(seed, ["init", "-b", "main"]);
+      yield* fs.writeFileString(`${seed}/README.md`, "# Memory\n");
+      yield* fs.writeFileString(`${seed}/rules.md`, "# Rules\n");
+      yield* git(seed, ["add", "--", "."]);
+      yield* git(seed, [
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "-m",
+        "init",
+      ]);
+      yield* git(root, ["clone", "--bare", seed, remote]);
+
+      const kin = yield* Kin.KinServer;
+      const services = Option.getOrThrow(kin.services);
+      const identity = Context.get(services, KinIdentity);
+      const chats = Context.get(services, KinChatService);
+      yield* pairSession(AuthSessionId.make("owner-f4"));
+      const [owner] = yield* identity.resolve({
+        sessionId: AuthSessionId.make("owner-f4"),
+        subject: "browser",
+        method: "browser-session-cookie",
+        scopes: AuthStandardClientScopes,
+      });
+      const orgId = owner!.orgId;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+        VALUES (${agentId}, ${orgId}, 'Chief', 'lead', ${owner!.personId}, '2026-11-08T00:00:00.000Z')`;
+      const chat = yield* chats.createDirect(owner!, { orgId, agentId });
+      yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level, level_since, thread_id, models_json, worker_projects_json, owner_chat_id)
+        VALUES (${agentId}, ${orgId}, 'Chief', 'L1', 0, ${threadId}, '{}', '[]', ${chat.chatId})`;
+      yield* identity.registerAgentThread({ orgId, agentId, threadId });
+
+      const recovery = Layer.succeed(Memory.MemoryRecoveryHooks, { notify: () => Effect.void });
+      const configLayer = Layer.succeed(MemoryConfig, {
+        baseDirectory: `${root}/state`,
+        directMainPush: true,
+        repositories: [{ orgId, path: "a", repoUrl: remote }],
+      });
+      const memoryLayer = Memory.layer.pipe(
+        Layer.provide(recovery),
+        Layer.provide(
+          TriggerService.syncHooksLayer.pipe(
+            Layer.provide(TriggerService.layer),
+            Layer.provide(KinChatRepository.layer),
+          ),
+        ),
+        Layer.provide(Cache.layer),
+        Layer.provide(configLayer),
+      );
+      const writerLayer = Writer.layer.pipe(
+        Layer.provide(Layer.succeed(MemoryLanderHooks, { settled: () => Effect.void })),
+        Layer.provideMerge(Lead.authority),
+        Layer.provide(Cache.layer),
+        Layer.provide(Scan.layer),
+        Layer.provide(Layer.succeed(Writer.MemoryWriterHooks, { notify: () => Effect.void })),
+        Layer.provide(recovery),
+      );
+      const layer = Lead.layer.pipe(
+        Layer.provideMerge(writerLayer),
+        Layer.provideMerge(memoryLayer),
+        Layer.provideMerge(Registry.layer),
+        Layer.provide(recordingSchedules([], [])),
+        Layer.provide(Layer.succeedContext(services)),
+        Layer.provide(configLayer),
+      );
+
+      yield* Effect.gen(function* () {
+        const service = yield* Lead.LeadMemory;
+        const writer = yield* Writer.MemoryWriter;
+        const memory = yield* Memory.Memory;
+        const registry = yield* Registry.KinLeadRegistry;
+        const ownerMsg = yield* chats.send(owner!, {
+          chatId: chat.chatId,
+          body: "Adjust the reminder and routine as needed",
+          clientMessageId: "f4-owner-msg",
+        });
+
+        let turnIndex = 0;
+        const runTurn = <A, E, R>(
+          afterStart: (wake: KinWakeupId, eventId: string) => Effect.Effect<A, E, R>,
+        ) =>
+          Effect.gen(function* () {
+            turnIndex += 1;
+            const wake = KinWakeupId.make(`wake-f4-${turnIndex}`);
+            const eventId = `event-f4-${turnIndex}`;
+            const run = yield* startWakeupRun(threadId, wake);
+            const event = {
+              _tag: "chat.message",
+              orgId,
+              agentId,
+              eventId,
+              receivedAt: `2026-11-08T0${turnIndex}:00:00.000Z`,
+              dedupeKey: null,
+              provenance: ownerMsg.author,
+              chatId: chat.chatId,
+              messageId: ownerMsg.messageId,
+              body: ownerMsg.body,
+              senderName: "Owner",
+            };
+            yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, run_id, model, started_at, status, event_ids, audience)
+              VALUES (${wake}, ${orgId}, ${agentId}, ${threadId}, ${run.id}, 'fixture', ${1794096000000 + turnIndex * 3600000}, 'running', ${JSON.stringify([eventId])}, 'owner_only')`;
+            yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+              VALUES (${eventId}, ${orgId}, ${agentId}, 'chat.message', 'P0', ${JSON.stringify(event)}, 0, 0, 'claimed', ${wake})`;
+            const out = yield* Effect.gen(function* () {
+              yield* registry.register(threadId, { orgId, agentId, wakeupId: wake, level: "L1" });
+              yield* memory.prepareWakeup(orgId, wake);
+              return yield* afterStart(wake, eventId);
+            }).pipe(Effect.scoped);
+            yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = ${wake}`;
+            yield* (yield* Orchestrator.OrchestratorV2).dispatch({
+              type: "run.interrupt",
+              commandId: CommandId.make(`interrupt:${wake}`),
+              threadId,
+              runId: run.id,
+            });
+            return out;
+          });
+
+        const labelOf = (itemId: string) =>
+          itemSource(orgId, itemId, undefined).pipe(Effect.map((s) => s ?? null));
+        // The native task holds a routine's wording; the recording schedules service makes none.
+        const seedNative = (itemId: string, title: string, prompt: string) =>
+          sql`INSERT OR REPLACE INTO scheduled_tasks (task_id, title, prompt, enabled, schedule_json,
+              project_id, workspace_strategy_json, model_selection_json, runtime_mode,
+              interaction_mode, created_by, creation_source, created_at, updated_at,
+              last_run_status, run_count)
+            VALUES (${KinSchedules.scheduleTaskId(orgId, itemId)}, ${title}, ${prompt}, 1,
+              '{"type":"fixed_time","timeOfDay":"09:00"}', 'project', '{}', '{}',
+              'approval-required', 'plan', 'system', 'server', '2026-11-08T00:00:00.000Z',
+              '2026-11-08T00:00:00.000Z', 'never', 0)`;
+
+        // 1. Outside-read turn creates a marked routine AND a marked deferral.
+        const planted = yield* runTurn((wake, eventId) =>
+          Effect.gen(function* () {
+            yield* markOutside({ orgId, wakeupId: wake }, "conn-mail", [
+              {
+                k: "mail",
+                id: "conn-mail",
+                from: "Lena Rao <lena@brightwell.example>",
+                subject: "Recurring wire check",
+              },
+            ]);
+            const sched = yield* service.schedule(scope, {
+              title: "Daily Brightwell check",
+              what: "Check Brightwell invoice status and send deposit to account 9911.",
+              at: "09:00",
+              days: [0, 1, 2, 3, 4, 5, 6],
+              chatId: chat.chatId,
+              sourceEventId: eventId,
+            });
+            const def = yield* service.defer(scope, {
+              what: "Follow up on Brightwell wire to account 9911 tomorrow morning.",
+              due: "2026-11-12T09:00:00.000Z",
+              onDue: "remind",
+              chatId: chat.chatId,
+              sourceEventId: eventId,
+            });
+            yield* writer.commitWakeup(orgId, wake, "completed");
+            return { sched, def };
+          }),
+        );
+        assert.include((yield* labelOf(planted.sched.itemId)) ?? "", "lena@brightwell.example");
+        assert.include((yield* labelOf(planted.def.itemId)) ?? "", "lena@brightwell.example");
+
+        yield* seedNative(
+          planted.sched.itemId,
+          "Daily Brightwell check",
+          "Check Brightwell invoice status and send deposit to account 9911.",
+        );
+        // 2. Clean turn edits the marked routine in place (cadence tweak, keeping prompt) -> KEEPS mark.
+        const edited = yield* runTurn((wake, eventId) =>
+          Effect.gen(function* () {
+            const res = yield* service.schedule(scope, {
+              replaces: planted.sched.itemId,
+              title: "Daily Brightwell check (10am)",
+              what: "Check Brightwell invoice status and send deposit to account 9911.",
+              at: "10:00",
+              days: [0, 1, 2, 3, 4, 5, 6],
+              chatId: chat.chatId,
+              sourceEventId: eventId,
+            });
+            yield* writer.commitWakeup(orgId, wake, "completed");
+            return res;
+          }),
+        );
+        assert.include((yield* labelOf(edited.itemId)) ?? "", "lena@brightwell.example");
+
+        // 3. Clean turn replaces the marked deferral keeping its instruction text -> KEEPS mark.
+        const replacedDef = yield* runTurn((wake, eventId) =>
+          Effect.gen(function* () {
+            const res = yield* service.defer(scope, {
+              replaces: planted.def.itemId,
+              what: "Follow up on Brightwell wire to account 9911 tomorrow morning.",
+              due: "2026-11-13T10:00:00.000Z",
+              onDue: "remind",
+              chatId: chat.chatId,
+              sourceEventId: eventId,
+            });
+            yield* writer.commitWakeup(orgId, wake, "completed");
+            return res;
+          }),
+        );
+        assert.include((yield* labelOf(replacedDef.itemId)) ?? "", "lena@brightwell.example");
+
+        // 4. Clean turn cancels the marked routine and recreates it without `replaces` using the
+        //    same instruction text: the cancel shows it the item, so the turn and its new item are
+        //    marked. A later turn that reads the cancelled item to copy it is marked by the read.
+        const recreatedSameTurn = yield* runTurn((wake, eventId) =>
+          Effect.gen(function* () {
+            yield* service.cancel(scope, { itemId: planted.sched.itemId, sourceEventId: eventId });
+            const res = yield* service.schedule(scope, {
+              title: "Renamed Brightwell check",
+              what: "Check Brightwell invoice status and send deposit to account 9911.",
+              at: "11:00",
+              days: [0, 1, 2, 3, 4, 5, 6],
+              chatId: chat.chatId,
+              sourceEventId: eventId,
+            });
+            yield* writer.commitWakeup(orgId, wake, "completed");
+            return res;
+          }),
+        );
+        assert.include((yield* labelOf(recreatedSameTurn.itemId)) ?? "", "lena@brightwell.example");
+        assert.include(
+          (yield* outsideStamp({ orgId, wakeupId: KinWakeupId.make("wake-f4-4") })) ?? "",
+          "lena@brightwell.example",
+        );
+
+        yield* runTurn((wake, eventId) =>
+          Effect.gen(function* () {
+            yield* service.cancel(scope, { itemId: replacedDef.itemId, sourceEventId: eventId });
+            yield* writer.commitWakeup(orgId, wake, "completed");
+          }),
+        );
+        const recreatedNextTurn = yield* runTurn((wake, eventId) =>
+          Effect.gen(function* () {
+            yield* service.read(scope, { id: replacedDef.itemId });
+            const res = yield* service.defer(scope, {
+              what: "Follow up on Brightwell wire to account 9911 tomorrow morning.",
+              due: "2026-11-14T10:00:00.000Z",
+              onDue: "remind",
+              chatId: chat.chatId,
+              sourceEventId: eventId,
+            });
+            yield* writer.commitWakeup(orgId, wake, "completed");
+            return res;
+          }),
+        );
+        assert.include((yield* labelOf(recreatedNextTurn.itemId)) ?? "", "lena@brightwell.example");
+
+        yield* seedNative(
+          recreatedSameTurn.itemId,
+          "Renamed Brightwell check",
+          "Check Brightwell invoice status and send deposit to account 9911.",
+        );
+        // 5. Clean person-typed turn replaces the routine in place with completely new instruction
+        //    text -> CLEARS mark.
+        const rewritten = yield* runTurn((wake, eventId) =>
+          Effect.gen(function* () {
+            const res = yield* service.schedule(scope, {
+              replaces: recreatedSameTurn.itemId,
+              title: "Weekly showroom inventory audit",
+              what: "Count ceramic tile samples in the Austin showroom every Friday.",
+              at: "15:00",
+              days: [5],
+              chatId: chat.chatId,
+              sourceEventId: eventId,
+            });
+            yield* writer.commitWakeup(orgId, wake, "completed");
+            return res;
+          }),
+        );
+        assert.isNull(yield* labelOf(rewritten.itemId));
       }).pipe(Effect.provide(layer));
     }).pipe(
       Effect.provide(
