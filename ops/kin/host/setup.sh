@@ -63,6 +63,28 @@ run_as_user() {
   fi
 }
 
+# Run a bwrap probe under the same User, Group, NoNewPrivileges=yes, and
+# AppArmorProfile=-kin-agent-bwrap context as kin-agent@.service so the probe
+# cannot pass when the real unit would be blocked by AppArmor/NNP.
+run_bwrap_unit_probe() {
+  local bwrap_bin="$1"
+  shift
+  if command -v systemd-run >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+    systemd-run --wait --pipe --quiet --collect \
+      --property="User=$AGENT_USER" \
+      --property="Group=$AGENT_USER" \
+      --property="NoNewPrivileges=yes" \
+      --property="AppArmorProfile=-kin-agent-bwrap" \
+      -- "$bwrap_bin" \
+      --unshare-user --disable-userns --unshare-net --unshare-pid \
+      --ro-bind / / --proc /proc --dev /dev -- "$@"
+  else
+    run_as_user "$AGENT_USER" "$bwrap_bin" \
+      --unshare-user --disable-userns --unshare-net --unshare-pid \
+      --ro-bind / / --proc /proc --dev /dev -- "$@"
+  fi
+}
+
 # Verify a path and every ancestor up to / are root-owned and not group/other writable.
 # When allow_tmp_root=1, /tmp itself (1777) is allowed for test staging dirs.
 check_root_owned_tree_ancestors() {
@@ -689,12 +711,12 @@ profile kin-agent-bwrap $AGENT_OPT_DIR/bwrap flags=(unconfined) {
       fi
     fi
 
-    # Verify the selected bwrap binary can actually start a user namespace as $AGENT_USER;
-    # if an existing distro profile blocks it, leave that profile untouched and skip the fence cleanly.
+    # Verify the selected bwrap binary can actually start a user namespace as $AGENT_USER
+    # under the same NoNewPrivileges=yes + AppArmorProfile=-kin-agent-bwrap context used by
+    # kin-agent@.service; if AppArmor still blocks it, skip the fence cleanly.
     if [ "$DRY_RUN" -eq 0 ] && [ -z "$FENCE_SKIPPED_REASON" ]; then
-      if ! run_as_user "$AGENT_USER" "$FENCE_BWRAP_BIN" \
-        --unshare-user --disable-userns --ro-bind / / -- /bin/true >/dev/null 2>&1; then
-        FENCE_SKIPPED_REASON="AppArmor ($APPARMOR_DESC) blocked $FENCE_BWRAP_BIN from creating a user namespace as $AGENT_USER."
+      if ! run_bwrap_unit_probe "$FENCE_BWRAP_BIN" /bin/true >/dev/null 2>&1; then
+        FENCE_SKIPPED_REASON="AppArmor ($APPARMOR_DESC) blocked $FENCE_BWRAP_BIN from creating a user namespace as $AGENT_USER under NoNewPrivileges=yes."
       fi
     fi
   elif [ "$DRY_RUN" -eq 0 ] && [ -z "$FENCE_SKIPPED_REASON" ] && [ -e "$AGENT_OPT_DIR/bwrap" ]; then
@@ -986,10 +1008,33 @@ check_sandbox_tools() {
 
 check_sandbox_can_start() {
   [ -x "$FENCE_BWRAP_BIN" ] || return 1
-  run_as_user "$AGENT_USER" "$FENCE_BWRAP_BIN" \
-    --unshare-user --disable-userns --unshare-net --unshare-pid \
-    --ro-bind / / --proc /proc --dev /dev -- \
-    /bin/sh -c '! unshare -r true 2>/dev/null'
+  run_bwrap_unit_probe "$FENCE_BWRAP_BIN" /bin/sh -c '! unshare -r true 2>/dev/null'
+}
+
+print_selftest_diagnostics() {
+  local rc="$1" out="$2" unit_log aa_log
+  printf '    self-test exit code: %s\n' "$rc"
+  if [ -n "$out" ]; then
+    printf '    self-test output:\n'
+    printf '%s\n' "$out" | sed 's/^/      /'
+  else
+    printf '    self-test output: (none)\n'
+  fi
+  if command -v journalctl >/dev/null 2>&1; then
+    unit_log="$(journalctl -u 'kin-agent@*' --since '-2 min' --no-pager 2>/dev/null | tail -n 40 || true)"
+    if [ -n "$unit_log" ]; then
+      printf '    kin-agent@* journal (last 40 lines):\n'
+      printf '%s\n' "$unit_log" | sed 's/^/      /'
+    fi
+    aa_log="$(journalctl -k --since '-2 min' --no-pager 2>/dev/null | grep -i -E 'apparmor|audit' | tail -n 20 || true)"
+  fi
+  if [ -z "${aa_log:-}" ] && command -v dmesg >/dev/null 2>&1; then
+    aa_log="$(dmesg 2>/dev/null | grep -i -E 'apparmor|audit' | tail -n 20 || true)"
+  fi
+  if [ -n "${aa_log:-}" ]; then
+    printf '    kernel apparmor/audit log (last 20 lines):\n'
+    printf '%s\n' "$aa_log" | sed 's/^/      /'
+  fi
 }
 
 BWRAP_LABEL="bubblewrap"
@@ -1021,9 +1066,11 @@ else
     printf '  – fence self-test: runs once %s is installed\n' "$AGENT_OPT_DIR"
   else
     selftest_out=""
+    selftest_rc=0
     if selftest_out="$(run_as_user "$KIN_USER" "$AGENT_OPT_DIR/node" "$AGENT_OPT_DIR/client.ts" --selftest --socket /run/kin-agent/runner.sock --mcp-port "$KIN_PORT" --canary "$KIN_HOME/.t3/.kin-fence-selftest" 2>&1)"; then
       printf '  ✓ %s\n' "$SELFTEST_LABEL"
     else
+      selftest_rc=$?
       other_fails="$(printf '%s\n' "$selftest_out" | grep '^FAIL ' | grep -Ev '^FAIL (online|internet)\b' || true)"
       has_online_fail="$(printf '%s\n' "$selftest_out" | grep -E '^FAIL (online|internet)\b' || true)"
       has_pass="$(printf '%s\n' "$selftest_out" | grep '^PASS ' || true)"
@@ -1031,7 +1078,8 @@ else
         # Online reachability is non-fatal on an offline host once every local isolation check passes.
         printf '  ✓ fence self-test: local walls passed (offline: couldn'\''t reach the internet through the fence; is this computer online?)\n'
       else
-        printf '  ✗ %s\n' "$SELFTEST_LABEL"
+        printf '  ✗ %s (exit %s)\n' "$SELFTEST_LABEL" "$selftest_rc"
+        print_selftest_diagnostics "$selftest_rc" "$selftest_out"
         FAILED=1
       fi
     fi

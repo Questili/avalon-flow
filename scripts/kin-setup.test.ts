@@ -142,6 +142,7 @@ describe("kin setup.sh agent fence", () => {
     expect(service).toContain("PrivateTmp=yes");
     expect(service).toContain("PrivateIPC=yes");
     expect(service).toContain("NoNewPrivileges=yes");
+    expect(service).toContain("AppArmorProfile=-kin-agent-bwrap");
     expect(service).toContain("ProtectProc=invisible");
     expect(service).toContain("RestrictNamespaces=user net mnt pid");
     expect(service).toContain("RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK");
@@ -155,6 +156,9 @@ describe("kin setup.sh agent fence", () => {
     const setupText = NodeFS.readFileSync(SCRIPT, "utf8");
     expect(setupText).not.toContain("profile bwrap /usr/bin/bwrap");
     expect(setupText).not.toContain("/etc/apparmor.d/bwrap\n");
+    expect(setupText).toContain('property="NoNewPrivileges=yes"');
+    expect(setupText).toContain('property="AppArmorProfile=-kin-agent-bwrap"');
+    expect(setupText).toContain("print_selftest_diagnostics");
   });
 
   it("detaches every root-to-user runuser/sudo invocation with setsid and redirected stdin (TIOCSTI defense)", () => {

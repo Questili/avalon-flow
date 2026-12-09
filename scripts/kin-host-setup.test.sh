@@ -198,6 +198,18 @@ cleanup() {
 }
 trap cleanup EXIT
 
+dump_fence_diagnostics() {
+  echo "--- kin-agent@* journal (last 40 lines) ---" >&2
+  journalctl -u 'kin-agent@*' --since '-2 min' --no-pager 2>/dev/null | tail -n 40 >&2 || true
+  echo "--- kernel apparmor/audit log (last 20 lines) ---" >&2
+  local aa_log
+  aa_log="$(journalctl -k --since '-2 min' --no-pager 2>/dev/null | grep -i -E 'apparmor|audit' | tail -n 20 || true)"
+  if [ -z "$aa_log" ] && command -v dmesg >/dev/null 2>&1; then
+    aa_log="$(dmesg 2>/dev/null | grep -i -E 'apparmor|audit' | tail -n 20 || true)"
+  fi
+  printf '%s\n' "${aa_log:-(none)}" >&2
+}
+
 fail() {
   echo "FAIL: $*" >&2
   exit 1
@@ -417,7 +429,10 @@ JSON
   set -e
   echo "H1 attack run output (rc=$H1_RC):"
   printf '%s\n' "$H1_OUT"
-  [ "$H1_RC" -eq 0 ] || fail "H1 attack run exited with $H1_RC"
+  if [ "$H1_RC" -ne 0 ]; then
+    dump_fence_diagnostics
+    fail "H1 attack run exited with $H1_RC"
+  fi
   if printf '%s' "$H1_OUT" | grep -q "H1_PROTECTED_BY_PARENT_DIR"; then
     fail "H1 REGRESSION: unprivileged symlink leaked protected file through kin-agent@.service!"
   fi
@@ -530,7 +545,10 @@ PY
 
   echo "Combined E2E output (rc=$E2E_RC):"
   printf '%s\n' "$E2E_OUT"
-  [ "$E2E_RC" -eq 0 ] || fail "Combined E2E exited with $E2E_RC"
+  if [ "$E2E_RC" -ne 0 ]; then
+    dump_fence_diagnostics
+    fail "Combined E2E exited with $E2E_RC"
+  fi
   printf '%s' "$E2E_OUT" | grep -q '^E2E_OUT=ok$' || fail "Combined E2E missing E2E_OUT=ok"
   printf '%s' "$E2E_OUT" | grep -q "^UID=$AGENT_UID$" || fail "Combined E2E did not run as $AGENT_USER ($AGENT_UID)"
   printf '%s' "$E2E_OUT" | grep -q '^TOOL=SYNCED_TOOL_OK$' || fail "Combined E2E could not run 0700 synced tool from /var/lib/kin-agent/tools"
