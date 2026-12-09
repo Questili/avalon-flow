@@ -24,7 +24,7 @@ VARIABLES
   phase, final, turn, pending, widened, objUsed, last,
   turnMsgs, pitches, objections, origin, told, checkIns,
   beside,                      \* discussions opened for the same ask beside the one Kin opened
-  stopped                      \* a person pressed Stop in the Team room during it
+  stopped                      \* who pressed a Stop that counts in the Team room: "none", "owner", "co", "mem"
 
 side == <<openNow, access, room, leak, changes, hs, wants, reports, asks, opened, plain>>
 talk == <<phase, final, turn, pending, widened, objUsed, last,
@@ -36,7 +36,7 @@ TalkInit ==
   /\ widened = FALSE /\ objUsed = FALSE /\ last = "none"
   /\ turnMsgs = 0
   /\ pitches = 0 /\ objections = 0 /\ origin \in {"owner", "agent", "person"} /\ told = 0 /\ checkIns = 0
-  /\ beside = 0 /\ stopped = FALSE
+  /\ beside = 0 /\ stopped = "none"
   \* team/turns.ts askedByPerson: O, named first, holds the first turn; the other named is asked next.
   /\ pending \in IF origin = "person" THEN {<<Turn(a, "named")>> : a \in {"D", "C"}} ELSE {<<>>}
 
@@ -223,7 +223,7 @@ Says(who, intent, to, widen, end, touches) ==
   /\ stage = "talk" /\ Allowed(who, intent, widen, end)
   /\ last' = who /\ widened' = (widened \/ widen)
   /\ objections' = objections + (IF turn.kind = "object" THEN 1 ELSE 0)
-  /\ stopped' = (stopped /\ Broken # "stop-lost-on-say")
+  /\ stopped' = IF Broken = "stop-lost-on-say" THEN "none" ELSE stopped
   /\ LET wasClosing == turn.kind = "closing"
          objector == IF \E a \in touches : a # who /\ a # "C" THEN CHOOSE a \in touches : a # who /\ a # "C"
                      ELSE IF last # "none" /\ last # who /\ last # "C" THEN last
@@ -281,18 +281,25 @@ Cut ==
   /\ pitches' = 0
   /\ UNCHANGED <<stage, side, widened, objUsed, last, objections, origin, checkIns, beside, stopped>>
 
-(* KinStop.stopAll on the Team room: a person presses Stop while it runs. Its queued turn expires
-   marked _stoppedBy, or its running turn is interrupted marked _personStopped. *)
+(* Owner level now: the owner, or a co-owner (people/KinAccess.ts ownerLevel). *)
+OwnerLevel(p) == p = "owner" \/ (p \in {"co", "mem"} /\ access[p] = "co_owner")
+
+(* KinStop.stopAll or KinStop.interrupt in the Team room: a person presses Stop while it runs. It
+   counts only for someone owner-level, the people who read the room (lead/groupStop.ts
+   kinStopRule "allowed"; KinTeam.mayStopRoom checks it again before ending anything). Anyone
+   else's Stop changes nothing here: a turn of theirs that ends counts as a pass. *)
 PersonStops ==
-  /\ stage = "talk" /\ ~final /\ ~stopped
-  /\ stopped' = TRUE
+  \E p \in {"owner", "co", "mem"} :
+  /\ stage = "talk" /\ ~final /\ stopped = "none"
+  /\ (OwnerLevel(p) \/ Broken = "member-stops")
+  /\ stopped' = p
   /\ UNCHANGED <<stage, side, phase, final, turn, pending, widened, objUsed, last,
                  turnMsgs, pitches, objections, origin, told, checkIns, beside>>
 
-(* KinTeam.sweep finds the stopped turn's event expired, or KinTeam.wakeupEnded the stopped
-   wake-up, and every discussion it took a turn in ends (turns.ts afterStop): parked, told. *)
+(* KinTeam.roomStopped in the Stop's own write, or KinTeam.wakeupEnded / sweep for the stopped
+   wake-up, ends the discussions that Stop reaches (turns.ts afterStop): parked, told. *)
 StopEnds ==
-  /\ stage = "talk" /\ stopped /\ ~final /\ Broken # "stop-ignored"
+  /\ stage = "talk" /\ stopped # "none" /\ ~final /\ Broken # "stop-ignored"
   /\ Settle("parked", TRUE, NoTurn, <<>>, 0)
   /\ pitches' = 0
   /\ UNCHANGED <<stage, side, widened, objUsed, last, objections, origin, checkIns, beside, stopped>>
@@ -356,6 +363,8 @@ OnePitchPerMessage == pitches <= 1
 OneObjection == objections <= 1
 TeammateNeverReads == ~leak
 ToldOnce == told <= 1
+\* Only an owner-level person's Stop ends a discussion.
+OnlyOwnerLevelStops == stopped = "none" \/ OwnerLevel(stopped)
 ReportOnce == reports <= 1
 \* An answer the asker didn't ask for is not copied back to it.
 UnaskedStaysThere == ~wants => reports = 0

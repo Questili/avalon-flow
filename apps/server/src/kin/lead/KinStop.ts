@@ -86,15 +86,16 @@ export type KinStopFanOut = {
 };
 type StopError = KinChatError | PersistenceSqlError;
 /**
- * What a person's Stop in a chat also ends, inside the write that records it: the Team room's
- * open discussions (`KinTeam`, which depends on this service, so it registers here). Returns the
- * agents whose queued turns it dropped.
+ * What a person's Stop also ends in the Team room (`KinTeam`, which depends on this service, so it
+ * registers here): by chat, its open discussions; by wake-up, only those it held a turn in. KinTeam
+ * decides whether this person's Stop may end them. Returns the agents whose queued turns it dropped.
  */
 export type KinStopChatEnd = (input: {
   readonly orgId: KinOrgId;
-  readonly chatId: KinChatId;
   readonly personId: KinPersonId;
-  readonly messageId: KinMessageId | null;
+  readonly target:
+    | { readonly chatId: KinChatId; readonly messageId: KinMessageId | null }
+    | { readonly wakeupId: KinWakeupId };
 }) => Effect.Effect<ReadonlyArray<KinAgentId>, StopError>;
 
 const notFound = new KinChatError({
@@ -622,27 +623,14 @@ const make = Effect.gen(function* () {
         .interrupt(input.orgId, input.wakeupId, person.personId)
         .pipe(Effect.mapError(() => unavailable));
       if (outcome !== false && chatEnd !== undefined) {
-        const end = chatEnd;
-        // The stop is recorded on its events (`_personStopped`); a restart before this still
-        // ends what it held when the wake-up ends (`KinTeam.wakeupEnded`).
+        // The stop is recorded on its events (`_personStopped`, `_personStoppedBy`); a restart
+        // before this still ends what it held when the wake-up ends (`KinTeam.wakeupEnded`).
         const ended = yield* sql
           .withTransaction(
-            Effect.gen(function* () {
-              const chats = yield* sql<{ chatId: KinChatId }>`SELECT DISTINCT
-                json_extract(json, '$.chatId') AS "chatId" FROM kin_events
-              WHERE org_id = ${input.orgId} AND wakeup_id = ${input.wakeupId}
-                AND json_extract(json, '$.chatId') IS NOT NULL ORDER BY 1`;
-              const agents: Array<KinAgentId> = [];
-              for (const { chatId } of chats)
-                agents.push(
-                  ...(yield* end({
-                    orgId: input.orgId,
-                    chatId,
-                    personId: person.personId,
-                    messageId: null,
-                  })),
-                );
-              return agents;
+            chatEnd({
+              orgId: input.orgId,
+              personId: person.personId,
+              target: { wakeupId: input.wakeupId },
             }),
           )
           .pipe(
@@ -765,9 +753,8 @@ const make = Effect.gen(function* () {
             stopsAny && chatEnd !== undefined
               ? yield* chatEnd({
                   orgId: found.orgId,
-                  chatId: input.chatId,
                   personId: person.personId,
-                  messageId: input.messageId ?? null,
+                  target: { chatId: input.chatId, messageId: input.messageId ?? null },
                 })
               : [];
           return {
@@ -913,7 +900,7 @@ export const clearStopRequest = Effect.fn("KinStop.clearStopRequest")(function* 
       SELECT 1 FROM kin_wakeups w WHERE w.org_id = ${orgId}
         AND w.wakeup_id = ${wakeupId} AND w.status = 'running'
     ) THEN 'claimed' ELSE 'done' END,
-      json = json_remove(json, '$._personStopped', '$._stopRequest')
+      json = json_remove(json, '$._personStopped', '$._personStoppedBy', '$._stopRequest')
     WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId} AND state = 'done'
       AND json_extract(json, '$._stopRequest.runId') = ${runId}`;
 });
@@ -1090,7 +1077,8 @@ export const makeFanOut = Effect.fn("KinStop.makeFanOut")(function* (
                 : yield* stoppedBody(sql, orgId, personId, lane.leadName);
             // Persist attribution with the reply fence, before the provider can settle.
             const released = yield* sql`UPDATE kin_events
-              SET state = 'done', json = json_set(json, '$._personStopped', 1, '$._stopRequest',
+              SET state = 'done', json = json_set(json, '$._personStopped', 1, '$._personStoppedBy', ${personId},
+                '$._stopRequest',
                 json_object('runId', ${run.id}, 'commandId', ${commandId}, 'personId', ${personId},
                   'chatId', ${lane?.chatId ?? null}, 'body', ${body ?? null}))
               WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId} AND state = 'claimed'

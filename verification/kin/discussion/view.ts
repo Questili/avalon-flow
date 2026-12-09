@@ -13,6 +13,8 @@ export const rules: Record<string, string> = {
   TeammateNeverReads:
     "A teammate can never read the Team room, even after being a co-owner or being added to it.",
   ToldOnce: "You are told a discussion's outcome once, never twice.",
+  OnlyOwnerLevelStops:
+    "Only you or a co-owner can end a discussion with Stop; a teammate's Stop of their own work leaves it going.",
   ReportOnce: "A hand-off's answer comes back to the agent who asked once.",
   UnaskedStaysThere:
     "An answer the agent who handed something off didn't ask for is not copied back to it.",
@@ -31,6 +33,11 @@ export const variants = [
     name: "stop-ignored",
     breaks: "AlwaysEnds",
     what: "your Stop in the Team room only skips a turn, so agents that never settle talk on",
+  },
+  {
+    name: "member-stops",
+    breaks: "OnlyOwnerLevelStops",
+    what: "a teammate's Stop of their own work ends the Team room's discussion too",
   },
   {
     name: "stop-lost-on-say",
@@ -133,7 +140,7 @@ export const state = (vars: Vars) => {
       ? `Brought to you${vars["told"] === 1 ? ", told" : ""}`
       : `${phase === "parked" ? "Parked" : "Decided"}${vars["told"] === 1 ? ", you're told" : ", you're not told yet"}`;
   const turn = turnOf(vars);
-  return `${phase === "closing" ? "Closing" : phase === "decided" ? "Decided, open to one objection" : "Talking"}: ${turn ?? "no one"}${vars["stopped"] === true ? ", you pressed Stop" : ""}`;
+  return `${phase === "closing" ? "Closing" : phase === "decided" ? "Decided, open to one objection" : "Talking"}: ${turn ?? "no one"}${typeof vars["stopped"] === "string" && vars["stopped"] !== "none" ? ", you pressed Stop" : ""}`;
 };
 
 export const step = (action: string, from: Vars, to: Vars) => {

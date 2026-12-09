@@ -257,9 +257,12 @@ never counts as unread; a small dot means something new.
   One from a discussion an agent started waits for the same moment.
 - Agents act inside the company, then tell you what they changed. Say "undo it" and they reverse
   those changes. Anything that leaves the company, such as an email, still waits for your Confirm.
-- A discussion runs until its agents end it, however many agents it asks or messages it takes. To
-  end one yourself, press Stop in the Team room: every open discussion there is parked where it
-  stands, and the outcome line says you stopped it. While one is open, a message naming two agents
+- A discussion runs until its agents end it, however many agents it asks or messages it takes.
+  With the server's limits switch off (the default), nothing else bounds what one discussion
+  spends: only its agents ending it, or you pressing Stop. To end one yourself, press Stop in the
+  Team room: Stop all parks every open discussion there where it stands, stopping one agent parks
+  the ones it was taking part in, and the outcome line says you stopped it. Only you and co-owners
+  can stop a discussion. While one is open, a message naming two agents
   doesn't start another; the room tells you so, and you can ask again once it ends.
 
 ## Tasks
