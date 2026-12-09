@@ -1604,12 +1604,12 @@ describe("Review probes: spaces backbone step 1", () => {
       source: "smallModel" as const,
     };
     const mergedUnsure = mergeChangedMarks(prevUnsureMail, rawStillUnsure);
-    // Inverted P4: an Allowed over any unsure mark MUST lapse on wording change.
+    // Inverted P4: an Allowed over any unsure mark MUST lapse on wording change (mark stays unknown / requires tap).
     assert.strictEqual(marksWorsened(prevUnsureMail, rawStillUnsure, mergedUnsure), true);
     const staleOwner = encodeOwnerMarks({ mode: "read", setAt: 1, digest: "d1", setBy: "p" });
     assert.strictEqual(
       operationMarkFromTool(encodeStoredMarks(mergedUnsure), staleOwner, false, "d2"),
-      "sendsMail",
+      "unknown",
     );
 
     // P5: a model "no" after a previous judged "unsure" is held at unsure and lapses Allowed.

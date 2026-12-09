@@ -5662,9 +5662,14 @@ describe("a person's own key connection", () => {
           assert.lengthOf(cards, 1);
           assert.lengthOf(vendor.vendor.sent, 2);
 
-          // 4. Solo update (e1 has no attendees, update has no attendees) runs directly.
+          // 4. Solo update on primary calendar (with revision and self organizer) runs directly.
+          vendor.vendor.e1 = {
+            ...vendor.vendor.e1,
+            id: "e1",
+            etag: '"e1-rev-1"',
+            organizer: { email: OWNER_MAIL, self: true },
+          };
           const soloUpdate = yield* call("calendar_save_event", {
-            calendarId: "team@group.calendar.example",
             eventId: "e1",
             title: "Board prep (solo)",
             start: "2026-11-20T10:30:00+05:30",
@@ -5676,7 +5681,6 @@ describe("a person's own key connection", () => {
 
           // 5. Update that ADDS an invitee to a previously solo event MUST ask.
           const addInviteeUpdate = yield* call("calendar_save_event", {
-            calendarId: "team@group.calendar.example",
             eventId: "e1",
             title: "Board prep (now with Ana)",
             start: "2026-11-20T11:00:00+05:30",
@@ -5693,7 +5697,6 @@ describe("a person's own key connection", () => {
             attendees: [{ email: "ana@client.example" }],
           };
           const existingInviteeUpdate = yield* call("calendar_save_event", {
-            calendarId: "team@group.calendar.example",
             eventId: "e1",
             title: "Board prep (drop Ana)",
             start: "2026-11-20T12:00:00+05:30",

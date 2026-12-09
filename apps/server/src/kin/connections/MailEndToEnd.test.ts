@@ -7147,6 +7147,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           );
 
           // H2c: solo delete 412 race where a guest appeared in between -> re-reads -> Confirm card, event NOT deleted.
+          wakes += 20;
           yield* wake({ person: owner });
           yield* sql`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
             WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
@@ -7177,6 +7178,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           );
 
           // H2d: solo delete 412 race where event stayed solo -> re-reads -> retries with fresh If-Match -> deleted with no card.
+          wakes += 20;
           yield* wake({ person: owner });
           yield* sql`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
             WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
