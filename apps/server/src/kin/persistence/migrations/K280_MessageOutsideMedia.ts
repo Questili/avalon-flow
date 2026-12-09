@@ -4,7 +4,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 /**
  * Per-message outside media decisions (`auto` vs `tap`, plus the canonical fetch URL chosen by
  * `webAddressForFetch`) recorded when a message is written so the rule survives restarts and
- * never needs to re-read an evicted in-memory turn link cache.
+ * never needs to re-read an evicted in-memory turn link cache. Messages from before it have no
+ * stored rows: they are decided on read from the message row, and one whose turn is unknown waits.
  */
 export default Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;

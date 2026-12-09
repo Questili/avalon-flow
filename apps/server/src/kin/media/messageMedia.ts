@@ -73,8 +73,9 @@ const fromTurn = Effect.fnUntraced(function* (
 
 /**
  * The one rule: an outside address in words an agent composed in a turn that had read outside
- * content waits for a tap; so does one whose composing turn is unknown. Everything else — a
- * person's own words, Kin's own lines, a clean turn's words — loads by itself.
+ * content waits for a tap; so does one whose composing turn is unknown. A system line can carry an
+ * agent's or a worker's words (a task's news, a schedule's result, a discussion's topic), so it
+ * follows its named composer and otherwise waits. A person's own words and a clean turn's load.
  */
 const decideAddress = Effect.fnUntraced(function* (
   context: MessageAuthorContext,
@@ -84,7 +85,7 @@ const decideAddress = Effect.fnUntraced(function* (
   if (context.composedIn !== undefined)
     return yield* fromTurn(context.orgId, context.composedIn, address);
   if (context.relayed === true) return tap;
-  if (context.authorKind === "system") return { load: "auto", fetchUrl: address };
+  if (context.authorKind === "system") return tap;
   // A coding agent sending through its key is not a person typing in the app.
   if (context.authorKind === "human")
     return isKeySent(context.clientMessageId) ? tap : { load: "auto", fetchUrl: address };
@@ -146,7 +147,8 @@ const decideText = Effect.fnUntraced(function* (
 /**
  * The one rule every write goes through: a stored decision for an address the message still holds
  * stands, so a tap never becomes auto through an edit; only a new address is decided by its writer.
- * `replace` drops decisions for addresses the rewritten body no longer holds.
+ * `replace` drops auto decisions for addresses the rewritten body no longer holds; a tap is never
+ * dropped, so an address taken out and put back still waits. Reads show only what the body holds.
  */
 export const recordMessageOutsideMedia = Effect.fn("KinOutsideMedia.recordMessage")(function* (
   input: MessageAuthorContext & {
@@ -163,7 +165,7 @@ export const recordMessageOutsideMedia = Effect.fn("KinOutsideMedia.recordMessag
     const held = new Set(rows.map((row) => `${row.kind}\0${row.address}`));
     const stored = yield* sql<{ kind: string; address: string }>`SELECT kind, address
       FROM kin_message_outside_media
-      WHERE org_id = ${input.orgId} AND message_id = ${input.messageId}
+      WHERE org_id = ${input.orgId} AND message_id = ${input.messageId} AND load <> 'tap'
       ORDER BY kind, address`;
     for (const row of stored)
       if (!held.has(`${row.kind}\0${row.address}`))

@@ -22,7 +22,7 @@ import { MediaVideoPlayer } from "../../components/MediaVideoPlayer";
 import { VideoAttachmentTile } from "../../components/VideoAttachmentTile";
 import { VideoPreviewModal, type VideoPreviewSource } from "../../components/ui/VideoPreviewModal";
 import { ThreadMarkdownImageView } from "../threads/ThreadMarkdownImage";
-import { kinOutsidePullRequestMedia } from "../chats/components/KinOutsideMedia";
+import { kinOutsidePullRequestMedia } from "../chats/components/kinOutsidePullRequestMedia";
 import {
   FilePreviewModal,
   type FilePreviewSource,
@@ -178,10 +178,7 @@ type PullRequestImageAttachmentProps = {
 };
 
 export function PullRequestImageAttachment(props: PullRequestImageAttachmentProps) {
-  const card = kinOutsidePullRequestMedia(useContext(PullRequestMediaContext), {
-    ...props,
-    kind: "image",
-  });
+  const card = kinOutsidePullRequestMedia(useContext(PullRequestMediaContext), props);
   return card ?? <PullRequestImageShown {...props} />;
 }
 

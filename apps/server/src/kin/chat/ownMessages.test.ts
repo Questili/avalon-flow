@@ -834,10 +834,15 @@ it.effect("a rewrite keeps a held picture held, and decides only the addresses i
         "https://cdn.example/mock.png": "auto",
         "https://cdn.example/proof.png": "tap",
       });
-      // An address the rewrite drops is gone.
+      // Taken out, the held picture keeps its decision; put back by a later edit, it still waits.
       yield* replace("m-proof", `Only the mock: ${picture("mock")}`);
       assert.deepStrictEqual(yield* loads("m-proof"), {
         "https://cdn.example/mock.png": "auto",
+        "https://cdn.example/proof.png": "tap",
+      });
+      yield* replace("m-proof", `${first} again`);
+      assert.deepStrictEqual(yield* loads("m-proof"), {
+        "https://cdn.example/proof.png": "tap",
       });
     }).pipe(Effect.provide(layer)),
   ),
@@ -892,4 +897,42 @@ it.effect(
         });
       }).pipe(Effect.provide(layer)),
     ),
+);
+
+it.effect("a system line carrying an agent's words loads only as its composer's turn would", () =>
+  Effect.andThen(
+    TestClock.setTime(IST_MON_0930),
+    Effect.gen(function* () {
+      const { sql, orgId, chatOf, wake } = yield* ambermill;
+      const services = Option.getOrThrow((yield* Kin.KinServer).services);
+      const chats = Context.get(services, KinChatService);
+      const load = (messageId: string) =>
+        sql<{ load: string }>`SELECT load FROM kin_message_outside_media
+          WHERE org_id = ${orgId} AND message_id = ${messageId} AND kind = 'media'`.pipe(
+          Effect.map((rows) => rows.map((row) => row.load)),
+        );
+      const notice = (messageId: string, composedIn?: { agentId: KinAgentId; wakeupId: string }) =>
+        chats.notice({
+          audience: "chat",
+          orgId,
+          chatId: chatOf("finance"),
+          messageId: KinMessageId.make(messageId),
+          body: `Task finished: ![result](https://cdn.example/${messageId}.png)`,
+          ...(composedIn === undefined ? {} : { composedIn }),
+        });
+      const finance = KinAgentId.make("finance");
+
+      // Whose words these are is unknown: it waits.
+      yield* notice("m-news");
+      assert.deepStrictEqual(yield* load("m-news"), ["tap"]);
+      // Named as a clean turn's words, it loads.
+      const turn = yield* wake("finance");
+      yield* notice("m-clean", { agentId: finance, wakeupId: turn });
+      assert.deepStrictEqual(yield* load("m-clean"), ["auto"]);
+      // Named as the words of a turn that read outside content, it waits.
+      yield* markOutside({ orgId, wakeupId: turn }, "mail-connection");
+      yield* notice("m-outside", { agentId: finance, wakeupId: turn });
+      assert.deepStrictEqual(yield* load("m-outside"), ["tap"]);
+    }).pipe(Effect.provide(layer)),
+  ),
 );

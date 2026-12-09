@@ -416,7 +416,8 @@ const make = Effect.gen(function* () {
     }
     entry.users += 1;
     const held = entry;
-    let taken = false;
+    // A turn taken registers its release here in the same uninterruptible step.
+    const turns = Scope.makeUnsafe();
     let left = false;
     /** Leaves the queue once, giving back its turn if it had one. */
     const leave = Effect.suspend(() => {
@@ -424,18 +425,9 @@ const make = Effect.gen(function* () {
       left = true;
       held.users -= 1;
       if (held.users === 0 && viewers.get(viewer) === held) viewers.delete(viewer);
-      return taken ? held.permits.release(1) : Effect.void;
+      return Scope.close(turns, Exit.void);
     });
-    /** Waits for a turn; run it restored, then `took` in the masked scope it returns to. */
-    const turn = Effect.gen(function* () {
-      if (yield* held.permits.takeIfAvailable(1)) return;
-      yield* Effect.logDebug("Outside media waits its turn in this viewer's queue.");
-      yield* held.permits.take(1);
-    });
-    const took = () => {
-      taken = true;
-    };
-    return { turn, took, leave };
+    return { permits: held.permits, turns, leave };
   };
 
   const rememberSniffed = (key: string, sniffed: SniffedMedia) => {
@@ -737,7 +729,9 @@ const make = Effect.gen(function* () {
         );
       }
       const encodings = encodingsOf(response.status, response.headers["content-encoding"]);
-      if (encodings === undefined) {
+      const span =
+        response.status === 206 ? parseContentRange(response.headers["content-range"]) : undefined;
+      if (encodings === undefined || (response.status === 206 && span?.start !== 0)) {
         return yield* Effect.fail(plainErrorResponse(502, OUTSIDE_MEDIA_REASONS.unreachable));
       }
       const decoded = decodeResponseStream(response.stream, encodings);
@@ -801,52 +795,68 @@ const make = Effect.gen(function* () {
     // turn back and wakes anyone waiting on this fill, who then fetch for themselves.
     return yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
-        for (;;) {
-          const pending = fills ? filling.get(cacheKey) : undefined;
-          if (pending !== undefined) {
-            yield* Effect.logDebug("Outside media waits for the same address's fill in progress.");
-            yield* restore(Deferred.await(pending));
-            const filled = yield* restore(fromCache);
-            if (filled !== undefined) return filled;
-            continue;
-          }
-          const queue = viewerQueue(input.viewer ?? "");
-          yield* restore(queue.turn).pipe(Effect.onInterrupt(() => queue.leave));
-          queue.took();
-          const held: {
-            readonly release: Effect.Effect<void>;
-            streamed: boolean;
-            fill?: Deferred.Deferred<void> | undefined;
-          } = {
-            release: Effect.suspend(() => {
-              const fill = held.fill;
-              if (fill === undefined) return queue.leave;
-              held.fill = undefined;
-              if (filling.get(cacheKey) === fill) filling.delete(cacheKey);
-              return Effect.andThen(queue.leave, Deferred.succeed(fill, undefined));
-            }),
-            streamed: false,
-          };
-          const answer = yield* restore(
-            Effect.gen(function* () {
-              if (!fills) return yield* serveMiss(input, { canonicalUrl, cacheKey, paths, held });
-              // Another viewer's fill may have started or finished while this one waited its turn.
+        // Waits at most once, holding no turn, for a fill of this address already fetching.
+        const pending = fills ? filling.get(cacheKey) : undefined;
+        if (pending !== undefined) {
+          yield* Effect.logDebug("Outside media waits for the same address's fill in progress.");
+          yield* restore(Deferred.await(pending));
+          const filled = yield* restore(fromCache);
+          if (filled !== undefined) return filled;
+        }
+        const queue = viewerQueue(input.viewer ?? "");
+        // Masked, so nothing can interrupt between taking a free turn and registering its release;
+        // `takeScoped` claims a waited-for turn and registers its release in one masked step.
+        if (yield* queue.permits.takeIfAvailable(1))
+          yield* Scope.addFinalizer(queue.turns, queue.permits.release(1));
+        else {
+          yield* Effect.logDebug("Outside media waits its turn in this viewer's queue.");
+          yield* restore(queue.permits.takeScoped(1)).pipe(
+            Scope.provide(queue.turns),
+            Effect.onInterrupt(() => queue.leave),
+          );
+        }
+        const held: {
+          readonly release: Effect.Effect<void>;
+          streamed: boolean;
+          fill?: Deferred.Deferred<void> | undefined;
+        } = {
+          release: Effect.suspend(() => {
+            const fill = held.fill;
+            if (fill === undefined) return queue.leave;
+            held.fill = undefined;
+            if (filling.get(cacheKey) === fill) filling.delete(cacheKey);
+            return Effect.andThen(queue.leave, Deferred.succeed(fill, undefined));
+          }),
+          streamed: false,
+        };
+        return yield* restore(
+          Effect.gen(function* () {
+            if (fills) {
+              // Another viewer's fill may have finished while this one waited its turn.
               const filled = yield* fromCache;
               if (filled !== undefined) return filled;
-              if (filling.has(cacheKey)) return undefined;
-              held.fill = Deferred.makeUnsafe<void>();
-              filling.set(cacheKey, held.fill);
-              return yield* serveMiss(input, { canonicalUrl, cacheKey, paths, held });
-            }),
-          ).pipe(
-            Effect.onExit((exit) =>
-              Exit.isSuccess(exit) && exit.value !== undefined && held.streamed
-                ? Effect.void
-                : held.release,
-            ),
-          );
-          if (answer !== undefined) return answer;
-        }
+              // One that started meanwhile already holds its own turn, so waiting on it here
+              // blocks nobody else; if it leaves nothing cached, this request fetches for itself.
+              const started = filling.get(cacheKey);
+              if (started !== undefined) {
+                yield* Effect.logDebug(
+                  "Outside media waits for the same address's fill in progress.",
+                );
+                yield* Deferred.await(started);
+                const after = yield* fromCache;
+                if (after !== undefined) return after;
+              } else {
+                held.fill = Deferred.makeUnsafe<void>();
+                filling.set(cacheKey, held.fill);
+              }
+            }
+            return yield* serveMiss(input, { canonicalUrl, cacheKey, paths, held });
+          }),
+        ).pipe(
+          Effect.onExit((exit) =>
+            Exit.isSuccess(exit) && held.streamed ? Effect.void : held.release,
+          ),
+        );
       }),
     );
   });
@@ -1049,10 +1059,7 @@ const make = Effect.gen(function* () {
     if (smallStartRange !== undefined && smallTotal !== undefined) {
       yield* Scope.close(streamScope, Exit.void).pipe(Effect.ignore);
       const totalSize = smallTotal;
-      if (
-        eof &&
-        (response.status === 200 || (totalSize !== undefined && totalSize === prefix.byteLength))
-      ) {
+      if (eof && totalSize === prefix.byteLength) {
         yield* commitSmallCache(paths, canonicalUrl, sniffed, prefix);
       }
       const slice = prefix.subarray(0, Math.min(smallStartRange + 1, prefix.byteLength));

@@ -26,9 +26,9 @@ import { usePreparedConnection } from "../../../state/session";
 import { useAtomQueryRunner } from "../../../state/use-atom-query-runner";
 import { useWorkspaceEnvironments } from "../../../state/workspace";
 import { ThreadMarkdownImageView } from "../../threads/ThreadMarkdownImage";
-import { kinFromOutside } from "../kinFromOutside";
 import { kinClient } from "../state/kinClient";
 import { KinAddressText, kinOutsideAddress } from "./KinOutsideCard";
+import { KinOutsideRefused } from "./KinOutsideRefused";
 import { KinOutsideMediaPlaceContext } from "./kinOutsidePlace";
 
 export { KinOutsideMediaPlaceContext };
@@ -172,57 +172,10 @@ function KinOutsideWaits(props: {
   );
 }
 
-/** Outside media our server didn't send: its words, the reason, and its address to open. */
-function KinOutsideRefused(props: {
-  readonly address: string;
-  readonly label: string;
-  readonly problem: KinOutsideMediaProblem;
-}) {
-  const m = useMessages();
-  const gt = useGT();
-  return (
-    <Pressable
-      accessibilityRole="link"
-      accessibilityLabel={props.label}
-      accessibilityHint={gt`Opens the address in your browser`}
-      onPress={() => void tryOpenWebLink(kinOutsideAddress(props.address))}
-      className="gap-0.5 self-stretch rounded-[10px] bg-md-code-bg px-3 py-2.5"
-    >
-      <Text textRole="footnote" className="text-accent">
-        {props.label}
-      </Text>
-      <KinAddressText address={kinOutsideAddress(props.address)} />
-      <Text textRole="caption" className="text-foreground-muted">
-        {m(KIN_OUTSIDE_MEDIA_COPY.problem[props.problem])}
-      </Text>
-    </Pressable>
-  );
-}
-
 function kindOf(address: string): "image" | "video" | "audio" {
   const name = address.split(/[?#]/, 1)[0] ?? address;
   if (videoMimeType({ name, mimeType: "" }) !== null) return "video";
   return mediaKindFromPath(name) === "audio" ? "audio" : "image";
-}
-
-/** A pull request's outside picture or video from our own server, or null for one of its own. */
-export function kinOutsidePullRequestMedia(
-  pullRequest: { readonly environmentId: EnvironmentId } | null,
-  props: {
-    readonly url: string;
-    readonly caption?: string | undefined;
-    readonly kind: "image" | "video" | "unknown";
-  },
-) {
-  if (!kinFromOutside(props.url, pullRequest !== null)) return null;
-  return (
-    <KinOutsideMediaView
-      address={props.url}
-      label={props.caption || props.url}
-      {...(props.kind === "unknown" ? {} : { kind: props.kind })}
-      environmentId={pullRequest?.environmentId}
-    />
-  );
 }
 
 /**
@@ -234,7 +187,7 @@ export function KinOutsideMediaView(props: {
   readonly address: string;
   readonly label: string;
   readonly kind?: "image" | "video";
-  /** The screen's own server, when it has one (a pull request's). */
+  /** The screen's own server, when it has one. */
   readonly environmentId?: EnvironmentId | null;
 }) {
   const scope = use(KinOutsideMediaPlaceContext);
@@ -373,12 +326,4 @@ function KinOutsideAudio(props: {
       </View>
     </Pressable>
   );
-}
-
-/**
- * A tool's logo, or `null` for the plain tool glyph when it is from outside: no message holds that
- * address for our server to check it against. The app's own icons pass through as they are.
- */
-export function kinOutsideIcon(src: string, own: boolean): string | null {
-  return !own && kinFromOutside(src, false) ? null : src;
 }

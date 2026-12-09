@@ -489,6 +489,18 @@ describe("KinOutsideMedia HTTP route and address rule", () => {
           MP4_BYTES.subarray(0, 16),
         );
 
+        // 7b. The phone asks with HEAD before it plays: the router answers it on this GET route,
+        // with the same checks, headers only.
+        const videoHead = yield* h.fetchRoute(videoItem!.url, { method: "HEAD" });
+        assert.strictEqual(videoHead.status, 200);
+        assert.strictEqual(videoHead.headers.get("content-type"), "video/mp4");
+        assert.strictEqual(videoHead.headers.get("content-length"), String(MP4_BYTES.length));
+        assert.strictEqual((yield* Effect.promise(() => videoHead.arrayBuffer())).byteLength, 0);
+        const forgedHead = yield* h.fetchRoute(`${videoItem!.url.replace(".", ".bad")}`, {
+          method: "HEAD",
+        });
+        assert.strictEqual(forgedHead.status, 404);
+
         // 8. Person who CANNOT read the message (Devon is not in Mira's chat) gets 404 and zero outside fetch!
         const callsBeforeOutsider = h.calls.length;
         const devonToken = yield* mintOutsideMediaUrl(h.signer, {

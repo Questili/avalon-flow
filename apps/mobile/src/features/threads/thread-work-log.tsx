@@ -128,7 +128,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { startShimmerSteps } from "./work-shimmer-steps";
 import { useMcpServerIcon } from "./McpServerIconsContext";
-import { kinOutsideIcon } from "../chats/components/KinOutsideMedia";
+import { kinOutsideIcon } from "../chats/kinFromOutside";
 
 const SHIMMER_WIDTH = 72;
 const SHIMMER_ICON_AND_GAP_WIDTH = 30;

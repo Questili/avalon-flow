@@ -11,3 +11,11 @@ export function kinFromOutside(address: string, viaHost: boolean) {
     !(viaHost && sourceControlClients.mediaUrl(address) !== null)
   );
 }
+
+/**
+ * A tool's logo, or `null` for the plain tool glyph when it is from outside: no message holds that
+ * address for our server to check it against. The app's own icons pass through as they are.
+ */
+export function kinOutsideIcon(src: string, own: boolean): string | null {
+  return !own && kinFromOutside(src, false) ? null : src;
+}
