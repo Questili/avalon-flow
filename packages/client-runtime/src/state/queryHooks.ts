@@ -20,6 +20,7 @@ import {
   type VcsListRefsResult,
   type VcsRef,
 } from "@t3tools/contracts";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import { messageSearchTokens } from "@t3tools/shared/paletteSearch";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
@@ -314,13 +315,9 @@ export function createStateQueryHooks(app: StateQueryHooksApp) {
     // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- locks multi-environment result order after the final response renders or the settle window expires
     useEffect(() => {
       if (settleDelayMs === null || shownKey === null) return;
-      // @effect-diagnostics-next-line globalTimers:off - React settle timer runs outside an Effect runtime.
-      const timer = setTimeout(() => {
+      return scheduleKinBounded({ delayMs: settleDelayMs, maxRuns: 1 }, () => {
         setSettledKey(shownKey);
-      }, settleDelayMs);
-      return () => {
-        clearTimeout(timer);
-      };
+      });
     }, [settleDelayMs, shownKey]);
     const isSettled = shownKey !== null && settledKey === shownKey;
     return {
