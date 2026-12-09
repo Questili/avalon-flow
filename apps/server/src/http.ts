@@ -772,9 +772,7 @@ export const layerAssetRoute = HttpRouter.add(
           ),
         );
     }
-    const bound = yield* serveBoundAsset(suffix, asset, request, url.value, assetFileResponse);
-    if (bound !== undefined) return bound;
-    return yield* assetFileResponse(
+    return yield* serveBoundAsset(suffix, assetFileResponse)(
       { ...asset, forwardHtmlEscape: url.value.searchParams.has(HTML_RENDER_FULLSCREEN_PARAM) },
       request.method === "GET" ? request.headers.range : undefined,
       request.headers["if-range"],

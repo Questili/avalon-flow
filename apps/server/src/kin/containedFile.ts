@@ -13,9 +13,10 @@ import {
 } from "@t3tools/shared/filePreview";
 import { MCP_APP_MAX_HTML_BYTES } from "@t3tools/shared/mcpApp";
 import { isNetworkPath } from "@t3tools/shared/path";
+import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import { type HttpServerRequest, HttpServerResponse } from "effect/http";
+import { HttpServerResponse } from "effect/http";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -608,159 +609,230 @@ const decodeAssetPathSegment = (raw: string): string | null => {
   }
 };
 
-/**
- * Opens a resolved workspace asset through its verified open workspace root handle before
- * `assetFileResponse` runs so served bytes never re-open a swapped symlink by path.
- */
-export const serveBoundAsset = Effect.fn("KinContainedFile.serveBoundAsset")(function* <R, E>(
-  suffix: string,
-  asset: {
-    readonly kind: "file";
-    readonly path: string;
-    readonly download?: boolean;
-    readonly fileName?: string;
-    readonly mimeType?: string;
-    readonly file?: OpenMediaFile;
-    readonly renderIntent?: "mcp-app" | "file-preview";
-    readonly mcpAppDocumentProof?: string;
-    readonly noStore?: boolean;
+type BoundStreamOptions = {
+  readonly bytesToRead?: ByteSize.Input | undefined;
+  readonly chunkSize?: number | undefined;
+  readonly offset?: ByteSize.Input | undefined;
+};
+
+const toByteCount = (input: ByteSize.Input | undefined): bigint | undefined => {
+  if (input === undefined) return undefined;
+  const parsed = ByteSize.fromInput(input);
+  return Option.isSome(parsed) ? ByteSize.toBigInt(parsed.value) : 0n;
+};
+
+const chunkBytes = (bytes: Uint8Array, chunkSize: number | undefined): Array<Uint8Array> => {
+  if (bytes.byteLength === 0) return [];
+  if (chunkSize === undefined || !Number.isFinite(chunkSize) || chunkSize < 1) return [bytes];
+  const step = Math.trunc(chunkSize);
+  if (step >= bytes.byteLength) return [bytes];
+  const chunks: Array<Uint8Array> = [];
+  for (let pos = 0; pos < bytes.byteLength; pos += step) {
+    chunks.push(bytes.subarray(pos, Math.min(bytes.byteLength, pos + step)));
+  }
+  return chunks;
+};
+
+const sliceBoundBytes = (
+  bytes: Uint8Array,
+  options?: BoundStreamOptions,
+): Stream.Stream<Uint8Array> => {
+  const total = BigInt(bytes.byteLength);
+  const rawOffset = toByteCount(options?.offset) ?? 0n;
+  const start = Number(rawOffset > 0n ? (rawOffset < total ? rawOffset : total) : 0n);
+  const rawLength = toByteCount(options?.bytesToRead);
+  const end =
+    rawLength !== undefined
+      ? Math.min(bytes.byteLength, start + Number(rawLength > 0n ? rawLength : 0n))
+      : bytes.byteLength;
+  const slice = bytes.subarray(start, end);
+  if (slice.byteLength === 0) return Stream.empty;
+  return Stream.fromIterable(chunkBytes(slice, options?.chunkSize));
+};
+
+const DEFAULT_BOUND_CHUNK_BYTES = 64 * 1024;
+
+const streamBoundHandle = (
+  openFile: OpenMediaFile,
+  options?: BoundStreamOptions,
+): Stream.Stream<Uint8Array> => {
+  const size = openFile.info.size;
+  const rawOffset = toByteCount(options?.offset) ?? 0n;
+  const start = rawOffset > 0n ? (rawOffset < size ? rawOffset : size) : 0n;
+  const remaining = size - start;
+  const rawLength = toByteCount(options?.bytesToRead) ?? remaining;
+  const length = rawLength <= 0n ? 0n : rawLength < remaining ? rawLength : remaining;
+  const startNum = Number(start);
+  const endNum = Number(start + length);
+  if (length === 0n || !Number.isSafeInteger(startNum) || !Number.isSafeInteger(endNum)) {
+    return Stream.empty;
+  }
+  const step =
+    options?.chunkSize !== undefined && Number.isFinite(options.chunkSize) && options.chunkSize >= 1
+      ? Math.trunc(options.chunkSize)
+      : DEFAULT_BOUND_CHUNK_BYTES;
+  return Stream.unfold(startNum, (pos) =>
+    pos >= endNum
+      ? Effect.succeed(undefined)
+      : Effect.promise(async () => {
+          const want = Math.min(step, endNum - pos);
+          const buf = new Uint8Array(want);
+          const { bytesRead } = await openFile.handle.read(buf, 0, want, pos);
+          return bytesRead === 0
+            ? undefined
+            : ([buf.subarray(0, bytesRead), pos + bytesRead] as const);
+        }),
+  );
+};
+
+type BoundAssetFileInput = {
+  readonly path: string;
+  readonly download?: boolean;
+  readonly fileName?: string;
+  readonly mimeType?: string;
+  readonly file?: OpenMediaFile;
+  readonly renderIntent?: "mcp-app" | "file-preview";
+  readonly mcpAppDocumentProof?: string;
+  readonly forwardHtmlEscape?: boolean;
+  readonly noStore?: boolean;
+};
+
+type BoundAssetResponder<R, E> = (
+  boundAsset: BoundAssetFileInput,
+  rangeHeader?: string,
+  ifRangeHeader?: string,
+  method?: "GET" | "HEAD",
+  isFrameNavigation?: boolean,
+  conditionalHeaders?: {
+    readonly ifNoneMatch?: string | undefined;
+    readonly ifModifiedSince?: string | undefined;
   },
-  request: HttpServerRequest.HttpServerRequest,
-  url: URL,
-  respond: (
-    boundAsset: {
-      readonly path: string;
-      readonly download?: boolean;
-      readonly fileName?: string;
-      readonly mimeType?: string;
-      readonly file?: OpenMediaFile;
-      readonly renderIntent?: "mcp-app" | "file-preview";
-      readonly mcpAppDocumentProof?: string;
-      readonly forwardHtmlEscape?: boolean;
-      readonly noStore?: boolean;
-    },
+) => Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>;
+
+/**
+ * Wraps `assetFileResponse` so resolved workspace assets are opened through their verified open
+ * workspace root handle before serving, never re-opening a swapped symlink by path.
+ * Falls back to `respond` unchanged for non-workspace assets and user-chosen network roots.
+ */
+export const serveBoundAsset = <R, E>(suffix: string, respond: BoundAssetResponder<R, E>) =>
+  Effect.fn("KinContainedFile.serveBoundAsset")(function* (
+    asset: BoundAssetFileInput,
     rangeHeader?: string,
     ifRangeHeader?: string,
-    method?: "GET" | "HEAD",
-    isFrameNavigation?: boolean,
+    method: "GET" | "HEAD" = "GET",
+    isFrameNavigation = false,
     conditionalHeaders?: {
       readonly ifNoneMatch?: string | undefined;
       readonly ifModifiedSince?: string | undefined;
     },
-  ) => Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
-) {
-  if (asset.file !== undefined) return undefined;
-  const separatorIndex = suffix.indexOf("/");
-  if (separatorIndex <= 0) return undefined;
-  const [encodedPayload] = suffix.slice(0, separatorIndex).split(".");
-  if (!encodedPayload) return undefined;
-  const claims = parseBoundAssetClaims(encodedPayload);
-  if (
-    claims === null ||
-    (claims.kind !== "workspace-file-exact" &&
-      claims.kind !== "workspace-file" &&
-      claims.kind !== "project-favicon")
   ) {
-    return undefined;
-  }
-  const workspaceRoot = claims.workspaceRoot;
-  if (typeof workspaceRoot !== "string") return undefined;
-  let relativePath: string | null = null;
-  if (claims.kind === "workspace-file-exact" || claims.kind === "project-favicon") {
-    relativePath = typeof claims.relativePath === "string" ? claims.relativePath : null;
-  } else {
-    const decoded = decodeAssetPathSegment(suffix.slice(separatorIndex + 1));
-    if (decoded === null) return HttpServerResponse.text("Not Found", { status: 404 });
-    const base = claims.baseRelativePath ?? ".";
-    relativePath = base === "." ? decoded : NodePath.join(base, decoded);
-  }
-  if (relativePath === null) return undefined;
-
-  const config = yield* ServerConfig.ServerConfig;
-  const openFile = yield* Effect.acquireRelease(
-    Effect.promise(async () => {
-      const verified = await openVerifiedWorkspaceRoot(
-        workspaceRoot,
-        workspaceServerParents(config),
-      );
-      if (verified === null || verified._tag !== "dir") return null;
-      try {
-        return await openFileBoundToVerifiedRoot(verified, workspaceRoot, relativePath, asset.path);
-      } finally {
-        await verified.close();
-      }
-    }),
-    (file) => (file ? Effect.promise(() => file.handle.close().catch(() => {})) : Effect.void),
-  );
-  if (openFile === null) {
-    return HttpServerResponse.text("Not Found", { status: 404 });
-  }
-
-  const forwardHtmlEscape = url.searchParams.has("fullscreen");
-  const range = request.method === "GET" ? request.headers.range : undefined;
-  const ifRange = request.headers["if-range"];
-  const method = request.method === "HEAD" ? ("HEAD" as const) : ("GET" as const);
-  const isFrameNav =
-    request.headers.origin === undefined &&
-    (request.headers["sec-fetch-mode"] ?? "navigate") === "navigate" &&
-    (request.headers["sec-fetch-dest"] ?? "iframe") === "iframe";
-  const conditional = {
-    ifNoneMatch: request.headers["if-none-match"],
-    ifModifiedSince: request.headers["if-modified-since"],
-  };
-
-  if (asset.renderIntent === "file-preview") {
-    const ext = NodePath.extname(asset.path).toLowerCase();
-    const isHtml = ext === ".html" || ext === ".htm";
-    const isAudioOrVideo =
-      /^(?:audio|video)\//i.test(asset.mimeType ?? "") ||
-      isWorkspaceAudioPreviewPath(asset.path) ||
-      isWorkspaceVideoPreviewPath(asset.path);
-    const byteLimit = isHtml ? HTML_PREVIEW_BOUNDED_BYTES : FILE_PREVIEW_BOUNDED_BYTES;
-    if (!isAudioOrVideo && !asset.download && openFile.info.size <= BigInt(byteLimit)) {
-      const bytes = yield* Effect.promise(() => readExactFromOpenHandle(openFile, byteLimit));
-      if (bytes === null) {
-        return HttpServerResponse.text("Not Found", { status: 404 });
-      }
-      const fs = yield* FileSystem.FileSystem;
-      const boundFs = FileSystem.FileSystem.of({
-        ...fs,
-        stream: (filePath, options) =>
-          filePath === asset.path
-            ? Stream.make(
-                options?.bytesToRead !== undefined
-                  ? bytes.subarray(0, Number(options.bytesToRead))
-                  : bytes,
-              )
-            : fs.stream(filePath, options),
-      });
-      return yield* respond(
-        { ...asset, forwardHtmlEscape },
-        range,
-        ifRange,
-        method,
-        isFrameNav,
-        conditional,
-      ).pipe(
-        Effect.provideService(FileSystem.FileSystem, boundFs),
-        Effect.orElseSucceed(() =>
-          HttpServerResponse.text("Internal Server Error", { status: 500 }),
-        ),
-      );
+    const callRespond = (next: BoundAssetFileInput) =>
+      respond(next, rangeHeader, ifRangeHeader, method, isFrameNavigation, conditionalHeaders);
+    if (asset.file !== undefined) return yield* callRespond(asset);
+    const separatorIndex = suffix.indexOf("/");
+    if (separatorIndex <= 0) return yield* callRespond(asset);
+    const [encodedPayload] = suffix.slice(0, separatorIndex).split(".");
+    if (!encodedPayload) return yield* callRespond(asset);
+    const claims = parseBoundAssetClaims(encodedPayload);
+    if (
+      claims === null ||
+      (claims.kind !== "workspace-file-exact" &&
+        claims.kind !== "workspace-file" &&
+        claims.kind !== "project-favicon")
+    ) {
+      return yield* callRespond(asset);
     }
-  }
+    const workspaceRoot = claims.workspaceRoot;
+    if (typeof workspaceRoot !== "string") return yield* callRespond(asset);
+    let relativePath: string | null = null;
+    if (claims.kind === "workspace-file-exact" || claims.kind === "project-favicon") {
+      relativePath = typeof claims.relativePath === "string" ? claims.relativePath : null;
+    } else {
+      const decoded = decodeAssetPathSegment(suffix.slice(separatorIndex + 1));
+      if (decoded === null) return HttpServerResponse.text("Not Found", { status: 404 });
+      const base = claims.baseRelativePath ?? ".";
+      relativePath = base === "." ? decoded : NodePath.join(base, decoded);
+    }
+    if (relativePath === null) return yield* callRespond(asset);
 
-  return yield* respond(
-    { ...asset, file: openFile, forwardHtmlEscape },
-    range,
-    ifRange,
-    method,
-    isFrameNav,
-    conditional,
-  ).pipe(
-    Effect.orElseSucceed(() => HttpServerResponse.text("Internal Server Error", { status: 500 })),
-  );
-});
+    const config = yield* ServerConfig.ServerConfig;
+    const opened = yield* Effect.acquireRelease(
+      Effect.promise(async () => {
+        const verified = await openVerifiedWorkspaceRoot(
+          workspaceRoot,
+          workspaceServerParents(config),
+        );
+        if (verified === null) return { _tag: "refused" as const };
+        if (verified._tag === "network") return { _tag: "network" as const };
+        try {
+          const file = await openFileBoundToVerifiedRoot(
+            verified,
+            workspaceRoot,
+            relativePath,
+            asset.path,
+          );
+          return file === null ? { _tag: "refused" as const } : { _tag: "file" as const, file };
+        } finally {
+          await verified.close();
+        }
+      }),
+      (result) =>
+        result._tag === "file"
+          ? Effect.promise(() => result.file.handle.close().catch(() => {}))
+          : Effect.void,
+    );
+    if (opened._tag === "network") return yield* callRespond(asset);
+    if (opened._tag === "refused") {
+      return HttpServerResponse.text("Not Found", { status: 404 });
+    }
+    const openFile = opened.file;
+    const fs = yield* FileSystem.FileSystem;
+
+    const hasRangeRequest = method === "GET" && Boolean(rangeHeader) && ifRangeHeader === undefined;
+    const hasIfNoneMatch = conditionalHeaders?.ifNoneMatch !== undefined;
+
+    if (asset.renderIntent === "file-preview") {
+      const ext = NodePath.extname(asset.path).toLowerCase();
+      const isHtml = ext === ".html" || ext === ".htm";
+      const isAudioOrVideo =
+        /^(?:audio|video)\//i.test(asset.mimeType ?? "") ||
+        isWorkspaceAudioPreviewPath(asset.path) ||
+        isWorkspaceVideoPreviewPath(asset.path);
+      const byteLimit = isHtml ? HTML_PREVIEW_BOUNDED_BYTES : FILE_PREVIEW_BOUNDED_BYTES;
+      if (
+        !isAudioOrVideo &&
+        !asset.download &&
+        openFile.info.size <= BigInt(byteLimit) &&
+        (isHtml || !hasRangeRequest || hasIfNoneMatch)
+      ) {
+        const bytes = yield* Effect.promise(() => readExactFromOpenHandle(openFile, byteLimit));
+        if (bytes === null) {
+          return HttpServerResponse.text("Not Found", { status: 404 });
+        }
+        const boundFs = FileSystem.FileSystem.of({
+          ...fs,
+          stream: (filePath, options) =>
+            filePath === asset.path
+              ? sliceBoundBytes(bytes, options)
+              : fs.stream(filePath, options),
+        });
+        return yield* callRespond(asset).pipe(
+          Effect.provideService(FileSystem.FileSystem, boundFs),
+        );
+      }
+    }
+
+    const handleBoundFs = FileSystem.FileSystem.of({
+      ...fs,
+      stream: (filePath, options) =>
+        filePath === asset.path
+          ? streamBoundHandle(openFile, options)
+          : fs.stream(filePath, options),
+    });
+    return yield* callRespond({ ...asset, file: openFile }).pipe(
+      Effect.provideService(FileSystem.FileSystem, handleBoundFs),
+    );
+  });
 
 const openFlags = (flags: number) => flags;
 

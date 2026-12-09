@@ -5,6 +5,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeWorkerThreads from "node:worker_threads";
 import { ThreadId } from "@t3tools/contracts";
+import { HTML_RENDER_FULLSCREEN_PARAM } from "@t3tools/shared/htmlRender";
+import { MCP_APP_MAX_HTML_BYTES } from "@t3tools/shared/mcpApp";
 import * as SharedPath from "@t3tools/shared/path";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import { describe, expect, it } from "@effect/vitest";
@@ -13,7 +15,8 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
-import { HttpRouter } from "effect/http";
+import * as Stream from "effect/Stream";
+import { HttpRouter, HttpServerResponse } from "effect/http";
 import { vi } from "vite-plus/test";
 
 import { base64UrlDecodeUtf8 } from "../auth/utils.ts";
@@ -28,7 +31,7 @@ import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as BuiltInDrivers from "../sourceControl/builtInDrivers.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { ASSET_ROUTE_PREFIX, issueAssetUrl, resolveAsset } from "./AssetAccess.ts";
-import { mayFollowOutsideWorkspaceLink } from "../kin/containedFile.ts";
+import { mayFollowOutsideWorkspaceLink, serveBoundAsset } from "../kin/containedFile.ts";
 import * as AssetSigner from "./AssetSigner.ts";
 import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
 import * as WorkspacePreviewRevisions from "./WorkspacePreviewRevisions.ts";
@@ -64,6 +67,15 @@ const layerTest = Layer.mergeAll(
   ),
   WorkspacePreviewRevisions.layer,
 ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+
+const decodeClaimKind = (relativeUrl: string): string | undefined => {
+  const encodedPayload = relativeUrl
+    .slice(`${ASSET_ROUTE_PREFIX}/`.length)
+    .split("/")[0]
+    ?.split(".")[0];
+  if (!encodedPayload) return undefined;
+  return (JSON.parse(base64UrlDecodeUtf8(encodedPayload)) as { readonly kind?: string }).kind;
+};
 
 describe("AssetAccess workspace symlink containment", () => {
   it.effect.skipIf(!symlinksSupported)(
@@ -904,6 +916,464 @@ describe("AssetAccess workspace symlink containment", () => {
             expect(resp.status).toBe(404);
             expect(yield* Effect.promise(() => resp.text())).not.toContain("CANARY-SERVED");
           }
+        }),
+      ).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "serves exact byte ranges (start, middle, end, past end) on bound small previews, oversized previews, and exact workspace files, and honours boundFs stream options",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const clock = yield* Clock.Clock;
+          const shared = yield* Layer.build(
+            Layer.mergeAll(
+              layerTest,
+              Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
+              Layer.succeed(Clock.Clock, clock),
+            ),
+          );
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const base = yield* fs.makeTempDirectoryScoped({ prefix: "kin-asset-ranges-" });
+          const workspace = path.join(base, "workspace");
+          yield* fs.makeDirectory(workspace, { recursive: true });
+
+          // Build deterministic bytes where every position is uniquely identifiable.
+          const makePatternBytes = (size: number) => {
+            const buf = new Uint8Array(size);
+            const prefix = new TextEncoder().encode("%PDF-1.7\n");
+            buf.set(prefix, 0);
+            for (let i = prefix.byteLength; i < size; i += 1) {
+              buf[i] = (i * 31 + (i >> 8) * 17 + (i >> 16) * 13) & 0xff;
+            }
+            return buf;
+          };
+
+          const smallPdfBytes = makePatternBytes(8192);
+          const largePdfBytes = makePatternBytes(2 * 1024 * 1024 + 4096);
+          yield* fs.writeFileString(
+            path.join(workspace, "index.html"),
+            "<html><body>ok</body></html>",
+          );
+          yield* fs.writeFile(path.join(workspace, "small.pdf"), smallPdfBytes);
+          yield* fs.writeFile(path.join(workspace, "large.pdf"), largePdfBytes);
+
+          const { handler, dispose } = HttpRouter.toWebHandler(
+            layerAssetRoute.pipe(Layer.provideMerge(Layer.succeedContext(shared))),
+            { disableLogger: true },
+          );
+          yield* Effect.addFinalizer(() => Effect.promise(dispose));
+
+          const htmlIssued = yield* issueAssetUrl({
+            resource: {
+              _tag: "workspace-file",
+              threadId: ThreadId.make("thread-range"),
+              path: "index.html",
+            },
+            workspaceRoot: workspace,
+          }).pipe(Effect.provide(shared));
+          const tokenBase = htmlIssued.relativeUrl.slice(
+            0,
+            htmlIssued.relativeUrl.lastIndexOf("/"),
+          );
+          const exactPdfIssued = yield* issueAssetUrl({
+            resource: {
+              _tag: "workspace-file",
+              threadId: ThreadId.make("thread-range"),
+              path: "small.pdf",
+            },
+            workspaceRoot: workspace,
+          }).pipe(Effect.provide(shared));
+
+          const assertRanges = (
+            relativeUrl: string,
+            expected: Uint8Array,
+            extraHeaders: Record<string, string> = {},
+          ) =>
+            Effect.gen(function* () {
+              const len = expected.byteLength;
+              const cases: ReadonlyArray<{
+                readonly range: string;
+                readonly start: number;
+                readonly end: number;
+              }> = [
+                { range: "bytes=0-127", start: 0, end: 127 },
+                { range: "bytes=1024-2047", start: 1024, end: 2047 },
+                { range: `bytes=${len - 256}-${len - 1}`, start: len - 256, end: len - 1 },
+                { range: `bytes=${len - 200}-`, start: len - 200, end: len - 1 },
+                { range: `bytes=${len - 100}-${len + 500}`, start: len - 100, end: len - 1 },
+              ];
+              for (const testCase of cases) {
+                const resp = yield* Effect.promise(() =>
+                  handler(
+                    new Request(`http://localhost${relativeUrl}`, {
+                      headers: { ...extraHeaders, range: testCase.range },
+                    }),
+                  ),
+                );
+                expect(resp.status).toBe(206);
+                expect(resp.headers.get("content-range")).toBe(
+                  `bytes ${testCase.start}-${testCase.end}/${len}`,
+                );
+                const actual = new Uint8Array(yield* Effect.promise(() => resp.arrayBuffer()));
+                expect(
+                  Buffer.from(actual).equals(
+                    Buffer.from(expected.subarray(testCase.start, testCase.end + 1)),
+                  ),
+                ).toBe(true);
+              }
+              const pastEnd = yield* Effect.promise(() =>
+                handler(
+                  new Request(`http://localhost${relativeUrl}`, {
+                    headers: { ...extraHeaders, range: `bytes=${len + 100}-${len + 200}` },
+                  }),
+                ),
+              );
+              expect(pastEnd.status).toBe(416);
+              expect(pastEnd.headers.get("content-range")).toBe(`bytes */${len}`);
+            });
+
+          // Small file-preview dependency: both plain Range (handle branch) and Range + stale If-None-Match (boundFs hashed branch).
+          yield* assertRanges(`${tokenBase}/small.pdf`, smallPdfBytes);
+          yield* assertRanges(`${tokenBase}/small.pdf`, smallPdfBytes, {
+            "if-none-match": '"stale-etag"',
+          });
+          // Oversized file-preview dependency (> 2 MB): exercises handle-backed branch under ranges.
+          yield* assertRanges(`${tokenBase}/large.pdf`, largePdfBytes);
+          // Exact workspace-file PDF: exercises non-file-preview handle-backed branch under ranges.
+          yield* assertRanges(exactPdfIssued.relativeUrl, smallPdfBytes);
+
+          // Direct check of boundFs.stream offset, bytesToRead, and chunkSize options inside serveBoundAsset.
+          const realSmallPath = yield* fs.realPath(path.join(workspace, "small.pdf"));
+          const smallSuffix = `${tokenBase.slice(`${ASSET_ROUTE_PREFIX}/`.length)}/small.pdf`;
+          const capturedChunks: Array<Uint8Array> = [];
+          yield* serveBoundAsset(smallSuffix, (boundAsset) =>
+            Effect.gen(function* () {
+              const boundFs = yield* FileSystem.FileSystem;
+              const chunks = yield* Stream.runCollect(
+                boundFs.stream(boundAsset.path, { offset: 17, bytesToRead: 35, chunkSize: 10 }),
+              );
+              capturedChunks.push(...chunks);
+              return HttpServerResponse.empty({ status: 200 });
+            }),
+          )({ path: realSmallPath, renderIntent: "file-preview" }).pipe(Effect.provide(shared));
+          expect(capturedChunks.map((chunk) => chunk.byteLength)).toEqual([10, 10, 10, 5]);
+          const joined = Buffer.concat(capturedChunks);
+          expect(joined.equals(Buffer.from(smallPdfBytes.subarray(17, 52)))).toBe(true);
+        }),
+      ).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect.skipIf(!symlinksSupported)(
+    "serves workspace files and favicons on a user-chosen network-path workspace root while refusing links from a local workspace to a network share",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const clock = yield* Clock.Clock;
+          const shared = yield* Layer.build(
+            Layer.mergeAll(
+              layerTest,
+              Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
+              Layer.succeed(Clock.Clock, clock),
+            ),
+          );
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const base = yield* fs.makeTempDirectoryScoped({ prefix: "kin-asset-net-root-" });
+          const shareRoot = path.join(base, "network-share-root");
+          const localWs = path.join(base, "local-workspace");
+          yield* fs.makeDirectory(shareRoot, { recursive: true });
+          yield* fs.makeDirectory(localWs, { recursive: true });
+
+          const PDF_BYTES = "%PDF-1.7\nnetwork-share-pdf\n";
+          const HTML_BYTES = "<html><body>network-share-html</body></html>";
+          const FAVICON_BYTES = "network-share-favicon-png";
+          const LOCAL_PDF = "%PDF-1.7\nlocal-safe-pdf\n";
+          yield* fs.writeFileString(path.join(shareRoot, "report.pdf"), PDF_BYTES);
+          yield* fs.writeFileString(path.join(shareRoot, "page.html"), HTML_BYTES);
+          yield* fs.writeFileString(path.join(shareRoot, "favicon.png"), FAVICON_BYTES);
+          yield* fs.writeFileString(path.join(shareRoot, "secret.png"), "share-secret-png");
+          yield* fs.writeFileString(path.join(localWs, "local.pdf"), LOCAL_PDF);
+          yield* fs.symlink(path.join(shareRoot, "secret.png"), path.join(localWs, "link.png"));
+
+          const realShareRoot = yield* fs.realPath(shareRoot);
+          const networkSpy = vi.mocked(SharedPath.isNetworkPath);
+          const actualIsNetworkPath =
+            networkSpy.getMockImplementation() ?? SharedPath.isNetworkPath;
+          const isMockShare = (candidate: string) =>
+            actualIsNetworkPath(candidate) ||
+            candidate === shareRoot ||
+            candidate.startsWith(`${shareRoot}${path.sep}`) ||
+            candidate === realShareRoot ||
+            candidate.startsWith(`${realShareRoot}${path.sep}`);
+
+          const { handler, dispose } = HttpRouter.toWebHandler(
+            layerAssetRoute.pipe(Layer.provideMerge(Layer.succeedContext(shared))),
+            { disableLogger: true },
+          );
+          yield* Effect.addFinalizer(() => Effect.promise(dispose));
+
+          networkSpy.mockImplementation(isMockShare);
+          try {
+            // 1. User-chosen network workspace root: PDF, HTML preview, and project favicon all serve 200.
+            const sharePdf = yield* issueAssetUrl({
+              resource: {
+                _tag: "workspace-file",
+                threadId: ThreadId.make("thread-share"),
+                path: "report.pdf",
+              },
+              workspaceRoot: shareRoot,
+            }).pipe(Effect.provide(shared));
+            const shareHtml = yield* issueAssetUrl({
+              resource: {
+                _tag: "workspace-file",
+                threadId: ThreadId.make("thread-share"),
+                path: "page.html",
+              },
+              workspaceRoot: shareRoot,
+            }).pipe(Effect.provide(shared));
+            const shareFavicon = yield* issueAssetUrl({
+              resource: {
+                _tag: "project-favicon",
+                cwd: shareRoot,
+              },
+            }).pipe(Effect.provide(shared));
+            expect(decodeClaimKind(shareFavicon.relativeUrl)).toBe("project-favicon");
+
+            const pdfResp = yield* Effect.promise(() =>
+              handler(new Request(`http://localhost${sharePdf.relativeUrl}`)),
+            );
+            expect(pdfResp.status).toBe(200);
+            expect(yield* Effect.promise(() => pdfResp.text())).toBe(PDF_BYTES);
+
+            const htmlResp = yield* Effect.promise(() =>
+              handler(new Request(`http://localhost${shareHtml.relativeUrl}`)),
+            );
+            expect(htmlResp.status).toBe(200);
+            expect(yield* Effect.promise(() => htmlResp.text())).toContain("network-share-html");
+
+            const favResp = yield* Effect.promise(() =>
+              handler(new Request(`http://localhost${shareFavicon.relativeUrl}`)),
+            );
+            expect(favResp.status).toBe(200);
+            expect(yield* Effect.promise(() => favResp.text())).toBe(FAVICON_BYTES);
+
+            // 2. Link inside a local workspace pointing to a network share stays refused at mint and serve.
+            const mintErr = yield* issueAssetUrl({
+              resource: {
+                _tag: "workspace-file",
+                threadId: ThreadId.make("thread-local"),
+                path: "link.png",
+              },
+              workspaceRoot: localWs,
+            }).pipe(Effect.provide(shared), Effect.flip);
+            expect(mintErr._tag).toBe("AssetWorkspaceAssetNotFoundError");
+
+            const localPdf = yield* issueAssetUrl({
+              resource: {
+                _tag: "workspace-file",
+                threadId: ThreadId.make("thread-local"),
+                path: "local.pdf",
+              },
+              workspaceRoot: localWs,
+            }).pipe(Effect.provide(shared));
+            yield* fs.remove(path.join(localWs, "local.pdf"));
+            yield* fs.symlink(path.join(shareRoot, "report.pdf"), path.join(localWs, "local.pdf"));
+            const swappedResp = yield* Effect.promise(() =>
+              handler(new Request(`http://localhost${localPdf.relativeUrl}`)),
+            );
+            expect(swappedResp.status).toBe(404);
+            expect(yield* Effect.promise(() => swappedResp.text())).not.toContain(
+              "network-share-pdf",
+            );
+          } finally {
+            networkSpy.mockImplementation(actualIsNetworkPath);
+          }
+        }),
+      ).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "serves every response type on the bound asset route (full, HEAD, conditional 304, download disposition, preview HTML with t3-fullscreen, and project favicon)",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const clock = yield* Clock.Clock;
+          const shared = yield* Layer.build(
+            Layer.mergeAll(
+              layerTest,
+              Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
+              Layer.succeed(Clock.Clock, clock),
+            ),
+          );
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const base = yield* fs.makeTempDirectoryScoped({ prefix: "kin-asset-responses-" });
+          const workspace = path.join(base, "workspace");
+          yield* fs.makeDirectory(workspace, { recursive: true });
+
+          const PDF = "%PDF-1.7\nbound-full-pdf\n";
+          const SMALL_HTML = "<html><body>bound-small-html</body></html>";
+          const BIG_HTML = `<html><body>${"x".repeat(MCP_APP_MAX_HTML_BYTES + 140 * 1024)}</body></html>`;
+          const CSS = "body { color: teal; }";
+          const DOWNLOAD = "bound-download-bytes";
+          const FAVICON = "bound-favicon-png";
+          yield* fs.writeFileString(path.join(workspace, "doc.pdf"), PDF);
+          yield* fs.writeFileString(path.join(workspace, "page.html"), SMALL_HTML);
+          yield* fs.writeFileString(path.join(workspace, "big.html"), BIG_HTML);
+          yield* fs.writeFileString(path.join(workspace, "style.css"), CSS);
+          yield* fs.writeFileString(path.join(workspace, "export.txt"), DOWNLOAD);
+          yield* fs.writeFileString(path.join(workspace, "favicon.png"), FAVICON);
+
+          const { handler, dispose } = HttpRouter.toWebHandler(
+            layerAssetRoute.pipe(Layer.provideMerge(Layer.succeedContext(shared))),
+            { disableLogger: true },
+          );
+          yield* Effect.addFinalizer(() => Effect.promise(dispose));
+
+          const pdfIssued = yield* issueAssetUrl({
+            resource: {
+              _tag: "workspace-file",
+              threadId: ThreadId.make("thread-resp"),
+              path: "doc.pdf",
+            },
+            workspaceRoot: workspace,
+          }).pipe(Effect.provide(shared));
+          const htmlIssued = yield* issueAssetUrl({
+            resource: {
+              _tag: "workspace-file",
+              threadId: ThreadId.make("thread-resp"),
+              path: "page.html",
+            },
+            workspaceRoot: workspace,
+          }).pipe(Effect.provide(shared));
+          const bigHtmlIssued = yield* issueAssetUrl({
+            resource: {
+              _tag: "workspace-file",
+              threadId: ThreadId.make("thread-resp"),
+              path: "big.html",
+            },
+            workspaceRoot: workspace,
+          }).pipe(Effect.provide(shared));
+          const downloadIssued = yield* issueAssetUrl({
+            resource: {
+              _tag: "draft-workspace-file",
+              cwd: workspace,
+              path: "export.txt",
+              disposition: "attachment",
+            },
+            workspaceRoot: workspace,
+          }).pipe(Effect.provide(shared));
+          const faviconIssued = yield* issueAssetUrl({
+            resource: {
+              _tag: "project-favicon",
+              cwd: workspace,
+            },
+          }).pipe(Effect.provide(shared));
+          expect(decodeClaimKind(faviconIssued.relativeUrl)).toBe("project-favicon");
+
+          // 1. Full GET + HEAD + conditional 304 on workspace-file-exact PDF.
+          const pdfGet = yield* Effect.promise(() =>
+            handler(new Request(`http://localhost${pdfIssued.relativeUrl}`)),
+          );
+          expect(pdfGet.status).toBe(200);
+          expect(yield* Effect.promise(() => pdfGet.text())).toBe(PDF);
+          const pdfEtag = pdfGet.headers.get("etag");
+          expect(pdfEtag).toBeTruthy();
+
+          const pdfHead = yield* Effect.promise(() =>
+            handler(new Request(`http://localhost${pdfIssued.relativeUrl}`, { method: "HEAD" })),
+          );
+          expect(pdfHead.status).toBe(200);
+          expect(pdfHead.headers.get("content-length")).toBe(String(PDF.length));
+          expect((yield* Effect.promise(() => pdfHead.arrayBuffer())).byteLength).toBe(0);
+
+          const pdf304 = yield* Effect.promise(() =>
+            handler(
+              new Request(`http://localhost${pdfIssued.relativeUrl}`, {
+                headers: { "if-none-match": pdfEtag! },
+              }),
+            ),
+          );
+          expect(pdf304.status).toBe(304);
+
+          // 2. Preview HTML (small hashed + 304 + HEAD) and sibling CSS (hashed + 304).
+          const htmlGet = yield* Effect.promise(() =>
+            handler(new Request(`http://localhost${htmlIssued.relativeUrl}`)),
+          );
+          expect(htmlGet.status).toBe(200);
+          expect(htmlGet.headers.get("cache-control")).toBe("private, no-cache");
+          const htmlText = yield* Effect.promise(() => htmlGet.text());
+          expect(htmlText).toContain("bound-small-html");
+          expect(htmlText).toContain("<script>");
+          const htmlEtag = htmlGet.headers.get("etag");
+          expect(htmlEtag).toBeTruthy();
+
+          const html304 = yield* Effect.promise(() =>
+            handler(
+              new Request(`http://localhost${htmlIssued.relativeUrl}`, {
+                headers: { "if-none-match": htmlEtag! },
+              }),
+            ),
+          );
+          expect(html304.status).toBe(304);
+
+          const htmlHead = yield* Effect.promise(() =>
+            handler(new Request(`http://localhost${htmlIssued.relativeUrl}`, { method: "HEAD" })),
+          );
+          expect(htmlHead.status).toBe(200);
+          expect((yield* Effect.promise(() => htmlHead.arrayBuffer())).byteLength).toBe(0);
+
+          const cssUrl = `${htmlIssued.relativeUrl.slice(0, htmlIssued.relativeUrl.lastIndexOf("/"))}/style.css`;
+          const cssGet = yield* Effect.promise(() =>
+            handler(new Request(`http://localhost${cssUrl}`)),
+          );
+          expect(cssGet.status).toBe(200);
+          expect(yield* Effect.promise(() => cssGet.text())).toBe(CSS);
+          const css304 = yield* Effect.promise(() =>
+            handler(
+              new Request(`http://localhost${cssUrl}`, {
+                headers: { "if-none-match": cssGet.headers.get("etag")! },
+              }),
+            ),
+          );
+          expect(css304.status).toBe(304);
+
+          // 3. Oversized preview HTML with ?t3-fullscreen=1 uses HTML_RENDER_FULLSCREEN_PARAM on bound stream.
+          const bigHtmlGet = yield* Effect.promise(() =>
+            handler(
+              new Request(
+                `http://localhost${bigHtmlIssued.relativeUrl}?${HTML_RENDER_FULLSCREEN_PARAM}=1`,
+              ),
+            ),
+          );
+          expect(bigHtmlGet.status).toBe(200);
+          const bigHtmlText = yield* Effect.promise(() => bigHtmlGet.text());
+          expect(bigHtmlText).toContain("Escape");
+
+          // 4. Download disposition (Content-Disposition: attachment).
+          const downloadGet = yield* Effect.promise(() =>
+            handler(new Request(`http://localhost${downloadIssued.relativeUrl}`)),
+          );
+          expect(downloadGet.status).toBe(200);
+          expect(downloadGet.headers.get("content-disposition")).toContain("attachment");
+          expect(yield* Effect.promise(() => downloadGet.text())).toBe(DOWNLOAD);
+
+          // 5. Project favicon GET + conditional 304.
+          const favGet = yield* Effect.promise(() =>
+            handler(new Request(`http://localhost${faviconIssued.relativeUrl}`)),
+          );
+          expect(favGet.status).toBe(200);
+          expect(yield* Effect.promise(() => favGet.text())).toBe(FAVICON);
+          const fav304 = yield* Effect.promise(() =>
+            handler(
+              new Request(`http://localhost${faviconIssued.relativeUrl}`, {
+                headers: { "if-none-match": favGet.headers.get("etag")! },
+              }),
+            ),
+          );
+          expect(fav304.status).toBe(304);
         }),
       ).pipe(Effect.provide(layerTest)),
   );
