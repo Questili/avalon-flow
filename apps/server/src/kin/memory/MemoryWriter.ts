@@ -59,7 +59,6 @@ import {
   schemaKeyFailure,
 } from "./frontMatter.ts";
 import { journalEntry, MemoryJournalError, type JournalContext } from "./journal.ts";
-import { QUOTE_MISSING, quoteRefusal } from "./keeping.ts";
 import { kinShapeFailure } from "./lint.ts";
 import { KinSecretScan, KinSecretScanError } from "./secretScan.ts";
 import { deletedQuotes } from "./quoteAccess.ts";
@@ -313,13 +312,12 @@ export class MemoryWriter extends Context.Service<
       },
     ) => Effect.Effect<{ readonly head: MemoryItemHead }, Failure>;
     /**
-     * Marks one default-branch item no longer true, outside a wake-up: the owner forgot it, or
-     * the nightly pass found it spent. The file and its history stay; `retired` is false when
-     * it was already so.
+     * Marks one default-branch item no longer true, outside a wake-up: the owner forgot it.
+     * The file and its history stay; `retired` is false when it was already so.
      */
     readonly retire: (
       orgId: KinOrgId,
-      input: { readonly itemId: KinMemoryItemId; readonly by: "owner" | "nightly" },
+      input: { readonly itemId: KinMemoryItemId; readonly by: "owner" },
     ) => Effect.Effect<{ readonly retired: boolean }, Failure>;
     /**
      * The owner's way back from forgetting: a default-branch item no longer true, and replaced by
@@ -360,7 +358,6 @@ const folders = [
   "claims",
   "relationships",
 ];
-const BESIDES_REFUSAL = "besides names only open items of the same kind that share a link with it";
 const render = (fields: object, body: string) => `---\n${stringify(fields)}---\n${body}`;
 const retired = (head: {
   readonly invalid_at: string | null;
@@ -1073,15 +1070,6 @@ const make = Effect.gen(function* () {
       return yield* new MemoryWriteRejected({
         reason: "Supersession requires the same source and kind",
       });
-    const sharesLink = (item: MemoryItemFrontMatter) =>
-      item.id !== fm.id &&
-      item.status === "open" &&
-      item.kind === fm.kind &&
-      item.links.some((link) => fm.links.includes(link));
-    const besides = new Set(change.besides ?? []);
-    for (const id of besides)
-      if (!items.some((item) => item.id === id && sharesLink(item)))
-        return yield* new MemoryWriteRejected({ reason: BESIDES_REFUSAL });
     // Once per stored item, inside stageChange's span.
     const differs = Effect.fnUntraced(function* (
       item: MemoryItemFrontMatter & { readonly path: string },
@@ -1090,62 +1078,37 @@ const make = Effect.gen(function* () {
       return body !== parsed.body || item.title !== fm.title;
     });
     for (const item of items) {
-      if (
-        (item.id === fm.id || item.status === "open") &&
-        item.kind === fm.kind &&
-        (item.id === fm.id || item.links.some((link) => fm.links.includes(link))) &&
-        item.id !== change.supersedes
-      ) {
+      if (item.id === fm.id && item.kind === fm.kind && item.id !== change.supersedes) {
         const different = yield* differs(item);
         const rank = (trust: string) => ["external", "agent", "member", "owner"].indexOf(trust);
         if (
-          item.id === fm.id &&
-          ((change.label === undefined && rank(source.trust) < rank(item.trust)) ||
-            (fm.status !== item.status &&
-              !(item.status === "open" && ["done", "cancelled"].includes(fm.status))))
+          (change.label === undefined && rank(source.trust) < rank(item.trust)) ||
+          (fm.status !== item.status &&
+            !(item.status === "open" && ["done", "cancelled"].includes(fm.status)))
         )
           return yield* new MemoryConflict({ existingId: item.id });
-        if (different && item.id === fm.id)
+        if (different) return yield* new MemoryConflict({ existingId: item.id });
+        const mutable = new Set([
+          "orgId",
+          "path",
+          "duplicate",
+          "status",
+          "trust",
+          "said_by",
+          "source",
+          "source_event",
+          "quote",
+          "sensitive",
+          "shared_by",
+        ]);
+        if (fm.sender_mail_voice !== true || source.saidBy === item.said_by)
+          mutable.add("sender_mail_voice");
+        // What is no longer true stays so: no write, nor its replay at commit, brings it back.
+        if (item.invalid_at === null) mutable.add("invalid_at");
+        if (source.kind === "owner_check" && source.itemId === item.id && source.action === "keep")
+          mutable.add("review_by");
+        if (changedKeys(item, fm).some((key) => !mutable.has(key)))
           return yield* new MemoryConflict({ existingId: item.id });
-        if (different && !besides.has(item.id)) {
-          const shared = [];
-          for (const other of items)
-            if (
-              sharesLink(other) &&
-              other.id !== change.supersedes &&
-              !besides.has(other.id) &&
-              (yield* differs(other))
-            )
-              shared.push({ id: other.id, title: other.title });
-          return yield* new MemoryConflict({ existingId: item.id, shared });
-        }
-        if (item.id === fm.id) {
-          const mutable = new Set([
-            "orgId",
-            "path",
-            "duplicate",
-            "status",
-            "trust",
-            "said_by",
-            "source",
-            "source_event",
-            "quote",
-            "sensitive",
-            "shared_by",
-          ]);
-          if (fm.sender_mail_voice !== true || source.saidBy === item.said_by)
-            mutable.add("sender_mail_voice");
-          // What is no longer true stays so: no write, nor its replay at commit, brings it back.
-          if (item.invalid_at === null) mutable.add("invalid_at");
-          if (
-            source.kind === "owner_check" &&
-            source.itemId === item.id &&
-            source.action === "keep"
-          )
-            mutable.add("review_by");
-          if (changedKeys(item, fm).some((key) => !mutable.has(key)))
-            return yield* new MemoryConflict({ existingId: item.id });
-        }
       }
       if (
         (item.path === change.path && item.id !== fm.id) ||
@@ -1174,17 +1137,6 @@ const make = Effect.gen(function* () {
           : source.trust,
       review_by: fm.review_by,
     };
-    // A new item that says what someone said holds their words from the cited message; an
-    // existing item keeps the quote, like the rest of its provenance, from when it was saved.
-    if (!existing && fm.kind !== "deferral") {
-      const refusal =
-        fm.quote !== undefined
-          ? quoteRefusal(fm.quote, "text" in source ? source.text : undefined)
-          : fields.trust === "owner" || fields.trust === "member"
-            ? QUOTE_MISSING
-            : undefined;
-      if (refusal !== undefined) return yield* new MemoryWriteRejected({ reason: refusal });
-    }
     const { quote: _quote, ...unquoted } = fields;
     const text = render(
       existing
@@ -1370,7 +1322,7 @@ const make = Effect.gen(function* () {
                   if (
                     error._tag !== "MemoryConflict" &&
                     (error._tag !== "MemoryWriteRejected" ||
-                      ![BESIDES_REFUSAL, "Cannot replace a different item"].includes(error.reason))
+                      error.reason !== "Cannot replace a different item")
                   )
                     return yield* error;
                   conflicts.push(staged.title);
@@ -1895,56 +1847,48 @@ const make = Effect.gen(function* () {
         }),
       ),
     ),
-    retire: Effect.fn("MemoryWriter.retire")((orgId, input) => {
-      const retire = Effect.gen(function* () {
-        const main = config.defaultBranch ?? "main";
-        const { writer } = yield* validate(orgId);
-        yield* refuseDuringPurge(orgId);
-        const repo = yield* repoFor(orgId);
-        // The nightly pass tells the owner nothing: it tries again the next night.
-        if (mainWrites === "refused")
-          return yield* input.by === "owner"
-            ? refuseMainWrite(orgId)
-            : new MemorySyncConflict({
-                orgId,
-                operation: "push",
-                reason: "Memory writes to the default branch are refused",
-              });
-        const item = yield* memory.readItemQuietly(orgId, input.itemId);
-        const head = yield* branchHead(orgId, writer, main);
-        const headFiles = yield* filesAt(orgId, writer, head);
-        const current = headFiles.get(item.head.path);
-        if (current === undefined) return yield* new MemoryNotFound({ orgId, id: input.itemId });
-        const { frontMatter, body } = yield* parseFrontMatter(
-          orgId,
-          item.head.path,
-          current.toString("utf8"),
-        );
-        if (frontMatter.id !== input.itemId)
-          return yield* new MemoryNotFound({ orgId, id: input.itemId });
-        // First, so the team stops knowing it whatever the commit below does.
-        yield* endSharing(orgId, [input.itemId]);
-        const now = yield* Clock.currentTimeMillis;
-        if (endedBy(frontMatter, now)) return { retired: false };
-        const invalidAt = DateTime.formatIso(DateTime.makeUnsafe(now));
-        yield* ownerCommit(orgId, {
-          writer,
-          repoUrl: repo.repoUrl,
-          branch: main,
-          head,
-          headFiles,
-          files: new Map([
-            [item.head.path, render({ ...frontMatter, invalid_at: invalidAt }, body)],
-          ]),
-          message:
-            input.by === "owner"
-              ? `kin: owner forgets ${input.itemId}\n`
-              : `kin: nightly pass retires spent ${input.itemId}\n`,
-        });
-        return { retired: true };
-      });
-      return input.by === "owner" ? observedWrite(orgId, "forget", retire) : locked(orgId, retire);
-    }),
+    retire: Effect.fn("MemoryWriter.retire")((orgId, input) =>
+      observedWrite(
+        orgId,
+        "forget",
+        Effect.gen(function* () {
+          const main = config.defaultBranch ?? "main";
+          const { writer } = yield* validate(orgId);
+          yield* refuseDuringPurge(orgId);
+          const repo = yield* repoFor(orgId);
+          if (mainWrites === "refused") return yield* refuseMainWrite(orgId);
+          const item = yield* memory.readItemQuietly(orgId, input.itemId);
+          const head = yield* branchHead(orgId, writer, main);
+          const headFiles = yield* filesAt(orgId, writer, head);
+          const current = headFiles.get(item.head.path);
+          if (current === undefined) return yield* new MemoryNotFound({ orgId, id: input.itemId });
+          const { frontMatter, body } = yield* parseFrontMatter(
+            orgId,
+            item.head.path,
+            current.toString("utf8"),
+          );
+          if (frontMatter.id !== input.itemId)
+            return yield* new MemoryNotFound({ orgId, id: input.itemId });
+          // First, so the team stops knowing it whatever the commit below does.
+          yield* endSharing(orgId, [input.itemId]);
+          const now = yield* Clock.currentTimeMillis;
+          if (endedBy(frontMatter, now)) return { retired: false };
+          const invalidAt = DateTime.formatIso(DateTime.makeUnsafe(now));
+          yield* ownerCommit(orgId, {
+            writer,
+            repoUrl: repo.repoUrl,
+            branch: main,
+            head,
+            headFiles,
+            files: new Map([
+              [item.head.path, render({ ...frontMatter, invalid_at: invalidAt }, body)],
+            ]),
+            message: `kin: owner forgets ${input.itemId}\n`,
+          });
+          return { retired: true };
+        }),
+      ),
+    ),
     restore: Effect.fn("MemoryWriter.restore")((orgId, input) =>
       observedWrite(
         orgId,

@@ -38,6 +38,8 @@ import type { MemoryWriteFailure } from "./writeFailure.ts";
 /** The commit of the open guard-rails PR, kept so its head never changes under the owner. */
 const GUARD_RAILS_REF = "refs/kin/guard-rails";
 const STANDING_RULES_BATCH = "refs/kin/standing-rules-batch";
+const STANDING_RULES_BRANCH = `${WRITE_BRANCH_PREFIX}rules/`;
+const standingRulesBranch = (sha: string) => `${STANDING_RULES_BRANCH}${sha.slice(0, 12)}`;
 const GUARD_RAILS_BRANCH = `${WRITE_BRANCH_PREFIX}guard-rails/`;
 const guardRailsBranch = (sha: string) => `${GUARD_RAILS_BRANCH}${sha.slice(0, 12)}`;
 // Left by servers from before Kin wrote every memory folder alone; folded in once at start.
@@ -127,6 +129,10 @@ const make = Effect.gen(function* () {
   const signals = new Map<KinOrgId, Queue.Queue<void>>();
   const pendingShadows = new Map<KinOrgId, Set<string>>();
   const reviewingRules = new Set<KinOrgId>();
+  // Open rules PR already checked this sweep cycle, so unrelated memory writes don't re-poll it.
+  const rulesHeld = new Map<KinOrgId, string>();
+  // `ls-tree` entry of a rules.md revision whose PR the owner closed without merging.
+  const declinedRules = new Map<KinOrgId, string>();
 
   const provide = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | VcsProcess>) =>
     effect.pipe(
@@ -683,6 +689,244 @@ const make = Effect.gen(function* () {
   ) {
     yield* git(orgId, writer, ["update-ref", "--no-deref", "-d", STANDING_RULES_BATCH, batch]);
     reviewingRules.delete(orgId);
+    rulesHeld.delete(orgId);
+  });
+
+  /** Builds a tree identical to `baseCommit` except `rules.md` matches `rulesFromCommit`. */
+  const treeWithRulesFrom = Effect.fn("MemoryLander.treeWithRulesFrom")(function* (
+    orgId: KinOrgId,
+    writer: string,
+    baseCommit: string,
+    rulesFromCommit: string,
+  ) {
+    const rulesEntry = yield* git(orgId, writer, ["ls-tree", rulesFromCommit, "--", "rules.md"]);
+    return yield* Effect.scoped(
+      Effect.gen(function* () {
+        const temporary = yield* fs
+          .makeTempDirectoryScoped()
+          .pipe(Effect.mapError((cause) => new MemoryError({ orgId, operation: "land", cause })));
+        const env = { ...(yield* identity()), GIT_INDEX_FILE: `${temporary}/index` };
+        const indexedGit = (args: ReadonlyArray<string>, stdin?: string) =>
+          git(orgId, writer, args, env, stdin);
+        yield* indexedGit(["read-tree", baseCommit]);
+        if (rulesEntry === "") {
+          yield* indexedGit(["update-index", "--force-remove", "rules.md"]);
+        } else {
+          const [meta] = rulesEntry.split("\t");
+          const [mode, type, sha] = (meta ?? "").split(" ");
+          if (!mode || type !== "blob" || !sha)
+            return yield* new MemoryError({
+              orgId,
+              operation: "land",
+              reason: "Unexpected rules.md tree entry",
+            });
+          yield* indexedGit(["update-index", "--add", "--cacheinfo", `${mode},${sha},rules.md`]);
+        }
+        return yield* indexedGit(["write-tree"]);
+      }),
+    );
+  });
+
+  /**
+   * Lands only `rules.md` through its own owner-reviewed PR, leaving all other memory free to sync
+   * independently on normal batch PRs.
+   */
+  const landStandingRules = Effect.fn("MemoryLander.landStandingRules")(function* (
+    orgId: KinOrgId,
+    target: NonNullable<ReturnType<typeof githubRepo>>,
+    writer: string,
+    local: string,
+    remoteHead: string,
+    waitingRules: Option.Option<string>,
+    localRules: string,
+  ) {
+    if (Option.isNone(pullRequests)) return { _tag: "idle" } as const;
+    if (declinedRules.get(orgId) === localRules) {
+      if (Option.isSome(waitingRules)) yield* forgetRulesBatch(orgId, writer, waitingRules.value);
+      return { _tag: "idle" } as const;
+    }
+    declinedRules.delete(orgId);
+    const descends = (older: string, newer: string) =>
+      git(orgId, writer, ["merge-base", "--is-ancestor", older, newer]).pipe(Effect.isSuccess);
+
+    let active:
+      | { readonly batch: string; readonly base: string; readonly message: string }
+      | undefined;
+    if (Option.isSome(waitingRules)) {
+      const priorBatch = waitingRules.value;
+      const baseResult = yield* git(orgId, writer, ["rev-parse", `${priorBatch}^`]).pipe(
+        Effect.result,
+      );
+      const priorMsg = yield* git(orgId, writer, ["log", "-1", "--format=%B", priorBatch]).pipe(
+        Effect.orElseSucceed(() => ""),
+      );
+      const source = /^Kin-Local: ([a-f0-9]{40}(?:[a-f0-9]{24})?)$/m.exec(priorMsg)?.[1];
+      const batchRules = yield* git(orgId, writer, ["ls-tree", priorBatch, "--", "rules.md"]);
+      const onlyRules =
+        baseResult._tag === "Success" &&
+        (yield* git(orgId, writer, [
+          "diff-tree",
+          "-r",
+          "--name-only",
+          baseResult.success,
+          priorBatch,
+          "--",
+          ":(exclude)rules.md",
+        ])) === "";
+      if (
+        baseResult._tag === "Success" &&
+        source !== undefined &&
+        batchRules === localRules &&
+        onlyRules &&
+        (yield* descends(source, local)) &&
+        (yield* descends(baseResult.success, remoteHead))
+      ) {
+        active = { batch: priorBatch, base: baseResult.success, message: priorMsg };
+      } else {
+        // Newer rules.md edit or stale ref: close the superseded rules PR and open a fresh one.
+        const oldBranch = standingRulesBranch(priorBatch);
+        const listed = yield* pullRequests.value
+          .openPulls({ orgId, repo: target.github })
+          .pipe(Effect.option);
+        if (Option.isSome(listed)) {
+          for (const pull of listed.value.pulls) {
+            if (pull.head === priorBatch && pull.branch === oldBranch) {
+              yield* pullRequests.value
+                .close({
+                  orgId,
+                  repo: target.github,
+                  number: pull.number,
+                  reason: "superseded by a newer standing rules edit",
+                })
+                .pipe(Effect.ignore);
+            }
+          }
+        }
+        yield* forgetRulesBatch(orgId, writer, priorBatch);
+      }
+    }
+
+    if (active !== undefined && rulesHeld.get(orgId) === active.batch)
+      return { _tag: "waiting" } as const;
+
+    let batch: string;
+    let base: string;
+    let message: string;
+    if (active !== undefined) {
+      ({ batch, base, message } = active);
+    } else {
+      const rulesCommit =
+        (yield* git(orgId, writer, ["log", "-1", "--format=%H", local, "--", "rules.md"])) || local;
+      const rulesTree = yield* treeWithRulesFrom(orgId, writer, remoteHead, local);
+      base = remoteHead;
+      message = `Update standing rules in Avalon Flow\n\nKin-Local: ${rulesCommit}\n`;
+      batch = yield* git(
+        orgId,
+        writer,
+        ["commit-tree", rulesTree, "-p", base],
+        yield* identity(),
+        message,
+      );
+      yield* git(orgId, writer, [
+        "update-ref",
+        "--no-deref",
+        STANDING_RULES_BATCH,
+        batch,
+        "0".repeat(batch.length),
+      ]);
+    }
+    reviewingRules.add(orgId);
+    const branch = standingRulesBranch(batch);
+    const pushed = yield* git(orgId, writer, [
+      "push",
+      "--",
+      target.repoUrl,
+      `${batch}:refs/heads/${branch}`,
+    ]).pipe(Effect.result);
+    if (pushed._tag === "Failure") {
+      yield* tellOwner(orgId, `rules:${batch}:push`, {
+        branch: main,
+        reason:
+          "GitHub refused Avalon Flow's push of the standing rules branch; other memory continues to sync",
+      });
+      return {
+        _tag: "stuck",
+        reason: "GitHub refused Avalon Flow's push of the standing rules branch",
+      } as const;
+    }
+    const landed = yield* pullRequests.value
+      .land({
+        orgId,
+        repo: target.github,
+        branch,
+        base: main,
+        sha: batch,
+        title: message.split("\n")[0] ?? message,
+        message,
+        kind: "standing-rules",
+      })
+      .pipe(Effect.result);
+    if (landed._tag === "Failure") {
+      const { reason, url } = landed.failure;
+      yield* tellOwner(orgId, `rules:${batch}:${reason}`, {
+        branch,
+        reason: `Standing rules PR did not merge: ${reason}${url ? ` (${url})` : ""}`,
+      });
+      return { _tag: "stuck", reason } as const;
+    }
+    if (landed.success._tag === "held") {
+      rulesHeld.set(orgId, batch);
+      yield* (
+        recovery.writeEpisode?.(
+          orgId,
+          "online-copy",
+          landed.success.waitsOnOwner ? "review-needed" : "review",
+          landed.success.url,
+        ) ?? Effect.void
+      );
+      return { _tag: "waiting" } as const;
+    }
+    if (landed.success._tag === "closed") {
+      yield* forgetRulesBatch(orgId, writer, batch);
+      declinedRules.set(orgId, localRules);
+      yield* tellOwner(orgId, `rules:${batch}:closed`, {
+        branch,
+        reason: `The standing rules pull request was closed (${landed.success.url})`,
+      });
+      yield* (
+        recovery.writeEpisode?.(orgId, "online-copy", "review", landed.success.url) ?? Effect.void
+      );
+      return { _tag: "stuck", reason: "The standing rules pull request was closed" } as const;
+    }
+    if (landed.success._tag !== "merged")
+      return { _tag: "stuck", reason: "GitHub kept the standing rules PR open" } as const;
+    const { url, commit } = landed.success;
+    yield* git(orgId, writer, ["fetch", "--", target.repoUrl, commit]);
+    const [parent, merged, batchTree, mergedRules] = [
+      yield* git(orgId, writer, ["rev-parse", `${commit}^`]),
+      yield* git(orgId, writer, ["rev-parse", `${commit}^{tree}`]),
+      yield* git(orgId, writer, ["rev-parse", `${batch}^{tree}`]),
+      yield* git(orgId, writer, ["ls-tree", commit, "--", "rules.md"]),
+    ];
+    if ((parent === base && merged !== batchTree) || mergedRules !== localRules)
+      return yield* refuse(orgId, local, "GitHub merged a different tree than Avalon Flow pushed", {
+        url,
+        failure: "review",
+      });
+    yield* forgetRulesBatch(orgId, writer, batch);
+    declinedRules.delete(orgId);
+    stuck.delete(orgId);
+    yield* recovery.writeEpisode?.(orgId, "online-copy", undefined) ?? Effect.void;
+    yield* git(orgId, writer, ["push", "--", target.repoUrl, `:refs/heads/${branch}`]).pipe(
+      Effect.catch(() =>
+        Effect.logWarning("Could not delete a merged standing rules PR branch", { orgId }),
+      ),
+    );
+    yield* Effect.logInfo("Kin standing rules landed", {
+      orgId,
+      pullRequest: url.slice(url.lastIndexOf("/") + 1),
+    });
+    return { _tag: "merged", url, commit } as const;
   });
 
   const landOnce = Effect.fn("MemoryLander.landOnce")(function* (
@@ -701,69 +945,75 @@ const make = Effect.gen(function* () {
     }
     if (remote !== undefined && !remote.pending) {
       if (Option.isSome(waitingRules)) yield* forgetRulesBatch(orgId, writer, waitingRules.value);
+      declinedRules.delete(orgId);
       stuck.delete(orgId);
       yield* recovery.writeEpisode?.(orgId, "online-copy", undefined) ?? Effect.void;
       return { _tag: "idle" } as const;
     }
-    const held = Option.isSome(waitingRules) ? undefined : stuck.get(orgId);
-    if (held?.owner !== undefined && remote !== undefined) {
-      if ((yield* guardRailsTree(orgId, writer, remote.head)) === held.owner)
-        return { _tag: "waiting" } as const;
-    } else if (held?.local === local) return { _tag: "waiting" } as const;
-    if (remote === undefined)
+    if (remote === undefined) {
+      const held = stuck.get(orgId);
+      if (held?.local === local) return { _tag: "waiting" } as const;
       return yield* refuse(orgId, local, "Avalon Flow could not reach GitHub");
+    }
     if (!remote.descends) {
+      if (stuck.get(orgId)?.local === local) return { _tag: "waiting" } as const;
       const reason = "GitHub's copy changed in a way Avalon Flow could not combine";
       stuck.set(orgId, { local, reason });
       return { _tag: "stuck", reason } as const;
     }
-    const base = Option.isSome(waitingRules)
-      ? yield* git(orgId, writer, ["rev-parse", `${waitingRules.value}^`])
-      : remote.head;
-    const standingRules =
-      Option.isSome(waitingRules) ||
-      (yield* git(orgId, writer, ["diff-tree", "--name-only", base, local, "--", "rules.md"])) ===
-        "rules.md";
-    const prior = Option.isSome(waitingRules)
-      ? yield* git(orgId, writer, ["log", "-1", "--format=%B", waitingRules.value])
-      : undefined;
-    const source =
-      prior === undefined
-        ? local
-        : /^Kin-Local: ([a-f0-9]{40}(?:[a-f0-9]{24})?)$/m.exec(prior)?.[1];
-    if (source === undefined)
-      return yield* refuse(orgId, local, "Avalon Flow couldn’t read the pending rules revision");
-    const tree = yield* git(orgId, writer, ["rev-parse", `${source}^{tree}`]);
-    const message =
-      prior ??
-      `${standingRules ? "Update standing rules in Avalon Flow" : `Avalon Flow: memory from this server up to ${source.slice(0, 12)}`}\n\nKin-Local: ${source}\n`;
-    const batch = Option.isSome(waitingRules)
-      ? waitingRules.value
-      : yield* git(orgId, writer, ["commit-tree", tree, "-p", base], yield* identity(), message);
-    if (standingRules && Option.isNone(waitingRules))
-      yield* git(orgId, writer, [
-        "update-ref",
-        "--no-deref",
-        STANDING_RULES_BATCH,
-        batch,
-        "0".repeat(batch.length),
-      ]);
-    if (standingRules) reviewingRules.add(orgId);
-    if (Option.isSome(waitingRules)) {
-      const descends = (older: string, newer: string) =>
-        git(orgId, writer, ["merge-base", "--is-ancestor", older, newer]).pipe(Effect.isSuccess);
-      if (
-        (yield* git(orgId, writer, ["rev-parse", `${batch}^{tree}`])) !== tree ||
-        !(yield* descends(source, local)) ||
-        !(yield* descends(base, source)) ||
-        !(yield* descends(base, remote.head))
-      )
-        return yield* refuse(
+    const remoteRules = yield* git(orgId, writer, ["ls-tree", remote.head, "--", "rules.md"]);
+    const localRules = yield* git(orgId, writer, ["ls-tree", local, "--", "rules.md"]);
+    const rulesDiffer = remoteRules !== localRules;
+    if (!rulesDiffer && Option.isSome(waitingRules))
+      yield* forgetRulesBatch(orgId, writer, waitingRules.value);
+    const changedFiles = (yield* git(orgId, writer, [
+      "diff-tree",
+      "-r",
+      "--no-renames",
+      "--name-only",
+      remote.head,
+      local,
+    ]))
+      .split("\n")
+      .filter((file) => file !== "");
+    const otherMemoryDiffers = changedFiles.some(
+      (file) => file !== "INDEX.md" && file !== "rules.md",
+    );
+
+    // A pending rules.md review never holds back normal memory items from syncing.
+    if (!otherMemoryDiffers) {
+      if (rulesDiffer)
+        return yield* landStandingRules(
           orgId,
+          target,
+          writer,
           local,
-          "The pending standing rules revision does not match this repository",
+          remote.head,
+          waitingRules,
+          localRules,
         );
+      return { _tag: "idle" } as const;
     }
+
+    const held = stuck.get(orgId);
+    if (held?.owner !== undefined) {
+      if ((yield* guardRailsTree(orgId, writer, remote.head)) === held.owner)
+        return { _tag: "waiting" } as const;
+    } else if (held?.local === local) return { _tag: "waiting" } as const;
+
+    const base = remote.head;
+    const source = local;
+    const tree = rulesDiffer
+      ? yield* treeWithRulesFrom(orgId, writer, source, base)
+      : yield* git(orgId, writer, ["rev-parse", `${source}^{tree}`]);
+    const message = `Avalon Flow: memory from this server up to ${source.slice(0, 12)}\n\nKin-Local: ${source}\n`;
+    const batch = yield* git(
+      orgId,
+      writer,
+      ["commit-tree", tree, "-p", base],
+      yield* identity(),
+      message,
+    );
     const branch = `${WRITE_BRANCH_PREFIX}land/${batch.slice(0, 12)}`;
     const pushed = yield* git(orgId, writer, [
       "push",
@@ -782,7 +1032,7 @@ const make = Effect.gen(function* () {
         sha: batch,
         title: message.split("\n")[0] ?? message,
         message,
-        kind: standingRules ? "standing-rules" : "batch",
+        kind: "batch",
       })
       .pipe(Effect.result);
     if (landed._tag === "Failure") {
@@ -799,24 +1049,6 @@ const make = Effect.gen(function* () {
         owner: yield* guardRailsTree(orgId, writer, remote.head),
         // The guard-rails PR's own notice already asks the owner for what clears this.
         ...(upgrading.has(orgId) ? {} : { failure: "review-needed" as const }),
-      });
-    }
-    if (landed.success._tag === "held" && standingRules) {
-      yield* (
-        recovery.writeEpisode?.(
-          orgId,
-          "online-copy",
-          landed.success.waitsOnOwner ? "review-needed" : "review",
-          landed.success.url,
-        ) ?? Effect.void
-      );
-      return { _tag: "waiting" } as const;
-    }
-    if (landed.success._tag === "closed" && standingRules) {
-      yield* forgetRulesBatch(orgId, writer, batch);
-      return yield* refuse(orgId, local, "The standing rules pull request was closed", {
-        url: landed.success.url,
-        failure: "review",
       });
     }
     if (landed.success._tag !== "merged")
@@ -846,9 +1078,9 @@ const make = Effect.gen(function* () {
       Effect.option,
     );
     yield* git(orgId, writer, ["update-ref", LANDED_REF, landedAs]);
-    if (standingRules) yield* forgetRulesBatch(orgId, writer, batch);
     stuck.delete(orgId);
-    yield* recovery.writeEpisode?.(orgId, "online-copy", undefined) ?? Effect.void;
+    if (!rulesDiffer)
+      yield* recovery.writeEpisode?.(orgId, "online-copy", undefined) ?? Effect.void;
     yield* git(orgId, writer, ["push", "--", target.repoUrl, `:refs/heads/${branch}`]).pipe(
       Effect.catch(() =>
         Effect.logWarning("Could not delete a merged memory PR branch", { orgId }),
@@ -931,8 +1163,7 @@ const make = Effect.gen(function* () {
         LEGACY_REVIEW_BRANCH.test(pull.branch) ||
         Option.exists(
           waitingRules,
-          (sha) =>
-            pull.head === sha && pull.branch === `${WRITE_BRANCH_PREFIX}land/${sha.slice(0, 12)}`,
+          (sha) => pull.head === sha && pull.branch === standingRulesBranch(sha),
         )
       )
         continue;
@@ -1097,6 +1328,7 @@ const make = Effect.gen(function* () {
     // Every 5 minutes: the owner's approval on GitHub changes nothing Kin hears of otherwise.
     sweep: Effect.fn("MemoryLander.sweepLocked")(function* (orgId) {
       if (yield* isSealed) return;
+      rulesHeld.delete(orgId);
       yield* memory.withLandingLock(orgId, sweep(orgId));
       if (
         config.directMainPush === true ||

@@ -33,11 +33,9 @@ import * as KinBudget from "../lead/KinBudget.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import { isOrgPaused } from "../lead/orgState.ts";
 import { isCheckoutPath } from "../memory/checkoutPaths.ts";
-import { spent } from "../memory/keeping.ts";
 import {
   MEMORY_WRITE_FAILURE_WORDS,
   memoryWriteFailure,
-  observeMemoryWrite,
   saveMemoryWriteFailure,
   type MemoryWriteFailure,
 } from "../memory/writeFailure.ts";
@@ -381,53 +379,6 @@ const make = Effect.gen(function* () {
     return { tree, special, dreamJson };
   });
 
-  /**
-   * Retires notes that were never memory and whose moment has passed, on the default branch and
-   * without the owner: `spent` matches only obvious to-dos, follow-ups and progress. Left alone:
-   * a teammate's words, anything the owner chose who may know, and every kind but commitments and
-   * claims. Runs `reconcileSharing` first; a failure here never fails the dream.
-   */
-  const retiredKinds = new Set(["commitment", "claim"]);
-  const retireSpent = Effect.fn("DreamRunner.retireSpent")(
-    function* (orgId: KinOrgId, memoryWriter: Writer.MemoryWriter["Service"]) {
-      yield* memoryWriter.reconcileSharing(orgId).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("Kin nightly pass could not reconcile retired memory's sharing", {
-            orgId,
-            cause,
-          }),
-        ),
-      );
-      const now = yield* Clock.currentTimeMillis;
-      const labels = yield* storedLabels(orgId).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-      );
-      const retired = [];
-      for (const item of yield* memory.items(orgId)) {
-        const { head } = item;
-        if (
-          head.shared_from !== undefined ||
-          head.shared_by !== undefined ||
-          labels.held.has(head.id) ||
-          labels.shared.has(head.id) ||
-          !retiredKinds.has(head.kind) ||
-          !spent(item, now)
-        )
-          continue;
-        const result = yield* memoryWriter.retire(orgId, { itemId: head.id, by: "nightly" });
-        if (result.retired) retired.push(head.id);
-      }
-      if (retired.length > 0)
-        yield* Effect.logInfo("Kin nightly pass retired spent notes", { orgId, retired });
-    },
-    (effect, orgId) =>
-      observeMemoryWrite(notices.writeEpisode, orgId, "spent-notes", effect).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("Kin nightly pass could not retire spent notes", { orgId, cause }),
-        ),
-      ),
-  );
-
   /** A dream turn spends from the day's budget as a wake-up does; a failed read only logs. */
   const charge = Effect.fn("DreamRunner.charge")(
     function* (orgId: KinOrgId, threadId: ThreadId) {
@@ -494,7 +445,14 @@ const make = Effect.gen(function* () {
     const paused = isOrgPaused(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
     const pausedFailure = "Avalon Flow was paused during the dream";
     if (Option.isNone(writer)) return failed(["The memory writer is not available"]);
-    yield* retireSpent(orgId, writer.value);
+    yield* writer.value.reconcileSharing(orgId).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Kin nightly pass could not reconcile retired memory's sharing", {
+          orgId,
+          cause,
+        }),
+      ),
+    );
     const base = yield* writer.value.dreamBase(orgId);
     yield* sql`UPDATE kin_dream_runs SET base_head = ${base.head}
       WHERE org_id = ${orgId} AND dream_id = ${dreamId} AND status = 'running' RETURNING dream_id`;

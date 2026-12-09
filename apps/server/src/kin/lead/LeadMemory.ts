@@ -59,7 +59,6 @@ import {
   reviewOverdueBy,
 } from "../memory/frontMatter.ts";
 import { leadOwner, withReadableQuotes } from "../memory/quoteAccess.ts";
-import { QUOTE_MAX, QUOTE_REFUSALS, writeRefusal } from "../memory/keeping.ts";
 import {
   authorise,
   contentOf,
@@ -198,8 +197,7 @@ export const WriteInput = Schema.Struct({
     Schema.decodeTo(Schema.toType(WriteItem)),
   ),
   sourceEventId: TurnEvent,
-  // Checked against that event's message, never trusted as sent (`MemoryWriter`).
-  quote: Schema.optional(Schema.String.check(Schema.isMaxLength(QUOTE_MAX))),
+  quote: Schema.optional(text),
   supersedes: Schema.optional(KinMemoryItemId),
   besides: Schema.optional(Schema.Array(KinMemoryItemId).check(Schema.isMaxLength(100))),
 });
@@ -357,13 +355,6 @@ const STOPPED = "Stopped: it doesn't run.";
 const REPEAT_STOPPED = "Stopped: no further runs. A run already started isn't recalled.";
 const SHARE_NEEDS_OWNER =
   "Only the owner's own message, in a chat only they read, lets the team know something. Ask the owner first.";
-// What a teammate's messages can cause shared turns to save, per person per day.
-const busy = () =>
-  new KinChatError({
-    reason: "unavailable",
-    message:
-      "Not saved yet: memory is busy saving other work. Try the same call again in a moment; nothing retries it on its own. If it stays busy, your reply opens by saying it isn't saved because memory was busy, and asks for it again in a moment; never say it is noted, kept or kept in mind, or that you will save it later.",
-  });
 // Writer rejections about the caller rather than the request.
 const authorityRejections = new Set([
   "Wake-up is not running",
@@ -387,7 +378,6 @@ const WRITE_UNAVAILABLE =
   "Not saved: Avalon Flow memory is unavailable right now, and nothing retries this on its own. Your reply opens by saying it isn't saved because memory isn't working just now; never say it is noted, kept or kept in mind, or that you will save it later, unless you set a reminder to try again.";
 const WRITE_DENIED =
   "Not saved: Avalon Flow doesn't let this turn change memory, and nothing retries it. Your reply opens by saying it isn't saved because Avalon Flow didn't let it be saved here; never say it is noted, kept or kept in mind.";
-const TITLES_SHOWN = 5;
 const isChatError = Schema.is(KinChatError);
 const isNotFound = Schema.is(Memory.MemoryNotFound);
 const isDuplicate = Schema.is(Memory.MemoryDuplicateId);
@@ -398,28 +388,12 @@ const isQueryError = Schema.is(Memory.MemoryQueryDecodeError);
 const failure = (error: unknown) => {
   if (isChatError(error)) return error;
   if (isNotFound(error)) return missing();
-  if (isConflict(error)) {
-    if (error.shared === undefined || error.shared.length === 0)
-      return new KinChatError({
-        reason: "conflict",
-        message: `Memory item ${error.existingId} already exists. Update it, or leave out \`id\` to make a new item.`,
-      });
-    const more = error.shared.slice(TITLES_SHOWN).map((item) => item.id);
-    const listed = error.shared
-      .slice(0, TITLES_SHOWN)
-      .map((item) => `${item.id} ${JSON.stringify(capText(item.title, 80))}`)
-      .join(", ");
+  if (isConflict(error))
     return new KinChatError({
       reason: "conflict",
-      message: `Open items of the same kind share a link with it: ${listed}${
-        more.length > 0 ? `, and ${more.join(", ")}` : ""
-      }. If it says the same, there is nothing to save; if it replaces one, supersede that id; if it is a different matter, send the same write again with besides: [${error.shared
-        .map((item) => JSON.stringify(item.id))
-        .join(", ")}].`,
+      message: `Memory item ${error.existingId} already exists. Update it, or leave out \`id\` to make a new item.`,
     });
-  }
   if (isRejected(error)) {
-    if (error.reason === "Another wake-up owns the writer") return busy();
     if (authorityRejections.has(error.reason)) return denied();
     const words = WRITE_REFUSALS[error.reason];
     return invalid(words ?? `Memory write refused: ${error.reason}.`);
@@ -615,13 +589,12 @@ const make = Effect.gen(function* () {
   // A lead runs one wake-up at a time, so the lock that orders its receipts is per lead:
   // keyed per wake-up, these maps would grow with every wake-up ever run.
   const locks = new Map<string, Semaphore.Semaphore>();
-  const agentKey = (orgId: KinOrgId, agentId: KinAgentId) => `${orgId}\u0000${agentId}`;
   const locked = Effect.fn("LeadMemory.locked")(function* <A, E, R>(
     orgId: KinOrgId,
     agentId: KinAgentId,
     operation: Effect.Effect<A, E, R>,
   ) {
-    const key = agentKey(orgId, agentId);
+    const key = `${orgId}\u0000${agentId}`;
     let lock = locks.get(key);
     if (!lock) {
       lock = Semaphore.makeUnsafe(1);
@@ -629,6 +602,10 @@ const make = Effect.gen(function* () {
     }
     return yield* lock.withPermits(1)(operation);
   });
+  // Keeps two concurrent leads creating without an explicit `id` from picking the same slug
+  // before either's receipt is recorded, without holding a lock across `writer.stage`.
+  const idLocks = new Map<KinOrgId, Semaphore.Semaphore>();
+  const pendingIds = new Map<KinOrgId, Set<string>>();
   const resolve = (scope: McpInvocationScope) =>
     resolveLead(scope).pipe(
       Effect.provideService(KinIdentity, identity),
@@ -1333,13 +1310,7 @@ const make = Effect.gen(function* () {
     audience: TurnAudience,
     error: unknown,
   ) {
-    if (
-      isRejected(error) &&
-      (error.reason === "Another wake-up owns the writer" ||
-        authorityRejections.has(error.reason) ||
-        QUOTE_REFUSALS.has(error.reason))
-    )
-      return failure(error);
+    if (isRejected(error) && authorityRejections.has(error.reason)) return failure(error);
     if (isConflict(error)) {
       const visible = new Set<string>(
         (yield* visibleItems(ctx, audience)).map((item) => item.head.id),
@@ -1383,10 +1354,11 @@ const make = Effect.gen(function* () {
       }),
     );
   });
-  /** A create's id from its title, numbered on past what exists or this wake-up already wrote. */
+  /** A create's id from its title, numbered on past what exists or any running wake-up wrote. */
   const freshId = Effect.fn("LeadMemory.freshId")(function* (
     ctx: Effect.Success<ReturnType<typeof resolve>>,
     input: typeof WriteInput.Type,
+    pending: ReadonlySet<string>,
   ) {
     if (input.op !== "create")
       return yield* invalid(`${input.op} needs \`id\`: the item's id, from memory_search.`);
@@ -1395,10 +1367,35 @@ const make = Effect.gen(function* () {
     for (let n = 1; ; n++) {
       const id = KinMemoryItemId.make(n === 1 ? base : `${base}-${n}`);
       if (yield* receipted(ctx, `item:${id}`, { ...input, item: { ...input.item, id } })) return id;
-      const [written] =
-        yield* sql`SELECT 1 FROM kin_lead_tool_calls WHERE org_id = ${ctx.orgId} AND wakeup_id = ${ctx.wakeupId} AND call_key = ${`item:${id}`}`;
+      if (pending.has(id)) continue;
+      const [written] = yield* sql`SELECT 1 FROM kin_lead_tool_calls c
+          JOIN kin_wakeups w ON w.org_id = c.org_id AND w.wakeup_id = c.wakeup_id
+          WHERE c.org_id = ${ctx.orgId} AND c.call_key = ${`item:${id}`}
+            AND (c.wakeup_id = ${ctx.wakeupId} OR w.status = 'running')`;
       if (!taken.has(id) && written === undefined) return id;
     }
+  });
+  const reserveFreshId = Effect.fn("LeadMemory.reserveFreshId")(function* (
+    ctx: Effect.Success<ReturnType<typeof resolve>>,
+    input: typeof WriteInput.Type,
+  ) {
+    let lock = idLocks.get(ctx.orgId);
+    if (!lock) {
+      lock = Semaphore.makeUnsafe(1);
+      idLocks.set(ctx.orgId, lock);
+    }
+    return yield* lock.withPermits(1)(
+      Effect.gen(function* () {
+        let pending = pendingIds.get(ctx.orgId);
+        if (!pending) {
+          pending = new Set();
+          pendingIds.set(ctx.orgId, pending);
+        }
+        const id = yield* freshId(ctx, input, pending);
+        pending.add(id);
+        return id;
+      }),
+    );
   });
   const stage = Effect.fn("LeadMemory.stage")(function* (
     ctx: Effect.Success<ReturnType<typeof resolve>>,
@@ -1417,9 +1414,6 @@ const make = Effect.gen(function* () {
     // The quote is judged with the item's words: it is stored beside them.
     const judged = input.quote === undefined ? content : `${content}\n${input.quote}`;
     if (looksLikeSecret(judged)) return yield* invalid(SECRET_REFUSAL);
-    // Judged on the words sent alone, so the refusal says nothing about what is stored.
-    const notMemory = writeRefusal(input, yield* Clock.currentTimeMillis);
-    if (notMemory !== undefined) return yield* invalid(notMemory);
     const shared = audience !== "owner_only";
     if (shared && (given.kind !== "claim" || input.op === "supersede"))
       return yield* invalid(TEAM_CLAIMS_ONLY);
@@ -1442,11 +1436,6 @@ const make = Effect.gen(function* () {
       })
       .pipe(Effect.asSome, Effect.catchTags({ MemoryNotFound: () => Effect.succeedNone }));
     const known = yield* storedLabels(ctx.orgId).pipe(provideSql);
-    // Only what this turn can see may be named, so `besides` never tells what is there.
-    if (shared && input.besides !== undefined && input.besides.length > 0) {
-      const visible = new Set((yield* visibleItems(ctx, audience)).map((item) => item.head.id));
-      if (input.besides.some((id) => !visible.has(id))) return yield* invalid(TEAM_REFUSAL);
-    }
     if (shared && current._tag === "Some") {
       // What this turn can't see refuses like any other refused write; what an owner's turn
       // wrote is not its to change.
@@ -1874,8 +1863,21 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           // Again under the lock: who reads the turn may have changed since.
           const now = yield* turn(scope);
-          const id = input.item.id ?? (yield* freshId(now.ctx, input));
-          return yield* stage(now.ctx, now.audience, { ...input, item: { ...input.item, id } });
+          if (input.item.id !== undefined)
+            return yield* stage(now.ctx, now.audience, {
+              ...input,
+              item: { ...input.item, id: input.item.id },
+            });
+          return yield* Effect.acquireUseRelease(
+            reserveFreshId(now.ctx, input),
+            (id) => stage(now.ctx, now.audience, { ...input, item: { ...input.item, id } }),
+            (id) =>
+              Effect.sync(() => {
+                const pending = pendingIds.get(now.ctx.orgId);
+                pending?.delete(id);
+                if (pending?.size === 0) pendingIds.delete(now.ctx.orgId);
+              }),
+          );
         }),
       ).pipe(
         Effect.tapError((error) => {
