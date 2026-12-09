@@ -256,7 +256,7 @@ export const ItemResult = Schema.Struct({
 });
 /** Told to the agent when a note it offered as a person's words was kept as its own. */
 export const SAVED_AS_OWN =
-  "Saved as your own note, not as their words: the quote isn't word for word in their message. A standing permission or their mail voice counts only in their exact words. To save it as theirs, supersede this item with their exact words as the quote; otherwise say it is your note.";
+  "Saved as your own note, not as their words: the quote isn't word for word in their message. A standing permission or their mail voice counts only in their exact words. To save it as theirs, save it again as a new item with their exact words as the quote; otherwise say it is your note.";
 /**
  * A follow-up posts nothing now. `scheduled` is what its due run does (`deferralFlow`): a reminder;
  * a start or an ask of someone else handed to a lead; a card asking whoever set it; a chase's
@@ -1393,7 +1393,7 @@ const make = Effect.gen(function* () {
     if (shared && (asked || mustBeSensitive(judged))) return yield* invalid(TEAM_REFUSAL);
     const from = shared ? yield* speaker(ctx, input.sourceEventId) : undefined;
     if (shared && from === undefined) return yield* invalid(TEAM_SOURCE);
-    // Only the owner's own stored message, quoted verbatim for new items, is the owner's say-so.
+    // Only the owner's own stored message is the owner's say-so.
     const ownerRow = yield* ownerSaid(ctx, input.sourceEventId);
     if (input.op === "supersede" && (!input.supersedes || input.supersedes === given.id))
       return yield* invalid("supersede needs `supersedes` naming another item's id.");
