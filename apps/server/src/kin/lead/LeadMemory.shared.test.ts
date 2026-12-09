@@ -42,7 +42,7 @@ import {
 } from "../memory/sensitivity.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { SHARED_REFUSAL } from "./Audience.ts";
-import { OUTSIDE_REFUSAL } from "./OutsideContent.ts";
+import { OUTSIDE_REFUSAL, outsideSource, outsideStamp } from "./OutsideContent.ts";
 import * as Lead from "./LeadMemory.ts";
 import { recordingSchedules } from "../triggers/kinSchedules.testkit.ts";
 
@@ -1096,5 +1096,53 @@ it.effect(
         (yield* defer({ what: "Invented: after the mail" }).pipe(Effect.flip)).message,
         "Teammates can only set schedules and reminders for themselves, from their own message in their direct chat with this agent.",
       );
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "0c-label: memory_search and memory_read show afterReading by reader level without marking the turn",
+  () =>
+    Effect.gen(function* () {
+      yield* setup;
+      const sql = yield* SqlClient.SqlClient;
+      const service = yield* Lead.LeadMemory;
+      const planted = {
+        head: head("mem-from-mail", {
+          title: "Invented tariff clause",
+          path: "claims/mem-from-mail.md",
+        }),
+        body: "Invented supplier proposed a revised payment schedule.",
+      };
+      state.items = [planted];
+      yield* authorised(planted);
+      const mailStamp = outsideSource("conn-mail", [
+        {
+          k: "mail",
+          id: "conn-mail",
+          from: "Lena Rao <lena@brightwell.example>",
+          subject: "Tariff clause",
+        },
+      ]);
+      const expectedDetail = "mail from Lena Rao <lena@brightwell.example>: Tariff clause";
+      yield* sql`INSERT INTO kin_memory_labels (org_id, item_id, outside_source)
+        VALUES (${orgId}, ${planted.head.id}, ${mailStamp})
+        ON CONFLICT (org_id, item_id) DO UPDATE SET outside_source = excluded.outside_source`;
+
+      // Owner-only turn gets full source detail on search & read, and reading does NOT mark the turn.
+      const ownerSearch = yield* service.search(scopeOf(leads.o), { text: "tariff" });
+      const ownerHit = ownerSearch.find((h) => h.id === planted.head.id);
+      assert.strictEqual(ownerHit?.afterReading, expectedDetail);
+      const ownerRead = yield* service.read(scopeOf(leads.o), { id: planted.head.id });
+      assert.strictEqual(ownerRead.afterReading, expectedDetail);
+      assert.isUndefined(yield* outsideStamp({ orgId, wakeupId: `wake-${leads.o}` }));
+
+      // Shared (member) turn sees kind only ("a mail") — never who mailed the owner — and stays unmarked.
+      const memberSearch = yield* service.search(scopeOf(leads.a), {});
+      const memberHit = memberSearch.find((h) => h.id === planted.head.id);
+      assert.strictEqual(memberHit?.afterReading, "a mail");
+      assert.notInclude(memberHit?.afterReading ?? "", "lena@brightwell.example");
+      const memberRead = yield* service.read(scopeOf(leads.a), { id: planted.head.id });
+      assert.strictEqual(memberRead.afterReading, "a mail");
+      assert.isUndefined(yield* outsideStamp({ orgId, wakeupId: `wake-${leads.a}` }));
     }).pipe(Effect.provide(layer)),
 );

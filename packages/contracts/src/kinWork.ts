@@ -439,6 +439,8 @@ export const KinRecordComment = Schema.Struct({
   removed: Schema.optional(Schema.Struct({ at: IsoDateTime, by: KinWorkPrincipal })),
   /** This viewer may remove it: its author, or the owner level. */
   canRemove: Schema.optional(Schema.Boolean),
+  /** Set when this comment was saved in a turn that had read outside text; rendered for the viewer. */
+  afterReading: Schema.optional(Schema.String.check(Schema.isMaxLength(300))),
 });
 export type KinRecordComment = typeof KinRecordComment.Type;
 
@@ -468,6 +470,8 @@ export const KinProjectNote = Schema.Struct({
   by: KinWorkPrincipal,
   codingAgent: Schema.optional(Schema.String),
   project: KinRecordRef,
+  /** Set when this note was saved in a turn that had read outside text; rendered for the viewer. */
+  afterReading: Schema.optional(Schema.String.check(Schema.isMaxLength(300))),
 });
 export type KinProjectNote = typeof KinProjectNote.Type;
 

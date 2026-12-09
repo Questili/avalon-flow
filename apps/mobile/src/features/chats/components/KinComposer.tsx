@@ -352,7 +352,7 @@ export function KinComposer({
     props.stop === null || asking === null
       ? null
       : props.stop.refused || props.stop.refusedByRule
-        ? stopCopy.refusedHere
+        ? stopCopy.cannotStopHere
         : null;
   // Once what it stopped has gone, the sheet has nothing left to say.
   if (asking !== null && asking.sent && stopView.kind === "none" && stopRefusal === null)

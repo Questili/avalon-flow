@@ -2081,7 +2081,7 @@ function KinComposer(props: {
     props.stop === null || asking === null
       ? null
       : props.stop.refused || props.stop.refusedByRule
-        ? kinStopDialogCopy(m).refusedHere
+        ? kinStopDialogCopy(m).cannotStopHere
         : null;
   const hint = tooLong
     ? KIN_COMPOSER_COPY.tooLong(

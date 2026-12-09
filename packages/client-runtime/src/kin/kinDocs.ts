@@ -420,6 +420,8 @@ export interface KinDocRowView {
   readonly deletedLine: string | null;
   /** This viewer may bring it back (or delete it); the host decides again. */
   readonly deletable: boolean;
+  /** Rendered outside-read source on the latest version; null otherwise. */
+  readonly afterReading: string | null;
   readonly accessibilityLabel: string;
 }
 
@@ -446,6 +448,7 @@ export function kinDocRow(row: KinDocListRow, names: KinWorkNames, now: Date): K
   const kind = kinDocKindOf(row);
   const kindLabel = kind === "other" ? null : KIN_DOC_KIND_LABELS[kind].one;
   const draft = row.draftOf === undefined ? null : KIN_DOCS.draftOf(row.draftOf.name);
+  const afterReading = row.latest.afterReading ?? null;
   return {
     key: row.key,
     title: row.title,
@@ -458,6 +461,7 @@ export function kinDocRow(row: KinDocListRow, names: KinWorkNames, now: Date): K
     archived: row.archived,
     deletedLine: row.deleted === undefined ? null : kinDocDeletedLine(row.deleted, names, now),
     deletable: row.deletable === true,
+    afterReading,
     accessibilityLabel: [
       row.title,
       pinned ? KIN_WHAT_WE_SELL.pinned : null,
@@ -465,6 +469,7 @@ export function kinDocRow(row: KinDocListRow, names: KinWorkNames, now: Date): K
       under === "" ? KIN_DOC_HOMES.unfiled : under,
       text,
       draft,
+      afterReading === null ? null : `Saved after reading: ${afterReading}`,
       isPrivate ? "Private" : null,
       row.archived ? KIN_DOCS.archived : null,
     ]
@@ -1095,6 +1100,8 @@ export interface KinDocVersionView {
   readonly asked: string | null;
   /** The version to compare it with; null for the first. */
   readonly previous: number | null;
+  /** Rendered outside-read source on this version; null otherwise. */
+  readonly afterReading: string | null;
   readonly accessibilityLabel: string;
 }
 
@@ -1111,6 +1118,7 @@ export function kinDocVersionView(
   const asked = answered === null ? null : `Asked by ${kinWorkName(answered.author, names, "you")}`;
   const restored =
     version.restoredFrom === null ? null : `Brought back version ${version.restoredFrom}`;
+  const afterReading = version.afterReading ?? null;
   return {
     version: version.version,
     label,
@@ -1118,7 +1126,14 @@ export function kinDocVersionView(
     line: restored !== null && line.summary === null ? { ...line, summary: restored } : line,
     asked,
     previous: kinDocPrevious(version),
-    accessibilityLabel: [label, current ? "Current" : null, line.text, asked]
+    afterReading,
+    accessibilityLabel: [
+      label,
+      current ? "Current" : null,
+      line.text,
+      asked,
+      afterReading === null ? null : `Saved after reading: ${afterReading}`,
+    ]
       .filter(Boolean)
       .join(". "),
   };

@@ -2,6 +2,8 @@ import { useKinIsOwnerLevel, useKinPlaceReach, useKinViewerScope } from "./state
 import { KIN_RETRY, KIN_CHECK_CONNECTION } from "@t3tools/client-runtime/kin/kinAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
+import { useMessages } from "gt-react-native";
 import { KIN_DOC_CHANGES } from "@t3tools/client-runtime/kin/kinDocChanges";
 import {
   KIN_DOCS,
@@ -248,6 +250,7 @@ export function KinDocHistoryScreen({ route }: StaticScreenProps<DocRoute>) {
 }
 
 function KinDocHistory(props: KinWorkTarget & { readonly docKey: KinRecordKey }) {
+  const m = useMessages();
   const navigation = useNavigation();
   const { environmentId, orgId, docKey: key } = props;
   const target = { environmentId, orgId };
@@ -333,6 +336,11 @@ function KinDocHistory(props: KinWorkTarget & { readonly docKey: KinRecordKey })
                     {view.line.lead}
                     {view.asked === null ? "" : ` · ${view.asked}`}
                   </Text>
+                  {view.afterReading === null ? null : (
+                    <Text textRole="footnote" className="text-foreground-muted">
+                      {m(KIN_FILES.savedAfterReading(view.afterReading))}
+                    </Text>
+                  )}
                   {view.line.summary === null ? null : (
                     <Text textRole="footnote" className="text-foreground">
                       {view.line.summary}

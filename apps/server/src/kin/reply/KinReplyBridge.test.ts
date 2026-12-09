@@ -614,6 +614,342 @@ it.effect.each(["messages", "characters"] as const)(
     }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
 );
 
+it.effect(
+  "posts a 12-paragraph reply as 12 bubbles in order with one alert, one turn record, and exempt continuations",
+  () =>
+    Effect.gen(function* () {
+      const {
+        fake,
+        runId,
+        complete,
+        posted,
+        services,
+        identity,
+        chats,
+        owner,
+        wakeupId,
+        chatId,
+        message,
+        sql,
+      } = yield* setup({ ask: "Walk me through all twelve steps." });
+      const paragraphs = Array.from({ length: 12 }, (_, i) => `Step ${i + 1} is ready.`);
+      fake.items = [text("a", 1, paragraphs.join("\n\n"), runId)];
+      yield* complete;
+
+      const rows = yield* posted;
+      assert.deepStrictEqual(
+        rows.map((row) => row.body),
+        paragraphs,
+      );
+
+      const stored = yield* sql<{
+        messageId: KinMessageId;
+        seq: number;
+        key: string | null;
+        silent: number;
+        sourceWakeupId: string | null;
+        postingWakeupId: string | null;
+      }>`SELECT message_id AS "messageId", seq, client_message_id AS key, silent,
+          source_wakeup_id AS "sourceWakeupId", posting_wakeup_id AS "postingWakeupId"
+        FROM kin_messages
+        WHERE org_id = ${owner.orgId} AND chat_id = ${chatId} AND author_kind = 'agent'
+        ORDER BY seq`;
+      assert.lengthOf(stored, 12);
+      assert.deepStrictEqual(
+        stored.map((row) => row.key),
+        paragraphs.map((_, i) => (i === 0 ? "send:reply:a" : `send:reply:a~b${i + 1}`)),
+      );
+      // Only bubble 1 rings; bubbles 2..12 are silent.
+      assert.deepStrictEqual(
+        stored.map((row) => row.silent),
+        [0, ...Array.from({ length: 11 }, () => 1)],
+      );
+      // Contiguous sequence numbers in exact order.
+      for (let i = 1; i < stored.length; i += 1) {
+        assert.strictEqual(stored[i]!.seq, stored[i - 1]!.seq + 1);
+      }
+      // Recorded as one reply for the turn (posting_wakeup_id + source_wakeup_id + 1 floor turn + 1 replied event).
+      assert.isTrue(stored.every((row) => row.sourceWakeupId === wakeupId));
+      assert.isTrue(stored.every((row) => row.postingWakeupId === wakeupId));
+      const [run] = yield* sql<{ turns: number }>`SELECT agent_turns AS turns FROM kin_floor_runs
+        WHERE opened_by = ${message!.messageId} ORDER BY run_id`;
+      assert.strictEqual(run?.turns, 1);
+      assert.deepStrictEqual(
+        yield* sql`SELECT COUNT(*) AS count FROM kin_events
+          WHERE wakeup_id = ${wakeupId} AND replied_at IS NOT NULL`,
+        [{ count: 1 }],
+      );
+      // Unread count reflects one alert, not twelve; editing, reactions, and "seen" work per bubble.
+      const repo = Context.get(services, KinChatRepository);
+      const ownerMember = (yield* repo.listMembers({ orgId: owner.orgId, chatId })).find(
+        (member) =>
+          member.principal._tag === "person" && member.principal.personId === owner.personId,
+      )!;
+      assert.strictEqual(yield* repo.unreadCount(ownerMember), 1);
+      const lead = Option.getOrThrow(
+        yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId }),
+      );
+      const seventh = stored[6]!;
+      const twelfth = stored[11]!;
+      const edited = yield* chats.extendReply(lead, {
+        chatId,
+        messageId: seventh.messageId,
+        body: "Step 7 is ready. Updated.",
+      });
+      assert.strictEqual(edited.body, "Step 7 is ready. Updated.");
+      yield* chats.react(owner, { messageId: seventh.messageId, emoji: "👍", on: true });
+      const reactions = yield* sql<{ messageId: string; emoji: string }>`
+        SELECT message_id AS "messageId", emoji FROM kin_reactions
+        WHERE org_id = ${owner.orgId} AND message_id = ${seventh.messageId} AND removed_at IS NULL`;
+      assert.deepStrictEqual(reactions, [{ messageId: seventh.messageId, emoji: "👍" }]);
+      yield* chats.markRead(owner, { chatId, seq: twelfth.seq });
+      assert.strictEqual(yield* repo.unreadCount(ownerMember), 0);
+
+      // Continuations (~b2..~b12) do not count toward KIN_WAKEUP_MESSAGE_LIMIT (8):
+      // bubble 1 counts as 1, leaving room for 7 more separate posts before hitting the limit.
+      const usedAfterReply = yield* repo.wakeupPosts({
+        orgId: owner.orgId,
+        chatId,
+        agentId: lead.agentId,
+        threadId: lead.threadId,
+      });
+      assert.strictEqual(usedAfterReply.messages, 1);
+      const { post } = Context.get(services, KinLevelGate);
+      for (let i = 0; i < 7; i += 1) {
+        yield* post(lead, {
+          chatId,
+          body: `Follow-up note ${i + 1}.`,
+          clientMessageId: `after-12-bubbles-${i}`,
+          intent: "answer",
+        });
+      }
+      const refused = yield* post(lead, {
+        chatId,
+        body: "Ninth separate message.",
+        clientMessageId: "after-12-bubbles-overflow",
+        intent: "answer",
+      }).pipe(Effect.flip);
+      assert.strictEqual(refused.reason, "limit");
+    }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
+);
+
+it.effect.each([
+  [
+    "fenced code block",
+    [
+      ...Array.from({ length: 6 }, (_, i) => `Intro paragraph ${i + 1}.`),
+      "```ts\nconst ok = true;\n```",
+      ...Array.from({ length: 5 }, (_, i) => `Outro paragraph ${i + 1}.`),
+    ].join("\n\n"),
+  ],
+  [
+    "bullet list",
+    [
+      ...Array.from({ length: 6 }, (_, i) => `Intro paragraph ${i + 1}.`),
+      "- First item\n- Second item",
+      ...Array.from({ length: 5 }, (_, i) => `Outro paragraph ${i + 1}.`),
+    ].join("\n\n"),
+  ],
+] as const)("keeps a 12-paragraph reply with a %s whole", ([, body]) =>
+  Effect.gen(function* () {
+    const { fake, runId, complete, posted } = yield* setup({ ask: "Show me the details." });
+    fake.items = [text("a", 1, body, runId)];
+    yield* complete;
+    assert.deepStrictEqual(
+      (yield* posted).map((row) => row.body),
+      [body],
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("two concurrent 12-paragraph turns in the same chat never interleave their bubbles", () =>
+  Effect.gen(function* () {
+    const kin = yield* Kin.KinServer;
+    const services = Option.getOrThrow(kin.services);
+    const identity = Context.get(services, KinIdentity);
+    const chats = Context.get(services, KinChatService);
+    const sql = yield* SqlClient.SqlClient;
+    yield* pairSession(AuthSessionId.make("owner"));
+    const [person] = yield* identity.resolve({
+      sessionId: AuthSessionId.make("owner"),
+      subject: "browser",
+      method: "browser-session-cookie",
+      scopes: AuthStandardClientScopes,
+    });
+    const owner = person!;
+
+    const agentA = KinAgentId.make("lead-alpha");
+    const agentB = KinAgentId.make("lead-beta");
+    const threadA = ThreadId.make("kin:lead-alpha");
+    const threadB = ThreadId.make("kin:lead-beta");
+    const wakeA = KinWakeupId.make("wake-alpha");
+    const wakeB = KinWakeupId.make("wake-beta");
+    const runA = RunId.make("run:alpha");
+    const runB = RunId.make("run:beta");
+
+    const createdAt = DateTime.formatIso(at);
+    const groupId = KinChatId.make("group-concurrent-bubbles");
+    yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at)
+        VALUES (${groupId}, ${owner.orgId}, 'team_group', 'Ops', 0, ${createdAt})`;
+    yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('m-owner', ${owner.orgId}, ${groupId}, 'person', ${owner.personId}, 'owner', ${createdAt})`;
+
+    for (const [id, name, thread, wake, run, memberId] of [
+      [agentA, "Alpha", threadA, wakeA, runA, "m-alpha"],
+      [agentB, "Beta", threadB, wakeB, runB, "m-beta"],
+    ] as const) {
+      yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+          VALUES (${id}, ${owner.orgId}, ${name}, 'lead', ${owner.personId}, ${createdAt})`;
+      yield* identity.registerAgentThread({ orgId: owner.orgId, agentId: id, threadId: thread });
+      const direct = yield* chats.createDirect(owner, { orgId: owner.orgId, agentId: id });
+      yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level, level_since, models_json, worker_projects_json, owner_chat_id)
+          VALUES (${id}, ${owner.orgId}, ${name}, 'L1', 0, '{}', '[]', ${direct.chatId})`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+          VALUES (${memberId}, ${owner.orgId}, ${groupId}, 'agent', ${id}, 'member', ${createdAt})`;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, run_id, model, event_ids, status, started_at, audience, reply_chat_id)
+          VALUES (${wake}, ${owner.orgId}, ${id}, ${thread}, ${run}, 'claude-opus-5-5', '[]', 'running', 1000, 'owner_only', ${groupId})`;
+    }
+
+    const ask = yield* chats.send(owner, {
+      chatId: groupId,
+      body: "@Alpha @Beta share your twelve-point notes.",
+      clientMessageId: "concurrent-ask-1",
+    });
+    // Give both leads a valid floor grant on the opened floor run.
+    const [floorRun] = yield* sql<{ runId: string }>`SELECT run_id AS "runId" FROM kin_floor_runs
+        WHERE org_id = ${owner.orgId} AND chat_id = ${groupId} ORDER BY opened_at DESC LIMIT 1`;
+    for (const [id, token] of [
+      [agentA, "grant-alpha"],
+      [agentB, "grant-beta"],
+    ] as const) {
+      yield* sql`INSERT OR IGNORE INTO kin_floor_grants (org_id, token, chat_id, run_id, agent_id, expires_at)
+          VALUES (${owner.orgId}, ${token}, ${groupId}, ${floorRun!.runId}, ${id}, ${Number.MAX_SAFE_INTEGER})`;
+    }
+    for (const [id, wake, eventId] of [
+      [agentA, wakeA, "ev-alpha"],
+      [agentB, wakeB, "ev-beta"],
+    ] as const) {
+      const payload = JSON.stringify({
+        _tag: "chat.message",
+        eventId,
+        orgId: owner.orgId,
+        agentId: id,
+        chatId: groupId,
+        messageId: ask.messageId,
+        seq: ask.seq,
+        at: createdAt,
+      });
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+          VALUES (${eventId}, ${owner.orgId}, ${id}, 'chat.message', 'P1', ${payload}, 1000, 1000, 'claimed', ${wake})`;
+    }
+
+    const partsA = Array.from({ length: 12 }, (_, i) => `Alpha paragraph ${i + 1}.`);
+    const partsB = Array.from({ length: 12 }, (_, i) => `Beta paragraph ${i + 1}.`);
+    const leadA = Option.getOrThrow(
+      yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId: wakeA }),
+    );
+    const leadB = Option.getOrThrow(
+      yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId: wakeB }),
+    );
+    const gate = Context.get(services, KinLevelGate);
+    const live = yield* Context.get(services, KinChatHub).subscribeAll;
+    const streamed = yield* live.pipe(
+      Stream.filter(
+        (event): event is Extract<typeof event, { readonly type: "message.posted" }> =>
+          event.type === "message.posted" &&
+          event.message.chatId === groupId &&
+          event.message.author._tag === "agent",
+      ),
+      Stream.take(24),
+      Stream.runCollect,
+      Effect.forkScoped,
+    );
+
+    const postGroup = (
+      lead: typeof leadA,
+      key: string,
+      parts: ReadonlyArray<string>,
+      eventId: string,
+    ) =>
+      gate.postReply(
+        lead,
+        groupId,
+        parts.map((body, i) => ({
+          clientMessageId: i === 0 ? key : `${key}~b${i + 1}`,
+          body,
+          placeReplyFigures: i === parts.length - 1 ? true : "named",
+          ...(i > 0 ? { silent: true as const } : {}),
+          intent: "answer" as const,
+          reply: true as const,
+        })),
+        () =>
+          sql`UPDATE kin_events SET replied_at = 2000
+              WHERE org_id = ${owner.orgId} AND event_id = ${eventId}`.pipe(Effect.asVoid),
+      );
+
+    yield* Effect.all(
+      [
+        postGroup(leadA, "reply:alpha", partsA, "ev-alpha"),
+        postGroup(leadB, "reply:beta", partsB, "ev-beta"),
+      ],
+      { concurrency: "unbounded" },
+    );
+
+    const rows = yield* sql<{
+      seq: number;
+      body: string;
+      agentId: string | null;
+      silent: number;
+      sourceWakeupId: string | null;
+      postingWakeupId: string | null;
+    }>`SELECT seq, body, author_agent_id AS "agentId", silent,
+          source_wakeup_id AS "sourceWakeupId", posting_wakeup_id AS "postingWakeupId"
+        FROM kin_messages
+        WHERE org_id = ${owner.orgId} AND chat_id = ${groupId} AND author_kind = 'agent'
+        ORDER BY seq`;
+    assert.lengthOf(rows, 24);
+    const firstHalf = rows.slice(0, 12);
+    const secondHalf = rows.slice(12, 24);
+    const alphaFirst = firstHalf[0]!.agentId === agentA;
+    const [alphaRows, betaRows] = alphaFirst ? [firstHalf, secondHalf] : [secondHalf, firstHalf];
+    assert.deepStrictEqual(
+      alphaRows.map((row) => row.body),
+      partsA,
+    );
+    assert.deepStrictEqual(
+      betaRows.map((row) => row.body),
+      partsB,
+    );
+    for (const [group, wake] of [
+      [alphaRows, wakeA],
+      [betaRows, wakeB],
+    ] as const) {
+      assert.isTrue(group.every((row) => row.postingWakeupId === wake));
+      assert.isTrue(group.every((row) => row.sourceWakeupId === wake));
+      assert.deepStrictEqual(
+        group.map((row) => row.silent),
+        [0, ...Array.from({ length: 11 }, () => 1)],
+      );
+      for (let i = 1; i < group.length; i += 1) {
+        assert.strictEqual(group[i]!.seq, group[i - 1]!.seq + 1);
+      }
+    }
+    // Live hub stream events also arrive in the exact same non-interleaved order.
+    const events = yield* Fiber.join(streamed);
+    assert.deepStrictEqual(
+      events.map((event) => event.message.body),
+      rows.map((row) => row.body),
+    );
+    // Both turns recorded exactly once.
+    assert.deepStrictEqual(
+      yield* sql`SELECT COUNT(*) AS count FROM kin_events
+          WHERE org_id = ${owner.orgId} AND event_id IN ('ev-alpha', 'ev-beta')
+            AND replied_at IS NOT NULL`,
+      [{ count: 2 }],
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("drops only exact repeated paragraphs across held segments", () =>
   Effect.gen(function* () {
     const { fake, runId, complete, posted } = yield* setup({ ask: "How is shipping?" });
@@ -3541,7 +3877,7 @@ it.effect.each([
 );
 
 it.effect(
-  "keeps a reply with five or more paragraphs in one message and kin_chat_post bounded",
+  "posts a reply with five or more paragraphs as separate bubbles and keeps kin_chat_post bounded",
   () =>
     Effect.gen(function* () {
       const { fake, runId, complete, posted, identity, chats, owner, wakeupId, chatId, services } =
@@ -3556,20 +3892,22 @@ it.effect(
         Stream.filter(
           (event) => event.type === "message.posted" && event.message.author._tag === "agent",
         ),
-        Stream.take(1),
+        Stream.take(12),
         Stream.runCollect,
         Effect.forkScoped,
       );
       for (const item of fake.items) yield* Queue.offer(fake.live, itemEvent(item));
       yield* complete;
       const updates = yield* Fiber.join(live);
-      const body = Array.from({ length: 12 }, (_, n) => paragraph(n)).join("\n\n");
+      const expected = Array.from({ length: 12 }, (_, n) => paragraph(n));
       assert.deepStrictEqual(
         (yield* posted).map((row) => row.body),
-        [body],
+        expected,
       );
-      const [update] = updates;
-      assert.strictEqual(update?.type === "message.posted" ? update.message.body : "", body);
+      assert.deepStrictEqual(
+        updates.map((update) => (update.type === "message.posted" ? update.message.body : "")),
+        expected,
+      );
       const lead = Option.getOrThrow(
         yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId }),
       );

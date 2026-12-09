@@ -158,17 +158,18 @@ const reader = (people: ReadonlyArray<PersonIdentity>, orgId: KinOrgId) =>
  * and a client the viewer doesn't see (`hidden`) not named.
  */
 const docRowOf = (
-  ...[row, latest, now, options]: [
-    ...Parameters<typeof Docs.toDocRow>,
-    options?: {
-      readonly hidden?: ReadonlySet<string>;
-      readonly filing?: Docs.ProjectFiling | undefined;
-      readonly marks?: Marks | undefined;
-    },
-  ]
+  row: Parameters<typeof Docs.toDocRow>[0],
+  latest: Parameters<typeof Docs.toDocRow>[1],
+  now: number,
+  options?: {
+    readonly hidden?: ReadonlySet<string>;
+    readonly filing?: Docs.ProjectFiling | undefined;
+    readonly marks?: Marks | undefined;
+    readonly sourceViewer?: Docs.SourceViewer | undefined;
+  },
 ) => {
-  const { hidden, filing, marks } = options ?? {};
-  const { party, ...whole } = withOfferings(Docs.toDocRow(row, latest, now), row);
+  const { hidden, filing, marks, sourceViewer } = options ?? {};
+  const { party, ...whole } = withOfferings(Docs.toDocRow(row, latest, now, sourceViewer), row);
   const unseen = row.partyId !== null && hidden?.has(row.partyId) === true;
   const deleted = marks?.deleted.get(row.recordId);
   const doc = {
@@ -349,13 +350,18 @@ const detailOf = Effect.fn("KinDocs.detail")(function* (
     mark == null
       ? undefined
       : yield* Docs.versionsSinceLooked(orgId, readerId, row, viewer, mark, shown.version);
+  const sourceViewer: Docs.SourceViewer = {
+    detailed: viewer._tag === "ownerLevel",
+    reader: readerId,
+  };
   return {
     ...docRowOf(row, latest, now, {
       hidden: yield* unseenClients(orgId, viewer, [row]),
       filing: yield* filingOf(orgId, viewer),
       marks: yield* marksOf(orgId, viewer, [row]),
+      sourceViewer,
     }),
-    version: Docs.toVersion(shown),
+    version: Docs.toVersionFor(shown, sourceViewer),
     ...(mark === undefined ? {} : { lookedAt: mark === null ? null : iso(mark) }),
     ...(sinceLooked === undefined ? {} : { sinceLooked }),
     body: shown.body,
@@ -460,6 +466,8 @@ export const list = Effect.fn("KinDocs.list")(
     options: { readonly keyed?: boolean } = {},
   ) {
     const team = yield* reader(people, input.orgId);
+    const personId = team ?? (yield* viewerOf(people, input.orgId)).person.personId;
+    const sourceViewer: Docs.SourceViewer = { detailed: team === undefined, reader: personId };
     const sql = yield* SqlClient.SqlClient;
     const records = yield* KinRecords;
     const offset = yield* offsetOf(input.cursor);
@@ -493,7 +501,7 @@ export const list = Effect.fn("KinDocs.list")(
       docs: rows.flatMap((row) => {
         const version = latest.get(row.recordId);
         if (version === undefined) return [];
-        const doc = docRowOf(row, version, now, { hidden, filing, marks });
+        const doc = docRowOf(row, version, now, { hidden, filing, marks, sourceViewer });
         const draftOf = drafts.get(row.recordId);
         const shown = input.acceptSlimLatest === true ? kinSlimDocRow(doc) : doc;
         return [draftOf === undefined ? shown : { ...shown, draftOf: { name: draftOf } }];
@@ -543,7 +551,8 @@ export const get = Effect.fn("KinDocs.get")(
 
 export const history = Effect.fn("KinDocs.history")(
   function* (people: ReadonlyArray<PersonIdentity>, input: KinDocHistoryInput) {
-    const team = yield* reader(people, input.orgId);
+    const { personId, team } = yield* readerOf(people, input.orgId);
+    const sourceViewer: Docs.SourceViewer = { detailed: team === undefined, reader: personId };
     const before = input.cursor === undefined ? undefined : /^v:(\d{1,9})$/.exec(input.cursor)?.[1];
     if (input.cursor !== undefined && before === undefined) return yield* badCursor;
     const row = yield* Docs.docRow(
@@ -563,7 +572,9 @@ export const history = Effect.fn("KinDocs.history")(
     );
     const last = rows.at(-1);
     return {
-      versions: rows.filter((one) => seen(one.version)).map(Docs.toVersion),
+      versions: rows
+        .filter((one) => seen(one.version))
+        .map((one) => Docs.toVersionFor(one, sourceViewer)),
       nextCursor:
         rows.length === limit && last !== undefined && last.version > 1
           ? `v:${last.version}`
@@ -576,7 +587,8 @@ export const history = Effect.fn("KinDocs.history")(
 
 export const diff = Effect.fn("KinDocs.diff")(
   function* (people: ReadonlyArray<PersonIdentity>, input: KinDocDiffInput) {
-    const team = yield* reader(people, input.orgId);
+    const { personId, team } = yield* readerOf(people, input.orgId);
+    const sourceViewer: Docs.SourceViewer = { detailed: team === undefined, reader: personId };
     const viewer = team === undefined ? KIN_OWNER_LEVEL : viewerOfPeople([team]);
     const row = yield* Docs.docRow(input.orgId, { key: input.key }, viewer);
     const seen = yield* Docs.versionsSeen(input.orgId, viewer, row);
@@ -599,8 +611,8 @@ export const diff = Effect.fn("KinDocs.diff")(
     const sections = changedSections(from.body, to.body);
     return {
       key: row.key,
-      from: Docs.toVersion(from),
-      to: Docs.toVersion(to),
+      from: Docs.toVersionFor(from, sourceViewer),
+      to: Docs.toVersionFor(to, sourceViewer),
       patch: patch.patch,
       additions: patch.additions,
       deletions: patch.deletions,
@@ -835,6 +847,7 @@ const listedOf = Effect.fn("KinDocs.listedOf")(
     viewer: KinViewer,
     key: string,
     filing: Docs.ProjectFiling | undefined,
+    sourceViewer: Docs.SourceViewer,
   ) {
     const sql = yield* SqlClient.SqlClient;
     const where = yield* listWhere(viewer, { orgId, ...DOCS_SHELF });
@@ -857,6 +870,7 @@ const listedOf = Effect.fn("KinDocs.listedOf")(
               docRowOf(row, version, now, {
                 hidden: yield* unseenClients(orgId, viewer, [row]),
                 filing,
+                sourceViewer,
               }),
             ),
           }),
@@ -876,7 +890,9 @@ export const makeDocsStream = Effect.fn("KinDocs.makeStream")(function* (
   input: KinDocsSubscribeInput,
 ) {
   const team = yield* reader(people, input.orgId);
+  const personId = team ?? (yield* viewerOf(people, input.orgId)).person.personId;
   const viewer = team === undefined ? KIN_OWNER_LEVEL : viewerOfPeople([team]);
+  const sourceViewer: Docs.SourceViewer = { detailed: team === undefined, reader: personId };
   const sql = yield* SqlClient.SqlClient;
   /**
    * A teammate's listed docs, as last told: a project's people or holders moving shows or hides its
@@ -992,7 +1008,7 @@ export const makeDocsStream = Effect.fn("KinDocs.makeStream")(function* (
     }
     const out: Array<KinDocsEvent> = [];
     for (const [key, { seq, moved }] of [...keyed].sort((a, b) => a[1].seq - b[1].seq)) {
-      const listed = yield* listedOf(input.orgId, viewer, key, filing);
+      const listed = yield* listedOf(input.orgId, viewer, key, filing, sourceViewer);
       const was = seen.has(key);
       const shown = "row" in listed;
       if (shown) seen.add(key);

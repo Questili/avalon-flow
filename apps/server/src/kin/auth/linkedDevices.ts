@@ -3,7 +3,10 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-/** The device tree stays within one person and company. Explicit sign-out cascades, expiry doesn't. */
+/**
+ * Cleans up Kin state for sessions that were signed out: their own open device-link invites,
+ * session bindings, and coding-agent keys. Never cascades to other devices linked from them.
+ */
 export const revokeLinkedDevices = Effect.fn("KinLinkedDevices.revoke")(function* (
   sql: SqlClient.SqlClient,
   from: ReadonlyArray<string>,
@@ -12,53 +15,58 @@ export const revokeLinkedDevices = Effect.fn("KinLinkedDevices.revoke")(function
 ) {
   const none = { signedOut: [], orgs: [] };
   if (from.length === 0) return none;
-  // The CLI can revoke before Kin's migrations have added the device tree or the keys' makers.
-  const added = new Set(
-    (yield* sql<{ name: string }>`SELECT name FROM pragma_table_info('kin_session_bindings')
-        WHERE name = 'parent_session_id'
-      UNION ALL SELECT name FROM pragma_table_info('kin_tasks_keys')
-        WHERE name = 'made_by_session_id'`).map((column) => column.name),
-  );
-  if (!added.has("parent_session_id")) return none;
+  // The CLI can revoke before Kin's migrations have added bindings, invite makers, or key makers.
+  const columns = yield* sql<{ tbl: string; name: string }>`
+    SELECT 'bindings' AS tbl, name FROM pragma_table_info('kin_session_bindings')
+      WHERE name = 'revoked_at'
+    UNION ALL SELECT 'invites' AS tbl, name FROM pragma_table_info('kin_people_invites')
+      WHERE name = 'made_by_session_id'
+    UNION ALL SELECT 'keys' AS tbl, name FROM pragma_table_info('kin_tasks_keys')
+      WHERE name = 'made_by_session_id'
+    UNION ALL SELECT 'paired' AS tbl, name FROM pragma_table_info('kin_auth_paired_sessions')
+      WHERE name = 'session_id'`;
+  const has = new Set(columns.map((column) => column.tbl));
+  if (!has.has("bindings")) return none;
   const now = yield* DateTime.now;
-  const gone = (columns: ReturnType<typeof sql.literal>) =>
-    sql`WITH RECURSIVE gone(session_id, org_id, person_id) AS (
-      SELECT session_id, org_id, person_id FROM kin_session_bindings
-        WHERE session_id IN ${sql.in(from)}
-      UNION SELECT b.session_id, b.org_id, b.person_id FROM kin_session_bindings b JOIN gone g
-        ON b.parent_session_id = g.session_id AND b.org_id = g.org_id AND b.person_id = g.person_id
-    ) SELECT ${columns} FROM gone`;
-  yield* sql`UPDATE kin_people_invites SET revoked_at = ${now.epochMilliseconds}
-    WHERE consumed_at IS NULL AND revoked_at IS NULL
-    AND (org_id, made_by_person_id, made_by_session_id)
-      IN (${gone(sql.literal("org_id, person_id, session_id"))})`;
+  if (has.has("invites")) {
+    yield* sql`UPDATE kin_people_invites SET revoked_at = ${now.epochMilliseconds}
+      WHERE consumed_at IS NULL AND revoked_at IS NULL
+      AND made_by_session_id IS NOT ${keep}
+      AND (org_id, made_by_person_id, made_by_session_id) IN (
+        SELECT org_id, person_id, session_id FROM kin_session_bindings
+        WHERE session_id IN ${sql.in(from)} AND session_id IS NOT ${keep}
+      )`;
+  }
   const devices = yield* sql<{
     org_id: KinOrgId;
   }>`UPDATE kin_session_bindings SET revoked_at = ${now.epochMilliseconds}
     WHERE revoked_at IS NULL AND session_id IS NOT ${keep}
-    AND (session_id, org_id) IN (${gone(sql.literal("session_id, org_id"))})
+    AND session_id IN ${sql.in(from)}
     RETURNING org_id`;
   // No org filter: a session is one person's in one company, and a key's maker is its own session.
-  const keys = added.has("made_by_session_id")
+  const keys = has.has("keys")
     ? yield* sql<{
         session_id: string;
         org_id: KinOrgId;
       }>`UPDATE kin_tasks_keys SET revoked_at = ${now.epochMilliseconds}
       WHERE revoked_at IS NULL AND made_by_session_id IS NOT ${keep}
-      AND (made_by_session_id IN ${sql.in(from)}
-        OR made_by_session_id IN (${gone(sql.literal("session_id"))}))
+      AND made_by_session_id IN ${sql.in(from)}
       RETURNING session_id, org_id`
     : [];
-  const signedOut = yield* sql<{ session_id: string }>`UPDATE auth_sessions
-    SET revoked_at = ${DateTime.formatIso(now)}
-    WHERE revoked_at IS NULL AND session_id IS NOT ${keep}
-    AND (session_id IN (${gone(sql.literal("session_id"))})
-      OR session_id IN ${sql.in(keys.map((key) => key.session_id))})
-    RETURNING session_id`;
+  const signedOut =
+    keys.length === 0
+      ? []
+      : yield* sql<{ session_id: string }>`UPDATE auth_sessions
+          SET revoked_at = ${DateTime.formatIso(now)}
+          WHERE revoked_at IS NULL AND session_id IS NOT ${keep}
+          AND session_id IN ${sql.in(keys.map((key) => key.session_id))}
+          RETURNING session_id`;
   const signedOutIds = signedOut.map((row) => row.session_id);
-  yield* sql`DELETE FROM kin_auth_paired_sessions WHERE session_id IN (
-    SELECT session_id FROM auth_sessions WHERE revoked_at IS NOT NULL AND session_id IS NOT ${keep}
-    AND session_id IN ${sql.in([...from, ...signedOutIds])})`;
+  if (has.has("paired")) {
+    yield* sql`DELETE FROM kin_auth_paired_sessions WHERE session_id IN (
+      SELECT session_id FROM auth_sessions WHERE revoked_at IS NOT NULL AND session_id IS NOT ${keep}
+      AND session_id IN ${sql.in([...from, ...signedOutIds])})`;
+  }
   return {
     signedOut: signedOutIds,
     orgs: [...new Set([...devices, ...keys].map((row) => row.org_id))],

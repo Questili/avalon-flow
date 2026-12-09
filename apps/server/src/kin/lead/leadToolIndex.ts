@@ -64,6 +64,16 @@ const T3_LEAD_TOOLKITS = [
 
 const leadT3Set: ReadonlySet<string> = new Set(LEAD_T3_TOOLS);
 
+/** Avalon-owned lead summaries for shared T3 tools, leaving upstream T3 descriptions untouched. */
+const LEAD_SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
+  delegate_task:
+    "Run deep multi-source research, comparisons, synthesis or code in a child thread; its result wakes you",
+};
+
+/** Listed at the top of `# Tools by name` so leads spot them without scanning the full list. */
+export const PINNED_LEAD_TOOLS = ["delegate_task"] as const;
+const pinnedOrder = new Map<string, number>(PINNED_LEAD_TOOLS.map((name, index) => [name, index]));
+
 const derivedEntries: Array<readonly [string, string]> = [];
 for (const toolkit of KIN_TOOLKITS) {
   for (const tool of Object.values(toolkit.tools) as ReadonlyArray<Tool.Any>) {
@@ -74,10 +84,20 @@ for (const toolkit of KIN_TOOLKITS) {
 for (const toolkit of T3_LEAD_TOOLKITS) {
   for (const tool of Object.values(toolkit.tools) as ReadonlyArray<Tool.Any>) {
     if (leadT3Set.has(tool.name) && !isCore(tool.name))
-      derivedEntries.push([tool.name, summarizeToolDescription(Tool.getDescription(tool) ?? "")]);
+      derivedEntries.push([
+        tool.name,
+        LEAD_SUMMARY_OVERRIDES[tool.name] ??
+          summarizeToolDescription(Tool.getDescription(tool) ?? ""),
+      ]);
   }
 }
-derivedEntries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+derivedEntries.sort(([a], [b]) => {
+  const pa = pinnedOrder.get(a);
+  const pb = pinnedOrder.get(b);
+  if (pa !== undefined || pb !== undefined)
+    return (pa ?? Number.POSITIVE_INFINITY) - (pb ?? Number.POSITIVE_INFINITY);
+  return a < b ? -1 : a > b ? 1 : 0;
+});
 
 export const leadToolNames: ReadonlyArray<string> = derivedEntries.map(([name]) => name);
 export const leadToolSummaries: Readonly<Record<string, string>> = Object.fromEntries(
