@@ -34,26 +34,25 @@ export const CHAT_ANSWER_TAGS = [
 ];
 
 /**
- * A chat's people, for the owner tier: `others`, those in it now who are not owner-level, and
- * `formerOthers`, everyone who ever was. A chat someone else could once read stays below it.
+ * Active non-owner-level people currently in the chat (`kin_chats.shared_at` is left unused).
+ * Task chats stay always shared; group chats return to owner-tier access when the last
+ * non-owner-level member leaves.
  */
 interface ChatPeople {
   readonly others: number;
-  readonly formerOthers: number;
-  readonly sharedAt: number | null;
+  readonly taskRecordId: string | null;
 }
-const ownerTierChat = (row: ChatPeople) =>
-  row.others === 0 && (row.sharedAt === null || row.formerOthers === 0);
-const othersIn = (sql: SqlClient.SqlClient, current: boolean, agentId: string) =>
+const ownerTierChat = (row: ChatPeople) => row.others === 0 && row.taskRecordId === null;
+const othersIn = (sql: SqlClient.SqlClient, agentId: string) =>
   sql`(SELECT COUNT(*) FROM kin_chat_members m
     WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id AND m.principal_kind = 'person'
-      ${sql.literal(current ? "AND m.left_at IS NULL" : "")}
+      AND m.left_at IS NULL
       AND m.person_id IS NOT (SELECT a.owner_person_id FROM kin_agents a
         WHERE a.org_id = c.org_id AND a.agent_id = ${agentId})
       AND NOT ${sql.literal(ownerLevelSql("m.org_id", "m.person_id"))})`;
 
 /**
- * `owner_only` when only owner-level people can read the reply: no one else is or ever was in a
+ * `owner_only` when only owner-level people can read the reply: no one else is currently in a
  * chat it answers or was asked from, and every stored author, reactor and asker is owner-level.
  * From stored rows only, never model text.
  */
@@ -146,8 +145,7 @@ export const turnAudience = Effect.fn("KinAudience.turnAudience")(
     }
     if (!answersChat) chats.add(lead.ownerChatId);
     const rows = yield* sql<ChatPeople>`
-      SELECT ${othersIn(sql, true, input.agentId)} AS others,
-        ${othersIn(sql, false, input.agentId)} AS "formerOthers", c.shared_at AS "sharedAt"
+      SELECT ${othersIn(sql, input.agentId)} AS others, c.task_record_id AS "taskRecordId"
       FROM kin_chats c WHERE c.org_id = ${input.orgId} AND c.chat_id IN ${sql.in([...chats])}
       ORDER BY c.chat_id`;
     return rows.length === chats.size && rows.every(ownerTierChat)
@@ -432,8 +430,8 @@ export const mayReadChat = Effect.fn("KinAudience.mayReadChat")(function* (
 });
 
 /**
- * Everyone who is or ever was in the chat is owner-level; none is, in a chat that isn't this
- * org's. A chat someone else could once read stays out of owner-tier reach.
+ * Everyone currently in the chat is owner-level (active members only); none is, in a chat that
+ * isn't this org's.
  */
 export const ownerOnlyChat = Effect.fn("KinAudience.ownerOnlyChat")(function* (
   turn: Pick<Turn, "orgId" | "agentId">,
@@ -441,8 +439,7 @@ export const ownerOnlyChat = Effect.fn("KinAudience.ownerOnlyChat")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<ChatPeople>`
-    SELECT ${othersIn(sql, true, turn.agentId)} AS others,
-      ${othersIn(sql, false, turn.agentId)} AS "formerOthers", c.shared_at AS "sharedAt"
+    SELECT ${othersIn(sql, turn.agentId)} AS others, c.task_record_id AS "taskRecordId"
     FROM kin_chats c WHERE c.org_id = ${turn.orgId} AND c.chat_id = ${chatId}
     ORDER BY c.chat_id`;
   return rows.every(ownerTierChat);

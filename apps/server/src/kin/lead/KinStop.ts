@@ -502,7 +502,7 @@ const make = Effect.gen(function* () {
               AND reader.principal_kind = 'person' AND reader.role = 'owner'
               AND reader.left_at IS NULL AND ${sql.literal(ownerLevelSql("reader.org_id", "reader.person_id"))}
             WHERE c.org_id = m.org_id AND c.chat_id = m.chat_id
-              AND c.archived_at IS NULL AND c.shared_at IS NULL
+              AND c.archived_at IS NULL AND c.task_record_id IS NULL
               AND NOT EXISTS (SELECT 1 FROM kin_chat_members other
                 WHERE other.org_id = c.org_id AND other.chat_id = c.chat_id
                   AND other.principal_kind = 'person' AND other.person_id <> reader.person_id)
