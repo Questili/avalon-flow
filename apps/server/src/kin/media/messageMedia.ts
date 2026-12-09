@@ -237,7 +237,7 @@ export const attachOutsideMedia = Effect.fn("KinOutsideMedia.attachOutsideMedia"
     byMessage.set(row.messageId, list);
   }
 
-  // Fallback for messages created before K279 (or inserted via SQL in tests).
+  // Fallback for messages created before K281 (or inserted via SQL in tests).
   const missing = candidates.filter((message) => !byMessage.has(message.messageId));
   if (missing.length > 0) {
     const metas = yield* sql<{

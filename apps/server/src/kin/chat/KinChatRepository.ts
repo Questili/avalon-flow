@@ -71,7 +71,14 @@ import { encodeNames, linkAccessStamp, nameKeys, nameThreads, withLinks } from "
 import { recordMessageOutsideMedia } from "../media/messageMedia.ts";
 import { dismissedSystemLineSql, messageForViewer } from "./messageView.ts";
 import { typedSql } from "./keySent.ts";
-import { chatShared, readableBy, readableFrom, recordJoin, visibleToPeople } from "./sharing.ts";
+import {
+  chatShared,
+  readableBy,
+  readableFrom,
+  recordJoin,
+  taskViewerFloor,
+  visibleToPeople,
+} from "./sharing.ts";
 import { accessSql } from "../people/KinAccess.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -827,6 +834,7 @@ export class KinChatRepository extends Context.Service<
       input: KinChatMember & {
         readonly preserveHistory?: true;
         readonly showEarlier?: boolean | undefined;
+        readonly showEarlierBy?: KinMemberId | undefined;
       },
     ) => Effect.Effect<KinChatMember, RepositoryError>;
     /** Sets an active member's mute; `null` unmutes. None when the member isn't active. */
@@ -904,6 +912,8 @@ export class KinChatRepository extends Context.Service<
           };
           readonly receipts?: false;
           readonly messageIds?: ReadonlyArray<KinMessageId>;
+          /** A shared turn's read: nothing below the chat's history floor (`historyFloor`). */
+          readonly fromHistoryFloor?: boolean;
         },
     ) => Effect.Effect<KinChatHistoryResult, RepositoryError>;
     readonly messagesAfter: (
@@ -3048,7 +3058,12 @@ const make = Effect.gen(function* () {
                       principal: viewer.principal,
                       isOwner: viewer.role === "owner",
                       memberId: viewer.memberId,
-                      readability: readableBy(sql, input.orgId, viewer.memberId),
+                      readability: readableBy(
+                        sql,
+                        input.orgId,
+                        viewer.memberId,
+                        input.fromHistoryFloor === true ? input.chatId : undefined,
+                      ),
                     }
                   : input.viewerPerson !== undefined
                     ? {
@@ -3061,7 +3076,17 @@ const make = Effect.gen(function* () {
                         readability:
                           input.viewerPerson.memberId !== undefined
                             ? readableBy(sql, input.orgId, input.viewerPerson.memberId)
-                            : readableFrom(sql, input.orgId, sql`0`, sql`1`),
+                            : readableFrom(
+                                sql,
+                                input.orgId,
+                                taskViewerFloor(
+                                  sql,
+                                  input.orgId,
+                                  input.chatId,
+                                  input.viewerPerson.personId,
+                                ),
+                                sql`1`,
+                              ),
                       }
                     : {
                         principal: undefined,
