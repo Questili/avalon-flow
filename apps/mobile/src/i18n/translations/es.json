@@ -8118,6 +8118,7 @@
   "d1e37949be64f38d": "Cerrar",
   "91f2605ea8d7f345": ["No se pudo detener a ", ["name"], "."],
   "00fb0bbe5db598a6": "No se pudieron detener.",
+  "ee72524cf81fbdbd": "Couldn't stop anything here.",
   "66572d546ffcd6f8": "Esta tarea se descartó, así que su chat es de solo lectura.",
   "3072a03c925c9612": "Aún no estás en este chat. Al abrirlo te unes.",
   "d77dc946d3b31b93": "Solo tú estás en esta tarea. Elige con quién hablarla.",

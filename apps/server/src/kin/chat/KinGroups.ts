@@ -1,6 +1,6 @@
 import { canManageGroup } from "./sharing.ts";
 import { kinStopRule } from "../lead/groupStop.ts";
-import { actorCanSeeChat } from "./memberAccess.ts";
+import { personCanReadChat } from "./memberAccess.ts";
 import { afterPersonLeft } from "./groupOwner.ts";
 import {
   KIN_COMPANY_CHAT_TEAM_ID,
@@ -193,23 +193,23 @@ const make = Effect.gen(function* () {
         )
       : Effect.succeed(false);
 
-  /** The caller's own membership of a chat they are in; a chat they are not in does not exist. */
+  /** The caller's own membership of a chat they can read; one they cannot read does not exist. */
   const memberOf = Effect.fn("KinGroups.memberOf")(function* (caller: Viewers, chatId: KinChatId) {
     for (const person of caller) {
+      if (
+        !(yield* personCanReadChat(person.orgId, person.personId, chatId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        ))
+      )
+        continue;
       const chat = yield* repo.getChat({ orgId: person.orgId, chatId });
-      if (Option.isNone(chat) || chat.value.archivedAt !== null) continue;
+      if (Option.isNone(chat)) continue;
       const member = yield* repo.activeMember({
         orgId: person.orgId,
         chatId,
         principal: { _tag: "person", personId: person.personId },
       });
-      if (
-        Option.isSome(member) &&
-        (yield* actorCanSeeChat(person, chat.value).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-        ))
-      )
-        return { person, chat: chat.value, member: member.value };
+      if (Option.isSome(member)) return { person, chat: chat.value, member: member.value };
     }
     return yield* notFound;
   });

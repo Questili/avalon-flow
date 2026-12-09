@@ -491,7 +491,7 @@ describe("naming with @", () => {
   });
 });
 
-const nothingRunningSentence = "Nothing is running in this chat now.";
+const cannotStopSentence = "Couldn't stop anything here.";
 
 describe("Stop in a group", () => {
   const dialog = page.getByRole("alertdialog");
@@ -648,10 +648,10 @@ describe("Stop in a group", () => {
     await using _screen = await screen("chat-busy");
     await openStop();
     await userEvent.click(dialog.getByRole("button", { name: "Stop all" }));
-    await expect.element(dialog.getByText(nothingRunningSentence)).toBeVisible();
+    await expect.element(dialog.getByText(cannotStopSentence)).toBeVisible();
     expect(host.stopAll).toEqual(["chat-busy"]);
     expect(host.stopped).toEqual([]);
-    expect(dialog.getByText(/Couldn't stop/).query()).toBeNull();
+    expect(dialog.getByText(/Couldn't stop (Finance|them)/).query()).toBeNull();
     expect(dialog.getByRole("button", { name: /^Stop/ }).query()).toBeNull();
     await userEvent.click(dialog.getByRole("button", { name: "Close" }));
     await expect.element(dialog).not.toBeInTheDocument();
@@ -663,8 +663,8 @@ describe("Stop in a group", () => {
     await using _screen = await screen("chat-busy");
     await openStop();
     await userEvent.click(dialog.getByRole("button", { name: "Stop Finance" }));
-    await expect.element(dialog.getByText(nothingRunningSentence)).toBeVisible();
-    expect(dialog.getByText(/Couldn't stop/).query()).toBeNull();
+    await expect.element(dialog.getByText(cannotStopSentence)).toBeVisible();
+    expect(dialog.getByText(/Couldn't stop (Finance|them)/).query()).toBeNull();
   });
 
   it("stops offering Stop and says nothing is running when the host withdraws it while the dialog is open", async () => {
@@ -678,7 +678,7 @@ describe("Stop in a group", () => {
       members,
       AsyncResult.success({ ...read.value, canStopAgents: false }) as never,
     );
-    await expect.element(dialog.getByText(nothingRunningSentence)).toBeVisible();
+    await expect.element(dialog.getByText(cannotStopSentence)).toBeVisible();
     expect(dialog.getByRole("button", { name: /^Stop/ }).query()).toBeNull();
     await userEvent.click(dialog.getByRole("button", { name: "Close" }));
     await expect.element(dialog).not.toBeInTheDocument();

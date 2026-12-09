@@ -125,6 +125,7 @@ export function kinStopDialogCopy(resolve: M = mFallback) {
     close: resolve(msg({ context: "button, closes the dialog" })`Close`),
     failedOne: (name: string) => resolve(msg`Couldn't stop ${{ name }}.`),
     failedSome: resolve(msg("Couldn't stop them.")),
+    cannotStopHere: resolve(msg("Couldn't stop anything here.")),
   };
 }
 

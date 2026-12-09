@@ -171,7 +171,12 @@ import { KinAttachmentStore } from "./KinAttachmentStore.ts";
 import { KinIdentity, type AgentIdentity, type PersonIdentity } from "./KinIdentity.ts";
 import { finishPersonJoin, onPersonJoined } from "../lead/ChatSharing.ts";
 import { queueForMessage, showQueuedLine } from "../lead/queueForMessage.ts";
-import { actorCanSeeChat, taskChatRoleFor, visibleTaskChatsForPerson } from "./memberAccess.ts";
+import {
+  actorCanSeeChat,
+  personCanReadChat,
+  taskChatRoleFor,
+  visibleTaskChatsForPerson,
+} from "./memberAccess.ts";
 import * as Reactions from "./reactions.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
 import * as Reach from "../lead/Reach.ts";
@@ -1082,6 +1087,24 @@ const make = Effect.gen(function* () {
     identity: Identity,
     chatId: KinChatId,
   ) {
+    if (identity._tag === "person") {
+      if (
+        !(yield* personCanReadChat(identity.orgId, identity.personId, chatId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        ))
+      )
+        return yield* notFound;
+      const member = yield* requireRecord(
+        repo.activeMember({ orgId: identity.orgId, chatId, principal: identity }),
+      );
+      const [chat] = yield* sql<{ taskRecordId: string | null }>`SELECT
+          task_record_id AS "taskRecordId"
+        FROM kin_chats WHERE org_id = ${identity.orgId} AND chat_id = ${chatId} LIMIT 1`.pipe(
+        Effect.mapError(toPersistenceSqlError("KinChatService.activeMemberFor")),
+      );
+      if (chat === undefined) return yield* notFound;
+      return { member, taskRecordId: chat.taskRecordId };
+    }
     const [chat] = yield* sql<{ teamId: string | null; taskRecordId: string | null }>`SELECT
         team_id AS "teamId", task_record_id AS "taskRecordId"
       FROM kin_chats WHERE org_id = ${identity.orgId} AND chat_id = ${chatId} LIMIT 1`.pipe(
@@ -4442,7 +4465,7 @@ const make = Effect.gen(function* () {
                 if (event.type === "waiting.updated") {
                   const item = yield* requireRecord(repo.getWaiting(event.item));
                   if (
-                    !(yield* actorCanSeeChat(viewer, { chatId: item.chatId, teamId: null }).pipe(
+                    !(yield* personCanReadChat(viewer.orgId, viewer.personId, item.chatId).pipe(
                       Effect.provideService(SqlClient.SqlClient, sql),
                     ))
                   )

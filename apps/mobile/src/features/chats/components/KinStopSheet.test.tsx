@@ -192,7 +192,7 @@ it("marks each stopping row, a run that had already ended, and a stop that faile
 });
 
 it("a Stop that finds nothing to stop says so plainly, in place of every choice", () => {
-  const notice = "Nothing is running in this chat now.";
+  const notice = "Couldn't stop anything here.";
   using view = sheet(
     {
       kind: "several",
@@ -203,7 +203,7 @@ it("a Stop that finds nothing to stop says so plainly, in place of every choice"
   );
   expect(view.alerts).toEqual([notice]);
   expect(view.buttons.map((button) => button.name)).toEqual(["Close"]);
-  expect(view.texts.some((text) => text.startsWith("Couldn't stop"))).toBe(false);
+  expect(view.texts.some((text) => /^Couldn't stop (Asha|them)/.test(text))).toBe(false);
 });
 
 it("says nothing is running once every run it opened on has ended", () => {

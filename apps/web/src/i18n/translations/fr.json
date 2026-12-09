@@ -3503,6 +3503,7 @@
   "d1e37949be64f38d": "Fermer",
   "91f2605ea8d7f345": ["Impossible d’arrêter ", ["name"], "."],
   "00fb0bbe5db598a6": "Impossible de les arrêter.",
+  "ee72524cf81fbdbd": "Couldn't stop anything here.",
   "66572d546ffcd6f8": "Cette tâche a été abandonnée, son chat est donc en lecture seule.",
   "3072a03c925c9612": "Vous n’êtes pas encore dans ce chat. L’ouvrir vous y ajoute.",
   "d77dc946d3b31b93": "Vous êtes seul sur cette tâche. Choisissez avec qui en discuter.",

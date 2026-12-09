@@ -26,6 +26,7 @@ import { streamBehind } from "../streamBehind.ts";
 import { withLinks } from "./messageLinks.ts";
 import { isDismissedSystemLine, messageForViewer } from "./messageView.ts";
 import { isAgentHandoff, memberReads } from "./sharing.ts";
+import { readableMemberForPerson } from "./memberAccess.ts";
 import * as Repository from "./KinChatRepository.ts";
 import type { AgentIdentity, PersonIdentity } from "./KinIdentity.ts";
 import * as PubSub from "effect/PubSub";
@@ -226,11 +227,17 @@ const make = Effect.gen(function* () {
         const memberIn = Effect.fn("KinChatHub.memberIn")(function* (chatId: KinChatId) {
           const held = members.get(chatId);
           if (held !== undefined) return held;
-          const read = yield* repo.activeMember({
-            orgId: identity.orgId,
-            chatId,
-            principal: identity,
-          });
+          const read =
+            identity._tag === "person"
+              ? yield* readableMemberForPerson(identity.orgId, identity.personId, chatId).pipe(
+                  Effect.provideService(SqlClient.SqlClient, sql),
+                  Effect.orElseSucceed(() => Option.none<KinChatMember>()),
+                )
+              : yield* repo.activeMember({
+                  orgId: identity.orgId,
+                  chatId,
+                  principal: identity,
+                });
           members.set(chatId, read);
           return read;
         });

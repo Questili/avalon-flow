@@ -1,11 +1,13 @@
 import {
   KIN_TEAM_ROOM_TEAM_ID,
+  KinChatId,
+  KinMemberId,
+  KinOrgId,
   KinPersonId,
-  type KinChatId,
   type KinChatMember,
-  type KinOrgId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
@@ -83,24 +85,27 @@ export const actorCanSeeChat = Effect.fn("KinChatMembers.actorCanSeeChat")(funct
   identity: PersonIdentity | AgentIdentity,
   chat: {
     readonly chatId?: KinChatId;
-    readonly teamId: string | null;
+    readonly teamId?: string | null;
     readonly taskRecordId?: string | null;
   },
 ) {
-  if (identity._tag === "person" && chat.teamId === KIN_TEAM_ROOM_TEAM_ID)
-    return yield* ownerLevel(identity.orgId, identity.personId);
-
+  let teamId = chat.teamId;
   let taskRecordId = chat.taskRecordId;
-  if (taskRecordId === undefined && chat.chatId !== undefined) {
+  if ((teamId === undefined || taskRecordId === undefined) && chat.chatId !== undefined) {
     const sql = yield* SqlClient.SqlClient;
     const [linked] = yield* sql<{
+      teamId: string | null;
       taskRecordId: string | null;
-    }>`SELECT task_record_id AS "taskRecordId"
+    }>`SELECT team_id AS "teamId", task_record_id AS "taskRecordId"
       FROM kin_chats WHERE org_id = ${identity.orgId} AND chat_id = ${chat.chatId} LIMIT 1`.pipe(
       Effect.mapError(toPersistenceSqlError("KinChatMembers.actorCanSeeChat")),
     );
-    taskRecordId = linked?.taskRecordId ?? null;
+    if (teamId === undefined) teamId = linked?.teamId ?? null;
+    if (taskRecordId === undefined) taskRecordId = linked?.taskRecordId ?? null;
   }
+  if (identity._tag === "person" && teamId === KIN_TEAM_ROOM_TEAM_ID)
+    return yield* ownerLevel(identity.orgId, identity.personId);
+
   if (taskRecordId == null) return true;
 
   if (identity._tag === "person") {
@@ -122,34 +127,57 @@ export const actorCanSeeChat = Effect.fn("KinChatMembers.actorCanSeeChat")(funct
 });
 
 /**
- * Whether a person can read a chat right now: the chat is unarchived, the person is still on the
- * team (`removed_at IS NULL`), has an active membership row (`left_at IS NULL`), and passes the
- * canonical sight check (`actorCanSeeChat` with the chat's real `team_id` and `task_record_id`).
+ * Returns the person's active membership row iff they can read this chat right now: unarchived
+ * chat, person still on the team (`removed_at IS NULL`), active row (`left_at IS NULL`), and
+ * canonical sight check (`actorCanSeeChat` with real `team_id` and `task_record_id`).
  */
+export const readableMemberForPerson = Effect.fn("KinChatMembers.readableMemberForPerson")(
+  function* (orgId: KinOrgId, personId: KinPersonId, chatId: KinChatId) {
+    const sql = yield* SqlClient.SqlClient;
+    const [row] = yield* sql<{
+      memberId: string;
+      role: KinChatMember["role"];
+      joinedAt: string;
+      mutedUntil: string | null;
+      teamId: string | null;
+      taskRecordId: string | null;
+    }>`SELECT m.member_id AS "memberId", m.role, m.joined_at AS "joinedAt",
+        m.muted_until AS "mutedUntil", c.team_id AS "teamId", c.task_record_id AS "taskRecordId"
+      FROM kin_chats c
+      JOIN kin_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
+        AND m.principal_kind = 'person' AND m.person_id = ${personId} AND m.left_at IS NULL
+      JOIN kin_people p ON p.org_id = m.org_id AND p.person_id = m.person_id
+        AND p.removed_at IS NULL
+      WHERE c.org_id = ${orgId} AND c.chat_id = ${chatId} AND c.archived_at IS NULL
+      ORDER BY m.member_id LIMIT 1`.pipe(
+      Effect.mapError(toPersistenceSqlError("KinChatMembers.readableMemberForPerson")),
+    );
+    if (row === undefined) return Option.none<KinChatMember>();
+    const canSee = yield* actorCanSeeChat(
+      { _tag: "person", orgId, personId },
+      { chatId, teamId: row.teamId, taskRecordId: row.taskRecordId },
+    );
+    if (!canSee) return Option.none<KinChatMember>();
+    return Option.some<KinChatMember>({
+      orgId: KinOrgId.make(orgId),
+      chatId: KinChatId.make(chatId),
+      memberId: KinMemberId.make(row.memberId),
+      principal: { _tag: "person", personId },
+      role: row.role,
+      joinedAt: row.joinedAt as KinChatMember["joinedAt"],
+      leftAt: null,
+      mutedUntil: row.mutedUntil as KinChatMember["mutedUntil"],
+    });
+  },
+);
+
+/** The single canonical rule for whether a person can read a chat right now. */
 export const personCanReadChat = Effect.fn("KinChatMembers.personCanReadChat")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
   chatId: KinChatId,
 ) {
-  const sql = yield* SqlClient.SqlClient;
-  const [chat] = yield* sql<{
-    teamId: string | null;
-    taskRecordId: string | null;
-  }>`SELECT c.team_id AS "teamId", c.task_record_id AS "taskRecordId"
-    FROM kin_chats c
-    JOIN kin_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
-      AND m.principal_kind = 'person' AND m.person_id = ${personId} AND m.left_at IS NULL
-    JOIN kin_people p ON p.org_id = m.org_id AND p.person_id = m.person_id
-      AND p.removed_at IS NULL
-    WHERE c.org_id = ${orgId} AND c.chat_id = ${chatId} AND c.archived_at IS NULL
-    ORDER BY m.member_id LIMIT 1`.pipe(
-    Effect.mapError(toPersistenceSqlError("KinChatMembers.personCanReadChat")),
-  );
-  if (chat === undefined) return false;
-  return yield* actorCanSeeChat(
-    { _tag: "person", orgId, personId },
-    { chatId, teamId: chat.teamId, taskRecordId: chat.taskRecordId },
-  );
+  return Option.isSome(yield* readableMemberForPerson(orgId, personId, chatId));
 });
 
 /** Batched task-record visibility for one person: returns the subset of `recordIds` they see. */
