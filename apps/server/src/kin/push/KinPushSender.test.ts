@@ -1553,7 +1553,23 @@ describe("KinPushSender", () => {
       });
       assert.deepStrictEqual(tokens(), [memberPhone]);
       assert.deepStrictEqual(rung(), [memberPhone]);
+      // A card that same turn posts for her answers her too, so it rings on her day off.
+      apns.sent.length = 0;
+      const answering = yield* postWidget(sql, "task", { status: "needs_decision" }, [member]);
+      yield* sql`UPDATE kin_messages SET posting_wakeup_id = 'wk_result'
+        WHERE message_id = ${answering.slice("w_".length)}`;
+      yield* notify({ _tag: "widget", orgId, widgetId: answering });
+      assert.deepStrictEqual(rung(), [memberPhone]);
       yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'wk_result'`;
+      // A card nobody asked for, on her day off, arrives without a ring.
+      apns.sent.length = 0;
+      yield* notify({
+        _tag: "widget",
+        orgId,
+        widgetId: yield* postWidget(sql, "task", { status: "needs_decision" }, [member]),
+      });
+      assert.deepStrictEqual(tokens(), [memberPhone]);
+      assert.deepStrictEqual(rung(), []);
       // A person writing to her still rings, off hours; the owner's quiet hours stay quiet.
       apns.sent.length = 0;
       yield* notify({

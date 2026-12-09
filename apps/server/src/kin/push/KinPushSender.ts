@@ -1065,6 +1065,7 @@ const make = Effect.gen(function* () {
               Effect.provideService(SqlClient.SqlClient, sql),
             ),
           );
+    const turn = row.turn_id === null ? undefined : yield* turnOf(orgId, row.turn_id);
     const recipients: Array<Recipient> = [];
     for (const person of people) {
       if (person.joinedSeq > row.seq || !awaiting.has(person.personId)) continue;
@@ -1089,14 +1090,18 @@ const make = Effect.gen(function* () {
         mode === "urgent" || row.phase === "heads_up"
           ? undefined
           : yield* holdNow(orgId, person.personId);
+      // A card its turn posted for what they asked answers them, as that turn's words do.
+      const asked = lastAsk(turn?.asks ?? [], person.personId, row.chat_id);
       const quietReason =
         held === "quiet"
           ? ("quiet_hours" as const)
-          : held === "off"
-            ? ("off_hours" as const)
-            : held === "away"
-              ? ("away" as const)
-              : undefined;
+          : asked !== undefined
+            ? undefined
+            : held === "off"
+              ? ("off_hours" as const)
+              : held === "away"
+                ? ("away" as const)
+                : undefined;
       const subject = { _tag: "message", messageId: row.message_id } as const;
       recipients.push(
         person.muted || (row.silent === 1 && mode !== "urgent")
@@ -1913,9 +1918,10 @@ const make = Effect.gen(function* () {
       recipients: [
         {
           personId: news.personId,
+          // Task news is an agent's unprompted line: quiet in quiet hours, off hours and away.
           delivery: muted
             ? "badge"
-            : (yield* holdNow(orgId, news.personId)) === "quiet"
+            : (yield* holdNow(orgId, news.personId)) !== undefined
               ? "quiet"
               : "ring",
           subject,
