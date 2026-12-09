@@ -125,8 +125,11 @@ const isOwnerOnlyCard = (
 
 type TaskSeen = { readonly recordId: string; readonly key: string | null };
 
+// Whole keys only: on T-1's chat, "T-10" is another record's key and stays to be judged.
 const withoutTaskKey = (text: string, task: TaskSeen | undefined) =>
-  task?.key == null ? text : text.split(task.key).join("");
+  task?.key == null
+    ? text
+    : text.replace(/\b[A-Z]{1,4}-\d{1,6}\b/g, (key) => (key === task.key ? "" : key));
 
 // A teammate with no access of their own: the strictest reader anyone later put on a task can be.
 const LATER_TEAMMATE = KinPersonId.make("kin:later-teammate");

@@ -315,7 +315,7 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
           dedupeKey,
           subject: { type: "reminder", itemId },
           lateByMs: Math.max(0, now - fireAt),
-          origin: { agentId: input.lead.agentId, chatId },
+          origin: input.lead.origin ?? { agentId: input.lead.agentId, chatId },
           chatId,
         });
         yield* deliveries.handOff(event, {

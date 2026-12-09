@@ -471,6 +471,11 @@ it.effect(
       yield* card("own", { title: `Follow up on ${task.key}`, recordId: task.recordId });
       yield* card("zoyas", { title: "Invented Zoya card", recordId: zoyas.recordId });
       yield* card("priced", { title: "Confidential Q4 payroll run ($95,000)" });
+      // Zoya's record's key merely starts with this task's key: it is still hers alone.
+      const longer = `${task.key}0`;
+      yield* sql`UPDATE kin_records SET key = ${longer}
+        WHERE org_id = ${orgId} AND record_id = ${zoyas.recordId}`;
+      yield* card("longer", { title: `Chase ${longer} today` });
 
       yield* addMidGroupAgent(taskChatId);
       const digest = yield* buildAddedAgentGroupDigest({
@@ -484,5 +489,6 @@ it.effect(
       assert.include(digest!, `Follow up on ${task.key}`);
       assert.notInclude(digest!, "Invented Zoya card");
       assert.notInclude(digest!, "$95,000");
+      assert.notInclude(digest!, `Chase ${longer}`);
     }).pipe(Effect.provide(layer)),
 );
