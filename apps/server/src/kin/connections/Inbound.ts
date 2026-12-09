@@ -124,11 +124,12 @@ const tooLarge = (request: HttpClientRequest.HttpClientRequest) =>
 const BODILESS = new Set([204, 205, 304]);
 
 /**
- * Counts the answers a connection gave while one call ran. A call that got any answer reached
- * the server, whatever failed after: a reply to the server's ping, sent mid-call, can find the
- * connection refused.
+ * Counts, while one call ran, the requests it handed to the connection (`sent`) and the answers
+ * the connection gave (`count`). No request handed on proves the call never left. A call that got
+ * any answer reached the server, whatever failed after: a reply to the server's ping, sent
+ * mid-call, can find the connection refused.
  */
-export const Answered = Context.Reference<{ count: number } | undefined>(
+export const Answered = Context.Reference<{ count: number; sent: number } | undefined>(
   "t3/kin/connections/Inbound/Answered",
   { defaultValue: () => undefined },
 );
@@ -162,6 +163,12 @@ export const inbound = (
   pages?: Array<ListedPage>,
 ) =>
   http.pipe(
+    HttpClient.tapRequest(() =>
+      Effect.gen(function* () {
+        const seen = yield* Answered;
+        if (seen !== undefined) seen.sent++;
+      }),
+    ),
     HttpClient.transformResponse(
       Effect.tap(() =>
         Effect.gen(function* () {

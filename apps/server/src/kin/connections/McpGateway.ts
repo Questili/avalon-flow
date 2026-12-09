@@ -88,7 +88,12 @@ export class KinMcpGateway extends Context.Service<
       target: GatewayTarget,
       tool: McpSchema.Tool,
       args: Readonly<Record<string, unknown>>,
-      confirmed?: boolean,
+      options?: {
+        /** Tried again as a read: a stale session may send it again. */
+        readonly read?: boolean;
+        /** A confirmed call: its own fresh session, and a write whatever the tool says. */
+        readonly confirmed?: boolean;
+      },
     ) => Effect.Effect<McpSchema.CallToolResult, KinGatewayError>;
     /** Drops the open client: after a key change, removal or a failed session. */
     readonly invalidate: (connectionId: string) => Effect.Effect<void>;
@@ -151,7 +156,8 @@ const gatewayError = (
           message: `${host} says Avalon Flow is asking too often (HTTP 429); ${tryAgain(reason.retryAfter)}.`,
           ...told,
         });
-      return reason.status === 401 || reason.status === 403
+      // Signed in, a 403 is a refusal a new sign-in doesn't cure: only a 401 asks for one.
+      return reason.status === 401 || (reason.status === 403 && target?.signIn !== true)
         ? new KinGatewayError({
             reason: "key_refused",
             message:
@@ -199,10 +205,12 @@ const speaksOlder = (error: McpClientError.McpClientError) => {
   );
 };
 
-/** The session is gone or the key changed: a new client is needed, the request never ran. */
+/**
+ * The session is gone: a new client is needed. A bare HTTP 404 is not this: a client with a
+ * session reads a 404 as its end already, so one without a session got a 404 for the call itself.
+ */
 const stale = (error: McpClientError.McpClientError) =>
-  (error.reason._tag === "ClosedError" && error.reason.sessionExpired === true) ||
-  (error.reason._tag === "HttpError" && error.reason.status === 404);
+  error.reason._tag === "ClosedError" && error.reason.sessionExpired === true;
 
 type Open = { readonly scope: Scope.Closeable; readonly client: McpClient.McpClient };
 
@@ -345,18 +353,17 @@ const make = Effect.gen(function* () {
     if (held !== undefined) yield* Scope.close(held.scope, Exit.void);
   });
 
-  /** One retry with a fresh client when the session expired: the request never ran. */
+  /** One retry with a fresh client when the session expired, if `again` allows it. */
   const withClient = <A>(
     target: GatewayTarget,
     use: (client: McpClient.McpClient) => Effect.Effect<A, McpClientError.McpClientError>,
-    /** Whether an expired session means the request never ran; false once it was answered. */
-    unrun: () => boolean = () => true,
+    again: () => boolean = () => true,
   ) => {
     const once = client(target).pipe(Effect.flatMap(use));
     const host = new URL(target.url).host;
     return once.pipe(
       Effect.catchIf(
-        (error) => stale(error) && unrun(),
+        (error) => stale(error) && again(),
         () => invalidate(target.connectionId).pipe(Effect.andThen(once)),
       ),
       Effect.tapError((error) =>
@@ -387,24 +394,36 @@ const make = Effect.gen(function* () {
       ).pipe(Effect.mapError((error) => gatewayError(error, host, target)));
       return { ...listed, tools: yield* asSent(listed.tools, pages, host) };
     }),
-    callTool: Effect.fn("KinMcpGateway.callTool")(function* (
-      target,
-      tool,
-      args,
-      confirmed = false,
-    ) {
-      const seen = { count: 0 };
+    callTool: Effect.fn("KinMcpGateway.callTool")(function* (target, tool, args, options) {
+      const confirmed = options?.confirmed === true;
+      const read = options?.read === true && !confirmed;
+      const seen = { count: 0, sent: 0 };
       const run = (client: McpClient.McpClient) =>
         Effect.suspend(() => {
           seen.count = 0;
+          seen.sent = 0;
           return client.callTool({ tool, arguments: args }, { timeout: CONNECTION_LIMITS.timeout });
         }).pipe(Effect.provideService(Answered, seen));
       const host = new URL(target.url).host;
-      // A call the server answered at all reached it, even when a later request never left. A
-      // failure of a later request of the same call (the reply to a server's ping, say) speaks
-      // for that request alone: the call may have run, so it is not expired, refused or unsent.
+      // No request handed on: it never left (`unsent`). A later request failing (a ping's
+      // reply) speaks for itself alone, so the call may have run; a JSON-RPC error answering
+      // the call's own id stays its answer.
       const reached = (error: KinGatewayError) => {
-        if (seen.count > 1 && error.reason !== "timeout" && error.reason !== "too_large")
+        if (seen.sent === 0)
+          return new KinGatewayError({
+            reason: error.reason,
+            message: `${error.message} Nothing was sent.`,
+            ...(error.status === undefined ? {} : { status: error.status }),
+            ...(error.retryAfter === undefined ? {} : { retryAfter: error.retryAfter }),
+            ...(error.said === undefined ? {} : { said: error.said }),
+            neverLeft: true,
+          });
+        if (
+          seen.count > 1 &&
+          error.reason !== "timeout" &&
+          error.reason !== "too_large" &&
+          error.reason !== "protocol"
+        )
           return new KinGatewayError({
             reason: "unreachable",
             message: `${host} broke off partway through the call.`,
@@ -414,7 +433,9 @@ const make = Effect.gen(function* () {
           : new KinGatewayError({ reason: error.reason, message: error.message });
       };
       if (!confirmed)
-        return yield* withClient(target, run, () => seen.count <= 1).pipe(Effect.mapError(reached));
+        return yield* withClient(target, run, () => read || seen.sent === 0).pipe(
+          Effect.mapError(reached),
+        );
       // Its own fresh session, retried only while opening: any later error may follow the work.
       return yield* Effect.acquireUseRelease(
         connect(target).pipe(Effect.catchIf(stale, () => connect(target))),

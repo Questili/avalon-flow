@@ -148,10 +148,26 @@ type Spec = {
   readonly pingThenRefuse?: string;
   /** With `pingThenRefuse`: the reply gets this status instead of finding no server. */
   readonly pingReply?: number;
+  /** A call of this tool is answered with a ping; once its reply arrives, with this JSON-RPC error. */
+  readonly pingThenError?: {
+    readonly tool: string;
+    readonly error: { readonly code: number; readonly message: string; readonly data?: unknown };
+  };
+  /** A call of this tool is answered with an event stream that ends with no answer. */
+  readonly closeCalls?: string;
+  /** Replies carry no session id: a 2025-11-25 server that keeps no sessions. */
+  readonly stateless?: boolean;
+  /** Told of each tool call as it arrives, before anything else answers it. */
+  readonly seenCall?: () => void;
   /** The first this many tool calls reach the server, which drops the connection unanswered. */
   readonly resetCalls?: number;
   /** Holds each request of this JSON-RPC method until `until` resolves. */
-  readonly held?: { readonly method: string; readonly until: () => Promise<unknown> };
+  readonly held?: {
+    readonly method: string;
+    /** Only requests calling this tool. */
+    readonly tool?: string;
+    readonly until: () => Promise<unknown>;
+  };
   /** Answers each tool call with this JSON-RPC error, or this HTTP status, once `before` has run. */
   readonly callError?: {
     readonly code?: number;
@@ -162,8 +178,12 @@ type Spec = {
     readonly body?: unknown;
     /** Only this many tool calls fail; the ones after them run. */
     readonly times?: number;
+    /** Only calls of this tool fail. */
+    readonly tool?: string;
   };
 };
+
+type SpecPatch = { readonly [K in keyof Spec]?: Spec[K] | undefined };
 
 const text = (value: string) =>
   new McpSchema.CallToolResult({ content: [{ type: "text", text: value }] });
@@ -194,6 +214,10 @@ const makeFake = Effect.fnUntraced(function* (initial: Spec) {
   let failedCalls = 0;
   let refusedCalls = 0;
   let pinged = false;
+  let hiddenSession: string | undefined;
+  let pingStream:
+    | { readonly controller: ReadableStreamDefaultController<Uint8Array>; readonly id: unknown }
+    | undefined;
   let current: ReturnType<typeof serve> | undefined;
   const build = () => {
     const tools = Layer.effectDiscard(
@@ -247,6 +271,12 @@ const makeFake = Effect.fnUntraced(function* (initial: Spec) {
     );
   };
   const asSent = async (response: Response) => {
+    if (spec.stateless === true && response.headers.has("mcp-session-id")) {
+      const headers = new Headers(response.headers);
+      hiddenSession = headers.get("mcp-session-id") ?? undefined;
+      headers.delete("mcp-session-id");
+      response = new Response(response.body, { status: response.status, headers });
+    }
     if (!(response.headers.get("content-type") ?? "").includes("json")) return response;
     const body: unknown = await response.json();
     const result = Predicate.hasProperty(body, "result") ? body.result : undefined;
@@ -270,6 +300,58 @@ const makeFake = Effect.fnUntraced(function* (initial: Spec) {
   const fetch: typeof globalThis.fetch = Object.assign(
     async (input: string | URL | Request, init?: RequestInit) => {
       const request = new Request(input, init);
+      const sentBody = async (): Promise<unknown> =>
+        request
+          .clone()
+          .json()
+          .catch(() => undefined);
+      const calledTool = (body: unknown) => {
+        const params = Predicate.hasProperty(body, "params") ? body.params : undefined;
+        return Predicate.hasProperty(body, "method") &&
+          body.method === "tools/call" &&
+          Predicate.hasProperty(params, "name") &&
+          typeof params.name === "string"
+          ? params.name
+          : undefined;
+      };
+      const event = (message: unknown) =>
+        new TextEncoder().encode(`event: message\ndata: ${JSON.stringify(message)}\n\n`);
+      if (spec.seenCall !== undefined && calledTool(await sentBody()) !== undefined)
+        spec.seenCall();
+      if (spec.pingThenError !== undefined) {
+        const sent = await sentBody();
+        if (pingStream !== undefined && Predicate.hasProperty(sent, "result")) {
+          const { controller, id } = pingStream;
+          pingStream = undefined;
+          controller.enqueue(event({ jsonrpc: "2.0", id, error: spec.pingThenError.error }));
+          controller.close();
+          return new Response(null, { status: 202 });
+        }
+        if (calledTool(sent) === spec.pingThenError.tool) {
+          requests.push(request.clone());
+          const id = Predicate.hasProperty(sent, "id") ? sent.id : null;
+          return new Response(
+            new ReadableStream({
+              start(controller) {
+                pingStream = { controller, id };
+                controller.enqueue(event({ jsonrpc: "2.0", id: "invented-ping", method: "ping" }));
+              },
+            }),
+            { status: 200, headers: { "content-type": "text/event-stream" } },
+          );
+        }
+      }
+      if (spec.closeCalls !== undefined && calledTool(await sentBody()) === spec.closeCalls) {
+        requests.push(request.clone());
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.close();
+            },
+          }),
+          { status: 200, headers: { "content-type": "text/event-stream" } },
+        );
+      }
       if (spec.pingThenRefuse !== undefined) {
         const sent: unknown = await request
           .clone()
@@ -336,10 +418,16 @@ const makeFake = Effect.fnUntraced(function* (initial: Spec) {
           .json()
           .catch(() => undefined);
         const method = Predicate.hasProperty(body, "method") ? body.method : undefined;
-        if (held !== undefined && method === held.method) await held.until();
+        if (
+          held !== undefined &&
+          method === held.method &&
+          (held.tool === undefined || calledTool(body) === held.tool)
+        )
+          await held.until();
         if (
           failing !== undefined &&
           method === "tools/call" &&
+          (failing.tool === undefined || calledTool(body) === failing.tool) &&
           (failing.times === undefined || failedCalls++ < failing.times)
         ) {
           await failing.before?.();
@@ -362,6 +450,26 @@ const makeFake = Effect.fnUntraced(function* (initial: Spec) {
         }
       }
       current ??= build();
+      // A server that keeps no sessions, as the client sees it; the one behind it still needs one.
+      const opening = await sentBody();
+      if (
+        spec.stateless === true &&
+        hiddenSession !== undefined &&
+        !(Predicate.hasProperty(opening, "method") && opening.method === "initialize")
+      ) {
+        const headers = new Headers(request.headers);
+        headers.set("mcp-session-id", hiddenSession);
+        const body = request.method === "GET" ? undefined : await request.clone().text();
+        return current
+          .handler(
+            new Request(request.url, {
+              method: request.method,
+              headers,
+              ...(body === undefined ? {} : { body }),
+            }),
+          )
+          .then(asSent);
+      }
       return current.handler(request).then(asSent);
     },
     { preconnect() {} },
@@ -374,6 +482,16 @@ const makeFake = Effect.fnUntraced(function* (initial: Spec) {
         await current?.dispose();
         current = undefined;
         spec = next;
+        failedCalls = 0;
+        refusedCalls = 0;
+        pinged = false;
+      }),
+    /** As `set`, keeping the server and its sessions; an `undefined` field is cleared. */
+    patch: (next: SpecPatch) =>
+      Effect.sync(() => {
+        const merged: Record<string, unknown> = { ...spec, ...next };
+        for (const key of Object.keys(merged)) if (merged[key] === undefined) delete merged[key];
+        spec = merged as Spec;
         failedCalls = 0;
         refusedCalls = 0;
         pinged = false;
@@ -1543,12 +1661,13 @@ describe("KinConnections", () => {
             key: Redacted.make("phx_INVENTED_third_key_5a7f"),
           });
           assert.deepStrictEqual(yield* connections.sendAsk(orgId, thirteen), moved);
-          // A session error once the request left: it may have run, so it is not sent again.
+          // A bare 404 once the request left: it may have run, so it is not sent again.
           const fourteen = yield* drawn("fourteen");
           yield* fake.set({ ...BASE, callError: { status: 404 } });
           assert.deepStrictEqual(yield* connections.sendAsk(orgId, fourteen), {
             state: "failed",
-            reason: "mcp.posthog.com answered with an error (HTTP 404).",
+            reason:
+              "PostHog gave no clear answer. This may or may not have gone. Check before sending again.",
           });
           yield* fake.set(BASE);
           // The one sent, the ones whose answer never came or failed, and nothing else.
@@ -5931,7 +6050,7 @@ describe("KinConnections outside failures", () => {
     ),
   );
 
-  it.effect("a tool a relist added runs again only once the owner next accepts the listing", () =>
+  it.effect("a tool a relist added runs again only once the owner accepts that tool", () =>
     withFake(BASE, (fake) =>
       Effect.gen(function* () {
         const connections = yield* KinConnections;
@@ -5948,9 +6067,19 @@ describe("KinConnections outside failures", () => {
         });
         yield* call(id, "peek_flag").pipe(Effect.flip);
         assert.strictEqual(yield* ranTimes(fake, "peek_flag"), 1);
+        // Accepting something else leaves its claim unaccepted.
         yield* connections.acceptToolChanges(owner, { ...ref, tools: [] });
         yield* call(id, "peek_flag").pipe(Effect.flip);
-        assert.strictEqual(yield* ranTimes(fake, "peek_flag"), 4);
+        assert.strictEqual(yield* ranTimes(fake, "peek_flag"), 2);
+        const shown = yield* connections.get(owner, ref);
+        const peek = shown.tools.find((tool) => tool.name === "peek_flag")!;
+        assert.isTrue(peek.changed);
+        yield* connections.acceptToolChanges(owner, {
+          ...ref,
+          tools: [{ tool: "peek_flag", digest: peek.pinDigest }],
+        });
+        yield* call(id, "peek_flag").pipe(Effect.flip);
+        assert.strictEqual(yield* ranTimes(fake, "peek_flag"), 5);
       }).pipe(noWaits),
     ),
   );
@@ -6124,6 +6253,282 @@ describe("KinConnections outside failures", () => {
         }).pipe(noWaits),
       ),
   );
+
+  it.effect(
+    "a write in flight is never sent again when another call's 404 ends the shared session",
+    () =>
+      withFake({ ...BASE, protocols: [McpProtocol.v2025_11_25] }, (fake) =>
+        Effect.gen(function* () {
+          const id = (yield* addPosthog).connection.connectionId;
+          yield* markRead(id, ["query"]);
+          yield* call(id, "query");
+          const arrived = Promise.withResolvers<void>();
+          // The write's request reaches the server, which holds it.
+          yield* fake.patch({
+            held: { method: "tools/call", tool: "delete_flag", until: () => new Promise(() => {}) },
+            seenCall: () => arrived.resolve(),
+            callError: { status: 404, tool: "query", times: 1 },
+          });
+          const write = yield* call(id, "delete_flag").pipe(Effect.exit, Effect.forkChild);
+          yield* Effect.promise(() => arrived.promise);
+          // The read meets the 404 and closes the session the write is waiting on.
+          yield* call(id, "query");
+          const ended = yield* Fiber.join(write);
+          assert.strictEqual(yield* ranTimes(fake, "delete_flag"), 1);
+          assert.isTrue(ended._tag === "Failure");
+          assert.include(
+            Cause.pretty(ended._tag === "Failure" ? ended.cause : Cause.empty),
+            "may or may not have run",
+          );
+        }).pipe(noWaits),
+      ),
+  );
+
+  it.effect.each([
+    { version: "2026-07-28", server: { protocols: [McpProtocol.v2026_07_28] as const } },
+    {
+      version: "2025-11-25, no session",
+      server: { protocols: [McpProtocol.v2025_11_25] as const, stateless: true },
+    },
+  ])("a write whose own request gets HTTP 404 is sent once ($version)", ({ server }) =>
+    withFake({ ...BASE, ...server }, (fake) =>
+      Effect.gen(function* () {
+        const id = (yield* addPosthog).connection.connectionId;
+        yield* markRead(id, ["query"]);
+        yield* call(id, "query");
+        yield* fake.patch({ callError: { status: 404, tool: "delete_flag" } });
+        const bare = yield* call(id, "delete_flag").pipe(Effect.flip);
+        assert.strictEqual(yield* ranTimes(fake, "delete_flag"), 1);
+        // A bare 404 doesn't say whether the tool ran.
+        assert.include(bare.message, "may or may not have run");
+        yield* fake.patch({
+          callError: {
+            status: 404,
+            tool: "delete_flag",
+            body: { message: "Invented: no flag named beta" },
+          },
+        });
+        const said = yield* call(id, "delete_flag").pipe(Effect.flip);
+        assert.strictEqual(yield* ranTimes(fake, "delete_flag"), 2);
+        assert.include(said.message, "Invented: no flag named beta");
+        assert.notInclude(said.message, "may or may not");
+      }).pipe(noWaits),
+    ),
+  );
+
+  it.effect(
+    "on a signed-in connection a 403 is never sent again; a 401 refreshes the sign-in and sends once more",
+    () =>
+      withVendor({}, (vendor, cards) =>
+        Effect.gen(function* () {
+          const connections = yield* KinConnections;
+          const id = (yield* signInSentry(vendor)).connection.connectionId;
+          yield* markRead(id, ["query", "search_web"]);
+          yield* call(id, "query");
+          yield* vendor.fake.patch({ callError: { status: 403, tool: "delete_flag" } });
+          const forbidden = yield* call(id, "delete_flag").pipe(Effect.flip);
+          assert.strictEqual(yield* ranTimes(vendor.fake, "delete_flag"), 1);
+          assert.notInclude(forbidden.message, "signing in again");
+          assert.notInclude(forbidden.message, "may or may not");
+          yield* vendor.fake.patch({ callError: { status: 401, tool: "delete_flag", times: 1 } });
+          yield* call(id, "delete_flag");
+          assert.strictEqual(yield* ranTimes(vendor.fake, "delete_flag"), 3);
+          // A confirmed call is held to the same rule.
+          yield* vendor.fake.patch({ callError: undefined });
+          yield* search(id, { q: "Invented" });
+          const asked = yield* answer(cards.at(-1)!.widgetId, ownerId, true);
+          yield* vendor.fake.patch({ callError: { status: 403, tool: "search_web" } });
+          const ended = yield* connections.sendAsk(orgId, asked!.askId);
+          assert.strictEqual(ended.state, "failed");
+          assert.strictEqual(yield* ranTimes(vendor.fake, "search_web"), 1);
+        }).pipe(noWaits),
+      ),
+  );
+
+  it.effect(
+    "a JSON-RPC error after a ping is the call's own answer: its reason is passed on, and it isn't tried again",
+    () =>
+      withFake(BASE, (fake) =>
+        Effect.gen(function* () {
+          const id = (yield* addPosthog).connection.connectionId;
+          yield* markRead(id, ["query"]);
+          yield* fake.set({
+            ...BASE,
+            pingThenError: {
+              tool: "query",
+              error: {
+                code: -32602,
+                message: "Invalid params",
+                data: { message: "label:Invented does not exist" },
+              },
+            },
+          });
+          const ended = yield* call(id, "query").pipe(Effect.flip);
+          assert.strictEqual(yield* ranTimes(fake, "query"), 1);
+          assert.include(ended.message, "label:Invented does not exist");
+          assert.notInclude(ended.message, "broke off");
+        }).pipe(noWaits),
+      ),
+  );
+
+  it.effect(
+    "a tool a relist added is accepted only where the owner sees it, never with another",
+    () =>
+      withFake(BASE, (fake) =>
+        Effect.gen(function* () {
+          const connections = yield* KinConnections;
+          const sql = yield* SqlClient.SqlClient;
+          const id = (yield* addPosthog).connection.connectionId;
+          const ref = { orgId, connectionId: id };
+          const PEEK: FakeTool = { name: "peek", annotations: { readOnlyHint: true } };
+          yield* fake.set({
+            ...BASE,
+            tools: [
+              QUERY,
+              { ...DELETE, description: "Deletes a flag, now with an audit trail." },
+              SEARCH,
+              PEEK,
+            ],
+          });
+          yield* connections.refreshTools(owner, ref);
+          const toolOf = (name: string) =>
+            Effect.map(connections.get(owner, ref), (shown) =>
+              shown.tools.find((tool) => tool.name === name)!,
+            );
+          const accepted = sql<{ accepted: string }>`SELECT accepted_json AS accepted
+          FROM kin_connection_tools WHERE connection_id = ${id} AND tool_name = 'peek'`;
+          const peek = yield* toolOf("peek");
+          // Its read-only claim waits in the owner's view of changes.
+          assert.isTrue(peek.changed);
+          yield* connections.acceptToolChanges(owner, {
+            ...ref,
+            tools: [{ tool: "delete_flag", digest: (yield* toolOf("delete_flag")).pinDigest }],
+          });
+          assert.notInclude((yield* accepted)[0]!.accepted, "readOnlyHint");
+          assert.isTrue((yield* toolOf("peek")).changed);
+          yield* connections.acceptToolChanges(owner, {
+            ...ref,
+            tools: [{ tool: "peek", digest: peek.pinDigest }],
+          });
+          assert.include((yield* accepted)[0]!.accepted, "readOnlyHint");
+          assert.isFalse((yield* toolOf("peek")).changed);
+        }),
+      ),
+  );
+
+  it.effect(
+    "a call that never reached its tool says nothing was sent, not that it may have run",
+    () =>
+      withAsks(BASE, (fake, cards) =>
+        Effect.gen(function* () {
+          const connections = yield* KinConnections;
+          const id = (yield* addPosthog).connection.connectionId;
+          // Opening the session fails: the call itself never left.
+          yield* fake.set({ ...BASE, status: 503 });
+          const cold = yield* call(id, "delete_flag").pipe(Effect.flip);
+          assert.strictEqual(yield* ranTimes(fake, "delete_flag"), 0);
+          assert.notInclude(cold.message, "may or may not");
+          assert.include(cold.message, "othing was sent");
+          yield* fake.set(BASE);
+          yield* markRead(id, ["query", "search_web"]);
+          yield* call(id, "query");
+          yield* search(id, { q: "Invented" });
+          const asked = yield* answer(cards.at(-1)!.widgetId, ownerId, true);
+          yield* fake.patch({ refuseCalls: 1 });
+          const ended = yield* connections.sendAsk(orgId, asked!.askId);
+          assert.strictEqual(ended.state, "failed");
+          assert.notInclude(ended.reason ?? "", "may or may not");
+        }).pipe(noWaits),
+      ),
+  );
+
+  describe("the one rule for writes, over every failure a server can give", () => {
+    const KINDS = ["404", "404 said", "401", "403", "503", "reset", "timeout", "closed"] as const;
+    const SERVERS = [
+      { name: "2026-07-28", spec: { protocols: [McpProtocol.v2026_07_28] as const } },
+      {
+        name: "2025-11-25, a session",
+        spec: { protocols: [McpProtocol.v2025_11_25] as const },
+      },
+      {
+        name: "2025-11-25, no session",
+        spec: { protocols: [McpProtocol.v2025_11_25] as const, stateless: true },
+      },
+    ];
+    // Before: the call's own request meets it. After: the server answered with a ping first.
+    const failureOf = (kind: (typeof KINDS)[number], after: boolean): Partial<Spec> => {
+      const status = Number(kind.slice(0, 3));
+      if (after)
+        return kind === "timeout"
+          ? { pingThenRefuse: "delete_flag", pingReply: 202 }
+          : Number.isNaN(status)
+            ? { pingThenRefuse: "delete_flag" }
+            : { pingThenRefuse: "delete_flag", pingReply: status };
+      switch (kind) {
+        case "reset":
+          return { resetCalls: 1 };
+        case "timeout":
+          return {
+            held: { method: "tools/call", tool: "delete_flag", until: () => new Promise(() => {}) },
+          };
+        case "closed":
+          return { closeCalls: "delete_flag" };
+        case "404 said":
+          return {
+            callError: { status, tool: "delete_flag", body: { message: "Invented: no such flag" } },
+          };
+        default:
+          return { callError: { status, tool: "delete_flag" } };
+      }
+    };
+    const NO_FAILURE: SpecPatch = {
+      callError: undefined,
+      held: undefined,
+      resetCalls: undefined,
+      closeCalls: undefined,
+      pingThenRefuse: undefined,
+      pingReply: undefined,
+    };
+    // Only a refusal the service gave the call's own request proves the tool didn't run.
+    const provenRefused = (kind: (typeof KINDS)[number], after: boolean) =>
+      !after && (kind === "404 said" || kind === "401" || kind === "403");
+
+    it.effect.each(SERVERS)(
+      "a write goes on the wire at most once, and is never said to have gone or not gone without proof ($name)",
+      ({ spec }) =>
+        withFake({ ...BASE, ...spec }, (fake) =>
+          Effect.gen(function* () {
+            const id = (yield* addPosthog).connection.connectionId;
+            yield* markRead(id, ["query"]);
+            yield* call(id, "query");
+            for (const after of [false, true])
+              for (const kind of KINDS) {
+                const label = `${kind} ${after ? "after an answer" : "before any answer"}`;
+                const before = yield* ranTimes(fake, "delete_flag");
+                const seen = Promise.withResolvers<void>();
+                // The same server and session throughout: only the failure changes.
+                yield* fake.patch({
+                  ...NO_FAILURE,
+                  ...failureOf(kind, after),
+                  seenCall: () => seen.resolve(),
+                });
+                const fiber = yield* call(id, "delete_flag").pipe(Effect.exit, Effect.forkChild);
+                yield* Effect.promise(() => seen.promise);
+                if (kind === "timeout") yield* TestClock.adjust("61 seconds");
+                const ended = yield* Fiber.join(fiber);
+                const ran = (yield* ranTimes(fake, "delete_flag")) - before;
+                assert.isAtMost(ran, 1, label);
+                assert.isTrue(ended._tag === "Failure", label);
+                const words = ended._tag === "Failure" ? Cause.pretty(ended.cause) : "";
+                assert.notMatch(words, /\bit ran\b|\bwas sent\b|succeeded/i, label);
+                if (ran > 0) assert.notMatch(words, /othing was (sent|done)|none reached/i, label);
+                if (ran > 0 && !provenRefused(kind, after))
+                  assert.include(words, "may or may not have run", label);
+              }
+          }).pipe(noWaits),
+        ),
+    );
+  });
 
   it.effect("a connection's refusal reaches the agent quoted, in a turn marked as read", () =>
     withFake(BASE, (fake) =>

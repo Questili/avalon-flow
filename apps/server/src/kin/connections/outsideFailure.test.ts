@@ -192,6 +192,78 @@ describe("round three: reasons and scrubbing", () => {
   });
 });
 
+describe("round five: scrubbing keeps what helps and takes out what is a credential", () => {
+  it("keeps links, versioned words and plain prose", () => {
+    for (const said of [
+      "See https://api.invented/v1/calendar/events for the fields",
+      "Moved to https://docs.invented/v2/spreadsheets/guide.",
+      "No calendar calendar_v2_team_planning",
+      "No report invoice_q1_2026_summary",
+      "Upload failed: sha256_checksum_mismatch",
+      "Denied: oauth2_scope_missing",
+      "Body must be utf8_encoding_required",
+      "Attachment must be base64_encoded_payload",
+      "No event calendar_2026-04-01T10:00:00Z",
+      "Requires basic plan or higher",
+      "The bearer of this invite must accept it",
+      "Uses basic authentication only",
+      "Invalid query: unknown key: has_attachmentz",
+      'Validation: "code":"invalid_type" at path amount',
+    ])
+      assert.strictEqual(outsideReason({ message: said }), said, said);
+  });
+
+  it("takes out quoted, split, named and shaped credentials, and a link's secret parts only", () => {
+    const cases: ReadonlyArray<readonly [string, string, string]> = [
+      ["token: 'mySecretToken999'", "mySecretToken999", "token"],
+      ['Bad Bearer "mySecretToken999" sent', "mySecretToken999", "Bearer"],
+      ['Bad key="shortSecretKey"', "shortSecretKey", "key="],
+      ['Config {"key": "shortSecretKey"}', "shortSecretKey", '"key"'],
+      ["Bad token: sk_live_AbCdEfGh\nIjKlMnOpQrStUv12 here", "IjKlMnOpQrStUv12", "Bad token"],
+      ["password\nHunter2Secret9 was wrong", "Hunter2Secret9", "was wrong"],
+      ["api_key = INVENTED_api_77k", "INVENTED_api_77k", "api_key"],
+      [
+        "Hook https://hooks.invented/secret/AbCdEfGhIjKlMnOpQrStUvWxYz failed",
+        "AbCdEfGhIjKlMnOpQrStUvWxYz",
+        "https://hooks.invented/secret/",
+      ],
+      [
+        "Fetch https://jo:pa55word@files.invented/a?access_token=INV9tok&page=2 failed",
+        "pa55word",
+        "page=2",
+      ],
+      ["Key live_984231_abcdefghi_77213_xyz refused", "984231", "refused"],
+      [
+        "Token eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJqbyJ9.c2lnbmF0dXJl expired",
+        "eyJhbGciOiJIUzI1NiJ9",
+        "expired",
+      ],
+    ];
+    for (const [message, gone, kept] of cases) {
+      const said = outsideReason({ message })!;
+      assert.notInclude(said, gone, message);
+      assert.include(said, kept, message);
+    }
+    // The call's own credential split across a line.
+    assert.notInclude(
+      outsideReason({ message: "Bad my-secret-token-\n1234567890abcdef here" }, [
+        "my-secret-token-1234567890abcdef",
+      ])!,
+      "1234567890abcdef",
+    );
+    // A link with no secret part is left exactly as written.
+    const link = "https://Api.Invented/v1/a%20b?page=2#top";
+    assert.strictEqual(outsideReason({ message: `See ${link}` }), `See ${link}`);
+  });
+
+  it("keeps a service's own number; only an HTTP status or JSON-RPC code is an echo", () => {
+    assert.strictEqual(reasonFor(400, "Error 10042"), "Error 10042");
+    assert.strictEqual(reasonFor(undefined, "Error 10042"), "Error 10042");
+    for (const echo of ["404 Not Found", "Error 400", "Invalid params (-32602)"])
+      assert.isUndefined(reasonFor(400, echo), echo);
+  });
+});
+
 describe("firstBytes", () => {
   it.effect("reads a few KB of a body split in many small chunks, and stops there", () =>
     Effect.gen(function* () {

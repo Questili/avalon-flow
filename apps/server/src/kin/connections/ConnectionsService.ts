@@ -193,6 +193,8 @@ import {
   CALL_MS,
   CallDeadline,
   reasonFor,
+  signInRefused,
+  unsent,
   withOutsideReason,
   withTries,
 } from "./outsideFailure.ts";
@@ -859,20 +861,23 @@ const askBlocked = Effect.fnUntraced(function* (
   );
 });
 /**
- * How a failed confirmed send ended. Before its request leaves Kin nothing went; after, only a
- * proven rejection before it ran (4xx, 307/308, a refused key, JSON-RPC parse/request/method/params
- * codes) says it didn't go. Anything else may have gone.
+ * How a failed send ended. Before its request leaves Kin, or one that provably never left, nothing
+ * went; else only a proven rejection before it ran (4xx, 307/308, a refused key, JSON-RPC
+ * parse/request/method/params codes) says it didn't go. Anything else may have gone.
  */
 const sendEnded = (started: boolean, error: unknown): "not_sent" | "refused" | "unknown" => {
   if (!started) return "not_sent";
   if (isChatError(error)) return "refused";
   if (!isGatewayError(error)) return "unknown";
+  if (unsent(error)) return "not_sent";
   switch (error.reason) {
     case "refused_address":
       return "not_sent";
     case "key_refused":
       return "refused";
     case "unreachable":
+      // A connection's bare 404 doesn't say whether the tool ran; one with a reason refused it.
+      if (error.status === 404 && error.said === undefined) return "unknown";
       // A 307 or 308 sends the request elsewhere unrun; Kin follows no redirect for it.
       return /\((?:HTTP )?(?:4\d\d|30[78])\)/.test(error.message) ? "refused" : "unknown";
     case "protocol":
@@ -1715,7 +1720,10 @@ const make = Effect.gen(function* () {
   });
 
   const refusedKey = (error: unknown) => isGatewayError(error) && error.reason === "key_refused";
-  /** A refused token gets one forced refresh; refused again, the owner signs in again. */
+  /**
+   * A token refused with a 401 gets one forced refresh and one more send (`signInRefused`, the
+   * one exception in the rule for writes); refused again, the owner signs in again.
+   */
   const withSignIn = <A, E>(
     orgId: KinOrgId,
     row: ConnectionRow,
@@ -1724,7 +1732,7 @@ const make = Effect.gen(function* () {
   ): Effect.Effect<A, E> =>
     use(false).pipe(
       Effect.catchIf(
-        (error) => row.auth === "oauth" && refusedKey(error),
+        (error) => row.auth === "oauth" && isGatewayError(error) && signInRefused(error),
         () =>
           use(true).pipe(
             Effect.tapError((error) =>
@@ -1852,6 +1860,7 @@ const make = Effect.gen(function* () {
     row: ConnectionRow,
     tool: McpSchema.Tool,
     args: Readonly<Record<string, unknown>>,
+    read: boolean,
   ) {
     const provider = mailProviderOf(row);
     if (provider !== undefined)
@@ -1863,7 +1872,9 @@ const make = Effect.gen(function* () {
         ),
       );
     return yield* withSignIn(orgId, row, (force) =>
-      target(orgId, row, force).pipe(Effect.flatMap((to) => gateway.callTool(to, tool, args))),
+      target(orgId, row, force).pipe(
+        Effect.flatMap((to) => gateway.callTool(to, tool, args, { read })),
+      ),
     );
   });
   const accountOf = Effect.fnUntraced(function* (
@@ -2157,14 +2168,15 @@ const make = Effect.gen(function* () {
               marks === undefined
                 ? "ask"
                 : suggestedModeFromMarks(marks, alwaysAsk(row, tool.name));
-            // Usable at once, as before; its read-only claim counts only once the owner next
-            // accepts the listing, since no one has seen it yet.
+            // Usable at once, as before. Its read-only claim counts only once the owner accepts
+            // it: accepted without it, the tool shows as changed until then.
+            const unclaimed = withoutReadOnly(tool.definition);
             yield* sql`INSERT INTO kin_connection_tools (org_id, connection_id, tool_name,
                 definition_json, pin_digest, mode, suggested_mode, open_world, first_seen_at,
                 accepted_json, accepted_digest, accepted_at, marks_json)
               VALUES (${orgId}, ${row.connectionId}, ${tool.name}, ${json}, ${digest},
-                ${mode}, ${mode}, ${open}, ${now}, ${toJson(withoutReadOnly(tool.definition))},
-                ${digest}, ${now},
+                ${mode}, ${mode}, ${open}, ${now}, ${toJson(unclaimed)},
+                ${pinDigest(unclaimed)}, ${now},
                 ${marks === undefined ? null : encodeStoredMarks(marks)})
               ON CONFLICT (org_id, connection_id, tool_name) DO NOTHING`;
           } else if (change._tag === "changed") {
@@ -3144,11 +3156,6 @@ const make = Effect.gen(function* () {
               WHERE org_id = ${input.orgId} AND connection_id = ${input.connectionId}
                 AND tool_name = ${entry.tool}`;
           }
-          // Accepting the listing accepts the tools a relist added unseen as they stand.
-          yield* sql`UPDATE kin_connection_tools SET accepted_json = definition_json
-            WHERE org_id = ${input.orgId} AND connection_id = ${input.connectionId}
-              AND removed_at IS NULL AND accepted_digest = pin_digest
-              AND accepted_json IS NOT definition_json`;
           if (input.instructionsDigest !== undefined) {
             if (input.instructionsDigest !== row.instructionsDigest)
               return yield* fail(
@@ -5475,7 +5482,7 @@ const make = Effect.gen(function* () {
           preparedCalendar !== undefined
             ? runSoloCalendar()
             : (provider === undefined
-                ? withTries(callFor(turn.orgId, row, definition, args), {
+                ? withTries(callFor(turn.orgId, row, definition, args, readOnly), {
                     read: readOnly,
                     again: (error) =>
                       isGatewayError(error) ? againAfter(error, readOnly) : undefined,
@@ -7647,7 +7654,9 @@ const make = Effect.gen(function* () {
                   [row.connectionId],
                   asShown.pipe(
                     Effect.andThen(leaving),
-                    Effect.andThen(gateway.callTool(to, definition, prepared.args, true)),
+                    Effect.andThen(
+                      gateway.callTool(to, definition, prepared.args, { confirmed: true }),
+                    ),
                   ),
                 ),
               ),
@@ -7737,11 +7746,9 @@ const make = Effect.gen(function* () {
         return email ? again(failed, row, drafted, connection) : failed;
       }
       const after = yield* connectionById(orgId, row.connectionId).pipe(provideSql);
-      // A refusal sent nothing, so when the retry it forced ended here, that reason says what to do.
-      const said =
-        ended === "refused" && answer !== undefined && sent.failure !== answer.error
-          ? sent.failure
-          : failure;
+      // A refusal or a request that never left sent nothing, so when the retry it forced ended
+      // here, that reason says what to do.
+      const said = answer !== undefined && sent.failure !== answer.error ? sent.failure : failure;
       const message =
         isChatError(said) || isGatewayError(said) ? said.message : "Avalon Flow couldn't send it.";
       if (prepared._tag === "email" && (yield* superseded(orgId, askId)))

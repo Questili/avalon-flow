@@ -5,6 +5,7 @@ import * as Predicate from "effect/Predicate";
 import * as Stream from "effect/Stream";
 
 import { quote } from "../lead/quote.ts";
+import { entropy } from "../memory/secretScan.ts";
 import { looksLikeSecret } from "../memory/sensitivity.ts";
 import { capText, cutText } from "../text.ts";
 import { clean } from "./ResultText.ts";
@@ -92,20 +93,106 @@ const messageOf = (body: unknown, depth = 0): string | undefined => {
 };
 
 // A long run of letters and digits together reads as a key or token, whatever its prefix; one
-// made of whole words and numbers joined up (`team_calendar_2026_planning`) is a name.
+// made of whole words, numbers and ordinary versioned words joined up (`calendar_v2_2026`) is a
+// name. A key's own prefix (`sk_`, `ghp_`, `live_` and a long number) reads as a key.
 const KEY_SHAPED = /[A-Za-z0-9_+/=.%-]{20,}/g;
+const ORDINARY_PART =
+  /^(?:[A-Za-z]+|\d+|v\d+|q[1-4]|sha\d+|utf\d+|base\d+|oauth\d|md5|ipv[46]|x509|iso\d+|h26[45]|mp[34]|s3|ec2|k8s|i18n|l10n|\d+t\d+|\d+z)$/i;
+const KEY_PREFIX = /^(?:(?:sk|pk|rk)[_-]|gh[pousr]_|github_pat_|glpat-|xox[abprs]-|whsec_|AKIA)/;
 const keyShaped = (run: string) =>
-  /[A-Za-z]/.test(run) &&
-  /\d/.test(run) &&
-  !run.split(/[_./-]+/).every((part) => /^(?:[A-Za-z]+|\d+)$/.test(part));
-// A credential written after its name: `Bearer x`, `token=x`, `"api_key": "x"`.
+  KEY_PREFIX.test(run) ||
+  (/^(?:live|prod)[_-]/i.test(run) && /\d{5,}/.test(run)) ||
+  (/[A-Za-z]/.test(run) &&
+    /\d/.test(run) &&
+    !run
+      .split(/[_./:+-]+/)
+      .filter(Boolean)
+      .every((part) => ORDINARY_PART.test(part)));
+// A credential written after its name: `token: x`, `"api_key": "x"`, `password='x'`, or the name
+// at a line's end and the value on the next.
 const NAMED_SECRET =
-  /\b(bearer|basic)\s+[^\s"',;]+|\b(access[_-]?token|refresh[_-]?token|id[_-]?token|token|api[_-]?key|apikey|secret|client[_-]?secret|password|passwd|signature|cookie)("?\s*[:=]\s*"?)[^\s"',;&]+/gi;
-// Words too common in prose to scrub after a colon count only as a URL's or a form's field:
-// `?key=x`, `&sig=x`, `code=x`. "unknown key: has_attachmentz" keeps the word the agent needs.
-const FIELD_SECRET = /\b(key|sig|code)=[^\s"',;&]+/gi;
+  /\b(access[_-]?token|refresh[_-]?token|id[_-]?token|token|api[_-]?key|apikey|secret|client[_-]?secret|password|passwd|signature|cookie)(["']?[ \t]*(?:[:=][ \t]*(?:\r?\n[ \t]*)?|\r?\n[ \t]*)["']?|["']?[ \t]+["'])([^\s"',;&]+)(\r?\n[ \t]*[^\s"',;&]{8,})?/gi;
+// A scheme and its credential: `Bearer x`, `Basic "x"`. Not "basic plan" or "the bearer of".
+const SCHEME_SECRET = /\b(bearer|basic)[ \t]*["']?([A-Za-z0-9._~+/=-]{8,})["']?/gi;
+// Words too common in prose to scrub after a colon count only as a URL's or a form's field
+// (`?key=x`, `&sig=x`, `code=x`) or as a quoted JSON key (`"key": "x"`). "unknown key:
+// has_attachmentz" keeps the word the agent needs.
+const FIELD_SECRET = /\b(key|sig|code)=["']?[^\s"',;&]+["']?/gi;
+const JSON_FIELD_SECRET = /(["'])(key|sig)\1(\s*:\s*)(["'])[^"']*\4/gi;
+const JWT = /\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*/g;
 // Every cookie on a `Cookie:` or `Set-Cookie:` line, to its end.
 const COOKIE_LINE = /\b(set-)?cookie\s*:[^\r\n]*/gi;
+const URL_TEXT = /\bhttps?:\/\/[^\s"'<>]+/gi;
+const SECRET_PARAM =
+  /^(?:key|sig|signature|code|auth|password|passwd|secret|[a-z_-]*token|[a-z_-]*secret|api[_-]?key|apikey|x-amz-[a-z-]+|x-goog-[a-z-]+)$/i;
+
+/** A token-like word: one that carries a digit or mixes cases, not plain prose. */
+const tokenLike = (word: string) => /\d/.test(word) || (/[A-Z]/.test(word) && /[a-z]/.test(word));
+
+/** A path segment that reads as a key: long, and random rather than words. */
+const randomSegment = (segment: string) => {
+  if (segment.length < 16) return false;
+  if (segment.length >= 20 && keyShaped(segment)) return true;
+  const letters = segment.replace(/[^A-Za-z]/g, "");
+  const upper = letters.replace(/[^A-Z]/g, "").length;
+  const lower = letters.length - upper;
+  return upper >= letters.length * 0.3 && lower >= letters.length * 0.3 && entropy(segment) >= 3.8;
+};
+
+const decoded = (text: string) => {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+};
+
+/** `a=1&b=2` with each secret value taken out; `undefined` when nothing was. */
+const scrubPairs = (pairs: string) => {
+  let changed = false;
+  const scrubbed = pairs.split("&").map((pair) => {
+    const at = pair.indexOf("=");
+    if (at < 0) return pair;
+    const name = decoded(pair.slice(0, at));
+    const value = decoded(pair.slice(at + 1));
+    if (!SECRET_PARAM.test(name) && !keyShaped(value) && !randomSegment(value)) return pair;
+    changed = true;
+    return `${pair.slice(0, at)}=${REMOVED}`;
+  });
+  return changed ? scrubbed.join("&") : undefined;
+};
+
+/**
+ * A link as written, only its credential parts taken out: who signed in, a secret field's
+ * value, a path segment that reads as a key. A link with none is left exactly as it was.
+ */
+const scrubUrl = (link: string) => {
+  const trailing = /[.,;:!?)\]]+$/.exec(link)?.[0] ?? "";
+  const bare = link.slice(0, link.length - trailing.length);
+  let url: URL;
+  try {
+    url = new URL(bare);
+  } catch {
+    return link;
+  }
+  const userinfo = url.username !== "" || url.password !== "";
+  const segments = url.pathname.split("/");
+  const path = segments.map((segment) => (randomSegment(decoded(segment)) ? REMOVED : segment));
+  const query = url.search === "" ? undefined : scrubPairs(url.search.slice(1));
+  const hash = url.hash === "" ? undefined : scrubPairs(url.hash.slice(1));
+  const pathChanged = path.some((segment, index) => segment !== segments[index]);
+  if (!userinfo && !pathChanged && query === undefined && hash === undefined) return link;
+  return `${url.protocol}//${userinfo ? `${REMOVED}@` : ""}${url.host}${path.join("/")}${
+    url.search === "" ? "" : `?${query ?? url.search.slice(1)}`
+  }${url.hash === "" ? "" : `#${hash ?? url.hash.slice(1)}`}${trailing}`;
+};
+
+/** A credential's characters with any whitespace between them: one split across lines. */
+const spread = (form: string) =>
+  new RegExp(
+    [...form].map((char) => char.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s*"),
+    "g",
+  );
 
 /** The forms a credential may take in an echoed request: as sent, JSON-escaped, URL-encoded. */
 const formsOf = (credentials: ReadonlyArray<string>) =>
@@ -121,10 +208,36 @@ const formsOf = (credentials: ReadonlyArray<string>) =>
     .filter((one) => one.length >= 4)
     .toSorted((a, b) => b.length - a.length);
 
+/** Prose with no links in it: named and shaped credentials taken out. */
+const scrubText = (text: string) =>
+  text
+    .replace(SCHEME_SECRET, (match, scheme: string, value: string) =>
+      /^[a-z]+$/.test(value) ? match : `${scheme} ${REMOVED}`,
+    )
+    .replace(
+      NAMED_SECRET,
+      (match, name: string, joint: string, value: string, more: string | undefined) => {
+        // Over a line break only something token-like is a value; prose goes on as it was.
+        const broken = /\n/.test(joint);
+        if (broken && !tokenLike(value)) return match;
+        const rest = more !== undefined && !tokenLike(more.trim()) ? more : "";
+        return `${name}${joint.replace(/\r?\n[ \t]*/, " ")}${REMOVED}${rest}`;
+      },
+    )
+    .replace(
+      JSON_FIELD_SECRET,
+      (_match, quote: string, name: string, colon: string, open: string) =>
+        `${quote}${name}${quote}${colon}${open}${REMOVED}${open}`,
+    )
+    .replace(FIELD_SECRET, (_match, name: string) => `${name}=${REMOVED}`)
+    .replace(JWT, REMOVED)
+    .replace(KEY_SHAPED, (run) => (keyShaped(run) ? REMOVED : run));
+
 /**
  * What an outside service said when it refused or failed: its message fields only, with hidden
  * characters, the call's own credentials and anything shaped like a credential taken out, then
- * cut short on a whole character. Undefined when there is nothing safe to pass on.
+ * cut short on a whole character. Undefined when there is nothing safe to pass on. A link keeps
+ * its address; only its credential parts go.
  */
 export const outsideReason = (
   body: unknown,
@@ -132,18 +245,25 @@ export const outsideReason = (
 ): string | undefined => {
   const raw = messageOf(body);
   if (raw === undefined) return undefined;
-  // The call's own credentials go first, whole, before anything is cut or moved.
+  // The call's own credentials go first, whole even across a line break, before anything moves.
   let said = clean(raw).replace(
     COOKIE_LINE,
     (_line, set: string | undefined) => `${set ?? ""}Cookie: ${REMOVED}`,
   );
-  for (const form of formsOf(credentials)) said = said.replaceAll(form, REMOVED);
-  said = capText(said.replace(/\s+/g, " ").trim(), SCRUBBED_CHARS)
-    .replace(NAMED_SECRET, (_match, scheme: string | undefined, name, joint) =>
-      scheme !== undefined ? `${scheme} ${REMOVED}` : `${name}${joint}${REMOVED}`,
-    )
-    .replace(FIELD_SECRET, (_match, name: string) => `${name}=${REMOVED}`)
-    .replace(KEY_SHAPED, (run) => (keyShaped(run) ? REMOVED : run))
+  for (const form of formsOf(credentials)) said = said.replace(spread(form), REMOVED);
+  said = capText(said, SCRUBBED_CHARS);
+  // Links and prose apart: a link keeps its address, prose loses what reads as a key.
+  const parts: Array<string> = [];
+  let at = 0;
+  for (const match of said.matchAll(URL_TEXT)) {
+    parts.push(scrubText(said.slice(at, match.index)), scrubUrl(match[0]));
+    at = match.index + match[0].length;
+  }
+  parts.push(scrubText(said.slice(at)));
+  said = parts
+    .join("")
+    .replace(/\s+/g, " ")
+    .trim()
     .split(" ")
     .map((word) => (looksLikeSecret(word) ? REMOVED : word))
     .join(" ");
@@ -197,7 +317,16 @@ const STATUS_ECHOES = new Set([
 const echoes = (said: string) => {
   const squash = (text: string) => text.replace(/\s+/g, " ").trim();
   // Letters of any script are kept, so only text of digits and marks alone reads as "error".
-  const words = squash(said.toLowerCase().replace(/\p{N}+|[^\p{L} ]/gu, " "));
+  // Only a number an HTTP status or a JSON-RPC code could be is an echo: "Error 10042" is the
+  // service's own code.
+  const words = squash(
+    said
+      .toLowerCase()
+      .replace(/-?\p{N}+/gu, (number) =>
+        /^(?:[1-5]\d\d|-32\d{3})$/.test(number) ? " " : ` ${number} `,
+      )
+      .replace(/[^\p{L}\p{N} ]/gu, " "),
+  );
   const bare = squash(words.replace(/\b(?:http|error|status|code)\b/g, " "));
   return STATUS_ECHOES.has(words || "error") || STATUS_ECHOES.has(bare || "error");
 };
@@ -287,13 +416,23 @@ export type Failed = {
 };
 
 /**
+ * The one rule for writes (any tool not retried as a read, every confirmed call): on the wire at
+ * most once per attempt. It goes again only when provably unsent, or once after a refreshed
+ * sign-in when its own request got a 401. A 403, any 404, a lost session, timeout or reset: never.
+ */
+export const unsent = (error: Pick<Failed, "neverLeft">) => error.neverLeft === true;
+/** Assumed: a 401 means not authenticated, so not run; send once more after a refresh. */
+export const signInRefused = (error: Failed) =>
+  error.reason === "key_refused" && error.status === 401;
+
+/**
  * Whether a failed call may be tried again, and after what wait. Only a request that never left
  * is tried again for a write: one that may have arrived could be done twice. A read is tried
  * again when the service gave no answer, ran out of time, or said it is briefly unavailable.
  */
 export const againAfter = (error: Failed, read: boolean): Again | undefined => {
-  if (error.reason === "refused_address") return undefined;
-  if (error.neverLeft === true) return {};
+  if (error.reason === "refused_address" || error.reason === "key_refused") return undefined;
+  if (unsent(error)) return {};
   if (!read) return undefined;
   if (error.reason === "timeout") return { timedOut: true };
   if (error.status === undefined) return error.reason === "unreachable" ? {} : undefined;
