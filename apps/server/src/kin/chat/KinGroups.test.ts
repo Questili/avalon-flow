@@ -266,6 +266,26 @@ it.effect(
         "not_allowed",
       );
       yield* kept(false);
+      // Nor a person the owner kept them from: no group joins a pair that can't message each other.
+      const apart = (restricted: boolean) =>
+        Reach.setLimit({
+          orgId,
+          by: owner.personId,
+          a: Reach.person(priya.personId),
+          b: Reach.person(sam.personId),
+          restricted,
+        });
+      yield* apart(true);
+      assert.deepInclude(
+        yield* Effect.flip(
+          groups.create([priya], { ...input, agentIds: [tech], personIds: [sam.personId] }),
+        ),
+        {
+          reason: "not_allowed",
+          message: "You can't message that person here, so you can't add them to a group.",
+        },
+      );
+      yield* apart(false);
       yield* addGrowth;
       // Sam is in it but doesn't run it; the owner, not in it, doesn't see it.
       assert.strictEqual(

@@ -24,8 +24,11 @@ export const canManageGroup = Effect.fn("KinChatSharing.canManageGroup")(functio
       AND mine.left_at IS NULL
     WHERE p.org_id = ${chat.orgId} AND p.person_id = ${personId} AND p.removed_at IS NULL
       AND (mine.role = 'owner' OR (${sql.literal(isOwnerLevelSql("p"))}
-        AND EXISTS (SELECT 1 FROM kin_chat_members m WHERE m.org_id = p.org_id
-          AND m.chat_id = ${chat.chatId} AND m.principal_kind = 'person' AND m.role = 'owner')))
+        AND EXISTS (SELECT 1 FROM kin_chat_members m
+          JOIN kin_people mp ON mp.org_id = m.org_id AND mp.person_id = m.person_id
+            AND mp.removed_at IS NULL
+          WHERE m.org_id = p.org_id AND m.chat_id = ${chat.chatId} AND m.principal_kind = 'person'
+            AND m.role = 'owner' AND m.left_at IS NULL)))
     LIMIT 1`;
   return row !== undefined;
 });

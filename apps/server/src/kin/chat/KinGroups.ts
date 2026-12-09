@@ -250,21 +250,28 @@ const make = Effect.gen(function* () {
     if (rows.length === 0) return yield* notFound;
   });
 
-  /** A teammate puts in a group only an agent they may message themselves (`Reach`). */
-  const mayAddAgent = Effect.fn("KinGroups.mayAddAgent")(function* (
+  /** A teammate puts in a group only an agent or person they may message themselves (`Reach`). */
+  const mayAdd = Effect.fn("KinGroups.mayAdd")(function* (
     person: PersonIdentity,
-    agentId: KinAgentId,
+    principal: KinPrincipal,
   ) {
     if (yield* isOwner(person)) return;
-    const reach = yield* query("KinGroups.mayAddAgent")(
-      Reach.mayReach(person.orgId, Reach.person(person.personId), Reach.agent(agentId)).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-      ),
+    const reach = yield* query("KinGroups.mayAdd")(
+      Reach.mayReach(
+        person.orgId,
+        Reach.person(person.personId),
+        principal._tag === "agent"
+          ? Reach.agent(principal.agentId)
+          : Reach.person(principal.personId),
+      ).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
     );
     if (reach === "restricted")
       return yield* new KinChatError({
         reason: "not_allowed",
-        message: "You can't message that agent here, so you can't add it to a group.",
+        message:
+          principal._tag === "agent"
+            ? "You can't message that agent here, so you can't add it to a group."
+            : "You can't message that person here, so you can't add them to a group.",
       });
     if (reach !== "allowed") return yield* notFound;
   });
@@ -381,12 +388,11 @@ const make = Effect.gen(function* () {
     by?: Viewers,
     showEarlierBy?: KinMemberId,
   ) {
-    if (principal._tag === "agent") {
-      yield* ownersLead(chat.orgId, principal.agentId);
-      const adder = by?.find((entry) => entry.orgId === chat.orgId);
-      if (adder !== undefined) yield* mayAddAgent(adder, principal.agentId);
-    } else if (Option.isNone(yield* repo.getPerson({ orgId: chat.orgId, ...principal })))
+    if (principal._tag === "agent") yield* ownersLead(chat.orgId, principal.agentId);
+    else if (Option.isNone(yield* repo.getPerson({ orgId: chat.orgId, ...principal })))
       return yield* notFound;
+    const adder = by?.find((entry) => entry.orgId === chat.orgId);
+    if (adder !== undefined) yield* mayAdd(adder, principal);
     // Someone added to a task's chat goes on the task, as Discuss does and the add form says.
     // An agent here is the owner's (`ownersLead`), and the owner sees every task.
     const putOn =
@@ -504,7 +510,7 @@ const make = Effect.gen(function* () {
         return yield* invalid(`A group holds up to ${KIN_GROUP_MAX_MEMBERS}.`);
       for (const agentId of agentIds) {
         yield* ownersLead(input.orgId, agentId);
-        yield* mayAddAgent(person, agentId);
+        yield* mayAdd(person, { _tag: "agent", agentId });
       }
       if (
         input.leadAgentId !== undefined &&
@@ -512,9 +518,11 @@ const make = Effect.gen(function* () {
         !agentIds.includes(input.leadAgentId)
       )
         return yield* invalid("The default answerer must be one of the group's agents.");
-      for (const personId of personIds)
+      for (const personId of personIds) {
         if (Option.isNone(yield* repo.getPerson({ orgId: input.orgId, personId })))
           return yield* notFound;
+        yield* mayAdd(person, { _tag: "person", personId });
+      }
       const createdAt = yield* now;
       const defaultAnswerer = input.leadAgentId !== null;
       const leadAgentId =
