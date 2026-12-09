@@ -4777,7 +4777,7 @@ it.effect(
           ('m_tr_owner', 'org_01', 'chat_team_room', 'person', ${owner}, 'owner', '2026-11-12T00:00:00.000Z', NULL),
           ('m_tr_demoted', 'org_01', 'chat_team_room', 'person', ${member}, 'member', '2026-11-12T00:00:00.000Z', NULL)`;
       apns.sent.length = 0;
-      const msgId = yield* postMessage(sql, { agentId: "agent_01" }, "posted", {
+      const msgId = yield* postMessage(sql, { agentMemberId: "m_fin" }, "posted", {
         chatId: "chat_team_room",
         body: "@owner @member Team room update for owners.",
         mentions: ["m_tr_owner", "m_tr_demoted"],
