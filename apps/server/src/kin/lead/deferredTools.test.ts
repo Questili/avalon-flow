@@ -20,7 +20,7 @@ import { KinDocsToolkit } from "../work/mcp/docTools.ts";
 import { KinStatementToolkit } from "../work/mcp/statementTools.ts";
 import { KinWorkToolkit } from "../work/mcp/tools.ts";
 import { KIN_CORE, kinExposure, summarizeToolDescription } from "./toolCatalog.ts";
-import { leadToolNames, leadToolSummaries } from "./leadToolIndex.ts";
+import { leadToolNames, leadToolSummaries, PINNED_LEAD_TOOLS } from "./leadToolIndex.ts";
 import { listedOnSharedThread, SHARED_TOOLS } from "./SharedTools.ts";
 import { LEAD_T3_TOOLS } from "./t3Tools.ts";
 import { KinLeadToolkit } from "./mcp/tools.ts";
@@ -49,9 +49,14 @@ it("the same core serves a private or shared lead, and everything else derives o
     assert.include(names, name);
     assert.isTrue(listedOnSharedThread(name), name);
   }
-  const expectedDeferred = [...new Set([...Object.keys(SHARED_TOOLS), ...LEAD_T3_TOOLS])]
-    .filter((name) => !kinExposure.directTools.has(name))
-    .toSorted();
+  const pinned = new Set<string>(PINNED_LEAD_TOOLS);
+  const deferred = [...new Set([...Object.keys(SHARED_TOOLS), ...LEAD_T3_TOOLS])].filter(
+    (name) => !kinExposure.directTools.has(name),
+  );
+  const expectedDeferred = [
+    ...PINNED_LEAD_TOOLS.filter((name) => deferred.includes(name)),
+    ...deferred.filter((name) => !pinned.has(name)).toSorted(),
+  ];
   assert.deepStrictEqual(leadToolNames, expectedDeferred);
   for (const tool of kinTools) {
     if (kinExposure.directTools.has(tool.name)) {

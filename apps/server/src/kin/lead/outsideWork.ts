@@ -2,14 +2,14 @@ import {
   INCOGNITO_BROWSER_PROFILE_ID,
   type KinBlockDetail,
   kinIsLocalOnlyHost,
-  type ThreadId,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { companyWork } from "./AgentSession.ts";
-import { markOutside } from "./OutsideContent.ts";
+import { companyWorkWithTask, taskOutsideTurn, type WorkWithTask } from "./AgentSession.ts";
+import { markOutside, outsideStamp } from "./OutsideContent.ts";
 
 /** What a company turn reads when a T3 tool would act outside its own work. */
 export const OUTSIDE_WORK_REFUSAL = {
@@ -121,6 +121,20 @@ const outsidePage = (tool: string, args: unknown) => {
   return kinIsLocalOnlyHost(host) ? undefined : host.slice(0, 120);
 };
 
+/** Tools whose return value can carry words written by a delegated child thread. */
+const CHILD_RESULT_TOOLS: ReadonlySet<string> = new Set([
+  "delegate_task",
+  "task_status",
+  "t3_thread_read",
+  "t3_thread_wait",
+  "t3_pending_request",
+]);
+
+/** Non-web outside stamp used only when failing closed on an unresolvable task link. */
+const UNKNOWN_TASK_STAMP = "delegated-task";
+
+export const mayReturnChildText = (tool: string) => CHILD_RESULT_TOOLS.has(tool);
+
 /** Whether a call lists threads, names one, moves work, changes configuration or browses. */
 export const actsOutsideWork = (tool: string, args: unknown) =>
   LISTS_THREADS.has(tool) ||
@@ -164,12 +178,16 @@ export const outsideWorkRefusal = Effect.fn("KinOutsideWork.refusal")(
     for (const target of named)
       if (typeof target !== "string" || !(yield* inOwnWork(caller!, target)))
         return outsideWork("thread");
+    const callerWork = caller === undefined ? undefined : yield* companyWorkWithTask(caller);
+    const callerTarget =
+      callerWork?.turn === undefined
+        ? undefined
+        : callerWork.taskRoot === undefined
+          ? callerWork.turn
+          : taskOutsideTurn(callerWork.turn, callerWork.taskRoot);
     const host = outsidePage(tool, args);
-    if (host !== undefined) {
-      // With no turn, the shared and no-turn gates have already refused it.
-      const turn = caller === undefined ? undefined : (yield* companyWork(caller)).turn;
-      if (turn !== undefined) yield* markOutside(turn, `web:${host}`);
-    }
+    if (host !== undefined && callerTarget !== undefined)
+      yield* markOutside(callerTarget, `web:${host}`);
     return undefined;
   },
   Effect.catchCause((cause) =>
@@ -178,3 +196,164 @@ export const outsideWorkRefusal = Effect.fn("KinOutsideWork.refusal")(
     ),
   ),
 );
+
+const isErrorResult = (result: unknown) =>
+  Predicate.isReadonlyObject(result) && field(result, "isError") === true;
+
+const resultData = (result: unknown): Record<string, unknown> | undefined => {
+  if (!Predicate.isReadonlyObject(result)) return undefined;
+  const structured = field(result, "structuredContent");
+  if (Predicate.isReadonlyObject(structured)) return structured as Record<string, unknown>;
+  const content = field(result, "content");
+  if (!Array.isArray(content)) return undefined;
+  for (const part of content) {
+    if (!Predicate.isReadonlyObject(part) || field(part, "type") !== "text") continue;
+    const text = field(part, "text");
+    if (typeof text !== "string") continue;
+    try {
+      const parsed: unknown = JSON.parse(text);
+      if (Predicate.isReadonlyObject(parsed)) return parsed as Record<string, unknown>;
+    } catch {
+      // Non-JSON text content has no structured fields.
+    }
+  }
+  return undefined;
+};
+
+const hasTextField = (value: unknown) =>
+  value !== undefined && value !== null && (typeof value !== "string" || value.length > 0);
+
+const carriesTaskText = (data: Record<string, unknown> | undefined) =>
+  data !== undefined &&
+  (hasTextField(data.summary) ||
+    hasTextField(data.latestTerminalSummary) ||
+    hasTextField(data.resultContextTransferId) ||
+    hasTextField(data.latestTerminalResultContextTransferId) ||
+    hasTextField(data.pendingApproval));
+
+type CompanyTurn = NonNullable<WorkWithTask["turn"]>;
+
+const childOutsideStamp = Effect.fnUntraced(function* (turn: CompanyTurn, childThreadId: ThreadId) {
+  const childRoot = (yield* companyWorkWithTask(childThreadId)).taskRoot ?? childThreadId;
+  return yield* outsideStamp(taskOutsideTurn(turn, childRoot));
+});
+
+const markFromMarkedChildren = Effect.fnUntraced(function* (
+  turn: CompanyTurn,
+  parentThreadId: ThreadId,
+  callerTarget: CompanyTurn,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const children = yield* sql<{ childThreadId: string }>`
+    SELECT DISTINCT child_thread_id AS "childThreadId"
+    FROM orchestration_v2_projection_subagents
+    WHERE thread_id = ${parentThreadId} AND origin = 'app_owned' AND child_thread_id IS NOT NULL`;
+  for (const child of children) {
+    const stamp = yield* childOutsideStamp(turn, ThreadId.make(child.childThreadId));
+    if (stamp !== undefined) yield* markOutside(callerTarget, stamp);
+  }
+});
+
+/**
+ * Post-call outside-text propagation for MCP tools that can return a delegated child's words.
+ * Marks the caller with the child's stamp only when a marked child's text arrives; fails closed on missing `task_status` links.
+ */
+export const markChildResult = Effect.fn("KinOutsideWork.markChildResult")(function* (
+  caller: ThreadId | undefined,
+  tool: string,
+  args: unknown,
+  result: unknown,
+) {
+  if (!CHILD_RESULT_TOOLS.has(tool) || caller === undefined || isErrorResult(result)) return;
+  const callerWork = yield* companyWorkWithTask(caller);
+  const turn = callerWork.turn;
+  if (turn === undefined) return;
+  const callerTarget =
+    callerWork.taskRoot === undefined ? turn : taskOutsideTurn(turn, callerWork.taskRoot);
+  const data = resultData(result);
+  const sql = yield* SqlClient.SqlClient;
+
+  if (tool === "delegate_task") {
+    const waited = field(args, "mode") === "wait";
+    if (!carriesTaskText(data) && !(waited && data === undefined)) return;
+    let childThreadId = typeof data?.childThreadId === "string" ? data.childThreadId : undefined;
+    if (childThreadId === undefined && typeof data?.taskId === "string") {
+      const [link] = yield* sql<{ childThreadId: string | null }>`
+        SELECT child_thread_id AS "childThreadId"
+        FROM orchestration_v2_projection_subagents
+        WHERE thread_id = ${caller} AND subagent_id = ${data.taskId}
+          AND origin = 'app_owned' LIMIT 1`;
+      childThreadId = link?.childThreadId ?? undefined;
+    }
+    if (childThreadId === undefined) {
+      yield* markOutside(callerTarget, UNKNOWN_TASK_STAMP);
+      return;
+    }
+    const stamp = yield* childOutsideStamp(turn, ThreadId.make(childThreadId));
+    if (stamp !== undefined) yield* markOutside(callerTarget, stamp);
+    return;
+  }
+
+  if (tool === "task_status") {
+    const taskId =
+      typeof field(args, "taskId") === "string"
+        ? (field(args, "taskId") as string)
+        : typeof data?.taskId === "string"
+          ? data.taskId
+          : undefined;
+    if (taskId === undefined) return;
+    const [link] = yield* sql<{ childThreadId: string | null }>`
+      SELECT child_thread_id AS "childThreadId"
+      FROM orchestration_v2_projection_subagents
+      WHERE thread_id = ${caller} AND subagent_id = ${taskId}
+        AND origin = 'app_owned' LIMIT 1`;
+    if (link === undefined) {
+      yield* markOutside(callerTarget, UNKNOWN_TASK_STAMP);
+      return;
+    }
+    if (link.childThreadId === null) {
+      if (carriesTaskText(data)) yield* markOutside(callerTarget, UNKNOWN_TASK_STAMP);
+      return;
+    }
+    const stamp = yield* childOutsideStamp(turn, ThreadId.make(link.childThreadId));
+    if (stamp !== undefined && (carriesTaskText(data) || data?.status !== "running"))
+      yield* markOutside(callerTarget, stamp);
+    return;
+  }
+
+  if (tool === "t3_thread_read") {
+    const rawTarget = field(args, "threadId");
+    const target = typeof rawTarget === "string" ? rawTarget : caller;
+    if (target === caller) {
+      yield* markFromMarkedChildren(turn, caller, callerTarget);
+      return;
+    }
+    const stamp = yield* childOutsideStamp(turn, ThreadId.make(target));
+    if (stamp !== undefined) yield* markOutside(callerTarget, stamp);
+    return;
+  }
+
+  if (tool === "t3_thread_wait") {
+    const rawTarget = field(args, "threadId");
+    const target = typeof rawTarget === "string" ? rawTarget : caller;
+    if (target === caller) {
+      if (data?.output !== undefined) yield* markFromMarkedChildren(turn, caller, callerTarget);
+      return;
+    }
+    const stamp = yield* childOutsideStamp(turn, ThreadId.make(target));
+    if (
+      stamp !== undefined &&
+      (data?.output !== undefined || data?.timedOut !== true || data?.resultRun !== undefined)
+    )
+      yield* markOutside(callerTarget, stamp);
+    return;
+  }
+
+  if (tool === "t3_pending_request") {
+    if (field(args, "action") !== "read") return;
+    const rawTarget = field(args, "threadId");
+    if (typeof rawTarget !== "string" || rawTarget === caller) return;
+    const stamp = yield* childOutsideStamp(turn, ThreadId.make(rawTarget));
+    if (stamp !== undefined) yield* markOutside(callerTarget, stamp);
+  }
+});
