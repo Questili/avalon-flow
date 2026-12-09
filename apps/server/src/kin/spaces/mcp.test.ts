@@ -9,25 +9,30 @@ import {
   KinOrgId,
   KinPersonId,
   KinSpaceId,
-  type MemoryItemHead,
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
+import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 import * as ConfigProvider from "effect/ConfigProvider";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { ServerConfig } from "../../config.ts";
-import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
+import * as McpHttpServer from "../../mcp/McpHttpServer.ts";
+import { McpInvocationContext, type McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
+import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
+import { KinServer, type Services } from "../KinServer.ts";
 import { chatAsker, recordAudience, turnAudience } from "../lead/Audience.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import { SPACE_ASKER_REFUSAL, sharedToolAllowed, toolRefusal } from "../lead/SharedTools.ts";
-import { Memory, MemoryNotFound } from "../memory/Memory.ts";
+import * as KinToolGate from "../mcp/KinToolGate.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Deals from "../work/deals.ts";
@@ -459,18 +464,17 @@ const dueNow = (
       WHERE event_id = 'ask-event'`;
   });
 
-const remembered = new Map<string, MemoryItemHead["status"]>();
-const memory = Layer.mock(Memory)({
-  readItemQuietly: (_orgId, id) => {
-    const status = remembered.get(id);
-    return status === undefined
-      ? Effect.fail(new MemoryNotFound({ orgId, id }))
-      : Effect.succeed({
-          head: { id, status, source_event: "set-event" } as unknown as MemoryItemHead,
-          body: "",
-        });
-  },
-});
+/** A reminder kept in memory, as its firing leaves it in SQL, set up by `setter`. */
+const rememberReminder = (itemId: string, setter: KinPersonId, state = "reminded") =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO kin_deferral_runs (org_id, item_id, state, due_at, on_due, snapshot_json,
+        updated_at)
+      VALUES (${orgId}, ${itemId}, ${state}, 0, 'remind',
+        ${JSON.stringify({ source: { sourceEvent: "set-event" } })}, 0)`;
+    yield* sql`INSERT INTO kin_lead_tool_calls (org_id, wakeup_id, call_key, request_hash)
+      VALUES (${orgId}, 'set-wake', ${`personal-deferral:${itemId}:set-event`}, ${setter})`;
+  });
 
 it.effect(
   "a due reminder or routine opens only its one live setter's page: never a reaction, a second asker, a removed person or a gone item",
@@ -478,7 +482,6 @@ it.effect(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* seed;
-      remembered.clear();
       yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at,
           status, event_ids, audience)
         VALUES ('set-wake', ${orgId}, ${lead}, 'lead-thread', 'test', 0, 'completed', '["set-event"]', 'shared')`;
@@ -486,7 +489,7 @@ it.effect(
       const asker = chatAsker(turn);
 
       // Kept in memory, made from Zoya's own typed message: hers, and her page alone changes.
-      remembered.set("rem-1", "open");
+      yield* rememberReminder("rem-1", zoya);
       yield* dueNow({ type: "reminder", itemId: "rem-1" }, zoya);
       yield* recordAudience(turn, yield* turnAudience(turn));
       assert.strictEqual(yield* asker, zoya);
@@ -501,20 +504,43 @@ it.effect(
       assert.strictEqual(zoyaView.body.name, "Zoya Mondays");
       assert.strictEqual((yield* KinSpaces.view([owner], { orgId, space })).rev, 0);
 
-      // Its origin naming someone else, a cancelled or replaced item, or none: nobody.
+      // Its origin naming someone else, a disarmed, undone, deleted or missing item: nobody.
       yield* dueNow({ type: "reminder", itemId: "rem-1" }, dev);
       assert.isNull(yield* asker);
       yield* dueNow({ type: "reminder", itemId: "rem-1" }, zoya);
-      for (const status of ["cancelled", "superseded"] as const) {
-        remembered.set("rem-1", status);
-        assert.isNull(yield* asker, status);
+      for (const state of ["disarmed", "undone"]) {
+        yield* sql`UPDATE kin_deferral_runs SET state = ${state} WHERE item_id = 'rem-1'`;
+        assert.isNull(yield* asker, state);
       }
-      remembered.delete("rem-1");
+      yield* sql`UPDATE kin_deferral_runs SET state = 'reminded' WHERE item_id = 'rem-1'`;
+      assert.strictEqual(yield* asker, zoya);
+      yield* sql`INSERT INTO kin_scheduled_control (org_id, id, deleted_at)
+        VALUES (${orgId}, 'deferral:rem-1:due', 1)`;
       assert.isNull(yield* asker);
-      // A scheduled task kept in memory follows the same rule.
-      remembered.set("task-1", "open");
+      yield* sql`DELETE FROM kin_scheduled_control WHERE id = 'deferral:rem-1:due'`;
+      // Its setup bound to someone else: nobody.
+      yield* sql`UPDATE kin_lead_tool_calls SET request_hash = ${dev}
+        WHERE call_key = 'personal-deferral:rem-1:set-event'`;
+      assert.isNull(yield* asker);
+      yield* sql`UPDATE kin_lead_tool_calls SET request_hash = ${zoya}
+        WHERE call_key = 'personal-deferral:rem-1:set-event'`;
+      yield* sql`DELETE FROM kin_deferral_runs WHERE item_id = 'rem-1'`;
+      assert.isNull(yield* asker);
+      yield* sql`INSERT INTO kin_deferral_runs (org_id, item_id, state, due_at, on_due, snapshot_json,
+          updated_at)
+        VALUES (${orgId}, 'rem-1', 'reminded', 0, 'remind',
+          ${JSON.stringify({ source: { sourceEvent: "set-event" } })}, 0)`;
+      // A scheduled task kept in memory follows the same rule, through its own setup.
+      yield* sql`INSERT INTO kin_scheduled_tasks (org_id, item_id, chat_id, state, paused,
+          recorded_at, updated_at)
+        VALUES (${orgId}, 'task-1', 'own-chat', 'active', 0, ${at}, 0)`;
+      yield* sql`INSERT INTO kin_lead_tool_calls (org_id, wakeup_id, call_key, request_hash)
+        VALUES (${orgId}, 'set-wake', 'personal-schedule:task-1:set-event', ${zoya})`;
       yield* dueNow({ type: "scheduled_task", itemId: "task-1" }, zoya);
       assert.strictEqual(yield* asker, zoya);
+      yield* sql`UPDATE kin_scheduled_tasks SET state = 'deleted' WHERE item_id = 'task-1'`;
+      assert.isNull(yield* asker);
+      yield* dueNow({ type: "reminder", itemId: "rem-1" }, zoya);
 
       // Two people typed in the wake-up that set it: nobody.
       yield* typedIn("set-wake", "set-dev", dev);
@@ -577,7 +603,80 @@ it.effect(
           .name,
         "Zoya Mondays",
       );
-    }).pipe(Effect.provide(Layer.merge(layer, memory))),
+    }).pipe(Effect.provide(layer)),
+);
+
+const GatedRead = Toolkit.make(
+  Tool.make("space_read", {
+    parameters: SpaceTools.SpaceReadInput,
+    success: Schema.Struct({ ran: Schema.String }),
+    failure: KinChatError,
+    failureMode: "return",
+  }).annotateMerge(SpaceTools.spaceReadTool.annotations),
+);
+const gatedReadHandlers = McpToolAccess.toLayer(GatedRead, {
+  space_read: McpToolAccess.reads(() => Effect.succeed({ ran: "read" })),
+});
+const mcpClient = McpSchema.McpServerClient.of({
+  clientId: 1,
+  clientCapabilities: {},
+  clientInfo: { name: "test", version: "1" },
+  protocolVersion: "2025-06-18",
+  initializePayload: {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "test", version: "1" },
+  },
+  getClient: Effect.die("unused"),
+});
+
+it.effect(
+  "a teammate's own reminder kept in memory passes the live tool gate, which has no Memory service",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const server = yield* McpServer.McpServer;
+      // What KinServer hands the gate in production: no Memory among them.
+      const services = Context.make(KinIdentity, yield* KinIdentity).pipe(
+        Context.add(SqlClient.SqlClient, sql),
+      ) as unknown as Context.Context<Services>;
+      const read = server.callTool({ name: "space_read", arguments: { space } }).pipe(
+        Effect.provideService(McpSchema.McpServerClient, mcpClient),
+        Effect.provideService(McpInvocationContext, scope),
+        Effect.provideService(KinServer, {
+          services: Option.some(services),
+          subscribeForViewer: Option.none(),
+          taskCardUpdater: Layer.empty,
+        }),
+        Effect.map((result) => JSON.stringify(result)),
+        Effect.catch((refusal) => Effect.succeed(`refused: ${refusal.message}`)),
+      );
+      yield* seed;
+      yield* sql`UPDATE kin_wakeups SET thread_id = 'lead-thread' WHERE wakeup_id = 'wake'`;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at,
+          status, event_ids, audience)
+        VALUES ('set-wake', ${orgId}, ${lead}, 'lead-thread', 'test', 0, 'completed', '["set-event"]', 'shared')`;
+      yield* typedIn("set-wake", "set", zoya);
+      yield* rememberReminder("rem-1", zoya);
+      yield* dueNow({ type: "reminder", itemId: "rem-1" }, zoya);
+      yield* recordAudience(turn, yield* turnAudience(turn));
+      assert.include(yield* read, '"ran":"read"');
+      // Once the reminder is undone, nobody asked: the plain refusal.
+      yield* sql`UPDATE kin_deferral_runs SET state = 'undone' WHERE item_id = 'rem-1'`;
+      const refused = yield* read;
+      assert.notInclude(refused, '"ran":"read"');
+      assert.include(refused, SPACE_ASKER_REFUSAL);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          KinToolGate.layer,
+          McpHttpServer.toolkitRegistration(GatedRead, gatedReadHandlers, { kin: true }),
+        ).pipe(
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provideMerge(layer),
+        ),
+      ),
+    ),
 );
 
 it.effect("stores a 500-character agent change note whole without slicing at 200", () =>
@@ -593,6 +692,33 @@ it.effect("stores a 500-character agent change note whole without slicing at 200
     assert.isTrue(out.ok);
     const readBack = yield* SpaceTools.read(scope, { space });
     assert.strictEqual(readBack.history[0]?.why, longWhy);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("space_read pages back through every layout change, with no change left out", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    for (let n = 1; n <= 12; n += 1) {
+      const out = yield* SpaceTools.shape(scope, {
+        space,
+        ops: [{ op: "name", name: `Invented Prospects ${n}` }],
+        why: `change ${n}`,
+      });
+      assert.isTrue(out.ok);
+    }
+    const first = yield* SpaceTools.read(scope, { space });
+    assert.strictEqual(first.history.length, 5);
+    const whys = first.history.map((note) => note.why);
+    let before = first.historyBefore;
+    while (before !== undefined) {
+      const older = yield* SpaceTools.read(scope, { space, historyBefore: before });
+      whys.push(...older.history.map((note) => note.why));
+      before = older.historyBefore;
+    }
+    assert.deepStrictEqual(
+      whys,
+      Array.from({ length: 12 }, (_, n) => `change ${12 - n}`),
+    );
   }).pipe(Effect.provide(layer)),
 );
 

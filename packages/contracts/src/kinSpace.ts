@@ -462,8 +462,10 @@ export const KinSpaceView = Schema.Struct({
   from: Schema.Literals(["mine", "starter"]),
   /** Their copy's revision; 0 is none yet. A change is written over the revision read. */
   rev: NonNegativeInt,
-  /** Their last changes, newest first: who, from where, and why. */
+  /** Their latest changes, newest first: who, from where, and why. */
   history: Schema.Array(KinSpaceChangeNote),
+  /** Set when they made older changes too: the rev to read the next page of them before. */
+  historyBefore: Schema.optional(NonNegativeInt),
   /** The lists this person may add to from a space. */
   can: Schema.Struct({ add: Schema.Array(KinSpaceList) }),
   /** The reader, as a person field holds them. */

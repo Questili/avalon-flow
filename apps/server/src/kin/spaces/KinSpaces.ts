@@ -456,10 +456,9 @@ const SOURCE_REGISTERS = ["clients", "deals", "projects"] as const;
  */
 const sourceSeq = Effect.fn("KinSpaces.sourceSeq")(function* (orgId: KinOrgId) {
   const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ seq: number }>`SELECT c.seq FROM kin_record_changes c
-    JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
-    WHERE c.org_id = ${orgId} AND r.register_id IN ${sql.in(SOURCE_REGISTERS)}
-    ORDER BY c.seq DESC LIMIT 1`;
+  const [row] = yield* sql<{ seq: number | null }>`SELECT MAX(seq) AS seq
+    FROM kin_register_change_heads
+    WHERE org_id = ${orgId} AND register_id IN ${sql.in(SOURCE_REGISTERS)}`;
   return row?.seq ?? 0;
 });
 
@@ -974,11 +973,18 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
   return outcome.value;
 }, settled);
 
-/** A person's last changes to a space, newest first, as their history and receipts show them. */
+/** How many of a person's changes to a space one read carries; `before` reads on from there. */
+const HISTORY_PAGE = 5;
+
+/**
+ * A person's changes to a space before rev `before` (else their latest), newest first, as their
+ * history and receipts show them, with the rev to read the next page before when there is one.
+ */
 const historyOf = Effect.fn("KinSpaces.history")(function* (
   orgId: KinOrgId,
   space: string,
   personId: KinPersonId,
+  before?: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{
@@ -989,10 +995,13 @@ const historyOf = Effect.fn("KinSpaces.history")(function* (
     at: number;
   }>`SELECT rev, set_by AS "setBy", via, why, set_at AS at FROM kin_space_shapes
     WHERE org_id = ${orgId} AND space_id = ${space} AND person_id = ${personId}
-    ORDER BY rev DESC LIMIT 5`;
-  if (rows.length === 0) return [];
+      AND rev < ${before ?? Number.MAX_SAFE_INTEGER}
+    ORDER BY rev DESC LIMIT ${HISTORY_PAGE + 1}`;
+  const page = rows.slice(0, HISTORY_PAGE);
+  const next = rows.length > HISTORY_PAGE ? page.at(-1)?.rev : undefined;
+  if (page.length === 0) return { notes: [], next };
   const names = yield* toolNamesOf(orgId, null);
-  return rows.map((row): KinSpaceChangeNote => {
+  const notes = page.map((row): KinSpaceChangeNote => {
     const agent = row.setBy.startsWith("agent:");
     return {
       rev: row.rev,
@@ -1003,7 +1012,17 @@ const historyOf = Effect.fn("KinSpaces.history")(function* (
       at: isoOf(row.at),
     };
   });
+  return { notes, next };
 });
+
+/** The asking person's changes to a space before rev `before`, a page at a time. */
+export const history = Effect.fn("KinSpaces.historyPage")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  input: KinSpaceInput & { readonly before: number },
+) {
+  const person = yield* personIn(people, input.orgId);
+  return yield* historyOf(input.orgId, input.space, person.personId, input.before);
+}, settled);
 
 const sourceRowsCached = (
   cache: ViewerCache,
@@ -1261,7 +1280,12 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
       body,
       from,
       rev,
-      history: yield* historyOf(orgId, input.space, person.personId),
+      ...(yield* historyOf(orgId, input.space, person.personId).pipe(
+        Effect.map(({ notes, next }) => ({
+          history: notes,
+          ...(next === undefined ? {} : { historyBefore: next }),
+        })),
+      )),
       can: { add: lists.filter((one) => one.add).map((one) => one.list) },
       me,
       people: [
@@ -1312,10 +1336,9 @@ const offsetOf = (token: string | undefined) => {
 const DELTA_KEYS = SPACE_LIST_PAGE;
 
 /**
- * One page of matching rows for a data block (or one column of a board), from the reader's cache.
- * With `sinceSeq`, only what changed in the `window` rows the reader holds: a delta when every
- * change since is to this list's records the reader still sees and nothing else they rest on moved
- * (`sinceStamp`); otherwise those `window` rows again, so a removed or hidden row never stays.
+ * One page of a data block's (or board column's) rows. With `sinceSeq`, a delta over the `window`
+ * the reader holds when only this list's visible records changed and `sinceStamp` holds; else those
+ * rows again from the top, a page at a time with a cursor, so a removed or hidden row never stays.
  */
 export const rows = Effect.fn("KinSpaces.rows")(function* (
   people: ReadonlyArray<PersonIdentity>,
@@ -1377,7 +1400,8 @@ export const rows = Effect.fn("KinSpaces.rows")(function* (
   };
   if (input.sinceSeq === undefined || offset !== 0) return page(offset, limit);
   const windowSize = Math.max(1, input.window ?? input.limit ?? SPACE_LIST_PAGE);
-  if (input.sinceStamp !== stamp) return page(0, windowSize);
+  const again = () => page(0, Math.min(windowSize, KIN_RECORDS_PAGE_CAP));
+  if (input.sinceStamp !== stamp) return again();
   const prefix = kept.slice(0, windowSize);
   const delta = (
     updated: KinSpaceRowsDelta["updated"],
@@ -1393,10 +1417,10 @@ export const rows = Effect.fn("KinSpaces.rows")(function* (
   });
   if (input.sinceSeq >= seq) return delta([], []);
   const changed = yield* changesSince(orgId, block.source.list, input.sinceSeq, DELTA_KEYS);
-  if (!changed.onlyThisList) return page(0, windowSize);
+  if (!changed.onlyThisList) return again();
   // A key the reader can't see now is never named; they get their rows again instead.
   list.keys ??= new Set(list.rows.map((row) => row.key));
-  for (const key of changed.keys) if (!list.keys.has(key)) return page(0, windowSize);
+  for (const key of changed.keys) if (!list.keys.has(key)) return again();
   const updatedByIndex = new Map<number, KinSpaceRow>();
   const inPrefix = new Set<string>();
   for (let i = 0; i < prefix.length; i += 1) {

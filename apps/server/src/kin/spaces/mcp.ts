@@ -81,6 +81,9 @@ export const SpaceReadInput = Schema.Struct({
   behind: Schema.optional(Schema.String).annotate({
     description: "A list, figure or chart part's id: also list the records behind its number.",
   }),
+  historyBefore: Schema.optional(NonNegativeInt).annotate({
+    description: "A read's historyBefore: the layout changes before it.",
+  }),
 });
 export const SpaceReadResult = Schema.Struct({
   space: Schema.String,
@@ -90,6 +93,8 @@ export const SpaceReadResult = Schema.Struct({
   definition: KinSpaceBody,
   ...Outline,
   history: Schema.Array(KinSpaceChangeNote),
+  /** Set when they made older changes: send it back as historyBefore to read them. */
+  historyBefore: Schema.optional(Schema.Number),
   behind: Schema.optional(
     Schema.Array(
       Schema.Struct({
@@ -211,6 +216,14 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceRead
           viewer,
         );
   if (input.behind !== undefined && behindPart === null) return yield* notData(input.behind);
+  const history =
+    input.historyBefore === undefined
+      ? { notes: view.history, next: view.historyBefore }
+      : yield* KinSpaces.history(people, {
+          orgId,
+          space: input.space,
+          before: input.historyBefore,
+        });
   const part = behindPart?.block;
   const summed =
     part !== undefined && "agg" in part && part.agg.op === "sum"
@@ -224,7 +237,8 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceRead
     from: view.from,
     definition: view.body,
     ...outlineOf(view, now),
-    history: view.history,
+    history: history.notes,
+    ...(history.next === undefined ? {} : { historyBefore: history.next }),
     ...(behindPart === undefined || behindPart === null
       ? {}
       : {
@@ -320,7 +334,7 @@ export const spaceCatalogueTool = Tool.make("space_catalogue", {
 export const spaceReadTool = Tool.make("space_read", {
   ...shared,
   description:
-    "Read the asking person's own layout of a space (prospects): an outline of exactly what their page shows (each part by id, counts, up to three titles per list or column, figure values, warnings, how it looks on a phone), the same as parts, the definition with its rev, and their last five layout changes. behind: a part's id also lists the records behind its number. Read-only; records change with the record tools.",
+    "Read the asking person's own layout of a space (prospects): an outline of exactly what their page shows (each part by id, counts, up to three titles per list or column, figure values, warnings, how it looks on a phone), the same as parts, the definition with its rev, and their latest layout changes. behind: a part's id also lists the records behind its number. Read-only; records change with the record tools.",
   parameters: SpaceReadInput,
   success: SpaceReadResult,
 }).annotate(McpSchema.EnabledWhen, enabled);

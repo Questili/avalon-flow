@@ -388,6 +388,66 @@ describe("every route into a stored layout passes the same checks (review H5, H6
     }
   });
 
+  it("changes a space nested 5,000 deep: adding it, then changing, moving and removing parts in it", () => {
+    const nest = (depth: number) => {
+      let deep: Record<string, unknown> = {
+        id: "deep-list",
+        type: "list",
+        layout: "rows",
+        source: { list: "clients" },
+        columns: ["title"],
+      };
+      for (let level = 1; level <= depth; level += 1) {
+        deep = { id: `level-${level}`, type: "container", blocks: [deep] };
+      }
+      return deep;
+    };
+    const added = applyOps(starter, [{ op: "add", into: "home", part: nest(5_000) }], both);
+    expect(added.ok).toBe(true);
+    if (!added.ok) return;
+    const changed = applyOps(
+      added.body,
+      [
+        { op: "set", part: "deep-list", props: { title: "Invented deep list" } },
+        { op: "move", part: "deep-list", into: "level-2500" },
+        { op: "remove", part: "level-10" },
+      ],
+      both,
+    );
+    expect(changed.ok).toBe(true);
+    if (!changed.ok) return;
+    const blocks = kinSpaceBlocks(changed.body);
+    expect(blocks.find((block) => block.id === "deep-list")?.title).toBe("Invented deep list");
+    expect(blocks.some((block) => block.id === "level-9")).toBe(false);
+    expect(blocks.some((block) => block.id === "level-11")).toBe(true);
+  });
+
+  it("applies many changes over many parts in one batch, each id still kept to one part", () => {
+    const parts = Array.from({ length: 2_000 }, (_, index) => ({
+      op: "add" as const,
+      into: "home",
+      part: { id: `note-${index}`, type: "container", title: `Invented note ${index}`, blocks: [] },
+    }));
+    const added = applyOps(starter, parts, both);
+    expect(added.ok).toBe(true);
+    if (!added.ok) return;
+    const again = applyOps(
+      added.body,
+      [
+        ...Array.from({ length: 2_000 }, (_, index) => ({
+          op: "set" as const,
+          part: `note-${index}`,
+          props: { title: `Invented note ${index}, changed` },
+        })),
+        { op: "add", into: "home", part: { id: "note-7", type: "container", blocks: [] } },
+        { op: "remove", part: "note-1999" },
+        { op: "add", into: "note-3", part: { id: "note-1999", type: "container", blocks: [] } },
+      ],
+      both,
+    );
+    expect(codes(again)).toEqual([["duplicate_id", "note-7"]]);
+  });
+
   it("refuses moving a container into one inside it", () => {
     const out = applyOps(
       starter,

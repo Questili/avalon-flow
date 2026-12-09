@@ -1203,6 +1203,37 @@ describe("round four: what an open page is sent", () => {
   );
 
   it.effect(
+    "A2: rows sent again for a held window past a page come a page at a time, and the cursor reaches every row",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        yield* prospects(150);
+        const before = yield* allRows("rhea", "prospects");
+        assert.isAbove(before.rows.length, 140);
+        const first = yield* rowsFor("rhea", {
+          part: "prospects",
+          sinceSeq: before.seq,
+          sinceStamp: "an older stamp",
+          window: before.rows.length,
+        });
+        assert.isUndefined(first.delta);
+        assert.strictEqual(first.rows.length, 100);
+        assert.strictEqual(first.nextCursor, "o:100");
+        const held = [...first.rows];
+        let cursor = first.nextCursor ?? undefined;
+        while (cursor !== undefined) {
+          const page = yield* rowsFor("rhea", { part: "prospects", cursor, limit: 100 });
+          held.push(...page.rows);
+          cursor = page.nextCursor ?? undefined;
+        }
+        assert.deepStrictEqual(
+          held.map((row) => row.key),
+          before.rows.map((row) => row.key),
+        );
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
     "B and J: a client made confidential, or Money switched off, sends the rows again and names no hidden key",
     () =>
       Effect.gen(function* () {
