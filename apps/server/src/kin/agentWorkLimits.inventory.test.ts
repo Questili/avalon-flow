@@ -181,11 +181,7 @@ const wired = [
   ["pulse/prepareSenses.ts", "PREPARES_PER_TURN", "lead/KinEventQueue.ts"],
   ["questions/askPerson.ts", "ASKED_FOR_PER_PERSON", "questions/askPerson.ts"],
   ["scheduled/personal.ts", "MEMBER_SCHEDULE_LIMIT", "scheduled/personal.ts"],
-  ["team/turns.ts", "TEAM_MAX_MESSAGES", "team/KinTeam.ts"],
   ["team/turns.ts", "TEAM_UNITS_CAP", "team/KinTeam.ts"],
-  ["team/turns.ts", "TEAM_MAX_NAMED", "team/KinTeam.ts"],
-  ["team/turns.ts", "TEAM_AGENT_STARTED_PER_DAY", "team/KinTeam.ts"],
-  ["team/turns.ts", "TEAM_OPEN_AT_ONCE", "team/KinTeam.ts"],
   ["team/turns.ts", "TEAM_DAILY_SHARE", "team/KinTeam.ts"],
   ["work/billMail/billSenderCards.ts", "DAILY_CARDS", "work/billMail/billSenderCards.ts"],
 ] as const;
