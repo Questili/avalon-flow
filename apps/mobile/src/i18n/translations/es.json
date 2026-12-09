@@ -7711,6 +7711,7 @@
   "843b64bbd73c0b0d": "Cambió desde que lo permitiste.",
   "677be0e3ca6860e2": "Cambió desde que lo permitiste y envía dinero. Con «Allowed» se ejecuta sin tu toque.",
   "e8fe244ac0b83be1": "Cambió desde que lo permitiste y envía correo. Con «Allowed» se ejecuta sin tu toque.",
+  "a4518f47f78ddd8f": ["Cierra sesión el ", ["date"], " si no se usa"],
   "4fb7ff89f6c5f46c": "Trash",
   "31528bb428d7dbe9": "Search files by name",
   "c18b042e98f914ee": "No files match that name.",

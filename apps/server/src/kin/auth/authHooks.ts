@@ -1,13 +1,87 @@
-import type { AuthSessionId } from "@t3tools/contracts";
+import type { AuthEnvironmentScope, AuthSessionId } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import type { HttpServerRequest } from "effect/http";
 import * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
-import { filterBrowserCookies } from "./browserCookie.ts";
-import { SessionHooks } from "./sessionHooks.ts";
+import * as SessionStore from "../../auth/SessionStore.ts";
+import { appendRefreshedBrowserCookie, filterBrowserCookies } from "./browserCookie.ts";
+import {
+  isKinMemberSession,
+  KIN_MEMBER_RENEWAL_STEP,
+  KIN_MEMBER_SESSION_TTL,
+  SessionHooks,
+} from "./sessionHooks.ts";
 
 export const authHooks = Effect.gen(function* () {
   const hooks = yield* SessionHooks;
+  const sessions = yield* SessionStore.SessionStore;
   return {
     filterBrowserCookies,
+    renewMemberSession: <
+      S extends {
+        readonly sessionId: AuthSessionId;
+        readonly subject: string;
+        readonly method: string;
+        readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
+        readonly expiresAt?: DateTime.DateTime;
+      },
+    >(
+      session: S,
+      request: HttpServerRequest.HttpServerRequest,
+      credential: { readonly token: string; readonly source: string },
+    ): Effect.Effect<
+      S,
+      EnvironmentAuth.ServerAuthInvalidCredentialError | EnvironmentAuth.ServerAuthInternalError
+    > => {
+      if (
+        !hooks.renewsMemberSessions ||
+        !isKinMemberSession(session) ||
+        session.expiresAt === undefined
+      ) {
+        return Effect.succeed(session);
+      }
+      const existing = session.expiresAt;
+      return Effect.gen(function* () {
+        const now = yield* DateTime.now;
+        const renewed = DateTime.add(now, {
+          milliseconds: Duration.toMillis(KIN_MEMBER_SESSION_TTL),
+        });
+        if (
+          DateTime.distance(existing, renewed).pipe(Duration.isLessThan(KIN_MEMBER_RENEWAL_STEP))
+        ) {
+          return session;
+        }
+        const current = yield* sessions
+          .extend(session.sessionId, DateTime.toUtc(renewed), KIN_MEMBER_RENEWAL_STEP)
+          .pipe(
+            Effect.mapError((cause) =>
+              SessionStore.isSessionCredentialInvalidError(cause)
+                ? new EnvironmentAuth.ServerAuthInvalidCredentialError({ cause })
+                : new EnvironmentAuth.ServerAuthSessionCredentialValidationError({ cause }),
+            ),
+          );
+        if (Option.isNone(current)) {
+          return yield* new EnvironmentAuth.ServerAuthInvalidCredentialError({
+            diagnostic: "The session ended before it could be renewed.",
+          });
+        }
+        if (
+          current.value.epochMilliseconds > existing.epochMilliseconds &&
+          credential.source === "cookie" &&
+          session.method === "browser-session-cookie"
+        ) {
+          yield* appendRefreshedBrowserCookie(
+            request,
+            sessions.cookieName,
+            credential.token,
+            current.value,
+          );
+        }
+        return { ...session, expiresAt: current.value };
+      });
+    },
     checkExchange: Effect.fn("KinAuth.checkExchange")(function* (
       ...args: Parameters<typeof hooks.checkExchange>
     ) {
