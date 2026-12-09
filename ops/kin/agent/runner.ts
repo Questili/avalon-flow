@@ -803,14 +803,14 @@ function createRunnerTmpDir(preferredBase: string): string {
   return candidate;
 }
 
-/** srt's longest socket name in the runner's folder; Linux allows 107 bytes in a socket path. */
-const LONGEST_SOCKET_NAME = "claude-socks-0123456789abcdef.sock";
+/** srt's bridge sockets in the runner's folder are named in at most 34 bytes; Linux allows 107. */
+const LONGEST_SOCKET_NAME_BYTES = 34;
 
 /** Linux local mode: a folder under homes/, which every other run's sandbox hides. */
 function createHiddenRunnerTmpDir(homesRoot: string): string {
   NodeFS.mkdirSync(homesRoot, { recursive: true, mode: 0o700 });
   const dir = NodeFS.mkdtempSync(NodePath.join(homesRoot, "t-"));
-  if (NodePath.join(dir, LONGEST_SOCKET_NAME).length > 107) {
+  if (dir.length + 1 + LONGEST_SOCKET_NAME_BYTES > 107) {
     NodeFS.rmdirSync(dir);
     throw new Error(
       `The agent folder ${homesRoot} is too long a path for the run's sockets; set KIN_AGENT_ROOT to a shorter one`,
@@ -942,11 +942,12 @@ export function removeTree(target: string): void {
   }
   try {
     let moved = 0;
-    for (let pass = 0; ; pass++) {
-      const left = emptyHeldDir(top, 0, () => `.kin-deep-${moved++}`, top);
-      if (left === 0) break;
+    const deepName = () => `.kin-deep-${moved++}`;
+    let left = emptyHeldDir(top, 0, deepName, top);
+    for (let pass = 1; left > 0; pass++) {
       // A pass per folder moved up, plus a few: more means something keeps filling it.
       if (pass > moved + 3) throw new Error(`${target} keeps filling up while it's removed`);
+      left = emptyHeldDir(top, 0, deepName, top);
     }
   } finally {
     NodeFS.closeSync(top);
