@@ -1553,6 +1553,11 @@ export function makeKinClient<R, ER>(
       label: KIN_SPACE_LABEL,
       subscribe: kinSpaceLiveStream,
     }),
+    /** One page of matching rows for a data block in a space. */
+    spaceRows: createKinRpcCommand(runtime, {
+      label: "kin:spaces:rows",
+      tag: "kin.spaces.rows",
+    }),
     /** A row of a space added, changed, moved, removed or brought back. */
     spaceChange: createKinRpcCommand(runtime, {
       label: "kin:spaces:change",

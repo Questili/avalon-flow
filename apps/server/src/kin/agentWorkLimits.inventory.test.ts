@@ -124,8 +124,6 @@ const exceptions: Readonly<Record<string, string>> = {
   "sales/pageText.ts": "MAX_TAG_BUFFER",
   "sales/read.ts": "PLAIN_ADDRESS_MAX",
   "sales/webPage.ts": "REDIRECTS_MAX TITLE_MAX MAX_SKIP_WIRE_BYTES",
-  // A screen read size, says how many it left out; not agent work.
-  "spaces/KinSpaces.ts": "CLIENT_CAP",
   "tasksKey/chat.ts": "KEY_TEAM_MESSAGE_MAX_LENGTH",
   "tasksKey/tasks.ts": "LIST_CAP",
   "textLimits.ts": "MAIL_BODY_MAX NOTES_MAX",
@@ -167,6 +165,7 @@ const exceptions: Readonly<Record<string, string>> = {
   "work/statements/statementTable.ts": "LINE_CAPS",
   "work/unconfirmedFacts.ts": "SHOWN_MAX",
   "work/workPrompt.ts": "CHANGED_CAP",
+  "spaces/KinSpaces.ts": "CACHE_MAX_VIEWERS CACHE_MAX_QUERIES",
   "work/workStream.ts": "REPLAY_LIMIT",
   "work/zipStream.ts": "LIMIT",
 };

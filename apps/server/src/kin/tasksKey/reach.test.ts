@@ -888,6 +888,7 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.app.builds": "not a person action (screens only: which phone apps are in use)",
   "kin.spaces.list": "not a person action (screens only: the spaces in the dock)",
   "kin.spaces.subscribe": "not a person action (screens only: live space stream)",
+  "kin.spaces.rows": "not a person action (screens only: paged rows for a space block)",
   "kin.spaces.catalogue":
     "not a person action (screens only: a person's own layout; their agent shapes it in chat)",
   "kin.spaces.shape":
