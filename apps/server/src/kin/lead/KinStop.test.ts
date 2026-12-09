@@ -1219,6 +1219,52 @@ describe("KinStop", () => {
     }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
   );
 
+  it.effect(
+    "a restart's catch-up that gives up says so on the pause line until a pause lands",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const stop = yield* KinStop.KinStop;
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* stop.attach(yield* KinStop.makeFanOut(yield* recordingRoutines([])));
+            yield* stop.pause(owner, { orgId });
+          }),
+        );
+        const line = Effect.map(
+          sql<{ body: string }>`SELECT body FROM kin_messages WHERE org_id = ${orgId} ORDER BY seq`,
+          (rows) => rows.map((row) => row.body),
+        );
+        // After a restart, the routines can't be reached for the first try and 20 more.
+        let tries = 0;
+        const down = yield* recordingRoutines(
+          [],
+          Effect.suspend(() =>
+            ++tries <= 21
+              ? Effect.die(new Routines.KinRoutinesError({ orgId, cause: "unavailable" }))
+              : Effect.void,
+          ),
+        );
+        yield* stop.attach(yield* KinStop.makeFanOut(down));
+        yield* TestClock.adjust(999);
+        assert.strictEqual(tries, 1);
+        yield* TestClock.adjust(1);
+        assert.strictEqual(tries, 2);
+        yield* TestClock.adjust("10 minutes");
+        assert.strictEqual(tries, 21);
+        assert.deepStrictEqual(yield* line, [KinStop.STOP_INCOMPLETE_NOTICE]);
+        assert.isTrue(yield* stop.isPaused(orgId));
+        // Stopping again goes through: the line is true again.
+        yield* stop.pause(owner, { orgId });
+        assert.deepStrictEqual(yield* line, [KinStop.PAUSED_NOTICE]);
+        // Resume clears it either way.
+        yield* sql`UPDATE kin_messages SET body = ${KinStop.STOP_INCOMPLETE_NOTICE} WHERE org_id = ${orgId}`;
+        yield* stop.resume(owner, { orgId });
+        assert.match((yield* line)[0]!, /^Avalon Flow resumed\./);
+      }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
+  );
+
   it.effect("a startup replay stops with new command ids; a repeat press reuses them", () =>
     Effect.gen(function* () {
       yield* seed;

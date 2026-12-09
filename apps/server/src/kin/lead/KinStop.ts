@@ -61,11 +61,15 @@ export const PAUSE_POLL_INTERVAL_MS = 5_000;
 /** Resume expires old automation, not work a person started. */
 const PAUSE_EXPIRY_MS = 24 * 60 * 60 * 1_000;
 export const PAUSED_NOTICE = "Avalon Flow is paused. Nothing runs until you resume.";
+/** The pause line while work recovered after a restart couldn't be stopped. */
+export const STOP_INCOMPLETE_NOTICE =
+  "Avalon Flow is paused, but some work that was running when it restarted could not be stopped. Resume and stop Avalon Flow again to stop it.";
 const resumedNotice = (expired: number) =>
   expired === 0
     ? "Avalon Flow resumed."
     : `Avalon Flow resumed. ${expired} queued ${expired === 1 ? "event" : "events"} expired.`;
 const EXPIRED_IN_NOTICE = 10;
+const CATCH_UP_FIRST_RETRY = 1_000;
 const CATCH_UP_RETRY = Schedule.min([Schedule.exponential(1_000), Schedule.spaced(30_000)]);
 const noticeName = (value: string) => value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ");
 
@@ -402,11 +406,36 @@ const make = Effect.gen(function* () {
       ),
   );
 
+  /** Rewrites this pause's line in each owner chat from one fixed text to another. */
+  const pauseLine = Effect.fn("KinStop.pauseLine")(function* (
+    orgId: KinOrgId,
+    pausedAt: number,
+    from: string,
+    to: string,
+  ) {
+    const changed = yield* sql<{ messageId: KinMessageId }>`UPDATE kin_messages
+      SET body = ${to}, edited_at = ${iso(yield* Clock.currentTimeMillis)}
+      WHERE org_id = ${orgId} AND author_kind = 'system' AND status = 'posted'
+        AND message_id = ${`kin-pause:${pausedAt}:`} || chat_id AND body = ${from}
+      RETURNING message_id AS "messageId"`;
+    for (const { messageId } of changed) {
+      const message = yield* chat.getMessage({ orgId, messageId });
+      if (Option.isSome(message))
+        yield* hub.publish({ type: "message.changed", orgId, message: message.value });
+    }
+  });
+
   const fanOut = Effect.fn("KinStop.fanOut")(function* (orgId: KinOrgId, pausedAt: number) {
     if (attached === undefined) return;
     yield* attached.pause(orgId, pausedAt).pipe(
       Effect.tapCause((cause) => Effect.logError("Kin stop fan-out failed", { orgId, cause })),
       Effect.mapError(() => unavailable),
+    );
+    // A restart's catch-up that gave up said so on the pause line; it's true again now.
+    yield* pauseLine(orgId, pausedAt, STOP_INCOMPLETE_NOTICE, PAUSED_NOTICE).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Kin couldn't restore a pause line", { orgId, cause }),
+      ),
     );
   });
 
@@ -525,7 +554,7 @@ const make = Effect.gen(function* () {
           ) THEN ${[body, ...names].join("\n")} ELSE ${body} END, edited_at = ${iso(now)}
           WHERE org_id = ${input.orgId} AND author_kind = 'system' AND status = 'posted'
             AND message_id = ${`kin-pause:${cleared.pausedAt}:`} || chat_id
-            AND body = ${PAUSED_NOTICE}
+            AND body IN ${sql.in([PAUSED_NOTICE, STOP_INCOMPLETE_NOTICE])}
           RETURNING message_id AS "messageId"`;
         for (const { messageId } of changed) {
           const message = yield* chat.getMessage({ orgId: input.orgId, messageId });
@@ -871,28 +900,53 @@ const make = Effect.gen(function* () {
             else yield* next.resume(orgId);
           }),
         );
-      // Nobody is waiting on a restart's catch-up, so a run it couldn't stop is tried again,
-      // backing off for about eight minutes; each try reads the pause afresh.
+      // Still paused with work it couldn't stop: the owner's pause line says so.
+      const gaveUp = (orgId: KinOrgId) =>
+        withOrgLock(
+          orgId,
+          Effect.gen(function* () {
+            const current = yield* state(orgId);
+            if (current.pausedAt !== null)
+              yield* pauseLine(
+                orgId,
+                DateTime.toEpochMillis(current.pausedAt),
+                PAUSED_NOTICE,
+                STOP_INCOMPLETE_NOTICE,
+              );
+          }),
+        );
+      // Nobody is waiting on a restart's catch-up, so a run it couldn't stop is tried 20 more
+      // times, a second apart at first and 30 seconds at most (about eight minutes in all);
+      // each try reads the pause afresh.
       for (const { orgId } of orgs)
         yield* catchUp(orgId).pipe(
           Effect.catchCause((cause) =>
             Effect.logError("Kin stop catch-up failed; trying again", { orgId, cause }).pipe(
               Effect.andThen(
-                catchUp(orgId).pipe(
-                  Effect.retry({
-                    schedule: CATCH_UP_RETRY,
-                    times: 20,
-                    while: () =>
-                      Effect.as(
-                        Effect.logWarning("Kin stop catch-up failed again", { orgId }),
-                        true,
-                      ),
-                  }),
+                Effect.sleep(CATCH_UP_FIRST_RETRY).pipe(
+                  Effect.andThen(
+                    catchUp(orgId).pipe(
+                      Effect.retry({
+                        schedule: CATCH_UP_RETRY,
+                        times: 19,
+                        while: () =>
+                          Effect.as(
+                            Effect.logWarning("Kin stop catch-up failed again", { orgId }),
+                            true,
+                          ),
+                      }),
+                    ),
+                  ),
                   Effect.catchCause((last) =>
-                    Effect.logError("Kin stop catch-up gave up; pause again to retry", {
-                      orgId,
-                      cause: last,
-                    }),
+                    Effect.logError("Kin stop catch-up gave up", { orgId, cause: last }).pipe(
+                      Effect.andThen(gaveUp(orgId)),
+                      Effect.catchCause((told) =>
+                        Effect.logError("Kin couldn't mark the pause line", {
+                          orgId,
+                          cause: told,
+                        }),
+                      ),
+                    ),
                   ),
                   Effect.forkScoped,
                 ),
