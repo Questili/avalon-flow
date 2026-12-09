@@ -14,6 +14,10 @@ import {
   type KinClientsFilter,
 } from "@t3tools/client-runtime/kin/kinWorkClients";
 import {
+  KIN_WORK_CLIENT_LISTS,
+  kinWorkListsMoved,
+} from "@t3tools/client-runtime/kin/kinWorkStream";
+import {
   EnvironmentId,
   KinOrgId,
   type KinContactListInput,
@@ -238,7 +242,9 @@ function CameFromList(props: KinWorkTarget & { readonly filter: KinClientsFilter
   const now = new Date(useNowMinuteMs());
   const { state } = useKinClientsList(
     props,
-    work._tag === "ready" && !work.stale ? work.live.seq : null,
+    work._tag === "ready" && !work.stale
+      ? kinWorkListsMoved(work.live, KIN_WORK_CLIENT_LISTS)
+      : null,
     props.filter,
   );
   if (state.loading)

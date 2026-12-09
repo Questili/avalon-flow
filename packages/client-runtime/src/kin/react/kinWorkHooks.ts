@@ -17,7 +17,7 @@ import type {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { runKinCommand } from "../kinRunCommand.ts";
 import { kinAccessMeAtom } from "../kinAccess.ts";
@@ -66,6 +66,7 @@ import {
   createKinPagedList,
   createKinPickerSearch,
   createKinPickerSearchSlot,
+  createKinWorkLinkedPagedList,
   type KinPickerSearch,
   type KinPickerSearchState,
   kinPagedListInitial,
@@ -351,6 +352,8 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
     },
     /** False until the viewer may read this list: nothing is asked of the host before then. */
     active = true,
+    /** The stream's epoch (`KinWorkRows.epoch`); a bump notifies the list even at the same `seq`. */
+    epoch?: number | null,
   ) {
     const [kept] = useState(() =>
       keep === undefined ? null : keep.keeper.take(keep.key, make, keep.viewer),
@@ -375,10 +378,13 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
       else list.start();
       return () => keeper.hide(kept);
     }, [active, keeper, kept, list, resumed]);
+    const previousEpoch = useRef(epoch);
     // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the list's reader the host's latest change number, so it reads again only when the rows are behind
     useEffect(() => {
-      if (seq !== null) list.changed(seq);
-    }, [list, seq]);
+      const epochChanged = previousEpoch.current !== epoch;
+      previousEpoch.current = epoch;
+      if (seq !== null) list.changed(seq, epochChanged);
+    }, [list, seq, epoch]);
     return { state, list };
   }
 
@@ -389,15 +395,25 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
     /** Where it starts; read once, as the list is made. */
     initial: KinClientsFilter,
   ) {
+    const allowed = useAtomValue(kinClient.workRead.permissionStateAtom(environmentId));
+    const live = useAtomValue(
+      allowed === "granted" ? kinWorkLiveAtom({ environmentId, orgId }) : noLiveAtom,
+    );
+    const epoch = Option.getOrNull(AsyncResult.value(live))?.rows?.epoch ?? null;
+    const rows = () =>
+      Option.getOrNull(AsyncResult.value(registry.get(kinWorkLiveAtom({ environmentId, orgId }))))
+        ?.rows ?? null;
     return useKinPagedList<KinClientsFilter, KinPartyRow>(
       initial,
       (onChange) =>
-        createKinPagedList({
+        createKinWorkLinkedPagedList({
           initial,
           sameFilter: kinClientsSameFilter,
           idOf: (row) => row.recordId,
           onChange,
           schedule: kinSchedule,
+          rows,
+          link: "party",
           read: async (filter, page) =>
             mapPage(
               await runKinCommand(registry, kinClient.workClients, {
@@ -413,6 +429,8 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
         key: JSON.stringify([environmentId, orgId, initial]),
         viewer: useKinViewer(app.runtime, environmentId),
       },
+      true,
+      epoch,
     );
   }
 
@@ -425,16 +443,26 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
     /** Where it starts: one client's projects, when its page opened it. */
     party: KinWorkRef | null = null,
   ) {
+    const allowed = useAtomValue(kinClient.workRead.permissionStateAtom(environmentId));
+    const live = useAtomValue(
+      active && allowed === "granted" ? kinWorkLiveAtom({ environmentId, orgId }) : noLiveAtom,
+    );
+    const epoch = Option.getOrNull(AsyncResult.value(live))?.rows?.epoch ?? null;
+    const rows = () =>
+      Option.getOrNull(AsyncResult.value(registry.get(kinWorkLiveAtom({ environmentId, orgId }))))
+        ?.rows ?? null;
     const initial = { ...KIN_PROJECTS_DEFAULT_FILTER, view, ...(party === null ? {} : { party }) };
     return useKinPagedList<KinProjectsFilter, KinProjectRow>(
       initial,
       (onChange) =>
-        createKinPagedList({
+        createKinWorkLinkedPagedList({
           initial,
           sameFilter: kinProjectsSameFilter,
           idOf: (row) => row.recordId,
           onChange,
           schedule: kinSchedule,
+          rows,
+          link: "project",
           read: async (filter, page) =>
             mapPage(
               await runKinCommand(registry, kinClient.workProjects, {
@@ -451,6 +479,7 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
         viewer: useKinViewer(app.runtime, environmentId),
       },
       active,
+      epoch,
     );
   }
 
