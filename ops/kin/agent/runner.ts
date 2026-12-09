@@ -435,10 +435,10 @@ export function stagePinnedDir(dirFd: number, destDir: string): void {
 
 /**
  * Rewrite `--bind <path> <path>` / `--ro-bind <path> <path>` in the bwrap argument
- * prefix (before ` -- `) to bind from a verified source path (or `/proc/self/fd/<n>`)
- * so bwrap never re-resolves a caller-writable path.
+ * prefix (before ` -- `) to bind from a verified source path, so bwrap never resolves
+ * a caller-writable path.
  */
-export function pinBwrapMountsToFds(
+export function rebindMountSources(
   wrapped: string,
   bindings: ReadonlyArray<{
     readonly flag: "--bind" | "--ro-bind";
@@ -1058,8 +1058,8 @@ export async function executeRequest(
       hostHome: options.hostHome,
       workDir: realWorkDir,
       homeDir,
-      // On Linux, in/<thread> is mounted directly from its pinned O_DIRECTORY|O_NOFOLLOW fd
-      // (/proc/self/fd/5) so srt never re-resolves the path on disk during wrapWithSandbox.
+      // On Linux, in/<thread> is mounted from a copy staged through its O_NOFOLLOW handle below,
+      // so neither srt nor bwrap ever resolves the kin-writable path.
       inThreadDir: isLinux ? undefined : inThreadDir,
       mcpPort: options.mcpPort,
       internet: req.internet,
@@ -1138,30 +1138,19 @@ export async function executeRequest(
       },
     );
 
-    // Pin work/<thread> and homes/<run> to their already-opened O_DIRECTORY|O_NOFOLLOW
-    // descriptors (/proc/self/fd/<n>), and snapshot in/<thread> from its open fd into
-    // agent-private runTmpDir/in-stage (since bwrap 0.9.0 calls realpath() on --ro-bind
-    // sources, which would otherwise re-resolve /proc/self/fd/<n> back to kin-writable in/).
+    // work/ and homes/ bind by path: only this uid renames in them, and a passed fd would hand
+    // the command a host folder handle (bwrap 0.9.0 re-resolves /proc/self/fd sources anyway).
+    // in/<thread>, which kin can rename, is copied through its O_NOFOLLOW handle and bound.
     let spawnCommand = wrapped;
-    const baseStdio: Array<"inherit" | "pipe" | number> = callbacks.inheritStdio
+    const baseStdio: Array<"inherit" | "pipe"> = callbacks.inheritStdio
       ? ["inherit", "inherit", "inherit"]
       : ["pipe", "pipe", "pipe"];
-    if (isLinux) {
-      const fdBindings: Array<{
-        readonly flag: "--bind" | "--ro-bind";
-        readonly hostPath: string;
-        readonly sourcePath: string;
-      }> = [];
-      baseStdio.push(workPin.fd);
-      fdBindings.push({ flag: "--bind", hostPath: workPin.path, sourcePath: "/proc/self/fd/3" });
-      baseStdio.push(homePin.fd);
-      fdBindings.push({ flag: "--bind", hostPath: homePin.path, sourcePath: "/proc/self/fd/4" });
-      if (inPin !== undefined) {
-        const stagedInDir = NodePath.join(runTmpDir, "in-stage");
-        stagePinnedDir(inPin.fd, stagedInDir);
-        fdBindings.push({ flag: "--ro-bind", hostPath: inPin.path, sourcePath: stagedInDir });
-      }
-      spawnCommand = pinBwrapMountsToFds(wrapped, fdBindings);
+    if (isLinux && inPin !== undefined) {
+      const stagedInDir = NodePath.join(runTmpDir, "in-stage");
+      stagePinnedDir(inPin.fd, stagedInDir);
+      spawnCommand = rebindMountSources(wrapped, [
+        { flag: "--ro-bind", hostPath: inPin.path, sourcePath: stagedInDir },
+      ]);
     }
 
     const beforeOom = isLinux ? readOwnCgroupOomKills() : undefined;

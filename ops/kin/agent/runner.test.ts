@@ -509,6 +509,36 @@ describe.skipIf(!canRunLinuxBwrap)("ops/kin/agent real-process --local sandbox t
     }
   });
 
+  it("starts the agent command with no descriptor beyond stdio, so no host folder handle reaches it", async () => {
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-local-fds-"));
+    const ownDir = NodePath.join(root, "work", "fd-thread");
+    NodeFS.mkdirSync(ownDir, { recursive: true, mode: 0o700 });
+    NodeFS.mkdirSync(NodePath.join(root, "in", "fd-thread"), { recursive: true, mode: 0o750 });
+    NodeFS.writeFileSync(NodePath.join(root, "in", "fd-thread", "brief.txt"), "brief");
+    try {
+      const res = await runLocal(root, {
+        type: "request",
+        kind: "run",
+        thread: "fd-thread",
+        run: "run-fds-1",
+        argv: [
+          "/bin/sh",
+          "-c",
+          // `$$` is the agent command itself: inside.sh execs it. readlink runs as its own process.
+          `for n in 3 4 5 6 7 8 9; do if [ -e /proc/$$/fd/$n ]; then echo "FD$n=OPEN $(readlink /proc/$$/fd/$n)"; else echo "FD$n=CLOSED"; fi; done`,
+        ],
+        cwd: ownDir,
+        env: {},
+        internet: { mode: "none", trusted: [] },
+        provider: "none",
+      });
+      expect(res.code, res.stderr).toBe(0);
+      for (const n of [3, 4, 5, 6, 7, 8, 9]) expect(res.stdout).toContain(`FD${n}=CLOSED`);
+    } finally {
+      NodeFS.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("refuses all hostile host spellings with HTTP 403 via --noproxy '' (M1, M4, T-N3) and enforces trusted/none modes (T-N13)", async () => {
     const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-local-net-"));
     const workDir = NodePath.join(root, "work", "net-thread");
