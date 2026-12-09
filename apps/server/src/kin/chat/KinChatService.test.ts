@@ -3576,6 +3576,37 @@ describe("KinChatService", () => {
         assert.deepStrictEqual(rowOf(yield* Queue.take(updates)), whole);
       }).pipe(Effect.provide(layer)),
   );
+  it.effect(
+    "sends only the start of a long message that isn't a page to a list that reads previews",
+    () =>
+      Effect.gen(function* () {
+        const { service, person, chat } = yield* seed();
+        const body = `${"An invented note about the venue. ".repeat(3_000)}\n\n${"x".repeat(98_000)}`;
+        yield* service.notice({
+          audience: "chat",
+          orgId: person.orgId,
+          chatId: chat.chatId,
+          messageId: KinMessageId.make("long-bubble"),
+          body,
+        });
+        const first = Option.getOrThrow(
+          yield* Stream.runHead(service.subscribeChats([person], { acceptPreview: true })),
+        );
+        const row =
+          first._tag === "snapshot"
+            ? first.chats.find((it) => it.chatId === chat.chatId)
+            : undefined;
+        assert.strictEqual(row?.lastMessage?.messageId, "long-bubble");
+        assert.strictEqual(row?.lastMessage?.body, body.slice(0, 280));
+        // The chat itself still has every character.
+        const read = yield* service.history(person, {
+          chatId: chat.chatId,
+          beforeSeq: 1_000,
+          limit: 5,
+        });
+        assert.strictEqual(read.messages.find((m) => m.messageId === "long-bubble")?.body, body);
+      }).pipe(Effect.provide(layer)),
+  );
   it.effect("builds the chat list in a fixed number of statements, not a few per chat", () =>
     Effect.gen(function* () {
       const { repo, service, person } = yield* seed();
