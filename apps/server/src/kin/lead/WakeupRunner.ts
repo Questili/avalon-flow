@@ -169,7 +169,7 @@ import {
   troubleCause,
   troubleDetail,
 } from "../host/troubleCauses.ts";
-import { ownerLevelPeople } from "../people/KinAccess.ts";
+import { isOwnerLevelSql, ownerLevelPeople } from "../people/KinAccess.ts";
 import { KinTeam } from "../team/KinTeam.ts";
 import { KinHandoff } from "./Handoff.ts";
 import * as WorkFor from "./workFor.ts";
@@ -2818,26 +2818,37 @@ const make = Effect.gen(function* () {
                   FROM kin_wakeups WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`
               : [];
             const folderChat = reply?.chatId ?? "";
-            const folderReaders =
-              ownFolder && !bills && folderChat !== ""
-                ? yield* sql<{ personId: string }>`SELECT DISTINCT person_id AS "personId"
-                    FROM kin_chat_members
-                    WHERE org_id = ${orgId} AND chat_id = ${folderChat}
-                      AND principal_kind = 'person' AND left_at IS NULL AND person_id IS NOT NULL
-                    ORDER BY person_id`
-                : [];
-            const folder = ownFolder
-              ? yield* memory.chatCheckout(orgId, agentId, folderChat, {
-                  reset: bills || folderChat === "",
-                  audienceKey: folderReaders.map((member) => member.personId).join(","),
-                })
-              : null;
-            const ownerScoped = !shared && ownerAtBuild !== undefined;
-            const mixed = !shared && ownerReaders !== undefined && !ownerScoped;
             // A stranger's pull request is reviewed, and bills are read, on a thread that lists
             // only that turn's tools.
             const outside = shared ? yield* outsideReview(row).pipe(provideSql) : undefined;
             const triage = shared ? yield* outsideTriage(row).pipe(provideSql) : undefined;
+            // Turns reading outside content work in a fresh folder of their own, apart from the
+            // chat's kept one; the chat's folder is kept only while its readers and their level hold.
+            const outsideContent = bills || outside !== undefined || triage !== undefined;
+            const folderReaders =
+              ownFolder && !outsideContent && folderChat !== ""
+                ? yield* sql<{ reader: string }>`SELECT DISTINCT m.person_id || ':' ||
+                      CASE WHEN ${sql.literal(isOwnerLevelSql("p"))} THEN 'owner' ELSE 'teammate' END
+                      AS reader
+                    FROM kin_chat_members m
+                    JOIN kin_people p ON p.org_id = m.org_id AND p.person_id = m.person_id
+                    WHERE m.org_id = ${orgId} AND m.chat_id = ${folderChat}
+                      AND m.principal_kind = 'person' AND m.left_at IS NULL
+                      AND m.person_id IS NOT NULL AND p.removed_at IS NULL
+                    ORDER BY reader`
+                : [];
+            const folder = ownFolder
+              ? yield* memory.chatCheckout(
+                  orgId,
+                  agentId,
+                  outsideContent ? `${folderChat}#outside` : folderChat,
+                  outsideContent || folderChat === ""
+                    ? { reset: true }
+                    : { audienceKey: folderReaders.map((member) => member.reader).join(",") },
+                )
+              : null;
+            const ownerScoped = !shared && ownerAtBuild !== undefined;
+            const mixed = !shared && ownerReaders !== undefined && !ownerScoped;
             const issueHash =
               triage === undefined
                 ? undefined

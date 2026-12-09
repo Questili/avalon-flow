@@ -307,13 +307,13 @@ export class Memory extends Context.Service<
     /**
      * A shared turn's folder, `memory-read-<lead>-c<chat>`: holds no memory, keeps agent files
      * across turns while the chat's readers match (`audienceKey`), and swaps fresh when readers
-     * change or `reset` is set. One agent never runs two turns in one chat (`overlapBlockerSql`).
+     * change or on `reset`; a reset leaves no key for a later turn to match. One agent never runs two turns in one chat (`overlapBlockerSql`).
      */
     readonly chatCheckout: (
       orgId: KinOrgId,
       lead: KinAgentId,
       chat: string,
-      options?: { readonly reset?: boolean; readonly audienceKey?: string },
+      options: { readonly reset: true } | { readonly audienceKey: string },
     ) => Effect.Effect<string, MemoryFailure>;
     /**
      * The writer's integrity check (`git fsck`) and default-branch sync with the remote, off the
@@ -2620,11 +2620,12 @@ const make = Effect.gen(function* () {
         "memoryWorkspace",
         fs.makeDirectory(path.dirname(folder), { recursive: true }),
       );
-      const audience = options?.audienceKey ?? "";
+      // A reset leaves no key, which nothing matches, so the next turn starts fresh too.
+      const audience = "audienceKey" in options ? options.audienceKey : undefined;
       // Stored beside the working folder (outside the agent's fenced cwd) so a turn cannot alter it.
       const marker = `${folder}.audience`;
       const keep =
-        options?.reset !== true &&
+        audience !== undefined &&
         (yield* fs.exists(path.join(folder, ".git")).pipe(Effect.orElseSucceed(() => false))) &&
         (yield* fs.readFileString(marker).pipe(
           Effect.map((stored) => stored === audience),
@@ -2632,7 +2633,13 @@ const make = Effect.gen(function* () {
         ));
       if (!keep) {
         yield* swapFolder(orgId, folder, () => Effect.void);
-        yield* io(orgId, "memoryWorkspace", fs.writeFileString(marker, audience));
+        yield* io(
+          orgId,
+          "memoryWorkspace",
+          audience === undefined
+            ? fs.remove(marker, { force: true })
+            : fs.writeFileString(marker, audience),
+        );
       }
       return folder;
     }),

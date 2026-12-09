@@ -1684,8 +1684,10 @@ it.live("gives a shared turn its chat's own folder, made fresh and holding no me
       const lead = KinAgentId.make("lead-a");
       const own = yield* memory.prepareWakeup(orgA, "owner", { lead });
       expect(yield* filesIn(own.read)).toContain("deferrals/def-001.md");
-      const member = yield* memory.chatCheckout(orgA, lead, "teammate-direct");
-      const group = yield* memory.chatCheckout(orgA, lead, "team-room");
+      const member = yield* memory.chatCheckout(orgA, lead, "teammate-direct", {
+        audienceKey: "zoya",
+      });
+      const group = yield* memory.chatCheckout(orgA, lead, "team-room", { audienceKey: "zoya" });
       expect(member.startsWith(`${own.read}-c`)).toBe(true);
       expect(group.startsWith(`${own.read}-c`)).toBe(true);
       expect(member).not.toBe(group);
@@ -1696,7 +1698,9 @@ it.live("gives a shared turn its chat's own folder, made fresh and holding no me
       // Files the agent writes stay across turns in the same chat; reset empties it fresh.
       yield* fs.writeFileString(`${member}/left.md`, "Invented leftover");
       const before = (yield* fs.stat(member)).ino;
-      expect(yield* memory.chatCheckout(orgA, lead, "teammate-direct")).toBe(member);
+      expect(
+        yield* memory.chatCheckout(orgA, lead, "teammate-direct", { audienceKey: "zoya" }),
+      ).toBe(member);
       expect((yield* fs.stat(member)).ino).toEqual(before);
       expect(yield* filesIn(member)).toEqual(["left.md"]);
       expect(yield* filesIn(group)).toEqual([]);
@@ -1767,12 +1771,15 @@ it.live(
 
         // Explicit reset (e.g. bills turn): folder is emptied even with the same readers.
         yield* fs.writeFileString(`${folder}/bill-note.md`, "Invented bill note");
-        expect(
-          yield* memory.chatCheckout(orgA, lead, "team-room", {
-            audienceKey: "arjun,owner,zoya",
-            reset: true,
-          }),
-        ).toBe(folder);
+        expect(yield* memory.chatCheckout(orgA, lead, "team-room", { reset: true })).toBe(folder);
+        expect(yield* filesIn(folder)).toEqual([]);
+
+        // A reset leaves no key: a later turn whose readers key is empty (a chat with no
+        // members) still starts fresh rather than inheriting the reset turn's files.
+        yield* fs.writeFileString(`${folder}/outside-note.md`, "Invented outside note");
+        expect(yield* memory.chatCheckout(orgA, lead, "team-room", { audienceKey: "" })).toBe(
+          folder,
+        );
         expect(yield* filesIn(folder)).toEqual([]);
       }).pipe(
         Effect.provide(
