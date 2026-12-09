@@ -1,10 +1,5 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import {
-  type AtomCommandResult,
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+import { executeStartTriage, TRIAGE_CLI_COMMAND } from "@t3tools/client-runtime/triage";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
@@ -19,7 +14,7 @@ import { writeTextToClipboard } from "./useCopyToClipboard";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import { useScratchProject } from "./useScratchProject";
 
-export const TRIAGE_CLI_COMMAND = "npx t3 triage";
+export { TRIAGE_CLI_COMMAND };
 
 const copyTriageCliCommand = () =>
   writeTextToClipboard(TRIAGE_CLI_COMMAND, {
@@ -64,30 +59,6 @@ export function useStartTriage() {
         data: { hideCopyButton: true },
       }),
     );
-  const failWith = (
-    result: Extract<AtomCommandResult<unknown, unknown>, { readonly _tag: "Failure" }>,
-  ) => {
-    if (isAtomCommandInterrupted(result)) return;
-    const error = squashAtomCommandFailure(result);
-    fail(thrownErrorMessage(error, m) ?? m(msg("An error occurred.")));
-  };
-
-  // `routeChanged` tells the steps the user went elsewhere while they waited;
-  // the draft then stays closed instead of pulling them away.
-  const openTriageDraft = async (environmentId: EnvironmentId, routeChanged: () => boolean) => {
-    const prepared = await prepare({
-      environmentId,
-      input: { client: currentClientMetadata() },
-    });
-    if (prepared._tag === "Failure") return failWith(prepared);
-    const project = await openScratch({ environmentId, input: {} });
-    if (project._tag === "Failure") return failWith(project);
-    if (routeChanged()) return;
-    // A null result means the user went elsewhere; only a throw is a failure.
-    await handleNewThread(scopeProjectRef(project.value.environmentId, project.value.id), {
-      prompt: prepared.value.prompt,
-    }).catch(() => fail(m(msg("T3 Code could not open a new thread."))));
-  };
 
   return async (environmentId: EnvironmentId) => {
     if (scratchWorkspaceRootFor(environmentId) === null) {
@@ -105,10 +76,26 @@ export function useStartTriage() {
         timeout: 0,
       });
     }, 400);
-    await openTriageDraft(
-      environmentId,
-      () => router.state.location.href !== requestingRouteHref,
-    ).finally(() => {
+    await executeStartTriage({
+      prepareTriage: () =>
+        prepare({
+          environmentId,
+          input: { client: currentClientMetadata() },
+        }),
+      openScratch: () => openScratch({ environmentId, input: {} }),
+      isRouteChanged: () => router.state.location.href !== requestingRouteHref,
+      resolveMessage: m,
+      prepareFailureMessage: msg("An error occurred."),
+      openScratchFailureMessage: msg("An error occurred."),
+      onFailure: fail,
+      // A null result means the user went elsewhere; only a throw is a failure.
+      openDraft: ({ prepared, scratch }) =>
+        handleNewThread(scopeProjectRef(scratch.environmentId, scratch.id), {
+          prompt: prepared.prompt,
+        }).catch(() => {
+          fail(m(msg("T3 Code could not open a new thread.")));
+        }),
+    }).finally(() => {
       clearTimeout(pendingTimer);
       if (pendingToastId !== undefined) toastManager.close(pendingToastId);
     });

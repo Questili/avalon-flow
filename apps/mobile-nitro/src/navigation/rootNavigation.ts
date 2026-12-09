@@ -59,7 +59,7 @@ export const activeNavigationRouteAtom = Atom.make<ActiveNavigationRoute>({
   threadRef: null,
 }).pipe(Atom.keepAlive, Atom.withLabel("nitro:active-navigation-route"));
 
-const selectedSplitDetailsAtom = Atom.make<
+export const selectedSplitDetailsAtom = Atom.make<
   Readonly<Partial<Record<keyof TabRoutes, SelectedSplitDetail>>>
 >({}).pipe(Atom.keepAlive, Atom.withLabel("nitro:selected-split-details"));
 

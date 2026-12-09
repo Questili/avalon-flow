@@ -1,15 +1,22 @@
-import type {
-  EnvironmentId,
-  ProjectId,
-  ScopedThreadRef,
-  ThreadHandoffProjectChoice,
+import {
+  resolveHandoffCloneRequest,
+  resolveHandoffProjectSelection,
+} from "@t3tools/client-runtime/handoff";
+import {
+  AuthOrchestrationOperateScope,
+  AuthSourceControlWriteScope,
+  type EnvironmentId,
+  type ProjectId,
+  type ScopedThreadRef,
+  type ThreadHandoffProjectChoice,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { useState } from "react";
 
-import { useAddProjectTargets } from "~/hooks/useAddProjectTargets";
 import { useLogicalProjectEnvironments } from "~/hooks/useLogicalProjectEnvironments";
 import { useProject, useProjects, useThreadShell } from "~/state/entities";
+import { useEnvironment } from "~/state/environments";
+import { useEnvironmentScope } from "~/state/session";
 import { openAddProjectToMachine } from "../AddProjectToMachineDialog";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 
@@ -26,52 +33,61 @@ export function useHandoffProject(
     thread ? { environmentId: threadRef.environmentId, projectId: thread.projectId } : null,
   );
   const projects = useProjects();
-  const cloneTargets = useAddProjectTargets(source, useLogicalProjectEnvironments(source, false));
+  const targetEnvironment = useEnvironment(targetId ?? null);
+  const logicalProjectEnvironments = useLogicalProjectEnvironments(source, false);
+  const mayClone = useEnvironmentScope(targetId ?? null, AuthSourceControlWriteScope);
+  const mayCreate = useEnvironmentScope(targetId ?? null, AuthOrchestrationOperateScope);
   const [picked, setPicked] = useState<{ environmentId: EnvironmentId; projectId: ProjectId }>();
-  const synced = needsProject
-    ? projects.filter((project) => project.environmentId === targetId)
-    : [];
-  const candidates =
-    needsProject && projectChoices
-      ? [
-          ...projectChoices,
-          ...synced.filter((project) => !projectChoices.some(({ id }) => id === project.id)),
-        ]
-      : synced;
-  const key = source?.repositoryIdentity?.canonicalKey;
-  const matches =
-    key && !projectChoices
-      ? synced.filter((project) => project.repositoryIdentity?.canonicalKey === key)
-      : [];
-  const project =
-    candidates.find(
-      (candidate) => picked?.environmentId === targetId && picked?.projectId === candidate.id,
-    ) ?? (matches.length === 1 ? matches[0] : undefined);
+
+  const { candidates, project, projectId } = resolveHandoffProjectSelection({
+    needsProject,
+    targetId,
+    projects,
+    source,
+    projectChoices,
+    picked,
+  });
+
+  const cloneRequest = resolveHandoffCloneRequest({
+    needsProject,
+    resolvedProject: project,
+    targetId,
+    source,
+    targetConnectionPhase: targetEnvironment?.connection.phase,
+    targetServerConfig: targetEnvironment?.serverConfig,
+    logicalProjectEnvironmentIds: logicalProjectEnvironments.map((env) => env.environmentId),
+    hasTargetScope: (scope) =>
+      scope === AuthSourceControlWriteScope
+        ? mayClone
+        : scope === AuthOrchestrationOperateScope
+          ? mayCreate
+          : false,
+  });
 
   const clone =
-    needsProject &&
-    project === undefined &&
-    source !== null &&
-    cloneTargets.some((target) => target.environmentId === targetId) &&
-    targetId !== undefined
+    cloneRequest !== null
       ? (onReady: (projectId: ProjectId) => void) =>
           openAddProjectToMachine({
-            projectRef: { projectId: source.id, environmentId: source.environmentId },
-            targetEnvironmentId: targetId,
+            projectRef: {
+              projectId: cloneRequest.sourceProjectId,
+              environmentId: cloneRequest.sourceEnvironmentId,
+            },
+            targetEnvironmentId: cloneRequest.environmentId,
             onReady: (target) => onReady(target.projectId),
           })
       : undefined;
 
   return {
-    projectId: project?.id,
+    projectId,
     clone,
     picker:
       needsProject && candidates.length > 0 ? (
         <Select
           value={project?.id ?? null}
           disabled={disabled}
-          onValueChange={(projectId) => {
-            if (projectId && targetId) setPicked({ environmentId: targetId, projectId });
+          onValueChange={(nextProjectId) => {
+            if (nextProjectId && targetId)
+              setPicked({ environmentId: targetId, projectId: nextProjectId });
           }}
         >
           <SelectTrigger size="sm" aria-label={gt`Choose a project`}>

@@ -1,15 +1,16 @@
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import {
-  isAtomCommandInterrupted,
-  runAtomCommand,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { executeStartTriage, TRIAGE_CLI_COMMAND } from "@t3tools/client-runtime/triage";
 import type { AuthClientPresentationMetadata, EnvironmentId } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 import { Platform } from "nitro-ui-core";
 
 import { m as mNow } from "../../i18n/messages.ts";
-import { openNewChatWithDraft } from "../../navigation/rootNavigation.ts";
+import {
+  type ActiveNavigationRoute,
+  activeNavigationRouteAtom,
+  openNewChatWithDraft,
+  selectedSplitDetailsAtom,
+} from "../../navigation/rootNavigation.ts";
 import { t3Platform } from "../../platform/native.ts";
 import { setComposerDraftText } from "../../state/composerDrafts.ts";
 import { beginNewChat, newChatDraftAtom, selectNewChatProject } from "../../state/newChat.ts";
@@ -17,8 +18,6 @@ import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import { copyText, showAlert } from "../../ui/uikit.ts";
-
-const CLI_COMMAND = "npx t3 triage";
 
 function nitroClientMetadata(): AuthClientPresentationMetadata {
   const build = t3Platform().getAppBuild();
@@ -40,23 +39,28 @@ function nitroClientMetadata(): AuthClientPresentationMetadata {
   };
 }
 
-function errorText(error: unknown, fallback: string): string {
-  return error instanceof Error ? (errorDisplayMessage(error, mNow) ?? error.message) : fallback;
-}
-
 function showTriageFailure(message: string): void {
   void showAlert(
     mNow(msg("Could not start triage")),
     mNow(
-      msg`${{ message }} Run ${{ command: CLI_COMMAND }} in a terminal on that machine instead.`,
+      msg`${{ message }} Run ${{ command: TRIAGE_CLI_COMMAND }} in a terminal on that machine instead.`,
     ),
     [
       { title: mNow(msg("Copy command")), style: "default" },
       { title: mNow(msg("OK")), style: "cancel" },
     ],
   ).then((index) => {
-    if (index === 0) copyText(CLI_COMMAND);
+    if (index === 0) copyText(TRIAGE_CLI_COMMAND);
   });
+}
+
+function isSameActiveRoute(left: ActiveNavigationRoute, right: ActiveNavigationRoute): boolean {
+  return (
+    left === right ||
+    (left.name === right.name &&
+      left.threadRef?.environmentId === right.threadRef?.environmentId &&
+      left.threadRef?.threadId === right.threadRef?.threadId)
+  );
 }
 
 /**
@@ -65,49 +69,40 @@ function showTriageFailure(message: string): void {
  * project, pre-fills a NewChat draft with the triage playbook prompt, and opens NewChat.
  */
 export async function startTriage(environmentId: EnvironmentId): Promise<void> {
-  const scratch = await runAtomCommand(
-    appAtomRegistry,
-    projectEnvironment.openScratch,
-    { environmentId, input: {} },
-    { reportFailure: false },
-  );
-  if (scratch._tag === "Failure") {
-    if (!isAtomCommandInterrupted(scratch)) {
-      showTriageFailure(
-        errorText(
-          squashAtomCommandFailure(scratch),
-          mNow(msg("This machine cannot start threads without a project.")),
-        ),
-      );
-    }
-    return;
-  }
+  const startActiveRoute = appAtomRegistry.get(activeNavigationRouteAtom);
+  const startSplitDetails = appAtomRegistry.get(selectedSplitDetailsAtom);
+  const isRouteChanged = () =>
+    !isSameActiveRoute(appAtomRegistry.get(activeNavigationRouteAtom), startActiveRoute) ||
+    appAtomRegistry.get(selectedSplitDetailsAtom) !== startSplitDetails;
 
-  const prepared = await runAtomCommand(
-    appAtomRegistry,
-    serverEnvironment.prepareTriage,
-    { environmentId, input: { client: nitroClientMetadata() } },
-    { reportFailure: false },
-  );
-  if (prepared._tag === "Failure") {
-    if (!isAtomCommandInterrupted(prepared)) {
-      showTriageFailure(
-        errorText(
-          squashAtomCommandFailure(prepared),
-          mNow(msg("The server could not prepare it.")),
-        ),
-      );
-    }
-    return;
-  }
-
-  beginNewChat();
-  selectNewChatProject(environmentId, scratch.value.id);
-  const draft = appAtomRegistry.get(newChatDraftAtom);
-  if (draft !== null) {
-    setComposerDraftText(`${environmentId}:${draft.threadId}`, prepared.value.prompt);
-  }
-  openNewChatWithDraft();
+  await executeStartTriage({
+    prepareTriage: () =>
+      runAtomCommand(
+        appAtomRegistry,
+        serverEnvironment.prepareTriage,
+        { environmentId, input: { client: nitroClientMetadata() } },
+        { reportFailure: false },
+      ),
+    openScratch: () =>
+      runAtomCommand(
+        appAtomRegistry,
+        projectEnvironment.openScratch,
+        { environmentId, input: {} },
+        { reportFailure: false },
+      ),
+    isRouteChanged,
+    resolveMessage: mNow,
+    onFailure: showTriageFailure,
+    openDraft: ({ prepared, scratch }) => {
+      beginNewChat();
+      selectNewChatProject(environmentId, scratch.id);
+      const draft = appAtomRegistry.get(newChatDraftAtom);
+      if (draft !== null) {
+        setComposerDraftText(`${environmentId}:${draft.threadId}`, prepared.prompt);
+      }
+      openNewChatWithDraft();
+    },
+  });
 }
 
 export function useStartTriage() {

@@ -1,5 +1,8 @@
 import { StackActions, useNavigation } from "@react-navigation/native";
-import { getCloneDirectoryName } from "@t3tools/client-runtime/operations/projects";
+import {
+  resolveHandoffCloneRequest,
+  resolveHandoffProjectSelection,
+} from "@t3tools/client-runtime/handoff";
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
@@ -9,12 +12,12 @@ import {
   type ThreadHandoffProjectChoice,
   type TurnItemId,
 } from "@t3tools/contracts";
-import { withoutRemoteUrlCredentials } from "@t3tools/shared/cloneUrl";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { useProject, useProjects, useThreadShell } from "../../state/entities";
+import { useEnvironmentPresentation } from "../../state/presentation";
 import { useEnvironmentScope } from "../../state/session";
 import { SettingsSection } from "../settings/components/SettingsSection";
 
@@ -33,45 +36,47 @@ export function useHandoffProject(
     thread ? { environmentId: threadRef.environmentId, projectId: thread.projectId } : null,
   );
   const projects = useProjects();
+  const { presentation: targetPresentation } = useEnvironmentPresentation(targetId ?? null);
   const mayClone = useEnvironmentScope(targetId ?? null, AuthSourceControlWriteScope);
   const mayCreate = useEnvironmentScope(targetId ?? null, AuthOrchestrationOperateScope);
   const [picked, setPicked] = useState<{ environmentId: EnvironmentId; projectId: ProjectId }>();
-  const synced = needsProject
-    ? projects.filter((project) => project.environmentId === targetId)
-    : [];
-  const candidates =
-    needsProject && projectChoices
-      ? [
-          ...projectChoices,
-          ...synced.filter((project) => !projectChoices.some(({ id }) => id === project.id)),
-        ]
-      : synced;
-  const key = source?.repositoryIdentity?.canonicalKey;
-  const matches =
-    key && !projectChoices
-      ? synced.filter((project) => project.repositoryIdentity?.canonicalKey === key)
-      : [];
-  const project =
-    candidates.find(
-      (candidate) => picked?.environmentId === targetId && picked?.projectId === candidate.id,
-    ) ?? (matches.length === 1 ? matches[0] : undefined);
-  const remoteUrl = withoutRemoteUrlCredentials(
-    source?.repositoryIdentity?.origin?.remoteUrl ??
-      source?.repositoryIdentity?.locator.remoteUrl ??
-      "",
-  );
+
+  const { synced, candidates, project, projectId } = resolveHandoffProjectSelection({
+    needsProject,
+    targetId,
+    projects,
+    source,
+    projectChoices,
+    picked,
+  });
+
+  const cloneRequest = resolveHandoffCloneRequest({
+    needsProject,
+    resolvedProject: project,
+    targetId,
+    source,
+    targetConnectionPhase: targetPresentation?.connection.phase,
+    targetServerConfig: targetPresentation?.serverConfig,
+    targetProjects: synced,
+    hasTargetScope: (scope) =>
+      scope === AuthSourceControlWriteScope
+        ? mayClone
+        : scope === AuthOrchestrationOperateScope
+          ? mayCreate
+          : false,
+  });
 
   return {
-    projectId: project?.id,
+    projectId,
     clone:
-      needsProject && project === undefined && targetId && mayClone && mayCreate && remoteUrl
+      cloneRequest !== null
         ? () =>
             navigation.dispatch(
               StackActions.push("AddProjectDestination", {
-                environmentId: targetId,
-                remoteUrl,
-                repositoryTitle: source?.title,
-                repositoryName: getCloneDirectoryName(remoteUrl),
+                environmentId: cloneRequest.environmentId,
+                remoteUrl: cloneRequest.remoteUrl,
+                repositoryTitle: cloneRequest.repositoryTitle,
+                repositoryName: cloneRequest.repositoryName,
                 handoff: { ...threadRef, turnItemId },
               }),
             )

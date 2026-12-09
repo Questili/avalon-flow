@@ -96,6 +96,10 @@
       "types": "./src/handoff.ts",
       "default": "./src/handoff.ts"
     },
+    "./triage": {
+      "types": "./src/triage.ts",
+      "default": "./src/triage.ts"
+    },
     "./device/stream": {
       "types": "./src/device/stream.ts",
       "default": "./src/device/stream.ts"

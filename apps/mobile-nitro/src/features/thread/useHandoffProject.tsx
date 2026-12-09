@@ -1,5 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { getCloneDirectoryName } from "@t3tools/client-runtime/operations/projects";
+import type { EnvironmentPresentation } from "@t3tools/client-runtime/connection";
+import {
+  resolveHandoffCloneRequest,
+  resolveHandoffProjectSelection,
+} from "@t3tools/client-runtime/handoff";
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
@@ -9,7 +13,7 @@ import {
   type ThreadHandoffProjectChoice,
   type TurnItemId,
 } from "@t3tools/contracts";
-import { withoutRemoteUrlCredentials } from "@t3tools/shared/cloneUrl";
+import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
 import { useState } from "react";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
@@ -17,6 +21,7 @@ import { Text, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
 import type { DetailRoutes } from "../../routes.ts";
+import { environmentPresentations } from "../../state/environments.ts";
 import { useEnvironmentScope } from "../../state/server.ts";
 import {
   environmentProjects,
@@ -27,6 +32,10 @@ import { GroupedSection } from "../../ui/Grouped.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
+
+const EMPTY_ENVIRONMENT_PRESENTATION_ATOM = Atom.make<EnvironmentPresentation | null>(null).pipe(
+  Atom.withLabel("nitro:handoff-environment-presentation:empty"),
+);
 
 function ProjectChoiceRow(props: {
   readonly label: string;
@@ -83,44 +92,50 @@ export function useHandoffProject(
   const thread = useAtomValue(environmentThreadShells.threadShellAtom(threadRef));
   const source = useAtomValue(projectAtomOrNone(threadRef.environmentId, thread?.projectId));
   const projects = useAtomValue(environmentProjects.projectsAtom);
+  const targetPresentation = useAtomValue(
+    targetId === undefined
+      ? EMPTY_ENVIRONMENT_PRESENTATION_ATOM
+      : environmentPresentations.presentationAtom(targetId),
+  );
   const mayClone = useEnvironmentScope(targetId ?? null, AuthSourceControlWriteScope);
   const mayCreate = useEnvironmentScope(targetId ?? null, AuthOrchestrationOperateScope);
   const [picked, setPicked] = useState<{ environmentId: EnvironmentId; projectId: ProjectId }>();
-  const synced = needsProject
-    ? projects.filter((project) => project.environmentId === targetId)
-    : [];
-  const candidates =
-    needsProject && projectChoices
-      ? [
-          ...projectChoices,
-          ...synced.filter((project) => !projectChoices.some(({ id }) => id === project.id)),
-        ]
-      : synced;
-  const key = source?.repositoryIdentity?.canonicalKey;
-  const matches =
-    key && !projectChoices
-      ? synced.filter((project) => project.repositoryIdentity?.canonicalKey === key)
-      : [];
-  const project =
-    candidates.find(
-      (candidate) => picked?.environmentId === targetId && picked?.projectId === candidate.id,
-    ) ?? (matches.length === 1 ? matches[0] : undefined);
-  const remoteUrl = withoutRemoteUrlCredentials(
-    source?.repositoryIdentity?.origin?.remoteUrl ??
-      source?.repositoryIdentity?.locator.remoteUrl ??
-      "",
-  );
+
+  const { synced, candidates, project, projectId } = resolveHandoffProjectSelection({
+    needsProject,
+    targetId,
+    projects,
+    source,
+    projectChoices,
+    picked,
+  });
+
+  const cloneRequest = resolveHandoffCloneRequest({
+    needsProject,
+    resolvedProject: project,
+    targetId,
+    source,
+    targetConnectionPhase: targetPresentation?.connection.phase,
+    targetServerConfig: targetPresentation?.serverConfig,
+    targetProjects: synced,
+    hasTargetScope: (scope) =>
+      scope === AuthSourceControlWriteScope
+        ? mayClone
+        : scope === AuthOrchestrationOperateScope
+          ? mayCreate
+          : false,
+  });
 
   return {
-    projectId: project?.id,
+    projectId,
     clone:
-      needsProject && project === undefined && targetId && mayClone && mayCreate && remoteUrl
+      cloneRequest !== null
         ? () =>
             navigation.push("AddProjectDestination", {
-              environmentId: targetId,
-              remoteUrl,
-              repositoryTitle: source?.title ?? getCloneDirectoryName(remoteUrl),
-              repositoryName: getCloneDirectoryName(remoteUrl),
+              environmentId: cloneRequest.environmentId,
+              remoteUrl: cloneRequest.remoteUrl,
+              repositoryTitle: cloneRequest.repositoryTitle,
+              repositoryName: cloneRequest.repositoryName,
               handoff: {
                 environmentId: threadRef.environmentId,
                 threadId: threadRef.threadId,

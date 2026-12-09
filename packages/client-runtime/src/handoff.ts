@@ -1,19 +1,31 @@
-import type {
-  ModelSelection,
-  OrchestrationV2ModelSwitch,
-  OrchestrationV2Run,
-  OrchestrationV2TurnItem,
-  ProviderInstanceId,
-  ServerProvider,
-  ServerProviderModel,
+import {
+  AuthOrchestrationOperateScope,
+  AuthSourceControlWriteScope,
+  type AuthEnvironmentScope,
+  type EnvironmentId,
+  type ModelSelection,
+  type OrchestrationV2ModelSwitch,
+  type OrchestrationV2Run,
+  type OrchestrationV2TurnItem,
+  type ProjectId,
+  type ProviderInstanceId,
+  type ServerProvider,
+  type ServerProviderModel,
+  type ThreadHandoffProjectChoice,
 } from "@t3tools/contracts";
+import { withoutRemoteUrlCredentials } from "@t3tools/shared/cloneUrl";
 import {
   getModelSelectionStringOptionValue,
   getProviderOptionCurrentValue,
 } from "@t3tools/shared/model";
 
+import type {
+  EnvironmentConnectionPhase,
+  EnvironmentServerConfig,
+} from "./connection/presentation.ts";
 import { isReasoningSelect } from "./modelTraits.ts";
-import type { ThreadStructure } from "./state/models.ts";
+import { canCreateProjectInEnvironment, getCloneDirectoryName } from "./operations/projects.ts";
+import type { EnvironmentProject, ThreadStructure } from "./state/models.ts";
 import { REASONING_EFFORT_OPTION_IDS } from "./state/threadExecution.ts";
 
 export type HandoffTimelineRun = Pick<
@@ -135,4 +147,197 @@ function resolveEffort(
     getProviderOptionCurrentValue(descriptor, selection);
   if (typeof value !== "string") return undefined;
   return { value, label: descriptor.options.find((option) => option.id === value)?.label ?? value };
+}
+
+export type HandoffProjectLike = Pick<
+  EnvironmentProject,
+  "id" | "environmentId" | "title" | "workspaceRoot" | "repositoryIdentity"
+>;
+
+export type HandoffProjectCandidate = Pick<
+  ThreadHandoffProjectChoice,
+  "id" | "title" | "workspaceRoot"
+>;
+
+export interface HandoffPickedProject {
+  readonly environmentId: EnvironmentId;
+  readonly projectId: ProjectId;
+}
+
+export interface ResolveHandoffProjectSelectionInput<
+  TProject extends HandoffProjectLike = HandoffProjectLike,
+> {
+  readonly needsProject: boolean;
+  readonly targetId: EnvironmentId | undefined;
+  readonly projects: ReadonlyArray<TProject>;
+  readonly source: Pick<EnvironmentProject, "repositoryIdentity"> | null | undefined;
+  readonly projectChoices?: ReadonlyArray<ThreadHandoffProjectChoice> | undefined;
+  readonly picked?: HandoffPickedProject | undefined;
+}
+
+export interface HandoffProjectSelection<TProject extends HandoffProjectLike = HandoffProjectLike> {
+  readonly synced: ReadonlyArray<TProject>;
+  readonly candidates: ReadonlyArray<HandoffProjectCandidate>;
+  readonly matches: ReadonlyArray<TProject>;
+  readonly project: HandoffProjectCandidate | undefined;
+  readonly projectId: ProjectId | undefined;
+}
+
+/**
+ * Resolves the destination project candidates and active selection for a thread handoff.
+ */
+export function resolveHandoffProjectSelection<
+  TProject extends HandoffProjectLike = HandoffProjectLike,
+>(input: ResolveHandoffProjectSelectionInput<TProject>): HandoffProjectSelection<TProject> {
+  const { needsProject, targetId, projects, source, projectChoices, picked } = input;
+  const synced =
+    needsProject && targetId !== undefined
+      ? projects.filter((project) => project.environmentId === targetId)
+      : [];
+
+  let candidates: ReadonlyArray<HandoffProjectCandidate>;
+  if (needsProject && projectChoices !== undefined) {
+    const seen = new Set<ProjectId>();
+    const merged: HandoffProjectCandidate[] = [];
+    for (const choice of projectChoices) {
+      if (seen.has(choice.id)) continue;
+      seen.add(choice.id);
+      merged.push(choice);
+    }
+    for (const project of synced) {
+      if (seen.has(project.id)) continue;
+      seen.add(project.id);
+      merged.push(project);
+    }
+    candidates = merged;
+  } else {
+    candidates = synced;
+  }
+
+  const key = source?.repositoryIdentity?.canonicalKey;
+  const matches =
+    key && projectChoices === undefined
+      ? synced.filter((project) => project.repositoryIdentity?.canonicalKey === key)
+      : [];
+
+  const project =
+    candidates.find(
+      (candidate) =>
+        targetId !== undefined &&
+        picked?.environmentId === targetId &&
+        picked.projectId === candidate.id,
+    ) ?? (matches.length === 1 ? matches[0] : undefined);
+
+  return {
+    synced,
+    candidates,
+    matches,
+    project,
+    projectId: project?.id,
+  };
+}
+
+export type HandoffCloneSourceProject = Pick<
+  EnvironmentProject,
+  "id" | "environmentId" | "repositoryIdentity"
+> & {
+  readonly title?: string | null | undefined;
+};
+
+export interface ResolveHandoffCloneRequestInput {
+  readonly needsProject: boolean;
+  readonly resolvedProject: Pick<HandoffProjectCandidate, "id"> | undefined;
+  readonly targetId: EnvironmentId | undefined;
+  readonly source: HandoffCloneSourceProject | null | undefined;
+  readonly targetConnectionPhase: EnvironmentConnectionPhase | null | undefined;
+  readonly targetServerConfig: EnvironmentServerConfig | null | undefined;
+  readonly logicalProjectEnvironmentIds?: Iterable<EnvironmentId> | undefined;
+  readonly targetProjects?:
+    | ReadonlyArray<Pick<EnvironmentProject, "repositoryIdentity">>
+    | undefined;
+  readonly hasTargetScope: (scope: AuthEnvironmentScope) => boolean;
+}
+
+export interface HandoffCloneRequest {
+  readonly environmentId: EnvironmentId;
+  readonly sourceProjectId: ProjectId;
+  readonly sourceEnvironmentId: EnvironmentId;
+  readonly remoteUrl: string;
+  readonly repositoryName: string;
+  readonly repositoryTitle: string;
+}
+
+/**
+ * Resolves a sanitized clone request for a thread handoff when the target machine is eligible
+ * to clone the source repository.
+ */
+export function resolveHandoffCloneRequest(
+  input: ResolveHandoffCloneRequestInput,
+): HandoffCloneRequest | null {
+  const {
+    needsProject,
+    resolvedProject,
+    targetId,
+    source,
+    targetConnectionPhase,
+    targetServerConfig,
+    logicalProjectEnvironmentIds,
+    targetProjects,
+    hasTargetScope,
+  } = input;
+
+  if (!needsProject || resolvedProject !== undefined || targetId === undefined || !source) {
+    return null;
+  }
+
+  if (!canCreateProjectInEnvironment(targetConnectionPhase) || targetServerConfig == null) {
+    return null;
+  }
+
+  if (source.environmentId === targetId) {
+    return null;
+  }
+
+  if (logicalProjectEnvironmentIds !== undefined) {
+    for (const environmentId of logicalProjectEnvironmentIds) {
+      if (environmentId === targetId) return null;
+    }
+  } else if (targetProjects !== undefined) {
+    const sourceKey = source.repositoryIdentity?.canonicalKey;
+    if (
+      sourceKey &&
+      targetProjects.some((project) => project.repositoryIdentity?.canonicalKey === sourceKey)
+    ) {
+      return null;
+    }
+  }
+
+  if (
+    !hasTargetScope(AuthSourceControlWriteScope) ||
+    !hasTargetScope(AuthOrchestrationOperateScope)
+  ) {
+    return null;
+  }
+
+  const rawRemoteUrl =
+    source.repositoryIdentity?.origin?.remoteUrl ??
+    source.repositoryIdentity?.locator.remoteUrl ??
+    "";
+  const remoteUrl = withoutRemoteUrlCredentials(rawRemoteUrl).trim();
+  if (!remoteUrl) {
+    return null;
+  }
+
+  const repositoryName = getCloneDirectoryName(remoteUrl);
+  const sourceTitle = source.title?.trim();
+  const repositoryTitle = sourceTitle && sourceTitle.length > 0 ? sourceTitle : repositoryName;
+
+  return {
+    environmentId: targetId,
+    sourceProjectId: source.id,
+    sourceEnvironmentId: source.environmentId,
+    remoteUrl,
+    repositoryName,
+    repositoryTitle,
+  };
 }
