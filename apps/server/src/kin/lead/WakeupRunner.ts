@@ -2825,7 +2825,8 @@ const make = Effect.gen(function* () {
             const triage = shared ? yield* outsideTriage(row).pipe(provideSql) : undefined;
             // Turns reading outside content work in a fresh folder of their own, apart from the
             // chat's kept one. The chat's folder is kept only while the people behind its turns
-            // (`peopleBehind`, the sight a turn runs with) and their level hold.
+            // (`peopleBehind`, the sight a turn runs with) and their level hold. Someone removed
+            // stays in the key: a turn still runs at their sight, narrower than without them.
             const outsideContent = bills || outside !== undefined || triage !== undefined;
             const behind =
               ownFolder && !outsideContent && folderChat !== ""
@@ -2836,11 +2837,11 @@ const make = Effect.gen(function* () {
               behindIds.length === 0
                 ? []
                 : yield* sql<{ reader: string }>`SELECT p.person_id || ':' ||
-                      CASE WHEN ${sql.literal(isOwnerLevelSql("p"))} THEN 'owner' ELSE 'teammate' END
+                      CASE WHEN p.removed_at IS NOT NULL THEN 'removed'
+                        WHEN ${sql.literal(isOwnerLevelSql("p"))} THEN 'owner' ELSE 'teammate' END
                       AS reader
                     FROM kin_people p
                     WHERE p.org_id = ${orgId} AND p.person_id IN ${sql.in([...new Set(behindIds)])}
-                      AND p.removed_at IS NULL
                     ORDER BY reader`;
             const folder = ownFolder
               ? yield* memory.chatCheckout(

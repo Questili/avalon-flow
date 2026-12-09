@@ -3168,6 +3168,80 @@ it.effect("a teammate's restart of the owner's reminder reminds with the teammat
   }).pipe(Effect.provide(layerFor([reminder])));
 });
 
+it.effect(
+  "a teammate's restart of a group's own reminder hands it on with the teammate's reach",
+  () => {
+    const reminder = makeDeferral("def-g", {
+      on_due: "remind",
+      chat: KinChatId.make("group-a"),
+      source_event: KinEventId.make("set-event"),
+      said_by: "owner",
+      for_chat: true,
+    });
+    return Effect.gen(function* () {
+      yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      const repo = yield* Repository.KinChatRepository;
+      const lead = KinAgentId.make(`lead-${orgId}`);
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at)
+      VALUES ('arjun', ${orgId}, 'arjun', 'Arjun', 'member', 0)`;
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at, direct_key)
+      VALUES ('group-a', ${orgId}, 'team_group', 'Plans', 0, '1970-01-01T00:00:00.000Z', NULL)`;
+      for (const [memberId, principal] of [
+        ["group-owner", { _tag: "person", personId: KinPersonId.make(`owner-${orgId}`) }],
+        ["group-lead", { _tag: "agent", agentId: lead }],
+        ["group-arjun", { _tag: "person", personId: KinPersonId.make("arjun") }],
+      ] as const)
+        yield* repo.addMember({
+          orgId,
+          chatId: KinChatId.make("group-a"),
+          memberId: KinMemberId.make(memberId),
+          principal,
+          role: "member",
+          joinedAt: "1970-01-01T00:00:00.000Z",
+          leftAt: null,
+          mutedUntil: null,
+        });
+      const asked = {
+        _tag: "chat.message",
+        orgId,
+        agentId: lead,
+        eventId: "set-event",
+        receivedAt: "1970-01-01T00:00:00.000Z",
+        dedupeKey: null,
+        provenance: { _tag: "human", personId: `owner-${orgId}`, memberId: "group-owner" },
+        chatId: "group-a",
+        messageId: "set-message",
+      };
+      // The owner asked in the group, which everyone there read: a shared turn.
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, started_at, status,
+        event_ids, audience) VALUES ('set-wake', ${orgId}, ${lead}, 'test', 0, 'completed',
+        '["set-event"]', 'shared')`;
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+        queued_at, state, wakeup_id)
+      VALUES ('set-event', ${orgId}, ${lead}, 'chat.message', 'P0', ${JSON.stringify(asked)}, 0, 0,
+        'done', 'set-wake')`;
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+        author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
+      VALUES ('set-message', ${orgId}, 'group-a', 1, 'human', ${`owner-${orgId}`}, 'group-owner',
+        'owner', 'text', 'remind us to send the report', '[]', 'posted', '1970-01-01T00:00:00.000Z')`;
+      yield* sql`UPDATE kin_chats SET last_seq = 1 WHERE chat_id = 'group-a'`;
+      yield* (yield* TriggerService.KinTriggerService).syncItem(reminder);
+      // With no row in Scheduled to fix its words, the lead writes it in the group.
+      yield* sql`DELETE FROM kin_scheduled_memory WHERE org_id = ${orgId} AND item_id = 'def-g'`;
+      yield* restartedBy("def-g", "arjun");
+      yield* tick(dueAt);
+      const handed = yield* sql<{ personId: string | null; chatId: string | null }>`SELECT
+        json_extract(json, '$.origin.personId') AS "personId",
+        json_extract(json, '$.origin.chatId') AS "chatId"
+      FROM kin_events WHERE org_id = ${orgId} AND tag = 'deferral.due'
+        AND json_extract(json, '$.subject.type') = 'reminder'
+        AND json_extract(json, '$.subject.itemId') = 'def-g'`;
+      assert.deepStrictEqual(handed, [{ personId: "arjun", chatId: "group-a" }]);
+    }).pipe(Effect.provide(layerFor([reminder])));
+  },
+);
+
 it.effect.each(["start", "remind", "chase"] as const)(
   "a %s follow-up started again by someone since removed from the company doesn't fire",
   (onDue) => {

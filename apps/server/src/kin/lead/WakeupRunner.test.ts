@@ -9778,13 +9778,14 @@ describe("WakeupRunner", () => {
         yield* sql`UPDATE kin_people SET access = 'member' WHERE org_id = ${orgId} AND person_id = 'teammate'`;
         assert.strictEqual(yield* reactAgain("demoted", 10), bothReaders);
         yield* sql`UPDATE kin_people SET removed_at = ${at} WHERE org_id = ${orgId} AND person_id = 'teammate'`;
-        assert.strictEqual(yield* reactAgain("removed", 11), "owner:owner");
+        // Removed, they stay behind its turns at their own narrower sight: never the owner's folder.
+        assert.strictEqual(yield* reactAgain("removed", 11), "owner:owner,teammate:removed");
         // Someone not in the chat whose act the turn carries out is behind it too (`peopleBehind`).
         yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
           VALUES ('outsider', ${orgId}, 'outsider', 'Outsider', ${at}, 'member')`;
         assert.strictEqual(
           yield* reactAgain("outsider-reacts", 12, "outsider"),
-          "outsider:teammate,owner:owner",
+          "outsider:teammate,owner:owner,teammate:removed",
         );
       }).pipe(
         Effect.provide(
