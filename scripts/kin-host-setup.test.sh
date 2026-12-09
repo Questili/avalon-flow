@@ -35,7 +35,8 @@ for existing in \
   /etc/systemd/system/kin-agent.slice \
   /etc/systemd/system/kin-agent.socket \
   /etc/systemd/system/kin-agent@.service \
-  /etc/systemd/system/kin-agent-firewall.service; do
+  /etc/systemd/system/kin-agent-firewall.service \
+  /etc/systemd/system/sockets.target.wants/kin-agent.socket; do
   if [ -e "$existing" ] || [ -L "$existing" ]; then
     echo "Refusing: $existing already exists on this machine." >&2
     exit 1
@@ -87,20 +88,38 @@ FAKE_OLD_BWRAP_DIR="$(mktemp -d /tmp/kin-old-bwrap-XXXXXX)"
 TEST_NODE_STAGE=""
 NODE_ARGS=()
 
-# If no root-owned system node >= 22.12 exists, stage KIN_TEST_NODE_BIN under root-owned /opt.
+# Verify a node binary is root-owned (including resolved target) and >= 22.12.
+is_safe_root_node_22() {
+  local cand="$1" resolved ver
+  [ -n "$cand" ] && [ -x "$cand" ] || return 1
+  resolved="$(readlink -f "$cand" 2>/dev/null || true)"
+  [ -n "$resolved" ] && [ -f "$resolved" ] && [ -x "$resolved" ] || return 1
+  [ "$(stat -c %u "$resolved" 2>/dev/null || echo 1)" = 0 ] || return 1
+  ver="$("$resolved" -p 'process.versions.node' 2>/dev/null || true)"
+  [ -n "$ver" ] && dpkg --compare-versions "$ver" ge "22.12.0" 2>/dev/null
+}
+
 has_sys_node_22() {
-  local cand ver
+  local cand
   for cand in /usr/bin/node /usr/local/bin/node; do
-    [ -x "$cand" ] || continue
-    ver="$("$cand" -p 'process.versions.node' 2>/dev/null || true)"
-    if [ -n "$ver" ] && dpkg --compare-versions "$ver" ge "22.12.0" 2>/dev/null; then
+    if is_safe_root_node_22 "$cand"; then
       return 0
     fi
   done
   return 1
 }
-if ! has_sys_node_22; then
-  NODE_SRC="${KIN_TEST_NODE_BIN:-$(command -v node 2>/dev/null || true)}"
+
+if [ -n "${KIN_TEST_NODE_BIN:-}" ] && [ -x "$KIN_TEST_NODE_BIN" ]; then
+  if is_safe_root_node_22 "$KIN_TEST_NODE_BIN"; then
+    NODE_ARGS=(--node "$KIN_TEST_NODE_BIN")
+  else
+    TEST_NODE_STAGE="/opt/kin-test-node-$$"
+    install -d -m 0755 -o root -g root "$TEST_NODE_STAGE"
+    install -m 0755 -o root -g root "$(readlink -f "$KIN_TEST_NODE_BIN")" "$TEST_NODE_STAGE/node"
+    NODE_ARGS=(--node "$TEST_NODE_STAGE/node")
+  fi
+elif ! has_sys_node_22; then
+  NODE_SRC="$(command -v node 2>/dev/null || true)"
   if [ -n "$NODE_SRC" ] && [ -x "$NODE_SRC" ]; then
     TEST_NODE_STAGE="/opt/kin-test-node-$$"
     install -d -m 0755 -o root -g root "$TEST_NODE_STAGE"
@@ -110,17 +129,27 @@ if ! has_sys_node_22; then
 fi
 
 cleanup() {
-  local kin_uid
-  systemctl disable --now kin-agent.socket kin-agent-firewall.service >/dev/null 2>&1 || true
-  systemctl stop 'kin-agent@*.service' kin-agent.slice >/dev/null 2>&1 || true
+  local kin_uid unit
+  # Disable and stop each unit individually so a missing unit never aborts cleanup of the others.
+  for unit in kin-agent.socket kin-agent-firewall.service; do
+    systemctl disable --now "$unit" >/dev/null 2>&1 || true
+    systemctl stop "$unit" >/dev/null 2>&1 || true
+  done
+  systemctl stop 'kin-agent@*.service' >/dev/null 2>&1 || true
+  systemctl stop kin-agent.slice >/dev/null 2>&1 || true
   rm -f \
     /etc/systemd/system/kin-agent.slice \
     /etc/systemd/system/kin-agent.socket \
     /etc/systemd/system/kin-agent@.service \
-    /etc/systemd/system/kin-agent-firewall.service
+    /etc/systemd/system/kin-agent-firewall.service \
+    /etc/systemd/system/sockets.target.wants/kin-agent.socket \
+    /etc/systemd/system/multi-user.target.wants/kin-agent-firewall.service
+  find /etc/systemd/system -maxdepth 2 -name 'kin-agent*' -delete >/dev/null 2>&1 || true
   systemctl daemon-reload >/dev/null 2>&1 || true
   # Reset only the units this test created, never unrelated failed units on a developer host (S9).
-  systemctl reset-failed kin-agent.socket kin-agent.slice kin-agent-firewall.service 'kin-agent@*.service' >/dev/null 2>&1 || true
+  for unit in kin-agent.socket kin-agent.slice kin-agent-firewall.service 'kin-agent@*.service'; do
+    systemctl reset-failed "$unit" >/dev/null 2>&1 || true
+  done
 
   if command -v nft >/dev/null 2>&1 && nft list table inet kin_agent >/dev/null 2>&1; then
     nft delete table inet kin_agent >/dev/null 2>&1 || true
@@ -216,6 +245,12 @@ echo "== 3. First real run with full root-owned /opt/kin-agent install =="
 "$SRC_STAGE/host/setup.sh" --user "$KIN_USER" --agent-user "$AGENT_USER" "${NODE_ARGS[@]}" >"$LOG_DIR/run1.log" 2>&1 || true
 echo "--- Checklist from run 1 ---"
 sed -n '/^Avalon Flow host checklist/,$p' "$LOG_DIR/run1.log"
+
+if grep -Eq 'Skipping agent fence setup:|– agent fence: skipped' "$LOG_DIR/run1.log"; then
+  echo "--- run1.log ---" >&2
+  cat "$LOG_DIR/run1.log" >&2
+  fail "agent fence was skipped on Step 3 (this run is meant to prove the full fence install)"
+fi
 
 assert_grep "✓ agent user $AGENT_USER exists, no login, no extra groups" "$LOG_DIR/run1.log" "check 1: agent user"
 assert_grep "✓ agent folders owned correctly \(/var/lib/kin-agent\)" "$LOG_DIR/run1.log" "check 2: agent folders"
@@ -392,13 +427,28 @@ JSON
   runuser -u "$KIN_USER" -- rm -f "/var/lib/kin-agent/tools/fonts-evil"
 
   # 7b. Combined E2E: socket -> unit -> runner -> sandbox:
-  # - command output back + agent uid + synced tool executable from /var/lib/kin-agent/tools
+  # - command output back + agent uid + 0700 source tools synced via update.sh's sync_agent_tools
+  #   into /var/lib/kin-agent/tools and actually executed by $AGENT_USER inside the fence
   # - internet rule refusing a host listener with HTTP 403 via --noproxy '' AND raw TCP 000
   # - unit walls (/etc/resolv.conf readable, /mnt/c absent, /run sockets absent, nested unshare refused,
   #   AF_VSOCK / io_uring / request_key / ptrace blocked)
   # - run home folder /var/lib/kin-agent/homes/<run> cleaned up after exit
-  runuser -u "$KIN_USER" -- install -d -m 0750 "/var/lib/kin-agent/tools/kin-tools"
-  runuser -u "$KIN_USER" -- sh -c 'printf "#!/bin/sh\necho SYNCED_TOOL_OK\n" >"$1" && chmod 0750 "$1"' sh "/var/lib/kin-agent/tools/kin-tools/hello-tool"
+  runuser -u "$KIN_USER" -- sh -c '
+    set -eu
+    mkdir -p "$HOME/.t3/kin-tools" "$HOME/.local/share/mise/installs/node/26.0.0/bin"
+    printf "#!/bin/sh\necho SYNCED_TOOL_OK\n" >"$HOME/.t3/kin-tools/hello-tool"
+    chmod 0700 "$HOME/.t3/kin-tools/hello-tool"
+    printf "#!/bin/sh\necho NESTED_TOOL_OK\n" >"$HOME/.local/share/mise/installs/node/26.0.0/bin/nested-tool"
+    chmod 0700 "$HOME/.local/share/mise/installs/node/26.0.0/bin/nested-tool"
+    bash -c ". \"$1\" && sync_agent_tools" _ "$2"
+  ' sh "$SRC_STAGE/host/update.sh" "$SRC_STAGE/host/update.sh"
+  # Verify synced tools inherited group $AGENT_USER and parent sub-folder kept setgid.
+  [ "$(stat -c '%G' /var/lib/kin-agent/tools/kin-tools/hello-tool)" = "$AGENT_USER" ] ||
+    fail "synced tool did not inherit group $AGENT_USER (got $(stat -c '%U:%G %a' /var/lib/kin-agent/tools/kin-tools/hello-tool))"
+  [ "$(stat -c '%G' /var/lib/kin-agent/tools/mise/installs/node/26.0.0/bin/nested-tool)" = "$AGENT_USER" ] ||
+    fail "nested synced tool did not inherit group $AGENT_USER"
+  [ "$(stat -c '%a' /var/lib/kin-agent/tools/mise)" = "2750" ] ||
+    fail "/var/lib/kin-agent/tools/mise lost setgid bit (got $(stat -c '%a' /var/lib/kin-agent/tools/mise))"
 
   # Start a host listener on a random loopback port to prove the internet rule refuses it.
   HOST_PORT_FILE="$LOG_DIR/host-port"
@@ -445,6 +495,7 @@ sh_cmd = "\n".join([
     "echo E2E_OUT=ok",
     'echo "UID=$(id -u)"',
     'echo "TOOL=$(hello-tool)"',
+    'echo "NESTED_TOOL=$(nested-tool)"',
     f"""echo "RAW=$(curl -s -o /dev/null -w '%{{http_code}}' --max-time 2 --noproxy '*' http://127.0.0.1:{host_port}/ || true)" """,
     f"""echo "PROXY=$(curl -s -o /dev/null -w '%{{http_code}}' --max-time 5 --noproxy '' --proxy "$HTTP_PROXY" http://127.0.0.1:{host_port}/ || true)" """,
     'echo "RESOLV=$(test -r /etc/resolv.conf && echo yes || echo no)"',
@@ -482,7 +533,8 @@ PY
   [ "$E2E_RC" -eq 0 ] || fail "Combined E2E exited with $E2E_RC"
   printf '%s' "$E2E_OUT" | grep -q '^E2E_OUT=ok$' || fail "Combined E2E missing E2E_OUT=ok"
   printf '%s' "$E2E_OUT" | grep -q "^UID=$AGENT_UID$" || fail "Combined E2E did not run as $AGENT_USER ($AGENT_UID)"
-  printf '%s' "$E2E_OUT" | grep -q '^TOOL=SYNCED_TOOL_OK$' || fail "Combined E2E could not run synced tool from /var/lib/kin-agent/tools"
+  printf '%s' "$E2E_OUT" | grep -q '^TOOL=SYNCED_TOOL_OK$' || fail "Combined E2E could not run 0700 synced tool from /var/lib/kin-agent/tools"
+  printf '%s' "$E2E_OUT" | grep -q '^NESTED_TOOL=NESTED_TOOL_OK$' || fail "Combined E2E could not run 0700 nested mise tool from /var/lib/kin-agent/tools"
   printf '%s' "$E2E_OUT" | grep -q '^RAW=000$' || fail "Combined E2E raw TCP reached host listener"
   printf '%s' "$E2E_OUT" | grep -q '^PROXY=403$' || fail "Combined E2E proxy did not return 403 for host listener"
   printf '%s' "$E2E_OUT" | grep -q '^RESOLV=yes$' || fail "Combined E2E /etc/resolv.conf unreadable (M3)"
@@ -505,11 +557,20 @@ trap - EXIT
 if getent passwd "$KIN_USER" >/dev/null 2>&1 || getent passwd "$AGENT_USER" >/dev/null 2>&1; then
   fail "throwaway users still present after cleanup"
 fi
-if systemctl list-unit-files | grep -q kin-agent; then
+if [ -n "$(systemctl list-units 'kin-agent*' --all --no-legend 2>/dev/null)" ]; then
+  systemctl list-units 'kin-agent*' --all >&2 || true
+  fail "kin-agent units still loaded/running in systemd after cleanup"
+fi
+if [ -n "$(systemctl list-unit-files 'kin-agent*' --no-legend 2>/dev/null)" ]; then
+  systemctl list-unit-files 'kin-agent*' >&2 || true
   fail "kin-agent unit files still present after cleanup"
 fi
+if [ -n "$(find /etc/systemd/system -name '*kin-agent*' -print -quit 2>/dev/null)" ]; then
+  find /etc/systemd/system -name '*kin-agent*' >&2 || true
+  fail "kin-agent files or links still present under /etc/systemd/system after cleanup"
+fi
 for leftover in /etc/kin-agent /var/lib/kin-agent /run/kin-agent /opt/kin-agent "/home/${KIN_USER:?}"; do
-  [ ! -e "$leftover" ] || fail "$leftover still present after cleanup"
+  [ ! -e "$leftover" ] && [ ! -L "$leftover" ] || fail "$leftover still present after cleanup"
 done
 
 echo "PASS: host fence setup + H1 symlink defense + combined E2E verification succeeded and left the machine clean."

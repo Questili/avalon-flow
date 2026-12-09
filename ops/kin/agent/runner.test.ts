@@ -18,6 +18,7 @@ import {
   defaultAllowedExecutableRoots,
   probeBwrapDisableUserns,
   readPinnedSrtVersion,
+  resolveInThreadDir,
   validateRunRequest,
 } from "./runner.ts";
 
@@ -341,6 +342,77 @@ describe("ops/kin/agent runner unit guards and protocol", () => {
     } finally {
       server.close();
       NodeFS.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("resolveInThreadDir rejects symlinks and cannot be raced via renameat2(RENAME_EXCHANGE)", () => {
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-in-race-"));
+    const inRoot = NodePath.join(root, "in");
+    const otherWork = NodePath.join(root, "work", "t-other");
+    NodeFS.mkdirSync(inRoot, { recursive: true });
+    NodeFS.mkdirSync(otherWork, { recursive: true });
+    const realInRoot = NodeFS.realpathSync(inRoot);
+    const realOtherWork = NodeFS.realpathSync(otherWork);
+
+    try {
+      expect(resolveInThreadDir(inRoot, "missing")).toBeUndefined();
+
+      const validDir = NodePath.join(inRoot, "t-ok");
+      NodeFS.mkdirSync(validDir);
+      expect(resolveInThreadDir(inRoot, "t-ok")).toBe(NodePath.join(realInRoot, "t-ok"));
+
+      const plainLink = NodePath.join(inRoot, "t-link");
+      NodeFS.symlinkSync(otherWork, plainLink);
+      expect(() => resolveInThreadDir(inRoot, "t-link")).toThrow(/not a real directory/i);
+
+      if (isLinux) {
+        const raceDir = NodePath.join(inRoot, "t4");
+        const swapLink = NodePath.join(inRoot, "t4-swap");
+        NodeFS.mkdirSync(raceDir);
+        NodeFS.symlinkSync(otherWork, swapLink);
+
+        const flipper = NodeChildProcess.spawn(
+          "python3",
+          [
+            "-I",
+            "-c",
+            [
+              "import ctypes, platform, sys",
+              'libc = ctypes.CDLL("libc.so.6", use_errno=True)',
+              'nr = 316 if platform.machine() == "x86_64" else 276',
+              "a = sys.argv[1].encode()",
+              "b = sys.argv[2].encode()",
+              "while True:",
+              "    libc.syscall(nr, -100, a, -100, b, 2)",
+            ].join("\n"),
+            raceDir,
+            swapLink,
+          ],
+          { stdio: "ignore" },
+        );
+
+        let ok = 0;
+        let refused = 0;
+        const expected = NodePath.join(realInRoot, "t4");
+        try {
+          for (let i = 0; i < 2000; i++) {
+            try {
+              const resolved = resolveInThreadDir(inRoot, "t4");
+              expect(resolved).toBe(expected);
+              expect(resolved).not.toBe(realOtherWork);
+              ok++;
+            } catch {
+              refused++;
+            }
+          }
+        } finally {
+          flipper.kill("SIGKILL");
+        }
+        expect(ok + refused).toBe(2000);
+        expect(refused).toBeGreaterThan(0);
+      }
+    } finally {
+      NodeFS.rmSync(root, { recursive: true, force: true });
     }
   });
 });

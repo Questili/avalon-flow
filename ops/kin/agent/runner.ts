@@ -305,6 +305,39 @@ export function assertNoSymlinkComponents(baseDir: string, targetPath: string): 
   }
 }
 
+/**
+ * Resolve `in/<thread>` safely: reject symlinks, verify the resolved path is
+ * directly inside `realpath(inRoot)` with matching owner, and return `undefined`
+ * when the thread has no input folder.
+ */
+export function resolveInThreadDir(inRoot: string, thread: string): string | undefined {
+  const candidateIn = NodePath.join(inRoot, thread);
+  try {
+    NodeFS.lstatSync(candidateIn);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+      return undefined;
+    }
+    throw err;
+  }
+  assertNoSymlinkComponents(inRoot, candidateIn);
+  const realInRoot = NodeFS.realpathSync(inRoot);
+  const realCandidate = NodeFS.realpathSync(candidateIn);
+  const expected = NodePath.join(realInRoot, thread);
+  if (realCandidate !== expected) {
+    throw new Error(`Resolved in dir ${realCandidate} escapes ${realInRoot}`);
+  }
+  const inRootStat = NodeFS.lstatSync(realInRoot);
+  const candidateStat = NodeFS.lstatSync(realCandidate);
+  if (candidateStat.isSymbolicLink() || !candidateStat.isDirectory()) {
+    throw new Error(`Path component is not a real directory: ${realCandidate}`);
+  }
+  if (candidateStat.uid !== inRootStat.uid) {
+    throw new Error(`Resolved in dir ${realCandidate} owner does not match ${realInRoot}`);
+  }
+  return realCandidate;
+}
+
 export function validateRunRequest(
   raw: unknown,
   options: {
@@ -757,12 +790,7 @@ export async function executeRequest(
   }
   assertNoSymlinkComponents(homeDir, homeTmpDir);
 
-  let inThreadDir: string | undefined;
-  const candidateIn = NodePath.join(inRoot, req.thread);
-  if (NodeFS.existsSync(candidateIn)) {
-    assertNoSymlinkComponents(inRoot, candidateIn);
-    inThreadDir = NodeFS.realpathSync(candidateIn);
-  }
+  const inThreadDir = resolveInThreadDir(inRoot, req.thread);
 
   // Create temporary peer folder as agent user (H1) during selftest to prove cross-run isolation.
   let selftestPeerDir: string | undefined;

@@ -156,4 +156,66 @@ describe("kin setup.sh agent fence", () => {
     expect(setupText).not.toContain("profile bwrap /usr/bin/bwrap");
     expect(setupText).not.toContain("/etc/apparmor.d/bwrap\n");
   });
+
+  it("detaches every root-to-user runuser/sudo invocation with setsid and redirected stdin (TIOCSTI defense)", () => {
+    const rawLines = NodeFS.readFileSync(SCRIPT, "utf8").split("\n");
+    // Join backslash-continued lines into logical commands while preserving line numbers.
+    const statements: Array<{ readonly line: number; readonly text: string }> = [];
+    for (let i = 0; i < rawLines.length; i++) {
+      let text = rawLines[i]!;
+      const startLine = i + 1;
+      while (text.endsWith("\\") && i + 1 < rawLines.length) {
+        text = `${text.slice(0, -1)} ${rawLines[++i]!.trim()}`;
+      }
+      statements.push({ line: startLine, text: text.trim() });
+    }
+
+    const invocations: Array<{
+      readonly index: number;
+      readonly line: number;
+      readonly text: string;
+    }> = [];
+    for (let i = 0; i < statements.length; i++) {
+      const { line, text } = statements[i]!;
+      if (text.startsWith("#") || text.startsWith("say ") || text.startsWith("echo ")) continue;
+      if (/\b(runuser|sudo)\s+-u\b/.test(text)) {
+        invocations.push({ index: i, line, text });
+      }
+    }
+
+    expect(invocations.length).toBeGreaterThanOrEqual(4);
+
+    let setsidCount = 0;
+    for (const inv of invocations) {
+      const hasSetsid = /\bsetsid\s+-w\s+(runuser|sudo)\s+-u\b/.test(inv.text);
+      if (hasSetsid) {
+        setsidCount++;
+      } else {
+        // Only allowed as the immediate `else` fallback of a `command -v setsid` guard.
+        const prev1 = statements[inv.index - 1]?.text ?? "";
+        const prev2 = statements[inv.index - 2]?.text ?? "";
+        const isSetsidElseFallback = prev1 === "else" || (prev2 === "else" && prev1.endsWith("|"));
+        expect(
+          isSetsidElseFallback,
+          `setup.sh:${inv.line} runs unprivileged code without setsid -w: ${inv.text}`,
+        ).toBe(true);
+      }
+
+      const prevText = statements[inv.index - 1]?.text ?? "";
+      const hasRedirectedStdin =
+        /<\/dev\/null\b/.test(inv.text) ||
+        /<"\$[A-Za-z_][A-Za-z0-9_]*"/.test(inv.text) ||
+        prevText.endsWith("|");
+      expect(
+        hasRedirectedStdin,
+        `setup.sh:${inv.line} runs unprivileged code without redirecting stdin away from root's tty: ${inv.text}`,
+      ).toBe(true);
+    }
+
+    // Both primary helpers must detach with setsid -w and </dev/null.
+    expect(setsidCount).toBeGreaterThanOrEqual(4);
+    const setupText = NodeFS.readFileSync(SCRIPT, "utf8");
+    expect(setupText).toMatch(/setsid -w runuser -u "\$account" -- "\$@" <\/dev\/null/);
+    expect(setupText).toMatch(/setsid -w sudo -u "\$KIN_USER" -H env[\s\S]*?"\$@" <\/dev\/null/);
+  });
 });

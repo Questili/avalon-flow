@@ -20,6 +20,7 @@ import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../../config.ts";
 import * as ProcessRunner from "../../processRunner.ts";
+import { SAFE_ID_PATTERN } from "../../../../../ops/kin/agent/protocol.ts";
 
 export const EXPECTED_FENCE_VERSION = 1;
 const FENCE_VERSION_PATH = "/etc/kin-agent/version";
@@ -100,7 +101,11 @@ export class AgentFenceUnavailableError extends Schema.TaggedError<AgentFenceUna
     backend: Schema.Literals(["linux-runner", "local-sandbox", "none"]),
     reason: Schema.String,
   },
-) {}
+) {
+  override get message(): string {
+    return this.reason;
+  }
+}
 
 export interface AgentFenceProbeResult {
   readonly ok: boolean;
@@ -138,8 +143,8 @@ export interface AgentFenceShape {
   readonly wrap: (
     input: AgentFenceWrapInput,
   ) => Effect.Effect<AgentScopeCommand, AgentFenceUnavailableError>;
-  readonly oomKilled: (threadId: string) => Effect.Effect<boolean>;
-  readonly clear: (threadId: string) => Effect.Effect<void>;
+  readonly oomKilled: (threadId: string, runId?: string) => Effect.Effect<boolean>;
+  readonly clear: (threadId: string, runId?: string) => Effect.Effect<void>;
   /** Decorates an AgentScope so calls carrying `fence` route through this service; unfenced calls pass through untouched. */
   readonly decorateScope: (inner: AgentScopeShape) => AgentScopeShape;
 }
@@ -327,9 +332,23 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
     },
   );
 
-  const oomMarkerByThread = new Map<string, { readonly markerPath: string; oomKilled: boolean }>();
+  type OomMarkerState = { readonly markerPath: string; oomKilled: boolean };
+  const oomMarkersByThread = new Map<string, Map<string, OomMarkerState>>();
 
   const wrap: AgentFenceShape["wrap"] = Effect.fn("AgentFence.wrap")(function* (input) {
+    if (!SAFE_ID_PATTERN.test(input.fence.thread)) {
+      return yield* new AgentFenceUnavailableError({
+        backend: "none",
+        reason: `invalid fence thread id: ${input.fence.thread}`,
+      });
+    }
+    if (!SAFE_ID_PATTERN.test(input.fence.run)) {
+      return yield* new AgentFenceUnavailableError({
+        backend: "none",
+        reason: `invalid fence run id: ${input.fence.run}`,
+      });
+    }
+
     const current = yield* detectStatus();
     if (
       current.backend === "none" ||
@@ -393,7 +412,12 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
       ),
     );
 
-    oomMarkerByThread.set(input.fence.thread, { markerPath: oomPath, oomKilled: false });
+    let runsForThread = oomMarkersByThread.get(input.fence.thread);
+    if (runsForThread === undefined) {
+      runsForThread = new Map();
+      oomMarkersByThread.set(input.fence.thread, runsForThread);
+    }
+    runsForThread.set(input.fence.run, { markerPath: oomPath, oomKilled: false });
 
     if (current.backend === "linux-runner") {
       return {
@@ -454,25 +478,50 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
   });
 
   const oomKilled: AgentFenceShape["oomKilled"] = Effect.fn("AgentFence.oomKilled")(
-    function* (threadId) {
-      const tracked = oomMarkerByThread.get(threadId);
-      if (tracked === undefined) return false;
-      if (tracked.oomKilled) return true;
-      const marked = yield* exists(tracked.markerPath);
-      if (!marked) return false;
-      tracked.oomKilled = true;
-      yield* fileSystem.remove(tracked.markerPath).pipe(Effect.ignore);
-      return true;
+    function* (threadId, runId) {
+      const runsForThread = oomMarkersByThread.get(threadId);
+      if (runsForThread === undefined) return false;
+      const targets =
+        runId !== undefined
+          ? (() => {
+              const single = runsForThread.get(runId);
+              return single !== undefined ? [single] : [];
+            })()
+          : [...runsForThread.values()];
+      for (const tracked of targets) {
+        if (tracked.oomKilled) return true;
+        const marked = yield* exists(tracked.markerPath);
+        if (marked) {
+          tracked.oomKilled = true;
+          yield* fileSystem.remove(tracked.markerPath).pipe(Effect.ignore);
+          return true;
+        }
+      }
+      return false;
     },
   );
 
-  const clear: AgentFenceShape["clear"] = Effect.fn("AgentFence.clear")(function* (threadId) {
-    const tracked = oomMarkerByThread.get(threadId);
-    oomMarkerByThread.delete(threadId);
-    if (tracked !== undefined) {
-      yield* fileSystem.remove(tracked.markerPath).pipe(Effect.ignore);
-    }
-  });
+  const clear: AgentFenceShape["clear"] = Effect.fn("AgentFence.clear")(
+    function* (threadId, runId) {
+      const runsForThread = oomMarkersByThread.get(threadId);
+      if (runsForThread === undefined) return;
+      if (runId !== undefined) {
+        const tracked = runsForThread.get(runId);
+        runsForThread.delete(runId);
+        if (runsForThread.size === 0) {
+          oomMarkersByThread.delete(threadId);
+        }
+        if (tracked !== undefined) {
+          yield* fileSystem.remove(tracked.markerPath).pipe(Effect.ignore);
+        }
+        return;
+      }
+      oomMarkersByThread.delete(threadId);
+      for (const tracked of runsForThread.values()) {
+        yield* fileSystem.remove(tracked.markerPath).pipe(Effect.ignore);
+      }
+    },
+  );
 
   const decorateScope = (inner: AgentScopeShape): AgentScopeShape => ({
     wrap: Effect.fn("AgentFence.decorateScope.wrap")(function* (input) {

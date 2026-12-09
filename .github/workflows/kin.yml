@@ -95,33 +95,24 @@ jobs:
           cat /proc/self/attr/apparmor/current 2>/dev/null || cat /proc/self/attr/current 2>/dev/null || true
           ls -la /etc/apparmor.d/bwrap* 2>&1 || true
 
-      - name: Check whether F2' runner files exist on this branch
-        id: runner
-        run: |
-          if [ -f ops/kin/agent/runner.ts ] && [ -f ops/kin/agent/package-lock.json ]; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "ops/kin/agent/runner.ts is absent on this branch (F2' adds it); runner self-test steps will be skipped."
-          fi
-
       - name: Setup Node for agent runner
-        if: steps.runner.outputs.present == 'true'
         uses: ./.github/actions/setup-ci-deps
         with:
           install: "false"
           task-cache-read-token: ${{ secrets.T3_TASK_CACHE_READ_TOKEN }}
 
       - name: Install pinned agent sandbox-runtime
-        if: steps.runner.outputs.present == 'true'
         run: |
           (cd ops/kin/agent && npm ci --ignore-scripts --omit=dev --no-audit --no-fund)
           chmod -R a+rX ops/kin/agent
 
       - name: Verify setup.sh agent fence on throwaway users
         run: |
-          NODE_BIN="$(command -v node || true)"
-          sudo env "KIN_TEST_NODE_BIN=$NODE_BIN" bash scripts/kin-host-setup.test.sh
+          NODE_BIN="$(readlink -f "$(command -v node)")"
+          sudo install -d -m 0755 -o root -g root /usr/local/lib/kin-test-node /usr/local/lib/kin-test-node/bin
+          sudo install -m 0755 -o root -g root "$NODE_BIN" /usr/local/lib/kin-test-node/bin/node
+          trap 'sudo rm -rf /usr/local/lib/kin-test-node' EXIT
+          sudo env "KIN_TEST_NODE_BIN=/usr/local/lib/kin-test-node/bin/node" bash scripts/kin-host-setup.test.sh
 
   models-nightly:
     name: Kin models, every broken variant

@@ -445,13 +445,25 @@ chmod 0700 "$HOME/.local/share/mise/installs/node/26.14.0/bin/node"
 printf '#!/bin/sh\\nexit 0\\n' >"$HOME/.local/share/claude/versions/2.1.0"
 chmod 0700 "$HOME/.local/share/claude/versions/2.1.0"
 echo "typst" >"$HOME/.t3/kin-tools/typst"
+ln -s /nonexistent/target "$HOME/.t3/kin-tools/kept-link"
 echo "font" >"$HOME/.local/share/fonts/a.ttf"
 sync_agent_tools
 echo "sync-status $?"
 echo "node-exists $(test -x "$AGENT_TOOLS_DIR/mise/installs/node/26.14.0/bin/node" && echo yes || echo no)"
 echo "claude-exists $(test -x "$AGENT_TOOLS_DIR/claude/versions/2.1.0" && echo yes || echo no)"
 echo "tools-exists $(test -f "$AGENT_TOOLS_DIR/kin-tools/typst" && echo yes || echo no)"
+echo "symlink-kept $(test -L "$AGENT_TOOLS_DIR/kin-tools/kept-link" && echo yes || echo no)"
 echo "fonts-exists $(test -f "$AGENT_TOOLS_DIR/fonts/a.ttf" && echo yes || echo no)"
+# Unchanged tree must not be recopied on a second sync.
+inode1="$(stat -c '%i' "$AGENT_TOOLS_DIR/kin-tools/typst" 2>/dev/null || stat -f '%i' "$AGENT_TOOLS_DIR/kin-tools/typst")"
+sync_agent_tools
+inode2="$(stat -c '%i' "$AGENT_TOOLS_DIR/kin-tools/typst" 2>/dev/null || stat -f '%i' "$AGENT_TOOLS_DIR/kin-tools/typst")"
+echo "unchanged-skipped $(test "$inode1" = "$inode2" && echo yes || echo no)"
+# Modifying the source tree triggers a fresh sync.
+echo "typst-v2" >"$HOME/.t3/kin-tools/typst"
+sync_agent_tools
+inode3="$(stat -c '%i' "$AGENT_TOOLS_DIR/kin-tools/typst" 2>/dev/null || stat -f '%i' "$AGENT_TOOLS_DIR/kin-tools/typst")"
+echo "changed-resynced $(test "$inode1" != "$inode3" && grep -qx 'typst-v2' "$AGENT_TOOLS_DIR/kin-tools/typst" && echo yes || echo no)"
 # Group read/exec bits must be set despite umask 077 so kin-agent can run synced tools.
 echo "node-group-exec $(stat -c '%a' "$AGENT_TOOLS_DIR/mise/installs/node/26.14.0/bin/node" 2>/dev/null || stat -f '%Lp' "$AGENT_TOOLS_DIR/mise/installs/node/26.14.0/bin/node")"
 # Check drift warning when /opt/kin-agent differs from the build.
@@ -471,12 +483,82 @@ echo "missing-dir-status $?"`);
       "node-exists yes",
       "claude-exists yes",
       "tools-exists yes",
+      "symlink-kept yes",
       "fonts-exists yes",
+      "unchanged-skipped yes",
+      "changed-resynced yes",
       expect.stringMatching(/^node-group-exec 7[57][045]$/),
       "build-node-absent yes",
       "missing-dir-status 0",
     ]);
     expect(said).toContain("agent runner files changed (runner.ts)");
+  });
+
+  it("warns and continues on tool-sync failure during deploy, skips sync when contract tests fail, and fails loudly on --sync-tools", () => {
+    const repoRoot = NodePath.resolve(import.meta.dirname, "..");
+    const runScenario = (extra: string) =>
+      onFakeHost(`
+SHA="$(printf 'e%.0s' {1..40})"
+NEW="$BUILDS/$SHA"
+export KIN_UPDATE_HANDED_OVER=1
+mkdir -p "$REPO" && touch "$REPO/.env" "$HOME/calls"
+id() { if [ "$1" = -un ]; then echo kin; else command id "$@"; fi; }
+git() {
+  case "$*" in
+    *"branch --show-current"*) echo main ;;
+    *"merge-base --is-ancestor"*) return 0 ;;
+    *"rev-parse --verify --quiet $SHA^{commit}"*) echo "$SHA" ;;
+    *rev-parse*) echo "$SHA" ;;
+    *"worktree add"*)
+      build "$SHA" 149 >/dev/null && rm "$NEW/apps/server/dist/bin.mjs" && touch "$NEW/.env.example"
+      echo '{ "engines": { "node": "24.13.1" } }' >"$NEW/package.json"
+      ln -s "${repoRoot}/scripts" "$NEW/scripts" ;;
+    *"worktree remove"*) return 1 ;;
+  esac
+}
+mise() {
+  [ "$1" = exec ] || return 0
+  shift 3
+  case "$*" in
+    "vp test run kin-contract")
+      echo "contract-tests" >>"$HOME/calls"
+      [ "\${FAIL_CONTRACT:-0}" -eq 0 ] || return 1 ;;
+    "node scripts/kin-brand.ts --scope web --scope host --in-place")
+      touch "$NEW/.branded" ;;
+    "vp run build:desktop")
+      mkdir -p apps/server/dist/client apps/server/dist/visual-lib
+      touch apps/server/dist/bin.mjs apps/server/dist/visual-lib/{echarts,mermaid,d3}.js ;;
+    "node scripts/kin-served-brand.ts"*) return 0 ;;
+  esac
+}
+sync_agent_tools() {
+  echo "sync-called" >>"$HOME/calls"
+  return 1
+}
+${extra}`);
+
+    // 1. Failing contract tests abort before sync_agent_tools is ever invoked.
+    const failedContract = runScenario(`
+FAIL_CONTRACT=1
+(main "$SHA"); echo "status $?"
+echo "sync-calls $(grep -c '^sync-called$' "$HOME/calls")"`);
+    expect(failedContract.out, failedContract.said).toEqual(["status 1", "sync-calls 0"]);
+
+    // 2. Failing sync_agent_tools during deploy warns (naming update.sh --sync-tools) and lets deploy finish.
+    const failedSyncDeploy = runScenario(`
+(main "$SHA"); echo "status $?"
+echo "sync-calls $(grep -c '^sync-called$' "$HOME/calls")"
+echo "current $(basename "$(readlink "$CURRENT")")"`);
+    expect(failedSyncDeploy.out, failedSyncDeploy.said).toEqual([
+      "status 0",
+      "sync-calls 1",
+      `current ${"e".repeat(40)}`,
+    ]);
+    expect(failedSyncDeploy.said).toContain("update.sh --sync-tools");
+
+    // 3. Explicit --sync-tools fails loudly when sync_agent_tools returns non-zero.
+    const failedExplicit = runScenario(`(main --sync-tools); echo "status $?"`);
+    expect(failedExplicit.out, failedExplicit.said).toEqual(["status 1"]);
   });
 });
 

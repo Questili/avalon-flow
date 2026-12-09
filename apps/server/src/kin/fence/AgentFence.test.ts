@@ -7,7 +7,9 @@ import { NodeServices } from "@effect/platform-node";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { describe, expect, it } from "@effect/vitest";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
@@ -384,6 +386,108 @@ describe("AgentFence", () => {
         expect(yield* decorated.oomKilled("thread-oom")).toBe(true);
         yield* decorated.clear("thread-oom");
         expect(yield* decorated.oomKilled("thread-oom")).toBe(false);
+      } finally {
+        fixture.cleanup();
+      }
+    }),
+  );
+
+  it.effect(
+    "validates thread and run ids before building filenames and keys OOM markers by thread and run",
+    () =>
+      Effect.gen(function* () {
+        const fixture = makeTempFixture(true);
+        try {
+          NodeFS.writeFileSync(fixture.versionPath, "FENCE_VERSION=1\n");
+          NodeFS.writeFileSync(fixture.socketPath, "");
+          const fence = yield* AgentFence.pipe(
+            Effect.provide(makeLayer({ fixture, platform: "linux" })),
+          );
+
+          const badThread = yield* Effect.flip(
+            fence.wrap({
+              command: "/usr/bin/true",
+              args: [],
+              cwd: "/var/lib/kin-agent/work/t1",
+              fence: { thread: "../escape", run: "run-1", provider: "none" },
+            }),
+          );
+          expect(badThread).toBeInstanceOf(AgentFenceUnavailableError);
+          expect(badThread.message).toContain("invalid fence thread id");
+
+          const badRun = yield* Effect.flip(
+            fence.wrap({
+              command: "/usr/bin/true",
+              args: [],
+              cwd: "/var/lib/kin-agent/work/t1",
+              fence: { thread: "thread-1", run: "BAD/RUN", provider: "none" },
+            }),
+          );
+          expect(badRun).toBeInstanceOf(AgentFenceUnavailableError);
+          expect(badRun.message).toContain("invalid fence run id");
+          expect(NodeFS.existsSync(NodePath.join(fixture.stateDir, "run", "agent-fence"))).toBe(
+            false,
+          );
+
+          // Two runs on the same thread keep independent OOM markers.
+          const first = yield* fence.wrap({
+            command: "/usr/bin/true",
+            args: [],
+            cwd: "/var/lib/kin-agent/work/shared-thread",
+            fence: { thread: "shared-thread", run: "run-a", provider: "none" },
+          });
+          const second = yield* fence.wrap({
+            command: "/usr/bin/true",
+            args: [],
+            cwd: "/var/lib/kin-agent/work/shared-thread",
+            fence: { thread: "shared-thread", run: "run-b", provider: "none" },
+          });
+          const oomA = first.args[first.args.indexOf("--oom-file") + 1]!;
+          const oomB = second.args[second.args.indexOf("--oom-file") + 1]!;
+          expect(oomA).not.toBe(oomB);
+
+          NodeFS.writeFileSync(oomA, "1\n");
+          expect(yield* fence.oomKilled("shared-thread", "run-a")).toBe(true);
+          expect(yield* fence.oomKilled("shared-thread", "run-b")).toBe(false);
+          expect(yield* fence.oomKilled("shared-thread")).toBe(true);
+
+          yield* fence.clear("shared-thread", "run-a");
+          expect(yield* fence.oomKilled("shared-thread", "run-a")).toBe(false);
+          NodeFS.writeFileSync(oomB, "1\n");
+          expect(yield* fence.oomKilled("shared-thread", "run-b")).toBe(true);
+          expect(yield* fence.oomKilled("shared-thread")).toBe(true);
+          yield* fence.clear("shared-thread");
+          expect(yield* fence.oomKilled("shared-thread")).toBe(false);
+        } finally {
+          fixture.cleanup();
+        }
+      }),
+  );
+
+  it.effect("decorateScope carries the plain status reason when the fence is unavailable", () =>
+    Effect.gen(function* () {
+      const fixture = makeTempFixture(true);
+      try {
+        const fence = yield* AgentFence.pipe(
+          Effect.provide(makeLayer({ fixture, platform: "linux" })),
+        );
+        const decorated = fence.decorateScope(AgentScope.defaultValue());
+        const exit = yield* Effect.exit(
+          decorated.wrap({
+            command: "/usr/bin/echo",
+            args: ["fenced"],
+            name: "fenced",
+            threadId: "thread-unavail",
+            cwd: "/var/lib/kin-agent/work/thread-unavail",
+            fence: { thread: "thread-unavail", run: "run-unavail", provider: "none" },
+          }),
+        );
+        expect(Exit.isFailure(exit)).toBe(true);
+        if (Exit.isFailure(exit)) {
+          const pretty = Cause.pretty(exit.cause);
+          expect(pretty).toContain("host unit is not installed");
+          expect(pretty).toContain("setup.sh");
+        }
       } finally {
         fixture.cleanup();
       }
