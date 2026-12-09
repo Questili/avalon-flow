@@ -114,10 +114,6 @@ const decodeDevSpace = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ freeBytes: Schema.Number, totalBytes: Schema.Number })),
 );
 
-const BACKUP_UNIT_FAILED = "The backup service failed before the backup could start.";
-const BACKUP_TIMED_OUT =
-  "The backup was still running after 2 hours, so Avalon Flow stopped waiting for it.";
-const BACKUP_NOT_STARTED = "Avalon Flow couldn't start the backup service.";
 const encodeDevRecord = Schema.encodeSync(
   Schema.fromJsonString(
     Schema.Struct({
@@ -1463,24 +1459,6 @@ const make = Effect.gen(function* () {
     for (const { orgId } of orgs) yield* checkBackup(orgId, problem);
   }).pipe(Effect.catchCause((cause) => Effect.logWarning("Kin backup recheck failed", { cause })));
 
-  /** A tapped backup that ended before `backup.sh` recorded it still shows in Settings. */
-  const recordUnrecorded = Effect.fn("KinHostCare.recordUnrecorded")(function* (
-    askedAt: number,
-    error: string,
-  ) {
-    const file = path.join(config.stateDir, HostBackup.BACKUP_STATUS_FILE);
-    const current = yield* fs
-      .readFileString(file)
-      .pipe(Effect.option, Effect.map(Option.getOrUndefined));
-    const record = HostBackup.unrecordedRun(
-      current,
-      askedAt,
-      yield* Clock.currentTimeMillis,
-      error,
-    );
-    if (record !== undefined) yield* fs.writeFileString(file, record);
-  });
-
   const backUpNow = Effect.fn("KinHostCare.backUpNow")(
     function* (_orgId: KinOrgId) {
       if (!host || !(yield* backupConfigured))
@@ -1511,30 +1489,37 @@ const make = Effect.gen(function* () {
       // The same unit the nightly timer starts; systemd runs one at a time. Waited for in the
       // background, so the backup notice follows its result as soon as it ends.
       const askedAt = yield* Clock.currentTimeMillis;
-      yield* runner
-        .run({
+      yield* HostBackup.settleTappedBackup({
+        orgId: _orgId,
+        statusFile: path.join(config.stateDir, HostBackup.BACKUP_STATUS_FILE),
+        askedAt,
+        run: runner.run({
           command: "systemctl",
           args: ["--user", "start", "--wait", "kin-backup.service"],
           timeout: "2 hours",
           maxOutputBytes: 4096,
           outputMode: "truncate",
-        })
-        .pipe(
-          Effect.map((out) => (out.code === 0 ? undefined : BACKUP_UNIT_FAILED)),
-          Effect.catchTags({ ProcessTimeoutError: () => Effect.succeed(BACKUP_TIMED_OUT) }),
-          Effect.tapCause((cause) =>
-            Effect.logWarning("Kin backup run failed", { orgId: _orgId, cause }),
+        }),
+        stillRunning: runner
+          .run({
+            command: "systemctl",
+            args: ["--user", "is-active", "kin-backup.service"],
+            timeout: "30 seconds",
+            maxOutputBytes: 256,
+            outputMode: "truncate",
+          })
+          .pipe(
+            Effect.map((out) => !["inactive", "failed"].includes(out.stdout.trim())),
+            Effect.orElseSucceed(() => true),
           ),
-          Effect.orElseSucceed(() => BACKUP_NOT_STARTED),
-          Effect.flatMap((error) =>
-            error === undefined ? Effect.void : recordUnrecorded(askedAt, error),
-          ),
-          Effect.andThen(recheckBackup),
-          Effect.catchCause((cause) =>
-            Effect.logWarning("Kin backup run failed", { orgId: _orgId, cause }),
-          ),
-          Effect.forkDetach,
-        );
+      }).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.andThen(recheckBackup),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Kin couldn't settle a tapped backup", { orgId: _orgId, cause }),
+        ),
+        Effect.forkDetach,
+      );
       return { started: true } satisfies KinHostBackUpResult;
     },
     Effect.mapError(() => unavailable),

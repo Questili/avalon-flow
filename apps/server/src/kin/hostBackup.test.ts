@@ -1319,6 +1319,77 @@ it("a tapped backup that ended before backup.sh recorded it is recorded as faile
   assert.isUndefined(HostBackup.unrecordedRun(recorded, asked, 9_000, "The backup didn't start."));
 });
 
+describe("after Back up now's wait ends", () => {
+  const asked = 5_000;
+  const good = JSON.stringify({ ranAt: 1_000, ok: true, lastGoodAt: 1_000, error: "" });
+  const output = (code: number) =>
+    ({
+      stdout: "",
+      stderr: "",
+      code,
+      timedOut: false,
+      stdoutTruncated: false,
+      stderrTruncated: false,
+      stdoutInvalidUtf8: false,
+      stderrInvalidUtf8: false,
+    }) as unknown as ProcessRunner.ProcessRunOutput;
+  const settle = (
+    run: Effect.Effect<ProcessRunner.ProcessRunOutput, ProcessRunner.ProcessRunError>,
+    stillRunning: boolean,
+    before: string,
+  ) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const folder = yield* fs.makeTempDirectoryScoped();
+      const statusFile = `${folder}/${HostBackup.BACKUP_STATUS_FILE}`;
+      yield* fs.writeFileString(statusFile, before);
+      const outcome = yield* HostBackup.settleTappedBackup({
+        orgId,
+        statusFile,
+        askedAt: asked,
+        run: run.pipe(Effect.tap(() => Effect.orDie(fs.writeFileString(statusFile, before)))),
+        stillRunning: Effect.succeed(stillRunning),
+      });
+      const record = Option.getOrUndefined(
+        HostBackup.backupRecord(yield* fs.readFileString(statusFile)),
+      );
+      return { outcome, record, files: yield* fs.readDirectory(folder) };
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+
+  it.effect("a wait that ran out while the backup still runs records nothing", () =>
+    Effect.gen(function* () {
+      const timedOut = Effect.fail(
+        new ProcessRunner.ProcessTimeoutError({
+          command: "systemctl",
+          argumentCount: 4,
+          timeoutMs: 1,
+        }),
+      );
+      const { outcome, record } = yield* settle(timedOut, true, good);
+      assert.strictEqual(outcome, "running");
+      assert.propertyVal(record, "ok", true);
+    }),
+  );
+
+  it.effect("a record backup.sh wrote for this run is kept", () =>
+    Effect.gen(function* () {
+      const fresh = JSON.stringify({ ranAt: 6_000, ok: true, lastGoodAt: 6_000, error: "" });
+      const { outcome, record } = yield* settle(Effect.succeed(output(1)), false, fresh);
+      assert.strictEqual(outcome, "recorded");
+      assert.deepStrictEqual(record, { ranAt: 6_000, ok: true, lastGoodAt: 6_000, error: "" });
+    }),
+  );
+
+  it.effect("a run that ended with no record of its own shows as failed", () =>
+    Effect.gen(function* () {
+      const { outcome, record, files } = yield* settle(Effect.succeed(output(1)), false, good);
+      assert.strictEqual(outcome, "failed");
+      assert.include(record, { ok: false, lastGoodAt: 1_000 });
+      assert.deepStrictEqual(files, [HostBackup.BACKUP_STATUS_FILE]);
+    }),
+  );
+});
+
 const space =
   (left: Record<string, number>) =>
   (folder: string): Effect.Effect<Option.Option<HostBackup.SpaceReading>> =>
