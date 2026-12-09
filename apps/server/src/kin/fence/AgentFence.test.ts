@@ -18,6 +18,7 @@ import * as ProcessRunner from "../../processRunner.ts";
 import {
   AgentFence,
   AgentFenceUnavailableError,
+  defaultAgentPaths,
   EXPECTED_FENCE_VERSION,
   FENCED_ENV_ALLOWLIST,
   make as makeAgentFence,
@@ -138,6 +139,18 @@ describe("AgentFence", () => {
     const failed = parseProbeLines("local-sandbox", 1, "FAIL proxy_blocked: got 200\n", "");
     expect(failed.ok).toBe(false);
     expect(failed.error).toBe("FAIL proxy_blocked: got 200");
+  });
+
+  it("runs setup.sh's installed client and Node on Linux, and the build's own copy elsewhere", () => {
+    const build = { buildAgentDir: "/srv/build/ops/kin/agent", execPath: "/usr/bin/node" };
+    expect(defaultAgentPaths({ platform: "linux", ...build })).toEqual({
+      agentDir: "/opt/kin-agent",
+      nodePath: "/opt/kin-agent/node",
+    });
+    expect(defaultAgentPaths({ platform: "darwin", ...build })).toEqual({
+      agentDir: "/srv/build/ops/kin/agent",
+      nodePath: "/usr/bin/node",
+    });
   });
 
   it.effect(

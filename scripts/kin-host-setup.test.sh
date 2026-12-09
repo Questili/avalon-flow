@@ -269,6 +269,7 @@ assert_grep "✓ agent folders owned correctly \(/var/lib/kin-agent\)" "$LOG_DIR
 assert_grep "✓ agent runner socket listening \(/run/kin-agent/runner\.sock, $KIN_USER only\)" "$LOG_DIR/run1.log" "check 3: runner socket"
 assert_grep "✓ sandbox tools installed \(bubblewrap .*, fixed version; socat; ripgrep\)" "$LOG_DIR/run1.log" "check 4: sandbox tools"
 assert_grep "✓ sandbox can start here \(AppArmor: .*; nested sandboxes refused\)" "$LOG_DIR/run1.log" "check 5: sandbox can start"
+assert_grep "✓ runner's Node starts as $KIN_USER and as $AGENT_USER \(/opt/kin-agent/node\)" "$LOG_DIR/run1.log" "check 5b: runner Node runs as both users"
 if [ -f "$AGENT_SRC/runner.ts" ]; then
   assert_grep "✓ fence self-test:" "$LOG_DIR/run1.log" "check 6: real fence self-test passed"
   # Verify /opt/kin-agent is root-owned, non-writable by others, and has ZERO symlinks.

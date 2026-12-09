@@ -27,6 +27,8 @@ export const EXPECTED_FENCE_VERSION = 1;
 const FENCE_VERSION_PATH = "/etc/kin-agent/version";
 const FENCE_SOCKET_PATH = "/run/kin-agent/runner.sock";
 const DEFAULT_AGENT_ROOT = "/var/lib/kin-agent";
+/** Where setup.sh installs the runner, its client, and the Node that runs them (root-owned). */
+const LINUX_RUNNER_DIR = "/opt/kin-agent";
 const DEFAULT_INTERNET: AgentFenceInternetPolicy = { mode: "full", trusted: [] };
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -239,6 +241,20 @@ function remapHostToolExecutable(
   return command;
 }
 
+/**
+ * On Linux the server talks to the root-installed runner, so it runs setup.sh's root-owned copy of
+ * the client with the Node beside it; elsewhere the build's own copy with the server's Node.
+ */
+export function defaultAgentPaths(input: {
+  readonly platform: NodeJS.Platform;
+  readonly buildAgentDir: string;
+  readonly execPath: string;
+}): { readonly agentDir: string; readonly nodePath: string } {
+  return input.platform === "linux"
+    ? { agentDir: LINUX_RUNNER_DIR, nodePath: `${LINUX_RUNNER_DIR}/node` }
+    : { agentDir: input.buildAgentDir, nodePath: input.execPath };
+}
+
 export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceOptions = {}) {
   const platform = yield* HostProcess.Platform;
   const hostEnv = yield* HostProcess.Environment;
@@ -247,9 +263,14 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
   const runner = yield* ProcessRunner.ProcessRunner;
   const config = yield* ServerConfig.ServerConfig;
 
-  const agentDir = options.agentDir ?? path.resolve(config.cwd, "ops/kin/agent");
+  const defaults = defaultAgentPaths({
+    platform,
+    buildAgentDir: path.resolve(config.cwd, "ops/kin/agent"),
+    execPath: process.execPath,
+  });
+  const agentDir = options.agentDir ?? defaults.agentDir;
   const agentRoot = options.agentRoot ?? DEFAULT_AGENT_ROOT;
-  const nodePath = options.nodePath ?? process.execPath;
+  const nodePath = options.nodePath ?? defaults.nodePath;
   const socketPath = options.socketPath ?? FENCE_SOCKET_PATH;
   const versionPath = options.versionPath ?? FENCE_VERSION_PATH;
   const runtimeDir = options.runtimeDir ?? path.join(config.stateDir, "run", "agent-fence");
