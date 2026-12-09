@@ -64,14 +64,9 @@ write to you ("short, numbers first, nothing after 8 pm"). Only you can set that
 your profile when they decide who should do something, when to message you and how. An agent nudges you about the same thing at most once a day,
 inside your hours.
 
-Your **Quiet hours** (22:00 to 07:00 unless you change them) run on your own clock. Nothing an
-agent sends you unprompted arrives in them: a message passed on from a teammate, a nudge, a note
-about a task. With **Hold non-urgent messages outside my working hours** on, which it is for
-everyone but the owner, those also wait outside your working hours. They arrive in order when your
-day starts, and whoever sent one is told when you'll get it. A reply to something you wrote in the
-last ten minutes, a teammate writing to you directly, and anything urgent arrive at once. Your
-phone rings by the same rule, except that a teammate's direct message in your quiet hours rings
-only when they end, once per teammate. Only you can change these two.
+Your **Quiet hours** (22:00 to 07:00 unless you change them) run on your own clock. Messages always
+arrive in chat right away; quiet hours and a chat's mute only silence the alert (notifications
+arrive without sound during quiet hours). Only you can change your quiet hours.
 
 **Settings → Notifications** sets how this device tells you about new messages. On the web and the
 desktop app it alerts you while Avalon Flow is open in a window you aren't looking at; on the phone it opens
@@ -259,8 +254,8 @@ never counts as unread; a small dot means something new.
 - Whose call it is decides. Agents with a stake may speak once uninvited, a decision can be objected
   to once, and every discussion ends: decided, parked, or brought to you.
 - You hear the outcome once, as one line in the chat you asked in, with **See how they got there**.
-  When an agent started it, the line comes with your next check-in, or, with no check-in set, once
-  your quiet hours are over.
+  When an agent started it, the line comes with your next check-in, or right away if no check-in is
+  set (silenced during quiet hours).
 - A real disagreement comes as one card with both sides, the Chief of staff's lean and two choices.
   One from a discussion an agent started waits for the same moment.
 - Agents act inside the company, then tell you what they changed. Say "undo it" and they reverse
@@ -666,7 +661,7 @@ Anyone else's call starts nothing, and their pull request gets one comment revie
 and nothing else: their code never runs, and that review is written knowing nothing private. An agent never reacts
 to its own posts, and a mention of you doesn't call it unless you tell it in chat to let mentions
 of you call it in a repo. Everything an agent posts on GitHub ends with its name ("_Tech lead, via
-Kin_"). It tells you once, in one line with the link; quiet hours hold that line, not the work. A
+Kin_"). It tells you once, in one line with the link; during quiet hours it arrives silently. A
 thread that keeps calling an agent gets five turns an hour, then one comment saying it has stopped
 until the hour is up.
 
@@ -723,8 +718,8 @@ day; another check-in with nothing to report stays quiet.
 
 The briefs are yours to set under **Settings → Briefs** (in **Profile** on the web): which days the
 morning brief comes and when, and whether and when the afternoon check-in and evening summary come.
-Your quiet hours hold any of them that would land inside them; an evening summary that would reach
-you after its day is over isn't sent.
+Any brief that lands during your quiet hours still posts to chat with its alert silenced; an evening
+summary whose day is already over isn't sent.
 
 A teammate who looks after clients, and has no agent of their own, gets Avalon Flow's **Morning page**
 instead: on a working morning with something new about their clients, a "Good morning" page with

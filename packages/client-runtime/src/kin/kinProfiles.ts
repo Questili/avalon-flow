@@ -48,11 +48,7 @@ export const KIN_PROFILE_COPY = {
   timeZoneLabel: "Time zone",
   quietLabel: "Quiet hours",
   quietHint:
-    "Notifications arrive without sound during these hours, on your own clock. Messages still post to chat right away.",
-  holdLabel: "Hold non-urgent messages outside my working hours",
-  holdHint:
-    "Agents' notes, passed-on messages and task hand-overs wait for your next working hours, in order. Replies to what you just wrote and messages from people arrive as usual.",
-  holding: "Holds non-urgent messages outside working hours",
+    "Messages always arrive in chat right away. Quiet hours and a chat's mute only silence alerts, on your own clock.",
   noHours: "Not set",
   noSkills: "Nothing yet",
   noTags: "No roles yet",
@@ -205,12 +201,11 @@ export interface KinProfileDraft {
   readonly timeZone: string;
   readonly quietFrom: string;
   readonly quietTo: string;
-  readonly holdOutside: boolean;
 }
 
 /**
- * What a profile's holding fields mean when the person set none: the company's quiet hours
- * (`KinPeopleProfilesResult.quietHours`), and the switch on for everyone but the owner.
+ * What a profile's quiet hours mean when the person set none: the company's quiet hours
+ * (`KinPeopleProfilesResult.quietHours`).
  */
 export interface KinProfileHolding {
   readonly companyQuiet?: KinPersonQuietHours | undefined;
@@ -219,12 +214,9 @@ export interface KinProfileHolding {
 
 const KIN_QUIET_DEFAULT: KinPersonQuietHours = { from: "22:00", to: "07:00" };
 
-/** Their quiet hours, as they stand. Quiet hours mute alerts only; off-hours holding is off. */
-function kinProfileHolding(profile: KinPersonProfile, holding: KinProfileHolding) {
-  return {
-    quiet: profile.quietHours ?? holding.companyQuiet ?? KIN_QUIET_DEFAULT,
-    holdOutside: profile.holdOutsideHours ?? false,
-  };
+/** Their quiet hours, as they stand. Quiet hours silence alerts only. */
+function kinProfileQuiet(profile: KinPersonProfile, holding: KinProfileHolding) {
+  return profile.quietHours ?? holding.companyQuiet ?? KIN_QUIET_DEFAULT;
 }
 
 /**
@@ -235,21 +227,19 @@ export function kinQuietLine(
   holding: KinProfileHolding,
   locale?: string,
 ): string {
-  const held = kinProfileHolding(profile, holding);
+  const quiet = kinProfileQuiet(profile, holding);
   return [
     profile.quietHours === undefined
-      ? `The company's, ${kinClockSpan(held.quiet.from, held.quiet.to, locale)}`
-      : kinClockSpan(held.quiet.from, held.quiet.to, locale),
+      ? `The company's, ${kinClockSpan(quiet.from, quiet.to, locale)}`
+      : kinClockSpan(quiet.from, quiet.to, locale),
   ].join(" · ");
 }
 
-/** Settings › Notifications: the quiet hours that apply to someone, and the one switch for them. */
+/** Settings › Notifications: the quiet hours that apply to someone. */
 export const KIN_QUIET_NOTIFICATIONS = {
   title: "Quiet hours",
-  arrive: "Notifications arrive without sound and wait for you.",
-  answers: "Let replies to my questions ring",
-  answersDetail: "A reply still rings if you asked during quiet hours or up to three hours before.",
-  failed: "Couldn't save that.",
+  arrive:
+    "Messages always arrive in chat right away. Quiet hours and a chat's mute only silence the alert.",
 } as const;
 
 /** "The company's quiet hours, 10:00 PM to 7:00 AM", or "Your quiet hours, …" once they set some. */
@@ -258,13 +248,10 @@ export function kinQuietSource(
   holding: KinProfileHolding,
   locale?: string,
 ): string {
-  const { quiet } = kinProfileHolding(profile, holding);
+  const quiet = kinProfileQuiet(profile, holding);
   const whose = profile.quietHours === undefined ? "The company's quiet hours" : "Your quiet hours";
   return `${whose}, ${kinClockText(quiet.from, locale)} to ${kinClockText(quiet.to, locale)}`;
 }
-
-/** Whether a reply to what they asked rings in their quiet hours: on unless they turned it off. */
-export const kinAnswersRing = (profile: KinPersonProfile) => profile.answersRing ?? true;
 
 /** Where the platform can't list its zones (Hermes), the ones most teams are in. */
 const COMMON_TIME_ZONES = [
@@ -361,11 +348,10 @@ export function kinProfileDraft(
   profile: KinPersonProfile,
   holding: KinProfileHolding = { isOwner: false },
 ): KinProfileDraft {
-  const held = kinProfileHolding(profile, holding);
+  const quiet = kinProfileQuiet(profile, holding);
   return {
-    quietFrom: held.quiet.from,
-    quietTo: held.quiet.to,
-    holdOutside: held.holdOutside,
+    quietFrom: quiet.from,
+    quietTo: quiet.to,
     displayName: profile.displayName,
     tags: profile.roleTags.join(", "),
     skills: profile.skills,
@@ -386,7 +372,7 @@ const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 export function kinProfileChanges(
   profile: KinPersonProfile,
   draft: KinProfileDraft,
-  /** Only the person sets when Kin holds messages for them; others' saves leave it alone. */
+  /** Only the person sets their quiet hours; others' saves leave them alone. */
   holding?: KinProfileHolding & { readonly mine: boolean },
 ):
   | {
@@ -399,7 +385,6 @@ export function kinProfileChanges(
         timeZone?: string | null;
         workHours?: KinWorkHours | null;
         quietHours?: KinPersonQuietHours;
-        holdOutsideHours?: boolean;
       };
     }
   | { readonly ok: false; readonly problem: string } {
@@ -418,7 +403,7 @@ export function kinProfileChanges(
   const mine = holding?.mine === true;
   if (mine && (!TIME.test(draft.quietFrom) || !TIME.test(draft.quietTo)))
     return { ok: false, problem: "Write quiet hours as 24-hour HH:MM, such as 22:00." };
-  const held = holding === undefined ? undefined : kinProfileHolding(profile, holding);
+  const currentQuiet = holding === undefined ? undefined : kinProfileQuiet(profile, holding);
   const quietHours = { from: draft.quietFrom, to: draft.quietTo };
   const roleTags = kinParseRoleTags(draft.tags);
   const workHours: KinWorkHours | null =
@@ -440,10 +425,9 @@ export function kinProfileChanges(
       ...(talkStyle === (profile.talkStyle ?? "") ? {} : { talkStyle }),
       ...(timeZone === profile.timeZone ? {} : { timeZone }),
       ...(same(workHours, profile.workHours) ? {} : { workHours }),
-      ...(!mine || held === undefined || same(quietHours, held.quiet) ? {} : { quietHours }),
-      ...(!mine || held === undefined || draft.holdOutside === held.holdOutside
+      ...(!mine || currentQuiet === undefined || same(quietHours, currentQuiet)
         ? {}
-        : { holdOutsideHours: draft.holdOutside }),
+        : { quietHours }),
     },
   };
 }

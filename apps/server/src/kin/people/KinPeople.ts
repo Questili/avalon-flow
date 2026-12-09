@@ -164,19 +164,17 @@ const decodeProfile = (
     readonly workHours: string | null;
     readonly talkStyle: string;
     readonly quietHours: string | null;
-    readonly hold: number | null;
     readonly away: string | null;
   },
   awayNow: (day: string, timeZone: string | null) => boolean,
 ) => {
   // An unset field stays off the wire, so the Team list's answer doesn't grow for nothing.
-  const { talkStyle, quietHours, hold, away, ...rest } = row;
+  const { talkStyle, quietHours, away, ...rest } = row;
   return decodeProfileRow({
     ...rest,
     ...(away !== null && awayNow(away, row.timeZone) ? { awayUntil: away } : {}),
     ...(talkStyle === "" ? {} : { talkStyle }),
     ...(quietHours === null ? {} : { quietHours: JSON.parse(quietHours) }),
-    ...(hold === null ? {} : { holdOutsideHours: hold === 1 }),
     roleTags: JSON.parse(row.roleTags),
     workHours: storedWorkHours(row.workHours) ?? null,
   });
@@ -1781,8 +1779,7 @@ export const make = Effect.gen(function* () {
       const rows = yield* sql<Parameters<typeof decodeProfile>[0]>`SELECT person_id AS "personId",
         display_name AS "displayName", handle, avatar_attachment_id AS "pictureId",
         role_tags_json AS "roleTags", skills, time_zone AS "timeZone", work_hours_json AS "workHours",
-        talk_style AS "talkStyle", quiet_hours_json AS "quietHours", hold_outside_hours AS hold,
-        away_until AS away
+        talk_style AS "talkStyle", quiet_hours_json AS "quietHours", away_until AS away
       FROM kin_people WHERE org_id = ${orgId}
         ${personId === undefined ? sql`` : sql`AND person_id = ${personId}`}
       ORDER BY display_name, person_id`;
@@ -1833,12 +1830,10 @@ export const make = Effect.gen(function* () {
       personId: string;
       login: string | null;
       pending: string | null;
-      ring: number | null;
       settleAfter: number | null;
       opensIn: string | null;
     }>`
       SELECT person_id AS "personId", github_login AS login, github_login_pending AS pending,
-        answers_ring AS ring,
         chats_settle_after_hours AS "settleAfter", chat_opens_in AS "opensIn" FROM kin_people
       WHERE org_id = ${orgId} ORDER BY person_id`.pipe(
       Effect.mapError(toPersistenceSqlError("KinPeople.githubLogins")),
@@ -1857,7 +1852,6 @@ export const make = Effect.gen(function* () {
             }
           : {}),
         // Only they set these, so only they read them.
-        ...(isReader && own?.ring != null ? { answersRing: own.ring === 1 } : {}),
         ...(isReader && own?.settleAfter != null
           ? { chatsSettleAfterHours: decodeSettleAfter(own.settleAfter) }
           : {}),
@@ -1913,15 +1907,10 @@ export const make = Effect.gen(function* () {
         reason: "not_allowed",
         message: "Only they can say how they like to be spoken to.",
       });
-    if (
-      caller.personId !== input.personId &&
-      (input.quietHours !== undefined ||
-        input.holdOutsideHours !== undefined ||
-        input.answersRing !== undefined)
-    )
+    if (caller.personId !== input.personId && input.quietHours !== undefined)
       return yield* new KinChatError({
         reason: "not_allowed",
-        message: "Only they can set when Avalon Flow holds messages for them.",
+        message: "Only they can set their quiet hours.",
       });
     if (caller.personId !== input.personId && input.chatsSettleAfterHours !== undefined)
       return yield* new KinChatError({
@@ -1983,10 +1972,9 @@ export const make = Effect.gen(function* () {
           const [own] =
             caller.personId === input.personId
               ? yield* sql<{
-                  ring: number | null;
                   settleAfter: number | null;
                   opensIn: string | null;
-                }>`SELECT answers_ring AS ring, chats_settle_after_hours AS "settleAfter",
+                }>`SELECT chats_settle_after_hours AS "settleAfter",
                     chat_opens_in AS "opensIn"
                   FROM kin_people
                   WHERE org_id = ${input.orgId} AND person_id = ${input.personId}`.pipe(
@@ -1995,7 +1983,6 @@ export const make = Effect.gen(function* () {
               : [];
           const profile = {
             ...row,
-            ...(own?.ring == null ? {} : { answersRing: own.ring === 1 }),
             ...(own?.settleAfter == null
               ? {}
               : { chatsSettleAfterHours: decodeSettleAfter(own.settleAfter) }),
