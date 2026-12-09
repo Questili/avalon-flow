@@ -54,7 +54,8 @@ export const projectNoteBy = Effect.fn("KinWorkComments.projectNote")(function* 
     if ((!owners && !leads) || author._tag === "system")
       return yield* new KinChatError({
         reason: "not_allowed",
-        message: "Only an owner can change a project's note for every task.",
+        message:
+          "Only the owner, a co-owner or the project's lead can change its note for every task.",
       });
     if (project === undefined || project.registerId !== "projects")
       return yield* notFound(input.key);

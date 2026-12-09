@@ -1,4 +1,4 @@
-import { canManageGroup } from "./sharing.ts";
+import { canManageGroup, teammateWipeBlock } from "./sharing.ts";
 import { kinStopRule } from "../lead/groupStop.ts";
 import { personCanReadChat } from "./memberAccess.ts";
 import { afterPersonLeft } from "./groupOwner.ts";
@@ -812,7 +812,12 @@ const make = Effect.gen(function* () {
           canManageGroup(chat, person.personId, "clear").pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
           ),
-        ));
+        )) &&
+        (yield* query("KinGroups.manage")(
+          teammateWipeBlock(chat, person.personId, "clear").pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          ),
+        )) === undefined;
       const canStopAgents = yield* kinStopRule({
         orgId: chat.orgId,
         personId: person.personId,
@@ -962,12 +967,20 @@ const make = Effect.gen(function* () {
     }, transaction),
 
     remove: Effect.fn("KinGroups.remove")(function* (caller, input) {
-      const { chat } = yield* ownedGroup(caller, input.chatId);
+      const { chat, person } = yield* ownedGroup(caller, input.chatId);
       if (chat.task !== undefined)
         return yield* new KinChatError({
           reason: "not_allowed",
           message: "A task's chat lasts as long as the task does.",
         });
+      // As with taking someone out: a teammate never closes a group on an owner or co-owner.
+      const blocked = yield* query("KinGroups.remove")(
+        teammateWipeBlock(chat, person.personId, "delete").pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        ),
+      );
+      if (blocked !== undefined)
+        return yield* new KinChatError({ reason: "not_allowed", message: blocked });
       const at = yield* now;
       yield* repo.updateChat({ orgId: chat.orgId, chatId: chat.chatId, archivedAt: at });
       yield* dropQueued(chat);

@@ -23,6 +23,7 @@ import {
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Reach from "../lead/Reach.ts";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -522,7 +523,7 @@ const OK = "ok";
 const HOLDS = "refused: Only whoever holds <key>, or gave it to them, can change it.";
 const OWNERS = "refused: Only the owner or a co-owner changes that.";
 const CRM =
-  "refused: Only the owner or a co-owner sets a client's terms, tax details, address, billing contact, Keep private or who looks after it, closes it, or makes it a vendor.";
+  "refused: Only the owner or a co-owner sets a client's terms, tax details, address, billing contact, Keep private or who looks after it, or closes it.";
 const UNSEEN = "refused: No entry <key> in Work.";
 const PRINTED =
   "refused: Invoices to this client leave the tax to the client and print this number. Turn off Accounts for the tax themselves first. Nothing changed.";
@@ -547,7 +548,8 @@ const fieldCells = [
   ["update", "task", { size: "M" }, [OK, OK, OK, UNSEEN]],
   ["update", "project", { billing: "fixed" }, [OK, OK, UNSEEN, UNSEEN]],
   ["update", "goal", { current: 6 }, [OK, OK, UNSEEN, UNSEEN]],
-  ["create", "clients", { terms: "Net 45" }, [OK, OK, OWNERS, OWNERS]],
+  // A teammate's own client, as their form adds it: its terms stay the owner level's.
+  ["create", "clients", { terms: "Net 45" }, [OK, OK, CRM, OWNERS]],
   [
     "create",
     "clients",
@@ -3272,6 +3274,37 @@ it.effect(
         "reason",
         "not_found",
       );
+      // Only people still here whom they may message: never someone removed or kept apart.
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, removed_at)
+        VALUES ('gone', ${orgId}, 'gone', 'Gone', 0, 1)`;
+      assert.propertyVal(
+        yield* Clients.createProject([mate], {
+          ...start,
+          members: [{ _tag: "person", personId: KinPersonId.make("gone") }],
+        }).pipe(Effect.flip),
+        "message",
+        "Someone you picked isn't on the team any more.",
+      );
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+        VALUES ('apart', ${orgId}, 'apart', 'Apart', 0)`;
+      const apart = (restricted: boolean) =>
+        Reach.setLimit({
+          orgId,
+          by: ownerId,
+          a: Reach.person(mateId),
+          b: Reach.person(KinPersonId.make("apart")),
+          restricted,
+        });
+      yield* apart(true);
+      assert.propertyVal(
+        yield* Clients.createProject([mate], {
+          ...start,
+          members: [{ _tag: "person", personId: KinPersonId.make("apart") }],
+        }).pipe(Effect.flip),
+        "message",
+        "You can't message someone you picked here, so you can't put them on a project.",
+      );
+      yield* apart(false);
       const made = yield* Clients.createProject([mate], {
         ...start,
         party: "C-1",
@@ -3349,6 +3382,28 @@ it.effect(
         kind: "vendor",
         owner: { _tag: "person", personId: mateId },
       });
+      // Theirs to keep: a first contact with it, another one later, and its name and kind.
+      const pier = yield* Clients.createParty([mate], {
+        orgId,
+        name: "Invented Pier Supplies",
+        kind: "vendor",
+        contact: { name: "Invented Pia" },
+        clientRequestId: "pier",
+      });
+      yield* Clients.createContact([mate], {
+        orgId,
+        party: client.key,
+        name: "Invented Hal",
+        clientRequestId: "hal",
+      });
+      const renamed = yield* Clients.updateParty([mate], {
+        orgId,
+        key: client.key,
+        rev: (yield* Clients.party([mate], { orgId, key: client.key })).party.rev,
+        name: "Invented Harbour Supplies Ltd",
+        kind: "client",
+      });
+      assert.deepInclude(renamed, { name: "Invented Harbour Supplies Ltd", kind: "client" });
       const tallmoor = yield* Clients.createParty([mate], {
         ...add,
         prospect: true,
@@ -3363,7 +3418,7 @@ it.effect(
         owner: { _tag: "person", personId: mateId },
       });
       const key = tallmoor.key;
-      // Only the prospect's own words are theirs to change, and whether it is a client yet.
+      // Its own words and its kind are theirs to change; its terms, tax and keeper are not.
       for (const change of [
         { terms: "Invented net 30" },
         { gstin: "27ABCDE1234F1Z5" },
@@ -3374,7 +3429,6 @@ it.effect(
         { sensitive: true },
         { active: false },
         { owner: { _tag: "person" as const, personId: ownerId } },
-        { kind: "vendor" as const },
       ])
         assert.strictEqual(
           yield* refused(Clients.updateParty([mate], { orgId, key, rev: tallmoor.rev, ...change })),
@@ -3558,8 +3612,10 @@ it.effect(
         (yield* Clients.parties([mate], {
           orgId,
           owner: { _tag: "person", personId: mateId },
-        })).parties.map((row) => row.key),
-        [key, client.key],
+        })).parties
+          .map((row) => row.key)
+          .toSorted(),
+        [key, client.key, pier.key].toSorted(),
       );
       assert.deepStrictEqual(
         (yield* Clients.parties([owner], { orgId, prospect: true })).parties.map((row) => row.key),
@@ -4784,7 +4840,7 @@ it.effect(
 );
 
 it.effect(
-  "a teammate's agent adds the prospect their own form adds, with its next step theirs; never a client",
+  "a teammate's agent adds what their own form adds, a prospect with its next step theirs or a vendor; never terms",
   () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -4836,12 +4892,12 @@ it.effect(
         sql<{ key: string }>`SELECT key FROM kin_records
           WHERE org_id = ${orgId} AND title LIKE 'Invented Tallmoor%' ORDER BY key`;
 
-      // A new client with terms stays the owner's: the refusal says who, and nothing is made.
-      assert.deepStrictEqual(
-        yield* refused([
+      // A new client with terms: the terms stay the owner's, the refusal says who, nothing is made.
+      assert.include(
+        (yield* refused([
           { list: "clients", title: "Invented Tallmoor Freight", terms: "Invented net 30" },
-        ]),
-        { reason: "not_allowed", message: "Only the owner or a co-owner changes that." },
+        ])).message,
+        "Only the owner or a co-owner sets a client's terms",
       );
       // A prospect is theirs only as their form makes it: no terms, nobody else to look after it.
       for (const extra of [{ terms: "Invented net 30" }, { owner: "owner" }])
@@ -4852,6 +4908,18 @@ it.effect(
           "Only the owner or a co-owner sets a client's terms",
         );
       assert.deepStrictEqual(yield* stored(), []);
+      // A client or vendor of their own is theirs to add through their agent too.
+      const vendor = yield* LeadWork.create(
+        scope,
+        yield* decodeCreate({
+          sourceEventId: "mate-event",
+          records: [{ list: "clients", title: "Invented Quayside Supplies", kind: "vendor" }],
+        }),
+      );
+      assert.deepInclude(
+        (yield* Clients.party([mate], { orgId, key: vendor.records[0]!.key })).party,
+        { kind: "vendor", owner: me },
+      );
 
       // The prospect and its next step, in one call: theirs to look after, the call theirs to make.
       const createInput = {

@@ -1345,6 +1345,66 @@ it.effect(
           inHers.some((row) => row.body.includes("printer is waiting")),
           JSON.stringify(inHers),
         );
+        // Shown as asked by Dev, the way a relay is.
+        const [asked] = yield* sql<{
+          relay: string | null;
+        }>`SELECT json_extract(relay_json, '$.personId') AS relay
+          FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${zoyasChat}
+            AND body LIKE '%printer is waiting%'
+          UNION ALL SELECT json_extract(relay_json, '$.personId') FROM kin_held_posts
+            WHERE org_id = ${orgId} AND chat_id = ${zoyasChat} AND body LIKE '%printer is waiting%'`;
+        assert.strictEqual(asked?.relay, "dev");
+
+        // Owner-only money and entries neither of them may read: a guess at one is answered
+        // exactly as a made-up one, so the words learn nothing about what exists.
+        yield* sql`INSERT OR IGNORE INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+          VALUES (${orgId}, 'invoices', 'Invoices', 'INV', 1, 0)`;
+        for (const [id, list, key, title, sensitive, minor] of [
+          ["r-inv-77", "invoices", "INV-77", "Invented harbour invoice", 0, 12_500_000],
+          ["r-w-90", "work", "W-90", "Invented Juniper settlement", 1, null],
+        ] as const)
+          yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
+              owner_kind, owner_id, sensitive, marked_by_person_id, amount_minor, currency,
+              fields_json, created_by_kind, created_by_id, origin_key, created_at, updated_at)
+            VALUES (${orgId}, ${id}, ${list}, ${key}, ${title}, 'open', 'person', ${owner.personId},
+              ${sensitive}, ${sensitive === 1 ? owner.personId : null}, ${minor},
+              ${minor === null ? null : "INR"}, '{}', 'person', ${owner.personId}, ${id}, 0, 0)`;
+        yield* sql`INSERT INTO kin_record_payments (org_id, payment_id, record_id, amount_minor,
+            currency, paid_on, origin_key, created_at, created_by_kind, created_by_id)
+          VALUES (${orgId}, 'pay-1', 'r-inv-77', 4_321_000, 'INR', '2026-11-10', 'pay-1', 0, 'person',
+            ${owner.personId})`;
+        const answer = (text: string) =>
+          Effect.gen(function* () {
+            // Each on a day of its own, so the day's one nudge never decides the answer.
+            yield* TestClock.adjust("1 day");
+            return yield* call("pulse_nudge", {
+              person: "Zoya Sheikh",
+              factKey: late!.key,
+              text,
+            }).pipe(
+              Effect.map((result) =>
+                result.ok ? "sent" : `refused ${String(result.value.message ?? "")}`,
+              ),
+              Effect.catch((error) => Effect.succeed(`refused ${String(error.message)}`)),
+            );
+          });
+        const madeUp = yield* answer("Please look at INV-999 and the Walrus picnic, about 98765.");
+        assert.strictEqual(madeUp, "sent");
+        for (const guess of [
+          "Please look at INV-77 today.",
+          "It is about 43210 for the printer.",
+          "Is the Invented Juniper settlement blocking it?",
+          "Please look at INV-999 today.",
+          "It is about 98765 for the printer.",
+          "Is the Invented Walrus picnic blocking it?",
+        ])
+          assert.strictEqual(yield* answer(guess), madeUp, guess);
+        // A written sum is refused in one sentence, the same for a real sum and a made-up one.
+        const realSum = yield* answer("It is ₹1,25,000 for the printer.");
+        assert.strictEqual(yield* answer("It is ₹9,87,650 for the printer."), realSum);
+        assert.include(realSum, "those words carry something they may not read");
+        // What both of them read still goes.
+        assert.strictEqual(yield* answer("The Invented brochure copy is late."), "sent");
       }).pipe(Effect.provide(layer)),
     ),
 );

@@ -2319,6 +2319,56 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect(
+  "a teammate never wipes a group an owner or co-owner is in, nor a Confirm someone waits on",
+  () =>
+    Effect.gen(function* () {
+      const { groups, chats, owner, orgId, sql, tech, priya, sam } = yield* seed;
+      const probe = <A, E extends { readonly message: string }>(action: Effect.Effect<A, E>) =>
+        action.pipe(
+          Effect.match({ onFailure: (error) => error.message, onSuccess: () => "allowed" }),
+        );
+      const { chatId } = yield* groups.create([sam], {
+        orgId,
+        title: "Invented crew",
+        agentIds: [tech],
+        personIds: [priya.personId, owner.personId],
+      });
+      // The owner is in it: Sam, who made it and runs it, neither clears nor deletes it.
+      assert.equal(
+        yield* probe(chats.clear([sam], { chatId, preview: true })),
+        "An owner or co-owner is in this group, so only the owner or a co-owner can clear it.",
+      );
+      assert.equal(
+        yield* probe(groups.remove([sam], { chatId })),
+        "An owner or co-owner is in this group, so only the owner or a co-owner can delete it.",
+      );
+      assert.include(yield* groups.members([sam], { chatId }), {
+        canManage: true,
+        canClear: false,
+      });
+      const { members } = yield* groups.members([sam], { chatId });
+      const ownerRow = members.find(
+        (row) => row.principal._tag === "person" && row.principal.personId === owner.personId,
+      )!;
+      yield* groups.removeMember([owner], { chatId, memberId: ownerRow.memberId });
+      // Teammates only, but a Confirm still waits on someone's tap: not cleared from under them.
+      yield* sql`INSERT INTO kin_card_plans (org_id, widget_id, option_id, chat_id, plan_json,
+          created_at, ran_message_id)
+        VALUES (${orgId}, 'w-confirm', 'yes', ${chatId}, '{}', 0, NULL)`;
+      assert.equal(
+        yield* probe(chats.clear([sam], { chatId, preview: true })),
+        "A Confirm card here still waits on someone's tap. Clear the group once it is answered, or ask the owner or a co-owner.",
+      );
+      assert.include(yield* groups.members([sam], { chatId }), { canClear: false });
+      yield* sql`UPDATE kin_card_plans SET ran_message_id = 'ran' WHERE widget_id = 'w-confirm'`;
+      // Teammates only, nothing waiting: the maker clears it and deletes it.
+      assert.include(yield* groups.members([sam], { chatId }), { canClear: true });
+      assert.equal(yield* probe(chats.clear([sam], { chatId, preview: true })), "allowed");
+      assert.equal(yield* probe(groups.remove([sam], { chatId })), "allowed");
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect("taking over a group never widens its history for a teammate", () =>
   Effect.gen(function* () {
     const { groups, owner, orgId, sql, tech, priya, sam, say } = yield* seed;

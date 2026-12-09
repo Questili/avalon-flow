@@ -491,7 +491,7 @@ const KIN_RPC_ACCESS = {
   "kin.work.updateParty": "person",
   "kin.work.createContact": "person",
   "kin.work.updateContact": "person",
-  // A teammate starts a project they lead; who else is on it and its money stay owner level.
+  // A teammate starts a project they lead, with who is on it; its money stays owner level.
   "kin.work.createProject": "person",
   "kin.work.updateProject": "person",
   // The project's lead too: the service checks who leads it (`teamGuard`).

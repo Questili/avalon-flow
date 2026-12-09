@@ -192,7 +192,7 @@ import { arrivalNoteId } from "./arrivalNotes.ts";
 import { isDismissedSystemLine } from "./messageView.ts";
 import { keyMessageSourceKey, typedSql } from "./keySent.ts";
 import { stampEvent } from "../lead/OutsideContent.ts";
-import { canManageGroup, memberReads } from "./sharing.ts";
+import { canManageGroup, memberReads, teammateWipeBlock } from "./sharing.ts";
 import { mentionsInChat } from "./mentions.ts";
 import { KinChatService } from "./KinChatServiceKey.ts";
 import { turnThreadSql } from "../lead/turnThread.ts";
@@ -3877,6 +3877,16 @@ const make = Effect.gen(function* () {
             ? "A chat between two people can't be cleared."
             : "Only the owner, a co-owner, or the teammate who made this group and still runs it can clear it.",
         });
+      // A teammate never wipes what an owner or co-owner wrote, nor a Confirm someone waits on.
+      const blocked =
+        chat.kind === "direct" || kinIsPeopleChat(chat)
+          ? undefined
+          : yield* teammateWipeBlock(chat, identity.personId, "clear").pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.mapError(toPersistenceSqlError("KinChatService.clear")),
+            );
+      if (blocked !== undefined)
+        return yield* new KinChatError({ reason: "not_allowed", message: blocked });
       if (input.preview === true) return { keptFiles: yield* repo.docKeptFiles(chat) };
       const clearedAtMs = yield* Clock.currentTimeMillis;
       yield* asks

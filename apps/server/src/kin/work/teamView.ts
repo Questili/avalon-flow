@@ -1935,17 +1935,19 @@ export const withoutOwnFigures = (text: string, own: string) => {
 
 /**
  * Why `text` can't go to this person, or undefined: no amount, money document number, client's
- * terms, or key or title of an entry they don't see. `askedBy`, a teammate whose own words these
- * are, is held only to what they see, so a refusal never says a guess matches something hidden.
+ * terms, or key or title of an entry they don't see. `askedBy`, the teammates whose own words these
+ * are, are held only to what they all see, so a refusal never says a guess matches something hidden.
  * `own`: words whose figures are theirs to read, exempt from the amount checks only.
  */
 export const unreadableBy = Effect.fn("KinTeamView.unreadableBy")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
   text: string,
-  askedBy?: KinPersonId,
+  askedBy?: KinPersonId | ReadonlyArray<KinPersonId>,
   own?: string,
 ) {
+  const askers =
+    askedBy === undefined ? undefined : typeof askedBy === "string" ? [askedBy] : askedBy;
   // Keys, titles and terms are matched as written: an exempt figure never hides one.
   const sums = own === undefined ? text : withoutOwnFigures(text, own);
   // The agent is told which words read as a sum, so it can send the rest or ask the owner.
@@ -1959,7 +1961,7 @@ export const unreadableBy = Effect.fn("KinTeamView.unreadableBy")(function* (
     (MONEY_CONTEXT.test(sums) ? THOUSANDS.exec(sums) : null);
   if (written !== null) return figure(written[0]);
   const sql = yield* SqlClient.SqlClient;
-  const known = askedBy === undefined ? sql`1 = 1` : personSees(sql, askedBy);
+  const known = askers === undefined ? sql`1 = 1` : viewSees(sql, askers);
   // A bare figure that is the sum on something they can't see, however it is written.
   const figures = figuresIn(sums);
   if (figures.length > 0) {
@@ -1971,7 +1973,7 @@ export const unreadableBy = Effect.fn("KinTeamView.unreadableBy")(function* (
         ELSE ${column} / 100 END) IN ${sql.in(figures)})`;
     const figureSeen = sql`(${personSees(sql, personId)} AND ${listMoneyFor(sql, [personId])})`;
     const figureKnown =
-      askedBy === undefined ? known : sql`(${known} AND ${listMoneyFor(sql, [askedBy])})`;
+      askers === undefined ? known : sql`(${known} AND ${listMoneyFor(sql, askers)})`;
     const [hit] = yield* sql<{ hit: number }>`SELECT EXISTS (SELECT 1 FROM kin_records r
         WHERE r.org_id = ${orgId} AND r.amount_minor IS NOT NULL
           AND ${same(sql`r.amount_minor`, sql`r.currency`)} AND NOT ${figureSeen} AND ${figureKnown})

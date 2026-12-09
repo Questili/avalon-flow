@@ -366,6 +366,14 @@ const runNudge = Effect.fnUntraced(function* (lead: Lead, input: typeof PulseNud
     });
   const chat = Context.get(kin.services.value, KinChatService);
   const { agent, postTo } = yield* agentServices;
+  // From a turn others read, the colleague sees who asked, as a relay shows it.
+  const sql = yield* SqlClient.SqlClient;
+  const asker = viewer._tag === "people" ? yield* turnAsker(lead) : null;
+  const [asked] =
+    asker === null
+      ? []
+      : yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
+          WHERE org_id = ${lead.orgId} AND person_id = ${asker}`;
   const sent = yield* nudge({
     orgId: lead.orgId,
     agentId: lead.agentId,
@@ -400,7 +408,17 @@ const runNudge = Effect.fnUntraced(function* (lead: Lead, input: typeof PulseNud
         intent: "question",
         clientMessageId,
         // From a turn others read, to the colleague's own chat: `nudge` checked the route.
-        ...(viewer._tag === "people" ? { outside: true as const } : {}),
+        ...(viewer._tag === "people" ? { sharedBy: viewer.people } : {}),
+        ...(asker === null
+          ? {}
+          : {
+              relay: {
+                kind: "sent_by" as const,
+                agentId: lead.agentId,
+                personId: asker,
+                ...(asked === undefined ? {} : { personName: asked.name.slice(0, 80) }),
+              },
+            }),
       }).pipe(
         Effect.map((posted) => (isHeld(posted) ? posted : undefined)),
         Effect.mapError(failure),

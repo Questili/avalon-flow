@@ -384,11 +384,8 @@ function ClientForm(props: ClientFormProps & { readonly member: boolean }) {
   const { draft } = state;
   const moved = kinWorkFormMoved(state);
   const leave = useKinAskBeforeDiscard(kinFormTyped(state.from, draft) || amount.trim() !== "");
-  const kinds: ReadonlyArray<KinClientDraftKind> = !member
-    ? ["prospect", "client", "vendor"]
-    : editing !== null && draft.kind !== "vendor"
-      ? ["prospect", "client"]
-      : [];
+  // A teammate's own entry is any of the three; its terms and tax stay the owner level's.
+  const kinds: ReadonlyArray<KinClientDraftKind> = ["prospect", "client", "vendor"];
   const kindLabel: Record<KinClientDraftKind, string> = {
     prospect: COPY.party.kindProspect,
     client: COPY.party.kindClient,
@@ -1177,8 +1174,8 @@ function ProjectFormGate(
         <EmptyState variant="plain" {...kinWorkOnlyOwner("clients")} />
       </FormMessage>
     );
-  // A teammate's project is theirs to lead: who else is on it, its money and Keep private are the
-  // owner level's, so their form leaves those out. A new one still takes a client they see.
+  // A teammate's project is theirs to lead: its money and Keep private are the owner level's, so
+  // their form leaves those out. A new one takes who is on it and a client they see.
   return <ProjectForm {...props} detailsOnly={!ownerLevel} />;
 }
 

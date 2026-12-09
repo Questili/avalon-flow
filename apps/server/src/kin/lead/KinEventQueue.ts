@@ -835,7 +835,12 @@ const make = Effect.gen(function* () {
     const quietAt = (since: string | Statement.Fragment) => {
       const last = latestOwnTextAtSql(
         sql,
-        { orgId: sql`e.org_id`, chatId: sql`l.owner_chat_id`, personId: sql`a.owner_person_id` },
+        // A teammate's own check-in waits on their own chat, the company's on the owner's.
+        {
+          orgId: sql`e.org_id`,
+          chatId: sql`COALESCE(json_extract(e.json, '$.origin.chatId'), l.owner_chat_id)`,
+          personId: sql`COALESCE(json_extract(e.json, '$.origin.personId'), a.owner_person_id)`,
+        },
         since,
         iso(now),
       );

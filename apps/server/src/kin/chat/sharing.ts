@@ -42,6 +42,41 @@ export const canManageGroup = Effect.fn("KinChatSharing.canManageGroup")(functio
 });
 
 /**
+ * Why a teammate who runs a group may not wipe it, or undefined: never while an owner or co-owner
+ * is in it, and never a clear while a Confirm card in it still waits on someone's tap. The owner
+ * level is never held back here.
+ */
+export const teammateWipeBlock = Effect.fn("KinChatSharing.teammateWipeBlock")(function* (
+  chat: Pick<KinChat, "orgId" | "chatId">,
+  personId: KinPersonId,
+  action: "clear" | "delete",
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ caller: number; owners: number; open: number }>`SELECT
+      EXISTS (SELECT 1 FROM kin_people p WHERE p.org_id = ${chat.orgId}
+        AND p.person_id = ${personId} AND ${sql.literal(isOwnerLevelSql("p"))}) AS caller,
+      EXISTS (SELECT 1 FROM kin_chat_members m
+        JOIN kin_people p ON p.org_id = m.org_id AND p.person_id = m.person_id
+          AND p.removed_at IS NULL
+        WHERE m.org_id = ${chat.orgId} AND m.chat_id = ${chat.chatId}
+          AND m.principal_kind = 'person' AND m.left_at IS NULL
+          AND ${sql.literal(isOwnerLevelSql("p"))}) AS owners,
+      -- A Confirm still waiting: a held mail or connection call, a tap's sealed plan, an approval.
+      (EXISTS (SELECT 1 FROM kin_connection_asks a WHERE a.org_id = ${chat.orgId}
+          AND a.chat_id = ${chat.chatId} AND a.state IN ('open', 'sending'))
+        OR EXISTS (SELECT 1 FROM kin_card_plans cp WHERE cp.org_id = ${chat.orgId}
+          AND cp.chat_id = ${chat.chatId} AND cp.ran_message_id IS NULL)
+        OR EXISTS (SELECT 1 FROM kin_widgets w WHERE w.org_id = ${chat.orgId}
+          AND w.chat_id = ${chat.chatId} AND w.type = 'approval' AND w.closed_at IS NULL)) AS open`;
+  if (row === undefined || row.caller === 1) return undefined;
+  if (row.owners === 1)
+    return `An owner or co-owner is in this group, so only the owner or a co-owner can ${action} it.`;
+  if (action === "clear" && row.open === 1)
+    return "A Confirm card here still waits on someone's tap. Clear the group once it is answered, or ask the owner or a co-owner.";
+  return undefined;
+});
+
+/**
  * SQL over trusted column names: `person` is not the chat's owner: its `owner` member who is
  * owner level now. Running a group alone never widens its history for someone below that.
  */

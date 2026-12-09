@@ -1476,6 +1476,51 @@ describe("KinEventQueue", () => {
       }).pipe(Effect.provide(layer)),
   );
 
+  it.effect(
+    "a teammate's check-in waits on their own chat, never on the owner typing in theirs",
+    () =>
+      Effect.gen(function* () {
+        yield* seed();
+        const queue = yield* KinEventQueue.KinEventQueue;
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+        VALUES ('mate', 'a', 'mate', 'Mate', '2026-11-07T00:00:00.000Z')`;
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES ('chat-mate', 'a', 'direct', 'mate:lead-a', 0, '2026-11-07T00:00:00.000Z')`;
+        const due = Date.UTC(2026, 10, 2, 9);
+        yield* TestClock.setTime(due - 10 * ONE_MINUTE);
+        yield* queue.enqueue(
+          yield* decodeEvent({
+            _tag: "pulse",
+            eventId: "mate-check",
+            orgId: "a",
+            agentId: "lead-a",
+            receivedAt: DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis)),
+            dedupeKey: "checkin:mate-own:2026-11-02",
+            provenance: { _tag: "system" },
+            factKeys: [],
+            chatId: "chat-mate",
+            origin: { agentId: "lead-a", chatId: "chat-mate", personId: "mate" },
+            checkIn: {
+              scheduleId: "mate-own",
+              title: "Mine",
+              what: "Mine.",
+              slot: "s",
+              day: "2026-11-02",
+            },
+          }),
+          { notBefore: due, checkInPause: { until: due + 60 * ONE_MINUTE } },
+        );
+        yield* TestClock.setTime(due + ONE_MINUTE);
+        yield* ownerPosts("owner-typing", "text");
+        yield* TestClock.setTime(due + 2 * ONE_MINUTE);
+        assert.deepStrictEqual(yield* claimAt("mate-turn"), {
+          at: due + 2 * ONE_MINUTE,
+          ids: ["mate-check"],
+        });
+      }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("an event no claim can take never holds up the one behind it", () =>
     Effect.gen(function* () {
       yield* seed();
