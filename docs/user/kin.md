@@ -529,8 +529,8 @@ Everyone on the team sees Files, except what is kept to the owners (marked **Own
 holds in Money too), a doc marked private, money files without **Can see Money**, and mail saved
 from a mailbox that isn't theirs. Mail someone saved from their own mailbox is theirs alone; the
 owner and co-owners don't see it in Files either. A teammate's own draft has **Who reads** on it.
-A page or picture someone uploaded is shown as its text, never run; open a PDF, an image, a video
-or a written doc in place, and download anything else.
+A page someone uploaded is shown as its text, never run; a picture or video shows as itself, as it
+does in a chat; open a PDF or a written doc in place, and download anything else.
 
 **Playbooks** are how your company works: taking on a client, running a project, chasing money,
 reviewing code, and so on. They are in Files › Company, beside **What we sell**. Agents read the
