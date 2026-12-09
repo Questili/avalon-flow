@@ -3,6 +3,8 @@ import {
   KIN_DOC_CARD,
   KinChoiceCardState,
   type KinAskId,
+  type KinAskRefAsked,
+  type KinSendCard,
   type KinChatId,
   type KinMessage,
   type KinOrgId,
@@ -164,6 +166,43 @@ export const canPersonReadCard = Effect.fn("KinPrivateCards.canPersonRead")(func
   return (yield* unreadableBy(input.orgId, input.personId, text)) === undefined;
 });
 
+/**
+ * What a send card asks of the owners, for the asking chat's line: an email, a calendar change,
+ * or for a call what its teammate's hold says it may do (a payment, a delete, an access change).
+ */
+const sendAsked = (send: KinSendCard): KinAskRefAsked["what"] => {
+  if (send.action === "email" || send.action === "reply") return "email";
+  if (send.action === "event" || send.calendarDelete === true) return "calendar";
+  switch (send.askedBy?.why) {
+    case "money":
+      return "payment";
+    case "mail":
+      return "email";
+    case "delete":
+      return "delete";
+    case "access":
+      return "access";
+    default:
+      return "action";
+  }
+};
+const ASKED_WORDS: Record<KinAskRefAsked["what"], string> = {
+  payment: "to confirm a payment",
+  email: "to approve an email",
+  calendar: "to confirm a calendar change",
+  delete: "to confirm a delete",
+  access: "to confirm an access change",
+  action: "to confirm an action",
+};
+/** The asking chat's line for a send card: clients say it from `asked` in the reader's language. */
+export const sendAskLine = (agentName: string, personName: string, send: KinSendCard) => {
+  const what = sendAsked(send);
+  return {
+    body: `${agentName} asked ${personName} ${ASKED_WORDS[what]}.`,
+    asked: { agent: agentName, what } satisfies KinAskRefAsked,
+  };
+};
+
 const withheldNotice = (
   card: ChoiceCard,
   ask: AskRowMeta | undefined,
@@ -178,13 +217,19 @@ const withheldNotice = (
           : "A card for someone else is here.",
     };
   }
+  const sent =
+    !plans.some(isMoneyAskPlan) && card.send !== undefined
+      ? sendAskLine(ask.agentName, ask.personName, card.send)
+      : undefined;
   const body = plans.some(isMoneyAskPlan)
     ? `${ask.agentName} asked ${ask.personName} to decide a payment.`
-    : card.send !== undefined || plans.some(isMailAskPlan)
-      ? `${ask.agentName} asked ${ask.personName} to approve an email.`
-      : ask.recipient === "owner_level"
-        ? `${ask.agentName} asked the owners a question.`
-        : `${ask.agentName} asked ${ask.personName} a question.`;
+    : sent !== undefined
+      ? sent.body
+      : plans.some(isMailAskPlan)
+        ? `${ask.agentName} asked ${ask.personName} to approve an email.`
+        : ask.recipient === "owner_level"
+          ? `${ask.agentName} asked the owners a question.`
+          : `${ask.agentName} asked ${ask.personName} a question.`;
   const ended = isStoredEnding(ask.ending)
     ? {
         ending: ask.ending,
@@ -205,6 +250,7 @@ const withheldNotice = (
             personId: ask.personId,
             ownerLevel: true as const,
             ...(ended === undefined ? {} : { ended }),
+            ...(sent === undefined ? {} : { asked: sent.asked }),
           }
         : {
             askId: ask.askId,

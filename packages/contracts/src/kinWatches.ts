@@ -2,7 +2,7 @@ import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 
 import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
-import { IsoDateTime, KinText, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { IsoDateTime, KinText, NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { KinDayShape } from "./kinMoney.ts";
 import { KinAgentId, KinChatError, KinOrgId, KinPersonId } from "./kinChat.ts";
 import { KinCardAsker, KinDeferralCard, KinMemoryItemId } from "./kinLead.ts";
@@ -63,10 +63,16 @@ export type KinWatch = typeof KinWatch.Type;
 export const KinWatchesListInput = Schema.Struct({
   orgId: KinOrgId,
   recordKey: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
+  /** Where this page starts: the `watches` already read. */
+  offset: Schema.optional(NonNegativeInt),
 });
 export type KinWatchesListInput = typeof KinWatchesListInput.Type;
 
-export const KinWatchesListResult = Schema.Struct({ watches: Schema.Array(KinWatch) });
+export const KinWatchesListResult = Schema.Struct({
+  watches: Schema.Array(KinWatch),
+  /** How many come after this page; read them with `offset`. Absent from older hosts. */
+  more: Schema.optional(NonNegativeInt),
+});
 export type KinWatchesListResult = typeof KinWatchesListResult.Type;
 
 /** One look in the log, with the watch it was about. */

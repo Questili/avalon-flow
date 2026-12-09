@@ -3,7 +3,6 @@ import {
   KIN_INVITE_APP_ROUTE,
   KIN_INVITE_BROWSER_ACCEPT_ROUTE,
   KinAppScheme,
-  KinChatError,
   KinInviteAcceptRequest,
   type KinInviteAppResult,
 } from "@t3tools/contracts";
@@ -22,12 +21,6 @@ import { KinServer } from "../KinServer.ts";
 import * as People from "./KinPeople.ts";
 
 const decodeAccept = Schema.decodeUnknownEffect(KinInviteAcceptRequest);
-const isChatError = Schema.is(KinChatError);
-/** A full set of devices is its own answer, so the joining device says so, not "bad link". */
-const atDeviceLimit = Effect.catchIf(
-  (error: unknown) => isChatError(error) && error.reason === "limit",
-  () => Effect.succeed(HttpServerResponse.empty({ status: 409 })),
-);
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const router = yield* HttpRouter.HttpRouter;
@@ -68,10 +61,7 @@ export const layer = Layer.effectDiscard(
             : client.deviceType;
         const result = yield* people.accept({ ...input, deviceType });
         return yield* HttpServerResponse.json(result, { headers: { "cache-control": "no-store" } });
-      }).pipe(
-        atDeviceLimit,
-        Effect.orElseSucceed(() => HttpServerResponse.empty({ status: 400 })),
-      ),
+      }).pipe(Effect.orElseSucceed(() => HttpServerResponse.empty({ status: 400 }))),
     );
     // A browser keeps the session as the app's own cookie; script never holds the token.
     yield* router.add(
@@ -109,10 +99,7 @@ export const layer = Layer.effectDiscard(
             }),
           );
         }).pipe(Effect.provideContext(kin.services.value));
-      }).pipe(
-        atDeviceLimit,
-        Effect.orElseSucceed(() => HttpServerResponse.empty({ status: 400 })),
-      ),
+      }).pipe(Effect.orElseSucceed(() => HttpServerResponse.empty({ status: 400 }))),
     );
   }),
 );

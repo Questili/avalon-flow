@@ -342,6 +342,8 @@ export type KinChatServiceShape = {
     /** Files Kin already stored, such as a worker's screenshots; never a member's upload. */
     readonly attachments?: ReadonlyArray<KinAttachment>;
     readonly askRef?: NonNullable<KinMessage["askRef"]>;
+    /** The owner's tool-lapse notice, said from this in the reader's language. */
+    readonly toolLapsed?: NonNullable<KinMessage["toolLapsed"]>;
     readonly waitingFor?: KinPersonId;
     /** Who `body` is for (`WriteAudience`), checked against the chat in the write's transaction. */
     readonly audience: WriteAudience;
@@ -3662,6 +3664,7 @@ const make = Effect.gen(function* () {
         kind: agent === undefined ? "system" : "text",
         body: input.body,
         ...(input.askRef === undefined ? {} : { askRef: input.askRef }),
+        ...(input.toolLapsed === undefined ? {} : { toolLapsed: input.toolLapsed }),
         ...(input.attachments === undefined || input.attachments.length === 0
           ? {}
           : { attachments: input.attachments }),
