@@ -321,12 +321,26 @@ const make = Effect.gen(function* () {
     const present = new Set(
       members.flatMap((m) => (m.principal._tag === "person" ? [m.principal.personId] : [])),
     );
+    const ownerPeople = yield* ownerLevelPeople(orgId).pipe(access);
+    const allowedOwners = new Set<string>([identity.owner.personId, ...ownerPeople]);
+    // End active Team-room rows for anyone below owner level (legacy demotion or brought back as
+    // a member) without deleting history or touching any other chat.
+    for (const member of members) {
+      if (member.principal._tag !== "person" || allowedOwners.has(member.principal.personId))
+        continue;
+      for (const item of yield* repo.leaveChat({ ...member, leftAt: now }))
+        yield* sql.afterCommit(hub.publish({ type: "waiting.updated", orgId, item }));
+      const gone = yield* repo.getMember(member);
+      if (Option.isSome(gone))
+        yield* sql.afterCommit(hub.publish({ type: "member.removed", orgId, member: gone.value }));
+      present.delete(member.principal.personId);
+    }
     // The owner and co-owners only, muted for good: the room never notifies anyone.
     if (!present.has(identity.owner.personId)) {
       yield* join({ _tag: "person", personId: identity.owner.personId }, "owner", TEAM_ROOM_MUTED);
       present.add(identity.owner.personId);
     }
-    for (const personId of yield* ownerLevelPeople(orgId).pipe(access))
+    for (const personId of ownerPeople)
       if (!present.has(personId as KinPersonId)) {
         yield* join(
           { _tag: "person", personId: personId as KinPersonId },
