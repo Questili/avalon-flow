@@ -241,20 +241,35 @@ const loadAsksByWidget = Effect.fn("KinPrivateCards.loadAsks")(function* (
   return map;
 });
 
-const nonOwnerMembers = Effect.fn("KinPrivateCards.nonOwnerMembers")(function* (
+/**
+ * Everyone below owner level who reads a shared turn in this chat: its active members, and for a
+ * task chat everyone who can see the task (anyone of them may be put on it and read back).
+ */
+const nonOwnerReaders = Effect.fn("KinPrivateCards.nonOwnerReaders")(function* (
   orgId: KinOrgId,
   chatId: KinChatId,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ personId: KinPersonId }>`
-    SELECT DISTINCT p.person_id AS "personId"
-    FROM kin_chat_members m
-    JOIN kin_people p USING (org_id, person_id)
-    WHERE m.org_id = ${orgId} AND m.chat_id = ${chatId}
-      AND m.principal_kind = 'person' AND m.left_at IS NULL
-      AND p.removed_at IS NULL AND NOT ${sql.literal(isOwnerLevelSql("p"))}
+  const [chat] = yield* sql<{ taskRecordId: string | null }>`
+    SELECT task_record_id AS "taskRecordId" FROM kin_chats
+    WHERE org_id = ${orgId} AND chat_id = ${chatId} LIMIT 1`;
+  const rows = yield* sql<{ personId: KinPersonId; member: number }>`
+    SELECT p.person_id AS "personId", EXISTS (SELECT 1 FROM kin_chat_members m
+        WHERE m.org_id = p.org_id AND m.chat_id = ${chatId} AND m.principal_kind = 'person'
+          AND m.person_id = p.person_id AND m.left_at IS NULL) AS member
+    FROM kin_people p
+    WHERE p.org_id = ${orgId} AND p.removed_at IS NULL AND NOT ${sql.literal(isOwnerLevelSql("p"))}
     ORDER BY p.person_id`;
-  return rows.map((row) => row.personId);
+  const readers: Array<KinPersonId> = [];
+  for (const row of rows) {
+    if (
+      row.member === 1 ||
+      (chat?.taskRecordId != null &&
+        (yield* actorCanSeeChat({ _tag: "person", orgId, personId: row.personId }, chatId)))
+    )
+      readers.push(row.personId);
+  }
+  return readers;
 });
 
 /**
@@ -307,7 +322,7 @@ export const canChatAudienceReadWidget = Effect.fn("KinPrivateCards.canChatAudie
     const plans =
       (yield* loadPlansByWidget(input.orgId, [input.widgetId])).get(input.widgetId) ?? [];
     if (isOwnerOnlyCard(card, input.ask, plans)) return false;
-    const others = yield* nonOwnerMembers(input.orgId, input.chatId);
+    const others = yield* nonOwnerReaders(input.orgId, input.chatId);
     for (const personId of others) {
       const readable = yield* canPersonReadCard({
         orgId: input.orgId,
@@ -336,6 +351,18 @@ const OWNER_ONLY_OPEN_CARD_TYPES = new Set([
   "memory_changes",
   "country",
   "host_trouble",
+]);
+
+// Cards whose title any reader of the chat may see, record and title checks aside; any other
+// kind, including one added later, shows only a placeholder.
+const ORDINARY_OPEN_CARD_TYPES = new Set([
+  "task",
+  "deferral",
+  "reminder",
+  "scheduled_task",
+  KIN_DOC_CARD,
+  "chart",
+  "visual",
 ]);
 
 const decodeOpenCardMeta = Schema.decodeUnknownOption(
@@ -378,12 +405,13 @@ export const canChatAudienceReadOpenCard = Effect.fn("KinPrivateCards.canChatAud
     if (OWNER_ONLY_OPEN_CARD_TYPES.has(input.type)) {
       return "owner_only" as const;
     }
-    if (input.type === "secret_request") return "other" as const;
+    if (!ORDINARY_OPEN_CARD_TYPES.has(input.type)) return "other" as const;
     const meta = Option.getOrUndefined(decodeOpenCardMeta(input.stateJson));
-    if (input.type === KIN_DOC_CARD && meta?.key !== undefined) {
+    if (input.type === KIN_DOC_CARD) {
+      if (meta?.key === undefined) return "other" as const;
       if ((yield* sensitiveDocs(input.orgId, [meta.key])).size > 0) return "other" as const;
     }
-    const others = yield* nonOwnerMembers(input.orgId, input.chatId);
+    const others = yield* nonOwnerReaders(input.orgId, input.chatId);
     for (const personId of others) {
       if (meta?.recordId !== undefined) {
         if (!(yield* viewVisible(input.orgId, [personId], meta.recordId))) return "other" as const;

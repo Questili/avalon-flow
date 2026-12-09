@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import { KinAgentId, KinChatId, KinMemberId, KinWidgetId } from "@t3tools/contracts";
+import { actorCanSeeChat } from "../chat/memberAccess.ts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -279,5 +280,112 @@ it.effect(
       assert.include(digest!, "an item is waiting on someone else");
       assert.notInclude(digest!, "$75,000");
       assert.notInclude(digest!, "Wire vendor deposit");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "buildAddedAgentGroupDigest judges a task chat with only owners in it by everyone who can see the task",
+  () =>
+    Effect.gen(function* () {
+      const { chat, repo, records, sql } = yield* seed();
+      const writer = {
+        actor: { _tag: "person", personId: rhea.personId },
+        via: "owner",
+        askedBy: rhea.personId,
+      } as const;
+      const owner = { _tag: "agent", agentId } as const;
+      const { row: task } = yield* records.create(orgId, writer, {
+        title: "Invented dock task",
+        originKey: "digest-task",
+        owner,
+      });
+      const { row: hidden } = yield* records.create(orgId, writer, {
+        title: "Invented hidden task",
+        originKey: "digest-hidden",
+        owner,
+      });
+      yield* sql`UPDATE kin_records SET team_shared = 1 WHERE org_id = ${orgId} AND record_id = ${task.recordId}`;
+      yield* sql`UPDATE kin_records SET sensitive = 1 WHERE org_id = ${orgId} AND record_id = ${hidden.recordId}`;
+      const taskChatId = KinChatId.make("digest-task-chat");
+      yield* repo.createChat({
+        orgId,
+        chatId: taskChatId,
+        kind: "team_group",
+        title: "Invented dock task",
+        teamId: null,
+        directKey: null,
+        lastMessageAt: null,
+        createdAt: at,
+        archivedAt: null,
+      });
+      yield* sql`UPDATE kin_chats SET task_record_id = ${task.recordId}, shared_from_seq = 1
+        WHERE org_id = ${orgId} AND chat_id = ${taskChatId}`;
+      for (const principal of [rhea, meera, owner]) {
+        const id = principal._tag === "person" ? principal.personId : principal.agentId;
+        yield* repo.addMember({
+          orgId,
+          chatId: taskChatId,
+          memberId: KinMemberId.make(`task:${id}`),
+          principal,
+          role: id === "rhea" ? "owner" : "member",
+          joinedAt: at,
+          leftAt: null,
+          mutedUntil: null,
+        });
+      }
+      // No teammate is in the chat, but Zoya sees the task and may be put on it.
+      assert.isTrue(yield* actorCanSeeChat(zoya, taskChatId));
+      const card = Effect.fn("test.card")(function* (
+        id: string,
+        type: string,
+        state: Record<string, unknown>,
+        posted = true,
+      ) {
+        const anchor = yield* chat.send(rhea, {
+          chatId: taskChatId,
+          body: `Opened ${id}`,
+          clientMessageId: `digest-${id}-anchor`,
+        });
+        if (!posted)
+          yield* sql`UPDATE kin_messages SET status = 'deleted'
+            WHERE org_id = ${orgId} AND message_id = ${anchor.messageId}`;
+        yield* repo.insertWidget({
+          orgId,
+          chatId: taskChatId,
+          widgetId: KinWidgetId.make(`digest-${id}`),
+          messageId: anchor.messageId,
+          widgetClass: "native",
+          type,
+          state,
+          source: null,
+          feed: null,
+          awaiting: [],
+          pinnedAt: null,
+          closedAt: null,
+          updatedAt: at,
+          audience: "chat",
+        });
+      });
+      yield* card("plain", "task", { title: "Print labels for Dock 4" });
+      yield* card("priced", "task", { title: "Confidential Q4 payroll run ($95,000)" });
+      yield* card("record", "task", { title: "Invented record card", recordId: hidden.recordId });
+      yield* card("unknown", "invented_kind", { title: "Invented unknown kind" });
+      yield* card("deleted", "task", { title: "Invented deleted card" }, false);
+
+      yield* addMidGroupAgent(taskChatId);
+      const digest = yield* buildAddedAgentGroupDigest({
+        orgId,
+        chatId: taskChatId,
+        agentId: opsAgentId,
+        ownerOnly: false,
+      });
+
+      assert.isDefined(digest);
+      assert.include(digest!, "Print labels for Dock 4");
+      assert.include(digest!, "an item is waiting on someone else");
+      assert.notInclude(digest!, "$95,000");
+      assert.notInclude(digest!, "Invented record card");
+      assert.notInclude(digest!, "Invented unknown kind");
+      assert.notInclude(digest!, "Invented deleted card");
     }).pipe(Effect.provide(layer)),
 );

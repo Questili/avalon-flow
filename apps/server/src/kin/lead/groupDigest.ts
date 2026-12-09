@@ -10,7 +10,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { canChatAudienceReadOpenCard } from "../chat/privateCards.ts";
-import { historyFloor, readableFrom } from "../chat/sharing.ts";
+import { historyFloor, readableFrom, visibleToPeople } from "../chat/sharing.ts";
 
 /** Hard UTF-8 byte ceiling for an added agent's group catch-up digest (under 2 KB). */
 export const GROUP_DIGEST_MAX_BYTES = 1_900;
@@ -120,6 +120,7 @@ export const buildAddedAgentGroupDigest = Effect.fn("KinGroupDigest.build")(func
     LEFT JOIN kin_asks a ON a.org_id = w.org_id AND a.widget_id = w.widget_id
     WHERE w.org_id = ${input.orgId} AND w.chat_id = ${input.chatId}
       AND w.closed_at IS NULL AND m.seq >= ${minSeq} AND m.seq < ${meta.joinedSeq}
+      AND m.status = 'posted' AND ${visibleToPeople(sql, "m")}
       AND COALESCE(
         NULLIF(json_extract(w.state_json, '$.title'), ''),
         NULLIF(json_extract(w.state_json, '$.question'), '')
