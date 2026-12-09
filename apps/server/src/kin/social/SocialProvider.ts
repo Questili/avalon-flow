@@ -92,7 +92,9 @@ export type ServicePostState =
   | "posted"
   | "failed"
   | "cancelled"
-  | "gone";
+  | "gone"
+  /** An answer Kin doesn't recognise: never read as safe to change. */
+  | "unknown";
 export type ServicePost = {
   readonly state: ServicePostState;
   readonly url: string | null;

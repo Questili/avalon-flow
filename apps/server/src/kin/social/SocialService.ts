@@ -986,9 +986,16 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
             : invalid(error.message);
         // The service decides: it also accepts a cancel of a post it has started sending, which may
         // still go out, so only one it still holds, before its time, is taken back.
+        const unchecked = `Couldn't check the post at ${provider.label}, so nothing changed.`;
         const seen = yield* run(provider.status(key, servicePostId)).pipe(
-          Effect.mapError(unchanged),
+          Effect.mapError((error) =>
+            error.kind === "unavailable" || error.kind === "rate_limit"
+              ? unavailable(`${unchecked} ${error.message}`)
+              : invalid(`${unchecked} ${error.message}`),
+          ),
         );
+        // Only an answer Kin knows decides; anything else changes nothing.
+        if (seen.state === "unknown") return yield* invalid(unchecked);
         if (seen.state === "posted")
           return yield* invalid(
             `${provider.label} has already published that post, so it wasn't edited.`,

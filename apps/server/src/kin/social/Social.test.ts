@@ -1297,7 +1297,7 @@ it.effect(
               caption: "Edited while down",
             }),
           ),
-          /Couldn't take the scheduled post back from Zernio just now, so nothing changed/,
+          /Couldn't check the post at Zernio, so nothing changed/,
         );
         fake.setDown(false);
         const [afterFailRow] = yield* sql<{
@@ -1480,6 +1480,60 @@ it.effect(
     );
   },
 );
+
+it.effect.each([
+  {
+    answer: "a status Avalon Flow doesn't know",
+    body: () => JSON.stringify({ post: { _id: "x", status: "queued_somewhere_new" } }),
+  },
+  { answer: "no status at all", body: () => JSON.stringify({ post: { _id: "x" } }) },
+  { answer: "a success that isn't JSON", body: () => "<html><body>Maintenance</body></html>" },
+])("an edit changes nothing when the service answers with $answer", ({ body }) => {
+  const { fake, run, beforeFetch } = harness();
+  return run(
+    Effect.gen(function* () {
+      yield* setUp;
+      const social = yield* KinSocial;
+      const sql = yield* SqlClient.SqlClient;
+      yield* connectGroup(fake, { kind: "own" }, OWN);
+      const made = (yield* social.draft(scope, {
+        group: "our own",
+        account: "linkedin",
+        caption: "Old words",
+        at: iso(NOW + DAY),
+      })) as { postId: string };
+      yield* social.week(scope, { group: "our own" });
+      const [card] = yield* weekCard;
+      yield* tap(card!, "confirm", card!.card.digest);
+      yield* social.runDue;
+      const row = sql<{ caption: string; state: string; servicePostId: string | null }>`SELECT
+          caption, state, service_post_id AS "servicePostId"
+        FROM kin_social_posts WHERE org_id = ${orgId} AND post_id = ${made.postId}`;
+      const [before] = yield* row;
+      beforeFetch.run = (request, next) =>
+        request.method === "GET" && new URL(request.url).pathname.includes("/posts/")
+          ? Promise.resolve(new Response(body(), { status: 200 }))
+          : next(request);
+      const calls = fake.load().calls.length;
+      assert.match(
+        yield* failure(social.draft(scope, { postId: made.postId, caption: "New words" })),
+        /Couldn't check the post at Zernio, so nothing changed/,
+      );
+      beforeFetch.run = undefined;
+      assert.deepStrictEqual(yield* row, [before]);
+      assert.isFalse(
+        fake
+          .load()
+          .calls.slice(calls)
+          .some((call) => call.startsWith("DELETE")),
+      );
+      assert.deepStrictEqual(
+        fake.load().posts.map((post) => [post.content, post.status]),
+        [["Old words", "scheduled"]],
+      );
+    }),
+  );
+});
 
 // The owner approved Meera's post: its turn saves that post, and its card carries it alone.
 it.effect(

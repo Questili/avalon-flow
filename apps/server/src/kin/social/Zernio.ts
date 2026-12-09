@@ -147,8 +147,10 @@ const stateOf = (post: unknown): ServicePostState => {
       return "cancelled";
     case "publishing":
       return "publishing";
-    default:
+    case "scheduled":
       return "scheduled";
+    default:
+      return "unknown";
   }
 };
 const postOf = (post: unknown) => {
@@ -351,13 +353,16 @@ export const zernio: SocialProvider = {
     return { id };
   }),
   status: Effect.fn("KinZernio.status")(function* (key, id) {
-    const { body } = yield* call(key, `/posts/${encodeURIComponent(id)}`).pipe(
+    const { status, body } = yield* call(key, `/posts/${encodeURIComponent(id)}`).pipe(
       Effect.catchIf(
         (error) => error.kind === "not_found",
         () => Effect.succeed({ status: 404, body: null }),
       ),
     );
-    if (body === null) return { state: "gone" as const, url: null, reason: null };
+    if (status === 404) return { state: "gone" as const, url: null, reason: null };
+    // A success whose body isn't the post: not "gone", which only a 404 says.
+    if (body === null || field(body, "post") === undefined)
+      return yield* fail("unavailable", "Zernio's answer about the post couldn't be read.");
     return postOf(field(body, "post"));
   }),
   cancel: Effect.fn("KinZernio.cancel")(function* (key, id) {
