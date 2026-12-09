@@ -258,6 +258,7 @@ export const labelledNow = (sql: SqlClient.SqlClient) =>
  * `reachOf`): it reads as labelled to an agent's turn and a coding-agent key, as Docs' own label does.
  */
 export const filesKeptToOwners = (sql: SqlClient.SqlClient) =>
+  // oxlint-disable-next-line t3code/kin-file-reads -- a doc's label in Files, which only narrows who reads it.
   sql`(r.register_id = 'docs' AND EXISTS (SELECT 1 FROM kin_files kf JOIN kin_files kn
     ON kn.org_id = kf.org_id AND (kn.file_id = kf.file_id
       OR kn.file_id IN (SELECT value FROM json_each(kf.chain_json)))

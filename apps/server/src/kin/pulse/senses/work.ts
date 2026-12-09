@@ -53,6 +53,7 @@ const awayLine = (
 };
 
 const hasLinkedOutput = (sql: SqlClient.SqlClient, alias: string) =>
+  // oxlint-disable-next-line t3code/kin-file-reads -- only whether a linked file is still there, shown to no one.
   sql`EXISTS (
     SELECT 1 FROM kin_record_links l
     WHERE l.org_id = ${sql.literal(alias)}.org_id
