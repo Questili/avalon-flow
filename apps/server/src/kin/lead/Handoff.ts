@@ -62,6 +62,7 @@ import { arrivalNoteId } from "../chat/arrivalNotes.ts";
 import { queuePersonPush } from "../push/personPost.ts";
 import { heldUntil, holdFor, holdLine, theirTime, urgentNow } from "../triggers/quietHold.ts";
 import { unreadableBy } from "../work/teamView.ts";
+import { relayBurst } from "./relayBurst.ts";
 import { TurnEvent } from "./eventIds.ts";
 
 export const LeadsResult = Schema.Struct({
@@ -1191,36 +1192,17 @@ const make = Effect.gen(function* () {
             ...named,
           };
         }
-        const [unreadOpenRelay] =
-          input.urgent === undefined
-            ? yield* sql<{ messageId: KinMessageId }>`SELECT m.message_id AS "messageId"
-                FROM kin_waiting w
-                JOIN kin_messages m ON m.org_id = w.org_id AND m.message_id = w.message_id
-                WHERE w.org_id = ${ctx.orgId} AND w.chat_id = ${chatId}
-                  AND w.person_id = ${to.personId} AND w.reason = 'question'
-                  AND w.widget_id IS NULL AND w.resolved_at IS NULL
-                  AND m.status = 'posted' AND m.message_id <> ${messageId}
-                  AND json_extract(m.relay_json, '$.kind') = 'sent_by'
-                  AND json_extract(m.relay_json, '$.agentId') = ${ctx.agentId}
-                  AND json_extract(m.relay_json, '$.personId') = ${asker}
-                  AND m.seq > COALESCE((
-                    SELECT r.last_read_seq FROM kin_read_state r
-                    JOIN kin_chat_members cm ON cm.org_id = r.org_id AND cm.chat_id = r.chat_id
-                      AND cm.member_id = r.member_id
-                    WHERE r.org_id = m.org_id AND r.chat_id = m.chat_id
-                      AND cm.principal_kind = 'person' AND cm.person_id = ${to.personId}
-                      AND cm.left_at IS NULL
-                    LIMIT 1
-                  ), 0)
-                  AND NOT EXISTS (
-                    SELECT 1 FROM kin_messages reply
-                    WHERE reply.org_id = m.org_id
-                      AND ${typedBy(sql, "reply", to.personId, sql.literal("m.chat_id"))}
-                      AND reply.status = 'posted' AND reply.seq > m.seq
-                  )
-                ORDER BY m.seq DESC LIMIT 1`
-            : [];
-        const quietBurst = unreadOpenRelay !== undefined;
+        // A burst alerts once: the push leaves a later one on the badge only (`KinPushSender`).
+        const quietBurst =
+          input.urgent === undefined &&
+          (yield* relayBurst({
+            orgId: ctx.orgId,
+            chatId,
+            personId: to.personId,
+            agentId: ctx.agentId,
+            asker,
+            messageId,
+          }).pipe(access));
         yield* chat.notice({
           orgId: ctx.orgId,
           chatId,
@@ -1230,7 +1212,6 @@ const make = Effect.gen(function* () {
           body,
           from: ctx.agentId,
           relay,
-          ...(quietBurst ? { silent: true as const } : {}),
         });
         if (!quietBurst)
           yield* queuePersonPush(

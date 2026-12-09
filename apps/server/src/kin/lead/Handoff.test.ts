@@ -67,6 +67,7 @@ import { toolAdmitted } from "./SharedTools.ts";
 import { LEAD_T3_TOOLS } from "./t3Tools.ts";
 import { workFor } from "./workFor.ts";
 import { buildStartedSection } from "./startedSection.ts";
+import { relayBurst } from "./relayBurst.ts";
 import * as Memory from "../memory/Memory.ts";
 import { closeQuestion, recordTextQuestion } from "../questions/openQuestions.ts";
 import { askPerson } from "../questions/askPerson.ts";
@@ -3208,15 +3209,30 @@ it.effect(
         assert.isNull(relayed[0]!.editedAt);
         assert.include(relayed[1]!.body, "Also can we invite the QA contractor?");
         assert.notInclude(relayed[1]!.body, "Can we extend the staging window?");
-        // Burst keeps one alert: first rings (silent = 0), second posts quiet (silent = 1).
+        // Burst keeps one alert, and the badge counts both: the second's push is badge-only.
         const silence = yield* sql<{ messageId: string; silent: number }>`
         SELECT message_id AS "messageId", silent FROM kin_messages
         WHERE org_id = ${orgId} AND message_id IN (${relayed[0]!.messageId}, ${relayed[1]!.messageId})
         ORDER BY seq`;
         assert.deepStrictEqual(
           silence.map((row) => row.silent),
-          [0, 1],
+          [0, 0],
         );
+        const listed = Option.getOrThrow(yield* Stream.runHead(chats.subscribeChats([owner], {})));
+        if (listed._tag !== "snapshot") return assert.fail("Expected Chats snapshot");
+        assert.strictEqual(listed.chats.find((row) => row.chatId === chiefChat)?.unread, 2);
+        const burst = (messageId: string, beforeSeq: number) =>
+          relayBurst({
+            orgId,
+            chatId: chiefChat,
+            personId: owner.personId,
+            agentId: chief,
+            asker: mate.meera.personId,
+            messageId,
+            beforeSeq,
+          });
+        assert.isFalse(yield* burst(relayed[0]!.messageId, relayed[0]!.seq));
+        assert.isTrue(yield* burst(relayed[1]!.messageId, relayed[1]!.seq));
 
         const waitingRows = yield* sql<{ waitingId: string; resolution: string | null }>`
         SELECT waiting_id AS "waitingId", resolution FROM kin_waiting
@@ -3317,6 +3333,8 @@ it.effect(
         SELECT silent FROM kin_messages
         WHERE org_id = ${orgId} AND message_id = ${afterRelayed[afterRelayed.length - 1]!.messageId}`;
         assert.strictEqual(latestSilent[0]!.silent, 0);
+        const latest = afterRelayed[afterRelayed.length - 1]!;
+        assert.isFalse(yield* burst(latest.messageId, latest.seq));
       }),
     ),
 );
