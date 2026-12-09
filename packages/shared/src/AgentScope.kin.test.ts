@@ -81,4 +81,9 @@ describe("AgentScope fence seam", () => {
     expect(agentFenceFolderId("run:1", "r")).toMatch(/^r-[0-9a-f]{32}$/);
     expect(() => agentFenceFolderId("   ", "t")).toThrow(/non-empty/i);
   });
+
+  it("gives ids that differ only by surrounding spaces their own folders", () => {
+    expect(agentFenceFolderId(" kin:lead", "t")).not.toBe(agentFenceFolderId("kin:lead", "t"));
+    expect(agentFenceFolderId("run:1 ", "r")).not.toBe(agentFenceFolderId("run:1", "r"));
+  });
 });
