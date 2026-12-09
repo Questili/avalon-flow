@@ -308,9 +308,11 @@ it.effect(
         1,
       );
     }).pipe(
-      Effect.provide(KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()))),
       Effect.provide(
-        Logger.layer([Logger.make((entry) => void warnings.push(String(entry.message)))]),
+        Layer.mergeAll(
+          KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())),
+          Logger.layer([Logger.make((entry) => void warnings.push(String(entry.message)))]),
+        ),
       ),
     );
   },
