@@ -4,10 +4,10 @@ import { createContext } from "react";
 
 /**
  * Where the markdown below is shown, and on which server. Every outside picture, video and site
- * icon loads from that server's own address; a message says per address whether it loads now or
- * waits for a tap. Elsewhere the server signs each address as it is shown.
+ * icon loads from that server's own address, and only in a message, which says per address whether
+ * it loads now or waits for a tap. Elsewhere it shows as a link.
  */
 export const KinOutsideMediaPlaceContext = createContext<{
   readonly place: KinOutsideMediaPlace;
   readonly environmentId: EnvironmentId | null;
-}>({ place: { _tag: "surface" }, environmentId: null });
+}>({ place: { _tag: "none" }, environmentId: null });

@@ -1,5 +1,6 @@
 import { kinNormalizeOutsideMediaAddress } from "@t3tools/contracts";
 import { isPublicFaviconHost, normalizeHostname } from "@t3tools/shared/hostClassification";
+import { mediaKindFromPath } from "@t3tools/shared/mediaPreview";
 
 export type ExtractedMessageMedia = {
   /** Unique normalized outside media addresses (images, video, audio), in order of appearance. */
@@ -167,8 +168,10 @@ const readInlineDestination = (
 };
 
 const REF_DEF_LINE = /^[ \t]{0,3}\[([^\]]+)\]:[ \t]*(?:<([^>\n]+)>|([^\s]+))/gm;
-const HTML_TAG = /<(img|video|audio|source|a)\b([^>]*)>/gi;
-const HTML_ATTR = /\b(src|srcset|poster|href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi;
+// A quoted attribute may hold `>`; `data-src` is not `src`.
+const HTML_TAG = /<(img|video|audio|source|a)\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
+const HTML_ATTR =
+  /(?<![\w-])(src|srcset|poster|href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi;
 const ANGLE_AUTOLINK = /<(https?:\/\/[^\s<>]+)>/gi;
 const BARE_URL = /(?:^|[\s([<"'`“‘«*_~])(https?:\/\/[^\s<>'"`“”‘’»]+)/gi;
 
@@ -199,6 +202,8 @@ export function extractMessageOutsideMedia(body: string): ExtractedMessageMedia 
     const normalized = kinNormalizeOutsideMediaAddress(decodeHtmlEntities(raw));
     if (normalized === null) return;
     const url = new URL(normalized);
+    // A link to a picture, video or audio file opens in the app's viewer, so it is media too.
+    if (mediaKindFromPath(url.pathname) !== null) mediaSet.add(normalized);
     const host = normalizeHostname(url.hostname);
     if (host === "" || !isPublicFaviconHost(host)) return;
     let urls = linkByHost.get(host);

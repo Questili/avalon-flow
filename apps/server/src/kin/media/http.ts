@@ -54,15 +54,13 @@ export const layer = HttpRouter.add(
         );
     if (media === undefined) return refused();
 
-    const onlyImage =
-      claims.value.kind === "favicon" ||
-      (claims.value.kind === "message" && claims.value.mediaKind === "favicon");
-
     return yield* media.serve({
       url: claims.value.url,
       method: request.method === "HEAD" ? "HEAD" : "GET",
       rangeHeader: request.method === "GET" ? request.headers.range : undefined,
-      onlyImage,
+      onlyImage: claims.value.mediaKind === "favicon",
+      viewer: claims.value.reader,
+      cacheScope: claims.value.orgId,
     });
   }).pipe(
     Effect.catchCause((cause) =>

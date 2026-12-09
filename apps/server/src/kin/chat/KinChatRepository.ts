@@ -68,7 +68,7 @@ import { sectionsOf } from "../work/docBody.ts";
 import { sensitiveNow } from "../work/recordRows.ts";
 import { viewVersionVisible } from "../work/teamView.ts";
 import { encodeNames, linkAccessStamp, nameKeys, nameThreads, withLinks } from "./messageLinks.ts";
-import { recordMessageOutsideMedia } from "../media/messageMedia.ts";
+import { type OutsideMediaComposer, recordMessageOutsideMedia } from "../media/messageMedia.ts";
 import { dismissedSystemLineSql, messageForViewer } from "./messageView.ts";
 import { typedSql } from "./keySent.ts";
 import {
@@ -147,6 +147,8 @@ type InsertMessage = Omit<KinMessage, "seq" | "authorRole" | "clientMessageId" |
   readonly pictureRefs?: ReadonlyArray<PictureDoc> | undefined;
   // Only Kin itself (worker task cards, a failed send's mail again) posts outside a wake-up.
   readonly serverPosted?: true | "mail_rule";
+  /** Who wrote a notice's words (`OutsideMediaComposer`), when Kin posts them for an agent. */
+  readonly composedIn?: OutsideMediaComposer | undefined;
   /** Shown in the chat, but never pushed and never counted as unread or on the badge. */
   readonly silent?: true;
   readonly clientMessageId: {
@@ -3023,6 +3025,8 @@ const make = Effect.gen(function* () {
                 postingWakeupId ?? (author._tag === "agent" ? (posted ?? null) : null),
               clientMessageId: clientId,
               serverPosted: input.serverPosted !== undefined,
+              relayed: input.relay !== undefined,
+              composedIn: input.composedIn,
               body: named.body,
             }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
             // Which chat owns each file: what reading one by id is checked against.

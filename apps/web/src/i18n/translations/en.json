@@ -3282,6 +3282,7 @@
   "f0f10661820bdfea": "Copied",
   "ac5d49f80442fba6": ["Not sent: ", ["reason"]],
   "d7d0e64aa30cb423": ["Not sent after ", ["count"], " tries"],
+  "6cc60493552ea5e9": "Outside pictures, video and audio load only in chat messages; here it's a link.",
   "edd06f0f97f07d8c": "Avalon Flow only loads outside media from public https addresses.",
   "5d08398debb4aa63": "This address didn't send a picture, video or audio file.",
   "a5a13dab544c815e": "Avalon Flow couldn't load this address.",

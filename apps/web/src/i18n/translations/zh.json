@@ -2913,6 +2913,7 @@
   "f0f10661820bdfea": "已复制",
   "ac5d49f80442fba6": ["Not sent: ", ["reason"]],
   "d7d0e64aa30cb423": ["Not sent after ", ["count"], " tries"],
+  "6cc60493552ea5e9": "外部图片、视频和音频只在聊天消息中加载；这里是链接。",
   "edd06f0f97f07d8c": "Avalon Flow 只会从公开的 https 地址加载外部媒体。",
   "5d08398debb4aa63": "这个地址没有返回图片、视频或音频文件。",
   "a5a13dab544c815e": "Avalon Flow 无法加载这个地址。",

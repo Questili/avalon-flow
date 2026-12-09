@@ -149,7 +149,7 @@ import { compactInboxSnapshot } from "./inboxGroupRows.ts";
 import { filesSwitch } from "../files/switch.ts";
 import { chips as fileChips } from "../files/visibility.ts";
 import { linkAccessStamp, withLinks } from "./messageLinks.ts";
-import { attachOutsideMedia } from "../media/messageMedia.ts";
+import { attachOutsideMedia, type OutsideMediaComposer } from "../media/messageMedia.ts";
 import { makeInboxResume } from "./inboxResume.ts";
 import * as Hub from "./KinChatHub.ts";
 import { makeTypingTracker, READS_BATCH_MS } from "./typing.ts";
@@ -348,6 +348,8 @@ export type KinChatServiceShape = {
     readonly from?: KinAgentId;
     /** A row one agent sent into another's chat, or the answer carried back (`KinMessageRelay`). */
     readonly relay?: KinMessageRelay;
+    /** The agent and wake-up that wrote `body`: their outside reads decide its outside pictures. */
+    readonly composedIn?: OutsideMediaComposer;
     readonly discussionId?: KinDiscussionId;
     /** Shown, but never pushed or counted as unread. */
     readonly silent?: true;
@@ -3641,6 +3643,7 @@ const make = Effect.gen(function* () {
           ? {}
           : { attachments: input.attachments }),
         ...(input.relay === undefined ? {} : { relay: input.relay }),
+        ...(input.composedIn === undefined ? {} : { composedIn: input.composedIn }),
         ...(input.discussionId === undefined ? {} : { discussionId: input.discussionId }),
         ...(input.silent === undefined ? {} : { silent: input.silent }),
         ...(input.when === undefined ? {} : { when: input.when }),

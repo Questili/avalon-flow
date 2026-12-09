@@ -7985,6 +7985,7 @@
   "1bf895212b86c680": "Not sent yet",
   "ac5d49f80442fba6": ["Not sent: ", ["reason"]],
   "d7d0e64aa30cb423": ["Not sent after ", ["count"], " tries"],
+  "6cc60493552ea5e9": "Las imágenes, los vídeos y el audio de fuera solo se cargan en los mensajes del chat; aquí es un enlace.",
   "edd06f0f97f07d8c": "Avalon Flow solo carga contenido multimedia externo desde direcciones https públicas.",
   "5d08398debb4aa63": "Esta dirección no envió una imagen, un vídeo ni un archivo de audio.",
   "a5a13dab544c815e": "Avalon Flow no pudo cargar esta dirección.",

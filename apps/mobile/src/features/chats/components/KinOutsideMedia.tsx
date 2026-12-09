@@ -1,7 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   KIN_OUTSIDE_MEDIA_COPY,
-  kinOutsideIconPlan,
   kinOutsideMediaPlan,
   kinOutsideMediaProblem,
   type KinOutsideMediaPlan,
@@ -91,10 +90,13 @@ function useOwnServerUrl(
 }
 
 /** Our server's status for an address that failed to show; `null` when it can't be read. */
-async function ownServerStatus(url: string): Promise<number | null> {
+async function ownServerStatus(
+  url: string,
+  method: "GET" | "HEAD" = "GET",
+): Promise<number | null> {
   const controller = new AbortController();
   try {
-    const response = await globalThis.fetch(url, { signal: controller.signal });
+    const response = await globalThis.fetch(url, { method, signal: controller.signal });
     return response.status;
   } catch {
     return null;
@@ -237,21 +239,29 @@ export function KinOutsideMediaView(props: {
 }) {
   const scope = use(KinOutsideMediaPlaceContext);
   const environmentId = useOwnServer(props.environmentId);
-  const [asked, setAsked] = useState<KinOutsideMediaPlan | null>(null);
+  const connection = usePreparedConnection(environmentId);
+  const base = Option.isSome(connection) ? connection.value.httpBaseUrl : null;
+  const ask = useAtomQueryRunner(kinClient.outsideMediaUrl, {
+    reportFailure: false,
+    refresh: true,
+  });
+  const [renewed, setRenewed] = useState<string | null>(null);
+  const [retried, setRetried] = useState(false);
   const [tapped, setTapped] = useState(false);
   const [failed, setFailed] = useState<{
     readonly url: string;
     readonly problem: KinOutsideMediaProblem;
   } | null>(null);
   const [preview, setPreview] = useState<FilePreviewSource | null>(null);
-  const plan = asked ?? kinOutsideMediaPlan(scope.place, props.address);
+  const plan = kinOutsideMediaPlan(scope.place, props.address);
   const source = useOwnServerUrl(environmentId, plan);
   const kind = props.kind ?? kindOf(props.address);
+  const url = renewed ?? (source._tag === "ready" ? source.url : null);
 
   const problem =
     source._tag === "refused"
       ? source.problem
-      : source._tag === "ready" && failed !== null && failed.url === source.url
+      : url !== null && failed !== null && failed.url === url
         ? failed.problem
         : null;
   if (problem !== null)
@@ -265,34 +275,51 @@ export function KinOutsideMediaView(props: {
         onLoad={() => setTapped(true)}
       />
     );
-  const url = source._tag === "ready" ? source.url : null;
-  if (kind === "audio")
-    return url === null ? (
-      <ThreadMarkdownImageView
-        uri={null}
-        sourceKey={props.address}
-        unavailable={false}
-        alt={props.label}
-        onPressPreview={() => {}}
-      />
-    ) : (
-      <KinOutsideAudio address={props.address} label={props.label} url={url} />
-    );
+  // A signed address that expired is asked for again, once, as the message or screen asks it.
+  const renew = async (): Promise<string | null> => {
+    if (retried || environmentId === null || base === null) return null;
+    const again =
+      plan._tag === "ask"
+        ? plan
+        : plan._tag === "listed" && scope.place._tag === "message"
+          ? kinOutsideMediaPlan({ ...scope.place, items: undefined }, props.address)
+          : null;
+    if (again?._tag !== "ask") return null;
+    setRetried(true);
+    const result = await ask({ environmentId, input: again.input });
+    const fresh = result._tag === "Success" ? resolveAssetUrl(base, result.value.url) : null;
+    if (fresh !== null) setRenewed(fresh);
+    return fresh;
+  };
+  /** The address to play or open now: this one, or a fresh one when it expired. */
+  const current = async (): Promise<string | null> => {
+    if (url === null) return null;
+    const status = await ownServerStatus(url, "HEAD");
+    const found = kinOutsideMediaProblem(status);
+    if (status !== null && status >= 200 && status < 300) return url;
+    const fresh = found === "gone" ? await renew() : null;
+    if (fresh === null) setFailed({ url, problem: found });
+    return fresh;
+  };
   const onFailed = async () => {
     if (url === null) return;
     const found = kinOutsideMediaProblem(await ownServerStatus(url));
-    if (found === "gone" && failed === null && environmentId !== null) {
-      if (plan._tag === "listed" && scope.place._tag === "message") {
-        setAsked(kinOutsideMediaPlan({ ...scope.place, items: undefined }, props.address));
-        return;
-      }
-    }
+    if (found === "gone" && (await renew()) !== null) return;
     setFailed({ url, problem: found });
   };
+  if (kind === "audio")
+    return (
+      <KinOutsideAudio
+        address={props.address}
+        label={props.label}
+        open={url === null ? null : current}
+      />
+    );
   if (kind === "video")
     return (
       <MediaVideoPlayer
         uri={url}
+        resolvePlaybackUri={current}
         name={props.label}
         thumbnailKey={props.address}
         unavailable={false}
@@ -317,15 +344,24 @@ export function KinOutsideMediaView(props: {
 function KinOutsideAudio(props: {
   readonly address: string;
   readonly label: string;
-  readonly url: string;
+  /** The address to open, fresh if the one signed expired; `null` while it is signed. */
+  readonly open: (() => Promise<string | null>) | null;
 }) {
   const gt = useGT();
+  const { open } = props;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={props.label}
       accessibilityHint={gt`Plays it through Avalon Flow`}
-      onPress={() => void tryOpenWebLink(props.url)}
+      onPress={
+        open === null
+          ? undefined
+          : () =>
+              void open().then((url) => {
+                if (url !== null) void tryOpenWebLink(url);
+              })
+      }
       className="flex-row items-center gap-3 self-stretch rounded-[10px] bg-md-code-bg px-3 py-2.5"
     >
       <SymbolView name="play" size={16} tintColorClassName="accent-icon-subtle" />
@@ -340,13 +376,9 @@ function KinOutsideAudio(props: {
 }
 
 /**
- * A tool's outside logo from our server, or `null` while it is signed or when it can't be: the
- * app's own icons pass through as they are.
+ * A tool's logo, or `null` for the plain tool glyph when it is from outside: no message holds that
+ * address for our server to check it against. The app's own icons pass through as they are.
  */
-export function useKinOutsideIcon(src: string, own: boolean): string | null {
-  const environmentId = useOwnServer(null);
-  const outside = !own && kinFromOutside(src, false);
-  const source = useOwnServerUrl(environmentId, outside ? kinOutsideIconPlan(src) : null);
-  if (!outside) return src;
-  return source._tag === "ready" ? source.url : null;
+export function kinOutsideIcon(src: string, own: boolean): string | null {
+  return !own && kinFromOutside(src, false) ? null : src;
 }

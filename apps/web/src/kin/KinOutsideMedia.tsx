@@ -3,7 +3,6 @@ import { kinImageText } from "@t3tools/client-runtime/kin/kinChatFeed";
 import {
   KIN_OUTSIDE_MEDIA_COPY,
   kinOutsideFaviconPlan,
-  kinOutsideIconPlan,
   kinOutsideMediaPlan,
   kinOutsideMediaProblem,
   type KinOutsideMediaPlace,
@@ -14,7 +13,7 @@ import type { MarkdownImageSource } from "@t3tools/client-runtime/markdown-image
 import { mediaUrlReference } from "@t3tools/client-runtime/media-reference";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { kinLookupOutsideMedia, type EnvironmentId } from "@t3tools/contracts";
 import { mediaKindFromPath } from "@t3tools/shared/mediaPreview";
 import {
   kinLoadsFromOutside,
@@ -35,7 +34,6 @@ import type { ExpandedImagePreview } from "../components/chat/ExpandedImagePrevi
 import { InlineAudioPreview } from "../components/files/InlineAudioPreview";
 import { resolveProtocolRelativeMediaUrl } from "../components/media/mediaContent";
 import type { MediaActionSource } from "../components/media/MediaActions";
-import { TimelineRowCtx } from "../components/chat/timelineRowContext";
 import { Button } from "../components/ui/button";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { usePrimaryEnvironmentId } from "../state/environments";
@@ -44,14 +42,14 @@ import { kinClient } from "./kinClient";
 
 /**
  * Where the markdown below is shown, and on which server. Every outside picture, video, audio
- * file and site icon loads from that server's own address; a message says per address whether it
- * loads now or waits for a tap. Elsewhere (coding threads, docs, pull requests) the server signs
- * each address when it is shown.
+ * file and site icon loads from that server's own address, and only in a message, which says per
+ * address whether it loads now or waits for a tap. Elsewhere (coding threads, docs, pull requests)
+ * the server has nothing to check an address against, so it shows as a link.
  */
 export const KinOutsideMediaPlaceContext = createContext<{
   readonly place: KinOutsideMediaPlace;
   readonly environmentId: EnvironmentId | null;
-}>({ place: { _tag: "surface" }, environmentId: null });
+}>({ place: { _tag: "none" }, environmentId: null });
 
 /**
  * Whether ChatMarkdown would fetch this from outside the app, read as the browser reads the
@@ -190,8 +188,10 @@ export function KinOutsideMarkdownMedia(props: {
 }) {
   const m = useMessages();
   const scope = use(KinOutsideMediaPlaceContext);
-  const environmentId = props.environmentId ?? scope.environmentId;
+  const primary = usePrimaryEnvironmentId();
+  const environmentId = props.environmentId ?? scope.environmentId ?? primary;
   const [asked, setAsked] = useState<KinOutsideMediaPlan | null>(null);
+  const [retried, setRetried] = useState(false);
   const [tapped, setTapped] = useState(false);
   const [failed, setFailed] = useState<{
     readonly url: string;
@@ -235,13 +235,15 @@ export function KinOutsideMarkdownMedia(props: {
     event.stopPropagation();
     if (url === null) return;
     const problem = kinOutsideMediaProblem(await ownServerStatus(url));
-    if (problem === "gone" && environmentId !== null && failed === null) {
+    // Once, without showing the reason meanwhile: a fresh address that fails too says why.
+    if (problem === "gone" && environmentId !== null && !retried) {
       if (plan._tag === "ask") {
+        setRetried(true);
         appAtomRegistry.refresh(kinClient.outsideMediaUrl({ environmentId, input: plan.input }));
-        setFailed({ url, problem });
         return;
       }
       if (plan._tag === "listed" && scope.place._tag === "message") {
+        setRetried(true);
         setAsked(kinOutsideMediaPlan({ ...scope.place, items: undefined }, props.src));
         return;
       }
@@ -290,8 +292,8 @@ export function KinOutsideMarkdownMedia(props: {
 }
 
 /**
- * A link's site icon from our server, or `null` for the plain link glyph: on a message, only an
- * icon the server listed to load now; elsewhere any public host.
+ * A link's site icon from our server, or `null` for the plain link glyph: only an icon a message's
+ * server listed to load now.
  */
 export function useKinOutsideFavicon(host: string | null): string | null {
   const scope = use(KinOutsideMediaPlaceContext);
@@ -302,16 +304,27 @@ export function useKinOutsideFavicon(host: string | null): string | null {
 }
 
 /**
- * A tool's icon props with an outside logo swapped for our server's address, or "" while it is
- * signed or when it can't be; the app's own icons pass through as they are.
+ * Where the viewer opens a link to an outside picture or video: our server's address for one the
+ * message lists, `null` for any other outside link (it stays a link), and `undefined` for an
+ * address that isn't from outside, which the viewer opens as it always has. Clicking is the tap.
  */
-export function useKinToolIconProps<P extends { readonly src: string; readonly own?: true }>(
+export function useKinOutsideLinkMedia(href: string | undefined): string | null | undefined {
+  const scope = use(KinOutsideMediaPlaceContext);
+  const primary = usePrimaryEnvironmentId();
+  const connection = usePreparedConnection(scope.environmentId ?? primary);
+  if (href === undefined || !kinLoadsFromOutside(href, kinPage())) return undefined;
+  if (scope.place._tag !== "message" || connection._tag !== "Some") return null;
+  const item = kinLookupOutsideMedia(scope.place.items, resolveProtocolRelativeMediaUrl(href));
+  return item === undefined ? null : resolveAssetUrl(connection.value.httpBaseUrl, item.url);
+}
+
+/**
+ * A tool's icon props with an outside logo dropped (""), so the plain tool glyph shows: no message
+ * holds that address for our server to check it against. The app's own icons pass through.
+ */
+export function kinToolIconProps<P extends { readonly src: string; readonly own?: true }>(
   props: P,
 ): P {
-  const primary = usePrimaryEnvironmentId();
-  const environmentId = use(TimelineRowCtx).activeThreadEnvironmentId ?? primary;
   const outside = props.own !== true && kinLoadsFromOutside(props.src, kinPage());
-  const source = useOwnServerUrl(environmentId, outside ? kinOutsideIconPlan(props.src) : null);
-  if (!outside) return props;
-  return { ...props, src: source._tag === "ready" ? source.url : "" };
+  return outside ? { ...props, src: "" } : props;
 }

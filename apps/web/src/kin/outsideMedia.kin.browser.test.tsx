@@ -327,6 +327,50 @@ describe("outside media in a chat message loads from our own server", () => {
     expect(outsideRequests().filter((address) => !own(address))).toEqual([]);
   });
 
+  it("an expired address is asked for again once, without showing a reason meanwhile", async () => {
+    using _ownServer = ownServer();
+    const fresh = await picture("#3b8f5a");
+    media.status.set("/api/kin/outside-media/expired/media", 404);
+    media.signed.set("https://cdn.example/renewed.png", { url: fresh, load: "auto" });
+    await using _screen = await drawn(
+      agentReply("![Renewed](https://cdn.example/renewed.png)", [
+        item("https://cdn.example/renewed.png", "/api/kin/outside-media/expired/media", "auto"),
+      ]),
+    );
+    await vi.waitFor(() =>
+      expect(document.querySelector('img[alt="Renewed"]')?.getAttribute("src")).toBe(fresh),
+    );
+    expect(document.body.textContent).not.toContain("This is no longer available to you here.");
+    expect(media.asked).toContainEqual(
+      expect.objectContaining({ _tag: "message", address: "https://cdn.example/renewed.png" }),
+    );
+    expect(outsideRequests().filter((address) => !own(address))).toEqual([]);
+  });
+
+  it("a clicked link to an outside picture opens in the viewer from our server's address", async () => {
+    using _ownServer = ownServer();
+    const full = await picture("#5c3b8f", 960, 540);
+    await using screen = await drawn(
+      agentReply(
+        "The [full plan](https://cdn.example/full-plan.png) and [elsewhere](https://cdn.example/unlisted.png).",
+        [item("https://cdn.example/full-plan.png", full, "auto")],
+      ),
+    );
+    const listed = screen.getByRole("link", { name: "full plan" });
+    await expect.element(listed).toHaveAttribute("data-own-media-src", full);
+    await expect
+      .element(screen.getByRole("link", { name: "elsewhere" }))
+      .not.toHaveAttribute("data-own-media-src");
+    await userEvent.click(listed);
+    await vi.waitFor(() =>
+      expect(
+        [...document.querySelectorAll('[role="dialog"] img')].map((one) => one.getAttribute("src")),
+      ).toContain(full),
+    );
+    await snap("viewer-from-own-server");
+    expect(outsideRequests().filter((address) => !own(address))).toEqual([]);
+  });
+
   it("a link's site icon loads from our server when listed, and stays the plain glyph when held", async () => {
     using _ownServer = ownServer();
     await using screen = await drawn(
@@ -358,55 +402,30 @@ describe("outside media in a chat message loads from our own server", () => {
   });
 });
 
-describe("outside media on other screens is signed by our server as it shows", () => {
-  it("a coding thread's picture loads from our server", async () => {
+describe("outside media anywhere but a message is its link, and nothing is fetched", () => {
+  const NOT_HERE =
+    "Outside pictures, video and audio load only in chat messages; here it's a link.";
+
+  it("a coding thread's picture is its link with a plain line; nothing is asked or loaded", async () => {
     using _ownServer = ownServer();
-    media.signed.set("https://cdn.example/diagram.png", {
-      url: "/api/kin/outside-media/s1/media",
-      load: "auto",
-    });
-    await using _screen = await render(
+    await using screen = await render(
       <ChatMarkdown
         text="![Diagram](https://cdn.example/diagram.png)"
         cwd="/tmp/project"
         environmentId={ENVIRONMENT_ID}
       />,
     );
-    await vi.waitFor(() =>
-      expect(document.querySelector('img[alt="Diagram"]')?.getAttribute("src")).toBe(
-        `${REMOTE}/api/kin/outside-media/s1/media`,
-      ),
-    );
-    expect(media.asked).toContainEqual({
-      _tag: "surface",
-      address: "https://cdn.example/diagram.png",
-    });
+    await expect.element(screen.getByText(NOT_HERE)).toBeVisible();
+    await expect
+      .element(screen.getByRole("link", { name: "Image: Diagram" }))
+      .toHaveAttribute("href", "https://cdn.example/diagram.png");
+    expect(document.querySelector('img[alt="Diagram"]')).toBeNull();
+    expect(media.asked).toEqual([]);
     expect(outsideRequests().filter((address) => !own(address))).toEqual([]);
+    await snap("coding-thread-link");
   });
 
-  it("a pull request's outside video plays from our server", async () => {
-    using _ownServer = ownServer();
-    media.signed.set("https://cdn.example/demo.mp4", {
-      url: "/api/kin/outside-media/pr1/media",
-      load: "auto",
-    });
-    await using _screen = await render(
-      <PullRequestMarkdown
-        text="https://cdn.example/demo.mp4"
-        cwd="/tmp/project"
-        environmentId={ENVIRONMENT_ID}
-        threadRef={null}
-      />,
-    );
-    await vi.waitFor(() =>
-      expect(document.querySelector("video")?.getAttribute("src")).toBe(
-        `${REMOTE}/api/kin/outside-media/pr1/media`,
-      ),
-    );
-    expect(outsideRequests().filter((address) => !own(address))).toEqual([]);
-  });
-
-  it("a pull request's outside video our server won't sign is its link, and nothing loads from outside", async () => {
+  it("a pull request's outside video is its link; nothing is asked or loaded", async () => {
     using _ownServer = ownServer();
     const text = [
       "https://attacker.example/v.mp4?d=1",
@@ -418,15 +437,12 @@ describe("outside media on other screens is signed by our server as it shows", (
     );
     await expect.element(screen.getByRole("link", { name: "clip" })).toBeVisible();
     expect(document.querySelector("video")).toBeNull();
+    expect(media.asked).toEqual([]);
     expect(outsideRequests().filter((address) => !own(address))).toEqual([]);
   });
 
-  it("a tool's site icon loads from our server", async () => {
+  it("a tool's outside logo is the plain tool glyph; nothing is asked or loaded", async () => {
     using _ownServer = ownServer();
-    media.signed.set("https://cdn.ambermill-invented.com/logo.png", {
-      url: "/api/kin/outside-media/i1/favicon",
-      load: "auto",
-    });
     await using screen = await render(
       <TimelineRowCtx
         value={{ resolvedTheme: "light", activeThreadEnvironmentId: ENVIRONMENT_ID } as never}
@@ -441,11 +457,11 @@ describe("outside media on other screens is signed by our server as it shows", (
         />
       </TimelineRowCtx>,
     );
-    await vi.waitFor(() =>
-      expect(screen.container.querySelector("img")?.getAttribute("src")).toBe(
-        `${REMOTE}/api/kin/outside-media/i1/favicon`,
-      ),
-    );
+    await expect.poll(() => screen.container.childElementCount).toBeGreaterThan(0);
+    expect(
+      [...screen.container.querySelectorAll("img")].map((one) => one.getAttribute("src") ?? ""),
+    ).not.toContainEqual(expect.stringContaining("ambermill-invented.com"));
+    expect(media.asked).toEqual([]);
     expect(outsideRequests().filter((address) => !own(address))).toEqual([]);
   });
 });

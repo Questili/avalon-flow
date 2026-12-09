@@ -37,7 +37,12 @@ import * as Repository from "../chat/KinChatRepository.ts";
 import { KinIdentity, KinIdentityConfig } from "../chat/KinIdentity.ts";
 import { withLinks } from "../chat/messageLinks.ts";
 import { KinServer, type Services } from "../KinServer.ts";
-import { markOutside, rememberPages, rememberTextLinks } from "../lead/OutsideContent.ts";
+import {
+  markOutside,
+  rememberPages,
+  rememberTextLinks,
+  stampEvent,
+} from "../lead/OutsideContent.ts";
 import * as KinOutsideMediaHttp from "./http.ts";
 import {
   KinOutsideMedia,
@@ -441,22 +446,22 @@ describe("KinOutsideMedia HTTP route and address rule", () => {
           OUTSIDE_MEDIA_REASONS.notMedia,
         );
 
-        // 5. Redirect to cloud metadata refused.
+        // 5. A redirect to cloud metadata is never followed, and reads as any failed load.
         const redirRes = yield* h.fetchRoute(redirItem!.url);
-        assert.strictEqual(redirRes.status, 403);
+        assert.strictEqual(redirRes.status, 502);
         assert.strictEqual(
           yield* Effect.promise(() => redirRes.text()),
-          OUTSIDE_MEDIA_REASONS.refusedUrl,
+          OUTSIDE_MEDIA_REASONS.unreachable,
         );
 
-        // 6. Direct private/loopback/metadata signed token refused by route.
+        // 6. A signed token for an address the message doesn't hold is refused before any fetch.
+        const callsBeforeForged = h.calls.length;
         for (const privateUrl of [
           "https://127.0.0.1/internal.png",
           "https://169.254.169.254/latest/meta-data",
           "https://10.0.0.9/secret.png",
         ]) {
           const forged = yield* mintOutsideMediaUrl(h.signer, {
-            kind: "message",
             orgId,
             chatId: h.chatId,
             messageId: msgId,
@@ -465,8 +470,9 @@ describe("KinOutsideMedia HTTP route and address rule", () => {
             mediaKind: "media",
           });
           const res = yield* h.fetchRoute(forged.url);
-          assert.strictEqual(res.status, 403, privateUrl);
+          assert.strictEqual(res.status, 404, privateUrl);
         }
+        assert.strictEqual(h.calls.length, callsBeforeForged);
 
         // 7. Video Range request through the HTTP route works with 206 Partial Content.
         const videoRange = yield* h.fetchRoute(videoItem!.url, {
@@ -486,7 +492,6 @@ describe("KinOutsideMedia HTTP route and address rule", () => {
         // 8. Person who CANNOT read the message (Devon is not in Mira's chat) gets 404 and zero outside fetch!
         const callsBeforeOutsider = h.calls.length;
         const devonToken = yield* mintOutsideMediaUrl(h.signer, {
-          kind: "message",
           orgId,
           chatId: h.chatId,
           messageId: msgId,
@@ -729,51 +734,249 @@ describe("KinOutsideMedia HTTP route and address rule", () => {
         assert.strictEqual(favRes.status, 200);
         assert.strictEqual(favRes.headers.get("content-type"), "image/x-icon");
 
-        // RPC `kin.media.issueUrl`: mail (auto), favicon, message (enforces sight & rule), surface.
+        // RPC `kin.media.issueUrl`: only an address the message holds, for a reader of it now.
         const miraPeople = yield* h.identity.resolve(h.miraSession);
         const devonPeople = yield* h.identity.resolve(h.devonSession);
+        const issue = (
+          session: AuthenticatedSession,
+          people: typeof miraPeople,
+          messageId: KinMessageId,
+          address: string,
+          mediaKind?: "media" | "favicon",
+        ) =>
+          issueOutsideMediaUrl(session, people, h.signer, {
+            _tag: "message",
+            orgId,
+            chatId: h.chatId,
+            messageId,
+            address,
+            ...(mediaKind === undefined ? {} : { mediaKind }),
+          }).pipe(Effect.provideService(SqlClient.SqlClient, h.sql));
 
-        const mailIssued = yield* issueOutsideMediaUrl(h.miraSession, miraPeople, h.signer, {
-          _tag: "mail",
-          orgId,
-          address: "https://cdn.example/mail-banner.png",
-        }).pipe(Effect.provideService(SqlClient.SqlClient, h.sql));
-        assert.strictEqual(mailIssued.load, "auto");
-        assert.strictEqual((yield* h.fetchRoute(mailIssued.url)).status, 200);
-
-        const favIssued = yield* issueOutsideMediaUrl(h.miraSession, miraPeople, h.signer, {
-          _tag: "favicon",
-          host: "docs.example.org",
-        }).pipe(Effect.provideService(SqlClient.SqlClient, h.sql));
+        const favIssued = yield* issue(
+          h.miraSession,
+          miraPeople,
+          humanMsg.messageId,
+          "https://docs.example.org/favicon.ico",
+          "favicon",
+        );
         assert.strictEqual(favIssued.load, "auto");
-        assert.strictEqual(favIssued.address, "https://docs.example.org/favicon.ico");
         assert.strictEqual((yield* h.fetchRoute(favIssued.url)).status, 200);
 
-        const msgIssued = yield* issueOutsideMediaUrl(h.miraSession, miraPeople, h.signer, {
-          _tag: "message",
-          orgId,
-          chatId: h.chatId,
-          messageId: outsideAgentMsg.messageId,
-          address: "https://cdn.example/plain-read.png?d=secret-api-key",
-        }).pipe(Effect.provideService(SqlClient.SqlClient, h.sql));
+        const msgIssued = yield* issue(
+          h.miraSession,
+          miraPeople,
+          outsideAgentMsg.messageId,
+          "https://cdn.example/plain-read.png?d=secret-api-key",
+        );
         assert.strictEqual(msgIssued.load, "tap");
 
         // Outsider Devon cannot issue a URL for Mira's private chat message!
-        const devonDenied = yield* issueOutsideMediaUrl(h.devonSession, devonPeople, h.signer, {
-          _tag: "message",
-          orgId,
-          chatId: h.chatId,
-          messageId: humanMsg.messageId,
-          address: "https://cdn.example/from-mira.png",
-        }).pipe(Effect.provideService(SqlClient.SqlClient, h.sql), Effect.flip);
+        const devonDenied = yield* issue(
+          h.devonSession,
+          devonPeople,
+          humanMsg.messageId,
+          "https://cdn.example/from-mira.png",
+        ).pipe(Effect.flip);
         assert.strictEqual(devonDenied.reason, "not_found");
 
-        // Private URL refused by RPC up front.
-        const privateDenied = yield* issueOutsideMediaUrl(h.miraSession, miraPeople, h.signer, {
-          _tag: "surface",
-          address: "https://127.0.0.1/local.png",
-        }).pipe(Effect.provideService(SqlClient.SqlClient, h.sql), Effect.flip);
-        assert.strictEqual(privateDenied.reason, "not_allowed");
+        // No caller-typed address is ever signed: not a stranger's, not a private one, not an
+        // icon for a host the message never names.
+        const callsBeforeTyped = h.calls.length;
+        for (const [address, mediaKind] of [
+          ["https://cdn.example/typed-by-caller.png", "media"],
+          ["https://127.0.0.1/local.png", "media"],
+          ["https://unnamed.example.net/favicon.ico", "favicon"],
+        ] as const) {
+          const typed = yield* issue(
+            h.miraSession,
+            miraPeople,
+            humanMsg.messageId,
+            address,
+            mediaKind,
+          ).pipe(Effect.flip);
+          assert.strictEqual(typed.reason, "not_found", address);
+        }
+        assert.strictEqual(h.calls.length, callsBeforeTyped);
+      }),
+  );
+  it.live(
+    "relayed words, card drafts, withdrawn messages, edits and removed people follow the one rule",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness();
+        const orgId = h.identity.owner.orgId;
+        const sqlFor = Effect.provideService(SqlClient.SqlClient, h.sql);
+        const seedWakeup = Effect.fn("test.seedWakeup")(function* (wakeupId: string) {
+          const now = yield* Clock.currentTimeMillis;
+          yield* h.sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, status, model, event_ids, started_at)
+            VALUES (${wakeupId}, ${orgId}, ${h.agentId}, ${h.threadId}, 'running', 'test-model', '[]', ${now})`;
+        });
+        const cleanWake = KinWakeupId.make("wake-relay-clean");
+        const readWake = KinWakeupId.make("wake-relay-read");
+        yield* seedWakeup(cleanWake);
+        yield* h.sql`UPDATE kin_wakeups SET status = 'completed', ended_at = 1
+          WHERE org_id = ${orgId} AND wakeup_id = ${cleanWake}`;
+        yield* seedWakeup(readWake);
+        yield* markOutside({ orgId, wakeupId: readWake }, "mail-rule").pipe(sqlFor);
+
+        const devonMemberId = KinMemberId.make("member-devon");
+        yield* h.sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+          VALUES (${devonMemberId}, ${orgId}, ${h.chatId}, 'person', ${h.devonId}, 'member', ${ISO_NOW})`;
+        const miraPeople = yield* h.identity.resolve(h.miraSession);
+        const devonPeople = yield* h.identity.resolve(h.devonSession);
+        const issue = (who: "mira" | "devon", messageId: KinMessageId, address: string) =>
+          issueOutsideMediaUrl(
+            who === "mira" ? h.miraSession : h.devonSession,
+            who === "mira" ? miraPeople : devonPeople,
+            h.signer,
+            { _tag: "message", orgId, chatId: h.chatId, messageId, address },
+          ).pipe(sqlFor);
+        const post = (
+          messageId: string,
+          body: string,
+          extra: Partial<Parameters<typeof h.repo.insertMessage>[0]> = {},
+        ) =>
+          h.repo.insertMessage({
+            orgId,
+            chatId: h.chatId,
+            messageId: KinMessageId.make(messageId),
+            audience: "chat",
+            author: {
+              _tag: "human",
+              personId: h.identity.owner.personId,
+              memberId: h.miraMemberId,
+            },
+            kind: "text",
+            body,
+            intent: null,
+            mentions: [],
+            replyTo: null,
+            widgetId: null,
+            floorRunId: null,
+            status: "posted",
+            sentBy: null,
+            clientMessageId: null,
+            createdAt: ISO_NOW,
+            editedAt: null,
+            ...extra,
+          });
+        const relayed = (messageId: string, address: string, composer?: KinWakeupId) =>
+          post(messageId, `![relayed](${address})`, {
+            author: {
+              _tag: "agent",
+              agentId: h.agentId,
+              memberId: h.ninaMemberId,
+              ownerPersonId: h.identity.owner.personId,
+              threadId: h.threadId,
+            },
+            serverPosted: true,
+            relay: { kind: "sent_by", agentId: h.agentId },
+            ...(composer === undefined
+              ? {}
+              : { composedIn: { agentId: h.agentId, wakeupId: composer } }),
+          });
+
+        // Relayed words: decided by the turn that wrote them, and waiting when it is unknown.
+        const unknown = yield* relayed("msg-relay-unknown", "https://cdn.example/relay-a.png");
+        const clean = yield* relayed(
+          "msg-relay-clean",
+          "https://cdn.example/relay-b.png",
+          cleanWake,
+        );
+        const afterRead = yield* relayed(
+          "msg-relay-read",
+          "https://cdn.example/relay-c.png",
+          readWake,
+        );
+        assert.strictEqual(
+          (yield* issue("mira", unknown.messageId, "https://cdn.example/relay-a.png")).load,
+          "tap",
+        );
+        assert.strictEqual(
+          (yield* issue("mira", clean.messageId, "https://cdn.example/relay-b.png")).load,
+          "auto",
+        );
+        assert.strictEqual(
+          (yield* issue("mira", afterRead.messageId, "https://cdn.example/relay-c.png")).load,
+          "tap",
+        );
+
+        // A card's draft is minted through its message, and waits when its ask read outside text.
+        const card = yield* post("msg-card", "Which one?", {
+          author: { _tag: "system" },
+          kind: "system",
+        });
+        yield* h.sql`INSERT INTO kin_widgets (widget_id, org_id, chat_id, message_id, widget_class,
+            type, revision, state_json, awaiting_json, updated_at)
+          VALUES ('w-card', ${orgId}, ${h.chatId}, ${card.messageId}, 'native', 'choice', 1,
+            ${JSON.stringify({ askId: "ask-card", draft: "Send ![logo](https://cdn.example/draft.png)" })},
+            '[]', ${ISO_NOW})`;
+        yield* h.sql`UPDATE kin_messages SET widget_id = 'w-card'
+          WHERE org_id = ${orgId} AND message_id = ${card.messageId}`;
+        assert.strictEqual(
+          (yield* issue("mira", card.messageId, "https://cdn.example/draft.png")).load,
+          "auto",
+        );
+        yield* stampEvent(orgId, "ask-source:ask-card", "mail-rule").pipe(sqlFor);
+        assert.strictEqual(
+          (yield* issue("mira", card.messageId, "https://cdn.example/draft.png")).load,
+          "tap",
+        );
+
+        // Withdrawn: only the owner and co-owners may still load what it held.
+        const withdrawn = yield* post("msg-withdrawn", "![w](https://cdn.example/withdrawn.png)");
+        const devonEarlier = yield* issue(
+          "devon",
+          withdrawn.messageId,
+          "https://cdn.example/withdrawn.png",
+        );
+        assert.strictEqual((yield* h.fetchRoute(devonEarlier.url)).status, 200);
+        yield* h.sql`UPDATE kin_messages SET withdrawn_json = ${JSON.stringify({ why: "wrong chat", at: ISO_NOW })}
+          WHERE org_id = ${orgId} AND message_id = ${withdrawn.messageId}`;
+        assert.strictEqual((yield* h.fetchRoute(devonEarlier.url)).status, 404);
+        assert.strictEqual(
+          (yield* issue("devon", withdrawn.messageId, "https://cdn.example/withdrawn.png").pipe(
+            Effect.flip,
+          )).reason,
+          "not_found",
+        );
+        const miraWithdrawn = yield* issue(
+          "mira",
+          withdrawn.messageId,
+          "https://cdn.example/withdrawn.png",
+        );
+        assert.strictEqual((yield* h.fetchRoute(miraWithdrawn.url)).status, 200);
+
+        // An edit that takes an address out ends it, even before its decisions are redone.
+        const edited = yield* post(
+          "msg-edited",
+          "![kept](https://cdn.example/kept.png) ![gone](https://cdn.example/gone.png)",
+        );
+        const gone = yield* issue("mira", edited.messageId, "https://cdn.example/gone.png");
+        assert.strictEqual((yield* h.fetchRoute(gone.url)).status, 200);
+        yield* h.sql`UPDATE kin_messages SET body = '![kept](https://cdn.example/kept.png)'
+          WHERE org_id = ${orgId} AND message_id = ${edited.messageId}`;
+        assert.strictEqual((yield* h.fetchRoute(gone.url)).status, 404);
+        assert.strictEqual(
+          (yield* issue("mira", edited.messageId, "https://cdn.example/gone.png").pipe(Effect.flip))
+            .reason,
+          "not_found",
+        );
+        const kept = yield* issue("mira", edited.messageId, "https://cdn.example/kept.png");
+        assert.strictEqual((yield* h.fetchRoute(kept.url)).status, 200);
+
+        // Someone removed from the company loses what they were given.
+        const shared = yield* post("msg-shared", "![s](https://cdn.example/shared.png)");
+        const devonShared = yield* issue(
+          "devon",
+          shared.messageId,
+          "https://cdn.example/shared.png",
+        );
+        assert.strictEqual((yield* h.fetchRoute(devonShared.url)).status, 200);
+        yield* h.sql`UPDATE kin_people SET removed_at = 1
+          WHERE org_id = ${orgId} AND person_id = ${h.devonId}`;
+        assert.strictEqual((yield* h.fetchRoute(devonShared.url)).status, 404);
       }),
   );
 });

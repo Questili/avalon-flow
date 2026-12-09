@@ -7,29 +7,17 @@ import { KinChatError, KinChatId, KinMessageId, KinOrgId } from "./kinChat.ts";
 import { KinOutsideMediaKind, KinOutsideMediaLoad } from "./kinOutsideMedia.ts";
 
 const OutsideAddressInput = TrimmedNonEmptyString.check(Schema.isMaxLength(4_096));
-const OutsideHostInput = TrimmedNonEmptyString.check(Schema.isMaxLength(255));
-
-/** Requests a signed own-server URL for message media, mail media, a site icon, or another screen. */
-export const KinOutsideMediaIssueInput = Schema.Union([
-  Schema.TaggedStruct("message", {
-    orgId: KinOrgId,
-    chatId: KinChatId,
-    messageId: KinMessageId,
-    address: OutsideAddressInput,
-    mediaKind: Schema.optionalKey(KinOutsideMediaKind),
-  }),
-  Schema.TaggedStruct("mail", {
-    orgId: KinOrgId,
-    address: OutsideAddressInput,
-  }),
-  Schema.TaggedStruct("favicon", {
-    url: Schema.optionalKey(OutsideAddressInput),
-    host: Schema.optionalKey(OutsideHostInput),
-  }),
-  Schema.TaggedStruct("surface", {
-    address: OutsideAddressInput,
-  }),
-]);
+/**
+ * Asks for a signed own-server URL for an outside address in one message the caller may read now
+ * (its body, or a card's draft on it). The server fetches only an address it finds there.
+ */
+export const KinOutsideMediaIssueInput = Schema.TaggedStruct("message", {
+  orgId: KinOrgId,
+  chatId: KinChatId,
+  messageId: KinMessageId,
+  address: OutsideAddressInput,
+  mediaKind: Schema.optionalKey(KinOutsideMediaKind),
+});
 export type KinOutsideMediaIssueInput = typeof KinOutsideMediaIssueInput.Type;
 
 export const KinOutsideMediaIssueResult = Schema.Struct({

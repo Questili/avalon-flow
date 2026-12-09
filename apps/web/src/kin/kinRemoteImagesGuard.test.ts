@@ -67,7 +67,7 @@ describe("outside media loads only through our own server on every web screen", 
       ({ path }) => path === "components/chat/TimelineToolActivityIcon.tsx",
     )!;
     // The image icon reads only the swapped props, never the raw address it was given.
-    expect(tool.text).toContain("const props = useKinToolIconProps(outer);");
+    expect(tool.text).toContain("const props = kinToolIconProps(outer);");
     expect(tool.text.match(/\bouter\./g)).toBeNull();
   });
 

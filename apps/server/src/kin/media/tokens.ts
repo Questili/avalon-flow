@@ -24,56 +24,29 @@ export const kinViewerSession = Context.Reference<AuthSessionId | undefined>(
   { defaultValue: () => undefined },
 );
 
-export const OutsideMediaClaimsSchema = Schema.Union([
-  Schema.Struct({
-    v: Schema.Literal(1),
-    kind: Schema.Literal("message"),
-    orgId: KinOrgId,
-    chatId: KinChatId,
-    messageId: KinMessageId,
-    reader: AuthSessionId,
-    url: Schema.String,
-    mediaKind: KinOutsideMediaKind,
-    expiresAt: Schema.Number,
-  }),
-  Schema.Struct({
-    v: Schema.Literal(1),
-    kind: Schema.Literal("mail"),
-    orgId: KinOrgId,
-    reader: AuthSessionId,
-    url: Schema.String,
-    expiresAt: Schema.Number,
-  }),
-  Schema.Struct({
-    v: Schema.Literal(1),
-    kind: Schema.Literal("favicon"),
-    reader: AuthSessionId,
-    url: Schema.String,
-    expiresAt: Schema.Number,
-  }),
-  Schema.Struct({
-    v: Schema.Literal(1),
-    kind: Schema.Literal("surface"),
-    reader: AuthSessionId,
-    url: Schema.String,
-    expiresAt: Schema.Number,
-  }),
-]);
+/** What a signed outside-media URL names: one address in one message, for one viewer session. */
+export const OutsideMediaClaimsSchema = Schema.Struct({
+  v: Schema.Literal(2),
+  orgId: KinOrgId,
+  chatId: KinChatId,
+  messageId: KinMessageId,
+  reader: AuthSessionId,
+  url: Schema.String,
+  mediaKind: KinOutsideMediaKind,
+  expiresAt: Schema.Number,
+});
 export type OutsideMediaClaims = typeof OutsideMediaClaimsSchema.Type;
-export type OutsideMediaClaimsInput =
-  | Omit<Extract<OutsideMediaClaims, { kind: "message" }>, "v" | "expiresAt">
-  | Omit<Extract<OutsideMediaClaims, { kind: "mail" }>, "v" | "expiresAt">
-  | Omit<Extract<OutsideMediaClaims, { kind: "favicon" }>, "v" | "expiresAt">
-  | Omit<Extract<OutsideMediaClaims, { kind: "surface" }>, "v" | "expiresAt">;
+export type OutsideMediaClaimsInput = Omit<OutsideMediaClaims, "v" | "expiresAt">;
+
+// The asset signer's key also signs other routes; this prefix keeps their tokens apart.
+const signed = (payload: string) => `kin-outside-media:${payload}`;
 
 const ClaimsJson = Schema.fromJsonString(OutsideMediaClaimsSchema);
 const encodeClaims = Schema.encodeSync(ClaimsJson);
 const decodeClaims = Schema.decodeUnknownOption(ClaimsJson);
 
 const tokenLabelFor = (claims: OutsideMediaClaimsInput): string =>
-  claims.kind === "favicon" || (claims.kind === "message" && claims.mediaKind === "favicon")
-    ? "favicon"
-    : "media";
+  claims.mediaKind === "favicon" ? "favicon" : "media";
 
 /** Mints a signed own-server path under `KIN_OUTSIDE_MEDIA_ROUTE` with bucketed expiry. */
 export const mintOutsideMediaUrl = Effect.fn("KinOutsideMedia.mintUrl")(function* (
@@ -82,9 +55,9 @@ export const mintOutsideMediaUrl = Effect.fn("KinOutsideMedia.mintUrl")(function
 ) {
   const now = yield* Clock.currentTimeMillis;
   const expiresAt = (Math.floor(now / TOKEN_BUCKET_MS) + 2) * TOKEN_BUCKET_MS;
-  const claims: OutsideMediaClaims = { v: 1, ...input, expiresAt };
+  const claims: OutsideMediaClaims = { v: 2, ...input, expiresAt };
   const payload = base64UrlEncode(encodeClaims(claims));
-  const signature = yield* signer.sign(payload);
+  const signature = yield* signer.sign(signed(payload));
   return {
     url: `${KIN_OUTSIDE_MEDIA_ROUTE}/${payload}.${signature}/${tokenLabelFor(input)}`,
     expiresAt,
@@ -101,7 +74,9 @@ export const verifyOutsideMediaToken = Effect.fn("KinOutsideMedia.verifyToken")(
   const payload = token.slice(0, dot);
   const signature = token.slice(dot + 1);
   if (signature.includes(".")) return Option.none<OutsideMediaClaims>();
-  const valid = yield* signer.verify(payload, signature).pipe(Effect.orElseSucceed(() => false));
+  const valid = yield* signer
+    .verify(signed(payload), signature)
+    .pipe(Effect.orElseSucceed(() => false));
   if (!valid) return Option.none<OutsideMediaClaims>();
   const claims = Option.flatMap(
     Option.liftThrowable(() => base64UrlDecodeUtf8(payload))(),

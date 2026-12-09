@@ -76,7 +76,11 @@ import { mediaUrlReference } from "@t3tools/client-runtime/media-reference";
 import { mediaKindFromPath, mediaMimeTypeFromExtension } from "@t3tools/shared/mediaPreview";
 import { InlineAudioPreview } from "./files/InlineAudioPreview";
 import { HostImageUrlContext } from "./chat/hostImageUrl";
-import { KinOutsideMarkdownMedia, kinLoadsOutside } from "../kin/KinOutsideMedia";
+import {
+  KinOutsideMarkdownMedia,
+  kinLoadsOutside,
+  useKinOutsideLinkMedia,
+} from "../kin/KinOutsideMedia";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -692,10 +696,12 @@ function useChatMarkdownState(
     source: string,
     resolvedFilePath?: string,
     clickedImage?: HTMLImageElement | null,
+    ownServerUrl?: string,
   ) => {
     const requestId = ++mediaRequestId.current;
     void resolveMarkdownMediaPreview({
       source,
+      ownServerUrl,
       resolvedFilePath,
       cwd,
       threadRef,
@@ -1382,6 +1388,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
   },
   a: function MarkdownAnchor({ node, href, children, title: _title, ...props }) {
     const gt = useGT();
+    const ownMediaUrl = useKinOutsideLinkMedia(href);
     const {
       canOperateHost,
       canOperatePreview,
@@ -1516,6 +1523,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
           className={cn(props.className, pullRequestAutolink === "commit" && "font-mono")}
           data-markdown-copy={pullRequestCopy}
           data-markdown-image-link={!hasText || undefined}
+          data-own-media-src={ownMediaUrl ?? undefined}
           href={href}
           target={isSameDocumentLink ? undefined : "_blank"}
           rel={isSameDocumentLink ? undefined : "noopener noreferrer"}
@@ -1544,6 +1552,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
             if (
               href &&
               faviconHost !== null &&
+              ownMediaUrl !== null &&
               mediaKindFromPath(href) !== null &&
               mediaKindFromPath(href) !== "audio" &&
               !event.defaultPrevented &&
@@ -1560,6 +1569,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
                 event.target instanceof HTMLImageElement
                   ? event.target
                   : event.currentTarget.querySelector("img"),
+                ownMediaUrl,
               );
               return;
             }

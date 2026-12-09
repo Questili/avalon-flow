@@ -47,6 +47,8 @@ export interface ExpandedImagePreview {
 
 export async function resolveMarkdownMediaPreview(input: {
   source: string;
+  /** Our server's address for an outside `source`, which is never fetched directly. */
+  ownServerUrl?: string | undefined;
   resolvedFilePath?: string | undefined;
   cwd?: string | undefined;
   threadRef?: ScopedThreadRef | undefined;
@@ -69,7 +71,7 @@ export async function resolveMarkdownMediaPreview(input: {
   let src: string;
   let asset: MediaActionSource["asset"];
   if (media.access === "direct") {
-    src = resolveProtocolRelativeMediaUrl(media.uri);
+    src = input.ownServerUrl ?? resolveProtocolRelativeMediaUrl(media.uri);
   } else {
     if (media.access === "unavailable" || !input.threadRef || !input.httpBaseUrl) {
       throw new Error(m(msg("Reconnect to this environment and open the media again.")));

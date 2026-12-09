@@ -9,7 +9,6 @@ import {
   type KinOutsideMediaItem,
   type KinOutsideMediaLoad,
 } from "@t3tools/contracts";
-import { isPublicFaviconHost } from "@t3tools/shared/hostClassification";
 import * as Effect from "effect/Effect";
 import type { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
@@ -19,8 +18,9 @@ import { createKinQueryAtomFamily, createKinRpcCommand } from "./kinAccess.ts";
 import type { kinGuardedRead } from "./kinClient.ts";
 
 /**
- * Where an outside picture, video, audio file or site icon is shown. A message carries the
- * server's decision for each address; anything else asks the server for a signed address.
+ * Where an outside picture, video, audio file or site icon is shown. Only a message loads one: it
+ * carries the server's decision for each address it holds. Anywhere else (`none`) shows the
+ * address as a link, because the server signs only an address it can find in a message.
  */
 export type KinOutsideMediaPlace =
   | {
@@ -30,10 +30,9 @@ export type KinOutsideMediaPlace =
       readonly messageId: KinMessageId;
       readonly items: ReadonlyArray<KinOutsideMediaItem> | undefined;
     }
-  | { readonly _tag: "mail"; readonly orgId: KinOrgId }
   /** A reply still being written: the server hasn't decided yet, so nothing loads until it lands. */
   | { readonly _tag: "unsent" }
-  | { readonly _tag: "surface" };
+  | { readonly _tag: "none" };
 
 /** How an outside address shows: from our server now, after a tap, or not at all. */
 export type KinOutsideMediaPlan =
@@ -43,6 +42,7 @@ export type KinOutsideMediaPlan =
   | { readonly _tag: "refused"; readonly problem: KinOutsideMediaProblem };
 
 export type KinOutsideMediaProblem =
+  | "notHere"
   | "notPublic"
   | "notMedia"
   | "unreachable"
@@ -89,37 +89,24 @@ export function kinOutsideMediaPlan(
     }
     case "unsent":
       return { _tag: "hold" };
-    case "mail":
-      return { _tag: "ask", input: { _tag: "mail", orgId: place.orgId, address } };
-    case "surface":
-      return { _tag: "ask", input: { _tag: "surface", address } };
+    case "none":
+      return { _tag: "refused", problem: "notHere" };
   }
 }
 
 /**
- * The plan for a link's site icon. A message's icon shows only when the server listed it to load
- * now; an icon never waits for a tap, it stays the plain link glyph instead.
+ * The plan for a link's site icon: only one a message's server listed to load now. An icon never
+ * waits for a tap; anywhere else it stays the plain link glyph.
  */
 export function kinOutsideFaviconPlan(
   place: KinOutsideMediaPlace,
   host: string,
 ): KinOutsideMediaPlan | null {
-  if (place._tag === "unsent") return null;
-  if (place._tag === "message") {
-    const item = kinLookupOutsideFavicon(place.items, host);
-    return item === undefined || item.load !== "auto"
-      ? null
-      : { _tag: "listed", url: item.url, load: "auto" };
-  }
-  return isPublicFaviconHost(host) ? { _tag: "ask", input: { _tag: "favicon", host } } : null;
-}
-
-/** The plan for an outside icon address (a tool's logo): always an image, never a tap. */
-export function kinOutsideIconPlan(rawAddress: string): KinOutsideMediaPlan | null {
-  const address = kinNormalizeOutsideMediaAddress(rawAddress);
-  if (address === null || refusedAhead(address)) return null;
-  if (!isPublicFaviconHost(new URL(address).hostname)) return null;
-  return { _tag: "ask", input: { _tag: "favicon", url: address } };
+  if (place._tag !== "message") return null;
+  const item = kinLookupOutsideFavicon(place.items, host);
+  return item === undefined || item.load !== "auto"
+    ? null
+    : { _tag: "listed", url: item.url, load: "auto" };
 }
 
 /**
@@ -147,6 +134,7 @@ export function kinOutsideMediaProblem(status: number | null): KinOutsideMediaPr
 /** Plain reasons a person reads under the address. Large files are never refused; they stream. */
 export const KIN_OUTSIDE_MEDIA_COPY = {
   problem: {
+    notHere: msg("Outside pictures, video and audio load only in chat messages; here it's a link."),
     notPublic: msg("Avalon Flow only loads outside media from public https addresses."),
     notMedia: msg("This address didn't send a picture, video or audio file."),
     unreachable: msg("Avalon Flow couldn't load this address."),

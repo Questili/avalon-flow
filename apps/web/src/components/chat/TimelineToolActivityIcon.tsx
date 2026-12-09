@@ -24,7 +24,7 @@ import {
   ZapIcon,
 } from "lucide-react";
 import { useAssetUrlState } from "../../assets/assetUrls";
-import { useKinToolIconProps } from "../../kin/KinOutsideMedia";
+import { kinToolIconProps } from "../../kin/KinOutsideMedia";
 import { cn } from "~/lib/utils";
 import { TimelineRowCtx } from "./timelineRowContext";
 
@@ -177,7 +177,7 @@ function ToolActivityImageIcon(outer: {
   className: string;
   muted: boolean;
 }) {
-  const props = useKinToolIconProps(outer);
+  const props = kinToolIconProps(outer);
   const [displayedSrc, setDisplayedSrc] = useState<string | null>(
     () => loadedToolActivityIconSrcs.get(props.cacheKey) ?? null,
   );

@@ -6,8 +6,8 @@ import { KinOutsideMediaPlaceContext } from "./KinOutsideMedia";
 
 /**
  * ChatMarkdown for text Avalon Flow's people and agents write. Outside pictures, video, audio and
- * site icons load through our own server; `outsideMedia` says whose decisions apply (a message's,
- * a mail's), else the place around it does, and anything else is signed as it is shown.
+ * site icons load through our own server, and only in a message: `outsideMedia` says whose
+ * decisions apply, else the place around it does; anywhere else they show as links.
  */
 export function KinMarkdown({
   outsideMedia,

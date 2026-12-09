@@ -124,7 +124,7 @@ describe("phone markdown has one path, and it loads outside media only through o
       expect(element).toMatch(/\buri=\{(?:url|null)\}/);
     }
     const icon = source("features/threads/thread-work-log.tsx");
-    expect(icon).toMatch(/const source = useKinOutsideIcon\(props\.source, props\.own === true\);/);
+    expect(icon).toMatch(/const source = kinOutsideIcon\(props\.source, props\.own === true\);/);
     expect(icon).not.toMatch(/source=\{props\.source\}/);
   });
 });

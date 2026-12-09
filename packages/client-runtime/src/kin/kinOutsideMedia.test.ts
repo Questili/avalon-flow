@@ -4,7 +4,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   kinMessageOutsideMedia,
   kinOutsideFaviconPlan,
-  kinOutsideIconPlan,
   kinOutsideMediaPlan,
   kinOutsideMediaProblem,
 } from "./kinOutsideMedia.ts";
@@ -70,16 +69,10 @@ describe("where an outside picture loads from", () => {
     });
   });
 
-  it("mail and other screens are signed as they show; a reply still being written waits", () => {
-    expect(
-      kinOutsideMediaPlan({ _tag: "mail", orgId: ids.orgId }, "https://cdn.example/b.png"),
-    ).toEqual({
-      _tag: "ask",
-      input: { _tag: "mail", orgId: ids.orgId, address: "https://cdn.example/b.png" },
-    });
-    expect(kinOutsideMediaPlan({ _tag: "surface" }, "https://cdn.example/b.png")).toEqual({
-      _tag: "ask",
-      input: { _tag: "surface", address: "https://cdn.example/b.png" },
+  it("outside a message nothing is fetched; a reply still being written waits", () => {
+    expect(kinOutsideMediaPlan({ _tag: "none" }, "https://cdn.example/b.png")).toEqual({
+      _tag: "refused",
+      problem: "notHere",
     });
     expect(kinOutsideMediaPlan({ _tag: "unsent" }, "https://cdn.example/b.png")).toEqual({
       _tag: "hold",
@@ -88,7 +81,7 @@ describe("where an outside picture loads from", () => {
 
   it("an http or other-port address is refused before anything is asked", () => {
     for (const address of ["http://cdn.example/a.png", "https://cdn.example:8443/a.png"]) {
-      expect(kinOutsideMediaPlan({ _tag: "surface" }, address)).toEqual({
+      expect(kinOutsideMediaPlan(message, address)).toEqual({
         _tag: "refused",
         problem: "notPublic",
       });
@@ -107,17 +100,9 @@ describe("a site icon", () => {
     expect(kinOutsideFaviconPlan(message, "unlisted.example.com")).toBeNull();
   });
 
-  it("elsewhere is asked for by host, and a private host asks nothing", () => {
-    expect(kinOutsideFaviconPlan({ _tag: "surface" }, "docs.example.org")).toEqual({
-      _tag: "ask",
-      input: { _tag: "favicon", host: "docs.example.org" },
-    });
-    expect(kinOutsideFaviconPlan({ _tag: "surface" }, "localhost")).toBeNull();
-    expect(kinOutsideIconPlan("https://192.168.1.4/logo.png")).toBeNull();
-    expect(kinOutsideIconPlan("https://cdn.ambermill-invented.com/logo.png")).toEqual({
-      _tag: "ask",
-      input: { _tag: "favicon", url: "https://cdn.ambermill-invented.com/logo.png" },
-    });
+  it("anywhere but a message is the plain link glyph: no host is ever asked for", () => {
+    expect(kinOutsideFaviconPlan({ _tag: "none" }, "docs.example.org")).toBeNull();
+    expect(kinOutsideFaviconPlan({ _tag: "unsent" }, "docs.example.org")).toBeNull();
   });
 });
 

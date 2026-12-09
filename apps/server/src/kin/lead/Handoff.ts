@@ -50,6 +50,7 @@ import * as LeadAccess from "./LeadAccess.ts";
 import * as Reach from "./Reach.ts";
 import { directKey } from "./LeadAccess.ts";
 import { outsideStamp, renderSource, stampEvent } from "./OutsideContent.ts";
+import { recordMessageOutsideMedia } from "../media/messageMedia.ts";
 import { type TeammateAsk, forward, forwardEventId } from "./routeCard.ts";
 import { choiceExpired } from "../widgets/choiceCard.ts";
 import { isHeld, type KinLevelGate } from "./LevelGate.ts";
@@ -759,6 +760,7 @@ const make = Effect.gen(function* () {
         messageId: KinMessageId.make(`kin-forwarded-context-${forwardEventId(messageId)}`),
         body: `Context from ${self.name}: ${encoded(note)}`,
         relay: { kind: "sent_by", agentId: ctx.agentId },
+        composedIn: { agentId: ctx.agentId, wakeupId: ctx.wakeupId },
         silent: true,
       });
     }
@@ -1242,6 +1244,19 @@ const make = Effect.gen(function* () {
             yield* sql`UPDATE kin_messages SET body = ${foldedBody},
                 edited_at = ${DateTime.formatIso(DateTime.makeUnsafe(now))}
               WHERE org_id = ${ctx.orgId} AND message_id = ${openRelay.messageId}`;
+            // The added lines are this turn's: an outside address in them is decided by it.
+            yield* recordMessageOutsideMedia({
+              orgId: ctx.orgId,
+              messageId: openRelay.messageId,
+              authorKind: "agent",
+              authorAgentId: ctx.agentId,
+              postingWakeupId: null,
+              clientMessageId: null,
+              serverPosted: true,
+              relayed: true,
+              composedIn: { agentId: ctx.agentId, wakeupId: ctx.wakeupId },
+              body: foldedBody,
+            }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
             const updated = yield* repo.getMessage({
               orgId: ctx.orgId,
               messageId: openRelay.messageId,
@@ -1265,6 +1280,7 @@ const make = Effect.gen(function* () {
             body,
             from: ctx.agentId,
             relay,
+            composedIn: { agentId: ctx.agentId, wakeupId: ctx.wakeupId },
           });
         }
         yield* queuePersonPush(
@@ -1498,6 +1514,7 @@ const make = Effect.gen(function* () {
         agentId: ctx.agentId,
         ...(named === undefined ? {} : { afterReading: named.notice }),
       },
+      composedIn: { agentId: ctx.agentId, wakeupId: ctx.wakeupId },
       silent: true,
     });
     yield* queue.enqueue({
@@ -1648,6 +1665,7 @@ const make = Effect.gen(function* () {
             agentId: ctx.agentId,
             ...(named === undefined ? {} : { afterReading: named.notice }),
           },
+          composedIn: { agentId: ctx.agentId, wakeupId: ctx.wakeupId },
           silent: true,
         });
         yield* queue.enqueue({
@@ -1787,6 +1805,7 @@ const make = Effect.gen(function* () {
               messageId: KinMessageId.make(`kin-handoff-back:${id}`),
               body: `${message.value.body.slice(0, messageBodyLimit - where.length)}${where}`,
               relay: { kind: "reply_from", agentId: input.agentId, ...afterReading },
+              composedIn: { agentId: input.agentId, wakeupId: input.wakeupId },
               silent: true,
             });
             // The asking lead's turn that handed the message on: this answer is its result.

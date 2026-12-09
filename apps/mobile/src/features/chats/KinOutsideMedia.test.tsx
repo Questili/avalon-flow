@@ -97,7 +97,7 @@ vi.mock("../../state/use-atom-query-runner", async () =>
 
 const { PullRequestImageAttachment, PullRequestMedia } =
   await import("../pull-requests/PullRequestMedia");
-const { OWN } = await import("./kinOwnServer.testkit");
+const { ownServer } = await import("./kinOwnServer.testkit");
 
 async function draw(element: ReactNode) {
   loads.length = 0;
@@ -127,12 +127,15 @@ describe("a pull request's lifted pictures and videos from outside", () => {
         />
       ),
     ],
-  ])("%s loads at once from our server, never from outside", async (_name, element) => {
+  ])("%s is its link with a plain line, and nothing is asked or loaded", async (_name, element) => {
+    ownServer.asked.length = 0;
     using screen = await draw(element());
     await act(async () => {});
-    expect(loads).toHaveLength(1);
-    expect(loads[0]).toMatch(new RegExp(`^${OWN}/api/kin/outside-media/`));
-    expect(screen.container.querySelector("button")).toBeNull();
+    expect(loads).toEqual([]);
+    expect(ownServer.asked).toEqual([]);
+    expect(screen.container.textContent).toContain(
+      "Outside pictures, video and audio load only in chat messages; here it's a link.",
+    );
   });
 
   it("a pull request's own media from its forge still goes through the host, with no card", async () => {

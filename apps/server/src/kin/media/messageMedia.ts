@@ -15,7 +15,6 @@ import {
   type KinOutsideMediaKind,
   type KinOutsideMediaLoad,
 } from "@t3tools/contracts";
-import { isPublicFaviconHost, normalizeHostname } from "@t3tools/shared/hostClassification";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -30,11 +29,10 @@ import { isKeySent } from "../chat/keySent.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { readableMemberForPerson } from "../chat/memberAccess.ts";
 import { memberReads } from "../chat/sharing.ts";
-import { urlRefusal } from "../connections/EgressGuard.ts";
 import { KinServer } from "../KinServer.ts";
-import { webAddressForFetch } from "../lead/OutsideContent.ts";
+import { storedStamp, webAddressForFetch } from "../lead/OutsideContent.ts";
+import { ownerLevel } from "../people/KinAccess.ts";
 import { extractMessageOutsideMedia, mayContainOutsideMedia } from "./markdownExtract.ts";
-import { OUTSIDE_MEDIA_REASONS } from "./KinOutsideMedia.ts";
 import { kinViewerSession, mintOutsideMediaUrl, type OutsideMediaClaims } from "./tokens.ts";
 
 type DecidedOutsideMedia = {
@@ -45,6 +43,9 @@ type DecidedOutsideMedia = {
   readonly load: KinOutsideMediaLoad;
 };
 
+/** The agent turn whose words these are, when Kin posts them under another name (a relay). */
+export type OutsideMediaComposer = { readonly agentId: KinAgentId; readonly wakeupId: string };
+
 type MessageAuthorContext = {
   readonly orgId: KinOrgId;
   readonly authorKind: "agent" | "system" | "human";
@@ -52,71 +53,69 @@ type MessageAuthorContext = {
   readonly postingWakeupId: string | null;
   readonly clientMessageId: string | null;
   readonly serverPosted?: boolean | undefined;
+  /** Carries another agent's words (`relay_json`): they wait unless `composedIn` clears them. */
+  readonly relayed?: boolean | undefined;
+  readonly composedIn?: OutsideMediaComposer | undefined;
 };
 
+type Verdict = { readonly load: KinOutsideMediaLoad; readonly fetchUrl: string };
+
+const fromTurn = Effect.fnUntraced(function* (
+  orgId: KinOrgId,
+  turn: OutsideMediaComposer,
+  address: string,
+): Effect.fn.Return<Verdict, SqlError, SqlClient.SqlClient> {
+  const decision = yield* webAddressForFetch({ orgId, ...turn }, address);
+  return decision._tag === "open"
+    ? { load: "auto", fetchUrl: decision.url }
+    : { load: "tap", fetchUrl: address };
+});
+
 /**
- * Decides `auto` vs `tap` (and canonical fetch URL) for every outside media address and link
- * site icon in a message body by reusing `OutsideContent.webAddressForFetch` directly.
+ * The one rule: an outside address in words an agent composed in a turn that had read outside
+ * content waits for a tap; so does one whose composing turn is unknown. Everything else — a
+ * person's own words, Kin's own lines, a clean turn's words — loads by itself.
  */
-const decideMessageOutsideMedia = Effect.fn("KinOutsideMedia.decideMessage")(function* (
+const decideAddress = Effect.fnUntraced(function* (
   context: MessageAuthorContext,
+  address: string,
+): Effect.fn.Return<Verdict, SqlError, SqlClient.SqlClient> {
+  const tap = { load: "tap", fetchUrl: address } as const;
+  if (context.composedIn !== undefined)
+    return yield* fromTurn(context.orgId, context.composedIn, address);
+  if (context.relayed === true) return tap;
+  if (context.authorKind === "system") return { load: "auto", fetchUrl: address };
+  // A coding agent sending through its key is not a person typing in the app.
+  if (context.authorKind === "human")
+    return isKeySent(context.clientMessageId) ? tap : { load: "auto", fetchUrl: address };
+  if (
+    context.serverPosted === true ||
+    context.postingWakeupId === null ||
+    context.authorAgentId === null
+  )
+    return tap;
+  return yield* fromTurn(
+    context.orgId,
+    { agentId: context.authorAgentId, wakeupId: context.postingWakeupId },
+    address,
+  );
+});
+
+const decideText = Effect.fnUntraced(function* (
   body: string,
+  decide: (address: string) => Effect.Effect<Verdict, SqlError, SqlClient.SqlClient>,
 ): Effect.fn.Return<ReadonlyArray<DecidedOutsideMedia>, SqlError, SqlClient.SqlClient> {
   const extracted = extractMessageOutsideMedia(body);
-  if (extracted.mediaAddresses.length === 0 && extracted.linkHosts.length === 0) return [];
-
-  const decideAddress = Effect.fnUntraced(function* (
-    address: string,
-  ): Effect.fn.Return<
-    { readonly load: KinOutsideMediaLoad; readonly fetchUrl: string },
-    SqlError,
-    SqlClient.SqlClient
-  > {
-    if (context.authorKind === "system") {
-      return { load: "auto", fetchUrl: address };
-    }
-    if (context.authorKind !== "agent") {
-      // A coding agent sending through its key is not a person typing in the app.
-      return isKeySent(context.clientMessageId)
-        ? { load: "tap", fetchUrl: address }
-        : { load: "auto", fetchUrl: address };
-    }
-    if (
-      context.serverPosted === true ||
-      context.postingWakeupId === null ||
-      context.authorAgentId === null
-    ) {
-      return { load: "auto", fetchUrl: address };
-    }
-    const decision = yield* webAddressForFetch(
-      {
-        orgId: context.orgId,
-        agentId: context.authorAgentId,
-        wakeupId: context.postingWakeupId,
-      },
-      address,
-    );
-    return decision._tag === "open"
-      ? { load: "auto", fetchUrl: decision.url }
-      : { load: "tap", fetchUrl: address };
-  });
-
   const decided: Array<DecidedOutsideMedia> = [];
   for (const address of extracted.mediaAddresses) {
-    const verdict = yield* decideAddress(address);
-    decided.push({
-      address,
-      fetchUrl: verdict.fetchUrl,
-      kind: "media",
-      host: null,
-      load: verdict.load,
-    });
+    const verdict = yield* decide(address);
+    decided.push({ address, kind: "media", host: null, ...verdict });
   }
   for (const linkHost of extracted.linkHosts) {
+    // A site icon names only its host: it loads by itself if any of its links would.
     let load: KinOutsideMediaLoad = "tap";
     for (const linkUrl of linkHost.linkUrls) {
-      const verdict = yield* decideAddress(linkUrl);
-      if (verdict.load === "auto") {
+      if ((yield* decide(linkUrl)).load === "auto") {
         load = "auto";
         break;
       }
@@ -149,7 +148,7 @@ export const recordMessageOutsideMedia = Effect.fn("KinOutsideMedia.recordMessag
       WHERE org_id = ${input.orgId} AND message_id = ${input.messageId}`;
   }
   if (!mayContainOutsideMedia(input.body)) return;
-  const rows = yield* decideMessageOutsideMedia(input, input.body);
+  const rows = yield* decideText(input.body, (address) => decideAddress(input, address));
   for (let i = 0; i < rows.length; i += 1) {
     const row = rows[i]!;
     yield* sql`INSERT INTO kin_message_outside_media (
@@ -159,10 +158,11 @@ export const recordMessageOutsideMedia = Effect.fn("KinOutsideMedia.recordMessag
         ${row.kind}, ${row.host}, ${row.load}, ${i}
       )
       ON CONFLICT (org_id, message_id, kind, address) DO UPDATE SET
-        fetch_url = excluded.fetch_url,
+        fetch_url = CASE WHEN kin_message_outside_media.load = 'tap' AND excluded.load = 'auto'
+          THEN kin_message_outside_media.fetch_url ELSE excluded.fetch_url END,
         host = excluded.host,
-        load = excluded.load,
-        position = excluded.position`;
+        load = CASE WHEN kin_message_outside_media.load = 'tap' OR excluded.load = 'tap'
+          THEN 'tap' ELSE 'auto' END`;
   }
 });
 
@@ -175,32 +175,101 @@ type StoredMediaRow = {
   readonly load: KinOutsideMediaLoad;
 };
 
-const loadDecidedForMessage = Effect.fn("KinOutsideMedia.loadDecidedForMessage")(function* (
+type MessageText = {
+  readonly orgId: KinOrgId;
+  readonly messageId: KinMessageId;
+  readonly body: string;
+  readonly authorKind: "agent" | "system" | "human";
+  readonly authorAgentId: KinAgentId | null;
+  readonly postingWakeupId: string | null;
+  readonly clientMessageId: string | null;
+  readonly relayed: number;
+  /** A choice card's draft on this message, rendered as the message's own words are. */
+  readonly draft: string | null;
+  readonly askId: string | null;
+};
+
+const readMessageText = Effect.fn("KinOutsideMedia.readMessageText")(function* (
   orgId: KinOrgId,
-  messageId: KinMessageId,
-  body: string,
+  messageIds: ReadonlyArray<KinMessageId>,
 ) {
+  if (messageIds.length === 0) return [];
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql<MessageText>`SELECT m.org_id AS "orgId", m.message_id AS "messageId", m.body,
+      m.author_kind AS "authorKind", m.author_agent_id AS "authorAgentId",
+      m.posting_wakeup_id AS "postingWakeupId", m.client_message_id AS "clientMessageId",
+      (m.relay_json IS NOT NULL) AS relayed,
+      json_extract(w.state_json, '$.draft') AS draft, json_extract(w.state_json, '$.askId') AS "askId"
+    FROM kin_messages m
+    LEFT JOIN kin_widgets w ON w.org_id = m.org_id AND w.widget_id = m.widget_id AND w.type = 'choice'
+    WHERE m.org_id = ${orgId} AND m.message_id IN ${sql.in(messageIds)}
+    ORDER BY m.message_id`;
+});
+
+/**
+ * A card's draft is an agent's words posted by Kin: its ask's stored outside stamp decides, else
+ * the card's own posting turn; with neither, it waits.
+ */
+const cardVerdict = Effect.fnUntraced(function* (text: MessageText) {
+  if (text.askId !== null) {
+    const stamp = yield* storedStamp(text.orgId, `ask-source:${text.askId}`);
+    return (address: string) =>
+      Effect.succeed<Verdict>({ load: stamp === undefined ? "auto" : "tap", fetchUrl: address });
+  }
+  if (text.authorKind === "agent" && text.authorAgentId !== null && text.postingWakeupId !== null) {
+    const turn = { agentId: text.authorAgentId, wakeupId: text.postingWakeupId };
+    return (address: string) => fromTurn(text.orgId, turn, address);
+  }
+  return (address: string) => Effect.succeed<Verdict>({ load: "tap", fetchUrl: address });
+});
+
+/**
+ * The outside addresses a message holds now, each with its stored decision: an address an edit
+ * or a fold took out is gone, and one with no stored decision is decided again from its row.
+ */
+const decidedForMessages = Effect.fn("KinOutsideMedia.decidedForMessages")(function* (
+  texts: ReadonlyArray<MessageText>,
+) {
+  const out = new Map<KinMessageId, ReadonlyArray<DecidedOutsideMedia>>();
+  const candidates = texts.filter(
+    (text) =>
+      mayContainOutsideMedia(text.body) ||
+      (text.draft !== null && mayContainOutsideMedia(text.draft)),
+  );
+  if (candidates.length === 0) return out;
   const sql = yield* SqlClient.SqlClient;
   const stored = yield* sql<StoredMediaRow>`SELECT
       message_id AS "messageId", address, fetch_url AS "fetchUrl", kind, host, load
     FROM kin_message_outside_media
-    WHERE org_id = ${orgId} AND message_id = ${messageId}
-    ORDER BY position`;
-  if (stored.length > 0) return stored;
-  if (!mayContainOutsideMedia(body)) return [];
-  const [meta] = yield* sql<{
-    authorKind: "agent" | "system" | "human";
-    authorAgentId: KinAgentId | null;
-    postingWakeupId: string | null;
-    clientMessageId: string | null;
-  }>`SELECT author_kind AS "authorKind", author_agent_id AS "authorAgentId",
-      posting_wakeup_id AS "postingWakeupId", client_message_id AS "clientMessageId"
-    FROM kin_messages
-    WHERE org_id = ${orgId} AND message_id = ${messageId}
-    LIMIT 1`;
-  if (meta === undefined) return [];
-  const decided = yield* decideMessageOutsideMedia({ orgId, ...meta }, body);
-  return decided.map((one) => ({ ...one, messageId }));
+    WHERE org_id = ${candidates[0]!.orgId}
+      AND message_id IN ${sql.in(candidates.map((text) => text.messageId))}
+    ORDER BY message_id, position`;
+  const key = (row: { readonly kind: string; readonly address: string }) =>
+    `${row.kind}\0${row.address}`;
+  for (const text of candidates) {
+    const kept = new Map(
+      stored.filter((row) => row.messageId === text.messageId).map((row) => [key(row), row]),
+    );
+    const context = { ...text, relayed: text.relayed === 1 };
+    const fresh = yield* decideText(text.body, (address) => decideAddress(context, address));
+    const rows = new Map<string, DecidedOutsideMedia>();
+    for (const row of fresh) {
+      const was = kept.get(key(row));
+      rows.set(
+        key(row),
+        was === undefined ? row : { ...row, fetchUrl: was.fetchUrl, load: was.load },
+      );
+    }
+    if (text.draft !== null) {
+      const card = yield* cardVerdict(text);
+      for (const row of yield* decideText(text.draft, card)) {
+        const was = rows.get(key(row));
+        rows.set(key(row), was === undefined || row.load === "tap" ? row : was);
+      }
+    }
+    if (rows.size > 0) out.set(text.messageId, [...rows.values()]);
+  }
+  return out;
 });
 
 /**
@@ -222,63 +291,22 @@ export const attachOutsideMedia = Effect.fn("KinOutsideMedia.attachOutsideMedia"
       mayContainOutsideMedia(message.body),
   );
   if (candidates.length === 0) return messages;
-
-  const sql = yield* SqlClient.SqlClient;
-  const ids = [...new Set(candidates.map((message) => message.messageId))];
-  const storedRows = yield* sql<StoredMediaRow>`SELECT
-      message_id AS "messageId", address, fetch_url AS "fetchUrl", kind, host, load
-    FROM kin_message_outside_media
-    WHERE org_id = ${orgId} AND message_id IN ${sql.in(ids)}
-    ORDER BY message_id, position`;
-  const byMessage = new Map<KinMessageId, Array<StoredMediaRow>>();
-  for (const row of storedRows) {
-    const list = byMessage.get(row.messageId) ?? [];
-    list.push(row);
-    byMessage.set(row.messageId, list);
-  }
-
-  // Fallback for messages created before K281 (or inserted via SQL in tests).
-  const missing = candidates.filter((message) => !byMessage.has(message.messageId));
-  if (missing.length > 0) {
-    const metas = yield* sql<{
-      messageId: KinMessageId;
-      authorKind: "agent" | "system" | "human";
-      authorAgentId: KinAgentId | null;
-      postingWakeupId: string | null;
-      clientMessageId: string | null;
-    }>`SELECT message_id AS "messageId", author_kind AS "authorKind",
-        author_agent_id AS "authorAgentId", posting_wakeup_id AS "postingWakeupId",
-        client_message_id AS "clientMessageId"
-      FROM kin_messages
-      WHERE org_id = ${orgId} AND message_id IN ${sql.in(missing.map((m) => m.messageId))}`;
-    const metaMap = new Map(metas.map((row) => [row.messageId, row] as const));
-    for (const message of missing) {
-      const meta = metaMap.get(message.messageId);
-      if (meta === undefined) continue;
-      const decided = yield* decideMessageOutsideMedia({ orgId, ...meta }, message.body).pipe(
-        Effect.orElseSucceed((): ReadonlyArray<DecidedOutsideMedia> => []),
-      );
-      if (decided.length > 0) {
-        byMessage.set(
-          message.messageId,
-          decided.map((one) => ({ ...one, messageId: message.messageId })),
-        );
-      }
-    }
-  }
-
+  const texts = yield* readMessageText(orgId, [
+    ...new Set(candidates.map((message) => message.messageId)),
+  ]);
+  // Only the body's own: a card's draft is asked for by the card, by this message.
+  const byMessage = yield* decidedForMessages(texts.map((text) => ({ ...text, draft: null })));
   const signer = signerOption.value;
   const out: Array<KinMessage> = [];
   for (const message of messages) {
     const rows = byMessage.get(message.messageId);
-    if (rows === undefined || rows.length === 0) {
+    if (rows === undefined || !candidates.includes(message)) {
       out.push(message);
       continue;
     }
     const items: Array<KinOutsideMediaItem> = [];
     for (const row of rows) {
       const minted = yield* mintOutsideMediaUrl(signer, {
-        kind: "message",
         orgId,
         chatId: message.chatId,
         messageId: message.messageId,
@@ -301,9 +329,9 @@ export const attachOutsideMedia = Effect.fn("KinOutsideMedia.attachOutsideMedia"
 });
 
 /**
- * Checks whether a person can read one specific message right now using the ONE canonical chat
- * sight rule (`readableMemberForPerson` in `memberAccess.ts`) plus message-level readability
- * (`memberReads` and status checks).
+ * Whether a person may read one message right now: the one chat sight rule
+ * (`readableMemberForPerson`, which leaves out anyone removed) plus the message's own status.
+ * A withdrawn message's words are the owner's and co-owners' only (`withdrawnSaid`).
  */
 const personCanReadMessage = Effect.fn("KinOutsideMedia.personCanReadMessage")(function* (
   orgId: KinOrgId,
@@ -321,8 +349,9 @@ const personCanReadMessage = Effect.fn("KinOutsideMedia.personCanReadMessage")(f
     authorMemberId: string | null;
     kind: string;
     widgetId: string | null;
+    withdrawn: number;
   }>`SELECT status, author_kind AS "authorKind", author_member_id AS "authorMemberId",
-      kind, widget_id AS "widgetId"
+      kind, widget_id AS "widgetId", (withdrawn_json IS NOT NULL) AS withdrawn
     FROM kin_messages
     WHERE org_id = ${orgId} AND chat_id = ${chatId} AND message_id = ${messageId}
     LIMIT 1`;
@@ -343,12 +372,26 @@ const personCanReadMessage = Effect.fn("KinOutsideMedia.personCanReadMessage")(f
   ) {
     return false;
   }
+  if (row.withdrawn === 1 && !(yield* ownerLevel(orgId, personId))) return false;
   return yield* memberReads(sql, { orgId, memberId: member.memberId, messageId });
 });
 
+/** What a reader may load from one message now, or nothing when they may not read it. */
+const readableMedia = Effect.fn("KinOutsideMedia.readableMedia")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+  chatId: KinChatId,
+  messageId: KinMessageId,
+) {
+  if (!(yield* personCanReadMessage(orgId, personId, chatId, messageId))) return undefined;
+  const texts = yield* readMessageText(orgId, [messageId]);
+  return (yield* decidedForMessages(texts)).get(messageId) ?? [];
+});
+
 /**
- * Authorizes a verified signed outside-media claim on every HTTP request: active session, and
- * for message/mail claims, live Kin membership and message sight checks.
+ * Authorizes a verified signed outside-media claim on every HTTP request: an active session with
+ * chat scope, an active person in the claim's company who may read the message now, and the
+ * address still in it.
  */
 export const authorizeOutsideMediaClaim = Effect.fn("KinOutsideMedia.authorizeClaim")(function* (
   claims: OutsideMediaClaims,
@@ -366,7 +409,6 @@ export const authorizeOutsideMediaClaim = Effect.fn("KinOutsideMedia.authorizeCl
   ) {
     return false;
   }
-  if (claims.kind === "favicon" || claims.kind === "surface") return true;
   const kin = yield* Effect.serviceOption(KinServer);
   const services = Option.flatMap(kin, (server) => server.services);
   if (Option.isNone(services)) return false;
@@ -375,18 +417,14 @@ export const authorizeOutsideMediaClaim = Effect.fn("KinOutsideMedia.authorizeCl
     const people = yield* Context.get(services.value, KinIdentity).resolve(session.value);
     const person = people.find((candidate) => candidate.orgId === claims.orgId);
     if (person === undefined) return false;
-    if (claims.kind === "mail") {
-      const sql = Context.get(services.value, SqlClient.SqlClient);
-      const [active] = yield* sql`SELECT 1 FROM kin_people
-        WHERE org_id = ${claims.orgId} AND person_id = ${person.personId} AND removed_at IS NULL
-        LIMIT 1`;
-      return active !== undefined;
-    }
-    return yield* personCanReadMessage(
+    const rows = yield* readableMedia(
       claims.orgId,
       person.personId,
       claims.chatId,
       claims.messageId,
+    );
+    return (
+      rows?.some((row) => row.kind === claims.mediaKind && row.fetchUrl === claims.url) === true
     );
   }).pipe(
     Effect.provideContext(services.value),
@@ -394,23 +432,12 @@ export const authorizeOutsideMediaClaim = Effect.fn("KinOutsideMedia.authorizeCl
   );
 });
 
-const refuseUrl = (message: string) => new KinChatError({ reason: "not_allowed", message });
-
 const notFound = new KinChatError({ reason: "not_found", message: "Message not found." });
-
-const checkPublicHttps = (raw: string): Effect.Effect<string, KinChatError> => {
-  const normalized = kinNormalizeOutsideMediaAddress(raw);
-  if (normalized === null) return Effect.fail(refuseUrl(OUTSIDE_MEDIA_REASONS.refusedUrl));
-  const parsed = new URL(normalized);
-  if (urlRefusal(parsed) !== undefined || parsed.port !== "") {
-    return Effect.fail(refuseUrl(OUTSIDE_MEDIA_REASONS.refusedUrl));
-  }
-  return Effect.succeed(parsed.href);
-};
+const unsigned = new KinChatError({ reason: "unavailable", message: "Could not sign media URL." });
 
 /**
- * RPC capability `kin.media.issueUrl`: mints a signed own-server URL for a message's outside
- * media, a mail picture, a site icon (favicon), or an outside media URL on another screen.
+ * RPC capability `kin.media.issueUrl`: a signed own-server URL for an outside address that one
+ * message the caller may read now holds — in its words or its card's draft. Nothing else is signed.
  */
 export const issueOutsideMediaUrl = Effect.fn("KinOutsideMedia.issueUrl")(function* (
   session: AuthenticatedSession,
@@ -418,132 +445,36 @@ export const issueOutsideMediaUrl = Effect.fn("KinOutsideMedia.issueUrl")(functi
   signer: AssetSigner["Service"],
   input: KinOutsideMediaIssueInput,
 ): Effect.fn.Return<KinOutsideMediaIssueResult, KinChatError, SqlClient.SqlClient> {
-  const iso = (ms: number) =>
-    DateTime.formatIso(DateTime.makeUnsafe(ms)) as KinOutsideMediaIssueResult["expiresAt"];
-
-  switch (input._tag) {
-    case "favicon": {
-      let target: string;
-      if (input.url !== undefined) {
-        target = yield* checkPublicHttps(input.url);
-      } else if (input.host !== undefined) {
-        const host = normalizeHostname(input.host.trim());
-        if (host === "" || !isPublicFaviconHost(host)) {
-          return yield* refuseUrl(OUTSIDE_MEDIA_REASONS.refusedUrl);
-        }
-        target = yield* checkPublicHttps(`https://${host}/favicon.ico`);
-      } else {
-        return yield* refuseUrl(OUTSIDE_MEDIA_REASONS.refusedUrl);
-      }
-      const minted = yield* mintOutsideMediaUrl(signer, {
-        kind: "favicon",
-        reader: session.sessionId,
-        url: target,
-      }).pipe(
-        Effect.mapError(
-          () => new KinChatError({ reason: "unavailable", message: "Could not sign media URL." }),
-        ),
-      );
-      return {
-        address: target,
-        url: minted.url,
-        load: "auto",
-        expiresAt: iso(minted.expiresAt),
-      };
-    }
-    case "mail": {
-      const person = people.find((candidate) => candidate.orgId === input.orgId);
-      if (person === undefined) return yield* notFound;
-      const target = yield* checkPublicHttps(input.address);
-      const minted = yield* mintOutsideMediaUrl(signer, {
-        kind: "mail",
-        orgId: input.orgId,
-        reader: session.sessionId,
-        url: target,
-      }).pipe(
-        Effect.mapError(
-          () => new KinChatError({ reason: "unavailable", message: "Could not sign media URL." }),
-        ),
-      );
-      return {
-        address: target,
-        url: minted.url,
-        load: "auto",
-        expiresAt: iso(minted.expiresAt),
-      };
-    }
-    case "surface": {
-      const target = yield* checkPublicHttps(input.address);
-      const minted = yield* mintOutsideMediaUrl(signer, {
-        kind: "surface",
-        reader: session.sessionId,
-        url: target,
-      }).pipe(
-        Effect.mapError(
-          () => new KinChatError({ reason: "unavailable", message: "Could not sign media URL." }),
-        ),
-      );
-      return {
-        address: target,
-        url: minted.url,
-        load: "auto",
-        expiresAt: iso(minted.expiresAt),
-      };
-    }
-    case "message": {
-      const person = people.find((candidate) => candidate.orgId === input.orgId);
-      if (person === undefined) return yield* notFound;
-      const readable = yield* personCanReadMessage(
-        input.orgId,
-        person.personId,
-        input.chatId,
-        input.messageId,
-      ).pipe(
-        Effect.mapError(
-          () =>
-            new KinChatError({ reason: "unavailable", message: "Could not check message access." }),
-        ),
-      );
-      if (!readable) return yield* notFound;
-      const target = yield* checkPublicHttps(input.address);
-      const sql = yield* SqlClient.SqlClient;
-      const [msg] = yield* sql<{ body: string }>`SELECT body FROM kin_messages
-        WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}
-          AND message_id = ${input.messageId}
-        LIMIT 1`.pipe(
-        Effect.mapError(
-          () => new KinChatError({ reason: "unavailable", message: "Could not read message." }),
-        ),
-      );
-      if (msg === undefined) return yield* notFound;
-      const decided = yield* loadDecidedForMessage(input.orgId, input.messageId, msg.body).pipe(
-        Effect.mapError(
-          () =>
-            new KinChatError({ reason: "unavailable", message: "Could not read message media." }),
-        ),
-      );
-      const wantedKind = input.mediaKind ?? "media";
-      const match = decided.find((row) => row.kind === wantedKind && row.address === target);
-      if (match === undefined) return yield* notFound;
-      const minted = yield* mintOutsideMediaUrl(signer, {
-        kind: "message",
-        orgId: input.orgId,
-        chatId: input.chatId,
-        messageId: input.messageId,
-        reader: session.sessionId,
-        url: match.fetchUrl,
-        mediaKind: match.kind,
-      }).pipe(
-        Effect.mapError(
-          () => new KinChatError({ reason: "unavailable", message: "Could not sign media URL." }),
-        ),
-      );
-      return {
-        address: match.address,
-        url: minted.url,
-        load: match.load,
-        expiresAt: iso(minted.expiresAt),
-      };
-    }
-  }
+  const person = people.find((candidate) => candidate.orgId === input.orgId);
+  if (person === undefined) return yield* notFound;
+  const target = kinNormalizeOutsideMediaAddress(input.address);
+  const rows = yield* readableMedia(
+    input.orgId,
+    person.personId,
+    input.chatId,
+    input.messageId,
+  ).pipe(
+    Effect.mapError(
+      () => new KinChatError({ reason: "unavailable", message: "Could not read message media." }),
+    ),
+  );
+  const wantedKind = input.mediaKind ?? "media";
+  const match = rows?.find((row) => row.kind === wantedKind && row.address === target);
+  if (match === undefined) return yield* notFound;
+  const minted = yield* mintOutsideMediaUrl(signer, {
+    orgId: input.orgId,
+    chatId: input.chatId,
+    messageId: input.messageId,
+    reader: session.sessionId,
+    url: match.fetchUrl,
+    mediaKind: match.kind,
+  }).pipe(Effect.mapError(() => unsigned));
+  return {
+    address: match.address,
+    url: minted.url,
+    load: match.load,
+    expiresAt: DateTime.formatIso(
+      DateTime.makeUnsafe(minted.expiresAt),
+    ) as KinOutsideMediaIssueResult["expiresAt"],
+  };
 });

@@ -3357,6 +3357,7 @@
   "f0f10661820bdfea": "Copié",
   "ac5d49f80442fba6": ["Not sent: ", ["reason"]],
   "d7d0e64aa30cb423": ["Not sent after ", ["count"], " tries"],
+  "6cc60493552ea5e9": "Les images, vidéos et sons extérieurs ne se chargent que dans les messages du chat ; ici, c'est un lien.",
   "edd06f0f97f07d8c": "Avalon Flow ne charge les médias externes que depuis des adresses https publiques.",
   "5d08398debb4aa63": "Cette adresse n’a pas renvoyé d’image, de vidéo ni de fichier audio.",
   "a5a13dab544c815e": "Avalon Flow n’a pas pu charger cette adresse.",

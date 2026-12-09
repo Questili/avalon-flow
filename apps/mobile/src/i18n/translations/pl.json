@@ -8733,6 +8733,7 @@
   "1bf895212b86c680": "Not sent yet",
   "ac5d49f80442fba6": ["Not sent: ", ["reason"]],
   "d7d0e64aa30cb423": ["Not sent after ", ["count"], " tries"],
+  "6cc60493552ea5e9": "Zewnętrzne obrazy, wideo i dźwięk wczytują się tylko w wiadomościach czatu; tutaj to link.",
   "edd06f0f97f07d8c": "Avalon Flow wczytuje multimedia z zewnątrz tylko z publicznych adresów https.",
   "5d08398debb4aa63": "Ten adres nie zwrócił obrazu, filmu ani pliku audio.",
   "a5a13dab544c815e": "Avalon Flow nie mógł wczytać tego adresu.",

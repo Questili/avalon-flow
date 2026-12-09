@@ -2978,6 +2978,7 @@
   "f0f10661820bdfea": "복사됨",
   "ac5d49f80442fba6": ["Not sent: ", ["reason"]],
   "d7d0e64aa30cb423": ["Not sent after ", ["count"], " tries"],
+  "6cc60493552ea5e9": "외부 사진, 동영상, 오디오는 채팅 메시지에서만 불러옵니다. 여기서는 링크입니다.",
   "edd06f0f97f07d8c": "Avalon Flow는 공개된 https 주소에서만 외부 미디어를 불러옵니다.",
   "5d08398debb4aa63": "이 주소는 사진, 동영상, 오디오 파일을 보내지 않았습니다.",
   "a5a13dab544c815e": "Avalon Flow가 이 주소를 불러오지 못했습니다.",

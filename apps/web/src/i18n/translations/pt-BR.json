@@ -3334,6 +3334,7 @@
   "f0f10661820bdfea": "Copiado",
   "ac5d49f80442fba6": ["Not sent: ", ["reason"]],
   "d7d0e64aa30cb423": ["Not sent after ", ["count"], " tries"],
+  "6cc60493552ea5e9": "Imagens, vídeos e áudios de fora só carregam em mensagens do chat; aqui é um link.",
   "edd06f0f97f07d8c": "O Avalon Flow só carrega mídia externa de endereços https públicos.",
   "5d08398debb4aa63": "Este endereço não enviou uma imagem, vídeo ou arquivo de áudio.",
   "a5a13dab544c815e": "O Avalon Flow não conseguiu carregar este endereço.",

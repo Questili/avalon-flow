@@ -4,7 +4,10 @@ import * as NodeZlib from "node:zlib";
 import * as NodeStream from "@effect/platform-node/NodeStream";
 import { normalizeHostname } from "@t3tools/shared/hostClassification";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
+import * as Config from "effect/Config";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -16,13 +19,18 @@ import * as Predicate from "effect/Predicate";
 import * as Pull from "effect/Pull";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as HttpClient from "effect/http/HttpClient";
 import type * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 import * as ServerConfig from "../../config.ts";
-import { layerWithGuardedLookup, urlRefusal } from "../connections/EgressGuard.ts";
+import {
+  EGRESS_CONNECT_TIMEOUT_CODE,
+  layerWithGuardedLookup,
+  urlRefusal,
+} from "../connections/EgressGuard.ts";
 import { ownHosts } from "../publicAddress.ts";
 import { denyReplayHttp } from "../replay/httpTransport.ts";
 import { isSealed } from "../replay/sealed.ts";
@@ -93,13 +101,12 @@ const CacheMetaJson = Schema.fromJsonString(CacheMetaSchema);
 const encodeCacheMeta = Schema.encodeSync(CacheMetaJson);
 const decodeCacheMeta = Schema.decodeUnknownOption(CacheMetaJson);
 
-const lookupRefused = (error: unknown, depth = 0): boolean =>
+const connectTimedOut = (error: unknown, depth = 0): boolean =>
   depth < 8 &&
   Predicate.isObject(error) &&
-  (Reflect.get(error, "name") === "EgressRefused" ||
-    Reflect.get(error, "code") === "EKINEGRESS" ||
-    lookupRefused(Reflect.get(error, "cause"), depth + 1) ||
-    lookupRefused(Reflect.get(error, "reason"), depth + 1));
+  (Reflect.get(error, "code") === EGRESS_CONNECT_TIMEOUT_CODE ||
+    connectTimedOut(Reflect.get(error, "cause"), depth + 1) ||
+    connectTimedOut(Reflect.get(error, "reason"), depth + 1));
 
 type ContentEncoding = "gzip" | "deflate" | "br";
 
@@ -114,7 +121,8 @@ const parseEncodings = (header: string | undefined): ReadonlyArray<ContentEncodi
     else if (token === "br") parsed.push("br");
     else return undefined;
   }
-  return parsed.reverse();
+  // We ask for no encoding; one layer is decoded, and a stack of them is a failed load.
+  return parsed.length > 1 ? undefined : parsed;
 };
 
 const makeDecoder = (encoding: ContentEncoding) => {
@@ -173,12 +181,34 @@ const resolveByteRange = (
   return end < range.start ? { _tag: "unsatisfiable" } : { _tag: "ok", start: range.start, end };
 };
 
-const parseContentRangeTotal = (header: string | undefined): number | undefined => {
-  if (header === undefined) return undefined;
-  const match = /^bytes\s+\d+-\d+\/(\d+)$/i.exec(header.trim());
+type ContentRange = {
+  readonly start: number;
+  readonly end: number;
+  readonly total: number | undefined;
+};
+
+/** An outside `Content-Range`, read strictly: we state our own from its numbers, never its text. */
+const parseContentRange = (header: string | undefined): ContentRange | undefined => {
+  const match = /^bytes (\d+)-(\d+)\/(\d+|\*)$/i.exec(header?.trim() ?? "");
   if (match === null) return undefined;
-  const total = Number(match[1]);
-  return Number.isSafeInteger(total) && total >= 0 ? total : undefined;
+  const start = Number(match[1]);
+  const end = Number(match[2]);
+  const total = match[3] === "*" ? undefined : Number(match[3]);
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end < start) return undefined;
+  if (total !== undefined && (!Number.isSafeInteger(total) || end >= total)) return undefined;
+  return { start, end, total };
+};
+
+const contentRangeHeader = (range: ContentRange) =>
+  `bytes ${range.start}-${range.end}/${range.total ?? "*"}`;
+
+const parseContentRangeTotal = (header: string | undefined) => parseContentRange(header)?.total;
+
+/** The total a 416 names (its `bytes *` then slash and size), or nothing. */
+const unsatisfiedTotal = (header: string | undefined) => {
+  const match = /^bytes \*\/(\d+)$/i.exec(header?.trim() ?? "");
+  const total = match === null ? undefined : Number(match[1]);
+  return total !== undefined && Number.isSafeInteger(total) ? total : undefined;
 };
 
 const parseContentLength = (header: string | undefined): number | undefined => {
@@ -242,7 +272,18 @@ export type OutsideMediaServeInput = {
   readonly rangeHeader?: string | undefined;
   /** True for favicons/site icons: only pictures are accepted. */
   readonly onlyImage?: boolean | undefined;
+  /** Whose fetches queue together: a few at a time each, so one long message can't take them all. */
+  readonly viewer?: string | undefined;
+  /** Whose cache this fills: one company's bytes are never another's. */
+  readonly cacheScope?: string | undefined;
 };
+
+/** Fetches from outside one viewer runs at once; more wait their turn, none is refused. */
+const OUTSIDE_MEDIA_FETCHES_PER_VIEWER = 6;
+/** The disk the cache may use, in MiB (`T3CODE_KIN_OUTSIDE_MEDIA_CACHE_MB`); eviction keeps it there. */
+const OUTSIDE_MEDIA_CACHE_BUDGET = Config.Int("T3CODE_KIN_OUTSIDE_MEDIA_CACHE_MB").pipe(
+  Config.withDefault(2048),
+);
 
 export class KinOutsideMedia extends Context.Service<
   KinOutsideMedia,
@@ -259,6 +300,39 @@ type OpenUpstreamError =
   | { readonly _tag: "timedOut" }
   | { readonly _tag: "unreachable"; readonly status?: number | undefined };
 
+/**
+ * Passes chunks on with the idle timeout between them, ending after `limit` bytes: at a span's
+ * stated end, or as a failed load past the stream ceiling.
+ */
+const capped = (pull: BytePull, limit: number, overflow: "stream_limit" | undefined): BytePull => {
+  let sent = 0;
+  return Effect.gen(function* () {
+    if (sent >= limit) return yield* Cause.done();
+    const chunks = yield* pull.pipe(
+      Effect.timeoutOrElse({
+        duration: Duration.seconds(OUTSIDE_MEDIA_IDLE_CHUNK_TIMEOUT_SECONDS),
+        orElse: () => Effect.fail(new OutsideMediaStreamError({ reason: "idle_timeout" })),
+      }),
+    );
+    const out: Array<Uint8Array> = [];
+    for (const chunk of chunks) {
+      if (sent >= limit) break;
+      const room = limit - sent;
+      if (chunk.byteLength > room) {
+        if (overflow !== undefined) return yield* new OutsideMediaStreamError({ reason: overflow });
+        out.push(chunk.subarray(0, room));
+        sent = limit;
+        break;
+      }
+      out.push(chunk);
+      sent += chunk.byteLength;
+    }
+    return out.length === 0
+      ? yield* Cause.done()
+      : (out as unknown as readonly [Uint8Array, ...Array<Uint8Array>]);
+  });
+};
+
 const make = Effect.gen(function* () {
   const client = HttpClient.withScope(yield* HttpClient.HttpClient);
   const fs = yield* FileSystem.FileSystem;
@@ -267,6 +341,96 @@ const make = Effect.gen(function* () {
   const own = ownHosts().pipe(Effect.provideContext(yield* Effect.context<never>()));
   const cacheDir = path.join(config.stateDir, OUTSIDE_MEDIA_CACHE_DIR);
   const sniffCache = new Map<string, SniffedMedia>();
+  const budgetBytes =
+    Math.max(0, yield* OUTSIDE_MEDIA_CACHE_BUDGET.pipe(Effect.orDie)) * 1024 * 1024;
+
+  /** Bytes the cache holds, counted at start and on each commit; eviction runs when over budget. */
+  let cachedBytes = 0;
+  const cacheEntries = Effect.gen(function* () {
+    const names = yield* fs.readDirectory(cacheDir).pipe(Effect.orElseSucceed(() => []));
+    const entries: Array<{ readonly bin: string; readonly size: number; readonly at: number }> = [];
+    for (const name of names) {
+      const full = path.join(cacheDir, name);
+      // A temporary file is a fill that never finished (a crash or a stop): nothing reads it.
+      if (name.endsWith(".tmp")) {
+        yield* fs.remove(full).pipe(Effect.ignore);
+        continue;
+      }
+      if (!name.endsWith(".bin")) continue;
+      const stat = yield* fs.stat(full).pipe(Effect.option);
+      if (Option.isNone(stat)) continue;
+      entries.push({
+        bin: full,
+        size: Number(stat.value.size),
+        at: Option.match(stat.value.mtime, { onNone: () => 0, onSome: (date) => date.getTime() }),
+      });
+    }
+    return entries;
+  });
+  const evict = Effect.gen(function* () {
+    const entries = (yield* cacheEntries).toSorted((a, b) => a.at - b.at);
+    let total = entries.reduce((sum, entry) => sum + entry.size, 0);
+    // Oldest-read first, down below the budget so the next commits don't each sweep again.
+    for (const entry of entries) {
+      if (total <= budgetBytes * 0.9) break;
+      yield* fs.remove(entry.bin).pipe(Effect.ignore);
+      yield* fs.remove(entry.bin.replace(/\.bin$/, ".json")).pipe(Effect.ignore);
+      total -= entry.size;
+    }
+    cachedBytes = total;
+  });
+  const counted = (bytes: number) =>
+    Effect.suspend(() => {
+      cachedBytes += bytes;
+      return cachedBytes > budgetBytes ? evict : Effect.void;
+    });
+  yield* cacheEntries.pipe(
+    Effect.flatMap((entries) =>
+      counted(entries.reduce((sum, entry) => sum + entry.size, 0) - cachedBytes),
+    ),
+    Effect.ignore,
+  );
+
+  /** One fill per address at a time: others wait for it, then read what it cached. */
+  const filling = new Map<string, Deferred.Deferred<void>>();
+  const viewers = new Map<string, { readonly permits: Semaphore.Semaphore; users: number }>();
+  /**
+   * A miss's hold on its viewer's queue and on its address's fill, let go once: when its answer is
+   * sent, or when its streamed body ends or its viewer leaves.
+   */
+  const lease = Effect.fnUntraced(function* (viewer: string, fillKey: string | undefined) {
+    let entry = viewers.get(viewer);
+    if (entry === undefined) {
+      entry = { permits: Semaphore.makeUnsafe(OUTSIDE_MEDIA_FETCHES_PER_VIEWER), users: 0 };
+      viewers.set(viewer, entry);
+    }
+    const held = entry;
+    held.users += 1;
+    const fill = fillKey === undefined ? undefined : Deferred.makeUnsafe<void>();
+    if (fillKey !== undefined && fill !== undefined) filling.set(fillKey, fill);
+    let released = false;
+    let taken = false;
+    const release = Effect.suspend(() => {
+      if (released) return Effect.void;
+      released = true;
+      held.users -= 1;
+      if (held.users === 0) viewers.delete(viewer);
+      if (fillKey !== undefined && filling.get(fillKey) === fill) filling.delete(fillKey);
+      return Effect.all(
+        [
+          taken ? held.permits.release(1) : Effect.void,
+          fill === undefined ? Effect.void : Deferred.succeed(fill, undefined),
+        ],
+        { discard: true },
+      );
+    });
+    if (!(yield* held.permits.takeIfAvailable(1))) {
+      yield* Effect.logDebug("Outside media waits its turn in this viewer's queue.");
+      yield* held.permits.take(1).pipe(Effect.onInterrupt(() => release));
+    }
+    taken = true;
+    return { release, streamed: false };
+  });
 
   const rememberSniffed = (key: string, sniffed: SniffedMedia) => {
     sniffCache.delete(key);
@@ -277,8 +441,8 @@ const make = Effect.gen(function* () {
     }
   };
 
-  const cachePaths = (canonicalUrl: string) => {
-    const hash = sha256Hex(canonicalUrl);
+  const cachePaths = (cacheKey: string) => {
+    const hash = sha256Hex(cacheKey);
     return {
       hash,
       bin: path.join(cacheDir, `${hash}.bin`),
@@ -300,7 +464,7 @@ const make = Effect.gen(function* () {
       return { ok: false, reason: OUTSIDE_MEDIA_REASONS.refusedUrl };
     }
     if (self.has(normalizeHostname(url.hostname))) {
-      return { ok: false, reason: OUTSIDE_MEDIA_REASONS.refusedUrl };
+      return { ok: false, reason: OUTSIDE_MEDIA_REASONS.unreachable };
     }
     return { ok: true, url };
   };
@@ -338,10 +502,10 @@ const make = Effect.gen(function* () {
       const response = yield* client.get(current.href, { headers }).pipe(
         Scope.provide(hopScope),
         Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
+        // A name that resolves to a private address reads as any other failed load, so this
+        // route can't map the server's own network.
         Effect.mapError((error): OpenUpstreamError =>
-          lookupRefused(error)
-            ? { _tag: "refused", reason: OUTSIDE_MEDIA_REASONS.refusedUrl }
-            : { _tag: "unreachable" },
+          connectTimedOut(error) ? { _tag: "timedOut" } : { _tag: "unreachable" },
         ),
         Effect.timeoutOrElse({
           duration: Duration.seconds(OUTSIDE_MEDIA_HEADER_TIMEOUT_SECONDS),
@@ -360,9 +524,8 @@ const make = Effect.gen(function* () {
           return yield* Effect.fail({ _tag: "tooManyRedirects" } as const);
         }
         const nextChecked = validateUrl(new URL(location, current.href).href, self);
-        if (!nextChecked.ok) {
-          return yield* Effect.fail({ _tag: "refused", reason: nextChecked.reason } as const);
-        }
+        // Where a site redirects is the site's doing: a refused hop is a failed load.
+        if (!nextChecked.ok) return yield* Effect.fail({ _tag: "unreachable" } as const);
         current = nextChecked.url;
         continue;
       }
@@ -380,7 +543,9 @@ const make = Effect.gen(function* () {
   const mapOpenError = (error: OpenUpstreamError): HttpServerResponse.HttpServerResponse => {
     switch (error._tag) {
       case "refused":
-        return plainErrorResponse(403, error.reason);
+        return error.reason === OUTSIDE_MEDIA_REASONS.refusedUrl
+          ? plainErrorResponse(403, error.reason)
+          : plainErrorResponse(502, error.reason);
       case "tooManyRedirects":
         return plainErrorResponse(502, OUTSIDE_MEDIA_REASONS.tooManyRedirects);
       case "timedOut":
@@ -468,6 +633,7 @@ const make = Effect.gen(function* () {
         }),
       );
       yield* fs.rename(tmpMeta, paths.meta);
+      yield* counted(bytes.byteLength);
     }).pipe(
       Effect.onError(() =>
         Effect.all(
@@ -542,6 +708,7 @@ const make = Effect.gen(function* () {
   /** 4 KiB prefix probe used for `HEAD` and mid-file seek `Range` requests on cache miss. */
   const probeSniff = Effect.fn("KinOutsideMedia.probeSniff")(function* (
     canonicalUrl: string,
+    cacheKey: string,
     onlyImage: boolean,
   ): Effect.fn.Return<
     { readonly sniffed: SniffedMedia; readonly totalSize?: number | undefined },
@@ -589,7 +756,7 @@ const make = Effect.gen(function* () {
       if (onlyImage && sniffed.category !== "image") {
         return yield* Effect.fail(plainErrorResponse(415, OUTSIDE_MEDIA_REASONS.notImage));
       }
-      rememberSniffed(canonicalUrl, sniffed);
+      rememberSniffed(cacheKey, sniffed);
       const totalSize =
         response.status === 206
           ? parseContentRangeTotal(response.headers["content-range"])
@@ -604,20 +771,60 @@ const make = Effect.gen(function* () {
     const onlyImage = input.onlyImage === true;
     const self = new Set(yield* own);
     const initial = validateUrl(input.url, self);
-    if (!initial.ok) return plainErrorResponse(403, initial.reason);
+    if (!initial.ok) return mapOpenError({ _tag: "refused", reason: initial.reason });
     const canonicalUrl = initial.url.href;
-
-    const paths = cachePaths(canonicalUrl);
-    const cached = yield* readCachedMeta(paths);
-    if (Option.isSome(cached)) {
+    const cacheKey = `${input.cacheScope ?? ""}\0${canonicalUrl}`;
+    const paths = cachePaths(cacheKey);
+    const fromCache = Effect.gen(function* () {
+      const cached = yield* readCachedMeta(paths);
+      if (Option.isNone(cached)) return undefined;
+      // Read now: the last to be evicted.
+      const now = yield* Clock.currentTimeMillis;
+      yield* fs.utimes(paths.bin, now / 1000, now / 1000).pipe(Effect.ignore);
       return serveFromDiskCache(paths, cached.value, input.method, input.rangeHeader, onlyImage);
-    }
+    });
+    const hit = yield* fromCache;
+    if (hit !== undefined) return hit;
 
+    const parsedRange = input.method === "GET" ? parseRangeHeader(input.rangeHeader) : undefined;
+    // A whole-file read fills the cache; a second one waits for that fill rather than fetching again.
+    const fills =
+      input.method === "GET" &&
+      (parsedRange === undefined || (parsedRange._tag === "range" && parsedRange.start === 0));
+    if (fills) {
+      for (
+        let pending = filling.get(cacheKey);
+        pending !== undefined;
+        pending = filling.get(cacheKey)
+      ) {
+        yield* Effect.logDebug("Outside media waits for the same address's fill in progress.");
+        yield* Deferred.await(pending);
+        const filled = yield* fromCache;
+        if (filled !== undefined) return filled;
+      }
+    }
+    const held = yield* lease(input.viewer ?? "", fills ? cacheKey : undefined);
+    return yield* serveMiss(input, { canonicalUrl, cacheKey, paths, held }).pipe(
+      Effect.onExit((exit) => (Exit.isSuccess(exit) && held.streamed ? Effect.void : held.release)),
+    );
+  });
+
+  const serveMiss = Effect.fn("KinOutsideMedia.serveMiss")(function* (
+    input: OutsideMediaServeInput,
+    miss: {
+      readonly canonicalUrl: string;
+      readonly cacheKey: string;
+      readonly paths: { readonly bin: string; readonly meta: string };
+      readonly held: { readonly release: Effect.Effect<void>; streamed: boolean };
+    },
+  ) {
+    const onlyImage = input.onlyImage === true;
+    const { canonicalUrl, cacheKey, paths } = miss;
     const parsedRange = input.method === "GET" ? parseRangeHeader(input.rangeHeader) : undefined;
 
     // HEAD on cache miss: sniff real bytes via a 4 KiB prefix probe, never trusting remote headers.
     if (input.method === "HEAD") {
-      const probed = yield* probeSniff(canonicalUrl, onlyImage).pipe(Effect.result);
+      const probed = yield* probeSniff(canonicalUrl, cacheKey, onlyImage).pipe(Effect.result);
       if (probed._tag === "Failure") return probed.failure;
       const { sniffed, totalSize } = probed.success;
       return HttpServerResponse.empty({
@@ -632,9 +839,9 @@ const make = Effect.gen(function* () {
 
     // Mid-file or suffix seek Range on cache miss: verify sniffed type first, then stream Range through.
     if (parsedRange !== undefined && (parsedRange._tag === "suffix" || parsedRange.start > 0)) {
-      let sniffed = sniffCache.get(canonicalUrl);
+      let sniffed = sniffCache.get(cacheKey);
       if (sniffed === undefined) {
-        const probed = yield* probeSniff(canonicalUrl, onlyImage).pipe(Effect.result);
+        const probed = yield* probeSniff(canonicalUrl, cacheKey, onlyImage).pipe(Effect.result);
         if (probed._tag === "Failure") return probed.failure;
         sniffed = probed.success.sniffed;
       } else if (onlyImage && sniffed.category !== "image") {
@@ -652,54 +859,63 @@ const make = Effect.gen(function* () {
       }
       const { response } = opened.success;
       if (response.status === 416) {
-        const contentRange = response.headers["content-range"];
+        const total = unsatisfiedTotal(response.headers["content-range"]);
         yield* Scope.close(rangeScope, Exit.void).pipe(Effect.ignore);
         return HttpServerResponse.empty({
           status: 416,
           headers: {
-            ...(contentRange === undefined ? {} : { "content-range": contentRange }),
+            ...(total === undefined ? {} : { "content-range": `bytes */${total}` }),
             "accept-ranges": "bytes",
             "cache-control": "private, no-store",
             "x-content-type-options": "nosniff",
           },
         });
       }
-      if (response.status >= 400) {
+      // A 206 is the span it states, undecoded; a 200 ignored the range and is the whole file.
+      const span =
+        response.status === 206 ? parseContentRange(response.headers["content-range"]) : undefined;
+      const encodings =
+        response.status === 206 ? [] : parseEncodings(response.headers["content-encoding"]);
+      const spanEncoded =
+        response.status === 206 &&
+        (parseEncodings(response.headers["content-encoding"])?.length ?? 1) > 0;
+      if (
+        response.status >= 400 ||
+        (response.status === 206 && (span === undefined || spanEncoded)) ||
+        encodings === undefined
+      ) {
         yield* Scope.close(rangeScope, Exit.void).pipe(Effect.ignore);
         return plainErrorResponse(
           upstreamFailureStatus(response.status),
           OUTSIDE_MEDIA_REASONS.unreachable,
         );
       }
+      const limit = span === undefined ? OUTSIDE_MEDIA_STREAM_MAX_BYTES : span.end - span.start + 1;
       const extra: Record<string, string> = {};
-      if (response.status === 206 && response.headers["content-range"] !== undefined) {
-        extra["content-range"] = response.headers["content-range"];
+      if (span !== undefined) {
+        extra["content-range"] = contentRangeHeader(span);
+        extra["content-length"] = String(limit);
+      } else if (encodings.length === 0) {
+        const len = parseContentLength(response.headers["content-length"]);
+        if (len !== undefined) extra["content-length"] = String(len);
       }
-      const len = parseContentLength(response.headers["content-length"]);
-      if (len !== undefined) extra["content-length"] = String(len);
 
-      let totalBytes = 0;
-      const pull = yield* Stream.toPull(response.stream).pipe(Scope.provide(rangeScope));
+      const pull = yield* Stream.toPull(decodeResponseStream(response.stream, encodings)).pipe(
+        Scope.provide(rangeScope),
+      );
       const body = Stream.fromPull(
-        Effect.succeed(
-          pull.pipe(
-            Effect.timeoutOrElse({
-              duration: Duration.seconds(OUTSIDE_MEDIA_IDLE_CHUNK_TIMEOUT_SECONDS),
-              orElse: () => Effect.fail(new OutsideMediaStreamError({ reason: "idle_timeout" })),
-            }),
-            Effect.flatMap((chunks) => {
-              for (const chunk of chunks) totalBytes += chunk.byteLength;
-              if (totalBytes > OUTSIDE_MEDIA_STREAM_MAX_BYTES) {
-                return Effect.fail(new OutsideMediaStreamError({ reason: "stream_limit" }));
-              }
-              return Effect.succeed(chunks);
-            }),
-          ),
+        Effect.succeed(capped(pull, limit, span === undefined ? "stream_limit" : undefined)),
+      ).pipe(
+        Stream.ensuring(
+          Effect.all([Scope.close(rangeScope, Exit.void).pipe(Effect.ignore), miss.held.release], {
+            discard: true,
+          }),
         ),
-      ).pipe(Stream.ensuring(Scope.close(rangeScope, Exit.void).pipe(Effect.ignore)));
+      );
+      miss.held.streamed = true;
 
       return HttpServerResponse.stream(body, {
-        status: response.status === 206 ? 206 : 200,
+        status: span === undefined ? 200 : 206,
         contentType: sniffed.mimeType,
         headers: lockedMediaHeaders(sniffed, onlyImage, extra),
       });
@@ -768,20 +984,22 @@ const make = Effect.gen(function* () {
       yield* Scope.close(streamScope, Exit.void).pipe(Effect.ignore);
       return plainErrorResponse(415, OUTSIDE_MEDIA_REASONS.notImage);
     }
-    rememberSniffed(canonicalUrl, sniffed);
+    rememberSniffed(cacheKey, sniffed);
 
+    const smallTotal =
+      response.status === 206
+        ? parseContentRangeTotal(response.headers["content-range"])
+        : encodings.length === 0
+          ? (parseContentLength(response.headers["content-length"]) ??
+            (eof ? prefix.byteLength : undefined))
+          : eof
+            ? prefix.byteLength
+            : undefined;
     // Small initial probe range (`Range: bytes=0-1`): slice the sniffed prefix to the requested end.
-    if (smallStartRange !== undefined) {
+    // With no size to state, a 2-byte 200 would read as the whole file, so the whole file streams.
+    if (smallStartRange !== undefined && smallTotal !== undefined) {
       yield* Scope.close(streamScope, Exit.void).pipe(Effect.ignore);
-      const totalSize =
-        response.status === 206
-          ? parseContentRangeTotal(response.headers["content-range"])
-          : encodings.length === 0
-            ? (parseContentLength(response.headers["content-length"]) ??
-              (eof ? prefix.byteLength : undefined))
-            : eof
-              ? prefix.byteLength
-              : undefined;
+      const totalSize = smallTotal;
       if (
         eof &&
         (response.status === 200 || (totalSize !== undefined && totalSize === prefix.byteLength))
@@ -813,9 +1031,15 @@ const make = Effect.gen(function* () {
       });
     }
 
+    const span =
+      response.status === 206 ? parseContentRange(response.headers["content-range"]) : undefined;
+    if (response.status === 206 && span === undefined) {
+      yield* Scope.close(streamScope, Exit.void).pipe(Effect.ignore);
+      return plainErrorResponse(502, OUTSIDE_MEDIA_REASONS.unreachable);
+    }
     const totalSize =
       response.status === 206
-        ? parseContentRangeTotal(response.headers["content-range"])
+        ? span?.total
         : encodings.length === 0
           ? parseContentLength(response.headers["content-length"])
           : undefined;
@@ -835,9 +1059,7 @@ const make = Effect.gen(function* () {
       }
       const extra: Record<string, string> = {
         "content-length": String(prefix.byteLength),
-        ...(response.status === 206 && response.headers["content-range"] !== undefined
-          ? { "content-range": response.headers["content-range"] }
-          : {}),
+        ...(span === undefined ? {} : { "content-range": contentRangeHeader(span) }),
       };
       return HttpServerResponse.uint8Array(prefix, {
         status: response.status === 206 ? 206 : 200,
@@ -921,6 +1143,7 @@ const make = Effect.gen(function* () {
           }),
         );
         yield* fs.rename(writer.tmpMeta, paths.meta);
+        yield* counted(writer.bytes);
       }).pipe(
         Effect.catchCause(() =>
           Effect.all(
@@ -985,19 +1208,22 @@ const make = Effect.gen(function* () {
 
     const body = Stream.fromPull(Effect.succeed(livePull)).pipe(
       Stream.ensuring(
-        Effect.all([abortCacheWriter(), Scope.close(streamScope, Exit.void).pipe(Effect.ignore)], {
-          discard: true,
-        }),
+        Effect.all(
+          [
+            abortCacheWriter(),
+            Scope.close(streamScope, Exit.void).pipe(Effect.ignore),
+            miss.held.release,
+          ],
+          { discard: true },
+        ),
       ),
     );
+    miss.held.streamed = true;
 
     const extra: Record<string, string> = {};
-    if (response.status === 206 && response.headers["content-range"] !== undefined) {
-      extra["content-range"] = response.headers["content-range"];
-    }
-    if (response.status === 206) {
-      const len = parseContentLength(response.headers["content-length"]);
-      if (len !== undefined) extra["content-length"] = String(len);
+    if (span !== undefined) {
+      extra["content-range"] = contentRangeHeader(span);
+      extra["content-length"] = String(span.end - span.start + 1);
     } else if (totalSize !== undefined) {
       extra["content-length"] = String(totalSize);
     }

@@ -1153,12 +1153,39 @@ export function kinNoteMarkdown(text: string): string | null {
  */
 export const kinImageSource = () => ({ uri: "" });
 
-const MARKDOWN_IMAGE = /!\[([^\]]*)\](?:\(([^)]*)\)|\[[^\]]*\])/g;
+const MARKDOWN_IMAGE = /!\[([^\]]*)\](?:\(([^)]*)\)|\[([^\]]*)\])?/g;
+const REFERENCE_DEFINITION = /^[ \t]{0,3}\[([^\]]+)\]:[ \t]*(?:<([^>\n]+)>|(\S+))/gm;
+const referenceLabel = (label: string) => label.trim().replace(/\s+/g, " ").toLowerCase();
+
+/**
+ * Each markdown picture's source, `[label]: target` ones included, for `shown` to write as it
+ * should render, or null to leave its words. `![alt]` with no definition is plain text and stays.
+ */
+function replaceMarkdownImages(
+  body: string,
+  shown: (source: string, alt: string, written: string) => string | null,
+): string {
+  const targets = new Map<string, string>();
+  for (const definition of body.matchAll(REFERENCE_DEFINITION)) {
+    const label = referenceLabel(definition[1]!);
+    if (!targets.has(label)) targets.set(label, definition[2] ?? definition[3] ?? "");
+  }
+  return body.replace(
+    MARKDOWN_IMAGE,
+    (match, alt: string, destination: string | undefined, reference: string | undefined) => {
+      const source =
+        destination ??
+        targets.get(referenceLabel(reference === undefined || reference === "" ? alt : reference));
+      if (source === undefined) return match;
+      return shown(source, alt, match) ?? imageAsText(alt);
+    },
+  );
+}
 const HTML_IMAGE = /<img\b[^>]*>/gi;
 const imageAsText = (alt: string) => (alt.trim() ? `Image: ${alt.trim()}` : "Image");
 
 const OUTSIDE_SOURCE = /^\s*<?\s*(?:https?:|\/\/)/i;
-const HTML_OUTSIDE_SOURCE = /\bsrc\s*=\s*["']?\s*(?:https?:|\/\/)/i;
+const HTML_OUTSIDE_SOURCE = /\ssrc\s*=\s*["']?\s*(?:https?:|\/\/)/i;
 
 /**
  * The body a bubble renders. A picture from an outside web address stays, for the renderer to
@@ -1166,11 +1193,9 @@ const HTML_OUTSIDE_SOURCE = /\bsrc\s*=\s*["']?\s*(?:https?:|\/\/)/i;
  * bubble has no file of its own to show.
  */
 export const kinBodyMarkdown = (body: string) =>
-  kinThreadLinksAsWords(body)
-    .replace(MARKDOWN_IMAGE, (match, alt: string, destination: string | undefined) =>
-      destination === undefined || OUTSIDE_SOURCE.test(destination) ? match : imageAsText(alt),
-    )
-    .replace(HTML_IMAGE, (tag) => (HTML_OUTSIDE_SOURCE.test(tag) ? tag : "Image"));
+  replaceMarkdownImages(kinThreadLinksAsWords(body), (source, _alt, written) =>
+    OUTSIDE_SOURCE.test(source) ? written : null,
+  ).replace(HTML_IMAGE, (tag) => (HTML_OUTSIDE_SOURCE.test(tag) ? tag : "Image"));
 
 const KIN_DOC_FILE = new RegExp(`^${KIN_VISUAL_FILE_SCHEME}([A-Za-z0-9_-]{1,200})$`, "i");
 
@@ -1189,12 +1214,10 @@ export const kinDocMarkdown = (
   body: string,
   src: (id: string) => string = (id) => `${KIN_VISUAL_FILE_SCHEME}${id}`,
 ) =>
-  kinThreadLinksAsWords(body)
-    .replace(MARKDOWN_IMAGE, (_match, alt: string, destination: string | undefined) => {
-      const id = destination === undefined ? null : kinDocFileId(destination);
-      return id === null ? imageAsText(alt) : `![${alt}](${src(id)})`;
-    })
-    .replace(HTML_IMAGE, "Image");
+  replaceMarkdownImages(kinThreadLinksAsWords(body), (source, alt) => {
+    const id = kinDocFileId(source);
+    return id === null ? null : `![${alt}](${src(id)})`;
+  }).replace(HTML_IMAGE, "Image");
 
 /** A standalone image block, drawn as text in its place. */
 export const kinImageText = (image: { readonly alt: string | null }) =>

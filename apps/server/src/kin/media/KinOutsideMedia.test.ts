@@ -1,3 +1,5 @@
+// @effect-diagnostics nodeBuiltinImport:off -- the tests compress bodies the way outside sites do.
+import * as NodeZlib from "node:zlib";
 import { assert, describe, it } from "@effect/vitest";
 import { NodeServices } from "@effect/platform-node";
 import {
@@ -6,7 +8,12 @@ import {
   kinNormalizeOutsideMediaAddress,
   type KinOutsideMediaItem,
 } from "@t3tools/contracts";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Deferred from "effect/Deferred";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as Logger from "effect/Logger";
+import * as References from "effect/References";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -222,6 +229,21 @@ describe("extractMessageOutsideMedia and contract lookup helpers", () => {
     );
   });
 
+  it("reads a quoted `>` inside a tag, skips `data-src`, and takes a link to a media file", () => {
+    const extracted = extractMessageOutsideMedia(
+      [
+        '<img alt="a > b" src="https://cdn.example/after-angle.png">',
+        '<img data-src="https://lazy.example/not-a-picture" src="https://cdn.example/this.png">',
+        "[the clip](https://media.example/linked.mp4)",
+      ].join("\n"),
+    );
+    assert.deepStrictEqual(extracted.mediaAddresses.toSorted(), [
+      "https://cdn.example/after-angle.png",
+      "https://cdn.example/this.png",
+      "https://media.example/linked.mp4",
+    ]);
+  });
+
   it("looks up media and favicons cleanly through contract helpers", () => {
     assert.strictEqual(
       kinNormalizeOutsideMediaAddress("  //CDN.Example/a.png#top "),
@@ -329,9 +351,10 @@ describe("KinOutsideMedia service", () => {
             "https://cdn.example/redirect-loopback",
             "https://cdn.example/redirect-http",
           ]) {
+            // A site's own redirect to a refused place reads as any failed load.
             const res = yield* readResponse(yield* media.serve({ url: redir, method: "GET" }));
-            assert.strictEqual(res.status, 403, redir);
-            assert.strictEqual(res.text, OUTSIDE_MEDIA_REASONS.refusedUrl);
+            assert.strictEqual(res.status, 502, redir);
+            assert.strictEqual(res.text, OUTSIDE_MEDIA_REASONS.unreachable);
           }
           assert.deepStrictEqual(requested, [
             "https://cdn.example/redirect-meta",
@@ -343,24 +366,29 @@ describe("KinOutsideMedia service", () => {
     },
   );
 
-  it.effect("refuses DNS resolution to private/loopback/metadata addresses via guardedLookup", () =>
-    Effect.gen(function* () {
-      const media = yield* KinOutsideMedia;
-      const res = yield* readResponse(
-        yield* media.serve({ url: "https://rebind.example/pic.png", method: "GET" }),
-      );
-      assert.strictEqual(res.status, 403);
-      assert.strictEqual(res.text, OUTSIDE_MEDIA_REASONS.refusedUrl);
-    }).pipe(
-      Effect.provide(
-        layerWithLookup((_host, _options, cb) =>
-          cb(null, [{ address: "169.254.169.254", family: 4 }]),
-        ).pipe(
-          Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-outside-dns-" })),
-          Layer.provideMerge(NodeServices.layer),
+  it.effect(
+    "a name that resolves to a private address is never fetched, and reads as any failed load",
+    () =>
+      Effect.gen(function* () {
+        const media = yield* KinOutsideMedia;
+        const res = yield* readResponse(
+          yield* media.serve({ url: "https://rebind.example/pic.png", method: "GET" }),
+        );
+        // The same status and words as a site that is down: this route maps no private network.
+        assert.strictEqual(res.status, 502);
+        assert.strictEqual(res.text, OUTSIDE_MEDIA_REASONS.unreachable);
+      }).pipe(
+        Effect.provide(
+          layerWithLookup((_host, _options, cb) =>
+            cb(null, [{ address: "169.254.169.254", family: 4 }]),
+          ).pipe(
+            Layer.provideMerge(
+              ServerConfig.layerTest(process.cwd(), { prefix: "kin-outside-dns-" }),
+            ),
+            Layer.provideMerge(NodeServices.layer),
+          ),
         ),
       ),
-    ),
   );
 
   it.effect(
@@ -660,6 +688,276 @@ describe("KinOutsideMedia service", () => {
           }),
         );
       });
+    },
+  );
+  it.effect("decodes one content encoding, and answers a stacked one as a failed load", () =>
+    withMedia(
+      (request) =>
+        Effect.succeed(
+          request.url.endsWith("/stacked.png")
+            ? {
+                headers: { "content-encoding": "gzip, gzip" },
+                body: NodeZlib.gzipSync(NodeZlib.gzipSync(PNG_BYTES)),
+              }
+            : { headers: { "content-encoding": "gzip" }, body: NodeZlib.gzipSync(PNG_BYTES) },
+        ),
+      Effect.gen(function* () {
+        const media = yield* KinOutsideMedia;
+        const once = yield* readResponse(
+          yield* media.serve({ url: "https://cdn.example/once.png", method: "GET" }),
+        );
+        assert.strictEqual(once.status, 200);
+        assert.deepStrictEqual(once.bytes, PNG_BYTES);
+        const stacked = yield* readResponse(
+          yield* media.serve({ url: "https://cdn.example/stacked.png", method: "GET" }),
+        );
+        assert.strictEqual(stacked.status, 502);
+        assert.strictEqual(stacked.text, OUTSIDE_MEDIA_REASONS.unreachable);
+      }),
+    ),
+  );
+
+  it.effect(
+    "a seek gets the span it asked for under our own Content-Range, whatever the site sends",
+    () =>
+      withMedia(
+        (request) => {
+          const range = request.headers["range"];
+          if (range === `bytes=0-4095`)
+            return Effect.succeed({
+              status: 206,
+              headers: { "content-range": `bytes 0-4095/${MP4_BYTES.length}` },
+              body: MP4_BYTES.subarray(0, 4096),
+            });
+          // Says one span, sends everything after it.
+          if (request.url.endsWith("/overlong.mp4"))
+            return Effect.succeed({
+              status: 206,
+              headers: { "content-range": `bytes 4096-5119/${MP4_BYTES.length}` },
+              body: MP4_BYTES.subarray(4096),
+            });
+          if (request.url.endsWith("/garbled.mp4"))
+            return Effect.succeed({
+              status: 206,
+              headers: { "content-range": `bytes 4096-5119/${MP4_BYTES.length}, <b>` },
+              body: MP4_BYTES.subarray(4096, 5120),
+            });
+          // Ignores the range and compresses the whole file.
+          return Effect.succeed({
+            headers: { "content-encoding": "gzip" },
+            body: NodeZlib.gzipSync(MP4_BYTES),
+          });
+        },
+        Effect.gen(function* () {
+          const media = yield* KinOutsideMedia;
+          const seek = (url: string) =>
+            media
+              .serve({ url, method: "GET", rangeHeader: "bytes=4096-5119" })
+              .pipe(Effect.flatMap(readResponse));
+          const overlong = yield* seek("https://media.example/overlong.mp4");
+          assert.strictEqual(overlong.status, 206);
+          assert.strictEqual(
+            overlong.headers["content-range"],
+            `bytes 4096-5119/${MP4_BYTES.length}`,
+          );
+          assert.strictEqual(overlong.headers["content-length"], "1024");
+          assert.deepStrictEqual(overlong.bytes, MP4_BYTES.subarray(4096, 5120));
+          const garbled = yield* seek("https://media.example/garbled.mp4");
+          assert.strictEqual(garbled.status, 502);
+          const whole = yield* seek("https://media.example/ignores-range.mp4");
+          assert.strictEqual(whole.status, 200);
+          assert.isUndefined(whole.headers["content-encoding"]);
+          assert.deepStrictEqual(whole.bytes, MP4_BYTES);
+        }),
+      ),
+  );
+
+  it.effect(
+    "a 2-byte probe of a file whose size is unknown gets the whole file, not two bytes",
+    () =>
+      withMedia(
+        () =>
+          Effect.succeed({
+            headers: { "content-encoding": "gzip" },
+            body: NodeZlib.gzipSync(MP4_BYTES),
+          }),
+        Effect.gen(function* () {
+          const media = yield* KinOutsideMedia;
+          const probe = yield* readResponse(
+            yield* media.serve({
+              url: "https://media.example/no-size.mp4",
+              method: "GET",
+              rangeHeader: "bytes=0-1",
+            }),
+          );
+          assert.strictEqual(probe.status, 200);
+          assert.deepStrictEqual(probe.bytes, MP4_BYTES);
+        }),
+      ),
+  );
+
+  /** Completes `signal` when the service logs `line`: how a test sees a request waiting. */
+  const onLog = (line: string, signal: Deferred.Deferred<void>) =>
+    Layer.mergeAll(
+      Logger.layer(
+        [
+          Logger.make((entry) => {
+            if (Array.isArray(entry.message) && entry.message.includes(line))
+              Deferred.doneUnsafe(signal, Exit.void);
+          }),
+        ],
+        { mergeWithExisting: false },
+      ),
+      Layer.succeed(References.MinimumLogLevel, "Debug"),
+    );
+
+  it.effect(
+    "a second reader of an address being fetched waits for that fetch, not a second",
+    () => {
+      let calls = 0;
+      return Effect.gen(function* () {
+        const gate = yield* Deferred.make<void>();
+        const waiting = yield* Deferred.make<void>();
+        return yield* withMedia(
+          () => {
+            calls += 1;
+            return Deferred.await(gate).pipe(Effect.as({ body: PNG_BYTES }));
+          },
+          Effect.gen(function* () {
+            const media = yield* KinOutsideMedia;
+            const read = (viewer: string) =>
+              media
+                .serve({ url: "https://cdn.example/shared.png", method: "GET", viewer })
+                .pipe(Effect.flatMap(readResponse));
+            const first = yield* Effect.forkChild(read("viewer-a"));
+            const second = yield* Effect.forkChild(read("viewer-b"));
+            yield* Deferred.await(waiting);
+            yield* Deferred.succeed(gate, undefined);
+            const [a, b] = [yield* Fiber.join(first), yield* Fiber.join(second)];
+            assert.deepStrictEqual(a.bytes, PNG_BYTES);
+            assert.deepStrictEqual(b.bytes, PNG_BYTES);
+            assert.strictEqual(calls, 1);
+          }).pipe(
+            Effect.provide(
+              onLog("Outside media waits for the same address's fill in progress.", waiting),
+            ),
+          ),
+        );
+      });
+    },
+  );
+
+  it.effect(
+    "one viewer's many pictures load a few at a time, the rest queued, none refused",
+    () => {
+      let inFlight = 0;
+      let most = 0;
+      return Effect.gen(function* () {
+        const gate = yield* Deferred.make<void>();
+        const queued = yield* Deferred.make<void>();
+        return yield* withMedia(
+          () => {
+            inFlight += 1;
+            most = Math.max(most, inFlight);
+            return Deferred.await(gate).pipe(
+              Effect.as({ body: PNG_BYTES }),
+              Effect.ensuring(Effect.sync(() => (inFlight -= 1))),
+            );
+          },
+          Effect.gen(function* () {
+            const media = yield* KinOutsideMedia;
+            const fibers = yield* Effect.forEach(
+              Array.from({ length: 9 }, (_, index) => `https://cdn.example/many-${index}.png`),
+              (url) =>
+                Effect.forkChild(
+                  media
+                    .serve({ url, method: "GET", viewer: "one-viewer" })
+                    .pipe(Effect.flatMap(readResponse)),
+                ),
+            );
+            yield* Deferred.await(queued);
+            yield* Deferred.succeed(gate, undefined);
+            const answers = yield* Effect.forEach(fibers, Fiber.join);
+            assert.deepStrictEqual(
+              answers.map((answer) => answer.status),
+              Array.from({ length: 9 }, () => 200),
+            );
+            assert.isAtMost(most, 6);
+          }).pipe(
+            Effect.provide(onLog("Outside media waits its turn in this viewer's queue.", queued)),
+          ),
+        );
+      });
+    },
+  );
+
+  it.effect("one company's cached bytes are never another's: each fills its own", () => {
+    let calls = 0;
+    return withMedia(
+      () => {
+        calls += 1;
+        return Effect.succeed({ body: PNG_BYTES });
+      },
+      Effect.gen(function* () {
+        const media = yield* KinOutsideMedia;
+        for (const cacheScope of ["org-ambermill", "org-ambermill", "org-corran"])
+          yield* media
+            .serve({ url: "https://cdn.example/varies.png", method: "GET", cacheScope })
+            .pipe(Effect.flatMap(readResponse));
+        assert.strictEqual(calls, 2);
+      }),
+    );
+  });
+
+  it.effect(
+    "the cache stays within its disk budget, and a fill a crash left behind is swept at start",
+    () => {
+      let calls = 0;
+      return Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = path.join(config.stateDir, OUTSIDE_MEDIA_CACHE_DIR);
+        const left = path.join(dir, "abandoned.bin.0123.tmp");
+        yield* fs.makeDirectory(dir, { recursive: true });
+        yield* fs.writeFile(left, PNG_BYTES);
+        yield* Effect.gen(function* () {
+          const media = yield* KinOutsideMedia;
+          assert.isFalse(yield* fs.exists(left));
+          // A budget of nothing keeps nothing: each read fetches again, and nothing piles up.
+          for (let read = 0; read < 2; read += 1)
+            yield* media
+              .serve({ url: "https://cdn.example/budget.png", method: "GET" })
+              .pipe(Effect.flatMap(readResponse));
+          assert.strictEqual(calls, 2);
+          assert.deepStrictEqual(
+            (yield* fs.readDirectory(dir)).filter((name) => name.endsWith(".bin")),
+            [],
+          );
+        }).pipe(
+          Effect.provide(
+            layerFromClient.pipe(
+              Layer.provide(
+                makeFakeClient(() => {
+                  calls += 1;
+                  return Effect.succeed({ body: PNG_BYTES });
+                }),
+              ),
+              Layer.provide(
+                ConfigProvider.layer(
+                  ConfigProvider.fromUnknown({ T3CODE_KIN_OUTSIDE_MEDIA_CACHE_MB: 0 }),
+                ),
+              ),
+            ),
+          ),
+        );
+      }).pipe(
+        Effect.provide(
+          ServerConfig.layerTest(process.cwd(), { prefix: "kin-outside-budget-" }).pipe(
+            Layer.provideMerge(NodeServices.layer),
+          ),
+        ),
+      );
     },
   );
 });
