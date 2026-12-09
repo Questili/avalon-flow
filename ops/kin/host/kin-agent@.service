@@ -43,7 +43,7 @@ TemporaryFileSystem=/mnt:ro
 BindReadOnlyPaths=-/mnt/wsl/resolv.conf
 # Every path below is a real directory inside root-owned 0755 /var/lib/kin-agent,
 # so neither kin nor kin-agent can rename or replace any mount point with a symlink.
-ReadWritePaths=/var/lib/kin-agent/work /var/lib/kin-agent/homes
+ReadWritePaths=/var/lib/kin-agent/work
 ReadOnlyPaths=/var/lib/kin-agent/in /var/lib/kin-agent/tools
 PrivateTmp=yes
 PrivateDevices=yes

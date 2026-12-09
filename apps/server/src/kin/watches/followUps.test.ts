@@ -225,6 +225,24 @@ it.effect(
         at: dueAt,
         by: { personId: arjun.personId, name: "Arjun", you: false },
       });
+      // No card says "Cancelled", so the list says stopped.
+      assert.isUndefined(stoppedShared?.stopped?.cancelled);
+      // Once its card reads "Cancelled", the list uses the same word.
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+          author_role, kind, body, mentions_json, status, created_at)
+        VALUES ('cancelled-msg', ${orgId}, 'chat-group', 3, 'system', 'member', 'system', 'Reminder',
+          '[]', 'posted', '2026-11-24T12:02:00.000Z')`;
+      yield* sql`INSERT INTO kin_widgets (widget_id, org_id, chat_id, message_id, widget_class,
+          type, state_json, awaiting_json, revision, updated_at)
+        VALUES (${driftWidgetId}, ${orgId}, 'chat-group', 'cancelled-msg', 'native', 'deferral',
+          ${JSON.stringify({ itemId: shared.id, title: shared.title, text: "Reminder", dueAt: shared.due, onDue: "remind", actions: [], closed: "cancelled" })},
+          '[]', 1, '2026-11-24T12:02:00.000Z')`;
+      const cancelledShared = (yield* FollowUps.list(orgId, rhea)).followUps.find(
+        (one) => one.itemId === shared.id,
+      );
+      assert.isTrue(cancelledShared?.stopped?.cancelled);
+      yield* sql`DELETE FROM kin_widgets WHERE org_id = ${orgId} AND widget_id = ${driftWidgetId}`;
+      yield* sql`DELETE FROM kin_messages WHERE org_id = ${orgId} AND message_id = 'cancelled-msg'`;
       const notices = yield* sql<{ kind: string; authorKind: string; body: string }>`
         SELECT kind, author_kind AS "authorKind", body FROM kin_messages
         WHERE org_id = ${orgId} AND chat_id = 'chat-group' AND kind = 'system' ORDER BY seq`;
@@ -285,22 +303,27 @@ it.effect(
 );
 
 it.effect(
-  "start refuses card-cancelled runs (no stoppedBy), group stop notices omit titles while direct chats keep them, and past-due restarts arm only due and fire once",
+  "card-cancelled runs can be restarted by any viewer, group stop notices omit titles while direct chats keep them, and past-due restarts arm only due and fire once",
   () =>
     Effect.gen(function* () {
       yield* setup();
       const sql = yield* SqlClient.SqlClient;
       const now = Date.parse(dueAt);
 
-      // 1. Card-cancelled run (undone with no stoppedBy): neither teammate nor asker can restart it.
+      // 1. Card-cancelled run (undone with no stoppedBy): any viewer of its chat/task can restart it.
       assert.isTrue(yield* TriggerService.cancelDeferralRun({ orgId, itemId: shared.id, now }));
-      for (const who of [arjun, zoya]) {
-        assert.deepInclude(yield* FollowUps.start(orgId, who, shared.id).pipe(Effect.flip), {
-          reason: "not_found",
-          message: "No such follow-up here.",
-        });
-      }
-      assert.isFalse(yield* TriggerService.rearmDeferralRun({ orgId, itemId: shared.id, now }));
+      yield* FollowUps.start(orgId, arjun, shared.id);
+      assert.equal((yield* withRuns(orgId, [shared]))[0]?.status, "open");
+      // Re-cancel and let another viewer (zoya) restart via rearmDeferralRun directly.
+      assert.isTrue(yield* TriggerService.cancelDeferralRun({ orgId, itemId: shared.id, now }));
+      assert.isTrue(
+        yield* TriggerService.rearmDeferralRun({
+          orgId,
+          itemId: shared.id,
+          now,
+          restartedBy: zoya.personId,
+        }),
+      );
 
       // 2. Group chat stop notice omits the title even when the asker (co-owner meera) can see a sensitive client,
       //    so plain member arjun's view of chat-group never sees "Secret Harbor Ltd"; direct chat keeps the title.
@@ -366,6 +389,63 @@ it.effect(
       const fires = yield* sql<{ fireId: string }>`SELECT fire_id AS "fireId" FROM kin_trigger_inbox
         WHERE org_id = ${orgId} AND json_extract(payload_json, '$.payload.triggerId') = ${`deferral:${own.id}:due`}`;
       assert.lengthOf(fires, 1);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+);
+
+it.effect(
+  "stopped and card-cancelled follow-ups stay listed past 30 days until removed or subject closed, and anyone who sees them can restart them",
+  () =>
+    Effect.gen(function* () {
+      yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      const now = Date.parse(dueAt);
+
+      // 1. Stop a shared follow-up and advance 60 days: still listed (no 30-day drop).
+      yield* FollowUps.stop(orgId, arjun, shared.id);
+      yield* TestClock.setTime(now + 60 * 86_400_000);
+      const after60 = (yield* FollowUps.list(orgId, arjun)).followUps.find(
+        (one) => one.itemId === shared.id,
+      );
+      assert.isDefined(after60, "stopped follow-up must stay listed past 30 days");
+      assert.isDefined(after60?.stopped);
+
+      // 2. Restarting it works even 60 days later; stopping and removing drops it from the list.
+      yield* FollowUps.start(orgId, arjun, shared.id);
+      assert.isUndefined(
+        (yield* FollowUps.list(orgId, arjun)).followUps.find((one) => one.itemId === shared.id)
+          ?.stopped,
+      );
+      yield* FollowUps.stop(orgId, arjun, shared.id);
+      yield* FollowUps.remove(orgId, arjun, shared.id);
+      assert.isUndefined(
+        (yield* FollowUps.list(orgId, arjun)).followUps.find((one) => one.itemId === shared.id),
+        "removed stopped follow-up should leave the list",
+      );
+
+      // 3. Card-cancelled run (even legacy undone with no stoppedBy) is listed and restartable by any viewer.
+      assert.isTrue(
+        yield* TriggerService.cancelDeferralRun({ orgId, itemId: own.id, now: now + 1000 }),
+      );
+      const cardCancelled = (yield* FollowUps.list(orgId, zoya)).followUps.find(
+        (one) => one.itemId === own.id,
+      );
+      assert.isDefined(cardCancelled?.stopped, "card-cancelled follow-up must be listed");
+      yield* FollowUps.start(orgId, zoya, own.id);
+      assert.isUndefined(
+        (yield* FollowUps.list(orgId, zoya)).followUps.find((one) => one.itemId === own.id)
+          ?.stopped,
+      );
+
+      // 4. Stopped follow-up drops off when its subject record is closed.
+      yield* FollowUps.stop(orgId, rhea, held.id);
+      assert.isDefined(
+        (yield* FollowUps.list(orgId, rhea)).followUps.find((one) => one.itemId === held.id),
+      );
+      yield* sql`UPDATE kin_records SET state = 'done' WHERE org_id = ${orgId} AND key = 'C-1'`;
+      assert.isUndefined(
+        (yield* FollowUps.list(orgId, rhea)).followUps.find((one) => one.itemId === held.id),
+        "stopped follow-up should leave the list once its subject is closed",
+      );
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
 );
 

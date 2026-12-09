@@ -25,7 +25,7 @@ export type FakeSocialPost = {
   readonly scheduledFor: string;
   readonly mediaUrl: string | null;
   readonly idempotencyKey: string | null;
-  status: "scheduled" | "published" | "failed" | "cancelled";
+  status: "scheduled" | "publishing" | "published" | "failed" | "cancelled";
   url: string | null;
   error: string | null;
 };
@@ -162,6 +162,12 @@ export const makeFakeZernio = (
       if (account !== undefined) account.canPost = canPost;
     });
   const setDown = (down: boolean) => change((state) => void (state.down = down));
+  /** A worker has started sending it: Zernio still accepts a delete, but it may still go out. */
+  const startPublishing = (id: string) =>
+    change((state) => {
+      const post = state.posts.find((one) => one.id === id);
+      if (post !== undefined) post.status = "publishing";
+    });
 
   /** Publishes every scheduled post whose time has come, as the service would. */
   const publishDue = (state: FakeSocialState) => {
@@ -491,6 +497,7 @@ export const makeFakeZernio = (
     expireKey,
     setCanPost,
     setDown,
+    startPublishing,
     publishDue: () => change(publishDue),
     handle,
     load: store.load,
