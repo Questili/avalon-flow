@@ -3,6 +3,8 @@ import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { LegendList } from "@legendapp/list/react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
+import { useMessages } from "gt-react-native";
 import {
   KIN_MEMORY_EMPTY,
   KIN_MEMORY_FORGOTTEN,
@@ -453,16 +455,29 @@ function KinMemoryItem(props: {
   readonly onToggleQuote: () => void;
   readonly onOpenMessage: (opens: NonNullable<KinMemoryOriginView["opens"]>) => void;
 }) {
+  const m = useMessages();
   const { item } = props.row;
   return (
     <View className="ml-5 gap-2 border-t border-border-subtle py-3 pr-5">
       <View className="gap-1">
-        <Text textRole="body" className="text-foreground">
-          {item.title}
-        </Text>
+        <View className="flex-row flex-wrap items-center gap-2">
+          <Text textRole="body" className="text-foreground">
+            {item.title}
+          </Text>
+          {item.afterReading === null ? null : (
+            <Text textRole="footnote" className="font-t3-medium text-warning-foreground">
+              {m(KIN_FILES.fromOutside)}
+            </Text>
+          )}
+        </View>
         {item.preview === null ? null : (
           <Text textRole="footnote" numberOfLines={2} className="text-foreground-muted">
             {item.preview}
+          </Text>
+        )}
+        {item.afterReading === null ? null : (
+          <Text textRole="footnote" className="text-foreground-muted">
+            {m(KIN_FILES.savedAfterReading(item.afterReading))}
           </Text>
         )}
         {item.from === null ? null : (

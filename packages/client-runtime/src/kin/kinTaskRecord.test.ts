@@ -23,6 +23,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   kinBriefBy,
   kinNextStep,
+  kinProjectNoteLine,
   kinRecordAskedBy,
   kinRecordChip,
   kinTaskActivity,
@@ -988,5 +989,25 @@ describe("the task card and the line under the title", () => {
       late: false,
       opens: false,
     });
+  });
+
+  it("carries afterReading on project notes", () => {
+    const source = "mail from Lena Rao <lena@brightwell.example>: Color palette";
+    const line = kinProjectNoteLine(
+      {
+        body: "Brand green is #228833",
+        at: "2026-11-11T10:00:00.000Z",
+        by: { _tag: "agent", agentId: KinAgentId.make("chief") },
+        project: {
+          recordId: KinRecordId.make("p1"),
+          key: KinRecordKey.make("P-1"),
+          title: "Website",
+        },
+        afterReading: source,
+      },
+      names,
+      now,
+    );
+    expect(line.afterReading).toBe(source);
   });
 });
