@@ -55,6 +55,7 @@ import { KinIdentity, KinIdentityConfig } from "../chat/KinIdentity.ts";
 import * as KinChatLayer from "../chat/layer.ts";
 import * as ConnectionSecrets from "../connections/ConnectionSecrets.ts";
 import {
+  ASKED,
   ASKED_FOR_OWNER_CONFIRM,
   KinConnections,
   layer as connectionsLayer,
@@ -955,6 +956,9 @@ describe("Spaces Backbone Step 1 proofs", () => {
                 COALESCE((SELECT MAX(seq) FROM kin_messages WHERE chat_id = ${input.chatId}), 0) + 1,
                 'human', ${input.authorPersonId},
                 ${input.authorMemberId}, ${input.authorRole}, 'text', 'Run tool', '[]', 'posted', ${at})`;
+            yield* sql`UPDATE kin_chats SET last_seq = (SELECT MAX(seq) FROM kin_messages
+                WHERE org_id = ${orgId} AND chat_id = ${input.chatId})
+              WHERE org_id = ${orgId} AND chat_id = ${input.chatId}`;
             yield* sql`UPDATE kin_wakeups SET status = 'completed'
               WHERE org_id = ${orgId} AND agent_id = ${agentId} AND status = 'running'`;
             yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status,
@@ -1255,8 +1259,9 @@ describe("Spaces Backbone Step 1 proofs", () => {
             memberRefundBefore,
           );
 
-          // 3. B2: Owner asking in a group that includes a teammate runs marked tools;
-          //    teammate asking in that SAME group does not.
+          // 3. B2: Owner asking in a group that includes a teammate gets marked tools on a card of
+          //    her own (the turn can't tell her ask from a teammate's earlier one in the chat);
+          //    teammate asking in that SAME group is refused.
           const coOwnerId = KinPersonId.make("meera");
           yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
             VALUES (${coOwnerId}, ${orgId}, 'meera', 'Meera', ${at}, 'co_owner')`;
@@ -1277,13 +1282,24 @@ describe("Spaces Backbone Step 1 proofs", () => {
             eventId: "evt-group-owner",
             messageId: "msg-group-owner",
           });
-          for (const tool of ["grant_admin", "purge_archive"]) {
-            const out = yield* connections.call(ownerInGroupScope, {
-              connection: companyId,
-              tool,
-            });
-            assert.include(out.quoted ?? "", `${tool}:ok`);
-          }
+          const heldInGroup = Effect.fnUntraced(function* (
+            scope: McpInvocationScope,
+            tool: string,
+            wakeupId: string,
+          ) {
+            const before = fakeMcp.calls.filter((c) => c.tool === tool).length;
+            const out = yield* connections.call(scope, { connection: companyId, tool });
+            assert.strictEqual(out.quoted, undefined, tool);
+            assert.isTrue(out.note?.startsWith(ASKED), tool);
+            assert.strictEqual(fakeMcp.calls.filter((c) => c.tool === tool).length, before, tool);
+            const [held] = yield* sql<{ sharedHeld: number; teammateHeld: number }>`SELECT
+                shared_held AS "sharedHeld", teammate_held AS "teammateHeld"
+              FROM kin_connection_asks WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}
+                AND tool_name = ${tool}`;
+            assert.deepStrictEqual(held, { sharedHeld: 1, teammateHeld: 0 }, tool);
+          });
+          for (const tool of ["grant_admin", "purge_archive"])
+            yield* heldInGroup(ownerInGroupScope, tool, "wake-group-owner");
 
           const teammateInGroupScope = yield* seedTurn({
             chatId: "group-chat",
@@ -1309,8 +1325,8 @@ describe("Spaces Backbone Step 1 proofs", () => {
             assert.strictEqual(refused.reason, "not_allowed");
           }
 
-          // B2 (schedules): A schedule set up by an owner runs marked tools even in a group chat;
-          // one set up by a teammate does not.
+          // B2 (schedules): A schedule set up by an owner gets marked tools on a card in a group
+          // chat; one set up by a teammate is refused.
           const ownerScheduleScope = yield* seedScheduleTurn({
             scheduleId: "sched-owner",
             saidBy: ownerId,
@@ -1320,13 +1336,7 @@ describe("Spaces Backbone Step 1 proofs", () => {
             runId: "run-sched-owner",
             eventId: "evt-sched-owner",
           });
-          assert.include(
-            (yield* connections.call(ownerScheduleScope, {
-              connection: companyId,
-              tool: "purge_archive",
-            })).quoted ?? "",
-            "purge_archive:ok",
-          );
+          yield* heldInGroup(ownerScheduleScope, "purge_archive", "wake-sched-owner");
           const memberScheduleScope = yield* seedScheduleTurn({
             scheduleId: "sched-member",
             saidBy: memberId,
@@ -2133,60 +2143,131 @@ const teammateHarness = Effect.fnUntraced(function* (
     VALUES (${orgId}, 'mate-thread', ${agentId}, ${at}, 'mate-dm')`;
   let turns = 0;
   let taps = 0;
-  /** A new turn of Zoya's in her own chat with the agent: she asked for something. */
-  const mateTurn = Effect.fnUntraced(function* () {
-    turns += 1;
-    const wakeupId = `mate-wake-${turns}`;
-    const runId = `mate-run-${turns}`;
-    const eventId = `mate-evt-${turns}`;
-    const messageId = `mate-msg-${turns}`;
-    yield* sql`UPDATE kin_wakeups SET status = 'completed'
-      WHERE org_id = ${orgId} AND agent_id = ${agentId} AND status = 'running'`;
+  /** One person's message in a chat, posted before any turn takes it. */
+  const post = Effect.fnUntraced(function* (
+    chatId: string,
+    author: { readonly personId: string; readonly memberId: string; readonly role: string },
+    messageId: string,
+  ) {
     yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
         author_member_id, author_role, kind, body, mentions_json, status, created_at)
-      VALUES (${messageId}, ${orgId}, 'mate-dm',
-        COALESCE((SELECT MAX(seq) FROM kin_messages WHERE chat_id = 'mate-dm'), 0) + 1,
-        'human', ${memberId}, 'cm-mate', 'member', 'text', 'Please refund the order', '[]',
-        'posted', ${at})`;
+      VALUES (${messageId}, ${orgId}, ${chatId},
+        COALESCE((SELECT MAX(seq) FROM kin_messages WHERE chat_id = ${chatId}), 0) + 1,
+        'human', ${author.personId}, ${author.memberId}, ${author.role}, 'text',
+        'Please refund the order', '[]', 'posted', ${at})`;
     yield* sql`UPDATE kin_chats SET last_seq = (SELECT MAX(seq) FROM kin_messages
-        WHERE org_id = ${orgId} AND chat_id = 'mate-dm')
-      WHERE org_id = ${orgId} AND chat_id = 'mate-dm'`;
+        WHERE org_id = ${orgId} AND chat_id = ${chatId})
+      WHERE org_id = ${orgId} AND chat_id = ${chatId}`;
+  });
+  const zoya = { personId: memberId, memberId: "cm-mate", role: "member" };
+  /**
+   * A new turn of the agent's: by default Zoya asking in her own chat with it. `authors` each post
+   * a message the turn takes; `schedule` is a scheduled task its setter made firing instead.
+   */
+  const mateTurn = Effect.fnUntraced(function* (
+    input: {
+      readonly chatId?: string;
+      readonly threadId?: string;
+      readonly audience?: "shared" | "owner_only";
+      readonly authors?: ReadonlyArray<{
+        readonly personId: string;
+        readonly memberId: string;
+        readonly role: string;
+      }>;
+      readonly schedule?: { readonly scheduleId: string; readonly saidBy: string };
+    } = {},
+  ) {
+    turns += 1;
+    const chatId = input.chatId ?? "mate-dm";
+    const threadId = input.threadId ?? "mate-thread";
+    const wakeupId = `mate-wake-${turns}`;
+    const runId = `mate-run-${turns}`;
+    yield* sql`UPDATE kin_wakeups SET status = 'completed'
+      WHERE org_id = ${orgId} AND agent_id = ${agentId} AND status = 'running'`;
+    const events: Array<{ readonly eventId: string; readonly tag: string; readonly json: object }> =
+      [];
+    if (input.schedule !== undefined) {
+      const { scheduleId, saidBy } = input.schedule;
+      yield* sql`INSERT OR IGNORE INTO kin_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
+          source_event, said_by, audience, content_sha256, inbox_thread_id, created_at, updated_at)
+        VALUES (${`task-${scheduleId}`}, ${orgId}, ${scheduleId}, ${agentId}, ${chatId}, 'src-1',
+          ${saidBy}, 'shared', 'sha', ${threadId}, 0, 0)`;
+      const eventId = `mate-evt-${turns}`;
+      events.push({
+        eventId,
+        tag: "deferral.due",
+        json: {
+          _tag: "deferral.due",
+          orgId,
+          agentId,
+          eventId,
+          receivedAt: at,
+          dedupeKey: null,
+          provenance: { _tag: "system" },
+          subject: {
+            type: "scheduled_task",
+            itemId: scheduleId,
+            runId: `run-${scheduleId}-${turns}`,
+            triggerId: `native:${scheduleId}`,
+          },
+          lateByMs: 0,
+          chatId,
+        },
+      });
+    }
+    for (const [index, author] of (
+      input.authors ?? (input.schedule === undefined ? [zoya] : [])
+    ).entries()) {
+      const eventId = `mate-evt-${turns}-${index}`;
+      const messageId = `mate-msg-${turns}-${index}`;
+      yield* post(chatId, author, messageId);
+      events.push({
+        eventId,
+        tag: "chat.message",
+        json: {
+          _tag: "chat.message",
+          orgId,
+          agentId,
+          eventId,
+          receivedAt: at,
+          dedupeKey: null,
+          provenance: { _tag: "human", personId: author.personId, memberId: author.memberId },
+          chatId,
+          messageId,
+        },
+      });
+    }
     yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status,
         event_ids, audience, run_id, reply_chat_id)
-      VALUES (${wakeupId}, ${orgId}, ${agentId}, 'mate-thread', 'test', 0, 'running',
-        ${JSON.stringify([eventId])}, 'shared', ${runId}, 'mate-dm')`;
+      VALUES (${wakeupId}, ${orgId}, ${agentId}, ${threadId}, 'test', 0, 'running',
+        ${JSON.stringify(events.map((one) => one.eventId))}, ${input.audience ?? "shared"}, ${runId},
+        ${chatId})`;
     yield* sql`INSERT INTO orchestration_v2_projection_runs (run_id, thread_id, ordinal, provider,
         status, requested_at, payload_json)
-      VALUES (${runId}, 'mate-thread', ${turns}, 'claude', 'running', ${at},
+      VALUES (${runId}, ${threadId}, ${turns}, 'claude', 'running', ${at},
         ${JSON.stringify({ userMessageId: `kin-wakeup-msg:${wakeupId}` })})`;
     yield* sql`INSERT INTO orchestration_v2_projection_messages (message_id, thread_id, run_id, role,
         streaming, created_at, updated_at, payload_json)
-      VALUES (${`kin-wakeup-msg:${wakeupId}`}, 'mate-thread', ${runId}, 'user', 0, ${at}, ${at},
+      VALUES (${`kin-wakeup-msg:${wakeupId}`}, ${threadId}, ${runId}, 'user', 0, ${at}, ${at},
         '{"createdBy":"system","creationSource":"server"}')`;
-    const event = {
-      _tag: "chat.message",
-      orgId,
-      agentId,
-      eventId,
-      receivedAt: at,
-      dedupeKey: null,
-      provenance: { _tag: "human", personId: memberId, memberId: "cm-mate" },
-      chatId: "mate-dm",
-      messageId,
-    };
-    yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
-        queued_at, state, wakeup_id)
-      VALUES (${eventId}, ${orgId}, ${agentId}, 'chat.message', 'P0', ${JSON.stringify(event)}, 0, 0,
-        'claimed', ${wakeupId})`;
+    for (const event of events)
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+          queued_at, state, wakeup_id)
+        VALUES (${event.eventId}, ${orgId}, ${agentId}, ${event.tag}, 'P0', ${JSON.stringify(event.json)},
+          0, 0, 'claimed', ${wakeupId})`;
     const scope: McpInvocationScope = {
       ...seeded.leadScope,
-      thread: { ...seeded.leadScope.thread!, threadId: ThreadId.make("mate-thread") },
+      thread: { ...seeded.leadScope.thread!, threadId: ThreadId.make(threadId) },
     };
     return { scope, wakeupId };
   });
-  /** The teammate's turn as it really goes: list the connection's tools, then call one. */
-  const mateAsks = Effect.fnUntraced(function* (tool: string, args: Record<string, unknown> = {}) {
-    const turn = yield* mateTurn();
+  /** The turn as it really goes: list the connection's tools, then call one. */
+  const mateAsks = Effect.fnUntraced(function* (
+    tool: string,
+    args: Record<string, unknown> = {},
+    turnInput: Parameters<typeof mateTurn>[0] = {},
+  ) {
+    const turn = yield* mateTurn(turnInput);
     yield* connections.tools(turn.scope, { connection: companyId });
     const called = yield* connections.call(turn.scope, {
       connection: companyId,
@@ -2199,12 +2280,39 @@ const teammateHarness = Effect.fnUntraced(function* (
       state: string;
       outsideFrom: string | null;
       teammateHeld: number;
+      sharedHeld: number;
       askedBy: string | null;
     }>`SELECT ask_id AS "askId", widget_id AS "widgetId", state, outside_from AS "outsideFrom",
-        teammate_held AS "teammateHeld", asked_by AS "askedBy"
+        teammate_held AS "teammateHeld", shared_held AS "sharedHeld", asked_by AS "askedBy"
       FROM kin_connection_asks WHERE org_id = ${orgId} AND wakeup_id = ${turn.wakeupId}
         AND tool_name = ${tool}`;
     return { ...turn, called, ask };
+  });
+  /** A group chat with the owner, Zoya, Arjun (another teammate) and the agent. */
+  const seedGroup = Effect.fnUntraced(function* () {
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES ('arjun', ${orgId}, 'arjun', 'Arjun', ${at}, 'member')`;
+    yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at)
+      VALUES ('team-g', ${orgId}, 'team_group', 0, ${at})`;
+    for (const [id, personId, role] of [
+      ["cm-g-owner", seeded.ownerId, "owner"],
+      ["cm-g-zoya", memberId, "member"],
+      ["cm-g-arjun", "arjun", "member"],
+    ] as const)
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id,
+          role, joined_at)
+        VALUES (${id}, ${orgId}, 'team-g', 'person', ${personId}, ${role}, ${at})`;
+    yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+      VALUES ('cm-g-agent', ${orgId}, 'team-g', 'agent', ${agentId}, 'member', ${at})`;
+    yield* sql`INSERT INTO kin_agent_threads (org_id, thread_id, agent_id, started_at, chat_id)
+      VALUES (${orgId}, 'group-thread', ${agentId}, ${at}, 'team-g')`;
+    return {
+      chatId: "team-g",
+      threadId: "group-thread",
+      owner: { personId: seeded.ownerId, memberId: "cm-g-owner", role: "owner" },
+      zoya: { personId: memberId, memberId: "cm-g-zoya", role: "member" },
+      arjun: { personId: "arjun", memberId: "cm-g-arjun", role: "member" },
+    } as const;
   });
   const vendorCalls = (tool: string) => fakeMcp.calls.filter((one) => one.tool === tool);
   const widgetOf = (widgetId: string) =>
@@ -2287,6 +2395,8 @@ const teammateHarness = Effect.fnUntraced(function* (
     tapCard,
     ownerConfirms,
     toldInMateChat,
+    post,
+    seedGroup,
   };
 });
 
@@ -2305,7 +2415,7 @@ describe("Round 3: a teammate's held ask on a company connection", () => {
           });
 
           const asked = yield* h.mateAsks("refund_payment", { amount: 25 });
-          // The listing marked the turn: the card stands anyway.
+          // The listing marked the turn: the card stands anyway, and says what the turn read.
           const [stamp] = yield* h.sql<{ source: string }>`SELECT source
             FROM kin_wakeup_outside_reads WHERE org_id = ${h.orgId} AND wakeup_id = ${asked.wakeupId}`;
           assert.isDefined(stamp);
@@ -2313,9 +2423,9 @@ describe("Round 3: a teammate's held ask on a company connection", () => {
           assert.lengthOf(h.vendorCalls("refund_payment"), 0);
           assert.deepInclude(asked.ask, {
             state: "open",
-            outsideFrom: null,
+            outsideFrom: h.companyId,
             teammateHeld: 1,
-            askedBy: h.memberId,
+            askedBy: JSON.stringify([h.memberId]),
           });
           const card = yield* h.widgetOf(asked.ask!.widgetId!);
           assert.strictEqual(card.chatId, "owner-chat");
@@ -2324,7 +2434,10 @@ describe("Round 3: a teammate's held ask on a company connection", () => {
             send: { askedBy?: { name: string; why: string } };
           };
           assert.deepStrictEqual(shown.send.askedBy, { name: "Zoya", why: "money" });
-          assert.notInclude(shown.question, "Drafted after reading");
+          assert.include(
+            shown.question,
+            "Drafted after reading text from PostHog, so check it before you confirm.",
+          );
           // Zoya's chat says what was asked: a payment, not "an email".
           const [line] = yield* h.sql<{ body: string; askRef: string }>`SELECT body,
               ask_ref_json AS "askRef" FROM kin_messages
@@ -2686,6 +2799,377 @@ describe("Round 3: a teammate's held ask on a company connection", () => {
           const [row] = yield* h.sql<{ state: string }>`SELECT state FROM kin_connection_asks
             WHERE org_id = ${h.orgId} AND ask_id = ${asked.ask!.askId}`;
           assert.strictEqual(row?.state, "open");
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
+      }).pipe(Effect.scoped),
+  );
+});
+
+describe("Round 4: what the owner sees, shared chats, every asker, and dispatch", () => {
+  it.effect(
+    "P1-1: a teammate's turn that read a tool's result after the listing is still refused at the ask, and nothing runs",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(TEAMMATE_TOOLS);
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          yield* h.connections.setToolModes(h.owner, {
+            orgId: h.orgId,
+            connectionId: h.companyId,
+            modes: [{ tool: "refund_payment", mode: "read", digest: h.pinOf("refund_payment") }],
+          });
+          const turn = yield* h.mateTurn();
+          yield* h.connections.tools(turn.scope, { connection: h.companyId });
+          const orders = yield* h.connections.call(turn.scope, {
+            connection: h.companyId,
+            tool: "list_orders",
+          });
+          assert.isString(orders.quoted);
+          const refund = yield* h.connections
+            .call(turn.scope, {
+              connection: h.companyId,
+              tool: "refund_payment",
+              arguments: { amount: 25 },
+            })
+            .pipe(Effect.exit);
+          assert.isTrue(Exit.isFailure(refund));
+          assert.lengthOf(h.vendorCalls("refund_payment"), 0);
+          const open = yield* h.sql<{ askId: string }>`SELECT ask_id AS "askId"
+            FROM kin_connection_asks WHERE org_id = ${h.orgId} AND wakeup_id = ${turn.wakeupId}
+              AND state = 'open'`;
+          assert.lengthOf(open, 0);
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "P1-2: in a group Zoya reads, the owner's later message runs a read tool but holds a risky one on her own card, which one tap runs; in her own chat it runs as before",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(TEAMMATE_TOOLS);
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          const g = yield* h.seedGroup();
+          yield* h.connections.setToolModes(h.owner, {
+            orgId: h.orgId,
+            connectionId: h.companyId,
+            modes: [{ tool: "refund_payment", mode: "read", digest: h.pinOf("refund_payment") }],
+          });
+          // Zoya asked earlier in the group; the turn takes only the owner's later message.
+          yield* h.post(g.chatId, g.zoya, "zoya-earlier");
+          const inGroup = { chatId: g.chatId, threadId: g.threadId, authors: [g.owner] };
+
+          // Called straight, with no listing read first: only the shared chat holds it.
+          const moneyTurn = yield* h.mateTurn(inGroup);
+          const moneyCalled = yield* h.connections.call(moneyTurn.scope, {
+            connection: h.companyId,
+            tool: "refund_payment",
+            arguments: { amount: 40 },
+          });
+          assert.strictEqual(moneyCalled.quoted, undefined);
+          assert.isTrue(moneyCalled.note?.startsWith(ASKED));
+          assert.lengthOf(h.vendorCalls("refund_payment"), 0);
+          const [money] = yield* h.sql<{
+            widgetId: string;
+            state: string;
+            outsideFrom: string | null;
+            teammateHeld: number;
+            sharedHeld: number;
+            askedBy: string | null;
+          }>`SELECT widget_id AS "widgetId", state, outside_from AS "outsideFrom",
+              teammate_held AS "teammateHeld", shared_held AS "sharedHeld", asked_by AS "askedBy"
+            FROM kin_connection_asks WHERE org_id = ${h.orgId} AND wakeup_id = ${moneyTurn.wakeupId}`;
+          assert.deepInclude(money, {
+            state: "open",
+            outsideFrom: null,
+            teammateHeld: 0,
+            sharedHeld: 1,
+            askedBy: null,
+          });
+          assert.strictEqual((yield* h.widgetOf(money!.widgetId)).chatId, "owner-chat");
+          // One tap by the owner runs it, though the tool is Allowed.
+          assert.strictEqual(yield* h.ownerConfirms(money!.widgetId), "sent");
+          assert.deepStrictEqual(
+            h.vendorCalls("refund_payment").map((one) => one.args),
+            [{ amount: 40 }],
+          );
+
+          // An unsure delete, Allowed by default, is held the same way.
+          // After the listing, the card says so: the owner sees what the turn read.
+          const remove = yield* h.mateAsks("maybe_delete", { amount: 41 }, inGroup);
+          assert.deepInclude(remove.ask, { state: "open", sharedHeld: 1 });
+          assert.lengthOf(h.vendorCalls("maybe_delete"), 0);
+          assert.include(
+            (JSON.parse((yield* h.widgetOf(remove.ask!.widgetId!)).state) as { question: string })
+              .question,
+            "Drafted after reading text from PostHog",
+          );
+
+          // A read tool stays open, until it is set to Owner level only.
+          const read = yield* h.mateTurn(inGroup);
+          const listed = yield* h.connections.call(read.scope, {
+            connection: h.companyId,
+            tool: "list_orders",
+          });
+          assert.isString(listed.quoted);
+          assert.lengthOf(h.vendorCalls("list_orders"), 1);
+          yield* h.connections.setToolAudience(h.owner, {
+            orgId: h.orgId,
+            connectionId: h.companyId,
+            tool: "list_orders",
+            audience: "owner_only",
+          });
+          const closed = yield* h.mateAsks("list_orders", {}, inGroup);
+          assert.deepInclude(closed.ask, { state: "open", sharedHeld: 1 });
+          assert.lengthOf(h.vendorCalls("list_orders"), 1);
+
+          // In her own chat, which only owners read, nothing changes: it runs without a card.
+          const own = yield* h.mateAsks(
+            "refund_payment",
+            { amount: 42 },
+            {
+              chatId: "owner-chat",
+              threadId: "chief-thread",
+              audience: "owner_only",
+              authors: [{ personId: h.ownerId, memberId: "cm-owner", role: "owner" }],
+            },
+          );
+          assert.isString(own.called.quoted);
+          assert.isUndefined(own.ask);
+          assert.lengthOf(h.vendorCalls("refund_payment"), 2);
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "P2: a schedule Zoya set holds a risky call for an owner, names her, is replaced by its next firing, and goes stale once she leaves",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(TEAMMATE_TOOLS);
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          yield* h.connections.setToolModes(h.owner, {
+            orgId: h.orgId,
+            connectionId: h.companyId,
+            modes: [{ tool: "refund_payment", mode: "read", digest: h.pinOf("refund_payment") }],
+          });
+          const firing = { schedule: { scheduleId: "sched-zoya", saidBy: h.memberId } };
+          const first = yield* h.mateAsks("refund_payment", { amount: 50 }, firing);
+          assert.isTrue(first.called.note?.startsWith(ASKED_FOR_OWNER_CONFIRM));
+          assert.deepInclude(first.ask, {
+            state: "open",
+            teammateHeld: 1,
+            askedBy: JSON.stringify([h.memberId]),
+          });
+          const shown = JSON.parse((yield* h.widgetOf(first.ask!.widgetId!)).state) as {
+            send: { askedBy?: { name: string; why: string } };
+          };
+          assert.deepStrictEqual(shown.send.askedBy, { name: "Zoya", why: "money" });
+
+          const second = yield* h.mateAsks("refund_payment", { amount: 50 }, firing);
+          const [replaced] = yield* h.sql<{ state: string; reason: string | null }>`SELECT state,
+              reason FROM kin_connection_asks WHERE org_id = ${h.orgId} AND ask_id = ${first.ask!.askId}`;
+          assert.deepStrictEqual(replaced, { state: "stale", reason: "Replaced by a newer card." });
+
+          yield* h.sql`UPDATE kin_people SET removed_at = ${at}
+            WHERE org_id = ${h.orgId} AND person_id = ${h.memberId}`;
+          yield* h.ownerConfirms(second.ask!.widgetId!);
+          const [after] = yield* h.sql<{ state: string; reason: string | null }>`SELECT state,
+              reason FROM kin_connection_asks WHERE org_id = ${h.orgId} AND ask_id = ${second.ask!.askId}`;
+          assert.strictEqual(after?.state, "stale");
+          assert.include(after?.reason ?? "", "no longer on the team");
+          assert.lengthOf(h.vendorCalls("refund_payment"), 0);
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "P2: a turn two teammates asked in names both, is replaced by the same pair asking again, runs while one remains, and goes stale when neither does",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(TEAMMATE_TOOLS);
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          const g = yield* h.seedGroup();
+          const pair = { chatId: g.chatId, threadId: g.threadId, authors: [g.zoya, g.arjun] };
+          const first = yield* h.mateAsks("maybe_delete", { amount: 60 }, pair);
+          assert.deepInclude(first.ask, {
+            state: "open",
+            teammateHeld: 1,
+            askedBy: JSON.stringify(["arjun", h.memberId]),
+          });
+          const shown = JSON.parse((yield* h.widgetOf(first.ask!.widgetId!)).state) as {
+            send: { askedBy?: { name: string; why: string } };
+          };
+          assert.deepStrictEqual(shown.send.askedBy, { name: "Arjun, Zoya", why: "delete" });
+
+          const again = yield* h.mateAsks("maybe_delete", { amount: 60 }, pair);
+          const [replaced] = yield* h.sql<{ state: string }>`SELECT state FROM kin_connection_asks
+            WHERE org_id = ${h.orgId} AND ask_id = ${first.ask!.askId}`;
+          assert.strictEqual(replaced?.state, "stale");
+
+          // Zoya leaves the team; Arjun still stands behind it, so it runs.
+          yield* h.sql`UPDATE kin_people SET removed_at = ${at}
+            WHERE org_id = ${h.orgId} AND person_id = ${h.memberId}`;
+          assert.strictEqual(yield* h.ownerConfirms(again.ask!.widgetId!), "sent");
+          assert.lengthOf(h.vendorCalls("maybe_delete"), 1);
+          yield* h.sql`UPDATE kin_people SET removed_at = NULL
+            WHERE org_id = ${h.orgId} AND person_id = ${h.memberId}`;
+
+          // Then neither: Zoya is gone from the team and Arjun from the chat they asked in.
+          const last = yield* h.mateAsks("maybe_delete", { amount: 61 }, pair);
+          yield* h.sql`UPDATE kin_people SET removed_at = ${at}
+            WHERE org_id = ${h.orgId} AND person_id = ${h.memberId}`;
+          yield* h.sql`UPDATE kin_chat_members SET left_at = ${at}
+            WHERE org_id = ${h.orgId} AND member_id = 'cm-g-arjun'`;
+          yield* h.ownerConfirms(last.ask!.widgetId!);
+          const [after] = yield* h.sql<{ state: string; reason: string | null }>`SELECT state,
+              reason FROM kin_connection_asks WHERE org_id = ${h.orgId} AND ask_id = ${last.ask!.askId}`;
+          assert.deepStrictEqual(after, {
+            state: "stale",
+            reason:
+              "No one who asked for this is still on the team and in the chat they asked from, so nothing was sent.",
+          });
+          assert.lengthOf(h.vendorCalls("maybe_delete"), 1);
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "P3: what the tap checked is checked again at dispatch: the switch, Owner level only, the asker, the confirmer and the tool; nothing runs",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(TEAMMATE_TOOLS);
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          yield* h.sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+            VALUES ('mira', ${h.orgId}, 'mira', 'Mira', ${at}, 'co_owner')`;
+          let amount = 0;
+          /** Confirmed at the tap, changed before the send is claimed, then dispatched. */
+          const dispatchedAfter = Effect.fnUntraced(function* (
+            confirmer: string,
+            change: Effect.Effect<unknown>,
+            undo: Effect.Effect<unknown>,
+          ) {
+            amount += 1;
+            const asked = yield* h.mateAsks("maybe_mail", { amount });
+            const tapped = yield* h.connections.answerAsk({
+              orgId: h.orgId,
+              widgetId: asked.ask!.widgetId!,
+              askId: asked.ask!.askId,
+              personId: confirmer,
+              confirmed: true,
+              via: "tap",
+              now: 1,
+            });
+            assert.isDefined(tapped);
+            yield* change;
+            const outcome = yield* h.connections.sendAsk(h.orgId, asked.ask!.askId);
+            yield* undo;
+            assert.strictEqual(outcome.state, "failed");
+            assert.lengthOf(h.vendorCalls("maybe_mail"), 0);
+            return outcome.reason ?? "";
+          });
+          const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.orDie(effect);
+
+          assert.include(
+            yield* dispatchedAfter(
+              h.ownerId,
+              run(
+                h.connections.setTeammatesAllowed(h.owner, {
+                  orgId: h.orgId,
+                  connectionId: h.companyId,
+                  teammatesAllowed: false,
+                }),
+              ),
+              run(
+                h.connections.setTeammatesAllowed(h.owner, {
+                  orgId: h.orgId,
+                  connectionId: h.companyId,
+                  teammatesAllowed: true,
+                }),
+              ),
+            ),
+            "Teammates can use this connection",
+          );
+          assert.include(
+            yield* dispatchedAfter(
+              h.ownerId,
+              run(
+                h.connections.setToolAudience(h.owner, {
+                  orgId: h.orgId,
+                  connectionId: h.companyId,
+                  tool: "maybe_mail",
+                  audience: "owner_only",
+                }),
+              ),
+              run(
+                h.connections.setToolAudience(h.owner, {
+                  orgId: h.orgId,
+                  connectionId: h.companyId,
+                  tool: "maybe_mail",
+                  audience: "teammates",
+                  digest: h.pinOf("maybe_mail"),
+                }),
+              ),
+            ),
+            "Owner level only",
+          );
+          assert.include(
+            yield* dispatchedAfter(
+              h.ownerId,
+              run(h.sql`UPDATE kin_people SET removed_at = ${at}
+                WHERE org_id = ${h.orgId} AND person_id = ${h.memberId}`),
+              run(h.sql`UPDATE kin_people SET removed_at = NULL
+                WHERE org_id = ${h.orgId} AND person_id = ${h.memberId}`),
+            ),
+            "no longer on the team",
+          );
+          assert.include(
+            yield* dispatchedAfter(
+              "mira",
+              run(h.sql`UPDATE kin_people SET access = 'member'
+                WHERE org_id = ${h.orgId} AND person_id = 'mira'`),
+              run(h.sql`UPDATE kin_people SET access = 'co_owner'
+                WHERE org_id = ${h.orgId} AND person_id = 'mira'`),
+            ),
+            "Only the owner or a co-owner confirms",
+          );
+          assert.include(
+            yield* dispatchedAfter(
+              h.ownerId,
+              run(
+                fakeMcp.setTools(TEAMMATE_TOOLS.filter((one) => one.name !== "maybe_mail")).pipe(
+                  Effect.andThen(
+                    h.connections.refreshTools(h.owner, {
+                      orgId: h.orgId,
+                      connectionId: h.companyId,
+                    }),
+                  ),
+                ),
+              ),
+              run(
+                fakeMcp.setTools(TEAMMATE_TOOLS).pipe(
+                  Effect.andThen(
+                    h.connections.refreshTools(h.owner, {
+                      orgId: h.orgId,
+                      connectionId: h.companyId,
+                    }),
+                  ),
+                ),
+              ),
+            ),
+            "changed or was switched off",
+          );
         }).pipe(
           Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
         );

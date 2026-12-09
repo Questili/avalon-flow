@@ -2,10 +2,9 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 /**
- * A company connection's teammates: the per-connection switch (`teammates_allowed`, on by
- * default), who a Confirm card was held for (`asked_by`, `teammate_held` on the ask), and the
- * owner's notice that a tool choice lapsed, kept for clients to show in their language
- * (`tool_lapsed_json`). Each column is added only if missing, so it is safe to run twice.
+ * Company-connection teammate columns: the per-connection switch, who a card was held for and
+ * why (teammate or shared chat), and the owner's lapsed-tool notice for clients to translate.
+ * Each column is added only if missing, so it is safe to run twice.
  */
 export default Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -20,6 +19,8 @@ export default Effect.gen(function* () {
   if (!asks.has("teammate_held"))
     yield* sql`ALTER TABLE kin_connection_asks ADD COLUMN teammate_held INTEGER NOT NULL DEFAULT 0`;
   if (!asks.has("asked_by")) yield* sql`ALTER TABLE kin_connection_asks ADD COLUMN asked_by TEXT`;
+  if (!asks.has("shared_held"))
+    yield* sql`ALTER TABLE kin_connection_asks ADD COLUMN shared_held INTEGER NOT NULL DEFAULT 0`;
   const messages = yield* has("kin_messages");
   if (!messages.has("tool_lapsed_json"))
     yield* sql`ALTER TABLE kin_messages ADD COLUMN tool_lapsed_json TEXT`;

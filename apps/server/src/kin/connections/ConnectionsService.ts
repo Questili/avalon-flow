@@ -132,7 +132,7 @@ import { type AgentIdentity, KinIdentity, type PersonIdentity } from "../chat/Ki
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { KIN_MAIL_FILE_OWNER } from "../chat/KinAttachmentStore.ts";
 import { chatShared } from "../chat/sharing.ts";
-import { peopleBehind, turnAskerIsOwnerLevel, turnChat, turnPeople } from "../lead/Audience.ts";
+import { peopleBehind, turnAskerIsOwnerLevel, turnChat, turnHeldAskers } from "../lead/Audience.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
@@ -515,6 +515,13 @@ const heldWhy = (marksJson: string | null) => {
   return "other" as const;
 };
 
+/** The people a held ask was for, from its stored `asked_by` list. */
+const heldAskersOf = (askedBy: string | null): ReadonlyArray<string> => {
+  if (askedBy === null) return [];
+  const list = stored(askedBy);
+  return Array.isArray(list) ? list.filter((one): one is string => typeof one === "string") : [];
+};
+
 /** The description the owner accepted, else the one the connection gives now. */
 const toolDescriptionOf = (tool: ToolRow): string | null => {
   const definition = stored(tool.acceptedJson ?? tool.definitionJson);
@@ -745,7 +752,9 @@ type AskRow = {
   readonly outsideFrom: string | null;
   /** Held because a teammate asked (1): an owner's Confirm runs it even if the tool is Allowed. */
   readonly teammateHeld: number;
-  /** The one teammate who asked, when the turn had one. */
+  /** Held because others read the chat an owner asked in (1): it runs on Confirm even if Allowed. */
+  readonly sharedHeld: number;
+  /** The people below owner level the held ask was for, as a JSON list of person ids. */
   readonly askedBy: string | null;
   readonly decidedBy: string | null;
   readonly dispatchedAt: number | null;
@@ -775,23 +784,27 @@ const teammateGone = Effect.fnUntraced(function* (
     )
   )
     return `${row.toolName} is Owner level only now, so a teammate's ask can't run it and nothing was sent.`;
-  if (row.askedBy === null) return null;
+  const askers = heldAskersOf(row.askedBy);
+  if (askers.length === 0) return null;
   const sql = yield* SqlClient.SqlClient;
-  const [asker] = yield* sql<{ name: string; removed: number; inChat: number }>`SELECT
-      p.display_name AS name, (p.removed_at IS NOT NULL) AS removed,
+  const found = yield* sql<{ id: string; name: string; removed: number; inChat: number }>`SELECT
+      p.person_id AS id, p.display_name AS name, (p.removed_at IS NOT NULL) AS removed,
       EXISTS (SELECT 1 FROM kin_chat_members m WHERE m.org_id = p.org_id AND m.chat_id = ${row.chatId}
         AND m.principal_kind = 'person' AND m.person_id = p.person_id AND m.left_at IS NULL) AS "inChat"
-    FROM kin_people p WHERE p.org_id = ${orgId} AND p.person_id = ${row.askedBy}`;
+    FROM kin_people p WHERE p.org_id = ${orgId} AND p.person_id IN ${sql.in(askers)}`;
+  // It stands while anyone it was for is still on the team and in the chat they asked from.
+  if (found.some((one) => one.removed === 0 && one.inChat === 1)) return null;
+  if (askers.length > 1)
+    return "No one who asked for this is still on the team and in the chat they asked from, so nothing was sent.";
+  const [asker] = found;
   if (asker === undefined || asker.removed === 1)
     return "The teammate who asked for this is no longer on the team, so nothing was sent.";
-  if (asker.inChat !== 1)
-    return `${asker.name} is no longer in the chat they asked from, so nothing was sent.`;
-  return null;
+  return `${asker.name} is no longer in the chat they asked from, so nothing was sent.`;
 });
 /**
  * Why a confirmed ask may not go now, or null: checked at the tap and again at dispatch. A card
- * drawn after outside text, or held because a teammate asked, may go with its tool marked Read;
- * any other needs Ask me still.
+ * drawn after outside text, or held for an owner whatever the tool's mode (a teammate asked, or
+ * others read the chat), may go with its tool marked Read; any other needs Ask me still.
  */
 const askBlocked = Effect.fnUntraced(function* (
   orgId: KinOrgId,
@@ -812,7 +825,8 @@ const askBlocked = Effect.fnUntraced(function* (
     !callable(tool) ||
     !(
       tool.mode === "ask" ||
-      ((row.outsideFrom !== null || row.teammateHeld === 1) && tool.mode === "read")
+      ((row.outsideFrom !== null || row.teammateHeld === 1 || row.sharedHeld === 1) &&
+        tool.mode === "read")
     ) ||
     tool.pinDigest !== row.pinDigest
   )
@@ -4645,6 +4659,28 @@ const make = Effect.gen(function* () {
       tool.pinDigest,
     );
   };
+  /**
+   * Whether a company tool's call waits for an owner or co-owner's tap whoever asked. A
+   * teammate's ask: as `teammateConfirmDecision` says. An owner's ask in a turn others read: when
+   * a teammate's ask for it would be held or refused, since the turn can't tell the owner's new
+   * ask from a teammate's earlier one in the same chat. A read tool stays open.
+   */
+  const heldForOwner = (
+    row: ConnectionRow,
+    tool: ToolRow,
+    ownerAsker: boolean,
+    ownerOnly: boolean,
+  ): { readonly hold: boolean; readonly mark: OperationMark | null } => {
+    if (row.personId != null) return { hold: false, mark: null };
+    const asTeammate = teammateConfirmDecision(tool.marksJson, tool.ownerMarksJson, tool.pinDigest);
+    if (!ownerAsker) return asTeammate;
+    if (ownerOnly || row.kind !== "remote") return { hold: false, mark: null };
+    if (asTeammate.hold) return asTeammate;
+    return {
+      hold: requiresOwnerLevelTool(tool.marksJson, false, tool.ownerMarksJson, tool.pinDigest),
+      mark: null,
+    };
+  };
   const readable = (orgId: KinOrgId, row: ConnectionRow, ownerAsker: boolean) =>
     toolsOf(orgId, row.connectionId).pipe(
       provideSql,
@@ -4794,9 +4830,7 @@ const make = Effect.gen(function* () {
         const held =
           tool.mode === "ask" ||
           toolHold({ ...tool, alwaysAsk: alwaysAsk(row, tool.name) }) !== undefined ||
-          (!ownerAsker &&
-            row.personId == null &&
-            teammateConfirmDecision(tool.marksJson, tool.ownerMarksJson, tool.pinDigest).hold);
+          heldForOwner(row, tool, ownerAsker, ownerOnly).hold;
         return `${tool.name}${typeof title === "string" ? ` (${title})` : ""}${held ? asks : ""}: ${firstLine(typeof description === "string" ? description : null)}`;
       });
       yield* mark;
@@ -5043,6 +5077,7 @@ const make = Effect.gen(function* () {
     input: CallInput,
     base: Omit<Parameters<typeof record>[1], "status">,
     ownerAsker: boolean,
+    ownerOnly: boolean,
   ) {
     const args = input.arguments ?? {};
     if (row.pausedAt !== null)
@@ -5095,10 +5130,7 @@ const make = Effect.gen(function* () {
         fail("not_allowed", OWNER_ONLY_TOOL(tool.name)),
       );
     }
-    const teammateConfirm =
-      !ownerAsker && row.personId == null
-        ? teammateConfirmDecision(tool.marksJson, tool.ownerMarksJson, tool.pinDigest)
-        : { hold: false, mark: null };
+    const teammateConfirm = heldForOwner(row, tool, ownerAsker, ownerOnly);
     const baseMustHold =
       tool.mode === "ask" ||
       alwaysAsk(row, tool.name) ||
@@ -5178,7 +5210,16 @@ const make = Effect.gen(function* () {
           allowPersonalMailbox: allowCall,
           forceHold: true,
           onHold: () =>
-            askFor(turn, row, tool, args, { ...entry, mark }, preparedCalendar, ownerAsker).pipe(
+            askFor(
+              turn,
+              row,
+              tool,
+              args,
+              { ...entry, mark },
+              preparedCalendar,
+              ownerAsker,
+              ownerAsker && teammateConfirm.hold,
+            ).pipe(
               Effect.map((asked) => ({
                 opId: asked.askId,
                 value: asked.result,
@@ -5428,9 +5469,11 @@ const make = Effect.gen(function* () {
           args["threadId"],
           reach.rows,
         );
-        if (home !== undefined) return yield* callOn(turn, home, input, base, ownerAsker);
+        if (home !== undefined)
+          return yield* callOn(turn, home, input, base, ownerAsker, ownerOnly);
       }
-      if (found._tag === "found") return yield* callOn(turn, found.row, input, base, ownerAsker);
+      if (found._tag === "found")
+        return yield* callOn(turn, found.row, input, base, ownerAsker, ownerOnly);
       const several = found.live.filter(
         (row) =>
           row.preset === wanted ||
@@ -5445,7 +5488,7 @@ const make = Effect.gen(function* () {
         several.every((row) => mailProviderOf(row) !== undefined)
       ) {
         const parts = yield* Effect.forEach(several, (row) =>
-          callOn(turn, row, input, base, ownerAsker).pipe(
+          callOn(turn, row, input, base, ownerAsker, ownerOnly).pipe(
             Effect.map((result) => ({
               row,
               text: "quoted" in result ? result.quoted : result.note,
@@ -5784,6 +5827,8 @@ const make = Effect.gen(function* () {
     entry: Omit<Parameters<typeof record>[1], "status">,
     precomputed?: { readonly prepared: Prepared; readonly picked: string | null },
     ownerAsker = true,
+    /** An owner's ask held only because others read the chat: it runs on Confirm even if Allowed. */
+    sharedHeld = false,
   ) {
     const provider = mailProviderOf(row);
     if (provider !== undefined) {
@@ -5875,8 +5920,9 @@ const make = Effect.gen(function* () {
       return yield* refuse(turn, entry, fail("not_allowed", "This turn has no chat to ask in."));
     // A teammate's ask on a company connection: held for an owner or co-owner, who sees who asked.
     const teammateHeld = !ownerAsker && row.personId == null;
-    const askers = teammateHeld ? ((yield* turnPeople(turn).pipe(provideSql))?.askers ?? []) : [];
-    const askedBy = askers.length === 1 ? (askers[0] ?? null) : null;
+    // Everyone below owner level it is for, schedule setters too: each is checked again at Confirm.
+    const askers = teammateHeld ? yield* turnHeldAskers(turn).pipe(provideSql) : [];
+    const askedBy = askers.length === 0 ? null : toJson(askers);
     const askerNames =
       askers.length === 0
         ? []
@@ -5884,11 +5930,11 @@ const make = Effect.gen(function* () {
             WHERE org_id = ${turn.orgId} AND person_id IN ${sql.in(askers)}
             ORDER BY display_name`).map((one) => one.name);
     // The connection's own tool listing (names, descriptions, schemas) is how the agent found the
-    // tool; the card shows only the tool, its accepted description and the teammate's arguments,
-    // so that listing alone doesn't hold this card to the owner's own chat. Any other read does.
+    // tool, so that listing alone doesn't refuse a card held for an owner in a chat others read;
+    // any other read does. The card still says it was drafted after reading it (`drafted`).
     const cardStamp = (stamp: string | undefined) =>
       stamp !== undefined &&
-      teammateHeld &&
+      (teammateHeld || sharedHeld) &&
       row.kind === "remote" &&
       isOnlyToolListingOf(stamp, row.connectionId)
         ? undefined
@@ -6067,15 +6113,17 @@ const make = Effect.gen(function* () {
         // The twin is decided with this ask's insert: a tap on it lands before (its answer stands,
         // nothing new is drawn) or after (it finds the twin replaced), never between. The stamp is
         // read here too, so outside text read since the call began marks this ask, in either order.
-        const { stamp, outside, askId, closed, existing } = yield* sql.withTransaction(
+        const { stamp, outside, drafted, askId, closed, existing } = yield* sql.withTransaction(
           Effect.gen(function* () {
-            const stamp = cardStamp(yield* outsideStamp(turn).pipe(provideSql));
+            const read = yield* outsideStamp(turn).pipe(provideSql);
+            const stamp = cardStamp(read);
             const outside = stamp === undefined ? undefined : stampKey(stamp);
+            const drafted = read === undefined ? undefined : stampKey(read);
             const askId = outside === undefined ? twinId : idOf([...key, "outside"]);
             const done = (
               closed: { readonly note: string; readonly quoted?: string } | undefined,
               existing?: string,
-            ) => ({ stamp, outside, askId, closed, existing });
+            ) => ({ stamp, outside, drafted, askId, closed, existing });
             if (askId !== twinId && (yield* persisted(askId)) === undefined) {
               const twin = yield* persisted(twinId);
               const told = twin === undefined ? undefined : yield* toldFor(twin);
@@ -6086,11 +6134,11 @@ const make = Effect.gen(function* () {
             }
             yield* sql`INSERT INTO kin_connection_asks (org_id, ask_id, connection_id, tool_name,
               pin_digest, payload_json, agent_id, wakeup_id, chat_id, entry_record_id, proposed_at,
-              account, sign_in_gen, outside_from, teammate_held, asked_by)
+              account, sign_in_gen, outside_from, teammate_held, shared_held, asked_by)
             VALUES (${turn.orgId}, ${askId}, ${row.connectionId}, ${tool.name}, ${tool.pinDigest},
               ${payload}, ${turn.agentId}, ${turn.wakeupId}, ${chat.chatId}, ${entryRecordId}, ${now},
-              ${row.accountLabel}, ${row.signInGen}, ${outside ?? null}, ${teammateHeld ? 1 : 0},
-              ${askedBy})
+              ${row.accountLabel}, ${row.signInGen}, ${drafted ?? null}, ${teammateHeld ? 1 : 0},
+              ${sharedHeld ? 1 : 0}, ${askedBy})
             ON CONFLICT (org_id, ask_id) DO NOTHING`;
             const own = yield* persisted(askId);
             // A mail made under the owner's Approve: its Confirm card is that approval's one result.
@@ -6125,9 +6173,9 @@ const make = Effect.gen(function* () {
           toolDescription: toolDescriptionOf(tool),
           prepared,
           choices: (yield* choicesFor(turn.orgId, row, prepared)).map((one) => one.choice),
-          ...(outside === undefined
+          ...(drafted === undefined
             ? {}
-            : { outside: yield* outsideLabel(turn.orgId, outside).pipe(provideSql) }),
+            : { outside: yield* outsideLabel(turn.orgId, drafted).pipe(provideSql) }),
         });
         // A newer card for the same document, or the same thread and people, replaces the older,
         // in the card's own transaction: no Confirm lands on the older once the newer shows.
@@ -6151,9 +6199,8 @@ const make = Effect.gen(function* () {
             sameMail({ payload, entry: entryRecordId }, one),
           );
         });
-        // The same teammate asking again for the same call: the newer card replaces the waiting one.
+        // The same people asking again for the same call: the newer card replaces the waiting one.
         const teammateTwins = Effect.fnUntraced(function* () {
-          if (askedBy === null) return [];
           return (yield* sql<{
             askId: string;
             widgetId: string;
@@ -6168,7 +6215,7 @@ const make = Effect.gen(function* () {
           LEFT JOIN kin_widgets w ON w.org_id = k.org_id AND w.widget_id = k.widget_id
           WHERE k.org_id = ${turn.orgId} AND k.ask_id <> ${askId} AND k.state = 'open'
             AND k.widget_id IS NOT NULL AND w.closed_at IS NULL AND k.teammate_held = 1
-            AND k.asked_by = ${askedBy} AND k.connection_id = ${row.connectionId}
+            AND k.asked_by IS ${askedBy} AND k.connection_id = ${row.connectionId}
             AND k.tool_name = ${tool.name}
           ORDER BY k.proposed_at`).filter((one) => samePayload(one.payload, payload));
         });
@@ -6451,7 +6498,8 @@ const make = Effect.gen(function* () {
       k.entry_record_id AS "entryRecordId", a.owner_person_id AS owner,
       ${turnThreadSql(sql, "l", sql`k.chat_id`, sql`k.wakeup_id`)} AS "threadId",
       k.widget_id AS "widgetId", k.reason, k.account, k.sign_in_gen AS "signInGen",
-      k.outside_from AS "outsideFrom", k.teammate_held AS "teammateHeld", k.asked_by AS "askedBy",
+      k.outside_from AS "outsideFrom", k.teammate_held AS "teammateHeld", k.shared_held AS "sharedHeld",
+      k.asked_by AS "askedBy",
       k.decided_by AS "decidedBy",
       k.dispatched_at AS "dispatchedAt", k.result_json AS result
     FROM kin_connection_asks k
@@ -6822,10 +6870,10 @@ const make = Effect.gen(function* () {
         const [made] = yield* sql<{ askId: string }>`INSERT INTO kin_connection_asks (org_id,
             ask_id, connection_id, tool_name, pin_digest, payload_json, agent_id, wakeup_id,
             chat_id, entry_record_id, proposed_at, account, sign_in_gen, outside_from, result_json,
-            teammate_held, asked_by)
+            teammate_held, shared_held, asked_by)
           SELECT org_id, ${askId}, connection_id, tool_name, pin_digest, payload_json, agent_id,
             wakeup_id, chat_id, entry_record_id, ${now}, account, sign_in_gen, outside_from,
-            result_json, teammate_held, asked_by
+            result_json, teammate_held, shared_held, asked_by
           FROM kin_connection_asks WHERE org_id = ${input.orgId} AND ask_id = ${row.askId}
           ON CONFLICT (org_id, ask_id) DO NOTHING RETURNING ask_id AS "askId"`;
         const [replaced] = yield* sql<{ askId: string }>`UPDATE kin_connection_asks
@@ -7110,10 +7158,10 @@ const make = Effect.gen(function* () {
       stale.row.entryRecordId;
     yield* sql`INSERT INTO kin_connection_asks (org_id, ask_id, connection_id, tool_name,
         pin_digest, payload_json, agent_id, wakeup_id, chat_id, entry_record_id, proposed_at,
-        account, sign_in_gen, outside_from, result_json, teammate_held, asked_by)
+        account, sign_in_gen, outside_from, result_json, teammate_held, shared_held, asked_by)
       SELECT k.org_id, ${askId}, k.connection_id, k.tool_name, k.pin_digest, ${payload}, k.agent_id,
         k.wakeup_id, k.chat_id, ${entry}, ${now}, c.account_label, c.sign_in_gen, k.outside_from,
-        ${after === null ? null : toJson({ after })}, k.teammate_held, k.asked_by
+        ${after === null ? null : toJson({ after })}, k.teammate_held, k.shared_held, k.asked_by
       FROM kin_connection_asks k
       JOIN kin_connections c ON c.org_id = k.org_id AND c.connection_id = k.connection_id
       WHERE k.org_id = ${orgId} AND k.ask_id = ${stale.row.askId}

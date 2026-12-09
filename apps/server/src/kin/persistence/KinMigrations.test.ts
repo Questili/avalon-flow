@@ -5957,7 +5957,7 @@ it.effect(
 );
 
 it.effect(
-  "K280 adds teammates_allowed (default 1), the held ask's teammate columns and the lapse notice's column on a K279 database and is safe to run twice",
+  "K280 adds teammates_allowed (default 1), the held ask's teammate and shared-chat columns and the lapse notice's column on a K279 database and is safe to run twice",
   () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -5965,6 +5965,7 @@ it.effect(
       yield* sql`ALTER TABLE kin_connections DROP COLUMN teammates_allowed`;
       yield* sql`ALTER TABLE kin_connection_asks DROP COLUMN teammate_held`;
       yield* sql`ALTER TABLE kin_connection_asks DROP COLUMN asked_by`;
+      yield* sql`ALTER TABLE kin_connection_asks DROP COLUMN shared_held`;
       yield* sql`ALTER TABLE kin_messages DROP COLUMN tool_lapsed_json`;
       yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 280`;
       const [k279] = yield* sql<{ name: string }>`
@@ -5987,6 +5988,13 @@ it.effect(
           dflt_value,
         })),
         { name: "teammate_held", dflt_value: "0" },
+      );
+      assert.deepInclude(
+        (yield* columns("kin_connection_asks")).map(({ name, dflt_value }) => ({
+          name,
+          dflt_value,
+        })),
+        { name: "shared_held", dflt_value: "0" },
       );
       assert.include(
         (yield* columns("kin_connection_asks")).map(({ name }) => name),
