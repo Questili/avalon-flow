@@ -944,3 +944,55 @@ it.effect("a system line carrying an agent's words loads only as its composer's 
     }).pipe(Effect.provide(layer)),
   ),
 );
+
+it.effect(
+  "words put in place after reading a mail say so to the person; a later clean edit keeps it",
+  () =>
+    Effect.andThen(
+      TestClock.setTime(IST_MON_0930),
+      Effect.gen(function* () {
+        const { repo, orgId, say, wake } = yield* ambermill;
+        const turn = yield* wake("finance");
+        yield* say("finance", "m-terms", "Lumen Grove's terms are 30 days.");
+        yield* markOutside({ orgId, wakeupId: turn }, "mail-connection", [
+          {
+            k: "mail",
+            id: "mail-connection",
+            from: "Lena Rao <lena@brightwell.example>",
+            subject: "New terms",
+          },
+        ]);
+        const replaced = yield* callAs("finance", "message_replace", {
+          messageId: "m-terms",
+          body: "Lumen Grove's terms are now 45 days.",
+        });
+        assert.isTrue(replaced.ok, replaced.text);
+        const read = () =>
+          repo
+            .getMessage({ orgId, messageId: KinMessageId.make("m-terms") })
+            .pipe(Effect.map(Option.getOrThrow));
+        const after = yield* read();
+        assert.strictEqual(
+          after.body,
+          "Lumen Grove's terms are now 45 days.",
+          "its words are its own",
+        );
+        assert.strictEqual(
+          after.afterReading,
+          "mail from Lena Rao <lena@brightwell.example>: New terms",
+        );
+
+        // A later turn that read nothing keeps what the words still follow.
+        yield* wake("finance");
+        const again = yield* callAs("finance", "message_replace", {
+          messageId: "m-terms",
+          body: "Lumen Grove's terms are now 45 days, from December.",
+        });
+        assert.isTrue(again.ok, again.text);
+        assert.strictEqual(
+          (yield* read()).afterReading,
+          "mail from Lena Rao <lena@brightwell.example>: New terms",
+        );
+      }).pipe(Effect.provide(layer)),
+    ),
+);
