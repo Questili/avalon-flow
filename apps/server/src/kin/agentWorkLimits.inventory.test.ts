@@ -63,7 +63,7 @@ const exceptions: Readonly<Record<string, string>> = {
   "lead/LeadDelivery.ts": "CARD_TAP_DEADLINE_MS DELIVERY_DEADLINE_MS EXCERPT_MAX",
   "lead/LeadPrompt.ts":
     "SESSION_CHANGES_CAP RECENT_BODY_LIMIT BUDGET_LOW_PERCENT FEEDBACK_LIMIT INDEX_MAX_LINES ATTACHED_NAME_LIMIT",
-  "lead/OutsideContent.ts": "READS_MAX PART_MAX RENDERED_MAX PAGE_CONTINUES_PER_TURN",
+  "lead/OutsideContent.ts": "READS_MAX PART_MAX PAGE_CONTINUES_PER_TURN",
   "lead/RoutineContent.ts": "GITHUB_BUDGET OUTCOMES_CAP",
   "lead/agentPage.ts": "CHARACTER_MAX PLAYBOOKS_MAX PLAYBOOKS_READ_MAX",
   "lead/characters.ts": "LINE_CAP",

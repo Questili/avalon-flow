@@ -126,6 +126,22 @@ export const KinDeferralCard = memo(function KinDeferralCard(props: {
             {status.notice.text}
           </Text>
         )}
+        {deferral.actions.length === 0 || !canAct ? null : (
+          <View className="flex-row flex-wrap gap-2 pt-1.5">
+            {deferral.actions.map((action) => (
+              <Button
+                key={action.id}
+                label={action.label}
+                accessibilityLabel={action.accessibilityLabel}
+                tone="outline"
+                size="compact"
+                loading={pending === action.id}
+                disabled={status?.holding === true || (pending !== null && pending !== action.id)}
+                onPress={() => void press(action.id)}
+              />
+            ))}
+          </View>
+        )}
       </View>
     );
   }

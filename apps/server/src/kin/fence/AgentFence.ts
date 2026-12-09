@@ -23,7 +23,7 @@ import * as ServerConfig from "../../config.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 import { SAFE_ID_PATTERN } from "../../../../../ops/kin/agent/protocol.ts";
 
-export const EXPECTED_FENCE_VERSION = 1;
+export const EXPECTED_FENCE_VERSION = 2;
 const FENCE_VERSION_PATH = "/etc/kin-agent/version";
 const FENCE_SOCKET_PATH = "/run/kin-agent/runner.sock";
 const DEFAULT_AGENT_ROOT = "/var/lib/kin-agent";
@@ -274,6 +274,18 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
   const socketPath = options.socketPath ?? FENCE_SOCKET_PATH;
   const versionPath = options.versionPath ?? FENCE_VERSION_PATH;
   const runtimeDir = options.runtimeDir ?? path.join(config.stateDir, "run", "agent-fence");
+  // A client reads its request file the moment it starts, so any left now belongs to no live run
+  // and may hold a sign-in.
+  yield* fileSystem.readDirectory(runtimeDir).pipe(
+    Effect.flatMap((names) =>
+      Effect.forEach(
+        names.filter((name) => name.startsWith("req-")),
+        (name) => fileSystem.remove(path.join(runtimeDir, name)).pipe(Effect.ignore),
+        { discard: true },
+      ),
+    ),
+    Effect.ignore,
+  );
 
   const clientScript = path.join(agentDir, "client.ts");
   const runnerScript = path.join(agentDir, "runner.ts");
@@ -301,7 +313,7 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
 
       if (platform === "linux") {
         if (!(yield* exists(clientScript)) || !(yield* exists(nodePath))) {
-          const reason = "agent fence client files are not installed in this build";
+          const reason = `the agent fence runner is not installed in ${agentDir} (run sudo /root/kin-ops/ops/kin/host/setup.sh)`;
           return { backend: "none", label: agentFenceLabel("none", reason), reason };
         }
         const versionText = yield* fileSystem
@@ -437,7 +449,9 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
       type: "request",
       kind: "run",
       thread: safeThread,
-      run: safeRun,
+      // A fresh id per launch, so two launches of one run share nothing; the OOM map below
+      // stays keyed by the caller's own id.
+      run: agentFenceFolderId(`${input.fence.run}:${token}`, "r"),
       argv: [command, ...input.args],
       cwd,
       env: selectFencedEnv(input.env, input.fence.provider),

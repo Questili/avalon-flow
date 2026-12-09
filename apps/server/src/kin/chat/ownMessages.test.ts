@@ -657,11 +657,19 @@ it.effect("an agent changes only a plain message of its own that no one has read
         WHERE question_id = ${question!}`;
       assert.strictEqual(asked!.state, "withdrawn");
 
-      // After outside text the turn says what changed in a new message.
+      // After outside text, amending the agent's own unanswered message is allowed (inside-only);
+      // the edit is marked on the message, so the edited body never counts as clean stored text.
       yield* say("finance", "m-plain", "INV-14 is 12 days late.");
+      yield* say("finance", "m-plain-withdraw", "Draft update before email check.");
       yield* markOutside({ orgId, wakeupId: turn }, "mail-connection");
-      refused(yield* withdraw("m-plain"), OWN_MESSAGE_REFUSALS.outside, "withdraw after outside");
-      refused(yield* replace("m-plain"), OWN_MESSAGE_REFUSALS.outside, "replace after outside");
+      const replacedAfter = yield* replace("m-plain");
+      assert.isTrue(replacedAfter.ok, replacedAfter.text);
+      const [editedRow] = yield* sql<{ editedAt: string | null }>`
+        SELECT edited_at AS "editedAt" FROM kin_messages
+        WHERE org_id = ${orgId} AND message_id = 'm-plain'`;
+      assert.isNotNull(editedRow?.editedAt ?? null);
+      const withdrawnAfter = yield* withdraw("m-plain-withdraw");
+      assert.isTrue(withdrawnAfter.ok, withdrawnAfter.text);
 
       // The writer's own check, past the gate: another agent, a system line, another company.
       yield* wake("finance");
@@ -880,11 +888,13 @@ it.effect(
         // Posted by the server on a turn's behalf, so its picture waits for a tap.
         const draft = `The draft: ${picture("draft")}`;
         yield* say("finance", "m-draft", draft);
-        const longer = `${draft} and the cover: ${picture("cover")}`;
+        // One written protocol-relative is stored as `https:`, not as the words spell it.
+        const longer = `${draft} and the cover: ${picture("cover")} ![early](//cdn.example/early.png)`;
         yield* extend("m-draft", longer);
         assert.deepStrictEqual(yield* loads("m-draft"), {
           "https://cdn.example/cover.png": "auto",
           "https://cdn.example/draft.png": "tap",
+          "https://cdn.example/early.png": "auto",
         });
 
         // Once the turn has read outside content, what it adds waits for a tap.
@@ -894,6 +904,7 @@ it.effect(
           "https://cdn.example/back.png": "tap",
           "https://cdn.example/cover.png": "auto",
           "https://cdn.example/draft.png": "tap",
+          "https://cdn.example/early.png": "auto",
         });
       }).pipe(Effect.provide(layer)),
     ),
