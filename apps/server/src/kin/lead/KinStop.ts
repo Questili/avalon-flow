@@ -30,6 +30,7 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Random from "effect/Random";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import type * as Scope from "effect/Scope";
@@ -65,6 +66,7 @@ const resumedNotice = (expired: number) =>
     ? "Avalon Flow resumed."
     : `Avalon Flow resumed. ${expired} queued ${expired === 1 ? "event" : "events"} expired.`;
 const EXPIRED_IN_NOTICE = 10;
+const CATCH_UP_RETRY = Schedule.min([Schedule.exponential(1_000), Schedule.spaced(30_000)]);
 const noticeName = (value: string) => value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ");
 
 export class KinStopFanOutError extends Schema.TaggedError<KinStopFanOutError>()(
@@ -859,18 +861,36 @@ const make = Effect.gen(function* () {
           Effect.logError("Kin stop catch-up unavailable", { cause }).pipe(Effect.as([])),
         ),
       );
-      for (const { orgId } of orgs)
-        yield* withOrgLock(
+      const catchUp = (orgId: KinOrgId) =>
+        withOrgLock(
           orgId,
           Effect.gen(function* () {
             const current = yield* state(orgId);
             if (current.pausedAt !== null)
-              yield* fanOut(orgId, DateTime.toEpochMillis(current.pausedAt)).pipe(Effect.ignore);
+              yield* fanOut(orgId, DateTime.toEpochMillis(current.pausedAt));
             else yield* next.resume(orgId);
           }),
-        ).pipe(
+        );
+      // Nobody is waiting on a restart's catch-up, so a run it couldn't stop is tried again,
+      // backing off, until it stops or the org resumes; each try reads the pause afresh.
+      for (const { orgId } of orgs)
+        yield* catchUp(orgId).pipe(
           Effect.catchCause((cause) =>
-            Effect.logError("Kin stop catch-up failed", { orgId, cause }),
+            Effect.logError("Kin stop catch-up failed; trying again", { orgId, cause }).pipe(
+              Effect.andThen(
+                catchUp(orgId).pipe(
+                  Effect.retry({
+                    schedule: CATCH_UP_RETRY,
+                    while: () =>
+                      Effect.as(
+                        Effect.logWarning("Kin stop catch-up failed again", { orgId }),
+                        true,
+                      ),
+                  }),
+                  Effect.forkScoped,
+                ),
+              ),
+            ),
           ),
         );
     }),

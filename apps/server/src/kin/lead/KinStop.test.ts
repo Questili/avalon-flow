@@ -1190,6 +1190,35 @@ describe("KinStop", () => {
     }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
   );
 
+  it.effect("a restart's pause catch-up that fails is tried again until it stops the work", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const stop = yield* KinStop.KinStop;
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* stop.attach(yield* KinStop.makeFanOut(yield* recordingRoutines([])));
+          yield* stop.pause(owner, { orgId });
+        }),
+      );
+      // After a restart, the first catch-up can't reach the routines.
+      const log: Array<string> = [];
+      let tries = 0;
+      const flaky = yield* recordingRoutines(
+        log,
+        Effect.suspend(() =>
+          tries++ === 0
+            ? Effect.die(new Routines.KinRoutinesError({ orgId, cause: "unavailable" }))
+            : Effect.void,
+        ),
+      );
+      yield* stop.attach(yield* KinStop.makeFanOut(flaky));
+      assert.deepStrictEqual(log, []);
+      yield* TestClock.adjust("1 second");
+      assert.deepStrictEqual(log, ["pause"]);
+      assert.isTrue(yield* stop.isPaused(orgId));
+    }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
+  );
+
   it.effect("a startup replay stops with new command ids; a repeat press reuses them", () =>
     Effect.gen(function* () {
       yield* seed;
