@@ -217,7 +217,7 @@ export function KinConnectionPage(props: {
     const description = mail ? copy.line : row.description;
     const holdCopy = kinToolHoldCopy(row);
     const reasonLine = holdCopy === null ? null : m(holdCopy);
-    const ownerOnlyCopy = mail ? null : kinToolOwnerOnlyCopy(row);
+    const ownerOnlyCopy = mail ? null : kinToolOwnerOnlyCopy(row, connection);
     const ownerOnlyLine = ownerOnlyCopy === null ? null : m(ownerOnlyCopy);
     const secondLine = row.change !== null ? COPY.changedDetail : reasonLine;
     const openWebLine = row.openWeb ? COPY.openWeb : null;
@@ -230,7 +230,7 @@ export function KinConnectionPage(props: {
       !mail && row.audience !== null && canSetAudience && connection.teammatesAllowed !== false;
     const modeChoice = (
       <KinSettingsChoice
-        label={copy.title}
+        label={showAudience ? `${copy.title}: ${m(COPY.modeLabel)}` : copy.title}
         value={row.mode}
         options={row.modes.map((mode) => ({
           value: mode,
@@ -245,7 +245,7 @@ export function KinConnectionPage(props: {
         key={row.name}
         title={copy.title}
         wrap
-        stack={!mail}
+        stack={mail ? false : showAudience ? "wide" : true}
         detail={
           hasDetail ? (
             <span className="flex flex-col gap-0.5">
@@ -271,18 +271,29 @@ export function KinConnectionPage(props: {
         {...(row.change === null
           ? {
               control: showAudience ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  {modeChoice}
-                  <KinSettingsChoice
-                    label={`${copy.title}: ${m(COPY.audienceLabel)}`}
-                    value={row.audience}
-                    options={KIN_TOOL_AUDIENCES.map((audience) => ({
-                      value: audience,
-                      label: m(kinToolAudienceOptionLabel(audience)),
-                    }))}
-                    disabled={save.busy !== null}
-                    onChange={(audience) => void markAudience(row, audience)}
-                  />
+                <div className="flex flex-wrap items-end gap-2">
+                  {/* Each choice's name is in its aria-label already; this is its visible label. */}
+                  <div className="flex flex-col gap-1">
+                    <span aria-hidden className="text-xs text-muted-foreground">
+                      {m(COPY.modeLabel)}
+                    </span>
+                    {modeChoice}
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <span aria-hidden className="text-xs text-muted-foreground">
+                      {m(COPY.audienceLabel)}
+                    </span>
+                    <KinSettingsChoice
+                      label={`${copy.title}: ${m(COPY.audienceLabel)}`}
+                      value={row.audience}
+                      options={KIN_TOOL_AUDIENCES.map((audience) => ({
+                        value: audience,
+                        label: m(kinToolAudienceOptionLabel(audience)),
+                      }))}
+                      disabled={save.busy !== null}
+                      onChange={(audience) => void markAudience(row, audience)}
+                    />
+                  </div>
                 </div>
               ) : (
                 modeChoice

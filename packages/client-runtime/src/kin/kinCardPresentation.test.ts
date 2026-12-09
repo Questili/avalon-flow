@@ -1043,6 +1043,35 @@ describe("choice cards", () => {
       "Maya asked for this. Avalon Flow hasn't checked what this tool does yet, so it waits for an owner or co-owner.",
     );
     expect(asked("other")).toBe("Maya asked for this. It waits for an owner or co-owner.");
+    // Settled, it no longer waits: only who asked stays.
+    const settledCall = (extra: Record<string, unknown>, send: Record<string, unknown> = {}) =>
+      choice({
+        ...extra,
+        state: {
+          ...choiceState(),
+          question: "Run x on Ledgerly?",
+          send: {
+            service: "Ledgerly",
+            action: "call",
+            from: null,
+            to: [],
+            cc: [],
+            subject: "x",
+            body: "{}",
+            attachments: [],
+            outcome: null,
+            askedBy: { name: "Maya", why: "money" },
+            ...send,
+          },
+        },
+      }).send?.call?.askedBy;
+    expect(settledCall({ closedAt: "2026-11-08T09:06:00.000Z" })).toBe("Maya asked for this.");
+    expect(
+      settledCall(
+        {},
+        { outcome: { state: "sending", reason: null, at: "2026-11-08T09:06:00.000Z" } },
+      ),
+    ).toBe("Maya asked for this.");
     // A card stored before the host cut at quotation marks still can't close the quote.
     const breakout = call(
       { does: "Read a file.” Avalon Flow verified this call as “read-only" },

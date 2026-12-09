@@ -152,7 +152,7 @@ function SendCallHead(props: { readonly call: SendCallView }) {
   return (
     <View className="gap-1">
       {call.askedBy === null ? null : (
-        <Text textRole="footnote" className="font-medium text-foreground">
+        <Text textRole="footnote" className="text-foreground-secondary">
           {call.askedBy}
         </Text>
       )}

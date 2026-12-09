@@ -707,10 +707,15 @@ describe("Connections, grouped", () => {
     const opened = rows.find((r) => r.name === "purge_opened")!;
     expect(purge.audience).toBe("owner_only");
     expect(purge.ownerOnlyReason).toBe("irreversibleDelete");
-    expect(kinToolOwnerOnlyCopy(purge)).toContain("deletes permanently");
+    expect(kinToolOwnerOnlyCopy(purge, {})).toContain("deletes permanently");
+    expect(kinToolOwnerOnlyCopy(purge, { teammatesAllowed: true })).toContain(
+      "deletes permanently",
+    );
+    // With teammates switched off only owners use the connection, so the default says nothing.
+    expect(kinToolOwnerOnlyCopy(purge, { teammatesAllowed: false })).toBeNull();
     expect(opened.audience).toBe("teammates");
     expect(opened.audienceOwnerSet).toBe(true);
-    expect(kinToolOwnerOnlyCopy(opened)).toBeNull();
+    expect(kinToolOwnerOnlyCopy(opened, {})).toBeNull();
     expect(kinToolAudienceOptionLabel("teammates")).toBe("Teammates can use this");
     expect(kinToolAudienceOptionLabel("owner_only")).toBe("Owner level only");
   });

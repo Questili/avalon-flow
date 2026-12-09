@@ -329,13 +329,13 @@ describe("kinSystemLineText", () => {
         text: "stored English",
       });
     expect(lapsed({})).toBe(
-      "list_orders on Shop was set back to Waits for your tap. Its updated description now says it sends mail. You can review it in Settings › Connections.",
+      "list_orders on Shop was set back to Waits for your tap. Its updated description now says it sends mail. You can review it in Settings\u00a0›\u00a0Connections.",
     );
     expect(lapsed({ mail: true, ownerOnly: true, why: "sendsMoney" })).toBe(
-      "list_orders on Shop was set back to Ask me first and Owner level only. Its updated description now says it sends money. You can review it in Settings › Connections.",
+      "list_orders on Shop was set back to Ask me first and Owner level only. Its updated description now says it sends money. You can review it in Settings\u00a0›\u00a0Connections.",
     );
     expect(lapsed({ mode: false, ownerOnly: true, why: "replaced" })).toBe(
-      "list_orders on Shop was set back to Owner level only. The service replaced it with a different tool under the same name. You can review it in Settings › Connections.",
+      "list_orders on Shop was set back to Owner level only. The service replaced it with a different tool under the same name. You can review it in Settings\u00a0›\u00a0Connections.",
     );
     const said: Array<string> = [];
     kinSystemLineText(

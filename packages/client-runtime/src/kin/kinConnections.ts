@@ -122,6 +122,7 @@ export const KIN_CONNECTIONS_COPY = {
   modeAsk: "Ask me",
   modeAskFirst: msg("Ask me first"),
   modeWaitsForTap: msg("Waits for your tap"),
+  modeLabel: msg("When asked"),
   audienceLabel: msg("Who can use it"),
   audienceTeammates: msg("Teammates can use this"),
   audienceOwnerOnly: msg("Owner level only"),
@@ -359,12 +360,18 @@ export const kinToolAudienceOptionLabel = (audience: KinConnectionToolAudience):
     ? KIN_CONNECTIONS_COPY.audienceTeammates
     : KIN_CONNECTIONS_COPY.audienceOwnerOnly;
 
-export const kinToolOwnerOnlyCopy = (row: Pick<KinToolRow, "ownerOnlyReason">) =>
-  row.ownerOnlyReason === "changesAccess"
-    ? KIN_CONNECTIONS_COPY.audienceChangesAccess
-    : row.ownerOnlyReason === "irreversibleDelete"
-      ? KIN_CONNECTIONS_COPY.audienceDeletes
-      : null;
+/** Why a tool is owner level only by default; nothing while teammates can't use it at all. */
+export const kinToolOwnerOnlyCopy = (
+  row: Pick<KinToolRow, "ownerOnlyReason">,
+  connection: { readonly teammatesAllowed?: boolean | undefined },
+) =>
+  connection.teammatesAllowed === false
+    ? null
+    : row.ownerOnlyReason === "changesAccess"
+      ? KIN_CONNECTIONS_COPY.audienceChangesAccess
+      : row.ownerOnlyReason === "irreversibleDelete"
+        ? KIN_CONNECTIONS_COPY.audienceDeletes
+        : null;
 
 const HOLD_COPY = {
   not_judged: KIN_CONNECTIONS_COPY.holdNotJudged,
@@ -948,7 +955,12 @@ export function kinToolLapsedLine(lapsed: KinToolLapsed, resolve: M = mFallback)
               : lapsed.why === "sendsOut"
                 ? msg("It sends out of the company.")
                 : msg("Its description changed in a riskier way.");
-  return `${what} ${resolve(why)} ${resolve(msg("You can review it in Settings › Connections."))}`;
+  // Non-breaking spaces keep the settings path on one line in every language.
+  const where = resolve(msg("You can review it in Settings › Connections.")).replaceAll(
+    " › ",
+    "\u00a0›\u00a0",
+  );
+  return `${what} ${resolve(why)} ${where}`;
 }
 
 /** A mail account: Google or Microsoft, signed in through Kin. */

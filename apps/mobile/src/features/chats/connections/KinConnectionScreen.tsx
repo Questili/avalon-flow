@@ -344,7 +344,7 @@ function ConnectionRecord(props: {
                 const mailLine = isMail && rawCopy.line !== null ? m(rawCopy.line) : null;
                 const holdCopy = kinToolHoldCopy(row);
                 const reasonLine = holdCopy === null ? null : m(holdCopy);
-                const ownerOnlyCopy = isMail ? null : kinToolOwnerOnlyCopy(row);
+                const ownerOnlyCopy = isMail ? null : kinToolOwnerOnlyCopy(row, connection);
                 const ownerOnlyLine = ownerOnlyCopy === null ? null : m(ownerOnlyCopy);
                 const showAudience =
                   !isMail &&
@@ -359,35 +359,47 @@ function ConnectionRecord(props: {
                         description={toolLine(row, reasonLine, ownerOnlyLine, mailLine)}
                       />
                       <View className="gap-2 px-4">
-                        <SegmentedControl
-                          options={row.modes.map((mode) => {
-                            const label = m(kinToolModeOptionLabel(mode, isMail));
-                            return {
-                              value: mode,
-                              label,
-                              accessibilityLabel: `${title}: ${label}`,
-                            };
-                          })}
-                          selected={row.mode}
-                          onSelect={(mode) => markTool(row, mode)}
-                          size="compact"
-                          variant="card"
-                        />
-                        {showAudience ? (
+                        <View className="gap-1">
+                          {showAudience ? (
+                            <Text textRole="footnote" className="text-foreground-secondary">
+                              {m(COPY.modeLabel)}
+                            </Text>
+                          ) : null}
                           <SegmentedControl
-                            options={KIN_TOOL_AUDIENCES.map((audience) => {
-                              const label = m(kinToolAudienceOptionLabel(audience));
+                            options={row.modes.map((mode) => {
+                              const label = m(kinToolModeOptionLabel(mode, isMail));
                               return {
-                                value: audience,
+                                value: mode,
                                 label,
                                 accessibilityLabel: `${title}: ${label}`,
                               };
                             })}
-                            selected={row.audience}
-                            onSelect={(audience) => markAudience(row, audience)}
+                            selected={row.mode}
+                            onSelect={(mode) => markTool(row, mode)}
                             size="compact"
                             variant="card"
                           />
+                        </View>
+                        {showAudience ? (
+                          <View className="gap-1">
+                            <Text textRole="footnote" className="text-foreground-secondary">
+                              {m(COPY.audienceLabel)}
+                            </Text>
+                            <SegmentedControl
+                              options={KIN_TOOL_AUDIENCES.map((audience) => {
+                                const label = m(kinToolAudienceOptionLabel(audience));
+                                return {
+                                  value: audience,
+                                  label,
+                                  accessibilityLabel: `${title}: ${label}`,
+                                };
+                              })}
+                              selected={row.audience}
+                              onSelect={(audience) => markAudience(row, audience)}
+                              size="compact"
+                              variant="card"
+                            />
+                          </View>
                         ) : null}
                       </View>
                     </View>
