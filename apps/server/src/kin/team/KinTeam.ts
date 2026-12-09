@@ -41,7 +41,8 @@ import { KinIdentity } from "../chat/KinIdentity.ts";
 import { SHARED_REFUSAL, aborted } from "../lead/Audience.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
 import { finishPersonJoin, onPersonJoined } from "../lead/ChatSharing.ts";
-import { KinStop } from "../lead/KinStop.ts";
+import { kinStopRule } from "../lead/groupStop.ts";
+import { KinStop, type KinStopChatEnd } from "../lead/KinStop.ts";
 import { outsideStamp, stampEvent, storedStamp } from "../lead/OutsideContent.ts";
 import { privateTo } from "../connections/privateTurn.ts";
 import { teamAgent } from "../lead/LeadAccess.ts";
@@ -76,25 +77,25 @@ export const TeamOpenInput = Schema.Struct({
     description:
       "Whose call it is, by name as kin_leads lists them: the agent whose lane the matter is in, else the Chief of staff.",
   }),
-  text: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)).annotate({
+  text: TrimmedNonEmptyString.annotate({
     description: "Your opening message, with what you already know.",
   }),
   to: Schema.optional(
-    Schema.Array(Name).check(Schema.isMaxLength(2)).annotate({
-      description: "Up to two agents your message asks. Leave out to ask the decider.",
+    Schema.Array(Name).annotate({
+      description: "The agents your message asks. Leave out to ask the decider.",
     }),
   ),
 });
 export const TeamSayInput = Schema.Struct({
-  text: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)),
+  text: TrimmedNonEmptyString,
   intent: Intent,
   discussion: Schema.optional(
     KinDiscussionId.annotate({ description: "Only when you are in more than one discussion." }),
   ),
   to: Schema.optional(
-    Schema.Array(Name)
-      .check(Schema.isMaxLength(2))
-      .annotate({ description: "Up to two agents your message asks, by name." }),
+    Schema.Array(Name).annotate({
+      description: "The agents your message asks, by name.",
+    }),
   ),
   widen: Schema.optional(
     TrimmedNonEmptyString.check(Schema.isMaxLength(300)).annotate({
@@ -385,10 +386,8 @@ const make = Effect.gen(function* () {
       messages: number;
       units: number;
       objectionUsed: number;
-      afterObjection: number | null;
       pending: string;
       turn: string | null;
-      offers: string;
       speakers: string;
       chaired: number;
       lastAt: number;
@@ -397,8 +396,8 @@ const make = Effect.gen(function* () {
         decider_agent_id AS decider, opened_by_agent_id AS "openedBy", origin,
         ask_chat_id AS "askChatId", ask_agent_id AS "askAgentId", state, final, outcome,
         card_json AS card, messages, units, objection_used AS "objectionUsed",
-        after_objection AS "afterObjection", pending_json AS pending, turn_json AS turn,
-        offers_json AS offers, speakers_json AS speakers, chaired, last_at AS "lastAt",
+        pending_json AS pending, turn_json AS turn,
+        speakers_json AS speakers, chaired, last_at AS "lastAt",
         told_at AS "toldAt"
       FROM kin_discussions WHERE org_id = ${orgId} AND discussion_id = ${discussionId}`;
     if (row === undefined) return undefined;
@@ -428,10 +427,8 @@ const make = Effect.gen(function* () {
         units: row.units,
         widened: row.widened === 1,
         objectionUsed: row.objectionUsed === 1,
-        afterObjection: row.afterObjection,
         pending: decodeJson(row.pending) as ReadonlyArray<Turns.Turn>,
         turn: turn === null ? null : { agentId: turn.agentId, kind: turn.kind },
-        offers: decodeJson(row.offers) as Record<string, number>,
         speakers: decodeJson(row.speakers) as ReadonlyArray<string>,
         chaired: row.chaired === 1,
       },
@@ -514,8 +511,8 @@ const make = Effect.gen(function* () {
         outcome = ${changes.outcome ?? row.outcome},
         card_json = ${changes.card === undefined ? (row.card === null ? null : encodeCard(row.card)) : encodeCard(changes.card)},
         messages = ${d.messages}, units = ${d.units}, objection_used = ${d.objectionUsed ? 1 : 0},
-        after_objection = ${d.afterObjection}, pending_json = ${encodeJson(d.pending)},
-        turn_json = ${turn === null ? null : encodeJson(turn)}, offers_json = ${encodeJson(d.offers)},
+        pending_json = ${encodeJson(d.pending)},
+        turn_json = ${turn === null ? null : encodeJson(turn)},
         speakers_json = ${encodeJson(d.speakers)}, chaired = ${d.chaired ? 1 : 0},
         last_at = ${changes.lastAt ?? row.lastAt}, ended_at = ${d.final ? now : null}
       WHERE org_id = ${orgId} AND discussion_id = ${row.discussionId}`;
@@ -775,7 +772,7 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * The one way a discussion is made, for team_open and for a person's ask: the open caps (an
+   * The one way a discussion is made, for team_open and for a person's ask: the budget share (an
    * owner-level ask always opens), the same opening retried by `key`, then its row holding `d`.
    */
   const create = Effect.fn("KinTeam.create")(function* (input: {
@@ -793,17 +790,8 @@ const make = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const zone = yield* ownerZone(orgId).pipe(access);
     const since = startOfDay(dayIn(now, zone), zone);
-    const [counts] = yield* sql<{ today: number; openNow: number }>`SELECT
-        COALESCE(SUM(CASE WHEN origin = 'agent' AND created_at >= ${since} THEN 1 ELSE 0 END), 0) AS today,
-        COALESCE(SUM(CASE WHEN origin = 'agent' AND final = 0 THEN 1 ELSE 0 END), 0) AS "openNow"
-      FROM kin_discussions WHERE org_id = ${orgId}`;
     const refusal = Turns.openRefusal(
-      {
-        byOwner: input.byOwner,
-        agentStartedToday: counts?.today ?? 0,
-        openNow: counts?.openNow ?? 0,
-        overShare: yield* overShare(orgId, since),
-      },
+      { byOwner: input.byOwner, overShare: yield* overShare(orgId, since) },
       yield* agentWorkLimits,
     );
     if (refusal !== null) return yield* refuse(`${refusal} Work it out in your own lane.`);
@@ -954,7 +942,7 @@ const make = Effect.gen(function* () {
    * A person's Team-room message naming two or more of the room's agents opens their discussion,
    * as the first-named agent's team_open would, with no turn spent opening it. True when this
    * message has its discussion, so no agent answers it as a plain reply. While another
-   * discussion is open, it stays an ordinary message.
+   * discussion is open, it stays an ordinary message, and the room says so.
    */
   const personAsked = Effect.fn("KinTeam.personAsked")(function* (message: KinMessage) {
     const { orgId } = message;
@@ -995,20 +983,27 @@ const make = Effect.gen(function* () {
         // Answered as an ordinary message once (another discussion was open): that stands.
         const [plain] = yield* sql`SELECT 1 FROM kin_events WHERE org_id = ${orgId}
           AND dedupe_key LIKE ${`chat-message:${message.messageId}:%`} LIMIT 1`;
-        const [busy] = yield* sql`SELECT 1 FROM kin_discussions
-          WHERE org_id = ${orgId} AND final = 0 LIMIT 1`;
-        if (plain !== undefined || busy !== undefined) return false;
+        if (plain !== undefined) return false;
+        const [busy] = yield* sql<{ topic: string }>`SELECT topic FROM kin_discussions
+          WHERE org_id = ${orgId} AND final = 0 ORDER BY created_at LIMIT 1`;
+        if (busy !== undefined) {
+          yield* chat.notice({
+            orgId,
+            chatId: message.chatId,
+            audience: "owner",
+            messageId: KinMessageId.make(`kin-team-busy:${message.messageId}`),
+            body: `This didn't start a discussion: "${oneLine(busy.topic)}" is still open here, so it goes to the agents as an ordinary message. Stop here ends the open discussion; then ask again.`,
+          });
+          return false;
+        }
         const chair = (yield* chairOf(orgId, all)) ?? first;
         const decider = named.find((agent) => agent.agentId === chair.agentId) ?? first;
-        const d = Turns.askedByPerson(
-          {
-            first: first.agentId,
-            asked: named.map((agent) => agent.agentId),
-            decider: decider.agentId,
-            chair: chair.agentId,
-          },
-          yield* agentWorkLimits,
-        );
+        const d = Turns.askedByPerson({
+          first: first.agentId,
+          asked: named.map((agent) => agent.agentId),
+          decider: decider.agentId,
+          chair: chair.agentId,
+        });
         const question = oneLine(stored.body);
         const { row } = yield* create({
           orgId,
@@ -1143,9 +1138,111 @@ const make = Effect.gen(function* () {
     );
   }, guarded("KinTeam.say"));
 
+  /**
+   * The one rule for ending a discussion by Stop: the person may stop in the Team room
+   * (`kinStopRule` "allowed": owner level, who read it). Anyone else's Stop leaves it going.
+   */
+  const mayStop = (orgId: KinOrgId, personId: string | null, chatId: KinChatId) =>
+    personId === null
+      ? Effect.succeed(false)
+      : kinStopRule({ orgId, personId: KinPersonId.make(personId), target: { chatId } }).pipe(
+          Effect.map((rule) => rule === "allowed"),
+          access,
+        );
+
+  /**
+   * A person's Stop in the Team room ends a discussion where it stands, saying who stopped it, and
+   * drops its queued turn; returns that turn's agent. Undefined when it doesn't end it: already
+   * ended, or this person's Stop doesn't count here (`mayStop`).
+   */
+  const stopped = Effect.fn("KinTeam.stopped")(function* (
+    orgId: KinOrgId,
+    discussionId: string,
+    personId: string | null,
+  ) {
+    const row = yield* read(orgId, discussionId);
+    if (row === undefined || row.d.final) return undefined;
+    if (!(yield* mayStop(orgId, personId, row.chatId))) return undefined;
+    const [person] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
+      WHERE org_id = ${orgId} AND person_id = ${personId}`;
+    const dropped =
+      row.turn === null || row.turn.eventId === null
+        ? []
+        : yield* sql<{ agentId: KinAgentId }>`UPDATE kin_events
+            SET state = 'expired', json = json_set(json, '$._stoppedBy', ${personId})
+            WHERE org_id = ${orgId} AND event_id = ${row.turn.eventId} AND state = 'queued'
+            RETURNING agent_id AS "agentId"`;
+    yield* settle(orgId, row, Turns.afterStop(row.d), {
+      outcome: `${person?.name ?? "A person"} stopped it.`,
+    });
+    return dropped.map((one) => one.agentId);
+  });
+
+  /** Open discussions whose turn this wake-up holds (of `agentId`, when given). */
+  const heldBy = (orgId: KinOrgId, wakeupId: string, agentId?: KinAgentId) =>
+    sql<{ discussionId: string }>`SELECT d.discussion_id AS "discussionId"
+      FROM kin_discussions d JOIN kin_events e ON e.org_id = d.org_id
+        AND e.event_id = json_extract(d.turn_json, '$.eventId')
+      WHERE d.org_id = ${orgId} AND d.final = 0
+        AND (${agentId ?? null} IS NULL OR json_extract(d.turn_json, '$.agentId') = ${agentId ?? null})
+        AND e.wakeup_id = ${wakeupId}
+      ORDER BY d.created_at`;
+  /** Discussions this wake-up took a turn in (its `team:TD-…` events). */
+  const ranIn = (orgId: KinOrgId, wakeupId: string) =>
+    sql<{ discussionId: string }>`SELECT DISTINCT
+        substr(dedupe_key, 6, instr(substr(dedupe_key, 6), ':') - 1) AS "discussionId"
+      FROM kin_events WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}
+        AND dedupe_key LIKE 'team:TD-%' ORDER BY 1`;
+
+  /**
+   * Stop in the Team room (or on one message there) ends its open discussions at once; Stop on
+   * one agent's wake-up ends only the discussions that wake-up held or took a turn in.
+   */
+  const roomStopped: KinStopChatEnd = Effect.fn("KinTeam.roomStopped")(function* (input) {
+    const { orgId, target } = input;
+    const reached =
+      "chatId" in target
+        ? yield* sql<{ discussionId: string }>`SELECT discussion_id AS "discussionId"
+            FROM kin_discussions WHERE org_id = ${orgId} AND chat_id = ${target.chatId}
+              AND final = 0 AND (${target.messageId} IS NULL OR discussion_id = (
+                SELECT discussion_id FROM kin_messages
+                WHERE org_id = ${orgId} AND message_id = ${target.messageId}))
+            ORDER BY created_at`
+        : [...(yield* ranIn(orgId, target.wakeupId)), ...(yield* heldBy(orgId, target.wakeupId))];
+    const dropped: Array<KinAgentId> = [];
+    for (const discussionId of new Set(reached.map((one) => one.discussionId)))
+      dropped.push(...((yield* stopped(orgId, discussionId, input.personId)) ?? []));
+    return dropped;
+  }, guarded("KinTeam.roomStopped"));
+  if (Option.isSome(stop)) yield* stop.value.onChatStopped(roomStopped);
+
   /** The outside stamp the turn's own wake carried, which its pass hands on. */
   const turnStamp = (orgId: KinOrgId, turn: StoredTurn) =>
     turn.eventId === null ? Effect.undefined : storedStamp(orgId, turn.eventId).pipe(access);
+
+  /** The turn passed: said nothing, and its wake-up (if any) read what woke it. */
+  const passed = Effect.fn("KinTeam.passed")(function* (
+    orgId: KinOrgId,
+    discussionId: string,
+    wakeupId: string | null,
+  ) {
+    const row = yield* read(orgId, discussionId);
+    if (row === undefined || row.d.final || row.turn === null || row.turn.said) return;
+    // A pass says nothing, but its turn read what woke it: the next speaker starts from it.
+    const outside =
+      (wakeupId === null ? undefined : yield* outsideStamp({ orgId, wakeupId }).pipe(access)) ??
+      (yield* turnStamp(orgId, row.turn));
+    yield* settle(orgId, row, Turns.afterPass(row.d, row.turn.agentId), { outside });
+  });
+
+  /** Who stopped this wake-up, when a person did; their id survives a restart (`_personStoppedBy`). */
+  const stopperOf = (orgId: KinOrgId, wakeupId: string) =>
+    sql<{ personId: string | null }>`SELECT COALESCE(
+        json_extract(json, '$._stopRequest.personId'),
+        json_extract(json, '$._personStoppedBy')) AS "personId" FROM kin_events
+      WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId} AND state = 'done'
+        AND json_extract(json, '$._personStopped') = 1
+      ORDER BY "personId" IS NULL LIMIT 1`.pipe(Effect.map((rows) => rows[0]?.personId ?? null));
 
   const wakeupEnded = Effect.fn("KinTeam.wakeupEnded")(
     function* (input: {
@@ -1153,18 +1250,15 @@ const make = Effect.gen(function* () {
       readonly agentId: KinAgentId;
       readonly wakeupId: string;
     }) {
-      const held = yield* sql<{ discussionId: string }>`SELECT d.discussion_id AS "discussionId"
-        FROM kin_discussions d JOIN kin_events e ON e.org_id = d.org_id
-          AND e.event_id = json_extract(d.turn_json, '$.eventId')
-        WHERE d.org_id = ${input.orgId} AND d.final = 0
-          AND json_extract(d.turn_json, '$.agentId') = ${input.agentId}
-          AND e.wakeup_id = ${input.wakeupId}
-        ORDER BY d.created_at`;
+      const held = yield* heldBy(input.orgId, input.wakeupId, input.agentId);
       // What this wake-up cost counts against the discussions it took turns in.
-      const ran = yield* sql<{ discussionId: string }>`SELECT DISTINCT
-          substr(dedupe_key, 6, instr(substr(dedupe_key, 6), ':') - 1) AS "discussionId"
-        FROM kin_events WHERE org_id = ${input.orgId} AND wakeup_id = ${input.wakeupId}
-          AND dedupe_key LIKE 'team:TD-%' ORDER BY 1`;
+      const ran = yield* ranIn(input.orgId, input.wakeupId);
+      // Stopped by someone who may stop in the room: every discussion it took a turn in ends, even
+      // one it already spoke in. Anyone else's Stop, or one whose stopper is unknown, is a pass.
+      const stopper = yield* stopperOf(input.orgId, input.wakeupId);
+      if (stopper !== null)
+        for (const discussionId of new Set([...ran, ...held].map((d) => d.discussionId)))
+          yield* sql.withTransaction(stopped(input.orgId, discussionId, stopper));
       const [charged] = yield* sql<{ units: number }>`SELECT COALESCE(SUM(units), 0) AS units
         FROM kin_budget_charges WHERE org_id = ${input.orgId} AND wakeup_id = ${input.wakeupId}`;
       const share = ran.length === 0 ? 0 : Math.ceil((charged?.units ?? 0) / ran.length);
@@ -1183,25 +1277,15 @@ const make = Effect.gen(function* () {
         AND json_extract(json, '$.checkIn') IS NOT NULL LIMIT 1`;
       if (checkIn.length > 0) yield* sql.withTransaction(deliverHeld(input.orgId, "check-in"));
       for (const { discussionId } of held)
-        yield* sql.withTransaction(
-          Effect.gen(function* () {
-            const row = yield* read(input.orgId, discussionId);
-            if (row === undefined || row.turn === null || row.turn.said) return;
-            // A pass says nothing, but its turn read what woke it: the next speaker starts from it.
-            const outside =
-              (yield* outsideStamp({ orgId: input.orgId, wakeupId: input.wakeupId }).pipe(
-                access,
-              )) ?? (yield* turnStamp(input.orgId, row.turn));
-            yield* settle(input.orgId, row, Turns.afterPass(row.d, input.agentId), { outside });
-          }),
-        );
+        yield* sql.withTransaction(passed(input.orgId, discussionId, input.wakeupId));
     },
     Effect.catchCause((cause) => Effect.logError("Kin Team room turn end failed", { cause })),
   );
 
   /**
-   * A day without a message closes a discussion; a turn whose event never ran counts as a pass.
-   * Each org with two or more agents gets its Team room, and new agents and co-owners join it.
+   * A turn whose event someone who may stop in the room stopped ends its discussion; one that never
+   * ran, or ran without its end applied, counts as a pass. Each org with two or more agents gets its Team room, and new
+   * agents and co-owners join it.
    */
   const sweep = Effect.fn("KinTeam.sweep")(
     function* () {
@@ -1239,30 +1323,32 @@ const make = Effect.gen(function* () {
                 Effect.logWarning("Kin held Team-room outcome not told", { orgId, cause }),
               ),
             );
+      // Only turns whose event will never run or has run with its end never applied (a wake-up
+      // that ended before `wakeupEnded` did, or an event that is gone): the rest wait.
       const rows = yield* sql<{
         orgId: KinOrgId;
         discussionId: string;
-        lastAt: number;
-        eventState: string | null;
-      }>`SELECT d.org_id AS "orgId", d.discussion_id AS "discussionId", d.last_at AS "lastAt",
-          (SELECT e.state FROM kin_events e WHERE e.org_id = d.org_id
-            AND e.event_id = json_extract(d.turn_json, '$.eventId')) AS "eventState"
-        FROM kin_discussions d WHERE d.final = 0 ORDER BY d.org_id, d.created_at LIMIT 200`;
+        wakeupId: string | null;
+        stoppedBy: string | null;
+      }>`SELECT d.org_id AS "orgId", d.discussion_id AS "discussionId", e.wakeup_id AS "wakeupId",
+          CASE WHEN e.state = 'expired' THEN json_extract(e.json, '$._stoppedBy')
+            WHEN e.state = 'done' AND json_extract(e.json, '$._personStopped') = 1
+              THEN COALESCE(json_extract(e.json, '$._stopRequest.personId'),
+                json_extract(e.json, '$._personStoppedBy'))
+          END AS "stoppedBy"
+        FROM kin_discussions d LEFT JOIN kin_events e ON e.org_id = d.org_id
+          AND e.event_id = json_extract(d.turn_json, '$.eventId')
+        WHERE d.final = 0 AND json_extract(d.turn_json, '$.eventId') IS NOT NULL
+          AND (e.event_id IS NULL OR e.state IN ('expired', 'failed') OR (e.state = 'done'
+            AND NOT EXISTS (SELECT 1 FROM kin_wakeups w WHERE w.org_id = e.org_id
+              AND w.wakeup_id = e.wakeup_id AND w.status = 'running')))
+        ORDER BY d.org_id, d.created_at`;
       for (const found of rows)
         yield* sql.withTransaction(
           Effect.gen(function* () {
-            const row = yield* read(found.orgId, found.discussionId);
-            if (row === undefined || row.d.final) return;
-            if ((yield* agentWorkLimits) && now - row.lastAt >= Turns.TEAM_IDLE_MS)
-              return yield* settle(found.orgId, row, Turns.afterIdle(row.d), { lastAt: now });
-            if (
-              row.turn !== null &&
-              !row.turn.said &&
-              (found.eventState === "expired" || found.eventState === "failed")
-            )
-              yield* settle(found.orgId, row, Turns.afterPass(row.d, row.turn.agentId), {
-                outside: yield* turnStamp(found.orgId, row.turn),
-              });
+            if ((yield* stopped(found.orgId, found.discussionId, found.stoppedBy)) !== undefined)
+              return;
+            yield* passed(found.orgId, found.discussionId, found.wakeupId);
           }),
         );
     },

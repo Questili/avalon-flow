@@ -3,10 +3,9 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { cutText } from "../text.ts";
 import { namedAgents } from "./teamRoom.ts";
-import { TEAM_MAX_MESSAGES, TEAM_MAX_NAMED, type TurnKind } from "./turns.ts";
+import type { TurnKind } from "./turns.ts";
 
 /** What each kind of turn asks of the agent woken for it: the speak-or-pass check among them. */
 const ASKED: Record<TurnKind, string> = {
@@ -15,14 +14,15 @@ const ASKED: Record<TurnKind, string> = {
     "It's your call. Argue, ask, or decide with end decide once it's settled; don't settle too early.",
   pitch_in:
     "Nobody asked you, but this touches your lane. Speak only if you have something new: a fact, figure or risk nobody said; a view or an idea isn't new. Otherwise pass: end the turn without team_say.",
-  chair:
-    "Chair check: call it now (end decide, or end park), or pass to let them go on to the limit.",
+  chair: "Chair check: call it now (end decide, or end park), or pass to let them go on.",
   object:
     "A decision was made. If it's wrong for your lane, object once with team_say (intent objection) and say why; otherwise pass.",
   closing:
-    "Closing turn at the limit: decide (end decide), park it (end park: where it stands, the default and when), or bring it to the owner if it's theirs to decide (end bring). You must end it.",
+    "Closing turn: decide (end decide), park it (end park: where it stands, the default and when), or bring it to the owner if it's theirs to decide (end bring). You must end it.",
 };
 const TRANSCRIPT_BODY = 600;
+/** The latest messages a turn reads here; earlier ones are a kin_chat_read away. */
+const TRANSCRIPT_RECENT = 16;
 const decodeTurn = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
@@ -34,7 +34,7 @@ const decodeTurn = Schema.decodeUnknownOption(
 
 /**
  * The discussion a Team-room turn is for, from stored rows: its question, whose call it is, what
- * this turn asks, how many messages are left, and every message so far as a conversation.
+ * this turn asks, and every message so far as a conversation.
  */
 export const teamTurnFacts = Effect.fn("KinTeam.turnFacts")(function* (
   orgId: KinOrgId,
@@ -43,15 +43,15 @@ export const teamTurnFacts = Effect.fn("KinTeam.turnFacts")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{
+    chatId: string;
     topic: string;
     question: string;
     widened: number;
     decider: string;
-    messages: number;
     state: string;
     final: number;
     turn: string | null;
-  }>`SELECT d.topic, d.question, d.widened, l.name AS decider, d.messages, d.state, d.final,
+  }>`SELECT d.chat_id AS "chatId", d.topic, d.question, d.widened, l.name AS decider, d.state, d.final,
       d.turn_json AS turn
     FROM kin_discussions d LEFT JOIN kin_leads l ON l.org_id = d.org_id
       AND l.agent_id = d.decider_agent_id
@@ -59,8 +59,13 @@ export const teamTurnFacts = Effect.fn("KinTeam.turnFacts")(function* (
   if (row === undefined) return undefined;
   const turn = row.turn === null ? undefined : decodeTurn(row.turn);
   const mine = turn?._tag === "Some" && turn.value.agentId === agentId ? turn.value : undefined;
-  const said = yield* sql<{ name: string | null; intent: string | null; body: string }>`
-    SELECT l.name, m.intent, m.body FROM kin_messages m
+  const said = yield* sql<{
+    name: string | null;
+    intent: string | null;
+    body: string;
+    seq: number;
+  }>`
+    SELECT l.name, m.intent, m.body, m.seq FROM kin_messages m
     LEFT JOIN kin_leads l ON l.org_id = m.org_id AND l.agent_id = m.author_agent_id
     WHERE m.org_id = ${orgId} AND m.discussion_id = ${discussionId} AND m.status = 'posted'
       AND m.author_kind = 'agent'
@@ -71,8 +76,7 @@ export const teamTurnFacts = Effect.fn("KinTeam.turnFacts")(function* (
     LEFT JOIN kin_people p ON p.org_id = m.org_id AND p.person_id = m.author_person_id
     WHERE m.org_id = ${orgId} AND m.discussion_id = ${discussionId} AND m.author_kind = 'human'
     ORDER BY m.seq LIMIT 1`;
-  const limited = yield* agentWorkLimits;
-  const allAsked =
+  const asked =
     ask === undefined || row.widened === 1
       ? []
       : namedAgents(
@@ -86,7 +90,6 @@ export const teamTurnFacts = Effect.fn("KinTeam.turnFacts")(function* (
             WHERE m.org_id = ${orgId} AND m.chat_id = ${ask.chatId}
               AND m.principal_kind = 'agent' AND m.left_at IS NULL ORDER BY l.agent_id`,
         );
-  const asked = limited ? allAsked.slice(0, TEAM_MAX_NAMED + 1) : allAsked;
   const whom = [
     ...asked.filter((agent) => agent.agentId === agentId).map(() => "you"),
     ...asked.filter((agent) => agent.agentId !== agentId).map((agent) => agent.name),
@@ -106,14 +109,22 @@ export const teamTurnFacts = Effect.fn("KinTeam.turnFacts")(function* (
       row.final === 1 || mine === undefined
         ? "This turn has passed. End without team_say."
         : ASKED[mine.kind],
-    ...(limited ? { messagesLeft: Math.max(0, TEAM_MAX_MESSAGES - row.messages) } : {}),
-    so_far: said.map(
-      (message) =>
-        `${message.name ?? "An agent"}${message.intent === null ? "" : ` (${message.intent})`}: ${cutText(
-          message.body,
-          TRANSCRIPT_BODY,
-          { mark: () => "…" },
-        )}`,
-    ),
+    so_far: [
+      ...(said.length > TRANSCRIPT_RECENT
+        ? [
+            `${said.length - TRANSCRIPT_RECENT} earlier messages: kin_chat_read with chatId "${row.chatId}" and beforeSeq ${said[said.length - TRANSCRIPT_RECENT]!.seq} reads them.`,
+          ]
+        : []),
+      ...said
+        .slice(-TRANSCRIPT_RECENT)
+        .map(
+          (message) =>
+            `${message.name ?? "An agent"}${message.intent === null ? "" : ` (${message.intent})`}: ${cutText(
+              message.body,
+              TRANSCRIPT_BODY,
+              { mark: () => "…" },
+            )}`,
+        ),
+    ],
   };
 });
