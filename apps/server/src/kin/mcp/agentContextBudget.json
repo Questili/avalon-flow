@@ -5,14 +5,8 @@
     "owner": 10972,
     "confined": 10961
   },
-  "kinSharedInstructionsHash": "9a6aecd34a2fee66ce11763c8befffd1ff51c7082ab60d1e9a5497488015afe3",
-  "kinLeadOwnerNativeTools": [
-    "Bash",
-    "Read",
-    "Edit",
-    "Write",
-    "WebSearch"
-  ],
+  "kinSharedInstructionsHash": "83450c93e4eb844724fdcf4d2c15ba490fd7c5eb6bed07d3584e0d8f0079b4f1",
+  "kinLeadOwnerNativeTools": ["Bash", "Read", "Edit", "Write", "WebSearch"],
   "kinLeadToolBytes": {
     "agent_update": {
       "desc": 91,

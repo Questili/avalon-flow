@@ -7,7 +7,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { KinChatError, KinFileItem } from "@t3tools/contracts";
 import { KinDocRenderer } from "../gendocs/render.ts";
 import { labelledReadByAgent, markOutside, outsideToolAllowed } from "../lead/OutsideContent.ts";
-import { pdf } from "../work/statements/statementPdf.testkit.ts";
 import { KinFiles } from "./KinFiles.ts";
 import { list, read } from "./agentReads.ts";
 import { save, SaveInput, SaveResult } from "./agentSave.ts";
@@ -742,9 +741,7 @@ test("an older version's addresses reach no turn that couldn't open the file whe
     const write = (yield* files.activity(orgId, owner, { fileId: first.id })).changes.find(
       (change) => change.op === "write",
     );
-    assert.strictEqual(
-      (yield* files.undo(orgId, member, write!.batchId).pipe(Effect.flip)).reason,
-      "not_found",
-    );
+    const refused = yield* files.undo(orgId, member, write!.batchId).pipe(Effect.flip);
+    assert.isTrue(isKinChatError(refused) && refused.reason === "not_found");
     assert.isUndefined(yield* finds(meerasTurn), "its address is in no version she can reach");
   }));

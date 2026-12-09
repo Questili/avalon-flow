@@ -1,10 +1,7 @@
 /**
- * What Kin lets T3's previewer show of a file someone uploaded, decided here from a short list of
- * kinds it renders without running anything: the type the bytes are handed over with is this
- * list's, never the uploader's (which may be empty, unparseable, or HTML). Images and video match
- * what the outside-media route shows (`server/src/kin/media/sniff.ts`); an SVG is drawn from a
- * `data:` URL in an image, where nothing in it runs. Anything else that is text, HTML included,
- * is shown as its source; the rest is only downloaded.
+ * The kinds Kin lets T3's previewer show, typed by this list, never by the uploader. Images and
+ * video match the outside-media route (`server/src/kin/media/sniff.ts`); an SVG is drawn from a
+ * `data:` URL, where nothing runs. Other text, HTML included, shows as source; the rest downloads.
  */
 const SHOWN: Readonly<Record<string, string>> = {
   ".pdf": "application/pdf",

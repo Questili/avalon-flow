@@ -3931,7 +3931,10 @@ export function build(
             device = ${identity === undefined ? null : String(identity.dev)}, inode = ${identity === undefined ? null : String(identity.ino)}, doc_version = ${docVersion}, untrusted = ${untrusted ? 1 : 0}
           WHERE org_id = ${orgId} AND file_id = ${row.fileId}`;
         if (outside !== undefined) yield* writeFileOutsideStamp(orgId, row.fileId, outside);
-        else if (extra.restored !== undefined || isDirectPersonHandEdit(actor._tag, !isOwnTap(actor)))
+        else if (
+          extra.restored !== undefined ||
+          isDirectPersonHandEdit(actor._tag, !isOwnTap(actor))
+        )
           yield* dropFileOutsideStamp(orgId, row.fileId);
         yield* touched(orgId, row.fileId, actor, at);
         yield* record(
