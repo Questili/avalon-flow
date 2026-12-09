@@ -476,7 +476,7 @@ const detailOf = (read: OutsideReadItem): string => {
           : read.account === undefined
             ? "a mail"
             : `mail in ${read.account}`
-        : `mail from ${read.from}${read.subject === undefined ? "" : `: ${read.subject}`}${more(read.more)}`;
+        : `mail from ${read.from}${read.subject === undefined ? "" : `: ${standingTitle(read.subject, true)}`}${more(read.more)}`;
     case "calendar":
       return read.account === undefined ? "a calendar" : `the calendar of ${read.account}`;
     case "service":
@@ -528,11 +528,14 @@ const neutralOf = (read: OutsideReadItem): string => {
 export const renderSource = (stamp: string, detailed: boolean, reader?: string) => {
   const text = [
     ...new Set(
-      stampReads(stamp).map((read) =>
-        (read.own === undefined ? detailed : read.own === reader)
-          ? detailOf(read)
-          : neutralOf(read),
-      ),
+      stampReads(stamp)
+        .map((read) =>
+          (read.own === undefined ? detailed : read.own === reader)
+            ? detailOf(read)
+            : neutralOf(read),
+        )
+        // "; " parts sources (`joinRenderedSources`): a subject never adds one.
+        .map((part) => part.replace(/;/g, ",")),
     ),
   ].join("; ");
   // Whole: a person reads every read it names; a client shortens it only for display.
