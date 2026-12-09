@@ -8,10 +8,12 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import type * as CodexClient from "effect-codex-app-server/client";
+import * as CodexErrors from "effect-codex-app-server/errors";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -326,8 +328,23 @@ it.effect(
       const answers = new Map<string, Asked>();
       const notified = new Map<string, Asked>();
       const recorded = recordingClient(sent);
+      // Turns Codex no longer runs: a steer naming one fails, as Codex's turn id check does.
+      const endedTurns = new Set<string>();
       const client = {
         ...recorded,
+        request: (method: string, params: Record<string, unknown>) =>
+          recorded.request(method as never, params as never).pipe(
+            Effect.flatMap((answer) =>
+              method === "turn/steer" && endedTurns.has(String(params.expectedTurnId))
+                ? Effect.fail(
+                    new CodexErrors.CodexAppServerRequestError({
+                      code: -32600,
+                      errorMessage: "expected turn is not active",
+                    }),
+                  )
+                : Effect.succeed(answer),
+            ),
+          ),
         raw: {
           request: (method: string, params: Record<string, unknown>) =>
             recorded.raw.request(method, params).pipe(
@@ -626,8 +643,41 @@ it.effect(
       assert.deepStrictEqual(yield* ask("applyPatchApproval", { conversationId: "native-owner" }), {
         decision: { denied: { rejection: SESSION_REFUSAL.shared } },
       });
+      // The asking turn moved on before the refusal's steer: its words go to the thread's turn now.
+      endedTurns.add("turn-native-owner");
+      yield* (
+        notified.get("turn/started")?.({ threadId: "native-owner", turn: { id: "turn-next" } }) ??
+        Effect.void
+      );
+      assert.deepStrictEqual(
+        yield* ask("item/commandExecution/requestApproval", command("echo hi")),
+        { decision: "decline" },
+      );
+      assert.deepStrictEqual(steers().slice(-2), [
+        refusedWith(SESSION_REFUSAL.shared),
+        { ...refusedWith(SESSION_REFUSAL.shared), expectedTurnId: "turn-next" },
+      ]);
+      // No turn takes them: still declined, and the miss is logged by thread and turn, never the command.
+      endedTurns.add("turn-next");
+      const warnings: Array<unknown> = [];
+      assert.deepStrictEqual(
+        yield* ask("item/commandExecution/requestApproval", command("echo secret-word")).pipe(
+          Effect.provide(Logger.layer([Logger.make((entry) => void warnings.push(entry.message))])),
+        ),
+        { decision: "decline" },
+      );
+      assert.deepStrictEqual(warnings, [
+        [
+          "Kin could not tell a Codex agent why its call was refused.",
+          {
+            threadId: "native-owner",
+            turnId: "turn-next",
+            error: "CodexAppServerRequestError",
+          },
+        ],
+      ]);
       // Every ask Kin could place was decided on its own; the rest keep T3's handler.
-      assert.strictEqual(decided, 23);
+      assert.strictEqual(decided, 25);
       assert.strictEqual(answers.get("item/tool/requestUserInput"), shownToAPerson);
     }).pipe(
       Effect.provide(
