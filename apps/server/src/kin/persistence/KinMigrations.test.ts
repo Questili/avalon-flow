@@ -6099,3 +6099,23 @@ it.effect("K283 adds the outside media triggers once and is safe to run twice", 
     assert.deepStrictEqual(yield* triggers, names);
   }).pipe(Effect.provide(layer)),
 );
+
+it.effect("K284 adds the hot-path indexes once and is safe to run twice", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* runKinMigrations();
+    const indexes = sql<{ name: string }>`SELECT name FROM sqlite_master WHERE type = 'index'
+      AND name IN ('idx_kin_events_agent_wakeup', 'idx_kin_records_open_work_load') ORDER BY name`;
+    const names = [
+      { name: "idx_kin_events_agent_wakeup" },
+      { name: "idx_kin_records_open_work_load" },
+    ];
+    assert.deepStrictEqual(yield* indexes, names);
+    yield* sql`DROP INDEX idx_kin_events_agent_wakeup`;
+    yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 284`;
+    assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(284));
+    yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 284`;
+    assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(284));
+    assert.deepStrictEqual(yield* indexes, names);
+  }).pipe(Effect.provide(layer)),
+);
