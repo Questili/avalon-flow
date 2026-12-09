@@ -4642,12 +4642,9 @@ const make = Effect.gen(function* () {
       | {
           readonly _tag: "held";
           readonly askId: string;
-          readonly result: KinConnectionCallResult;
+          readonly result: typeof KinConnectionCallResult.Type;
         };
-    const runSoloCalendar = Effect.fnUntraced(function* (): Effect.fn.Return<
-      CallOut,
-      KinChatError | SqlError.SqlError
-    > {
+    const runSoloCalendar = Effect.fnUntraced(function* () {
       let current = preparedCalendar!;
       for (let attempt = 0; attempt < 3; attempt++) {
         const written = yield* writeSoloCalendarOnce(current.prepared).pipe(Effect.result);
@@ -4656,7 +4653,7 @@ const make = Effect.gen(function* () {
             _tag: "done" as const,
             result: written.success,
             text: resultText({ label: row.label, tool: definition, result: written.success }),
-          };
+          } satisfies CallOut;
         }
         const error = written.failure;
         if (isGatewayError(error) && answeredWith(error, 412)) {
@@ -4671,7 +4668,11 @@ const make = Effect.gen(function* () {
               { ...entry, mark: "sendsMail" },
               fresh,
             );
-            return { _tag: "held" as const, askId: asked.askId, result: asked.result };
+            return {
+              _tag: "held" as const,
+              askId: asked.askId,
+              result: asked.result,
+            } satisfies CallOut;
           }
           current = fresh;
           continue;
@@ -4687,7 +4688,7 @@ const make = Effect.gen(function* () {
         target: row.connectionId,
         args: loggedArgs,
         allowPersonalMailbox: row.personId != null,
-        execute: (): Effect.Effect<CallOut, KinChatError | SqlError.SqlError> =>
+        execute: () =>
           preparedCalendar !== undefined
             ? runSoloCalendar()
             : (provider === undefined

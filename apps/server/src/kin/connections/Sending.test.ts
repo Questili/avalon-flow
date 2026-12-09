@@ -3,6 +3,7 @@ import { KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import { googleMail } from "./Google.ts";
 import { KinGatewayError } from "./McpGateway.ts";
@@ -124,7 +125,7 @@ describe("solo calendar safety invariants (H1, H2, H3, SF3, SF4)", () => {
       })),
       tool,
       args,
-    });
+    }).pipe(Effect.provideService(SqlClient.SqlClient, {} as SqlClient.SqlClient));
 
   it.effect(
     "H1 (inverted P1): a send-as alias counts as another invitee and requires Confirm",

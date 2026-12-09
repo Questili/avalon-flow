@@ -250,10 +250,9 @@ type Gates = {
   file?: Effect.Effect<void>;
   send?: () => Promise<void>;
   calendarDelete?: (url: URL) => void;
-  calendarRequest?: (
-    url: URL,
-    method: string | undefined,
-  ) => void | Response | Promise<void | Response>;
+  calendarRequest?:
+    | ((url: URL, method: string | undefined) => void | Response | Promise<void | Response>)
+    | undefined;
   fakeNow?: () => number;
   alertRead?: Effect.Effect<void>;
   /** Where a look in Sent holds, before its list request reaches the mailbox. */
@@ -6970,10 +6969,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             provider: service,
             address,
             name: "Rhea",
-            sendAs: [
-              { address, name: "Rhea", isDefault: true },
-              { address: groupAlias, name: "Sales", isDefault: false },
-            ],
+            aliases: [groupAlias],
           });
           const connectionId = yield* connect(fake, service, address);
           const connections = yield* KinConnections;
