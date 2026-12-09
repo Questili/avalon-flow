@@ -21,7 +21,6 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 
 import { AssetSigner } from "../../assets/AssetSigner.ts";
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
@@ -33,6 +32,7 @@ import { memberReads } from "../chat/sharing.ts";
 import { KinServer } from "../KinServer.ts";
 import { storedStamp, webAddressForFetch } from "../lead/OutsideContent.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
+import { onWriter } from "../persistence/onWriter.ts";
 import { extractMessageOutsideMedia, mayContainOutsideMedia } from "./markdownExtract.ts";
 import { kinViewerSession, mintOutsideMediaUrl, type OutsideMediaClaims } from "./tokens.ts";
 
@@ -352,7 +352,7 @@ const keepUnstored = Effect.fn("KinOutsideMedia.keepUnstored")(function* (
         WHERE kin_message_outside_media.position < 0`,
     { discard: true },
   );
-  return yield* NodeSqliteClient.onWriter(sql.withTransaction(write)).pipe(
+  return yield* onWriter(sql.withTransaction(write)).pipe(
     Effect.as(true),
     Effect.catch((cause) =>
       Effect.logWarning(
