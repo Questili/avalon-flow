@@ -63,6 +63,20 @@ export default Effect.gen(function* () {
   const [readers] =
     yield* sql`SELECT 1 FROM pragma_table_info('kin_file_changes') WHERE name = 'readers_json'`;
   if (readers === undefined) yield* sql`ALTER TABLE kin_file_changes ADD COLUMN readers_json TEXT`;
+  // Under Money, Kin's own mark is `owners_only` alone, which Money opens; an "owners only"
+  // audience is a person's, and shuts everyone out. What Kin made there with both loses the
+  // audience; mail and found keep theirs, and so does a label a person set.
+  yield* sql`UPDATE kin_files SET audience = NULL
+    WHERE owners_only = 1 AND audience = 'owners'
+      AND (role IS NULL OR role NOT IN ('mail', 'found'))
+      AND EXISTS (SELECT 1 FROM kin_files m WHERE m.org_id = kin_files.org_id AND m.role = 'money'
+        AND (m.file_id = kin_files.file_id
+          OR m.file_id IN (SELECT value FROM json_each(kin_files.chain_json))))
+      AND NOT EXISTS (SELECT 1 FROM kin_files x WHERE x.org_id = kin_files.org_id
+        AND x.role IN ('mail', 'found')
+        AND x.file_id IN (SELECT value FROM json_each(kin_files.chain_json)))
+      AND NOT EXISTS (SELECT 1 FROM kin_file_changes c WHERE c.org_id = kin_files.org_id
+        AND c.file_id = kin_files.file_id AND c.op = 'label' AND c.actor_kind <> 'system')`;
   // A task's folder follows the task now; Kin's own owners-only mark on a labelled task's folder
   // kept out the very person who labelled it. A label a person set stays.
   yield* sql`UPDATE kin_files SET audience = NULL

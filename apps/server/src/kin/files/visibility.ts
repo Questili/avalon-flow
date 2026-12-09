@@ -257,8 +257,9 @@ const gatesOf = (chain: ReadonlyArray<Row>) =>
   });
 /**
  * A chain's reach as structure, the same whoever is on the team today. Kin's own owners-only mark
- * under Money (`money`) opens to people with Money; any other owners-only mark to nobody below the
- * owner level. What came from a mailbox is no money's: Money's mark keeps it to the owners.
+ * (`ownersOnly`) under Money (`money`) opens to people with Money; a person's "owners only"
+ * (`audience`), and Kin's mark anywhere else, to nobody below the owner level. What came from a
+ * mailbox is no money's: Money's mark keeps it to the owners.
  */
 export type Reach = {
   readonly owners: boolean;
@@ -271,10 +272,7 @@ export const reachOf = (chain: ReadonlyArray<Row>): Reach => {
   const money = moneyItem(chain);
   const kinMark = chain.some((node) => node.ownersOnly === 1);
   return {
-    owners: chain.some(
-      (node) =>
-        (node.audience === "owners" && node.ownersOnly !== 1) || (!money && node.ownersOnly === 1),
-    ),
+    owners: chain.some((node) => node.audience === "owners" || (!money && node.ownersOnly === 1)),
     ...(money && kinMark ? { money: true } : {}),
     gates: [...new Set(gatesOf(chain))].toSorted(),
   };
@@ -345,7 +343,8 @@ export const sees = (
           chain.every((node) => {
             const trashed = reachIn(node);
             return (
-              (node.ownersOnly === 1 ? money : node.audience !== "owners") &&
+              node.audience !== "owners" &&
+              (node.ownersOnly !== 1 || money) &&
               (trashed === undefined ||
                 (!trashed.owners &&
                   (trashed.money !== true || person.money) &&

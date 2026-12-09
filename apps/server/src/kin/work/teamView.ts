@@ -408,7 +408,7 @@ const fileChainOpen = (sql: SqlClient.SqlClient, personId: KinPersonId | Stateme
         AND z.file_id IN (SELECT value FROM json_each(s.chain_json)))
     AND NOT EXISTS (SELECT 1 FROM kin_files n WHERE n.org_id = s.org_id
       AND (n.file_id = s.file_id OR n.file_id IN (SELECT value FROM json_each(s.chain_json)))
-      AND ((n.audience = 'owners' AND n.owners_only = 0)
+      AND (n.audience = 'owners'
         OR (n.owners_only = 1 AND NOT ${moneyOpen(sql, personId)})
         OR (${recordFolder(sql, folderRole(sql))}
           AND NOT ${gateSeen(sql, personId, sql`substr(${folderRole(sql)}, instr(${folderRole(sql)}, ':') + 1)`)})

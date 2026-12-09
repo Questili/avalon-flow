@@ -15,7 +15,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import { resolveAttachmentPathById } from "../../attachmentStore.ts";
 import { CHARACTER_ORIGIN } from "../work/docs.ts";
 import { iso } from "../work/recordRows.ts";
-import { asChatError, disk, type FilesCore, ownersRole } from "./core.ts";
+import { asChatError, disk, type FilesCore, moneyRole, ownersRole } from "./core.ts";
 import {
   ancestry,
   chainIn,
@@ -265,7 +265,10 @@ export const withUpkeep = (core: FilesCore) => {
                 sourceKey,
                 docVersion: doc.version,
                 ...(ownersRole(home.split(":")[0]!)
-                  ? { audience: "owners", ownersOnly: true }
+                  ? {
+                      ...(moneyRole(home.split(":")[0]!) ? {} : { audience: "owners" }),
+                      ownersOnly: true,
+                    }
                   : odd
                     ? { audience: "owners" }
                     : {}),
@@ -471,7 +474,6 @@ export const withUpkeep = (core: FilesCore) => {
               {
                 mimeType: bill.mimeType,
                 sourceKey: `bill:${bill.sha256}`,
-                audience: "owners",
                 ownersOnly: true,
                 untrusted: bill.mailFrom !== null,
               },

@@ -110,8 +110,19 @@ export const OUTSIDE_FILES =
   "This turn read text from outside the company, so it can only read files now: it can't move, rename, delete, restore or share one. Say what you'd do; a person can.";
 const OWNERS_ONLY = "Only the owner or a co-owner can do that, from their own Avalon Flow app.";
 /** Money and From mail, and every folder under their roles: the owners' by rule, wherever they go. */
-export const ownersRole = (role: string) =>
-  role === "found" || role === "money" || role.startsWith("money.") || role === "mail";
+export const ownersRole = (role: string) => role === "found" || moneyRole(role) || role === "mail";
+export const moneyRole = (role: string) => role === "money" || role.startsWith("money.");
+/**
+ * Kin's own owners-only mark can't be lifted. What can be, on such an item, is a person's own
+ * "owners only" laid over it under Money, which takes it back to Kin's mark: Money's people.
+ */
+const kinMarkFixed = (chain: ReadonlyArray<Row>) => {
+  const row = chain.at(-1);
+  return (
+    row?.ownersOnly === 1 &&
+    !(row.audience === "owners" && chain.some((node) => node.role === "money"))
+  );
+};
 export const OWNERS_ALWAYS = "Money and From mail stay the owners' only, wherever they are.";
 // A doc's own changes go through its doc (`docItems.ts`); these refusals keep any other way out.
 const DOC_IN_DOCS = "Rename, delete or bring back a doc on its own.";
@@ -1772,7 +1783,8 @@ export function build(
         ? {
             kind: "folder",
             name: fileNameOf(name, ""),
-            audience: "owners",
+            // Money's folders carry Kin's mark alone, which Money opens; mail and found stay shut.
+            audience: moneyRole(role) ? null : "owners",
             ownersOnly: true,
             role,
           }
@@ -3391,7 +3403,7 @@ export function build(
         if (row.parentId === null) return yield* invalid(TOP);
         if (row.kind !== kind)
           return yield* invalid(kind === "folder" ? "That isn't a folder." : "That isn't a file.");
-        if (row.ownersOnly === 1 && audience !== "owners") return yield* refused(OWNERS_ALWAYS);
+        if (kinMarkFixed(chain) && audience !== "owners") return yield* refused(OWNERS_ALWAYS);
         // The item and everything in it, so the plan is void once anything is added or changed.
         const outcomes = outcomesOf(
           yield* movePlan(draftOf(orgId), chain),
@@ -3557,7 +3569,7 @@ export function build(
               destinations.set(parentId, back);
               const name = step.fromName!;
               if (label !== undefined && row.audience !== label.afterAudience) return yield* stale;
-              if (label !== undefined && row.ownersOnly === 1 && label.beforeAudience !== "owners")
+              if (label !== undefined && kinMarkFixed(chain) && label.beforeAudience !== "owners")
                 return yield* refused(OWNERS_ALWAYS);
               const audience = label === undefined ? row.audience : label.beforeAudience;
               const outcomes = outcomesOf(yield* movePlan(draft, chain), back, (one, top) =>
@@ -3582,7 +3594,7 @@ export function build(
             }
             case "label": {
               if (row.audience !== step.afterAudience) return yield* stale;
-              if (row.ownersOnly === 1 && step.beforeAudience !== "owners")
+              if (kinMarkFixed(chain) && step.beforeAudience !== "owners")
                 return yield* refused(OWNERS_ALWAYS);
               const outcomes = outcomesOf(
                 yield* movePlan(draft, chain),
