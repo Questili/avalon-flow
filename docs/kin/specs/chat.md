@@ -147,7 +147,7 @@ export const KinMessage = Schema.Struct({
   author: KinAuthor, // set by the server only
   authorRole: KinRole,
   kind: KinMessageKind,
-  body: Schema.String, // Markdown, max 16,000 chars; empty when deleted
+  body: Schema.String, // Markdown; empty when deleted. A person's is at most 16,000 chars; an agent's has no limit, but its turn's final reply posts as parts of about 16,000, cut between paragraphs, lines, sentences or words, never inside code or a link
   intent: Schema.NullOr(KinAgentIntent), // required for agents, null for people
   mentions: Schema.Array(KinMemberId),
   replyTo: Schema.NullOr(KinMessageId),
@@ -384,7 +384,7 @@ export const KinChatStreamEvent = Schema.Union([
 `KinChatToolkit` (**new**, `apps/server/src/kin/mcp/KinChatToolkit.ts`):
 
 - `kin_chat_post({ chatId, body, intent, mentions?, replyTo?, clientMessageId? })`
-- `kin_chat_read({ chatId, afterSeq?, beforeSeq?, limit? })`: messages as data, oldest first within a page. With no `afterSeq` it is the latest page below `beforeSeq` (the end by default). Text from anyone but the owner is wrapped in quoted blocks labelled with the author's role (section 9.4) by the lead spec's brief builder, not here; this tool returns `authorRole` so it can.
+- `kin_chat_read({ chatId, afterSeq?, beforeSeq?, limit?, messageId? })`: messages as data, oldest first within a page. With no `afterSeq` it is the latest page below `beforeSeq` (the end by default). A body over 16,000 characters comes cut, with a note naming its `messageId`; `messageId` reads that one message whole, through the same checks as the page. Text from anyone but the owner is wrapped in quoted blocks labelled with the author's role (section 9.4) by the lead spec's brief builder, not here; this tool returns `authorRole` so it can.
 - `kin_widget_upsert({ chatId, widgetId, revision, type, state, awaiting?, closed? })`: updates an existing task card anchored by the agent's own member. Server-owned state is preserved. Agents never create task cards; creation returns `not_allowed`. Refuses `approval`.
 
 Avalon Flow serves these tools at **`/kin/mcp`**, alongside the existing T3 tools, never in upstream `layerTools`. Two one-line hooks in `server.ts` wrap transport construction and credential issuance; the registry wrapper is the sole Avalon Flow construction root for both WS and MCP. The credential wrapper uses the environment's shared `KinIdentity` instance to give only registered agent threads this endpoint; ordinary threads and subagents retain `/mcp`. The Avalon Flow transport is mounted only when Avalon Flow is enabled and has an isolated MCP registry, authenticates only server-issued provider credentials, and calls `resolveAgent` on every HTTP request. It does not accept OAuth client identities. Credentials become unresolvable when registration changes their required endpoint, and only a new provider session reissues them: an attached live session keeps its dead token and loses every tool. So LEAD-5 registers a lead thread before its first provider session opens and ends it only after its session stops.

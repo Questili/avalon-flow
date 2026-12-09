@@ -1187,7 +1187,7 @@ it.effect.each(["heading", "long page", "long line", "indented code", "Team room
         scenario === "long page"
           ? ["## Work\n" + "a".repeat(10_000), "## People\n" + "b".repeat(10_000)]
           : scenario === "long line"
-            ? ["a".repeat(16_000), "b".repeat(16_000), "c".repeat(1_000)]
+            ? ["a".repeat(16_000) + "b".repeat(16_000) + "c".repeat(1_000)]
             : scenario === "indented code"
               ? ["    vp test run\n\nThen push."]
               : [
@@ -1204,7 +1204,7 @@ it.effect.each(["heading", "long page", "long line", "indented code", "Team room
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect("retains the full reply when a record name would expand it past the row bound", () =>
+it.effect("names a record in a reply part however long the name makes it", () =>
   Effect.gen(function* () {
     const { fake, runId, complete, posted, owner, sql } = yield* setup({
       ask: "What should I do?",
@@ -1219,8 +1219,35 @@ it.effect("retains the full reply when a record name would expand it past the ro
     fake.items = [text("a", 1, body, runId)];
     yield* complete;
     const [stored] = yield* posted;
-    assert.strictEqual(stored?.body.length, body.length);
-    assert.strictEqual(stored?.body, body);
+    assert.strictEqual(stored?.body, `${"a".repeat(15_996)} Confirm Tidewater loading slot`);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("places a staged chart in a reply part the chart takes past 16,000 characters", () =>
+  Effect.gen(function* () {
+    const { chats, identity, owner, chatId, wakeupId, fake, runId, complete, posted } =
+      yield* setup({ ask: "How were signups this week?" });
+    const lead = Option.getOrThrow(
+      yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId }),
+    );
+    const staged = yield* chats.chart(lead, {
+      chatId,
+      clientMessageId: "signups-long",
+      intent: "answer",
+      chart: "bar",
+      title: "Signups",
+      unit: { kind: "count" },
+      labels: ["Mon", "Tue", "Wed"],
+      series: [{ name: "Signups", values: [4, 6, 8] }],
+    });
+    assert.isTrue("figure" in staged);
+    // Not named in the words, so it goes after them, past 16,000.
+    fake.items = [text("a", 1, "Signups doubled. ".repeat(940), runId)];
+    yield* complete;
+    const rows = (yield* posted).filter((row) => row.authorKind === "agent");
+    assert.lengthOf(rows, 1);
+    assert.include(rows[0]?.body, "```kin_chart");
+    assert.isAbove(rows[0]!.body.length, 16_000);
   }).pipe(Effect.provide(layer)),
 );
 

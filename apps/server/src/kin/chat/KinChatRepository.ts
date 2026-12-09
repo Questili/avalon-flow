@@ -8,7 +8,6 @@ import {
   KIN_MONEY_SECTION,
   KIN_TEAM_ROOM_TEAM_ID,
   KIN_MESSAGE_FIGURES_MAX,
-  KIN_MESSAGE_BODY_MAX_LENGTH,
   KIN_FIGURE_SCHEME,
   KinEmbed,
   KinWakeupId,
@@ -1040,14 +1039,13 @@ const make = Effect.gen(function* () {
   const linked = (...args: Parameters<typeof withLinks>) =>
     withLinks(...args).pipe(Effect.provideService(SqlClient.SqlClient, sql));
   // People read an agent's helper threads and entries by their names, never a link or a key.
-  const named_ = (orgId: KinOrgId, chatId: KinChatId, body: string, max = Infinity) =>
+  const named_ = (orgId: KinOrgId, chatId: KinChatId, body: string) =>
     nameThreads(orgId, chatId, body).pipe(
       Effect.flatMap((worded) => nameKeys(orgId, chatId, worded)),
-      Effect.map((named) =>
-        named.body.length > max
-          ? { body, json: null }
-          : { body: named.body, json: named.names.length === 0 ? null : encodeNames(named.names) },
-      ),
+      Effect.map((named) => ({
+        body: named.body,
+        json: named.names.length === 0 ? null : encodeNames(named.names),
+      })),
       Effect.provideService(SqlClient.SqlClient, sql),
     );
   const keepNames = (orgId: KinOrgId, messageId: string, json: string | null) =>
@@ -1518,11 +1516,7 @@ const make = Effect.gen(function* () {
     const placed = new Map<string, typeof StoredFigure.Type>();
     const room = KIN_MESSAGE_FIGURES_MAX - existing.length;
     const accept = (next: string, figure: typeof StoredFigure.Type) => {
-      if (
-        placed.size >= room ||
-        next.length > KIN_MESSAGE_BODY_MAX_LENGTH ||
-        !kinDocBlocks(next).some((block) => block.content === figure.id)
-      )
+      if (placed.size >= room || !kinDocBlocks(next).some((block) => block.content === figure.id))
         return false;
       body = next;
       placed.set(figure.id, figure);
@@ -2656,12 +2650,7 @@ const make = Effect.gen(function* () {
                 : yield* briefForm({ ...input, kind: message.kind, author: message.author });
             const shaped = briefed(kept, input.body, message.body);
             const placed = yield* placeFigures({ ...input, body: shaped.body, previous: message });
-            const named = yield* named_(
-              input.orgId,
-              input.chatId,
-              placed.body,
-              KIN_MESSAGE_BODY_MAX_LENGTH,
-            );
+            const named = yield* named_(input.orgId, input.chatId, placed.body);
             yield* sql`UPDATE kin_messages SET body = ${named.body}, form = ${shaped.form},
               embeds_json = ${placed.embeds.length === 0 ? null : yield* encodeEmbeds(placed.embeds)}
               WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId} AND message_id = ${input.messageId}`;
@@ -2909,12 +2898,7 @@ const make = Effect.gen(function* () {
             // People read an entry by its name, not Kin's key for it.
             const named =
               author._tag === "agent" && input.kind === "text"
-                ? yield* named_(
-                    input.orgId,
-                    input.chatId,
-                    placed.body,
-                    input.placeReplyFigures === undefined ? undefined : KIN_MESSAGE_BODY_MAX_LENGTH,
-                  )
+                ? yield* named_(input.orgId, input.chatId, placed.body)
                 : { body: placed.body, json: null };
             const sourceWakeupId =
               author._tag === "system" && input.kind === "system"
