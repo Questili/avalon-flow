@@ -81,15 +81,15 @@ export const findStoredWebAddress = Effect.fn("KinOutsideContent.findStoredWebAd
 
   const earlierClean = (column: string) => writtenByEarlierCleanTurn(sql, turn, column);
 
-  // 1. Earlier chat messages in chats this turn can read: ONLY a person's own typed words
-  // (`typedSql`, excluding coding-agent keys, carried copies, and take-private copies) or an
-  // agent message an earlier clean turn posted and nobody edited since (an edit names no turn).
-  // System cards/notices (e.g. `Scheduled: <title>.`, `Reminder: <title>.`) never count.
+  // 1. Earlier chat messages this turn can read: a person's own typed text (`typedSql`; a card
+  // tap's words are the agent's) or an agent message an earlier clean turn posted and nobody
+  // edited since (an edit names no turn). System cards/notices never count.
+  const typedText = sql.literal(`(${typedSql("m")} AND m.kind = 'text')`);
   const cleanChatMessage = sql`
     COALESCE(m.posting_wakeup_id, '') <> ${turn.wakeupId}
     AND COALESCE(m.source_wakeup_id, '') <> ${turn.wakeupId}
     AND (
-      ${sql.literal(typedSql("m"))}
+      ${typedText}
       OR (
         m.author_kind = 'agent'
         AND m.edited_at IS NULL
@@ -99,7 +99,7 @@ export const findStoredWebAddress = Effect.fn("KinOutsideContent.findStoredWebAd
   const chatMessages = ownerOnly
     ? yield* sql<{ messageId: string; typed: number; body: string }>`
         SELECT m.message_id AS "messageId",
-          CASE WHEN ${sql.literal(typedSql("m"))} THEN 1 ELSE 0 END AS typed,
+          CASE WHEN ${typedText} THEN 1 ELSE 0 END AS typed,
           m.body
         FROM kin_messages m
         WHERE m.org_id = ${turn.orgId} AND m.status = 'posted'
@@ -123,7 +123,7 @@ export const findStoredWebAddress = Effect.fn("KinOutsideContent.findStoredWebAd
         ORDER BY m.seq DESC`
     : yield* sql<{ messageId: string; typed: number; body: string }>`
         SELECT m.message_id AS "messageId",
-          CASE WHEN ${sql.literal(typedSql("m"))} THEN 1 ELSE 0 END AS typed,
+          CASE WHEN ${typedText} THEN 1 ELSE 0 END AS typed,
           m.body
         FROM kin_messages m
         WHERE m.org_id = ${turn.orgId} AND m.status = 'posted'

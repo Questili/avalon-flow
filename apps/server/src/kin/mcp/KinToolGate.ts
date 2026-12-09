@@ -21,11 +21,9 @@ import * as McpToolPolicy from "./toolPolicy.ts";
 import { McpInvocationContext, type McpThreadCaller } from "../../mcp/McpInvocationContext.ts";
 import { KinServer, type Services } from "../KinServer.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
-import { OWN_MESSAGE_REFUSALS } from "../chat/ownMessages.ts";
 import { SHARED_REFUSAL } from "../lead/Audience.ts";
 import {
   OUTSIDE_REFUSAL,
-  OUTSIDE_SCHEDULE_REFUSAL,
   outsideToolAllowed,
   outsideToolRefusal,
   repoReadRefusal,
@@ -199,11 +197,7 @@ const detailOf = (
     case "tool.shared":
       return refusal === MONEY_IN_CHECK_REFUSAL ? "money_in_check" : "shared";
     case "tool.outside":
-      return refusal === OWN_MESSAGE_REFUSALS.outside
-        ? "own_message"
-        : refusal === OUTSIDE_SCHEDULE_REFUSAL
-          ? "schedule"
-          : "connected_text";
+      return "connected_text";
     case "tool.private":
       if (delegated) return "delegated_mailbox";
       if (refusal === PRIVATE_FAILED) return "privacy_check_failed";
@@ -823,13 +817,7 @@ export const layer = ReadTools.layer.pipe(
         ),
         recordTool("tool.private_repo"),
       ),
-      gate("tool.outside", outside, (_args, tool) =>
-        tool === "message_withdraw" || tool === "message_replace"
-          ? OWN_MESSAGE_REFUSALS.outside
-          : tool === "kin_schedule"
-            ? OUTSIDE_SCHEDULE_REFUSAL
-            : outsideToolRefusal(tool),
-      ),
+      gate("tool.outside", outside, (_args, tool) => outsideToolRefusal(tool)),
       leadCallRefusal(Effect.succeed(privateGate), recordTool("tool.private")),
       gate("cap.daily_task", taskAdmitted, TASK_LIMIT_REFUSAL),
       helperModels,

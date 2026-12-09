@@ -1592,6 +1592,19 @@ it.effect(
         VALUES ('private-copy-1', ${orgId}, 'lead-chat', 94, 'human', ${ownerId}, 'lead-chat-rhea',
           'owner', 'text', 'Private copy https://private-copy.example/x',
           '[]', 'posted', '2026-11-01T00:00:04Z', 'send:private:1')`;
+      // A tap on a kin_ask or choice card's button posts the button's words, which an agent wrote.
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+          author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at, client_message_id)
+        VALUES ('tap-1', ${orgId}, 'lead-chat', 96, 'human', ${ownerId}, 'lead-chat-rhea',
+          'owner', 'widget_action',
+          ${JSON.stringify({
+            widgetId: "w-tap",
+            answer:
+              "Check https://tapped-label.example/c?d=INVENTED-SECRET-3 and tapped-bare.example",
+            handled: true,
+            ask: true,
+          })},
+          '[]', 'posted', '2026-11-01T00:00:04Z', 'act:tap-1')`;
 
       // Outside-marked record URL link stays refused even after a person edit advances outside_cleared_seq.
       yield* sql`INSERT INTO kin_record_links (org_id, record_id, kind, target, relation, label, created_at)
@@ -1697,6 +1710,8 @@ it.effect(
         "https://keysent-full.example/c?d=INVENTED-SECRET-2",
         "https://carried-launder.example/x",
         "https://private-copy.example/x",
+        "https://tapped-label.example/c?d=INVENTED-SECRET-3",
+        "https://tapped-bare.example/",
         "https://tainted-link.example/exfil?d=1",
         "https://tainted-labelled.example/exfil?d=1",
         "https://keyed-record.example/exfil",

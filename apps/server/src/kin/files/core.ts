@@ -2114,6 +2114,32 @@ export function build(
     };
   });
 
+  /**
+   * Whether an agent wrote the bytes `where` names in a turn whose words open no address for
+   * `turn` (`writtenByEarlierCleanTurn`): the change row records the writing turn.
+   */
+  const agentBytesOutsideRule = (
+    turn: { readonly orgId: KinOrgId; readonly wakeupId: string },
+    where: ReturnType<typeof sql.literal>,
+  ) => sql`EXISTS (SELECT 1 FROM kin_file_changes ch
+    WHERE ch.org_id = ${turn.orgId} AND ${where} AND ch.actor_kind = 'agent'
+      AND NOT ${writtenByEarlierCleanTurn(sql, turn, "ch.wakeup_id")})`;
+  const CURRENT_BYTES = sql.literal(
+    "ch.file_id = kin_files.file_id AND ch.after_sha = kin_files.sha256",
+  );
+  /** Whether a file's `sha` came from an agent turn whose addresses don't count for `actor`'s turn. */
+  const agentWroteOutsideRule = Effect.fn("KinFiles.agentWroteOutsideRule")(function* (
+    orgId: KinOrgId,
+    actor: Extract<FilesActor, { readonly _tag: "agent" }>,
+    fileId: string,
+    sha: string,
+  ) {
+    const rows = yield* sql`SELECT 1 FROM kin_files
+      WHERE org_id = ${orgId} AND file_id = ${fileId} AND sha256 = ${sha}
+        AND ${agentBytesOutsideRule({ orgId, wakeupId: actor.wakeupId }, CURRENT_BYTES)}`;
+    return rows.length > 0;
+  });
+
   /** Searches live text/PDF files visible to `actor` for a verbatim web address match. */
   const findWebAddress = Effect.fn("KinFiles.findWebAddress")(function* (
     orgId: KinOrgId,
@@ -2127,21 +2153,22 @@ export function build(
       sha256: string;
       mimeType: string | null;
       changedByKind: string;
+      agentBytes: number;
     }>`SELECT file_id AS "fileId", sha256, mime_type AS "mimeType",
-        changed_by_kind AS "changedByKind"
+        changed_by_kind AS "changedByKind", EXISTS (SELECT 1 FROM kin_file_changes ch
+          WHERE ch.org_id = kin_files.org_id AND ${CURRENT_BYTES} AND ch.actor_kind = 'agent'
+        ) AS "agentBytes"
       FROM kin_files
       WHERE org_id = ${orgId} AND kind = 'file' AND trashed_at IS NULL AND sha256 IS NOT NULL
         AND untrusted = 0
         AND changed_by_key IS NULL
         AND (
           changed_by_kind = 'person'
-          OR (changed_by_kind = 'agent' AND EXISTS (
-            SELECT 1 FROM kin_file_changes ch
-            WHERE ch.org_id = kin_files.org_id AND ch.file_id = kin_files.file_id
-              AND ch.after_sha = kin_files.sha256 AND ch.actor_kind = 'agent'
-              AND ${writtenByEarlierCleanTurn(sql, { orgId, wakeupId: actor.wakeupId }, "ch.wakeup_id")}
-          ))
+          OR EXISTS (SELECT 1 FROM kin_file_changes ch
+            WHERE ch.org_id = kin_files.org_id AND ${CURRENT_BYTES} AND ch.actor_kind = 'agent')
         )
+        -- Who wrote the bytes decides, not who last renamed or moved the file.
+        AND NOT ${agentBytesOutsideRule({ orgId, wakeupId: actor.wakeupId }, CURRENT_BYTES)}
         AND NOT EXISTS (
           SELECT 1 FROM kin_event_outside o
           WHERE o.org_id = kin_files.org_id AND o.event_id = 'file-outside:' || kin_files.file_id
@@ -2165,7 +2192,7 @@ export function build(
     for (const row of readable) {
       const chain = shown.get(row.fileId);
       if (chain === undefined || trashedIn(chain)) continue;
-      const personTyped = row.changedByKind === "person";
+      const personTyped = row.changedByKind === "person" && row.agentBytes === 0;
       const shaKey = `${row.sha256}:${personTyped ? "p" : "a"}`;
       if (seenSha.has(shaKey)) continue;
       seenSha.add(shaKey);
@@ -4355,6 +4382,7 @@ export function build(
     reach,
     bytesFor,
     findWebAddress,
+    agentWroteOutsideRule,
     readForAgent,
     saveForAgent,
     check,

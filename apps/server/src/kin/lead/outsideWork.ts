@@ -11,6 +11,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { companyWorkWithTask, taskOutsideTurn, type WorkWithTask } from "./AgentSession.ts";
 import { effectiveAudience } from "./Audience.ts";
 import { markOutside, outsideStamp, renderSource } from "./OutsideContent.ts";
+import { t3CallArguments } from "./t3Calls.ts";
 
 /** What a company turn reads when a T3 tool would act outside its own work. */
 export const OUTSIDE_WORK_REFUSAL = {
@@ -147,9 +148,12 @@ export const markDelegatedBrief = Effect.fn("KinOutsideWork.markDelegatedBrief")
   args: unknown,
 ) {
   if (!BRIEF_HANDOFF_TOOLS.has(tool) || caller === undefined || !Predicate.isObject(args)) return;
+  // Which thread it reaches, as the tool will read it (decoded, so trimmed).
+  const given = t3CallArguments(tool, args);
+  if (!Predicate.isObject(given)) return;
+  const { action, threadId } = given as Record<string, unknown>;
   // Listing or reading a pending question hands nothing over.
-  if (tool === "t3_pending_request" && (args as Record<string, unknown>).action !== "respond")
-    return;
+  if (tool === "t3_pending_request" && action !== "respond") return;
   const callerWork = yield* companyWorkWithTask(caller);
   const turn = callerWork.turn;
   if (turn === undefined) return;
@@ -175,8 +179,8 @@ export const markDelegatedBrief = Effect.fn("KinOutsideWork.markDelegatedBrief")
     !record.message.startsWith(`${header}\n\n`)
   )
     record.message = `${header}\n\n${record.message}`;
-  if (typeof record.threadId === "string" && record.threadId !== caller) {
-    const targetThread = ThreadId.make(record.threadId);
+  if (typeof threadId === "string" && threadId !== caller) {
+    const targetThread = ThreadId.make(threadId);
     const childRoot = (yield* companyWorkWithTask(targetThread)).taskRoot ?? targetThread;
     yield* markOutside(taskOutsideTurn(turn, childRoot), stamp);
   }

@@ -337,7 +337,7 @@ export const buildWorkSection = Effect.fn("KinWorkPrompt.build")(function* (inpu
       state: row.state,
       due: dueOf(row.dueAt, row.dueAllDay === 1),
       ...(row.dueAt === null ? {} : { dueDay: dayWords(row.dueAt, zone) }),
-      changes: lines.slice(-4),
+      changes: lines.slice(-4).map((line) => standingTitle(line, afterOutside.has(row.recordId))),
       ...namedFacts(about.get(row.recordId)),
     })),
     moreChanged: Math.max(0, all.length - CHANGED_CAP),

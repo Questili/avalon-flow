@@ -851,7 +851,7 @@ it.effect(
         }
         // 4. Unseen URLs and shown URLs with extra query/path data are refused, and so is any
         //    other spelling of a given one (ACP sends the string it asks for): a fragment, host
-        //    or scheme case, a default port, a trailing slash or dot segments.
+        //    or scheme case, a default port, a trailing slash, dot segments or surrounding spaces.
         for (const badUrl of [
           "https://never.example/page",
           "https://docs.example/guide?d=private-secret",
@@ -867,6 +867,8 @@ it.effect(
           "https://Typed.Example/Mixed",
           "https://TYPED.EXAMPLE/Mixed",
           "https://typed.example:443/Mixed",
+          "  https://docs.example/guide\t",
+          " https://typed.example/Mixed",
           "https://attacker-input.example/ignore",
         ]) {
           recorded.length = 0;
@@ -880,7 +882,10 @@ it.effect(
             `${thread} refused ${badUrl}`,
           );
           // A shown address spelled another way names the spelling to use; anything else isn't given.
-          const path = badUrl.replace(/^[^/]*\/\/[^/]*/, "").replace(/\/x\/\.\./, "");
+          const path = badUrl
+            .trim()
+            .replace(/^[^/]*\/\/[^/]*/, "")
+            .replace(/\/x\/\.\./, "");
           const given = /^\/guide\/?(#|$)/.test(path)
             ? pageSpelling("https://docs.example/guide")
             : /^\/slash\/?(#|$)/.test(path)

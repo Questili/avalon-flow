@@ -139,7 +139,7 @@ export const KinDocVersion = Schema.Struct({
   /** The version's file, for a `file` doc. */
   file: Schema.optional(KinDocFile),
   /** Set when this version was saved in a turn that had read outside text; rendered for the viewer. */
-  afterReading: Schema.optional(Schema.String.check(Schema.isMaxLength(300))),
+  afterReading: Schema.optional(Schema.String),
 });
 export type KinDocVersion = typeof KinDocVersion.Type;
 
@@ -203,7 +203,7 @@ export const KinDocLatestSlim = Schema.Struct({
   summary: KinText,
   provenance: Schema.Struct({ by: KinWorkActor }),
   askedBy: Schema.optional(KinPersonId),
-  afterReading: Schema.optional(Schema.String.check(Schema.isMaxLength(300))),
+  afterReading: Schema.optional(Schema.String),
 });
 export type KinDocLatestSlim = typeof KinDocLatestSlim.Type;
 

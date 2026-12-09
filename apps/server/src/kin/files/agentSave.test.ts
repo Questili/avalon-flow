@@ -8,7 +8,7 @@ import * as Ref from "effect/Ref";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { KinChatError } from "@t3tools/contracts";
+import { KinChatError, KinFileItem } from "@t3tools/contracts";
 import { KinDocRenderer } from "../gendocs/render.ts";
 import { labelledReadByAgent, markOutside, outsideToolAllowed } from "../lead/OutsideContent.ts";
 import { pdf } from "../work/statements/statementPdf.testkit.ts";
@@ -38,6 +38,7 @@ const freshFiles = makeFilesTestLayer();
 const test = filesTest(freshFiles);
 const isKinChatError = Schema.is(KinChatError);
 const decodeSave = Schema.decodeUnknownSync(SaveResult);
+const encodeItem = Schema.encodeUnknownEffect(KinFileItem);
 const clientFolder = Effect.fn("test.clientFolder")(function* (
   files: KinFiles["Service"],
   sql: SqlClient.SqlClient,
@@ -454,7 +455,7 @@ test("saving a file after an outside read succeeds and carries the outside-read 
     assert.isTrue(yield* labelledReadByAgent({ orgId, agentId: finance }, "file", saved.id));
   }));
 
-test("findWebAddress authorizes only person uploads and clean agent saves, excluding key/system/outside files", () =>
+test("findWebAddress authorizes only person uploads and clean agent saves, judged by who wrote the bytes (not who renamed them), excluding key/system/outside files", () =>
   Effect.gen(function* () {
     const { files, sql, upload } = yield* setup;
     const parentId = yield* clientFolder(files, sql);
@@ -470,7 +471,7 @@ test("findWebAddress authorizes only person uploads and clean agent saves, exclu
       "Full https://person-file.example/doc and bare person-bare.example",
     );
     // Clean agent save: allows full URL, NOT bare domain.
-    yield* files.saveForAgent(
+    const agentSaved = yield* files.saveForAgent(
       orgId,
       auth,
       { parentId, name: "agent-links.txt" },
@@ -535,6 +536,10 @@ test("findWebAddress authorizes only person uploads and clean agent saves, exclu
       VALUES (${orgId}, 'finance', ${actor.wakeupId}, 'fixture', 1, 'running', '[]')`;
     assert.isUndefined(yield* findIn(actor.wakeupId, ...agentFile));
     assert.isUndefined(yield* findIn("later-turn", ...agentFile));
+    // A person renaming it doesn't make the agent's bytes theirs, nor its running turn finished.
+    yield* files.rename(orgId, owner, agentSaved.id, "agent-links-renamed.txt");
+    assert.isUndefined(yield* findIn(actor.wakeupId, ...agentFile));
+    assert.isUndefined(yield* findIn("later-turn", ...agentFile));
     yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = ${actor.wakeupId}`;
     const find = (host: string, wantFull: string, expectBare = false) =>
       findIn("later-turn", host, wantFull, expectBare);
@@ -556,4 +561,130 @@ test("findWebAddress authorizes only person uploads and clean agent saves, exclu
     assert.isUndefined(yield* find("system-file.example", "https://system-file.example/exfil"));
     assert.isUndefined(yield* find("tainted-file.example", "https://tainted-file.example/exfil"));
     assert.isUndefined(yield* find("stamped-file.example", "https://stamped-file.example/exfil"));
+  }));
+
+/** The rows `writtenByEarlierCleanTurn` reads for the finance lead's turns. */
+const seedFinanceTurns = Effect.fn("test.seedFinanceTurns")(function* (
+  sql: SqlClient.SqlClient,
+  turns: ReadonlyArray<readonly [string, "running" | "completed"]>,
+) {
+  yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id,
+      created_at)
+    VALUES ('finance', ${orgId}, 'Finance', 'lead', ${rhea}, '2026-11-03T00:00:00Z')`;
+  yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+    VALUES ('address-owner-chat', ${orgId}, 'direct', ${`${rhea}:finance`}, 0,
+      '2026-11-03T00:00:00Z')`;
+  yield* sql`INSERT INTO kin_leads (org_id, agent_id, name, level, level_since, thread_id,
+      models_json, worker_projects_json, owner_chat_id)
+    VALUES (${orgId}, 'finance', 'Finance', 'L3', 0, 'finance-thread', '{}', '[]',
+      'address-owner-chat')`;
+  for (const [wakeupId, status] of turns)
+    yield* sql`INSERT INTO kin_wakeups (org_id, agent_id, wakeup_id, model, started_at, status,
+        event_ids)
+      VALUES (${orgId}, 'finance', ${wakeupId}, 'fixture', 1, ${status}, '[]')`;
+});
+
+test("C: a marked turn replaces a clean file in place: the earlier version stays and opens again, the new one is marked, and its addresses don't count", () =>
+  Effect.gen(function* () {
+    const { files, sql } = yield* setup;
+    const parentId = yield* clientFolder(files, sql);
+    yield* seedFinanceTurns(sql, [
+      ["clean-turn", "completed"],
+      ["marked-turn", "running"],
+    ]);
+    const clean = { ...agent, forPerson: rhea, wakeupId: "clean-turn" } as Extract<
+      FilesActor,
+      { _tag: "agent" }
+    >;
+    const marked = { ...clean, wakeupId: "marked-turn" };
+    const bytes = (body: string) => () => Effect.succeed(new TextEncoder().encode(body));
+    const first = yield* files.saveForAgent(
+      orgId,
+      Effect.succeed(clean),
+      { parentId, name: "Brief.txt" },
+      "first",
+      bytes("Clean brief: https://clean-brief.example/a"),
+    );
+    yield* markOutside({ orgId, wakeupId: "marked-turn" }, "conn-mail", [
+      { k: "mail", id: "conn-mail", from: "Lena Rao <lena@brightwell.example>", subject: "Rates" },
+    ]);
+    const second = yield* files.saveForAgent(
+      orgId,
+      Effect.succeed(marked),
+      { id: first.id, revision: first.revision },
+      "second",
+      bytes("Marked brief: https://marked-brief.example/x?d=1"),
+    );
+    assert.strictEqual(second.id, first.id, "replaced in place");
+    assert.notStrictEqual(second.revision, first.revision);
+
+    const view = yield* files.get(orgId, owner, { id: first.id });
+    assert.isTrue(view.item.untrusted);
+    assert.include(view.item.afterReading, "Lena Rao");
+
+    const later = { ...clean, wakeupId: "later-turn" };
+    const marked1 = "https://marked-brief.example/x?d=1";
+    const finds = (as: typeof clean) =>
+      files.findWebAddress(orgId, as, "marked-brief.example", (text) =>
+        text.includes(marked1) ? marked1 : undefined,
+      );
+    assert.isUndefined(yield* finds(marked), "the turn that wrote it");
+    yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'marked-turn'`;
+    assert.isUndefined(yield* finds(later), "a later turn");
+    assert.isTrue(
+      yield* files.agentWroteOutsideRule(orgId, later, first.id, second.revision),
+      "a later turn reading it remembers none of its links",
+    );
+
+    const history = yield* files.activity(orgId, owner, { folderId: parentId });
+    const write = history.changes.find(
+      (change) => change.item.id === first.id && change.op === "write",
+    );
+    assert.isDefined(write);
+    yield* files.undo(orgId, owner, write!.batchId);
+    assert.include(
+      (yield* files.readForAgent(orgId, clean, { id: first.id }, 0)).text,
+      "Clean brief: https://clean-brief.example/a",
+      "the earlier version is kept and opens again",
+    );
+  }));
+
+test("B: a file's outside-read label lists every read whole and still goes over the wire", () =>
+  Effect.gen(function* () {
+    const { files, sql } = yield* setup;
+    const parentId = yield* clientFolder(files, sql);
+    const actor = { ...agent, forPerson: rhea, wakeupId: "long-label-turn" } as Extract<
+      FilesActor,
+      { _tag: "agent" }
+    >;
+    const subjects = Array.from(
+      { length: 6 },
+      (_, n) =>
+        `Invented subject ${n + 1}: ${"quarterly freight rates and terms ".repeat(2).trim()}`,
+    );
+    yield* markOutside(
+      { orgId, wakeupId: actor.wakeupId },
+      "conn-mail",
+      subjects.map((subject, n) => ({
+        k: "mail" as const,
+        id: "conn-mail",
+        from: `Sender ${n + 1} <sender${n + 1}@brightwell.example>`,
+        subject,
+      })),
+    );
+    const saved = yield* files.saveForAgent(
+      orgId,
+      Effect.succeed(actor),
+      { parentId, name: "Rates.txt" },
+      "long label",
+      () => Effect.succeed(new TextEncoder().encode("Invented rates")),
+    );
+    const view = yield* files.get(orgId, owner, { id: saved.id });
+    const label = view.item.afterReading ?? "";
+    assert.isAbove(label.length, 300);
+    for (const subject of subjects) assert.include(label, subject);
+    const wire = (yield* encodeItem(view.item)) as {
+      afterReading?: string;
+    };
+    assert.strictEqual(wire.afterReading, label);
   }));

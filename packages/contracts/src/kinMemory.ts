@@ -101,7 +101,7 @@ export const KinMemoryListItem = Schema.Struct({
   /** Marks the words listed. Pass it back so a choice applies only if the item still reads so. */
   version: Schema.optional(Schema.String),
   /** Set when the item was saved in a turn that had read outside text; rendered for the viewer. */
-  afterReading: Schema.optional(Schema.String.check(Schema.isMaxLength(300))),
+  afterReading: Schema.optional(Schema.String),
 });
 export type KinMemoryListItem = typeof KinMemoryListItem.Type;
 export const KinMemoryListResult = Schema.Struct({

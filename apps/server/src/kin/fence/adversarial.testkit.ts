@@ -70,6 +70,7 @@ import { KinDevFakes } from "../connections/DevFakes.ts";
 import { kinDevFakes } from "../connections/DevFakeVendors.ts";
 import { fileStore, makeFakeMail } from "../connections/FakeMail.ts";
 import * as Connections from "../connections/mcp.ts";
+import * as KinFilesReadMcp from "../files/mcp/readHandlers.ts";
 import * as KinFilesSaveMcp from "../files/mcp/saveHandler.ts";
 import * as Kin from "../layer.ts";
 import { KinChatToolkit, handlers as chatHandlers } from "../mcp/KinChatToolkit.ts";
@@ -167,6 +168,7 @@ const registrations = Layer.mergeAll(
   registerToolkit(webTools, webHandlers),
   registerLeadToolkit(KinChatToolkit, chatHandlers),
   KinFilesSaveMcp.registration,
+  KinFilesReadMcp.registration,
   selected(
     Toolkit.make(
       KinLeadToolkit.tools.kin_ask,

@@ -132,7 +132,9 @@ export const feedSchedules = Effect.fn("KinNumbers.feedSchedules")(function* (or
     patch: string;
     running: number;
     effective: string;
+    sourceEvent: string;
   }>`SELECT s.schedule_id AS "scheduleId", s.agent_id AS "agentId", s.chat_id AS "chatId",
+      s.source_event AS "sourceEvent",
       c.patch_json AS patch, s.configured_on AS running,
       json_array(s.owner_time_json, s.content_sha256, s.loose_at, s.schedule_json, s.prompt,
         s.pending_enabled, s.native_enabled) AS effective

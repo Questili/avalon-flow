@@ -92,20 +92,17 @@ import { turnSensitive } from "../work/sensitiveReads.ts";
 import { TurnEvent } from "./eventIds.ts";
 import {
   OUTSIDE_REFUSAL,
-  OUTSIDE_SCHEDULE_REFUSAL,
   itemSource,
   labelledReadByAgent,
   markLabelledRead,
   markOutside,
-  outsideSource,
   outsideStamp,
   outsideToolAllowed,
   recordSetup,
   renderLabelledForAgent,
+  replacementStamp,
   setUpHere,
   snapshotSource,
-  stampKey,
-  stampReads,
   stampedTextSurvives,
   turnAllTypedByPerson,
 } from "./OutsideContent.ts";
@@ -860,7 +857,7 @@ const make = Effect.gen(function* () {
         provideSql,
       ))
     )
-      return yield* invalid(schedule ? OUTSIDE_SCHEDULE_REFUSAL : OUTSIDE_REFUSAL);
+      return yield* invalid(OUTSIDE_REFUSAL);
     yield* checkSource(ctx, input.sourceEventId);
     const source = (yield* writerAuthority.resolve(ctx.orgId, ctx.wakeupId)).sources.get(
       input.sourceEventId,
@@ -1105,23 +1102,12 @@ const make = Effect.gen(function* () {
     },
     prior: { readonly stamp: string; readonly texts: ReadonlyArray<string> } | undefined,
   ) {
-    const turnStamp = yield* outsideStamp(ctx).pipe(provideSql);
-    if (prior === undefined) return turnStamp;
-    // Text it can't read back can't be shown replaced, so the mark stays.
-    const replacedByPerson =
-      turnStamp === undefined &&
-      prior.texts.some((text) => text !== "") &&
-      (yield* turnAllTypedByPerson(ctx, input.sourceEventId).pipe(provideSql)) &&
-      !stampedTextSurvives(
-        prior.texts.filter((text) => text !== ""),
-        [input.what, input.title ?? ""],
-      );
-    if (replacedByPerson) return undefined;
-    if (turnStamp === undefined) return prior.stamp;
-    return outsideSource(stampKey(turnStamp), [
-      ...stampReads(turnStamp),
-      ...stampReads(prior.stamp),
-    ]);
+    return yield* replacementStamp(
+      ctx,
+      input.sourceEventId,
+      [input.what, input.title ?? ""],
+      prior,
+    ).pipe(provideSql);
   });
   const checkCancel = Effect.fn("LeadMemory.checkCancel")(function* (
     ctx: Effect.Success<ReturnType<typeof resolve>>,
