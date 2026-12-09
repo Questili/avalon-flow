@@ -248,21 +248,22 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
       ),
       Effect.asVoid,
     );
-    const watchdog = Effect.gen(function* () {
-      while (true) {
-        const now = yield* Clock.currentTimeMillis;
-        const remaining = UPLOAD_STALL_MS - (now - lastProgress);
-        if (remaining <= 0) {
-          return yield* Effect.fail(
-            new SocialProviderError({
-              kind: "unavailable",
-              message: `Uploading the file to ${provider.label} stalled with no progress. Nothing is known to have changed there.`,
-            }),
-          );
-        }
-        yield* Effect.sleep(Duration.millis(remaining));
-      }
-    });
+    // Wakes when a stall could first be due; `raceFirst` stops it once the upload ends.
+    const watchdog: Effect.Effect<never, SocialProviderError> = Effect.suspend(() =>
+      Clock.currentTimeMillis.pipe(
+        Effect.flatMap((now) => {
+          const remaining = UPLOAD_STALL_MS - (now - lastProgress);
+          return remaining <= 0
+            ? Effect.fail(
+                new SocialProviderError({
+                  kind: "unavailable",
+                  message: `Uploading the file to ${provider.label} stalled with no progress. Nothing is known to have changed there.`,
+                }),
+              )
+            : Effect.sleep(Duration.millis(remaining)).pipe(Effect.andThen(watchdog));
+        }),
+      ),
+    );
     return yield* Effect.raceFirst(
       makeEffect(onProgress).pipe(Effect.provideService(HttpClient.HttpClient, http)),
       watchdog,

@@ -1821,15 +1821,16 @@ it.effect("media uploads follow transfer progress past 30 seconds and fail when 
         const reader = request.body!.getReader();
         const parts: Array<Uint8Array> = [];
         try {
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
+          let read = await reader.read();
+          while (!read.done) {
+            const value = read.value;
             chunksSeen++;
             parts.push(value);
             nextChunkReady?.(false);
             await new Promise<void>((resolve) => {
               gates.push(resolve);
             });
+            read = await reader.read();
           }
         } finally {
           nextChunkReady?.(true);
