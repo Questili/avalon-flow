@@ -2356,3 +2356,121 @@ it.live.each([
     Effect.scoped,
   ),
 );
+
+it.live(
+  "divergent merge seeds the index from remote, reuses existing blobs, and batches update-index",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { root, source, git, commit } = yield* fixtureRepository();
+      const base = `${root}/state`;
+      const remote = `${root}/sync-remote.git`;
+      yield* fs.makeDirectory(`${source}/archive`, { recursive: true });
+      for (let i = 0; i < 100; i++)
+        yield* fs.writeFileString(
+          `${source}/archive/${String(i).padStart(3, "0")}.md`,
+          `unchanged fixture file ${i}\n`,
+        );
+      yield* fs.writeFileString(`${source}/to-delete.md`, "remove me locally\n");
+      yield* fs.writeFileString(`${source}/mode-change.sh`, "#!/bin/sh\necho ok\n");
+      yield* fs.writeFileString(`${source}/local-edit.md`, "base content\n");
+      yield* fs.makeDirectory(`${source}/journal`, { recursive: true });
+      yield* fs.writeFileString(`${source}/journal/day.md`, "# Day\n\n## Entry 0\nbase\n");
+      yield* commit(source);
+      yield* git(root, ["clone", "--bare", "--", source, remote]);
+
+      const vcs = yield* VcsProcess.VcsProcess;
+      const calls: Array<{ args: ReadonlyArray<string>; stdin?: string }> = [];
+      let recording = false;
+      const countingVcs = Layer.succeed(
+        VcsProcess.VcsProcess,
+        VcsProcess.VcsProcess.of({
+          run: Effect.fn("MemoryTest.countMergeGit")(function* (input) {
+            if (recording && input.command === "git")
+              calls.push({
+                args: input.args,
+                ...(input.stdin === undefined ? {} : { stdin: input.stdin }),
+              });
+            return yield* vcs.run(input);
+          }),
+        }),
+      );
+
+      yield* Effect.gen(function* () {
+        const memory = yield* Memory.Memory;
+        const initial = yield* memory.prepareWakeup(orgA);
+        const { writer } = yield* memory.ensureCheckouts(orgA);
+        yield* git(writer, ["config", "user.name", "Fixture"]);
+        yield* git(writer, ["config", "user.email", "fixture@example.invalid"]);
+
+        // Local divergent changes: edit, deletion, mode change (same content), and journal append.
+        yield* fs.writeFileString(`${writer}/local-edit.md`, "local edited content\n");
+        yield* fs.remove(`${writer}/to-delete.md`);
+        yield* git(writer, ["update-index", "--chmod=+x", "mode-change.sh"]);
+        yield* fs.writeFileString(
+          `${writer}/journal/day.md`,
+          "# Day\n\n## Entry 0\nbase\n\n## Entry local\nlocal\n",
+        );
+        const local = yield* commit(writer);
+        yield* memory.record(orgA, "main", initial.head, local);
+
+        // Remote divergent changes: remote-only file and journal append.
+        yield* fs.writeFileString(`${source}/remote-only.md`, "remote added content\n");
+        yield* fs.writeFileString(
+          `${source}/journal/day.md`,
+          "# Day\n\n## Entry 0\nbase\n\n## Entry remote\nremote\n",
+        );
+        const remoteTip = yield* commit(source);
+        yield* git(source, ["push", "--", remote, "main"]);
+
+        recording = true;
+        yield* memory.syncCheckout(orgA);
+        recording = false;
+
+        const hashObjectCalls = calls.filter((call) => call.args.includes("hash-object"));
+        const updateIndexCalls = calls.filter((call) => call.args.includes("update-index"));
+        const readTreeCalls = calls.filter((call) => call.args.includes("read-tree"));
+
+        expect(readTreeCalls).toHaveLength(1);
+        expect(readTreeCalls[0]!.args).toContain(remoteTip);
+        expect(readTreeCalls[0]!.args).not.toContain("--empty");
+        // Only newly synthesized blobs (merged journal/day.md and regenerated INDEX.md) are hashed.
+        expect(hashObjectCalls).toHaveLength(2);
+        expect(updateIndexCalls).toHaveLength(1);
+        expect(updateIndexCalls[0]!.args).toContain("--index-info");
+        expect(updateIndexCalls[0]!.args).not.toContain("--cacheinfo");
+
+        const merged = (yield* memory.prepareWakeup(orgA)).head;
+        expect(merged).not.toBe(local);
+        expect(yield* git(writer, ["show", `${merged}:archive/000.md`])).toBe(
+          "unchanged fixture file 0",
+        );
+        expect(yield* git(writer, ["show", `${merged}:archive/099.md`])).toBe(
+          "unchanged fixture file 99",
+        );
+        expect(yield* git(writer, ["show", `${merged}:local-edit.md`])).toBe(
+          "local edited content",
+        );
+        expect(yield* git(writer, ["show", `${merged}:remote-only.md`])).toBe(
+          "remote added content",
+        );
+        expect(yield* git(writer, ["show", `${merged}:journal/day.md`])).toBe(
+          "# Day\n\n## Entry 0\nbase\n\n## Entry remote\nremote\n\n## Entry local\nlocal",
+        );
+        expect((yield* git(writer, ["ls-tree", merged, "--", "to-delete.md"])).trim()).toBe("");
+        expect((yield* git(writer, ["ls-tree", merged, "--", "mode-change.sh"])).trim()).toMatch(
+          /^100755 blob /,
+        );
+      }).pipe(
+        Effect.provide(
+          memoryTestLayer.pipe(
+            Layer.provide(configLayer(base, remote)),
+            Layer.provide(countingVcs),
+          ),
+        ),
+      );
+    }).pipe(
+      Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+      Effect.scoped,
+    ),
+);

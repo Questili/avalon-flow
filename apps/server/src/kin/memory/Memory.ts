@@ -1959,35 +1959,53 @@ const make = Effect.gen(function* () {
                   Effect.gen(function* () {
                     const temp = yield* io(orgId, "journalMerge", fs.makeTempDirectoryScoped());
                     const env = { GIT_INDEX_FILE: `${temp}/index` };
-                    yield* memoryGit(paths.writer, ["read-tree", "--empty"], undefined, env).pipe(
+                    const remoteEntries = metadata.get(next)!;
+                    const localEntries = metadata.get(commit)!;
+                    const knownBlobs = new Set<string>();
+                    for (const entry of remoteEntries.values())
+                      if (entry.mode !== "160000") knownBlobs.add(entry.sha);
+                    for (const entry of localEntries.values())
+                      if (entry.mode !== "160000") knownBlobs.add(entry.sha);
+                    yield* memoryGit(paths.writer, ["read-tree", next], undefined, env).pipe(
                       Effect.mapError(
                         (cause) => new MemoryError({ orgId, operation: "merge", cause }),
                       ),
                     );
                     const expected = new Map<string, { mode: string; sha: string }>();
+                    const updates: string[] = [];
+                    const zeroOid = "0".repeat(head.length);
+                    for (const file of remoteEntries.keys()) {
+                      if (!remoteFiles.has(file)) updates.push(`0 ${zeroOid}\t${file}`);
+                    }
                     for (const [file, bytes] of remoteFiles) {
-                      yield* io(orgId, "mergeBlob", fs.writeFile(`${temp}/blob`, bytes));
                       const mode = modes.get(file) ?? "100644";
-                      const blob =
+                      const sha =
                         mode === "160000"
                           ? bytes.toString("ascii")
-                          : (yield* git(orgId, paths.writer, [
-                              "hash-object",
-                              "-w",
-                              "--no-filters",
-                              `${temp}/blob`,
-                            ])).trim();
-                      expected.set(file, {
-                        mode,
-                        sha:
-                          mode === "160000"
-                            ? bytes.toString("ascii")
-                            : objectHash(bytes, head.length),
-                      });
+                          : objectHash(bytes, head.length);
+                      expected.set(file, { mode, sha });
+                      const seeded = remoteEntries.get(file);
+                      if (seeded?.mode === mode && seeded.sha === sha) continue;
+                      let blob: string;
+                      if (mode === "160000" || knownBlobs.has(sha)) {
+                        blob = sha;
+                      } else {
+                        yield* io(orgId, "mergeBlob", fs.writeFile(`${temp}/blob`, bytes));
+                        blob = (yield* git(orgId, paths.writer, [
+                          "hash-object",
+                          "-w",
+                          "--no-filters",
+                          `${temp}/blob`,
+                        ])).trim();
+                        knownBlobs.add(blob);
+                      }
+                      updates.push(`${mode} ${blob}\t${file}`);
+                    }
+                    if (updates.length > 0) {
                       yield* memoryGit(
                         paths.writer,
-                        ["update-index", "--add", "--cacheinfo", `${mode},${blob},${file}`],
-                        undefined,
+                        ["update-index", "--index-info"],
+                        `${updates.join("\n")}\n`,
                         env,
                       ).pipe(
                         Effect.mapError(
