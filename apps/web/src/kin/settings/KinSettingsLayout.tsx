@@ -107,14 +107,17 @@ export function KinSettingsRow(props: {
   readonly openLabel?: string;
   /** Lets a long main text wrap instead of cutting it: a sentence, not a name. */
   readonly wrap?: boolean;
-  /** Several wide controls: they drop below the text when both don't fit, and the text breaks anywhere. */
-  readonly stack?: boolean;
+  /**
+   * Several wide controls: they drop below the text when both don't fit, and the text breaks
+   * anywhere. `"wide"` keeps the text at least 20rem wide first, for a sentence-long detail.
+   */
+  readonly stack?: boolean | "wide";
   /** `useSearchableSetting(...).id`, so a settings search lands on this row. */
   readonly searchId?: string;
   /** A right-click on the row: the row's own menu, where it has one. */
   readonly onContextMenu?: (event: React.MouseEvent<HTMLDivElement>) => void;
 }) {
-  const stack = props.stack === true;
+  const stack = props.stack === true || props.stack === "wide";
   const text =
     props.wrap === true ? "text-pretty" : stack ? "[overflow-wrap:anywhere]" : "truncate";
   return (
@@ -131,7 +134,9 @@ export function KinSettingsRow(props: {
           {props.leading}
         </span>
       )}
-      <div className={`flex min-w-0 flex-1 flex-col gap-0.5${stack ? " basis-48" : ""}`}>
+      <div
+        className={`flex min-w-0 flex-1 flex-col gap-0.5${props.stack === "wide" ? " basis-80" : stack ? " basis-48" : ""}`}
+      >
         {props.onOpen === undefined ? (
           <span className={`${text} text-sm font-medium text-foreground`}>{props.title}</span>
         ) : (

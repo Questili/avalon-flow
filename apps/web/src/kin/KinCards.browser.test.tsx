@@ -305,6 +305,25 @@ it("a held connection call reads in words, and a long value opens in place", asy
   expect((value.element() as HTMLElement).clientHeight).toBeGreaterThan(clipped);
 });
 
+it("a teammate's held call names who asked in a quiet context line that wraps between words", async () => {
+  setup();
+  await page.viewport(390, 700);
+  const held = heldCall("refund_payment", "Refunds a payment.", { amount: "$40" }) as KinWidget;
+  const drawn = held.state as { send: Record<string, unknown> };
+  const widget = {
+    ...held,
+    state: { ...drawn, send: { ...drawn.send, askedBy: { name: "Zoya Sheikh", why: "money" } } },
+  } as never;
+  await using screen = await render(view(widget));
+  const asked = screen.getByText(/^Zoya Sheikh asked for this\./);
+  await expect.element(asked).toBeVisible();
+  const style = getComputedStyle(asked.element());
+  const says = getComputedStyle(screen.getByText("Ledgerly says: “Refunds a payment.”").element());
+  expect(style.fontWeight).toBe("400");
+  expect(style.color).toBe(says.color);
+  expect(style.overflowWrap).toBe("break-word");
+});
+
 it("a held call always names its tool, and nothing it is given hides that or the buttons", async () => {
   setup();
   await page.viewport(390, 700);

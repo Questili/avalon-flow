@@ -828,6 +828,8 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.connections.setKey": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.connections.refreshTools": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.connections.setToolModes": "stays in the app: 4 (connections, sign-ins, keys)",
+  "kin.connections.setToolAudience": "stays in the app: 4 (connections, sign-ins, keys)",
+  "kin.connections.setTeammatesAllowed": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.connections.acceptToolChanges": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.connections.update": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.connections.setReach": "stays in the app: 4 (connections, sign-ins, keys)",

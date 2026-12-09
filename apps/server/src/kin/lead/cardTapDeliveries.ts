@@ -58,3 +58,73 @@ export const mailOutcome = Effect.fn("KinLeadDelivery.mailOutcome")(function* (
     FROM latest`;
   return mail;
 });
+
+/**
+ * A teammate's call held on this card for an owner or co-owner, as it stands now: what the chat
+ * it was asked in hears once it is decided. Undefined for any other card.
+ */
+export const heldCallOutcome = Effect.fn("KinLeadDelivery.heldCallOutcome")(function* (
+  orgId: KinOrgId,
+  widgetId: KinWidgetId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [call] = yield* sql<{
+    state: string;
+    reason: string | null;
+    quoted: string | null;
+    tool: string;
+    connection: string;
+    decider: string | null;
+  }>`SELECT k.state, k.reason, json_extract(k.result_json, '$.quoted') AS quoted,
+      k.tool_name AS tool, COALESCE(c.label, 'the connection') AS connection,
+      p.display_name AS decider
+    FROM kin_connection_asks k
+    LEFT JOIN kin_connections c ON c.org_id = k.org_id AND c.connection_id = k.connection_id
+    LEFT JOIN kin_people p ON p.org_id = k.org_id AND p.person_id = k.decided_by
+    WHERE k.org_id = ${orgId} AND k.widget_id = ${widgetId} AND k.teammate_held = 1
+    ORDER BY k.proposed_at DESC, k.rowid DESC LIMIT 1`;
+  return call;
+});
+
+/** What the asking chat's agent is told of a held call, once decided; undefined while it waits. */
+export const heldCallText = (
+  call: NonNullable<Effect.Success<ReturnType<typeof heldCallOutcome>>>,
+) => {
+  const who = call.decider ?? "An owner";
+  const what = `${call.tool} on ${call.connection}`;
+  switch (call.state) {
+    case "sending":
+      return `${who} confirmed ${what}; it is running now, and its result comes in a later message. Don't say it is done yet.`;
+    case "sent":
+      return [
+        `${who} confirmed ${what}, and it ran. Tell the person who asked, in plain words, what came of it from the result below.`,
+        call.quoted,
+      ]
+        .filter((part) => part !== null)
+        .join("\n");
+    case "failed":
+      return `${who} confirmed ${what}, but it didn't go through: ${call.reason ?? "Avalon Flow couldn't run it."} Tell the person who asked, in one short line.`;
+    case "declined":
+      return `${who} declined ${what}, so nothing ran. Tell the person who asked, in one short line.`;
+    case "stale":
+      return `${what} didn't run: ${call.reason ?? "it changed while the card waited."} Tell the person who asked, in one short line.`;
+    default:
+      return undefined;
+  }
+};
+
+/** Whether an ask's wake in `chatId` shows a teammate's held call's result: sensitive, as a read. */
+export const heldResultShown = Effect.fn("KinLeadDelivery.heldResultShown")(function* (
+  orgId: KinOrgId,
+  askId: string,
+  chatId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql`SELECT 1 FROM kin_asks a
+    JOIN kin_connection_asks k ON k.org_id = a.org_id AND k.widget_id = a.widget_id
+    WHERE a.org_id = ${orgId} AND a.ask_id = ${askId} AND a.asker_chat_id = ${chatId}
+      AND a.chat_id <> a.asker_chat_id AND k.teammate_held = 1 AND k.state = 'sent'
+      AND json_extract(k.result_json, '$.quoted') IS NOT NULL
+    LIMIT 1`;
+  return rows.length > 0;
+});
