@@ -1190,7 +1190,7 @@ export const readFromAnchoredDirectory = async (
       if (dirReal === null) return { _tag: "refused", code: "changed" };
       if (fileReal !== null && NodePath.dirname(fileReal) === dirReal) {
         realPath = fileReal;
-      } else if (info.nlink > 1n) {
+      } else if (fileReal !== null && info.nlink > 1n) {
         // macOS may name a hard-linked file by another of its links. It was opened as the single
         // name `fileName` beneath this folder's descriptor without following a link, so it is here.
         realPath = NodePath.join(dirReal, fileName);
