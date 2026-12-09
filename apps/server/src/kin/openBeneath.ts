@@ -6,6 +6,7 @@ import * as NodePath from "node:path";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import type * as Koffi from "koffi";
 
 type FileHandle = NodeFS.promises.FileHandle;
@@ -20,6 +21,8 @@ export interface DescriptorBackend {
   readonly descriptorPath: (handle: FileHandle) => Promise<string | null>;
   /** Flags for a folder that is only walked through, never listed. */
   readonly walkFlags: number;
+  /** Set when the platform needs a backend and has none: why every open is refused. */
+  readonly unavailable?: string;
 }
 
 const { O_RDONLY, O_DIRECTORY = 0, O_NOFOLLOW = 0, O_NONBLOCK = 0 } = NodeFS.constants;
@@ -58,6 +61,8 @@ const openatBackend = (input: {
   const openat = libc.func("int openat(int fd, const char *path, int oflag, ...)");
   const fcntl = libc.func("int fcntl(int fd, int cmd, ...)");
   const close = libc.func("int close(int fd)");
+  // These calls block the event loop for as long as the kernel takes; folders on a stalled
+  // network mount stall the server with them.
   return {
     openChild: async (dir, relative, flags) => {
       // A C string ends at NUL, so libc would open a shorter name; Node refuses such paths too.
@@ -71,7 +76,7 @@ const openatBackend = (input: {
       }
       try {
         // On macOS, opening /dev/fd/<n> duplicates <n>: the same open file, never a new lookup.
-        return await NodeFS.promises.open(`/dev/fd/${raw}`, O_RDONLY);
+        return await NodeFS.promises.open(`/dev/fd/${raw}`, O_RDONLY | (flags & O_NONBLOCK));
       } finally {
         close(raw);
       }
@@ -121,6 +126,7 @@ export const unavailableBackend = (reason: string): DescriptorBackend => ({
   openChild: () => Promise.reject(Object.assign(new Error(reason), { code: "ENOTSUP" })),
   descriptorPath: async () => null,
   walkFlags: O_RDONLY | O_DIRECTORY | O_NOFOLLOW,
+  unavailable: reason,
 });
 
 // Chosen by what works rather than by platform name: a Linux without /proc, or any other
@@ -146,9 +152,7 @@ const selectBackend = async (): Promise<DescriptorBackend | null> => {
     if (chosen !== null) return chosen;
   }
   if (HostProcess.Platform.defaultValue() !== "darwin") return null;
-  const reason = `Avalon Flow can't open files inside a folder safely on this Mac, so it refuses those reads: ${String(failure)}`;
-  Effect.runFork(Effect.logWarning(reason));
-  return unavailableBackend(reason);
+  return unavailableBackend(`its safe way of opening files could not start (${String(failure)})`);
 };
 
 let selected: Promise<DescriptorBackend | null> | undefined;
@@ -160,8 +164,33 @@ let selected: Promise<DescriptorBackend | null> | undefined;
 export const descriptorBackend = (): Promise<DescriptorBackend | null> =>
   (selected ??= selectBackend());
 
+/**
+ * Chooses the backend when the server starts, through its logger, so a Mac that refuses these
+ * reads says so once at start rather than failing quietly at the first preview.
+ */
+export const layerStartupProbe = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const backend = yield* Effect.promise(descriptorBackend);
+    if (backend?.unavailable !== undefined) {
+      yield* Effect.logError(
+        `File previews, downloads and agent file reads are refused on this Mac: ${backend.unavailable}.`,
+      );
+    } else if (backend === null && HostProcess.Platform.defaultValue() === "linux") {
+      yield* Effect.logWarning(
+        "Files inside folders are checked by path on this system, which has no /proc/self/fd.",
+      );
+    }
+  }),
+);
+
+// Vitest sets VITEST; outside a test run the backend can't be swapped.
+const testsOnly = (name: string) => {
+  if (process.env.VITEST === undefined) throw new Error(`${name} is for tests only.`);
+};
+
 /** Tests only: run every caller through a given backend (null: as if the platform had none). */
 export const useDescriptorBackend = (backend: DescriptorBackend | null | undefined) => {
+  testsOnly("useDescriptorBackend");
   selected = backend === undefined ? undefined : Promise.resolve(backend);
 };
 
@@ -174,6 +203,7 @@ export const aroundChildOpen = async (
   name: string,
   around: (open: () => Promise<FileHandle>) => Promise<FileHandle>,
 ): Promise<boolean> => {
+  testsOnly("aroundChildOpen");
   const platform = await descriptorBackend();
   if (platform === null) return false;
   useDescriptorBackend({

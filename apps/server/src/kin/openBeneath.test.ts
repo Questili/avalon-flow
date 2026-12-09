@@ -8,6 +8,8 @@ import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import { assert, describe, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import { vi } from "vite-plus/test";
 
 import { openMediaFile } from "../assets/MediaFile.ts";
@@ -15,6 +17,7 @@ import { readContainedFile } from "./containedFile.ts";
 import {
   type DescriptorBackend,
   descriptorBackend,
+  layerStartupProbe,
   linuxOpenatBackend,
   openCanonicalFile,
   unavailableBackend,
@@ -183,6 +186,16 @@ describe.skipIf(!(onMac || (onLinux && libcOpenat !== null)) || !symlinksSupport
           readContainedFile(file, { allowedRoots: [{ kind: "agent", path: root }] }),
         );
         assert.strictEqual(read._tag, "refused");
+
+        const logs: Array<unknown> = [];
+        yield* Layer.build(layerStartupProbe).pipe(
+          Effect.provide(Logger.layer([Logger.make((entry) => void logs.push(entry.message))])),
+        );
+        assert.lengthOf(logs, 1);
+        assert.include(
+          JSON.stringify(logs),
+          "File previews, downloads and agent file reads are refused on this Mac: no openat here.",
+        );
       }).pipe(Effect.scoped),
     );
 

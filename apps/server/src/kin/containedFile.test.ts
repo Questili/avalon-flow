@@ -566,4 +566,33 @@ describe("readContainedFile", () => {
         );
       }).pipe(Effect.scoped),
   );
+
+  it.effect("refuses a hard link under an agent root even when the caller allows them", () =>
+    Effect.gen(function* () {
+      const root = NodeFS.realpathSync(yield* tempDir);
+      const agentRoot = NodePath.join(root, "agent");
+      const serverRoot = NodePath.join(root, "server");
+      NodeFS.mkdirSync(agentRoot);
+      NodeFS.mkdirSync(serverRoot);
+      const outsideSecret = NodePath.join(root, "secret.txt");
+      NodeFS.writeFileSync(outsideSecret, "CANARY-OUTSIDE");
+      NodeFS.linkSync(outsideSecret, NodePath.join(agentRoot, "linked.txt"));
+      NodeFS.linkSync(outsideSecret, NodePath.join(serverRoot, "linked.txt"));
+
+      const underAgent = yield* Effect.promise(() =>
+        readContainedFile(NodePath.join(agentRoot, "linked.txt"), {
+          allowedRoots: [{ kind: "agent", path: agentRoot, trustedParent: root }],
+          singleLink: false,
+        }),
+      );
+      assert.deepStrictEqual(underAgent, { _tag: "refused", code: "hard_link" });
+      const underServer = yield* Effect.promise(() =>
+        readContainedFile(NodePath.join(serverRoot, "linked.txt"), {
+          allowedRoots: [{ kind: "server", path: serverRoot }],
+          singleLink: false,
+        }),
+      );
+      assert.strictEqual(underServer._tag, "ok");
+    }).pipe(Effect.scoped),
+  );
 });

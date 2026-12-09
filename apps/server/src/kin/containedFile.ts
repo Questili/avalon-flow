@@ -22,7 +22,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { base64UrlDecodeUtf8 } from "../auth/utils.ts";
-import type { OpenMediaFile } from "../assets/MediaFile.ts";
+import { openMediaFile, type OpenMediaFile } from "../assets/MediaFile.ts";
 import * as ServerConfig from "../config.ts";
 import { descriptorBackend, descriptorPath, openRelative } from "./openBeneath.ts";
 
@@ -82,7 +82,10 @@ export interface ReadContainedFileOptions {
   readonly deniedRoots?: ReadonlyArray<string> | undefined;
   /** Maximum byte length to read; refuses with `too_large` if exceeded. */
   readonly maxBytes?: number | undefined;
-  /** Require `nlink === 1` (reject hard links). Defaults to `true`. */
+  /**
+   * Require `nlink === 1` (reject hard links). Defaults to `true`, and is always `true` under an
+   * `"agent"` root: an agent can link a file it may not read into a folder it writes.
+   */
   readonly singleLink?: boolean | undefined;
 }
 
@@ -384,7 +387,8 @@ const openFileBoundToVerifiedRoot = async (
     let kept = false;
     try {
       const info = await handle.stat({ bigint: true });
-      if (!info.isFile() || info.ino === 0n) return null;
+      // A second link may name a file outside the workspace, which an agent can make there.
+      if (!info.isFile() || info.ino === 0n || info.nlink !== 1n) return null;
       const matchesCanonical = async () => {
         const canonicalStat = await NodeFS.promises
           .lstat(canonicalFile, { bigint: true })
@@ -766,6 +770,29 @@ const streamBoundHandle = (
   );
 };
 
+class OpenedFileRefusedError extends Schema.TaggedError<OpenedFileRefusedError>()(
+  "OpenedFileRefusedError",
+  { path: Schema.String },
+) {
+  override get message(): string {
+    return `'${this.path}' isn't a plain file with one link, or changed while it was opened.`;
+  }
+}
+
+/**
+ * The whole of a regular file with one link, read through a descriptor opened without following a
+ * link and without blocking, so a link or a FIFO swapped in at its path is refused, not followed.
+ */
+export const readOpenedFile = Effect.fn("KinContainedFile.readOpenedFile")(function* (
+  filePath: string,
+) {
+  const file = yield* openMediaFile(filePath);
+  if (file === null || file.info.nlink !== 1n) {
+    return yield* new OpenedFileRefusedError({ path: filePath });
+  }
+  return new Uint8Array(yield* Effect.promise(() => file.handle.readFile()));
+}, Effect.scoped);
+
 /** The opened file's own stat, as Effect's `FileSystem.stat` reports one. */
 const openedFileInfo = (info: NodeFS.BigIntStats): FileSystem.File.Info => ({
   type: "File",
@@ -1093,6 +1120,10 @@ export const readFromAnchoredDirectory = async (
     }
   | { readonly _tag: "refused"; readonly code: ContainedFileRefusalCode }
 > => {
+  // One name inside the anchor, never a path through or above it.
+  if (fileName === "" || fileName === "." || fileName === ".." || /[\\/\0]/.test(fileName)) {
+    return { _tag: "refused", code: "traversal" };
+  }
   let handle: NodeFS.promises.FileHandle;
   try {
     handle = await openBeneathAnchor(
@@ -1153,6 +1184,7 @@ type ResolvedAnchor = {
   readonly expectedRootPath: string;
   readonly relative: string;
   readonly hasTrustedParent: boolean;
+  readonly agentWritable: boolean;
 };
 
 const resolveAnchor = async (
@@ -1178,6 +1210,7 @@ const resolveAnchor = async (
           expectedRootPath: realRoot,
           relative,
           hasTrustedParent: true,
+          agentWritable: false,
         };
       }
       continue;
@@ -1234,6 +1267,7 @@ const resolveAnchor = async (
         expectedRootPath,
         relative,
         hasTrustedParent,
+        agentWritable: true,
       };
     }
   }
@@ -1275,7 +1309,8 @@ export const readContainedFile = async (
   if (anchor === null) {
     return { _tag: "refused", code: "outside_root" };
   }
-  const { openStart, rootSegments, expectedRootPath, relative, hasTrustedParent } = anchor;
+  const { openStart, rootSegments, expectedRootPath, relative, hasTrustedParent, agentWritable } =
+    anchor;
   const activeDeniedRoots = deniedRoots.filter((denied) =>
     isWithinRealRoot(denied, expectedRootPath),
   );
@@ -1332,7 +1367,7 @@ export const readContainedFile = async (
 
     const read = await readFromAnchoredDirectory(current, fileName, {
       maxBytes: options.maxBytes,
-      singleLink: options.singleLink,
+      singleLink: agentWritable || options.singleLink,
     });
     if (read._tag === "refused") return read;
 

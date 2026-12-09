@@ -2,6 +2,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import { ThreadId } from "@t3tools/contracts";
@@ -133,6 +134,47 @@ const swapAfterBoundRead = (name: string, swap: () => void) =>
     () => Effect.sync(() => useDescriptorBackend(undefined)),
   );
 
+/** After the bound open of `name` has been checked and closed: just before any later read of it. */
+const swapAfterBoundClose = (name: string, swap: () => void) =>
+  Effect.acquireRelease(
+    Effect.promise(() => {
+      let done = false;
+      return aroundChildOpen(name, async (open) => {
+        const handle = await open();
+        const close = handle.close.bind(handle);
+        Object.assign(handle, {
+          close: async () => {
+            await close();
+            if (!done) {
+              done = true;
+              swap();
+            }
+          },
+        });
+        return handle;
+      });
+    }),
+    () => Effect.sync(() => useDescriptorBackend(undefined)),
+  );
+
+/** Replaces `file` with a FIFO; on release, a writer opens and closes it so no reader stays blocked. */
+const fifoInPlaceOf = (file: string) => () => {
+  NodeFS.unlinkSync(file);
+  NodeChildProcess.execFileSync("mkfifo", [file]);
+};
+const releaseFifo = (file: string) =>
+  Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      try {
+        NodeFS.closeSync(
+          NodeFS.openSync(file, NodeFS.constants.O_WRONLY | NodeFS.constants.O_NONBLOCK),
+        );
+      } catch {
+        // No reader was waiting.
+      }
+    }),
+  );
+
 /** Node's own `fs.createReadStream`, as Effect's Node HTTP platform calls it for a by-path file. */
 const beforeNodeReadStream = (target: string, run: () => void) =>
   Effect.acquireRelease(
@@ -262,5 +304,114 @@ describe.skipIf(!symlinksSupported)("asset route serves only the opened file", (
           expect(served.text).toBe("console.log('safe-script');");
         }),
       ).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "a hard link inside a workspace to a file outside it is refused at mint and at serve",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { shared, workspace, outside, get } = yield* servedWorkspace;
+          const secret = `${outside}/secret.css`;
+          NodeFS.writeFileSync(secret, OUTSIDE);
+          const mint = (resource: Parameters<typeof issueAssetUrl>[0]["resource"]) =>
+            issueAssetUrl({ resource, workspaceRoot: workspace }).pipe(
+              Effect.provide(shared),
+              Effect.option,
+            );
+          const relink = (file: string) => {
+            NodeFS.unlinkSync(file);
+            NodeFS.linkSync(secret, file);
+          };
+
+          NodeFS.linkSync(secret, `${workspace}/linked.txt`);
+          NodeFS.linkSync(secret, `${workspace}/linked.pdf`);
+          const minted = {
+            download: yield* mint({
+              _tag: "draft-workspace-file",
+              cwd: workspace,
+              path: "linked.txt",
+              disposition: "attachment",
+            }),
+            preview: yield* mint({
+              _tag: "workspace-file",
+              threadId: ThreadId.make("thread-bound"),
+              path: "linked.pdf",
+            }),
+          };
+          expect({ download: minted.download._tag, preview: minted.preview._tag }).toEqual({
+            download: "None",
+            preview: "None",
+          });
+
+          NodeFS.writeFileSync(
+            `${workspace}/index.html`,
+            '<link rel="stylesheet" href="style.css">',
+          );
+          NodeFS.writeFileSync(`${workspace}/style.css`, "body{}");
+          NodeFS.writeFileSync(`${workspace}/doc.pdf`, "%PDF-1.7 safe");
+          NodeFS.writeFileSync(`${workspace}/notes.txt`, "safe-notes");
+          const page = yield* mint({
+            _tag: "workspace-file",
+            threadId: ThreadId.make("thread-bound"),
+            path: "index.html",
+          });
+          const pdf = yield* mint({
+            _tag: "workspace-file",
+            threadId: ThreadId.make("thread-bound"),
+            path: "doc.pdf",
+          });
+          const notes = yield* mint({
+            _tag: "draft-workspace-file",
+            cwd: workspace,
+            path: "notes.txt",
+            disposition: "attachment",
+          });
+          if (page._tag === "None" || pdf._tag === "None" || notes._tag === "None") {
+            return expect.unreachable("single-link files mint");
+          }
+          relink(`${workspace}/style.css`);
+          relink(`${workspace}/doc.pdf`);
+          relink(`${workspace}/notes.txt`);
+          const pageUrl = page.value.relativeUrl;
+          const served = [
+            yield* get(`${pageUrl.slice(0, pageUrl.lastIndexOf("/"))}/style.css`),
+            yield* get(pdf.value.relativeUrl),
+            yield* get(notes.value.relativeUrl),
+          ];
+          expect(served.map(({ status }) => status)).toEqual([404, 404, 404]);
+          expect(served.map(({ text }) => text).join("")).not.toContain(OUTSIDE);
+        }),
+      ).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("a favicon swapped for a FIFO after its checks is refused, not waited on", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { shared, workspace, get } = yield* servedWorkspace;
+        const png = `${workspace}/favicon.png`;
+        const icns = `${workspace}/icon.icns`;
+        NodeFS.writeFileSync(png, "invented-png");
+        NodeFS.writeFileSync(icns, "invented-icns");
+        yield* releaseFifo(png);
+        yield* releaseFifo(icns);
+
+        yield* swapAfterBoundClose("favicon.png", fifoInPlaceOf(png));
+        const minted = yield* issueAssetUrl({
+          resource: { _tag: "project-favicon", cwd: workspace },
+        }).pipe(Effect.provide(shared), Effect.option, Effect.timeoutOption("5 seconds"));
+        expect(minted._tag).toBe("Some");
+        useDescriptorBackend(undefined);
+
+        const icon = yield* issueAssetUrl({
+          resource: { _tag: "project-favicon", cwd: workspace },
+          projectFaviconPath: "icon.icns",
+        }).pipe(Effect.provide(shared));
+        expect(claimKind(icon.relativeUrl)).toBe("project-favicon");
+        yield* swapAfterBoundClose("icon.icns", fifoInPlaceOf(icns));
+        const served = yield* get(icon.relativeUrl).pipe(Effect.timeoutOption("5 seconds"));
+        expect(served._tag).toBe("Some");
+      }),
+    ).pipe(Effect.provide(layerTest)),
   );
 });
