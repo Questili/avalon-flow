@@ -407,9 +407,9 @@ const AFTER_READING = "message-after-reading:";
 
 /**
  * Words put in place by a turn that read outside text say so to the chat's people, as a relay
- * does (`afterReading`), named as much as everyone there may see. A later turn that read nothing
- * keeps the label: the words it replaces were always in front of it (its unread and recent
- * messages), so it can't show its own words don't follow them. Withdrawing the message ends it.
+ * does (`afterReading`). It names the mail only in an owner-level person's direct chat: any other
+ * chat may later show its history to someone who may not read that mail (`recordJoin`). A later
+ * turn that read nothing keeps the label (the words it replaces were in front of it).
  */
 const replacedAfterReading = Effect.fnUntraced(function* (
   turn: Turn,
@@ -422,13 +422,14 @@ const replacedAfterReading = Effect.fnUntraced(function* (
   const key = `${AFTER_READING}${messageId}`;
   const [prior] = yield* sql<{ label: string }>`SELECT outside_from AS label
     FROM kin_event_outside WHERE org_id = ${turn.orgId} AND event_id = ${key}`;
-  const [others] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count
-    FROM kin_chat_members p WHERE p.org_id = ${turn.orgId} AND p.chat_id = ${chatId}
-      AND p.principal_kind = 'person' AND p.left_at IS NULL
-      AND NOT ${sql.literal(ownerLevelSql("p.org_id", "p.person_id"))}`;
+  const [owners] = yield* sql<{ only: number }>`SELECT c.kind = 'direct' AND NOT EXISTS (
+      SELECT 1 FROM kin_chat_members p WHERE p.org_id = c.org_id AND p.chat_id = c.chat_id
+        AND p.principal_kind = 'person' AND p.left_at IS NULL
+        AND NOT ${sql.literal(ownerLevelSql("p.org_id", "p.person_id"))}) AS only
+    FROM kin_chats c WHERE c.org_id = ${turn.orgId} AND c.chat_id = ${chatId}`;
   const label = joinRenderedSources([
     ...(prior === undefined ? [] : [prior.label]),
-    renderSource(read, (others?.count ?? 0) === 0),
+    renderSource(read, owners?.only === 1),
   ]);
   yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
     VALUES (${turn.orgId}, ${key}, ${label})

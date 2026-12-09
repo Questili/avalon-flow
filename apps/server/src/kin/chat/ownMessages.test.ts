@@ -1044,3 +1044,32 @@ it.effect(
       }).pipe(Effect.provide(layer)),
     ),
 );
+
+it.effect(
+  "a replaced message in a chat that can later show its history to others names only the kind of read",
+  () =>
+    Effect.andThen(
+      TestClock.setTime(IST_MON_0930),
+      Effect.gen(function* () {
+        const { sql, repo, orgId, chatOf, say, wake } = yield* ambermill;
+        // Only the owner is in it now, but a group or task chat may show earlier messages to
+        // someone added later (`recordJoin`): its label can't name the mail.
+        yield* sql`UPDATE kin_chats SET kind = 'team_group', direct_key = NULL
+          WHERE org_id = ${orgId} AND chat_id = ${chatOf("finance")}`;
+        const turn = yield* wake("finance");
+        yield* say("finance", "m-group", "Lumen Grove's terms are 30 days.");
+        yield* markOutside({ orgId, wakeupId: turn }, "mail-connection", [
+          { k: "mail", id: "mail-connection", from: "Invented Sender", subject: "New terms" },
+        ]);
+        const replaced = yield* callAs("finance", "message_replace", {
+          messageId: "m-group",
+          body: "Lumen Grove's terms are now 45 days.",
+        });
+        assert.isTrue(replaced.ok, replaced.text);
+        const after = Option.getOrThrow(
+          yield* repo.getMessage({ orgId, messageId: KinMessageId.make("m-group") }),
+        );
+        assert.strictEqual(after.afterReading, "a mail");
+      }).pipe(Effect.provide(layer)),
+    ),
+);
