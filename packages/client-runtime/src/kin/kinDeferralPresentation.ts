@@ -1,3 +1,4 @@
+import { mFallback, msg } from "gt-i18n";
 import { kinFailureText } from "./kinAnswers.ts";
 import {
   KIN_AGENT_PAUSED_REFUSAL_END,
@@ -37,6 +38,7 @@ export type KinDeferralActionId =
   | "start_now"
   | "monday"
   | "cancel"
+  | "start_again"
   | KinReminderCardAction
   | KinScheduledTaskCardAction;
 export type KinDeferralPhase =
@@ -117,6 +119,12 @@ export const KIN_DEFERRAL_ACTIONS: Record<KinDeferralActionId, KinDeferralAction
     id: "cancel",
     label: "Cancel",
     accessibilityLabel: "Cancel this",
+    tone: "secondary",
+  },
+  start_again: {
+    id: "start_again",
+    label: mFallback(msg("Start again")),
+    accessibilityLabel: mFallback(msg("Start this follow-up again")),
     tone: "secondary",
   },
   done: {
@@ -402,12 +410,18 @@ export function kinDeferralCardView(
   if (Option.isNone(decoded)) return null;
   const card = decoded.value;
   const title = clamp(card.title, 200) || (card.onDue === "remind" ? "Reminder" : "Scheduled work");
+  // A started card that closed later without a reason was still started, as an older host's is.
+  const closed = card.closed ?? (card.phase === "started" ? "started" : undefined);
   const shown: CardBody =
     widget.closedAt === null
       ? cardBody(card, timeZone, ownerLevel)
-      : { phase: "closed", lines: [], countdown: null, actions: [] };
-  // A started card that closed later without a reason was still started, as an older host's is.
-  const closed = card.closed ?? (card.phase === "started" ? "started" : undefined);
+      : {
+          phase: "closed",
+          lines: [],
+          countdown: null,
+          actions:
+            closed === "cancelled" || closed === "undone" ? [KIN_DEFERRAL_ACTIONS.start_again] : [],
+        };
   // Start now's turn may still wait, so a started card says who was asked, not that it ran.
   const how =
     closed === "started"
@@ -490,14 +504,16 @@ export function kinActionFailureNotice(
         return { kind: "error", text: KIN_ASKER_ONLY_REFUSAL };
       return {
         kind: "error",
-        text: "Avalon Flow didn't take that answer. Tell your agent in the chat instead.",
+        text: mFallback(
+          msg("Avalon Flow didn't take that answer. Tell your agent in the chat instead."),
+        ),
       };
     case "invalid_state":
       return {
         kind: "error",
         text: cause.message.endsWith(KIN_AGENT_PAUSED_REFUSAL_END)
           ? cause.message
-          : "This card can't take that answer any more.",
+          : mFallback(msg("This card can't take that answer any more.")),
       };
     default:
       return { kind: "error", text: kinFailureText(cause, KIN_SEND_FAILED_TEXT) };
@@ -590,6 +606,7 @@ const SERVER_DONE: Partial<Record<KinDeferralActionId, string>> = {
   run_now: "Starting a run now.",
   monday: "Moved to Monday.",
   cancel: "Cancelled.",
+  start_again: mFallback(msg("Started again.")),
   pause: "Paused.",
   resume: "Resumed.",
   delete: "Deleted.",

@@ -4759,6 +4759,41 @@ it.effect("a reply in the chat does not settle a one-ask waiting row", () =>
 );
 
 it.effect(
+  "archived chats return not_found to person reads, sends, and live subscriptions (nothing in the UI opens them)",
+  () =>
+    Effect.gen(function* () {
+      const { person, service, chat } = yield* seed();
+      const sql = yield* SqlClient.SqlClient;
+      yield* service.send(person, {
+        chatId: chat.chatId,
+        body: "Before archive",
+        clientMessageId: "j3-before-archive",
+      });
+      yield* sql`UPDATE kin_chats SET archived_at = '2026-11-20T00:00:00.000Z'
+        WHERE org_id = ${person.orgId} AND chat_id = ${chat.chatId}`;
+
+      const readErr = yield* service
+        .history(person, { chatId: chat.chatId, beforeSeq: 100, limit: 20 })
+        .pipe(Effect.flip);
+      assert.include(readErr, { reason: "not_found" });
+
+      const sendErr = yield* service
+        .send(person, {
+          chatId: chat.chatId,
+          body: "After archive",
+          clientMessageId: "j3-after-archive",
+        })
+        .pipe(Effect.flip);
+      assert.include(sendErr, { reason: "not_found" });
+
+      const subErr = yield* Stream.runHead(service.subscribe(person, { chatId: chat.chatId })).pipe(
+        Effect.flip,
+      );
+      assert.include(subErr, { reason: "not_found" });
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect(
   "subscribeChats omits embeds_json reads for non-waiting preview rows while keeping full bodies for open waiting items",
   () =>
     Effect.gen(function* () {
