@@ -43,6 +43,7 @@ import {
   decodeCardTapAnswer,
   LATE_NOTICE_PREFIX,
   lateNoticeId,
+  runsLate,
 } from "./cardTapDeliveries.ts";
 import { directChatWith, theirDirectChat } from "../triggers/deferralOrigin.ts";
 import { iso } from "../dayText.ts";
@@ -753,12 +754,7 @@ const make = Effect.gen(function* () {
           // Past its time: a scheduled run or a card tap still happens late. A reminder's moment
           // has passed and a brief's fallback carries all of it, so those, and anything out of
           // budget, Kin says now and the lead won't later.
-          if (
-            event.budgetDeferred !== 1 &&
-            (row.kind === "scheduled_task" || row.kind === "card_tap") &&
-            (yield* lateIn(delivery, now))
-          )
-            return;
+          if (runsLate(row.kind, event.budgetDeferred) && (yield* lateIn(delivery, now))) return;
           const expired = yield* sql`UPDATE kin_events SET state = 'expired'
             WHERE org_id = ${orgId} AND event_id = ${row.eventId} AND state = 'queued'
             RETURNING event_id`;

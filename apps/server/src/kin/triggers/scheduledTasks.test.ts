@@ -254,6 +254,67 @@ it.effect(
   },
 );
 
+it.effect.each([2, 4])(
+  "%i weekday runs while the agent is paused wait as one late run, told once, covering them all",
+  (occurrences) =>
+    Effect.gen(function* () {
+      yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      const deliveries = yield* LeadDelivery.KinLeadDelivery;
+      yield* sql`UPDATE kin_agents SET paused_at = ${DateTime.formatIso(DateTime.makeUnsafe(start))}
+        WHERE org_id = ${orgId} AND agent_id = 'lead-a'`;
+      const days = Array.from({ length: occurrences }, (_, n) => tuesday + n * 24 * 60 * 60_000);
+      for (const day of days) {
+        yield* tick(day);
+        yield* deliveries.settle(orgId);
+        yield* TestClock.setTime(day + LeadDelivery.DELIVERY_DEADLINE_MS.scheduled_task + 1);
+        yield* deliveries.settle(orgId);
+      }
+      const waiting = yield* sql<{ eventId: string; state: string; folded: number | null }>`
+        SELECT event_id AS "eventId", state, json_extract(json, '$._folded') AS folded
+        FROM kin_events WHERE org_id = ${orgId} AND tag = 'deferral.due'`;
+      assert.deepStrictEqual(
+        waiting.map(({ state, folded }) => ({ state, folded })),
+        [{ state: "queued", folded: occurrences - 1 }],
+      );
+      const lines = yield* sql<{ body: string }>`SELECT body FROM kin_messages
+        WHERE org_id = ${orgId} AND author_kind = 'system' ORDER BY seq`;
+      assert.deepStrictEqual(
+        lines
+          .map((line) => line.body)
+          .filter((body) => /late|didn't run|couldn't|Skipped/.test(body)),
+        [
+          '"Open PRs digest" is running late: Lead is paused until the owner resumes it. Lead will still do it and post when it does.',
+        ],
+      );
+
+      // Resumed, it runs once; the next weekday's run is on time, alone and unmarked.
+      yield* sql`UPDATE kin_agents SET paused_at = NULL WHERE org_id = ${orgId}`;
+      yield* leadWakeup({
+        orgId,
+        eventId: waiting[0]!.eventId,
+        chatId: "chat-a",
+        body: "Invented digest for the missed days.",
+      });
+      yield* deliveries.settle(orgId);
+      assert.include((yield* card()).state.lastRun, { status: "posted" });
+      const next = Date.parse((yield* card()).state.nextRunAt!);
+      yield* tick(next);
+      yield* deliveries.settle(orgId);
+      const after = yield* sql<{ state: string; folded: number | null }>`SELECT state,
+          json_extract(json, '$._folded') AS folded
+        FROM kin_events WHERE org_id = ${orgId} AND tag = 'deferral.due' ORDER BY received_at`;
+      assert.deepStrictEqual(after, [
+        { state: "done", folded: occurrences - 1 },
+        { state: "queued", folded: null },
+      ]);
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM kin_messages WHERE org_id = ${orgId} AND message_id LIKE 'kin-late:%'`,
+        1,
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect(
   "a run held by a trouble says on its card that it waits, and why, until it is let go",
   () => {

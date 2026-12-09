@@ -1618,6 +1618,19 @@ export class KinLeadPrompt extends Context.Service<
             : [];
         if (late.length > 0)
           events.push(lateLine(late.map((row) => row.messageId.slice(LATE_NOTICE_PREFIX.length))));
+        // Later runs of the same schedule that came due while this one waited, folded into it.
+        const folded =
+          events.length > silent
+            ? yield* sql<{ eventId: string; n: number }>`SELECT event_id AS "eventId",
+                  json_extract(json, '$._folded') AS n
+                FROM kin_events WHERE org_id = ${orgId} AND event_id IN ${sql.in(
+                  input.events.map((event) => event.eventId),
+                )} AND json_extract(json, '$._folded') > 0`.pipe(
+                Effect.catch(readFailed("Kin folded runs unavailable")),
+                Effect.map((rows) => rows ?? []),
+              )
+            : [];
+        for (const row of folded) events.push(coversLine(row.eventId, row.n));
         if (outsideLine !== undefined && events.length > 0) events.unshift(outsideLine);
         return {
           events,
@@ -4491,6 +4504,8 @@ const RECENT_WINDOW = {
 const RECENT_GAP_MS = 6 * 60 * 60 * 1000;
 const RECENT_BODY_LIMIT = { other: 600, ownLatest: 800, own: 240 };
 const LATE_MINUTES = 5;
+const coversLine = (eventId: string, later: number) =>
+  `Event ${eventId} also stands for ${later} later ${later === 1 ? "run" : "runs"} of the same schedule that came due while it waited, so this one run covers ${later + 1} scheduled runs: do it once, and say it covers ${later + 1} runs.`;
 const lateLine = (eventIds: ReadonlyArray<string>) =>
   `Late: ${eventIds.length === 1 ? `event ${eventIds[0]}` : `events ${eventIds.join(", ")}`} waited past ${eventIds.length === 1 ? "its" : "their"} time, and Avalon Flow already told them it was running late. Do it now, and say plainly in what you send that it is late.`;
 const BUDGET_LOW_PERCENT = 20;

@@ -294,6 +294,14 @@ it.effect(
       expect(yield* prompt.build(turn)).toContain(
         `Late: event ${routineEvent.eventId} waited past its time, and Avalon Flow already told them it was running late. Do it now, and say plainly in what you send that it is late.`,
       );
+      // Three later runs of its schedule folded into it while it waited: it says it covers four.
+      yield* (yield* SqlClient.SqlClient)`INSERT INTO kin_events (event_id, org_id, agent_id, tag,
+          priority, json, received_at, queued_at, state)
+        VALUES (${routineEvent.eventId}, ${orgId}, ${agentId}, 'routine', 'P0', '{"_folded":3}',
+          0, 0, 'claimed')`;
+      expect(yield* prompt.build(turn)).toContain(
+        `Event ${routineEvent.eventId} also stands for 3 later runs of the same schedule that came due while it waited, so this one run covers 4 scheduled runs: do it once, and say it covers 4 runs.`,
+      );
     }).pipe(Effect.provide(layer)),
 );
 
