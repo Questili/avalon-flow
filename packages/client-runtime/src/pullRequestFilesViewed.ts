@@ -5,6 +5,8 @@ import type {
   PullRequestRef,
 } from "@t3tools/contracts";
 
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
+
 import { type AtomCommandResult, isAtomCommandInterrupted } from "./state/runtime.ts";
 
 export type FileViewedStates = ReadonlyMap<string, PullRequestFileViewedState>;
@@ -195,7 +197,7 @@ interface FilesViewedScope {
   queued: Map<string, FileViewedPress>;
   readonly sentBy: Map<string, number>;
   requests: number;
-  timer: ReturnType<typeof setTimeout> | null;
+  cancelTimer: (() => void) | null;
   // Completed reads retire acknowledged presses even when equal data is structurally shared.
   readonly answeredFrom: Set<string>;
 }
@@ -233,7 +235,7 @@ export function createFilesViewedStore(deps: FilesViewedStoreDeps) {
   };
 
   const flush = (key: string, scope: FilesViewedScope) => {
-    scope.timer = null;
+    scope.cancelTimer = null;
     const batch = toFileViewedBatch(scope.queued);
     if (batch.length === 0) return;
     scope.queued = new Map();
@@ -293,7 +295,7 @@ export function createFilesViewedStore(deps: FilesViewedStoreDeps) {
         queued: new Map(),
         sentBy: new Map(),
         requests: 0,
-        timer: null,
+        cancelTimer: null,
         answeredFrom: new Set(),
       };
       scope = created;
@@ -305,8 +307,8 @@ export function createFilesViewedStore(deps: FilesViewedStoreDeps) {
       if (!owned.listeners.delete(listener) || owned.listeners.size > 0) return;
       // Leaving a change request, the environment it lives on, or the page itself records what
       // was pressed and then drops the rest, sending those last presses to the scope being left.
-      if (owned.timer !== null) {
-        clearTimeout(owned.timer);
+      if (owned.cancelTimer !== null) {
+        owned.cancelTimer();
         flush(key, owned);
       }
       scopes.delete(key);
@@ -333,9 +335,10 @@ export function createFilesViewedStore(deps: FilesViewedStoreDeps) {
           if (scope === undefined) return;
           scope.queued.set(path, { viewed, revision });
           publish(scope, new Map(scope.overlay).set(path, viewed));
-          if (scope.timer !== null) clearTimeout(scope.timer);
-          // @effect-diagnostics-next-line globalTimers:off - Batch debounce timer runs in web and native clients, outside an Effect runtime.
-          scope.timer = setTimeout(() => flush(key, scope), deps.flushDelayMs);
+          if (scope.cancelTimer !== null) scope.cancelTimer();
+          scope.cancelTimer = scheduleKinBounded({ delayMs: deps.flushDelayMs, maxRuns: 1 }, () => {
+            flush(key, scope);
+          });
         },
       };
       return handle;
