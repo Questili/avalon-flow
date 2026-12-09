@@ -438,6 +438,8 @@ export type KinChatServiceShape = {
       readonly afterSeq?: number | undefined;
       readonly beforeSeq?: number | undefined;
       readonly limit?: number | undefined;
+      /** Just this message, in this chat, as a page holding it would show it. */
+      readonly messageId?: KinMessageId | undefined;
     },
   ) => Effect.Effect<ReadonlyArray<KinMessage>, ServiceError>;
   readonly history: (
@@ -756,6 +758,7 @@ const decodeRead = Schema.decodeUnknownEffect(
     limit: Schema.optional(
       Schema.Int.check(Schema.isGreaterThan(0), Schema.isLessThanOrEqualTo(100)),
     ),
+    messageId: Schema.optional(KinMessageId),
   }),
 );
 const decodeChatId = Schema.decodeEffect(KinChatId);
@@ -4798,14 +4801,25 @@ const make = Effect.gen(function* () {
       if (identity._tag === "agent" && !(yield* leadMayRead(identity, request.chatId)))
         return yield* notFound;
       const viewer = yield* docViewer(identity);
+      const one =
+        request.messageId === undefined
+          ? undefined
+          : Option.getOrUndefined(
+              yield* repo.getMessage({ orgId: identity.orgId, messageId: request.messageId }),
+            );
+      if (request.messageId !== undefined && one?.chatId !== request.chatId) return [];
       const messages = yield* repo.messagesAfter({
         orgId: identity.orgId,
         chatId: request.chatId,
-        afterSeq: request.afterSeq ?? 0,
-        ...(request.beforeSeq === undefined ? {} : { beforeSeq: request.beforeSeq }),
-        // Without afterSeq a read is the latest page, so the newest message is one call away.
-        latest: request.afterSeq === undefined,
-        limit: request.limit ?? 50,
+        ...(one === undefined
+          ? {
+              afterSeq: request.afterSeq ?? 0,
+              ...(request.beforeSeq === undefined ? {} : { beforeSeq: request.beforeSeq }),
+              // Without afterSeq a read is the latest page, so the newest message is one call away.
+              latest: request.afterSeq === undefined,
+              limit: request.limit ?? 50,
+            }
+          : { afterSeq: one.seq - 1, latest: false, limit: 1 }),
         viewerMemberId: member.memberId,
         // Whatever page it asks for, a shared turn sees nothing below the chat's history floor.
         fromHistoryFloor: "sharedTurn" in viewer && viewer.sharedTurn,
