@@ -14746,5 +14746,17 @@
   "1ab119761e56e578": "Legt helle und dunkle Darstellung fest",
   "24acaf6376f08666": ["Design ", ["theme"]],
   "fc81bc22e1922b68": ["Darstellung ", ["mode"]],
-  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt."
+  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
+  "e53924ade13b56ba": ["Nur ", ["name"], " kann dies bestätigen."],
+  "b48519aabd817ae3": "Nur die Person, die gefragt wurde, kann dies bestätigen.",
+  "aadab1f6c517e860": "Erneut starten",
+  "3590667b393218ce": "Diese Nachverfolgung erneut starten",
+  "bba3969e8f075977": "Avalon Flow hat diese Antwort nicht angenommen. Schreib stattdessen deinem Agenten im Chat.",
+  "74754782915b7d1c": "Diese Karte nimmt diese Antwort nicht mehr an.",
+  "3c8b8a0ab4e7e7b0": "Erneut gestartet.",
+  "adf9ae9de29db0b2": "Diese Nachverfolgung konnte nicht entfernt werden.",
+  "181cb35495fb973f": ["Abgebrochen von dir, ", ["day"], ", ", ["time"], "."],
+  "443697d7fc827241": ["Abgebrochen von ", ["name"], ", ", ["day"], ", ", ["time"], "."],
+  "30d41926a851344e": ["Gestoppt von dir, ", ["day"], ", ", ["time"], "."],
+  "8819eebda1bc04ff": ["Gestoppt von ", ["name"], ", ", ["day"], ", ", ["time"], "."]
 }

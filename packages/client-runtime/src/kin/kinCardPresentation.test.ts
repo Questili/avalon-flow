@@ -57,6 +57,7 @@ import {
   kinSendEditStart,
   kinMayHaveGoneLine,
   kinSendCheckPending,
+  kinSendTapOwner,
   kinSendTicked,
   kinSendTry,
   kinSendEditWarned,
@@ -2248,5 +2249,40 @@ describe("a held press", () => {
     press.flush();
     clock.elapse();
     expect([sent, clock.size()]).toEqual([["cancel", "cancel"], 0]);
+  });
+});
+
+describe("kinSendTapOwner", () => {
+  const zoya = KinPersonId.make("zoya");
+  const rhea = KinPersonId.make("rhea");
+  const send = {
+    heading: "Email from zoya@invented.example",
+    lines: [],
+    from: [],
+    thread: null,
+    body: "Hello",
+    quoted: null,
+    fromChoices: [],
+    attachments: [],
+    noBank: null,
+    folds: true,
+    outcome: null,
+    edit: null,
+    edited: null,
+    mayHaveGone: null,
+    call: null,
+  };
+
+  it("identifies the teammate whose tap it is when someone else reads a person-addressed send card", () => {
+    expect(kinSendTapOwner({ send, addressedTo: { kind: "person", personId: zoya } }, rhea)).toBe(
+      zoya,
+    );
+    expect(kinSendTapOwner({ send, addressedTo: { kind: "person", personId: zoya } }, zoya)).toBe(
+      null,
+    );
+    expect(kinSendTapOwner({ send, addressedTo: { kind: "owner_level" } }, rhea)).toBe(null);
+    expect(
+      kinSendTapOwner({ send: null, addressedTo: { kind: "person", personId: zoya } }, rhea),
+    ).toBe(null);
   });
 });

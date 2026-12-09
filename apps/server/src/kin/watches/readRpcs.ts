@@ -76,14 +76,15 @@ export const withWatch = Effect.fn("KinWatches.withWatch")(function* <
   return watch === undefined ? detail : { ...detail, watch };
 });
 
-/** Closed and stopped watches stay in the list this long; the log keeps their looks as long. */
+/** Closed watches stay in the list this long; stopped watches stay until their subject closes. */
 const LIST_CLOSED_MS = 30 * DAY_MS;
 /** One page of the watch list; `more` says how many follow, read with `offset`. */
 const LIST_PAGE = 500;
 /** A folded run of nothing-new looks carries at most this many to open. */
 const FOLD_SHOWN = 50;
-/** Its line offers Watch again this long after it closed or stopped. */
+/** Its line offers Watch again this long after it closed; stopped watches stay until subject closes. */
 const LINE_AGAIN_MS = 3 * DAY_MS;
+const CLOSED_RECORD_STATES = ["done", "closed", "cancelled", "void", "paid", "dropped"];
 
 const isoOrNull = (ms: number | null) => (ms === null ? null : iso(ms));
 
@@ -180,7 +181,9 @@ export const list = Effect.fn("KinWatches.list")(function* (
   const at = yield* Clock.currentTimeMillis;
   const offset = input.offset ?? 0;
   const where = sql`w.org_id = ${orgId} AND ${watchSeen(sql, reader)}
-      AND (w.state = 'open' OR w.closed_at >= ${at - LIST_CLOSED_MS})
+      AND (w.state = 'open'
+        OR (w.state = 'stopped' AND (rec.record_id IS NULL OR rec.state NOT IN ${sql.in(CLOSED_RECORD_STATES)}))
+        OR (w.state = 'closed' AND w.closed_at >= ${at - LIST_CLOSED_MS}))
       ${input.recordKey === undefined ? sql`` : sql`AND rec.key = ${input.recordKey}`}`;
   const rows = yield* sql<Row>`SELECT ${columns(sql)} FROM ${joins(sql)} WHERE ${where}
     ORDER BY w.state = 'open' DESC, COALESCE(w.closed_at, w.created_at) DESC, w.watch_id
@@ -203,7 +206,9 @@ export const lineOn = Effect.fn("KinWatches.lineOn")(function* (
   const at = yield* Clock.currentTimeMillis;
   const [row] = yield* sql<Row>`SELECT ${columns(sql)} FROM ${joins(sql)}
     WHERE w.org_id = ${orgId} AND w.record_id = ${recordId} AND ${watchSeen(sql, reader)}
-      AND (w.state = 'open' OR w.closed_at >= ${at - LINE_AGAIN_MS})
+      AND (w.state = 'open'
+        OR (w.state = 'stopped' AND (rec.record_id IS NULL OR rec.state NOT IN ${sql.in(CLOSED_RECORD_STATES)}))
+        OR (w.state = 'closed' AND w.closed_at >= ${at - LINE_AGAIN_MS}))
     ORDER BY w.state = 'open' DESC, COALESCE(w.closed_at, w.created_at) DESC, w.watch_id
     LIMIT 1`;
   return row === undefined ? undefined : lineOf(row, reader);

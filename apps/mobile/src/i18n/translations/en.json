@@ -14472,5 +14472,17 @@
   "1ab119761e56e578": "Sets both light and dark appearances",
   "24acaf6376f08666": [["theme"], " theme"],
   "fc81bc22e1922b68": [["mode"], " appearance"],
-  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show."
+  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
+  "e53924ade13b56ba": ["Only ", ["name"], " can confirm this."],
+  "b48519aabd817ae3": "Only the person this was asked of can confirm this.",
+  "aadab1f6c517e860": "Start again",
+  "3590667b393218ce": "Start this follow-up again",
+  "bba3969e8f075977": "Avalon Flow didn't take that answer. Tell your agent in the chat instead.",
+  "74754782915b7d1c": "This card can't take that answer any more.",
+  "3c8b8a0ab4e7e7b0": "Started again.",
+  "adf9ae9de29db0b2": "Couldn't remove this follow-up.",
+  "181cb35495fb973f": ["Cancelled by you, ", ["day"], ", ", ["time"], "."],
+  "443697d7fc827241": ["Cancelled by ", ["name"], ", ", ["day"], ", ", ["time"], "."],
+  "30d41926a851344e": ["Stopped by you, ", ["day"], ", ", ["time"], "."],
+  "8819eebda1bc04ff": ["Stopped by ", ["name"], ", ", ["day"], ", ", ["time"], "."]
 }
