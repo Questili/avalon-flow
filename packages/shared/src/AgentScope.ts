@@ -1,5 +1,7 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import type { AgentFenceRequest } from "./kinAgentFence.ts";
+export * from "./kinAgentFence.ts";
 
 export interface AgentScopeShape {
   readonly wrap: (input: {
@@ -7,7 +9,9 @@ export interface AgentScopeShape {
     readonly args: ReadonlyArray<string>;
     readonly name: string;
     readonly threadId?: string | undefined;
+    readonly cwd?: string | undefined;
     readonly env?: NodeJS.ProcessEnv | undefined;
+    readonly fence?: AgentFenceRequest | undefined;
     /** Terminals may survive restarts; agents must remain eligible for orphan cleanup. */
     readonly survivesRestart?: boolean | undefined;
     /**
