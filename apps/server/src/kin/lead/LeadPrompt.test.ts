@@ -2912,7 +2912,7 @@ it.effect.each([
   },
   {
     read: "doc version",
-    query: "SELECT v.body FROM kin_records r",
+    query: 'SELECT r.record_id AS "recordId", v.body, v.outside_source AS "outsideSource"',
     line: "Avalon Flow couldn't read this version of the document this turn, so don't say it is gone or guess what it says.",
     turn: "doc",
   },
@@ -3372,8 +3372,7 @@ it.effect.each([
       expect(built.sections.recentChat).not.toContain("Invented-reacted-plan-zq");
     }
     if (coOwner) expect(built.message).not.toContain("> BEGIN QUOTE: co-owner message");
-    if (query === "SELECT v.body FROM kin_records r")
-      expect(built.message).not.toContain("no longer there");
+    if (read === "doc version") expect(built.message).not.toContain("no longer there");
     if (turn === "work")
       expect(built.delta).not.toContain(`${PROMPT_HEADINGS.work}\n\n${NOTHING_NOW}`);
     if (turn === "feed") expect(built.message).not.toContain("Do the work now");
