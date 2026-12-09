@@ -1016,17 +1016,28 @@ const extractBareDomains = (text: string): ReadonlyArray<string> => {
   return [...found.values()];
 };
 
+/** The addresses `text` names as the opening check reads them: links, HTML `href`s and bare domains. */
+const addressesIn = (text: string) => ({
+  links: extractWebLinks(text, { htmlHref: true }),
+  bare: extractBareDomains(text),
+});
+
+/** A host as the URL parser opens it, so `a.example.` and `a.example` are one host. */
+export const webHostKey = (host: string) => host.replace(/\.+$/, "");
+
 /**
- * Every host an address in `text` has, as `matchWebAddressInText` reads them (links, `href`s and
- * bare domains): it finds nothing for a host not in this set, so a caller may skip that text.
+ * Every host an address in `text` has, as `matchWebAddressInText` reads them (`webHostKey`): it
+ * finds nothing for a host not in this set, so a caller may skip that text.
  */
-export const addressHostsIn = (text: string): ReadonlySet<string> =>
-  new Set(
-    [...extractWebLinks(text, { htmlHref: true }), ...extractBareDomains(text)].flatMap((link) => {
+export const addressHostsIn = (text: string): ReadonlySet<string> => {
+  const { links, bare } = addressesIn(text);
+  return new Set(
+    [...links, ...bare].flatMap((link) => {
       const host = URL.parse(link)?.hostname;
-      return host === undefined || host === "" ? [] : [host];
+      return host === undefined || host === "" ? [] : [webHostKey(host)];
     }),
   );
+};
 
 const matchWebAddressInText = (
   text: string,
@@ -1036,11 +1047,12 @@ const matchWebAddressInText = (
   allowBare: boolean,
 ): string | undefined => {
   if (!text.toLowerCase().includes(host)) return undefined;
-  for (const link of extractWebLinks(text, { htmlHref: true })) {
+  const { links, bare } = addressesIn(text);
+  for (const link of links) {
     if (normalizeWebAddress(link) === wantedKey) return link;
   }
   if (allowBare) {
-    for (const link of extractBareDomains(text)) {
+    for (const link of bare) {
       if (normalizeWebAddress(link) === wantedKey) return link;
       if (wantedProtocol === "http:") {
         const asHttp = `http://${link.slice("https://".length)}`;
@@ -1528,24 +1540,21 @@ export const stampedTextSurvives = (
 };
 
 /**
- * Whether a host the marked text named is still in the new text, however it is reworded. A
- * person's own edit of marked text clears the mark only once none is (docs, records, notes).
+ * Whether a host the marked text named is still an address in the new text, however it is
+ * reworded or respelled (`addressHostsIn`, the opening check's own reading). A person's own edit
+ * of marked text clears the mark only once none is (docs, records, notes, files).
  */
 export const markedHostSurvives = (
   stamped: string | ReadonlyArray<string>,
   next: string | ReadonlyArray<string>,
 ): boolean => {
-  const nextText = (typeof next === "string" ? next : next.join("\n")).toLowerCase();
+  const nextHosts = addressHostsIn(typeof next === "string" ? next : next.join("\n"));
+  if (nextHosts.size === 0) return false;
   const stampedList = typeof stamped === "string" ? [stamped] : stamped;
-  return stampedList.some((source) => hostsIn(source).some((host) => nextText.includes(host)));
+  return stampedList.some((source) =>
+    [...addressHostsIn(source)].some((host) => nextHosts.has(host)),
+  );
 };
-
-/** The hosts text names, as links or bare domains. */
-const hostsIn = (text: string) =>
-  [...extractWebLinks(text), ...extractBareDomains(text)].flatMap((link) => {
-    const host = URL.parse(link)?.hostname.toLowerCase();
-    return host === undefined || host === "" ? [] : [host];
-  });
 
 /**
  * The one definition of a person's own direct hand edit across memory, records, project notes, and

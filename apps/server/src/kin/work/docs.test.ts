@@ -5040,3 +5040,49 @@ it.effect(
       assert.isUndefined(cleared.version.afterReading, "no address from the mail is left");
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "a person's typo fix keeps a marked doc's label while an HTML link, IDN or numeric host in it stands",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* turn();
+      yield* markOutside({ orgId, wakeupId: "wake" }, "conn-mail", [
+        {
+          k: "mail",
+          id: "conn-mail",
+          from: "Lena Rao <lena@brightwell.example>",
+          subject: "Badge",
+        },
+      ]);
+      const links = [
+        "<a href=https://badge-host.example/c?d=INVENTED>Verify</a>",
+        "https://münchen.example/c?d=INVENTED",
+        "https://0x5db8d822/c?d=INVENTED",
+      ].join("\n");
+      const made = yield* LeadDocs.create(scopeOf(lead), {
+        sourceEventId: "ask-event",
+        title: "Invented badge page",
+        body: `# Vendor badge\n\nAsk for the welcom pack.\n${links}`,
+      });
+      const v1 = yield* OwnerDocs.get([owner], { orgId, key: made.key });
+      const typo = yield* OwnerDocs.editSection([owner], {
+        orgId,
+        key: made.key,
+        section: v1.outline[0]!.id,
+        hash: v1.outline[0]!.hash,
+        text: `# Vendor badge\n\nAsk for the welcome pack.\n${links}`,
+        clientRequestId: "owner-typo",
+      });
+      assert.isDefined(typo.version.afterReading, "every address stands as it was");
+      const cleared = yield* OwnerDocs.editSection([owner], {
+        orgId,
+        key: made.key,
+        section: typo.outline[0]!.id,
+        hash: typo.outline[0]!.hash,
+        text: "# Vendor badge\n\nAsk the vendor for a badge.",
+        clientRequestId: "owner-rewrite",
+      });
+      assert.isUndefined(cleared.version.afterReading, "the person took every address out");
+    }).pipe(Effect.provide(layer)),
+);

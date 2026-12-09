@@ -46,6 +46,7 @@ import { personCanReadChat } from "../chat/memberAccess.ts";
 import { DAY_MS } from "../durations.ts";
 import {
   addressHostsIn,
+  webHostKey,
   clearFileOutsideStamp,
   fileOutsideStamps,
   isDirectPersonHandEdit,
@@ -2139,13 +2140,15 @@ export function build(
     return rows.length > 0;
   });
 
-  // The hosts each stored text names, by its sha256: those bytes never change, so a refused
-  // address reads and parses a file once per server run, then only files that name its host.
+  // The hosts each stored text names, by how it was read and its sha256: those bytes never
+  // change, so a refused address reads and parses a file once per server run, then only files that
+  // name its host. Shared across companies: the same bytes name the same hosts. A failed read is
+  // never kept, so it can't hide a file that reads later.
   const textHosts = new Map<string, ReadonlySet<string>>();
   const TEXT_HOSTS_KEPT = 4096;
-  const rememberHosts = (sha: string, hosts: ReadonlySet<string>) => {
+  const rememberHosts = (key: string, hosts: ReadonlySet<string>) => {
     if (textHosts.size >= TEXT_HOSTS_KEPT) textHosts.delete(textHosts.keys().next().value!);
-    textHosts.set(sha, hosts);
+    textHosts.set(key, hosts);
   };
   /** Searches live text/PDF files visible to `actor` for a verbatim web address match. */
   const findWebAddress = Effect.fn("KinFiles.findWebAddress")(function* (
@@ -2187,6 +2190,7 @@ export function build(
       readonly sha256: string;
       readonly mimeType: string | null;
       readonly personTyped: boolean;
+      readonly hostsKey: string;
     };
     const textFiles: Array<CandidateFile> = [];
     const pdfFiles: Array<CandidateFile> = [];
@@ -2195,27 +2199,26 @@ export function build(
       const chain = shown.get(row.fileId);
       if (chain === undefined || trashedIn(chain)) continue;
       const personTyped = row.changedByKind === "person" && row.agentBytes === 0;
-      const shaKey = `${row.sha256}:${personTyped ? "p" : "a"}`;
+      const isPdf = row.mimeType?.toLowerCase().split(";", 1)[0]?.trim() === "application/pdf";
+      const hostsKey = `${isPdf ? "pdf" : "text"}:${row.sha256}`;
+      const shaKey = `${hostsKey}:${personTyped ? "p" : "a"}`;
       if (seenSha.has(shaKey)) continue;
       seenSha.add(shaKey);
-      const isPdf = row.mimeType?.toLowerCase().split(";", 1)[0]?.trim() === "application/pdf";
       (isPdf ? pdfFiles : textFiles).push({
         sha256: row.sha256,
         mimeType: row.mimeType,
         personTyped,
+        hostsKey,
       });
     }
     for (const file of [...textFiles, ...pdfFiles]) {
-      if (textHosts.get(file.sha256)?.has(host) === false) continue;
+      if (textHosts.get(file.hostsKey)?.has(webHostKey(host)) === false) continue;
       const copy = yield* copyOf(orgId, file.sha256);
       if (copy === undefined) continue;
       const read = yield* Effect.result(readAllText({ ...copy, mimeType: file.mimeType }));
-      if (read._tag === "Failure") {
-        if (read.failure.reason !== "unavailable") rememberHosts(file.sha256, new Set());
-        continue;
-      }
+      if (read._tag === "Failure") continue;
       const body = read.success;
-      if (!textHosts.has(file.sha256)) rememberHosts(file.sha256, addressHostsIn(body));
+      if (!textHosts.has(file.hostsKey)) rememberHosts(file.hostsKey, addressHostsIn(body));
       if (!body.toLowerCase().includes(host)) continue;
       const found = match(body, file.personTyped);
       if (found !== undefined) return found;

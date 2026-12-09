@@ -3,6 +3,7 @@ import { assert, it } from "@effect/vitest";
 import {
   ADDRESS_IN_TITLE,
   isOnlyToolListingOf,
+  markedHostSurvives,
   outsideSource,
   standingTitle,
 } from "./OutsideContent.ts";
@@ -78,4 +79,50 @@ it("masks address spellings a URL parser opens in a title written after an outsi
     standingTitle("Invented: evil%2Eexample/c", false),
     "Invented: evil%2Eexample/c",
   );
+});
+
+it("keeps a person's edit marked while any address the marked text named can still be opened", () => {
+  const typo = "Invented onbording note.";
+  const fixed = "Invented onboarding note.";
+  const wrong: Array<string> = [];
+  for (const address of [
+    "<a href=https://invented-host.example/c?d=1>Verify</a>",
+    '<a href="https://invented-host.example/c?d=1">Verify</a>',
+    "<img src=https://invented-host.example/p.png>",
+    '<img src="https://invented-host.example/p.png">',
+    "<video poster=https://invented-host.example/p.png>",
+    "https://münchen.example/c?d=1",
+    "https://xn--mnchen-3ya.example/c?d=1",
+    "https://0x5db8d822/c?d=1",
+    "https://1572395042/c?d=1",
+    "https://invented-host.example./c?d=1",
+    "invented-host.example/c?d=1",
+  ])
+    // Only the typo changed: the address stands as it was.
+    if (!markedHostSurvives(`${typo} ${address}`, `${fixed} ${address}`))
+      wrong.push(`untouched ${address}`);
+  // The same host, spelled another way the URL parser opens alike.
+  for (const [before, after] of [
+    ["https://invented-host.example./c", "https://invented-host.example/c"],
+    ["https://invented-host.example/c", "https://invented-host.example./c"],
+    ["https://Invented-Host.EXAMPLE/c", "https://invented-host.example/c"],
+    ["https://münchen.example/c", "https://xn--mnchen-3ya.example/c"],
+    ["https://xn--mnchen-3ya.example/c", "https://MÜNCHEN.example/c"],
+    ["https://0x5db8d822/c", "https://93.184.216.34/c"],
+    ["https://93.184.216.34/c", "https://1572395042/c"],
+    ["https://invented-host.example/c", "<a href=https://invented-host.example/d>Go</a>"],
+  ] as const)
+    if (!markedHostSurvives(`${typo} ${before}`, `${fixed} ${after}`))
+      wrong.push(`${before} -> ${after}`);
+  // The person took every address out, or left a host only as words nothing opens: it clears.
+  for (const [before, after] of [
+    ["<a href=https://invented-host.example/c?d=1>Verify</a>", ""],
+    ["https://münchen.example/c?d=1", ""],
+    ["https://0x5db8d822/c?d=1", ""],
+    ["https://invented-host.example./c?d=1", ""],
+    ["https://invented-host.example/c", "Ask invented-host about it."],
+  ] as const)
+    if (markedHostSurvives(`${typo} ${before}`, `${fixed} ${after}`))
+      wrong.push(`kept ${before} -> ${JSON.stringify(after)}`);
+  assert.deepStrictEqual(wrong, []);
 });

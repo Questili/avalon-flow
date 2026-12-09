@@ -758,3 +758,27 @@ test("findWebAddress reads a stored text once for the hosts it names, then skips
     NodeFS.writeFileSync(path!, text.replace("aaaa", "bbbb"));
     assert.isUndefined(yield* find("bbbb-host.example"), "the text was not read again");
   }));
+
+test("findWebAddress never remembers a stored text it failed to read as naming no host", () =>
+  Effect.gen(function* () {
+    const { files, sql, upload, stateDir } = yield* setup;
+    const parentId = yield* clientFolder(files, sql);
+    const actor = { ...agent, forPerson: rhea } as Extract<FilesActor, { _tag: "agent" }>;
+    const text = "Invented notes: https://aaaa-host.example/x";
+    yield* upload(owner, parentId, "notes.txt", text);
+    const find = () =>
+      files.findWebAddress(orgId, actor, "aaaa-host.example", (body) =>
+        body.includes("https://aaaa-host.example/x") ? "https://aaaa-host.example/x" : undefined,
+      );
+    const [copy] = yield* sql<{ attachmentId: string }>`SELECT attachment_id AS "attachmentId"
+      FROM kin_file_copies WHERE org_id = ${orgId}`;
+    const path = resolveAttachmentPathById({
+      attachmentsDir: NodePath.join(stateDir, "attachments"),
+      attachmentId: copy!.attachmentId,
+    })!;
+    // The same bytes fail to read once (here, not UTF-8 for a moment): nothing is found.
+    NodeFS.writeFileSync(path, Buffer.alloc(text.length, 0xff));
+    assert.isUndefined(yield* find());
+    NodeFS.writeFileSync(path, text);
+    assert.strictEqual(yield* find(), "https://aaaa-host.example/x", "read again, not skipped");
+  }));
