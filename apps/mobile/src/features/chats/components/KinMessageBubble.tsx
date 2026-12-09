@@ -42,6 +42,10 @@ import {
   KIN_CHAT_COPY,
 } from "@t3tools/client-runtime/kin/kinChatFeed";
 import {
+  KIN_UNSENT_OUTSIDE_MEDIA,
+  kinMessageOutsideMedia,
+} from "@t3tools/client-runtime/kin/kinOutsideMedia";
+import {
   KIN_OUTBOX_STATUS,
   kinOutboxRetractable,
   kinPendingStatus,
@@ -82,6 +86,7 @@ import { SymbolView } from "../../../components/ui/AppSymbol";
 import { useViewabilityAmount } from "@legendapp/list/react-native";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 
+import { KinOutsideMediaPlaceContext } from "./kinOutsidePlace";
 import { kinOutbox } from "../state/kinOutboxDelivery";
 import { KinVisualInView } from "../widgets/KinVisual";
 import { KinWidgetView } from "../widgets/KinWidgetView";
@@ -233,8 +238,20 @@ function KinAuthorLine(props: {
 /** One message: the viewer's own in the user bubble on the right, everyone else's in a bubble on the left. */
 export function KinMessageBubble(props: Parameters<typeof KinMessageBubbleRow>[0]) {
   const withdrawn = kinWithdrawnLine(props.row);
-  if (withdrawn === null) return <KinMessageBubbleRow {...props} />;
-  return <KinWithdrawnLine line={withdrawn} said={props.row.message.withdrawn?.said ?? null} />;
+  return (
+    <KinOutsideMediaPlaceContext
+      value={{
+        place: kinMessageOutsideMedia(props.row.message),
+        environmentId: props.environmentId,
+      }}
+    >
+      {withdrawn === null ? (
+        <KinMessageBubbleRow {...props} />
+      ) : (
+        <KinWithdrawnLine line={withdrawn} said={props.row.message.withdrawn?.said ?? null} />
+      )}
+    </KinOutsideMediaPlaceContext>
+  );
 }
 
 /**
@@ -679,7 +696,16 @@ function KinFramesInView(props: { readonly children: ReactNode }) {
  * A reply still streaming, laid out exactly as its message will be: the list keeps this row's
  * key and slot when the message lands, so nothing moves or flashes.
  */
-export function KinDraftBubble(props: {
+/** A reply still being written: its outside pictures wait until the server has decided them. */
+export function KinDraftBubble(props: Parameters<typeof KinDraftBubbleBody>[0]) {
+  return (
+    <KinOutsideMediaPlaceContext value={{ place: KIN_UNSENT_OUTSIDE_MEDIA, environmentId: null }}>
+      <KinDraftBubbleBody {...props} />
+    </KinOutsideMediaPlaceContext>
+  );
+}
+
+function KinDraftBubbleBody(props: {
   readonly row: DraftRow;
   readonly markdownStyle: NativeMarkdownTextStyle;
   readonly onLinkPress: (href: string) => void;
@@ -847,7 +873,20 @@ export function KinSystemLine(props: {
  * the other, each folded to its first line as the thread feed folds a message from another
  * thread; a Team-room outcome keeps its way to the discussion in view, folded or not.
  */
-export function KinRelayBubble(props: {
+export function KinRelayBubble(props: Parameters<typeof KinRelayBubbleBody>[0]) {
+  return (
+    <KinOutsideMediaPlaceContext
+      value={{
+        place: kinMessageOutsideMedia(props.row.message),
+        environmentId: props.environmentId,
+      }}
+    >
+      <KinRelayBubbleBody {...props} />
+    </KinOutsideMediaPlaceContext>
+  );
+}
+
+function KinRelayBubbleBody(props: {
   readonly row: RelayRow;
   readonly environmentId: EnvironmentId;
   readonly markdownStyle: NativeMarkdownTextStyle;

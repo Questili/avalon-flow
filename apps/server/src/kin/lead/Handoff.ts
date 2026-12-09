@@ -758,6 +758,7 @@ const make = Effect.gen(function* () {
         messageId: KinMessageId.make(`kin-forwarded-context-${forwardEventId(messageId)}`),
         body: `Context from ${self.name}: ${encoded(note)}`,
         relay: { kind: "sent_by", agentId: ctx.agentId },
+        composedIn: { agentId: ctx.agentId, wakeupId: ctx.wakeupId },
         silent: true,
       });
     }
@@ -1212,6 +1213,7 @@ const make = Effect.gen(function* () {
           body,
           from: ctx.agentId,
           relay,
+          composedIn: { agentId: ctx.agentId, wakeupId: ctx.wakeupId },
         });
         if (!quietBurst)
           yield* queuePersonPush(
@@ -1445,6 +1447,7 @@ const make = Effect.gen(function* () {
         agentId: ctx.agentId,
         ...(named === undefined ? {} : { afterReading: named.notice }),
       },
+      composedIn: { agentId: ctx.agentId, wakeupId: ctx.wakeupId },
       silent: true,
     });
     yield* queue.enqueue({
@@ -1595,6 +1598,7 @@ const make = Effect.gen(function* () {
             agentId: ctx.agentId,
             ...(named === undefined ? {} : { afterReading: named.notice }),
           },
+          composedIn: { agentId: ctx.agentId, wakeupId: ctx.wakeupId },
           silent: true,
         });
         yield* queue.enqueue({
@@ -1734,6 +1738,7 @@ const make = Effect.gen(function* () {
               messageId: KinMessageId.make(`kin-handoff-back:${id}`),
               body: `${message.value.body.slice(0, messageBodyLimit - where.length)}${where}`,
               relay: { kind: "reply_from", agentId: input.agentId, ...afterReading },
+              composedIn: { agentId: input.agentId, wakeupId: input.wakeupId },
               silent: true,
             });
             // The asking lead's turn that handed the message on: this answer is its result.

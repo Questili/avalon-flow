@@ -1,5 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { KinSpaceChange, KinSpaceShapeInput, KinSpaceView } from "@t3tools/contracts";
+import type {
+  KinRecordKey,
+  KinSpaceChange,
+  KinSpaceRowsInput,
+  KinSpaceShapeInput,
+  KinSpaceView,
+} from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 
@@ -21,22 +27,33 @@ export function makeKinSpaceHooks<R, ER>(app: KinHookApp<R, ER>) {
   }
 
   /** One space, live: the definition this viewer is shown and the rows they may read. */
-  function useKinSpace(target: KinScreenTarget, space: string) {
+  function useKinSpace(
+    target: KinScreenTarget,
+    space: string,
+    open?: { readonly page: string | null; readonly key: KinRecordKey | null },
+  ) {
     return kinWorkReadState<KinSpaceView>(
       useAtomValue(
         kinClient.spaceLive({
           environmentId: target.environmentId,
-          input: { orgId: target.orgId, space },
+          input: {
+            orgId: target.orgId,
+            space,
+            ...(open?.page != null && open?.key != null
+              ? { openPage: open.page, openKey: open.key }
+              : {}),
+          },
         }),
       ),
     );
   }
 
-  /** A row changed, or a copy of the definition; the open space shows it from the host's stream. */
+  /** A row changed, a page of rows read, or a copy of the definition; the open space shows it from the host's stream. */
   function useKinSpaceSend(target: KinScreenTarget, space: string) {
     const { environmentId, orgId } = target;
     const change = useAtomCommand(kinClient.spaceChange, { reportFailure: false });
     const shape = useAtomCommand(kinClient.spaceShape, { reportFailure: false });
+    const rows = useAtomCommand(kinClient.spaceRows, { reportFailure: false });
     const online = () => kinHostConnected(environmentId);
     return {
       change: (one: KinSpaceChange) =>
@@ -48,6 +65,11 @@ export function makeKinSpaceHooks<R, ER>(app: KinHookApp<R, ER>) {
         kinListSend({
           online,
           send: () => shape({ environmentId, input: { orgId, space, ...one } }),
+        }),
+      rows: (one: Omit<KinSpaceRowsInput, "orgId" | "space">) =>
+        kinListSend({
+          online,
+          send: () => rows({ environmentId, input: { orgId, space, ...one } }),
         }),
     };
   }

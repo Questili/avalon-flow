@@ -76,7 +76,7 @@ export const KIN_SPACE_COPY = {
   noAccessDetail: msg("Ask the owner or a co-owner to switch Clients on for you."),
   dragHint: msg("Drag a card to another column, or press Shift and an arrow key, to move it."),
   privateMark: msg("Private"),
-  more: msg("More rows are left out here. Narrow the list to see them."),
+  showMore: msg("Show more"),
   notHere: msg("Update Avalon Flow to see this part."),
   notOpen: msg("This one isn't in this space."),
 } as const;

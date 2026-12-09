@@ -12,7 +12,13 @@ import { filesystemEnvironment } from "../state/filesystem";
 import { useRightPanelStore } from "../rightPanelStore";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
 import { HostImageUrlContext } from "./chat/hostImageUrl";
-import { KinRemoteImagesBlocked } from "../kin/KinBlockedImage";
+import { faviconUrlForOrigin } from "@t3tools/shared/favicon";
+
+// The fork serves site icons from its own server (kinOwnServer.kin.browser.test.tsx); T3's host rules stay covered here.
+vi.mock(import("../kin/KinOutsideMedia"), async (original) => ({
+  ...(await original()),
+  useKinOutsideFavicon: (host) => faviconUrlForOrigin(host === null ? null : `https://${host}`),
+}));
 
 const { workspaceSearch, filesystemMetadata } = vi.hoisted(() => ({
   workspaceSearch: vi.fn(),
@@ -510,12 +516,7 @@ describe("Markdown fence previews", () => {
 describe("ChatMarkdown favicon privacy", () => {
   it("suppresses private link images while preserving public links across updates", async () => {
     setup();
-    // The fork turns favicons off by default; this keeps T3's host rules covered behind the switch.
-    const markdown = (url: string) => (
-      <KinRemoteImagesBlocked value={false}>
-        <ChatMarkdown cwd="/tmp/project" text={`[Link](${url})`} />
-      </KinRemoteImagesBlocked>
-    );
+    const markdown = (url: string) => <ChatMarkdown cwd="/tmp/project" text={`[Link](${url})`} />;
     await using screen = await render(markdown("https://example.com"));
     const { container, rerender } = screen;
     expect([...container.querySelectorAll("img")].map((image) => image.src)).toEqual([
