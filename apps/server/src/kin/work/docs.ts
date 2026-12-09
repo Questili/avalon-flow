@@ -62,7 +62,13 @@ import {
   type KinViewer,
 } from "./teamView.ts";
 import { SensitiveRefusal } from "./sensitiveReads.ts";
-import { renderSource, stampedTextSurvives } from "../lead/OutsideContent.ts";
+import { markedKey } from "./keyCall.ts";
+import {
+  isDirectPersonHandEdit,
+  labelledReadInTurn,
+  renderSource,
+  stampedTextSurvives,
+} from "../lead/OutsideContent.ts";
 
 /**
  * Docs over the records engine: a doc is a `docs` entry, so owner, client, project, label, links
@@ -693,7 +699,7 @@ const hasUnreplacedOutsideSection = Effect.fn("KinDocs.hasUnreplacedOutsideSecti
       for (const section of currentList)
         if (prevHashes.get(section.id) !== section.hash)
           outside.set(section.id, { hash: section.hash, text: section.text });
-    } else if (row.actorKind === "person" && !isKeyRequest(row.originKey)) {
+    } else if (isDirectPersonHandEdit(row.actorKind, isKeyRequest(row.originKey))) {
       for (const [id, entry] of outside)
         if (currentHashes.get(id) !== entry.hash) outside.delete(id);
     }
@@ -732,17 +738,21 @@ const revise = Effect.fn("KinDocs.revise")(function* (
   const version = current.version + 1;
   const requestedOutside =
     next.outsideSource !== undefined ? next.outsideSource : provenance.outsideSource;
+  const isHandEdit = isDirectPersonHandEdit(
+    writer.actor._tag,
+    isKeyRequest(next.originKey) || (yield* markedKey(writer)) !== undefined,
+  );
+  const readInTurn =
+    !isHandEdit &&
+    writer.wakeupId !== undefined &&
+    (yield* labelledReadInTurn({ orgId, wakeupId: writer.wakeupId }, "doc", row.recordId));
   const outsideSource =
     requestedOutside === null
       ? current.outsideSource !== null &&
         next.kind !== "restored" &&
         next.file === undefined &&
-        (yield* hasUnreplacedOutsideSection(
-          orgId,
-          row.recordId,
-          next.body,
-          writer.actor._tag === "agent",
-        ))
+        (readInTurn ||
+          (yield* hasUnreplacedOutsideSection(orgId, row.recordId, next.body, !isHandEdit)))
         ? current.outsideSource
         : null
       : requestedOutside !== undefined
@@ -1002,7 +1012,12 @@ export const editSectionByHand = Effect.fn("KinDocs.editSectionByHand")(function
       return yield* revise(
         orgId,
         writer,
-        isKeyRequest(input.originKey) ? {} : { outsideSource: null },
+        isDirectPersonHandEdit(
+          "person",
+          isKeyRequest(input.originKey) || (yield* markedKey(writer)) !== undefined,
+        )
+          ? { outsideSource: null }
+          : {},
         row,
         current,
         {

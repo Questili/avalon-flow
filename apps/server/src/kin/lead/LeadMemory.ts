@@ -96,6 +96,8 @@ import {
   OUTSIDE_REFUSAL,
   OUTSIDE_SCHEDULE_REFUSAL,
   followsOutsideRead,
+  labelledReadInTurn,
+  markLabelledRead,
   outsideRead,
   outsideStamp,
   outsideToolAllowed,
@@ -104,6 +106,7 @@ import {
   setUpHere,
   snapshotSource,
   stampedTextSurvives,
+  turnAllTypedByPerson,
 } from "./OutsideContent.ts";
 import { privateTo } from "../connections/privateTurn.ts";
 import { validZone } from "../triggers/quietHold.ts";
@@ -1564,17 +1567,10 @@ const make = Effect.gen(function* () {
     const written = yield* parseFrontMatter(ctx.orgId, path, text, true);
     const saved = fingerprint({ head: written.frontMatter, body: written.body });
     const turnStamp = yield* outsideStamp(ctx).pipe(provideSql);
-    const sourceTypedByPerson =
+    const turnTypedByPerson =
       turnStamp !== undefined
         ? false
-        : (yield* sql`SELECT 1 FROM kin_events e
-            JOIN kin_messages m ON m.org_id = e.org_id
-              AND m.chat_id = json_extract(e.json, '$.chatId')
-              AND m.message_id = json_extract(e.json, '$.messageId')
-            WHERE e.org_id = ${ctx.orgId} AND e.event_id = ${input.sourceEventId}
-              AND e.wakeup_id = ${ctx.wakeupId} AND e.tag = 'chat.message'
-              AND ${sql.literal(ownTypedSql("m"))}
-            LIMIT 1`).length > 0;
+        : yield* turnAllTypedByPerson(ctx, input.sourceEventId).pipe(provideSql);
     const prior =
       current._tag === "Some"
         ? current.value
@@ -1587,10 +1583,13 @@ const make = Effect.gen(function* () {
         [prior.head.title, prior.body],
         [written.frontMatter.title, written.body],
       );
+    const readInTurn =
+      prior !== undefined &&
+      (yield* labelledReadInTurn(ctx, "memory", prior.head.id).pipe(provideSql));
     const outsideSource =
       turnStamp !== undefined
         ? turnStamp
-        : sourceTypedByPerson && prior !== undefined && !survives
+        : turnTypedByPerson && prior !== undefined && !survives && !readInTurn
           ? null
           : undefined;
     const first = yield* receipt(
@@ -1686,6 +1685,8 @@ const make = Effect.gen(function* () {
           ctx.orgId,
           shown.map((item) => item.head.id),
         );
+        for (const itemId of outside.keys())
+          yield* markLabelledRead(ctx, "memory", itemId).pipe(provideSql);
         return shown.map((item) => {
           const { body: _body, ...head } = shareable(item);
           const stamp = outside.get(item.head.id);
@@ -1722,6 +1723,8 @@ const make = Effect.gen(function* () {
         ctx.orgId,
         shown.map((item) => item.id),
       );
+      for (const itemId of outside.keys())
+        yield* markLabelledRead(ctx, "memory", itemId).pipe(provideSql);
       const made = shown.flatMap((item) =>
         item.kind === "deferral" && item.source_event !== undefined ? [item.source_event] : [],
       );
@@ -1778,6 +1781,8 @@ const make = Effect.gen(function* () {
         )) ?? undefined;
       const outside = yield* outsideLabelsOf(ctx.orgId, [item.head.id]);
       const stamp = outside.get(item.head.id);
+      if (stamp !== undefined)
+        yield* markLabelledRead(ctx, "memory", item.head.id).pipe(provideSql);
       const afterReading = stamp === undefined ? undefined : renderSource(stamp, !shared, reader);
       // Review dates and invalidation are not in the projection, so a shared turn never gets them.
       if (shared)

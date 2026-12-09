@@ -43,12 +43,13 @@ import { directKey } from "../lead/LeadAccess.ts";
 import { docHeadStart } from "../pulse/draftWake.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import {
+  markLabelledRead,
   markOutside,
   outsideStamp,
   rememberTextLinks,
   renderSource,
+  turnAllTypedByPerson,
 } from "../lead/OutsideContent.ts";
-import { ownTypedSql } from "../lead/awaySet.ts";
 import { privateTo } from "../connections/privateTurn.ts";
 import { laneFor } from "../reply/replyLane.ts";
 import { DOC_BODY_MAX, outlineOf, sectionsOf, WHOLE_DOC } from "./docBody.ts";
@@ -383,16 +384,7 @@ const outsideSourceForWrite = Effect.fn("KinDocTools.outsideSource")(function* (
 ) {
   const stamp = yield* outsideStamp(lead);
   if (stamp !== undefined) return stamp;
-  const sql = yield* SqlClient.SqlClient;
-  const [typed] = yield* sql`SELECT 1 FROM kin_events e
-    JOIN kin_messages m ON m.org_id = e.org_id
-      AND m.chat_id = json_extract(e.json, '$.chatId')
-      AND m.message_id = json_extract(e.json, '$.messageId')
-    WHERE e.org_id = ${lead.orgId} AND e.event_id = ${sourceEventId}
-      AND e.wakeup_id = ${lead.wakeupId} AND e.tag = 'chat.message'
-      AND ${sql.literal(ownTypedSql("m"))}
-    LIMIT 1`;
-  return typed === undefined ? undefined : null;
+  return (yield* turnAllTypedByPerson(lead, sourceEventId)) ? null : undefined;
 });
 
 const sourceViewerForTurn = Effect.fn("KinDocTools.sourceViewer")(function* (
@@ -953,6 +945,7 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof ReadInput
       ...(whole ? [version.body] : []),
       ...(asked?.map((part) => part.text) ?? []),
     ]);
+  if (docVersion.afterReading !== undefined) yield* markLabelledRead(lead, "doc", row.recordId);
   return {
     key: row.key,
     title: row.title,
@@ -1178,6 +1171,7 @@ const runSearch = Effect.fnUntraced(function* (lead: Lead, input: typeof SearchI
           renderSource(one.outsideSource, sourceViewer.detailed, sourceViewer.reader),
         );
     }
+    for (const recordId of docOutside.keys()) yield* markLabelledRead(lead, "doc", recordId);
   }
   return {
     ...(widened ? { widened: WIDENED } : {}),
@@ -1209,30 +1203,33 @@ const runHistory = Effect.fnUntraced(function* (lead: Lead, input: typeof Histor
   });
   const name = yield* namer(lead);
   const sourceViewer = yield* sourceViewerForTurn(lead, team === undefined);
+  const versions = rows
+    .filter((one) => seen(one.version))
+    .map((one) => {
+      const version = Docs.toVersionFor(one, sourceViewer);
+      const sections = version.operations.flatMap((op) =>
+        op.section === undefined ? [] : [op.section],
+      );
+      return {
+        version: version.version,
+        at: version.at,
+        by:
+          version.provenance.by._tag === "system"
+            ? "Avalon Flow"
+            : (name(version.provenance.by) ?? "someone"),
+        kind: version.kind,
+        summary: version.summary,
+        ...(version.restoredFrom === null ? {} : { restoredFrom: version.restoredFrom }),
+        ...(sections.length === 0 ? {} : { sections: [...new Set(sections)] }),
+        ...(version.afterReading === undefined ? {} : { afterReading: version.afterReading }),
+      };
+    });
+  if (versions.some((version) => version.afterReading !== undefined))
+    yield* markLabelledRead(lead, "doc", row.recordId);
   return {
     key: row.key,
     latestVersion: latest.version,
-    versions: rows
-      .filter((one) => seen(one.version))
-      .map((one) => {
-        const version = Docs.toVersionFor(one, sourceViewer);
-        const sections = version.operations.flatMap((op) =>
-          op.section === undefined ? [] : [op.section],
-        );
-        return {
-          version: version.version,
-          at: version.at,
-          by:
-            version.provenance.by._tag === "system"
-              ? "Avalon Flow"
-              : (name(version.provenance.by) ?? "someone"),
-          kind: version.kind,
-          summary: version.summary,
-          ...(version.restoredFrom === null ? {} : { restoredFrom: version.restoredFrom }),
-          ...(sections.length === 0 ? {} : { sections: [...new Set(sections)] }),
-          ...(version.afterReading === undefined ? {} : { afterReading: version.afterReading }),
-        };
-      }),
+    versions,
     ...(sensitiveOf(row) ? { sensitive: true as const } : {}),
   };
 });

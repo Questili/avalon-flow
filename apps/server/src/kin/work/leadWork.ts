@@ -56,6 +56,7 @@ import {
   codingAgentTextShown,
   entryAfterReading,
   expenseFileRefusal,
+  markLabelledRead,
   renderSource,
 } from "../lead/OutsideContent.ts";
 import { privateTo } from "../connections/privateTurn.ts";
@@ -2521,6 +2522,7 @@ const runQuery = Effect.fnUntraced(function* (lead: Lead, input: typeof QueryInp
       if (!afterByRecord.has(one.recordId))
         afterByRecord.set(one.recordId, renderSource(one.source, team === undefined, reader));
     }
+    for (const recordId of afterByRecord.keys()) yield* markLabelledRead(lead, "record", recordId);
   }
   const withAfterReading = <A extends typeof Row.Type>(row: RecordRow, shown: A): A => {
     const afterReading = afterByRecord.get(row.recordId);
@@ -2952,6 +2954,9 @@ const runGet = Effect.fnUntraced(function* (lead: Lead, input: typeof GetInput.T
     (team !== undefined && !(yield* viewVisible(lead.orgId, team.people, noteFrom)))
       ? undefined
       : yield* projectNoteOf(lead.orgId, noteFrom, { detailed: team === undefined, reader });
+  if (recordAfterReading !== undefined) yield* markLabelledRead(lead, "record", row.recordId);
+  if (note !== undefined && note.afterReading !== undefined && noteFrom !== null)
+    yield* markLabelledRead(lead, "project_note", noteFrom);
   if (note?.codingAgent !== undefined)
     yield* codingAgentTextShown(lead, codingAgentSource(note.codingAgent));
   const fromProject =

@@ -31,8 +31,14 @@ import { proposalWaits } from "../connections/ConnectionRows.ts";
 import { PreparedJson, shownMail } from "../connections/Sending.ts";
 import { readableChoiceWidgetIds } from "../chat/privateCards.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
-import { ownTypedSql } from "../lead/awaySet.ts";
-import { outsideStamp, renderSource, stampedTextSurvives } from "../lead/OutsideContent.ts";
+import {
+  isDirectPersonHandEdit,
+  labelledReadInTurn,
+  outsideStamp,
+  renderSource,
+  stampedTextSurvives,
+  turnAllTypedByPerson,
+} from "../lead/OutsideContent.ts";
 import { personSeesRecord } from "./recordSight.ts";
 import { iso } from "../dayText.ts";
 
@@ -194,26 +200,20 @@ export const writeProjectNote = Effect.fn("KinRecordComments.writeProjectNote")(
       : undefined;
   const keptPrior = standing?.outsideSource ?? null;
   const personReplaced =
-    input.by._tag === "person" && codingAgentKey === null && body !== (standing?.body ?? "");
-  const agentEvents =
+    isDirectPersonHandEdit(input.by._tag, codingAgentKey !== null) &&
+    body !== (standing?.body ?? "");
+  const agentReplaced =
     input.by._tag === "agent" &&
     input.wakeupId !== undefined &&
     turnOutside === undefined &&
     input.outsideSource === undefined &&
-    keptPrior !== null
-      ? yield* sql<{ typed: number }>`SELECT
-          (e.tag = 'chat.message' AND json_extract(e.json, '$.origin') IS NULL AND EXISTS (
-            SELECT 1 FROM kin_messages m WHERE m.org_id = e.org_id
-              AND m.chat_id = json_extract(e.json, '$.chatId')
-              AND m.message_id = json_extract(e.json, '$.messageId')
-              AND ${sql.literal(ownTypedSql("m"))}
-          )) AS typed
-        FROM kin_events e
-        WHERE e.org_id = ${input.orgId} AND e.wakeup_id = ${input.wakeupId}`
-      : [];
-  const agentReplaced =
-    agentEvents.length > 0 &&
-    agentEvents.every((event) => event.typed === 1) &&
+    keptPrior !== null &&
+    (yield* turnAllTypedByPerson({ orgId: input.orgId, wakeupId: input.wakeupId })) &&
+    !(yield* labelledReadInTurn(
+      { orgId: input.orgId, wakeupId: input.wakeupId },
+      "project_note",
+      input.projectId,
+    )) &&
     !stampedTextSurvives(standing?.body ?? "", body);
   const outsideSource =
     input.outsideSource !== undefined

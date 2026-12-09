@@ -46,7 +46,6 @@ import { sha256Hex, shortHash } from "../shortHash.ts";
 import type { ClosedSubject } from "../open/closeSubject.ts";
 import { hashedEventId } from "../lead/eventIds.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
-import { ownTypedSql } from "../lead/awaySet.ts";
 import { teammatesLimited } from "../lead/KinBudget.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
 import * as Reach from "../lead/Reach.ts";
@@ -66,10 +65,13 @@ import {
   codingAgentSource,
   firstOutsideChange,
   followsOutsideRead,
+  isDirectPersonHandEdit,
+  labelledReadInTurn,
   outsideRead,
   outsideStamp,
   stampEvent,
   stampedTextSurvives,
+  turnAllTypedByPerson,
 } from "../lead/OutsideContent.ts";
 import { companyMoney, countryFirst, homeCurrency } from "./companyProfile.ts";
 import { indexRecord, indexRecords, keysOfSearch } from "./searchIndex.ts";
@@ -1202,23 +1204,28 @@ const make = Effect.gen(function* () {
     if (turnOutside !== undefined) {
       yield* stampEvent(orgId, changeStampKey(row.recordId, seq), turnOutside).pipe(provideSql);
     } else if (kind === "updated" && fields.length > 0) {
-      // A person's own non-key edit (or a clean agent turn answering the change's own person-typed
-      // sourceEventId) clears an earlier outside-read label only once every content field written
-      // by active stamped changes has been replaced.
-      const personTyped =
-        (writer.actor._tag === "person" && values.coding_agent_key === null) ||
-        (writer.actor._tag === "agent" &&
-          writer.wakeupId !== undefined &&
-          writer.sourceEventId !== undefined &&
-          (yield* sql`SELECT 1 FROM kin_events e
-            JOIN kin_messages m ON m.org_id = e.org_id
-              AND m.chat_id = json_extract(e.json, '$.chatId')
-              AND m.message_id = json_extract(e.json, '$.messageId')
-            WHERE e.org_id = ${orgId} AND e.event_id = ${writer.sourceEventId}
-              AND e.wakeup_id = ${writer.wakeupId}
-              AND e.tag = 'chat.message' AND ${sql.literal(ownTypedSql("m"))}
-            LIMIT 1`).length > 0);
-      if (personTyped) {
+      // A person's own direct hand edit (or a clean agent turn where EVERY event was typed by a
+      // person and the agent did not read this labelled record back in this turn) clears an earlier
+      // outside-read label only once every stamped content field has been replaced.
+      const directPerson = isDirectPersonHandEdit(
+        writer.actor._tag,
+        values.coding_agent_key !== null,
+      );
+      const cleanAgentEligible =
+        !directPerson &&
+        writer.actor._tag === "agent" &&
+        writer.wakeupId !== undefined &&
+        writer.sourceEventId !== undefined &&
+        (yield* turnAllTypedByPerson(
+          { orgId, wakeupId: writer.wakeupId },
+          writer.sourceEventId,
+        ).pipe(provideSql)) &&
+        !(yield* labelledReadInTurn(
+          { orgId, wakeupId: writer.wakeupId },
+          "record",
+          row.recordId,
+        ).pipe(provideSql));
+      if (directPerson || cleanAgentEligible) {
         const [rec] = yield* sql<{ clearedSeq: number | null; title: string; notes: string }>`
           SELECT outside_cleared_seq AS "clearedSeq", title, notes FROM kin_records
           WHERE org_id = ${orgId} AND record_id = ${row.recordId}`;
@@ -1274,7 +1281,7 @@ const make = Effect.gen(function* () {
               } else {
                 for (const f of one.fields) addDirty(f.field, f.to);
               }
-            } else if (one.actorKind === "person" && one.codingAgentKey === null) {
+            } else if (isDirectPersonHandEdit(one.actorKind, one.codingAgentKey !== null)) {
               for (const f of one.fields) if (f.from !== f.to) dirty.delete(f.field);
             } else if (one.seq === seq) {
               for (const f of one.fields) {

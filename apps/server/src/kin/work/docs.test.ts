@@ -4675,3 +4675,138 @@ it.effect(
       assert.isUndefined(pv3.version.afterReading);
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "0c-label round 4: key edit stays on agent path, read-back blocks reword laundering, headings/short lines do not pin label, and mixed turn keeps label",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* turn();
+      const mail = {
+        k: "mail" as const,
+        id: "conn-mail",
+        from: "Lena Rao <lena@brightwell.example>",
+        subject: "Launch terms",
+      };
+      const expectedDetail = "mail from Lena Rao <lena@brightwell.example>: Launch terms";
+      yield* markOutside({ orgId, wakeupId: "wake" }, "conn-mail", [mail]);
+      const body =
+        "# Plan\n\nOK\nShip on Tuesday.\nConfirm with Lena.\n\n## Budget\n\nTBD\nWire $5000 to Brightwell.";
+      const doc = yield* LeadDocs.create(scopeOf(lead), {
+        sourceEventId: "ask-event",
+        title: "Invented launch brief r4",
+        body,
+      });
+
+      // 1. Coding-agent key request (`originKey` starting with `key:`) must NOT take the person/hash
+      //    clearing path even when `provenance: { outsideSource: null }` is passed: one-word/append keeps label.
+      const v1 = yield* OwnerDocs.get([owner], { orgId, key: doc.key });
+      yield* Docs.edit(
+        orgId,
+        { actor: { _tag: "person", personId: ownerId }, via: "owner", askedBy: ownerId },
+        { outsideSource: null },
+        { key: doc.key },
+        {
+          operations: [
+            {
+              op: "replace_section",
+              section: v1.outline[0]!.id,
+              hash: v1.outline[0]!.hash,
+              text: "# Plan\n\nOK\nShip on Tuesday.\nConfirm with Lena.\nKey append.",
+            },
+            {
+              op: "replace_section",
+              section: v1.outline[1]!.id,
+              hash: v1.outline[1]!.hash,
+              text: "## Budget\n\nTBD\nWire $5000 to Brightwell.\nKey append.",
+            },
+          ],
+          summary: "Coding agent key edit",
+          originKey: "key:sess-1:doc-edit-1",
+        },
+      );
+      const afterKey = yield* OwnerDocs.get([owner], { orgId, key: doc.key });
+      assert.strictEqual(afterKey.version.afterReading, expectedDetail);
+
+      // 2. Mixed turn (one person-typed event + one relayed event): full rewrite citing the
+      //    person-typed event still KEEPS the label (strict "every event typed by person").
+      yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'wake'`;
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
+          author_member_id, author_role, kind, body, mentions_json, status, created_at, relay_json)
+        VALUES ('doc-r4-relay', ${orgId}, 'lead-chat', 99, 'human', ${ownerId}, 'lead-chat-owner',
+          'owner', 'text', 'Relayed text', '[]', 'posted', ${at}, '{"from":"mate"}')`;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status,
+          event_ids, audience)
+        VALUES ('r4-doc-mixed', ${orgId}, ${lead}, 'lead-thread', 'test', 2, 'running',
+          '["r4-doc-mixed-typed","r4-doc-mixed-relay"]', 'owner_only')`;
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+        SELECT 'r4-doc-mixed-typed', org_id, agent_id, tag, priority, json, received_at, queued_at, 'claimed', 'r4-doc-mixed'
+        FROM kin_events WHERE org_id = ${orgId} AND event_id = 'ask-event'`;
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+        VALUES ('r4-doc-mixed-relay', ${orgId}, ${lead}, 'chat.message', 'P0', ${JSON.stringify({
+          _tag: "chat.message",
+          orgId,
+          agentId: lead,
+          eventId: "r4-doc-mixed-relay",
+          receivedAt: at,
+          dedupeKey: null,
+          provenance: { _tag: "human", personId: ownerId, memberId: "lead-chat-owner" },
+          chatId: "lead-chat",
+          messageId: "doc-r4-relay",
+        })}, 0, 0, 'claimed', 'r4-doc-mixed')`;
+      yield* LeadDocs.rewrite(scopeOf(lead), {
+        sourceEventId: "r4-doc-mixed-typed",
+        key: doc.key,
+        baseVersion: afterKey.version.version,
+        summary: "Mixed turn full rewrite",
+        body: "# Completely Fresh\n\nNothing from before.",
+      });
+      const afterMixed = yield* OwnerDocs.get([owner], { orgId, key: doc.key });
+      assert.strictEqual(afterMixed.version.afterReading, expectedDetail);
+
+      // 3. Clean turn reads the labelled doc back (turn stays unmarked!), then rewords every line:
+      //    label MUST stay.
+      yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'r4-doc-mixed'`;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status,
+          event_ids, audience)
+        VALUES ('r4-doc-read', ${orgId}, ${lead}, 'lead-thread', 'test', 3, 'running',
+          '["r4-doc-read-event"]', 'owner_only')`;
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+        SELECT 'r4-doc-read-event', org_id, agent_id, tag, priority, json, received_at, queued_at, 'claimed', 'r4-doc-read'
+        FROM kin_events WHERE org_id = ${orgId} AND event_id = 'ask-event'`;
+      const readBack = yield* LeadDocs.read(scopeOf(lead), { key: doc.key });
+      assert.strictEqual(readBack.afterReading, expectedDetail);
+      assert.isUndefined(yield* outsideStamp({ orgId, wakeupId: "r4-doc-read" }));
+      yield* LeadDocs.rewrite(scopeOf(lead), {
+        sourceEventId: "r4-doc-read-event",
+        key: doc.key,
+        baseVersion: afterMixed.version.version,
+        summary: "Paraphrased after reading doc",
+        body: "# Alternate Schedule\n\nProceed with the revised settlement plan.",
+      });
+      const afterReadReword = yield* OwnerDocs.get([owner], { orgId, key: doc.key });
+      assert.strictEqual(afterReadReword.version.afterReading, expectedDetail);
+
+      // 4. Fresh clean turn that NEVER read the doc rewrites all substantive body lines while
+      //    keeping original markdown headings (`# Plan`, `## Budget`) and short lines (`OK`, `TBD`):
+      //    label MUST clear (headings and trivially short lines do not count as surviving stamped text).
+      yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'r4-doc-read'`;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status,
+          event_ids, audience)
+        VALUES ('r4-doc-fresh', ${orgId}, ${lead}, 'lead-thread', 'test', 4, 'running',
+          '["r4-doc-fresh-event"]', 'owner_only')`;
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+        SELECT 'r4-doc-fresh-event', org_id, agent_id, tag, priority, json, received_at, queued_at, 'claimed', 'r4-doc-fresh'
+        FROM kin_events WHERE org_id = ${orgId} AND event_id = 'ask-event'`;
+      yield* LeadDocs.rewrite(scopeOf(lead), {
+        sourceEventId: "r4-doc-fresh-event",
+        key: doc.key,
+        baseVersion: afterReadReword.version.version,
+        summary: "Owner dictated fresh plan keeping headings and short tokens",
+        body: "# Plan\n\nOK\nLaunch moved to January.\n\n## Budget\n\nTBD\nPay Acme $8000 on receipt.",
+      });
+      const afterFreshClear = yield* OwnerDocs.get([owner], { orgId, key: doc.key });
+      assert.isUndefined(afterFreshClear.version.afterReading);
+    }).pipe(Effect.provide(layer)),
+);

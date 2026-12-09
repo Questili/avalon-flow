@@ -1,4 +1,4 @@
-import { KEY_MESSAGE_SOURCE_PREFIX, typedBy } from "../chat/keySent.ts";
+import { KEY_MESSAGE_SOURCE_PREFIX, typedBy, typedSql } from "../chat/keySent.ts";
 import { capText, cutText } from "../text.ts";
 import type { KinAgentId, KinOrgId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -1150,17 +1150,27 @@ export const outsideToolAllowed = Effect.fn("KinOutsideContent.allowed")(
   ),
 );
 
+const MARKDOWN_HEADING = /^#{1,6}(?:\s|$)/;
+const MIN_UNIT_WORD_CHARS = 5;
+
 const normalizeOutsideText = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase();
+
+const isMeaningfulUnit = (normalized: string) =>
+  normalized.length > 0 && (normalized.match(/[\p{L}\p{N}]/gu)?.length ?? 0) >= MIN_UNIT_WORD_CHARS;
 
 const outsideTextUnits = (text: string): ReadonlyArray<string> => {
   const units = new Set<string>();
-  for (const line of text.split(/\r?\n/)) {
+  const nonHeadingLines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => !MARKDOWN_HEADING.test(line));
+  for (const line of nonHeadingLines) {
     const normalized = normalizeOutsideText(line);
-    if (normalized.length > 0) units.add(normalized);
+    if (isMeaningfulUnit(normalized)) units.add(normalized);
   }
-  for (const paragraph of text.split(/\r?\n\s*\r?\n+/)) {
+  for (const paragraph of nonHeadingLines.join("\n").split(/\n\s*\n+/)) {
     const normalized = normalizeOutsideText(paragraph);
-    if (normalized.length > 0) units.add(normalized);
+    if (isMeaningfulUnit(normalized)) units.add(normalized);
   }
   return [...units];
 };
@@ -1182,10 +1192,10 @@ const containsNormalizedUnit = (haystack: string, needle: string): boolean => {
 };
 
 /**
- * Whether any non-empty line or paragraph of previously stamped text still survives in the new
- * value(s) after trimming, collapsing whitespace, and lowercasing. Shared by memory, records,
- * project notes, and docs on the agent write path so appends, re-wraps, re-indents, case/space
- * changes, and partial rewrites keep the outside-source label.
+ * Whether any non-empty substantive line or paragraph of previously stamped text still survives in
+ * the new value(s) after trimming, collapsing whitespace, and lowercasing. Skips markdown heading
+ * lines and trivially short lines so headings and short tokens do not pin a label across a full
+ * rewrite. Shared by memory, records, project notes, and docs on the agent write path.
  */
 export const stampedTextSurvives = (
   stamped: string | ReadonlyArray<string>,
@@ -1202,3 +1212,61 @@ export const stampedTextSurvives = (
   }
   return false;
 };
+
+/**
+ * The one definition of a person's own direct hand edit across memory, records, project notes, and
+ * docs: a person acting in the app without a coding-agent key.
+ */
+export const isDirectPersonHandEdit = (actorKind: string, throughKey: boolean): boolean =>
+  actorKind === "person" && !throughKey;
+
+export type LabelledItemKind = "memory" | "record" | "project_note" | "doc";
+
+// A labelled read-back is recorded beside outside reads without marking the turn outside-read
+// (0c-label only) and without touching `kin_lead_tool_calls` (must not suppress wake recovery).
+const labelledReadKey = (wakeupId: string, kind: LabelledItemKind, id: string) =>
+  `read-labelled:${wakeupId}:${kind}:${id}`;
+
+export const markLabelledRead = Effect.fn("KinOutsideContent.markLabelledRead")(function* (
+  turn: Pick<Turn, "orgId" | "wakeupId">,
+  kind: LabelledItemKind,
+  id: string,
+) {
+  yield* stampEvent(turn.orgId, labelledReadKey(turn.wakeupId, kind, id), kind);
+});
+
+export const labelledReadInTurn = Effect.fn("KinOutsideContent.labelledReadInTurn")(function* (
+  turn: Pick<Turn, "orgId" | "wakeupId">,
+  kind: LabelledItemKind,
+  id: string,
+) {
+  return (yield* storedStamp(turn.orgId, labelledReadKey(turn.wakeupId, kind, id))) !== undefined;
+});
+
+/**
+ * Whether EVERY event claimed by this agent wakeup is a person's own typed chat message (never a
+ * relay, hand-off, coding-agent key send, routine, or mixed turn). Used across memory, records,
+ * project notes, and docs before allowing an agent write to clear an outside-source label.
+ */
+export const turnAllTypedByPerson = Effect.fn("KinOutsideContent.turnAllTypedByPerson")(function* (
+  turn: Pick<Turn, "orgId" | "wakeupId">,
+  sourceEventId?: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const ownTyped = `${typedSql("m")} AND m.kind = 'text' AND m.status = 'posted' AND m.relay_json IS NULL`;
+  const events = yield* sql<{ eventId: string; typed: number }>`SELECT
+      e.event_id AS "eventId",
+      (e.tag = 'chat.message' AND json_extract(e.json, '$.origin') IS NULL AND EXISTS (
+        SELECT 1 FROM kin_messages m WHERE m.org_id = e.org_id
+          AND m.chat_id = json_extract(e.json, '$.chatId')
+          AND m.message_id = json_extract(e.json, '$.messageId')
+          AND ${sql.literal(ownTyped)}
+      )) AS typed
+    FROM kin_events e
+    WHERE e.org_id = ${turn.orgId} AND e.wakeup_id = ${turn.wakeupId}`;
+  return (
+    events.length > 0 &&
+    events.every((event) => event.typed === 1) &&
+    (sourceEventId === undefined || events.some((event) => event.eventId === sourceEventId))
+  );
+});
