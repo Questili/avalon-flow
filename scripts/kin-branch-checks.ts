@@ -517,6 +517,190 @@ export const checkPeopleChange = (input: {
   return { problems, notes };
 };
 
+/** Runtime directories/files mapped to the `docs/kin/` spec(s) that describe them. */
+export const SPEC_COVERS: Readonly<
+  Record<
+    string,
+    { readonly prefixes: ReadonlyArray<string>; readonly specs: ReadonlyArray<string> }
+  >
+> = {
+  lead: {
+    prefixes: [
+      "apps/server/src/kin/lead/",
+      "apps/server/src/kin/connections/",
+      "apps/server/src/kin/fence/",
+      "apps/server/src/kin/memory/",
+      "apps/server/src/kin/mcp/",
+      "apps/server/src/kin/blocks/",
+      "apps/server/src/kin/widgets/",
+      "apps/server/src/kin/work/",
+    ],
+    specs: ["docs/kin/specs/lead.md", "docs/kin/DESIGN.md"],
+  },
+  triggers: {
+    prefixes: [
+      "apps/server/src/kin/triggers/",
+      "apps/server/src/kin/scheduled/",
+      "apps/server/src/kin/watches/",
+      "apps/server/src/kin/dreaming/",
+      "apps/server/src/kin/pulse/",
+      "apps/server/src/kin/arrivals/",
+    ],
+    specs: ["docs/kin/specs/triggers.md", "docs/kin/DESIGN.md"],
+  },
+  chat: {
+    prefixes: [
+      "apps/server/src/kin/chat/",
+      "apps/server/src/kin/floor/",
+      "apps/server/src/kin/reply/",
+      "apps/server/src/kin/spaces/",
+    ],
+    specs: ["docs/kin/specs/chat.md", "docs/kin/DESIGN.md"],
+  },
+  auth: {
+    prefixes: [
+      "apps/server/src/kin/auth/",
+      "apps/server/src/kin/people/",
+      "apps/server/src/kin/tasksKey/",
+    ],
+    specs: ["docs/kin/auth.md", "docs/kin/DESIGN.md"],
+  },
+  approvals: {
+    prefixes: [
+      "apps/server/src/kin/github/",
+      "apps/server/src/kin/audit/",
+      "apps/server/src/kin/operations/",
+      "apps/server/src/kin/levels/",
+      "apps/server/src/kin/retiredApprovals.ts",
+    ],
+    specs: ["docs/kin/specs/approvals.md", "docs/kin/DESIGN.md"],
+  },
+  mobile: {
+    prefixes: [
+      "apps/mobile/src/features/chats/",
+      "apps/mobile/src/lib/kinOnlyStackNavigator.ts",
+      "apps/server/src/kin/push/",
+    ],
+    specs: ["docs/kin/specs/mobile.md", "docs/kin/DESIGN.md"],
+  },
+};
+
+const matchesSpecPrefix = (file: string, prefix: string) =>
+  prefix.endsWith("/") ? file.startsWith(prefix) : file === prefix;
+
+/**
+ * A branch that changes non-test runtime files under a covered area updates a mapped spec under
+ * `docs/kin/` or explains why not in a `Specs-change:` trailer on the latest commit.
+ */
+export const checkSpecSync = (input: { readonly commits: ReadonlyArray<BranchCommit> }) => {
+  const said = input.commits.flatMap((commit) =>
+    [...commit.message.matchAll(/^Specs-change:[ \t]*(\S.*)$/gm)].map((match) => ({
+      sha: commit.sha,
+      text: match[1]!.trim(),
+    })),
+  );
+  const changed = [...new Set(input.commits.flatMap((commit) => commit.files))].filter(
+    (file) => !TEST_FILE.test(file),
+  );
+  const uncovered: Array<{
+    readonly area: string;
+    readonly files: ReadonlyArray<string>;
+    readonly specs: ReadonlyArray<string>;
+  }> = [];
+  for (const [area, coverage] of Object.entries(SPEC_COVERS)) {
+    const matched = changed.filter((file) =>
+      coverage.prefixes.some((prefix) => matchesSpecPrefix(file, prefix)),
+    );
+    if (matched.length === 0) continue;
+    const specUpdated = coverage.specs.some((spec) => changed.includes(spec));
+    if (!specUpdated) uncovered.push({ area, files: matched, specs: coverage.specs });
+  }
+  const problems: Array<string> = [];
+  const latestSha = input.commits[0]?.sha;
+  const latestHasTrailer = latestSha !== undefined && said.some(({ sha }) => sha === latestSha);
+  if (uncovered.length > 0 && !latestHasTrailer) {
+    const details = uncovered
+      .map(
+        ({ area, files, specs }) =>
+          `${area}: changed ${files.join(", ")} without updating ${specs.join(" or ")}`,
+      )
+      .join("; ");
+    problems.push(
+      `Specs-change: this branch changes runtime code under covered spec area(s) (${details}).\n` +
+        "Update the mapped spec(s) or add a line to the last commit message: `Specs-change: <summary>` or `Specs-change: none`.",
+    );
+  }
+  const notes =
+    said.length === 0 ? [] : ["Specs-change:", ...said.map(({ sha, text }) => `  ${sha} ${text}`)];
+  return { problems, notes };
+};
+
+const SPEC_PATH_TOKEN = /`((?:apps|packages|scripts|docs)\/[^`\s]+)`/g;
+const SPEC_PATH_PLACEHOLDER = /[<>*{}[\]]|\.\.\./;
+const SPEC_PATH_SKIP_HEADING = /\b(?:planned|examples?|later|future|ideas)\b/i;
+const SPEC_PATH_REMOVED_CLAUSE = /\b(?:stay|stays|stayed|was|were|are|is)\s+removed\b/i;
+
+/**
+ * Verifies backticked repo-relative paths under `apps/`, `packages/`, `scripts/`, and `docs/`
+ * cited in `docs/kin/**\/*.md` outside fenced code blocks and planned/example sections.
+ */
+export const checkSpecPaths = (
+  files: ReadonlyMap<string, string>,
+  exists: (repoPath: string) => boolean,
+) => {
+  const problems: Array<string> = [];
+  for (const [specFile, content] of [...files.entries()].toSorted(([a], [b]) =>
+    a.localeCompare(b),
+  )) {
+    const lines = content.split("\n");
+    let fence: string | undefined;
+    let skipHeadingLevel: number | undefined;
+    for (let index = 0; index < lines.length; index++) {
+      const line = lines[index]!;
+      const fenceMatch = /^\s*(`{3,}|~{3,})/.exec(line);
+      if (fenceMatch !== null) {
+        const marker = fenceMatch[1]![0]!;
+        if (fence === undefined) fence = marker;
+        else if (fence === marker) fence = undefined;
+        continue;
+      }
+      if (fence !== undefined) continue;
+      const headingMatch = /^\s*(#{1,6})\s+(.*)$/.exec(line);
+      if (headingMatch !== null) {
+        const level = headingMatch[1]!.length;
+        const title = headingMatch[2]!;
+        if (skipHeadingLevel !== undefined && level <= skipHeadingLevel) {
+          skipHeadingLevel = undefined;
+        }
+        if (skipHeadingLevel === undefined && SPEC_PATH_SKIP_HEADING.test(title)) {
+          skipHeadingLevel = level;
+        }
+        continue;
+      }
+      if (skipHeadingLevel !== undefined) continue;
+      if (SPEC_PATH_REMOVED_CLAUSE.test(line)) continue;
+      for (const match of line.matchAll(SPEC_PATH_TOKEN)) {
+        const raw = match[1]!.replace(/[.,;:!?)]+$/, "");
+        if (SPEC_PATH_PLACEHOLDER.test(raw)) continue;
+        const target = raw.replace(/(?::L?\d+(?:-L?\d+)?|#.*)$/, "");
+        if (!exists(target)) {
+          problems.push(`Spec path: ${specFile}:${index + 1} cites missing path \`${target}\`.`);
+        }
+      }
+    }
+  }
+  return problems;
+};
+
+const collectSpecPathTargets = (files: ReadonlyMap<string, string>) => {
+  const targets = new Set<string>();
+  checkSpecPaths(files, (target) => {
+    targets.add(target);
+    return true;
+  });
+  return targets;
+};
+
 /** The branch's own commits since `from`, merges left out: a merge says nothing of its own. */
 export const branchCommits = Effect.fn("kinBranchChecks.commits")(function* (
   root: string,
@@ -738,6 +922,21 @@ export const kinBranchChecks = Effect.fn("kinBranchChecks")(function* (
   });
   problems.push(...people.problems);
 
+  const specs = checkSpecSync({ commits });
+  problems.push(...specs.problems);
+
+  const specFiles = new Map<string, string>();
+  for (const file of yield* gitLines(root, ["ls-files", "--", "docs/kin"])) {
+    if (!file.endsWith(".md")) continue;
+    const text = yield* onDisk(file);
+    if (Option.isSome(text)) specFiles.set(file, text.value);
+  }
+  const existingSpecTargets = new Set<string>();
+  for (const target of collectSpecPathTargets(specFiles)) {
+    if (yield* fs.exists(path.join(root, target))) existingSpecTargets.add(target);
+  }
+  problems.push(...checkSpecPaths(specFiles, (target) => existingSpecTargets.has(target)));
+
   if (changed.length > 0) {
     const merges = yield* gitLines(root, [
       "log",
@@ -779,7 +978,11 @@ export const kinBranchChecks = Effect.fn("kinBranchChecks")(function* (
       }),
     );
   }
-  const notes = [...(trunk.note === undefined ? [] : [trunk.note]), ...people.notes];
+  const notes = [
+    ...(trunk.note === undefined ? [] : [trunk.note]),
+    ...people.notes,
+    ...specs.notes,
+  ];
   return { problems, notes };
 });
 

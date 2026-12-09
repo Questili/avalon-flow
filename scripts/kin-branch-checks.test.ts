@@ -18,6 +18,8 @@ import {
   checkPeopleChange,
   checkProductName,
   checkSharedCopy,
+  checkSpecPaths,
+  checkSpecSync,
   checkKinHookCopies,
   KIN_HOOK_FILES_IN_BOTH,
   checkMigrations,
@@ -29,6 +31,7 @@ import {
   kinSentences,
   MIGRATIONS,
   migrationIds,
+  SPEC_COVERS,
   supersededIn,
 } from "./kin-branch-checks.ts";
 
@@ -529,5 +532,183 @@ export const { useKinDeals } = makeKinDealsHooks(kinHookApp);
       'kin name: kin/Welcome.tsx:2 says "T3 Kin"; the product is called Kin.',
       'kin name: kin/Label.tsx:4 says "T3 Kin"; the product is called Kin.',
     ]);
+  });
+
+  it("requires a mapped spec update or Specs-change trailer on the latest commit for covered runtime changes", () => {
+    assert.isAbove(Object.keys(SPEC_COVERS).length, 0);
+    // Non-covered or test-only changes pass without a spec update or trailer.
+    assert.deepStrictEqual(
+      checkSpecSync({
+        commits: [
+          {
+            sha: "aaa1111",
+            message: "test(kin): add unit tests",
+            files: ["apps/server/src/kin/lead/KinStop.test.ts", "scripts/kin-branch-checks.ts"],
+          },
+        ],
+      }).problems,
+      [],
+    );
+
+    // Covered runtime change without mapped spec or trailer fails.
+    const missing = checkSpecSync({
+      commits: [
+        {
+          sha: "bbb2222",
+          message: "fix(kin): adjust floor selection",
+          files: ["apps/server/src/kin/floor/KinFloor.ts"],
+        },
+      ],
+    });
+    assert.equal(missing.problems.length, 1);
+    assert.include(missing.problems[0], "chat");
+    assert.include(missing.problems[0], "apps/server/src/kin/floor/KinFloor.ts");
+    assert.include(missing.problems[0], "docs/kin/specs/chat.md");
+
+    // Trailer only on an older commit fails when latest commit omits it.
+    const staleTrailer = checkSpecSync({
+      commits: [
+        {
+          sha: "ccc3333",
+          message: "fix(kin): follow-up tweak",
+          files: ["apps/server/src/kin/floor/KinFloor.ts"],
+        },
+        {
+          sha: "bbb2222",
+          message: "fix(kin): adjust floor\n\nSpecs-change: none",
+          files: ["apps/server/src/kin/floor/KinFloor.ts"],
+        },
+      ],
+    });
+    assert.equal(staleTrailer.problems.length, 1);
+
+    // Updating a mapped spec passes without a Specs-change trailer.
+    assert.deepStrictEqual(
+      checkSpecSync({
+        commits: [
+          {
+            sha: "ddd4444",
+            message: "fix(kin): adjust floor and update spec",
+            files: ["apps/server/src/kin/floor/KinFloor.ts", "docs/kin/specs/chat.md"],
+          },
+        ],
+      }).problems,
+      [],
+    );
+
+    // Latest commit with Specs-change: none passes and records a note.
+    const withTrailer = checkSpecSync({
+      commits: [
+        {
+          sha: "eee5555",
+          message: "refactor(kin): internal cleanup\n\nSpecs-change: none",
+          files: ["apps/server/src/kin/lead/KinStop.ts"],
+        },
+      ],
+    });
+    assert.deepStrictEqual(withTrailer.problems, []);
+    assert.deepStrictEqual(withTrailer.notes, ["Specs-change:", "  eee5555 none"]);
+  });
+
+  it("verifies backticked repo paths in docs/kin markdown files outside fences and planned sections", () => {
+    const existing = new Set([
+      "apps/server/src/kin/lead/KinStop.ts",
+      "packages/contracts/src/kinLead.ts",
+      "scripts/kin-branch-checks.ts",
+      "docs/kin/RULES.md",
+    ]);
+    const files = new Map([
+      [
+        "docs/kin/specs/example.md",
+        [
+          "# Live Spec",
+          "Valid: `apps/server/src/kin/lead/KinStop.ts:15` and `packages/contracts/src/kinLead.ts#section`.",
+          "Missing: `apps/mobile/src/features/chats/KinHomeEntry.tsx`.",
+          "Globs ignored: `apps/server/src/kin/<name>.ts` and `docs/kin/specs/*.md`.",
+          "Removed note ignored: `scripts/kin-old.ts` stay removed.",
+          "```ts",
+          "// `apps/server/src/kin/does-not-exist-in-fence.ts`",
+          "```",
+          "## Planned work",
+          "Future path ignored: `apps/server/src/kin/future/NotBuiltYet.ts`.",
+          "## Active section",
+          "Checked again: `scripts/kin-branch-checks.ts` and `docs/kin/missing.md`.",
+        ].join("\n"),
+      ],
+    ]);
+    const problems = checkSpecPaths(files, (repoPath) => existing.has(repoPath));
+    assert.deepStrictEqual(problems, [
+      "Spec path: docs/kin/specs/example.md:3 cites missing path `apps/mobile/src/features/chats/KinHomeEntry.tsx`.",
+      "Spec path: docs/kin/specs/example.md:12 cites missing path `docs/kin/missing.md`.",
+    ]);
+  });
+
+  it.effect("runs checkSpecSync and checkSpecPaths end-to-end in kinBranchChecks", () => {
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-branch-specs-"));
+    const env = {
+      ...process.env,
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_CONFIG_SYSTEM: "/dev/null",
+    };
+    const git = (...args: Array<string>) =>
+      NodeChildProcess.execFileSync(
+        "git",
+        ["-c", "user.name=Rhea", "-c", "user.email=rhea@ambermill.invalid", ...args],
+        { cwd: root, encoding: "utf8", env },
+      ).trim();
+    const write = (rel: string, text: string) => {
+      NodeFS.mkdirSync(NodePath.dirname(NodePath.join(root, rel)), { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(root, rel), text);
+    };
+    const runChecks = () =>
+      Effect.gen(function* () {
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        return yield* kinBranchChecks(root, "main", 14).pipe(
+          Effect.provideService(
+            ChildProcessSpawner.ChildProcessSpawner,
+            ChildProcessSpawner.make((command) => spawner.spawn(ChildProcess.setEnv(command, env))),
+          ),
+        );
+      });
+    return Effect.gen(function* () {
+      git("init", "-q", "-b", "main");
+      write("apps/server/src/kin/floor/KinFloor.ts", "export const floor = 1;\n");
+      write("docs/kin/specs/chat.md", "# Chat\n\nSee `apps/server/src/kin/floor/KinFloor.ts`.\n");
+      git("add", ".");
+      git("commit", "-q", "-m", "feat(kin): baseline");
+      git("checkout", "-q", "-b", "feature");
+
+      // Runtime change without mapped spec update or Specs-change trailer fails checkSpecSync.
+      write("apps/server/src/kin/floor/KinFloor.ts", "export const floor = 2;\n");
+      git("add", ".");
+      git("commit", "-q", "-m", "fix(kin): tweak floor\n\nPeople-change: none");
+      const syncFail = yield* runChecks();
+      assert.isTrue(
+        syncFail.problems.some((p) => p.startsWith("Specs-change:")),
+        `expected Specs-change problem, got: ${syncFail.problems.join("\n")}`,
+      );
+
+      // Adding a Specs-change: none trailer satisfies checkSpecSync.
+      git(
+        "commit",
+        "--amend",
+        "-q",
+        "-m",
+        "fix(kin): tweak floor\n\nPeople-change: none\nSpecs-change: none",
+      );
+      const syncPass = yield* runChecks();
+      assert.deepStrictEqual(syncPass.problems, []);
+      assert.isTrue(syncPass.notes.some((n) => n.includes("none")));
+
+      // Deleting a cited file causes checkSpecPaths to fail with spec path, line number, and target.
+      NodeFS.rmSync(NodePath.join(root, "apps/server/src/kin/floor/KinFloor.ts"));
+      const pathFail = yield* runChecks();
+      assert.deepStrictEqual(pathFail.problems, [
+        "Spec path: docs/kin/specs/chat.md:3 cites missing path `apps/server/src/kin/floor/KinFloor.ts`.",
+      ]);
+    }).pipe(
+      Effect.provide(NodeServices.layer),
+      Effect.ensuring(Effect.sync(() => NodeFS.rmSync(root, { recursive: true, force: true }))),
+    );
   });
 });
