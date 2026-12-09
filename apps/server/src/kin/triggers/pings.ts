@@ -320,7 +320,7 @@ const make = Effect.gen(function* () {
                   orgId,
                   r.itemId,
                   candidate.item?.head.source_event,
-                );
+                ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
                 const pending =
                   yield* sql`SELECT person FROM kin_ping_items WHERE org_id = ${orgId} AND person = ${r.person} AND item_id = ${r.itemId} AND stopped_at IS NULL ORDER BY person`;
                 if (!pending.length) continue;
@@ -346,7 +346,9 @@ const make = Effect.gen(function* () {
                   });
                   if (!notice.waiting) return yield* invalid;
                   if (stamp !== undefined)
-                    yield* stampNotice(orgId, notice.message.messageId, [stamp]);
+                    yield* stampNotice(orgId, notice.message.messageId, [stamp]).pipe(
+                      Effect.provideService(SqlClient.SqlClient, sql),
+                    );
                   escalatedAt = now;
                   yield* sql`INSERT INTO kin_ping_escalations (org_id, item_id, waiting_id, escalated_at) VALUES (${orgId}, ${r.itemId}, ${notice.waiting.waitingId}, ${now}) ON CONFLICT DO NOTHING RETURNING item_id`;
                 }
@@ -370,7 +372,9 @@ const make = Effect.gen(function* () {
                 audience: first.audience,
                 body,
               });
-              yield* stampNotice(orgId, message.messageId, stamps);
+              yield* stampNotice(orgId, message.messageId, stamps).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+              );
               for (const { request: r, escalatedAt } of batch) {
                 yield* sql`INSERT INTO kin_ping_deliveries (org_id, person, item_id, message_id, seq, item_count)
               VALUES (${orgId}, ${r.person}, ${r.itemId}, ${message.messageId}, ${message.seq}, ${batch.length}) ON CONFLICT DO NOTHING RETURNING item_id`;

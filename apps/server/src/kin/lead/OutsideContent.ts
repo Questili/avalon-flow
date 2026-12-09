@@ -848,7 +848,11 @@ export const chasedItemStamp = Effect.fn("KinOutsideContent.chasedItemStamp")(fu
 /** An item's title as a chase quotes it: its addresses masked when it was made after a read. */
 export const chaseTitle = Effect.fn("KinOutsideContent.chaseTitle")(function* (
   orgId: KinOrgId,
-  item: { readonly id: string; readonly title: string; readonly source_event?: string },
+  item: {
+    readonly id: string;
+    readonly title: string;
+    readonly source_event?: string | undefined;
+  },
 ) {
   const stamp = yield* chasedItemStamp(orgId, item.id, item.source_event);
   return standingTitle(item.title, stamp !== undefined);

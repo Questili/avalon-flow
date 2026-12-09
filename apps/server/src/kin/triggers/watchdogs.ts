@@ -436,7 +436,7 @@ const make = Effect.gen(function* () {
         lead,
         item,
         KinPersonId.make(person.personId),
-        `Was due ${item.due}. What's the status? ${Pings.quoted(yield* chaseTitle(orgId, item))}`,
+        `Was due ${item.due}. What's the status? ${Pings.quoted(yield* chaseTitle(orgId, item).pipe(Effect.provideService(SqlClient.SqlClient, sql)))}`,
         memoryDateMillis(item.due),
       );
     }
@@ -469,7 +469,7 @@ const make = Effect.gen(function* () {
             lead,
             item,
             KinPersonId.make(person.personId),
-            `Your review is requested on ${githubUrl(link.repo, state)}. Can you review it? ${Pings.quoted(yield* chaseTitle(orgId, item))}`,
+            `Your review is requested on ${githubUrl(link.repo, state)}. Can you review it? ${Pings.quoted(yield* chaseTitle(orgId, item).pipe(Effect.provideService(SqlClient.SqlClient, sql)))}`,
             request.requestedAt,
           );
         }
