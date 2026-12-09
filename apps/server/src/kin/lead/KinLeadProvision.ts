@@ -167,15 +167,22 @@ const transaction = <A, E, R>(
 
 /**
  * People tell agents apart by name, so no two live ones in a company share it, in any case.
- * NFC matches a combining accent to the precomposed one; upper-then-lower folds `ς` with `σ`.
+ * NFKC matches a combining accent to the precomposed one and a full-width letter to its plain
+ * one; upper-then-lower folds `ς` with `σ`.
  */
-const nameKey = (name: string) => name.trim().normalize("NFC").toUpperCase().toLowerCase();
+const nameKey = (name: string) => name.trim().normalize("NFKC").toUpperCase().toLowerCase();
 const namedLike = (leads: ReadonlyArray<LeadSummary>, name: string, except?: KinAgentId) =>
   leads.find(
     (lead) =>
       lead.agentId !== except && lead.retiredAt === null && nameKey(lead.name) === nameKey(name),
   );
 const nameTaken = (name: string) => refuse("conflict", `Another agent is already called ${name}.`);
+/**
+ * One line of visible text, as names show everywhere and quote into prompts: no line breaks,
+ * control or invisible format marks (a zero-width space, a direction override).
+ */
+const unsafeName = /[\p{Cc}\p{Cf}\u2028\u2029]/u;
+const nameUnsafe = () => refuse("conflict", "An agent's name is one line of plain text.");
 
 const leadsChanged = Effect.fn("KinLeadProvision.leadsChanged")(function* (orgId: KinOrgId) {
   yield* (yield* KinRefreshObserver).touch(orgId, "leads");
@@ -297,6 +304,7 @@ export const create = Effect.fn("KinLeadProvision.create")(function* (input: Cre
           lead.domain === input.domain,
       );
       if (same !== undefined) return { _tag: "existing" as const, lead: same };
+      if (unsafeName.test(input.name)) return yield* nameUnsafe();
       const taken = namedLike(live, input.name);
       if (taken !== undefined) return yield* nameTaken(taken.name);
       const projects = yield* knownProjects(input.workerProjects);
@@ -386,6 +394,7 @@ const change = Effect.fn("KinLeadProvision.change")(function* (
     roleTags: fields.roleTags === undefined ? lead.roleTags : [...new Set(fields.roleTags)],
   };
   // Only a changed spelling is checked, so agents that shared a name before this rule keep their other edits.
+  if (next.name !== lead.name && unsafeName.test(next.name)) return yield* nameUnsafe();
   const twin = next.name === lead.name ? undefined : namedLike(live, next.name, agentId);
   if (twin !== undefined) return yield* nameTaken(twin.name);
   const roleTags = yield* encodeRoleTags(next.roleTags).pipe(Effect.orDie);

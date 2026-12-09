@@ -1232,6 +1232,55 @@ describe("KinLeadProvision", () => {
     }).pipe(Effect.provide(paired)),
   );
   it.effect(
+    "refuses a name with an invisible or control mark, and a full-width lookalike, on create, rename and restore",
+    () =>
+      Effect.gen(function* () {
+        const ada = (yield* Provision.create(input(owner, []))).lead;
+        const growth = (yield* Provision.create({
+          ...input(owner, []),
+          name: "Growth",
+          domain: "growth",
+        })).lead;
+        const reason = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+          effect.pipe(
+            Effect.flip,
+            Effect.map((error) => (isRefusal(error) ? error.message : error)),
+          );
+        const unsafe = "An agent's name is one line of plain text.";
+        const create = (name: string) =>
+          Provision.create({ ...input(owner, []), name, domain: "sales" });
+        const rename = (name: string) =>
+          Provision.update({
+            editor: owner,
+            orgId: ada.orgId,
+            agentId: ada.agentId,
+            fields: { name },
+          });
+        // A zero-width space, a direction override, a byte-order mark and a line break.
+        for (const name of ["Growth\u200b", "\u202eGrowth", "\ufeffSales", "Sales\nlead"]) {
+          assert.strictEqual(yield* reason(create(name)), unsafe, JSON.stringify(name));
+          assert.strictEqual(yield* reason(rename(name)), unsafe, JSON.stringify(name));
+        }
+        // A full-width spelling is the same name as the live agent's.
+        const lookalike = "\uff27\uff52\uff4f\uff57\uff54\uff48";
+        assert.strictEqual(
+          yield* reason(create(lookalike)),
+          "Another agent is already called Growth.",
+        );
+        assert.strictEqual(
+          yield* reason(rename(lookalike)),
+          "Another agent is already called Growth.",
+        );
+        // Retired, its name is free; it can't come back while a lookalike holds it.
+        yield* Provision.retireOnHost(growth.agentId);
+        assert.deepInclude(yield* rename(lookalike), { name: lookalike });
+        assert.strictEqual(
+          yield* reason(Provision.restoreOnHost(growth.agentId)),
+          `Another agent is already called ${lookalike}.`,
+        );
+      }).pipe(Effect.provide(paired)),
+  );
+  it.effect(
     "compares names caselessly after canonical normalization, and keeps accents apart",
     () =>
       Effect.gen(function* () {
