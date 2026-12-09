@@ -76,7 +76,11 @@ import { mediaUrlReference } from "@t3tools/client-runtime/media-reference";
 import { mediaKindFromPath, mediaMimeTypeFromExtension } from "@t3tools/shared/mediaPreview";
 import { InlineAudioPreview } from "./files/InlineAudioPreview";
 import { HostImageUrlContext } from "./chat/hostImageUrl";
-import { KinBlockedImage, KinRemoteImagesBlocked, kinLoadsOutside } from "../kin/KinBlockedImage";
+import {
+  KinOutsideMarkdownMedia,
+  kinLoadsOutside,
+  useKinOutsideLinkMedia,
+} from "../kin/KinOutsideMedia";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -692,10 +696,12 @@ function useChatMarkdownState(
     source: string,
     resolvedFilePath?: string,
     clickedImage?: HTMLImageElement | null,
+    ownServerUrl?: string,
   ) => {
     const requestId = ++mediaRequestId.current;
     void resolveMarkdownMediaPreview({
       source,
+      ownServerUrl,
       resolvedFilePath,
       cwd,
       threadRef,
@@ -1382,6 +1388,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
   },
   a: function MarkdownAnchor({ node, href, children, title: _title, ...props }) {
     const gt = useGT();
+    const ownMediaUrl = useKinOutsideLinkMedia(href);
     const {
       canOperateHost,
       canOperatePreview,
@@ -1516,6 +1523,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
           className={cn(props.className, pullRequestAutolink === "commit" && "font-mono")}
           data-markdown-copy={pullRequestCopy}
           data-markdown-image-link={!hasText || undefined}
+          data-own-media-src={ownMediaUrl ?? undefined}
           href={href}
           target={isSameDocumentLink ? undefined : "_blank"}
           rel={isSameDocumentLink ? undefined : "noopener noreferrer"}
@@ -1544,6 +1552,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
             if (
               href &&
               faviconHost !== null &&
+              ownMediaUrl !== null &&
               mediaKindFromPath(href) !== null &&
               mediaKindFromPath(href) !== "audio" &&
               !event.defaultPrevented &&
@@ -1560,6 +1569,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
                 event.target instanceof HTMLImageElement
                   ? event.target
                   : event.currentTarget.querySelector("img"),
+                ownMediaUrl,
               );
               return;
             }
@@ -1676,7 +1686,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
             });
           }}
         >
-          {faviconHost && hasText && !isPullRequestAutolink && !use(KinRemoteImagesBlocked) ? (
+          {faviconHost && hasText && !isPullRequestAutolink ? (
             <MarkdownExternalLinkContent host={faviconHost} plainText={plainHastText(node)}>
               {linkChildren}
             </MarkdownExternalLinkContent>
@@ -1815,8 +1825,17 @@ const CHAT_MARKDOWN_COMPONENTS = {
       );
     }
     const imageSource = classifyMarkdownImageSource(classifiedSrc, imageBaseDir ?? cwd);
-    if (use(KinRemoteImagesBlocked) && kinLoadsOutside(imageSource, sourceControlMedia))
-      return <KinBlockedImage alt={altText} src={srcString} />;
+    if (kinLoadsOutside(imageSource, sourceControlMedia))
+      return (
+        <KinOutsideMarkdownMedia
+          environmentId={environmentId}
+          alt={altText}
+          src={srcString}
+          copyMarkdown={copyMarkdown}
+          standalone={standalone}
+          onImageExpand={imageExpand}
+        />
+      );
     const mediaKind = mediaKindFromPath(classifiedSrc);
     if (mediaKind === "audio") {
       const filePath = imageSource._tag === "WorkspaceFile" ? imageSource.path : null;

@@ -363,7 +363,7 @@ const sendTools = (vendor: MailVendor) => {
     {
       name: MAIL_TOOL.saveEvent,
       title: "Add or change a calendar event",
-      description: `Add an event to this account's ${words.calendar}, or change one with eventId. Events on the main calendar with no other guest run directly when Allowed (a repeating series may still ask); anything with another guest or on another calendar always waits for Confirm on a card showing it.`,
+      description: `Add an event to this account's ${words.calendar}, or change one with eventId. Events with no other guest run directly when Allowed on the main calendar (which skips the sharing check), and on another calendar this account owns when its sharing list can be read and shows no one else (a repeating series may still ask); anything with another guest, on a shared calendar, or when sharing can't be read always waits for Confirm on a card showing it.`,
       inputSchema: {
         type: "object",
         properties: {
@@ -383,7 +383,7 @@ const sendTools = (vendor: MailVendor) => {
     {
       name: MAIL_TOOL.deleteEvent,
       title: "Delete a calendar event",
-      description: `Delete one event, one occurrence, or a whole repeating series from this account's ${words.calendar} (pass the seriesId from calendar_list_events or calendar_get_event to delete a whole series). Events on the main calendar with no other guest run directly when Allowed (a repeating series may still ask); anything with another guest or on another calendar always waits for Confirm on a card showing it.`,
+      description: `Delete one event, one occurrence, or a whole repeating series from this account's ${words.calendar} (pass the seriesId from calendar_list_events or calendar_get_event to delete a whole series). Events with no other guest run directly when Allowed on the main calendar (which skips the sharing check), and on another calendar this account owns when its sharing list can be read and shows no one else (a repeating series may still ask); anything with another guest, on a shared calendar, or when sharing can't be read always waits for Confirm on a card showing it.`,
       inputSchema: {
         type: "object",
         properties: {
@@ -730,5 +730,7 @@ export const mailProvider = (vendor: MailVendor): MailProvider => {
     declineEvent: vendor.declineEvent,
     calendarName: (http, token, mailbox, calendarId) =>
       vendor.calendarName({ http, token, mailbox }, calendarId),
+    isOwnedUnsharedCalendar: (http, token, mailbox, calendarId) =>
+      vendor.isOwnedUnsharedCalendar({ http, token, mailbox }, calendarId),
   };
 };

@@ -149,6 +149,7 @@ import { compactInboxSnapshot } from "./inboxGroupRows.ts";
 import { filesSwitch } from "../files/switch.ts";
 import { chips as fileChips } from "../files/visibility.ts";
 import { linkAccessStamp, withLinks } from "./messageLinks.ts";
+import { attachOutsideMedia, type OutsideMediaComposer } from "../media/messageMedia.ts";
 import { makeInboxResume } from "./inboxResume.ts";
 import * as Hub from "./KinChatHub.ts";
 import { makeTypingTracker, READS_BATCH_MS } from "./typing.ts";
@@ -340,6 +341,8 @@ export type KinChatServiceShape = {
     /** Files Kin already stored, such as a worker's screenshots; never a member's upload. */
     readonly attachments?: ReadonlyArray<KinAttachment>;
     readonly askRef?: NonNullable<KinMessage["askRef"]>;
+    /** The owner's tool-lapse notice, said from this in the reader's language. */
+    readonly toolLapsed?: NonNullable<KinMessage["toolLapsed"]>;
     readonly waitingFor?: KinPersonId;
     /** Who `body` is for (`WriteAudience`), checked against the chat in the write's transaction. */
     readonly audience: WriteAudience;
@@ -347,6 +350,8 @@ export type KinChatServiceShape = {
     readonly from?: KinAgentId;
     /** A row one agent sent into another's chat, or the answer carried back (`KinMessageRelay`). */
     readonly relay?: KinMessageRelay;
+    /** The agent and wake-up that wrote `body`: their outside reads decide its outside pictures. */
+    readonly composedIn?: OutsideMediaComposer;
     readonly discussionId?: KinDiscussionId;
     /** Shown, but never pushed or counted as unread. */
     readonly silent?: true;
@@ -3582,10 +3587,12 @@ const make = Effect.gen(function* () {
         kind: agent === undefined ? "system" : "text",
         body: input.body,
         ...(input.askRef === undefined ? {} : { askRef: input.askRef }),
+        ...(input.toolLapsed === undefined ? {} : { toolLapsed: input.toolLapsed }),
         ...(input.attachments === undefined || input.attachments.length === 0
           ? {}
           : { attachments: input.attachments }),
         ...(input.relay === undefined ? {} : { relay: input.relay }),
+        ...(input.composedIn === undefined ? {} : { composedIn: input.composedIn }),
         ...(input.discussionId === undefined ? {} : { discussionId: input.discussionId }),
         ...(input.silent === undefined ? {} : { silent: input.silent }),
         ...(input.when === undefined ? {} : { when: input.when }),
@@ -4729,13 +4736,21 @@ const make = Effect.gen(function* () {
       });
     }, transaction),
     send: Effect.fn("KinChatService.send")(function* (caller, input) {
+      const enrich = (message: KinMessage) =>
+        attachOutsideMedia(message.orgId, [message]).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.map(([enriched]) => enriched ?? message),
+          Effect.orElseSucceed(() => message),
+        );
       const preStored = input.preStoredAttachments ?? [];
       const requested = input.attachments ?? [];
       if (preStored.length > 0) {
         if (requested.length > 0) return yield* invalidState;
-        return yield* sendClaimed(caller, { ...input, attachments: preStored }, preStored);
+        return yield* enrich(
+          yield* sendClaimed(caller, { ...input, attachments: preStored }, preStored),
+        );
       }
-      if (requested.length === 0) return yield* sendClaimed(caller, input, []);
+      if (requested.length === 0) return yield* enrich(yield* sendClaimed(caller, input, []));
       // Files are copied before the message's transaction, never inside it.
       const identity = yield* identityFor(caller, input);
       if (identity._tag !== "person") return yield* invalidState;
@@ -4751,7 +4766,7 @@ const make = Effect.gen(function* () {
       const existing = yield* sent;
       // A resend finds its message and its files already kept.
       if (Option.isSome(existing))
-        return yield* sendClaimed(identity, input, existing.value.attachments ?? []);
+        return yield* enrich(yield* sendClaimed(identity, input, existing.value.attachments ?? []));
       if (Option.isNone(attachmentStore))
         return yield* new KinChatError({
           reason: "unavailable",
@@ -4760,7 +4775,7 @@ const make = Effect.gen(function* () {
       if (input.uploader === undefined) return yield* invalidState;
       const store = attachmentStore.value;
       const claimed = yield* store.claim(requested, input.uploader);
-      return yield* sendClaimed(identity, input, claimed.attachments).pipe(
+      const posted = yield* sendClaimed(identity, input, claimed.attachments).pipe(
         Effect.tap((message) =>
           message.attachments?.[0]?.id === claimed.attachments[0]?.id
             ? store.discardPending(requested)
@@ -4776,6 +4791,7 @@ const make = Effect.gen(function* () {
           ),
         ),
       );
+      return yield* enrich(posted);
     }),
     read: Effect.fn("KinChatService.read")(function* (identity, input) {
       const request = yield* decodeRead(input).pipe(Effect.mapError(() => invalidState));

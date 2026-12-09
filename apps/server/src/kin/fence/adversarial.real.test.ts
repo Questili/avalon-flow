@@ -25,8 +25,9 @@ import { AgentFence, make as makeAgentFence } from "./AgentFence.ts";
 const RUNNER_SOCKET = process.env.KIN_FENCE_TEST_SOCKET ?? "/run/kin-agent/runner.sock";
 const VERSION_PATH = process.env.KIN_FENCE_TEST_VERSION ?? "/etc/kin-agent/version";
 const AGENT_ROOT = process.env.KIN_FENCE_TEST_AGENT_ROOT ?? "/var/lib/kin-agent";
-const AGENT_DIR = NodePath.resolve(import.meta.dirname, "../../../../../ops/kin/agent");
 const REAL_TESTS_OPT_IN = process.env.KIN_FENCE_REAL_TESTS === "1";
+// Only for running against a runner started by hand (not setup.sh): its client and this Node.
+const AGENT_DIR_OVERRIDE = process.env.KIN_FENCE_TEST_AGENT_DIR;
 
 const fenceProbe = Effect.gen(function* () {
   if (!REAL_TESTS_OPT_IN) {
@@ -75,8 +76,11 @@ function makeLiveFenceLayer(stateDir: string) {
   );
   return Layer.effect(
     AgentFence,
+    // Linux uses the defaults the server uses: setup.sh's client and Node in /opt/kin-agent.
     makeAgentFence({
-      agentDir: AGENT_DIR,
+      ...(AGENT_DIR_OVERRIDE === undefined
+        ? {}
+        : { agentDir: AGENT_DIR_OVERRIDE, nodePath: process.execPath }),
       agentRoot: AGENT_ROOT,
       socketPath: RUNNER_SOCKET,
       versionPath: VERSION_PATH,
@@ -302,8 +306,10 @@ describe.skipIf(!REAL_TESTS_OPT_IN)(
           assert.include(out.stdout, "LEAK=\n");
           assert.notInclude(out.stdout, "E2E_TOP_SECRET_MUST_NOT_ARRIVE");
           assert.include(out.stdout, "REFUSED=403");
-          // Verify run home folder was removed after the run exited.
-          assert.isFalse(NodeFS.existsSync(NodePath.join(AGENT_ROOT, "homes", runId)));
+          // The run's home is named by its folder id; the runner removes it when the run exits.
+          assert.isFalse(
+            NodeFS.existsSync(NodePath.join(AGENT_ROOT, "homes", agentFenceFolderId(runId, "r"))),
+          );
         }).pipe(Effect.scoped),
     );
 

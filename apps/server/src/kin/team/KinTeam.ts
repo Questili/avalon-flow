@@ -910,6 +910,7 @@ const make = Effect.gen(function* () {
             ),
             body: `${oneLine(input.question)}\n${message.body}`,
             relay: { kind: "sent_by", agentId: ctx.agentId },
+            composedIn: { agentId: ctx.agentId, wakeupId: ctx.wakeupId },
             discussionId,
             silent: true,
           });

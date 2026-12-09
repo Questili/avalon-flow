@@ -7,31 +7,51 @@ import {
   type KinSpaceBlock,
   type KinSpaceFigure,
   type KinSpaceListBlock,
+  type KinSpaceRow,
+  type KinSpaceRowsResult,
 } from "@t3tools/contracts";
+import { useEffect, useRef, useState } from "react";
 
+import { Button } from "../../components/ui/button";
 import { BlockHeader } from "./BlockHeader";
-import { reads, sumText, type Kit } from "./kit";
+import { reads, summaryOf, summarySumText, sumText, type Kit } from "./kit";
 import { ListBoard } from "./ListBoard";
-import type { Drawn } from "./listParts";
+import { applySpaceRowsDelta, type Drawn } from "./listParts";
 import { ListRows } from "./ListRows";
 import { ListTable } from "./ListTable";
 import { SpaceNote } from "./surfaces";
 
-const figuresIn = (blocks: ReadonlyArray<KinSpaceBlock>): ReadonlyArray<KinSpaceFigure> =>
-  blocks.flatMap((one) =>
-    one.hidden === true
-      ? []
-      : one.type === "figure"
-        ? [one]
-        : one.type === "container"
-          ? figuresIn(one.blocks)
-          : [],
-  );
+const SPACE_PAGE_SIZE = 50;
+
+const figuresIn = (blocks: ReadonlyArray<KinSpaceBlock>): ReadonlyArray<KinSpaceFigure> => {
+  const out: Array<KinSpaceFigure> = [];
+  const stack: Array<KinSpaceBlock> = [];
+  for (let i = blocks.length - 1; i >= 0; i -= 1) stack.push(blocks[i]!);
+  while (stack.length > 0) {
+    const one = stack.pop()!;
+    if (one.hidden === true) continue;
+    if (one.type === "figure") out.push(one);
+    else if (one.type === "container") {
+      for (let i = one.blocks.length - 1; i >= 0; i -= 1) stack.push(one.blocks[i]!);
+    }
+  }
+  return out;
+};
 
 /** Whether a figure on this block's page already sums what its total would say. */
 function totalShownAbove(kit: Kit, block: KinSpaceListBlock) {
-  const holds = (blocks: ReadonlyArray<KinSpaceBlock>): boolean =>
-    blocks.some((one) => one.id === block.id || (one.type === "container" && holds(one.blocks)));
+  const holds = (blocks: ReadonlyArray<KinSpaceBlock>): boolean => {
+    const stack: Array<KinSpaceBlock> = [];
+    for (let i = blocks.length - 1; i >= 0; i -= 1) stack.push(blocks[i]!);
+    while (stack.length > 0) {
+      const one = stack.pop()!;
+      if (one.id === block.id) return true;
+      if (one.type === "container") {
+        for (let i = one.blocks.length - 1; i >= 0; i -= 1) stack.push(one.blocks[i]!);
+      }
+    }
+    return false;
+  };
   const page = kit.view.body.pages.find((one) => holds(one.blocks));
   const filter = JSON.stringify(block.source.where ?? []);
   return figuresIn(page?.blocks ?? []).some(
@@ -43,10 +63,287 @@ function totalShownAbove(kit: Kit, block: KinSpaceListBlock) {
   );
 }
 
+interface PagedState {
+  readonly scopeKey: string;
+  readonly rows: ReadonlyArray<KinSpaceRow>;
+  readonly total: number | null;
+  readonly nextCursor: string | null;
+  readonly loading: boolean;
+}
+
 /** Records from one list, as rows, a table or a board, under one header. */
 export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly kit: Kit }) {
   const { block, kit } = props;
-  if (!reads(kit, block.source.list))
+  const canRead = reads(kit, block.source.list);
+  const { list, fields, rows, more } = kinSpaceListView(kit.view, block.source.list);
+  const listView = kit.view.lists.find((one) => one.list === block.source.list);
+  const serverSummary = summaryOf(kit, block.id);
+  const summarySig =
+    serverSummary === undefined
+      ? ""
+      : `${serverSummary.count}:${(serverSummary.groups ?? []).map((g) => `${g.value ?? ""}=${g.count}`).join(",")}`;
+  const layout = block.layout;
+  const hasRowsRpc = typeof kit.send.rows === "function";
+  const canPageBoard = canRead && more > 0 && hasRowsRpc && layout === "board";
+  const canPageList = canRead && more > 0 && hasRowsRpc && layout !== "board";
+  const needsInitialFetch =
+    (block.source.where?.length ?? 0) > 0 || block.source.sort !== undefined;
+  const scopeKey = `${list}:${block.id}:${JSON.stringify(block.source)}:${kit.param ?? ""}`;
+  const refreshKey = `${kit.view.rev}:${kit.view.seq ?? 0}:${kit.view.stamp ?? ""}:${list}:${more}:${rows.length}:${rows[0]?.key ?? ""}:${rows[0]?.rev ?? 0}:${summarySig}`;
+  const [paged, setPaged] = useState<PagedState | null>(null);
+  // Bumped when a page answer can't be shown, so the held range is read again.
+  const [resync, setResync] = useState(0);
+  const syncKey = `${refreshKey}#${resync}`;
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const loadedCountRef = useRef(SPACE_PAGE_SIZE);
+  // The rows `paged` holds, beside it, so a refresh can check a delta before drawing it.
+  const heldRef = useRef<{ scopeKey: string; rows: ReadonlyArray<KinSpaceRow> } | null>(null);
+  // What the held rows were read at; a page answer older than this, or read under another
+  // stamp, is never shown.
+  const syncedRef = useRef<{
+    scopeKey: string;
+    seq: number | undefined;
+    stamp: string | undefined;
+  } | null>(null);
+  // The latest refresh started: the latest one wins, and a page that crossed it isn't shown.
+  const runRef = useRef<{ scopeKey: string; key: string; run: number; busy: boolean } | null>(null);
+  const moreRef = useRef<{ busy: boolean; wanted: boolean; resyncAfter: boolean }>({
+    busy: false,
+    wanted: false,
+    resyncAfter: false,
+  });
+
+  const put = (next: PagedState) => {
+    heldRef.current = { scopeKey: next.scopeKey, rows: next.rows };
+    setPaged(next);
+  };
+  const settleLoading = (scope: string) =>
+    setPaged((prev) =>
+      prev !== null && prev.scopeKey === scope ? { ...prev, loading: false } : prev,
+    );
+
+  const loadMore = async (scope: string, cursor: string) => {
+    if (!canPageList || moreRef.current.busy) return;
+    const started = runRef.current;
+    if (started?.busy === true) {
+      moreRef.current.wanted = true;
+      return;
+    }
+    moreRef.current.busy = true;
+    setPaged((prev) =>
+      prev !== null && prev.scopeKey === scope
+        ? { ...prev, loading: true }
+        : {
+            scopeKey: scope,
+            rows,
+            total: serverSummary?.count ?? listView?.total ?? null,
+            nextCursor: cursor,
+            loading: true,
+          },
+    );
+    const out = await kit.send.rows({
+      part: block.id,
+      ...(kit.param === undefined ? {} : { param: kit.param }),
+      limit: SPACE_PAGE_SIZE,
+      cursor,
+    });
+    moreRef.current.busy = false;
+    if (!out.ok) {
+      settleLoading(scope);
+      return;
+    }
+    const synced = syncedRef.current;
+    const now = runRef.current;
+    if (
+      now?.run !== started?.run ||
+      synced === null ||
+      synced.scopeKey !== scope ||
+      (synced.seq !== undefined && out.value.seq < synced.seq) ||
+      out.value.stamp !== synced.stamp
+    ) {
+      // Older than the rows held, read under other rules, or crossed by a refresh: read the
+      // whole held range again, this page included, rather than show it.
+      loadedCountRef.current = Math.max(
+        loadedCountRef.current,
+        (Number(cursor.slice(2)) || 0) + SPACE_PAGE_SIZE,
+      );
+      settleLoading(scope);
+      if (now?.busy === true) moreRef.current.resyncAfter = true;
+      else setResync((n) => n + 1);
+      return;
+    }
+    const base = heldRef.current?.scopeKey === scope ? heldRef.current.rows : rows;
+    const seen = new Set(base.map((row) => row.key));
+    const merged = [...base, ...out.value.rows.filter((row) => !seen.has(row.key))];
+    loadedCountRef.current = Math.max(SPACE_PAGE_SIZE, Math.min(out.value.total, merged.length));
+    put({
+      scopeKey: scope,
+      rows: merged,
+      total: out.value.total,
+      nextCursor: out.value.nextCursor,
+      loading: false,
+    });
+  };
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes the currently loaded range from the host RPC when rows change without double-fetching page 1 on mount
+  useEffect(() => {
+    if (!canPageList) return;
+    const prevRun = runRef.current;
+    const scopeChanged = prevRun === null || prevRun.scopeKey !== scopeKey;
+    if (!scopeChanged && prevRun.key === syncKey) return;
+    const run = (prevRun?.run ?? 0) + 1;
+    if (scopeChanged) {
+      loadedCountRef.current = SPACE_PAGE_SIZE;
+      heldRef.current = null;
+      moreRef.current = { busy: false, wanted: false, resyncAfter: false };
+      if (!needsInitialFetch) {
+        // Page 1 is already present in kit.view.lists at kit.view.seq; no mount RPC needed.
+        runRef.current = { scopeKey, key: syncKey, run, busy: false };
+        syncedRef.current = { scopeKey, seq: kit.view.seq, stamp: kit.view.stamp };
+        return;
+      }
+    }
+    runRef.current = { scopeKey, key: syncKey, run, busy: true };
+    const current = () => runRef.current?.run === run;
+    const targetCount = loadedCountRef.current;
+    const since = scopeChanged ? undefined : syncedRef.current;
+    const done = (nextCursor: string | null) => {
+      if (!current()) return;
+      runRef.current = { scopeKey, key: syncKey, run, busy: false };
+      const after = moreRef.current;
+      moreRef.current = { busy: after.busy, wanted: false, resyncAfter: false };
+      if (after.resyncAfter) setResync((n) => n + 1);
+      else if (after.wanted && nextCursor !== null) void loadMore(scopeKey, nextCursor);
+    };
+    const show = (next: PagedState, seq: number | undefined, stamp: string | undefined) => {
+      syncedRef.current = { scopeKey, seq, stamp };
+      loadedCountRef.current = Math.max(SPACE_PAGE_SIZE, next.rows.length);
+      put(next);
+    };
+    const refreshInPlace = async () => {
+      const collected: Array<KinSpaceRow> = [];
+      const seen = new Set<string>();
+      const keep = (some: ReadonlyArray<KinSpaceRow>) => {
+        for (const row of some) {
+          if (!seen.has(row.key)) {
+            seen.add(row.key);
+            collected.push(row);
+          }
+        }
+      };
+      let cursor: string | undefined;
+      let total = 0;
+      let nextCursor: string | null = null;
+      let lastSeq: number | undefined;
+      let lastStamp: string | undefined;
+      let keepReading = true;
+      const read = (out: KinSpaceRowsResult) => {
+        total = out.total;
+        nextCursor = out.nextCursor;
+        lastSeq = lastSeq === undefined ? out.seq : Math.min(lastSeq, out.seq);
+        lastStamp = lastStamp === undefined || lastStamp === out.stamp ? out.stamp : "";
+        keep(out.rows);
+        cursor = nextCursor ?? undefined;
+        return nextCursor !== null && collected.length < targetCount;
+      };
+      if (since?.seq !== undefined) {
+        const out = await kit.send.rows({
+          part: block.id,
+          ...(kit.param === undefined ? {} : { param: kit.param }),
+          window: targetCount,
+          sinceSeq: since.seq,
+          ...(since.stamp === undefined ? {} : { sinceStamp: since.stamp }),
+        });
+        if (!current()) return;
+        if (!out.ok) return done(null);
+        const delta = out.value.delta;
+        if (delta !== undefined) {
+          const base = heldRef.current?.scopeKey === scopeKey ? heldRef.current.rows : rows;
+          const nextRows = applySpaceRowsDelta(base, delta, targetCount);
+          // A delta that leaves a different number of rows than the host holds is re-read whole.
+          if (nextRows.length === Math.min(out.value.total, targetCount)) {
+            show(
+              {
+                scopeKey,
+                rows: nextRows,
+                total: out.value.total,
+                nextCursor: out.value.nextCursor,
+                loading: false,
+              },
+              out.value.seq,
+              out.value.stamp,
+            );
+            return done(out.value.nextCursor);
+          }
+        } else {
+          // The host sends the held rows again a page at a time; the rest follow its cursor.
+          keepReading = read(out.value);
+        }
+      }
+      while (keepReading) {
+        const remaining = targetCount - collected.length;
+        const limit = Math.max(SPACE_PAGE_SIZE, Math.min(remaining, 100));
+        const out = await kit.send.rows({
+          part: block.id,
+          ...(kit.param === undefined ? {} : { param: kit.param }),
+          limit,
+          ...(cursor === undefined ? {} : { cursor }),
+        });
+        if (!current()) return;
+        if (!out.ok) return done(null);
+        keepReading = read(out.value);
+      }
+      show({ scopeKey, rows: collected, total, nextCursor, loading: false }, lastSeq, lastStamp);
+      done(nextCursor);
+    };
+    void refreshInPlace();
+  }, [
+    canPageList,
+    scopeKey,
+    syncKey,
+    needsInitialFetch,
+    kit.view.seq,
+    kit.send,
+    block.id,
+    kit.param,
+    kit.view.stamp,
+    rows,
+    loadMore,
+    put,
+    loadedCountRef,
+    syncedRef,
+    heldRef,
+    runRef,
+    moreRef,
+  ]);
+
+  const activePaged = canPageList && paged !== null && paged.scopeKey === scopeKey ? paged : null;
+  const nextCursor =
+    activePaged !== null
+      ? activePaged.nextCursor
+      : canPageList && !needsInitialFetch
+        ? (listView?.nextCursor ?? null)
+        : null;
+  const loadingMore = activePaged?.loading ?? false;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to IntersectionObserver to load the next page as the user scrolls
+  useEffect(() => {
+    if (!canPageList || nextCursor === null || loadingMore) return;
+    const node = sentinelRef.current;
+    if (node === null || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          void loadMore(scopeKey, nextCursor);
+        }
+      },
+      { rootMargin: "200px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [canPageList, nextCursor, loadingMore, scopeKey, loadMore, sentinelRef]);
+
+  if (!canRead)
     return (
       <section
         className="group/block flex flex-col gap-3"
@@ -57,15 +354,35 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
         <SpaceNote>{kit.m(KIN_SPACE_COPY.notYours)}</SpaceNote>
       </section>
     );
-  const { list, fields, rows, more } = kinSpaceListView(kit.view, block.source.list);
-  const context = { me: kit.view.me, now: kit.now, param: kit.param };
-  const kept = kinSpaceSourceRows(block.source, fields, rows, context);
-  const layout = block.layout;
+  const context = { me: kit.view.me, now: kit.now, param: kit.param, zone: kit.view.zone };
+  const kept =
+    activePaged !== null && activePaged.rows.length > 0
+      ? activePaged.rows
+      : kinSpaceSourceRows(block.source, fields, rows, context);
+  const totalCount = serverSummary?.count ?? activePaged?.total ?? kept.length;
   const groupBy =
     layout === "board" ? (block.groupBy ?? fields.find(kinSpaceFits.group)?.name) : block.groupBy;
   const groups = kinSpaceGroups(block.source, fields, kept, groupBy, context);
   const currency =
-    block.total === undefined ? null : kinSpaceCurrencyOf({ op: "sum", field: block.total }, kept);
+    serverSummary?.currency !== undefined
+      ? serverSummary.currency
+      : block.total === undefined
+        ? null
+        : kinSpaceCurrencyOf({ op: "sum", field: block.total }, kept);
+  const totalText =
+    block.total === undefined
+      ? null
+      : serverSummary !== undefined
+        ? summarySumText(kit, serverSummary.sums, {
+            count: serverSummary.count,
+            ...(serverSummary.unseen === true ? { unseen: true } : {}),
+            zeroIn: currency,
+          })
+        : sumText(kit, block.total, kept);
+  const groupSummaryByValue =
+    serverSummary?.groups === undefined
+      ? undefined
+      : new Map(serverSummary.groups.map((one) => [one.value, one] as const));
   const drawn: Drawn = {
     block: groupBy === block.groupBy ? block : ({ ...block, groupBy } as KinSpaceListBlock),
     kit,
@@ -73,6 +390,23 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
     fields,
     groups,
     sum: (some) => sumText(kit, block.total, some, currency),
+    totalText,
+    paging: canPageBoard,
+    refreshKey,
+    ...(groupSummaryByValue === undefined
+      ? {}
+      : {
+          groupCount: (value: string | null) => groupSummaryByValue.get(value)?.count,
+          groupSum: (value: string | null) => {
+            const one = groupSummaryByValue.get(value);
+            if (one === undefined) return undefined;
+            return summarySumText(kit, one.sums, {
+              count: one.count,
+              ...(one.unseen === true ? { unseen: true } : {}),
+              zeroIn: currency,
+            });
+          },
+        }),
   };
   return (
     <section
@@ -83,10 +417,10 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
       <BlockHeader
         block={block}
         kit={kit}
-        count={kept.length}
-        total={totalShownAbove(kit, block) ? null : sumText(kit, block.total, kept)}
+        count={totalCount}
+        total={totalShownAbove(kit, block) ? null : totalText}
       />
-      {kept.length === 0 ? (
+      {totalCount === 0 && kept.length === 0 ? (
         <SpaceNote>{kit.m(KIN_SPACE_COPY.nothing)}</SpaceNote>
       ) : layout === "board" ? (
         <ListBoard {...drawn} />
@@ -97,8 +431,18 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
       ) : (
         <ListRows {...drawn} />
       )}
-      {more === 0 ? null : (
-        <p className="text-xs text-muted-foreground">{kit.m(KIN_SPACE_COPY.more)}</p>
+      {nextCursor === null ? null : (
+        <div ref={sentinelRef} className="flex items-center justify-center pt-1">
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={loadingMore}
+            aria-busy={loadingMore}
+            onClick={() => void loadMore(scopeKey, nextCursor)}
+          >
+            {kit.m(KIN_SPACE_COPY.showMore)}
+          </Button>
+        </div>
       )}
     </section>
   );
