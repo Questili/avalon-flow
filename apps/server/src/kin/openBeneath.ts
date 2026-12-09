@@ -153,7 +153,10 @@ const selectBackend = async (): Promise<DescriptorBackend | null> => {
 
 let selected: Promise<DescriptorBackend | null> | undefined;
 
-/** The platform's backend, or null when it has none (then callers must check by path). */
+/**
+ * The platform's backend, or null when it has none (Windows, a Linux without /proc): callers then
+ * check by path. Never null on macOS (see `unavailableBackend`).
+ */
 export const descriptorBackend = (): Promise<DescriptorBackend | null> =>
   (selected ??= selectBackend());
 

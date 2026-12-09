@@ -337,7 +337,7 @@ const checkVerifiedRootMatchesPath = async (
 };
 
 /**
- * Opens `relativePath` through a verified open workspace root handle (`/proc/self/fd` on Linux),
+ * Opens `relativePath` beneath a verified open workspace root handle (`openBeneath.ts`),
  * verifies `fstat` matches `canonicalFile`, and re-checks the workspace root's identity after.
  */
 const openFileBoundToVerifiedRoot = async (
