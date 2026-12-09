@@ -1,9 +1,9 @@
 ---------------------------- MODULE CheckIn ----------------------------
 (* The owner's loose morning check-in over two days, one pulse fact about a member's task, and
-   one unprompted post to the owner or to a member at a time it must wait: the owner's quiet
-   hours (the first four ticks of his day), or the member's quiet hours or time outside her
-   working hours, on her own clock, half a day ahead of his. Or the post is a line someone left
-   with the agent for the owner's next check-in instead of sending it (a relay with checkIn).
+   one unprompted post to the owner or to a member during their quiet hours (the first four ticks
+   of their day, the member's clock half a day ahead of the owner's): quiet hours silence the
+   alert only and the message posts at once. Or the post is a line someone left with the agent for
+   the owner's next check-in instead of sending it (a relay with checkIn).
    Time is in five-minute ticks, twelve to a day; the slot's window opens at tick 5 (the slot time
    minus five minutes) and closes at tick 10 (plus twenty). Each action names the code it stands
    for (apps/server/src/scheduledTasks for T3's scheduler, apps/server/src/kin otherwise). *)
@@ -18,10 +18,8 @@ SeedSlot == 5      \* the seeded check-in's window start (kinSchedules.ts window
 MovedSlot == 7     \* where the owner moves it
 CatchUpGrace == 36 \* checkInCatchUp.ts CATCH_UP_MS: three hours, so the rest of the model's day
 Horizon == Days * Day
-QuietTicks == 4    \* quietHold.ts: 22:00 to 08:00, the first ticks of each modelled day
+QuietTicks == 4    \* quietHold.ts: 22:00 to 07:00, the first ticks of each modelled day
 Shift == 6         \* the member's clock runs half a day ahead of the owner's
-WorkStart == 6     \* her working hours, ticks 6 to 9 of her day; she holds messages outside them
-WorkEnd == 10      \* (hold_outside_hours, on by default); the owner's switch is off
 
 VARIABLES
   clock,     \* the host's wall clock, in ticks
@@ -47,14 +45,13 @@ VARIABLES
   held,      \* kin_held_posts: it waits, stored, until they are free
   deliverAt, \* when they are (0 once it is no longer held)
   delivered, \* times it reached the chat
-  inQuiet,   \* it reached the chat inside their quiet hours
-  offHours,  \* it reached the member outside her working hours
+  rangInQuiet, \* an alert rang inside their quiet hours
   left,      \* the post was left for the owner's next check-in (leftForCheckIn.ts)
   taken,     \* d + 1 when day d's check-in took it to tell (kin_pulse_told left:<hold>), else 0
   jumps, outages
 
 told2 == <<toldAs, tells>>
-quiet == <<posted, to, held, deliverAt, delivered, inQuiet, offHours>>
+quiet == <<posted, to, held, deliverAt, delivered, rangInQuiet>>
 leftVars == <<left, taken>>
 vars == <<clock, up, slot, moved, nextRun, queued, queuedAt, woke, wokeAt, dueAt, ran, upInWindow,
           fact, told, skipped, taskShown, jumps, outages, told2, quiet, leftVars>>
@@ -78,26 +75,18 @@ Init ==
   /\ taskShown = TRUE /\ jumps = 0 /\ outages = 0
   /\ toldAs = "" /\ tells = 0
   /\ posted = FALSE /\ to = "" /\ held = FALSE /\ deliverAt = 0 /\ delivered = 0
-  /\ inQuiet = FALSE /\ offHours = FALSE
+  /\ rangInQuiet = FALSE
   /\ left = FALSE /\ taken = 0
 
 InWindow(c) == DayOf(c) \in DayRange /\ c >= Opens(DayOf(c)) /\ c <= Closes(DayOf(c))
 Seen(c) == [d \in DayRange |-> upInWindow[d] \/ (up /\ InWindow(c) /\ DayOf(c) = d)]
 
-\* What must hold, on each person's own clock: quiet hours for both, and for the member, whose
-\* switch is on, any time outside her working hours.
+\* Quiet hours on each person's own clock: alerts are muted, messages post immediately.
 Local(p, c) == IF p = "member" THEN (c + Shift) % Day ELSE c % Day
 QuietFor(p, c) == Local(p, c) < QuietTicks
-OffFor(p, c) == p = "member" /\ ~(Local(p, c) >= WorkStart /\ Local(p, c) < WorkEnd)
-(* quietHold.ts personRule + quietHours.ts heldAt: the code's rule. "company-clock": read on the
-   owner's clock; "quiet-only": working hours ignored (the code before this change). *)
+(* quietHold.ts personHoldNow + quietHours.ts isQuiet: "company-clock" reads the owner's clock. *)
 CodeLocal(p, c) == IF Broken = "company-clock" THEN c % Day ELSE Local(p, c)
-CodeHolds(p, c) == CodeLocal(p, c) < QuietTicks
-  \/ (p = "member" /\ Broken # "quiet-only"
-      /\ ~(CodeLocal(p, c) >= WorkStart /\ CodeLocal(p, c) < WorkEnd))
-\* quietHours.ts freeAt: the first tick from c on when the code lets it go.
-FreeAt(p, c) == CHOOSE t \in c .. c + Day :
-  ~CodeHolds(p, t) /\ \A u \in c .. t - 1 : CodeHolds(p, u)
+CodeQuiet(p, c) == CodeLocal(p, c) < QuietTicks
 
 \* A post no longer held: whom it was for, when they are free and whether it was left are read
 \* only while it is held, so they are cleared with it.
@@ -117,7 +106,7 @@ Missed == /\ DayOf(clock) \in DayRange
 
 \* Kin's scheduler, queue and tick look every few seconds: while Kin is up nothing due waits a tick.
 Due == up /\ ((nextRun <= clock /\ DayOf(clock) \in DayRange) \/ Missed
-               \/ (held /\ clock >= deliverAt /\ ~CodeHolds(to, clock) /\ Untaken)
+               \/ (held /\ clock >= deliverAt /\ Untaken)
                \/ \E d \in DayRange : queued[d] # 0 /\ clock >= queued[d] - 1)
 
 Tick ==
@@ -141,8 +130,8 @@ GoesDown == up /\ outages < 1 /\ ~Due /\ up' = FALSE /\ outages' = outages + 1
   \* A held post is a stored row: a restart keeps it ("held-in-memory": it was only in memory).
   /\ held' = (held /\ Broken # "held-in-memory")
   /\ UNCHANGED <<clock, slot, moved, nextRun, queued, queuedAt, woke, wokeAt, dueAt, ran, upInWindow, fact,
-                 told, skipped, taskShown, jumps, told2, posted, to, deliverAt, delivered, inQuiet,
-                 offHours, leftVars>>
+                 told, skipped, taskShown, jumps, told2, posted, to, deliverAt, delivered, rangInQuiet,
+                 leftVars>>
 ComesUp == ~up /\ up' = TRUE
   /\ upInWindow' = Seen(clock)
   /\ UNCHANGED <<clock, slot, moved, nextRun, queued, queuedAt, woke, wokeAt, dueAt, ran, fact, told,
@@ -223,7 +212,7 @@ AgentWakes(d, kept) ==
   /\ queued' = IF Broken = "no-dedupe" THEN [queued EXCEPT ![d] = 0] ELSE [queued EXCEPT ![d] = Horizon + 99]
   /\ queuedAt' = [queuedAt EXCEPT ![d] = 0]
   /\ UNCHANGED <<clock, up, slot, moved, nextRun, dueAt, ran, upInWindow, fact, skipped,
-                 taskShown, jumps, outages, posted, inQuiet, offHours>>
+                 taskShown, jumps, outages, posted, rangInQuiet>>
 
 \* A moved slot's day is measured against its new window: being up in the old one no longer counts.
 Remeasured(s) ==
@@ -260,19 +249,14 @@ FactClears == fact \in {"open", "held"} /\ fact' = "cleared"
   /\ UNCHANGED <<clock, up, slot, moved, nextRun, queued, queuedAt, woke, wokeAt, dueAt, ran, upInWindow,
                  told, skipped, taskShown, jumps, outages, told2, quiet, leftVars>>
 
-(* An unprompted line to a person at a time it must wait (a night job's notice, a fact wake's
-   turn, a relay, nudge or notice the agent sends them): quietHold.ts holdIfQuiet or
-   holdFor/holdLine stores it with when they are free; "post-in-quiet" posts it. *)
+(* An unprompted line to a person during their quiet hours: LevelGate.postTo / quietHold.ts posts
+   it to the chat immediately, and KinPushSender.ts mutes the alert ("ring-in-quiet" rings it). *)
 QuietPost(p) ==
-  /\ ~posted /\ (QuietFor(p, clock) \/ OffFor(p, clock)) /\ DayOf(clock) \in DayRange
-  /\ posted' = TRUE /\ to' = p
-  /\ IF Broken = "post-in-quiet" \/ ~CodeHolds(p, clock)
-       THEN /\ delivered' = 1 /\ inQuiet' = QuietFor(p, clock) /\ offHours' = OffFor(p, clock)
-            /\ UNCHANGED <<held, deliverAt>>
-       ELSE /\ held' = TRUE /\ deliverAt' = FreeAt(p, clock)
-            /\ UNCHANGED <<delivered, inQuiet, offHours>>
+  /\ ~posted /\ QuietFor(p, clock) /\ DayOf(clock) \in DayRange
+  /\ posted' = TRUE /\ to' = p /\ delivered' = 1
+  /\ rangInQuiet' = (QuietFor(p, clock) /\ (~CodeQuiet(p, clock) \/ Broken = "ring-in-quiet"))
   /\ UNCHANGED <<clock, up, slot, moved, nextRun, queued, queuedAt, woke, wokeAt, dueAt, ran, upInWindow,
-                 fact, told, skipped, taskShown, jumps, outages, told2, leftVars>>
+                 fact, told, skipped, taskShown, jumps, outages, told2, held, deliverAt, leftVars>>
 
 (* Handoff.ts relay with checkIn on the first day, before the window or after it: the line is
    stored for the owner's next check-in instead of sent (holdLine), and deliverHeld may post it a
@@ -280,23 +264,19 @@ QuietPost(p) ==
 Leave ==
   /\ ~posted /\ clock \in {QuietTicks, Day - 1}
   /\ posted' = TRUE /\ to' = "owner" /\ left' = TRUE /\ held' = TRUE
-  /\ deliverAt' = FreeAt("owner", clock + Day)
+  /\ deliverAt' = clock + Day
   /\ UNCHANGED <<clock, up, slot, moved, nextRun, queued, queuedAt, woke, wokeAt, dueAt, ran, upInWindow,
-                 fact, told, skipped, taskShown, jumps, outages, told2, delivered, inQuiet, offHours,
+                 fact, told, skipped, taskShown, jumps, outages, told2, delivered, rangInQuiet,
                  taken>>
 
 (* heldDelivery.ts deliverHeld on the drain tick: posts what is due and marks it delivered in one
-   transaction ("deliver-twice": the mark is lost and the next tick posts it again). A host that
-   slept past their free time holds it again ("deliver-late-night": it posts once due). *)
+   transaction ("deliver-twice": the mark is lost and the next tick posts it again). *)
 Deliver ==
   /\ delivered < 2 /\ up /\ held /\ clock >= deliverAt /\ Untaken
-  /\ (~CodeHolds(to, clock) \/ Broken = "deliver-late-night")
   /\ IF Broken = "deliver-twice" THEN UNCHANGED <<held, to, deliverAt, left>> ELSE Released
   /\ delivered' = delivered + 1
-  /\ inQuiet' = (inQuiet \/ QuietFor(to, clock))
-  /\ offHours' = (offHours \/ OffFor(to, clock))
   /\ UNCHANGED <<clock, up, slot, moved, nextRun, queued, queuedAt, woke, wokeAt, dueAt, ran, upInWindow,
-                 fact, told, skipped, taskShown, jumps, outages, told2, posted, taken>>
+                 fact, told, skipped, taskShown, jumps, outages, told2, posted, rangInQuiet, taken>>
 
 Next ==
   \/ Tick \/ ClockJumps \/ GoesDown \/ ComesUp \/ SlotRuns \/ CatchUp \/ OwnerMoves \/ SeedFollows
@@ -327,6 +307,5 @@ OmissionsReleased ==
     \E d \in DayRange : woke[d] > 0 /\ told[d] = <<toldAs, FALSE>>
 HeldDeliveredOnce == delivered <= 1
 HeldNeverLost == posted => (held \/ delivered >= 1)
-QuietIsQuiet == ~inQuiet
-OffHoursWait == ~offHours
+QuietIsSilent == ~rangInQuiet
 =============================================================================

@@ -1457,22 +1457,24 @@ it.effect.each([true, false])(
     ),
 );
 
-it.effect("quiet hours hold a rule's wake for the setter in the setter's own chat", () =>
-  setUp((fake) =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`UPDATE kin_people SET time_zone = 'UTC', quiet_hours_json = '{"from":"08:00","to":"11:00"}',
+it.effect(
+  "a rule's wake for the setter queues immediately in the setter's own chat even during quiet hours",
+  () =>
+    setUp((fake) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE kin_people SET time_zone = 'UTC', quiet_hours_json = '{"from":"08:00","to":"11:00"}',
       hold_outside_hours = 0 WHERE person_id = ${coOwner}`;
-      const mailbox = yield* connect(fake, "google", ACCOUNTS);
-      yield* readMail(mailbox);
-      yield* turnOnRule(mailbox, { useCoOwner: true });
-      ruleMail(fake, ACCOUNTS, NOW, 1);
-      yield* readMail(mailbox);
-      const [wake] = yield* storedRuleEvents;
-      assert.include(wake?.event, { _tag: "pulse", chatId: KinChatId.make(`cos-${coOwner}`) });
-      assert.strictEqual(wake?.notBefore, NOW + 2 * 60 * 60_000);
-    }),
-  ),
+        const mailbox = yield* connect(fake, "google", ACCOUNTS);
+        yield* readMail(mailbox);
+        yield* turnOnRule(mailbox, { useCoOwner: true });
+        ruleMail(fake, ACCOUNTS, NOW, 1);
+        yield* readMail(mailbox);
+        const [wake] = yield* storedRuleEvents;
+        assert.include(wake?.event, { _tag: "pulse", chatId: KinChatId.make(`cos-${coOwner}`) });
+        assert.isNull(wake?.notBefore);
+      }),
+    ),
 );
 
 it.effect("a rule sees mail even when a mailbox without that rule recorded it first", () =>

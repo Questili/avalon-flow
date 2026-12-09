@@ -73,7 +73,7 @@ export const KIN_PROFILE_SETTINGS_SEARCH_ITEMS = [
     id: "kin-quiet-hours",
     title: "Quiet hours",
     to: "/settings/kin-profile",
-    searchTerms: ["kin quiet hold night silence notifications do not disturb sleep"],
+    searchTerms: ["kin quiet night silence alerts notifications do not disturb sleep"],
   },
   {
     id: "kin-working-hours",
