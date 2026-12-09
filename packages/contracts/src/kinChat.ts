@@ -25,6 +25,7 @@ import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
 } from "./chatAttachment.ts";
 import { KinEmbed, KIN_MESSAGE_FIGURES_MAX } from "./kinEmbed.ts";
+import { KinOutsideMediaItem } from "./kinOutsideMedia.ts";
 export { KinText, KinTrimmedText } from "./baseSchemas.ts";
 import { TimeZone } from "./kinTime.ts";
 
@@ -478,6 +479,9 @@ export const KinMessage = Schema.Struct({
   lapsedQuestion: Schema.optional(Schema.Struct({ question: Schema.String, at: IsoDateTime })),
   /** Kin's line that this person now manages the group, said in the reader's language from it. Absent from older hosts. */
   groupManager: Schema.optional(Schema.Struct({ name: Schema.String })),
+  // Outside pictures, video, audio, and link site icons in this message, decided by the server for
+  // this viewer; absent when the message has none or on older hosts.
+  outsideMedia: Schema.optional(Schema.Array(KinOutsideMediaItem)),
 });
 export type KinMessage = typeof KinMessage.Type;
 
