@@ -4745,3 +4745,33 @@ it.effect(
     }).pipe(Effect.provide(build(apns)));
   },
 );
+
+it.effect(
+  "a demoted co-owner with a lingering Team-room membership row gets no push from the Team room, while owner still does",
+  () => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { notify, sql } = yield* seed;
+      yield* sql`UPDATE kin_people SET access = CASE person_id WHEN ${owner} THEN 'owner' ELSE 'member' END
+        WHERE org_id = 'org_01'`;
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, team_id, last_seq, created_at)
+        VALUES ('chat_team_room', 'org_01', 'team_group', 'Team', 'team-room', 0, '2026-11-12T00:00:00.000Z')`;
+      yield* sql`INSERT INTO kin_chat_members
+        (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at, left_at)
+        VALUES
+          ('m_tr_owner', 'org_01', 'chat_team_room', 'person', ${owner}, 'owner', '2026-11-12T00:00:00.000Z', NULL),
+          ('m_tr_demoted', 'org_01', 'chat_team_room', 'person', ${member}, 'member', '2026-11-12T00:00:00.000Z', NULL)`;
+      apns.sent.length = 0;
+      const msgId = yield* postMessage(sql, { agentMemberId: "m_fin" }, "posted", {
+        chatId: "chat_team_room",
+        body: "@owner @member Team room update for owners.",
+        mentions: ["m_tr_owner", "m_tr_demoted"],
+      });
+      yield* notify({ _tag: "message", orgId, messageId: msgId });
+      assert.deepStrictEqual(
+        apns.sent.map((push) => push.token).toSorted(),
+        [ownerPhone, ownerTablet].toSorted(),
+      );
+    }).pipe(Effect.provide(build(apns)));
+  },
+);

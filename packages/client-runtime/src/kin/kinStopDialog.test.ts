@@ -95,7 +95,7 @@ describe("kinStopDialogCopy", () => {
 
 describe("kinStopRefusal", () => {
   it("reads the host's not_allowed as a refusal with its sentence, and nothing else as one", () => {
-    const sentence = "Only an owner here or whoever manages this group can stop agents.";
+    const sentence = "You can't do that here.";
     expect(
       kinStopRefusal(AsyncResult.failure(Cause.fail({ reason: "not_allowed", message: sentence }))),
     ).toEqual({ refused: sentence });
@@ -111,22 +111,19 @@ describe("kinCardStopOptions", () => {
     { label: "Keep going", stopsAgent: false },
     { label: "Stop", stopsAgent: true },
   ];
-  it("leaves out a card's Stop and says who can where the host says this person may not", () => {
-    expect(kinCardStopOptions(options, false)).toEqual({
-      options: [options[0]],
-      stopNote: true,
-    });
+  it("leaves out a card's Stop where the host says this person may not", () => {
+    expect(kinCardStopOptions(options, false)).toEqual([options[0]]);
   });
   it("keeps every option where the host allows it or has not said", () => {
-    expect(kinCardStopOptions(options, true)).toEqual({ options, stopNote: false });
-    expect(kinCardStopOptions(options, undefined)).toEqual({ options, stopNote: false });
+    expect(kinCardStopOptions(options, true)).toEqual(options);
+    expect(kinCardStopOptions(options, undefined)).toEqual(options);
   });
 });
 
 describe("kinStopOutcome", () => {
   it("says a group's refusal in its Stop dialog, never as a Stop that failed", () => {
     const refused = {
-      refused: "Only an owner here or whoever manages this group can stop agents.",
+      refused: "You can't do that here.",
     };
     expect(kinStopOutcome(refused, false)).toBe("refused");
     expect(kinStopOutcome(refused, true)).toBe("failed");

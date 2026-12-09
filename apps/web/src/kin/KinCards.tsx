@@ -140,7 +140,7 @@ import { openKinDoc } from "./KinFilePreview";
 import type { KinPlaceSearch } from "./kinPlaces";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Option from "effect/Option";
-import { kinCardStopOptions, kinStopDialogCopy } from "@t3tools/client-runtime/kin/kinStopDialog";
+import { kinCardStopOptions } from "@t3tools/client-runtime/kin/kinStopDialog";
 import { ChevronDownIcon, FileTextIcon } from "lucide-react";
 import {
   Menu,
@@ -1245,7 +1245,7 @@ function KinChoiceCard(props: {
         <>
           <CardNotice notice={status?.notice} />
           <div className="flex flex-col gap-1.5 pt-1">
-            {(status?.behind === true ? [] : stopOptions.options).map((option) => (
+            {(status?.behind === true ? [] : stopOptions).map((option) => (
               <div key={option.id} className="flex flex-col gap-0.5">
                 <Button
                   variant="outline"
@@ -1263,11 +1263,6 @@ function KinChoiceCard(props: {
                 )}
               </div>
             ))}
-            {stopOptions.stopNote && status?.behind !== true ? (
-              <p className="px-1 text-xs text-muted-foreground">
-                {kinStopDialogCopy(m).cardStopOnly}
-              </p>
-            ) : null}
             {editable && status?.behind !== true ? (
               <Button
                 variant="outline"

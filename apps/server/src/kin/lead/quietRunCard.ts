@@ -15,13 +15,12 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import type * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
-import { ownerLevel } from "../people/KinAccess.ts";
 import { classifySegment, isToolItem } from "../reply/classify.ts";
 import { isClaudeThinkingItem } from "../reply/claudeThinkingItem.ts";
 import type { Lane } from "../reply/replyLane.ts";
 import type { ActionTap } from "../widgets/cardActions.ts";
 import { sealPlans, type QuietPlan } from "../widgets/cardPlans.ts";
-import { groupStopRefused, kinStopRule } from "./groupStop.ts";
+import { kinStopRule } from "./groupStop.ts";
 import { KinStop } from "./KinStop.ts";
 import { turnRecords } from "./wakeupRuns.ts";
 
@@ -210,19 +209,18 @@ export const postQuietRunCard = Effect.fn("KinQuietRun.postCard")(function* (
 
 export const runQuiet = Effect.fn("KinQuietRun.run")(function* (tap: ActionTap, plan: QuietPlan) {
   const { orgId, personId } = tap;
-  // Its Stop is the one stopping rule's alone; outside groups that rule leaves it to whom it asked.
-  // Keep going stops nothing, so whom it asked, or an owner or co-owner, may tap it.
-  const may =
-    plan.kind === "quiet_stop"
-      ? yield* kinStopRule({
-          orgId,
-          personId,
-          target: { wakeupId: KinWakeupId.make(plan.wakeupId) },
-        })
-      : yield* ownerLevel(orgId, personId).pipe(
-          Effect.map((owner) => (owner ? "allowed" : "own_turns")),
-        );
-  if (may === "refused" || may === "hidden") return yield* groupStopRefused;
+  // Both Stop and Keep going follow the one stopping rule: any active group member may answer;
+  // outside groups, an owner or co-owner or whom it asked.
+  const may = yield* kinStopRule({
+    orgId,
+    personId,
+    target: { wakeupId: KinWakeupId.make(plan.wakeupId) },
+  });
+  if (may === "hidden")
+    return yield* new KinChatError({
+      reason: "not_found",
+      message: "Avalon Flow record not found.",
+    });
   if (may === "own_turns" && !plan.askers.includes(personId))
     return yield* new KinChatError({
       reason: "not_allowed",

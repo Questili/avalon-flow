@@ -1636,13 +1636,10 @@ const stalled = (chatId: string): KinWidget =>
   }) as never;
 
 describe("a stalled run's card", () => {
-  it("offers a group member Keep going and says who can stop it, with no Stop to be refused", async () => {
+  it("hides Stop when the host says this person may not stop agents there", async () => {
     setup();
     await using _screen = await render(view(stalled("group-member")));
     await expect.element(page.getByRole("button", { name: "Keep going" })).toBeVisible();
-    await expect
-      .element(page.getByText("Only an owner here or whoever manages this group can stop it."))
-      .toBeVisible();
     expect(page.getByRole("button", { name: "Stop", exact: true }).query()).toBeNull();
     expect(page.getByText("It stops; what it had done so far stays").query()).toBeNull();
   });
@@ -1651,9 +1648,6 @@ describe("a stalled run's card", () => {
     setup();
     await using _screen = await render(view(stalled("group-owner")));
     await expect.element(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
-    expect(
-      page.getByText("Only an owner here or whoever manages this group can stop it.").query(),
-    ).toBeNull();
   });
 
   it("keeps Stop in a direct chat without asking who may stop", async () => {
