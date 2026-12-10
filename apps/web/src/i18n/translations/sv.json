@@ -2873,6 +2873,7 @@
     " manuellt; det kan inte uppdatera sig självt."
   ],
   "eb5348123c451d7e": [["host"], " kom inte tillbaka med en kompatibel version av T3 Code."],
+  "1e45391c0cf1eea9": "Den här enheten har loggats ut. Parkoppla den igen med en ny parkopplingslänk.",
   "967e098b5f1cd486": "Tillgänglig",
   "7ca97056e5a14fad": "Offline",
   "e5178e2feb17b236": "Ansluter...",
@@ -3005,6 +3006,7 @@
   "5aea5cde51fae956": "Nightly memory pass",
   "aa73349157e5ca67": "Other work",
   "8824f67a27e92e6e": ["Inget nytt att rapportera (", ["at"], ")."],
+  "c269e209043238c5": "Visa mer",
   "924b3f7a279da83f": ["Ändrat efter läsning: ", ["source"]],
   "5558452323257b22": "Right away",
   "85595fb4aeaf441b": "After 6 hours",
@@ -3535,7 +3537,6 @@
   "bc85f8ac74fbe2e7": "Be ägaren eller en delägare att slå på Kunder åt dig.",
   "7492fd301af0b2f8": "Dra ett kort till en annan kolumn, eller tryck Skift och en piltangent, för att flytta det.",
   "f1a92226021b1db2": "Privat",
-  "c269e209043238c5": "Visa mer",
   "d453bcb723e74fdf": "Uppdatera Avalon Flow för att se den här delen.",
   "c0efcb6ab9159a8f": "Den här finns inte i det här utrymmet.",
   "7c3c66ec1700c36c": "Vunna och förlorade",
@@ -3554,6 +3555,39 @@
   "401c73a6f27db756": "Det gick inte att läsa in hur affärerna går",
   "27b90497293caf28": "Det gick inte att läsa in vad vi hör",
   "feb78818de3e0a2c": "Inga affärer att räkna för det här valet. Rensa det för att se allas.",
+  "c3f3e8be67d68cf9": "Försök igen",
+  "3f26df4c4183171b": "Försöker igen …",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "en agent till",
+        "other": [["count"], " andra agenter"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "bakgrundsarbete",
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Pausat, men det här körs fortfarande: ", ["names"], "."],
+        "other": ["Pausat, men de här körs fortfarande: ", ["names"], "."]
+      }
+    ]
+  ],
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Pausat, men det här körs fortfarande: ", ["names"], ". Försök igen."],
+        "other": ["Pausat, men de här körs fortfarande: ", ["names"], ". Försök igen."]
+      }
+    ]
+  ],
   "f53c9ccd93f89ca4": "Stoppa agenterna i den här chatten?",
   "55557f4866d7f245": ["Stoppa ", ["name"], "?"],
   "faa5aaa4d6ba348c": "Det här stoppar bara agenter som arbetar i den här chatten. Det påverkar inte personerna här eller deras meddelanden.",
@@ -23714,38 +23748,5 @@
   "8a7fde7c3ead39fc": "Granskningsguiden är klar",
   "6d7f7e9d1c304fbf": "Granskningsguiden misslyckades",
   "3c0251c48f1b09b1": "Öppna guiden",
-  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide",
-  "c3f3e8be67d68cf9": "Försök igen",
-  "3f26df4c4183171b": "Försöker igen …",
-  "c2ad0a7fa1f605a6": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "en agent till",
-        "other": [["count"], " andra agenter"]
-      }
-    ]
-  ],
-  "52b9404fbbfe3839": "bakgrundsarbete",
-  "036266c44af1f770": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Pausat, men det här körs fortfarande: ", ["names"], ". Försök igen."],
-        "other": ["Pausat, men de här körs fortfarande: ", ["names"], ". Försök igen."]
-      }
-    ]
-  ],
-  "677d0f330b4d8ca1": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Pausat, men det här körs fortfarande: ", ["names"], "."],
-        "other": ["Pausat, men de här körs fortfarande: ", ["names"], "."]
-      }
-    ]
-  ]
+  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide"
 }

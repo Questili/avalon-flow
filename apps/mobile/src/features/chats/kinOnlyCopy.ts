@@ -1,3 +1,5 @@
+import { msg } from "gt-react-native";
+
 export const CONNECT_TO_TEAM = "Connect to your team";
 
 /** What the owner reads at a dead end in a Kin-only app, where there are no environments to manage. */
@@ -39,4 +41,13 @@ export const KIN_ONLY_UNPAIRED = {
 export const KIN_ONLY_UNAUTHORIZED = {
   title: "This phone can't read your chats",
   detail: "Connect it again from the computer that runs your Avalon Flow.",
+} as const;
+
+/** The owner's phone whose sign-in its Avalon Flow ended: unused too long, or signed out. */
+export const KIN_SIGNED_OUT = {
+  title: msg("This phone was signed out"),
+  detail: msg(
+    "Your Avalon Flow ended this phone's sign-in because it went unused for a long time or someone signed it out. Sign in again with a new pairing link from the computer that runs it.",
+  ),
+  action: msg("Sign in again"),
 } as const;

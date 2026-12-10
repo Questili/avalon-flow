@@ -8269,6 +8269,7 @@
     " ręcznie; nie może zaktualizować się sam."
   ],
   "eb5348123c451d7e": [["host"], " nie wrócił na zgodnej wersji T3 Code."],
+  "1e45391c0cf1eea9": "To urządzenie zostało wylogowane. Sparuj je ponownie z nowym linkiem parowania.",
   "967e098b5f1cd486": "Dostępny",
   "e5178e2feb17b236": "Łączenie...",
   "fc6c336587b4276a": "Oczekiwanie na zatwierdzenie na hoście",
@@ -8944,6 +8945,41 @@
   "401c73a6f27db756": "Nie udało się wczytać, jak idą deale",
   "27b90497293caf28": "Nie udało się wczytać tego, co słyszymy",
   "feb78818de3e0a2c": "Dla tego wyboru nie ma deali do policzenia. Wyczyść go, aby zobaczyć deale wszystkich.",
+  "c3f3e8be67d68cf9": "Spróbuj ponownie",
+  "3f26df4c4183171b": "Ponawianie…",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "jeszcze jeden agent",
+        "few": [["count"], " inni agenci"],
+        "many": [["count"], " innych agentów"],
+        "other": [["count"], " innych agentów"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "praca w tle",
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Wstrzymano, ale nadal działa: ", ["names"], "."],
+        "other": ["Wstrzymano, ale nadal działają: ", ["names"], "."]
+      }
+    ]
+  ],
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Wstrzymano, ale nadal działa: ", ["names"], ". Spróbuj ponownie."],
+        "other": ["Wstrzymano, ale nadal działają: ", ["names"], ". Spróbuj ponownie."]
+      }
+    ]
+  ],
   "f53c9ccd93f89ca4": "Zatrzymać agentów w tym czacie?",
   "55557f4866d7f245": ["Zatrzymać: ", ["name"], "?"],
   "faa5aaa4d6ba348c": "To zatrzymuje tylko agentów, którzy pracują w tym czacie. Nie dotyczy osób tutaj ani ich wiadomości.",
@@ -13056,6 +13092,9 @@
   "14bacddb308af4c9": "This deletes every message here for good, and unpins anything pinned here.",
   "e83d3ac659e98577": "What the agents remember is kept, except quotes from these messages. Older copies of those quotes stay in your memory repository's history on GitHub.",
   "0480b6e1d5530d7a": "The group closes for everyone in it. This can't be undone.",
+  "fa82c91cbccc3e44": "Ten telefon został wylogowany",
+  "f8505d22c42e2425": "Twój Avalon Flow zakończył logowanie tego telefonu, bo długo nie był używany albo ktoś go wylogował. Zaloguj się ponownie nowym linkiem parowania z komputera, na którym działa.",
+  "efe494823426a7f9": "Zaloguj się ponownie",
   "bb42e5259b4a0da4": "Pomaga zespołowi T3 Code naprawiać problemy z połączeniami. Ślady zawierają czasy, typy błędów, identyfikator tej sesji aplikacji i wersję aplikacji, nigdy Twoje wątki, prompty ani kod. Możesz to zmienić w Ustawienia > O T3 Code > Diagnostyka.",
   "53d86c6c1d6bd54c": "Dodaj go tylko wtedy, gdy komputer pokazuje ten kod.",
   "ed5a32eddd489a9d": "Oczekiwanie na połączenie komputera",
@@ -13973,7 +14012,6 @@
   "f4abbd30baa9742f": "OpenRouter nie zaakceptował tego kodu. Zaloguj się ponownie.",
   "3b93e2367d454a12": "Kod z OpenRouter",
   "f7fb3d2fbe739eec": "Zakończ",
-  "efe494823426a7f9": "Zaloguj się ponownie",
   "fa06965dfd9ea0d0": "Zaloguj się przez OpenRouter",
   "afbadb4e8f9cf280": "Dokończ logowanie w OpenRouter, a potem wróć tutaj.",
   "394673f8222519ae": "lub wklej klucz API",
@@ -15835,40 +15873,5 @@
   "1ab119761e56e578": "Ustawia zarówno jasny, jak i ciemny wygląd",
   "24acaf6376f08666": ["Motyw ", ["theme"]],
   "fc81bc22e1922b68": ["Wygląd ", ["mode"]],
-  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne.",
-  "c3f3e8be67d68cf9": "Spróbuj ponownie",
-  "3f26df4c4183171b": "Ponawianie…",
-  "c2ad0a7fa1f605a6": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "jeszcze jeden agent",
-        "few": [["count"], " inni agenci"],
-        "many": [["count"], " innych agentów"],
-        "other": [["count"], " innych agentów"]
-      }
-    ]
-  ],
-  "52b9404fbbfe3839": "praca w tle",
-  "036266c44af1f770": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Wstrzymano, ale nadal działa: ", ["names"], ". Spróbuj ponownie."],
-        "other": ["Wstrzymano, ale nadal działają: ", ["names"], ". Spróbuj ponownie."]
-      }
-    ]
-  ],
-  "677d0f330b4d8ca1": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Wstrzymano, ale nadal działa: ", ["names"], "."],
-        "other": ["Wstrzymano, ale nadal działają: ", ["names"], "."]
-      }
-    ]
-  ]
+  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne."
 }

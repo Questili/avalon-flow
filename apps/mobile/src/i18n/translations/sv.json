@@ -7484,6 +7484,7 @@
     " manuellt; det kan inte uppdatera sig självt."
   ],
   "eb5348123c451d7e": [["host"], " kom inte tillbaka med en kompatibel version av T3 Code."],
+  "1e45391c0cf1eea9": "Den här enheten har loggats ut. Parkoppla den igen med en ny parkopplingslänk.",
   "967e098b5f1cd486": "Tillgänglig",
   "e5178e2feb17b236": "Ansluter...",
   "fc6c336587b4276a": "Väntar på godkännande på värden",
@@ -8132,6 +8133,39 @@
   "401c73a6f27db756": "Det gick inte att läsa in hur affärerna går",
   "27b90497293caf28": "Det gick inte att läsa in vad vi hör",
   "feb78818de3e0a2c": "Inga affärer att räkna för det här valet. Rensa det för att se allas.",
+  "c3f3e8be67d68cf9": "Försök igen",
+  "3f26df4c4183171b": "Försöker igen …",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "en agent till",
+        "other": [["count"], " andra agenter"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "bakgrundsarbete",
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Pausat, men det här körs fortfarande: ", ["names"], "."],
+        "other": ["Pausat, men de här körs fortfarande: ", ["names"], "."]
+      }
+    ]
+  ],
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Pausat, men det här körs fortfarande: ", ["names"], ". Försök igen."],
+        "other": ["Pausat, men de här körs fortfarande: ", ["names"], ". Försök igen."]
+      }
+    ]
+  ],
   "f53c9ccd93f89ca4": "Stoppa agenterna i den här chatten?",
   "55557f4866d7f245": ["Stoppa ", ["name"], "?"],
   "faa5aaa4d6ba348c": "Det här stoppar bara agenter som arbetar i den här chatten. Det påverkar inte personerna här eller deras meddelanden.",
@@ -11949,6 +11983,9 @@
   "14bacddb308af4c9": "This deletes every message here for good, and unpins anything pinned here.",
   "e83d3ac659e98577": "What the agents remember is kept, except quotes from these messages. Older copies of those quotes stay in your memory repository's history on GitHub.",
   "0480b6e1d5530d7a": "The group closes for everyone in it. This can't be undone.",
+  "fa82c91cbccc3e44": "Den här telefonen har loggats ut",
+  "f8505d22c42e2425": "Ditt Avalon Flow avslutade den här telefonens inloggning eftersom den inte använts på länge eller någon loggade ut den. Logga in igen med en ny parkopplingslänk från datorn som kör det.",
+  "efe494823426a7f9": "Logga in igen",
   "bb42e5259b4a0da4": "Hjälper T3 Code-teamet att åtgärda anslutningsproblem. Spårningar innehåller tider, feltyper, ett ID för den här appsessionen och appversionen, aldrig dina trådar, prompter eller din kod. Du kan ändra det under Inställningar > Om T3 Code > Diagnostik.",
   "53d86c6c1d6bd54c": "Lägg bara till den om datorn visar den här koden.",
   "ed5a32eddd489a9d": "Väntar på att datorn ansluter",
@@ -12815,7 +12852,6 @@
   "f4abbd30baa9742f": "OpenRouter godtog inte den här koden. Logga in igen.",
   "3b93e2367d454a12": "Kod från OpenRouter",
   "f7fb3d2fbe739eec": "Slutför",
-  "efe494823426a7f9": "Logga in igen",
   "fa06965dfd9ea0d0": "Logga in med OpenRouter",
   "afbadb4e8f9cf280": "Slutför inloggningen hos OpenRouter och kom sedan tillbaka hit.",
   "394673f8222519ae": "eller klistra in en API-nyckel",
@@ -14575,38 +14611,5 @@
   "1ab119761e56e578": "Anger både ljust och mörkt utseende",
   "24acaf6376f08666": ["Temat ", ["theme"]],
   "fc81bc22e1922b68": ["Utseende ", ["mode"]],
-  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
-  "c3f3e8be67d68cf9": "Försök igen",
-  "3f26df4c4183171b": "Försöker igen …",
-  "c2ad0a7fa1f605a6": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "en agent till",
-        "other": [["count"], " andra agenter"]
-      }
-    ]
-  ],
-  "52b9404fbbfe3839": "bakgrundsarbete",
-  "036266c44af1f770": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Pausat, men det här körs fortfarande: ", ["names"], ". Försök igen."],
-        "other": ["Pausat, men de här körs fortfarande: ", ["names"], ". Försök igen."]
-      }
-    ]
-  ],
-  "677d0f330b4d8ca1": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Pausat, men det här körs fortfarande: ", ["names"], "."],
-        "other": ["Pausat, men de här körs fortfarande: ", ["names"], "."]
-      }
-    ]
-  ]
+  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid."
 }

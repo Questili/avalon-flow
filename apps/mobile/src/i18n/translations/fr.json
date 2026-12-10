@@ -7554,6 +7554,7 @@
     " manuellement ; il ne peut pas se mettre à jour seul."
   ],
   "eb5348123c451d7e": [["host"], " n’est pas revenu sur une version compatible de T3 Code."],
+  "1e45391c0cf1eea9": "Cet appareil a été déconnecté. Appairez-le à nouveau avec un nouveau lien d’appairage.",
   "967e098b5f1cd486": "Disponible",
   "e5178e2feb17b236": "Connexion...",
   "fc6c336587b4276a": "En attente d’approbation sur l’hôte",
@@ -8220,6 +8221,39 @@
   "401c73a6f27db756": "Impossible de charger l’avancement des deals",
   "27b90497293caf28": "Impossible de charger ce qu’on entend",
   "feb78818de3e0a2c": "Aucun deal à compter pour ce choix. Effacez-le pour voir ceux de tout le monde.",
+  "c3f3e8be67d68cf9": "Réessayer",
+  "3f26df4c4183171b": "Nouvel essai…",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "un autre agent",
+        "other": [["count"], " autres agents"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "travail en arrière-plan",
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["En pause, mais ceci tourne encore : ", ["names"], "."],
+        "other": ["En pause, mais ceux-ci tournent encore : ", ["names"], "."]
+      }
+    ]
+  ],
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["En pause, mais ceci tourne encore : ", ["names"], ". Réessayez."],
+        "other": ["En pause, mais ceux-ci tournent encore : ", ["names"], ". Réessayez."]
+      }
+    ]
+  ],
   "f53c9ccd93f89ca4": "Arrêter les agents de cette discussion ?",
   "55557f4866d7f245": ["Arrêter ", ["name"], " ?"],
   "faa5aaa4d6ba348c": "Cela arrête uniquement les agents qui travaillent dans cette discussion. Les personnes présentes et leurs messages ne sont pas concernés.",
@@ -12095,6 +12129,9 @@
   "14bacddb308af4c9": "This deletes every message here for good, and unpins anything pinned here.",
   "e83d3ac659e98577": "What the agents remember is kept, except quotes from these messages. Older copies of those quotes stay in your memory repository's history on GitHub.",
   "0480b6e1d5530d7a": "The group closes for everyone in it. This can't be undone.",
+  "fa82c91cbccc3e44": "Ce téléphone a été déconnecté",
+  "f8505d22c42e2425": "Votre Avalon Flow a mis fin à la connexion de ce téléphone, car il n’a pas été utilisé depuis longtemps ou quelqu’un l’a déconnecté. Reconnectez-vous avec un nouveau lien d’appairage depuis l’ordinateur qui l’exécute.",
+  "efe494823426a7f9": "Se reconnecter",
   "bb42e5259b4a0da4": "Aide l’équipe T3 Code à résoudre les problèmes de connexion. Les traces contiennent des durées, des types d’erreur, un identifiant de cette session de l’app et la version de l’app, jamais vos fils, prompts ni votre code. Modifiable dans Réglages > À propos de T3 Code > Diagnostic.",
   "53d86c6c1d6bd54c": "Ajoutez-la uniquement si la machine affiche ce code.",
   "ed5a32eddd489a9d": "En attente de la connexion de la machine",
@@ -12979,7 +13016,6 @@
   "f4abbd30baa9742f": "OpenRouter n’a pas accepté ce code. Reconnectez-vous.",
   "3b93e2367d454a12": "Code d’OpenRouter",
   "f7fb3d2fbe739eec": "Terminer",
-  "efe494823426a7f9": "Se reconnecter",
   "fa06965dfd9ea0d0": "Se connecter avec OpenRouter",
   "afbadb4e8f9cf280": "Terminez la connexion sur OpenRouter, puis revenez ici.",
   "394673f8222519ae": "ou collez une clé d’API",
@@ -14776,38 +14812,5 @@
   "1ab119761e56e578": "Définit les apparences claire et sombre",
   "24acaf6376f08666": ["Thème ", ["theme"]],
   "fc81bc22e1922b68": ["Apparence ", ["mode"]],
-  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
-  "c3f3e8be67d68cf9": "Réessayer",
-  "3f26df4c4183171b": "Nouvel essai…",
-  "c2ad0a7fa1f605a6": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "un autre agent",
-        "other": [["count"], " autres agents"]
-      }
-    ]
-  ],
-  "52b9404fbbfe3839": "travail en arrière-plan",
-  "036266c44af1f770": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["En pause, mais ceci tourne encore : ", ["names"], ". Réessayez."],
-        "other": ["En pause, mais ceux-ci tournent encore : ", ["names"], ". Réessayez."]
-      }
-    ]
-  ],
-  "677d0f330b4d8ca1": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["En pause, mais ceci tourne encore : ", ["names"], "."],
-        "other": ["En pause, mais ceux-ci tournent encore : ", ["names"], "."]
-      }
-    ]
-  ]
+  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours."
 }

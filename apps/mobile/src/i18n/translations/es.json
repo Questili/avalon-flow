@@ -7523,6 +7523,7 @@
     " manualmente; no puede actualizarse solo."
   ],
   "eb5348123c451d7e": [["host"], " no volvió con una versión compatible de T3 Code."],
+  "1e45391c0cf1eea9": "Este dispositivo cerró sesión. Emparéjalo de nuevo con un enlace de emparejamiento nuevo.",
   "967e098b5f1cd486": "Disponible",
   "e5178e2feb17b236": "Conectando...",
   "fc6c336587b4276a": "Esperando aprobación en el host",
@@ -8190,6 +8191,39 @@
   "401c73a6f27db756": "No se pudo cargar cómo van los deals",
   "27b90497293caf28": "No se pudo cargar lo que oímos",
   "feb78818de3e0a2c": "No hay deals que contar con esta elección. Quítala para ver los de todos.",
+  "c3f3e8be67d68cf9": "Reintentar",
+  "3f26df4c4183171b": "Reintentando…",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "otro agente",
+        "other": [["count"], " agentes más"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "trabajo en segundo plano",
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["En pausa, pero esto sigue en marcha: ", ["names"], "."],
+        "other": ["En pausa, pero esto sigue en marcha: ", ["names"], "."]
+      }
+    ]
+  ],
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["En pausa, pero esto sigue en marcha: ", ["names"], ". Inténtalo de nuevo."],
+        "other": ["En pausa, pero esto sigue en marcha: ", ["names"], ". Inténtalo de nuevo."]
+      }
+    ]
+  ],
   "f53c9ccd93f89ca4": "¿Detener los agentes de este chat?",
   "55557f4866d7f245": ["¿Detener a ", ["name"], "?"],
   "faa5aaa4d6ba348c": "Esto solo detiene a los agentes que están trabajando en este chat. No afecta a las personas de aquí ni a sus mensajes.",
@@ -12045,6 +12079,9 @@
   "14bacddb308af4c9": "This deletes every message here for good, and unpins anything pinned here.",
   "e83d3ac659e98577": "What the agents remember is kept, except quotes from these messages. Older copies of those quotes stay in your memory repository's history on GitHub.",
   "0480b6e1d5530d7a": "The group closes for everyone in it. This can't be undone.",
+  "fa82c91cbccc3e44": "Este teléfono cerró sesión",
+  "f8505d22c42e2425": "Tu Avalon Flow cerró la sesión de este teléfono porque llevaba mucho tiempo sin usarse o alguien lo desconectó. Vuelve a iniciar sesión con un enlace de emparejamiento nuevo del ordenador donde se ejecuta.",
+  "efe494823426a7f9": "Volver a iniciar sesión",
   "bb42e5259b4a0da4": "Ayuda al equipo de T3 Code a solucionar problemas de conexión. Las trazas incluyen tiempos, tipos de error, un ID de esta sesión de la app y la versión de la app, nunca tus hilos, prompts ni código. Puedes cambiarlo en Ajustes > Acerca de T3 Code > Diagnóstico.",
   "53d86c6c1d6bd54c": "Añádelo solo si el equipo muestra este código.",
   "ed5a32eddd489a9d": "Esperando a que el equipo se conecte",
@@ -12930,7 +12967,6 @@
   "f4abbd30baa9742f": "OpenRouter no aceptó este código. Vuelve a iniciar sesión.",
   "3b93e2367d454a12": "Código de OpenRouter",
   "f7fb3d2fbe739eec": "Finalizar",
-  "efe494823426a7f9": "Volver a iniciar sesión",
   "fa06965dfd9ea0d0": "Iniciar sesión con OpenRouter",
   "afbadb4e8f9cf280": "Termina de iniciar sesión en OpenRouter y luego vuelve aquí.",
   "394673f8222519ae": "o pega una clave de API",
@@ -14732,38 +14768,5 @@
   "1ab119761e56e578": "Define las apariencias clara y oscura",
   "24acaf6376f08666": ["Tema ", ["theme"]],
   "fc81bc22e1922b68": ["Apariencia ", ["mode"]],
-  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran.",
-  "c3f3e8be67d68cf9": "Reintentar",
-  "3f26df4c4183171b": "Reintentando…",
-  "c2ad0a7fa1f605a6": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "otro agente",
-        "other": [["count"], " agentes más"]
-      }
-    ]
-  ],
-  "52b9404fbbfe3839": "trabajo en segundo plano",
-  "036266c44af1f770": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["En pausa, pero esto sigue en marcha: ", ["names"], ". Inténtalo de nuevo."],
-        "other": ["En pausa, pero esto sigue en marcha: ", ["names"], ". Inténtalo de nuevo."]
-      }
-    ]
-  ],
-  "677d0f330b4d8ca1": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["En pausa, pero esto sigue en marcha: ", ["names"], "."],
-        "other": ["En pausa, pero esto sigue en marcha: ", ["names"], "."]
-      }
-    ]
-  ]
+  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran."
 }

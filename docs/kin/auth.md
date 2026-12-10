@@ -21,4 +21,8 @@ With Avalon Flow on, `SessionHooks` ([sessionHooks.ts](../../apps/server/src/kin
 - **A teammate's session slides.** A session holding only `kin:chat` keeps its deadline on its session row and lasts 30 days from its last use: activity on a live socket extends it, at most once a day (`makeMemberSessionTouch`).
 - **Signing out ends only what that session made.** Its open device-link invites, its bindings and the coding-agent keys it made end with it (`revokeLinkedDevices`, [linkedDevices.ts](../../apps/server/src/kin/auth/linkedDevices.ts)); devices linked from it stay signed in.
 
+## A device paired before key-bound pairing
+
+A phone paired before the host renewed key-bound sessions holds a bearer session with a fixed 30 days. While it still works, the phone mints a one-time link for exactly its own scopes and redeems it with its proof key ([kinKeyBoundSession.ts](../../packages/client-runtime/src/kin/kinKeyBoundSession.ts)), which any session holding `access:write` may already do, so nothing is widened. The old session is not revoked: on an Avalon Flow host that would also end the coding-agent keys made on that phone. It ends at its own deadline and stays listed for revoking.
+
 These rules apply to session proof keys. The separate keys used for [phone-signed approvals](./specs/approvals.md) were retired.

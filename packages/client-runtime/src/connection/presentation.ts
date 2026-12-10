@@ -4,7 +4,7 @@ import * as Option from "effect/Option";
 import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
-import { type MarkedText, resolveMarkedText } from "../errors/translatable.ts";
+import { type MarkedText, resolveMarkedText, translatableDetail } from "../errors/translatable.ts";
 import type { ConnectionCatalogEntry } from "./catalog.ts";
 import type { ConnectionTarget, SupervisorConnectionState } from "./model.ts";
 import { connectionRouteId, connectionRoutes, routeHttpBaseUrl } from "./routes.ts";
@@ -49,9 +49,16 @@ export interface EnvironmentPresentation {
 function failureError(
   failure: SupervisorConnectionState["lastFailure"],
 ): Pick<EnvironmentConnectionPresentation, "error" | "i18nError" | "traceId"> {
+  // The host refused the session itself, so retrying can't help; say what will.
+  const shown =
+    failure?._tag === "ConnectionBlockedError" && failure.sessionCredentialRejected === true
+      ? translatableDetail(
+          msg("This device was signed out. Pair it again with a new pairing link."),
+        )
+      : failure && { detail: failure.message, i18nMessage: failure.i18nMessage };
   return {
-    error: failure?.message ?? null,
-    ...(failure?.i18nMessage !== undefined ? { i18nError: failure.i18nMessage } : {}),
+    error: shown?.detail ?? null,
+    ...(shown?.i18nMessage !== undefined ? { i18nError: shown.i18nMessage } : {}),
     traceId: failure?.traceId ?? null,
   };
 }
