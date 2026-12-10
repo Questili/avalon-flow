@@ -317,14 +317,14 @@ const CASES: ReadonlyArray<readonly [string, (run: Run) => Effect.Effect<void, K
         }),
     ],
     [
-      "cuts a long message with a marker and withholds sign-in mail",
+      "cuts a long message with where to read on, reads the rest, and withholds sign-in mail",
       ({ fake, call }) =>
         Effect.gen(function* () {
           const long = fake.deliver({
             to: OWNER,
             from: CLIENT,
             subject: "Contract",
-            body: "x".repeat(13_000),
+            body: `${"x".repeat(12_000)}${"y".repeat(1_000)}`,
             at: NOW - 2 * HOUR,
           });
           const code = fake.deliver({
@@ -335,8 +335,16 @@ const CASES: ReadonlyArray<readonly [string, (run: Run) => Effect.Effect<void, K
             at: NOW - HOUR,
           });
           const read = yield* call(MAIL_TOOL.read, { threadId: long.threadId });
-          assert.isTrue(read.messages[0].text.endsWith("\n[cut: 1000 more characters]"));
-          assert.lengthOf(read.messages[0].text, 12_000 + "\n[cut: 1000 more characters]".length);
+          const messageId: string = read.messages[0].messageId;
+          const marker = `\n[cut: 1000 more characters; read on with messageId ${messageId} and offset 12000]`;
+          assert.strictEqual(read.messages[0].text, `${"x".repeat(12_000)}${marker}`);
+          const rest = yield* call(MAIL_TOOL.read, {
+            threadId: long.threadId,
+            messageId,
+            offset: 12_000,
+          });
+          assert.lengthOf(rest.messages, 1);
+          assert.strictEqual(rest.messages[0].text, "y".repeat(1_000));
           const secret = yield* call(MAIL_TOOL.read, { threadId: code.threadId });
           assert.notInclude(JSON.stringify(secret), "123456");
           const listed = yield* call(MAIL_TOOL.list);

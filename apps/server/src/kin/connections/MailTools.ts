@@ -406,10 +406,18 @@ const readTools = (vendor: MailVendor) => {
     {
       name: MAIL_TOOL.read,
       title: "Read a mail thread",
-      description: `Read one ${words.thread} in this account: each message's sender, recipients, date, subject and text, and which of the account's addresses received it.`,
+      description: `Read one ${words.thread} in this account: each message's sender, recipients, date, subject and text, and which of the account's addresses received it. A long text ends with where to read on.`,
       inputSchema: {
         type: "object",
-        properties: { threadId: { type: "string" } },
+        properties: {
+          threadId: { type: "string" },
+          messageId: { type: "string", description: "Read on in this one message only." },
+          offset: {
+            type: "integer",
+            minimum: 0,
+            description: "Where to read on in messageId's text, as its cut says.",
+          },
+        },
         required: ["threadId"],
       },
     },
@@ -558,14 +566,21 @@ const sentBy = (mailbox: Mailbox, message: MailMessage) =>
   message.fromAddress !== null && ownAddress(mailbox, message.fromAddress);
 const receivedBy = (mailbox: Mailbox, message: MailMessage) =>
   receivedAmong(mailbox, message.deliveredTo);
-/** What a message's text shows an agent: sign-in mail withheld, a long one cut with a marker. */
-const shownText = (subject: string, text: string) =>
-  looksLikeSignInMail(subject, text)
-    ? WITHHELD
-    : cutText(text, MESSAGE_CHARS, {
-        boundary: "codeUnit",
-        mark: (omitted) => `\n[cut: ${omitted} more characters]`,
-      });
+/**
+ * What a message's text shows an agent from `offset` on: sign-in mail withheld, a long one cut
+ * with a marker saying where to read on.
+ */
+const shownText = (subject: string, text: string, messageId: string | null, offset = 0) => {
+  if (looksLikeSignInMail(subject, text)) return WITHHELD;
+  const rest = text.slice(offset);
+  return cutText(rest, MESSAGE_CHARS, {
+    boundary: "codeUnit",
+    mark: (omitted) =>
+      messageId === null
+        ? `\n[cut: ${omitted} more characters]`
+        : `\n[cut: ${omitted} more characters; read on with messageId ${messageId} and offset ${offset + rest.length - omitted}]`,
+  });
+};
 
 /** A thread in one line: its first subject, its latest sender and preview. */
 const threadSummary = (mailbox: Mailbox) => (messages: ReadonlyArray<MailMessage>) => {
@@ -665,11 +680,18 @@ const call = Effect.fn("KinMail.call")(function* (
       const threadId = yield* need("threadId");
       const all = yield* threadOf(vendor, context, threadId, true);
       const incoming = all.findLast((message) => !sentBy(mailbox, message)) ?? all.at(-1)!;
+      const readOn = arg(args, "messageId");
+      const offset = Number(args.offset);
+      const from = Number.isInteger(offset) && offset > 0 ? offset : 0;
+      const shown =
+        readOn === undefined ? all : all.filter((one) => one.providerMessageId === readOn);
+      if (shown.length === 0)
+        return yield* failure("protocol", `No message ${readOn} in that ${vendor.words.thread}.`);
       return json({
         threadId,
         account: mailbox.account,
         receivedBy: receivedBy(mailbox, incoming),
-        messages: all.map((message) => ({
+        messages: shown.map((message) => ({
           ...(!message.providerMessageId ? {} : { messageId: message.providerMessageId }),
           from: message.from,
           webLink: message.webLink,
@@ -678,7 +700,12 @@ const call = Effect.fn("KinMail.call")(function* (
           date: message.date,
           subject: message.subject,
           senderCheck: senderVerdictForAddress(message.authResults, message.fromAddress),
-          text: shownText(message.subject, message.body?.text ?? ""),
+          text: shownText(
+            message.subject,
+            message.body?.text ?? "",
+            message.providerMessageId || null,
+            readOn === undefined ? 0 : from,
+          ),
           attachments: message.body?.attachments ?? [],
         })),
       });
