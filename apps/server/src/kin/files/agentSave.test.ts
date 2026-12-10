@@ -495,6 +495,46 @@ test("techlead round four: with a copy kept, an agent's save by name lands on th
     );
   }));
 
+test("a save by id that lands beside a file Files keeps no copy of takes that file's own label, on every reader", () =>
+  Effect.gen(function* () {
+    const { files, sql, upload } = yield* setup;
+    const parentId = yield* clientFolder(files, sql);
+    // Kept to the owners by its own label, in a client's folder Meera sees; its copy is gone.
+    const brief = yield* upload(owner, parentId, "Brief.txt", "The team's brief");
+    const terms = yield* upload(owner, parentId, "Terms.txt", "Owner's terms");
+    itemOf(yield* files.label(orgId, owner, terms.id, "owners"));
+    const [row] = yield* sql<{ sha: string }>`SELECT sha256 AS sha FROM kin_files
+      WHERE org_id = ${orgId} AND file_id = ${terms.id}`;
+    yield* sql`DELETE FROM kin_file_copies WHERE org_id = ${orgId} AND sha256 = ${row!.sha}`;
+    const rheaAgent = { ...agent, forPerson: rhea } as Extract<FilesActor, { _tag: "agent" }>;
+    const saved = yield* files.saveForAgent(
+      orgId,
+      Effect.succeed(rheaAgent),
+      { id: terms.id, revision: row!.sha },
+      "by id",
+      words("Owner's terms, revised"),
+    );
+    assert.notStrictEqual(saved.id, terms.id);
+    assert.strictEqual((yield* files.get(orgId, owner, { id: saved.id })).item.audience, "owners");
+    // Meera sees the folder, and nothing of the new file: not listed, opened, downloaded or read.
+    const listed = (yield* files.list(orgId, member, { folderId: parentId })).items;
+    assert.deepStrictEqual(
+      listed.map((item) => item.id),
+      [brief.id],
+    );
+    assert.strictEqual(
+      (yield* failure(files.get(orgId, member, { id: saved.id }))).reason,
+      "not_found",
+    );
+    assert.isUndefined(
+      yield* files.bytesFor(orgId, { _tag: "person", personId: meera, ownTap: false }, saved.id),
+    );
+    assert.strictEqual(
+      (yield* failure(files.readForAgent(orgId, meeraAgent, { id: saved.id }, 0))).reason,
+      "not_found",
+    );
+  }));
+
 test("a teammate's agent can't save over a file the teammate can't open", () =>
   Effect.gen(function* () {
     const { files, sql, upload } = yield* setup;

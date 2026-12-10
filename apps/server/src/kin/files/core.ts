@@ -4154,7 +4154,10 @@ export function build(
     const over = shown !== undefined && (yield* kept(shown.at(-1)!)) ? shown : undefined;
     const beside = "id" in target && !(yield* kept(row));
     const folder = beside ? chain.slice(0, -1) : chain;
-    const reach = reachOf(over ?? folder);
+    // A save that lands beside a file it would have saved over takes that file's own sight.
+    const lender = beside ? chain : over === undefined ? shown : undefined;
+    const lent = lender?.at(-1);
+    const reach = reachOf(over ?? lender ?? folder);
     // Sensitive reads keep no kind, so none is taken for money: only the owners' folders take it.
     if (!reach.owners && (yield* turnSensitive(orgId, actor.wakeupId)))
       return yield* refused("This turn saw private information and can't save a file here.");
@@ -4172,6 +4175,8 @@ export function build(
       name,
       mimeType,
       replace,
+      sight:
+        lent === undefined ? {} : { audience: lent.audience, ownersOnly: lent.ownersOnly === 1 },
     };
   });
 
@@ -4280,7 +4285,7 @@ export function build(
               current,
               batchId,
               place.chain,
-              { kind: "file", name: place.name, mimeType: place.mimeType },
+              { kind: "file", name: place.name, mimeType: place.mimeType, ...place.sight },
               "make",
               { path: staged, name: place.name, linkable: false },
               requestedName !== null || "id" in target ? "agent-save" : "numbered",
