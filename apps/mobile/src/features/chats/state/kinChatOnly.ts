@@ -212,18 +212,21 @@ export function useKinOwnerLevel(
   return kinViewerOwnerLevel(access, session);
 }
 
+/** Whether this session is the owner or a co-owner here, from what the phone already holds. */
+export const kinOwnerLevelAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get) =>
+    kinViewerOwnerLevel(
+      get(kinAccessAtom(connectionAtomRuntime, environmentId)),
+      get(environmentSession.sessionStateValueAtom(environmentId)),
+    ),
+  ),
+);
+
 /** The destinations this session has here: the dock's, with the owner level as `useKinOwnerLevel`. */
 export const kinPlacesAtom = makeKinPlaces({
   kinClient,
   runtime: connectionAtomRuntime,
-  ownerLevel: Atom.family((environmentId: EnvironmentId) =>
-    Atom.make((get) =>
-      kinViewerOwnerLevel(
-        get(kinAccessAtom(connectionAtomRuntime, environmentId)),
-        get(environmentSession.sessionStateValueAtom(environmentId)),
-      ),
-    ),
-  ),
+  ownerLevel: kinOwnerLevelAtom,
 });
 
 /** The places a member reaches (switched on, or a project they lead); null until the host says. */

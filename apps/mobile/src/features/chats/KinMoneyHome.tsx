@@ -31,6 +31,7 @@ import { cn } from "../../lib/cn";
 import { KinLoadFailedRow } from "./components/KinLoadFailed";
 import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
 import { KinPartnersToName } from "./KinMoneyAnswers";
+import { kinOwnerLevelAtom } from "./state/kinChatOnly";
 import { kinClient } from "./state/kinClient";
 import { useKinAskAgent, useKinRates } from "./state/useKinMoney";
 import { useKinCash, useKinOutlook } from "./state/useKinMoneyAnswers";
@@ -201,7 +202,10 @@ export function KinMoneyBank(
   const navigation = useNavigation();
   const canAlerts = useAtomValue(kinClient.bankSendersAdd.permissionAtom(props.environmentId));
   const link = kinHostLink(useKinHostAt(props.environmentId));
-  if (state._tag === "refused" || state._tag === "gone") return null;
+  // The bank is the owner level's (`kin.work.cash`): decided before the first draw, so no heading
+  // flashes for a teammate while the host's refusal is on its way.
+  const ownerLevel = useAtomValue(kinOwnerLevelAtom(props.environmentId));
+  if (!ownerLevel || state._tag === "refused" || state._tag === "gone") return null;
   if (kinWorkReadUnreachable(state, link)) return null;
   const heading = (estimate: boolean) => (
     <View className="flex-row items-center gap-2">
