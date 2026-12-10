@@ -53,7 +53,8 @@ export const KIN_COMPANY = {
     "These changed while you were editing. What you typed is still here. Check what's new, then save again.",
   onlyOwner: {
     title: "Company details aren't open to you",
-    detail: "Company details are kept by whoever runs this Avalon Flow.",
+    detail:
+      "The owner and co-owners keep the company's details. Ask one of them if something needs changing.",
   },
   noKin: {
     title: "No company here",
