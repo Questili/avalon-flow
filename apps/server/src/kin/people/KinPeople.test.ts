@@ -4505,6 +4505,203 @@ it.effect(
 );
 
 it.effect(
+  "round four: only the device's newest session lifts it, even when two sign-outs carry the same time or none",
+  () =>
+    Effect.gen(function* () {
+      const { people, auth, sql, ownerId, pairPhone, reason, row, shown, keptOut, press } =
+        yield* roundThreeKit;
+      // Signed out, let in, paired again and signed out again: the first row is the older one.
+      const twice = Effect.fn("test.twice")(function* (key: string) {
+        const older = yield* pairPhone(key);
+        yield* people.revokeDevice(ownerSession, row(older.sessionId));
+        const olderRow = yield* shown(ownerId, older.sessionId);
+        assert.deepStrictEqual(yield* press(olderRow), { letBackIn: true });
+        const newer = yield* pairPhone(key);
+        yield* people.revokeDevice(ownerSession, row(newer.sessionId));
+        return { older, olderRow, newer };
+      });
+
+      // Both sign-outs made before Kin recorded their time: neither row names one.
+      const unrecorded = yield* twice("owner-phone");
+      yield* sql`UPDATE kin_auth_session_keys SET marked_at = NULL
+        WHERE proof_key_thumbprint = 'owner-phone'`;
+      const { keptOutSince: _, ...staleRow } = unrecorded.olderRow;
+      assert.strictEqual(reason(yield* press(staleRow).pipe(Effect.flip)), "not_found");
+      assert.isTrue(yield* Effect.isFailure(pairPhone()), "the newer sign-out holds");
+      // Its current row, with no time either, still lets it in.
+      const current = yield* shown(ownerId, unrecorded.newer.sessionId);
+      assert.isUndefined(current.keptOutSince);
+      assert.deepStrictEqual(yield* press(current), { letBackIn: true });
+      yield* pairPhone();
+
+      // The second sign-out stamped with the first one's time (the same millisecond, or a clock
+      // stepped back): the older row still can't lift it.
+      const sameTime = yield* twice("owner-tablet");
+      yield* sql`UPDATE kin_auth_session_keys SET marked_at = ${sameTime.olderRow.keptOutSince}
+        WHERE proof_key_thumbprint = 'owner-tablet' AND marked_at > ${sameTime.olderRow.keptOutSince}`;
+      assert.deepStrictEqual(
+        (yield* shown(ownerId, sameTime.newer.sessionId)).keptOutSince,
+        sameTime.olderRow.keptOutSince,
+      );
+      assert.strictEqual(reason(yield* press(sameTime.olderRow).pipe(Effect.flip)), "not_found");
+      assert.isTrue(yield* Effect.isFailure(pairPhone("owner-tablet")), "still kept out");
+
+      // An old row pressed once the device has paired again: not found, not "isn't kept out".
+      const studio = yield* pairPhone("owner-studio");
+      yield* people.revokeDevice(ownerSession, row(studio.sessionId));
+      const studioRow = yield* shown(ownerId, studio.sessionId);
+      assert.deepStrictEqual(yield* press(studioRow), { letBackIn: true });
+      yield* pairPhone("owner-studio");
+      assert.strictEqual(reason(yield* press(studioRow).pipe(Effect.flip)), "not_found");
+      assert.deepStrictEqual(yield* keptOut(), [sameTime.newer.sessionId]);
+
+      // "Sign out other devices" twice in one millisecond, let in between from another tab: the
+      // first tab's row names the first sign-out, and the second one still holds.
+      const laptop = yield* pairPhone("owner-laptop");
+      yield* auth.revokeOtherClientSessions(ownerSession.sessionId);
+      const firstTab = yield* shown(ownerId, laptop.sessionId);
+      assert.deepStrictEqual(yield* press(yield* shown(ownerId, laptop.sessionId)), {
+        letBackIn: true,
+      });
+      yield* auth.revokeOtherClientSessions(ownerSession.sessionId);
+      assert.strictEqual(reason(yield* press(firstTab).pipe(Effect.flip)), "not_found");
+      assert.isTrue(yield* Effect.isFailure(pairPhone("owner-laptop")), "the second one holds");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "round four: a teammate's older row on a device key can't lift its newer sign-out at the same time",
+  () =>
+    Effect.gen(function* () {
+      const { people, identity, sessions, sql, orgId, reason, shown, press } = yield* roundThreeKit;
+      // Teammate sessions carry no device key today; these are given one, as if they did.
+      const invite = yield* people.createInvite(ownerSession, { orgId, displayName: "Arjun" });
+      const older = yield* sessions.verify(
+        (yield* people.accept({ secret: invite.secret })).accessToken,
+      );
+      const teammateId = (yield* identity.resolve(older))[0]!.personId;
+      yield* TestClock.adjust("1 minute");
+      const link = yield* people.linkDevice(older, { orgId });
+      const newer = yield* sessions.verify(
+        (yield* people.accept({ secret: link.secret })).accessToken,
+      );
+      const theirs = (sessionId: AuthSessionId) => ({ orgId, personId: teammateId, sessionId });
+      yield* sql`INSERT INTO kin_auth_session_keys (session_id, proof_key_thumbprint, created_at)
+        VALUES (${older.sessionId}, 'teammate-phone', 0)`;
+      yield* people.revokeDevice(ownerSession, theirs(older.sessionId));
+      const olderRow = yield* shown(teammateId, older.sessionId);
+      yield* sql`INSERT INTO kin_auth_session_keys (session_id, proof_key_thumbprint, created_at)
+        VALUES (${newer.sessionId}, 'teammate-phone', 0)`;
+      yield* people.revokeDevice(ownerSession, theirs(newer.sessionId));
+      yield* sql`UPDATE kin_auth_session_keys SET marked_at = ${olderRow.keptOutSince}
+        WHERE proof_key_thumbprint = 'teammate-phone' AND marked_at > ${olderRow.keptOutSince}`;
+      assert.strictEqual(reason(yield* press(olderRow).pipe(Effect.flip)), "not_found");
+      const newerRow = yield* shown(teammateId, newer.sessionId);
+      assert.strictEqual(newerRow.keptOutSince, olderRow.keptOutSince);
+      assert.deepStrictEqual(yield* press(newerRow), { letBackIn: true });
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "round four: Let back in spends no T3 Connect link minted while the kept-out key was still trusted",
+  () =>
+    Effect.gen(function* () {
+      const { people, auth, sessions, sql, ownerId, row, shown } = yield* roundThreeKit;
+      const phone = { deviceType: "mobile" as const, os: "iOS" };
+      const connect = (key: string, requireApproval: boolean) =>
+        auth.issueConnectCredential({ proofKeyThumbprint: key, requireApproval });
+      const exchange = (key: string, credential: string) =>
+        auth.exchangeBootstrapCredentialForAccessToken(credential, undefined, phone, {
+          proofKeyThumbprint: key,
+        });
+
+      // In through T3 Connect while approval is off, then signed out on purpose.
+      const first = yield* sessions.verify(
+        (yield* exchange("owner-phone", (yield* connect("owner-phone", false)).credential))
+          .access_token,
+      );
+      yield* people.revokeDevice(ownerSession, row(first.sessionId));
+      // It retries while approval is off: refused, and trusted again before the refusal.
+      assert.isTrue(
+        yield* Effect.isFailure(
+          exchange("owner-phone", (yield* connect("owner-phone", false)).credential),
+        ),
+      );
+      // The owner turns approval on; still trusted, the phone is handed a link that needs none.
+      const early = yield* connect("owner-phone", true);
+      // Another device's link in the meantime, which the lift must leave alone.
+      const other = yield* connect("other-phone", false);
+      const [minted] = yield* sql<{ approval: number }>`SELECT requires_connect_approval AS approval
+        FROM auth_pairing_links WHERE credential = ${early.credential}`;
+      assert.strictEqual(minted?.approval, 0, "minted while the key was trusted");
+
+      assert.deepStrictEqual(
+        yield* people.letDeviceBackIn(ownerSession, yield* shown(ownerId, first.sessionId)),
+        { letBackIn: true },
+      );
+      // That link no longer signs it in; a new request waits for approval like any new device.
+      const spent = yield* exchange("owner-phone", early.credential).pipe(Effect.flip);
+      assert.strictEqual(spent._tag, "ServerAuthInvalidCredentialError");
+      assert.strictEqual(
+        (yield* exchange("owner-phone", (yield* connect("owner-phone", true)).credential).pipe(
+          Effect.flip,
+        ))._tag,
+        "ServerAuthConnectApprovalPendingError",
+      );
+      // The other device's link still works.
+      yield* exchange("other-phone", other.credential);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "round four: Let back in through KinPeople clears the device's phone alerts, and refuses a caller signed out or never paired",
+  () =>
+    Effect.gen(function* () {
+      const { people, auth, sessions, sql, orgId, ownerId, pairPhone, reason, row, shown } =
+        yield* roundThreeKit;
+      const phone = yield* pairPhone();
+      yield* sql`INSERT INTO kin_push_devices (org_id, token, person_id, platform, aps_environment,
+          session_id, created_at, updated_at)
+        VALUES (${orgId}, 'owner-phone-token', ${ownerId}, 'ios', 'production',
+          ${phone.sessionId}, 0, 0)`;
+      yield* people.revokeDevice(ownerSession, row(phone.sessionId));
+      const phoneRow = yield* shown(ownerId, phone.sessionId);
+
+      // A caller with access:write whose own session is signed out, and one never paired.
+      const signedIn = yield* sessions.verify(
+        (yield* auth.exchangeBootstrapCredentialForAccessToken(
+          (yield* auth.createPairingLink({})).credential,
+          undefined,
+          { deviceType: "desktop", label: "Studio laptop" },
+        )).access_token,
+      );
+      yield* pairSession(signedIn.sessionId);
+      yield* auth.revokeClientSession(ownerSession.sessionId, signedIn.sessionId);
+      const signedOut = { ...ownerSession, sessionId: signedIn.sessionId };
+      const neverPaired = { ...ownerSession, sessionId: AuthSessionId.make("never-paired") };
+      for (const caller of [signedOut, neverPaired]) {
+        assert.include(caller.scopes, AuthAccessWriteScope);
+        const refused = yield* people.letDeviceBackIn(caller, phoneRow).pipe(Effect.flip);
+        assert.strictEqual(refused._tag, "KinChatError");
+        assert.notStrictEqual(reason(refused), "not_found");
+      }
+      assert.isTrue(yield* Effect.isFailure(pairPhone()), "still kept out");
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM kin_push_devices WHERE session_id = ${phone.sessionId}`,
+        1,
+      );
+
+      assert.deepStrictEqual(yield* people.letDeviceBackIn(ownerSession, phoneRow), {
+        letBackIn: true,
+      });
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM kin_push_devices WHERE session_id = ${phone.sessionId}`,
+        0,
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
   "letting a device back in acts only on the row pressed, as its newest sign-out, for the owner, and never for a removed person",
   () =>
     Effect.gen(function* () {

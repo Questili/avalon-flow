@@ -1152,14 +1152,40 @@ export const make = Effect.gen(function* () {
       AuthStandardClientScopes.every((scope) => granted.includes(scope))
     );
   };
-  /** Whether a session was one of the owner's own devices with a device key. */
+  /**
+   * Whether a session is the owner's device row: the newest owner-scope session on its device key,
+   * as the owner's list draws it. A later narrower session doesn't replace it; a later pairing does.
+   */
   const ownerKeyedDevice = Effect.fn("KinPeople.ownerKeyedDevice")(function* (sessionId: string) {
-    const [row] = yield* sql<{ scopes: string }>`SELECT s.scopes FROM kin_auth_session_keys k
-      JOIN auth_sessions s ON s.session_id = k.session_id
-      WHERE k.session_id = ${sessionId} AND s.subject <> ${KIN_MEMBER_SUBJECT}`.pipe(
+    const rows = yield* sql<{ session_id: string; scopes: string }>`SELECT s.session_id, s.scopes
+      FROM kin_auth_session_keys k JOIN auth_sessions s ON s.session_id = k.session_id
+      WHERE k.proof_key_thumbprint = (SELECT proof_key_thumbprint FROM kin_auth_session_keys
+          WHERE session_id = ${sessionId})
+        AND s.subject <> ${KIN_MEMBER_SUBJECT}
+      ORDER BY s.issued_at DESC, s.session_id DESC`.pipe(
       Effect.mapError(sqlError("KinPeople.ownerKeyedDevice")),
     );
-    return row !== undefined && ownerScoped(row.scopes);
+    return rows.find((row) => ownerScoped(row.scopes))?.session_id === sessionId;
+  });
+  /** Each device key's newest session among a person's `rows` (oldest first): that key's row. */
+  const newestOnKeys = Effect.fn("KinPeople.newestOnKeys")(function* (
+    rows: ReadonlyArray<{ readonly session_id: string }>,
+  ) {
+    const keyed =
+      rows.length === 0
+        ? []
+        : yield* sql<{ session_id: string; key: string }>`SELECT session_id,
+              proof_key_thumbprint AS key FROM kin_auth_session_keys
+            WHERE session_id IN ${sql.in(rows.map((row) => row.session_id))}`.pipe(
+            Effect.mapError(sqlError("KinPeople.newestOnKeys")),
+          );
+    const keyOf = new Map(keyed.map((row) => [row.session_id, row.key]));
+    const newest = new Map<string, string>();
+    for (const row of rows) {
+      const key = keyOf.get(row.session_id);
+      if (key !== undefined) newest.set(key, row.session_id);
+    }
+    return newest;
   });
   /** A person still in the company: a removed person's devices are neither shown kept out nor let in. */
   const present = Effect.fn("KinPeople.present")(function* (
@@ -1185,7 +1211,7 @@ export const make = Effect.gen(function* () {
       deviceType: string | null;
       issuedAt: string;
       expiresAt: string;
-      revokedAt: string;
+      revokedAt: string | null;
       lastConnectedAt: string | null;
       key: string;
       since: number | null;
@@ -1194,15 +1220,17 @@ export const make = Effect.gen(function* () {
         s.revoked_at AS "revokedAt", s.last_connected_at AS "lastConnectedAt",
         k.proof_key_thumbprint AS key, ${keptOutSince(sql, sql`k.proof_key_thumbprint`)} AS since
       FROM kin_auth_session_keys k JOIN auth_sessions s ON s.session_id = k.session_id
-      WHERE s.revoked_at IS NOT NULL AND s.subject <> ${KIN_MEMBER_SUBJECT}
+      WHERE s.subject <> ${KIN_MEMBER_SUBJECT}
         AND ${proofKeyRevoked(sql, sql`k.proof_key_thumbprint`)}
       ORDER BY s.issued_at DESC, s.session_id DESC`.pipe(
       Effect.mapError(sqlError("KinPeople.blockedOwnerDevices")),
     );
+    // Each key's newest owner-scope session is its row, as the lift reads it (`ownerKeyedDevice`).
     const shown = new Set<string>();
     return rows.flatMap((row) => {
       if (!ownerScoped(row.scopes) || shown.has(row.key)) return [];
       shown.add(row.key);
+      if (row.revokedAt === null) return [];
       return [
         {
           sessionId: row.sessionId,
@@ -1237,23 +1265,17 @@ export const make = Effect.gen(function* () {
       };
     yield* person(input.orgId, input.personId);
     const rows = yield* deviceRows(input.orgId, input.personId);
-    // Signed out on purpose and kept out, by the reading the lift uses: one row per device key,
-    // its newest (rows run oldest first, ties as the owner's list breaks them), offering Let back
-    // in with the sign-out it was shown for.
+    // Signed out on purpose and kept out, by the reading the lift uses: each device key's newest
+    // session (rows run oldest first, ties as the owner's list breaks them), offering Let back in
+    // with the sign-out it was shown for.
     const blocked = new Map<string, number | null>();
-    const keys = new Map<string, string>();
     if (yield* present(input.orgId, input.personId))
-      for (const r of rows) {
-        if (r.revoked_at === null && r.session_revoked_at === null) continue;
-        const state = yield* deviceBlockState(r.session_id).pipe(
+      for (const sessionId of (yield* newestOnKeys(rows)).values()) {
+        const state = yield* deviceBlockState(sessionId).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
           Effect.mapError(sqlError("KinPeople.deviceBlockState")),
         );
-        if (state.state !== "blocked") continue;
-        const held = keys.get(state.thumbprint);
-        if (held !== undefined) blocked.delete(held);
-        keys.set(state.thumbprint, r.session_id);
-        blocked.set(r.session_id, state.since);
+        if (state.state === "blocked") blocked.set(sessionId, state.since);
       }
     return {
       devices: rows.map((r) => {
@@ -1422,7 +1444,8 @@ export const make = Effect.gen(function* () {
             yield* person(input.orgId, input.personId);
             if (!(yield* present(input.orgId, input.personId))) return yield* missing;
             const rows = yield* deviceRows(input.orgId, input.personId);
-            if (!rows.some((r) => r.session_id === input.sessionId)) return yield* missing;
+            const newest = yield* newestOnKeys(rows);
+            if (![...newest.values()].includes(input.sessionId)) return yield* missing;
           }
           return yield* letBackIn(input.sessionId, input.keptOutSince ?? null).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),

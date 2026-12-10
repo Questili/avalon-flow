@@ -6,6 +6,7 @@ import type * as Context from "effect/Context";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 import type { AuthSessionId, KinOrgId } from "@t3tools/contracts";
+import { CLOUD_CONNECT_SUBJECT } from "../../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../../auth/SessionStore.ts";
 import * as Ref from "effect/Ref";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
@@ -107,8 +108,11 @@ export const letBackIn = Effect.fn("ProofKeySessions.letBackIn")(function* (
   if (found.since !== since) return "stale" as const;
   const tables = new Set(
     (yield* sql<{ name: string }>`SELECT name FROM sqlite_master WHERE type = 'table'
-      AND name IN ('kin_push_devices', 'auth_connect_devices')`).map((row) => row.name),
+      AND name IN ('kin_push_devices', 'auth_connect_devices', 'auth_pairing_links')`).map(
+      (row) => row.name,
+    ),
   );
+  const now = yield* DateTime.now;
   // A signed-out phone's push row is cleared on the next send only while its key is kept out:
   // it goes now, so lifting the block never brings notifications back before it pairs again.
   if (tables.has("kin_push_devices"))
@@ -119,7 +123,12 @@ export const letBackIn = Effect.fn("ProofKeySessions.letBackIn")(function* (
   // device approval on, a device let back in waits for an approval like any new one.
   if (tables.has("auth_connect_devices"))
     yield* sql`DELETE FROM auth_connect_devices WHERE proof_key_thumbprint = ${found.thumbprint}`;
-  const now = yield* DateTime.now;
+  // A T3 Connect link handed out while the key was still trusted needs no approval: unspent, it
+  // goes too, as T3's own Remove of a Connect device does.
+  if (tables.has("auth_pairing_links"))
+    yield* sql`UPDATE auth_pairing_links SET revoked_at = ${DateTime.formatIso(now)}
+      WHERE proof_key_thumbprint = ${found.thumbprint} AND subject = ${CLOUD_CONNECT_SUBJECT}
+        AND revoked_at IS NULL AND consumed_at IS NULL`;
   yield* repairKey(sql, found.thumbprint, now.epochMilliseconds);
   return "lifted" as const;
 });
@@ -322,12 +331,12 @@ const enabled = (options: { readonly recordsPairings: boolean }) =>
               WHERE session_id IN (${selected}) AND individually_revoked = ${UNCONDITIONAL_BLOCK} AND ${notCallerKey}`;
                   if (bulk) {
                     yield* sql`UPDATE kin_auth_session_keys SET individually_revoked = ${UNCONDITIONAL_BLOCK}, repaired_at = NULL,
-                marked_at = ${now.epochMilliseconds}
+                marked_at = MAX(COALESCE(marked_at, 0) + 1, ${now.epochMilliseconds})
               WHERE proof_key_thumbprint IN (${blockedKeys})`;
                   } else {
                     yield* sql`UPDATE kin_auth_session_keys SET individually_revoked =
                 CASE WHEN session_id IN (${active}) THEN ${UNCONDITIONAL_BLOCK} ELSE ${GUARDED_BLOCK} END,
-                marked_at = ${now.epochMilliseconds}
+                marked_at = MAX(COALESCE(marked_at, 0) + 1, ${now.epochMilliseconds})
               WHERE session_id IN (${selected}) AND ${notCallerKey}`;
                   }
                   // A repair link issued before this block must not lift it.
@@ -469,7 +478,7 @@ const enabled = (options: { readonly recordsPairings: boolean }) =>
                   Effect.gen(function* () {
                     const now = yield* DateTime.now;
                     yield* sql`UPDATE kin_auth_session_keys SET individually_revoked = ${UNCONDITIONAL_BLOCK}, repaired_at = NULL,
-                marked_at = ${now.epochMilliseconds}
+                marked_at = MAX(COALESCE(marked_at, 0) + 1, ${now.epochMilliseconds})
               WHERE proof_key_thumbprint = ${thumbprint}`;
                     yield* sql`UPDATE kin_auth_key_repairs SET consumed_at = ${now.epochMilliseconds}
               WHERE consumed_at IS NULL AND thumbprint = ${thumbprint}`;
