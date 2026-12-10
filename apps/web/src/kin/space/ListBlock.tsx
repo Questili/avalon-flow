@@ -88,7 +88,9 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
   const canPageList = canRead && more > 0 && hasRowsRpc && layout !== "board";
   const needsInitialFetch =
     (block.source.where?.length ?? 0) > 0 || block.source.sort !== undefined;
-  const scopeKey = `${list}:${block.id}:${JSON.stringify(block.source)}:${kit.param ?? ""}`;
+  // A list narrowed to someone's deals is read again from the top, never mixed with everyone's.
+  const narrowedTo = list === "deals" && kit.owner !== null ? JSON.stringify(kit.owner) : "";
+  const scopeKey = `${list}:${block.id}:${JSON.stringify(block.source)}:${kit.param ?? ""}:${narrowedTo}`;
   const refreshKey = `${kit.view.rev}:${kit.view.seq ?? 0}:${kit.view.stamp ?? ""}:${list}:${more}:${rows.length}:${rows[0]?.key ?? ""}:${rows[0]?.rev ?? 0}:${summarySig}`;
   const [paged, setPaged] = useState<PagedState | null>(null);
   // Bumped when a page answer can't be shown, so the held range is read again.

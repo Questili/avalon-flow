@@ -18,6 +18,7 @@ import {
   type KinSpaceValue,
   type KinSpaceValues,
   type KinSpaceView,
+  type KinWorkPrincipal,
 } from "@t3tools/contracts";
 import { useLocale, useMessages } from "gt-react";
 import { useState } from "react";
@@ -55,6 +56,9 @@ export interface Kit {
   readonly open: (page: string, key: KinRecordKey) => void;
   /** Closes the open record's page, where the kit draws one. */
   readonly close?: (() => void) | undefined;
+  /** Whose deals the reader narrowed the space to, for now; null is everyone's they may see. */
+  readonly owner: KinWorkPrincipal | null;
+  readonly narrowTo: (owner: KinWorkPrincipal | null) => void;
 }
 
 type ShapeSent = Awaited<ReturnType<Send["shape"]>>;
@@ -68,6 +72,8 @@ export function useKit(
   open: KinWorkTarget & {
     readonly openKey: KinRecordKey | null;
     readonly onOpen: (to: { readonly page: string; readonly key: KinRecordKey } | null) => void;
+    readonly owner: KinWorkPrincipal | null;
+    readonly onOwner: (owner: KinWorkPrincipal | null) => void;
   },
 ): Omit<Kit, "param"> {
   const m = useMessages();
@@ -112,6 +118,8 @@ export function useKit(
     },
     openKey: open.openKey,
     open: (page, key) => open.onOpen({ page, key }),
+    owner: open.owner,
+    narrowTo: open.onOwner,
   };
 }
 

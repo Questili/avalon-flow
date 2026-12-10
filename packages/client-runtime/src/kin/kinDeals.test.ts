@@ -15,7 +15,6 @@ import {
 
 import {
   kinDealChangeText,
-  kinDealDrop,
   kinDealMoves,
   kinDealNext,
   kinDealNextStage,
@@ -29,7 +28,6 @@ import {
   kinDealsQuery,
   kinDealsRaisedInput,
   kinDealsStartFilter,
-  kinDealStageBeside,
   kinDealStagesAfter,
   kinDealStagesProblem,
   kinDealStepHint,
@@ -177,16 +175,9 @@ describe("moves", () => {
     ]);
   });
 
-  it("moves forward and by key one stage at a time, and drops as the board does", () => {
+  it("moves forward one stage at a time", () => {
     expect(kinDealNextStage(deal(1), stages)?.name).toBe("In talks");
     expect(kinDealNextStage(deal(1, { stage: "proposal" }), stages)).toBeNull();
-    expect(kinDealStageBeside(deal(1), stages, -1)).toBeNull();
-    expect(kinDealStageBeside(deal(1), stages, 1)?.id).toBe("in-talks");
-    expect(kinDealDrop(deal(1), "new")).toBeNull();
-    expect(kinDealDrop(deal(1), "proposal")).toEqual({ _tag: "stage", stage: "proposal" });
-    expect(kinDealDrop(deal(1), "won")).toEqual({ _tag: "won" });
-    expect(kinDealDrop(deal(1), "lost")).toBe("lost");
-    expect(kinDealDrop(deal(1, { state: "won" }), "new")).toBeNull();
   });
 });
 

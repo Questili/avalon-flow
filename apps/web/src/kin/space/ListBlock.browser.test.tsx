@@ -118,6 +118,8 @@ function PagedSpace() {
     send,
     openKey: null,
     open: () => undefined,
+    owner: null,
+    narrowTo: () => undefined,
   };
   return (
     <div>
@@ -164,6 +166,8 @@ function DeepSpace() {
     send: {} as Kit["send"],
     openKey: null,
     open: () => undefined,
+    owner: null,
+    narrowTo: () => undefined,
   };
   return <SpaceBlocks page={page} kit={kit} />;
 }
@@ -255,6 +259,8 @@ describe("ListBlock paging over 600+ clients", () => {
         send: {} as Kit["send"],
         openKey: "CL-600",
         open: () => undefined,
+        owner: null,
+        narrowTo: () => undefined,
       };
       return (
         <div>
@@ -332,6 +338,8 @@ describe("ListBlock paging over 600+ clients", () => {
         send,
         openKey: null,
         open: () => undefined,
+        owner: null,
+        narrowTo: () => undefined,
       };
       return (
         <div>
@@ -462,6 +470,8 @@ describe("ListBlock paging over 600+ clients", () => {
         send,
         openKey: null,
         open: () => undefined,
+        owner: null,
+        narrowTo: () => undefined,
       };
       return <ListBlock block={BOARD_BLOCK} kit={kit} />;
     }
@@ -608,6 +618,8 @@ describe("ListBlock paging over 600+ clients", () => {
         send: stableSend,
         openKey: null,
         open: () => undefined,
+        owner: null,
+        narrowTo: () => undefined,
       };
       return (
         <div>
@@ -747,6 +759,8 @@ describe("ListBlock paging over 600+ clients", () => {
         send,
         openKey: null,
         open: () => undefined,
+        owner: null,
+        narrowTo: () => undefined,
       };
       return (
         <div>
@@ -922,6 +936,8 @@ describe("ListBlock paging over 600+ clients", () => {
       send,
       openKey: null,
       open: () => undefined,
+      owner: null,
+      narrowTo: () => undefined,
     };
   };
 

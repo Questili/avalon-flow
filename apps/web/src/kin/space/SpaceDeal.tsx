@@ -21,7 +21,7 @@ import {
   KinProjectDialog,
   KinWorkNewDialog,
 } from "../kinPlacePanels";
-import { kinRecordPlace } from "../kinPlaces";
+import { KIN_SPACE_DEAL_PAGE, kinRecordPlace } from "../kinPlaces";
 import { toastKinUndo } from "../kinUndoToast";
 import { KinLoadFailed, KinWorkRowSkeletons } from "../KinWorkParts";
 import { useNowMinuteMs } from "../useKinClock";
@@ -38,6 +38,10 @@ export const dealPageOf = (body: KinSpaceBody) =>
       page.param === "key" &&
       page.blocks.some((block) => block.type === "slot" && block.slot === "deal"),
   )?.id ?? null;
+
+/** A deal opens on the layout's own deal page, or on the one the space draws for any layout. */
+export const openDeal = (kit: Kit, key: KinRecordKey) =>
+  kit.open(dealPageOf(kit.view.body) ?? KIN_SPACE_DEAL_PAGE, key);
 
 /** A header button that shows only its icon at phone width says what it does on hover too. */
 export function CompactTip(props: {
@@ -216,7 +220,8 @@ export function SpaceClosedDeals(props: { readonly block: KinSpaceSlot; readonly
   const { kit } = props;
   const { orgId } = kit.target;
   const [shown, setShown] = useState<Closed | null>(null);
-  const first = (state: Closed): KinDealsInput => ({ orgId, state, limit: CLOSED_PAGE });
+  const owner = kit.owner === null ? {} : { owner: kit.owner };
+  const first = (state: Closed): KinDealsInput => ({ orgId, state, limit: CLOSED_PAGE, ...owner });
   const won = useKinDeals(kit.target, first("won"));
   const lost = useKinDeals(kit.target, first("lost"));
   const countOf = (read: typeof won) =>
@@ -259,7 +264,9 @@ export function SpaceClosedDeals(props: { readonly block: KinSpaceSlot; readonly
           </Toggle>
         ))}
       </ToggleGroup>
-      {shown === null ? null : <ClosedRows key={shown} kit={kit} state={shown} />}
+      {shown === null ? null : (
+        <ClosedRows key={`${shown}:${JSON.stringify(kit.owner)}`} kit={kit} state={shown} />
+      )}
     </section>
   );
 }
@@ -299,11 +306,10 @@ function ClosedPage(props: {
     state: props.state,
     limit: CLOSED_PAGE,
     ...(props.offset === 0 ? {} : { offset: props.offset }),
+    ...(kit.owner === null ? {} : { owner: kit.owner }),
   });
   const directory = useKinWorkDirectory(kit.target, true);
-  const elsewhere = useOpenElsewhere(kit.target);
   const now = new Date(useNowMinuteMs());
-  const opens = dealPageOf(kit.view.body);
   if (read.state._tag === "loading") return <li aria-busy className="h-9" />;
   if (read.state._tag !== "ready") return null;
   // An older host answers with all of them, not a page: keep only this page's share.
@@ -316,10 +322,7 @@ function ClosedPage(props: {
           <KinDealRowButton
             row={kinDealRow(deal, directory.names, now)}
             selected={kit.param === deal.key}
-            onOpen={() =>
-              // Links have no "deal" kind: `kinRecordPlace` opens a deal's key on Deals by its prefix.
-              opens === null ? elsewhere("task", deal.key) : kit.open(opens, deal.key)
-            }
+            onOpen={() => openDeal(kit, deal.key)}
           />
         </li>
       ))}

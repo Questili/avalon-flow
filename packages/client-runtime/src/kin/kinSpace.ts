@@ -86,6 +86,15 @@ export const KIN_SPACE_COPY = {
   markedWon: msg("Marked won"),
   markedLost: msg("Marked lost"),
   reopened: msg("Reopened"),
+  lookedAfterBy: msg("Looked after by"),
+  everyone: msg("Everyone"),
+  me: msg("Me"),
+  someone: msg("Someone"),
+  someoneElse: msg("Someone else"),
+  clear: msg("Clear"),
+  figuresFailed: msg("Couldn't load how deals are going"),
+  concernsFailed: msg("Couldn't load what we hear"),
+  narrowedNothing: msg("No deals to count for this choice. Clear it to see everyone's."),
 } as const;
 
 /**

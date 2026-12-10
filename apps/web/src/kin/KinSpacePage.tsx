@@ -1,8 +1,14 @@
 import { KIN_SPACE_COPY, kinSpaceBlockTitle } from "@t3tools/client-runtime/kin/kinSpace";
-import type { KinRecordKey, KinSpaceView } from "@t3tools/contracts";
+import { kinIsDealKey } from "@t3tools/client-runtime/kin/kinDeals";
+import type {
+  KinRecordKey,
+  KinSpacePage as KinSpacePageBody,
+  KinSpaceView,
+  KinWorkPrincipal,
+} from "@t3tools/contracts";
 import { useMessages } from "gt-react";
 import { LayoutPanelTopIcon, XIcon } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { RenderErrorBoundary } from "../components/RenderErrorBoundary";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../components/WorkspaceBreadcrumb";
@@ -19,6 +25,7 @@ import { KinLoadFailed, KinWorkNotice } from "./KinWorkParts";
 import { ActionsBlock } from "./space/ActionsBlock";
 import { shapeProblem, UNDO_FOR, useKit, type Send } from "./space/kit";
 import { leadingActions, SpaceBlocks } from "./space/SpaceBlocks";
+import { KIN_SPACE_DEAL_PAGE } from "./kinPlaces";
 import { CompactTip } from "./space/SpaceDeal";
 import { SpaceSkeleton } from "./space/SpaceSkeleton";
 import { SPACE_CANVAS, SPACE_FILL, SPACE_VARS } from "./space/surfaces";
@@ -29,6 +36,9 @@ type Opening = {
   readonly openPage: string | null;
   readonly openKey: KinRecordKey | null;
   readonly onOpen: (to: { readonly page: string; readonly key: KinRecordKey } | null) => void;
+  /** Whose deals the reader narrowed the space to; null is everyone's they may see. */
+  readonly owner: KinWorkPrincipal | null;
+  readonly onOwner: (owner: KinWorkPrincipal | null) => void;
 };
 
 /**
@@ -42,8 +52,13 @@ export function KinSpacePage(props: KinWorkTarget & Opening & { readonly space: 
     props.openPage !== null && props.openKey !== null
       ? { page: props.openPage, key: props.openKey }
       : undefined;
-  const state = useKinSpace(target, props.space, open);
-  const send = useKinSpaceSend(target, props.space);
+  const narrow = props.owner === null ? {} : { owner: props.owner };
+  const state = useKinSpace(target, props.space, open, narrow);
+  const send = useKinSpaceSend(target, props.space, narrow);
+  // Opening a record or narrowing reads the space again; what was drawn stays until it comes.
+  const [drawn, setDrawn] = useState<KinSpaceView | null>(null);
+  if (state._tag === "ready" && state.value !== drawn) setDrawn(state.value);
+  const view = state._tag === "ready" ? state.value : state._tag === "loading" ? drawn : null;
   const reload = () => {
     retryKinAccess(props.environmentId);
     appAtomRegistry.refresh(
@@ -53,17 +68,18 @@ export function KinSpacePage(props: KinWorkTarget & Opening & { readonly space: 
           orgId: props.orgId,
           space: props.space,
           ...(open === undefined ? {} : { openPage: open.page, openKey: open.key }),
+          ...(props.owner === null ? {} : { narrow: { owner: props.owner } }),
         },
       }),
     );
   };
-  if (state._tag === "ready")
+  if (view !== null)
     return (
       <RenderErrorBoundary
-        resetKeys={[state.value.rev]}
+        resetKeys={[view.rev]}
         fallback={
           <div className="flex min-h-0 flex-1 flex-col" style={SPACE_VARS}>
-            <SpaceHeader name={state.value.body.name} />
+            <SpaceHeader name={view.body.name} />
             <div className="mx-auto flex w-full max-w-3xl flex-col items-start gap-3 p-4">
               <KinWorkNotice
                 title={m(KIN_SPACE_COPY.drawFailed)}
@@ -74,7 +90,7 @@ export function KinSpacePage(props: KinWorkTarget & Opening & { readonly space: 
           </div>
         }
       >
-        <ReadySpace {...props} view={state.value} send={send} />
+        <ReadySpace {...props} view={view} send={send} busy={state._tag !== "ready"} />
       </RenderErrorBoundary>
     );
   return (
@@ -151,8 +167,15 @@ function SpaceCanvas(props: { readonly hidden?: boolean; readonly children: Reac
   );
 }
 
+const WHOLE_DEAL: KinSpacePageBody = {
+  id: KIN_SPACE_DEAL_PAGE,
+  param: "key",
+  blocks: [{ type: "slot", id: "deal-record", slot: "deal" }],
+};
+
 function ReadySpace(
-  props: KinWorkTarget & Opening & { readonly view: KinSpaceView; readonly send: Send },
+  props: KinWorkTarget &
+    Opening & { readonly view: KinSpaceView; readonly send: Send; readonly busy: boolean },
 ) {
   const kit = useKit(props.view, props.send, props);
   const { body } = props.view;
@@ -161,7 +184,9 @@ function ReadySpace(
   const opened =
     props.openKey === null
       ? undefined
-      : body.pages.find((page) => page.id === props.openPage && page.param === "key");
+      : (body.pages.find((page) => page.id === props.openPage && page.param === "key") ??
+        // A deal opens here whatever the layout, so an older one or an old link never strands it.
+        (kinIsDealKey(props.openKey) ? WHOLE_DEAL : undefined));
   // A record page's own title row carries the close, as a whole deal does; any other page gets a bar for it.
   const first = opened?.blocks.find((block) => block.hidden !== true);
   const dealFirst = first?.type === "slot" && first.slot === "deal";
@@ -169,7 +194,7 @@ function ReadySpace(
   // The whole deal brings its own padding, as in Deals' pane; what follows it keeps the page's.
   const rest = dealFirst ? opened!.blocks.filter((block) => block !== first) : [];
   return (
-    <div className="flex min-h-0 flex-1 flex-col" style={SPACE_VARS}>
+    <div className="flex min-h-0 flex-1 flex-col" style={SPACE_VARS} aria-busy={props.busy}>
       <SpaceHeader name={body.name}>
         {lead === null ? null : (
           <ActionsBlock block={lead} kit={{ ...kit, param: undefined }} inHeader />
