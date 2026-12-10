@@ -23793,7 +23793,6 @@
   "f2b2c64b66136b77": "Chats: your agents, rooms and people",
   "8b5dd86b016d9f04": "Tasks: what's open and who has it",
   "1eb15968cb8b476f": "Money: who owes you, what came in and what went out",
-  "a1f6232e7f4516fc": "Clients: what you owe them and what they owe you",
   "30a1937feb92099b": "Files: every document and file, in its folder",
   "f3e88408e842ab40": ["Its answer is in ", ["name"], "'s own chat with ", ["agent"], "."],
   "4cd852c2326c20d6": [
@@ -23836,5 +23835,6 @@
     ": Avalon Flow couldn't hand it over."
   ],
   "567794d19e823f73": "Give it a name to add it.",
-  "fb8fd9dd7315c43e": "Avalon Flow settings"
+  "fb8fd9dd7315c43e": "Avalon Flow settings",
+  "b0948d9f82028b68": "Clients: who you work for, their projects and contacts"
 }
