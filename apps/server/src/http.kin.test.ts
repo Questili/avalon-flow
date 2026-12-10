@@ -284,12 +284,13 @@ describe("Kin chat file URLs", () => {
       });
       expect(outer.body).not.toContain("evil.example.com");
       // Asked for outside a frame, the page is not handed over: nothing would hold its navigation.
-      expect(yield* page("?frame=1")).toEqual(outer);
       expect(yield* page("", { "sec-fetch-dest": "iframe" })).toEqual(outer);
       expect(yield* page("?frame=1", { "sec-fetch-dest": "document" })).toEqual(outer);
       const inner = yield* page("?frame=1", { "sec-fetch-dest": "iframe" });
       expect(inner).toMatchObject({ ...sealed, policy: kinVisualContentSecurityPolicy("page") });
       expect(inner.policy).toContain("connect-src 'none'");
+      // A frame on a plain-http host (a phone on the LAN) sends no Sec-Fetch-Dest at all.
+      expect(yield* page("?frame=1")).toEqual(inner);
       // The agent's markup reaches the parser only through the prelude's document.write.
       const write = "<script>document.write(";
       const [markup] = JSON.parse(

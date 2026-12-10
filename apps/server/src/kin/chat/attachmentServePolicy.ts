@@ -171,8 +171,11 @@ const kinVisualResponse = Effect.fn("kinVisualResponse")(function* (
   request: HttpServerRequest.HttpServerRequest,
 ) {
   // Only a frame may ask for the page: opened on its own, nothing would hold its navigation.
+  // Browsers send no Sec-Fetch-Dest to a plain-http host (a phone on the LAN), so none reads as
+  // the frame's, as T3's own HTML render reads it.
   const page =
-    url.searchParams.has(KIN_VISUAL_PAGE_QUERY) && request.headers["sec-fetch-dest"] === "iframe";
+    url.searchParams.has(KIN_VISUAL_PAGE_QUERY) &&
+    (request.headers["sec-fetch-dest"] ?? "iframe") === "iframe";
   // A waiting page loads from outside only for a viewer whose own tap this URL carries; another
   // session's tap, or none, serves it closed: not even the owner's allowed hosts.
   const closed =
