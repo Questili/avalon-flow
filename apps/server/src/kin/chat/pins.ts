@@ -1,5 +1,4 @@
 import {
-  KIN_CHAT_PINS_MAX,
   KinChatError,
   KinChatPinId,
   type KinChatPin,
@@ -8,6 +7,7 @@ import {
   type KinChatPinsResult,
   type KinChatUnpinInput,
   type KinGoal,
+  type KinMilestone,
   type KinOrgId,
   type KinPersonId,
 } from "@t3tools/contracts";
@@ -21,12 +21,18 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { ownerLevel } from "../people/KinAccess.ts";
-import { projectCounts } from "../work/crm.ts";
+import { projectCountsOf } from "../work/crm.ts";
 import { goalsNow, isMoneyMeasure } from "../work/goals.ts";
-import { projectOpens } from "../work/ownerClients.ts";
 import { milestonesOf } from "../work/projectSpine.ts";
-import { byId, byKey, iso, toRecord, type RecordRow } from "../work/recordRows.ts";
-import { KIN_OWNER_LEVEL, viewVisible, viewerOfPeople, type KinViewer } from "../work/teamView.ts";
+import { byKey, iso, selectRecords, toRecord, type RecordRow } from "../work/recordRows.ts";
+import {
+  KIN_OWNER_LEVEL,
+  placesOf,
+  projectOpensFor,
+  teamVisible,
+  viewSees,
+  viewerOfPeople,
+} from "../work/teamView.ts";
 import { KinChatRepository } from "./KinChatRepository.ts";
 import type { PersonIdentity } from "./KinIdentity.ts";
 import { KinRefreshObserver } from "./KinRefreshHub.ts";
@@ -43,10 +49,6 @@ const notAllowed = new KinChatError({
 const notSeen = new KinChatError({
   reason: "not_allowed",
   message: "Not everyone in this chat can see this, so it can't be pinned here.",
-});
-const full = new KinChatError({
-  reason: "invalid_state",
-  message: "This chat has three pins. Unpin one first.",
 });
 const unavailable = new KinChatError({
   reason: "unavailable",
@@ -73,45 +75,64 @@ export class KinChatPins extends Context.Service<
   }
 >()("t3/kin/chat/pins/KinChatPins") {}
 
-const pinSeen = Effect.fn("KinPins.seen")(function* (
+/**
+ * The rows every one of `people` may see pinned, in a fixed number of reads whatever the count:
+ * goals only when not about money, Work, milestones and projects only, each seen by everyone, and
+ * a project opened by each as its page opens it (`projectOpens`). No people is the owner level.
+ */
+const pinsSeen = Effect.fn("KinPins.seen")(function* (
   orgId: KinOrgId,
   people: ReadonlyArray<KinPersonId>,
-  row: RecordRow,
-  goal: KinGoal | undefined,
+  rows: ReadonlyArray<RecordRow>,
+  goals: ReadonlyMap<string, KinGoal>,
 ) {
-  if (row.registerId === "goals") return goal !== undefined && !isMoneyMeasure(goal.measure);
-  if (row.registerId !== "work" && row.registerId !== "milestones" && row.registerId !== "projects")
-    return false;
-  if (people.length > 0 && !(yield* viewVisible(orgId, people, row.recordId))) return false;
-  if (row.registerId === "projects") {
-    for (const personId of people) {
-      const opens = yield* projectOpens(
-        { person: { _tag: "person", orgId, personId }, teammate: true },
-        viewerOfPeople([personId]),
-        row,
-        { recordId: row.recordId },
-      ).pipe(
-        Effect.as(true),
-        Effect.catchTags({
-          KinChatError: (cause) =>
-            cause.reason === "not_allowed" || cause.reason === "not_found"
-              ? Effect.succeed(false)
-              : Effect.fail(cause),
-        }),
-      );
-      if (!opens) return false;
+  const candidates = rows.filter((row) => {
+    if (row.registerId === "goals") {
+      const goal = goals.get(row.recordId);
+      return goal !== undefined && !isMoneyMeasure(goal.measure);
     }
+    return (
+      row.registerId === "work" || row.registerId === "milestones" || row.registerId === "projects"
+    );
+  });
+  const seen = new Set(candidates.map((row) => row.recordId));
+  const checked = candidates.filter((row) => row.registerId !== "goals");
+  if (people.length === 0 || checked.length === 0) return seen;
+  const sql = yield* SqlClient.SqlClient;
+  const ids = checked.map((row) => row.recordId);
+  const visible = yield* sql<{ id: string }>`SELECT r.record_id AS id FROM kin_records r
+    WHERE r.org_id = ${orgId} AND r.record_id IN ${sql.in(ids)} AND ${viewSees(sql, people)}`;
+  const shown = new Set(visible.map((row) => row.id));
+  for (const id of ids) if (!shown.has(id)) seen.delete(id);
+  const projects = checked.filter((row) => row.registerId === "projects" && seen.has(row.recordId));
+  for (const personId of projects.length === 0 ? [] : people) {
+    const projectIds = projects.map((row) => row.recordId);
+    // In it, they open it; else only with a Clients place, for one they may see.
+    const inIt = new Set(
+      (yield* sql<{ id: string }>`SELECT r.record_id AS id FROM kin_records r
+          WHERE r.org_id = ${orgId} AND r.record_id IN ${sql.in(projectIds)}
+            AND ${projectOpensFor(sql, personId)}`).map((row) => row.id),
+    );
+    const outside = projectIds.filter((id) => !inIt.has(id));
+    if (outside.length === 0) continue;
+    const reaches = (yield* placesOf(orgId, personId)).reaches.clients;
+    const visibleTo = reaches ? yield* teamVisible(orgId, personId, outside) : new Set<string>();
+    for (const id of outside) if (!visibleTo.has(id)) seen.delete(id);
   }
-  return true;
+  return seen;
 });
 
-const sourceValue = Effect.fn("KinPins.sourceValue")(function* (
+const sourceValue = (
   row: RecordRow,
-  viewer: KinViewer,
   now: number,
   goal: KinGoal | undefined,
   meta: { readonly pinId: KinChatPinId; readonly pinnedAt: string; readonly pinnedBy: string },
-) {
+  counts: ReadonlyMap<
+    string,
+    { done: number; doing: number; open: number; waiting: number; late: number }
+  >,
+  milestones: ReadonlyMap<string, KinMilestone>,
+): KinChatPin => {
   if (goal !== undefined && !isMoneyMeasure(goal.measure)) {
     const { key, title, state, measure, unit, current, target, dueOn, behind } = goal;
     return {
@@ -129,7 +150,13 @@ const sourceValue = Effect.fn("KinPins.sourceValue")(function* (
     } satisfies KinChatPin;
   }
   if (row.registerId === "projects") {
-    const { done, doing, open, waiting, late } = yield* projectCounts(row, now, viewer);
+    const { done, doing, open, waiting, late } = counts.get(row.recordId) ?? {
+      done: 0,
+      doing: 0,
+      open: 0,
+      waiting: 0,
+      late: 0,
+    };
     return {
       ...meta,
       _tag: "project",
@@ -145,12 +172,7 @@ const sourceValue = Effect.fn("KinPins.sourceValue")(function* (
   }
   const { key, title, state, dueAt, dueAllDay, late, steps } = toRecord(row, now);
   if (row.registerId === "milestones") {
-    const [milestone] = yield* milestonesOf(
-      row.orgId as KinOrgId,
-      { recordId: row.recordId },
-      now,
-      viewer,
-    );
+    const milestone = milestones.get(row.recordId);
     if (milestone !== undefined)
       return {
         ...meta,
@@ -177,7 +199,7 @@ const sourceValue = Effect.fn("KinPins.sourceValue")(function* (
     late,
     ...(steps === undefined ? {} : { steps: { done: steps.done, total: steps.of } }),
   } satisfies KinChatPin;
-});
+};
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -225,7 +247,7 @@ const make = Effect.gen(function* () {
       FROM kin_chat_pins p LEFT JOIN kin_people person
         ON person.org_id = p.org_id AND person.person_id = p.pinned_by_person_id
       WHERE p.org_id = ${input.orgId} AND p.chat_id = ${input.chatId}
-      ORDER BY p.pinned_at DESC, p.rowid DESC LIMIT ${KIN_CHAT_PINS_MAX}`;
+      ORDER BY p.pinned_at DESC, p.rowid DESC`;
   });
 
   const shownTo = Effect.fn("KinPins.shownTo")(function* (
@@ -238,33 +260,56 @@ const make = Effect.gen(function* () {
     const isOwnerLevel = yield* ownerLevel(orgId, personId);
     const people = isOwnerLevel ? [] : [personId];
     const viewer = isOwnerLevel ? KIN_OWNER_LEVEL : viewerOfPeople(people);
-    const rows = yield* Effect.forEach(pins, (pin) =>
-      known?.row.recordId === pin.recordId ? Effect.succeed(known.row) : byId(orgId, pin.recordId),
+    // One read of every pinned entry, whatever their number.
+    const ids = [...new Set(pins.map((pin) => pin.recordId))].filter(
+      (id) => id !== known?.row.recordId,
     );
-    const goalIds = rows.flatMap((row) =>
-      row?.registerId === "goals" && row.recordId !== known?.row.recordId ? [row.recordId] : [],
+    const fetched =
+      ids.length === 0
+        ? []
+        : yield* sql<RecordRow>`${selectRecords(sql)}
+            WHERE r.org_id = ${orgId} AND r.record_id IN ${sql.in(ids)} ORDER BY r.record_id`;
+    const byRecordId = new Map(fetched.map((row) => [row.recordId, row]));
+    if (known !== undefined) byRecordId.set(known.row.recordId, known.row);
+    const rows = pins.map((pin) => byRecordId.get(pin.recordId));
+    const present = [...byRecordId.values()];
+    const goalIds = present.flatMap((row) =>
+      row.registerId === "goals" && row.recordId !== known?.row.recordId ? [row.recordId] : [],
     );
     const { goals } = yield* goalsNow(orgId, now, { money: false, recordIds: goalIds });
     const byRecord = new Map<string, KinGoal>(goals.map((goal) => [goal.recordId, goal]));
+    if (known?.goal !== undefined) byRecord.set(known.row.recordId, known.goal);
+    const seen = yield* pinsSeen(orgId, people, present, byRecord);
+    const shownRows = present.filter((row) => seen.has(row.recordId));
+    const counts = yield* projectCountsOf(
+      orgId,
+      shownRows.flatMap((row) => (row.registerId === "projects" ? [row.recordId] : [])),
+      now,
+      viewer,
+    );
+    const milestoneIds = shownRows.flatMap((row) =>
+      row.registerId === "milestones" ? [row.recordId] : [],
+    );
+    const milestones = new Map(
+      (milestoneIds.length === 0
+        ? []
+        : yield* milestonesOf(orgId, { recordIds: milestoneIds }, now, viewer)
+      ).map((one) => [one.recordId as string, one]),
+    );
     return {
-      pins: yield* Effect.forEach(pins, (pin, index) =>
-        Effect.gen(function* () {
-          const pinId = KinChatPinId.make(pin.pinId);
-          const meta = { pinId, pinnedAt: iso(pin.pinnedAt), pinnedBy: pin.pinnedBy };
-          const row = rows[index];
-          if (row === undefined) {
-            // A deleted source cannot prove that another reader used to be able to see it.
-            return isOwnerLevel || pin.pinnedByPersonId === personId
-              ? ({ _tag: "gone", ...meta } as const)
-              : ({ _tag: "gone", pinId } as const);
-          }
-          const goal =
-            known?.row.recordId === row.recordId ? known.goal : byRecord.get(row.recordId);
-          if (!(yield* pinSeen(orgId, people, row, goal)))
-            return { _tag: "hidden", pinId } as const;
-          return yield* sourceValue(row, viewer, now, goal, meta);
-        }),
-      ),
+      pins: pins.map((pin, index) => {
+        const pinId = KinChatPinId.make(pin.pinId);
+        const meta = { pinId, pinnedAt: iso(pin.pinnedAt), pinnedBy: pin.pinnedBy };
+        const row = rows[index];
+        if (row === undefined) {
+          // A deleted source cannot prove that another reader used to be able to see it.
+          return isOwnerLevel || pin.pinnedByPersonId === personId
+            ? ({ _tag: "gone", ...meta } as const)
+            : ({ _tag: "gone", pinId } as const);
+        }
+        if (!seen.has(row.recordId)) return { _tag: "hidden", pinId } as const;
+        return sourceValue(row, now, byRecord.get(row.recordId), meta, counts, milestones);
+      }),
     } satisfies KinChatPinsResult;
   });
 
@@ -293,10 +338,15 @@ const make = Effect.gen(function* () {
         recordIds: row.registerId === "goals" ? [row.recordId] : [],
       });
       const readers = yield* teammatesIn(orgId, chatId);
-      if (!(yield* pinSeen(orgId, readers, row, goal))) return yield* notSeen;
+      const seenByAll = yield* pinsSeen(
+        orgId,
+        readers,
+        [row],
+        new Map(goal === undefined ? [] : [[row.recordId, goal]]),
+      );
+      if (!seenByAll.has(row.recordId)) return yield* notSeen;
       if (pins.some((pin) => pin.recordId === row.recordId))
         return yield* shownTo(person, pins, now);
-      if (pins.length >= KIN_CHAT_PINS_MAX) return yield* full;
       const pinId = SecureRandom.uuidV4Unsafe();
       yield* sql`INSERT INTO kin_chat_pins (org_id, chat_id, record_id, pinned_by_person_id, pinned_at, pin_id)
         VALUES (${orgId}, ${chatId}, ${row.recordId}, ${person.personId}, ${now}, ${pinId})`;

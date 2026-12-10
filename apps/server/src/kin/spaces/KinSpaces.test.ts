@@ -463,6 +463,31 @@ describe("the access review's probes", () => {
   );
 });
 
+it.effect("a layout of deal slots alone reads deals with Deals on, and none with it off", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const kept = new Set(["deal-figures", "deal-record"]);
+    const starter = yield* KinSpaces.view(who("rhea"), { orgId, space: "prospects" });
+    const out = yield* shape("rhea", {
+      ops: starter.body.pages
+        .flatMap((page) => page.blocks)
+        .filter((block) => !kept.has(block.id))
+        .map((block) => ({ op: "remove" as const, part: block.id })),
+      why: "Figures only",
+    });
+    assert.isTrue(out.ok);
+    const lists = () =>
+      KinSpaces.view(who("rhea"), { orgId, space: "prospects" }).pipe(
+        Effect.map((view) => view.lists.map((one) => one.list)),
+      );
+    assert.deepStrictEqual(yield* lists(), ["deals"]);
+    const shell = yield* KinShell.KinShell;
+    const { rev } = yield* shell.get(orgId);
+    yield* shell.set(orgId, id("rhea"), rev, [{ id: "deals", on: false }]);
+    assert.deepStrictEqual(yield* lists(), []);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("a space shows nothing of a section the company switched off, and stays open", () =>
   Effect.gen(function* () {
     yield* seed;
@@ -1586,6 +1611,188 @@ describe("the starter Prospects adds and closes deals the way Deals does", () =>
       assert.notInclude(
         open.rows.map((row) => row.key),
         zoyas.key,
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+});
+
+describe("Looked after by narrows a space's deals, in the query, for now only", () => {
+  const space = { orgId, space: "prospects" } as const;
+  const zoya = { _tag: "person" as const, personId: id("zoya") };
+  const dealTitles = (view: {
+    readonly lists: ReadonlyArray<{ list: string; rows: ReadonlyArray<KinSpaceRow> }>;
+  }) =>
+    view.lists
+      .find((one) => one.list === "deals")!
+      .rows.map((row) => row.values.title)
+      .sort();
+
+  it.effect("the view, its totals and its pages hold only that person's deals", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const all = yield* KinSpaces.view(who("rhea"), space);
+      assert.deepStrictEqual(dealTitles(all), [
+        "Invented bakery app",
+        "Invented loyalty cards",
+        "Invented studio site",
+      ]);
+      const narrowed = yield* KinSpaces.view(who("rhea"), { ...space, narrow: { owner: zoya } });
+      assert.deepStrictEqual(dealTitles(narrowed), [
+        "Invented loyalty cards",
+        "Invented studio site",
+      ]);
+      // The pipeline's figure counts what the narrowed list holds, and clients aren't narrowed.
+      const pipeline = narrowed.summaries?.find((one) => one.id === "open-value");
+      assert.deepStrictEqual(pipeline?.sums, [{ amount: 130_000, currency: "EUR" }]);
+      assert.strictEqual(
+        narrowed.lists.find((one) => one.list === "clients")?.rows.length,
+        all.lists.find((one) => one.list === "clients")?.rows.length,
+      );
+      // A page of the pipeline narrowed the same way; the whole view is untouched by it after.
+      const page = yield* KinSpaces.rows(who("rhea"), {
+        ...space,
+        part: "pipeline",
+        narrow: { owner: zoya },
+      });
+      assert.strictEqual(page.total, 2);
+      const again = yield* KinSpaces.view(who("rhea"), space);
+      assert.deepStrictEqual(dealTitles(again), dealTitles(all));
+      // Narrowing never widens: Dev reads no deals, narrowed or not.
+      const dev = yield* KinSpaces.view(who("dev"), { ...space, narrow: { owner: zoya } });
+      assert.isUndefined(dev.lists.find((one) => one.list === "deals"));
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "a page read from one person's stamp, narrowed to another, is the other's rows, not an empty delta",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const rhea = { _tag: "person" as const, personId: id("rhea") };
+        const theirs = yield* KinSpaces.rows(who("rhea"), {
+          ...space,
+          part: "pipeline",
+          narrow: { owner: zoya },
+        });
+        // Same records, same moment: only the choice changed.
+        const mine = yield* KinSpaces.rows(who("rhea"), {
+          ...space,
+          part: "pipeline",
+          narrow: { owner: rhea },
+          sinceSeq: theirs.seq,
+          sinceStamp: theirs.stamp,
+          window: 50,
+        });
+        assert.notStrictEqual(mine.stamp, theirs.stamp);
+        assert.isUndefined(mine.delta);
+        assert.deepStrictEqual(
+          mine.rows.map((row) => row.values.title),
+          ["Invented bakery app"],
+        );
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("only someone in this company narrows anything; anyone else is refused first", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      for (const owner of [
+        { _tag: "person" as const, personId: id("nobody-here") },
+        { _tag: "agent" as const, agentId: KinAgentId.make("no-such-agent") },
+      ]) {
+        assert.deepInclude(
+          yield* Effect.flip(KinSpaces.view(who("rhea"), { ...space, narrow: { owner } })),
+          { reason: "invalid_state" },
+        );
+        assert.deepInclude(
+          yield* Effect.flip(
+            KinSpaces.rows(who("rhea"), { ...space, part: "pipeline", narrow: { owner } }),
+          ),
+          { reason: "invalid_state" },
+        );
+      }
+      // Someone real with no deals narrows to none.
+      const mira = yield* KinSpaces.view(who("rhea"), {
+        ...space,
+        narrow: { owner: { _tag: "person", personId: id("mira") } },
+      });
+      assert.deepStrictEqual(dealTitles(mira), []);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "Deals' figures narrow with it only when asked, and the phone's read is unchanged",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const whole = yield* Deals.deals(who("rhea"), { orgId });
+        assert.deepStrictEqual(whole.numbers?.open.values, [{ minor: 630_000, currency: "EUR" }]);
+        // The list's own owner filter narrows the list, never its figures, as before.
+        const listed = yield* Deals.deals(who("rhea"), { orgId, owner: zoya });
+        assert.deepStrictEqual(listed.numbers?.open.values, [{ minor: 630_000, currency: "EUR" }]);
+        assert.strictEqual(listed.deals.length, 2);
+        // Figures only: no deals, every figure narrowed, sources left out.
+        const figures = yield* Deals.deals(who("rhea"), { orgId, figuresOnly: true, owner: zoya });
+        assert.deepStrictEqual(figures.deals, []);
+        assert.strictEqual(figures.more, 0);
+        assert.deepStrictEqual(figures.numbers?.open.values, [{ minor: 130_000, currency: "EUR" }]);
+        assert.deepStrictEqual(
+          figures.numbers?.people.map((one) => one.owner),
+          [zoya],
+        );
+        assert.notProperty(figures.numbers ?? {}, "sources");
+        assert.isDefined(figures.concerns);
+        // A teammate narrowed to someone else: their week is not hers to count, so none is said.
+        const rheaDeals = yield* Deals.deals(who("zoya"), {
+          orgId,
+          figuresOnly: true,
+          owner: { _tag: "person", personId: id("rhea") },
+        });
+        assert.isDefined(rheaDeals.numbers);
+        assert.notProperty(rheaDeals.numbers ?? {}, "week");
+        // Her own, she keeps.
+        const hers = yield* Deals.deals(who("zoya"), { orgId, figuresOnly: true, owner: zoya });
+        assert.property(hers.numbers ?? {}, "week");
+        // Nobody's deals: no figures at all.
+        const nobody = yield* Deals.deals(who("rhea"), {
+          orgId,
+          figuresOnly: true,
+          owner: { _tag: "person", personId: id("meera") },
+        });
+        assert.isUndefined(nobody.numbers);
+        // A teammate narrowed to someone else gets no row of their own at zero.
+        const zoyaSees = yield* Deals.deals(who("zoya"), {
+          orgId,
+          figuresOnly: true,
+          owner: { _tag: "person", personId: id("rhea") },
+        });
+        assert.deepStrictEqual(zoyaSees.numbers?.people ?? [], []);
+        // Without Money she still reads no value on Rhea's deal.
+        assert.deepStrictEqual(zoyaSees.numbers?.open.values ?? [], []);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("the starter carries Looked after by, the figures and What we hear as slots", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const view = yield* KinSpaces.view(who("zoya"), space);
+      const home = view.body.pages.find((page) => page.id === "home")!;
+      const slots = home.blocks.flatMap((block) =>
+        block.type === "slot" ? [[block.id, block.slot]] : [],
+      );
+      assert.deepStrictEqual(slots, [
+        ["deal-filters", "dealFilters"],
+        ["closed-deals", "closedDeals"],
+        ["deal-figures", "dealFigures"],
+        ["what-we-hear", "dealConcerns"],
+      ]);
+      const outline = kinSpaceOutline(view, Date.parse(at));
+      assert.isFalse(
+        outline.warnings.some((line) => /deal-filters|deal-figures|what-we-hear/.test(line)),
+      );
+      const catalogue = yield* KinSpaces.catalogue(who("zoya"), orgId);
+      assert.includeMembers(
+        catalogue.slots.map((one) => one.id),
+        ["dealFilters", "dealFigures", "dealConcerns"],
       );
     }).pipe(Effect.provide(layer)),
   );

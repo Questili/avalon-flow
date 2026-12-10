@@ -34,11 +34,10 @@ it("returns null for malformed blocks without rejecting the legacy card", () => 
     ],
     answer: null,
   };
-  const text = { type: "text", text: "x".repeat(2001), fallback: "Ready to ship." };
+  const text = { type: "text", text: "Ready to ship.", fallback: "Ready to ship." };
   for (const malformed of [
     null,
-    { ...blocks, show: [text] },
-    { ...blocks, ask: [{ ...text, text: "Ready to ship." }] },
+    { ...blocks, ask: [text] },
     { ...blocks, show: [{ type: "future_block" }] },
   ]) {
     expect(decodeKinAskBlocks(malformed)).toBeNull();
@@ -76,8 +75,25 @@ it("decodes submitted values only within the field bounds", () => {
   for (const invalid of [
     { ...value, values: { ["x".repeat(41)]: "100.00" } },
     { ...value, values: { amount: "x".repeat(201) } },
-    { ...value, words: "x".repeat(2001) },
   ]) {
     expect(decode(invalid)._tag).toBe("None");
   }
+  // A person's own words go whole, past the 2,000 characters once refused.
+  const words = { ...value, words: "Ready, with notes. ".repeat(200) };
+  expect(decode(words)).toMatchObject({ _tag: "Some", value: words });
+});
+
+it("keeps a long detail and as many buttons as the card has", () => {
+  const button = { id: "option-1", label: "Invented 1", does: "answer" };
+  const roomy = {
+    v: 1,
+    show: [{ type: "text", text: "Invented terms. ".repeat(300), fallback: "Invented terms." }],
+    ask: [],
+    buttons: Array.from({ length: 9 }, (_, at) => ({
+      ...button,
+      id: `option-${at + 1}`,
+      label: `Invented ${at + 1}`,
+    })),
+  };
+  expect(decodeKinAskBlocks(roomy)).toStrictEqual(roomy);
 });

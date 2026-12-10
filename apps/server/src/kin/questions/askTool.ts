@@ -32,9 +32,6 @@ import * as CardActions from "../widgets/cardActions.ts";
 import { ASK_RUNS, MONEY_ACTIONS } from "../widgets/cardPlans.ts";
 import {
   choiceCardState,
-  DETAIL_MAX,
-  detailRoom,
-  detailTooLong,
   readAs,
   type AskResult,
   type LeadAskInput,
@@ -333,10 +330,8 @@ const validate = (input: Input) => {
     return "Use other only with a question or answers.";
   if (input.draft !== undefined && input.to === undefined)
     return "Name the owner in to to send a draft up.";
-  if (input.answers?.length === 1) return "Give the card two to four answers.";
-  if (input.fill?.length === 0) return "Give the card one to four fields.";
-  if (input.draft === undefined && (input.detail?.length ?? 0) > DETAIL_MAX)
-    return "Shorten detail to 2,000 characters.";
+  if (input.answers?.length === 1) return "Give the card two or more answers.";
+  if (input.fill?.length === 0) return "Give the card one or more fields.";
   for (const { run } of input.answers ?? []) {
     if (run === undefined) continue;
     if (!Object.hasOwn(ASK_RUNS, run)) return "Use done, drop or create_list for run.";
@@ -419,8 +414,6 @@ export const askQuestion = Effect.fn("KinAskTool.ask")(function* (
     return yield* refuseAsk(
       "Give each button a different label after Avalon Flow names what it runs.",
     );
-  const room = detailRoom(state.options);
-  if (detail.length > room) return yield* refuseAsk(detailTooLong(detail.length, room));
 
   if (target !== direct && !(yield* ownerLevel(lead.orgId, target))) {
     const why = yield* unreadableBy(

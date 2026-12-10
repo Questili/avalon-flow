@@ -147,7 +147,7 @@ export const KinMessage = Schema.Struct({
   author: KinAuthor, // set by the server only
   authorRole: KinRole,
   kind: KinMessageKind,
-  body: Schema.String, // Markdown; empty when deleted. A person's is at most 16,000 chars; an agent's has no limit, but its turn's final reply posts as parts of about 16,000, cut between paragraphs, lines, sentences or words, never inside code or a link
+  body: Schema.String, // Markdown; empty when deleted. A person's is bounded only by the wire (1,000,000 chars) and shows folded when long; an agent's has no limit, but its turn's final reply posts as parts of about 16,000, cut between paragraphs, lines, sentences or words, never inside code or a link
   intent: Schema.NullOr(KinAgentIntent), // required for agents, null for people
   mentions: Schema.Array(KinMemberId),
   replyTo: Schema.NullOr(KinMessageId),

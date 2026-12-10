@@ -1,5 +1,10 @@
 import { type StaticScreenProps, useNavigation } from "@react-navigation/native";
-import { KIN_DEALS, kinDealsNotRead, kinDealsRaised } from "@t3tools/client-runtime/kin/kinDeals";
+import {
+  KIN_DEALS,
+  kinDealsNotRead,
+  kinDealsRaised,
+  kinDealsRaisedInput,
+} from "@t3tools/client-runtime/kin/kinDeals";
 import { KinPersonId } from "@t3tools/contracts";
 import { View } from "react-native";
 
@@ -39,13 +44,18 @@ function KinDealsConcern(
   const openRecord = useKinWorkLink();
   const { environmentId, orgId, concern } = props;
   const { names } = useKinWorkDirectory({ environmentId, orgId }, true);
-  const { state, refresh } = useKinDeals(props, {
-    orgId,
-    concern,
-    ...(props.owner === undefined
-      ? {}
-      : { owner: { _tag: "person", personId: KinPersonId.make(props.owner) } }),
-  });
+  const { state, refresh } = useKinDeals(
+    props,
+    kinDealsRaisedInput(
+      {
+        orgId,
+        ...(props.owner === undefined
+          ? {}
+          : { owner: { _tag: "person", personId: KinPersonId.make(props.owner) } }),
+      },
+      concern,
+    ),
+  );
   const now = new Date(useNowMinuteMs());
   const notRead = kinDealsNotRead(state);
   return (
