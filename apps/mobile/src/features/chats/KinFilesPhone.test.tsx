@@ -29,6 +29,13 @@ const { state } = vi.hoisted(() => ({
     answer: null as unknown,
     shared: [] as Array<string>,
     viewed: [] as Array<string>,
+    done: null as unknown,
+    undoAsks: false,
+    undoPlans: [] as Array<string | undefined>,
+    alerts: [] as Array<{
+      readonly title: string;
+      readonly buttons: ReadonlyArray<{ readonly text: string; readonly onPress?: () => void }>;
+    }>,
   },
 }));
 
@@ -85,7 +92,9 @@ vi.mock("@effect/atom-react", async () => {
           : Result.success(state.list)
         : atom.read === "places"
           ? { answered: true, destinations: ["chats", "tasks", "files"] }
-          : null,
+          : atom.read === "done"
+            ? state.done
+            : null,
   };
 });
 vi.mock("./state/useKinFiles", async () => {
@@ -121,7 +130,10 @@ vi.mock("./state/useKinFiles", async () => {
     useKinFilesChanges: () => ({
       canChange: true,
       canEmpty: true,
-      undo: async (batchId: string) => {
+      undo: async (batchId: string, plan?: string) => {
+        state.undoPlans.push(plan);
+        if (state.undoAsks && plan === undefined)
+          return { _tag: "wider", text: "Meera Iyer would see it.", gains: [], planId: "plan-1" };
         state.undone.push(batchId);
         return { _tag: "done", text: "", batchId: null };
       },
@@ -185,7 +197,11 @@ vi.mock("../../components/ui/Button", () => ({
     </button>
   ),
 }));
-vi.mock("../../components/ui/Dialog", () => ({ confirm: () => {} }));
+vi.mock("../../components/ui/Dialog", () => ({
+  confirm: () => {},
+  alert: (title: string, _message: string, buttons: (typeof state.alerts)[number]["buttons"]) =>
+    state.alerts.push({ title, buttons }),
+}));
 vi.mock("../../components/ui/EmptyState", () => ({
   EmptyState: ({ title, detail, action }: Props) => (
     <div data-empty="">
@@ -260,7 +276,14 @@ vi.mock("./components/KinListBanner", () => ({
 vi.mock("./components/KinLoadFailed", () => ({
   KinLoadFailed: ({ title }: Props) => <p data-failed="">{String(title)}</p>,
 }));
-vi.mock("./components/KinTasksUndoToast", () => ({ KinTasksUndoToast: () => null }));
+vi.mock("./components/KinTasksUndoToast", () => ({
+  KinTasksUndoToast: (props: Props) =>
+    props.onUndo === null ? null : (
+      <button type="button" onClick={props.onUndo as () => void}>
+        Undo
+      </button>
+    ),
+}));
 vi.mock("./components/KinWorkPieces", () => ({
   KinWorkLoading: ({ label }: Props) => <p data-loading="">{String(label)}</p>,
   KinWorkStaleNotice: () => null,
@@ -332,6 +355,10 @@ afterEach(async () => {
   state.answer = null;
   state.shared = [];
   state.viewed = [];
+  state.done = null;
+  state.undoAsks = false;
+  state.undoPlans = [];
+  state.alerts = [];
 });
 
 async function render(node: ReactNode) {
@@ -403,6 +430,22 @@ describe("Files on the phone", () => {
       <KinFilesPage {...target} folderId={"F-1" as never} trash={false} />,
     );
     expect(screen.textContent).toContain("Sales");
+  });
+});
+
+describe("Undo on the phone's Files", () => {
+  it("asks before an Undo that lets people back in, with no keeping it narrow, then undoes it", async () => {
+    state.list = { path: [], items: [company] };
+    state.done = { ...target, text: "Moved", batchId: "b-move", at: 1 };
+    state.undoAsks = true;
+    const screen = await render(<KinFilesPage {...target} folderId={null} trash={false} />);
+    await click(screen, "Undo");
+    expect(
+      state.alerts.map((one) => [one.title, one.buttons.map((button) => button.text)]),
+    ).toEqual([["More people would see this", ["Cancel", "Let them see it"]]]);
+    await act(async () => state.alerts[0]!.buttons[1]!.onPress!());
+    expect(state.undoPlans).toEqual([undefined, "plan-1"]);
+    expect(state.undone).toEqual(["b-move"]);
   });
 });
 

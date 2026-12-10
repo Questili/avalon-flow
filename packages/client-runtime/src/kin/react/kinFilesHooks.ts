@@ -141,8 +141,16 @@ export function makeKinFilesHooks<R, ER>(
         settle("trash", await run.trash({ environmentId, input: { orgId, ids } }), null),
       restore: async (ids: ReadonlyArray<KinFileId>) =>
         settle("restore", await run.restore({ environmentId, input: { orgId, ids } }), null),
-      undo: async (batchId: string) =>
-        settle("undo", await run.undo({ environmentId, input: { orgId, batchId } }), null),
+      /** `plan` answers the "who would see it" question an earlier Undo asked. */
+      undo: async (batchId: string, plan?: KinFilePlanId) =>
+        settle(
+          "undo",
+          await run.undo({
+            environmentId,
+            input: { orgId, batchId, ...(plan === undefined ? {} : { plan }) },
+          }),
+          null,
+        ),
       /** `count` is what the confirm named; the host refuses if Trash changed since. */
       emptyTrash: async (count: number): Promise<KinFilesOutcome> => {
         const answer = await run.emptyTrash({ environmentId, input: { orgId, count } });

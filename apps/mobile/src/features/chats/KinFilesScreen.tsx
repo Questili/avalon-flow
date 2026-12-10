@@ -33,6 +33,7 @@ import {
   KinOrgId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type KinFileItem,
+  type KinFilePlanId,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
@@ -327,9 +328,18 @@ export function KinFilesPage(
     }
   };
 
-  const undo = async (change: { readonly batchId: string | null }) => {
+  const undo = async (change: { readonly batchId: string | null }, plan?: KinFilePlanId) => {
     appAtomRegistry.set(kinFilesDoneAtom, null);
-    if (change.batchId !== null) report(await changes.undo(change.batchId));
+    const { batchId } = change;
+    if (batchId === null) return;
+    const outcome = await changes.undo(batchId, plan);
+    // Undo puts back what was: it widens or it doesn't happen, nothing to keep narrow.
+    if (outcome._tag === "wider")
+      return Dialog.alert(m(KIN_FILES.widerTitle), outcome.text, [
+        { text: m(KIN_FILES.cancel), style: "cancel" },
+        { text: m(KIN_FILES.widen), onPress: () => void undo(change, outcome.planId) },
+      ]);
+    report(outcome);
   };
 
   const emptyTrash = () =>

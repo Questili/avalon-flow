@@ -119,12 +119,17 @@ const ROW =
   "flex min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-2 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset";
 
 type Wider = {
-  readonly kind: "move" | "copy";
-  readonly ids: ReadonlyArray<KinFileId>;
-  readonly to: KinFileStep;
   readonly gains: ReadonlyArray<{ readonly name: string }>;
   readonly planId: KinFilePlanId;
-};
+} & (
+  | {
+      readonly kind: "move" | "copy";
+      readonly ids: ReadonlyArray<KinFileId>;
+      readonly to: KinFileStep;
+    }
+  // Undo puts back what was: it widens or it doesn't happen, nothing to keep narrow.
+  | { readonly kind: "undo"; readonly batchId: string }
+);
 
 type Picking = { readonly kind: "move" | "copy"; readonly items: ReadonlyArray<KinFileItem> };
 
@@ -235,7 +240,15 @@ export function KinFilesPage(
     if (said !== null) setProblem(said);
   };
 
-  const undo = async (batchId: string) => shown(settle(await changes.undo(batchId)));
+  /** Null once done, or once the "who would see it" question is up; else the refusal. */
+  const undo = async (batchId: string, plan?: KinFilePlanId) => {
+    const outcome = await changes.undo(batchId, plan);
+    if (outcome._tag === "wider") {
+      setWider({ kind: "undo", batchId, gains: outcome.gains, planId: outcome.planId });
+      return;
+    }
+    shown(settle(outcome));
+  };
 
   /** Null once done, or once the "who would see it" question is up; else the refusal. */
   const moveOrCopy = async (
@@ -656,6 +669,10 @@ export function KinFilesPage(
           setWider(null);
           setPicking(null);
           if (asked === null) return;
+          if (asked.kind === "undo") {
+            if (whenWider === "widen") void undo(asked.batchId, asked.planId);
+            return;
+          }
           void moveOrCopy(
             asked.kind,
             asked.ids,
@@ -1120,9 +1137,11 @@ function WiderDialog(props: {
           <AlertDialogClose render={<Button variant="outline" />}>
             {m(KIN_FILES.cancel)}
           </AlertDialogClose>
-          <Button variant="outline" onClick={() => props.onChoose("keepNarrow")}>
-            {m(KIN_FILES.keepNarrow)}
-          </Button>
+          {props.wider?.kind === "undo" ? null : (
+            <Button variant="outline" onClick={() => props.onChoose("keepNarrow")}>
+              {m(KIN_FILES.keepNarrow)}
+            </Button>
+          )}
           <Button onClick={() => props.onChoose("widen")}>{m(KIN_FILES.widen)}</Button>
         </AlertDialogFooter>
       </AlertDialogPopup>

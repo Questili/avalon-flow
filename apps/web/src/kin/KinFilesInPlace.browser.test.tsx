@@ -18,6 +18,9 @@ const state = vi.hoisted(() => ({
   under: null as unknown,
   lines: [] as Array<unknown>,
   undone: [] as Array<string>,
+  /** Undo answers "who would see it" until it carries the plan. */
+  undoAsks: false,
+  undoPlans: [] as Array<string | undefined>,
 }));
 
 vi.mock(import("./useKinFiles"), async () => {
@@ -41,10 +44,19 @@ vi.mock(import("./useKinFiles"), async () => {
     useKinFilesChanges: (() => ({
       canChange: true,
       canEmpty: false,
-      undo: async (batchId: string) => {
+      undo: async (batchId: string, plan?: string) => {
+        state.undoPlans.push(plan);
+        if (state.undoAsks && plan === undefined)
+          return {
+            _tag: "wider",
+            text: "Meera Iyer would see it.",
+            gains: [{ personId: "p-meera", name: "Meera Iyer" }],
+            planId: "plan-1",
+          };
         state.undone.push(batchId);
         return { _tag: "done", text: "Undone", batchId: null };
       },
+      trash: async () => ({ _tag: "done", text: "Moved to Trash", batchId: "b-trash" }),
     })) as never,
     useKinFilesSearch: (() => ({
       query: "",
@@ -259,6 +271,43 @@ describe("Files replaces Docs", () => {
       .element(screen.getByRole("document", { name: "Preview of Brief.pdf" }))
       .toBeVisible();
     expect(calls).toBe(2);
+  });
+
+  it("asks before an Undo that lets people back in, with no keeping it narrow, then undoes it", async () => {
+    state.items = [item("F-2", "Brief.pdf")];
+    state.undoAsks = true;
+    state.undoPlans = [];
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <ToastProvider>
+          <KinFilesPage
+            environmentId={environmentId}
+            orgId={orgId}
+            folderId={"F-1"}
+            trash={false}
+            onOpenFolder={() => {}}
+            onOpenTrash={() => {}}
+            onOpenDoc={() => {}}
+            onOpenFile={() => {}}
+            selected={null}
+            hidden={false}
+          />
+        </ToastProvider>
+      </AppAtomRegistryProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "More actions for Brief.pdf" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: /Trash/ }));
+    const undo = screen.getByRole("button", { name: "Undo" });
+    await expect.element(undo).toBeVisible();
+    await userEvent.click(undo);
+    await expect.element(screen.getByText("More people would see this")).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Keep it owners only" }))
+      .not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Let them see it" }));
+    await vi.waitFor(() => expect(state.undoPlans).toEqual([undefined, "plan-1"]));
+    expect(state.undone).toEqual(["b-trash"]);
+    state.undoAsks = false;
   });
 
   it("names who saved each version, an agent's and a person's, and brings the earlier one back", async () => {
