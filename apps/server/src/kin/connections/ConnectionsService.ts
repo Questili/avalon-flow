@@ -5657,16 +5657,43 @@ const make = Effect.gen(function* () {
   };
   type MailSide = { readonly entry: string | null; readonly mail: Email };
   /**
-   * The one rule for "the same mail", on mailboxes of one authority: it reaches a same person,
-   * with the same subject (as `mailKey` folds it), document or task, or in the same thread. A
-   * newer card replaces an older by it, an unknown try holds a card by it, and that try's warning
-   * stands on the cards it picks.
+   * The wide rule, for warnings only: a mail that could be the one an unknown try sent, because
+   * it reaches a same person with the same subject (as `mailKey` folds it), document or task, or
+   * in the same thread. An unknown try holds a card by it and its warning stands on the cards it
+   * picks; it never replaces a card or drops a retry (that is `sameMail`).
    */
-  const sameMail = (a: MailSide, b: MailSide) =>
+  const mayBeSameMail = (a: MailSide, b: MailSide) =>
     reachSomeone(a.mail, b.mail) &&
     ((a.entry !== null && a.entry === b.entry) ||
       (a.mail.threadId !== null && a.mail.threadId === b.mail.threadId) ||
       sameSubject(a.mail, b.mail));
+  /**
+   * The narrow rule: one mail, drawn again. A document's mail is one mail whoever it goes to;
+   * a task's or a thread's, one for each set of people; a new mail, only the very same words. Two
+   * reminders with one subject to one client are two mails. A newer card replaces an older by it,
+   * and a failed send stays offered unless its own mail was drawn again.
+   */
+  const sameMail = (a: MailSide, b: MailSide) => {
+    const to = audienceOf({ to: a.mail.to, cc: [] });
+    const theirTo = audienceOf({ to: b.mail.to, cc: [] });
+    const samePeople = to.size === theirTo.size && [...to].every((one) => theirTo.has(one));
+    if (a.entry !== null && a.entry === b.entry)
+      return (
+        samePeople ||
+        [a, b].some((side) => side.mail.attachments.some((file) => file.entryRecordId === a.entry))
+      );
+    if (!samePeople) return false;
+    if (a.mail.threadId !== b.mail.threadId) return false;
+    if (a.mail.threadId !== null) return true;
+    const cc = audienceOf({ to: a.mail.cc, cc: [] });
+    const theirCc = audienceOf({ to: b.mail.cc, cc: [] });
+    return (
+      cc.size === theirCc.size &&
+      [...cc].every((one) => theirCc.has(one)) &&
+      a.mail.subject.trim() === b.mail.subject.trim() &&
+      a.mail.body.trim() === b.mail.body.trim()
+    );
+  };
   /** Both asks' words, when both are mails: then `sameMail` can say. */
   const sameMailAsks = (
     a: { readonly payload: string; readonly entry: string | null },
@@ -5681,7 +5708,8 @@ const make = Effect.gen(function* () {
     );
   };
   /**
-   * Narrows to asks that could be `sameMail`, so no page limit can hide the one that is; only
+   * Narrows to asks that could be `mayBeSameMail` (so `sameMail` too: same entry, thread, or
+   * subject key), so no page limit can hide the one that is; only
    * on mailboxes of the same authority (`mailbox`: a person's own, or null for the company's), so
    * a card never replaces, or warns from, another person's.
    */
@@ -5764,7 +5792,7 @@ const make = Effect.gen(function* () {
       Effect.asVoid,
     );
   /**
-   * The last try at `sameMail` (or the try the card came back from, reaching someone it does),
+   * The last try at `mayBeSameMail` (or the try the card came back from, reaching someone it does),
    * when it is still leaving or ended with delivery unknown, until it is heeded. One whose Sent
    * showed nothing gives way to the try before it. `mail`: the words that would go, when not the
    * draft's.
@@ -5799,7 +5827,7 @@ const make = Effect.gen(function* () {
         went !== undefined &&
         (one.askId === ask.after
           ? reachSomeone(card.mail, went)
-          : sameMail(card, { entry: one.entry, mail: went }))
+          : mayBeSameMail(card, { entry: one.entry, mail: went }))
       );
     });
     const last = tied[0];

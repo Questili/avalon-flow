@@ -9145,8 +9145,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             (index) =>
               sql`UPDATE crowd SET ask_id = ${`crowd-${index}`}, widget_id = ${`crowd-card-${index}`},
                 proposed_at = proposed_at - 1000 - ${index},
-                payload_json = json_set(payload_json, '$.threadId', ${`crowd-thread-${index}`},
-                  '$.subject', ${`Crowd ${index}`}), mail_key = ${`crowd ${index}`}`.pipe(
+                payload_json = json_set(payload_json, '$.threadId', ${`crowd-thread-${index}`})`.pipe(
                 Effect.andThen(sql`INSERT INTO kin_connection_asks SELECT * FROM crowd`),
               ),
           );
@@ -9514,9 +9513,9 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           yield* callTool(ACCOUNTS, "mail_send", mail);
           const one = cards.at(-1)!;
           yield* nextWake;
-          yield* callTool(ACCOUNTS, "mail_send", { ...mail, subject: "weekly  UPDATE" });
+          yield* callTool(ACCOUNTS, "mail_send", mail);
           const two = cards.at(-1)!;
-          // The newer card replaces the older: its Confirm is refused.
+          // The same mail drawn again replaces the older card: its Confirm is refused.
           assert.deepStrictEqual(
             yield* sql`SELECT state FROM kin_connection_asks WHERE widget_id = ${one.widgetId}`,
             [{ state: "stale" }],
@@ -9537,7 +9536,11 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           );
           if (leaving?._tag !== "send") return assert.fail("not sending");
           yield* nextWake;
-          yield* callTool(ACCOUNTS, "mail_send", { ...mail, body: "Notes, again." });
+          yield* callTool(ACCOUNTS, "mail_send", {
+            ...mail,
+            subject: "weekly  UPDATE",
+            body: "Notes, again.",
+          });
           const three = cards.at(-1)!;
           assert.deepInclude(three.send!.mayHaveGone, { tryId: leaving.askId });
           yield* stored(three);
@@ -9547,6 +9550,119 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           assert.lengthOf(fake.sent(), 0);
         }),
       ),
+  );
+
+  it.effect(
+    "two mails with one subject to one client are two cards, and a failed one comes back unless its own mail was drawn again",
+    () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          yield* connect(fake, "google", ACCOUNTS);
+          const sql = yield* SqlClient.SqlClient;
+          const connections = yield* KinConnections;
+          const nextWake = Effect.gen(function* () {
+            wakes += 20;
+            yield* wake({ person: owner });
+            yield* sql`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
+              WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
+          });
+          const stateOf = (card: Card) =>
+            sql<{ state: string }>`SELECT state FROM kin_connection_asks
+              WHERE widget_id = ${card.widgetId}`.pipe(Effect.map(([row]) => row?.state));
+          const reminder = (body: string) => ({
+            to: ["ravi@lumen.example"],
+            subject: "Payment reminder",
+            body,
+          });
+          const confirm = (card: Card) =>
+            sql.withTransaction(
+              connections.answerAsk({
+                orgId,
+                widgetId: card.widgetId,
+                personId: owner,
+                confirmed: true,
+                via: "tap",
+                now: NOW,
+              }),
+            );
+          yield* nextWake;
+          yield* callTool(ACCOUNTS, "mail_send", reminder("Invoice 12 is due on Friday."));
+          const first = cards.at(-1)!;
+          yield* nextWake;
+          yield* callTool(ACCOUNTS, "mail_send", reminder("Invoice 14 is due next week."));
+          const second = cards.at(-1)!;
+          // Two reminders, both standing.
+          assert.deepStrictEqual([yield* stateOf(first), yield* stateOf(second)], ["open", "open"]);
+
+          // The first is confirmed; another reminder with that subject is drawn while it leaves,
+          // and the mailbox refuses it: it comes back, with no word of a newer card.
+          const leaving = yield* confirm(first);
+          if (leaving?._tag !== "send") return assert.fail("not sending");
+          yield* nextWake;
+          yield* callTool(ACCOUNTS, "mail_send", reminder("Invoice 16 is due in March."));
+          fake.failWith(ACCOUNTS, 400);
+          const refused = yield* connections.sendAsk(orgId, leaving.askId);
+          fake.failWith(ACCOUNTS, null);
+          assert.strictEqual(refused.state, "failed");
+          assert.notInclude(refused.reason ?? "", "newer card");
+          if (!("fresh" in refused) || refused.fresh === undefined)
+            return assert.fail("the refused reminder didn't come back");
+          assert.isDefined(yield* connections.freshAsk(orgId, refused.fresh, NOW));
+
+          // Its own mail drawn again while it leaves: that card stands, and the refusal says so.
+          const again = yield* confirm(second);
+          if (again?._tag !== "send") return assert.fail("not sending");
+          yield* nextWake;
+          yield* callTool(ACCOUNTS, "mail_send", reminder("Invoice 14 is due next week."));
+          fake.failWith(ACCOUNTS, 400);
+          const replaced = yield* connections.sendAsk(orgId, again.askId);
+          fake.failWith(ACCOUNTS, null);
+          assert.include(
+            replaced.reason ?? "",
+            "The agent has put up a newer card for this mail since.",
+          );
+          assert.isFalse("fresh" in replaced && replaced.fresh !== undefined);
+          assert.lengthOf(fake.sent(), 0);
+        }),
+      ),
+  );
+
+  it.effect("a document's mail drawn again to a corrected address replaces the wrong card", () =>
+    setUp((fake, cards) =>
+      Effect.gen(function* () {
+        yield* connect(fake, "google", ACCOUNTS);
+        const sql = yield* SqlClient.SqlClient;
+        const nextWake = Effect.gen(function* () {
+          wakes += 20;
+          yield* wake({ person: owner });
+          yield* sql`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
+            WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
+        });
+        const invoice = {
+          subject: "Invoice INV/26-27/001",
+          body: "Hi Ravi,\n\nThe November invoice is attached.\n\nArjun",
+          attachments: ["INV-1"],
+        };
+        yield* nextWake;
+        yield* callTool(ACCOUNTS, "mail_send", { ...invoice, to: ["ravl@lumen.example"] });
+        const wrong = cards.at(-1)!;
+        yield* nextWake;
+        yield* callTool(ACCOUNTS, "mail_send", { ...invoice, to: ["ravi@lumen.example"] });
+        const right = cards.at(-1)!;
+        assert.deepStrictEqual(
+          yield* sql`SELECT state FROM kin_connection_asks WHERE widget_id = ${wrong.widgetId}`,
+          [{ state: "stale" }],
+        );
+        assert.include(yield* tap(wrong.widgetId, owner).pipe(Effect.flip), {
+          reason: "widget_changed",
+        });
+        assert.deepStrictEqual(yield* tap(right.widgetId, owner), { state: "sent", reason: null });
+        assert.deepStrictEqual(
+          fake.sent().map((one) => one.to),
+          [["ravi@lumen.example"]],
+        );
+      }),
+    ),
   );
 
   it.effect("a card whose subject a person edited to a try's takes that try's warning", () =>
@@ -10526,7 +10642,7 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
         });
         const page = yield* chat.history(people(owner), {
           chatId: KinChatId.make(`cos-${member}`),
-          beforeSeq: 1000,
+          beforeSeq: 1_000_000,
           limit: 20,
         });
         assert.deepInclude(
