@@ -8,7 +8,7 @@ import * as Ref from "effect/Ref";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { KinChatError, KinFileItem, KinOrgId } from "@t3tools/contracts";
+import { KIN_FILES_OPEN_MAX_BYTES, KinChatError, KinFileItem, KinOrgId } from "@t3tools/contracts";
 import { resolveAttachmentPathById } from "../../attachmentStore.ts";
 import { KinDocRenderer } from "../gendocs/render.ts";
 import {
@@ -375,6 +375,124 @@ test("techlead 2: after two agent saves over a person's upload, any earlier vers
       "Avalon Flow no longer keeps a copy of that version, so it can't come back.",
     );
     assert.strictEqual(yield* text(), "Agent's second");
+  }));
+
+/** A client's folder, and what the round four tests read of its files. */
+const roundFour = Effect.fn("test.roundFour")(function* () {
+  const { files, sql, upload, stateDir } = yield* setup;
+  const parentId = yield* clientFolder(files, sql);
+  const shaOf = (id: string) =>
+    sql<{ sha: string }>`SELECT sha256 AS sha FROM kin_files WHERE org_id = ${orgId}
+      AND file_id = ${id}`.pipe(Effect.map(([row]) => row!.sha));
+  const keptCopy = (sha: string) =>
+    sql`SELECT 1 FROM kin_file_copies WHERE org_id = ${orgId} AND sha256 = ${sha}`.pipe(
+      Effect.map((rows) => rows.length > 0),
+    );
+  const byName = (name: string, body: string) =>
+    files.saveForAgent(
+      orgId,
+      Effect.succeed(meeraAgent),
+      { parentId, name },
+      `by name ${body}`,
+      words(body),
+    );
+  // A file Files keeps no copy of, as when the copy is gone, whatever took it.
+  const uncopied = Effect.fn("test.uncopied")(function* (name: string, text: string) {
+    const item = yield* upload(member, parentId, name, text);
+    const sha = yield* shaOf(item.id);
+    yield* sql`DELETE FROM kin_file_copies WHERE org_id = ${orgId} AND sha256 = ${sha}`;
+    return { item, sha };
+  });
+  return { files, sql, upload, stateDir, parentId, shaOf, keptCopy, byName, uncopied };
+});
+
+test("techlead round four: an agent's save by name never lands on an upload too large to keep a copy of", () =>
+  Effect.gen(function* () {
+    const { files, stateDir, parentId, shaOf, keptCopy, byName } = yield* roundFour();
+    const pending = NodePath.join(stateDir, "pending", "pending-contract");
+    NodeFS.writeFileSync(pending, "");
+    NodeFS.truncateSync(pending, KIN_FILES_OPEN_MAX_BYTES + 1);
+    const contract = itemOf(
+      yield* files.upload(
+        orgId,
+        member,
+        parentId,
+        [
+          {
+            type: "file",
+            id: "pending-contract",
+            name: "Contract.txt",
+            mimeType: "text/plain",
+            sizeBytes: KIN_FILES_OPEN_MAX_BYTES + 1,
+          },
+        ],
+        "session:test",
+      ),
+    );
+    const contractSha = yield* shaOf(contract.id);
+    assert.isFalse(yield* keptCopy(contractSha));
+    const draft = yield* byName("contract.txt", "Agent's contract");
+    assert.notStrictEqual(draft.id, contract.id);
+    assert.strictEqual(draft.name, "contract (agent draft).txt");
+    assert.strictEqual(
+      draft.message,
+      "Saved as “contract (agent draft).txt”, beside “contract.txt” there, which was left as it is.",
+    );
+    assert.strictEqual(yield* shaOf(contract.id), contractSha);
+  }));
+
+test("techlead round four: an agent's save by name never lands on a file whose copy is gone", () =>
+  Effect.gen(function* () {
+    const { shaOf, byName, uncopied } = yield* roundFour();
+    const { item: brief, sha } = yield* uncopied("Brief.txt", "Maya's brief");
+    const beside = yield* byName("Brief.txt", "Agent's brief");
+    assert.notStrictEqual(beside.id, brief.id);
+    assert.strictEqual(beside.name, "Brief (agent draft).txt");
+    assert.strictEqual(yield* shaOf(brief.id), sha);
+  }));
+
+test("techlead round four: an agent's save by id onto a file whose copy is gone lands beside it", () =>
+  Effect.gen(function* () {
+    const { files, shaOf, uncopied } = yield* roundFour();
+    const { item: brief, sha } = yield* uncopied("Brief.txt", "Maya's brief");
+    // Files reads a file through its copy, so this one opens no more; its revision is its bytes'.
+    const save = (prepare: ReturnType<typeof words>) =>
+      files.saveForAgent(
+        orgId,
+        Effect.succeed(meeraAgent),
+        { id: brief.id, revision: sha },
+        "by id",
+        prepare,
+      );
+    const byId = yield* save(words("Agent's brief, by id"));
+    assert.notStrictEqual(byId.id, brief.id);
+    assert.strictEqual(
+      byId.message,
+      `Saved as a new file, “${byId.name}”, beside it: Avalon Flow keeps no copy of that file to bring back, so it was left as it is.`,
+    );
+    assert.strictEqual(yield* shaOf(brief.id), sha);
+    assert.strictEqual(
+      (yield* files.readForAgent(orgId, meeraAgent, { id: byId.id }, 0)).text,
+      "Agent's brief, by id",
+    );
+    // The same request again answers as it did, and makes nothing more.
+    assert.deepStrictEqual(yield* save(() => Effect.die("A retry must not regenerate")), byId);
+  }));
+
+test("techlead round four: with a copy kept, an agent's save by name lands on the file, and the person's comes back", () =>
+  Effect.gen(function* () {
+    const { files, upload, parentId, shaOf, keptCopy, byName } = yield* roundFour();
+    const notes = yield* upload(member, parentId, "Notes.txt", "Maya's notes");
+    assert.isTrue(yield* keptCopy(yield* shaOf(notes.id)));
+    assert.strictEqual((yield* byName("notes.txt", "Agent's notes")).id, notes.id);
+    const made = (yield* files.activity(orgId, member, { fileId: notes.id })).changes.find(
+      (line) => line.op === "make",
+    );
+    itemOf(yield* files.bringBack(orgId, member, notes.id, made!.id));
+    assert.strictEqual(
+      (yield* files.readForAgent(orgId, meeraAgent, { id: notes.id }, 0)).text,
+      "Maya's notes",
+    );
   }));
 
 test("a teammate's agent can't save over a file the teammate can't open", () =>

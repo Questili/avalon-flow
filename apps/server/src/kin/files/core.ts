@@ -4147,19 +4147,32 @@ export function build(
       same.map((one) => one.fileId),
     );
     const named = same.find((one) => shownSame.has(one.fileId));
-    const over = named === undefined ? undefined : shownSame.get(named.fileId);
-    const reach = reachOf(over ?? chain);
+    const shown = named === undefined ? undefined : shownSame.get(named.fileId);
+    // Bytes Files couldn't bring back are never saved over: the save lands beside them instead.
+    const kept = (one: Row) =>
+      copyOf(orgId, one.sha256).pipe(Effect.map((copy) => copy !== undefined));
+    const over = shown !== undefined && (yield* kept(shown.at(-1)!)) ? shown : undefined;
+    const beside = "id" in target && !(yield* kept(row));
+    const folder = beside ? chain.slice(0, -1) : chain;
+    const reach = reachOf(over ?? folder);
     // Sensitive reads keep no kind, so none is taken for money: only the owners' folders take it.
     if (!reach.owners && (yield* turnSensitive(orgId, actor.wakeupId)))
       return yield* refused("This turn saw private information and can't save a file here.");
-    const replace = "id" in target || over !== undefined;
+    const replace = ("id" in target && !beside) || over !== undefined;
     const name =
       "id" in target ? row.name : (over?.at(-1)?.name ?? (yield* nameOrFail(target.name)));
     const mimeType = saveMimeType(name);
     if (mimeType === undefined) return yield* invalid("Choose a .txt, .md or .pdf file.");
     if (replace && (over?.at(-1) ?? row).mimeType !== mimeType)
       return yield* invalid("Choose a .txt, .md or .pdf file.");
-    return { chain: over ?? chain, row: over?.at(-1) ?? row, viewer, name, mimeType, replace };
+    return {
+      chain: over ?? (replace ? chain : folder),
+      row: over?.at(-1) ?? row,
+      viewer,
+      name,
+      mimeType,
+      replace,
+    };
   });
 
   const saveForAgent = Effect.fn("KinFiles.saveForAgent")(function* <E, R, E2, R2>(
@@ -4183,9 +4196,15 @@ export function build(
       id,
       name,
       revision,
-      ...(requestedName !== null && createdName !== requestedName
-        ? { message: `Saved as “${name}”: a folder or doc there is named “${requestedName}”.` }
-        : {}),
+      ...("id" in target && id !== target.id
+        ? {
+            message: `Saved as a new file, “${name}”, beside it: Avalon Flow keeps no copy of that file to bring back, so it was left as it is.`,
+          }
+        : requestedName !== null && createdName !== requestedName
+          ? {
+              message: `Saved as “${name}”, beside “${requestedName}” there, which was left as it is.`,
+            }
+          : {}),
     });
     const replay = Effect.fn("KinFiles.replayedSave")(function* (current: Agent) {
       const [entry] = yield* sql<{
@@ -4264,7 +4283,7 @@ export function build(
               { kind: "file", name: place.name, mimeType: place.mimeType },
               "make",
               { path: staged, name: place.name, linkable: false },
-              requestedName !== null ? "agent-save" : "numbered",
+              requestedName !== null || "id" in target ? "agent-save" : "numbered",
               true,
             );
             yield* runGuarded(draft.steps, recheck);
