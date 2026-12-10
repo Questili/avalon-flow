@@ -1384,7 +1384,7 @@ export function kinWorkAudience(
     names === undefined || current !== "me" ? null : markerWord(view.markedBy ?? null, names);
   const answer =
     current === "me"
-      ? `Only ${marker ?? "you"}, co-owners and whoever has it or is with it`
+      ? `Only ${marker ?? "you"}, the owners and whoever has it or is with it`
       : current === "team"
         ? "Everyone on the team"
         : view.project === null
@@ -1393,7 +1393,8 @@ export function kinWorkAudience(
   const label = {
     people,
     team: "The whole team",
-    me: "Private",
+    // The owner and co-owners see every task, so the narrowest choice names them.
+    me: "Owners and people on it",
   };
   const now = { private: view.privacy.private && !view.privacy.inherited, shared: view.shared };
   // A choice is offered only when the host takes every change it makes.
