@@ -244,7 +244,7 @@ describe("kinChatListRows", () => {
       }),
     ];
     expect(list(notices, [{ messageId }] as never)[0]?.preview).toMatch(/^No agent is running/);
-    expect(list(notices)[0]?.preview).toBe("Agents are working.");
+    expect(list(notices)[0]?.preview).toBe("Agents are on.");
   });
 
   it("never says agents are working over a closed notice while a newer one is open", () => {
@@ -268,12 +268,12 @@ describe("kinChatListRows", () => {
     const elsewhere = [{ orgId: "other", messageId: "kin-no-lead:other:since:2" }];
     expect(
       list([notice("notices", "kin-no-lead:org:since:1")], elsewhere as never)[0]?.preview,
-    ).toBe("Agents are working.");
+    ).toBe("Agents are on.");
     // Companies match by their ids, not by reading them out of a notice's id.
     const colon = [{ orgId: "a:b", messageId: "kin-no-lead:a:b:since:2" }];
     expect(
       list([notice("notices", "kin-no-lead:a:since:1", "a")], colon as never)[0]?.preview,
-    ).toBe("Agents are working.");
+    ).toBe("Agents are on.");
   });
 
   it("says Paused, and shows no agent working, while every agent is paused", () => {
@@ -297,9 +297,7 @@ describe("kinChatListRows", () => {
     expect(all.find((item) => item.chat.chatId === "notices")?.preview).toBe("Paused");
     expect(all.filter((item) => item.working)).toEqual([]);
     const some = paused(["lead"], false);
-    expect(some.find((item) => item.chat.chatId === "notices")?.preview).toBe(
-      "Agents are working.",
-    );
+    expect(some.find((item) => item.chat.chatId === "notices")?.preview).toBe("Agents are on.");
     expect(some.filter((item) => item.working).map((item) => item.chat.chatId)).toEqual([
       "books",
       "group",
@@ -310,7 +308,7 @@ describe("kinChatListRows", () => {
       { orgId: "another-company", agents: new Set(["lead", "books"]), every: true },
     );
     expect(elsewhere.find((item) => item.chat.chatId === "notices")?.preview).toBe(
-      "Agents are working.",
+      "Agents are on.",
     );
     expect(elsewhere.filter((item) => item.working)).toHaveLength(3);
   });
