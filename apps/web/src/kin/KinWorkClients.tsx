@@ -174,10 +174,20 @@ type ClientsListProps = KinWorkTarget & {
 
 /**
  * Everyone the company sells to, works for or buys from. The Filter picks which, and whose. With
- * Prospects in the viewer's dock, Open leaves prospects to it; the list mounts again when that changes.
+ * Prospects in the viewer's dock, Open leaves prospects to it, so the first read waits for that
+ * answer rather than show prospects and read again; the list mounts again when it changes.
  */
 export function KinWorkClientsList(props: ClientsListProps) {
   const prospectsElsewhere = useKinProspectsHome(props);
+  const named = useKinSectionNamed(props.environmentId);
+  if (prospectsElsewhere === null)
+    return (
+      <div className="mx-auto w-full max-w-3xl px-4">
+        <div role="status" aria-label={named("Loading clients")} className="pt-2">
+          <SpaceRowSkeletons />
+        </div>
+      </div>
+    );
   return (
     <ClientsList
       key={prospectsElsewhere ? "prospects-elsewhere" : "prospects-here"}

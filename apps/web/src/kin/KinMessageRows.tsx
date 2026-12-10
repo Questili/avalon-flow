@@ -71,7 +71,10 @@ import { useMessages } from "gt-react";
 import { FileTextIcon, MessagesSquareIcon, ReplyIcon, SmilePlusIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
+import { KIN_VISUAL_CARD_TYPE } from "@t3tools/shared/kinVisual";
 import { KinMarkdown } from "./KinMarkdown";
+import { KinFoldText } from "./KinFold";
+import { KIN_FOLD_MESSAGE } from "@t3tools/client-runtime/kin/kinFold";
 import { KinOutsideMediaPlaceContext } from "./KinOutsideMedia";
 import { FoldedMessageHeader } from "../components/chat/TimelineUserMessageRow";
 import { WorkGroupHeader } from "../components/chat/TimelineWorkGroupRows";
@@ -96,6 +99,9 @@ export const formatKinMessageTime = (iso: string) => timeFormat.format(new Date(
 const formatTime = formatKinMessageTime;
 
 const ROW = "mx-auto flex w-full max-w-3xl flex-col gap-1 px-4";
+/** A card that is one of a reply's figures, drawn as wide as the reply's page. */
+const kinFigureCard = (widget: KinWidget | undefined) =>
+  widget?.type === "chart" || widget?.type === KIN_VISUAL_CARD_TYPE;
 // Tight inside one author's run, a clear step between authors.
 const rowSpacing = (continues: boolean) => (continues ? "pt-0.5" : "pt-3");
 // The viewer's message in the thread's user bubble; everyone else's on a quieter surface.
@@ -383,16 +389,20 @@ export function KinMessageRow(props: {
               className={update ? UPDATE_LINE : row.own ? BUBBLE : OTHER_BUBBLE}
             >
               {hasBody ? (
-                <KinLinkedMarkdown
-                  markdown={
-                    props.mentionNames === undefined
-                      ? message.body
-                      : kinMentionMarkdown(message.body, props.mentionNames, message.mentions)
-                  }
-                  links={message.links}
-                  environmentId={props.environmentId}
-                  orgId={props.orgId}
-                />
+                <KinFoldText text={message.body} fold={KIN_FOLD_MESSAGE}>
+                  {(shown) => (
+                    <KinLinkedMarkdown
+                      markdown={
+                        props.mentionNames === undefined
+                          ? shown
+                          : kinMentionMarkdown(shown, props.mentionNames, message.mentions)
+                      }
+                      links={message.links}
+                      environmentId={props.environmentId}
+                      orgId={props.orgId}
+                    />
+                  )}
+                </KinFoldText>
               ) : deleted ? (
                 <p className="italic text-muted-foreground">Message deleted</p>
               ) : null}
@@ -429,7 +439,10 @@ export function KinMessageRow(props: {
         ) : null}
         {hasCard && !onPage ? (
           <div className="flex w-full items-start gap-1">
-            <div className="min-w-0 max-w-[85%] flex-1">{card}</div>
+            {/* A chart or visual after a reply lines up with the reply's own figures. */}
+            <div className={cn("min-w-0 flex-1", !kinFigureCard(props.widget) && "max-w-[85%]")}>
+              {card}
+            </div>
             {canReact && !hasBubble ? <KinReactMenu mine={mine} onReact={onReact} /> : null}
           </div>
         ) : null}
@@ -971,7 +984,9 @@ export function KinPendingRow(props: {
           aria-label={label}
           className={cn(BUBBLE, "whitespace-pre-wrap", !failed && "opacity-70")}
         >
-          {entry.body}
+          <KinFoldText text={entry.body} fold={KIN_FOLD_MESSAGE}>
+            {(shown) => shown}
+          </KinFoldText>
         </div>
       ) : null}
       <div className="flex items-center gap-1 px-1">

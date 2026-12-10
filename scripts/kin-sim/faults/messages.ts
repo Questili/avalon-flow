@@ -192,7 +192,9 @@ const specific: Readonly<Record<string, ReadonlyArray<readonly [string, string, 
     ["kin/chat/KinGroups.ts", "A group needs a name.", "invalid"],
     ["kin/chat/KinGroups.ts", "Only the owner or a co-owner can make a group."],
   ],
-  "kin.chat.pin": [["kin/chat/pins.ts", "This chat has three pins. Unpin one first."]],
+  "kin.chat.pin": [
+    ["kin/chat/pins.ts", "Not everyone in this chat can see this, so it can't be pinned here."],
+  ],
   "kin.connections.get": [
     [connectionService, "Avalon Flow couldn't find that connection.", "fail"],
     connectionUnavailable,

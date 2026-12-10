@@ -204,6 +204,11 @@ export const KinDealsInput = Schema.Struct({
   limit: Schema.optional(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: KIN_DEALS_CAP })),
   ),
+  /**
+   * Only the figures and concerns, no deals, with `owner` narrowing the figures too; an older host
+   * answers with its deals and figures for everyone.
+   */
+  figuresOnly: Schema.optional(Schema.Literal(true)),
 });
 export type KinDealsInput = typeof KinDealsInput.Type;
 export const KinDealsResult = Schema.Struct({
@@ -222,8 +227,8 @@ export const KinDealsResult = Schema.Struct({
    */
   concerns: Schema.optional(Schema.Array(KinDealConcernCount)),
   /**
-   * The figures, whatever the filters: only without `party`, and only once the reader sees a deal;
-   * absent from older hosts.
+   * The figures, whatever the filters but `figuresOnly`'s owner: only without `party`, and only
+   * once the reader sees a deal; absent from older hosts.
    */
   numbers: Schema.optional(KinDealNumbers),
   seq: NonNegativeInt,

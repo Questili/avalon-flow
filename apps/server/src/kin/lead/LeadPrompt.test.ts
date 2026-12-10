@@ -2624,10 +2624,14 @@ it.effect.each([
         expect(built.split("# Events")[1]).not.toContain("sized");
         expect(built).not.toContain("xxxxxxxxxx");
       } else if (astral) {
-        expect(built).toContain(`…[truncated ${size * 2} chars]`);
+        expect(built).toContain(
+          `…[truncated ${size * 2} chars; read on: kin_chat_read with chatId fixture-chat, messageId sized, start 7999]`,
+        );
         expect(built).not.toContain("\\ud83d");
       } else {
-        expect(built).toContain("…[truncated 192000 chars]");
+        expect(built).toContain(
+          "…[truncated 192000 chars; read on: kin_chat_read with chatId fixture-chat, messageId sized, start 8000]",
+        );
         expect(built.length).toBeLessThan(25_000);
       }
     }).pipe(Effect.provide(layer)),

@@ -1,7 +1,6 @@
 import { kinIsDealKey } from "@t3tools/client-runtime/kin/kinDeals";
 import { kinSearchHitRecord } from "@t3tools/client-runtime/kin/kinDocs";
 import { kinInMoney } from "@t3tools/client-runtime/kin/kinMoney";
-import type { KinClientsTab } from "@t3tools/client-runtime/kin/kinWorkClients";
 import {
   KinAgentId,
   KinBillBatchId,
@@ -12,6 +11,7 @@ import {
   KinRecordKey,
   KinWidgetId,
   type KinMessageLinkTarget,
+  type KinWorkPrincipal,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
@@ -35,11 +35,11 @@ type KinRecordKind = Extract<KinMessageLinkTarget, { readonly _tag: "record" }>[
 
 /**
  * The page and search that open a record, from a message link, a notice or a search hit alike.
- * A deal opens on Clients' Deals tab, whatever kind it came as.
+ * A deal's address under Clients forwards to its page in Prospects (`kinDealAddress`).
  */
 export function kinRecordPlace(to: { readonly kind: KinRecordKind; readonly key: KinRecordKey }) {
   if ((to.kind === "entry" || to.kind === "task") && kinIsDealKey(to.key))
-    return { to: KIN_PLACE_PATH.clients, search: { tab: "deals" as const, task: to.key } };
+    return { to: KIN_PLACE_PATH.clients, search: { task: to.key } };
   switch (to.kind) {
     case "client":
       return { to: KIN_PLACE_PATH.clients, search: { client: to.key } };
@@ -54,6 +54,24 @@ export function kinRecordPlace(to: { readonly kind: KinRecordKind; readonly key:
   }
 }
 
+/**
+ * Where an address under a place opens a deal now: its page in Prospects, which draws a deal for
+ * whoever may see it, whatever their layout. The old Deals tab opens Prospects itself.
+ */
+export function kinDealAddress(search: Pick<KinPlaceSearch, "tab" | "task">) {
+  const deal = search.task !== undefined && kinIsDealKey(search.task) ? search.task : null;
+  if (deal === null && search.tab !== "deals") return null;
+  return {
+    to: KIN_SPACE_PATH,
+    search: deal === null ? {} : { page: KIN_SPACE_DEAL_PAGE, open: deal },
+  };
+}
+
+export const KIN_SPACE_PATH = "/kin/$environmentId/$orgId/space/$space";
+export const KIN_PROSPECTS_SPACE = "prospects";
+/** The page a space opens a deal on when its layout names none; the space draws it whole. */
+export const KIN_SPACE_DEAL_PAGE = "deal";
+
 /** Where a search hit opens, at the doc section found; null for memory, which opens in Settings. */
 export function kinSearchHitPlace(hit: Parameters<typeof kinSearchHitRecord<KinRecordKey>>[0]) {
   const record = kinSearchHitRecord(hit);
@@ -62,19 +80,6 @@ export function kinSearchHitPlace(hit: Parameters<typeof kinSearchHitRecord<KinR
   return place.to === KIN_PLACE_PATH.files && record.section !== null
     ? { ...place, search: { ...place.search, section: record.section } }
     : place;
-}
-
-/**
- * Where a place's Search Work sends a hit: a deal to where it lives, unless that is the tab
- * searched from; null for the rest, which open over the place searched from.
- */
-export function kinSearchDialogPlace(
-  from: { readonly place: KinPlace; readonly tab: KinClientsTab },
-  hit: Parameters<typeof kinSearchHitPlace>[0],
-) {
-  const home = kinSearchHitPlace(hit);
-  if (home === null || !("tab" in home.search)) return null;
-  return from.place === "clients" && from.tab === home.search.tab ? null : home;
 }
 
 /**
@@ -128,7 +133,10 @@ export interface KinPlaceSearch {
   file?: KinFileId;
   /** A dialog open over the place, so Back closes it. */
   open?: KinPlaceDialog;
-  /** The Clients place's Deals or Projects tab; its Clients tab is the place with no tab named. */
+  /**
+   * The Clients place's Projects tab; its Clients tab is the place with no tab named. `deals` is
+   * the old Deals tab's address, which forwards to Prospects.
+   */
   tab?: "deals" | "projects";
   /** Tasks opens narrowed to what this person holds, as their page's "See all in Tasks" asks. */
   person?: KinPersonId;
@@ -159,6 +167,21 @@ export function validatedSearch<T extends object>(
 }
 
 const isAgent = Schema.is(KinAgentId);
+
+/** Whose deals a space is narrowed to, as its address keeps it: `person:<id>` or `agent:<id>`. */
+export function kinSpaceOwnerOf(raw: unknown): KinWorkPrincipal | null {
+  if (typeof raw !== "string") return null;
+  const at = raw.indexOf(":");
+  if (at < 0) return null;
+  const [tag, id] = [raw.slice(0, at), raw.slice(at + 1)];
+  if (tag === "person" && isPerson(id)) return { _tag: "person", personId: id };
+  if (tag === "agent" && isAgent(id)) return { _tag: "agent", agentId: id };
+  return null;
+}
+
+export const kinSpaceOwnerParam = (owner: KinWorkPrincipal) =>
+  owner._tag === "person" ? `person:${owner.personId}` : `agent:${owner.agentId}`;
+
 export const validateKinAgentSearch = (raw: Record<string, unknown>): KinAgentSearch =>
   validatedSearch(raw, ["agent"], isAgent(raw.agent) ? { agent: raw.agent } : {});
 

@@ -949,13 +949,13 @@ export const TasksKeyToolkit = Toolkit.make(
     .annotate(Tool.OpenWorld, false),
   Tool.make("send_message", {
     ...shared,
-    description: `Send a message (max ${Chat.KEY_TEAM_MESSAGE_MAX_LENGTH} characters) and/or files to an existing teammate/group chat (chat) or a task's discussion chat (task; lazily creates the task chat if the task has teammates on it). Marked as from their coding agent. Files are base64-encoded and stored in the company's attachment store. No card answers. Use ask_agent for direct chats with agents.`,
+    description: `Send a message and/or files to an existing teammate/group chat (chat) or a task's discussion chat (task; lazily creates the task chat if the task has teammates on it). Marked as from their coding agent. Files are base64-encoded and stored in the company's attachment store. No card answers. Use ask_agent for direct chats with agents.`,
     parameters: Schema.Struct({
       chat: Schema.optional(ChatId),
       task: Schema.optional(TaskKey),
       text: Schema.optional(
         KinTrimmedText.check(Schema.isMaxLength(Chat.KEY_TEAM_MESSAGE_MAX_LENGTH)).annotate({
-          description: `Words to send (max ${Chat.KEY_TEAM_MESSAGE_MAX_LENGTH} characters).`,
+          description: "Words to send, as long as they need to be.",
         }),
       ),
       files: Schema.optional(
