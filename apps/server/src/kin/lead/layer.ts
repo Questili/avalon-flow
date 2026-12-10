@@ -321,8 +321,9 @@ const runner = Layer.effectDiscard(
         Effect.catchCause((cause) => Effect.logError("Kin dreams unavailable", { cause })),
       );
       const routines = Context.getOption(context, Routines.KinRoutines);
-      yield* stop.attach({ ...(yield* KinStop.makeFanOut(routines)), abort: runner.abort });
+      // The watch starts from before the catch-up, so no run it stops can end unseen.
       yield* watchPausedRuns(stop);
+      yield* stop.attach({ ...(yield* KinStop.makeFanOut(routines)), abort: runner.abort });
       if (Option.isSome(routines) && Option.isSome(ownerTimeZone))
         yield* ownerTimeZone.value.attach(routines.value);
       if (Option.isSome(native) && Option.isSome(scheduled))
