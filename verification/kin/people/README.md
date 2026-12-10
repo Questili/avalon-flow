@@ -19,4 +19,6 @@
 
 **Let a device back in, round two** (2026-12-10, `fix/let-device-back-in`, re-confirmed: every rule holds, 6,243 states; 10/10 broken variants caught). `letDeviceBackIn` checks the caller, the device and lifts the block in one transaction, only through the key's newest session; a removed person's device is neither shown kept out nor let in. No person's level, places, bindings or removal step changes. No model change.
 
+**Let a device back in, round three** (2026-12-10, `fix/let-device-back-in` after merging kin `a42cf600a5a`, re-confirmed: every rule holds, 6,243 states; 10/10 broken variants caught). Let back in now asks first, names the sign-out its row was shown for (`kin_auth_session_keys.marked_at`, `K292_KeptOutSince`) and is refused once a newer one replaced it; the owner's list and the lift read "kept out" the same way (the key is blocked), and a later, narrower session on the key no longer hides the row. The lift also drops the key's T3 Connect trust. It signs nothing in and changes no person's level, places, bindings or removal. No model change.
+
 Confirmed against `6cfa093cfc`
