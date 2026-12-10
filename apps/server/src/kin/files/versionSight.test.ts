@@ -3,6 +3,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import { assert, describe } from "@effect/vitest";
+import type { KinChatError } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type { Success } from "effect/Effect";
 
@@ -47,20 +48,23 @@ const history = Effect.fn("test.history")(function* (t: T, fileId: string, write
   const lines = (yield* files.activity(orgId, member, { fileId, limit: 50 })).changes.filter(
     (line) => line.op === "make" || line.op === "write",
   );
+  // A refusal here is "not found": whether there was a version to reach is no more said.
+  const notFound = (refused: KinChatError) => {
+    assert.strictEqual(refused.reason, "not_found");
+    return false;
+  };
   const undone = yield* files.undo(orgId, member, writeBatch).pipe(
     Effect.as(true),
     Effect.orElseSucceed(() => false),
   );
+  if (!undone) notFound(yield* failure(files.undo(orgId, member, writeBatch)));
   // Bring this back on the first version itself goes by the same rule as Undo of the write.
   const [made] = yield* t.sql<{ batchId: string }>`SELECT batch_id AS "batchId"
     FROM kin_file_changes WHERE org_id = ${orgId} AND file_id = ${fileId} AND op = 'make'`;
-  const fetched = undone
-    ? undone
-    : yield* files.bringBack(orgId, member, fileId, `${made!.batchId}/make/${fileId}`).pipe(
-        Effect.as(true),
-        Effect.orElseSucceed(() => false),
-      );
-  assert.strictEqual(fetched, undone, "Bring this back follows Undo's sight");
+  if (!undone)
+    notFound(
+      yield* failure(files.bringBack(orgId, member, fileId, `${made!.batchId}/make/${fileId}`)),
+    );
   return { versions: lines.length, broughtBack: undone };
 });
 

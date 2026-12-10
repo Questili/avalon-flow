@@ -8,7 +8,7 @@ import * as Ref from "effect/Ref";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { KinChatError, KinFileItem } from "@t3tools/contracts";
+import { KinChatError, KinFileItem, KinOrgId } from "@t3tools/contracts";
 import { resolveAttachmentPathById } from "../../attachmentStore.ts";
 import { KinDocRenderer } from "../gendocs/render.ts";
 import {
@@ -24,6 +24,7 @@ import { seedFilesTurn } from "./agentTurn.testkit.ts";
 
 import {
   agent,
+  failure,
   filesTest,
   makeFilesTestLayer,
   member,
@@ -505,6 +506,67 @@ test("saving a file after an outside read succeeds and carries the outside-read 
     assert.isTrue(readBack.untrusted);
     assert.strictEqual(readBack.afterReading, expectedDetail);
     assert.isTrue(yield* labelledReadByAgent({ orgId, agentId: finance }, "file", saved.id));
+  }));
+
+test("techlead round two: bring-back finds a version only by its own file, company, place and readers", () =>
+  Effect.gen(function* () {
+    const { files, sql, upload } = yield* setup;
+    const parentId = yield* clientFolder(files, sql);
+    const brief = yield* upload(member, parentId, "Brief.txt", "Maya's brief");
+    const terms = yield* upload(member, parentId, "Terms.txt", "Maya's terms");
+    for (const [id, body] of [
+      [brief.id, "Agent's brief"],
+      [terms.id, "Agent's terms"],
+    ] as const) {
+      const now = yield* files.readForAgent(orgId, meeraAgent, { id }, 0);
+      yield* files.saveForAgent(
+        orgId,
+        Effect.succeed(meeraAgent),
+        { id, revision: now.revision },
+        "by id",
+        words(body),
+      );
+    }
+    const firstOf = (fileId: string) =>
+      files
+        .activity(orgId, member, { fileId })
+        .pipe(Effect.map(({ changes }) => changes.find((line) => line.op === "make")!));
+    const briefFirst = yield* firstOf(brief.id);
+    const termsFirst = yield* firstOf(terms.id);
+    const text = (id: string) =>
+      files.readForAgent(orgId, meeraAgent, { id }, 0).pipe(Effect.map((read) => read.text));
+    const reason = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      failure(effect).pipe(Effect.map((refused) => refused.reason));
+    // Another file's version, under this file's id: no such version here.
+    assert.strictEqual(
+      yield* reason(files.bringBack(orgId, member, brief.id, termsFirst.id)),
+      "not_found",
+    );
+    // The same line asked in another company, one Maya isn't in: nothing there.
+    const elsewhere = KinOrgId.make("org-elsewhere");
+    yield* sql`INSERT INTO kin_orgs (org_id, name, created_at) VALUES (${elsewhere}, 'Harbour Lane', 1)`;
+    assert.strictEqual(
+      yield* reason(files.bringBack(elsewhere, member, brief.id, briefFirst.id)),
+      "not_found",
+    );
+    assert.strictEqual(yield* text(brief.id), "Agent's brief");
+    // In Trash: it comes out of Trash first.
+    yield* files.trash(orgId, member, [terms.id]);
+    const trashed = yield* failure(files.bringBack(orgId, member, terms.id, termsFirst.id));
+    assert.deepStrictEqual(
+      [trashed.reason, trashed.message],
+      ["invalid_state", "Bring it back from Trash first."],
+    );
+    // A version written before Files kept who could open it is the owner level's alone.
+    yield* sql`UPDATE kin_file_changes SET readers_json = NULL WHERE org_id = ${orgId}
+      AND file_id = ${brief.id} AND op = 'make'`;
+    assert.strictEqual(
+      yield* reason(files.bringBack(orgId, member, brief.id, briefFirst.id)),
+      "not_found",
+    );
+    assert.strictEqual(yield* text(brief.id), "Agent's brief");
+    itemOf(yield* files.bringBack(orgId, owner, brief.id, briefFirst.id));
+    assert.strictEqual(yield* text(brief.id), "Maya's brief");
   }));
 
 test("techlead 2: bytes an outside turn wrote come back with its mark, the person's own without", () =>
