@@ -509,6 +509,7 @@ export const parties = Effect.fn("KinCrm.parties")(function* (
   input: {
     readonly kind?: KinPartyKind | undefined;
     readonly prospect?: true | undefined;
+    readonly withoutProspects?: true | undefined;
     readonly owner?: KinWorkPrincipal | undefined;
     readonly active?: boolean | undefined;
     readonly text?: string | undefined;
@@ -565,6 +566,7 @@ export const partiesWhere = Effect.fn("KinCrm.partiesWhere")(function* (
   input: {
     readonly kind?: KinPartyKind | undefined;
     readonly prospect?: true | undefined;
+    readonly withoutProspects?: true | undefined;
     readonly owner?: KinWorkPrincipal | undefined;
     readonly active?: boolean | undefined;
     readonly text?: string | undefined;
@@ -584,6 +586,7 @@ export const partiesWhere = Effect.fn("KinCrm.partiesWhere")(function* (
     input.active === false ? sql`c.state != 'open'` : sql`c.state = 'open'`,
     ...(input.kind === undefined ? [] : [sql`c.category = ${input.kind}`]),
     ...(input.prospect === true ? [sql`c.category = 'prospect'`] : []),
+    ...(input.withoutProspects === true ? [sql`c.category IS NOT 'prospect'`] : []),
     ...(input.owner === undefined
       ? []
       : [
