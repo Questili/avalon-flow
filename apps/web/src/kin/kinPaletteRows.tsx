@@ -8,6 +8,7 @@ import type { KinSynced } from "@t3tools/client-runtime/kin/kinStreams";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
+import { Option } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
 import { KIN_IMPORT } from "@t3tools/client-runtime/kin/kinImport";
@@ -16,6 +17,7 @@ import {
   CalendarDaysIcon,
   FileUpIcon,
   ContactRoundIcon,
+  SquareKanbanIcon,
   FileTextIcon,
   FolderKanbanIcon,
   ListChecksIcon,
@@ -29,7 +31,7 @@ import { type CommandPaletteActionItem, ITEM_ICON_CLASS } from "../components/Co
 import { KinAvatar } from "./KinAvatar";
 import { KinWorkStateIcon } from "./KinWorkStateIcon";
 import { kinDestinationLink } from "./kinListSwitch";
-import { KIN_PLACE_PATH } from "./kinPlaces";
+import { KIN_PLACE_PATH, KIN_PROSPECTS_SPACE, KIN_SPACE_PATH } from "./kinPlaces";
 import { kinClient } from "./kinClient";
 import { kinScheduled } from "./useKinScheduled";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
@@ -69,6 +71,8 @@ const PLACE: Record<
 };
 
 const noPlacesAtom = Atom.make<KinPlaces | null>(null);
+const noSpacesAtom: ReturnType<typeof kinClient.spacesList> = Atom.make(AsyncResult.initial());
+const PROSPECTS_WORDS = ["deals", "pipeline", "prospects", "won", "lost", "sales", "leads"];
 
 /**
  * One row per place this person's menu shows, with its shortcut, then the other words for where
@@ -87,6 +91,20 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
     kinScheduled.listRead.permissionAtom(target?.environmentId ?? null),
   );
   const dealsOn = useKinSectionOn(target?.environmentId ?? null, "deals");
+  // Every space they can open, docked or not: an undocked Prospects is still where deals live.
+  const spaces =
+    Option.getOrNull(
+      AsyncResult.value(
+        useAtomValue(
+          target === null
+            ? noSpacesAtom
+            : kinClient.spacesList({
+                environmentId: target.environmentId,
+                input: { orgId: target.orgId },
+              }),
+        ),
+      ),
+    )?.spaces ?? [];
   const shell = useKinShell(target?.environmentId ?? null);
   const named = (text: string) => kinSectionNamed(shell, text);
   const destinations = shown?.destinations ?? [];
@@ -121,6 +139,17 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
       ),
       description: `${mod}${index + 1}`,
     })),
+    ...spaces.map((space) =>
+      row(
+        `space-${space.id}`,
+        space.name,
+        SquareKanbanIcon,
+        ["space", space.name, ...(space.id === KIN_PROSPECTS_SPACE ? PROSPECTS_WORDS : [])],
+        async () => {
+          await navigate({ to: KIN_SPACE_PATH, params: { ...target, space: space.id } });
+        },
+      ),
+    ),
     ...(canSchedule
       ? [
           row(

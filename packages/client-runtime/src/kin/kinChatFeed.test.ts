@@ -34,6 +34,7 @@ import {
   kinImageText,
   kinLinkToOpen,
   kinEarlierPage,
+  kinFoldedWords,
   kinMessageLabel,
   kinMessageLinks,
   kinNoteMarkdown,
@@ -1916,5 +1917,16 @@ describe("withheld ask system notices", () => {
     expect(kinSystemLineText(systemRows[1]!)).toBe(
       "Finance asked the owners a question. · Answered",
     );
+  });
+});
+
+describe("kinFoldedWords", () => {
+  it("reads a long message aloud as its folded start and Show more, short ones whole", () => {
+    const body = Array.from({ length: 60 }, (_, at) => `Invented site note ${at + 1}.`).join("\n");
+    const read = kinFoldedWords(body);
+    expect(read).toContain("Invented site note 40.");
+    expect(read).not.toContain("Invented site note 60.");
+    expect(read.endsWith("… Show more")).toBe(true);
+    expect(kinFoldedWords("Ship it today.")).toBe("Ship it today.");
   });
 });

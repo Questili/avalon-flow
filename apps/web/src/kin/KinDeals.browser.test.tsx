@@ -143,7 +143,6 @@ import "~/index.css";
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { KinDealPage } from "./KinDealPage";
-import { KinDealsTab } from "./KinDeals";
 import { KinDealStagesSettings } from "./KinDealsSetting";
 import { KinPlaceView } from "./KinPlaceView";
 import { KinSectionsSettings } from "./settings/KinSectionSwitch";
@@ -185,13 +184,6 @@ const dealsOn: KinShell = {
   rev: 0,
   sections: ["clients", "deals", "money", "invoices", "docs"].map((id) => ({ id, on: true })),
 };
-const step = (title: string, late: boolean) => ({
-  key: KinRecordKey.make(`T-${title.length}`),
-  title,
-  dueAt: null,
-  dueAllDay: false,
-  late,
-});
 
 function setup(input: {
   readonly deals?: ReadonlyArray<KinDealRow>;
@@ -226,82 +218,6 @@ function setup(input: {
     setQuietDays: state.setQuietDays,
   };
 }
-
-const board = () => (
-  <AppAtomRegistryProvider>
-    <KinDealsTab
-      {...target}
-      directory={directory}
-      selected={null}
-      onOpen={() => {}}
-      onNew={() => {}}
-    />
-  </AppAtomRegistryProvider>
-);
-
-describe("the deals board", () => {
-  it("shows the company's stages as columns, and each card's next step, none, or lateness", async () => {
-    await page.viewport(1440, 900);
-    setup({
-      deals: [
-        deal(1, "Shop fit-out"),
-        deal(2, "Clinic scheduling pilot", {
-          stage: "in-talks",
-          next: step("Call Ingrid", false),
-          value: { minor: 1_800_000, currency: "EUR" },
-        }),
-        deal(3, "Warehouse picking robots", {
-          stage: "proposal",
-          next: step("Send the revised proposal", true),
-        }),
-      ],
-    });
-    await using _screen = await render(board());
-    await expect.element(page.getByRole("listitem", { name: "New, 1" })).toBeVisible();
-    await expect.element(page.getByRole("listitem", { name: "In talks, 1" })).toBeVisible();
-    await expect.element(page.getByRole("listitem", { name: "Proposal, 1" })).toBeVisible();
-    await expect.element(page.getByText("No next step")).toHaveAttribute("data-tone", "missing");
-    await expect.element(page.getByText("Next: Call Ingrid")).toHaveAttribute("data-tone", "plain");
-    await expect
-      .element(page.getByText("Late: Send the revised proposal"))
-      .toHaveAttribute("data-tone", "late");
-  });
-
-  it("moves a card by its menu, asks why before Lost, and by Shift+Arrow from the keyboard", async () => {
-    await page.viewport(1440, 900);
-    const shop = deal(1, "Shop fit-out");
-    const { move } = setup({ deals: [shop] });
-    await using _screen = await render(board());
-
-    await userEvent.click(page.getByRole("button", { name: "Move to… Shop fit-out" }));
-    await userEvent.click(page.getByRole("menuitem", { name: "Proposal" }));
-    expect(move).toHaveBeenLastCalledWith(shop, { _tag: "stage", stage: "proposal" });
-
-    await userEvent.click(page.getByRole("button", { name: "Move to… Shop fit-out" }));
-    await userEvent.click(page.getByRole("menuitem", { name: "Lost…" }));
-    const why = page.getByRole("dialog");
-    await expect.element(why.getByRole("button", { name: "Mark lost" })).toBeDisabled();
-    await userEvent.type(why.getByRole("textbox"), "Went with someone cheaper");
-    await userEvent.click(why.getByRole("button", { name: "Mark lost" }));
-    expect(move).toHaveBeenLastCalledWith(shop, {
-      _tag: "lost",
-      reason: "Went with someone cheaper",
-    });
-
-    const card = page.getByRole("button", { name: /^Shop fit-out\./ });
-    (card.element() as HTMLElement).focus();
-    await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}");
-    expect(move).toHaveBeenLastCalledWith(shop, { _tag: "stage", stage: "in-talks" });
-  });
-
-  it("is the list by stage at phone width", async () => {
-    await page.viewport(390, 844);
-    setup({ deals: [deal(1, "Shop fit-out")] });
-    await using _screen = await render(board());
-    await expect.element(page.getByRole("region", { name: "New" })).toBeVisible();
-    expect(page.getByRole("listitem", { name: "New, 1" }).elements()).toHaveLength(0);
-  });
-});
 
 const dealPage = (row: KinDealRow): KinDealPageValue => ({
   deal: row,
@@ -680,112 +596,6 @@ describe("Settings → Deals", () => {
   });
 });
 
-describe("the deals figures", () => {
-  const rhea = KinPersonId.make("person-rhea");
-  const eur = (count: number, minor: number) => ({
-    count,
-    values: [{ minor, currency: "EUR" }],
-  });
-  const numbers = (owner: boolean): NonNullable<KinDealsResult["numbers"]> => ({
-    month: "2026-11",
-    lastMonth: "2026-10",
-    weekStart: "2026-11-16",
-    open: eur(2, 2_100_000),
-    stages: [],
-    wonThisMonth: eur(1, 1_900_000),
-    week: {
-      won: [
-        {
-          key: KinRecordKey.make("DL-9"),
-          title: "warehouse app",
-          party: "Kestrel Freight",
-          owner: { _tag: "person", personId: zoya },
-          value: { minor: 1_900_000, currency: "EUR" },
-        },
-      ],
-      lost: [],
-      new: [],
-      moved: [],
-      counts: { won: 1, lost: 0, new: 3, moved: 0 },
-    },
-    people: [
-      {
-        owner: { _tag: "person", personId: zoya },
-        open: eur(1, 1_800_000),
-        wonThisMonth: eur(1, 1_900_000),
-        late: 1,
-      },
-      ...(owner
-        ? [
-            {
-              owner: { _tag: "person" as const, personId: rhea },
-              open: eur(1, 300_000),
-              wonThisMonth: eur(0, 0),
-              late: 0,
-            },
-          ]
-        : []),
-    ],
-    ...(owner
-      ? {
-          wonLastMonth: eur(0, 0),
-          lostThisMonth: eur(1, 650_000),
-          lostLastMonth: eur(0, 0),
-          winRate: { won: 2, decided: 3 },
-          sources: [{ source: "Harbour trade fair", count: 2 }],
-          late: 1,
-        }
-      : {}),
-  });
-  const withNumbers = (owner: boolean) => {
-    setup({ deals: [deal(1, "Shop fit-out")] });
-    state.deals = { ...(state.deals as KinDealsResult), numbers: numbers(owner) };
-  };
-
-  it("shows the owner won this month and the week, everyone's row folded, and a person's open deals", async () => {
-    await page.viewport(1440, 900);
-    withNumbers(true);
-    await using _screen = await render(board());
-    await expect.element(page.getByLabelText("Won in November: 1 deal")).toBeVisible();
-    await expect.element(page.getByLabelText("This week: +3 new · 1 won · 0 lost")).toBeVisible();
-    // Folded until opened, as the page's other sections.
-    await expect.element(page.getByText("Kestrel Freight: warehouse app")).not.toBeInTheDocument();
-    await userEvent.click(page.getByRole("button", { name: /This week in deals/ }));
-    await expect.element(page.getByText("Kestrel Freight: warehouse app")).toBeVisible();
-    await userEvent.click(page.getByRole("button", { name: "By person" }));
-    await expect.element(page.getByRole("cell", { name: "You" })).toBeVisible();
-    await userEvent.click(page.getByRole("button", { name: "This month and last" }));
-    await expect.element(page.getByText("2 won of 3")).toBeVisible();
-    await expect.element(page.getByText("Harbour trade fair")).toBeVisible();
-    // A person's open value opens their open deals through the list's own filter.
-    await expect.element(page.getByRole("button", { name: "Whose deals: Everyone" })).toBeVisible();
-    await userEvent.click(page.getByRole("button", { name: "Open deals looked after by You" }));
-    await expect.element(page.getByRole("button", { name: "Whose deals: Me" })).toBeVisible();
-  });
-
-  it("shows a sales person their own row and the team's totals, and nobody else's", async () => {
-    await page.viewport(1440, 900);
-    withNumbers(false);
-    await using _screen = await render(board());
-    await expect.element(page.getByLabelText("Won in November: 1 deal")).toBeVisible();
-    await userEvent.click(page.getByRole("button", { name: "Yours" }));
-    await expect.element(page.getByRole("cell", { name: "You" })).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "By person" })).not.toBeInTheDocument();
-    await expect
-      .element(page.getByRole("button", { name: "This month and last" }))
-      .not.toBeInTheDocument();
-  });
-
-  it("shows no figures at all for a company with no deals", async () => {
-    await page.viewport(1440, 900);
-    setup({});
-    await using _screen = await render(board());
-    await expect.element(page.getByText("No deals yet")).toBeVisible();
-    await expect.element(page.getByText(/^Won in/)).not.toBeInTheDocument();
-    await expect.element(page.getByText("This week in deals")).not.toBeInTheDocument();
-  });
-});
-
 describe("The Deals switch", () => {
   const held: KinDealStagesResult = { stages, rev: 5, can: true, open: {}, quietDays: 14 };
   const off: KinShell = {
@@ -796,7 +606,7 @@ describe("The Deals switch", () => {
     <KinPlaceView
       {...target}
       place="clients"
-      tab="deals"
+      tab="clients"
       onTab={() => {}}
       record={null}
       onGo={() => {}}
@@ -805,11 +615,10 @@ describe("The Deals switch", () => {
       dialog={null}
       onDialog={() => {}}
       docLink={() => ""}
-      onLeave={() => {}}
     />
   );
 
-  it("hides the Deals tab under Clients once switched off, and brings it back on", async () => {
+  it("leaves deals out of Clients' tabs, on or off, and the switch still turns them off and on", async () => {
     setup({ stages: held, deals: [deal(1, "Clinic rollout")] });
     await page.viewport(1440, 900);
     await using _screen = await render(
@@ -819,16 +628,15 @@ describe("The Deals switch", () => {
       </AppAtomRegistryProvider>,
       { router: "/kin/env-1/org-1/clients" },
     );
-    const tab = page.getByRole("button", { name: "Deals", exact: true });
-    await expect.element(tab).toBeVisible();
-    await expect.element(page.getByText("Clinic rollout").first()).toBeVisible();
+    // Deals live in Prospects: Clients has its own two tabs only.
+    await expect.element(page.getByRole("button", { name: "Projects", exact: true })).toBeVisible();
+    expect(page.getByRole("button", { name: "Deals", exact: true }).elements()).toHaveLength(0);
+    await expect.element(page.getByText("Every client")).toBeVisible();
     const toggle = page.getByRole("switch", { name: "Deals", exact: true });
     await expect.element(toggle).toBeChecked();
 
     await userEvent.click(toggle);
     await expect.element(toggle).not.toBeChecked();
-    await expect.element(tab).not.toBeInTheDocument();
-    await expect.element(page.getByText("Every client")).toBeVisible();
     await expect
       .element(
         page.getByText("Deals is off, so these settings aren't used until you turn it back on."),
@@ -839,7 +647,7 @@ describe("The Deals switch", () => {
 
     await userEvent.click(toggle);
     await expect.element(toggle).toBeChecked();
-    await expect.element(tab).toBeVisible();
+    expect(page.getByRole("button", { name: "Deals", exact: true }).elements()).toHaveLength(0);
   });
 
   it("says what turning it off does, and that nothing is deleted", async () => {
@@ -852,7 +660,7 @@ describe("The Deals switch", () => {
     await expect
       .element(
         page.getByText(
-          "Shows the Deals tab, deals on client and project pages and in search, and Avalon Flow's deal nudges. Nothing is deleted, and you can turn it back on at any time.",
+          "Shows deals: the pipeline, deals on client and project pages and in search, and Avalon Flow's deal nudges. Nothing is deleted, and you can turn it back on at any time.",
         ),
       )
       .toBeVisible();

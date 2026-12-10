@@ -21,6 +21,7 @@ import {
   type KinAsksGetResult,
   type KinAskView,
   type KinAskViewer,
+  kinAskWordsTooLong,
 } from "./kinAskBlocks.ts";
 
 const rhea = { personId: "rhea", access: "owner" } as KinAskViewer;
@@ -449,4 +450,11 @@ describe("an ask line in a group chat", () => {
         expect(kinAskWidgetView(toOwnerLevel, zoya)?.mayTap).toBe(false);
       }),
   );
+});
+
+describe("kinAskWordsTooLong", () => {
+  it("says nothing of ordinary words and says so past a message's wire bound", () => {
+    expect(kinAskWordsTooLong("Keep the west bay free. ".repeat(2000))).toBeNull();
+    expect(kinAskWordsTooLong("x".repeat(1_000_001))).toMatch(/^Too long to send: /);
+  });
 });

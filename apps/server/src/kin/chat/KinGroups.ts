@@ -5,7 +5,6 @@ import { afterPersonLeft } from "./groupOwner.ts";
 import {
   KIN_COMPANY_CHAT_TEAM_ID,
   KIN_TEAM_ROOM_TEAM_ID,
-  KIN_GROUP_MAX_MEMBERS,
   KinAgentId,
   KinChatError,
   KinChatId,
@@ -438,8 +437,6 @@ const make = Effect.gen(function* () {
         : principal._tag === "agent" && row.principal.agentId === principal.agentId,
     );
     if (earlier !== undefined && earlier.leftAt === null) return earlier;
-    if (rows.filter((row) => row.leftAt === null).length >= KIN_GROUP_MAX_MEMBERS)
-      return yield* invalid(`A group holds up to ${KIN_GROUP_MAX_MEMBERS}.`);
     const joinedAt = yield* now;
     const member =
       earlier === undefined
@@ -552,8 +549,6 @@ const make = Effect.gen(function* () {
       const personIds = [...new Set(input.personIds)].filter((id) => id !== person.personId);
       if (agentIds.length + personIds.length === 0)
         return yield* invalid("Add at least one agent or person.");
-      if (agentIds.length + personIds.length >= KIN_GROUP_MAX_MEMBERS)
-        return yield* invalid(`A group holds up to ${KIN_GROUP_MAX_MEMBERS}.`);
       for (const agentId of agentIds) {
         yield* ownersLead(input.orgId, agentId);
         yield* mayAdd(person, { _tag: "agent", agentId });

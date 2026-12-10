@@ -11,6 +11,7 @@ import {
   kinSpaceBlocks,
   kinSpaceDayIn,
   kinSpaceGroups,
+  kinSpaceListsRead,
   kinSpaceNextDayAt,
   kinSpaceMisfits,
   KinSpaceRowsInput,
@@ -295,5 +296,35 @@ describe("round four", () => {
       })[0]?.value;
     expect(at()).toBe("2026-12-09");
     expect(at("Asia/Kolkata")).toBe("2026-12-10");
+  });
+});
+
+describe("a slot this client has no piece for", () => {
+  it("decodes, so the rest of the space still draws, and the client says to update for it", () => {
+    const body = decodeAnyBody({
+      name: "Prospects",
+      version: 1,
+      pages: [
+        {
+          id: "home",
+          blocks: [
+            { type: "slot", id: "later", slot: "dealForecastFromALaterRelease" },
+            { type: "slot", id: "figures", slot: "dealFigures" },
+          ],
+        },
+      ],
+    });
+    expect(body.pages[0]!.blocks.map((one) => one.id)).toEqual(["later", "figures"]);
+  });
+});
+
+describe("the lists a space reads", () => {
+  it("counts a space of deal slots alone as reading deals", () => {
+    const body = decodeAnyBody({
+      name: "Sales numbers",
+      version: 1,
+      pages: [{ id: "home", blocks: [{ type: "slot", id: "figures", slot: "dealFigures" }] }],
+    });
+    expect(kinSpaceListsRead(body)).toEqual(["deals"]);
   });
 });

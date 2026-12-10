@@ -1510,7 +1510,7 @@ export class KinLeadPrompt extends Context.Service<
                 body: spoken(message),
                 ...attachedNames(message),
               },
-              true,
+              { whole: [], chat: message.chatId },
             )}${sealed === undefined ? "" : `\n\n${sealed}`}`,
           );
           if (coOwner === null)

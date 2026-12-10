@@ -215,6 +215,38 @@ describe("Prospects with thousands of invented records (numbers kept with KIN_PE
           Clients.parties(who(name), { orgId, withoutProspects: true }),
         );
         assert.strictEqual(clientsPage.value.total, 0);
+        // Looked after by Zoya: the view and a page of its deals, and Deals' figures alone.
+        const zoya = { _tag: "person" as const, personId: KinPersonId.make("zoya") };
+        const narrowed = yield* timed(
+          KinSpaces.view(who(name), { orgId, space: "prospects", narrow: { owner: zoya } }),
+        );
+        const narrowedRows = yield* timed(
+          KinSpaces.rows(
+            who(name),
+            yield* decodeRowsInput({
+              orgId,
+              space: "prospects",
+              part: "pipeline",
+              narrow: { owner: zoya },
+            }),
+          ),
+        );
+        const figures: Array<number> = [];
+        const figuresNarrowed: Array<number> = [];
+        for (let i = 0; i < 5; i += 1) {
+          figures.push(
+            (yield* timed(Deals.deals(who(name), { orgId, state: "open", figuresOnly: true }))).ms,
+          );
+          figuresNarrowed.push(
+            (yield* timed(
+              Deals.deals(who(name), { orgId, state: "open", figuresOnly: true, owner: zoya }),
+            )).ms,
+          );
+        }
+        report[`${name}Figures`] =
+          `narrowed view ${narrowed.ms.toFixed(1)} ms (${narrowed.value.lists.find((one) => one.list === "deals")?.total} deals); ` +
+          `narrowed pipeline page ${narrowedRows.ms.toFixed(1)} ms; ` +
+          `Deals' figures median ${median(figures).toFixed(1)} ms, narrowed ${median(figuresNarrowed).toFixed(1)} ms`;
         report[name] =
           `view cold ${cold.ms.toFixed(1)} ms, warm median ${median(warm).toFixed(1)} ms; ` +
           `rows page median ${median(pages).toFixed(1)} ms; ` +

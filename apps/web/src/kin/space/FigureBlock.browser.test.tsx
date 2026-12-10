@@ -66,6 +66,8 @@ function Figure(props: { readonly rows: ReadonlyArray<KinSpaceRow> }) {
     send: {} as Kit["send"],
     openKey: null,
     open: () => undefined,
+    owner: null,
+    narrowTo: () => undefined,
   };
   return <FigureBlock block={FIGURE} kit={kit} />;
 }

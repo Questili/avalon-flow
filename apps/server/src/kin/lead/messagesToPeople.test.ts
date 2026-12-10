@@ -7,6 +7,7 @@ import {
   AuthStandardClientScopes,
   EnvironmentId,
   KinAgentId,
+  KIN_MESSAGE_BODY_MAX_LENGTH,
   KinChatId,
   type KinMessage,
   KinMessageId,
@@ -1706,9 +1707,16 @@ it.effect("an urgent message replaces what the agent held for them from the same
       assert.isAbove(pointers.length, 600);
       const ask = yield* says(owner, ownerChat, "Give Zoya some pointers for using Avalon Flow.");
       const tooLong = yield* Effect.flip(
-        call("kin_relay", { to: "Zoya", text: "x".repeat(16_001), sourceEventId: ask }),
+        call("kin_relay", {
+          to: "Zoya",
+          text: "x".repeat(KIN_MESSAGE_BODY_MAX_LENGTH + 1),
+          sourceEventId: ask,
+        }),
       );
-      assert.include(tooLong.message, "text is 16001 characters; at most 16000");
+      assert.include(
+        tooLong.message,
+        `text is ${KIN_MESSAGE_BODY_MAX_LENGTH + 1} characters; at most ${KIN_MESSAGE_BODY_MAX_LENGTH}`,
+      );
       // Seed legacy rows already held in kin_held_posts from an older build: one from the owner's
       // chat, and one from Meera's chat.
       const askWakeup = ask.replace(/^event:/, "");

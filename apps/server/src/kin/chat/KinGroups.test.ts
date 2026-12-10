@@ -364,6 +364,34 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a group holds any number of people, past the 50 it once refused", () =>
+  Effect.gen(function* () {
+    const { groups, owner, orgId, tech, repo } = yield* seed;
+    const people = Array.from({ length: 60 }, (_, at) => KinPersonId.make(`invented-${at}`));
+    for (const personId of [...people, KinPersonId.make("invented-late")])
+      yield* repo.insertPerson({
+        orgId,
+        personId,
+        handle: personId,
+        displayName: personId,
+        githubLogin: null,
+        createdAt: at,
+      });
+    const { chatId } = yield* groups.create([owner], {
+      orgId,
+      title: "Everyone",
+      agentIds: [tech],
+      personIds: people,
+    });
+    yield* groups.addMember([owner], {
+      chatId,
+      principal: { _tag: "person", personId: KinPersonId.make("invented-late") },
+    });
+    // The owner, the lead, the 60 and one more.
+    assert.lengthOf((yield* groups.members([owner], { chatId })).members, 63);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("anyone messages a teammate in one chat only the two of them read, with no agent", () =>
   Effect.gen(function* () {
     const { groups, chats, owner, orgId, priya, sam, say } = yield* seed;

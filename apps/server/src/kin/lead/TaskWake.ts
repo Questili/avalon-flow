@@ -151,6 +151,10 @@ export const make = Effect.gen(function* () {
       );
   });
 
+  // Notices whose tries all failed: the next pass tries them again even after T3's run for
+  // them has ended, which a pass looking only for live runs would skip.
+  const unqueued = new Map<MessageId, OrchestrationV2ConversationMessage>();
+
   /**
    * One notice, tried again twice: it is keyed on T3's message, so a repeat queues nothing more.
    * One that still fails is logged and left, so it never holds back the notices after it.
@@ -159,12 +163,13 @@ export const make = Effect.gen(function* () {
     enqueue(message).pipe(
       Effect.sandbox,
       Effect.retry({ schedule: Schedule.exponential("1 second"), times: 2 }),
+      Effect.tap(() => Effect.sync(() => unqueued.delete(message.id))),
       Effect.catch((cause) =>
         Effect.logWarning("Kin couldn't queue a finished-task notice", {
           threadId: message.threadId,
           messageId: message.id,
           cause,
-        }),
+        }).pipe(Effect.andThen(Effect.sync(() => unqueued.set(message.id, message)))),
       ),
     );
 
@@ -195,6 +200,8 @@ export const make = Effect.gen(function* () {
         )
           waiting.push(message);
     }
+    for (const message of unqueued.values())
+      if (!waiting.some((one) => one.id === message.id)) waiting.push(message);
     if (waiting.length === 0) return;
     const queued = new Set(
       (yield* sql<{ eventId: string }>`SELECT event_id AS "eventId" FROM kin_events
@@ -202,6 +209,8 @@ export const make = Effect.gen(function* () {
         (row) => row.eventId,
       ),
     );
+    for (const id of unqueued.keys())
+      if (queued.has(hashedEventId("task", id))) unqueued.delete(id);
     const oldest = waiting
       .filter((message) => !queued.has(hashedEventId("task", message.id)))
       .toSorted(
