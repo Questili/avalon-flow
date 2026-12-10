@@ -11,6 +11,7 @@ import {
   KinMessageId,
   KinPersonId,
   KinWakeupId,
+  type KinOrgState,
   MessageId,
   NodeId,
   ProjectId,
@@ -78,6 +79,7 @@ const lastRunStatus = (threadId: ThreadId) =>
       .getThreadProjection(threadId)
       .pipe(Effect.map((projection) => projection.runs.at(-1)?.status)),
   );
+const stillRunningOf = (state: KinOrgState) => (state.paused ? state.stillRunning : undefined);
 /** Routines that record each pause and resume; `pauseAll` may be slowed down. */
 const recordingRoutines = (
   log: Array<string>,
@@ -1230,7 +1232,7 @@ describe("KinStop", () => {
           }),
         );
         // Any device, any time: the owner's read names the agent; a member hears only that work runs.
-        assert.deepStrictEqual((yield* stop.view(owner, orgId)).stillRunning, {
+        assert.deepStrictEqual(stillRunningOf(yield* stop.view(owner, orgId)), {
           agents: [agentId],
           other: false,
         });
@@ -1238,7 +1240,7 @@ describe("KinStop", () => {
         yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
           VALUES (${memberId}, ${orgId}, 'invented-member', 'Invented Member', '2026-11-08T00:00:00.000Z')`;
         const member = [{ _tag: "person" as const, orgId, personId: memberId }];
-        assert.deepStrictEqual((yield* stop.view(member, orgId)).stillRunning, {
+        assert.deepStrictEqual(stillRunningOf(yield* stop.view(member, orgId)), {
           agents: [],
           other: true,
         });
