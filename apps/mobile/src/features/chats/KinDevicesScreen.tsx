@@ -282,7 +282,10 @@ export function KinBlockedDevices(props: {
       setLettingIn(null);
       if (AsyncResult.isFailure(outcome))
         setProblem(kinFailureText(squashAtomCommandFailure(outcome), m(KIN_DEVICE_BACK_IN.failed)));
-      else setLetIn(m(KIN_DEVICE_BACK_IN.done));
+      else
+        setLetIn(
+          m(outcome.value.letBackIn ? KIN_DEVICE_BACK_IN.done : KIN_DEVICE_BACK_IN.notKeptOut),
+        );
       refresh();
     });
   };
@@ -303,7 +306,11 @@ export function KinBlockedDevices(props: {
               <ListActionRow
                 icon={device.deviceType === "mobile" ? "iphone" : "laptopcomputer"}
                 label={kinDeviceLabel(device)}
-                description={m(KIN_DEVICE_BACK_IN.detail)}
+                description={
+                  mayLetIn
+                    ? `${m(KIN_DEVICE_BACK_IN.detail)} ${m(KIN_DEVICE_BACK_IN.connect)}`
+                    : m(KIN_DEVICE_BACK_IN.readOnly)
+                }
                 {...(mayLetIn
                   ? {
                       accessibilityLabel: `${m(KIN_DEVICE_BACK_IN.action)} ${kinDeviceLabel(device)}`,

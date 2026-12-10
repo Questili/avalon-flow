@@ -14751,7 +14751,6 @@
       }
     ]
   ],
-  "67b66eee966f791e": "Den här enheten har loggats ut. En ny parkopplingslänk loggar in den igen, om ingen loggade ut den med avsikt: då släpper en ägare först in den igen i Inställningar.",
   "6762a8f0a8394ec0": "Utloggad med avsikt. Den kan inte logga in igen förrän du släpper in den igen.",
   "aa3fd36bf3663173": "Släpp in igen",
   "9f1a3dbf02522a3e": "Den kan logga in igen nu: parkoppla den som vanligt.",
@@ -14763,5 +14762,9 @@
   "050f49dac20f6987": "Din åtkomst till Avalon Flow har upphört",
   "d47b0a038928d75e": "Den som ansvarar för teamets Avalon Flow har tagit bort din åtkomst eller loggat ut den här telefonen. Be personen om en ny inbjudningslänk. Om personen loggade ut den här telefonen släpper hen först in den igen i Inställningar.",
   "a5395022519b191e": "Den som ansvarar för teamets Avalon Flow har tagit bort din åtkomst eller loggat ut den här webbläsaren. Be personen om en ny inbjudningslänk. Om personen loggade ut den här webbläsaren släpper hen först in den igen i Inställningar.",
-  "38f50c615edacd5f": "Ditt Avalon Flow avslutade den här telefonens inloggning. Om den inte använts på 30 dagar loggar du in igen med en ny parkopplingslänk från datorn som kör det. Om någon loggade ut den med avsikt ber du en ägare att först släppa in den här telefonen igen i Inställningar; sedan fungerar en ny länk."
+  "c815e6b732003e88": "Den här enheten har loggats ut. En ny parkopplingslänk loggar in den igen, om ingen loggade ut den med avsikt: då släpper ägaren först in den igen i Inställningar.",
+  "036093e877d1ec68": "Om den fortfarande är inloggad på ditt T3 Connect-konto kan den logga in igen utan ny länk när du släppt in den.",
+  "98bec5786ed903a4": "Utloggad med avsikt. Bara ägaren kan släppa in den igen.",
+  "ebe693ffebc71f82": "Den är inte utestängd, så den kan redan parkoppla som vanligt.",
+  "e90a5abff6a1b28c": "Ditt Avalon Flow avslutade den här telefonens inloggning. Om den inte använts på 30 dagar loggar du in igen med en ny parkopplingslänk från datorn som kör det. Om någon loggade ut den med avsikt ber du ägaren att först släppa in den här telefonen igen i Inställningar; sedan fungerar en ny länk."
 }

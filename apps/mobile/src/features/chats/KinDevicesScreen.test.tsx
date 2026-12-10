@@ -9,6 +9,8 @@ const host = vi.hoisted(() => ({
   devices: [] as Array<unknown>,
   allowed: true,
   letIn: [] as Array<unknown>,
+  /** How the host answers Let back in. */
+  answer: "lifted" as "lifted" | "notKeptOut" | "refused",
 }));
 
 vi.mock("react-native", () => ({
@@ -37,14 +39,26 @@ vi.mock("./state/kinClient", () => ({
     deviceRemove: { label: "remove" },
   },
 }));
-vi.mock("@t3tools/client-runtime/state/runtime", async () => {
+vi.mock("@t3tools/client-runtime/state/runtime", async (importOriginal) => {
   const { AsyncResult } = await import("effect/reactivity");
+  const Cause = await import("effect/Cause");
+  const { KinChatError } = await import("@t3tools/contracts");
+  const real = await importOriginal<typeof import("@t3tools/client-runtime/state/runtime")>();
   return {
     runAtomCommand: async (_registry: unknown, command: { label: string }, request: unknown) => {
       if (command.label === "let-back-in") host.letIn.push(request);
-      return AsyncResult.success({ letBackIn: true });
+      if (host.answer === "refused")
+        return AsyncResult.failure(
+          Cause.fail(
+            new KinChatError({
+              reason: "not_allowed",
+              message: "This session cannot let devices back in.",
+            }),
+          ),
+        );
+      return AsyncResult.success({ letBackIn: host.answer === "lifted" });
     },
-    squashAtomCommandFailure: () => null,
+    squashAtomCommandFailure: real.squashAtomCommandFailure,
   };
 });
 vi.mock("./state/kinChatOnly", () => ({ useKinPublicUrl: () => null }));
@@ -118,6 +132,7 @@ beforeEach(() => {
   ];
   host.allowed = true;
   host.letIn.length = 0;
+  host.answer = "lifted";
 });
 afterEach(async () => {
   await unmount?.();
@@ -140,7 +155,7 @@ it("on a teammate's devices, shows a phone signed out on purpose with one action
   const container = await render();
   const row = button(container, "Let back in Rhea's invented phone");
   expect(row?.textContent).toContain(
-    "Signed out on purpose. It can't sign in again until you let it back in.",
+    "Signed out on purpose. It can't sign in again until you let it back in. If it's still signed in to your T3 Connect account, letting it back in lets it sign in again without a new link.",
   );
   expect(row?.disabled).toBe(false);
   await act(async () => row?.click());
@@ -160,8 +175,27 @@ it("without leave to let devices in, still shows the blocked phone but offers no
   const container = await render();
   expect(button(container, "Let back in Rhea's invented phone")).toBeNull();
   const row = button(container, "Rhea's invented phone");
-  expect(row?.textContent).toContain("Signed out on purpose.");
+  expect(row?.textContent).toContain("Signed out on purpose. Only the owner can let it back in.");
+  expect(row?.textContent).not.toContain("until you let it back in");
   expect(row?.disabled).toBe(true);
+});
+
+it("says what is true when nothing was kept out, and shows a refusal in the host's words", async () => {
+  host.answer = "notKeptOut";
+  let container = await render();
+  await act(async () => button(container, "Let back in Rhea's invented phone")?.click());
+  const footers = () => [...container.querySelectorAll("footer")].map((f) => f.textContent);
+  expect(footers()).toContain("It isn't kept out, so it can already pair the usual way.");
+  expect(footers()).not.toContain("It can sign in again now: pair it the usual way.");
+  await unmount?.();
+  unmount = null;
+
+  host.answer = "refused";
+  container = await render();
+  await act(async () => button(container, "Let back in Rhea's invented phone")?.click());
+  expect(container.querySelector("[role=alert]")?.textContent).toBe(
+    "This session cannot let devices back in.",
+  );
 });
 
 it("shows the owner's own kept-out phone under Your devices, and nothing on a teammate's own list", async () => {

@@ -59,44 +59,65 @@ const repairKey = (sql: SqlClient.SqlClient, thumbprint: string, now: number) =>
     WHERE proof_key_thumbprint = ${thumbprint} AND individually_revoked != 0
       AND session_id IN (SELECT session_id FROM auth_sessions WHERE revoked_at IS NOT NULL)`;
 
-/** The proof key a session was signed in with, if any. */
-const keyOfSession = (sql: SqlClient.SqlClient, sessionId: string) =>
-  sql<{ thumbprint: string }>`SELECT proof_key_thumbprint AS thumbprint FROM kin_auth_session_keys
-    WHERE session_id = ${sessionId}`;
-
-/** Whether the device a signed-out session was on is kept out: its proof key is blocked. */
-export const deviceBlocked = Effect.fn("ProofKeySessions.deviceBlocked")(function* (
+/**
+ * `stale`: not the key's newest session, or not signed out, so a row naming it is out of date.
+ * `free`: the newest, but not kept out (never signed out on purpose, or let back in already).
+ */
+export const deviceBlockState = Effect.fn("ProofKeySessions.deviceBlockState")(function* (
   sessionId: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const [key] = yield* keyOfSession(sql, sessionId);
-  if (key === undefined) return false;
   const [row] = yield* sql<{
+    thumbprint: string;
+    revoked: number;
+    newest: number;
+    marked: number;
+  }>`SELECT k.proof_key_thumbprint AS thumbprint, s.revoked_at IS NOT NULL AS revoked,
+      NOT EXISTS (SELECT 1 FROM kin_auth_session_keys ok
+        JOIN auth_sessions o ON o.session_id = ok.session_id
+        WHERE ok.proof_key_thumbprint = k.proof_key_thumbprint AND ok.session_id <> k.session_id
+          AND (o.issued_at > s.issued_at OR (o.issued_at = s.issued_at AND o.session_id > s.session_id))
+      ) AS newest,
+      (k.individually_revoked != 0 AND k.repaired_at IS NULL) AS marked
+    FROM kin_auth_session_keys k JOIN auth_sessions s ON s.session_id = k.session_id
+    WHERE k.session_id = ${sessionId}`;
+  if (row === undefined || row.revoked !== 1 || row.newest !== 1)
+    return { state: "stale" as const };
+  const [key] = yield* sql<{
     blocked: number;
-  }>`SELECT ${proofKeyRevoked(sql, key.thumbprint)} AS blocked`;
-  return row?.blocked === 1;
+  }>`SELECT ${proofKeyRevoked(sql, row.thumbprint)} AS blocked`;
+  return row.marked === 1 && key?.blocked === 1
+    ? { state: "blocked" as const, thumbprint: row.thumbprint }
+    : { state: "free" as const };
+});
+
+/** Whether the device a signed-out session was on is kept out, by that session's own sign-out. */
+export const deviceBlocked = Effect.fn("ProofKeySessions.deviceBlocked")(function* (
+  sessionId: string,
+) {
+  return (yield* deviceBlockState(sessionId)).state === "blocked";
 });
 
 /**
- * Lets the device a signed-out session was on pair again: its proof key's block is lifted, as an
- * owner's `--repair-proof-key` link does once that device redeems it. It signs nothing in and
- * makes no credential; the device still pairs the ordinary way. False when nothing was blocked.
+ * Lifts the key block as a redeemed `--repair-proof-key` link does; it signs nothing in. Only
+ * through the key's newest session, kept out by its own sign-out, so an older row never clears a
+ * newer one. Run inside the caller's transaction, with its checks.
  */
 export const letBackIn = Effect.fn("ProofKeySessions.letBackIn")(function* (sessionId: string) {
   const sql = yield* SqlClient.SqlClient;
-  return yield* sql.withTransaction(
-    Effect.gen(function* () {
-      const [key] = yield* keyOfSession(sql, sessionId);
-      if (key === undefined) return false;
-      const [row] = yield* sql<{
-        blocked: number;
-      }>`SELECT ${proofKeyRevoked(sql, key.thumbprint)} AS blocked`;
-      if (row?.blocked !== 1) return false;
-      const now = yield* DateTime.now;
-      yield* repairKey(sql, key.thumbprint, now.epochMilliseconds);
-      return true;
-    }),
-  );
+  const found = yield* deviceBlockState(sessionId);
+  if (found.state !== "blocked") return found.state;
+  // A signed-out phone's push row is cleared on the next send only while its key is kept out:
+  // it goes now, so lifting the block never brings notifications back before it pairs again.
+  const pushTable =
+    yield* sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'kin_push_devices'`;
+  if (pushTable.length > 0)
+    yield* sql`DELETE FROM kin_push_devices WHERE proof_key_thumbprint = ${found.thumbprint}
+      OR session_id IN (SELECT session_id FROM kin_auth_session_keys
+        WHERE proof_key_thumbprint = ${found.thumbprint})`;
+  const now = yield* DateTime.now;
+  yield* repairKey(sql, found.thumbprint, now.epochMilliseconds);
+  return "lifted" as const;
 });
 
 /**

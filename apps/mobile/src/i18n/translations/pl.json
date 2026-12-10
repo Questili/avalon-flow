@@ -16013,7 +16013,6 @@
       }
     ]
   ],
-  "67b66eee966f791e": "To urządzenie zostało wylogowane. Nowy link parowania zaloguje je ponownie, chyba że ktoś wylogował je celowo: wtedy właściciel najpierw znów je dopuszcza w Ustawieniach.",
   "6762a8f0a8394ec0": "Wylogowane celowo. Nie zaloguje się ponownie, dopóki znów go nie dopuścisz.",
   "aa3fd36bf3663173": "Dopuść ponownie",
   "9f1a3dbf02522a3e": "Może się już ponownie zalogować: sparuj je jak zwykle.",
@@ -16025,5 +16024,9 @@
   "050f49dac20f6987": "Twój dostęp do Avalon Flow się zakończył",
   "d47b0a038928d75e": "Osoba zarządzająca Avalon Flow Twojego zespołu odebrała Ci dostęp lub wylogowała ten telefon. Poproś ją o nowy link z zaproszeniem. Jeśli wylogowała ten telefon, najpierw znów go dopuszcza w Ustawieniach.",
   "a5395022519b191e": "Osoba zarządzająca Avalon Flow Twojego zespołu odebrała Ci dostęp lub wylogowała tę przeglądarkę. Poproś ją o nowy link z zaproszeniem. Jeśli wylogowała tę przeglądarkę, najpierw znów ją dopuszcza w Ustawieniach.",
-  "38f50c615edacd5f": "Twój Avalon Flow zakończył logowanie tego telefonu. Jeśli nie był używany przez 30 dni, zaloguj się ponownie nowym linkiem parowania z komputera, na którym działa. Jeśli ktoś wylogował go celowo, poproś właściciela, by najpierw znów dopuścił ten telefon w Ustawieniach; wtedy nowy link zadziała."
+  "c815e6b732003e88": "To urządzenie zostało wylogowane. Nowy link parowania zaloguje je ponownie, chyba że ktoś wylogował je celowo: wtedy właściciel najpierw znów je dopuszcza w Ustawieniach.",
+  "036093e877d1ec68": "Jeśli nadal jest zalogowane na Twoim koncie T3 Connect, po ponownym dopuszczeniu zaloguje się bez nowego linku.",
+  "98bec5786ed903a4": "Wylogowane celowo. Tylko właściciel może je ponownie dopuścić.",
+  "ebe693ffebc71f82": "Nie jest zablokowane, więc już może się sparować jak zwykle.",
+  "e90a5abff6a1b28c": "Twój Avalon Flow zakończył logowanie tego telefonu. Jeśli nie był używany przez 30 dni, zaloguj się ponownie nowym linkiem parowania z komputera, na którym działa. Jeśli ktoś wylogował go celowo, poproś właściciela, by najpierw znów dopuścił ten telefon w Ustawieniach; wtedy nowy link zadziała."
 }

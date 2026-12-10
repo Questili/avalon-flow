@@ -24156,7 +24156,6 @@
       }
     ]
   ],
-  "67b66eee966f791e": "Cet appareil a été déconnecté. Un nouveau lien d’appairage le reconnecte, sauf s’il a été déconnecté volontairement : un propriétaire doit alors d’abord le réautoriser dans les Paramètres.",
   "6762a8f0a8394ec0": "Déconnecté volontairement. Il ne peut plus se connecter tant que vous ne l’avez pas réautorisé.",
   "aa3fd36bf3663173": "Réautoriser",
   "9f1a3dbf02522a3e": "Il peut de nouveau se connecter : appairez-le comme d’habitude.",
@@ -24165,5 +24164,9 @@
   "c66ef01e1ef9b918": "Rejoindre avec un nouveau lien",
   "050f49dac20f6987": "Votre accès à Avalon Flow a pris fin",
   "d47b0a038928d75e": "La personne qui gère l’espace Avalon Flow de votre équipe a retiré votre accès ou déconnecté ce téléphone. Demandez-lui un nouveau lien d’invitation. Si elle a déconnecté ce téléphone, elle le réautorise d’abord dans les Paramètres.",
-  "a5395022519b191e": "La personne qui gère l’espace Avalon Flow de votre équipe a retiré votre accès ou déconnecté ce navigateur. Demandez-lui un nouveau lien d’invitation. Si elle a déconnecté ce navigateur, elle le réautorise d’abord dans les Paramètres."
+  "a5395022519b191e": "La personne qui gère l’espace Avalon Flow de votre équipe a retiré votre accès ou déconnecté ce navigateur. Demandez-lui un nouveau lien d’invitation. Si elle a déconnecté ce navigateur, elle le réautorise d’abord dans les Paramètres.",
+  "c815e6b732003e88": "Cet appareil a été déconnecté. Un nouveau lien d’appairage le reconnecte, sauf s’il a été déconnecté volontairement : le propriétaire doit alors d’abord le réautoriser dans les Paramètres.",
+  "036093e877d1ec68": "S’il est toujours connecté à votre compte T3 Connect, le réautoriser lui permet de se reconnecter sans nouveau lien.",
+  "98bec5786ed903a4": "Déconnecté volontairement. Seul le propriétaire peut le réautoriser.",
+  "ebe693ffebc71f82": "Il n’est pas bloqué : il peut déjà s’appairer comme d’habitude."
 }

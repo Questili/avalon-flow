@@ -277,7 +277,12 @@ function useLetBackIn(props: KinDevicesTarget) {
     setBusy(false);
     setSaid(
       AsyncResult.isSuccess(result)
-        ? { text: m(KIN_DEVICE_BACK_IN.done), failed: false }
+        ? {
+            text: m(
+              result.value.letBackIn ? KIN_DEVICE_BACK_IN.done : KIN_DEVICE_BACK_IN.notKeptOut,
+            ),
+            failed: false,
+          }
         : {
             text: kinFailureText(squashAtomCommandFailure(result), m(KIN_DEVICE_BACK_IN.failed)),
             failed: true,
@@ -298,7 +303,11 @@ function KinBlockedDeviceRows(props: { readonly letting: ReturnType<typeof useLe
           key={device.sessionId}
           wrap
           title={kinDeviceLabel(device)}
-          detail={m(KIN_DEVICE_BACK_IN.detail)}
+          detail={
+            may
+              ? `${m(KIN_DEVICE_BACK_IN.detail)} ${m(KIN_DEVICE_BACK_IN.connect)}`
+              : m(KIN_DEVICE_BACK_IN.readOnly)
+          }
           control={
             may ? (
               <Button

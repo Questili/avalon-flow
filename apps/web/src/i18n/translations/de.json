@@ -24131,7 +24131,6 @@
       }
     ]
   ],
-  "67b66eee966f791e": "Dieses Gerät wurde abgemeldet. Ein neuer Kopplungslink meldet es wieder an, außer es wurde absichtlich abgemeldet: Dann lässt es ein Besitzer zuerst in den Einstellungen wieder zu.",
   "6762a8f0a8394ec0": "Absichtlich abgemeldet. Es kann sich erst wieder anmelden, wenn du es wieder zulässt.",
   "aa3fd36bf3663173": "Wieder zulassen",
   "9f1a3dbf02522a3e": "Es kann sich jetzt wieder anmelden: Kopple es wie gewohnt.",
@@ -24140,5 +24139,9 @@
   "c66ef01e1ef9b918": "Mit neuem Link beitreten",
   "050f49dac20f6987": "Dein Zugriff auf Avalon Flow ist beendet",
   "d47b0a038928d75e": "Die Person, die Avalon Flow für dein Team verwaltet, hat deinen Zugriff entfernt oder dieses Telefon abgemeldet. Bitte sie um einen neuen Einladungslink. Hat sie dieses Telefon abgemeldet, lässt sie es zuerst in den Einstellungen wieder zu.",
-  "a5395022519b191e": "Die Person, die Avalon Flow für dein Team verwaltet, hat deinen Zugriff entfernt oder diesen Browser abgemeldet. Bitte sie um einen neuen Einladungslink. Hat sie diesen Browser abgemeldet, lässt sie ihn zuerst in den Einstellungen wieder zu."
+  "a5395022519b191e": "Die Person, die Avalon Flow für dein Team verwaltet, hat deinen Zugriff entfernt oder diesen Browser abgemeldet. Bitte sie um einen neuen Einladungslink. Hat sie diesen Browser abgemeldet, lässt sie ihn zuerst in den Einstellungen wieder zu.",
+  "c815e6b732003e88": "Dieses Gerät wurde abgemeldet. Ein neuer Kopplungslink meldet es wieder an, außer es wurde absichtlich abgemeldet: Dann lässt es der Besitzer zuerst in den Einstellungen wieder zu.",
+  "036093e877d1ec68": "Ist es noch in deinem T3 Connect-Konto angemeldet, kann es sich nach dem Wiederzulassen ohne neuen Link wieder anmelden.",
+  "98bec5786ed903a4": "Absichtlich abgemeldet. Nur der Besitzer kann es wieder zulassen.",
+  "ebe693ffebc71f82": "Es ist nicht ausgesperrt und kann sich schon wie gewohnt koppeln."
 }

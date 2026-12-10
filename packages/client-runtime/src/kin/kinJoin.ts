@@ -108,7 +108,7 @@ export const kinAccessEndedCopy = (device: "browser" | "phone", left = false) =>
       } as const)
     : ({
         title: msg("Your access to Avalon Flow has ended"),
-        // Signed out on purpose, the device is kept out until an owner lets it back in.
+        // Signed out on purpose, the device is kept out until the owner lets it back in.
         detail:
           device === "phone"
             ? msg(

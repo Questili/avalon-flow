@@ -1110,6 +1110,37 @@ export const make = Effect.gen(function* () {
       ];
     });
   });
+  /** As `pairedOwnerDevices`: a standard session, never a teammate's chat or a key's. */
+  const ownerScoped = (scopes: string) => {
+    const granted: ReadonlyArray<string> = Option.getOrElse(
+      decodeScopes(scopes),
+      (): ReadonlyArray<string> => [],
+    );
+    return (
+      !granted.includes(AuthKinChatScope) &&
+      AuthStandardClientScopes.every((scope) => granted.includes(scope))
+    );
+  };
+  /** Whether a session was one of the owner's own devices with a device key. */
+  const ownerKeyedDevice = Effect.fn("KinPeople.ownerKeyedDevice")(function* (sessionId: string) {
+    const [row] = yield* sql<{ scopes: string }>`SELECT s.scopes FROM kin_auth_session_keys k
+      JOIN auth_sessions s ON s.session_id = k.session_id
+      WHERE k.session_id = ${sessionId} AND s.subject <> ${KIN_MEMBER_SUBJECT}`.pipe(
+      Effect.mapError(sqlError("KinPeople.ownerKeyedDevice")),
+    );
+    return row !== undefined && ownerScoped(row.scopes);
+  });
+  /** A person still in the company: a removed person's devices are neither shown kept out nor let in. */
+  const present = Effect.fn("KinPeople.present")(function* (
+    orgId: KinOrgId,
+    personId: KinPersonId,
+  ) {
+    const rows = yield* sql`SELECT 1 FROM kin_people WHERE org_id = ${orgId}
+      AND person_id = ${personId} AND removed_at IS NULL`.pipe(
+      Effect.mapError(sqlError("KinPeople.present")),
+    );
+    return rows.length > 0;
+  });
   /**
    * The owner's own devices signed out on purpose and still kept out, one per device key: the
    * newest session it had. Signing out drops their pairing marks, so they are found by their keys.
@@ -1130,21 +1161,13 @@ export const make = Effect.gen(function* () {
       FROM kin_auth_session_keys k JOIN auth_sessions s ON s.session_id = k.session_id
       WHERE s.revoked_at IS NOT NULL AND s.subject <> ${KIN_MEMBER_SUBJECT}
         AND ${proofKeyRevoked(sql, sql`k.proof_key_thumbprint`)}
-        AND s.issued_at = (SELECT MAX(o.issued_at) FROM kin_auth_session_keys ok
+        AND NOT EXISTS (SELECT 1 FROM kin_auth_session_keys ok
           JOIN auth_sessions o ON o.session_id = ok.session_id
-          WHERE ok.proof_key_thumbprint = k.proof_key_thumbprint)
+          WHERE ok.proof_key_thumbprint = k.proof_key_thumbprint AND ok.session_id <> k.session_id
+            AND (o.issued_at > s.issued_at OR (o.issued_at = s.issued_at AND o.session_id > s.session_id)))
       ORDER BY s.issued_at DESC`.pipe(Effect.mapError(sqlError("KinPeople.blockedOwnerDevices")));
     return rows.flatMap((row) => {
-      const granted: ReadonlyArray<string> = Option.getOrElse(
-        decodeScopes(row.scopes),
-        (): ReadonlyArray<string> => [],
-      );
-      // As `pairedOwnerDevices`: a standard session, never a teammate's chat or a key's.
-      if (
-        granted.includes(AuthKinChatScope) ||
-        !AuthStandardClientScopes.every((scope) => granted.includes(scope))
-      )
-        return [];
+      if (!ownerScoped(row.scopes)) return [];
       return [
         {
           sessionId: row.sessionId,
@@ -1180,8 +1203,10 @@ export const make = Effect.gen(function* () {
     const rows = yield* deviceRows(input.orgId, input.personId);
     // Signed out on purpose and kept out: Let this device back in is offered for these.
     const blocked = new Set<string>();
+    const here = yield* present(input.orgId, input.personId);
     for (const r of rows)
       if (
+        here &&
         (r.revoked_at !== null || r.session_revoked_at !== null) &&
         (yield* deviceBlocked(r.session_id).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
@@ -1335,23 +1360,33 @@ export const make = Effect.gen(function* () {
         reason: "not_allowed",
         message: "This session cannot let devices back in.",
       });
-    const caller = yield* owner(session, input.orgId);
-    if (isOwnerHimself(identity.owner, input.personId)) {
-      if (!isOwnerHimself(identity.owner, caller.personId)) return yield* denied;
-      const kept = yield* blockedOwnerDevices();
-      if (!kept.some((device) => device.sessionId === input.sessionId)) return yield* missing;
-    } else {
-      yield* mayActOn(caller, input.orgId, input.personId);
-      yield* person(input.orgId, input.personId);
-      const rows = yield* deviceRows(input.orgId, input.personId);
-      if (!rows.some((r) => r.session_id === input.sessionId)) return yield* missing;
-    }
-    const lifted = yield* letBackIn(input.sessionId).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.mapError(sqlError("KinPeople.letDeviceBackIn")),
-    );
-    if (lifted) yield* refresh.touch(input.orgId, "people");
-    return { letBackIn: lifted };
+    // Who may, whose device, and the lift: one transaction, so a sign-out or a change of access
+    // that lands meanwhile is seen before anything is written.
+    const outcome = yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const caller = yield* owner(session, input.orgId);
+          if (isOwnerHimself(identity.owner, input.personId)) {
+            if (!isOwnerHimself(identity.owner, caller.personId)) return yield* denied;
+            if (!(yield* ownerKeyedDevice(input.sessionId))) return yield* missing;
+          } else {
+            yield* mayActOn(caller, input.orgId, input.personId);
+            yield* person(input.orgId, input.personId);
+            if (!(yield* present(input.orgId, input.personId))) return yield* missing;
+            const rows = yield* deviceRows(input.orgId, input.personId);
+            if (!rows.some((r) => r.session_id === input.sessionId)) return yield* missing;
+          }
+          return yield* letBackIn(input.sessionId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.mapError(sqlError("KinPeople.letDeviceBackIn")),
+          );
+        }),
+      )
+      .pipe(Effect.mapError(sqlError("KinPeople.letDeviceBackIn")));
+    // A row drawn before a newer session on that device: what it names is no longer the device's state.
+    if (outcome === "stale") return yield* missing;
+    if (outcome === "lifted") yield* refresh.touch(input.orgId, "people");
+    return { letBackIn: outcome === "lifted" };
   });
   const linkDevice = Effect.fn("KinPeople.linkDevice")(function* (
     session: AuthenticatedSession,

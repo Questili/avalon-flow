@@ -282,7 +282,7 @@ describe("kinJoinOffersApp", () => {
 });
 
 describe("kinAccessEndedCopy", () => {
-  it("tells a device signed out on purpose that an owner lets it back in from Settings", () => {
+  it("tells a device signed out on purpose that the owner lets it back in from Settings", () => {
     for (const device of ["phone", "browser"] as const) {
       const copy = kinAccessEndedCopy(device);
       expect(mFallback(copy.detail)).toBe(

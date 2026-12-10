@@ -147,7 +147,7 @@ export const KinPersonDevice = Schema.Struct({
   removable: Schema.optional(Schema.Boolean),
   /** Live coding-agent keys made on this device; removing it ends them. Absent from older hosts. */
   keysMade: Schema.optional(NonNegativeInt),
-  /** Signed out on purpose and kept out: it can't pair again until an owner lets it back in. */
+  /** Signed out on purpose and kept out: it can't pair again until the owner lets it back in. */
   blocked: Schema.optional(Schema.Boolean),
 });
 export type KinPersonDevice = typeof KinPersonDevice.Type;

@@ -24046,7 +24046,6 @@
       }
     ]
   ],
-  "67b66eee966f791e": "Este dispositivo cerró sesión. Un enlace de emparejamiento nuevo vuelve a iniciar su sesión, salvo que alguien lo desconectara a propósito: entonces un propietario lo vuelve a admitir primero desde Ajustes.",
   "6762a8f0a8394ec0": "Desconectado a propósito. No puede volver a iniciar sesión hasta que lo vuelvas a admitir.",
   "aa3fd36bf3663173": "Volver a admitir",
   "9f1a3dbf02522a3e": "Ya puede volver a iniciar sesión: emparéjalo como siempre.",
@@ -24055,5 +24054,9 @@
   "c66ef01e1ef9b918": "Unirse con un enlace nuevo",
   "050f49dac20f6987": "Tu acceso a Avalon Flow ha terminado",
   "d47b0a038928d75e": "La persona que administra el Avalon Flow de tu equipo te quitó el acceso o cerró la sesión de este teléfono. Pídele un enlace de invitación nuevo. Si cerró la sesión de este teléfono, primero lo vuelve a admitir desde Ajustes.",
-  "a5395022519b191e": "La persona que administra el Avalon Flow de tu equipo te quitó el acceso o cerró la sesión de este navegador. Pídele un enlace de invitación nuevo. Si cerró la sesión de este navegador, primero lo vuelve a admitir desde Ajustes."
+  "a5395022519b191e": "La persona que administra el Avalon Flow de tu equipo te quitó el acceso o cerró la sesión de este navegador. Pídele un enlace de invitación nuevo. Si cerró la sesión de este navegador, primero lo vuelve a admitir desde Ajustes.",
+  "c815e6b732003e88": "Este dispositivo cerró sesión. Un enlace de emparejamiento nuevo vuelve a iniciar su sesión, salvo que alguien lo desconectara a propósito: entonces el propietario lo vuelve a admitir primero desde Ajustes.",
+  "036093e877d1ec68": "Si sigue con la sesión iniciada en tu cuenta de T3 Connect, al volver a admitirlo podrá iniciar sesión de nuevo sin un enlace nuevo.",
+  "98bec5786ed903a4": "Desconectado a propósito. Solo el propietario puede volver a admitirlo.",
+  "ebe693ffebc71f82": "No está bloqueado, así que ya puede emparejarse como siempre."
 }

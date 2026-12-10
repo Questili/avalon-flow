@@ -33,8 +33,16 @@ export const KIN_DEVICES_COPY = {
 /** A device signed out on purpose and kept out, which an owner may let back in. */
 export const KIN_DEVICE_BACK_IN = {
   detail: msg("Signed out on purpose. It can't sign in again until you let it back in."),
+  // Once let back in, a device still in the owner's T3 Connect account can sign in again there.
+  connect: msg(
+    "If it's still signed in to your T3 Connect account, letting it back in lets it sign in again without a new link.",
+  ),
+  /** For whoever sees the row but can't let it in: a co-owner, or a session that doesn't manage access. */
+  readOnly: msg("Signed out on purpose. Only the owner can let it back in."),
   action: msg("Let back in"),
   done: msg("It can sign in again now: pair it the usual way."),
+  /** Nothing was kept out: never signed out on purpose, or let back in already. */
+  notKeptOut: msg("It isn't kept out, so it can already pair the usual way."),
   failed: msg("Couldn't let that device back in."),
 } as const;
 

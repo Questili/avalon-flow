@@ -5,6 +5,7 @@ import {
   AuthAccessWriteScope,
   AuthKinChatScope,
   AuthOrchestrationReadScope,
+  AuthKinTasksScope,
   CLIENT_GUARDED_RPC_SCOPES,
   KinPeopleSetAccessInput,
   AuthStandardClientScopes,
@@ -4195,14 +4196,125 @@ it.effect(
           (device) => device.blocked === true,
         ),
       );
-      // Once is enough: there is nothing left to let back in.
-      const repeat = yield* people.letDeviceBackIn(ownerSession, back).pipe(Effect.flip);
-      assert.strictEqual(repeat._tag === "KinChatError" ? repeat.reason : repeat._tag, "not_found");
+      // Once is enough: a second press says nothing was kept out, and changes nothing.
+      assert.deepStrictEqual(yield* people.letDeviceBackIn(ownerSession, back), {
+        letBackIn: false,
+      });
       // It pairs again the ordinary way.
       const again = yield* sessions.verify((yield* pairPhone()).access_token);
       assert.strictEqual(again.proofKeyThumbprint, "owner-phone");
       // And signing it out again keeps it out again.
       yield* people.revokeDevice(ownerSession, { ...back, sessionId: again.sessionId });
       assert.isTrue(yield* Effect.isFailure(pairPhone()));
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "letting a device back in acts only on the row pressed, as its newest sign-out, for the owner, and never for a removed person",
+  () =>
+    Effect.gen(function* () {
+      const people = yield* People.KinPeople;
+      const identity = yield* KinIdentity;
+      const auth = yield* EnvironmentAuth;
+      const sessions = yield* SessionStore;
+      const sql = yield* SqlClient.SqlClient;
+      const { orgId, personId: ownerId } = identity.owner;
+      yield* pairSession(ownerSession.sessionId);
+      const pairPhone = () =>
+        auth.createPairingLink({}).pipe(
+          Effect.flatMap((link) =>
+            auth.exchangeBootstrapCredentialForAccessToken(
+              link.credential,
+              undefined,
+              { deviceType: "mobile", label: "Rhea's phone" },
+              { proofKeyThumbprint: "owner-phone" },
+            ),
+          ),
+          Effect.flatMap((issued) => sessions.verify(issued.access_token)),
+          // Each pairing is a moment later, as on a real phone.
+          Effect.tap(() => TestClock.adjust("1 minute")),
+        );
+      const reason = (error: { readonly _tag: string }) =>
+        "reason" in error ? (error as { readonly reason: string }).reason : error._tag;
+      const first = yield* pairPhone();
+      const row = (sessionId: AuthSessionId) => ({ orgId, personId: ownerId, sessionId });
+      yield* people.revokeDevice(ownerSession, row(first.sessionId));
+
+      // A plain teammate's session and a coding-agent key are refused at the RPC and the service.
+      const invite = yield* people.createInvite(ownerSession, { orgId, displayName: "Arjun" });
+      const teammate = yield* sessions.verify(
+        (yield* people.accept({ secret: invite.secret })).accessToken,
+      );
+      const teammateId = (yield* identity.resolve(teammate))[0]!.personId;
+      const agentKey = {
+        ...ownerSession,
+        sessionId: AuthSessionId.make("agent-key"),
+        scopes: [AuthKinTasksScope],
+      };
+      for (const session of [teammate, agentKey]) {
+        assert.isTrue(
+          yield* Effect.isFailure(authorizeRpc(session.scopes, "kin.people.letDeviceBackIn", {})),
+        );
+        const refused = yield* people
+          .letDeviceBackIn(session, row(first.sessionId))
+          .pipe(Effect.flip);
+        assert.strictEqual(refused._tag, "KinChatError");
+      }
+      // A person and a session that don't belong together: no such device.
+      for (const mismatched of [
+        { orgId, personId: teammateId, sessionId: first.sessionId },
+        { orgId, personId: ownerId, sessionId: teammate.sessionId },
+      ])
+        assert.strictEqual(
+          reason(yield* people.letDeviceBackIn(ownerSession, mismatched).pipe(Effect.flip)),
+          "not_found",
+        );
+      assert.isTrue(yield* Effect.isFailure(pairPhone()), "still kept out");
+
+      // Let back in, paired again, signed out again: the older row no longer stands for it,
+      // so pressing it is refused and the newer sign-out keeps the phone out.
+      assert.deepStrictEqual(yield* people.letDeviceBackIn(ownerSession, row(first.sessionId)), {
+        letBackIn: true,
+      });
+      const second = yield* pairPhone();
+      yield* people.revokeDevice(ownerSession, row(second.sessionId));
+      assert.strictEqual(
+        reason(yield* people.letDeviceBackIn(ownerSession, row(first.sessionId)).pipe(Effect.flip)),
+        "not_found",
+      );
+      assert.isTrue(yield* Effect.isFailure(pairPhone()), "the newer sign-out holds");
+
+      // Signing out other devices keeps it out again after it was let back in.
+      assert.deepStrictEqual(yield* people.letDeviceBackIn(ownerSession, row(second.sessionId)), {
+        letBackIn: true,
+      });
+      const third = yield* pairPhone();
+      yield* auth.revokeOtherClientSessions(ownerSession.sessionId);
+      assert.isTrue(yield* Effect.isFailure(pairPhone()), "signed out with the others");
+      assert.deepStrictEqual(
+        (yield* people.listDevices(ownerSession, { orgId, personId: ownerId })).devices
+          .filter((device) => device.blocked === true)
+          .map((device) => device.sessionId),
+        [third.sessionId],
+      );
+
+      // A removed person's device is neither shown kept out nor let back in.
+      // Teammate sessions carry no device key today; this one is given one, as if they did.
+      yield* sql`INSERT INTO kin_auth_session_keys (session_id, proof_key_thumbprint, created_at,
+          individually_revoked) VALUES (${teammate.sessionId}, 'teammate-phone', 0, 2)`;
+      yield* sql`UPDATE auth_sessions SET revoked_at = ${"2026-12-01T00:00:00.000Z"}
+        WHERE session_id = ${teammate.sessionId}`;
+      const theirs = { orgId, personId: teammateId, sessionId: teammate.sessionId };
+      const shown = () =>
+        people
+          .listDevices(ownerSession, { orgId, personId: teammateId })
+          .pipe(Effect.map(({ devices }) => devices.some((device) => device.blocked === true)));
+      assert.isTrue(yield* shown(), "kept out while they are here");
+      yield* people.removeAccess(ownerSession, { orgId, personId: teammateId });
+      assert.isFalse(yield* shown());
+      assert.strictEqual(
+        reason(yield* people.letDeviceBackIn(ownerSession, theirs).pipe(Effect.flip)),
+        "not_found",
+      );
     }).pipe(Effect.provide(layer)),
 );

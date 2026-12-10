@@ -14895,7 +14895,6 @@
       }
     ]
   ],
-  "67b66eee966f791e": "Este dispositivo foi desconectado. Um novo link de pareamento o conecta de novo, a menos que alguém o tenha desconectado de propósito: nesse caso, um dono permite a volta dele primeiro em Configurações.",
   "6762a8f0a8394ec0": "Desconectado de propósito. Ele só pode entrar de novo depois que você permitir a volta dele.",
   "aa3fd36bf3663173": "Permitir volta",
   "9f1a3dbf02522a3e": "Ele já pode entrar de novo: pareie como sempre.",
@@ -14907,5 +14906,9 @@
   "050f49dac20f6987": "Seu acesso ao Avalon Flow terminou",
   "d47b0a038928d75e": "A pessoa que administra o Avalon Flow da sua equipe removeu seu acesso ou desconectou este telefone. Peça a ela um novo link de convite. Se ela desconectou este telefone, primeiro permite a volta dele em Configurações.",
   "a5395022519b191e": "A pessoa que administra o Avalon Flow da sua equipe removeu seu acesso ou encerrou a sessão neste navegador. Peça a ela um novo link de convite. Se ela encerrou a sessão neste navegador, primeiro permite a volta dele em Configurações.",
-  "38f50c615edacd5f": "Seu Avalon Flow encerrou o login deste telefone. Se ele ficou 30 dias sem uso, entre novamente com um novo link de pareamento do computador onde ele roda. Se alguém o desconectou de propósito, peça a um dono que permita a volta deste telefone em Configurações primeiro; depois, um novo link funciona."
+  "c815e6b732003e88": "Este dispositivo foi desconectado. Um novo link de pareamento o conecta de novo, a menos que alguém o tenha desconectado de propósito: nesse caso, o dono permite a volta dele primeiro em Configurações.",
+  "036093e877d1ec68": "Se ele ainda estiver conectado à sua conta do T3 Connect, permitir a volta deixa que ele entre de novo sem um novo link.",
+  "98bec5786ed903a4": "Desconectado de propósito. Só o dono pode permitir a volta dele.",
+  "ebe693ffebc71f82": "Ele não está bloqueado, então já pode parear como sempre.",
+  "e90a5abff6a1b28c": "Seu Avalon Flow encerrou o login deste telefone. Se ele ficou 30 dias sem uso, entre novamente com um novo link de pareamento do computador onde ele roda. Se alguém o desconectou de propósito, peça ao dono que permita a volta deste telefone em Configurações primeiro; depois, um novo link funciona."
 }

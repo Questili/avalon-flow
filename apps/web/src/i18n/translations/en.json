@@ -23749,7 +23749,6 @@
       }
     ]
   ],
-  "67b66eee966f791e": "This device was signed out. A new pairing link signs it in again, unless it was signed out on purpose: then an owner lets it back in from Settings first.",
   "6762a8f0a8394ec0": "Signed out on purpose. It can't sign in again until you let it back in.",
   "aa3fd36bf3663173": "Let back in",
   "9f1a3dbf02522a3e": "It can sign in again now: pair it the usual way.",
@@ -23758,5 +23757,9 @@
   "c66ef01e1ef9b918": "Join with a new link",
   "050f49dac20f6987": "Your access to Avalon Flow has ended",
   "d47b0a038928d75e": "Whoever runs your team's Avalon Flow removed your access or signed this phone out. Ask them for a new join link. If they signed this phone out, they let it back in from Settings first.",
-  "a5395022519b191e": "Whoever runs your team's Avalon Flow removed your access or signed this browser out. Ask them for a new join link. If they signed this browser out, they let it back in from Settings first."
+  "a5395022519b191e": "Whoever runs your team's Avalon Flow removed your access or signed this browser out. Ask them for a new join link. If they signed this browser out, they let it back in from Settings first.",
+  "c815e6b732003e88": "This device was signed out. A new pairing link signs it in again, unless it was signed out on purpose: then the owner lets it back in from Settings first.",
+  "036093e877d1ec68": "If it's still signed in to your T3 Connect account, letting it back in lets it sign in again without a new link.",
+  "98bec5786ed903a4": "Signed out on purpose. Only the owner can let it back in.",
+  "ebe693ffebc71f82": "It isn't kept out, so it can already pair the usual way."
 }

@@ -11,6 +11,8 @@ const host = vi.hoisted(() => ({
   refuseRemove: false,
   mayLetIn: true,
   letIn: [] as string[],
+  /** How the host answers Let back in. */
+  letInAnswer: "lifted" as "lifted" | "notKeptOut" | "refused",
 }));
 
 vi.mock("../state/session", async (importOriginal) => ({
@@ -28,6 +30,16 @@ vi.mock("../state/use-atom-command", async () => {
       async ({ input }: { readonly input: { readonly sessionId?: string } }) => {
         if (command.label === "kin:device:let-back-in") {
           host.letIn.push(input.sessionId ?? "");
+          if (host.letInAnswer === "refused")
+            return AsyncResult.failure(
+              Cause.fail(
+                new KinChatError({
+                  reason: "not_allowed",
+                  message: "This session cannot let devices back in.",
+                }),
+              ),
+            );
+          if (host.letInAnswer === "notKeptOut") return AsyncResult.success({ letBackIn: false });
           // Let back in: the list reads it as signed out, no longer kept out.
           if (Array.isArray(host.devices))
             host.devices = host.devices.map((one) =>
@@ -107,6 +119,7 @@ function setup(over: Partial<typeof host>) {
     refuseRemove: false,
     mayLetIn: true,
     letIn: [],
+    letInAnswer: "lifted",
     ...over,
   });
 }
@@ -183,7 +196,9 @@ describe("the owner's own device signed out on purpose", () => {
     await expect.element(page.getByText("Studio laptop")).not.toBeInTheDocument();
     await expect
       .element(
-        page.getByText("Signed out on purpose. It can't sign in again until you let it back in."),
+        page.getByText(
+          "Signed out on purpose. It can't sign in again until you let it back in. If it's still signed in to your T3 Connect account, letting it back in lets it sign in again without a new link.",
+        ),
       )
       .toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Let back in Rhea's invented phone" }));
@@ -197,10 +212,13 @@ describe("the owner's own device signed out on purpose", () => {
       .toBeVisible();
   });
 
-  it("offers no action to a session that may not let devices in", async () => {
+  it("tells a session that may not let devices in who can, and offers it nothing", async () => {
     setup({ devices: blocked(), mayLetIn: false });
     await using _screen = await render(owned());
-    await expect.element(page.getByText(/^Signed out on purpose\./)).toBeVisible();
+    await expect
+      .element(page.getByText("Signed out on purpose. Only the owner can let it back in."))
+      .toBeVisible();
+    await expect.element(page.getByText(/until you let it back in/)).not.toBeInTheDocument();
     await expect
       .element(page.getByRole("button", { name: /^Let back in/ }))
       .not.toBeInTheDocument();
@@ -213,5 +231,25 @@ describe("the owner's own device signed out on purpose", () => {
     setup({ devices: blocked() });
     await using _mine = await render(screen());
     await expect.element(page.getByText(/^Signed out on purpose\./)).not.toBeInTheDocument();
+  });
+
+  it("says what is true when nothing was kept out, and shows a refusal in the host's words", async () => {
+    setup({ devices: blocked(), letInAnswer: "notKeptOut" });
+    {
+      await using _screen = await render(owned());
+      await userEvent.click(
+        page.getByRole("button", { name: "Let back in Rhea's invented phone" }),
+      );
+      await expect
+        .element(page.getByText("It isn't kept out, so it can already pair the usual way."))
+        .toBeVisible();
+      await expect.element(page.getByText(/It can sign in again now/)).not.toBeInTheDocument();
+    }
+    setup({ devices: blocked(), letInAnswer: "refused" });
+    await using _screen = await render(owned());
+    await userEvent.click(page.getByRole("button", { name: "Let back in Rhea's invented phone" }));
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent("This session cannot let devices back in.");
   });
 });
