@@ -255,6 +255,33 @@ describe("kinDeferralCardView", () => {
     expect(offered(false, "zoya")).toEqual(["start_again"]);
     expect(offered(true, "rhea")).toEqual(["start_again"]);
     expect(offered(false, "arjun")).toEqual([]);
+    // Arjun stopped it himself: his own stop is his to undo.
+    const stoppedByArjun = deferral(
+      {
+        onDue: "remind",
+        closed: "cancelled",
+        actions: ["start_again"],
+        askedBy: { personId: "zoya", name: "Zoya" },
+        stoppedBy: "arjun",
+      },
+      { closedAt: DUE },
+    );
+    expect(
+      kinDeferralCardView(stoppedByArjun, "UTC", false, KinPersonId.make("arjun"))!.actions.map(
+        (action) => action.id,
+      ),
+    ).toEqual(["start_again"]);
+    // Set by someone who has left: no one is offered it.
+    const leftBy = deferral(
+      {
+        onDue: "remind",
+        closed: "cancelled",
+        actions: ["start_again"],
+        askedBy: { personId: "zoya", name: "Zoya", left: true },
+      },
+      { closedAt: DUE },
+    );
+    expect(kinDeferralCardView(leftBy, "UTC", true, KinPersonId.make("rhea"))!.actions).toEqual([]);
     // Closed with a reason and nothing to tap, it still says how it ended.
     const ended = deferral({ closed: "cancelled", actions: [] }, { closedAt: DUE });
     expect(kinDeferralIsBookkeeping(ended)).toBe(false);

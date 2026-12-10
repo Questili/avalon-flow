@@ -1,6 +1,12 @@
-import { rememberSchedule, reminderPerson, scheduledId } from "../scheduled/rows.ts";
+import {
+  personAccess,
+  rememberSchedule,
+  reminderPerson,
+  scheduleRows,
+  scheduledId,
+} from "../scheduled/rows.ts";
+import { canResume } from "../scheduled/controls.ts";
 import { LIVE_RUN_STATES, scheduledMoved } from "../scheduled/wait.ts";
-import { ownerLevelSql } from "../people/KinAccess.ts";
 import {
   KinChatId,
   type KinDeferralCard,
@@ -546,16 +552,22 @@ export const rearmDeferralRun = Effect.fn("KinTriggerService.rearmDeferralRun")(
     WHERE org_id = ${orgId} AND item_id = ${itemId} AND state = 'undone'
     RETURNING due_at AS "dueAt"`;
   if (rearmed.length === 0) return false;
-  // Started again after a delete from Scheduled: it is back there and runs. A pause it had goes
-  // too, except an owner-level pause on someone else's item, which only the owner level lifts.
-  const restarterOwnerLevel = sql`EXISTS (SELECT 1 FROM kin_people rp WHERE rp.org_id = ${orgId}
-    AND rp.person_id = ${restartedBy} AND ${sql.literal(ownerLevelSql("rp.org_id", "rp.person_id"))})`;
-  yield* sql`UPDATE kin_scheduled_control SET deleted_at = NULL,
-      paused_at = CASE WHEN paused_by_owner = 1 AND NOT ${restarterOwnerLevel} THEN paused_at END,
-      paused_by = CASE WHEN paused_by_owner = 1 AND NOT ${restarterOwnerLevel} THEN paused_by END,
-      note = CASE WHEN paused_by_owner = 1 AND NOT ${restarterOwnerLevel} THEN note END,
-      paused_by_owner = CASE WHEN paused_by_owner = 1 AND NOT ${restarterOwnerLevel} THEN 1 ELSE 0 END
-    WHERE org_id = ${orgId} AND id = ${scheduledId("once", itemId)}`;
+  // Started again after a delete from Scheduled: it is back there. A pause it had goes only when
+  // this person could Resume it (`canResume`): stopping and starting again never lifts more.
+  const scheduled = scheduledId("once", itemId);
+  yield* sql`UPDATE kin_scheduled_control SET deleted_at = NULL
+    WHERE org_id = ${orgId} AND id = ${scheduled} AND deleted_at IS NOT NULL`;
+  const [row] = yield* scheduleRows(sql, orgId, { id: scheduled, reader: restartedBy });
+  const person = yield* personAccess(sql, orgId, restartedBy);
+  if (
+    row !== undefined &&
+    person !== undefined &&
+    row.pausedAt !== null &&
+    canResume({ personId: restartedBy, access: person.access }, row)
+  )
+    yield* sql`UPDATE kin_scheduled_control SET paused_at = NULL, paused_by = NULL,
+        paused_by_owner = 0, note = NULL
+      WHERE org_id = ${orgId} AND id = ${scheduled}`;
   const dueId = deferralTriggerId(itemId, "due");
   let dueAt = rearmed[0]?.dueAt ?? null;
   if (dueAt === null) {
@@ -579,8 +591,9 @@ export const rearmDeferralRun = Effect.fn("KinTriggerService.rearmDeferralRun")(
     yield* sql`UPDATE kin_deferral_runs SET due_at = ${fireAt},
         snapshot_json = CASE WHEN json_valid(snapshot_json)
           THEN json_set(snapshot_json, '$.movedFrom',
-            COALESCE(json_extract(snapshot_json, '$.movedFrom'), ${dueAt}))
-          ELSE json_object('movedFrom', ${dueAt}) END
+            COALESCE(json_extract(snapshot_json, '$.movedFrom'), ${dueAt}),
+            '$.wasDue', COALESCE(json_extract(snapshot_json, '$.wasDue'), ${dueAt}))
+          ELSE json_object('movedFrom', ${dueAt}, 'wasDue', ${dueAt}) END
       WHERE org_id = ${orgId} AND item_id = ${itemId}`;
   const schedule = yield* encodeSchedule({ type: "once", runAt: iso(fireAt) });
   yield* sql`UPDATE kin_triggers SET enabled = 1, schedule_json = ${schedule},

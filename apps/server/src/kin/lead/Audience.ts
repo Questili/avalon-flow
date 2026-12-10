@@ -371,10 +371,13 @@ const dueSetters = Effect.fnUntraced(function* (turn: Turn) {
     SELECT json_extract(e.json, '$.subject.itemId') AS "itemId",
       json_extract(e.json, '$.subject.type') AS type,
       json_extract(e.json, '$.origin.personId') AS origin,
-      COALESCE(json_extract(e.json, '$.origin.chatId'), json_extract(e.json, '$.chatId')) AS chat,
+      -- The chat the turn answers: an event in the lead's own chat names none, as in peopleBehind.
+      COALESCE(json_extract(e.json, '$.origin.chatId'), json_extract(e.json, '$.chatId'),
+        l.owner_chat_id) AS chat,
       s.schedule_id IS NOT NULL AS native, s.said_by AS "saidBy", s.source_event AS source,
       COALESCE(s.deleted_at IS NOT NULL, 0) AS deleted
     FROM kin_events e
+    LEFT JOIN kin_leads l ON l.org_id = e.org_id AND l.agent_id = e.agent_id
     LEFT JOIN kin_schedules s ON s.org_id = e.org_id AND s.agent_id = e.agent_id
       AND s.schedule_id = json_extract(e.json, '$.subject.itemId')
     WHERE e.org_id = ${turn.orgId}
@@ -403,18 +406,22 @@ const dueSetters = Effect.fnUntraced(function* (turn: Turn) {
           : yield* memorySetter(turn.orgId, one.type, one.itemId);
       if (found.setter === null) return found;
       // An owner-level setter's run carries no person in its origin; anyone else's names them.
-      // That setter counts as the owner's own ask only while owner level now and still in the
-      // chat the turn answers (`ownerInChatSql`), as their own message there would.
+      // One rule either way: an owner-level setter counts as the owner level's own ask only while
+      // owner level now and still in the chat the turn answers (`ownerInChatSql`).
+      const named = one.origin === null || one.origin === found.setter;
+      const [level] = yield* sql<{ owner: number; inChat: number }>`SELECT ${sql.literal(
+        ownerLevelSql("p.org_id", "p.person_id"),
+      )} AS owner, ${
+        one.chat === null
+          ? sql`0`
+          : ownerInChatSql(sql, turn.orgId, sql`${one.chat}`, sql`p.person_id`)
+      } AS "inChat" FROM kin_people p WHERE p.org_id = ${turn.orgId}
+        AND p.person_id = ${found.setter} AND p.removed_at IS NULL`;
       const agrees =
-        one.origin === null
-          ? one.chat !== null &&
-            (yield* sql<{ ok: number }>`SELECT ${ownerInChatSql(
-              sql,
-              turn.orgId,
-              sql`${one.chat}`,
-              sql`${found.setter}`,
-            )} AS ok`)[0]?.ok === 1
-          : one.origin === found.setter;
+        named &&
+        level !== undefined &&
+        (one.origin === null ? level.owner === 1 : true) &&
+        (level.owner === 0 || level.inChat === 1);
       return agrees ? found : { setter: null, also: [...found.also, found.setter] };
     }),
   );

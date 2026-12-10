@@ -576,6 +576,8 @@ export const KinDeferralCard = Schema.Struct({
   actions: Schema.optional(Schema.Array(Schema.String)),
   /** The agent a decision card's [Start now] asks to start it, by name. */
   agent: Schema.optional(Schema.String),
+  /** Who stopped it, when a person did: they may start their own stop again. */
+  stoppedBy: Schema.optional(KinPersonId),
 });
 export type KinDeferralCard = typeof KinDeferralCard.Type;
 

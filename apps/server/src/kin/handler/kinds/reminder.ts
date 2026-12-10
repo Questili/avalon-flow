@@ -225,6 +225,8 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
     readonly title: string;
     readonly fire: KinTriggerFired;
     readonly fireAt: number;
+    /** When it was due: earlier than `fireAt` once started again past its due (`wasDue`). */
+    readonly dueWas: number;
     readonly now: number;
     readonly clock: TextClock;
     readonly fixed: boolean;
@@ -264,7 +266,7 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
       status: "due",
     } as const satisfies KinReminderCard;
     const widgetId = KinWidgetId.make(kinReminderWidgetId(orgId, itemId, fireAt));
-    const reminder = `Reminder: ${title}.${lateNote(fireAt, now, input.clock)}`;
+    const reminder = `Reminder: ${title}.${lateNote(input.dueWas, now, input.clock)}`;
     const fallbackBody = input.fixed
       ? reminder
       : `${reminder} (${input.leadName ?? "Your agent"} couldn't write this one, so Avalon Flow sent it.)`;
@@ -314,7 +316,7 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
           provenance: { _tag: "system" },
           dedupeKey,
           subject: { type: "reminder", itemId },
-          lateByMs: Math.max(0, now - fireAt),
+          lateByMs: Math.max(0, now - input.dueWas),
           origin: input.lead.origin ?? { agentId: input.lead.agentId, chatId },
           chatId,
         });
@@ -375,7 +377,7 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
         provenance: { _tag: "system" },
         dedupeKey,
         subject: { type: "reminder", itemId },
-        lateByMs: Math.max(0, now - fireAt),
+        lateByMs: Math.max(0, now - input.dueWas),
         ...(input.lead.origin === undefined ? {} : { origin: input.lead.origin }),
       });
       yield* deliveries.handOff(event, {
@@ -619,7 +621,7 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
           provenance: { _tag: "system" },
           dedupeKey: fire.fireId,
           subject: { type: "deferral", itemId, phase: "due" },
-          lateByMs: Math.max(0, now - fireAt),
+          lateByMs: Math.max(0, now - (fireAt === dueAt ? (snapshot.wasDue ?? fireAt) : fireAt)),
           ...(selfLead.origin === undefined ? {} : { origin: selfLead.origin }),
         });
         yield* queue.enqueue(queued);
@@ -641,6 +643,7 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
           title,
           fire,
           fireAt,
+          dueWas: fireAt === dueAt ? (snapshot.wasDue ?? fireAt) : fireAt,
           now,
           clock,
           fixed,

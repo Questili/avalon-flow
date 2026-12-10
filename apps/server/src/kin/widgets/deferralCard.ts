@@ -197,7 +197,8 @@ export const applyDeferralTap = Effect.fn("KinDeferralCard.apply")(function* (
     }
     case "monday": {
       const monday = Date.parse(nextMondayDue(now, yield* ownerZone(orgId)));
-      const { graceEndsAt: _grace, ...rest } = snapshot;
+      // A time someone chose is not late: a Monday move drops a restart's earlier due.
+      const { graceEndsAt: _grace, wasDue: _wasDue, ...rest } = snapshot;
       const moved = yield* encodeSnapshot({
         ...rest,
         ...deferralSnapshot(item.head, null),
@@ -253,7 +254,12 @@ export const applyDeferralTap = Effect.fn("KinDeferralCard.apply")(function* (
         ...widget,
         // Closing writes no words.
         audience: "chat",
-        state: { ...card, actions: START_AGAIN_ACTIONS, closed: "cancelled" },
+        state: {
+          ...card,
+          actions: START_AGAIN_ACTIONS,
+          closed: "cancelled",
+          stoppedBy: who.personId,
+        },
         expectedRevision: widget.revision,
         closedAt: at,
         updatedAt: at,

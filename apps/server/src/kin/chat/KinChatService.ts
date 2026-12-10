@@ -2148,7 +2148,12 @@ const make = Effect.gen(function* () {
         ...widget,
         // A tap's results are the card's own words, shown to whoever may tap it.
         audience: "chat",
-        state: { ...card, closed: "undone", actions: START_AGAIN_ACTIONS },
+        state: {
+          ...card,
+          closed: "undone",
+          actions: START_AGAIN_ACTIONS,
+          stoppedBy: identity.personId,
+        },
         expectedRevision: widget.revision,
         closedAt: at,
         updatedAt: at,
@@ -2641,8 +2646,10 @@ const make = Effect.gen(function* () {
     // A shared chat's own reminder or routine is its asker's, the owner's or a co-owner's.
     const asker = chatOwnAsker(widget);
     // A shared chat's own: its setter, or the owner or a co-owner by their live access.
+    // Start again is decided once, by its own rule (`FollowUps.restartFollowUp`).
     if (
       asker !== undefined &&
+      !(widget.type === "deferral" && request.actionId === "start_again") &&
       asker.personId !== identity.personId &&
       !(yield* ownerLevel(identity.orgId, identity.personId).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
@@ -2662,8 +2669,8 @@ const make = Effect.gen(function* () {
     )
       return yield* notAllowed;
     // A deferral is the company's: its taps are a live owner's or co-owner's, by company access,
-    // never by owning the chat. Its asker may Undo their own shared-chat reminder, and anyone who
-    // can see a cancelled or undone deferral's chat and title may start it again.
+    // never by owning the chat. Its asker may Undo their own shared-chat reminder; Start again is
+    // its setter's, the owner level's in its chat, or the stopper's own (`FollowUps` decides).
     if (
       widget.type === "deferral" &&
       request.actionId !== "start_again" &&

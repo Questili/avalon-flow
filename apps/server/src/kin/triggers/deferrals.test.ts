@@ -3681,3 +3681,85 @@ it.effect(
     }).pipe(Effect.provide(layerFor([followUp])));
   },
 );
+
+it.effect(
+  "started again past its due: the card says the new time, Undo works, and the start says how late it is",
+  () => {
+    const followUp = makeDeferral("def-1");
+    return Effect.gen(function* () {
+      yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      const chat = yield* Chat.KinChatService;
+      yield* (yield* TriggerService.KinTriggerService).syncItem(followUp);
+      assert.equal(outcome(yield* tap("undo")), "ok");
+      const later = dueAt + 3_600_000;
+      yield* TestClock.setTime(later);
+      // The same Start again tap sent twice gets one answer and starts it once.
+      const card = yield* cardOf("def-1");
+      const startAgain = {
+        widgetId: widgetFor("def-1"),
+        revision: card.revision,
+        actionId: "start_again",
+        value: "def-1",
+        clientActionId: "start-again-owner-once",
+      };
+      const ownerTaps = {
+        _tag: "person",
+        orgId,
+        personId: KinPersonId.make(`owner-${orgId}`),
+      } as const;
+      const first = yield* chat.act(ownerTaps, startAgain);
+      assert.deepStrictEqual(yield* chat.act(ownerTaps, startAgain), first);
+      const reopened = yield* cardOf("def-1");
+      assert.equal(reopened.dueAt, iso(later));
+      assert.deepStrictEqual(reopened.actions, ["undo"]);
+      // Its Undo acts on the time it now runs at.
+      assert.equal(outcome(yield* tap("undo")), "ok");
+      assert.equal((yield* runOf("def-1"))?.state, "undone");
+      assert.equal(outcome(yield* tap("start_again")), "ok");
+      yield* tick(later + 120_000);
+      const [started] = yield* starts();
+      assert.isDefined(started);
+      // Due an hour and more before it ran: the start says it was late, from its first due.
+      const late = (JSON.parse(started!.json) as { lateByMs: number }).lateByMs;
+      assert.isAtLeast(late, 3_600_000);
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM kin_events WHERE org_id = ${orgId} AND tag = 'deferral.due'`,
+        1,
+      );
+    }).pipe(Effect.provide(layerFor([followUp])));
+  },
+);
+
+it.effect(
+  "stopping and starting again never lifts a pause its restarter couldn't Resume: a co-owner on the owner's own reminder",
+  () => {
+    const reminder = makeDeferral("def-1", { on_due: "remind", said_by: `owner-${orgId}` });
+    const id = scheduledId("once", "def-1");
+    return Effect.gen(function* () {
+      yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      const service = yield* Scheduled.KinScheduled;
+      yield* (yield* TriggerService.KinTriggerService).syncItem(reminder);
+      yield* joinChat("meera", "co_owner");
+      const meera = { _tag: "person", orgId, personId: KinPersonId.make("meera") } as const;
+      yield* service.pause(ownerCaller, { orgId, id });
+      // The review's inference, checked: Resume refuses the co-owner on the owner's own.
+      assert.include(yield* service.resume(meera, { orgId, id }).pipe(Effect.flip), {
+        reason: "not_allowed",
+      });
+      const itemId = KinMemoryItemId.make("def-1");
+      assert.isTrue(yield* TriggerService.cancelDeferralRun({ orgId, itemId, now: startsAt }));
+      assert.isTrue(
+        yield* TriggerService.rearmDeferralRun({
+          orgId,
+          itemId,
+          now: startsAt,
+          restartedBy: KinPersonId.make("meera"),
+        }),
+      );
+      const [row] = yield* scheduleRows(sql, orgId, { id });
+      assert.isNotNull(row?.pausedAt ?? null, "still paused, as Resume would have left it");
+    }).pipe(Effect.provide(withScheduled([reminder])));
+  },
+);

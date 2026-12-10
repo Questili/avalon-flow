@@ -32,6 +32,7 @@ import { shortHash } from "../shortHash.ts";
 import { askerOf } from "../triggers/deferralOrigin.ts";
 import { cancelDeferralRun, rearmDeferralRun } from "../triggers/KinTriggerService.ts";
 import {
+  confirmText,
   deferralOpen,
   deferralWidgetId,
   makeDeferralCards,
@@ -48,6 +49,8 @@ import {
 } from "../work/teamView.ts";
 import type { WatchReader } from "./readRpcs.ts";
 import { iso } from "../dayText.ts";
+import { textLocale } from "../work/companyProfile.ts";
+import { ownerZone } from "../work/recordRows.ts";
 import { followUpsMoved, LIVE_RUN_STATES } from "../scheduled/wait.ts";
 
 export class KinFollowUpItems extends Context.Service<
@@ -194,9 +197,9 @@ const matchesDue = (head: MemoryItemHead, run: Run) => {
 
 /**
  * Single visibility rule shared by `list`, `stop`, and `start`: owner-level sees all org
- * follow-ups; the asker sees their own; any other teammate sees and may act only when they can
+ * follow-ups; the asker sees their own; any other teammate sees and may stop it only when they can
  * read the source message or posted card (with matching title) and every referenced record/word
- * in the title passes `titleMayName` and `unreadableBy`.
+ * in the title passes `titleMayName` and `unreadableBy`. Start again is narrower (`startAgain`).
  */
 const followUpAccess = Effect.fn("KinFollowUps.access")(function* (
   sql: SqlClient.SqlClient,
@@ -217,8 +220,9 @@ const followUpAccess = Effect.fn("KinFollowUps.access")(function* (
       (yield* titleMayName(orgId, reader, refs)) &&
       (yield* unreadableBy(orgId, reader.personId, head.title)) === undefined);
   const visible = owner || askedBy?.personId === reader.personId || canShowTitle;
-  // Start again, on the card and in the list: its setter, or owner level now and still in its
-  // chat (`ownerInChatSql`); owning the agent or a chat role never counts.
+  // Start again, on the card and in the list: its setter, someone owner level now and still in
+  // its chat (`ownerInChatSql`), or whoever stopped it, for their own stop. Owning the agent or a
+  // chat role never counts.
   const chat = run.cardChatId ?? head.chat ?? chatFromSource(head.source);
   const [inChat] =
     askedBy?.personId === reader.personId
@@ -229,7 +233,11 @@ const followUpAccess = Effect.fn("KinFollowUps.access")(function* (
             : ownerInChatSql(sql, orgId, sql`${chat}`, sql`p.person_id`)
         } AS ok FROM kin_people p WHERE p.org_id = ${orgId} AND p.person_id = ${reader.personId}
           AND p.removed_at IS NULL`;
-  const startAgain = visible && inChat?.ok === 1;
+  // Set by someone who has left: it can't run for them, so no one starts it again (as Resume).
+  const startAgain =
+    visible &&
+    askedBy?.left !== true &&
+    (inChat?.ok === 1 || (run.stoppedBy !== null && run.stoppedBy === reader.personId));
   return { visible, canShowTitle, askedBy, refs, card, startAgain };
 });
 
@@ -332,6 +340,7 @@ export const list = Effect.fn("KinFollowUps.list")(function* (
 
 /** Who may start a stopped follow-up again (`followUpAccess`'s `startAgain`), in their words. */
 export const START_AGAIN_REFUSAL = KIN_START_AGAIN_REFUSAL;
+export const SETTER_LEFT_REFUSAL = "No one can start again an item set by someone who has left.";
 
 const notFound = () =>
   new KinChatError({ reason: "not_found", message: "No such follow-up here." });
@@ -414,7 +423,12 @@ export const stop = Effect.fn("KinFollowUps.stop")(function* (
         const closed = yield* repo.updateWidget({
           ...widget.value,
           audience: "chat",
-          state: { ...card, actions: START_AGAIN_ACTIONS, closed: "cancelled" },
+          state: {
+            ...card,
+            actions: START_AGAIN_ACTIONS,
+            closed: "cancelled",
+            stoppedBy: effective.personId,
+          },
           expectedRevision: widget.value.revision,
           closedAt: at,
           updatedAt: at,
@@ -467,9 +481,9 @@ export const stop = Effect.fn("KinFollowUps.stop")(function* (
 });
 
 /**
- * Starts a stopped follow-up again: the one path for the list and the card's Start again. Whoever
- * may see it may restart it, and it then runs with the restarter's reach (`restartedBy`). False
- * when it is no longer open, its due moved, or its subject closed.
+ * Starts a stopped follow-up again: the one path for the list and the card's Start again, for
+ * whom `startAgain` allows. It then runs with the restarter's reach (`restartedBy`). False when it
+ * is no longer open, its due moved, or its subject closed.
  */
 export const restartFollowUp = Effect.fn("KinFollowUps.restart")(function* (
   orgId: KinOrgId,
@@ -487,7 +501,10 @@ export const restartFollowUp = Effect.fn("KinFollowUps.restart")(function* (
   const access = yield* followUpAccess(sql, orgId, effective, head, run);
   if (!access.visible) return yield* notFound();
   if (!access.startAgain)
-    return yield* new KinChatError({ reason: "not_allowed", message: START_AGAIN_REFUSAL });
+    return yield* new KinChatError({
+      reason: "not_allowed",
+      message: access.askedBy?.left === true ? SETTER_LEFT_REFUSAL : START_AGAIN_REFUSAL,
+    });
   if (
     !deferralOpen(head) ||
     run.state !== "undone" ||
@@ -512,12 +529,28 @@ export const restartFollowUp = Effect.fn("KinFollowUps.restart")(function* (
       graceEndsAt: _grace,
       note: _note,
       lateSince: _late,
+      stoppedBy: _stoppedBy,
       ...openCard
     } = access.card;
+    // Started again past its due, the run now fires at a new time: the card says that time, and
+    // its Undo acts on it, as a Monday move's does.
+    const [armed] = yield* sql<{ dueAt: number | null }>`SELECT due_at AS "dueAt"
+      FROM kin_deferral_runs WHERE org_id = ${orgId} AND item_id = ${itemId}`;
+    const dueAt = armed?.dueAt ?? Date.parse(openCard.dueAt);
+    const moved =
+      dueAt === Date.parse(openCard.dueAt)
+        ? {}
+        : {
+            dueAt: iso(dueAt),
+            text: confirmText(dueAt, openCard.onDue, {
+              zone: yield* ownerZone(orgId),
+              locale: yield* textLocale(orgId),
+            }),
+          };
     const reopened = yield* repo.updateWidget({
       ...widget.value,
       audience: "chat",
-      state: { ...openCard, actions: ["undo"] },
+      state: { ...openCard, ...moved, actions: ["undo"] },
       expectedRevision: widget.value.revision,
       closedAt: null,
       updatedAt: iso(now),

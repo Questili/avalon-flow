@@ -15,6 +15,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { KinChatHub } from "../chat/KinChatHub.ts";
+import * as Chat from "../chat/KinChatService.ts";
+import { iso } from "../dayText.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import { MemorySyncHooks } from "../memory/Memory.ts";
 import { withRuns } from "../triggers/deferralRuns.ts";
@@ -589,5 +591,89 @@ it.effect(
       yield* FollowUps.remove(orgId, arjun, shared.id);
       assert.isUndefined(yield* stoppedFor(arjun));
       assert.deepStrictEqual(yield* stoppedFor(zoya), before);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+);
+
+it.effect(
+  "whoever stopped it may start their own stop again; past its due the reopened card says the new time and its Undo works while an owner's pause holds it",
+  () =>
+    Effect.gen(function* () {
+      yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      const repo = yield* Repository.KinChatRepository;
+      const widgetId = KinWidgetId.make(`deferral:${orgId}:${shared.id}`);
+      // The group's own reminder, its card in the group, as arming in a shared chat posts it.
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+          author_role, kind, body, mentions_json, status, created_at)
+        VALUES ('card-msg', ${orgId}, 'chat-group', 2, 'system', 'member', 'system', 'Reminder',
+          '[]', 'posted', '2026-11-24T12:01:00.000Z')`;
+      yield* sql`UPDATE kin_chats SET last_seq = 2 WHERE org_id = ${orgId} AND chat_id = 'chat-group'`;
+      yield* sql`INSERT INTO kin_widgets (widget_id, org_id, chat_id, message_id, widget_class,
+          type, state_json, awaiting_json, revision, updated_at)
+        VALUES (${widgetId}, ${orgId}, 'chat-group', 'card-msg', 'native', 'deferral',
+          ${JSON.stringify({ itemId: shared.id, title: shared.title, text: "Set.", dueAt: shared.due, onDue: "remind", askedBy: { personId: zoya.personId, name: "Zoya" }, actions: ["undo"] })},
+          '[]', 1, '2026-11-24T12:01:00.000Z')`;
+      // The owner paused it: only the owner level lifts that pause.
+      yield* sql`INSERT INTO kin_scheduled_control (org_id, id, paused_at, paused_by, paused_by_owner)
+        VALUES (${orgId}, ${`deferral:${shared.id}:due`}, 1, ${rhea.personId}, 1)
+        ON CONFLICT (org_id, id) DO UPDATE SET paused_at = 1, paused_by = excluded.paused_by,
+          paused_by_owner = 1`;
+      const startAgainFor = (who: typeof rhea) =>
+        FollowUps.list(orgId, who).pipe(
+          Effect.map(
+            ({ followUps }) =>
+              followUps.find((one) => one.itemId === shared.id)?.startAgain === true,
+          ),
+        );
+      // Arjun stops it: neither its setter nor owner level, but the stop is his to undo.
+      yield* FollowUps.stop(orgId, arjun, shared.id);
+      assert.isTrue(yield* startAgainFor(arjun));
+      const later = Date.parse(shared.due ?? "") + 3_600_000;
+      yield* TestClock.setTime(later);
+      yield* FollowUps.start(orgId, arjun, shared.id);
+      const [control] = yield* sql<{ paused: number }>`SELECT paused_at IS NOT NULL AS paused
+        FROM kin_scheduled_control WHERE org_id = ${orgId} AND id = ${`deferral:${shared.id}:due`}`;
+      assert.equal(control?.paused, 1, "the owner's pause holds it");
+      const card = Option.getOrThrow(yield* repo.getWidget({ orgId, widgetId }));
+      assert.isNull(card.closedAt);
+      assert.deepInclude(card.state, { dueAt: iso(later), actions: ["undo"] });
+      // Zoya asked for it: her Undo acts on the time it now runs at.
+      yield* (yield* Chat.KinChatService).act(
+        { _tag: "person", orgId, personId: zoya.personId },
+        {
+          widgetId,
+          revision: card.revision,
+          actionId: "undo",
+          value: shared.id,
+          clientActionId: "undo-after-restart",
+        },
+      );
+      const [run] = yield* sql<{ state: string }>`SELECT state FROM kin_deferral_runs
+        WHERE org_id = ${orgId} AND item_id = ${shared.id}`;
+      assert.equal(run?.state, "undone");
+      // Someone else's stop is not Arjun's to undo.
+      yield* TestClock.setTime(later + 60_000);
+      assert.isFalse(yield* startAgainFor(arjun));
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+);
+
+it.effect(
+  "a follow-up whose setter has left is not offered again, and can't be started again",
+  () =>
+    Effect.gen(function* () {
+      yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      yield* FollowUps.stop(orgId, rhea, shared.id);
+      yield* sql`UPDATE kin_people SET removed_at = '2026-11-25T09:00:00.000Z'
+      WHERE org_id = ${orgId} AND person_id = ${zoya.personId}`;
+      const listed = (yield* FollowUps.list(orgId, rhea)).followUps.find(
+        (one) => one.itemId === shared.id,
+      );
+      assert.isDefined(listed?.stopped);
+      assert.isUndefined(listed?.startAgain);
+      assert.deepInclude(yield* FollowUps.start(orgId, rhea, shared.id).pipe(Effect.flip), {
+        reason: "not_allowed",
+        message: FollowUps.SETTER_LEFT_REFUSAL,
+      });
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
 );

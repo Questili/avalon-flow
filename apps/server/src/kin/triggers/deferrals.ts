@@ -106,6 +106,8 @@ export const DeferralSnapshot = Schema.Struct({
   restartedBy: Schema.optional(KinPersonId),
   /** The event the item was set from, so its due turn can name who set it (`memorySetter`). */
   setFrom: Schema.optional(KinEventId),
+  /** Started again past this due time: it fires at once, and is late by that. */
+  wasDue: Schema.optional(Schema.Number),
 });
 export type DeferralSnapshot = typeof DeferralSnapshot.Type;
 
@@ -242,7 +244,8 @@ export const START_AGAIN_ACTIONS = ["start_again"];
 
 /**
  * A follow-up started again by someone removed from the company since: it no longer runs for
- * them. Its run goes back to stopped, where anyone who can see it may start it again.
+ * them. Its run goes back to stopped, where its setter or the owner level in its chat may start
+ * it again.
  */
 export const stopIfRestarterLeft = Effect.fn("Deferrals.stopIfRestarterLeft")(function* (
   sql: SqlClient.SqlClient,
@@ -431,6 +434,8 @@ export const makeDeferralCards = Effect.gen(function* () {
     readonly fired?: true;
     /** Its run is stopped, not ended: the card offers Start again (`START_AGAIN_ACTIONS`). */
     readonly restartable?: true;
+    /** The person who stopped it, who may start their own stop again. */
+    readonly stoppedBy?: KinPersonId;
   }) {
     const { orgId, itemId } = input;
     const widgetId = KinWidgetId.make(deferralWidgetId(orgId, itemId));
@@ -463,6 +468,7 @@ export const makeDeferralCards = Effect.gen(function* () {
         : {
             ...card,
             closed: input.closed ?? ("closed" in card ? card.closed : undefined),
+            ...(input.stoppedBy === undefined ? {} : { stoppedBy: input.stoppedBy }),
             actions: input.restartable
               ? START_AGAIN_ACTIONS
               : input.fired
@@ -532,9 +538,11 @@ export const makeDeferralStarter = Effect.gen(function* () {
     const { orgId, itemId, dueAt, at, now } = input;
     const lead = yield* promiserLead(sql, orgId, input.item);
     if (lead === undefined) return false;
-    const [run] = yield* sql<{ restartedBy: KinPersonId | null }>`SELECT CASE
-        WHEN json_valid(snapshot_json) THEN json_extract(snapshot_json, '$.restartedBy') END
-        AS "restartedBy"
+    const [run] = yield* sql<{ restartedBy: KinPersonId | null; wasDue: number | null }>`SELECT
+        CASE WHEN json_valid(snapshot_json) THEN json_extract(snapshot_json, '$.restartedBy') END
+          AS "restartedBy",
+        CASE WHEN json_valid(snapshot_json) THEN json_extract(snapshot_json, '$.wasDue') END
+          AS "wasDue"
       FROM kin_deferral_runs WHERE org_id = ${orgId} AND item_id = ${itemId} AND due_at = ${dueAt}`;
     const restartedBy = run?.restartedBy ?? undefined;
     if (
@@ -577,7 +585,7 @@ export const makeDeferralStarter = Effect.gen(function* () {
           provenance: input.provenance,
           dedupeKey,
           subject: { type: "deferral", itemId, phase: "due" },
-          lateByMs: Math.max(0, at - dueAt),
+          lateByMs: Math.max(0, at - (run?.wasDue ?? dueAt)),
           ...(origin === undefined ? {} : { origin }),
           ...(input.chatId === undefined ? {} : { chatId: input.chatId }),
           ...(asked.length === 0 ? {} : { askedIn: asked.map((row) => row.wakeupId) }),

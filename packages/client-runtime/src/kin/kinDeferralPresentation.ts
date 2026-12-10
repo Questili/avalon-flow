@@ -424,7 +424,9 @@ export function kinDeferralCardView(
           // and it is the setter's or the owner level's (the host's `startAgain`); not a teammate's.
           actions:
             card.actions?.includes("start_again") === true &&
-            (ownerLevel !== false || (viewer !== null && card.askedBy?.personId === viewer))
+            card.askedBy?.left !== true &&
+            (ownerLevel !== false ||
+              (viewer !== null && (card.askedBy?.personId === viewer || card.stoppedBy === viewer)))
               ? [KIN_DEFERRAL_ACTIONS.start_again]
               : [],
         };
