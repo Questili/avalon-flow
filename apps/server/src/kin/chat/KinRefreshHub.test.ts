@@ -743,7 +743,8 @@ describe("KinRefreshHub", () => {
       kin_trigger_settings: ["triggers/routines.ts"],
       kin_visual_hosts: ["chat/KinVisualHosts.ts"],
       kin_money_budgets: ["work/budgets.ts"],
-      kin_bill_reads: ["work/bills.ts"],
+      // The host's clear of every chat marks reads in flight unreadable with the server stopped.
+      kin_bill_reads: ["work/bills.ts", "chat/clearAllChats.ts"],
       kin_github_watch: ["github/GitHubWatch.ts"],
       kin_github_branch_guards: ["github/branchGuard.ts"],
       kin_github_owner_uses: [
@@ -796,8 +797,10 @@ describe("KinRefreshHub", () => {
       // A key's last use, written as the key is admitted, shows at the next read.
       kin_tasks_keys: ["tasksKey/TasksKeys.ts", "people/KinPeople.ts", "auth/linkedDevices.ts"],
       // A clear stamps open suggestions in the repository; `KinChatService.clear` tells the hub.
+      // The host's clear of every chat ends them with the server stopped.
       kin_recommendations: [
         "chat/KinChatRepository.ts",
+        "chat/clearAllChats.ts",
         "recommend/KinRecommend.ts",
         "recommend/card.ts",
       ],

@@ -77,7 +77,8 @@ import {
 import { dismissedSystemLineSql, messageForViewer } from "./messageView.ts";
 import { typedSql } from "./keySent.ts";
 import { syncAskOperations } from "../operations/Operations.ts";
-import { CARD_POINTERS, CLEARED_ASK_REASON, keptFileSql, MESSAGE_POINTERS } from "./clearedRefs.ts";
+import { CARD_POINTERS, CLEARED_ASK_REASON, MESSAGE_POINTERS } from "./clearedRefs.ts";
+import { keepFileNames } from "./keptFiles.ts";
 import {
   chatShared,
   readableBy,
@@ -1000,14 +1001,14 @@ export class KinChatRepository extends Context.Service<
     readonly endAgentThread: (
       input: Scope & { readonly threadId: ThreadId; readonly endedAt: IsoDateTime },
     ) => Effect.Effect<boolean, RepositoryError>;
+    /** How many of the chat's files a doc of its org uses: a clear leaves these. */
+    readonly docKeptFiles: (input: ChatScope) => Effect.Effect<number, RepositoryError>;
     /**
      * Deletes everything said in a chat; the chat, members, read positions and `last_seq` stay.
      * Turns answering it abort, sends and proposals waiting on its cards are cancelled, and rows
-     * elsewhere stop naming its messages and cards. Files a business row names stay
-     * (`clearedRefs.ts`). Returns what the caller finishes after the commit.
+     * elsewhere stop naming its messages and cards. Returns its files for the caller to delete
+     * after the commit, each unless a row that stays names it (`keptFiles.ts`).
      */
-    /** How many of the chat's files a doc of its org uses: a clear leaves these. */
-    readonly docKeptFiles: (input: ChatScope) => Effect.Effect<number, RepositoryError>;
     readonly clearChat: (
       input: ChatScope & { readonly clearedAt: IsoDateTime; readonly clearedAtMs: number },
     ) => Effect.Effect<
@@ -1026,6 +1027,8 @@ export class KinChatRepository extends Context.Service<
         /** A suggestion of Kin's waiting here ended unanswered (`kin_recommendations`). */
         readonly endedSuggestion: boolean;
         readonly removedPins: boolean;
+        /** Sends waiting on a Confirm here went stale. */
+        readonly staleSends: boolean;
       },
       RepositoryError
     >;
@@ -3349,9 +3352,8 @@ const make = Effect.gen(function* () {
           WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
         const about = sql`tag IN ('chat.message', 'widget.action', 'chat.reaction')
           AND json_extract(json, '$.messageId') IN (${said})`;
-        const attachments = yield* sql<{ id: string; kept: number; doc: number }>`
-          SELECT DISTINCT attachment_id AS id, ${keptFileSql(sql, input.orgId, "attachment_id")} AS kept,
-            ${docUses(input.orgId)} AS doc
+        const attachments = yield* sql<{ id: string; doc: number }>`
+          SELECT DISTINCT attachment_id AS id, ${docUses(input.orgId)} AS doc
           FROM kin_message_attachments
           WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}
           ORDER BY attachment_id`;
@@ -3402,6 +3404,7 @@ const make = Effect.gen(function* () {
         yield* sql`DELETE FROM kin_ping_deliveries WHERE org_id = ${input.orgId} AND message_id IN (${said})`;
         yield* sql`DELETE FROM kin_handoffs WHERE org_id = ${input.orgId} AND message_id IN (${said})`;
         yield* sql`DELETE FROM kin_reactions WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
+        yield* keepFileNames(sql, { ...input, keptAtMs: input.clearedAtMs });
         yield* sql`DELETE FROM kin_message_attachments WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
         // A removed card runs nothing: its sealed plans go, and the questions it asks close.
         const cards = sql`SELECT widget_id FROM kin_widgets
@@ -3467,10 +3470,7 @@ const make = Effect.gen(function* () {
         return {
           lastSeq: counters!.lastSeq,
           lastChangeSeq: counters!.lastChangeSeq,
-          attachmentIds: [
-            ...attachments.flatMap((row) => (row.kept === 1 ? [] : [row.id])),
-            ...unplaced.map((row) => row.id),
-          ],
+          attachmentIds: [...attachments.map((row) => row.id), ...unplaced.map((row) => row.id)],
           keptFiles: attachments.filter((row) => row.doc === 1).length,
           waiting,
           taskCards,
@@ -3478,6 +3478,7 @@ const make = Effect.gen(function* () {
           agentIds: [...new Set(dropped.map((row) => KinAgentId.make(row.agentId)))],
           endedSuggestion: ended.length > 0,
           removedPins: pins.length > 0,
+          staleSends: stale.length > 0,
         };
       },
       (effect) => sql.withTransaction(effect),

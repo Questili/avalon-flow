@@ -281,7 +281,7 @@ The timer does nothing until that file exists. Each run records its outcome in `
 
 ## Clearing every chat
 
-To start the chats over, `kin chats clear-all` empties every chat in the company for good: messages, cards, files sent only in chats, waiting items, open questions, queued chat work, sends still waiting on their Confirm, and the agents' conversations (each agent starts a new one, and its session transcripts are deleted). Chats, their members, bills and their photos, money, records, documents, Files, schedules, connections, people, agents, settings, the audit log and memory stay. It runs only with the server stopped:
+To start the chats over, `kin chats clear-all` empties every chat in the company for good: messages, cards, files sent only in chats, waiting items, open questions and suggestions, queued chat work, sends still waiting on their Confirm, old task discussion, and the agents' conversations (their T3 threads are deleted, each agent starts a new one, and their Claude and Codex session transcripts are deleted). Group and task chats go too, unless something that stays still posts to one (a mail rule, say); that one is kept empty and named. Direct chats and the Team room stay, empty. Bills, money, records, documents, Files, schedules, connections, people, agents, settings, the audit log and memory stay, and any file a row that stays still names keeps its bytes and still opens. It runs only with the server stopped:
 
 ```bash
 systemctl --user stop kin-server
@@ -291,7 +291,7 @@ kin chats clear-all --apply --backup /mnt/backup/kin/kin-YYYY-MM-DD
 systemctl --user start kin-server
 ```
 
-`--apply` refuses a backup that isn't a copy of the database as it is now or lacks a file it would delete. The database part is one transaction; files go after it commits, then a `VACUUM` rewrites the database so the deleted words don't stay in it (it needs free space about the database's size). To undo, restore that backup with [restore.md](restore.md). A second run finds nothing to clear.
+The dry run works on a private copy and writes nothing in the state folder. `--apply` refuses while mail confirmed in a chat is still going out (start the server, let it finish, and stop it again), and refuses a backup that is inside the state folder, isn't a copy of the database as it is now, or doesn't hold the same files. The transcripts are copied into the backup folder before they are deleted. The database part is one transaction; files go after it commits, then a `VACUUM` rewrites the database so the deleted words don't stay in it (it needs free space about the database's size), and an integrity check must pass. Deleted agent conversations are emptied in full when the server next starts. To undo, restore that backup with [restore.md](restore.md). A second run finds nothing to clear.
 
 ## Storage
 

@@ -25,8 +25,10 @@ import {
   KinListField,
   KinListId,
   type KinNamedFigure,
+  KinChatId,
   KinOrgId,
   KinPersonId,
+  KinRecordId,
   KinRecordKey,
   KinRecordState,
   KinWidgetId,
@@ -53,6 +55,8 @@ import { HandlersLayer } from "../../mcp/McpToolAccess.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { KinChatService } from "../chat/KinChatService.ts";
+import * as KinChatRepository from "../chat/KinChatRepository.ts";
+import { fileMentions, forgetFileNames } from "../chat/keptFiles.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { environment } from "../chat/TaskCard.testkit.ts";
 import { authorityLayer } from "../chat/WakeupAuthority.testkit.ts";
@@ -3459,6 +3463,71 @@ describe("invoices", () => {
 
 describe("the owner's taps", () => {
   const inr = (minor: number) => [{ minor, currency: "INR" }];
+
+  it.effect("a file kept on an entry still lists and stays editable once its chat is cleared", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* defined(1, {
+        name: "Vendor bills",
+        prefix: "VB",
+        amount: true,
+        fields: [{ label: "Bill", type: "file" }],
+      });
+      const asked = yield* turn(3, "A bill", ["bill.pdf", "photo.jpg"]);
+      const made = yield* LeadWork.create(scope, {
+        sourceEventId: asked,
+        records: [{ list: "vendor_bills", title: "Invented rent", amount: "50,000" }],
+      });
+      const key = made.records[0]!.key;
+      const records = yield* KinRecords.KinRecords;
+      const edit = (fields: Record<string, ReadonlyArray<string>>) =>
+        Effect.gen(function* () {
+          const row = yield* records.get(orgId, key);
+          return yield* OwnerWork.update(people, { orgId, key, rev: row!.rev, fields });
+        });
+      yield* edit({ bill: ["att-3-0"] });
+
+      // As KinChatService.clear does: the chat empties, and only files nothing names lose bytes.
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE status = 'running'`;
+      const repo = yield* KinChatRepository.KinChatRepository;
+      const cleared = yield* repo.clearChat({
+        orgId,
+        chatId: KinChatId.make("lead-chat"),
+        clearedAt: at,
+        clearedAtMs: Date.parse(at),
+      });
+      const named = yield* fileMentions(orgId, cleared.attachmentIds, "kin");
+      assert.deepStrictEqual([...named.keys()], ["att-3-0"]);
+      yield* forgetFileNames(
+        sql,
+        orgId,
+        cleared.attachmentIds.filter((id) => !named.has(id)),
+      );
+      assert.deepStrictEqual(yield* sql`SELECT COUNT(*) AS n FROM kin_messages`, [{ n: 0 }]);
+
+      const row = yield* records.get(orgId, key);
+      const after = yield* OwnerWork.get(people, {
+        orgId,
+        recordId: KinRecordId.make(row!.recordId),
+      });
+      assert.deepStrictEqual(
+        after.files?.map((file) => [file.attachmentId, file.name, file.mimeType]),
+        [["att-3-0", "bill.pdf", "image/jpeg"]],
+      );
+      // Saving the entry with its kept file, and a new one sent after the clear, still works.
+      yield* turn(5, "The second page", ["page-2.pdf"]);
+      const saved = yield* edit({ bill: ["att-3-0", "att-5-0"] });
+      assert.deepStrictEqual(
+        saved.files?.map((file) => file.name),
+        ["page-2.pdf", "bill.pdf"],
+      );
+      // A file from the cleared chat that nothing kept can't be put on it again.
+      assert.include(yield* Effect.flip(edit({ bill: ["att-3-0", "att-3-1"] })), {
+        reason: "not_found",
+      });
+    }).pipe(Effect.provide(Layer.provideMerge(KinChatRepository.layer, layer))),
+  );
 
   it.effect("edit every kind of detail, checked as an agent's are, and log each change", () =>
     Effect.gen(function* () {

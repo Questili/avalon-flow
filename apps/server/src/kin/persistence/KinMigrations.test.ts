@@ -466,6 +466,7 @@ describe("Kin migrations", () => {
           { name: "idx_kin_gate_hits_org_at" },
           { name: "idx_kin_gate_hits_org_chat_at" },
           { name: "idx_kin_gate_hits_org_wakeup_at" },
+          { name: "idx_kin_kept_files_org" },
           { name: "idx_kin_lead_access_person" },
           { name: "idx_kin_lead_deliveries_pending" },
           { name: "idx_kin_leads_org_domain" },
@@ -6119,6 +6120,26 @@ it.effect("K284 adds the hot-path indexes once and is safe to run twice", () =>
     yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 284`;
     assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(284));
     assert.deepStrictEqual(yield* indexes, names);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("K287 adds the kept files table once and is safe to run twice", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* runKinMigrations();
+    const columns = sql<{ name: string }>`SELECT name FROM pragma_table_info('kin_kept_files')
+      ORDER BY cid`;
+    const names = ["attachment_id", "org_id", "name", "mime_type", "size_bytes", "kept_at"];
+    assert.deepStrictEqual(
+      (yield* columns).map((column) => column.name),
+      names,
+    );
+    yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 287`;
+    assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(287));
+    assert.deepStrictEqual(
+      (yield* columns).map((column) => column.name),
+      names,
+    );
   }).pipe(Effect.provide(layer)),
 );
 

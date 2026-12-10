@@ -162,6 +162,7 @@ import { turnSensitive } from "../work/sensitiveReads.ts";
 import {
   KIN_OWNER_LEVEL,
   PICTURE_DOC_ORIGIN,
+  personSees,
   pictureFileReader,
   viewerOfPeople,
 } from "../work/teamView.ts";
@@ -169,6 +170,7 @@ import { hasTurnChanges } from "../lead/turnChanges.ts";
 import * as Repository from "./KinChatRepository.ts";
 import type { WriteAudience } from "./KinChatRepository.ts";
 import { KinAttachmentStore } from "./KinAttachmentStore.ts";
+import { fileMentions, forgetFileNames } from "./keptFiles.ts";
 import { KinIdentity, type AgentIdentity, type PersonIdentity } from "./KinIdentity.ts";
 import { finishPersonJoin, onPersonJoined } from "../lead/ChatSharing.ts";
 import { queueForMessage, showQueuedLine } from "../lead/queueForMessage.ts";
@@ -3887,6 +3889,7 @@ const make = Effect.gen(function* () {
         yield* hub.publish({ type: "waiting.updated", orgId: chat.orgId, item });
       if (cleared.removedPins) yield* refresh.touch(chat.orgId, "pins");
       if (cleared.endedSuggestion) yield* refresh.touch(chat.orgId, "recommendations");
+      if (cleared.staleSends) yield* refresh.touch(chat.orgId, "connections");
       yield* hub.publish({
         type: "chat.cleared",
         orgId: chat.orgId,
@@ -3909,8 +3912,15 @@ const make = Effect.gen(function* () {
               yield* syncQueued(presence.value, chat.orgId, agentId).pipe(
                 Effect.provideService(SqlClient.SqlClient, sql),
               );
-          if (Option.isSome(attachmentStore))
-            yield* attachmentStore.value.remove(cleared.attachmentIds);
+          if (Option.isSome(attachmentStore)) {
+            // Only Kin's own rows: an agent's transcript quoting a file never needs its bytes.
+            const named = yield* fileMentions(chat.orgId, cleared.attachmentIds, "kin").pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+            );
+            const gone = cleared.attachmentIds.filter((id) => !named.has(id.toLowerCase()));
+            yield* attachmentStore.value.remove(gone);
+            yield* forgetFileNames(sql, chat.orgId, gone);
+          }
         }).pipe(
           Effect.catchCause((cause) =>
             Effect.logWarning("Kin clear chat follow-up failed", {
@@ -4703,9 +4713,29 @@ const make = Effect.gen(function* () {
             ),
             Effect.mapError(toPersistenceSqlError("KinChatService.attachmentReadable")),
           );
+        // A file kept once its chat was cleared: for the owner level, and whoever sees an entry
+        // that holds it.
+        const keptReadable = Effect.fn("KinChatService.keptReadable")(
+          function* (identity: PersonIdentity) {
+            const kept = yield* sql`SELECT 1 FROM kin_kept_files
+              WHERE org_id = ${identity.orgId} AND lower(attachment_id) = ${attachmentId} LIMIT 1`;
+            if (kept.length === 0) return false;
+            if (yield* ownerLevel(identity.orgId, identity.personId)) return true;
+            const entries = yield* sql`SELECT 1 FROM kin_records r, json_each(r.fields_json) f
+              WHERE r.org_id = ${identity.orgId} AND f.type = 'array'
+                AND EXISTS (SELECT 1 FROM json_each(f.value) v WHERE lower(v.value) = ${attachmentId})
+                AND ${personSees(sql, identity.personId)} LIMIT 1`;
+            return entries.length > 0;
+          },
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.mapError(toPersistenceSqlError("KinChatService.attachmentReadable")),
+        );
         if (Option.isNone(owner)) {
           const people = "_tag" in caller ? [caller] : caller;
-          for (const person of people) if (yield* billReadable(person)) return true;
+          for (const person of people) {
+            if (yield* billReadable(person)) return true;
+            if (yield* keptReadable(person)) return true;
+          }
           return yield* docFileReadable(caller, attachmentId);
         }
         const identity =
