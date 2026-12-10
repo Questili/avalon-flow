@@ -10,6 +10,7 @@ import { SelectableMarkdownText } from "../../../native/SelectableMarkdownText";
 import { useOpenPullRequest } from "../../../native/useOpenPullRequest";
 import { useMarkdownPreviewStyles } from "../../files/FileMarkdownPreview";
 import { kinFileTextOf } from "../state/kinFileText";
+import { useKinRetry } from "../state/useKinReconnect";
 import { KinLoadFailed } from "./KinLoadFailed";
 import { KinWorkLoading } from "./KinWorkPieces";
 
@@ -19,7 +20,14 @@ import { KinWorkLoading } from "./KinWorkPieces";
  */
 export function KinFileText(props: FileText) {
   const [attempt, setAttempt] = useState(0);
-  return <KinFileTextRead key={attempt} {...props} onRetry={() => setAttempt((one) => one + 1)} />;
+  const retry = useKinRetry(props.environmentId);
+  return (
+    <KinFileTextRead
+      key={attempt}
+      {...props}
+      onRetry={() => retry(() => setAttempt((one) => one + 1))}
+    />
+  );
 }
 
 type FileText = {

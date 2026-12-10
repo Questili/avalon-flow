@@ -31,6 +31,7 @@ import { useConnectionController } from "../../connection/useConnectionControlle
 import type { KinPushLeave } from "../notifications/kinPushRegistration";
 import { kinLeavingAtom, kinLetGo } from "./kinLeaving";
 import { kinCachedOrgsAtom, kinClient } from "./kinClient";
+import { useKinHostAt } from "./useKinHost";
 
 // Past this the supervisor is still backing off, so the button stops claiming an attempt.
 const RECONNECT_WAIT = Duration.seconds(20);
@@ -88,6 +89,20 @@ export function useKinReconnect(environmentId: EnvironmentId | null): {
     });
   };
   return { status, reconnect };
+}
+
+/**
+ * A page's Try again: off the host, it first reconnects as the Offline notice's Reconnect does,
+ * then reads again, so a retry after the host is back doesn't wait out the supervisor's backoff.
+ */
+export function useKinRetry(environmentId: EnvironmentId): (read: () => void) => void {
+  const run = useAtomCommand(kinReconnect, { reportFailure: false });
+  const host = useKinHostAt(environmentId);
+  const connected = host._tag === "host" && host.connected;
+  return (read) => {
+    if (connected) return read();
+    void run(environmentId).then(read);
+  };
 }
 
 /** A computer this phone holds, with the team and person Kin last knew there. */

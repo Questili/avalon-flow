@@ -32,6 +32,7 @@ const { state } = vi.hoisted(() => ({
     viewed: [] as Array<string>,
     fileText: "" as string,
     shareSays: null as string | null,
+    reconnected: 0,
     done: null as unknown,
     undoAsks: false,
     undoPlans: [] as Array<string | undefined>,
@@ -167,6 +168,13 @@ vi.mock("./state/useKinWork", () => ({
   }),
 }));
 vi.mock("./state/useKinHost", () => ({ useKinHostAt: () => state.host }));
+// As the chat's Reconnect: off the host, a retry reconnects first, then reads.
+vi.mock("./state/useKinReconnect", () => ({
+  useKinRetry: () => (read: () => void) => {
+    if (state.host.connected !== true) state.reconnected += 1;
+    read();
+  },
+}));
 vi.mock("./state/kinChatOnly", () => ({ kinPlacesAtom: () => ({ read: "places" }) }));
 vi.mock("./state/useKinMoney", () => ({
   useKinLists: () => ({ state: state.lists, refresh: () => {} }),
@@ -393,6 +401,7 @@ afterEach(async () => {
   state.viewed = [];
   state.fileText = "";
   state.shareSays = null;
+  state.reconnected = 0;
   state.done = null;
   state.undoAsks = false;
   state.undoPlans = [];
@@ -652,6 +661,62 @@ describe("a picture too large to show, opened on the phone", () => {
     await click(screen, "Try again");
     expect(state.shared).toEqual(["site-scan.png", "site-scan.png"]);
     expect(screen.querySelector("[role=alert]")).toBeNull();
+  });
+});
+
+describe("a large file of any kind, opened on the phone", () => {
+  // The iPhone walk: a 29 MB text file went straight to the system viewer and hung a minute.
+  it("is never fetched to be shown: it says so and its row shares it", async () => {
+    const { AsyncResult } = await import("effect/reactivity");
+    const open = {
+      url: "/api/kin/files/org-1/F-2",
+      name: "server.log.txt",
+      mimeType: "text/plain",
+      bytes: 29 * 1024 * 1024,
+    };
+    state.item = { item: item({ name: "server.log.txt" }), path: [], open };
+    state.lines = { changes: [line({ id: "b0/make/F-2", batchId: "b0", op: "make" })] };
+    state.answer = AsyncResult.success({ open });
+    state.local = { uri: "file:///cache/F-2", dispose: () => {} };
+    state.fileText = "never read";
+    const screen = await render(
+      <KinFileScreen
+        route={{ params: { environmentId: "env-1", orgId: "org-1", file: "F-2" } } as never}
+      />,
+    );
+    await act(async () => {});
+    expect(screen.textContent).toContain("This file is too large to show here.");
+    expect(screen.textContent).not.toContain("never read");
+    await click(screen, "server.log.txt");
+    expect(state.viewed).toEqual([]);
+    expect(state.shared).toEqual(["server.log.txt"]);
+  });
+});
+
+describe("Try again in Files while the host is away", () => {
+  it("reconnects first, as the chat's Reconnect does, then reads", async () => {
+    state.host = { _tag: "host", connected: false };
+    const { AsyncResult } = await import("effect/reactivity");
+    const open = {
+      url: "/api/kin/files/org-1/F-2",
+      name: "a.png",
+      mimeType: "image/png",
+      bytes: 30 * 1024 * 1024,
+    };
+    state.item = { item: item({ name: "a.png" }), path: [], open };
+    state.lines = { changes: [line({ id: "b0/make/F-2", batchId: "b0", op: "make" })] };
+    state.answer = AsyncResult.success({ open });
+    state.shareSays = "Couldn't open that file.";
+    const screen = await render(
+      <KinFileScreen
+        route={{ params: { environmentId: "env-1", orgId: "org-1", file: "F-2" } } as never}
+      />,
+    );
+    await click(screen, "Share or save");
+    state.shareSays = null;
+    await click(screen, "Try again");
+    expect(state.reconnected).toBe(1);
+    expect(state.shared).toEqual(["a.png", "a.png"]);
   });
 });
 

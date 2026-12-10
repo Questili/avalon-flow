@@ -106,6 +106,7 @@ import { useKinDocLabel } from "./state/useKinDocLabel";
 import { useKinDoc } from "./state/useKinDocs";
 import { useKinWorkLink } from "./state/kinWorkLink";
 import { kinHostConnected } from "./state/useKinHost";
+import { useKinRetry } from "./state/useKinReconnect";
 import { useKinInbox } from "./state/useKinInbox";
 import {
   useKinPinnedDocLook,
@@ -227,6 +228,7 @@ function KinDocStates(props: DocTarget) {
   const m = useMessages();
   const navigation = useNavigation();
   const { state, refresh } = useKinDoc(props, props.docKey, props.version, props.card ?? null);
+  const retry = useKinRetry(props.environmentId);
   if (state._tag === "ready")
     return <KinDocBody {...props} doc={state.value} stale={state.stale} onRefresh={refresh} />;
   return (
@@ -251,7 +253,7 @@ function KinDocStates(props: DocTarget) {
         <EmptyState
           variant="plain"
           {...KIN_DOCS.failed}
-          action={<Button tone="secondary" label={KIN_RETRY} onPress={refresh} />}
+          action={<Button tone="secondary" label={KIN_RETRY} onPress={() => retry(refresh)} />}
         />
       )}
     </KinWorkFrame>
