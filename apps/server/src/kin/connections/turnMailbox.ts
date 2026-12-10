@@ -2,7 +2,13 @@ import { KinAgentId, KinPersonId, type KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { aborted, CHAT_ANSWER_TAGS, effectiveAudience, peopleBehind } from "../lead/Audience.ts";
+import {
+  aborted,
+  CHAT_ANSWER_TAGS,
+  effectiveAudience,
+  peopleBehind,
+  turnAskerIsOwnerLevel,
+} from "../lead/Audience.ts";
 import { outsideReview } from "../lead/outsideReview.ts";
 import { outsideTriage } from "../lead/outsideTriage.ts";
 import { directKey } from "../lead/LeadAccess.ts";
@@ -10,6 +16,7 @@ import {
   connectionAllowsTeammates,
   liveConnections,
   personConnections,
+  resolveAmong,
   type ConnectionRow,
 } from "./ConnectionRows.ts";
 
@@ -76,6 +83,31 @@ export const turnMailboxes = Effect.fn("KinConnections.turnMailboxes")(function*
   const rows: ReadonlyArray<ConnectionRow> = [...own, ...companyRows];
   // `alone`: the turn is one person's, mailbox or not; `person`: theirs is connected.
   return { company, person: own.length === 0 ? null : person, alone: person, rows };
+});
+
+export const CLOSED_TO_TEAMMATES = (label: string) =>
+  `${label} is closed to teammates, so it isn't used in chats teammates can read. Ask in your own chat.`;
+
+/**
+ * The company connection an owner-level asker's turn others read can't use because it is closed
+ * to teammates (`turnMailboxes` drops it): the one named, or, named none and reaching none, the
+ * company's only one. She hears why rather than that it is missing.
+ */
+export const closedToTeammates = Effect.fn("KinConnections.closedToTeammates")(function* (
+  turn: Turn,
+  name: string | undefined,
+) {
+  if ((yield* effectiveAudience(turn)) === "owner_only" || !(yield* turnAskerIsOwnerLevel(turn)))
+    return undefined;
+  const live = yield* liveConnections(turn.orgId);
+  const closed = (row: ConnectionRow | undefined) =>
+    row !== undefined && row.kind === "remote" && !connectionAllowsTeammates(row) ? row : undefined;
+  if (name !== undefined) {
+    const found = resolveAmong(live, name);
+    return found._tag === "found" ? closed(found.row) : undefined;
+  }
+  if (live.length !== 1 || (yield* turnMailboxes(turn)).rows.length > 0) return undefined;
+  return closed(live[0]);
 });
 
 /** Whether `chatId` is `personId`'s own direct chat with `agentId`: where their mail card may go. */
