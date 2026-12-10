@@ -12,7 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { canChatAudienceReadOpenCard } from "../chat/privateCards.ts";
 import { historyFloor, readableFrom, visibleToPeople } from "../chat/sharing.ts";
 
-/** Hard UTF-8 byte ceiling for an added agent's group catch-up digest (under 2 KB). */
+/** UTF-8 bytes an added agent's catch-up digest shows; past it, it says it was cut and what to do. */
 export const GROUP_DIGEST_MAX_BYTES = 1_900;
 const LINE_CHAR_MAX = 240;
 const RECENT_SAMPLE_MAX = 5;
@@ -188,5 +188,10 @@ export const buildAddedAgentGroupDigest = Effect.fn("KinGroupDigest.build")(func
       lines.push(`- ${clip(row.name, 40)}: ${clip(row.body, LINE_CHAR_MAX)}`);
     }
   }
-  return clipUtf8(lines.join("\n"), GROUP_DIGEST_MAX_BYTES);
+  const whole = lines.join("\n");
+  if (Buffer.byteLength(whole, "utf8") <= GROUP_DIGEST_MAX_BYTES) return whole;
+  // An added agent's chat reads start at its join, so nothing can read the cut part back.
+  const more =
+    "\n(Cut short: the rest of this catch-up didn't fit. kin_chat_read shows only messages since you joined, so ask in the chat for anything earlier you need.)";
+  return `${clipUtf8(whole, GROUP_DIGEST_MAX_BYTES - Buffer.byteLength(more, "utf8"))}${more}`;
 });

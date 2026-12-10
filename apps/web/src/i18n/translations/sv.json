@@ -23692,5 +23692,17 @@
   "181cb35495fb973f": ["Avbruten av dig, ", ["day"], ", ", ["time"], "."],
   "443697d7fc827241": ["Avbruten av ", ["name"], ", ", ["day"], ", ", ["time"], "."],
   "30d41926a851344e": ["Stoppad av dig, ", ["day"], ", ", ["time"], "."],
-  "8819eebda1bc04ff": ["Stoppad av ", ["name"], ", ", ["day"], ", ", ["time"], "."]
+  "8819eebda1bc04ff": ["Stoppad av ", ["name"], ", ", ["day"], ", ", ["time"], "."],
+  "0c91d47bc90435a9": "Här visas företagen du säljer till eller arbetar för.",
+  "7bc8dd153c83717e": ["Visa ", ["rest"], " för att se resten."],
+  "f904c19d17ef9ec8": "Visa Vem som helst för att se alla kunder.",
+  "05ee028bbcd943ae": "Inga kunder än",
+  "39530f60fe2a5cd6": "Lägg till företagen du säljer till eller arbetar för. Eller klistra in ett avtal i en chatt med en agent och be den lägga upp kunden.",
+  "7c3c66ec1700c36c": "Vunna och förlorade",
+  "2259839dca7fd5d5": "Vunna",
+  "4e29bcf035b0a454": "Förlorade",
+  "6a71a2360ffea8a8": "Det gick inte att läsa in vunna och förlorade affärer",
+  "da603cc4be186e68": "Markerad som vunnen",
+  "af1ceba809fcb211": "Markerad som förlorad",
+  "3d351df57c2cb22f": "Öppnad igen"
 }

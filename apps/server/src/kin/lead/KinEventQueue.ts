@@ -987,7 +987,7 @@ const make = Effect.gen(function* () {
   ) => sql`
     SELECT COALESCE((
       SELECT json_extract(e.json, '$.chatId') FROM kin_events e
-      WHERE e.org_id = ${input.orgId} AND e.agent_id = ${input.agentId}
+      WHERE e.org_id = ${input.orgId} AND e.agent_id = ${input.agentId} AND e.state = 'queued'
         AND e.event_id IN (${claimableEvents(input, now, limited)})
         AND e.tag IN ${sql.in(CHAT_ANSWER_TAGS)} AND json_extract(e.json, '$.chatId') IS NOT NULL
       ORDER BY e.priority, e.received_at, e.event_id LIMIT 1

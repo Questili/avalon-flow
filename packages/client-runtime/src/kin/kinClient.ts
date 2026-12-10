@@ -1556,7 +1556,8 @@ export function makeKinClient<R, ER>(
         return yield* readSpaces(input);
       }),
       staleTimeMs: 60_000,
-      refreshTrigger: kinRefreshOn("shell"),
+      // A first prospect or deal brings Prospects in (`KinSpaces.list`), so those changes read it again.
+      refreshTrigger: kinWorkRefreshOn(["clients", "deals"], kinRefreshOn("shell")),
     }),
     /** A space's definition and rows for this viewer, as the host keeps them current. */
     spaceLive: createEnvironmentSubscriptionAtomFamily(runtime, {
