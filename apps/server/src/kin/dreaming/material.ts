@@ -1,6 +1,7 @@
 import { KinEvent, type KinOrgId, type MemoryTrust } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
@@ -40,6 +41,30 @@ export interface MaterialEntry {
 }
 
 const decodeEvent = Schema.decodeUnknownEffect(Schema.fromJsonString(KinEvent));
+const decodeMarks = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      chats: Schema.Record(Schema.String, Schema.Finite),
+      docs: Schema.Record(Schema.String, Schema.Finite),
+    }),
+  ),
+);
+
+/** A night's marks with no chat or doc in them: everything is after them. */
+export const NO_MARKS = '{"chats":{},"docs":{}}';
+
+/**
+ * What a night's stored marks (`kin_dream_runs.material_*_seqs`) hold, each as JSON: every chat's
+ * `last_seq` and every doc's last version at its claim. A night from before docs were marked kept
+ * chats alone, flat (`{chatId: seq}`), so its docs are null and fall back to time; null is none.
+ */
+const splitMarks = (marks: string | null) => {
+  if (marks === null) return { chats: null, docs: null };
+  const split = decodeMarks(marks);
+  return Option.isSome(split)
+    ? { chats: JSON.stringify(split.value.chats), docs: JSON.stringify(split.value.docs) }
+    : { chats: marks, docs: null };
+};
 
 /** No person but the owner was ever in the chat: anyone who was can have read or steered it. */
 const ownerOnlyChat = (sql: SqlClient.SqlClient, chatId: Statement.Fragment) =>
@@ -91,24 +116,25 @@ export const collectMaterial = Effect.fn("DreamMaterial.collect")(
     /** Items the nightly pass has already labelled (`kin_memory_labels`). */
     readonly classified?: ReadonlySet<string>;
     /**
-     * Each chat's `last_seq` as JSON, at the last good night's claim and at this one's. Messages
-     * are windowed by these, not by `created_at`: a wall clock that steps back stamps a message
-     * written after a claim before that claim's `until`. `from` is null before nights kept them.
+     * The marks (`splitMarks`) of the last good night's claim and of this one's. Messages and doc
+     * versions are windowed by these, not by their stamps: a wall clock that steps back stamps
+     * one written after a claim before that claim's `until`. `from` is null before nights kept them.
      */
-    readonly messageSeqs?: { readonly from: string | null; readonly until: string };
+    readonly marks?: { readonly from: string | null; readonly until: string };
   }) {
     const sql = yield* SqlClient.SqlClient;
     const { orgId, from, until } = input;
+    const fromMarks = splitMarks(input.marks?.from ?? null);
+    const untilMarks = splitMarks(input.marks?.until ?? null);
     const createdMs = sql`CAST(unixepoch(m.created_at, 'subsec') * 1000 AS INTEGER)`;
-    const seqAt = (seqs: string) =>
-      sql`COALESCE((SELECT s.value FROM json_each(${seqs}) s WHERE s.key = m.chat_id), 0)`;
-    const fromSeqs = input.messageSeqs?.from ?? null;
     const afterFrom =
-      fromSeqs === null ? sql`${createdMs} > ${from}` : sql`m.seq > ${seqAt(fromSeqs)}`;
+      fromMarks.chats === null
+        ? sql`${createdMs} > ${from}`
+        : sql`m.seq > COALESCE(from_seqs.value, 0)`;
     const untilEnd =
-      input.messageSeqs === undefined
+      untilMarks.chats === null
         ? sql`${createdMs} <= ${until}`
-        : sql`m.seq <= ${seqAt(input.messageSeqs.until)}`;
+        : sql`m.seq <= COALESCE(until_seqs.value, 0)`;
     const entries: Array<MaterialEntry> = [];
     // A dream may edit journal files, so a heading names a lead only if it is one of this org's.
     const leads = new Set(
@@ -151,10 +177,14 @@ export const collectMaterial = Effect.fn("DreamMaterial.collect")(
       agentId: string | null;
       body: string;
       createdAt: string;
-    }>`SELECT m.chat_id AS "chatId", m.message_id AS "messageId", m.author_kind AS "authorKind",
+    }>`WITH from_seqs AS MATERIALIZED (SELECT key, value FROM json_each(${fromMarks.chats ?? "{}"})),
+        until_seqs AS MATERIALIZED (SELECT key, value FROM json_each(${untilMarks.chats ?? "{}"}))
+      SELECT m.chat_id AS "chatId", m.message_id AS "messageId", m.author_kind AS "authorKind",
         m.author_role AS role, p.handle, m.author_agent_id AS "agentId", m.body, m.created_at AS "createdAt"
       FROM kin_messages m
       LEFT JOIN kin_people p ON p.org_id = m.org_id AND p.person_id = m.author_person_id
+      LEFT JOIN from_seqs ON from_seqs.key = m.chat_id
+      LEFT JOIN until_seqs ON until_seqs.key = m.chat_id
       WHERE m.org_id = ${orgId} AND m.status = 'posted' AND m.kind = 'text'
         AND (m.author_kind = 'agent' OR ${sql.literal(typedSql("m"))})
         AND ${afterFrom} AND ${untilEnd}
@@ -184,6 +214,8 @@ export const collectMaterial = Effect.fn("DreamMaterial.collect")(
         text: message.body,
       });
     }
+    // Events and client contact stay windowed by their stamps: neither keeps an order that can't go
+    // back (`kin_events` is keyed by a hash, a touch by text, and a meeting counts once it passes).
     const events = yield* sql<{
       json: string;
     }>`SELECT e.json FROM kin_events e WHERE e.org_id = ${orgId} AND e.tag = 'github'
@@ -226,7 +258,10 @@ export const collectMaterial = Effect.fn("DreamMaterial.collect")(
       });
     }
     // What an owner-level person changed in an agent's draft is their own word on how it reads.
-    const edits = yield* draftEdits(orgId, from, until);
+    const edits = yield* draftEdits(orgId, from, until, {
+      from: fromMarks.docs,
+      until: untilMarks.docs,
+    });
     for (const edit of edits) {
       const before = editSide(edit.before);
       const after = editSide(edit.after);
