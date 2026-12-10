@@ -334,15 +334,13 @@ it.effect(
         ...recorded,
         request: (method: string, params: Record<string, unknown>) =>
           recorded.request(method as never, params as never).pipe(
-            Effect.flatMap((answer) =>
-              method === "turn/steer" && endedTurns.has(String(params.expectedTurnId))
-                ? Effect.fail(
-                    new CodexErrors.CodexAppServerRequestError({
-                      code: -32600,
-                      errorMessage: "expected turn is not active",
-                    }),
-                  )
-                : Effect.succeed(answer),
+            Effect.filterOrFail(
+              () => !(method === "turn/steer" && endedTurns.has(String(params.expectedTurnId))),
+              () =>
+                new CodexErrors.CodexAppServerRequestError({
+                  code: -32600,
+                  errorMessage: "expected turn is not active",
+                }),
             ),
           ),
         raw: {
