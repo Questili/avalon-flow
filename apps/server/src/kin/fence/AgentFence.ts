@@ -21,15 +21,18 @@ import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../../config.ts";
 import * as ProcessRunner from "../../processRunner.ts";
+import { agentFenceSwitchedOn, agentFenceToggle } from "./switch.ts";
 import { SAFE_ID_PATTERN } from "../../../../../ops/kin/agent/protocol.ts";
 
-export const EXPECTED_FENCE_VERSION = 1;
+export const EXPECTED_FENCE_VERSION = 4;
 const FENCE_VERSION_PATH = "/etc/kin-agent/version";
 const FENCE_SOCKET_PATH = "/run/kin-agent/runner.sock";
 const DEFAULT_AGENT_ROOT = "/var/lib/kin-agent";
 /** Where setup.sh installs the runner, its client, and the Node that runs them (root-owned). */
 const LINUX_RUNNER_DIR = "/opt/kin-agent";
 const DEFAULT_INTERNET: AgentFenceInternetPolicy = { mode: "full", trusted: [] };
+/** Launches whose OOM marker and request file the server still answers for. */
+const MAX_TRACKED_LAUNCHES = 1024;
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 /**
@@ -274,6 +277,18 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
   const socketPath = options.socketPath ?? FENCE_SOCKET_PATH;
   const versionPath = options.versionPath ?? FENCE_VERSION_PATH;
   const runtimeDir = options.runtimeDir ?? path.join(config.stateDir, "run", "agent-fence");
+  // A client reads its request file the moment it starts, so any left now belongs to no live run
+  // and may hold a sign-in; an OOM marker left now answers for no run this server tracks.
+  yield* fileSystem.readDirectory(runtimeDir).pipe(
+    Effect.flatMap((names) =>
+      Effect.forEach(
+        names.filter((name) => name.startsWith("req-") || name.startsWith("oom-")),
+        (name) => fileSystem.remove(path.join(runtimeDir, name)).pipe(Effect.ignore),
+        { discard: true },
+      ),
+    ),
+    Effect.ignore,
+  );
 
   const clientScript = path.join(agentDir, "client.ts");
   const runnerScript = path.join(agentDir, "runner.ts");
@@ -285,8 +300,8 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
   const detectStatus = Effect.fn("AgentFence.status")(
     function* (): Effect.fn.Return<AgentFenceStatus> {
       // Off unless the owner set it on: with it off, nothing about today's runs changes.
-      const toggle = hostEnv.KIN_AGENT_FENCE?.trim().toLowerCase() ?? "";
-      if (toggle !== "on") {
+      const toggle = agentFenceToggle(hostEnv);
+      if (!agentFenceSwitchedOn(hostEnv)) {
         const reason =
           toggle === ""
             ? "not switched on (set KIN_AGENT_FENCE=on in the host's service.env)"
@@ -301,7 +316,7 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
 
       if (platform === "linux") {
         if (!(yield* exists(clientScript)) || !(yield* exists(nodePath))) {
-          const reason = "agent fence client files are not installed in this build";
+          const reason = `the agent fence runner is not installed in ${agentDir} (run sudo /root/kin-ops/ops/kin/host/setup.sh)`;
           return { backend: "none", label: agentFenceLabel("none", reason), reason };
         }
         const versionText = yield* fileSystem
@@ -358,13 +373,29 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
     },
   );
 
-  type OomMarkerState = {
+  type LaunchState = {
+    readonly thread: string;
+    readonly run: string;
     readonly markerPath: string;
     /** Holds the run's sign-in until the client reads it; removed here if it never started. */
     readonly requestPath: string;
     oomKilled: boolean;
   };
-  const oomMarkersByThread = new Map<string, Map<string, OomMarkerState>>();
+  /** Every launch on its own, oldest first: two launches of one run id never share a record. */
+  const launches = new Map<string, LaunchState>();
+  const forgetLaunch = Effect.fn("AgentFence.forgetLaunch")(function* (
+    token: string,
+    launch: LaunchState,
+  ) {
+    launches.delete(token);
+    yield* fileSystem.remove(launch.markerPath).pipe(Effect.ignore);
+    yield* fileSystem.remove(launch.requestPath).pipe(Effect.ignore);
+  });
+  const launchesOf = (safeThread: string, safeRun: string | undefined) =>
+    [...launches].filter(
+      ([, launch]) =>
+        launch.thread === safeThread && (safeRun === undefined || launch.run === safeRun),
+    );
 
   const toSafeThreadId = (raw: string): string | undefined => {
     if (raw.trim().length === 0) return undefined;
@@ -437,7 +468,9 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
       type: "request",
       kind: "run",
       thread: safeThread,
-      run: safeRun,
+      // A fresh id per launch, so two launches of one run share nothing; the OOM map below
+      // stays keyed by the caller's own id.
+      run: agentFenceFolderId(`${input.fence.run}:${token}`, "r"),
       argv: [command, ...input.args],
       cwd,
       env: selectFencedEnv(input.env, input.fence.provider),
@@ -467,12 +500,18 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
       ),
     );
 
-    let runsForThread = oomMarkersByThread.get(safeThread);
-    if (runsForThread === undefined) {
-      runsForThread = new Map();
-      oomMarkersByThread.set(safeThread, runsForThread);
+    launches.set(token, {
+      thread: safeThread,
+      run: safeRun,
+      markerPath: oomPath,
+      requestPath,
+      oomKilled: false,
+    });
+    // Bounded: a caller that never clears loses its oldest launches' records, never memory.
+    for (const [oldest, launch] of launches) {
+      if (launches.size <= MAX_TRACKED_LAUNCHES) break;
+      yield* forgetLaunch(oldest, launch);
     }
-    runsForThread.set(safeRun, { markerPath: oomPath, requestPath, oomKilled: false });
 
     if (current.backend === "linux-runner") {
       return {
@@ -537,17 +576,9 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
     function* (threadId, runId) {
       const safeThread = toSafeThreadId(threadId);
       if (safeThread === undefined) return false;
-      const runsForThread = oomMarkersByThread.get(safeThread);
-      if (runsForThread === undefined) return false;
-      const targets =
-        runId !== undefined
-          ? (() => {
-              const safeRun = toSafeRunId(runId);
-              const single = safeRun !== undefined ? runsForThread.get(safeRun) : undefined;
-              return single !== undefined ? [single] : [];
-            })()
-          : [...runsForThread.values()];
-      for (const tracked of targets) {
+      const safeRun = runId === undefined ? undefined : toSafeRunId(runId);
+      if (runId !== undefined && safeRun === undefined) return false;
+      for (const [, tracked] of launchesOf(safeThread, safeRun)) {
         if (tracked.oomKilled) return true;
         const marked = yield* exists(tracked.markerPath);
         if (marked) {
@@ -564,25 +595,10 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
     function* (threadId, runId) {
       const safeThread = toSafeThreadId(threadId);
       if (safeThread === undefined) return;
-      const runsForThread = oomMarkersByThread.get(safeThread);
-      if (runsForThread === undefined) return;
-      if (runId !== undefined) {
-        const safeRun = toSafeRunId(runId);
-        const tracked = safeRun !== undefined ? runsForThread.get(safeRun) : undefined;
-        if (safeRun !== undefined) runsForThread.delete(safeRun);
-        if (runsForThread.size === 0) {
-          oomMarkersByThread.delete(safeThread);
-        }
-        if (tracked !== undefined) {
-          yield* fileSystem.remove(tracked.markerPath).pipe(Effect.ignore);
-          yield* fileSystem.remove(tracked.requestPath).pipe(Effect.ignore);
-        }
-        return;
-      }
-      oomMarkersByThread.delete(safeThread);
-      for (const tracked of runsForThread.values()) {
-        yield* fileSystem.remove(tracked.markerPath).pipe(Effect.ignore);
-        yield* fileSystem.remove(tracked.requestPath).pipe(Effect.ignore);
+      const safeRun = runId === undefined ? undefined : toSafeRunId(runId);
+      if (runId !== undefined && safeRun === undefined) return;
+      for (const [token, launch] of launchesOf(safeThread, safeRun)) {
+        yield* forgetLaunch(token, launch);
       }
     },
   );

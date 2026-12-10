@@ -12,17 +12,20 @@ export const OWN = "https://remote-env.ambermill-invented.ts.net";
  */
 export const ownServer = {
   signed: new Map<string, { readonly url: string; readonly load: "auto" | "tap" } | "refused">(),
-  asked: [] as Array<Record<string, string>>,
+  asked: [] as Array<Record<string, unknown>>,
 };
 
-function sign(input: Record<string, string>) {
+/** As our server answers: an address that waits for a tap is signed only for a tapped ask. */
+function sign(input: Record<string, unknown>) {
   ownServer.asked.push(input);
-  const key =
+  const key = String(
     input._tag === "favicon" && input.host
-      ? `host:${input.host}`
-      : (input.url ?? input.address ?? "");
+      ? `host:${String(input.host)}`
+      : (input.url ?? input.address ?? ""),
+  );
   const found = ownServer.signed.get(key);
   if (found === "refused") return null;
+  if (found?.load === "tap" && input.tapped !== true) return { load: "tap" as const };
   return (
     found ?? {
       url: `/api/kin/outside-media/t${ownServer.asked.length}/media`,
@@ -36,7 +39,7 @@ export function kinClientModule() {
   const atoms = new Map<string, Atom.Atom<unknown>>();
   return {
     kinClient: {
-      outsideMediaUrl: (target: { readonly input: Record<string, string> }) => {
+      outsideMediaUrl: (target: { readonly input: Record<string, unknown> }) => {
         const key = JSON.stringify(target.input);
         const atom =
           atoms.get(key) ??
@@ -63,7 +66,7 @@ export const workspaceModule = () => ({
   useWorkspaceEnvironments: () => [{ environmentId: "env-phone", connectionState: "connected" }],
 });
 export const queryRunnerModule = () => ({
-  useAtomQueryRunner: () => async (target: { readonly input: Record<string, string> }) => {
+  useAtomQueryRunner: () => async (target: { readonly input: Record<string, unknown> }) => {
     const signed = sign(target.input);
     return signed === null ? { _tag: "Failure" } : { _tag: "Success", value: signed };
   },

@@ -1830,6 +1830,48 @@ describe("WakeupRunner", () => {
     }).pipe(provideDeterministicTestRuntime);
   });
 
+  it.effect("tells the turn's chat when a stopped turn's memory could not be saved at all", () => {
+    const memory: Array<string> = [];
+    return Effect.gen(function* () {
+      const entered = yield* Deferred.make<void>();
+      yield* Effect.gen(function* () {
+        yield* seed;
+        yield* seedDirectChats;
+        const sql = yield* SqlClient.SqlClient;
+        const queue = yield* KinEventQueue.KinEventQueue;
+        yield* queue.enqueue(yield* ownerSays("stopped-lost", "direct"));
+        yield* sql`UPDATE kin_chats SET last_seq = 1 WHERE org_id = ${orgId} AND chat_id = 'direct'`;
+        const fiber = yield* run();
+        yield* Deferred.await(entered);
+        yield* Fiber.interrupt(fiber);
+        assert.include(memory, "discard");
+        assert.deepStrictEqual(
+          yield* sql`SELECT chat_id, body FROM kin_messages WHERE message_id LIKE 'kin-memory-lost:%'`,
+          [{ chat_id: "direct", body: WakeupRunner.STOPPED_MEMORY_LOST }],
+        );
+      }).pipe(
+        Effect.provide(
+          harnessWith(
+            {
+              writer: Layer.mock(Writer.MemoryWriter)({
+                appendJournal: () => Effect.void,
+                staged: () => Effect.succeed(true),
+                commitWakeup: () =>
+                  Effect.sync(() => void memory.push("commit")).pipe(
+                    Effect.andThen(Effect.die("invented commit failure")),
+                  ),
+                discard: () => Effect.sync(() => void memory.push("discard")),
+              }),
+              prepare: () =>
+                Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never)),
+            },
+            chatLayers,
+          ),
+        ),
+      );
+    }).pipe(provideDeterministicTestRuntime);
+  });
+
   it("writes a turn's memory commit only through recordMemory", () => {
     const source = NodeFS.readFileSync(new URL("./WakeupRunner.ts", import.meta.url), "utf8");
     assert.lengthOf(source.match(/memory_commit\s*=/g) ?? [], 1);

@@ -41,7 +41,7 @@ export interface SqliteClientConfig {
 }
 
 // SqlClient masks transaction acquisition, so readOnly carries the caller's interruption policy.
-const ReadOnly = Context.Reference<typeof Effect.interruptible | undefined>(
+export const ReadOnly = Context.Reference<typeof Effect.interruptible | undefined>(
   "@t3tools/shared/nodeSqliteClient/ReadOnly",
   { defaultValue: () => undefined },
 );
@@ -52,6 +52,7 @@ export const readOnly = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect
     restore(Effect.provideService(effect, ReadOnly, restore)),
   );
 
+export const readerConnections = new WeakSet<Connection>();
 interface Acquired {
   readonly connection: "writer" | "reader";
   readonly lockWaitMs: number;
@@ -1032,7 +1033,7 @@ const make = Effect.fn("makeWithDatabase")(function* (
                 : Effect.succeed<Target>({
                     name: "reader",
                     lock: reader.lock,
-                    connection: readerConnection,
+                    connection: readerConnections.add(readerConnection) && readerConnection,
                   }),
           ),
       );

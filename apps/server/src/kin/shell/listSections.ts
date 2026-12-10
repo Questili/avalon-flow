@@ -26,11 +26,15 @@ const listsSeen = Effect.fn("KinShell.listsSeen")(function* (
   const open = live.filter((row) => row.sensitive !== 1).map((row) => row.id);
   if (open.length === 0) return new Set<string>();
   const team = yield* teamLists(orgId);
-  const money = yield* allSeeMoney(orgId, viewer.people);
+  const rest = open.filter((id) => !team.has(id));
+  const money = rest.length > 0 && (yield* allSeeMoney(orgId, viewer.people));
+  // One entry they see is enough: each list stops at its first, not after reading them all.
   const entries = money
-    ? yield* sql<{ id: string }>`SELECT DISTINCT r.register_id AS id FROM kin_records r
-        WHERE r.org_id = ${orgId} AND r.register_id IN ${sql.in(open)} AND ${seenBy(sql, viewer)}
-        ORDER BY r.register_id`
+    ? yield* sql<{ id: string }>`SELECT l.register_id AS id FROM kin_registers l
+        WHERE l.org_id = ${orgId} AND l.register_id IN ${sql.in(rest)}
+          AND EXISTS (SELECT 1 FROM kin_records r WHERE r.org_id = l.org_id
+            AND r.register_id = l.register_id AND ${seenBy(sql, viewer)})
+        ORDER BY l.register_id`
     : [];
   const seen = new Set(entries.map((row) => row.id));
   return new Set(open.filter((id) => team.has(id) || seen.has(id)));

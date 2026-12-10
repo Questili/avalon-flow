@@ -455,6 +455,7 @@ describe("Kin migrations", () => {
           { name: "idx_kin_dream_runs_material" },
           { name: "idx_kin_events_dedupe" },
           { name: "idx_kin_events_held_by" },
+          { name: "idx_kin_events_org_wakeup" },
           { name: "idx_kin_events_queue" },
           { name: "idx_kin_events_wakeup" },
           { name: "idx_kin_floor_grant_scope" },
@@ -513,6 +514,7 @@ describe("Kin migrations", () => {
           { name: "idx_kin_records_date" },
           { name: "idx_kin_records_due" },
           { name: "idx_kin_records_number" },
+          { name: "idx_kin_records_open_work_load" },
           { name: "idx_kin_records_owner" },
           { name: "idx_kin_records_owner_list" },
           { name: "idx_kin_records_party" },
@@ -6074,6 +6076,71 @@ it.effect(
       );
       yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 282`;
       assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(282));
+      assert.deepStrictEqual(yield* runKinMigrations(), []);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("K283 adds the outside media triggers once and is safe to run twice", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* runKinMigrations();
+    const triggers = sql<{ name: string }>`SELECT name FROM sqlite_master
+      WHERE type = 'trigger' AND name LIKE 'kin_message_outside_media_%' ORDER BY name`;
+    const names = [
+      { name: "kin_message_outside_media_draft" },
+      { name: "kin_message_outside_media_words" },
+    ];
+    assert.deepStrictEqual(yield* triggers, names);
+    yield* sql`DROP TRIGGER kin_message_outside_media_words`;
+    yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 283`;
+    assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(283));
+    yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 283`;
+    assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(283));
+    assert.deepStrictEqual(yield* triggers, names);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("K284 adds the hot-path indexes once and is safe to run twice", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* runKinMigrations();
+    const indexes = sql<{ name: string }>`SELECT name FROM sqlite_master WHERE type = 'index'
+      AND name IN ('idx_kin_events_org_wakeup', 'idx_kin_records_open_work_load') ORDER BY name`;
+    const names = [
+      { name: "idx_kin_events_org_wakeup" },
+      { name: "idx_kin_records_open_work_load" },
+    ];
+    assert.deepStrictEqual(yield* indexes, names);
+    yield* sql`DROP INDEX idx_kin_events_org_wakeup`;
+    yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 284`;
+    assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(284));
+    yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 284`;
+    assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(284));
+    assert.deepStrictEqual(yield* indexes, names);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "K285 adds the dream runs' message seq columns, keeps earlier nights, and is safe to run twice",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runKinMigrations();
+      yield* sql`ALTER TABLE kin_dream_runs DROP COLUMN material_from_seqs`;
+      yield* sql`ALTER TABLE kin_dream_runs DROP COLUMN material_until_seqs`;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 285`;
+      yield* sql`PRAGMA foreign_keys = OFF`;
+      yield* sql`INSERT INTO kin_dream_runs (org_id, owner_date, dream_id, full, status, branch,
+        head, material_from, material_until, started_at, ended_at)
+      VALUES ('org', '2026-11-08', 'dream_legacy', 0, 'succeeded', 'dream/2026-11-08', 'abc', 0, 5, 0, 5)`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(285));
+      // An earlier night has no seqs, so the next one starts from its `material_until` time.
+      assert.deepStrictEqual(
+        yield* sql`SELECT material_until, material_from_seqs, material_until_seqs FROM kin_dream_runs`,
+        [{ material_until: 5, material_from_seqs: null, material_until_seqs: null }],
+      );
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 285`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(285));
       assert.deepStrictEqual(yield* runKinMigrations(), []);
     }).pipe(Effect.provide(layer)),
 );

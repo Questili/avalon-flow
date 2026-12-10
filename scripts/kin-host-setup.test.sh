@@ -320,7 +320,7 @@ grep -q '^IOWeight=10$' /etc/systemd/system/kin-agent.slice || fail "kin-agent.s
 if grep -q "/home/$KIN_USER" /etc/systemd/system/kin-agent@.service; then
   fail "kin-agent@.service still references /home/$KIN_USER (H1 violation)"
 fi
-grep -q '^FENCE_VERSION=1$' /etc/kin-agent/version || fail "/etc/kin-agent/version missing FENCE_VERSION=1"
+grep -q '^FENCE_VERSION=4$' /etc/kin-agent/version || fail "/etc/kin-agent/version missing FENCE_VERSION=4"
 grep -q '^FENCE_MCP_PORT=3773$' /etc/kin-agent/version || fail "/etc/kin-agent/version missing FENCE_MCP_PORT=3773"
 
 echo "== 5. Second real run (idempotency) =="
@@ -459,7 +459,7 @@ JSON
   # - internet rule refusing a host listener with HTTP 403 via --noproxy '' AND raw TCP 000
   # - unit walls (/etc/resolv.conf readable, /mnt/c absent, /run sockets absent, nested unshare refused,
   #   AF_VSOCK / io_uring / request_key / ptrace blocked)
-  # - run home folder /var/lib/kin-agent/homes/<run> cleaned up after exit
+  # - the run's home lives in the unit's private /tmp: no homes/ folder exists to leave one in
   install -m 0755 -o "$KIN_USER" -g "$KIN_USER" "$SRC_STAGE/host/update.sh" "/home/$KIN_USER/update.sh"
   runuser -u "$KIN_USER" -- bash -c '
     set -eu
@@ -578,7 +578,7 @@ PY
   if printf '%s' "$E2E_OUT" | grep -q "HOST_LISTENER_SECRET"; then
     fail "Combined E2E leaked host listener secret!"
   fi
-  [ ! -e "/var/lib/kin-agent/homes/$E2E_RUN_ID" ] || fail "Run home /var/lib/kin-agent/homes/$E2E_RUN_ID was not cleaned up"
+  [ ! -e /var/lib/kin-agent/homes ] || fail "setup made /var/lib/kin-agent/homes; run homes belong in the unit's private /tmp"
 else
   echo "SKIP: /opt/kin-agent/runner.ts not installed; skipping combined E2E."
 fi

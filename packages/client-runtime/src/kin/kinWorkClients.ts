@@ -1,5 +1,5 @@
 // @effect-diagnostics globalDate:off - Pure view helpers format host ISO times for React render, outside an Effect runtime.
-import { msg } from "gt-i18n";
+import { mFallback, msg, type M } from "gt-i18n";
 import { KIN_MARKETING, type KinCampaignResultId } from "./kinMarketing.ts";
 import { KIN_CHECK_CONNECTION } from "./kinAnswers.ts";
 import { KIN_BILL_TO } from "./kinBillTo.ts";
@@ -288,17 +288,20 @@ export function kinClientPrivateNote(input: {
 }
 
 export const KIN_CLIENTS_SHOW = [
-  { id: "open", label: "All open" },
+  { id: "open", label: "Open" },
   { id: "prospects", label: "Prospects" },
   { id: "clients", label: "Clients" },
   { id: "vendors", label: "Vendors" },
   { id: "closed", label: "Closed" },
 ] as const;
 export type KinClientsShow = (typeof KIN_CLIENTS_SHOW)[number]["id"];
-/** Someone who reads names only (`kinSeesClients` false) gets no choice that depends on kind. */
-export const kinClientsShowChoices = (seesClients: boolean) =>
+/**
+ * Someone who reads names only (`kinSeesClients` false) gets no choice that depends on kind, and
+ * a reader without prospects (`useKinProspectsShown`) no Prospects choice.
+ */
+export const kinClientsShowChoices = (seesClients: boolean, prospects = true) =>
   seesClients
-    ? KIN_CLIENTS_SHOW
+    ? KIN_CLIENTS_SHOW.filter((one) => prospects || one.id !== "prospects")
     : KIN_CLIENTS_SHOW.filter((one) => one.id === "open" || one.id === "closed");
 
 export const KIN_CLIENT_GONE = {
@@ -656,14 +659,23 @@ const SHOW_QUERY: Record<KinClientsShow, Partial<KinPartiesInput>> = {
   closed: { active: false },
 };
 
+/** Where else this screen shows prospects; nowhere unless it says so. */
+export interface KinClientsElsewhere {
+  /** The viewer's Prospects space is in their dock, so Open leaves prospects to it. */
+  readonly prospectsElsewhere?: boolean;
+}
+
 export function kinClientsQuery(
   orgId: KinOrgId,
   filter: KinClientsFilter,
+  elsewhere: KinClientsElsewhere = {},
 ): Omit<KinPartiesInput, "cursor" | "limit"> {
   const text = filter.text.trim().slice(0, 200);
   return {
     orgId,
-    ...SHOW_QUERY[filter.show],
+    ...(filter.show === "open" && elsewhere.prospectsElsewhere === true
+      ? { withoutProspects: true as const }
+      : SHOW_QUERY[filter.show]),
     ...(filter.lookedAfter === "anyone" ? {} : { owner: filter.lookedAfter }),
     ...(text === "" ? {} : { text }),
     ...(filter.cameFrom == null ? {} : { source: filter.cameFrom }),
@@ -848,6 +860,9 @@ export function kinClientsNothing(
   me: KinPersonId | null = null,
   /** What the rest is called where it is one tap away: the phone's switch says Everyone. */
   rest: string = KIN_CLIENTS.anyone,
+  /** Whether this reader has prospects at all; without, nothing here names them. */
+  prospects = true,
+  resolve: M = mFallback,
 ): {
   readonly title: string;
   readonly detail: string;
@@ -862,40 +877,60 @@ export function kinClientsNothing(
       detail: "A client you close shows up here, with its history.",
       offerNew: false,
     };
-  const narrowed = SHOW_NOTHING[filter.show];
+  const narrowed =
+    !prospects && filter.show === "clients"
+      ? {
+          title: SHOW_NOTHING.clients.title,
+          detail: resolve(msg("Companies you sell to or work for show here.")),
+        }
+      : SHOW_NOTHING[filter.show];
   if (narrowed !== null) return { ...narrowed, offerNew: filter.show === "prospects" };
   if (filter.lookedAfter !== "anyone")
     return filter.lookedAfter._tag === "person" && filter.lookedAfter.personId === me
       ? {
           title: "You don't look after any yet",
-          detail: `Add a prospect, or show ${rest} to see the rest.`,
+          detail: prospects
+            ? `Add a prospect, or show ${rest} to see the rest.`
+            : resolve(msg`Show ${{ rest }} to see the rest.`),
           offerNew: true,
         }
       : {
           title: "They don't look after any yet",
-          detail: "Show Anyone to see every client and prospect.",
+          detail: prospects
+            ? "Show Anyone to see every client and prospect."
+            : resolve(msg("Show Anyone to see every client.")),
           offerNew: false,
         };
   const shown = kinNothingShown("clients", scope);
   // A teammate with Clients on may still add a prospect; the button shows only to whoever can.
   if (shown !== null) return { ...shown, offerNew: true };
-  return {
-    title: "No clients or prospects yet",
-    detail:
-      "Add the companies you sell to or work for. A prospect becomes a client when you make it one. Or paste a contract into a chat with an agent and ask it to set the client up.",
-    offerNew: true,
-  };
+  return prospects
+    ? {
+        title: "No clients or prospects yet",
+        detail:
+          "Add the companies you sell to or work for. A prospect becomes a client when you make it one. Or paste a contract into a chat with an agent and ask it to set the client up.",
+        offerNew: true,
+      }
+    : {
+        title: resolve(msg("No clients yet")),
+        detail: resolve(
+          msg(
+            "Add the companies you sell to or work for. Or paste a contract into a chat with an agent and ask it to set the client up.",
+          ),
+        ),
+        offerNew: true,
+      };
 }
 
-const SHOW_NOTHING: Record<
-  Exclude<KinClientsShow, "closed">,
-  { readonly title: string; readonly detail: string } | null
-> = {
+const SHOW_NOTHING = {
   open: null,
   prospects: { title: "No prospects", detail: "Companies you haven't sold to yet show here." },
   clients: { title: "No clients", detail: "A prospect you make a client shows here." },
   vendors: { title: "No vendors", detail: "Companies you buy from show here." },
-};
+} satisfies Record<
+  Exclude<KinClientsShow, "closed">,
+  { readonly title: string; readonly detail: string } | null
+>;
 
 export interface KinContactLink {
   readonly text: string;

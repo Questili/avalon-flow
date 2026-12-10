@@ -50,7 +50,7 @@ import {
 } from "./Audience.ts";
 import * as KinLevels from "./KinLevels.ts";
 import { directKey } from "./LeadAccess.ts";
-import { OUTSIDE_ASK, outsideStamp } from "./OutsideContent.ts";
+import { markNoticesRead, OUTSIDE_ASK, outsideStamp } from "./OutsideContent.ts";
 import { queuePersonPush } from "../push/personPost.ts";
 import { urgentNow } from "../triggers/quietHold.ts";
 import { unreadableBy } from "../work/teamView.ts";
@@ -602,7 +602,14 @@ const make = Effect.gen(function* () {
         ))
       )
         return yield* new KinChatError({ reason: "not_allowed", message: OTHERS_CHAT });
-      return yield* chat.read(agent, input);
+      const messages = yield* chat.read(agent, input);
+      yield* markNoticesRead(
+        turn,
+        messages.flatMap((message) =>
+          message.author._tag === "system" ? [message.messageId] : [],
+        ),
+      ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      return messages;
     },
     (effect, agent, input) =>
       effect.pipe(Effect.tapError((error) => recordGate(agent, error, "chat_read", input.chatId))),

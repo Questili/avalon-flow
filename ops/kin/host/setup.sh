@@ -258,7 +258,7 @@ if [ "$(uname -s)" = Linux ]; then
     [ "$(stat -c '%u:%g' "$AGENT_HOME")" = "0:0" ] || refuse "$AGENT_HOME is not owned by root:root."
     [ $((8#$(stat -c %a "$AGENT_HOME") & 8#022)) -eq 0 ] || refuse "$AGENT_HOME is writable by group or others."
   fi
-  for sub in work homes in tools; do
+  for sub in work in tools; do
     [ ! -L "$AGENT_HOME/$sub" ] || refuse "$AGENT_HOME/$sub is a symlink."
     if [ -e "$AGENT_HOME/$sub" ] && [ ! -d "$AGENT_HOME/$sub" ]; then
       refuse "$AGENT_HOME/$sub exists and is not a directory."
@@ -620,7 +620,6 @@ else
 
   ensure_owned_dir 0755 root root "$AGENT_HOME"
   ensure_owned_dir 0700 "$AGENT_USER" "$AGENT_USER" "$AGENT_HOME/work"
-  ensure_owned_dir 0700 "$AGENT_USER" "$AGENT_USER" "$AGENT_HOME/homes"
   ensure_owned_dir 2750 "$KIN_USER" "$AGENT_USER" "$AGENT_HOME/in"
   ensure_owned_dir 2750 "$KIN_USER" "$AGENT_USER" "$AGENT_HOME/tools"
   if [ "$AGENT_DIRS_CHANGED" -eq 0 ]; then
@@ -734,7 +733,6 @@ profile kin-agent-bwrap $AGENT_OPT_DIR/bwrap flags=(unconfined) {
   if [ -n "$FENCE_SKIPPED_REASON" ]; then
     say "Skipping agent fence setup: $FENCE_SKIPPED_REASON"
   else
-    install_fence_file "$SCRIPT_DIR/fence-version" "$AGENT_CONFIG_DIR/version" version
     install_fence_file "$SCRIPT_DIR/kin-agent.slice" "$SYSTEM_UNIT_DIR/kin-agent.slice" slice-unit
     install_fence_file "$SCRIPT_DIR/kin-agent.socket" "$SYSTEM_UNIT_DIR/kin-agent.socket" socket-unit
     install_fence_file "$SCRIPT_DIR/kin-agent@.service" "$SYSTEM_UNIT_DIR/kin-agent@.service" service-unit
@@ -760,6 +758,8 @@ profile kin-agent-bwrap $AGENT_OPT_DIR/bwrap flags=(unconfined) {
         say "kin-agent.socket is current and active."
       fi
     fi
+    # Last: the server takes the version file to mean the units it names are installed and loaded.
+    install_fence_file "$SCRIPT_DIR/fence-version" "$AGENT_CONFIG_DIR/version" version
   fi
 fi
 
@@ -989,7 +989,6 @@ check_agent_folders() {
   render_fence_template "$SCRIPT_DIR/fence-version" >"$tmp_ver"
   if [ "$(stat -c '%U:%G:%a' "$AGENT_HOME" 2>/dev/null)" = "root:root:755" ] &&
     [ "$(stat -c '%U:%G:%a' "$AGENT_HOME/work" 2>/dev/null)" = "$AGENT_USER:$AGENT_USER:700" ] &&
-    [ "$(stat -c '%U:%G:%a' "$AGENT_HOME/homes" 2>/dev/null)" = "$AGENT_USER:$AGENT_USER:700" ] &&
     [ "$(stat -c '%U:%G:%a' "$AGENT_HOME/in" 2>/dev/null)" = "$KIN_USER:$AGENT_USER:2750" ] &&
     [ "$(stat -c '%U:%G:%a' "$AGENT_HOME/tools" 2>/dev/null)" = "$KIN_USER:$AGENT_USER:2750" ] &&
     cmp -s "$tmp_ver" "$AGENT_CONFIG_DIR/version"; then
