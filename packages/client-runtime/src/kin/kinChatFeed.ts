@@ -229,6 +229,8 @@ export interface KinFeedViewer {
   readonly retiredAgents?: ReadonlySet<string>;
   /** People by member id, in a group whose members are loaded; a role stands in without it. */
   readonly memberNames?: ReadonlyMap<string, string>;
+  /** The reader's language, for the words that stand in for a name; English without it. */
+  readonly resolve?: M;
 }
 
 export type KinFeedRow =
@@ -333,14 +335,17 @@ export const kinFoldDecision = (row: Pick<KinFoldFeedRow, "decision">) =>
         ?.replace(/[*_`#>]/g, "")
         .trim() ?? "");
 
-// A chat's `owner` role only says who runs a group (a teammate too), never the company's owner.
-const ROLE_LABELS = { owner: "Member", member: "Member", guest: "Guest" } as const;
-
 function kinAuthorLabel(message: KinMessage, viewer: KinFeedViewer): string {
   const { author } = message;
-  if (author._tag === "agent") return viewer.agentNames.get(author.agentId) ?? "Agent";
+  const resolve = viewer.resolve ?? mFallback;
+  if (author._tag === "agent")
+    return viewer.agentNames.get(author.agentId) ?? resolve(msg("Agent"));
   if (author._tag === "human")
-    return viewer.memberNames?.get(author.memberId) ?? ROLE_LABELS[message.authorRole];
+    return (
+      viewer.memberNames?.get(author.memberId) ??
+      // A chat's `owner` role only says who runs a group (a teammate too), never the owner.
+      (message.authorRole === "guest" ? resolve(msg("Guest")) : resolve(msg("Member")))
+    );
   return "Avalon Flow";
 }
 
