@@ -289,3 +289,47 @@ it.effect("following tasks outlives one failed settle and a dropped feed", () =>
     );
   }),
 );
+
+it.effect("one event whose push dies doesn't stop the pushes after it", () =>
+  Effect.gen(function* () {
+    const events = yield* Queue.unbounded<KinChatHubEvent>();
+    const asked = yield* Queue.unbounded<KinPushNotification>();
+    const layer = Dispatch.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.mock(KinChatHub)({ subscribeAll: Effect.succeed(Stream.fromQueue(events)) }),
+          Layer.mock(KinPushSender)({
+            status: "ready",
+            statusFor: () => "ready",
+            noteDecision: () => Effect.void,
+            settle: () => Effect.void,
+            notify: (notification) =>
+              notification._tag === "message" && notification.messageId === "msg_broken"
+                ? Effect.die("invented push bug")
+                : Queue.offer(asked, notification).pipe(
+                    Effect.andThen(
+                      Effect.forkChild(
+                        Effect.succeed({
+                          status: "ready",
+                          sent: 0,
+                          suppressed: 0,
+                          failed: 0,
+                        } as const),
+                      ),
+                    ),
+                  ),
+          }),
+        ),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      yield* Queue.offer(events, { type: "message.posted", orgId, message: said("msg_broken") });
+      yield* Queue.offer(events, { type: "message.posted", orgId, message: said("msg_next") });
+      assert.deepStrictEqual(yield* Queue.take(asked), {
+        _tag: "message",
+        orgId,
+        messageId: KinMessageId.make("msg_next"),
+      });
+    }).pipe(Effect.provide(layer));
+  }),
+);
