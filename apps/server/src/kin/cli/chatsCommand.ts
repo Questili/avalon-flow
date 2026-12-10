@@ -52,6 +52,8 @@ const LEFT_ON_DISK =
   "Their old conversations stay in T3's database and their transcripts in the providers' session folders, on disk; nothing in Avalon Flow reads them again.";
 
 const DRY_RUN_PREFIX = "kin-clear-all-dry-run-";
+/** Written into each dry run's folder first: only a folder holding it is ever taken for a leftover. */
+const DRY_RUN_MARKER = "kin-clear-all-dry-run";
 
 /** A folder something else writes, replaces or empties: a backup must be outside all of them. */
 export type ManagedRoot = { readonly label: string; readonly path: string };
@@ -365,7 +367,10 @@ const printClear = Effect.fn("kin.chats.printClear")(function* (
 const printSweep = Effect.fn("kin.chats.printSweep")(function* (plan: SweepPlan, dryRun: boolean) {
   const files = plan.remove.reduce((sum, one) => sum + one.files.length, 0);
   yield* Console.log(
-    `\nFiles ${dryRun ? "to delete" : "to delete now"}: ${files} (${formatBytes(plan.removeBytes)}), of ${plan.remove.length} attachments no row in the database names.`,
+    `\nFiles ${dryRun ? "to delete" : "to delete now"}: ${files} (${formatBytes(plan.removeBytes)}), of ${plan.remove.length} attachments no row names but chats and agents' old conversations.`,
+  );
+  yield* Console.log(
+    `  Of these, ${plan.onlyOldConversations} only an agent's old conversation names: those conversations stay on disk, their attachments don't.`,
   );
   yield* Console.log(
     `Files kept because a row names them, or the file they belong to: ${plan.kept.files} (${formatBytes(plan.kept.bytes)}).`,
@@ -445,6 +450,7 @@ const dryRun = Effect.fn("kin.chats.dryRun")(function* (input: {
     prefix: DRY_RUN_PREFIX,
   });
   yield* fs.chmod(folder, 0o700);
+  yield* fs.writeFileString(path.join(folder, DRY_RUN_MARKER), "");
   yield* Console.log(
     `Copying the database (${formatBytes(bytes)}) into ${folder} for the dry run; the copy is removed when it ends, or by the next run if this one is stopped.`,
   );
@@ -507,17 +513,26 @@ export const runClearAllChats = Effect.fn("kin.chats.clearAll")(function* (input
   // A dry run that was stopped left its copy of the database, with every chat, beside the backup.
   const path = yield* Path.Path;
   const beside = path.dirname(path.resolve(input.backup));
-  for (const name of (yield* fs.exists(beside)) ? yield* fs.readDirectory(beside) : [])
+  const copy = path.basename(input.dbPath);
+  const ours = new Set([
+    DRY_RUN_MARKER,
+    ...["", "-wal", "-shm", "-journal"].map((suffix) => copy + suffix),
+  ]);
+  for (const name of (yield* fs.exists(beside)) ? yield* fs.readDirectory(beside) : []) {
+    const folder = path.join(beside, name);
     if (
-      name.startsWith(DRY_RUN_PREFIX) &&
-      path.join(beside, name) !== path.resolve(input.backup) &&
-      path.join(beside, name) !== located?.folder
-    ) {
-      yield* Console.log(
-        `Removing a stopped dry run's copy of the database: ${path.join(beside, name)}`,
-      );
-      yield* fs.remove(path.join(beside, name), { recursive: true });
-    }
+      !name.startsWith(DRY_RUN_PREFIX) ||
+      folder === path.resolve(input.backup) ||
+      folder === located?.folder
+    )
+      continue;
+    const held = yield* fs
+      .readDirectory(folder)
+      .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+    if (!held.includes(DRY_RUN_MARKER) || held.some((one) => !ours.has(one))) continue;
+    yield* Console.log(`Removing a stopped dry run's copy of the database: ${folder}`);
+    yield* fs.remove(folder, { recursive: true });
+  }
   const again = `kin chats clear-all --sweep-files --apply --backup "${input.backup}"`;
   if (!input.apply) {
     if (!input.sweepFiles) return yield* dryRun({ ...input, located });
@@ -633,7 +648,7 @@ export const chatsCommand = Command.make("chats").pipe(
       ),
     }).pipe(
       Command.withDescription(
-        "Empties every chat in the company for good: messages, cards, groups, task discussion, files nothing else names, waiting items, open questions and queued chat work; every agent starts a new conversation. The agents' old conversations and transcripts are left on disk. Bills, money, records, documents, contacts, tasks, schedules, connections, people, agents, settings, the audit log and memory stay. Needs the server stopped. Without --apply it only reports.",
+        "Empties every chat in the company for good: messages, cards, groups, task discussion, files nothing else names, waiting items, open questions and queued chat work; every agent starts a new conversation. The agents' old conversations and transcripts are left on disk, without the chat files only they name. Bills, money, records, documents, contacts, tasks, schedules, connections, people, agents, settings, the audit log and memory stay. Needs the server stopped. Without --apply it only reports.",
       ),
       Command.withHandler(
         Effect.fn("kin.chats.clearAllCommand")(
