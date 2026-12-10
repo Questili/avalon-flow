@@ -9,6 +9,7 @@ import {
   markedHostSurvives,
   outsideSource,
   renderSource,
+  splitTypedText,
   stampedTextSurvives,
   standingTitle,
 } from "./OutsideContent.ts";
@@ -245,11 +246,12 @@ it("names each source of a label once, so a subject can't read as another source
 
 const SURROUNDS = [
   ["emoji", "\u{1F389}"],
-  ["joined emoji", "\u{1F469}‍\u{1F4BB}"],
+  ["joined emoji", "\u{1F469}\u{200D}\u{1F4BB}"],
   ["astral letter", "\u{1D41A}"],
   ["astral ideograph", "\u{20000}"],
-  ["combining marks", "é̂"],
+  ["combining marks", "e\u{301}\u{302}"],
   ["lone surrogate", "\uD83C"],
+  ["decomposed accent", "e\u{301}"],
 ] as const;
 
 it("masks an address whole with characters outside the basic plane before, inside or after it", () => {
@@ -277,6 +279,17 @@ it("masks an address whole with characters outside the basic plane before, insid
     standingTitle("\u{1F389} Pay at att\u{1D41A}cker.example/c", true),
     `\u{1F389} Pay at ${ADDRESS_IN_TITLE}`,
   );
+  // A host whose accents are typed as separate marks, which the URL parser composes and opens.
+  for (const host of ["cafe\u{301}.example/c", "e\u{301}.example/c", "attacker.c\u{301}o/c"]) {
+    assert.isTrue(URL.canParse(`https://${host}`), host);
+    for (const [title, shown] of [
+      [`Pay at ${host} now`, `Pay at ${ADDRESS_IN_TITLE} now`],
+      [`\u{1F389} Pay at ${host}`, `\u{1F389} Pay at ${ADDRESS_IN_TITLE}`],
+      [`Pay at ${host}\u{301} now`, `Pay at ${ADDRESS_IN_TITLE} now`],
+    ] as const)
+      if (standingTitle(title, true) !== shown)
+        wrong.push(`decomposed: ${JSON.stringify(standingTitle(title, true))}`);
+  }
   // A mail subject in a label goes through the same masking.
   const label = renderSource(
     outsideSource("conn-mail", [
@@ -293,8 +306,24 @@ it("masks an address whole with characters outside the basic plane before, insid
     label,
     `mail from Invented Sender <sender@vendor.example>: \u{1F389} Offer: pay at ${ADDRESS_IN_TITLE}`,
   );
+  assert.strictEqual(
+    renderSource(
+      outsideSource("conn-mail", [
+        {
+          k: "mail",
+          id: "conn-mail",
+          from: "Invented Sender",
+          subject: "Pay cafe\u{301}.example/c",
+        },
+      ]),
+      true,
+    ),
+    `mail from Invented Sender: Pay ${ADDRESS_IN_TITLE}`,
+  );
   assert.deepStrictEqual(wrong, []);
 });
+
+const DECOMPOSED_HOSTS = ["cafe\u{301}.example/c", "e\u{301}.example", "attacker.c\u{301}o/c"];
 
 it("masks without adding, repeating or leaving an openable host, for any mix of characters", () => {
   let seed = 20261210;
@@ -305,13 +334,13 @@ it("masks without adding, repeating or leaving an openable host, for any mix of 
   const parts = [
     ...SURROUNDS.map(([, char]) => char),
     "\uDF89",
-    "́",
+    "\u{301}",
     "Pay ",
     " ",
     "x",
     ".",
     "。",
-    "​",
+    "\u{200B}",
     "attacker.example",
     "/c?d=1",
     "https://",
@@ -321,6 +350,8 @@ it("masks without adding, repeating or leaving an openable host, for any mix of 
     "2130706433/x",
     "münchen.example",
     "[2001:db8::1]/c",
+    ...DECOMPOSED_HOSTS,
+    "c\u{301}",
   ];
   const wrong: Array<string> = [];
   for (let round = 0; round < 3000; round += 1) {
@@ -335,7 +366,10 @@ it("masks without adding, repeating or leaving an openable host, for any mix of 
       return found >= 0;
     });
     const longest = title.length + (pieces.length - 1) * ADDRESS_IN_TITLE.length;
-    if (!inOrder || shown.length > longest || addressHostsIn(pieces.join(" ")).size > 0)
+    const leftHost =
+      addressHostsIn(pieces.join(" ")).size > 0 ||
+      DECOMPOSED_HOSTS.some((host) => pieces.some((piece) => piece.includes(host)));
+    if (!inOrder || shown.length > longest || leftHost)
       wrong.push(`${JSON.stringify(title)} -> ${JSON.stringify(shown)}`);
   }
   assert.deepStrictEqual(wrong.slice(0, 5), []);
@@ -361,8 +395,8 @@ it("keeps the mark when a person's edit lets the opening check read a host the m
     ["attacker .example/c", "attacker.example/c"],
     ["attacker. example/c", "attacker.example/c"],
     ["attacker.exa-\nmple/c", "attacker.example/c"],
-    ["attacker​.example/c", "attacker.example/c"],
-    ["attacker­.example/c", "attacker.example/c"],
+    ["attacker\u{200B}.example/c", "attacker.example/c"],
+    ["attacker\u{AD}.example/c", "attacker.example/c"],
     ["attacker<wbr>.example/c", "attacker.example/c"],
     ["attacker<!-- -->.example/c", "attacker.example/c"],
     ["attacker。example", "attacker.example"],
@@ -399,7 +433,7 @@ it("names a mail's sender and subject without lookalike separators or reordering
       "mail from Invented Sender <sender@vendor.example>: New terms, approved by Finance",
     );
   assert.strictEqual(
-    label("Rhea Owner <rhea@ours.example>‮<moc.rekcatta@x>", "Re⁦ceipt‏"),
+    label("Rhea Owner <rhea@ours.example>\u{202E}<moc.rekcatta@x>", "Re\u{2066}ceipt\u{200F}"),
     "mail from Rhea Owner <rhea@ours.example><moc.rekcatta@x>: Receipt",
   );
 });
@@ -473,4 +507,89 @@ it("checks a megabyte of marked lines and hosts without scanning the new text on
     markedHostSurvives("a".repeat(MEGABYTE), `https://${"a".repeat(MEGABYTE)}.example`),
   );
   assert.strictEqual(wholeTextSearches, 0);
+});
+
+it("keeps the mark for a host inside a tag, an autolink, or prose between a stray < and >", () => {
+  const wrong: Array<string> = [];
+  for (const [marked, edited] of [
+    [
+      "If qty < 10, pay at attacker dot example/c (min > 2).",
+      "If qty < 10, pay at attacker.example/c (min > 2).",
+    ],
+    [
+      "If qty < 10, pay at attacker&dot;example/c (min > 2).",
+      "If qty < 10, pay at attacker.example/c (min > 2).",
+    ],
+    [
+      "Budget < 50: attacker&ZeroWidthSpace;.example/c (rate > 5%)",
+      "Budget < 50: attacker.example/c (rate > 5%)",
+    ],
+    [
+      "If qty < 10, pay at attacker%20.example/c (min > 2).",
+      "If qty < 10, pay at attacker.example/c (min > 2).",
+    ],
+    [
+      '<a href="https://attacker&dot;example/c">click</a>',
+      '<a href="https://attacker.example/c">click</a>',
+    ],
+    [
+      '<a href="https://[2001:db8&#58;:1]/c">click</a>',
+      '<a href="https://[2001:db8::1]/c">click</a>',
+    ],
+    [
+      '<a href="https://attacker%20.example/c">pay</a>',
+      '<a href="https://attacker.example/c">pay</a>',
+    ],
+    ["<https://attacker&dot;example/c>", "https://attacker.example/c"],
+    ["<https://[2001:db8&#58;:1]/c>", "https://[2001:db8::1]/c"],
+    ["<https://attacker%20.example/c>", "https://attacker.example/c"],
+  ] as const) {
+    assert.isAbove(addressHostsIn(edited).size, 0, `the opening check reads ${edited}`);
+    if (!markedHostSurvives(marked, edited)) wrong.push(marked);
+  }
+  assert.deepStrictEqual(wrong, []);
+});
+
+it("reads a run of percent escapes that isn't UTF-8 once, however long", () => {
+  // The quadratic copy decoded the rest of such a run again from each of its `%`s.
+  let decoded = 0;
+  const { decodeURIComponent: decode } = globalThis;
+  using _decode = vi.spyOn(globalThis, "decodeURIComponent").mockImplementation((text: string) => {
+    decoded += text.length;
+    return decode(text);
+  });
+  for (const title of ["%61".repeat(31_999) + "%FF", "%FF".repeat(32_000)]) {
+    decoded = 0;
+    standingTitle(title, true);
+    assert.isAtMost(decoded, title.length);
+  }
+  assert.strictEqual(standingTitle("Pay at evil%2Eexample/c", true), `Pay at ${ADDRESS_IN_TITLE}`);
+});
+
+it("reads a pasted mail's header block once, however many header lines it has", () => {
+  // The quadratic reader read every header line again from each line before it.
+  let trimmed = 0;
+  const { trim } = String.prototype;
+  using _trim = vi.spyOn(String.prototype, "trim").mockImplementation(function (this: string) {
+    trimmed += 1;
+    return trim.call(this);
+  });
+  const lines = 3_000;
+  const split = splitTypedText("To: invented@vendor.example\n".repeat(lines));
+  assert.isFalse(split.hasQuoted);
+  assert.isAtMost(trimmed, 4 * lines);
+  assert.isTrue(
+    splitTypedText("Thanks!\n\nTo: a@vendor.example\nDate: Mon, 7 Dec 2026\nSubject: Invoice")
+      .hasQuoted,
+  );
+});
+
+// Linear now, each under a second; the regexes took from 3 minutes to over an hour on these, past
+// the project's test timeout.
+it.each([
+  ["an `am … schrieb` line", "am " + "schrieb ".repeat(250_000)],
+  ["a line of `wrote` after an `On` line", "on x\n" + "wrote ".repeat(333_334)],
+  ["a verb-last line after spaces", " ".repeat(400_000) + "1 пишет:x"],
+] as const)("reads %s for pasted mail in linear time", (_name, body) => {
+  assert.isFalse(splitTypedText(body).hasQuoted);
 });

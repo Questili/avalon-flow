@@ -1263,13 +1263,87 @@ const HEADER_REPLY_TO =
   /^(?:reply-to|antworten an|répondre à|responder a|ответить)(?::(?:[ \t]|$)|：)/i;
 const HEADER_EXTRA = /^(?:cc|bcc|kopie|cco|dw|udw|копия|kopia|抄送|密送|참조)(?::(?:[ \t]|$)|：)/i;
 
-const ON_WROTE_LINE =
-  /^[ \t]*(?:on\b.+\bwrote|am\b.+\bschrieb\b.*|le\b.+\ba\s+écrit\b.*|el\b.+\bescribió\b.*|em\b.+\bescreveu\b.*|den\b.+\bskrev\b.*)[:：][ \t]*$/i;
+// An `On … wrote:` line, read in one pass: its opener, then the language's verb, before the colon
+// that ends the line. No `.` in a pattern spans a line break, so neither does the line between.
+const ON_START = /^[ \t]*(on|am|le|el|em|den)\b/i;
+const ON_VERB: Readonly<Record<string, RegExp>> = {
+  am: /\bschrieb\b/gi,
+  le: /\ba\s+écrit\b/gi,
+  el: /\bescribió\b/gi,
+  em: /\bescreveu\b/gi,
+  den: /\bskrev\b/gi,
+};
 // pl, ru, ja, zh and ko put the verb last; a date or address on the line tells it from prose.
-const WROTE_LINE_VERB_LAST =
-  /^[ \t]*(?=[^\r\n]*[\d@])[^\r\n]+(?:napisał\(a\)|napisała|napisał|пишет|написал(?:а)?|書きました|写道|寫道|작성)[ \t]*[:：][ \t]*$/iu;
-const ON_START = /^[ \t]*(?:on|am|le|el|em|den)\b/i;
-const WROTE_END = /(?:wrote|schrieb|a\s+écrit|escribió|escreveu|skrev)[^:：\r\n]*[:：][ \t]*$/i;
+const VERB_LAST =
+  /(?<=[^])(?:napisał\(a\)|napisała|napisał|пишет|написал(?:а)?|書きました|写道|寫道|작성)$/iu;
+const WROTE_VERB = /wrote|schrieb|a\s+écrit|escribió|escreveu|skrev/gi;
+const LINE_BREAK = /[\n\r\u2028\u2029]/g;
+
+/** Where the `:` or `：` that ends `line` (spaces and tabs after it aside) is, else -1. */
+const endingColon = (line: string) => {
+  let end = line.length;
+  while (end > 0 && (line[end - 1] === " " || line[end - 1] === "\t")) end -= 1;
+  return end > 0 && (line[end - 1] === ":" || line[end - 1] === "：") ? end - 1 : -1;
+};
+/** The first and last line break in `line` from `start` up to `end`, or none. */
+const breaksBetween = (line: string, start: number, end: number) => {
+  let first = Infinity;
+  let last = -1;
+  LINE_BREAK.lastIndex = start;
+  for (let found = LINE_BREAK.exec(line); found !== null && found.index < end;) {
+    first = Math.min(first, found.index);
+    last = found.index;
+    found = LINE_BREAK.exec(line);
+  }
+  return { first, last };
+};
+/** Whether `verb` starts after `start` and ends by `end`, with every break from `start` inside it. */
+const verbSpanning = (line: string, verb: RegExp, start: number, end: number) => {
+  const breaks = breaksBetween(line, start, end);
+  verb.lastIndex = start + 1;
+  for (let found = verb.exec(line); found !== null && found.index <= breaks.first;) {
+    const after = found.index + found[0].length;
+    if (after > end) return false;
+    if (after > breaks.last) return true;
+    found = verb.exec(line);
+  }
+  return false;
+};
+const isOnWroteLine = (line: string) => {
+  const colon = endingColon(line);
+  const opener = ON_START.exec(line);
+  if (colon < 0 || opener === null) return false;
+  const word = opener[1]!.toLowerCase();
+  const from = opener[0].length;
+  if (word !== "on") return verbSpanning(line, ON_VERB[word]!, from, colon);
+  const verb = colon - "wrote".length;
+  return (
+    verb > from &&
+    line.slice(verb, colon).toLowerCase() === "wrote" &&
+    !/\w/.test(line[verb - 1]!) &&
+    breaksBetween(line, from, colon).last < 0
+  );
+};
+const isWroteLineVerbLast = (line: string) => {
+  const colon = endingColon(line);
+  if (colon < 0 || /[\r\n]/.test(line) || !/[\d@]/.test(line)) return false;
+  let end = colon;
+  while (end > 0 && (line[end - 1] === " " || line[end - 1] === "\t")) end -= 1;
+  return VERB_LAST.test(line.slice(0, end));
+};
+const isWroteEnd = (line: string) => {
+  const colon = endingColon(line);
+  if (colon < 0) return false;
+  let stop = colon - 1;
+  while (stop >= 0 && !":：\r\n".includes(line[stop]!)) stop -= 1;
+  WROTE_VERB.lastIndex = 0;
+  for (let found = WROTE_VERB.exec(line); found !== null; found = WROTE_VERB.exec(line)) {
+    const after = found.index + found[0].length;
+    if (after > colon) return false;
+    if (after > stop) return true;
+  }
+  return false;
+};
 
 export const stripWebFragment = (address: string) => {
   const hash = address.indexOf("#");
@@ -1289,49 +1363,51 @@ const mailHeaderKind = (
   return undefined;
 };
 
-const isMailHeaderBlockAt = (lines: ReadonlyArray<string>, start: number): boolean => {
-  const first = mailHeaderKind(lines[start]!);
-  if (first === undefined || first === "extra") return false;
-  // A From: line that begins a block is mail: the message's first line, or after a blank line or a
-  // `---` separator. A forwarded banner before it already starts the pasted part on its own.
-  if (first === "from" && (start === 0 || /^(?:-{3,})?$/.test(unquote(lines[start - 1]!).trim())))
-    return true;
-  // Otherwise require at least two distinct headers (allowing blank lines between them) with at
-  // least one strong header (`date`/`sent`/`reply-to`), so a plain `To:`/`Subject:` draft stays clean.
-  const slots = new Set<string>([first]);
-  let hasStrong = first === "from" || first === "date" || first === "reply-to";
-  let sawBlank = false;
-  for (let j = start + 1; j < lines.length; j += 1) {
-    const line = lines[j]!;
-    if (unquote(line).trim() === "") {
-      if (sawBlank) break;
-      sawBlank = true;
-      continue;
-    }
-    const kind = mailHeaderKind(line);
-    if (kind === undefined) break;
-    sawBlank = false;
-    if (kind === "extra") continue;
-    if (kind === "from" || kind === "date" || kind === "reply-to") hasStrong = true;
-    slots.add(kind);
-    if (hasStrong && slots.size >= 2) return true;
+const HEADER_BIT = { from: 1, to: 2, subject: 4, date: 8, "reply-to": 16, extra: 0 } as const;
+const STRONG_HEADERS = HEADER_BIT.from | HEADER_BIT.date | HEADER_BIT["reply-to"];
+
+/** For each line of a message, whether a block of mail headers starts there. */
+const mailHeaderBlockStarts = (lines: ReadonlyArray<string>) => {
+  const kinds = lines.map(mailHeaderKind);
+  const blank = lines.map((line) => unquote(line).trim() === "");
+  // The headers met reading on from each line, after a header line or after one blank line: a
+  // block ends at a line that is no header or at a second blank one. Built backwards in one pass.
+  const afterHeader = new Uint8Array(lines.length + 1);
+  const afterBlank = new Uint8Array(lines.length + 1);
+  for (let at = lines.length - 1; at >= 0; at -= 1) {
+    const kind = kinds[at];
+    if (blank[at]) afterHeader[at] = afterBlank[at + 1]!;
+    else if (kind !== undefined)
+      afterHeader[at] = afterBlank[at] = HEADER_BIT[kind] | afterHeader[at + 1]!;
   }
-  return false;
+  return (start: number) => {
+    const first = kinds[start];
+    if (first === undefined || first === "extra") return false;
+    // A From: line that begins a block is mail: the message's first line, or after a blank line or a
+    // `---` separator. A forwarded banner before it already starts the pasted part on its own.
+    if (first === "from" && (start === 0 || /^(?:-{3,})?$/.test(unquote(lines[start - 1]!).trim())))
+      return true;
+    // Otherwise require at least two distinct headers (allowing blank lines between them) with at
+    // least one strong header (`date`/`sent`/`reply-to`), so a plain `To:`/`Subject:` draft stays clean.
+    const met = HEADER_BIT[first] | afterHeader[start + 1]!;
+    return (met & STRONG_HEADERS) !== 0 && (met & (met - 1)) !== 0;
+  };
 };
 
 const isOnWroteAt = (lines: ReadonlyArray<string>, start: number): boolean => {
   const line = unquote(lines[start]!);
-  if (ON_WROTE_LINE.test(line) || WROTE_LINE_VERB_LAST.test(line)) return true;
+  if (isOnWroteLine(line) || isWroteLineVerbLast(line)) return true;
   const next = lines[start + 1] === undefined ? undefined : unquote(lines[start + 1]!);
-  return next !== undefined && ON_START.test(line) && next.trim() !== "" && WROTE_END.test(next);
+  return next !== undefined && ON_START.test(line) && next.trim() !== "" && isWroteEnd(next);
 };
 
 // Only mail-shaped pastes flip the web-address rule: forwarded banners, From:/strong mail header
 // blocks (consecutive or separated by blank lines, including bold Markdown and app languages), and
 // `On ... wrote:` reply lines (with or without `>` quotes). Code fences and lone `>` quotes stay
 // in the person's own typed text.
-const splitTypedText = (body: string) => {
+export const splitTypedText = (body: string) => {
   const lines = body.split(/\r?\n/);
+  const startsMailHeaders = mailHeaderBlockStarts(lines);
   const typed: Array<string> = [];
   const quoted: Array<string> = [];
   let fence: { readonly char: string; readonly length: number } | undefined;
@@ -1359,7 +1435,7 @@ const splitTypedText = (body: string) => {
     if (
       FORWARDED_DIVIDER.test(stripped) ||
       FORWARDED_INTRO.test(stripped) ||
-      isMailHeaderBlockAt(lines, i) ||
+      startsMailHeaders(i) ||
       isOnWroteAt(lines, i)
     ) {
       quoted.push(...lines.slice(i).map(unquote));
@@ -1733,10 +1809,12 @@ const squashed = (text: string) =>
     .normalize("NFKC")
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, "");
-// What a person tidying a host takes out: tags such as `<wbr>`, entities nothing here decodes,
-// the word "dot", and `%XX` escapes.
+// What a person tidying a host takes out: entities nothing here decodes, the word "dot", and
+// `%XX` escapes. Tags such as `<wbr>` too, but only in a second reading: a host may sit inside a
+// tag, an autolink, or prose between a stray `<` and `>`.
+const HTML_TAG = /<(?:\/?[a-z][a-z0-9-]*(?:\s[^<>]*)?\/?|![^<>]*)>/gi;
 const tidiedText = (text: string) =>
-  looseText(text.replace(/<[^<>]*>/g, ""))
+  looseText(text)
     .replace(/&[a-z][a-z0-9]*;|\bdot\b/g, "")
     .replace(/(?:%[0-9a-f]{2})+/g, (run) => {
       try {
@@ -1775,7 +1853,11 @@ export const markedHostSurvives = (
 ): boolean => {
   const nextText = typeof next === "string" ? next : next.join("\n");
   const stampedList = typeof stamped === "string" ? [stamped] : stamped;
-  const marked = stampedList.flatMap((source) => [squashed(source), squashed(tidiedText(source))]);
+  const marked = stampedList.flatMap((source) => [
+    squashed(source),
+    squashed(tidiedText(source)),
+    squashed(tidiedText(source.replace(HTML_TAG, ""))),
+  ]);
   if (containsAny(marked, openedHostSpellings(nextText))) return true;
   const nextHosts = addressHostsIn(nextText);
   const hosts = stampedList.flatMap((source) => [...markedHostsIn(source)]);
@@ -1821,7 +1903,7 @@ const TITLE_ADDRESS = new RegExp(
     "(?<![a-z0-9+.-])[a-z0-9+.-]+:\\/\\/\\S*",
     "\\b(?:data|mailto):\\S+",
     `\\[[0-9a-f.]*:[0-9a-f:.]*\\]${PATH_OR_PORT}?`,
-    `(?<![\\p{L}\\p{N}.-])\\.*(?:[\\p{L}\\p{N}-]+\\.+)+\\p{L}[\\p{L}\\p{N}-]*[\\p{L}\\p{N}]\\.?${PATH_OR_PORT}?`,
+    `(?<![\\p{L}\\p{M}\\p{N}.-])\\.*(?:[\\p{L}\\p{M}\\p{N}-]+\\.+)+\\p{L}[\\p{L}\\p{M}\\p{N}-]*[\\p{L}\\p{M}\\p{N}]\\.?${PATH_OR_PORT}?`,
     // IPv4 as the URL parser reads it: four numbers in any base, a hex number with a path or
     // port, or one big decimal (2130706433) or octal number with a path or port. Shorter
     // decimals stay prices.
@@ -1831,11 +1913,12 @@ const TITLE_ADDRESS = new RegExp(
   ].join("|"),
   "giu",
 );
-// The URL parser folds each code point by NFKC and reads these as the dot between host labels
-// (UTS #46); it decodes `%XX` in a host, and drops ignorable characters. The copy does the same,
-// each of its units mapped back to the span of the title it came from.
+// The URL parser folds a host by NFKC, composing a letter with its combining marks, and reads
+// these as the dot between labels (UTS #46); it decodes `%XX` in a host and drops ignorable
+// characters. The copy does the same, each of its units mapped back to the title span it came from.
 const LABEL_DOT = /^[。．｡]$/u;
 const PERCENT_RUN = /(?:%[0-9a-f]{2})+/iy;
+const WITH_MARKS = /[^]\p{M}*/uy;
 const IGNORED_IN_HOST = /^\p{Default_Ignorable_Code_Point}$/u;
 const asHostCopy = (title: string) => {
   let copy = "";
@@ -1863,14 +1946,18 @@ const asHostCopy = (title: string) => {
     } catch {
       decoded = undefined;
     }
-    if (run !== undefined && decoded !== undefined) {
-      emit(decoded, at, at + run.length);
+    if (run !== undefined) {
+      // A run that isn't UTF-8 is no host: kept as written, read once.
+      if (decoded === undefined)
+        for (let unit = 0; unit < run.length; unit += 1) emit(run[unit]!, at + unit, at + unit + 1);
+      else emit(decoded, at, at + run.length);
       at += run.length;
       continue;
     }
-    const one = String.fromCodePoint(title.codePointAt(at)!);
-    emit(one, at, at + one.length);
-    at += one.length;
+    WITH_MARKS.lastIndex = at;
+    const cluster = WITH_MARKS.exec(title)![0];
+    emit(cluster, at, at + cluster.length);
+    at += cluster.length;
   }
   return { copy, from, to };
 };
