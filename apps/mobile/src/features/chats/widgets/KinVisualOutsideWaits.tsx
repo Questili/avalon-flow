@@ -21,7 +21,8 @@ export function KinVisualOutsideWaits(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
   readonly attachmentId: string;
-  readonly onLoaded: () => void;
+  /** The viewer's own tap, for their page address; `null` when the page never waited. */
+  readonly onLoaded: (tap: string | null) => void;
   /** Tapped, and the page is loading again out of sight: the tap is spent. */
   readonly opening: boolean;
 }) {
@@ -38,8 +39,8 @@ export function KinVisualOutsideWaits(props: {
       input: { orgId: props.orgId, attachmentId: props.attachmentId },
     });
     setBusy(false);
-    if (AsyncResult.isSuccess(result) && !result.value.waits) {
-      props.onLoaded();
+    if (AsyncResult.isSuccess(result) && (result.value.tap !== undefined || !result.value.waits)) {
+      props.onLoaded(result.value.tap ?? null);
       return;
     }
     const failed = m(KIN_OUTSIDE_MEDIA_COPY.page.failed);

@@ -6146,18 +6146,18 @@ it.effect(
 );
 
 it.effect(
-  "K286 adds the visual seal and page decision tables, empty, so every company's visuals start open",
+  "K288 adds the visual seal and page decision tables, empty, so every company's visuals start open",
   () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* runKinMigrations();
       yield* sql`DROP TABLE kin_visual_seal`;
       yield* sql`DROP TABLE kin_visual_outside`;
-      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 286`;
-      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(286));
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 288`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(288));
       assert.deepStrictEqual(yield* sql`SELECT * FROM kin_visual_seal`, []);
       assert.deepStrictEqual(yield* sql`SELECT * FROM kin_visual_outside`, []);
-      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 286`;
-      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(286));
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 288`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(288));
     }).pipe(Effect.provide(layer)),
 );

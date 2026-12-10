@@ -81,7 +81,11 @@ vi.mock("../../../state/use-atom-command", async () => {
       }) => {
         if (input.attachmentId !== undefined) {
           tapped.push(input.attachmentId);
-          return AsyncResult.success({ attachmentId: input.attachmentId, waits: false });
+          return AsyncResult.success({
+            attachmentId: input.attachmentId,
+            waits: true,
+            tap: "viewer-own-tap",
+          });
         }
         allowed.push(input.host!);
         return AsyncResult.success({});
@@ -307,16 +311,17 @@ async function stack(shown: ReadonlyArray<Shown>) {
     host,
     allow,
     // What a page posts up, forged here as a hostile page can forge it.
-    post: (index: number, data: Record<string, unknown>) =>
+    post: (index: number, data: Record<string, unknown>, at = uri(index)) =>
       act(async () => {
-        const onMessage = frames.get(uri(index))!.onMessage as (event: unknown) => void;
+        const onMessage = frames.get(at)!.onMessage as (event: unknown) => void;
         onMessage({
-          nativeEvent: { url: uri(index), data: JSON.stringify({ kinVisual: true, ...data }) },
+          nativeEvent: { url: at, data: JSON.stringify({ kinVisual: true, ...data }) },
         });
       }),
+    uri,
     frameHeight: (index: number) =>
       // The WebView's own view, the wrapper that hides a waiting page, then the box.
-      host.querySelector(`[data-frame="${uri(index)}"]`)!.parentElement!.parentElement!
+      host.querySelector(`[data-frame^="${uri(index)}"]`)!.parentElement!.parentElement!
         .parentElement!.style.height,
     show: (next: ReadonlyArray<Shown>) => act(async () => root.render(visuals(next))),
     tap: () => act(async () => allow().click()),
@@ -400,7 +405,10 @@ it("offers one tap when the server says the page waits, and reloads it once the 
   // The spent notice stays, with no box height guessed, until the page loaded again says its own.
   expect(screen.host.textContent).toContain(KIN_OUTSIDE_MEDIA_COPY.page.waits);
   expect(screen.frameHeight(1)).toBe("");
-  await screen.post(1, { type: "height", height: 240 });
+  // The page loads again at this viewer's own tapped address.
+  const tappedAt = `${screen.uri(1)}?tap=viewer-own-tap`;
+  expect(frames.has(tappedAt)).toBe(true);
+  await screen.post(1, { type: "height", height: 240 }, tappedAt);
   expect(screen.host.textContent).not.toContain(KIN_OUTSIDE_MEDIA_COPY.page.waits);
   expect(screen.frameHeight(1)).toBe("240px");
 });

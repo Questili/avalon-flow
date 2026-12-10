@@ -23,6 +23,7 @@ import {
 import {
   kinVisualHostUnicode,
   kinVisualSaveFile,
+  kinVisualTapUrl,
   readKinVisualMessage,
 } from "@t3tools/shared/kinVisual";
 import { kinVisualSaveBytes } from "@t3tools/shared/kinVisualSvg";
@@ -319,7 +320,8 @@ function KinVisualOutsideWaits(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
   readonly attachmentId: string;
-  readonly onLoaded: () => void;
+  /** The viewer's own tap, for their page address; `null` when the page never waited. */
+  readonly onLoaded: (tap: string | null) => void;
   /** Tapped, and the page is loading again out of sight: the tap is spent. */
   readonly opening: boolean;
 }) {
@@ -336,7 +338,8 @@ function KinVisualOutsideWaits(props: {
       input: { orgId: props.orgId, attachmentId: props.attachmentId },
     });
     setBusy(false);
-    if (AsyncResult.isSuccess(result) && !result.value.waits) props.onLoaded();
+    if (AsyncResult.isSuccess(result) && (result.value.tap !== undefined || !result.value.waits))
+      props.onLoaded(result.value.tap ?? null);
     else
       setProblem(
         AsyncResult.isSuccess(result)
@@ -388,6 +391,9 @@ export function KinVisual(props: {
   };
   // The frame keeps the first URL it loads, so a later mint does not reload the page.
   const [loaded, setLoaded] = useState<string | null>(null);
+  // This viewer's own tap on a page that waits; it opens the page for this session only.
+  const [tap, setTap] = useState<string | null>(null);
+  const shown = loaded === null ? null : kinVisualTapUrl(loaded, tap);
   const [attempt, setAttempt] = useState(0);
   const [retryFailed, setRetryFailed] = useState(false);
   const assetUrl = useLongLivedAssetUrl(loaded === null ? props.environmentId : null, resource);
@@ -481,7 +487,7 @@ export function KinVisual(props: {
         {loaded !== null ? (
           <KinVisualFrame
             key={attempt}
-            src={loaded}
+            src={shown!}
             title={title}
             className={
               hidden
@@ -523,7 +529,8 @@ export function KinVisual(props: {
             orgId={props.orgId}
             attachmentId={attachmentId}
             opening={opening}
-            onLoaded={() => {
+            onLoaded={(next) => {
+              setTap(next);
               setWaits(false);
               setOpening(true);
               // The same URL now answers with the page's outside sources.
@@ -551,7 +558,7 @@ export function KinVisual(props: {
         />
       ) : null}
       {expanded && loaded !== null ? (
-        <KinVisualFullScreen src={loaded} title={title} onClose={() => setExpanded(false)} />
+        <KinVisualFullScreen src={shown!} title={title} onClose={() => setExpanded(false)} />
       ) : null}
     </>
   );

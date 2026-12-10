@@ -28,6 +28,7 @@ import { KinIdentity, type PersonIdentity } from "./KinIdentity.ts";
 import { KinChatService } from "./KinChatServiceKey.ts";
 import { KinGroups, companyChatOf } from "./KinGroups.ts";
 import { KinVisualHosts } from "./KinVisualHosts.ts";
+import { mintVisualTap } from "./visualTap.ts";
 import { KinChatPins } from "./pins.ts";
 
 const rpcs = RpcGroup.make(...KinChatAndBudgetRpcs);
@@ -93,6 +94,10 @@ export const makeKinChatHandlers = Effect.fn("makeKinChatHandlers")(function* (
             ? Effect.provideService(ProviderRegistry, providerRegistry.value)
             : (self) => self,
         );
+  const unsignedTap = new KinChatError({
+    reason: "unavailable",
+    message: "This server can't sign a visual's tap right now.",
+  });
   const services = Effect.gen(function* () {
     if (Option.isNone(kin) || Option.isNone(kin.value.services)) return yield* disabled;
     return {
@@ -251,16 +256,28 @@ export const makeKinChatHandlers = Effect.fn("makeKinChatHandlers")(function* (
     "kin.visuals.outside.load": (input) =>
       services.pipe(
         Effect.flatMap(({ identity, chat, visualHosts }) =>
-          identity.resolve(session).pipe(
-            Effect.flatMap((people) =>
-              visualHosts.loadOutside(people, input, (attachmentId) =>
-                // A lookup that fails is refused, as serving the page is.
-                chat
-                  .attachmentReadable(people, attachmentId)
-                  .pipe(Effect.orElseSucceed(() => false)),
+          Option.isNone(assetSigner)
+            ? Effect.fail(unsignedTap)
+            : identity.resolve(session).pipe(
+                Effect.flatMap((people) =>
+                  visualHosts.loadOutside(
+                    people,
+                    input,
+                    (attachmentId) =>
+                      // A lookup that fails is refused, as serving the page is.
+                      chat
+                        .attachmentReadable(people, attachmentId)
+                        .pipe(Effect.orElseSucceed(() => false)),
+                    // The caller's own session: their tap opens the page for them alone.
+                    (attachmentId) =>
+                      mintVisualTap(assetSigner.value, {
+                        orgId: input.orgId,
+                        attachmentId,
+                        reader: session.sessionId,
+                      }).pipe(Effect.orDie),
+                  ),
+                ),
               ),
-            ),
-          ),
         ),
         Effect.tapError(logInfra),
         Effect.mapError(mapError),

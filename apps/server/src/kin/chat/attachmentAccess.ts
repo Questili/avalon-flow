@@ -130,7 +130,10 @@ export interface KinVisualSources {
   }>;
   /** The company's colours, font and logo, as its pictures have them. */
   readonly brand?: KinVisualBrand | undefined;
-  /** Built after an outside read and nobody tapped yet: `hosts` is empty and the page says so. */
+  /**
+   * Built after an outside read: served with nothing from outside unless the URL carries its own
+   * reader's tap (`visualTap.ts`), checked on each serve.
+   */
   readonly waits: boolean;
 }
 
@@ -192,14 +195,7 @@ export const kinVisualSources = Effect.fn("Kin.visualSources")(function* (attach
                     Effect.catchCause(() => Effect.undefined),
                   ),
               }),
-            }).pipe(
-              Effect.map((found) => ({
-                ...found,
-                // Until a tap, nothing from outside: not even the owner's allowed hosts.
-                hosts: found.waits ? [] : found.hosts,
-                files: sources.value.files,
-              })),
-            ),
+            }).pipe(Effect.map((found) => ({ ...found, files: sources.value.files }))),
       ),
       Effect.tapError((cause) =>
         Effect.logWarning("Kin could not read a visual's sources.", cause),

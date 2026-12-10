@@ -11,6 +11,17 @@ export const KIN_VISUAL_MAX_HOSTS = 50;
 export const KIN_VISUAL_LIBRARY_ROUTE = "/api/kin/visual-lib";
 /** The outer document frames the same URL with this query; only that request gets the page. */
 export const KIN_VISUAL_PAGE_QUERY = "frame";
+/** A viewer's own tap on a page that waits, carried from the outer document to the page. */
+export const KIN_VISUAL_TAP_QUERY = "tap";
+
+/** The viewer's page address with their own tap on it; the server checks it on every serve. */
+export function kinVisualTapUrl(url: string, tap: string | null): string {
+  if (tap === null) return url;
+  const at = url.indexOf("#");
+  const base = at === -1 ? url : url.slice(0, at);
+  const hash = at === -1 ? "" : url.slice(at);
+  return `${base}${base.includes("?") ? "&" : "?"}${KIN_VISUAL_TAP_QUERY}=${encodeURIComponent(tap)}${hash}`;
+}
 /** `kin-file:<attachment id>` in a page becomes that chat file's URL when the page is served. */
 export const KIN_VISUAL_FILE_SCHEME = "kin-file:";
 const KIN_VISUAL_FILE_REFERENCE = /kin-file:([A-Za-z0-9_-]{1,200})/g;
@@ -250,7 +261,7 @@ const MESSAGE_KEY = "kinVisual";
 // down, and says once whether the server served the page waiting for a tap. Nothing else
 // crosses, whatever the page posts.
 const outerScript = (waits: boolean) =>
-  `(function(){var f=document.createElement("iframe"),up=window.parent!==window?window.parent:null,rn=window.ReactNativeWebView;f.setAttribute("sandbox","allow-scripts");f.setAttribute("title","Visual");f.src=location.pathname+"?${KIN_VISUAL_PAGE_QUERY}=1"+location.hash;document.body.appendChild(f);function send(m){m.${MESSAGE_KEY}=true;if(rn)rn.postMessage(JSON.stringify(m));else if(up)up.postMessage(m,"*");}window.addEventListener("message",function(e){var d=e.data,p;if(!d||d.jsonrpc!=="2.0")return;p=d.params;if(e.source===f.contentWindow){if(!p)return;if(d.method===${JSON.stringify(SIZE_CHANGED_METHOD)}&&typeof p.height==="number")send({type:"height",height:p.height});else if(d.method===${JSON.stringify(OPEN_LINK_METHOD)}&&typeof p.url==="string")send({type:"link",url:p.url});else if(d.method===${JSON.stringify(BLOCKED_METHOD)}&&typeof p.host==="string")send({type:"blocked",host:p.host});else if(d.method===${JSON.stringify(SAVE_METHOD)}&&typeof p.name==="string"&&typeof p.mimeType==="string"&&typeof p.data==="string")send({type:"save",name:p.name,mimeType:p.mimeType,data:p.data});}else if(d.method===${JSON.stringify(HOST_CONTEXT_CHANGED_METHOD)}&&f.contentWindow){f.contentWindow.postMessage(d,"*");}});${waits ? 'send({type:"waits"});' : ""}})();`;
+  `(function(){var t,f=document.createElement("iframe"),up=window.parent!==window?window.parent:null,rn=window.ReactNativeWebView;f.setAttribute("sandbox","allow-scripts");f.setAttribute("title","Visual");t=new URLSearchParams(location.search).get(${JSON.stringify(KIN_VISUAL_TAP_QUERY)});f.src=location.pathname+"?${KIN_VISUAL_PAGE_QUERY}=1"+(t?"&${KIN_VISUAL_TAP_QUERY}="+encodeURIComponent(t):"")+location.hash;document.body.appendChild(f);function send(m){m.${MESSAGE_KEY}=true;if(rn)rn.postMessage(JSON.stringify(m));else if(up)up.postMessage(m,"*");}window.addEventListener("message",function(e){var d=e.data,p;if(!d||d.jsonrpc!=="2.0")return;p=d.params;if(e.source===f.contentWindow){if(!p)return;if(d.method===${JSON.stringify(SIZE_CHANGED_METHOD)}&&typeof p.height==="number")send({type:"height",height:p.height});else if(d.method===${JSON.stringify(OPEN_LINK_METHOD)}&&typeof p.url==="string")send({type:"link",url:p.url});else if(d.method===${JSON.stringify(BLOCKED_METHOD)}&&typeof p.host==="string")send({type:"blocked",host:p.host});else if(d.method===${JSON.stringify(SAVE_METHOD)}&&typeof p.name==="string"&&typeof p.mimeType==="string"&&typeof p.data==="string")send({type:"save",name:p.name,mimeType:p.mimeType,data:p.data});}else if(d.method===${JSON.stringify(HOST_CONTEXT_CHANGED_METHOD)}&&f.contentWindow){f.contentWindow.postMessage(d,"*");}});${waits ? 'send({type:"waits"});' : ""}})();`;
 
 /** The document that frames a page; `waits` when the page loads nothing from outside until a tap. */
 export const kinVisualOuterDocument = (waits: boolean) =>

@@ -34,8 +34,13 @@ export const KinVisualOutsideInput = Schema.Struct({
 export type KinVisualOutsideInput = typeof KinVisualOutsideInput.Type;
 export const KinVisualOutsideResult = Schema.Struct({
   attachmentId: TrimmedNonEmptyString,
-  /** Still loading nothing from outside: the tap did not take, or the page never waited. */
+  /** The page waits for a tap; `false` when it never did. */
   waits: Schema.Boolean,
+  /**
+   * This viewer's tap: added to their own page URL as `KIN_VISUAL_TAP_QUERY`, it loads the page's
+   * outside sources for their session only. Absent when the page does not wait.
+   */
+  tap: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type KinVisualOutsideResult = typeof KinVisualOutsideResult.Type;
 
@@ -77,7 +82,7 @@ export const KinVisualRpcs = [
     success: KinVisualHosts,
     error: KinVisualError,
   }),
-  /** Anyone who may see the page: a page built after an outside read waits for this. */
+  /** Anyone who may see the page, for themselves only: a page built after an outside read waits. */
   Rpc.make("kin.visuals.outside.load", {
     payload: KinVisualOutsideInput,
     success: KinVisualOutsideResult,

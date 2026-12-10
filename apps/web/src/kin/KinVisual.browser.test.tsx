@@ -36,6 +36,7 @@ const host = vi.hoisted(() => ({
   tapped: [] as string[],
   stillWaits: false,
   url: "about:blank",
+  viewerTap: "viewer-own-tap",
 }));
 
 vi.mock("../assets/longLivedAssetUrls", () => ({
@@ -55,7 +56,12 @@ vi.mock("../state/use-atom-command", async () => {
       }) => {
         if (input.attachmentId !== undefined) {
           host.tapped.push(input.attachmentId);
-          return AsyncResult.success({ attachmentId: input.attachmentId, waits: host.stillWaits });
+          // The viewer's own tap, as the server signs it; none when it refused to sign one.
+          return AsyncResult.success({
+            attachmentId: input.attachmentId,
+            waits: true,
+            ...(host.stillWaits ? {} : { tap: host.viewerTap }),
+          });
         }
         host.allowed.push(input.host!);
         return AsyncResult.success({});
@@ -276,6 +282,10 @@ it("offers one tap when the server says the page waits, and reloads it once the 
   await act(() => loadOutside(view.screen)!.click());
   expect(host.tapped).toEqual(["outside-waits"]);
   expect(view.screen.container.querySelector("iframe")).not.toBe(first);
+  // The frame now asks for the page with this viewer's own tap on its address.
+  expect(view.screen.container.querySelector("iframe")!.getAttribute("src")).toContain(
+    "tap=viewer-own-tap",
+  );
   // Tapped before the page said how tall it is: the spent notice stays, and no box height is
   // guessed, until the page loaded again reports its own.
   await expect.poll(() => loadOutside(view.screen)?.disabled).toBe(true);
@@ -318,41 +328,50 @@ ${[
 </body></html>`;
 const PIN_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><path d="M16 2a10 10 0 0 0-10 10c0 8 10 18 10 18s10-10 10-18A10 10 0 0 0 16 2z" fill="#e5484d"/><circle cx="16" cy="12" r="4" fill="#fff"/></svg>`;
 
-/** The page as the server answers it: waiting (nothing from outside) or tapped and open. */
-const servePage = (waits: boolean) =>
-  commands.routeAnswers([
-    {
-      url: PAGE,
-      headers: {
-        "content-type": "text/html; charset=utf-8",
-        "content-security-policy": kinVisualContentSecurityPolicy("outer"),
+/**
+ * The page as the server answers it: at its plain address it waits (nothing from outside), and
+ * only at the address carrying this viewer's own tap does it load from outside.
+ */
+const servePage = () => {
+  const answer = (tapped: boolean) => {
+    const tap = `tap=${host.viewerTap}`;
+    const outside = tapped ? KIN_VISUAL_OPEN : [];
+    return [
+      {
+        url: tapped ? `${PAGE}?${tap}` : PAGE,
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          "content-security-policy": kinVisualContentSecurityPolicy("outer"),
+        },
+        body: kinVisualOuterDocument(!tapped),
       },
-      body: kinVisualOuterDocument(waits),
-    },
-    {
-      url: `${PAGE}?frame=1`,
-      headers: {
-        "content-type": "text/html; charset=utf-8",
-        "content-security-policy": kinVisualContentSecurityPolicy(
-          "page",
-          waits ? [] : KIN_VISUAL_OPEN,
-        ),
+      {
+        url: `${PAGE}?frame=1${tapped ? `&${tap}` : ""}`,
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          "content-security-policy": kinVisualContentSecurityPolicy("page", outside),
+        },
+        body: kinVisualPageDocument(SALES_PAGE, outside),
       },
-      body: kinVisualPageDocument(SALES_PAGE, waits ? [] : KIN_VISUAL_OPEN),
-    },
+    ];
+  };
+  return commands.routeAnswers([
+    ...answer(false),
+    ...answer(true),
     {
       url: PIN,
       headers: { "content-type": "image/svg+xml", "access-control-allow-origin": "*" },
       body: PIN_SVG,
     },
   ]);
+};
 
 async function realPage(attachmentId: string) {
   host.url = PAGE;
   host.sealed = false;
   host.tapped = [];
   host.stillWaits = false;
-  await servePage(true);
+  await servePage();
   const screen = await render(
     <AppAtomRegistryProvider>
       <div className="mx-auto w-full max-w-2xl bg-background p-4 text-foreground">
@@ -390,7 +409,6 @@ it("a waiting page's box holds only its notice, then takes the page's height in 
     watch.observe(watched);
     await expect.poll(() => heights.length).toBe(1);
     const noticeHeight = Math.round(heights[0]!);
-    await servePage(false);
     await act(() => loadOutside(view.screen)!.click());
     await expect.poll(() => commands.routedHits(PIN), { timeout: 10_000 }).toBe(1);
     await expect.poll(() => watched.style.height).not.toBe("");
@@ -426,13 +444,12 @@ it.runIf(SHOTS !== undefined)(
             await expect.poll(() => loadOutside(view.screen), { timeout: 10_000 }).toBeDefined();
             if (state === "loaded") {
               const asked = await commands.routedHits(PIN);
-              await servePage(false);
               await act(() => loadOutside(view.screen)!.click());
               await expect
                 .poll(() => commands.routedHits(PIN), { timeout: 10_000 })
                 .toBe(asked + 1);
               await expect.poll(() => view.box().style.height).not.toBe("");
-              await commands.frameLoaded(`${PAGE}?frame=1`);
+              await commands.frameLoaded(`${PAGE}?frame=1&tap=${host.viewerTap}`);
             }
             await page.screenshot({
               path: `${SHOTS}/page-${state}-${dark ? "dark" : "light"}-${width}.png`,

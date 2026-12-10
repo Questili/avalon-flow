@@ -21,6 +21,7 @@ import {
   KIN_VISUAL_PRELUDE,
   type KinVisualMessage,
   kinVisualSaveFile,
+  kinVisualTapUrl,
   readKinVisualMessage,
 } from "@t3tools/shared/kinVisual";
 import { kinVisualSaveBytes } from "@t3tools/shared/kinVisualSvg";
@@ -341,6 +342,9 @@ export const KinVisual = memo(function KinVisual(props: {
   const refresh = useRefreshAssetUrl(props.environmentId, resource);
   // Signed URLs are re-minted periodically; following them would reload the page.
   const [uri, setUri] = useState<string | null>(null);
+  // This viewer's own tap on a page that waits; it opens the page for this session only.
+  const [tap, setTap] = useState<string | null>(null);
+  const shown = uri === null ? null : kinVisualTapUrl(uri, tap);
   if (uri === null && asset._tag === "Success") setUri(asset.url);
   const [failed, setFailed] = useState<"once" | "gone" | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -435,7 +439,7 @@ export const KinVisual = memo(function KinVisual(props: {
           >
             <KinVisualWebView
               key={`${uri}:${attempt}`}
-              uri={uri}
+              uri={shown!}
               title={title}
               onHeight={(next) => {
                 measuredHeights.set(attachmentId, next);
@@ -478,7 +482,8 @@ export const KinVisual = memo(function KinVisual(props: {
             orgId={props.orgId}
             attachmentId={attachmentId}
             opening={opening}
-            onLoaded={() => {
+            onLoaded={(next) => {
+              setTap(next);
               setWaits(false);
               setOpening(true);
               // The same address now answers with the page's outside sources.
@@ -513,7 +518,7 @@ export const KinVisual = memo(function KinVisual(props: {
         />
       ) : null}
       {expanded && uri !== null ? (
-        <KinVisualFullScreen uri={uri} title={title} onClose={() => setExpanded(false)} />
+        <KinVisualFullScreen uri={shown!} title={title} onClose={() => setExpanded(false)} />
       ) : null}
     </View>
   );

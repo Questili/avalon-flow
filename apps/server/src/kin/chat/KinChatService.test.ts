@@ -2036,7 +2036,7 @@ describe("KinChatService", () => {
   );
 
   it.effect(
-    "a page built after an outside read waits for one tap by someone who sees it; a clean turn's loads; a new page asks again",
+    "a page built after an outside read waits, and a viewer who sees it gets their own tap; a clean turn's loads; a new page asks again",
     () =>
       Effect.gen(function* () {
         const { service, person, agent, chat } = yield* seed();
@@ -2102,18 +2102,23 @@ describe("KinChatService", () => {
         // Only someone who may see the page can tap; anyone else learns nothing.
         const stranger = { ...person, personId: KinPersonId.make("invented-stranger") };
         const tap = (who: typeof person, attachmentId: string) =>
-          VisualOutside.tapVisualPage([who], { orgId: person.orgId, attachmentId }, (id) =>
-            service.attachmentReadable(who, id),
+          VisualOutside.tapVisualPage(
+            [who],
+            { orgId: person.orgId, attachmentId },
+            (id) => service.attachmentReadable(who, id),
+            (id) => Effect.succeed(`tap-of-${who.personId}-for-${id}`),
           );
         assert.include(yield* tap(stranger, marked.attachmentId).pipe(Effect.flip), {
           reason: "not_found",
         });
         assert.isTrue(yield* waits(marked.attachmentId));
+        // The viewer's own tap is a token for them; nothing is stored, so it still waits for others.
         assert.deepStrictEqual(yield* tap(person, marked.attachmentId), {
           attachmentId: marked.attachmentId,
-          waits: false,
+          waits: true,
+          tap: `tap-of-${person.personId}-for-${marked.attachmentId}`,
         });
-        assert.isFalse(yield* waits(marked.attachmentId));
+        assert.isTrue(yield* waits(marked.attachmentId));
         // The tap is that page's: a page made again in a later turn that read outside text asks again.
         yield* sql`CREATE TEMP TABLE next_turn AS SELECT * FROM kin_wakeups
           WHERE wakeup_id = ${turn!.wakeupId}`;
@@ -2129,15 +2134,11 @@ describe("KinChatService", () => {
         );
         assert.notStrictEqual(again.attachmentId, marked.attachmentId);
         assert.isTrue(yield* waits(again.attachmentId));
-        // A page that never waited stays as it was when someone taps it anyway.
+        // A page that never waited needs no tap, and gets none.
         assert.deepStrictEqual(yield* tap(person, clean.attachmentId), {
           attachmentId: clean.attachmentId,
           waits: false,
         });
-        const [cleanRow] = yield* sql<{ load: string; tappedAt: number | null }>`SELECT load,
-            tapped_at AS "tappedAt" FROM kin_visual_outside
-          WHERE org_id = ${person.orgId} AND attachment_id = ${clean.attachmentId}`;
-        assert.deepStrictEqual(cleanRow, { load: "auto", tappedAt: null });
       }).pipe(Effect.provide(attachmentLayer)),
   );
 

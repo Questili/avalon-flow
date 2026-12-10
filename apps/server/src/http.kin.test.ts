@@ -36,7 +36,7 @@ import { base64UrlEncode } from "./auth/utils.ts";
 import { KinChatService } from "./kin/chat/KinChatService.ts";
 import { KinIdentity } from "./kin/chat/KinIdentity.ts";
 import { KinVisualHosts } from "./kin/chat/KinVisualHosts.ts";
-import { tapVisualPage } from "./kin/chat/visualOutside.ts";
+import { mintVisualTap } from "./kin/chat/visualTap.ts";
 import * as Sqlite from "./persistence/Sqlite.ts";
 import { KinServer, type Services as KinServices } from "./kin/KinServer.ts";
 
@@ -69,21 +69,22 @@ describe("Kin chat file URLs", () => {
       // Sealed for most of this test; the end opens it as a company that never sealed would be.
       const seal = { on: true };
       const member = AuthSessionId.make("member-session");
+      const memberB = AuthSessionId.make("member-b-session");
       const outsider = AuthSessionId.make("outsider-session");
       // Sessions in force, and the people whose chat holds the file.
-      const active = new Set<string>([member, outsider]);
-      const inChat = new Set<string>([member]);
+      const active = new Set<string>([member, memberB, outsider]);
+      const inChat = new Set<string>([member, memberB]);
       const signerContext = yield* Layer.build(
         AssetSigner.layer.pipe(
           Layer.provideMerge(ServerSecretStore.layer),
           Layer.provide(NodeCrypto.layer),
         ),
       );
-      // Each page's outside media decision, as the K286 table keeps it.
+      // Each page's outside media decision, as the K288 table keeps it.
       const db = yield* Layer.build(Sqlite.layerMemory);
       const sql = Context.get(db, SqlClient.SqlClient);
       yield* sql`CREATE TABLE kin_visual_outside (org_id TEXT NOT NULL, attachment_id TEXT NOT NULL,
-        load TEXT NOT NULL, tapped_by TEXT, tapped_at INTEGER, PRIMARY KEY (org_id, attachment_id))`;
+        load TEXT NOT NULL, PRIMARY KEY (org_id, attachment_id))`;
       yield* sql`INSERT INTO kin_visual_outside (org_id, attachment_id, load)
         VALUES (${orgId}, ${visualId}, 'auto')`;
       const kin = yield* Layer.build(
@@ -239,9 +240,10 @@ describe("Kin chat file URLs", () => {
       const page = Effect.fn("test.fetchVisual")(function* (
         query: string,
         headers: Record<string, string> = {},
+        url = visualUrl,
       ) {
         const response = yield* client.execute(
-          HttpClientRequest.get(`${visualUrl}${query}`).pipe(HttpClientRequest.setHeaders(headers)),
+          HttpClientRequest.get(`${url}${query}`).pipe(HttpClientRequest.setHeaders(headers)),
         );
         expect(response.headers["permissions-policy"]).toBe(
           "camera=(), microphone=(), geolocation=(), display-capture=(), usb=(), bluetooth=(), payment=()",
@@ -322,25 +324,40 @@ describe("Kin chat file URLs", () => {
         expect(waiting.body).toContain(',"")</script>');
         expect((yield* page("")).body).toBe(kinVisualOuterDocument(true));
       }
-      const tapped = yield* tapVisualPage(
-        [{ _tag: "person", orgId, personId: KinPersonId.make(member) }],
-        { orgId, attachmentId: visualId },
-        () => Effect.succeed(true),
-      ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-      expect(tapped).toEqual({ attachmentId: visualId, waits: false });
-      // Tapped: open as the switch says, and sealed it is still only the owner's hosts.
+      // A taps: their token, on their own page address, opens it for them alone.
+      const frame = { "sec-fetch-dest": "iframe" };
+      const tapOf = (reader: AuthSessionId) =>
+        mintVisualTap(signer, { orgId, attachmentId: visualId, reader });
+      const aTap = `&tap=${encodeURIComponent(yield* tapOf(member))}`;
       seal.on = false;
-      expect((yield* page("?frame=1", { "sec-fetch-dest": "iframe" })).policy).toBe(
+      expect((yield* page(`?frame=1${aTap}`, frame)).policy).toBe(
         kinVisualContentSecurityPolicy("page", KIN_VISUAL_OPEN),
       );
-      expect((yield* page("")).body).toBe(KIN_VISUAL_OUTER_DOCUMENT);
+      expect((yield* page(`?${aTap.slice(1)}`)).body).toBe(KIN_VISUAL_OUTER_DOCUMENT);
+      // B, in the same chat, still gets the waiting page: with no tap, and with A's.
+      const bUrl = yield* mint(visualId, memberB, "text/html");
+      for (const query of ["?frame=1", `?frame=1${aTap}`]) {
+        const b = yield* page(query, frame, bUrl);
+        expect(b.policy).toBe(closed);
+        expect(b.policy).toContain("connect-src 'none'");
+      }
+      expect((yield* page(`?${aTap.slice(1)}`, {}, bUrl)).body).toBe(kinVisualOuterDocument(true));
+      // A guest link's session tapping opens nothing for A or B.
+      const guestTap = `&tap=${encodeURIComponent(yield* tapOf(AuthSessionId.make("guest-session")))}`;
+      expect((yield* page(`?frame=1${guestTap}`, frame)).policy).toBe(closed);
+      expect((yield* page(`?frame=1${guestTap}`, frame, bUrl)).policy).toBe(closed);
+      // A forged or other page's token opens nothing either.
+      expect((yield* page(`?frame=1${aTap}x`, frame)).policy).toBe(closed);
+      // Sealed, A's tap gives A the owner's allowed hosts only.
       seal.on = true;
-      expect((yield* page("?frame=1", { "sec-fetch-dest": "iframe" })).policy).toBe(
+      expect((yield* page(`?frame=1${aTap}`, frame)).policy).toBe(
         kinVisualContentSecurityPolicy("page", ["tiles.example.com"]),
       );
+      // Nothing was stored: the page still waits for everyone without their own tap.
+      expect((yield* page("?frame=1", frame)).policy).toBe(closed);
       // A decision that can't be found keeps the page waiting.
       yield* sql`DELETE FROM kin_visual_outside WHERE attachment_id = ${visualId}`;
-      expect((yield* page("?frame=1", { "sec-fetch-dest": "iframe" })).policy).toBe(closed);
+      expect((yield* page("?frame=1", frame)).policy).toBe(closed);
       const mailUrl = yield* mint(mailId, member, "text/html");
       const mailed = yield* client.execute(HttpClientRequest.get(mailUrl));
       expect(mailed.status).toBe(200);

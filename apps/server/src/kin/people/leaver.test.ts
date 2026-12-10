@@ -1317,7 +1317,6 @@ const HOLDS_SOMEONE: Record<string, string> = {
   kin_trouble_agents: "agent_id",
   kin_turn_figures: "agent_id",
   kin_visual_hosts: "added_by",
-  kin_visual_outside: "tapped_by",
   kin_visual_seal: "sealed_by",
   kin_waiting: "person_id",
   kin_wakeups: "agent_id",

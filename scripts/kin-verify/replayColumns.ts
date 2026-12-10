@@ -384,7 +384,7 @@ export const replayColumns = new Map([
     "agent_id attachment_id chat_id client_message_id created_at embed_json figure_id kind message_id org_id wakeup_id",
   ],
   ["kin_visual_hosts", "added_by created_at host org_id"],
-  ["kin_visual_outside", "attachment_id load org_id tapped_at tapped_by"],
+  ["kin_visual_outside", "attachment_id load org_id"],
   ["kin_visual_seal", "org_id sealed_at sealed_by"],
   [
     "kin_waiting",

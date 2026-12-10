@@ -4,7 +4,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 /**
  * A row in `kin_visual_seal` seals an org's visuals to its allowed hosts; with none, they load over
  * https. `kin_visual_outside` keeps each page's outside media decision, as messages keep theirs: a
- * page built after an outside read loads nothing from outside until someone who sees it taps.
+ * page built after an outside read loads nothing from outside until a viewer taps, and a tap is
+ * that viewer's own signed token, never stored.
  */
 export default Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -17,8 +18,6 @@ export default Effect.gen(function* () {
     org_id TEXT NOT NULL,
     attachment_id TEXT NOT NULL,
     load TEXT NOT NULL CHECK (load IN ('auto', 'tap')),
-    tapped_by TEXT,
-    tapped_at INTEGER,
     PRIMARY KEY (org_id, attachment_id)
   )`;
 });

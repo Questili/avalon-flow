@@ -79,6 +79,8 @@ export class KinVisualHosts extends Context.Service<
       input: KinVisualOutsideInput,
       /** Whether these people may see the page, by the rule its URL is served under. */
       readable: (attachmentId: string) => Effect.Effect<boolean>,
+      /** Signs the tap for the caller's own session: nothing is stored. */
+      mint: (attachmentId: string) => Effect.Effect<string>,
     ) => Effect.Effect<KinVisualOutsideResult, HostsError>;
     /** For the route that serves a visual: the policy it sends is built from this. */
     readonly served: (orgId: KinOrgId) => Effect.Effect<KinVisualOutside, PersistenceSqlError>;
@@ -165,8 +167,8 @@ const make = Effect.gen(function* () {
       Effect.mapError(mapError),
     ),
     loadOutside: Effect.fn("KinVisualHosts.loadOutside")(
-      (people, input, readable) =>
-        tapVisualPage(people, input, readable).pipe(
+      (people, input, readable, mint) =>
+        tapVisualPage(people, input, readable, mint).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
         ),
       Effect.mapError(mapError),
