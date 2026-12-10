@@ -8,9 +8,10 @@ import { reconnect } from "../followDomainEvents.ts";
 import type { KinStop } from "./KinStop.ts";
 
 /**
- * While paused, a run's or linked task's end, or a run a stop holds, re-reads what runs; a run that
- * starts is stopped too. Starts after the last stored event, so nothing ends unseen while it
- * subscribes; a reconnect starts from the newest event and re-reads every paused company once.
+ * While paused, a run's end, a queued run a stop holds, or a linked task's end re-reads what runs.
+ * Starts after the last event stored before it returns, so a run the restart catch-up stops can't
+ * end unseen while the stream subscribes. A reconnect starts from the newest event and reads every
+ * paused company once instead of replaying what it missed.
  */
 export const watchPausedRuns = Effect.fn("KinStop.watchPausedRuns")(function* (
   stop: KinStop["Service"],
@@ -25,7 +26,7 @@ export const watchPausedRuns = Effect.fn("KinStop.watchPausedRuns")(function* (
   const start = yield* latest;
   const follow = (
     eventType: "run.updated" | "subagent.updated",
-    on: (event: OrchestrationV2DomainEvent) => Effect.Effect<void>,
+    wakes: (event: OrchestrationV2DomainEvent) => boolean,
   ) => {
     let after: number | undefined;
     return Effect.gen(function* () {
@@ -37,26 +38,25 @@ export const watchPausedRuns = Effect.fn("KinStop.watchPausedRuns")(function* (
       }
       yield* threads
         .streamStoredEventsFrom({ afterSequence: after, eventType })
-        .pipe(Stream.runForEach(({ event }) => on(event)));
+        .pipe(
+          Stream.runForEach(({ event }) =>
+            wakes(event) ? stop.runEnded(event.threadId) : Effect.void,
+          ),
+        );
     }).pipe(Effect.sandbox, reconnect("pause watch"), Effect.forever, Effect.forkScoped);
   };
-  yield* follow("run.updated", (event) => {
-    if (event.type !== "run.updated") return Effect.void;
-    const { status, queueHeld } = event.payload;
-    if (ThreadManagement.isTerminalRunStatus(status) || (status === "queued" && queueHeld === true))
-      return stop.runEnded(event.threadId);
-    // A stop never moves a run into these; only a new run or a released hold does.
-    return (status === "queued" && queueHeld !== true) ||
-      status === "preparing" ||
-      status === "starting"
-      ? stop.runStarted(event.threadId)
-      : Effect.void;
-  });
-  yield* follow("subagent.updated", (event) =>
-    event.type === "subagent.updated" &&
-    event.payload.remoteChild !== undefined &&
-    !isOrchestrationV2WorkActive(event.payload.status)
-      ? stop.runEnded(event.threadId)
-      : Effect.void,
+  yield* follow(
+    "run.updated",
+    (event) =>
+      event.type === "run.updated" &&
+      (ThreadManagement.isTerminalRunStatus(event.payload.status) ||
+        (event.payload.status === "queued" && event.payload.queueHeld === true)),
+  );
+  yield* follow(
+    "subagent.updated",
+    (event) =>
+      event.type === "subagent.updated" &&
+      event.payload.remoteChild !== undefined &&
+      !isOrchestrationV2WorkActive(event.payload.status),
   );
 });

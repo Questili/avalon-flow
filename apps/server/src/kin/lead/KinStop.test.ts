@@ -1567,65 +1567,6 @@ describe("KinStop", () => {
   );
 
   it.effect(
-    "a held run let out of its queue while paused is stopped again by the same fan-out",
-    () =>
-      Effect.gen(function* () {
-        yield* seed;
-        const sql = yield* SqlClient.SqlClient;
-        const stop = yield* KinStop.KinStop;
-        const threads = yield* ThreadManagement.ThreadManagementService;
-        const sink = yield* EventSink.EventSinkV2;
-        const task = ThreadId.make("kin-task-released");
-        yield* sql`INSERT INTO kin_agent_threads (thread_id, org_id, agent_id, started_at, ended_at)
-        VALUES ('kin-chat:root', ${orgId}, ${agentId}, '2026-11-09T00:00:00.000Z', NULL)`;
-        yield* launchThread(task);
-        yield* (yield* EffectWorker.OrchestrationEffectWorkerV2).drain();
-        yield* taskRow("kin-chat:root", "task:released", task);
-        yield* watchPausedRuns(stop);
-        let presses = 0;
-        yield* stop.attach({
-          pause: () => Effect.sync(() => void (presses += 1)),
-          resume: () => Effect.void,
-        });
-        const line = sql`SELECT 1 FROM kin_messages WHERE org_id = ${orgId} AND body = ${KinStop.PAUSED_NOTICE}`;
-        yield* stop.pause(owner, { orgId });
-        const run = (yield* threads.getThreadProjection(task)).runs.at(-1)!;
-        const runUpdated = (id: string, queueHeld: boolean) =>
-          Effect.flatMap(DateTime.now, (occurredAt) =>
-            sink.write({
-              events: [
-                {
-                  id: EventId.make(id),
-                  type: "run.updated",
-                  threadId: task,
-                  runId: run.id,
-                  providerInstanceId: run.providerInstanceId,
-                  occurredAt,
-                  payload: { ...run, status: "queued", queueHeld },
-                },
-              ],
-            }),
-          );
-        // The stop holds the task's run: nothing runs, and the pause line posts.
-        yield* runUpdated("invented-held", true);
-        yield* TestClock.adjust("1 second");
-        yield* TestClock.adjust("1 second");
-        assert.lengthOf(yield* line, 1);
-        assert.strictEqual(presses, 1);
-
-        // Someone lets it out of its queue while paused: it is listed, and the pause stops it too.
-        yield* runUpdated("invented-released", false);
-        yield* TestClock.adjust("1 second");
-        yield* TestClock.adjust("1 second");
-        assert.deepStrictEqual(stillRunningOf(yield* stop.view(owner, orgId)), {
-          agents: [agentId],
-          other: false,
-        });
-        assert.strictEqual(presses, 2);
-      }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
-  );
-
-  it.effect(
     "a run under an ended session through a task the app doesn't own neither holds nor stops it",
     () =>
       Effect.gen(function* () {
@@ -1660,10 +1601,9 @@ describe("KinStop", () => {
         const paused = yield* stop.pause(owner, { orgId });
         assert.notProperty(paused, "stillRunning");
         assert.notInclude(read, "kin-chat:ended-native");
-        // Its run's end or start isn't the paused company's either.
+        // Its run's end isn't the paused company's either.
         const before = hub.stopRevision(orgId);
         yield* stop.runEnded(ThreadId.make("native-child"));
-        yield* stop.runStarted(ThreadId.make("native-child"));
         yield* TestClock.adjust("1 second");
         assert.strictEqual(hub.stopRevision(orgId), before);
       }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
