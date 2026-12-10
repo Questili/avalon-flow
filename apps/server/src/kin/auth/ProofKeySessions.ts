@@ -53,6 +53,52 @@ export const proofKeyRevoked = (
   sql`EXISTS (SELECT 1 FROM kin_auth_session_keys m JOIN auth_sessions s ON s.session_id = m.session_id
     WHERE m.proof_key_thumbprint = ${proofKey} AND s.revoked_at IS NOT NULL AND ${marked(sql, options)})`;
 
+/** Re-trusts a blocked proof key: its revoked sessions' marks count as repaired from `now`. */
+const repairKey = (sql: SqlClient.SqlClient, thumbprint: string, now: number) =>
+  sql`UPDATE kin_auth_session_keys SET repaired_at = ${now}
+    WHERE proof_key_thumbprint = ${thumbprint} AND individually_revoked != 0
+      AND session_id IN (SELECT session_id FROM auth_sessions WHERE revoked_at IS NOT NULL)`;
+
+/** The proof key a session was signed in with, if any. */
+const keyOfSession = (sql: SqlClient.SqlClient, sessionId: string) =>
+  sql<{ thumbprint: string }>`SELECT proof_key_thumbprint AS thumbprint FROM kin_auth_session_keys
+    WHERE session_id = ${sessionId}`;
+
+/** Whether the device a signed-out session was on is kept out: its proof key is blocked. */
+export const deviceBlocked = Effect.fn("ProofKeySessions.deviceBlocked")(function* (
+  sessionId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [key] = yield* keyOfSession(sql, sessionId);
+  if (key === undefined) return false;
+  const [row] = yield* sql<{
+    blocked: number;
+  }>`SELECT ${proofKeyRevoked(sql, key.thumbprint)} AS blocked`;
+  return row?.blocked === 1;
+});
+
+/**
+ * Lets the device a signed-out session was on pair again: its proof key's block is lifted, as an
+ * owner's `--repair-proof-key` link does once that device redeems it. It signs nothing in and
+ * makes no credential; the device still pairs the ordinary way. False when nothing was blocked.
+ */
+export const letBackIn = Effect.fn("ProofKeySessions.letBackIn")(function* (sessionId: string) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const [key] = yield* keyOfSession(sql, sessionId);
+      if (key === undefined) return false;
+      const [row] = yield* sql<{
+        blocked: number;
+      }>`SELECT ${proofKeyRevoked(sql, key.thumbprint)} AS blocked`;
+      if (row?.blocked !== 1) return false;
+      const now = yield* DateTime.now;
+      yield* repairKey(sql, key.thumbprint, now.epochMilliseconds);
+      return true;
+    }),
+  );
+});
+
 /**
  * Whether a revocation reached something registered from `sessionId` under `proofKey`: that
  * session's own (an unmapped one counts unless after expiry), or any of its proof key's.
@@ -169,10 +215,7 @@ const enabled = (options: { readonly recordsPairings: boolean }) =>
                     yield* sql`UPDATE kin_auth_key_repairs SET consumed_at = ${now.epochMilliseconds}
             WHERE thumbprint = ${thumbprint} AND pairing_link_id = ${grant.pairingLinkId}
               AND consumed_at IS NULL RETURNING pairing_link_id`;
-                  if (repairs.length > 0)
-                    yield* sql`UPDATE kin_auth_session_keys SET repaired_at = ${now.epochMilliseconds}
-            WHERE proof_key_thumbprint = ${thumbprint} AND individually_revoked != 0
-              AND session_id IN (SELECT session_id FROM auth_sessions WHERE revoked_at IS NOT NULL)`;
+                  if (repairs.length > 0) yield* repairKey(sql, thumbprint, now.epochMilliseconds);
                 }
                 return !(yield* blocked(thumbprint));
               }),

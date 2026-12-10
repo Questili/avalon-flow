@@ -631,6 +631,7 @@ const KIN_RPC_ACCESS = {
   // A person's own devices; another person's are the owner level's (KinPeople checks which).
   "kin.people.listDevices": "person",
   "kin.people.revokeDevice": "person",
+  "kin.people.letDeviceBackIn": "owner_level",
   "kin.people.linkDevice": "person",
   "kin.people.removeAccess": "owner_level",
   "kin.people.setGithubLogin": "person",
@@ -786,6 +787,7 @@ export const KIN_RPC_AGGREGATES = {
   "kin.people.createInvite": "kin-people",
   "kin.people.listDevices": "kin-people",
   "kin.people.revokeDevice": "kin-people",
+  "kin.people.letDeviceBackIn": "kin-people",
   "kin.people.linkDevice": "kin-people",
   "kin.people.removeAccess": "kin-people",
   "kin.people.setGithubLogin": "kin-people",

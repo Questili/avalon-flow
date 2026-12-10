@@ -753,6 +753,7 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.people.createInvite": "stays in the app: 3 (people, roles, switches, invitations, removing)",
   "kin.people.listDevices": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.people.revokeDevice": "stays in the app: 4 (connections, sign-ins, keys)",
+  "kin.people.letDeviceBackIn": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.people.linkDevice": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.people.removeAccess": "stays in the app: 3 (people, roles, switches, invitations, removing)",
   "kin.people.setGithubLogin": "stays in the app: 4 (connections, sign-ins, keys)",

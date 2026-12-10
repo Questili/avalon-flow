@@ -4,6 +4,7 @@ import { assert, it } from "@effect/vitest";
 import {
   AuthAccessWriteScope,
   AuthKinChatScope,
+  AuthOrchestrationReadScope,
   CLIENT_GUARDED_RPC_SCOPES,
   KinPeopleSetAccessInput,
   AuthStandardClientScopes,
@@ -389,6 +390,11 @@ it.effect(
             (Object.hasOwn(CLIENT_GUARDED_RPC_SCOPES, method) || kinRpcAccess(method) !== "person"),
         ),
         [
+          {
+            method: "kin.people.letDeviceBackIn",
+            owner: "allowed",
+            coOwner: "The authenticated token is missing required scope: access:write.",
+          },
           {
             method: "kin.people.setAccess",
             owner: "allowed",
@@ -4091,4 +4097,112 @@ it.effect(
       assert.isTrue((yield* groups.members([priya], { chatId })).canStopAgents);
       assert.isTrue((yield* groups.members([ravi], { chatId })).canStopAgents);
     }).pipe(Effect.provide(teamLayer)),
+);
+
+it.effect(
+  "an owner lets a phone signed out on purpose back in: it pairs again the ordinary way, and no other session can",
+  () =>
+    Effect.gen(function* () {
+      const people = yield* People.KinPeople;
+      const identity = yield* KinIdentity;
+      const auth = yield* EnvironmentAuth;
+      const sessions = yield* SessionStore;
+      const sql = yield* SqlClient.SqlClient;
+      const { orgId, personId: ownerId } = identity.owner;
+      yield* pairSession(ownerSession.sessionId);
+      // The owner's phone pairs the ordinary way, with its own device key.
+      const pairPhone = () =>
+        auth
+          .createPairingLink({})
+          .pipe(
+            Effect.flatMap((link) =>
+              auth.exchangeBootstrapCredentialForAccessToken(
+                link.credential,
+                undefined,
+                { deviceType: "mobile", label: "Rhea's phone" },
+                { proofKeyThumbprint: "owner-phone" },
+              ),
+            ),
+          );
+      const phone = yield* sessions.verify((yield* pairPhone()).access_token);
+      const back = { orgId, personId: ownerId, sessionId: phone.sessionId };
+      // Signed out on purpose from Settings: its key is kept out, a new link won't do.
+      yield* people.revokeDevice(ownerSession, back);
+      assert.isTrue(yield* Effect.isFailure(pairPhone()));
+      const listed = (yield* people.listDevices(ownerSession, { orgId, personId: ownerId }))
+        .devices;
+      assert.deepStrictEqual(
+        listed
+          .filter((device) => device.blocked === true)
+          .map((device) => [device.sessionId, device.label]),
+        [[phone.sessionId, "Rhea's phone"]],
+      );
+
+      // Nobody but a session that manages access, held by the owner, lets it back in.
+      const invite = yield* people.createInvite(ownerSession, { orgId, displayName: "Meera" });
+      const member = yield* sessions.verify(
+        (yield* people.accept({ secret: invite.secret })).accessToken,
+      );
+      yield* people.setAccess(ownerSession, {
+        orgId,
+        personId: (yield* identity.resolve(member))[0]!.personId,
+        access: "co_owner",
+      });
+      const guest = {
+        ...ownerSession,
+        sessionId: AuthSessionId.make("guest"),
+        scopes: [AuthOrchestrationReadScope],
+      };
+      const chatOnly = {
+        ...ownerSession,
+        sessionId: AuthSessionId.make("chat"),
+        scopes: [AuthKinChatScope],
+      };
+      // A co-owner may act on a teammate, but only from a chat session: that session can't.
+      const other = yield* people.createInvite(ownerSession, { orgId, displayName: "Arjun" });
+      const teammate = yield* sessions.verify(
+        (yield* people.accept({ secret: other.secret })).accessToken,
+      );
+      const theirs = {
+        orgId,
+        personId: (yield* identity.resolve(teammate))[0]!.personId,
+        sessionId: teammate.sessionId,
+      };
+      const coOwnerRefused = yield* people.letDeviceBackIn(member, theirs).pipe(Effect.flip);
+      assert.strictEqual(coOwnerRefused.message, "This session cannot let devices back in.");
+      for (const session of [member, guest, chatOnly]) {
+        // The RPC's own gate refuses it, and so does the service.
+        assert.isTrue(
+          yield* Effect.isFailure(authorizeRpc(session.scopes, "kin.people.letDeviceBackIn", {})),
+        );
+        const refused = yield* people.letDeviceBackIn(session, back).pipe(Effect.flip);
+        assert.strictEqual(refused._tag, "KinChatError");
+      }
+      assert.isTrue(yield* Effect.isFailure(pairPhone()), "still kept out");
+
+      // The owner lets it back in: that only lifts the block, it signs nothing in.
+      const counted = () =>
+        sql<{ links: number; live: number }>`SELECT
+          (SELECT COUNT(*) FROM auth_pairing_links) AS links,
+          (SELECT COUNT(*) FROM auth_sessions WHERE revoked_at IS NULL) AS live`;
+      const before = yield* counted();
+      assert.deepStrictEqual(yield* people.letDeviceBackIn(ownerSession, back), {
+        letBackIn: true,
+      });
+      assert.deepStrictEqual(yield* counted(), before, "no link made, no session signed in");
+      assert.isUndefined(
+        (yield* people.listDevices(ownerSession, { orgId, personId: ownerId })).devices.find(
+          (device) => device.blocked === true,
+        ),
+      );
+      // Once is enough: there is nothing left to let back in.
+      const repeat = yield* people.letDeviceBackIn(ownerSession, back).pipe(Effect.flip);
+      assert.strictEqual(repeat._tag === "KinChatError" ? repeat.reason : repeat._tag, "not_found");
+      // It pairs again the ordinary way.
+      const again = yield* sessions.verify((yield* pairPhone()).access_token);
+      assert.strictEqual(again.proofKeyThumbprint, "owner-phone");
+      // And signing it out again keeps it out again.
+      yield* people.revokeDevice(ownerSession, { ...back, sessionId: again.sessionId });
+      assert.isTrue(yield* Effect.isFailure(pairPhone()));
+    }).pipe(Effect.provide(layer)),
 );
