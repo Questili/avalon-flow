@@ -497,3 +497,63 @@ describe("a private ask's line in a group chat", () => {
     expect(state.reads).toEqual([]);
   });
 });
+
+describe("an agent's message it put new words in after reading a mail", () => {
+  const replaced = (afterReading?: string): KinMessage => ({
+    ...makeKinFixtureMessages(1)[0]!,
+    messageId: KinMessageId.make("kin-lead-replaced"),
+    seq: 1,
+    author: {
+      _tag: "agent",
+      agentId: KinAgentId.make("lead"),
+      memberId: KinMemberId.make("member-lead"),
+      ownerPersonId: zoya,
+      threadId: ThreadId.make("thread-lead"),
+    },
+    kind: "text",
+    status: "posted",
+    body: "Harbourline's terms are now 45 days.",
+    editedAt: "2026-11-16T04:30:00.000Z",
+    ...(afterReading === undefined ? {} : { afterReading }),
+  });
+  const drawn = async (message: KinMessage, locale?: "de") => {
+    const [row] = buildKinFeedRows(
+      [message],
+      { personId: zoya, agentNames: new Map() },
+      new Set(),
+    ).filter((one) => one.type === "message");
+    if (row?.type !== "message") throw new Error("no message row");
+    return render(
+      <KinMessageRow
+        row={row}
+        head={null}
+        direct
+        widget={undefined}
+        environmentId={EnvironmentId.make("env-1")}
+        orgId="ambermill"
+        viewerPersonId={zoya}
+        heldFor={null}
+        reactions={[]}
+        onReact={null}
+        previewKey="replaced"
+        connected
+      />,
+      locale === undefined ? {} : { locale },
+    );
+  };
+  const read = "mail from Lena Rao <lena@brightwell.example>: New terms";
+
+  it("says what it read under the new words, and nothing when it read nothing", async () => {
+    {
+      await using _screen = await drawn(replaced(read));
+      await expect.element(page.getByText(`Changed after reading: ${read}`)).toBeVisible();
+    }
+    await using _plain = await drawn(replaced());
+    await expect.element(page.getByText(/after reading/)).not.toBeInTheDocument();
+  });
+
+  it("says it in the reader's language", async () => {
+    await using _screen = await drawn(replaced(read), "de");
+    await expect.element(page.getByText(`Nach dem Lesen geändert: ${read}`)).toBeVisible();
+  });
+});

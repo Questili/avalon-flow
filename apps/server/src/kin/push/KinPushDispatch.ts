@@ -7,6 +7,7 @@ import type {
   KinWidget,
   KinWidgetId,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
@@ -150,7 +151,7 @@ const make = Effect.gen(function* () {
   };
 
   const events = yield* hub.subscribeAll;
-  yield* Stream.runForEach(events, (event) =>
+  const handle = (event: KinChatHubEvent) =>
     event.type === "message.posted" && event.message.status === "posted"
       ? onMessage(event)
       : event.type === "widget.updated"
@@ -180,7 +181,20 @@ const make = Effect.gen(function* () {
                       messageIds: [event.message.messageId],
                       topics: [chatTopic(event.message.chatId)],
                     })
-                  : Effect.void,
+                  : Effect.void;
+  // One event that fails is logged and passed over: the follower ending would silence every
+  // push until a restart.
+  yield* Stream.runForEach(events, (event) =>
+    handle(event).pipe(
+      Effect.catchCause((cause) => {
+        const error = Cause.squash(cause);
+        return Effect.logError("Kin push couldn't handle a chat event", {
+          orgId: event.orgId,
+          event: event.type,
+          error: error instanceof Error ? error.name : typeof error,
+        });
+      }),
+    ),
   ).pipe(Effect.forkScoped);
 });
 

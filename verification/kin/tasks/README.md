@@ -28,4 +28,6 @@ Confirmed against `de2553ba2c6`
 
 **Limits B5/B7** (2026-12-10, `limits/deadlines-prompt-sections` after merging kin `28117a993c1` at `2137ea7c1ac`, re-confirmed: every rule holds, 244,584 states, 9,035 ms; 12/12 broken variants caught). `work/assignNotices.ts` `tellOnTasks` drops a dead `tellWhenNotified` call that would have told the _mover_ when the receiver hears; `Tell` stands for telling the receiver (the banner), which is unchanged. Card-tap and scheduled-run delivery deadlines (`lead/LeadDelivery.ts`, now late-but-queued) are not in this model or any other: `MODEL_COVERS` lists no model for that file. No model change.
 
+**Task news with no chat** (2026-12-10, `fix/dream-windows-and-task-news` at `748a98c1c22`, re-confirmed: every rule holds, 244,584 states; 12/12 broken variants caught). An agent turn's news to someone no chat could open goes as their task banner (`assignNotices.bannerInstead`, sharing `holdNews`/`newsDue` with `tellOnTasks`), still one notice per hand-off.
+
 **Limits B2** (2026-12-10, `fix/mail-calendar-resend` (mail and calendar limits), re-confirmed: every rule holds, 244,584 states, 8,856 ms). `leadWork.ts` only drops the 4,000-character bound on an entry's notes (`Notes` is free text), never a task's giver, holder, hand-off or notice. No model change.

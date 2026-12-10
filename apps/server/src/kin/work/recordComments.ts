@@ -34,6 +34,7 @@ import { ownerLevel } from "../people/KinAccess.ts";
 import {
   clearLabelledItemReads,
   isDirectPersonHandEdit,
+  markedHostSurvives,
   labelledReadByAgent,
   outsideStamp,
   renderSource,
@@ -111,6 +112,27 @@ export const standingProjectNote = Effect.fn("KinRecordComments.standingProjectN
       AND substr(comment_id, 1, ${NOTE_ID.length}) = ${NOTE_ID}
     ORDER BY seq DESC LIMIT 1`;
   return row;
+});
+
+/**
+ * What the note's mark came from: the words of each note written through a turn or key since it
+ * was last unmarked, newest first; the standing note when none is found.
+ */
+const markedNoteTexts = Effect.fnUntraced(function* (orgId: KinOrgId, projectId: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ body: string; marked: number; byPerson: number }>`SELECT body,
+      outside_source IS NOT NULL AS marked,
+      (author_kind = 'person' AND coding_agent_key IS NULL) AS "byPerson"
+    FROM kin_record_comments
+    WHERE org_id = ${orgId} AND record_id = ${projectId}
+      AND substr(comment_id, 1, ${NOTE_ID.length}) = ${NOTE_ID}
+    ORDER BY seq DESC`;
+  const texts: Array<string> = [];
+  for (const row of rows) {
+    if (row.marked !== 1) break;
+    if (row.byPerson !== 1) texts.push(row.body);
+  }
+  return texts.length > 0 ? texts : rows.slice(0, 1).map((row) => row.body);
 });
 
 export const projectNoteRevision = Effect.fn("KinRecordComments.projectNoteRevision")(function* (
@@ -202,7 +224,9 @@ export const writeProjectNote = Effect.fn("KinRecordComments.writeProjectNote")(
   const keptPrior = standing?.outsideSource ?? null;
   const personReplaced =
     isDirectPersonHandEdit(input.by._tag, codingAgentKey !== null) &&
-    body !== (standing?.body ?? "");
+    body !== (standing?.body ?? "") &&
+    (keptPrior === null ||
+      !markedHostSurvives(yield* markedNoteTexts(input.orgId, input.projectId), body));
   const agentReplaced =
     input.by._tag === "agent" &&
     input.wakeupId !== undefined &&
