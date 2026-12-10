@@ -624,6 +624,9 @@ export const KinSendTry = Schema.Struct({
   tryId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
   at: IsoDateTime,
   seenInSentAt: Schema.optional(IsoDateTime),
+  /** That try's own subject and who it went to: it may differ from this card's. */
+  subject: Schema.optionalKey(KinText),
+  to: Schema.optionalKey(Schema.Array(KinText)),
 });
 export type KinSendTry = typeof KinSendTry.Type;
 export const KinSendCard = Schema.Struct({

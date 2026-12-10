@@ -219,6 +219,7 @@ import {
 import { normalizeAddress } from "./MailSignals.ts";
 import { agendaStartOrder, agendaTime, answeredWith } from "./MailTools.ts";
 import type { Memory } from "../memory/Memory.ts";
+import { mailKey } from "./mailKey.ts";
 import { MAIL_PRESETS, mailProviderOf } from "./mailProviders.ts";
 import { mailSenderVoices } from "./mailSenderVoice.ts";
 import * as OAuth from "./OAuth.ts";
@@ -481,7 +482,12 @@ const audienceOf = (mail: Pick<Email, "to" | "cc">) =>
   new Set([...mail.to, ...mail.cc].map((one) => one.trim().toLowerCase()));
 
 const sameSubject = (one: Pick<Email, "subject">, other: Pick<Email, "subject">) =>
-  one.subject.trim().toLowerCase() === other.subject.trim().toLowerCase();
+  mailKey(one.subject) === mailKey(other.subject);
+/** Whether two mails reach at least one same person. */
+const reachSomeone = (one: Pick<Email, "to" | "cc">, other: Pick<Email, "to" | "cc">) => {
+  const reaches = audienceOf(other);
+  return [...audienceOf(one)].some((address) => reaches.has(address));
+};
 
 export const matchesSentMail = (
   mail: Pick<Email, "to" | "cc" | "subject">,
@@ -5643,59 +5649,48 @@ const make = Effect.gen(function* () {
     }),
   );
 
-  /**
-   * The subject a mail tied to no document, task or thread is keyed by, so a try of it whose result
-   * is unknown still holds the next card for it; undefined for a tied mail or anything else.
-   */
-  const untiedSubject = (ask: { readonly payload: string; readonly entry: string | null }) => {
-    const mail = Option.getOrUndefined(decodePrepared(ask.payload));
-    if (mail?._tag !== "email" || ask.entry !== null || mail.threadId !== null) return undefined;
-    const confirmed = confirmedOf(mail, ask.payload);
-    return confirmed._tag === "email" ? confirmed.subject : undefined;
+  /** The words a mail ask would go with: what a person confirmed, else the draft. */
+  const wordsOf = (payload: string) => {
+    const draft = Option.getOrUndefined(decodePrepared(payload));
+    const words = draft?._tag === "email" ? confirmedOf(draft, payload) : undefined;
+    return words?._tag === "email" ? words : undefined;
   };
-  /** Two asks carry one mail: the same document, or a reply in the same thread to the same people. */
-  const sameMail = (
+  type MailSide = { readonly entry: string | null; readonly mail: Email };
+  /**
+   * The one rule for "the same mail", on mailboxes of one authority: it reaches a same person,
+   * with the same subject (as `mailKey` folds it), document or task, or in the same thread. A
+   * newer card replaces an older by it, an unknown try holds a card by it, and that try's warning
+   * stands on the cards it picks.
+   */
+  const sameMail = (a: MailSide, b: MailSide) =>
+    reachSomeone(a.mail, b.mail) &&
+    ((a.entry !== null && a.entry === b.entry) ||
+      (a.mail.threadId !== null && a.mail.threadId === b.mail.threadId) ||
+      sameSubject(a.mail, b.mail));
+  /** Both asks' words, when both are mails: then `sameMail` can say. */
+  const sameMailAsks = (
     a: { readonly payload: string; readonly entry: string | null },
     b: { readonly payload: string; readonly entry: string | null },
   ) => {
-    const one = Option.getOrUndefined(decodePrepared(a.payload));
-    const other = Option.getOrUndefined(decodePrepared(b.payload));
-    const samePeople =
-      one?._tag === "email" &&
-      other?._tag === "email" &&
-      one.to.length === other.to.length &&
-      one.to.every((address) => other.to.includes(address));
-    // A document's mail is one mail whoever it goes to; a task's, one for each set of people.
-    if (a.entry !== null && a.entry === b.entry)
-      return (
-        samePeople ||
-        [one, other].some(
-          (mail) =>
-            mail?._tag === "email" &&
-            mail.attachments.some((file) => file.entryRecordId === a.entry),
-        )
-      );
-    return samePeople && one.threadId !== null && one.threadId === other.threadId;
+    const one = wordsOf(a.payload);
+    const other = wordsOf(b.payload);
+    return (
+      one !== undefined &&
+      other !== undefined &&
+      sameMail({ entry: a.entry, mail: one }, { entry: b.entry, mail: other })
+    );
   };
   /**
-   * Narrows to asks that could be the same mail, so no page limit can hide the one that is; only
+   * Narrows to asks that could be `sameMail`, so no page limit can hide the one that is; only
    * on mailboxes of the same authority (`mailbox`: a person's own, or null for the company's), so
    * a card never replaces, or warns from, another person's.
    */
-  const maybeSameMail = (
-    ask: { readonly payload: string; readonly entry: string | null; readonly subject?: string },
-    mailbox: string | null,
-  ) => {
-    const subject = ask.subject ?? untiedSubject(ask);
-    return sql`((entry_record_id = ${ask.entry}
-      OR json_extract(payload_json, '$.threadId') = json_extract(${ask.payload}, '$.threadId')
-      OR (${subject ?? null} IS NOT NULL AND entry_record_id IS NULL
-        AND json_extract(payload_json, '$.threadId') IS NULL
-        AND lower(trim(coalesce(json_extract(payload_json, '$.confirmed.subject'),
-          json_extract(payload_json, '$.subject')))) = lower(trim(${subject ?? null}))))
+  const maybeSameMail = (side: MailSide, mailbox: string | null) =>
+    sql`((entry_record_id = ${side.entry}
+      OR json_extract(payload_json, '$.threadId') = ${side.mail.threadId}
+      OR mail_key = ${mailKey(side.mail.subject)})
       AND connection_id IN (SELECT m.connection_id FROM kin_connections m
         WHERE m.org_id = ${identity.owner.orgId} AND m.person_id IS ${mailbox}))`;
-  };
   /** Whose mailbox an ask is on: a person's id, or null for the company's. */
   const mailboxOfAsk = Effect.fnUntraced(function* (orgId: KinOrgId, askId: string) {
     const [row] = yield* sql<{ personId: string | null }>`SELECT c.person_id AS "personId"
@@ -5709,29 +5704,23 @@ const make = Effect.gen(function* () {
     const [ask] = yield* sql<{ payload: string; entry: string | null; at: number }>`SELECT
         payload_json AS payload, entry_record_id AS entry, rowid AS at
       FROM kin_connection_asks WHERE org_id = ${orgId} AND ask_id = ${askId}`;
-    if (ask === undefined) return false;
+    const mail = ask === undefined ? undefined : wordsOf(ask.payload);
+    if (ask === undefined || mail === undefined) return false;
     const later = yield* sql<{ payload: string; entry: string | null }>`SELECT
         payload_json AS payload, entry_record_id AS entry FROM kin_connection_asks
       WHERE org_id = ${orgId} AND rowid > ${ask.at}
-        AND ${maybeSameMail(ask, yield* mailboxOfAsk(orgId, askId))}`;
-    return later.some((one) => sameMail(ask, one));
+        AND ${maybeSameMail({ entry: ask.entry, mail }, yield* mailboxOfAsk(orgId, askId))}`;
+    return later.some((one) => sameMailAsks(ask, one));
   });
-  /** A try at the same document or in the same thread: one that could be this card's mail. */
-  const sameDocOrThread = (
-    card: { readonly entry: string | null },
-    draft: Email,
-    tried: { readonly entry: string | null },
-    went: Email,
-  ) =>
-    (card.entry !== null && card.entry === tried.entry) ||
-    (draft.threadId !== null && draft.threadId === went.threadId);
   type EndedTry = {
     askId: string;
     payload: string;
     entry: string | null;
+    state: string;
     result: string | null;
     reason: string | null;
     doneAt: number;
+    heededAt: number | null;
   };
   /** What a look in Sent found for an unknown try: a time, null for nothing, else undefined. */
   const foundInSent = (one: EndedTry) => {
@@ -5739,14 +5728,46 @@ const make = Effect.gen(function* () {
       one.result === null ? undefined : Option.getOrUndefined(decodeSentLook(one.result))?.sentLook;
     return look !== undefined && "found" in look ? look.found : undefined;
   };
+  /** A try still leaving, or one that ended with delivery unknown. */
   const unknownEnd = (one: EndedTry) =>
+    one.state === "sending" ||
     (one.result !== null && Option.isSome(decodeMayHaveGone(one.result))) ||
     one.reason?.includes(UNKNOWN_DELIVERY) === true;
+  /** A try's warning is over once `heed` recorded a person acting on what became of it. */
+  const heeded = (one: EndedTry) => one.heededAt !== null;
   /**
-   * The last try (same document, same thread, or the try the card came back from) to reach anyone
-   * this card sends to, when it ended with delivery unknown. One whose Sent showed nothing gives
-   * way to the try before it, tied also by subject, since a retry's card loses its tie to the try
-   * before. `mail`: the words that would go, when not the draft's.
+   * A person confirmed (`ticked`) or cancelled a card warning of this try. It ends the warning
+   * only once what became of the try is known: Avalon Flow found it in Sent, or couldn't look and
+   * they ticked that they checked. Acting before the look counts for nothing the look then shows.
+   */
+  const heed = (
+    tx: SqlClient.SqlClient,
+    orgId: KinOrgId,
+    tryId: string,
+    ticked: boolean,
+    now: number,
+  ) =>
+    tx<{ result: string | null }>`SELECT result_json AS result FROM kin_connection_asks
+      WHERE org_id = ${orgId} AND ask_id = ${tryId}`.pipe(
+      Effect.flatMap(([row]) => {
+        const look =
+          row?.result == null
+            ? undefined
+            : Option.getOrUndefined(decodeSentLook(row.result))?.sentLook;
+        const known =
+          look !== undefined && ("found" in look ? typeof look.found === "string" : ticked);
+        return known
+          ? tx`UPDATE kin_connection_asks SET heeded_at = coalesce(heeded_at, ${now})
+              WHERE org_id = ${orgId} AND ask_id = ${tryId}`
+          : Effect.void;
+      }),
+      Effect.asVoid,
+    );
+  /**
+   * The last try at `sameMail` (or the try the card came back from, reaching someone it does),
+   * when it is still leaving or ended with delivery unknown, until it is heeded. One whose Sent
+   * showed nothing gives way to the try before it. `mail`: the words that would go, when not the
+   * draft's.
    */
   const earlierGone = Effect.fnUntraced(function* (
     orgId: KinOrgId,
@@ -5760,53 +5781,42 @@ const make = Effect.gen(function* () {
   ) {
     const draft = Option.getOrUndefined(decodePrepared(ask.payload));
     if (draft?._tag !== "email") return undefined;
-    const words = ask.mail ?? draft;
-    const reaches = audienceOf(words);
+    const card = { entry: ask.entry, mail: { ...draft, ...ask.mail } };
     const mailbox = yield* mailboxOfAsk(orgId, ask.askId);
-    const ended = (
-      which: ReturnType<typeof maybeSameMail>,
-    ) => sql<EndedTry>`SELECT ask_id AS "askId",
-        payload_json AS payload, entry_record_id AS entry, result_json AS result, reason,
-        done_at AS "doneAt"
+    const tries = yield* sql<EndedTry>`SELECT ask_id AS "askId",
+        payload_json AS payload, entry_record_id AS entry, state, result_json AS result, reason,
+        coalesce(done_at, decided_at) AS "doneAt", heeded_at AS "heededAt"
       FROM kin_connection_asks
-      WHERE org_id = ${orgId} AND ask_id <> ${ask.askId} AND state IN ('sent', 'failed')
-        AND done_at IS NOT NULL AND ${which}
-      ORDER BY done_at DESC, rowid DESC`;
-    const tied = (one: EndedTry, bySubject: boolean) => {
-      const went = Option.map(decodePrepared(one.payload), (prepared) =>
-        confirmedOf(prepared, one.payload),
-      ).pipe(Option.getOrUndefined);
+      WHERE org_id = ${orgId} AND ask_id <> ${ask.askId}
+        AND ((state IN ('sent', 'failed') AND done_at IS NOT NULL)
+          OR (state = 'sending' AND decided_at IS NOT NULL))
+        AND (ask_id = ${ask.after} OR ${maybeSameMail(card, mailbox)})
+      ORDER BY state = 'sending' DESC, coalesce(done_at, decided_at) DESC, rowid DESC`;
+    // A try still leaving is the newest there is, whatever its clock says.
+    const tied = tries.filter((one) => {
+      const went = wordsOf(one.payload);
       return (
-        went?._tag === "email" &&
-        (one.askId === ask.after ||
-          sameDocOrThread(ask, draft, one, went) ||
-          ((bySubject || (untied && one.entry === null && went.threadId === null)) &&
-            sameSubject(words, went))) &&
-        [...audienceOf(went)].some((address) => reaches.has(address))
+        went !== undefined &&
+        (one.askId === ask.after
+          ? reachSomeone(card.mail, went)
+          : sameMail(card, { entry: one.entry, mail: went }))
       );
-    };
-    const untied = ask.entry === null && draft.threadId === null;
-    const tries = yield* ended(
-      sql`(ask_id = ${ask.after} OR ${maybeSameMail({ ...ask, ...(untied ? { subject: words.subject } : {}) }, mailbox)})`,
-    );
-    const last = tries.find((one) => tied(one, false));
-    if (last === undefined || !unknownEnd(last)) return undefined;
-    let held = last;
-    if (foundInSent(last) === null) {
-      const before = yield* ended(sql`done_at >= ${last.doneAt - WEEK_MS}
-        AND connection_id IN (SELECT m.connection_id FROM kin_connections m
-          WHERE m.org_id = ${identity.owner.orgId} AND m.person_id IS ${mailbox})`);
-      const next = before.find(
-        (one) => tied(one, true) && !(unknownEnd(one) && foundInSent(one) === null),
-      );
-      if (next === undefined || !unknownEnd(next)) return undefined;
-      held = next;
-    }
+    });
+    const last = tied[0];
+    if (last === undefined || !unknownEnd(last) || heeded(last)) return undefined;
+    const held =
+      foundInSent(last) === null
+        ? tied.slice(1).find((one) => !(unknownEnd(one) && foundInSent(one) === null))
+        : last;
+    if (held === undefined || !unknownEnd(held) || heeded(held)) return undefined;
     const found = foundInSent(held);
+    const went = wordsOf(held.payload)!;
     return {
       tryId: held.askId,
       at: DateTime.formatIso(DateTime.makeUnsafe(held.doneAt)),
       ...(typeof found === "string" ? { seenInSentAt: found } : {}),
+      subject: went.subject,
+      to: [...went.to, ...went.cc],
     } satisfies KinSendTry;
   });
   const goneOn = (gone: KinSendTry | undefined) =>
@@ -6256,11 +6266,12 @@ const make = Effect.gen(function* () {
             }
             yield* sql`INSERT INTO kin_connection_asks (org_id, ask_id, connection_id, tool_name,
               pin_digest, payload_json, agent_id, wakeup_id, chat_id, entry_record_id, proposed_at,
-              account, sign_in_gen, outside_from, teammate_held, shared_held, asked_by)
+              account, sign_in_gen, outside_from, teammate_held, shared_held, asked_by, mail_key)
             VALUES (${turn.orgId}, ${askId}, ${row.connectionId}, ${tool.name}, ${tool.pinDigest},
               ${payload}, ${turn.agentId}, ${turn.wakeupId}, ${chat.chatId}, ${entryRecordId}, ${now},
               ${row.accountLabel}, ${row.signInGen}, ${drafted ?? null}, ${teammateHeld ? 1 : 0},
-              ${sharedHeld ? 1 : 0}, ${askedBy})
+              ${sharedHeld ? 1 : 0}, ${askedBy},
+              ${prepared._tag === "email" ? mailKey(prepared.subject) : null})
             ON CONFLICT (org_id, ask_id) DO NOTHING`;
             const own = yield* persisted(askId);
             // A mail made under the owner's Approve: its Confirm card is that approval's one result.
@@ -6302,6 +6313,8 @@ const make = Effect.gen(function* () {
         // A newer card for the same document, or the same thread and people, replaces the older,
         // in the card's own transaction: no Confirm lands on the older once the newer shows.
         const olderCards = Effect.fnUntraced(function* () {
+          if (prepared._tag !== "email") return [];
+          const mail = { entry: entryRecordId, mail: prepared };
           return (yield* sql<{
             askId: string;
             widgetId: string;
@@ -6309,17 +6322,26 @@ const make = Effect.gen(function* () {
             entry: string | null;
             agentId: string;
             chatId: string;
+            card: string | null;
           }>`
           SELECT k.ask_id AS "askId", k.widget_id AS "widgetId", k.payload_json AS payload,
-            k.entry_record_id AS entry, k.agent_id AS "agentId", k.chat_id AS "chatId"
+            k.entry_record_id AS entry, k.agent_id AS "agentId", k.chat_id AS "chatId",
+            w.state_json AS card
           FROM kin_connection_asks k
           LEFT JOIN kin_widgets w ON w.org_id = k.org_id AND w.widget_id = k.widget_id
           WHERE k.org_id = ${turn.orgId} AND k.ask_id <> ${askId} AND k.state = 'open'
             AND k.widget_id IS NOT NULL AND w.closed_at IS NULL
-            AND ${maybeSameMail({ payload, entry: entryRecordId }, row.personId ?? null)}
-          ORDER BY k.proposed_at`).filter((one) =>
-            sameMail({ payload, entry: entryRecordId }, one),
-          );
+            AND ${maybeSameMail(mail, row.personId ?? null)}
+          ORDER BY k.proposed_at`).filter((one) => {
+            // An older card is judged on the words it shows, a person's saved edit included.
+            const theirs = wordsOf(one.payload);
+            const shown =
+              one.card === null ? undefined : Option.getOrUndefined(decodeChoice(stored(one.card)));
+            return (
+              theirs !== undefined &&
+              sameMail(mail, { entry: one.entry, mail: shownMail(theirs, shown?.send) })
+            );
+          });
         });
         // The same people asking again for the same call: the newer card replaces the waiting one.
         const teammateTwins = Effect.fnUntraced(function* () {
@@ -6673,6 +6695,9 @@ const make = Effect.gen(function* () {
         WHERE org_id = ${input.orgId} AND ask_id = ${row.askId} AND state = 'open'`;
       if (!input.confirmed) {
         yield* decide("declined", null);
+        const warned = yield* cardSend(tx, input.orgId, input.widgetId);
+        if (warned?.mayHaveGone !== undefined)
+          yield* heed(tx, input.orgId, warned.mayHaveGone.tryId, false, input.now);
         yield* Operations.syncAskOperations(
           tx,
           input.orgId,
@@ -6740,9 +6765,11 @@ const make = Effect.gen(function* () {
             message: NOT_CHECKED,
             ...(gone.seenInSentAt === undefined ? {} : { mayHaveGone: gone }),
           });
+        if (gone !== undefined) yield* heed(tx, input.orgId, gone.tryId, true, input.now);
         if (shown !== drafted)
           yield* tx`UPDATE kin_connection_asks SET payload_json = json_set(payload_json,
-              '$.confirmed', json(${toJson(confirmedWords(shown))}))
+              '$.confirmed', json(${toJson(confirmedWords(shown))})),
+              mail_key = ${mailKey(shown.subject)}
             WHERE org_id = ${input.orgId} AND ask_id = ${row.askId} AND state = 'open'`;
       }
       yield* decide("sending", null);
@@ -6997,10 +7024,10 @@ const make = Effect.gen(function* () {
         const [made] = yield* sql<{ askId: string }>`INSERT INTO kin_connection_asks (org_id,
             ask_id, connection_id, tool_name, pin_digest, payload_json, agent_id, wakeup_id,
             chat_id, entry_record_id, proposed_at, account, sign_in_gen, outside_from, result_json,
-            teammate_held, shared_held, asked_by)
+            teammate_held, shared_held, asked_by, mail_key)
           SELECT org_id, ${askId}, connection_id, tool_name, pin_digest, payload_json, agent_id,
             wakeup_id, chat_id, entry_record_id, ${now}, account, sign_in_gen, outside_from,
-            result_json, teammate_held, shared_held, asked_by
+            result_json, teammate_held, shared_held, asked_by, ${mailKey(edited.subject)}
           FROM kin_connection_asks WHERE org_id = ${input.orgId} AND ask_id = ${row.askId}
           ON CONFLICT (org_id, ask_id) DO NOTHING RETURNING ask_id AS "askId"`;
         const [replaced] = yield* sql<{ askId: string }>`UPDATE kin_connection_asks
@@ -7159,6 +7186,9 @@ const make = Effect.gen(function* () {
         const mail = connection === undefined ? undefined : mailProviderOf(connection);
         const edited = input.edit === null ? prepared : editedMail(mail, prepared, input.edit);
         if (typeof edited === "string") return yield* fail("invalid_state", edited);
+        // The card's words are what would go: its key follows them, so tries find it by them.
+        yield* sql`UPDATE kin_connection_asks SET mail_key = ${mailKey(edited.subject)}
+          WHERE org_id = ${input.orgId} AND ask_id = ${row.askId} AND state = 'open'`;
         const drawn = sendCard({
           clock: {
             zone: yield* ownerZone(input.orgId).pipe(provideSql),
@@ -7298,10 +7328,12 @@ const make = Effect.gen(function* () {
       stale.row.entryRecordId;
     yield* sql`INSERT INTO kin_connection_asks (org_id, ask_id, connection_id, tool_name,
         pin_digest, payload_json, agent_id, wakeup_id, chat_id, entry_record_id, proposed_at,
-        account, sign_in_gen, outside_from, result_json, teammate_held, shared_held, asked_by)
+        account, sign_in_gen, outside_from, result_json, teammate_held, shared_held, asked_by,
+        mail_key)
       SELECT k.org_id, ${askId}, k.connection_id, k.tool_name, k.pin_digest, ${payload}, k.agent_id,
         k.wakeup_id, k.chat_id, ${entry}, ${now}, c.account_label, c.sign_in_gen, k.outside_from,
-        ${after === null ? null : toJson({ after })}, k.teammate_held, k.shared_held, k.asked_by
+        ${after === null ? null : toJson({ after })}, k.teammate_held, k.shared_held, k.asked_by,
+        ${mailKey(shownMail(prepared, kept).subject)}
       FROM kin_connection_asks k
       JOIN kin_connections c ON c.org_id = k.org_id AND c.connection_id = k.connection_id
       WHERE k.org_id = ${orgId} AND k.ask_id = ${stale.row.askId}
@@ -7880,10 +7912,18 @@ const make = Effect.gen(function* () {
   type TriedMail = { askId: string; payload: string; entry: string | null };
   const warningsForTry = Effect.fnUntraced(function* (orgId: KinOrgId, tried: TriedMail) {
     // Every open card that could send where this try went; each is judged on its own words.
+    const mail = wordsOf(tried.payload);
     const open = yield* openCards(
       orgId,
       sql`(CASE WHEN json_valid(k.result_json) THEN json_extract(k.result_json, '$.after') END
-            = ${tried.askId} OR ${maybeSameMail(tried, yield* mailboxOfAsk(orgId, tried.askId))})`,
+            = ${tried.askId} OR ${
+              mail === undefined
+                ? sql`0`
+                : maybeSameMail(
+                    { entry: tried.entry, mail },
+                    yield* mailboxOfAsk(orgId, tried.askId),
+                  )
+            })`,
     );
     const redrawn: Array<NonNullable<Effect.Success<ReturnType<typeof warned>>>> = [];
     for (const one of open) {

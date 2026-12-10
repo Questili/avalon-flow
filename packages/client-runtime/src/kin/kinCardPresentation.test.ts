@@ -1416,6 +1416,14 @@ describe("choice cards", () => {
     });
     expect(kinSendTry(found)).toEqual(tick);
     expect(kinSendCheckPending(found, null, "option-1")).toBe(true);
+    // A host that names the try's own subject and people: the line says which mail it was.
+    const named = { ...tick, subject: "Re: Invoice", to: ["anita@orbitdental.example"] };
+    expect(kinMayHaveGoneLine(named, tried)).toBe(
+      `A mail “Re: Invoice” to anita@orbitdental.example at ${formatKinWhen(tried, "time")} may already have gone. Check the account's sent mail before you confirm.`,
+    );
+    expect(kinMayHaveGoneLine({ ...named, seenInSentAt }, tried)).toBe(
+      `A mail “Re: Invoice” to anita@orbitdental.example went at ${formatKinWhen(seen, "time")} and is in the account's sent mail; ticking and confirming sends a second copy.`,
+    );
     expect(kinChoiceAccessibilityLabel(open, null)).toContain("may already have gone");
     // Confirm and Send edited wait for the tick; Cancel never does.
     expect(kinSendCheckPending(open, null, "option-1")).toBe(true);

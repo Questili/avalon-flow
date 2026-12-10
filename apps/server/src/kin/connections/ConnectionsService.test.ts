@@ -4015,8 +4015,9 @@ describe("KinConnections sending", () => {
         const sql = yield* SqlClient.SqlClient;
         yield* connectGoogle(vendor);
         yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = ${mateId}`;
-        const mail = (body: string) => ({ to: ["ana@client.example"], subject: "Invoice", body });
+        const mail = (body: string) => ({ to: ["ana@client.example"], subject: body, body });
         // Drafted while the chat is the owner's alone: an ask's card goes only to one person's.
+        // Two different mails, so neither card replaces the other.
         yield* sendCall("mail_send", mail("Waiting on Confirm."));
         yield* sendCall("mail_send", mail("Already confirmed."));
         yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,

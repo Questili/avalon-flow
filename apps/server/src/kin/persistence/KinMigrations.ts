@@ -246,6 +246,7 @@ import RegisterChangeHeads from "./migrations/K280_RegisterChangeHeads.ts";
 import OutsideMediaFollowsWords from "./migrations/K283_OutsideMediaFollowsWords.ts";
 import HotPathIndexes from "./migrations/K284_HotPathIndexes.ts";
 import DreamMessageSeqs from "./migrations/K285_DreamMessageSeqs.ts";
+import AskMailKeys from "./migrations/K286_AskMailKeys.ts";
 
 const table = "kin_sql_migrations";
 const run = Migrator.make({});
@@ -493,6 +494,7 @@ const migrations = {
   "283_OutsideMediaFollowsWords": OutsideMediaFollowsWords,
   "284_HotPathIndexes": HotPathIndexes,
   "285_DreamMessageSeqs": DreamMessageSeqs,
+  "286_AskMailKeys": AskMailKeys,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 

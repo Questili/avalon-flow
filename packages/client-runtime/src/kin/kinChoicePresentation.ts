@@ -377,11 +377,12 @@ export const KIN_SEND_COPY = {
 export const KIN_SEND_CHECKED = "I've checked the sent mail";
 
 /**
- * "An earlier try at this mail at 9:52 AM may already have gone…"; once Kin found the mail in the
- * account's sent mail (`seenInSentAt`), when it went and that the tick sends a second copy.
+ * "A mail “Quarterly figures” to ravi@… at 9:52 AM may already have gone…"; once Kin found it in
+ * the account's sent mail (`seenInSentAt`), when it went and that the tick sends a second copy.
+ * A try from a host that names no subject reads as "an earlier try at this mail".
  */
 export function kinMayHaveGoneLine(
-  sendTry: Pick<KinSendTry, "at" | "seenInSentAt">,
+  sendTry: Pick<KinSendTry, "at" | "seenInSentAt" | "subject" | "to">,
   now: Date = new Date(),
 ): string {
   const when = (at: string) => {
@@ -390,9 +391,15 @@ export function kinMayHaveGoneLine(
       ? `at ${formatKinWhen(date, "time")}`
       : `on ${formatKinWhen(date, "dayTime")}`;
   };
-  return sendTry.seenInSentAt === undefined
+  const named =
+    sendTry.subject === undefined
+      ? undefined
+      : `A mail “${sendTry.subject}”${sendTry.to === undefined || sendTry.to.length === 0 ? "" : ` to ${sendTry.to.join(", ")}`}`;
+  if (sendTry.seenInSentAt !== undefined)
+    return `${named ?? "This mail"} went ${when(sendTry.seenInSentAt)} and is in the account's sent mail; ticking and confirming sends a second copy.`;
+  return named === undefined
     ? `An earlier try at this mail ${when(sendTry.at)} may already have gone. Check the account's sent mail before you confirm.`
-    : `This mail went ${when(sendTry.seenInSentAt)} and is in the account's sent mail; ticking and confirming sends a second copy.`;
+    : `${named} ${when(sendTry.at)} may already have gone. Check the account's sent mail before you confirm.`;
 }
 
 /** An open editor: the words as typed, bound to the card revision it was opened on. */
