@@ -4523,6 +4523,31 @@ describe("KinConnections accounts", () => {
           response: vendor.approve(outlook.authorizationUrl, null),
         });
         yield* markRead(ms.connection.connectionId, ["mail_search"]);
+        // Moved to a provider that weighs mail by another rule, a mail past it stays where it is.
+        yield* connections.call(scope, {
+          connection: WORK_MAIL,
+          tool: "mail_send",
+          arguments: {
+            from: WORK_MAIL,
+            to: ["raj@client2.example"],
+            subject: "Archive",
+            body: "The figures.\n".repeat(250_000),
+          },
+        });
+        const heavy = cards.at(-1)!;
+        const outlookFrom = heavy.send?.fromChoices?.find(
+          (one) => one.account !== WORK_MAIL && one.account !== OWNER_MAIL,
+        );
+        if (outlookFrom === undefined) return assert.fail("no Outlook address to switch to");
+        const tooBig = yield* connections
+          .setSendFrom(
+            owner,
+            { orgId, widgetId: heavy.widgetId, revision: 1, choice: outlookFrom.id },
+            rewrite,
+          )
+          .pipe(Effect.flip);
+        assert.include(tooBig.message, "Outlook takes a mail of up to 4 MB as it is sent");
+        assert.strictEqual(heavy.send?.account, WORK_MAIL);
         const search = (connection: string) =>
           connections
             .call(scope, { connection, tool: "mail_search", arguments: { query: "invoice" } })

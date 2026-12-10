@@ -182,9 +182,12 @@ const parseMime = (raw: string) => {
   const top = split(raw);
   const headers = headerBlock(top.head);
   const words = (value: string) =>
-    value.replace(/=\?utf-8\?b\?([^?]*)\?=/gi, (_, data: string) =>
-      Buffer.from(data, "base64").toString("utf8"),
-    );
+    // Space between two encoded words is no part of the text (RFC 2047).
+    value
+      .replace(/\?=\s+=\?/g, "?==?")
+      .replace(/=\?utf-8\?b\?([^?]*)\?=/gi, (_, data: string) =>
+        Buffer.from(data, "base64").toString("utf8"),
+      );
   const boundary = /boundary="?([^";]+)"?/i.exec(headers.get("content-type") ?? "")?.[1];
   const parts =
     boundary === undefined

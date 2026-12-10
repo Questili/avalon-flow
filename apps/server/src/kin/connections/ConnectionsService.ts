@@ -481,8 +481,6 @@ const SENT_LOOK_AFTER_MS = 5 * MINUTE_MS;
 const audienceOf = (mail: Pick<Email, "to" | "cc">) =>
   new Set([...mail.to, ...mail.cc].map((one) => one.trim().toLowerCase()));
 
-const sameSubject = (one: Pick<Email, "subject">, other: Pick<Email, "subject">) =>
-  mailKey(one.subject) === mailKey(other.subject);
 /** Whether two mails reach at least one same person. */
 const reachSomeone = (one: Pick<Email, "to" | "cc">, other: Pick<Email, "to" | "cc">) => {
   const reaches = audienceOf(other);
@@ -498,7 +496,8 @@ export const matchesSentMail = (
   const sentTo = audienceOf(sent);
   return (
     sent.sentAt >= since &&
-    sameSubject(mail, sent) &&
+    // The exact subject Avalon Flow sent: a "Re:" or "Fwd:" of it is another mail.
+    mail.subject.trim().toLowerCase() === sent.subject.trim().toLowerCase() &&
     audience.size === sentTo.size &&
     [...audience].every((address) => sentTo.has(address))
   );
@@ -1291,6 +1290,12 @@ export class KinConnections extends Context.Service<
       stale: StaleAsk,
       now: number,
     ) => Effect.Effect<FreshAsk | undefined, KinChatError>;
+    /** A failed card's outcome line: why its mail can't come back, when it no longer fits. */
+    readonly freshOutcome: (
+      orgId: KinOrgId,
+      stale: StaleAsk,
+      reason: string,
+    ) => Effect.Effect<string, KinChatError>;
     /**
      * After a Confirm on an ask's card committed: its proposal to send, or stale with the mail
      * that comes back; undefined when the tap moved it nowhere.
@@ -5655,7 +5660,13 @@ const make = Effect.gen(function* () {
     const words = draft?._tag === "email" ? confirmedOf(draft, payload) : undefined;
     return words?._tag === "email" ? words : undefined;
   };
-  type MailSide = { readonly entry: string | null; readonly mail: Email };
+  /** `key`: the subject's `mailKey`, worked out once per side (a row's stored `mail_key`). */
+  type MailSide = {
+    readonly entry: string | null;
+    readonly mail: Email;
+    readonly key?: string | null;
+  };
+  const subjectKeyOf = (side: MailSide) => side.key ?? mailKey(side.mail.subject);
   /**
    * The wide rule, for warnings only: a mail that could be the one an unknown try sent, because
    * it reaches a same person with the same subject (as `mailKey` folds it), document or task, or
@@ -5666,7 +5677,7 @@ const make = Effect.gen(function* () {
     reachSomeone(a.mail, b.mail) &&
     ((a.entry !== null && a.entry === b.entry) ||
       (a.mail.threadId !== null && a.mail.threadId === b.mail.threadId) ||
-      sameSubject(a.mail, b.mail));
+      subjectKeyOf(a) === subjectKeyOf(b));
   /**
    * The narrow rule: one mail, drawn again. A document's mail is one mail whoever it goes to;
    * a task's or a thread's, one for each set of people; a new mail, only the very same words. Two
@@ -5716,7 +5727,7 @@ const make = Effect.gen(function* () {
   const maybeSameMail = (side: MailSide, mailbox: string | null) =>
     sql`((entry_record_id = ${side.entry}
       OR json_extract(payload_json, '$.threadId') = ${side.mail.threadId}
-      OR mail_key = ${mailKey(side.mail.subject)})
+      OR mail_key = ${subjectKeyOf(side)})
       AND connection_id IN (SELECT m.connection_id FROM kin_connections m
         WHERE m.org_id = ${identity.owner.orgId} AND m.person_id IS ${mailbox}))`;
   /** Whose mailbox an ask is on: a person's id, or null for the company's. */
@@ -5809,10 +5820,12 @@ const make = Effect.gen(function* () {
   ) {
     const draft = Option.getOrUndefined(decodePrepared(ask.payload));
     if (draft?._tag !== "email") return undefined;
-    const card = { entry: ask.entry, mail: { ...draft, ...ask.mail } };
+    const mail = { ...draft, ...ask.mail };
+    const card = { entry: ask.entry, mail, key: mailKey(mail.subject) };
     const mailbox = yield* mailboxOfAsk(orgId, ask.askId);
-    const tries = yield* sql<EndedTry>`SELECT ask_id AS "askId",
-        payload_json AS payload, entry_record_id AS entry, state, result_json AS result, reason,
+    const tries = yield* sql<EndedTry & { key: string | null }>`SELECT ask_id AS "askId",
+        payload_json AS payload, entry_record_id AS entry, mail_key AS key, state,
+        result_json AS result, reason,
         coalesce(done_at, decided_at) AS "doneAt", heeded_at AS "heededAt"
       FROM kin_connection_asks
       WHERE org_id = ${orgId} AND ask_id <> ${ask.askId}
@@ -5827,7 +5840,7 @@ const make = Effect.gen(function* () {
         went !== undefined &&
         (one.askId === ask.after
           ? reachSomeone(card.mail, went)
-          : mayBeSameMail(card, { entry: one.entry, mail: went }))
+          : mayBeSameMail(card, { entry: one.entry, mail: went, key: one.key }))
       );
     });
     const last = tied[0];
@@ -6616,11 +6629,14 @@ const make = Effect.gen(function* () {
         const next = { ...prepared, from: from ?? null };
         // A person's saved words stay on the card under the new From.
         const was = yield* cardSend(sql, input.orgId, input.widgetId);
+        const mail = mailProviderOf(chosen.row);
+        // Another provider weighs the mail by its own rule: the card stays as it was if past it.
+        const tooBig = mail === undefined ? undefined : oversize(mail, shownMail(next, was));
+        if (tooBig !== undefined) return yield* fail("invalid_state", tooBig);
         yield* sql`UPDATE kin_connection_asks SET connection_id = ${chosen.row.connectionId},
             pin_digest = ${tool.pinDigest}, payload_json = ${encodePrepared(next)},
             account = ${chosen.row.accountLabel}, sign_in_gen = ${chosen.row.signInGen}
           WHERE org_id = ${input.orgId} AND ask_id = ${ask.askId} AND state = 'open'`;
-        const mail = mailProviderOf(chosen.row);
         const card = sendCard({
           clock: {
             zone: yield* ownerZone(input.orgId).pipe(provideSql),
@@ -7297,6 +7313,42 @@ const make = Effect.gen(function* () {
       WHERE org_id = ${orgId} AND ask_id = ${askId}`.pipe(Effect.asVoid);
 
   /** The fresh card for a stale ask: the same mail with each file as it is now. */
+  /** The mail a fresh card would carry: its files made again, a person's saved words kept. */
+  const freshMail = Effect.fnUntraced(function* (orgId: KinOrgId, stale: StaleAsk) {
+    const attachments = yield* Effect.forEach(stale.prepared.attachments, (one) =>
+      attachmentOf(orgId, one.key).pipe(provideSql),
+    );
+    const connection = yield* connectionById(orgId, stale.row.connectionId).pipe(provideSql);
+    // Signed in as another account since: the card names it, and the old From doesn't go along.
+    const moved = connection !== undefined && !signedInAsShown(stale.row, connection);
+    const prepared = { ...stale.prepared, attachments, ...(moved ? { from: null } : {}) };
+    const named =
+      connection ?? (yield* connectionEverById(orgId, stale.row.connectionId).pipe(provideSql));
+    const mail = named === undefined ? undefined : mailProviderOf(named);
+    // Words a person saved on the stale card stand on the fresh one, over the same draft.
+    const was =
+      stale.row.widgetId === null ? undefined : yield* cardSend(sql, orgId, stale.row.widgetId);
+    const kept =
+      was !== undefined && !sameWords(prepared, shownMail(prepared, was)) ? was : undefined;
+    return { attachments, connection, named, prepared, mail, kept };
+  });
+  /**
+   * The failed card's outcome line when its mail would come back: the size words in place of
+   * "a fresh card is below" when the files made again no longer fit, so no card goes up.
+   */
+  const freshOutcome = Effect.fn("KinConnections.freshOutcome")(function* (
+    orgId: KinOrgId,
+    stale: StaleAsk,
+    reason: string,
+  ) {
+    const below = /(?:A fresh card is below\.|The same mail is below[^.]*\.)$/u;
+    if (!below.test(reason)) return reason;
+    const { prepared, mail, kept } = yield* freshMail(orgId, stale);
+    const tooBig = mail === undefined ? undefined : oversize(mail, shownMail(prepared, kept));
+    return tooBig === undefined
+      ? reason
+      : reason.replace(below, `It can't come back as it is now. ${tooBig}`);
+  }, settle);
   const freshAsk = Effect.fn("KinConnections.freshAsk")(function* (
     orgId: KinOrgId,
     stale: StaleAsk,
@@ -7318,22 +7370,9 @@ const make = Effect.gen(function* () {
       yield* settled(orgId, stale.row.askId);
       return undefined;
     }
-    const attachments = yield* Effect.forEach(stale.prepared.attachments, (one) =>
-      attachmentOf(orgId, one.key).pipe(provideSql),
-    );
-    const connection = yield* connectionById(orgId, stale.row.connectionId).pipe(provideSql);
-    // Signed in as another account since: the card names it, and the old From doesn't go along.
-    const moved = connection !== undefined && !signedInAsShown(stale.row, connection);
-    const prepared = { ...stale.prepared, attachments, ...(moved ? { from: null } : {}) };
-    const named =
-      connection ?? (yield* connectionEverById(orgId, stale.row.connectionId).pipe(provideSql));
-    const mail = named === undefined ? undefined : mailProviderOf(named);
-    // Words a person saved on the stale card stand on the fresh one, over the same draft.
-    const was =
-      stale.row.widgetId === null ? undefined : yield* cardSend(sql, orgId, stale.row.widgetId);
-    const kept =
-      was !== undefined && !sameWords(prepared, shownMail(prepared, was)) ? was : undefined;
-    // Files made again since may no longer fit: no card goes up for a mail its provider won't take.
+    const { attachments, connection, named, prepared, mail, kept } = yield* freshMail(orgId, stale);
+    // Files made again since may no longer fit: no card goes up for a mail its provider won't take
+    // (`freshOutcome` says so on the failed card).
     if (mail !== undefined && oversize(mail, shownMail(prepared, kept)) !== undefined) {
       yield* settled(orgId, stale.row.askId);
       return undefined;
@@ -8563,6 +8602,7 @@ const make = Effect.gen(function* () {
     sendEdited,
     saveEdited,
     freshAsk,
+    freshOutcome,
     sendAsk,
     openWarnings,
     redrawWarning,

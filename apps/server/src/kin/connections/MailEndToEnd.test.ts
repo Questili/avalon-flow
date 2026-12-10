@@ -1703,6 +1703,16 @@ describe("looking in Sent after an unknown send", () => {
       expected: false,
     },
     {
+      name: "rejects a reply or forward of the subject: another mail",
+      message: { ...match, subject: "Re: Tidewater Freight" },
+      expected: false,
+    },
+    {
+      name: "rejects the subject with its spaces changed",
+      message: { ...match, subject: "Tidewater  Freight" },
+      expected: false,
+    },
+    {
       name: "rejects mail before the window",
       message: { ...match, sentAt: since - 1 },
       expected: false,
@@ -9759,6 +9769,83 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           assert.include(outcome.reason ?? "", "Nothing was sent.");
           assert.strictEqual(cards.length, drawn + 1);
           assert.lengthOf(fake.sent(), 0);
+
+          // A card from before a rule changed, past it now: refused at the send itself, before
+          // anything leaves, and final too.
+          yield* nextWake;
+          yield* callTool(HELLO, "mail_send", {
+            to: ["ravi@lumen.example"],
+            subject: "Archive, older card",
+            body: "The figures follow.",
+          });
+          const older = cards.at(-1)!;
+          yield* (yield* SqlClient.SqlClient)`UPDATE kin_connection_asks
+            SET payload_json = json_set(payload_json, '$.body', ${big})
+            WHERE widget_id = ${older.widgetId}`;
+          const ours = yield* tap(older.widgetId, owner);
+          if (ours === undefined || !("state" in ours)) return assert.fail("no outcome");
+          assert.strictEqual(ours.state, "failed");
+          assert.include(ours.reason ?? "", "Outlook takes a mail of up to 4 MB as it is sent");
+          assert.isFalse("fresh" in ours && ours.fresh !== undefined);
+          assert.strictEqual(cards.length, drawn + 2);
+          assert.lengthOf(fake.sent(), 0);
+        }),
+      ),
+  );
+
+  it.effect(
+    "two people confirming two reminders with one subject at once: the second waits for the tick, then both go",
+    () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          yield* connect(fake, "google", ACCOUNTS);
+          const sql = yield* SqlClient.SqlClient;
+          const connections = yield* KinConnections;
+          const nextWake = Effect.gen(function* () {
+            wakes += 20;
+            yield* wake({ person: owner });
+            yield* sql`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
+              WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
+          });
+          const reminder = (body: string) => ({
+            to: ["ravi@lumen.example"],
+            subject: "Payment reminder",
+            body,
+          });
+          yield* nextWake;
+          yield* callTool(ACCOUNTS, "mail_send", reminder("Invoice 12 is due on Friday."));
+          const first = cards.at(-1)!;
+          yield* nextWake;
+          yield* callTool(ACCOUNTS, "mail_send", reminder("Invoice 14 is due next week."));
+          const second = cards.at(-1)!;
+          // The first Confirm is in: its mail is leaving when the second Confirm lands.
+          const leaving = yield* sql.withTransaction(
+            connections.answerAsk({
+              orgId,
+              widgetId: first.widgetId,
+              personId: owner,
+              confirmed: true,
+              via: "tap",
+              now: NOW,
+            }),
+          );
+          if (leaving?._tag !== "send") return assert.fail("not sending");
+          assert.include(yield* tap(second.widgetId, owner).pipe(Effect.flip), {
+            message: NOT_CHECKED,
+          });
+          assert.deepStrictEqual(yield* connections.sendAsk(orgId, leaving.askId), {
+            state: "sent",
+            reason: null,
+          });
+          // The first went, so nothing is unknown: the second takes its Confirm as it is.
+          assert.deepStrictEqual(yield* tap(second.widgetId, owner), {
+            state: "sent",
+            reason: null,
+          });
+          assert.deepStrictEqual(
+            fake.sent().map((one) => one.body),
+            ["Invoice 12 is due on Friday.", "Invoice 14 is due next week."],
+          );
         }),
       ),
   );
@@ -10577,6 +10664,38 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
       }),
     );
   const decodeCard = Schema.decodeUnknownSync(KinChoiceCardState);
+
+  it.effect(
+    "a failed mail whose files no longer fit says so on its card instead of a fresh one",
+    () =>
+      withTaps((fake, { turn, latest, press, ended }) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* turn;
+          yield* callTool(ACCOUNTS, "mail_send", {
+            to: ["ravi@lumen.example"],
+            subject: "Invoice INV/26-27/001",
+            body: "The November invoice is attached.",
+            attachments: ["INV-1"],
+          });
+          const card = yield* latest;
+          // The invoice is made again after the card was drawn, far past Gmail's size.
+          yield* sql`UPDATE kin_doc_versions
+            SET file_json = json_set(file_json, '$.bytes', ${40 * 1024 * 1024})
+            WHERE org_id = ${orgId} AND record_id = 'rec_doc'`;
+          fake.failWith(ACCOUNTS, 400);
+          yield* press(owner, card, "rhea-confirm");
+          assert.strictEqual(yield* ended(card.widgetId), "failed");
+          fake.failWith(ACCOUNTS, null);
+          const [row] = yield* sql<{ state: string }>`SELECT state_json AS state FROM kin_widgets
+            WHERE widget_id = ${card.widgetId}`;
+          const reason = decodeCard(JSON.parse(row!.state)).send?.outcome?.reason ?? "";
+          assert.include(reason, "It can't come back as it is now. Gmail takes");
+          assert.notInclude(reason, "is below");
+          assert.lengthOf(fake.sent(), 0);
+        }),
+      ),
+  );
 
   it.effect("a Brightwell reply's Confirm card still takes Rhea's tap after 30 hours", () =>
     withTaps((fake, { turn, latest, press, ended }) =>

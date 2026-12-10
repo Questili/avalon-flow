@@ -4,10 +4,9 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { mailKey } from "../../connections/mailKey.ts";
 
 /**
- * `mail_key`: the subject a mail ask would go with, as `mailKey` folds it (an open card's saved
- * edit, else what was confirmed, else the draft), so every try at the same mail is found by it.
- * `heeded_at`: when a person confirmed or cancelled a card warning of this try, once what became
- * of it was known; its warning is over then. Safe to run twice.
+ * `mail_key`: an open card's subject as `mailKey` folds it (its saved edit, else the draft); a try
+ * that ended before keeps main's lock alone. `heeded_at`: when a person acted on a card warning
+ * of this try once what became of it was known. Safe to run twice.
  */
 export default Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -21,14 +20,13 @@ export default Effect.gen(function* () {
   const mails = yield* sql<{ orgId: string; askId: string; subject: string | null }>`SELECT
       k.org_id AS "orgId", k.ask_id AS "askId",
       coalesce(
-        CASE WHEN k.state = 'open' AND json_valid(w.state_json)
+        CASE WHEN json_valid(w.state_json)
             AND json_extract(w.state_json, '$.send.edited') IS NOT NULL
           THEN json_extract(w.state_json, '$.send.subject') END,
-        json_extract(k.payload_json, '$.confirmed.subject'),
         json_extract(k.payload_json, '$.subject')) AS subject
     FROM kin_connection_asks k
     LEFT JOIN kin_widgets w ON w.org_id = k.org_id AND w.widget_id = k.widget_id
-    WHERE k.mail_key IS NULL AND json_valid(k.payload_json)
+    WHERE k.state = 'open' AND k.mail_key IS NULL AND json_valid(k.payload_json)
       AND json_extract(k.payload_json, '$._tag') = 'email'`;
   for (const mail of mails)
     if (typeof mail.subject === "string")

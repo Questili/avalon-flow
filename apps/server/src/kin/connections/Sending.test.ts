@@ -834,6 +834,60 @@ describe("a mail is as long and as widely sent as its provider takes", () => {
     }),
   );
 
+  it.effect("folds long address lists and subjects so no header line passes 78", () =>
+    Effect.gen(function* () {
+      const to = Array.from({ length: 30 }, (_, index) => `person${index}@lumen.example`);
+      const subject = `Änderung der Rechnung für das zweite Quartal, ✓ ${"Zahlen ".repeat(40)}`;
+      const mail: Email = {
+        _tag: "email",
+        from: { address: ACCOUNT, name: "Rhea Okafor-Lind, Buchhaltung und Abrechnung für Nord" },
+        to,
+        cc: to.slice(0, 10),
+        subject,
+        body: "Die Zahlen stehen unten.",
+        threadId: null,
+        inReplyTo: null,
+        references: null,
+        attachments: [],
+      };
+      let raw = "";
+      yield* sendMail(
+        {
+          ...googleMail,
+          sendMessage: (_http, _token, message) => {
+            raw = message.raw;
+            return Effect.succeed({ messageId: null, threadId: null, eventId: null });
+          },
+        },
+        {} as HttpClient.HttpClient,
+        "tok",
+        mail,
+        { account: ACCOUNT, addresses: [ACCOUNT] },
+        (request) => request,
+      );
+      const head = raw.slice(0, raw.indexOf("\r\n\r\n"));
+      for (const line of head.split("\r\n")) assert.isAtMost(line.length, 78, line);
+      const unfolded = head.replace(/\r\n[ \t]+/g, " ");
+      const header = (name: string) => new RegExp(`^${name}: (.*)$`, "m").exec(unfolded)?.[1] ?? "";
+      const decode = (value: string) =>
+        value
+          .replace(/\?=\s+=\?/g, "?==?")
+          .replace(/=\?UTF-8\?B\?([^?]*)\?=/g, (_, data: string) =>
+            Buffer.from(data, "base64").toString("utf8"),
+          );
+      assert.strictEqual(decode(header("Subject")), subject);
+      assert.deepStrictEqual(header("To").split(", "), to);
+      assert.deepStrictEqual(header("Cc").split(", "), to.slice(0, 10));
+      assert.include(decode(header("From")), "Abrechnung für Nord");
+    }).pipe(
+      Effect.provide(
+        ServerConfig.layerTest(process.cwd(), { prefix: "kin-mail-headers-" }).pipe(
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      ),
+    ),
+  );
+
   it.effect("weighs a mail exactly as many bytes as its provider is handed", () =>
     Effect.gen(function* () {
       const { attachmentsDir } = yield* ServerConfig.ServerConfig;

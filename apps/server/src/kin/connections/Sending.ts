@@ -1319,15 +1319,44 @@ const base64Lines = (bytes: Uint8Array) =>
       .toString("base64")
       .match(/.{1,76}/g) ?? []
   ).join("\r\n");
-const encodedWord = (value: string) =>
-  /^[\x20-\x7e]*$/.test(value) ? value : `=?UTF-8?B?${Buffer.from(value).toString("base64")}?=`;
+/**
+ * A header value as RFC 2047 encoded words, each of whole characters and at most 68 long, one to
+ * a folded line, so no header line grows past 78 however long the text.
+ */
+const encodedWords = (value: string) => {
+  const words: Array<string> = [];
+  let chunk = "";
+  let bytes = 0;
+  for (const char of value) {
+    const size = Buffer.byteLength(char);
+    if (bytes + size > 42) {
+      words.push(chunk);
+      chunk = "";
+      bytes = 0;
+    }
+    chunk += char;
+    bytes += size;
+  }
+  if (chunk !== "") words.push(chunk);
+  return words.map((word) => `=?UTF-8?B?${Buffer.from(word).toString("base64")}?=`).join("\r\n ");
+};
+/** Printable ASCII that fits one line after `name: ` goes as it is; anything else, encoded. */
+const headerText = (name: string, value: string) =>
+  /^[\x20-\x7e]*$/.test(value) && name.length + 2 + value.length <= 78
+    ? value
+    : encodedWords(value);
+/** An address list, folded after each comma once it outgrows one line. */
+const addressList = (name: string, addresses: ReadonlyArray<string>) => {
+  const line = addresses.join(", ");
+  return `${name}: ${name.length + 2 + line.length <= 78 ? line : addresses.join(",\r\n ")}`;
+};
 const fileName = (name: string) => name.replace(/["\\\r\n]/g, "_");
 const fromHeader = (from: From) => {
   const name = (from.name ?? "").replace(/["\\\r\n]/g, "").trim();
   if (name === "") return from.address;
   return /^[\x20-\x7e]*$/.test(name)
     ? `"${name}" <${from.address}>`
-    : `${encodedWord(name)} <${from.address}>`;
+    : `${encodedWords(name)} <${from.address}>`;
 };
 /** What goes as the text: the body, then the quoted message under it. */
 const sentText = (prepared: Extract<Prepared, { _tag: "email" }>) =>
@@ -1341,9 +1370,9 @@ const mime = (
   const boundary = `kin_${NodeCrypto.randomBytes(12).toString("hex")}`;
   const headers = [
     ...(prepared.from == null ? [] : [`From: ${fromHeader(prepared.from)}`]),
-    `To: ${prepared.to.join(", ")}`,
-    ...(prepared.cc.length === 0 ? [] : [`Cc: ${prepared.cc.join(", ")}`]),
-    `Subject: ${encodedWord(prepared.subject)}`,
+    addressList("To", prepared.to),
+    ...(prepared.cc.length === 0 ? [] : [addressList("Cc", prepared.cc)]),
+    `Subject: ${headerText("Subject", prepared.subject)}`,
     ...(prepared.inReplyTo === null ? [] : [`In-Reply-To: ${prepared.inReplyTo}`]),
     ...(prepared.references === null ? [] : [`References: ${prepared.references}`]),
     "MIME-Version: 1.0",

@@ -6121,7 +6121,7 @@ it.effect("K284 adds the hot-path indexes once and is safe to run twice", () =>
 );
 
 it.effect(
-  "K286 keys each mail ask by the subject it would go with, folded past Re: and Unicode case",
+  "K286 keys each open mail card by the subject it would go with, folded past Re: and Unicode case",
   () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -6134,8 +6134,9 @@ it.effect(
       const mail = (subject: string, more: object = {}) =>
         JSON.stringify({ _tag: "email", to: ["ravi@lumen.example"], subject, ...more });
       for (const [askId, state, payload, widgetId] of [
-        ["drafted", "failed", mail("  Re:  ÄNDERUNG\u00a0der Rechnung ")],
-        ["confirmed", "failed", mail("Draft", { confirmed: { subject: "Fwd: Weekly update" } })],
+        ["drafted", "open", mail("  Re:  ÄNDERUNG\u00a0der Rechnung ")],
+        // A try from before keeps main's lock alone: no key, so its subject warns on nothing.
+        ["ended", "failed", mail("Draft", { confirmed: { subject: "Fwd: Weekly update" } })],
         ["edited", "open", mail("Draft"), "widget-edited"],
         ["call", "open", JSON.stringify({ _tag: "call", args: {} })],
       ] as const)
@@ -6153,9 +6154,9 @@ it.effect(
         yield* sql`SELECT ask_id, mail_key, heeded_at FROM kin_connection_asks ORDER BY ask_id`,
         [
           { ask_id: "call", mail_key: null, heeded_at: null },
-          { ask_id: "confirmed", mail_key: "weekly update", heeded_at: null },
           { ask_id: "drafted", mail_key: "änderung der rechnung", heeded_at: null },
           { ask_id: "edited", mail_key: "lunch on friday", heeded_at: null },
+          { ask_id: "ended", mail_key: null, heeded_at: null },
         ],
       );
       yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 286`;
