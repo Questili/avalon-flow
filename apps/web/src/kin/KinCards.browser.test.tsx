@@ -269,6 +269,12 @@ it("uses the chat's language for a scheduled run with nothing new", async () => 
   await expect.element(screen.getByText(/Nichts Neues zu berichten \(/)).toBeVisible();
 });
 
+it("a send card this build can't read says to update, never an empty card", async () => {
+  setup();
+  await using screen = await render(view(mail({ send: { to: 7 } })));
+  await expect.element(screen.getByText("Update Avalon Flow to see this card.")).toBeVisible();
+});
+
 /** A connected tool's call card as the host draws it, from its arguments and description. */
 const heldCall = (tool: string, does: string | undefined, args: Record<string, unknown>) => {
   const call = mail({

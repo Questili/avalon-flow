@@ -605,6 +605,13 @@ it("where the answer goes, a file still uploading holds it whatever the card dre
   }
 });
 
+it("a card this build can't read says to update, never a blank card or ask sheet", () => {
+  using screen = setup();
+  // A send card from a newer host, its fields past what this build reads.
+  screen.render(card(oneAsk(undefined, { send: { to: 7 } })));
+  expect(screen.container.textContent).toBe("Update Avalon Flow to see this card.");
+});
+
 it("a photo not sent yet shows its name, not a blank box with a spinner", () => {
   using screen = setup();
   screen.render(

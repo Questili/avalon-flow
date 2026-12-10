@@ -11,6 +11,7 @@ import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  KIN_UPDATE_CARD_TEXT,
   kinCardDraws,
   kinCardView,
   kinIsBookkeeping,
@@ -137,10 +138,23 @@ describe("kinCardView", () => {
     // A card this build can't draw says what it would have, never something about the app.
     const poll = widget({ type: "poll", state: { title: "  Lunch on\nFriday? ", options: [] } });
     expect(kinCardView(poll, HOST, known())).toEqual({ kind: "unknown", text: "Lunch on Friday?" });
+    // With no words of its own, it says to update: never an empty bubble or a blank sheet.
     expect(kinCardView(widget({ type: "poll", state: { options: [] } }), HOST, known())).toEqual({
       kind: "unknown",
-      text: null,
+      text: KIN_UPDATE_CARD_TEXT,
     });
+    // A send card wider than this build reads, waiting on Confirm: the same, and it still draws
+    // in a message with no text of its own.
+    const wide = widget({
+      type: "choice",
+      state: { question: "Send this email?", options: [], send: { to: 7 } },
+    });
+    expect(kinCardView(wide, HOST, known())).toEqual({
+      kind: "unknown",
+      text: KIN_UPDATE_CARD_TEXT,
+    });
+    expect(kinCardDraws(wide, HOST, false)).toBe(true);
+    expect(kinCardDraws(wide, HOST, true)).toBe(false);
     // A bills card from before this build, or one it can't read, says the host's own sentence.
     const bills = { text: "Reading 12 bills: 4 done.", batchId: "b-1", status: "reading" };
     expect(kinCardView(widget({ type: "bill_batch_v2", state: bills }), HOST, known())).toEqual({
@@ -167,10 +181,11 @@ describe("kinCardView", () => {
         known(),
       ),
     ).toEqual({ kind: "unknown", text: "Signup funnel" });
-    // Beside the message's own text the card adds nothing; with no words at all it isn't drawn.
+    // Beside the message's own text the card adds nothing; with no text it draws, words or not,
+    // so a message is never an empty bubble.
     expect(kinCardDraws(poll, HOST, false)).toBe(true);
     expect(kinCardDraws(poll, HOST, true)).toBe(false);
-    expect(kinCardDraws(widget({ type: "poll", state: {} }), HOST, false)).toBe(false);
+    expect(kinCardDraws(widget({ type: "poll", state: {} }), HOST, false)).toBe(true);
     expect(kinCardDraws(widget(), HOST, true)).toBe(true);
     expect(kinCardView(widget({ type: "deferral" }), HOST, known()).kind).toBe("unknown");
     const deferral = {

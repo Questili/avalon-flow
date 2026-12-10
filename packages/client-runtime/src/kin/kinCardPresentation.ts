@@ -70,6 +70,8 @@ import {
 } from "./kinMemoryChangesPresentation.ts";
 
 export const KIN_MISSING_CARD_TEXT = "This card hasn't loaded yet.";
+/** A card this build can't read: newer than the app, so never drawn empty. */
+export const KIN_UPDATE_CARD_TEXT = "Update Avalon Flow to see this card.";
 
 type TaskStatus = KinTaskCardState["status"];
 
@@ -123,7 +125,7 @@ export type KinCardView =
   | { readonly kind: "mail_rule"; readonly widget: KinWidget }
   | { readonly kind: "missing" }
   /** A card this build can't draw: its own plain words, or nothing when it has none. */
-  | { readonly kind: "unknown"; readonly text: string | null };
+  | { readonly kind: "unknown"; readonly text: string };
 
 const STATUS: Record<TaskStatus, { readonly label: string; readonly tone: KinTaskTone }> = {
   working: { label: "Working", tone: "active" },
@@ -525,22 +527,25 @@ export const kinFeedMessages = (
 
 const PLAIN_FIELDS = ["title", "text", "summary", "body"] as const;
 
-// The first plain words a card's state carries, whatever its kind: what it would have said.
+/**
+ * A card this build can't read says what it would have: the first plain words its state carries.
+ * With none (a send card from a newer host has none), it says to update, never drawing empty.
+ */
 function unknown(widget: KinWidget): KinCardView {
   const state: unknown = widget.state;
-  if (typeof state !== "object" || state === null) return { kind: "unknown", text: null };
+  if (typeof state !== "object" || state === null)
+    return { kind: "unknown", text: KIN_UPDATE_CARD_TEXT };
   for (const field of PLAIN_FIELDS) {
     const value: unknown = Reflect.get(state, field);
     const text = typeof value === "string" ? clamp(value, 280) : "";
     if (text !== "") return { kind: "unknown", text };
   }
-  return { kind: "unknown", text: null };
+  return { kind: "unknown", text: KIN_UPDATE_CARD_TEXT };
 }
 
 /**
- * Whether a message's card draws anything. A card this build can't read is never an apology
- * about the app: the message's own text stands for it, or the card's plain words when the
- * message has none.
+ * Whether a message's card draws anything. A card this build can't read draws when the message
+ * has no text of its own to stand for it, so it is never an empty bubble.
  */
 export function kinCardDraws(
   widget: KinWidget | undefined,
@@ -548,7 +553,7 @@ export function kinCardDraws(
   hasBody: boolean,
 ): boolean {
   const view = kinCardView(widget, hostEnvironmentId, () => true);
-  return view.kind !== "unknown" || (!hasBody && view.text !== null);
+  return view.kind !== "unknown" || !hasBody;
 }
 
 /** What a message's card draws. Anything this build can't read falls back to plain text. */

@@ -383,7 +383,7 @@ export const KinCard = memo(function KinCard(props: {
         </CardFrame>
       );
     case "unknown":
-      return view.text === null ? null : (
+      return (
         <CardFrame>
           <p>{view.text}</p>
         </CardFrame>
