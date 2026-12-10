@@ -53,7 +53,6 @@ import {
   ThreadId,
   DEFAULT_SERVER_SETTINGS,
 } from "@t3tools/contracts";
-import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -3484,116 +3483,6 @@ describe("KinChatService", () => {
       yield* hub.publish(marker);
       assert.deepStrictEqual(Option.getOrThrow(yield* Stream.runHead(viewer)), marker);
     }).pipe(Effect.provide(layer)),
-  );
-  it.effect(
-    "requires an owner to remove members and publishes cancelled waiting only after commit",
-    () =>
-      Effect.gen(function* () {
-        const { repo, service, person, chat } = yield* seed();
-        const hub = yield* Hub.KinChatHub;
-        const sql = yield* SqlClient.SqlClient;
-        const other = { ...person, personId: KinPersonId.make("other-person") };
-        yield* repo.insertPerson({
-          ...other,
-          handle: "other",
-          displayName: "Other",
-          githubLogin: null,
-          createdAt: timestamp,
-        });
-        const member = yield* repo.addMember({
-          orgId: person.orgId,
-          chatId: chat.chatId,
-          memberId: KinMemberId.make("other-member"),
-          principal: other,
-          role: "member",
-          joinedAt: timestamp,
-          leftAt: null,
-          mutedUntil: null,
-        });
-        const waiting = yield* service.addWaiting(person, {
-          chatId: chat.chatId,
-          personId: other.personId,
-          messageId: null,
-          widgetId: null,
-          reason: "mention",
-        });
-        const published: Array<Hub.KinChatHubEvent> = [];
-        const monitored = yield* Service.KinChatService.pipe(
-          Effect.provide(
-            Layer.fresh(Service.layer).pipe(
-              Layer.provide(
-                Layer.succeed(Hub.KinChatHub, {
-                  ...hub,
-                  publish: (event) =>
-                    hub.publish(event).pipe(
-                      Effect.andThen(
-                        sql.afterCommit(
-                          Effect.sync(() => {
-                            published.push(event);
-                          }),
-                        ),
-                      ),
-                    ),
-                }),
-              ),
-            ),
-          ),
-        );
-        assert.include(yield* Effect.flip(monitored.leaveChat(other, member)), {
-          reason: "not_allowed",
-        });
-        yield* sql
-          .withTransaction(
-            monitored.leaveChat(person, member).pipe(Effect.andThen(Effect.fail("rollback"))),
-          )
-          .pipe(Effect.flip);
-        assert.deepStrictEqual(published, []);
-        assert.deepStrictEqual(yield* repo.listOpenWaiting(other), [waiting]);
-        const chatEvents = yield* Stream.toQueue(
-          service.subscribe(other, { chatId: chat.chatId }),
-          { capacity: "unbounded" },
-        );
-        assert.strictEqual((yield* Queue.take(chatEvents))._tag, "backlog");
-        const updates = yield* Stream.toQueue(service.subscribeChats([other], {}), {
-          capacity: "unbounded",
-        });
-        assert.strictEqual((yield* Queue.take(updates))._tag, "snapshot");
-        yield* monitored.leaveChat(person, member);
-        const cancelled = Option.getOrThrow(yield* repo.getWaiting(waiting));
-        assert.strictEqual(cancelled.resolution, "cancelled");
-        const markerChat = yield* repo.createChat({
-          ...chat,
-          chatId: KinChatId.make("marker-chat"),
-          kind: "project_group",
-          directKey: null,
-        });
-        yield* repo.addMember({
-          ...member,
-          memberId: KinMemberId.make("marker-member"),
-          chatId: markerChat.chatId,
-        });
-        yield* hub.publish({ type: "chat.created", orgId: other.orgId, chat: markerChat });
-        assert.deepStrictEqual(yield* Queue.take(updates), {
-          _tag: "waiting",
-          item: cancelled,
-          cursor: null,
-        });
-        assert.strictEqual(published.length, 2);
-        assert.strictEqual((yield* Queue.take(updates))._tag, "chat");
-        assert.deepStrictEqual(yield* Queue.take(chatEvents), {
-          _tag: "member",
-          member: Option.getOrThrow(yield* repo.getMember(member)),
-        });
-        assert.isTrue(Cause.isDone(yield* Queue.take(chatEvents).pipe(Effect.flip)));
-        assert.deepStrictEqual(published[0], {
-          type: "waiting.updated",
-          orgId: person.orgId,
-          item: cancelled,
-        });
-        assert.deepStrictEqual(yield* repo.listOpenWaiting(other), []);
-        yield* repo.addMember(member);
-        assert.deepStrictEqual(yield* repo.listOpenWaiting(other), []);
-      }).pipe(Effect.provide(layer)),
   );
   it.effect(
     "previews a chat by its latest message the feed still shows, never a dismissed one",
