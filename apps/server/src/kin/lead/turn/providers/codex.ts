@@ -323,15 +323,13 @@ type Answers = {
 };
 
 /**
- * Kin answers Codex's asks on a Kin thread itself, never showing them to anyone: the Claude hook's
- * decision (`fullSessionRefusal`) for the asking thread's turn as it is at that call, never "for
- * the session". Codex's v2 decline carries no reason, so the refusal's words reach the model as a
- * steer into the turn that asked, or once more into the thread's current turn if that steer fails.
+ * Kin decides Codex's asks on its threads itself, for the asking turn as it is now. A v2 decline
+ * carries no text, so the reason goes as one steer into the asking turn; a failed steer is only
+ * logged, since a timed-out one may have arrived and no other turn may read a stale reason.
  */
 const kinApprovals = (
   client: Client,
   planFor: (nativeThreadId: string) => KinSessionPlan | undefined,
-  currentTurn: (nativeThreadId: string) => string | undefined,
 ): Answers => {
   const admit = (
     nativeThreadId: string,
@@ -359,24 +357,23 @@ const kinApprovals = (
     admit(asked.threadId, attempted, command).pipe(
       Effect.tap((why) => (why === undefined ? Effect.void : told(asked, why))),
     );
-  const steer = (threadId: string, turnId: string, why: string) =>
-    client.request("turn/steer", {
-      threadId,
-      expectedTurnId: turnId,
-      input: [{ type: "text", text: why }],
-    });
   const told = (asked: { readonly threadId: string; readonly turnId: string }, why: string) =>
-    steer(asked.threadId, asked.turnId, why).pipe(
-      Effect.catch(() => steer(asked.threadId, currentTurn(asked.threadId) ?? asked.turnId, why)),
-      Effect.asVoid,
-      Effect.catch((error) =>
-        Effect.logWarning("Kin could not tell a Codex agent why its call was refused.", {
-          threadId: asked.threadId,
-          turnId: currentTurn(asked.threadId) ?? asked.turnId,
-          error: error._tag,
-        }),
-      ),
-    );
+    client
+      .request("turn/steer", {
+        threadId: asked.threadId,
+        expectedTurnId: asked.turnId,
+        input: [{ type: "text", text: why }],
+      })
+      .pipe(
+        Effect.asVoid,
+        Effect.catch((error) =>
+          Effect.logWarning("Kin could not tell a Codex agent why its call was refused.", {
+            threadId: asked.threadId,
+            turnId: asked.turnId,
+            error: error._tag,
+          }),
+        ),
+      );
   const legacy = (
     asked: { readonly conversationId: string },
     attempted: string,
@@ -461,12 +458,6 @@ const install = <E, R>(base: Layer.Layer<CodexAdapterV2.CodexAppServerClientFact
           });
           const seats = new Map<string, KinSessionPlan>();
           const starting = new Map<ThreadId, KinSessionPlan>();
-          const turns = new Map<string, string>();
-          yield* client.handleServerNotification("turn/started", ({ threadId, turn }) =>
-            Effect.sync(() => {
-              if (seats.has(threadId)) turns.set(threadId, turn.id);
-            }),
-          );
           yield* client.handleServerNotification("thread/started", ({ thread }) =>
             Effect.sync(() => {
               const parent = thread.parentThreadId ? seats.get(thread.parentThreadId) : undefined;
@@ -532,11 +523,7 @@ const install = <E, R>(base: Layer.Layer<CodexAdapterV2.CodexAppServerClientFact
           });
           const asked = answering(
             client,
-            kinApprovals(
-              client,
-              (native) => seats.get(native),
-              (native) => turns.get(native),
-            ),
+            kinApprovals(client, (native) => seats.get(native)),
             (native) => seats.has(native),
           );
           return rewriting(

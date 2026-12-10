@@ -30,7 +30,7 @@ it.effect(
   "a push that met no answer, throttling or the gateway's trouble is tried twice more",
   () =>
     Effect.gen(function* () {
-      for (const status of [0, 429, 500, 502, 503]) {
+      for (const status of [0, 429, 500, 502, 503, 504]) {
         const { send, tries, recovered } = gateway([{ status }, { status }, { status }]);
         const { result, waits } = yield* withRetryWaits(send, 2);
         assert.deepStrictEqual(result, { status }, `${status}`);
@@ -60,7 +60,8 @@ it.effect("the gateway's Retry-After is the wait, up to ten seconds", () =>
 
 it.effect("a refusal is never tried again; only a first one may renew credentials", () =>
   Effect.gen(function* () {
-    for (const status of [400, 401, 403, 404, 410]) {
+    // 501 and 505 say the gateway will never do it, so a retry would only repeat them.
+    for (const status of [400, 401, 403, 404, 410, 501, 505]) {
       const { send, tries, recovered } = gateway([{ status }]);
       assert.deepStrictEqual(yield* send, { status });
       assert.deepStrictEqual(tries, [status]);

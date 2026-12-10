@@ -50,6 +50,7 @@ import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { KinApnsTransport, type KinApnsPush, type KinApnsResult } from "./Apns.ts";
 import { KinFcmTransport, type KinFcmPush, type KinFcmResult } from "./Fcm.ts";
 import * as DesktopNotices from "./KinDesktopNotices.ts";
+import { noSlot, retryPush } from "./retryPush.ts";
 import { KinPushDevices, type KinPushCaller } from "./KinPushDevices.ts";
 import { KinPushPresence } from "./KinPushPresence.ts";
 import * as Devices from "./KinPushDevices.ts";
@@ -3455,6 +3456,76 @@ describe("KinPushDevices", () => {
       );
     }).pipe(Effect.provide(build(apns)));
   });
+
+  it.effect(
+    "a phone whose gateway is failing never holds up the alert to a phone not yet tried",
+    () => {
+      const healthy = token("z");
+      const failing = new Set([ownerPhone, ownerTablet, ...["1", "2", "3", "4"].map(token)]);
+      const reached = Deferred.makeUnsafe<void>();
+      const sent: Array<KinApnsPush> = [];
+      // APNs refusing six of the owner's phones for now, through the transports' own retry rule.
+      const apns = {
+        sent,
+        answers: new Map<string, KinApnsResult>(),
+        layer: Layer.succeed(KinApnsTransport, {
+          status: "ready",
+          send: (push, slot = noSlot) =>
+            retryPush(
+              slot(
+                Effect.sync(() => {
+                  sent.push(push);
+                  if (push.token === healthy) Deferred.doneUnsafe(reached, Effect.void);
+                  return failing.has(push.token)
+                    ? { status: 503, reason: "ServiceUnavailable" }
+                    : { status: 200, reason: undefined };
+                }),
+              ),
+              Effect.succeed,
+            ),
+        }),
+      };
+      return Effect.gen(function* () {
+        const { sender, sql, devices } = yield* seed;
+        for (const fill of ["1", "2", "3", "4", "z"]) {
+          yield* TestClock.adjust("1 minute");
+          yield* devices.register(caller("sess-owner-phone", owner), {
+            orgId,
+            token: token(fill),
+            platform: "ios",
+            apsEnvironment: "production",
+          });
+        }
+        const messageId = yield* postMessage(
+          sql,
+          { personId: member, memberId: "m_priya" },
+          "posted",
+          { mentions: ["m_owner"] },
+        );
+        const sending = yield* sender.notify({ _tag: "message", orgId, messageId });
+        // The clock hasn't moved, so every failing phone still waits to retry: the healthy one has
+        // its alert all the same.
+        yield* Deferred.await(reached);
+        assert.lengthOf(
+          sent.filter((push) => push.token === healthy),
+          1,
+        );
+        yield* TestClock.adjust("1 minute");
+        assert.deepStrictEqual(yield* Fiber.join(sending), {
+          status: "ready",
+          sent: 1,
+          suppressed: 0,
+          failed: 6,
+        });
+        for (const each of failing)
+          assert.lengthOf(
+            sent.filter((push) => push.token === each),
+            3,
+            each,
+          );
+      }).pipe(Effect.provide(build(apns)));
+    },
+  );
 });
 
 describe("KinPushSender to Android phones", () => {

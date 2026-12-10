@@ -310,6 +310,36 @@ it.effect(
           ],
         ]);
       }
+      // Sends that wait on one exchange take its answer: Google is asked three times in all, not
+      // three times for each of them, and a send after it has ended asks again.
+      const down = fakeGoogle((url) =>
+        url === FCM_TOKEN_URL ? unavailable : { status: 200, body: {} },
+      );
+      const stalled = yield* makeFcmTransport(loaded.success).pipe(
+        Effect.provideService(HttpClient.HttpClient, down.client),
+      );
+      assert.deepStrictEqual(
+        yield* withRetryWaits(
+          Effect.all(
+            Array.from({ length: 4 }, () => stalled.send(push)),
+            {
+              concurrency: "unbounded",
+            },
+          ),
+          2,
+        ),
+        {
+          result: Array.from({ length: 4 }, () => ({ status: 0, reason: "auth" })),
+          waits: [1000, 4000],
+        },
+      );
+      assert.strictEqual(down.requests.length, 3);
+      assert.deepStrictEqual((yield* withRetryWaits(stalled.send(push), 2)).result, {
+        status: 0,
+        reason: "auth",
+      });
+      assert.strictEqual(down.requests.length, 6);
+
       // Google's own trouble getting the access token is asked again, as a push is.
       const tokenAnswers = [unavailable];
       const flaky = fakeGoogle((url) =>

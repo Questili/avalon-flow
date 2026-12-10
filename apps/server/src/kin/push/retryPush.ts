@@ -4,9 +4,21 @@ import * as Effect from "effect/Effect";
 /** APNs answers these on a connection it is closing or can't serve; the next try opens another. */
 export const isRetryablePushServerError = (status: number) => status === 500 || status === 503;
 
-/** No answer (network, timeout), throttled, or the gateway's own trouble: a later try may land. */
+/** No answer (network, timeout), throttled, or the gateway's passing trouble: a later try may land. */
 export const isTransientPushStatus = (status: number) =>
-  status === 0 || status === 429 || status >= 500;
+  status === 0 ||
+  status === 429 ||
+  status === 500 ||
+  status === 502 ||
+  status === 503 ||
+  status === 504;
+
+/**
+ * Wraps each single try at a gateway, never the wait between tries: a sender holds a send slot only
+ * while it talks to the gateway, so a send waiting to retry leaves its slot to one not yet tried.
+ */
+export type PushSlot = <A>(attempt: Effect.Effect<A>) => Effect.Effect<A>;
+export const noSlot: PushSlot = (attempt) => attempt;
 
 /** At most this many more tries after the first, waiting `PUSH_BACKOFF` between them. */
 const PUSH_RETRIES = 2;

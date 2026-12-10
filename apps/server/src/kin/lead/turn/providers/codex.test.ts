@@ -641,22 +641,11 @@ it.effect(
       assert.deepStrictEqual(yield* ask("applyPatchApproval", { conversationId: "native-owner" }), {
         decision: { denied: { rejection: SESSION_REFUSAL.shared } },
       });
-      // The asking turn moved on before the refusal's steer: its words go to the thread's turn now.
+      // The asking turn ended before the refusal's steer, and a person's new turn runs: the steer
+      // is tried once, into the asking turn only, and the miss is logged by thread and turn,
+      // never the command.
       endedTurns.add("turn-native-owner");
-      yield* (
-        notified.get("turn/started")?.({ threadId: "native-owner", turn: { id: "turn-next" } }) ??
-        Effect.void
-      );
-      assert.deepStrictEqual(
-        yield* ask("item/commandExecution/requestApproval", command("echo hi")),
-        { decision: "decline" },
-      );
-      assert.deepStrictEqual(steers().slice(-2), [
-        refusedWith(SESSION_REFUSAL.shared),
-        { ...refusedWith(SESSION_REFUSAL.shared), expectedTurnId: "turn-next" },
-      ]);
-      // No turn takes them: still declined, and the miss is logged by thread and turn, never the command.
-      endedTurns.add("turn-next");
+      const before = steers().length;
       const warnings: Array<unknown> = [];
       assert.deepStrictEqual(
         yield* ask("item/commandExecution/requestApproval", command("echo secret-word")).pipe(
@@ -664,18 +653,19 @@ it.effect(
         ),
         { decision: "decline" },
       );
+      assert.deepStrictEqual(steers().slice(before), [refusedWith(SESSION_REFUSAL.shared)]);
       assert.deepStrictEqual(warnings, [
         [
           "Kin could not tell a Codex agent why its call was refused.",
           {
             threadId: "native-owner",
-            turnId: "turn-next",
+            turnId: "turn-native-owner",
             error: "CodexAppServerRequestError",
           },
         ],
       ]);
       // Every ask Kin could place was decided on its own; the rest keep T3's handler.
-      assert.strictEqual(decided, 25);
+      assert.strictEqual(decided, 24);
       assert.strictEqual(answers.get("item/tool/requestUserInput"), shownToAPerson);
     }).pipe(
       Effect.provide(
