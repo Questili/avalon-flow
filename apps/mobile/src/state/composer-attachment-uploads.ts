@@ -1,5 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import { AuthOrchestrationOperateScope, type EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts";
+import {
+  attachmentUploadDecided,
+  mayUploadAttachments,
+} from "@t3tools/client-runtime/kin/kinAttachmentAccess";
+import { sessionDeniesScope } from "@t3tools/client-runtime/state/session";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import {
@@ -68,7 +73,7 @@ export function useComposerAttachmentUploadState(
 }
 
 export function retryComposerAttachmentUpload(environmentId: EnvironmentId, attachmentId: string) {
-  if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return;
+  if (!mayUploadAttachments((scope) => readEnvironmentScope(environmentId, scope))) return;
   uploadQueue?.retry(composerAttachmentUploadKey(environmentId, attachmentId));
 }
 
@@ -173,7 +178,7 @@ const recordQueuedAttachmentUpload = Effect.fn("ComposerAttachments.recordQueued
 });
 
 // Each connected environment's session is read here so a granted or revoked
-// operate scope re-syncs the queue.
+// upload scope re-syncs the queue.
 const composerAttachmentUploadRequestsAtom = Atom.make((get) => {
   const environments = get(workspaceConnections.environmentsAtom);
   const connected = environments.filter(
@@ -181,10 +186,11 @@ const composerAttachmentUploadRequestsAtom = Atom.make((get) => {
   );
   const operableEnvironmentIds = new Set<EnvironmentId>();
   for (const { environmentId } of connected) {
+    const session = get(environmentSession.sessionStateAtom(environmentId));
     if (
-      sessionHasScope(
-        get(environmentSession.sessionStateAtom(environmentId)),
-        AuthOrchestrationOperateScope,
+      attachmentUploadDecided(
+        (scope) => sessionHasScope(session, scope),
+        (scope) => sessionDeniesScope(session, scope),
       )
     ) {
       operableEnvironmentIds.add(environmentId);
