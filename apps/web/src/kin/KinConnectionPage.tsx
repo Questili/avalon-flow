@@ -836,7 +836,7 @@ function EditDialog(props: {
             id={ids.control}
             type={rename || note ? "text" : "password"}
             value={value}
-            maxLength={max}
+            maxLength={note ? max : undefined}
             placeholder={
               rename ? COPY.namePlaceholder : note ? COPY.notePlaceholder : COPY.keyPlaceholder
             }
