@@ -130,7 +130,7 @@
     },
     "kin_chat_read": {
       "desc": 280,
-      "schema": 244
+      "schema": 271
     },
     "kin_computer": {
       "desc": 298,

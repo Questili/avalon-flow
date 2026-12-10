@@ -602,27 +602,6 @@ export function kinDealNextStage(
   return stages[at + 1] ?? null;
 }
 
-/** Where a key press moves a card on the board: a stage either side, or none at the ends. */
-export function kinDealStageBeside(
-  deal: Pick<KinDealRow, "stage">,
-  stages: ReadonlyArray<KinDealStage>,
-  step: -1 | 1,
-): KinDealStage | null {
-  const at = stages.findIndex((stage) => stage.id === deal.stage);
-  return at === -1 ? null : (stages[at + step] ?? null);
-}
-
-/** A dropped or keyed move, or null when it changes nothing. */
-export function kinDealDrop(
-  deal: Pick<KinDealRow, "state" | "stage">,
-  target: string,
-): KinDealMove | "lost" | null {
-  if (deal.state !== "open") return null;
-  if (target === "won") return { _tag: "won" };
-  if (target === "lost") return "lost";
-  return target === deal.stage ? null : { _tag: "stage", stage: target };
-}
-
 /** The stage strip: each stage, reached or not, with the current one named. */
 export function kinDealStrip(
   deal: Pick<KinDealRow, "stage">,

@@ -3,7 +3,7 @@ import { KIN_DEVICE_COPY } from "@t3tools/client-runtime/kin/kinDevice";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinBodyMarkdown } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { kinMessageOutsideMedia } from "@t3tools/client-runtime/kin/kinOutsideMedia";
-import { msg, useGT, useMessages } from "gt-react";
+import { msg, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
   KIN_BILLS,
@@ -73,7 +73,6 @@ import {
   type KinSendEditDraft,
   type KinSendEditAck,
   type KinSendEditing,
-  kinChoiceDetailLong,
 } from "@t3tools/client-runtime/kin/kinChoicePresentation";
 import {
   kinHasAskBlocks,
@@ -140,6 +139,8 @@ import {
 } from "@t3tools/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { KinMarkdown } from "./KinMarkdown";
+import { KinFoldText } from "./KinFold";
+import { kinCardFold } from "@t3tools/client-runtime/kin/kinFold";
 import { SecretRequestCard } from "../components/chat/SecretRequestCard";
 import { openKinDoc } from "./KinFilePreview";
 import type { KinPlaceSearch } from "./kinPlaces";
@@ -833,6 +834,7 @@ function KinChoiceCard(props: {
       ? (blocks?.buttons.find((button) => button.id === lastStatus?.optionId)?.label ?? null)
       : null);
   const answered = kinChoiceAnswered(choice, props.viewerPersonId, sentLabel);
+  const cardFold = kinCardFold(answered === null && phase === "open");
   const sendTapOwner = kinSendTapOwner(choice, props.viewerPersonId);
   const editable =
     sendTapOwner === null &&
@@ -1091,7 +1093,7 @@ function KinChoiceCard(props: {
       )}
       <p className="font-medium text-foreground">{choice.question}</p>
       {blocks !== null ? (
-        <KinAskShows show={blocks.show} environmentId={environmentId} />
+        <KinAskShows show={blocks.show} environmentId={environmentId} fold={cardFold} />
       ) : choice.send !== null && shownEdit !== null ? (
         <KinSendEditor
           send={choice.send}
@@ -1128,7 +1130,9 @@ function KinChoiceCard(props: {
       ) : choice.draft !== null ? (
         <KinChoiceDraft draft={choice.draft} environmentId={environmentId} choice={choice} />
       ) : choice.detail === null ? null : (
-        <KinChoiceDetail text={choice.detail} fold={answered !== null || phase !== "open"} />
+        <KinFoldText text={choice.detail} fold={cardFold}>
+          {(shown) => <p className="whitespace-pre-line text-xs text-muted-foreground">{shown}</p>}
+        </KinFoldText>
       )}
       {choice.image === null ? null : (
         <KinChoiceImage environmentId={environmentId} image={choice.image} />
@@ -1375,33 +1379,6 @@ function KinAskEndedQuestion(props: { readonly text: string }) {
  * A card's detail. A card still waiting for an answer shows all of it, so nothing a person must read
  * before Confirm sits behind Show more; a settled long one shows its opening.
  */
-function KinChoiceDetail(props: { readonly text: string; readonly fold: boolean }) {
-  const gt = useGT();
-  const [whole, setWhole] = useState(false);
-  if (!props.fold || !kinChoiceDetailLong(props.text))
-    return <p className="whitespace-pre-line text-xs text-muted-foreground">{props.text}</p>;
-  return (
-    <div className="flex min-w-0 flex-col items-start gap-1">
-      <p
-        className={cn(
-          "whitespace-pre-line text-xs text-muted-foreground",
-          whole ? null : "line-clamp-6",
-        )}
-      >
-        {props.text}
-      </p>
-      <button
-        type="button"
-        aria-expanded={whole}
-        className="cursor-pointer text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
-        onClick={() => setWhole((current) => !current)}
-      >
-        {whole ? gt`Show less` : gt`Show more`}
-      </button>
-    </div>
-  );
-}
-
 /** An ended ask's outcome; a long one shows two lines until pressed, as the question does. */
 function KinAskEndedOutcome(props: { readonly text: string }) {
   const [whole, setWhole] = useState(false);

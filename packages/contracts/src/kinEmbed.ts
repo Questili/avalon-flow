@@ -17,6 +17,10 @@ export const KinEmbed = Schema.Union([
 ]);
 export type KinEmbed = typeof KinEmbed.Type;
 
+/**
+ * Figures, and of them visual pages, one message carries, as every client decodes it; a reply
+ * with more continues in messages of its own after it, so none is refused or dropped.
+ */
 export const KIN_MESSAGE_FIGURES_MAX = 4;
 export const KIN_MESSAGE_PAGES_MAX = 2;
 export const KIN_FIGURE_SCHEME = "kin-figure:";

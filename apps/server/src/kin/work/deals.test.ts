@@ -1052,6 +1052,23 @@ it.effect(
         yield* Effect.flip(Deals.create([owner], newDeal(made.party.key, "Invented direct deal"))),
         { reason: "not_allowed", message: "Deals is turned off for this company." },
       );
+      // Off, no list of deals is read (the pipeline, its figures, What we hear, won and lost), as
+      // the Deals tab was gone; one deal still opens by its link, and says Deals is off.
+      for (const input of [
+        { orgId },
+        { orgId, figuresOnly: true as const },
+        { orgId, state: "won" as const },
+        { orgId, concern: "Price" },
+        { orgId, party: made.party.key },
+      ])
+        assert.deepInclude(yield* Effect.flip(Deals.deals([zoya], input)), {
+          reason: "not_allowed",
+          message: "Deals is turned off for this company.",
+        });
+      assert.strictEqual(
+        (yield* Deals.page([zoya], { orgId, key: made.deal.key })).deal.key,
+        made.deal.key,
+      );
     }).pipe(Effect.provide(layer)),
 );
 

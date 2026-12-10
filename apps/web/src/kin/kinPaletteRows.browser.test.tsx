@@ -1,6 +1,6 @@
 import type { KinDestination } from "@t3tools/client-runtime/kin/kinNavigation";
 import type { KinPlaces } from "@t3tools/client-runtime/kin/kinPlaces";
-import type { Atom } from "effect/reactivity";
+import { AsyncResult, type Atom } from "effect/reactivity";
 import { EnvironmentId, KinAgentId, KinChatId, KinOrgId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -13,6 +13,7 @@ const chief = KinAgentId.make("agent-chief");
 
 const groupsSeen = vi.hoisted(() => ({ values: [] as Array<ReadonlyArray<string>> }));
 const placesSeen = vi.hoisted(() => ({ atom: null as unknown }));
+const spacesSeen = vi.hoisted(() => ({ atom: null as unknown }));
 vi.mock(import("./kinPlacesAtom"), async (importOriginal) => {
   const { Atom } = await import("effect/reactivity");
   const places = Atom.make<KinPlaces>({ destinations: [], answered: true }).pipe(Atom.keepAlive);
@@ -84,7 +85,14 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
   const actual = await importOriginal();
   const { AsyncResult, Atom } = await import("effect/reactivity");
   const inbox = Atom.make(AsyncResult.success({ value: { chats: fixture.chats, waiting: [] } }));
-  return { ...actual, kinClient: { ...actual.kinClient, inbox: () => inbox } as never };
+  const spaces = Atom.make(AsyncResult.success({ spaces: [] as Array<unknown> })).pipe(
+    Atom.keepAlive,
+  );
+  spacesSeen.atom = spaces;
+  return {
+    ...actual,
+    kinClient: { ...actual.kinClient, inbox: () => inbox, spacesList: () => spaces } as never,
+  };
 });
 vi.mock(import("../components/CommandPalette.logic"), async (importOriginal) => {
   const actual = await importOriginal();
@@ -109,9 +117,16 @@ const chatsPath = `/kin/${target.environmentId}/${target.orgId}/chat-chief`;
 const KIN_ROWS =
   /^(Chats|Tasks|Money|Clients|Docs|Numbers|Projects|Lists|Dates|Go to)\b|: model, character/;
 
-function setup(destinations: ReadonlyArray<KinDestination>) {
+function setup(
+  destinations: ReadonlyArray<KinDestination>,
+  spaces: ReadonlyArray<{ id: string; name: string; dock: boolean }> = [],
+) {
   useCommandPaletteStore.setState(useCommandPaletteStore.getInitialState(), true);
   groupsSeen.values = [];
+  appAtomRegistry.set(
+    spacesSeen.atom as Atom.Writable<unknown>,
+    AsyncResult.success({ spaces: spaces.map((one) => ({ ...one, rev: 1, mine: false })) }),
+  );
   appAtomRegistry.set(placesSeen.atom as Atom.Writable<KinPlaces>, {
     destinations,
     answered: true,
@@ -257,6 +272,19 @@ describe("Kin's rows in the command palette", () => {
     await userEvent.click(page.getByRole("option", { name: /^Open settings/ }));
     await vi.waitFor(() =>
       expect(screen.router!.state.location.pathname.startsWith("/settings")).toBe(true),
+    );
+  });
+
+  it("finds Prospects by the word deals even when it isn't docked, and opens it", async () => {
+    setup(["chats", "clients"], [{ id: "prospects", name: "Prospects", dock: false }]);
+    await using screen = await renderPalette();
+
+    await userEvent.type(page.getByRole("combobox"), "deals");
+    await userEvent.click(page.getByRole("option", { name: /^Prospects/ }));
+    await vi.waitFor(() =>
+      expect(screen.router!.state.location.pathname).toBe(
+        `/kin/${target.environmentId}/${target.orgId}/space/prospects`,
+      ),
     );
   });
 });
