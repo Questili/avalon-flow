@@ -54,27 +54,28 @@ export const downloadFile = Effect.fn("KinFiles.http.download")(function* (
   file: { readonly path: string; readonly name: string; readonly bytes: number },
   attachmentsDir: string,
 ) {
-  const opened = yield* Effect.promise(() =>
-    openContainedFile(file.path, {
-      allowedRoots: [{ kind: "server", path: attachmentsDir }],
-      maxBytes: file.bytes,
-      singleLink: false,
-    }),
+  // The request's scope owns the descriptor: Node writes a streamed body before that scope
+  // closes, and a HEAD, a client gone or an interrupted open still closes it.
+  const opened = yield* Effect.acquireRelease(
+    Effect.promise(() =>
+      openContainedFile(file.path, {
+        allowedRoots: [{ kind: "server", path: attachmentsDir }],
+        maxBytes: file.bytes,
+        singleLink: false,
+      }),
+    ),
+    (one) =>
+      one._tag === "ok" ? Effect.promise(() => one.handle.close().catch(() => {})) : Effect.void,
   );
-  if (opened._tag !== "ok") return missing();
-  const { handle } = opened;
-  if (opened.info.size !== BigInt(file.bytes)) {
-    yield* Effect.promise(() => handle.close().catch(() => {}));
-    return missing();
-  }
-  return HttpServerResponse.stream(bytesOf(handle, file.bytes), {
+  if (opened._tag !== "ok" || opened.info.size !== BigInt(file.bytes)) return missing();
+  return HttpServerResponse.stream(bytesOf(opened.handle, file.bytes), {
     headers: fileHeaders(file.name),
     contentLength: file.bytes,
   });
 });
 
 const CHUNK_BYTES = 64 * 1024;
-/** The opened descriptor's bytes in order; it closes when they end or the download is cut off. */
+/** The opened descriptor's bytes in order, read by position, never past what Files recorded. */
 const bytesOf = (handle: ContainedHandle, size: number) =>
   Stream.unfold(0, (at) =>
     at >= size
@@ -85,7 +86,7 @@ const bytesOf = (handle: ContainedHandle, size: number) =>
           if (bytesRead === 0) throw new Error("The file ended before the bytes Files recorded.");
           return [chunk.subarray(0, bytesRead), at + bytesRead] as const;
         }),
-  ).pipe(Stream.ensuring(Effect.promise(() => handle.close().catch(() => {}))));
+  );
 
 /**
  * The file for the person making this request, checked as they stand now. The request carries

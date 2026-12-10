@@ -1,7 +1,9 @@
-// @effect-diagnostics nodeBuiltinImport:off -- append to a fixture's tracked restore copy.
+// @effect-diagnostics nodeBuiltinImport:off -- append to a fixture's tracked restore copy, and drive the route as a raw client.
 import * as NodeFS from "node:fs";
+import * as NodeHttp from "node:http";
 import * as NodePath from "node:path";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe } from "@effect/vitest";
 import {
@@ -9,16 +11,32 @@ import {
   AuthKinTasksScope,
   AuthSessionId,
   AuthStandardClientScopes,
+  KIN_FILES_ROUTE,
   KinOrgId,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { HttpServerResponse } from "effect/http";
+import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
+import { HttpRouter, HttpServer, HttpServerResponse } from "effect/http";
 
+import * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
-import type { PersonIdentity } from "../chat/KinIdentity.ts";
+import * as ServerConfig from "../../config.ts";
+import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
+import { KinServer, type Services as KinServices } from "../KinServer.ts";
+import { aroundChildOpen, useDescriptorBackend } from "../openBeneath.ts";
+import { KinFiles } from "./KinFiles.ts";
 import { filesTest, itemOf, meera, orgId, owner, rhea, setup } from "./files.testkit.ts";
-import { downloadFile, fileForRequester, fileHeaders, TOO_LARGE, tooLarge } from "./http.ts";
+import {
+  downloadFile,
+  fileForRequester,
+  fileHeaders,
+  layer as filesRoute,
+  TOO_LARGE,
+  tooLarge,
+} from "./http.ts";
 
 const test = filesTest();
 
@@ -130,37 +148,151 @@ describe("Files bytes", () => {
         assert.strictEqual((yield* receive).status, 404);
       }
     }));
-  test("techlead 3: a download streams the checked descriptor's bytes, never the whole file held", () =>
+  test("techlead 3: through the route, a download's descriptor closes however the request ends", () =>
     Effect.gen(function* () {
-      const { files, roleOf, upload, stateDir } = yield* setup;
+      const { files, roleOf, upload, stateDir, sql } = yield* setup;
       const company = yield* roleOf("company");
-      // Several reads' worth, so the body goes out in pieces.
-      const body = "Invented ledger line.\n".repeat(16_000);
+      // Far more than one read, and more than the sockets hold, so a client leaves mid-body.
+      const body = "Invented ledger line.\n".repeat(200_000);
       const item = yield* upload(owner, company, "Ledger.txt", body);
-      const file = yield* fileForRequester(
+      const stored = yield* fileForRequester(
         files,
         session([AuthKinChatScope]),
         as(meera),
         orgId,
         item.id,
       );
-      if (file?._tag !== "bytes")
+      if (stored?._tag !== "bytes")
         return yield* Effect.die("The test reader must be able to open the file.");
-      const openFds = () => NodeFS.readdirSync("/proc/self/fd").length;
-      const before = openFds();
-      const response = yield* downloadFile(file, NodePath.join(stateDir, "attachments")).pipe(
-        Effect.provide(Layer.mergeAll(NodeHttpPlatform.layer, NodeServices.layer)),
+      const services = yield* Layer.build(
+        HttpRouter.serve(filesRoute, { disableListenLog: true, disableLogger: true }).pipe(
+          Layer.provideMerge(
+            Layer.mergeAll(
+              Layer.mock(EnvironmentAuth.EnvironmentAuth)({
+                authenticateWebSocketUpgrade: () => Effect.succeed(session([AuthKinChatScope])),
+              }),
+              Layer.succeed(KinServer)({
+                taskCardUpdater: Layer.empty,
+                services: Option.some(
+                  Context.make(KinIdentity, {
+                    resolve: () => Effect.succeed(as(meera)),
+                  } as unknown as KinIdentity["Service"]).pipe(
+                    Context.add(KinFiles, files),
+                    Context.add(SqlClient.SqlClient, sql),
+                  ) as unknown as Context.Context<KinServices>,
+                ),
+                subscribeForViewer: Option.none(),
+              }),
+              Layer.succeed(ServerConfig.ServerConfig)({
+                attachmentsDir: NodePath.join(stateDir, "attachments"),
+              } as unknown as ServerConfig.ServerConfig["Service"]),
+            ),
+          ),
+          Layer.provideMerge(NodeHttpServer.layerTest),
+        ),
       );
-      assert.strictEqual(response.body._tag, "Stream");
-      // Another file put at its path after the check: the bytes still come from what was checked.
-      const swapped = NodePath.join(stateDir, "swapped.txt");
-      NodeFS.writeFileSync(swapped, "x".repeat(body.length));
-      NodeFS.renameSync(swapped, file.path);
-      const web = HttpServerResponse.toWeb(response);
-      assert.strictEqual(web.headers.get("content-length"), String(body.length));
-      assert.strictEqual(yield* Effect.promise(() => web.text()), body);
-      // Its descriptor is closed once the bytes have gone.
-      assert.strictEqual(openFds(), before);
+      const url = new URL(
+        `${KIN_FILES_ROUTE}/${orgId}/${item.id}`,
+        HttpServer.formatAddress(Context.get(services, HttpServer.HttpServer).address),
+      );
+      let ino = NodeFS.statSync(stored.path, { bigint: true }).ino;
+      // Descriptors on the stored copy itself; sockets and the rest of the process don't count.
+      const openOnCopy = () =>
+        NodeFS.readdirSync("/dev/fd").filter((fd) => {
+          try {
+            return NodeFS.fstatSync(Number(fd), { bigint: true }).ino === ino;
+          } catch {
+            return false;
+          }
+        }).length;
+      // Told when the download's own handle on the stored copy has closed: the milestone each
+      // case waits for. Through the descriptor backend's test hook, else Node's own handles.
+      let closed: () => void = () => {};
+      const watched = <H extends { close: () => Promise<void> }>(handle: H) => {
+        const close = handle.close.bind(handle);
+        handle.close = () => close().then(() => closed());
+        return handle;
+      };
+      const hooked = yield* Effect.acquireRelease(
+        Effect.promise(() =>
+          aroundChildOpen(NodePath.basename(stored.path), (open) => open().then(watched)),
+        ),
+        () => Effect.sync(() => useDescriptorBackend(undefined)),
+      );
+      if (!hooked) {
+        const probe = yield* Effect.promise(() => NodeFS.promises.open(stored.path));
+        const handles = Object.getPrototypeOf(probe) as { close: () => Promise<void> };
+        yield* Effect.promise(() => probe.close());
+        const close = handles.close;
+        yield* Effect.acquireRelease(
+          Effect.sync(() => {
+            handles.close = function (this: NodeFS.promises.FileHandle) {
+              let copy = false;
+              try {
+                copy = NodeFS.fstatSync(this.fd, { bigint: true }).ino === ino;
+              } catch {}
+              return close.call(this).then(() => (copy ? closed() : undefined));
+            };
+          }),
+          () => Effect.sync(() => void (handles.close = close)),
+        );
+      }
+      type Ask = (request: NodeHttp.ClientRequest, response: NodeHttp.IncomingMessage) => void;
+      const ask = (method: "GET" | "HEAD", onResponse: Ask) =>
+        Effect.promise(
+          () =>
+            new Promise<{ readonly status: number; readonly length: string }>((resolve) => {
+              // Both ends done: the server's descriptor closed, and this client's request.
+              const done = new Promise<void>((settle) => (closed = settle));
+              const request = NodeHttp.request(url, { method, agent: false }, (response) => {
+                onResponse(request, response);
+                const ended = new Promise<void>((settle) => request.once("close", settle));
+                void Promise.all([done, ended]).then(() =>
+                  resolve({
+                    status: response.statusCode ?? 0,
+                    length: String(response.headers["content-length"]),
+                  }),
+                );
+              });
+              request.on("error", () => {});
+              request.end();
+            }),
+        );
+      assert.strictEqual(openOnCopy(), 0);
+
+      // Every byte, from the descriptor checked before another file was put at its path.
+      let received = "";
+      const whole = yield* ask("GET", (_request, response) => {
+        NodeFS.writeFileSync(NodePath.join(stateDir, "swap.txt"), "x".repeat(body.length));
+        NodeFS.renameSync(NodePath.join(stateDir, "swap.txt"), stored.path);
+        response.setEncoding("utf8");
+        response.on("data", (text: string) => void (received += text));
+      });
+      assert.deepStrictEqual(whole, { status: 200, length: String(body.length) });
+      assert.strictEqual(received.length, body.length);
+      assert.isTrue(received === body, "the checked file's bytes, not the swapped ones");
+      assert.strictEqual(openOnCopy(), 0);
+
+      // The rest are the swapped file now, served as the stored copy until its size disagrees.
+      const swapped = yield* fileForRequester(
+        files,
+        session([AuthKinChatScope]),
+        as(meera),
+        orgId,
+        item.id,
+      );
+      assert.strictEqual(swapped?._tag, "bytes");
+      ino = NodeFS.statSync(stored.path, { bigint: true }).ino;
+      // A HEAD: headers only, and the descriptor still closes.
+      const head = yield* ask("HEAD", (_request, response) => response.resume());
+      assert.deepStrictEqual(head, { status: 200, length: String(body.length) });
+      assert.strictEqual(openOnCopy(), 0);
+      // A client gone before reading any of the body.
+      yield* ask("GET", (request) => request.destroy());
+      assert.strictEqual(openOnCopy(), 0);
+      // A client gone after the first piece of the body.
+      yield* ask("GET", (request, response) => response.once("data", () => request.destroy()));
+      assert.strictEqual(openOnCopy(), 0);
     }));
   test("R4. a file too large to keep a copy of tells its reader so in plain text, never its bytes", () =>
     Effect.sync(() => {
