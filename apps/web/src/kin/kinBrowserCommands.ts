@@ -57,15 +57,17 @@ export const kinBrowserCommands = {
   },
   // Resolves once the newest frame at this address has loaded, its pictures included.
   frameLoaded: async ({ page }: { readonly page: Page }, url: string) => {
-    for (;;) {
+    // A frame per navigation at most; a test that never gets one fails here instead of hanging.
+    for (let tries = 0; tries < 20; tries += 1) {
       const frame = page.frames().findLast((one) => one.url().split("#", 1)[0] === url);
       if (frame !== undefined) {
         await frame.waitForLoadState("load");
         if (await frame.evaluate(() => [...document.images].every((image) => image.complete)))
           return;
       }
-      await page.waitForEvent("framenavigated");
+      await page.waitForEvent("framenavigated", { timeout: 10_000 });
     }
+    throw new Error(`No loaded frame at ${url}.`);
   },
   // How many times an address answered by routeAnswers was asked for.
   routedHits: async (_context: { readonly page: Page }, url: string) => hits.get(url) ?? 0,
