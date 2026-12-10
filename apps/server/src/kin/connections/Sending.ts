@@ -464,7 +464,7 @@ export const refusedAsTooBig = (
 ) =>
   `${provider.mailService} refused this mail as too big (HTTP 413). ${sizeWords(provider, mail)}`;
 /** A refusal past the provider's size rule, marked 413 so no path offers the same mail again. */
-export const tooBigError = (message: string) =>
+const tooBigError = (message: string) =>
   new KinGatewayError({ reason: "protocol", message, status: 413 });
 /** Whether a failure is a mail too big for its provider: ours before it left, or the provider's 413. */
 const isGatewayError = Schema.is(KinGatewayError);
