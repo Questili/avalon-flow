@@ -215,6 +215,11 @@ test("a turn that read anything kept to the owners saves nowhere teammates open,
       ),
     );
     assert.strictEqual(refusal.reason, "not_allowed");
+    // The sensitive-read refusal, not the "a client or project folder" one.
+    assert.strictEqual(
+      refusal.message,
+      "This turn saw private information and can't save a file here.",
+    );
   }));
 
 test("one real lead-tool turn reads and revises its client file, but cannot write team files after reading Money", () =>

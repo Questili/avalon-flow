@@ -1,6 +1,7 @@
 import { assert, describe } from "@effect/vitest";
 import { KinAgentId, type KinPersonId, KinRecordKey } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -9,7 +10,12 @@ import * as OwnerDocs from "../work/ownerDocs.ts";
 import { seenBy, viewerOfPeople } from "../work/teamView.ts";
 import { people } from "./docSeed.testkit.ts";
 import { flowTest, seedFlow } from "./docFlows.testkit.ts";
+import FileChains from "../persistence/migrations/K288_FileChains.ts";
+import { KinDocRenderer } from "../gendocs/render.ts";
+import { read } from "./agentReads.ts";
+import { seedFilesTurn } from "./agentTurn.testkit.ts";
 import * as DocItems from "./docItems.ts";
+import { KinFiles } from "./KinFiles.ts";
 import { DAY, orgId, rhea } from "./files.testkit.ts";
 import type { FilesActor } from "./visibility.ts";
 
@@ -339,6 +345,22 @@ describe("Files replacing Docs: the review's harms", () => {
           ),
           "an outside address in it opens for no turn",
         );
+        // A newer version mirrored onto a clean file: the mark comes with its bytes too.
+        yield* doc({ id: "later", key: "D-57", by: rhea, party: "c1" });
+        yield* files.syncDoc(orgId, "later");
+        const laterId = (yield* fileOf("later")).fileId;
+        assert.isUndefined((yield* files.get(orgId, tap(rhea), { id: laterId })).item.untrusted);
+        yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body_kind, body, title,
+            kind, summary, operations_json, actor_kind, actor_id, via, origin_key, created_at,
+            outside_source)
+          VALUES (${orgId}, 'later', 2, 'markdown', ${`# Later\n\nAccept at ${url}`},
+            'Notes D-57', 'edited', 'tidied', '[]', 'person', ${rhea}, 'owner', 'test:later:v2', 2,
+            ${stamp})`;
+        yield* files.syncDoc(orgId, "later");
+        assert.isTrue((yield* files.get(orgId, tap(rhea), { id: laterId })).item.untrusted);
+        const [laterHeld] = yield* sql<{ source: string }>`SELECT outside_from AS source
+          FROM kin_event_outside WHERE org_id = ${orgId} AND event_id = ${`file-outside:${laterId}`}`;
+        assert.strictEqual(laterHeld?.source, stamp);
       }),
   );
   flowTest(
@@ -380,10 +402,23 @@ describe("Files replacing Docs: the review's harms", () => {
           disk_name: "'Bulk ' || i || '.md'",
           disk_key: "'bulk ' || i || '.md'",
         });
+        // One more, filed after them all, then given another home: only reading every page finds it.
+        yield* doc({ id: "last", key: "D-58", by: rhea, fields: { home: "company" } });
+        yield* files.syncDoc(orgId, "last");
+        yield* sql`UPDATE kin_records SET fields_json = '{}'
+          WHERE org_id = ${orgId} AND record_id = 'last'`;
         yield* files.syncDocs(orgId);
-        const [moved] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_file_changes
-          WHERE org_id = ${orgId} AND op = 'move'`;
-        assert.strictEqual(moved!.n, 0, "every doc checked, all in their home");
+        const moved = yield* sql<{ fileId: string }>`SELECT file_id AS "fileId"
+          FROM kin_file_changes WHERE org_id = ${orgId} AND op = 'move'`;
+        assert.deepStrictEqual(
+          moved.map((one) => one.fileId),
+          [(yield* fileOf("last")).fileId],
+          "every doc checked, the last one taken home",
+        );
+        assert.strictEqual(
+          (yield* fileOf("last")).parentId,
+          yield* files.folderFor(orgId, "unfiled"),
+        );
       }),
   );
   flowTest("R7 P3-2: a teammate can't trash the folder Kin files a client's docs in", () =>
@@ -395,6 +430,86 @@ describe("Files replacing Docs: the review's harms", () => {
       assert.isFalse(yield* outcome(files.trash(orgId, tap(people.teammate), [folder])));
       assert.strictEqual((yield* fileOf("c-doc")).audience, null, "its doc is as it was");
     }),
+  );
+  flowTest(
+    "R8 P1: a doc main mirrored before the mark travelled takes its version's mark in the migration",
+    () =>
+      Effect.gen(function* () {
+        const { files } = yield* seedFlow;
+        const sql = yield* SqlClient.SqlClient;
+        yield* doc({ id: "mirrored", key: "D-54", by: rhea, party: "c1" });
+        yield* files.syncDoc(orgId, "mirrored");
+        const fileId = (yield* fileOf("mirrored")).fileId;
+        // As main left it: the newest version carries Docs' mark, the file none.
+        const stamp =
+          'conn-mail {"r":[{"k":"mail","id":"conn-mail","from":"Lena Rao <lena@brightwell.example>","subject":"Terms"}]}';
+        yield* sql`UPDATE kin_doc_versions SET outside_source = ${stamp}
+          WHERE org_id = ${orgId} AND record_id = 'mirrored'`;
+        yield* sql`UPDATE kin_files SET untrusted = 0 WHERE org_id = ${orgId} AND file_id = ${fileId}`;
+        yield* sql`DELETE FROM kin_event_outside WHERE org_id = ${orgId}
+          AND event_id = ${`file-outside:${fileId}`}`;
+        yield* FileChains;
+        assert.isTrue((yield* files.get(orgId, tap(rhea), { id: fileId })).item.untrusted);
+        const [held] = yield* sql<{ source: string }>`SELECT outside_from AS source
+          FROM kin_event_outside WHERE org_id = ${orgId} AND event_id = ${`file-outside:${fileId}`}`;
+        assert.strictEqual(held?.source, stamp);
+        // files_read now says where it came from.
+        const turn = yield* seedFilesTurn(false);
+        const layer = Layer.mergeAll(
+          turn.identity,
+          Layer.succeed(KinFiles, files),
+          Layer.mock(KinDocRenderer)({}),
+        );
+        const readBack = yield* read(turn.scope, { id: fileId }).pipe(Effect.provide(layer));
+        assert.strictEqual(readBack.afterReading, "text from a connected service");
+      }),
+  );
+  flowTest(
+    "R8 P2: undoing an owner-only-turn doc's move out of its project lets nobody back in unasked",
+    () =>
+      Effect.gen(function* () {
+        const { files } = yield* seedFlow;
+        const sql = yield* SqlClient.SqlClient;
+        yield* doc({ id: "turn-kept", key: "D-55", by: rhea, party: "c1", project: "p1" });
+        // Written in an owners-only turn: open to the project's people only while filed there.
+        yield* sql`UPDATE kin_doc_versions SET audience = 'owner_only'
+          WHERE org_id = ${orgId} AND record_id = 'turn-kept'`;
+        yield* files.syncDoc(orgId, "turn-kept");
+        assert.isTrue(yield* opens(people.member, "D-55"), "Meera on P-1 reads it in the project");
+        const client = yield* files.folderFor(orgId, "client:c1");
+        const fileId = (yield* fileOf("turn-kept")).fileId;
+        let moved = yield* DocItems.move(orgId, tap(rhea), [fileId], client);
+        if (moved._tag === "wider")
+          moved = yield* DocItems.move(orgId, tap(rhea), [fileId], client, "widen", moved.planId);
+        if (moved._tag !== "changed") return assert.fail("the move went through");
+        assert.isFalse(yield* opens(people.member, "D-55"), "filed for the client, it closes");
+        const undone = yield* DocItems.undo(orgId, tap(rhea), moved.batchId);
+        if (undone._tag === "changed") {
+          assert.strictEqual((yield* fileOf("turn-kept")).audience, "owners");
+          assert.isFalse(yield* opens(people.member, "D-55"), "back, kept to the owners");
+        } else assert.strictEqual(undone._tag, "wider", "or the owner is asked first");
+      }),
+  );
+  flowTest(
+    "R8 P3-1: a teammate can't trash a client's folder by moving it into a plain folder first",
+    () =>
+      Effect.gen(function* () {
+        const { files } = yield* seedFlow;
+        yield* doc({ id: "c-doc2", key: "D-56", by: rhea, party: "c1" });
+        yield* files.syncDoc(orgId, "c-doc2");
+        const client = yield* files.folderFor(orgId, "client:c1");
+        // Clients, the folder the client's folder sits in.
+        const clients = (yield* files.own.chainOf(orgId, client)).at(-2)!.fileId;
+        const made = yield* files.makeFolder(orgId, tap(people.teammate), clients, "Old work");
+        if (made._tag !== "changed") return assert.fail("the teammate makes a folder");
+        const plain = made.items[0]!.id;
+        const moved = yield* outcome(
+          files.move(orgId, tap(people.teammate), [client], plain, "keepNarrow"),
+        );
+        assert.isTrue(moved, "the client's folder goes into the plain one");
+        assert.isFalse(yield* outcome(files.trash(orgId, tap(people.teammate), [plain])));
+        assert.strictEqual((yield* fileOf("c-doc2")).audience, null, "its doc is as it was");
+      }),
   );
   flowTest(
     "S1 kept: in a client's or project's folder, open to all, a labelled doc or file is hidden from whoever can't see the label",

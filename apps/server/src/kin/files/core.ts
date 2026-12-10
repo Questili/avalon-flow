@@ -101,9 +101,9 @@ import {
 } from "./visibility.ts";
 
 /** A restore copy is kept for files up to this size (the design's figure). */
-/** The changes that make a version of a file: who could open it then is kept on each. */
-const VERSION_OPS = new Set(["make", "write", "copy"]);
 const COPY_MAX_BYTES = KIN_FILES_OPEN_MAX_BYTES;
+/** The changes that make a version of a file: who could open it then is kept on each. */
+const VERSION_OPS: ReadonlySet<string> = new Set(["make", "write", "copy"]);
 /** One disk step for a tap; past it the tap says so and the check looks again. An assumption. */
 const DISK_STEP = Duration.seconds(30);
 const TRASH_MIN_RUNNING = Duration.toNanosUnsafe(Duration.days(1));
@@ -812,14 +812,13 @@ export function build(
   ) {
     const by = actorColumns(actor);
     // A version's readers, by the one rule as the file stands now that it is written.
-    const readers =
-      change.op === "make" || change.op === "write" || change.op === "copy"
-        ? sql`(SELECT json_group_array(p.person_id) FROM kin_people p
+    const readers = VERSION_OPS.has(change.op)
+      ? sql`(SELECT json_group_array(p.person_id) FROM kin_people p
             WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
               AND NOT (${sql.literal(isOwnerLevelSql("p"))})
               AND EXISTS (SELECT 1 FROM kin_files s WHERE s.org_id = ${orgId}
                 AND s.file_id = ${change.fileId} AND ${fileOpen(sql, sql`p.person_id`)}))`
-        : sql`NULL`;
+      : sql`NULL`;
     yield* sql`INSERT INTO kin_file_changes (org_id, batch_id, file_id, source_key, op, actor_kind,
         actor_id, for_person_id, wakeup_id, chat_id, coding_agent_key, from_parent, from_name,
         to_parent, to_name, before_sha, after_sha, before_audience, after_audience, at,
@@ -2968,8 +2967,16 @@ export function build(
           const row = chain.at(-1)!;
           if (row.parentId === null) return yield* invalid(TOP);
           if (row.recordId !== null) return yield* invalid(DOC_IN_DOCS);
-          // A folder Kin files by (a client's, a project's, Company): its docs would lose their home.
-          if (!viewer.all && filingRole(row.role) !== null) return yield* refused(OWNERS_ONLY);
+          // A folder Kin files by (a client's, a project's, Company), or one holding such a folder:
+          // its docs would lose their home.
+          if (
+            !viewer.all &&
+            (filingRole(row.role) !== null ||
+              (yield* subtreeNow(draftOf(orgId), chain)).some(
+                (at) => filingRole(at.at(-1)!.role) !== null,
+              ))
+          )
+            return yield* refused(OWNERS_ONLY);
           chains.push(chain);
         }
         const batchId = newBatch();
@@ -3761,7 +3768,7 @@ export function build(
             readersJson: string | null;
           }>`SELECT readers_json AS "readersJson"
             FROM kin_file_changes WHERE org_id = ${orgId} AND file_id = ${step.fileId}
-              AND op IN ('make', 'write', 'copy') AND after_sha IS ${step.beforeSha}
+              AND op IN ${sql.in([...VERSION_OPS])} AND after_sha IS ${step.beforeSha}
               AND seq < ${step.seq}
             ORDER BY seq DESC LIMIT 1`;
           if (!versionSeen(viewer, wrote?.readersJson ?? null)) return yield* notFound;

@@ -150,7 +150,7 @@ export const move = (
 
 /**
  * A doc put in a folder, its file moved by `change` (a move, or Files' Undo of one) and its doc
- * filed to match.
+ * filed to match. `undoOf` is the move being undone, and whether it labelled the file.
  */
 const placeDoc = Effect.fn("KinFiles.docs.move")(function* (
   orgId: KinOrgId,
@@ -159,14 +159,19 @@ const placeDoc = Effect.fn("KinFiles.docs.move")(function* (
   toId: string,
   whenWider?: KinFilesWhenWider,
   plan?: string,
-  undoOf?: string,
+  undoOf?: { readonly batchId: string; readonly labelled: boolean },
 ) {
   const doc = yield* docItem(orgId, actor, ids);
   const files = yield* KinFiles;
+  // Files' Undo knows its folders and labels, not Docs' own rules: where going back would open
+  // the doc to a place's people (`keep`) and the move set no label to take off, it goes back
+  // kept to the owners, and "Who can see" asks.
   const change = (keep = false) =>
     undoOf === undefined
       ? files.move(orgId, actor, ids, toId, whenWider, plan, keep)
-      : files.undo(orgId, actor, undoOf, plan);
+      : !keep || undoOf.labelled
+        ? files.undo(orgId, actor, undoOf.batchId, plan)
+        : files.move(orgId, actor, ids, toId, plan === undefined ? undefined : "widen", plan, true);
   if (doc === undefined) return yield* change();
   const personId = yield* personOf(actor);
   yield* files.get(orgId, actor, { id: doc.fileId });
@@ -317,16 +322,10 @@ export const undo = Effect.fn("KinFiles.docs.undo")(function* (
         : step.op === "rename" && step.fromName !== null
           ? yield* rename(orgId, actor, step.fileId, step.fromName)
           : step.op === "move" && step.fromParent !== null
-            ? // Files' Undo takes the file back with the label its move set, together.
-              yield* placeDoc(
-                orgId,
-                actor,
-                [step.fileId],
-                step.fromParent,
-                undefined,
-                plan,
+            ? yield* placeDoc(orgId, actor, [step.fileId], step.fromParent, undefined, plan, {
                 batchId,
-              )
+                labelled: steps.some((one) => one.op === "label" && one.fileId === step.fileId),
+              })
             : yield* KEPT;
   if (undone._tag === "changed")
     yield* sql`UPDATE kin_file_changes SET undone_in = ${undone.batchId}
