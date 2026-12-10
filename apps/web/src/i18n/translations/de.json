@@ -23998,5 +23998,139 @@
   "2ff3b8863ef46ac7": "Konnte das nicht ändern.",
   "2574a5c2b53cb19e": "Ein Agent hat das nach dem Lesen externer Inhalte erstellt, daher lädt es nichts von außen, bis du es erlaubst.",
   "13c0a1457e929e24": "Externe Inhalte laden",
-  "2e35fff2f6b1b1e6": "Konnte es nicht laden."
+  "2e35fff2f6b1b1e6": "Konnte es nicht laden.",
+  "61afec83d0cc1f92": "Aktualisiere Avalon Flow, um diese Karte zu sehen.",
+  "f3541a4ed60d9073": "Falls sie nicht rausgegangen ist, liegt vielleicht noch eine ungesendete Kopie in den Entwürfen des Postfachs; lösch sie dort, damit sie nicht versehentlich rausgeht.",
+  "75b52e7f68bb0432": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Diese Mail ging am ",
+          ["time"],
+          " raus und liegt in den gesendeten Mails des Kontos; Abhaken und Bestätigen sendet eine zweite Kopie."
+        ],
+        "today": [
+          "Diese Mail ging um ",
+          ["time"],
+          " raus und liegt in den gesendeten Mails des Kontos; Abhaken und Bestätigen sendet eine zweite Kopie."
+        ]
+      }
+    ]
+  ],
+  "12fc5a5e45b8a917": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Eine Mail „",
+          ["subject"],
+          "“ ging am ",
+          ["time"],
+          " raus und liegt in den gesendeten Mails des Kontos; Abhaken und Bestätigen sendet eine zweite Kopie."
+        ],
+        "today": [
+          "Eine Mail „",
+          ["subject"],
+          "“ ging um ",
+          ["time"],
+          " raus und liegt in den gesendeten Mails des Kontos; Abhaken und Bestätigen sendet eine zweite Kopie."
+        ]
+      }
+    ]
+  ],
+  "8e4790361b73c0f5": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Eine Mail „",
+          ["subject"],
+          "“ an ",
+          ["to"],
+          " ging am ",
+          ["time"],
+          " raus und liegt in den gesendeten Mails des Kontos; Abhaken und Bestätigen sendet eine zweite Kopie."
+        ],
+        "today": [
+          "Eine Mail „",
+          ["subject"],
+          "“ an ",
+          ["to"],
+          " ging um ",
+          ["time"],
+          " raus und liegt in den gesendeten Mails des Kontos; Abhaken und Bestätigen sendet eine zweite Kopie."
+        ]
+      }
+    ]
+  ],
+  "d2d223cfb7a75b2d": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Ein früherer Versuch dieser Mail am ",
+          ["time"],
+          " ist vielleicht schon rausgegangen. Prüf die gesendeten Mails des Kontos, bevor du bestätigst."
+        ],
+        "today": [
+          "Ein früherer Versuch dieser Mail um ",
+          ["time"],
+          " ist vielleicht schon rausgegangen. Prüf die gesendeten Mails des Kontos, bevor du bestätigst."
+        ]
+      }
+    ]
+  ],
+  "042511628310f0be": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Eine Mail „",
+          ["subject"],
+          "“ am ",
+          ["time"],
+          " ist vielleicht schon rausgegangen. Prüf die gesendeten Mails des Kontos, bevor du bestätigst."
+        ],
+        "today": [
+          "Eine Mail „",
+          ["subject"],
+          "“ um ",
+          ["time"],
+          " ist vielleicht schon rausgegangen. Prüf die gesendeten Mails des Kontos, bevor du bestätigst."
+        ]
+      }
+    ]
+  ],
+  "5fb930be6c310506": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Eine Mail „",
+          ["subject"],
+          "“ an ",
+          ["to"],
+          " am ",
+          ["time"],
+          " ist vielleicht schon rausgegangen. Prüf die gesendeten Mails des Kontos, bevor du bestätigst."
+        ],
+        "today": [
+          "Eine Mail „",
+          ["subject"],
+          "“ an ",
+          ["to"],
+          " um ",
+          ["time"],
+          " ist vielleicht schon rausgegangen. Prüf die gesendeten Mails des Kontos, bevor du bestätigst."
+        ]
+      }
+    ]
+  ]
 }

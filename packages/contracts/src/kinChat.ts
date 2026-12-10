@@ -624,6 +624,11 @@ export const KinSendTry = Schema.Struct({
   tryId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
   at: IsoDateTime,
   seenInSentAt: Schema.optional(IsoDateTime),
+  /** That try's own subject and who it went to: it may differ from this card's. */
+  subject: Schema.optionalKey(KinText),
+  to: Schema.optionalKey(Schema.Array(KinText)),
+  /** That try went through a draft that may still be in the mailbox's Drafts if it didn't go. */
+  draftLeft: Schema.optionalKey(Schema.Literal(true)),
 });
 export type KinSendTry = typeof KinSendTry.Type;
 export const KinSendCard = Schema.Struct({
@@ -659,12 +664,13 @@ export const KinSendCard = Schema.Struct({
   ),
   /** The earlier message quoted under the body, as Gmail quotes it; sent after the body. */
   quoted: Schema.optionalKey(Schema.NullOr(KinText.check(Schema.isMaxLength(6_000)))),
-  to: Schema.Array(KinText.check(Schema.isMaxLength(320))).check(Schema.isMaxLength(50)),
-  cc: Schema.Array(KinText.check(Schema.isMaxLength(320))).check(Schema.isMaxLength(50)),
+  // No count or length here: a mail is as long and as widely sent as its provider takes.
+  to: Schema.Array(KinText.check(Schema.isMaxLength(320))),
+  cc: Schema.Array(KinText.check(Schema.isMaxLength(320))),
   /** The subject, or an event's title, or the tool for a plain call. */
-  subject: KinText.check(Schema.isMaxLength(400)),
+  subject: KinText,
   /** The whole body, an event's time and notes, or a call's arguments. */
-  body: KinText.check(Schema.isMaxLength(24_000)),
+  body: KinText,
   attachments: Schema.Array(
     Schema.Struct({
       name: KinTrimmedText.check(Schema.isMaxLength(200)),
@@ -674,7 +680,7 @@ export const KinSendCard = Schema.Struct({
       /** An invoice's, drawn while the company had no bank account or UPI id to be paid to. */
       bankMissing: Schema.optionalKey(Schema.Literal(true)),
     }),
-  ).check(Schema.isMaxLength(10)),
+  ),
   outcome: Schema.NullOr(
     Schema.Struct({
       state: Schema.Literals(["sending", "sent", "failed"]),

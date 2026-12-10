@@ -523,7 +523,7 @@ export const replayOtherColumns = new Map([
   ],
   [
     "kin_connection_asks",
-    "account agent_id ask_id asked_by chat_id connection_id decided_at decided_by dispatched_at done_at entry_record_id left_at org_id outside_from owes_card payload_json pin_digest proposed_at reason result_json shared_held sign_in_gen state teammate_held tool_name wakeup_id widget_id",
+    "account agent_id ask_id asked_by chat_id connection_id decided_at decided_by dispatched_at done_at entry_record_id heeded_at left_at mail_key org_id outside_from owes_card payload_json pin_digest proposed_at reason result_json shared_held sign_in_gen state teammate_held tool_name wakeup_id widget_id",
   ],
   [
     "kin_connection_calls",

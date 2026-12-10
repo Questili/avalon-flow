@@ -14618,5 +14618,139 @@
   "2ff3b8863ef46ac7": "Kunde inte ändra det.",
   "2574a5c2b53cb19e": "En agent gjorde det här efter att ha läst externt innehåll, så inget utifrån läses in förrän du tillåter det.",
   "13c0a1457e929e24": "Läs in externt innehåll",
-  "2e35fff2f6b1b1e6": "Kunde inte läsa in det."
+  "2e35fff2f6b1b1e6": "Kunde inte läsa in det.",
+  "61afec83d0cc1f92": "Uppdatera Avalon Flow för att se det här kortet.",
+  "f3541a4ed60d9073": "Om det inte gick iväg kan en oskickad kopia fortfarande ligga i brevlådans utkast; ta bort den där så att den inte skickas av misstag.",
+  "75b52e7f68bb0432": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Det här mejlet gick ",
+          ["time"],
+          " och finns i kontots skickade mejl; att bocka i och bekräfta skickar en andra kopia."
+        ],
+        "today": [
+          "Det här mejlet gick kl. ",
+          ["time"],
+          " och finns i kontots skickade mejl; att bocka i och bekräfta skickar en andra kopia."
+        ]
+      }
+    ]
+  ],
+  "12fc5a5e45b8a917": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Ett mejl ”",
+          ["subject"],
+          "” gick ",
+          ["time"],
+          " och finns i kontots skickade mejl; att bocka i och bekräfta skickar en andra kopia."
+        ],
+        "today": [
+          "Ett mejl ”",
+          ["subject"],
+          "” gick kl. ",
+          ["time"],
+          " och finns i kontots skickade mejl; att bocka i och bekräfta skickar en andra kopia."
+        ]
+      }
+    ]
+  ],
+  "8e4790361b73c0f5": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Ett mejl ”",
+          ["subject"],
+          "” till ",
+          ["to"],
+          " gick ",
+          ["time"],
+          " och finns i kontots skickade mejl; att bocka i och bekräfta skickar en andra kopia."
+        ],
+        "today": [
+          "Ett mejl ”",
+          ["subject"],
+          "” till ",
+          ["to"],
+          " gick kl. ",
+          ["time"],
+          " och finns i kontots skickade mejl; att bocka i och bekräfta skickar en andra kopia."
+        ]
+      }
+    ]
+  ],
+  "d2d223cfb7a75b2d": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Ett tidigare försök med det här mejlet ",
+          ["time"],
+          " kan redan ha gått iväg. Kolla kontots skickade mejl innan du bekräftar."
+        ],
+        "today": [
+          "Ett tidigare försök med det här mejlet kl. ",
+          ["time"],
+          " kan redan ha gått iväg. Kolla kontots skickade mejl innan du bekräftar."
+        ]
+      }
+    ]
+  ],
+  "042511628310f0be": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Ett mejl ”",
+          ["subject"],
+          "” ",
+          ["time"],
+          " kan redan ha gått iväg. Kolla kontots skickade mejl innan du bekräftar."
+        ],
+        "today": [
+          "Ett mejl ”",
+          ["subject"],
+          "” kl. ",
+          ["time"],
+          " kan redan ha gått iväg. Kolla kontots skickade mejl innan du bekräftar."
+        ]
+      }
+    ]
+  ],
+  "5fb930be6c310506": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Ett mejl ”",
+          ["subject"],
+          "” till ",
+          ["to"],
+          " ",
+          ["time"],
+          " kan redan ha gått iväg. Kolla kontots skickade mejl innan du bekräftar."
+        ],
+        "today": [
+          "Ett mejl ”",
+          ["subject"],
+          "” till ",
+          ["to"],
+          " kl. ",
+          ["time"],
+          " kan redan ha gått iväg. Kolla kontots skickade mejl innan du bekräftar."
+        ]
+      }
+    ]
+  ]
 }

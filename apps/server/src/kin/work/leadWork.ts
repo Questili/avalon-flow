@@ -216,7 +216,6 @@ import { bankStates, findBankList } from "./statements/bankList.ts";
 import { TurnEvent } from "../lead/eventIds.ts";
 import { DAY_MS } from "../durations.ts";
 import { withArticle } from "../article.ts";
-import { NOTES_MAX } from "../textLimits.ts";
 
 /** The lead tools' inputs, results and the one call each makes. Model-facing text lives in `mcp/tools.ts`. */
 
@@ -240,7 +239,7 @@ const Steps = Schema.Array(
   Schema.Struct({ title: KinToolText(200), done: Schema.optional(Schema.Boolean) }),
 ).check(Schema.isMaxLength(30));
 const Title = KinToolText(280);
-const Notes = Schema.String.check(Schema.isMaxLength(NOTES_MAX));
+const Notes = Schema.String;
 const List = KinListId.annotate({
   description:
     "work (default), clients, contacts, projects, milestones, goals, deals, or a defined list such as expenses or invoices.",

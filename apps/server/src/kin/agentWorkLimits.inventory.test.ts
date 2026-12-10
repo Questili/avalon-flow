@@ -18,13 +18,11 @@ const exceptions: Readonly<Record<string, string>> = {
   // Ephemeral typing fan-out per chat: a wire throttle, not agent work.
   "chat/typing.ts": "TYPING_CHAT_MAX_PER_SEC",
   "chat/inboxResume.ts": "MAX_CHECKPOINTS MAX_ROWS MAX_CHANGES",
-  "connections/ConnectionsService.ts": "SENT_LOOK_MAX CALENDAR_READ_LIMIT",
+  "connections/ConnectionsService.ts": "CALENDAR_READ_LIMIT",
   "connections/GitHubLogin.ts": "SIGN_IN_LIMIT MAX_OUTPUT",
+  "connections/Google.ts": "UPLOAD_MAX",
   // SERIES_INSTANCE_MAX_PAGES bounds vendor /instances pagination on infinite series (fails closed to Confirm).
-  "connections/MailProvider.ts": "AGENDA_LIMIT SERIES_INSTANCE_MAX_PAGES",
-  "connections/MailTools.ts": "MAX_RECIPIENTS",
-  "connections/Sending.ts":
-    "MAX_RECIPIENTS MAX_INVITEES MAX_BODY MAX_ATTACHMENTS MAX_ATTACHMENT_BYTES MAX_CARD_ARGS",
+  "connections/MailProvider.ts": "SERIES_INSTANCE_MAX_PAGES",
   "connections/ghTool.ts": "MAX_DOWNLOAD_BYTES",
   "connections/limits.ts": "CONNECTION_LIMITS",
   // How often Kin itself tries a failed read again; the agent may always call again.

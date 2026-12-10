@@ -23929,5 +23929,139 @@
   "2ff3b8863ef46ac7": "Não foi possível alterar.",
   "2574a5c2b53cb19e": "Um agente fez isto depois de ler conteúdo externo, então nada de fora é carregado até você permitir.",
   "13c0a1457e929e24": "Carregar conteúdo externo",
-  "2e35fff2f6b1b1e6": "Não foi possível carregar."
+  "2e35fff2f6b1b1e6": "Não foi possível carregar.",
+  "61afec83d0cc1f92": "Atualize o Avalon Flow para ver este cartão.",
+  "f3541a4ed60d9073": "Se não saiu, uma cópia não enviada pode ainda estar nos rascunhos da caixa de correio; apague-a lá para que não saia por engano.",
+  "75b52e7f68bb0432": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Este e-mail saiu em ",
+          ["time"],
+          " e está nos enviados da conta; marcar e confirmar envia uma segunda cópia."
+        ],
+        "today": [
+          "Este e-mail saiu às ",
+          ["time"],
+          " e está nos enviados da conta; marcar e confirmar envia uma segunda cópia."
+        ]
+      }
+    ]
+  ],
+  "12fc5a5e45b8a917": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Um e-mail “",
+          ["subject"],
+          "” saiu em ",
+          ["time"],
+          " e está nos enviados da conta; marcar e confirmar envia uma segunda cópia."
+        ],
+        "today": [
+          "Um e-mail “",
+          ["subject"],
+          "” saiu às ",
+          ["time"],
+          " e está nos enviados da conta; marcar e confirmar envia uma segunda cópia."
+        ]
+      }
+    ]
+  ],
+  "8e4790361b73c0f5": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Um e-mail “",
+          ["subject"],
+          "” para ",
+          ["to"],
+          " saiu em ",
+          ["time"],
+          " e está nos enviados da conta; marcar e confirmar envia uma segunda cópia."
+        ],
+        "today": [
+          "Um e-mail “",
+          ["subject"],
+          "” para ",
+          ["to"],
+          " saiu às ",
+          ["time"],
+          " e está nos enviados da conta; marcar e confirmar envia uma segunda cópia."
+        ]
+      }
+    ]
+  ],
+  "d2d223cfb7a75b2d": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Uma tentativa anterior deste e-mail em ",
+          ["time"],
+          " pode já ter saído. Verifique os enviados da conta antes de confirmar."
+        ],
+        "today": [
+          "Uma tentativa anterior deste e-mail às ",
+          ["time"],
+          " pode já ter saído. Verifique os enviados da conta antes de confirmar."
+        ]
+      }
+    ]
+  ],
+  "042511628310f0be": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Um e-mail “",
+          ["subject"],
+          "” em ",
+          ["time"],
+          " pode já ter saído. Verifique os enviados da conta antes de confirmar."
+        ],
+        "today": [
+          "Um e-mail “",
+          ["subject"],
+          "” às ",
+          ["time"],
+          " pode já ter saído. Verifique os enviados da conta antes de confirmar."
+        ]
+      }
+    ]
+  ],
+  "5fb930be6c310506": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Um e-mail “",
+          ["subject"],
+          "” para ",
+          ["to"],
+          " em ",
+          ["time"],
+          " pode já ter saído. Verifique os enviados da conta antes de confirmar."
+        ],
+        "today": [
+          "Um e-mail “",
+          ["subject"],
+          "” para ",
+          ["to"],
+          " às ",
+          ["time"],
+          " pode já ter saído. Verifique os enviados da conta antes de confirmar."
+        ]
+      }
+    ]
+  ]
 }
