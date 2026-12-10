@@ -71,6 +71,7 @@ const LABELS: Record<KinDeferralCardAction, string> = {
   start_now: "Start now",
   monday: "Monday",
   cancel: "Cancel",
+  start_again: "Start again",
 };
 
 /**
@@ -227,7 +228,11 @@ export const applyDeferralTap = Effect.fn("KinDeferralCard.apply")(function* (
       return;
     }
     case "cancel": {
-      yield* sql`UPDATE kin_deferral_runs SET state = 'undone', updated_at = ${now}
+      yield* sql`UPDATE kin_deferral_runs SET state = 'undone',
+          snapshot_json = CASE WHEN json_valid(snapshot_json)
+            THEN json_set(json_remove(snapshot_json, '$.removedAt'), '$.stoppedBy', ${who.personId}, '$.stoppedAt', ${now})
+            ELSE snapshot_json END,
+          updated_at = ${now}
         WHERE org_id = ${orgId} AND item_id = ${itemId} AND state = ${run.state}`;
       yield* pauseTriggers(
         orgId,
@@ -251,6 +256,7 @@ export const applyDeferralTap = Effect.fn("KinDeferralCard.apply")(function* (
     case "undo":
     case "change":
     case "remind":
+    case "start_again":
       return yield* changed;
   }
 });

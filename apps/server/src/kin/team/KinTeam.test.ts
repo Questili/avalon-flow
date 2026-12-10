@@ -58,6 +58,7 @@ import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
 import type { KinDecision } from "../memory/MemoryWriter.ts";
 import { handlers as leadHandlers } from "../lead/mcp/handlers.ts";
 import { KinLeadToolkit } from "../lead/mcp/tools.ts";
+import { KinStop } from "../lead/KinStop.ts";
 import { laneFor } from "../reply/replyLane.ts";
 import * as People from "../people/KinPeople.ts";
 import * as Team from "./KinTeam.ts";
@@ -550,10 +551,9 @@ it.effect.each(["admission", "promotion"] as const)(
       const room = yield* team.ensureRoom(orgId);
       if (road === "promotion")
         yield* people.setAccess(ownerSession, { ...person("meera"), access: "member" });
-      const audience = road === "admission" ? "owner_only" : "shared";
-      const threadId = ThreadId.make(
-        road === "admission" ? "kin:owner-chat:team-fixture" : "kin-shared:team-fixture",
-      );
+      // Demoting Meera leaves the Team room row, so agent turns in the Team room stay owner_only.
+      const audience = "owner_only";
+      const threadId = ThreadId.make("kin:owner-chat:team-fixture");
       const agentId = KinAgentId.make("chief");
       yield* identity.registerAgentThread({ orgId, agentId, threadId, chatId: room.chatId });
       const ask = yield* chats.send(owner, {
@@ -736,10 +736,10 @@ const passedTurn = Effect.fn("test.passedTurn")(function* (
   return KinWakeupId.make(wakeupId);
 });
 
-// Agents start at most two at once and six a day; one started by an agent waits for the owner's
-// next check-in to be told, and then is told once, silently, beside it. Its disagreement card
-// waits too, and with no check-in set the sweep brings it outside his quiet hours.
-it.effect("an agent-started discussion is capped, held, and told at the owner's next note", () =>
+// One started by an agent waits for the owner's next check-in to be told, and then is told once,
+// silently, beside it. Its disagreement card waits too, and with no check-in set the sweep brings
+// it outside his quiet hours.
+it.effect("an agent-started discussion is held and told at the owner's next note", () =>
   Effect.andThen(
     TestClock.setTime(Date.UTC(2026, 10, 16, 6)),
     Effect.gen(function* () {
@@ -758,14 +758,16 @@ it.effect("an agent-started discussion is capped, held, and told at the owner's 
         });
         assert.isTrue(opened.ok, JSON.stringify(opened.value));
       }
+      // A third at once opens too; it is set aside here so the two above are what this follows.
       const third = yield* callAs("growth", "team_open", {
         topic: "Lanyards",
         question: "Do we print lanyards?",
         decider: "Social",
         text: "Thoughts?",
       });
-      assert.isFalse(third.ok);
-      assert.match(String(third.value.message ?? JSON.stringify(third.value)), /open|two/i);
+      assert.isTrue(third.ok, JSON.stringify(third.value));
+      yield* sql`UPDATE kin_discussions SET final = 1, state = 'parked', told_at = 0
+        WHERE org_id = ${orgId} AND discussion_id = ${String(third.value.discussion)}`;
 
       // The chair parks the first at its closing turn: the owner isn't told yet.
       const [first] = yield* sql<{ id: string }>`SELECT discussion_id AS id FROM kin_discussions
@@ -1319,11 +1321,13 @@ it.effect("an agent's Team-room escalations still count toward its five open ask
   ),
 );
 
-it.effect.each([false, true])("team-room open cap enabled = %s", (limited) =>
+// Each was a cap with the host's limits on: two at once, six a day, two named, 2,000 characters.
+it.effect("with the host's limits on, agents open and speak past the old counts", () =>
   Effect.gen(function* () {
-    const { wake } = yield* ambermill;
+    const { sql, orgId, wake } = yield* ambermill;
     yield* wake("growth");
-    for (const topic of ["Stand size", "Kochi hotel"]) {
+    const topics = ["Stand size", "Kochi hotel", "Lanyards", "Banners", "Badges", "Flyers", "Mugs"];
+    for (const topic of topics) {
       const opened = yield* callAs("growth", "team_open", {
         topic,
         question: `${topic}: which option?`,
@@ -1332,12 +1336,463 @@ it.effect.each([false, true])("team-room open cap enabled = %s", (limited) =>
       });
       assert.isTrue(opened.ok, JSON.stringify(opened.value));
     }
-    const third = yield* callAs("growth", "team_open", {
-      topic: "Lanyards",
-      question: "Do we print lanyards?",
-      decider: "Social",
-      text: "Thoughts?",
+    const long = `The stand plan, in full. ${"Each table seats four and faces the aisle. ".repeat(60)}`;
+    assert.isAbove(long.length, 2_000);
+    yield* wake("growth");
+    const named = yield* callAs("growth", "team_open", {
+      topic: "Stand plan",
+      question: "Which stand plan do we book?",
+      decider: "Chief of staff",
+      text: long,
+      to: ["Finance", "Social", "Chief of staff"],
     });
-    assert.strictEqual(third.ok, !limited);
-  }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
+    assert.isTrue(named.ok, JSON.stringify(named.value));
+    const asked = yield* sql<{ agent: string }>`SELECT agent_id AS agent FROM kin_events
+      WHERE org_id = ${orgId} AND dedupe_key LIKE ${`team:${String(named.value.discussion)}:%`}
+      ORDER BY rowid`;
+    assert.deepStrictEqual(
+      asked.map((row) => row.agent),
+      ["finance"],
+    );
+    const [row] = yield* sql<{ pending: string }>`SELECT pending_json AS pending
+      FROM kin_discussions WHERE org_id = ${orgId}
+        AND discussion_id = ${String(named.value.discussion)}`;
+    assert.deepStrictEqual(
+      (JSON.parse(row!.pending) as Array<{ agentId: string }>).map((turn) => turn.agentId),
+      ["social", "chief"],
+    );
+    yield* wake("finance");
+    const said = yield* callAs("finance", "team_say", {
+      discussion: named.value.discussion,
+      text: long,
+      intent: "answer",
+      to: ["Growth", "Social", "Chief of staff"],
+    });
+    assert.isTrue(said.ok, JSON.stringify(said.value));
+  }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
+);
+
+// A long discussion's turn reads its latest 16 messages; the rest are a kin_chat_read away.
+it.effect("a long discussion's turn names where its earlier messages are", () =>
+  Effect.gen(function* () {
+    const { sql, orgId, wake } = yield* ambermill;
+    yield* wake("growth");
+    const opened = yield* callAs("growth", "team_open", {
+      topic: "Booth lighting",
+      question: "Warm or cool lighting for the booth?",
+      decider: "Finance",
+      text: "Warm costs ₹4,000 more.",
+    });
+    assert.isTrue(opened.ok, JSON.stringify(opened.value));
+    const id = String(opened.value.discussion);
+    for (let i = 0; i < 19; i++) {
+      const [row] = yield* sql<{ turn: string }>`SELECT turn_json AS turn FROM kin_discussions
+        WHERE org_id = ${orgId} AND discussion_id = ${id}`;
+      const holder = (JSON.parse(row!.turn) as { agentId: string }).agentId;
+      yield* wake(holder);
+      const said = yield* callAs(holder, "team_say", {
+        discussion: id,
+        text: `Point ${i + 1}: still weighing it.`,
+        intent: "answer",
+        to: [holder === "finance" ? "Growth" : "Finance"],
+      });
+      assert.isTrue(said.ok, JSON.stringify(said.value));
+    }
+    const [room] = yield* sql<{ chatId: string }>`SELECT chat_id AS "chatId" FROM kin_discussions
+      WHERE org_id = ${orgId} AND discussion_id = ${id}`;
+    const facts = yield* teamTurnFacts(orgId, "finance", id);
+    const soFar = facts!.so_far;
+    assert.lengthOf(soFar, 17);
+    assert.match(
+      soFar[0]!,
+      new RegExp(
+        `^4 earlier messages: kin_chat_read with chatId "${room!.chatId}" and beforeSeq \\d+ reads them\\.$`,
+      ),
+    );
+    assert.match(soFar.at(-1)!, /Point 19: still weighing it\.$/);
+  }).pipe(Effect.provide(layer)),
+);
+
+// A discussion ends when its agents end it, or when a person stops it: a Stop in the Team room
+// before the next turn runs, or while it runs, parks it and says who stopped it.
+it.effect("a person's Stop in the Team room ends the discussion there", () =>
+  Effect.andThen(
+    TestClock.setTime(Date.UTC(2026, 10, 16, 6)),
+    Effect.gen(function* () {
+      const { sql, chats, owner, orgId, chatOf, wake } = yield* ambermill;
+      const team = yield* Team.KinTeam;
+      const room = (yield* team.ensureRoom(orgId)).chatId;
+      const ask = yield* chats.send(owner, {
+        chatId: chatOf("social"),
+        body: "Settle the stand plan with Finance.",
+        clientMessageId: "stand",
+      });
+      yield* wake("social", ask);
+      const opened = yield* callAs("social", "team_open", {
+        topic: "Stand plan",
+        question: "Which stand plan do we book?",
+        decider: "Finance",
+        text: "Two plans; I lean to the corner stand.",
+      });
+      assert.isTrue(opened.ok, JSON.stringify(opened.value));
+      // Finance's turn is queued: Rhea stops the room before it runs.
+      const stop = Context.get(Option.getOrThrow((yield* Kin.KinServer).services), KinStop);
+      yield* stop.stopAll([owner], { chatId: room });
+      yield* team.sweep();
+      const ended = yield* discussion(sql, orgId);
+      assert.strictEqual(ended.state, "parked");
+      assert.strictEqual(ended.final, 1);
+      const back = yield* relayed(sql, orgId, chatOf("social"));
+      assert.match(back.at(-1)!.body, /^Parked: Rhea Rao stopped it\./);
+
+      // Another, stopped while Finance's turn runs; Finance had already spoken in it.
+      const again = yield* chats.send(owner, {
+        chatId: chatOf("social"),
+        body: "Settle the banner size with Finance.",
+        clientMessageId: "banner",
+      });
+      yield* wake("social", again);
+      const second = yield* callAs("social", "team_open", {
+        topic: "Banner size",
+        question: "Which banner size do we print?",
+        decider: "Finance",
+        text: "Two sizes; I lean to the tall one.",
+      });
+      assert.isTrue(second.ok, JSON.stringify(second.value));
+      const running = yield* passedTurn(sql, orgId, "finance", yield* wake("finance"));
+      const spoke = yield* callAs("finance", "team_say", {
+        text: "The tall one is over budget by ₹2,000.",
+        intent: "answer",
+        to: ["Social"],
+      });
+      assert.isTrue(spoke.ok, JSON.stringify(spoke.value));
+      // What KinStop.interrupt records when a person stops a running turn.
+      yield* sql`UPDATE kin_events SET state = 'done', json = json_set(json, '$._personStopped', 1,
+          '$._stopRequest', json_object('personId', ${owner.personId}))
+        WHERE org_id = ${orgId} AND wakeup_id = ${running}`;
+      yield* team.wakeupEnded({ orgId, agentId: KinAgentId.make("finance"), wakeupId: running });
+      const [stopped] = yield* sql<{ state: string; final: number; outcome: string }>`SELECT state,
+          final, outcome FROM kin_discussions
+        WHERE org_id = ${orgId} AND discussion_id = ${String(second.value.discussion)}`;
+      assert.deepStrictEqual(stopped, {
+        state: "parked",
+        final: 1,
+        outcome: "Rhea Rao stopped it.",
+      });
+    }).pipe(Effect.provide(layer)),
+  ),
+);
+
+/** Social opens a discussion in the room with Finance deciding; Finance's turn is queued. */
+const openStandPlan = Effect.fn("test.openStandPlan")(function* (
+  chats: KinChatService["Service"],
+  owner: Effect.Success<typeof ambermill>["owner"],
+  chatId: KinChatId,
+  wake: Effect.Success<typeof ambermill>["wake"],
+) {
+  const ask = yield* chats.send(owner, {
+    chatId,
+    body: "Settle the stand plan with Finance.",
+    clientMessageId: "stand",
+  });
+  yield* wake("social", ask);
+  const opened = yield* callAs("social", "team_open", {
+    topic: "Stand plan",
+    question: "Which stand plan do we book?",
+    decider: "Finance",
+    text: "Two plans; I lean to the corner stand.",
+  });
+  assert.isTrue(opened.ok, JSON.stringify(opened.value));
+  return String(opened.value.discussion);
+});
+
+// A turn lost on the way (its end-of-turn step failed, or its held event was dropped) leaves the
+// discussion open with nothing queued or running. Stop in the room still ends it, at once.
+it.effect("Stop in the Team room ends a discussion whose turn was lost, and a new ask opens", () =>
+  Effect.andThen(
+    TestClock.setTime(Date.UTC(2026, 10, 16, 6)),
+    Effect.gen(function* () {
+      const { sql, chats, owner, orgId, chatOf, wake } = yield* ambermill;
+      const team = yield* Team.KinTeam;
+      const room = (yield* team.ensureRoom(orgId)).chatId;
+      const id = yield* openStandPlan(chats, owner, chatOf("social"), wake);
+      yield* sql`UPDATE kin_events SET state = 'done' WHERE org_id = ${orgId}
+        AND event_id = (SELECT json_extract(turn_json, '$.eventId') FROM kin_discussions
+          WHERE org_id = ${orgId} AND discussion_id = ${id})`;
+
+      // While it is open, a person's ask naming two agents is told why it didn't start one.
+      const blocked = yield* chats.send(owner, {
+        chatId: room,
+        body: "Finance and Growth: which stand do we book?",
+        clientMessageId: "blocked",
+      });
+      assert.isFalse(yield* team.personAsked(blocked));
+      const told = (yield* roomRows(sql, orgId)).find((row) => row.body.startsWith("This didn't"));
+      assert.match(
+        told?.body ?? "",
+        /^This didn't start a discussion: "Stand plan" is still open here, so it goes to the agents as an ordinary message\. Stop here ends the open discussion; then ask again\.$/,
+      );
+
+      const stop = Context.get(Option.getOrThrow((yield* Kin.KinServer).services), KinStop);
+      yield* stop.stopAll([owner], { chatId: room });
+      const [ended] = yield* sql<{ state: string; final: number; outcome: string }>`SELECT state,
+          final, outcome FROM kin_discussions WHERE org_id = ${orgId} AND discussion_id = ${id}`;
+      assert.deepStrictEqual(ended, { state: "parked", final: 1, outcome: "Rhea Rao stopped it." });
+
+      const ask = yield* chats.send(owner, {
+        chatId: room,
+        body: "Finance and Growth: which banner do we print?",
+        clientMessageId: "banner",
+      });
+      assert.isTrue(yield* team.personAsked(ask));
+      assert.strictEqual((yield* discussion(sql, orgId)).final, 0);
+    }).pipe(Effect.provide(layer)),
+  ),
+);
+
+// Startup settles an accepted stop and clears who asked for it before the stopped wake-up's end
+// runs; the turn must still not count as a pass that wakes the next agent.
+it.effect("Stop on a running Team-room turn holds through a restart: nobody else is woken", () =>
+  Effect.andThen(
+    TestClock.setTime(Date.UTC(2026, 10, 16, 6)),
+    Effect.gen(function* () {
+      const { sql, chats, owner, orgId, chatOf, wake } = yield* ambermill;
+      const team = yield* Team.KinTeam;
+      yield* team.ensureRoom(orgId);
+      const id = yield* openStandPlan(chats, owner, chatOf("social"), wake);
+      const running = yield* passedTurn(sql, orgId, "finance", yield* wake("finance"));
+      const stop = Context.get(Option.getOrThrow((yield* Kin.KinServer).services), KinStop);
+      // What the lead runtime's interrupt records on the running turn's events.
+      yield* stop.attach({
+        pause: () => Effect.void,
+        resume: () => Effect.void,
+        interrupt: (orgId, wakeupId, personId) =>
+          sql`UPDATE kin_events SET state = 'done', json = json_set(json, '$._personStopped', 1,
+              '$._personStoppedBy', ${personId}, '$._stopRequest', json_object('personId', ${personId}))
+            WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`.pipe(
+            Effect.orDie,
+            Effect.as("requested" as const),
+          ),
+      });
+      const before = (yield* teamWakes(sql, orgId)).length;
+      const result = yield* stop.interrupt([owner], { orgId, wakeupId: running });
+      assert.isTrue(result.interrupted);
+
+      // The restart: the accepted stop is settled and its request (with who asked) removed.
+      yield* sql`UPDATE kin_events SET json = json_remove(json, '$._stopRequest')
+        WHERE org_id = ${orgId} AND wakeup_id = ${running}`;
+      yield* team.wakeupEnded({ orgId, agentId: KinAgentId.make("finance"), wakeupId: running });
+      yield* team.sweep();
+
+      const [ended] = yield* sql<{ state: string; final: number; outcome: string }>`SELECT state,
+          final, outcome FROM kin_discussions WHERE org_id = ${orgId} AND discussion_id = ${id}`;
+      assert.deepStrictEqual(ended, { state: "parked", final: 1, outcome: "Rhea Rao stopped it." });
+      assert.lengthOf(yield* teamWakes(sql, orgId), before);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  ),
+);
+
+it.effect("a teammate below owner level can't stop a Team-room discussion", () =>
+  Effect.andThen(
+    TestClock.setTime(Date.UTC(2026, 10, 16, 6)),
+    Effect.gen(function* () {
+      const { sql, chats, owner, orgId, chatOf, wake, person } = yield* ambermill;
+      const team = yield* Team.KinTeam;
+      const room = (yield* team.ensureRoom(orgId)).chatId;
+      const id = yield* openStandPlan(chats, owner, chatOf("social"), wake);
+      const stop = Context.get(Option.getOrThrow((yield* Kin.KinServer).services), KinStop);
+      const refused = yield* stop.stopAll([person("dev")], { chatId: room }).pipe(Effect.flip);
+      assert.strictEqual(refused._tag, "KinChatError");
+      yield* team.sweep();
+      const [open] = yield* sql<{ final: number }>`SELECT final FROM kin_discussions
+        WHERE org_id = ${orgId} AND discussion_id = ${id}`;
+      assert.strictEqual(open?.final, 0);
+      const queued = yield* sql<{ state: string }>`SELECT state FROM kin_events
+        WHERE org_id = ${orgId} AND event_id = (SELECT json_extract(turn_json, '$.eventId')
+          FROM kin_discussions WHERE org_id = ${orgId} AND discussion_id = ${id})`;
+      assert.deepStrictEqual(queued, [{ state: "queued" }]);
+    }).pipe(Effect.provide(layer)),
+  ),
+);
+
+/** Marks `wakeupId`'s events as a person's Stop does; `request` keeps the request startup clears. */
+const markStopped = (
+  sql: SqlClient.SqlClient,
+  orgId: string,
+  wakeupId: string,
+  stopper: { readonly by?: string; readonly request?: string },
+) =>
+  sql`UPDATE kin_events SET state = 'done', json = json_set(json, '$._personStopped', 1)
+    WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`.pipe(
+    Effect.andThen(
+      stopper.by === undefined
+        ? Effect.void
+        : sql`UPDATE kin_events SET json = json_set(json, '$._personStoppedBy', ${stopper.by})
+            WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`,
+    ),
+    Effect.andThen(
+      stopper.request === undefined
+        ? Effect.void
+        : sql`UPDATE kin_events SET json = json_set(json, '$._stopRequest',
+              json_object('personId', ${stopper.request}))
+            WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`,
+    ),
+  );
+
+const outcomeOf = (sql: SqlClient.SqlClient, orgId: string, id: string) =>
+  sql<{ state: string; final: number; outcome: string | null; agent: string | null }>`SELECT
+      state, final, outcome, json_extract(turn_json, '$.agentId') AS agent FROM kin_discussions
+    WHERE org_id = ${orgId} AND discussion_id = ${id}`.pipe(Effect.map((rows) => rows[0]!));
+
+// Who stopped a wake-up decides: a teammate's Stop (recorded, or only its mark after a restart)
+// and a Stop whose stopper is unknown leave the discussion going, the turn counting as a pass;
+// an owner's recorded Stop ends it, before or after a restart.
+it.effect.each([
+  ["a member's own-turn stop", "dev", "dev", "pass"],
+  ["a member's stop after a restart cleared its request", "dev", null, "pass"],
+  ["a stop whose stopper a restart left unknown", null, null, "pass"],
+  ["an owner's stop after a restart cleared its request", "owner", null, "ends"],
+] as const)("a Team-room turn ended by %s", ([_name, by, request, expected]) =>
+  Effect.andThen(
+    TestClock.setTime(Date.UTC(2026, 10, 16, 6)),
+    Effect.gen(function* () {
+      const { sql, chats, owner, orgId, chatOf, wake } = yield* ambermill;
+      const team = yield* Team.KinTeam;
+      yield* team.ensureRoom(orgId);
+      const id = yield* openStandPlan(chats, owner, chatOf("social"), wake);
+      const running = yield* passedTurn(sql, orgId, "finance", yield* wake("finance"));
+      const before = (yield* teamWakes(sql, orgId)).length;
+      yield* markStopped(sql, orgId, running, {
+        ...(by === null ? {} : { by: by === "owner" ? String(owner.personId) : by }),
+        ...(request === null ? {} : { request }),
+      });
+      yield* team.wakeupEnded({ orgId, agentId: KinAgentId.make("finance"), wakeupId: running });
+      const after = yield* outcomeOf(sql, orgId, id);
+      const lines = (yield* roomRows(sql, orgId)).map((row) => row.body);
+      if (expected === "ends") {
+        assert.deepInclude(after, { state: "parked", final: 1, outcome: "Rhea Rao stopped it." });
+        assert.lengthOf(yield* teamWakes(sql, orgId), before);
+      } else {
+        assert.deepInclude(after, { final: 0, outcome: null });
+        assert.notStrictEqual(after.agent, "finance");
+        assert.lengthOf(yield* teamWakes(sql, orgId), before + 1);
+        assert.isFalse(lines.some((body) => body.includes("stopped it")));
+        assert.isFalse(
+          (yield* relayed(sql, orgId, chatOf("social"))).some((row) =>
+            row.body.includes("stopped it"),
+          ),
+        );
+      }
+    }).pipe(Effect.provide(layer)),
+  ),
+);
+
+// Stopping one agent ends what its wake-up held, not the room: another open discussion that
+// agent took no turn in goes on.
+it.effect("an owner's Stop on one agent ends only the discussions its wake-up held", () =>
+  Effect.andThen(
+    TestClock.setTime(Date.UTC(2026, 10, 16, 6)),
+    Effect.gen(function* () {
+      const { sql, chats, owner, orgId, chatOf, wake } = yield* ambermill;
+      const team = yield* Team.KinTeam;
+      yield* team.ensureRoom(orgId);
+      const held = yield* openStandPlan(chats, owner, chatOf("social"), wake);
+      const ask = yield* chats.send(owner, {
+        chatId: chatOf("growth"),
+        body: "Settle the launch week with the Chief of staff.",
+        clientMessageId: "launch",
+      });
+      yield* wake("growth", ask);
+      const other = yield* callAs("growth", "team_open", {
+        topic: "Launch week",
+        question: "Which week do we launch?",
+        decider: "Chief of staff",
+        text: "The second week of the month.",
+      });
+      assert.isTrue(other.ok, JSON.stringify(other.value));
+      const running = yield* passedTurn(sql, orgId, "finance", yield* wake("finance"));
+      const stop = Context.get(Option.getOrThrow((yield* Kin.KinServer).services), KinStop);
+      yield* stop.attach({
+        pause: () => Effect.void,
+        resume: () => Effect.void,
+        interrupt: (orgId, wakeupId, personId) =>
+          markStopped(sql, orgId, wakeupId, { by: personId, request: personId }).pipe(
+            Effect.orDie,
+            Effect.as("requested" as const),
+          ),
+      });
+      assert.isTrue((yield* stop.interrupt([owner], { orgId, wakeupId: running })).interrupted);
+      assert.deepInclude(yield* outcomeOf(sql, orgId, held), {
+        state: "parked",
+        outcome: "Rhea Rao stopped it.",
+      });
+      assert.deepInclude(yield* outcomeOf(sql, orgId, String(other.value.discussion)), {
+        final: 0,
+        outcome: null,
+      });
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  ),
+);
+
+// A turn whose wake-up ended without its end applied (or whose event is gone) is a pass, as an
+// expired one is, so it neither stays open forever nor keeps a person's ask from opening one.
+it.effect.each(["done", "missing"] as const)(
+  "the sweep passes a Team-room turn whose event is %s",
+  (how) =>
+    Effect.andThen(
+      TestClock.setTime(Date.UTC(2026, 10, 16, 6)),
+      Effect.gen(function* () {
+        const { sql, chats, owner, orgId, chatOf, wake } = yield* ambermill;
+        const team = yield* Team.KinTeam;
+        yield* team.ensureRoom(orgId);
+        const id = yield* openStandPlan(chats, owner, chatOf("social"), wake);
+        const eventOf = sql`SELECT json_extract(turn_json, '$.eventId') FROM kin_discussions
+          WHERE org_id = ${orgId} AND discussion_id = ${id}`;
+        if (how === "done")
+          yield* sql`UPDATE kin_events SET state = 'done' WHERE org_id = ${orgId}
+            AND event_id = (${eventOf})`;
+        else yield* sql`DELETE FROM kin_events WHERE org_id = ${orgId} AND event_id = (${eventOf})`;
+        const before = (yield* teamWakes(sql, orgId)).length;
+        yield* team.sweep();
+        const after = yield* outcomeOf(sql, orgId, id);
+        assert.strictEqual(after.final, 0);
+        assert.notStrictEqual(after.agent, "finance");
+        assert.lengthOf(yield* teamWakes(sql, orgId), before + 1);
+        // Swept again, the new turn's queued event waits for its wake-up.
+        yield* team.sweep();
+        assert.deepStrictEqual(yield* outcomeOf(sql, orgId, id), after);
+      }).pipe(Effect.provide(layer)),
+    ),
+);
+
+// A teammate can't read the Team room, so the stop rule answers them as for a missing run: their
+// Stop never reaches a wake-up that holds a Team-room turn, and nothing is marked.
+it.effect("a teammate's Stop on a wake-up holding a Team-room turn is refused", () =>
+  Effect.andThen(
+    TestClock.setTime(Date.UTC(2026, 10, 16, 6)),
+    Effect.gen(function* () {
+      const { sql, chats, owner, orgId, chatOf, wake, person } = yield* ambermill;
+      const team = yield* Team.KinTeam;
+      yield* team.ensureRoom(orgId);
+      const id = yield* openStandPlan(chats, owner, chatOf("social"), wake);
+      const running = yield* passedTurn(sql, orgId, "finance", yield* wake("finance"));
+      const stop = Context.get(Option.getOrThrow((yield* Kin.KinServer).services), KinStop);
+      let reached = false;
+      yield* stop.attach({
+        pause: () => Effect.void,
+        resume: () => Effect.void,
+        interrupt: () =>
+          Effect.sync(() => {
+            reached = true;
+            return "requested" as const;
+          }),
+      });
+      const refused = yield* stop
+        .interrupt([person("dev")], { orgId, wakeupId: running })
+        .pipe(Effect.flip);
+      assert.strictEqual(refused._tag, "KinChatError");
+      assert.isFalse(reached);
+      assert.deepInclude(yield* outcomeOf(sql, orgId, id), { final: 0, outcome: null });
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  ),
 );

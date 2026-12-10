@@ -2,4 +2,10 @@ import { makeKinSpaceHooks } from "@t3tools/client-runtime/kin/react/kinSpaceHoo
 
 import { kinHookApp } from "./kinHookApp";
 
-export const { useKinSpaces, useKinSpace, useKinSpaceSend } = makeKinSpaceHooks(kinHookApp);
+export const {
+  useKinSpaces,
+  useKinProspectsShown,
+  useKinProspectsHome,
+  useKinSpace,
+  useKinSpaceSend,
+} = makeKinSpaceHooks(kinHookApp);

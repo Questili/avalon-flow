@@ -6,6 +6,7 @@ import * as Redacted from "effect/Redacted";
 import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as Stream from "effect/Stream";
 
 import {
   SocialProviderError,
@@ -146,8 +147,10 @@ const stateOf = (post: unknown): ServicePostState => {
       return "cancelled";
     case "publishing":
       return "publishing";
-    default:
+    case "scheduled":
       return "scheduled";
+    default:
+      return "unknown";
   }
 };
 const postOf = (post: unknown) => {
@@ -298,14 +301,28 @@ export const zernio: SocialProvider = {
     const publicUrl = text(field(body, "publicUrl"));
     if (uploadUrl === null || publicUrl === null)
       return yield* fail("unavailable", "Zernio gave no place to upload the file.");
+    if (file.onProgress !== undefined) yield* file.onProgress;
     const http = yield* HttpClient.HttpClient;
+    const uploadBody =
+      file.bytes.byteLength === 0
+        ? HttpBody.uint8Array(file.bytes, file.mimeType)
+        : HttpBody.stream(
+            Stream.unfold(0, (offset) =>
+              offset >= file.bytes.byteLength
+                ? Effect.undefined
+                : (file.onProgress ?? Effect.void).pipe(
+                    Effect.map(() => {
+                      const next = Math.min(offset + 16 * 1024, file.bytes.byteLength);
+                      return [file.bytes.subarray(offset, next), next] as const;
+                    }),
+                  ),
+            ),
+            file.mimeType,
+            file.bytes.byteLength,
+          );
     // The upload address carries its own signature; the key never goes there.
     const put = yield* http
-      .execute(
-        HttpClientRequest.put(uploadUrl).pipe(
-          HttpClientRequest.setBody(HttpBody.uint8Array(file.bytes, file.mimeType)),
-        ),
-      )
+      .execute(HttpClientRequest.put(uploadUrl).pipe(HttpClientRequest.setBody(uploadBody)))
       .pipe(
         Effect.mapError(() =>
           fail("unavailable", "Avalon Flow couldn't upload the file to Zernio."),
@@ -336,13 +353,16 @@ export const zernio: SocialProvider = {
     return { id };
   }),
   status: Effect.fn("KinZernio.status")(function* (key, id) {
-    const { body } = yield* call(key, `/posts/${encodeURIComponent(id)}`).pipe(
+    const { status, body } = yield* call(key, `/posts/${encodeURIComponent(id)}`).pipe(
       Effect.catchIf(
         (error) => error.kind === "not_found",
         () => Effect.succeed({ status: 404, body: null }),
       ),
     );
-    if (body === null) return { state: "gone" as const, url: null, reason: null };
+    if (status === 404) return { state: "gone" as const, url: null, reason: null };
+    // A success whose body isn't the post: not "gone", which only a 404 says.
+    if (body === null || field(body, "post") === undefined)
+      return yield* fail("unavailable", "Zernio's answer about the post couldn't be read.");
     return postOf(field(body, "post"));
   }),
   cancel: Effect.fn("KinZernio.cancel")(function* (key, id) {

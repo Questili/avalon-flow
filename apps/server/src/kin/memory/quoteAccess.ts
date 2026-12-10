@@ -4,7 +4,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { parseDocument } from "yaml";
 
 import { KinPersonId } from "@t3tools/contracts";
-import { actorCanSeeChat } from "../chat/memberAccess.ts";
+import { personCanReadChat } from "../chat/memberAccess.ts";
 import { readableBy } from "../chat/sharing.ts";
 import { isItemPath } from "./checkoutPaths.ts";
 import { FRONT_MATTER_YAML, parseFrontMatter } from "./frontMatter.ts";
@@ -36,15 +36,10 @@ export const readableSources = Effect.fn("KinMemory.readableSources")(function* 
     WHERE org_id = ${orgId} AND principal_kind = 'person' AND person_id = ${person}
       AND left_at IS NULL AND chat_id IN ${sql.in([...cited.keys()])}
     ORDER BY chat_id, member_id`;
+  const personId = KinPersonId.make(person);
   for (const { chatId, memberId } of members) {
-    // A row left in a task's chat after they lost sight of the task quotes nothing.
-    if (
-      !(yield* actorCanSeeChat(
-        { _tag: "person", orgId, personId: KinPersonId.make(person) },
-        { chatId: chatId as KinChatId, teamId: null },
-      ))
-    )
-      continue;
+    // A row left in a task's chat, Team room, archived chat, or for a removed person quotes nothing.
+    if (!(yield* personCanReadChat(orgId, personId, chatId as KinChatId))) continue;
     const rows = yield* sql<{ messageId: string; createdAt: string }>`SELECT
         message_id AS "messageId", created_at AS "createdAt" FROM kin_messages
       WHERE kin_messages.org_id = ${orgId} AND kin_messages.chat_id = ${chatId}

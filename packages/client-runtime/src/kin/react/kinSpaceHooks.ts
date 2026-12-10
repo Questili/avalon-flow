@@ -1,9 +1,16 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { KinSpaceChange, KinSpaceShapeInput, KinSpaceView } from "@t3tools/contracts";
+import type {
+  KinRecordKey,
+  KinSpaceChange,
+  KinSpaceRowsInput,
+  KinSpaceShapeInput,
+  KinSpaceView,
+} from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 
 import { kinListSend } from "../kinLists.ts";
+import { kinProspectsHome } from "../kinSpace.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
 import { kinWorkReadState } from "../kinWorkForms.ts";
 import type { KinHookApp } from "./kinHookApp.ts";
@@ -20,23 +27,60 @@ export function makeKinSpaceHooks<R, ER>(app: KinHookApp<R, ER>) {
     return Option.getOrNull(AsyncResult.value(result))?.spaces ?? [];
   }
 
+  /**
+   * Whether this viewer has prospects at all: the host lists Prospects once one they can see
+   * exists, or once they asked for it. Without, no screen names a prospect. A host that can't say
+   * (an older one) counts as having them, as before; until it answers, as not.
+   */
+  function useKinProspectsShown(target: KinScreenTarget) {
+    const result = useAtomValue(
+      kinClient.spacesList({ environmentId: target.environmentId, input: { orgId: target.orgId } }),
+    );
+    if (AsyncResult.isFailure(result)) return true;
+    const held = Option.getOrNull(AsyncResult.value(result));
+    return held?.spaces.some((space) => space.id === "prospects") ?? false;
+  }
+
+  /**
+   * Whether this viewer's Prospects space is in their dock, where prospects have their home and
+   * Clients can leave them out. Until the host answers, or a host without spaces, it isn't.
+   */
+  function useKinProspectsHome(target: KinScreenTarget) {
+    const result = useAtomValue(
+      kinClient.spacesList({ environmentId: target.environmentId, input: { orgId: target.orgId } }),
+    );
+    if (AsyncResult.isFailure(result)) return false;
+    return kinProspectsHome(Option.getOrNull(AsyncResult.value(result))?.spaces ?? null);
+  }
+
   /** One space, live: the definition this viewer is shown and the rows they may read. */
-  function useKinSpace(target: KinScreenTarget, space: string) {
+  function useKinSpace(
+    target: KinScreenTarget,
+    space: string,
+    open?: { readonly page: string | null; readonly key: KinRecordKey | null },
+  ) {
     return kinWorkReadState<KinSpaceView>(
       useAtomValue(
         kinClient.spaceLive({
           environmentId: target.environmentId,
-          input: { orgId: target.orgId, space },
+          input: {
+            orgId: target.orgId,
+            space,
+            ...(open?.page != null && open?.key != null
+              ? { openPage: open.page, openKey: open.key }
+              : {}),
+          },
         }),
       ),
     );
   }
 
-  /** A row changed, or a copy of the definition; the open space shows it from the host's stream. */
+  /** A row changed, a page of rows read, or a copy of the definition; the open space shows it from the host's stream. */
   function useKinSpaceSend(target: KinScreenTarget, space: string) {
     const { environmentId, orgId } = target;
     const change = useAtomCommand(kinClient.spaceChange, { reportFailure: false });
     const shape = useAtomCommand(kinClient.spaceShape, { reportFailure: false });
+    const rows = useAtomCommand(kinClient.spaceRows, { reportFailure: false });
     const online = () => kinHostConnected(environmentId);
     return {
       change: (one: KinSpaceChange) =>
@@ -49,8 +93,13 @@ export function makeKinSpaceHooks<R, ER>(app: KinHookApp<R, ER>) {
           online,
           send: () => shape({ environmentId, input: { orgId, space, ...one } }),
         }),
+      rows: (one: Omit<KinSpaceRowsInput, "orgId" | "space">) =>
+        kinListSend({
+          online,
+          send: () => rows({ environmentId, input: { orgId, space, ...one } }),
+        }),
     };
   }
 
-  return { useKinSpaces, useKinSpace, useKinSpaceSend };
+  return { useKinSpaces, useKinProspectsShown, useKinProspectsHome, useKinSpace, useKinSpaceSend };
 }

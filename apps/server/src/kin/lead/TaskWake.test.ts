@@ -11,10 +11,13 @@ import {
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
+import * as Queue from "effect/Queue";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -25,7 +28,7 @@ import * as ThreadManagement from "../../orchestration-v2/ThreadManagementServic
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { ownerOnlyWakeup } from "./Audience.testkit.ts";
-import { KinEventQueue } from "./KinEventQueue.ts";
+import { KinEventQueue, layer as kinEventQueueLayer } from "./KinEventQueue.ts";
 import * as TaskWake from "./TaskWake.ts";
 
 const orgId = KinOrgId.make("org");
@@ -196,4 +199,301 @@ it.effect("resumes delivering task notices after the domain event stream fails",
     if (event._tag !== "task.finished") assert.fail(`Unexpected event: ${event._tag}`);
     assert.deepStrictEqual([event.messageId, event.chatId], [notice, "org:owner-chat"]);
   }).pipe(Effect.provide(KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
+);
+
+const seedLead = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* ownerOnlyWakeup({ orgId, agentId, wakeupId: "w0" });
+  yield* sql`INSERT INTO kin_agent_threads (thread_id, org_id, agent_id, started_at)
+      VALUES (${leadThread}, ${orgId}, ${agentId}, '2026-11-08T00:00:00.000Z')`;
+});
+const updated = (id: string) => ({
+  id: EventId.make(`event-${id}`),
+  threadId: leadThread,
+  occurredAt: DateTime.makeUnsafe(0),
+  type: "message.updated" as const,
+  payload: message(id, `run-${id}`),
+});
+
+it.effect("a notice that couldn't be queued is queued on its retry", () =>
+  Effect.gen(function* () {
+    yield* seedLead;
+    const refused = yield* Deferred.make<void>();
+    const delivered = yield* Deferred.make<KinEvent>();
+    let subscriptions = 0;
+    let attempts = 0;
+    yield* Layer.build(
+      TaskWake.layer.pipe(
+        Layer.provideMerge(
+          Layer.mock(KinEventQueue)({
+            enqueue: (event) =>
+              attempts++ === 0
+                ? Deferred.succeed(refused, undefined).pipe(
+                    Effect.andThen(Effect.die("invented queue failure")),
+                  )
+                : Deferred.succeed(delivered, event).pipe(Effect.as({ event, duplicate: false })),
+          }),
+        ),
+        Layer.provide(
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadRecords: () => Effect.succeed({ messages: [], runs: [] } as never),
+            streamDomainEvents: Stream.suspend(() => {
+              subscriptions++;
+              return Stream.make(updated(notice)).pipe(Stream.concat(Stream.never));
+            }),
+          }),
+        ),
+      ),
+    );
+    yield* Deferred.await(refused);
+    yield* TestClock.adjust(1_000);
+    const event = yield* Deferred.await(delivered);
+    if (event._tag !== "task.finished") assert.fail(`Unexpected event: ${event._tag}`);
+    assert.strictEqual(event.messageId, notice);
+    // The feed itself never failed, so it was never followed again.
+    assert.strictEqual(subscriptions, 1);
+  }).pipe(Effect.provide(KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
+);
+
+it.effect(
+  "one notice that always fails holds back neither the rest of the scan nor live ones",
+  () => {
+    const warnings: Array<string> = [];
+    return Effect.gen(function* () {
+      yield* seedLead;
+      const queued = yield* Queue.unbounded<string>();
+      let badTries = 0;
+      let subscriptions = 0;
+      const waiting = ["notice-a", "notice-b", "notice-c"];
+      yield* Layer.build(
+        TaskWake.layer.pipe(
+          Layer.provideMerge(
+            Layer.mock(KinEventQueue)({
+              enqueue: (event) =>
+                event._tag === "task.finished" && event.messageId === "notice-a"
+                  ? Effect.sync(() => badTries++).pipe(
+                      Effect.andThen(Effect.die("invented broken notice")),
+                    )
+                  : Queue.offer(queued, event._tag === "task.finished" ? event.messageId : "").pipe(
+                      Effect.as({ event, duplicate: false }),
+                    ),
+            }),
+          ),
+          Layer.provide(
+            Layer.mock(ThreadManagement.ThreadManagementService)({
+              // Three notices wait from before a restart; the broken one is first.
+              getThreadRecords: () =>
+                Effect.succeed({
+                  messages: waiting.map((id) => message(id, `run-${id}`)),
+                  runs: waiting.map((id, index) => run(`run-${id}`, index + 2, id, "running")),
+                } as never),
+              streamDomainEvents: Stream.suspend(() => {
+                subscriptions++;
+                return Stream.make(updated("notice-live")).pipe(Stream.concat(Stream.never));
+              }),
+            }),
+          ),
+        ),
+      );
+      yield* TestClock.adjust("10 seconds");
+      const got = [
+        yield* Queue.take(queued),
+        yield* Queue.take(queued),
+        yield* Queue.take(queued),
+      ].toSorted();
+      assert.deepStrictEqual(got, ["notice-b", "notice-c", "notice-live"]);
+      assert.strictEqual(badTries, 3);
+      assert.strictEqual(subscriptions, 1);
+      assert.lengthOf(
+        warnings.filter((line) => line.includes("couldn't queue a finished-task notice")),
+        1,
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())),
+          Logger.layer([Logger.make((entry) => void warnings.push(String(entry.message)))]),
+        ),
+      ),
+    );
+  },
+);
+
+const notices = (ids: ReadonlyArray<string>, createdAt: (index: number) => number = () => 0) => ({
+  messages: ids.map((id, index) => ({
+    ...message(id, `run-${id}`),
+    createdAt: DateTime.makeUnsafe(createdAt(index)),
+  })),
+  runs: ids.map((id, index) => run(`run-${id}`, index + 2, id, "running")),
+});
+const queuedNotices = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  return (yield* sql<{ id: string }>`SELECT json_extract(json, '$.messageId') AS id
+    FROM kin_events WHERE tag = 'task.finished' ORDER BY id`).map((row) => row.id);
+});
+
+/** The real queue, with `around` deciding each try before it reaches it. */
+const wakeWith = (input: {
+  readonly records: () => Effect.Effect<unknown>;
+  readonly live?: ReadonlyArray<string>;
+  readonly around?: (
+    event: KinEvent,
+    queue: (typeof KinEventQueue)["Service"],
+  ) => ReturnType<(typeof KinEventQueue)["Service"]["enqueue"]>;
+}) =>
+  Layer.build(
+    TaskWake.layer.pipe(
+      Layer.provide(
+        Layer.effect(
+          KinEventQueue,
+          Effect.map(KinEventQueue, (real) => ({
+            ...real,
+            enqueue: (event: KinEvent) =>
+              input.around === undefined ? real.enqueue(event) : input.around(event, real),
+          })),
+        ).pipe(Layer.provide(kinEventQueueLayer)),
+      ),
+      Layer.provide(
+        Layer.mock(ThreadManagement.ThreadManagementService)({
+          getThreadRecords: () => input.records() as never,
+          streamDomainEvents: Stream.fromIterable((input.live ?? []).map(updated)).pipe(
+            Stream.concat(Stream.never),
+          ),
+        }),
+      ),
+    ),
+  );
+
+const withQueue = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
+    Effect.provide(KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()))),
+  );
+
+it.effect("a notice whose quick tries all failed is queued once by the next slow pass", () =>
+  withQueue(
+    Effect.gen(function* () {
+      yield* seedLead;
+      const gaveUp = yield* Deferred.make<void>();
+      const queued = yield* Deferred.make<void>();
+      let tries = 0;
+      yield* wakeWith({
+        records: () => Effect.succeed(notices([notice])),
+        around: (event, queue) =>
+          ++tries <= 3
+            ? (tries === 3 ? Deferred.succeed(gaveUp, undefined) : Effect.void).pipe(
+                Effect.andThen(Effect.die("invented busy database")),
+              )
+            : queue.enqueue(event).pipe(Effect.tap(() => Deferred.succeed(queued, undefined))),
+      });
+      yield* TestClock.adjust("3 seconds");
+      yield* Deferred.await(gaveUp);
+      assert.deepStrictEqual(yield* queuedNotices, []);
+      yield* TestClock.adjust("5 minutes");
+      yield* Deferred.await(queued);
+      yield* TestClock.adjust("15 minutes");
+      assert.deepStrictEqual(yield* queuedNotices, [notice]);
+      assert.strictEqual(tries, 4);
+    }),
+  ),
+);
+
+it.effect("a live delivery racing a slow pass queues the notice once; ten passes add nothing", () =>
+  withQueue(
+    Effect.gen(function* () {
+      yield* seedLead;
+      const passes = yield* Queue.unbounded<void>();
+      const answers = yield* Queue.unbounded<boolean>();
+      const passArrived = yield* Deferred.make<void>();
+      let waiting = notices([]);
+      let tries = 0;
+      yield* wakeWith({
+        live: [notice],
+        records: () => Queue.offer(passes, undefined).pipe(Effect.as(waiting)),
+        // The live try is held until the slow pass, having found it unqueued, tries it too.
+        around: (event, queue) =>
+          (++tries === 1
+            ? Deferred.await(passArrived)
+            : Deferred.succeed(passArrived, undefined)
+          ).pipe(
+            Effect.andThen(queue.enqueue(event)),
+            Effect.tap((result) => Queue.offer(answers, result.duplicate)),
+          ),
+      });
+      yield* Queue.take(passes);
+      waiting = notices([notice]);
+      yield* TestClock.adjust("5 minutes");
+      yield* Queue.take(passes);
+      const raced = [yield* Queue.take(answers), yield* Queue.take(answers)].toSorted();
+      assert.deepStrictEqual(raced, [false, true]);
+      for (let pass = 1; pass <= 10; pass++) {
+        yield* TestClock.adjust("5 minutes");
+        yield* Queue.take(passes);
+      }
+      yield* TestClock.adjust("5 minutes");
+      yield* Queue.take(passes);
+      assert.deepStrictEqual(yield* queuedNotices, [notice]);
+      assert.strictEqual(tries, 2);
+    }),
+  ),
+);
+
+it.effect("a slow pass due while another pass still runs is skipped, not queued", () =>
+  withQueue(
+    Effect.gen(function* () {
+      yield* seedLead;
+      const reads = yield* Queue.unbounded<void>();
+      const release = yield* Deferred.make<void>();
+      let read = 0;
+      yield* wakeWith({
+        records: () =>
+          Queue.offer(reads, undefined).pipe(
+            Effect.andThen(++read === 1 ? Deferred.await(release) : Effect.void),
+            Effect.as(notices([])),
+          ),
+      });
+      yield* Queue.take(reads);
+      yield* TestClock.adjust("5 minutes");
+      yield* Deferred.succeed(release, undefined);
+      yield* TestClock.adjust("4 minutes");
+      assert.strictEqual(yield* Queue.size(reads), 0);
+      yield* TestClock.adjust("1 minute");
+      yield* Queue.take(reads);
+      assert.strictEqual(read, 2);
+    }),
+  ),
+);
+
+it.effect("a pass queues every waiting notice, oldest first", () =>
+  withQueue(
+    Effect.gen(function* () {
+      yield* seedLead;
+      const queued = yield* Queue.unbounded<readonly [string, number]>();
+      const ids = Array.from({ length: 52 }, (_, index) => `notice-${index}`);
+      // Listed newest first, so only the pass's own order puts the oldest first.
+      const waiting = notices(ids.toReversed(), (index) => (ids.length - index) * 1_000);
+      yield* wakeWith({
+        records: () => Effect.succeed(waiting),
+        around: (event, queue) =>
+          queue
+            .enqueue(event)
+            .pipe(
+              Effect.tap(() =>
+                Effect.flatMap(Clock.currentTimeMillis, (now) =>
+                  event._tag === "task.finished"
+                    ? Queue.offer(queued, [event.messageId, now] as const)
+                    : Effect.void,
+                ),
+              ),
+            ),
+      });
+      const got: Array<readonly [string, number]> = [];
+      // No cap: one stuck notice must not hold a newer one back for a pass.
+      for (const _ of ids) got.push(yield* Queue.take(queued));
+      assert.deepStrictEqual(
+        got.map(([id]) => id),
+        ids,
+      );
+      assert.isTrue(got.every(([, at]) => at < 300_000));
+    }),
+  ),
 );

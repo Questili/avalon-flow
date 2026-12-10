@@ -72,6 +72,8 @@ type Behavior =
   | "contradiction"
   /** The model reads its material, passes the checks and changes no file. */
   | "unchanged"
+  /** The model reads whatever material it is given and changes no file. */
+  | "reads"
   /** The owner presses stop while the extract turn runs; the turn itself completes. */
   | "paused"
   | { readonly hold: Deferred.Deferred<void> };
@@ -120,6 +122,8 @@ const fixture = <A, E>(
     readonly refuseBudget: () => void;
     readonly hooks: RunnerHooks;
     readonly charged: Array<DreamCharge>;
+    /** The refs in each night's `material.json`, in the order the nights wrote them. */
+    readonly materials: Array<ReadonlyArray<{ readonly ref: string; readonly kind: string }>>;
   }) => Effect.Effect<
     A,
     E,
@@ -202,6 +206,7 @@ const fixture = <A, E>(
     const turns: Array<DreamSession.DreamTurn> = [];
     const turnThreads: Array<string | null> = [];
     const notices: Array<string> = [];
+    const materials: Array<ReadonlyArray<{ ref: string; kind: string }>> = [];
     const session = Layer.succeed(DreamSession.DreamSession, {
       run: (turn) =>
         Effect.gen(function* () {
@@ -224,6 +229,13 @@ const fixture = <A, E>(
             turn.workspaceRoot,
           );
           const at = (file: string) => `${turn.workspaceRoot}/${file}`;
+          if (current === "reads") {
+            yield* fs.writeFileString(
+              at(".kin-dream/dream.json"),
+              JSON.stringify({ changes: [], merges: [], supersessions: [], contradictions: [] }),
+            );
+            return { threadId, status: "completed" as const };
+          }
           if (turn.turn === "resolve") {
             yield* fs.writeFileString(
               at(".kin-dream/dream.json"),
@@ -309,9 +321,18 @@ const fixture = <A, E>(
       Effect.map(FileSystem.FileSystem, (real) => ({
         ...real,
         writeFileString: (target, content, options) =>
-          (target.endsWith("/.kin-dream/material.json") ? hooks.beforeMaterial : Effect.void).pipe(
-            Effect.andThen(real.writeFileString(target, content, options)),
-          ),
+          (target.endsWith("/.kin-dream/material.json")
+            ? hooks.beforeMaterial.pipe(
+                Effect.tap(() =>
+                  Effect.sync(() => {
+                    const written: { entries: Array<{ ref: string; kind: string }> } =
+                      JSON.parse(content);
+                    materials.push(written.entries.map(({ ref, kind }) => ({ ref, kind })));
+                  }),
+                ),
+              )
+            : Effect.void
+          ).pipe(Effect.andThen(real.writeFileString(target, content, options))),
         remove: (target: string, options?: Parameters<typeof real.remove>[1]) =>
           real.remove(target, options).pipe(Effect.tap(() => hooks.removed(target))),
       })),
@@ -420,6 +441,7 @@ const fixture = <A, E>(
         },
         hooks,
         charged,
+        materials,
       });
     }).pipe(Effect.provide(runner));
   }).pipe(
@@ -447,15 +469,40 @@ const runRow = Effect.fn("test.runRow")(function* () {
       full, ended_at AS "endedAt" FROM kin_dream_runs WHERE org_id = ${orgId} ORDER BY owner_date`;
 });
 
-/** Something the owner said just now: new material for the next dream. */
-const ownerSays = Effect.fn("test.ownerSays")(function* (id: string) {
+/** Something the owner said just now (or stamped `atMs`): new material for the next dream. */
+const ownerSays = Effect.fn("test.ownerSays")(function* (id: string, atMs?: number) {
   const sql = yield* SqlClient.SqlClient;
-  const at = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
+  const at = DateTime.formatIso(DateTime.makeUnsafe(atMs ?? (yield* Clock.currentTimeMillis)));
   const [chat] = yield* sql<{
     seq: number;
   }>`UPDATE kin_chats SET last_seq = last_seq + 1 WHERE chat_id = 'owner-chat' RETURNING last_seq AS seq`;
   yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
     VALUES (${id}, ${orgId}, 'owner-chat', ${chat!.seq}, 'human', 'owner', 'owner-member', 'owner', 'text', 'Another invented note.', '[]', 'posted', ${at})`;
+});
+
+/** The lead drafts doc D-1 again and the owner rewrites it, both stamped `atMs`: an edit. */
+const ownerEdits = Effect.fn("test.ownerEdits")(function* (atMs: number) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`UPDATE kin_people SET access = 'owner' WHERE person_id = 'owner'`;
+  yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+    VALUES (${orgId}, 'docs', 'Docs', 'D', 1, 0) ON CONFLICT DO NOTHING`;
+  yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+      owner_id, created_by_kind, origin_key, sensitive, created_at, updated_at)
+    VALUES (${orgId}, 'r-D-1', 'docs', 'D-1', 'Invented rates', 'agent', 'lead', 'agent',
+      'r-D-1', 0, 0, 0) ON CONFLICT DO NOTHING`;
+  const [latest] = yield* sql<{ version: number }>`SELECT COALESCE(MAX(version), 0) AS version
+    FROM kin_doc_versions WHERE org_id = ${orgId} AND record_id = 'r-D-1'`;
+  const first = latest!.version + 1;
+  for (const [version, by] of [
+    [first, "lead"],
+    [first + 1, "owner"],
+  ] as const)
+    yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body, title, kind,
+        summary, operations_json, actor_kind, actor_id, via, origin_key, created_at)
+      VALUES (${orgId}, 'r-D-1', ${version}, ${`Our invented rate is ${40 + version} an hour.`},
+        'D-1', 'rewritten', 's', '[]', ${by === "lead" ? "agent" : "person"}, ${by}, 'kin',
+        ${`D-1-${version}`}, ${atMs})`;
+  return `kin:doc:r-D-1:version:${first}..${first + 1}`;
 });
 
 const pending = Effect.fn("test.pending")(function* () {
@@ -745,6 +792,109 @@ it.live("dream recovery removes recorded scratch and refuses a symlinked dreams 
       expect(yield* fs.readFileString(`${root}/outside/dream_20261108_victim/keep.md`)).toBe(
         "Keep\n",
       );
+    }),
+  ),
+);
+
+// The wall clock can step back (NTP, a VM's time sync) after a night starts, so what the owner
+// says next is stamped at or before that night's `material_until`.
+it.live.each([0, 2000])(
+  "a message stamped %i ms before the last night started is still the next night's",
+  (back) =>
+    fixture(({ turns, behave }) =>
+      Effect.gen(function* () {
+        const runner = yield* DreamRunner.DreamRunner;
+        expect((yield* runner.run(orgId, { full: false, ownerDate: "2026-11-08" }))._tag).toBe(
+          "succeeded",
+        );
+        const [night] = yield* runRow();
+        yield* ownerSays("owner-msg-2", night!.materialUntil - back);
+        // The model runs only on new material, and this message is the only original since.
+        behave("failed-turn");
+        expect((yield* runner.run(orgId, { full: false, ownerDate: "2026-11-09" }))._tag).toBe(
+          "failed",
+        );
+        expect(turns).toHaveLength(2);
+      }),
+    ),
+);
+
+it.live.each([0, 2000])(
+  "an edit stamped %i ms before the last night started is still the next night's",
+  (back) =>
+    fixture(({ turns, behave, materials }) =>
+      Effect.gen(function* () {
+        const runner = yield* DreamRunner.DreamRunner;
+        expect((yield* runner.run(orgId, { full: false, ownerDate: "2026-11-08" }))._tag).toBe(
+          "succeeded",
+        );
+        const [night] = yield* runRow();
+        const edit = yield* ownerEdits(night!.materialUntil - back);
+        behave("failed-turn");
+        expect((yield* runner.run(orgId, { full: false, ownerDate: "2026-11-09" }))._tag).toBe(
+          "failed",
+        );
+        expect(turns).toHaveLength(2);
+        expect(materials[1]?.map(({ ref }) => ref)).toContain(edit);
+      }),
+    ),
+);
+
+const originals = (night: ReadonlyArray<{ readonly ref: string; readonly kind: string }>) =>
+  night.filter(({ kind }) => kind !== "item").map(({ ref }) => ref);
+
+it.live("over three nights each message and edit is offered once, though stamped early", () =>
+  fixture(({ behave, materials }) =>
+    Effect.gen(function* () {
+      const runner = yield* DreamRunner.DreamRunner;
+      const nights = ["2026-11-08", "2026-11-09", "2026-11-10"];
+      const offered: Array<Array<string>> = [[ownerRef]];
+      for (const [n, ownerDate] of nights.entries()) {
+        if (n > 0) {
+          const until = (yield* runRow())[n - 1]!.materialUntil;
+          yield* ownerSays(`owner-msg-${n + 1}`, until - 2000);
+          offered.push([
+            `kin:chat:owner-chat:message:owner-msg-${n + 1}`,
+            yield* ownerEdits(until - 2000),
+          ]);
+          behave("reads");
+        }
+        expect((yield* runner.run(orgId, { full: false, ownerDate }))._tag).toBe("succeeded");
+      }
+      expect(materials).toHaveLength(3);
+      for (const [n, night] of materials.entries())
+        expect(originals(night)).toEqual(expect.arrayContaining(offered[n]!));
+      const all = materials.flatMap(originals);
+      expect(all).toEqual([...new Set(all)]);
+    }),
+  ),
+);
+
+it.live("the night before is the one dated before, though the clock stamped it earlier", () =>
+  fixture(({ behave, materials }) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const runner = yield* DreamRunner.DreamRunner;
+      expect((yield* runner.run(orgId, { full: false, ownerDate: "2026-11-08" }))._tag).toBe(
+        "succeeded",
+      );
+      yield* ownerSays("owner-msg-2");
+      behave("reads");
+      expect((yield* runner.run(orgId, { full: false, ownerDate: "2026-11-09" }))._tag).toBe(
+        "succeeded",
+      );
+      // The clock stood ahead on the 8th and was set back before the 9th claimed its material.
+      const second = (yield* runRow())[1]!.materialUntil;
+      yield* sql`UPDATE kin_dream_runs SET material_until = ${second + 60_000}
+        WHERE org_id = ${orgId} AND owner_date = '2026-11-08'`;
+      yield* ownerSays("owner-msg-3");
+      expect((yield* runner.run(orgId, { full: false, ownerDate: "2026-11-10" }))._tag).toBe(
+        "succeeded",
+      );
+      expect(materials.map(originals).slice(1)).toEqual([
+        ["kin:chat:owner-chat:message:owner-msg-2"],
+        ["kin:chat:owner-chat:message:owner-msg-3"],
+      ]);
     }),
   ),
 );
@@ -1287,7 +1437,7 @@ it.live.each(["good", "unchanged"] as const)(
     ),
 );
 
-it.live("the night retires spent notes on the default branch and keeps everything else", () => {
+it.live("the night never silently retires commitments or follow-up notes", () => {
   const note = (id: string, fields: Record<string, unknown>) =>
     fixtureItem({ id, kind: "claim", said_by: "owner", ...fields });
   const followUp = "Get back to the owner after the 60-second pause";
@@ -1300,28 +1450,27 @@ it.live("the night retires spent notes on the default branch and keeps everythin
         const outcome = yield* runner.run(orgId, { full: false, ownerDate: "2026-11-08" });
         expect(outcome._tag).toBe("succeeded");
         const onMain = (file: string) => git(root, ["--git-dir", remote, "show", `main:${file}`]);
-        // Marked no longer true, never deleted; the commit says who did it.
-        expect(yield* onMain("claims/followup.md")).toMatch(/invalid_at: "?20\d\d-/);
-        expect(yield* git(root, ["--git-dir", remote, "log", "--format=%s", "main"])).toContain(
-          "kin: nightly pass retires spent clm-followup",
+        expect(yield* git(root, ["--git-dir", remote, "log", "--format=%s", "main"])).not.toContain(
+          "kin: nightly pass retires spent",
         );
-        // A lasting fact, a teammate's words, what the owner marked, and a kind the owner reviews.
+        // Nothing is retired without a person or an agent's explicit act.
         for (const file of [
+          "claims/followup.md",
+          "commitments/short-promise.md",
           "claims/existing.md",
           "claims/said.md",
           "claims/held.md",
           "decisions/todo.md",
         ])
           expect(yield* onMain(file)).toContain("invalid_at: null");
-        // The dream itself starts from memory as the retirement left it.
-        if (outcome._tag === "succeeded")
-          expect(
-            yield* git(root, ["--git-dir", remote, "show", `${outcome.head}:claims/followup.md`]),
-          ).not.toContain("invalid_at: null");
         expect(notices).toEqual([]);
       }),
     {
       "claims/followup.md": note("clm-followup", { title: followUp }),
+      "commitments/short-promise.md": note("com-short", {
+        kind: "commitment",
+        title: "Follow up on the README task in 10 minutes",
+      }),
       "claims/said.md": note("clm-said", {
         title: followUp,
         trust: "member",

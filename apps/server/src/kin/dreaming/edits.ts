@@ -7,13 +7,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { isKeyRequest } from "../chat/keySent.ts";
 import { confirmedOf, PreparedJson } from "../connections/Sending.ts";
-import { QUOTE_MAX } from "../memory/keeping.ts";
 import { ownerLevelSql } from "../people/KinAccess.ts";
 import { cutAt } from "../work/draftOpening.ts";
 import { sensitiveNow } from "../work/recordRows.ts";
 
-/** The most edits one night reads, newest first; the material says how many it left out. */
-const EDITS_PER_NIGHT = 20;
 /** Each side of an edit is given whole up to this; a longer one is cut and says so. */
 const EDIT_SIDE_MAX = 6_000;
 
@@ -37,8 +34,9 @@ export const editSide = (text: string) =>
     ? { text }
     : { text: text.slice(0, cutAt(text, EDIT_SIDE_MAX)), length: text.length };
 
-/** The most runs one edit lists; each side of a run is cut at `QUOTE_MAX`. */
+/** The most runs one edit lists; each side of a run is cut at `CHANGED_PART_MAX`. */
 const CHANGED_PER_EDIT = 12;
+const CHANGED_PART_MAX = 400;
 /** A longer middle is not compared, so no part of it counts as typed. */
 const COMPARED_MAX = 4_000_000;
 // Pinned, so which words an edit lists does not depend on the server's locale.
@@ -52,7 +50,7 @@ const wordsOf = (text: string) =>
 /** A run this long that the draft already holds word for word was moved or copied, not typed. */
 const MOVED_MIN_WORDS = 3;
 const SEP = "\u0000";
-const capped = (text: string) => text.slice(0, cutAt(text, QUOTE_MAX));
+const capped = (text: string) => text.slice(0, cutAt(text, CHANGED_PART_MAX));
 
 /**
  * The runs of words in `after` that are not in `before`, in order, each with the words it
@@ -127,9 +125,23 @@ export const draftEdits = Effect.fn("DreamMaterial.draftEdits")(function* (
   orgId: KinOrgId,
   from: number,
   until: number,
+  // Each doc's last version at `from` and `until`, as JSON: a version's stamp is the wall clock's.
+  // A send card has no such order (`kin_connection_asks` is keyed by text): it stays on time.
+  versions: { readonly from: string | null; readonly until: string | null } = {
+    from: null,
+    until: null,
+  },
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const versions = yield* sql<{
+  const upTo = (alias: string) =>
+    versions.until === null
+      ? sql`${sql.literal(alias)}.created_at <= ${until}`
+      : sql`${sql.literal(alias)}.version <= COALESCE(until_versions.value, 0)`;
+  const after =
+    versions.from === null
+      ? sql`pv.created_at > ${from}`
+      : sql`pv.version > COALESCE(from_versions.value, 0)`;
+  const rows = yield* sql<{
     recordId: string;
     key: string;
     title: string;
@@ -143,34 +155,41 @@ export const draftEdits = Effect.fn("DreamMaterial.draftEdits")(function* (
     private: number;
     originKey: string;
     restoredFrom: number | null;
-  }>`SELECT v.record_id AS "recordId", r.key, r.title, v.version, v.actor_kind AS "actorKind",
+    fromVersion: number;
+  }>`WITH from_versions AS MATERIALIZED (SELECT key, value FROM json_each(${versions.from ?? "{}"})),
+      until_versions AS MATERIALIZED (SELECT key, value FROM json_each(${versions.until ?? "{}"}))
+    SELECT v.record_id AS "recordId", r.key, r.title, v.version, v.actor_kind AS "actorKind",
       v.actor_id AS "actorId", v.body_kind AS "bodyKind", v.created_at AS "createdAt", p.handle,
       v.origin_key AS "originKey", v.restored_from AS "restoredFrom",
       ${sql.literal(ownerLevelSql("v.org_id", "v.actor_id"))} AS level,
-      ${sensitiveNow(sql)} AS private
+      ${sensitiveNow(sql)} AS private, COALESCE(from_versions.value, 0) AS "fromVersion"
     FROM kin_doc_versions v
     JOIN kin_records r ON r.org_id = v.org_id AND r.record_id = v.record_id
       AND r.register_id = 'docs'
     LEFT JOIN kin_people p ON p.org_id = v.org_id AND p.person_id = v.actor_id
       AND v.actor_kind = 'person'
-    WHERE v.org_id = ${orgId} AND v.created_at <= ${until}
+    LEFT JOIN from_versions ON from_versions.key = v.record_id
+    LEFT JOIN until_versions ON until_versions.key = v.record_id
+    WHERE v.org_id = ${orgId} AND ${upTo("v")}
       AND EXISTS (SELECT 1 FROM kin_doc_versions pv WHERE pv.org_id = v.org_id
         AND pv.record_id = v.record_id AND pv.actor_kind = 'person'
-        AND pv.created_at > ${from} AND pv.created_at <= ${until})
+        AND ${after} AND ${upTo("pv")})
       AND NOT EXISTS (SELECT 1 FROM kin_doc_versions av JOIN kin_private_turns pt
         ON pt.org_id = av.org_id AND pt.wakeup_id = av.wakeup_id
         WHERE av.org_id = v.org_id AND av.record_id = v.record_id AND av.actor_kind = 'agent')
     ORDER BY v.record_id, v.version`;
-  const pairs: Array<{ draft: (typeof versions)[number]; last: (typeof versions)[number] }> = [];
-  let draft: (typeof versions)[number] | undefined;
-  let last: (typeof versions)[number] | undefined;
+  type Row = (typeof rows)[number];
+  const pairs: Array<{ draft: Row; last: Row }> = [];
+  let draft: Row | undefined;
+  let last: Row | undefined;
+  const isNew = (row: Row) =>
+    versions.from === null ? row.createdAt > from : row.version > row.fromVersion;
   const close = () => {
-    if (draft !== undefined && last !== undefined && last.createdAt > from)
-      pairs.push({ draft, last });
+    if (draft !== undefined && last !== undefined && isNew(last)) pairs.push({ draft, last });
     draft = last = undefined;
   };
-  for (const [index, row] of versions.entries()) {
-    if (index > 0 && versions[index - 1]!.recordId !== row.recordId) close();
+  for (const [index, row] of rows.entries()) {
+    if (index > 0 && rows[index - 1]!.recordId !== row.recordId) close();
     const person = row.actorKind === "person" && row.bodyKind === "markdown";
     // Words a coding agent wrote through the person's key, or a Restore brought back, are not
     // theirs, nor is anything compared against them: the run ends with no edit, and only an
@@ -252,11 +271,8 @@ export const draftEdits = Effect.fn("DreamMaterial.draftEdits")(function* (
     });
   }
   const newest = edits.toSorted((a, b) => b.at - a.at || (a.ref < b.ref ? -1 : 1));
-  return {
-    edits: newest.slice(0, EDITS_PER_NIGHT).map((edit) => ({
-      ...edit,
-      at: DateTime.formatIso(DateTime.makeUnsafe(edit.at)),
-    })),
-    leftOut: Math.max(0, newest.length - EDITS_PER_NIGHT),
-  };
+  return newest.map((edit) => ({
+    ...edit,
+    at: DateTime.formatIso(DateTime.makeUnsafe(edit.at)),
+  }));
 });

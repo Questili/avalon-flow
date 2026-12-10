@@ -4,7 +4,6 @@ import * as Effect from "effect/Effect";
 import { postKey, signed } from "./agentMark.ts";
 import {
   decideTriggers,
-  TRIAGE_REPLIES,
   type DecideContext,
   type ThreadComment,
   type ThreadSnapshot,
@@ -40,7 +39,7 @@ const context: DecideContext = {
   triageFrom: 20,
   appOn: true,
 };
-const prior = { kinSaid: 30, repliesLeft: TRIAGE_REPLIES };
+const prior = { kinSaid: 30 };
 const comment = (fields: Partial<ThreadComment> = {}): ThreadComment => ({
   id: 2,
   kind: "issue",
@@ -205,7 +204,6 @@ const rows: ReadonlyArray<Row> = [
     [["call", `call:${repo}#14:c2`, true]],
     handled,
   ],
-  ["fourth reply", { comments: [comment()] }, { ...prior, repliesLeft: 0 }, [], handled],
   ["triage switched off for an issue", {}, { triageFrom: undefined }, []],
   [
     "triage switched off for a reply",

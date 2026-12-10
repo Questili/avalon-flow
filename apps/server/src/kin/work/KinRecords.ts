@@ -2,6 +2,7 @@ import { capText, cutText } from "../text.ts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import {
   KIN_RECORDS_PAGE_CAP,
+  kinBankDirection,
   KIN_TEXT_LOCALE,
   KIN_WORK_ALSO_ON_MAX,
   KinChatError,
@@ -67,6 +68,7 @@ import {
   followsOutsideRead,
   clearLabelledItemReads,
   isDirectPersonHandEdit,
+  markedHostSurvives,
   labelledReadByAgent,
   outsideRead,
   outsideStamp,
@@ -166,12 +168,7 @@ import {
   verifyRefs,
 } from "./registers.ts";
 import { contactEmailsOk, contactFields } from "./contactDetails.ts";
-import {
-  BANK_CREDIT_ORIGIN,
-  bankStates,
-  directionOf,
-  findBankList,
-} from "./statements/bankList.ts";
+import { BANK_CREDIT_ORIGIN, bankStates, findBankList } from "./statements/bankList.ts";
 import { CODING_AGENT_NAME, markedKey } from "./keyCall.ts";
 import { keyRefusal, moneyOf } from "./keyGuard.ts";
 import { cleanTags } from "./tags.ts";
@@ -582,8 +579,6 @@ type TeamScope = {
 };
 export type GroupBy = "party" | "project" | "side" | "owner" | "state" | "category";
 export type TotalsBy = GroupBy | "month" | "financialYear";
-/** Past this many entries with an amount, totals ask for a narrower filter instead of guessing. */
-const TOTALS_CAP = 20_000;
 type Sums = {
   readonly total: ReadonlyArray<KinMoney>;
   /** In a list paid over time: what its open entries still have unpaid. */
@@ -1297,7 +1292,19 @@ const make = Effect.gen(function* () {
                 for (const f of one.fields) addDirty(f.field, f.to);
               }
             } else if (isDirectPersonHandEdit(one.actorKind, one.codingAgentKey !== null)) {
-              for (const f of one.fields) if (f.from !== f.to) dirty.delete(f.field);
+              // A person's own edit makes a field theirs once no host its marked text named is left.
+              for (const f of one.fields) {
+                if (f.from === f.to) continue;
+                const stampedTexts = dirty.get(f.field);
+                if (stampedTexts === undefined) continue;
+                if (
+                  !markedHostSurvives(
+                    stampedTexts.map((t) => fieldText(f.field, t)),
+                    fieldText(f.field, f.to ?? ""),
+                  )
+                )
+                  dirty.delete(f.field);
+              }
             } else if (one.seq === seq) {
               for (const f of one.fields) {
                 if (f.from === f.to) continue;
@@ -4279,108 +4286,138 @@ const make = Effect.gen(function* () {
           FROM kin_records r WHERE ${filter} AND ${countedEntry(sql, asked)}`;
         const counted = count?.n ?? 0;
         if (count?.hidden === 1) return { total: [], counted, withheld: true } satisfies Totals;
-        if (counted > TOTALS_CAP)
-          return yield* invalid(
-            `${counted} entries match; narrow it to under ${TOTALS_CAP} by dates or category to total them.`,
-          );
         const windowed = input.paidFrom !== undefined || input.paidTo !== undefined;
-        const live = sql`FROM kin_record_payments p WHERE p.org_id = r.org_id
-          AND p.record_id = r.record_id AND p.voided_at IS NULL`;
-        const rows = yield* sql<{
-          minor: number | null;
-          currency: string;
-          category: string | null;
-          party: string | null;
-          project: string | null;
-          side: string;
-          state: KinRecordState;
-          owner: string;
-          at: number;
-          paid: number;
-          received: number;
-          fields: string;
-          legacy?: number;
-        }>`SELECT r.amount_minor AS minor, r.currency, r.category, r.party_id AS party,
-            r.project_id AS project, r.side, r.state, r.owner_kind || ':' || r.owner_id AS owner,
-            ${moneyDay(sql)} AS at,
-            (SELECT COALESCE(SUM(p.amount_minor), 0) ${live}) AS paid,
-            (SELECT COALESCE(SUM(p.amount_minor), 0) ${live} AND p.withheld = 0
-              AND p.paid_on >= ${input.paidFrom ?? "0000-00-00"}
-              AND p.paid_on <= ${input.paidTo ?? "9999-12-31"}) AS received,
-            r.fields_json AS fields${checkAccess ? sql`, ${legacySeenBy(sql, viewer)} AS legacy` : sql``}
-          FROM kin_records r WHERE ${filter} AND ${countedEntry(sql, asked)}
-          ORDER BY r.record_id`;
-        if (checkAccess && rows.some((row) => row.legacy !== 1))
-          return { total: [], counted, withheld: true } satisfies Totals;
         const listDef = yield* resolveList(orgId, input.list ?? "work");
         const paidOverTime = listDef.payments === true;
         const directed = (yield* findBankList(orgId).pipe(provideSql))?.id === listDef.id;
-        const amounts = (members: typeof rows): Sums => {
-          const priced = members.flatMap((row) =>
-            row.minor === null ? [] : [{ ...row, minor: row.minor }],
+        const live = sql`FROM kin_record_payments p WHERE p.org_id = r.org_id
+          AND p.record_id = r.record_id AND p.voided_at IS NULL`;
+        const groupColumn =
+          by === undefined
+            ? sql`NULL`
+            : by === "month" || by === "financialYear"
+              ? // Every zone's offset and change falls on a quarter hour, so a quarter hour sits in one month.
+                sql`CAST(${moneyDay(sql)} AS INTEGER) / 900000`
+              : by === "party"
+                ? sql`r.party_id`
+                : by === "project"
+                  ? sql`r.project_id`
+                  : by === "owner"
+                    ? sql`r.owner_kind || ':' || r.owner_id`
+                    : by === "side"
+                      ? sql`r.side`
+                      : by === "state"
+                        ? sql`r.state`
+                        : sql`r.category`;
+        // The database adds up each group, currency, state and direction; what comes back grows
+        // with those, never with the number of entries. Sums come back as text to stay exact.
+        const buckets = yield* sql<{
+          grp: string | number | null;
+          currency: string;
+          state: KinRecordState;
+          direction: string | null;
+          n: number;
+          minor: string | null;
+          owed: string;
+          received: string;
+          unseen: number;
+        }>`SELECT x.grp, x.currency, x.state, x.direction, COUNT(*) AS n,
+            CAST(SUM(x.minor) AS TEXT) AS minor,
+            CAST(SUM(CASE WHEN x.minor > x.paid THEN x.minor - x.paid ELSE 0 END) AS TEXT) AS owed,
+            CAST(SUM(CASE WHEN x.minor IS NOT NULL AND x.received > 0 THEN x.received ELSE 0 END)
+              AS TEXT) AS received,
+            SUM(x.unseen) AS unseen
+          FROM (SELECT ${groupColumn} AS grp, r.amount_minor AS minor, r.currency, r.state,
+              ${directed ? sql`CASE WHEN json_valid(r.fields_json) THEN json_extract(r.fields_json, '$.direction') END` : sql`NULL`} AS direction,
+              (SELECT COALESCE(SUM(p.amount_minor), 0) ${live}) AS paid,
+              (SELECT COALESCE(SUM(p.amount_minor), 0) ${live} AND p.withheld = 0
+                AND p.paid_on >= ${input.paidFrom ?? "0000-00-00"}
+                AND p.paid_on <= ${input.paidTo ?? "9999-12-31"}) AS received,
+              ${checkAccess ? sql`CASE WHEN ${legacySeenBy(sql, viewer)} THEN 0 ELSE 1 END` : sql`0`} AS unseen
+            FROM kin_records r WHERE ${filter} AND ${countedEntry(sql, asked)}) x
+          GROUP BY x.grp, x.currency, x.state, x.direction`;
+        if (buckets.some((bucket) => bucket.unseen > 0))
+          return { total: [], counted, withheld: true } satisfies Totals;
+        const exact = (
+          parts: ReadonlyArray<{ readonly minor: bigint; readonly currency: string }>,
+        ) => {
+          const sums = new Map<string, bigint>();
+          for (const part of parts)
+            sums.set(part.currency, (sums.get(part.currency) ?? 0n) + part.minor);
+          return addUp(
+            [...sums].map(([currency, minor]) => {
+              if (
+                minor > BigInt(Number.MAX_SAFE_INTEGER) ||
+                minor < -BigInt(Number.MAX_SAFE_INTEGER)
+              )
+                throw new RangeError(`A ${currency} total is out of range`);
+              return { minor: Number(minor), currency };
+            }),
+            home,
           );
-          // Money in and out never add up to one figure; an entry with no direction is in neither.
-          const way = directed ? priced.map((row) => directionOf(parseFields(row.fields))) : [];
+        };
+        const amounts = (members: typeof buckets): Sums => {
+          const priced = members.flatMap((bucket) =>
+            bucket.minor === null
+              ? []
+              : [
+                  {
+                    ...bucket,
+                    minor: BigInt(bucket.minor),
+                    // Money in and out never add up to one figure; an entry with no direction is in neither.
+                    way: directed ? kinBankDirection(bucket.direction) : null,
+                  },
+                ],
+          );
           const side = (direction: "credit" | "debit") =>
-            addUp(
-              priced.filter((_, at) => way[at] === direction),
-              home,
-            );
+            exact(priced.filter((bucket) => bucket.way === direction));
           return {
             // A draft invoice is neither billed nor owed yet; Clients and Money read the same.
-            total: addUp(
-              priced.filter((row) => !isInvoiceDraft(listDef.id, row.state)),
-              home,
-            ),
+            total: exact(priced.filter((bucket) => !isInvoiceDraft(listDef.id, bucket.state))),
             ...(directed
               ? {
                   moneyIn: side("credit"),
                   moneyOut: side("debit"),
-                  net: addUp(
-                    priced.flatMap((row, at) =>
-                      way[at] === null
+                  net: exact(
+                    priced.flatMap((bucket) =>
+                      bucket.way === null
                         ? []
-                        : [way[at] === "debit" ? { ...row, minor: -row.minor } : row],
+                        : [bucket.way === "debit" ? { ...bucket, minor: -bucket.minor } : bucket],
                     ),
-                    home,
                   ),
                 }
               : {}),
             ...(paidOverTime
               ? {
-                  owed: addUp(
+                  owed: exact(
                     priced
-                      .filter((row) => owesIn(listDef, row.state) && row.minor > row.paid)
-                      .map((row) => ({ minor: row.minor - row.paid, currency: row.currency })),
-                    home,
+                      .filter((bucket) => owesIn(listDef, bucket.state))
+                      .map((bucket) => ({ minor: BigInt(bucket.owed), currency: bucket.currency }))
+                      .filter((sum) => sum.minor !== 0n),
                   ),
                 }
               : {}),
             ...(listDef.id === "quotes"
               ? {
-                  sent: addUp(
-                    priced.filter((row) => row.state === "waiting"),
-                    home,
-                  ),
-                  accepted: addUp(
-                    priced.filter((row) => row.state === "done"),
-                    home,
-                  ),
+                  sent: exact(priced.filter((bucket) => bucket.state === "waiting")),
+                  accepted: exact(priced.filter((bucket) => bucket.state === "done")),
                 }
               : {}),
             ...(windowed
               ? {
-                  received: addUp(
+                  received: exact(
                     priced
-                      .filter((row) => row.received > 0)
-                      .map((row) => ({ minor: row.received, currency: row.currency })),
-                    home,
+                      .map((bucket) => ({
+                        minor: BigInt(bucket.received),
+                        currency: bucket.currency,
+                      }))
+                      .filter((sum) => sum.minor !== 0n),
                   ),
                 }
               : {}),
           };
         };
-        const total = amounts(rows);
+        const total = amounts(buckets);
         if (by === undefined) return { ...total, counted } satisfies Totals;
         const zone =
           by === "month" || by === "financialYear"
@@ -4390,26 +4427,24 @@ const make = Effect.gen(function* () {
           by === "financialYear"
             ? (yield* companyMoney(orgId).pipe(provideSql)).financialYearStartMonth
             : 1;
-        const keyOf = (row: (typeof rows)[number]): string | null =>
+        const keyOf = (bucket: (typeof buckets)[number]): string | null =>
           by === "month"
-            ? monthOf(dayIn(row.at, zone))
+            ? monthOf(dayIn(Number(bucket.grp) * 900000, zone))
             : by === "financialYear"
-              ? financialYearOf(dayIn(row.at, zone), startMonth)
-              : by === "party"
-                ? row.party
-                : by === "owner"
-                  ? row.owner
-                  : row[by];
-        const grouped = new Map<string | null, Array<(typeof rows)[number]>>();
-        for (const row of rows) {
-          const group = keyOf(row);
+              ? financialYearOf(dayIn(Number(bucket.grp) * 900000, zone), startMonth)
+              : bucket.grp === null
+                ? null
+                : String(bucket.grp);
+        const grouped = new Map<string | null, Array<(typeof buckets)[number]>>();
+        for (const bucket of buckets) {
+          const group = keyOf(bucket);
           const members = grouped.get(group);
-          if (members === undefined) grouped.set(group, [row]);
-          else members.push(row);
+          if (members === undefined) grouped.set(group, [bucket]);
+          else members.push(bucket);
         }
         const groups = [...grouped].map(([group, members]) => ({
           group,
-          count: members.length,
+          count: members.reduce((sum, bucket) => sum + bucket.n, 0),
           ...amounts(members),
         }));
         // Periods read in time order; anything else most entries first.

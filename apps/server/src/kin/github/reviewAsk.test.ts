@@ -30,6 +30,7 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Fiber from "effect/Fiber";
 import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer } from "effect/ai";
 
@@ -81,6 +82,7 @@ import {
   unfinishedLine,
 } from "./askedFor.ts";
 import { emptyWorld, FakeGitHub, ghApiOutput, ghApiStderr, runGh } from "./fakeGitHub.ts";
+import { ReadWaits, withOutsideReason } from "../connections/outsideFailure.ts";
 import * as GitHubWatch from "./GitHubWatch.ts";
 import { KinGitHubApp, make as makeApp } from "./KinGitHubApp.ts";
 import { appHost, fakeHttp, installApp } from "./KinGitHubApp.testkit.ts";
@@ -2071,13 +2073,16 @@ it.effect(
       yield* end("completed");
       yield* runReview(failedEvent.eventId);
       github.world.refusing = [`repos/${APP}/pulls/${number}/reviews`];
-      assert.isFalse(
-        (yield* callAs("tech", "kin_github_review", {
-          repo: APP,
-          number,
-          body: "Still broken.",
-          event: "COMMENT",
-        })).ok,
+      const refusedReview = yield* callAs("tech", "kin_github_review", {
+        repo: APP,
+        number,
+        body: "Still broken.",
+        event: "COMMENT",
+      });
+      assert.isFalse(refusedReview.ok);
+      assert.strictEqual(
+        refusedReview.value.message,
+        "GitHub didn't post the review. It said: Validation Failed: body is too long (maximum is 65536 characters) (HTTP 422).",
       );
       github.world.refusing = [];
       // Final attempt fails -> queue marks the event failed and settles it.
@@ -2244,6 +2249,11 @@ it.effect(
       const late = "export const lateAfter = (eta: number) => eta + 15 * 60_000;\n";
       const long = Array.from({ length: 3000 }, (_, index) => `const line${index} = ${index};`);
       const huge = `${"x".repeat(99)}\n`.repeat(12_000);
+      // Each line names its row, 100 bytes with its newline.
+      const numbered = Array.from(
+        { length: 12_000 },
+        (_, row) => `row ${String(row).padStart(5, "0")} ${"y".repeat(89)}\n`,
+      ).join("");
       const retry =
         "export const retry = { attempts: 3 }; // retry:3\nexport const wait = (): Promise<void> => Promise.resolve();\n";
       const repoOf = (name: string) => github.world.repos.find((one) => one.full_name === name)!;
@@ -2262,6 +2272,10 @@ it.effect(
           "src/oneline.js": `${"x".repeat(DIFF_CAP + 5_000)}\n`,
           "src/long.ts": `${long.join("\n")}\n`,
           "src/huge.txt": huge,
+          "src/numbered.txt": numbered,
+          // Two bytes a character: 81 bytes a line, and one long line with no break at all.
+          "src/accents.txt": `${"é".repeat(40)}\n`.repeat(15_000),
+          "src/accents-one-line.txt": "é".repeat(600_000),
           "logo.png": "\u0089PNG\r\n\u001a\n\u0000\u0000",
         },
         "release/1": { "src/alerts/late.ts": "export const lateAfter = () => 0;\n" },
@@ -2357,6 +2371,8 @@ it.effect(
         readonly during?: (call: string) => void;
         readonly answer?: Record<string, unknown>;
         readonly refused?: Record<string, unknown>;
+        /** A refusal that passes GitHub's own words on: the turn read outside text. */
+        readonly marked?: true;
         /** No call reached GitHub's collaborator reads. */
         readonly unchecked?: true;
       }> = [
@@ -2789,6 +2805,51 @@ it.effect(
           },
         },
         {
+          name: "GitHub failing once, read on its next try",
+          who: "zoya",
+          args: { repo: APP, path: "README.md" },
+          before: () => {
+            github.world.failing = [`repos/${APP}/contents/README.md`];
+          },
+          during: (() => {
+            let seen = 0;
+            return (call: string) => {
+              if (call === `GET repos/${APP}/contents/README.md` && ++seen === 2)
+                github.world.failing = [];
+            };
+          })(),
+          after: () => {
+            delete github.world.failing;
+          },
+          answer: {
+            repo: APP,
+            ref: "the default branch",
+            path: "README.md",
+            text: "# App\n",
+            lines: { from: 1, to: 1, of: 1 },
+            next: READ_NEXT.end,
+          },
+        },
+        {
+          name: "GitHub's own reason for a read it refused",
+          who: "zoya",
+          args: { repo: APP, path: "README.md" },
+          before: () => {
+            github.world.refusing = [`repos/${APP}/contents/README.md`];
+          },
+          after: () => {
+            delete github.world.refusing;
+          },
+          refused: refusal(
+            withOutsideReason(
+              READ_REFUSAL.refusedRead(422),
+              "GitHub",
+              "Validation Failed (body is too long (maximum is 65536 characters))",
+            ),
+          ),
+          marked: true,
+        },
+        {
           name: "GitHub's 429",
           who: "zoya",
           args: { repo: APP, path: "README.md" },
@@ -2828,7 +2889,7 @@ it.effect(
         const calls = github.world.calls.length;
         const requests = github.requests.length;
         github.onRequest = row.during;
-        const called = yield* read(row.args);
+        const called = yield* read(row.args).pipe(Effect.provideService(ReadWaits, [0, 0]));
         github.onRequest = undefined;
         row.after?.();
         const checked = github.world.calls
@@ -2839,7 +2900,11 @@ it.effect(
         const stamp = yield* outsideStamp(turn);
         if (row.refused !== undefined) {
           assert.deepStrictEqual(called.value, row.refused, row.name);
-          assert.strictEqual(stamp, undefined, row.name);
+          assert.strictEqual(
+            stamp === undefined ? undefined : stampKey(stamp),
+            row.marked === true ? "github" : undefined,
+            row.name,
+          );
           continue;
         }
         assert.deepStrictEqual(called.value, row.answer, row.name);
@@ -2855,19 +2920,83 @@ it.effect(
         );
       }
       delete github.world.limit;
-      // A file over GitHub's 1 MB comes raw, and gh's output stops at Kin's limit: said, not hidden.
+      // A file over GitHub's 1 MB comes raw, read 1 MB at a time: every part of it can be read.
       yield* ask("zoya", chatOf.zoya, "Read the huge file");
       const hugeRead = (yield* read({ repo: APP, path: "src/huge.txt" })).value;
       const hugeLines = hugeRead.lines as { from: number; to: number; of: number };
-      assert.isBelow(hugeLines.of, 12_000);
+      const firstEnd = hugeLines.of * 100;
+      assert.strictEqual(hugeLines.of, Math.floor((1024 * 1024) / 100));
       assert.strictEqual(
         hugeRead.next,
-        `${READ_NEXT.more(hugeLines.to + 1, hugeLines.of)} ${READ_NEXT.partial(hugeLines.of)}`,
+        `${READ_NEXT.part(0, firstEnd, 1_200_000)} ${READ_NEXT.more(hugeLines.to + 1, hugeLines.of, 0)} ${READ_NEXT.onFrom(firstEnd)}`,
       );
       assert.strictEqual(
         (yield* read({ repo: APP, path: "src/huge.txt", line: hugeLines.of })).value.next,
-        READ_NEXT.partial(hugeLines.of),
+        `${READ_NEXT.part(0, firstEnd, 1_200_000)} ${READ_NEXT.onFrom(firstEnd)}`,
       );
+      // The rest, past the old 1 MB stop: the file's last line, its 12,000th, is read.
+      const restLines = 12_000 - hugeLines.of;
+      const rest = (yield* read({
+        repo: APP,
+        path: "src/huge.txt",
+        from: firstEnd,
+        line: restLines,
+      })).value;
+      assert.deepStrictEqual(rest.lines, { from: restLines, to: restLines, of: restLines });
+      assert.strictEqual(rest.text, "x".repeat(99));
+      // On a line too slow to bring a part that far in within the read's minute, the agent is
+      // told so, and to search, rather than to ask again for the same part.
+      github.stall = (call, accept) =>
+        call === `GET repos/${APP}/contents/src/huge.txt` &&
+        accept === "application/vnd.github.raw";
+      const deep = yield* read({ repo: APP, path: "src/huge.txt", from: firstEnd }).pipe(
+        Effect.provideService(ReadWaits, [0, 0]),
+        Effect.forkChild,
+      );
+      // The read waits on the database between its requests: let real time pass between steps.
+      for (let step = 0; step < 30; step++) {
+        yield* TestClock.adjust("3 seconds");
+        yield* TestClock.withLive(Effect.sleep("5 millis"));
+      }
+      assert.deepStrictEqual(
+        (yield* Fiber.join(deep)).value,
+        refusal(READ_REFUSAL.ranOutDeep, "unavailable"),
+      );
+      github.stall = undefined;
+      assert.strictEqual(
+        rest.next,
+        `${READ_NEXT.part(firstEnd, 1_200_000, 1_200_000)} ${READ_NEXT.end}`,
+      );
+      // Inside a later window, doing exactly what the answer says reads that window's next lines.
+      const window = (yield* read({ repo: APP, path: "src/numbered.txt", from: firstEnd })).value;
+      const windowLines = window.lines as { from: number; to: number; of: number };
+      const hint = /More follows: call again with ([^(]+) \(of \d+\)\./.exec(String(window.next));
+      assert.isNotNull(hint, String(window.next));
+      const args = Object.fromEntries(
+        [...hint![1]!.matchAll(/(from|line) (\d+)/g)].map(([, name, value]) => [
+          name,
+          Number(value),
+        ]),
+      );
+      const following = (yield* read({ repo: APP, path: "src/numbered.txt", ...args })).value;
+      const firstRow = firstEnd / 100;
+      assert.strictEqual(
+        String(following.text).split("\n")[0]!.slice(0, 9),
+        `row ${String(firstRow + windowLines.to).padStart(5, "0")}`,
+      );
+      // A hand-typed byte inside a two-byte character still reads: from the next line, or, in a
+      // line longer than the window, from the next whole character, and the answer says where.
+      const accents = (yield* read({ repo: APP, path: "src/accents.txt", from: 1_000_001 })).value;
+      assert.strictEqual(String(accents.text).split("\n")[0], "é".repeat(40));
+      assert.include(String(accents.next), READ_NEXT.moved(1_000_001, 1_000_026, "line"));
+      assert.include(String(accents.next), READ_NEXT.part(1_000_026, 1_215_000, 1_215_000));
+      const oneLine = (yield* read({
+        repo: APP,
+        path: "src/accents-one-line.txt",
+        from: 1_000_001,
+      })).value;
+      assert.isTrue(String(oneLine.text).startsWith("é".repeat(100)), String(oneLine.next));
+      assert.include(String(oneLine.next), READ_NEXT.moved(1_000_001, 1_000_002, "character"));
       // What was read for one person stays in their chat: the turn only reads and answers there.
       yield* ask("zoya", chatOf.zoya, "How do late alerts work?");
       assert.isTrue((yield* read({ repo: APP, path: "src/alerts/late.ts" })).ok);
@@ -3074,7 +3203,6 @@ it.effect.each([
     "See tidewater/billing#1.",
     "Avalon Flow posts links only into tidewater/portal on GitHub.",
   ],
-  ["length", "x".repeat(2001), "Avalon Flow posts at most 2,000 characters."],
 ] as const)("triage refuses %s before claiming the receipt", ([_name, body, message]) => {
   const { github, layer } = harness({}, { app: true });
   return Effect.gen(function* () {
@@ -3116,6 +3244,13 @@ it.effect.each([
     "See https://example.org and ask @arjun-gh.",
     "See https://example.org and ask @arjun-gh.",
     true,
+  ],
+  // Was refused past 2,000 characters with the host's limits on (this harness has them on).
+  [
+    "a body past 2,000 characters",
+    "Digest. ".repeat(400).trim(),
+    "Digest. ".repeat(400).trim(),
+    false,
   ],
 ] as const)("triage posts with %s", ([_name, body, posted, inside]) => {
   const { github, layer } = harness({}, { app: true });
@@ -3212,7 +3347,13 @@ it.effect(
       const rejected = yield* startIssue();
       const path = (number: number) => `repos/${TRIAGE_REPO}/issues/${number}/comments`;
       github.world.refusing = [path(rejected.number)];
-      assert.isFalse((yield* postTriage("Digest arrives early.")).ok);
+      const refused = yield* postTriage("Digest arrives early.");
+      assert.isFalse(refused.ok);
+      // GitHub's own reason reaches the agent, with no promise of a retry nothing makes.
+      assert.strictEqual(
+        refused.value.message,
+        "GitHub didn't post the comment. It said: Validation Failed: body is too long (maximum is 65536 characters) (HTTP 422).",
+      );
       assert.deepStrictEqual(yield* handled(rejected.key), [{ outcome: "woke", url: null }]);
       assert.deepStrictEqual(yield* handled(`commentfail:${rejected.key}`), [
         { outcome: "failed", url: null },
@@ -3326,11 +3467,13 @@ it.effect(
       const [turn] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
       FROM kin_wakeups WHERE org_id = ${orgId} AND status = 'running' ORDER BY wakeup_id`;
       yield* markOutside({ orgId, wakeupId: turn!.wakeupId }, "web");
-      assert.strictEqual((yield* link(visible.key, SITE)).value.message, OUTSIDE_REFUSAL);
+      assert.isTrue((yield* link(visible.key, SITE)).ok);
+      assert.isFalse((yield* link(hidden.key, SITE)).ok);
       const links = yield* sql<{ id: string; target: string }>`SELECT record_id AS id, target
-      FROM kin_record_links WHERE org_id = ${orgId} AND kind = 'pull_request' ORDER BY record_id`;
+      FROM kin_record_links WHERE org_id = ${orgId} AND kind = 'pull_request' ORDER BY target`;
       assert.deepStrictEqual(links, [
         { id: visible.recordId, target: `https://github.com/${APP}/pull/12` },
+        { id: visible.recordId, target: `https://github.com/${SITE}/pull/12` },
       ]);
     }).pipe(Effect.provide(layer));
   },

@@ -94,6 +94,7 @@ import {
   effectiveAudience,
   recordedAudience,
   destination,
+  peopleBehind,
   turnAudience,
   turnChat,
 } from "./Audience.ts";
@@ -137,7 +138,13 @@ import { bootstrapLeadProject } from "./leadProject.ts";
 import * as RoutineContent from "./RoutineContent.ts";
 import * as LeadDelivery from "./LeadDelivery.ts";
 import { trackedCardTapIds } from "./cardTapDeliveries.ts";
-import { clearStopRequest, KinStop, PAUSE_POLL_INTERVAL_MS, requestedStopRun } from "./KinStop.ts";
+import {
+  clearStopRequest,
+  isMissingThread,
+  KinStop,
+  PAUSE_POLL_INTERVAL_MS,
+  requestedStopRun,
+} from "./KinStop.ts";
 import { isOrgPaused } from "./orgState.ts";
 import { RoutineHasNowState } from "../pulse/nowState.ts";
 import { isEveningCheckIn, isMorningCheckIn } from "../pulse/weekly.ts";
@@ -169,7 +176,7 @@ import {
   troubleCause,
   troubleDetail,
 } from "../host/troubleCauses.ts";
-import { ownerLevelPeople } from "../people/KinAccess.ts";
+import { isOwnerLevelSql, ownerLevelPeople } from "../people/KinAccess.ts";
 import { KinTeam } from "../team/KinTeam.ts";
 import { KinHandoff } from "./Handoff.ts";
 import * as WorkFor from "./workFor.ts";
@@ -215,6 +222,9 @@ import { closeQuietRunCards, postQuietRunCard } from "./quietRunCard.ts";
 import { inheritSession, markFileRead, outsideRead } from "./OutsideContent.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 
+/** Said where a stopped turn answered when what it was saving couldn't be kept. */
+export const STOPPED_MEMORY_LOST =
+  "Avalon Flow couldn't save what this turn was adding to memory when it was stopped. If it mattered, tell the agent again.";
 const isSteerRun = (wakeupId: KinWakeupId, run: { readonly userMessageId: string }) =>
   KinIdentity.isSteerMessage(wakeupId, run.userMessageId);
 type ActiveWakeups = Map<KinWakeupId, KinAgentId>;
@@ -1932,9 +1942,15 @@ const make = Effect.gen(function* () {
                 Effect.as(true),
                 Effect.catchCause((cause) =>
                   Effect.logError("Kin couldn't land a stopped wake-up's memory", {
+                    orgId: row.orgId,
+                    agentId: row.agentId,
                     wakeupId: row.wakeupId,
                     cause,
-                  }).pipe(Effect.as(false)),
+                  }).pipe(
+                    // The agent may have said it saved this; the chat it answered hears it didn't.
+                    Effect.andThen(postMemoryNotice(row, "lost", STOPPED_MEMORY_LOST)),
+                    Effect.as(false),
+                  ),
                 ),
               )
             : false;
@@ -1945,16 +1961,30 @@ const make = Effect.gen(function* () {
         yield* sql`SELECT 1 FROM kin_wakeups WHERE org_id = ${row.orgId} AND wakeup_id = ${row.wakeupId} AND status = 'running'`;
       if (running === undefined) return;
       if (row.threadId !== null) {
-        const projection = yield* threads.getThreadRecords(row.threadId, []).pipe(Effect.option);
-        if (Option.isSome(projection))
-          yield* threads
-            .interruptThread({
-              projectId: projection.value.thread.projectId,
-              threadId: row.threadId,
+        const threadId = row.threadId;
+        // The wake-up ends here either way; a run left going is at least named in the log.
+        yield* threads.getThreadRecords(threadId, []).pipe(
+          Effect.flatMap((projection) =>
+            threads.interruptThread({
+              projectId: projection.thread.projectId,
+              threadId,
               ...(row.runId === null ? {} : { runId: row.runId }),
               commandId: CommandId.make(`kin-exit:${row.wakeupId}`),
-            })
-            .pipe(Effect.ignore);
+            }),
+          ),
+          // A thread that's gone has no run left; clearMissingThread below tidies it.
+          Effect.catchIf(isMissingThread, () => Effect.void),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Kin couldn't stop an ended wake-up's run", {
+              orgId: row.orgId,
+              agentId: row.agentId,
+              wakeupId: row.wakeupId,
+              threadId,
+              runId: row.runId,
+              cause,
+            }),
+          ),
+        );
       }
       if (row.threadId?.startsWith(OWNER_FORK_THREAD_PREFIX) !== true)
         yield* clearMissingThread(row).pipe(Effect.ignore);
@@ -2817,15 +2847,45 @@ const make = Effect.gen(function* () {
               ? yield* sql<{ chatId: string | null }>`SELECT reply_chat_id AS "chatId"
                   FROM kin_wakeups WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`
               : [];
-            const folder = ownFolder
-              ? yield* memory.chatCheckout(orgId, agentId, reply?.chatId ?? "")
-              : null;
-            const ownerScoped = !shared && ownerAtBuild !== undefined;
-            const mixed = !shared && ownerReaders !== undefined && !ownerScoped;
+            const folderChat = reply?.chatId ?? "";
             // A stranger's pull request is reviewed, and bills are read, on a thread that lists
             // only that turn's tools.
             const outside = shared ? yield* outsideReview(row).pipe(provideSql) : undefined;
             const triage = shared ? yield* outsideTriage(row).pipe(provideSql) : undefined;
+            // Turns reading outside content work in a fresh folder of their own, apart from the
+            // chat's kept one. The chat's folder is kept only while the people behind its turns
+            // (`peopleBehind`, the sight a turn runs with) and their level hold. Someone removed
+            // stays in the key: a turn still runs at their sight, narrower than without them.
+            const outsideContent = bills || outside !== undefined || triage !== undefined;
+            const behind =
+              ownFolder && !outsideContent && folderChat !== ""
+                ? yield* peopleBehind({ orgId, agentId, wakeupId }).pipe(provideSql)
+                : undefined;
+            const behindIds = behind === undefined ? [] : [...behind.readers, ...behind.askers];
+            const folderReaders =
+              behindIds.length === 0
+                ? []
+                : yield* sql<{ reader: string }>`SELECT p.person_id || ':' ||
+                      CASE WHEN p.removed_at IS NOT NULL THEN 'removed'
+                        WHEN ${sql.literal(isOwnerLevelSql("p"))} THEN 'owner' ELSE 'teammate' END
+                      AS reader
+                    FROM kin_people p
+                    WHERE p.org_id = ${orgId} AND p.person_id IN ${sql.in([...new Set(behindIds)])}
+                    ORDER BY reader`;
+            const folder = ownFolder
+              ? yield* memory.chatCheckout(
+                  orgId,
+                  agentId,
+                  folderChat,
+                  outsideContent
+                    ? { reset: true, outside: true }
+                    : folderReaders.length === 0
+                      ? { reset: true }
+                      : { audienceKey: folderReaders.map((member) => member.reader).join(",") },
+                )
+              : null;
+            const ownerScoped = !shared && ownerAtBuild !== undefined;
+            const mixed = !shared && ownerReaders !== undefined && !ownerScoped;
             const issueHash =
               triage === undefined
                 ? undefined

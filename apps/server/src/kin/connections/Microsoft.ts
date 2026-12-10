@@ -13,6 +13,7 @@ import {
   AGENDA_LIMIT,
   SERIES_INSTANCE_MAX_PAGES,
   isPlainAddress,
+  isPrimaryAccount,
   type MailAgendaEvent,
   type MailArrival,
   type MailAuthResults,
@@ -37,9 +38,8 @@ import {
   mailFileMimeType,
   mailFileType,
   mailProvider,
-  unreached,
+  vendorRequest,
   safeMailFileName,
-  vendorAnswer,
 } from "./MailTools.ts";
 import type { AuthServer } from "./OAuth.ts";
 import { DAY_MS } from "../durations.ts";
@@ -138,8 +138,7 @@ const api = Effect.fn("KinMicrosoft.api")(function* (
       Buffer.from(request.mime).toString("base64"),
       "text/plain",
     );
-  const response = yield* http.execute(built).pipe(Effect.mapError(() => unreached(MICROSOFT)));
-  return yield* vendorAnswer(MICROSOFT, response, request.limit);
+  return yield* vendorRequest(MICROSOFT, http, built, token, request.limit);
 });
 
 const nextPage = (page: unknown) => text(field(page, "@odata.nextLink")) ?? null;
@@ -1032,6 +1031,28 @@ const microsoft: MailVendor = {
     api(context, calendarId === "primary" ? `${GRAPH}/calendar` : calendarBase(calendarId)).pipe(
       Effect.map((calendar) => text(field(calendar, "name")) ?? null),
     ),
+  isOwnedUnsharedCalendar: Effect.fn("KinMicrosoft.isOwnedUnsharedCalendar")(
+    function* (context, calendarId) {
+      if (calendarId === "primary") return true;
+      const cal = yield* api(context, calendarBase(calendarId));
+      if (field(cal, "isDefaultCalendar") === true) return true;
+      if (field(cal, "isShared") === true || field(cal, "isSharedWithMe") === true) return false;
+      if (field(cal, "canShare") !== true) return false;
+      const ownerAddress = text(field(cal, "owner", "address"));
+      if (ownerAddress === undefined || !isPrimaryAccount(context.mailbox, ownerAddress))
+        return false;
+      const permissions = yield* api(context, `${calendarBase(calendarId)}/calendarPermissions`);
+      if (nextPage(permissions) !== null) return false;
+      const entries = field(permissions, "value");
+      if (!Array.isArray(entries)) return false;
+      for (const entry of entries) {
+        if (text(field(entry, "role")) === "none") continue;
+        const addr = addressOf(entry);
+        if (addr === null || !isPrimaryAccount(context.mailbox, addr)) return false;
+      }
+      return true;
+    },
+  ),
   activity: (context, since, cursor) =>
     Effect.all({
       mail: inboxSince(context, since),

@@ -425,16 +425,35 @@ it.effect(
         });
         yield* leftNothing(team.key, before, yield* drained);
 
-        // Control: on the same turn, a task only owner-level people share opens and posts.
+        // C: task chats stay always shared, even when only owner-level people are on the task,
+        // so an owner-only DM turn refuses and leaves no chat behind.
         const owners = yield* ctx.task("Invented: board seats", meeraId);
+        before = yield* ctx.messageCount;
+        drained = yield* ctx.watch;
+        assert.deepStrictEqual(answer(yield* post(owners.key)), {
+          _tag: "KinChatError",
+          reason: "not_allowed",
+          message: PRIVATE_UNOPENED,
+        });
+        yield* leftNothing(owners.key, before, yield* drained);
+
+        // Control: a shared turn running in the task's own chat posts there.
+        const opened = yield* ctx.work(discuss([ctx.rhea], { orgId: ctx.orgId, key: owners.key }));
+        if (opened._tag !== "chat") return assert.fail("expected the task's chat");
+        const asked = yield* ctx.chats.send(ctx.rhea, {
+          chatId: opened.chat.chatId,
+          body: "Invented: post the note here.",
+          clientMessageId: "owners-task-ask",
+        });
+        yield* startAgentWakeup({ orgId: ctx.orgId, agentId, threadId, message: asked });
         drained = yield* ctx.watch;
         assert.isUndefined(answer(yield* post(owners.key)));
         assert.deepStrictEqual(yield* ctx.taskChats(owners.key), [
-          { chatId: (yield* ctx.taskChats(owners.key))[0]!.chatId, agentIn: 1 },
+          { chatId: opened.chat.chatId, agentIn: 1 },
         ]);
         assert.includeMembers(
           (yield* drained).map((event) => event.type),
-          ["chat.created", "member.updated", "message.posted"],
+          ["member.updated", "message.posted"],
         );
       }),
     ).pipe(Effect.provide(layer)),
@@ -462,7 +481,12 @@ it.effect("P4-3: a co-owner's own turn posts into no task chat she isn't in, ope
     const [sent] = yield* ctx.sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_messages
         WHERE org_id = ${ctx.orgId} AND chat_id = ${opened.chat.chatId} AND author_kind = 'agent'`;
     assert.strictEqual(sent?.n, 0);
-    // Control: a task she is on opens and takes the post.
-    assert.isUndefined(answer(yield* post(hers.key)));
+    // Task chats stay always shared, so a private DM turn does not open or post into hers either.
+    assert.deepStrictEqual(answer(yield* post(hers.key)), {
+      _tag: "KinChatError",
+      reason: "not_allowed",
+      message: PRIVATE_UNOPENED,
+    });
+    assert.deepStrictEqual(yield* ctx.taskChats(hers.key), []);
   }).pipe(Effect.provide(layer)),
 );

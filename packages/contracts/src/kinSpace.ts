@@ -1,12 +1,22 @@
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
 import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
+import * as SchemaIssue from "effect/SchemaIssue";
+import * as SchemaParser from "effect/SchemaParser";
+import * as SchemaTransformation from "effect/SchemaTransformation";
 
 import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { KinTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
 import { KinChatError, KinOrgId } from "./kinChat.ts";
 import { KinMoney } from "./kinMoney.ts";
-import { KinRequestId } from "./kinSchemas.ts";
+import {
+  KinNextPageCursor,
+  KinPageInputFields,
+  KinRequestId,
+  KinWorkPageFields,
+} from "./kinSchemas.ts";
 import { KinRecordKey } from "./kinWork.ts";
 
 /**
@@ -18,26 +28,8 @@ export const KinSpaceId = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{
 export type KinSpaceId = typeof KinSpaceId.Type;
 const PartId = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/));
 export const KinSpaceFieldName = Schema.String.check(Schema.isPattern(/^[a-z][a-zA-Z0-9]{0,39}$/));
-const Label = KinTrimmedText.check(Schema.isMaxLength(60));
-
-/** The sizes a definition keeps to, so a page stays readable on a phone; the catalogue lists them. */
-export const KIN_SPACE_LIMITS = {
-  pages: 8,
-  partsPerPlace: 24,
-  /** Every field a list can have (20 of its own and the built-in ones), in one table. */
-  shows: 40,
-  where: 8,
-  actions: 4,
-  opsPerChange: 40,
-  /** Parts in the whole space, containers nested at most this deep, and its stored size. */
-  parts: 100,
-  depth: 4,
-  bodyBytes: 32_768,
-  paramChars: 80,
-  /** A filter's or an action's value: a long name or a note, never a document. */
-  valueChars: 1_000,
-} as const;
-const Value = KinTrimmedText.check(Schema.isMaxLength(KIN_SPACE_LIMITS.valueChars));
+const Label = KinTrimmedText;
+const Value = KinTrimmedText;
 
 /** The lists a source may read; each is read and written by its own governed code on the host. */
 export const KIN_SPACE_LISTS = ["clients", "deals"] as const;
@@ -81,7 +73,7 @@ export const KIN_SPACE_OPS = ["is", "not", "in", "has", "empty", "set", "before"
 export const KinSpaceWhere = Schema.Struct({
   field: KinSpaceFieldName,
   op: Schema.Literals(KIN_SPACE_OPS),
-  value: Schema.optional(Schema.Union([Value, Schema.Array(Value).check(Schema.isMaxLength(20))])),
+  value: Schema.optional(Schema.Union([Value, Schema.Array(Value)])),
 });
 export type KinSpaceWhere = typeof KinSpaceWhere.Type;
 
@@ -90,7 +82,7 @@ export type KinSpaceWhere = typeof KinSpaceWhere.Type;
  * What a source may later be asked for besides its rows: changes since a moment, the state as of
  * one, a what-if scenario, or the records around one anchor. Accepted and kept; not used yet.
  */
-const Param = Schema.String.check(Schema.isMaxLength(KIN_SPACE_LIMITS.paramChars));
+const Param = Schema.String;
 export const KinSpaceSourceParams = Schema.Struct({
   since: Schema.optional(Param),
   asOf: Schema.optional(Param),
@@ -102,9 +94,7 @@ export type KinSpaceSourceParams = typeof KinSpaceSourceParams.Type;
 export const KinSpaceSource = Schema.Struct({
   list: KinSpaceList,
   params: Schema.optional(KinSpaceSourceParams),
-  where: Schema.optional(
-    Schema.Array(KinSpaceWhere).check(Schema.isMaxLength(KIN_SPACE_LIMITS.where)),
-  ),
+  where: Schema.optional(Schema.Array(KinSpaceWhere)),
   sort: Schema.optional(
     Schema.Struct({
       field: KinSpaceFieldName,
@@ -121,10 +111,7 @@ const outer = {
   /** Beside the main column on a wide screen; in order on a narrow one. */
   column: Schema.optional(Schema.Literals(["main", "side"])),
 };
-const Fields = Schema.Array(KinSpaceFieldName).check(
-  Schema.isMinLength(1),
-  Schema.isMaxLength(KIN_SPACE_LIMITS.shows),
-);
+const Fields = Schema.Array(KinSpaceFieldName).check(Schema.isMinLength(1));
 const PageId = PartId;
 
 /** How a list draws its records; `views` are the ones a reader may pick for themselves. */
@@ -135,9 +122,7 @@ const listBase = {
   type: Schema.Literal("list"),
   source: KinSpaceSource,
   columns: Fields,
-  views: Schema.optional(
-    Schema.Array(Schema.Literals(KIN_SPACE_LAYOUTS)).check(Schema.isMaxLength(4)),
-  ),
+  views: Schema.optional(Schema.Array(Schema.Literals(KIN_SPACE_LAYOUTS))),
   /** A number or money field summed per group and overall (money per currency). */
   total: Schema.optional(KinSpaceFieldName),
   /** The page a record opens in place, given its key. */
@@ -205,7 +190,7 @@ export const KinSpaceActions = Schema.Struct({
       /** Values it always sets, such as a client's kind. */
       set: Schema.optional(Schema.Record(KinSpaceFieldName, Value)),
     }),
-  ).check(Schema.isMinLength(1), Schema.isMaxLength(KIN_SPACE_LIMITS.actions)),
+  ).check(Schema.isMinLength(1)),
 });
 export type KinSpaceActions = typeof KinSpaceActions.Type;
 
@@ -219,7 +204,7 @@ export const KinSpaceRecordBlock = Schema.Struct({
 export type KinSpaceRecordBlock = typeof KinSpaceRecordBlock.Type;
 
 /** Pieces the clients draw themselves, by name; a client without one says to update. */
-export const KIN_SPACE_SLOTS = ["dealStages"] as const;
+export const KIN_SPACE_SLOTS = ["dealStages", "deal", "closedDeals"] as const;
 export const KinSpaceSlot = Schema.Struct({
   ...outer,
   type: Schema.Literal("slot"),
@@ -245,26 +230,127 @@ export type KinSpaceBlock =
   | KinSpaceRecordBlock
   | KinSpaceSlot;
 
-/** Any one part, a container with what it holds. */
-export const KinSpacePart = Schema.suspend((): Schema.Codec<KinSpaceBlock> =>
-  Schema.Union([
-    KinSpaceContainer,
-    KinSpaceListBlock,
-    KinSpaceFigure,
-    KinSpaceChart,
-    KinSpaceActions,
-    KinSpaceRecordBlock,
-    KinSpaceSlot,
-  ]),
-);
-const Blocks = Schema.Array(KinSpacePart).check(Schema.isMaxLength(KIN_SPACE_LIMITS.partsPerPlace));
-
-export const KinSpaceContainer = Schema.Struct({
+const KinSpaceLeafBlock = Schema.Union([
+  KinSpaceListBlock,
+  KinSpaceFigure,
+  KinSpaceChart,
+  KinSpaceActions,
+  KinSpaceRecordBlock,
+  KinSpaceSlot,
+]);
+const containerFields = {
   ...outer,
   type: Schema.Literal("container"),
   direction: Schema.optional(Schema.Literals(["row", "column"])),
-  blocks: Blocks,
+};
+const KinSpaceContainerShell = Schema.Struct({
+  ...containerFields,
+  blocks: Schema.Array(Schema.Unknown),
 });
+
+/** The part's shape, recursive, for types and JSON Schema; decoding walks it without recursion. */
+const KinSpacePartShape: Schema.Codec<KinSpaceBlock> = Schema.suspend(
+  (): Schema.Codec<KinSpaceBlock> =>
+    Schema.Union([
+      KinSpaceContainerShape,
+      KinSpaceListBlock,
+      KinSpaceFigure,
+      KinSpaceChart,
+      KinSpaceActions,
+      KinSpaceRecordBlock,
+      KinSpaceSlot,
+    ]),
+).annotate({ identifier: "KinSpacePart" });
+const KinSpaceContainerShape = Schema.Struct({
+  ...containerFields,
+  blocks: Schema.Array(KinSpacePartShape),
+}).annotate({ identifier: "KinSpaceContainer" });
+
+const decodeLeaf = SchemaParser.decodeUnknownEffect(KinSpaceLeafBlock);
+const decodeShell = SchemaParser.decodeUnknownEffect(KinSpaceContainerShell);
+const isContainerLike = (raw: unknown) =>
+  typeof raw === "object" &&
+  raw !== null &&
+  (raw as { readonly type?: unknown }).type === "container";
+
+interface Level {
+  readonly shell: typeof KinSpaceContainerShell.Type;
+  readonly out: Array<KinSpaceBlock>;
+}
+
+/**
+ * Decodes a container and everything in it through each part's own schema, depth first with an
+ * explicit stack: a recursive decode overflows the call stack near a thousand levels, and how
+ * deep a person nests is theirs to choose.
+ */
+const decodeContainerTree = Effect.fnUntraced(function* (
+  input: unknown,
+  ast: SchemaAST.Declaration,
+  options: SchemaAST.ParseOptions,
+) {
+  const levels: Array<Level> = [];
+  const at = (issue: SchemaIssue.Issue) => {
+    const path: Array<PropertyKey> = [];
+    for (const level of levels) path.push("blocks", level.out.length);
+    return new SchemaIssue.Composite(ast, [new SchemaIssue.Pointer(path, issue)], input, options);
+  };
+  levels.push({ shell: yield* decodeShell(input, options).pipe(Effect.mapError(at)), out: [] });
+  let whole: KinSpaceContainer | undefined;
+  while (levels.length > 0) {
+    const top = levels[levels.length - 1]!;
+    if (top.out.length === top.shell.blocks.length) {
+      levels.pop();
+      const built: KinSpaceContainer = { ...top.shell, blocks: top.out };
+      const parent = levels[levels.length - 1];
+      if (parent === undefined) whole = built;
+      else parent.out.push(built);
+      continue;
+    }
+    const raw = top.shell.blocks[top.out.length];
+    if (isContainerLike(raw))
+      levels.push({ shell: yield* decodeShell(raw, options).pipe(Effect.mapError(at)), out: [] });
+    else top.out.push(yield* decodeLeaf(raw, options).pipe(Effect.mapError(at)));
+  }
+  return whole!;
+});
+
+/** Gives the declared container its recursive shape in JSON Schema, so agents see its parts. */
+const containerShape = Schema.makeFilter<unknown>(() => true, {
+  representation: {
+    id: "kin/space/containerShape",
+    payload: null,
+    schemas: [KinSpaceContainerShape.ast],
+  },
+  toJsonSchema: ({ schemas }) => schemas[0]!,
+});
+
+export const KinSpaceContainer = Schema.declareConstructor<KinSpaceContainer>()(
+  [],
+  () => decodeContainerTree,
+  {
+    expected: "a space container",
+    toCodecJson: () =>
+      Schema.link<KinSpaceContainer>()(
+        Schema.Json.check(containerShape),
+        SchemaTransformation.transform({
+          decode: (raw) => raw as unknown as KinSpaceContainer,
+          encode: (container) => container as unknown as Schema.Json,
+        }),
+      ),
+  },
+);
+
+/** Any one part, a container with what it holds. */
+export const KinSpacePart: Schema.Codec<KinSpaceBlock> = Schema.Union([
+  KinSpaceContainer,
+  KinSpaceListBlock,
+  KinSpaceFigure,
+  KinSpaceChart,
+  KinSpaceActions,
+  KinSpaceRecordBlock,
+  KinSpaceSlot,
+]);
+const Blocks = Schema.Array(KinSpacePart);
 
 export const KinSpacePage = Schema.Struct({
   id: PageId,
@@ -278,47 +364,11 @@ export type KinSpacePage = typeof KinSpacePage.Type;
 export const KinSpaceBody = Schema.Struct({
   name: Label,
   version: Schema.Literal(1),
-  pages: Schema.Array(KinSpacePage).check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(KIN_SPACE_LIMITS.pages),
-  ),
+  pages: Schema.Array(KinSpacePage).check(Schema.isMinLength(1)),
   /** Left out of the dock; it still opens by its address, and `dock` true brings it back. */
   dock: Schema.optional(Schema.Literal(false)),
-}).check(
-  Schema.makeFilter((body) => kinSpaceTooBig(body) === undefined, {
-    expected: "a space within its sizes",
-  }),
-);
+});
 export type KinSpaceBody = typeof KinSpaceBody.Type;
-
-/**
- * Which size a definition passes, in words, or undefined: its parts, how deep containers nest,
- * its stored size. Read from plain data, so a change is measured before it decodes.
- */
-export function kinSpaceTooBig(body: {
-  readonly pages: ReadonlyArray<{ readonly blocks: ReadonlyArray<unknown> }>;
-}): string | undefined {
-  let parts = 0;
-  let depth = 0;
-  const walk = (blocks: ReadonlyArray<unknown>, level: number): void => {
-    for (const block of blocks) {
-      parts += 1;
-      if (typeof block !== "object" || block === null || !("blocks" in block)) continue;
-      if (!Array.isArray(block.blocks)) continue;
-      depth = Math.max(depth, level + 1);
-      if (level < KIN_SPACE_LIMITS.depth) walk(block.blocks, level + 1);
-    }
-  };
-  for (const page of body.pages) walk(page.blocks, 0);
-  if (parts > KIN_SPACE_LIMITS.parts)
-    return `A space holds ${KIN_SPACE_LIMITS.parts} parts in all; this has ${parts}.`;
-  if (depth > KIN_SPACE_LIMITS.depth)
-    return `Containers nest ${KIN_SPACE_LIMITS.depth} deep at most.`;
-  const bytes = new TextEncoder().encode(JSON.stringify(body)).length;
-  if (bytes > KIN_SPACE_LIMITS.bodyBytes)
-    return `A space keeps to ${KIN_SPACE_LIMITS.bodyBytes} bytes; this is ${bytes}.`;
-  return undefined;
-}
 
 /** A value as a space carries it: text (a day ISO, a person `person:<id>`), a number, money, a link. */
 export const KinSpaceValue = Schema.Union([
@@ -356,6 +406,55 @@ export const KinSpaceChangeNote = Schema.Struct({
 });
 export type KinSpaceChangeNote = typeof KinSpaceChangeNote.Type;
 
+export const KinSpaceSum = Schema.Struct({
+  amount: Schema.Number,
+  currency: Schema.NullOr(Schema.String),
+});
+export type KinSpaceSum = typeof KinSpaceSum.Type;
+
+/** How a date axis groups its records, chosen from how far apart they are. */
+export const KIN_SPACE_BUCKETS = ["day", "week", "month"] as const;
+export type KinSpaceBucket = (typeof KIN_SPACE_BUCKETS)[number];
+
+export const KinSpaceGroupSummary = Schema.Struct({
+  value: Schema.NullOr(Schema.String),
+  count: NonNegativeInt,
+  sums: Schema.optional(Schema.Array(KinSpaceSum)),
+  unseen: Schema.optional(Schema.Literal(true)),
+  /** Top rows of this group under the block's sort, for truthful outlines. */
+  sampleRows: Schema.optional(Schema.Array(KinSpaceRow)),
+});
+export type KinSpaceGroupSummary = typeof KinSpaceGroupSummary.Type;
+
+export const KinSpaceMissingCount = Schema.Struct({
+  field: KinSpaceFieldName,
+  count: NonNegativeInt,
+});
+export type KinSpaceMissingCount = typeof KinSpaceMissingCount.Type;
+
+/** Server-computed totals and group counts for one data block across all matching records. */
+export const KinSpaceBlockSummary = Schema.Struct({
+  id: PartId,
+  count: NonNegativeInt,
+  sums: Schema.optional(Schema.Array(KinSpaceSum)),
+  currency: Schema.optional(Schema.NullOr(Schema.String)),
+  unseen: Schema.optional(Schema.Literal(true)),
+  groups: Schema.optional(Schema.Array(KinSpaceGroupSummary)),
+  /** Date groups' span: each group's value is the day, the week's Monday, or the month (`YYYY-MM`). */
+  bucket: Schema.optional(Schema.Literals(KIN_SPACE_BUCKETS)),
+  /** Top rows of this block under its sort, for truthful outlines. */
+  sampleRows: Schema.optional(Schema.Array(KinSpaceRow)),
+  /** Exact count of matching rows missing key fields (total, dateField, groupBy, agg.field). */
+  missing: Schema.optional(Schema.Array(KinSpaceMissingCount)),
+});
+export type KinSpaceBlockSummary = typeof KinSpaceBlockSummary.Type;
+
+export const KinSpaceOpenedRecord = Schema.Struct({
+  list: KinSpaceList,
+  row: KinSpaceRow,
+});
+export type KinSpaceOpenedRecord = typeof KinSpaceOpenedRecord.Type;
+
 export const KinSpaceView = Schema.Struct({
   space: KinSpaceId,
   /** This person's definition: their own copy, or the starter one until they change it. */
@@ -363,28 +462,83 @@ export const KinSpaceView = Schema.Struct({
   from: Schema.Literals(["mine", "starter"]),
   /** Their copy's revision; 0 is none yet. A change is written over the revision read. */
   rev: NonNegativeInt,
-  /** Their last changes, newest first: who, from where, and why. */
+  /** Their latest changes, newest first: who, from where, and why. */
   history: Schema.Array(KinSpaceChangeNote),
+  /** Set when they made older changes too: the rev to read the next page of them before. */
+  historyBefore: Schema.optional(NonNegativeInt),
   /** The lists this person may add to from a space. */
   can: Schema.Struct({ add: Schema.Array(KinSpaceList) }),
   /** The reader, as a person field holds them. */
   me: Schema.String,
   people: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
-  /** Per list the definition reads that this person may read: its fields and their rows. */
+  /** Per list the definition reads that this person may read: its fields and first page of rows. */
   lists: Schema.Array(
     Schema.Struct({
       list: KinSpaceList,
       fields: Schema.Array(KinSpaceField),
       rows: Schema.Array(KinSpaceRow),
-      /** Rows past what is sent, left out. */
+      /** Rows past what is sent in this initial page; load more through `kin.spaces.rows`. */
       more: NonNegativeInt,
+      /** Total rows on the host for this list, across all pages. */
+      total: Schema.optional(NonNegativeInt),
+      /** Cursor for the next page, or null when all rows are sent. */
+      nextCursor: Schema.optional(KinNextPageCursor),
     }),
   ),
+  /** Totals, figures and group counts per data block, computed over all matching records on the host. */
+  summaries: Schema.optional(Schema.Array(KinSpaceBlockSummary)),
+  /** Direct reads for the opened record page's key, whatever page of the list it sits on. */
+  opened: Schema.optional(Schema.Array(KinSpaceOpenedRecord)),
+  /** The change number of the records a space reads when this view was built: a paged list's `sinceSeq`. */
+  seq: Schema.optional(NonNegativeInt),
+  /** What this reader's rows depend on besides record changes (access, sections, stages, the day); a paged list's `sinceStamp`. */
+  stamp: Schema.optional(Schema.String),
+  /** The company's time zone, whose calendar days "today" and date groups count in. */
+  zone: Schema.optional(Schema.String),
 });
 export type KinSpaceView = typeof KinSpaceView.Type;
 
-export const KinSpaceInput = Schema.Struct({ orgId: KinOrgId, space: KinSpaceId });
+export const KinSpaceInput = Schema.Struct({
+  orgId: KinOrgId,
+  space: KinSpaceId,
+  /** Opened record page id and key, so the host sends that record and its page summaries. */
+  openPage: Schema.optional(PartId),
+  openKey: Schema.optional(KinRecordKey),
+});
 export type KinSpaceInput = typeof KinSpaceInput.Type;
+
+export const KinSpaceRowsInput = Schema.Struct({
+  orgId: KinOrgId,
+  space: KinSpaceId,
+  part: PartId,
+  param: Schema.optional(Schema.String),
+  /** When set, page only the rows belonging to this group value (e.g. one board column). */
+  groupValue: Schema.optional(Schema.NullOr(Schema.String)),
+  /** When set, return only rows changed/removed since this records seq within the loaded prefix. */
+  sinceSeq: Schema.optional(NonNegativeInt),
+  /** With `sinceSeq`: the `stamp` the loaded rows were read at; a different one gets a whole page. */
+  sinceStamp: Schema.optional(Schema.String),
+  /** With `sinceSeq`: how many rows the reader holds from the top, however far they scrolled. */
+  window: Schema.optional(NonNegativeInt),
+  ...KinPageInputFields,
+});
+export type KinSpaceRowsInput = typeof KinSpaceRowsInput.Type;
+
+export const KinSpaceRowsDelta = Schema.Struct({
+  updated: Schema.Array(Schema.Struct({ index: NonNegativeInt, row: KinSpaceRow })),
+  removed: Schema.Array(KinRecordKey),
+});
+export type KinSpaceRowsDelta = typeof KinSpaceRowsDelta.Type;
+
+export const KinSpaceRowsResult = Schema.Struct({
+  rows: Schema.Array(KinSpaceRow),
+  /** Set when `sinceSeq` was supplied and only a small set of rows changed. */
+  delta: Schema.optional(KinSpaceRowsDelta),
+  /** What these rows were read at besides `seq`: the next request's `sinceStamp`. */
+  stamp: Schema.optional(Schema.String),
+  ...KinWorkPageFields,
+});
+export type KinSpaceRowsResult = typeof KinSpaceRowsResult.Type;
 
 export const KinSpaceListResult = Schema.Struct({
   spaces: Schema.Array(
@@ -471,14 +625,12 @@ export const KinSpaceShapeInput = Schema.Struct({
   ...KinSpaceInput.fields,
   /** The revision the change was made over; left out, the latest. */
   rev: Schema.optional(NonNegativeInt),
-  ops: Schema.optional(
-    Schema.Array(KinSpaceOpInput).check(Schema.isMaxLength(KIN_SPACE_LIMITS.opsPerChange)),
-  ),
+  ops: Schema.optional(Schema.Array(KinSpaceOpInput)),
   /** Back to before the last change. */
   undo: Schema.optional(Schema.Literal(true)),
   /** Back to an earlier revision; 0 is the starter layout. */
   restore: Schema.optional(NonNegativeInt),
-  why: Schema.optional(KinTrimmedText.check(Schema.isMaxLength(200))),
+  why: Schema.optional(KinTrimmedText),
 });
 export type KinSpaceShapeInput = typeof KinSpaceShapeInput.Type;
 
@@ -525,7 +677,7 @@ export type KinSpaceShapeResult = typeof KinSpaceShapeResult.Type;
 
 /**
  * What one person can build a space from: the block kinds (the same for everyone), the lists
- * they may read with their fields, what they may run from a block, the slots, and the sizes.
+ * they may read with their fields, what they may run from a block, and the slots.
  */
 export const KinSpaceCatalogue = Schema.Struct({
   spaces: KinSpaceListResult.fields.spaces,
@@ -533,19 +685,6 @@ export const KinSpaceCatalogue = Schema.Struct({
   sources: Schema.Array(Schema.Struct({ list: KinSpaceList, fields: Schema.Array(KinSpaceField) })),
   ops: Schema.Array(Schema.Struct({ id: Schema.String, list: KinSpaceList, what: Schema.String })),
   slots: Schema.Array(Schema.Struct({ id: Schema.String, what: Schema.String })),
-  limits: Schema.Struct({
-    pages: Schema.Number,
-    partsPerPlace: Schema.Number,
-    shows: Schema.Number,
-    valueChars: Schema.Number,
-    where: Schema.Number,
-    actions: Schema.Number,
-    opsPerChange: Schema.Number,
-    parts: Schema.Number,
-    depth: Schema.Number,
-    bodyBytes: Schema.Number,
-    paramChars: Schema.Number,
-  }),
 });
 export type KinSpaceCatalogue = typeof KinSpaceCatalogue.Type;
 
@@ -561,6 +700,11 @@ export const KinSpaceRpcs = [
     success: KinSpaceView,
     error,
     stream: true,
+  }),
+  Rpc.make("kin.spaces.rows", {
+    payload: KinSpaceRowsInput,
+    success: KinSpaceRowsResult,
+    error,
   }),
   Rpc.make("kin.spaces.change", {
     payload: KinSpaceChangeInput,
@@ -582,6 +726,7 @@ export const KinSpaceRpcs = [
 export const KIN_SPACE_RPC_SCOPES = {
   "kin.spaces.list": AuthKinChatScope,
   "kin.spaces.subscribe": AuthKinChatScope,
+  "kin.spaces.rows": AuthKinChatScope,
   "kin.spaces.change": AuthKinChatScope,
   "kin.spaces.shape": AuthKinChatScope,
   "kin.spaces.catalogue": AuthKinChatScope,
@@ -590,11 +735,17 @@ export const KIN_SPACE_RPC_SCOPES = {
 /** Every block of a definition, depth first, page by page. */
 export function kinSpaceBlocks(body: KinSpaceBody): ReadonlyArray<KinSpaceBlock> {
   const out: Array<KinSpaceBlock> = [];
-  const walk = (block: KinSpaceBlock) => {
-    out.push(block);
-    if (block.type === "container") for (const child of block.blocks) walk(child);
-  };
-  for (const page of body.pages) for (const block of page.blocks) walk(block);
+  const stack: Array<KinSpaceBlock> = [];
+  for (const page of body.pages) {
+    for (let i = page.blocks.length - 1; i >= 0; i -= 1) stack.push(page.blocks[i]!);
+    while (stack.length > 0) {
+      const block = stack.pop()!;
+      out.push(block);
+      if (block.type === "container") {
+        for (let i = block.blocks.length - 1; i >= 0; i -= 1) stack.push(block.blocks[i]!);
+      }
+    }
+  }
   return out;
 }
 
@@ -608,10 +759,11 @@ export const kinSpaceListOf = (block: KinSpaceBlock): KinSpaceList | null =>
         : (block.items[0]?.list ?? null)
       : null;
 
-/** The lists a definition reads, so the host reads only those. */
+/** The lists a definition reads, so the host reads only those; each action item its own. */
 export const kinSpaceListsRead = (body: KinSpaceBody): ReadonlyArray<KinSpaceList> => [
   ...new Set(
     kinSpaceBlocks(body).flatMap((block) => {
+      if (block.type === "actions") return block.items.map((item) => item.list);
       const list = kinSpaceListOf(block);
       return list === null ? [] : [list];
     }),
@@ -644,7 +796,7 @@ export const kinSpaceLayoutsFor = (fields: ReadonlyArray<KinSpaceField>) =>
   );
 
 const BLOCK_SCHEMAS = {
-  container: [KinSpaceContainer],
+  container: [KinSpaceContainerShell],
   list: KinSpaceListBlock.members,
   figure: [KinSpaceFigure],
   chart: [KinSpaceChart],
@@ -678,7 +830,7 @@ const BLOCK_NEEDS: Record<KinSpaceBlockType, string> = {
   chart: `chart is bar or line; axis is a choice, person or date field; agg as a figure's`,
   actions: `items: [{id, label, op: ${KIN_SPACE_ACTIONS.join(" | ")}, list, ask: fields asked for, set?: values it always sets}]`,
   record: `the page's own record (a page with param "key"): fields to show, changeable where the list lets the person`,
-  slot: `slot is ${KIN_SPACE_SLOTS.join(", ")}: a piece the app draws itself`,
+  slot: `slot is ${KIN_SPACE_SLOTS.join(", ")}: a piece the app draws itself; deal is the page's whole deal (a page with param "key"); closedDeals is the deals won and lost, a page at a time`,
 };
 
 /**
@@ -830,7 +982,28 @@ export function kinSpaceMisfits(
         for (const name of block.fields) known(name);
         break;
       case "actions":
-        for (const item of block.items) for (const name of item.ask) known(name);
+        for (const item of block.items) {
+          // Each item asks for its own list's fields, not the first item's.
+          const own = item.list === list ? offered : fieldsOf(item.list);
+          if (own === undefined) {
+            out.push({
+              code: "unknown_source",
+              part,
+              message: `${item.label} adds to ${item.list}, which isn't a list you can use.`,
+              allowed: readable,
+            });
+            continue;
+          }
+          const names = own.map((one) => one.name);
+          for (const name of item.ask)
+            if (!names.includes(name))
+              out.push({
+                code: "unknown_field",
+                part,
+                message: `${name} isn't a field on ${item.list} you can use.`,
+                allowed: names,
+              });
+        }
         break;
     }
   }
@@ -845,14 +1018,59 @@ export interface KinSpaceGroup {
 }
 
 const DAY = 86_400_000;
-/** "today", "today+7", "today-30" or an ISO day, as the start of that day in UTC milliseconds. */
-const dayOf = (text: string, now: number): number | null => {
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+const dayCounters = new Map<string, (ms: number) => number>();
+
+/**
+ * The calendar day a moment falls on in `zone` (the company's), as whole days since 1970-01-01 on
+ * that calendar; UTC without one. An offset is looked up once per UTC day, and per moment only on
+ * a day the zone's offset changes.
+ */
+export const kinSpaceDayIn = (zone: string | undefined): ((ms: number) => number) => {
+  if (zone === undefined || zone === "UTC") return (ms) => Math.floor(ms / DAY);
+  const known = dayCounters.get(zone);
+  if (known !== undefined) return known;
+  const offsetAt = (ms: number) =>
+    DateTime.zonedOffset(DateTime.makeZonedUnsafe(ms, { timeZone: zone }));
+  const byUtcDay = new Map<number, number | null>();
+  const count = (ms: number) => {
+    const utcDay = Math.floor(ms / DAY);
+    let steady = byUtcDay.get(utcDay);
+    if (steady === undefined) {
+      const start = offsetAt(utcDay * DAY);
+      steady = start === offsetAt(utcDay * DAY + DAY - 1) ? start : null;
+      byUtcDay.set(utcDay, steady);
+    }
+    return Math.floor((ms + (steady ?? offsetAt(ms))) / DAY);
+  };
+  dayCounters.set(zone, count);
+  return count;
+};
+
+/** The first moment of the calendar day after `now`'s in `zone`: when "today" next changes. */
+export const kinSpaceNextDayAt = (now: number, zone: string | undefined): number => {
+  const dayIn = kinSpaceDayIn(zone);
+  const today = dayIn(now);
+  let before = now;
+  let after = now + 2 * DAY;
+  while (after - before > 1) {
+    const middle = Math.floor((before + after) / 2);
+    if (dayIn(middle) > today) after = middle;
+    else before = middle;
+  }
+  return after;
+};
+
+/** "today", "today+7", "today-30", an ISO day or a moment, as its calendar day in the context's zone. */
+const dayOf = (text: string, context: KinSpaceContext): number | null => {
+  const dayIn = kinSpaceDayIn(context.zone);
   const relative = /^today(?:([+-])(\d{1,4}))?$/.exec(text);
-  const today = Math.floor(now / DAY) * DAY;
   if (relative !== null)
-    return today + (relative[1] === "-" ? -1 : 1) * Number(relative[2] ?? 0) * DAY;
+    return dayIn(context.now) + (relative[1] === "-" ? -1 : 1) * Number(relative[2] ?? 0);
   const at = Date.parse(text);
-  return Number.isNaN(at) ? null : Math.floor(at / DAY) * DAY;
+  if (Number.isNaN(at)) return null;
+  // A bare day names that calendar day wherever it is read.
+  return DATE_ONLY.test(text) ? Math.floor(at / DAY) : dayIn(at);
 };
 
 /** A value as text for comparing and grouping: a link by key, money by amount. */
@@ -874,6 +1092,8 @@ export interface KinSpaceContext {
   readonly now: number;
   /** The open page's record. */
   readonly param?: string | undefined;
+  /** The company's zone, whose calendar days "today" and date groups count in; UTC without one. */
+  readonly zone?: string | undefined;
 }
 
 const matches = (
@@ -909,13 +1129,15 @@ const matches = (
         if (at === null || !Number.isFinite(bound)) return false;
         return where.op === "before" ? at < bound : at > bound;
       }
-      const at = dayOf(value, context.now);
-      const bound = dayOf(one, context.now);
+      const at = dayOf(value, context);
+      const bound = dayOf(one, context);
       if (at === null || bound === null) return false;
       return where.op === "before" ? at < bound : at > bound;
     }
   }
 };
+
+const spaceCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
 /** A source's rows for one reader: those meeting every condition, sorted. */
 export function kinSpaceSourceRows(
@@ -952,14 +1174,58 @@ export function kinSpaceSourceRows(
         ? options.indexOf(x) - options.indexOf(y)
         : p !== null && q !== null
           ? p - q
-          : x.localeCompare(y, undefined, { numeric: true, sensitivity: "base" });
+          : spaceCollator.compare(x, y);
     return sort.dir === "desc" ? -order : order;
   });
 }
 
+/** Bucket granularity for a date axis chosen automatically from the span of the data. */
+export const kinSpaceDateBucket = (
+  rows: ReadonlyArray<KinSpaceRow>,
+  groupBy: string,
+): KinSpaceBucket => {
+  let min = Number.POSITIVE_INFINITY;
+  let max = Number.NEGATIVE_INFINITY;
+  for (const row of rows) {
+    const raw = kinSpaceValueKey(row.values[groupBy]);
+    if (raw === null) continue;
+    const ms = Date.parse(raw);
+    if (Number.isNaN(ms)) continue;
+    if (ms < min) min = ms;
+    if (ms > max) max = ms;
+  }
+  if (!Number.isFinite(min) || !Number.isFinite(max)) return "day";
+  const spanDays = (max - min) / DAY;
+  if (spanDays <= 90) return "day";
+  if (spanDays <= 540) return "week";
+  return "month";
+};
+
+const isoDayOf = (day: number) => DateTime.formatIsoDateUtc(DateTime.makeUnsafe(day * DAY));
+
+/** A date's group: its calendar day in the zone, that week's Monday, or the month (`YYYY-MM`). */
+const dateBucketKey = (
+  raw: string,
+  bucket: KinSpaceBucket,
+  context: KinSpaceContext,
+  labels: Map<number, string>,
+): string => {
+  const day = dayOf(raw, context);
+  if (day === null) return raw;
+  // 1970-01-01 (day 0) was a Thursday, 3 days after a Monday.
+  const first = bucket === "week" ? day - ((((day + 3) % 7) + 7) % 7) : day;
+  let label = labels.get(first);
+  if (label === undefined) {
+    label = bucket === "month" ? isoDayOf(first).slice(0, 7) : isoDayOf(first);
+    labels.set(first, label);
+  }
+  return label;
+};
+
 /**
- * Rows grouped by a field: a choice in its options' order, every option a group even when empty
- * (unless the source's own conditions rule it out), then any other value; none come last, under null.
+ * Rows grouped in a single pass: a choice in its options' order, every option a group even when
+ * empty (unless the source's own conditions rule it out), date fields bucketed by day/week/month
+ * based on data span, then any other value; none come last, under null.
  */
 export function kinSpaceGroups(
   source: KinSpaceSource,
@@ -977,20 +1243,32 @@ export function kinSpaceGroups(
         .filter((where) => where.field === groupBy)
         .every((where) => matches(where, option, context, field)),
     );
-  const keyOf = (row: KinSpaceRow) => kinSpaceValueKey(row.values[groupBy]);
-  const values = [
-    ...options,
-    ...new Set(
-      rows
-        .map(keyOf)
-        .filter((value): value is string => value !== null && !options.includes(value)),
-    ),
-  ];
-  const grouped = values.map((value) => ({
+  const isDate = field?.kind === "date";
+  const bucket = isDate ? kinSpaceDateBucket(rows, groupBy) : null;
+  const labels = new Map<number, string>();
+  const buckets = new Map<string, Array<KinSpaceRow>>();
+  for (const option of options) buckets.set(option, []);
+  const none: Array<KinSpaceRow> = [];
+  for (const row of rows) {
+    const raw = kinSpaceValueKey(row.values[groupBy]);
+    if (raw === null) {
+      none.push(row);
+      continue;
+    }
+    const key = bucket === null ? raw : dateBucketKey(raw, bucket, context, labels);
+    let list = buckets.get(key);
+    if (list === undefined) {
+      list = [];
+      buckets.set(key, list);
+    }
+    list.push(row);
+  }
+  const entries = [...buckets.entries()];
+  if (isDate) entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const grouped: Array<KinSpaceGroup> = entries.map(([value, groupRows]) => ({
     value,
-    rows: rows.filter((row) => keyOf(row) === value),
+    rows: groupRows,
   }));
-  const none = rows.filter((row) => keyOf(row) === null);
   return none.length === 0 ? grouped : [...grouped, { value: null, rows: none }];
 }
 

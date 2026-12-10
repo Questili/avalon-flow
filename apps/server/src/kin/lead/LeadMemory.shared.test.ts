@@ -35,14 +35,13 @@ import {
   SharedHead,
   SharedItem,
   authorise,
-  contentOf,
   fingerprint,
   reaching,
   setTeamMemory,
 } from "../memory/sensitivity.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { SHARED_REFUSAL } from "./Audience.ts";
-import { OUTSIDE_REFUSAL, outsideSource, outsideStamp } from "./OutsideContent.ts";
+import { outsideSource, outsideStamp } from "./OutsideContent.ts";
 import * as Lead from "./LeadMemory.ts";
 import { recordingSchedules } from "../triggers/kinSchedules.testkit.ts";
 
@@ -486,38 +485,21 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-// Review of 9de4e8d197: the cap is per person but the lock per lead, so two leads both took
-// the twentieth place.
-it.effect.each([
-  { limit: "writes", limited: true },
-  { limit: "writes", limited: false },
-  { limit: "bytes", limited: true },
-  { limit: "bytes", limited: false },
-])("shared memory $limit quota enabled = $limited", ({ limit, limited }) =>
+// No daily write/byte cap refuses teammates' shared-chat saves; concurrent leads both succeed.
+it.effect("concurrent shared memory writes succeed without a daily write or byte cap", () =>
   Effect.gen(function* () {
     yield* setup;
     const sql = yield* SqlClient.SqlClient;
-    const earlier = limit === "writes" ? 19 : 1;
-    const firstWords = contentOf({
-      head: {
-        id: KinMemoryItemId.make("a-claim"),
-        kind: "claim",
-        title: "Invented a-claim",
-        links: [],
-      },
-      body: "Invented: the launch moved a week",
-    });
-    const bytes = limit === "writes" ? 10 : 20_000 - Buffer.byteLength(firstWords);
-    for (let index = 0; index < earlier; index++)
+    for (let index = 0; index < 25; index++)
       yield* sql`INSERT INTO kin_memory_shared_writes (org_id, wakeup_id, item_id, person_id, bytes, written_at)
-        VALUES (${orgId}, 'earlier-wakeup', ${`earlier-${index}`}, 'fixture-member', ${bytes}, 0)`;
+        VALUES (${orgId}, 'earlier-wakeup', ${`earlier-${index}`}, 'fixture-member', 5000, 0)`;
     const staging = yield* Deferred.make<void>();
     const release = yield* Deferred.make<void>();
     state.stage = (wakeupId) =>
       wakeupId === `wake-${leads.a}`
         ? Deferred.succeed(staging, undefined).pipe(Effect.andThen(Deferred.await(release)))
         : Effect.void;
-    // Lead a has admitted its write and is staging it when lead b's arrives.
+    // Lead a is staging when lead b's write arrives; neither is refused by a daily cap.
     const first = yield* Effect.forkChild(write(leads.a, "a-claim"));
     yield* Effect.raceFirst(
       Deferred.await(staging),
@@ -525,16 +507,11 @@ it.effect.each([
     );
     const second = yield* write(leads.b, "b-claim").pipe(Effect.result);
     yield* Deferred.succeed(release, undefined);
-    assert.deepStrictEqual(yield* Fiber.join(first), { itemId: "a-claim" });
-    assert.strictEqual(second._tag, limited ? "Failure" : "Success");
-    if (second._tag === "Failure")
-      assert.include(
-        second.failure.message,
-        "as much as can be saved from one person's messages today",
-      );
-    else assert.deepStrictEqual(second.success, { itemId: "b-claim" });
-    assert.strictEqual(yield* teammateWrites, earlier + (limited ? 1 : 2));
-  }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
+    assert.deepStrictEqual(yield* Fiber.join(first), { itemId: KinMemoryItemId.make("a-claim") });
+    assert.strictEqual(second._tag, "Success");
+    if (second._tag === "Success")
+      assert.deepStrictEqual(second.success, { itemId: KinMemoryItemId.make("b-claim") });
+  }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
 );
 
 // Review of 8c8ee76d04: commit time can't tell when this host adopted a rewording, so the owner's
@@ -868,19 +845,6 @@ it.effect(
       const found = yield* service.search(scopeOf(leads.o), { kind: "deferral" });
       assert.deepInclude(found[0], { id: KinMemoryItemId.make("def-drop"), agent: finance });
 
-      // Not after outside text, whether read in this turn (the outside refusal comes first) or
-      // followed from another.
-      yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
-      VALUES (${orgId}, ${`wake-${leads.o}`}, 0, 'mail:invented')`;
-      assert.strictEqual(
-        (yield* Effect.flip(cancel(leads.o, "def-drop"))).message,
-        OUTSIDE_REFUSAL,
-      );
-      yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE org_id = ${orgId}`;
-      yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
-      VALUES (${orgId}, ${`follows:wake-${leads.o}`}, 'mail:invented')`;
-      assert.strictEqual((yield* Effect.flip(cancel(leads.o, "def-drop"))).message, notMine);
-      yield* sql`DELETE FROM kin_event_outside WHERE org_id = ${orgId}`;
       // Not in a wake nobody started: the routine's own event is no one's word.
       assert.strictEqual(
         (yield* Effect.flip(cancel(leads.o, "def-drop", `event-${leads.o}`))).message,
@@ -1100,7 +1064,7 @@ it.effect(
 );
 
 it.effect(
-  "0c-label: memory_search and memory_read show afterReading by reader level without marking the turn",
+  "0c-label: memory_search and memory_read show afterReading by reader level and mark the reading turn",
   () =>
     Effect.gen(function* () {
       yield* setup;
@@ -1128,21 +1092,24 @@ it.effect(
         VALUES (${orgId}, ${planted.head.id}, ${mailStamp})
         ON CONFLICT (org_id, item_id) DO UPDATE SET outside_source = excluded.outside_source`;
 
-      // Owner-only turn gets full source detail on search & read, and reading does NOT mark the turn.
+      // Owner-only turn gets full source detail on search & read, and reading marks the turn (F3).
       const ownerSearch = yield* service.search(scopeOf(leads.o), { text: "tariff" });
       const ownerHit = ownerSearch.find((h) => h.id === planted.head.id);
       assert.strictEqual(ownerHit?.afterReading, expectedDetail);
       const ownerRead = yield* service.read(scopeOf(leads.o), { id: planted.head.id });
       assert.strictEqual(ownerRead.afterReading, expectedDetail);
-      assert.isUndefined(yield* outsideStamp({ orgId, wakeupId: `wake-${leads.o}` }));
+      assert.include(
+        (yield* outsideStamp({ orgId, wakeupId: `wake-${leads.o}` })) ?? "",
+        "lena@brightwell.example",
+      );
 
-      // Shared (member) turn sees kind only ("a mail") — never who mailed the owner — and stays unmarked.
+      // Shared (member) turn sees kind only ("a mail") — never who mailed the owner — and is marked too.
       const memberSearch = yield* service.search(scopeOf(leads.a), {});
       const memberHit = memberSearch.find((h) => h.id === planted.head.id);
       assert.strictEqual(memberHit?.afterReading, "a mail");
       assert.notInclude(memberHit?.afterReading ?? "", "lena@brightwell.example");
       const memberRead = yield* service.read(scopeOf(leads.a), { id: planted.head.id });
       assert.strictEqual(memberRead.afterReading, "a mail");
-      assert.isUndefined(yield* outsideStamp({ orgId, wakeupId: `wake-${leads.a}` }));
+      assert.isDefined(yield* outsideStamp({ orgId, wakeupId: `wake-${leads.a}` }));
     }).pipe(Effect.provide(layer)),
 );

@@ -7,6 +7,9 @@ import {
   KinChatError,
   KinOrgId,
   KinPersonId,
+  type KinSpaceRow,
+  type KinSpaceRowsResult,
+  KinSpaceRowsInput,
   kinSpaceOutline,
   ThreadId,
 } from "@t3tools/contracts";
@@ -15,6 +18,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as Ref from "effect/Ref";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -32,7 +36,8 @@ import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.t
 import * as Deals from "../work/deals.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import * as Clients from "../work/ownerClients.ts";
-import { viewerOfPeople } from "../work/teamView.ts";
+import * as Work from "../work/ownerWork.ts";
+import { KIN_OWNER_LEVEL, keyedViewer, viewerOfPeople } from "../work/teamView.ts";
 import * as KinSpaces from "./KinSpaces.ts";
 
 // Invented company, people, prospects and deals only.
@@ -42,6 +47,7 @@ const id = (name: string) => KinPersonId.make(name);
 const who = (name: string) => [{ _tag: "person" as const, orgId, personId: id(name) }];
 const owner = who("rhea")[0]!;
 const isChatError = Schema.is(KinChatError);
+const decodeRowsInput = Schema.decodeEffect(KinSpaceRowsInput);
 
 const identity = Layer.mock(KinIdentity)({
   owner,
@@ -513,5 +519,1074 @@ describe("one rule for deal values", () => {
           assert.deepStrictEqual(all.open.values, [{ minor: 630_000, currency: "EUR" }], name);
         }
       }).pipe(Effect.provide(layer)),
+  );
+});
+
+describe("no ceilings and full paging", () => {
+  it.effect(
+    "saves and loads a space with 9 pages, 30 blocks in one container, 10 filters, 6 actions and a body over 32 KB",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const thirtyBlocks = Array.from({ length: 30 }, (_, index) => ({
+          id: `row-${index}`,
+          type: "list",
+          title: `Invented Block ${index} — ${"summary ".repeat(80).trim()}`,
+          layout: "rows",
+          source: {
+            list: "clients",
+            where: Array.from({ length: 10 }, (_, w) => ({
+              field: "source",
+              op: "not",
+              value: `skip-${w}-${"v".repeat(30)}`,
+            })),
+          },
+          columns: ["title", "source"],
+        }));
+        const saved = yield* shape("rhea", {
+          ops: [
+            ...Array.from({ length: 6 }, (_, index) => ({
+              op: "page.add" as const,
+              page: { id: `extra-${index}`, title: `Extra ${index}` },
+            })),
+            {
+              op: "add" as const,
+              into: "home",
+              part: { id: "big-box", type: "container", blocks: thirtyBlocks },
+            },
+            {
+              op: "add" as const,
+              into: "home",
+              part: {
+                id: "six-actions",
+                type: "actions",
+                items: Array.from({ length: 6 }, (_, index) => ({
+                  id: `act-${index}`,
+                  label: `Add prospect ${index}`,
+                  op: "record.add",
+                  list: "clients",
+                  ask: ["title"],
+                  set: { kind: "prospect" },
+                })),
+              },
+            },
+          ],
+        });
+        assert.isTrue(saved.ok);
+        const loaded = yield* KinSpaces.view(who("rhea"), { orgId, space: "prospects" });
+        assert.strictEqual(loaded.from, "mine");
+        assert.strictEqual(loaded.body.pages.length, 9);
+        assert.isAbove(new TextEncoder().encode(JSON.stringify(loaded.body)).length, 32_768);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("saves, loads and outlines a deeply nested container without stack overflow", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      let deep: Record<string, unknown> = { id: "leaf", type: "container", blocks: [] };
+      for (let depth = 1; depth <= 250; depth += 1) {
+        deep = { id: `level-${depth}`, type: "container", blocks: [deep] };
+      }
+      const saved = yield* shape("rhea", {
+        ops: [{ op: "add", into: "home", part: deep }],
+      });
+      assert.isTrue(saved.ok);
+      const loaded = yield* KinSpaces.view(who("rhea"), { orgId, space: "prospects" });
+      assert.strictEqual(loaded.from, "mine");
+      const outline = kinSpaceOutline(loaded, Date.parse(at));
+      assert.isTrue(outline.parts.some((part) => part.id === "leaf"));
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "pages over 600+ seeded clients without a silent stop, and computes list and figure totals over all of them",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const baseTime = Date.parse(at);
+        const bulk = Array.from({ length: 620 }, (_, index) => {
+          const n = index + 1;
+          return {
+            org_id: orgId,
+            record_id: `rec-bulk-${n}`,
+            register_id: "clients",
+            key: `CL-B${n}`,
+            title: `Invented Prospect ${n}`,
+            state: "open",
+            owner_kind: "person",
+            owner_id: "rhea",
+            side: "ours",
+            category: "prospect",
+            sensitive: 0,
+            confirmed: 1,
+            notes: "",
+            fields_json: "{}",
+            rev: 1,
+            created_by_kind: "person",
+            created_by_id: "rhea",
+            origin_key: `bulk-origin-${n}`,
+            created_at: baseTime + n,
+            updated_at: baseTime + n,
+          };
+        });
+        const [firstBulk, ...restBulk] = bulk;
+        yield* sql`INSERT INTO kin_records ${sql.insert([firstBulk!, ...restBulk])}`;
+        // 2 seeded prospects + 620 inserted = 622 prospects total.
+        const view = yield* KinSpaces.view(who("rhea"), { orgId, space: "prospects" });
+        const clientsList = view.lists.find((one) => one.list === "clients")!;
+        assert.strictEqual(clientsList.rows.length, 50);
+        assert.strictEqual(clientsList.total, 622);
+        assert.strictEqual(clientsList.more, 572);
+        assert.isNotNull(clientsList.nextCursor);
+
+        const listSummary = view.summaries?.find((one) => one.id === "prospects");
+        const figureSummary = view.summaries?.find((one) => one.id === "prospect-count");
+        assert.strictEqual(listSummary?.count, 622);
+        assert.strictEqual(figureSummary?.count, 622);
+        assert.deepStrictEqual(figureSummary?.sums, [{ amount: 622, currency: null }]);
+
+        const outline = kinSpaceOutline(view, baseTime);
+        assert.strictEqual(outline.parts.find((one) => one.id === "prospects")?.count, 622);
+        assert.strictEqual(outline.parts.find((one) => one.id === "prospect-count")?.value, "622");
+
+        // Page through all matching rows via KinSpaces.rows until nextCursor is null.
+        const seen = new Set<string>();
+        let cursor: string | undefined;
+        let hasMore = true;
+        let pages = 0;
+        while (hasMore) {
+          const page = yield* KinSpaces.rows(who("rhea"), {
+            orgId,
+            space: "prospects",
+            part: "prospects",
+            limit: 100,
+            ...(cursor === undefined ? {} : { cursor }),
+          });
+          assert.strictEqual(page.total, 622);
+          for (const row of page.rows) seen.add(row.key);
+          pages += 1;
+          cursor = page.nextCursor ?? undefined;
+          hasMore = page.nextCursor !== null;
+        }
+        assert.strictEqual(seen.size, 622);
+        assert.strictEqual(pages, 7);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("stores a 500-character change note whole without truncation", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const longNote = "Invented detailed rationale: " + "w".repeat(480);
+      assert.isAbove(longNote.length, 500);
+      const saved = yield* shape("rhea", {
+        ops: [{ op: "name", name: "Prospects Hub" }],
+        why: longNote,
+      });
+      assert.isTrue(saved.ok);
+      const view = yield* KinSpaces.view(who("rhea"), { orgId, space: "prospects" });
+      assert.strictEqual(view.history[0]?.why, longNote);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "H3: opens record 51+ directly by link and computes record-page figures over all matching records",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const baseTime = Date.parse(at);
+        const bulk = Array.from({ length: 120 }, (_, index) => {
+          const n = index + 1;
+          return {
+            org_id: orgId,
+            record_id: `rec-h3-${n}`,
+            register_id: "clients",
+            key: `CL-H${n}`,
+            title: `Invented Linked Client ${n}`,
+            state: "open",
+            owner_kind: "person",
+            owner_id: "rhea",
+            side: "ours",
+            category: "prospect",
+            sensitive: 0,
+            confirmed: 1,
+            notes: "",
+            fields_json: "{}",
+            rev: 1,
+            created_by_kind: "person",
+            created_by_id: "rhea",
+            origin_key: `h3-origin-${n}`,
+            created_at: baseTime + n,
+            updated_at: baseTime + n,
+          };
+        });
+        const [firstBulk, ...restBulk] = bulk;
+        yield* sql`INSERT INTO kin_records ${sql.insert([firstBulk!, ...restBulk])}`;
+
+        // Add a figure on the `prospect` record page counting all deals for `$param.key`.
+        const addFig = yield* shape("rhea", {
+          ops: [
+            {
+              op: "add",
+              into: "prospect",
+              part: {
+                id: "prospect-deal-count",
+                type: "figure",
+                title: "Deals for this client",
+                source: {
+                  list: "deals",
+                  where: [{ field: "party", op: "is", value: "$param.key" }],
+                },
+                agg: { op: "count" },
+              },
+            },
+          ],
+        });
+        assert.isTrue(addFig.ok);
+
+        // Seed 60 deals for CL-H1 (which is the oldest client, well past the first 50!).
+        const bulkDeals = Array.from({ length: 60 }, (_, index) => {
+          const n = index + 1;
+          return {
+            org_id: orgId,
+            record_id: `rec-h3-deal-${n}`,
+            register_id: "deals",
+            key: `DL-H${n}`,
+            title: `Invented Deal ${n}`,
+            state: "open",
+            owner_kind: "person",
+            owner_id: "rhea",
+            party_id: "rec-h3-1",
+            side: "ours",
+            category: null,
+            sensitive: 0,
+            confirmed: 1,
+            notes: "",
+            fields_json: JSON.stringify({
+              stage: "new",
+              value: { minor: 10_000, currency: "EUR" },
+            }),
+            rev: 1,
+            created_by_kind: "person",
+            created_by_id: "rhea",
+            origin_key: `h3-deal-origin-${n}`,
+            created_at: baseTime + n,
+            updated_at: baseTime + n,
+          };
+        });
+        const [firstDeal, ...restDeals] = bulkDeals;
+        yield* sql`INSERT INTO kin_records ${sql.insert([firstDeal!, ...restDeals])}`;
+
+        // Open CL-H1 by link (it is outside the first 50 clients, which are newest-first CL-H120..CL-H71).
+        const view = yield* KinSpaces.view(who("rhea"), {
+          orgId,
+          space: "prospects",
+          openPage: "prospect",
+          openKey: "CL-H1",
+        });
+        const firstPageKeys = new Set(
+          view.lists.find((one) => one.list === "clients")!.rows.map((r) => r.key),
+        );
+        assert.isFalse(firstPageKeys.has("CL-H1"));
+        const opened = view.opened?.find(
+          (one) => one.list === "clients" && one.row.key === "CL-H1",
+        );
+        assert.isDefined(opened);
+        assert.strictEqual(opened?.row.values.title, "Invented Linked Client 1");
+
+        // Record-page figure counts all 60 deals for CL-H1, not just the first 50.
+        const recordFig = view.summaries?.find((one) => one.id === "prospect-deal-count");
+        assert.strictEqual(recordFig?.count, 60);
+        assert.deepStrictEqual(recordFig?.sums, [{ amount: 60, currency: null }]);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "S3 & S4: pages a single board column via groupValue and builds truthful outlines with top titles and truncation notice",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const baseTime = Date.parse(at);
+        const bulk = Array.from({ length: 80 }, (_, index) => {
+          const n = index + 1;
+          return {
+            org_id: orgId,
+            record_id: `rec-s4-${n}`,
+            register_id: "clients",
+            key: `CL-S${n}`,
+            // Alphabetically first title sits at the oldest timestamp (outside raw first 50).
+            title: n === 1 ? "AAA Invented First Alphabetical" : `ZZZ Invented Client ${n}`,
+            state: "open",
+            owner_kind: "person",
+            owner_id: "rhea",
+            side: "ours",
+            category: "prospect",
+            sensitive: 0,
+            confirmed: 1,
+            notes: "",
+            fields_json: "{}",
+            rev: 1,
+            created_by_kind: "person",
+            created_by_id: "rhea",
+            origin_key: `s4-origin-${n}`,
+            created_at: baseTime + n,
+            updated_at: baseTime + n,
+          };
+        });
+        const [firstBulk, ...restBulk] = bulk;
+        yield* sql`INSERT INTO kin_records ${sql.insert([firstBulk!, ...restBulk])}`;
+
+        // Sort prospects list alphabetically by title asc.
+        const sorted = yield* shape("rhea", {
+          ops: [
+            {
+              op: "set",
+              part: "prospects",
+              props: {
+                source: {
+                  list: "clients",
+                  where: [{ field: "kind", op: "is", value: "prospect" }],
+                  sort: { field: "title", dir: "asc" },
+                },
+              },
+            },
+          ],
+        });
+        assert.isTrue(sorted.ok);
+        // Item 8: web view omits sampleRows & missing, while agent outline view includes them.
+        const webView = yield* KinSpaces.view(who("rhea"), { orgId, space: "prospects" });
+        assert.isNumber(webView.seq);
+        assert.isTrue(
+          webView.summaries?.every((s) => s.sampleRows === undefined && s.missing === undefined),
+        );
+        const rheaViewer = yield* KinSpaces.viewerFor(who("rhea"), orgId);
+        const { view: outlineView } = yield* KinSpaces.viewWithMeta(
+          who("rhea"),
+          { orgId, space: "prospects" },
+          rheaViewer,
+          true,
+        );
+        const outline = kinSpaceOutline(outlineView, baseTime);
+        // Real top title under alphabetical sort appears even though CL-S1 is outside raw page 1.
+        assert.include(outline.text, "AAA Invented First Alphabetical");
+        assert.include(outline.text, "showing first 3 of 82");
+
+        // Board column paging via groupValue.
+        const colPage = yield* KinSpaces.rows(who("rhea"), {
+          orgId,
+          space: "prospects",
+          part: "pipeline",
+          groupValue: "new",
+          limit: 2,
+        });
+        assert.strictEqual(colPage.total, 3);
+        assert.strictEqual(colPage.rows.length, 2);
+        assert.strictEqual(colPage.nextCursor, "o:2");
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "S5: skips writing a duplicate revision when a change produces an identical layout",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const first = yield* shape("rhea", {
+          ops: [{ op: "name", name: "Prospects" }],
+        });
+        assert.isTrue(first.ok);
+        assert.strictEqual(first.rev, 0);
+        const [{ count: beforeCount } = { count: -1 }] = yield* sql<{ count: number }>`
+        SELECT COUNT(*) AS count FROM kin_space_shapes WHERE org_id = ${orgId} AND person_id = 'rhea'`;
+        assert.strictEqual(beforeCount, 0);
+
+        const renamed = yield* shape("rhea", {
+          ops: [{ op: "name", name: "My Prospects" }],
+        });
+        assert.isTrue(renamed.ok);
+        assert.strictEqual(renamed.rev, 1);
+
+        const sameAgain = yield* shape("rhea", {
+          ops: [{ op: "name", name: "My Prospects" }],
+          why: "No-op rename with custom note",
+        });
+        assert.isTrue(sameAgain.ok);
+        assert.strictEqual(sameAgain.rev, 1);
+        if (sameAgain.ok) assert.strictEqual(sameAgain.receipt, "No change");
+        const [{ count: afterCount } = { count: -1 }] = yield* sql<{ count: number }>`
+        SELECT COUNT(*) AS count FROM kin_space_shapes WHERE org_id = ${orgId} AND person_id = 'rhea'`;
+        assert.strictEqual(afterCount, 1);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "Round 3: undo skips duplicate earlier revisions and back-to-starter stores no duplicate null rows",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const r1 = yield* shape("rhea", { ops: [{ op: "name", name: "First Name" }] });
+        assert.isTrue(r1.ok);
+        const r2 = yield* shape("rhea", { ops: [{ op: "name", name: "Second Name" }] });
+        assert.isTrue(r2.ok);
+        // Simulate a legacy duplicate revision 3 with the same body as rev 2 pointing undoTo -> 2.
+        const [rev2Row] = yield* sql<{ body: string | null }>`SELECT body_json AS body
+          FROM kin_space_shapes WHERE org_id = ${orgId} AND person_id = 'rhea' AND rev = 2`;
+        yield* sql`INSERT INTO kin_space_shapes
+            (org_id, space_id, person_id, rev, body_json, undo_to, set_by, via, set_at, why)
+          VALUES (${orgId}, 'prospects', 'rhea', 3, ${rev2Row!.body}, 2, 'person:rhea', 'rpc', 1, 'dup')`;
+
+        // Undo from rev 3 must walk past identical rev 2 and land on "First Name" (rev 1's body).
+        const undone = yield* shape("rhea", { undo: true });
+        assert.isTrue(undone.ok);
+        assert.strictEqual(undone.rev, 4);
+        assert.strictEqual(
+          (yield* KinSpaces.view(who("rhea"), { orgId, space: "prospects" })).body.name,
+          "First Name",
+        );
+
+        // Restoring starter (0) writes one null row; restoring 0 again is a no-op (no duplicate null).
+        const toStarter = yield* shape("rhea", { restore: 0 });
+        assert.isTrue(toStarter.ok);
+        assert.strictEqual(toStarter.rev, 5);
+        const toStarterAgain = yield* shape("rhea", { restore: 0 });
+        assert.isTrue(toStarterAgain.ok);
+        assert.strictEqual(toStarterAgain.rev, 5);
+        if (toStarterAgain.ok) assert.strictEqual(toStarterAgain.receipt, "No change");
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "Round 3: today filters advance past midnight without writes, deal stage changes clear cache, and cache evicts stale org entries",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        // Set TestClock to 2026-12-09.
+        const dec09 = Date.parse("2026-12-09T12:00:00.000Z");
+        yield* TestClock.setTime(dec09);
+        // Give one deal an expected date of 2026-12-10 (after Dec 09, before Dec 12).
+        const partyKey = (yield* Clients.createParty([owner], {
+          orgId,
+          name: "Invented Clock Co",
+          clientRequestId: "clock-party",
+          prospect: true,
+        })).key;
+        yield* Deals.create([owner], {
+          orgId,
+          party: partyKey,
+          title: "Invented Timed Deal",
+          clientRequestId: "clock-deal",
+          value: { minor: 50_000, currency: "EUR" },
+          owner: { _tag: "person", personId: id("rhea") },
+          expectedOn: "2026-12-10",
+        });
+        const added = yield* shape("rhea", {
+          ops: [
+            {
+              op: "add",
+              into: "home",
+              part: {
+                id: "future-deals",
+                type: "figure",
+                title: "Expected after today",
+                source: {
+                  list: "deals",
+                  where: [{ field: "expected", op: "after", value: "today" }],
+                },
+                agg: { op: "count" },
+              },
+            },
+          ],
+        });
+        assert.isTrue(added.ok);
+
+        const vDec09 = yield* KinSpaces.view(who("rhea"), { orgId, space: "prospects" });
+        assert.strictEqual(vDec09.summaries?.find((s) => s.id === "future-deals")?.count, 1);
+
+        // Advance clock 3 days to 2026-12-12 with NO writes -> count must drop to 0.
+        yield* TestClock.setTime(Date.parse("2026-12-12T12:00:00.000Z"));
+        const vDec12 = yield* KinSpaces.view(who("rhea"), { orgId, space: "prospects" });
+        assert.strictEqual(vDec12.summaries?.find((s) => s.id === "future-deals")?.count, 0);
+
+        // Item 10: changing deal stages in kin_registers clears the cache immediately.
+        const beforeStages = vDec12.lists
+          .find((l) => l.list === "deals")
+          ?.fields.find((f) => f.name === "stage")
+          ?.options?.map((o) => o.name);
+        assert.isDefined(beforeStages);
+        const [reg] = yield* sql<{ def: string | null }>`SELECT definition_json AS def
+          FROM kin_registers WHERE org_id = ${orgId} AND register_id = 'deals'`;
+        const parsed = reg?.def ? (JSON.parse(reg.def) as Record<string, unknown>) : {};
+        const nextStages = [
+          { id: "new", name: "Invented Custom Stage" },
+          { id: "won", name: "Won" },
+        ];
+        yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at, definition_json)
+          VALUES (${orgId}, 'deals', 'Deals', 'DL', 1, 0, ${JSON.stringify({ ...parsed, stages: nextStages })})
+          ON CONFLICT (org_id, register_id) DO UPDATE SET definition_json = excluded.definition_json`;
+        const afterStageView = yield* KinSpaces.view(who("rhea"), { orgId, space: "prospects" });
+        const afterStages = afterStageView.lists
+          .find((l) => l.list === "deals")
+          ?.fields.find((f) => f.name === "stage")
+          ?.options?.map((o) => o.name);
+        assert.include(afterStages ?? [], "Invented Custom Stage");
+
+        // Item 3: cache evicts older org entries when the company's token moves.
+        yield* KinSpaces.view(who("zoya"), { orgId, space: "prospects" });
+        yield* KinSpaces.view(who("mira"), { orgId, space: "prospects" });
+        assert.isAtLeast(KinSpaces.cachedViewerCount(sql), 3);
+        yield* Clients.createParty([owner], {
+          orgId,
+          name: "Invented Eviction Trigger",
+          clientRequestId: "evict-party",
+          prospect: true,
+        });
+        yield* KinSpaces.view(who("rhea"), { orgId, space: "prospects" });
+        // Only Rhea's fresh entry remains for this org; Zoya and Mira's older-token entries were dropped.
+        assert.strictEqual(KinSpaces.cachedViewerCount(sql), 1);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "Round 3: KinSpaces.rows with sinceSeq returns only changed/removed rows in delta",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const v1 = yield* KinSpaces.view(who("rhea"), { orgId, space: "prospects" });
+        const seq1 = v1.seq!;
+        // Create one new prospect -> bumps seq by 1.
+        const added = yield* Clients.createParty([owner], {
+          orgId,
+          name: "Invented Delta Prospect",
+          clientRequestId: "delta-1",
+          prospect: true,
+        });
+        const deltaPage = yield* KinSpaces.rows(who("rhea"), {
+          orgId,
+          space: "prospects",
+          part: "prospects",
+          limit: 50,
+          sinceSeq: seq1,
+          sinceStamp: v1.stamp,
+        });
+        assert.isDefined(deltaPage.delta);
+        assert.deepStrictEqual(deltaPage.rows, []);
+        assert.strictEqual(deltaPage.delta!.updated.length, 1);
+        assert.strictEqual(deltaPage.delta!.updated[0]!.row.key, added.key);
+        assert.deepStrictEqual(deltaPage.delta!.removed, []);
+      }).pipe(Effect.provide(layer)),
+  );
+});
+
+describe("round four: what an open page is sent", () => {
+  const space = { orgId, space: "prospects" } as const;
+  const rowsFor = (name: string, input: Omit<KinSpaceRowsInput, "orgId" | "space">) =>
+    KinSpaces.rows(who(name), { orgId, space: "prospects", ...input });
+  /** Everything a list holds for this reader, page by page. */
+  const allRows = (name: string, part: string) =>
+    Effect.gen(function* () {
+      const held: Array<KinSpaceRow> = [];
+      let cursor: string | undefined;
+      let first: KinSpaceRowsResult | undefined;
+      do {
+        const page = yield* rowsFor(name, {
+          part,
+          limit: 100,
+          ...(cursor === undefined ? {} : { cursor }),
+        });
+        first ??= page;
+        held.push(...page.rows);
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor !== undefined);
+      return { rows: held, seq: first!.seq!, stamp: first!.stamp };
+    });
+  /** What a page does with a delta: the web's `applySpaceRowsDelta`, in short. */
+  const applied = (held: ReadonlyArray<KinSpaceRow>, result: KinSpaceRowsResult, size: number) => {
+    const drop = new Set([
+      ...result.delta!.removed,
+      ...result.delta!.updated.map((u) => u.row.key),
+    ]);
+    const next = held.filter((row) => !drop.has(row.key));
+    for (const one of result.delta!.updated)
+      next.splice(Math.min(one.index, next.length), 0, one.row);
+    return next.slice(0, size);
+  };
+  const prospects = (count: number) =>
+    Effect.forEach(
+      Array.from({ length: count }, (_, index) => index),
+      (index) =>
+        Clients.createParty([owner], {
+          orgId,
+          name: `Invented Prospect ${String(index).padStart(3, "0")}`,
+          clientRequestId: `many-${index}`,
+          prospect: true,
+        }),
+    );
+  const rename = (key: string, name: string) =>
+    Effect.gen(function* () {
+      const party = (yield* Clients.party([owner], { orgId, key })).party;
+      yield* Clients.updateParty([owner], { orgId, key, rev: party.rev, name });
+    });
+  const zoned = (zone: string) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_trigger_settings (org_id, time_zone, morning_brief, evening_summary,
+          dream, full_rebuild_weekday, owner_check_weekday, owner_check, quiet_hours_json)
+        VALUES (${orgId}, ${zone}, '09:00', '18:00', '02:00', 1, 1, '10:00', '{}')`;
+    });
+  const expectedAfterToday = Effect.gen(function* () {
+    const partyKey = (yield* Clients.createParty([owner], {
+      orgId,
+      name: "Invented Clock Co",
+      clientRequestId: "clock-party",
+      prospect: true,
+    })).key;
+    yield* Deals.create([owner], {
+      orgId,
+      party: partyKey,
+      title: "Invented Timed Deal",
+      clientRequestId: "clock-deal",
+      value: { minor: 50_000, currency: "EUR" },
+      owner: { _tag: "person", personId: id("rhea") },
+      expectedOn: "2026-12-10",
+    });
+    const added = yield* shape("rhea", {
+      ops: [
+        {
+          op: "add",
+          into: "home",
+          part: {
+            id: "future-deals",
+            type: "figure",
+            title: "Expected after today",
+            source: { list: "deals", where: [{ field: "expected", op: "after", value: "today" }] },
+            agg: { op: "count" },
+          },
+        },
+      ],
+    });
+    assert.isTrue(added.ok);
+  });
+  const futureCount = (view: {
+    readonly summaries?: ReadonlyArray<{ id: string; count?: number }>;
+  }) => view.summaries?.find((one) => one.id === "future-deals")?.count;
+
+  it.effect("A: a reader scrolled past 100 rows is kept current by delta over all they hold", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* prospects(150);
+      const before = yield* allRows("rhea", "prospects");
+      assert.isAbove(before.rows.length, 140);
+      // The request decodes with a window past any page size.
+      const input = yield* decodeRowsInput({
+        orgId,
+        space: "prospects",
+        part: "prospects",
+        sinceSeq: before.seq,
+        sinceStamp: before.stamp,
+        window: before.rows.length,
+      });
+      const deep = before.rows[120]!.key;
+      yield* rename(deep, "Invented Prospect renamed far down");
+      const result = yield* KinSpaces.rows(who("rhea"), input);
+      assert.isDefined(result.delta);
+      assert.deepStrictEqual(result.rows, []);
+      const after = yield* allRows("rhea", "prospects");
+      assert.deepStrictEqual(
+        applied(before.rows, result, before.rows.length).map((row) => [row.key, row.values.title]),
+        after.rows.map((row) => [row.key, row.values.title]),
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "A2: rows sent again for a held window past a page come a page at a time, and the cursor reaches every row",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        yield* prospects(150);
+        const before = yield* allRows("rhea", "prospects");
+        assert.isAbove(before.rows.length, 140);
+        const first = yield* rowsFor("rhea", {
+          part: "prospects",
+          sinceSeq: before.seq,
+          sinceStamp: "an older stamp",
+          window: before.rows.length,
+        });
+        assert.isUndefined(first.delta);
+        assert.strictEqual(first.rows.length, 100);
+        assert.strictEqual(first.nextCursor, "o:100");
+        const held = [...first.rows];
+        let cursor = first.nextCursor ?? undefined;
+        while (cursor !== undefined) {
+          const page = yield* rowsFor("rhea", { part: "prospects", cursor, limit: 100 });
+          held.push(...page.rows);
+          cursor = page.nextCursor ?? undefined;
+        }
+        assert.deepStrictEqual(
+          held.map((row) => row.key),
+          before.rows.map((row) => row.key),
+        );
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "B and J: a client made confidential, or Money switched off, sends the rows again and names no hidden key",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        // Confidential: Zoya held the prospect; now she may not see it, so it is never named.
+        const held = yield* allRows("zoya", "prospects");
+        const hidden = held.rows.find((row) => row.values.title === "Invented Kestrel Yoga")!.key;
+        const party = (yield* Clients.party([owner], { orgId, key: hidden })).party;
+        yield* Clients.updateParty([owner], {
+          orgId,
+          key: hidden,
+          rev: party.rev,
+          sensitive: true,
+        });
+        const afterLabel = yield* rowsFor("zoya", {
+          part: "prospects",
+          sinceSeq: held.seq,
+          sinceStamp: held.stamp,
+          window: held.rows.length,
+        });
+        assert.isUndefined(afterLabel.delta);
+        assert.notInclude(JSON.stringify(afterLabel), hidden);
+        assert.isAbove(afterLabel.rows.length, 0);
+        // A new confidential prospect she never saw is never named either.
+        const before = yield* allRows("zoya", "prospects");
+        const secret = (yield* Clients.createParty([owner], {
+          orgId,
+          name: "Invented Quiet Prospect",
+          clientRequestId: "quiet",
+          prospect: true,
+          sensitive: true,
+        })).key;
+        const afterNew = yield* rowsFor("zoya", {
+          part: "prospects",
+          sinceSeq: before.seq,
+          sinceStamp: before.stamp,
+          window: before.rows.length,
+        });
+        assert.notInclude(JSON.stringify(afterNew), secret);
+
+        // Money: Mira read every deal's value; switched off, she reads none she doesn't look after.
+        const money = yield* allRows("mira", "pipeline");
+        assert.isTrue(money.rows.some((row) => row.values.value !== null));
+        yield* sql`UPDATE kin_people SET sees_money = 0 WHERE person_id = 'mira'`;
+        const noMoney = yield* rowsFor("mira", {
+          part: "pipeline",
+          sinceSeq: money.seq,
+          sinceStamp: money.stamp,
+          window: money.rows.length,
+        });
+        assert.isUndefined(noMoney.delta);
+        assert.strictEqual(noMoney.rows.length, money.rows.length);
+        assert.isTrue(noMoney.rows.every((row) => row.values.value === null));
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("C: a write to records no space reads sends an open page nothing", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sent = yield* Ref.make(0);
+      const first = yield* Deferred.make<void>();
+      yield* KinSpaces.subscribe(who("rhea"), space).pipe(
+        Stream.tap(() => Ref.update(sent, (n) => n + 1)),
+        Stream.tap(() => Deferred.succeed(first, undefined)),
+        Stream.runDrain,
+        Effect.forkChild,
+      );
+      yield* Deferred.await(first);
+      const seqBefore = (yield* KinSpaces.view(who("rhea"), space)).seq;
+      yield* Work.create([owner], { orgId, clientRequestId: "unrelated", title: "Invented chore" });
+      yield* TestClock.adjust("2 seconds");
+      assert.strictEqual(yield* Ref.get(sent), 1);
+      assert.strictEqual((yield* KinSpaces.view(who("rhea"), space)).seq, seqBefore);
+      // A prospect is something the page shows: that one is sent.
+      yield* Clients.createParty([owner], {
+        orgId,
+        name: "Invented Shown Prospect",
+        clientRequestId: "shown",
+        prospect: true,
+      });
+      yield* TestClock.adjust("2 seconds");
+      assert.strictEqual(yield* Ref.get(sent), 2);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("H: an open page's today figures move at the company's midnight with no write", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* zoned("UTC");
+      yield* TestClock.setTime(Date.parse("2026-12-09T12:00:00.000Z"));
+      yield* expectedAfterToday;
+      const counts = yield* Ref.make<Array<number | undefined>>([]);
+      const first = yield* Deferred.make<void>();
+      yield* KinSpaces.subscribe(who("rhea"), space).pipe(
+        Stream.tap((view) => Ref.update(counts, (all) => [...all, futureCount(view)])),
+        Stream.tap(() => Deferred.succeed(first, undefined)),
+        Stream.runDrain,
+        Effect.forkChild,
+      );
+      yield* Deferred.await(first);
+      assert.deepStrictEqual(yield* Ref.get(counts), [1]);
+      yield* TestClock.adjust("6 hours");
+      assert.deepStrictEqual(yield* Ref.get(counts), [1]);
+      yield* TestClock.adjust("6 hours");
+      yield* TestClock.adjust("1 second");
+      assert.deepStrictEqual(yield* Ref.get(counts), [1, 0]);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("I: today is the company's day, not the server's: +5:30 and -5:00", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* zoned("Asia/Kolkata");
+      yield* TestClock.setTime(Date.parse("2026-12-09T18:00:00.000Z"));
+      yield* expectedAfterToday;
+      // 23:30 on the 9th in Kolkata: the deal is still after today.
+      assert.strictEqual(futureCount(yield* KinSpaces.view(who("rhea"), space)), 1);
+      // 00:01 on the 10th there, still the 9th in UTC: it is today now.
+      yield* TestClock.setTime(Date.parse("2026-12-09T18:31:00.000Z"));
+      assert.strictEqual(futureCount(yield* KinSpaces.view(who("rhea"), space)), 0);
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE kin_trigger_settings SET time_zone = 'America/New_York' WHERE org_id = ${orgId}`;
+      // 23:30 on the 9th in New York, already the 10th in UTC: still after today there.
+      yield* TestClock.setTime(Date.parse("2026-12-10T04:30:00.000Z"));
+      assert.strictEqual(futureCount(yield* KinSpaces.view(who("rhea"), space)), 1);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("K: one company's readers never push out another's, and a key read is its own", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const other = KinOrgId.make("org-other");
+      yield* sql`INSERT INTO kin_orgs VALUES (${other}, 'Invented Other Co', ${at})`;
+      for (let index = 0; index < 70; index += 1)
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES (${`other-${index}`}, ${other}, ${`other${index}`}, 'Invented Other', ${at},
+            ${index === 0 ? "owner" : null})`;
+      for (const name of ["rhea", "zoya", "mira"]) yield* KinSpaces.view(who(name), space);
+      assert.strictEqual(KinSpaces.cachedViewerCount(sql, orgId), 3);
+      for (let index = 0; index < 70; index += 1)
+        yield* KinSpaces.view([{ _tag: "person", orgId: other, personId: id(`other-${index}`) }], {
+          orgId: other,
+          space: "prospects",
+        });
+      assert.strictEqual(KinSpaces.cachedViewerCount(sql, orgId), 3);
+      assert.isAtMost(KinSpaces.cachedViewerCount(sql, other), 64);
+
+      // An owner read through a coding agent's key never shares the owner's own rows.
+      yield* Clients.createParty([owner], {
+        orgId,
+        name: "Invented Labelled Prospect",
+        clientRequestId: "labelled",
+        prospect: true,
+        sensitive: true,
+      });
+      const titles = (viewer: Parameters<typeof KinSpaces.viewWithMeta>[2]) =>
+        Effect.map(KinSpaces.viewWithMeta(who("rhea"), space, viewer), ({ view }) =>
+          view.lists.find((one) => one.list === "clients")!.rows.map((row) => row.values.title),
+        );
+      assert.include(yield* titles(KIN_OWNER_LEVEL), "Invented Labelled Prospect");
+      assert.notInclude(yield* titles(keyedViewer(KIN_OWNER_LEVEL)), "Invented Labelled Prospect");
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("T3: a shared view edits a deal only when everyone in it looks after it", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const canEdit = (people: ReadonlyArray<string>) =>
+        Effect.map(
+          KinSpaces.viewWithMeta(who("zoya"), space, viewerOfPeople(people.map(id))),
+          ({ view }) =>
+            view.lists
+              .find((one) => one.list === "deals")!
+              .rows.filter((row) => row.can.edit)
+              .map((row) => row.values.title)
+              .sort(),
+        );
+      assert.deepStrictEqual(yield* canEdit(["zoya"]), [
+        "Invented loyalty cards",
+        "Invented studio site",
+      ]);
+      assert.deepStrictEqual(yield* canEdit(["zoya", "mira"]), []);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("T4: a revision is parsed once and every view of it reuses that", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      assert.isTrue((yield* shape("rhea", { ops: [{ op: "name", name: "Invented Mine" }] })).ok);
+      const one = yield* KinSpaces.view(who("rhea"), space);
+      const two = yield* KinSpaces.view(who("rhea"), space);
+      assert.strictEqual(one.body, two.body);
+      // A new revision is parsed afresh.
+      assert.isTrue((yield* shape("rhea", { ops: [{ op: "name", name: "Invented Again" }] })).ok);
+      const three = yield* KinSpaces.view(who("rhea"), space);
+      assert.notStrictEqual(three.body, two.body);
+      assert.strictEqual(three.body.name, "Invented Again");
+      // Undo lands on the earlier text, whole.
+      assert.isTrue((yield* shape("rhea", { undo: true })).ok);
+      assert.strictEqual((yield* KinSpaces.view(who("rhea"), space)).body.name, "Invented Mine");
+    }).pipe(Effect.provide(layer)),
+  );
+});
+
+describe("Prospects for a company with a fixed list of clients", () => {
+  const space = { orgId, space: "prospects" } as const;
+  // Invented: Rhea owns, Zoya sells (Clients on), Dev builds (no Clients); one plain client.
+  const seedPlain = Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Invented Quarrystone', ${at})`;
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES ('rhea', ${orgId}, 'rhea', 'Rhea', ${at}, 'owner'),
+        ('zoya', ${orgId}, 'zoya', 'Zoya', ${at}, NULL),
+        ('dev', ${orgId}, 'dev', 'Dev', ${at}, NULL)`;
+    yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id = 'zoya'`;
+    return yield* Clients.createParty([owner], {
+      orgId,
+      name: "Invented Harbour Clinic",
+      clientRequestId: "harbour",
+    });
+  });
+  const listed = (name: string) =>
+    KinSpaces.list(who(name), orgId).pipe(
+      Effect.map(({ spaces }) => spaces.some((one) => one.id === "prospects")),
+    );
+
+  it.effect(
+    "shows no Prospects until the first prospect or deal, and Clients lists clients without them",
+    () =>
+      Effect.gen(function* () {
+        const harbour = yield* seedPlain;
+        for (const name of ["rhea", "zoya", "dev"]) assert.isFalse(yield* listed(name));
+        // Their agent still finds it, out of the dock, to bring in when asked.
+        const offered = (yield* KinSpaces.catalogue(who("zoya"), orgId)).spaces.find(
+          (one) => one.id === "prospects",
+        );
+        assert.deepInclude(offered, { dock: false, rev: 0 });
+
+        // The first prospect brings it in for whoever can see it, and Clients leaves it out.
+        const first = yield* Clients.createParty([owner], {
+          orgId,
+          name: "Invented Fernhill Bakery",
+          clientRequestId: "fernhill",
+          prospect: true,
+        });
+        assert.isTrue(yield* listed("rhea"));
+        assert.isTrue(yield* listed("zoya"));
+        assert.isFalse(yield* listed("dev"));
+        const plain = yield* Clients.parties([owner], { orgId, withoutProspects: true });
+        assert.deepStrictEqual(
+          plain.parties.map((one) => one.key),
+          [harbour.key],
+        );
+        const only = yield* Clients.parties([owner], { orgId, prospect: true });
+        assert.deepStrictEqual(
+          only.parties.map((one) => one.key),
+          [first.key],
+        );
+
+        // Made a client, it takes Prospects with it; a deal alone brings it back.
+        yield* Clients.updateParty([owner], {
+          orgId,
+          key: first.key,
+          rev: first.rev,
+          prospect: false,
+        });
+        assert.isFalse(yield* listed("rhea"));
+        yield* Deals.create([owner], {
+          orgId,
+          party: harbour.key,
+          title: "Invented clinic renewal",
+          clientRequestId: "renewal",
+        });
+        assert.isTrue(yield* listed("rhea"));
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "an agent asked to bring Prospects in does, for that person only, and it stays the starter",
+    () =>
+      Effect.gen(function* () {
+        yield* seedPlain;
+        const done = yield* shape("zoya", { ops: [{ op: "dock", show: true }] });
+        assert.isTrue(done.ok);
+        assert.isTrue(yield* listed("zoya"));
+        assert.isFalse(yield* listed("rhea"));
+        const view = yield* KinSpaces.view(who("zoya"), space);
+        assert.strictEqual(view.from, "starter");
+        // A second ask changes nothing more.
+        const again = yield* shape("zoya", { ops: [{ op: "dock", show: true }] });
+        assert.deepInclude(again, { ok: true, receipt: "No change" });
+      }).pipe(Effect.provide(layer)),
+  );
+});
+
+describe("the starter Prospects adds and closes deals the way Deals does", () => {
+  const space = { orgId, space: "prospects" } as const;
+  it.effect("offers New deal to whoever reads deals, and opens a deal as the whole deal", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const view = yield* KinSpaces.view(who("zoya"), space);
+      assert.include(view.can.add, "deals");
+      const home = view.body.pages.find((page) => page.id === "home")!;
+      const add = home.blocks.find((block) => block.id === "add");
+      assert.deepStrictEqual(
+        add?.type === "actions" ? add.items.map((item) => [item.id, item.list]) : [],
+        [
+          ["new-prospect", "clients"],
+          ["new-deal", "deals"],
+        ],
+      );
+      const deal = view.body.pages.find((page) => page.id === "deal")!;
+      assert.deepStrictEqual(deal.blocks, [{ type: "slot", id: "deal-record", slot: "deal" }]);
+      // The outline says nothing about a part the screens can't draw.
+      const outline = kinSpaceOutline(view, Date.parse(at));
+      assert.isFalse(outline.warnings.some((line) => line.startsWith("[deal-record]")));
+      // Dev reads no deals, so he is offered no deal to add.
+      const dev = yield* KinSpaces.view(who("dev"), space);
+      assert.notInclude(dev.can.add, "deals");
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("moves a deal to Won or Lost only through Deals, as the person may", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const deals = yield* Deals.deals(who("rhea"), { orgId });
+      const zoyas = deals.deals.find((one) => one.title === "Invented studio site")!;
+      const rheas = deals.deals.find((one) => one.title === "Invented bakery app")!;
+      // Zoya looks after the studio site: she may mark it lost, with the reason Deals asks for.
+      const lost = yield* Deals.move(who("zoya"), {
+        orgId,
+        key: zoyas.key,
+        rev: zoyas.rev,
+        to: { _tag: "lost", reason: "Invented: went with a cheaper studio" },
+      });
+      assert.strictEqual(lost.deal.state, "lost");
+      // Not Rhea's: the same check refuses her.
+      const refused = yield* Deals.move(who("zoya"), {
+        orgId,
+        key: rheas.key,
+        rev: rheas.rev,
+        to: { _tag: "won" },
+      }).pipe(Effect.flip);
+      assert.isTrue(isChatError(refused));
+      // The space reads open deals, so the lost one leaves its pipeline.
+      const view = yield* KinSpaces.view(who("zoya"), space);
+      const open = view.lists.find((one) => one.list === "deals")!;
+      assert.notInclude(
+        open.rows.map((row) => row.key),
+        zoyas.key,
+      );
+    }).pipe(Effect.provide(layer)),
   );
 });

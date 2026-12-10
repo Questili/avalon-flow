@@ -15,7 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Repository from "../chat/KinChatRepository.ts";
-import { actorCanSeeChat } from "../chat/memberAccess.ts";
+import { personCanReadChat } from "../chat/memberAccess.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { iso } from "../dayText.ts";
 import * as Reach from "../lead/Reach.ts";
@@ -111,15 +111,10 @@ const destinationAllowed = Effect.fn("KinScheduled.destinationAllowed")(function
   row: SourceRow,
 ) {
   if (row.chatId === null) return true;
-  const [chat] = yield* sql`SELECT 1 FROM kin_chats c
-    JOIN kin_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
-      AND m.principal_kind = 'person' AND m.person_id = ${row.ownerId} AND m.left_at IS NULL
-    WHERE c.org_id = ${orgId} AND c.chat_id = ${row.chatId} AND c.archived_at IS NULL
-    ORDER BY c.chat_id LIMIT 1`;
-  if (chat === undefined) return false;
-  return yield* actorCanSeeChat(
-    { _tag: "person", orgId, personId: KinPersonId.make(row.ownerId) },
-    { chatId: KinChatId.make(row.chatId), teamId: null },
+  return yield* personCanReadChat(
+    orgId,
+    KinPersonId.make(row.ownerId),
+    KinChatId.make(row.chatId),
   ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
 });
 

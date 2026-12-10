@@ -136,6 +136,7 @@ import { makeKinBillSenders } from "./kinBillSenders.ts";
 import { makeKinWatches } from "./kinWatches.ts";
 import { makeKinBlocks } from "./kinBlocks.ts";
 import { makeKinWhy } from "./kinWhyClient.ts";
+import { makeKinOutsideMedia } from "./kinOutsideMedia.ts";
 
 /** A dropped connection can leave a read pending; "Load earlier" fails after this and offers Retry. */
 const KIN_HISTORY_PAGE_TIMEOUT = Duration.seconds(20);
@@ -692,6 +693,7 @@ export function makeKinClient<R, ER>(
     ...makeKinWatches(runtime, kinGuardedRead),
     ...makeKinBlocks(runtime, kinGuardedRead),
     ...makeKinWhy(runtime, kinGuardedRead),
+    ...makeKinOutsideMedia(runtime, kinGuardedRead),
     orgs: createKinQueryAtomFamily(runtime, {
       label: "kin:orgs",
       execute: Effect.fn("KinClient.orgs")(function* (input: KinOrgsListInput) {
@@ -957,6 +959,16 @@ export function makeKinClient<R, ER>(
     connectionSetToolModes: createKinRpcCommand(runtime, {
       label: "kin:connection:setToolModes",
       tag: "kin.connections.setToolModes",
+      concurrency: { mode: "singleFlight", key: ({ input }) => input.connectionId },
+    }),
+    connectionSetToolAudience: createKinRpcCommand(runtime, {
+      label: "kin:connection:setToolAudience",
+      tag: "kin.connections.setToolAudience",
+      concurrency: { mode: "singleFlight", key: ({ input }) => input.connectionId },
+    }),
+    connectionSetTeammatesAllowed: createKinRpcCommand(runtime, {
+      label: "kin:connection:setTeammatesAllowed",
+      tag: "kin.connections.setTeammatesAllowed",
       concurrency: { mode: "singleFlight", key: ({ input }) => input.connectionId },
     }),
     connectionAccept: createKinRpcCommand(runtime, {
@@ -1544,12 +1556,18 @@ export function makeKinClient<R, ER>(
         return yield* readSpaces(input);
       }),
       staleTimeMs: 60_000,
-      refreshTrigger: kinRefreshOn("shell"),
+      // A first prospect or deal brings Prospects in (`KinSpaces.list`), so those changes read it again.
+      refreshTrigger: kinWorkRefreshOn(["clients", "deals"], kinRefreshOn("shell")),
     }),
     /** A space's definition and rows for this viewer, as the host keeps them current. */
     spaceLive: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: KIN_SPACE_LABEL,
       subscribe: kinSpaceLiveStream,
+    }),
+    /** One page of matching rows for a data block in a space. */
+    spaceRows: createKinRpcCommand(runtime, {
+      label: "kin:spaces:rows",
+      tag: "kin.spaces.rows",
     }),
     /** A row of a space added, changed, moved, removed or brought back. */
     spaceChange: createKinRpcCommand(runtime, {

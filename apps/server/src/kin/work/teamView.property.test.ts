@@ -836,6 +836,29 @@ layer(testLayer)("what a teammate sees and is told", (it) => {
     }),
   );
 
+  it.effect("an entry key with a long or numbered list prefix is held like any other", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* install(emptyWorld, [
+        {
+          ...rowsOf(emptyWorld)[0]!,
+          id: "hidden",
+          list: "invoices",
+          sensitive: true,
+          project: "p2",
+        },
+      ]);
+      // List prefixes run to six letters and digits (`KinListDefinition.prefix`).
+      for (const key of ["PROJEC-41", "BK9-7", "TAS12-3"]) {
+        yield* sql`UPDATE kin_records SET key = ${key} WHERE record_id = 'hidden'`;
+        assert.isDefined(
+          yield* unreadableBy(orgId, KinPersonId.make("ana"), `Chase ${key} today`),
+          key,
+        );
+      }
+    }),
+  );
+
   it.effect.prop(
     "a plain count goes through",
     [

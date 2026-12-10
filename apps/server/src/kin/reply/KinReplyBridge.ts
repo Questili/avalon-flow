@@ -13,7 +13,6 @@ import {
   KinAgentMessageBody,
   KinChatId,
   KIN_TEAM_ROOM_TEAM_ID,
-  KinText,
   KinChatError,
   RunId,
   KinEvent,
@@ -162,6 +161,7 @@ import { ownerZone } from "../work/recordRows.ts";
 import { flagTextQuestion } from "../questions/openQuestions.ts";
 import { tellDraftMade } from "../questions/sentUpDraft.ts";
 import { iso } from "../dayText.ts";
+import { fitParts } from "./fitParts.ts";
 
 export { rescueMessageId };
 /** No turn-item or provider-turn update for this long shows the owner a stall and Stop. */
@@ -191,37 +191,6 @@ const needsYouSection = (lines: ReadonlyArray<string>, before: number, room: num
   return section;
 };
 /** Split at section starts or lines where possible, retaining all text between them. */
-const fitParts = (text: string, max: number) => {
-  if (text.length <= max) return [text];
-  const headings: Array<number> = [];
-  let offset = 0;
-  let fenced = false;
-  for (const line of text.split("\n")) {
-    if (/^\s{0,3}(```|~~~)/.test(line)) fenced = !fenced;
-    if (!fenced && kinPageSections(`${line}\n.\n`).some(({ title }) => title !== null))
-      headings.push(offset);
-    offset += line.length + 1;
-  }
-  const parts: Array<string> = [];
-  let boundary = 0;
-  for (let start = 0; start < text.length;) {
-    let end = Math.min(start + max, text.length);
-    if (end < text.length) {
-      let heading = start;
-      for (; boundary < headings.length && headings[boundary]! <= end; boundary++)
-        heading = headings[boundary]!;
-      const line = start + text.slice(start, end).lastIndexOf("\n") + 1;
-      const split = heading > start ? heading : line;
-      if (split > start && text.slice(start, split).trim() !== "") end = split;
-      else if (/[\uDC00-\uDFFF]/.test(text[end]!)) end--;
-    }
-    const part = text.slice(start, end);
-    if (part.trim() !== "") parts.push(part);
-    start = end;
-  }
-  return parts;
-};
-
 // Which wake-ups owe words: a message, card tap or reaction asked in its chat (`reply`); an entry
 // someone gave the lead and finished work wait on it too (`owedNotice`). Reminders, briefs and
 // Scheduled runs owe theirs through `LeadDelivery`.
@@ -332,7 +301,6 @@ class KinReplyUpdateError extends Schema.TaggedError<KinReplyUpdateError>()("Kin
     "already sent",
     "too long",
     "same",
-    "limit",
     "withheld",
   ]),
   why: Schema.optionalKey(Schema.String),
@@ -346,11 +314,8 @@ class KinReplyUpdateError extends Schema.TaggedError<KinReplyUpdateError>()("Kin
   }
 }
 
-const decodeCheckInText = Schema.decodeUnknownEffect(KinAgentMessageBody);
+const decodeSendText = Schema.decodeUnknownEffect(KinAgentMessageBody);
 const decodeStoredEvent = Schema.decodeEffect(Schema.fromJsonString(KinEvent));
-const decodeSendText = Schema.decodeUnknownEffect(
-  KinText.check(Schema.makeFilter((body) => body.trim() !== "")),
-);
 
 type SkipInput = {
   readonly orgId: KinOrgId;
@@ -1498,11 +1463,8 @@ const make = Effect.gen(function* () {
               silent: true,
               answers: false,
             });
-            if (result._tag === "withheld") {
-              if (result.reason === "limit")
-                return yield* new KinReplyUpdateError({ reason: "limit" });
+            if (result._tag === "withheld")
               return yield* new KinReplyUpdateError({ reason: "withheld", why: result.message });
-            }
             return { shown: true, messageId: result.messageId } satisfies UpdateResult;
           }),
         );
@@ -1554,8 +1516,7 @@ const make = Effect.gen(function* () {
               };
             }
             if (wake.done || byWakeup.get(input.wakeupId) !== wake) return yield* notRunning;
-            const decode = requestedLevel === "check_in" ? decodeCheckInText : decodeSendText;
-            const body = yield* decode(input.text).pipe(
+            const body = yield* decodeSendText(input.text).pipe(
               Effect.mapError(() => new KinReplySendError({ reason: "not posted" })),
             );
             const stored = yield* storedSend(wake, wake.lane.chatId);

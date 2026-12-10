@@ -33,6 +33,7 @@ import { linkRuleWake, settleRuleWakes } from "../arrivals/ruleRunStore.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { KinChatRepository, latestOwnTextAtSql } from "../chat/KinChatRepository.ts";
+import { chatSharedSql, historyFloor } from "../chat/sharing.ts";
 import { MINUTE_MS } from "../durations.ts";
 import { ownerLevelSql } from "../people/KinAccess.ts";
 import { fillAskedChats, settleReviews, settleTriage } from "../github/askedFor.ts";
@@ -531,7 +532,19 @@ export const tellStaleRoutes = Effect.fn("KinEventQueue.tellStaleRoutes")(functi
         createdAt: DateTime.formatIso(yield* DateTime.now),
         editedAt: null,
       })
-      .pipe(Effect.option);
+      .pipe(
+        // The route is already stale, so no later claim tells them; at least say who wasn't told.
+        Effect.tapError((error) =>
+          Effect.logWarning("Kin couldn't tell a teammate their passed-on request was cancelled", {
+            orgId,
+            agentId,
+            eventId: row.eventId,
+            chatId: where.chatId,
+            reason: error._tag,
+          }),
+        ),
+        Effect.option,
+      );
     if (Option.isSome(notice) && Option.isSome(deps.hub))
       yield* sql.afterCommit(
         deps.hub.value.publish({ type: "message.posted", orgId, message: notice.value }),
@@ -586,6 +599,16 @@ const make = Effect.gen(function* () {
               AND cm.chat_id = request.chat_id AND cm.principal_kind = 'person'
               AND cm.person_id = p.person_id AND cm.left_at IS NULL
           ))
+      )
+    )
+    AND NOT (
+      e.tag IN ('chat.message', 'widget.action', 'chat.reaction')
+      AND EXISTS (
+        SELECT 1 FROM kin_messages m
+        JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
+        WHERE m.org_id = e.org_id AND m.message_id = json_extract(e.json, '$.messageId')
+          AND ${sql.literal(chatSharedSql("c"))}
+          AND m.seq < COALESCE(${historyFloor(sql, sql`e.org_id`, sql`m.chat_id`)}, 0)
       )
     )`;
   const expireStaleHolds = (orgId: KinOrgId, agentId: KinAgentId) =>
@@ -964,7 +987,7 @@ const make = Effect.gen(function* () {
   ) => sql`
     SELECT COALESCE((
       SELECT json_extract(e.json, '$.chatId') FROM kin_events e
-      WHERE e.org_id = ${input.orgId} AND e.agent_id = ${input.agentId}
+      WHERE e.org_id = ${input.orgId} AND e.agent_id = ${input.agentId} AND e.state = 'queued'
         AND e.event_id IN (${claimableEvents(input, now, limited)})
         AND e.tag IN ${sql.in(CHAT_ANSWER_TAGS)} AND json_extract(e.json, '$.chatId') IS NOT NULL
       ORDER BY e.priority, e.received_at, e.event_id LIMIT 1

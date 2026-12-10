@@ -19,6 +19,7 @@ import { KinLoadFailed, KinWorkNotice } from "./KinWorkParts";
 import { ActionsBlock } from "./space/ActionsBlock";
 import { shapeProblem, UNDO_FOR, useKit, type Send } from "./space/kit";
 import { leadingActions, SpaceBlocks } from "./space/SpaceBlocks";
+import { CompactTip } from "./space/SpaceDeal";
 import { SpaceSkeleton } from "./space/SpaceSkeleton";
 import { SPACE_CANVAS, SPACE_FILL, SPACE_VARS } from "./space/surfaces";
 import { useKinSpace, useKinSpaceSend } from "./useKinSpace";
@@ -37,14 +38,22 @@ type Opening = {
 export function KinSpacePage(props: KinWorkTarget & Opening & { readonly space: string }) {
   const m = useMessages();
   const target = { environmentId: props.environmentId, orgId: props.orgId };
-  const state = useKinSpace(target, props.space);
+  const open =
+    props.openPage !== null && props.openKey !== null
+      ? { page: props.openPage, key: props.openKey }
+      : undefined;
+  const state = useKinSpace(target, props.space, open);
   const send = useKinSpaceSend(target, props.space);
   const reload = () => {
     retryKinAccess(props.environmentId);
     appAtomRegistry.refresh(
       kinClient.spaceLive({
         environmentId: props.environmentId,
-        input: { orgId: props.orgId, space: props.space },
+        input: {
+          orgId: props.orgId,
+          space: props.space,
+          ...(open === undefined ? {} : { openPage: open.page, openKey: open.key }),
+        },
       }),
     );
   };
@@ -153,8 +162,12 @@ function ReadySpace(
     props.openKey === null
       ? undefined
       : body.pages.find((page) => page.id === props.openPage && page.param === "key");
-  // A record page's own title row carries the close; any other page gets a bar for it.
-  const closesInRecord = opened?.blocks.find((block) => block.hidden !== true)?.type === "record";
+  // A record page's own title row carries the close, as a whole deal does; any other page gets a bar for it.
+  const first = opened?.blocks.find((block) => block.hidden !== true);
+  const dealFirst = first?.type === "slot" && first.slot === "deal";
+  const closesInRecord = first?.type === "record" || dealFirst;
+  // The whole deal brings its own padding, as in Deals' pane; what follows it keeps the page's.
+  const rest = dealFirst ? opened!.blocks.filter((block) => block !== first) : [];
   return (
     <div className="flex min-h-0 flex-1 flex-col" style={SPACE_VARS}>
       <SpaceHeader name={body.name}>
@@ -189,12 +202,22 @@ function ReadySpace(
                 </Button>
               </div>
             )}
-            <div className={cn("flex flex-col gap-8 px-5 pb-8 sm:px-6", closesInRecord && "pt-5")}>
+            {dealFirst ? (
               <SpaceBlocks
-                page={opened}
+                page={{ ...opened, blocks: [first] }}
                 kit={{ ...kit, param: props.openKey, close: () => props.onOpen(null) }}
               />
-            </div>
+            ) : null}
+            {dealFirst && rest.length === 0 ? null : (
+              <div
+                className={cn("flex flex-col gap-8 px-5 pb-8 sm:px-6", closesInRecord && "pt-5")}
+              >
+                <SpaceBlocks
+                  page={dealFirst ? { ...opened, blocks: rest } : opened}
+                  kit={{ ...kit, param: props.openKey, close: () => props.onOpen(null) }}
+                />
+              </div>
+            )}
           </aside>
         )}
       </div>
@@ -263,14 +286,16 @@ function SpaceLayoutMenu(props: { readonly view: KinSpaceView; readonly send: Se
   const label = m(view.from === "mine" ? KIN_SPACE_COPY.yours : KIN_SPACE_COPY.starter);
   return (
     <Menu>
-      <MenuTrigger
-        render={
-          <Button size="sm" variant="outline" aria-label={label}>
-            <LayoutPanelTopIcon />
-            <span className="max-sm:hidden">{label}</span>
-          </Button>
-        }
-      />
+      <CompactTip label={label} compact>
+        <MenuTrigger
+          render={
+            <Button size="sm" variant="outline" aria-label={label}>
+              <LayoutPanelTopIcon />
+              <span className="max-sm:hidden">{label}</span>
+            </Button>
+          }
+        />
+      </CompactTip>
       <MenuPopup align="end">
         <MenuItem disabled={view.rev === 0} onClick={() => shape({ undo: true })}>
           {m(KIN_SPACE_COPY.undoLayout)}
