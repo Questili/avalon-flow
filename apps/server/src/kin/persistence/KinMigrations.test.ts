@@ -6143,7 +6143,7 @@ it.effect("K286 adds the contact address indexes once and is safe to run twice",
 );
 
 it.effect(
-  "K287 keys each open mail card by the subject it would go with, folded past Re: and Unicode case",
+  "K288 keys each open mail card by the subject it would go with, folded past Re: and Unicode case",
   () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -6151,7 +6151,7 @@ it.effect(
       yield* sql`DROP INDEX kin_connection_asks_mail_keys`;
       yield* sql`ALTER TABLE kin_connection_asks DROP COLUMN mail_key`;
       yield* sql`ALTER TABLE kin_connection_asks DROP COLUMN heeded_at`;
-      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 287`;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 288`;
       yield* sql`PRAGMA foreign_keys = OFF`;
       const mail = (subject: string, more: object = {}) =>
         JSON.stringify({ _tag: "email", to: ["ravi@lumen.example"], subject, ...more });
@@ -6171,7 +6171,7 @@ it.effect(
         VALUES ('widget-edited', 'org', 'dm', 'widget-edited', 'native', 'choice', 2,
           ${JSON.stringify({ send: { subject: "Lunch  on Friday", edited: { by: "owner" } } })},
           '[]', 1)`;
-      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(287));
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(288));
       assert.deepStrictEqual(
         yield* sql`SELECT ask_id, mail_key, heeded_at FROM kin_connection_asks ORDER BY ask_id`,
         [
@@ -6181,8 +6181,8 @@ it.effect(
           { ask_id: "ended", mail_key: null, heeded_at: null },
         ],
       );
-      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 287`;
-      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(287));
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 288`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(288));
       assert.deepStrictEqual(yield* runKinMigrations(), []);
     }).pipe(Effect.provide(layer)),
 );
