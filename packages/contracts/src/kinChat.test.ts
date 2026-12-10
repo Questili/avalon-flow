@@ -707,6 +707,10 @@ const samples = {
       message: "Paused, but some work could not be stopped",
       stillRunning: { agents: ["agent-1", "agent-2"], other: true },
     }),
+  KinStillRunning: [
+    { agents: [], other: true },
+    { agents: ["agent-1", "agent-2"], other: false },
+  ],
   KinChatTaskState: ["open", "doing", "waiting", "done", "dropped"],
   KinChatTaskRef: [
     {
