@@ -76,6 +76,8 @@ import {
 } from "../media/messageMedia.ts";
 import { dismissedSystemLineSql, messageForViewer } from "./messageView.ts";
 import { typedSql } from "./keySent.ts";
+import { syncAskOperations } from "../operations/Operations.ts";
+import { CARD_POINTERS, CLEARED_ASK_REASON, keptFileSql, MESSAGE_POINTERS } from "./clearedRefs.ts";
 import {
   chatShared,
   readableBy,
@@ -999,10 +1001,10 @@ export class KinChatRepository extends Context.Service<
       input: Scope & { readonly threadId: ThreadId; readonly endedAt: IsoDateTime },
     ) => Effect.Effect<boolean, RepositoryError>;
     /**
-     * Deletes everything said in a chat and every row keyed by one of its messages; the chat, its
-     * members, read positions and `last_seq` stay. Turns answering those messages are marked
-     * aborted and what was queued about them never runs. Returns what the caller finishes after
-     * the commit.
+     * Deletes everything said in a chat; the chat, members, read positions and `last_seq` stay.
+     * Turns answering it abort, sends and proposals waiting on its cards are cancelled, and rows
+     * elsewhere stop naming its messages and cards. Files a business row names stay
+     * (`clearedRefs.ts`). Returns what the caller finishes after the commit.
      */
     /** How many of the chat's files a doc of its org uses: a clear leaves these. */
     readonly docKeptFiles: (input: ChatScope) => Effect.Effect<number, RepositoryError>;
@@ -3347,8 +3349,9 @@ const make = Effect.gen(function* () {
           WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
         const about = sql`tag IN ('chat.message', 'widget.action', 'chat.reaction')
           AND json_extract(json, '$.messageId') IN (${said})`;
-        const attachments = yield* sql<{ id: string; kept: number }>`
-          SELECT DISTINCT attachment_id AS id, ${docUses(input.orgId)} AS kept
+        const attachments = yield* sql<{ id: string; kept: number; doc: number }>`
+          SELECT DISTINCT attachment_id AS id, ${keptFileSql(sql, input.orgId, "attachment_id")} AS kept,
+            ${docUses(input.orgId)} AS doc
           FROM kin_message_attachments
           WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}
           ORDER BY attachment_id`;
@@ -3411,6 +3414,44 @@ const make = Effect.gen(function* () {
           WHERE org_id = ${input.orgId} AND state = 'open' AND ended_at IS NULL
             AND widget_id IN (${cards})
           RETURNING rec_id`;
+        // A send waiting on its Confirm here can no longer be confirmed: it goes stale, as an
+        // ask replaced by a newer card does, and its held operation is refused with it.
+        const stale = yield* sql<{ askId: string }>`UPDATE kin_connection_asks
+          SET state = 'stale', reason = ${CLEARED_ASK_REASON}, decided_at = ${input.clearedAtMs}
+          WHERE org_id = ${input.orgId} AND state = 'open'
+            AND (chat_id = ${input.chatId} OR widget_id IN (${cards}))
+          RETURNING ask_id AS "askId"`;
+        yield* syncAskOperations(
+          sql,
+          input.orgId,
+          stale.map((row) => row.askId),
+          "refused",
+          CLEARED_ASK_REASON,
+          input.clearedAtMs,
+        );
+        // A proposal still waiting on a card here was never decided: it goes with its card.
+        // Decided ones stay as the record of what was decided, without the card.
+        yield* sql`DELETE FROM kin_receipt_proposals
+          WHERE org_id = ${input.orgId} AND state = 'open' AND widget_id IN (${cards})`;
+        yield* sql`DELETE FROM kin_profile_changes WHERE org_id = ${input.orgId}
+          AND applied_at IS NULL AND declined_at IS NULL AND widget_id IN (${cards})`;
+        yield* sql`DELETE FROM kin_list_proposals
+          WHERE org_id = ${input.orgId} AND defined_at IS NULL AND widget_id IN (${cards})`;
+        yield* sql`DELETE FROM kin_pr_review_posts
+          WHERE org_id = ${input.orgId} AND state = 'open' AND widget_id IN (${cards})`;
+        yield* sql`DELETE FROM kin_lead_deliveries
+          WHERE org_id = ${input.orgId} AND widget_id IN (${cards})`;
+        for (const { table, column } of CARD_POINTERS)
+          yield* sql`UPDATE ${sql(table)} SET ${sql(column)} = NULL
+            WHERE org_id = ${input.orgId} AND ${sql(column)} IN (${cards})`;
+        for (const { table, column } of MESSAGE_POINTERS)
+          yield* sql`UPDATE ${sql(table)} SET ${sql(column)} = NULL
+            WHERE org_id = ${input.orgId} AND ${sql(column)} IN (${said})`;
+        yield* sql`DELETE FROM kin_message_names WHERE org_id = ${input.orgId} AND message_id IN (${said})`;
+        yield* sql`DELETE FROM kin_message_outside_media
+          WHERE org_id = ${input.orgId} AND message_id IN (${said})`;
+        yield* sql`DELETE FROM kin_amount_notices WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
+        yield* sql`DELETE FROM kin_reaction_wakes WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
         yield* sql`DELETE FROM kin_card_plans WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
         yield* sql`DELETE FROM kin_widgets WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
         yield* sql`DELETE FROM kin_turn_figures WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
@@ -3430,7 +3471,7 @@ const make = Effect.gen(function* () {
             ...attachments.flatMap((row) => (row.kept === 1 ? [] : [row.id])),
             ...unplaced.map((row) => row.id),
           ],
-          keptFiles: attachments.filter((row) => row.kept === 1).length,
+          keptFiles: attachments.filter((row) => row.doc === 1).length,
           waiting,
           taskCards,
           abortedWakeupIds: aborted.map((row) => KinWakeupId.make(row.wakeupId)),

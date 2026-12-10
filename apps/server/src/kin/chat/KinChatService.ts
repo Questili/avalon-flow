@@ -4689,23 +4689,29 @@ const make = Effect.gen(function* () {
         const picture = yield* pictureReadable(caller, attachmentId);
         if (picture !== undefined) return picture;
         const owner = yield* repo.attachmentChat(attachmentId);
-        if (Option.isNone(owner)) return yield* docFileReadable(caller, attachmentId);
+        // A bill's file is for the owner level of its company, whoever added it (`work/bills.ts`),
+        // also once the chat it came in was cleared.
+        const billReadable = (identity: PersonIdentity) =>
+          sql`SELECT 1 FROM kin_bill_reads
+            WHERE org_id = ${identity.orgId} AND attachment_id = ${attachmentId} LIMIT 1`.pipe(
+            Effect.flatMap((bill) =>
+              bill.length === 0
+                ? Effect.succeed(false)
+                : ownerLevel(identity.orgId, identity.personId).pipe(
+                    Effect.provideService(SqlClient.SqlClient, sql),
+                  ),
+            ),
+            Effect.mapError(toPersistenceSqlError("KinChatService.attachmentReadable")),
+          );
+        if (Option.isNone(owner)) {
+          const people = "_tag" in caller ? [caller] : caller;
+          for (const person of people) if (yield* billReadable(person)) return true;
+          return yield* docFileReadable(caller, attachmentId);
+        }
         const identity =
           "_tag" in caller ? caller : caller.find((viewer) => viewer.orgId === owner.value.orgId);
         if (identity === undefined || identity.orgId !== owner.value.orgId) return false;
-        // A bill's file is for the owner level of its company, whoever added it (`work/bills.ts`).
-        const bill = yield* sql`SELECT 1 FROM kin_bill_reads
-          WHERE org_id = ${identity.orgId} AND attachment_id = ${attachmentId} LIMIT 1`.pipe(
-          Effect.mapError(toPersistenceSqlError("KinChatService.attachmentReadable")),
-        );
-        if (
-          bill.length > 0 &&
-          (yield* ownerLevel(identity.orgId, identity.personId).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-            Effect.mapError(toPersistenceSqlError("KinChatService.attachmentReadable")),
-          ))
-        )
-          return true;
+        if (yield* billReadable(identity)) return true;
         const chatRow = yield* repo.getChat(owner.value);
         if (
           Option.isSome(chatRow) &&
