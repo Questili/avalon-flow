@@ -7413,7 +7413,6 @@
   "3aebd53b885b54da": "The saved bearer credential is unavailable.",
   "b621c5f18bf15dbe": ["Update T3 Code on ", ["host"], " manually; it cannot update itself."],
   "eb5348123c451d7e": [["host"], " did not come back on a compatible T3 Code version."],
-  "0e3501f07c683124": "This device was signed out. A new pairing link signs it in again, unless it was signed out on purpose: then the host's owner has to let it back in first.",
   "967e098b5f1cd486": "Available",
   "e5178e2feb17b236": "Connecting...",
   "fc6c336587b4276a": "Waiting for approval on the host",
@@ -8054,39 +8053,6 @@
   "401c73a6f27db756": "Couldn't load how deals are going",
   "27b90497293caf28": "Couldn't load what we hear",
   "feb78818de3e0a2c": "No deals to count for this choice. Clear it to see everyone's.",
-  "c3f3e8be67d68cf9": "Try again",
-  "3f26df4c4183171b": "Trying again…",
-  "c2ad0a7fa1f605a6": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "another agent",
-        "other": [["count"], " other agents"]
-      }
-    ]
-  ],
-  "52b9404fbbfe3839": "background work",
-  "677d0f330b4d8ca1": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Paused, but this is still running: ", ["names"], "."],
-        "other": ["Paused, but these are still running: ", ["names"], "."]
-      }
-    ]
-  ],
-  "036266c44af1f770": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Paused, but this is still running: ", ["names"], ". Try again."],
-        "other": ["Paused, but these are still running: ", ["names"], ". Try again."]
-      }
-    ]
-  ],
   "f53c9ccd93f89ca4": "Stop agents in this chat?",
   "55557f4866d7f245": ["Stop ", ["name"], "?"],
   "faa5aaa4d6ba348c": "This only stops agents that are working in this chat. It doesn't affect people here or their messages.",
@@ -11876,9 +11842,6 @@
   "14bacddb308af4c9": "This deletes every message here for good, and unpins anything pinned here.",
   "e83d3ac659e98577": "What the agents remember is kept, except quotes from these messages. Older copies of those quotes stay in your memory repository's history on GitHub.",
   "0480b6e1d5530d7a": "The group closes for everyone in it. This can't be undone.",
-  "fa82c91cbccc3e44": "This phone was signed out",
-  "965882cdee204bf0": "Your Avalon Flow ended this phone's sign-in. If it went unused for 30 days, sign in again with a new pairing link from the computer that runs it. If someone signed it out on purpose, a new link won't work until the owner lets this phone back in on that computer.",
-  "efe494823426a7f9": "Sign in again",
   "bb42e5259b4a0da4": "Helps the T3 Code team fix connection problems. Traces hold timings, error types, an ID for this app session, and the app version, never your threads, prompts, or code. You can change this in Settings > About T3 Code > Diagnostics.",
   "53d86c6c1d6bd54c": "Add it only if the machine shows this code.",
   "ed5a32eddd489a9d": "Waiting for the machine to connect",
@@ -12766,6 +12729,7 @@
   "f4abbd30baa9742f": "OpenRouter didn’t accept this code. Sign in again.",
   "3b93e2367d454a12": "Code from OpenRouter",
   "f7fb3d2fbe739eec": "Finish",
+  "efe494823426a7f9": "Sign in again",
   "fa06965dfd9ea0d0": "Sign in with OpenRouter",
   "afbadb4e8f9cf280": "Finish signing in on OpenRouter, then come back here.",
   "394673f8222519ae": "or paste an API key",
@@ -14542,5 +14506,41 @@
   "1ab119761e56e578": "Sets both light and dark appearances",
   "24acaf6376f08666": [["theme"], " theme"],
   "fc81bc22e1922b68": [["mode"], " appearance"],
-  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show."
+  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
+  "c3f3e8be67d68cf9": "Try again",
+  "3f26df4c4183171b": "Trying again…",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "another agent",
+        "other": [["count"], " other agents"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "background work",
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Paused, but this is still running: ", ["names"], ". Try again."],
+        "other": ["Paused, but these are still running: ", ["names"], ". Try again."]
+      }
+    ]
+  ],
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Paused, but this is still running: ", ["names"], "."],
+        "other": ["Paused, but these are still running: ", ["names"], "."]
+      }
+    ]
+  ],
+  "0e3501f07c683124": "This device was signed out. A new pairing link signs it in again, unless it was signed out on purpose: then the host's owner has to let it back in first.",
+  "fa82c91cbccc3e44": "This phone was signed out",
+  "965882cdee204bf0": "Your Avalon Flow ended this phone's sign-in. If it went unused for 30 days, sign in again with a new pairing link from the computer that runs it. If someone signed it out on purpose, a new link won't work until the owner lets this phone back in on that computer."
 }

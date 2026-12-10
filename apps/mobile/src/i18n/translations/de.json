@@ -7519,7 +7519,6 @@
     ["host"],
     " ist nicht mit einer kompatiblen T3-Code-Version zurückgekommen."
   ],
-  "0e3501f07c683124": "Dieses Gerät wurde abgemeldet. Ein neuer Kopplungslink meldet es wieder an, außer es wurde absichtlich abgemeldet: Dann muss der Besitzer des Hosts es zuerst wieder zulassen.",
   "967e098b5f1cd486": "Verfügbar",
   "e5178e2feb17b236": "Verbinde...",
   "fc6c336587b4276a": "Wartet auf Genehmigung durch den Host",
@@ -8193,39 +8192,6 @@
   "401c73a6f27db756": "Der Stand der Deals konnte nicht geladen werden",
   "27b90497293caf28": "„Was wir hören“ konnte nicht geladen werden",
   "feb78818de3e0a2c": "Für diese Auswahl gibt es keine Deals zu zählen. Setze sie zurück, um die von allen zu sehen.",
-  "c3f3e8be67d68cf9": "Erneut versuchen",
-  "3f26df4c4183171b": "Erneuter Versuch …",
-  "c2ad0a7fa1f605a6": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "ein weiterer Agent",
-        "other": [["count"], " weitere Agenten"]
-      }
-    ]
-  ],
-  "52b9404fbbfe3839": "Hintergrundarbeit",
-  "677d0f330b4d8ca1": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Pausiert, aber das läuft noch: ", ["names"], "."],
-        "other": ["Pausiert, aber diese laufen noch: ", ["names"], "."]
-      }
-    ]
-  ],
-  "036266c44af1f770": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Pausiert, aber das läuft noch: ", ["names"], ". Versuche es erneut."],
-        "other": ["Pausiert, aber diese laufen noch: ", ["names"], ". Versuche es erneut."]
-      }
-    ]
-  ],
   "f53c9ccd93f89ca4": "Agenten in diesem Chat stoppen?",
   "55557f4866d7f245": [["name"], " stoppen?"],
   "faa5aaa4d6ba348c": "Das stoppt nur Agenten, die in diesem Chat arbeiten. Personen hier und ihre Nachrichten sind nicht betroffen.",
@@ -12116,9 +12082,6 @@
   "14bacddb308af4c9": "This deletes every message here for good, and unpins anything pinned here.",
   "e83d3ac659e98577": "What the agents remember is kept, except quotes from these messages. Older copies of those quotes stay in your memory repository's history on GitHub.",
   "0480b6e1d5530d7a": "The group closes for everyone in it. This can't be undone.",
-  "fa82c91cbccc3e44": "Dieses Telefon wurde abgemeldet",
-  "965882cdee204bf0": "Dein Avalon Flow hat die Anmeldung dieses Telefons beendet. Wurde es 30 Tage nicht benutzt, melde dich mit einem neuen Kopplungslink von dem Computer, auf dem es läuft, erneut an. Hat jemand es absichtlich abgemeldet, funktioniert ein neuer Link erst, wenn der Besitzer dieses Telefon auf diesem Computer wieder zulässt.",
-  "efe494823426a7f9": "Erneut anmelden",
   "bb42e5259b4a0da4": "Hilft dem T3 Code-Team, Verbindungsprobleme zu beheben. Traces enthalten Zeiten, Fehlertypen, eine ID für diese App-Sitzung und die App-Version, nie deine Threads, Prompts oder deinen Code. Du kannst das unter Einstellungen > Über T3 Code > Diagnose ändern.",
   "53d86c6c1d6bd54c": "Füge ihn nur hinzu, wenn der Rechner diesen Code anzeigt.",
   "ed5a32eddd489a9d": "Warten auf die Verbindung des Rechners",
@@ -13001,6 +12964,7 @@
   "f4abbd30baa9742f": "OpenRouter hat diesen Code nicht akzeptiert. Melde dich erneut an.",
   "3b93e2367d454a12": "Code von OpenRouter",
   "f7fb3d2fbe739eec": "Abschließen",
+  "efe494823426a7f9": "Erneut anmelden",
   "fa06965dfd9ea0d0": "Mit OpenRouter anmelden",
   "afbadb4e8f9cf280": "Schließe die Anmeldung bei OpenRouter ab und komm dann hierher zurück.",
   "394673f8222519ae": "oder füge einen API-Schlüssel ein",
@@ -14816,5 +14780,41 @@
   "1ab119761e56e578": "Legt helle und dunkle Darstellung fest",
   "24acaf6376f08666": ["Design ", ["theme"]],
   "fc81bc22e1922b68": ["Darstellung ", ["mode"]],
-  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt."
+  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
+  "c3f3e8be67d68cf9": "Erneut versuchen",
+  "3f26df4c4183171b": "Erneuter Versuch …",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "ein weiterer Agent",
+        "other": [["count"], " weitere Agenten"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "Hintergrundarbeit",
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Pausiert, aber das läuft noch: ", ["names"], ". Versuche es erneut."],
+        "other": ["Pausiert, aber diese laufen noch: ", ["names"], ". Versuche es erneut."]
+      }
+    ]
+  ],
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Pausiert, aber das läuft noch: ", ["names"], "."],
+        "other": ["Pausiert, aber diese laufen noch: ", ["names"], "."]
+      }
+    ]
+  ],
+  "0e3501f07c683124": "Dieses Gerät wurde abgemeldet. Ein neuer Kopplungslink meldet es wieder an, außer es wurde absichtlich abgemeldet: Dann muss der Besitzer des Hosts es zuerst wieder zulassen.",
+  "fa82c91cbccc3e44": "Dieses Telefon wurde abgemeldet",
+  "965882cdee204bf0": "Dein Avalon Flow hat die Anmeldung dieses Telefons beendet. Wurde es 30 Tage nicht benutzt, melde dich mit einem neuen Kopplungslink von dem Computer, auf dem es läuft, erneut an. Hat jemand es absichtlich abgemeldet, funktioniert ein neuer Link erst, wenn der Besitzer dieses Telefon auf diesem Computer wieder zulässt."
 }

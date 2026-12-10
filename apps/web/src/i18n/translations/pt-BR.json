@@ -2862,7 +2862,6 @@
     " manualmente; ele não consegue se atualizar sozinho."
   ],
   "eb5348123c451d7e": [["host"], " não voltou em uma versão compatível do T3 Code."],
-  "0e3501f07c683124": "Este dispositivo foi desconectado. Um novo link de pareamento o conecta de novo, a menos que alguém o tenha desconectado de propósito: nesse caso, o dono do host precisa permitir a volta dele primeiro.",
   "967e098b5f1cd486": "Disponível",
   "7ca97056e5a14fad": "Offline",
   "e5178e2feb17b236": "Conectando...",
@@ -3009,7 +3008,6 @@
   "5aea5cde51fae956": "Nightly memory pass",
   "aa73349157e5ca67": "Other work",
   "8824f67a27e92e6e": ["Nada de novo a relatar às ", ["at"], "."],
-  "c269e209043238c5": "Mostrar mais",
   "924b3f7a279da83f": ["Alterado após ler: ", ["source"]],
   "5558452323257b22": "Right away",
   "85595fb4aeaf441b": "After 6 hours",
@@ -3540,6 +3538,7 @@
   "bc85f8ac74fbe2e7": "Peça ao proprietário ou a um coproprietário para ativar Clientes para você.",
   "7492fd301af0b2f8": "Arraste um cartão para outra coluna, ou pressione Shift e uma seta, para movê-lo.",
   "f1a92226021b1db2": "Privado",
+  "c269e209043238c5": "Mostrar mais",
   "d453bcb723e74fdf": "Atualize o Avalon Flow para ver esta parte.",
   "c0efcb6ab9159a8f": "Este não está neste espaço.",
   "7c3c66ec1700c36c": "Ganhos e perdidos",
@@ -3558,39 +3557,6 @@
   "401c73a6f27db756": "Não foi possível carregar como estão os negócios",
   "27b90497293caf28": "Não foi possível carregar o que ouvimos",
   "feb78818de3e0a2c": "Não há negócios para contar com essa escolha. Limpe-a para ver os de todos.",
-  "c3f3e8be67d68cf9": "Tentar novamente",
-  "3f26df4c4183171b": "Tentando novamente…",
-  "c2ad0a7fa1f605a6": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "outro agente",
-        "other": [["count"], " outros agentes"]
-      }
-    ]
-  ],
-  "52b9404fbbfe3839": "trabalho em segundo plano",
-  "677d0f330b4d8ca1": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Pausado, mas isto ainda está em execução: ", ["names"], "."],
-        "other": ["Pausado, mas estes ainda estão em execução: ", ["names"], "."]
-      }
-    ]
-  ],
-  "036266c44af1f770": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Pausado, mas isto ainda está em execução: ", ["names"], ". Tente novamente."],
-        "other": ["Pausado, mas estes ainda estão em execução: ", ["names"], ". Tente novamente."]
-      }
-    ]
-  ],
   "f53c9ccd93f89ca4": "Parar os agentes deste chat?",
   "55557f4866d7f245": ["Parar ", ["name"], "?"],
   "faa5aaa4d6ba348c": "Isso só para os agentes que estão trabalhando neste chat. Não afeta as pessoas daqui nem as mensagens delas.",
@@ -23922,5 +23888,39 @@
   "8a7fde7c3ead39fc": "Guia de revisão pronto",
   "6d7f7e9d1c304fbf": "O guia de revisão falhou",
   "3c0251c48f1b09b1": "Abrir guia",
-  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão"
+  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão",
+  "c3f3e8be67d68cf9": "Tentar novamente",
+  "3f26df4c4183171b": "Tentando novamente…",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "outro agente",
+        "other": [["count"], " outros agentes"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "trabalho em segundo plano",
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Pausado, mas isto ainda está em execução: ", ["names"], ". Tente novamente."],
+        "other": ["Pausado, mas estes ainda estão em execução: ", ["names"], ". Tente novamente."]
+      }
+    ]
+  ],
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Pausado, mas isto ainda está em execução: ", ["names"], "."],
+        "other": ["Pausado, mas estes ainda estão em execução: ", ["names"], "."]
+      }
+    ]
+  ],
+  "0e3501f07c683124": "Este dispositivo foi desconectado. Um novo link de pareamento o conecta de novo, a menos que alguém o tenha desconectado de propósito: nesse caso, o dono do host precisa permitir a volta dele primeiro."
 }

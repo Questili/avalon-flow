@@ -3518,7 +3518,6 @@
     " ręcznie; nie może zaktualizować się samodzielnie."
   ],
   "eb5348123c451d7e": [["host"], " nie wrócił na zgodną wersję T3 Code."],
-  "0e3501f07c683124": "To urządzenie zostało wylogowane. Nowy link parowania zaloguje je ponownie, chyba że ktoś wylogował je celowo: wtedy właściciel hosta musi najpierw znów je dopuścić.",
   "967e098b5f1cd486": "Dostępne",
   "7ca97056e5a14fad": "Offline",
   "e5178e2feb17b236": "Łączenie...",
@@ -3655,7 +3654,6 @@
   "5aea5cde51fae956": "Nightly memory pass",
   "aa73349157e5ca67": "Other work",
   "8824f67a27e92e6e": ["Nic nowego do zgłoszenia (", ["at"], ")."],
-  "c269e209043238c5": "Pokaż więcej",
   "924b3f7a279da83f": ["Zmieniono po przeczytaniu: ", ["source"]],
   "5558452323257b22": "Right away",
   "85595fb4aeaf441b": "After 6 hours",
@@ -4201,6 +4199,7 @@
   "bc85f8ac74fbe2e7": "Poproś właściciela lub współwłaściciela o włączenie Klientów dla ciebie.",
   "7492fd301af0b2f8": "Przeciągnij kartę do innej kolumny albo naciśnij Shift i strzałkę, aby ją przenieść.",
   "f1a92226021b1db2": "Prywatne",
+  "c269e209043238c5": "Pokaż więcej",
   "d453bcb723e74fdf": "Zaktualizuj Avalon Flow, aby zobaczyć tę część.",
   "c0efcb6ab9159a8f": "Tego nie ma w tej przestrzeni.",
   "7c3c66ec1700c36c": "Wygrane i przegrane",
@@ -4219,41 +4218,6 @@
   "401c73a6f27db756": "Nie udało się wczytać, jak idą deale",
   "27b90497293caf28": "Nie udało się wczytać tego, co słyszymy",
   "feb78818de3e0a2c": "Dla tego wyboru nie ma deali do policzenia. Wyczyść go, aby zobaczyć deale wszystkich.",
-  "c3f3e8be67d68cf9": "Spróbuj ponownie",
-  "3f26df4c4183171b": "Ponawianie…",
-  "c2ad0a7fa1f605a6": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "jeszcze jeden agent",
-        "few": [["count"], " inni agenci"],
-        "many": [["count"], " innych agentów"],
-        "other": [["count"], " innych agentów"]
-      }
-    ]
-  ],
-  "52b9404fbbfe3839": "praca w tle",
-  "677d0f330b4d8ca1": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Wstrzymano, ale nadal działa: ", ["names"], "."],
-        "other": ["Wstrzymano, ale nadal działają: ", ["names"], "."]
-      }
-    ]
-  ],
-  "036266c44af1f770": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Wstrzymano, ale nadal działa: ", ["names"], ". Spróbuj ponownie."],
-        "other": ["Wstrzymano, ale nadal działają: ", ["names"], ". Spróbuj ponownie."]
-      }
-    ]
-  ],
   "f53c9ccd93f89ca4": "Zatrzymać agentów w tym czacie?",
   "55557f4866d7f245": ["Zatrzymać: ", ["name"], "?"],
   "faa5aaa4d6ba348c": "To zatrzymuje tylko agentów, którzy pracują w tym czacie. Nie dotyczy osób tutaj ani ich wiadomości.",
@@ -25561,5 +25525,41 @@
   "8a7fde7c3ead39fc": "Przewodnik przeglądu gotowy",
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
-  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu"
+  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
+  "c3f3e8be67d68cf9": "Spróbuj ponownie",
+  "3f26df4c4183171b": "Ponawianie…",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "jeszcze jeden agent",
+        "few": [["count"], " inni agenci"],
+        "many": [["count"], " innych agentów"],
+        "other": [["count"], " innych agentów"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "praca w tle",
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Wstrzymano, ale nadal działa: ", ["names"], ". Spróbuj ponownie."],
+        "other": ["Wstrzymano, ale nadal działają: ", ["names"], ". Spróbuj ponownie."]
+      }
+    ]
+  ],
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Wstrzymano, ale nadal działa: ", ["names"], "."],
+        "other": ["Wstrzymano, ale nadal działają: ", ["names"], "."]
+      }
+    ]
+  ],
+  "0e3501f07c683124": "To urządzenie zostało wylogowane. Nowy link parowania zaloguje je ponownie, chyba że ktoś wylogował je celowo: wtedy właściciel hosta musi najpierw znów je dopuścić."
 }

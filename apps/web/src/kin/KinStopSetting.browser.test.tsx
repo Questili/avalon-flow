@@ -17,9 +17,10 @@ const host = vi.hoisted(() => ({
   calls: [] as Array<string>,
   /**
    * What the next pause leaves running: agent ids, `"unnamed"` for an older host's error, or
-   * `"ended"` for an error naming work the host's read then finds stopped.
+   * `"ended"` for an error naming work the host's read then finds stopped, or `"refused"` for a
+   * press the host refuses, leaving what runs as it was.
    */
-  leaves: [] as Array<ReadonlyArray<string> | "unnamed" | "ended">,
+  leaves: [] as Array<ReadonlyArray<string> | "unnamed" | "ended" | "refused">,
   /** What still runs, as the host's pause state says it now; null while nothing does. */
   running: null as ReadonlyArray<string> | null,
   show: () => {},
@@ -85,6 +86,15 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
       host.calls.push(`${name}:${input.reason ?? ""}`);
       act(input);
       const leaves = name === "pause" ? host.leaves.shift() : undefined;
+      if (leaves === "refused")
+        return R.failure(
+          Cause.fail(
+            new KinChatError({
+              reason: "not_allowed",
+              message: "Only the owner or a co-owner can stop or resume Avalon Flow.",
+            }),
+          ),
+        );
       // The host reads what still runs again on each press; an older host never says.
       host.running =
         leaves === undefined || leaves === "unnamed" || leaves === "ended" ? null : leaves;
@@ -298,6 +308,28 @@ describe("Settings → Stop all agents", () => {
     await expect.element(page.getByText("All agents are stopped.")).toBeVisible();
     await snap("failed-nothing-left");
     expect(page.getByText(/still running/).elements()).toHaveLength(0);
+  });
+
+  it("still shows a refused Try again while the row names what still runs", async () => {
+    setup(team);
+    host.paused = { reason: null };
+    host.running = ["ledger"];
+    host.show();
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <KinStopSetting />
+      </AppAtomRegistryProvider>,
+    );
+    await expect
+      .element(page.getByRole("status"))
+      .toHaveTextContent("Paused, but this is still running: Ledger. Try again.");
+    host.leaves.push("refused");
+    await userEvent.click(page.getByRole("button", { name: "Try again" }));
+    await expect.element(page.getByText(/can.t change this|owner or a co-owner/i)).toBeVisible();
+    await expect
+      .element(page.getByRole("status"))
+      .toHaveTextContent("Paused, but this is still running: Ledger. Try again.");
+    expect(host.calls).toEqual(["pause:"]);
   });
 
   it("says it in the reader's language, with the list joined their way", async () => {
