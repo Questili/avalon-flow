@@ -8269,7 +8269,7 @@
     " ręcznie; nie może zaktualizować się sam."
   ],
   "eb5348123c451d7e": [["host"], " nie wrócił na zgodnej wersji T3 Code."],
-  "1e45391c0cf1eea9": "To urządzenie zostało wylogowane. Sparuj je ponownie z nowym linkiem parowania.",
+  "0e3501f07c683124": "To urządzenie zostało wylogowane. Nowy link parowania zaloguje je ponownie, chyba że ktoś wylogował je celowo: wtedy właściciel hosta musi najpierw znów je dopuścić.",
   "967e098b5f1cd486": "Dostępny",
   "e5178e2feb17b236": "Łączenie...",
   "fc6c336587b4276a": "Oczekiwanie na zatwierdzenie na hoście",
@@ -13093,7 +13093,7 @@
   "e83d3ac659e98577": "What the agents remember is kept, except quotes from these messages. Older copies of those quotes stay in your memory repository's history on GitHub.",
   "0480b6e1d5530d7a": "The group closes for everyone in it. This can't be undone.",
   "fa82c91cbccc3e44": "Ten telefon został wylogowany",
-  "f8505d22c42e2425": "Twój Avalon Flow zakończył logowanie tego telefonu, bo długo nie był używany albo ktoś go wylogował. Zaloguj się ponownie nowym linkiem parowania z komputera, na którym działa.",
+  "965882cdee204bf0": "Twój Avalon Flow zakończył logowanie tego telefonu. Jeśli nie był używany przez 30 dni, zaloguj się ponownie nowym linkiem parowania z komputera, na którym działa. Jeśli ktoś wylogował go celowo, nowy link nie zadziała, dopóki właściciel nie dopuści znów tego telefonu na tym komputerze.",
   "efe494823426a7f9": "Zaloguj się ponownie",
   "bb42e5259b4a0da4": "Pomaga zespołowi T3 Code naprawiać problemy z połączeniami. Ślady zawierają czasy, typy błędów, identyfikator tej sesji aplikacji i wersję aplikacji, nigdy Twoje wątki, prompty ani kod. Możesz to zmienić w Ustawienia > O T3 Code > Diagnostyka.",
   "53d86c6c1d6bd54c": "Dodaj go tylko wtedy, gdy komputer pokazuje ten kod.",

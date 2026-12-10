@@ -2862,7 +2862,7 @@
     " manualmente; ele não consegue se atualizar sozinho."
   ],
   "eb5348123c451d7e": [["host"], " não voltou em uma versão compatível do T3 Code."],
-  "1e45391c0cf1eea9": "Este dispositivo foi desconectado. Pareie-o novamente com um novo link de pareamento.",
+  "0e3501f07c683124": "Este dispositivo foi desconectado. Um novo link de pareamento o conecta de novo, a menos que alguém o tenha desconectado de propósito: nesse caso, o dono do host precisa permitir a volta dele primeiro.",
   "967e098b5f1cd486": "Disponível",
   "7ca97056e5a14fad": "Offline",
   "e5178e2feb17b236": "Conectando...",

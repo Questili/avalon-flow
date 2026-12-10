@@ -2868,7 +2868,7 @@
     " manualmente; no puede actualizarse solo."
   ],
   "eb5348123c451d7e": [["host"], " no volvió con una versión compatible de T3 Code."],
-  "1e45391c0cf1eea9": "Este dispositivo cerró sesión. Emparéjalo de nuevo con un enlace de emparejamiento nuevo.",
+  "0e3501f07c683124": "Este dispositivo cerró sesión. Un enlace de emparejamiento nuevo vuelve a iniciar su sesión, salvo que alguien lo desconectara a propósito: entonces el propietario del host tiene que volver a admitirlo primero.",
   "967e098b5f1cd486": "Disponible",
   "7ca97056e5a14fad": "Sin conexión",
   "e5178e2feb17b236": "Conectando...",

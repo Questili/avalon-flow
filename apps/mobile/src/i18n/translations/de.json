@@ -7519,7 +7519,7 @@
     ["host"],
     " ist nicht mit einer kompatiblen T3-Code-Version zurückgekommen."
   ],
-  "1e45391c0cf1eea9": "Dieses Gerät wurde abgemeldet. Kopple es erneut mit einem neuen Kopplungslink.",
+  "0e3501f07c683124": "Dieses Gerät wurde abgemeldet. Ein neuer Kopplungslink meldet es wieder an, außer es wurde absichtlich abgemeldet: Dann muss der Besitzer des Hosts es zuerst wieder zulassen.",
   "967e098b5f1cd486": "Verfügbar",
   "e5178e2feb17b236": "Verbinde...",
   "fc6c336587b4276a": "Wartet auf Genehmigung durch den Host",
@@ -12117,7 +12117,7 @@
   "e83d3ac659e98577": "What the agents remember is kept, except quotes from these messages. Older copies of those quotes stay in your memory repository's history on GitHub.",
   "0480b6e1d5530d7a": "The group closes for everyone in it. This can't be undone.",
   "fa82c91cbccc3e44": "Dieses Telefon wurde abgemeldet",
-  "f8505d22c42e2425": "Dein Avalon Flow hat die Anmeldung dieses Telefons beendet, weil es lange nicht benutzt wurde oder jemand es abgemeldet hat. Melde dich mit einem neuen Kopplungslink von dem Computer, auf dem es läuft, erneut an.",
+  "965882cdee204bf0": "Dein Avalon Flow hat die Anmeldung dieses Telefons beendet. Wurde es 30 Tage nicht benutzt, melde dich mit einem neuen Kopplungslink von dem Computer, auf dem es läuft, erneut an. Hat jemand es absichtlich abgemeldet, funktioniert ein neuer Link erst, wenn der Besitzer dieses Telefon auf diesem Computer wieder zulässt.",
   "efe494823426a7f9": "Erneut anmelden",
   "bb42e5259b4a0da4": "Hilft dem T3 Code-Team, Verbindungsprobleme zu beheben. Traces enthalten Zeiten, Fehlertypen, eine ID für diese App-Sitzung und die App-Version, nie deine Threads, Prompts oder deinen Code. Du kannst das unter Einstellungen > Über T3 Code > Diagnose ändern.",
   "53d86c6c1d6bd54c": "Füge ihn nur hinzu, wenn der Rechner diesen Code anzeigt.",

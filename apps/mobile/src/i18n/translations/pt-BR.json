@@ -7507,7 +7507,7 @@
     " manualmente; ele não consegue se atualizar sozinho."
   ],
   "eb5348123c451d7e": [["host"], " não voltou em uma versão compatível do T3 Code."],
-  "1e45391c0cf1eea9": "Este dispositivo foi desconectado. Pareie-o novamente com um novo link de pareamento.",
+  "0e3501f07c683124": "Este dispositivo foi desconectado. Um novo link de pareamento o conecta de novo, a menos que alguém o tenha desconectado de propósito: nesse caso, o dono do host precisa permitir a volta dele primeiro.",
   "967e098b5f1cd486": "Disponível",
   "e5178e2feb17b236": "Conectando...",
   "fc6c336587b4276a": "Aguardando aprovação no host",
@@ -12063,7 +12063,7 @@
   "e83d3ac659e98577": "What the agents remember is kept, except quotes from these messages. Older copies of those quotes stay in your memory repository's history on GitHub.",
   "0480b6e1d5530d7a": "The group closes for everyone in it. This can't be undone.",
   "fa82c91cbccc3e44": "Este telefone foi desconectado",
-  "f8505d22c42e2425": "Seu Avalon Flow encerrou o login deste telefone porque ele ficou muito tempo sem uso ou alguém o desconectou. Entre novamente com um novo link de pareamento do computador onde ele roda.",
+  "965882cdee204bf0": "Seu Avalon Flow encerrou o login deste telefone. Se ele ficou 30 dias sem uso, entre novamente com um novo link de pareamento do computador onde ele roda. Se alguém o desconectou de propósito, um novo link só vai funcionar depois que o dono permitir a volta deste telefone nesse computador.",
   "efe494823426a7f9": "Entrar novamente",
   "bb42e5259b4a0da4": "Ajuda a equipe do T3 Code a corrigir problemas de conexão. Os traces incluem tempos, tipos de erro, um ID desta sessão do app e a versão do app, nunca suas conversas, prompts ou código. Você pode mudar isso em Configurações > Sobre o T3 Code > Diagnóstico.",
   "53d86c6c1d6bd54c": "Adicione-a apenas se a máquina mostrar este código.",

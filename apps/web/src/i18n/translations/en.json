@@ -2822,7 +2822,7 @@
   "3aebd53b885b54da": "The saved bearer credential is unavailable.",
   "b621c5f18bf15dbe": ["Update T3 Code on ", ["host"], " manually; it cannot update itself."],
   "eb5348123c451d7e": [["host"], " did not come back on a compatible T3 Code version."],
-  "1e45391c0cf1eea9": "This device was signed out. Pair it again with a new pairing link.",
+  "0e3501f07c683124": "This device was signed out. A new pairing link signs it in again, unless it was signed out on purpose: then the host's owner has to let it back in first.",
   "967e098b5f1cd486": "Available",
   "7ca97056e5a14fad": "Offline",
   "e5178e2feb17b236": "Connecting...",

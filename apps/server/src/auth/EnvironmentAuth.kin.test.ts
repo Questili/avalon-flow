@@ -222,7 +222,7 @@ it.layer(
   Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer, layerKinAuthTest("kin-phone-key-")),
 )("A phone on a Kin host", (it) => {
   it.effect(
-    "moves a bearer session onto its key, then stays signed in while used and no longer",
+    "keeps a key-bound phone signed in while used, and no longer once idle or revoked",
     () =>
       Effect.gen(function* () {
         const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
@@ -251,23 +251,22 @@ it.layer(
           return yield* exchange(link.credential, key.thumbprint);
         });
 
-        // Paired the old way: a bearer session with a fixed 30 days.
+        // A pairing without a key keeps its fixed 30 days.
         const old = yield* exchange((yield* serverAuth.issuePairingCredential()).credential);
         expect(old.token_type).toBe("Bearer");
         expect(old.expires_in).toBe(30 * 24 * 60 * 60);
 
-        // What the phone does with it: a link for its own scopes, redeemed with its key.
-        const moved = yield* keyBound;
-        expect(moved.token_type).toBe("DPoP");
-        const { sessionId } = yield* sessions.verify(moved.access_token);
+        const paired = yield* keyBound;
+        expect(paired.token_type).toBe("DPoP");
+        const { sessionId } = yield* sessions.verify(paired.access_token);
         // Recorded as paired, so Kin still knows it as the owner's device.
         expect(
           yield* sql`SELECT via FROM kin_auth_paired_sessions WHERE session_id = ${sessionId}`,
         ).toEqual([{ via: "one-time-token" }]);
 
-        // Used every few weeks, it is still signed in long after the old session ended.
+        // Used every few weeks, it is still signed in long after a keyless pairing ended.
         yield* TestClock.adjust("20 days");
-        const day20 = yield* renew(moved.access_token);
+        const day20 = yield* renew(paired.access_token);
         yield* TestClock.adjust("20 days");
         expect(yield* refusal(sessions.verify(old.access_token))).toBe("SessionTokenExpiredError");
         const day40 = yield* renew(day20.access_token);

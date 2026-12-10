@@ -7523,7 +7523,7 @@
     " manualmente; no puede actualizarse solo."
   ],
   "eb5348123c451d7e": [["host"], " no volvió con una versión compatible de T3 Code."],
-  "1e45391c0cf1eea9": "Este dispositivo cerró sesión. Emparéjalo de nuevo con un enlace de emparejamiento nuevo.",
+  "0e3501f07c683124": "Este dispositivo cerró sesión. Un enlace de emparejamiento nuevo vuelve a iniciar su sesión, salvo que alguien lo desconectara a propósito: entonces el propietario del host tiene que volver a admitirlo primero.",
   "967e098b5f1cd486": "Disponible",
   "e5178e2feb17b236": "Conectando...",
   "fc6c336587b4276a": "Esperando aprobación en el host",
@@ -12080,7 +12080,7 @@
   "e83d3ac659e98577": "What the agents remember is kept, except quotes from these messages. Older copies of those quotes stay in your memory repository's history on GitHub.",
   "0480b6e1d5530d7a": "The group closes for everyone in it. This can't be undone.",
   "fa82c91cbccc3e44": "Este teléfono cerró sesión",
-  "f8505d22c42e2425": "Tu Avalon Flow cerró la sesión de este teléfono porque llevaba mucho tiempo sin usarse o alguien lo desconectó. Vuelve a iniciar sesión con un enlace de emparejamiento nuevo del ordenador donde se ejecuta.",
+  "965882cdee204bf0": "Tu Avalon Flow cerró la sesión de este teléfono. Si llevaba 30 días sin usarse, vuelve a iniciar sesión con un enlace de emparejamiento nuevo del ordenador donde se ejecuta. Si alguien lo desconectó a propósito, un enlace nuevo no funcionará hasta que el propietario vuelva a admitir este teléfono en ese ordenador.",
   "efe494823426a7f9": "Volver a iniciar sesión",
   "bb42e5259b4a0da4": "Ayuda al equipo de T3 Code a solucionar problemas de conexión. Las trazas incluyen tiempos, tipos de error, un ID de esta sesión de la app y la versión de la app, nunca tus hilos, prompts ni código. Puedes cambiarlo en Ajustes > Acerca de T3 Code > Diagnóstico.",
   "53d86c6c1d6bd54c": "Añádelo solo si el equipo muestra este código.",

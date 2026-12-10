@@ -597,7 +597,6 @@
     "packages/client-runtime/src/connection/presentation.ts",
     "packages/client-runtime/src/connection/registry.test.ts",
     "packages/client-runtime/src/connection/registry.ts",
-    "packages/client-runtime/src/connection/resolver.ts",
     "packages/client-runtime/src/connection/supervisor.ts",
     "packages/client-runtime/src/imageAttachmentSize.ts",
     "packages/client-runtime/src/rpc/client.ts",

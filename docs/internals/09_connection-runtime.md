@@ -10,8 +10,8 @@ consume the runtime. Keeping retry and session ownership here prevents competing
   transport retries. Endpoint resolution and opening an RPC session are single attempts. Transient
   failures use jittered, capped exponential backoff that resets only after a connection stays up;
   offline and auth failures wait for an explicit wakeup. A session the host refused (expired or
-  revoked) waits for a person's retry or new credentials: coming to the front or a network change
-  would only send the dead token again.
+  revoked) waits for a person's retry or new credentials when every saved route holds that one
+  credential: coming to the front or a network change would only send the dead token again.
 - Foregrounding, network changes, explicit retries, offline reports, and a request the socket
   leaves unanswered probe the established session rather than blindly reconnecting (OS offline
   reports are often wrong, especially for loopback). Only a failed probe replaces the socket, with

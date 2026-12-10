@@ -43,11 +43,14 @@ export const KIN_ONLY_UNAUTHORIZED = {
   detail: "Connect it again from the computer that runs your Avalon Flow.",
 } as const;
 
-/** The owner's phone whose sign-in its Avalon Flow ended: unused too long, or signed out. */
+/**
+ * The owner's phone whose sign-in its Avalon Flow ended. The phone can't tell a lapse from a
+ * deliberate sign-out, and only the first comes back with an ordinary link (docs/kin/auth.md).
+ */
 export const KIN_SIGNED_OUT = {
   title: msg("This phone was signed out"),
   detail: msg(
-    "Your Avalon Flow ended this phone's sign-in because it went unused for a long time or someone signed it out. Sign in again with a new pairing link from the computer that runs it.",
+    "Your Avalon Flow ended this phone's sign-in. If it went unused for 30 days, sign in again with a new pairing link from the computer that runs it. If someone signed it out on purpose, a new link won't work until the owner lets this phone back in on that computer.",
   ),
   action: msg("Sign in again"),
 } as const;

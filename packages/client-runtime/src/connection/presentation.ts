@@ -53,7 +53,9 @@ function failureError(
   const shown =
     failure?._tag === "ConnectionBlockedError" && failure.sessionCredentialRejected === true
       ? translatableDetail(
-          msg("This device was signed out. Pair it again with a new pairing link."),
+          msg(
+            "This device was signed out. A new pairing link signs it in again, unless it was signed out on purpose: then the host's owner has to let it back in first.",
+          ),
         )
       : failure && { detail: failure.message, i18nMessage: failure.i18nMessage };
   return {

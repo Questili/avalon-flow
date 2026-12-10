@@ -3518,7 +3518,7 @@
     " ręcznie; nie może zaktualizować się samodzielnie."
   ],
   "eb5348123c451d7e": [["host"], " nie wrócił na zgodną wersję T3 Code."],
-  "1e45391c0cf1eea9": "To urządzenie zostało wylogowane. Sparuj je ponownie z nowym linkiem parowania.",
+  "0e3501f07c683124": "To urządzenie zostało wylogowane. Nowy link parowania zaloguje je ponownie, chyba że ktoś wylogował je celowo: wtedy właściciel hosta musi najpierw znów je dopuścić.",
   "967e098b5f1cd486": "Dostępne",
   "7ca97056e5a14fad": "Offline",
   "e5178e2feb17b236": "Łączenie...",

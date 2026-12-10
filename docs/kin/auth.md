@@ -23,6 +23,6 @@ With Avalon Flow on, `SessionHooks` ([sessionHooks.ts](../../apps/server/src/kin
 
 ## A device paired before key-bound pairing
 
-A phone paired before the host renewed key-bound sessions holds a bearer session with a fixed 30 days. While it still works, the phone mints a one-time link for exactly its own scopes and redeems it with its proof key ([kinKeyBoundSession.ts](../../packages/client-runtime/src/kin/kinKeyBoundSession.ts)), which any session holding `access:write` may already do, so nothing is widened. The old session is not revoked: on an Avalon Flow host that would also end the coding-agent keys made on that phone. It ends at its own deadline and stays listed for revoking.
+A device paired before the host offered key-bound pairing holds a bearer session with a fixed 30 days, which doesn't renew. When it ends, the device pairs once more; that pairing is key-bound and renews while the device is in use. Nothing moves an old pairing over automatically.
 
 These rules apply to session proof keys. The separate keys used for [phone-signed approvals](./specs/approvals.md) were retired.

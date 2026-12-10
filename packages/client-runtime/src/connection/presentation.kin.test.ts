@@ -49,7 +49,7 @@ describe("a session the host refused", () => {
   it("says the device was signed out and how to get back in, not that it failed to connect", () => {
     const ended = blockedBy(mapRemoteDpopEnvironmentError(refused(), "direct"));
     expect(connectionStatusText(presentConnectionState(ended))).toBe(
-      "Connection failed. Reason: This device was signed out. Pair it again with a new pairing link.",
+      "Connection failed. Reason: This device was signed out. A new pairing link signs it in again, unless it was signed out on purpose: then the host's owner has to let it back in first.",
     );
     // Any other refusal keeps the host's own words.
     const other = blockedBy(
