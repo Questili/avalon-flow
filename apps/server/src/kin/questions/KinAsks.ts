@@ -744,7 +744,7 @@ const make = Effect.gen(function* () {
             ? {}
             : {
                 ...(toldTo === undefined ? {} : { toldTo }),
-                ...(line === "" ? {} : { answerWords: capText(line, 2000) }),
+                ...(line === "" ? {} : { answerWords: line }),
                 decidedBy: {
                   personId: answer.saved.personId,
                   name: capText(answer.saved.name, 200),

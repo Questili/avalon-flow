@@ -1,4 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { KinFold } from "@t3tools/client-runtime/kin/kinFold";
+import { KinFoldText } from "./KinFold";
 import {
   KIN_ASK_FOR_COPY,
   KIN_ASK_WORDS_COPY,
@@ -8,6 +10,7 @@ import {
   type KinAskInputView,
   type KinAskShowView,
   type KinAskViewer,
+  kinAskWordsTooLong,
 } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import type { EnvironmentId, KinOrgId, KinPersonId } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
@@ -110,6 +113,8 @@ const showKey = (block: KinAskShowView) => {
 export function KinAskShows(props: {
   readonly show: ReadonlyArray<KinAskShowView>;
   readonly environmentId: EnvironmentId;
+  /** `kinCardFold`: null while the card waits for an answer, so nothing in it folds. */
+  readonly fold: KinFold | null;
 }) {
   return props.show.map((block) => {
     const key = showKey(block);
@@ -120,9 +125,11 @@ export function KinAskShows(props: {
             {block.text}
           </p>
         ) : (
-          <p key={key} className="whitespace-pre-line text-xs text-muted-foreground">
-            {block.text}
-          </p>
+          <KinFoldText key={key} text={block.text} fold={props.fold}>
+            {(shown) => (
+              <p className="whitespace-pre-line text-xs text-muted-foreground">{shown}</p>
+            )}
+          </KinFoldText>
         );
       case "figure":
         return (
@@ -260,16 +267,24 @@ function KinAskField(props: {
 }) {
   const { input } = props;
   const id = useId();
+  const tooLong = input.kind === "words" ? kinAskWordsTooLong(props.value) : null;
   return (
     <div className="flex flex-col gap-1">
       <Label htmlFor={id}>{input.label}</Label>
       {input.kind === "words" ? (
-        <Textarea
-          id={id}
-          value={props.value}
-          disabled={props.disabled}
-          onChange={(event) => props.onChange(event.currentTarget.value)}
-        />
+        <>
+          <Textarea
+            id={id}
+            value={props.value}
+            disabled={props.disabled}
+            onChange={(event) => props.onChange(event.currentTarget.value)}
+          />
+          {tooLong === null ? null : (
+            <p role="alert" className="text-xs text-destructive-foreground">
+              {tooLong}
+            </p>
+          )}
+        </>
       ) : (
         <Input
           id={id}
@@ -431,6 +446,7 @@ export function KinAskWordsBox(props: {
   readonly onCancel: () => void;
   readonly onSend: () => void;
 }) {
+  const tooLong = kinAskWordsTooLong(props.value);
   return (
     <div className="flex flex-col gap-1.5 pt-1">
       <Textarea
@@ -444,6 +460,11 @@ export function KinAskWordsBox(props: {
           if (event.key === "Escape") props.onCancel();
         }}
       />
+      {tooLong === null ? null : (
+        <p role="alert" className="text-xs text-destructive-foreground">
+          {tooLong}
+        </p>
+      )}
       <div className="flex justify-end gap-1.5">
         <Button variant="ghost" size="sm" disabled={props.sending} onClick={props.onCancel}>
           {KIN_ASK_WORDS_COPY.cancel}
@@ -451,7 +472,7 @@ export function KinAskWordsBox(props: {
         <Button
           size="sm"
           aria-busy={props.sending}
-          disabled={props.sending || props.value.trim() === ""}
+          disabled={props.sending || props.value.trim() === "" || tooLong !== null}
           onClick={props.onSend}
         >
           {KIN_ASK_WORDS_COPY.send}

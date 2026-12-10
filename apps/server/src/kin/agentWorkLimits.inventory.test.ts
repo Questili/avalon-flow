@@ -14,7 +14,6 @@ const exceptions: Readonly<Record<string, string>> = {
   "arrivals/ArrivalStore.ts": "PARKED_PER_READ",
   "arrivals/mailGapCatchUp.ts": "SENDER_FAILURE_LIMIT",
   "blocks/KinBlocks.ts": "ATTEMPTS",
-  "chat/KinChatService.ts": "KIN_REPLY_PICTURES_MAX",
   "chat/attachmentTile.ts": "MAX_BYTES",
   // Ephemeral typing fan-out per chat: a wire throttle, not agent work.
   "chat/typing.ts": "TYPING_CHAT_MAX_PER_SEC",
@@ -133,7 +132,6 @@ const exceptions: Readonly<Record<string, string>> = {
   "watches/kinds/taskOut.ts": "FIND_CAP",
   "watches/kinds/turnFailed.ts": "FIND_CAP",
   "widgets/cardActions.ts": "LABEL_MAX",
-  "widgets/choiceCard.ts": "DETAIL_MAX",
   "work/KinImport.ts": "MAX_ROWS MAX_LINE_CHARS MAX_FILE_BYTES MAX_LISTED",
   "work/KinRecords.ts": "MOVE_ROWS_CAP",
   "work/billCutterProtocol.ts": "MAX_BILL_BOXES TILE_MAX_PIXELS",
@@ -181,7 +179,6 @@ const wired = [
   ["pulse/factCards.ts", "NOTICE_CARDS_PER_PASS", "pulse/factCards.ts"],
   ["pulse/prepareSenses.ts", "HEAD_STARTS_PER_DAY", "pulse/KinPulse.ts"],
   ["pulse/prepareSenses.ts", "PREPARES_PER_TURN", "lead/KinEventQueue.ts"],
-  ["questions/askPerson.ts", "ASKED_FOR_PER_PERSON", "questions/askPerson.ts"],
   ["scheduled/personal.ts", "MEMBER_SCHEDULE_LIMIT", "scheduled/personal.ts"],
   ["team/turns.ts", "TEAM_UNITS_CAP", "team/KinTeam.ts"],
   ["team/turns.ts", "TEAM_DAILY_SHARE", "team/KinTeam.ts"],

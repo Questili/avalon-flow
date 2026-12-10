@@ -28,7 +28,7 @@ import {
 } from "../lead/OutsideContent.ts";
 import { ownerLevel, ownerLevelSql } from "../people/KinAccess.ts";
 import { signedIn } from "../people/signedIn.ts";
-import { choiceCardState, DETAIL_MAX } from "../widgets/choiceCard.ts";
+import { choiceCardState } from "../widgets/choiceCard.ts";
 import { dayWord } from "../questions/rules.ts";
 import { directChatWith } from "../triggers/deferralOrigin.ts";
 import { companyMoney } from "./companyProfile.ts";
@@ -402,11 +402,7 @@ const reviseBatch = Effect.fn("KinUnconfirmed.reviseBatch")(function* (
     WHERE org_id = ${orgId} AND widget_id = ${widgetId} AND closed_at IS NULL`;
   if (open === undefined) return;
   const card = factsCard(yield* cardSubjects(orgId, remaining), label);
-  const room = DETAIL_MAX - card.detail.length - 2;
-  const detail =
-    settled === undefined || room < 1
-      ? card.detail
-      : `${card.detail}\n\n${cutText(settled, room, { trimEnd: true })}`;
+  const detail = settled === undefined ? card.detail : `${card.detail}\n\n${settled}`;
   yield* chat.reviseChoice({
     orgId,
     widgetId: KinWidgetId.make(widgetId),
@@ -621,8 +617,6 @@ export const propose = Effect.fn("KinUnconfirmed.propose")(function* (
         ? batch.map((one) => (one.recordId === record.recordId ? next : one))
         : [...batch, next];
       const card = factsCard(yield* cardSubjects(orgId, entries), label);
-      if (card.detail.length > DETAIL_MAX)
-        return yield* keepWithoutCard("the card has no room for these details");
       const posted = yield* gate
         .askTo(
           { ...lead, wakeupId: KinWakeupId.make(lead.wakeupId) },
