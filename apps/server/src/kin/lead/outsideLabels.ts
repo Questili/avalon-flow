@@ -50,7 +50,7 @@ export const clearLabelledItemReads = Effect.fn("KinOutsideContent.clearLabelled
 );
 
 const FILE_OUTSIDE_PREFIX = "file-outside:";
-const fileOutsideKey = (fileId: string) => `${FILE_OUTSIDE_PREFIX}${fileId}`;
+export const fileOutsideKey = (fileId: string) => `${FILE_OUTSIDE_PREFIX}${fileId}`;
 
 /** Records or updates the outside-read stamp for a file saved after reading outside text. */
 export const setFileOutsideStamp = Effect.fn("KinOutsideContent.setFileOutsideStamp")(function* (

@@ -54,7 +54,7 @@ import {
   renderSource,
   setFileOutsideStamp,
 } from "../lead/OutsideContent.ts";
-import { writtenByEarlierCleanTurn } from "../lead/outsideLabels.ts";
+import { fileOutsideKey, writtenByEarlierCleanTurn } from "../lead/outsideLabels.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
 import { fileOpen } from "../work/teamView.ts";
 import { iso } from "../work/recordRows.ts";
@@ -808,17 +808,23 @@ export function build(
               AND EXISTS (SELECT 1 FROM kin_files s WHERE s.org_id = ${orgId}
                 AND s.file_id = ${change.fileId} AND ${fileOpen(sql, sql`p.person_id`)}))`
         : sql`NULL`;
+    // The file's outside mark as this version leaves it, written just before this line.
+    const outside =
+      change.op === "make" || change.op === "write"
+        ? sql`(SELECT outside_from FROM kin_event_outside WHERE org_id = ${orgId}
+            AND event_id = ${fileOutsideKey(change.fileId)})`
+        : sql`NULL`;
     yield* sql`INSERT INTO kin_file_changes (org_id, batch_id, file_id, source_key, op, actor_kind,
         actor_id, for_person_id, wakeup_id, chat_id, coding_agent_key, from_parent, from_name,
         to_parent, to_name, before_sha, after_sha, before_audience, after_audience, at,
-        readers_json)
+        readers_json, outside_from)
       VALUES (${orgId}, ${batchId}, ${change.fileId},
         (SELECT source_key FROM kin_files WHERE org_id = ${orgId} AND file_id = ${change.fileId}),
         ${change.op}, ${by.kind}, ${by.id},
         ${by.forPerson}, ${by.wakeup}, ${by.chat}, ${by.key}, ${change.fromParent ?? null},
         ${change.fromName ?? null}, ${change.toParent ?? null}, ${change.toName ?? null},
         ${change.beforeSha ?? null}, ${change.afterSha ?? null}, ${change.beforeAudience ?? null},
-        ${change.afterAudience ?? null}, ${at}, ${readers})`;
+        ${change.afterAudience ?? null}, ${at}, ${readers}, ${outside})`;
     yield* announce(orgId);
   });
   const touched = (orgId: KinOrgId, fileId: string, actor: FilesActor, at: number) => {
@@ -3792,15 +3798,21 @@ export function build(
                 return yield* invalid(
                   "Avalon Flow kept no copy of what was there, so this can't be undone.",
                 );
-              // The bytes it brings back keep their own writer's outside mark, not the undoer's.
-              const [wrote] = yield* sql<{ wakeupId: string | null }>`SELECT wakeup_id AS "wakeupId"
+              // The bytes it brings back keep the outside mark they had, not the undoer's: the
+              // one their line kept, else (a line from before that was kept) their writer's.
+              const [wrote] = yield* sql<{
+                wakeupId: string | null;
+                outsideFrom: string | null;
+              }>`SELECT wakeup_id AS "wakeupId", outside_from AS "outsideFrom"
                 FROM kin_file_changes WHERE org_id = ${orgId} AND file_id = ${step.fileId}
                   AND op IN ('make', 'write') AND after_sha IS ${step.beforeSha} AND seq < ${step.seq}
                 ORDER BY seq DESC LIMIT 1`;
               const stamp =
-                wrote?.wakeupId == null
-                  ? undefined
-                  : yield* readOutsideStamp({ orgId, wakeupId: wrote.wakeupId as never });
+                wrote?.outsideFrom != null
+                  ? wrote.outsideFrom
+                  : wrote?.wakeupId == null
+                    ? undefined
+                    : yield* readOutsideStamp({ orgId, wakeupId: wrote.wakeupId as never });
               yield* planWrite(draft, actor, undoId, chain, copy.path, { restored: { stamp } });
               break;
             }

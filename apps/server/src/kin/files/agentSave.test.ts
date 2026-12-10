@@ -699,6 +699,56 @@ test("a version brought back keeps its own writer's outside mark, and its addres
     assert.isTrue(yield* files.agentWroteOutsideRule(orgId, later, first.id, first.revision));
   }));
 
+test("a version that carried an earlier outside mark keeps it when brought back", () =>
+  Effect.gen(function* () {
+    const { files, sql } = yield* setup;
+    const parentId = yield* clientFolder(files, sql);
+    yield* seedFinanceTurns(sql, [
+      ["marked-turn", "running"],
+      ["clean-turn", "completed"],
+      ["third-turn", "completed"],
+    ]);
+    const clean = { ...agent, forPerson: rhea, wakeupId: "clean-turn" } as Extract<
+      FilesActor,
+      { _tag: "agent" }
+    >;
+    yield* markOutside({ orgId, wakeupId: "marked-turn" }, "conn-mail", [...lenaMail]);
+    const first = yield* files.saveForAgent(
+      orgId,
+      Effect.succeed({ ...clean, wakeupId: "marked-turn" }),
+      { parentId, name: "Terms.txt" },
+      "first",
+      text("Lena's terms"),
+    );
+    yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'marked-turn'`;
+    // A clean turn's edit of marked bytes still reads as from outside.
+    const second = yield* files.saveForAgent(
+      orgId,
+      Effect.succeed(clean),
+      { id: first.id, revision: first.revision },
+      "second",
+      text("Lena's terms, tidied"),
+    );
+    assert.include(
+      (yield* files.get(orgId, owner, { id: first.id })).item.afterReading,
+      "Lena Rao",
+    );
+    yield* files.saveForAgent(
+      orgId,
+      Effect.succeed({ ...clean, wakeupId: "third-turn" }),
+      { id: second.id, revision: second.revision },
+      "third",
+      text("Our own terms"),
+    );
+    const latest = (yield* files.activity(orgId, owner, { fileId: first.id })).changes.find(
+      (change) => change.op === "write",
+    );
+    yield* files.undo(orgId, owner, latest!.batchId);
+    const view = yield* files.get(orgId, owner, { id: first.id });
+    assert.include(view.item.afterReading, "Lena Rao");
+    assert.isTrue(view.item.untrusted);
+  }));
+
 test("an older version's addresses reach no turn that couldn't open the file when it was written", () =>
   Effect.gen(function* () {
     const { files, sql } = yield* setup;
