@@ -231,7 +231,8 @@ import { useKinHostAt } from "./state/useKinHost";
 import { useKinReconnect } from "./state/useKinReconnect";
 import { useKinProfiles } from "./state/useKinProfiles";
 import { kinStopNotice } from "@t3tools/client-runtime/kin/kinStop";
-import { useKinStopLine } from "./state/useKinStop";
+import { useKinPauseNow, useKinStopLine } from "./state/useKinStop";
+import { kinChatStateWhilePaused } from "./state/kinPausedPresence";
 import { kinMemberNames, type KinMentionCandidate } from "@t3tools/client-runtime/kin/kinGroups";
 import {
   kinReactionChips,
@@ -359,7 +360,7 @@ function KinLiveChat(props: {
   // A task-only change keeps the rest of the chat as it was; the task goes its own way.
   const chatResult = useKinChatTaskApart(streamed);
   const inbox = useAtomValue(inboxAtom);
-  const state: KinChatScreenState =
+  const streamedState: KinChatScreenState =
     chatId === null ? { _tag: "gone", reason: "not_found" } : kinChatScreenState(host, chatResult);
   const viewer = kinFeedViewer(
     host._tag === "host" && host.probe._tag === "ready" ? host.probe.orgs : null,
@@ -397,6 +398,13 @@ function KinLiveChat(props: {
     group: groupRead,
   });
   const { summary, teamRoomId, ownedAgentId, contact, pairWith, muted } = screen;
+  // While agents are stopped, a message waiting for one is not work under way.
+  const pauseNow = useKinPauseNow(
+    environmentId === null || summary === undefined
+      ? null
+      : { environmentId, orgId: summary.orgId },
+  );
+  const state = kinChatStateWhilePaused(streamedState, pauseNow);
   const group = screen.isGroup;
   const groupMembers = groupRead?.members ?? null;
   const pairProfiles = useKinProfiles(
