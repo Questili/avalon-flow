@@ -178,7 +178,6 @@ const HISTORY = new Set([
   "kin_connection_asks.chat_id",
   "kin_doc_jobs.chat_id",
   "kin_doc_versions.chat_id",
-  "kin_file_changes.chat_id",
   "kin_gate_hits.chat_id",
   "kin_list_proposals.chat_id",
   "kin_mail_rules.chat_id",
@@ -194,6 +193,12 @@ const HISTORY = new Set([
   "kin_wakeups.why_chat_id",
   "kin_workers.chat_id",
 ]);
+
+/**
+ * History kept exactly as written, a gone group's id included: Files' record of where a change was
+ * made. Files are business data, so a clear changes none of their rows; nothing reads the column.
+ */
+const AS_WRITTEN = new Set(["kin_file_changes.chat_id"]);
 
 /** Every column that names a chat, outside the chat's own rows and the tables emptied. */
 export const chatColumns = Effect.fn("KinClearAllChats.chatColumns")(function* () {
@@ -277,7 +282,8 @@ const chatTextMentions = Effect.fn("KinClearAllChats.chatTextMentions")(function
 });
 
 /** Whether the clear knows what a chat column is for; a new one keeps its groups until it does. */
-export const knownChatColumn = (at: string) => POSTERS.has(at) || HISTORY.has(at);
+export const knownChatColumn = (at: string) =>
+  POSTERS.has(at) || HISTORY.has(at) || AS_WRITTEN.has(at);
 
 /**
  * Groups and task chats go, unless a row that stays will post there (a live mail rule, schedule,
@@ -300,7 +306,11 @@ const deleteGroups = Effect.fn("KinClearAllChats.deleteGroups")(function* (orgId
   for (const { table, column } of columns) {
     const at = `${table}.${column}`;
     // An unknown column might post there: its groups stay, named by it.
-    const keeps = POSTERS.has(at) ? posting(sql, table) : HISTORY.has(at) ? null : sql`1`;
+    const keeps = POSTERS.has(at)
+      ? posting(sql, table)
+      : HISTORY.has(at) || AS_WRITTEN.has(at)
+        ? null
+        : sql`1`;
     if (keeps === null) continue;
     const rows = yield* sql<{ chatId: string }>`SELECT DISTINCT ${sql(column)} AS "chatId"
       FROM ${sql(table)} WHERE ${sql(column)} IN ${ids} AND ${keeps}`;
@@ -317,7 +327,7 @@ const deleteGroups = Effect.fn("KinClearAllChats.deleteGroups")(function* (orgId
   if (going.length > 0) {
     const gone = sql.in(going);
     for (const { table, column, notNull } of columns) {
-      if (notNull === 1) {
+      if (notNull === 1 || AS_WRITTEN.has(`${table}.${column}`)) {
         const [row] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM ${sql(table)}
           WHERE ${sql(column)} IN ${gone}`;
         if ((row?.count ?? 0) > 0) left[`${table}.${column}`] = row!.count;
