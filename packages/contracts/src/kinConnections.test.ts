@@ -3,7 +3,12 @@ import * as Schema from "effect/Schema";
 
 import { NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { KinOrgId } from "./kinChat.ts";
-import { KinGitHubStatus, KinMineCalendarInput, KinMineCalendarResult } from "./kinConnections.ts";
+import {
+  KinConnectionAddInput,
+  KinGitHubStatus,
+  KinMineCalendarInput,
+  KinMineCalendarResult,
+} from "./kinConnections.ts";
 import { kinRpcAccess, KIN_RPC_AGGREGATES } from "./kinRpcs.ts";
 
 // The whole GitHub status as phone builds already in people's hands decode it: copied from kin at
@@ -175,5 +180,21 @@ describe("Dates calendar RPC", () => {
     expect(decode(result)).toEqual(result);
     expect(() => decode({ ...result, events: [{ ...event, id: "a".repeat(201) }] })).toThrow();
     expect(() => decode({ ...result, events: [{ ...event, title: "a".repeat(301) }] })).toThrow();
+  });
+});
+
+const decodeAdd = Schema.decodeUnknownSync(KinConnectionAddInput);
+
+describe("a connection's key and name", () => {
+  it("take any length", () => {
+    const added = decodeAdd({
+      orgId: "org",
+      service: "custom",
+      label: "n".repeat(300),
+      url: "https://tools.example.com/mcp",
+      auth: "key",
+      key: "k".repeat(20_000),
+    });
+    expect(added.label).toHaveLength(300);
   });
 });

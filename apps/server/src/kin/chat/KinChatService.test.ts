@@ -4241,6 +4241,9 @@ describe("KinChatService", () => {
           [
             "kin_floor_grants",
             "kin_floor_runs",
+            // The doc's image stays, so its name and who could open it stay with it.
+            "kin_kept_file_readers",
+            "kin_kept_files",
             "kin_message_attachments",
             "kin_messages",
             "kin_reactions",

@@ -1204,7 +1204,7 @@ const definedDetail = Effect.fn("KinRecords.definedDetail")(function* (row: Reco
           JOIN kin_messages m ON m.org_id = a.org_id AND m.message_id = a.message_id
           WHERE a.org_id = ${orgId} AND a.attachment_id IN ${sql.in(ids)} AND m.status <> 'deleted'
           ORDER BY a.attachment_id`;
-  const files = stored.flatMap((file): ReadonlyArray<KinFileRef> => {
+  const files: Array<KinFileRef> = stored.flatMap((file): ReadonlyArray<KinFileRef> => {
     const found = Option.getOrElse(decodeAttachments(file.json ?? "[]"), () => []).find(
       (attachment) => attachment.id === file.id,
     );
@@ -1220,6 +1220,23 @@ const definedDetail = Effect.fn("KinRecords.definedDetail")(function* (row: Reco
           },
         ];
   });
+  // A file whose chat was cleared keeps its name and type apart from any message.
+  const placed = new Set(files.map((file) => file.attachmentId));
+  const rest = ids.filter((id) => !placed.has(id));
+  const kept =
+    rest.length === 0
+      ? []
+      : yield* sql<{ id: string; name: string; mimeType: string }>`SELECT attachment_id AS id,
+            name, mime_type AS "mimeType"
+          FROM kin_kept_files WHERE org_id = ${orgId} AND attachment_id IN ${sql.in(rest)}
+          ORDER BY attachment_id`;
+  files.push(
+    ...kept.map((file): KinFileRef => ({
+      attachmentId: file.id,
+      name: file.name,
+      mimeType: file.mimeType,
+    })),
+  );
   const payments = row.takesPayments === 1 ? yield* paymentsOf(orgId, row.recordId) : undefined;
   const sent = yield* sentWith(orgId, row.recordId);
   const bank = row.registerId === "invoices" ? yield* bankKnown(orgId) : undefined;

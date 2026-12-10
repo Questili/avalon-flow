@@ -12275,32 +12275,133 @@ describe("large files, as each provider takes them", () => {
       ),
   );
 
-  it.effect(
-    "a card made before its Outlook sign-in lost Mail.ReadWrite is refused at Confirm, nothing asked",
-    () =>
+  /** Takes Mail.ReadWrite out of a stored Outlook sign-in; the effect puts it back. */
+  const withoutWrite = (connectionId: string) =>
+    Effect.gen(function* () {
+      const secrets = yield* ConnectionSecrets.KinConnectionSecrets;
+      const signIn = Redacted.value(Option.getOrThrow(yield* secrets.getSignIn(connectionId)));
+      yield* secrets.setSignIn(
+        connectionId,
+        Redacted.make({ ...signIn, scope: (signIn.scope ?? "").replace(/\s*Mail\.ReadWrite/, "") }),
+      );
+      return secrets.setSignIn(connectionId, Redacted.make(signIn));
+    });
+  const askState = (widgetId: string) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const [row] = yield* sql<{ state: string }>`SELECT state FROM kin_connection_asks
+        WHERE widget_id = ${widgetId}`;
+      return row?.state;
+    });
+
+  it.effect.each(["mail", "calendar"] as const)(
+    "a %s card from an Outlook sign-in without Mail.ReadWrite stays open at Confirm, nothing asked",
+    (kind) =>
       setUp((fake, cards, gates) =>
         Effect.gen(function* () {
-          const secrets = yield* ConnectionSecrets.KinConnectionSecrets;
           const hello = yield* connect(fake, "microsoft", HELLO);
           yield* nextWake;
-          yield* callTool(HELLO, "mail_send", invoiceMail);
-          const signIn = Redacted.value(Option.getOrThrow(yield* secrets.getSignIn(hello)));
-          yield* secrets.setSignIn(
-            hello,
-            Redacted.make({
-              ...signIn,
-              scope: (signIn.scope ?? "").replace(/\s*Mail\.ReadWrite/, ""),
-            }),
-          );
+          yield* kind === "mail"
+            ? callTool(HELLO, "mail_send", invoiceMail)
+            : callTool(HELLO, "calendar_save_event", {
+                title: "Pipeline review",
+                start: "2026-12-20T10:00:00Z",
+                end: "2026-12-20T11:00:00Z",
+                invitees: ["ravi@lumen.example"],
+              });
+          const card = cards.at(-1)!;
+          const restore = yield* withoutWrite(hello);
           const asked: Array<string> = [];
           gates.mailRequest = (url, method) => {
             asked.push(`${method} ${url.pathname}`);
           };
-          const outcome = yield* tap(cards.at(-1)!.widgetId, owner);
+          const held = yield* tap(card.widgetId, owner).pipe(Effect.flip);
           delete gates.mailRequest;
+          assert.strictEqual(
+            held.message,
+            `${HELLO} needs signing in again in Settings › Connections. Nothing was sent; send it again once it's back.`,
+          );
+          assert.strictEqual(yield* askState(card.widgetId), "open");
+          assert.deepStrictEqual(asked, []);
+          assert.lengthOf(fake.sent(), 0);
+          // Signed in with it again, the same card goes.
+          yield* restore;
+          assert.deepStrictEqual(yield* tap(card.widgetId, owner), { state: "sent", reason: null });
+          if (kind === "mail") assert.lengthOf(fake.sent(), 1);
+        }),
+      ),
+  );
+
+  it.effect("a company Outlook sign-in without Mail.ReadWrite isn't offered in From", () =>
+    setUp((fake, cards) =>
+      Effect.gen(function* () {
+        const hello = yield* connect(fake, "microsoft", HELLO);
+        yield* connect(fake, "google", ACCOUNTS);
+        yield* nextWake;
+        const mail = { to: ["ravi@lumen.example"], subject: "Hello", body: "x" };
+        yield* callTool(ACCOUNTS, "mail_send", mail);
+        const accounts = () => cards.at(-1)!.send?.fromChoices?.map((one) => one.account) ?? [];
+        assert.include(accounts(), HELLO);
+        const restore = yield* withoutWrite(hello);
+        yield* nextWake;
+        yield* callTool(ACCOUNTS, "mail_send", mail);
+        assert.notInclude(accounts(), HELLO);
+        assert.include(accounts(), ACCOUNTS);
+        yield* restore;
+      }),
+    ),
+  );
+
+  it.effect(
+    "a person's own Outlook mailbox without Mail.ReadWrite points to Your mailboxes, at Confirm and at the send",
+    () =>
+      setUp((fake, cards, gates) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const connections = yield* KinConnections;
+          fake.addAccount({ provider: "microsoft", address: MEERA, name: "Meera" });
+          const own = yield* connectOwn(fake, member, MEERA, "microsoft");
+          yield* wake({ person: member });
+          yield* callTool(MEERA, "mail_send", {
+            to: ["ravi@lumen.example"],
+            subject: "Hi",
+            body: "x",
+          });
+          const card = cards.at(-1)!;
+          const asked: Array<string> = [];
+          gates.mailRequest = (url, method) => {
+            asked.push(`${method} ${url.pathname}`);
+          };
+          const restore = yield* withoutWrite(own);
+          const held = yield* tap(card.widgetId, member).pipe(Effect.flip);
+          assert.strictEqual(
+            held.message,
+            `${MEERA} needs signing in again in Settings › Connections › Your mailboxes. Nothing was sent; send it again once it's back.`,
+          );
+          assert.strictEqual(yield* askState(card.widgetId), "open");
+          // Lost between the tap and the send: nothing leaves, and the line says the same place.
+          yield* restore;
+          const claimed = yield* sql.withTransaction(
+            connections.answerAsk({
+              orgId,
+              widgetId: card.widgetId,
+              personId: member,
+              confirmed: true,
+              via: "tap",
+              now: NOW,
+            }),
+          );
+          if (claimed?._tag !== "send") return assert.fail("not sending");
+          const restoreAgain = yield* withoutWrite(own);
+          const outcome = yield* connections.sendAsk(orgId, claimed.askId);
+          delete gates.mailRequest;
+          yield* restoreAgain;
           if (outcome === undefined || !("state" in outcome)) return assert.fail("no outcome");
           assert.strictEqual(outcome.state, "failed");
-          assert.include(outcome.reason ?? "", "needs signing in again in Settings › Connections");
+          assert.include(
+            outcome.reason ?? "",
+            `${MEERA} needs signing in again in Settings › Connections › Your mailboxes, so nothing was sent.`,
+          );
           assert.deepStrictEqual(asked, []);
           assert.lengthOf(fake.sent(), 0);
         }),

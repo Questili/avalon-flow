@@ -33,3 +33,5 @@ Confirmed against `de2553ba2c6`
 **Task news with no chat** (2026-12-10, `fix/dream-windows-and-task-news` at `748a98c1c22`, re-confirmed: every rule holds, 244,584 states; 12/12 broken variants caught). An agent turn's news to someone no chat could open goes as their task banner (`assignNotices.bannerInstead`, sharing `holdNews`/`newsDue` with `tellOnTasks`), still one notice per hand-off.
 
 **Limits B2** (2026-12-10, `fix/mail-calendar-resend` (mail and calendar limits), re-confirmed: every rule holds, 244,584 states, 8,856 ms). `leadWork.ts` only drops the 4,000-character bound on an entry's notes (`Notes` is free text), never a task's giver, holder, hand-off or notice. No model change.
+
+**Clear every chat** (2026-12-10, `ops/clear-all-chats`, re-confirmed: every rule holds, 244,584 states, 9,825 ms; 12/12 broken variants caught in 10,617 ms). `recordRows.definedDetail` lists a file whose chat was cleared from `kin_kept_files`, and `KinRecords.update` accepts a file already on the entry; giving, handing back and promising tasks are untouched.

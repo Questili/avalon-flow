@@ -1504,6 +1504,13 @@ const make = Effect.gen(function* () {
       WHERE org_id = ${orgId} AND person_id = ${row.personId}`;
     return `${first} It is ${person?.name ?? "a teammate"}'s own mailbox: only they can sign it in again, in Settings › Connections › Your mailboxes, to allow sending.`;
   });
+  /** Where a mailbox is signed in again: a person's own one is under Your mailboxes. */
+  const signInWhere = (row: ConnectionRow) =>
+    row.personId != null ? "Settings › Connections › Your mailboxes" : "Settings › Connections";
+  /** A lapsed sign-in, or one without what sending needs: either is told as needing a sign-in. */
+  const signInLapsed = Effect.fnUntraced(function* (row: ConnectionRow) {
+    return row.state === "needs_sign_in" || (yield* sendSignInNeeded(row));
+  });
   const withSendState = Effect.fnUntraced(function* (
     row: ConnectionRow,
     view: ReturnType<typeof connectionView>,
@@ -6572,17 +6579,25 @@ const make = Effect.gen(function* () {
             candidate.pausedAt !== null ||
             candidate.state === "needs_sign_in"
               ? Effect.succeed(false)
-              : candidate.connectionId === row.connectionId
-                ? Effect.succeed(true)
-                : toolsOf(orgId, candidate.connectionId).pipe(
-                    provideSql,
-                    Effect.map((tools) =>
-                      tools.some(
-                        (tool) =>
-                          tool.name === MAIL_TOOL.send && callable(tool) && tool.mode === "ask",
-                      ),
-                    ),
+              : sendSignInNeeded(candidate).pipe(
+                  Effect.flatMap((lapsed) =>
+                    lapsed
+                      ? Effect.succeed(false)
+                      : candidate.connectionId === row.connectionId
+                        ? Effect.succeed(true)
+                        : toolsOf(orgId, candidate.connectionId).pipe(
+                            provideSql,
+                            Effect.map((tools) =>
+                              tools.some(
+                                (tool) =>
+                                  tool.name === MAIL_TOOL.send &&
+                                  callable(tool) &&
+                                  tool.mode === "ask",
+                              ),
+                            ),
+                          ),
                   ),
+                ),
           );
     return rows.flatMap((one) =>
       sendAsOf(one).map((address) => ({
@@ -6782,10 +6797,10 @@ const make = Effect.gen(function* () {
       const drafted = Option.getOrUndefined(decodePrepared(row.payload));
       const connection = yield* connectionById(input.orgId, row.connectionId);
       // Refused before the tap counts, so the card stays open for after the sign-in.
-      if (connection?.state === "needs_sign_in")
+      if (connection !== undefined && (yield* signInLapsed(connection)))
         return yield* fail(
           "unavailable",
-          `${connection.accountLabel ?? connection.label} needs signing in again in Settings › Connections. Nothing was sent; send it again once it's back.`,
+          `${connection.accountLabel ?? connection.label} needs signing in again in ${signInWhere(connection)}. Nothing was sent; send it again once it's back.`,
         );
       const off = yield* subjectOff(input.orgId, drafted);
       if (off !== null) return yield* fail("invalid_state", off);
@@ -6997,10 +7012,10 @@ const make = Effect.gen(function* () {
         )
           return yield* fail("invalid_state", "This question expired.");
         const signedOut = yield* connectionById(input.orgId, row.connectionId).pipe(provideSql);
-        if (signedOut?.state === "needs_sign_in")
+        if (signedOut !== undefined && (yield* signInLapsed(signedOut)))
           return yield* fail(
             "unavailable",
-            `${signedOut.accountLabel ?? signedOut.label} needs signing in again in Settings › Connections. Nothing was sent; send it again once it's back.`,
+            `${signedOut.accountLabel ?? signedOut.label} needs signing in again in ${signInWhere(signedOut)}. Nothing was sent; send it again once it's back.`,
           );
         if (asked === undefined) yield* cards.canTap(person, input.widgetId);
         // The outcome write's own test: a mail's card only goes where no one below owner level
@@ -7688,13 +7703,10 @@ const make = Effect.gen(function* () {
         )
           return yield* stop(UNREADABLE_FILE, false);
         // A sign-in without what sending needs is told as a lapsed one, before anything leaves.
-        if (
-          connection !== undefined &&
-          (connection.state === "needs_sign_in" || (yield* sendSignInNeeded(connection)))
-        ) {
+        if (connection !== undefined && (yield* signInLapsed(connection))) {
           const email = prepared?._tag === "email";
           return yield* stop(
-            `${connection.accountLabel ?? connection.label} needs signing in again in Settings › Connections, so nothing was sent.${email ? " The same mail is below to Confirm once it's back." : ""}`,
+            `${connection.accountLabel ?? connection.label} needs signing in again in ${signInWhere(connection)}, so nothing was sent.${email ? " The same mail is below to Confirm once it's back." : ""}`,
             email,
           );
         }
@@ -7912,7 +7924,7 @@ const make = Effect.gen(function* () {
         const failed = yield* finish(
           true,
           "failed",
-          `${after.accountLabel ?? after.label} needs signing in again in Settings › Connections, so nothing was sent.${strayDraft(message)} The same mail is below to Confirm once it's back.`,
+          `${after.accountLabel ?? after.label} needs signing in again in ${signInWhere(after)}, so nothing was sent.${strayDraft(message)} The same mail is below to Confirm once it's back.`,
           null,
           true,
         );

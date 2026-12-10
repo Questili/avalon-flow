@@ -705,12 +705,14 @@ export const describe = (spec: FieldDef) =>
 
 /**
  * The ids a defined list's fields hold, against rows of this org, inside the caller's write:
- * a person or agent here, a client or project here, a file on a message here.
+ * a person or agent here, a client or project here, a file on a message here. A file the entry
+ * already holds (`stored`) stays, also once the chat it came in was cleared.
  */
 export const verifyRefs = Effect.fn("KinRegisters.verifyRefs")(function* (
   orgId: KinOrgId,
   def: ListDef,
   fields: Readonly<Record<string, FieldValue | null>>,
+  stored: Readonly<Record<string, unknown>> = {},
 ) {
   const sql = yield* SqlClient.SqlClient;
   for (const [key, value] of Object.entries(fields)) {
@@ -735,7 +737,11 @@ export const verifyRefs = Effect.fn("KinRegisters.verifyRefs")(function* (
       if (rows.length === 0) return yield* gone;
     }
     if (spec.type === "file" && Array.isArray(value)) {
-      const ids = value as ReadonlyArray<string>;
+      const held = stored[key];
+      const ids = (value as ReadonlyArray<string>).filter(
+        (id) => !(Array.isArray(held) && held.includes(id)),
+      );
+      if (ids.length === 0) continue;
       const rows = yield* sql`SELECT a.attachment_id FROM kin_message_attachments a
         JOIN kin_messages m ON m.org_id = a.org_id AND m.message_id = a.message_id
         WHERE a.org_id = ${orgId} AND a.attachment_id IN ${sql.in(ids)} AND m.status <> 'deleted'`;

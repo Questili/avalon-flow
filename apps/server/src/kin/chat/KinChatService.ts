@@ -174,6 +174,7 @@ import { hasTurnChanges } from "../lead/turnChanges.ts";
 import * as Repository from "./KinChatRepository.ts";
 import type { WriteAudience } from "./KinChatRepository.ts";
 import { KinAttachmentStore } from "./KinAttachmentStore.ts";
+import { keptReaderChat } from "./keptFiles.ts";
 import { KinIdentity, type AgentIdentity, type PersonIdentity } from "./KinIdentity.ts";
 import { finishPersonJoin, onPersonJoined } from "../lead/ChatSharing.ts";
 import { queueForMessage, showQueuedLine } from "../lead/queueForMessage.ts";
@@ -181,6 +182,7 @@ import {
   actorCanSeeChat,
   personCanReadChat,
   repliesForViewer,
+  sightOf,
   taskChatRoleFor,
   visibleChatsForPerson,
 } from "./memberAccess.ts";
@@ -1394,10 +1396,11 @@ const make = Effect.gen(function* () {
     person: PersonIdentity,
     attachmentId: string,
     pictures: boolean,
+    keptImages?: ReadonlyArray<string>,
   ) {
     const owner = yield* ownerLevel(person.orgId, person.personId);
     const rows = yield* sql<{ served: number }>`SELECT
-          (r.record_id IS NOT NULL AND ${owner ? sql`NOT ${docFileGone(sql)}` : docFileServed(sql, person.personId)}) AS served
+          (r.record_id IS NOT NULL AND ${owner ? sql`NOT ${docFileGone(sql)}` : docFileServed(sql, person.personId, keptImages)}) AS served
         FROM kin_doc_versions pv LEFT JOIN kin_records r ON r.org_id = pv.org_id AND r.record_id = pv.record_id
         WHERE pv.org_id = ${person.orgId}
           AND ${pictures ? sql`r.origin_key LIKE ${`${PICTURE_DOC_ORIGIN}%`}` : sql`1 = 1`}
@@ -1450,13 +1453,42 @@ const make = Effect.gen(function* () {
       Effect.map((found) => found.some(Boolean)),
       Effect.mapError(toPersistenceSqlError("KinChatService.docFileReadable")),
     );
+  /** A file kept once its chat was cleared opens for whom it did then (`keptFiles.ts`). */
+  const keptReaderSees = Effect.fn("KinChatService.keptReaderSees")(
+    function* (identity: PersonIdentity, attachmentId: string) {
+      const reader = yield* keptReaderChat(sql, identity.orgId, identity.personId, attachmentId);
+      if (reader === undefined) return false;
+      // A deleted chat is seen as its row was: a task chat's file only while the task is.
+      return reader.standing === 1
+        ? yield* actorCanSeeChat(identity, reader.chatId)
+        : yield* sightOf(identity, reader.teamId, reader.taskRecordId);
+    },
+    Effect.provideService(SqlClient.SqlClient, sql),
+  );
   /**
    * A picture version's file or its image in the chat, by `docVersionsServed`; undefined when the
-   * file is no picture's.
+   * file is no picture's. An image whose chat was cleared counts as read by whom it still opens
+   * for as a kept file, and by nobody else.
    */
   const pictureReadable = (caller: PersonCaller, attachmentId: string) =>
     Effect.forEach("_tag" in caller ? [caller] : caller, (person) =>
-      docVersionsServed(person, attachmentId, true),
+      Effect.gen(function* () {
+        const served = yield* docVersionsServed(person, attachmentId, true);
+        if (served !== false) return served;
+        const kept = yield* sql<{ id: string }>`SELECT DISTINCT img.attachment_id AS id
+          FROM kin_picture_images img JOIN kin_kept_file_readers kr ON kr.org_id = img.org_id
+            AND kr.attachment_id = img.attachment_id AND kr.person_id = ${person.personId}
+          WHERE img.org_id = ${person.orgId} AND img.record_id IN (SELECT record_id
+              FROM kin_doc_versions WHERE org_id = ${person.orgId} AND file_attachment_id = ${attachmentId}
+            UNION SELECT record_id FROM kin_picture_images
+              WHERE org_id = ${person.orgId} AND attachment_id = ${attachmentId})
+          ORDER BY id`;
+        const seen: Array<string> = [];
+        for (const { id } of kept) if (yield* keptReaderSees(person, id)) seen.push(id);
+        return (
+          seen.length > 0 && (yield* docVersionsServed(person, attachmentId, true, seen)) === true
+        );
+      }),
     ).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.map((found) =>
@@ -3911,6 +3943,7 @@ const make = Effect.gen(function* () {
         yield* hub.publish({ type: "waiting.updated", orgId: chat.orgId, item });
       if (cleared.removedPins) yield* refresh.touch(chat.orgId, "pins");
       if (cleared.endedSuggestion) yield* refresh.touch(chat.orgId, "recommendations");
+      if (cleared.staleSends) yield* refresh.touch(chat.orgId, "connections");
       yield* hub.publish({
         type: "chat.cleared",
         orgId: chat.orgId,
@@ -4713,23 +4746,41 @@ const make = Effect.gen(function* () {
         const picture = yield* pictureReadable(caller, attachmentId);
         if (picture !== undefined) return picture;
         const owner = yield* repo.attachmentChat(attachmentId);
-        if (Option.isNone(owner)) return yield* docFileReadable(caller, attachmentId);
+        // A bill's file is for the owner level of its company, whoever added it (`work/bills.ts`).
+        const billReadable = (identity: PersonIdentity) =>
+          sql`SELECT 1 FROM kin_bill_reads
+            WHERE org_id = ${identity.orgId} AND attachment_id = ${attachmentId} LIMIT 1`.pipe(
+            Effect.flatMap((bill) =>
+              bill.length === 0
+                ? Effect.succeed(false)
+                : ownerLevel(identity.orgId, identity.personId).pipe(
+                    Effect.provideService(SqlClient.SqlClient, sql),
+                  ),
+            ),
+            Effect.mapError(toPersistenceSqlError("KinChatService.attachmentReadable")),
+          );
+        const keptReadable = Effect.fn("KinChatService.keptReadable")(
+          function* (identity: PersonIdentity) {
+            return (
+              (yield* billReadable(identity)) || (yield* keptReaderSees(identity, attachmentId))
+            );
+          },
+          Effect.mapError(toPersistenceSqlError("KinChatService.attachmentReadable")),
+        );
+        if (Option.isNone(owner)) {
+          const kept = yield* sql`SELECT 1 FROM kin_kept_files
+            WHERE org_id IN ${sql.in(orgs)} AND lower(attachment_id) = ${attachmentId} LIMIT 1`.pipe(
+            Effect.mapError(toPersistenceSqlError("KinChatService.attachmentReadable")),
+          );
+          if (kept.length > 0)
+            for (const person of "_tag" in caller ? [caller] : caller)
+              if (yield* keptReadable(person)) return true;
+          return yield* docFileReadable(caller, attachmentId);
+        }
         const identity =
           "_tag" in caller ? caller : caller.find((viewer) => viewer.orgId === owner.value.orgId);
         if (identity === undefined || identity.orgId !== owner.value.orgId) return false;
-        // A bill's file is for the owner level of its company, whoever added it (`work/bills.ts`).
-        const bill = yield* sql`SELECT 1 FROM kin_bill_reads
-          WHERE org_id = ${identity.orgId} AND attachment_id = ${attachmentId} LIMIT 1`.pipe(
-          Effect.mapError(toPersistenceSqlError("KinChatService.attachmentReadable")),
-        );
-        if (
-          bill.length > 0 &&
-          (yield* ownerLevel(identity.orgId, identity.personId).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-            Effect.mapError(toPersistenceSqlError("KinChatService.attachmentReadable")),
-          ))
-        )
-          return true;
+        if (yield* billReadable(identity)) return true;
         const chatRow = yield* repo.getChat(owner.value);
         if (
           Option.isSome(chatRow) &&
