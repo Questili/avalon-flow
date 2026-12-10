@@ -16,6 +16,8 @@ import type { Kit } from "./kit";
 import { ListBlock } from "./ListBlock";
 import { RecordBlock } from "./RecordBlock";
 
+const TEST_TARGET = { environmentId: "env", orgId: "org" } as unknown as Kit["target"];
+
 const NAME: KinSpaceField = { name: "name", label: "Name", kind: "text", writes: true };
 const CAME: KinSpaceField = { name: "came", label: "Came from", kind: "text", writes: true };
 
@@ -65,6 +67,7 @@ function Space(props: { readonly rows: ReadonlyArray<KinSpaceRow>; readonly open
     },
   } as unknown as Kit["send"];
   const kit: Kit = {
+    target: TEST_TARGET,
     view,
     m,
     now: 0,
@@ -78,6 +81,8 @@ function Space(props: { readonly rows: ReadonlyArray<KinSpaceRow>; readonly open
     send,
     openKey: open,
     open: (_page, key) => setOpen(key),
+    owner: null,
+    narrowTo: () => undefined,
     close: () => setOpen(null),
   };
   return open === null ? (

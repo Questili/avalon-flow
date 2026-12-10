@@ -69,6 +69,9 @@ export const KinPeopleListResult = Schema.Struct({
   people: Schema.Array(KinPerson),
   // The people with a device that still opens Kin; the rest need a new invite link.
   joined: Schema.Array(KinPersonId),
+  // For a teammate: who an owner keeps them from messaging, so pickers leave them out. Absent
+  // for the owner level and from an older host.
+  apart: Schema.optional(Schema.Array(KinPersonId)),
   // Absent from a host older than places.
   places: Schema.optional(Schema.Array(KinPersonPlaces)),
   // Whose access was removed, for the owner and co-owners; `access`, the owner's alone, is the
@@ -189,8 +192,6 @@ export function kinDeviceLinkedOwnerNotice(displayName: string): string {
 export function kinDeviceRemovedNotice(removedDevice: string, fromDevice: string): string {
   return `You signed out ${removedDevice} from ${fromDevice}. If that wasn't you, check Your devices.`;
 }
-/** Devices one person may have signed in at once. */
-export const KIN_DEVICE_LIMIT = 10;
 
 /** Signs a person out everywhere and cancels their unused invite links. They stay a person. */
 export const KinPeopleRemoveAccessInput = Schema.Struct({

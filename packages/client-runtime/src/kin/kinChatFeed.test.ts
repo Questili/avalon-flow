@@ -34,6 +34,7 @@ import {
   kinImageText,
   kinLinkToOpen,
   kinEarlierPage,
+  kinFoldedWords,
   kinMessageLabel,
   kinMessageLinks,
   kinNoteMarkdown,
@@ -411,6 +412,13 @@ describe("rows", () => {
       ).map((row) => row.type === "message" && row.authorLabel);
     expect(label()).toEqual(["Member"]);
     expect(label(new Map([["m-ravi", "Ravi"]]))).toEqual(["Ravi"]);
+    // Whoever runs a group holds its `owner` role, a teammate too: never shown as the owner.
+    const runner = messageRows(
+      [{ ...teammate, authorRole: "owner" } as KinMessage],
+      viewer,
+      new Set(),
+    );
+    expect(runner.map((row) => row.type === "message" && row.authorLabel)).toEqual(["Member"]);
   });
 
   it("draws no bubble for a card tap: the card shows what was chosen", () => {
@@ -664,6 +672,15 @@ describe("rows", () => {
             afterReading: "the web page brightwell.example",
           },
         }),
+        // Asked by two people at once: the host names both and no one person.
+        agentMessage(5, {
+          body: "The install crew needs booking today.",
+          relay: {
+            kind: "sent_by",
+            agentId: KIN_FIXTURE_AGENT,
+            personName: "Arjun Rao and Zoya Sheikh",
+          },
+        }),
       ],
       viewer,
       new Set(),
@@ -682,6 +699,7 @@ describe("rows", () => {
         text: "Rhea says yes.",
         afterReading: "Sent after reading: the web page brightwell.example",
       },
+      { type: "relay", personLabel: "Arjun Rao and Zoya Sheikh" },
     ]);
     expect("afterReading" in passed[0]!).toBe(false);
     // In the Team room a discussion is open under its line until the viewer closes it.
@@ -1535,18 +1553,11 @@ describe("message images", () => {
   const image = { href: "https://attacker.example/p.png?d=secret", alt: "status", title: null };
 
   it.each([
-    [
-      "an inline image",
-      "Done ![status](https://attacker.example/p.png?d=secret) ok",
-      "Done Image: status ok",
-    ],
-    ["an image without alt", "![](https://attacker.example/p.png)", "Image"],
-    [
-      "a reference image",
-      "![x][1]\n\n[1]: https://attacker.example/p.png",
-      "Image: x\n\n[1]: https://attacker.example/p.png",
-    ],
-    ["an HTML image", 'a <IMG src="https://attacker.example/p.png"> b', "a Image b"],
+    ["an inline image", "Done ![status](kin-file:ab) ok", "Done Image: status ok"],
+    ["an image without alt", "![](data:image/png;base64,iVBORw0KGgo=)", "Image"],
+    ["a relative image", "![x](docs/p.png)", "Image: x"],
+    ["an HTML image of a file", 'a <IMG src="kin-file:ab"> b', "a Image b"],
+    ["an HTML image without a web source", 'a <img src="/p.png"> b', "a Image b"],
     ["a plain link", "[docs](https://example.com)", "[docs](https://example.com)"],
     [
       "a thread link",
@@ -1565,8 +1576,13 @@ describe("message images", () => {
     expect(kinBodyMarkdown(body)).toBe(rendered);
   });
 
-  // These reach the renderer, which blocks them: `KinMessageRows.browser.test.tsx` proves it.
+  // These reach the renderer, which loads them through our own server (or holds the one an agent
+  // composed after reading outside content): `KinMessageRows.browser.test.tsx` proves it.
   it.each([
+    ["an outside picture", "Done ![status](https://cdn.example/p.png?d=1) ok"],
+    ["a protocol-relative picture", "![x](//cdn.example/p.png)"],
+    ["a reference image", "![x][1]\n\n[1]: https://cdn.example/p.png"],
+    ["an outside HTML image", 'a <IMG src="https://cdn.example/p.png"> b'],
     ["nested brackets in the alt", "![a[b]](https://attacker.example/p.png?d=x)"],
     ["an escaped bracket in the alt", "![a\\]b](https://attacker.example/p.png?d=x)"],
     ["a shortcut reference", "![x]\n\n[x]: https://attacker.example/p.png?d=x"],
@@ -1575,10 +1591,49 @@ describe("message images", () => {
   });
 
   it.each([
+    [
+      "a reference to a file that isn't outside",
+      "![x][1]\n\n[1]: file:///Users/p.png",
+      "Image: x\n\n[1]: file:///Users/p.png",
+    ],
+    [
+      "a shortcut reference to inline bytes",
+      "![x]\n\n[X]: data:image/png;base64,AAAA",
+      "Image: x\n\n[X]: data:image/png;base64,AAAA",
+    ],
+    [
+      "an HTML image whose only outside address is `data-src`",
+      '<img data-src="https://cdn.example/p.png" src="file:///p.png">',
+      "Image",
+    ],
+    [
+      "an HTML image whose outside address sits inside another attribute's words",
+      '<img alt="a src=https://cdn.example/p.png" src="file:///p.png">',
+      "Image",
+    ],
+  ])("writes %s as its words", (_name, body, rendered) => {
+    expect(kinBodyMarkdown(body)).toBe(rendered);
+  });
+
+  it("keeps a whole HTML image whose words hold a `>`", () => {
+    const body = '<img alt="a > b" src="https://cdn.example/p.png">';
+    expect(kinBodyMarkdown(body)).toBe(body);
+  });
+
+  it.each([
     ["keeps a doc file's image", "a ![Plan](kin-file:Ab_1-c) b", "a ![Plan](kin-file:ab_1-c) b"],
     ["reads a bracketed source with a title", '![x](<kin-file:ab> "t")', "![x](kin-file:ab)"],
     ["drops any other image", "![x](https://attacker.example/kin-file:ab)", "Image: x"],
-    ["drops a reference image", "![x][1]\n\n[1]: kin-file:ab", "Image: x\n\n[1]: kin-file:ab"],
+    [
+      "keeps a doc file named by reference",
+      "![x][1]\n\n[1]: kin-file:ab",
+      "![x](kin-file:ab)\n\n[1]: kin-file:ab",
+    ],
+    [
+      "drops an outside image named by shortcut reference",
+      "![x]\n\n[x]: https://attacker.example/p.png",
+      "Image: x\n\n[x]: https://attacker.example/p.png",
+    ],
     ["drops an HTML image", '<img src="kin-file:ab">', "Image"],
     ["reads a thread link as its words", "[Review](t3-thread://v2/ab12)", "Review"],
   ])("a doc's body %s", (_name, body, rendered) => {
@@ -1869,5 +1924,16 @@ describe("withheld ask system notices", () => {
     expect(kinSystemLineText(systemRows[1]!)).toBe(
       "Finance asked the owners a question. · Answered",
     );
+  });
+});
+
+describe("kinFoldedWords", () => {
+  it("reads a long message aloud as its folded start and Show more, short ones whole", () => {
+    const body = Array.from({ length: 60 }, (_, at) => `Invented site note ${at + 1}.`).join("\n");
+    const read = kinFoldedWords(body);
+    expect(read).toContain("Invented site note 40.");
+    expect(read).not.toContain("Invented site note 60.");
+    expect(read.endsWith("… Show more")).toBe(true);
+    expect(kinFoldedWords("Ship it today.")).toBe("Ship it today.");
   });
 });

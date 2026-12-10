@@ -794,23 +794,24 @@ it.effect("any live device removes any other device of the same person without c
     assert.isNotNull(listed.find((d) => d.sessionId === watch.sessionId)!.revokedAt);
     assert.isNull(listed.find((d) => d.sessionId === strap.sessionId)!.revokedAt);
 
-    // The device limit holds when a code is used, not only when it is made (2 live: tablet, strap).
-    for (let n = 0; n < 7; n += 1) yield* linkFrom(tablet, `Device ${n}`);
+    // Any number of devices: past the ten once refused, each new one links and stays signed in.
+    const live = Effect.map(
+      service.listDevices(ownerSession, { orgId, personId }),
+      (one) => one.devices.filter((device) => device.revokedAt === null).length,
+    );
+    const before = yield* live;
+    for (let n = 0; n < 10; n += 1) yield* linkFrom(tablet, `Device ${n}`);
     const lastLink = yield* service.linkDevice(yield* as(tablet), { orgId });
-    const back = yield* service.createInvite(ownerSession, {
-      orgId,
-      displayName: "Asha",
-      personId,
-    });
-    yield* service.accept({ secret: back.secret });
-    assert.equal(yield* refused(service.accept({ secret: lastLink.secret })), "limit");
-    // So is an owner's invite for someone already at the limit.
+    yield* service.accept({ secret: lastLink.secret });
+    // So does an owner's invite for someone who already has many.
     const once = yield* service.createInvite(ownerSession, {
       orgId,
       displayName: "Asha",
       personId,
     });
-    assert.equal(yield* refused(service.accept({ secret: once.secret })), "limit");
+    yield* service.accept({ secret: once.secret });
+    assert.equal(yield* live, before + 12);
+    assert.isAbove(yield* live, 10);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -1932,6 +1933,17 @@ it.effect(
         ["Ravi", "Meera"],
       );
       assert.isUndefined(named.places);
+      assert.deepEqual(named.apart, []);
+      // Kept apart from Meera, Ravi's pickers leave her out: the host refuses naming her.
+      yield* Reach.setLimit({
+        orgId,
+        by: identity.owner.personId,
+        a: Reach.person(ravi.person.personId),
+        b: Reach.person(meera.person.personId),
+        restricted: true,
+      });
+      assert.deepEqual((yield* service.list(raviSession, orgId)).apart, [meera.person.personId]);
+      assert.isUndefined((yield* service.list(ownerSession, orgId)).apart);
       // J14: only the owner's row says so, so a sheet can name the owner; the rest stay unsaid.
       assert.deepEqual(
         named.people.flatMap((one) => (one.access === undefined ? [] : [one.access])),

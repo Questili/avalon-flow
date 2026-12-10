@@ -19,9 +19,10 @@ where you were. What you see in each depends on your place in the team; see
 [Who sees and does what](#who-sees-and-does-what).
 
 Settings has **You** (your profile, notifications and appearance) for everyone, and for the owner and co-owners
-**Company** (Team, Agents, Check-ins, Connections, Deals, Memory, Company details, Approvals, and
-Standing rules and Recommendations for the owner alone). A member with **Can see Clients** has a Company group with
-Deals only, to read the company's deal stages. On the
+**Company** (Team, Agents, Check-ins, What Avalon Flow checked, Connections, Sections, Deals, Memory,
+Standing rules, Company details, Avalon Flow's computer, and Recommendations). Every member has a
+**Company** group with What Avalon Flow checked (watches on their own things) and Connections (their
+own mailbox), plus Deals (read-only) when they have **Can see Clients**. On the
 computer Avalon Flow runs on, **This computer** holds the app's own settings, such as providers and models,
 and how much of each provider's usage your agents have spent.
 
@@ -46,7 +47,7 @@ alerts are set up for your team's Avalon Flow. If no notice reaches you, check *
 you didn't add.
 
 A linked device stays signed in while you use it; one left unused for 30 days signs out, and you
-link it again the same way. You can have 10 devices at a time. Remove a device from the same list to
+link it again the same way. You can link as many devices as you like. Remove a device from the same list to
 sign out only that device, cancel any open one-time device links it made, and end any coding agent
 keys made on it, without signing out your other devices. Signing a device out from **Sharing & access** does the same. On a phone, **Sign out of** your team under **Settings → This phone** forgets the team on that
 phone, on every computer the phone holds for it, and asks your team's Avalon Flow to stop that team's
@@ -71,7 +72,7 @@ and a reply you asked for alert as normal outside quiet hours. Only you can chan
 **Settings → Notifications** sets how this device tells you about new messages. On the web and the
 desktop app it alerts you while Avalon Flow is open in a window you aren't looking at; on the phone it opens
 the phone's own notification settings. On Android those list Avalon Flow's kinds apart (Messages, Questions
-and approvals, Briefs, Devices and security), so you can silence one and keep the rest.
+and decisions, Briefs, Devices and security, Quiet hours), so you can silence one and keep the rest.
 
 Opening a chat clears its unread dot and takes its notifications away. A **New** line marks where
 the messages you hadn't seen begin, and stays there while the chat is open. An agent may still
@@ -206,10 +207,6 @@ card, and typing "yes" in the chat doesn't count:
 - recording money received for a receipt that has no payment yet;
 - changing the company details.
 
-Changing what an agent may do needs more: an approval with Face ID on a
-phone set up under **Settings → Approvals** in the Avalon Flow app. Until one is set up, nothing that needs
-approval can happen.
-
 ## Messaging a teammate or an agent
 
 Anyone can message anyone else on the team: **New → Message someone**, or **Message** on their
@@ -260,8 +257,13 @@ never counts as unread; a small dot means something new.
   One from a discussion an agent started waits for the same moment.
 - Agents act inside the company, then tell you what they changed. Say "undo it" and they reverse
   those changes. Anything that leaves the company, such as an email, still waits for your Confirm.
-- Agents start at most 6 discussions a day and have 2 open at once; a discussion you ask for always
-  starts.
+- A discussion runs until its agents end it, however many agents it asks or messages it takes.
+  With the server's limits switch off (the default), nothing else bounds what one discussion
+  spends: only its agents ending it, or you pressing Stop. To end one yourself, press Stop in the
+  Team room: Stop all parks every open discussion there where it stands, stopping one agent parks
+  the ones it was taking part in, and the outcome line says you stopped it. Only you and co-owners
+  can stop a discussion. While one is open, a message naming two agents
+  doesn't start another; the room tells you so, and you can ask again once it ends.
 
 ## Tasks
 
@@ -321,7 +323,7 @@ Money.
 
 Everything a key changes, and every message it sends, shows as from your coding agent. Some things
 stay a tap in Avalon Flow itself
-and have no way in through a key: answering cards (Confirm, choices, approvals), sending money or
+and have no way in through a key: answering cards (Confirm, choices), sending money or
 mail out of the company, recording or changing money (an invoice draft aside), people and their
 access, connections, sign-ins and keys, updates, backups and company settings, and deleting or
 archiving anything.
@@ -337,7 +339,7 @@ Money figures leave those entries out and say when they did.
 To make one, open **Settings → Profile** and choose **Make a
 key** under **Coding agent keys**. Name it for the computer or tool it's for. Avalon Flow shows the key, its
 address and ready-to-paste setup for common coding agents once; copy them before you close it. You
-can hold three keys at a time, and each works for 30 days. If your coding agent's computer reaches
+can hold as many keys as you like, and each works for 30 days. If your coding agent's computer reaches
 Avalon Flow at a different address than the app you made the key in, use that address with the same ending.
 
 Each setup keeps the key in the coding agent's own settings, so it works in every session:
@@ -661,9 +663,11 @@ Anyone else's call starts nothing, and their pull request gets one comment revie
 and nothing else: their code never runs, and that review is written knowing nothing private. An agent never reacts
 to its own posts, and a mention of you doesn't call it unless you tell it in chat to let mentions
 of you call it in a repo. Everything an agent posts on GitHub ends with its name ("_Tech lead, via
-Kin_"). It tells you once, in one line with the link; during quiet hours it arrives silently. A
-thread that keeps calling an agent gets five turns an hour, then one comment saying it has stopped
-until the hour is up.
+Avalon Flow_"). It tells you once, in one line with the link; during quiet hours it arrives silently.
+Two limits keep an agent from looping on someone else's thread, whatever the host's settings: it
+works on one issue or pull request at most five times an hour, then posts one comment saying it has
+stopped until the hour is up; and on a new issue it answers people at most three times after its
+first comment. When either stops it, you get one line in your chat with that agent, with the link.
 
 Avalon Flow watches every repo yours or your organizations' unless you say "leave acme/site alone" in chat.
 **Settings → Connections → GitHub** shows how many repos it watches, when it last checked and how
@@ -691,8 +695,8 @@ Social reads last week's numbers and drafts the week, checking each caption and 
 platform's limits. It puts each group's week on one card in your chat: a preview of every post, a
 **Remove** per post, and one **Confirm**. Nothing is scheduled until you confirm; afterwards each post
 shows Scheduled, then Posted with its link, or Failed with the reason and **Retry**. **Undo** cancels a
-post until 5 minutes before it goes out. A client's card also has a switch for the client's OK, which
-Confirm needs, and **Make a preview to send the client** makes a PDF you send them yourself.
+post until 5 minutes before it goes out. On a client's card, **Make a preview to send the client**
+makes a PDF you send them yourself.
 
 With nothing connected, or for what Avalon Flow can't post (a WhatsApp channel, a personal account, a Story
 sticker), Social makes a ready-to-post pack: the caption to copy, the picture to save, and a reminder
@@ -733,13 +737,15 @@ time already past, starts tomorrow.
 Owners and co-owners manage them under **Settings → Check-ins**: add one, turn one off, or **Run
 now**. Or say it in a chat: "check in at 11 instead".
 
-**Settings → Company details → Daily limit** caps how much work your agents do each day. Once
-they reach it, only your urgent messages run, on the agent's usual model, until midnight.
+**Settings → Company details → Daily limit** caps how much work your agents do each day when the host
+enables discretionary work limits (`KIN_AGENT_WORK_LIMITS=true`; they are off by default). Once
+agents reach that limit, only your urgent messages run, on the agent's usual model, until midnight.
 
 **Settings → Company details → Stop all agents** (owners and co-owners) stops every agent at once,
 for everyone: work in progress stops, scheduled work due while they are stopped is skipped, and
 nothing anyone confirms goes out. Messages wait up to a day, and every chat with an agent says the
-agents are stopped. **Resume** starts them again.
+agents are stopped. If some work can't be stopped, Settings and those chats name what is still
+running until it ends; **Try again** stops it again. **Resume** starts them again.
 
 ## Avalon Flow keeps watch
 
@@ -826,23 +832,23 @@ same box: they find the money entries the Money place shows them and never what 
 A project lead is a member who leads one or more projects. They see what a member sees, plus more
 on the projects they lead.
 
-| What                                                 | Owner and co-owners                 | Member                                                                           | Project lead, on top                                 |
-| ---------------------------------------------------- | ----------------------------------- | -------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| Chat with agents                                     | All of them                         | All of them, unless the owner or a co-owner restricts one                        |                                                      |
-| Message someone                                      | Yes                                 | Yes                                                                              |                                                      |
-| Start a group, create an agent, add a teammate       | Yes                                 | No                                                                               |                                                      |
-| Tasks                                                | All, including tasks marked private | What they hold, made or gave, their projects' and the team's                     |                                                      |
-| Mark a task **Only me**                              | Yes                                 | No                                                                               | Yes                                                  |
-| Hand back a task                                     | Not needed                          | Yes                                                                              |                                                      |
-| Money                                                | All                                 | Nothing, or read-only shared figures with **Can see Money**                      | The money filed under their projects                 |
-| Record payments, make PDFs and receipts, set budgets | Yes                                 | No                                                                               |                                                      |
-| Clients                                              | All, with what they owe             | Names, contacts and their projects with **Can see Clients**; never what they owe | Their projects' clients, without **Can see Clients** |
-| Add a milestone                                      | Yes                                 | No; they see milestones                                                          | On their projects                                    |
-| Add or take people off a project                     | Yes                                 | No                                                                               | On their projects                                    |
-| Docs                                                 | All                                 | Company docs with **Can see Docs**, and their projects' docs                     |                                                      |
-| Restore an older version of a doc                    | Yes                                 | No                                                                               |                                                      |
-| Confirm an email, statement or receipt; approve      | Yes                                 | No                                                                               |                                                      |
-| Settings, Check-ins, Connections, Memory, Team       | Yes                                 | Their own profile, and Deals to read with **Can see Clients**                    |                                                      |
+| What                                                 | Owner and co-owners                 | Member                                                                                                                                      | Project lead, on top                                 |
+| ---------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| Chat with agents                                     | All of them                         | All of them, unless the owner or a co-owner restricts one                                                                                   |                                                      |
+| Message someone                                      | Yes                                 | Yes                                                                                                                                         |                                                      |
+| Start a group, create an agent, add a teammate       | Yes                                 | No                                                                                                                                          |                                                      |
+| Tasks                                                | All, including tasks marked private | What they hold, made or gave, their projects' and the team's                                                                                |                                                      |
+| Mark a task **Only me**                              | Yes                                 | No                                                                                                                                          | Yes                                                  |
+| Hand back a task                                     | Not needed                          | Yes                                                                                                                                         |                                                      |
+| Money                                                | All                                 | Nothing, or read-only shared figures with **Can see Money**                                                                                 | The money filed under their projects                 |
+| Record payments, make PDFs and receipts, set budgets | Yes                                 | No                                                                                                                                          |                                                      |
+| Clients                                              | All, with what they owe             | Names, contacts and their projects with **Can see Clients**; never what they owe                                                            | Their projects' clients, without **Can see Clients** |
+| Add a milestone                                      | Yes                                 | No; they see milestones                                                                                                                     | On their projects                                    |
+| Add or take people off a project                     | Yes                                 | No                                                                                                                                          | On their projects                                    |
+| Docs                                                 | All                                 | Company docs with **Can see Docs**, and their projects' docs                                                                                |                                                      |
+| Restore an older version of a doc                    | Yes                                 | No                                                                                                                                          |                                                      |
+| Confirm an email, statement or receipt               | Yes                                 | No                                                                                                                                          |                                                      |
+| Settings, Check-ins, Connections, Memory, Team       | Yes                                 | Their own profile, What Avalon Flow checked (their own things), Connections (their own mailbox), and Deals to read with **Can see Clients** |                                                      |
 
 The owner and co-owners edit a member's profile. Only the owner himself edits a co-owner's
 profile, manages co-owners, and sees his own private chats. Agents act with the authority of

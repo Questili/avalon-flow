@@ -8,6 +8,7 @@ import {
   KinOrgState,
   ThreadId,
   type KinMessage,
+  type KinStillRunning,
   type KinOrgId,
   type KinOrgPauseInput,
   type KinOrgResumeInput,
@@ -30,6 +31,7 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Random from "effect/Random";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import type * as Scope from "effect/Scope";
@@ -60,19 +62,33 @@ export const PAUSE_POLL_INTERVAL_MS = 5_000;
 /** Resume expires old automation, not work a person started. */
 const PAUSE_EXPIRY_MS = 24 * 60 * 60 * 1_000;
 export const PAUSED_NOTICE = "Avalon Flow is paused. Nothing runs until you resume.";
+/** The pause line while work recovered after a restart couldn't be stopped. */
+export const STOP_INCOMPLETE_NOTICE =
+  "Avalon Flow is paused, but some work that was running when it restarted could not be stopped. Resume and stop Avalon Flow again to stop it.";
 const resumedNotice = (expired: number) =>
   expired === 0
     ? "Avalon Flow resumed."
     : `Avalon Flow resumed. ${expired} queued ${expired === 1 ? "event" : "events"} expired.`;
 const EXPIRED_IN_NOTICE = 10;
+const CATCH_UP_FIRST_RETRY = 1_000;
+const CATCH_UP_RETRY = Schedule.min([Schedule.exponential(1_000), Schedule.spaced(30_000)]);
 const noticeName = (value: string) => value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ");
 
 export class KinStopFanOutError extends Schema.TaggedError<KinStopFanOutError>()(
   "KinStopFanOutError",
-  { orgId: Schema.String, cause: Schema.Defect() },
+  {
+    orgId: Schema.String,
+    cause: Schema.Defect(),
+    /** On a pause: what is known to still run, for the owner's error. */
+    stillRunning: Schema.optional(
+      Schema.Struct({ agents: Schema.Array(KinAgentId), other: Schema.Boolean }),
+    ),
+  },
 ) {}
 /** Interrupts work in the lead runtime, which owns the thread services the WS side cannot reach. */
 export type KinStopFanOut = {
+  /** This fan-out's mark in its stop command ids; a stop from before a restart never counts. */
+  readonly boot?: string;
   readonly pause: (orgId: KinOrgId, pausedAt: number) => Effect.Effect<void, KinStopFanOutError>;
   readonly resume: (orgId: KinOrgId) => Effect.Effect<void>;
   readonly interrupt?: (
@@ -85,6 +101,18 @@ export type KinStopFanOut = {
   readonly abort?: (orgId: KinOrgId, wakeupId: KinWakeupId) => Effect.Effect<void>;
 };
 type StopError = KinChatError | PersistenceSqlError;
+/**
+ * What a person's Stop also ends in the Team room (`KinTeam`, which depends on this service, so it
+ * registers here): by chat, its open discussions; by wake-up, only those it held a turn in. KinTeam
+ * decides whether this person's Stop may end them. Returns the agents whose queued turns it dropped.
+ */
+export type KinStopChatEnd = (input: {
+  readonly orgId: KinOrgId;
+  readonly personId: KinPersonId;
+  readonly target:
+    | { readonly chatId: KinChatId; readonly messageId: KinMessageId | null }
+    | { readonly wakeupId: KinWakeupId };
+}) => Effect.Effect<ReadonlyArray<KinAgentId>, StopError>;
 
 const notFound = new KinChatError({
   reason: "not_found",
@@ -135,6 +163,9 @@ export class KinStop extends Context.Service<
       input: KinOrgResumeInput,
     ) => Effect.Effect<KinOrgState, StopError>;
     readonly attach: (fanOut: KinStopFanOut) => Effect.Effect<void, never, Scope.Scope>;
+    /** A run ended on `threadId`: a paused company it belongs to reads what still runs again. */
+    readonly runEnded: (threadId: ThreadId) => Effect.Effect<void>;
+    readonly onChatStopped: (end: KinStopChatEnd) => Effect.Effect<void, never, Scope.Scope>;
     /**
      * After the commit that marked them (`abortChatTurns`): stops each wake-up's run without
      * showing anything. Its events wait for a fresh wake-up; no person's authority is involved.
@@ -176,6 +207,12 @@ const make = Effect.gen(function* () {
   const chat = yield* Chat.KinChatRepository;
   const hub = yield* Hub.KinChatHub;
   let attached: KinStopFanOut | undefined;
+  // Kept after a detach: this process's accepted stops still count; a restart starts without one.
+  let boot: string | undefined;
+  // Orgs with a run's re-read waiting on their lock; one waiting read covers a burst of run ends.
+  const settling = new Set<KinOrgId>();
+  const refresh = yield* KinRefreshObserver;
+  let chatEnd: KinStopChatEnd | undefined;
   // Pause plus its fan-out and resume plus resumeAll run one at a time per org, so the last
   // routine write always matches the stop switch.
   const locks = new Map<KinOrgId, Semaphore.Semaphore>();
@@ -230,12 +267,20 @@ const make = Effect.gen(function* () {
     if (!allowed) return yield* notAllowed;
     return person;
   });
-  const notice = Effect.fn("KinStop.notice")(function* (orgId: KinOrgId, now: number) {
+  /** The pause line in each live agent's owner chat that doesn't have this pause's yet. */
+  const notice = Effect.fn("KinStop.notice")(function* (
+    orgId: KinOrgId,
+    pausedAt: number,
+    body: string = PAUSED_NOTICE,
+  ) {
+    const now = yield* Clock.currentTimeMillis;
     const chats = yield* sql<{
       chatId: string;
     }>`SELECT DISTINCT l.owner_chat_id AS "chatId" FROM kin_leads l
       JOIN kin_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id AND a.retired_at IS NULL
-      WHERE l.org_id = ${orgId} ORDER BY l.owner_chat_id`;
+      WHERE l.org_id = ${orgId} AND NOT EXISTS (SELECT 1 FROM kin_messages m
+        WHERE m.org_id = l.org_id AND m.message_id = ${`kin-pause:${pausedAt}:`} || l.owner_chat_id)
+      ORDER BY l.owner_chat_id`;
     return yield* Effect.forEach(chats, (row) =>
       Effect.gen(function* () {
         const chatId = KinChatId.make(row.chatId);
@@ -243,10 +288,10 @@ const make = Effect.gen(function* () {
           orgId,
           chatId,
           audience: "chat",
-          messageId: KinMessageId.make(`kin-pause:${now}:${row.chatId}`),
+          messageId: KinMessageId.make(`kin-pause:${pausedAt}:${row.chatId}`),
           author: { _tag: "system" },
           kind: "system",
-          body: PAUSED_NOTICE,
+          body,
           intent: null,
           mentions: [],
           replyTo: null,
@@ -386,11 +431,129 @@ const make = Effect.gen(function* () {
       ),
   );
 
+  /** Rewrites this pause's line in each owner chat from one fixed text to another. */
+  const pauseLine = Effect.fn("KinStop.pauseLine")(function* (
+    orgId: KinOrgId,
+    pausedAt: number,
+    from: string,
+    to: string,
+  ) {
+    const changed = yield* sql<{ messageId: KinMessageId }>`UPDATE kin_messages
+      SET body = ${to}, edited_at = ${iso(yield* Clock.currentTimeMillis)}
+      WHERE org_id = ${orgId} AND author_kind = 'system' AND status = 'posted'
+        AND message_id = ${`kin-pause:${pausedAt}:`} || chat_id AND body = ${from}
+      RETURNING message_id AS "messageId"`;
+    for (const { messageId } of changed) {
+      const message = yield* chat.getMessage({ orgId, messageId });
+      if (Option.isSome(message))
+        yield* hub.publish({ type: "message.changed", orgId, message: message.value });
+    }
+  });
+
+  /**
+   * What still runs during the pause at `pausedAt`, per run: a live run on an agent's or tidy-up's
+   * thread, or a task under one at any depth, with no stop of this pause accepted from this process;
+   * and a linked environment's task. Undefined once nothing runs. Unpaused routines don't count:
+   * nothing claims work while paused.
+   */
+  const stillRunning = Effect.fn("KinStop.stillRunning")(function* (
+    orgId: KinOrgId,
+    pausedAt: number,
+  ) {
+    const live = sql.in(LIVE_RUN_STATUSES);
+    // Text, as the fan-out wrote it into its command ids; a bound number joins as "20000.0".
+    const at = `:${pausedAt}:`;
+    // Null before any fan-out was attached: then no receipt matches and every live run counts.
+    const mine = boot === undefined ? null : `:${boot}`;
+    const rows = yield* sql<{ agentId: KinAgentId | null }>`
+      WITH RECURSIVE owned(thread_id, agent_id) AS (
+        SELECT thread_id, agent_id FROM kin_leads WHERE org_id = ${orgId} AND thread_id IS NOT NULL
+        UNION SELECT thread_id, NULL FROM kin_dream_runs
+          WHERE org_id = ${orgId} AND status = 'running' AND thread_id IS NOT NULL
+        UNION SELECT thread_id, agent_id FROM kin_agent_threads
+          WHERE org_id = ${orgId} AND ended_at IS NULL
+      ),
+      tree(root, agent_id, thread_id) AS (
+        SELECT thread_id, agent_id, thread_id FROM owned
+        UNION SELECT tree.root, tree.agent_id, t.child_thread_id FROM tree
+          JOIN orchestration_v2_projection_subagents t ON t.thread_id = tree.thread_id
+          WHERE t.child_thread_id IS NOT NULL
+      ),
+      running(agent_id) AS (
+        -- An agent's own run: its stop names the run.
+        SELECT tree.agent_id FROM tree
+        JOIN orchestration_v2_projection_runs r ON r.thread_id = tree.thread_id
+        WHERE tree.thread_id = tree.root AND r.status IN ${live}
+          AND NOT EXISTS (SELECT 1 FROM orchestration_command_receipts c
+            WHERE c.command_id >= 'kin-stop:' || tree.root || ${at}
+              AND c.command_id < 'kin-stop:' || tree.root || ${at} || char(1114111)
+              AND substr(c.command_id, -length(':' || r.run_id || ${mine}))
+                = ':' || r.run_id || ${mine}
+              AND c.status = 'accepted')
+        UNION ALL
+        -- A delegated task's run: its thread's stop, accepted after the run began.
+        SELECT tree.agent_id FROM tree
+        JOIN orchestration_v2_projection_runs r ON r.thread_id = tree.thread_id
+        WHERE tree.thread_id <> tree.root AND r.status IN ${live}
+          AND NOT EXISTS (SELECT 1 FROM orchestration_command_receipts c
+            WHERE c.command_id >= 'kin-stop-tasks:' || tree.root || ${at}
+              AND c.command_id < 'kin-stop-tasks:' || tree.root || ${at} || char(1114111)
+              AND substr(c.command_id, -length(${mine} || ':stop:' || tree.thread_id))
+                = ${mine} || ':stop:' || tree.thread_id
+              AND c.accepted_at >= r.requested_at AND c.status = 'accepted')
+        UNION ALL
+        -- A task in a linked environment ends here once its stop is accepted.
+        SELECT tree.agent_id FROM tree
+        JOIN orchestration_v2_projection_subagents t ON t.thread_id = tree.thread_id
+        WHERE t.child_thread_id IS NULL AND t.origin = 'app_owned'
+          AND json_type(t.payload_json, '$.remoteChild') = 'object'
+          AND t.status IN ('pending', 'running', 'waiting')
+      )
+      SELECT DISTINCT agent_id AS "agentId" FROM running ORDER BY 1`;
+    if (rows.length === 0) return undefined;
+    const agents = rows.flatMap((row) => (row.agentId === null ? [] : [row.agentId]));
+    return { agents, other: agents.length < rows.length } satisfies KinStillRunning;
+  });
+
+  /**
+   * After a pause's fan-out or a run's end: clients read again, whatever happened. Once nothing
+   * runs, the pause line, unless `post` is false because the fan-out itself failed.
+   */
+  const settle = Effect.fn("KinStop.settle")(
+    function* (orgId: KinOrgId, pausedAt: number, post: boolean) {
+      if (!post || (yield* stillRunning(orgId, pausedAt)) !== undefined) return;
+      yield* publish(orgId, yield* notice(orgId, pausedAt));
+      // A restart's catch-up that gave up said so on the pause line; it's true again now.
+      yield* pauseLine(orgId, pausedAt, STOP_INCOMPLETE_NOTICE, PAUSED_NOTICE);
+    },
+    (effect, orgId) => Effect.ensuring(effect, refresh.touch(orgId, "stop")),
+  );
+
   const fanOut = Effect.fn("KinStop.fanOut")(function* (orgId: KinOrgId, pausedAt: number) {
+    // Whatever the fan-out did, clients read what still runs; a failed one posts no pause line.
+    yield* fanOutOnly(orgId, pausedAt).pipe(
+      Effect.onExit((exit) =>
+        settle(orgId, pausedAt, Exit.isSuccess(exit)).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Kin couldn't read what a pause left running", { orgId, cause }),
+          ),
+        ),
+      ),
+    );
+  });
+  const fanOutOnly = Effect.fn("KinStop.fanOutOnly")(function* (orgId: KinOrgId, pausedAt: number) {
     if (attached === undefined) return;
     yield* attached.pause(orgId, pausedAt).pipe(
       Effect.tapCause((cause) => Effect.logError("Kin stop fan-out failed", { orgId, cause })),
-      Effect.mapError(() => unavailable),
+      Effect.mapError(({ stillRunning }) =>
+        stillRunning === undefined
+          ? unavailable
+          : new KinChatError({
+              reason: unavailable.reason,
+              message: unavailable.message,
+              stillRunning,
+            }),
+      ),
     );
   });
 
@@ -426,23 +589,22 @@ const make = Effect.gen(function* () {
             : yield* sql`UPDATE kin_org_state SET stop_managed = 1, paused = 1, paused_at = ${now},
                 paused_by = ${person.personId}, reason = ${reason}
               WHERE org_id = ${input.orgId} AND paused = 0 RETURNING org_id`;
-        if (changed.length > 0) {
+        if (changed.length > 0)
           yield* sql`DELETE FROM kin_session_seen WHERE org_id = ${input.orgId}`;
-          yield* (yield* KinRefreshObserver).touch(input.orgId, "stop");
-        }
-        const messages: ReadonlyArray<KinMessage> =
-          changed.length === 0 ? [] : yield* notice(input.orgId, now);
-        return { state: yield* state(input.orgId), messages };
+        return { state: yield* state(input.orgId) };
       }),
     );
-    yield* publish(input.orgId, result.messages);
     yield* checkLeadNoticeNow(input.orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-    if (result.state.paused)
-      yield* fanOut(
-        input.orgId,
-        DateTime.toEpochMillis(DateTime.makeUnsafe(result.state.pausedAt)),
-      );
-    return result.state;
+    // The pause line waits until nothing runs, so it never says all stopped while work runs.
+    if (!result.state.paused) return result.state;
+    const pausedAt = DateTime.toEpochMillis(DateTime.makeUnsafe(result.state.pausedAt));
+    yield* fanOut(input.orgId, pausedAt);
+    return yield* withStillRunning(result.state);
+  });
+  const withStillRunning = Effect.fn("KinStop.withStillRunning")(function* (current: KinOrgState) {
+    if (!current.paused) return current;
+    const left = yield* stillRunning(current.orgId, DateTime.toEpochMillis(current.pausedAt));
+    return left === undefined ? current : { ...current, stillRunning: left };
   });
 
   const resume = Effect.fn("KinStop.resume")(function* (
@@ -463,7 +625,12 @@ const make = Effect.gen(function* () {
         if (cleared === undefined) return undefined;
         yield* sql`UPDATE kin_org_state SET paused = 0, paused_at = NULL, paused_by = NULL, reason = NULL
           WHERE org_id = ${input.orgId} AND paused = 1`;
-        yield* (yield* KinRefreshObserver).touch(input.orgId, "stop");
+        yield* refresh.touch(input.orgId, "stop");
+        // A pause resumed while work ran never posted its line; post it so the edit below says
+        // which waiting work expired.
+        const posted = new Set(
+          (yield* notice(input.orgId, cleared.pausedAt)).map((message) => message.messageId),
+        );
         const now = yield* Clock.currentTimeMillis;
         const expired = (yield* sql<{ eventId: string; receivedAt: number }>`UPDATE kin_events
           SET state = 'expired'
@@ -502,21 +669,21 @@ const make = Effect.gen(function* () {
               AND reader.principal_kind = 'person' AND reader.role = 'owner'
               AND reader.left_at IS NULL AND ${sql.literal(ownerLevelSql("reader.org_id", "reader.person_id"))}
             WHERE c.org_id = m.org_id AND c.chat_id = m.chat_id
-              AND c.archived_at IS NULL AND c.shared_at IS NULL
+              AND c.archived_at IS NULL AND c.task_record_id IS NULL
               AND NOT EXISTS (SELECT 1 FROM kin_chat_members other
                 WHERE other.org_id = c.org_id AND other.chat_id = c.chat_id
                   AND other.principal_kind = 'person' AND other.person_id <> reader.person_id)
           ) THEN ${[body, ...names].join("\n")} ELSE ${body} END, edited_at = ${iso(now)}
           WHERE org_id = ${input.orgId} AND author_kind = 'system' AND status = 'posted'
             AND message_id = ${`kin-pause:${cleared.pausedAt}:`} || chat_id
-            AND body = ${PAUSED_NOTICE}
+            AND body IN ${sql.in([PAUSED_NOTICE, STOP_INCOMPLETE_NOTICE])}
           RETURNING message_id AS "messageId"`;
         for (const { messageId } of changed) {
           const message = yield* chat.getMessage({ orgId: input.orgId, messageId });
           if (Option.isSome(message))
             yield* sql.afterCommit(
               hub.publish({
-                type: "message.changed",
+                type: posted.has(messageId) ? "message.posted" : "message.changed",
                 orgId: input.orgId,
                 message: message.value,
               }),
@@ -546,12 +713,31 @@ const make = Effect.gen(function* () {
     ),
     view: Effect.fn("KinStop.view")(function* (people, orgId) {
       const person = yield* member(people, orgId);
-      const current = yield* state(orgId);
+      const current = yield* withStillRunning(yield* state(orgId));
       // Any member sees whether Kin is stopped; why, in the owner's words, is his.
       const ownsOrg = yield* isOrgOwner(orgId, person.personId).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
       );
-      return ownsOrg || current.reason === null ? current : { ...current, reason: null };
+      if (ownsOrg || !current.paused) return current;
+      const { stillRunning: left, ...rest } = current;
+      if (left === undefined) return { ...rest, reason: null };
+      // The owner level sees every agent; anyone else, by name only the agents they own.
+      const theirs = new Set(
+        left.agents.length === 0
+          ? []
+          : (yield* sql<{ agentId: KinAgentId }>`SELECT agent_id AS "agentId" FROM kin_agents
+              WHERE org_id = ${orgId} AND owner_person_id = ${person.personId}
+                AND agent_id IN ${sql.in(left.agents)} ORDER BY agent_id`).map(
+              (row) => row.agentId,
+            ),
+      );
+      const agents = left.agents.filter((agentId) => theirs.has(agentId));
+      const hiddenAgents = left.agents.length - agents.length;
+      return {
+        ...rest,
+        reason: null,
+        stillRunning: { agents, other: left.other, ...(hiddenAgents > 0 ? { hiddenAgents } : {}) },
+      };
     }, Effect.mapError(mapError)),
     pause,
     resume,
@@ -608,6 +794,30 @@ const make = Effect.gen(function* () {
       const outcome = yield* attached
         .interrupt(input.orgId, input.wakeupId, person.personId)
         .pipe(Effect.mapError(() => unavailable));
+      if (outcome !== false && chatEnd !== undefined) {
+        // The stop is recorded on its events (`_personStopped`, `_personStoppedBy`); a restart
+        // before this still ends what it held when the wake-up ends (`KinTeam.wakeupEnded`).
+        const ended = yield* sql
+          .withTransaction(
+            chatEnd({
+              orgId: input.orgId,
+              personId: person.personId,
+              target: { wakeupId: input.wakeupId },
+            }),
+          )
+          .pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Kin stop could not end the Team room's discussions", {
+                cause,
+              }).pipe(Effect.as([])),
+            ),
+          );
+        if (Option.isSome(presence))
+          for (const agentId of new Set(ended))
+            yield* syncQueued(presence.value, input.orgId, agentId).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+            );
+      }
       if (outcome === "held" && lane !== undefined)
         yield* sql
           .withTransaction(
@@ -627,21 +837,15 @@ const make = Effect.gen(function* () {
       return { interrupted: outcome !== false };
     }, Effect.mapError(mapError)),
     stopAll: Effect.fn("KinStop.stopAll")(function* (people, input) {
-      const [found] = yield* sql<{
-        orgId: KinOrgId;
-        teamId: string | null;
-        taskRecordId: string | null;
-      }>`SELECT org_id AS "orgId", team_id AS "teamId", task_record_id AS "taskRecordId"
+      const [found] = yield* sql<{ orgId: KinOrgId }>`SELECT org_id AS "orgId"
         FROM kin_chats
         WHERE chat_id = ${input.chatId} AND archived_at IS NULL ORDER BY chat_id LIMIT 1`;
       if (found === undefined) return yield* notFound;
       const person = yield* member(people, found.orgId);
       if (
-        !(yield* actorCanSeeChat(person, {
-          chatId: input.chatId,
-          teamId: found.teamId,
-          taskRecordId: found.taskRecordId,
-        }).pipe(Effect.provideService(SqlClient.SqlClient, sql)))
+        !(yield* actorCanSeeChat(person, input.chatId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        ))
       )
         return yield* notFound;
       const rule = yield* kinStopRule({
@@ -679,7 +883,7 @@ const make = Effect.gen(function* () {
             messageId: string | null;
             personId: string | null;
           }>`UPDATE kin_events
-            SET state = 'expired'
+            SET state = 'expired', json = json_set(json, '$._stoppedBy', ${person.personId})
             WHERE org_id = ${found.orgId} AND state = 'queued'
               AND json_extract(json, '$.chatId') = ${input.chatId}
               AND (${messageFilter} IS NULL OR json_extract(json, '$.messageId') = ${messageFilter})
@@ -717,9 +921,17 @@ const make = Effect.gen(function* () {
               ).pipe(noticeServices);
             }
           }
+          const ended =
+            stopsAny && chatEnd !== undefined
+              ? yield* chatEnd({
+                  orgId: found.orgId,
+                  personId: person.personId,
+                  target: { chatId: input.chatId, messageId: input.messageId ?? null },
+                })
+              : [];
           return {
             cancelled: expired.length,
-            agents: [...new Set(expired.map((row) => row.agentId))],
+            agents: [...new Set([...expired.map((row) => row.agentId), ...ended])],
             running,
           };
         }),
@@ -762,6 +974,60 @@ const make = Effect.gen(function* () {
       return { interrupted, cancelled };
     }, Effect.mapError(mapError)),
     settleStopped,
+    onChatStopped: Effect.fn("KinStop.onChatStopped")(function* (end) {
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          chatEnd = end;
+        }),
+        () =>
+          Effect.sync(() => {
+            if (chatEnd === end) chatEnd = undefined;
+          }),
+      );
+    }),
+    runEnded: Effect.fn("KinStop.runEnded")(
+      function* (threadId) {
+        // Nothing paused, the usual case, ends at the first table.
+        const orgs = yield* sql<{ orgId: KinOrgId }>`
+          WITH RECURSIVE up(thread_id) AS (
+            SELECT ${threadId}
+            UNION SELECT t.thread_id FROM orchestration_v2_projection_subagents t
+              JOIN up ON t.child_thread_id = up.thread_id
+          )
+          SELECT s.org_id AS "orgId" FROM kin_org_state s
+          WHERE s.paused = 1 AND EXISTS (SELECT 1 FROM up WHERE up.thread_id IN (
+            SELECT thread_id FROM kin_leads WHERE org_id = s.org_id
+            UNION ALL SELECT thread_id FROM kin_dream_runs WHERE org_id = s.org_id
+            UNION ALL SELECT thread_id FROM kin_agent_threads WHERE org_id = s.org_id))
+          ORDER BY s.org_id`;
+        // Off the watch's fiber: a fan-out holding the org's lock must not hold up every event.
+        for (const { orgId } of orgs) {
+          if (settling.has(orgId)) continue;
+          settling.add(orgId);
+          yield* withOrgLock(
+            orgId,
+            Effect.gen(function* () {
+              settling.delete(orgId);
+              const current = yield* state(orgId);
+              if (current.paused)
+                yield* settle(orgId, DateTime.toEpochMillis(current.pausedAt), true);
+            }),
+          ).pipe(
+            Effect.ensuring(Effect.sync(() => settling.delete(orgId))),
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Kin couldn't read what a pause left running", { orgId, cause }),
+            ),
+            Effect.forkIn(scope),
+          );
+        }
+      },
+      (effect, threadId) =>
+        effect.pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Kin couldn't read what a pause left running", { threadId, cause }),
+          ),
+        ),
+    ),
     attach: Effect.fn("KinStop.attach")(function* (next) {
       // Startup recovery runs after T3 reconciles provider runs left open by the old process.
       const pending = yield* sql<{
@@ -792,6 +1058,7 @@ const make = Effect.gen(function* () {
       yield* Effect.acquireRelease(
         Effect.sync(() => {
           attached = next;
+          boot = next.boot;
         }),
         () =>
           Effect.sync(() => {
@@ -808,18 +1075,66 @@ const make = Effect.gen(function* () {
           Effect.logError("Kin stop catch-up unavailable", { cause }).pipe(Effect.as([])),
         ),
       );
-      for (const { orgId } of orgs)
-        yield* withOrgLock(
+      const catchUp = (orgId: KinOrgId) =>
+        withOrgLock(
           orgId,
           Effect.gen(function* () {
             const current = yield* state(orgId);
             if (current.pausedAt !== null)
-              yield* fanOut(orgId, DateTime.toEpochMillis(current.pausedAt)).pipe(Effect.ignore);
+              yield* fanOut(orgId, DateTime.toEpochMillis(current.pausedAt));
             else yield* next.resume(orgId);
           }),
-        ).pipe(
+        );
+      // Still paused with work it couldn't stop: the owner's pause line says so.
+      const gaveUp = (orgId: KinOrgId) =>
+        withOrgLock(
+          orgId,
+          Effect.gen(function* () {
+            const current = yield* state(orgId);
+            if (current.pausedAt === null) return;
+            const pausedAt = DateTime.toEpochMillis(current.pausedAt);
+            // A pause that never posted its line, as work still ran, gets one saying so.
+            yield* publish(orgId, yield* notice(orgId, pausedAt, STOP_INCOMPLETE_NOTICE));
+            yield* pauseLine(orgId, pausedAt, PAUSED_NOTICE, STOP_INCOMPLETE_NOTICE);
+          }),
+        );
+      // Nobody is waiting on a restart's catch-up, so a run it couldn't stop is tried 20 more
+      // times, a second apart at first and 30 seconds at most (about eight minutes in all);
+      // each try reads the pause afresh.
+      for (const { orgId } of orgs)
+        yield* catchUp(orgId).pipe(
           Effect.catchCause((cause) =>
-            Effect.logError("Kin stop catch-up failed", { orgId, cause }),
+            Effect.logError("Kin stop catch-up failed; trying again", { orgId, cause }).pipe(
+              Effect.andThen(
+                Effect.sleep(CATCH_UP_FIRST_RETRY).pipe(
+                  Effect.andThen(
+                    catchUp(orgId).pipe(
+                      Effect.retry({
+                        schedule: CATCH_UP_RETRY,
+                        times: 19,
+                        while: () =>
+                          Effect.as(
+                            Effect.logWarning("Kin stop catch-up failed again", { orgId }),
+                            true,
+                          ),
+                      }),
+                    ),
+                  ),
+                  Effect.catchCause((last) =>
+                    Effect.logError("Kin stop catch-up gave up", { orgId, cause: last }).pipe(
+                      Effect.andThen(gaveUp(orgId)),
+                      Effect.catchCause((told) =>
+                        Effect.logError("Kin couldn't mark the pause line", {
+                          orgId,
+                          cause: told,
+                        }),
+                      ),
+                    ),
+                  ),
+                  Effect.forkScoped,
+                ),
+              ),
+            ),
           ),
         );
     }),
@@ -849,7 +1164,7 @@ export const clearStopRequest = Effect.fn("KinStop.clearStopRequest")(function* 
       SELECT 1 FROM kin_wakeups w WHERE w.org_id = ${orgId}
         AND w.wakeup_id = ${wakeupId} AND w.status = 'running'
     ) THEN 'claimed' ELSE 'done' END,
-      json = json_remove(json, '$._personStopped', '$._stopRequest')
+      json = json_remove(json, '$._personStopped', '$._personStoppedBy', '$._stopRequest')
     WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId} AND state = 'done'
       AND json_extract(json, '$._stopRequest.runId') = ${runId}`;
 });
@@ -870,37 +1185,83 @@ export const requestedStopRun = Effect.fn("KinStop.requestedStopRun")(function* 
 
 const isLive = (run: OrchestrationV2Run) =>
   run.status === "queued" || ThreadManagement.isActiveRun(run);
+/** `isLive` as stored, for reading what still runs. */
+const LIVE_RUN_STATUSES: ReadonlyArray<string> = [
+  "queued",
+  ...ThreadManagement.ACTIVE_RUN_STATUSES,
+];
 type ThreadRuns = Pick<OrchestrationV2ThreadProjection, "thread" | "runs">;
-const liveRun = (projection: ThreadRuns) => projection.runs.findLast(isLive);
-/** Interrupts the thread's live run and stops its delegated tasks; true when a run was live. */
+/**
+ * Interrupts each of the thread's live runs, newest first so a queued one can't start behind the
+ * stop, then stops its delegated tasks.
+ */
 const stopThreadTree = Effect.fn("KinStop.stopThreadTree")(function* (
   threads: ThreadManagement.ThreadManagementService["Service"],
   input: {
     readonly projection: ThreadRuns;
-    readonly prefix: string;
-    readonly tag: string;
+    readonly runCommandId: (runId: RunId) => CommandId;
+    readonly tasksCommandId: CommandId;
     readonly reason: string;
   },
 ) {
-  const { projection, prefix, tag, reason } = input;
-  const active = liveRun(projection);
-  if (active !== undefined)
+  const { projection, reason } = input;
+  for (const run of projection.runs.filter(isLive).toReversed())
     yield* threads.interruptThread({
       projectId: projection.thread.projectId,
       threadId: projection.thread.id,
-      runId: active.id,
-      commandId: CommandId.make(`${prefix}:${tag}`),
+      runId: run.id,
+      commandId: input.runCommandId(run.id),
       reason,
     });
   yield* threads.stopDelegatedTasks({
     threadId: projection.thread.id,
-    commandId: CommandId.make(`${prefix}-tasks:${tag}`),
+    commandId: input.tasksCommandId,
     reason,
   });
-  return active !== undefined;
 });
 
-const isMissingThread = (error: { readonly _tag: string; readonly cause?: unknown }) =>
+/**
+ * The attempt for a pause's stop ids on one thread: past every attempt of this boot the engine
+ * refused, since it answers a refused id again without trying it. An accepted id stays the same.
+ */
+const stopAttempts = Effect.fn("KinStop.stopAttempts")(function* (
+  sql: SqlClient.SqlClient,
+  threadId: ThreadId,
+  pausedAt: number,
+  boot: string,
+) {
+  const own = `kin-stop:${threadId}:${pausedAt}:`;
+  const tasks = `kin-stop-tasks:${threadId}:${pausedAt}:`;
+  const refused = yield* sql<{ commandId: string }>`
+    SELECT command_id AS "commandId" FROM orchestration_command_receipts
+    WHERE status = 'rejected' AND (
+      (command_id >= ${own} AND command_id < ${own} || char(1114111))
+      OR (command_id >= ${tasks} AND command_id < ${tasks} || char(1114111)))
+    ORDER BY command_id`;
+  // Ids read `<prefix><attempt>:<run>:<boot>`, and a task's add `:stop:<id>`.
+  const next = (prefix: string, mine: (rest: string) => boolean) => {
+    let attempt = 0;
+    for (const { commandId } of refused) {
+      if (!commandId.startsWith(prefix)) continue;
+      const rest = commandId.slice(prefix.length);
+      const cut = rest.indexOf(":");
+      const tried = Number(rest.slice(0, cut));
+      if (cut > 0 && Number.isSafeInteger(tried) && mine(rest.slice(cut + 1)))
+        attempt = Math.max(attempt, tried + 1);
+    }
+    return attempt;
+  };
+  return {
+    run: (runId: RunId) =>
+      CommandId.make(`${own}${next(own, (rest) => rest === `${runId}:${boot}`)}:${runId}:${boot}`),
+    tasks: (runId: string) =>
+      CommandId.make(
+        `${tasks}${next(tasks, (rest) => rest.includes(`:${boot}:stop:`))}:${runId}:${boot}`,
+      ),
+  };
+});
+
+export const isMissingThread = (error: { readonly _tag: string; readonly cause?: unknown }) =>
   error._tag === "OrchestratorProjectionError" &&
   typeof error.cause === "object" &&
   error.cause !== null &&
@@ -917,6 +1278,7 @@ export const makeFanOut = Effect.fn("KinStop.makeFanOut")(function* (
   // Recovery keeps run ids across a restart, so a replay must not dedupe on a pre-crash receipt.
   const boot = (yield* Random.nextInt).toString(36);
   return {
+    boot,
     pause: Effect.fn("KinStop.fanOut.pause")(function* (orgId: KinOrgId, pausedAt: number) {
       const failed = (cause: unknown) => new KinStopFanOutError({ orgId, cause });
       // Routines and agent runs stop side by side.
@@ -924,14 +1286,15 @@ export const makeFanOut = Effect.fn("KinStop.makeFanOut")(function* (
         ? Effect.exit(routines.value.pauseAll(orgId))
         : Effect.succeed(Exit.void);
       const leadsStopped = Effect.gen(function* () {
-        const rows = yield* sql<{ threadId: string }>`
-          SELECT thread_id AS "threadId" FROM kin_leads WHERE org_id = ${orgId} AND thread_id IS NOT NULL
-          UNION SELECT thread_id FROM kin_dream_runs
+        const rows = yield* sql<{ threadId: string; agentId: KinAgentId | null }>`
+          SELECT thread_id AS "threadId", agent_id AS "agentId" FROM kin_leads
+            WHERE org_id = ${orgId} AND thread_id IS NOT NULL
+          UNION SELECT thread_id, NULL FROM kin_dream_runs
             WHERE org_id = ${orgId} AND status = 'running' AND thread_id IS NOT NULL
-          UNION SELECT thread_id FROM kin_agent_threads WHERE org_id = ${orgId} AND ended_at IS NULL
+          UNION SELECT thread_id, agent_id FROM kin_agent_threads WHERE org_id = ${orgId} AND ended_at IS NULL
           ORDER BY 1`.pipe(Effect.mapError(failed), Effect.exit);
-        if (Exit.isFailure(rows)) return [rows];
-        return yield* Effect.forEach(
+        if (Exit.isFailure(rows)) return { rows: undefined, exits: [rows] };
+        const exits = yield* Effect.forEach(
           rows.value,
           (row) =>
             Effect.gen(function* () {
@@ -942,25 +1305,41 @@ export const makeFanOut = Effect.fn("KinStop.makeFanOut")(function* (
                 Effect.catchIf(isMissingThread, () => Effect.succeedNone),
               );
               if (Option.isNone(projection)) return;
-              const run = projection.value.runs.at(-1)?.id ?? "idle";
+              const ids = yield* stopAttempts(sql, threadId, pausedAt, boot);
               yield* stopThreadTree(threads, {
                 projection: projection.value,
-                prefix: "kin-stop",
-                tag: `${threadId}:${pausedAt}:${run}:${boot}`,
+                runCommandId: ids.run,
+                tasksCommandId: ids.tasks(projection.value.runs.at(-1)?.id ?? "idle"),
                 reason: STOP_REASON,
               });
             }).pipe(Effect.exit),
           { concurrency: "unbounded" },
         );
+        return { rows: rows.value, exits };
       });
-      const [routineExit, leadExits] = yield* Effect.all([routinesPaused, leadsStopped], {
+      const [routineExit, leads] = yield* Effect.all([routinesPaused, leadsStopped], {
         concurrency: "unbounded",
       });
       const failures: Array<Cause.Cause<unknown>> = [];
-      const exits: ReadonlyArray<Exit.Exit<unknown, unknown>> = [routineExit, ...leadExits];
+      const exits: ReadonlyArray<Exit.Exit<unknown, unknown>> = [routineExit, ...leads.exits];
       for (const exit of exits) if (Exit.isFailure(exit)) failures.push(exit.cause);
-      if (failures.length > 0)
-        return yield* failed(failures.reduce((all, cause) => Cause.combine(all, cause)));
+      if (failures.length === 0) return;
+      const cause = failures.reduce((all, next) => Cause.combine(all, next));
+      // Without the thread list, which work still runs is unknown.
+      if (leads.rows === undefined) return yield* failed(cause);
+      const agents = new Set<KinAgentId>();
+      let other = Exit.isFailure(routineExit);
+      for (const [index, exit] of leads.exits.entries()) {
+        if (Exit.isSuccess(exit)) continue;
+        const agentId = leads.rows[index]?.agentId ?? null;
+        if (agentId === null) other = true;
+        else agents.add(agentId);
+      }
+      return yield* new KinStopFanOutError({
+        orgId,
+        cause,
+        stillRunning: { agents: [...agents].toSorted(), other },
+      });
     }),
     interrupt: Effect.fn("KinStop.fanOut.interrupt")(function* (
       orgId: KinOrgId,
@@ -1026,7 +1405,8 @@ export const makeFanOut = Effect.fn("KinStop.makeFanOut")(function* (
                 : yield* stoppedBody(sql, orgId, personId, lane.leadName);
             // Persist attribution with the reply fence, before the provider can settle.
             const released = yield* sql`UPDATE kin_events
-              SET state = 'done', json = json_set(json, '$._personStopped', 1, '$._stopRequest',
+              SET state = 'done', json = json_set(json, '$._personStopped', 1, '$._personStoppedBy', ${personId},
+                '$._stopRequest',
                 json_object('runId', ${run.id}, 'commandId', ${commandId}, 'personId', ${personId},
                   'chatId', ${lane?.chatId ?? null}, 'body', ${body ?? null}))
               WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId} AND state = 'claimed'

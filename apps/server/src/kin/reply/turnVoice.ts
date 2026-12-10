@@ -157,7 +157,6 @@ export const UPDATE_REFUSALS = {
   "too long":
     "Not shown: an update is a line or two. The whole answer goes in your reply at the end.",
   same: "Not shown: that update is already in the chat. Carry on with the work.",
-  limit: "Not shown: this turn has no updates left. Carry on; your reply still goes at the end.",
 } as const;
 
 // Words under eval: change them only with the send cases.

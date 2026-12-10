@@ -4,13 +4,13 @@ import {
   AuthAccessWriteScope,
   AuthKinChatScope,
   AuthStandardClientScopes,
-  KIN_DEVICE_LIMIT,
   KIN_DEVICE_LINKED_NOTICE,
   KIN_DEVICE_LINK_TTL_MINUTES,
   KIN_INVITE_DEFAULT_TTL_HOURS,
   KinChatError,
-  type KinChatId,
+  KinChatId,
   KinInviteId,
+  KinMemberId,
   KinMessageId,
   KIN_TEXT_LOCALE,
   KIN_TEAM_ROOM_TEAM_ID,
@@ -88,7 +88,7 @@ import {
   onPersonRemoved,
   settleCards,
 } from "../lead/ChatSharing.ts";
-import { recordJoin } from "../chat/sharing.ts";
+import { advanceSharedFloor, recordJoin } from "../chat/sharing.ts";
 import { KinStop } from "../lead/KinStop.ts";
 import { KinPresence, syncQueued } from "../reply/KinPresence.ts";
 import { KinPushSender } from "../push/KinPushSender.ts";
@@ -103,6 +103,7 @@ import { reholdAfter, validZone } from "../triggers/quietHold.ts";
 import { companyMoney, countryNeeded } from "../work/companyProfile.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { closeHeldQuestions } from "../questions/openQuestions.ts";
+import { TEAM_ROOM_MUTED } from "../team/teamRoom.ts";
 import { live as liveKey } from "../tasksKey/TasksKeys.ts";
 import { staleAsksStranded } from "../connections/strandedAsks.ts";
 import { leaverBack, leaverCards, leaverChatOwn } from "./leaver.ts";
@@ -142,10 +143,6 @@ const decodeSees = Schema.decodeUnknownOption(Schema.fromJsonString(KinPersonPla
   onExcessProperty: "error",
 });
 const hash = (secret: string) => NodeCrypto.createHash("sha256").update(secret).digest();
-const deviceLimit = new KinChatError({
-  reason: "limit",
-  message: `You have ${KIN_DEVICE_LIMIT} devices linked. Remove one in Your devices first.`,
-});
 const decodePersonRow = Schema.decodeUnknownSync(KinPerson);
 const decodePerson = (row: Record<string, unknown>) => decodePersonRow(row);
 const decodeProfileRow = Schema.decodeUnknownSync(KinPersonProfile);
@@ -205,6 +202,7 @@ export class KinPeople extends Context.Service<
       {
         people: ReadonlyArray<KinPerson>;
         joined: ReadonlyArray<KinPersonId>;
+        apart?: ReadonlyArray<KinPersonId>;
         /** Owner level only: a member reads names. */
         places?: ReadonlyArray<KinPersonPlaces>;
         removed?: KinPeopleListResult["removed"];
@@ -492,15 +490,11 @@ export const make = Effect.gen(function* () {
       expiresAt: DateTime.formatIso(DateTime.makeUnsafe(expiresAt)),
     };
   });
-  const gainedChat = Effect.fn("KinPeople.gainedChat")(function* (
-    input: {
-      readonly orgId: KinOrgId;
-      readonly chatId: string;
-      readonly memberId: string;
-      readonly personId: KinPersonId;
-    },
-    preserveHistory: boolean,
-  ) {
+  const settleSharedChat = Effect.fn("KinPeople.settleSharedChat")(function* (input: {
+    readonly orgId: KinOrgId;
+    readonly chatId: string;
+    readonly personId: KinPersonId;
+  }) {
     const provideSql = Effect.provideService(SqlClient.SqlClient, sql);
     const withChat = <A, E>(
       effect: Effect.Effect<A, E, SqlClient.SqlClient | KinChatRepository | KinChatHub>,
@@ -510,10 +504,6 @@ export const make = Effect.gen(function* () {
         Effect.provideService(KinChatRepository, repo),
         Effect.provideService(KinChatHub, hub),
       );
-    yield* recordJoin(sql, {
-      ...input,
-      ...(preserveHistory ? { preserveHistory: true as const } : {}),
-    }).pipe(Effect.mapError(toPersistenceSqlError("KinPeople.gainedChat")));
     const joined = yield* onPersonJoined(input).pipe(
       provideSql,
       Effect.mapError(toPersistenceSqlError("KinPeople.gainedChat")),
@@ -537,6 +527,21 @@ export const make = Effect.gen(function* () {
       ...(Option.isSome(stop) ? { stop: stop.value } : {}),
       ...(Option.isSome(presence) ? { presence: presence.value } : {}),
     }).pipe(provideSql, Effect.mapError(sqlError("KinPeople.gainedChatNotice")));
+  });
+  const gainedChat = Effect.fn("KinPeople.gainedChat")(function* (
+    input: {
+      readonly orgId: KinOrgId;
+      readonly chatId: string;
+      readonly memberId: string;
+      readonly personId: KinPersonId;
+    },
+    preserveHistory: boolean,
+  ) {
+    yield* recordJoin(sql, {
+      ...input,
+      ...(preserveHistory ? { preserveHistory: true as const } : {}),
+    }).pipe(Effect.mapError(toPersistenceSqlError("KinPeople.gainedChat")));
+    yield* settleSharedChat(input);
   });
   /**
    * The same person let back in: the level, places, leads and chats their access was removed
@@ -624,22 +629,6 @@ export const make = Effect.gen(function* () {
     );
     return rows.length > 0;
   });
-  const devicesSignedIn = Effect.fn("KinPeople.devicesSignedIn")(function* (
-    orgId: string,
-    personId: string,
-    now: number,
-  ) {
-    const [{ devices } = { devices: 0 }] = yield* sql<{
-      devices: number;
-    }>`SELECT COUNT(*) AS devices
-      FROM kin_session_bindings b JOIN auth_sessions a ON a.session_id = b.session_id
-      WHERE b.org_id = ${orgId} AND b.person_id = ${personId}
-      AND b.revoked_at IS NULL AND a.revoked_at IS NULL
-      AND a.expires_at > ${DateTime.formatIso(DateTime.makeUnsafe(now))}`.pipe(
-      Effect.mapError(toPersistenceSqlError("KinPeople.countDevices")),
-    );
-    return devices;
-  });
   const accept = Effect.fn("KinPeople.accept")(function* (input: KinInviteAcceptRequest) {
     const parts = input.secret.split(".");
     if (parts.length !== 3 || parts[0] !== identity.owner.orgId) return yield* missing;
@@ -683,12 +672,6 @@ export const make = Effect.gen(function* () {
             )
               return yield* missing;
           }
-          // However a device joins an existing person, the limit holds.
-          if (
-            row.person_id !== null &&
-            (yield* devicesSignedIn(orgId, row.person_id, now)) >= KIN_DEVICE_LIMIT
-          )
-            return yield* deviceLimit;
           const consumed = yield* sql`UPDATE kin_people_invites SET consumed_at = ${now}
         WHERE org_id = ${orgId} AND invite_id = ${row.invite_id} AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > ${now} RETURNING invite_id`.pipe(
             Effect.mapError(toPersistenceSqlError("KinPeople.consume")),
@@ -859,7 +842,20 @@ export const make = Effect.gen(function* () {
     const people = rows.map(decodePerson);
     // A member reads who is on the team, as their profiles already say, and who the owner is;
     // everyone else's access and places stay the owner's.
-    if (!full)
+    if (!full) {
+      const apart: Array<KinPersonId> = [];
+      for (const one of people)
+        if (
+          (yield* Reach.mayReach(
+            orgId,
+            Reach.person(caller.personId),
+            Reach.person(one.personId),
+          ).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.mapError(toPersistenceSqlError("KinPeople.apart")),
+          )) === "restricted"
+        )
+          apart.push(one.personId);
       return {
         people: people.map(({ access, ...one }) => ({
           ...one,
@@ -867,7 +863,9 @@ export const make = Effect.gen(function* () {
           githubLogin: null,
         })),
         joined: reachable,
+        apart,
       };
+    }
     const places = yield* Effect.forEach(people, (one) => placesFor(orgId, one.personId));
     const kept = yield* sql<{
       personId: KinPersonId;
@@ -1282,8 +1280,6 @@ export const make = Effect.gen(function* () {
           if (!(yield* deviceLive(input.orgId, caller.personId, session.sessionId, now)))
             return yield* denied;
           const me = yield* person(input.orgId, caller.personId);
-          if ((yield* devicesSignedIn(input.orgId, caller.personId, now)) >= KIN_DEVICE_LIMIT)
-            return yield* deviceLimit;
           // One open link per device: a new one replaces the last this device made, and no
           // other device can cancel it.
           yield* sql`UPDATE kin_people_invites SET revoked_at = ${now}
@@ -1673,16 +1669,57 @@ export const make = Effect.gen(function* () {
           if (before === "co_owner" && input.access === "member")
             yield* closeStranded(input.orgId, was);
           if (input.access === "co_owner") {
-            // A demoted member can retain their Team row, but could not read the room at that level.
-            const rooms = yield* sql<{ chatId: string; memberId: string }>`
-              SELECT c.chat_id AS "chatId", m.member_id AS "memberId"
-              FROM kin_chats c JOIN kin_chat_members m USING (org_id, chat_id)
+            const joinedAt = DateTime.formatIso(
+              DateTime.makeUnsafe(yield* Clock.currentTimeMillis),
+            ) as never;
+            const rooms = yield* sql<{
+              chatId: string;
+              memberId: string | null;
+              leftAt: string | null;
+              mutedUntil: string | null;
+            }>`
+              SELECT c.chat_id AS "chatId", m.member_id AS "memberId",
+                m.left_at AS "leftAt", m.muted_until AS "mutedUntil"
+              FROM kin_chats c
+              LEFT JOIN kin_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
+                AND m.principal_kind = 'person' AND m.person_id = ${input.personId}
               WHERE c.org_id = ${input.orgId} AND c.team_id = ${KIN_TEAM_ROOM_TEAM_ID}
-                AND c.archived_at IS NULL AND m.person_id = ${input.personId}
-                AND m.principal_kind = 'person' AND m.left_at IS NULL ORDER BY c.chat_id`.pipe(
+                AND c.archived_at IS NULL
+              ORDER BY c.chat_id, m.member_id`.pipe(
               Effect.mapError(toPersistenceSqlError("KinPeople.teamAccess")),
             );
-            for (const room of rooms) yield* gainedChat({ ...input, ...room }, false);
+            for (const room of rooms) {
+              if (room.memberId !== null && room.leftAt === null) {
+                yield* gainedChat(
+                  { ...input, chatId: room.chatId, memberId: room.memberId },
+                  false,
+                );
+                continue;
+              }
+              const added = yield* repo.addMember({
+                orgId: input.orgId,
+                chatId: KinChatId.make(room.chatId),
+                memberId: KinMemberId.make(room.memberId ?? NodeCrypto.randomUUID()),
+                principal: { _tag: "person", personId: input.personId },
+                role: "member",
+                joinedAt,
+                leftAt: null,
+                mutedUntil: (room.mutedUntil ?? TEAM_ROOM_MUTED) as never,
+              });
+              yield* settleSharedChat({
+                orgId: input.orgId,
+                chatId: room.chatId,
+                personId: input.personId,
+              });
+              yield* sql.afterCommit(
+                hub.publish({
+                  type: "member.updated",
+                  orgId: input.orgId,
+                  chatId: added.chatId,
+                  member: added,
+                }),
+              );
+            }
           }
           // A co-owner talks to every agent in their own chat with it, never in the owner's.
           if (input.access === "co_owner" && Option.isSome(chats)) {
@@ -1696,11 +1733,30 @@ export const make = Effect.gen(function* () {
                 { orgId: input.orgId, agentId: lead.agentId },
               );
           }
-          // Their turns were built at the owner's level; none may finish at it.
+          // Their turns were built at the owner's level; none may finish at it. Any owner-only
+          // group this demotion turns shared also advances its shared floor and expires queued
+          // owner-only events, while keeping the demoted person's own history start.
           const turns: Array<{ agentId: string; wakeupId: string }> = [];
           if (input.access === "member")
             for (const member of yield* repo.listMembersByPerson(input)) {
               if (member.leftAt !== null) continue;
+              const becameShared =
+                before === "co_owner" &&
+                (yield* advanceSharedFloor(sql, {
+                  orgId: input.orgId,
+                  chatId: member.chatId,
+                  memberId: member.memberId,
+                  groupOnly: true,
+                  preserveOwnerFloor: true,
+                }).pipe(Effect.mapError(toPersistenceSqlError("KinPeople.setAccessFloor"))));
+              if (becameShared) {
+                yield* settleSharedChat({
+                  orgId: input.orgId,
+                  chatId: member.chatId,
+                  personId: input.personId,
+                });
+                continue;
+              }
               turns.push(
                 ...(yield* abortChatTurns({
                   orgId: input.orgId,
@@ -1713,8 +1769,37 @@ export const make = Effect.gen(function* () {
               );
             }
           // A member writes only to the leads they were let message; after the aborts, so
-          // what those turns held is dropped too, not queued again.
+          // what those turns held is dropped too, not queued again. Also leave the Team room so
+          // agent turns there stay owner-only.
           if (before === "co_owner" && input.access === "member") {
+            const leftAt = DateTime.formatIso(
+              DateTime.makeUnsafe(yield* Clock.currentTimeMillis),
+            ) as never;
+            const teamRows = yield* sql<{ chatId: string; memberId: string }>`
+              SELECT c.chat_id AS "chatId", m.member_id AS "memberId"
+              FROM kin_chats c JOIN kin_chat_members m USING (org_id, chat_id)
+              WHERE c.org_id = ${input.orgId} AND c.team_id = ${KIN_TEAM_ROOM_TEAM_ID}
+                AND m.principal_kind = 'person' AND m.person_id = ${input.personId}
+                AND m.left_at IS NULL
+              ORDER BY c.chat_id, m.member_id`.pipe(
+              Effect.mapError(toPersistenceSqlError("KinPeople.teamLeave")),
+            );
+            for (const room of teamRows) {
+              const target = {
+                orgId: input.orgId,
+                chatId: KinChatId.make(room.chatId),
+                memberId: KinMemberId.make(room.memberId),
+              };
+              for (const item of yield* repo.leaveChat({ ...target, leftAt }))
+                yield* sql.afterCommit(
+                  hub.publish({ type: "waiting.updated", orgId: input.orgId, item }),
+                );
+              const gone = yield* repo.getMember(target);
+              if (Option.isSome(gone))
+                yield* sql.afterCommit(
+                  hub.publish({ type: "member.removed", orgId: input.orgId, member: gone.value }),
+                );
+            }
             yield* closeUngranted({ repo, hub, presence }, input.orgId, input.personId).pipe(
               Effect.provideService(SqlClient.SqlClient, sql),
             );

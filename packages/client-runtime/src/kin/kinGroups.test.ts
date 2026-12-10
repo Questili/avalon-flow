@@ -12,6 +12,8 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   KIN_GROUP_PEOPLE_NOTE,
   kinApplyMention,
+  kinGroupClears,
+  kinGroupDeletes,
   kinGroupManaged,
   kinGroupProblem,
   kinGroupTakesAdds,
@@ -86,7 +88,7 @@ describe("kin group mentions", () => {
     ]);
   });
 
-  it("marks whoever holds a task chat's task, and nobody on an older host or another chat", () => {
+  it("marks whoever holds a task chat's task or is kept in, and nobody on an older host or another chat", () => {
     const member = (principal: object, name: string) => ({
       memberId: KinMemberId.make(`m-${name}`),
       principal,
@@ -116,6 +118,26 @@ describe("kin group mentions", () => {
     ]);
     expect(holds({ key: "W-1" }).every(([, held]) => held === false)).toBe(true);
     expect(holds(undefined).every(([, held]) => held === false)).toBe(true);
+    const kept = (keptIn: ReadonlyArray<string> | undefined) =>
+      kinGroupMemberViews(
+        { chat: { leadAgentId: null }, members, keptIn } as unknown as KinChatMembersResult,
+        null,
+      ).map((view) => [view.name, view.keptIn]);
+    expect(kept([members[1]!.memberId])).toEqual([
+      ["Ops", false],
+      ["Zoya", false],
+      ["Arjun", true],
+    ]);
+    expect(kept(undefined).every(([, keptIn]) => keptIn === false)).toBe(true);
+    // Whoever holds the group's `owner` role runs it; a teammate who made it is no company owner.
+    const runs = kinGroupMemberViews(
+      {
+        chat: { leadAgentId: null },
+        members: [{ ...members[1]!, role: "owner" }],
+      } as unknown as KinChatMembersResult,
+      null,
+    );
+    expect(runs.map((view) => [view.name, view.detail])).toEqual([["Arjun", "Runs this group"]]);
   });
 
   it("holds back a name the host would refuse", () => {
@@ -228,9 +250,28 @@ describe("kinGroupManaged", () => {
     expect(managed(company, "cole", true)).toBe(true);
   });
 
-  it("offers nothing to a co-owner outside the group, a teammate, or anyone the host refuses", () => {
+  it("offers a teammate who runs a group what the host allows them", () => {
+    expect(managed(company, "tess", false)).toBe(true);
+  });
+
+  it("offers Clear only where the host says, and on an older host to whoever runs it", () => {
+    const taken = { ...company, canClear: false } as KinChatMembersResult;
+    expect(managed(taken, "tess", false)).toBe(true);
+    expect(kinGroupClears(taken, { personId: "tess", ownerLevel: false })).toBe(false);
+    expect(kinGroupClears(company, { personId: "ana", ownerLevel: true })).toBe(true);
+    const refused = group({ kind: "team_group", teamId: null }, false);
+    expect(kinGroupClears(refused, { personId: "tess", ownerLevel: false })).toBe(false);
+  });
+
+  it("offers Delete only where the host says, and on an older host to whoever runs it", () => {
+    const held = { ...company, canDelete: false } as KinChatMembersResult;
+    expect(kinGroupDeletes(held, { personId: "tess", ownerLevel: false })).toBe(false);
+    expect(kinGroupDeletes(company, { personId: "tess", ownerLevel: false })).toBe(true);
+  });
+
+  it("offers nothing to a co-owner outside the group, or anyone the host refuses", () => {
     expect(managed(company, "nell", true)).toBe(false);
-    expect(managed(company, "tess", false)).toBe(false);
+    expect(managed(group({ kind: "team_group", teamId: null }, false), "tess", false)).toBe(false);
     expect(managed(group({ kind: "team_group", teamId: null }, false), "cole", true)).toBe(false);
     const left = {
       ...company,
@@ -250,6 +291,8 @@ describe("kinGroupManaged", () => {
     const older = group({ kind: "team_group", teamId: null }, undefined);
     expect(managed(older, "ana", true)).toBe(true);
     expect(managed(older, "cole", true)).toBe(false);
+    // An older host let only an owner-level maker change a group.
+    expect(managed(older, "ana", false)).toBe(false);
   });
 
   it("says a refusal in the host's words", () => {
@@ -290,5 +333,74 @@ describe("kinSystemLineText", () => {
     expect(kinSystemLineText({ message: {}, text: "Sam left the group." })).toBe(
       "Sam left the group.",
     );
+  });
+
+  it("says what a teammate's agent asked the owners for, from the stored kind, not the text", () => {
+    const line = (what: "payment" | "email" | "calendar" | "delete" | "access" | "action") =>
+      kinSystemLineText({
+        message: {
+          askRef: {
+            widgetId: "w",
+            ownerLevel: true,
+            asked: { agent: "Finance", what },
+          },
+        } as never,
+        text: "Finance asked the owners to approve an email.",
+      });
+    expect(line("payment")).toBe("Finance asked the owners to confirm a payment.");
+    expect(line("email")).toBe("Finance asked the owners to approve an email.");
+    expect(line("calendar")).toBe("Finance asked the owners to confirm a calendar change.");
+    expect(line("delete")).toBe("Finance asked the owners to confirm a delete.");
+    expect(line("access")).toBe("Finance asked the owners to confirm an access change.");
+    expect(line("action")).toBe("Finance asked the owners to confirm an action.");
+  });
+
+  it("names a lapsed tool's setting as Settings › Connections shows it, in the reader's words", () => {
+    const lapsed = (toolLapsed: Record<string, unknown>) =>
+      kinSystemLineText({
+        message: {
+          toolLapsed: {
+            tool: "list_orders",
+            connection: "Shop",
+            mail: false,
+            mode: true,
+            ownerOnly: false,
+            why: "sendsMail",
+            ...toolLapsed,
+          },
+        } as never,
+        text: "stored English",
+      });
+    expect(lapsed({})).toBe(
+      "list_orders on Shop was set back to Waits for your tap. Its updated description now says it sends mail. You can review it in Settings\u00a0›\u00a0Connections.",
+    );
+    expect(lapsed({ mail: true, ownerOnly: true, why: "sendsMoney" })).toBe(
+      "list_orders on Shop was set back to Ask me first and Owner level only. Its updated description now says it sends money. You can review it in Settings\u00a0›\u00a0Connections.",
+    );
+    expect(lapsed({ mode: false, ownerOnly: true, why: "replaced" })).toBe(
+      "list_orders on Shop was set back to Owner level only. The service replaced it with a different tool under the same name. You can review it in Settings\u00a0›\u00a0Connections.",
+    );
+    const said: Array<string> = [];
+    kinSystemLineText(
+      {
+        message: {
+          toolLapsed: {
+            tool: "t",
+            connection: "c",
+            mail: false,
+            mode: true,
+            ownerOnly: false,
+            why: "riskier",
+          },
+        } as never,
+        text: "x",
+      },
+      ((message: unknown) => {
+        said.push(String(message));
+        return "·";
+      }) as never,
+    );
+    // Every sentence goes through the reader's language; none is the stored English.
+    expect(said.length).toBeGreaterThanOrEqual(4);
   });
 });

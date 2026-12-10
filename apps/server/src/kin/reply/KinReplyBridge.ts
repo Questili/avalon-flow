@@ -8,12 +8,10 @@ import {
   KIN_SECRET_REQUEST_CARD,
   type KinSecretRequestCardState,
   KinWidgetId,
-  KIN_MESSAGE_BODY_MAX_LENGTH,
   KIN_REPLY_FAILURE_KIND,
   KinAgentMessageBody,
   KinChatId,
   KIN_TEAM_ROOM_TEAM_ID,
-  KinText,
   KinChatError,
   RunId,
   KinEvent,
@@ -105,7 +103,7 @@ import {
   sendClientMessageId,
   sendRescuePrompt,
 } from "./turnVoice.ts";
-import { AUDIENCE_MOVED, aborted, ownerOnlyChat } from "../lead/Audience.ts";
+import { AUDIENCE_MOVED, aborted, effectiveAudience, ownerOnlyChat } from "../lead/Audience.ts";
 import { stoppedByJoinNotice, tellStopped } from "../lead/ChatSharing.ts";
 import {
   didVisibleWork,
@@ -123,7 +121,7 @@ import { directKey } from "../lead/LeadAccess.ts";
 import { leftKind, nextCheckIn } from "../pulse/leftForCheckIn.ts";
 import { holdLine, personQuiet } from "../triggers/quietHold.ts";
 import { shortHash } from "../shortHash.ts";
-import { accessSql } from "../people/KinAccess.ts";
+import { accessSql, ownerLevelSql } from "../people/KinAccess.ts";
 import { activityAt, waitAsking } from "../lead/runSilence.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import * as Reach from "../lead/Reach.ts";
@@ -162,11 +160,17 @@ import { ownerZone } from "../work/recordRows.ts";
 import { flagTextQuestion } from "../questions/openQuestions.ts";
 import { tellDraftMade } from "../questions/sentUpDraft.ts";
 import { iso } from "../dayText.ts";
+import { fitParts } from "./fitParts.ts";
 
 export { rescueMessageId };
 /** No turn-item or provider-turn update for this long shows the owner a stall and Stop. */
 const STALL_MS = 120_000;
 // Room left for the heading and for entry keys Kin replaces with longer names when it stores.
+/** Where a long reply turns into its next message: each part whole, in order, nothing cut. */
+const REPLY_PART_CHARS = 16_000;
+/** What a reply's readers are told when figures made for it couldn't be posted after it. */
+export const figuresUnshownLine = (count: number) =>
+  `${count === 1 ? "1 figure" : `${count} figures`} made for the reply above couldn't be shown.`;
 const MORNING_HEADROOM = 200;
 /** The morning page Kin posts when the turn wrote none: its one quiet line, under Needs you. */
 export const QUIET_PAGE = "## Needs you\n\nNothing new needs you.";
@@ -191,37 +195,6 @@ const needsYouSection = (lines: ReadonlyArray<string>, before: number, room: num
   return section;
 };
 /** Split at section starts or lines where possible, retaining all text between them. */
-const fitParts = (text: string, max: number) => {
-  if (text.length <= max) return [text];
-  const headings: Array<number> = [];
-  let offset = 0;
-  let fenced = false;
-  for (const line of text.split("\n")) {
-    if (/^\s{0,3}(```|~~~)/.test(line)) fenced = !fenced;
-    if (!fenced && kinPageSections(`${line}\n.\n`).some(({ title }) => title !== null))
-      headings.push(offset);
-    offset += line.length + 1;
-  }
-  const parts: Array<string> = [];
-  let boundary = 0;
-  for (let start = 0; start < text.length;) {
-    let end = Math.min(start + max, text.length);
-    if (end < text.length) {
-      let heading = start;
-      for (; boundary < headings.length && headings[boundary]! <= end; boundary++)
-        heading = headings[boundary]!;
-      const line = start + text.slice(start, end).lastIndexOf("\n") + 1;
-      const split = heading > start ? heading : line;
-      if (split > start && text.slice(start, split).trim() !== "") end = split;
-      else if (/[\uDC00-\uDFFF]/.test(text[end]!)) end--;
-    }
-    const part = text.slice(start, end);
-    if (part.trim() !== "") parts.push(part);
-    start = end;
-  }
-  return parts;
-};
-
 // Which wake-ups owe words: a message, card tap or reaction asked in its chat (`reply`); an entry
 // someone gave the lead and finished work wait on it too (`owedNotice`). Reminders, briefs and
 // Scheduled runs owe theirs through `LeadDelivery`.
@@ -332,7 +305,6 @@ class KinReplyUpdateError extends Schema.TaggedError<KinReplyUpdateError>()("Kin
     "already sent",
     "too long",
     "same",
-    "limit",
     "withheld",
   ]),
   why: Schema.optionalKey(Schema.String),
@@ -346,11 +318,8 @@ class KinReplyUpdateError extends Schema.TaggedError<KinReplyUpdateError>()("Kin
   }
 }
 
-const decodeCheckInText = Schema.decodeUnknownEffect(KinAgentMessageBody);
+const decodeSendText = Schema.decodeUnknownEffect(KinAgentMessageBody);
 const decodeStoredEvent = Schema.decodeEffect(Schema.fromJsonString(KinEvent));
-const decodeSendText = Schema.decodeUnknownEffect(
-  KinText.check(Schema.makeFilter((body) => body.trim() !== "")),
-);
 
 type SkipInput = {
   readonly orgId: KinOrgId;
@@ -935,6 +904,9 @@ const make = Effect.gen(function* () {
       FROM kin_events e WHERE e.org_id = ${wake.orgId}
       AND e.wakeup_id = ${wake.wakeupId} AND e.tag = 'pulse'
       AND json_extract(e.json, '$.checkIn.scheduleId') IN ${sql.in(scheduleIds)}
+      -- The company's briefs only: never a check-in a teammate set up, whatever its id.
+      AND (json_extract(e.json, '$.origin.personId') IS NULL
+        OR ${sql.literal(ownerLevelSql("e.org_id", "json_extract(e.json, '$.origin.personId')"))})
       AND NOT EXISTS (SELECT 1 FROM kin_events m WHERE m.org_id = e.org_id
         AND m.wakeup_id = e.wakeup_id AND m.tag = 'chat.message')
       ORDER BY e.event_id LIMIT 1`.pipe(Effect.map((rows) => rows[0]));
@@ -1004,15 +976,17 @@ const make = Effect.gen(function* () {
       if (!finished || wake.withheld !== null) return;
       const brief = yield* briefIn(wake, ["checkin-morning", "checkin-weekly"]);
       if (brief === undefined) return;
+      // Kin's page carries the company's money: only for a turn only the owner level reads.
+      if (
+        (yield* effectiveAudience(wake).pipe(Effect.provideService(SqlClient.SqlClient, sql))) !==
+        "owner_only"
+      )
+        return;
       let slot = yield* pageOf(wake);
       if (slot === undefined) {
         const waiting = yield* waitingOn(wake);
         const before = waiting.length > 0 ? 0 : yield* waitingBefore(wake);
-        const page = needsYouSection(
-          waiting,
-          before,
-          KIN_MESSAGE_BODY_MAX_LENGTH - MORNING_HEADROOM,
-        );
+        const page = needsYouSection(waiting, before, REPLY_PART_CHARS - MORNING_HEADROOM);
         const result = yield* deliver(wake, `kin-page:${wake.wakeupId}`, [page], -1);
         if (result._tag !== "posted") {
           wake.withheld ??= result;
@@ -1039,7 +1013,7 @@ const make = Effect.gen(function* () {
         }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
         if (money.length === 0) return;
         const page = kinPageWithLines(slot.body, KIN_MONEY_SECTION, money);
-        if (page.length <= KIN_MESSAGE_BODY_MAX_LENGTH) {
+        if (page.length <= REPLY_PART_CHARS) {
           const result = yield* store(wake, slot, { body: page, money }, -1);
           if (result._tag === "posted") return;
           if (result.reason !== "not_found") {
@@ -1060,10 +1034,7 @@ const make = Effect.gen(function* () {
             chatId: wake.lane.chatId,
             now: yield* Clock.currentTimeMillis,
           }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-          if (
-            slot.body.length + 2 + figures.length <=
-            KIN_MESSAGE_BODY_MAX_LENGTH - MORNING_HEADROOM
-          ) {
+          if (slot.body.length + 2 + figures.length <= REPLY_PART_CHARS - MORNING_HEADROOM) {
             const result = yield* appendTo(wake, slot, figures, -1);
             if (result._tag === "posted") return;
             if (result._tag === "withheld" && result.reason !== "not_found") {
@@ -1073,7 +1044,7 @@ const make = Effect.gen(function* () {
           }
           for (const [index, part] of fitParts(
             figures,
-            KIN_MESSAGE_BODY_MAX_LENGTH - MORNING_HEADROOM,
+            REPLY_PART_CHARS - MORNING_HEADROOM,
           ).entries()) {
             const result = yield* deliver(wake, `kin-week:${wake.wakeupId}:${index}`, [part], -1);
             if (result._tag === "withheld") {
@@ -1128,7 +1099,7 @@ const make = Effect.gen(function* () {
   const replyParts = Effect.fn("KinReplyBridge.replyParts")(function* (wake: Wake, text: string) {
     const body = yield* underMorningHeading(wake, text);
     const bubbles = (yield* wholeReply(wake)) ? [body] : kinReplyBubbles(body);
-    return bubbles.flatMap((bubble) => fitParts(bubble, KIN_MESSAGE_BODY_MAX_LENGTH));
+    return bubbles.flatMap((bubble) => fitParts(bubble, REPLY_PART_CHARS));
   });
 
   const sentWords = Effect.fn("KinReplyBridge.sentWords")(function* (
@@ -1343,8 +1314,7 @@ const make = Effect.gen(function* () {
             ? undefined
             : yield* askMessage(wake).pipe(Effect.orElseSucceed(() => undefined));
           const sameAsk =
-            earlier !== undefined &&
-            earlier.body.length + text.length + 2 <= KIN_MESSAGE_BODY_MAX_LENGTH;
+            earlier !== undefined && earlier.body.length + text.length + 2 <= REPLY_PART_CHARS;
           const cardId =
             author === undefined || sameAsk
               ? null
@@ -1498,11 +1468,8 @@ const make = Effect.gen(function* () {
               silent: true,
               answers: false,
             });
-            if (result._tag === "withheld") {
-              if (result.reason === "limit")
-                return yield* new KinReplyUpdateError({ reason: "limit" });
+            if (result._tag === "withheld")
               return yield* new KinReplyUpdateError({ reason: "withheld", why: result.message });
-            }
             return { shown: true, messageId: result.messageId } satisfies UpdateResult;
           }),
         );
@@ -1554,8 +1521,7 @@ const make = Effect.gen(function* () {
               };
             }
             if (wake.done || byWakeup.get(input.wakeupId) !== wake) return yield* notRunning;
-            const decode = requestedLevel === "check_in" ? decodeCheckInText : decodeSendText;
-            const body = yield* decode(input.text).pipe(
+            const body = yield* decodeSendText(input.text).pipe(
               Effect.mapError(() => new KinReplySendError({ reason: "not posted" })),
             );
             const stored = yield* storedSend(wake, wake.lane.chatId);
@@ -1913,17 +1879,31 @@ const make = Effect.gen(function* () {
       if (result._tag === "withheld") wake.withheld = { ...result, auxiliary: true };
     }
     if (!(yield* hasFigures(wake))) return;
-    if (wake.withheld === null && slot === undefined) {
-      const posted = yield* gate
+    // What the reply had no room for follows it, each in a message of its own, never dropped: a
+    // failed post is tried once more, and what still can't go is said in the chat, not only logged.
+    if (wake.withheld === null) {
+      const settle = gate
         .settleFigures(lead, wake.lane.chatId, wake.lane.mode === "reply" ? "answer" : "evidence")
         .pipe(
           Effect.as(true),
           Effect.orElseSucceed(() => false),
         );
-      if (posted) return;
+      if ((yield* settle) || (yield* settle)) return;
     }
     const removed = yield* chat.discardFigures({ ...wake, chatId: wake.lane.chatId });
-    if (removed > 0) yield* journal(wake, [`Omitted ${removed} unplaced answer figures.`]);
+    if (removed === 0) return;
+    yield* journal(wake, [`Omitted ${removed} unplaced answer figures.`]);
+    if (wake.withheld === null && slot !== undefined)
+      yield* chat
+        .notice({
+          orgId: wake.orgId,
+          chatId: wake.lane.chatId,
+          audience: "chat",
+          messageId: KinMessageId.make(`kin-figures-unshown:${wake.wakeupId}`),
+          sourceWakeupId: wake.wakeupId,
+          body: figuresUnshownLine(removed),
+        })
+        .pipe(Effect.catchCause(() => Effect.logWarning("Kin couldn't say figures went unshown")));
   });
   const orderedItems = (projection: {
     readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;

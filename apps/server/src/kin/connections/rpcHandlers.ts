@@ -319,6 +319,10 @@ export const makeKinConnectionHandlers = Effect.fn("makeKinConnectionHandlers")(
     "kin.connections.setKey": (input) => call((c, people) => c.setKey(people, input)),
     "kin.connections.refreshTools": (input) => call((c, people) => c.refreshTools(people, input)),
     "kin.connections.setToolModes": (input) => call((c, people) => c.setToolModes(people, input)),
+    "kin.connections.setToolAudience": (input) =>
+      call((c, people) => c.setToolAudience(people, input)),
+    "kin.connections.setTeammatesAllowed": (input) =>
+      call((c, people) => c.setTeammatesAllowed(people, input)),
     "kin.connections.acceptToolChanges": (input) =>
       call((c, people) => c.acceptToolChanges(people, input)),
     "kin.connections.update": (input) => call((c, people) => c.update(people, input)),

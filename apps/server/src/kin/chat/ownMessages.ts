@@ -11,6 +11,7 @@ import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { oneLine } from "../text.ts";
+import { joinRenderedSources, outsideStamp, renderSource } from "../lead/OutsideContent.ts";
 import { effectiveAudience } from "../lead/Audience.ts";
 import { ownerLevelSql } from "../people/KinAccess.ts";
 import * as Questions from "../questions/openQuestions.ts";
@@ -18,6 +19,7 @@ import type { KinEventQueue } from "../lead/KinEventQueue.ts";
 import { KinChatHub } from "./KinChatHub.ts";
 import { isContinuation, KinChatRepository, replyGroupKey } from "./KinChatRepository.ts";
 import { encodeNames, nameKeys, nameThreads } from "./messageLinks.ts";
+import { recordMessageOutsideMedia } from "../media/messageMedia.ts";
 import { historyFloor, visibleToPeople } from "./sharing.ts";
 import { iso } from "../dayText.ts";
 
@@ -165,8 +167,6 @@ export const OWN_MESSAGE_REFUSALS = {
   moreThanWords: "That message carries more than words. Say what changed in a new message.",
   openQuestion:
     "It asks a question that is still open: withdraw it, or say what changed in a new message.",
-  outside:
-    "You read text from outside in this turn, so your earlier message stays as it is. Say what changed in a new message, with where you read it.",
 } as const;
 
 type Stored = {
@@ -403,6 +403,39 @@ export const withdrawOwn = Effect.fn("KinOwnMessages.withdraw")(function* (
   return { messageId: input.messageId, withdrawn: true } as const;
 });
 
+const AFTER_READING = "message-after-reading:";
+
+/**
+ * Words put in place by a turn that read outside text say so to the chat's people, as a relay
+ * does (`afterReading`). It names the mail only in an owner-level person's direct chat: any other
+ * chat may later show its history to someone who may not read that mail (`recordJoin`). A later
+ * turn that read nothing keeps the label (the words it replaces were in front of it).
+ */
+const replacedAfterReading = Effect.fnUntraced(function* (
+  turn: Turn,
+  chatId: KinChatId,
+  messageId: KinMessageId,
+) {
+  const read = yield* outsideStamp(turn);
+  if (read === undefined) return;
+  const sql = yield* SqlClient.SqlClient;
+  const key = `${AFTER_READING}${messageId}`;
+  const [prior] = yield* sql<{ label: string }>`SELECT outside_from AS label
+    FROM kin_event_outside WHERE org_id = ${turn.orgId} AND event_id = ${key}`;
+  const [owners] = yield* sql<{ only: number }>`SELECT c.kind = 'direct' AND NOT EXISTS (
+      SELECT 1 FROM kin_chat_members p WHERE p.org_id = c.org_id AND p.chat_id = c.chat_id
+        AND p.principal_kind = 'person' AND p.left_at IS NULL
+        AND NOT ${sql.literal(ownerLevelSql("p.org_id", "p.person_id"))}) AS only
+    FROM kin_chats c WHERE c.org_id = ${turn.orgId} AND c.chat_id = ${chatId}`;
+  const label = joinRenderedSources([
+    ...(prior === undefined ? [] : [prior.label]),
+    renderSource(read, owners?.only === 1),
+  ]);
+  yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
+    VALUES (${turn.orgId}, ${key}, ${label})
+    ON CONFLICT (org_id, event_id) DO UPDATE SET outside_from = excluded.outside_from`;
+});
+
 /**
  * `message_replace`: the agent puts the current version in place of its own plain message that no
  * person has answered. It shows in place, marked updated (`editedAt`). Its words are named as a new
@@ -441,7 +474,18 @@ export const replaceOwn = Effect.fn("KinOwnMessages.replace")(function* (
     : sql`INSERT INTO kin_message_names (org_id, message_id, names_json)
         VALUES (${input.orgId}, ${leadId}, ${encodeNames(named.names)})
         ON CONFLICT (org_id, message_id) DO UPDATE SET names_json = excluded.names_json`;
+  yield* replacedAfterReading(input, row.chatId, leadId);
   yield* told(input.orgId, leadId, []);
+  yield* recordMessageOutsideMedia({
+    orgId: input.orgId,
+    messageId: leadId,
+    authorKind: "agent",
+    authorAgentId: input.agentId,
+    postingWakeupId: input.wakeupId,
+    clientMessageId: null,
+    body: named.body,
+    replace: true,
+  });
   yield* removeContinuations(input.orgId, continued);
   return { messageId: input.messageId, replaced: true, changed: true } as const;
 });

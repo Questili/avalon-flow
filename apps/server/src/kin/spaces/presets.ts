@@ -24,8 +24,18 @@ const PROSPECTS: KinSpaceBody = {
               ask: ["title", "source"],
               set: { kind: "prospect" },
             },
+            // Opens Deals' own new-deal form on the screens, so a deal is added one way.
+            {
+              id: "new-deal",
+              label: "New deal",
+              op: "record.add",
+              list: "deals",
+              ask: ["title"],
+            },
           ],
         },
+        // Whose deals: every deals part below narrows with it, for now only.
+        { type: "slot", id: "deal-filters", slot: "dealFilters" },
         {
           type: "container",
           id: "figures",
@@ -60,6 +70,11 @@ const PROSPECTS: KinSpaceBody = {
           total: "value",
           opens: "deal",
         },
+        // Won and lost, read a page at a time from Deals; nothing shows until one is closed.
+        { type: "slot", id: "closed-deals", title: "Won and lost", slot: "closedDeals" },
+        // Deals' own figures and What we hear, counted by Deals in SQL; nothing until a deal exists.
+        { type: "slot", id: "deal-figures", title: "How deals are going", slot: "dealFigures" },
+        { type: "slot", id: "what-we-hear", title: "What we hear", slot: "dealConcerns" },
         {
           type: "list",
           id: "prospects",
@@ -101,12 +116,9 @@ const PROSPECTS: KinSpaceBody = {
       id: "deal",
       param: "key",
       blocks: [
-        {
-          type: "record",
-          id: "deal-record",
-          list: "deals",
-          fields: ["title", "stage", "party", "value", "owner", "expected"],
-        },
+        // The whole deal, as Deals shows it: stage, value, history, people, notes, files,
+        // tasks, and Won and Lost.
+        { type: "slot", id: "deal-record", slot: "deal" },
       ],
     },
   ],

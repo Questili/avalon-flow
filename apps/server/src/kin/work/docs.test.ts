@@ -1,5 +1,7 @@
 // Loaded first: the chat and trigger modules import each other.
 import "../chat/KinChatService.ts";
+import { visualPageWaits } from "../chat/visualOutside.ts";
+import { CodingAgentCall } from "./keyCall.ts";
 import { assert, it } from "@effect/vitest";
 import { demoteBeforeSave } from "./ownerWork.testkit.ts";
 import {
@@ -59,7 +61,7 @@ import {
 } from "./offerings.ts";
 import * as OwnerDocs from "./ownerDocs.ts";
 import * as Work from "./ownerWork.ts";
-import { playbookIndex, playbookThreshold } from "./playbooks.ts";
+import { playbookIndex, playbooksNotListed, playbookThreshold } from "./playbooks.ts";
 import { PLAYBOOK_SEEDS, seedPlaybooks } from "./playbookSeeds.ts";
 import { characters, parseCharacter, seedCharacters, setCharacter } from "../lead/characters.ts";
 import { defineList, presetList } from "./registers.ts";
@@ -760,7 +762,7 @@ it.effect("a version's provenance comes from stored rows, never from what the ag
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("a turn others read reaches only docs they all see, and restores none", () =>
+it.effect("a turn others read reaches only docs they all see, restore included", () =>
   Effect.gen(function* () {
     yield* seed;
     const created = yield* newDoc();
@@ -769,13 +771,8 @@ it.effect("a turn others read reaches only docs they all see, and restores none"
     const tools = Object.keys(KinDocsToolkit.tools);
     assert.lengthOf(tools, 9);
     for (const tool of tools) {
-      const restore = tool === "doc_restore";
-      assert.strictEqual(
-        SHARED_TOOLS[tool as keyof typeof SHARED_TOOLS],
-        restore ? "refused" : "view",
-        tool,
-      );
-      assert.strictEqual(yield* sharedToolAllowed(shared, tool, {}), !restore, tool);
+      assert.strictEqual(SHARED_TOOLS[tool as keyof typeof SHARED_TOOLS], "view", tool);
+      assert.isTrue(yield* sharedToolAllowed(shared, tool, {}), tool);
     }
     // A doc a teammate may not see is no doc at all to read, and a write to it writes nothing.
     assert.strictEqual(
@@ -792,7 +789,39 @@ it.effect("a turn others read reaches only docs they all see, and restores none"
     );
     assert.strictEqual(reasonOf(edited), "not_found");
     assert.include(String(edited), `No doc ${created.row.key}`);
+    const restore = (version: number, latest: number) =>
+      LeadDocs.restore(scopeOf(lead), {
+        key: created.row.key,
+        version,
+        latest,
+        sourceEventId: "ask-event",
+      });
+    assert.strictEqual(reasonOf(yield* Effect.flip(restore(1, 1))), "not_found");
     assert.strictEqual((yield* Docs.versionOf(orgId, created.row.recordId))!.version, 1);
+    // One of theirs: the turn edits it and brings the older version back, as a new version.
+    const theirs = yield* newDoc(plan, {
+      title: "Invented crew notes",
+      owner: { _tag: "person", personId: mateId },
+    });
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE kin_records SET team_shared = 1
+      WHERE org_id = ${orgId} AND record_id = ${theirs.row.recordId}`;
+    yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE org_id = ${orgId} AND person_id = ${mateId}`;
+    yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+      VALUES ('mate-session', ${orgId}, ${mateId}, ${at})`;
+    yield* LeadDocs.edit(scopeOf(lead), {
+      key: theirs.row.key,
+      sourceEventId: "ask-event",
+      summary: "Changed it",
+      operations: [{ op: "append", text: "More." }],
+    });
+    const back = yield* LeadDocs.restore(scopeOf(lead), {
+      key: theirs.row.key,
+      version: 1,
+      latest: 2,
+      sourceEventId: "ask-event",
+    });
+    assert.strictEqual(back.version, 3);
     // A member reaches the doc reads, where the service shows them only their docs.
     const reads = ["kin.docs.list", "kin.docs.get", "kin.docs.history", "kin.docs.diff"];
     // The service decides which doc writes a person may make.
@@ -1887,6 +1916,8 @@ it.effect("one search finds entries and docs, and the team view hides what label
       ["Invented launch plan", "docs", false, "pricing"],
     ]);
     // Who is on a project is ids, not words: no search finds them or shows them in a snippet.
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+      VALUES ('invented-member-id', ${orgId}, 'invented-member', 'Invented Member', 0)`;
     yield* records.create(orgId, writer, {
       list: "projects",
       originKey: "booking-project",
@@ -2991,6 +3022,128 @@ it.effect(
 );
 
 it.effect(
+  "a doc's page written by a turn that read outside content waits for a tap; rewritten by a clean turn it loads",
+  () => {
+    let made = 0;
+    const store = Layer.mock(KinAttachmentStore)({
+      storePage: () => Effect.sync(() => `kin-chat-doc-page-${++made}-html`),
+    });
+    return Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
+        VALUES (${orgId}, 'invented-outside-turn', 0, 'web:news.example.com')`;
+      const inTurn = (wakeupId: string): KinRecords.Writer => ({
+        ...agentWriter(lead),
+        wakeupId,
+      });
+      const pageBlock = (html: string) =>
+        ["# Invented map", "", "```kin_visual Invented offices", html, "```", ""].join("\n");
+      const created = yield* Docs.create(
+        orgId,
+        inTurn("invented-outside-turn"),
+        {},
+        {
+          title: "Invented map",
+          body: pageBlock("<p>Offices after reading</p>"),
+          owner: { _tag: "agent", agentId: lead },
+          summary: "Created",
+          originKey: "outside",
+        },
+      );
+      const decision = (id: string) =>
+        sql<{ load: string }>`SELECT load FROM kin_visual_outside
+          WHERE org_id = ${orgId} AND attachment_id = ${id}`;
+      assert.deepStrictEqual(yield* decision("kin-chat-doc-page-1-html"), [{ load: "tap" }]);
+      assert.isTrue(yield* visualPageWaits(orgId, "kin-chat-doc-page-1-html"));
+      // The same doc's page rewritten in a clean turn is a new page that loads with no tap.
+      yield* Docs.edit(
+        orgId,
+        inTurn("invented-clean-turn"),
+        {},
+        { key: created.row.key },
+        {
+          operations: [
+            {
+              op: "replace_phrase",
+              find: "<p>Offices after reading</p>",
+              replace: "<p>Offices, checked</p>",
+            },
+          ],
+          summary: "Rewrote the page",
+          originKey: "clean",
+        },
+      );
+      assert.deepStrictEqual(yield* decision("kin-chat-doc-page-2-html"), [{ load: "auto" }]);
+      assert.isFalse(yield* visualPageWaits(orgId, "kin-chat-doc-page-2-html"));
+      // The earlier page keeps its own decision.
+      assert.isTrue(yield* visualPageWaits(orgId, "kin-chat-doc-page-1-html"));
+    }).pipe(Effect.provide(Layer.merge(store, layer)));
+  },
+);
+
+it.effect(
+  "a doc page a coding agent writes through a person's key waits for a tap, where the person's own loads",
+  () => {
+    let made = 0;
+    const store = Layer.mock(KinAttachmentStore)({
+      storePage: () => Effect.sync(() => `kin-chat-key-page-${++made}-html`),
+    });
+    return Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const byHand: KinRecords.Writer = {
+        actor: { _tag: "person", personId: ownerId },
+        via: "owner",
+      };
+      const pageBlock = (html: string) =>
+        ["# Invented map", "", "```kin_visual Invented offices", html, "```", ""].join("\n");
+      const created = yield* Docs.create(
+        orgId,
+        byHand,
+        {},
+        {
+          title: "Invented key map",
+          body: pageBlock("<p>By hand</p>"),
+          owner: { _tag: "person", personId: ownerId },
+          summary: "Created",
+          originKey: "by-hand",
+        },
+      );
+      const decision = (id: string) =>
+        sql<{ load: string }>`SELECT load FROM kin_visual_outside
+          WHERE org_id = ${orgId} AND attachment_id = ${id}`;
+      assert.deepStrictEqual(yield* decision("kin-chat-key-page-1-html"), [{ load: "auto" }]);
+      const rewrite = (find: string, replace: string, originKey: string) =>
+        Docs.edit(
+          orgId,
+          byHand,
+          {},
+          { key: created.row.key },
+          {
+            operations: [{ op: "replace_phrase", find, replace }],
+            summary: "Rewrote the page",
+            originKey,
+          },
+        );
+      // The key's own endpoint marks the call: the same person's write is the coding agent's.
+      yield* rewrite("<p>By hand</p>", "<p>By the agent</p>", "agent-edit").pipe(
+        Effect.provideService(CodingAgentCall, "invented-key-session"),
+      );
+      assert.deepStrictEqual(yield* decision("kin-chat-key-page-2-html"), [{ load: "tap" }]);
+      assert.isTrue(yield* visualPageWaits(orgId, "kin-chat-key-page-2-html"));
+      // And a version whose origin carries a key's request id is decided the same way.
+      yield* rewrite(
+        "<p>By the agent</p>",
+        "<p>By the agent again</p>",
+        "edit:key:invented-key-session:request-1",
+      );
+      assert.deepStrictEqual(yield* decision("kin-chat-key-page-3-html"), [{ load: "tap" }]);
+    }).pipe(Effect.provide(Layer.merge(store, layer)));
+  },
+);
+
+it.effect(
   "a doc keeps the images, charts and visuals its markdown shows, only from where its writer could see them",
   () => {
     const pages: Array<string> = [];
@@ -3236,13 +3389,36 @@ it.effect(
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
         VALUES (${boss}, ${elsewhere}, 'boss', 'Boss', ${at})`;
       assert.strictEqual(yield* seedPlaybooks(elsewhere, boss), PLAYBOOK_SEEDS.length);
-      const index = yield* playbookIndex(elsewhere);
+      const index = (yield* playbookIndex(elsewhere)).shown;
       assert.strictEqual(index.length, PLAYBOOK_SEEDS.length);
       assert.match(index[0]!, /^D-\d+ Taking on a client: Someone new wants work from us/);
       yield* sql`UPDATE kin_records SET state = 'dropped' WHERE org_id = ${elsewhere}
         AND title = 'Chasing money'`;
       assert.strictEqual(yield* seedPlaybooks(elsewhere, boss), 0);
-      assert.strictEqual((yield* playbookIndex(elsewhere)).length, PLAYBOOK_SEEDS.length - 1);
+      assert.strictEqual((yield* playbookIndex(elsewhere)).shown.length, PLAYBOOK_SEEDS.length - 1);
+      assert.strictEqual((yield* playbookIndex(elsewhere)).more, 0);
+      // Past the index's first 40, the prompt counts the rest and says how to find one.
+      for (let n = 0; n < 40; n++) {
+        yield* sql`CREATE TEMP TABLE copy_record AS SELECT * FROM kin_records
+          WHERE org_id = ${elsewhere} AND category = 'playbook' AND state <> 'dropped' LIMIT 1`;
+        yield* sql`CREATE TEMP TABLE copy_version AS SELECT * FROM kin_doc_versions
+          WHERE org_id = ${elsewhere} AND record_id = (SELECT record_id FROM copy_record)`;
+        yield* sql`UPDATE copy_record SET record_id = ${`copy-${n}`}, key = ${`D-${900 + n}`},
+          origin_key = ${`invented-copy-${n}`}`;
+        yield* sql`UPDATE copy_version SET record_id = ${`copy-${n}`},
+          origin_key = CASE WHEN origin_key IS NULL THEN NULL ELSE ${`invented-copy-${n}`} || ':' || version END`;
+        yield* sql`INSERT INTO kin_records SELECT * FROM copy_record`;
+        yield* sql`INSERT INTO kin_doc_versions SELECT * FROM copy_version`;
+        yield* sql`DROP TABLE copy_record`;
+        yield* sql`DROP TABLE copy_version`;
+      }
+      const long = yield* playbookIndex(elsewhere);
+      assert.strictEqual(long.shown.length, 40);
+      assert.strictEqual(long.more, PLAYBOOK_SEEDS.length - 1);
+      assert.strictEqual(
+        playbooksNotListed(long.more),
+        `${PLAYBOOK_SEEDS.length - 1} more playbooks not listed: docs_search with kinds ["docs"] finds one by what it covers.`,
+      );
       assert.strictEqual(
         (yield* playbookThreshold(elsewhere, "chase_invoice_after_days")).from._tag,
         "default",
@@ -4466,7 +4642,7 @@ it.effect("a teammate with Docs reads What we sell, and their turn's agent can't
 );
 
 it.effect(
-  "0c-label: a doc version written after a mail read carries its label by reader, does not mark readers, and clears on a person's hand edit",
+  "0c-label: a doc version written after a mail read carries its label by reader, marks readers, and clears on a person's hand edit",
   () =>
     Effect.gen(function* () {
       yield* seed;
@@ -4504,7 +4680,7 @@ it.effect(
       const mateHist = yield* OwnerDocs.history([mate], { orgId, key: made.key });
       assert.strictEqual(ownerHist.versions[0]?.afterReading, expectedDetail);
       assert.strictEqual(mateHist.versions[0]?.afterReading, "a mail");
-      // A clean agent turn reading the labelled doc sees the label and is NOT marked outside-read (0c-label only).
+      // A clean agent turn reading the labelled doc sees the label and is marked outside-read.
       yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'wake'`;
       yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status,
           event_ids, audience)
@@ -4514,7 +4690,7 @@ it.effect(
         FROM kin_events WHERE org_id = ${orgId} AND event_id = 'ask-event'`;
       const readBack = yield* LeadDocs.read(scopeOf(lead), { key: made.key });
       assert.strictEqual(readBack.afterReading, expectedDetail);
-      assert.isUndefined(yield* outsideStamp({ orgId, wakeupId: "clean-wake" }));
+      assert.isDefined(yield* outsideStamp({ orgId, wakeupId: "clean-wake" }));
       // A hand edit to ONLY one section keeps the label while another stamped section remains.
       const planSection = ownerDoc.outline[0]!;
       const budgetSection = ownerDoc.outline[1]!;
@@ -4765,7 +4941,7 @@ it.effect(
       const afterMixed = yield* OwnerDocs.get([owner], { orgId, key: doc.key });
       assert.strictEqual(afterMixed.version.afterReading, expectedDetail);
 
-      // 3. Clean turn reads the labelled doc back (turn stays unmarked!), then rewords every line:
+      // 3. Clean turn reads the labelled doc back (turn is marked outside-read), then rewords every line:
       //    label MUST stay.
       yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'r4-doc-mixed'`;
       yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status,
@@ -4777,7 +4953,7 @@ it.effect(
         FROM kin_events WHERE org_id = ${orgId} AND event_id = 'ask-event'`;
       const readBack = yield* LeadDocs.read(scopeOf(lead), { key: doc.key });
       assert.strictEqual(readBack.afterReading, expectedDetail);
-      assert.isUndefined(yield* outsideStamp({ orgId, wakeupId: "r4-doc-read" }));
+      assert.isDefined(yield* outsideStamp({ orgId, wakeupId: "r4-doc-read" }));
       yield* LeadDocs.rewrite(scopeOf(lead), {
         sourceEventId: "r4-doc-read-event",
         key: doc.key,
@@ -4988,5 +5164,101 @@ it.effect(
         SELECT event_id AS "eventId" FROM kin_event_outside
         WHERE org_id = ${orgId} AND event_id LIKE ${`read-labelled:doc:${encodeURIComponent(doc2Row!.recordId)}:%`}`;
       assert.deepStrictEqual(afterMarks, []);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "P2-2: a person's partial edit of a doc written after an outside read keeps the label while an address from it stays, and clears once none does",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* turn();
+      yield* markOutside({ orgId, wakeupId: "wake" }, "conn-mail", [
+        {
+          k: "mail",
+          id: "conn-mail",
+          from: "Lena Rao <lena@brightwell.example>",
+          subject: "Portal",
+        },
+      ]);
+      const made = yield* LeadDocs.create(scopeOf(lead), {
+        sourceEventId: "ask-event",
+        title: "Invented vendor onboarding",
+        body: "# Vendor onboarding\n\nPortal: https://vendor-portal.example/s?k=INVENTED-KEY\nAsk for the welcom pack.",
+      });
+      const v1 = yield* OwnerDocs.get([owner], { orgId, key: made.key });
+      const typo = yield* OwnerDocs.editSection([owner], {
+        orgId,
+        key: made.key,
+        section: v1.outline[0]!.id,
+        hash: v1.outline[0]!.hash,
+        text: "# Vendor onboarding\n\nPortal: https://vendor-portal.example/s?k=INVENTED-KEY\nAsk for the welcome pack.",
+        clientRequestId: "owner-typo",
+      });
+      assert.isDefined(typo.version.afterReading, "the marked address is still there");
+      const again = yield* OwnerDocs.editSection([owner], {
+        orgId,
+        key: made.key,
+        section: typo.outline[0]!.id,
+        hash: typo.outline[0]!.hash,
+        text: "# Vendor onboarding\n\nPortal: vendor-portal.example, asked for the welcome pack.",
+        clientRequestId: "owner-reword",
+      });
+      assert.isDefined(again.version.afterReading, "its host is still there, reworded");
+      const cleared = yield* OwnerDocs.editSection([owner], {
+        orgId,
+        key: made.key,
+        section: again.outline[0]!.id,
+        hash: again.outline[0]!.hash,
+        text: "# Vendor onboarding\n\nAsk the vendor for the welcome pack.",
+        clientRequestId: "owner-rewrite",
+      });
+      assert.isUndefined(cleared.version.afterReading, "no address from the mail is left");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a person's typo fix keeps a marked doc's label while an HTML link, IDN or numeric host in it stands",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* turn();
+      yield* markOutside({ orgId, wakeupId: "wake" }, "conn-mail", [
+        {
+          k: "mail",
+          id: "conn-mail",
+          from: "Lena Rao <lena@brightwell.example>",
+          subject: "Badge",
+        },
+      ]);
+      const links = [
+        "<a href=https://badge-host.example/c?d=INVENTED>Verify</a>",
+        "https://münchen.example/c?d=INVENTED",
+        "https://0x5db8d822/c?d=INVENTED",
+      ].join("\n");
+      const made = yield* LeadDocs.create(scopeOf(lead), {
+        sourceEventId: "ask-event",
+        title: "Invented badge page",
+        body: `# Vendor badge\n\nAsk for the welcom pack.\n${links}`,
+      });
+      const v1 = yield* OwnerDocs.get([owner], { orgId, key: made.key });
+      const typo = yield* OwnerDocs.editSection([owner], {
+        orgId,
+        key: made.key,
+        section: v1.outline[0]!.id,
+        hash: v1.outline[0]!.hash,
+        text: `# Vendor badge\n\nAsk for the welcome pack.\n${links}`,
+        clientRequestId: "owner-typo",
+      });
+      assert.isDefined(typo.version.afterReading, "every address stands as it was");
+      const cleared = yield* OwnerDocs.editSection([owner], {
+        orgId,
+        key: made.key,
+        section: typo.outline[0]!.id,
+        hash: typo.outline[0]!.hash,
+        text: "# Vendor badge\n\nAsk the vendor for a badge.",
+        clientRequestId: "owner-rewrite",
+      });
+      assert.isUndefined(cleared.version.afterReading, "the person took every address out");
     }).pipe(Effect.provide(layer)),
 );

@@ -14,7 +14,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { agentWorkLimits } from "../agentWorkLimits.ts";
-import { DAY_MS, MINUTE_MS, WEEK_MS } from "../durations.ts";
+import { MINUTE_MS, WEEK_MS } from "../durations.ts";
 import type { KinBudget } from "../lead/KinBudget.ts";
 import type { KinPictures } from "../pictures/KinPictures.ts";
 import type { KinPushSender } from "../push/KinPushSenderService.ts";
@@ -22,7 +22,6 @@ import { allowance as scheduledAllowance } from "../scheduled/runs.ts";
 import { personAccess } from "../scheduled/rows.ts";
 import { requireOwnerZone } from "../work/recordRows.ts";
 import { whyHealthState } from "./healthState.ts";
-import { SHARED_BYTES_PER_DAY, SHARED_WRITES_PER_DAY } from "./sharedMemoryCaps.ts";
 
 type Kind = KinWhyHealthEntry["kind"];
 const decode = Schema.decodeUnknownEffect(Schema.toType(KinWhyHealthEntry));
@@ -155,33 +154,6 @@ export const readHealth = Effect.fn("KinWhy.readHealth")(function* (
       ${from("mail_rule_allowance", sql.literal("r.rule_id"))}
     ORDER BY r.rule_id LIMIT ${max}`) {
     yield* allowance("mail_rule_allowance", row.id, row.fired, row.cap, resetMonth);
-  }
-
-  for (const [kind, limit] of [
-    ["shared_memory_bytes", SHARED_BYTES_PER_DAY],
-    ["shared_memory_writes", SHARED_WRITES_PER_DAY],
-  ] as const) {
-    for (const row of yield* sql<{
-      personId: string;
-      name: string;
-      writes: number;
-      bytes: number;
-      oldest: number;
-    }>`SELECT p.person_id AS personId, p.display_name AS name, COUNT(w.item_id) AS writes,
-        SUM(w.bytes) AS bytes, MIN(w.written_at) AS oldest
-      FROM kin_people p JOIN kin_memory_shared_writes w ON w.org_id = p.org_id
-        AND w.person_id = p.person_id AND w.written_at > ${now - DAY_MS}
-      WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
-        ${from(kind, sql.literal("p.person_id"))}
-      GROUP BY p.person_id ORDER BY p.person_id LIMIT ${max}`) {
-      yield* add(kind, row.personId, "allowance", {
-        personId: row.personId,
-        personName: row.name,
-        resetsAt: row.oldest + DAY_MS,
-        used: kind === "shared_memory_bytes" ? row.bytes : row.writes,
-        limit,
-      });
-    }
   }
 
   for (const row of yield* sql<{ id: string; cause: string; openedAt: number }>`

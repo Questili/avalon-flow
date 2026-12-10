@@ -150,8 +150,12 @@ export const checkInMailMark = (arrival: {
   }
 };
 
+/** The sender address classify looks contacts up by. */
+export const senderOf = (mail: Pick<ArrivalHeaders, "fromAddress" | "from">) =>
+  (mail.fromAddress ?? addressOf(mail.from) ?? "").toLowerCase();
+
 export const classify = (mail: ArrivalHeaders, rows: ArrivalRows): Classified => {
-  const from = (mail.fromAddress ?? addressOf(mail.from) ?? "").toLowerCase();
+  const from = senderOf(mail);
   const to = mail.to.map((address) => address.toLowerCase());
   const cc = mail.cc.map((address) => address.toLowerCase());
   if (from !== "" && rows.own.has(from))

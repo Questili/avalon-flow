@@ -2966,6 +2966,18 @@
   "affd2eb00ece338d": "This isn't here any more.",
   "daa982a812973109": "You're offline",
   "18d1e93c74541b79": "This comes back when the connection does.",
+  "5e94729e75c7aba9": [["agent"], " a demandé aux propriétaires de confirmer un paiement."],
+  "a5cf49593aef4d8c": [["agent"], " a demandé aux propriétaires d’approuver un e-mail."],
+  "0519a7dad127b739": [
+    ["agent"],
+    " a demandé aux propriétaires de confirmer une modification d’agenda."
+  ],
+  "9abd189549c399f3": [["agent"], " a demandé aux propriétaires de confirmer une suppression."],
+  "9e69370adbc35be1": [
+    ["agent"],
+    " a demandé aux propriétaires de confirmer un changement d’accès."
+  ],
+  "27fcf759457f48ca": [["agent"], " a demandé aux propriétaires de confirmer une action."],
   "2428f72fe953e28e": "Tout le monde dans ce chat verra ta réponse.",
   "7077440eb88e4644": "Vous avez ignoré ceci.",
   "722a60728c372f98": [["name"], " a ignoré ceci."],
@@ -3019,6 +3031,7 @@
   "5aea5cde51fae956": "Nightly memory pass",
   "aa73349157e5ca67": "Other work",
   "8824f67a27e92e6e": ["Rien de nouveau à signaler à ", ["at"], "."],
+  "924b3f7a279da83f": ["Modifié après lecture : ", ["source"]],
   "5558452323257b22": "Right away",
   "85595fb4aeaf441b": "After 6 hours",
   "f53cbcdc3cbec501": "After 12 hours",
@@ -3049,6 +3062,13 @@
       }
     ]
   ],
+  "206ff8e10efce204": [["name"], " l’a demandé."],
+  "f5738fd6d5921355": "Il peut envoyer de l’argent, donc il attend un propriétaire ou un copropriétaire.",
+  "c6db0419a460e4c7": "Il peut envoyer des e-mails, donc il attend un propriétaire ou un copropriétaire.",
+  "9369a9a6d22f1545": "Il peut supprimer quelque chose définitivement, donc il attend un propriétaire ou un copropriétaire.",
+  "6b0f7105a66a78c8": "Il peut modifier qui a accès, donc il attend un propriétaire ou un copropriétaire.",
+  "5dd72d84091b1eb2": "Avalon Flow n’a pas encore vérifié ce que fait cet outil, donc il attend un propriétaire ou un copropriétaire.",
+  "b0b4685daf357c60": "Il attend un propriétaire ou un copropriétaire.",
   "2dbe34dbdb71b624": [["service"], " dit :"],
   "b7c1692327ee3683": [
     [
@@ -3061,8 +3081,20 @@
     ]
   ],
   "216536fd25102307": ["Faire ceci dans ", ["service"], " ?"],
+  "e53924ade13b56ba": ["Seul(e) ", ["name"], " peut confirmer cela."],
+  "b48519aabd817ae3": "Seule la personne sollicitée peut confirmer cela.",
+  "4fe5d3811db58af3": "« Off » : les agents ne peuvent pas l’utiliser. « Allowed » : les agents l’utilisent quand ils en ont besoin ; les événements avec un autre invité, sur un agenda partagé ou dont le partage ne peut pas être lu vous demandent quand même (votre agenda principal saute la vérification du partage). Me demander d’abord : rien ne se passe tant que vous n’appuyez pas sur « Confirm » sur une carte qui montre exactement ce qu’il fera.",
   "f9b2b1de6e5fba04": "Autorisé",
+  "5932fbb44557c363": "Me demander d’abord",
   "f00478933da55caf": "Attend votre validation",
+  "66b1e11fdac14b2e": "Quand on le demande",
+  "86a440274b24a324": "Qui peut l’utiliser",
+  "827b4a91554865e2": "Les coéquipiers peuvent l’utiliser",
+  "914b4c30bb6b15e0": "Niveau propriétaire uniquement",
+  "e6f963b11645a0eb": "Niveau propriétaire uniquement par défaut : modifie les accès.",
+  "20cd852eead416eb": "Niveau propriétaire uniquement par défaut : supprime définitivement.",
+  "817925558e958631": "Les coéquipiers peuvent utiliser cette connexion",
+  "9040b2799b9bff68": "Activé : les coéquipiers peuvent utiliser cette connexion via les agents de l’entreprise, sauf les outils réglés sur « Niveau propriétaire uniquement ». Tout ce qui envoie de l’argent ou des e-mails, ou pourrait supprimer quelque chose ou modifier qui a accès, attend la confirmation d’un propriétaire ou d’un copropriétaire. Désactivé : seuls le propriétaire et les copropriétaires peuvent l’utiliser.",
   "5ad9f5add8506f4d": "« Off » : les agents ne peuvent pas l’utiliser. « Allowed » : les agents l’utilisent quand ils en ont besoin. Attend votre validation : rien ne se passe tant que vous n’appuyez pas sur « Confirm » sur une carte qui montre exactement ce qu’il fera.",
   "e414a44451c54eea": "Pas encore examiné.",
   "5d6ab3406802c51c": "Impossible de dire ce que cela fait.",
@@ -3071,10 +3103,34 @@
   "843b64bbd73c0b0d": "Modifié depuis que vous l’avez autorisé.",
   "677be0e3ca6860e2": "Modifié depuis que vous l’avez autorisé, et envoie de l’argent. Avec « Allowed », il s’exécute sans votre validation.",
   "e8fe244ac0b83be1": "Modifié depuis que vous l’avez autorisé, et envoie des e-mails. Avec « Allowed », il s’exécute sans votre validation.",
-  "009edb8f63cd2ae8": "Un événement sur votre calendrier principal sans autre invité peut s’exécuter sans votre validation. Une série récurrente peut encore vous demander ; tout événement avec un autre invité ou sur un autre calendrier vous demande d’abord.",
+  "7a94d3e20ed28d55": "Un événement sans autre invité peut s’exécuter sans validation sur votre agenda principal (sans vérifier son partage) et sur un autre agenda vous appartenant lorsque son partage peut être lu et n’affiche personne d’autre. Une série récurrente peut tout de même demander ; tout événement avec un autre invité, sur un agenda partagé ou lorsque le partage est illisible vous demande d’abord.",
   "7ccf96c0cc4cca88": "Supprimer un événement",
   "6643608ded5cc876": "Refuser une invitation",
   "c4ed44c663a8cb72": "Refuser un événement auquel quelqu’un d’autre vous a invité. Vous demande toujours.",
+  "9905464bddddccb9": [
+    ["tool"],
+    " sur ",
+    ["connection"],
+    " a été remis à ",
+    ["setting"],
+    " et ",
+    ["audience"],
+    "."
+  ],
+  "108d1a39fde5c8f3": [["tool"], " sur ", ["connection"], " a été remis à ", ["setting"], "."],
+  "df566e3669db7261": "Le service l’a remplacé par un autre outil portant le même nom.",
+  "7e2e2a7f1896e8ef": "Sa description mise à jour indique désormais qu’il envoie de l’argent.",
+  "0b3b2ac4597e1df8": "Sa description mise à jour indique désormais qu’il envoie des e-mails.",
+  "46bc910ee12c7c26": "Sa description mise à jour indique désormais qu’il supprime des données définitivement.",
+  "eabf7b2f12c6ca91": "Sa description mise à jour indique désormais qu’il modifie les accès.",
+  "e296fe045eed8b78": "Il envoie hors de l’entreprise.",
+  "588e1c7205d8e6be": "Sa description a changé de façon plus risquée.",
+  "a6b5a72a230811ea": "Vous pouvez le vérifier dans Paramètres › Connexions.",
+  "aadab1f6c517e860": "Redémarrer",
+  "3590667b393218ce": "Redémarrer ce suivi",
+  "bba3969e8f075977": "Avalon Flow n’a pas pris cette réponse. Dites-le plutôt à votre agent dans la discussion.",
+  "74754782915b7d1c": "Cette carte n’accepte plus cette réponse.",
+  "3c8b8a0ab4e7e7b0": "Redémarré.",
   "a4518f47f78ddd8f": ["Déconnexion le ", ["date"], " en cas d’inactivité"],
   "e80ac53c256085a3": "Fichiers",
   "4fb7ff89f6c5f46c": "Trash",
@@ -3221,6 +3277,7 @@
   "6e98c75b2d950d8e": [["name"], " is larger than ", ["max"], ", so nothing was uploaded."],
   "68c5caf53ad37c9d": [["name"], " is empty, so nothing was uploaded."],
   "1e99e77e5f86c17d": [["name"], " gère maintenant ce groupe."],
+  "a183a5c6a43702c6": "Gère ce groupe",
   "c52549b81a010227": "Nomme les deux",
   "a6077dae8344d8d2": ["Nomme les ", ["count"]],
   "71d13cbd2a5688c9": "Status",
@@ -3357,6 +3414,17 @@
   "f0f10661820bdfea": "Copié",
   "ac5d49f80442fba6": ["Not sent: ", ["reason"]],
   "d7d0e64aa30cb423": ["Not sent after ", ["count"], " tries"],
+  "6cc60493552ea5e9": "Les images, vidéos et sons extérieurs ne se chargent que dans les messages du chat ; ici, c'est un lien.",
+  "edd06f0f97f07d8c": "Avalon Flow ne charge les médias externes que depuis des adresses https publiques.",
+  "5d08398debb4aa63": "Cette adresse n’a pas renvoyé d’image, de vidéo ni de fichier audio.",
+  "a5a13dab544c815e": "Avalon Flow n’a pas pu charger cette adresse.",
+  "a80222a251dfd4a3": "Le site a mis trop de temps à répondre.",
+  "dc03515ed4e206c6": "Ce contenu n’est plus disponible pour vous ici.",
+  "22d5df9c2f6e4e30": "Ce fichier n’a pas pu être affiché ici.",
+  "2f4691f255d53dac": "Un agent a écrit cette adresse après avoir lu du contenu externe, elle attend donc votre accord.",
+  "71b1951ffc6117ec": "Charger l’image",
+  "6d5cdc308bd183bd": "Charger la vidéo",
+  "521b2dd933d7da72": "Charger l’audio",
   "15ede662e5570f7f": "Vos propres connexions",
   "eb39d46ff8c3cedc": "Connectez un service à vous, comme vos propres statistiques ou un portail de transporteur. Seuls vos agents l’utilisent, et seulement dans votre propre discussion avec eux.",
   "6859517f2eba4c49": "Seuls vos agents les utilisent, et seulement dans votre propre discussion avec eux : jamais dans un groupe ni dans la discussion de quelqu’un d’autre. Le propriétaire et les copropriétaires voient chacune et peuvent la supprimer, jamais voir sa clé.",
@@ -3489,13 +3557,30 @@
   "4228b4bb3f4bf2df": "Disposition modifiée. Vous seul la voyez.",
   "2c791fc2a28f3dcf": "Disposition rétablie",
   "c26bc34c8856a764": "Ceci affiche des données que vous ne pouvez pas voir, donc cela reste vide.",
+  "558bd7dc2a87b241": "Les deals sont désactivés pour cette entreprise.",
   "13d0e8cd2e9dbb80": "Cet espace ne vous est pas ouvert",
   "bc85f8ac74fbe2e7": "Demandez au propriétaire ou à un copropriétaire d'activer Clients pour vous.",
   "7492fd301af0b2f8": "Faites glisser une carte vers une autre colonne, ou appuyez sur Maj et une flèche, pour la déplacer.",
   "f1a92226021b1db2": "Privé",
-  "75b00eddcbfdb7e2": "D'autres lignes sont omises ici. Affinez la liste pour les voir.",
+  "c269e209043238c5": "Afficher plus",
   "d453bcb723e74fdf": "Mettez à jour Avalon Flow pour voir cette partie.",
   "c0efcb6ab9159a8f": "Celui-ci n'est pas dans cet espace.",
+  "7c3c66ec1700c36c": "Gagnées et perdues",
+  "2259839dca7fd5d5": "Gagnées",
+  "4e29bcf035b0a454": "Perdues",
+  "6a71a2360ffea8a8": "Impossible de charger les affaires gagnées et perdues",
+  "da603cc4be186e68": "Marquée comme gagnée",
+  "af1ceba809fcb211": "Marquée comme perdue",
+  "3d351df57c2cb22f": "Rouverte",
+  "235f9b5ecf916948": "Suivi par",
+  "371a14acd78a83ee": "Tout le monde",
+  "f63db6072fadd9e4": "Moi",
+  "889977c14ee9b7df": "Quelqu’un",
+  "880a9b358ea18502": "Quelqu’un d’autre",
+  "3ec5fb24a1d31358": "Effacer",
+  "401c73a6f27db756": "Impossible de charger l’avancement des deals",
+  "27b90497293caf28": "Impossible de charger ce qu’on entend",
+  "feb78818de3e0a2c": "Aucun deal à compter pour ce choix. Effacez-le pour voir ceux de tout le monde.",
   "f53c9ccd93f89ca4": "Arrêter les agents de cette discussion ?",
   "55557f4866d7f245": ["Arrêter ", ["name"], " ?"],
   "faa5aaa4d6ba348c": "Cela arrête uniquement les agents qui travaillent dans cette discussion. Les personnes présentes et leurs messages ne sont pas concernés.",
@@ -3573,7 +3658,17 @@
   "0c4f08fb95aaedb8": [["done"], " étapes sur ", ["total"]],
   "380d48f3e9be747f": ["Ensuite : ", ["step"]],
   "c406c37af4f11a8f": "Ce lien sera refusé parce qu’il commence par http://. Ouvrez Avalon Flow à une adresse qui commence par https://, puis créez le lien à cette adresse.",
+  "adf9ae9de29db0b2": "Impossible de retirer ce suivi.",
+  "181cb35495fb973f": ["Annulé par vous, ", ["day"], ", ", ["time"], "."],
+  "443697d7fc827241": ["Annulé par ", ["name"], ", ", ["day"], ", ", ["time"], "."],
+  "30d41926a851344e": ["Arrêté par vous, ", ["day"], ", ", ["time"], "."],
+  "8819eebda1bc04ff": ["Arrêté par ", ["name"], ", ", ["day"], ", ", ["time"], "."],
   "678c81cbe272c5a2": "Gets invoices",
+  "0c91d47bc90435a9": "Les entreprises à qui tu vends ou pour qui tu travailles s’affichent ici.",
+  "7bc8dd153c83717e": ["Affiche ", ["rest"], " pour voir le reste."],
+  "f904c19d17ef9ec8": "Affiche N’importe qui pour voir tous les clients.",
+  "05ee028bbcd943ae": "Aucun client pour l’instant",
+  "39530f60fe2a5cd6": "Ajoute les entreprises à qui tu vends ou pour qui tu travailles. Ou colle un contrat dans un chat avec un agent et demande-lui de créer le client.",
   "8e2b545288d1034f": "Gets the invoices",
   "5b8220075e7df289": "Invoices and receipts for this client go to them. Turning this on for someone else moves it.",
   "164a422d1b83813a": "Only the first few are shown. Couldn't load the rest.",
@@ -9941,8 +10036,6 @@
   "885cec937948b90d": "Un instant.",
   "c64b37e07a0331ee": "Connexion à votre équipe…",
   "264782cc2d174e82": "Ouverture de vos discussions",
-  "fa227f5ace05a8cc": "Vous êtes déjà connecté sur 10 appareils",
-  "af9e99a553a849f4": "Retirez-en un que vous n’utilisez plus dans « Your devices », puis créez un nouveau lien pour celui-ci.",
   "08596bbe4247c667": "Impossible d’ouvrir ce lien d’invitation",
   "b1bf5e9a2c84a097": "Ce lien d’invitation ne fonctionne plus",
   "3c9de45892cf3f71": "Les liens d’invitation s’ouvrent une seule fois et expirent au bout d’un moment. Demandez-en un nouveau à la personne qui vous l’a envoyé.",
@@ -10675,6 +10768,7 @@
   "e2b5f170e6809236": [["guestName"], " est invité"],
   "012e3236dca5e881": "Lien invité actif",
   "46215f972e430c49": "Invité",
+  "cf96c16d2ed21fcc": "Membre",
   "360366a33f235a20": [
     [
       "count",
@@ -16603,7 +16697,6 @@
   "6b2748dff14da0f2": "Instance du fournisseur ajoutée",
   "2d287723ff1c491a": ["L’instance ", ["provider"], " '", ["instanceId"], "' a été ajoutée."],
   "df0b1926f0b24578": "Ajouter un fournisseur",
-  "c269e209043238c5": "Afficher plus",
   "f26ff5861e819ae9": "Plus de fournisseurs",
   "b52d5696e3dd83ca": "Saisir manuellement",
   "c3f9fa259cdecbbd": ["Exécuter un exécutable ACP installé sur ", ["environment"], "."],
@@ -23891,5 +23984,180 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
+  "c3f3e8be67d68cf9": "Réessayer",
+  "3f26df4c4183171b": "Nouvel essai…",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "un autre agent",
+        "other": [["count"], " autres agents"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "travail en arrière-plan",
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["En pause, mais ceci tourne encore : ", ["names"], ". Réessayez."],
+        "other": ["En pause, mais ceux-ci tournent encore : ", ["names"], ". Réessayez."]
+      }
+    ]
+  ],
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["En pause, mais ceci tourne encore : ", ["names"], "."],
+        "other": ["En pause, mais ceux-ci tournent encore : ", ["names"], "."]
+      }
+    ]
+  ],
+  "0e3501f07c683124": "Cet appareil a été déconnecté. Un nouveau lien d’appairage le reconnecte, sauf s’il a été déconnecté volontairement : le propriétaire de l’hôte doit alors d’abord le réautoriser.",
+  "47afa9d5b496e9ed": "Isoler les graphiques",
+  "c9512fd45cb7885a": "Désactivé. Les graphiques créés par vos agents peuvent charger des cartes, des images et des données depuis n’importe quel site, et ce site peut voir ce que montre le graphique.",
+  "a3b2c4d09d885cda": "Activé. Les graphiques ne chargent que depuis les sites que vous autorisez ci-dessous.",
+  "2ff3b8863ef46ac7": "Impossible de modifier ce réglage.",
+  "2574a5c2b53cb19e": "Un agent a créé ceci après avoir lu du contenu externe : rien d’extérieur ne se charge tant que vous ne l’autorisez pas.",
+  "13c0a1457e929e24": "Charger le contenu externe",
+  "2e35fff2f6b1b1e6": "Impossible de le charger.",
+  "61afec83d0cc1f92": "Mettez à jour Avalon Flow pour voir cette carte.",
+  "f3541a4ed60d9073": "S'il n'est pas parti, une copie non envoyée se trouve peut-être encore dans les brouillons de la boîte ; supprimez-la là-bas pour qu'elle ne parte pas par erreur.",
+  "75b52e7f68bb0432": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Ce mail est parti le ",
+          ["time"],
+          " et se trouve dans les envois du compte ; cocher puis confirmer en envoie une deuxième copie."
+        ],
+        "today": [
+          "Ce mail est parti à ",
+          ["time"],
+          " et se trouve dans les envois du compte ; cocher puis confirmer en envoie une deuxième copie."
+        ]
+      }
+    ]
+  ],
+  "12fc5a5e45b8a917": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Un mail « ",
+          ["subject"],
+          " » est parti le ",
+          ["time"],
+          " et se trouve dans les envois du compte ; cocher puis confirmer en envoie une deuxième copie."
+        ],
+        "today": [
+          "Un mail « ",
+          ["subject"],
+          " » est parti à ",
+          ["time"],
+          " et se trouve dans les envois du compte ; cocher puis confirmer en envoie une deuxième copie."
+        ]
+      }
+    ]
+  ],
+  "8e4790361b73c0f5": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Un mail « ",
+          ["subject"],
+          " » à ",
+          ["to"],
+          " est parti le ",
+          ["time"],
+          " et se trouve dans les envois du compte ; cocher puis confirmer en envoie une deuxième copie."
+        ],
+        "today": [
+          "Un mail « ",
+          ["subject"],
+          " » à ",
+          ["to"],
+          " est parti à ",
+          ["time"],
+          " et se trouve dans les envois du compte ; cocher puis confirmer en envoie une deuxième copie."
+        ]
+      }
+    ]
+  ],
+  "d2d223cfb7a75b2d": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Une tentative précédente de ce mail le ",
+          ["time"],
+          " est peut-être déjà partie. Vérifiez les envois du compte avant de confirmer."
+        ],
+        "today": [
+          "Une tentative précédente de ce mail à ",
+          ["time"],
+          " est peut-être déjà partie. Vérifiez les envois du compte avant de confirmer."
+        ]
+      }
+    ]
+  ],
+  "042511628310f0be": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Un mail « ",
+          ["subject"],
+          " » le ",
+          ["time"],
+          " est peut-être déjà parti. Vérifiez les envois du compte avant de confirmer."
+        ],
+        "today": [
+          "Un mail « ",
+          ["subject"],
+          " » à ",
+          ["time"],
+          " est peut-être déjà parti. Vérifiez les envois du compte avant de confirmer."
+        ]
+      }
+    ]
+  ],
+  "5fb930be6c310506": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Un mail « ",
+          ["subject"],
+          " » à ",
+          ["to"],
+          " le ",
+          ["time"],
+          " est peut-être déjà parti. Vérifiez les envois du compte avant de confirmer."
+        ],
+        "today": [
+          "Un mail « ",
+          ["subject"],
+          " » à ",
+          ["to"],
+          " à ",
+          ["time"],
+          " est peut-être déjà parti. Vérifiez les envois du compte avant de confirmer."
+        ]
+      }
+    ]
+  ]
 }

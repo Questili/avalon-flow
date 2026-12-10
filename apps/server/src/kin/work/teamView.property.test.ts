@@ -828,11 +828,40 @@ layer(testLayer)("what a teammate sees and is told", (it) => {
           KinPersonId.make("ben"),
         ),
       );
+      // No asker below the owner level is the owner level asking: every hidden sum counts.
+      assert.strictEqual(
+        yield* unreadableBy(orgId, KinPersonId.make("ana"), "Is it 987654?", []),
+        yield* to("ana", "Is it 987654?"),
+      );
+      assert.isDefined(yield* to("ana", "Is it 987654?"));
       // Her own figure is lifted out of what is held against her; an entry key's number never is.
       assert.strictEqual(
         withoutOwnFigures("INV-3 for 3 seats at 2,50,000", "3 seats at 250000"),
         "INV-3 for  seats at ",
       );
+    }),
+  );
+
+  it.effect("an entry key with a long or numbered list prefix is held like any other", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* install(emptyWorld, [
+        {
+          ...rowsOf(emptyWorld)[0]!,
+          id: "hidden",
+          list: "invoices",
+          sensitive: true,
+          project: "p2",
+        },
+      ]);
+      // List prefixes run to six letters and digits (`KinListDefinition.prefix`).
+      for (const key of ["PROJEC-41", "BK9-7", "TAS12-3"]) {
+        yield* sql`UPDATE kin_records SET key = ${key} WHERE record_id = 'hidden'`;
+        assert.isDefined(
+          yield* unreadableBy(orgId, KinPersonId.make("ana"), `Chase ${key} today`),
+          key,
+        );
+      }
     }),
   );
 

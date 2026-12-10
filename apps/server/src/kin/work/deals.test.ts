@@ -1052,6 +1052,23 @@ it.effect(
         yield* Effect.flip(Deals.create([owner], newDeal(made.party.key, "Invented direct deal"))),
         { reason: "not_allowed", message: "Deals is turned off for this company." },
       );
+      // Off, no list of deals is read (the pipeline, its figures, What we hear, won and lost), as
+      // the Deals tab was gone; one deal still opens by its link, and says Deals is off.
+      for (const input of [
+        { orgId },
+        { orgId, figuresOnly: true as const },
+        { orgId, state: "won" as const },
+        { orgId, concern: "Price" },
+        { orgId, party: made.party.key },
+      ])
+        assert.deepInclude(yield* Effect.flip(Deals.deals([zoya], input)), {
+          reason: "not_allowed",
+          message: "Deals is turned off for this company.",
+        });
+      assert.strictEqual(
+        (yield* Deals.page([zoya], { orgId, key: made.deal.key })).deal.key,
+        made.deal.key,
+      );
     }).pipe(Effect.provide(layer)),
 );
 
@@ -1163,6 +1180,49 @@ it.effect(
         quote: null,
       });
       assert.isUndefined(off.deal.quote);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a deal holds any number of concerns, each with all that was heard, and Edit offers every quote",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const { corran } = yield* seed;
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
+        created_at, definition_json)
+      VALUES (${orgId}, 'quotes', 'Quotes', 'QT', 0, 0, ${JSON.stringify(presetDefinition("quotes", "EUR"))})`;
+      const records = yield* KinRecords.KinRecords;
+      const writer = OwnerWork.ownerWriter(owner);
+      const corranRow = (yield* records.get(orgId, corran))!;
+      // Past the 50 quotes Edit used to offer.
+      for (let at = 0; at < 55; at += 1)
+        yield* records.create(orgId, writer, {
+          list: "quotes",
+          originKey: `invented-quote-${at}`,
+          title: `Invented quote ${at}`,
+          owner: { _tag: "person", personId: ownerId },
+          partyId: corranRow.recordId,
+          amount: euros(1_000 + at),
+        });
+      const made = yield* Deals.create([owner], newDeal(corran, "Invented warehouse app"));
+      // Past the 10 concerns and the 200 characters a concern the host used to refuse.
+      const heard =
+        `They asked ${"whether the invented scanners work in the cold store, ".repeat(6)}`.trim();
+      const concerns = Array.from({ length: 12 }, (_, at) => ({
+        label: `Invented worry ${at}`,
+        ...(at === 0 ? { heard } : {}),
+      }));
+      const updated = yield* Deals.update([owner], {
+        orgId,
+        key: made.deal.key,
+        rev: made.deal.rev,
+        concerns,
+      });
+      assert.deepStrictEqual(updated.deal.concerns, concerns);
+      const page = yield* Deals.page([owner], { orgId, key: made.deal.key });
+      assert.deepStrictEqual(page.deal.concerns, concerns);
+      assert.strictEqual(page.quotes?.length, 55);
     }).pipe(Effect.provide(layer)),
 );
 
@@ -1644,5 +1704,58 @@ it.effect(
           to: null,
         });
       }
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "the won and the lost come a page at a time with their count, as each reader sees them, without the figures",
+  () =>
+    Effect.gen(function* () {
+      const { brightwater, corran } = yield* seed;
+      const close = (title: string, to: { _tag: "won" } | { _tag: "lost"; reason: string }) =>
+        Effect.gen(function* () {
+          const deal = (yield* Deals.create([owner], newDeal(corran, title))).deal;
+          return yield* Deals.move([owner], { orgId, key: deal.key, rev: deal.rev, to });
+        });
+      for (const title of ["Invented tiles A", "Invented tiles B", "Invented tiles C"])
+        yield* close(title, { _tag: "won" });
+      yield* close("Invented tiles D", { _tag: "lost", reason: "Invented: went quiet" });
+      yield* Deals.create([owner], newDeal(brightwater, "Invented still open"));
+
+      const first = yield* Deals.deals([owner], { orgId, state: "won", limit: 2 });
+      assert.strictEqual(first.deals.length, 2);
+      assert.strictEqual(first.more, 1);
+      assert.isTrue(first.deals.every((deal) => deal.state === "won"));
+      // A page is its rows and counts; the figures and concerns stay with the whole list.
+      assert.isUndefined(first.numbers);
+      assert.isUndefined(first.concerns);
+      const second = yield* Deals.deals([owner], { orgId, state: "won", limit: 2, offset: 2 });
+      assert.strictEqual(second.deals.length, 1);
+      assert.strictEqual(second.more, 0);
+      assert.deepStrictEqual(
+        new Set([...first.deals, ...second.deals].map((deal) => deal.title)),
+        new Set(["Invented tiles A", "Invented tiles B", "Invented tiles C"]),
+      );
+      const lost = yield* Deals.deals([owner], { orgId, state: "lost", limit: 50 });
+      assert.deepStrictEqual(
+        lost.deals.map((deal) => [deal.title, deal.state]),
+        [["Invented tiles D", "lost"]],
+      );
+      assert.strictEqual(lost.more, 0);
+      // Without a page size it is the whole list, figures included, as before.
+      assert.isDefined((yield* Deals.deals([owner], { orgId, state: "won" })).numbers);
+
+      // A teammate pages exactly what Deals shows them; one without Clients is refused as there.
+      const zoyaAll = yield* Deals.deals([zoya], { orgId, state: "won" });
+      const zoyaPage = yield* Deals.deals([zoya], { orgId, state: "won", limit: 50 });
+      assert.deepStrictEqual(
+        zoyaPage.deals.map((deal) => deal.key),
+        zoyaAll.deals.map((deal) => deal.key),
+      );
+      assert.strictEqual(zoyaPage.more, 0);
+      assert.strictEqual(
+        yield* refusal(Deals.deals([dev], { orgId, state: "won", limit: 50 })),
+        yield* refusal(Deals.deals([dev], { orgId, state: "won" })),
+      );
     }).pipe(Effect.provide(layer)),
 );

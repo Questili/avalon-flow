@@ -10,6 +10,7 @@ import {
   aborted,
   askedIn,
   askersDirectChat,
+  chatAsker,
   effectiveAudience,
   SHARED_REFUSAL,
   turnChat,
@@ -20,7 +21,7 @@ import { reviewToolAllowed } from "./outsideReview.ts";
 import { boundIssue } from "../github/boundIssue.ts";
 import { boundReview } from "../github/boundReview.ts";
 import { PERSONAL_RUN_REFUSAL, personalRunMayUse } from "../scheduled/personalTools.ts";
-import { mailboxPerson } from "../connections/turnMailbox.ts";
+import { mailboxPerson, turnMailboxes } from "../connections/turnMailbox.ts";
 import { secretAddressee, teammateAlone } from "./secretAddressee.ts";
 
 type Turn = {
@@ -127,6 +128,17 @@ const ownDirectTurn: Condition = Effect.fnUntraced(function* (turn) {
   return (yield* mailboxPerson(turn)) !== null;
 });
 
+/** A person's own direct chat, or any internal turn that can reach a live connection. */
+const connectionToolAllowed: Condition = Effect.fnUntraced(function* (turn, args) {
+  if (yield* ownDirectTurn(turn, args)) return true;
+  return (yield* turnMailboxes(turn)).rows.length > 0;
+});
+
+/** One person explicitly asked in chat (by message or card tap) in this turn. */
+const spaceAsker: Condition = Effect.fnUntraced(function* (turn) {
+  return (yield* chatAsker(turn)) !== null;
+});
+
 /** The turn answers in the company chat: what it makes is shared with the whole team. */
 export const inCompanyChat = Effect.fn("KinSharedTools.inCompanyChat")(function* (turn: Turn) {
   const chat = yield* turnChat(turn);
@@ -144,6 +156,9 @@ const t3ToolsRefused = Object.fromEntries(
 
 export const MONEY_IN_CHECK_REFUSAL =
   "Only the owner or a co-owner can check money received against the bank, in their own chat with you.";
+
+export const SPACE_ASKER_REFUSAL =
+  "I read or change a space page for one person at a time, for whoever asks. Ask me again in your own message.";
 
 export const SHARED_TOOLS = {
   kin_chat_post: inTurnChat,
@@ -210,9 +225,10 @@ export const SHARED_TOOLS = {
   // Work tasks every person behind the turn may see, shaped as their own screens show them.
   records_query: "view",
   record_get: "view",
-  // A teammate's own contact with a client is theirs to report; the whole client is the owner's.
+  // A teammate's own contact with a client is theirs to report; a client's contact log reads as
+  // every person behind the turn sees it.
   touch_log: "allowed",
-  client_read: "refused",
+  client_read: "view",
   // Tasks, meetings and milestones for the people there, shared with the team (`viewGuard`).
   record_create: "view",
   record_update: "view",
@@ -222,7 +238,8 @@ export const SHARED_TOOLS = {
     const action = field(args, "action");
     return Effect.succeed(action === "declined" || action === "undo");
   },
-  pulse_nudge: "refused",
+  // A nudge about a fact both the teammate nudged and every person behind the turn see.
+  pulse_nudge: "view",
   // Giving out a task everyone there sees; handing back is the asker's own task, in their view.
   record_assign: "view",
   record_hand_back: "view",
@@ -230,10 +247,10 @@ export const SHARED_TOOLS = {
   record_comment: "view",
   // A web link on an entry each of them may edit on their own screen.
   record_link: "view",
-  // A project's note for every task is the owner level's.
-  project_note: "refused",
-  // Docs every person behind the turn may see; writes as each of them may (a project's lead in
-  // their project). Restoring stays the owner's.
+  // A project's note for every task: when every person behind the turn leads it or is owner level.
+  project_note: "view",
+  // Docs every person behind the turn may see; writes, restoring included, as each of them may (a
+  // project's lead in their project).
   doc_create: "view",
   files_list: "view",
   files_read: "view",
@@ -245,7 +262,7 @@ export const SHARED_TOOLS = {
   doc_link: "view",
   docs_search: "view",
   doc_history: "view",
-  doc_restore: "refused",
+  doc_restore: "view",
   // Defining a list, payments and the company profile are the owner's (design 9.3, 4.9).
   list_define: "refused",
   payment_record: "refused",
@@ -258,16 +275,17 @@ export const SHARED_TOOLS = {
   money_query: "refused",
   money_in_check: "refused",
   budget_set: "refused",
-  number_record: "refused",
-  numbers_read: "refused",
+  // The numbers every person behind the turn sees; company money figures stay the owner level's.
+  number_record: "view",
+  numbers_read: "view",
   dates_query: "view",
   company_profile: "refused",
   // How Kin is set up for the company is the owner level's to change.
   company_sections: "refused",
-  // A space is one person's own page: read and shaped only in their own chat with the agent.
-  space_read: ownDirectTurn,
-  space_shape: ownDirectTurn,
-  space_catalogue: ownDirectTurn,
+  // A space is one person's own page: read and shaped for the one person who asked, in any chat.
+  space_read: spaceAsker,
+  space_shape: spaceAsker,
+  space_catalogue: spaceAsker,
   numbers_watch: "refused",
   // A statement is the owner's bank account; reading one marks the turn as a sensitive read.
   statement_read: "refused",
@@ -285,11 +303,11 @@ export const SHARED_TOOLS = {
   kin_issue: "refused",
   kin_recipe_undo: "refused",
   kin_receipt: "refused",
-  // Connected services are the owner's accounts, and a person's own mailboxes and connections
-  // theirs alone, in a turn that is theirs alone; the service decides which again
-  // (`turnMailboxes`), and a key only on their own connection's card (`keyFromCard`).
-  kin_connection_tools: ownDirectTurn,
-  kin_connection_call: ownDirectTurn,
+  // Company mailboxes stay owner-only and personal connections stay own-direct (`turnMailboxes`);
+  // company remote tools are authorized per tool by who asked (`ConnectionsService`), and a key
+  // only on their own connection's card (`keyFromCard`).
+  kin_connection_tools: connectionToolAllowed,
+  kin_connection_call: connectionToolAllowed,
   kin_connection_offer: "refused",
   kin_connection_note: "refused",
   kin_connection_key: ownDirectTurn,
@@ -369,7 +387,12 @@ export const toolRefusal = Effect.fn("KinSharedTools.refusal")(
     if (yield* aborted(turn)) return SHARED_REFUSAL;
     if ((yield* personalRunMayUse(turn, name, args)) === false) return PERSONAL_RUN_REFUSAL;
     if (confined) return undefined;
-    const refusal = name === "money_in_check" ? MONEY_IN_CHECK_REFUSAL : SHARED_REFUSAL;
+    const refusal =
+      name === "money_in_check"
+        ? MONEY_IN_CHECK_REFUSAL
+        : name === "space_read" || name === "space_shape" || name === "space_catalogue"
+          ? SPACE_ASKER_REFUSAL
+          : SHARED_REFUSAL;
     const triage = yield* triageToolAllowed(turn, name);
     if (triage !== undefined) return triage ? undefined : refusal;
     const review = yield* reviewToolAllowed(turn, name, args);

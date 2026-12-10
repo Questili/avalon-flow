@@ -27,6 +27,7 @@ import {
   KinPersonId,
   KinReactionEmoji,
   KinRoleTags,
+  KinStillRunning,
   KinWakeupId,
   KinWidgetId,
 } from "./kinChat.ts";
@@ -583,6 +584,7 @@ export const KIN_DEFERRAL_CARD_ACTIONS = [
   "start_now",
   "monday",
   "cancel",
+  "start_again",
 ] as const;
 export type KinDeferralCardAction = (typeof KIN_DEFERRAL_CARD_ACTIONS)[number];
 
@@ -1163,6 +1165,8 @@ export const KinOrgState = Schema.Union([
     pausedAt: CanonicalUtcTimestamp,
     pausedBy: KinPersonId,
     reason: Schema.NullOr(Schema.String),
+    /** Absent while nothing runs, and from a host that predates it. */
+    stillRunning: Schema.optionalKey(KinStillRunning),
   }),
 ]);
 export type KinOrgState = typeof KinOrgState.Type;

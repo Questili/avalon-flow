@@ -33,7 +33,7 @@ import { ownerZone } from "../work/recordRows.ts";
 import { quietBankSenderAddresses } from "../work/statements/bankSenderRows.ts";
 import * as ArrivalStore from "./ArrivalStore.ts";
 import { catchUpMailGap, finishExpiredMailGaps, gapErrorKind } from "./mailGapCatchUp.ts";
-import { type ArrivalRows, classify } from "./classify.ts";
+import { type ArrivalRows, classify, senderOf } from "./classify.ts";
 import { companyRuleMailbox } from "./ruleAccess.ts";
 import { mailRuleHeaderFacts, matchMailRule } from "./ruleMatch.ts";
 import {
@@ -247,7 +247,12 @@ const make = Effect.gen(function* () {
                 );
               continue;
             }
-            rows ??= yield* ArrivalStore.rowsFor(orgId, connectionId, found.addresses);
+            rows ??= yield* ArrivalStore.rowsFor(
+              orgId,
+              connectionId,
+              found.addresses,
+              reads.flatMap((read) => ("arrival" in read ? [senderOf(read.arrival)] : [])),
+            );
             const arrived = yield* arrive({
               orgId,
               connectionId,

@@ -4,7 +4,6 @@ import * as Effect from "effect/Effect";
 
 import { fixtureItem } from "../memory/__fixtures__/items.ts";
 import { parseFrontMatter } from "../memory/frontMatter.ts";
-import { QUOTE_MISSING } from "../memory/keeping.ts";
 import { checkDream } from "./checkDream.ts";
 import { changedParts } from "./edits.ts";
 import type { MaterialEntry } from "./material.ts";
@@ -277,27 +276,6 @@ it.effect.each([
     failures: [
       "relationships/raised.md claims owner from fixture-lead; the source was agent from fixture-lead",
       "relationships/named.md claims agent from fixture-guest; the source was owner from fixture-owner",
-      `relationships/named.md quote: ${QUOTE_MISSING}`,
-      "claims/note.md claims agent from kin-dream; the source was owner from fixture-owner",
-      `claims/note.md quote: ${QUOTE_MISSING}`,
-      "people/note.md claims agent from kin-dream; the source was owner from fixture-owner",
-      `people/note.md quote: ${QUOTE_MISSING}`,
-    ],
-  },
-  {
-    name: "rejects what a person said without their words from that message",
-    tree: new Map([
-      ...goodTree,
-      ["claims/new.md", newClaim({ quote: undefined })],
-      ["claims/other.md", newClaim({ id: "clm-003", quote: "The report ships on Friday" })],
-    ]),
-    dream: {
-      ...goodDream,
-      changes: [...goodDream.changes, { path: "claims/other.md", sources: [ownerRef] }],
-    },
-    failures: [
-      `claims/new.md quote: ${QUOTE_MISSING}`,
-      "claims/other.md quote: that quote isn't in the message; quote it exactly or don't save it",
     ],
   },
   {
@@ -935,4 +913,64 @@ it.effect("compares a stated item with what the dream was shown, and keeps what 
     );
     assert.strictEqual(result.committed.get("claims/existing.md"), existing);
   }),
+);
+
+it.effect(
+  "downgrades unquoted and paraphrased dream notes to agent trust while keeping verbatim quotes over 400 chars",
+  () =>
+    Effect.gen(function* () {
+      const longSentence = `Invented long standing preference ${"about client reporting ".repeat(22)}kept verbatim.`;
+      assert.isAbove(longSentence.length, 400);
+      const longRef = "kin:chat:owner-chat:message:m-long";
+      const result = yield* checkDream({
+        orgId,
+        base,
+        stored: base,
+        tree: new Map([
+          ...goodTree,
+          ["claims/new.md", newClaim({ quote: undefined })],
+          ["claims/paraphrased.md", newClaim({ id: "clm-para", quote: "The report ships Friday" })],
+          [
+            "claims/long-quote.md",
+            newClaim({ id: "clm-long", source: longRef, quote: longSentence }),
+          ],
+        ]),
+        special: [],
+        dreamJson: json({
+          ...goodDream,
+          changes: [
+            ...goodDream.changes,
+            { path: "claims/paraphrased.md", sources: [ownerRef] },
+            { path: "claims/long-quote.md", sources: [longRef] },
+          ],
+        }),
+        material: [
+          ...material,
+          {
+            ref: longRef,
+            kind: "chat",
+            saidBy: "fixture-owner",
+            trust: "owner",
+            at: "2026-11-07T10:05:00.000Z",
+            text: `Prefix. ${longSentence} Suffix.`,
+          },
+        ],
+        requireResolutions: true,
+      });
+      assert.deepStrictEqual(result.failures, []);
+      for (const path of ["claims/new.md", "claims/paraphrased.md"]) {
+        const parsed = yield* parseFrontMatter(orgId, path, result.committed.get(path)!);
+        assert.strictEqual(parsed.frontMatter.trust, "agent", path);
+        assert.strictEqual(parsed.frontMatter.said_by, "kin-dream", path);
+        assert.isUndefined(parsed.frontMatter.quote, path);
+      }
+      const kept = yield* parseFrontMatter(
+        orgId,
+        "claims/long-quote.md",
+        result.committed.get("claims/long-quote.md")!,
+      );
+      assert.strictEqual(kept.frontMatter.trust, "owner");
+      assert.strictEqual(kept.frontMatter.said_by, "fixture-owner");
+      assert.strictEqual(kept.frontMatter.quote, longSentence);
+    }),
 );

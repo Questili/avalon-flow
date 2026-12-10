@@ -1,4 +1,5 @@
-import { KIN_STOP } from "@t3tools/client-runtime/kin/kinStop";
+import { KIN_STOP, KIN_STOP_RETRY, kinStillRunningLine } from "@t3tools/client-runtime/kin/kinStop";
+import { useLocale, useMessages } from "gt-react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
 import { ListActionRow } from "../../components/ui/ListActionRow";
@@ -10,7 +11,9 @@ import type { KinWorkTarget } from "./state/useKinWork";
 
 /** The company stop switch, for an owner or co-owner; a teammate is told in the chat instead. */
 export function KinStopRows(props: KinWorkTarget) {
-  const { row, canAct, refresh, stop, resume } = useKinStop(props);
+  const { row, canAct, refresh, stop, retry, resume } = useKinStop(props);
+  const locale = useLocale();
+  const m = useMessages();
   if (!canAct) return null;
   if (row._tag === "loading")
     return (
@@ -30,15 +33,30 @@ export function KinStopRows(props: KinWorkTarget) {
   const [state, ...rest] = row.lines;
   const description = [...rest, ...(row.reason === null ? [] : [row.reason])].join("\n");
   const action = row.action;
+  // A pause that left work running must not read as all stopped.
+  const left = row._tag === "stopped" ? row.stillRunning : null;
+  const again = row._tag === "stopped" ? row.retry : null;
+  const label = left === null ? (state ?? "") : kinStillRunningLine(left, locale, m);
   return (
     <ListSection title={KIN_STOP.title}>
-      <ListRowLayout label={state ?? ""} {...(description === "" ? {} : { description })} />
+      <ListRowLayout label={label} {...(description === "" ? {} : { description })} />
+      {again === null ? null : (
+        <ListActionRow
+          label={m(again.trying ? KIN_STOP_RETRY.busy : KIN_STOP_RETRY.label)}
+          icon="arrow.clockwise"
+          tone="danger"
+          loading={again.trying}
+          disabled={again.busy}
+          onPress={() => void retry()}
+        />
+      )}
       {action === null ? null : (
         <ListActionRow
           label={action.label}
           icon={action.kind === "stop" ? "pause" : "play"}
           tone={action.kind === "stop" ? "danger" : "default"}
-          loading={action.busy}
+          loading={action.busy && again?.trying !== true}
+          disabled={action.busy}
           onPress={() =>
             action.kind === "resume"
               ? void resume()

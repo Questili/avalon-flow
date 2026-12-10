@@ -1,5 +1,7 @@
 // @effect-diagnostics globalDate:off - Pure view helpers format host ISO times for React render, outside an Effect runtime.
 import { kinNow } from "./kinNow.ts";
+import { mFallback, msg, type M } from "gt-i18n";
+import { KIN_FOLD_MESSAGE, kinFoldStart } from "./kinFold.ts";
 import { kinMessageText } from "./kinMessagePage.ts";
 import {
   EnvironmentAuthorizationError,
@@ -227,6 +229,8 @@ export interface KinFeedViewer {
   readonly retiredAgents?: ReadonlySet<string>;
   /** People by member id, in a group whose members are loaded; a role stands in without it. */
   readonly memberNames?: ReadonlyMap<string, string>;
+  /** The reader's language, for the words that stand in for a name; English without it. */
+  readonly resolve?: M;
 }
 
 export type KinFeedRow =
@@ -331,13 +335,17 @@ export const kinFoldDecision = (row: Pick<KinFoldFeedRow, "decision">) =>
         ?.replace(/[*_`#>]/g, "")
         .trim() ?? "");
 
-const ROLE_LABELS = { owner: "Owner", member: "Member", guest: "Guest" } as const;
-
 function kinAuthorLabel(message: KinMessage, viewer: KinFeedViewer): string {
   const { author } = message;
-  if (author._tag === "agent") return viewer.agentNames.get(author.agentId) ?? "Agent";
+  const resolve = viewer.resolve ?? mFallback;
+  if (author._tag === "agent")
+    return viewer.agentNames.get(author.agentId) ?? resolve(msg("Agent"));
   if (author._tag === "human")
-    return viewer.memberNames?.get(author.memberId) ?? ROLE_LABELS[message.authorRole];
+    return (
+      viewer.memberNames?.get(author.memberId) ??
+      // A chat's `owner` role only says who runs a group (a teammate too), never the owner.
+      (message.authorRole === "guest" ? resolve(msg("Guest")) : resolve(msg("Member")))
+    );
   return "Avalon Flow";
 }
 
@@ -866,7 +874,12 @@ export function buildKinFeedRows(
 
   const pushMessage = (message: KinMessage) => {
     startDay(message);
-    const passedOn = message.relay?.personId === undefined ? undefined : message.relay;
+    // Asked by several people at once, the host names them all and no one person.
+    const passedOn =
+      message.relay?.kind === "sent_by" &&
+      (message.relay.personId !== undefined || message.relay.personName !== undefined)
+        ? message.relay
+        : undefined;
     if (passedOn !== undefined && message.author._tag === "agent") {
       rows.push({
         type: "relay",
@@ -1148,24 +1161,56 @@ export function kinNoteMarkdown(text: string): string | null {
 }
 
 /**
- * Agents write message bodies, and loading `![](https://x.example/p.png?d=…)` would send data out
- * the moment the chat opens. Every image resolves to an empty source: the renderer keeps its
- * placeholder and requests nothing.
+ * An image a message body names that isn't from outside (those load through our own server
+ * upstream of this) resolves to an empty source: the renderer keeps its placeholder.
  */
 export const kinImageSource = () => ({ uri: "" });
 
-const MARKDOWN_IMAGE = /!\[([^\]]*)\](?:\(([^)]*)\)|\[[^\]]*\])/g;
-const HTML_IMAGE = /<img\b[^>]*>/gi;
-const imageAsText = (alt: string) => (alt.trim() ? `Image: ${alt.trim()}` : "Image");
+const MARKDOWN_IMAGE = /!\[([^\]]*)\](?:\(([^)]*)\)|\[([^\]]*)\])?/g;
+const REFERENCE_DEFINITION = /^[ \t]{0,3}\[([^\]]+)\]:[ \t]*(?:<([^>\n]+)>|(\S+))/gm;
+const referenceLabel = (label: string) => label.trim().replace(/\s+/g, " ").toLowerCase();
 
 /**
- * The body a bubble renders: images become text before parsing, so no build (even one without
- * the native parser) can load or open an agent's image URL.
+ * Each markdown picture's source, `[label]: target` ones included, for `shown` to write as it
+ * should render, or null to leave its words. `![alt]` with no definition is plain text and stays.
+ */
+function replaceMarkdownImages(
+  body: string,
+  shown: (source: string, alt: string, written: string) => string | null,
+): string {
+  const targets = new Map<string, string>();
+  for (const definition of body.matchAll(REFERENCE_DEFINITION)) {
+    const label = referenceLabel(definition[1]!);
+    if (!targets.has(label)) targets.set(label, definition[2] ?? definition[3] ?? "");
+  }
+  return body.replace(
+    MARKDOWN_IMAGE,
+    (match, alt: string, destination: string | undefined, reference: string | undefined) => {
+      const source =
+        destination ??
+        targets.get(referenceLabel(reference === undefined || reference === "" ? alt : reference));
+      if (source === undefined) return match;
+      return shown(source, alt, match) ?? imageAsText(alt);
+    },
+  );
+}
+const HTML_IMAGE = /<img\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+const imageAsText = (alt: string) => (alt.trim() ? `Image: ${alt.trim()}` : "Image");
+
+const OUTSIDE_SOURCE = /^\s*<?\s*(?:https?:|\/\/)/i;
+// Quoted values are stepped over whole, so a `src=` written inside another attribute never counts.
+const HTML_OUTSIDE_SOURCE =
+  /^<img\b(?:[^>"']|"[^"]*"|'[^']*')*?\ssrc\s*=\s*["']?\s*(?:https?:|\/\/)/i;
+
+/**
+ * The body a bubble renders. A picture from an outside web address stays, for the renderer to
+ * load through our own server; any other picture (a file, inline bytes) becomes its words, since a
+ * bubble has no file of its own to show.
  */
 export const kinBodyMarkdown = (body: string) =>
-  kinThreadLinksAsWords(body)
-    .replace(MARKDOWN_IMAGE, (_match, alt: string) => imageAsText(alt))
-    .replace(HTML_IMAGE, "Image");
+  replaceMarkdownImages(kinThreadLinksAsWords(body), (source, _alt, written) =>
+    OUTSIDE_SOURCE.test(source) ? written : null,
+  ).replace(HTML_IMAGE, (tag) => (HTML_OUTSIDE_SOURCE.test(tag) ? tag : "Image"));
 
 const KIN_DOC_FILE = new RegExp(`^${KIN_VISUAL_FILE_SCHEME}([A-Za-z0-9_-]{1,200})$`, "i");
 
@@ -1184,16 +1229,22 @@ export const kinDocMarkdown = (
   body: string,
   src: (id: string) => string = (id) => `${KIN_VISUAL_FILE_SCHEME}${id}`,
 ) =>
-  kinThreadLinksAsWords(body)
-    .replace(MARKDOWN_IMAGE, (_match, alt: string, destination: string | undefined) => {
-      const id = destination === undefined ? null : kinDocFileId(destination);
-      return id === null ? imageAsText(alt) : `![${alt}](${src(id)})`;
-    })
-    .replace(HTML_IMAGE, "Image");
+  replaceMarkdownImages(kinThreadLinksAsWords(body), (source, alt) => {
+    const id = kinDocFileId(source);
+    return id === null ? null : `![${alt}](${src(id)})`;
+  }).replace(HTML_IMAGE, "Image");
 
 /** A standalone image block, drawn as text in its place. */
 export const kinImageText = (image: { readonly alt: string | null }) =>
   image.alt?.trim() ? `Image: ${image.alt.trim()}` : "Image";
+
+/** Words as a folded bubble shows them, read aloud as plain text: its start and "Show more". */
+export function kinFoldedWords(words: string, resolve: M = mFallback): string {
+  const start = kinFoldStart(words, KIN_FOLD_MESSAGE);
+  return start === null
+    ? kinPlainText(words)
+    : `${kinPlainText(start)}… ${resolve(msg("Show more"))}`;
+}
 
 /** The bubble's one VoiceOver label: "Tech lead, agent. Payments test fixed. 9:30." */
 export function kinMessageLabel(row: MessageRow, time: string): string {
@@ -1208,7 +1259,7 @@ export function kinMessageLabel(row: MessageRow, time: string): string {
   ];
   if (deleted) parts.push("Message deleted");
   else {
-    parts.push(kinPlainText(kinMessageText(message, (title) => title)));
+    parts.push(kinFoldedWords(kinMessageText(message, (title) => title)));
     if (message.attachments !== undefined) parts.push(kinAttachmentSummary(message.attachments));
   }
   parts.push(time);
@@ -1224,6 +1275,9 @@ export function kinWithdrawnLine(row: MessageRow): string | null {
   if (withdrawn === undefined) return null;
   return `${row.own ? "You" : row.authorLabel} withdrew a message: ${withdrawn.why}`;
 }
+
+/** Under a message whose words its agent put in place after reading outside text (`afterReading`). */
+export const kinChangedAfterReading = (source: string) => msg`Changed after reading: ${{ source }}`;
 
 /** The mark under a changed message: an agent puts the current version in place, a person edits. */
 export function kinChangedMark(message: KinMessage, time: (iso: string) => string): string | null {

@@ -1,5 +1,5 @@
 // @effect-diagnostics globalDate:off globalTimers:off - Pure view helpers format a mail thread's date, and a held press waits on the device's timer, outside an Effect runtime.
-import { mFallback, msg, part, plural, type M } from "gt-i18n";
+import { mFallback, msg, part, plural, select, type M } from "gt-i18n";
 import {
   kinClaimText,
   kinMarkedParts,
@@ -55,6 +55,9 @@ const kinChoiceReplacedText = (decided: { readonly name: string; readonly label:
 export interface KinChoiceCardView {
   readonly orgId: KinWidget["orgId"];
   readonly widgetId: KinWidget["widgetId"];
+  /** The card's message: its draft's outside pictures are that message's to sign. */
+  readonly chatId: KinWidget["chatId"];
+  readonly messageId: KinWidget["messageId"];
   readonly revision: number;
   /** Asked for someone else: who asks, and through which agent, shown above the question. */
   readonly askedBy: string | null;
@@ -98,6 +101,8 @@ export interface KinChoiceCardView {
   } | null;
   /** What a send card would send, in full: shown instead of `detail`. */
   readonly send: KinSendView | null;
+  /** Whom the card asks, when the host named them; null on legacy cards. */
+  readonly addressedTo: KinChoiceCardState["addressedTo"] | null;
   /** A teammate's draft sent up for approval: rendered as a doc is, instead of `detail`. */
   readonly draft: KinChoiceDraftView | null;
   /** Who it asks: only they see Dismiss, and the host decides. */
@@ -224,6 +229,8 @@ export interface KinSendView {
  * the card draws `label` as its own words and `claim` apart, inside quotation marks it draws.
  */
 export interface KinSendCall {
+  /** On a teammate's held ask: who asked, and while it waits, why an owner or co-owner decides. */
+  readonly askedBy: string | null;
   readonly service: string;
   readonly tool: string;
   readonly says: { readonly label: string; readonly claim: string } | null;
@@ -370,22 +377,83 @@ export const KIN_SEND_COPY = {
 export const KIN_SEND_CHECKED = "I've checked the sent mail";
 
 /**
- * "An earlier try at this mail at 9:52 AM may already have gone…"; once Kin found the mail in the
- * account's sent mail (`seenInSentAt`), when it went and that the tick sends a second copy.
+ * "A mail “Quarterly figures” to ravi@… at 9:52 AM may already have gone…"; once Kin found it in
+ * the account's sent mail (`seenInSentAt`), when it went and that the tick sends a second copy.
+ * A try from a host that names no subject reads as "an earlier try at this mail".
  */
 export function kinMayHaveGoneLine(
-  sendTry: Pick<KinSendTry, "at" | "seenInSentAt">,
+  sendTry: Pick<KinSendTry, "at" | "seenInSentAt" | "subject" | "to" | "draftLeft">,
   now: Date = new Date(),
+  resolve: M = mFallback,
 ): string {
-  const when = (at: string) => {
-    const date = new Date(at);
-    return date.toDateString() === now.toDateString()
-      ? `at ${formatKinWhen(date, "time")}`
-      : `on ${formatKinWhen(date, "dayTime")}`;
-  };
-  return sendTry.seenInSentAt === undefined
-    ? `An earlier try at this mail ${when(sendTry.at)} may already have gone. Check the account's sent mail before you confirm.`
-    : `This mail went ${when(sendTry.seenInSentAt)} and is in the account's sent mail; ticking and confirming sends a second copy.`;
+  const line = kinMayHaveGoneSentence(sendTry, now, resolve);
+  return sendTry.draftLeft === true && sendTry.seenInSentAt === undefined
+    ? `${line} ${resolve(msg("If it didn't go, an unsent copy may still be in the mailbox's Drafts; delete it there so it doesn't go by mistake."))}`
+    : line;
+}
+
+function kinMayHaveGoneSentence(
+  sendTry: Pick<KinSendTry, "at" | "seenInSentAt" | "subject" | "to">,
+  now: Date,
+  resolve: M,
+): string {
+  const at = new Date(sendTry.seenInSentAt ?? sendTry.at);
+  const day = at.toDateString() === now.toDateString() ? "today" : "other";
+  const time = formatKinWhen(at, day === "today" ? "time" : "dayTime");
+  const subject = sendTry.subject;
+  const to =
+    sendTry.to === undefined || sendTry.to.length === 0 ? undefined : sendTry.to.join(", ");
+  if (sendTry.seenInSentAt !== undefined)
+    return resolve(
+      subject === undefined
+        ? msg`${select(
+            { day },
+            {
+              today: part`This mail went at ${{ time }} and is in the account's sent mail; ticking and confirming sends a second copy.`,
+              other: part`This mail went on ${{ time }} and is in the account's sent mail; ticking and confirming sends a second copy.`,
+            },
+          )}`
+        : to === undefined
+          ? msg`${select(
+              { day },
+              {
+                today: part`A mail “${{ subject }}” went at ${{ time }} and is in the account's sent mail; ticking and confirming sends a second copy.`,
+                other: part`A mail “${{ subject }}” went on ${{ time }} and is in the account's sent mail; ticking and confirming sends a second copy.`,
+              },
+            )}`
+          : msg`${select(
+              { day },
+              {
+                today: part`A mail “${{ subject }}” to ${{ to }} went at ${{ time }} and is in the account's sent mail; ticking and confirming sends a second copy.`,
+                other: part`A mail “${{ subject }}” to ${{ to }} went on ${{ time }} and is in the account's sent mail; ticking and confirming sends a second copy.`,
+              },
+            )}`,
+    );
+  return resolve(
+    subject === undefined
+      ? msg`${select(
+          { day },
+          {
+            today: part`An earlier try at this mail at ${{ time }} may already have gone. Check the account's sent mail before you confirm.`,
+            other: part`An earlier try at this mail on ${{ time }} may already have gone. Check the account's sent mail before you confirm.`,
+          },
+        )}`
+      : to === undefined
+        ? msg`${select(
+            { day },
+            {
+              today: part`A mail “${{ subject }}” at ${{ time }} may already have gone. Check the account's sent mail before you confirm.`,
+              other: part`A mail “${{ subject }}” on ${{ time }} may already have gone. Check the account's sent mail before you confirm.`,
+            },
+          )}`
+        : msg`${select(
+            { day },
+            {
+              today: part`A mail “${{ subject }}” to ${{ to }} at ${{ time }} may already have gone. Check the account's sent mail before you confirm.`,
+              other: part`A mail “${{ subject }}” to ${{ to }} on ${{ time }} may already have gone. Check the account's sent mail before you confirm.`,
+            },
+          )}`,
+  );
 }
 
 /** An open editor: the words as typed, bound to the card revision it was opened on. */
@@ -454,6 +522,7 @@ function kinSendView(
   send: KinSendCard,
   now: Date,
   confirmId: string | null,
+  settled: boolean,
   resolve: M,
 ): KinSendView {
   // Cards from before accounts carry only the account, in `from`.
@@ -546,23 +615,52 @@ function kinSendView(
       send.mayHaveGone === undefined || send.outcome !== null
         ? null
         : {
-            line: kinMayHaveGoneLine(send.mayHaveGone, now),
+            line: kinMayHaveGoneLine(send.mayHaveGone, now, resolve),
             tryId: send.mayHaveGone.tryId,
             at: send.mayHaveGone.at,
             confirmId,
           },
     call:
-      send.action === "call" && send.calendarDelete !== true ? kinSendCall(send, resolve) : null,
+      send.action === "call" && send.calendarDelete !== true
+        ? kinSendCall(send, settled, resolve)
+        : null,
   };
 }
 
-function kinSendCall(send: KinSendCard, resolve: M): KinSendCall {
+/** Who asked for a held call and, until it is settled, why it waits, in the reader's language. */
+function kinSendAskedBy(
+  askedBy: NonNullable<KinSendCard["askedBy"]>,
+  settled: boolean,
+  resolve: M = mFallback,
+): string {
+  const name = kinVisibleText(askedBy.name) || askedBy.name;
+  const asked = resolve(msg`${{ name }} asked for this.`);
+  if (settled) return asked;
+  const why =
+    askedBy.why === "money"
+      ? msg("It may send money, so it waits for an owner or co-owner.")
+      : askedBy.why === "mail"
+        ? msg("It may send mail, so it waits for an owner or co-owner.")
+        : askedBy.why === "delete"
+          ? msg("It may delete something for good, so it waits for an owner or co-owner.")
+          : askedBy.why === "access"
+            ? msg("It may change who has access, so it waits for an owner or co-owner.")
+            : askedBy.why === "unjudged"
+              ? msg(
+                  "Avalon Flow hasn't checked what this tool does yet, so it waits for an owner or co-owner.",
+                )
+              : msg("It waits for an owner or co-owner.");
+  return `${asked} ${resolve(why)}`;
+}
+
+function kinSendCall(send: KinSendCard, settled: boolean, resolve: M): KinSendCall {
   const service = kinVisibleText(send.service) || send.service;
   // Cut again here: a card stored before the host cut at quotation marks shows the same claim.
   const claim = kinClaimText(send.does ?? "");
   const args = kinCallArgs(send.body, resolve);
   const count = args?.length ?? 0;
   return {
+    askedBy: send.askedBy === undefined ? null : kinSendAskedBy(send.askedBy, settled, resolve),
     service,
     tool: kinVisibleText(send.subject) || send.subject,
     says: claim === "" ? null : { label: resolve(msg`${{ service }} says:`), claim },
@@ -655,11 +753,14 @@ export function kinChoiceCardView(
           card.send,
           now,
           card.options.find((option) => option.kind === "yes")?.optionId ?? null,
+          card.answer !== null || widget.closedAt !== null || card.send.outcome != null,
           resolve,
         );
   return {
     orgId: widget.orgId,
     widgetId: widget.widgetId,
+    chatId: widget.chatId,
+    messageId: widget.messageId,
     revision: widget.revision,
     askedBy: by === undefined ? null : line(by),
     // Answered, the title says what happened, never the question it asked.
@@ -700,6 +801,7 @@ export function kinChoiceCardView(
     options,
     image: card.image === undefined ? null : card.image,
     send,
+    addressedTo: card.addressedTo ?? null,
     answer:
       card.answer === null
         ? null
@@ -763,6 +865,30 @@ export function kinChoiceClosedLine(
 }
 
 export type KinChoicePhase = "open" | "answered" | "expired" | "dismissed";
+
+/**
+ * When a send card belongs to one specific teammate and someone else (such as an owner reading
+ * a shared chat) is viewing it, returns that teammate's id so the client hides the tap buttons
+ * and shows one plain line saying whose tap it is.
+ */
+export function kinSendTapOwner(
+  choice: Pick<KinChoiceCardView, "send" | "addressedTo">,
+  viewerPersonId: KinPersonId | null,
+): KinPersonId | null {
+  if (
+    choice.send === null ||
+    choice.addressedTo?.kind !== "person" ||
+    viewerPersonId === null ||
+    choice.addressedTo.personId === viewerPersonId
+  )
+    return null;
+  return choice.addressedTo.personId;
+}
+
+export const KIN_SEND_TAP_OWNER_COPY = {
+  onlyPerson: (name: string) => msg`Only ${{ name }} can confirm this.`,
+  onlyMailboxOwner: msg("Only the person this was asked of can confirm this."),
+} as const;
 
 export function kinChoicePhase(view: KinChoiceCardView, nowMs: number): KinChoicePhase {
   if (view.answer !== null) return "answered";

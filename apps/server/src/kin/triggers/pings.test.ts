@@ -30,6 +30,7 @@ import * as Cache from "../memory/MemoryCache.ts";
 import { authorise, fingerprint } from "../memory/sensitivity.ts";
 import { runKinMigrations } from "../persistence/KinMigrations.ts";
 import * as Pings from "./pings.ts";
+import { outsideSource, snapshotSource } from "../lead/OutsideContent.ts";
 
 const decodePerson = Schema.decodeEffect(KinPersonId);
 const decodeItem = Schema.decodeEffect(KinMemoryItemId);
@@ -96,21 +97,41 @@ function layer(
       Layer.unwrap(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          return Layer.mock(Memory.Memory)({
-            readItemQuietly: (_org, id) =>
-              Effect.gen(function* () {
-                assert.strictEqual(
-                  (yield* Effect.serviceOption(sql.transactionService))._tag,
-                  "None",
+          const readItem = (id: KinMemoryItemId) =>
+            Effect.gen(function* () {
+              assert.strictEqual(
+                (yield* Effect.serviceOption(sql.transactionService))._tag,
+                "None",
+              );
+              const current = yield* readHead(id);
+              const item = { head: { ...current, id }, body: "" };
+              if (teamKnows)
+                yield* authorise(orgId, id, fingerprint(item), "owner_setting").pipe(
+                  Effect.provideService(SqlClient.SqlClient, sql),
+                  Effect.orDie,
                 );
-                const current = yield* readHead(id);
-                const item = { head: { ...current, id }, body: "" };
-                if (teamKnows)
-                  yield* authorise(orgId, id, fingerprint(item), "owner_setting").pipe(
-                    Effect.provideService(SqlClient.SqlClient, sql),
-                    Effect.orDie,
-                  );
-                return item;
+              return item;
+            });
+          return Layer.mock(Memory.Memory)({
+            readItemQuietly: (_org, id) => readItem(id),
+            // The snapshot `readHead` describes: every pinged item, twice where it is duplicated.
+            items: () =>
+              Effect.gen(function* () {
+                const ids = yield* sql<{
+                  id: string;
+                }>`SELECT DISTINCT item_id AS id FROM kin_ping_items ORDER BY item_id`.pipe(
+                  Effect.orDie,
+                );
+                const items = [];
+                for (const { id } of ids) {
+                  const read = yield* readItem(KinMemoryItemId.make(id)).pipe(Effect.result);
+                  if (read._tag === "Success") items.push(read.success);
+                  else if (read.failure._tag === "MemoryDuplicateId") {
+                    const item = { head: { ...head, id: KinMemoryItemId.make(id) }, body: "" };
+                    items.push(item, item);
+                  }
+                }
+                return items;
               }),
             query: () =>
               Effect.gen(function* () {
@@ -647,7 +668,7 @@ describe("KinPings", () => {
     }).pipe(Effect.provide(layer())),
   );
 
-  it.effect("bounds batches and delivers the remainder on the next sweep", () =>
+  it.effect("delivers every waiting ping in one sweep, past what 16,000 characters held", () =>
     Effect.gen(function* () {
       yield* seed;
       const pings = yield* Pings.KinPings;
@@ -665,21 +686,94 @@ describe("KinPings", () => {
         body: string;
       }>`SELECT body FROM kin_messages WHERE org_id = ${orgId} ORDER BY seq`;
       assert.lengthOf(first, 1);
-      assert.isAtMost(first[0]!.body.length, 16_000);
-      const delivered =
-        yield* sql`SELECT item_id FROM kin_ping_ledger WHERE org_id = ${orgId} ORDER BY item_id`;
-      assert.isAbove(delivered.length, 0);
-      assert.isBelow(delivered.length, 40);
-      for (let i = 0; i < 4; i++) yield* pings.sweep(orgId);
+      assert.isAbove(first[0]!.body.length, 16_000);
       assert.lengthOf(
         yield* sql`SELECT item_id FROM kin_ping_ledger WHERE org_id = ${orgId} ORDER BY item_id`,
         40,
       );
-      const messages = yield* sql<{
-        body: string;
-      }>`SELECT body FROM kin_messages WHERE org_id = ${orgId} ORDER BY seq`;
-      for (const message of messages) assert.isAtMost(message.body.length, 16_000);
     }).pipe(Effect.provide(layer())),
+  );
+
+  it.effect("a sweep's reads stay the same however many pings are open", () =>
+    Effect.gen(function* () {
+      // Reads in the sweep's transaction: delivering the day's batch, then a sweep with nothing new.
+      const readsFor = (open: number) =>
+        Effect.gen(function* () {
+          yield* seed;
+          const pings = yield* Pings.KinPings;
+          const sql = yield* SqlClient.SqlClient;
+          yield* TestClock.setTime(Date.parse("2026-11-01T15:00:00Z"));
+          for (let i = 0; i < open; i++)
+            yield* pings.put({ ...request, itemId: yield* decodeItem(`count-${i}`) });
+          const reads = yield* Ref.make(0);
+          const counted = pings.sweep(orgId).pipe(
+            Effect.provideService(Statement.CurrentTransformer, (statement) =>
+              Effect.gen(function* () {
+                if (
+                  /^\s*(SELECT|WITH)\b/i.test(statement.compile()[0]) &&
+                  (yield* Effect.serviceOption(sql.transactionService))._tag === "Some"
+                )
+                  yield* Ref.update(reads, (n) => n + 1);
+                return statement;
+              }),
+            ),
+            Effect.andThen(Ref.getAndSet(reads, 0)),
+          );
+          const delivered = yield* counted;
+          const steady = yield* counted;
+          assert.lengthOf(
+            yield* sql`SELECT item_id FROM kin_ping_ledger WHERE org_id = ${orgId} ORDER BY item_id`,
+            open,
+          );
+          return { delivered, steady };
+        }).pipe(Effect.provide(layer()));
+      const few = yield* readsFor(2);
+      const many = yield* readsFor(8);
+      assert.isAbove(few.steady, 0);
+      assert.deepStrictEqual(many, few);
+    }),
+  );
+
+  it.effect(
+    "a chase and its escalation carry the stamp of an item made after an outside read",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const pings = yield* Pings.KinPings;
+        const sql = yield* SqlClient.SqlClient;
+        const stamp = outsideSource("conn-mail", [
+          {
+            k: "mail",
+            id: "conn-mail",
+            from: "Lena Rao <lena@brightwell.example>",
+            subject: "Due",
+          },
+        ]);
+        yield* snapshotSource({ orgId, wakeupId: "marked-wake" }, "item", false, stamp);
+        yield* TestClock.setTime(Date.parse("2026-10-31T14:00:00Z"));
+        yield* pings.put(request);
+        yield* pings.put({ ...request, itemId: yield* decodeItem("item-2") });
+        yield* pings.sweep(orgId);
+        yield* TestClock.setTime(Date.parse("2026-11-01T15:00:00Z"));
+        yield* pings.sweep(orgId);
+        const notices = yield* sql<{ chatId: string; body: string; stamp: string | null }>`SELECT
+          m.chat_id AS "chatId", m.body,
+          (SELECT o.outside_from FROM kin_event_outside o WHERE o.org_id = m.org_id
+            AND o.event_id = 'notice-outside:' || m.message_id) AS stamp
+        FROM kin_messages m WHERE m.org_id = ${orgId} AND m.author_kind = 'system' ORDER BY m.seq`;
+        const escalations = notices.filter((notice) => notice.chatId === ownerChatId);
+        assert.lengthOf(escalations, 2);
+        // Each notice quoting the marked item carries its stamp; the clean item's escalation none.
+        for (const notice of notices)
+          assert.strictEqual(
+            notice.stamp,
+            /\bitem: /.test(notice.body) ? stamp : null,
+            notice.body,
+          );
+        assert.isTrue(notices.some((notice) => notice.chatId === chatId && notice.stamp === stamp));
+        assert.isTrue(escalations.some((notice) => notice.stamp === stamp));
+        assert.isTrue(escalations.some((notice) => notice.stamp === null));
+      }).pipe(Effect.provide(layer())),
   );
 
   it.effect("escalates once per item across recipients and resolves on closure", () =>

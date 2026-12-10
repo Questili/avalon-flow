@@ -20,7 +20,9 @@ import {
 } from "@t3tools/client-runtime/kin/kinProfiles";
 import { kinFeedViewer } from "@t3tools/client-runtime/kin/kinChatFeed";
 import {
+  kinGroupClears,
   kinGroupCountLabel,
+  kinGroupDeletes,
   kinGroupManaged,
   kinGroupMemberViews,
   kinGroupNameCheck,
@@ -193,15 +195,15 @@ function KinGroupDetails(props: {
   const { environmentId, orgId, group, personId } = props;
   const { chatId } = group.chat;
   const taskChat = group.chat.task !== undefined;
-  const members = kinGroupMemberViews(group, personId, props.retiredAgents);
+  const members = kinGroupMemberViews(group, personId, props.retiredAgents, resolve);
   const leads = members.filter((member) => member.kind === "lead");
   // Only an agent still at work can be chosen to answer.
   const answerers = leads.filter((lead) => !lead.retired);
   const silent = leads.find((lead) => lead.answers && lead.retired) ?? null;
-  const manages = kinGroupManaged(group, {
-    personId,
-    ownerLevel: useKinIsOwnerLevel(environmentId),
-  });
+  const ownerLevel = useKinIsOwnerLevel(environmentId);
+  const manages = kinGroupManaged(group, { personId, ownerLevel });
+  const clears = kinGroupClears(group, { personId, ownerLevel });
+  const deletes = kinGroupDeletes(group, { personId, ownerLevel });
   // The host decides again on every call; this only hides what it would refuse.
   const canChange = useAtomValue(kinClient.groupRename.permissionAtom(environmentId)) && manages;
   // Where the answerer is chosen, its row needn't say the same words again.
@@ -218,7 +220,8 @@ function KinGroupDetails(props: {
   const setLead = useAtomCommand(kinClient.groupSetLead, { reportFailure: false });
   const removeMember = useAtomCommand(kinClient.groupRemoveMember, { reportFailure: false });
   const deleteGroup = useAtomCommand(kinClient.groupDelete, { reportFailure: false });
-  const canClear = useAtomValue(kinClient.clear.permissionAtom(environmentId)) && canChange;
+  const canClear =
+    useAtomValue(kinClient.clear.permissionAtom(environmentId)) && canChange && clears;
   const clear = useAtomCommand(kinClient.clear, { reportFailure: false });
   const preview = useAtomCommand(kinClient.clearPreview, { reportFailure: false });
   const [problem, setProblem] = useState<string | null>(null);
@@ -330,7 +333,7 @@ function KinGroupDetails(props: {
   const current =
     confirming !== null &&
     confirming.chatId === chatId &&
-    (confirming.kind === "delete" ? canChange : canClear)
+    (confirming.kind === "delete" ? canChange && deletes : canClear)
       ? confirming
       : null;
   if (confirming !== null && current === null) setConfirming(null);
@@ -391,7 +394,7 @@ function KinGroupDetails(props: {
       {problem === null ? null : <ErrorBanner message={problem} />}
       <ListSection title="Members" footer={membersFooter}>
         {members.map((member, index) => {
-          const removable = canChange && member.kind !== "owner" && !member.you;
+          const removable = canChange && member.kind !== "owner" && !member.you && !member.keptIn;
           // The host keeps the task's holder in its chat; say why Remove isn't there.
           const stays = removable && member.holdsTask;
           const removing = busy === member.memberId;
@@ -502,7 +505,9 @@ function KinGroupDetails(props: {
       ) : null}
       {canChange && current === null && (!taskChat || canClear) ? (
         <ListSection
-          {...(taskChat ? {} : { footer: gt`Deleting closes the group for everyone in it.` })}
+          {...(taskChat || !deletes
+            ? {}
+            : { footer: gt`Deleting closes the group for everyone in it.` })}
         >
           {/* A task's chat keeps its task's name and goes with its task. */}
           {taskChat ? null : (
@@ -526,7 +531,7 @@ function KinGroupDetails(props: {
               />
             </View>
           ) : null}
-          {taskChat ? null : (
+          {taskChat || !deletes ? null : (
             <View className="border-t border-border-subtle">
               <ListActionRow
                 label={gt`Delete group`}

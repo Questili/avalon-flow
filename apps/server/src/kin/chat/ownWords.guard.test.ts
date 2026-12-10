@@ -19,7 +19,7 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "kin/arrivals/proposeMailRule.ts": [0, 2, 0, OWN_WORD],
   "kin/blocks/KinBlocks.ts": [0, 4, 0, SHOWN],
   "kin/chat/KinChatRepository.ts": [2, 0, 0, SHOWN],
-  "kin/chat/KinChatService.ts": [5, 0, 0, SHOWN],
+  "kin/chat/KinChatService.ts": [6, 0, 0, SHOWN],
   "kin/chat/KinGroups.ts": [1, 0, 0, SHOWN],
   "kin/chat/inboxGroupRows.ts": [1, 0, 0, SHOWN],
   "kin/chat/messageView.ts": [1, 0, 0, SHOWN],
@@ -41,7 +41,7 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "kin/lead/LeadAccess.ts": [0, 1, 0, SHOWN],
   // Grades key-sent words "external", below a copy's "member": both are not typed.
   "kin/lead/LeadMemory.ts": [0, 0, 1, OWN_WORD],
-  "kin/lead/LeadPrompt.ts": [7, 5, 0, SHOWN],
+  "kin/lead/LeadPrompt.ts": [8, 5, 0, SHOWN],
   "kin/lead/OwnerNotices.restart.ts": [0, 2, 0, ROUTINE],
   "kin/lead/OutsideContent.ts": [0, 1, 0, OWN_WORD],
   "kin/lead/Retirement.ts": [1, 0, 0, SHOWN],
@@ -77,6 +77,8 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "kin/why/triggerSources.ts": [1, 0, 0, SHOWN],
   "kin/why/turnWrites.ts": [1, 0, 0, SHOWN],
   "kin/work/bills.ts": [1, 2, 0, OWN_WORD],
+  // A doc page a coding agent wrote through a key is decided as a key's send: it waits for a tap.
+  "kin/work/docFiles.ts": [0, 0, 2, OWN_WORD],
   // `fileNamed` finds the owner's own file, a take-private copy's too; the password is the word.
   // `hideTyped` hides a typed value wherever it stands; hiding more is the safe side.
   "kin/work/leadStatements.ts": [2, 0, 2, OWN_WORD],

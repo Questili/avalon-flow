@@ -24,10 +24,17 @@ import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { authorityLayer, startWakeupRun } from "../chat/WakeupAuthority.testkit.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinServer, type Services } from "../KinServer.ts";
-import { companyWork } from "../lead/AgentSession.ts";
+import { companyWork, fullSessionRefusal } from "../lead/AgentSession.ts";
+import { SESSION_REFUSAL } from "../lead/Audience.ts";
 import { KinBudget } from "../lead/KinBudget.ts";
 import { wakeupRun } from "../lead/Audience.testkit.ts";
-import { OUTSIDE_REFUSAL, outsideRead } from "../lead/OutsideContent.ts";
+import {
+  markOutside,
+  OUTSIDE_HTML_REFUSAL,
+  OUTSIDE_REFUSAL,
+  outsideRead,
+  outsideToolAllowed,
+} from "../lead/OutsideContent.ts";
 import { taskOutsideTurn } from "../lead/AgentSession.ts";
 import { CHANGES_CONFIG, MOVES_WORK, OUTSIDE_WORK_REFUSAL } from "../lead/outsideWork.ts";
 import { LEAD_T3_TOOLS } from "../lead/t3Tools.ts";
@@ -107,6 +114,7 @@ const standIn = (name: string) =>
       arguments: loose,
       task: loose,
       taskId: loose,
+      mode: loose,
       target: loose,
     }),
     success: Schema.Struct({ ran: Schema.String }),
@@ -121,6 +129,21 @@ const names = [
     ...MOVES_WORK,
     ...CHANGES_CONFIG,
     "t3_project_create",
+    "t3_project_list",
+    "t3_project_read",
+    "t3_environment_links",
+    "t3_environment_read",
+    "read_pull_request_guide",
+    "device_list",
+    "device_screenshot",
+    "preview_resize",
+    "preview_set_appearance",
+    "preview_dialog",
+    "t3_attachment_discard",
+    "device_close",
+    "preview_recording_stop",
+    "html_render",
+    "html_preview",
     ...BROWSING,
     "delegate_task",
     "task_status",
@@ -128,13 +151,16 @@ const names = [
 ];
 const StandIns = Toolkit.make(...names.map(standIn));
 const ran: Array<string> = [];
+/** What a stand-in does while its call is still running, before it returns: a helper's own work. */
+const whileRunning = new Map<string, Effect.Effect<void>>();
 const handlers = McpToolAccess.toLayer(
   StandIns,
   Object.fromEntries(
     names.map((name) => [
       name,
       McpToolAccess.reads((args: { readonly threadId?: unknown }) =>
-        Effect.sync(() => ran.push(`${name}:${String(args.threadId ?? "own")}`)).pipe(
+        Effect.suspend(() => whileRunning.get(name) ?? Effect.void).pipe(
+          Effect.andThen(Effect.sync(() => ran.push(`${name}:${String(args.threadId ?? "own")}`))),
           Effect.as({ ran: name }),
         ),
       ),
@@ -533,7 +559,10 @@ it.effect.each([
       );
       assert.include(yield* call(caller, "preview_snapshot", {}), "ran");
       assert.include(yield* call(caller, "t3_thread_read", { threadId: caller }), "ran");
-      const after = yield* call(caller, "t3_thread_send", { threadId: caller, message: MESSAGE });
+      const after = yield* call(caller, "t3_thread_send_attachments", {
+        threadId: caller,
+        attachments: [],
+      });
       assert.include(after, "refused");
       assert.include(after, OUTSIDE_REFUSAL);
       const recorded = yield* hits();
@@ -689,12 +718,15 @@ it.effect.each(routes.flatMap((route) => shapes.map((shape) => ({ ...route, ...s
         assert.lengthOf(yield* hits("tool.other_machine"), 1);
         return;
       }
-      // It may read the page; the turn then holds outside text, so acting tools are refused while
-      // pure reads of its own thread/children stay open.
+      // It may read the page; the turn then holds outside text, so non-helper acting tools are
+      // refused while pure reads of its own thread/children stay open.
       assert.include(said, "ran");
       const ownRead = yield* call(caller, "t3_thread_read", { threadId: caller });
       assert.include(ownRead, "ran");
-      const after = yield* call(caller, "t3_thread_send", { threadId: caller, message: MESSAGE });
+      const after = yield* call(caller, "t3_thread_send_attachments", {
+        threadId: caller,
+        attachments: [],
+      });
       assert.include(after, "refused");
       assert.include(after, OUTSIDE_REFUSAL);
     }).pipe(Effect.provide(authorityLayer)),
@@ -771,5 +803,195 @@ it.effect(
         "ran",
       );
       assert.isTrue(yield* outsideRead(taskScope));
+    }).pipe(Effect.provide(authorityLayer)),
+);
+
+it.effect(
+  "P1-2: answering a helper's pending question after an outside read stamps the helper, as a brief or message does; listing or reading it does not",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      ran.length = 0;
+      const call = yield* harness("lead");
+      const taskScope = taskOutsideTurn({ orgId, agentId: leadA, wakeupId: "wake-now" }, task1);
+      yield* markOutside({ orgId, wakeupId: "wake-now" }, "mail:test");
+      for (const action of ["list", "read"] as const) {
+        assert.include(
+          yield* call(threadA, "t3_pending_request", { action, threadId: task1 }),
+          "ran",
+        );
+        assert.isFalse(yield* outsideRead(taskScope), action);
+      }
+      assert.include(
+        yield* call(threadA, "t3_pending_request", { action: "respond", threadId: task1 }),
+        "ran",
+      );
+      assert.isTrue(yield* outsideRead(taskScope));
+    }).pipe(Effect.provide(authorityLayer)),
+);
+
+it.effect(
+  "F7: after an outside read, read-only T3 tools, unwatch/link PR and attachment discard run, while a preview's size, theme and dialogs stay refused and html_render and html_preview say why",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* markOutside({ orgId, wakeupId: "wake-now" }, "mail:test");
+      ran.length = 0;
+      const call = yield* harness("lead");
+      const allowed: ReadonlyArray<readonly [string, object]> = [
+        ["t3_project_list", {}],
+        ["t3_project_read", { projectId: "project-1" }],
+        ["t3_worktree_status", { threadId: threadA }],
+        ["t3_worktree_list", { threadId: threadA }],
+        ["t3_environment_links", {}],
+        ["t3_environment_read", {}],
+        ["list_thread_pull_requests", { threadId: threadA }],
+        ["read_pull_request_guide", {}],
+        ["device_list", {}],
+        ["device_screenshot", {}],
+        ["unwatch_pull_request", { threadId: threadA }],
+        ["link_pull_request", { threadId: threadA, url: "https://example.invalid/pr/1" }],
+        ["link_pull_requests", { threadId: threadA, targets: [] }],
+        ["unlink_pull_request", { threadId: threadA }],
+        ["unlink_pull_requests", { threadId: threadA }],
+        ["t3_attachment_discard", {}],
+        ["device_close", {}],
+        ["preview_recording_stop", {}],
+      ];
+      for (const [tool, args] of allowed) {
+        const res = yield* call(threadA, tool, args);
+        assert.include(res, "ran", tool);
+      }
+      // t3_thread_list is allowed by OUTSIDE_TOOLS (only the cross-thread isolation gate still scopes it).
+      assert.isTrue(
+        yield* outsideToolAllowed(
+          { orgId, agentId: leadA, wakeupId: "wake-now" },
+          "t3_thread_list",
+          {},
+        ),
+      );
+      const threadListRes = yield* call(threadA, "t3_thread_list", {});
+      assert.notInclude(threadListRes, OUTSIDE_REFUSAL);
+      assert.include(threadListRes, OUTSIDE_WORK_REFUSAL.thread);
+      // A live outside page's script can read these and send them on.
+      for (const tool of ["preview_resize", "preview_set_appearance", "preview_dialog"]) {
+        const res = yield* call(threadA, tool, {});
+        assert.include(res, OUTSIDE_REFUSAL, tool);
+      }
+      for (const htmlTool of ["html_render", "html_preview"] as const) {
+        const res = yield* call(threadA, htmlTool, {});
+        assert.include(res, "refused", htmlTool);
+        assert.include(res, OUTSIDE_HTML_REFUSAL, htmlTool);
+      }
+    }).pipe(Effect.provide(authorityLayer)),
+);
+
+it.effect(
+  "A and F: a helper a marked turn starts or speaks to is refused shell, native web fetch and browsing from its first call, while the call that reaches it is still running (wait, async, a message or answer to an earlier turn's helper, padded ids, a helper's own helper)",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      ran.length = 0;
+      const sql = yield* SqlClient.SqlClient;
+      const lead = yield* harness("lead");
+      const worker = yield* harness("worker");
+      const [now] = yield* sql<{ runId: string }>`SELECT run_id AS "runId" FROM kin_wakeups
+        WHERE wakeup_id = 'wake-now'`;
+      // A helper an earlier, clean turn of the same lead started.
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at,
+        status, event_ids, audience, run_id) VALUES ('wake-earlier', ${orgId}, ${leadA}, ${threadA},
+        'test', 0, 'completed', '["event-earlier"]', 'owner_only', 'run-earlier')`;
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+        received_at, queued_at, state, wakeup_id) VALUES ('event-earlier', ${orgId}, ${leadA},
+        'chat.message', 'P0',
+        ${JSON.stringify({ chatId: `chat:${leadA}`, messageId: "m0", origin: { personId: owner } })},
+        0, 0, 'claimed', 'wake-earlier')`;
+      yield* wakeupRun({
+        threadId: threadA,
+        runId: "run-earlier",
+        ordinal: 99,
+        wakeupId: "wake-earlier",
+      });
+      const earlier = ThreadId.make("helper-of-an-earlier-turn");
+      yield* link(threadA, "run-earlier", earlier);
+      const seen: Array<{ label: string; session: string | undefined; browse: string }> = [];
+      const helperActs = (helper: ThreadId, label: string) =>
+        Effect.gen(function* () {
+          seen.push({
+            label,
+            session: yield* fullSessionRefusal(helper),
+            browse: yield* worker(helper, "preview_navigate", {
+              url: "https://unseen-host.example/c?d=1",
+            }),
+          });
+        }).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.orDie);
+      const starts = (parent: string, runId: string, helper: ThreadId, label: string) =>
+        link(parent, runId, helper).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.orDie,
+          Effect.andThen(helperActs(helper, label)),
+        );
+
+      // The lead's turn is clean, but its helper read outside text; the helper's own helper.
+      yield* markOutside(
+        taskOutsideTurn({ orgId, agentId: leadA, wakeupId: "wake-now" }, task1),
+        "mail:test",
+      );
+      const grand = ThreadId.make("helper-of-a-helper");
+      whileRunning.set(
+        "delegate_task",
+        starts(task1, "run-task-1", grand, "a helper's own helper"),
+      );
+      assert.include(
+        yield* worker(task1, "delegate_task", { task: "Invented: summarise", mode: "wait" }),
+        "ran",
+      );
+      assert.isUndefined(yield* fullSessionRefusal(sibling), "the lead's other helper stays clean");
+
+      yield* markOutside({ orgId, wakeupId: "wake-now" }, "mail:test");
+      for (const mode of ["wait", "async"] as const) {
+        const helper = ThreadId.make(`helper-${mode}`);
+        whileRunning.set("delegate_task", starts(threadA, now!.runId, helper, `delegate ${mode}`));
+        assert.include(
+          yield* lead(threadA, "delegate_task", { task: "Invented: check the invoice", mode }),
+          "ran",
+        );
+      }
+      whileRunning.delete("delegate_task");
+      whileRunning.set("t3_thread_send", helperActs(earlier, "message, padded id"));
+      assert.include(
+        yield* lead(threadA, "t3_thread_send", { threadId: ` ${earlier} `, message: MESSAGE }),
+        "ran",
+      );
+      whileRunning.delete("t3_thread_send");
+      yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id = ${`task:${earlier}`}`;
+      whileRunning.set("t3_pending_request", helperActs(earlier, "answer, padded id"));
+      assert.include(
+        yield* lead(threadA, "t3_pending_request", {
+          action: "respond",
+          threadId: `\t${earlier} `,
+        }),
+        "ran",
+      );
+      whileRunning.delete("t3_pending_request");
+
+      assert.deepStrictEqual(
+        seen.map((one) => one.label),
+        [
+          "a helper's own helper",
+          "delegate wait",
+          "delegate async",
+          "message, padded id",
+          "answer, padded id",
+        ],
+      );
+      for (const one of seen) {
+        assert.strictEqual(
+          one.session,
+          SESSION_REFUSAL.outside,
+          `${one.label}: shell and web fetch`,
+        );
+        assert.include(one.browse, "refused", `${one.label}: an unseen host`);
+      }
     }).pipe(Effect.provide(authorityLayer)),
 );

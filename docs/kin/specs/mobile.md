@@ -66,7 +66,7 @@ Connection state per environment is an `EnvironmentConnectionPhase`: `available 
 
 All Avalon Flow code lives in `apps/mobile/src/features/chats/`. It reaches upstream through three hooks:
 
-1. **Routes.** `Stack.tsx` spreads `...KIN_SCREENS` into the root `screens` map, next to `...SETTINGS_SCREENS`. That is one import and one line. Avalon Flow's routes:
+1. **Routes.** `apps/mobile/src/Stack.tsx` imports `createWorkspaceStackNavigator` and `AdaptiveWorkspaceLayout` from `apps/mobile/src/lib/kinOnlyStackNavigator.ts`, which wraps the navigator via `withKin` to register `KIN_SCREENS` before `SettingsLegal` (or at the end), swap `screens.Home` to `AppHomeScreen` (rendering `KinHomeScreen` in `KIN_ONLY` builds), and filter routes in `KIN_ONLY` builds. Avalon Flow's routes:
 
 | Route             | Linking path                              | Preset                                     | Screen                                           |
 | ----------------- | ----------------------------------------- | ------------------------------------------ | ------------------------------------------------ |
@@ -301,7 +301,8 @@ and “Approvals were removed from Avalon Flow.” It has no action buttons or s
 New, all under `apps/mobile/src/features/chats/` unless noted:
 
 - `routes.tsx`: Avalon Flow's root-stack screens, including `KinCompanyChats` for old notifications.
-- `KinHomeEntry.tsx`, `KinChatsScreen.tsx`, `KinChatScreen.tsx`, `KinWaitingScreen.tsx`
+- `apps/mobile/src/lib/kinOnlyStackNavigator.ts`: wraps `createWorkspaceStackNavigator` (`withKin`) to register `KIN_SCREENS`, swap `Home` to `AppHomeScreen`, and filter `KIN_ONLY` routes.
+- `KinHomeScreen.tsx`, `KinChatsScreen.tsx`, `KinChatScreen.tsx`, `KinWaitingScreen.tsx`
 - `components/KinAvatar.tsx`, `KinChatRow.tsx`, `KinWaitingBanner.tsx`, `KinMessageBubble.tsx`, `KinFoldLine.tsx`, `KinComposer.tsx`, `KinScreenState.tsx` (the state table as one component)
 - `widgets/KinWidgetView.tsx`, `KinTaskCard.tsx`, `KinDeferralCard.tsx`, `KinApprovalCard.tsx`, `kinCardPresentation.ts` (pure copy and format functions, unit-tested)
 - `state/kinClient.ts`, `state/kinStreams.ts`, `state/kinCache.ts`, `state/useKinHost.ts`, `state/kinOutbox.ts`, `state/kinInboxModel.ts` (sorting, merge of deltas, unit-tested)
@@ -310,19 +311,18 @@ New, all under `apps/mobile/src/features/chats/` unless noted:
 
 Upstream files touched, one hook each:
 
-| File                                                              | Hook                                                                                                                                                          |
-| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/mobile/src/Stack.tsx`                                       | `import { KIN_SCREENS } from "./features/chats/routes";` and `...KIN_SCREENS,` in `screens`                                                                   |
-| `apps/mobile/src/features/home/HomeScreen.tsx`                    | `import { KinHomeEntry } ...` and `<KinHomeEntry />` after `{listHeader}` in `v2ListHeader`                                                                   |
-| `apps/mobile/src/App.tsx`                                         | `import { installKin } ...` and `installKin(linkToAppPath),` in `appServiceDisposers`, before `installAgentNotificationNavigation` (outbox and notifications) |
-| `apps/mobile/src/connection/platform.ts`                          | `import { clearKinOutboxEnvironment } ...` and its call in `layerEnvironmentOwnedDataCleanup`, beside the thread outbox                                       |
-| `apps/mobile/src/components/ComposerEditor.tsx`                   | `pasteContext?: boolean` prop: `false` keeps pasted context as plain text, since Avalon Flow sends text only                                                  |
-| `apps/mobile/src/features/development/ComponentCatalogScreen.tsx` | a "Avalon Flow" page rendering `<KinChatsCatalog />` (dev builds only)                                                                                        |
-| `apps/mobile/src/persistence/mobile-database.ts`                  | `"kin",` in `ClientCacheKind`                                                                                                                                 |
-| `apps/mobile/src/features/threads/McpAppWebView.tsx`              | `export` on `function outerDocument` (TRIG-19)                                                                                                                |
-| `packages/client-runtime/src/rpc/client.ts`                       | Avalon Flow stream tags in `EnvironmentSubscriptionRpcTag` (one line per tag)                                                                                 |
-| `packages/client-runtime/package.json`                            | the `./kin-push` export                                                                                                                                       |
-| `apps/mobile/vite.config.ts`                                      | `"src/features/chats/**/*.test.tsx",` in `reactTests` (only if Avalon Flow adds component tests; none yet)                                                    |
+| File                                                              | Hook                                                                                                                                                                                                            |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/mobile/src/Stack.tsx`                                       | imports `createWorkspaceStackNavigator` and `AdaptiveWorkspaceLayout` from `./lib/kinOnlyStackNavigator` (`withKin` registers `KIN_SCREENS` before `SettingsLegal` and swaps `screens.Home` to `AppHomeScreen`) |
+| `apps/mobile/src/App.tsx`                                         | `import { installKin } ...` and `installKin(linkToAppPath),` in `appServiceDisposers`, before `installAgentNotificationNavigation` (outbox and notifications)                                                   |
+| `apps/mobile/src/connection/platform.ts`                          | `import { clearKinOutboxEnvironment } ...` and its call in `layerEnvironmentOwnedDataCleanup`, beside the thread outbox                                                                                         |
+| `apps/mobile/src/components/ComposerEditor.tsx`                   | `pasteContext?: boolean` prop: `false` keeps pasted context as plain text, since Avalon Flow sends text only                                                                                                    |
+| `apps/mobile/src/features/development/ComponentCatalogScreen.tsx` | a "Avalon Flow" page rendering `<KinChatsCatalog />` (dev builds only)                                                                                                                                          |
+| `apps/mobile/src/persistence/mobile-database.ts`                  | `"kin",` in `ClientCacheKind`                                                                                                                                                                                   |
+| `apps/mobile/src/features/threads/McpAppWebView.tsx`              | `export` on `function outerDocument` (TRIG-19)                                                                                                                                                                  |
+| `packages/client-runtime/src/rpc/client.ts`                       | Avalon Flow stream tags in `EnvironmentSubscriptionRpcTag` (one line per tag)                                                                                                                                   |
+| `packages/client-runtime/package.json`                            | the `./kin-push` export                                                                                                                                                                                         |
+| `apps/mobile/vite.config.ts`                                      | `"src/features/chats/**/*.test.tsx",` in `reactTests` (only if Avalon Flow adds component tests; none yet)                                                                                                      |
 
 ## Interfaces to other specs
 

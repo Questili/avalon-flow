@@ -60,7 +60,14 @@ import { taskAdmitted } from "./KinToolGate.ts";
 import { KinBudget } from "../lead/KinBudget.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
+import {
+  ADDRESS_IN_TITLE,
+  outsideSource,
+  outsideStamp,
+  stampNotice,
+} from "../lead/OutsideContent.ts";
 import { KinChatToolkit, handlers, agentServices } from "./KinChatToolkit.ts";
+import * as KinChatToolkitModule from "./KinChatToolkit.ts";
 import { advertisedJsonSchema } from "../../mcp/advertisedJsonSchema.ts";
 
 const threadId = ThreadId.make("lead-thread");
@@ -474,7 +481,7 @@ it.effect("an owner-only turn posts nothing where a teammate reads, and the owne
         intent: "evidence",
       })).isError,
     );
-    // Nor where a teammate once read: a group stays shared after everyone else leaves.
+    // Once the last non-owner-level teammate leaves, owner-only access returns at once.
     const groups = Context.get(Option.getOrThrow((yield* Kin.KinServer).services), KinGroups);
     const past = yield* groups.create([person], {
       orgId: person.orgId,
@@ -488,21 +495,18 @@ it.effect("an owner-only turn posts nothing where a teammate reads, and the owne
       chatId: past.chatId,
       memberId: KinMemberId.make(left!.memberId),
     });
-    assert.include(
-      errorOf(
-        yield* call("kin_chat_post", {
-          chatId: past.chatId,
-          body: "Invented private brief",
-          intent: "evidence",
-          clientMessageId: "routine-3",
-        }),
-      ),
-      { reason: "not_allowed", message: PRIVATE_DESTINATION },
+    assert.isFalse(
+      (yield* call("kin_chat_post", {
+        chatId: past.chatId,
+        body: "Invented private brief",
+        intent: "evidence",
+        clientMessageId: "routine-3",
+      })).isError,
     );
     assert.deepStrictEqual(
       yield* sql`SELECT body FROM kin_messages WHERE chat_id = ${past.chatId}
         AND author_kind = 'agent' ORDER BY seq`,
-      [],
+      [{ body: "Invented private brief" }],
     );
 
     // A message written for the teammate reaches their own chat with the lead (H03), checked
@@ -1543,8 +1547,165 @@ it.effect.each([false, true])(
     }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
 );
 
+it("a part of one long message never splits a character", () => {
+  const body = `${"x".repeat(15_999)}${"😀".repeat(10)}`;
+  const message = { chatId: "chat-1", messageId: "m-1", body } as never;
+  const first = KinChatToolkitModule.pageForAgent(message, 0).body;
+  // 15,999 + one emoji would end on half of the next one: the part stops before it.
+  assert.isTrue(first.startsWith(`${"x".repeat(15_999)}\n\n[`));
+  assert.include(first, "start 15999.]");
+  const rest = KinChatToolkitModule.pageForAgent(message, 16_000).body;
+  assert.isTrue(rest.startsWith("😀"));
+});
+
 it("kin_chat_post description does not advertise unenforced notice or wake-up caps", () => {
   const description = KinChatToolkit.tools.kin_chat_post.description ?? "";
   assert.notMatch(description, /at most 10 per chat per hour/i);
   assert.notMatch(description, /at most 8 messages per chat/i);
 });
+
+it.effect(
+  "an agent's chat read cuts a long body with a pointer, and reads that message on, part by part",
+  () =>
+    Effect.gen(function* () {
+      const { chat } = yield* seed();
+      const long = `${"word ".repeat(5_000)}LAST`;
+      const posted = yield* call("kin_chat_post", {
+        chatId: chat.chatId,
+        body: long,
+        intent: "evidence",
+        clientMessageId: "long-body",
+      });
+      assert.isFalse(posted.isError);
+      const textOf = (result: McpSchema.CallToolResult) =>
+        result.content.find((item) => item.type === "text")?.text ?? "";
+      const { messageId } = JSON.parse(textOf(posted)) as { messageId: string };
+      assert.notInclude(textOf(posted), "LAST");
+      const listed = yield* call("kin_chat_read", { chatId: chat.chatId });
+      const page = JSON.parse(textOf(listed)) as ReadonlyArray<{ messageId: string; body: string }>;
+      const shown = page.find((message) => message.messageId === messageId)!;
+      assert.notInclude(shown.body, "LAST");
+      assert.isAtMost(shown.body.length, 16_200);
+      assert.include(
+        shown.body,
+        `continues: 9005 more characters; read on: kin_chat_read with chatId ${chat.chatId}, messageId ${messageId}, start ${long.length - 9005}.]`,
+      );
+      assert.isTrue(page.some((message) => message.body === "Owner question"));
+      // By its id it reads part by part, each saying where the next starts, until the end.
+      const partOf = Effect.fn("test.partOf")(function* (start?: number) {
+        const result = yield* call("kin_chat_read", {
+          chatId: chat.chatId,
+          messageId,
+          ...(start === undefined ? {} : { start }),
+        });
+        return (JSON.parse(textOf(result)) as ReadonlyArray<{ body: string }>)[0]!.body;
+      });
+      const first = yield* partOf();
+      assert.isTrue(
+        first.endsWith(
+          `\n\n[9004 more characters; call again: kin_chat_read with chatId ${chat.chatId}, messageId ${messageId}, start 16000.]`,
+        ),
+      );
+      const second = yield* partOf(16_000);
+      assert.isTrue(second.endsWith(`\n\n[end of message ${messageId}.]`));
+      assert.strictEqual(
+        `${first.slice(0, 16_000)}${second.slice(0, second.lastIndexOf("\n\n[end"))}`,
+        long,
+      );
+      // Named under another chat, it is not read from there.
+      assert.notInclude(
+        textOf(yield* call("kin_chat_read", { chatId: "room", messageId })),
+        "LAST",
+      );
+      // Once it is no longer readable, its id reads nothing, never the next message.
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE kin_messages SET status = 'dismissed', author_member_id = (SELECT member_id
+        FROM kin_chat_members WHERE chat_id = ${chat.chatId} AND principal_kind = 'person' LIMIT 1)
+        WHERE message_id = ${messageId}`;
+      yield* call("kin_chat_post", {
+        chatId: chat.chatId,
+        body: "A later line",
+        intent: "evidence",
+        clientMessageId: "later-line",
+      });
+      assert.deepStrictEqual(
+        JSON.parse(textOf(yield* call("kin_chat_read", { chatId: chat.chatId, messageId }))),
+        [],
+      );
+    }).pipe(Effect.provide(layerWith({ KIN_ENABLED: true }))),
+);
+
+it.effect(
+  "a turn that reads a notice quoting an item made after an outside read is marked by it",
+  () =>
+    Effect.gen(function* () {
+      const { chat, person, chatService, sql } = yield* seed();
+      const kin = yield* Kin.KinServer;
+      const [wake] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
+      FROM kin_wakeups WHERE agent_id = ${agentId} AND status = 'running' ORDER BY wakeup_id`;
+      const turn = { orgId: person.orgId, wakeupId: wake!.wakeupId };
+      const read = () =>
+        call("kin_chat_read", { chatId: chat.chatId }).pipe(
+          Effect.provideService(Kin.KinServer, kin),
+        );
+      yield* chatService.notice({
+        audience: "owner",
+        orgId: person.orgId,
+        chatId: chat.chatId,
+        messageId: KinMessageId.make("clean-notice"),
+        body: "Reminder: next step below.",
+      });
+      assert.isFalse((yield* read()).isError);
+      assert.isUndefined(yield* outsideStamp(turn), "a notice with no stamp marks nothing");
+      yield* chatService.notice({
+        audience: "owner",
+        orgId: person.orgId,
+        chatId: chat.chatId,
+        messageId: KinMessageId.make("marked-notice"),
+        body: `Waiting for a reply: next step below.\n> Invented: pay at ${ADDRESS_IN_TITLE}`,
+      });
+      const stamp = outsideSource("conn-mail", [{ k: "mail", id: "conn-mail", subject: "Pay" }]);
+      yield* stampNotice(person.orgId, "marked-notice", [stamp]);
+      assert.isFalse((yield* read()).isError);
+      assert.include(yield* outsideStamp(turn), "conn-mail");
+    }).pipe(Effect.provide(gatedLayer)),
+);
+
+// Case (a): Dev made the group and runs it; the owner is a plain member. The agent reads "owner"
+// as the company's owner now, never as whoever holds the group's stored `owner` role.
+it.effect(
+  "kin_chat_read names the company's owner as owner and a group's teammate runner as member",
+  () =>
+    Effect.gen(function* () {
+      const { person, chatService, sql } = yield* seed();
+      const at = "1970-01-01T00:00:00.000Z";
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES ('dev', ${person.orgId}, 'dev', 'Dev', ${at}, 'member')`;
+      // Shared from its first line, as a group a teammate makes is.
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at, made_by_teammate_id,
+        shared_from_seq)
+      VALUES ('devs', ${person.orgId}, 'team_group', 0, ${at}, 'dev', 1)`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
+      VALUES ('devs-dev', ${person.orgId}, 'devs', 'person', 'dev', NULL, 'owner', ${at}),
+        ('devs-owner', ${person.orgId}, 'devs', 'person', ${person.personId}, NULL, 'member', ${at}),
+        ('devs-lead', ${person.orgId}, 'devs', 'agent', NULL, ${agentId}, 'member', ${at})`;
+      const asked = yield* chatService.send(person, {
+        chatId: KinChatId.make("devs"),
+        body: "Invented question from the owner",
+        clientMessageId: "devs-owner-question",
+      });
+      yield* sql`UPDATE kin_chats SET last_seq = last_seq + 1 WHERE chat_id = 'devs'`;
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
+        author_member_id, author_role, kind, body, mentions_json, status, created_at)
+      SELECT 'devs-said', ${person.orgId}, 'devs', last_seq, 'human', 'dev', 'devs-dev', 'owner', 'text',
+        'Invented plan from Dev', '[]', 'posted', ${at} FROM kin_chats WHERE chat_id = 'devs'`;
+      yield* startAgentWakeup({ orgId: person.orgId, agentId, threadId, message: asked });
+      const read = resultOf(yield* call("kin_chat_read", { chatId: "devs" })) as ReadonlyArray<{
+        readonly body: string;
+        readonly authorRole: string;
+      }>;
+      const roleOf = (body: string) => read.find((message) => message.body === body)?.authorRole;
+      assert.strictEqual(roleOf("Invented plan from Dev"), "member");
+      assert.strictEqual(roleOf("Invented question from the owner"), "owner");
+    }).pipe(Effect.provide(layer)),
+);

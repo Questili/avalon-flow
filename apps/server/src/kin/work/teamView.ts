@@ -284,13 +284,25 @@ export const allSeeMoney = Effect.fn("KinTeamView.allSeeMoney")(function* (
   orgId: KinOrgId,
   people: ReadonlyArray<KinPersonId>,
 ) {
-  const sql = yield* SqlClient.SqlClient;
   const ids = [...new Set(people)];
   if (ids.length === 0) return false;
-  const [row] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM kin_people
+  const seeing = yield* peopleSeeingMoney(orgId, ids);
+  return ids.every((id) => seeing.has(id));
+});
+
+/** Which of these people see money now: one read for any number of them. */
+export const peopleSeeingMoney = Effect.fn("KinTeamView.peopleSeeingMoney")(function* (
+  orgId: KinOrgId,
+  people: ReadonlyArray<KinPersonId>,
+) {
+  const ids = [...new Set(people)];
+  if (ids.length === 0) return new Set<string>();
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ id: string }>`SELECT person_id AS id FROM kin_people
     WHERE org_id = ${orgId} AND person_id IN ${sql.in(ids)}
-      AND removed_at IS NULL AND sees_money = 1`;
-  return row?.count === ids.length;
+      AND removed_at IS NULL AND sees_money = 1
+    ORDER BY person_id`;
+  return new Set(rows.map((row) => row.id));
 });
 
 /** Doc kinds that carry prices: labelled when made (`Docs.create`). */
@@ -1918,7 +1930,9 @@ const figuresIn = (text: string) => {
   end();
   return [...found];
 };
-const ENTRY_KEY = /\b[A-Z]{1,4}-\d{1,6}\b/g;
+/** An entry's key in text: its list's prefix (`KinListDefinition.prefix`, up to six letters and
+ * digits, such as `BK9`) and its number. The one pattern for keys read out of text. */
+export const ENTRY_KEY = /\b[A-Z][A-Z0-9]{0,5}-\d{1,6}\b/g;
 const FIGURE_RUN = /\d(?:[\d.,'’]*\d)?/g;
 const digitsOf = (run: string) => run.replace(/[.,]00?$/, "").replace(/\D/g, "");
 
@@ -1933,17 +1947,20 @@ export const withoutOwnFigures = (text: string, own: string) => {
 
 /**
  * Why `text` can't go to this person, or undefined: no amount, money document number, client's
- * terms, or key or title of an entry they don't see. `askedBy`, a teammate whose own words these
- * are, is held only to what they see, so a refusal never says a guess matches something hidden.
- * `own`: words whose figures are theirs to read, exempt from the amount checks only.
+ * terms, or key or title of an entry they don't see. `askedBy`'s words meet only rows and sums they
+ * all read, never an owner-level field. `own`: figures theirs to read, exempt from the sum checks.
  */
 export const unreadableBy = Effect.fn("KinTeamView.unreadableBy")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
   text: string,
-  askedBy?: KinPersonId,
+  askedBy?: KinPersonId | ReadonlyArray<KinPersonId>,
   own?: string,
 ) {
+  const listed =
+    askedBy === undefined ? undefined : typeof askedBy === "string" ? [askedBy] : askedBy;
+  // No asker below the owner level reads as the owner level's ask: every hidden row counts.
+  const askers = listed?.length === 0 ? undefined : listed;
   // Keys, titles and terms are matched as written: an exempt figure never hides one.
   const sums = own === undefined ? text : withoutOwnFigures(text, own);
   // The agent is told which words read as a sum, so it can send the rest or ask the owner.
@@ -1957,7 +1974,7 @@ export const unreadableBy = Effect.fn("KinTeamView.unreadableBy")(function* (
     (MONEY_CONTEXT.test(sums) ? THOUSANDS.exec(sums) : null);
   if (written !== null) return figure(written[0]);
   const sql = yield* SqlClient.SqlClient;
-  const known = askedBy === undefined ? sql`1 = 1` : personSees(sql, askedBy);
+  const known = askers === undefined ? sql`1 = 1` : viewSees(sql, askers);
   // A bare figure that is the sum on something they can't see, however it is written.
   const figures = figuresIn(sums);
   if (figures.length > 0) {
@@ -1968,8 +1985,18 @@ export const unreadableBy = Effect.fn("KinTeamView.unreadableBy")(function* (
         WHEN ${currency} IN ${sql.in(kinCurrenciesWithDecimals(3))} THEN ${column} / 1000
         ELSE ${column} / 100 END) IN ${sql.in(figures)})`;
     const figureSeen = sql`(${personSees(sql, personId)} AND ${listMoneyFor(sql, [personId])})`;
+    // Askers' words meet only sums they read themselves: with Money on, or on a deal of their own
+    // (`dealValuesSeen`), never one their own sight would not show them.
     const figureKnown =
-      askedBy === undefined ? known : sql`(${known} AND ${listMoneyFor(sql, [askedBy])})`;
+      askers === undefined
+        ? known
+        : sql`(${known} AND ${sql.and(
+            askers.map(
+              (asker) =>
+                sql`(${placeOn(sql, asker, "sees_money")} OR (r.register_id = 'deals'
+                  AND r.owner_kind = 'person' AND r.owner_id = ${asker}))`,
+            ),
+          )})`;
     const [hit] = yield* sql<{ hit: number }>`SELECT EXISTS (SELECT 1 FROM kin_records r
         WHERE r.org_id = ${orgId} AND r.amount_minor IS NOT NULL
           AND ${same(sql`r.amount_minor`, sql`r.currency`)} AND NOT ${figureSeen} AND ${figureKnown})
@@ -1996,16 +2023,23 @@ export const unreadableBy = Effect.fn("KinTeamView.unreadableBy")(function* (
         AND NOT EXISTS (SELECT 1 FROM kin_questions q WHERE q.org_id = r.org_id
           AND q.for_person_id = ${personId}
           AND r.origin_key = ${approvedDocOrigin("")} || q.question_id)
-    UNION ALL SELECT json_extract(r.fields_json, '$.terms') FROM kin_records r
+    ${
+      askers === undefined
+        ? sql`UNION ALL SELECT json_extract(r.fields_json, '$.terms') FROM kin_records r
       WHERE r.org_id = ${orgId} AND r.register_id = 'clients'
-        AND length(json_extract(r.fields_json, '$.terms')) >= 10 AND ${known}
+        AND length(json_extract(r.fields_json, '$.terms')) >= 10`
+        : sql``
+    }
     LIMIT 2000`;
   const named = hidden.find((row) => row.words !== null && folded.includes(spacedName(row.words)));
   if (named !== undefined) return "it repeats a private entry or a client's terms they can't see";
+  // A client's terms are the owner level's own field, on a row a teammate may well see: askers'
+  // words are never weighed against them, so no answer of theirs depends on what terms say.
+  if (askers !== undefined) return undefined;
   const termsFigures = yield* sql<{ terms: string }>`SELECT json_extract(r.fields_json, '$.terms')
       AS terms FROM kin_records r
     WHERE r.org_id = ${orgId} AND r.register_id = 'clients'
-      AND json_extract(r.fields_json, '$.terms') GLOB '*[0-9]*' AND ${known}
+      AND json_extract(r.fields_json, '$.terms') GLOB '*[0-9]*'
     LIMIT 2000`;
   return figures.length > 0 &&
     termsFigures.some((row) => figuresIn(row.terms).some((n) => figures.includes(n)))

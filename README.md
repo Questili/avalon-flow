@@ -28,18 +28,18 @@ The [user guide](docs/user/kin.md) covers each of these.
 - Early, and changing every day.
 - Self-hosted: one Avalon Flow server per team, on a computer you own. The reference setup is an always-on Linux machine.
 - No published releases, installers or app store listings. Run it from source.
-- Each agent runs on Claude, signed in to your own plan. Every agent reply is a real model turn and costs money.
+- Agents run on Claude by default, and can also run on OpenAI once the owner or a co-owner turns on **Agents on other providers** in Settings → Agents (see [docs/kin/providers.md](docs/kin/providers.md)). Every agent reply is a real model turn and costs money.
 
 ## Run it
 
-You need [Vite+](https://viteplus.dev/guide/) (`vp`) and [Claude Code](https://claude.com/product/claude-code), signed in. From a clone of this repository (its default branch is `main`):
+You need [Vite+](https://viteplus.dev/guide/) (`vp`) and a supported provider CLI signed in ([Claude Code](https://claude.com/product/claude-code) by default; see [docs/kin/providers.md](docs/kin/providers.md)). From a clone of this repository (its default branch is `main`):
 
 ```sh
 vp i
 KIN_ENABLED=true T3CODE_DEV_SEED=0 vp run dev --home-dir .t3
 ```
 
-`--home-dir .t3` keeps this server's data inside the clone, apart from any T3 Code you already use. Open the pairing URL the dev server prints. Then, from another shell, create the first agent with a Claude model:
+`--home-dir .t3` keeps this server's data inside the clone, apart from any T3 Code you already use. Open the pairing URL the dev server prints. Then, from another shell, create the first agent (using a supported provider instance and model, such as Claude):
 
 ```sh
 KIN_ENABLED=true node apps/server/src/bin.ts kin lead create --base-dir .t3 \

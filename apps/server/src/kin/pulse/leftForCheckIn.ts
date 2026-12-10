@@ -13,6 +13,7 @@ import { relayPrefix } from "../reply/promises.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { DAY_MS } from "./thresholds.ts";
 import { scheduleState } from "../triggers/scheduleLive.ts";
+import { teammateScheduleSql } from "../scheduled/personal.ts";
 
 /**
  * A relay left for its person's next check-in instead of sent (`kin_relay` with checkIn): a held
@@ -46,7 +47,7 @@ export const nextCheckIn = Effect.fn("KinLeftForCheckIn.next")(function* (
   const [row] = yield* sql<{ title: string; at: string }>`SELECT s.title, s.next_run_at AS at
     FROM (${scheduleState(sql)}) s
     WHERE s.org_id = ${orgId} AND s.agent_id = ${agentId} AND s.check_in = 1
-      AND s.next_run_at IS NOT NULL
+      AND s.next_run_at IS NOT NULL AND NOT ${teammateScheduleSql(sql)}
     ORDER BY s.next_run_at, s.schedule_id LIMIT 1`;
   const at = row === undefined ? Number.NaN : Date.parse(row.at);
   if (row === undefined || !Number.isFinite(at)) return undefined;

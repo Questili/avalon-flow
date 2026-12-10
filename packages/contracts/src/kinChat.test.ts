@@ -82,6 +82,26 @@ const message = {
   createdAt: at,
   editedAt: null,
 };
+// A tap item carries no url (signed only once asked for after a tap); hosts before that send one.
+const withOutside = {
+  ...message,
+  messageId: "message-outside",
+  outsideMedia: [
+    {
+      address: "https://cdn.example/a.png",
+      url: "/api/kin/outside-media/a",
+      load: "auto",
+      kind: "media",
+    },
+    { address: "https://cdn.example/b.png", load: "tap", kind: "media" },
+    {
+      address: "https://cdn.example/c.png",
+      url: "/api/kin/outside-media/c",
+      load: "tap",
+      kind: "media",
+    },
+  ],
+};
 const decodeMessage = Schema.decodeUnknownSync(Kin.KinMessage);
 const decodeChoiceCard = Schema.decodeUnknownSync(Kin.KinChoiceCardState);
 const decodeWaitingNew = Schema.decodeUnknownSync(Kin.KinWaitingItem);
@@ -265,6 +285,28 @@ const samples = {
     { ending: "answered", at: "2026-12-01T09:00:00.000Z" },
     { ending: "expired", at: "2026-12-09T00:00:00.000Z" },
   ],
+  KinAskRefAsked: [
+    { agent: "Chief", what: "payment" },
+    { agent: "Chief", what: "action" },
+  ],
+  KinToolLapsed: [
+    {
+      tool: "refund_payment",
+      connection: "Payments",
+      mail: false,
+      mode: true,
+      ownerOnly: false,
+      why: "sendsMoney",
+    },
+    {
+      tool: "Archive (archive_record)",
+      connection: "Records",
+      mail: false,
+      mode: false,
+      ownerOnly: true,
+      why: "replaced",
+    },
+  ],
   KinChatId: ["chat-1"],
   KinMemberId: ["member-1"],
   KinMessageId: ["message-1"],
@@ -413,6 +455,8 @@ const samples = {
   ],
   KinChatStreamEvent: [
     { _tag: "backlog", messages: [message], widgets: [widget], lastSeq: 1 },
+    { _tag: "backlog", messages: [message, withOutside], widgets: [], lastSeq: 2 },
+    { _tag: "message", message: withOutside },
     { _tag: "reset", lastSeq: 1 },
     { _tag: "backlog", messages: [message], widgets: [widget], lastSeq: 1, lastChangeSeq: 2 },
     { _tag: "backlog", messages: [message], widgets: [widget], lastSeq: 1, clearUpdates: true },
@@ -528,6 +572,7 @@ const samples = {
   KinChatHistoryResult: [
     { messages: [message], widgets: [widget], hasMore: false },
     { messages: [message], widgets: [widget], hasMore: false, reactions: [reaction] },
+    { messages: [withOutside, message], widgets: [], hasMore: false },
   ],
   KinMessagesSendInput: [send, { ...send, replyTo: "message-1" }],
   KinMessagesMarkReadInput: [{ chatId: "chat-1", seq: 1 }],
@@ -655,7 +700,18 @@ const samples = {
       reason: "conflict",
       message: "Tick first",
       mayHaveGone: { tryId: "ask-1", at },
+    })
+    .concat({
+      _tag: "KinChatError",
+      reason: "unavailable",
+      message: "Paused, but some work could not be stopped",
+      stillRunning: { agents: ["agent-1", "agent-2"], other: true },
     }),
+  KinStillRunning: [
+    { agents: [], other: true },
+    { agents: ["agent-1", "agent-2"], other: false },
+    { agents: ["agent-1"], other: false, hiddenAgents: 2 },
+  ],
   KinChatTaskState: ["open", "doing", "waiting", "done", "dropped"],
   KinChatTaskRef: [
     {
@@ -740,8 +796,17 @@ describe("Kin chat contracts", () => {
     expect(decodeSend(payload)).toEqual(send);
   });
 
-  it.each(["", "  \n ", "x".repeat(16_001), "a\u0000b"])("rejects send body %j", (body) => {
+  it.each(["", "  \n ", "a\u0000b"])("rejects send body %j", (body) => {
     expect(() => decodeSend({ ...send, body })).toThrow();
+  });
+
+  it("rejects a body past the wire's bound", () => {
+    expect(() => decodeSend({ ...send, body: "x".repeat(1_000_001) })).toThrow();
+  });
+
+  it("sends a person's long message whole, past the 16,000 characters once refused", () => {
+    const body = "Invented notes from the site visit. ".repeat(1500);
+    expect(decodeSend({ ...send, body }).body).toBe(body);
   });
 
   it.each([
@@ -783,11 +848,6 @@ describe("Kin chat contracts", () => {
   it.each([
     { schema: Kin.KinMessagesReactInput, value: { messageId: "m", emoji: "🦄", on: true } },
     { schema: Kin.KinChoiceCardState, value: { ...choice, options: choiceOptions.slice(0, 1) } },
-    {
-      schema: Kin.KinChoiceCardState,
-      value: { ...choice, options: Array.from({ length: 5 }, () => choiceOptions).flat() },
-    },
-    { schema: Kin.KinChoiceCardState, value: { ...choice, question: "x".repeat(241) } },
     { schema: Kin.KinPresence, value: { ...presence, label: "x".repeat(61) } },
   ])("rejects out-of-range values %#", ({ schema, value }) => {
     const codec: Schema.Codec<unknown> = schema;
@@ -969,4 +1029,33 @@ it("requires the inbox checkpoint fields on the wire", () => {
   expect(isInboxInput({ resumeFrom: null })).toBe(true);
   expect(isInboxEvent({ _tag: "snapshot", chats: [], waiting: [] })).toBe(false);
   expect(isInboxEvent({ _tag: "snapshot", chats: [], waiting: [], cursor: null })).toBe(true);
+});
+
+const decodeSendCard = Schema.decodeUnknownSync(Kin.KinSendCard);
+// A phone build from before this decodes the card with its old bounds.
+const isWithinOldBounds = Schema.is(
+  Schema.Struct({
+    to: Schema.Array(Schema.String).check(Schema.isMaxLength(50)),
+    body: Schema.String.check(Schema.isMaxLength(24_000)),
+  }),
+);
+
+it("carries a send card as wide and as long as its provider takes", () => {
+  const decode = decodeSendCard;
+  const wide = {
+    ...sendCard,
+    to: Array.from({ length: 60 }, (_, index) => `buyer${index}@lumen.example`),
+    cc: Array.from({ length: 60 }, (_, index) => `buyer${index}@juniper.example`),
+    subject: "Quarterly figures ".repeat(40),
+    body: "The figures are below.\n".repeat(2_000),
+    attachments: Array.from({ length: 12 }, (_, index) => ({
+      name: `INV-${index}.pdf`,
+      label: null,
+      bytes: 1200,
+    })),
+  };
+  expect(decode(wide)).toEqual(wide);
+  // It fails there, so that phone doesn't draw this one card; the chat and other cards show.
+  expect(isWithinOldBounds(wide)).toBe(false);
+  expect(isWithinOldBounds(sendCard)).toBe(true);
 });

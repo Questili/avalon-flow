@@ -7479,6 +7479,12 @@
   "affd2eb00ece338d": "This isn't here any more.",
   "daa982a812973109": "You're offline",
   "18d1e93c74541b79": "This comes back when the connection does.",
+  "5e94729e75c7aba9": [["agent"], " asked the owners to confirm a payment."],
+  "a5cf49593aef4d8c": [["agent"], " asked the owners to approve an email."],
+  "0519a7dad127b739": [["agent"], " asked the owners to confirm a calendar change."],
+  "9abd189549c399f3": [["agent"], " asked the owners to confirm a delete."],
+  "9e69370adbc35be1": [["agent"], " asked the owners to confirm an access change."],
+  "27fcf759457f48ca": [["agent"], " asked the owners to confirm an action."],
   "2428f72fe953e28e": "Everyone in this chat will see your answer.",
   "7077440eb88e4644": "You dismissed this.",
   "722a60728c372f98": [["name"], " dismissed this."],
@@ -7531,6 +7537,8 @@
   "5aea5cde51fae956": "Nightly memory pass",
   "aa73349157e5ca67": "Other work",
   "8824f67a27e92e6e": ["Nothing new to report at ", ["at"], "."],
+  "cf96c16d2ed21fcc": "Member",
+  "924b3f7a279da83f": ["Changed after reading: ", ["source"]],
   "5558452323257b22": "Right away",
   "85595fb4aeaf441b": "After 6 hours",
   "f53cbcdc3cbec501": "After 12 hours",
@@ -7560,6 +7568,13 @@
       }
     ]
   ],
+  "206ff8e10efce204": [["name"], " asked for this."],
+  "f5738fd6d5921355": "It may send money, so it waits for an owner or co-owner.",
+  "c6db0419a460e4c7": "It may send mail, so it waits for an owner or co-owner.",
+  "9369a9a6d22f1545": "It may delete something for good, so it waits for an owner or co-owner.",
+  "6b0f7105a66a78c8": "It may change who has access, so it waits for an owner or co-owner.",
+  "5dd72d84091b1eb2": "Avalon Flow hasn't checked what this tool does yet, so it waits for an owner or co-owner.",
+  "b0b4685daf357c60": "It waits for an owner or co-owner.",
   "2dbe34dbdb71b624": [["service"], " says:"],
   "b7c1692327ee3683": [
     [
@@ -7572,8 +7587,20 @@
     ]
   ],
   "216536fd25102307": ["Do this in ", ["service"], "?"],
+  "e53924ade13b56ba": ["Only ", ["name"], " can confirm this."],
+  "b48519aabd817ae3": "Only the person this was asked of can confirm this.",
+  "4fe5d3811db58af3": "Off: agents can't use it. Allowed: agents use it when they need to; events with another guest, on a shared calendar, or when sharing can't be read still ask you (your main calendar skips the sharing check). Ask me first: nothing happens until you tap Confirm on a card showing exactly what it will do.",
   "f9b2b1de6e5fba04": "Allowed",
+  "5932fbb44557c363": "Ask me first",
   "f00478933da55caf": "Waits for your tap",
+  "66b1e11fdac14b2e": "When asked",
+  "86a440274b24a324": "Who can use it",
+  "827b4a91554865e2": "Teammates can use this",
+  "914b4c30bb6b15e0": "Owner level only",
+  "e6f963b11645a0eb": "Owner level only by default: changes access.",
+  "20cd852eead416eb": "Owner level only by default: deletes permanently.",
+  "817925558e958631": "Teammates can use this connection",
+  "9040b2799b9bff68": "On: teammates can use this connection through the company's agents, except tools set to Owner level only. Anything that sends money or mail, or might delete something or change who has access, waits for an owner or co-owner to confirm. Off: only the owner and co-owners can use it.",
   "5ad9f5add8506f4d": "Off: agents can't use it. Allowed: agents use it when they need to. Waits for your tap: nothing happens until you tap Confirm on a card showing exactly what it will do.",
   "e414a44451c54eea": "Not looked at yet.",
   "5d6ab3406802c51c": "Could not tell what this does.",
@@ -7582,10 +7609,34 @@
   "843b64bbd73c0b0d": "Changed since you allowed it.",
   "677be0e3ca6860e2": "Changed since you allowed it, and sends money. Choosing Allowed runs it without your tap.",
   "e8fe244ac0b83be1": "Changed since you allowed it, and sends mail. Choosing Allowed runs it without your tap.",
-  "009edb8f63cd2ae8": "An event on your main calendar with no other guest can run without a tap. A repeating series may still ask; anything with another guest or on another calendar asks you first.",
+  "7a94d3e20ed28d55": "An event with no other guest can run without a tap on your main calendar (without checking its sharing) and on another calendar you own when its sharing can be read and shows no one else. A repeating series may still ask; anything with another guest, on a shared calendar, or when sharing can't be read asks you first.",
   "7ccf96c0cc4cca88": "Delete an event",
   "6643608ded5cc876": "Decline an invitation",
   "c4ed44c663a8cb72": "Decline an event someone else invited you to. Always asks you.",
+  "9905464bddddccb9": [
+    ["tool"],
+    " on ",
+    ["connection"],
+    " was set back to ",
+    ["setting"],
+    " and ",
+    ["audience"],
+    "."
+  ],
+  "108d1a39fde5c8f3": [["tool"], " on ", ["connection"], " was set back to ", ["setting"], "."],
+  "df566e3669db7261": "The service replaced it with a different tool under the same name.",
+  "7e2e2a7f1896e8ef": "Its updated description now says it sends money.",
+  "0b3b2ac4597e1df8": "Its updated description now says it sends mail.",
+  "46bc910ee12c7c26": "Its updated description now says it deletes data permanently.",
+  "eabf7b2f12c6ca91": "Its updated description now says it changes access.",
+  "e296fe045eed8b78": "It sends out of the company.",
+  "588e1c7205d8e6be": "Its description changed in a riskier way.",
+  "a6b5a72a230811ea": "You can review it in Settings › Connections.",
+  "aadab1f6c517e860": "Start again",
+  "3590667b393218ce": "Start this follow-up again",
+  "bba3969e8f075977": "Avalon Flow didn't take that answer. Tell your agent in the chat instead.",
+  "74754782915b7d1c": "This card can't take that answer any more.",
+  "3c8b8a0ab4e7e7b0": "Started again.",
   "a4518f47f78ddd8f": ["Signs out ", ["date"], " if unused"],
   "4fb7ff89f6c5f46c": "Trash",
   "31528bb428d7dbe9": "Search files by name",
@@ -7725,6 +7776,7 @@
   "6e98c75b2d950d8e": [["name"], " is larger than ", ["max"], ", so nothing was uploaded."],
   "68c5caf53ad37c9d": [["name"], " is empty, so nothing was uploaded."],
   "1e99e77e5f86c17d": [["name"], " now manages this group."],
+  "a183a5c6a43702c6": "Runs this group",
   "c52549b81a010227": "Names both",
   "a6077dae8344d8d2": ["Names all ", ["count"]],
   "71d13cbd2a5688c9": "Status",
@@ -7855,6 +7907,17 @@
   "1bf895212b86c680": "Not sent yet",
   "ac5d49f80442fba6": ["Not sent: ", ["reason"]],
   "d7d0e64aa30cb423": ["Not sent after ", ["count"], " tries"],
+  "6cc60493552ea5e9": "Outside pictures, video and audio load only in chat messages; here it's a link.",
+  "edd06f0f97f07d8c": "Avalon Flow only loads outside media from public https addresses.",
+  "5d08398debb4aa63": "This address didn't send a picture, video or audio file.",
+  "a5a13dab544c815e": "Avalon Flow couldn't load this address.",
+  "a80222a251dfd4a3": "The site took too long to answer.",
+  "dc03515ed4e206c6": "This is no longer available to you here.",
+  "22d5df9c2f6e4e30": "This file couldn't be shown here.",
+  "2f4691f255d53dac": "An agent wrote this address after reading outside content, so it waits for you.",
+  "71b1951ffc6117ec": "Load picture",
+  "6d5cdc308bd183bd": "Load video",
+  "521b2dd933d7da72": "Load audio",
   "15ede662e5570f7f": "Your own connections",
   "eb39d46ff8c3cedc": "Connect a service of your own, such as your own analytics or a courier portal. Only your agents use it, and only in your own chat with them.",
   "6859517f2eba4c49": "Only your agents use these, and only in your own chat with them: never in a group or anyone else's chat. The owner and co-owners can see each one and remove it, never its key.",
@@ -7971,12 +8034,27 @@
   "4228b4bb3f4bf2df": "Layout changed. Only you see it.",
   "2c791fc2a28f3dcf": "Layout put back",
   "c26bc34c8856a764": "This shows data you can't see, so it stays empty.",
+  "558bd7dc2a87b241": "Deals is turned off for this company.",
   "13d0e8cd2e9dbb80": "This space isn't open to you",
   "bc85f8ac74fbe2e7": "Ask the owner or a co-owner to switch Clients on for you.",
   "7492fd301af0b2f8": "Drag a card to another column, or press Shift and an arrow key, to move it.",
-  "75b00eddcbfdb7e2": "More rows are left out here. Narrow the list to see them.",
   "d453bcb723e74fdf": "Update Avalon Flow to see this part.",
   "c0efcb6ab9159a8f": "This one isn't in this space.",
+  "7c3c66ec1700c36c": "Won and lost",
+  "2259839dca7fd5d5": "Won",
+  "4e29bcf035b0a454": "Lost",
+  "6a71a2360ffea8a8": "Couldn't load the won and lost deals",
+  "da603cc4be186e68": "Marked won",
+  "af1ceba809fcb211": "Marked lost",
+  "3d351df57c2cb22f": "Reopened",
+  "235f9b5ecf916948": "Looked after by",
+  "371a14acd78a83ee": "Everyone",
+  "f63db6072fadd9e4": "Me",
+  "889977c14ee9b7df": "Someone",
+  "880a9b358ea18502": "Someone else",
+  "401c73a6f27db756": "Couldn't load how deals are going",
+  "27b90497293caf28": "Couldn't load what we hear",
+  "feb78818de3e0a2c": "No deals to count for this choice. Clear it to see everyone's.",
   "f53c9ccd93f89ca4": "Stop agents in this chat?",
   "55557f4866d7f245": ["Stop ", ["name"], "?"],
   "faa5aaa4d6ba348c": "This only stops agents that are working in this chat. It doesn't affect people here or their messages.",
@@ -8054,7 +8132,17 @@
   "0c4f08fb95aaedb8": [["done"], " of ", ["total"], " steps"],
   "380d48f3e9be747f": ["Next: ", ["step"]],
   "c406c37af4f11a8f": "This link will be refused because it starts with http://. Open Avalon Flow at an https:// address, then make the link there.",
+  "adf9ae9de29db0b2": "Couldn't remove this follow-up.",
+  "181cb35495fb973f": ["Cancelled by you, ", ["day"], ", ", ["time"], "."],
+  "443697d7fc827241": ["Cancelled by ", ["name"], ", ", ["day"], ", ", ["time"], "."],
+  "30d41926a851344e": ["Stopped by you, ", ["day"], ", ", ["time"], "."],
+  "8819eebda1bc04ff": ["Stopped by ", ["name"], ", ", ["day"], ", ", ["time"], "."],
   "678c81cbe272c5a2": "Gets invoices",
+  "0c91d47bc90435a9": "Companies you sell to or work for show here.",
+  "7bc8dd153c83717e": ["Show ", ["rest"], " to see the rest."],
+  "f904c19d17ef9ec8": "Show Anyone to see every client.",
+  "05ee028bbcd943ae": "No clients yet",
+  "39530f60fe2a5cd6": "Add the companies you sell to or work for. Or paste a contract into a chat with an agent and ask it to set the client up.",
   "8e2b545288d1034f": "Gets the invoices",
   "5b8220075e7df289": "Invoices and receipts for this client go to them. Turning this on for someone else moves it.",
   "164a422d1b83813a": "Only the first few are shown. Couldn't load the rest.",
@@ -14191,10 +14279,13 @@
   "77c0f5025e961b9d": "thank you",
   "64daf4dbd4505a49": "sad",
   "52401eb6e9960c61": "hundred",
-  "f7e8e8c104d889d9": ["Loads it from ", ["host"]],
-  "9cf5d92727908977": ["Tap to load from ", ["host"]],
+  "c6b814ab5766a2f2": "Loads it through Avalon Flow",
+  "18e7705e11ac78ca": "Plays it through Avalon Flow",
+  "98f84d845d50025b": "This audio could not be played.",
+  "d2943a38a8af6767": "Opens the address in your browser",
+  "d312a2d1aaac5920": "Open this address?",
+  "73ac8fe8e9a3bb23": "Open",
   "5b767324ead83f73": ["Image: ", ["alt"]],
-  "394b4f34b4bba71d": "Load this image?",
   "84e42e176a756607": "Discuss",
   "fce238faa7bef902": "Discuss with",
   "ed43484613789db4": "Your agent",
@@ -14417,5 +14508,182 @@
   "1ab119761e56e578": "Sets both light and dark appearances",
   "24acaf6376f08666": [["theme"], " theme"],
   "fc81bc22e1922b68": [["mode"], " appearance"],
-  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show."
+  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
+  "c3f3e8be67d68cf9": "Try again",
+  "3f26df4c4183171b": "Trying again…",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "another agent",
+        "other": [["count"], " other agents"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "background work",
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Paused, but this is still running: ", ["names"], ". Try again."],
+        "other": ["Paused, but these are still running: ", ["names"], ". Try again."]
+      }
+    ]
+  ],
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Paused, but this is still running: ", ["names"], "."],
+        "other": ["Paused, but these are still running: ", ["names"], "."]
+      }
+    ]
+  ],
+  "0e3501f07c683124": "This device was signed out. A new pairing link signs it in again, unless it was signed out on purpose: then the host's owner has to let it back in first.",
+  "fa82c91cbccc3e44": "This phone was signed out",
+  "965882cdee204bf0": "Your Avalon Flow ended this phone's sign-in. If it went unused for 30 days, sign in again with a new pairing link from the computer that runs it. If someone signed it out on purpose, a new link won't work until the owner lets this phone back in on that computer.",
+  "47afa9d5b496e9ed": "Seal charts",
+  "c9512fd45cb7885a": "Off. Charts your agents make can load maps, pictures and data from any website, and that website can see what the chart shows.",
+  "a3b2c4d09d885cda": "On. Charts load only from the websites you allow below.",
+  "2ff3b8863ef46ac7": "Couldn't change that.",
+  "2574a5c2b53cb19e": "An agent made this after reading outside content, so it loads nothing from outside until you allow it.",
+  "13c0a1457e929e24": "Load outside content",
+  "2e35fff2f6b1b1e6": "Couldn't load it.",
+  "61afec83d0cc1f92": "Update Avalon Flow to see this card.",
+  "f3541a4ed60d9073": "If it didn't go, an unsent copy may still be in the mailbox's Drafts; delete it there so it doesn't go by mistake.",
+  "75b52e7f68bb0432": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "This mail went on ",
+          ["time"],
+          " and is in the account's sent mail; ticking and confirming sends a second copy."
+        ],
+        "today": [
+          "This mail went at ",
+          ["time"],
+          " and is in the account's sent mail; ticking and confirming sends a second copy."
+        ]
+      }
+    ]
+  ],
+  "12fc5a5e45b8a917": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "A mail “",
+          ["subject"],
+          "” went on ",
+          ["time"],
+          " and is in the account's sent mail; ticking and confirming sends a second copy."
+        ],
+        "today": [
+          "A mail “",
+          ["subject"],
+          "” went at ",
+          ["time"],
+          " and is in the account's sent mail; ticking and confirming sends a second copy."
+        ]
+      }
+    ]
+  ],
+  "8e4790361b73c0f5": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "A mail “",
+          ["subject"],
+          "” to ",
+          ["to"],
+          " went on ",
+          ["time"],
+          " and is in the account's sent mail; ticking and confirming sends a second copy."
+        ],
+        "today": [
+          "A mail “",
+          ["subject"],
+          "” to ",
+          ["to"],
+          " went at ",
+          ["time"],
+          " and is in the account's sent mail; ticking and confirming sends a second copy."
+        ]
+      }
+    ]
+  ],
+  "d2d223cfb7a75b2d": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "An earlier try at this mail on ",
+          ["time"],
+          " may already have gone. Check the account's sent mail before you confirm."
+        ],
+        "today": [
+          "An earlier try at this mail at ",
+          ["time"],
+          " may already have gone. Check the account's sent mail before you confirm."
+        ]
+      }
+    ]
+  ],
+  "042511628310f0be": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "A mail “",
+          ["subject"],
+          "” on ",
+          ["time"],
+          " may already have gone. Check the account's sent mail before you confirm."
+        ],
+        "today": [
+          "A mail “",
+          ["subject"],
+          "” at ",
+          ["time"],
+          " may already have gone. Check the account's sent mail before you confirm."
+        ]
+      }
+    ]
+  ],
+  "5fb930be6c310506": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "A mail “",
+          ["subject"],
+          "” to ",
+          ["to"],
+          " on ",
+          ["time"],
+          " may already have gone. Check the account's sent mail before you confirm."
+        ],
+        "today": [
+          "A mail “",
+          ["subject"],
+          "” to ",
+          ["to"],
+          " at ",
+          ["time"],
+          " may already have gone. Check the account's sent mail before you confirm."
+        ]
+      }
+    ]
+  ]
 }

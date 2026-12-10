@@ -24,6 +24,7 @@ import { kinWaitingAskView } from "@t3tools/client-runtime/kin/kinWaitingAsk";
 
 import { fakeTimers, render } from "../../test/render";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
+import { KinAskWordsBox } from "./KinAskBlocks";
 import { KinCard } from "./KinCards";
 import { KinWaiting } from "./KinChatList";
 import { KinSystemRow } from "./KinMessageRows";
@@ -269,6 +270,12 @@ it("uses the chat's language for a scheduled run with nothing new", async () => 
   await expect.element(screen.getByText(/Nichts Neues zu berichten \(/)).toBeVisible();
 });
 
+it("a send card this build can't read says to update, never an empty card", async () => {
+  setup();
+  await using screen = await render(view(mail({ send: { to: 7 } })));
+  await expect.element(screen.getByText("Update Avalon Flow to see this card.")).toBeVisible();
+});
+
 /** A connected tool's call card as the host draws it, from its arguments and description. */
 const heldCall = (tool: string, does: string | undefined, args: Record<string, unknown>) => {
   const call = mail({
@@ -303,6 +310,25 @@ it("a held connection call reads in words, and a long value opens in place", asy
   await userEvent.click(value);
   await expect.element(value).toHaveAttribute("aria-expanded", "true");
   expect((value.element() as HTMLElement).clientHeight).toBeGreaterThan(clipped);
+});
+
+it("a teammate's held call names who asked in a quiet context line that wraps between words", async () => {
+  setup();
+  await page.viewport(390, 700);
+  const held = heldCall("refund_payment", "Refunds a payment.", { amount: "$40" }) as KinWidget;
+  const drawn = held.state as { send: Record<string, unknown> };
+  const widget = {
+    ...held,
+    state: { ...drawn, send: { ...drawn.send, askedBy: { name: "Zoya Sheikh", why: "money" } } },
+  } as never;
+  await using screen = await render(view(widget));
+  const asked = screen.getByText(/^Zoya Sheikh asked for this\./);
+  await expect.element(asked).toBeVisible();
+  const style = getComputedStyle(asked.element());
+  const says = getComputedStyle(screen.getByText("Ledgerly says: “Refunds a payment.”").element());
+  expect(style.fontWeight).toBe("400");
+  expect(style.color).toBe(says.color);
+  expect(style.overflowWrap).toBe("break-word");
 });
 
 it("a held call always names its tool, and nothing it is given hides that or the buttons", async () => {
@@ -1105,6 +1131,95 @@ const oneAsk = (blocks: unknown, change: Record<string, unknown> = {}): KinWidge
   });
 
 describe("an ask card", () => {
+  it("a Reply in words box says when its words are too long to send, and holds Send", async () => {
+    await using screen = await render(
+      <KinAskWordsBox
+        label="Your answer"
+        value={"x".repeat(1_000_001)}
+        sending={false}
+        onChange={() => {}}
+        onCancel={() => {}}
+        onSend={() => {}}
+      />,
+    );
+    await expect
+      .element(screen.getByRole("alert"))
+      .toHaveTextContent("Too long to send: 1,000,001 of 1,000,000 characters.");
+    await expect.element(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  });
+
+  it.each([
+    {
+      name: "a money proposal",
+      text: Array.from(
+        { length: 14 },
+        (_, at) => `Invented line ${at + 1}: ₹${at + 1},000.00`,
+      ).join("\n"),
+      buttons: [
+        {
+          id: "option-1",
+          label: "Record the payment",
+          line: "See the exact figures above.",
+          main: true,
+          protected: true,
+          does: { action: "payment.correct" },
+        },
+        { id: "option-2", label: "Not now", does: "answer" },
+      ],
+    },
+    {
+      name: "an agent's ask",
+      text: "Invented terms for the warehouse lease, as the landlord sent them. ".repeat(20).trim(),
+      buttons: [
+        { id: "option-1", label: "Sign it", does: "answer" },
+        { id: "option-2", label: "Ask for changes", does: "answer" },
+      ],
+    },
+  ])(
+    "$name built from blocks shows every word while it waits for its answer",
+    async ({ text, buttons }) => {
+      setup();
+      const blocks = {
+        v: 1,
+        show: [{ type: "text", text, fallback: text.slice(0, 600) }],
+        ask: [],
+        buttons,
+      };
+      const end = text.slice(-12).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      await using screen = await render(view(oneAsk(blocks, { detail: text })));
+      await expect.element(screen.getByText(new RegExp(end))).toBeVisible();
+      await expect.element(page.getByRole("button", { name: "Show more" })).not.toBeInTheDocument();
+      await expect.element(page.getByRole("button", { name: buttons[0]!.label })).toBeVisible();
+    },
+  );
+
+  it("a card waiting for its answer shows its whole long detail; once answered it folds", async () => {
+    setup();
+    const lines = Array.from({ length: 30 }, (_, at) => `Invented term ${at + 1}.`);
+    const detail = lines.join("\n");
+    await using screen = await render(view(oneAsk(null, { detail })));
+    await expect.element(screen.getByText(/Invented term 30\./)).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Show more" })).not.toBeInTheDocument();
+    await screen.rerender(
+      view(
+        oneAsk(null, {
+          detail,
+          answer: {
+            optionId: "record",
+            personId: "rhea",
+            via: "tap",
+            emoji: null,
+            answeredAt: "2026-11-19T09:30:00.000Z",
+          },
+        }),
+      ),
+    );
+    await expect.element(page.getByRole("button", { name: "Show more" })).toBeVisible();
+    await expect.element(screen.getByText(/Invented term 30\./)).not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Show more" }).click();
+    await expect.element(screen.getByText(/Invented term 30\./)).toBeVisible();
+  });
+
   it("an ask with a protected button draws one primary button, first in one row, with its facts line above it", async () => {
     setup();
     const viewport = { width: window.innerWidth, height: window.innerHeight };

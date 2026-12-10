@@ -1046,38 +1046,23 @@ it.effect("a tap on an action option runs it once, as the server wrote it", () =
       assert.isNull(
         (yield* Questions.readQuestion(orgId, noneLabelled.value.question as string))?.defaultLabel,
       );
-      // The lines Kin adds for an action take their room from the detail: it is never cut, so a
-      // detail past what is left is refused before any card is made.
+      // The lines Kin adds for an action go under the detail, which is never cut nor refused,
+      // past the 2,000 characters a card once held.
       const note = `Mark ${later.key} done: Mark ${later.key} “Order the signage” done`;
-      const room = 2000 - note.length - 2;
-      const closeAsk = (question: string, detail: string) =>
-        callAs("finance", "legacy_ask", {
-          question,
-          detail,
-          options: [
-            { label: "Close it", action: { kind: "done", target: later.key } },
-            { label: "Not yet" },
-          ],
-          default: "none",
-        });
-      const cardsBefore = yield* kin.sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_widgets`;
-      assert.deepStrictEqual(yield* closeAsk("Close the signage?", "x".repeat(room + 1)), {
-        ok: false,
-        value: {
-          _tag: "KinChatError",
-          reason: "invalid_state",
-          message: `detail is ${(room + 1).toLocaleString("en-US")} characters, and with the lines Avalon Flow adds for options with an action this card holds ${room.toLocaleString("en-US")} of it: shorten detail and ask again.`,
-        },
+      const long = "x".repeat(4000);
+      const whole = yield* callAs("finance", "legacy_ask", {
+        question: "Close the signage now?",
+        detail: long,
+        options: [
+          { label: "Close it", action: { kind: "done", target: later.key } },
+          { label: "Not yet" },
+        ],
+        default: "none",
       });
-      assert.deepStrictEqual(
-        yield* kin.sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_widgets`,
-        cardsBefore,
-      );
-      const whole = yield* closeAsk("Close the signage now?", "x".repeat(room));
       assert.isTrue(whole.ok, JSON.stringify(whole.value));
       assert.strictEqual(
         card(yield* kin.widget(whole.value.widgetId)).detail,
-        `${"x".repeat(room)}\n\n${note}`,
+        `${long}\n\n${note}`,
       );
     }).pipe(Effect.provide(layer)),
   ),
@@ -5564,7 +5549,12 @@ it.effect("a Confirm refused for its sent-mail tick redraws that card once, with
             result_json = '{"mayHaveGone":true}' WHERE ask_id = ${first.askId}`;
         yield* sql`UPDATE kin_connection_asks SET result_json = ${JSON.stringify({ after: first.askId })}
             WHERE ask_id = ${retry.askId}`;
-        const gone = { tryId: first.askId, at: DateTime.formatIso(DateTime.makeUnsafe(MON)) };
+        const gone = {
+          tryId: first.askId,
+          at: DateTime.formatIso(DateTime.makeUnsafe(MON)),
+          subject: "Invoice",
+          to: ["ravi@lumen.example"],
+        };
         // A company mailbox's card is an ask: its Confirm runs a sealed plan, so it has no yes.
         const confirmOf = (widget: { readonly state: unknown }) =>
           card(widget).options.find((option) => option.label === "Confirm")!.optionId;

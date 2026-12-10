@@ -1,4 +1,5 @@
 import { backgroundLoopsEnabled } from "../backgroundLoops.ts";
+import { relayBurst } from "../lead/relayBurst.ts";
 import { isSealed, unlessSealed } from "../replay/sealed.ts";
 import type {
   EnvironmentId,
@@ -42,12 +43,14 @@ import {
   kinWhenParts,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FiberSet from "effect/FiberSet";
 import * as Layer from "effect/Layer";
 import * as Schedule from "effect/Schedule";
+import * as Semaphore from "effect/Semaphore";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -85,6 +88,7 @@ import {
   type KinPushSettled,
 } from "./KinPushTopics.ts";
 import { isPersonPush, personPushMode } from "./personPost.ts";
+import type { PushSlot } from "./retryPush.ts";
 import { lastAsk, turnAsks } from "./turnAsks.ts";
 
 /**
@@ -707,6 +711,7 @@ const make = Effect.gen(function* () {
       mentions_json: string;
       reply_author: KinPersonId | null;
       reply_at: string | null;
+      reply_seq: number | null;
       turn_id: string | null;
       awaits_card: number;
       is_card: number;
@@ -730,6 +735,8 @@ const make = Effect.gen(function* () {
           WHERE r.org_id = m.org_id AND r.message_id = m.reply_to) AS reply_author,
         (SELECT r.created_at FROM kin_messages r
           WHERE r.org_id = m.org_id AND r.message_id = m.reply_to) AS reply_at,
+        (SELECT r.seq FROM kin_messages r
+          WHERE r.org_id = m.org_id AND r.message_id = m.reply_to) AS reply_seq,
         -- The turn that posted it: what it answers (\`turnAsks\`).
         ${postingTurn(sql)} AS turn_id,
         EXISTS (SELECT 1 FROM kin_widgets w WHERE w.org_id = m.org_id
@@ -792,12 +799,15 @@ const make = Effect.gen(function* () {
     const chat = yield* chatName(orgId, row.chat_id);
     const mentions = new Set<string>(yield* decodeIds(row.mentions_json));
     const turn = row.turn_id === null ? undefined : yield* turnOf(orgId, row.turn_id);
-    // When each person asked what this answers: their message it replies to, one its turn
-    // carries out here, or one in an earlier turn whose work this one carries on.
-    const askedAt = (personId: KinPersonId) => {
+    // When each person asked what this answers: their message it replies to (if above their floor),
+    // one its turn carries out here, or one in an earlier turn whose work this one carries on.
+    const askedAt = (personId: KinPersonId, joinedSeq: number) => {
       const asked = lastAsk(turn?.asks ?? [], personId, row.chat_id);
       const replied =
-        row.reply_author === personId && row.reply_at !== null
+        row.reply_author === personId &&
+        row.reply_at !== null &&
+        row.reply_seq !== null &&
+        joinedSeq <= row.reply_seq
           ? Date.parse(row.reply_at)
           : undefined;
       return asked === undefined || replied === undefined
@@ -819,11 +829,18 @@ const make = Effect.gen(function* () {
         ? []
         : yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
             WHERE org_id = ${orgId} AND person_id = ${relay.personId}`;
+    // Asked by several people at once, the host names them all and no one person.
+    const askedBy =
+      sender !== undefined
+        ? (sender.name.split(" ")[0] ?? sender.name)
+        : relay?.kind === "sent_by"
+          ? relay.personName
+          : undefined;
     const author =
-      sender === undefined
+      askedBy === undefined
         ? row.author_name
-        : `${sender.name.split(" ")[0] ?? sender.name}, via ${row.author_name ?? "Avalon Flow"}`;
-    const fromPerson = row.author_kind === "human" || sender !== undefined;
+        : `${askedBy}, via ${row.author_name ?? "Avalon Flow"}`;
+    const fromPerson = row.author_kind === "human" || askedBy !== undefined;
     const kind = (answers: boolean) =>
       fromPerson
         ? undefined
@@ -856,10 +873,14 @@ const make = Effect.gen(function* () {
             // A two-person task chat rings on every message like a DM.
             direct: chat.direct || twoPersonTask || ownerTimed,
             mentioned: mentions.has(person.memberId),
-            repliesToThem: askedAt(person.personId) !== undefined,
+            repliesToThem: askedAt(person.personId, person.joinedSeq) !== undefined,
           }),
       )
-      .map((person) => ({ personId: person.personId, muted: person.muted }));
+      .map((person) => ({
+        personId: person.personId,
+        muted: person.muted,
+        joinedSeq: person.joinedSeq,
+      }));
     // Per-chat mute sets only the badge; quiet hours delivers silently; otherwise it rings.
     const recipients: Array<Recipient> = [];
     let answersAnyone = false;
@@ -872,7 +893,20 @@ const make = Effect.gen(function* () {
             )
           : "urgent";
       if (mode === "later") continue;
-      const asked = askedAt(recipient.personId);
+      const burst =
+        mode !== "urgent" &&
+        relay?.kind === "sent_by" &&
+        relay.personId !== undefined &&
+        (yield* relayBurst({
+          orgId,
+          chatId: row.chat_id,
+          personId: recipient.personId,
+          agentId: relay.agentId,
+          asker: relay.personId,
+          messageId,
+          beforeSeq: row.seq,
+        }).pipe(Effect.provideService(SqlClient.SqlClient, sql)));
+      const asked = askedAt(recipient.personId, recipient.joinedSeq);
       const answers = asked !== undefined;
       answersAnyone ||= answers;
       const hold =
@@ -920,9 +954,11 @@ const make = Effect.gen(function* () {
       recipients.push(
         recipient.muted
           ? { ...told, delivery: "badge", reason: "muted" }
-          : quietReason !== undefined
-            ? { ...told, delivery: "quiet", reason: quietReason }
-            : { ...told, delivery: "ring" },
+          : burst
+            ? { ...told, delivery: "badge" }
+            : quietReason !== undefined
+              ? { ...told, delivery: "quiet", reason: quietReason }
+              : { ...told, delivery: "ring" },
       );
     }
     const told = recipients.find((recipient) => recipient.subject !== undefined)?.subject;
@@ -1248,6 +1284,7 @@ const make = Effect.gen(function* () {
       /** Their next version of the push's topic, taken once, by the first phone that shows it. */
       readonly version: Effect.Effect<number | undefined> | undefined;
     },
+    slot: PushSlot,
   ) {
     const note = (outcome: KinWhyPushOutcome, reason: KinWhyCode, httpStatus?: number) =>
       decisions.record({
@@ -1357,11 +1394,14 @@ const make = Effect.gen(function* () {
       });
       if (landing !== undefined && dataBytes(message("")) > KIN_FCM_DATA_MAX - PUSH_ELLIPSIS_BYTES)
         encoded = yield* encodeJson(overflowData);
-      const result = yield* fcm.send({
-        token: device.token,
-        priority: "HIGH",
-        data: message(kinPushFit(push.body, KIN_FCM_DATA_MAX - dataBytes(message("")))),
-      });
+      const result = yield* fcm.send(
+        {
+          token: device.token,
+          priority: "HIGH",
+          data: message(kinPushFit(push.body, KIN_FCM_DATA_MAX - dataBytes(message("")))),
+        },
+        slot,
+      );
       yield* reportGateway(result);
       return yield* fcmOutcome(orgId, device, result, recipient.badge);
     }
@@ -1388,13 +1428,16 @@ const make = Effect.gen(function* () {
       jsonBytes(payload("")) > KIN_APNS_PAYLOAD_MAX - PUSH_ELLIPSIS_BYTES
     )
       apnsData = overflowData;
-    const result = yield* apns.send({
-      token: device.token,
-      environment: device.apsEnvironment,
-      // A badge-only push must not replace the banner a loud one left under the same id.
-      ...(collapseId === undefined || recipient.delivery === "badge" ? {} : { collapseId }),
-      payload: payload(kinPushFit(push.body, KIN_APNS_PAYLOAD_MAX - jsonBytes(payload("")))),
-    });
+    const result = yield* apns.send(
+      {
+        token: device.token,
+        environment: device.apsEnvironment,
+        // A badge-only push must not replace the banner a loud one left under the same id.
+        ...(collapseId === undefined || recipient.delivery === "badge" ? {} : { collapseId }),
+        payload: payload(kinPushFit(push.body, KIN_APNS_PAYLOAD_MAX - jsonBytes(payload("")))),
+      },
+      slot,
+    );
     yield* reportGateway(result);
     if (result.status === 200) {
       shownBadge.set(device.token, recipient.badge);
@@ -1434,9 +1477,15 @@ const make = Effect.gen(function* () {
 
   const deliver = Effect.fn("KinPushSender.deliver")(function* (
     orgId: KinOrgId,
-    push: Push,
+    given: Push,
     off = false,
   ) {
+    // A push with no id of its own gets one for this send alone, so a gateway retry of a push
+    // that did arrive replaces its banner instead of showing a second.
+    const push: Push =
+      given.collapseId === undefined
+        ? { ...given, collapseId: `kin:d:${SecureRandom.uuidV4Unsafe().replaceAll("-", "")}` }
+        : given;
     const devicesForPush = (yield* devices.forPeople(
       orgId,
       push.recipients.map((recipient) => recipient.personId),
@@ -1544,16 +1593,19 @@ const make = Effect.gen(function* () {
       }
       yield* desktop.offer(orgId, push, notices);
     }
-    // Bounded, so one slow device doesn't hold up the rest and a big org doesn't flood APNs.
+    // Each phone's send starts at once; only its tries at the gateway take one of the slots, so a
+    // big org doesn't flood APNs, and one waiting to retry doesn't hold up a phone not yet tried.
+    const slots = yield* Semaphore.make(SEND_CONCURRENCY);
+    const slot: PushSlot = (attempt) => slots.withPermits(1)(attempt);
     const results = yield* Effect.forEach(
       targets,
       (device) => {
         const recipient = recipients.get(device.personId);
         return recipient === undefined
           ? Effect.succeed("failed" as const)
-          : sendTo(orgId, push, device, recipient);
+          : sendTo(orgId, push, device, recipient, slot);
       },
-      { concurrency: SEND_CONCURRENCY },
+      { concurrency: "unbounded" },
     );
     // What settled while this was with the gateway, before its row stood to be found: withdrawn now.
     if (reserved.size > 0)

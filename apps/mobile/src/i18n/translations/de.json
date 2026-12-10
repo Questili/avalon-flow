@@ -7597,6 +7597,18 @@
   "affd2eb00ece338d": "This isn't here any more.",
   "daa982a812973109": "You're offline",
   "18d1e93c74541b79": "This comes back when the connection does.",
+  "5e94729e75c7aba9": [["agent"], " hat die Eigentümer gebeten, eine Zahlung zu bestätigen."],
+  "a5cf49593aef4d8c": [["agent"], " hat die Eigentümer gebeten, eine E-Mail freizugeben."],
+  "0519a7dad127b739": [
+    ["agent"],
+    " hat die Eigentümer gebeten, eine Kalenderänderung zu bestätigen."
+  ],
+  "9abd189549c399f3": [["agent"], " hat die Eigentümer gebeten, eine Löschung zu bestätigen."],
+  "9e69370adbc35be1": [
+    ["agent"],
+    " hat die Eigentümer gebeten, eine Zugriffsänderung zu bestätigen."
+  ],
+  "27fcf759457f48ca": [["agent"], " hat die Eigentümer gebeten, eine Aktion zu bestätigen."],
   "2428f72fe953e28e": "Alle in diesem Chat sehen deine Antwort.",
   "7077440eb88e4644": "Du hast das verworfen.",
   "722a60728c372f98": [["name"], " hat das verworfen."],
@@ -7653,6 +7665,8 @@
   "5aea5cde51fae956": "Nightly memory pass",
   "aa73349157e5ca67": "Other work",
   "8824f67a27e92e6e": ["Nichts Neues zu berichten (", ["at"], ")."],
+  "cf96c16d2ed21fcc": "Mitglied",
+  "924b3f7a279da83f": ["Nach dem Lesen geändert: ", ["source"]],
   "5558452323257b22": "Right away",
   "85595fb4aeaf441b": "After 6 hours",
   "f53cbcdc3cbec501": "After 12 hours",
@@ -7682,6 +7696,13 @@
       }
     ]
   ],
+  "206ff8e10efce204": [["name"], " hat darum gebeten."],
+  "f5738fd6d5921355": "Es kann Geld senden, daher wartet es auf einen Eigentümer oder Miteigentümer.",
+  "c6db0419a460e4c7": "Es kann E-Mails senden, daher wartet es auf einen Eigentümer oder Miteigentümer.",
+  "9369a9a6d22f1545": "Es kann etwas endgültig löschen, daher wartet es auf einen Eigentümer oder Miteigentümer.",
+  "6b0f7105a66a78c8": "Es kann ändern, wer Zugriff hat, daher wartet es auf einen Eigentümer oder Miteigentümer.",
+  "5dd72d84091b1eb2": "Avalon Flow hat noch nicht geprüft, was dieses Tool tut, daher wartet es auf einen Eigentümer oder Miteigentümer.",
+  "b0b4685daf357c60": "Es wartet auf einen Eigentümer oder Miteigentümer.",
   "2dbe34dbdb71b624": [["service"], " sagt:"],
   "b7c1692327ee3683": [
     [
@@ -7694,8 +7715,20 @@
     ]
   ],
   "216536fd25102307": ["In ", ["service"], " ausführen?"],
+  "e53924ade13b56ba": ["Nur ", ["name"], " kann dies bestätigen."],
+  "b48519aabd817ae3": "Nur die Person, die gefragt wurde, kann dies bestätigen.",
+  "4fe5d3811db58af3": "„Off“: Agenten können es nicht nutzen. „Allowed“: Agenten nutzen es, wenn sie es brauchen; Termine mit einem weiteren Gast, in einem geteilten Kalender oder wenn die Freigabe nicht lesbar ist, fragen dich trotzdem (dein Hauptkalender überspringt die Freigabeprüfung). Zuerst fragen: Nichts passiert, bis du auf einer Karte, die genau zeigt, was es tun wird, auf „Confirm“ tippst.",
   "f9b2b1de6e5fba04": "Erlaubt",
+  "5932fbb44557c363": "Zuerst fragen",
   "f00478933da55caf": "Wartet auf deinen Tipp",
+  "66b1e11fdac14b2e": "Bei Anfrage",
+  "86a440274b24a324": "Wer es verwenden kann",
+  "827b4a91554865e2": "Teammitglieder können dies nutzen",
+  "914b4c30bb6b15e0": "Nur Eigentümer-Ebene",
+  "e6f963b11645a0eb": "Standardmäßig nur Eigentümer-Ebene: ändert Zugriffsrechte.",
+  "20cd852eead416eb": "Standardmäßig nur Eigentümer-Ebene: löscht dauerhaft.",
+  "817925558e958631": "Teammitglieder können diese Verbindung verwenden",
+  "9040b2799b9bff68": "Ein: Teammitglieder können diese Verbindung über die Agenten der Firma nutzen, außer Tools mit „Nur Eigentümer-Ebene“. Alles, was Geld oder E-Mails sendet oder etwas löschen oder ändern könnte, wer Zugriff hat, wartet auf die Bestätigung eines Eigentümers oder Miteigentümers. Aus: Nur der Eigentümer und die Miteigentümer können sie nutzen.",
   "5ad9f5add8506f4d": "„Off“: Agenten können es nicht nutzen. „Allowed“: Agenten nutzen es, wenn sie es brauchen. Wartet auf deinen Tipp: Nichts passiert, bis du auf einer Karte, die genau zeigt, was es tun wird, auf „Confirm“ tippst.",
   "e414a44451c54eea": "Noch nicht angesehen.",
   "5d6ab3406802c51c": "Unklar, was das tut.",
@@ -7704,10 +7737,41 @@
   "843b64bbd73c0b0d": "Geändert, seit du es erlaubt hast.",
   "677be0e3ca6860e2": "Geändert, seit du es erlaubt hast, und sendet Geld. Mit „Allowed“ läuft es ohne deinen Tipp.",
   "e8fe244ac0b83be1": "Geändert, seit du es erlaubt hast, und sendet E-Mails. Mit „Allowed“ läuft es ohne deinen Tipp.",
-  "009edb8f63cd2ae8": "Ein Termin in deinem Hauptkalender ohne weiteren Gast kann ohne Tippen laufen. Eine Terminserie fragt möglicherweise weiterhin; alles mit einem weiteren Gast oder in einem anderen Kalender fragt dich zuerst.",
+  "7a94d3e20ed28d55": "Ein Termin ohne weitere Gäste kann ohne Tippen in Ihrem Hauptkalender (ohne dessen Freigabe zu prüfen) und in einem anderen eigenen Kalender ausgeführt werden, wenn sich dessen Freigabe lesen lässt und niemanden sonst zeigt. Eine Terminserie fragt möglicherweise weiterhin nach; alles mit einem weiteren Gast, in einem freigegebenen Kalender oder wenn die Freigabe nicht gelesen werden kann, fragt Sie zuerst.",
   "7ccf96c0cc4cca88": "Termin löschen",
   "6643608ded5cc876": "Einladung ablehnen",
   "c4ed44c663a8cb72": "Lehne einen Termin ab, zu dem dich jemand anderes eingeladen hat. Fragt dich immer.",
+  "9905464bddddccb9": [
+    ["tool"],
+    " auf ",
+    ["connection"],
+    " wurde auf ",
+    ["setting"],
+    " und ",
+    ["audience"],
+    " zurückgesetzt."
+  ],
+  "108d1a39fde5c8f3": [
+    ["tool"],
+    " auf ",
+    ["connection"],
+    " wurde auf ",
+    ["setting"],
+    " zurückgesetzt."
+  ],
+  "df566e3669db7261": "Der Dienst hat es durch ein anderes Tool mit demselben Namen ersetzt.",
+  "7e2e2a7f1896e8ef": "Laut seiner aktualisierten Beschreibung sendet es jetzt Geld.",
+  "0b3b2ac4597e1df8": "Laut seiner aktualisierten Beschreibung sendet es jetzt E-Mails.",
+  "46bc910ee12c7c26": "Laut seiner aktualisierten Beschreibung löscht es jetzt Daten endgültig.",
+  "eabf7b2f12c6ca91": "Laut seiner aktualisierten Beschreibung ändert es jetzt Zugriffsrechte.",
+  "e296fe045eed8b78": "Es sendet nach außerhalb der Firma.",
+  "588e1c7205d8e6be": "Seine Beschreibung hat sich auf riskantere Weise geändert.",
+  "a6b5a72a230811ea": "Du kannst es unter Einstellungen › Verbindungen prüfen.",
+  "aadab1f6c517e860": "Erneut starten",
+  "3590667b393218ce": "Diese Nachverfolgung erneut starten",
+  "bba3969e8f075977": "Avalon Flow hat diese Antwort nicht angenommen. Schreib stattdessen deinem Agenten im Chat.",
+  "74754782915b7d1c": "Diese Karte nimmt diese Antwort nicht mehr an.",
+  "3c8b8a0ab4e7e7b0": "Erneut gestartet.",
   "a4518f47f78ddd8f": ["Meldet am ", ["date"], " bei Nichtnutzung ab"],
   "4fb7ff89f6c5f46c": "Trash",
   "31528bb428d7dbe9": "Search files by name",
@@ -7847,6 +7911,7 @@
   "6e98c75b2d950d8e": [["name"], " is larger than ", ["max"], ", so nothing was uploaded."],
   "68c5caf53ad37c9d": [["name"], " is empty, so nothing was uploaded."],
   "1e99e77e5f86c17d": [["name"], " leitet jetzt diese Gruppe."],
+  "a183a5c6a43702c6": "Leitet diese Gruppe",
   "c52549b81a010227": "Nennt beide",
   "a6077dae8344d8d2": ["Nennt alle ", ["count"]],
   "71d13cbd2a5688c9": "Status",
@@ -7977,6 +8042,17 @@
   "1bf895212b86c680": "Not sent yet",
   "ac5d49f80442fba6": ["Not sent: ", ["reason"]],
   "d7d0e64aa30cb423": ["Not sent after ", ["count"], " tries"],
+  "6cc60493552ea5e9": "Bilder, Videos und Audio von außen laden nur in Chatnachrichten; hier ist es ein Link.",
+  "edd06f0f97f07d8c": "Avalon Flow lädt Medien von außen nur von öffentlichen https-Adressen.",
+  "5d08398debb4aa63": "Diese Adresse hat kein Bild, Video oder Audio geliefert.",
+  "a5a13dab544c815e": "Avalon Flow konnte diese Adresse nicht laden.",
+  "a80222a251dfd4a3": "Die Website hat zu lange nicht geantwortet.",
+  "dc03515ed4e206c6": "Das ist hier für dich nicht mehr verfügbar.",
+  "22d5df9c2f6e4e30": "Diese Datei kann hier nicht angezeigt werden.",
+  "2f4691f255d53dac": "Ein Agent hat diese Adresse geschrieben, nachdem er Inhalte von außen gelesen hatte, deshalb wartet sie auf dich.",
+  "71b1951ffc6117ec": "Bild laden",
+  "6d5cdc308bd183bd": "Video laden",
+  "521b2dd933d7da72": "Audio laden",
   "15ede662e5570f7f": "Deine eigenen Verbindungen",
   "eb39d46ff8c3cedc": "Verbinde einen eigenen Dienst, etwa deine eigene Analyse oder ein Kurierportal. Nur deine Agenten nutzen ihn, und nur in deinem eigenen Chat mit ihnen.",
   "6859517f2eba4c49": "Nur deine Agenten nutzen diese, und nur in deinem eigenen Chat mit ihnen: nie in einer Gruppe oder im Chat anderer. Der Inhaber und Mitinhaber sehen jede davon und können sie entfernen, nie aber ihren Schlüssel.",
@@ -8097,12 +8173,27 @@
   "4228b4bb3f4bf2df": "Layout geändert. Nur du siehst es.",
   "2c791fc2a28f3dcf": "Layout wiederhergestellt",
   "c26bc34c8856a764": "Hier stehen Daten, die du nicht sehen kannst, daher bleibt es leer.",
+  "558bd7dc2a87b241": "Deals ist für diese Firma ausgeschaltet.",
   "13d0e8cd2e9dbb80": "Dieser Bereich ist für dich nicht offen",
   "bc85f8ac74fbe2e7": "Bitte die Inhaberin oder einen Mitinhaber, Kunden für dich einzuschalten.",
   "7492fd301af0b2f8": "Ziehe eine Karte in eine andere Spalte oder drücke Umschalt und eine Pfeiltaste, um sie zu verschieben.",
-  "75b00eddcbfdb7e2": "Weitere Zeilen sind hier ausgelassen. Grenze die Liste ein, um sie zu sehen.",
   "d453bcb723e74fdf": "Aktualisiere Avalon Flow, um diesen Teil zu sehen.",
   "c0efcb6ab9159a8f": "Dieser Eintrag ist nicht in diesem Bereich.",
+  "7c3c66ec1700c36c": "Gewonnen und verloren",
+  "2259839dca7fd5d5": "Gewonnen",
+  "4e29bcf035b0a454": "Verloren",
+  "6a71a2360ffea8a8": "Die gewonnenen und verlorenen Deals konnten nicht geladen werden",
+  "da603cc4be186e68": "Als gewonnen markiert",
+  "af1ceba809fcb211": "Als verloren markiert",
+  "3d351df57c2cb22f": "Wieder geöffnet",
+  "235f9b5ecf916948": "Betreut von",
+  "371a14acd78a83ee": "Alle",
+  "f63db6072fadd9e4": "Ich",
+  "889977c14ee9b7df": "Jemand",
+  "880a9b358ea18502": "Jemand anderes",
+  "401c73a6f27db756": "Der Stand der Deals konnte nicht geladen werden",
+  "27b90497293caf28": "„Was wir hören“ konnte nicht geladen werden",
+  "feb78818de3e0a2c": "Für diese Auswahl gibt es keine Deals zu zählen. Setze sie zurück, um die von allen zu sehen.",
   "f53c9ccd93f89ca4": "Agenten in diesem Chat stoppen?",
   "55557f4866d7f245": [["name"], " stoppen?"],
   "faa5aaa4d6ba348c": "Das stoppt nur Agenten, die in diesem Chat arbeiten. Personen hier und ihre Nachrichten sind nicht betroffen.",
@@ -8180,7 +8271,17 @@
   "0c4f08fb95aaedb8": [["done"], " von ", ["total"], " Schritten"],
   "380d48f3e9be747f": ["Als Nächstes: ", ["step"]],
   "c406c37af4f11a8f": "Dieser Link wird abgelehnt, weil er mit http:// beginnt. Öffne Avalon Flow unter einer https://-Adresse und erstelle den Link dort.",
+  "adf9ae9de29db0b2": "Diese Nachverfolgung konnte nicht entfernt werden.",
+  "181cb35495fb973f": ["Abgebrochen von dir, ", ["day"], ", ", ["time"], "."],
+  "443697d7fc827241": ["Abgebrochen von ", ["name"], ", ", ["day"], ", ", ["time"], "."],
+  "30d41926a851344e": ["Gestoppt von dir, ", ["day"], ", ", ["time"], "."],
+  "8819eebda1bc04ff": ["Gestoppt von ", ["name"], ", ", ["day"], ", ", ["time"], "."],
   "678c81cbe272c5a2": "Gets invoices",
+  "0c91d47bc90435a9": "Hier erscheinen die Firmen, an die du verkaufst oder für die du arbeitest.",
+  "7bc8dd153c83717e": ["Wähle ", ["rest"], ", um den Rest zu sehen."],
+  "f904c19d17ef9ec8": "Wähle „Alle“, um jeden Kunden zu sehen.",
+  "05ee028bbcd943ae": "Noch keine Kunden",
+  "39530f60fe2a5cd6": "Füge die Firmen hinzu, an die du verkaufst oder für die du arbeitest. Oder füge einen Vertrag in einen Chat mit einem Agenten ein und bitte ihn, den Kunden anzulegen.",
   "8e2b545288d1034f": "Gets the invoices",
   "5b8220075e7df289": "Invoices and receipts for this client go to them. Turning this on for someone else moves it.",
   "164a422d1b83813a": "Only the first few are shown. Couldn't load the rest.",
@@ -14449,10 +14550,13 @@
   "77c0f5025e961b9d": "thank you",
   "64daf4dbd4505a49": "sad",
   "52401eb6e9960c61": "hundred",
-  "f7e8e8c104d889d9": ["Lädt es von ", ["host"]],
-  "9cf5d92727908977": ["Tippen, um von ", ["host"], " zu laden"],
+  "c6b814ab5766a2f2": "Lädt es über Avalon Flow",
+  "18e7705e11ac78ca": "Spielt es über Avalon Flow ab",
+  "98f84d845d50025b": "Dieses Audio konnte nicht abgespielt werden.",
+  "d2943a38a8af6767": "Öffnet die Adresse in deinem Browser",
+  "d312a2d1aaac5920": "Diese Adresse öffnen?",
+  "73ac8fe8e9a3bb23": "Öffnen",
   "5b767324ead83f73": ["Bild: ", ["alt"]],
-  "394b4f34b4bba71d": "Dieses Bild laden?",
   "84e42e176a756607": "Besprechen",
   "fce238faa7bef902": "Besprechen mit",
   "ed43484613789db4": "Dein Agent",
@@ -14678,5 +14782,182 @@
   "1ab119761e56e578": "Legt helle und dunkle Darstellung fest",
   "24acaf6376f08666": ["Design ", ["theme"]],
   "fc81bc22e1922b68": ["Darstellung ", ["mode"]],
-  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt."
+  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
+  "c3f3e8be67d68cf9": "Erneut versuchen",
+  "3f26df4c4183171b": "Erneuter Versuch …",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "ein weiterer Agent",
+        "other": [["count"], " weitere Agenten"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "Hintergrundarbeit",
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Pausiert, aber das läuft noch: ", ["names"], ". Versuche es erneut."],
+        "other": ["Pausiert, aber diese laufen noch: ", ["names"], ". Versuche es erneut."]
+      }
+    ]
+  ],
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Pausiert, aber das läuft noch: ", ["names"], "."],
+        "other": ["Pausiert, aber diese laufen noch: ", ["names"], "."]
+      }
+    ]
+  ],
+  "0e3501f07c683124": "Dieses Gerät wurde abgemeldet. Ein neuer Kopplungslink meldet es wieder an, außer es wurde absichtlich abgemeldet: Dann muss der Besitzer des Hosts es zuerst wieder zulassen.",
+  "fa82c91cbccc3e44": "Dieses Telefon wurde abgemeldet",
+  "965882cdee204bf0": "Dein Avalon Flow hat die Anmeldung dieses Telefons beendet. Wurde es 30 Tage nicht benutzt, melde dich mit einem neuen Kopplungslink von dem Computer, auf dem es läuft, erneut an. Hat jemand es absichtlich abgemeldet, funktioniert ein neuer Link erst, wenn der Besitzer dieses Telefon auf diesem Computer wieder zulässt.",
+  "47afa9d5b496e9ed": "Diagramme abschotten",
+  "c9512fd45cb7885a": "Aus. Diagramme deiner Agents können Karten, Bilder und Daten von jeder Website laden, und diese Website kann sehen, was das Diagramm zeigt.",
+  "a3b2c4d09d885cda": "An. Diagramme laden nur von den Websites, die du unten erlaubst.",
+  "2ff3b8863ef46ac7": "Konnte das nicht ändern.",
+  "2574a5c2b53cb19e": "Ein Agent hat das nach dem Lesen externer Inhalte erstellt, daher lädt es nichts von außen, bis du es erlaubst.",
+  "13c0a1457e929e24": "Externe Inhalte laden",
+  "2e35fff2f6b1b1e6": "Konnte es nicht laden.",
+  "61afec83d0cc1f92": "Aktualisiere Avalon Flow, um diese Karte zu sehen.",
+  "f3541a4ed60d9073": "Falls sie nicht rausgegangen ist, liegt vielleicht noch eine ungesendete Kopie in den Entwürfen des Postfachs; lösch sie dort, damit sie nicht versehentlich rausgeht.",
+  "75b52e7f68bb0432": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Diese Mail ging am ",
+          ["time"],
+          " raus und liegt in den gesendeten Mails des Kontos; Abhaken und Bestätigen sendet eine zweite Kopie."
+        ],
+        "today": [
+          "Diese Mail ging um ",
+          ["time"],
+          " raus und liegt in den gesendeten Mails des Kontos; Abhaken und Bestätigen sendet eine zweite Kopie."
+        ]
+      }
+    ]
+  ],
+  "12fc5a5e45b8a917": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Eine Mail „",
+          ["subject"],
+          "“ ging am ",
+          ["time"],
+          " raus und liegt in den gesendeten Mails des Kontos; Abhaken und Bestätigen sendet eine zweite Kopie."
+        ],
+        "today": [
+          "Eine Mail „",
+          ["subject"],
+          "“ ging um ",
+          ["time"],
+          " raus und liegt in den gesendeten Mails des Kontos; Abhaken und Bestätigen sendet eine zweite Kopie."
+        ]
+      }
+    ]
+  ],
+  "8e4790361b73c0f5": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Eine Mail „",
+          ["subject"],
+          "“ an ",
+          ["to"],
+          " ging am ",
+          ["time"],
+          " raus und liegt in den gesendeten Mails des Kontos; Abhaken und Bestätigen sendet eine zweite Kopie."
+        ],
+        "today": [
+          "Eine Mail „",
+          ["subject"],
+          "“ an ",
+          ["to"],
+          " ging um ",
+          ["time"],
+          " raus und liegt in den gesendeten Mails des Kontos; Abhaken und Bestätigen sendet eine zweite Kopie."
+        ]
+      }
+    ]
+  ],
+  "d2d223cfb7a75b2d": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Ein früherer Versuch dieser Mail am ",
+          ["time"],
+          " ist vielleicht schon rausgegangen. Prüf die gesendeten Mails des Kontos, bevor du bestätigst."
+        ],
+        "today": [
+          "Ein früherer Versuch dieser Mail um ",
+          ["time"],
+          " ist vielleicht schon rausgegangen. Prüf die gesendeten Mails des Kontos, bevor du bestätigst."
+        ]
+      }
+    ]
+  ],
+  "042511628310f0be": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Eine Mail „",
+          ["subject"],
+          "“ am ",
+          ["time"],
+          " ist vielleicht schon rausgegangen. Prüf die gesendeten Mails des Kontos, bevor du bestätigst."
+        ],
+        "today": [
+          "Eine Mail „",
+          ["subject"],
+          "“ um ",
+          ["time"],
+          " ist vielleicht schon rausgegangen. Prüf die gesendeten Mails des Kontos, bevor du bestätigst."
+        ]
+      }
+    ]
+  ],
+  "5fb930be6c310506": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Eine Mail „",
+          ["subject"],
+          "“ an ",
+          ["to"],
+          " am ",
+          ["time"],
+          " ist vielleicht schon rausgegangen. Prüf die gesendeten Mails des Kontos, bevor du bestätigst."
+        ],
+        "today": [
+          "Eine Mail „",
+          ["subject"],
+          "“ an ",
+          ["to"],
+          " um ",
+          ["time"],
+          " ist vielleicht schon rausgegangen. Prüf die gesendeten Mails des Kontos, bevor du bestätigst."
+        ]
+      }
+    ]
+  ]
 }

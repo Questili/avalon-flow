@@ -120,7 +120,10 @@ const reasons = {
   unavailable: ["kin/work/rpcHandlers.ts", "Avalon Flow is unavailable."],
   disabled: ["kin/work/rpcHandlers.ts", "Avalon Flow is not running on this host."],
   not_found: ["kin/chat/KinGroups.ts", "Avalon Flow record not found."],
-  not_allowed: ["kin/chat/KinGroups.ts", "Only the owner or a co-owner can change this group."],
+  not_allowed: [
+    "kin/chat/KinGroups.ts",
+    "Only the person who runs this group, or the owner or a co-owner in it, can change it.",
+  ],
   widget_changed: ["kin/questions/KinAsks.ts", "This card changed. Look again."],
   use_approvals: ["kin/chat/KinChatService.ts", "Use the signed approvals service."],
   invalid_state: ["kin/work/ownerDocs.ts", "That page cursor is stale."],
@@ -190,9 +193,14 @@ const specific: Readonly<Record<string, ReadonlyArray<readonly [string, string, 
   "kin.groups.rename": [["kin/chat/KinGroups.ts", "A group needs a name.", "invalid"]],
   "kin.groups.create": [
     ["kin/chat/KinGroups.ts", "A group needs a name.", "invalid"],
-    ["kin/chat/KinGroups.ts", "Only the owner or a co-owner can make a group."],
+    [
+      "kin/chat/KinGroups.ts",
+      "Someone in this group can't message them here, so they can't be in it together.",
+    ],
   ],
-  "kin.chat.pin": [["kin/chat/pins.ts", "This chat has three pins. Unpin one first."]],
+  "kin.chat.pin": [
+    ["kin/chat/pins.ts", "Not everyone in this chat can see this, so it can't be pinned here."],
+  ],
   "kin.connections.get": [
     [connectionService, "Avalon Flow couldn't find that connection.", "fail"],
     connectionUnavailable,

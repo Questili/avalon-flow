@@ -83,7 +83,7 @@ import {
   type KinSectionId,
 } from "@t3tools/client-runtime/kin/kinShell";
 import { KIN_IMPORT } from "@t3tools/client-runtime/kin/kinImport";
-import { KIN_DEALS, kinIsDealKey } from "@t3tools/client-runtime/kin/kinDeals";
+import { kinIsDealKey } from "@t3tools/client-runtime/kin/kinDeals";
 import type { KinWorkRef } from "@t3tools/client-runtime/kin/kinWork";
 import {
   KIN_WORK_FORM_COPY,
@@ -96,8 +96,10 @@ import { kinClient, retryKinAccess } from "./kinClient";
 import { openKinDoc } from "./KinFilePreview";
 import {
   KIN_PLACE_PATH,
+  KIN_PROSPECTS_SPACE,
+  KIN_SPACE_DEAL_PAGE,
+  KIN_SPACE_PATH,
   kinRecordOf,
-  kinSearchDialogPlace,
   kinSearchOf,
   kinTaskAddress,
   type KinInvalidLink,
@@ -125,8 +127,6 @@ import {
   KinWorkClientsList,
   KinWorkProjectsTab,
   KinDealNewDialog,
-  KinDealsTab,
-  KinDealPage,
   KinImportView,
   KinWorkDates,
   KinClientDialog,
@@ -149,6 +149,7 @@ import {
   useKinWorkDirectory,
   type KinWorkTarget,
 } from "./useKinWork";
+import { useKinProspectsHome, useKinProspectsShown } from "./useKinSpace";
 
 const PLACES_ROUTE = "/_chat/kin/$environmentId/$orgId/_places";
 
@@ -217,8 +218,7 @@ function useKinUnavailableLink(
       ? NO_CLIENT
       : kinClient.workClient({ environmentId, input: { orgId, key: clientKey } }),
   );
-  const taskKey =
-    input.ready && input.openKey !== null && !kinIsDealKey(input.openKey) ? input.openKey : null;
+  const taskKey = input.ready && input.openKey !== null ? input.openKey : null;
   const taskResult = useAtomValue(
     taskKey === null
       ? NO_ITEM
@@ -322,9 +322,6 @@ export function KinPlacesRoute() {
           window.location.href,
         ).toString()
       }
-      onLeave={(to) =>
-        void navigate({ ...to, params, replace: search.open !== undefined, state: { kinDepth: 0 } })
-      }
       dialog={search.open ?? null}
       person={search.person ?? null}
       invalidLink={search.invalidLink ?? location.state.kinInvalidLink ?? null}
@@ -371,6 +368,17 @@ export function KinPlacesRoute() {
       openKey={search.task ?? null}
       onOpenKey={(key, stack) => {
         const overDialog = search.open !== undefined;
+        // A deal opens on its page in Prospects; closing it there is Back, to here.
+        if (key !== null && kinIsDealKey(key)) {
+          void navigate({
+            to: KIN_SPACE_PATH,
+            params: { ...params, space: KIN_PROSPECTS_SPACE },
+            search: { page: KIN_SPACE_DEAL_PAGE, open: key },
+            replace: overDialog,
+            state: { kinDialogPushed: !overDialog },
+          });
+          return;
+        }
         const open = search.task !== undefined;
         // Closing a task this page opened is the browser's Back, so Back never lands on it again.
         if (key === null && open && tasks > 0 && !overDialog) {
@@ -423,7 +431,6 @@ export function KinPlaceView({
   dialog,
   onDialog,
   docLink,
-  onLeave,
   tab: askedTab,
   onTab,
   person = null,
@@ -449,8 +456,6 @@ export function KinPlaceView({
   readonly onDialog: (dialog: KinPlaceDialog | null) => void;
   /** The address of a doc, or one section of it, for Copy link. */
   readonly docLink: (doc: KinRecordKey, section: string | null) => string;
-  /** A search hit that lives in another place or tab opens there, in the dialog's stead. */
-  readonly onLeave: (to: NonNullable<ReturnType<typeof kinSearchDialogPlace>>) => void;
 }) {
   const { environmentId } = props;
   const router = useRouter();
@@ -469,8 +474,11 @@ export function KinPlaceView({
   const shell = useKinShell(environmentId);
   const named = (text: string) => kinSectionNamed(shell, text);
   const seesDeals = canAddClient && dealsOn;
-  const tab = kinClientsTabShown(askedTab, seesDeals);
+  // Deals have no tab here: they live in Prospects, where their old address forwards.
+  const tab = kinClientsTabShown(askedTab, false);
   const ownerLevel = useKinOwnerLevel(environmentId);
+  const prospects = useKinProspectsShown(props);
+  const prospectsElsewhere = useKinProspectsHome(props);
   const canAddProject = useAtomValue(kinClient.workProjectCreate.permissionAtom(environmentId));
   const canChangeTasks = useAtomValue(kinClient.workUpdate.permissionAtom(environmentId));
   const ready = state._tag === "ready";
@@ -554,9 +562,7 @@ export function KinPlaceView({
   const taskPage =
     openKey !== null &&
     ready &&
-    (kinIsDealKey(openKey) ||
-      opened === "task" ||
-      (opened === "unknown" && place !== "money" && place !== "docs"));
+    (opened === "task" || (opened === "unknown" && place !== "money" && place !== "docs"));
   const shownTask = useRef<{ readonly key: KinRecordKey; readonly under: string } | null>(null);
   const under = JSON.stringify(record);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focus lives in the DOM: a closed task hands it back to its row
@@ -614,7 +620,11 @@ export function KinPlaceView({
     );
     const failed = await exporter.run(
       kinContactListOfClients(
-        kinClientsQuery(props.orgId, { ...(chosen ?? KIN_CLIENTS_DEFAULT_FILTER), text: "" }),
+        kinClientsQuery(
+          props.orgId,
+          { ...(chosen ?? KIN_CLIENTS_DEFAULT_FILTER), text: "" },
+          { prospectsElsewhere: prospectsElsewhere === true },
+        ),
       ),
     );
     if (failed !== null) toastManager.add({ type: "error", title: failed });
@@ -675,11 +685,11 @@ export function KinPlaceView({
           aria-label={title}
           value={[tab]}
           onValueChange={(value) => {
-            const next = kinClientsTabs(seesDeals).find((held) => held.id === value[0]);
+            const next = kinClientsTabs(false).find((held) => held.id === value[0]);
             if (next !== undefined) onTab(next.id);
           }}
         >
-          {kinClientsTabs(seesDeals).map((held) => (
+          {kinClientsTabs(false).map((held) => (
             <Toggle key={held.id} value={held.id}>
               {named(held.label)}
             </Toggle>
@@ -716,16 +726,6 @@ export function KinPlaceView({
               <PlusIcon />
               {KIN_WORK_NEW}
             </Button>
-          ) : place === "clients" && tab === "deals" ? (
-            addDeal === null ? null : (
-              // Below phone width the Deals tab's own header carries it.
-              <span className="max-sm:hidden">
-                <Button size="sm" onClick={() => addDeal(null)}>
-                  <PlusIcon />
-                  {KIN_DEALS.newDeal}
-                </Button>
-              </span>
-            )
           ) : place === "clients" && addClient !== null && addProject !== null ? (
             <Menu>
               <MenuTrigger render={<Button size="sm" />}>
@@ -736,7 +736,7 @@ export function KinPlaceView({
                 <MenuItem onClick={() => addClient(ownerLevel ? "client" : "prospect")}>
                   {addLabel}
                 </MenuItem>
-                {ownerLevel ? (
+                {ownerLevel && prospects ? (
                   <MenuItem onClick={() => addClient("prospect")}>
                     {KIN_WORK_FORM_COPY.party.prospectTitle}
                   </MenuItem>
@@ -836,14 +836,6 @@ export function KinPlaceView({
               Open tasks
             </Button>
           }
-        />
-      ) : tab === "deals" ? (
-        <KinDealsTab
-          {...props}
-          directory={directory}
-          selected={openKey}
-          onOpen={setOpenKey}
-          onNew={addDeal === null ? null : () => addDeal(null)}
         />
       ) : tab === "projects" ? (
         <KinWorkProjectsTab
@@ -1040,41 +1032,23 @@ export function KinPlaceView({
     frame: "sheet" | "pane" | "page",
     go: ReturnType<typeof opens>,
     onClose: () => void,
-  ) =>
-    kinIsDealKey(key) ? (
-      <KinDealPage
-        key={key}
-        {...props}
-        dealKey={key}
-        frame={frame}
-        directory={directory}
-        onOpenTask={go.task}
-        onOpenClient={go.party}
-        onStartProject={
-          addProject === null || !ownerLevel
-            ? null
-            : (party) => setAdding({ type: "project", party })
-        }
-        onAddTask={addTask}
-        onClose={onClose}
-      />
-    ) : (
-      <KinWorkItemSheet
-        // A fresh panel per task, so one task's hand-over never shows on another.
-        key={key}
-        {...props}
-        itemKey={key}
-        frame={frame}
-        directory={directory}
-        changes={changes}
-        choices={pickers ? choices : null}
-        onOpenKey={go.task}
-        onOpenClient={go.party}
-        onOpenProject={go.project}
-        onOpenDoc={(doc) => go.doc(doc)}
-        onClose={onClose}
-      />
-    );
+  ) => (
+    <KinWorkItemSheet
+      // A fresh panel per task, so one task's hand-over never shows on another.
+      key={key}
+      {...props}
+      itemKey={key}
+      frame={frame}
+      directory={directory}
+      changes={changes}
+      choices={pickers ? choices : null}
+      onOpenKey={go.task}
+      onOpenClient={go.party}
+      onOpenProject={go.project}
+      onOpenDoc={(doc) => go.doc(doc)}
+      onClose={onClose}
+    />
+  );
   // Import a file takes the Clients place over while it is open; the host decides who may.
   const importing = dialog === "import" && place === "clients" && ownerLevel && hostClients;
 
@@ -1134,7 +1108,15 @@ export function KinPlaceView({
             <KinImportView
               {...props}
               directory={directory.names}
-              onOpenDeals={seesDeals ? () => onTab("deals") : null}
+              onOpenDeals={
+                seesDeals
+                  ? () =>
+                      void router.navigate({
+                        to: KIN_SPACE_PATH,
+                        params: { environmentId, orgId: props.orgId, space: KIN_PROSPECTS_SPACE },
+                      })
+                  : null
+              }
             />
           </KinLazy>
         ) : (
@@ -1181,10 +1163,7 @@ export function KinPlaceView({
                 )}
                 {taskPage && openKey !== null ? (
                   <>
-                    {/* A deal's page says it for itself. */}
-                    {kinIsDealKey(openKey) ? null : (
-                      <KinSectionOffNote line={offLine(kinSectionOf({ key: openKey }))} />
-                    )}
+                    <KinSectionOffNote line={offLine(kinSectionOf({ key: openKey }))} />
                     <KinLazy
                       fallback={
                         <KinTaskOpening
@@ -1208,9 +1187,7 @@ export function KinPlaceView({
               onClose={() => onDialog(null)}
               // Whatever a hit opens takes the dialog's place in the address.
               onOpen={(hit) => {
-                const away = kinSearchDialogPlace({ place, tab }, hit);
-                if (away !== null) onLeave(away);
-                else if (hit.kind === "docs") openDoc(hit.key, hit.section?.id);
+                if (hit.kind === "docs") openDoc(hit.key, hit.section?.id);
                 else if (hit.kind === "clients") openClient(hit.key);
                 else if (hit.kind === "projects") openProject(hit.key);
                 else if (hit.kind === "memory")

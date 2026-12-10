@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import {
+  KIN_COMPANY_CHAT_TEAM_ID,
   KinAgentId,
   KinChatId,
   KinEventId,
@@ -36,7 +37,9 @@ import { setInChat } from "../lead/tracked.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as Presence from "../reply/KinPresence.ts";
 import * as Hub from "./KinChatHub.ts";
+import { personCanReadMessage } from "../media/messageMedia.ts";
 import { afterPersonLeft } from "./groupOwner.ts";
+import { historyFloor } from "./sharing.ts";
 import * as Repository from "./KinChatRepository.ts";
 import * as Service from "./KinChatService.ts";
 import * as Groups from "./KinGroups.ts";
@@ -214,74 +217,179 @@ const reason = <A, E>(effect: Effect.Effect<A, E>) =>
     Effect.map((error) => (error as { readonly reason?: string }).reason),
   );
 
-it.effect("only the owner makes a group or changes it; a teammate reads and writes in theirs", () =>
+it.effect(
+  "whoever makes a group runs it; a teammate in someone else's reads and writes there",
+  () =>
+    Effect.gen(function* () {
+      const { groups, chats, owner, orgId, tech, growth, priya, sam, say } = yield* seed;
+      const input = {
+        orgId,
+        title: "Launch",
+        agentIds: [tech, growth],
+        personIds: [priya.personId],
+      };
+      // A teammate makes one with agents they can message, and runs it: they add, rename, remove.
+      const theirs = yield* groups.create([priya], {
+        orgId,
+        title: "Invented crew",
+        agentIds: [tech],
+        personIds: [sam.personId],
+      });
+      assert.include(theirs, { kind: "team_group", leadAgentId: tech });
+      const crew = yield* groups.members([priya], { chatId: theirs.chatId });
+      assert.deepStrictEqual(
+        crew.members.map((one) => [one.displayName, one.role]),
+        [
+          ["Priya", "owner"],
+          ["Tech lead", "member"],
+          ["Sam", "member"],
+        ],
+      );
+      yield* groups.rename([priya], { chatId: theirs.chatId, title: "Invented crew two" });
+      // Only agents they may message: one the owner kept from them can't be added.
+      const kept = (restricted: boolean) =>
+        Reach.setLimit({
+          orgId,
+          by: owner.personId,
+          a: Reach.person(priya.personId),
+          b: Reach.agent(growth),
+          restricted,
+        });
+      yield* kept(true);
+      const addGrowth = groups.addMember([priya], {
+        chatId: theirs.chatId,
+        principal: { _tag: "agent", agentId: growth },
+      });
+      assert.deepInclude(yield* Effect.flip(addGrowth), {
+        reason: "not_allowed",
+        message: "You can't message that agent here, so you can't add it to a group.",
+      });
+      assert.strictEqual(
+        yield* reason(groups.create([priya], { ...input, agentIds: [growth], personIds: [] })),
+        "not_allowed",
+      );
+      yield* kept(false);
+      // Nor a person the owner kept them from: no group joins a pair that can't message each other.
+      const apart = (restricted: boolean) =>
+        Reach.setLimit({
+          orgId,
+          by: owner.personId,
+          a: Reach.person(priya.personId),
+          b: Reach.person(sam.personId),
+          restricted,
+        });
+      yield* apart(true);
+      assert.deepInclude(
+        yield* Effect.flip(
+          groups.create([priya], { ...input, agentIds: [tech], personIds: [sam.personId] }),
+        ),
+        {
+          reason: "not_allowed",
+          message: "You can't message that person here, so you can't add them to a group.",
+        },
+      );
+      yield* apart(false);
+      yield* addGrowth;
+      // Sam is in it but doesn't run it; the owner, not in it, doesn't see it.
+      assert.strictEqual(
+        yield* reason(groups.rename([sam], { chatId: theirs.chatId, title: "Sam's" })),
+        "not_allowed",
+      );
+      assert.strictEqual(
+        yield* reason(groups.members([owner], { chatId: theirs.chatId })),
+        "not_found",
+      );
+      yield* groups.remove([priya], { chatId: theirs.chatId });
+      assert.strictEqual(
+        yield* reason(groups.create([owner], { ...input, agentIds: [KinAgentId.make("nobody")] })),
+        "not_found",
+      );
+      assert.strictEqual(
+        yield* reason(groups.create([owner], { ...input, agentIds: [], personIds: [] })),
+        "invalid_state",
+      );
+      const chat = yield* groups.create([owner], input);
+      assert.include(chat, { kind: "team_group", title: "Launch", leadAgentId: tech });
+      const { chatId } = chat;
+      const view = yield* groups.members([priya], { chatId });
+      assert.deepStrictEqual(
+        view.members.map((member) => [member.displayName, member.role]),
+        [
+          ["Owner", "owner"],
+          ["Growth lead", "member"],
+          ["Tech lead", "member"],
+          ["Priya", "member"],
+        ],
+      );
+      const member = (name: string) =>
+        view.members.find((candidate) => candidate.displayName === name)!.memberId;
+      // Priya is in it: she reads and writes. Sam is not: for him it does not exist.
+      yield* say(priya, chatId, "Morning all");
+      assert.lengthOf(
+        (yield* chats.history([priya], { chatId, beforeSeq: 100, limit: 50 })).messages,
+        1,
+      );
+      assert.strictEqual(yield* reason(groups.members([sam], { chatId })), "not_found");
+      assert.strictEqual(yield* reason(say(sam, chatId, "Hello?")), "not_found");
+      // In the owner's group, every change is the owner's: a teammate in it reads and writes.
+      const changes = (who: Identity.PersonIdentity) => [
+        groups.addMember([who], { chatId, principal: { _tag: "person", personId: sam.personId } }),
+        groups.removeMember([who], { chatId, memberId: member("Growth lead") }),
+        groups.setLead([who], { chatId, agentId: growth }),
+        groups.rename([who], { chatId, title: "Mine now" }),
+        groups.remove([who], { chatId }),
+      ];
+      for (const change of changes(priya)) assert.strictEqual(yield* reason(change), "not_allowed");
+      for (const change of changes(sam)) assert.strictEqual(yield* reason(change), "not_found");
+      assert.include((yield* groups.members([owner], { chatId })).chat, {
+        title: "Launch",
+        leadAgentId: tech,
+      });
+      // A direct chat never takes a third: the owner makes a group instead.
+      const direct = yield* chats.createDirect(owner, { orgId, agentId: tech });
+      assert.strictEqual(
+        yield* reason(
+          groups.addMember([owner], {
+            chatId: direct.chatId,
+            principal: { _tag: "agent", agentId: growth },
+          }),
+        ),
+        "not_allowed",
+      );
+      // The list row stays small: the viewer's own member, and who wrote the last line.
+      const list = Option.getOrThrow(yield* Stream.runHead(chats.subscribeChats([owner], {})));
+      if (list._tag !== "snapshot") return assert.fail("Expected a snapshot");
+      const row = list.chats.find((candidate) => candidate.chatId === chatId)!;
+      assert.lengthOf(row.members, 1);
+      assert.strictEqual(row.lastAuthorName, "Priya");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a group holds any number of people, past the 50 it once refused", () =>
   Effect.gen(function* () {
-    const { groups, chats, owner, orgId, tech, growth, priya, sam, say } = yield* seed;
-    const input = { orgId, title: "Launch", agentIds: [tech, growth], personIds: [priya.personId] };
-    // A teammate can't make one, and nobody makes one with a lead that isn't the owner's.
-    assert.strictEqual(yield* reason(groups.create([priya], input)), "not_allowed");
-    assert.strictEqual(
-      yield* reason(groups.create([owner], { ...input, agentIds: [KinAgentId.make("nobody")] })),
-      "not_found",
-    );
-    assert.strictEqual(
-      yield* reason(groups.create([owner], { ...input, agentIds: [], personIds: [] })),
-      "invalid_state",
-    );
-    const chat = yield* groups.create([owner], input);
-    assert.include(chat, { kind: "team_group", title: "Launch", leadAgentId: tech });
-    const { chatId } = chat;
-    const view = yield* groups.members([priya], { chatId });
-    assert.deepStrictEqual(
-      view.members.map((member) => [member.displayName, member.role]),
-      [
-        ["Owner", "owner"],
-        ["Growth lead", "member"],
-        ["Tech lead", "member"],
-        ["Priya", "member"],
-      ],
-    );
-    const member = (name: string) =>
-      view.members.find((candidate) => candidate.displayName === name)!.memberId;
-    // Priya is in it: she reads and writes. Sam is not: for him it does not exist.
-    yield* say(priya, chatId, "Morning all");
-    assert.lengthOf(
-      (yield* chats.history([priya], { chatId, beforeSeq: 100, limit: 50 })).messages,
-      1,
-    );
-    assert.strictEqual(yield* reason(groups.members([sam], { chatId })), "not_found");
-    assert.strictEqual(yield* reason(say(sam, chatId, "Hello?")), "not_found");
-    // Every change is the owner's alone, whoever is in the group.
-    const changes = (who: Identity.PersonIdentity) => [
-      groups.addMember([who], { chatId, principal: { _tag: "person", personId: sam.personId } }),
-      groups.removeMember([who], { chatId, memberId: member("Growth lead") }),
-      groups.setLead([who], { chatId, agentId: growth }),
-      groups.rename([who], { chatId, title: "Mine now" }),
-      groups.remove([who], { chatId }),
-    ];
-    for (const change of changes(priya)) assert.strictEqual(yield* reason(change), "not_allowed");
-    for (const change of changes(sam)) assert.strictEqual(yield* reason(change), "not_found");
-    assert.include((yield* groups.members([owner], { chatId })).chat, {
-      title: "Launch",
-      leadAgentId: tech,
+    const { groups, owner, orgId, tech, repo } = yield* seed;
+    const people = Array.from({ length: 60 }, (_, at) => KinPersonId.make(`invented-${at}`));
+    for (const personId of [...people, KinPersonId.make("invented-late")])
+      yield* repo.insertPerson({
+        orgId,
+        personId,
+        handle: personId,
+        displayName: personId,
+        githubLogin: null,
+        createdAt: at,
+      });
+    const { chatId } = yield* groups.create([owner], {
+      orgId,
+      title: "Everyone",
+      agentIds: [tech],
+      personIds: people,
     });
-    // A direct chat never takes a third: the owner makes a group instead.
-    const direct = yield* chats.createDirect(owner, { orgId, agentId: tech });
-    assert.strictEqual(
-      yield* reason(
-        groups.addMember([owner], {
-          chatId: direct.chatId,
-          principal: { _tag: "agent", agentId: growth },
-        }),
-      ),
-      "not_allowed",
-    );
-    // The list row stays small: the viewer's own member, and who wrote the last line.
-    const list = Option.getOrThrow(yield* Stream.runHead(chats.subscribeChats([owner], {})));
-    if (list._tag !== "snapshot") return assert.fail("Expected a snapshot");
-    const row = list.chats.find((candidate) => candidate.chatId === chatId)!;
-    assert.lengthOf(row.members, 1);
-    assert.strictEqual(row.lastAuthorName, "Priya");
+    yield* groups.addMember([owner], {
+      chatId,
+      principal: { _tag: "person", personId: KinPersonId.make("invented-late") },
+    });
+    // The owner, the lead, the 60 and one more.
+    assert.lengthOf((yield* groups.members([owner], { chatId })).members, 63);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -2128,6 +2236,268 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect(
+  "below the owner level, a group's manager runs only a group a teammate made, clears only their own, and never takes out an owner-level member",
+  () =>
+    Effect.gen(function* () {
+      const { groups, chats, owner, orgId, sql, tech, priya, sam } = yield* seed;
+      const probe = <A, E extends { readonly message: string }>(action: Effect.Effect<A, E>) =>
+        action.pipe(
+          Effect.match({ onFailure: (error) => error.message, onSuccess: () => "allowed" }),
+        );
+      const level = (who: typeof priya, access: "member" | "co_owner") =>
+        sql`UPDATE kin_people SET access = ${access} WHERE org_id = ${orgId} AND person_id = ${who.personId}`;
+      const memberOf = (chatId: KinChatId, who: typeof priya, viewer = owner) =>
+        groups
+          .members([viewer], { chatId })
+          .pipe(
+            Effect.map(({ members }) =>
+              members.find(
+                (row) =>
+                  row.leftAt === null &&
+                  row.principal._tag === "person" &&
+                  row.principal.personId === who.personId,
+              )!,
+            ),
+          );
+      // Sam makes a group: Sam runs it and may clear it; Priya, in it, may do neither.
+      const made = yield* groups.create([sam], {
+        orgId,
+        title: "Invented crew",
+        agentIds: [tech],
+        personIds: [priya.personId],
+      });
+      const crew = made.chatId;
+      assert.include(yield* groups.members([sam], { chatId: crew }), {
+        canManage: true,
+        canClear: true,
+      });
+      assert.include(yield* groups.members([priya], { chatId: crew }), {
+        canManage: false,
+        canClear: false,
+      });
+      assert.equal(yield* probe(chats.clear([sam], { chatId: crew, preview: true })), "allowed");
+      // Running it makes Sam no owner side: an item waiting on Priya is hers to settle, not his.
+      const onPriya = yield* chats.addWaiting(sam, {
+        chatId: crew,
+        personId: priya.personId,
+        messageId: null,
+        widgetId: null,
+        reason: "mention",
+      });
+      assert.notEqual(
+        yield* probe(
+          chats.resolveWaiting(sam, { waitingId: onPriya.waitingId, resolution: "done" }),
+        ),
+        "allowed",
+      );
+      // Priya is a co-owner now: Sam, who runs it, still never takes her out of it.
+      yield* level(priya, "co_owner");
+      assert.deepEqual((yield* groups.members([sam], { chatId: crew })).keptIn, [
+        (yield* memberOf(crew, priya, sam)).memberId,
+      ]);
+      assert.deepEqual((yield* groups.members([priya], { chatId: crew })).keptIn, []);
+      assert.equal(
+        yield* probe(
+          groups.removeMember([sam], {
+            chatId: crew,
+            memberId: (yield* memberOf(crew, priya, sam)).memberId,
+          }),
+        ),
+        "Only the owner or a co-owner can take an owner or co-owner out of a group.",
+      );
+      yield* level(priya, "member");
+      // Sam leaves: Priya takes it over and runs it, but it isn't hers to clear.
+      yield* groups.removeMember([sam], {
+        chatId: crew,
+        memberId: (yield* memberOf(crew, sam, sam)).memberId,
+      });
+      assert.include(yield* groups.members([priya], { chatId: crew }), {
+        canManage: true,
+        canClear: false,
+      });
+      assert.notEqual(
+        yield* probe(chats.clear([priya], { chatId: crew, preview: true })),
+        "allowed",
+      );
+      // The owner's group: Sam joined first, Priya later; when the owner leaves, a co-owner in it
+      // takes it over, not the teammate who has been there longest.
+      const ownersGroup = (yield* groups.create([owner], {
+        orgId,
+        title: "Invented launch",
+        agentIds: [tech],
+        personIds: [sam.personId],
+      })).chatId;
+      yield* TestClock.adjust("1 minute");
+      yield* groups.addMember([owner], {
+        chatId: ownersGroup,
+        principal: { _tag: "person", personId: priya.personId },
+      });
+      yield* level(priya, "co_owner");
+      yield* groups.removeMember([owner], {
+        chatId: ownersGroup,
+        memberId: (yield* memberOf(ownersGroup, owner)).memberId,
+      });
+      assert.equal((yield* memberOf(ownersGroup, priya, priya)).role, "owner");
+      assert.equal((yield* memberOf(ownersGroup, sam, priya)).role, "member");
+      // Demoted, she keeps the stored role but runs nothing the owner level made.
+      yield* level(priya, "member");
+      assert.include(yield* groups.members([priya], { chatId: ownersGroup }), {
+        canManage: false,
+        canClear: false,
+      });
+      assert.notEqual(
+        yield* probe(groups.rename([priya], { chatId: ownersGroup, title: "Mine" })),
+        "allowed",
+      );
+      // The Company chat is never a teammate's to rename or delete, whoever made the group.
+      const company = (yield* groups.create([sam], {
+        orgId,
+        title: "Invented company",
+        agentIds: [tech],
+        personIds: [],
+      })).chatId;
+      yield* sql`UPDATE kin_chats SET team_id = ${KIN_COMPANY_CHAT_TEAM_ID} WHERE chat_id = ${company}`;
+      assert.notEqual(
+        yield* probe(groups.rename([sam], { chatId: company, title: "Ours" })),
+        "allowed",
+      );
+      assert.notEqual(yield* probe(groups.remove([sam], { chatId: company })), "allowed");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a teammate never wipes a group an owner or co-owner is in, nor a Confirm someone waits on",
+  () =>
+    Effect.gen(function* () {
+      const { groups, chats, owner, orgId, sql, tech, priya, sam, say } = yield* seed;
+      const probe = <A, E extends { readonly message: string }>(action: Effect.Effect<A, E>) =>
+        action.pipe(
+          Effect.match({ onFailure: (error) => error.message, onSuccess: () => "allowed" }),
+        );
+      const { chatId } = yield* groups.create([sam], {
+        orgId,
+        title: "Invented crew",
+        agentIds: [tech],
+        personIds: [priya.personId, owner.personId],
+      });
+      // The owner is in it: Sam, who made it and runs it, neither clears nor deletes it.
+      assert.equal(
+        yield* probe(chats.clear([sam], { chatId, preview: true })),
+        "An owner or co-owner is in this group, so only the owner or a co-owner can clear it.",
+      );
+      assert.equal(
+        yield* probe(groups.remove([sam], { chatId })),
+        "An owner or co-owner is in this group, so only the owner or a co-owner can delete it.",
+      );
+      assert.include(yield* groups.members([sam], { chatId }), {
+        canManage: true,
+        canClear: false,
+      });
+      const { members } = yield* groups.members([sam], { chatId });
+      const ownerRow = members.find(
+        (row) => row.principal._tag === "person" && row.principal.personId === owner.personId,
+      )!;
+      yield* groups.removeMember([owner], { chatId, memberId: ownerRow.memberId });
+      // Cards answered, expired or closed keep the plans of the options nobody tapped: those wait
+      // for nothing. One still open waits on someone's tap: not cleared from under them.
+      yield* say(priya, chatId, "Invented: which van?");
+      const [line] = yield* sql<{ messageId: string }>`SELECT message_id AS "messageId"
+        FROM kin_messages WHERE chat_id = ${chatId} ORDER BY seq DESC LIMIT 1`;
+      const card = (widgetId: string, closed: boolean) =>
+        Effect.gen(function* () {
+          yield* sql`INSERT INTO kin_widgets (widget_id, org_id, chat_id, message_id, widget_class,
+              type, revision, state_json, awaiting_json, closed_at, updated_at)
+            VALUES (${widgetId}, ${orgId}, ${chatId}, ${line!.messageId}, 'native', 'choice', 1,
+              '{}', '[]', ${closed ? "1970-01-01T00:00:00.000Z" : null}, '1970-01-01T00:00:00.000Z')`;
+          yield* sql`INSERT INTO kin_card_plans (org_id, widget_id, option_id, chat_id, plan_json,
+              created_at, ran_message_id)
+            VALUES (${orgId}, ${widgetId}, 'other', ${chatId}, '{}', 0, NULL)`;
+        });
+      for (const done of ["w-declined", "w-expired", "w-closed"]) yield* card(done, true);
+      assert.include(yield* groups.members([sam], { chatId }), { canClear: true });
+      yield* card("w-confirm", false);
+      assert.equal(
+        yield* probe(chats.clear([sam], { chatId, preview: true })),
+        "A Confirm card here still waits on someone's tap. Clear the group once it is answered, or ask the owner or a co-owner.",
+      );
+      assert.include(yield* groups.members([sam], { chatId }), { canClear: false });
+      yield* sql`UPDATE kin_card_plans SET ran_message_id = 'ran' WHERE widget_id = 'w-confirm'`;
+      // Teammates only, nothing waiting: the maker clears it and deletes it.
+      assert.include(yield* groups.members([sam], { chatId }), { canClear: true });
+      assert.equal(yield* probe(chats.clear([sam], { chatId, preview: true })), "allowed");
+      assert.equal(yield* probe(groups.remove([sam], { chatId })), "allowed");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("taking over a group never widens its history for a teammate", () =>
+  Effect.gen(function* () {
+    const { groups, owner, orgId, sql, tech, priya, sam, say } = yield* seed;
+    const { chatId } = yield* groups.create([owner], {
+      orgId,
+      title: "Invented launch",
+      agentIds: [tech],
+      personIds: [sam.personId],
+    });
+    yield* say(sam, chatId, "Invented early line, before Priya");
+    yield* groups.addMember([owner], {
+      chatId,
+      principal: { _tag: "person", personId: priya.personId },
+    });
+    const { members } = yield* groups.members([owner], { chatId });
+    const idOf = (personId: KinPersonId) =>
+      members.find((row) => row.principal._tag === "person" && row.principal.personId === personId)!
+        .memberId;
+    yield* groups.removeMember([owner], { chatId, memberId: idOf(sam.personId) });
+    yield* groups.removeMember([owner], { chatId, memberId: idOf(owner.personId) });
+    const [row] = yield* sql<{ floor: number | null; joined: number; role: string }>`
+      SELECT ${historyFloor(sql, orgId, chatId)} AS floor, m.joined_seq AS joined, m.role
+      FROM kin_chat_members m WHERE m.chat_id = ${chatId} AND m.person_id = ${priya.personId}`;
+    assert.strictEqual(row!.role, "owner");
+    assert.isAtLeast(row!.floor ?? 0, row!.joined);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("no group of a teammate's puts together a pair the owner kept apart", () =>
+  Effect.gen(function* () {
+    const { groups, owner, orgId, growth, priya, sam } = yield* seed;
+    yield* Reach.setLimit({
+      orgId,
+      by: owner.personId,
+      a: Reach.person(priya.personId),
+      b: Reach.agent(growth),
+      restricted: true,
+    });
+    const refusal =
+      "Someone in this group can't message them here, so they can't be in it together.";
+    // Sam may message both, but they may not message each other: not at making it...
+    assert.deepInclude(
+      yield* Effect.flip(
+        groups.create([sam], {
+          orgId,
+          title: "Invented mix",
+          agentIds: [growth],
+          personIds: [priya.personId],
+        }),
+      ),
+      { reason: "not_allowed", message: refusal },
+    );
+    // ...nor by adding one to a group the other is already in.
+    const { chatId } = yield* groups.create([sam], {
+      orgId,
+      title: "Invented mix",
+      agentIds: [],
+      personIds: [priya.personId],
+    });
+    assert.deepInclude(
+      yield* Effect.flip(
+        groups.addMember([sam], { chatId, principal: { _tag: "agent", agentId: growth } }),
+      ),
+      { reason: "not_allowed", message: refusal },
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("owner-level group management keeps membership and private-chat boundaries", () =>
   Effect.gen(function* () {
     const { groups, chats, owner, orgId, sql, tech, growth, priya, sam } = yield* seed;
@@ -2178,7 +2548,8 @@ it.effect("owner-level group management keeps membership and private-chat bounda
         "A chat between two people can't be cleared.",
       );
     }
-    const groupRefusal = "Only the owner or a co-owner can change this group.";
+    const groupRefusal =
+      "Only the person who runs this group, or the owner or a co-owner in it, can change it.";
     const opened = {
       canManage: true,
       rename: "allowed",
@@ -2194,7 +2565,8 @@ it.effect("owner-level group management keeps membership and private-chat bounda
       setLead: groupRefusal,
       removeMember: groupRefusal,
       addMember: groupRefusal,
-      clear: "Only the owner or a co-owner can clear this group.",
+      clear:
+        "Only the owner, a co-owner, or the teammate who made this group and still runs it can clear it.",
       delete: groupRefusal,
     };
     assert.deepStrictEqual(results, [
@@ -2797,4 +3169,143 @@ it.effect("a hand-over clients hear of only once it is stored", () =>
       [{ personId: priya.personId }],
     );
   }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+// Settling an item waiting on someone else and reading others' suggested lines go to whoever is
+// owner level now, whatever the group's stored roles say.
+it.effect.each([
+  {
+    name: "(a) a teammate runs the group and the owner is a plain member",
+    madeBy: "sam",
+    people: [
+      ["sam", "member", "owner"],
+      ["owner", "owner", "member"],
+    ],
+  },
+  {
+    name: "(b) a teammate made the group and a co-owner took it over",
+    madeBy: "sam",
+    people: [
+      ["sam", "member", "member"],
+      ["priya", "co_owner", "owner"],
+      ["owner", "owner", "member"],
+    ],
+  },
+  {
+    name: "(c) a former co-owner, now a teammate, still holds the group's owner role",
+    madeBy: null,
+    people: [
+      ["priya", "member", "owner"],
+      ["sam", "member", "member"],
+      ["owner", "owner", "member"],
+    ],
+  },
+  {
+    name: "(d) the owner's own group",
+    madeBy: null,
+    people: [
+      ["owner", "owner", "owner"],
+      ["sam", "member", "member"],
+      ["priya", "co_owner", "member"],
+    ],
+  },
+] as const)("$name: settling and suggested lines follow levels now", (row) =>
+  Effect.gen(function* () {
+    const { chats, owner, orgId, sql, priya, sam } = yield* seed;
+    const repo = yield* Repository.KinChatRepository;
+    const hub = yield* Hub.KinChatHub;
+    const who = { owner, priya, sam } as const;
+    const chatId = KinChatId.make("levels-now");
+    yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at, made_by_teammate_id)
+      VALUES (${chatId}, ${orgId}, 'team_group', 'Invented crew', 0, ${at}, ${row.madeBy})`;
+    for (const [id, access, role] of row.people) {
+      if (id !== "owner")
+        yield* sql`UPDATE kin_people SET access = ${access} WHERE org_id = ${orgId} AND person_id = ${id}`;
+      yield* repo.addMember({
+        orgId,
+        chatId,
+        memberId: KinMemberId.make(`levels-${id}`),
+        principal: { _tag: "person", personId: who[id].personId },
+        role,
+        joinedAt: at,
+        leftAt: null,
+        mutedUntil: null,
+      });
+    }
+    for (const [id, access] of row.people) {
+      const other = row.people.find(([otherId]) => otherId !== id)![0];
+      const ownerLevelNow = access === "owner" || access === "co_owner";
+      // Items waiting on the other person, of more than one kind: theirs to settle, or the owner
+      // level's.
+      for (const reason of ["mention", "question"] as const) {
+        const waiting = yield* chats.addWaiting(who[other], {
+          chatId,
+          personId: who[other].personId,
+          messageId: null,
+          widgetId: null,
+          reason,
+        });
+        const settled = yield* chats
+          .resolveWaiting(who[id], { waitingId: waiting.waitingId, resolution: "done" })
+          .pipe(Effect.match({ onFailure: () => "refused", onSuccess: () => "settled" }));
+        assert.strictEqual(
+          settled,
+          ownerLevelNow ? "settled" : "refused",
+          `${id} settling ${reason}`,
+        );
+      }
+      // A line the other person was offered and not sent: the owner level's to read.
+      yield* sql`UPDATE kin_chats SET last_seq = last_seq + 1 WHERE chat_id = ${chatId}`;
+      const [last] = yield* sql<{
+        seq: number;
+      }>`SELECT last_seq AS seq FROM kin_chats WHERE chat_id = ${chatId}`;
+      const seq = last!.seq;
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
+          author_member_id, author_role, kind, body, mentions_json, status, created_at)
+        VALUES (${`suggested-for-${id}`}, ${orgId}, ${chatId}, ${seq}, 'human', ${who[other].personId},
+          ${`levels-${other}`}, 'member', 'text', 'Invented suggested words', '[]', 'suggested', ${at})`;
+      const { messages } = yield* chats.history(who[id], { chatId, beforeSeq: 99, limit: 100 });
+      assert.strictEqual(
+        messages.some((message) => message.messageId === `suggested-for-${id}`),
+        ownerLevelNow,
+        `${id} reading another's suggested line`,
+      );
+      // The same live, and for its media.
+      assert.strictEqual(
+        yield* personCanReadMessage(
+          orgId,
+          who[id].personId,
+          chatId,
+          KinMessageId.make(`suggested-for-${id}`),
+        ),
+        ownerLevelNow,
+        `${id} reading another's suggested line's media`,
+      );
+      const suggested = Option.getOrThrow(
+        yield* repo.getMessage({ orgId, messageId: KinMessageId.make(`suggested-for-${id}`) }),
+      );
+      yield* sql`UPDATE kin_chats SET last_seq = last_seq + 1 WHERE chat_id = ${chatId}`;
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
+          author_member_id, author_role, kind, body, mentions_json, status, created_at)
+        SELECT ${`marker-for-${id}`}, ${orgId}, ${chatId}, last_seq, 'human', ${who[other].personId},
+          ${`levels-${other}`}, 'member', 'text', 'Invented marker', '[]', 'posted', ${at}
+        FROM kin_chats WHERE chat_id = ${chatId}`;
+      const marker = Option.getOrThrow(
+        yield* repo.getMessage({ orgId, messageId: KinMessageId.make(`marker-for-${id}`) }),
+      );
+      const first = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const live = yield* hub.subscribeForViewer(who[id]);
+          yield* hub.publish({ type: "message.posted", orgId, message: suggested });
+          yield* hub.publish({ type: "message.posted", orgId, message: marker });
+          return Option.getOrThrow(yield* Stream.runHead(live));
+        }),
+      );
+      assert.strictEqual(
+        first.type === "message.posted" ? first.message.messageId : first.type,
+        ownerLevelNow ? `suggested-for-${id}` : `marker-for-${id}`,
+        `${id} receiving another's suggested line live`,
+      );
+    }
+  }).pipe(Effect.provide(layer)),
 );

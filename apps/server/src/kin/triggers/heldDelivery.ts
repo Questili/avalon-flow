@@ -62,13 +62,14 @@ export const deliverHeld = Effect.fn("KinQuiet.deliver")(function* (
     body: string;
     audience: WriteAudience;
     agentId: KinAgentId | null;
+    wakeupId: string | null;
     waits: number;
     relay: string | null;
     heldAt: number;
     deliverAt: number;
   }>`SELECT hold_id AS "holdId", chat_id AS "chatId", person_id AS "personId", kind, body, audience,
-      agent_id AS "agentId", waits, relay_json AS relay, held_at AS "heldAt",
-      deliver_at AS "deliverAt"
+      agent_id AS "agentId", why_wakeup_id AS "wakeupId", waits, relay_json AS relay,
+      held_at AS "heldAt", deliver_at AS "deliverAt"
     FROM kin_held_posts
     WHERE org_id = ${orgId} AND delivered_at IS NULL
       AND (deliver_at <= ${now} OR why_code IN ('quiet_hours', 'off_hours', 'away'))
@@ -120,6 +121,13 @@ export const deliverHeld = Effect.fn("KinQuiet.deliver")(function* (
       if ((yield* cancelHeld(orgId, ids, chat)) > 0) yield* tellAsker(orgId, first, closed, chat);
       continue;
     }
+    // Words one agent wrote in one turn: that turn's outside reads decide their pictures.
+    const composer =
+      first.agentId !== null &&
+      first.wakeupId !== null &&
+      group.every((row) => row.agentId === first.agentId && row.wakeupId === first.wakeupId)
+        ? { composedIn: { agentId: first.agentId, wakeupId: first.wakeupId } }
+        : {};
     // One that can't post (they left the chat) stays held and doesn't block the others.
     const sent = yield* sql
       .withTransaction(
@@ -136,6 +144,7 @@ export const deliverHeld = Effect.fn("KinQuiet.deliver")(function* (
             body,
             ...(first.agentId === null ? {} : { from: first.agentId }),
             ...(first.waits === 1 ? { waitingFor: first.personId } : {}),
+            ...composer,
             ...Option.match(decodeRelay(first.relay ?? undefined), {
               onNone: () => ({}),
               onSome: (relay) => ({ relay }),

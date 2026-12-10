@@ -66,6 +66,7 @@ import { markedKey } from "./keyCall.ts";
 import {
   clearLabelledItemReads,
   isDirectPersonHandEdit,
+  markedHostSurvives,
   labelledReadByAgent,
   renderSource,
   stampedTextSurvives,
@@ -549,7 +550,8 @@ const insertVersion = Effect.fn("KinDocs.insertVersion")(function* (
     version.outsideSource !== undefined
       ? version.outsideSource
       : (provenance.outsideSource ?? null);
-  if (file === undefined) yield* keepDocFiles(orgId, recordId, writer, version.body);
+  if (file === undefined)
+    yield* keepDocFiles(orgId, recordId, writer, version.body, outsideSource, version.originKey);
   yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body_kind, body, title, kind,
       summary, operations_json, base_version, restored_from, actor_kind, actor_id, via, wakeup_id,
       chat_id, answered_message_id, answered_author_kind, answered_author_id, audience, origin_key,
@@ -661,8 +663,9 @@ export const create = Effect.fn("KinDocs.create")(function* (
 
 /**
  * Whether `candidateBody` still holds outside-stamped text from prior versions since the last
- * unlabelled version. On a person's direct hand edit, changing a section counts as theirs; on the
- * agent path, the label stays while any stamped line or paragraph survives.
+ * unlabelled version. On a person's direct hand edit, changing a section counts as theirs once no
+ * host the stamped text named is left in it; on the agent path, the label stays while any stamped
+ * line or paragraph survives.
  */
 const hasUnreplacedOutsideSection = Effect.fn("KinDocs.hasUnreplacedOutsideSection")(function* (
   orgId: KinOrgId,
@@ -702,7 +705,8 @@ const hasUnreplacedOutsideSection = Effect.fn("KinDocs.hasUnreplacedOutsideSecti
           outside.set(section.id, { hash: section.hash, text: section.text });
     } else if (isDirectPersonHandEdit(row.actorKind, isKeyRequest(row.originKey))) {
       for (const [id, entry] of outside)
-        if (currentHashes.get(id) !== entry.hash) outside.delete(id);
+        if (currentHashes.get(id) !== entry.hash && !markedHostSurvives(entry.text, row.body))
+          outside.delete(id);
     }
     prevHashes = currentHashes;
     prevOutside = row.outsideSource;
@@ -712,7 +716,9 @@ const hasUnreplacedOutsideSection = Effect.fn("KinDocs.hasUnreplacedOutsideSecti
     return [...outside.values()].some((entry) => stampedTextSurvives(entry.text, candidateBody));
   }
   const candidateHashes = new Set(nonEmptySections(candidateBody).map((s) => s.hash));
-  return [...outside.values()].some((entry) => candidateHashes.has(entry.hash));
+  return [...outside.values()].some(
+    (entry) => candidateHashes.has(entry.hash) || markedHostSurvives(entry.text, candidateBody),
+  );
 });
 
 /** A new version from the current one, logged on the entry; `title` renames it with it. */

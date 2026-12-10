@@ -1335,7 +1335,7 @@ export const KIN_PLACES = [
       "lead": "web",
       "member": "web"
     },
-    "note": "Opens from the dock at /space/prospects. Each person has their own layout, starting from the starter one; the screen switches a part's view, undoes, or goes back to the starter. What it shows is only what that person's Clients and Deals already let them read.",
+    "note": "Opens from the dock at /space/prospects. Each person has their own layout, starting from the starter one; the screen switches a part's view, undoes, or goes back to the starter. What it shows is only what that person's Clients and Deals already let them read. It stays out of the dock until they can see a prospect or a deal, or their agent brings it in. The starter adds a deal with Deals' own form and opens a deal's whole page, Won and Lost included; the phone has no spaces and keeps Deals for this.",
     "form": false
   },
   {
@@ -2187,7 +2187,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "While agents are stopped, every chat with an agent says so above the box, for every member (only owners and co-owners can use the company-wide switch), and it follows the switch without a reload. Teammates can stop a turn they started from their chat. On the web it is the first card on Agents. On the phone it is a Settings row, and still on Company details too.",
+    "note": "While agents are stopped, every chat with an agent says so above the box, for every member (only owners and co-owners can use the company-wide switch), and it follows the switch without a reload. Teammates can stop a turn they started from their chat. On the web it is the first card on Agents. On the phone it is a Settings row, and still on Company details too. While a stop has left some work running, the row names the agents still running instead of saying all are stopped, and offers Try again beside Resume, on every device and after a reload, and a chat's line names them too. The pause line in owner chats is posted once nothing runs.",
     "form": false
   },
   {

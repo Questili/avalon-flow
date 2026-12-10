@@ -123,7 +123,7 @@ import {
   kinWhenFormat,
 } from "@t3tools/contracts";
 import { Link, useRouter } from "@tanstack/react-router";
-import { useGT, useMessages } from "gt-react";
+import { msg, useGT, useLocale, useMessages } from "gt-react";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -444,11 +444,15 @@ export function KinChatView(props: {
         handles,
       })
     : NO_MENTION_NAMES;
+  const stopWords = useMessages();
+  const stopLocale = useLocale();
   // A chat between people goes on while agents are stopped.
   const stopLine = useKinStopLine(
     environmentId === null || summary === undefined || pairWith !== null
       ? null
       : { environmentId, orgId: summary.orgId },
+    stopWords,
+    stopLocale,
   );
   const pinsOrgId = summary?.orgId ?? KinOrgId.make(props.orgId);
   const pinsReady = state._tag === "ready" && environmentId !== null && chatId !== null;
@@ -578,7 +582,9 @@ export function KinChatView(props: {
           error={state.error}
           onRetry={retry}
           viewer={
-            isGroup ? { ...viewer, memberNames: kinMemberNames(group?.members ?? null) } : viewer
+            isGroup
+              ? { ...viewer, resolve, memberNames: kinMemberNames(group?.members ?? null) }
+              : { ...viewer, resolve }
           }
           mentionable={mentionable}
           mentionNames={mentionNames}
@@ -1026,12 +1032,13 @@ function KinChatFeed(props: {
     viewerMemberId !== null &&
     props.members.some((member) => member.memberId === viewerMemberId && member.role !== "guest");
   const membersById = indexKinMembersById(props.members);
+  const reactorWords = useMessages();
   const reactorName = (memberId: string) => {
     const member = membersById.get(memberId);
     if (member === undefined) return null;
     return member.principal._tag === "agent"
-      ? (props.viewer.agentNames.get(member.principal.agentId) ?? "Agent")
-      : (props.viewer.memberNames?.get(memberId) ?? (member.role === "owner" ? "Owner" : "Member"));
+      ? (props.viewer.agentNames.get(member.principal.agentId) ?? reactorWords(msg("Agent")))
+      : (props.viewer.memberNames?.get(memberId) ?? reactorWords(msg("Member")));
   };
   const { landOn } = props;
   const landed = useRef<string | null>(null);

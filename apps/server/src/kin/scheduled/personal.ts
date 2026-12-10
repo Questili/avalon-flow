@@ -1,4 +1,3 @@
-import { agentWorkLimits } from "../agentWorkLimits.ts";
 import type { KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type { Fragment } from "effect/sql/Statement";
@@ -8,8 +7,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 const prefix = "personal-deferral:";
 const key = (itemId: string, kind: "schedule" | "deferral", sourceEvent: string) =>
   `personal-${kind}:${itemId}:${sourceEvent}`;
-
-export const MEMBER_SCHEDULE_LIMIT = 20;
 
 export const privateDirectChatSql = (
   sql: SqlClient.SqlClient,
@@ -93,6 +90,10 @@ const liveOwnerSetter = (sql: SqlClient.SqlClient, org: Fragment, setter: Fragme
   sql`EXISTS (SELECT 1 FROM kin_people p WHERE p.org_id = ${org} AND p.person_id = ${setter}
     AND p.removed_at IS NULL AND ${sql.literal(isOwnerLevelSql("p"))})`;
 
+/** Schedule `s` is a teammate's own: their setup record names its setter. */
+export const teammateScheduleSql = (sql: SqlClient.SqlClient) =>
+  sql`COALESCE((${binding(sql, sql`s.org_id`, sql`s.schedule_id`, "schedule", sql`s.source_event`)}) = s.said_by, 0)`;
+
 export const nativeSetupMissing = (sql: SqlClient.SqlClient) => {
   const person = sql`(${binding(sql, sql`s.org_id`, sql`s.schedule_id`, "schedule", sql`s.source_event`)})`;
   return sql`NOT COALESCE(${person} = s.said_by, ${liveOwnerSetter(sql, sql`s.org_id`, sql`s.said_by`)})`;
@@ -138,48 +139,3 @@ export const reminderSetupMissing = (sql: SqlClient.SqlClient) => {
     AND NOT COALESCE((${binding(sql, sql`m.org_id`, sql`m.item_id`, "deferral", source)}) = m.owner_person_id,
       ${liveOwnerSetter(sql, sql`m.org_id`, sql`m.owner_person_id`)}), 0)`;
 };
-
-export const memberScheduleRoom = Effect.fn("KinScheduled.memberScheduleRoom")(function* (
-  sql: SqlClient.SqlClient,
-  turn: Turn,
-  personId: string,
-  itemId: string,
-  kind: "schedule" | "deferral",
-  sourceEvent: string,
-  replacing?: string,
-) {
-  if (!(yield* agentWorkLimits)) return true;
-  const [row] = yield* sql<{ count: number; retry: number }>`SELECT
-    (SELECT count(*) FROM kin_schedules s WHERE s.org_id = ${turn.orgId}
-       AND s.said_by = ${personId} AND s.deleted_at IS NULL AND s.check_in = 0)
-    + (SELECT count(*) FROM kin_scheduled_memory m
-       JOIN kin_scheduled_tasks t ON t.org_id = m.org_id AND t.item_id = m.item_id
-       WHERE m.org_id = ${turn.orgId} AND m.owner_person_id = ${personId}
-         AND m.id = 'schedule:' || m.item_id AND t.state = 'active'
-         AND NOT EXISTS (SELECT 1 FROM kin_scheduled_control x WHERE x.org_id = m.org_id
-           AND x.id = m.id AND x.deleted_at IS NOT NULL))
-    + (SELECT count(*) FROM kin_scheduled_memory m
-       JOIN kin_deferral_runs d ON d.org_id = m.org_id AND d.item_id = m.item_id
-       WHERE m.org_id = ${turn.orgId} AND m.owner_person_id = ${personId}
-         AND m.id = 'deferral:' || m.item_id || ':due' AND d.state IN ('armed', 'snoozed')
-         AND m.item_id IS NOT ${replacing ?? null}
-         AND NOT EXISTS (SELECT 1 FROM kin_scheduled_control x WHERE x.org_id = m.org_id
-           AND x.id = m.id AND x.deleted_at IS NOT NULL))
-    + (SELECT count(*) FROM kin_lead_tool_calls c JOIN kin_wakeups w
-       ON w.org_id = c.org_id AND w.wakeup_id = c.wakeup_id
-       WHERE c.org_id = ${turn.orgId} AND c.request_hash = ${personId}
-         AND c.call_key LIKE 'personal-deferral:%'
-         AND (${replacing ?? null} IS NULL OR substr(c.call_key, 1,
-           length(${replacing ?? ""}) + ${prefix.length + 1}) IS NOT ${`${prefix}${replacing ?? ""}:`})
-         AND (w.status = 'running' OR w.memory_commit IS NOT NULL)
-         AND NOT EXISTS (SELECT 1 FROM kin_deferral_runs d WHERE d.org_id = c.org_id
-           AND substr(c.call_key, 1, ${prefix.length} + length(d.item_id) + 1)
-             = 'personal-deferral:' || d.item_id || ':')) AS count,
-    EXISTS (SELECT 1 FROM kin_lead_tool_calls c WHERE c.org_id = ${turn.orgId}
-      AND c.wakeup_id = ${turn.wakeupId} AND c.call_key = ${key(itemId, kind, sourceEvent)}
-      AND c.request_hash = ${personId}
-      AND (${kind} = 'deferral' OR EXISTS (SELECT 1 FROM kin_schedules s
-        WHERE s.org_id = c.org_id AND s.schedule_id = ${itemId} AND s.said_by = ${personId}
-          AND s.deleted_at IS NULL))) AS retry`;
-  return row !== undefined && (row.retry === 1 || row.count < MEMBER_SCHEDULE_LIMIT);
-});

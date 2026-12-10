@@ -74,6 +74,7 @@ const reactTests = [
   "src/features/chats/widgets/KinVisualHostAsk.test.tsx",
   "src/features/chats/KinGroupScreen.test.tsx",
   "src/features/chats/KinBankSenders.test.tsx",
+  "src/features/chats/KinStopRows.test.tsx",
   "src/features/chats/components/KinMessageSheet.test.tsx",
   "src/features/chats/KinRemoteImage.test.tsx",
   "src/features/chats/KinOutsideMedia.test.tsx",
@@ -81,6 +82,7 @@ const reactTests = [
   "src/features/chats/components/KinChatTitle.test.tsx",
   "src/features/chats/components/KinAskSheet.test.tsx",
   "src/features/chats/components/KinAway.test.tsx",
+  "src/features/chats/state/useKinClientsList.test.tsx",
   "src/features/chats/components/KinTaskDiscuss.test.tsx",
   "src/features/voice-input/useVoiceInputController.test.tsx",
 ];

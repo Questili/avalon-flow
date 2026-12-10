@@ -1,5 +1,6 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- one source guard reads the runner file.
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import * as UsageService from "../../usage/UsageService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -104,7 +105,9 @@ import {
   outsideStamp,
   OUTSIDE_TOOLS,
   outsideToolAllowed,
+  stampEvent,
 } from "./OutsideContent.ts";
+import { finishedTasksStamp } from "./outsideWork.ts";
 import { recordUse } from "../host/cacheParts.ts";
 import { onPersonJoined } from "./ChatSharing.ts";
 import { wakeEvent } from "./ChatWake.ts";
@@ -297,8 +300,38 @@ const taskNotice = Effect.fn("test.taskNotice")(function* (
   const sink = yield* EventSink.EventSinkV2;
   const notice = MessageId.make(`delegated-completion:${key}`);
   const completion = { generation: 1, taskIds: [NodeId.make(`task-${key}`)] };
+  const now = yield* DateTime.now;
   yield* sink.write({
     events: [
+      // The task itself, as a delegation records it: linked to its own run, which read nothing.
+      {
+        id: EventId.make(`task-linked:${key}`),
+        type: "subagent.updated",
+        threadId,
+        runId: parent.id,
+        occurredAt: now,
+        payload: {
+          id: NodeId.make(`task-${key}`),
+          threadId,
+          runId: parent.id,
+          parentNodeId: NodeId.make(`task-parent-${key}`),
+          origin: "app_owned",
+          createdBy: "agent",
+          driver: ProviderDriverKind.make("codex"),
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          providerThreadId: null,
+          childThreadId: ThreadId.make(`child-task-${key}`),
+          nativeTaskRef: null,
+          prompt: "Invented: tidy the notes",
+          title: null,
+          model: null,
+          status: "completed",
+          result: null,
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+        },
+      },
       {
         id: EventId.make(`task-delivery-ready:${key}`),
         type: "run.updated",
@@ -931,6 +964,7 @@ describe("WakeupRunner", () => {
         discard: (_org, wakeupId) => Effect.sync(() => memory.push(`discard:${wakeupId}`)),
         staged: () => Effect.sync(() => saved),
       });
+      const checkouts: Array<{ readonly chat: string; readonly reset: boolean }> = [];
       return Effect.gen(function* () {
         yield* seed;
         const sql = yield* SqlClient.SqlClient;
@@ -1027,6 +1061,10 @@ describe("WakeupRunner", () => {
         assert.strictEqual(reviewed?.audience, "shared");
         assert.isTrue(reviewed!.threadId.startsWith(REVIEW_THREAD_PREFIX));
         assert.deepStrictEqual(kept(reviewed!.wakeupId), []);
+        // The stranger's content is read in a fresh folder of its own, never the chat's kept one.
+        const review = checkouts.at(-1);
+        assert.isTrue(review?.reset === true && review.chat.endsWith("#outside"));
+        assert.isFalse(checkouts.some((call) => !call.reset && call.chat.endsWith("#outside")));
         // Bills to read run on a confined thread of their own too, which no other turn takes.
         yield* sql`INSERT INTO kin_bill_reads (org_id, sha256, attachment_id, chat_id, message_id,
             name, file_type, mime_type, size_bytes, batch_id, position, agent_id, card_chat_id,
@@ -1054,7 +1092,22 @@ describe("WakeupRunner", () => {
         assert.isTrue(billsTurn!.threadId.startsWith(BILLS_THREAD_PREFIX));
         yield* sql`UPDATE kin_chat_members SET left_at = NULL WHERE member_id = 'teammate-member'`;
         assert.strictEqual((yield* turn("after-review")).threadId, shared.threadId);
-      }).pipe(Effect.provide(harness({ writer })), provideDeterministicTestRuntime);
+      }).pipe(
+        Effect.provide(
+          harness({
+            writer,
+            chatCheckout: (_orgId, _lead, chat, options) =>
+              Effect.sync(() => {
+                checkouts.push({
+                  chat: "outside" in options ? `${chat}#outside` : chat,
+                  reset: "reset" in options,
+                });
+                return NodeOS.tmpdir();
+              }),
+          }),
+        ),
+        provideDeterministicTestRuntime,
+      );
     },
   );
   it.effect("runs each teammate's chat on its own thread and keeps the owner's", () =>
@@ -1798,6 +1851,48 @@ describe("WakeupRunner", () => {
                     return { commit: "landed", conflicts: ["Delivery window"] };
                   }),
                 discard: () => Effect.void,
+              }),
+              prepare: () =>
+                Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never)),
+            },
+            chatLayers,
+          ),
+        ),
+      );
+    }).pipe(provideDeterministicTestRuntime);
+  });
+
+  it.effect("tells the turn's chat when a stopped turn's memory could not be saved at all", () => {
+    const memory: Array<string> = [];
+    return Effect.gen(function* () {
+      const entered = yield* Deferred.make<void>();
+      yield* Effect.gen(function* () {
+        yield* seed;
+        yield* seedDirectChats;
+        const sql = yield* SqlClient.SqlClient;
+        const queue = yield* KinEventQueue.KinEventQueue;
+        yield* queue.enqueue(yield* ownerSays("stopped-lost", "direct"));
+        yield* sql`UPDATE kin_chats SET last_seq = 1 WHERE org_id = ${orgId} AND chat_id = 'direct'`;
+        const fiber = yield* run();
+        yield* Deferred.await(entered);
+        yield* Fiber.interrupt(fiber);
+        assert.include(memory, "discard");
+        assert.deepStrictEqual(
+          yield* sql`SELECT chat_id, body FROM kin_messages WHERE message_id LIKE 'kin-memory-lost:%'`,
+          [{ chat_id: "direct", body: WakeupRunner.STOPPED_MEMORY_LOST }],
+        );
+      }).pipe(
+        Effect.provide(
+          harnessWith(
+            {
+              writer: Layer.mock(Writer.MemoryWriter)({
+                appendJournal: () => Effect.void,
+                staged: () => Effect.succeed(true),
+                commitWakeup: () =>
+                  Effect.sync(() => void memory.push("commit")).pipe(
+                    Effect.andThen(Effect.die("invented commit failure")),
+                  ),
+                discard: () => Effect.sync(() => void memory.push("discard")),
               }),
               prepare: () =>
                 Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never)),
@@ -9549,6 +9644,11 @@ describe("WakeupRunner", () => {
       const leadFolder = `${folders}/memory-read-lead`;
       yield* fs.makeDirectory(leadFolder);
       const cwds = yield* Queue.unbounded<string | null>();
+      const checkoutCalls: Array<{
+        readonly chat: string;
+        readonly reset: boolean;
+        readonly audienceKey: string | undefined;
+      }> = [];
       const filesIn = (folder: string) =>
         fs
           .readDirectory(folder, { recursive: true })
@@ -9715,6 +9815,52 @@ describe("WakeupRunner", () => {
         const [shared] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n
           FROM kin_wakeups WHERE org_id = ${orgId} AND audience = 'shared'`;
         assert.strictEqual(shared?.n, 6);
+        // Shared chat turns pass the sorted active readers and their level; bills turns get a
+        // fresh folder of their own with no key.
+        const bothReaders = "owner:owner,teammate:teammate";
+        assert.deepStrictEqual(checkoutCalls, [
+          { chat: "teammate-direct", reset: false, audienceKey: "teammate:teammate" },
+          { chat: "team-room", reset: false, audienceKey: bothReaders },
+          { chat: "task-room", reset: false, audienceKey: bothReaders },
+          { chat: "direct#outside", reset: true, audienceKey: undefined },
+          { chat: "teammate-direct#outside", reset: true, audienceKey: undefined },
+          { chat: "team-room", reset: false, audienceKey: bothReaders },
+          { chat: "task-room", reset: false, audienceKey: bothReaders },
+        ]);
+        // A teammate made co-owner, then removed from the company: each changes the readers.
+        const reactAgain = (eventId: string, done: number, personId = "owner") =>
+          Effect.gen(function* () {
+            yield* queue.enqueue(
+              decodeEvent({
+                _tag: "chat.reaction",
+                orgId,
+                agentId,
+                eventId,
+                receivedAt: DateTime.formatIso(yield* DateTime.now),
+                dedupeKey: eventId,
+                provenance: { _tag: "human", personId, memberId: `${personId}-in-task-room` },
+                chatId: "task-room",
+                messageId: "teammate-ask-task-room",
+                emoji: "👍",
+              }),
+            );
+            yield* settle(done);
+            return checkoutCalls.at(-1)?.audienceKey;
+          });
+        yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE org_id = ${orgId} AND person_id = 'teammate'`;
+        assert.strictEqual(yield* reactAgain("promoted", 9), "owner:owner,teammate:owner");
+        yield* sql`UPDATE kin_people SET access = 'member' WHERE org_id = ${orgId} AND person_id = 'teammate'`;
+        assert.strictEqual(yield* reactAgain("demoted", 10), bothReaders);
+        yield* sql`UPDATE kin_people SET removed_at = ${at} WHERE org_id = ${orgId} AND person_id = 'teammate'`;
+        // Removed, they stay behind its turns at their own narrower sight: never the owner's folder.
+        assert.strictEqual(yield* reactAgain("removed", 11), "owner:owner,teammate:removed");
+        // Someone not in the chat whose act the turn carries out is behind it too (`peopleBehind`).
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES ('outsider', ${orgId}, 'outsider', 'Outsider', ${at}, 'member')`;
+        assert.strictEqual(
+          yield* reactAgain("outsider-reacts", 12, "outsider"),
+          "outsider:teammate,owner:owner,teammate:removed",
+        );
       }).pipe(
         Effect.provide(
           harnessWith(
@@ -9731,8 +9877,13 @@ describe("WakeupRunner", () => {
                     Effect.as({ head: "abc", indexAsOf: DateTime.makeUnsafe(0), read: leadFolder }),
                     Effect.orDie,
                   ),
-              chatCheckout: (_orgId, _lead, chat) =>
+              chatCheckout: (_orgId, _lead, chat, options) =>
                 Effect.gen(function* () {
+                  checkoutCalls.push({
+                    chat: "outside" in options ? `${chat}#outside` : chat,
+                    reset: "reset" in options,
+                    audienceKey: "audienceKey" in options ? options.audienceKey : undefined,
+                  });
                   const folder = `${folders}/memory-read-lead-c${chat}`;
                   yield* fs.remove(folder, { recursive: true, force: true });
                   yield* fs.makeDirectory(folder);
@@ -9918,9 +10069,24 @@ describe("WakeupRunner", () => {
       "local-marks",
     ],
     ["fails a finished task at the run attempt limit", true, true, false, "exhausted"],
+    [
+      "a finished task whose own run read outside text is outside-read from its claim",
+      true,
+      false,
+      false,
+      "child-read",
+    ],
+    [
+      "a finished task started during preparation whose own run read outside text is outside-read from the second claim",
+      true,
+      false,
+      false,
+      "late-child-read",
+    ],
   ] as const)("%s", ([, live, outside, sensitive, timing]) =>
     Effect.gen(function* () {
-      const startsDuringPreparation = timing === "late";
+      const startsDuringPreparation = timing === "late" || timing === "late-child-read";
+      const childRead = timing === "child-read" || timing === "late-child-read";
       const endsDuringPreparation =
         timing === "ends" || timing === "local-marks" || timing === "exhausted";
       const wholeThreadReads: Array<ThreadId> = [];
@@ -10018,6 +10184,10 @@ describe("WakeupRunner", () => {
         assert.strictEqual(source.outsideRead, outside);
         assert.strictEqual(source.sensitive, sensitive);
         const task = yield* taskNotice(threadId, parent, "1");
+        // The task's own run read a web page: its finish carries that mark to whoever answers it.
+        if (childRead)
+          yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
+            VALUES (${orgId}, 'task:child-task-1', 0, 'web:child.example.com')`;
         let noticeRunId: RunId | undefined;
         const dispatch = Effect.gen(function* () {
           const { run: noticeRun, message } = yield* task.dispatch;
@@ -10073,6 +10243,13 @@ describe("WakeupRunner", () => {
             taskIds: task.taskIds,
             chatId: KinChatId.make("owner-chat"),
           });
+          // Stamped as TaskWake stamps a finished task's event: with the task's own run's mark.
+          if (childRead)
+            yield* stampEvent(
+              orgId,
+              event("late-task").eventId,
+              yield* finishedTasksStamp(orgId, threadId, task.taskIds),
+            );
           inspectEarly = Effect.gen(function* () {
             assert.deepStrictEqual(
               yield* sql`SELECT run_id FROM kin_wakeups WHERE status = 'running'`,
@@ -10235,6 +10412,14 @@ describe("WakeupRunner", () => {
           assert.notStrictEqual(runs[2]!.providerThreadId, parent.providerThreadId);
         }
         assert.deepStrictEqual(calls, ["allowed"]);
+        if (childRead) {
+          // Marked at the claim, before preparation finished and before the prompt was built.
+          assert.isTrue(early!.outsideRead);
+          assert.include(early!.stamp, "web:child.example.com");
+          assert.isTrue((yield* marks(wakeups[1]!.wakeupId)).outsideRead);
+          assert.deepStrictEqual(refusals, [SESSION_REFUSAL.outside]);
+          return;
+        }
         assert.deepStrictEqual(
           { early, marks: yield* marks(wakeups[1]!.wakeupId), refusals },
           {

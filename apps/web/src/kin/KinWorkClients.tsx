@@ -151,26 +151,51 @@ import {
   type KinWorkDirectory,
   type KinWorkTarget,
 } from "./useKinWork";
+import { useKinProspectsHome, useKinProspectsShown } from "./useKinSpace";
 
 const ANYONE = "anyone";
 const ANYWHERE = "";
 const ME = "me";
 
-/** Everyone the company sells to, works for or buys from. The Filter picks which, and whose. */
-export function KinWorkClientsList(
-  props: KinWorkTarget & {
-    readonly live: KinWorkLive;
-    readonly stale: boolean;
-    readonly directory: KinWorkDirectory;
-    readonly onOpen: (key: KinRecordKey) => void;
-    /** Adds a client, or (from an empty list) a prospect. */
-    readonly onAdd: ((start: KinClientDraftKind) => void) | null;
-    /** The client showing beside the list, marked in it. */
-    readonly selected?: KinRecordKey | null;
-    /** Where it starts instead of the viewer's own start, such as a campaign's prospects. */
-    readonly start?: KinClientsFilter;
-  },
-) {
+type ClientsListProps = KinWorkTarget & {
+  readonly live: KinWorkLive;
+  readonly stale: boolean;
+  readonly directory: KinWorkDirectory;
+  readonly onOpen: (key: KinRecordKey) => void;
+  /** Adds a client, or (from an empty list) a prospect. */
+  readonly onAdd: ((start: KinClientDraftKind) => void) | null;
+  /** The client showing beside the list, marked in it. */
+  readonly selected?: KinRecordKey | null;
+  /** Where it starts instead of the viewer's own start, such as a campaign's prospects. */
+  readonly start?: KinClientsFilter;
+};
+
+/**
+ * Everyone the company sells to, works for or buys from. The Filter picks which, and whose. With
+ * Prospects in the viewer's dock, Open leaves prospects to it, so the first read waits for that
+ * answer rather than show prospects and read again; the list mounts again when it changes.
+ */
+export function KinWorkClientsList(props: ClientsListProps) {
+  const prospectsElsewhere = useKinProspectsHome(props);
+  const named = useKinSectionNamed(props.environmentId);
+  if (prospectsElsewhere === null)
+    return (
+      <div className="mx-auto w-full max-w-3xl px-4">
+        <div role="status" aria-label={named("Loading clients")} className="pt-2">
+          <SpaceRowSkeletons />
+        </div>
+      </div>
+    );
+  return (
+    <ClientsList
+      key={prospectsElsewhere ? "prospects-elsewhere" : "prospects-here"}
+      {...props}
+      prospectsElsewhere={prospectsElsewhere}
+    />
+  );
+}
+
+function ClientsList(props: ClientsListProps & { readonly prospectsElsewhere: boolean }) {
   const KIN_CLIENTS = useKinSectionWords(props.environmentId, KIN_CLIENTS_WORDS);
   const named = useKinSectionNamed(props.environmentId);
   const shell = useKinShell(props.environmentId);
@@ -190,6 +215,7 @@ export function KinWorkClientsList(
     props,
     props.stale ? null : props.live.seq,
     props.start ?? (remembered === null ? viewerStart : { ...remembered, text: "" }),
+    { prospectsElsewhere: props.prospectsElsewhere },
   );
   const setFilter = (next: KinClientsFilter) => {
     if (chosen !== null) {
@@ -201,7 +227,11 @@ export function KinWorkClientsList(
   const marketing = useKinMarketing(props);
   const { filter } = state;
   const listShown = kinListShown(state, kinHostLink(useKinHostAt(props.environmentId)));
-  const nothing = kinClientsNothing(filter, scope, names.me);
+  const prospects = useKinProspectsShown(props);
+  const m = useMessages();
+  const nothing = kinClientsNothing(filter, scope, names.me, undefined, prospects, m);
+  // A company without prospects is offered a client; a teammate only ever adds a prospect.
+  const firstKind = scope.all && !prospects ? "client" : "prospect";
   const mine =
     filter.lookedAfter !== "anyone" &&
     filter.lookedAfter._tag === "person" &&
@@ -270,7 +300,7 @@ export function KinWorkClientsList(
                 {
                   label: KIN_CLIENTS.show,
                   value: filter.show,
-                  options: kinClientsShowChoices(seesClients).map((one) => ({
+                  options: kinClientsShowChoices(seesClients, prospects).map((one) => ({
                     value: one.id,
                     label: named(one.label),
                   })),
@@ -278,8 +308,9 @@ export function KinWorkClientsList(
                     setFilter({
                       ...filter,
                       show:
-                        kinClientsShowChoices(seesClients).find((one) => one.id === value)?.id ??
-                        "open",
+                        kinClientsShowChoices(seesClients, prospects).find(
+                          (one) => one.id === value,
+                        )?.id ?? "open",
                     }),
                   note: KIN_CLIENTS.order,
                 },
@@ -362,9 +393,9 @@ export function KinWorkClientsList(
               {...(nothing.offerNew && props.onAdd !== null
                 ? {
                     action: (
-                      <Button onClick={() => props.onAdd?.("prospect")}>
+                      <Button onClick={() => props.onAdd?.(firstKind)}>
                         <PlusIcon />
-                        {KIN_CLIENTS.addProspect}
+                        {firstKind === "client" ? KIN_CLIENTS.add : KIN_CLIENTS.addProspect}
                       </Button>
                     ),
                   }
@@ -391,7 +422,11 @@ export function KinWorkClientsList(
               <KinExportListButton
                 environmentId={props.environmentId}
                 orgId={props.orgId}
-                input={kinContactListOfClients(kinClientsQuery(props.orgId, filter))}
+                input={kinContactListOfClients(
+                  kinClientsQuery(props.orgId, filter, {
+                    prospectsElsewhere: props.prospectsElsewhere,
+                  }),
+                )}
               />
             </div>
           )}
@@ -811,6 +846,7 @@ function ClientPage(
   const shell = useKinShell(environmentId);
   const dealsOn = kinSectionOn(shell, "deals");
   const invoicesOn = kinSectionOn(shell, "invoices");
+  const prospects = useKinProspectsShown(props);
   const now = new Date(useNowMinuteMs());
   const [dialog, setDialog] = useState<ClientDialog>(null);
   const [tagList, setTagList] = useState<string | null>(null);
@@ -985,7 +1021,7 @@ function ClientPage(
                         {KIN_MONEY_FORMS.invoice.title}
                       </MenuItem>
                     ) : null}
-                    {can.edit && !view.vendor ? (
+                    {can.edit && !view.vendor && (view.prospect || prospects) ? (
                       <MenuItem onClick={() => void change({ prospect: !view.prospect })}>
                         {view.prospect ? KIN_CLIENTS.makeClient : KIN_CLIENTS.makeProspect}
                       </MenuItem>

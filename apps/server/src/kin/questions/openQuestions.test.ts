@@ -348,6 +348,52 @@ const settle = Effect.fn("test.settle")(function* (orgId: string, at: number) {
   });
 });
 
+it.effect(
+  "a waiting ask past 8 options leaves its summary out, so older apps keep the chat list",
+  () =>
+    Effect.andThen(
+      TestClock.setTime(IST_MON_1130),
+      Effect.gen(function* () {
+        const { chats, owner, orgId, services, chatOf, wake } = yield* ambermill;
+        const repo = Context.get(services, KinChatRepository);
+        const chatId = chatOf("finance");
+        const ask = Effect.fn("test.ask")(function* (count: number, message: string) {
+          yield* wake(
+            "finance",
+            yield* chats.send(owner, { chatId, body: message, clientMessageId: message }),
+          );
+          const asked = yield* callAs("finance", "legacy_ask", {
+            question: `Which invented supplier for the ${message}?`,
+            options: Array.from({ length: count }, (_, at) => ({ label: `Supplier ${at + 1}` })),
+            default: "none",
+          });
+          assert.isTrue(asked.ok, JSON.stringify(asked.value));
+        });
+        yield* ask(8, "spring order");
+        yield* ask(9, "summer order");
+        const waiting = yield* repo.listOpenWaiting({ orgId, personId: owner.personId });
+        const of = (word: string) => waiting.find((item) => item.question?.includes(word));
+        // Eight still carry the summary; nine leave it out, and the item itself stays.
+        assert.lengthOf(of("spring")?.ask?.options ?? [], 8);
+        assert.isDefined(of("summer"));
+        assert.isUndefined(of("summer")?.ask);
+        // As an older app decodes it: at most 8 options in the summary.
+        const older = Schema.decodeUnknownEffect(
+          Schema.Array(
+            Schema.Struct({
+              ask: Schema.optional(
+                Schema.Struct({
+                  options: Schema.Array(Schema.Unknown).check(Schema.isMaxLength(8)),
+                }),
+              ),
+            }),
+          ),
+        );
+        yield* older(waiting);
+      }).pipe(Effect.provide(layer)),
+    ),
+);
+
 it.effect("a plain default waits at its day while a sealed task default is taken", () =>
   Effect.andThen(
     TestClock.setTime(IST_MON_1130),
@@ -1900,14 +1946,10 @@ it.effect("who may be asked for someone else, and what refuses it", () =>
         /Not for Arjun Nair: “₹40,000” reads as an amount of money/,
       );
 
-      // At most three asked for others wait on one person, from all agents together.
-      const again = yield* wakeOn("chief", "rhea", chatOf("chief"), "And two more for Dev.");
-      for (const intent of ["lights", "van"])
+      // Any number asked for others wait on one person, from all agents together.
+      const again = yield* wakeOn("chief", "rhea", chatOf("chief"), "And three more for Dev.");
+      for (const intent of ["lights", "van", "lunch"])
         assert.strictEqual((yield* askFor("chief", again, { to: "Dev", intent })).state, "posted");
-      yield* refused(
-        askFor("chief", again, { to: "Dev", intent: "lunch" }),
-        /3 questions asked for others already wait on Dev Malhotra/,
-      );
       // Neither intent nor records: Kin couldn't tell a repeat, so it isn't asked.
       yield* refused(askFor("chief", again, { to: "Zoya", intent: "", about: [] }), /intent/);
 
@@ -1955,13 +1997,8 @@ it.effect("who may be asked for someone else, and what refuses it", () =>
         "posted",
       );
       assert.strictEqual(
-        (yield* Effect.flip(askFor("chief", devAgain, { to: "Zoya", intent: "catering" }))).message,
-        "3 questions asked for others already wait on Zoya Sheikh. Nothing was asked.",
-      );
-      // Rhea's own turn may read every one of them, so hers says which.
-      yield* refused(
-        askFor("chief", again, { to: "Zoya", intent: "catering" }),
-        /wait on Zoya Sheikh: “Does the shoot move to Friday\?” \(Chief of staff\), /,
+        (yield* askFor("chief", devAgain, { to: "Zoya", intent: "catering" })).state,
+        "posted",
       );
 
       // A group asks nobody for anyone.
@@ -2021,138 +2058,110 @@ it.effect("who may be asked for someone else, and what refuses it", () =>
   ),
 );
 
-it.effect.each([false, true])("questions asked for others per person cap enabled = %s", (limited) =>
-  Effect.andThen(
-    TestClock.setTime(IST_MON_1130),
-    Effect.gen(function* () {
-      const { chatOf, askFor, wakeOn } = yield* askingTeam;
-      const wake = yield* wakeOn("chief", "rhea", chatOf("chief"), "Ask Dev four things.");
-      for (const intent of ["shoot", "lights", "van"])
-        assert.strictEqual((yield* askFor("chief", wake, { to: "Dev", intent })).state, "posted");
-      const fourth = yield* Effect.result(askFor("chief", wake, { to: "Dev", intent: "lunch" }));
-      if (limited) {
-        assert.strictEqual(fourth._tag, "Failure");
-        if (fourth._tag === "Failure")
-          assert.match(fourth.failure.message, /3 questions asked for others already wait/);
-      } else {
-        assert.strictEqual(fourth._tag, "Success");
-        if (fourth._tag === "Success") assert.strictEqual(fourth.success.state, "posted");
-      }
-    }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
-  ),
+it.effect.each([false, true])(
+  "any number of questions asked for others wait on one person, limits on = %s",
+  (limited) =>
+    Effect.andThen(
+      TestClock.setTime(IST_MON_1130),
+      Effect.gen(function* () {
+        const { chatOf, askFor, wakeOn } = yield* askingTeam;
+        const wake = yield* wakeOn("chief", "rhea", chatOf("chief"), "Ask Dev four things.");
+        for (const intent of ["shoot", "lights", "van"])
+          assert.strictEqual((yield* askFor("chief", wake, { to: "Dev", intent })).state, "posted");
+        // Past the three that once waited at most, with the host's limits on or off.
+        for (const intent of ["lunch", "parking"])
+          assert.strictEqual((yield* askFor("chief", wake, { to: "Dev", intent })).state, "posted");
+      }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
+    ),
 );
 
-// A card holds 2,000 characters with who asks, what was read and who a draft is for: an ask
-// whose card would hold more is refused before anything is made, with its limit and the way on.
-it.effect("an ask too long for its card is refused before anything is made, saying its limit", () =>
-  Effect.andThen(
-    TestClock.setTime(IST_MON_1130),
-    Effect.gen(function* () {
-      const { sql, orgId, owner, chatOf, chiefChat, wakeOn, cardOf, widgetOf } = yield* askingTeam;
-      const made = sql<{ cards: number; chats: number; questions: number }>`SELECT
+// A card carries the agent's words whole, however long; only a sent-up draft past 1,800
+// characters is pointed to doc_create, before anything is made.
+it.effect(
+  "an ask's detail goes up whole, and only a long draft is refused, saying the way on",
+  () =>
+    Effect.andThen(
+      TestClock.setTime(IST_MON_1130),
+      Effect.gen(function* () {
+        const { sql, orgId, owner, chatOf, chiefChat, wakeOn, cardOf, widgetOf } =
+          yield* askingTeam;
+        const made = sql<{ cards: number; chats: number; questions: number }>`SELECT
           (SELECT COUNT(*) FROM kin_widgets WHERE org_id = ${orgId}) AS cards,
           (SELECT COUNT(*) FROM kin_chats WHERE org_id = ${orgId}) AS chats,
           (SELECT COUNT(*) FROM kin_questions WHERE org_id = ${orgId}) AS questions`.pipe(
-        Effect.map((rows) => rows[0]!),
-      );
-      const detailOf = (questionId: unknown) =>
-        cardOf(String(questionId)).pipe(
-          Effect.flatMap((row) => widgetOf(row.widgetId!)),
-          Effect.map((widget) => widget.state as { detail: string; draft?: string }),
+          Effect.map((rows) => rows[0]!),
         );
-      const refusal = (answer: { readonly ok: boolean; readonly value: unknown }) => {
-        assert.isFalse(answer.ok);
-        return (answer.value as { message: string }).message;
-      };
-      const roomIn = (message: string) =>
-        Number(/holds at most (\d[\d,]*)/.exec(message)![1]!.replace(",", ""));
+        const detailOf = (questionId: unknown) =>
+          cardOf(String(questionId)).pipe(
+            Effect.flatMap((row) => widgetOf(row.widgetId!)),
+            Effect.map((widget) => widget.state as { detail: string; draft?: string }),
+          );
+        const refusal = (answer: { readonly ok: boolean; readonly value: unknown }) => {
+          assert.isFalse(answer.ok);
+          return (answer.value as { message: string }).message;
+        };
+        // A question's detail goes up whole beside who asks, past the 2,000 a card once held.
+        for (const [length, intent] of [
+          [1999, "mail terms"],
+          [5000, "contract terms"],
+        ] as const) {
+          yield* wakeOn("chief", "rhea", chatOf("chief"), `Ask Meera about the ${intent}.`);
+          const asked = yield* callAs("chief", "legacy_ask_person", {
+            to: "Meera",
+            question: "Do the new terms stand?",
+            options: [{ label: "Yes" }, { label: "No" }],
+            detail: "x".repeat(length),
+            intent,
+          });
+          assert.isTrue(asked.ok, JSON.stringify(asked.value));
+          const posted = yield* detailOf(asked.value.questionId);
+          assert.isTrue(posted.detail.endsWith(`\n\n${"x".repeat(length)}`));
+        }
 
-      // A question's detail has room for its words beside who asks.
-      yield* wakeOn("chief", "rhea", chatOf("chief"), "Ask Meera about the terms.");
-      const before = yield* made;
-      const over = refusal(
-        yield* callAs("chief", "legacy_ask_person", {
-          to: "Meera",
-          question: "Do the new terms stand?",
-          options: [{ label: "Yes" }, { label: "No" }],
-          detail: "x".repeat(1999),
-          intent: "mail terms",
-        }),
-      );
-      const room = roomIn(over);
-      assert.strictEqual(
-        over,
-        `detail is 1,999 characters, and this card holds at most ${room.toLocaleString("en-US")} of it: shorten detail and ask again. Nothing was asked.`,
-      );
-      assert.deepStrictEqual(yield* made, before);
-      assert.isFalse(
-        (yield* callAs("chief", "legacy_ask_person", {
-          to: "Meera",
-          question: "Do the new terms stand?",
-          options: [{ label: "Yes" }, { label: "No" }],
-          detail: "x".repeat(room + 1),
-          intent: "mail terms",
-        })).ok,
-      );
-      const fits = yield* callAs("chief", "legacy_ask_person", {
-        to: "Meera",
-        question: "Do the new terms stand?",
-        options: [{ label: "Yes" }, { label: "No" }],
-        detail: "x".repeat(room),
-        intent: "mail terms",
-      });
-      assert.isTrue(fits.ok, JSON.stringify(fits.value));
-      const posted = yield* detailOf(fits.value.questionId);
-      assert.isAtMost(posted.detail.length, 2000);
-      assert.isTrue(posted.detail.endsWith(`\n\n${"x".repeat(room)}`));
-
-      // A teammate's proposal goes up whole on its card, at most 1,800 characters of it, less
-      // when who asks and who it is for take more of the card's room.
-      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+        // A teammate's proposal goes up whole on its card, at most 1,800 characters of it, whatever
+        // who asks and who it is for add.
+        yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
         VALUES (${orgId}, 'clients', 'Clients', 'C', 1, 0) ON CONFLICT DO NOTHING`;
-      for (const [id, key, title] of [
-        ["rec_harbourline", "C-7", "Harbourline Hotels".padEnd(158, " and Resorts")],
-        ["rec_tidewater", "C-8", "Tidewater Freight"],
-      ] as const)
-        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+        for (const [id, key, title] of [
+          ["rec_harbourline", "C-7", "Harbourline Hotels".padEnd(158, " and Resorts")],
+          ["rec_tidewater", "C-8", "Tidewater Freight"],
+        ] as const)
+          yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
             owner_id, created_by_kind, origin_key, created_at, updated_at)
           VALUES (${orgId}, ${id}, 'clients', ${key}, ${title}, 'person', ${owner.personId},
             'person', ${id}, 0, 0)`;
-      yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id = 'zoya'`;
-      const zoyaChat = yield* chiefChat("zoya");
-      const proposal = (key: string, text: string) => ({
-        to: "Rhea",
-        question: "Approve the pilot proposal?",
-        detail: text,
-        intent: `pilot proposal ${key}`,
-        draft: { kind: "proposal", for: key },
-      });
-      const sendUp = Effect.fn("test.sendUp")(function* (key: string, text: string) {
-        yield* wakeOn("chief", "zoya", zoyaChat, `Can you draft this? ${text}`);
-        return yield* callAs("chief", "legacy_ask_person", proposal(key, text));
-      });
-      const draftOf = (n: number) => `Pilot proposal. ${"x".repeat(n - 16)}`;
-      const way = (n: string, room: string) =>
-        `This draft is ${n} characters, and its card holds at most ${room} of it: file it with doc_create and draft instead, which keeps it whole and puts it to Rhea Rao from there. Nothing was asked.`;
-      const beforeDraft = yield* made;
-      // The 2,016-character proposal, and one whose card would be 2,016 characters with its client.
-      assert.strictEqual(refusal(yield* sendUp("C-8", draftOf(2016))), way("2,016", "1,800"));
-      assert.strictEqual(refusal(yield* sendUp("C-8", draftOf(1801))), way("1,801", "1,800"));
-      assert.strictEqual(refusal(yield* sendUp("C-7", draftOf(1800))), way("1,800", "1,784"));
-      assert.strictEqual(refusal(yield* sendUp("C-7", draftOf(1785))), way("1,785", "1,784"));
-      assert.deepStrictEqual(yield* made, beforeDraft);
-      for (const [key, n] of [
-        ["C-8", 1800],
-        ["C-7", 1784],
-      ] as const) {
-        const up = yield* sendUp(key, draftOf(n));
-        assert.isTrue(up.ok, JSON.stringify(up.value));
-        const card = yield* detailOf(up.value.questionId);
-        assert.strictEqual(card.draft, draftOf(n));
-        assert.include(card.detail, draftOf(n));
-      }
-    }).pipe(Effect.provide(layer)),
-  ),
+        yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id = 'zoya'`;
+        const zoyaChat = yield* chiefChat("zoya");
+        const proposal = (key: string, text: string) => ({
+          to: "Rhea",
+          question: "Approve the pilot proposal?",
+          detail: text,
+          intent: `pilot proposal ${key}`,
+          draft: { kind: "proposal", for: key },
+        });
+        const sendUp = Effect.fn("test.sendUp")(function* (key: string, text: string) {
+          yield* wakeOn("chief", "zoya", zoyaChat, `Can you draft this? ${text}`);
+          return yield* callAs("chief", "legacy_ask_person", proposal(key, text));
+        });
+        const draftOf = (n: number) => `Pilot proposal. ${"x".repeat(n - 16)}`;
+        const way = (n: string, room: string) =>
+          `This draft is ${n} characters, and its card holds at most ${room} of it: file it with doc_create and draft instead, which keeps it whole and puts it to Rhea Rao from there. Nothing was asked.`;
+        const beforeDraft = yield* made;
+        assert.strictEqual(refusal(yield* sendUp("C-8", draftOf(2016))), way("2,016", "1,800"));
+        assert.strictEqual(refusal(yield* sendUp("C-7", draftOf(1801))), way("1,801", "1,800"));
+        assert.deepStrictEqual(yield* made, beforeDraft);
+        for (const [key, n] of [
+          ["C-8", 1800],
+          ["C-7", 1800],
+        ] as const) {
+          const up = yield* sendUp(key, draftOf(n));
+          assert.isTrue(up.ok, JSON.stringify(up.value));
+          const card = yield* detailOf(up.value.questionId);
+          assert.strictEqual(card.draft, draftOf(n));
+          assert.include(card.detail, draftOf(n));
+        }
+      }).pipe(Effect.provide(layer)),
+    ),
 );
 
 // The tap answers in the asked person's chat and the answer lands in the asker's: Kin's line
@@ -3243,7 +3252,7 @@ it.effect("a teammate's drafts are cards of their own, and Send to raises one Ap
         posts[0]!.note,
         `This draft is its own card in the chat, with Copy text and Send to Rhea Rao: don't repeat it or name ${posts[0]!.key}; say in one line what it is; Rhea Rao hasn't seen it, and it reaches Rhea Rao only when the person in this chat presses Send to Rhea Rao: that tap is the whole way up, so don't also put it to Rhea Rao with kin_ask, and don't mention the card's length. No Instagram account is connected, so Avalon Flow can't post it; Rhea Rao can connect one in Settings on a computer. Say both: it can't be posted yet, and Rhea Rao can connect one.`,
       );
-      // A blank draft, or one whose Approve card would be too long to carry, files nothing.
+      // A blank draft files nothing.
       const docCount = sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_records
         WHERE org_id = ${orgId} AND register_id = 'docs'
           AND json_extract(fields_json, '$.draftFor') = 'zoya'`.pipe(
@@ -3251,10 +3260,6 @@ it.effect("a teammate's drafts are cards of their own, and Send to raises one Ap
       );
       const reasonOf = (error: object) => ("reason" in error ? error.reason : undefined);
       assert.strictEqual(reasonOf(yield* Effect.flip(file("Blank", "  \n "))), "invalid_state");
-      assert.strictEqual(
-        reasonOf(yield* Effect.flip(file("Long one", "x".repeat(1800), "C-8"))),
-        "invalid_state",
-      );
       assert.strictEqual(yield* docCount, 4);
       const cards = yield* sql<{ widgetId: string; state: string }>`SELECT widget_id AS "widgetId",
           state_json AS state FROM kin_widgets WHERE org_id = ${orgId} AND chat_id = ${zoyaChat}
@@ -3285,6 +3290,9 @@ it.effect("a teammate's drafts are cards of their own, and Send to raises one Ap
         (revised.state as { draft: { text: string } }).draft.text,
         "Thank you for joining us.\n",
       );
+      // A long one is filed too: its Approve card carries it whole, folded on screen.
+      yield* file("Long one", "x".repeat(1800), "C-8");
+      assert.strictEqual(yield* docCount, 5);
       // A mail at the retainer she named, and one with a figure she didn't give: pressed below.
       const mail = (title: string, body: string) =>
         LeadDocs.create(scopeOf("chief"), {
@@ -4287,35 +4295,23 @@ it.effect("a long draft goes up as its opening and is approved only at the versi
       assert.notStrictEqual((yield* openFor(renamed.key)).questionId, renamedUp.questionId);
 
       // Where it goes would refuse it whole: Send to says so, nothing reaches Rhea, and the card
-      // may go up once it is short enough.
-      asked = yield* turnIn("Now the three that are too long to send.");
-      const tooLong = [
-        [
-          yield* file("Long mail", long(20_001, 1400), "mail"),
-          "This mail is 20,001 characters, and a mail holds at most 20,000. Shorten it, then send it again.",
-        ],
-        [
-          yield* file("Long post", long(3500, 1500), "post"),
+      // may go up once it is short enough. A long mail or quote is no such thing: it goes up.
+      asked = yield* turnIn("Now the three that are long.");
+      const longPost = yield* file("Long post", long(3500, 1500), "post");
+      const postCard = (yield* cardOf(longPost.key)).widgetId;
+      assert.deepInclude(yield* Effect.flip(press(postCard)), {
+        reason: "invalid_state",
+        message:
           "This post is 3,500 characters, and LinkedIn takes at most 3,000. Shorten it, then send it again.",
-        ],
-        [
-          yield* file("Long quote", long(4100, 1600), "quote"),
-          "This quote is 4,100 characters, and its notes hold at most 4,000. Shorten it, then send it again.",
-        ],
-      ] as const;
-      for (const [doc, line] of tooLong) {
-        const widgetId = (yield* cardOf(doc.key)).widgetId;
-        assert.deepInclude(yield* Effect.flip(press(widgetId)), {
-          reason: "invalid_state",
-          message: line,
-        });
-        assert.lengthOf(yield* upFor(doc.key), 0);
-        assert.notProperty((yield* cardOf(doc.key)).state.draft, "sent");
-      }
-      yield* handEdit(tooLong[0][0].key, long(19_000, 1400));
-      assert.deepInclude(yield* press((yield* cardOf(tooLong[0][0].key)).widgetId), {
-        held: false,
       });
+      assert.lengthOf(yield* upFor(longPost.key), 0);
+      assert.notProperty((yield* cardOf(longPost.key)).state.draft, "sent");
+      const longQuote = yield* file("Long quote", long(4100, 1600), "quote");
+      assert.deepInclude(yield* press((yield* cardOf(longQuote.key)).widgetId), { held: false });
+      yield* sql`UPDATE kin_questions SET state = 'answered'
+        WHERE question_id = ${(yield* openFor(longQuote.key)).questionId}`;
+      const longMail = yield* file("Long mail", long(20_001, 1400), "mail");
+      assert.deepInclude(yield* press((yield* cardOf(longMail.key)).widgetId), { held: false });
 
       // A long draft that named no client: its redraft naming one is still the one it redoes, and
       // goes back up on its own Approve card bound to its own version.

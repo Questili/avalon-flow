@@ -387,7 +387,11 @@ const showOutcome = Effect.fn("KinCardAnswers.outcome")(function* (
   const chat = yield* KinChatService;
   const connections = yield* KinConnections;
   const card = { orgId, widgetId: KinWidgetId.make(widgetId) };
-  const outcome = { state, reason, at: iso(yield* Clock.currentTimeMillis) };
+  const said =
+    fresh === undefined || reason === null
+      ? reason
+      : yield* connections.freshOutcome(orgId, fresh, reason);
+  const outcome = { state, reason: said, at: iso(yield* Clock.currentTimeMillis) };
   // A chat that turned shared since the Confirm refuses the owner-only write: the status still
   // lands, without its reason, and the mail is not drawn there again.
   const told = yield* chat.setSendOutcome({ ...card, outcome }).pipe(
@@ -438,6 +442,7 @@ const drawAgain = Effect.fn("KinCardAnswers.drawAgain")(function* (
           { label: "Cancel", kind: "no" },
         ],
         send: again.card.send,
+        ...(again.addressedTo === undefined ? {} : { addressedTo: again.addressedTo }),
       });
       yield* again.bind(drawn.widgetId);
     }),

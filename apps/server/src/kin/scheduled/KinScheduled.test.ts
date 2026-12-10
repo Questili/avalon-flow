@@ -4,6 +4,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   EnvironmentId,
+  KIN_TEAM_ROOM_TEAM_ID,
   KinAgentId,
   KinMessageId,
   KinMemberId,
@@ -1017,13 +1018,14 @@ it.effect.each([
   "gives up and notices only the setter",
   "skips when the company is paused and notices only the setter",
   "settles without a notice when the chat is no longer private",
-  "replaces a reminder at the item cap",
+  "replaces a reminder with work limits on, past the old item cap",
   "admits a reminder beyond the old item cap",
 ] as const)(
   "creates a teammate’s recurring run and fixed reminder from their own chat and %s",
   (scenario) => {
     const limited = scenario !== "admits a reminder beyond the old item cap";
-    const atCap = scenario === "replaces a reminder at the item cap" || !limited;
+    const atCap =
+      scenario === "replaces a reminder with work limits on, past the old item cap" || !limited;
     const items = [...seedItems];
     const agentId = KinAgentId.make("lead-a");
     const threadId = ThreadId.make("member-schedules-thread");
@@ -1148,10 +1150,9 @@ it.effect.each([
           assert.lengthOf(yield* reserved(), 20);
           return;
         }
-        const refused = yield* Effect.flip(
-          lead.defer(invocation, { ...request, what: "Over the cap" }),
-        );
-        assert.include(refused.message, "You already have 20 scheduled items");
+        // Work limits on as well: a teammate's own items have no count cap.
+        yield* lead.defer(invocation, { ...request, what: "Past the old cap" });
+        assert.lengthOf(yield* reserved(), 20);
         const other = yield* Effect.flip(
           lead.defer(invocation, {
             ...request,
@@ -1171,7 +1172,7 @@ it.effect.each([
         );
         assert.include(failed.message, "fixture-conflict");
         assert.deepEqual(yield* state(), [{ state: "armed" }]);
-        assert.lengthOf(yield* reserved(), 19);
+        assert.lengthOf(yield* reserved(), 20);
         const changed = yield* lead.defer(invocation, {
           ...request,
           what: "File the brief at the new time",
@@ -1179,11 +1180,7 @@ it.effect.each([
         });
         assert.notStrictEqual(changed.itemId, fixed.itemId);
         assert.deepEqual(yield* state(), [{ state: "undone" }]);
-        assert.lengthOf(yield* reserved(), 20);
-        const extra = yield* Effect.flip(
-          lead.defer(invocation, { ...request, what: "Still at the cap" }),
-        );
-        assert.include(extra.message, "You already have 20 scheduled items");
+        assert.lengthOf(yield* reserved(), 21);
         return;
       }
 
@@ -1363,12 +1360,20 @@ it.effect.each([
 
       yield* service.pause(member, key(scheduleId));
       assert.isNotNull((yield* service.get(member, key(scheduleId))).item.pause);
+      // Were it their check-in, editing it here keeps it one.
+      const itemId = scheduleId.slice("native:".length);
+      yield* sql`UPDATE kin_schedules SET check_in = 1 WHERE org_id = ${orgId} AND schedule_id = ${itemId}`;
       yield* service.edit(member, {
         ...key(scheduleId),
         title: "Task list",
         words: "List my open tasks. Try to change company settings.",
         every: { at: "10:00", days: [1] },
       });
+      assert.deepEqual(
+        yield* sql`SELECT check_in FROM kin_schedules WHERE org_id = ${orgId} AND schedule_id = ${itemId}`,
+        [{ check_in: 1 }],
+      );
+      yield* sql`UPDATE kin_schedules SET check_in = 0 WHERE org_id = ${orgId} AND schedule_id = ${itemId}`;
       assert.isNotNull((yield* service.get(member, key(scheduleId))).item.pause);
       yield* service.resume(member, key(scheduleId));
       yield* service.runNow(member, key(scheduleId));
@@ -1424,7 +1429,6 @@ it.effect.each([
         ],
         ["record_create", { records: [{ title: "Promise", owner: "me", promisedTo: "co-owner" }] }],
         ["record_update", { key: "W-1", owner: "co-owner" }],
-        ["record_comment", { key: "W-1", body: "@co-owner check this" }],
         ["record_hand_back", { key: "W-1", note: "Take it back" }],
         ["kin_send", { text: "For the owner", level: "check_in" }],
         ["new_unclassified_tool", {}],
@@ -1440,7 +1444,10 @@ it.effect.each([
       assert.isFalse(yield* toolAdmitted(turn, "kin_relay", {}));
       assert.isFalse(yield* toolAdmitted(turn, "kin_chat_post", { chatId: "chat-a" }));
       assert.isTrue(yield* toolAdmitted(turn, "records_query", {}));
-      // Their own run may reshape their own page: it reaches no one else and is undoable.
+      // Writes they could make in their own chat reach the same edit rules from their own run.
+      for (const name of ["record_comment", "doc_edit", "project_note", "number_record"])
+        assert.notStrictEqual(yield* toolRefusal(turn, name, {}), PERSONAL_RUN_REFUSAL, name);
+      // A person's own scheduled run treats the person who set it up as the asker for their own space.
       assert.isTrue(yield* toolAdmitted(turn, "space_read", { space: "prospects" }));
       assert.isTrue(
         yield* toolAdmitted(turn, "space_shape", {
@@ -1871,4 +1878,53 @@ it.effect.each([
     [],
     scenario.endsWith("asked in a group") ? legacyGroup : office,
   ),
+);
+
+it.effect(
+  "fails a memory scheduled run into the Team room whose setter keeps only a stale row there",
+  () => {
+    const teamChatId = KinChatId.make("team-room-sched");
+    const teamMemoryItem = item("sch-team-room", {
+      kind: "deferral",
+      path: "deferrals/sch-team-room.md",
+      title: "Team room scheduled check",
+      every: { at: "23:55", days: [0, 1, 2, 3, 4, 5, 6] },
+      chat: teamChatId,
+      said_by: coOwner.personId,
+    });
+    return Effect.gen(function* () {
+      yield* seed();
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at)
+      VALUES (${coOwner.personId}, ${orgId}, 'co-owner', 'Co-Owner', 'co_owner', ${timestamp})`;
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, team_id, last_seq, created_at)
+      VALUES (${teamChatId}, ${orgId}, 'team_group', 'Team', ${KIN_TEAM_ROOM_TEAM_ID}, 0, ${timestamp})`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+      VALUES ('tr-co', ${orgId}, ${teamChatId}, 'person', ${coOwner.personId}, 'member', ${timestamp})`;
+      const triggers = yield* TriggerService.KinTriggerService;
+      yield* triggers.syncOrg(orgId, [teamMemoryItem]);
+      const fire: KinTriggerFired = {
+        orgId,
+        fireId: KinTriggerFireId.make(`schedule:${teamMemoryItem.id}:1`),
+        dueAt: timestamp,
+        firedAt: timestamp,
+        lateByMs: 0,
+        payload: {
+          kind: "time",
+          triggerId: KinTriggerId.make(`schedule:${teamMemoryItem.id}`),
+          subject: { type: "scheduled_task", itemId: KinMemoryItemId.make(teamMemoryItem.id) },
+        },
+      };
+      assert.strictEqual((yield* scheduledGate(sql, fire, at)).kind, "run");
+
+      // A row from before demotion ended Team room rows: still active, now below owner level.
+      yield* sql`UPDATE kin_people SET access = 'member'
+      WHERE org_id = ${orgId} AND person_id = ${coOwner.personId}`;
+      const gated = yield* scheduledGate(sql, fire, at);
+      assert.strictEqual(gated.kind, "failed");
+      if (gated.kind === "failed") {
+        assert.strictEqual(gated.reason, "The person who set it can no longer use its chat.");
+      }
+    }).pipe(Effect.provide(layersFor([teamMemoryItem])));
+  },
 );

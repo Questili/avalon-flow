@@ -92,7 +92,6 @@ export interface DecideContext {
   readonly triageFrom?: number | undefined;
   readonly kinCommented?: boolean | undefined;
   readonly kinSaid?: number | undefined;
-  readonly repliesLeft?: number | undefined;
   readonly appOn?: boolean | undefined;
 }
 
@@ -325,7 +324,7 @@ export const decideTriggers = (
     });
   }
   const starts = triggers.some(({ kind }) => kind === "label" || kind === "call");
-  const { triageFrom, kinSaid, repliesLeft, appOn } = context;
+  const { triageFrom, kinSaid, appOn } = context;
   if (thread.item !== "issue" || !thread.open || triageFrom === undefined || starts)
     return triggers;
 
@@ -349,7 +348,8 @@ export const decideTriggers = (
       text: clip(thread.body),
     });
 
-  if (kinSaid !== undefined && (repliesLeft ?? 0) > 0) {
+  // How many replies it has made is the watch's loop guard (`claimTrigger`), which tells the owner.
+  if (kinSaid !== undefined) {
     const after = triageReplies(thread.comments, context);
     const last = after.at(-1);
     const inside = itemInside && after.every((comment) => context.writes(comment.author));

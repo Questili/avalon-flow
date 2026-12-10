@@ -34,7 +34,6 @@ import { formatMoney } from "../work/money.ts";
 import { listDef, stateLabel } from "../work/registers.ts";
 import { seenBy } from "../work/teamView.ts";
 import { logTouch } from "../work/touches.ts";
-import { MAIL_BODY_MAX } from "../textLimits.ts";
 import { KinGatewayError } from "./McpGateway.ts";
 import {
   hasOtherInvitees,
@@ -44,6 +43,7 @@ import {
   type MailCalendarEvent,
   type MailProvider,
   type MailSeriesInstances,
+  type OutgoingMail,
 } from "./MailProvider.ts";
 
 /**
@@ -290,12 +290,6 @@ const declineTarget = (event: MailCalendarEvent, eventId: string, mailbox: Mailb
   });
 };
 
-const MAX_RECIPIENTS = 10;
-const MAX_INVITEES = 50;
-const MAX_BODY = MAIL_BODY_MAX;
-const MAX_ATTACHMENTS = 5;
-// Providers take the message inline as base64; a few invoices fit well inside their limits.
-const MAX_ATTACHMENT_BYTES = 4 * 1024 * 1024;
 // Plain ASCII addresses only: no names, no comments, nothing a header could hide.
 const ADDRESS =
   /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$/;
@@ -327,10 +321,8 @@ const addressError = (
     : refused(`${capText(bad, 80)} in ${what} isn't a plain address such as ana@example.com.`);
 };
 
-const checkAddresses = (values: ReadonlyArray<string>, what: string, max: number) =>
-  values.length > max
-    ? refused(`At most ${max} addresses in ${what}.`)
-    : addressError(values, what, (value) => ADDRESS.test(value) && isMimeAddress(value));
+const checkAddresses = (values: ReadonlyArray<string>, what: string) =>
+  addressError(values, what, (value) => ADDRESS.test(value) && isMimeAddress(value));
 
 const docLabels: Readonly<Record<string, string>> = {
   invoices: "Invoice",
@@ -429,12 +421,60 @@ const attachmentsOf = Effect.fn("KinSending.attachments")(function* (
   orgId: KinOrgId,
   keys: ReadonlyArray<string>,
 ) {
-  if (keys.length > MAX_ATTACHMENTS) return yield* refused(`At most ${MAX_ATTACHMENTS} files.`);
-  const found = yield* Effect.forEach([...new Set(keys)], (key) => attachmentOf(orgId, key));
-  if (found.reduce((sum, one) => sum + one.bytes, 0) > MAX_ATTACHMENT_BYTES)
-    return yield* refused("Those files are too large to send together by mail.");
-  return found;
+  return yield* Effect.forEach([...new Set(keys)], (key) => attachmentOf(orgId, key));
 });
+
+const MB = 1024 * 1024;
+const mb = (bytes: number) => `${(bytes / MB).toFixed(1)} MB`;
+/** How long `base64Lines` makes `bytes` bytes: four characters for three, CRLF between lines of 76. */
+const base64LinesLength = (bytes: number) => {
+  const chars = Math.ceil(bytes / 3) * 4;
+  return chars + Math.max(0, Math.ceil(chars / 76) - 1) * 2;
+};
+type Weighs = Pick<
+  MailProvider,
+  "mailService" | "attachmentBytes" | "messageBytes" | "postedBytes"
+>;
+const filesBytes = (mail: Email) => mail.attachments.reduce((sum, one) => sum + one.bytes, 0);
+/** The MIME message's size as Kin builds it, files included, and the same with no files. */
+const outgoingSize = (mail: Email) => ({
+  mime:
+    Buffer.byteLength(
+      mime(
+        mail,
+        mail.attachments.map((attachment) => ({ attachment, bytes: new Uint8Array(0) })),
+      ),
+    ) + mail.attachments.reduce((sum, one) => sum + base64LinesLength(one.bytes), 0),
+  bare: Buffer.byteLength(mime(mail, [])),
+  threadId: mail.threadId,
+});
+/** The biggest single request the provider's send route posts for this mail. Every path checks it. */
+export const mailSize = (provider: Pick<MailProvider, "postedBytes">, mail: Email) =>
+  provider.postedBytes(outgoingSize(mail)).bytes;
+const sizeWords = (provider: Weighs, mail: Email) => {
+  const posted = provider.postedBytes(outgoingSize(mail));
+  const files = posted.files && mail.attachments.length > 0;
+  const apart = !posted.files && mail.attachments.length > 0;
+  const raw = Buffer.byteLength(sentText(mail)) + (files ? filesBytes(mail) : 0);
+  const max = Math.floor(provider.messageBytes / MB);
+  return `${provider.mailService} takes ${apart ? "a mail's text, its files apart," : "a mail"} of up to ${max} MB as it is sent, and this one${apart ? "'s" : ""} would be ${mb(posted.bytes)} once encoded for sending (its ${files ? "text and files come" : "text comes"} to ${mb(raw)} before that). Nothing was sent. ${files ? "Send fewer or smaller files, or a shorter text." : "Make the text shorter, or send it as a file."}`;
+};
+/** The provider's own size rules, in words, when this mail is past one; else undefined. */
+export const oversize = (provider: Weighs, mail: Email) => {
+  const files = filesBytes(mail);
+  if (files > provider.attachmentBytes)
+    return `${provider.mailService} takes up to ${Math.floor(provider.attachmentBytes / MB)} MB of files in one mail, and these come to ${mb(files)}. Nothing was sent. Send fewer or smaller files, or split them across mails.`;
+  return mailSize(provider, mail) <= provider.messageBytes ? undefined : sizeWords(provider, mail);
+};
+/** The provider's own 413, in words: it can only be the size. */
+export const refusedAsTooBig = (provider: Weighs, mail: Email) =>
+  `${provider.mailService} refused this mail as too big (HTTP 413). ${oversize(provider, mail) ?? `It is within what ${provider.mailService} says it takes, so this mailbox may take less. Nothing was sent. Send fewer or smaller files, or a shorter text.`}`;
+/** A refusal past the provider's size rule, marked 413 so no path offers the same mail again. */
+const tooBigError = (message: string) =>
+  new KinGatewayError({ reason: "protocol", message, status: 413 });
+/** Whether a failure is a mail too big for its provider: ours before it left, or the provider's 413. */
+const isGatewayError = Schema.is(KinGatewayError);
+export const isTooBig = (error: unknown) => isGatewayError(error) && error.status === 413;
 
 /**
  * The task a mail with no document of its own is about: the one open task that the person's
@@ -666,6 +706,23 @@ export const prepareMail = Effect.fn("KinSending.prepareMail")(function* (
   return { prepared, picked: billed?.note ?? null, solo };
 });
 
+const isSoloCalendar = Effect.fnUntraced(function* (input: {
+  readonly provider: MailProvider;
+  readonly http: HttpClient.HttpClient;
+  readonly token: Effect.Effect<string, KinGatewayError | KinChatError>;
+  readonly mailbox: Mailbox;
+  readonly calendarId: string;
+  readonly resolvedToken?: string | null;
+}) {
+  if (input.calendarId === "primary") return true;
+  const check = input.provider.isOwnedUnsharedCalendar;
+  if (check === undefined) return false;
+  const tok = input.resolvedToken ?? (yield* input.token);
+  return yield* check(input.http, tok, input.mailbox, input.calendarId).pipe(
+    Effect.orElseSucceed(() => false),
+  );
+});
+
 /** What a mail send tool would send, checked and filled in from the thread it answers. */
 const prepareOne = Effect.fn("KinSending.prepareOne")(function* (input: {
   readonly provider: MailProvider;
@@ -702,7 +759,17 @@ const prepareOne = Effect.fn("KinSending.prepareOne")(function* (input: {
       eventId,
     );
     const { target, solo: masterSolo } = yield* deleteTarget(event, eventId, mailbox);
-    let solo = calendarId === "primary" && masterSolo;
+    const ownCalendar = masterSolo
+      ? yield* isSoloCalendar({
+          provider: input.provider,
+          http: input.http,
+          token: input.token,
+          mailbox,
+          calendarId,
+          resolvedToken: token,
+        })
+      : false;
+    let solo = ownCalendar && masterSolo;
     let notifyGuests = target.notifyGuests;
     if (solo && event.recurrence === "series") {
       const checked = yield* checkSeriesInstances({
@@ -769,7 +836,7 @@ const prepareOne = Effect.fn("KinSending.prepareOne")(function* (input: {
       return yield* refused("start and end are date-times such as 2026-11-20T15:00:00+05:30.");
     if (Date.parse(end) <= Date.parse(start)) return yield* refused("end is after start.");
     const invitees = strings(args.invitees);
-    const bad = checkAddresses(invitees, "invitees", MAX_INVITEES);
+    const bad = checkAddresses(invitees, "invitees");
     if (bad !== undefined) return yield* bad;
     const calendarId = optional(args, "calendarId") ?? "primary";
     const eventId = optional(args, "eventId");
@@ -793,12 +860,22 @@ const prepareOne = Effect.fn("KinSending.prepareOne")(function* (input: {
         otherOrganizerOf(mailbox, existing));
     const canGuardUpdate =
       existing === null || (Boolean(existing.revision) && existing.status !== "cancelled");
-    let solo =
-      calendarId === "primary" &&
+    const eventSolo =
       input.account !== null &&
       canGuardUpdate &&
       !existingHasOthers &&
       !hasOtherInvitees(mailbox, invitees);
+    const ownCalendar = eventSolo
+      ? yield* isSoloCalendar({
+          provider: input.provider,
+          http: input.http,
+          token: input.token,
+          mailbox,
+          calendarId,
+          resolvedToken: token,
+        })
+      : false;
+    let solo = ownCalendar && eventSolo;
     if (solo && existing !== null && existing.recurrence === "series" && token !== null) {
       const checked = yield* checkSeriesInstances({
         provider: input.provider,
@@ -822,7 +899,7 @@ const prepareOne = Effect.fn("KinSending.prepareOne")(function* (input: {
         calendarName,
         eventId,
         current,
-        title: capText(title, 300),
+        title,
         start,
         end,
         timeZone: optional(args, "timeZone"),
@@ -836,9 +913,8 @@ const prepareOne = Effect.fn("KinSending.prepareOne")(function* (input: {
   }
   const body = typeof args.body === "string" ? args.body : "";
   if (body.trim() === "") return yield* refused(`${input.tool} needs body.`);
-  if (body.length > MAX_BODY) return yield* refused(`The body is at most ${MAX_BODY} characters.`);
   const cc = recipients(args.cc);
-  const badCc = checkAddresses(cc, "cc", MAX_RECIPIENTS);
+  const badCc = checkAddresses(cc, "cc");
   if (badCc !== undefined) return yield* badCc;
   const attachments = yield* attachmentsOf(input.orgId, strings(args.attachments));
   if (input.tool === MAIL_TOOL.reply) {
@@ -858,34 +934,33 @@ const prepareOne = Effect.fn("KinSending.prepareOne")(function* (input: {
       fromOf(input.account, input.sendAs, target.receivedAt) ??
       fromOf(input.account, input.sendAs, null) ??
       null;
-    return {
-      prepared: {
-        _tag: "email",
-        from,
-        to: target.to,
-        cc,
-        subject: target.subject,
-        body,
-        threadId,
-        inReplyTo: target.inReplyTo,
-        references: target.references,
-        thread: target.thread,
-        quoted: target.quoted,
-        attachments,
-      } satisfies Prepared,
-      solo: false,
-    };
+    const reply = {
+      _tag: "email",
+      from,
+      to: target.to,
+      cc,
+      subject: target.subject,
+      body,
+      threadId,
+      inReplyTo: target.inReplyTo,
+      references: target.references,
+      thread: target.thread,
+      quoted: target.quoted,
+      attachments,
+    } satisfies Prepared;
+    const tooBig = oversize(input.provider, reply);
+    if (tooBig !== undefined) return yield* tooBigError(tooBig);
+    return { prepared: reply, solo: false };
   }
   if (input.tool !== MAIL_TOOL.send)
     return yield* refused(`${input.provider.name} has no tool named ${input.tool}.`);
   const to = recipients(args.to);
   if (to.length === 0) return yield* refused(`${MAIL_TOOL.send} needs to.`);
-  const badTo = checkAddresses(to, "to", MAX_RECIPIENTS);
+  const badTo = checkAddresses(to, "to");
   if (badTo !== undefined) return yield* badTo;
   const subject = optional(args, "subject");
   if (subject === null) return yield* refused(`${MAIL_TOOL.send} needs subject.`);
-  if (LINE_BREAK.test(subject) || subject.length > 300)
-    return yield* refused("The subject is one line of at most 300 characters.");
+  if (LINE_BREAK.test(subject)) return yield* refused("The subject is one line.");
   const wanted = optional(args, "from");
   const from = fromOf(input.account, input.sendAs, wanted);
   if (from === undefined && wanted !== null)
@@ -894,23 +969,23 @@ const prepareOne = Effect.fn("KinSending.prepareOne")(function* (input: {
         input.sendAs.map((one) => one.address).join(", ") || input.account || "none known"
       }.`,
     );
-  return {
-    prepared: {
-      _tag: "email",
-      from: from ?? null,
-      to,
-      cc,
-      subject,
-      body,
-      threadId: null,
-      inReplyTo: null,
-      references: null,
-      thread: null,
-      quoted: null,
-      attachments,
-    } satisfies Prepared,
-    solo: false,
-  };
+  const mail = {
+    _tag: "email",
+    from: from ?? null,
+    to,
+    cc,
+    subject,
+    body,
+    threadId: null,
+    inReplyTo: null,
+    references: null,
+    thread: null,
+    quoted: null,
+    attachments,
+  } satisfies Prepared;
+  const tooBig = oversize(input.provider, mail);
+  if (tooBig !== undefined) return yield* tooBigError(tooBig);
+  return { prepared: mail, solo: false };
 });
 
 export type Email = Extract<Prepared, { readonly _tag: "email" }>;
@@ -918,21 +993,18 @@ export type Email = Extract<Prepared, { readonly _tag: "email" }>;
 const typed = (values: ReadonlyArray<string>) =>
   values.map((one) => one.trim()).filter((one) => one !== "");
 /** A typed address list passes what the agent's had to, sparing what the mail already held. */
-const checkTyped = (values: ReadonlyArray<string>, held: ReadonlyArray<string>, what: string) => {
-  const max = Math.max(MAX_RECIPIENTS, held.length);
-  if (values.length > max) return `At most ${max} addresses in ${what}.`;
-  return checkAddresses(
+const checkTyped = (values: ReadonlyArray<string>, held: ReadonlyArray<string>, what: string) =>
+  checkAddresses(
     values.filter((one) => !held.includes(one)),
     what,
-    max,
   )?.message;
-};
 
 /**
  * A person's own To, Cc, Subject and Body on a drawn mail, checked as the agent's draft was;
  * the rest (From, thread, files) stays as the card showed it. A string is why it can't go.
  */
 export const editedMail = (
+  provider: Weighs | undefined,
   mail: Email,
   edit: {
     readonly to: ReadonlyArray<string>;
@@ -948,12 +1020,10 @@ export const editedMail = (
   const bad = checkTyped(to, mail.to, "To") ?? checkTyped(cc, mail.cc, "Cc");
   if (bad !== undefined) return bad;
   if (subject === "") return "Add a subject.";
-  if (subject !== mail.subject && (LINE_BREAK.test(subject) || subject.length > 300))
-    return "The subject is one line of at most 300 characters.";
+  if (subject !== mail.subject && LINE_BREAK.test(subject)) return "The subject is one line.";
   if (edit.body.trim() === "") return "Write the message before sending it.";
-  if (edit.body.length > MAX_BODY)
-    return `The message is at most ${MAX_BODY.toLocaleString("en-US")} characters.`;
-  return { ...mail, to, cc, subject, body: edit.body };
+  const edited = { ...mail, to, cc, subject, body: edit.body };
+  return (provider === undefined ? undefined : oversize(provider, edited)) ?? edited;
 };
 /** The mail a card shows: a person's saved words over the agent's draft, where they saved some. */
 export const shownMail = (mail: Email, send: KinSendCard | undefined): Email =>
@@ -1248,74 +1318,117 @@ const cardOf = (
     },
   };
 };
-/** The most a call's arguments may hold and still show whole on its card. */
-export const MAX_CARD_ARGS = MAX_BODY;
 
-const base64Lines = (bytes: Uint8Array) =>
-  (
-    Buffer.from(bytes)
-      .toString("base64")
-      .match(/.{1,76}/g) ?? []
-  ).join("\r\n");
-const encodedWord = (value: string) =>
-  /^[\x20-\x7e]*$/.test(value) ? value : `=?UTF-8?B?${Buffer.from(value).toString("base64")}?=`;
+/** Base64 in 76-character lines, a run of whole lines at a time, the bytes never copied whole. */
+function* base64Chunks(bytes: Uint8Array) {
+  const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let at = 0; at < buffer.byteLength; at += BASE64_RUN) {
+    const encoded = buffer.subarray(at, at + BASE64_RUN).toString("base64");
+    const lines: Array<string> = [];
+    for (let line = 0; line < encoded.length; line += 76)
+      lines.push(encoded.slice(line, line + 76));
+    yield `${at === 0 ? "" : "\r\n"}${lines.join("\r\n")}`;
+  }
+}
+const BASE64_RUN = 57 * 1024;
+const base64Lines = (bytes: Uint8Array) => [...base64Chunks(bytes)].join("");
+/**
+ * A header value as RFC 2047 encoded words, each of whole characters and at most 68 long, one to
+ * a folded line, so no header line grows past 78 however long the text.
+ */
+const encodedWords = (value: string) => {
+  const words: Array<string> = [];
+  let chunk = "";
+  let bytes = 0;
+  for (const char of value) {
+    const size = Buffer.byteLength(char);
+    if (bytes + size > 42) {
+      words.push(chunk);
+      chunk = "";
+      bytes = 0;
+    }
+    chunk += char;
+    bytes += size;
+  }
+  if (chunk !== "") words.push(chunk);
+  return words.map((word) => `=?UTF-8?B?${Buffer.from(word).toString("base64")}?=`).join("\r\n ");
+};
+/** Printable ASCII that fits one line after `name: ` goes as it is; anything else, encoded. */
+const headerText = (name: string, value: string) =>
+  /^[\x20-\x7e]*$/.test(value) && name.length + 2 + value.length <= 78
+    ? value
+    : encodedWords(value);
+/** An address list, folded after each comma once it outgrows one line. */
+const addressList = (name: string, addresses: ReadonlyArray<string>) => {
+  const line = addresses.join(", ");
+  return `${name}: ${name.length + 2 + line.length <= 78 ? line : addresses.join(",\r\n ")}`;
+};
 const fileName = (name: string) => name.replace(/["\\\r\n]/g, "_");
+/** A From line: the name as typed when it fits, else encoded; the address folded when long. */
 const fromHeader = (from: From) => {
   const name = (from.name ?? "").replace(/["\\\r\n]/g, "").trim();
   if (name === "") return from.address;
-  return /^[\x20-\x7e]*$/.test(name)
-    ? `"${name}" <${from.address}>`
-    : `${encodedWord(name)} <${from.address}>`;
+  const quoted = `"${name}"`;
+  const shown =
+    /^[\x20-\x7e]*$/.test(name) && "From: ".length + quoted.length <= 78
+      ? quoted
+      : encodedWords(name);
+  const lines = shown.split("\r\n");
+  const last = (lines.length === 1 ? "From: ".length : 0) + lines.at(-1)!.length;
+  return `${shown}${last + from.address.length + 3 <= 78 ? " " : "\r\n "}<${from.address}>`;
 };
 /** What goes as the text: the body, then the quoted message under it. */
 const sentText = (prepared: Extract<Prepared, { _tag: "email" }>) =>
   prepared.quoted == null ? prepared.body : `${prepared.body}\n\n${prepared.quoted}`;
 
-/** The whole RFC 822 message: plain text, then each file, in one multipart. */
-const mime = (
+type FileBytes = { readonly attachment: Attachment; readonly bytes: Uint8Array };
+/** The whole RFC 822 message, plain text then each file in one multipart, a piece at a time. */
+function* mimeChunks(
   prepared: Extract<Prepared, { _tag: "email" }>,
-  files: ReadonlyArray<{ readonly attachment: Attachment; readonly bytes: Uint8Array }>,
-) => {
+  files: ReadonlyArray<FileBytes>,
+) {
   const boundary = `kin_${NodeCrypto.randomBytes(12).toString("hex")}`;
-  const headers = [
+  yield [
     ...(prepared.from == null ? [] : [`From: ${fromHeader(prepared.from)}`]),
-    `To: ${prepared.to.join(", ")}`,
-    ...(prepared.cc.length === 0 ? [] : [`Cc: ${prepared.cc.join(", ")}`]),
-    `Subject: ${encodedWord(prepared.subject)}`,
+    addressList("To", prepared.to),
+    ...(prepared.cc.length === 0 ? [] : [addressList("Cc", prepared.cc)]),
+    `Subject: ${headerText("Subject", prepared.subject)}`,
     ...(prepared.inReplyTo === null ? [] : [`In-Reply-To: ${prepared.inReplyTo}`]),
     ...(prepared.references === null ? [] : [`References: ${prepared.references}`]),
     "MIME-Version: 1.0",
     `Content-Type: multipart/mixed; boundary="${boundary}"`,
-  ];
-  const parts = [
-    [
-      'Content-Type: text/plain; charset="UTF-8"',
-      "Content-Transfer-Encoding: base64",
-      "",
-      base64Lines(new TextEncoder().encode(sentText(prepared))),
-    ],
-    ...files.map(({ attachment, bytes }) => [
+    "",
+    `--${boundary}`,
+    'Content-Type: text/plain; charset="UTF-8"',
+    "Content-Transfer-Encoding: base64",
+    "",
+    `${base64Lines(new TextEncoder().encode(sentText(prepared)))}\r\n`,
+  ].join("\r\n");
+  for (const { attachment, bytes } of files) {
+    yield [
+      `--${boundary}`,
       `Content-Type: ${attachment.mimeType}; name="${fileName(attachment.name)}"`,
       `Content-Disposition: attachment; filename="${fileName(attachment.name)}"`,
       "Content-Transfer-Encoding: base64",
       "",
-      base64Lines(bytes),
-    ]),
-  ];
-  return [
-    ...headers,
-    "",
-    ...parts.flatMap((part) => [`--${boundary}`, ...part]),
-    `--${boundary}--`,
-    "",
-  ].join("\r\n");
-};
+      "",
+    ].join("\r\n");
+    yield* base64Chunks(bytes);
+    yield "\r\n";
+  }
+  yield `--${boundary}--\r\n`;
+}
+const mime = (prepared: Extract<Prepared, { _tag: "email" }>, files: ReadonlyArray<FileBytes>) =>
+  [...mimeChunks(prepared, files)].join("");
 
 /** Each file's bytes, refused unless they are exactly the version the card named. */
-const filesOf = Effect.fn("KinSending.files")(function* (attachments: ReadonlyArray<Attachment>) {
+const filesOf = Effect.fn("KinSending.files")(function* (
+  attachments: ReadonlyArray<Attachment>,
+  maxBytes: number,
+) {
   return yield* Effect.forEach(attachments, (attachment) =>
     Effect.gen(function* () {
-      const stored = yield* readStoredFile(attachment.attachmentId, MAX_ATTACHMENT_BYTES).pipe(
+      const stored = yield* readStoredFile(attachment.attachmentId, maxBytes).pipe(
         Effect.orElseSucceed(() => ({ error: "the file can't be read" }) as const),
       );
       if ("error" in stored) return yield* refused(`${attachment.name}: ${stored.error}.`);
@@ -1326,6 +1439,35 @@ const filesOf = Effect.fn("KinSending.files")(function* (attachments: ReadonlyAr
     }),
   );
 });
+
+/** A mail as the provider takes it. Built only when the provider reads it. */
+const outgoingMail = (
+  prepared: Extract<Prepared, { _tag: "email" }>,
+  files: ReadonlyArray<FileBytes>,
+): OutgoingMail => {
+  let bare: string | undefined;
+  return {
+    // Never kept: a large mail goes piece by piece, so its whole text is never held.
+    get raw() {
+      return mime(prepared, files);
+    },
+    chunks: function* () {
+      for (const chunk of mimeChunks(prepared, files)) yield Buffer.from(chunk);
+    },
+    size: outgoingSize(prepared),
+    threadId: prepared.threadId,
+    apart: {
+      get bare() {
+        return (bare ??= mime(prepared, []));
+      },
+      files: files.map(({ attachment, bytes }) => ({
+        name: attachment.name,
+        mimeType: attachment.mimeType,
+        bytes,
+      })),
+    },
+  };
+};
 
 /**
  * Sends exactly what was prepared, once, through the account's provider. `handOff` wraps the
@@ -1397,8 +1539,10 @@ export const sendMail = Effect.fn("KinSending.sendMail")(function* (
       ? undefined
       : addressError([prepared.from.address], "from", isMimeAddress));
   if (badAddress !== undefined) return yield* badAddress;
-  const raw = mime(prepared, yield* filesOf(prepared.attachments));
-  return yield* handOff(provider.sendMessage(http, token, { raw, threadId: prepared.threadId }));
+  const tooBig = oversize(provider, prepared);
+  if (tooBig !== undefined) return yield* tooBigError(tooBig);
+  const files = yield* filesOf(prepared.attachments, provider.attachmentBytes);
+  return yield* handOff(provider.sendMessage(http, token, outgoingMail(prepared, files)));
 });
 
 /**

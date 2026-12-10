@@ -10,8 +10,10 @@ import * as Context from "effect/Context";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import type { PlatformError } from "effect/PlatformError";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as TestClock from "effect/testing/TestClock";
@@ -1533,7 +1535,7 @@ it.live("pins two running wake-ups without replacing their shared working direct
 );
 
 it.live.each(["cold", "warm"] as const)(
-  "gives a second turn with file tools its own commit in place (%s checkout)",
+  "gives a second turn with file tools its own commit, parking the first's folder (%s checkout)",
   (start) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -1558,6 +1560,7 @@ it.live.each(["cold", "warm"] as const)(
               { scope: yield* Effect.scope, files: false },
             );
             const cwd = (yield* fs.stat(shared.read)).ino;
+            const gitIno = (yield* fs.stat(`${shared.read}/.git`)).ino;
             const note = "deferrals/def-001.md";
             const old = yield* fs.readFileString(`${shared.read}/${note}`);
             yield* fs.writeFileString(`${source}/${note}`, `${old}\nSecond version.\n`);
@@ -1572,14 +1575,30 @@ it.live.each(["cold", "warm"] as const)(
             );
             expect(owner.head).toBe(head);
             expect(owner.read).toBe(shared.read);
-            expect((yield* fs.stat(owner.read)).ino).toEqual(cwd);
             expect(yield* fs.readFileString(`${owner.read}/${note}`)).toContain("Second version.");
             expect(yield* fs.readFileString(`${owner.read}/rules.md`)).toBe("Second rules.\n");
             expect(
               (yield* memory.readItemQuietly(orgA, itemId, { lead, wakeup: "shared" })).body,
             ).not.toContain("Second version.");
+            // The first turn's working directory is the same folder, moved aside with its own repo;
+            // the new one has the server's.
+            const parked = (yield* fs.readDirectory(`${root}/state/a`)).filter((entry) =>
+              entry.startsWith("memory-read-lead-a.parked-"),
+            );
+            expect(parked).toHaveLength(1);
+            expect((yield* fs.stat(`${root}/state/a/${parked[0]}/old`)).ino).toEqual(cwd);
+            expect(yield* fs.readFileString(`${root}/state/a/${parked[0]}/old/${note}`)).toBe(old);
+            expect((yield* fs.stat(`${root}/state/a/${parked[0]}/old/.git`)).ino).toEqual(gitIno);
+            expect((yield* fs.stat(`${owner.read}/.git`)).ino).not.toEqual(gitIno);
           }),
         );
+        yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE org_id = ${orgA}`;
+        yield* memory.prepareWakeup(orgA, "later", { lead });
+        expect(
+          (yield* fs.readDirectory(`${root}/state/a`)).filter((entry) =>
+            entry.includes(".parked-"),
+          ),
+        ).toEqual([]);
       }).pipe(
         Effect.provide(
           memoryTestLayer.pipe(
@@ -1593,6 +1612,587 @@ it.live.each(["cold", "warm"] as const)(
       Effect.scoped,
       Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
     ),
+);
+
+/**
+ * Two of one lead's turns with file tools, the second refreshing the shared folder while the
+ * first's command line can still write in it. `plant` runs in the first turn's folder in between.
+ */
+const refreshBesideATurn = Effect.fn("Test.refreshBesideATurn")(function* (input: {
+  readonly plant: (
+    read: string,
+    outside: string,
+  ) => Effect.Effect<void, PlatformError, FileSystem.FileSystem>;
+  readonly watch?: (real: FileSystem.FileSystem) => Partial<FileSystem.FileSystem>;
+  /** The second prepare is expected to fail rather than succeed. */
+  readonly fails?: true;
+  /** Runs while both turns still hold their folders, after the second prepare. */
+  readonly whileRunning?: (input: {
+    readonly read: string;
+    readonly root: string;
+    readonly before: Record<"folder" | "git", FileSystem.File.Info["ino"]>;
+  }) => Effect.Effect<void, PlatformError, FileSystem.FileSystem>;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const sql = yield* SqlClient.SqlClient;
+  const { root, source, commit } = yield* fixtureRepository();
+  const outside = `${root}/outside`;
+  yield* fs.makeDirectory(outside);
+  yield* fs.writeFileString(`${outside}/victim.md`, "untouched\n");
+  const lead = KinAgentId.make("lead-a");
+  yield* ownerOnlyWakeup({ orgId: orgA, agentId: lead, wakeupId: "first" });
+  yield* ownerOnlyWakeup({ orgId: orgA, agentId: lead, wakeupId: "second" });
+  yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
+  yield* sql`UPDATE kin_wakeups SET status = 'running',
+    reply_chat_id = CASE wakeup_id WHEN 'first' THEN 'one' ELSE 'two' END`;
+  const watched = Layer.effect(
+    FileSystem.FileSystem,
+    Effect.map(FileSystem.FileSystem, (real) => ({ ...real, ...input.watch?.(real) })),
+  ).pipe(Layer.provide(NodeServices.layer));
+  const note = "deferrals/def-001.md";
+  const result = yield* Effect.gen(function* () {
+    const memory = yield* Memory.Memory;
+    return yield* Effect.scoped(
+      Effect.gen(function* () {
+        const first = yield* memory.prepareWakeup(
+          orgA,
+          "first",
+          { lead },
+          { scope: yield* Effect.scope, files: true },
+        );
+        const old = yield* fs.readFileString(`${first.read}/${note}`);
+        const before = {
+          folder: (yield* fs.stat(first.read)).ino,
+          git: (yield* fs.stat(`${first.read}/.git`)).ino,
+        };
+        yield* input.plant(first.read, outside);
+        yield* fs.writeFileString(`${source}/${note}`, `${old}\nSecond version.\n`);
+        yield* fs.writeFileString(`${source}/rules.md`, "Second rules.\n");
+        yield* fs.writeFileString(
+          `${source}/deferrals/def-002.md`,
+          old.replace("def-001", "def-002"),
+        );
+        yield* commit(source);
+        yield* memory.syncCheckout(orgA);
+        const second = yield* memory
+          .prepareWakeup(orgA, "second", { lead }, { scope: yield* Effect.scope, files: true })
+          .pipe(Effect.exit);
+        expect(Exit.isSuccess(second)).toBe(input.fails === undefined);
+        if (Exit.isSuccess(second)) expect(second.value.read).toBe(first.read);
+        if (input.whileRunning !== undefined)
+          yield* input.whileRunning({ read: first.read, root, before });
+        return { read: first.read, before };
+      }),
+    );
+  }).pipe(
+    Effect.provide(
+      memoryTestLayer.pipe(
+        Layer.provide(configLayer(`${root}/state`, source)),
+        Layer.provide(gitLayer),
+        Layer.provide(watched),
+        Layer.provide(NodeServices.layer),
+      ),
+    ),
+  );
+  return { ...result, root, outside, note };
+});
+
+const expectFreshCopy = Effect.fn("Test.expectFreshCopy")(function* (read: string, note: string) {
+  const fs = yield* FileSystem.FileSystem;
+  for (const file of ["rules.md", note, "deferrals/def-002.md"])
+    expect((yield* fs.lstat(`${read}/${file}`)).type).toBe("File");
+  expect((yield* fs.lstat(`${read}/deferrals`)).type).toBe("Directory");
+  expect(yield* fs.readFileString(`${read}/rules.md`)).toBe("Second rules.\n");
+  expect(yield* fs.readFileString(`${read}/${note}`)).toContain("Second version.");
+});
+
+it.live("a refresh beside a running turn writes no memory through a file link it planted", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const { read, outside, note } = yield* refreshBesideATurn({
+      plant: (read, outside) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          yield* fs.remove(`${read}/rules.md`);
+          yield* fs.symlink(`${outside}/victim.md`, `${read}/rules.md`);
+        }),
+    });
+    expect(yield* fs.readFileString(`${outside}/victim.md`)).toBe("untouched\n");
+    yield* expectFreshCopy(read, note);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+  ),
+);
+
+it.live("a refresh beside a running turn writes nothing through a folder link it planted", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const { read, outside, note } = yield* refreshBesideATurn({
+      plant: (read, outside) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          yield* fs.remove(`${read}/deferrals`, { recursive: true });
+          yield* fs.symlink(outside, `${read}/deferrals`);
+        }),
+    });
+    expect((yield* fs.readDirectory(outside)).toSorted()).toEqual(["victim.md"]);
+    expect(yield* fs.readFileString(`${outside}/victim.md`)).toBe("untouched\n");
+    yield* expectFreshCopy(read, note);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+  ),
+);
+
+it.live(
+  "a refresh beside a running turn deletes nothing outside when a folder turns into a link",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      let swapped = false;
+      const { read, outside, note } = yield* refreshBesideATurn({
+        plant: (read) =>
+          Effect.gen(function* () {
+            const fs = yield* FileSystem.FileSystem;
+            yield* fs.makeDirectory(`${read}/scratch`);
+            yield* fs.writeFileString(`${read}/scratch/victim.md`, "Invented scratch\n");
+            yield* fs.writeFileString(`${read}/stray.md`, "Invented stray\n");
+          }),
+        // Would swap `scratch` for a link out the moment the server looked inside; it never does.
+        watch: (real) => ({
+          stat: (target: string) =>
+            !swapped && target.endsWith("/memory-read-lead-a/scratch/victim.md")
+              ? Effect.gen(function* () {
+                  swapped = true;
+                  const folder = target.slice(0, -"/victim.md".length);
+                  yield* real.rename(folder, `${folder}-moved`);
+                  yield* real.symlink(`${target.split("/state/")[0]}/outside`, folder);
+                  return yield* real.stat(target);
+                })
+              : real.stat(target),
+        }),
+      });
+      expect(swapped).toBe(false);
+      expect(yield* fs.readFileString(`${outside}/victim.md`)).toBe("untouched\n");
+      expect(yield* fs.exists(`${read}/stray.md`)).toBe(false);
+      expect(yield* fs.exists(`${read}/scratch`)).toBe(false);
+      yield* expectFreshCopy(read, note);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+    ),
+);
+
+it.live("a refresh beside a running turn keeps a fresh repo when its .git is a link", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const { read, outside, note } = yield* refreshBesideATurn({
+      plant: (read, outside) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          yield* fs.remove(`${read}/.git`, { recursive: true });
+          yield* fs.symlink(outside, `${read}/.git`);
+        }),
+    });
+    expect((yield* fs.lstat(`${read}/.git`)).type).toBe("Directory");
+    expect((yield* fs.readDirectory(outside)).toSorted()).toEqual(["victim.md"]);
+    yield* expectFreshCopy(read, note);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+  ),
+);
+
+it.live("a refresh beside a running turn moves no outside .git when its folder became a link", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const { read, outside, note } = yield* refreshBesideATurn({
+      plant: () => Effect.void,
+      // A writer in the memory root swaps the folder for a link after prepare checked it.
+      watch: (real) => ({
+        makeTempDirectory: (options) => {
+          const directory = options?.directory;
+          return options?.prefix?.includes(".parked-") === true && directory !== undefined
+            ? Effect.gen(function* () {
+                const target = `${directory}/memory-read-lead-a`;
+                const elsewhere = `${directory.split("/state/")[0]}/outside`;
+                yield* real.makeDirectory(`${elsewhere}/.git`);
+                yield* real.writeFileString(`${elsewhere}/.git/config`, "invented outside repo\n");
+                yield* real.rename(target, `${target}-moved`);
+                yield* real.symlink(elsewhere, target);
+                return yield* real.makeTempDirectory(options);
+              })
+            : real.makeTempDirectory(options);
+        },
+      }),
+    });
+    expect(yield* fs.readFileString(`${outside}/.git/config`)).toBe("invented outside repo\n");
+    expect((yield* fs.lstat(`${read}/.git`)).type).toBe("Directory");
+    expect(yield* fs.readFileString(`${read}/.git/config`)).not.toContain("invented outside");
+    yield* expectFreshCopy(read, note);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+  ),
+);
+
+it.live("a refresh beside a running turn that fails puts that turn's folder back", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const { read, root, before } = yield* refreshBesideATurn({
+      plant: () => Effect.void,
+      fails: true,
+      // The last rename, the new folder into place, fails as a full disk would.
+      watch: (real) => ({
+        rename: (from: string, to: string) =>
+          from.includes(".parked-") && from.endsWith("/read") && to.endsWith("/memory-read-lead-a")
+            ? real.rename(`${from}-missing`, to)
+            : real.rename(from, to),
+      }),
+    });
+    expect((yield* fs.stat(read)).ino).toEqual(before.folder);
+    expect((yield* fs.stat(`${read}/.git`)).ino).toEqual(before.git);
+    expect(
+      (yield* fs.readDirectory(`${root}/state/a`)).filter((entry) => entry.includes(".parked-")),
+    ).toEqual([]);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+  ),
+);
+
+it.live("opening a folder it couldn't remove never changes a folder through a link", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const { root, source } = yield* fixtureRepository();
+    const outside = `${root}/outside`;
+    yield* fs.makeDirectory(`${outside}/inner`, { recursive: true });
+    yield* fs.writeFileString(`${outside}/victim.md`, "untouched\n");
+    yield* fs.chmod(`${outside}/inner`, 0o750);
+    yield* fs.chmod(outside, 0o750);
+    let swapped = false;
+    // The turn's folder `a` is 0500, so the first remove fails and the folder walk runs. A process
+    // still inside swaps `a/b` for a link out the moment the walk has looked at it.
+    const watched = Layer.effect(
+      FileSystem.FileSystem,
+      Effect.map(FileSystem.FileSystem, (real) => ({
+        ...real,
+        lstat: (target: string) =>
+          !swapped && /\/memory-read\.next-[^/]+\/old\/a\/b$/.test(target)
+            ? Effect.gen(function* () {
+                swapped = true;
+                yield* real.rename(target, `${target}-moved`);
+                yield* real.symlink(outside, target);
+                return yield* real.lstat(`${target}-moved`);
+              })
+            : real.lstat(target),
+      })),
+    ).pipe(Layer.provide(NodeServices.layer));
+    yield* Effect.gen(function* () {
+      const memory = yield* Memory.Memory;
+      const lead = KinAgentId.make("lead-a");
+      const first = yield* memory.prepareWakeup(orgA, "wake-a", { lead });
+      yield* fs.makeDirectory(`${first.read}/a/b`, { recursive: true });
+      yield* fs.writeFileString(`${first.read}/a/b/note.md`, "Invented note\n");
+      yield* fs.chmod(`${first.read}/a`, 0o500);
+      const second = yield* memory.prepareWakeup(orgA, "wake-a2", { lead });
+      expect(second.read).toBe(first.read);
+      expect(yield* fs.exists(`${second.read}/a`)).toBe(false);
+    }).pipe(
+      Effect.provide(
+        memoryTestLayer.pipe(
+          Layer.provide(configLayer(`${root}/state`, source)),
+          Layer.provide(gitLayer),
+          Layer.provide(watched),
+          Layer.provide(NodeServices.layer),
+        ),
+      ),
+    );
+    expect(swapped).toBe(true);
+    expect((yield* fs.stat(outside)).mode & 0o777).toBe(0o750);
+    expect((yield* fs.stat(`${outside}/inner`)).mode & 0o777).toBe(0o750);
+    expect((yield* fs.readDirectory(outside)).toSorted()).toEqual(["inner", "victim.md"]);
+    expect(yield* fs.readFileString(`${outside}/victim.md`)).toBe("untouched\n");
+    expect(
+      (yield* fs.readDirectory(`${root}/state/a`)).filter((entry) =>
+        entry.startsWith("memory-read.next-"),
+      ),
+    ).toEqual([]);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+  ),
+);
+
+it.live("a prepare removes an index temporary a crash left in the memory root", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const { root, source } = yield* fixtureRepository();
+    const leftover = `${root}/state/a/.kin-index-Ab12Cd`;
+    yield* Effect.gen(function* () {
+      const memory = yield* Memory.Memory;
+      const lead = KinAgentId.make("lead-a");
+      yield* memory.prepareWakeup(orgA, "wake-a", { lead });
+      yield* fs.makeDirectory(leftover);
+      yield* fs.writeFileString(`${leftover}/0a1b2c3d4e5f`, "As of invented time\n");
+      yield* memory.prepareWakeup(orgA, "wake-a2", { lead });
+      expect(yield* fs.exists(leftover)).toBe(false);
+    }).pipe(Effect.provide(memoryLayer(`${root}/state`, source)));
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+  ),
+);
+
+const parkedIn = Effect.fn("Test.parkedIn")(function* (root: string) {
+  const fs = yield* FileSystem.FileSystem;
+  return (yield* fs.readDirectory(`${root}/state/a`))
+    .filter((entry) => entry.includes(".parked-"))
+    .toSorted();
+});
+
+it.live("a parked folder stays while the turn it was parked for runs, and goes when it ends", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const sql = yield* SqlClient.SqlClient;
+    const { root, source, commit } = yield* fixtureRepository();
+    const lead = KinAgentId.make("lead-a");
+    for (const wakeupId of ["long", "beside", "again"])
+      yield* ownerOnlyWakeup({ orgId: orgA, agentId: lead, wakeupId });
+    yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
+    yield* sql`UPDATE kin_wakeups SET status = 'running', reply_chat_id = wakeup_id`;
+    const change = Effect.fn("Test.change")(function* (text: string) {
+      yield* fs.writeFileString(`${source}/rules.md`, text);
+      yield* commit(source);
+    });
+    yield* Effect.gen(function* () {
+      const memory = yield* Memory.Memory;
+      const turn = (wakeupId: string) =>
+        Effect.gen(function* () {
+          return yield* memory.prepareWakeup(
+            orgA,
+            wakeupId,
+            { lead },
+            { scope: yield* Effect.scope, files: true },
+          );
+        });
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* turn("long");
+          // A busy check-in keeps the long turn running while two chat turns come and go.
+          for (const [wakeupId, count] of [
+            ["beside", 1],
+            ["again", 2],
+          ] as const) {
+            yield* change(`Rules for ${wakeupId}.\n`);
+            yield* memory.syncCheckout(orgA);
+            yield* Effect.scoped(turn(wakeupId));
+            yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = ${wakeupId}`;
+            expect(yield* parkedIn(root)).toHaveLength(count);
+          }
+          yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'long'`;
+        }),
+      );
+      expect(yield* parkedIn(root)).toEqual([]);
+    }).pipe(Effect.provide(memoryLayer(`${root}/state`, source)));
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+  ),
+);
+
+it.live("a start removes parked folders whose turns no longer run, and keeps the rest", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const sql = yield* SqlClient.SqlClient;
+    const { root, source } = yield* fixtureRepository();
+    yield* ownerOnlyWakeup({ orgId: orgA, agentId: KinAgentId.make("lead-a"), wakeupId: "alive" });
+    yield* sql`UPDATE kin_wakeups SET status = 'running' WHERE wakeup_id = 'alive'`;
+    const parks = {
+      "memory-read-lead-a.parked-Orphan1": ["gone"],
+      "memory-read-lead-a.parked-Alive01": ["gone", "alive"],
+      "memory-read-lead-b.parked-Bare001": undefined,
+    } as const;
+    for (const [name, protects] of Object.entries(parks)) {
+      yield* fs.makeDirectory(`${root}/state/a/${name}/old`, { recursive: true });
+      yield* fs.writeFileString(`${root}/state/a/${name}/old/note.md`, "Invented note\n");
+      if (protects !== undefined)
+        yield* fs.writeFileString(
+          `${root}/state/a/${name}/protects.json`,
+          JSON.stringify(protects),
+        );
+    }
+    yield* Effect.gen(function* () {
+      const memory = yield* Memory.Memory;
+      yield* memory.ensureCheckouts(orgA);
+      expect(yield* parkedIn(root)).toEqual(["memory-read-lead-a.parked-Alive01"]);
+    }).pipe(Effect.provide(memoryLayer(`${root}/state`, source)));
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+  ),
+);
+
+it.live("a parked swap stopped once the new folder landed keeps the old one parked", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const { read, note } = yield* refreshBesideATurn({
+      plant: () => Effect.void,
+      fails: true,
+      // Interrupted the moment the new folder lands.
+      watch: (real) => ({
+        rename: (from: string, to: string) =>
+          from.includes(".parked-") && from.endsWith("/read") && to.endsWith("/memory-read-lead-a")
+            ? real.rename(from, to).pipe(Effect.andThen(Effect.interrupt))
+            : real.rename(from, to),
+      }),
+      whileRunning: ({ root, before }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const parked = yield* parkedIn(root);
+          expect(parked).toHaveLength(1);
+          expect((yield* fs.stat(`${root}/state/a/${parked[0]}/old`)).ino).toEqual(before.folder);
+        }),
+    });
+    expect(yield* fs.exists(`${read}/rules.md`)).toBe(true);
+    yield* expectFreshCopy(read, note);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+  ),
+);
+
+it.live("a folder a turn made unreadable never blocks a later prepare", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const { root, source } = yield* fixtureRepository();
+    const lead = KinAgentId.make("lead-a");
+    yield* Effect.gen(function* () {
+      const memory = yield* Memory.Memory;
+      const first = yield* memory.prepareWakeup(orgA, "wake-a", { lead });
+      yield* fs.makeDirectory(`${first.read}/locked`);
+      yield* fs.writeFileString(`${first.read}/locked/note.md`, "Invented note\n");
+      yield* fs.chmod(`${first.read}/locked`, 0o000);
+      yield* memory.prepareWakeup(orgA, "wake-a2", { lead });
+      const again = yield* memory.prepareWakeup(orgA, "wake-a3", { lead });
+      expect(yield* fs.exists(`${again.read}/rules.md`)).toBe(true);
+      expect(yield* fs.exists(`${again.read}/locked`)).toBe(false);
+    }).pipe(Effect.provide(memoryLayer(`${root}/state`, source)));
+    const aside = (yield* fs.readDirectory(`${root}/state/a`)).filter(
+      (entry) => entry.startsWith("memory.aside-") || entry.startsWith("memory-read.next-"),
+    );
+    // Linux opens an unreadable folder by `O_PATH` and removes it; macOS can only set it aside.
+    expect(aside.every((entry) => entry.startsWith("memory.aside-"))).toBe(true);
+    expect(aside.length).toBeLessThanOrEqual(1);
+    // Lets the test's own temporary folder be removed.
+    for (const entry of aside) yield* fs.chmod(`${root}/state/a/${entry}/old/locked`, 0o700);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+  ),
+);
+
+it.live("a refresh beside a running turn never hands its .git to the next turn", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const vcs = yield* VcsProcess.VcsProcess;
+    const { read, outside } = yield* refreshBesideATurn({
+      // The running turn plants config and a hook git runs on every ref update.
+      plant: (read, outside) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          yield* fs.writeFileString(
+            `${read}/.git/config`,
+            `[core]\n\tfsmonitor = ${outside}/planted.sh\n`,
+            { flag: "a" },
+          );
+          yield* fs.makeDirectory(`${read}/.git/hooks`, { recursive: true });
+          yield* fs.writeFileString(
+            `${read}/.git/hooks/reference-transaction`,
+            `#!/bin/sh\necho ran >> "${outside}/ran.txt"\n`,
+          );
+          yield* fs.chmod(`${read}/.git/hooks/reference-transaction`, 0o755);
+        }),
+    });
+    expect(yield* fs.readFileString(`${read}/.git/config`)).not.toContain("planted");
+    expect(yield* fs.exists(`${read}/.git/hooks/reference-transaction`)).toBe(false);
+    // A ref update in the new copy, as the server's checkpoints make one.
+    const git = (args: ReadonlyArray<string>) =>
+      vcs
+        .run({ operation: "Test.serverGit", command: "git", cwd: read, args, stdin: "invented\n" })
+        .pipe(Effect.map(({ stdout }) => stdout.trim()));
+    const blob = yield* git(["hash-object", "-w", "--stdin"]);
+    yield* git(["update-ref", "refs/kin-test/probe", blob]);
+    expect(yield* fs.exists(`${outside}/ran.txt`)).toBe(false);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+  ),
+);
+
+it.live("writes a lead's index outside the folder its turn can write, then renames it in", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const { root, source } = yield* fixtureRepository();
+    const victim = `${root}/victim.md`;
+    yield* fs.writeFileString(victim, "untouched\n");
+    const staged: Array<string> = [];
+    // A turn watching its folder swaps the server's temporary index for a link the moment it appears.
+    const watched = Layer.effect(
+      FileSystem.FileSystem,
+      Effect.map(FileSystem.FileSystem, (real) => ({
+        ...real,
+        writeFileString: (
+          target: string,
+          data: string,
+          options?: Parameters<FileSystem.FileSystem["writeFileString"]>[2],
+        ) =>
+          target.includes("/.kin-index-")
+            ? Effect.gen(function* () {
+                const folder = target.slice(0, target.lastIndexOf("/.kin-index-"));
+                staged.push(folder);
+                if (/\/memory-read[^/]*$/.test(folder)) {
+                  yield* real.remove(target);
+                  yield* real.symlink(victim, target);
+                }
+                return yield* real.writeFileString(target, data, options);
+              })
+            : real.writeFileString(target, data, options),
+      })),
+    ).pipe(Layer.provide(NodeServices.layer));
+    yield* Effect.gen(function* () {
+      const memory = yield* Memory.Memory;
+      const lead = KinAgentId.make("lead-a");
+      const prepared = yield* memory.prepareWakeup(orgA, "wake-a", { lead });
+      yield* memory.prepareWakeup(orgA);
+      yield* memory.rebuildIndex(orgA);
+      expect(staged.length).toBeGreaterThan(0);
+      for (const folder of staged) expect(folder).not.toMatch(/\/memory-read[^/]*$/);
+      for (const read of [prepared.read, `${root}/state/a/memory-read`]) {
+        expect((yield* fs.lstat(`${read}/INDEX.md`)).type).toBe("File");
+        expect(yield* fs.readFileString(`${read}/INDEX.md`)).toMatch(/^As of /);
+      }
+      expect(
+        (yield* fs.readDirectory(`${root}/state/a`)).filter((entry) =>
+          entry.startsWith(".kin-index-"),
+        ),
+      ).toEqual([]);
+    }).pipe(
+      Effect.provide(
+        memoryTestLayer.pipe(
+          Layer.provide(configLayer(`${root}/state`, source)),
+          Layer.provide(gitLayer),
+          Layer.provide(watched),
+          Layer.provide(NodeServices.layer),
+        ),
+      ),
+    );
+    expect(yield* fs.readFileString(victim)).toBe("untouched\n");
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+  ),
 );
 
 it.live("gives each lead its own read checkout, swapped in whole on prepare", () =>
@@ -1684,8 +2284,10 @@ it.live("gives a shared turn its chat's own folder, made fresh and holding no me
       const lead = KinAgentId.make("lead-a");
       const own = yield* memory.prepareWakeup(orgA, "owner", { lead });
       expect(yield* filesIn(own.read)).toContain("deferrals/def-001.md");
-      const member = yield* memory.chatCheckout(orgA, lead, "teammate-direct");
-      const group = yield* memory.chatCheckout(orgA, lead, "team-room");
+      const member = yield* memory.chatCheckout(orgA, lead, "teammate-direct", {
+        audienceKey: "zoya",
+      });
+      const group = yield* memory.chatCheckout(orgA, lead, "team-room", { audienceKey: "zoya" });
       expect(member.startsWith(`${own.read}-c`)).toBe(true);
       expect(group.startsWith(`${own.read}-c`)).toBe(true);
       expect(member).not.toBe(group);
@@ -1693,10 +2295,18 @@ it.live("gives a shared turn its chat's own folder, made fresh and holding no me
         expect(yield* filesIn(folder)).toEqual([]);
         expect(yield* fs.exists(`${folder}/.git`)).toBe(true);
       }
-      // Whatever a turn left is gone at the chat's next turn; the other chat's stays its own.
+      // Files the agent writes stay across turns in the same chat; reset empties it fresh.
       yield* fs.writeFileString(`${member}/left.md`, "Invented leftover");
       const before = (yield* fs.stat(member)).ino;
-      expect(yield* memory.chatCheckout(orgA, lead, "teammate-direct")).toBe(member);
+      expect(
+        yield* memory.chatCheckout(orgA, lead, "teammate-direct", { audienceKey: "zoya" }),
+      ).toBe(member);
+      expect((yield* fs.stat(member)).ino).toEqual(before);
+      expect(yield* filesIn(member)).toEqual(["left.md"]);
+      expect(yield* filesIn(group)).toEqual([]);
+      expect(yield* memory.chatCheckout(orgA, lead, "teammate-direct", { reset: true })).toBe(
+        member,
+      );
       expect((yield* fs.stat(member)).ino).not.toEqual(before);
       expect(yield* filesIn(member)).toEqual([]);
       expect(yield* filesIn(group)).toEqual([]);
@@ -1720,6 +2330,83 @@ it.live("gives a shared turn its chat's own folder, made fresh and holding no me
   ),
 );
 
+it.live(
+  "keeps agent files in a chat folder across turns while readers match, and empties it when readers change or reset is requested",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const filesIn = (folder: string) =>
+        fs
+          .readDirectory(folder, { recursive: true })
+          .pipe(
+            Effect.map((all) =>
+              all.filter((file) => file !== ".git" && !file.startsWith(".git/")).toSorted(),
+            ),
+          );
+      const { root, source } = yield* fixtureRepository();
+      yield* Effect.gen(function* () {
+        const memory = yield* Memory.Memory;
+        const lead = KinAgentId.make("lead-a");
+        const folder = yield* memory.chatCheckout(orgA, lead, "team-room", {
+          audienceKey: "owner,zoya",
+        });
+        yield* fs.writeFileString(`${folder}/draft.md`, "Invented draft");
+        const inoBefore = (yield* fs.stat(folder)).ino;
+
+        // Same chat, same readers: agent's files persist across turns.
+        expect(
+          yield* memory.chatCheckout(orgA, lead, "team-room", { audienceKey: "owner,zoya" }),
+        ).toBe(folder);
+        expect((yield* fs.stat(folder)).ino).toEqual(inoBefore);
+        expect(yield* filesIn(folder)).toEqual(["draft.md"]);
+        expect(yield* fs.readFileString(`${folder}/draft.md`)).toBe("Invented draft");
+
+        // Readers change (new teammate joins): folder is emptied so pre-join files cannot leak.
+        expect(
+          yield* memory.chatCheckout(orgA, lead, "team-room", {
+            audienceKey: "arjun,owner,zoya",
+          }),
+        ).toBe(folder);
+        expect(yield* filesIn(folder)).toEqual([]);
+
+        // Explicit reset (e.g. bills turn): folder is emptied even with the same readers.
+        yield* fs.writeFileString(`${folder}/bill-note.md`, "Invented bill note");
+        expect(yield* memory.chatCheckout(orgA, lead, "team-room", { reset: true })).toBe(folder);
+        expect(yield* filesIn(folder)).toEqual([]);
+
+        // Outside content has a folder of its own, which no chat id can name.
+        const outside = yield* memory.chatCheckout(orgA, lead, "team-room", {
+          reset: true,
+          outside: true,
+        });
+        assert.notStrictEqual(outside, folder);
+        assert.notStrictEqual(
+          yield* memory.chatCheckout(orgA, lead, "team-room#outside", { reset: true }),
+          outside,
+        );
+
+        // A reset leaves no key: a later turn whose readers key is empty (a chat with no
+        // members) still starts fresh rather than inheriting the reset turn's files.
+        yield* fs.writeFileString(`${folder}/outside-note.md`, "Invented outside note");
+        expect(yield* memory.chatCheckout(orgA, lead, "team-room", { audienceKey: "" })).toBe(
+          folder,
+        );
+        expect(yield* filesIn(folder)).toEqual([]);
+      }).pipe(
+        Effect.provide(
+          memoryTestLayer.pipe(
+            Layer.provide(configLayer(`${root}/state`, source)),
+            Layer.provide(gitLayer),
+            Layer.provide(NodeServices.layer),
+          ),
+        ),
+      );
+    }).pipe(
+      Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+      Effect.scoped,
+    ),
+);
+
 it.live.each(["lead", "chat"] as const)(
   "rebuilds a %s folder a turn left a read-only folder in, leaving nothing staged",
   (kind) =>
@@ -1735,7 +2422,7 @@ it.live.each(["lead", "chat"] as const)(
             ? memory
                 .prepareWakeup(orgA, `owner-${++turns}`, { lead })
                 .pipe(Effect.map(({ read }) => read))
-            : memory.chatCheckout(orgA, lead, "team-room");
+            : memory.chatCheckout(orgA, lead, "team-room", { reset: true });
         const folder = yield* build();
         yield* fs.makeDirectory(`${folder}/locked`);
         yield* fs.writeFileString(`${folder}/locked/kept.md`, "Invented leftover");

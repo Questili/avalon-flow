@@ -5,6 +5,7 @@ import {
   KinOrgId,
   KinPersonId,
   type KinChatMember,
+  type KinMessage,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -16,6 +17,7 @@ import { ownerLevel } from "../people/KinAccess.ts";
 import { canHearRecord, personSeesRecord } from "../work/recordSight.ts";
 import { teamVisible } from "../work/teamView.ts";
 import type { AgentIdentity, PersonIdentity } from "./KinIdentity.ts";
+import { historyFloor, readableBy, readableFrom, taskViewerFloor } from "./sharing.ts";
 
 /**
  * Who an agent acts for: its turn's people, from the server's own record of the turn; a turn of
@@ -76,37 +78,15 @@ export const taskChatRoleFor = Effect.fn("KinChatMembers.taskChatRoleFor")(funct
     : ("member" as const);
 });
 
-/**
- * Canonical sight check for any actor (person or agent) on a chat.
- * A membership row on a task chat grants no sight of its own: people must see the task now, and
- * agents must act only for people who all see the task on this turn.
- */
-export const actorCanSeeChat = Effect.fn("KinChatMembers.actorCanSeeChat")(function* (
+const sightOf = Effect.fn("KinChatMembers.sightOf")(function* (
   identity: PersonIdentity | AgentIdentity,
-  chat: {
-    readonly chatId?: KinChatId;
-    readonly teamId?: string | null;
-    readonly taskRecordId?: string | null;
-  },
+  teamId: string | null,
+  taskRecordId: string | null,
 ) {
-  let teamId = chat.teamId;
-  let taskRecordId = chat.taskRecordId;
-  if ((teamId === undefined || taskRecordId === undefined) && chat.chatId !== undefined) {
-    const sql = yield* SqlClient.SqlClient;
-    const [linked] = yield* sql<{
-      teamId: string | null;
-      taskRecordId: string | null;
-    }>`SELECT team_id AS "teamId", task_record_id AS "taskRecordId"
-      FROM kin_chats WHERE org_id = ${identity.orgId} AND chat_id = ${chat.chatId} LIMIT 1`.pipe(
-      Effect.mapError(toPersistenceSqlError("KinChatMembers.actorCanSeeChat")),
-    );
-    if (teamId === undefined) teamId = linked?.teamId ?? null;
-    if (taskRecordId === undefined) taskRecordId = linked?.taskRecordId ?? null;
-  }
   if (identity._tag === "person" && teamId === KIN_TEAM_ROOM_TEAM_ID)
     return yield* ownerLevel(identity.orgId, identity.personId);
 
-  if (taskRecordId == null) return true;
+  if (taskRecordId === null) return true;
 
   if (identity._tag === "person") {
     if (yield* ownerLevel(identity.orgId, identity.personId)) return true;
@@ -127,9 +107,30 @@ export const actorCanSeeChat = Effect.fn("KinChatMembers.actorCanSeeChat")(funct
 });
 
 /**
+ * Canonical sight check for any actor (person or agent) on a chat, always from the chat's stored
+ * row so no caller can skip the Team room rule. A membership row grants no sight of its own: only
+ * owner-level people see the Team room, people must see a task chat's task now, and agents must
+ * act only for people who all see the task on this turn.
+ */
+export const actorCanSeeChat = Effect.fn("KinChatMembers.actorCanSeeChat")(function* (
+  identity: PersonIdentity | AgentIdentity,
+  chatId: KinChatId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [linked] = yield* sql<{
+    teamId: string | null;
+    taskRecordId: string | null;
+  }>`SELECT team_id AS "teamId", task_record_id AS "taskRecordId"
+    FROM kin_chats WHERE org_id = ${identity.orgId} AND chat_id = ${chatId} LIMIT 1`.pipe(
+    Effect.mapError(toPersistenceSqlError("KinChatMembers.actorCanSeeChat")),
+  );
+  return yield* sightOf(identity, linked?.teamId ?? null, linked?.taskRecordId ?? null);
+});
+
+/**
  * Returns the person's active membership row iff they can read this chat right now: unarchived
  * chat, person still on the team (`removed_at IS NULL`), active row (`left_at IS NULL`), and
- * canonical sight check (`actorCanSeeChat` with real `team_id` and `task_record_id`).
+ * the canonical sight check on the row's stored `team_id` and `task_record_id`.
  */
 export const readableMemberForPerson = Effect.fn("KinChatMembers.readableMemberForPerson")(
   function* (orgId: KinOrgId, personId: KinPersonId, chatId: KinChatId) {
@@ -153,9 +154,10 @@ export const readableMemberForPerson = Effect.fn("KinChatMembers.readableMemberF
       Effect.mapError(toPersistenceSqlError("KinChatMembers.readableMemberForPerson")),
     );
     if (row === undefined) return Option.none<KinChatMember>();
-    const canSee = yield* actorCanSeeChat(
+    const canSee = yield* sightOf(
       { _tag: "person", orgId, personId },
-      { chatId, teamId: row.teamId, taskRecordId: row.taskRecordId },
+      row.teamId,
+      row.taskRecordId,
     );
     if (!canSee) return Option.none<KinChatMember>();
     return Option.some<KinChatMember>({
@@ -191,31 +193,37 @@ export const personVisibleTaskRecords = Effect.fn("KinChatMembers.personVisibleT
   },
 );
 
-/** Batched task-chat visibility for one person (non-task chats are always kept). */
-export const visibleTaskChatsForPerson = Effect.fn("KinChatMembers.visibleTaskChatsForPerson")(
-  function* (identity: PersonIdentity, chatIds: ReadonlyArray<KinChatId>) {
-    if (chatIds.length === 0) return new Set<KinChatId>();
-    const sql = yield* SqlClient.SqlClient;
-    const linked = yield* sql<{ chatId: KinChatId; taskRecordId: string }>`SELECT
-        chat_id AS "chatId", task_record_id AS "taskRecordId"
-      FROM kin_chats
-      WHERE org_id = ${identity.orgId} AND chat_id IN ${sql.in([...new Set(chatIds)])}
-        AND task_record_id IS NOT NULL`.pipe(
-      Effect.mapError(toPersistenceSqlError("KinChatMembers.visibleTaskChatsForPerson")),
-    );
-    const allowed = new Set(chatIds);
-    if (linked.length === 0) return allowed;
-    const seen = yield* personVisibleTaskRecords(
-      identity.orgId,
-      identity.personId,
-      linked.map((row) => row.taskRecordId),
-    );
-    for (const row of linked) {
-      if (!seen.has(row.taskRecordId)) allowed.delete(row.chatId);
-    }
-    return allowed;
-  },
-);
+/**
+ * Batched sight for one person: drops the Team room unless they are owner-level and task chats
+ * whose task they don't see; every other chat is kept.
+ */
+export const visibleChatsForPerson = Effect.fn("KinChatMembers.visibleChatsForPerson")(function* (
+  identity: PersonIdentity,
+  chatIds: ReadonlyArray<KinChatId>,
+) {
+  if (chatIds.length === 0) return new Set<KinChatId>();
+  const sql = yield* SqlClient.SqlClient;
+  const linked = yield* sql<{
+    chatId: KinChatId;
+    teamId: string | null;
+    taskRecordId: string | null;
+  }>`SELECT chat_id AS "chatId", team_id AS "teamId", task_record_id AS "taskRecordId"
+    FROM kin_chats
+    WHERE org_id = ${identity.orgId} AND chat_id IN ${sql.in([...new Set(chatIds)])}
+      AND (task_record_id IS NOT NULL OR team_id = ${KIN_TEAM_ROOM_TEAM_ID})`.pipe(
+    Effect.mapError(toPersistenceSqlError("KinChatMembers.visibleChatsForPerson")),
+  );
+  const allowed = new Set(chatIds);
+  if (linked.length === 0) return allowed;
+  if (yield* ownerLevel(identity.orgId, identity.personId)) return allowed;
+  const tasks = linked.flatMap((row) => (row.taskRecordId === null ? [] : [row.taskRecordId]));
+  const seen = yield* personVisibleTaskRecords(identity.orgId, identity.personId, tasks);
+  for (const row of linked) {
+    if (row.teamId === KIN_TEAM_ROOM_TEAM_ID) allowed.delete(row.chatId);
+    else if (row.taskRecordId !== null && !seen.has(row.taskRecordId)) allowed.delete(row.chatId);
+  }
+  return allowed;
+});
 
 export const teammatesIn = Effect.fn("KinChatMembers.teammatesIn")(function* (
   orgId: KinOrgId,
@@ -232,4 +240,85 @@ export const teammatesIn = Effect.fn("KinChatMembers.teammatesIn")(function* (
     if (!(yield* ownerLevel(orgId, person))) out.push(person);
   }
   return out;
+});
+
+/**
+ * Drops `replyTo` references whose quoted target sits outside the viewer's canonical chat sight
+ * or below their floor, while keeping the reply itself visible.
+ */
+export const repliesForViewer = Effect.fn("KinChatMembers.repliesForViewer")(function* (
+  orgId: KinOrgId,
+  viewer: { readonly personId: KinPersonId } | { readonly sharedTurn: boolean },
+  messages: ReadonlyArray<KinMessage>,
+) {
+  if ("sharedTurn" in viewer && !viewer.sharedTurn) return messages;
+  const targetIds = [
+    ...new Set(messages.flatMap((message) => (message.replyTo === null ? [] : [message.replyTo]))),
+  ];
+  if (targetIds.length === 0) return messages;
+  const sql = yield* SqlClient.SqlClient;
+  const allowed = new Set<string>();
+  if ("personId" in viewer) {
+    const targets = yield* sql<{
+      messageId: string;
+      chatId: KinChatId;
+      taskRecordId: string | null;
+    }>`SELECT m.message_id AS "messageId", m.chat_id AS "chatId",
+        c.task_record_id AS "taskRecordId"
+      FROM kin_messages m
+      JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
+      WHERE m.org_id = ${orgId} AND m.message_id IN ${sql.in(targetIds)}`.pipe(
+      Effect.mapError(toPersistenceSqlError("KinChatMembers.repliesForViewer")),
+    );
+    const byChat = new Map<KinChatId, { taskRecordId: string | null; messageIds: Array<string> }>();
+    for (const target of targets) {
+      const entry = byChat.get(target.chatId) ?? {
+        taskRecordId: target.taskRecordId,
+        messageIds: [],
+      };
+      entry.messageIds.push(target.messageId);
+      byChat.set(target.chatId, entry);
+    }
+    for (const [chatId, { taskRecordId, messageIds }] of byChat) {
+      const member = yield* readableMemberForPerson(orgId, viewer.personId, chatId);
+      let predicate;
+      if (Option.isSome(member)) {
+        predicate = readableBy(sql, orgId, member.value.memberId);
+      } else if (
+        taskRecordId !== null &&
+        (yield* actorCanSeeChat({ _tag: "person", orgId, personId: viewer.personId }, chatId))
+      ) {
+        predicate = readableFrom(sql, orgId, taskViewerFloor(sql, orgId, chatId, viewer.personId));
+      } else {
+        continue;
+      }
+      const readable = yield* sql<{
+        messageId: string;
+      }>`SELECT kin_messages.message_id AS "messageId"
+        FROM kin_messages
+        WHERE kin_messages.org_id = ${orgId} AND kin_messages.chat_id = ${chatId}
+          AND kin_messages.message_id IN ${sql.in(messageIds)}
+          AND ${predicate}`.pipe(
+        Effect.mapError(toPersistenceSqlError("KinChatMembers.repliesForViewer")),
+      );
+      for (const row of readable) allowed.add(row.messageId);
+    }
+  } else {
+    const readable = yield* sql<{ messageId: string }>`SELECT kin_messages.message_id AS "messageId"
+      FROM kin_messages
+      WHERE kin_messages.org_id = ${orgId}
+        AND kin_messages.message_id IN ${sql.in(targetIds)}
+        AND ${readableFrom(
+          sql,
+          sql`kin_messages.org_id`,
+          historyFloor(sql, sql`kin_messages.org_id`, sql`kin_messages.chat_id`),
+          sql`0`,
+        )}`.pipe(Effect.mapError(toPersistenceSqlError("KinChatMembers.repliesForViewer")));
+    for (const row of readable) allowed.add(row.messageId);
+  }
+  return messages.map((message) =>
+    message.replyTo !== null && !allowed.has(message.replyTo)
+      ? { ...message, replyTo: null }
+      : message,
+  );
 });

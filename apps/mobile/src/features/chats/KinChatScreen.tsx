@@ -1,3 +1,4 @@
+import { msg, useLocale, useMessages } from "gt-react-native";
 import { kinReplyButtons } from "@t3tools/client-runtime/kin/kinReplyButtons";
 import { kinChatDirect } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import type { KinCardGroupRow } from "@t3tools/client-runtime/kin/kinCardGroups";
@@ -116,6 +117,7 @@ import {
 import { KinEmptyChat } from "./components/KinEmptyChat";
 import { KinFoldLine } from "./components/KinFoldLine";
 import { KinFeedReveal } from "./components/kinFeedReveal";
+import { KinOutsideMediaPlaceContext } from "./components/kinOutsidePlace";
 import { KinScrollToEnd } from "./components/KinScrollToEnd";
 import { askForKinNotifications } from "./notifications/installKinNotifications";
 import { kinStackWithoutChat } from "./state/kinChatStack";
@@ -166,6 +168,7 @@ import {
   type KinPaging,
   KIN_CHAT_COPY,
 } from "@t3tools/client-runtime/kin/kinChatFeed";
+import { kinMessageOutsideMedia } from "@t3tools/client-runtime/kin/kinOutsideMedia";
 import { kinMessageCopyText } from "@t3tools/client-runtime/kin/kinMessagePage";
 import { useLocalDayStartMs } from "./state/useLocalDayStartMs";
 import { kinClient, type KinSynced } from "./state/kinClient";
@@ -405,11 +408,16 @@ function KinLiveChat(props: {
       ? undefined
       : pairProfiles.profiles.find((profile) => profile.personId === pairWith);
   const away = pairProfile === undefined ? null : kinAwayLine(pairProfile, { mine: false });
+  const stopWords = useMessages();
+  const feedWords = useMessages();
+  const stopLocale = useLocale();
   // A chat between people goes on while agents are stopped.
   const stopLine = useKinStopLine(
     environmentId === null || summary === undefined || pairWith !== null
       ? null
       : { environmentId, orgId: summary.orgId },
+    stopWords,
+    stopLocale,
   );
   const navigation = useNavigation();
   const canInterrupt = useAtomValue(kinClient.leadInterrupt.permissionAtom(props.environmentId));
@@ -519,7 +527,11 @@ function KinLiveChat(props: {
                 }).then((result) => result._tag === "Success")
         }
         state={state}
-        viewer={group ? { ...viewer, memberNames: kinMemberNames(groupMembers) } : viewer}
+        viewer={
+          group
+            ? { ...viewer, resolve: feedWords, memberNames: kinMemberNames(groupMembers) }
+            : { ...viewer, resolve: feedWords }
+        }
         members={groupMembers ?? summary?.members ?? []}
         mentionable={group ? screen.mentionable : undefined}
         retired={
@@ -1340,12 +1352,13 @@ function KinChatFeed(props: {
     canReactHere &&
     viewerMemberId !== null &&
     props.members.some((member) => member.memberId === viewerMemberId && member.role !== "guest");
+  const reactorWords = useMessages();
   const reactorName = (memberId: string) => {
     const member = props.members.find((candidate) => candidate.memberId === memberId);
     if (member === undefined) return null;
     return member.principal._tag === "agent"
-      ? (props.viewer.agentNames.get(member.principal.agentId) ?? "Agent")
-      : (props.viewer.memberNames?.get(memberId) ?? (member.role === "owner" ? "Owner" : "Member"));
+      ? (props.viewer.agentNames.get(member.principal.agentId) ?? reactorWords(msg("Agent")))
+      : (props.viewer.memberNames?.get(memberId) ?? reactorWords(msg("Member")));
   };
   // Per wake-up, so a new run starts with a fresh Stop and one agent's Stop never shows on another.
   const [stops, setStops] = useState<ReadonlyMap<string, KinStopState>>(new Map());
@@ -2414,25 +2427,30 @@ function KinFeedMessageActions(props: {
     props.canReact &&
     message.status === "posted" &&
     (message.widgetId === null || (widget !== undefined && REACTABLE_WIDGETS.has(widget.type)));
+  // Its words are the message's: each outside picture in them follows that message's decision.
   return (
-    <KinMessageSheet
-      body={message.status === "deleted" ? "" : kinMessageCopyText(message)}
-      markdownStyle={props.markdownStyle}
-      mine={new Set(chips.flatMap((chip) => (chip.mine ? [chip.emoji] : [])))}
-      onReact={
-        reactable
-          ? (emoji) =>
-              void react({
-                environmentId: props.environmentId,
-                input: kinReactionToggle(chips, message.messageId, emoji),
-              })
-          : null
-      }
-      opens={kinReplyButtons(message)}
-      onOpen={openTarget}
-      developer={developer}
-      onClose={props.onClose}
-    />
+    <KinOutsideMediaPlaceContext
+      value={{ place: kinMessageOutsideMedia(message), environmentId: props.environmentId }}
+    >
+      <KinMessageSheet
+        body={message.status === "deleted" ? "" : kinMessageCopyText(message)}
+        markdownStyle={props.markdownStyle}
+        mine={new Set(chips.flatMap((chip) => (chip.mine ? [chip.emoji] : [])))}
+        onReact={
+          reactable
+            ? (emoji) =>
+                void react({
+                  environmentId: props.environmentId,
+                  input: kinReactionToggle(chips, message.messageId, emoji),
+                })
+            : null
+        }
+        opens={kinReplyButtons(message)}
+        onOpen={openTarget}
+        developer={developer}
+        onClose={props.onClose}
+      />
+    </KinOutsideMediaPlaceContext>
   );
 }
 
