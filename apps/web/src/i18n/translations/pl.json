@@ -3654,6 +3654,7 @@
   "5aea5cde51fae956": "Nightly memory pass",
   "aa73349157e5ca67": "Other work",
   "8824f67a27e92e6e": ["Nic nowego do zgłoszenia (", ["at"], ")."],
+  "924b3f7a279da83f": ["Zmieniono po przeczytaniu: ", ["source"]],
   "5558452323257b22": "Right away",
   "85595fb4aeaf441b": "After 6 hours",
   "f53cbcdc3cbec501": "After 12 hours",
@@ -25532,5 +25533,17 @@
   "181cb35495fb973f": ["Anulowane przez Ciebie, ", ["day"], ", ", ["time"], "."],
   "443697d7fc827241": ["Anulowane przez: ", ["name"], ", ", ["day"], ", ", ["time"], "."],
   "30d41926a851344e": ["Zatrzymane przez Ciebie, ", ["day"], ", ", ["time"], "."],
-  "8819eebda1bc04ff": ["Zatrzymane przez: ", ["name"], ", ", ["day"], ", ", ["time"], "."]
+  "8819eebda1bc04ff": ["Zatrzymane przez: ", ["name"], ", ", ["day"], ", ", ["time"], "."],
+  "0c91d47bc90435a9": "Tutaj pojawiają się firmy, którym sprzedajesz lub dla których pracujesz.",
+  "7bc8dd153c83717e": ["Pokaż ", ["rest"], ", aby zobaczyć resztę."],
+  "f904c19d17ef9ec8": "Pokaż Każdy, aby zobaczyć wszystkich klientów.",
+  "05ee028bbcd943ae": "Nie ma jeszcze klientów",
+  "39530f60fe2a5cd6": "Dodaj firmy, którym sprzedajesz lub dla których pracujesz. Albo wklej umowę do czatu z agentem i poproś go o dodanie klienta.",
+  "7c3c66ec1700c36c": "Wygrane i przegrane",
+  "2259839dca7fd5d5": "Wygrane",
+  "4e29bcf035b0a454": "Przegrane",
+  "6a71a2360ffea8a8": "Nie udało się wczytać wygranych i przegranych transakcji",
+  "da603cc4be186e68": "Oznaczono jako wygraną",
+  "af1ceba809fcb211": "Oznaczono jako przegraną",
+  "3d351df57c2cb22f": "Otwarto ponownie"
 }

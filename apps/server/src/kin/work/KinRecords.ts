@@ -68,6 +68,7 @@ import {
   followsOutsideRead,
   clearLabelledItemReads,
   isDirectPersonHandEdit,
+  markedHostSurvives,
   labelledReadByAgent,
   outsideRead,
   outsideStamp,
@@ -1277,7 +1278,19 @@ const make = Effect.gen(function* () {
                 for (const f of one.fields) addDirty(f.field, f.to);
               }
             } else if (isDirectPersonHandEdit(one.actorKind, one.codingAgentKey !== null)) {
-              for (const f of one.fields) if (f.from !== f.to) dirty.delete(f.field);
+              // A person's own edit makes a field theirs once no host its marked text named is left.
+              for (const f of one.fields) {
+                if (f.from === f.to) continue;
+                const stampedTexts = dirty.get(f.field);
+                if (stampedTexts === undefined) continue;
+                if (
+                  !markedHostSurvives(
+                    stampedTexts.map((t) => fieldText(f.field, t)),
+                    fieldText(f.field, f.to ?? ""),
+                  )
+                )
+                  dirty.delete(f.field);
+              }
             } else if (one.seq === seq) {
               for (const f of one.fields) {
                 if (f.from === f.to) continue;

@@ -47,6 +47,9 @@ import type { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
 import { personCanReadChat } from "../chat/memberAccess.ts";
 import { DAY_MS } from "../durations.ts";
 import {
+  addressHostsIn,
+  markedHostSurvives,
+  webHostKey,
   clearFileOutsideStamp,
   fileOutsideStamps,
   isDirectPersonHandEdit,
@@ -54,7 +57,7 @@ import {
   renderSource,
   setFileOutsideStamp,
 } from "../lead/OutsideContent.ts";
-import { fileOutsideKey, writtenByEarlierCleanTurn } from "../lead/outsideLabels.ts";
+import { writtenByEarlierCleanTurn } from "../lead/outsideLabels.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
 import { fileOpen } from "../work/teamView.ts";
 import { iso } from "../work/recordRows.ts";
@@ -230,6 +233,9 @@ export const disk = <A>(label: string, run: () => Promise<A>, waitForCompletion 
 };
 export const asChatError = (failure: DiskFailure) => invalid(diskMessage(failure));
 
+// Not `readContained`: that reads a whole file into memory, and this hashes uploads up to their
+// limit. Every path here is in the server's own stores (the attachment store and Files' tree and
+// staging under the state dir), never an agent's workspace, so no agent can plant a link there.
 const sha256Of = (path: string) =>
   disk(
     "hash",
@@ -259,6 +265,8 @@ export function build(
   lock: Semaphore.Semaphore,
   started: { readonly wall: number; readonly monotonic: bigint } | undefined,
 ) {
+  /** Where Files' own bytes live: restore copies, and Files' tree and staging. */
+  const storeRoots = [roots.attachmentsDir, roots.stateDir];
   const rootDir = (orgId: KinOrgId) =>
     NodePath.join(roots.stateDir, "kin", "files", shortHash(orgId, 24));
   const trashDir = (orgId: KinOrgId) =>
@@ -808,23 +816,17 @@ export function build(
               AND EXISTS (SELECT 1 FROM kin_files s WHERE s.org_id = ${orgId}
                 AND s.file_id = ${change.fileId} AND ${fileOpen(sql, sql`p.person_id`)}))`
         : sql`NULL`;
-    // The file's outside mark as this version leaves it, written just before this line.
-    const outside =
-      change.op === "make" || change.op === "write"
-        ? sql`(SELECT outside_from FROM kin_event_outside WHERE org_id = ${orgId}
-            AND event_id = ${fileOutsideKey(change.fileId)})`
-        : sql`NULL`;
     yield* sql`INSERT INTO kin_file_changes (org_id, batch_id, file_id, source_key, op, actor_kind,
         actor_id, for_person_id, wakeup_id, chat_id, coding_agent_key, from_parent, from_name,
         to_parent, to_name, before_sha, after_sha, before_audience, after_audience, at,
-        readers_json, outside_from)
+        readers_json)
       VALUES (${orgId}, ${batchId}, ${change.fileId},
         (SELECT source_key FROM kin_files WHERE org_id = ${orgId} AND file_id = ${change.fileId}),
         ${change.op}, ${by.kind}, ${by.id},
         ${by.forPerson}, ${by.wakeup}, ${by.chat}, ${by.key}, ${change.fromParent ?? null},
         ${change.fromName ?? null}, ${change.toParent ?? null}, ${change.toName ?? null},
         ${change.beforeSha ?? null}, ${change.afterSha ?? null}, ${change.beforeAudience ?? null},
-        ${change.afterAudience ?? null}, ${at}, ${readers}, ${outside})`;
+        ${change.afterAudience ?? null}, ${at}, ${readers})`;
     yield* announce(orgId);
   });
   const touched = (orgId: KinOrgId, fileId: string, actor: FilesActor, at: number) => {
@@ -2171,7 +2173,7 @@ export function build(
     if (sha === null || copy === undefined)
       return yield* invalid("Avalon Flow doesn't have readable bytes for that file.");
     const body = yield* readContents(
-      { ...copy, mimeType: row.mimeType, attachmentsDir: roots.attachmentsDir },
+      { ...copy, mimeType: row.mimeType, roots: storeRoots },
       offset,
     );
     const reach = reachOf(chain);
@@ -2217,18 +2219,16 @@ export function build(
   });
 
   /**
-   * Whether an agent wrote the bytes `where` names in a turn whose words open no address for
-   * `turn` (`writtenByEarlierCleanTurn`): the change row records the writing turn.
+   * Bytes an agent wrote, judged by content wherever they sit now: a person's copy or re-upload of
+   * them is still the agent's words. `outsideOnly` keeps those from a turn whose words open no
+   * address for `turn` (`writtenByEarlierCleanTurn`); the change row records the writing turn.
    */
-  const agentBytesOutsideRule = (
+  const agentWrittenShas = (
     turn: { readonly orgId: KinOrgId; readonly wakeupId: string },
-    where: ReturnType<typeof sql.literal>,
-  ) => sql`EXISTS (SELECT 1 FROM kin_file_changes ch
-    WHERE ch.org_id = ${turn.orgId} AND ${where} AND ch.actor_kind = 'agent'
-      AND NOT ${writtenByEarlierCleanTurn(sql, turn, "ch.wakeup_id")})`;
-  const CURRENT_BYTES = sql.literal(
-    "ch.file_id = kin_files.file_id AND ch.after_sha = kin_files.sha256",
-  );
+    outsideOnly: boolean,
+  ) => sql`SELECT ch.after_sha FROM kin_file_changes ch
+    WHERE ch.org_id = ${turn.orgId} AND ch.actor_kind = 'agent' AND ch.after_sha IS NOT NULL
+      AND ${outsideOnly ? sql`NOT ${writtenByEarlierCleanTurn(sql, turn, "ch.wakeup_id")}` : sql`1 = 1`}`;
   /** Whether a file's `sha` came from an agent turn whose addresses don't count for `actor`'s turn. */
   const agentWroteOutsideRule = Effect.fn("KinFiles.agentWroteOutsideRule")(function* (
     orgId: KinOrgId,
@@ -2238,10 +2238,60 @@ export function build(
   ) {
     const rows = yield* sql`SELECT 1 FROM kin_files
       WHERE org_id = ${orgId} AND file_id = ${fileId} AND sha256 = ${sha}
-        AND ${agentBytesOutsideRule({ orgId, wakeupId: actor.wakeupId }, CURRENT_BYTES)}`;
+        AND sha256 IN (${agentWrittenShas({ orgId, wakeupId: actor.wakeupId }, true)})`;
     return rows.length > 0;
   });
 
+  // The hosts each stored text names, by how it was read and its sha256: those bytes never
+  // change, so a refused address reads and parses a file once per server run, then only files that
+  // name its host. Shared across companies: the same bytes name the same hosts. A failed read is
+  // never kept, so it can't hide a file that reads later.
+  const textHosts = new Map<string, ReadonlySet<string>>();
+  const TEXT_HOSTS_KEPT = 4096;
+  const rememberHosts = (key: string, hosts: ReadonlySet<string>) => {
+    if (textHosts.size >= TEXT_HOSTS_KEPT) textHosts.delete(textHosts.keys().next().value!);
+    textHosts.set(key, hosts);
+  };
+  const hostsKeyOf = (sha: string, mimeType: string | null) =>
+    `${mimeType?.toLowerCase().split(";", 1)[0]?.trim() === "application/pdf" ? "pdf" : "text"}:${sha}`;
+  /** Stored bytes as text, or undefined when they can't be read as text. */
+  const textOf = (
+    bytes: { readonly path: string; readonly bytes: number },
+    mimeType: string | null,
+  ) =>
+    Effect.result(readAllText({ ...bytes, mimeType, roots: storeRoots })).pipe(
+      Effect.map((read) => (read._tag === "Success" ? read.success : undefined)),
+    );
+  /**
+   * Whether a person's own edit of a marked file leaves its mark. Only bytes it held before it could
+   * first be marked (an outside turn's make or write, or a copy) come back clean, as by Undo; else it
+   * stays while a marked host is in the new bytes (`markedHostSurvives`) or either can't be read.
+   */
+  const personEditKeepsMark = Effect.fn("KinFiles.personEditKeepsMark")(function* (
+    orgId: KinOrgId,
+    row: Row,
+    next: { readonly path: string; readonly bytes: number; readonly sha256: string },
+  ) {
+    if (!(yield* readFileOutsideStamps(orgId, [row.fileId])).has(row.fileId)) return false;
+    const outsideTurn = (alias: string) =>
+      sql.literal(`EXISTS (SELECT 1 FROM kin_wakeup_outside_reads r
+        WHERE r.org_id = ${alias}.org_id AND r.wakeup_id = ${alias}.wakeup_id)`);
+    const [cleanBefore] = yield* sql`SELECT 1 FROM kin_file_changes ch
+      WHERE ch.org_id = ${orgId} AND ch.file_id = ${row.fileId} AND ch.after_sha = ${next.sha256}
+        AND ch.coding_agent_key IS NULL
+        AND ch.seq < (SELECT MIN(m.seq) FROM kin_file_changes m
+          WHERE m.org_id = ch.org_id AND m.file_id = ch.file_id
+            AND (m.op = 'copy' OR (m.op IN ('make', 'write') AND ${outsideTurn("m")})))
+        AND NOT EXISTS (SELECT 1 FROM kin_file_changes o WHERE o.org_id = ${orgId}
+          AND o.after_sha = ${next.sha256} AND ${outsideTurn("o")})
+      LIMIT 1`;
+    if (cleanBefore !== undefined) return false;
+    const before = yield* copyOf(orgId, row.sha256);
+    if (before === undefined) return true;
+    const stamped = yield* textOf(before, row.mimeType);
+    const after = yield* textOf(next, row.mimeType);
+    return stamped === undefined || after === undefined || markedHostSurvives(stamped, after);
+  });
   /** Searches live text/PDF files visible to `actor` for a verbatim web address match. */
   const findWebAddress = Effect.fn("KinFiles.findWebAddress")(function* (
     orgId: KinOrgId,
@@ -2250,6 +2300,9 @@ export function build(
     match: (text: string, allowBare?: boolean) => string | undefined,
   ) {
     const viewer = yield* viewerOf(orgId, actor);
+    // The remembered hosts are as the URL parser spells them (punycode, dotted IPv4).
+    const hostKey = webHostKey(URL.parse(`https://${host}`)?.hostname ?? host);
+    const agentWritten = agentWrittenShas({ orgId, wakeupId: actor.wakeupId }, false);
     const candidates = yield* sql<{
       fileId: string;
       sha256: string;
@@ -2257,20 +2310,14 @@ export function build(
       changedByKind: string;
       agentBytes: number;
     }>`SELECT file_id AS "fileId", sha256, mime_type AS "mimeType",
-        changed_by_kind AS "changedByKind", EXISTS (SELECT 1 FROM kin_file_changes ch
-          WHERE ch.org_id = kin_files.org_id AND ${CURRENT_BYTES} AND ch.actor_kind = 'agent'
-        ) AS "agentBytes"
+        changed_by_kind AS "changedByKind", sha256 IN (${agentWritten}) AS "agentBytes"
       FROM kin_files
       WHERE org_id = ${orgId} AND kind = 'file' AND trashed_at IS NULL AND sha256 IS NOT NULL
         AND untrusted = 0
         AND changed_by_key IS NULL
-        AND (
-          changed_by_kind = 'person'
-          OR EXISTS (SELECT 1 FROM kin_file_changes ch
-            WHERE ch.org_id = kin_files.org_id AND ${CURRENT_BYTES} AND ch.actor_kind = 'agent')
-        )
-        -- Who wrote the bytes decides, not who last renamed or moved the file.
-        AND NOT ${agentBytesOutsideRule({ orgId, wakeupId: actor.wakeupId }, CURRENT_BYTES)}
+        AND (changed_by_kind = 'person' OR sha256 IN (${agentWritten}))
+        -- Who wrote the bytes decides, not who last renamed, moved or copied the file.
+        AND sha256 NOT IN (${agentWrittenShas({ orgId, wakeupId: actor.wakeupId }, true)})
         AND NOT EXISTS (
           SELECT 1 FROM kin_event_outside o
           WHERE o.org_id = kin_files.org_id AND o.event_id = 'file-outside:' || kin_files.file_id
@@ -2287,6 +2334,7 @@ export function build(
       readonly sha256: string;
       readonly mimeType: string | null;
       readonly personTyped: boolean;
+      readonly hostsKey: string;
     };
     const textFiles: Array<CandidateFile> = [];
     const pdfFiles: Array<CandidateFile> = [];
@@ -2295,25 +2343,29 @@ export function build(
       const chain = shown.get(row.fileId);
       if (chain === undefined || trashedIn(chain)) continue;
       const personTyped = row.changedByKind === "person" && row.agentBytes === 0;
-      const shaKey = `${row.sha256}:${personTyped ? "p" : "a"}`;
+      const hostsKey = hostsKeyOf(row.sha256, row.mimeType);
+      const isPdf = hostsKey.startsWith("pdf:");
+      const shaKey = `${hostsKey}:${personTyped ? "p" : "a"}`;
       if (seenSha.has(shaKey)) continue;
       seenSha.add(shaKey);
-      const isPdf = row.mimeType?.toLowerCase().split(";", 1)[0]?.trim() === "application/pdf";
       (isPdf ? pdfFiles : textFiles).push({
         sha256: row.sha256,
         mimeType: row.mimeType,
         personTyped,
+        hostsKey,
       });
     }
     for (const file of [...textFiles, ...pdfFiles]) {
+      if (textHosts.get(file.hostsKey)?.has(hostKey) === false) continue;
       const copy = yield* copyOf(orgId, file.sha256);
       if (copy === undefined) continue;
-      const body = yield* readAllText({
-        ...copy,
-        mimeType: file.mimeType,
-        attachmentsDir: roots.attachmentsDir,
-      }).pipe(Effect.orElseSucceed(() => undefined));
-      if (body === undefined || !body.toLowerCase().includes(host)) continue;
+      const read = yield* Effect.result(
+        readAllText({ ...copy, mimeType: file.mimeType, roots: storeRoots }),
+      );
+      if (read._tag === "Failure") continue;
+      const body = read.success;
+      if (!textHosts.has(file.hostsKey)) rememberHosts(file.hostsKey, addressHostsIn(body));
+      if (!body.toLowerCase().includes(host)) continue;
       const found = match(body, file.personTyped);
       if (found !== undefined) return found;
     }
@@ -2623,7 +2675,15 @@ export function build(
               linkable: false,
             }
           : undefined;
-      made.push([...parent, yield* planNew(draft, actor, batchId, parent, fields, "copy", source)]);
+      const copy = yield* planNew(draft, actor, batchId, parent, fields, "copy", source);
+      made.push([...parent, copy]);
+      // The copy's bytes are its source's, so its label says what they were written after too.
+      const stamp =
+        row.kind === "file"
+          ? (yield* readFileOutsideStamps(draft.orgId, [row.fileId])).get(row.fileId)
+          : undefined;
+      if (stamp !== undefined)
+        draft.steps.push(indexOnly(writeFileOutsideStamp(draft.orgId, copy.fileId, stamp)));
     }
     return made[0]!.at(-1)!.fileId;
   });
@@ -3798,22 +3858,7 @@ export function build(
                 return yield* invalid(
                   "Avalon Flow kept no copy of what was there, so this can't be undone.",
                 );
-              // The bytes it brings back keep the outside mark they had, not the undoer's: the
-              // one their line kept, else (a line from before that was kept) their writer's.
-              const [wrote] = yield* sql<{
-                wakeupId: string | null;
-                outsideFrom: string | null;
-              }>`SELECT wakeup_id AS "wakeupId", outside_from AS "outsideFrom"
-                FROM kin_file_changes WHERE org_id = ${orgId} AND file_id = ${step.fileId}
-                  AND op IN ('make', 'write') AND after_sha IS ${step.beforeSha} AND seq < ${step.seq}
-                ORDER BY seq DESC LIMIT 1`;
-              const stamp =
-                wrote?.outsideFrom != null
-                  ? wrote.outsideFrom
-                  : wrote?.wakeupId == null
-                    ? undefined
-                    : yield* readOutsideStamp({ orgId, wakeupId: wrote.wakeupId as never });
-              yield* planWrite(draft, actor, undoId, chain, copy.path, { restored: { stamp } });
+              yield* planWrite(draft, actor, undoId, chain, copy.path);
               break;
             }
           }
@@ -3879,7 +3924,6 @@ export function build(
       readonly docVersion?: number;
       readonly allowOutsideSave?: boolean;
       /** An older version brought back: its own writer's outside mark, or none. */
-      readonly restored?: { readonly stamp: string | undefined };
     } = {},
   ) {
     const { orgId } = draft;
@@ -3896,8 +3940,11 @@ export function build(
     const content = yield* sha256Of(source).pipe(Effect.mapError(asChatError));
     if (row.sha256 === content.sha256 && extra.docVersion === undefined) return;
     yield* keepCopy(orgId, { path: source, name: row.name, linkable: false }, content);
-    const outside =
-      extra.restored !== undefined ? extra.restored.stamp : yield* outsideTurnStamp(orgId, actor);
+    const outside = yield* outsideTurnStamp(orgId, actor);
+    const dropsMark =
+      outside === undefined &&
+      isDirectPersonHandEdit(actor._tag, !isOwnTap(actor)) &&
+      !(yield* personEditKeepsMark(orgId, row, { path: source, ...content }));
     const untrusted = row.untrusted === 1 || outside !== undefined;
     const docVersion = extra.docVersion ?? row.docVersion;
     const previous = yield* copyOf(orgId, row.sha256);
@@ -3948,11 +3995,7 @@ export function build(
             device = ${identity === undefined ? null : String(identity.dev)}, inode = ${identity === undefined ? null : String(identity.ino)}, doc_version = ${docVersion}, untrusted = ${untrusted ? 1 : 0}
           WHERE org_id = ${orgId} AND file_id = ${row.fileId}`;
         if (outside !== undefined) yield* writeFileOutsideStamp(orgId, row.fileId, outside);
-        else if (
-          extra.restored !== undefined ||
-          isDirectPersonHandEdit(actor._tag, !isOwnTap(actor))
-        )
-          yield* dropFileOutsideStamp(orgId, row.fileId);
+        else if (dropsMark) yield* dropFileOutsideStamp(orgId, row.fileId);
         yield* touched(orgId, row.fileId, actor, at);
         yield* record(
           orgId,

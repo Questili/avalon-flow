@@ -17,10 +17,10 @@ const mimeTypes = new Set([
 
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 
-/** A restore copy, read only inside the attachment store; it may share its bytes as a hard link. */
+/** Stored bytes, read only inside the server's own stores; a copy may share its bytes as a hard link. */
 const load = Effect.fn("KinFiles.loadContents")(function* (file: CopyRef) {
   const read = yield* readContained(file.path, {
-    allowedRoots: [{ kind: "server", path: file.attachmentsDir }],
+    allowedRoots: file.roots.map((path) => ({ kind: "server" as const, path })),
     maxBytes: file.bytes,
     singleLink: false,
   });
@@ -36,7 +36,7 @@ type CopyRef = {
   readonly path: string;
   readonly bytes: number;
   readonly mimeType: string | null;
-  readonly attachmentsDir: string;
+  readonly roots: ReadonlyArray<string>;
 };
 
 const readFullBody = Effect.fn("KinFiles.readFullBody")(function* (file: CopyRef) {

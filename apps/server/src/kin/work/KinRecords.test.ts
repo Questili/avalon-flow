@@ -10197,3 +10197,48 @@ it.effect(
       assert.strictEqual((yield* records.get(AsksKit.orgId, draft.key))!.amountMinor, 450_00);
     }).pipe(Effect.provide(AsksKit.layer)),
 );
+
+it.effect(
+  "P2-2: a person's edit of a record written after an outside read keeps the label while an address from it stays, and clears once none does",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* turn();
+      const read = "mail from Ravi Menon <ravi@lumen.example>: Portal";
+      yield* markOutside({ orgId, wakeupId: "wake" }, "conn-1", [
+        {
+          k: "mail",
+          id: "conn-1",
+          account: "Invented mail",
+          from: "Ravi Menon <ravi@lumen.example>",
+          subject: "Portal",
+        },
+      ]);
+      const created = yield* LeadWork.create(scopeOf(lead), {
+        sourceEventId: "ask-event",
+        records: [
+          {
+            title: "Invented: vendor setup",
+            notes: "Sign in at https://vendor-portal.example/s?k=INVENTED-KEY and uplod the form.",
+          },
+        ],
+      });
+      const key = created.records[0]!.key;
+      yield* OwnerWork.update([owner], {
+        orgId,
+        key,
+        title: "Invented: vendor setup (owner)",
+        notes: "Sign in at https://vendor-portal.example/s?k=INVENTED-KEY and upload the form.",
+      });
+      assert.deepStrictEqual((yield* OwnerWork.get([owner], { orgId, key })).afterReading, {
+        made: true,
+        source: read,
+      });
+      yield* OwnerWork.update([owner], {
+        orgId,
+        key,
+        notes: "Upload the form through the usual channel.",
+      });
+      assert.isUndefined((yield* OwnerWork.get([owner], { orgId, key })).afterReading);
+    }).pipe(Effect.provide(layer)),
+);

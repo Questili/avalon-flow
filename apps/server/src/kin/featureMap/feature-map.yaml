@@ -945,10 +945,14 @@ features:
     note: >-
       Opens from the dock at /space/prospects. Each person has their own layout, starting from
       the starter one; the screen switches a part's view, undoes, or goes back to the starter.
-      What it shows is only what that person's Clients and Deals already let them read.
+      What it shows is only what that person's Clients and Deals already let them read. It stays
+      out of the dock until they can see a prospect or a deal, or their agent brings it in. The
+      starter adds a deal with Deals' own form and opens a deal's whole page, Won and Lost
+      included; the phone has no spaces and keeps Deals for this.
     tools: [space_catalogue, space_read, space_shape]
     proof:
       - apps/server/src/kin/spaces/KinSpaces.test.ts
+      - apps/web/src/kin/space/SpaceDeal.browser.test.tsx
       - apps/server/src/kin/spaces/patch.test.ts
       - packages/contracts/src/kinSpaceOutline.test.ts
 

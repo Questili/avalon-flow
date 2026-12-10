@@ -103,6 +103,7 @@ describe("applyOps", () => {
       "prospect-count",
       "figures",
       "pipeline",
+      "closed-deals",
       "prospects",
     ]);
     expect(home.title).toBe("My prospects");

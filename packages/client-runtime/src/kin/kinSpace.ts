@@ -79,7 +79,22 @@ export const KIN_SPACE_COPY = {
   showMore: msg("Show more"),
   notHere: msg("Update Avalon Flow to see this part."),
   notOpen: msg("This one isn't in this space."),
+  closedDeals: msg("Won and lost"),
+  won: msg("Won"),
+  lost: msg("Lost"),
+  closedFailed: msg("Couldn't load the won and lost deals"),
+  markedWon: msg("Marked won"),
+  markedLost: msg("Marked lost"),
+  reopened: msg("Reopened"),
 } as const;
+
+/**
+ * Whether prospects have a home of their own for this viewer: their Prospects space is in their
+ * dock. Without the host's list (still loading, or a host without spaces) they don't.
+ */
+export const kinProspectsHome = (
+  spaces: ReadonlyArray<{ readonly id: string; readonly dock: boolean }> | null,
+) => spaces?.some((space) => space.id === "prospects" && space.dock) === true;
 
 /** The lists' fields and rows the host sent, by list. */
 export const kinSpaceListView = (view: KinSpaceView, list: KinSpaceList) =>

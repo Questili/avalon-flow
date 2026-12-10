@@ -66,6 +66,7 @@ import { markedKey } from "./keyCall.ts";
 import {
   clearLabelledItemReads,
   isDirectPersonHandEdit,
+  markedHostSurvives,
   labelledReadByAgent,
   renderSource,
   stampedTextSurvives,
@@ -661,8 +662,9 @@ export const create = Effect.fn("KinDocs.create")(function* (
 
 /**
  * Whether `candidateBody` still holds outside-stamped text from prior versions since the last
- * unlabelled version. On a person's direct hand edit, changing a section counts as theirs; on the
- * agent path, the label stays while any stamped line or paragraph survives.
+ * unlabelled version. On a person's direct hand edit, changing a section counts as theirs once no
+ * host the stamped text named is left in it; on the agent path, the label stays while any stamped
+ * line or paragraph survives.
  */
 const hasUnreplacedOutsideSection = Effect.fn("KinDocs.hasUnreplacedOutsideSection")(function* (
   orgId: KinOrgId,
@@ -702,7 +704,8 @@ const hasUnreplacedOutsideSection = Effect.fn("KinDocs.hasUnreplacedOutsideSecti
           outside.set(section.id, { hash: section.hash, text: section.text });
     } else if (isDirectPersonHandEdit(row.actorKind, isKeyRequest(row.originKey))) {
       for (const [id, entry] of outside)
-        if (currentHashes.get(id) !== entry.hash) outside.delete(id);
+        if (currentHashes.get(id) !== entry.hash && !markedHostSurvives(entry.text, row.body))
+          outside.delete(id);
     }
     prevHashes = currentHashes;
     prevOutside = row.outsideSource;
@@ -712,7 +715,9 @@ const hasUnreplacedOutsideSection = Effect.fn("KinDocs.hasUnreplacedOutsideSecti
     return [...outside.values()].some((entry) => stampedTextSurvives(entry.text, candidateBody));
   }
   const candidateHashes = new Set(nonEmptySections(candidateBody).map((s) => s.hash));
-  return [...outside.values()].some((entry) => candidateHashes.has(entry.hash));
+  return [...outside.values()].some(
+    (entry) => candidateHashes.has(entry.hash) || markedHostSurvives(entry.text, candidateBody),
+  );
 });
 
 /** A new version from the current one, logged on the entry; `title` renames it with it. */

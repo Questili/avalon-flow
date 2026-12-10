@@ -164,10 +164,11 @@ export const read = leadTool(
     }
     let afterReading: string | undefined;
     // An outside file is text this turn read, unless an agent wrote it under the stored-words
-    // rule's exclusions (this turn, a running one, or one after an outside read); company files
-    // are decided by `findStoredWebAddress`.
+    // rule's exclusions (this turn, a running one, or one after an outside read) or it still
+    // carries that mark; company files are decided by `findStoredWebAddress`.
     if (
       result.untrusted === true &&
+      stamp === undefined &&
       !(yield* files.agentWroteOutsideRule(lead.orgId, actor, result.id, result.revision))
     )
       yield* rememberTextLinks(lead, [result.text]);
