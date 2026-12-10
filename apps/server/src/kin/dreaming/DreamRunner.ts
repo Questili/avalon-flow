@@ -52,7 +52,7 @@ import { classify, storedLabels, suggest } from "../memory/sensitivity.ts";
 import { checkDream, DreamJson } from "./checkDream.ts";
 import { keepLabels } from "./labels.ts";
 import * as DreamSession from "./DreamSession.ts";
-import { collectMaterial, type DreamMaterial, materialFile } from "./material.ts";
+import { collectMaterial, type DreamMaterial, materialFile, NO_MARKS } from "./material.ts";
 import {
   DREAM_DRAIN_LIMIT,
   dreamFireWindow,
@@ -198,19 +198,26 @@ const make = Effect.gen(function* () {
         // The org's memory is one repo, so one lead's model dreams for all of them.
         const lead = yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
         if (lead === undefined) return yield* Effect.fail("No active agent for this organization");
+        // The night before by its date, not by `material_until`: a clock set back can stamp a
+        // later night's claim before an earlier one's.
         const [previous] = yield* sql<{
           until: number;
           seqs: string | null;
         }>`SELECT material_until AS until, material_until_seqs AS seqs FROM kin_dream_runs
           WHERE org_id = ${orgId} AND status = 'succeeded' AND owner_date < ${ownerDate}
-          ORDER BY material_until DESC LIMIT 1`;
+          ORDER BY owner_date DESC LIMIT 1`;
         const from = previous?.until ?? 0;
-        const fromSeqs = previous === undefined ? "{}" : previous.seqs;
-        // Read in this transaction, so a message is either under these seqs or posted after.
+        const fromSeqs = previous === undefined ? NO_MARKS : previous.seqs;
+        // Read in this transaction, so a message or doc version is either under these or after.
         const [snapshot] = yield* sql<{
           seqs: string;
-        }>`SELECT json_group_object(chat_id, last_seq) AS seqs FROM kin_chats WHERE org_id = ${orgId}`;
-        const untilSeqs = snapshot?.seqs ?? "{}";
+        }>`SELECT json_object(
+            'chats', json((SELECT json_group_object(chat_id, last_seq) FROM kin_chats
+              WHERE org_id = ${orgId})),
+            'docs', json((SELECT json_group_object(record_id, version) FROM (
+              SELECT record_id, MAX(version) AS version FROM kin_doc_versions
+              WHERE org_id = ${orgId} GROUP BY record_id)))) AS seqs`;
+        const untilSeqs = snapshot?.seqs ?? NO_MARKS;
         const inserted = yield* sql`INSERT INTO kin_dream_runs
           (org_id, owner_date, dream_id, full, status, branch, material_from, material_until,
             material_from_seqs, material_until_seqs, started_at)
@@ -233,7 +240,7 @@ const make = Effect.gen(function* () {
           branch,
           from,
           until: now,
-          messageSeqs: { from: fromSeqs, until: untilSeqs },
+          marks: { from: fromSeqs, until: untilSeqs },
           owner: lead.ownerPersonId,
           model: yield* decodeModel(lead.model),
         };
@@ -505,7 +512,7 @@ const make = Effect.gen(function* () {
       orgId,
       from: claimed.from,
       until: claimed.until,
-      messageSeqs: claimed.messageSeqs,
+      marks: claimed.marks,
       full,
       timeZone,
       files: shown,

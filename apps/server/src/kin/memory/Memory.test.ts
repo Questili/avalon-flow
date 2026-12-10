@@ -1580,15 +1580,16 @@ it.live.each(["cold", "warm"] as const)(
             expect(
               (yield* memory.readItemQuietly(orgA, itemId, { lead, wakeup: "shared" })).body,
             ).not.toContain("Second version.");
-            // The first turn's working directory is the same folder, moved aside, with its repo
-            // carried into the new one.
+            // The first turn's working directory is the same folder, moved aside with its own repo;
+            // the new one has the server's.
             const parked = (yield* fs.readDirectory(`${root}/state/a`)).filter((entry) =>
               entry.startsWith("memory-read-lead-a.parked-"),
             );
             expect(parked).toHaveLength(1);
             expect((yield* fs.stat(`${root}/state/a/${parked[0]}/old`)).ino).toEqual(cwd);
             expect(yield* fs.readFileString(`${root}/state/a/${parked[0]}/old/${note}`)).toBe(old);
-            expect((yield* fs.stat(`${owner.read}/.git`)).ino).toEqual(gitIno);
+            expect((yield* fs.stat(`${root}/state/a/${parked[0]}/old/.git`)).ino).toEqual(gitIno);
+            expect((yield* fs.stat(`${owner.read}/.git`)).ino).not.toEqual(gitIno);
           }),
         );
         yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE org_id = ${orgA}`;
@@ -1625,6 +1626,12 @@ const refreshBesideATurn = Effect.fn("Test.refreshBesideATurn")(function* (input
   readonly watch?: (real: FileSystem.FileSystem) => Partial<FileSystem.FileSystem>;
   /** The second prepare is expected to fail rather than succeed. */
   readonly fails?: true;
+  /** Runs while both turns still hold their folders, after the second prepare. */
+  readonly whileRunning?: (input: {
+    readonly read: string;
+    readonly root: string;
+    readonly before: Record<"folder" | "git", FileSystem.File.Info["ino"]>;
+  }) => Effect.Effect<void, PlatformError, FileSystem.FileSystem>;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const sql = yield* SqlClient.SqlClient;
@@ -1672,6 +1679,8 @@ const refreshBesideATurn = Effect.fn("Test.refreshBesideATurn")(function* (input
           .pipe(Effect.exit);
         expect(Exit.isSuccess(second)).toBe(input.fails === undefined);
         if (Exit.isSuccess(second)) expect(second.value.read).toBe(first.read);
+        if (input.whileRunning !== undefined)
+          yield* input.whileRunning({ read: first.read, root, before });
         return { read: first.read, before };
       }),
     );
@@ -1750,7 +1759,7 @@ it.live(
             yield* fs.writeFileString(`${read}/scratch/victim.md`, "Invented scratch\n");
             yield* fs.writeFileString(`${read}/stray.md`, "Invented stray\n");
           }),
-        // The running turn swaps `scratch` for a link out at the moment the server looks inside.
+        // Would swap `scratch` for a link out the moment the server looked inside; it never does.
         watch: (real) => ({
           stat: (target: string) =>
             !swapped && target.endsWith("/memory-read-lead-a/scratch/victim.md")
@@ -1764,6 +1773,7 @@ it.live(
               : real.stat(target),
         }),
       });
+      expect(swapped).toBe(false);
       expect(yield* fs.readFileString(`${outside}/victim.md`)).toBe("untouched\n");
       expect(yield* fs.exists(`${read}/stray.md`)).toBe(false);
       expect(yield* fs.exists(`${read}/scratch`)).toBe(false);
@@ -1929,6 +1939,192 @@ it.live("a prepare removes an index temporary a crash left in the memory root", 
       yield* memory.prepareWakeup(orgA, "wake-a2", { lead });
       expect(yield* fs.exists(leftover)).toBe(false);
     }).pipe(Effect.provide(memoryLayer(`${root}/state`, source)));
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+  ),
+);
+
+const parkedIn = Effect.fn("Test.parkedIn")(function* (root: string) {
+  const fs = yield* FileSystem.FileSystem;
+  return (yield* fs.readDirectory(`${root}/state/a`))
+    .filter((entry) => entry.includes(".parked-"))
+    .toSorted();
+});
+
+it.live("a parked folder stays while the turn it was parked for runs, and goes when it ends", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const sql = yield* SqlClient.SqlClient;
+    const { root, source, commit } = yield* fixtureRepository();
+    const lead = KinAgentId.make("lead-a");
+    for (const wakeupId of ["long", "beside", "again"])
+      yield* ownerOnlyWakeup({ orgId: orgA, agentId: lead, wakeupId });
+    yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
+    yield* sql`UPDATE kin_wakeups SET status = 'running', reply_chat_id = wakeup_id`;
+    const change = Effect.fn("Test.change")(function* (text: string) {
+      yield* fs.writeFileString(`${source}/rules.md`, text);
+      yield* commit(source);
+    });
+    yield* Effect.gen(function* () {
+      const memory = yield* Memory.Memory;
+      const turn = (wakeupId: string) =>
+        Effect.gen(function* () {
+          return yield* memory.prepareWakeup(
+            orgA,
+            wakeupId,
+            { lead },
+            { scope: yield* Effect.scope, files: true },
+          );
+        });
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* turn("long");
+          // A busy check-in keeps the long turn running while two chat turns come and go.
+          for (const [wakeupId, count] of [
+            ["beside", 1],
+            ["again", 2],
+          ] as const) {
+            yield* change(`Rules for ${wakeupId}.\n`);
+            yield* memory.syncCheckout(orgA);
+            yield* Effect.scoped(turn(wakeupId));
+            yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = ${wakeupId}`;
+            expect(yield* parkedIn(root)).toHaveLength(count);
+          }
+          yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'long'`;
+        }),
+      );
+      expect(yield* parkedIn(root)).toEqual([]);
+    }).pipe(Effect.provide(memoryLayer(`${root}/state`, source)));
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+  ),
+);
+
+it.live("a start removes parked folders whose turns no longer run, and keeps the rest", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const sql = yield* SqlClient.SqlClient;
+    const { root, source } = yield* fixtureRepository();
+    yield* ownerOnlyWakeup({ orgId: orgA, agentId: KinAgentId.make("lead-a"), wakeupId: "alive" });
+    yield* sql`UPDATE kin_wakeups SET status = 'running' WHERE wakeup_id = 'alive'`;
+    const parks = {
+      "memory-read-lead-a.parked-Orphan1": ["gone"],
+      "memory-read-lead-a.parked-Alive01": ["gone", "alive"],
+      "memory-read-lead-b.parked-Bare001": undefined,
+    } as const;
+    for (const [name, protects] of Object.entries(parks)) {
+      yield* fs.makeDirectory(`${root}/state/a/${name}/old`, { recursive: true });
+      yield* fs.writeFileString(`${root}/state/a/${name}/old/note.md`, "Invented note\n");
+      if (protects !== undefined)
+        yield* fs.writeFileString(
+          `${root}/state/a/${name}/protects.json`,
+          JSON.stringify(protects),
+        );
+    }
+    yield* Effect.gen(function* () {
+      const memory = yield* Memory.Memory;
+      yield* memory.ensureCheckouts(orgA);
+      expect(yield* parkedIn(root)).toEqual(["memory-read-lead-a.parked-Alive01"]);
+    }).pipe(Effect.provide(memoryLayer(`${root}/state`, source)));
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+  ),
+);
+
+it.live("a parked swap stopped once the new folder landed keeps the old one parked", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const { read, note } = yield* refreshBesideATurn({
+      plant: () => Effect.void,
+      fails: true,
+      // Interrupted the moment the new folder lands.
+      watch: (real) => ({
+        rename: (from: string, to: string) =>
+          from.includes(".parked-") && from.endsWith("/read") && to.endsWith("/memory-read-lead-a")
+            ? real.rename(from, to).pipe(Effect.andThen(Effect.interrupt))
+            : real.rename(from, to),
+      }),
+      whileRunning: ({ root, before }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const parked = yield* parkedIn(root);
+          expect(parked).toHaveLength(1);
+          expect((yield* fs.stat(`${root}/state/a/${parked[0]}/old`)).ino).toEqual(before.folder);
+        }),
+    });
+    expect(yield* fs.exists(`${read}/rules.md`)).toBe(true);
+    yield* expectFreshCopy(read, note);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+  ),
+);
+
+it.live("a folder a turn made unreadable never blocks a later prepare", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const { root, source } = yield* fixtureRepository();
+    const lead = KinAgentId.make("lead-a");
+    yield* Effect.gen(function* () {
+      const memory = yield* Memory.Memory;
+      const first = yield* memory.prepareWakeup(orgA, "wake-a", { lead });
+      yield* fs.makeDirectory(`${first.read}/locked`);
+      yield* fs.writeFileString(`${first.read}/locked/note.md`, "Invented note\n");
+      yield* fs.chmod(`${first.read}/locked`, 0o000);
+      yield* memory.prepareWakeup(orgA, "wake-a2", { lead });
+      const again = yield* memory.prepareWakeup(orgA, "wake-a3", { lead });
+      expect(yield* fs.exists(`${again.read}/rules.md`)).toBe(true);
+      expect(yield* fs.exists(`${again.read}/locked`)).toBe(false);
+    }).pipe(Effect.provide(memoryLayer(`${root}/state`, source)));
+    const aside = (yield* fs.readDirectory(`${root}/state/a`)).filter(
+      (entry) => entry.startsWith("memory.aside-") || entry.startsWith("memory-read.next-"),
+    );
+    // Linux opens an unreadable folder by `O_PATH` and removes it; macOS can only set it aside.
+    expect(aside.every((entry) => entry.startsWith("memory.aside-"))).toBe(true);
+    expect(aside.length).toBeLessThanOrEqual(1);
+    // Lets the test's own temporary folder be removed.
+    for (const entry of aside) yield* fs.chmod(`${root}/state/a/${entry}/old/locked`, 0o700);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+  ),
+);
+
+it.live("a refresh beside a running turn never hands its .git to the next turn", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const vcs = yield* VcsProcess.VcsProcess;
+    const { read, outside } = yield* refreshBesideATurn({
+      // The running turn plants config and a hook git runs on every ref update.
+      plant: (read, outside) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          yield* fs.writeFileString(
+            `${read}/.git/config`,
+            `[core]\n\tfsmonitor = ${outside}/planted.sh\n`,
+            { flag: "a" },
+          );
+          yield* fs.makeDirectory(`${read}/.git/hooks`, { recursive: true });
+          yield* fs.writeFileString(
+            `${read}/.git/hooks/reference-transaction`,
+            `#!/bin/sh\necho ran >> "${outside}/ran.txt"\n`,
+          );
+          yield* fs.chmod(`${read}/.git/hooks/reference-transaction`, 0o755);
+        }),
+    });
+    expect(yield* fs.readFileString(`${read}/.git/config`)).not.toContain("planted");
+    expect(yield* fs.exists(`${read}/.git/hooks/reference-transaction`)).toBe(false);
+    // A ref update in the new copy, as the server's checkpoints make one.
+    const git = (args: ReadonlyArray<string>) =>
+      vcs
+        .run({ operation: "Test.serverGit", command: "git", cwd: read, args, stdin: "invented\n" })
+        .pipe(Effect.map(({ stdout }) => stdout.trim()));
+    const blob = yield* git(["hash-object", "-w", "--stdin"]);
+    yield* git(["update-ref", "refs/kin-test/probe", blob]);
+    expect(yield* fs.exists(`${outside}/ran.txt`)).toBe(false);
   }).pipe(
     Effect.scoped,
     Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
