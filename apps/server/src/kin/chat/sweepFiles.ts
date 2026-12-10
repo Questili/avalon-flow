@@ -9,9 +9,10 @@ import * as AttachmentStore from "./KinAttachmentStore.ts";
 import { fileMentions, forgetFiles } from "./keptFiles.ts";
 
 /**
- * The file half of `kin chats clear-all`: every Kin file in the attachments folder that no row of
- * the database names now goes. It reads the database as it is, so it can run again after a stop
- * at any point and finishes what was left. Thread files and pending uploads are not Kin's.
+ * The file half of `kin chats clear-all`: every Kin file in the attachments folder goes unless a
+ * row of the database names it; an agent's old conversation does not count (`fileHolder`). It
+ * reads the database as it is, so it can run again after a stop at any point and finishes what
+ * was left. Thread files and pending uploads are not Kin's.
  */
 
 export type SweepFile = { readonly path: string; readonly bytes: number };
@@ -20,6 +21,8 @@ export type SweepPlan = {
   /** Files no row names, by the id they are stored under. */
   readonly remove: ReadonlyArray<{ readonly id: string; readonly files: ReadonlyArray<SweepFile> }>;
   readonly removeBytes: number;
+  /** Of the files going, those an agent's old conversation names and nothing else does. */
+  readonly onlyOldConversations: number;
   /** Kin files a row names, and how many each column names. */
   readonly kept: { readonly files: number; readonly bytes: number };
   readonly namedBy: Readonly<Record<string, number>>;
@@ -42,7 +45,7 @@ export const planSweep = Effect.fn("KinSweepFiles.plan")(function* (attachmentsD
     const stem = stemOf(name);
     byStem.set(stem, [...(byStem.get(stem) ?? []), { path: file, bytes: Number(info.value.size) }]);
   }
-  const named = yield* fileMentions([...byStem.keys()]);
+  const { named, inOldConversations } = yield* fileMentions([...byStem.keys()]);
   // A named file's page images, tiles, previews and text are its own, under other names.
   const protectedPaths = new Set(
     (yield* store.stored([...named.keys()])).map((file) => path.resolve(file.path)),
@@ -50,11 +53,13 @@ export const planSweep = Effect.fn("KinSweepFiles.plan")(function* (attachmentsD
   const remove: Array<{ id: string; files: Array<SweepFile> }> = [];
   let keptFiles = 0;
   let keptBytes = 0;
+  let onlyOldConversations = 0;
   for (const [stem, files] of byStem) {
     const going = named.has(stem)
       ? []
       : files.filter((file) => !protectedPaths.has(path.resolve(file.path)));
     if (going.length > 0) remove.push({ id: stem, files: going });
+    if (inOldConversations.has(stem)) onlyOldConversations += going.length;
     for (const file of files)
       if (!going.includes(file)) {
         keptFiles += 1;
@@ -70,6 +75,7 @@ export const planSweep = Effect.fn("KinSweepFiles.plan")(function* (attachmentsD
       (sum, one) => sum + one.files.reduce((total, file) => total + file.bytes, 0),
       0,
     ),
+    onlyOldConversations,
     kept: { files: keptFiles, bytes: keptBytes },
     namedBy,
   } satisfies SweepPlan;
