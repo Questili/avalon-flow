@@ -463,6 +463,31 @@ describe("the access review's probes", () => {
   );
 });
 
+it.effect("a layout of deal slots alone reads deals with Deals on, and none with it off", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const kept = new Set(["deal-figures", "deal-record"]);
+    const starter = yield* KinSpaces.view(who("rhea"), { orgId, space: "prospects" });
+    const out = yield* shape("rhea", {
+      ops: starter.body.pages
+        .flatMap((page) => page.blocks)
+        .filter((block) => !kept.has(block.id))
+        .map((block) => ({ op: "remove" as const, part: block.id })),
+      why: "Figures only",
+    });
+    assert.isTrue(out.ok);
+    const lists = () =>
+      KinSpaces.view(who("rhea"), { orgId, space: "prospects" }).pipe(
+        Effect.map((view) => view.lists.map((one) => one.list)),
+      );
+    assert.deepStrictEqual(yield* lists(), ["deals"]);
+    const shell = yield* KinShell.KinShell;
+    const { rev } = yield* shell.get(orgId);
+    yield* shell.set(orgId, id("rhea"), rev, [{ id: "deals", on: false }]);
+    assert.deepStrictEqual(yield* lists(), []);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("a space shows nothing of a section the company switched off, and stays open", () =>
   Effect.gen(function* () {
     yield* seed;

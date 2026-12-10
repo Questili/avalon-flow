@@ -1,4 +1,5 @@
 import { KIN_SPACE_COPY, kinSpaceBlockTitle } from "@t3tools/client-runtime/kin/kinSpace";
+import { kinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinIsDealKey } from "@t3tools/client-runtime/kin/kinDeals";
 import type {
   KinRecordKey,
@@ -59,6 +60,16 @@ export function KinSpacePage(props: KinWorkTarget & Opening & { readonly space: 
   const [drawn, setDrawn] = useState<KinSpaceView | null>(null);
   if (state._tag === "ready" && state.value !== drawn) setDrawn(state.value);
   const view = state._tag === "ready" ? state.value : state._tag === "loading" ? drawn : null;
+  // The host knows no one by the name the address narrows to: that is no choice at all.
+  const nobody =
+    props.owner !== null &&
+    state._tag === "failed" &&
+    kinFailure(state.cause, "").kind === "invalid";
+  const { onOwner } = props;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host's answer names no one; the address drops the choice so the space draws everyone's.
+  useEffect(() => {
+    if (nobody) onOwner(null);
+  }, [nobody, onOwner]);
   const reload = () => {
     retryKinAccess(props.environmentId);
     appAtomRegistry.refresh(
@@ -96,7 +107,27 @@ export function KinSpacePage(props: KinWorkTarget & Opening & { readonly space: 
   return (
     <div className="flex min-h-0 flex-1 flex-col" style={SPACE_VARS}>
       <SpaceHeader name="" loading={state._tag === "loading"} />
-      {state._tag === "refused" ? (
+      {props.owner !== null && state._tag !== "loading" ? (
+        // Narrowed and refused: the way out is the choice, never the starter layout.
+        <div className="mx-auto flex w-full max-w-3xl flex-col items-start gap-3 p-4">
+          <div className="flex min-h-8 flex-wrap items-center gap-2">
+            <span className="text-sm text-muted-foreground">{m(KIN_SPACE_COPY.lookedAfterBy)}</span>
+            <span className="text-sm">{m(KIN_SPACE_COPY.someone)}</span>
+            <Button size="sm" variant="ghost" onClick={() => onOwner(null)}>
+              <XIcon />
+              {m(KIN_SPACE_COPY.clear)}
+            </Button>
+          </div>
+          {state._tag === "failed" ? (
+            <KinLoadFailed
+              what={m(KIN_SPACE_COPY.loadFailed)}
+              cause={state.cause}
+              onRetry={reload}
+              className="w-full"
+            />
+          ) : null}
+        </div>
+      ) : state._tag === "refused" ? (
         <KinWorkNotice
           title={m(KIN_SPACE_COPY.noAccessTitle)}
           detail={m(KIN_SPACE_COPY.noAccessDetail)}

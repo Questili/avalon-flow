@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { Route as PlacesRoute } from "../routes/_chat.kin.$environmentId.$orgId._places";
 import { Route as SpaceRoute } from "../routes/_chat.kin.$environmentId.$orgId.space.$space";
-import { validateKinPlaceSearch } from "./kinPlaces";
+import { kinSpaceOwnerOf, validateKinPlaceSearch } from "./kinPlaces";
 
 const params = { environmentId: "env-1", orgId: "org-1" };
 
@@ -53,5 +53,38 @@ describe("an old Deals address", () => {
       open: "DL-4",
     });
     expect(validate({ who: "nobody" })).toEqual({ who: undefined });
+  });
+});
+
+describe("a who that names no one", () => {
+  /** What the space route does with an address: where it sends it, or null to stay. */
+  function cleaned(searchStr: string, raw: Record<string, unknown>) {
+    const validate = SpaceRoute.options.validateSearch as (raw: unknown) => Record<string, unknown>;
+    const beforeLoad = SpaceRoute.options.beforeLoad as (context: unknown) => unknown;
+    try {
+      beforeLoad({
+        location: { searchStr, state: {} },
+        params: { ...params, space: "prospects" },
+        search: validate(raw),
+      });
+      return null;
+    } catch (thrown) {
+      if (!isRedirect(thrown)) throw thrown;
+      return thrown.options;
+    }
+  }
+
+  it("is no choice: the address drops it, keeping the open record", () => {
+    expect(kinSpaceOwnerOf("person1")).toBeNull();
+    expect(kinSpaceOwnerOf("agent1")).toBeNull();
+    expect(cleaned("?who=person1", { who: "person1" })).toMatchObject({
+      search: {},
+      replace: true,
+    });
+    expect(
+      cleaned("?who=person1&page=deal&open=DL-4", { who: "person1", page: "deal", open: "DL-4" }),
+    ).toMatchObject({ search: { page: "deal", open: "DL-4" } });
+    expect(cleaned("?who=person:person-zoya", { who: "person:person-zoya" })).toBeNull();
+    expect(cleaned("", {})).toBeNull();
   });
 });

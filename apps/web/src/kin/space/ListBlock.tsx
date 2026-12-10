@@ -15,6 +15,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { BlockHeader } from "./BlockHeader";
 import { reads, summaryOf, summarySumText, sumText, type Kit } from "./kit";
+import { useUnreadWords } from "./UnreadNote";
 import { ListBoard } from "./ListBoard";
 import { applySpaceRowsDelta, type Drawn } from "./listParts";
 import { ListRows } from "./ListRows";
@@ -75,6 +76,7 @@ interface PagedState {
 export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly kit: Kit }) {
   const { block, kit } = props;
   const canRead = reads(kit, block.source.list);
+  const unread = useUnreadWords(kit, block.source.list);
   const { list, fields, rows, more } = kinSpaceListView(kit.view, block.source.list);
   const listView = kit.view.lists.find((one) => one.list === block.source.list);
   const serverSummary = summaryOf(kit, block.id);
@@ -353,7 +355,7 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
         data-kin-unread
       >
         <BlockHeader block={block} kit={kit} />
-        <SpaceNote>{kit.m(KIN_SPACE_COPY.notYours)}</SpaceNote>
+        <SpaceNote>{unread}</SpaceNote>
       </section>
     );
   const context = { me: kit.view.me, now: kit.now, param: kit.param, zone: kit.view.zone };

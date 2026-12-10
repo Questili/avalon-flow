@@ -1,5 +1,11 @@
 import { KinRecordKey, KinOrgId, type EnvironmentId } from "@t3tools/contracts";
-import { createFileRoute, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  redirect,
+  useLocation,
+  useNavigate,
+  useRouter,
+} from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 
 import { kinSpaceOwnerOf, kinSpaceOwnerParam, validatedSearch } from "../kin/kinPlaces";
@@ -21,6 +27,20 @@ export const Route = createFileRoute("/_chat/kin/$environmentId/$orgId/space/$sp
         : {}),
       ...(kinSpaceOwnerOf(search.who) === null ? {} : { who: search.who as string }),
     }),
+  // A `who` that names no one, malformed or cut short, is no choice: the address drops it.
+  beforeLoad: ({ location, params, search }) => {
+    if (search.who !== undefined || !/[?&]who=/.test(location.searchStr)) return;
+    throw redirect({
+      to: "/kin/$environmentId/$orgId/space/$space",
+      params,
+      search:
+        search.page === undefined || search.open === undefined
+          ? {}
+          : { page: search.page, open: search.open },
+      replace: true,
+      state: location.state,
+    });
+  },
   component: KinSpaceRoute,
 });
 

@@ -787,6 +787,8 @@ export const kinSpaceListsRead = (body: KinSpaceBody): ReadonlyArray<KinSpaceLis
   ...new Set(
     kinSpaceBlocks(body).flatMap((block) => {
       if (block.type === "actions") return block.items.map((item) => item.list);
+      // Every slot is a piece of Deals, so a space of slots alone still reads deals.
+      if (block.type === "slot") return ["deals" as const];
       const list = kinSpaceListOf(block);
       return list === null ? [] : [list];
     }),

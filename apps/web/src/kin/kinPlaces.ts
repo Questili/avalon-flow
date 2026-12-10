@@ -161,7 +161,9 @@ const isAgent = Schema.is(KinAgentId);
 /** Whose deals a space is narrowed to, as its address keeps it: `person:<id>` or `agent:<id>`. */
 export function kinSpaceOwnerOf(raw: unknown): KinWorkPrincipal | null {
   if (typeof raw !== "string") return null;
-  const [tag, id] = [raw.slice(0, raw.indexOf(":")), raw.slice(raw.indexOf(":") + 1)];
+  const at = raw.indexOf(":");
+  if (at < 0) return null;
+  const [tag, id] = [raw.slice(0, at), raw.slice(at + 1)];
   if (tag === "person" && isPerson(id)) return { _tag: "person", personId: id };
   if (tag === "agent" && isAgent(id)) return { _tag: "agent", agentId: id };
   return null;

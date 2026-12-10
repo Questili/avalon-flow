@@ -1,5 +1,6 @@
 import {
   EnvironmentId,
+  KinChatError,
   KinOrgId,
   KinPersonId,
   KinRecordId,
@@ -14,6 +15,7 @@ import {
   type KinSpaceView,
   type KinWorkPrincipal,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -29,6 +31,9 @@ const held = vi.hoisted(() => ({
   ownerLevel: true,
   narrows: [] as Array<unknown>,
   narrowed: new Map<string, unknown>(),
+  dealsOn: true,
+  /** Narrowed reads that fail, by person id, and how. */
+  refuse: new Map<string, unknown>(),
   asked: [] as Array<Record<string, unknown>>,
 }));
 
@@ -44,6 +49,8 @@ vi.mock(import("../useKinSpace"), () => ({
     const owner = narrow?.owner;
     if (owner === undefined) return { _tag: "ready", value: view, stale: false };
     const id = `${(owner as KinWorkPrincipal)._tag}:${(owner as { personId: string }).personId}`;
+    const refused = held.refuse.get((owner as { personId: string }).personId);
+    if (refused !== undefined) return refused;
     // Like the live atom, the same answer comes back for the same question.
     const kept = held.narrowed.get(id);
     if (kept !== undefined && (kept as { from: unknown }).from === view)
@@ -157,7 +164,8 @@ vi.mock(import("../useKinShell"), async () => {
   };
   return {
     useKinShell: (() => shell) as never,
-    useKinSectionOn: ((_: unknown, id: "deals") => kinSectionOn(shell, id)) as never,
+    useKinSectionOn: ((_: unknown, id: "deals") =>
+      id === "deals" ? held.dealsOn : kinSectionOn(shell, id)) as never,
     useKinSectionNamed: (() => (text: string) => kinSectionNamed(shell, text)) as never,
     useKinSectionWords: ((_: unknown, words: object) =>
       kinSectionNamedWords(shell, words)) as never,
@@ -465,13 +473,17 @@ const CONCERNS = [
   { label: "Timing before the spring menu", deals: 2, open: 1, won: 1, lost: 0 },
 ];
 
-function Space(props: { readonly openKey?: string; readonly openPage?: string }) {
+function Space(props: {
+  readonly openKey?: string;
+  readonly openPage?: string;
+  readonly owner?: KinWorkPrincipal;
+}) {
   const [open, setOpen] = useState<{ page: string; key: KinRecordKey } | null>(
     props.openKey === undefined
       ? null
       : { page: props.openPage ?? "deal", key: KinRecordKey.make(props.openKey) },
   );
-  const [owner, setOwner] = useState<KinWorkPrincipal | null>(null);
+  const [owner, setOwner] = useState<KinWorkPrincipal | null>(props.owner ?? null);
   return (
     <AppAtomRegistryProvider>
       <ToastProvider>
@@ -526,6 +538,8 @@ function setup(
       summaries: (view.summaries ?? []).filter((one) => one.id === "prospect-count"),
     };
   }
+  held.dealsOn = input.dealsOff !== true;
+  held.refuse = new Map();
   held.deal = pageOf(dealOf(3));
   held.figures = input.figures ?? "ready";
   held.numbers = input.noDeals === true ? null : numbersFor(!teammate, input.moneyOff === true);
@@ -715,8 +729,10 @@ describe("Deals' figures, filters and What we hear in Prospects", () => {
     await expect.element(page.getByRole("heading", { name: "Prospects" }).first()).toBeVisible();
     for (const name of ["How deals are going", "What we hear", "Won and lost"])
       expect(page.getByRole("heading", { name }).elements()).toHaveLength(0);
-    // The pipeline keeps the note every unread list has, with no card.
-    expect(document.querySelector('[data-kin-block="pipeline"][data-kin-unread]')).not.toBeNull();
+    // The pipeline says why it is empty: Deals is off, not something kept from them.
+    const pipeline = document.querySelector('[data-kin-block="pipeline"][data-kin-unread]');
+    expect(pipeline?.textContent).toContain("Deals is turned off for this company.");
+    expect(pipeline?.textContent).not.toContain("you can't see");
     expect(page.getByText("Invented clinic scheduling pilot").elements()).toHaveLength(0);
     expect(page.getByRole("button", { name: /^Looked after by/ }).elements()).toHaveLength(0);
     expect(held.asked).toEqual([]);
@@ -745,6 +761,71 @@ describe("Deals' figures, filters and What we hear in Prospects", () => {
     const note = document.querySelector('[data-kin-block="forecast"]');
     expect(note?.textContent).toMatch(/Update Avalon Flow/);
     await expect.element(page.getByRole("heading", { name: "Pipeline" })).toBeVisible();
+  });
+
+  it("draws a space of the figures slot alone with Deals on, and nothing with it off", async () => {
+    await page.viewport(1100, 900);
+    const alone: KinSpaceBody = {
+      name: "Sales numbers",
+      version: 1,
+      pages: [
+        {
+          id: "home",
+          blocks: [
+            { type: "slot", id: "deal-figures", title: "How deals are going", slot: "dealFigures" },
+          ],
+        },
+      ],
+    };
+    setup({ body: alone });
+    {
+      await using _screen = await render(<Space />);
+      await expect.element(page.getByLabelText(/^Won in December: /)).toBeVisible();
+    }
+    setup({ body: alone, dealsOff: true });
+    await using _screen = await render(<Space />);
+    await expect.element(page.getByText("Sales numbers").first()).toBeVisible();
+    expect(page.getByRole("heading", { name: "How deals are going" }).elements()).toHaveLength(0);
+    expect(held.asked).toEqual([]);
+  });
+
+  it("treats a choice that names no one here as no choice, and draws everyone's", async () => {
+    await page.viewport(1100, 900);
+    setup();
+    held.refuse.set("person-ghost", {
+      _tag: "failed",
+      cause: Cause.fail(
+        new KinChatError({
+          reason: "invalid_state",
+          message: "There is no one by that name in this company.",
+        }),
+      ),
+    });
+    await using _screen = await render(
+      <Space owner={{ _tag: "person", personId: KinPersonId.make("person-ghost") }} />,
+    );
+    await expect
+      .element(page.getByRole("button", { name: "Looked after by: Everyone" }))
+      .toBeVisible();
+    expect(held.narrows.at(-1)).toBeNull();
+    await expect.element(page.getByText("Invented studio booking site")).toBeVisible();
+  });
+
+  it("keeps Clear, and no starter layout, when a narrowed read fails", async () => {
+    await page.viewport(1100, 900);
+    setup();
+    held.refuse.set(zoya, {
+      _tag: "failed",
+      cause: Cause.fail(new Error("Invented: the host went quiet")),
+    });
+    await using _screen = await render(<Space owner={ZOYA} />);
+    await expect.element(page.getByRole("button", { name: "Clear" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Try again" })).toBeVisible();
+    expect(page.getByRole("button", { name: /starter/i }).elements()).toHaveLength(0);
+    await userEvent.click(page.getByRole("button", { name: "Clear" }));
+    await expect
+      .element(page.getByRole("button", { name: "Looked after by: Everyone" }))
+      .toBeVisible();
   });
 
   it("says each part couldn't load, with Try again, and draws its outline while loading", async () => {
