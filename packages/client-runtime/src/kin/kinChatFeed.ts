@@ -28,6 +28,7 @@ import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
+import { msg } from "gt-i18n";
 
 import { formatConjunctionList } from "../listFormat.ts";
 import { kinAttachmentSummary } from "./kinAttachments.ts";
@@ -1254,6 +1255,9 @@ export function kinWithdrawnLine(row: MessageRow): string | null {
   if (withdrawn === undefined) return null;
   return `${row.own ? "You" : row.authorLabel} withdrew a message: ${withdrawn.why}`;
 }
+
+/** Under a message whose words its agent put in place after reading outside text (`afterReading`). */
+export const kinChangedAfterReading = (source: string) => msg`Changed after reading: ${{ source }}`;
 
 /** The mark under a changed message: an agent puts the current version in place, a person edits. */
 export function kinChangedMark(message: KinMessage, time: (iso: string) => string): string | null {

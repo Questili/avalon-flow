@@ -29,6 +29,7 @@ import {
 } from "../../../native/SelectableMarkdownText";
 import {
   kinBodyMarkdown,
+  kinChangedAfterReading,
   kinChangedMark,
   kinImageSource,
   kinImageText,
@@ -326,10 +327,15 @@ function KinMessageBubbleRow(props: {
 }) {
   const { row, onReact, onOpenActions } = props;
   const onOpenTarget = useKinOpenTarget(props.environmentId, row.message.orgId);
+  const m = useMessages();
   const { message } = row;
   const deleted = message.status === "deleted";
   const suggested = message.status === "suggested";
   const changed = kinChangedMark(message, formatTime);
+  const afterReading =
+    deleted || message.afterReading === undefined
+      ? null
+      : m(kinChangedAfterReading(message.afterReading));
   const hasBody = !deleted && message.body.trim().length > 0;
   const update = hasBody && !row.own && message.progress === true;
   const window = useWindowDimensions();
@@ -429,13 +435,22 @@ function KinMessageBubbleRow(props: {
             {changed}
           </Text>
         )}
+        {afterReading === null ? null : (
+          <Text textRole="caption" className="text-foreground-muted">
+            {afterReading}
+          </Text>
+        )}
       </View>
     ) : null;
   const bubble =
     hasBubble && page === null ? (
       <View
         accessible
-        accessibilityLabel={[kinMessageLabel(row, formatTime(message.createdAt)), askStatus]
+        accessibilityLabel={[
+          kinMessageLabel(row, formatTime(message.createdAt)),
+          askStatus,
+          afterReading,
+        ]
           .filter((part) => part !== null)
           .join(" ")}
         {...(openAsk === undefined
@@ -520,6 +535,14 @@ function KinMessageBubbleRow(props: {
             {suggested ? KIN_CHAT_COPY.suggestion : changed}
           </Text>
         ) : null}
+        {afterReading === null ? null : (
+          <Text
+            textRole="caption"
+            className={row.own ? "text-user-bubble-foreground-muted" : "text-foreground-muted"}
+          >
+            {afterReading}
+          </Text>
+        )}
         {askStatus === null ? null : (
           <Text textRole="caption" className="font-t3-medium text-foreground-muted">
             {askStatus}
