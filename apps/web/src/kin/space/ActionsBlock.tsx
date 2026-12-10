@@ -9,6 +9,7 @@ import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../../compo
 import { randomUUID } from "../../lib/utils";
 import { toastKinDone } from "../kinUndoToast";
 import { fieldsOf, type Kit } from "./kit";
+import { CompactTip, dealPageOf, SpaceNewDeal } from "./SpaceDeal";
 
 type Item = KinSpaceActions["items"][number];
 
@@ -38,21 +39,54 @@ export function ActionsBlock(props: {
       }
       data-kin-block={block.id}
     >
-      {items.map((item, index) => (
-        <ActionItem key={item.id} kit={kit} item={item} primary={index === 0} />
-      ))}
+      {items.map((item, index) =>
+        item.list === "deals" ? (
+          <SpaceNewDeal
+            key={item.id}
+            kit={kit}
+            label={item.label}
+            primary={index === 0}
+            compact={props.inHeader === true && index > 0}
+            opens={dealPageOf(kit.view.body)}
+          />
+        ) : (
+          <ActionItem
+            key={item.id}
+            kit={kit}
+            item={item}
+            primary={index === 0}
+            compact={props.inHeader === true && index > 0}
+          />
+        ),
+      )}
     </section>
   );
 }
 
-function ActionItem(props: { readonly kit: Kit; readonly item: Item; readonly primary: boolean }) {
+function ActionItem(props: {
+  readonly kit: Kit;
+  readonly item: Item;
+  readonly primary: boolean;
+  /** At phone width only its plus, so the header keeps the page's name. */
+  readonly compact: boolean;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<Button size="sm" variant={props.primary ? "default" : "outline"} />}>
-        <PlusIcon />
-        {props.item.label}
-      </PopoverTrigger>
+      <CompactTip label={props.item.label} compact={props.compact}>
+        <PopoverTrigger
+          render={
+            <Button
+              size="sm"
+              variant={props.primary ? "default" : "outline"}
+              aria-label={props.compact ? props.item.label : undefined}
+            />
+          }
+        >
+          <PlusIcon />
+          <span className={props.compact ? "max-sm:hidden" : undefined}>{props.item.label}</span>
+        </PopoverTrigger>
+      </CompactTip>
       <PopoverPopup align="end" width="md">
         <AskForm kit={props.kit} item={props.item} onDone={() => setOpen(false)} />
       </PopoverPopup>
