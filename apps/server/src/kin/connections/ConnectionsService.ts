@@ -247,6 +247,9 @@ import {
   attachmentsCurrent,
   choiceId,
   editedMail,
+  isTooBig,
+  oversize,
+  refusedAsTooBig,
   type Email,
   type FromChoice,
   fromOf,
@@ -6838,7 +6841,11 @@ const make = Effect.gen(function* () {
             : fail("not_found", "Avalon Flow couldn't find that card.");
         if (prepared?._tag !== "email")
           return yield* fail("invalid_state", "Only a mail's words can be changed on its card.");
-        const edited = editedMail(prepared, input);
+        const edited = editedMail(
+          mailbox === undefined ? undefined : mailProviderOf(mailbox),
+          prepared,
+          input,
+        );
         if (typeof edited === "string") return yield* fail("invalid_state", edited);
         const askId = `ask_${shortHash([input.orgId, row.askId, "edited", encodePrepared(edited)].join("\n"), 24)}`;
         const editedAs = toJson({ editedAs: askId });
@@ -7146,12 +7153,12 @@ const make = Effect.gen(function* () {
         )
           return yield* fail("invalid_state", "This question expired.");
         if (asked === undefined) yield* cards.canTap(person, input.widgetId);
-        const edited = input.edit === null ? prepared : editedMail(prepared, input.edit);
-        if (typeof edited === "string") return yield* fail("invalid_state", edited);
         const connection = yield* connectionEverById(input.orgId, row.connectionId).pipe(
           provideSql,
         );
         const mail = connection === undefined ? undefined : mailProviderOf(connection);
+        const edited = input.edit === null ? prepared : editedMail(mail, prepared, input.edit);
+        if (typeof edited === "string") return yield* fail("invalid_state", edited);
         const drawn = sendCard({
           clock: {
             zone: yield* ownerZone(input.orgId).pipe(provideSql),
@@ -7260,6 +7267,19 @@ const make = Effect.gen(function* () {
     // Signed in as another account since: the card names it, and the old From doesn't go along.
     const moved = connection !== undefined && !signedInAsShown(stale.row, connection);
     const prepared = { ...stale.prepared, attachments, ...(moved ? { from: null } : {}) };
+    const named =
+      connection ?? (yield* connectionEverById(orgId, stale.row.connectionId).pipe(provideSql));
+    const mail = named === undefined ? undefined : mailProviderOf(named);
+    // Words a person saved on the stale card stand on the fresh one, over the same draft.
+    const was =
+      stale.row.widgetId === null ? undefined : yield* cardSend(sql, orgId, stale.row.widgetId);
+    const kept =
+      was !== undefined && !sameWords(prepared, shownMail(prepared, was)) ? was : undefined;
+    // Files made again since may no longer fit: no card goes up for a mail its provider won't take.
+    if (mail !== undefined && oversize(mail, shownMail(prepared, kept)) !== undefined) {
+      yield* settled(orgId, stale.row.askId);
+      return undefined;
+    }
     const payload = encodePrepared(prepared);
     const askId = `ask_${shortHash([orgId, stale.row.askId, payload].join("\n"), 24)}`;
     // The try this card comes back from: the stale ask when it was tried, else the one it came from.
@@ -7287,14 +7307,6 @@ const make = Effect.gen(function* () {
       WHERE k.org_id = ${orgId} AND k.ask_id = ${stale.row.askId}
       ON CONFLICT (org_id, ask_id) DO NOTHING`;
     yield* Operations.copyAskOperation(sql, orgId, stale.row.askId, askId, { at: now });
-    const named =
-      connection ?? (yield* connectionEverById(orgId, stale.row.connectionId).pipe(provideSql));
-    const mail = named === undefined ? undefined : mailProviderOf(named);
-    // Words a person saved on the stale card stand on the fresh one, over the same draft.
-    const was =
-      stale.row.widgetId === null ? undefined : yield* cardSend(sql, orgId, stale.row.widgetId);
-    const kept =
-      was !== undefined && !sameWords(prepared, shownMail(prepared, was)) ? was : undefined;
     const drawn = sendCard({
       clock: {
         zone: yield* ownerZone(orgId).pipe(provideSql),
@@ -7734,6 +7746,17 @@ const make = Effect.gen(function* () {
           `${ended === "not_sent" ? "Avalon Flow couldn't send it." : message} ${REPLACED_SINCE}`,
           null,
         );
+      // Too big for its provider is final: the same mail would be refused again, so no card.
+      if (prepared._tag === "email" && (isTooBig(said) || isTooBig(failure))) {
+        const rule = mailProviderOf(connection);
+        const ours = isTooBig(said) && isGatewayError(said) && said.reason === "protocol";
+        return yield* finish(
+          true,
+          "failed",
+          ours || rule === undefined ? message : refusedAsTooBig(rule, prepared),
+          null,
+        );
+      }
       // A change here since explains only a request that never left; one that left keeps its answer.
       if (ended === "not_sent" && after !== undefined && !signedInAsShown(row, after)) {
         const email = prepared._tag === "email";

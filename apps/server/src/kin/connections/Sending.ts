@@ -424,20 +424,51 @@ const attachmentsOf = Effect.fn("KinSending.attachments")(function* (
 });
 
 const MB = 1024 * 1024;
-/** The provider's own size rule for a mail: its text and files together. */
-const sizeRefusal = (
-  provider: Pick<MailProvider, "mailService" | "messageBytes">,
-  body: string,
-  attachments: ReadonlyArray<Pick<Attachment, "bytes">>,
-) => {
-  const bytes =
-    Buffer.byteLength(body, "utf8") + attachments.reduce((sum, one) => sum + one.bytes, 0);
-  return bytes <= provider.messageBytes
-    ? undefined
-    : refused(
-        `${provider.mailService} takes a mail of up to ${Math.floor(provider.messageBytes / MB)} MB, and this one's text and files come to ${(bytes / MB).toFixed(1)} MB. Send fewer or smaller files.`,
-      );
+const mb = (bytes: number) => `${(bytes / MB).toFixed(1)} MB`;
+/** How long `base64Lines` makes `bytes` bytes: four characters for three, CRLF between lines of 76. */
+const base64LinesLength = (bytes: number) => {
+  const chars = Math.ceil(bytes / 3) * 4;
+  return chars + Math.max(0, Math.ceil(chars / 76) - 1) * 2;
 };
+/**
+ * What the provider weighs this mail at as Kin sends it: the whole MIME message (headers, quoted
+ * text, each part base64'd), then the provider's own transport encoding. Every path checks this.
+ */
+export const mailSize = (provider: Pick<MailProvider, "sentBytes">, mail: Email) =>
+  provider.sentBytes(
+    Buffer.byteLength(
+      mime(
+        mail,
+        mail.attachments.map((attachment) => ({ attachment, bytes: new Uint8Array(0) })),
+      ),
+    ) + mail.attachments.reduce((sum, one) => sum + base64LinesLength(one.bytes), 0),
+  );
+const sizeWords = (
+  provider: Pick<MailProvider, "mailService" | "messageBytes" | "sentBytes">,
+  mail: Email,
+) => {
+  const files = mail.attachments.length > 0;
+  const raw =
+    Buffer.byteLength(sentText(mail)) + mail.attachments.reduce((sum, one) => sum + one.bytes, 0);
+  return `${provider.mailService} takes a mail of up to ${Math.floor(provider.messageBytes / MB)} MB as it is sent, and this one would be ${mb(mailSize(provider, mail))} once encoded for sending (its ${files ? "text and files come" : "text comes"} to ${mb(raw)} before that). Nothing was sent. ${files ? "Send fewer or smaller files, or a shorter text." : "Make the text shorter, or send it as a file."}`;
+};
+/** The provider's own size rule, in words, when this mail is past it; else undefined. */
+export const oversize = (
+  provider: Pick<MailProvider, "mailService" | "messageBytes" | "sentBytes">,
+  mail: Email,
+) => (mailSize(provider, mail) <= provider.messageBytes ? undefined : sizeWords(provider, mail));
+/** The provider's own 413, in words: it can only be the size. */
+export const refusedAsTooBig = (
+  provider: Pick<MailProvider, "mailService" | "messageBytes" | "sentBytes">,
+  mail: Email,
+) =>
+  `${provider.mailService} refused this mail as too big (HTTP 413). ${sizeWords(provider, mail)}`;
+/** A refusal past the provider's size rule, marked 413 so no path offers the same mail again. */
+export const tooBigError = (message: string) =>
+  new KinGatewayError({ reason: "protocol", message, status: 413 });
+/** Whether a failure is a mail too big for its provider: ours before it left, or the provider's 413. */
+const isGatewayError = Schema.is(KinGatewayError);
+export const isTooBig = (error: unknown) => isGatewayError(error) && error.status === 413;
 
 /**
  * The task a mail with no document of its own is about: the one open task that the person's
@@ -880,8 +911,6 @@ const prepareOne = Effect.fn("KinSending.prepareOne")(function* (input: {
   const badCc = checkAddresses(cc, "cc");
   if (badCc !== undefined) return yield* badCc;
   const attachments = yield* attachmentsOf(input.orgId, strings(args.attachments));
-  const tooBig = sizeRefusal(input.provider, body, attachments);
-  if (tooBig !== undefined) return yield* tooBig;
   if (input.tool === MAIL_TOOL.reply) {
     const threadId = optional(args, "threadId");
     if (threadId === null) return yield* refused(`${MAIL_TOOL.reply} needs threadId.`);
@@ -899,23 +928,23 @@ const prepareOne = Effect.fn("KinSending.prepareOne")(function* (input: {
       fromOf(input.account, input.sendAs, target.receivedAt) ??
       fromOf(input.account, input.sendAs, null) ??
       null;
-    return {
-      prepared: {
-        _tag: "email",
-        from,
-        to: target.to,
-        cc,
-        subject: target.subject,
-        body,
-        threadId,
-        inReplyTo: target.inReplyTo,
-        references: target.references,
-        thread: target.thread,
-        quoted: target.quoted,
-        attachments,
-      } satisfies Prepared,
-      solo: false,
-    };
+    const reply = {
+      _tag: "email",
+      from,
+      to: target.to,
+      cc,
+      subject: target.subject,
+      body,
+      threadId,
+      inReplyTo: target.inReplyTo,
+      references: target.references,
+      thread: target.thread,
+      quoted: target.quoted,
+      attachments,
+    } satisfies Prepared;
+    const tooBig = oversize(input.provider, reply);
+    if (tooBig !== undefined) return yield* tooBigError(tooBig);
+    return { prepared: reply, solo: false };
   }
   if (input.tool !== MAIL_TOOL.send)
     return yield* refused(`${input.provider.name} has no tool named ${input.tool}.`);
@@ -934,23 +963,23 @@ const prepareOne = Effect.fn("KinSending.prepareOne")(function* (input: {
         input.sendAs.map((one) => one.address).join(", ") || input.account || "none known"
       }.`,
     );
-  return {
-    prepared: {
-      _tag: "email",
-      from: from ?? null,
-      to,
-      cc,
-      subject,
-      body,
-      threadId: null,
-      inReplyTo: null,
-      references: null,
-      thread: null,
-      quoted: null,
-      attachments,
-    } satisfies Prepared,
-    solo: false,
-  };
+  const mail = {
+    _tag: "email",
+    from: from ?? null,
+    to,
+    cc,
+    subject,
+    body,
+    threadId: null,
+    inReplyTo: null,
+    references: null,
+    thread: null,
+    quoted: null,
+    attachments,
+  } satisfies Prepared;
+  const tooBig = oversize(input.provider, mail);
+  if (tooBig !== undefined) return yield* tooBigError(tooBig);
+  return { prepared: mail, solo: false };
 });
 
 export type Email = Extract<Prepared, { readonly _tag: "email" }>;
@@ -969,6 +998,7 @@ const checkTyped = (values: ReadonlyArray<string>, held: ReadonlyArray<string>, 
  * the rest (From, thread, files) stays as the card showed it. A string is why it can't go.
  */
 export const editedMail = (
+  provider: Pick<MailProvider, "mailService" | "messageBytes" | "sentBytes"> | undefined,
   mail: Email,
   edit: {
     readonly to: ReadonlyArray<string>;
@@ -986,7 +1016,8 @@ export const editedMail = (
   if (subject === "") return "Add a subject.";
   if (subject !== mail.subject && LINE_BREAK.test(subject)) return "The subject is one line.";
   if (edit.body.trim() === "") return "Write the message before sending it.";
-  return { ...mail, to, cc, subject, body: edit.body };
+  const edited = { ...mail, to, cc, subject, body: edit.body };
+  return (provider === undefined ? undefined : oversize(provider, edited)) ?? edited;
 };
 /** The mail a card shows: a person's saved words over the agent's draft, where they saved some. */
 export const shownMail = (mail: Email, send: KinSendCard | undefined): Email =>
@@ -1431,6 +1462,8 @@ export const sendMail = Effect.fn("KinSending.sendMail")(function* (
       ? undefined
       : addressError([prepared.from.address], "from", isMimeAddress));
   if (badAddress !== undefined) return yield* badAddress;
+  const tooBig = oversize(provider, prepared);
+  if (tooBig !== undefined) return yield* tooBigError(tooBig);
   const raw = mime(prepared, yield* filesOf(prepared.attachments, provider.messageBytes));
   return yield* handOff(provider.sendMessage(http, token, { raw, threadId: prepared.threadId }));
 });

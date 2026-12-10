@@ -340,8 +340,10 @@ export interface MailVendor {
   readonly readsCalendar: (granted: string | undefined) => boolean;
   /** True when the vendor can suppress guest notifications on solo calendar writes (e.g. sendUpdates=none). */
   readonly suppressesCalendarNotices: boolean;
-  /** The most a mail's text and files may weigh, by the vendor's own rule for how Kin sends. */
+  /** The most a mail may weigh by the vendor's own rule, as `sentBytes` counts it. */
   readonly messageBytes: number;
+  /** What the vendor counts against `messageBytes` for a MIME message of this many bytes. */
+  readonly sentBytes: (mimeBytes: number) => number;
   /** A page of threads: the inbox when `query` is null, else what the vendor's search found. */
   readonly threads: (
     context: MailContext,
@@ -463,6 +465,7 @@ export interface MailProvider {
   /** True when the vendor can suppress guest notifications on solo calendar writes (e.g. sendUpdates=none). */
   readonly suppressesCalendarNotices: boolean;
   readonly messageBytes: number;
+  readonly sentBytes: MailVendor["sentBytes"];
   /** Reads, and the tools that send (always Ask me), named as in MAIL_TOOL. */
   readonly attachment: MailVendor["attachment"];
   readonly tools: ReadonlyArray<ListedTool>;

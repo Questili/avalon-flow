@@ -9328,6 +9328,60 @@ describe("Kin mail end to end, on a fake mailbox", () => {
       ),
   );
 
+  it.effect(
+    "a mail too big for its provider is refused before Confirm, on every path, and a 413 never comes back on a card",
+    () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          yield* connect(fake, "microsoft", HELLO);
+          const nextWake = Effect.gen(function* () {
+            wakes += 20;
+            yield* wake({ person: owner });
+            yield* (yield* SqlClient.SqlClient)`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
+              WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
+          });
+          yield* nextWake;
+          // 2.5 MB of text is under Outlook's 4 MB, but not once encoded twice for sending.
+          const big = "The figures are below.\n".repeat(110_000);
+          const refused = yield* callTool(HELLO, "mail_send", {
+            to: ["ravi@lumen.example"],
+            subject: "Archive",
+            body: big,
+          }).pipe(Effect.flip);
+          assert.include(refused.message, "Outlook takes a mail of up to 4 MB as it is sent");
+          const drawn = cards.length;
+
+          // A person's own words are weighed the same way, before Confirm and before saving.
+          yield* nextWake;
+          yield* callTool(HELLO, "mail_send", {
+            to: ["ravi@lumen.example"],
+            subject: "Archive",
+            body: "The figures follow.",
+          });
+          const card = cards.at(-1)!;
+          assert.strictEqual(cards.length, drawn + 1);
+          yield* stored(card);
+          const words = { to: ["ravi@lumen.example"], subject: "Archive", body: big };
+          const saved = yield* saveEdited(card, owner, 1, words).pipe(Effect.flip);
+          assert.include(saved.message, "Outlook takes a mail of up to 4 MB as it is sent");
+          const edited = yield* sendEdited(cards, card, owner, words).pipe(Effect.flip);
+          assert.include(edited.message, "Outlook takes a mail of up to 4 MB as it is sent");
+          assert.lengthOf(fake.sent(), 0);
+
+          // Outlook's own 413 is final: it says so, and no card offers the same mail again.
+          fake.failWith(HELLO, 413);
+          const outcome = yield* tap(card.widgetId, owner);
+          fake.failWith(HELLO, null);
+          if (outcome === undefined || !("state" in outcome)) return assert.fail("no outcome");
+          assert.strictEqual(outcome.state, "failed");
+          assert.include(outcome.reason ?? "", "Outlook refused this mail as too big (HTTP 413)");
+          assert.include(outcome.reason ?? "", "Nothing was sent.");
+          assert.strictEqual(cards.length, drawn + 1);
+          assert.lengthOf(fake.sent(), 0);
+        }),
+      ),
+  );
+
   it.effect("an expired account says so on the card, loses nothing, and sends after sign-in", () =>
     setUp((fake, cards) =>
       Effect.gen(function* () {

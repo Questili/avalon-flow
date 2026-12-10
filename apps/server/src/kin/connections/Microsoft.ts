@@ -899,9 +899,10 @@ const microsoft: MailVendor = {
   preset: "microsoft",
   name: MICROSOFT.name,
   mailService: "Outlook",
-  // Kin sends a message whole in one Graph request, which Graph takes up to about 4 MB; bigger
-  // files need an upload session (learn.microsoft.com/graph/outlook-large-attachments).
+  // Kin sends the MIME message base64'd in one Graph request, which Graph takes up to 4 MB;
+  // bigger files need an upload session (learn.microsoft.com/graph/outlook-large-attachments).
   messageBytes: 4 * 1024 * 1024,
+  sentBytes: (mimeBytes) => Math.ceil(mimeBytes / 3) * 4,
   calendarService: "Outlook Calendar",
   refused: MICROSOFT.refused,
   words: {

@@ -668,8 +668,11 @@ const google: MailVendor = {
   preset: "google",
   name: GOOGLE.name,
   mailService: "Gmail",
-  // Gmail takes a message of up to 25 MB (support.google.com/mail/answer/6584).
+  // Gmail takes a message of up to 25 MB as sent, encoding included
+  // (support.google.com/mail/answer/6584); its base64url in the request then stays under the
+  // API's 35 MB (`maxSize` of messages.send in the discovery document).
   messageBytes: 25 * 1024 * 1024,
+  sentBytes: (mimeBytes) => mimeBytes,
   calendarService: "Google Calendar",
   refused: GOOGLE.refused,
   words: {

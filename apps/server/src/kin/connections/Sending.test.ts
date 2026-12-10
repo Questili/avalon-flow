@@ -1,15 +1,23 @@
+// @effect-diagnostics nodeBuiltinImport:off -- a stored file and its hash, as Kin reads them to send.
+import * as NodeCrypto from "node:crypto";
+import * as NodePath from "node:path";
+
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as ServerConfig from "../../config.ts";
 import { googleMail } from "./Google.ts";
 import { KinGatewayError } from "./McpGateway.ts";
 import { microsoftMail } from "./Microsoft.ts";
 import type { MailCalendarEvent, MailProvider, MailSeriesInstances } from "./MailProvider.ts";
-import { prepareMail, sendCard } from "./Sending.ts";
+import { type Email, mailSize, prepareMail, sendCard, sendMail } from "./Sending.ts";
 
 const callCard = (toolDescription: string) =>
   sendCard({
@@ -786,6 +794,27 @@ describe("a mail is as long and as widely sent as its provider takes", () => {
     }),
   );
 
+  it.effect("weighs a mail as its provider receives it, not by its text alone", () =>
+    Effect.gen(function* () {
+      const mail = { to: ["ravi@lumen.example"], subject: "Archive" };
+      // Under each limit as text, past it once MIME and the request each encode it again.
+      const outlook = yield* prepSend(microsoftMail, {
+        ...mail,
+        body: "x".repeat(2.5 * 1024 * 1024),
+      }).pipe(Effect.flip);
+      assert.include(outlook.message, "Outlook takes a mail of up to 4 MB as it is sent");
+      assert.deepInclude(outlook, { status: 413 });
+      const gmail = yield* prepSend(googleMail, {
+        ...mail,
+        body: "x".repeat(19 * 1024 * 1024),
+      }).pipe(Effect.flip);
+      assert.include(gmail.message, "Gmail takes a mail of up to 25 MB as it is sent");
+      // Just under each rule as sent still goes on a card.
+      const fits = yield* prepSend(microsoftMail, { ...mail, body: "x".repeat(2 * 1024 * 1024) });
+      assert.strictEqual(fits.prepared._tag, "email");
+    }),
+  );
+
   it.effect("refuses only past the provider's own message size, and says whose rule it is", () =>
     Effect.gen(function* () {
       const mail = { to: ["ravi@lumen.example"], subject: "Archive" };
@@ -795,7 +824,7 @@ describe("a mail is as long and as widely sent as its provider takes", () => {
       const outlook = yield* prepSend(microsoftMail, { ...mail, body: five }).pipe(Effect.flip);
       assert.strictEqual(
         outlook.message,
-        "Outlook takes a mail of up to 4 MB, and this one's text and files come to 5.0 MB. Send fewer or smaller files.",
+        "Outlook takes a mail of up to 4 MB as it is sent, and this one would be 9.1 MB once encoded for sending (its text comes to 5.0 MB before that). Nothing was sent. Make the text shorter, or send it as a file.",
       );
       const gmail = yield* prepSend(googleMail, {
         ...mail,
@@ -803,5 +832,70 @@ describe("a mail is as long and as widely sent as its provider takes", () => {
       }).pipe(Effect.flip);
       assert.include(gmail.message, "Gmail takes a mail of up to 25 MB");
     }),
+  );
+
+  it.effect("weighs a mail exactly as many bytes as its provider is handed", () =>
+    Effect.gen(function* () {
+      const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const attachmentId = `kin-chat-${NodeCrypto.randomUUID()}-pdf`;
+      const bytes = NodeCrypto.randomBytes(100_003);
+      yield* fs.makeDirectory(attachmentsDir, { recursive: true });
+      yield* fs.writeFile(NodePath.join(attachmentsDir, `${attachmentId}.pdf`), bytes);
+      const mail: Email = {
+        _tag: "email",
+        from: { address: ACCOUNT, name: "Rhea Okafor-Lind" },
+        to: ["ravi@lumen.example", "dev@lumen.example"],
+        cc: ["meera@juniper.example"],
+        subject: "Änderung der Rechnung, quarter two",
+        body: "Die Zahlen stehen unten. ✓\n".repeat(301),
+        threadId: "thread-1",
+        inReplyTo: "<m-1@lumen.example>",
+        references: "<m-0@lumen.example> <m-1@lumen.example>",
+        thread: null,
+        quoted: "> On Monday Ravi wrote:\n> Could you resend it?",
+        attachments: [
+          {
+            key: "INV-7",
+            recordId: "rec-7",
+            version: 1,
+            attachmentId,
+            sha256: NodeCrypto.createHash("sha256").update(bytes).digest("hex"),
+            name: "INV-7.pdf",
+            mimeType: "application/pdf",
+            bytes: bytes.byteLength,
+            label: null,
+            entryRecordId: null,
+          },
+        ],
+      };
+      for (const [provider, onWire] of [
+        [googleMail, (raw: string) => Buffer.byteLength(raw)],
+        [microsoftMail, (raw: string) => Buffer.from(raw).toString("base64").length],
+      ] as const) {
+        let raw = "";
+        yield* sendMail(
+          {
+            ...provider,
+            sendMessage: (_http, _token, message) => {
+              raw = message.raw;
+              return Effect.succeed({ messageId: null, threadId: null, eventId: null });
+            },
+          },
+          {} as HttpClient.HttpClient,
+          "tok",
+          mail,
+          { account: ACCOUNT, addresses: [ACCOUNT] },
+          (request) => request,
+        );
+        assert.strictEqual(mailSize(provider, mail), onWire(raw));
+      }
+    }).pipe(
+      Effect.provide(
+        ServerConfig.layerTest(process.cwd(), { prefix: "kin-mail-size-" }).pipe(
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      ),
+    ),
   );
 });
