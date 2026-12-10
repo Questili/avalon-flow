@@ -15,8 +15,11 @@ const host = vi.hoisted(() => ({
     readonly paused?: object;
   }>,
   calls: [] as Array<string>,
-  /** What the next pause leaves running: agent ids, or `"unnamed"` for an older host's error. */
-  leaves: [] as Array<ReadonlyArray<string> | "unnamed">,
+  /**
+   * What the next pause leaves running: agent ids, `"unnamed"` for an older host's error, or
+   * `"ended"` for an error naming work the host's read then finds stopped.
+   */
+  leaves: [] as Array<ReadonlyArray<string> | "unnamed" | "ended">,
   /** What still runs, as the host's pause state says it now; null while nothing does. */
   running: null as ReadonlyArray<string> | null,
   show: () => {},
@@ -83,7 +86,8 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
       act(input);
       const leaves = name === "pause" ? host.leaves.shift() : undefined;
       // The host reads what still runs again on each press; an older host never says.
-      host.running = leaves === undefined || leaves === "unnamed" ? null : leaves;
+      host.running =
+        leaves === undefined || leaves === "unnamed" || leaves === "ended" ? null : leaves;
       if (leaves === undefined) return R.success(state());
       const message =
         "Avalon Flow is paused, but some running work could not be stopped. Try again.";
@@ -94,7 +98,12 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
             : new KinChatError({
                 reason: "unavailable",
                 message,
-                stillRunning: { agents: leaves.map((id) => KinAgentId.make(id)), other: false },
+                stillRunning: {
+                  agents: (leaves === "ended" ? ["ledger"] : leaves).map((id) =>
+                    KinAgentId.make(id),
+                  ),
+                  other: false,
+                },
               }),
         ),
       );
@@ -273,6 +282,20 @@ describe("Settings → Stop all agents", () => {
     await expect.element(page.getByText(/^That didn.t go through\./)).toBeVisible();
     await expect.element(page.getByText("All agents are stopped.")).toBeVisible();
     await snap("before-generic");
+    expect(page.getByText(/still running/).elements()).toHaveLength(0);
+  });
+
+  it("keeps a failed press's line when the host's read finds nothing still running", async () => {
+    setup(team);
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <KinStopSetting />
+      </AppAtomRegistryProvider>,
+    );
+    host.leaves.push("ended");
+    await stopAll();
+    await expect.element(page.getByText(/^That didn.t go through\./)).toBeVisible();
+    await expect.element(page.getByText("All agents are stopped.")).toBeVisible();
     expect(page.getByText(/still running/).elements()).toHaveLength(0);
   });
 

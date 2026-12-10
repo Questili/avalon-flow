@@ -1,11 +1,5 @@
-import {
-  KinChatError,
-  type KinLeadProfile,
-  type KinOrgState,
-  type KinStillRunning,
-} from "@t3tools/contracts";
+import type { KinLeadProfile, KinOrgState, KinStillRunning } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-import * as Schema from "effect/Schema";
 import { mFallback, msg, part, plural, type M } from "gt-i18n";
 
 import { kinAgentGroups } from "./kinAgentRetire.ts";
@@ -63,15 +57,6 @@ export function kinPausedAgents(leads: ReadonlyArray<KinLeadProfile>): KinPaused
 }
 
 export type KinStopBusy = "stop" | "resume" | null;
-
-const isKinChatError = Schema.is(KinChatError);
-
-/**
- * Whether a failed pause came from a host that tracks what still runs: its pause state then says
- * so, and the row needs no failure line. An older host's error doesn't, so the row keeps one.
- */
-export const kinPauseLeftRunning = (error: unknown): boolean =>
-  isKinChatError(error) && error.reason === "unavailable" && error.stillRunning !== undefined;
 
 /** The still-running work as the row names it: agents this viewer knows by name, then the rest. */
 export interface KinStillRunningNames {
@@ -203,7 +188,8 @@ export function kinStopRow(input: {
           busy: busy !== null,
         }
       : null,
-    problem,
+    // A failure shows unless the row already names what still runs.
+    problem: left === null ? problem : null,
   };
 }
 
@@ -214,7 +200,7 @@ export function kinStillRunningNames(
 ): KinStillRunningNames | null {
   if (left === undefined) return null;
   const names: Array<string> = [];
-  let unnamedAgents = 0;
+  let unnamedAgents = left.hiddenAgents ?? 0;
   for (const agentId of left.agents) {
     const name = nameOfAgent?.(agentId) ?? null;
     if (name === null) unnamedAgents += 1;

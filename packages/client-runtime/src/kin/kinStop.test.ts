@@ -1,6 +1,5 @@
 import {
   KinAgentId,
-  KinChatError,
   KinOrgId,
   KinPersonId,
   type KinOrgState,
@@ -11,7 +10,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   KIN_STOP,
-  kinPauseLeftRunning,
   kinStillRunningLine,
   kinStopChatLine,
   kinStopNotice,
@@ -145,15 +143,26 @@ describe("the company stop switch", () => {
     expect(kinStopNotice(null, "Finance was retired.")).toBe("Finance was retired.");
   });
 
-  it("drops the failure line only for a host that tracks what still runs", () => {
-    const left = { agents: [KinAgentId.make("ledger")], other: false };
-    const message = "Avalon Flow is paused, but some running work could not be stopped. Try again.";
+  it("hides a failed press's line only while the row names what still runs", () => {
+    const problem = "Avalon Flow is paused, but some running work could not be stopped. Try again.";
+    // The host's read finds nothing running, or an older host doesn't say: the failure shows.
+    expect(row(stopped(null), { problem })).toMatchObject({ stillRunning: null, problem });
     expect(
-      kinPauseLeftRunning(new KinChatError({ reason: "unavailable", message, stillRunning: left })),
-    ).toBe(true);
-    // An older host leaves it out: the row keeps today's line.
-    expect(kinPauseLeftRunning(new KinChatError({ reason: "unavailable", message }))).toBe(false);
-    expect(kinPauseLeftRunning(new Error("socket closed"))).toBe(false);
+      row(stopped(null, { agents: [KinAgentId.make("ledger")], other: false }), { problem }),
+    ).toMatchObject({ stillRunning: { names: ["Ledger"] }, problem: null });
+  });
+
+  it("counts running agents a member may not see as other agents", () => {
+    const view = row(
+      stopped(null, { agents: [KinAgentId.make("ledger")], other: false, hiddenAgents: 2 }),
+    );
+    expect(view).toMatchObject({
+      stillRunning: { names: ["Ledger"], unnamedAgents: 2, other: false },
+    });
+    if (view._tag !== "stopped" || view.stillRunning === null) throw new Error("not stopped");
+    expect(kinStillRunningLine(view.stillRunning, "en")).toBe(
+      "Paused, but these are still running: Ledger and 2 other agents. Try again.",
+    );
   });
 
   it("says what the pause state says still runs, with Try again beside Resume", () => {

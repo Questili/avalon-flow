@@ -5,14 +5,12 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import type { M } from "gt-i18n";
 import { useState } from "react";
 
-import { squashAtomCommandFailure } from "../../state/runtime.ts";
 import { kinListSend } from "../kinLists.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
 import {
   kinPausedAgents,
   kinStopChatLine,
   kinStopReason,
-  kinPauseLeftRunning,
   kinStillRunningLine,
   kinStillRunningNames,
   kinStopRow,
@@ -50,19 +48,9 @@ export function makeKinStopHooks<R, ER>(app: KinHookApp<R, ER>) {
     ) => {
       setBusy(kind);
       setProblem(null);
-      const caught = { leftRunning: false };
-      const outcome = await kinListSend({
-        online: () => kinHostConnected(environmentId),
-        send: async () => {
-          const result = await send();
-          if (kind === "stop" && AsyncResult.isFailure(result))
-            caught.leftRunning = kinPauseLeftRunning(squashAtomCommandFailure(result));
-          return result;
-        },
-      });
+      const outcome = await kinListSend({ online: () => kinHostConnected(environmentId), send });
       setBusy(null);
-      // A pause that left work running says so through the pause state; an older host's doesn't.
-      if (!outcome.ok && !caught.leftRunning) setProblem(outcome.problem);
+      if (!outcome.ok) setProblem(outcome.problem);
       refresh();
     };
     const people = Option.getOrNull(AsyncResult.value(profiles))?.profiles ?? [];
