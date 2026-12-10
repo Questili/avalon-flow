@@ -2476,10 +2476,11 @@ describe("Round 3: a teammate's held ask on a company connection", () => {
           assert.include(told.wakes[0]!.stamp ?? "", "refund_payment");
           assert.include(told.text ?? "", "confirmed refund_payment on PostHog, and it ran");
           assert.include(told.text ?? "", 'refunded {\\"amount\\":25}');
-          assert.isTrue(
-            yield* heldResultShown(h.orgId, told.askId, "mate-dm"),
-            "the woken turn is marked as having read the result",
-          );
+          // The wake shows the result, so its turn is marked as a read of it, with the stamp
+          // stored beside the result: the tool's own answer is outside text.
+          const read = yield* heldResultShown(h.orgId, told.askId, "mate-dm");
+          assert.isDefined(read, "the woken turn is marked as having read the result");
+          assert.include(read?.outside ?? "", "PostHog");
           // The owner sees it ran: the card's outcome says so.
           const after = JSON.parse((yield* h.widgetOf(asked.ask!.widgetId!)).state) as {
             send: { outcome: { state: string } | null };
@@ -2948,7 +2949,7 @@ describe("Round 4: what the owner sees, shared chats, every asker, and dispatch"
           assert.lengthOf(h.vendorCalls("list_orders"), 2);
           const toldGroup = yield* h.toldInMateChat(closed.ask!.widgetId!, g.chatId);
           assert.notInclude(toldGroup.text ?? "", "list_orders:ok");
-          assert.isFalse(yield* heldResultShown(h.orgId, toldGroup.askId, g.chatId));
+          assert.isUndefined(yield* heldResultShown(h.orgId, toldGroup.askId, g.chatId));
 
           // In her own chat, which only owners read, nothing changes: it runs without a card.
           const own = yield* h.mateAsks(
