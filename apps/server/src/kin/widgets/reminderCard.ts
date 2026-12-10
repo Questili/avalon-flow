@@ -26,6 +26,15 @@ const decodeSnapshot = Schema.decodeUnknownEffect(SnapshotJson);
 const encodeSnapshot = Schema.encodeEffect(SnapshotJson);
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 
+/** Run states a reminder card's Done or Snooze may still settle: due, or not yet marked fired. */
+export const REMINDER_LIVE_STATES: ReadonlyArray<string> = [
+  "armed",
+  "heads_up",
+  "grace",
+  "reminded",
+  "snoozed",
+];
+
 const isReminderAction = (actionId: string): actionId is KinReminderCardAction =>
   KIN_REMINDER_CARD_ACTIONS.some((action) => action === actionId);
 
@@ -102,13 +111,17 @@ export const applyReminderTap = Effect.fn("KinReminderCard.apply")(function* (
   if (card.status === "done") return yield* invalid("This reminder is already done.");
   const orgId = widget.orgId;
   yield* scheduledMoved(orgId);
-  const [run] = yield* sql<{ state: string; snapshot: string }>`SELECT state,
-      snapshot_json AS snapshot FROM kin_deferral_runs
+  const [run] = yield* sql<{ state: string; dueAt: number | null; snapshot: string }>`SELECT
+      state, due_at AS "dueAt", snapshot_json AS snapshot FROM kin_deferral_runs
     WHERE org_id = ${orgId} AND item_id = ${card.itemId} AND on_due = 'remind' ORDER BY item_id`;
-  const current = run !== undefined && (run.state === "reminded" || run.state === "snoozed");
+  // This card's run is the one still at its due; a run re-armed for a new due has moved on.
+  // A tap settles it on the run row, so the card is only ever a view of it.
+  const current =
+    run !== undefined &&
+    run.dueAt === Date.parse(card.dueAt) &&
+    REMINDER_LIVE_STATES.includes(run.state);
   const triggerId = deferralTriggerId(card.itemId, "due");
   if (action === "done") {
-    // A run that moved on (re-armed for a new due time) is not this card's to finish.
     if (current && run !== undefined) {
       yield* sql`UPDATE kin_deferral_runs SET state = 'done', updated_at = ${now}
         WHERE org_id = ${orgId} AND item_id = ${card.itemId} AND state = ${run.state}`;

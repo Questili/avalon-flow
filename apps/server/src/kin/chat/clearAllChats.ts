@@ -14,6 +14,9 @@ import type { Fragment } from "effect/sql/Statement";
 
 import * as Audit from "../audit/Audit.ts";
 import { syncAskOperations } from "../operations/Operations.ts";
+import { pauseTriggers } from "../triggers/KinTriggerStore.ts";
+import { deferralTriggerId } from "../triggers/deferrals.ts";
+import { REMINDER_LIVE_STATES } from "../widgets/reminderCard.ts";
 import { CLEARED_ASK_REASON } from "./clearedRefs.ts";
 import { KinChatRepository } from "./KinChatRepository.ts";
 import { keepFileAccess } from "./keptFiles.ts";
@@ -361,6 +364,65 @@ const blankDrafts = (sql: SqlClient.SqlClient, orgId: KinOrgId, nowMs: number) =
     WHERE org_id = ${orgId} AND state = 'stale' AND reason = ${CLEARED_ASK_REASON}
       AND decided_at = ${nowMs} AND json_valid(payload_json)`;
 
+/** What the dry run says of runs whose outcome a card alone held. */
+export const KEPT_OUTCOMES = "finished reminders and follow-ups keep their outcome";
+
+/**
+ * A reminder or follow-up settled on its card while its run still reads live at that card's due
+ * (a Done the run never got): the run takes the card's outcome before the card goes, so it is
+ * not shown as due, offered or fired again. A run that moved to another due is not that card's.
+ */
+const keepCardOutcomes = Effect.fn("KinClearAllChats.keepCardOutcomes")(function* (
+  orgId: KinOrgId,
+  nowMs: number,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const done = yield* sql<{ itemId: string }>`UPDATE kin_deferral_runs SET state = 'done',
+      updated_at = ${nowMs}
+    WHERE org_id = ${orgId} AND on_due = 'remind'
+      AND state IN ${sql.in(REMINDER_LIVE_STATES)}
+      AND EXISTS (SELECT 1 FROM kin_widgets w WHERE w.org_id = kin_deferral_runs.org_id
+        AND w.type = 'reminder'
+        AND w.widget_id = 'reminder:' || kin_deferral_runs.org_id || ':'
+          || kin_deferral_runs.item_id || ':' || kin_deferral_runs.due_at
+        AND json_valid(w.state_json) AND json_extract(w.state_json, '$.status') = 'done')
+    RETURNING item_id AS "itemId"`;
+  const settled = (closed: ReadonlyArray<string>, states: ReadonlyArray<string>) =>
+    sql`state IN ${sql.in(states)} AND EXISTS (SELECT 1 FROM kin_widgets w
+      WHERE w.org_id = kin_deferral_runs.org_id AND w.type = 'deferral'
+        AND w.widget_id = 'deferral:' || kin_deferral_runs.org_id || ':' || kin_deferral_runs.item_id
+        AND json_valid(w.state_json)
+        AND json_extract(w.state_json, '$.closed') IN ${sql.in(closed)}
+        AND round(unixepoch(json_extract(w.state_json, '$.dueAt'), 'subsec') * 1000)
+          = kin_deferral_runs.due_at)`;
+  const live = ["armed", "heads_up", "grace", "asked", "snoozed"];
+  const stopped = yield* sql<{ itemId: string }>`UPDATE kin_deferral_runs SET state = 'undone',
+      updated_at = ${nowMs}
+    WHERE org_id = ${orgId} AND ${settled(["cancelled", "undone"], live)}
+    RETURNING item_id AS "itemId"`;
+  const started = yield* sql<{ itemId: string }>`UPDATE kin_deferral_runs SET state = 'started',
+      updated_at = ${nowMs}
+    WHERE org_id = ${orgId} AND ${settled(["started"], ["armed", "heads_up", "grace", "asked"])}
+    RETURNING item_id AS "itemId"`;
+  const items = [...done, ...stopped, ...started].map((row) => row.itemId);
+  if (items.length > 0) {
+    // Their fires stop as a tap's would: Done clears the next run, a cancel pauses both.
+    yield* sql`UPDATE kin_triggers SET next_run_at = NULL, updated_at = max(updated_at, ${nowMs})
+      WHERE org_id = ${orgId} AND trigger_id IN ${sql.in(
+        items.map((itemId) => deferralTriggerId(itemId, "due")),
+      )}`;
+    yield* pauseTriggers(
+      orgId,
+      stopped.flatMap((row) => [
+        deferralTriggerId(row.itemId, "heads_up"),
+        deferralTriggerId(row.itemId, "due"),
+      ]),
+      nowMs,
+    );
+  }
+  return items.length;
+});
+
 /** Every step of the clear, in the caller's transaction. */
 const clearInTransaction = Effect.fn("KinClearAllChats.clearInTransaction")(function* <E, R>(
   orgId: KinOrgId,
@@ -392,6 +454,9 @@ const clearInTransaction = Effect.fn("KinClearAllChats.clearInTransaction")(func
     yield* sql`UPDATE kin_events SET state = 'queued', wakeup_id = NULL WHERE org_id = ${orgId}
       AND wakeup_id IN ${sql.in(ids)} AND state = 'claimed'`;
   }
+
+  // Before any card goes: an outcome only a card held moves onto its run.
+  const keptOutcomes = yield* keepCardOutcomes(orgId, nowMs);
 
   // Only chats with something in them, so a second run changes nothing.
   const chats = yield* sql<{ chatId: string }>`SELECT c.chat_id AS "chatId" FROM kin_chats c
@@ -507,11 +572,12 @@ const clearInTransaction = Effect.fn("KinClearAllChats.clearInTransaction")(func
 
   const after = yield* tableCounts();
   const statesAfter = yield* stateCounts(orgId);
-  const changed = Object.fromEntries(
-    Object.entries(statesBefore).flatMap(([what, count]) =>
+  const changed = Object.fromEntries([
+    ...Object.entries(statesBefore).flatMap(([what, count]) =>
       count - (statesAfter[what] ?? 0) > 0 ? [[what, count - (statesAfter[what] ?? 0)]] : [],
     ),
-  );
+    ...(keptOutcomes > 0 ? [[KEPT_OUTCOMES, keptOutcomes]] : []),
+  ]);
   const tables = [...before].map(([table, rows]) => ({
     table,
     before: rows,

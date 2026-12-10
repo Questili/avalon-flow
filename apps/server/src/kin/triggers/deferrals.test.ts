@@ -2,7 +2,7 @@ import * as KinWhy from "../why/KinWhy.ts";
 import * as Handler from "../handler/KinHandler.ts";
 import { KinDeferralSweep } from "../handler/kinds/deferral.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, it } from "@effect/vitest";
+import { assert, describe, it } from "@effect/vitest";
 import {
   KinAgentId,
   KinChatId,
@@ -13,6 +13,7 @@ import {
   KinMemoryItemId,
   KinPersonId,
   KinWakeupId,
+  type KinWidget,
   KinWidgetId,
   kinReminderWidgetId,
   KIN_ASKER_ONLY_REFUSAL,
@@ -37,6 +38,7 @@ import * as Sqlite from "../../persistence/Sqlite.ts";
 import * as Scheduler from "../../scheduling/Scheduler.ts";
 import * as Vcs from "../../vcs/VcsProcess.ts";
 import * as Chat from "../chat/KinChatService.ts";
+import { KEPT_OUTCOMES, runClearInTransaction } from "../chat/clearAllChats.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import { iso } from "../dayText.ts";
 import { ADDRESS_IN_TITLE, outsideSource, snapshotSource } from "../lead/OutsideContent.ts";
@@ -3342,4 +3344,224 @@ it.effect("Start again on a follow-up card goes through the follow-up list's che
       assert.equal(closed.failure.message, "This follow-up can't be started again.");
     assert.equal((yield* runOf("def-2"))?.state, "undone");
   }).pipe(Effect.provide(layerFor([hiddenSubject, closedSubject])));
+});
+
+// The 11 Dec walk: a reminder came due and was marked Done, yet its run read armed, and after
+// `kin chats clear-all` Scheduled showed it "Due now" again: the Done was on the card alone.
+describe("clearing every chat keeps what reminders and follow-ups came to", () => {
+  const clear = runClearInTransaction(orgId, () => Effect.void);
+  const scheduledRow = (itemId: string) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const [row] = yield* scheduleRows(sql, orgId, { id: scheduledId("once", itemId) });
+      return row === undefined ? undefined : { completed: row.completed, state: row.dueState };
+    });
+  const dueTrigger = (itemId: string) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const [row] = yield* sql<{ enabled: number; nextRunAt: number | null }>`SELECT enabled,
+          next_run_at AS "nextRunAt" FROM kin_triggers
+        WHERE org_id = ${orgId} AND trigger_id = ${`deferral:${itemId}:due`}`;
+      return row;
+    });
+  const reminderLines = Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const [row] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_messages
+      WHERE org_id = ${orgId} AND body LIKE 'Reminder:%'`;
+    return row?.n ?? 0;
+  });
+  /** A person's reminder, fired and its card posted (`Reminder: …`, no lead). */
+  const fired = (itemId: string) =>
+    Effect.gen(function* () {
+      yield* tick(dueAt);
+      assert.equal((yield* runOf(itemId))?.state, "reminded");
+      return yield* reminderCard(itemId, dueAt);
+    });
+  const tapDone = (card: KinWidget, id = "done") =>
+    Effect.gen(function* () {
+      return yield* (yield* Chat.KinChatService).act(owner, {
+        widgetId: card.widgetId,
+        revision: card.revision,
+        actionId: "done",
+        value: card.state && (card.state as { itemId: string }).itemId,
+        clientActionId: id,
+      });
+    });
+  /** The live host's rows as found: a Done card over a run that reads armed at that due. */
+  const asFound = (itemId: string) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE kin_deferral_runs SET state = 'armed'
+        WHERE org_id = ${orgId} AND item_id = ${itemId}`;
+    });
+
+  it.effect(
+    "a Done reminder whose run still read armed stays finished and never fires again",
+    () => {
+      const remind = makeDeferral("def-anita", { on_due: "remind", said_by: "owner-a" });
+      return Effect.gen(function* () {
+        yield* setup();
+        const service = yield* TriggerService.KinTriggerService;
+        yield* service.syncItem(remind);
+        yield* tapDone(yield* fired("def-anita"));
+        yield* asFound("def-anita");
+        assert.deepStrictEqual(yield* scheduledRow("def-anita"), { completed: 0, state: "armed" });
+
+        const report = yield* clear;
+        assert.strictEqual(report.changed[KEPT_OUTCOMES], 1);
+        assert.equal((yield* runOf("def-anita"))?.state, "done");
+        assert.deepStrictEqual(yield* scheduledRow("def-anita"), { completed: 1, state: "done" });
+        assert.isNull((yield* dueTrigger("def-anita"))?.nextRunAt);
+        // Starting again re-reads memory (still open at that due) and changes nothing.
+        yield* service.syncOrg(orgId, [remind]);
+        assert.equal((yield* runOf("def-anita"))?.state, "done");
+        yield* tick(dueAt + 2 * 24 * 60 * 60_000);
+        assert.equal(yield* reminderLines, 0);
+        assert.equal((yield* runOf("def-anita"))?.state, "done");
+      }).pipe(Effect.provide(layerFor([remind])));
+    },
+  );
+
+  it.effect("a resync after Done neither arms the reminder again nor fires it twice", () => {
+    const remind = makeDeferral("def-resync", { on_due: "remind", said_by: "owner-a" });
+    return Effect.gen(function* () {
+      yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      const service = yield* TriggerService.KinTriggerService;
+      yield* service.syncItem(remind);
+      yield* tapDone(yield* fired("def-resync"));
+      assert.equal(yield* reminderLines, 1);
+      // A trigger turned off underneath it (as a retired agent's hold does) makes memory's plan
+      // read stale; memory still holds the item open at the same due.
+      yield* sql`UPDATE kin_triggers SET enabled = 0
+        WHERE org_id = ${orgId} AND trigger_id = 'deferral:def-resync:due'`;
+      yield* service.syncOrg(orgId, [remind]);
+      assert.equal((yield* runOf("def-resync"))?.state, "done");
+      assert.deepStrictEqual(yield* scheduledRow("def-resync"), { completed: 1, state: "done" });
+      yield* tick(dueAt + 60 * 60_000);
+      assert.equal(yield* reminderLines, 1);
+    }).pipe(Effect.provide(layerFor([remind])));
+  });
+
+  it.effect("Done on a reminder settles its run even when the run still read armed", () => {
+    const remind = makeDeferral("def-tap", { on_due: "remind", said_by: "owner-a" });
+    return Effect.gen(function* () {
+      yield* setup();
+      yield* (yield* TriggerService.KinTriggerService).syncItem(remind);
+      const card = yield* fired("def-tap");
+      yield* asFound("def-tap");
+      yield* tapDone(card);
+      assert.equal((yield* runOf("def-tap"))?.state, "done");
+      assert.isNull((yield* dueTrigger("def-tap"))?.nextRunAt);
+      assert.deepStrictEqual(yield* scheduledRow("def-tap"), { completed: 1, state: "done" });
+    }).pipe(Effect.provide(layerFor([remind])));
+  });
+
+  it.effect("a Done card leaves a run that moved to a new due alone, through the clear too", () => {
+    const remind = makeDeferral("def-moved", { on_due: "remind", said_by: "owner-a" });
+    return Effect.gen(function* () {
+      yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      yield* (yield* TriggerService.KinTriggerService).syncItem(remind);
+      const card = yield* fired("def-moved");
+      const later = dueAt + 24 * 60 * 60_000;
+      yield* sql`UPDATE kin_deferral_runs SET state = 'armed', due_at = ${later}
+        WHERE org_id = ${orgId} AND item_id = 'def-moved'`;
+      yield* tapDone(card);
+      assert.deepStrictEqual(yield* runOf("def-moved"), { state: "armed", dueAt: later });
+      const report = yield* clear;
+      assert.isUndefined(report.changed[KEPT_OUTCOMES]);
+      assert.deepStrictEqual(yield* runOf("def-moved"), { state: "armed", dueAt: later });
+    }).pipe(Effect.provide(layerFor([remind])));
+  });
+
+  it.effect("a follow-up cancelled or started on its card stays so through the clear", () => {
+    const stopped = makeDeferral("def-stop", { on_due: "ask" });
+    const begun = makeDeferral("def-begun", { on_due: "ask" });
+    return Effect.gen(function* () {
+      yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      const repo = yield* Repository.KinChatRepository;
+      const service = yield* TriggerService.KinTriggerService;
+      for (const entry of [stopped, begun]) yield* service.syncItem(entry);
+      yield* tick(dueAt);
+      assert.equal((yield* runOf("def-stop"))?.state, "asked");
+      // Each card closed by its tap; each run as the live host may hold it, still asked.
+      for (const [itemId, closed] of [
+        ["def-stop", "cancelled"],
+        ["def-begun", "started"],
+      ] as const) {
+        const widget = Option.getOrThrow(
+          yield* repo.getWidget({ orgId, widgetId: widgetFor(itemId) }),
+        );
+        yield* repo.updateWidget({
+          ...widget,
+          audience: "chat",
+          state: { ...(widget.state as object), actions: [], closed },
+          expectedRevision: widget.revision,
+          closedAt: iso(dueAt),
+          updatedAt: iso(dueAt),
+        });
+      }
+      const report = yield* clear;
+      assert.strictEqual(report.changed[KEPT_OUTCOMES], 2);
+      assert.equal((yield* runOf("def-stop"))?.state, "undone");
+      assert.equal((yield* runOf("def-begun"))?.state, "started");
+      assert.deepStrictEqual(yield* dueTrigger("def-stop"), { enabled: 0, nextRunAt: null });
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM kin_widgets WHERE org_id = ${orgId} AND type = 'deferral'`,
+        0,
+      );
+      yield* service.syncOrg(orgId, [stopped, begun]);
+      assert.equal((yield* runOf("def-stop"))?.state, "undone");
+      assert.equal((yield* runOf("def-begun"))?.state, "started");
+      const before = yield* starts();
+      yield* tick(dueAt + 7 * 24 * 60 * 60_000);
+      assert.lengthOf(yield* starts(), before.length);
+    }).pipe(Effect.provide(layerFor([stopped, begun])));
+  });
+
+  it.effect("a reminder still to come survives the clear and fires once at its time", () => {
+    const remind = makeDeferral("def-later", { on_due: "remind", said_by: "owner-a" });
+    return Effect.gen(function* () {
+      yield* setup();
+      const service = yield* TriggerService.KinTriggerService;
+      yield* service.syncItem(remind);
+      const report = yield* clear;
+      assert.isUndefined(report.changed[KEPT_OUTCOMES]);
+      assert.equal((yield* runOf("def-later"))?.state, "armed");
+      assert.deepStrictEqual(yield* scheduledRow("def-later"), { completed: 0, state: "armed" });
+      yield* service.syncOrg(orgId, [remind]);
+      yield* tick(dueAt - 60_000);
+      assert.equal(yield* reminderLines, 0);
+      yield* tick(dueAt);
+      yield* tick(dueAt + 60 * 60_000);
+      assert.equal(yield* reminderLines, 1);
+      assert.equal((yield* runOf("def-later"))?.state, "reminded");
+      // The person sees it as a new reminder card in their chat, as before the clear.
+      assert.deepInclude((yield* reminderCard("def-later", dueAt)).state, { status: "due" });
+    }).pipe(Effect.provide(layerFor([remind])));
+  });
+
+  it.effect("the dry run counts them and changes nothing; a second clear finds nothing", () => {
+    const remind = makeDeferral("def-dry", { on_due: "remind", said_by: "owner-a" });
+    return Effect.gen(function* () {
+      yield* setup();
+      yield* (yield* TriggerService.KinTriggerService).syncItem(remind);
+      yield* tapDone(yield* fired("def-dry"));
+      yield* asFound("def-dry");
+
+      const dry = yield* runClearInTransaction(orgId, (report) =>
+        Effect.fail({ dryRun: report }),
+      ).pipe(Effect.flip);
+      assert.strictEqual("dryRun" in dry ? dry.dryRun.changed[KEPT_OUTCOMES] : undefined, 1);
+      assert.equal((yield* runOf("def-dry"))?.state, "armed");
+
+      assert.strictEqual((yield* clear).changed[KEPT_OUTCOMES], 1);
+      const again = yield* clear;
+      assert.isUndefined(again.changed[KEPT_OUTCOMES]);
+      assert.isTrue(again.empty);
+      assert.equal((yield* runOf("def-dry"))?.state, "done");
+    }).pipe(Effect.provide(layerFor([remind])));
+  });
 });
