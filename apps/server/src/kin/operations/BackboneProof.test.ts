@@ -3252,6 +3252,20 @@ describe("Round 6: a connection closed to teammates in a chat they read", () => 
           assert.lengthOf(held, 0);
           assert.lengthOf(h.vendorCalls("list_orders"), 0);
 
+          // A person's own connection is not the company's: named in the group it is never
+          // called "closed to teammates", and PostHog is still the company's only one.
+          yield* h.sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, kind, url,
+              url_host, auth, auth_header, reach, state, created_at, updated_at, listed_at, person_id)
+            SELECT org_id, 'conn_own_tooling', preset, 'Own Tooling', kind, url, url_host, auth,
+              auth_header, reach, state, created_at, updated_at, listed_at, ${h.memberId}
+            FROM kin_connections WHERE org_id = ${h.orgId} AND connection_id = ${h.companyId}`;
+          const personal = yield* h.connections
+            .tools(ownerTurn.scope, { connection: "conn_own_tooling" })
+            .pipe(Effect.flip);
+          assert.notInclude(personal.message, "closed to teammates");
+          const stillListed = yield* h.connections.tools(ownerTurn.scope, {}).pipe(Effect.flip);
+          assert.strictEqual(stillListed.message, CLOSED_TO_TEAMMATES("PostHog"));
+
           // In her own chat, which only owners read, it runs as before.
           const own = yield* h.mateAsks(
             "list_orders",
