@@ -19,6 +19,7 @@ import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Ref from "effect/Ref";
@@ -36,6 +37,7 @@ import * as Cache from "../memory/MemoryCache.ts";
 import * as Queue from "./KinEventQueue.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import * as Budget from "./KinBudget.ts";
+import { ownerLevelPeople } from "../people/KinAccess.ts";
 import { workLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { seed, orgId, agentId } from "./WakeupRunner.testkit.ts";
 
@@ -749,6 +751,53 @@ describe("KinBudget", () => {
       yield* sql`UPDATE kin_events SET wakeup_id = ${hers}, state = 'done' WHERE event_id = 'asha'`;
       yield* budget.charge({ orgId, wakeupId: hers, usage });
       assert.include(yield* budget.get(orgId), { ownerUnits: 111, teammateUnits: 111 });
+    }).pipe(Effect.provide(layer)),
+  );
+  it.effect("a co-owner demoted while their message waits is admitted as a teammate", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const budget = yield* Budget.KinBudget;
+      const queue = yield* Queue.KinEventQueue;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access) VALUES ('asha', ${orgId}, 'asha', 'Asha', '1970-01-01T00:00:00.000Z', 'co_owner')`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at) VALUES ('asha-member', ${orgId}, 'owner-chat', 'person', 'asha', 'member', '1970-01-01T00:00:00.000Z')`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at) VALUES ('lead-member', ${orgId}, 'owner-chat', 'agent', ${agentId}, 'member', '1970-01-01T00:00:00.000Z')`;
+      // The company has nothing left today and no teammates' limit of its own.
+      yield* budget.set(owner, { orgId, limits: { leadUnits: 0, workerUnits: 0 } });
+      yield* queue.enqueue({
+        _tag: "chat.message",
+        orgId,
+        agentId,
+        eventId: KinEventId.make("asha-asks"),
+        receivedAt: DateTime.makeUnsafe(0),
+        dedupeKey: "asha-asks",
+        provenance: {
+          _tag: "human",
+          personId: KinPersonId.make("asha"),
+          memberId: KinMemberId.make("asha-member"),
+        },
+        chatId: KinChatId.make("owner-chat"),
+        messageId: KinMessageId.make("message-asha-asks"),
+      });
+      assert.deepStrictEqual(
+        yield* sql`SELECT priority FROM kin_events WHERE event_id = 'asha-asks'`,
+        [{ priority: "P0" }],
+      );
+      yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = 'asha'`;
+      const claiming = yield* queue
+        .claim({ orgId, agentId, wakeupId: KinWakeupId.make("asha-turn"), model: "cheap" })
+        .pipe(Effect.scoped, Effect.forkChild);
+      yield* TestClock.adjust("2 seconds");
+      const [claimed] = yield* Fiber.join(claiming);
+      assert.strictEqual(claimed?.priority, "P2");
+      // As the wake-up admits it: by the priority claimed and who asked, read now.
+      const ownerLevel = new Set(yield* ownerLevelPeople(orgId));
+      const asker = Budget.askedByTeammate(claimed!, ownerLevel) ? "teammate" : "owner";
+      assert.strictEqual(asker, "teammate");
+      assert.include(yield* budget.admit(orgId, claimed!.priority, asker), {
+        allowed: false,
+        heldBy: "teammates",
+      });
     }).pipe(Effect.provide(layer)),
   );
   it.effect("bills held by the limit add no line to the chat: their batch's card says it", () =>
