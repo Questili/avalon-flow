@@ -347,6 +347,8 @@ function KinFilePicture(props: {
         source={{ uri: local.uri }}
         contentFit="contain"
         style={{ width: "100%", aspectRatio: 4 / 3 }}
+        // A kind this phone can't draw (TIFF on Android): no empty box, the row still opens it.
+        onError={() => setLocal("failed")}
       />
     </Pressable>
   );
