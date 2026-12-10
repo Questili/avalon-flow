@@ -710,6 +710,7 @@ const samples = {
   KinStillRunning: [
     { agents: [], other: true },
     { agents: ["agent-1", "agent-2"], other: false },
+    { agents: ["agent-1"], other: false, hiddenAgents: 2 },
   ],
   KinChatTaskState: ["open", "doing", "waiting", "done", "dropped"],
   KinChatTaskRef: [

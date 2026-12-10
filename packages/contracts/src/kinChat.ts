@@ -1513,11 +1513,13 @@ export type KinChatStopAllResult = typeof KinChatStopAllResult.Type;
 
 /**
  * During a company pause, the work still running: the agents whose runs no stop has reached, and
- * whether work with no agent (memory tidy-up, scheduled routines) still runs too.
+ * whether work with no agent (memory tidy-up, scheduled routines) still runs too. `hiddenAgents`
+ * counts running agents left out of `agents` because the reader may not see them.
  */
 export const KinStillRunning = Schema.Struct({
   agents: Schema.Array(KinAgentId),
   other: Schema.Boolean,
+  hiddenAgents: Schema.optionalKey(NonNegativeInt),
 });
 export type KinStillRunning = typeof KinStillRunning.Type;
 
