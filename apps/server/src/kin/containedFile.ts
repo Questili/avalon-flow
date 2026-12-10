@@ -1183,22 +1183,23 @@ const openFromAnchoredDirectory = async (
     if (code === "ELOOP" || code === "EMLINK") return { _tag: "refused", code: "symlink" };
     return { _tag: "refused", code: "unreadable" };
   }
-  const refuse = async (code: ContainedFileRefusalCode): Promise<AnchoredChildRefusal> => {
+  const closeRefused = async (code: ContainedFileRefusalCode): Promise<AnchoredChildRefusal> => {
     await handle.close().catch(() => {});
     return { _tag: "refused", code };
   };
   try {
     const info = await handle.stat({ bigint: true });
-    if (!info.isFile()) return await refuse("not_regular_file");
-    if ((options?.singleLink ?? true) && info.nlink !== 1n) return await refuse("hard_link");
-    if (anchor.dev !== undefined && info.dev !== anchor.dev) return await refuse("outside_root");
+    if (!info.isFile()) return await closeRefused("not_regular_file");
+    if ((options?.singleLink ?? true) && info.nlink !== 1n) return await closeRefused("hard_link");
+    if (anchor.dev !== undefined && info.dev !== anchor.dev)
+      return await closeRefused("outside_root");
     let realPath: string | null = null;
     if (anchor.anchoredByFd) {
       const [fileReal, dirReal] = await Promise.all([
         descriptorPath(handle),
         descriptorPath(anchor.handle),
       ]);
-      if (dirReal === null) return await refuse("changed");
+      if (dirReal === null) return await closeRefused("changed");
       if (fileReal !== null && NodePath.dirname(fileReal) === dirReal) {
         realPath = fileReal;
       } else if (fileReal !== null && info.nlink > 1n) {
@@ -1206,16 +1207,17 @@ const openFromAnchoredDirectory = async (
         // name `fileName` beneath this folder's descriptor without following a link, so it is here.
         realPath = NodePath.join(dirReal, fileName);
       } else {
-        return await refuse("changed");
+        return await closeRefused("changed");
       }
     }
     const maxBytes = options?.maxBytes;
-    if (maxBytes !== undefined && info.size > BigInt(maxBytes)) return await refuse("too_large");
+    if (maxBytes !== undefined && info.size > BigInt(maxBytes))
+      return await closeRefused("too_large");
     const size = Number(info.size);
-    if (!Number.isSafeInteger(size) || size < 0) return await refuse("too_large");
+    if (!Number.isSafeInteger(size) || size < 0) return await closeRefused("too_large");
     return { _tag: "ok", handle, info, realPath };
   } catch {
-    return await refuse("unreadable");
+    return await closeRefused("unreadable");
   }
 };
 
