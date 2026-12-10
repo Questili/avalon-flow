@@ -97,7 +97,7 @@ export const replayColumns = new Map([
   ["kin_dream_charges", "day org_id thread_id tokens_json units"],
   [
     "kin_dream_runs",
-    "base_head branch dream_id dream_json ended_at failure full head material_from material_until org_id owner_date started_at status thread_id",
+    "base_head branch dream_id dream_json ended_at failure full head material_from material_from_seqs material_until material_until_seqs org_id owner_date started_at status thread_id",
   ],
   ["kin_event_outside", "event_id org_id outside_from"],
   [

@@ -130,6 +130,7 @@ import {
   stored,
   promptChunks,
 } from "./LeadPrompt.testkit.ts";
+import { lateNoticeId } from "./cardTapDeliveries.ts";
 
 const { database, repository, layer: baseLayer } = makePromptFixture();
 
@@ -259,6 +260,48 @@ it.effect(
       expect(changed.replaceAll("head-two", "head-one")).toBe(current);
       expect(changed.split("# Standing rules")[0]).toBe(first.split("# Standing rules")[0]);
       expect(changed.split(TURN_DIVIDER)[1]).toBe(current.split(TURN_DIVIDER)[1]);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "an event Kin already told someone was running late tells the lead to say it is late",
+  () =>
+    Effect.gen(function* () {
+      yield* leadWithOwner;
+      yield* stored(input.wakeupId, [routineEvent]);
+      const prompt = yield* KinLeadPrompt;
+      const turn = { ...input, events: [routineEvent] };
+      expect(yield* prompt.build(turn)).not.toContain("Late:");
+      yield* (yield* Chat.KinChatRepository).insertMessage({
+        orgId,
+        chatId,
+        audience: "owner",
+        messageId: lateNoticeId(routineEvent.eventId),
+        author: { _tag: "system" },
+        kind: "system",
+        body: "Invented is running late.",
+        intent: null,
+        mentions: [],
+        replyTo: null,
+        widgetId: null,
+        floorRunId: null,
+        status: "posted",
+        sentBy: null,
+        clientMessageId: null,
+        createdAt: timestamp,
+        editedAt: null,
+      });
+      expect(yield* prompt.build(turn)).toContain(
+        `Late: event ${routineEvent.eventId} waited past its time, and Avalon Flow already told them it was running late. Do it now, and say plainly in what you send that it is late.`,
+      );
+      // Three later runs of its schedule folded into it while it waited: it says it covers four.
+      yield* (yield* SqlClient.SqlClient)`INSERT INTO kin_events (event_id, org_id, agent_id, tag,
+          priority, json, received_at, queued_at, state)
+        VALUES (${routineEvent.eventId}, ${orgId}, ${agentId}, 'routine', 'P0', '{"_folded":3}',
+          0, 0, 'claimed')`;
+      expect(yield* prompt.build(turn)).toContain(
+        `Event ${routineEvent.eventId} also stands for 3 later runs of the same schedule that came due while it waited, so this one run covers 4 scheduled runs: do it once, and say it covers 4 runs.`,
+      );
     }).pipe(Effect.provide(layer)),
 );
 

@@ -2164,7 +2164,10 @@ export function build(
     const copy = sha === null ? undefined : yield* copyOf(orgId, sha);
     if (sha === null || copy === undefined)
       return yield* invalid("Avalon Flow doesn't have readable bytes for that file.");
-    const body = yield* readContents({ ...copy, mimeType: row.mimeType }, offset);
+    const body = yield* readContents(
+      { ...copy, mimeType: row.mimeType, attachmentsDir: roots.attachmentsDir },
+      offset,
+    );
     const reach = reachOf(chain);
     return {
       id: row.fileId,
@@ -2299,9 +2302,11 @@ export function build(
     for (const file of [...textFiles, ...pdfFiles]) {
       const copy = yield* copyOf(orgId, file.sha256);
       if (copy === undefined) continue;
-      const body = yield* readAllText({ ...copy, mimeType: file.mimeType }).pipe(
-        Effect.orElseSucceed(() => undefined),
-      );
+      const body = yield* readAllText({
+        ...copy,
+        mimeType: file.mimeType,
+        attachmentsDir: roots.attachmentsDir,
+      }).pipe(Effect.orElseSucceed(() => undefined));
       if (body === undefined || !body.toLowerCase().includes(host)) continue;
       const found = match(body, file.personTyped);
       if (found !== undefined) return found;

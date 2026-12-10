@@ -58,7 +58,7 @@ import {
 } from "./offerings.ts";
 import * as OwnerDocs from "./ownerDocs.ts";
 import * as Work from "./ownerWork.ts";
-import { playbookIndex, playbookThreshold } from "./playbooks.ts";
+import { playbookIndex, playbooksNotListed, playbookThreshold } from "./playbooks.ts";
 import { PLAYBOOK_SEEDS, seedPlaybooks } from "./playbookSeeds.ts";
 import { characters, parseCharacter, seedCharacters, setCharacter } from "../lead/characters.ts";
 import { defineList, presetList } from "./registers.ts";
@@ -3229,13 +3229,36 @@ it.effect(
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
         VALUES (${boss}, ${elsewhere}, 'boss', 'Boss', ${at})`;
       assert.strictEqual(yield* seedPlaybooks(elsewhere, boss), PLAYBOOK_SEEDS.length);
-      const index = yield* playbookIndex(elsewhere);
+      const index = (yield* playbookIndex(elsewhere)).shown;
       assert.strictEqual(index.length, PLAYBOOK_SEEDS.length);
       assert.match(index[0]!, /^D-\d+ Taking on a client: Someone new wants work from us/);
       yield* sql`UPDATE kin_records SET state = 'dropped' WHERE org_id = ${elsewhere}
         AND title = 'Chasing money'`;
       assert.strictEqual(yield* seedPlaybooks(elsewhere, boss), 0);
-      assert.strictEqual((yield* playbookIndex(elsewhere)).length, PLAYBOOK_SEEDS.length - 1);
+      assert.strictEqual((yield* playbookIndex(elsewhere)).shown.length, PLAYBOOK_SEEDS.length - 1);
+      assert.strictEqual((yield* playbookIndex(elsewhere)).more, 0);
+      // Past the index's first 40, the prompt counts the rest and says how to find one.
+      for (let n = 0; n < 40; n++) {
+        yield* sql`CREATE TEMP TABLE copy_record AS SELECT * FROM kin_records
+          WHERE org_id = ${elsewhere} AND category = 'playbook' AND state <> 'dropped' LIMIT 1`;
+        yield* sql`CREATE TEMP TABLE copy_version AS SELECT * FROM kin_doc_versions
+          WHERE org_id = ${elsewhere} AND record_id = (SELECT record_id FROM copy_record)`;
+        yield* sql`UPDATE copy_record SET record_id = ${`copy-${n}`}, key = ${`D-${900 + n}`},
+          origin_key = ${`invented-copy-${n}`}`;
+        yield* sql`UPDATE copy_version SET record_id = ${`copy-${n}`},
+          origin_key = CASE WHEN origin_key IS NULL THEN NULL ELSE ${`invented-copy-${n}`} || ':' || version END`;
+        yield* sql`INSERT INTO kin_records SELECT * FROM copy_record`;
+        yield* sql`INSERT INTO kin_doc_versions SELECT * FROM copy_version`;
+        yield* sql`DROP TABLE copy_record`;
+        yield* sql`DROP TABLE copy_version`;
+      }
+      const long = yield* playbookIndex(elsewhere);
+      assert.strictEqual(long.shown.length, 40);
+      assert.strictEqual(long.more, PLAYBOOK_SEEDS.length - 1);
+      assert.strictEqual(
+        playbooksNotListed(long.more),
+        `${PLAYBOOK_SEEDS.length - 1} more playbooks not listed: docs_search with kinds ["docs"] finds one by what it covers.`,
+      );
       assert.strictEqual(
         (yield* playbookThreshold(elsewhere, "chase_invoice_after_days")).from._tag,
         "default",

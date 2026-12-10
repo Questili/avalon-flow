@@ -1,4 +1,5 @@
 import { backgroundLoopsEnabled } from "./backgroundLoops.ts";
+import * as OpenBeneath from "./openBeneath.ts";
 import * as ReplayHttp from "./replay/http.ts";
 import { isSealed } from "./replay/sealed.ts";
 import * as KinScheduled from "./scheduled/KinScheduled.ts";
@@ -393,6 +394,7 @@ export const mcpRegistryLayer = <E, R, E2, R2>(
   );
 
 export const layerRoutes = Layer.mergeAll(
+  OpenBeneath.layerStartupProbe,
   ReplayHttp.layer,
   ServerHttp.layerKinVisualLibraryRoute,
   KinVisualFonts.layer,

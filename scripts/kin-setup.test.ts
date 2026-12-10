@@ -55,6 +55,12 @@ describe("kin setup.sh agent fence", () => {
     expect(stdout).not.toContain("firewall.nft");
     expect(stdout).toContain("+ systemctl daemon-reload");
     expect(stdout).toContain("+ systemctl enable --now kin-agent.socket");
+    // The version file goes in last, once the units it names are installed and loaded.
+    const versionInstall = stdout.search(/^\+ install -m 0644 .* \/etc\/kin-agent\/version$/m);
+    expect(versionInstall).toBeGreaterThan(stdout.indexOf("+ systemctl daemon-reload"));
+    expect(versionInstall).toBeGreaterThan(
+      stdout.indexOf("+ systemctl enable --now kin-agent.socket"),
+    );
     expect(stdout).toContain("agent user kinagentdry exists, no login, no extra groups");
     expect(stdout).toContain("agent folders owned correctly (/var/lib/kin-agent)");
     expect(stdout).toContain(
@@ -93,7 +99,7 @@ describe("kin setup.sh agent fence", () => {
     expect(NodeFS.existsSync(NodePath.join(HOST_DIR, "kin-agent-firewall.service"))).toBe(false);
 
     const version = NodeFS.readFileSync(NodePath.join(HOST_DIR, "fence-version"), "utf8").trim();
-    expect(version).toContain("FENCE_VERSION=2");
+    expect(version).toContain("FENCE_VERSION=4");
     expect(version).toContain("FENCE_MCP_PORT=@T3CODE_PORT@");
 
     const slice = NodeFS.readFileSync(NodePath.join(HOST_DIR, "kin-agent.slice"), "utf8");

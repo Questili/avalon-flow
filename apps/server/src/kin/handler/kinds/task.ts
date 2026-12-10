@@ -1,5 +1,6 @@
 import { agentWorkLimits } from "../../agentWorkLimits.ts";
-import { heldUntil } from "../../scheduled/runs.ts";
+import { foldIntoWaitingRun } from "../../lead/cardTapDeliveries.ts";
+import { heldUntil, OVERLAPPING_RUN } from "../../scheduled/runs.ts";
 import { notice } from "../../scheduled/notice.ts";
 import {
   KinAgentId,
@@ -244,6 +245,16 @@ export const makeTask = Effect.gen(function* () {
             { ref: fire.fireId, reason: "time_passed", at: dueAt },
           ]).pipe(Effect.provideService(SqlClient.SqlClient, sql));
           return yield* skip(staleness.task.reason);
+        }
+        // One run per schedule waits: this occurrence folds into one still owed or going.
+        if (
+          yield* foldIntoWaitingRun(orgId, scheduledTaskWidgetId(orgId, itemId)).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          )
+        ) {
+          // Its card keeps the waiting run's status and moves on to the next time.
+          yield* settleCard(base.lastRun);
+          return { outcome: "skipped", code: "overlap", reason: OVERLAPPING_RUN } as const;
         }
         const dedupeKey = `scheduled:${runId}`;
         const eventId = KinEventId.make(`scheduled_${hex(`${orgId.length}:${orgId}${dedupeKey}`)}`);

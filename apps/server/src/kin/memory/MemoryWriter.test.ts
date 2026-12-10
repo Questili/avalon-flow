@@ -1,5 +1,5 @@
 import * as Queue from "effect/Queue";
-import { MemoryLander, MemoryLanderHooks } from "./MemoryLander.ts";
+import { MemoryLander, MemoryLanderHooks, STANDING_RULES_DECLINED } from "./MemoryLander.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import { memoryGit } from "./git.ts";
 import * as NodeZlib from "node:zlib";
@@ -855,6 +855,17 @@ it.live.each([
           _tag: "KinMemoryRulesChanged",
           current: { text: saved.text, revision: saved.revision, changedBy: saved.changedBy },
         });
+        // Saving the same rules again re-proposes them; a decline that can't be cleared says so.
+        const { writer: checkout } = yield* memory.checkoutPaths(orgId);
+        const declined = yield* git(checkout, ["rev-parse", "main:rules.md"]);
+        yield* git(checkout, ["update-ref", STANDING_RULES_DECLINED, declined]);
+        const lock = `${checkout}/.git/${STANDING_RULES_DECLINED}.lock`;
+        yield* fs.writeFileString(lock, "");
+        const again = { ...draft, revision: saved.revision };
+        yield* writer.saveRulesBook(again, authenticate).pipe(Effect.flip);
+        yield* fs.remove(lock);
+        yield* writer.saveRulesBook(again, authenticate);
+        expect(yield* git(checkout, ["for-each-ref", STANDING_RULES_DECLINED])).toBe("");
         const withdrawn = yield* writer.saveRulesBook(
           { ...draft, revision: saved.revision, text: "" },
           authenticate,
