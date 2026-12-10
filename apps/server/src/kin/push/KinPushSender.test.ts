@@ -542,7 +542,14 @@ describe("KinPushSender", () => {
           deepLink: "/kin/env_kin/org_01/chats/chat_team",
         },
       });
-      assert.isUndefined(apns.sent[0]?.collapseId);
+      // An id for this send alone, so a gateway retry replaces its banner; a later send of the
+      // same card still shows its own.
+      const once = apns.sent[0]?.collapseId;
+      assert.match(once ?? "", /^kin:d:[0-9a-f]{32}$/);
+      apns.sent.length = 0;
+      yield* notify({ _tag: "widget", orgId, widgetId });
+      assert.match(apns.sent[0]?.collapseId ?? "", /^kin:d:[0-9a-f]{32}$/);
+      assert.notStrictEqual(apns.sent[0]?.collapseId, once);
       // A due start asks first, so its heads-up promises no start.
       apns.sent.length = 0;
       const headsUp = yield* postWidget(sql, "deferral", { phase: "heads_up" }, [owner]);
@@ -600,7 +607,7 @@ describe("KinPushSender", () => {
         (apns.sent[0]?.payload as { body: { choices: unknown } } | undefined)?.body.choices,
         ["option-1", "option-2"],
       );
-      assert.isUndefined(apns.sent[0]?.collapseId, choice);
+      assert.match(apns.sent[0]?.collapseId ?? "", /^kin:d:/, choice);
       // Three answers, Kin's own Confirm (no open question), an answer that acts or sends, a
       // sent-up draft (approved where it is read, R12): a plain notice whose tap opens the card.
       for (const [expectedBody, state, open] of [
@@ -3611,7 +3618,7 @@ describe("KinPushSender to Android phones", () => {
           'Is it signed?', 0, ${NOW}, ${NOW}, ${NOW}, 'open')`;
       const question = yield* told({ _tag: "widget", orgId, widgetId }, "kin.questions");
       assert.strictEqual(question.categoryId, "kin.choice");
-      assert.isUndefined(question.tag);
+      assert.match(question.tag ?? "", /^kin:d:/);
       assert.deepInclude(JSON.parse(question.body ?? "{}"), { choices: ["option-1", "option-2"] });
 
       const deferral = yield* postWidget(sql, "deferral", { phase: "confirmed" }, [owner]);

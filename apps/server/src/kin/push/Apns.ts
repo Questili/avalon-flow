@@ -18,7 +18,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { signJwt } from "../signJwt.ts";
-import { isRetryablePushServerError, retryPushOnce } from "./retryPushOnce.ts";
+import { isRetryablePushServerError, retryPush } from "./retryPush.ts";
 
 const ORIGINS: Record<KinApsEnvironment, string> = {
   development: "https://api.sandbox.push.apple.com",
@@ -266,7 +266,7 @@ export const makeApnsTransport = Effect.fn("KinApns.makeTransport")(function* (
       }
       const token = yield* providerToken;
       const send = (bearer: string) => attempt(push, body.value, bearer);
-      return yield* retryPushOnce(
+      return yield* retryPush(
         send(token.value),
         Effect.fnUntraced(function* (result: KinApnsResult) {
           if (result.reason === "InvalidProviderToken")

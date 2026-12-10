@@ -43,6 +43,7 @@ import {
   kinWhenParts,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -1460,9 +1461,15 @@ const make = Effect.gen(function* () {
 
   const deliver = Effect.fn("KinPushSender.deliver")(function* (
     orgId: KinOrgId,
-    push: Push,
+    given: Push,
     off = false,
   ) {
+    // A push with no id of its own gets one for this send alone, so a gateway retry of a push
+    // that did arrive replaces its banner instead of showing a second.
+    const push: Push =
+      given.collapseId === undefined
+        ? { ...given, collapseId: `kin:d:${SecureRandom.uuidV4Unsafe().replaceAll("-", "")}` }
+        : given;
     const devicesForPush = (yield* devices.forPeople(
       orgId,
       push.recipients.map((recipient) => recipient.personId),
