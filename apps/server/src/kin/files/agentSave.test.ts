@@ -195,6 +195,28 @@ test("saving refuses a sensitive turn's wider destination and stops if its actor
     assert.lengthOf(records, 0);
   }));
 
+test("a turn that read anything kept to the owners saves nowhere teammates open, under Money included", () =>
+  Effect.gen(function* () {
+    const { files, sql, roleOf } = yield* setup;
+    const actor = { ...agent, forPerson: rhea } as Extract<FilesActor, { _tag: "agent" }>;
+    const parentId = yield* clientFolder(files, sql);
+    // The client's folder filed under Money: teammates with Money on open it.
+    yield* files.move(orgId, owner, [parentId], yield* roleOf("money"), "keepNarrow");
+    // The turn read something kept to the owners that isn't money (a labelled client, say).
+    yield* sql`INSERT INTO kin_wakeup_sensitive_reads (org_id, wakeup_id, read_at)
+      VALUES (${orgId}, ${actor.wakeupId}, 1)`;
+    const refusal = yield* Effect.flip(
+      files.saveForAgent(
+        orgId,
+        Effect.succeed(actor),
+        { parentId, name: "Private.txt" },
+        "under-money",
+        () => Effect.die("Refuse before rendering"),
+      ),
+    );
+    assert.strictEqual(refusal.reason, "not_allowed");
+  }));
+
 test("one real lead-tool turn reads and revises its client file, but cannot write team files after reading Money", () =>
   Effect.gen(function* () {
     const { files, sql, upload, roleOf } = yield* setup;

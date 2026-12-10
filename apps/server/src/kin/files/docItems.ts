@@ -139,17 +139,35 @@ export const restore = deleted(false);
 const contentHome = (role: string) => role === "mail" || role.startsWith("money.");
 const family = (role: string) => /^(money\.(?:invoices|quotes)|mail)/.exec(role)?.[1];
 
-export const move = Effect.fn("KinFiles.docs.move")(function* (
+export const move = (
   orgId: KinOrgId,
   actor: FilesActor,
   ids: ReadonlyArray<string>,
   toId: string,
   whenWider?: KinFilesWhenWider,
   plan?: string,
+) => placeDoc(orgId, actor, ids, toId, whenWider, plan);
+
+/**
+ * A doc put in a folder, its file moved by `change` (a move, or Files' Undo of one) and its doc
+ * filed to match.
+ */
+const placeDoc = Effect.fn("KinFiles.docs.move")(function* (
+  orgId: KinOrgId,
+  actor: FilesActor,
+  ids: ReadonlyArray<string>,
+  toId: string,
+  whenWider?: KinFilesWhenWider,
+  plan?: string,
+  undoOf?: string,
 ) {
   const doc = yield* docItem(orgId, actor, ids);
   const files = yield* KinFiles;
-  if (doc === undefined) return yield* files.move(orgId, actor, ids, toId, whenWider, plan);
+  const change = (keep = false) =>
+    undoOf === undefined
+      ? files.move(orgId, actor, ids, toId, whenWider, plan, keep)
+      : files.undo(orgId, actor, undoOf, plan);
+  if (doc === undefined) return yield* change();
   const personId = yield* personOf(actor);
   yield* files.get(orgId, actor, { id: doc.fileId });
   const to = yield* files.get(orgId, actor, { id: toId });
@@ -161,7 +179,7 @@ export const move = Effect.fn("KinFiles.docs.move")(function* (
   if (role == null || home === undefined) return yield* NOT_A_HOME;
   if (contentHome(home)) {
     if (family(role) !== family(home)) return yield* STAYS;
-    return yield* files.move(orgId, actor, ids, toId, whenWider, plan);
+    return yield* change();
   }
   const record = roleRecord(role);
   const filing: Docs.Filing | undefined =
@@ -182,7 +200,7 @@ export const move = Effect.fn("KinFiles.docs.move")(function* (
               }
             : undefined;
   if (filing === undefined) return yield* NOT_A_HOME;
-  if (role === home) return yield* files.move(orgId, actor, ids, toId, whenWider, plan);
+  if (role === home) return yield* change();
   const { owner } = yield* KinIdentity;
   const refused = yield* Docs.fileRefusal(orgId, personId, owner, { key: doc.key }, filing);
   if (refused !== undefined) return yield* refused;
@@ -203,26 +221,50 @@ export const move = Effect.fn("KinFiles.docs.move")(function* (
       ? turn.draft === 1 || turn.ownerTurn === 1
       : filing._tag === "project" && turn.draft === 0 && turn.ownerTurn === 1);
   // Files' own check next (who would gain, a person's own tap to widen), then the doc follows.
-  const moved = yield* files.move(orgId, actor, ids, toId, whenWider, plan, keep);
+  return yield* refile(orgId, actor, doc, filing, () => change(keep));
+});
+
+/**
+ * Files changes a doc's file (a move, or Undo of one), then the doc is filed to match. If the doc
+ * refuses, its file goes back exactly where, as and as visible as it was: a move of Kin's own that
+ * only restores what was, so it asks nobody and widens nothing.
+ */
+const refile = Effect.fn("KinFiles.docs.refile")(function* <E, R>(
+  orgId: KinOrgId,
+  actor: FilesActor,
+  doc: NonNullable<Effect.Success<ReturnType<typeof docItem>>>,
+  filing: Docs.Filing,
+  change: () => Effect.Effect<KinFilesChangeResult, E, R>,
+) {
+  const own = doc.files.own;
+  const was = (yield* own.chainOf(orgId, doc.fileId)).at(-1)!;
+  const moved = yield* change();
   if (moved._tag !== "changed") return moved;
+  const putBack = own.lockedChange(
+    Effect.gen(function* () {
+      const draft = own.draftOf(orgId);
+      const chain = yield* own.chainNow(draft, doc.fileId);
+      const back = yield* own.chainNow(draft, was.parentId!);
+      yield* own.planMove(draft, { _tag: "system" }, own.newBatch(), chain, back, {
+        op: "move",
+        name: was.name,
+        audience: was.audience,
+      });
+      yield* own.run(draft.steps);
+    }),
+  );
   return yield* throughDoc(
     orgId,
     actor,
     doc,
     (by, ownerNow) =>
       Docs.fileByHand(orgId, by, ownerNow, { key: doc.key }, filing).pipe(
-        // The doc stayed where it was: so does its file, label and all.
         Effect.tapError(() =>
-          files
-            .undo(orgId, actor, moved.batchId)
-            .pipe(
-              Effect.catchCause((cause) =>
-                Effect.logWarning(
-                  "Kin couldn't put a doc's file back after its move failed.",
-                  cause,
-                ),
-              ),
+          putBack.pipe(
+            Effect.catchCause((cause) =>
+              Effect.logError("Kin couldn't put a doc's file back after its doc refused.", cause),
             ),
+          ),
         ),
       ),
     moved.batchId,
@@ -275,13 +317,15 @@ export const undo = Effect.fn("KinFiles.docs.undo")(function* (
         : step.op === "rename" && step.fromName !== null
           ? yield* rename(orgId, actor, step.fileId, step.fromName)
           : step.op === "move" && step.fromParent !== null
-            ? yield* move(
+            ? // Files' Undo takes the file back with the label its move set, together.
+              yield* placeDoc(
                 orgId,
                 actor,
                 [step.fileId],
                 step.fromParent,
-                plan === undefined ? undefined : "widen",
+                undefined,
                 plan,
+                batchId,
               )
             : yield* KEPT;
   if (undone._tag === "changed")

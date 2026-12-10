@@ -50,13 +50,17 @@ export default Effect.gen(function* () {
   END`;
   // Deleted in Docs before Files held every doc: Docs kept those for good, so Trash keeps them
   // until a person deletes them or brings them back (`files/upkeep.ts` `syncDoc`).
+  // Only on the day of the move: a second run must not keep docs deleted since, or purged.
+  const [made] =
+    yield* sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'kin_files_trash_kept'`;
   yield* sql`CREATE TABLE IF NOT EXISTS kin_files_trash_kept (
     org_id TEXT NOT NULL REFERENCES kin_orgs(org_id) ON DELETE CASCADE,
     record_id TEXT NOT NULL,
     PRIMARY KEY (org_id, record_id)
   )`;
-  yield* sql`INSERT OR IGNORE INTO kin_files_trash_kept (org_id, record_id)
-    SELECT org_id, record_id FROM kin_records WHERE register_id = 'docs' AND state = 'dropped'`;
+  if (made === undefined)
+    yield* sql`INSERT OR IGNORE INTO kin_files_trash_kept (org_id, record_id)
+      SELECT org_id, record_id FROM kin_records WHERE register_id = 'docs' AND state = 'dropped'`;
   // Who below the owner level could open the file when each version was written: only they, and
   // the owner level, see that version or bring it back, however sight widens later. A line
   // written before this is the owner level's (NULL).

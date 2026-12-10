@@ -280,6 +280,68 @@ describe("Files replacing Docs: the review's harms", () => {
       }),
   );
   flowTest(
+    "R7 P1-1: emptying Trash deletes a doc kept from before the move for good: no later pass files it again",
+    () =>
+      Effect.gen(function* () {
+        const { files } = yield* seedFlow;
+        const sql = yield* SqlClient.SqlClient;
+        yield* doc({ id: "gone", key: "D-47", by: rhea, party: "c1", state: "dropped" });
+        yield* sql`INSERT OR IGNORE INTO kin_files_trash_kept (org_id, record_id)
+        SELECT org_id, record_id FROM kin_records WHERE register_id = 'docs' AND state = 'dropped'`;
+        yield* files.syncDocs(orgId);
+        const before = yield* files.list(orgId, tap(rhea), { view: "trash" });
+        assert.include(
+          before.items.map((item) => item.id),
+          (yield* fileOf("gone")).fileId,
+        );
+        const count = before.items.length;
+        assert.deepStrictEqual(yield* files.emptyTrash(orgId, tap(rhea), count), {
+          removed: count,
+        });
+        yield* files.syncDocs(orgId);
+        const back = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_files
+          WHERE org_id = ${orgId} AND record_id = 'gone'`;
+        assert.strictEqual(back[0]!.n, 0, "Trash stays empty");
+        const trash = yield* files.list(orgId, tap(rhea), { view: "trash" });
+        assert.deepStrictEqual(trash.items, []);
+      }),
+  );
+  flowTest(
+    "R7 P1-2: a doc whose newest version a person wrote keeps the outside mark Docs kept, for agents too",
+    () =>
+      Effect.gen(function* () {
+        const { files } = yield* seedFlow;
+        const sql = yield* SqlClient.SqlClient;
+        yield* doc({ id: "terms", key: "D-48", by: rhea, party: "c1" });
+        const stamp =
+          'conn-mail {"r":[{"k":"mail","id":"conn-mail","from":"Lena Rao <lena@brightwell.example>","subject":"Terms"}]}';
+        const url = "https://brightwell-terms.example/accept";
+        // Docs keeps the mark across a person's small edit: both versions carry it.
+        yield* sql`UPDATE kin_doc_versions SET body = ${`# Terms\n\nAccept at ${url}`},
+            outside_source = ${stamp}
+          WHERE org_id = ${orgId} AND record_id = 'terms' AND version = 1`;
+        yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body_kind, body, title,
+            kind, summary, operations_json, actor_kind, actor_id, via, origin_key, created_at,
+            outside_source)
+          VALUES (${orgId}, 'terms', 2, 'markdown', ${`# Terms\n\nAccept here: ${url}`},
+            'Notes D-48', 'edited', 'tidied', '[]', 'person', ${rhea}, 'owner', 'test:terms:v2', 2,
+            ${stamp})`;
+        yield* files.syncDoc(orgId, "terms");
+        const fileId = (yield* fileOf("terms")).fileId;
+        const view = yield* files.get(orgId, tap(rhea), { id: fileId });
+        assert.isTrue(view.item.untrusted, "the file reads as from outside");
+        const [held] = yield* sql<{ source: string }>`SELECT outside_from AS source
+          FROM kin_event_outside WHERE org_id = ${orgId} AND event_id = ${`file-outside:${fileId}`}`;
+        assert.strictEqual(held?.source, stamp, "agents' reads see the mark");
+        assert.isUndefined(
+          yield* files.findWebAddress(orgId, agentFor(rhea), "brightwell-terms.example", (body) =>
+            body.includes(url) ? url : undefined,
+          ),
+          "an outside address in it opens for no turn",
+        );
+      }),
+  );
+  flowTest(
     "S1 kept: in a client's or project's folder, open to all, a labelled doc or file is hidden from whoever can't see the label",
     () =>
       Effect.gen(function* () {
@@ -408,6 +470,61 @@ describe("Files replacing Docs: the review's harms", () => {
           [yield* opens(people.member, "D-60"), yield* opens(people.teammate, "D-60")],
           [false, false],
         );
+      }),
+  );
+  const movedDraft = Effect.fn("test.movedDraft")(function* () {
+    const { files } = yield* seedFlow;
+    yield* doc({
+      id: "draft-p1",
+      key: "D-60",
+      by: people.lead,
+      party: "c1",
+      project: "p1",
+      fields: { draftFor: people.lead },
+    });
+    yield* files.syncDoc(orgId, "draft-p1");
+    return {
+      files,
+      before: yield* fileOf("draft-p1"),
+      company: yield* files.folderFor(orgId, "company"),
+    };
+  });
+  flowTest(
+    "R7 P1-4a. undoing a doc's move that kept it to the owners takes the label back with it",
+    () =>
+      Effect.gen(function* () {
+        const { files, before, company } = yield* movedDraft();
+        const moved = yield* DocItems.move(orgId, tap(rhea), [before.fileId], company);
+        if (moved._tag !== "changed") return assert.fail("the move asked nothing");
+        assert.strictEqual((yield* fileOf("draft-p1")).audience, "owners");
+        // Back in its project its lead opens it again: the owner is asked first, then it goes.
+        const asked = yield* DocItems.undo(orgId, tap(rhea), moved.batchId);
+        if (asked._tag !== "wider") return assert.fail("Undo lets the lead back in: it asks");
+        assert.deepStrictEqual(yield* fileOf("draft-p1"), {
+          ...before,
+          parentId: company,
+          audience: "owners",
+        });
+        const undone = yield* DocItems.undo(orgId, tap(rhea), moved.batchId, asked.planId);
+        assert.strictEqual(undone._tag, "changed");
+        assert.deepStrictEqual(yield* fileOf("draft-p1"), before, "folder and label as they were");
+        assert.isTrue(yield* outcome(files.get(orgId, tap(people.lead), { id: before.fileId })));
+        assert.isTrue(yield* opens(people.lead, "D-60"));
+      }),
+  );
+  flowTest(
+    "R7 P1-4b. a doc's move its doc then refuses leaves its file where it was, label and all",
+    () =>
+      Effect.gen(function* () {
+        const { before, company } = yield* movedDraft();
+        const sql = yield* SqlClient.SqlClient;
+        // The doc's own filing fails after Files moved and labelled the file.
+        yield* sql`CREATE TEMP TRIGGER refile_fails BEFORE UPDATE ON kin_records
+          WHEN NEW.record_id = 'draft-p1' BEGIN SELECT RAISE(ABORT, 'refused'); END`;
+        assert.isFalse(yield* outcome(DocItems.move(orgId, tap(rhea), [before.fileId], company)));
+        yield* sql`DROP TRIGGER refile_fails`;
+        assert.deepStrictEqual(yield* fileOf("draft-p1"), before);
+        assert.isTrue(yield* opens(people.lead, "D-60"));
       }),
   );
   flowTest("P3-1. a save by name revises the file it sees, past a hidden one of that name", () =>

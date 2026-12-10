@@ -118,6 +118,8 @@ export const withUpkeep = (core: FilesCore) => {
     readonly actorKind: string;
     readonly actorId: string | null;
     readonly wakeupId: string | null;
+    /** The outside read Docs keeps on this version, across later clean edits and restores. */
+    readonly outsideSource: string | null;
     /** Its client or project is named but gone. */
     readonly gone: number;
   };
@@ -127,7 +129,8 @@ export const withUpkeep = (core: FilesCore) => {
         r.origin_key AS "originKey",
         v.version, v.body_kind AS "bodyKind", v.body, v.file_json AS "fileJson",
         v.created_at AS "versionAt", v.actor_kind AS "actorKind", v.actor_id AS "actorId",
-        v.wakeup_id AS "wakeupId", (r.party_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM kin_records gx
+        v.wakeup_id AS "wakeupId", v.outside_source AS "outsideSource",
+        (r.party_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM kin_records gx
           WHERE gx.org_id = r.org_id AND gx.record_id = r.party_id))
         OR (r.project_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM kin_records gx
           WHERE gx.org_id = r.org_id AND gx.record_id = r.project_id)) AS gone
@@ -273,6 +276,7 @@ export const withUpkeep = (core: FilesCore) => {
                     ? { audience: "owners" }
                     : {}),
                 untrusted: file?.source?.untrusted === true,
+                ...(doc.outsideSource === null ? {} : { outside: doc.outsideSource }),
               },
             ),
           );
@@ -293,6 +297,7 @@ export const withUpkeep = (core: FilesCore) => {
           const wrote = yield* withSource(orgId, doc, file, (source) =>
             replaceBytes(orgId, actor, batch(), chain, source.path, {
               docVersion: doc.version,
+              ...(doc.outsideSource === null ? {} : { outside: doc.outsideSource }),
             }).pipe(Effect.as(true)),
           );
           if (wrote === undefined) return false;

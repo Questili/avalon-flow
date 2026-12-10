@@ -743,6 +743,8 @@ export function build(
     readonly sha256?: string | null;
     readonly bytes?: number | null;
     readonly mimeType?: string | null;
+    /** The outside mark its bytes carry (a mirrored doc's version), else the turn's own. */
+    readonly outside?: string;
     readonly identity?: Inode | null;
     readonly untrusted?: boolean;
     readonly trashed?: boolean;
@@ -1701,7 +1703,7 @@ export function build(
     );
     const name = fields.role == null ? shownName : diskName;
     const target = NodePath.join(yield* placeOf(orgId, parent), diskName);
-    const outside = yield* outsideTurnStamp(orgId, actor);
+    const outside = fields.outside ?? (yield* outsideTurnStamp(orgId, actor));
     const untrusted = fields.untrusted === true || outside !== undefined;
     const row = sketch({
       fileId,
@@ -3498,6 +3500,10 @@ export function build(
             yield* sql`UPDATE kin_files SET parent_id = ${root.fileId}
               WHERE org_id = ${orgId} AND parent_id = ${purged.fileId} AND trashed_at IS NOT NULL`;
           yield* sql`DELETE FROM kin_files WHERE org_id = ${orgId} AND file_id = ${purged.fileId}`;
+          // Deleted for good: a doc kept in Trash from before the move is never filed again.
+          if (purged.recordId !== null)
+            yield* sql`DELETE FROM kin_files_trash_kept
+              WHERE org_id = ${orgId} AND record_id = ${purged.recordId}`;
           yield* dropFileOutsideStamp(orgId, purged.fileId);
         }
       }),
@@ -3923,7 +3929,8 @@ export function build(
     extra: {
       readonly docVersion?: number;
       readonly allowOutsideSave?: boolean;
-      /** An older version brought back: its own writer's outside mark, or none. */
+      /** The outside mark the bytes carry (a mirrored doc's version), else the turn's own. */
+      readonly outside?: string;
     } = {},
   ) {
     const { orgId } = draft;
@@ -3940,7 +3947,7 @@ export function build(
     const content = yield* sha256Of(source).pipe(Effect.mapError(asChatError));
     if (row.sha256 === content.sha256 && extra.docVersion === undefined) return;
     yield* keepCopy(orgId, { path: source, name: row.name, linkable: false }, content);
-    const outside = yield* outsideTurnStamp(orgId, actor);
+    const outside = extra.outside ?? (yield* outsideTurnStamp(orgId, actor));
     const dropsMark =
       outside === undefined &&
       isDirectPersonHandEdit(actor._tag, !isOwnTap(actor)) &&
@@ -4020,7 +4027,7 @@ export function build(
     batchId: string,
     chain: ReadonlyArray<Row>,
     source: string,
-    extra: { readonly docVersion?: number } = {},
+    extra: { readonly docVersion?: number; readonly outside?: string } = {},
   ) {
     const draft = draftOf(orgId);
     yield* planWrite(draft, actor, batchId, chain, source, extra);
@@ -4062,7 +4069,8 @@ export function build(
     const named = same.find((one) => shownSame.has(one.fileId));
     const over = named === undefined ? undefined : shownSame.get(named.fileId);
     const reach = reachOf(over ?? chain);
-    if (!reach.owners && reach.money !== true && (yield* turnSensitive(orgId, actor.wakeupId)))
+    // Sensitive reads keep no kind, so none is taken for money: only the owners' folders take it.
+    if (!reach.owners && (yield* turnSensitive(orgId, actor.wakeupId)))
       return yield* refused("This turn saw private information and can't save a file here.");
     const replace = "id" in target || over !== undefined;
     const name =
