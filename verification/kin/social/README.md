@@ -13,3 +13,5 @@
 - `apps/server/src/kin/social/SocialService.ts`: `draft`, `week`, `handOver`, `settle`, `cancelOne`, `onError`, `pass`
 - `apps/server/src/kin/social/cards.ts`: `applyWeekTap` (remove, confirm, undo, retry), `writeWeekCard`, `refreshEditedPostCard`
 - `apps/server/src/kin/social/rows.ts`: `duePosts`, `digestOf`, `idempotencyKey`, `LATE_MS`, `UNDO_CLOSES_MS`
+
+**Re-confirmed 2026-12-10** on `fix/outside-errors-reach-agents` (`node scripts/kin-model.ts social` passed across 137,620 states, every rule holds; no spec change). Only the reason a post confirmed for a time long past gives changes: it says whether a try was made, no longer whether Avalon Flow was off; it still is never sent late on its own.

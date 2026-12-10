@@ -760,7 +760,7 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
   return {
     prepare,
     giveUp,
-    failureMessage: "Kin deferral fire processing failed",
+    failureMessage: "Kin reminder fire processing failed",
     matches: (payload: KinTriggerFired["payload"]) =>
       payload.kind === "time" && payload.subject.type === "deferral",
   };
