@@ -25611,5 +25611,8 @@
     ["agent"],
     " теперь читает кто-то ещё."
   ],
-  "c37e740b206315b7": ["Ответ не передан ", ["name"], ": Avalon Flow не смог его передать."]
+  "c37e740b206315b7": ["Ответ не передан ", ["name"], ": Avalon Flow не смог его передать."],
+  "58c99cf09f6c2dc6": "Its folder is owners only.",
+  "36606f5202398ea9": ["Made ", ["name"], " owners only"],
+  "1f8fc3c4f7b2ada1": [["name"], " is no longer owners only"]
 }

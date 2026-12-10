@@ -4,6 +4,7 @@ import {
   kinFileActionLabel,
   kinFileActions,
   kinFileMoreLabel,
+  kinFileOwnersOnlySwitch,
   kinFileRow,
   kinFilesCrumbs,
   kinFilesEmptyTrashDetail,
@@ -85,7 +86,14 @@ import {
 } from "../components/ui/empty";
 import { Input } from "../components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../components/ui/input-group";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
+import {
+  Menu,
+  MenuCheckboxItem,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
+} from "../components/ui/menu";
 import { Spinner } from "../components/ui/spinner";
 import { toastManager } from "../components/ui/toast";
 import {
@@ -130,6 +138,8 @@ type Wider = {
   // Undo puts back what was: it widens or it doesn't happen, nothing to keep narrow.
   // Its Undo toast's text, so Cancel puts the toast back.
   | { readonly kind: "undo"; readonly batchId: string; readonly title: string }
+  // Lifting an item's own "owners only": it widens or it doesn't happen.
+  | { readonly kind: "ownersOnly"; readonly item: KinFileItem }
 );
 
 type Picking = { readonly kind: "move" | "copy"; readonly items: ReadonlyArray<KinFileItem> };
@@ -166,7 +176,7 @@ export function KinFilesPage(
   const { names } = useKinWorkDirectory(props, true);
   const now = new Date(useNowMinuteMs());
   const changes = useKinFilesChanges(props, m);
-  const { canChange, canEmpty } = changes;
+  const { canChange, canEmpty, canLabel } = changes;
   const found = useKinFilesSearch(props, m);
   const starter = useKinWhatWeSellStart(props);
   const scroller = useRef<HTMLDivElement>(null);
@@ -268,6 +278,16 @@ export function KinFilesPage(
       return null;
     }
     return settle(outcome);
+  };
+
+  const ownersOnly = async (item: KinFileItem, on: boolean, plan?: KinFilePlanId) => {
+    setProblem(null);
+    const outcome = await changes.ownersOnly(item, on, plan);
+    if (outcome._tag === "wider") {
+      setWider({ kind: "ownersOnly", item, gains: outcome.gains, planId: outcome.planId });
+      return;
+    }
+    shown(settle(outcome));
   };
 
   const act = async (action: KinFileAction, item: KinFileItem) => {
@@ -479,6 +499,8 @@ export function KinFilesPage(
               names={names}
               now={now}
               canChange={canChange}
+              canLabel={canLabel}
+              onOwnersOnly={(on) => void ownersOnly(item, on)}
               selected={props.selected !== null && fileKey(item) === props.selected}
               onAct={(action) => void act(action, item)}
             />
@@ -545,6 +567,8 @@ export function KinFilesPage(
               names={names}
               now={now}
               canChange={canChange}
+              canLabel={canLabel}
+              onOwnersOnly={(on) => void ownersOnly(item, on)}
               selected={props.selected !== null && fileKey(item) === props.selected}
               onAct={(action) => void act(action, item)}
             />
@@ -677,6 +701,10 @@ export function KinFilesPage(
             if (whenWider === "widen") void undo(asked.batchId, asked.planId, asked.title);
             return;
           }
+          if (asked.kind === "ownersOnly") {
+            if (whenWider === "widen") void ownersOnly(asked.item, false, asked.planId);
+            return;
+          }
           void moveOrCopy(
             asked.kind,
             asked.ids,
@@ -800,6 +828,9 @@ function FileRow(props: {
   readonly names: Parameters<typeof kinFileRow>[1];
   readonly now: Date;
   readonly canChange: boolean;
+  /** The owner level: the item's "Owners only" switch. */
+  readonly canLabel: boolean;
+  readonly onOwnersOnly: (on: boolean) => void;
   readonly selected?: boolean;
   readonly onAct: (action: KinFileAction) => void;
 }) {
@@ -811,6 +842,7 @@ function FileRow(props: {
   const inTrash = item.trashed !== undefined;
   const label = (action: KinFileAction) => kinFileActionLabel(action, item, "open", m);
   const offReason = actions.find((one) => one.off !== null)?.off ?? undefined;
+  const sight = props.canLabel ? kinFileOwnersOnlySwitch(item, m) : null;
   const meta = [row.kind, row.size].filter((one) => one !== "").join(" · ");
   return (
     <li className="flex min-w-0 items-center gap-1 border-b border-border/60 py-0.5">
@@ -878,8 +910,27 @@ function FileRow(props: {
                 {label(one.action)}
               </MenuItem>
             ))}
-            {offReason === undefined ? null : (
-              <p className="max-w-56 px-2 py-1.5 text-xs text-muted-foreground">{offReason}</p>
+            {sight === null ? null : (
+              <>
+                <MenuSeparator />
+                <MenuCheckboxItem
+                  variant="switch"
+                  closeOnClick
+                  checked={sight.checked}
+                  disabled={sight.off !== null}
+                  onCheckedChange={(on) => props.onOwnersOnly(on)}
+                >
+                  <span className="flex items-center gap-2">
+                    <LockIcon aria-hidden className="size-4 text-muted-foreground" />
+                    {m(KIN_FILES.ownersOnly)}
+                  </span>
+                </MenuCheckboxItem>
+              </>
+            )}
+            {(offReason ?? sight?.off ?? null) === null ? null : (
+              <p className="max-w-56 px-2 py-1.5 text-xs text-muted-foreground">
+                {offReason ?? sight?.off}
+              </p>
             )}
           </MenuPopup>
         </Menu>
@@ -910,12 +961,7 @@ function RowName(props: {
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex min-w-0 items-center gap-1.5">
           <span className="truncate text-sm text-foreground">{row.name}</span>
-          {row.ownersOnly ? (
-            <Badge size="sm" variant="outline">
-              <LockIcon />
-              {m(KIN_FILES.ownersOnly)}
-            </Badge>
-          ) : null}
+          {row.ownersOnly ? <OwnersOnlyBadge /> : null}
           {row.untrusted ? (
             <Badge size="sm" variant="warning">
               {m(KIN_FILES.fromOutside)}
@@ -933,6 +979,16 @@ function RowName(props: {
         )}
       </span>
     </>
+  );
+}
+
+function OwnersOnlyBadge() {
+  const m = useMessages();
+  return (
+    <Badge size="sm" variant="outline">
+      <LockIcon />
+      {m(KIN_FILES.ownersOnly)}
+    </Badge>
   );
 }
 
@@ -1081,6 +1137,7 @@ function FolderPicker(
                     >
                       <FolderIcon aria-hidden className="size-4 shrink-0" />
                       <span className="truncate text-sm">{one.name}</span>
+                      {one.narrower === true ? <OwnersOnlyBadge /> : null}
                     </button>
                   </li>
                 ))
@@ -1146,7 +1203,7 @@ function WiderDialog(props: {
           <AlertDialogClose render={<Button variant="outline" />}>
             {m(KIN_FILES.cancel)}
           </AlertDialogClose>
-          {props.wider?.kind === "undo" ? null : (
+          {props.wider?.kind === "undo" || props.wider?.kind === "ownersOnly" ? null : (
             <Button variant="outline" onClick={() => props.onChoose("keepNarrow")}>
               {m(KIN_FILES.keepNarrow)}
             </Button>

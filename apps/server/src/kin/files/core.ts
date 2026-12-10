@@ -329,7 +329,8 @@ export function build(
       name: row.name,
       parentId: row.parentId,
       audience: audienceOf(chain),
-      ...(row.audience === "owners" && parentAudience === "team"
+      // A person's own label or Kin's own mark (Money, From mail, from outside): the same badge.
+      ...((row.audience === "owners" || row.ownersOnly === 1) && parentAudience === "team"
         ? { narrower: true as const }
         : {}),
       ...(filingRole(row.role) === null ? {} : { role: row.role! }),

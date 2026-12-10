@@ -24253,5 +24253,8 @@
     "La réponse n'a pas été transmise à ",
     ["name"],
     " : Avalon Flow n'a pas pu la transmettre."
-  ]
+  ],
+  "58c99cf09f6c2dc6": "Its folder is owners only.",
+  "36606f5202398ea9": ["Made ", ["name"], " owners only"],
+  "1f8fc3c4f7b2ada1": [["name"], " is no longer owners only"]
 }

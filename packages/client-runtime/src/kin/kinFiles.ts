@@ -81,6 +81,7 @@ export const KIN_FILES = {
   size: msg("Size"),
   changed: msg("Changed"),
   ownersOnly: msg("Owners only"),
+  ownersOnlyByFolder: msg("Its folder is owners only."),
   fromOutside: msg("From outside"),
   fromOutsideNote: msg("From outside the company. Open it only if you expected it."),
   savedAfterReading: (source: string) => msg`Saved after reading: ${{ source }}`,
@@ -405,7 +406,34 @@ export function kinFileActions(
   ];
 }
 
+/**
+ * The "Owners only" switch on one item's menu, for the owner level: on when its own label keeps it
+ * to the owners, off when the team's folder decides. Null where no one may change it here: Kin's
+ * own mark (Money, From mail, from outside), a doc (its sight is the doc's), Trash, the top.
+ */
+export function kinFileOwnersOnlySwitch(
+  item: Pick<
+    KinFileItem,
+    "doc" | "trashed" | "parentId" | "audience" | "narrower" | "role" | "untrusted"
+  >,
+  resolve: M = mFallback,
+): { readonly checked: boolean; readonly off: string | null } | null {
+  if (item.trashed !== undefined || item.parentId === null || item.doc !== undefined) return null;
+  const kinMark =
+    item.untrusted === true ||
+    (item.role !== undefined &&
+      (item.role === "mail" ||
+        item.role === "found" ||
+        item.role === "money" ||
+        item.role.startsWith("money.")));
+  if (kinMark) return null;
+  if (item.audience === "team") return { checked: false, off: null };
+  if (item.narrower === true) return { checked: true, off: null };
+  return { checked: true, off: resolve(KIN_FILES.ownersOnlyByFolder) };
+}
+
 export type KinFileChangeKind =
+  | "ownersOnly"
   | "upload"
   | "makeFolder"
   | "rename"
@@ -427,6 +455,10 @@ export function kinFilesChangedText(
   const name = changed.items[0]?.name ?? "";
   const one = count === 1;
   switch (kind) {
+    case "ownersOnly":
+      return changed.items[0]?.audience === "owners"
+        ? resolve(msg`Made ${{ name }} owners only`)
+        : resolve(msg`${{ name }} is no longer owners only`);
     case "upload":
       return one ? resolve(msg`Uploaded ${{ name }}`) : resolve(msg`Uploaded ${{ count }} files`);
     case "makeFolder":

@@ -18,6 +18,7 @@ import {
   kinFileViewerTarget,
   kinFileVersions,
   kinFileActions,
+  kinFileOwnersOnlySwitch,
   kinFileRow,
   kinFilesChangedText,
   kinFilesCrumbs,
@@ -381,5 +382,42 @@ describe("changes and refusals", () => {
     expect(kinFilesEmptyTrashDetail(["a", "b", "c", "d", "e"])).toBe(
       "a, b, c and 2 more items will be deleted for good. This can't be undone.",
     );
+  });
+});
+
+describe("the Owners only switch", () => {
+  it("is off on a team item, on where its own label decides, and locked where its folder does", () => {
+    expect(kinFileOwnersOnlySwitch(item({ audience: "team" }))).toEqual({
+      checked: false,
+      off: null,
+    });
+    expect(kinFileOwnersOnlySwitch(item({ audience: "owners", narrower: true }))).toEqual({
+      checked: true,
+      off: null,
+    });
+    expect(kinFileOwnersOnlySwitch(item({ audience: "owners" }))).toEqual({
+      checked: true,
+      off: "Its folder is owners only.",
+    });
+  });
+
+  it("is not offered where nobody may change it here: Kin's own mark, a doc, Trash, the top", () => {
+    for (const role of ["money", "money.bills", "mail", "found"])
+      expect(kinFileOwnersOnlySwitch(item({ kind: "folder", role, narrower: true }))).toBeNull();
+    expect(kinFileOwnersOnlySwitch(item({ untrusted: true, narrower: true }))).toBeNull();
+    expect(kinFileOwnersOnlySwitch(item({ doc: { key: "D-1" as never } }))).toBeNull();
+    expect(
+      kinFileOwnersOnlySwitch(
+        item({ trashed: { at: "2026-12-05T10:00:00.000Z", by: { _tag: "system" } } }),
+      ),
+    ).toBeNull();
+    expect(kinFileOwnersOnlySwitch(item({ parentId: null }))).toBeNull();
+  });
+
+  it("says which way it went, from the host's answer", () => {
+    const one = (audience: "team" | "owners") =>
+      kinFilesChangedText("ownersOnly", { items: [item({ name: "Pay.txt", audience })] }, null);
+    expect(one("owners")).toBe("Made Pay.txt owners only");
+    expect(one("team")).toBe("Pay.txt is no longer owners only");
   });
 });
