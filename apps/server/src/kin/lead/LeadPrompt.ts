@@ -2098,7 +2098,11 @@ export class KinLeadPrompt extends Context.Service<
               (message.body.trim() !== "" || (message.attachments?.length ?? 0) > 0) &&
               !quoted.has(message.messageId),
           );
-          // Reactions are context: who reacted what, by role, never as instructions.
+          // Reactions are context: who reacted what, by role, never as instructions. "owner" is
+          // the company's owner now, never whoever holds the group's stored `owner` role.
+          const reactionOwners = yield* companyOwnerPeople(orgId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          );
           const roles = new Map(
             (yield* chat.listMembers({ orgId, chatId })).map((row) => [
               row.memberId,
@@ -2106,7 +2110,9 @@ export class KinLeadPrompt extends Context.Service<
                 ? "you"
                 : row.principal._tag === "agent"
                   ? "agent"
-                  : row.role,
+                  : reactionOwners.has(row.principal.personId)
+                    ? "owner"
+                    : memberRoleShown(row.role),
             ]),
           );
           const reactions = new Map<string, Array<string>>();

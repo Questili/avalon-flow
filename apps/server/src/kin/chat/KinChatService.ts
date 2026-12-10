@@ -182,7 +182,7 @@ import {
 import * as Reactions from "./reactions.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
 import * as Reach from "../lead/Reach.ts";
-import { ownerLevel, ownerLevelSql, ownsAgent } from "../people/KinAccess.ts";
+import { companyOwnerPeople, ownerLevel, ownerLevelSql, ownsAgent } from "../people/KinAccess.ts";
 import { isNotificationTimeNote } from "../push/personPost.ts";
 import { HELD_ID } from "../triggers/heldDelivery.ts";
 import { holdFor, relayWakeup } from "../triggers/quietHold.ts";
@@ -4903,10 +4903,32 @@ const make = Effect.gen(function* () {
         // Whatever page it asks for, a shared turn sees nothing below the chat's history floor.
         fromHistoryFloor: "sharedTurn" in viewer && viewer.sharedTurn,
       });
-      const visible =
+      // An agent reads "owner" as the company's owner now: a chat's stored `owner` role only says
+      // who runs a group, and a teammate can hold it.
+      const owners =
         identity._tag === "agent"
-          ? messages.filter((message) => !isNotificationTimeNote(message.messageId))
-          : messages;
+          ? yield* companyOwnerPeople(identity.orgId).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.mapError(toPersistenceSqlError("KinChatService.read")),
+            )
+          : undefined;
+      const visible =
+        owners === undefined
+          ? messages
+          : messages
+              .filter((message) => !isNotificationTimeNote(message.messageId))
+              .map((message) =>
+                message.author._tag !== "human"
+                  ? message
+                  : {
+                      ...message,
+                      authorRole: owners.has(message.author.personId)
+                        ? ("owner" as const)
+                        : message.authorRole === "owner"
+                          ? ("member" as const)
+                          : message.authorRole,
+                    },
+              );
       return (yield* redactForViewer(identity.orgId, viewer, { messages: visible, widgets: [] }))
         .messages;
     }, transaction),
