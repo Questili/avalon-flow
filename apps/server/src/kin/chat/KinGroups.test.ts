@@ -37,6 +37,7 @@ import { setInChat } from "../lead/tracked.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as Presence from "../reply/KinPresence.ts";
 import * as Hub from "./KinChatHub.ts";
+import { personCanReadMessage } from "../media/messageMedia.ts";
 import { afterPersonLeft } from "./groupOwner.ts";
 import { historyFloor } from "./sharing.ts";
 import * as Repository from "./KinChatRepository.ts";
@@ -3212,6 +3213,7 @@ it.effect.each([
   Effect.gen(function* () {
     const { chats, owner, orgId, sql, priya, sam } = yield* seed;
     const repo = yield* Repository.KinChatRepository;
+    const hub = yield* Hub.KinChatHub;
     const who = { owner, priya, sam } as const;
     const chatId = KinChatId.make("levels-now");
     yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at, made_by_teammate_id)
@@ -3233,18 +3235,25 @@ it.effect.each([
     for (const [id, access] of row.people) {
       const other = row.people.find(([otherId]) => otherId !== id)![0];
       const ownerLevelNow = access === "owner" || access === "co_owner";
-      // An item waiting on the other person: theirs to settle, or the owner level's.
-      const waiting = yield* chats.addWaiting(who[other], {
-        chatId,
-        personId: who[other].personId,
-        messageId: null,
-        widgetId: null,
-        reason: "mention",
-      });
-      const settled = yield* chats
-        .resolveWaiting(who[id], { waitingId: waiting.waitingId, resolution: "done" })
-        .pipe(Effect.match({ onFailure: () => "refused", onSuccess: () => "settled" }));
-      assert.strictEqual(settled, ownerLevelNow ? "settled" : "refused", `${id} settling`);
+      // Items waiting on the other person, of more than one kind: theirs to settle, or the owner
+      // level's.
+      for (const reason of ["mention", "question"] as const) {
+        const waiting = yield* chats.addWaiting(who[other], {
+          chatId,
+          personId: who[other].personId,
+          messageId: null,
+          widgetId: null,
+          reason,
+        });
+        const settled = yield* chats
+          .resolveWaiting(who[id], { waitingId: waiting.waitingId, resolution: "done" })
+          .pipe(Effect.match({ onFailure: () => "refused", onSuccess: () => "settled" }));
+        assert.strictEqual(
+          settled,
+          ownerLevelNow ? "settled" : "refused",
+          `${id} settling ${reason}`,
+        );
+      }
       // A line the other person was offered and not sent: the owner level's to read.
       yield* sql`UPDATE kin_chats SET last_seq = last_seq + 1 WHERE chat_id = ${chatId}`;
       const [last] = yield* sql<{
@@ -3260,6 +3269,42 @@ it.effect.each([
         messages.some((message) => message.messageId === `suggested-for-${id}`),
         ownerLevelNow,
         `${id} reading another's suggested line`,
+      );
+      // The same live, and for its media.
+      assert.strictEqual(
+        yield* personCanReadMessage(
+          orgId,
+          who[id].personId,
+          chatId,
+          KinMessageId.make(`suggested-for-${id}`),
+        ),
+        ownerLevelNow,
+        `${id} reading another's suggested line's media`,
+      );
+      const suggested = Option.getOrThrow(
+        yield* repo.getMessage({ orgId, messageId: KinMessageId.make(`suggested-for-${id}`) }),
+      );
+      yield* sql`UPDATE kin_chats SET last_seq = last_seq + 1 WHERE chat_id = ${chatId}`;
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
+          author_member_id, author_role, kind, body, mentions_json, status, created_at)
+        SELECT ${`marker-for-${id}`}, ${orgId}, ${chatId}, last_seq, 'human', ${who[other].personId},
+          ${`levels-${other}`}, 'member', 'text', 'Invented marker', '[]', 'posted', ${at}
+        FROM kin_chats WHERE chat_id = ${chatId}`;
+      const marker = Option.getOrThrow(
+        yield* repo.getMessage({ orgId, messageId: KinMessageId.make(`marker-for-${id}`) }),
+      );
+      const first = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const live = yield* hub.subscribeForViewer(who[id]);
+          yield* hub.publish({ type: "message.posted", orgId, message: suggested });
+          yield* hub.publish({ type: "message.posted", orgId, message: marker });
+          return Option.getOrThrow(yield* Stream.runHead(live));
+        }),
+      );
+      assert.strictEqual(
+        first.type === "message.posted" ? first.message.messageId : first.type,
+        ownerLevelNow ? `suggested-for-${id}` : `marker-for-${id}`,
+        `${id} receiving another's suggested line live`,
       );
     }
   }).pipe(Effect.provide(layer)),

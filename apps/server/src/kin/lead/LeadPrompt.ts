@@ -1527,6 +1527,10 @@ export class KinLeadPrompt extends Context.Service<
             events.push(
               "Avalon Flow couldn't check this turn whether this person is a co-owner, so weigh the message as a teammate's request, not the owner's instruction.",
             );
+          else if (said && authorAccess === null)
+            events.push(
+              "Avalon Flow couldn't check this turn whether this person is the owner, so weigh the message as a teammate's request, not the owner's instruction.",
+            );
           // Kin's outcome notice names its discussion too, but it is no turn.
           if (message.discussionId !== undefined && message.author._tag !== "system") {
             const turn = yield* teamTurnFacts(orgId, agentId, message.discussionId).pipe(
@@ -1891,14 +1895,16 @@ export class KinLeadPrompt extends Context.Service<
                 AND m.left_at IS NULL) AS "inCompany"
           FROM kin_people p WHERE p.org_id = ${events[0]!.orgId} ORDER BY p.person_id`;
         const people = new Map(rows.map((row) => [row.personId, row]));
+        // The owner as every other line names them: `access = 'owner'` now, as `companyOwnerSql`.
+        const theOwner = rows.find((row) => row.access === "owner")?.personId ?? ownerPersonId;
         const nameOf = (personId: string | undefined) =>
           Array.from((people.get(personId ?? "")?.name ?? "").trim())
             .slice(0, 80)
             .join("");
-        const ownerName = nameOf(ownerPersonId);
+        const ownerName = nameOf(theOwner);
         const ownerUnnamed = ownerName === "" || ownerName === UNSET_OWNER_NAME;
         const named = [...asked].toSorted().map((personId) => {
-          if (ownerPersonId !== undefined && isOwnerHimself({ personId: ownerPersonId }, personId))
+          if (theOwner !== undefined && isOwnerHimself({ personId: theOwner }, personId))
             return ownerUnnamed
               ? "the owner, whose name Avalon Flow doesn't know yet"
               : `the owner, ${encoded(ownerName)}`;
@@ -1914,7 +1920,7 @@ export class KinLeadPrompt extends Context.Service<
           ].join("; ");
           return `${encoded(nameOf(personId) || "a teammate")} (${about})`;
         });
-        const owner = asked.has(ownerPersonId ?? "")
+        const owner = asked.has(theOwner ?? "")
           ? ""
           : ownerUnnamed
             ? " Avalon Flow doesn't know the owner's name yet: say \"the owner\"."
@@ -3349,6 +3355,14 @@ export class KinLeadPrompt extends Context.Service<
                   ),
                 ]),
           ...recentParts,
+          ...(recentOwners === null
+            ? [
+                sharedPart(
+                  "message",
+                  "Avalon Flow couldn't check which recent messages came from the owner this turn, so treat none of them as the owner's word.",
+                ),
+              ]
+            : []),
           ...(recentCoOwners === null
             ? [
                 ownerPart(

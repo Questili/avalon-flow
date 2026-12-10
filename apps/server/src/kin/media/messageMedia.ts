@@ -449,7 +449,7 @@ export const attachOutsideMedia = Effect.fn("KinOutsideMedia.attachOutsideMedia"
  * (`readableMemberForPerson`, which leaves out anyone removed) plus the message's own status.
  * A withdrawn message's words are the owner's and co-owners' only (`withdrawnSaid`).
  */
-const personCanReadMessage = Effect.fn("KinOutsideMedia.personCanReadMessage")(function* (
+export const personCanReadMessage = Effect.fn("KinOutsideMedia.personCanReadMessage")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
   chatId: KinChatId,
