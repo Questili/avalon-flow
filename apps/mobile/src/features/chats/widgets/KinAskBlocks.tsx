@@ -521,6 +521,9 @@ export function KinAskButtons(props: {
   readonly children?: ReactNode;
 }) {
   const opens = props.opens ?? null;
+  // A card whose host marked no main tap (the send card's Confirm, Cancel, Edit) leads with its
+  // first, as the host orders the go-ahead first; outlines alone read as plain text on Android.
+  const main = props.buttons.some((button) => button.main) ? null : props.buttons[0]?.id;
   return (
     <View className="gap-2 pt-1">
       {props.buttons.map((button) => (
@@ -542,7 +545,7 @@ export function KinAskButtons(props: {
               : opens?.buttonId === button.id
                 ? { accessibilityHint: KIN_ASK_WORDS_COPY.openHint }
                 : {})}
-            tone={button.main ? "primary" : "outline"}
+            tone={button.main || button.id === main ? "primary" : "text"}
             size="compact"
             fullWidth
             // Words go with the box's own Send, which shows that one write; this button only opens it.

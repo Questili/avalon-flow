@@ -32,6 +32,7 @@ vi.mock("../../../components/ui/Button", () => ({
     <button
       type="button"
       data-tone={props.tone as string}
+      data-full={String(props.fullWidth === true)}
       aria-label={props.accessibilityLabel as string}
     >
       {props.label as string}
@@ -80,7 +81,7 @@ function render(element: ReactNode) {
   };
 }
 
-it("an open reminder shows its whole title and its taps as a grid, Change quiet under it", () => {
+it("an open reminder shows its whole title, Done as its main tap, Change quiet last", () => {
   using screen = render(
     <KinDeferralCard
       deferral={reminder({ status: "due" })}
@@ -100,10 +101,10 @@ it("an open reminder shows its whole title and its taps as a grid, Change quiet 
     "Change",
   ]);
   expect(buttons.map((one) => one.dataset.tone)).toEqual([
-    "outline",
-    "outline",
-    "outline",
-    "outline",
+    "primary",
+    "text",
+    "text",
+    "text",
     "text",
   ]);
 });
@@ -123,22 +124,14 @@ it("a done reminder folds its title at a word, with an ellipsis", () => {
   expect(LONG_TITLE.charAt(folded!.length - 1)).toBe(" ");
 });
 
-it("set larger, each reminder tap takes the whole row so no word breaks", () => {
-  const cells = (fontScale: number) => {
-    phone.fontScale = fontScale;
-    using screen = render(
-      <KinDeferralCard
-        deferral={reminder({ status: "due" })}
-        environmentId={"env-1" as EnvironmentId}
-      />,
-    );
-    return [...screen.container.querySelectorAll("button")]
-      .slice(0, 4)
-      .map((one) => one.parentElement?.className ?? "");
-  };
-  expect(cells(1)).toHaveLength(4);
-  expect(cells(1).every((name) => name.includes("basis-[45%]"))).toBe(true);
-  expect(cells(3.1)).toHaveLength(4);
-  expect(cells(3.1).every((name) => name.includes("basis-full"))).toBe(true);
-  phone.fontScale = 1;
+it('each reminder tap takes the whole row, so "Tomorrow 9 AM" never wraps', () => {
+  using screen = render(
+    <KinDeferralCard
+      deferral={reminder({ status: "due" })}
+      environmentId={"env-1" as EnvironmentId}
+    />,
+  );
+  const taps = [...screen.container.querySelectorAll("button")];
+  expect(taps).toHaveLength(5);
+  expect(taps.every((one) => one.dataset.full === "true")).toBe(true);
 });
