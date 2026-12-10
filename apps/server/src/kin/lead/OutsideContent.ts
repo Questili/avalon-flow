@@ -1269,7 +1269,8 @@ const ON_START = /^[ \t]*(on|am|le|el|em|den)\b/i;
 const ON_VERB: Readonly<Record<string, RegExp>> = {
   am: /\bschrieb\b/gi,
   le: /\ba\s+écrit\b/gi,
-  el: /\bescribió\b/gi,
+  // `\b` never holds after `ó`.
+  el: /\bescribió(?![\p{L}\p{N}_])/giu,
   em: /\bescreveu\b/gi,
   den: /\bskrev\b/gi,
 };
@@ -1857,6 +1858,8 @@ export const markedHostSurvives = (
     squashed(source),
     squashed(tidiedText(source)),
     squashed(tidiedText(source.replace(HTML_TAG, ""))),
+    // And with anything between `<` and `>` gone, tag-shaped or not: `host<1>.example`.
+    squashed(tidiedText(source.replace(/<[^<>]*>/g, ""))),
   ]);
   if (containsAny(marked, openedHostSpellings(nextText))) return true;
   const nextHosts = addressHostsIn(nextText);
@@ -1903,7 +1906,7 @@ const TITLE_ADDRESS = new RegExp(
     "(?<![a-z0-9+.-])[a-z0-9+.-]+:\\/\\/\\S*",
     "\\b(?:data|mailto):\\S+",
     `\\[[0-9a-f.]*:[0-9a-f:.]*\\]${PATH_OR_PORT}?`,
-    `(?<![\\p{L}\\p{M}\\p{N}.-])\\.*(?:[\\p{L}\\p{M}\\p{N}-]+\\.+)+\\p{L}[\\p{L}\\p{M}\\p{N}-]*[\\p{L}\\p{M}\\p{N}]\\.?${PATH_OR_PORT}?`,
+    `(?<![\\p{L}\\p{M}\\p{N}\\p{S}.-])\\.*(?:[\\p{L}\\p{M}\\p{N}\\p{S}-]+\\.+)+\\p{L}[\\p{L}\\p{M}\\p{N}-]*[\\p{L}\\p{M}\\p{N}]\\.?${PATH_OR_PORT}?`,
     // IPv4 as the URL parser reads it: four numbers in any base, a hex number with a path or
     // port, or one big decimal (2130706433) or octal number with a path or port. Shorter
     // decimals stay prices.
@@ -1918,7 +1921,8 @@ const TITLE_ADDRESS = new RegExp(
 // characters. The copy does the same, each of its units mapped back to the title span it came from.
 const LABEL_DOT = /^[。．｡]$/u;
 const PERCENT_RUN = /(?:%[0-9a-f]{2})+/iy;
-const WITH_MARKS = /[^]\p{M}*/uy;
+// Bounded: a longer run of marks is read in pieces, so one run costs its length once.
+const WITH_MARKS = /[^]\p{M}{0,30}/uy;
 const IGNORED_IN_HOST = /^\p{Default_Ignorable_Code_Point}$/u;
 const asHostCopy = (title: string) => {
   let copy = "";

@@ -593,3 +593,45 @@ it.each([
 ] as const)("reads %s for pasted mail in linear time", (_name, body) => {
   assert.isFalse(splitTypedText(body).hasQuoted);
 });
+
+it("masks a symbol or emoji domain in a title, and leaves prices and symbols alone", () => {
+  for (const address of ["\u{1F449}.ws/c", "i\u{2764}\u{FE0F}.ws", "\u{2605}.co/c"])
+    assert.notInclude(standingTitle(`Invented: see ${address} now`, true), address);
+  for (const title of [
+    "Invented: up +5.2 pct",
+    "Invented: $5.00 total",
+    "Invented: A+ grade. Done",
+  ])
+    assert.strictEqual(standingTitle(title, true), title);
+});
+
+it("reads a long run of combining marks in a title once", () => {
+  const title = "a" + "\u{301}".repeat(100_000) + "\u{323}".repeat(100_000);
+  // The quadratic copy handed the whole run to `normalize` at once.
+  let longest = 0;
+  const { normalize } = String.prototype;
+  using _normalize = vi.spyOn(String.prototype, "normalize").mockImplementation(function (
+    this: string,
+    form?: string,
+  ) {
+    longest = Math.max(longest, this.length);
+    return normalize.call(this, form);
+  });
+  standingTitle(title, true);
+  assert.isAtMost(longest, 64);
+});
+
+it.each([
+  "attacker<o:p></o:p>.example/c",
+  "attacker<1>.example/c",
+  "attacker<img/src=x>.example/c",
+])("keeps the mark when %s is retyped whole", (split) => {
+  assert.isTrue(markedHostSurvives(`Invented ${split}`, "Invented attacker.example/c"));
+});
+
+it("reads a one-line Spanish reply header as pasted mail", () => {
+  assert.isTrue(
+    splitTypedText("Invented reply\nEl lun, 7 dic 2026, Ana <ana@example.com> escribió:\n> hola")
+      .hasQuoted,
+  );
+});
