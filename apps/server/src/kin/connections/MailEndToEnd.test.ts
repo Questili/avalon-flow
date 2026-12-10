@@ -9240,6 +9240,61 @@ describe("Kin mail end to end, on a fake mailbox", () => {
     ),
   );
 
+  it.effect(
+    "a mail tied to no document, task or thread whose send may have gone is never confirmed again unchecked",
+    () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          yield* connect(fake, "google", ACCOUNTS);
+          const nextWake = Effect.gen(function* () {
+            wakes += 20;
+            yield* wake({ person: owner });
+            yield* (yield* SqlClient.SqlClient)`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
+              WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
+          });
+          yield* nextWake;
+          const mail = {
+            to: ["ravi@lumen.example"],
+            subject: "Quarterly figures",
+            body: "The quarter's figures are below.",
+          };
+          yield* callTool(ACCOUNTS, "mail_send", mail);
+          const first = cards.at(-1)!;
+          fake.setDown(ACCOUNTS, true);
+          const broke = yield* tap(first.widgetId, owner);
+          if (broke === undefined || !("state" in broke)) return assert.fail("no outcome");
+          assert.strictEqual(broke.state, "failed");
+          assert.include(broke.reason ?? "", "This may or may not have gone.");
+          const triedAt = yield* tryOn(first.widgetId);
+          fake.setDown(ACCOUNTS, false);
+
+          // The agent drafts the same mail again on a card of its own, with no tie to the first.
+          yield* nextWake;
+          yield* callTool(ACCOUNTS, "mail_send", { ...mail, subject: "  quarterly FIGURES " });
+          const again = cards.at(-1)!;
+          assert.notStrictEqual(again.widgetId, first.widgetId);
+          assert.deepStrictEqual(again.send!.mayHaveGone, triedAt);
+          yield* stored(again);
+          assert.deepInclude(yield* tap(again.widgetId, owner).pipe(Effect.flip), {
+            reason: "conflict",
+            message: NOT_CHECKED,
+          });
+          assert.lengthOf(fake.sent(), 0);
+          // Only the person's tap with the tick sends it.
+          assert.deepStrictEqual(yield* tap(again.widgetId, owner, true, triedAt), {
+            state: "sent",
+            reason: null,
+          });
+          assert.lengthOf(fake.sent(), 1);
+
+          // A different mail to the same person is not held by that try.
+          yield* nextWake;
+          yield* callTool(ACCOUNTS, "mail_send", { ...mail, subject: "Lunch on Friday" });
+          assert.notProperty(cards.at(-1)!.send!, "mayHaveGone");
+        }),
+      ),
+  );
+
   it.effect("an expired account says so on the card, loses nothing, and sends after sign-in", () =>
     setUp((fake, cards) =>
       Effect.gen(function* () {

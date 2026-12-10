@@ -5643,6 +5643,16 @@ const make = Effect.gen(function* () {
     }),
   );
 
+  /**
+   * The subject a mail tied to no document, task or thread is keyed by, so a try of it whose result
+   * is unknown still holds the next card for it; undefined for a tied mail or anything else.
+   */
+  const untiedSubject = (ask: { readonly payload: string; readonly entry: string | null }) => {
+    const mail = Option.getOrUndefined(decodePrepared(ask.payload));
+    if (mail?._tag !== "email" || ask.entry !== null || mail.threadId !== null) return undefined;
+    const confirmed = confirmedOf(mail, ask.payload);
+    return confirmed._tag === "email" ? confirmed.subject : undefined;
+  };
   /** Two asks carry one mail: the same document, or a reply in the same thread to the same people. */
   const sameMail = (
     a: { readonly payload: string; readonly entry: string | null },
@@ -5673,13 +5683,19 @@ const make = Effect.gen(function* () {
    * a card never replaces, or warns from, another person's.
    */
   const maybeSameMail = (
-    ask: { readonly payload: string; readonly entry: string | null },
+    ask: { readonly payload: string; readonly entry: string | null; readonly subject?: string },
     mailbox: string | null,
-  ) =>
-    sql`((entry_record_id = ${ask.entry}
-      OR json_extract(payload_json, '$.threadId') = json_extract(${ask.payload}, '$.threadId'))
+  ) => {
+    const subject = ask.subject ?? untiedSubject(ask);
+    return sql`((entry_record_id = ${ask.entry}
+      OR json_extract(payload_json, '$.threadId') = json_extract(${ask.payload}, '$.threadId')
+      OR (${subject ?? null} IS NOT NULL AND entry_record_id IS NULL
+        AND json_extract(payload_json, '$.threadId') IS NULL
+        AND lower(trim(coalesce(json_extract(payload_json, '$.confirmed.subject'),
+          json_extract(payload_json, '$.subject')))) = lower(trim(${subject ?? null}))))
       AND connection_id IN (SELECT m.connection_id FROM kin_connections m
         WHERE m.org_id = ${identity.owner.orgId} AND m.person_id IS ${mailbox}))`;
+  };
   /** Whose mailbox an ask is on: a person's id, or null for the company's. */
   const mailboxOfAsk = Effect.fnUntraced(function* (orgId: KinOrgId, askId: string) {
     const [row] = yield* sql<{ personId: string | null }>`SELECT c.person_id AS "personId"
@@ -5764,11 +5780,15 @@ const make = Effect.gen(function* () {
         went?._tag === "email" &&
         (one.askId === ask.after ||
           sameDocOrThread(ask, draft, one, went) ||
-          (bySubject && sameSubject(words, went))) &&
+          ((bySubject || (untied && one.entry === null && went.threadId === null)) &&
+            sameSubject(words, went))) &&
         [...audienceOf(went)].some((address) => reaches.has(address))
       );
     };
-    const tries = yield* ended(sql`(ask_id = ${ask.after} OR ${maybeSameMail(ask, mailbox)})`);
+    const untied = ask.entry === null && draft.threadId === null;
+    const tries = yield* ended(
+      sql`(ask_id = ${ask.after} OR ${maybeSameMail({ ...ask, ...(untied ? { subject: words.subject } : {}) }, mailbox)})`,
+    );
     const last = tries.find((one) => tied(one, false));
     if (last === undefined || !unknownEnd(last)) return undefined;
     let held = last;
