@@ -1153,7 +1153,7 @@ type ChildOptions = {
  * and size cap on the opened descriptor itself; with a descriptor backend the kernel must name it
  * a child of the anchor's own descriptor (`realPath`). The caller owns the open handle.
  */
-export const openFromAnchoredDirectory = async (
+const openFromAnchoredDirectory = async (
   anchor: AnchorOf,
   fileName: string,
   options?: ChildOptions,
