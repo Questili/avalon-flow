@@ -55,6 +55,7 @@ import { KinChatService } from "../chat/KinChatService.ts";
 import { KinAsks } from "../questions/KinAsks.ts";
 import * as LeadMoney from "./leadMoney.ts";
 import * as LeadWork from "./leadWork.ts";
+import { reversal } from "../lead/changeRows.ts";
 import { handlers as workHandlers } from "./mcp/handlers.ts";
 import { KinWorkToolkit } from "./mcp/tools.ts";
 import * as Clients from "./ownerClients.ts";
@@ -3343,6 +3344,125 @@ it.effect(
         "Someone you picked isn't on the team any more.",
       );
       assert.include(yield* keys(owner), made.key);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "whoever writes a project's members, by any route, puts on it only people still here; a teammate only whom they may message, and no pair kept apart",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      yield* setup("ask-event");
+      yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+        VALUES ('s-mate', ${orgId}, ${mateId}, 0)`;
+      yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id = ${mateId}`;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, removed_at)
+        VALUES ('gone', ${orgId}, 'gone', 'Gone', 0, 1)`;
+      for (const id of ["apart", "pia", "ravi"])
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+          VALUES (${id}, ${orgId}, ${id}, ${id}, 0)`;
+      yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id,
+          created_at, retired_at)
+        VALUES ('old', ${orgId}, 'Old helper', 'lead', ${ownerId}, ${at}, 1)`;
+      const keep = (a: Reach.KinParty, b: Reach.KinParty) =>
+        Reach.setLimit({ orgId, by: ownerId, a, b, restricted: true });
+      yield* keep(Reach.person(mateId), Reach.person(KinPersonId.make("apart")));
+      yield* keep(Reach.person(mateId), Reach.agent(lead));
+      yield* keep(Reach.person(KinPersonId.make("pia")), Reach.person(KinPersonId.make("ravi")));
+      const made = yield* Clients.createProject([mate], {
+        orgId,
+        name: "Invented signage study",
+        clientRequestId: "signage",
+      });
+      const stored = () =>
+        sql<{ rev: number; members: string | null }>`SELECT rev,
+            json_extract(fields_json, '$.members') AS members
+          FROM kin_records WHERE org_id = ${orgId} AND key = ${made.key}`.pipe(
+          Effect.map(([row]) => row!),
+        );
+      const members = () =>
+        stored().pipe(
+          Effect.map(({ members }) =>
+            members === null ? [] : (JSON.parse(members) as ReadonlyArray<string>),
+          ),
+        );
+      const asWritten = (who: typeof mate, texts: ReadonlyArray<string>) =>
+        Effect.gen(function* () {
+          const { rev } = yield* stored();
+          return yield* OwnerWork.update([who], {
+            orgId,
+            key: made.key,
+            rev,
+            fields: { members: [...texts] },
+          }).pipe(
+            Effect.match({ onFailure: (error) => error.message, onSuccess: () => "written" }),
+          );
+        });
+      const APART =
+        "You can't message someone you picked here, so you can't put them on a project.";
+      const GONE = "Someone you picked isn't on the team any more.";
+      const TOGETHER =
+        "Someone on this project can't message them here, so they can't be on it together.";
+      // Its lead, below the owner level, through kin.work.update: the same rule as projectPeople.
+      assert.strictEqual(yield* asWritten(mate, ["person:apart"]), APART);
+      assert.strictEqual(yield* asWritten(mate, [`agent:${lead}`]), APART);
+      assert.strictEqual(yield* asWritten(mate, ["person:gone"]), GONE);
+      assert.strictEqual(yield* asWritten(mate, ["agent:old"]), GONE);
+      assert.strictEqual(yield* asWritten(mate, ["person:pia", "person:ravi"]), TOGETHER);
+      assert.strictEqual(
+        yield* Clients.projectPeople([mate], {
+          orgId,
+          key: made.key,
+          add: [
+            { _tag: "person", personId: KinPersonId.make("pia") },
+            { _tag: "person", personId: KinPersonId.make("ravi") },
+          ],
+        }).pipe(Effect.match({ onFailure: (error) => error.message, onSuccess: () => "written" })),
+        TOGETHER,
+      );
+      assert.deepStrictEqual(yield* members(), []);
+      assert.strictEqual(yield* asWritten(mate, ["person:pia"]), "written");
+      // The owner level puts on it anyone still here, kept apart or not; never someone gone.
+      const ownerSets = (ids: ReadonlyArray<string>) =>
+        Effect.gen(function* () {
+          const { rev } = yield* stored();
+          return yield* Clients.updateProject([owner], {
+            orgId,
+            key: made.key,
+            rev,
+            members: ids.map((id) => ({ _tag: "person" as const, personId: KinPersonId.make(id) })),
+          }).pipe(
+            Effect.match({ onFailure: (error) => error.message, onSuccess: () => "written" }),
+          );
+        });
+      assert.strictEqual(yield* ownerSets(["pia", "gone"]), GONE);
+      assert.strictEqual(
+        yield* Clients.projectPeople([owner], {
+          orgId,
+          key: made.key,
+          add: [{ _tag: "person", personId: KinPersonId.make("gone") }],
+        }).pipe(Effect.match({ onFailure: (error) => error.message, onSuccess: () => "written" })),
+        GONE,
+      );
+      assert.strictEqual(yield* ownerSets(["pia", "ravi", "apart"]), "written");
+      // Someone already on it who has since left blocks no other change to who is on it.
+      yield* sql`UPDATE kin_people SET removed_at = 1 WHERE person_id = 'ravi'`;
+      assert.strictEqual(yield* ownerSets(["pia", "ravi", "apart", mateId]), "written");
+      // Undo never puts members back: a change to who is on a project isn't one it reverses.
+      yield* sql`UPDATE kin_people SET removed_at = 1 WHERE person_id = 'pia'`;
+      assert.isUndefined(
+        reversal({
+          kind: "updated",
+          registerId: "projects",
+          state: "open",
+          fields: [{ field: "members", from: "pia, apart", to: "apart" }],
+        }),
+      );
+      // Nor does writing an older list back: once off, someone gone stays off.
+      assert.strictEqual(yield* ownerSets(["apart"]), "written");
+      assert.strictEqual(yield* ownerSets(["pia", "apart"]), GONE);
+      assert.notInclude(yield* members(), "person:pia");
     }).pipe(Effect.provide(layer)),
 );
 

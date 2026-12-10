@@ -26,7 +26,6 @@ import {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-import * as Reach from "../lead/Reach.ts";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -86,6 +85,7 @@ import {
 } from "./teamView.ts";
 import { lookaheadPage } from "./page.ts";
 import * as Touches from "./touches.ts";
+import { PEOPLE_APART, PEOPLE_KEPT_APART } from "./projectMembers.ts";
 
 /**
  * The light CRM's pages and edits. The owner level does everything; anyone else reads what
@@ -1094,27 +1094,10 @@ export const projectPeople = Effect.fn("KinWork.projectPeople")(function* (
 ) {
   const viewer = yield* viewerOf(people, input.orgId);
   const records = yield* KinRecords;
-  const sql = yield* SqlClient.SqlClient;
   const add = input.add ?? [];
-  const known = yield* read(
-    Effect.forEach(add, (who) =>
-      who._tag === "person"
-        ? sql`SELECT 1 FROM kin_people WHERE org_id = ${input.orgId}
-            AND person_id = ${who.personId} AND removed_at IS NULL`
-        : sql`SELECT 1 FROM kin_agents WHERE org_id = ${input.orgId}
-            AND agent_id = ${who.agentId} AND retired_at IS NULL`,
-    ),
-  );
-  if (known.some((rows) => rows.length === 0))
-    return yield* new KinChatError({
-      reason: "invalid_state",
-      message: "Someone you picked isn't on the team any more.",
-    });
   const { before, after } = yield* asViewer(
     viewer,
     Effect.gen(function* () {
-      // A project's lead below the owner level puts on it only people they may message.
-      if (viewer.teammate) yield* namesTheyMayReach(input.orgId, viewer.person.personId, add);
       const before = yield* inList(input.orgId, input.key, "projects");
       const gone = new Set((input.remove ?? []).map(principalText));
       const now = fieldList(parseFields(before.fieldsJson), "members");
@@ -1127,7 +1110,12 @@ export const projectPeople = Effect.fn("KinWork.projectPeople")(function* (
         .update(input.orgId, writerOf(viewer), input.key, { fields: { members: next } }, before.rev)
         .pipe(
           Effect.mapError((error) =>
-            viewer.teammate && error.reason === "not_allowed" ? PEOPLE_REFUSED : error,
+            viewer.teammate &&
+            error.reason === "not_allowed" &&
+            error !== PEOPLE_APART &&
+            error !== PEOPLE_KEPT_APART
+              ? PEOPLE_REFUSED
+              : error,
           ),
         );
       return { before, after };
@@ -1147,42 +1135,6 @@ export const projectPeople = Effect.fn("KinWork.projectPeople")(function* (
       return who === null ? [] : [who];
     }),
   };
-});
-
-const PEOPLE_GONE = new KinChatError({
-  reason: "invalid_state",
-  message: "Someone you picked isn't on the team any more.",
-});
-const PEOPLE_APART = new KinChatError({
-  reason: "not_allowed",
-  message: "You can't message someone you picked here, so you can't put them on a project.",
-});
-/** A teammate names on a project only people and agents still here that they may message. */
-const namesTheyMayReach = Effect.fn("KinWork.namesTheyMayReach")(function* (
-  orgId: KinOrgId,
-  personId: KinPersonId,
-  named: ReadonlyArray<KinWorkPrincipal>,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  for (const who of named) {
-    const [here] = yield* read(
-      who._tag === "person"
-        ? sql`SELECT 1 AS one FROM kin_people WHERE org_id = ${orgId}
-            AND person_id = ${who.personId} AND removed_at IS NULL`
-        : sql`SELECT 1 AS one FROM kin_agents WHERE org_id = ${orgId}
-            AND agent_id = ${who.agentId} AND retired_at IS NULL`,
-    );
-    if (here === undefined) return yield* PEOPLE_GONE;
-    if (who._tag === "person" && who.personId === personId) continue;
-    const reach = yield* read(
-      Reach.mayReach(
-        orgId,
-        Reach.person(personId),
-        who._tag === "person" ? Reach.person(who.personId) : Reach.agent(who.agentId),
-      ),
-    );
-    if (reach !== "allowed") return yield* PEOPLE_APART;
-  }
 });
 
 /** What only the owner level sets on a new project: who it's for, its money and Keep private. */
@@ -1241,8 +1193,6 @@ export const createProject = Effect.fn("KinWork.createProject")(function* (
         input.noticeDays !== undefined
       )
         return yield* PROJECT_OWNERS_FIELDS;
-      // Who they name: on the team now, and someone they may message (`Reach`), as in `projectPeople`.
-      yield* namesTheyMayReach(input.orgId, person.personId, input.members ?? []);
       let partyId: string | undefined;
       if (input.party !== undefined) {
         const party = yield* inList(input.orgId, input.party, "clients").pipe(

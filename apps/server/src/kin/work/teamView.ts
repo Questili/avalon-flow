@@ -1945,8 +1945,10 @@ export const unreadableBy = Effect.fn("KinTeamView.unreadableBy")(function* (
   askedBy?: KinPersonId | ReadonlyArray<KinPersonId>,
   own?: string,
 ) {
-  const askers =
+  const listed =
     askedBy === undefined ? undefined : typeof askedBy === "string" ? [askedBy] : askedBy;
+  // No asker below the owner level reads as the owner level's ask: every hidden row counts.
+  const askers = listed?.length === 0 ? undefined : listed;
   // Keys, titles and terms are matched as written: an exempt figure never hides one.
   const sums = own === undefined ? text : withoutOwnFigures(text, own);
   // The agent is told which words read as a sum, so it can send the rest or ask the owner.

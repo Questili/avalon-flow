@@ -49,6 +49,8 @@ import * as Writer from "../memory/MemoryWriter.ts";
 import * as KinToolGate from "../mcp/KinToolGate.ts";
 import { recordingSchedules } from "../triggers/kinSchedules.testkit.ts";
 import * as Handoff from "./Handoff.ts";
+import * as Reach from "./Reach.ts";
+import * as KinRecords from "../work/KinRecords.ts";
 import * as Team from "../team/KinTeam.ts";
 import * as Lead from "./LeadMemory.ts";
 import { handlers as leadHandlers } from "./mcp/handlers.ts";
@@ -535,6 +537,103 @@ it.effect(
           WHERE org_id = ${orgId} AND source_event = ${coOwnerSource}`,
           [{ said_by: teammate.personId, chat_id: group }],
         );
+      }).pipe(Effect.provide(layer)),
+    ),
+);
+
+it.effect(
+  "a teammate's agent puts on a project they lead only people and agents they may message, still here, and no pair kept apart",
+  () =>
+    Effect.andThen(
+      TestClock.setTime(Date.UTC(2026, 10, 16, 6)),
+      Effect.gen(function* () {
+        const services = Option.getOrThrow((yield* Kin.KinServer).services);
+        const identity = Context.get(services, KinIdentity);
+        const chats = Context.get(services, KinChatService);
+        const records = Context.get(services, KinRecords.KinRecords);
+        const sql = yield* SqlClient.SqlClient;
+        yield* pairSession(AuthSessionId.make("owner"));
+        const [resolved] = yield* identity.resolve({
+          sessionId: AuthSessionId.make("owner"),
+          subject: "browser",
+          method: "browser-session-cookie",
+          scopes: AuthStandardClientScopes,
+        });
+        const owner = resolved!;
+        const { orgId } = owner;
+        for (const [id, name, removed] of [
+          ["zoya", "Zoya Sheikh", null],
+          ["dev", "Dev Kulkarni", null],
+          ["priya", "Priya Rao", null],
+          ["arjun", "Arjun Mehta", null],
+          ["gone", "Gone Person", 1],
+        ] as const)
+          yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at,
+              access, time_zone, removed_at, sees_clients)
+            VALUES (${id}, ${orgId}, ${id}, ${name}, ${at}, 'member', 'UTC', ${removed}, 1)`;
+        for (const [id, name] of [
+          [chief, "Chief of staff"],
+          [KinAgentId.make("finance"), "Finance"],
+        ] as const)
+          yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+            VALUES (${id}, ${orgId}, ${name}, 'lead', ${owner.personId}, ${at})`;
+        yield* identity.registerAgentThread({ orgId, agentId: chief, threadId });
+        const ownerChat = (yield* chats.createDirect(owner, { orgId, agentId: chief })).chatId;
+        yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, thread_id, models_json,
+            worker_projects_json, owner_chat_id, domain)
+          VALUES (${chief}, ${orgId}, 'Chief of staff', 0, ${threadId}, '{}', '[]', ${ownerChat},
+            'chief-of-staff')`;
+        const zoya = { _tag: "person", orgId, personId: KinPersonId.make("zoya") } as const;
+        yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+          VALUES ('teammate-fixture-session', ${orgId}, ${zoya.personId}, 0)`;
+        const direct = (yield* chats.createDirect(zoya, { orgId, agentId: chief })).chatId;
+        const { row: project } = yield* records.create(
+          orgId,
+          { actor: { _tag: "person", personId: owner.personId }, via: "owner" },
+          {
+            list: "projects",
+            title: "Invented clinic signage",
+            owner: { _tag: "person", personId: zoya.personId },
+            originKey: "signage",
+          },
+        );
+        const keep = (a: Reach.KinParty, b: Reach.KinParty) =>
+          Reach.setLimit({ orgId, by: owner.personId, a, b, restricted: true });
+        yield* keep(Reach.person(zoya.personId), Reach.person(KinPersonId.make("dev")));
+        yield* keep(Reach.person(zoya.personId), Reach.agent(KinAgentId.make("finance")));
+        yield* keep(
+          Reach.person(KinPersonId.make("priya")),
+          Reach.person(KinPersonId.make("arjun")),
+        );
+        const members = () =>
+          sql<{ members: string | null }>`SELECT json_extract(fields_json, '$.members') AS members
+            FROM kin_records WHERE org_id = ${orgId} AND record_id = ${project.recordId}`.pipe(
+            Effect.map(([row]) => row?.members ?? null),
+          );
+        let said = 0;
+        const put = Effect.fn("test.put")(function* (names: ReadonlyArray<string>) {
+          said += 1;
+          const message = yield* chats.send(zoya, {
+            chatId: direct,
+            body: `Put ${names.join(" and ")} on the signage project.`,
+            clientMessageId: `put-${said}`,
+          });
+          const sourceEventId = `event:${yield* startAgentWakeup({ orgId, agentId: chief, threadId, message })}`;
+          return yield* call("record_update", { key: project.key, members: names, sourceEventId });
+        });
+        for (const names of [
+          ["Dev Kulkarni"],
+          ["Finance"],
+          ["Gone Person"],
+          ["Priya Rao", "Arjun Mehta"],
+        ]) {
+          const refused = yield* put(names);
+          assert.isFalse(refused.ok, `${names.join(", ")}: ${refused.text}`);
+        }
+        assert.strictEqual(yield* members(), null);
+        const placed = yield* put(["Priya Rao"]);
+        assert.isTrue(placed.ok, placed.text);
+        assert.strictEqual(yield* members(), JSON.stringify(["person:priya"]));
       }).pipe(Effect.provide(layer)),
     ),
 );

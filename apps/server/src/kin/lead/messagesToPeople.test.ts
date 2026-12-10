@@ -1509,6 +1509,38 @@ it.effect(
           UNION ALL SELECT json_extract(relay_json, '$.personName') FROM kin_held_posts
             WHERE org_id = ${orgId} AND chat_id = ${zoyasChat} AND body LIKE '%printer is waiting on it%'`;
         assert.strictEqual(named?.name, "Dev Kulkarni and Priya Rao");
+
+        // Priya, with Money on, asks alone in the crew Dev reads without it: a relay is judged by
+        // what both of them may read, so a refusal never tells Dev a figure is real.
+        yield* sql`UPDATE kin_people SET sees_money = 1 WHERE person_id = 'priya'`;
+        // An invoice under the project she leads: hers to see with Money on, not Dev's or Zoya's.
+        yield* sql`INSERT OR IGNORE INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+          VALUES (${orgId}, 'invoices', 'Invoices', 'INV', 1, 0), (${orgId}, 'projects', 'Projects', 'P', 1, 0)`;
+        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
+            owner_kind, owner_id, fields_json, created_by_kind, created_by_id, origin_key,
+            created_at, updated_at)
+          VALUES (${orgId}, 'r-p-80', 'projects', 'P-80', 'Invented Tallmoor fit-out', 'open',
+            'person', 'priya', '{}', 'person', ${owner.personId}, 'r-p-80', 0, 0)`;
+        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
+            owner_kind, owner_id, project_id, amount_minor, currency, fields_json, created_by_kind,
+            created_by_id, origin_key, created_at, updated_at)
+          VALUES (${orgId}, 'r-inv-80', 'invoices', 'INV-80', 'Invented Tallmoor freight', 'open',
+            'person', ${owner.personId}, 'r-p-80', 4_321_000, 'INR', '{}', 'person',
+            ${owner.personId}, 'r-inv-80', 0, 0)`;
+        const fromCrew = (text: string) =>
+          Effect.gen(function* () {
+            const asked = yield* says(priya, crew, `Tell Zoya: ${text}`);
+            return yield* call("kin_relay", { to: "Zoya Sheikh", text, sourceEventId: asked }).pipe(
+              Effect.map((result) =>
+                result.ok ? "sent" : `refused ${String(result.value.message ?? "")}`,
+              ),
+              Effect.catch((error) => Effect.succeed(`refused ${String(error.message)}`)),
+            );
+          });
+        assert.strictEqual(
+          yield* fromCrew("The freight came to 43210."),
+          yield* fromCrew("The freight came to 12345."),
+        );
       }).pipe(Effect.provide(layer)),
     ),
 );
