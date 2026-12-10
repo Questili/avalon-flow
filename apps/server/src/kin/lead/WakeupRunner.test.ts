@@ -10642,6 +10642,187 @@ describe("WakeupRunner", () => {
       }).pipe(provideDeterministicTestRuntime),
   );
 
+  it.effect(
+    "two tasks finish together, the marked one steered into the clean one's run before the claim: the claimer is outside-read from the claim",
+    () =>
+      Effect.gen(function* () {
+        let onTurn: Effect.Effect<void> = Effect.void;
+        let atClaim: Effect.Effect<void> = Effect.void;
+        let prepares = 0;
+        yield* Effect.gen(function* () {
+          yield* seed;
+          const sql = yield* SqlClient.SqlClient;
+          const threads = yield* ThreadManagement.ThreadManagementService;
+          const taskWake = yield* TaskWake.make;
+          yield* wake("first", "owner-chat");
+          const [first] = yield* sql<{ threadId: ThreadId }>`
+            SELECT thread_id AS "threadId" FROM kin_wakeups`;
+          const threadId = first!.threadId;
+          const parent = (yield* threads.getThreadProjection(threadId)).runs[0]!;
+          yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
+            VALUES (${orgId}, 'task:child-task-marked', 0, 'web:news.example.com')`;
+          const started = yield* Deferred.make<void>();
+          const release = yield* Deferred.make<void>();
+          onTurn = Deferred.succeed(started, undefined).pipe(
+            Effect.andThen(Deferred.await(release)),
+          );
+          // The clean task's notice starts its run at once; the marked one is steered into it.
+          const clean = yield* taskNotice(threadId, parent, "clean");
+          const { run: noticeRun, message: cleanNotice } = yield* clean.dispatch;
+          yield* Deferred.await(started);
+          const marked = yield* taskNotice(threadId, parent, "marked");
+          // As T3 records a notice it steered into a running turn: the message, in that run.
+          const now = yield* DateTime.now;
+          const markedNotice = {
+            id: marked.notice,
+            threadId,
+            runId: noticeRun.id,
+            nodeId: null,
+            role: "user" as const,
+            text: "A delegated task finished.",
+            attachments: [],
+            streaming: false,
+            createdAt: now,
+            updatedAt: now,
+            createdBy: "agent" as const,
+            creationSource: "server" as const,
+            delegatedCompletion: { parentRunId: parent.id, generation: 1, taskIds: marked.taskIds },
+          };
+          yield* (yield* EventSink.EventSinkV2).write({
+            events: [
+              {
+                id: EventId.make("steered-notice:marked"),
+                type: "message.updated",
+                threadId,
+                runId: noticeRun.id,
+                occurredAt: now,
+                payload: markedNotice,
+              },
+            ],
+          });
+          // Kin hears both before it claims the run: nobody owns it yet, so nothing is marked.
+          yield* taskWake.enqueue(cleanNotice);
+          yield* taskWake.enqueue(markedNotice);
+          let claimRead: boolean | undefined;
+          atClaim = Effect.gen(function* () {
+            const [claim] = yield* sql<{ wakeupId: string }>`
+              SELECT wakeup_id AS "wakeupId" FROM kin_wakeups
+              WHERE status = 'running' AND run_id = ${noticeRun.id}`;
+            claimRead = yield* outsideRead({ orgId, wakeupId: claim!.wakeupId });
+          }).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.orDie);
+          const fiber = yield* run();
+          yield* Deferred.succeed(release, undefined);
+          yield* Fiber.join(fiber);
+          onTurn = Effect.void;
+          // Read during preparation, after the claim and before any page decision.
+          assert.isTrue(claimRead, "outside-read from the claim");
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(
+            harness({
+              onTurn: () => Effect.suspend(() => onTurn),
+              prepare: () =>
+                Effect.gen(function* () {
+                  if (++prepares === 2) yield* atClaim;
+                  return { head: "abc", indexAsOf: DateTime.makeUnsafe(0), read: "/private/tmp" };
+                }),
+            }),
+          ),
+        );
+      }).pipe(provideDeterministicTestRuntime),
+  );
+
+  it.effect(
+    "a marked notice T3 starts with no wake-up behind the turn's run, then a rescue: the turn is outside-read once it takes up the rescue",
+    () =>
+      Effect.gen(function* () {
+        let turns = 0;
+        let atRescue: boolean | undefined;
+        let db: SqlClient.SqlClient | undefined;
+        let threadsRef: ThreadManagement.ThreadManagementService["Service"] | undefined;
+        const ownStarted = yield* Deferred.make<void>();
+        const ownRelease = yield* Deferred.make<void>();
+        const noticeStarted = yield* Deferred.make<void>();
+        const noticeRelease = yield* Deferred.make<void>();
+        const onTurn = () =>
+          Effect.suspend(() => {
+            const turn = ++turns;
+            if (turn === 1)
+              return Deferred.succeed(ownStarted, undefined).pipe(
+                Effect.andThen(Deferred.await(ownRelease)),
+              );
+            if (turn === 2)
+              return Deferred.succeed(noticeStarted, undefined).pipe(
+                Effect.andThen(Deferred.await(noticeRelease)),
+              );
+            // The rescue's first step: what every outside check in it reads.
+            return Effect.gen(function* () {
+              const sql = yield* SqlClient.SqlClient;
+              const [turnRow] = yield* sql<{ wakeupId: string }>`
+                SELECT wakeup_id AS "wakeupId" FROM kin_wakeups`;
+              atRescue = yield* outsideRead({ orgId, wakeupId: turnRow!.wakeupId });
+            }).pipe(Effect.provideService(SqlClient.SqlClient, db!), Effect.orDie);
+          });
+        // The turn ended owing a reply: Kin sends a rescue, queued behind T3's notice run.
+        const bridge = Layer.mock(KinReplyBridge)({
+          lane: () =>
+            Effect.succeedSome({
+              chatId: KinChatId.make("owner-chat"),
+              mode: "reply" as const,
+              owed: true,
+              voice: "text",
+              leadName: "Lead",
+            }),
+          preparing: () => Effect.void,
+          begin: () => Effect.void,
+          complete: (input) =>
+            Effect.gen(function* () {
+              yield* Deferred.await(noticeStarted);
+              const [turnRow] = yield* db!<{ threadId: ThreadId }>`
+                SELECT thread_id AS "threadId" FROM kin_wakeups`;
+              const sent = yield* threadsRef!.sendToThread({
+                commandId: CommandId.make(`kin-rescue:${input.wakeupId}`),
+                projectId: input.projectId,
+                threadId: turnRow!.threadId,
+                messageId: MessageId.make(`kin-rescue-msg:${input.wakeupId}`),
+                text: "Invented: answer the owner",
+                attachments: [],
+                mode: "queue",
+                createdBy: "system",
+                creationSource: "server",
+              });
+              yield* Deferred.succeed(noticeRelease, undefined);
+              yield* input.waitForFollowUp!(sent.run.id);
+            }).pipe(Effect.orDie),
+          end: () => Effect.void,
+          failed: () => Effect.void,
+        });
+        yield* Effect.gen(function* () {
+          yield* seed;
+          const sql = yield* SqlClient.SqlClient;
+          const threads = yield* ThreadManagement.ThreadManagementService;
+          db = sql;
+          threadsRef = threads;
+          yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
+            VALUES (${orgId}, 'task:child-task-marked', 0, 'web:news.example.com')`;
+          yield* (yield* KinEventQueue.KinEventQueue).enqueue(yield* ownerSays("ask"));
+          const fiber = yield* run();
+          yield* Deferred.await(ownStarted);
+          const [turnRow] = yield* sql<{ threadId: ThreadId }>`
+            SELECT thread_id AS "threadId" FROM kin_wakeups`;
+          const parent = (yield* threads.getThreadProjection(turnRow!.threadId)).runs[0]!;
+          // T3 queues the marked task's notice as a run of its own behind the turn's run.
+          const notice = yield* taskNotice(turnRow!.threadId, parent, "marked");
+          const { run: noticeRun } = yield* notice.dispatch;
+          assert.strictEqual(noticeRun.status, "queued");
+          yield* Deferred.succeed(ownRelease, undefined);
+          yield* Fiber.join(fiber);
+          assert.strictEqual(turns, 3);
+          assert.isTrue(atRescue, "outside-read before the rescue's first step");
+        }).pipe(Effect.provide(harness({ onTurn }).pipe(Layer.provide(bridge))));
+      }).pipe(provideDeterministicTestRuntime),
+  );
+
   it.effect("answers a steer the provider rejects once, in a run the same wake-up adopts", () =>
     Effect.gen(function* () {
       const holdRunning = yield* Deferred.make<void>();
