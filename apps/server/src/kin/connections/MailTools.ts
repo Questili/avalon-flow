@@ -9,12 +9,24 @@ import {
 import { KIN_SIGN_IN_CLIENTS, PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@t3tools/contracts";
 import { McpSchema } from "effect/ai";
 import * as DateTime from "effect/DateTime";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Duration from "effect/Duration";
+import type * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import type * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import { isAutomatedNotice } from "../arrivals/classify.ts";
 import { KinGatewayError, tryAgain } from "./McpGateway.ts";
+import { CONNECTION_LIMITS } from "./limits.ts";
+import {
+  ERROR_BODY_BYTES,
+  firstBytes,
+  jsonOf,
+  neverLeft,
+  outsideReason,
+} from "./outsideFailure.ts";
 import {
   AGENDA_LIMIT,
   firstLines,
@@ -44,27 +56,49 @@ const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 export const failure = (reason: KinGatewayError["reason"], message: string) =>
   new KinGatewayError({ reason, message });
 
-/** A vendor's answer, by status: its own error text is the vendor's, so only the status is said. */
-export const vendorAnswer = Effect.fn("KinMail.answer")(function* (
+/** An error answer's JSON from its first few KB; undefined when it isn't JSON or is longer. */
+const errorBody = (response: HttpClientResponse.HttpClientResponse) =>
+  firstBytes(response.stream, ERROR_BODY_BYTES).pipe(
+    Effect.map(jsonOf),
+    Effect.orElseSucceed((): unknown => undefined),
+  );
+
+/**
+ * A vendor's answer, by status, in Kin's own words. A refusal also carries the vendor's own
+ * reason as `said`, which reaches an agent only quoted as outside text.
+ */
+const vendorAnswer = Effect.fn("KinMail.answer")(function* (
   vendor: Pick<MailVendor, "name" | "refused">,
   response: HttpClientResponse.HttpClientResponse,
   limit?: { readonly bytes: number; readonly message: string },
+  credentials: ReadonlyArray<string> = [],
 ) {
   const { name } = vendor;
+  const refused = Effect.fnUntraced(function* (reason: KinGatewayError["reason"], message: string) {
+    const said = outsideReason(yield* errorBody(response), credentials);
+    const retryAfter = response.headers["retry-after"];
+    return yield* new KinGatewayError({
+      reason,
+      message,
+      status: response.status,
+      ...(retryAfter === undefined ? {} : { retryAfter }),
+      ...(said === undefined ? {} : { said }),
+    });
+  });
   if (response.status === 401)
-    return yield* failure("key_refused", `${name} refused the sign-in (401).`);
+    return yield* refused("key_refused", `${name} refused the sign-in (401).`);
   if (response.status === 403)
-    return yield* failure("unreachable", `${name} refused (403). ${vendor.refused}`);
+    return yield* refused("unreachable", `${name} refused (403). ${vendor.refused}`);
   if (response.status === 404)
-    return yield* failure("protocol", `${name} has nothing with that id (404).`);
+    return yield* refused("protocol", `${name} has nothing with that id (404).`);
   if (response.status === 429)
-    return yield* failure(
+    return yield* refused(
       "unreachable",
       `${name} says Avalon Flow is asking too often (429); ${tryAgain(response.headers["retry-after"])}.`,
     );
   if (response.status === 202 || response.status === 204) return undefined;
   if (response.status !== 200 && response.status !== 201)
-    return yield* failure(
+    return yield* refused(
       "unreachable",
       `${name} answered with an error (HTTP ${response.status}).`,
     );
@@ -90,11 +124,107 @@ export const vendorAnswer = Effect.fn("KinMail.answer")(function* (
     Effect.mapError(() => failure("protocol", `${name} sent an answer Avalon Flow couldn't read.`)),
   )) as unknown;
 });
-export const unreached = (vendor: Pick<MailVendor, "name">) =>
-  failure("unreachable", `Avalon Flow couldn't reach ${vendor.name}.`);
+const unreached = (vendor: Pick<MailVendor, "name">, cause?: unknown) =>
+  new KinGatewayError({
+    reason: "unreachable",
+    message: `Avalon Flow couldn't reach ${vendor.name}.`,
+    ...(neverLeft(cause) ? { neverLeft: true } : {}),
+  });
 /** Whether a call failed because the vendor answered this status. */
 export const answeredWith = (error: KinGatewayError, status: number) =>
-  error.message.includes(`(${status})`) || error.message.includes(`(HTTP ${status})`);
+  error.status === status ||
+  error.message.includes(`(${status})`) ||
+  error.message.includes(`(HTTP ${status})`);
+
+// A large send or file takes longer to move: a second more for each 256 KB, so only a call
+// that stopped moving runs out, never a slow upload.
+const vendorTimeout = (
+  request: HttpClientRequest.HttpClientRequest,
+  limit: { readonly bytes: number } | undefined,
+) => {
+  const bytes =
+    (request.body._tag === "Uint8Array" ? request.body.body.byteLength : 0) + (limit?.bytes ?? 0);
+  return Duration.sum(CONNECTION_LIMITS.timeout, Duration.seconds(Math.ceil(bytes / (256 * 1024))));
+};
+
+/** How long a write may go quiet: none of it moving out, and no answer yet. */
+const QUIET_MS = 30_000;
+const PIECE_BYTES = 64 * 1024;
+
+/**
+ * A write's body over one piece handed out piece by piece as the line takes it, so Kin sees it
+ * moving. It
+ * fails only once the line went quiet: a slow upload of a large mail is never cut off while
+ * it is still going out, since a cut-off send may have gone all the same.
+ */
+const untilQuiet = Effect.fnUntraced(function* (
+  vendor: Pick<MailVendor, "name">,
+  request: HttpClientRequest.HttpClientRequest,
+  answer: (request: HttpClientRequest.HttpClientRequest) => Effect.Effect<unknown, KinGatewayError>,
+) {
+  const body =
+    request.body._tag === "Uint8Array" && request.body.body.byteLength > 0
+      ? request.body
+      : undefined;
+  let moved = yield* Clock.currentTimeMillis;
+  const pieces = body === undefined ? 0 : Math.ceil(body.body.byteLength / PIECE_BYTES);
+  // One piece goes as it is: a plain body every client sends as before, and can send again on
+  // a redirect. Only a larger one is handed out piece by piece.
+  const streamed =
+    body === undefined || pieces <= 1
+      ? request
+      : HttpClientRequest.bodyStream(
+          request,
+          Stream.range(0, pieces - 1).pipe(
+            Stream.mapEffect((piece) =>
+              Effect.map(Clock.currentTimeMillis, (now) => {
+                moved = now;
+                return body.body.subarray(piece * PIECE_BYTES, (piece + 1) * PIECE_BYTES);
+              }),
+            ),
+          ),
+          { contentType: body.contentType, contentLength: body.body.byteLength },
+        );
+  // Each look that doesn't end it follows a piece that moved, so there are at most this many.
+  const quiet = Effect.gen(function* () {
+    for (let look = 0; look <= pieces + 1; look++) {
+      const still = (yield* Clock.currentTimeMillis) - moved;
+      if (still >= QUIET_MS) break;
+      yield* Effect.sleep(QUIET_MS - still);
+    }
+    return yield* failure(
+      "timeout",
+      `${vendor.name} stopped answering for ${QUIET_MS / 1_000} seconds.`,
+    );
+  });
+  return yield* Effect.raceFirst(answer(streamed), quiet);
+});
+
+/**
+ * One request to a mail vendor and its answer. A read ends at Kin's own timeout if it hangs; a
+ * write only once the line goes quiet.
+ */
+export const vendorRequest = (
+  vendor: Pick<MailVendor, "name" | "refused">,
+  http: HttpClient.HttpClient,
+  request: HttpClientRequest.HttpClientRequest,
+  token: string,
+  limit?: { readonly bytes: number; readonly message: string },
+) => {
+  const answer = (sent: HttpClientRequest.HttpClientRequest) =>
+    http.execute(sent).pipe(
+      Effect.mapError((cause) => unreached(vendor, cause)),
+      Effect.flatMap((response) => vendorAnswer(vendor, response, limit, [token])),
+    );
+  return request.method === "GET"
+    ? answer(request).pipe(
+        Effect.timeoutOrElse({
+          duration: vendorTimeout(request, limit),
+          orElse: () => Effect.fail(failure("timeout", `${vendor.name} didn't answer in time.`)),
+        }),
+      )
+    : untilQuiet(vendor, request, answer);
+};
 
 const tooLarge = (name: string) =>
   `'${name}' exceeds the ${PROVIDER_SEND_TURN_MAX_FILE_BYTES / (1024 * 1024)} MB attachment limit.`;

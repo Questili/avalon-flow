@@ -23,7 +23,6 @@ import {
   kinDealStepHint,
   kinDealValueRead,
   kinDealStageBeside,
-  type KinDealNextView,
   type KinDealRowView,
   type KinDealsFilter,
 } from "@t3tools/client-runtime/kin/kinDeals";
@@ -49,8 +48,8 @@ import {
   SpaceRowSkeletons,
 } from "./space/surfaces";
 import { Amount, stageTone, ToneDot } from "./space/values";
+import { KinDealNextLine, KinDealRowButton } from "./KinDealRow";
 import { Alert, AlertDescription } from "../components/ui/alert";
-import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Checkbox } from "../components/ui/checkbox";
 import {
@@ -100,58 +99,6 @@ import { useKinHomeCurrency, useKinRates } from "./useKinMoney";
 import { useKinDealsStart, useKinOwnerLevel } from "./useKinOwnerLevel";
 import { useKinSectionNamed } from "./useKinShell";
 import type { KinWorkChoices, KinWorkDirectory, KinWorkTarget } from "./useKinWork";
-
-const TONE: Record<KinDealNextView["tone"], string> = {
-  plain: "text-muted-foreground",
-  missing: "text-warning-foreground",
-  late: "text-destructive-foreground",
-};
-
-/** A deal's next step, or that it has none (amber), or that it is late (red). */
-export function KinDealNextLine(props: { readonly next: KinDealNextView | null }) {
-  if (props.next === null) return null;
-  return (
-    <span className={cn("truncate text-xs", TONE[props.next.tone])} data-tone={props.next.tone}>
-      {props.next.text}
-    </span>
-  );
-}
-
-function DealRowButton(props: {
-  readonly row: KinDealRowView;
-  readonly selected: boolean;
-  readonly pill?: string;
-  readonly onOpen: () => void;
-}) {
-  const { row } = props;
-  return (
-    <button
-      type="button"
-      data-kin-row={row.key}
-      aria-label={row.accessibilityLabel}
-      aria-current={props.selected ? true : undefined}
-      onClick={props.onOpen}
-      className="flex w-full items-start gap-3 rounded-md px-2 py-1.5 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset aria-[current=true]:bg-accent"
-    >
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate text-sm text-foreground">{row.title}</span>
-          {row.private ? <KinWorkPrivateMark /> : null}
-        </span>
-        {row.line === "" ? null : (
-          <span className="truncate text-xs text-muted-foreground">{row.line}</span>
-        )}
-        <KinDealNextLine next={row.next} />
-      </span>
-      <span className="flex shrink-0 flex-col items-end gap-1">
-        {row.value === null ? null : (
-          <Amount text={row.value} className="text-sm font-semibold text-foreground" />
-        )}
-        {props.pill === undefined ? null : <Badge variant="outline">{props.pill}</Badge>}
-      </span>
-    </button>
-  );
-}
 
 /** Who and which: the web's two filters. A teammate starts on their own. */
 function DealsFilters(props: {
@@ -273,9 +220,10 @@ export function KinDealLostDialog(props: {
           </DialogHeader>
           <DialogPanel>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor={id}>{KIN_DEALS.lostAsk}</Label>
+              {/* The title asks the question; the field keeps it as its name, not a second line. */}
               <Input
                 id={id}
+                aria-label={KIN_DEALS.lostAsk}
                 autoFocus
                 maxLength={280}
                 value={reason}
@@ -535,7 +483,7 @@ export function KinDealsTab(
                 >
                   {column.rows.map((row) => (
                     <li key={row.key}>
-                      <DealRowButton
+                      <KinDealRowButton
                         row={row}
                         selected={props.selected === row.key}
                         onOpen={() => props.onOpen(row.key)}
@@ -560,7 +508,7 @@ export function KinDealsTab(
               const row = kinDealRow(deal, props.directory.names, now);
               return (
                 <li key={deal.key}>
-                  <DealRowButton
+                  <KinDealRowButton
                     row={row}
                     selected={props.selected === deal.key}
                     onOpen={() => props.onOpen(deal.key)}
@@ -834,7 +782,7 @@ function ConcernDealsDialog(
                 now,
               ).map((row) => (
                 <li key={row.key}>
-                  <DealRowButton
+                  <KinDealRowButton
                     row={row}
                     pill={row.pill}
                     selected={false}
@@ -1115,7 +1063,7 @@ export function KinClientDeals(
         <ul className="-mx-2 flex flex-col">
           {section.rows.map((row) => (
             <li key={row.key}>
-              <DealRowButton
+              <KinDealRowButton
                 row={row}
                 pill={row.pill}
                 selected={false}
@@ -1167,7 +1115,7 @@ export function KinCampaignDealsDialog(
             <ul className="-mx-2 flex flex-col">
               {state.value.deals.map((deal) => (
                 <li key={deal.key}>
-                  <DealRowButton
+                  <KinDealRowButton
                     row={kinDealRow(deal, props.directory.names, now)}
                     selected={false}
                     onOpen={() => props.onOpen(deal.key)}
@@ -1319,7 +1267,7 @@ export function KinDealNewDialog(
           onChange={(event) => setTitle(event.target.value)}
         />
       </Field>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid gap-3 sm:grid-cols-2">
         <Field id={ids.value} label={KIN_DEALS.value} hint={read.hint}>
           <Input
             id={ids.value}

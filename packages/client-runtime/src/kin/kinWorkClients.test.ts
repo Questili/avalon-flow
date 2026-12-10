@@ -294,6 +294,56 @@ describe("the clients list's Show and Looked after by", () => {
     expect(kinClientsShowChoices(false).map((one) => one.id)).toEqual(["open", "closed"]);
   });
 
+  it("lists prospects under Open unless the screen says the viewer's Prospects space holds them", () => {
+    // The phone has no spaces: its Open is everyone open, prospects included, as before.
+    expect(kinClientsQuery(orgId, KIN_CLIENTS_DEFAULT_FILTER)).toEqual({ orgId });
+    expect(
+      kinClientsQuery(orgId, KIN_CLIENTS_DEFAULT_FILTER, { prospectsElsewhere: false }),
+    ).toEqual({ orgId });
+    // The web with Prospects in the dock leaves them to it, and only under Open.
+    expect(
+      kinClientsQuery(orgId, KIN_CLIENTS_DEFAULT_FILTER, { prospectsElsewhere: true }),
+    ).toEqual({ orgId, withoutProspects: true });
+    for (const show of ["prospects", "clients", "vendors", "closed"] as const)
+      expect(
+        kinClientsQuery(
+          orgId,
+          { ...KIN_CLIENTS_DEFAULT_FILTER, show },
+          { prospectsElsewhere: true },
+        ),
+      ).toEqual(kinClientsQuery(orgId, { ...KIN_CLIENTS_DEFAULT_FILTER, show }));
+  });
+
+  it("names no prospect for a company that has none", () => {
+    expect(kinClientsShowChoices(true, false).map((one) => one.id)).toEqual([
+      "open",
+      "clients",
+      "vendors",
+      "closed",
+    ]);
+    expect(kinClientsQuery(orgId, { ...KIN_CLIENTS_DEFAULT_FILTER, show: "prospects" })).toEqual({
+      orgId,
+      prospect: true,
+    });
+    const me = KinPersonId.make("zoya");
+    const plain = (filter: Partial<typeof KIN_CLIENTS_DEFAULT_FILTER>) =>
+      kinClientsNothing(
+        { ...KIN_CLIENTS_DEFAULT_FILTER, ...filter },
+        undefined,
+        me,
+        "Everyone",
+        false,
+      );
+    const said = [
+      plain({}),
+      plain({ show: "clients" }),
+      plain({ lookedAfter: { _tag: "person", personId: me } }),
+      plain({ lookedAfter: arjun }),
+    ];
+    expect(said[0]).toMatchObject({ title: "No clients yet", offerNew: true });
+    for (const one of said) expect(`${one.title} ${one.detail}`).not.toMatch(/prospect/i);
+  });
+
   it("starts a teammate with Clients on at their own, and everyone else at everyone's", () => {
     const personId = KinPersonId.make("zoya");
     const on = { clients: true } as never;

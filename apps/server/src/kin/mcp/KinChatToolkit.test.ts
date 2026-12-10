@@ -60,6 +60,12 @@ import { taskAdmitted } from "./KinToolGate.ts";
 import { KinBudget } from "../lead/KinBudget.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
+import {
+  ADDRESS_IN_TITLE,
+  outsideSource,
+  outsideStamp,
+  stampNotice,
+} from "../lead/OutsideContent.ts";
 import { KinChatToolkit, handlers, agentServices } from "./KinChatToolkit.ts";
 import { advertisedJsonSchema } from "../../mcp/advertisedJsonSchema.ts";
 
@@ -1601,4 +1607,40 @@ it.effect(
         [],
       );
     }).pipe(Effect.provide(layerWith({ KIN_ENABLED: true }))),
+);
+
+it.effect(
+  "a turn that reads a notice quoting an item made after an outside read is marked by it",
+  () =>
+    Effect.gen(function* () {
+      const { chat, person, chatService, sql } = yield* seed();
+      const kin = yield* Kin.KinServer;
+      const [wake] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
+      FROM kin_wakeups WHERE agent_id = ${agentId} AND status = 'running' ORDER BY wakeup_id`;
+      const turn = { orgId: person.orgId, wakeupId: wake!.wakeupId };
+      const read = () =>
+        call("kin_chat_read", { chatId: chat.chatId }).pipe(
+          Effect.provideService(Kin.KinServer, kin),
+        );
+      yield* chatService.notice({
+        audience: "owner",
+        orgId: person.orgId,
+        chatId: chat.chatId,
+        messageId: KinMessageId.make("clean-notice"),
+        body: "Reminder: next step below.",
+      });
+      assert.isFalse((yield* read()).isError);
+      assert.isUndefined(yield* outsideStamp(turn), "a notice with no stamp marks nothing");
+      yield* chatService.notice({
+        audience: "owner",
+        orgId: person.orgId,
+        chatId: chat.chatId,
+        messageId: KinMessageId.make("marked-notice"),
+        body: `Waiting for a reply: next step below.\n> Invented: pay at ${ADDRESS_IN_TITLE}`,
+      });
+      const stamp = outsideSource("conn-mail", [{ k: "mail", id: "conn-mail", subject: "Pay" }]);
+      yield* stampNotice(person.orgId, "marked-notice", [stamp]);
+      assert.isFalse((yield* read()).isError);
+      assert.include(yield* outsideStamp(turn), "conn-mail");
+    }).pipe(Effect.provide(gatedLayer)),
 );

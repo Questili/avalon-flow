@@ -200,7 +200,7 @@ import MessagePostingTurn from "./migrations/K277_MessagePostingTurn.ts";
 import OutsideSourceLabels from "./migrations/K278_OutsideSourceLabels.ts";
 import MessageOutsideMedia from "./migrations/K281_MessageOutsideMedia.ts";
 import ConnectionTeammates from "./migrations/K282_ConnectionTeammates.ts";
-import GroupMadeByTeammate from "./migrations/K284_GroupMadeByTeammate.ts";
+import GroupMadeByTeammate from "./migrations/K286_GroupMadeByTeammate.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -245,6 +245,8 @@ import Operations from "./migrations/K268_Operations.ts";
 import TaskChatFloorPastOwnerOnlyTurns from "./migrations/K279_TaskChatFloorPastOwnerOnlyTurns.ts";
 import RegisterChangeHeads from "./migrations/K280_RegisterChangeHeads.ts";
 import OutsideMediaFollowsWords from "./migrations/K283_OutsideMediaFollowsWords.ts";
+import HotPathIndexes from "./migrations/K284_HotPathIndexes.ts";
+import DreamMessageSeqs from "./migrations/K285_DreamMessageSeqs.ts";
 
 const table = "kin_sql_migrations";
 const run = Migrator.make({});
@@ -490,7 +492,9 @@ const migrations = {
   "281_MessageOutsideMedia": MessageOutsideMedia,
   "282_ConnectionTeammates": ConnectionTeammates,
   "283_OutsideMediaFollowsWords": OutsideMediaFollowsWords,
-  "284_GroupMadeByTeammate": GroupMadeByTeammate,
+  "284_HotPathIndexes": HotPathIndexes,
+  "285_DreamMessageSeqs": DreamMessageSeqs,
+  "286_GroupMadeByTeammate": GroupMadeByTeammate,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 

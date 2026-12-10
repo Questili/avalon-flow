@@ -508,6 +508,12 @@ export const KinMessage = Schema.Struct({
   turnChanges: Schema.optional(KinTurnChanges),
   // Absent on every message its agent didn't take back.
   withdrawn: Schema.optional(KinMessageWithdrawn),
+  /**
+   * What the agent's turn had read from outside (a mail, a web page) when it put new words in this
+   * message's place (`message_replace`), as the chat's people may see it, like `relay.afterReading`.
+   * Absent otherwise, and from older hosts.
+   */
+  afterReading: Schema.optional(Schema.String),
   /** A question this message asked that nobody answered by its day; nothing more was done about it. Absent from older hosts. */
   lapsedQuestion: Schema.optional(Schema.Struct({ question: Schema.String, at: IsoDateTime })),
   /** Kin's line that this person now manages the group, said in the reader's language from it. Absent from older hosts. */

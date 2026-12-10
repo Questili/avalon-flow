@@ -21,6 +21,41 @@ export const decodeCardTapAnswer = Schema.decodeUnknownEffect(CardTapAnswer);
 export const cardTapFailureId = (eventId: KinEventId) =>
   KinMessageId.make(`kin-card-tap-failed:${eventId}`);
 
+/** Delivery kinds that still happen late past their deadline; every other kind lapses then. */
+const RUNS_LATE_KINDS: ReadonlyArray<string> = ["scheduled_task", "card_tap"];
+/** Whether a delivery still queued past its deadline is kept to run late (`LeadDelivery.settle`). */
+export const runsLate = (kind: string, budgetDeferred: number | null) =>
+  budgetDeferred !== 1 && RUNS_LATE_KINDS.includes(kind);
+/** `runsLate`'s negation in SQL, for delivery row `d` of event row `e`, so counts never drift. */
+export const lapsesAtDeadline = (sql: SqlClient.SqlClient, d: string, e: string) =>
+  sql`(${sql.literal(d)}.kind NOT IN ${sql.in(RUNS_LATE_KINDS)}
+    OR COALESCE(${sql.literal(e)}.budget_deferred, 0) = 1)`;
+
+/**
+ * One run per schedule ever waits: while this card's run is still owed or going, a new
+ * occurrence is folded into it, and a queued one counts it (`$._folded`) for its prompt.
+ */
+export const foldIntoWaitingRun = Effect.fn("KinLeadDelivery.foldIntoWaitingRun")(function* (
+  orgId: KinOrgId,
+  widgetId: KinWidgetId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [waiting] = yield* sql<{ eventId: string }>`SELECT event_id AS "eventId"
+    FROM kin_lead_deliveries WHERE org_id = ${orgId} AND kind = 'scheduled_task'
+      AND widget_id = ${widgetId} AND status = 'pending'
+    ORDER BY created_at, event_id LIMIT 1`;
+  if (waiting === undefined) return false;
+  yield* sql`UPDATE kin_events
+    SET json = json_set(json, '$._folded', COALESCE(json_extract(json, '$._folded'), 0) + 1)
+    WHERE org_id = ${orgId} AND event_id = ${waiting.eventId} AND state = 'queued'`;
+  return true;
+});
+
+export const LATE_NOTICE_PREFIX = "kin-late:";
+/** Kin's "running late" line for a delivery still queued past its time; it marks the event late. */
+export const lateNoticeId = (eventId: KinEventId) =>
+  KinMessageId.make(`${LATE_NOTICE_PREFIX}${eventId}`);
+
 export const trackedCardTapIds = Effect.fn("KinLeadDelivery.trackedCardTapIds")(function* (
   orgId: KinOrgId,
   eventIds: ReadonlyArray<KinEventId>,
@@ -72,11 +107,12 @@ export const heldCallOutcome = Effect.fn("KinLeadDelivery.heldCallOutcome")(func
     state: string;
     reason: string | null;
     quoted: string | null;
+    mayHaveGone: number | null;
     tool: string;
     connection: string;
     decider: string | null;
   }>`SELECT k.state, k.reason, json_extract(k.result_json, '$.quoted') AS quoted,
-      k.tool_name AS tool, COALESCE(c.label, 'the connection') AS connection,
+      json_extract(k.result_json, '$.mayHaveGone') AS "mayHaveGone", k.tool_name AS tool, COALESCE(c.label, 'the connection') AS connection,
       p.display_name AS decider
     FROM kin_connection_asks k
     LEFT JOIN kin_connections c ON c.org_id = k.org_id AND c.connection_id = k.connection_id
@@ -103,7 +139,14 @@ export const heldCallText = (
         .filter((part) => part !== null)
         .join("\n");
     case "failed":
-      return `${who} confirmed ${what}, but it didn't go through: ${call.reason ?? "Avalon Flow couldn't run it."} Tell the person who asked, in one short line.`;
+      return [
+        call.mayHaveGone === 1
+          ? `${who} confirmed ${what}, and Avalon Flow can't tell whether it ran: ${call.reason ?? "it gave no clear answer."} Tell the person who asked, in one short line.`
+          : `${who} confirmed ${what}, but it didn't go through: ${call.reason ?? "Avalon Flow couldn't run it."} Tell the person who asked, in one short line.`,
+        call.quoted,
+      ]
+        .filter((part) => part !== null)
+        .join("\n");
     case "declined":
       return `${who} declined ${what}, so nothing ran. Tell the person who asked, in one short line.`;
     case "stale":
@@ -113,18 +156,22 @@ export const heldCallText = (
   }
 };
 
-/** Whether an ask's wake in `chatId` shows a teammate's held call's result: sensitive, as a read. */
+/**
+ * Whether an ask's wake in `chatId` shows a teammate's held call's result, sensitive as a read
+ * is, and the outside stamp stored with that result: a wake showing it reads outside text.
+ */
 export const heldResultShown = Effect.fn("KinLeadDelivery.heldResultShown")(function* (
   orgId: KinOrgId,
   askId: string,
   chatId: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql`SELECT 1 FROM kin_asks a
+  const [row] = yield* sql<{ outside: string | null }>`SELECT
+      json_extract(k.result_json, '$.outside') AS outside FROM kin_asks a
     JOIN kin_connection_asks k ON k.org_id = a.org_id AND k.widget_id = a.widget_id
     WHERE a.org_id = ${orgId} AND a.ask_id = ${askId} AND a.asker_chat_id = ${chatId}
-      AND a.chat_id <> a.asker_chat_id AND k.teammate_held = 1 AND k.state = 'sent'
+      AND a.chat_id <> a.asker_chat_id AND k.teammate_held = 1 AND k.state IN ('sent', 'failed')
       AND json_extract(k.result_json, '$.quoted') IS NOT NULL
     LIMIT 1`;
-  return rows.length > 0;
+  return row === undefined ? undefined : { outside: row.outside ?? undefined };
 });

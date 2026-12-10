@@ -30,6 +30,7 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Fiber from "effect/Fiber";
 import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer } from "effect/ai";
 
@@ -81,6 +82,7 @@ import {
   unfinishedLine,
 } from "./askedFor.ts";
 import { emptyWorld, FakeGitHub, ghApiOutput, ghApiStderr, runGh } from "./fakeGitHub.ts";
+import { ReadWaits, withOutsideReason } from "../connections/outsideFailure.ts";
 import * as GitHubWatch from "./GitHubWatch.ts";
 import { KinGitHubApp, make as makeApp } from "./KinGitHubApp.ts";
 import { appHost, fakeHttp, installApp } from "./KinGitHubApp.testkit.ts";
@@ -2369,6 +2371,8 @@ it.effect(
         readonly during?: (call: string) => void;
         readonly answer?: Record<string, unknown>;
         readonly refused?: Record<string, unknown>;
+        /** A refusal that passes GitHub's own words on: the turn read outside text. */
+        readonly marked?: true;
         /** No call reached GitHub's collaborator reads. */
         readonly unchecked?: true;
       }> = [
@@ -2801,6 +2805,51 @@ it.effect(
           },
         },
         {
+          name: "GitHub failing once, read on its next try",
+          who: "zoya",
+          args: { repo: APP, path: "README.md" },
+          before: () => {
+            github.world.failing = [`repos/${APP}/contents/README.md`];
+          },
+          during: (() => {
+            let seen = 0;
+            return (call: string) => {
+              if (call === `GET repos/${APP}/contents/README.md` && ++seen === 2)
+                github.world.failing = [];
+            };
+          })(),
+          after: () => {
+            delete github.world.failing;
+          },
+          answer: {
+            repo: APP,
+            ref: "the default branch",
+            path: "README.md",
+            text: "# App\n",
+            lines: { from: 1, to: 1, of: 1 },
+            next: READ_NEXT.end,
+          },
+        },
+        {
+          name: "GitHub's own reason for a read it refused",
+          who: "zoya",
+          args: { repo: APP, path: "README.md" },
+          before: () => {
+            github.world.refusing = [`repos/${APP}/contents/README.md`];
+          },
+          after: () => {
+            delete github.world.refusing;
+          },
+          refused: refusal(
+            withOutsideReason(
+              READ_REFUSAL.refusedRead(422),
+              "GitHub",
+              "Validation Failed (body is too long (maximum is 65536 characters))",
+            ),
+          ),
+          marked: true,
+        },
+        {
           name: "GitHub's 429",
           who: "zoya",
           args: { repo: APP, path: "README.md" },
@@ -2840,7 +2889,7 @@ it.effect(
         const calls = github.world.calls.length;
         const requests = github.requests.length;
         github.onRequest = row.during;
-        const called = yield* read(row.args);
+        const called = yield* read(row.args).pipe(Effect.provideService(ReadWaits, [0, 0]));
         github.onRequest = undefined;
         row.after?.();
         const checked = github.world.calls
@@ -2851,7 +2900,11 @@ it.effect(
         const stamp = yield* outsideStamp(turn);
         if (row.refused !== undefined) {
           assert.deepStrictEqual(called.value, row.refused, row.name);
-          assert.strictEqual(stamp, undefined, row.name);
+          assert.strictEqual(
+            stamp === undefined ? undefined : stampKey(stamp),
+            row.marked === true ? "github" : undefined,
+            row.name,
+          );
           continue;
         }
         assert.deepStrictEqual(called.value, row.answer, row.name);
@@ -2891,6 +2944,25 @@ it.effect(
       })).value;
       assert.deepStrictEqual(rest.lines, { from: restLines, to: restLines, of: restLines });
       assert.strictEqual(rest.text, "x".repeat(99));
+      // On a line too slow to bring a part that far in within the read's minute, the agent is
+      // told so, and to search, rather than to ask again for the same part.
+      github.stall = (call, accept) =>
+        call === `GET repos/${APP}/contents/src/huge.txt` &&
+        accept === "application/vnd.github.raw";
+      const deep = yield* read({ repo: APP, path: "src/huge.txt", from: firstEnd }).pipe(
+        Effect.provideService(ReadWaits, [0, 0]),
+        Effect.forkChild,
+      );
+      // The read waits on the database between its requests: let real time pass between steps.
+      for (let step = 0; step < 30; step++) {
+        yield* TestClock.adjust("3 seconds");
+        yield* TestClock.withLive(Effect.sleep("5 millis"));
+      }
+      assert.deepStrictEqual(
+        (yield* Fiber.join(deep)).value,
+        refusal(READ_REFUSAL.ranOutDeep, "unavailable"),
+      );
+      github.stall = undefined;
       assert.strictEqual(
         rest.next,
         `${READ_NEXT.part(firstEnd, 1_200_000, 1_200_000)} ${READ_NEXT.end}`,

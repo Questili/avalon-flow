@@ -117,6 +117,15 @@ export function fixture<E = never>(
                   : Effect.succeed({ head, body: "Body\n" }),
               );
             },
+            items: (orgId) =>
+              outsideTransaction(
+                "items",
+                Effect.succeed(
+                  items
+                    .filter((item) => item.orgId === orgId)
+                    .map((head) => ({ head, body: "Body\n" })),
+                ),
+              ),
           });
         }),
       ),

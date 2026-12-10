@@ -1559,3 +1559,51 @@ it.effect(
       assert.deepStrictEqual(afterMarks, []);
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "P2-2: a person's edit of a project note written after an outside read keeps the label while an address from it stays, and clears once none does",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const site = yield* OwnerClients.createProject([rhea], {
+        orgId,
+        name: "Invented site portal",
+        clientRequestId: "site-p2-2",
+      });
+      const hero = yield* task("portal banner", {
+        project: site.key,
+        owner: { _tag: "person", personId: zoyaId },
+      });
+      yield* rheaTurn;
+      yield* markOutside({ orgId, wakeupId: "wake" }, "conn-mail", [
+        {
+          k: "mail",
+          id: "conn-mail",
+          from: "Lena Rao <lena@brightwell.example>",
+          subject: "Portal",
+        },
+      ]);
+      yield* Comments.leadProjectNote(scope, {
+        key: site.key,
+        note: "Invented: assets at https://asset-portal.example/s?k=INVENTED-KEY, uplaod by Friday",
+      });
+      const noteLabel = Effect.map(
+        OwnerWork.get([rhea], { orgId, key: hero.key }),
+        (got) => got.projectNote?.afterReading,
+      );
+      yield* Comments.projectNote([rhea], {
+        orgId,
+        key: site.key,
+        clientRequestId: "rhea-typo",
+        body: "Invented: assets at https://asset-portal.example/s?k=INVENTED-KEY, upload by Friday",
+      });
+      assert.isDefined(yield* noteLabel, "the marked address is still there");
+      yield* Comments.projectNote([rhea], {
+        orgId,
+        key: site.key,
+        clientRequestId: "rhea-retyped",
+        body: "Invented: assets at our own share, upload by Friday",
+      });
+      assert.isUndefined(yield* noteLabel, "no address from the mail is left");
+    }).pipe(Effect.provide(layer)),
+);

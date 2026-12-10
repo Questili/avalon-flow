@@ -45,6 +45,7 @@ import {
   kinWorkSend,
   type KinClientDraftKind,
   type KinWorkFormProblem,
+  kinClientKindsShown,
 } from "@t3tools/client-runtime/kin/kinWorkForms";
 import type {
   KinContact,
@@ -103,6 +104,7 @@ import {
   type KinWorkTarget,
 } from "./useKinWork";
 import { useKinSectionNamed, useKinSectionWords, useKinShell } from "./useKinShell";
+import { useKinProspectsShown } from "./useKinSpace";
 
 const COPY = KIN_WORK_FORM_COPY;
 
@@ -394,6 +396,7 @@ export function KinClientDialog(
   const india = kinIndiaFields(useKinCompanyCountry(props));
   const ownerLevel = useKinOwnerLevel(environmentId);
   const member = props.member ?? !ownerLevel;
+  const prospects = useKinProspectsShown(props);
   const create = useAtomCommand(kinClient.workClientCreate, { reportFailure: false });
   const update = useAtomCommand(kinClient.workClientUpdate, { reportFailure: false });
   // One id for the form's life: trying again after a dropped answer never adds a second client.
@@ -448,7 +451,7 @@ export function KinClientDialog(
     contactPhone: useId(),
   };
   // A teammate's own entry is any of the three; its terms and tax stay the owner level's.
-  const kinds: ReadonlyArray<KinClientDraftKind> = ["prospect", "client", "vendor"];
+  const kinds = kinClientKindsShown(["prospect", "client", "vendor"], prospects, draft.kind);
   const kindLabel: Record<KinClientDraftKind, string> = {
     prospect: COPY.party.kindProspect,
     client: COPY.party.kindClient,

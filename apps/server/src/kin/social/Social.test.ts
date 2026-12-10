@@ -2036,3 +2036,43 @@ it.effect("media uploads follow transfer progress past 30 seconds and fail when 
     }),
   );
 });
+
+it.effect("a post the service kept failing past its time says only what is known", () => {
+  const { fake, run } = harness();
+  return run(
+    Effect.gen(function* () {
+      yield* setUp;
+      const social = yield* KinSocial;
+      yield* connectGroup(fake, { kind: "own" }, OWN);
+      yield* social.draft(scope, {
+        group: "our own",
+        account: "linkedin",
+        caption: "Invented launch note",
+        at: iso(NOW + DAY),
+      });
+      yield* social.week(scope, { group: "our own" });
+      let [card] = yield* weekCard;
+      fake.setDown(true);
+      yield* tap(card!, "confirm", card!.card.digest);
+      yield* social.runDue;
+      // Kin is on and tries each pass; the service answers 503 every time.
+      yield* at(NOW + DAY + 10 * 60_000);
+      yield* social.runDue;
+      yield* at(NOW + DAY + 16 * 60_000);
+      yield* social.runDue;
+      [card] = yield* weekCard;
+      assert.equal(card!.card.posts[0]?.state, "scheduling");
+      // It answers again past the time: the post is not sent late, and the card says why.
+      fake.setDown(false);
+      yield* at(NOW + DAY + 20 * 60_000);
+      yield* social.runDue;
+      [card] = yield* weekCard;
+      assert.equal(card!.card.posts[0]?.state, "failed");
+      assert.equal(
+        card!.card.posts[0]?.reason,
+        "Zernio hadn't taken it by 15 minutes past its time, and an earlier try may have reached it, so Avalon Flow can't tell if it posted it there. Retry posts it now, never twice.",
+      );
+      assert.lengthOf(fake.load().posts, 0);
+    }),
+  );
+});
