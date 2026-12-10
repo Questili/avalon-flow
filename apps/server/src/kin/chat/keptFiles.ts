@@ -143,6 +143,7 @@ export const heldFiles = Effect.fn("KinKeptFiles.heldFiles")(function* (
   if (ids.length === 0) return new Set<string>();
   const sql = yield* SqlClient.SqlClient;
   const wanted = sql.in([...new Set(ids)]);
+  // oxlint-disable-next-line t3code/kin-file-reads -- only whether a row still names the file, shown to no one.
   const rows = yield* sql<{ id: string }>`
     SELECT attachment_id AS id FROM kin_doc_files WHERE org_id = ${orgId} AND attachment_id IN ${wanted}
     UNION SELECT file_attachment_id FROM kin_doc_versions
