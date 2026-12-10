@@ -254,6 +254,8 @@ export const PHASE_LABELS = {
   queued: "Finishing something else",
   held: "Waiting until tomorrow",
   preparing: "Catching up",
+  // Its agent is paused: the message waits for Resume, with no timer and no Stop.
+  paused: "Waiting until it's resumed",
   thinking: "Thinking",
   writing: "Writing a reply",
   tool: "Working",

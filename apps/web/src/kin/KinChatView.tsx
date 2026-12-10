@@ -2,6 +2,8 @@ import { KIN_PEOPLE_CHAT } from "@t3tools/client-runtime/kin/kinPeopleChat";
 import { kinChatDirect } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import { kinAwayLine } from "@t3tools/client-runtime/kin/kinAway";
 import { KinComposerNotice } from "./KinComposerNotice";
+import { KinPausedLine } from "./KinPausedLine";
+import { KIN_PAUSED_CHAT } from "@t3tools/client-runtime/kin/kinPausedChat";
 import { openKinProfile } from "./KinProfileSheet";
 import { KIN_HOST_OFFLINE } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinOwnsDirectChat } from "@t3tools/client-runtime/kin/kinClearChat";
@@ -108,6 +110,7 @@ import {
   KinChatId,
   KinOrgId,
   type EnvironmentId,
+  type KinAgentId,
   type KinAttachment,
   type KinChatMember,
   type KinChatMembersResult,
@@ -473,6 +476,8 @@ export function KinChatView(props: {
     taskHeld !== undefined || (state._tag === "ready" && state.chat.value.task !== undefined);
   const dropped = streamDropped ?? kinTaskChatReadOnly(taskHeld);
   const resolve = useMessages();
+  const pausedLead =
+    lead !== null && lead.paused !== undefined && lead.retired === undefined ? lead : null;
   const taskZones = useKinPinZones(
     { environmentId: props.environmentId, orgId: pinsOrgId },
     viewer.personId,
@@ -488,12 +493,16 @@ export function KinChatView(props: {
           isTaskChat ? <KinChatTaskFace taskAtom={kinChatTaskOf(chatAtom)} held={taskHeld} /> : null
         }
         tasks={
-          tasks ??
-          (pairWith === null
-            ? null
-            : away === null
-              ? KIN_PEOPLE_CHAT.privacy
-              : KIN_CHAT_COPY.awayHolds(away))
+          pausedLead !== null
+            ? tasks === null
+              ? resolve(KIN_PAUSED_CHAT.label)
+              : `${resolve(KIN_PAUSED_CHAT.label)} · ${tasks}`
+            : (tasks ??
+              (pairWith === null
+                ? null
+                : away === null
+                  ? KIN_PEOPLE_CHAT.privacy
+                  : KIN_CHAT_COPY.awayHolds(away)))
         }
         muted={muted}
         onOpenProfile={
@@ -658,6 +667,11 @@ export function KinChatView(props: {
                     )
           }
           retired={screen.retired === null ? null : { name: screen.retired.name, restorable }}
+          paused={
+            pausedLead === null
+              ? null
+              : { orgId: pausedLead.orgId, agentId: pausedLead.agentId, name: pausedLead.name }
+          }
           groupNotice={kinStopNotice(
             stopLine,
             screen.silentAnswerer === null
@@ -896,6 +910,12 @@ function KinChatFeed(props: {
   readonly readOnly: string | null;
   /** This direct chat's agent is retired: its history stays, with Restore where the owner may. */
   readonly retired: { readonly name: string; readonly restorable: KinAgentTarget | null } | null;
+  /** This direct chat's own agent is paused: said over the composer, with Resume where allowed. */
+  readonly paused: {
+    readonly orgId: KinOrgId;
+    readonly agentId: KinAgentId;
+    readonly name: string;
+  } | null;
   /** Said over the composer of a group whose answering agent is retired. */
   readonly groupNotice: string | null;
 }) {
@@ -1697,7 +1717,12 @@ function KinChatFeed(props: {
               )}
               <KinPresenceLines
                 environmentId={props.environmentId}
-                presence={props.presence}
+                presence={
+                  // The paused line over the composer already says why the message waits.
+                  props.paused === null
+                    ? props.presence
+                    : props.presence.filter((line) => line.state !== "paused")
+                }
                 held={props.held}
                 direct={props.direct === true}
                 messages={props.chat.value.messages}
@@ -1769,6 +1794,9 @@ function KinChatFeed(props: {
           </p>
         ) : (
           <>
+            {props.paused === null ? null : (
+              <KinPausedLine environmentId={props.environmentId} {...props.paused} />
+            )}
             <KinWaitingRows waiting={waiting} onEdit={(body) => restoreDraft(draftKey, body)} />
             <KinComposer
               waiting={waiting.offered ? waiting : null}

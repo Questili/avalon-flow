@@ -24215,5 +24215,8 @@
   "c37e740b206315b7": [
     ["name"],
     " hat die Antwort nicht erhalten: Avalon Flow konnte sie nicht übergeben."
-  ]
+  ],
+  "67e5545ea396d3b0": "Pausiert",
+  "7283697f21aceba9": [["name"], " ist pausiert. Nachrichten warten, bis es fortgesetzt wird."],
+  "dc30ee33a06feb89": "Fortsetzen"
 }

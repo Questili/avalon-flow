@@ -24153,5 +24153,8 @@
     "A resposta não foi entregue a ",
     ["name"],
     ": o Avalon Flow não conseguiu entregá-la."
-  ]
+  ],
+  "67e5545ea396d3b0": "Pausado",
+  "7283697f21aceba9": [["name"], " está pausado. As mensagens aguardam até que seja retomado."],
+  "dc30ee33a06feb89": "Retomar"
 }

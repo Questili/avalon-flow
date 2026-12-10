@@ -304,6 +304,11 @@ describe("kinChatListRows", () => {
       "books",
       "group",
     ]);
+    // The paused agent's own chat says so; a group with it, or another agent's chat, doesn't.
+    const pausedIds = some.filter((item) => item.paused).map((item) => item.chat.chatId);
+    expect(pausedIds).toContain("chief");
+    expect(pausedIds).not.toContain("books");
+    expect(pausedIds).not.toContain("group");
     const elsewhere = kinChatListRows(
       { rows: [closed, chief, books, group], waiting: [] } as unknown as KinInboxView,
       directory,

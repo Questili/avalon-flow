@@ -24253,5 +24253,8 @@
     "La réponse n'a pas été transmise à ",
     ["name"],
     " : Avalon Flow n'a pas pu la transmettre."
-  ]
+  ],
+  "67e5545ea396d3b0": "En pause",
+  "7283697f21aceba9": [["name"], " est en pause. Les messages attendent sa reprise."],
+  "dc30ee33a06feb89": "Reprendre"
 }
