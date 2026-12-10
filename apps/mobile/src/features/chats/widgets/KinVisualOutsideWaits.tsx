@@ -22,6 +22,8 @@ export function KinVisualOutsideWaits(props: {
   readonly orgId: KinOrgId;
   readonly attachmentId: string;
   readonly onLoaded: () => void;
+  /** Tapped, and the page is loading again out of sight: the tap is spent. */
+  readonly opening: boolean;
 }) {
   const m = useMessages();
   const load = useAtomCommand(kinClient.visualOutsideLoad, { reportFailure: false });
@@ -51,8 +53,8 @@ export function KinVisualOutsideWaits(props: {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={m(KIN_OUTSIDE_MEDIA_COPY.page.load)}
-      accessibilityState={{ disabled: busy }}
-      disabled={busy}
+      accessibilityState={{ disabled: busy || props.opening }}
+      disabled={busy || props.opening}
       onPress={() => void run()}
       className="flex-row items-center gap-3 self-stretch rounded-[10px] bg-md-code-bg px-3 py-2.5"
     >

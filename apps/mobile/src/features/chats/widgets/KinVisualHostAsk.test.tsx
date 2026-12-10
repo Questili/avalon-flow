@@ -397,7 +397,10 @@ it("offers one tap when the server says the page waits, and reloads it once the 
   )!;
   await act(async () => load.click());
   expect(tapped).toEqual(["waits-lower"]);
+  // The spent notice stays, with no box height guessed, until the page loaded again says its own.
+  expect(screen.host.textContent).toContain(KIN_OUTSIDE_MEDIA_COPY.page.waits);
+  expect(screen.frameHeight(1)).toBe("");
+  await screen.post(1, { type: "height", height: 240 });
   expect(screen.host.textContent).not.toContain(KIN_OUTSIDE_MEDIA_COPY.page.waits);
-  // Straight to the height the hidden page measured.
   expect(screen.frameHeight(1)).toBe("240px");
 });

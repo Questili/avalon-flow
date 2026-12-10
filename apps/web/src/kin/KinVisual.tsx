@@ -320,6 +320,8 @@ function KinVisualOutsideWaits(props: {
   readonly orgId: KinOrgId;
   readonly attachmentId: string;
   readonly onLoaded: () => void;
+  /** Tapped, and the page is loading again out of sight: the tap is spent. */
+  readonly opening: boolean;
 }) {
   const m = useMessages();
   const load = useAtomCommand(kinClient.visualOutsideLoad, { reportFailure: false });
@@ -348,7 +350,12 @@ function KinVisualOutsideWaits(props: {
       <span className="min-w-0 basis-full sm:basis-auto sm:flex-1">
         {m(KIN_OUTSIDE_MEDIA_COPY.page.waits)}
       </span>
-      <Button size="xs" variant="outline" disabled={busy} onClick={() => void run()}>
+      <Button
+        size="xs"
+        variant="outline"
+        disabled={busy || props.opening}
+        onClick={() => void run()}
+      >
         {m(KIN_OUTSIDE_MEDIA_COPY.page.load)}
       </Button>
       {problem === null ? null : (
@@ -395,6 +402,10 @@ export function KinVisual(props: {
   const [declined, setDeclined] = useState(false);
   // Served waiting for a tap: built after an outside read, it loads nothing from outside yet.
   const [waits, setWaits] = useState(false);
+  // Tapped: the page loads again out of sight and shows once it has said how tall it is, so the
+  // box goes from the notice to the page's height in one step, never through a default height.
+  const [opening, setOpening] = useState(false);
+  const hidden = waits || opening;
   const canAllow = useAtomValue(kinClient.visualHostAllow.permissionAtom(props.environmentId));
   // Open visuals load what they ask for, so only a sealed one has anything to ask.
   const seal = useAtomValue(
@@ -464,8 +475,8 @@ export function KinVisual(props: {
           height is known and the box takes it in one step after the tap. */}
       <div
         ref={observeBox}
-        className={waits ? "relative" : undefined}
-        style={waits ? undefined : { height }}
+        className={hidden ? "relative" : undefined}
+        style={hidden ? undefined : { height }}
       >
         {loaded !== null ? (
           <KinVisualFrame
@@ -473,13 +484,14 @@ export function KinVisual(props: {
             src={loaded}
             title={title}
             className={
-              waits
+              hidden
                 ? "pointer-events-none invisible absolute inset-x-0 top-0 block h-40 w-full border-0"
                 : "block size-full border-0"
             }
             onHeight={(next) => {
               measuredHeights.set(attachmentId, next);
               if (!frozen) setContentHeight(next);
+              setOpening(false);
             }}
             onWaits={() => setWaits(true)}
             onBlockedHost={(host) => {
@@ -505,13 +517,15 @@ export function KinVisual(props: {
             Loading…
           </p>
         )}
-        {waits && loaded !== null ? (
+        {hidden && loaded !== null ? (
           <KinVisualOutsideWaits
             environmentId={props.environmentId}
             orgId={props.orgId}
             attachmentId={attachmentId}
+            opening={opening}
             onLoaded={() => {
               setWaits(false);
+              setOpening(true);
               // The same URL now answers with the page's outside sources.
               setAttempt((value) => value + 1);
             }}

@@ -352,6 +352,10 @@ export const KinVisual = memo(function KinVisual(props: {
   const [declined, setDeclined] = useState(false);
   // Served waiting for a tap: built after an outside read, it loads nothing from outside yet.
   const [waits, setWaits] = useState(false);
+  // Tapped: the page loads again out of sight and shows once it has said how tall it is, so the
+  // box goes from the notice to the page's height in one step, never through a default height.
+  const [opening, setOpening] = useState(false);
+  const hidden = waits || opening;
   const canAllow = useAtomValue(kinClient.visualHostAllow.permissionAtom(props.environmentId));
   const allow = useAtomCommand(kinClient.visualHostAllow, { reportFailure: false });
   // Open visuals load what they ask for, so only a sealed one has anything to ask.
@@ -417,14 +421,14 @@ export const KinVisual = memo(function KinVisual(props: {
       {/* Waiting, the box holds only its notice; the page draws out of sight meanwhile, so its
           height is known and the box takes it in one step after the tap. */}
       <View
-        style={waits && showing ? undefined : { height }}
+        style={hidden && showing ? undefined : { height }}
         onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
       >
         {showing && !inView ? null : showing ? (
           <View
-            pointerEvents={waits ? "none" : "auto"}
+            pointerEvents={hidden ? "none" : "auto"}
             style={
-              waits
+              hidden
                 ? { position: "absolute", left: 0, right: 0, top: 0, height: 160, opacity: 0 }
                 : { flex: 1 }
             }
@@ -436,6 +440,7 @@ export const KinVisual = memo(function KinVisual(props: {
               onHeight={(next) => {
                 measuredHeights.set(attachmentId, next);
                 if (!frozen) setContentHeight(next);
+                setOpening(false);
               }}
               onWaits={() => setWaits(true)}
               onBlockedHost={(host) => {
@@ -467,13 +472,15 @@ export const KinVisual = memo(function KinVisual(props: {
             <AppActivityIndicator />
           </View>
         )}
-        {waits && showing ? (
+        {hidden && showing ? (
           <KinVisualOutsideWaits
             environmentId={props.environmentId}
             orgId={props.orgId}
             attachmentId={attachmentId}
+            opening={opening}
             onLoaded={() => {
               setWaits(false);
+              setOpening(true);
               // The same address now answers with the page's outside sources.
               setAttempt((value) => value + 1);
             }}

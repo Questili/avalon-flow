@@ -275,8 +275,14 @@ it("offers one tap when the server says the page waits, and reloads it once the 
   expect(view.allow()).toBeUndefined();
   await act(() => loadOutside(view.screen)!.click());
   expect(host.tapped).toEqual(["outside-waits"]);
-  await expect.poll(() => loadOutside(view.screen)).toBeUndefined();
   expect(view.screen.container.querySelector("iframe")).not.toBe(first);
+  // Tapped before the page said how tall it is: the spent notice stays, and no box height is
+  // guessed, until the page loaded again reports its own.
+  await expect.poll(() => loadOutside(view.screen)?.disabled).toBe(true);
+  expect(view.frameHeight()).toBe("");
+  await view.post({ type: "height", height: 260 });
+  expect(loadOutside(view.screen)).toBeUndefined();
+  expect(view.frameHeight()).toBe("260px");
 });
 
 it("keeps the tap offered and says so when the server kept the page waiting", async () => {
@@ -381,15 +387,21 @@ it("a waiting page's box holds only its notice, then takes the page's height in 
     const heights: Array<number> = [];
     const watched = view.box();
     const watch = new ResizeObserver(() => heights.push(watched.getBoundingClientRect().height));
+    watch.observe(watched);
+    await expect.poll(() => heights.length).toBe(1);
+    const noticeHeight = Math.round(heights[0]!);
     await servePage(false);
     await act(() => loadOutside(view.screen)!.click());
-    watch.observe(watched);
     await expect.poll(() => commands.routedHits(PIN), { timeout: 10_000 }).toBe(1);
     await expect.poll(() => watched.style.height).not.toBe("");
-    const drawn = watched.getBoundingClientRect().height;
+    const drawn = Math.round(watched.getBoundingClientRect().height);
     // The page's own height, well past the notice's, reached in one step: no default box between.
     expect(drawn).toBeGreaterThan(150);
-    expect(new Set(heights.map(Math.round))).toEqual(new Set([Math.round(drawn)]));
+    await expect.poll(() => heights.map(Math.round).at(-1)).toBe(drawn);
+    expect(heights.map(Math.round).filter((one, at, all) => one !== all[at - 1])).toEqual([
+      noticeHeight,
+      drawn,
+    ]);
     watch.disconnect();
   } finally {
     host.url = "about:blank";
