@@ -2,6 +2,7 @@ import {
   INCOGNITO_BROWSER_PROFILE_ID,
   type KinBlockDetail,
   kinIsLocalOnlyHost,
+  type KinOrgId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -10,7 +11,14 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { companyWorkWithTask, taskOutsideTurn, type WorkWithTask } from "./AgentSession.ts";
 import { effectiveAudience } from "./Audience.ts";
-import { markOutside, outsideStamp, renderSource } from "./OutsideContent.ts";
+import {
+  markOutside,
+  outsideSource,
+  outsideStamp,
+  renderSource,
+  stampKey,
+  stampReads,
+} from "./OutsideContent.ts";
 import { t3CallArguments } from "./t3Calls.ts";
 
 /** What a company turn reads when a T3 tool would act outside its own work. */
@@ -431,4 +439,36 @@ export const markChildResult = Effect.fn("KinOutsideWork.markChildResult")(funct
     const stamp = yield* childOutsideStamp(turn, ThreadId.make(rawTarget));
     if (stamp !== undefined) yield* markOutside(callerTarget, stamp);
   }
+});
+
+/**
+ * The mark a `task.finished` wake carries: the outside reads of each finished task's own run,
+ * whose summary the woken turn is shown. A task whose run can't be found counts as read.
+ */
+export const finishedTasksStamp = Effect.fn("KinOutsideWork.finishedTasksStamp")(function* (
+  orgId: KinOrgId,
+  parentThreadId: ThreadId,
+  taskIds: ReadonlyArray<string>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const stamps: Array<string> = [];
+  for (const taskId of taskIds) {
+    const [link] = yield* sql<{ childThreadId: string | null }>`
+      SELECT child_thread_id AS "childThreadId"
+      FROM orchestration_v2_projection_subagents
+      WHERE thread_id = ${parentThreadId} AND subagent_id = ${taskId}
+        AND origin = 'app_owned' LIMIT 1`;
+    if (link?.childThreadId == null) {
+      stamps.push(UNKNOWN_TASK_STAMP);
+      continue;
+    }
+    const child = ThreadId.make(link.childThreadId);
+    const childRoot = (yield* companyWorkWithTask(child)).taskRoot ?? child;
+    const stamp = yield* outsideStamp({ orgId, wakeupId: `task:${childRoot}` });
+    if (stamp !== undefined) stamps.push(stamp);
+  }
+  const [first] = stamps;
+  return first === undefined
+    ? undefined
+    : outsideSource(stampKey(first), stamps.flatMap(stampReads));
 });

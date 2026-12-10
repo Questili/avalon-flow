@@ -69,11 +69,14 @@ vi.mock("../state/use-atom-command", async () => {
   };
 });
 
+// How often the company's chart rule has moved, as every member hears it.
+const ruleMoves = vi.hoisted(() => ({ atom: null as unknown }));
 vi.mock("./kinClient", async (importOriginal) => {
   const real = await importOriginal<typeof import("./kinClient")>();
   const { Atom } = await import("effect/reactivity");
   const { AsyncResult } = await import("effect/reactivity");
   const owner = Atom.make(true);
+  ruleMoves.atom = Atom.make(0).pipe(Atom.keepAlive);
   const seal = (sealed: boolean) =>
     Atom.make(AsyncResult.success({ orgId: "org-1", hosts: [], sealed }));
   const sealed = seal(true);
@@ -84,12 +87,13 @@ vi.mock("./kinClient", async (importOriginal) => {
       ...real.kinClient,
       visualHosts: () => (host.sealed ? sealed : open),
       visualHostAllow: { ...real.kinClient.visualHostAllow, permissionAtom: () => owner },
+      visualRuleMoves: () => ruleMoves.atom,
     },
   };
 });
 
 import { act, fakeTimers, render } from "../../test/render";
-import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
+import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { getThemeSnapshot, setAppearanceMode } from "../hooks/useTheme";
 import { KinVisual } from "./KinVisual";
 import { CardFrame } from "./KinCards";
@@ -264,6 +268,11 @@ it("a second ask after the first is answered waits again before a tap counts", a
 });
 
 const SHOTS = import.meta.env.VITE_KIN_SHOTS as string | undefined;
+/** Taps Load outside content once it has armed, as a person's tap would only then count. */
+const tapLoad = async (screen: { readonly container: HTMLElement }) => {
+  await expect.poll(() => loadOutside(screen)?.disabled).toBe(false);
+  await act(() => loadOutside(screen)!.click());
+};
 const loadOutside = (screen: { readonly container: HTMLElement }) =>
   [...screen.container.querySelectorAll("button")].find(
     (each) => each.textContent === KIN_OUTSIDE_MEDIA_COPY.page.load,
@@ -279,7 +288,7 @@ it("offers one tap when the server says the page waits, and reloads it once the 
   // A waiting page asks for no host: its tap is the one way it loads from outside.
   await view.post({ type: "blocked", host: "tiles.example.com" });
   expect(view.allow()).toBeUndefined();
-  await act(() => loadOutside(view.screen)!.click());
+  await tapLoad(view.screen);
   expect(host.tapped).toEqual(["outside-waits"]);
   expect(view.screen.container.querySelector("iframe")).not.toBe(first);
   // The frame now asks for the page with this viewer's own tap on its address.
@@ -300,7 +309,7 @@ it("keeps the tap offered and says so when the server kept the page waiting", as
   await using _screen = view.screen;
   host.stillWaits = true;
   await view.post({ type: "waits" });
-  await act(() => loadOutside(view.screen)!.click());
+  await tapLoad(view.screen);
   await expect
     .poll(() => view.screen.container.textContent)
     .toContain(KIN_OUTSIDE_MEDIA_COPY.page.failed);
@@ -401,6 +410,8 @@ it("a waiting page's box holds only its notice, then takes the page's height in 
     expect(view.box().style.height).toBe("");
     expect(view.box().getBoundingClientRect().height).toBeLessThan(80);
     expect(await commands.routedHits(PIN)).toBe(0);
+    // Nor was the page itself asked for: none of its script runs before the tap.
+    expect(await commands.routedHits(`${PAGE}?frame=1`)).toBe(0);
     // The hidden page has measured itself meanwhile.
     await expect.poll(() => view.frame().getAttribute("src")).toContain(PAGE);
     const heights: Array<number> = [];
@@ -409,7 +420,7 @@ it("a waiting page's box holds only its notice, then takes the page's height in 
     watch.observe(watched);
     await expect.poll(() => heights.length).toBe(1);
     const noticeHeight = Math.round(heights[0]!);
-    await act(() => loadOutside(view.screen)!.click());
+    await tapLoad(view.screen);
     await expect.poll(() => commands.routedHits(PIN), { timeout: 10_000 }).toBe(1);
     await expect.poll(() => watched.style.height).not.toBe("");
     const drawn = Math.round(watched.getBoundingClientRect().height);
@@ -433,6 +444,10 @@ it.runIf(SHOTS !== undefined)(
     still.textContent = "*,*::before,*::after{transition:none!important}";
     document.head.append(still);
     const mode = getThemeSnapshot().appearanceMode;
+    // The test page itself in the app's background, so nothing of it shows around a card or
+    // under a full screen's backdrop.
+    document.body.classList.add("bg-background");
+    document.documentElement.classList.add("bg-background");
     try {
       for (const width of [390, 1100]) {
         await page.viewport(width, 520);
@@ -441,10 +456,14 @@ it.runIf(SHOTS !== undefined)(
           setAppearanceMode(dark ? "dark" : "light");
           for (const state of ["waiting", "loaded"] as const) {
             const view = await realPage(`shot-${width}-${dark}-${state}`);
+            // The whole shot in the app's background, so nothing of the test page shows around it.
+            view.screen.container.classList.add("bg-background");
             await expect.poll(() => loadOutside(view.screen), { timeout: 10_000 }).toBeDefined();
+            // The notice as a person meets it once it has sat still: armed.
+            await expect.poll(() => loadOutside(view.screen)!.disabled).toBe(false);
             if (state === "loaded") {
               const asked = await commands.routedHits(PIN);
-              await act(() => loadOutside(view.screen)!.click());
+              await tapLoad(view.screen);
               await expect
                 .poll(() => commands.routedHits(PIN), { timeout: 10_000 })
                 .toBe(asked + 1);
@@ -455,14 +474,77 @@ it.runIf(SHOTS !== undefined)(
               path: `${SHOTS}/page-${state}-${dark ? "dark" : "light"}-${width}.png`,
               element: view.screen.container,
             });
+            if (state === "waiting") {
+              // Under the full screen's backdrop, the app's background reaches the viewport's foot.
+              view.screen.container.style.minHeight = "100vh";
+              // Full screen while it waits: the notice in place of the page.
+              await act(() =>
+                [...view.screen.container.querySelectorAll("button")]
+                  .find((each) => each.getAttribute("aria-label") === "Open full screen")!
+                  .click(),
+              );
+              await vi.waitFor(() => {
+                if (document.querySelector('[role="dialog"]') === null)
+                  throw new Error("no dialog");
+              });
+              const inDialog = () =>
+                [...document.querySelectorAll('[role="dialog"] button')].find(
+                  (each) => each.textContent === KIN_OUTSIDE_MEDIA_COPY.page.load,
+                ) as HTMLButtonElement | undefined;
+              await expect.poll(() => inDialog()?.disabled).toBe(false);
+              await page.screenshot({
+                path: `${SHOTS}/page-full-waiting-${dark ? "dark" : "light"}-${width}.png`,
+              });
+            }
             await view.screen[Symbol.asyncDispose]();
           }
         }
       }
     } finally {
+      document.body.classList.remove("bg-background");
+      document.documentElement.classList.remove("bg-background");
       setAppearanceMode(mode);
       still.remove();
       host.url = "about:blank";
     }
   },
 );
+
+it("takes no tap on Load outside content until the notice has sat still", async () => {
+  const view = await visual([{ attachmentId: "outside-armed", height: 200 }], false);
+  await using _screen = view.screen;
+  using _timers = view.timers();
+  await view.post({ type: "waits" });
+  expect(loadOutside(view.screen)!.disabled).toBe(true);
+  await act(() => loadOutside(view.screen)!.click());
+  expect(host.tapped).toEqual([]);
+  await view.wait(KIN_SETTLE_MS);
+  expect(loadOutside(view.screen)!.disabled).toBe(false);
+});
+
+it("shows a waiting page in full screen only as its notice, never the page", async () => {
+  const view = await visual([{ attachmentId: "outside-full", height: 200 }], false);
+  await using _screen = view.screen;
+  await view.post({ type: "waits" });
+  await act(() =>
+    [...view.screen.container.querySelectorAll("button")]
+      .find((each) => each.getAttribute("aria-label") === "Open full screen")!
+      .click(),
+  );
+  const dialog = await vi.waitFor(() => {
+    const found = document.querySelector('[role="dialog"]');
+    if (found === null) throw new Error("no dialog yet");
+    return found;
+  });
+  expect(dialog.textContent).toContain(KIN_OUTSIDE_MEDIA_COPY.page.waits);
+  expect(dialog.querySelector("iframe")).toBeNull();
+});
+
+it("loads an open page again when the company's chart rule moves, with nobody reloading", async () => {
+  const view = await visual([{ attachmentId: "rule-moves", height: 200 }], false);
+  await using _screen = view.screen;
+  const before = view.screen.container.querySelector("iframe");
+  await act(() => appAtomRegistry.set(ruleMoves.atom as never, 1 as never));
+  await expect.poll(() => view.screen.container.querySelector("iframe")).not.toBe(before);
+  await act(() => appAtomRegistry.set(ruleMoves.atom as never, 0 as never));
+});

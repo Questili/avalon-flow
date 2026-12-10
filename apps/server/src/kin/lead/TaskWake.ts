@@ -24,6 +24,8 @@ import { forkParked } from "../../serverActivation.ts";
 import { SHARED_THREAD_PREFIX } from "./Audience.ts";
 import { hashedEventId } from "./eventIds.ts";
 import { KinEventQueue } from "./KinEventQueue.ts";
+import { stampEvent } from "./OutsideContent.ts";
+import { finishedTasksStamp } from "./outsideWork.ts";
 import { OWNER_CHAT_THREAD_PREFIX } from "./sessionAudience.ts";
 import { ownerLevelSql } from "../people/KinAccess.ts";
 
@@ -121,6 +123,12 @@ export const make = Effect.gen(function* () {
     const lead = yield* taskChat(message.threadId);
     if (lead === undefined) return;
     const eventId = hashedEventId("task", message.id);
+    // The woken turn is shown each task's summary, so it starts as marked as the tasks' own runs.
+    yield* stampEvent(
+      lead.orgId,
+      eventId,
+      yield* finishedTasksStamp(lead.orgId, message.threadId, completion.taskIds),
+    );
     // The turn whose run handed the work out: its result answers whoever asked there.
     const asked = yield* sql<{ wakeupId: KinWakeupId }>`SELECT wakeup_id AS "wakeupId"
       FROM kin_wakeups WHERE org_id = ${lead.orgId} AND agent_id = ${lead.agentId}

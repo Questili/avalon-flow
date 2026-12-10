@@ -11,8 +11,9 @@ const frames = vi.hoisted(() => new Map<string, Record<string, unknown>>());
 const allowed = vi.hoisted(() => [] as string[]);
 const tapped = vi.hoisted(() => [] as string[]);
 // Where a measured row sits on screen, and whether the owner sealed visuals.
-const place = vi.hoisted(() => ({ top: 400, sealed: true }));
+const place = vi.hoisted(() => ({ top: 400, sealed: true, rule: 0 }));
 const SEAL = vi.hoisted(() => ({ seal: true }));
+const RULE = vi.hoisted(() => ({ rule: true }));
 vi.hoisted(() => {
   (globalThis as { __DEV__?: boolean }).__DEV__ = false;
 });
@@ -31,7 +32,7 @@ vi.mock("react-native", async () => {
         {children as ReactNode}
       </button>
     ),
-    Modal: () => null,
+    Modal: ({ children }: Props) => <div data-modal="">{children as ReactNode}</div>,
     Platform: { OS: "ios" },
   };
 });
@@ -41,14 +42,20 @@ vi.mock("../../../components/ui/AppText", () => ({
 vi.mock("../../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../../lib/fontFamilies", () => ({ MOBILE_MONO_FONT_FAMILIES: { system: "Menlo" } }));
 // What the phone's visual needs around it; the page itself is the WebView's props, driven below.
-vi.mock("react-native-webview", () => ({
-  WebView: (props: Props) => {
-    const source = props.source as { readonly uri: string };
-    const uri = source.uri.split("#", 1)[0]!;
-    frames.set(uri, props);
-    return <div data-frame={uri} />;
-  },
-}));
+vi.mock("react-native-webview", async () => {
+  const { useState } = await import("react");
+  let mounts = 0;
+  return {
+    WebView: (props: Props) => {
+      const source = props.source as { readonly uri: string };
+      const uri = source.uri.split("#", 1)[0]!;
+      // Which mount this is: a page loaded again is a new WebView.
+      const [mount] = useState(() => ++mounts);
+      frames.set(uri, { ...props, mount });
+      return <div data-frame={uri} />;
+    },
+  };
+});
 vi.mock("react-native-safe-area-context", () => ({
   SafeAreaProvider: ({ children }: Props) => <>{children}</>,
   SafeAreaView: ({ children }: Props) => <>{children}</>,
@@ -97,16 +104,22 @@ vi.mock("../../threads/HtmlRenderWebView", () => ({
 }));
 vi.mock("../components/KinWorkPieces", () => ({ KinWorkPrivateMark: () => null }));
 vi.mock("../state/kinClient", () => ({
-  kinClient: { visualHostAllow: { permissionAtom: () => null }, visualHosts: () => SEAL },
+  kinClient: {
+    visualHostAllow: { permissionAtom: () => null },
+    visualHosts: () => SEAL,
+    visualRuleMoves: () => RULE,
+  },
 }));
 vi.mock("@effect/atom-react", async (importOriginal) => {
   const { AsyncResult } = await import("effect/reactivity");
   return {
     ...(await importOriginal<typeof import("@effect/atom-react")>()),
     useAtomValue: (atom: unknown) =>
-      atom === SEAL
-        ? AsyncResult.success({ orgId: "org-1", hosts: [], sealed: place.sealed })
-        : true,
+      atom === RULE
+        ? place.rule
+        : atom === SEAL
+          ? AsyncResult.success({ orgId: "org-1", hosts: [], sealed: place.sealed })
+          : true,
   };
 });
 vi.mock("./kinVisualMessage", () => ({ fromVisualPage: () => true }));
@@ -170,6 +183,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   place.top = 400;
   place.sealed = true;
+  place.rule = 0;
   allowed.length = 0;
   tapped.length = 0;
 });
@@ -400,6 +414,12 @@ it("offers one tap when the server says the page waits, and reloads it once the 
   const load = [...screen.host.querySelectorAll("button")].find((each) =>
     each.textContent?.includes(KIN_OUTSIDE_MEDIA_COPY.page.load),
   )!;
+  // As every host ask, the tap counts only once the notice has sat still.
+  expect(load.disabled).toBe(true);
+  await act(async () => load.click());
+  expect(tapped).toEqual([]);
+  await screen.wait(KIN_SETTLE_MS);
+  expect(load.disabled).toBe(false);
   await act(async () => load.click());
   expect(tapped).toEqual(["waits-lower"]);
   // The spent notice stays, with no box height guessed, until the page loaded again says its own.
@@ -411,4 +431,33 @@ it("offers one tap when the server says the page waits, and reloads it once the 
   await screen.post(1, { type: "height", height: 240 }, tappedAt);
   expect(screen.host.textContent).not.toContain(KIN_OUTSIDE_MEDIA_COPY.page.waits);
   expect(screen.frameHeight(1)).toBe("240px");
+});
+
+const button = (host: HTMLElement, text: string) =>
+  [...host.querySelectorAll("button")].find((each) => each.textContent?.includes(text));
+
+it("a waiting page offers no Share and shows full screen only as its notice, until this viewer loads it", async () => {
+  place.sealed = false;
+  const shown = [{ attachmentId: "full-waits", height: 200 }];
+  await using screen = await stack(shown);
+  expect(button(screen.host, "Save or share")).toBeDefined();
+  await screen.post(0, { type: "waits" });
+  expect(button(screen.host, "Save or share")).toBeUndefined();
+  await act(async () => button(screen.host, "Full screen")!.click());
+  const modal = screen.host.querySelector("[data-modal]")!;
+  expect(modal.textContent).toContain(KIN_OUTSIDE_MEDIA_COPY.page.waits);
+  expect(modal.querySelector("[data-frame]")).toBeNull();
+  expect(button(modal as HTMLElement, "Save or share")).toBeUndefined();
+});
+
+it("an open page loads again when the company's chart rule moves, with nobody reloading", async () => {
+  place.sealed = false;
+  const shown = [{ attachmentId: "rule-moves", height: 200 }];
+  await using screen = await stack(shown);
+  const before = frames.get(screen.uri(0))!.mount;
+  await screen.show(shown);
+  expect(frames.get(screen.uri(0))!.mount).toBe(before);
+  place.rule = 1;
+  await screen.show(shown);
+  expect(frames.get(screen.uri(0))!.mount).not.toBe(before);
 });

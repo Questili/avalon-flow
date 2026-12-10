@@ -112,7 +112,7 @@ describe("KinRefreshHub", () => {
   );
 
   it.effect(
-    "tells a teammate only about their own lead list, people, the time zone, the lists she sees, the stop switch and what needs attention, never the owner's reads",
+    "tells a teammate only about their own lead list, people, the time zone, the lists she sees, the stop switch, the chart rule moving and what needs attention, never the owner's reads",
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -149,6 +149,7 @@ describe("KinRefreshHub", () => {
           pulse: 0,
           workLists: 0,
           stop: 0,
+          visualHosts: 0,
           watches: 0,
           pins: 0,
           shell: 0,
@@ -204,6 +205,7 @@ describe("KinRefreshHub", () => {
           pulse: 0,
           workLists: 0,
           stop: 0,
+          visualHosts: 0,
           watches: 0,
           pins: 0,
           shell: 0,
@@ -252,6 +254,20 @@ describe("KinRefreshHub", () => {
           stop: 1,
           shell: 1,
           pulse: 1,
+        });
+        // The owner seals charts: she hears only that the rule moved, so her open charts load
+        // again under it; the list of websites stays the owner level's read.
+        yield* sql.withTransaction(
+          (yield* RefreshHub.KinRefreshObserver).touch(me.orgId, "visualHosts"),
+        );
+        yield* TestClock.adjust(RefreshHub.KIN_REFRESH_SETTLE);
+        assert.deepStrictEqual(yield* Queue.take(priyaSees), {
+          ...moved,
+          company: 1,
+          stop: 1,
+          shell: 1,
+          pulse: 1,
+          visualHosts: 1,
         });
       }).pipe(Effect.scoped, Effect.provide(paired)),
   );

@@ -158,6 +158,9 @@ const readKinVisualPage = Effect.fn("AssetAccess.readKinVisualPage")(function* (
   });
 });
 
+/** What a frame asking for a page that waits gets instead of it. */
+const WAITING_PAGE = "<!doctype html><title>Waiting</title>";
+
 const KIN_VISUAL_PERMISSIONS_POLICY =
   "camera=(), microphone=(), geolocation=(), display-capture=(), usb=(), bluetooth=(), payment=()";
 
@@ -180,7 +183,12 @@ const kinVisualResponse = Effect.fn("kinVisualResponse")(function* (
       sources,
     ));
   const served = closed ? { ...sources, hosts: [] } : sources;
-  const body = page ? yield* readKinVisualPage(filePath, served) : kinVisualOuterDocument(closed);
+  // Closed, the page itself is never sent: not a byte of it runs before this viewer's tap.
+  const body = !page
+    ? kinVisualOuterDocument(closed)
+    : closed
+      ? WAITING_PAGE
+      : yield* readKinVisualPage(filePath, served);
   if (body === null)
     return HttpServerResponse.text("This page is too large to show.", { status: 413 });
   const bytes = new TextEncoder().encode(body);

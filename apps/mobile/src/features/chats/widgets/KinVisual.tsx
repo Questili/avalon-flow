@@ -27,7 +27,7 @@ import {
 import { kinVisualSaveBytes } from "@t3tools/shared/kinVisualSvg";
 import * as Option from "effect/Option";
 import { Atom, AsyncResult } from "effect/reactivity";
-import { createContext, memo, use, useEffect, useRef, useState } from "react";
+import { createContext, memo, type ReactNode, use, useEffect, useRef, useState } from "react";
 import { Modal, Platform, Pressable, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
@@ -280,8 +280,12 @@ function KinVisualShare(props: { readonly uri: string; readonly title: string })
 
 function KinVisualFullScreen(props: {
   readonly uri: string;
+  /** What Share sends: the page's own address, never a viewer's tap. */
+  readonly shareUri: string;
   readonly title: string;
   readonly onClose: () => void;
+  /** The notice a page that waits shows in place of the page, until this viewer has loaded it. */
+  readonly waiting?: ReactNode;
 }) {
   return (
     <Modal
@@ -302,7 +306,9 @@ function KinVisualFullScreen(props: {
               >
                 {props.title}
               </Text>
-              <KinVisualShare uri={props.uri} title={props.title} />
+              {props.waiting === undefined ? (
+                <KinVisualShare uri={props.shareUri} title={props.title} />
+              ) : null}
               <Pressable accessibilityRole="button" hitSlop={12} onPress={props.onClose}>
                 <Text textRole="body" className="font-t3-medium text-primary">
                   Close
@@ -310,7 +316,9 @@ function KinVisualFullScreen(props: {
               </Pressable>
             </View>
             <View className="flex-1 px-4 py-3">
-              <KinVisualWebView uri={props.uri} title={props.title} onLoadError={props.onClose} />
+              {props.waiting ?? (
+                <KinVisualWebView uri={props.uri} title={props.title} onLoadError={props.onClose} />
+              )}
             </View>
           </SafeAreaView>
         </View>
@@ -360,6 +368,35 @@ export const KinVisual = memo(function KinVisual(props: {
   // box goes from the notice to the page's height in one step, never through a default height.
   const [opening, setOpening] = useState(false);
   const hidden = waits || opening;
+  // The same notice under the card and in full screen: a waiting page is shown nowhere else.
+  const notice = (
+    <KinVisualOutsideWaits
+      environmentId={props.environmentId}
+      orgId={props.orgId}
+      attachmentId={attachmentId}
+      opening={opening}
+      onLoaded={(next) => {
+        setTap(next);
+        setWaits(false);
+        setOpening(true);
+        // The same address now answers with the page's outside sources.
+        setAttempt((value) => value + 1);
+      }}
+    />
+  );
+  // The company's chart rule moved (sealed, or a website taken off): the page loads again, so an
+  // open one is held to the new rule without anyone reloading.
+  const ruleMoves = useAtomValue(
+    kinClient.visualRuleMoves({
+      environmentId: props.environmentId,
+      input: { orgId: props.orgId },
+    }),
+  );
+  const [ruleSeen, setRuleSeen] = useState(ruleMoves);
+  if (ruleMoves !== ruleSeen) {
+    setRuleSeen(ruleMoves);
+    setAttempt((value) => value + 1);
+  }
   const canAllow = useAtomValue(kinClient.visualHostAllow.permissionAtom(props.environmentId));
   const allow = useAtomCommand(kinClient.visualHostAllow, { reportFailure: false });
   // Open visuals load what they ask for, so only a sealed one has anything to ask.
@@ -413,7 +450,8 @@ export const KinVisual = memo(function KinVisual(props: {
           {title}
         </Text>
         {props.visual.sensitive === true ? <KinWorkPrivateMark label="" /> : null}
-        {showing ? <KinVisualShare uri={uri} title={title} /> : null}
+        {/* A page that waits is shared by nobody until this viewer has loaded it. */}
+        {showing && !hidden ? <KinVisualShare uri={uri} title={title} /> : null}
         {showing ? (
           <Pressable accessibilityRole="button" hitSlop={12} onPress={() => setExpanded(true)}>
             <Text textRole="footnote" className="font-t3-medium text-primary">
@@ -476,21 +514,7 @@ export const KinVisual = memo(function KinVisual(props: {
             <AppActivityIndicator />
           </View>
         )}
-        {hidden && showing ? (
-          <KinVisualOutsideWaits
-            environmentId={props.environmentId}
-            orgId={props.orgId}
-            attachmentId={attachmentId}
-            opening={opening}
-            onLoaded={(next) => {
-              setTap(next);
-              setWaits(false);
-              setOpening(true);
-              // The same address now answers with the page's outside sources.
-              setAttempt((value) => value + 1);
-            }}
-          />
-        ) : null}
+        {hidden && showing ? notice : null}
       </View>
       {asking && blocked !== null ? (
         <KinVisualHostAsk
@@ -518,7 +542,14 @@ export const KinVisual = memo(function KinVisual(props: {
         />
       ) : null}
       {expanded && uri !== null ? (
-        <KinVisualFullScreen uri={shown!} title={title} onClose={() => setExpanded(false)} />
+        <KinVisualFullScreen
+          key={attempt}
+          uri={shown!}
+          shareUri={uri}
+          title={title}
+          onClose={() => setExpanded(false)}
+          {...(hidden ? { waiting: notice } : {})}
+        />
       ) : null}
     </View>
   );

@@ -550,7 +550,8 @@ const insertVersion = Effect.fn("KinDocs.insertVersion")(function* (
     version.outsideSource !== undefined
       ? version.outsideSource
       : (provenance.outsideSource ?? null);
-  if (file === undefined) yield* keepDocFiles(orgId, recordId, writer, version.body, outsideSource);
+  if (file === undefined)
+    yield* keepDocFiles(orgId, recordId, writer, version.body, outsideSource, version.originKey);
   yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body_kind, body, title, kind,
       summary, operations_json, base_version, restored_from, actor_kind, actor_id, via, wakeup_id,
       chat_id, answered_message_id, answered_author_kind, answered_author_id, audience, origin_key,

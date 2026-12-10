@@ -321,7 +321,9 @@ describe("Kin chat file URLs", () => {
         const waiting = yield* page("?frame=1", { "sec-fetch-dest": "iframe" });
         expect(waiting.policy).toBe(closed);
         expect(waiting.policy).toContain("connect-src 'none'");
-        expect(waiting.body).toContain(',"")</script>');
+        // None of the page is sent before a tap, so none of its script can run.
+        expect(waiting.body).toBe("<!doctype html><title>Waiting</title>");
+        expect(waiting.body).not.toContain("evil.example.com");
         expect((yield* page("")).body).toBe(kinVisualOuterDocument(true));
       }
       // A taps: their token, on their own page address, opens it for them alone.
@@ -358,6 +360,9 @@ describe("Kin chat file URLs", () => {
       // A decision that can't be found keeps the page waiting.
       yield* sql`DELETE FROM kin_visual_outside WHERE attachment_id = ${visualId}`;
       expect((yield* page("?frame=1", frame)).policy).toBe(closed);
+      // The rest of this test serves the page as one that never waited.
+      yield* sql`INSERT INTO kin_visual_outside (org_id, attachment_id, load)
+        VALUES (${orgId}, ${visualId}, 'auto')`;
       const mailUrl = yield* mint(mailId, member, "text/html");
       const mailed = yield* client.execute(HttpClientRequest.get(mailUrl));
       expect(mailed.status).toBe(200);

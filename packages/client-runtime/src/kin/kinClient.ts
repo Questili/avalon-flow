@@ -1081,6 +1081,11 @@ export function makeKinClient<R, ER>(
       tag: "kin.visuals.outside.load",
       concurrency: { mode: "singleFlight", key: ({ input }) => input.attachmentId },
     }),
+    /**
+     * How often the company's chart rule (the seal, or the allowed websites) has moved since this
+     * client first heard it; every member hears it, so open charts load again under the new rule.
+     */
+    visualRuleMoves: kinRefreshOn.moves("visualHosts"),
     /** The owner seals visuals to the allowed hosts, or opens them to any https address again. */
     visualSeal: createKinRpcCommand(runtime, {
       label: "kin:visual-hosts:seal",

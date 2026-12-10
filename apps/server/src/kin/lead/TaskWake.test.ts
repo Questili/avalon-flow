@@ -29,6 +29,7 @@ import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.t
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { ownerOnlyWakeup } from "./Audience.testkit.ts";
 import { KinEventQueue, layer as kinEventQueueLayer } from "./KinEventQueue.ts";
+import { hashedEventId } from "./eventIds.ts";
 import * as TaskWake from "./TaskWake.ts";
 
 const orgId = KinOrgId.make("org");
@@ -149,6 +150,63 @@ it.effect("a lead thread's notice becomes one task.finished event for its chat; 
       [[leadThread, notice, ["task-1"], "org:owner-chat", "system", ["w0"]]],
     );
   }).pipe(Effect.provide(KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
+);
+
+it.effect(
+  "a finished task's wake carries the outside reads of the task's own run, and fails closed without its link",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* ownerOnlyWakeup({ orgId, agentId, wakeupId: "w-seed" });
+      yield* sql`INSERT INTO kin_agent_threads (thread_id, org_id, agent_id, started_at)
+        VALUES (${leadThread}, ${orgId}, ${agentId}, '2026-11-08T00:00:00.000Z')`;
+      const child = (id: string) =>
+        sql`INSERT INTO orchestration_v2_projection_subagents (subagent_id, thread_id, run_id,
+          parent_node_id, provider, child_thread_id, origin, status, updated_at, payload_json)
+          VALUES (${id}, ${leadThread}, 'delegating', 'node', 'codex', ${`child-of-${id}`},
+            'app_owned', 'completed', '', '{}')`;
+      yield* child("read-task");
+      yield* child("clean-task");
+      // The marked child read a web page in its own run, kept under its task scope.
+      yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
+        VALUES (${orgId}, 'task:child-of-read-task', 0, 'web:news.example.com')`;
+      const wake = yield* TaskWake.make.pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            Layer.mock(KinEventQueue)({
+              enqueue: (event) => Effect.succeed({ event, duplicate: false }),
+            }),
+            Layer.mock(ThreadManagement.ThreadManagementService)({
+              getThreadRecords: () => Effect.succeed({ messages: [], runs: [] } as never),
+            }),
+          ),
+        ),
+      );
+      const finish = (id: string, taskIds: ReadonlyArray<string>) =>
+        Effect.gen(function* () {
+          const done = {
+            ...message(id, null),
+            delegatedCompletion: {
+              parentRunId: RunId.make("delegating"),
+              generation: 1,
+              taskIds: taskIds.map((one) => NodeId.make(one)),
+            },
+          } as unknown as OrchestrationV2ConversationMessage;
+          yield* wake.enqueue(done);
+          const [row] = yield* sql<{ source: string }>`SELECT outside_from AS source
+            FROM kin_event_outside
+            WHERE org_id = ${orgId} AND event_id = ${hashedEventId("task", MessageId.make(id))}`;
+          return row?.source;
+        });
+      assert.strictEqual(yield* finish("finish-clean", ["clean-task"]), undefined);
+      assert.include(
+        yield* finish("finish-read", ["clean-task", "read-task"]),
+        "web:news.example.com",
+      );
+      assert.include(yield* finish("finish-unknown", ["never-linked"]), "delegated-task");
+    }).pipe(
+      Effect.provide(KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()))),
+    ),
 );
 
 it.effect("resumes delivering task notices after the domain event stream fails", () =>

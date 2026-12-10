@@ -31,7 +31,7 @@ import * as Option from "effect/Option";
 import { Atom, AsyncResult } from "effect/reactivity";
 import { useMessages } from "gt-react";
 import { Maximize2Icon, XIcon } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useAssetUrlRefresh } from "../assets/assetUrls";
 import { useLongLivedAssetUrl } from "../assets/longLivedAssetUrls";
@@ -192,6 +192,8 @@ function KinVisualFullScreen(props: {
   readonly src: string;
   readonly title: string;
   readonly onClose: () => void;
+  /** The notice a page that waits shows in place of the page, until this viewer has loaded it. */
+  readonly waiting?: ReactNode;
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
   return (
@@ -219,13 +221,17 @@ function KinVisualFullScreen(props: {
               <XIcon />
             </Button>
           </div>
-          <div className="min-h-0 flex-1 p-3">
-            <KinVisualFrame
-              src={props.src}
-              title={props.title}
-              className="block size-full border-0"
-            />
-          </div>
+          {props.waiting === undefined ? (
+            <div className="min-h-0 flex-1 p-3">
+              <KinVisualFrame
+                src={props.src}
+                title={props.title}
+                className="block size-full border-0"
+              />
+            </div>
+          ) : (
+            <div className="min-h-0 flex-1 px-4 py-3">{props.waiting}</div>
+          )}
         </div>
       </DialogPopup>
     </Dialog>
@@ -329,8 +335,11 @@ function KinVisualOutsideWaits(props: {
   const load = useAtomCommand(kinClient.visualOutsideLoad, { reportFailure: false });
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // As every host ask: the tap counts only once the row has sat still where it is.
+  const rowRef = useRef<HTMLDivElement>(null);
+  const armed = useKinHostAskArmed(`page:${props.attachmentId}`, 0, rowRef, rowTop);
   const run = async () => {
-    if (busy) return;
+    if (busy || !armed) return;
     setBusy(true);
     setProblem(null);
     const result = await load({
@@ -349,14 +358,17 @@ function KinVisualOutsideWaits(props: {
       );
   };
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+    <div
+      ref={rowRef}
+      className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground"
+    >
       <span className="min-w-0 basis-full sm:basis-auto sm:flex-1">
         {m(KIN_OUTSIDE_MEDIA_COPY.page.waits)}
       </span>
       <Button
         size="xs"
         variant="outline"
-        disabled={busy || props.opening}
+        disabled={busy || props.opening || !armed}
         onClick={() => void run()}
       >
         {m(KIN_OUTSIDE_MEDIA_COPY.page.load)}
@@ -412,6 +424,35 @@ export function KinVisual(props: {
   // box goes from the notice to the page's height in one step, never through a default height.
   const [opening, setOpening] = useState(false);
   const hidden = waits || opening;
+  // The same notice under the card and in full screen: a waiting page is shown nowhere else.
+  const notice = (
+    <KinVisualOutsideWaits
+      environmentId={props.environmentId}
+      orgId={props.orgId}
+      attachmentId={attachmentId}
+      opening={opening}
+      onLoaded={(next) => {
+        setTap(next);
+        setWaits(false);
+        setOpening(true);
+        // The same URL now answers with the page's outside sources.
+        setAttempt((value) => value + 1);
+      }}
+    />
+  );
+  // The company's chart rule moved (sealed, or a website taken off): the frame loads again, so an
+  // open page is held to the new rule without anyone reloading.
+  const ruleMoves = useAtomValue(
+    kinClient.visualRuleMoves({
+      environmentId: props.environmentId,
+      input: { orgId: props.orgId },
+    }),
+  );
+  const [ruleSeen, setRuleSeen] = useState(ruleMoves);
+  if (ruleMoves !== ruleSeen) {
+    setRuleSeen(ruleMoves);
+    setAttempt((value) => value + 1);
+  }
   const canAllow = useAtomValue(kinClient.visualHostAllow.permissionAtom(props.environmentId));
   // Open visuals load what they ask for, so only a sealed one has anything to ask.
   const seal = useAtomValue(
@@ -523,21 +564,7 @@ export function KinVisual(props: {
             Loading…
           </p>
         )}
-        {hidden && loaded !== null ? (
-          <KinVisualOutsideWaits
-            environmentId={props.environmentId}
-            orgId={props.orgId}
-            attachmentId={attachmentId}
-            opening={opening}
-            onLoaded={(next) => {
-              setTap(next);
-              setWaits(false);
-              setOpening(true);
-              // The same URL now answers with the page's outside sources.
-              setAttempt((value) => value + 1);
-            }}
-          />
-        ) : null}
+        {hidden && loaded !== null ? notice : null}
       </div>
       {asking && blocked !== null ? (
         <KinVisualBlockedHost
@@ -558,7 +585,13 @@ export function KinVisual(props: {
         />
       ) : null}
       {expanded && loaded !== null ? (
-        <KinVisualFullScreen src={shown!} title={title} onClose={() => setExpanded(false)} />
+        <KinVisualFullScreen
+          key={attempt}
+          src={shown!}
+          title={title}
+          onClose={() => setExpanded(false)}
+          {...(hidden ? { waiting: notice } : {})}
+        />
       ) : null}
     </>
   );

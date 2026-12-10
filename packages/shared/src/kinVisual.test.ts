@@ -245,6 +245,9 @@ describe("kinVisualOuterDocument", () => {
     expect(kinVisualOuterDocument(false)).toBe(KIN_VISUAL_OUTER_DOCUMENT);
     expect(KIN_VISUAL_OUTER_DOCUMENT).not.toContain('type:"waits"');
     expect(kinVisualOuterDocument(true)).toContain('send({type:"waits"});})();');
+    // Waiting, it frames nothing: the page's own script never starts before the tap.
+    expect(KIN_VISUAL_OUTER_DOCUMENT).toContain("document.body.appendChild(f);");
+    expect(kinVisualOuterDocument(true)).not.toContain("appendChild");
     expect(readKinVisualMessage({ kinVisual: true, type: "waits" })).toEqual({ type: "waits" });
   });
 });

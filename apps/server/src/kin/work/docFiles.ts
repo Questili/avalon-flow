@@ -9,11 +9,13 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
+import { isKeyRequest, KEY_SENT_STORED } from "../chat/keySent.ts";
 import { keepVisualPageLoad } from "../chat/visualOutside.ts";
 import { decideComposedPage } from "../media/messageMedia.ts";
 import { isOrgOwner } from "../lead/orgState.ts";
 import { ChartInput, chartCardState } from "../widgets/chartCard.ts";
 import { visualPage } from "../widgets/visualCard.ts";
+import { markedKey } from "./keyCall.ts";
 import type { Writer } from "./KinRecords.ts";
 
 /**
@@ -59,6 +61,8 @@ export const keepDocFiles = Effect.fn("KinDocFiles.keep")(function* (
   body: string,
   /** The version's outside stamp: a version that carries outside text makes its pages wait. */
   outsideSource: string | null = null,
+  /** The version's origin: one a coding agent's key made carries the key's request id. */
+  originKey = "",
 ) {
   const blocks = kinDocBlocks(body);
   const wanted = kinVisualFileReferences(body).map((id) => id.toLowerCase());
@@ -118,21 +122,24 @@ export const keepDocFiles = Effect.fn("KinDocFiles.keep")(function* (
       pages.findIndex((other) => other.sha256 === one.sha256) === index,
   );
   if (fresh.length === 0) return;
-  // A page's outside media decision, by the rule a message's addresses follow.
+  // A page's outside media decision, by the rule a message's addresses follow. A coding agent
+  // writing through a person's key is not that person typing: it is decided as a key's send.
+  const throughKey = isKeyRequest(originKey) || (yield* markedKey(writer)) !== undefined;
   const load =
     outsideSource !== null
       ? "tap"
       : yield* decideComposedPage({
           orgId,
-          authorKind:
-            writer.actor._tag === "person"
+          authorKind: throughKey
+            ? "human"
+            : writer.actor._tag === "person"
               ? "human"
               : writer.actor._tag === "agent"
                 ? "agent"
                 : "system",
           authorAgentId: writer.actor._tag === "agent" ? writer.actor.agentId : null,
           postingWakeupId: writer.wakeupId ?? null,
-          clientMessageId: null,
+          clientMessageId: throughKey ? KEY_SENT_STORED : null,
         });
   const store = yield* Effect.serviceOption(KinAttachmentStore);
   if (Option.isNone(store))
