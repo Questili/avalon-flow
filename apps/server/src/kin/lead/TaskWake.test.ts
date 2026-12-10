@@ -463,12 +463,12 @@ it.effect("a slow pass due while another pass still runs is skipped, not queued"
   ),
 );
 
-it.effect("a pass queues at most its batch, oldest first, and leaves the rest for the next", () =>
+it.effect("a pass queues every waiting notice, oldest first", () =>
   withQueue(
     Effect.gen(function* () {
       yield* seedLead;
       const queued = yield* Queue.unbounded<readonly [string, number]>();
-      const ids = Array.from({ length: TaskWake.SCAN_BATCH + 2 }, (_, index) => `notice-${index}`);
+      const ids = Array.from({ length: 52 }, (_, index) => `notice-${index}`);
       // Listed newest first, so only the pass's own order puts the oldest first.
       const waiting = notices(ids.toReversed(), (index) => (ids.length - index) * 1_000);
       yield* wakeWith({
@@ -487,17 +487,13 @@ it.effect("a pass queues at most its batch, oldest first, and leaves the rest fo
             ),
       });
       const got: Array<readonly [string, number]> = [];
-      for (let index = 0; index < TaskWake.SCAN_BATCH; index++) got.push(yield* Queue.take(queued));
-      yield* TestClock.adjust("5 minutes");
-      for (let index = 0; index < 2; index++) got.push(yield* Queue.take(queued));
+      // No cap: one stuck notice must not hold a newer one back for a pass.
+      for (const _ of ids) got.push(yield* Queue.take(queued));
       assert.deepStrictEqual(
         got.map(([id]) => id),
         ids,
       );
-      assert.deepStrictEqual(
-        got.map(([, at]) => (at < 300_000 ? "first" : "next")),
-        ids.map((_, index) => (index < TaskWake.SCAN_BATCH ? "first" : "next")),
-      );
+      assert.isTrue(got.every(([, at]) => at < 300_000));
     }),
   ),
 );

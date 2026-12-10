@@ -99,8 +99,6 @@ export const taskChat = Effect.fn("KinTaskWake.taskChat")(function* (threadId: T
   return row === undefined ? undefined : { ...row, chatId: KinChatId.make(row.chatId) };
 });
 
-/** A pass queues at most this many waiting notices, oldest first; the rest wait for the next. */
-export const SCAN_BATCH = 50;
 /** How often a pass looks again for notices whose quick tries all failed. */
 const SCAN_EVERY = "5 minutes";
 
@@ -210,8 +208,7 @@ export const make = Effect.gen(function* () {
         (a, b) =>
           DateTime.toEpochMillis(a.createdAt) - DateTime.toEpochMillis(b.createdAt) ||
           a.id.localeCompare(b.id),
-      )
-      .slice(0, SCAN_BATCH);
+      );
     for (const message of oldest) yield* deliver(message);
   });
   const scan = pass.pipe(passing.withPermitsIfAvailable(1), Effect.asVoid);
