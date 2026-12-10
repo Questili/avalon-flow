@@ -447,23 +447,17 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * What still runs during the pause, per run: a live run on an agent's or tidy-up's thread, or a
-   * task under one at any depth, until that run ends (an accepted stop doesn't end it); and a linked
-   * environment's task. A queued run a stop held doesn't count: it can't start. Undefined once
-   * nothing runs. Unpaused routines don't count: nothing claims work while paused.
+   * What still runs during the pause, per run: a live run on a thread the pause owns (`ownedThreads`)
+   * or a task under one at any depth, until that run ends (an accepted stop doesn't end it); and a
+   * linked environment's task. Undefined once nothing runs. Unpaused routines don't count: nothing
+   * claims work while paused.
    */
   const stillRunning = Effect.fn("KinStop.stillRunning")(function* (orgId: KinOrgId) {
     const rows = yield* sql<{ agentId: KinAgentId | null }>`
-      WITH RECURSIVE owned(thread_id, agent_id) AS (
-        SELECT thread_id, agent_id FROM kin_leads WHERE org_id = ${orgId} AND thread_id IS NOT NULL
-        UNION SELECT thread_id, NULL FROM kin_dream_runs
-          WHERE org_id = ${orgId} AND status = 'running' AND thread_id IS NOT NULL
-        UNION SELECT thread_id, agent_id FROM kin_agent_threads
-          WHERE org_id = ${orgId} AND ended_at IS NULL
-      ),
-      tree(agent_id, thread_id) AS (
-        SELECT agent_id, thread_id FROM owned
-        UNION SELECT tree.agent_id, t.child_thread_id FROM tree
+      WITH RECURSIVE ${ownedThreads(sql, orgId)},
+      tree(agent_id, thread_id, task) AS (
+        SELECT agent_id, thread_id, 0 FROM owned
+        UNION SELECT tree.agent_id, t.child_thread_id, 1 FROM tree
           JOIN orchestration_v2_projection_subagents t ON t.thread_id = tree.thread_id
           WHERE t.child_thread_id IS NOT NULL
       ),
@@ -471,7 +465,10 @@ const make = Effect.gen(function* () {
         SELECT tree.agent_id FROM tree
         JOIN orchestration_v2_projection_runs r ON r.thread_id = tree.thread_id
         WHERE r.status IN ${sql.in(LIVE_RUN_STATUSES)}
-          AND NOT (r.status = 'queued' AND json_extract(r.payload_json, '$.queueHeld') IS 1)
+          -- A task thread's stop holds its queued runs (an owned thread's cancels them). A held
+          -- run starts only by a person's hand or when a run there completes unstopped.
+          AND NOT (tree.task = 1 AND r.status = 'queued'
+            AND json_extract(r.payload_json, '$.queueHeld') IS 1)
         UNION ALL
         -- A task in a linked environment ends here once its stop is accepted.
         SELECT tree.agent_id FROM tree
@@ -1160,6 +1157,25 @@ const LIVE_RUN_STATUSES: ReadonlyArray<string> = [
   "queued",
   ...ThreadManagement.ACTIVE_RUN_STATUSES,
 ];
+/**
+ * The threads a pause stops and counts, as `owned(thread_id, agent_id)`: each agent's, a running
+ * tidy-up's, each open chat session's, and a tidy-up or session thread marked ended while a live run
+ * still runs under it (a silent tidy-up's timeout, a shared chat's aborted turn), found upward from
+ * the live runs so past threads are never scanned.
+ */
+const ownedThreads = (sql: SqlClient.SqlClient, orgId: KinOrgId) => sql`
+  live_up(thread_id) AS (
+    SELECT thread_id FROM orchestration_v2_projection_runs WHERE status IN ${sql.in(LIVE_RUN_STATUSES)}
+    UNION SELECT t.thread_id FROM live_up
+      JOIN orchestration_v2_projection_subagents t ON t.child_thread_id = live_up.thread_id
+  ),
+  owned(thread_id, agent_id) AS (
+    SELECT thread_id, agent_id FROM kin_leads WHERE org_id = ${orgId} AND thread_id IS NOT NULL
+    UNION SELECT thread_id, NULL FROM kin_dream_runs WHERE org_id = ${orgId} AND thread_id IS NOT NULL
+      AND (status = 'running' OR thread_id IN (SELECT thread_id FROM live_up))
+    UNION SELECT thread_id, agent_id FROM kin_agent_threads WHERE org_id = ${orgId}
+      AND (ended_at IS NULL OR thread_id IN (SELECT thread_id FROM live_up))
+  )`;
 type ThreadRuns = Pick<OrchestrationV2ThreadProjection, "thread" | "runs">;
 /**
  * Interrupts each of the thread's live runs, newest first so a queued one can't start behind the
@@ -1219,12 +1235,11 @@ export const makeFanOut = Effect.fn("KinStop.makeFanOut")(function* (
         : Effect.succeed(Exit.void);
       const leadsStopped = Effect.gen(function* () {
         const rows = yield* sql<{ threadId: string; agentId: KinAgentId | null }>`
-          SELECT thread_id AS "threadId", agent_id AS "agentId" FROM kin_leads
-            WHERE org_id = ${orgId} AND thread_id IS NOT NULL
-          UNION SELECT thread_id, NULL FROM kin_dream_runs
-            WHERE org_id = ${orgId} AND status = 'running' AND thread_id IS NOT NULL
-          UNION SELECT thread_id, agent_id FROM kin_agent_threads WHERE org_id = ${orgId} AND ended_at IS NULL
-          ORDER BY 1`.pipe(Effect.mapError(failed), Effect.exit);
+          WITH RECURSIVE ${ownedThreads(sql, orgId)}
+          SELECT thread_id AS "threadId", agent_id AS "agentId" FROM owned ORDER BY 1, 2`.pipe(
+          Effect.mapError(failed),
+          Effect.exit,
+        );
         if (Exit.isFailure(rows)) return { rows: undefined, exits: [rows] };
         const exits = yield* Effect.forEach(
           rows.value,
