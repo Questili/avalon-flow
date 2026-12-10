@@ -2835,7 +2835,7 @@ const make = Effect.gen(function* () {
             );
         }
         if (def.builtIn === null && patch.fields !== undefined)
-          yield* verifyRefs(orgId, def, patch.fields).pipe(provideSql);
+          yield* verifyRefs(orgId, def, patch.fields, parseFields(row.fieldsJson)).pipe(provideSql);
         const changes: Array<FieldChange> = [];
         const sets: Array<Statement.Fragment> = [];
         const set = (column: string, value: string | number | null) =>

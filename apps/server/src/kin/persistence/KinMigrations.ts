@@ -250,6 +250,7 @@ import DreamMessageSeqs from "./migrations/K285_DreamMessageSeqs.ts";
 import ContactEmailIndexes from "./migrations/K286_ContactEmailIndexes.ts";
 import VisualSeal from "./migrations/K287_VisualSeal.ts";
 import AskMailKeys from "./migrations/K288_AskMailKeys.ts";
+import KeptFiles from "./migrations/K290_KeptFiles.ts";
 
 const table = "kin_sql_migrations";
 const run = Migrator.make({});
@@ -501,6 +502,7 @@ const migrations = {
   "287_VisualSeal": VisualSeal,
   "288_AskMailKeys": AskMailKeys,
   "289_GroupMadeByTeammate": GroupMadeByTeammate,
+  "290_KeptFiles": KeptFiles,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 
