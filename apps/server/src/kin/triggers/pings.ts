@@ -313,7 +313,8 @@ const make = Effect.gen(function* () {
                 CROSS JOIN kin_ping_deliveries d ON d.org_id = i.org_id AND d.person = i.person
                   AND d.item_id = i.item_id
                 JOIN kin_messages m ON m.org_id = d.org_id
-                  AND m.chat_id = json_extract(i.request_json, '$.chatId')
+                  AND m.chat_id = CASE WHEN json_valid(i.request_json)
+                    THEN json_extract(i.request_json, '$.chatId') END
                   AND m.author_person_id = d.person
                   AND ${sql.literal(typedSql("m"))} AND m.status = 'posted'
                   AND m.seq > d.seq

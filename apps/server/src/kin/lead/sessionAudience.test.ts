@@ -96,3 +96,24 @@ it.effect("each viewer's shell read together is the shell read alone", () =>
     ]);
   }).pipe(Effect.provide(makeMigratedSqliteLayer())),
 );
+
+it.effect("a chat of hundreds reads the same sections as each member alone", () =>
+  Effect.gen(function* () {
+    yield* seed(400);
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE kin_records SET team_shared = 1 WHERE record_id = 'rental-3'`;
+    yield* sql`UPDATE kin_people SET sees_money = 0 WHERE person_id = 'mate-399'`;
+    const viewers = [
+      KIN_OWNER_LEVEL,
+      ...Array.from({ length: 400 }, (_, i) => viewerOfPeople([KinPersonId.make(`mate-${i}`)])),
+    ];
+    const together = yield* shellsFor(orgId, viewers);
+    const listsOf = (shell: (typeof together)[number]) =>
+      shell.sections.map(({ id }) => id).filter((id) => id.startsWith("list:"));
+    for (const index of [0, 1, 16, 17, 200, 399, 400])
+      assert.deepStrictEqual(together[index], yield* shellFor(orgId, viewers[index]!), `${index}`);
+    assert.deepStrictEqual(listsOf(together[399]!), ["list:rentals", "list:bookings"]);
+    assert.deepStrictEqual(listsOf(together[400]!), ["list:bookings"]);
+    assert.isString(yield* sessionAudience(orgId, "chat"));
+  }).pipe(Effect.provide(makeMigratedSqliteLayer())),
+);

@@ -7,10 +7,12 @@ import { peopleSeeingMoney, seenBy, teamLists, type KinViewer } from "../work/te
 import { getForDisplay, listOfSection } from "./KinShell.ts";
 import type { ListShown } from "./words.ts";
 
+const PEOPLE_PER_STATEMENT = 16;
+
 /**
  * The lists among `ids` each viewer reaches as Lists shows them (`ownerMoney.lists`): live, and for
  * a teammate not sensitive, and either a team list or one with Money on and an entry they see.
- * What every viewer shares is read once, and one statement asks each viewer's entries together.
+ * What every viewer shares is read once, and a statement asks several viewers' entries together.
  */
 const listsSeenByEach = Effect.fn("KinShell.listsSeenByEach")(function* (
   orgId: KinOrgId,
@@ -29,41 +31,69 @@ const listsSeenByEach = Effect.fn("KinShell.listsSeenByEach")(function* (
     return viewers.map((viewer) =>
       viewer._tag === "ownerLevel" ? new Set(live.map((row) => row.id)) : new Set<string>(),
     );
-  const team = yield* teamLists(orgId);
-  const rest = open.filter((id) => !team.has(id));
-  const seeing =
-    rest.length > 0
-      ? yield* peopleSeeingMoney(
-          orgId,
-          teammates.flatMap((viewer) => viewer.people),
-        )
-      : new Set<string>();
-  const money = teammates.filter(
-    (viewer) => viewer.people.length > 0 && viewer.people.every((person) => seeing.has(person)),
-  );
-  // One entry a viewer sees is enough: each list stops at its first, not after reading them all.
-  const entries =
-    money.length > 0
-      ? yield* sql<Record<string, unknown>>`SELECT l.register_id AS id, ${sql.csv(
-          money.map(
-            (viewer, index) => sql`EXISTS (SELECT 1 FROM kin_records r WHERE r.org_id = l.org_id
-              AND r.register_id = l.register_id AND ${seenBy(sql, viewer)}) AS ${sql(`seen${index}`)}`,
-          ),
-        )}
+  // A teammate's reads failing leaves their list sections out; the owner level's never rest on them.
+  const reached = yield* Effect.gen(function* () {
+    const team = yield* teamLists(orgId);
+    const rest = open.filter((id) => !team.has(id));
+    const seeing =
+      rest.length > 0
+        ? yield* peopleSeeingMoney(
+            orgId,
+            teammates.flatMap((viewer) => viewer.people),
+          )
+        : new Set<string>();
+    const money = teammates.filter(
+      (viewer) => viewer.people.length > 0 && viewer.people.every((person) => seeing.has(person)),
+    );
+    // Each person's rule is a long piece of SQL with many bound values, so a statement asks for a
+    // few people's worth of viewers and a large chat takes several statements, not one too big to run.
+    const batches = money.reduce<{
+      readonly all: ReadonlyArray<ReadonlyArray<(typeof money)[number]>>;
+      readonly people: number;
+    }>(
+      ({ all, people }, viewer) => {
+        const last = all.at(-1);
+        return last === undefined || people + viewer.people.length > PEOPLE_PER_STATEMENT
+          ? { all: [...all, [viewer]], people: viewer.people.length }
+          : {
+              all: [...all.slice(0, -1), [...last, viewer]],
+              people: people + viewer.people.length,
+            };
+      },
+      { all: [], people: 0 },
+    ).all;
+    const seen = new Map<(typeof money)[number], Set<string>>();
+    const sees = new Map(money.map((viewer) => [viewer, seenBy(sql, viewer)]));
+    for (const batch of batches) {
+      // One entry a viewer sees is enough: each list stops at its first, not after reading them all.
+      const entries = yield* sql<Record<string, unknown>>`SELECT l.register_id AS id, ${sql.csv(
+        batch.map(
+          (viewer, index) => sql`EXISTS (SELECT 1 FROM kin_records r WHERE r.org_id = l.org_id
+            AND r.register_id = l.register_id AND ${sees.get(viewer)!}) AS ${sql(`seen${index}`)}`,
+        ),
+      )}
         FROM kin_registers l
         WHERE l.org_id = ${orgId} AND l.register_id IN ${sql.in(rest)}
-        ORDER BY l.register_id`
-      : [];
-  return viewers.map((viewer) => {
-    if (viewer._tag === "ownerLevel") return new Set(live.map((row) => row.id));
-    const index = money.indexOf(viewer);
-    const seen = new Set(
-      index < 0
-        ? []
-        : entries.flatMap((row) => (row[`seen${index}`] === 1 ? [String(row.id)] : [])),
-    );
-    return new Set(open.filter((id) => team.has(id) || seen.has(id)));
-  });
+        ORDER BY l.register_id`;
+      batch.forEach((viewer, index) =>
+        seen.set(
+          viewer,
+          new Set(entries.flatMap((row) => (row[`seen${index}`] === 1 ? [String(row.id)] : []))),
+        ),
+      );
+    }
+    return (viewer: (typeof teammates)[number]) =>
+      new Set(open.filter((id) => team.has(id) || seen.get(viewer)?.has(id) === true));
+  }).pipe(
+    Effect.catch(() =>
+      Effect.logWarning("Kin couldn't read which list sections teammates see; leaving them out.", {
+        orgId,
+      }).pipe(Effect.as(() => new Set<string>())),
+    ),
+  );
+  return viewers.map((viewer) =>
+    viewer._tag === "ownerLevel" ? new Set(live.map((row) => row.id)) : reached(viewer),
+  );
 });
 
 /**
