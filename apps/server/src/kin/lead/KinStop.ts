@@ -451,10 +451,10 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * What still runs during the pause at `pausedAt`, read from the runs themselves, per run: a live
-   * run on an agent's or a memory tidy-up's thread, or on any task delegated under one (at any
-   * depth), that no stop of this pause from this process was accepted for; a task still running in
-   * a linked environment; and routines left unpaused. Undefined once nothing runs.
+   * What still runs during the pause at `pausedAt`, per run: a live run on an agent's or tidy-up's
+   * thread, or a task under one at any depth, with no stop of this pause accepted from this process;
+   * and a linked environment's task. Undefined once nothing runs. Unpaused routines don't count:
+   * nothing claims work while paused.
    */
   const stillRunning = Effect.fn("KinStop.stillRunning")(function* (
     orgId: KinOrgId,
@@ -485,7 +485,10 @@ const make = Effect.gen(function* () {
         JOIN orchestration_v2_projection_runs r ON r.thread_id = tree.thread_id
         WHERE tree.thread_id = tree.root AND r.status IN ${live}
           AND NOT EXISTS (SELECT 1 FROM orchestration_command_receipts c
-            WHERE c.command_id = 'kin-stop:' || tree.root || ${at} || r.run_id || ${mine}
+            WHERE c.command_id >= 'kin-stop:' || tree.root || ${at}
+              AND c.command_id < 'kin-stop:' || tree.root || ${at} || char(1114111)
+              AND substr(c.command_id, -length(':' || r.run_id || ${mine}))
+                = ':' || r.run_id || ${mine}
               AND c.status = 'accepted')
         UNION ALL
         -- A delegated task's run: its thread's stop, accepted after the run began.
@@ -506,10 +509,7 @@ const make = Effect.gen(function* () {
           AND json_type(t.payload_json, '$.remoteChild') = 'object'
           AND t.status IN ('pending', 'running', 'waiting')
       )
-      SELECT DISTINCT agent_id AS "agentId" FROM running
-      UNION SELECT NULL FROM kin_routine_preferences
-        WHERE org_id = ${orgId} AND enabled = 1 AND paused = 0
-      ORDER BY 1`;
+      SELECT DISTINCT agent_id AS "agentId" FROM running ORDER BY 1`;
     if (rows.length === 0) return undefined;
     const agents = rows.flatMap((row) => (row.agentId === null ? [] : [row.agentId]));
     return { agents, other: agents.length < rows.length } satisfies KinStillRunning;
@@ -1191,33 +1191,74 @@ const LIVE_RUN_STATUSES: ReadonlyArray<string> = [
   ...ThreadManagement.ACTIVE_RUN_STATUSES,
 ];
 type ThreadRuns = Pick<OrchestrationV2ThreadProjection, "thread" | "runs">;
-const liveRun = (projection: ThreadRuns) => projection.runs.findLast(isLive);
-/** Interrupts the thread's live run and stops its delegated tasks; true when a run was live. */
+/**
+ * Interrupts each of the thread's live runs, newest first so a queued one can't start behind the
+ * stop, then stops its delegated tasks.
+ */
 const stopThreadTree = Effect.fn("KinStop.stopThreadTree")(function* (
   threads: ThreadManagement.ThreadManagementService["Service"],
   input: {
     readonly projection: ThreadRuns;
-    readonly prefix: string;
-    readonly tag: string;
+    readonly runCommandId: (runId: RunId) => CommandId;
+    readonly tasksCommandId: CommandId;
     readonly reason: string;
   },
 ) {
-  const { projection, prefix, tag, reason } = input;
-  const active = liveRun(projection);
-  if (active !== undefined)
+  const { projection, reason } = input;
+  for (const run of projection.runs.filter(isLive).toReversed())
     yield* threads.interruptThread({
       projectId: projection.thread.projectId,
       threadId: projection.thread.id,
-      runId: active.id,
-      commandId: CommandId.make(`${prefix}:${tag}`),
+      runId: run.id,
+      commandId: input.runCommandId(run.id),
       reason,
     });
   yield* threads.stopDelegatedTasks({
     threadId: projection.thread.id,
-    commandId: CommandId.make(`${prefix}-tasks:${tag}`),
+    commandId: input.tasksCommandId,
     reason,
   });
-  return active !== undefined;
+});
+
+/**
+ * The attempt for a pause's stop ids on one thread: past every attempt of this boot the engine
+ * refused, since it answers a refused id again without trying it. An accepted id stays the same.
+ */
+const stopAttempts = Effect.fn("KinStop.stopAttempts")(function* (
+  sql: SqlClient.SqlClient,
+  threadId: ThreadId,
+  pausedAt: number,
+  boot: string,
+) {
+  const own = `kin-stop:${threadId}:${pausedAt}:`;
+  const tasks = `kin-stop-tasks:${threadId}:${pausedAt}:`;
+  const refused = yield* sql<{ commandId: string }>`
+    SELECT command_id AS "commandId" FROM orchestration_command_receipts
+    WHERE status = 'rejected' AND (
+      (command_id >= ${own} AND command_id < ${own} || char(1114111))
+      OR (command_id >= ${tasks} AND command_id < ${tasks} || char(1114111)))
+    ORDER BY command_id`;
+  // Ids read `<prefix><attempt>:<run>:<boot>`, and a task's add `:stop:<id>`.
+  const next = (prefix: string, mine: (rest: string) => boolean) => {
+    let attempt = 0;
+    for (const { commandId } of refused) {
+      if (!commandId.startsWith(prefix)) continue;
+      const rest = commandId.slice(prefix.length);
+      const cut = rest.indexOf(":");
+      const tried = Number(rest.slice(0, cut));
+      if (cut > 0 && Number.isSafeInteger(tried) && mine(rest.slice(cut + 1)))
+        attempt = Math.max(attempt, tried + 1);
+    }
+    return attempt;
+  };
+  return {
+    run: (runId: RunId) =>
+      CommandId.make(`${own}${next(own, (rest) => rest === `${runId}:${boot}`)}:${runId}:${boot}`),
+    tasks: (runId: string) =>
+      CommandId.make(
+        `${tasks}${next(tasks, (rest) => rest.includes(`:${boot}:stop:`))}:${runId}:${boot}`,
+      ),
+  };
 });
 
 export const isMissingThread = (error: { readonly _tag: string; readonly cause?: unknown }) =>
@@ -1264,11 +1305,11 @@ export const makeFanOut = Effect.fn("KinStop.makeFanOut")(function* (
                 Effect.catchIf(isMissingThread, () => Effect.succeedNone),
               );
               if (Option.isNone(projection)) return;
-              const run = projection.value.runs.at(-1)?.id ?? "idle";
+              const ids = yield* stopAttempts(sql, threadId, pausedAt, boot);
               yield* stopThreadTree(threads, {
                 projection: projection.value,
-                prefix: "kin-stop",
-                tag: `${threadId}:${pausedAt}:${run}:${boot}`,
+                runCommandId: ids.run,
+                tasksCommandId: ids.tasks(projection.value.runs.at(-1)?.id ?? "idle"),
                 reason: STOP_REASON,
               });
             }).pipe(Effect.exit),
