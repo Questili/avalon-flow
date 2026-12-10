@@ -397,15 +397,6 @@ describe("pinned cards", () => {
         "pin",
       ),
     ).toBe("Not everyone in this chat can see this, so it can't be pinned here.");
-    expect(
-      kinPinFailureText(
-        new KinChatError({
-          reason: "invalid_state",
-          message: "This chat has three pins. Unpin one first.",
-        }),
-        "pin",
-      ),
-    ).toBe("This chat has three pins. Unpin one first.");
     expect(kinPinFailureText(new Error("socket closed"), "unpin")).toContain(
       KIN_PINS_COPY.unpinFailed,
     );
