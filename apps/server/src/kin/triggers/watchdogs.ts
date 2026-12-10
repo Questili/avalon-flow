@@ -38,6 +38,7 @@ import * as KinTriggerInbox from "./KinTriggerInbox.ts";
 import * as KinTriggerService from "./KinTriggerService.ts";
 import * as KinTriggerStore from "./KinTriggerStore.ts";
 import * as Pings from "./pings.ts";
+import { chaseTitle } from "../lead/OutsideContent.ts";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "../durations.ts";
 
 const WATCHDOG_EVERY_MS: Readonly<Record<KinWatchdog, number>> = {
@@ -435,7 +436,7 @@ const make = Effect.gen(function* () {
         lead,
         item,
         KinPersonId.make(person.personId),
-        `Was due ${item.due}. What's the status? ${Pings.quoted(item.title)}`,
+        `Was due ${item.due}. What's the status? ${Pings.quoted(yield* chaseTitle(orgId, item).pipe(Effect.provideService(SqlClient.SqlClient, sql)))}`,
         memoryDateMillis(item.due),
       );
     }
@@ -468,7 +469,7 @@ const make = Effect.gen(function* () {
             lead,
             item,
             KinPersonId.make(person.personId),
-            `Your review is requested on ${githubUrl(link.repo, state)}. Can you review it? ${Pings.quoted(item.title)}`,
+            `Your review is requested on ${githubUrl(link.repo, state)}. Can you review it? ${Pings.quoted(yield* chaseTitle(orgId, item).pipe(Effect.provideService(SqlClient.SqlClient, sql)))}`,
             request.requestedAt,
           );
         }
