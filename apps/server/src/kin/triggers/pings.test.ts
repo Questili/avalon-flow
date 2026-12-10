@@ -96,21 +96,41 @@ function layer(
       Layer.unwrap(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          return Layer.mock(Memory.Memory)({
-            readItemQuietly: (_org, id) =>
-              Effect.gen(function* () {
-                assert.strictEqual(
-                  (yield* Effect.serviceOption(sql.transactionService))._tag,
-                  "None",
+          const readItem = (id: KinMemoryItemId) =>
+            Effect.gen(function* () {
+              assert.strictEqual(
+                (yield* Effect.serviceOption(sql.transactionService))._tag,
+                "None",
+              );
+              const current = yield* readHead(id);
+              const item = { head: { ...current, id }, body: "" };
+              if (teamKnows)
+                yield* authorise(orgId, id, fingerprint(item), "owner_setting").pipe(
+                  Effect.provideService(SqlClient.SqlClient, sql),
+                  Effect.orDie,
                 );
-                const current = yield* readHead(id);
-                const item = { head: { ...current, id }, body: "" };
-                if (teamKnows)
-                  yield* authorise(orgId, id, fingerprint(item), "owner_setting").pipe(
-                    Effect.provideService(SqlClient.SqlClient, sql),
-                    Effect.orDie,
-                  );
-                return item;
+              return item;
+            });
+          return Layer.mock(Memory.Memory)({
+            readItemQuietly: (_org, id) => readItem(id),
+            // The snapshot `readHead` describes: every pinged item, twice where it is duplicated.
+            items: () =>
+              Effect.gen(function* () {
+                const ids = yield* sql<{
+                  id: string;
+                }>`SELECT DISTINCT item_id AS id FROM kin_ping_items ORDER BY item_id`.pipe(
+                  Effect.orDie,
+                );
+                const items = [];
+                for (const { id } of ids) {
+                  const read = yield* readItem(KinMemoryItemId.make(id)).pipe(Effect.result);
+                  if (read._tag === "Success") items.push(read.success);
+                  else if (read.failure._tag === "MemoryDuplicateId") {
+                    const item = { head: { ...head, id: KinMemoryItemId.make(id) }, body: "" };
+                    items.push(item, item);
+                  }
+                }
+                return items;
               }),
             query: () =>
               Effect.gen(function* () {

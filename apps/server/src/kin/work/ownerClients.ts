@@ -202,6 +202,7 @@ export const parties = Effect.fn("KinWork.parties")(function* (
   const {
     kind: _kind,
     prospect: _prospect,
+    withoutProspects: _withoutProspects,
     owner: _owner,
     source: _source,
     tag: _tag,

@@ -733,7 +733,6 @@ profile kin-agent-bwrap $AGENT_OPT_DIR/bwrap flags=(unconfined) {
   if [ -n "$FENCE_SKIPPED_REASON" ]; then
     say "Skipping agent fence setup: $FENCE_SKIPPED_REASON"
   else
-    install_fence_file "$SCRIPT_DIR/fence-version" "$AGENT_CONFIG_DIR/version" version
     install_fence_file "$SCRIPT_DIR/kin-agent.slice" "$SYSTEM_UNIT_DIR/kin-agent.slice" slice-unit
     install_fence_file "$SCRIPT_DIR/kin-agent.socket" "$SYSTEM_UNIT_DIR/kin-agent.socket" socket-unit
     install_fence_file "$SCRIPT_DIR/kin-agent@.service" "$SYSTEM_UNIT_DIR/kin-agent@.service" service-unit
@@ -759,6 +758,8 @@ profile kin-agent-bwrap $AGENT_OPT_DIR/bwrap flags=(unconfined) {
         say "kin-agent.socket is current and active."
       fi
     fi
+    # Last: the server takes the version file to mean the units it names are installed and loaded.
+    install_fence_file "$SCRIPT_DIR/fence-version" "$AGENT_CONFIG_DIR/version" version
   fi
 fi
 

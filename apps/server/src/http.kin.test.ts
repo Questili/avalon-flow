@@ -79,7 +79,7 @@ describe("Kin chat file URLs", () => {
           Layer.provide(NodeCrypto.layer),
         ),
       );
-      // Each page's outside media decision, as the K284 table keeps it.
+      // Each page's outside media decision, as the K286 table keeps it.
       const db = yield* Layer.build(Sqlite.layerMemory);
       const sql = Context.get(db, SqlClient.SqlClient);
       yield* sql`CREATE TABLE kin_visual_outside (org_id TEXT NOT NULL, attachment_id TEXT NOT NULL,

@@ -13,6 +13,11 @@ const routed = new WeakMap<
 >();
 
 const hits = new Map<string, number>();
+// A 1×1 PNG, so a picture the page asks an invented host for really loads.
+const PIXEL = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
 
 /** Browser test commands for Avalon Flow's own tests, merged into the browser project's. */
 export const kinBrowserCommands = {
@@ -64,4 +69,13 @@ export const kinBrowserCommands = {
   },
   // How many times an address answered by routeAnswers was asked for.
   routedHits: async (_context: { readonly page: Page }, url: string) => hits.get(url) ?? 0,
+  // Answers every request to an invented origin with a picture, as that server would; `false`
+  // stops answering.
+  servePictures: async ({ page }: { readonly page: Page }, origin: string, serve: boolean) => {
+    await page.unroute(`${origin}/**`);
+    if (serve)
+      await page.route(`${origin}/**`, (route) =>
+        route.fulfill({ status: 200, contentType: "image/png", body: PIXEL }),
+      );
+  },
 };
