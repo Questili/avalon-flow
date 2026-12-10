@@ -2572,7 +2572,9 @@ const makeVendor = (fake: Fake, options: { readonly s256?: boolean } = {}) => {
           return json({ error: { code: 404 } }, 404);
         }
         if (request.method !== "GET") {
-          const body: unknown = await request.json();
+          const body: unknown = path.startsWith("/upload/")
+            ? await uploadedMail(request)
+            : await request.json();
           vendor.sent.push({ method: request.method, url, json: body, account });
           if (/\/events\/e1$/.test(path) && Predicate.isObject(body))
             vendor.e1 = { ...vendor.e1, ...body };
@@ -3169,6 +3171,15 @@ const sendCall = (tool: string, args: Record<string, unknown>) =>
       arguments: args,
     });
   });
+/** A send through Gmail's upload route, as the JSON route took it: its thread and its message. */
+const uploadedMail = async (request: Request) => {
+  const boundary = /boundary=([^;]+)/.exec(request.headers.get("content-type") ?? "")?.[1] ?? "";
+  const [meta = "", mail = ""] = (await request.text())
+    .split(`--${boundary}`)
+    .slice(1, -1)
+    .map((part) => part.slice(part.indexOf("\r\n\r\n") + 4).replace(/\r\n$/, ""));
+  return { ...(JSON.parse(meta) as object), raw: Buffer.from(mail).toString("base64url") };
+};
 /** The text part of a sent message, as the recipient reads it. */
 const sentBody = (json: unknown) => {
   const raw = Predicate.hasProperty(json, "raw") && typeof json.raw === "string" ? json.raw : "";
@@ -6868,7 +6879,10 @@ describe("KinConnections outside failures", () => {
         yield* connectGoogle(vendor);
         let posted = 0;
         vendor.vendor.gmail = (request) => {
-          if (request.method !== "POST" || !request.url.endsWith("/users/me/messages/send"))
+          if (
+            request.method !== "POST" ||
+            !new URL(request.url).pathname.endsWith("/users/me/messages/send")
+          )
             return undefined;
           posted++;
           return Promise.resolve(new Response(null, { status: 503 }));
@@ -6895,7 +6909,10 @@ describe("KinConnections outside failures", () => {
         let posted = 0;
         const arrived = Promise.withResolvers<void>();
         vendor.vendor.gmail = (request) => {
-          if (request.method !== "POST" || !request.url.endsWith("/users/me/messages/send"))
+          if (
+            request.method !== "POST" ||
+            !new URL(request.url).pathname.endsWith("/users/me/messages/send")
+          )
             return undefined;
           posted++;
           arrived.resolve();

@@ -1,3 +1,6 @@
+// @effect-diagnostics nodeBuiltinImport:off -- a MIME boundary for the upload route.
+import * as NodeCrypto from "node:crypto";
+
 import { capText } from "../text.ts";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
@@ -19,6 +22,7 @@ import {
   type MailEvent,
   type MailMessage,
   type MailVendor,
+  type OutgoingMail,
 } from "./MailProvider.ts";
 import { billingHint, isBillFile, normalizeAddress } from "./MailSignals.ts";
 import { attachmentPart, htmlToText, messageBody } from "./MailText.ts";
@@ -566,21 +570,41 @@ const sentSince = Effect.fn("KinGoogle.sentSince")(function* (
   return { messages: headers, next };
 });
 
+/**
+ * Gmail's upload route for a send: the message as it is, not base64url in JSON, up to 35 MB
+ * (`maxSize` 36700160 of messages.send in the discovery document;
+ * developers.google.com/workspace/gmail/api/guides/uploads, multipart).
+ */
+const GMAIL_UPLOAD = "https://gmail.googleapis.com/upload/gmail/v1/users/me/messages/send";
+const UPLOAD_MAX = 36_700_160;
+const uploadBoundary = () => `kin_upload_${NodeCrypto.randomBytes(12).toString("hex")}`;
+/** The multipart around the message: its thread as JSON first, then the message itself. */
+const uploadFrame = (boundary: string, threadId: string | null) => ({
+  head: `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(threadId === null ? {} : { threadId })}\r\n--${boundary}\r\nContent-Type: message/rfc822\r\n\r\n`,
+  tail: `\r\n--${boundary}--\r\n`,
+});
+const framed = (threadId: string | null) => {
+  const frame = uploadFrame(uploadBoundary(), threadId);
+  return Buffer.byteLength(frame.head) + Buffer.byteLength(frame.tail);
+};
+
 const sendMessage = Effect.fn("KinGoogle.sendMessage")(function* (
   http: HttpClient.HttpClient,
   token: string,
-  message: { readonly raw: string; readonly threadId: string | null },
+  message: OutgoingMail,
 ) {
-  const raw = Buffer.from(message.raw).toString("base64url");
-  const sent = yield* api(
-    { http, token },
-    `${GMAIL}/messages/send`,
-    {},
-    {
-      method: "POST",
-      json: message.threadId === null ? { raw } : { raw, threadId: message.threadId },
-    },
+  const boundary = uploadBoundary();
+  const frame = uploadFrame(boundary, message.threadId);
+  const request = HttpClientRequest.post(GMAIL_UPLOAD).pipe(
+    HttpClientRequest.setUrlParams({ uploadType: "multipart" }),
+    HttpClientRequest.acceptJson,
+    HttpClientRequest.bearerToken(token),
+    HttpClientRequest.bodyUint8Array(
+      Buffer.concat([Buffer.from(frame.head), Buffer.from(message.raw), Buffer.from(frame.tail)]),
+      `multipart/related; boundary=${boundary}`,
+    ),
   );
+  const sent = yield* vendorRequest(GOOGLE, http, request, token);
   return {
     messageId: text(field(sent, "id")) ?? null,
     threadId: text(field(sent, "threadId")) ?? message.threadId,
@@ -668,11 +692,11 @@ const google: MailVendor = {
   preset: "google",
   name: GOOGLE.name,
   mailService: "Gmail",
-  // Gmail takes a message of up to 25 MB as sent, encoding included
-  // (support.google.com/mail/answer/6584); its base64url in the request then stays under the
-  // API's 35 MB (`maxSize` of messages.send in the discovery document).
-  messageBytes: 25 * 1024 * 1024,
-  sentBytes: (mimeBytes) => mimeBytes,
+  // Gmail takes up to 25 MB of files (support.google.com/mail/answer/6584), in a send of up to
+  // 35 MB through its upload route.
+  attachmentBytes: 25 * 1024 * 1024,
+  messageBytes: UPLOAD_MAX,
+  postedBytes: ({ mime, threadId }) => ({ bytes: mime + framed(threadId), files: true }),
   calendarService: "Google Calendar",
   refused: GOOGLE.refused,
   words: {

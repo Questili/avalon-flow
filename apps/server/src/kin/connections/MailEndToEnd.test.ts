@@ -27,6 +27,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -365,7 +366,8 @@ const layerFor = <R>(fake: FakeMail, gates: Gates, gate: GateLayer<R>, cards: Ar
                 }
                 if (method === "DELETE" && url.includes("/events/"))
                   gates.calendarDelete?.(new URL(url));
-                if (gates.send !== undefined && url.endsWith("/messages/send")) await gates.send();
+                if (gates.send !== undefined && new URL(url).pathname.endsWith("/messages/send"))
+                  await gates.send();
                 if (gates.sentRead !== undefined && isSentRead(new URL(url)))
                   await gates.sentRead();
                 const response = await handle(input, init);
@@ -481,14 +483,17 @@ const seed = Effect.gen(function* () {
   yield* docVersion(1);
 });
 /** A version of the invoice's PDF, each with its own bytes. */
-const docVersion = (version: number) =>
+const docVersion = (version: number, size?: number) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const fs = yield* FileSystem.FileSystem;
     const { attachmentsDir } = yield* ServerConfig;
-    const bytes = new TextEncoder().encode(
-      `%PDF-1.4 invented invoice${version === 1 ? "" : `, v${version}`}`,
-    );
+    const bytes =
+      size === undefined
+        ? new TextEncoder().encode(
+            `%PDF-1.4 invented invoice${version === 1 ? "" : `, v${version}`}`,
+          )
+        : NodeCrypto.randomBytes(size);
     const attachmentId = `kin-00000000-0000-4000-8000-00000000000${version}-pdf`;
     yield* fs.makeDirectory(attachmentsDir, { recursive: true });
     yield* fs.writeFile(`${attachmentsDir}/${attachmentId}.pdf`, bytes);
@@ -11718,4 +11723,232 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
         ),
     );
   });
+});
+
+describe("large files, as each provider takes them", () => {
+  const MB = 1024 * 1024;
+  /** A turn of its own for each card, after the chat's last message. */
+  const nextWake = Effect.gen(function* () {
+    wakes += 20;
+    yield* wake({ person: owner });
+    yield* (yield* SqlClient.SqlClient)`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
+      WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
+  });
+  const invoiceMail = {
+    to: ["ravi@lumen.example"],
+    subject: "Invoice INV/26-27/001",
+    body: "Hi Ravi,\n\nThe November invoice is attached.\n\nArjun",
+    attachments: ["INV-1"],
+  };
+  /** The invoice's file as stored now: its bytes, base64, as the fake keeps a sent file. */
+  const storedInvoice = Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const fs = yield* FileSystem.FileSystem;
+    const { attachmentsDir } = yield* ServerConfig;
+    const [row] = yield* sql<{ file: string }>`SELECT file_json AS file FROM kin_doc_versions
+      WHERE org_id = ${orgId} AND record_id = 'rec_doc' ORDER BY version DESC LIMIT 1`;
+    const { attachmentId } = JSON.parse(row!.file) as { attachmentId: string };
+    return Buffer.from(yield* fs.readFile(`${attachmentsDir}/${attachmentId}.pdf`)).toString(
+      "base64",
+    );
+  });
+
+  it.effect("Gmail sends 20 MB of files through its upload route, and refuses past 25 MB", () =>
+    setUp((fake, cards) =>
+      Effect.gen(function* () {
+        yield* connect(fake, "google", ACCOUNTS);
+        yield* docVersion(2, 20 * MB);
+        yield* nextWake;
+        yield* callTool(ACCOUNTS, "mail_send", invoiceMail);
+        assert.deepStrictEqual(yield* tap(cards.at(-1)!.widgetId, owner), {
+          state: "sent",
+          reason: null,
+        });
+        assert.lengthOf(fake.sent(), 1);
+        assert.strictEqual(fake.sent()[0]!.files?.[0]?.data, yield* storedInvoice);
+
+        yield* docVersion(3, 26 * MB);
+        const refused = yield* callTool(ACCOUNTS, "mail_send", invoiceMail).pipe(Effect.flip);
+        assert.include(
+          refused.message,
+          "Gmail takes up to 25 MB of files in one mail, and these come to 26.0 MB.",
+        );
+        assert.lengthOf(fake.sent(), 1);
+      }),
+    ),
+  );
+
+  it.effect(
+    "Outlook sends 20 MB of files as a draft, a file at a time, new or in reply, and keeps no draft",
+    () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          yield* connect(fake, "microsoft", HELLO);
+          yield* docVersion(2, 20 * MB);
+          yield* nextWake;
+          yield* callTool(HELLO, "mail_send", invoiceMail);
+          assert.deepStrictEqual(yield* tap(cards.at(-1)!.widgetId, owner), {
+            state: "sent",
+            reason: null,
+          });
+          const file = yield* storedInvoice;
+          assert.deepInclude(fake.sent()[0], { account: HELLO, to: invoiceMail.to });
+          assert.strictEqual(fake.sent()[0]!.files?.[0]?.data, file);
+          assert.include(fake.sent()[0]!.body, "The November invoice is attached.");
+
+          // A reply with the file goes in its conversation.
+          const inbound = fake.deliver({
+            to: HELLO,
+            from: CLIENT,
+            subject: "Invoice question",
+            body: "Could you send the invoice again?",
+            at: NOW - 60_000,
+          });
+          yield* nextWake;
+          yield* callTool(HELLO, "mail_reply", {
+            threadId: inbound.threadId,
+            body: "Here it is again.",
+            attachments: ["INV-1"],
+          });
+          assert.deepStrictEqual(yield* tap(cards.at(-1)!.widgetId, owner), {
+            state: "sent",
+            reason: null,
+          });
+          assert.deepInclude(fake.sent()[1], { threadId: inbound.threadId });
+          assert.strictEqual(fake.sent()[1]!.files?.[0]?.data, file);
+          assert.lengthOf(fake.drafts(HELLO), 0);
+        }),
+      ),
+  );
+
+  it.effect(
+    "an Outlook upload cut off goes on from where Outlook stopped, in the same Confirm, once",
+    () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          yield* connect(fake, "microsoft", HELLO);
+          yield* docVersion(2, 12 * MB);
+          yield* nextWake;
+          yield* callTool(HELLO, "mail_send", invoiceMail);
+          // The second piece is lost on the line; the third arrives but its answer doesn't.
+          fake.troubleUploads("ok", "cut", "ok", "cut-after-storing");
+          assert.deepStrictEqual(yield* tap(cards.at(-1)!.widgetId, owner), {
+            state: "sent",
+            reason: null,
+          });
+          assert.lengthOf(fake.sent(), 1);
+          assert.strictEqual(fake.sent()[0]!.files?.[0]?.data, yield* storedInvoice);
+          assert.lengthOf(fake.drafts(HELLO), 0);
+        }),
+      ),
+  );
+
+  it.effect(
+    "an Outlook large send whose answer is lost may have gone: never sent again unchecked",
+    () =>
+      setUp((fake, cards, gates) =>
+        Effect.gen(function* () {
+          yield* connect(fake, "microsoft", HELLO);
+          yield* docVersion(2, 8 * MB);
+          yield* nextWake;
+          yield* callTool(HELLO, "mail_send", invoiceMail);
+          const card = cards.at(-1)!;
+          // Outlook sends it, and the answer to the send is lost.
+          gates.mailResponse = (url, method, response) =>
+            method === "POST" && url.pathname.endsWith("/send")
+              ? new Response(null, { status: 503 })
+              : response;
+          const outcome = yield* tap(card.widgetId, owner);
+          delete gates.mailResponse;
+          if (outcome === undefined || !("state" in outcome) || outcome.fresh === undefined)
+            return assert.fail("no fresh card");
+          assert.strictEqual(outcome.state, "failed");
+          assert.include(outcome.reason ?? "", "may or may not have gone");
+          assert.lengthOf(fake.sent(), 1);
+          const fresh = yield* (yield* KinConnections).freshAsk(orgId, outcome.fresh, NOW);
+          if (fresh === undefined) return assert.fail("no fresh card");
+          yield* fresh.bind("w-large-again");
+          yield* stored({ ...card, widgetId: "w-large-again", send: fresh.card.send });
+          assert.include(yield* tap("w-large-again", owner).pipe(Effect.flip), {
+            message: NOT_CHECKED,
+          });
+          assert.lengthOf(fake.sent(), 1);
+        }),
+      ),
+  );
+
+  it.effect.each([
+    {
+      name: "Outlook slows it down (429)",
+      trouble: [{ status: 429, retryAfter: "30" }],
+      says: "Outlook asked Avalon Flow to slow down while uploading INV-26-27-001.pdf (429).",
+      again: true,
+    },
+    {
+      name: "the upload window closed",
+      trouble: ["expired"],
+      says: "Outlook no longer took the upload of INV-26-27-001.pdf",
+      again: true,
+    },
+    {
+      name: "the same piece is cut off twice",
+      trouble: ["cut", "cut"],
+      says: "The upload of INV-26-27-001.pdf to Outlook stopped twice at the same place.",
+      again: true,
+    },
+    {
+      name: "Outlook refuses the file as too big (413)",
+      trouble: [{ status: 413 }],
+      says: "Outlook refused this mail as too big (HTTP 413). It is within what Outlook says it takes",
+      again: false,
+    },
+  ] as const)(
+    "an Outlook upload that fails part-way sends nothing and leaves no draft: $name",
+    ({ trouble, says, again }) => {
+      const logs: Array<string> = [];
+      return setUp((fake, cards) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* connect(fake, "microsoft", HELLO);
+          yield* docVersion(2, 8 * MB);
+          yield* nextWake;
+          yield* callTool(HELLO, "mail_send", invoiceMail);
+          const card = cards.at(-1)!;
+          fake.troubleUploads(...trouble);
+          const outcome = yield* tap(card.widgetId, owner);
+          if (outcome === undefined || !("state" in outcome)) return assert.fail("no outcome");
+          assert.strictEqual(outcome.state, "failed");
+          assert.include(outcome.reason ?? "", says);
+          assert.include(outcome.reason ?? "", "Nothing was sent.");
+          assert.notInclude(outcome.reason ?? "", "may or may not");
+          assert.strictEqual("fresh" in outcome && outcome.fresh !== undefined, again);
+          assert.lengthOf(fake.sent(), 0);
+          assert.lengthOf(fake.drafts(HELLO), 0);
+
+          // The upload URL signs its pieces in: it is in no log line, row or error.
+          const urls = fake.uploadUrls();
+          assert.isNotEmpty(urls);
+          const secrets = urls.flatMap((url) => [url, new URL(url).searchParams.get("authtoken")!]);
+          const tables = yield* sql<{ name: string }>`SELECT name FROM sqlite_master
+            WHERE type = 'table'`;
+          const rows: Array<string> = [];
+          for (const { name } of tables)
+            rows.push(JSON.stringify(yield* sql.unsafe(`SELECT * FROM "${name}"`)));
+          for (const secret of secrets) {
+            assert.notInclude(JSON.stringify(outcome), secret);
+            for (const line of logs) assert.notInclude(line, secret);
+            for (const row of rows) assert.notInclude(row, secret);
+          }
+        }).pipe(
+          Effect.provide(
+            Logger.layer([
+              Logger.make(({ message, cause }) => {
+                logs.push(`${JSON.stringify(message)} ${Cause.pretty(cause)}`);
+              }),
+            ]),
+          ),
+        ),
+      );
+    },
+  );
 });

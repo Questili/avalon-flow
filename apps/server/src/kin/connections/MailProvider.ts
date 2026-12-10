@@ -322,6 +322,33 @@ export type MailToolWords = {
  * cutting and limits are Kin's own, the same for every vendor (`MailTools.ts`), and each vendor
  * passes the one case table in `MailVendors.test.ts`.
  */
+/** The sizes a vendor weighs a send by: the whole MIME message, and the same with no files. */
+export type OutgoingSize = {
+  readonly mime: number;
+  readonly bare: number;
+  readonly threadId: string | null;
+};
+/** A file going out with a mail, as its own bytes. */
+export type OutgoingFile = {
+  readonly name: string;
+  readonly mimeType: string;
+  readonly bytes: Uint8Array;
+};
+/**
+ * A mail to send. `raw` is the whole RFC 822 message; `apart`, when set, is the same mail with
+ * no files (`bare`) and its files, for a vendor that adds large files one by one. Both are built
+ * only when read.
+ */
+export type OutgoingMail = {
+  readonly raw: string;
+  readonly threadId: string | null;
+  readonly apart?: {
+    readonly size: OutgoingSize;
+    readonly bare: string;
+    readonly files: ReadonlyArray<OutgoingFile>;
+  };
+};
+
 export interface MailVendor {
   readonly preset: KinOwnerClientService;
   /** Also the label of an account the owner didn't name. */
@@ -340,10 +367,12 @@ export interface MailVendor {
   readonly readsCalendar: (granted: string | undefined) => boolean;
   /** True when the vendor can suppress guest notifications on solo calendar writes (e.g. sendUpdates=none). */
   readonly suppressesCalendarNotices: boolean;
-  /** The most a mail may weigh by the vendor's own rule, as `sentBytes` counts it. */
+  /** The most a mail's files may come to, as the vendor counts them: their own bytes. */
+  readonly attachmentBytes: number;
+  /** The most one request of the vendor's send route may carry, as `postedBytes` counts it. */
   readonly messageBytes: number;
-  /** What the vendor counts against `messageBytes` for a MIME message of this many bytes. */
-  readonly sentBytes: (mimeBytes: number) => number;
+  /** The biggest single request a send posts, and whether the files are in it. */
+  readonly postedBytes: (mail: OutgoingSize) => { readonly bytes: number; readonly files: boolean };
   /** A page of threads: the inbox when `query` is null, else what the vendor's search found. */
   readonly threads: (
     context: MailContext,
@@ -464,8 +493,9 @@ export interface MailProvider {
   readonly readsCalendar: (granted: string | undefined) => boolean;
   /** True when the vendor can suppress guest notifications on solo calendar writes (e.g. sendUpdates=none). */
   readonly suppressesCalendarNotices: boolean;
+  readonly attachmentBytes: number;
   readonly messageBytes: number;
-  readonly sentBytes: MailVendor["sentBytes"];
+  readonly postedBytes: MailVendor["postedBytes"];
   /** Reads, and the tools that send (always Ask me), named as in MAIL_TOOL. */
   readonly attachment: MailVendor["attachment"];
   readonly tools: ReadonlyArray<ListedTool>;
@@ -554,7 +584,7 @@ export interface MailProvider {
   readonly sendMessage: (
     http: HttpClient.HttpClient,
     token: string,
-    message: { readonly raw: string; readonly threadId: string | null },
+    message: OutgoingMail,
   ) => Call<Sent>;
   /** Adds or changes an event on the account's calendar and invites its guests. */
   readonly saveEvent: (http: HttpClient.HttpClient, token: string, event: MailEvent) => Call<Sent>;

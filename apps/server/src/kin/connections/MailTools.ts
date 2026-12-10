@@ -101,6 +101,8 @@ const vendorAnswer = Effect.fn("KinMail.answer")(function* (
       "unreachable",
       `${name} answered with an error (HTTP ${response.status}).`,
     );
+  // An answer with no body, such as the last piece of an Outlook upload, says nothing more.
+  if (response.headers["content-length"] === "0") return undefined;
   if (limit !== undefined) {
     const tooLarge = failure("protocol", limit.message);
     const chunks = yield* Stream.runFoldEffect(
@@ -843,8 +845,9 @@ export const mailProvider = (vendor: MailVendor): MailProvider => {
     canSend: vendor.canSend,
     readsCalendar: vendor.readsCalendar,
     suppressesCalendarNotices: vendor.suppressesCalendarNotices,
+    attachmentBytes: vendor.attachmentBytes,
     messageBytes: vendor.messageBytes,
-    sentBytes: vendor.sentBytes,
+    postedBytes: vendor.postedBytes,
     agenda: (http, token, window) => vendor.agenda({ http, token }, window),
     tools: readTools(vendor),
     attachment: vendor.attachment,

@@ -43,6 +43,7 @@ import {
   type MailCalendarEvent,
   type MailProvider,
   type MailSeriesInstances,
+  type OutgoingMail,
 } from "./MailProvider.ts";
 
 /**
@@ -430,39 +431,44 @@ const base64LinesLength = (bytes: number) => {
   const chars = Math.ceil(bytes / 3) * 4;
   return chars + Math.max(0, Math.ceil(chars / 76) - 1) * 2;
 };
-/**
- * What the provider weighs this mail at as Kin sends it: the whole MIME message (headers, quoted
- * text, each part base64'd), then the provider's own transport encoding. Every path checks this.
- */
-export const mailSize = (provider: Pick<MailProvider, "sentBytes">, mail: Email) =>
-  provider.sentBytes(
+type Weighs = Pick<
+  MailProvider,
+  "mailService" | "attachmentBytes" | "messageBytes" | "postedBytes"
+>;
+const filesBytes = (mail: Email) => mail.attachments.reduce((sum, one) => sum + one.bytes, 0);
+/** The MIME message's size as Kin builds it, files included, and the same with no files. */
+const outgoingSize = (mail: Email) => ({
+  mime:
     Buffer.byteLength(
       mime(
         mail,
         mail.attachments.map((attachment) => ({ attachment, bytes: new Uint8Array(0) })),
       ),
     ) + mail.attachments.reduce((sum, one) => sum + base64LinesLength(one.bytes), 0),
-  );
-const sizeWords = (
-  provider: Pick<MailProvider, "mailService" | "messageBytes" | "sentBytes">,
-  mail: Email,
-) => {
-  const files = mail.attachments.length > 0;
-  const raw =
-    Buffer.byteLength(sentText(mail)) + mail.attachments.reduce((sum, one) => sum + one.bytes, 0);
-  return `${provider.mailService} takes a mail of up to ${Math.floor(provider.messageBytes / MB)} MB as it is sent, and this one would be ${mb(mailSize(provider, mail))} once encoded for sending (its ${files ? "text and files come" : "text comes"} to ${mb(raw)} before that). Nothing was sent. ${files ? "Send fewer or smaller files, or a shorter text." : "Make the text shorter, or send it as a file."}`;
+  bare: Buffer.byteLength(mime(mail, [])),
+  threadId: mail.threadId,
+});
+/** The biggest single request the provider's send route posts for this mail. Every path checks it. */
+export const mailSize = (provider: Pick<MailProvider, "postedBytes">, mail: Email) =>
+  provider.postedBytes(outgoingSize(mail)).bytes;
+const sizeWords = (provider: Weighs, mail: Email) => {
+  const posted = provider.postedBytes(outgoingSize(mail));
+  const files = posted.files && mail.attachments.length > 0;
+  const apart = !posted.files && mail.attachments.length > 0;
+  const raw = Buffer.byteLength(sentText(mail)) + (files ? filesBytes(mail) : 0);
+  const max = Math.floor(provider.messageBytes / MB);
+  return `${provider.mailService} takes ${apart ? "a mail's text, its files apart," : "a mail"} of up to ${max} MB as it is sent, and this one${apart ? "'s" : ""} would be ${mb(posted.bytes)} once encoded for sending (its ${files ? "text and files come" : "text comes"} to ${mb(raw)} before that). Nothing was sent. ${files ? "Send fewer or smaller files, or a shorter text." : "Make the text shorter, or send it as a file."}`;
 };
-/** The provider's own size rule, in words, when this mail is past it; else undefined. */
-export const oversize = (
-  provider: Pick<MailProvider, "mailService" | "messageBytes" | "sentBytes">,
-  mail: Email,
-) => (mailSize(provider, mail) <= provider.messageBytes ? undefined : sizeWords(provider, mail));
+/** The provider's own size rules, in words, when this mail is past one; else undefined. */
+export const oversize = (provider: Weighs, mail: Email) => {
+  const files = filesBytes(mail);
+  if (files > provider.attachmentBytes)
+    return `${provider.mailService} takes up to ${Math.floor(provider.attachmentBytes / MB)} MB of files in one mail, and these come to ${mb(files)}. Nothing was sent. Send fewer or smaller files, or split them across mails.`;
+  return mailSize(provider, mail) <= provider.messageBytes ? undefined : sizeWords(provider, mail);
+};
 /** The provider's own 413, in words: it can only be the size. */
-export const refusedAsTooBig = (
-  provider: Pick<MailProvider, "mailService" | "messageBytes" | "sentBytes">,
-  mail: Email,
-) =>
-  `${provider.mailService} refused this mail as too big (HTTP 413). ${sizeWords(provider, mail)}`;
+export const refusedAsTooBig = (provider: Weighs, mail: Email) =>
+  `${provider.mailService} refused this mail as too big (HTTP 413). ${oversize(provider, mail) ?? `It is within what ${provider.mailService} says it takes, so this mailbox may take less. Nothing was sent. Send fewer or smaller files, or a shorter text.`}`;
 /** A refusal past the provider's size rule, marked 413 so no path offers the same mail again. */
 const tooBigError = (message: string) =>
   new KinGatewayError({ reason: "protocol", message, status: 413 });
@@ -998,7 +1004,7 @@ const checkTyped = (values: ReadonlyArray<string>, held: ReadonlyArray<string>, 
  * the rest (From, thread, files) stays as the card showed it. A string is why it can't go.
  */
 export const editedMail = (
-  provider: Pick<MailProvider, "mailService" | "messageBytes" | "sentBytes"> | undefined,
+  provider: Weighs | undefined,
   mail: Email,
   edit: {
     readonly to: ReadonlyArray<string>;
@@ -1405,11 +1411,11 @@ const mime = (
 /** Each file's bytes, refused unless they are exactly the version the card named. */
 const filesOf = Effect.fn("KinSending.files")(function* (
   attachments: ReadonlyArray<Attachment>,
-  messageBytes: number,
+  maxBytes: number,
 ) {
   return yield* Effect.forEach(attachments, (attachment) =>
     Effect.gen(function* () {
-      const stored = yield* readStoredFile(attachment.attachmentId, messageBytes).pipe(
+      const stored = yield* readStoredFile(attachment.attachmentId, maxBytes).pipe(
         Effect.orElseSucceed(() => ({ error: "the file can't be read" }) as const),
       );
       if ("error" in stored) return yield* refused(`${attachment.name}: ${stored.error}.`);
@@ -1493,8 +1499,28 @@ export const sendMail = Effect.fn("KinSending.sendMail")(function* (
   if (badAddress !== undefined) return yield* badAddress;
   const tooBig = oversize(provider, prepared);
   if (tooBig !== undefined) return yield* tooBigError(tooBig);
-  const raw = mime(prepared, yield* filesOf(prepared.attachments, provider.messageBytes));
-  return yield* handOff(provider.sendMessage(http, token, { raw, threadId: prepared.threadId }));
+  const files = yield* filesOf(prepared.attachments, provider.attachmentBytes);
+  // Built only when the provider reads it: one that adds files apart never needs the whole MIME.
+  let raw: string | undefined;
+  let bare: string | undefined;
+  const message: OutgoingMail = {
+    get raw() {
+      return (raw ??= mime(prepared, files));
+    },
+    threadId: prepared.threadId,
+    apart: {
+      size: outgoingSize(prepared),
+      get bare() {
+        return (bare ??= mime(prepared, []));
+      },
+      files: files.map(({ attachment, bytes }) => ({
+        name: attachment.name,
+        mimeType: attachment.mimeType,
+        bytes,
+      })),
+    },
+  };
+  return yield* handOff(provider.sendMessage(http, token, message));
 });
 
 /**

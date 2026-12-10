@@ -97,7 +97,12 @@ export type FakeMailState = {
   /** Outlook drafts made to be sent, by id. */
   readonly drafts: Record<
     string,
-    { readonly account: string; readonly raw: string; readonly threadId: string }
+    {
+      readonly account: string;
+      readonly raw: string;
+      readonly threadId: string;
+      readonly files?: ReadonlyArray<FakeMailFile>;
+    }
   >;
   readonly failing: Record<string, number>;
   seq: number;
@@ -135,6 +140,7 @@ export const fileStore = (path: string): FakeMailStore => ({
 });
 
 const VENDOR_HOSTS = new Set([
+  "outlook.office.com",
   "oauth2.googleapis.com",
   "login.microsoftonline.com",
   "gmail.googleapis.com",
@@ -143,6 +149,19 @@ const VENDOR_HOSTS = new Set([
 ]);
 const GMAIL = "/gmail/v1/users/me";
 const GRAPH = "/v1.0/me";
+const MB = 1024 * 1024;
+/** Graph's most for one request, and its upload sessions' least and most per file. */
+const GRAPH_REQUEST = 4 * MB;
+const SESSION_FROM = 3 * MB;
+/** Gmail's most for a send through its upload route (`maxSize` of messages.send). */
+const GMAIL_UPLOAD = 36_700_160;
+/** What an Outlook upload piece runs into, in turn: cut off on the line, or answered so. */
+export type FakeUploadTrouble =
+  | "ok"
+  | "cut"
+  | "cut-after-storing"
+  | "expired"
+  | { readonly status: number; readonly retryAfter?: string };
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -666,8 +685,12 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
   };
 
   const gmail = async (request: Request, url: URL) => {
+    const upload = url.pathname.startsWith("/upload/");
+    const uploaded = upload ? new Uint8Array(await request.arrayBuffer()) : undefined;
     const body =
-      request.method === "POST" || request.method === "PATCH" ? await request.json() : undefined;
+      !upload && (request.method === "POST" || request.method === "PATCH")
+        ? await request.json()
+        : undefined;
     return edit((state) => {
       const account = bearer(state, request);
       if (account === undefined) return json({ error: { code: 401 } }, 401);
@@ -835,6 +858,25 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
         const messages = mine.filter((one) => one.threadId === decodeURIComponent(thread));
         if (messages.length === 0) return json({ error: { code: 404 } }, 404);
         return json({ id: messages[0]!.threadId, messages: messages.map(gmailMessage) });
+      }
+      if (path === `/upload${GMAIL}/messages/send` && request.method === "POST") {
+        // A multipart send: its thread as JSON first, then the message as it goes.
+        if (url.searchParams.get("uploadType") !== "multipart" || uploaded === undefined)
+          return json({ error: { code: 400 } }, 400);
+        if (uploaded.byteLength > GMAIL_UPLOAD)
+          return json({ error: { code: 413, message: "Request too large" } }, 413);
+        const boundary = /boundary=([^;]+)/.exec(request.headers.get("content-type") ?? "")?.[1];
+        const parts = Buffer.from(uploaded)
+          .toString("utf8")
+          .split(`--${boundary}`)
+          .slice(1, -1)
+          .map((part) => split(part.replace(/^\r\n/, "")));
+        const [meta, mail] = parts;
+        if (boundary === undefined || meta === undefined || mail === undefined)
+          return json({ error: { code: 400 } }, 400);
+        const { threadId } = JSON.parse(meta.body) as { threadId?: string };
+        const message = record(state, account, mail.body.replace(/\r\n$/, ""), threadId ?? null);
+        return json({ id: message.id, threadId: message.threadId });
       }
       if (path === `${GMAIL}/messages/send` && request.method === "POST") {
         const { raw, threadId } = body as { raw: string; threadId?: string };
@@ -1102,7 +1144,7 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
       const attachmentsOf = /^\/v1\.0\/me\/messages\/([^/]+)\/attachments(?:\/([^/]+))?$/.exec(
         path,
       );
-      if (attachmentsOf !== null) {
+      if (attachmentsOf !== null && request.method === "GET") {
         const message = mine.find((one) => one.id === decodeURIComponent(attachmentsOf[1]!));
         const missing = () => json({ error: { code: "ErrorItemNotFound" } }, 404);
         if (message === undefined) return missing();
@@ -1122,20 +1164,100 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
         return attachment === undefined ? missing() : json(attachment);
       }
       const mime = () => Buffer.from(text, "base64").toString("utf8");
+      if (text.length > GRAPH_REQUEST)
+        return json({ error: { code: "RequestEntityTooLarge" } }, 413);
+      const draftOf = (id: string) => {
+        const draft = state.drafts[decodeURIComponent(id)];
+        return draft?.account === account.address ? draft : undefined;
+      };
+      const noDraft = () => json({ error: { code: "ErrorItemNotFound" } }, 404);
       if (path === `${GRAPH}/messages` && request.method === "POST") {
         const id = next(state, "fd");
         const threadId = next(state, "ft");
         state.drafts[id] = { account: account.address, raw: mime(), threadId };
         return json({ id, conversationId: threadId }, 201);
       }
+      const replyDraft = /^\/v1\.0\/me\/messages\/([^/]+)\/createReply$/.exec(path)?.[1];
+      if (replyDraft !== undefined && request.method === "POST") {
+        const answered = mine.find((one) => one.id === decodeURIComponent(replyDraft));
+        if (answered === undefined) return noDraft();
+        const id = next(state, "fd");
+        state.drafts[id] = { account: account.address, raw: mime(), threadId: answered.threadId };
+        return json({ id, conversationId: answered.threadId }, 201);
+      }
+      const sessionFor = /^\/v1\.0\/me\/messages\/([^/]+)\/attachments\/createUploadSession$/.exec(
+        path,
+      )?.[1];
+      if (sessionFor !== undefined && request.method === "POST") {
+        if (draftOf(sessionFor) === undefined) return noDraft();
+        const item = (JSON.parse(text) as { AttachmentItem: Record<string, unknown> })
+          .AttachmentItem;
+        const size = Number(item.size);
+        if (size < SESSION_FROM)
+          return json(
+            { error: { code: "ErrorAttachmentSizeShouldNotBeLessThanMinimumSize" } },
+            400,
+          );
+        const id = next(state, "us");
+        const secret = NodeCrypto.randomBytes(16).toString("hex");
+        const uploadUrl = `https://outlook.office.com/api/v2.0/Users('${account.address}')/Messages('${sessionFor}')/AttachmentSessions('${id}')?authtoken=upload-secret-${secret}`;
+        handedOut.add(uploadUrl);
+        sessions.set(uploadUrl, {
+          draft: decodeURIComponent(sessionFor),
+          name: String(item.name),
+          mimeType: String(item.contentType ?? "application/octet-stream"),
+          size,
+          received: 0,
+          chunks: [],
+        });
+        return json(
+          {
+            uploadUrl,
+            expirationDateTime: new Date(now() + 15 * 60_000).toISOString(),
+            nextExpectedRanges: ["0-"],
+          },
+          201,
+        );
+      }
+      const attachTo = /^\/v1\.0\/me\/messages\/([^/]+)\/attachments$/.exec(path)?.[1];
+      if (attachTo !== undefined && request.method === "POST") {
+        const draft = draftOf(attachTo);
+        if (draft === undefined) return noDraft();
+        const file = JSON.parse(text) as {
+          name: string;
+          contentType: string;
+          contentBytes: string;
+        };
+        if (Buffer.from(file.contentBytes, "base64").byteLength >= SESSION_FROM)
+          return json({ error: { code: "ErrorAttachmentSizeTooLarge" } }, 400);
+        state.drafts[decodeURIComponent(attachTo)] = {
+          ...draft,
+          files: [
+            ...(draft.files ?? []),
+            { name: file.name, mimeType: file.contentType, data: file.contentBytes },
+          ],
+        };
+        return json({ id: next(state, "fa"), name: file.name }, 201);
+      }
       const draftSent = /^\/v1\.0\/me\/messages\/([^/]+)\/send$/.exec(path)?.[1];
       if (draftSent !== undefined) {
-        const draft = state.drafts[decodeURIComponent(draftSent)];
-        if (draft === undefined || draft.account !== account.address)
-          return json({ error: { code: "ErrorItemNotFound" } }, 404);
+        const draft = draftOf(draftSent);
+        if (draft === undefined) return noDraft();
         delete state.drafts[decodeURIComponent(draftSent)];
-        record(state, account, draft.raw, draft.threadId);
+        const message = record(state, account, draft.raw, draft.threadId);
+        if (draft.files !== undefined && draft.files.length > 0)
+          state.messages[state.messages.indexOf(message)] = {
+            ...message,
+            attachments: [...message.attachments, ...draft.files.map((file) => file.name)],
+            files: [...(message.files ?? []), ...draft.files],
+          };
         return new Response(null, { status: 202 });
+      }
+      const draftGone = /^\/v1\.0\/me\/messages\/([^/]+)$/.exec(path)?.[1];
+      if (draftGone !== undefined && request.method === "DELETE") {
+        if (draftOf(draftGone) === undefined) return noDraft();
+        delete state.drafts[decodeURIComponent(draftGone)];
+        return new Response(null, { status: 204 });
       }
       const replyTo = /^\/v1\.0\/me\/messages\/([^/]+)\/reply$/.exec(path)?.[1];
       if (replyTo !== undefined) {
@@ -1294,6 +1416,89 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
     });
   };
 
+  /** Outlook upload sessions by their URL, which carries its own sign-in, as Graph's does. */
+  const sessions = new Map<
+    string,
+    {
+      readonly draft: string;
+      readonly name: string;
+      readonly mimeType: string;
+      readonly size: number;
+      received: number;
+      chunks: Array<Uint8Array>;
+      expired?: true;
+    }
+  >();
+  const troubles: Array<FakeUploadTrouble> = [];
+  /** What the next upload pieces run into, one each, before the line works again. */
+  const troubleUploads = (...next: ReadonlyArray<FakeUploadTrouble>) => void troubles.push(...next);
+  const uploadPiece = async (request: Request) => {
+    const session = sessions.get(request.url);
+    if (request.method !== "PUT") return json({ error: { code: 405 } }, 405);
+    // The URL signs the piece in: a bearer token sent along is a mistake Graph refuses.
+    if (request.headers.has("authorization")) return json({ error: { code: 400 } }, 400);
+    const body = new Uint8Array(await request.arrayBuffer());
+    const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(request.headers.get("content-range") ?? "");
+    if (session === undefined) return json({ error: { code: "ErrorItemNotFound" } }, 404);
+    const trouble = troubles.shift();
+    if (trouble === "expired") session.expired = true;
+    if (session.expired === true) return json({ error: { code: "ErrorItemNotFound" } }, 404);
+    if (trouble === "cut") throw new TypeError("fetch failed");
+    if (typeof trouble === "object")
+      return new Response(JSON.stringify({ error: { code: trouble.status } }), {
+        status: trouble.status,
+        headers: {
+          "content-type": "application/json",
+          ...(trouble.retryAfter === undefined ? {} : { "retry-after": trouble.retryAfter }),
+        },
+      });
+    if (range === null || body.byteLength > GRAPH_REQUEST)
+      return json({ error: { code: "InvalidRange" } }, body.byteLength > GRAPH_REQUEST ? 413 : 400);
+    const [from, to, total] = [Number(range[1]), Number(range[2]), Number(range[3])];
+    if (total !== session.size || to - from + 1 !== body.byteLength || from > session.received)
+      return json({ error: { code: "InvalidRange" } }, 400);
+    // A piece sent again after the line dropped its answer: already here, so nothing changes.
+    if (from === session.received) {
+      session.chunks.push(body);
+      session.received = to + 1;
+    }
+    if (trouble === "cut-after-storing") throw new TypeError("fetch failed");
+    if (session.received < session.size)
+      return json({
+        expirationDateTime: new Date(now() + 15 * 60_000).toISOString(),
+        nextExpectedRanges: [`${session.received}-`],
+      });
+    sessions.delete(request.url);
+    return edit((state) => {
+      const draft = state.drafts[session.draft];
+      if (draft !== undefined)
+        state.drafts[session.draft] = {
+          ...draft,
+          files: [
+            ...(draft.files ?? []),
+            {
+              name: session.name,
+              mimeType: session.mimeType,
+              data: Buffer.concat(session.chunks).toString("base64"),
+            },
+          ],
+        };
+      return new Response(null, {
+        status: 201,
+        headers: {
+          location: `https://outlook.office.com/api/v2.0/Attachments('${session.draft}')`,
+          "content-length": "0",
+        },
+      });
+    });
+  };
+  /** Every upload URL handed out, so a test can look for it where it must never be. */
+  const uploadUrls = () => [...handedOut];
+  const handedOut = new Set<string>();
+  /** The Outlook drafts an account holds, unsent. */
+  const drafts = (address: string) =>
+    Object.values(store.load().drafts).filter((one) => lower(one.account) === lower(address));
+
   /** The vendors' hosts this fake answers for, and nothing else. */
   const answers = (url: URL) => url.protocol === "https:" && VENDOR_HOSTS.has(url.host);
 
@@ -1308,6 +1513,7 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
         if (url.host === "gmail.googleapis.com" || url.host === "www.googleapis.com")
           return gmail(request, url);
         if (url.host === "graph.microsoft.com") return graph(request, url);
+        if (url.host === "outlook.office.com") return uploadPiece(request);
         return fallback(request);
       },
       { preconnect() {} },
@@ -1319,6 +1525,9 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
     setExpired,
     setDown,
     failWith,
+    troubleUploads,
+    uploadUrls,
+    drafts,
     deliver,
     relabel,
     forgetPositions,

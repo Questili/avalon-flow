@@ -806,9 +806,9 @@ describe("a mail is as long and as widely sent as its provider takes", () => {
       assert.deepInclude(outlook, { status: 413 });
       const gmail = yield* prepSend(googleMail, {
         ...mail,
-        body: "x".repeat(19 * 1024 * 1024),
+        body: "x".repeat(27 * 1024 * 1024),
       }).pipe(Effect.flip);
-      assert.include(gmail.message, "Gmail takes a mail of up to 25 MB as it is sent");
+      assert.include(gmail.message, "Gmail takes a mail of up to 35 MB as it is sent");
       // Just under each rule as sent still goes on a card.
       const fits = yield* prepSend(microsoftMail, { ...mail, body: "x".repeat(2 * 1024 * 1024) });
       assert.strictEqual(fits.prepared._tag, "email");
@@ -830,7 +830,7 @@ describe("a mail is as long and as widely sent as its provider takes", () => {
         ...mail,
         body: "x".repeat(26 * 1024 * 1024),
       }).pipe(Effect.flip);
-      assert.include(gmail.message, "Gmail takes a mail of up to 25 MB");
+      assert.include(gmail.message, "Gmail takes a mail of up to 35 MB");
     }),
   );
 
@@ -923,26 +923,40 @@ describe("a mail is as long and as widely sent as its provider takes", () => {
           },
         ],
       };
-      for (const [provider, onWire] of [
-        [googleMail, (raw: string) => Buffer.byteLength(raw)],
-        [microsoftMail, (raw: string) => Buffer.from(raw).toString("base64").length],
-      ] as const) {
-        let raw = "";
+      for (const provider of [googleMail, microsoftMail]) {
+        // Every request the provider's own send makes, by the bytes it posts.
+        const posted: Array<number> = [];
+        const http = HttpClient.make((request) => {
+          // A large body leaves piece by piece, as a stream of its stated length.
+          posted.push(
+            request.body._tag === "Uint8Array"
+              ? request.body.body.byteLength
+              : request.body._tag === "Stream"
+                ? (request.body.contentLength ?? -1)
+                : 0,
+          );
+          const answer =
+            request.method === "GET"
+              ? { value: [{ id: "m1", conversationId: "thread-1" }] }
+              : { id: "m1", threadId: "thread-1", conversationId: "thread-1" };
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(
+              request,
+              new Response(JSON.stringify(answer), {
+                headers: { "content-type": "application/json" },
+              }),
+            ),
+          );
+        });
         yield* sendMail(
-          {
-            ...provider,
-            sendMessage: (_http, _token, message) => {
-              raw = message.raw;
-              return Effect.succeed({ messageId: null, threadId: null, eventId: null });
-            },
-          },
-          {} as HttpClient.HttpClient,
+          provider,
+          http,
           "tok",
           mail,
           { account: ACCOUNT, addresses: [ACCOUNT] },
           (request) => request,
         );
-        assert.strictEqual(mailSize(provider, mail), onWire(raw));
+        assert.strictEqual(mailSize(provider, mail), Math.max(...posted), provider.name);
       }
     }).pipe(
       Effect.provide(
