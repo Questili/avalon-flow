@@ -1080,6 +1080,16 @@ it.effect(
           ${tech}, 'lead', ${id}, 0, ${id}, ${id},
           ${JSON.stringify({ source: { kind: "mail", ...(person === null ? {} : { privateTo: person }) } })})`;
       }
+      // Each version's doc, as every real version has: the one rule for files asks it first.
+      for (const [id, key] of [
+        ["doc-record", "D-20"],
+        ["kin-chat-mail-company", "D-21"],
+        ["kin-chat-mail-personal", "D-22"],
+      ] as const)
+        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+            owner_id, created_by_kind, origin_key, created_at, updated_at)
+          VALUES (${orgId}, ${id}, 'docs', ${key}, 'Report', 'agent', ${tech}, 'agent',
+            ${`made:${id}`}, 0, 0)`;
       yield* sql`PRAGMA foreign_keys = ON`;
       assert.isTrue(yield* chats.attachmentReadable([owner], "kin-chat-docfile"));
       for (const who of [priya, sam])

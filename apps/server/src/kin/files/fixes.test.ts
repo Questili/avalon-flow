@@ -151,6 +151,11 @@ describe("Files, the first review's fix round", () => {
           (yield* failure(files.setAudience(orgId, owner, yield* roleOf(role), "team"))).message,
           OWNERS_ALWAYS,
         );
+      // Money opens to people with Money now; the refusal says so.
+      assert.strictEqual(
+        OWNERS_ALWAYS,
+        "Money stays with the owners and people with Money, and From mail with the owners, wherever they are.",
+      );
       // An inherited Money folder moved out by the owner's own choice is still the owners'.
       const bills = yield* roleOf("money.bills");
       itemOf(yield* widen(owner, [bills], company));

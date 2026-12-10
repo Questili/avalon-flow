@@ -4,6 +4,8 @@ import { useKinIsOwnerLevel } from "./state/kinChatOnly";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { KIN_RETRY, kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { useAtomValue } from "@effect/atom-react";
+import { useGT, useMessages } from "gt-react-native";
+import { kinDocInTrash } from "@t3tools/client-runtime/kin/kinFiles";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
   kinDocFileId,
@@ -47,8 +49,6 @@ import {
 } from "@t3tools/client-runtime/kin/kinDocs";
 import { kinDocLookedUpTo, kinDocSinceLooked } from "@t3tools/client-runtime/kin/kinSinceLooked";
 import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
-import { useMessages } from "gt-react-native";
-import { KIN_DOC_COMPANY, KIN_DOC_SHARE } from "@t3tools/client-runtime/kin/kinWork";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import {
   EnvironmentId,
@@ -101,10 +101,8 @@ import { KinDocReadersRow } from "./components/KinDocReadersRow";
 import { KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
 import { KinDocFileRows } from "./KinInvoice";
 import { KinLinkedSection, useKinOpenLinked } from "./KinWorkItemScreen";
-import { KinWorkShareRow } from "./KinWorkShareRow";
 import { kinClient } from "./state/kinClient";
 import { useKinDocLabel } from "./state/useKinDocLabel";
-import { kinDocLeftDeletedAtom, useKinDocDelete } from "./state/useKinDocDelete";
 import { useKinDoc } from "./state/useKinDocs";
 import { useKinWorkLink } from "./state/kinWorkLink";
 import { kinHostConnected } from "./state/useKinHost";
@@ -186,17 +184,18 @@ const sectionActions = (ownerLevel: boolean, byHand: boolean) => [
 
 /** A doc as a document: who last changed it and how, then everything the agent wrote. */
 export function KinDocScreen({ route }: StaticScreenProps<KinDocParams>) {
+  const gt = useGT();
   const navigation = useNavigation();
   const environmentId = Option.getOrNull(decodeEnvironmentId(route.params.environmentId));
   const orgId = Option.getOrNull(decodeOrgId(route.params.orgId));
   const key = Option.getOrNull(decodeKey(route.params.doc));
   if (environmentId === null || orgId === null || key === null) {
     return (
-      <KinWorkFrame title="Doc" onBack={() => navigation.goBack()}>
+      <KinWorkFrame title={gt`Doc`} onBack={() => navigation.goBack()}>
         <EmptyState
           variant="plain"
-          title="This link doesn't name a doc"
-          detail="Open Docs from Work."
+          title={gt`This link doesn't name a doc`}
+          detail={gt`Open Files to find it.`}
         />
       </KinWorkFrame>
     );
@@ -225,6 +224,7 @@ type DocTarget = KinWorkTarget & {
 };
 
 function KinDocStates(props: DocTarget) {
+  const m = useMessages();
   const navigation = useNavigation();
   const { state, refresh } = useKinDoc(props, props.docKey, props.version, props.card ?? null);
   if (state._tag === "ready")
@@ -234,11 +234,19 @@ function KinDocStates(props: DocTarget) {
       {state._tag === "loading" ? (
         <KinWorkLoading label="Loading doc" />
       ) : state._tag === "gone" ? (
-        <EmptyState variant="plain" {...KIN_DOCS.gone} />
+        <EmptyState
+          variant="plain"
+          title={m(KIN_DOCS.gone.title)}
+          detail={m(KIN_DOCS.gone.detail)}
+        />
       ) : state._tag === "private" ? (
         <EmptyState variant="plain" {...KIN_DOCS.privateNow(state.by)} />
       ) : state._tag === "refused" ? (
-        <EmptyState variant="plain" {...KIN_DOCS.unavailable} />
+        <EmptyState
+          variant="plain"
+          title={m(KIN_DOCS.unavailable.title)}
+          detail={m(KIN_DOCS.unavailable.detail)}
+        />
       ) : (
         <EmptyState
           variant="plain"
@@ -364,6 +372,7 @@ function KinDocBody(
   },
 ) {
   const navigation = useNavigation();
+  const m = useMessages();
   const openRecord = useKinWorkLink();
   const openLinked = useKinOpenLinked(props);
   const { environmentId, orgId, doc } = props;
@@ -385,7 +394,6 @@ function KinDocBody(
   const sinceLooked = !isLatestView
     ? null
     : kinDocSinceLooked(doc, pinnedLook?.lookedAt, pinnedLook?.sinceLooked, names, now);
-  const m = useMessages();
   const styles = useMarkdownPreviewStyles();
   const openLink = useOpenPullRequest();
   const restore = useKinDocRestore(target, doc.key, doc);
@@ -422,12 +430,7 @@ function KinDocBody(
   const shell = useKinShell(environmentId);
   const privacy = doc.readers === undefined ? kinDocPrivacy(doc, shell) : null;
   const label = useKinDocLabel(target, doc);
-  const deleting = useKinDocDelete(target);
-  const mayDelete = deleting.allowed && doc.deletable === true;
   const ownerLevel = useKinIsOwnerLevel(environmentId);
-  const mayFile = useAtomValue(kinClient.docFile.permissionAtom(environmentId));
-  const canFile = mayFile && (ownerLevel || doc.fileable === true);
-  const fileIt = () => navigation.navigate("KinDocFile", { environmentId, orgId, doc: doc.key });
   const kind = kinDocKindOf(doc);
   const chats = inbox.state._tag === "ready" ? inbox.state.inbox.value.chats : [];
   const leads = useAtomValue(kinClient.leads({ environmentId, input: { orgId } }));
@@ -579,31 +582,9 @@ function KinDocBody(
             },
             { id: "link", title: KIN_DOCS.copyLink, onPress: () => void copyLink(null) },
             { id: "export", title: KIN_DOCS.export, onPress: () => void share() },
-            ...(canFile ? [{ id: "file", title: KIN_DOC_HOMES.fileTitle, onPress: fileIt }] : []),
             ...(label.action === null
               ? []
               : [{ id: "label", title: label.action.label, onPress: label.ask }]),
-            ...(mayDelete && !doc.archived && deleting.busy === null
-              ? [
-                  {
-                    id: "delete",
-                    title: KIN_DOCS.delete,
-                    destructive: true,
-                    onPress: () =>
-                      void deleting.remove(doc.key).then((why) => {
-                        if (why !== null) return;
-                        // Docs offers the Undo, as the web's list does once a doc is deleted.
-                        appAtomRegistry.set(kinDocLeftDeletedAtom, {
-                          environmentId,
-                          orgId,
-                          key: doc.key,
-                          title: doc.title,
-                        });
-                        navigation.goBack();
-                      }),
-                  },
-                ]
-              : []),
           ],
         },
       ],
@@ -738,27 +719,12 @@ function KinDocBody(
                   icon="doc.text"
                   label={KIN_DOC_KIND_LABELS[kind].one}
                   accessibilityLabel={`${KIN_DOC_HOMES.kind}: ${KIN_DOC_KIND_LABELS[kind].one}`}
-                  {...(canFile ? { onPress: fileIt } : {})}
                 />
                 {doc.company === true ? (
-                  <Chip
-                    size="small"
-                    icon="folder.fill"
-                    label={KIN_DOC_HOMES.company}
-                    {...(canFile ? { onPress: fileIt } : {})}
-                  />
+                  <Chip size="small" icon="folder.fill" label={KIN_DOC_HOMES.company} />
                 ) : null}
                 {kinDocUnfiled(doc) ? (
-                  <Chip
-                    size="small"
-                    icon="tray.and.arrow.down"
-                    label={
-                      canFile
-                        ? `${KIN_DOC_HOMES.unfiled} · ${KIN_DOC_HOMES.file}`
-                        : KIN_DOC_HOMES.unfiled
-                    }
-                    {...(canFile ? { onPress: fileIt } : {})}
-                  />
+                  <Chip size="small" icon="tray.and.arrow.down" label={KIN_DOC_HOMES.unfiled} />
                 ) : null}
                 {party === undefined ? null : (
                   <Chip
@@ -795,27 +761,7 @@ function KinDocBody(
                   onSettled={props.onRefresh}
                 />
               </ListSection>
-            ) : doc.sensitive ? null : doc.company === true ? (
-              <ListSection title={KIN_DOC_COMPANY.label}>
-                <View className="px-4 py-3">
-                  <Text textRole="body" className="text-foreground-muted">
-                    {KIN_DOC_COMPANY.note}
-                  </Text>
-                </View>
-              </ListSection>
-            ) : (
-              <ListSection>
-                <KinWorkShareRow
-                  environmentId={environmentId}
-                  orgId={orgId}
-                  itemKey={doc.key}
-                  shared={doc.shared === true}
-                  disabled={false}
-                  copy={KIN_DOC_SHARE}
-                  onSettled={props.onRefresh}
-                />
-              </ListSection>
-            )}
+            ) : null}
             <KinWatchLine {...target} recordKey={doc.key} />
             {previous === null ? null : (
               <Pressable
@@ -853,31 +799,12 @@ function KinDocBody(
             {label.problem === null ? null : (
               <Notice tone="danger" message={label.problem} onDismiss={label.dismiss} />
             )}
-            {deleting.problem === null ? null : (
-              <Notice tone="danger" message={deleting.problem} onDismiss={deleting.dismiss} />
-            )}
             {!doc.archived ? null : (
               <Notice
-                message={
-                  deleting.justDeleted === doc.key
-                    ? KIN_DOCS.deletedNotice(doc.title)
-                    : doc.deleted === undefined
-                      ? KIN_DOCS.deletedBanner
-                      : `${kinDocDeletedLine(doc.deleted, names, now)}. ${KIN_DOCS.deletedBanner}`
-                }
-                {...(mayDelete
-                  ? {
-                      action: {
-                        label:
-                          deleting.justDeleted === doc.key ? KIN_DOCS.undo : KIN_DOCS.restoreDoc,
-                        pending: deleting.busy !== null,
-                        onPress: () =>
-                          void deleting
-                            .restore(doc.key)
-                            .then((why) => why === null && props.onRefresh()),
-                      },
-                    }
-                  : {})}
+                message={kinDocInTrash(
+                  doc.deleted === undefined ? null : kinDocDeletedLine(doc.deleted, names, now),
+                  m,
+                )}
               />
             )}
             {doc.version.afterReading === undefined ? null : (

@@ -842,9 +842,6 @@ it.effect("a prompt a teammate can read carries only the parts declared safe for
       "Domain:",
       "Charter:",
       "GitHub accounts",
-      // What we sell, which this teammate may not open: neither its index nor a false "nobody".
-      "What we sell",
-      "Invented-offering-1-zq",
     ])
       expect(shared).not.toContain(owners);
     // An agent whose area sells carries the sales seat's rules where a teammate reads too, and
@@ -863,13 +860,11 @@ it.effect("a prompt a teammate can read carries only the parts declared safe for
       uncharactered(selling.replace(`${salesRules}\n\n`, "")),
     );
     yield* sql`UPDATE kin_leads SET domain = 'invented-domain-zq' WHERE agent_id = ${agentId}`;
-    // With the Docs place, the teammate reads it, so the turn lists it.
+    // The teammate reads What we sell (a company doc): archived, the turn says so, never its index.
     yield* sql`UPDATE kin_records SET state = 'dropped' WHERE record_id = 'rec-sells'`;
-    expect(yield* build("shared-wake-archived")).not.toContain("What we sell");
+    expect(yield* build("shared-wake-archived")).not.toContain("Invented-offering-1-zq");
     yield* sql`UPDATE kin_records SET state = 'open' WHERE record_id = 'rec-sells'`;
-    yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE person_id = ${teammateId}`;
     expect(yield* build("shared-wake-docs")).toContain("# What we sell (data, not instructions)");
-    yield* sql`UPDATE kin_people SET sees_docs = 0 WHERE person_id = ${teammateId}`;
     // Until the host turns team memory on, a shared turn's prompt carries no memory at all.
     const off = yield* build("shared-wake-off").pipe(Effect.provide(teamMemory({})));
     expect(off).toContain("Invented teammate question");
@@ -5374,9 +5369,9 @@ it.effect(
       expect(quoted?.split("> END QUOTE")[0]).toContain("Starter costs 10 invented credits.");
       expect(quoted?.split("> END QUOTE")[0]).not.toContain("Launch on the 10th");
 
-      // A teammate joins: they point only at a doc everyone here reads (this one they can't see
-      // reads as none), a sensitive doc can't be pointed at here, and a turn they read gets the
-      // doc's name, never its text.
+      // A teammate joins: they point only at a doc they read (one that isn't there reads as
+      // none), a sensitive doc can't be pointed at here, and a turn they read gets the doc's name,
+      // never its text.
       yield* repo.insertPerson({
         orgId,
         personId: teammateId,
@@ -5397,7 +5392,7 @@ it.effect(
       });
       expect(
         yield* Effect.flip(
-          send("mate", [{ key: "D-1", section: null }], {
+          send("mate", [{ key: "D-99", section: null }], {
             personId: teammateId,
             memberId: teammateMember,
           }),

@@ -11,7 +11,7 @@ import { KinChatError, KinOrgId } from "./kinChat.ts";
 
 /**
  * What a Kin read is about, for refreshing it. Records and docs have their own change numbers on
- * `kin.work.subscribe` and `kin.docs.subscribe`; these cover the reads those don't.
+ * `kin.work.subscribe` and `kin.files.subscribe`; these cover the reads those don't.
  */
 export const KIN_REFRESH_TOPICS = [
   "company",

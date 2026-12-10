@@ -53,6 +53,7 @@ const KIN_NOT_CHAT = new Set([
   "memory",
   "work",
   "files",
+  "lists",
   "scheduled",
 ]);
 
@@ -72,8 +73,10 @@ const kinChatAt = (pathname: string) => {
 export function kinDestinationAt(pathname: string): KinDestination | null {
   if (kinListAt(pathname) !== "kin") return null;
   const page = pathname.split("/")[4];
-  if (page === "list" || page === "files" || page === "scheduled" || page === "space") return null;
-  if (page === "tasks" || page === "money" || page === "clients" || page === "docs") return page;
+  if (page === "list" || page === "lists" || page === "scheduled" || page === "space") return null;
+  if (page === "tasks" || page === "money" || page === "clients" || page === "files") return page;
+  // An old Docs address is on its way to Files.
+  if (page === "docs") return "files";
   return "chats";
 }
 

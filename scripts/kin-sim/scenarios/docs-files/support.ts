@@ -56,7 +56,7 @@ export type Fault =
   | "busy"
   | "invalid";
 
-const hostRefusal = "Only the owner or a co-owner can open Docs for you.";
+const hostRefusal = "Only the owner or a co-owner can open Files for you.";
 const hostInvalid = "This shelf needs a different filter.";
 const reasons = {
   refused: "not_allowed",

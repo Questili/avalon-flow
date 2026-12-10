@@ -4,11 +4,9 @@ import {
   KIN_DOC_CARD,
   KinChatError,
   KinDocCardState,
-  type KinDocDeleteInput,
   type KinDocDetail,
   type KinDocDiffInput,
   type KinDocEditSectionInput,
-  type KinDocFileInput,
   type KinDocGetInput,
   type KinDocHistoryInput,
   type KinDocLabelInput,
@@ -18,8 +16,6 @@ import {
   type KinDocRenderInput,
   type KinDocRenderResult,
   type KinDocsListInput,
-  type KinDocsEvent,
-  type KinDocsSubscribeInput,
   type KinOrgId,
   type KinPersonId,
   type KinRecipeClearLabelResult,
@@ -37,11 +33,9 @@ import {
 } from "@t3tools/contracts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Clock from "effect/Clock";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
@@ -52,10 +46,10 @@ import { KinWorkspace } from "../gendocs/workspace.ts";
 import { changedSections, outlineOf, patchOf } from "./docBody.ts";
 import { docEmbeds } from "./docFiles.ts";
 import * as Docs from "./docs.ts";
-import { KinRecords, type Tick } from "./KinRecords.ts";
+import { KinRecords } from "./KinRecords.ts";
 import { CodingAgentCall } from "./keyCall.ts";
 import * as Looks from "./looks.ts";
-import { fieldText, LISTS, parseFields } from "./lists.ts";
+import { fieldText, parseFields } from "./lists.ts";
 import {
   OFFERINGS_ORIGIN,
   offeringsWithAnswer,
@@ -112,23 +106,22 @@ import {
 
 const noDocs = new KinChatError({
   reason: "not_allowed",
-  message: "Only the owner or a co-owner can open Docs for you.",
+  message: "Only the owner or a co-owner can open Files for you.",
 });
-/** The caller, and who they are if not owner-level: only with the Docs place or a project they lead. */
+/** The caller, and who they are if not owner-level. */
 const readerOf = Effect.fn("KinDocs.reader")(function* (
   people: ReadonlyArray<PersonIdentity>,
   orgId: KinOrgId,
 ) {
-  const { viewer, refused } = yield* placeRefusals(people, orgId);
+  const { viewer } = yield* placeRefusals(people, orgId);
   const { personId } = viewer.person;
   if (!viewer.teammate) return { personId, team: undefined };
-  if (refused.docs) return yield* noDocs;
   return { personId, team: personId };
 });
 const decodeDocCard = Schema.decodeUnknownOption(Schema.fromJsonString(KinDocCardState));
 /**
- * Without the Docs place, a long draft's card lets a person in its chat read the version it holds
- * (Copy text, Open): as a teammate, so only while they still see the doc.
+ * A long draft's card lets a person in its chat read the version it holds (Copy text, Open): as
+ * a teammate, so only while they still see the doc.
  */
 const cardReader = Effect.fn("KinDocs.cardReader")(function* (
   people: ReadonlyArray<PersonIdentity>,
@@ -707,23 +700,6 @@ export const editSection = Effect.fn("KinDocs.editSection")(
   Effect.catchTags({ SqlError: () => unavailable }),
 );
 
-/** A person deletes a doc or brings it back; `Docs.deleteByHand` decides who may. */
-export const remove = Effect.fn("KinDocs.remove")(
-  function* (people: ReadonlyArray<PersonIdentity>, input: KinDocDeleteInput) {
-    if (!people.some((one) => one.orgId === input.orgId)) return yield* Docs.docNotFound(input.key);
-    const { personId, team } = yield* readerOf(people, input.orgId);
-    const { owner } = yield* KinIdentity;
-    yield* Docs.deleteByHand(input.orgId, personId, owner, { key: input.key }, input.deleted);
-    return yield* detailOf(
-      input.orgId,
-      { key: input.key },
-      team === undefined ? KIN_OWNER_LEVEL : viewerOfPeople([team]),
-      personId,
-    );
-  },
-  Effect.catchTags({ SqlError: () => unavailable }),
-);
-
 /** The owner level starts What we sell from its empty state, then talks it through with an agent. */
 export const startWhatWeSell = Effect.fn("KinDocs.startWhatWeSell")(
   function* (people: ReadonlyArray<PersonIdentity>, input: KinDocStartWhatWeSellInput) {
@@ -832,210 +808,7 @@ export const search = Effect.fn("KinDocs.search")(
   Effect.catchTags({ SqlError: () => unavailable }),
 );
 
-const DOC_KEY = `${LISTS.docs.prefix}-`;
-/** The Docs list a screen opens on, which `acceptRows` keeps current: not archived, no made files. */
-const DOCS_SHELF = { archived: false, files: false } as const;
-/** As Work's stream: a burst is read once, and past this many docs it is read again whole. */
-const DOCS_BATCH = 512;
-const DOCS_BATCH_WINDOW = Duration.millis(50);
-const DOCS_ROWS_BURST = 16;
-
-/** One doc as the unfiltered Docs list shows this viewer, or `unlisted`, and that list's total. */
-const listedOf = Effect.fn("KinDocs.listedOf")(
-  function* (
-    orgId: KinOrgId,
-    viewer: KinViewer,
-    key: string,
-    filing: Docs.ProjectFiling | undefined,
-    sourceViewer: Docs.SourceViewer,
-  ) {
-    const sql = yield* SqlClient.SqlClient;
-    const where = yield* listWhere(viewer, { orgId, ...DOCS_SHELF });
-    const [count] = yield* sql<{
-      total: number;
-    }>`SELECT COUNT(*) AS total FROM kin_records r WHERE ${where}`;
-    const [row] = yield* sql<Parameters<typeof Docs.toDocRow>[0]>`${selectRecords(sql)}
-      WHERE ${sql.and([where, sql`r.key = ${stableBinding(sql, key)}`])}`;
-    const version =
-      row === undefined
-        ? undefined
-        : (yield* Docs.latestOf(orgId, [row.recordId])).get(row.recordId);
-    const now = yield* Clock.currentTimeMillis;
-    return {
-      total: count?.total ?? 0,
-      ...(row === undefined || version === undefined
-        ? { unlisted: true as const }
-        : {
-            row: kinSlimDocRow(
-              docRowOf(row, version, now, {
-                hidden: yield* unseenClients(orgId, viewer, [row]),
-                filing,
-                sourceViewer,
-              }),
-            ),
-          }),
-    };
-  },
-  Effect.catchTags({ SqlError: () => unavailable }),
-);
-
-/**
- * One subscriber's side of `kin.docs.subscribe`: what a burst of ticks tells them. A teammate's
- * own number moves only for docs they saw before or see after (`teamPairs`). With `acceptRows`
- * each doc's change carries it as the Docs list shows them (`listedOf`); their access is checked
- * again for each burst, and a change to it ends the stream, so rows never outlive it.
- */
-export const makeDocsStream = Effect.fn("KinDocs.makeStream")(function* (
-  people: ReadonlyArray<PersonIdentity>,
-  input: KinDocsSubscribeInput,
-) {
-  const team = yield* reader(people, input.orgId);
-  const personId = team ?? (yield* viewerOf(people, input.orgId)).person.personId;
-  const viewer = team === undefined ? KIN_OWNER_LEVEL : viewerOfPeople([team]);
-  const sourceViewer: Docs.SourceViewer = { detailed: team === undefined, reader: personId };
-  const sql = yield* SqlClient.SqlClient;
-  /**
-   * A teammate's listed docs, as last told: a project's people or holders moving shows or hides its
-   * docs with no change to them, and only a doc in here is ever named as gone.
-   */
-  const seen = new Set<string>();
-  /** The docs this teammate's Docs list shows now, by key. */
-  const listedKeys = Effect.fnUntraced(function* () {
-    const where = yield* listWhere(viewer, { orgId: input.orgId, ...DOCS_SHELF });
-    const rows = yield* sql<{ key: string }>`SELECT r.key FROM kin_records r
-      WHERE ${where} ORDER BY r.key`.pipe(workFailure);
-    return new Set(rows.map((one) => one.key));
-  });
-  /** `seen` as a fresh read lists them, after which the client holds that read. */
-  const reseen = Effect.fnUntraced(function* () {
-    seen.clear();
-    if (team === undefined || input.acceptRows !== true) return;
-    for (const key of yield* listedKeys()) seen.add(key);
-  });
-  yield* reseen();
-  let lastProjects =
-    input.acceptRows === true && team !== undefined
-      ? (yield* filingOf(input.orgId, viewer).pipe(workFailure))?.projects
-      : undefined;
-  const plain = (seq: number, key?: string): KinDocsEvent => ({
-    _tag: "changed",
-    seq,
-    ...(key === undefined ? {} : { key: KinRecordKey.make(key) }),
-  });
-  /** This viewer's number and doc for `tick`; null when it touched no doc they see. */
-  const mine = Effect.fnUntraced(function* (
-    tick: Tick,
-  ): Effect.fn.Return<
-    { readonly seq: number; readonly key?: string } | null,
-    KinChatError,
-    SqlClient.SqlClient
-  > {
-    if (tick.key !== undefined && !tick.key.startsWith(DOC_KEY)) return null;
-    if (tick.key === undefined)
-      return {
-        seq: team === undefined ? tick.seq : yield* teamSeq(input.orgId, team).pipe(workFailure),
-      };
-    if (team === undefined) return { seq: tick.seq, key: tick.key };
-    const seq = tick.team?.get(team);
-    return seq === undefined ? null : { seq, key: tick.key };
-  });
-  /**
-   * A teammate's docs a tick may have shown or hidden through a project: one that moved who holds
-   * work there, or a project's own change (its people, its lead). Each at their number.
-   */
-  const throughProjects = Effect.fnUntraced(function* (tick: Tick) {
-    if (team === undefined || tick.key === undefined || tick.key.startsWith(DOC_KEY)) return [];
-    const seq = tick.team?.get(team);
-    if (seq === undefined || ((tick.projects ?? []).length === 0 && tick.registerId !== "projects"))
-      return [];
-    const now = yield* listedKeys();
-    return [...new Set([...now, ...seen])]
-      .filter((key) => now.has(key) !== seen.has(key))
-      .map((key) => ({ seq, key, moved: true }));
-  });
-  const burst = Effect.fnUntraced(function* (ticks: ReadonlyArray<Tick>) {
-    const changes: Array<{
-      readonly seq: number;
-      readonly key?: string;
-      readonly moved?: boolean;
-    }> = (yield* Effect.forEach(ticks, mine)).filter((one) => one !== null);
-    if (input.acceptRows !== true) return changes.map((one) => plain(one.seq, one.key));
-    for (const tick of ticks) changes.push(...(yield* throughProjects(tick)));
-    const projectsChangedAt = ticks.flatMap((tick) => {
-      const seq = team === undefined ? undefined : tick.team?.get(team);
-      return tick.registerId === "projects" && seq !== undefined ? [seq] : [];
-    });
-    if (changes.length === 0 && projectsChangedAt.length === 0) return [];
-    if ((yield* reader(people, input.orgId)) !== team)
-      return yield* new KinChatError({
-        reason: "unavailable",
-        message: "Avalon Flow is unavailable.",
-      });
-    const filing = yield* filingOf(input.orgId, viewer).pipe(workFailure);
-    const projects = filing?.projects;
-    const filingChanged =
-      projects?.length !== lastProjects?.length ||
-      projects?.some((project, index) => {
-        const before = lastProjects?.[index];
-        return (
-          before?.recordId !== project.recordId ||
-          before.partyId !== project.partyId ||
-          before.state !== project.state
-        );
-      }) === true;
-    lastProjects = projects;
-    if (filingChanged || changes.length === 0) {
-      if (!filingChanged) return [];
-      yield* reseen();
-      return [plain(Math.max(...projectsChangedAt, ...changes.map((one) => one.seq)))];
-    }
-    // A doc's own change goes out whatever it shows; one its project moved, only if that showed
-    // or hid it.
-    const keyed = new Map<string, { seq: number; moved: boolean }>();
-    for (const one of changes)
-      if (one.key !== undefined) {
-        const held = keyed.get(one.key);
-        keyed.set(one.key, {
-          seq: Math.max(held?.seq ?? 0, one.seq),
-          moved: (held?.moved ?? true) && one.moved === true,
-        });
-      }
-    const latest = Math.max(...changes.map((one) => one.seq));
-    // Too many to send whole, or a change no doc names: one read is cheaper and right.
-    if (keyed.size > DOCS_ROWS_BURST || changes.some((one) => one.key === undefined)) {
-      yield* reseen();
-      return [plain(latest)];
-    }
-    const out: Array<KinDocsEvent> = [];
-    for (const [key, { seq, moved }] of [...keyed].sort((a, b) => a[1].seq - b[1].seq)) {
-      const listed = yield* listedOf(input.orgId, viewer, key, filing, sourceViewer);
-      const was = seen.has(key);
-      const shown = "row" in listed;
-      if (shown) seen.add(key);
-      else seen.delete(key);
-      if (moved && shown === was) continue;
-      out.push({ ...plain(seq, key), ...listed });
-    }
-    return out;
-  });
-  return { burst };
-});
-
-/** `kin.docs.subscribe`: the change number now, then each burst of changes (`makeDocsStream`). */
-export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinDocsSubscribeInput) =>
-  Stream.unwrap(
-    Effect.gen(function* () {
-      const session = yield* makeDocsStream(people, input);
-      const ticks = (yield* KinRecords).changes(input.orgId);
-      return (
-        input.acceptRows === true
-          ? ticks.pipe(Stream.groupedWithin(DOCS_BATCH, DOCS_BATCH_WINDOW))
-          : ticks.pipe(Stream.map((tick) => [tick]))
-      ).pipe(Stream.mapEffect(session.burst), Stream.flattenIterable);
-    }),
-  );
-
-/** The company's recipes, as the Docs screen lists them. */
+/** The company's recipes, as the owner's screens list them. */
 export const recipes = Effect.fn("KinDocs.recipes")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinRecipesInput,
@@ -1165,8 +938,7 @@ export const setReaders = Effect.fn("KinDocs.setReaders")(
     const sql = yield* SqlClient.SqlClient;
     return yield* sql.withTransaction(
       Effect.gen(function* () {
-        const { viewer, refused } = yield* placeRefusals(people, orgId);
-        if (refused.docs) return yield* Docs.docNotFound(key);
+        const { viewer } = yield* placeRefusals(people, orgId);
         const { person, teammate } = viewer;
         const view = teammate ? viewerOfPeople([person.personId]) : KIN_OWNER_LEVEL;
         const ref = { key };
@@ -1212,67 +984,6 @@ export const label = Effect.fn("KinDocs.label")(
     const person = yield* theOwner(people, orgId);
     yield* asViewer(person, Docs.move(orgId, ownerWriter(person), { key }, { sensitive }));
     return yield* detailOf(orgId, { key }, KIN_OWNER_LEVEL, person.personId);
-  },
-  Effect.catchTags({ SqlError: () => unavailable }),
-);
-
-/** The owner files a doc: its kind, and its client and project or the company. */
-export const file = Effect.fn("KinDocs.file")(
-  function* (people: ReadonlyArray<PersonIdentity>, input: KinDocFileInput) {
-    const viewer = yield* viewerOf(people, input.orgId);
-    const { person } = viewer;
-    if (viewer.teammate) {
-      const view = viewerOfPeople([person.personId]);
-      return yield* asViewer(
-        viewer,
-        Effect.gen(function* () {
-          if (
-            input.project == null ||
-            input.party !== undefined ||
-            input.kind !== undefined ||
-            input.company !== undefined ||
-            (yield* CodingAgentCall) !== undefined
-          )
-            return yield* Docs.onlyOwnerFiles;
-          const filing = yield* Docs.projectFilingOf(input.orgId, person.personId);
-          const project = filing.projects.find((project) => project.key === input.project);
-          if (project === undefined) return yield* Docs.onlyOwnerFiles;
-          const doc = yield* Docs.docRow(input.orgId, { key: input.key }, view);
-          if (!Docs.projectFilingAllowed(doc, filing, project.recordId))
-            return yield* Docs.onlyOwnerFiles;
-          yield* Docs.move(
-            input.orgId,
-            ownerWriter(person),
-            { key: input.key },
-            { projectId: project.recordId },
-            input.rev,
-          );
-          return yield* detailOf(input.orgId, { key: input.key }, view, person.personId);
-        }),
-      );
-    }
-    const partyId =
-      input.party === undefined || input.party === null
-        ? input.party
-        : (yield* inList(input.orgId, input.party, "clients")).recordId;
-    const projectId =
-      input.project === undefined || input.project === null
-        ? input.project
-        : (yield* inList(input.orgId, input.project, "projects")).recordId;
-    const write = Docs.move(
-      input.orgId,
-      ownerWriter(person),
-      { key: input.key },
-      {
-        ...(partyId === undefined ? {} : { partyId }),
-        ...(projectId === undefined ? {} : { projectId }),
-        ...(input.kind === undefined ? {} : { kind: input.kind }),
-        ...(input.company === undefined ? {} : { company: input.company }),
-      },
-      input.rev,
-    );
-    yield* asViewer(person, write);
-    return yield* detailOf(input.orgId, { key: input.key }, KIN_OWNER_LEVEL, person.personId);
   },
   Effect.catchTags({ SqlError: () => unavailable }),
 );

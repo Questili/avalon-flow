@@ -408,10 +408,9 @@ export class KinSessions extends Context.Service<
           Context.getOption(services, KinMemoryChanges),
         ),
       );
-      const fileFinder =
-        Option.isSome(kinFiles) && kinFiles.value.on
-          ? { findWebAddress: kinFiles.value.findWebAddress }
-          : undefined;
+      const fileFinder = Option.isSome(kinFiles)
+        ? { findWebAddress: kinFiles.value.findWebAddress }
+        : undefined;
       const memoryReader =
         Option.isSome(kinMemoryChanges) && kinMemoryChanges.value.currentItems !== undefined
           ? { currentItems: kinMemoryChanges.value.currentItems }

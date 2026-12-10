@@ -72,7 +72,6 @@ import {
   openProject,
   readDoc,
   readsClients,
-  readsDocs,
   readsMemory,
   readsMoney,
   searchMemory,
@@ -657,7 +656,7 @@ export const TasksKeyToolkit = Toolkit.make(
   Tool.make("write_doc", {
     ...shared,
     description:
-      'Write a new version of one section of a text doc, as the person may in their Docs editor, marked as from their coding agent: section is its heading as the doc has it ("" for the text before the first heading), text its new words. Pass the version read_doc gave: if the doc changed since, nothing is written and you are told to read it again. Every earlier version stays in its history. New docs are made by an agent: ask_agent.',
+      'Write a new version of one section of a text doc, as the person may in the doc editor, marked as from their coding agent: section is its heading as the doc has it ("" for the text before the first heading), text its new words. Pass the version read_doc gave: if the doc changed since, nothing is written and you are told to read it again. Every earlier version stays in its history. New docs are made by an agent: ask_agent.',
     parameters: Schema.Struct({
       key: KinRecordKey.annotate({ description: "The doc's key, such as D-7." }),
       version: Schema.Int.annotate({ description: "The version read_doc gave." }),
@@ -1372,7 +1371,6 @@ const GATED: Partial<
   list_deals: readsClients,
   create_deal: readsClients,
   update_deal: readsClients,
-  write_doc: readsDocs,
 };
 
 const OWNER_LISTED = new Set([

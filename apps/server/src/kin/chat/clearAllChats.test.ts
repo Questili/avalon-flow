@@ -158,6 +158,8 @@ const NOT_CHAT_POINTERS: Record<string, string> = {
   "kin_recommendations.widget_id":
     "NOT NULL history: the per-chat clear keeps it the same way; KinRecommend checks the card exists",
   "kin_kept_files.attachment_id": "the kept names of files, checked by the text walk below",
+  "kin_file_changes.chat_id":
+    "kept as written: Files' record of where a change was made; nothing reads it",
   "kin_kept_file_readers.chat_id":
     "the chat a kept file opened through, kept as it was when a deleted group still stood",
   "kin_connection_asks.chat_id":
@@ -1527,6 +1529,91 @@ describe("clearing every chat in a company", () => {
           read.messages.map((message) => message.body),
           ["Starting fresh", "Hello again"],
         );
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "techlead round three: after the clear, a chat-only picture opens by Files' rule for who read it, and nobody new",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const service = yield* Service.KinChatService;
+        const { orgId, owner, tara, uma, chats } = yield* seedCompany();
+        // A picture made in Tara's task chat, never shared with the team: its image is on the
+        // reply there, its version's file stands apart from any message.
+        const sketch = yield* service.send(owner, {
+          chatId: chats.taskChat.chatId,
+          body: "Here is the sketch",
+          clientMessageId: "sketch",
+          attachments: [yield* uploadPhoto("sketch.png")],
+          uploader: TEST_UPLOAD_OWNER,
+        });
+        const image = sketch.attachments![0]!.id;
+        const versionFile = "kin-chat-5ce7c401-0000-4000-8000-000000000f11-png";
+        yield* row("kin_records", {
+          org_id: orgId,
+          record_id: "picture-2",
+          register_id: "docs",
+          key: "D-SKETCH",
+          title: "Gate sketch",
+          owner_kind: "person",
+          owner_id: owner.personId,
+          created_by_kind: "agent",
+          origin_key: "picture:gate-sketch",
+          created_at: at,
+          updated_at: at,
+          team_shared: 0,
+          sensitive: 0,
+        });
+        yield* row("kin_doc_versions", {
+          org_id: orgId,
+          record_id: "picture-2",
+          version: 1,
+          title: "Gate sketch",
+          kind: "created",
+          summary: "A sketch",
+          operations_json: "[]",
+          actor_kind: "agent",
+          via: "mcp",
+          origin_key: "picture-2:1",
+          created_at: at,
+          audience: "shared",
+          file_attachment_id: versionFile,
+        });
+        yield* row("kin_picture_images", {
+          org_id: orgId,
+          record_id: "picture-2",
+          version: 1,
+          attachment_id: image,
+        });
+        const opens = (person: typeof owner) =>
+          Effect.forEach([image, versionFile], (id) => service.attachmentReadable(person, id));
+        // Tara read it in her task's chat; Uma was never in it.
+        assert.deepStrictEqual(yield* opens(tara), [true, true]);
+        assert.deepStrictEqual(yield* opens(uma), [false, false]);
+
+        yield* runClearInTransaction(orgId, () => Effect.void);
+        assert.lengthOf(
+          yield* sql`SELECT 1 FROM kin_message_attachments WHERE attachment_id = ${image}`,
+          0,
+        );
+        // Tara still opens the picture and its file, as the reader she was; Uma still can't
+        // (the route answers her not found), and the owner level as ever.
+        assert.deepStrictEqual(yield* opens(tara), [true, true]);
+        assert.deepStrictEqual(yield* opens(uma), [false, false]);
+        assert.deepStrictEqual(yield* opens(owner), [true, true]);
+        // The task out of her sight: its chat is out of her sight, and so is the picture.
+        yield* sql`UPDATE kin_records SET owner_id = ${owner.personId} WHERE record_id = 'task-3'`;
+        assert.deepStrictEqual(yield* opens(tara), [false, false]);
+        yield* sql`UPDATE kin_records SET owner_id = 'tara' WHERE record_id = 'task-3'`;
+        assert.deepStrictEqual(yield* opens(tara), [true, true]);
+        // Off the team: nothing.
+        yield* sql`UPDATE kin_people SET removed_at = ${at} WHERE person_id = ${tara.personId}`;
+        assert.deepStrictEqual(yield* opens(tara), [false, false]);
+        yield* sql`UPDATE kin_people SET removed_at = NULL WHERE person_id = ${tara.personId}`;
+        // A label of the owner's takes it from her, as the picture's own rule says.
+        yield* sql`UPDATE kin_records SET sensitive = 1 WHERE record_id = 'picture-2'`;
+        assert.deepStrictEqual(yield* opens(tara), [false, false]);
       }).pipe(Effect.provide(layer)),
   );
 

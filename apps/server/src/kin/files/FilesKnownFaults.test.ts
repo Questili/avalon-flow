@@ -113,8 +113,8 @@ it.effect.fails(
     }).pipe(Effect.provide(fresh)),
 );
 
-// known gap: a person who files a Doc in a different home and then opens Files.
-it.effect.fails("moves a mirrored Docs file when its Docs home changes", () =>
+// A person files a doc in a different home and then opens Files: its file has moved there.
+it.effect("moves a mirrored Docs file when its Docs home changes", () =>
   Effect.gen(function* () {
     const { files, onDisk, sql } = yield* liveBrief;
     yield* sql`UPDATE kin_records SET fields_json = '{"home":"unfiled"}'

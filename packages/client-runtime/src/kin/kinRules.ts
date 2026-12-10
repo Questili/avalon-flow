@@ -234,7 +234,7 @@ const clockFormat = kinWhenFormat("time");
 const dayFormat = kinWhenFormat("date");
 const dayYearFormat = kinWhenFormat("dateYear");
 
-/** "today 9:41", "yesterday 18:02", "9 Nov": as Docs says when a doc changed. */
+/** "today 9:41", "yesterday 18:02", "9 Nov": as Files says when a doc changed. */
 function changedWhen(at: Date, now: Date): string {
   const days = kinDaysBetween(now, at);
   if (days === 0) return `today ${clockFormat.format(at)}`;

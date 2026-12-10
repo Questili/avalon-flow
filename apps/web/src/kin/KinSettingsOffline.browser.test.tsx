@@ -1,3 +1,4 @@
+import { mFallback } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -77,6 +78,6 @@ describe("Kin's Settings while its host is offline", () => {
       </SidebarProvider>,
       { router: "/kin?settings=sections" },
     );
-    await expect.element(page.getByText(KIN_SECTIONS_PAGE.intro)).toBeVisible();
+    await expect.element(page.getByText(mFallback(KIN_SECTIONS_PAGE.intro))).toBeVisible();
   });
 });

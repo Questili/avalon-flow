@@ -58,7 +58,6 @@ import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as FileSystem from "effect/FileSystem";
 import * as Ref from "effect/Ref";
-import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Exit from "effect/Exit";
@@ -175,10 +174,7 @@ const pendingStatsMeet = Layer.effect(
     };
   }),
 );
-// Files lands dark; a host that turned it on takes a person's file mentions.
-const filesOnLayer = attachmentLayer.pipe(
-  Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_FILES_ENABLED: true }))),
-);
+const filesOnLayer = attachmentLayer;
 const racingAttachmentLayer = Layer.provideMerge(
   Service.layer,
   Layer.provideMerge(
@@ -4565,7 +4561,6 @@ describe("KinChatService", () => {
             "owner level",
           ],
           [places(1, 0, 0), places(0, 0, 0), "Clients"],
-          [places(0, 1, 0), places(0, 0, 0), "Docs"],
           [places(0, 0, 1), places(0, 0, 0), "Money"],
           [sectionSwitch("clients", false), sectionSwitch("clients", true), "Clients section"],
           [sectionSwitch("deals", false), sectionSwitch("deals", true), "Deals section"],

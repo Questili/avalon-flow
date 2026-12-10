@@ -572,7 +572,6 @@ export const make = Effect.gen(function* () {
     yield* sql`UPDATE kin_people
       SET access = COALESCE(json_extract(removed_access_json, '$.access'), access),
         sees_clients = COALESCE(json_extract(removed_access_json, '$.clients'), sees_clients),
-        sees_docs = COALESCE(json_extract(removed_access_json, '$.docs'), sees_docs),
         sees_money = COALESCE(json_extract(removed_access_json, '$.money'), sees_money),
         removed_access_json = NULL, removed_at = NULL
       WHERE org_id = ${orgId} AND person_id = ${personId}`.pipe(
@@ -699,9 +698,9 @@ export const make = Effect.gen(function* () {
                 (yield* level(identity.owner.orgId, KinPersonId.make(chooser))));
             const sees = granted ? chosen.value : KIN_NEW_TEAMMATE_SEES;
             yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access,
-            sees_clients, sees_docs, sees_money)
+            sees_clients, sees_money)
           VALUES (${personId}, ${orgId}, ${handle}, ${row.display_name}, ${DateTime.formatIso(DateTime.makeUnsafe(now))}, 'member',
-            ${sees.clients ? 1 : 0}, ${sees.docs ? 1 : 0}, ${sees.money ? 1 : 0})`.pipe(
+            ${sees.clients ? 1 : 0}, ${sees.money ? 1 : 0})`.pipe(
               Effect.mapError(toPersistenceSqlError("KinPeople.insertPerson")),
             );
           }
@@ -903,7 +902,8 @@ export const make = Effect.gen(function* () {
     return {
       personId,
       clients: places.clients,
-      docs: places.docs,
+      // Files is everyone's; kept on the wire for apps that still show the switch.
+      docs: true,
       money: places.money,
       leads: places.leads,
     } satisfies KinPersonPlaces;
@@ -1361,8 +1361,8 @@ export const make = Effect.gen(function* () {
           if (before === null) {
             // Removed, they hold no level anywhere; what they had is kept for a new link to restore.
             yield* sql`UPDATE kin_people SET removed_access_json = json_object('access', access,
-                'clients', sees_clients, 'docs', sees_docs, 'money', sees_money),
-                access = 'member', sees_clients = 1, sees_docs = 1, sees_money = 0,
+                'clients', sees_clients, 'money', sees_money),
+                access = 'member', sees_clients = 1, sees_money = 0,
                 removed_at = ${now}
               WHERE org_id = ${input.orgId} AND person_id = ${input.personId}`.pipe(
               Effect.mapError(toPersistenceSqlError("KinPeople.removeAccessReset")),
@@ -1855,7 +1855,7 @@ export const make = Effect.gen(function* () {
       access,
       places: all
         ? { clients: true, docs: true, money: true }
-        : { clients: places.clients, docs: places.docs, money: places.money },
+        : { clients: places.clients, docs: true, money: places.money },
       leads: places.leads,
       refused,
       shell: yield* shellFor(
@@ -1897,7 +1897,6 @@ export const make = Effect.gen(function* () {
           const kept = yield* sql`UPDATE kin_people SET removed_access_json = json_set(
                 removed_access_json,
                 '$.clients', COALESCE(${flag(input.clients)}, json_extract(removed_access_json, '$.clients')),
-                '$.docs', COALESCE(${flag(input.docs)}, json_extract(removed_access_json, '$.docs')),
                 '$.money', COALESCE(${flag(input.money)}, json_extract(removed_access_json, '$.money')))
             WHERE org_id = ${input.orgId} AND person_id = ${input.personId}
               AND removed_at IS NOT NULL AND removed_access_json IS NOT NULL
@@ -1910,7 +1909,6 @@ export const make = Effect.gen(function* () {
           }
           const changed = yield* sql`UPDATE kin_people SET
               sees_clients = COALESCE(${flag(input.clients)}, sees_clients),
-              sees_docs = COALESCE(${flag(input.docs)}, sees_docs),
               sees_money = COALESCE(${flag(input.money)}, sees_money)
             WHERE org_id = ${input.orgId} AND person_id = ${input.personId}
             RETURNING person_id`.pipe(

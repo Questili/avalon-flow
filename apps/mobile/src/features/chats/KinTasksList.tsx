@@ -100,7 +100,7 @@ import { cn } from "../../lib/cn";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { KinAttentionItem } from "./KinAttention";
-import { KinSearchHits } from "./KinDocsList";
+import { KinSearchHits } from "./components/KinSearchHits";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
 import { kinTabActions, kinTabBar, useKinTab, kinTabFoot } from "./components/KinTab";

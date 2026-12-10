@@ -2,13 +2,13 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-import { assert, it } from "@effect/vitest";
+import { assert } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { KinChatError, KinFileItem } from "@t3tools/contracts";
+import { KIN_FILES_OPEN_MAX_BYTES, KinChatError, KinFileItem, KinOrgId } from "@t3tools/contracts";
 import { resolveAttachmentPathById } from "../../attachmentStore.ts";
 import { KinDocRenderer } from "../gendocs/render.ts";
 import {
@@ -17,7 +17,6 @@ import {
   outsideToolAllowed,
   webAddressForFetch,
 } from "../lead/OutsideContent.ts";
-import { pdf } from "../work/statements/statementPdf.testkit.ts";
 import { KinFiles } from "./KinFiles.ts";
 import { list, read } from "./agentReads.ts";
 import { save, SaveInput, SaveResult } from "./agentSave.ts";
@@ -25,11 +24,12 @@ import { seedFilesTurn } from "./agentTurn.testkit.ts";
 
 import {
   agent,
+  failure,
   filesTest,
   makeFilesTestLayer,
-  itemOf,
   member,
   finance,
+  itemOf,
   meera,
   orgId,
   owner,
@@ -81,6 +81,8 @@ test("an agent files once for its requester and keeps the old copy when it saves
     );
     assert.deepStrictEqual(replay, created);
     const next = { id: created.id, revision: created.revision };
+    // Her client labelled, Meera opens nothing under it: her agent saves nothing there either.
+    yield* sql`UPDATE kin_records SET sensitive = 1 WHERE org_id = ${orgId} AND record_id = 'c1'`;
     const unauthorized = yield* Effect.flip(
       files.saveForAgent(
         orgId,
@@ -91,6 +93,7 @@ test("an agent files once for its requester and keeps the old copy when it saves
       ),
     );
     assert.strictEqual(unauthorized.reason, "not_found");
+    yield* sql`UPDATE kin_records SET sensitive = 0 WHERE org_id = ${orgId} AND record_id = 'c1'`;
     const updated = yield* files.saveForAgent(orgId, as, next, "replace", text("Second"));
     assert.strictEqual(updated.id, created.id);
     assert.notStrictEqual(updated.revision, created.revision);
@@ -99,6 +102,7 @@ test("an agent files once for its requester and keeps the old copy when it saves
     );
     assert.strictEqual(stale.reason, "conflict");
     const checks = yield* Ref.make(0);
+    yield* sql`UPDATE kin_records SET sensitive = 1 WHERE org_id = ${orgId} AND record_id = 'c1'`;
     const late = yield* Effect.flip(
       files.saveForAgent(
         orgId,
@@ -111,6 +115,7 @@ test("an agent files once for its requester and keeps the old copy when it saves
       ),
     );
     assert.strictEqual(late.reason, "not_found");
+    yield* sql`UPDATE kin_records SET sensitive = 0 WHERE org_id = ${orgId} AND record_id = 'c1'`;
     const still = yield* files.get(orgId, owner, { id: updated.id });
     assert.strictEqual(still.item.bytes, new TextEncoder().encode("Second").length);
     const [history, copies] = yield* Effect.all([
@@ -130,6 +135,7 @@ test("an agent files once for its requester and keeps the old copy when it saves
       agentId: finance,
       for: rhea,
     });
+    // Another requester's agent saves over it the same way: one file, its next version.
     const anotherRequester = yield* files.saveForAgent(
       orgId,
       Effect.succeed({ ...actor, people: [ravi], forPerson: ravi }),
@@ -137,8 +143,11 @@ test("an agent files once for its requester and keeps the old copy when it saves
       "different requester",
       text("Another person's draft"),
     );
-    assert.notStrictEqual(anotherRequester.id, updated.id);
-    assert.include((yield* files.readForAgent(orgId, actor, { id: updated.id }, 0)).text, "Second");
+    assert.strictEqual(anotherRequester.id, updated.id);
+    assert.include(
+      (yield* files.readForAgent(orgId, actor, { id: updated.id }, 0)).text,
+      "Another person's draft",
+    );
   }));
 
 test("saving refuses a sensitive turn's wider destination and stops if its actor loses access before commit", () =>
@@ -188,6 +197,33 @@ test("saving refuses a sensitive turn's wider destination and stops if its actor
     assert.lengthOf(records, 0);
   }));
 
+test("a turn that read anything kept to the owners saves nowhere teammates open, under Money included", () =>
+  Effect.gen(function* () {
+    const { files, sql, roleOf } = yield* setup;
+    const actor = { ...agent, forPerson: rhea } as Extract<FilesActor, { _tag: "agent" }>;
+    const parentId = yield* clientFolder(files, sql);
+    // The client's folder filed under Money: teammates with Money on open it.
+    yield* files.move(orgId, owner, [parentId], yield* roleOf("money"), "keepNarrow");
+    // The turn read something kept to the owners that isn't money (a labelled client, say).
+    yield* sql`INSERT INTO kin_wakeup_sensitive_reads (org_id, wakeup_id, read_at)
+      VALUES (${orgId}, ${actor.wakeupId}, 1)`;
+    const refusal = yield* Effect.flip(
+      files.saveForAgent(
+        orgId,
+        Effect.succeed(actor),
+        { parentId, name: "Private.txt" },
+        "under-money",
+        () => Effect.die("Refuse before rendering"),
+      ),
+    );
+    assert.strictEqual(refusal.reason, "not_allowed");
+    // The sensitive-read refusal, not the "a client or project folder" one.
+    assert.strictEqual(
+      refusal.message,
+      "This turn saw private information and can't save a file here.",
+    );
+  }));
+
 test("one real lead-tool turn reads and revises its client file, but cannot write team files after reading Money", () =>
   Effect.gen(function* () {
     const { files, sql, upload, roleOf } = yield* setup;
@@ -226,138 +262,267 @@ test("one real lead-tool turn reads and revises its client file, but cannot writ
     assert.strictEqual((yield* readFile(first.id)).text, "Starts Tuesday");
   }));
 
-it.effect.each([
-  { existing: "upload", requestName: "Brief.txt", draftName: "Brief (agent draft).txt" },
-  { existing: "agent file", requestName: "Brief.txt", draftName: "Brief (agent draft).txt" },
-  { existing: "agent draft", requestName: "Brief.txt", draftName: "Brief (agent draft) (2).txt" },
-  {
-    existing: "agent draft",
-    requestName: "Brief (agent draft).txt",
-    draftName: "Brief (agent draft) (2).txt",
-  },
-] as const)(
-  "saving $requestName by name keeps the existing $existing",
-  ({ existing, draftName, requestName }) =>
-    Effect.gen(function* () {
-      const { files, sql, upload } = yield* setup;
-      const parentId = yield* clientFolder(files, sql);
-      const actor = { ...agent, forPerson: rhea } as Extract<FilesActor, { _tag: "agent" }>;
-      const auth = Effect.succeed(actor);
-      const target = { parentId, name: "Brief.txt" };
-      const bytes = (text: string) => () => Effect.succeed(new TextEncoder().encode(text));
-      const original =
-        existing === "agent file"
-          ? yield* files.saveForAgent(orgId, auth, target, "original", bytes("Original"))
-          : yield* upload(owner, parentId, target.name, "Original");
-      const before = yield* files.readForAgent(orgId, actor, { id: original.id }, 0);
-      const earlierDraft =
-        existing === "agent draft"
-          ? yield* files.saveForAgent(
-              orgId,
-              auth,
-              { id: original.id, revision: before.revision },
-              "earlier draft",
-              bytes("Earlier draft"),
-            )
-          : null;
-      const byName = { parentId, name: requestName };
-      const saved = yield* files.saveForAgent(
-        orgId,
-        auth,
-        byName,
-        "new version",
-        bytes("New draft"),
-      );
-      assert.notStrictEqual(saved.id, original.id);
-      assert.strictEqual(saved.name, draftName);
-      assert.include(saved.message ?? "", `${requestName}” already existed`);
-      assert.include(saved.message ?? "", draftName);
-      assert.strictEqual(
-        (yield* files.readForAgent(orgId, actor, { id: saved.id }, 0)).text,
-        "New draft",
-      );
-      const after = yield* files.readForAgent(orgId, actor, { id: original.id }, 0);
-      assert.strictEqual(after.revision, before.revision);
-      assert.strictEqual(after.text, "Original");
-      if (earlierDraft !== null) {
-        assert.notStrictEqual(earlierDraft.id, saved.id);
-        const intact = yield* files.readForAgent(orgId, actor, { id: earlierDraft.id }, 0);
-        assert.strictEqual(intact.revision, earlierDraft.revision);
-        assert.strictEqual(intact.text, "Earlier draft");
-      }
-      assert.deepStrictEqual(
-        yield* files.saveForAgent(orgId, auth, byName, "new version", () =>
-          Effect.die("A retry should return the same draft, not render it again"),
-        ),
-        saved,
-      );
-    }).pipe(Effect.provide(freshFiles)),
-);
+const meeraAgent = {
+  _tag: "agent",
+  agentId: finance,
+  people: [meera],
+  forPerson: meera,
+  wakeupId: "turn-meera",
+} as Extract<FilesActor, { _tag: "agent" }>;
+const words = (body: string) => () => Effect.succeed(new TextEncoder().encode(body));
 
-test("an agent saves beside a person's uploads without replacing their bytes or broadening their audience", () =>
+test("an agent saves over a person's upload as its next version, and the person's version comes back", () =>
   Effect.gen(function* () {
-    const { files, sql, stateDir } = yield* setup;
+    const { files, sql, upload } = yield* setup;
     const parentId = yield* clientFolder(files, sql);
-    yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE org_id = ${orgId} AND person_id = ${meera}`;
-    const actor = { ...agent, forPerson: rhea } as Extract<FilesActor, { _tag: "agent" }>;
-    const as = Effect.succeed(actor);
-    const bytesOf = (body: string, mimeType: string) =>
-      mimeType === "application/pdf"
-        ? pdf([[[{ x: 72, text: body }]]])
-        : new TextEncoder().encode(body);
-    for (const [name, draftName, mimeType, privateFile] of [
-      ["Notes.txt", "Notes (agent draft).txt", "text/plain", false],
-      ["Checklist.md", "Checklist (agent draft).md", "text/markdown", false],
-      ["Signed.pdf", "Signed (agent draft).pdf", "application/pdf", true],
-      [".MD", "Untitled (agent draft).MD", "text/markdown", false],
-    ] as const) {
-      const id = `original-${name}`;
-      const body = bytesOf("Original upload: use the signed instructions.", mimeType);
-      yield* Effect.promise(() =>
-        NodeFS.promises.writeFile(NodePath.join(stateDir, "pending", id), body),
-      );
-      const original = itemOf(
-        yield* files.upload(
-          orgId,
-          owner,
-          parentId,
-          [{ type: "file", id, name, mimeType, sizeBytes: body.byteLength }],
-          "session:test",
-        ),
-      );
+    const original = yield* upload(member, parentId, "Brief.txt", "Original upload");
+    const before = yield* files.readForAgent(orgId, meeraAgent, { id: original.id }, 0);
+    const byId = yield* files.saveForAgent(
+      orgId,
+      Effect.succeed(meeraAgent),
+      { id: original.id, revision: before.revision },
+      "by id",
+      words("Agent's version"),
+    );
+    assert.strictEqual(byId.id, original.id);
+    assert.isUndefined(byId.message);
+    assert.strictEqual(
+      (yield* files.readForAgent(orgId, meeraAgent, { id: original.id }, 0)).text,
+      "Agent's version",
+    );
+    const { changes } = yield* files.activity(orgId, member, { fileId: original.id });
+    assert.deepStrictEqual(
+      changes.map((line) => [line.op, line.by]),
+      [
+        ["write", { _tag: "agent", agentId: finance, for: meera }],
+        ["make", { _tag: "person", personId: meera }],
+      ],
+    );
+    // Meera takes the agent's save back: her own upload is the file again.
+    yield* files.undo(orgId, member, changes[0]!.batchId);
+    const back = yield* files.readForAgent(orgId, meeraAgent, { id: original.id }, 0);
+    assert.strictEqual(back.text, "Original upload");
+    assert.strictEqual(back.revision, before.revision);
+    // Saved by name, a file already called that is the one saved over.
+    const byName = yield* files.saveForAgent(
+      orgId,
+      Effect.succeed(meeraAgent),
+      { parentId, name: "brief.txt" },
+      "by name",
+      words("Agent's by name"),
+    );
+    assert.strictEqual(byName.id, original.id);
+    assert.strictEqual(byName.name, "Brief.txt");
+    assert.strictEqual(
+      (yield* files.readForAgent(orgId, meeraAgent, { id: original.id }, 0)).text,
+      "Agent's by name",
+    );
+  }));
 
-      if (privateFile) yield* files.label(orgId, owner, original.id, "owners");
-      const prior = yield* files.own.chainOf(orgId, original.id);
-      const ref = { id: original.id, revision: prior.at(-1)!.sha256! };
-      const saveDraft = (text: string) =>
-        files.saveForAgent(orgId, as, ref, text, (mime) => Effect.succeed(bytesOf(text, mime)));
-      const result = yield* saveDraft("Agent draft: use the West Gate.");
-      assert.notStrictEqual(result.id, original.id, name);
-      assert.strictEqual(result.name, draftName);
-      assert.match(
-        decodeSave(result).message ?? "",
-        /separate agent draft.*original file was not changed/i,
+test("techlead 2: after two agent saves over a person's upload, any earlier version still comes back", () =>
+  Effect.gen(function* () {
+    const { files, sql, upload } = yield* setup;
+    const parentId = yield* clientFolder(files, sql);
+    const original = yield* upload(member, parentId, "Brief.txt", "Original upload");
+    for (const body of ["Agent's first", "Agent's second"]) {
+      const now = yield* files.readForAgent(orgId, meeraAgent, { id: original.id }, 0);
+      yield* files.saveForAgent(
+        orgId,
+        Effect.succeed(meeraAgent),
+        { id: original.id, revision: now.revision },
+        "by id",
+        words(body),
       );
-      assert.deepStrictEqual(yield* saveDraft("Agent draft: use the West Gate."), result);
-      const after = yield* files.own.chainOf(orgId, original.id);
-      assert.deepStrictEqual(after, prior);
-      assert.include(
-        (yield* files.readForAgent(orgId, actor, { id: original.id }, 0)).text,
-        "Original upload",
-      );
-      assert.include(
-        (yield* files.readForAgent(orgId, actor, { id: result.id }, 0)).text,
-        "Agent draft",
-      );
-      const memberGet = yield* Effect.result(files.get(orgId, member, { id: result.id }));
-      assert.strictEqual(memberGet._tag, privateFile ? "Failure" : "Success");
-      const draft = (yield* files.own.chainOf(orgId, result.id)).at(-1)!;
-      assert.strictEqual(draft.parentId, parentId);
-      assert.strictEqual(draft.audience, prior.at(-1)!.audience);
-      const second = yield* saveDraft("Another draft");
-      assert.notStrictEqual(second.id, result.id);
-      assert.include(second.name, "(agent draft) (2)");
     }
+    const text = () =>
+      files.readForAgent(orgId, meeraAgent, { id: original.id }, 0).pipe(Effect.map((r) => r.text));
+    const lines = () =>
+      files
+        .activity(orgId, member, { fileId: original.id })
+        .pipe(Effect.map(({ changes }) => changes.filter((line) => line.op !== "rename")));
+    const [, first, made] = yield* lines();
+    // Undo can no longer reach the upload: the first save is "changed since".
+    assert.strictEqual(
+      (yield* Effect.flip(files.undo(orgId, member, first!.batchId))).message,
+      "That has changed since, so it can't be undone as it was.",
+    );
+    assert.strictEqual(made!.op, "make");
+    assert.strictEqual(made!.copy, "kept");
+    const audience = (yield* files.own.chainOf(orgId, original.id)).at(-1)!.audience;
+    itemOf(yield* files.bringBack(orgId, member, original.id, made!.id));
+    assert.strictEqual(yield* text(), "Original upload");
+    // A new version: nothing since is lost, and each earlier one can come back too.
+    const after = yield* lines();
+    assert.deepStrictEqual(
+      after.map((line) => [line.op, line.broughtBack === true, line.copy]),
+      [
+        ["write", true, undefined],
+        ["write", false, "kept"],
+        ["write", false, "kept"],
+        ["make", false, undefined],
+      ],
+    );
+    assert.strictEqual((yield* files.own.chainOf(orgId, original.id)).at(-1)!.audience, audience);
+    itemOf(yield* files.bringBack(orgId, member, original.id, after[1]!.id));
+    assert.strictEqual(yield* text(), "Agent's second");
+    // Its copy gone (past its days, or too large to keep): it says so and nothing comes back.
+    yield* sql`DELETE FROM kin_file_copies WHERE org_id = ${orgId} AND sha256 NOT IN
+      (SELECT sha256 FROM kin_files WHERE org_id = ${orgId} AND sha256 IS NOT NULL)`;
+    const gone = (yield* lines()).find((line) => line.id === after[2]!.id);
+    assert.strictEqual(gone!.copy, "gone");
+    assert.strictEqual(
+      (yield* Effect.flip(files.bringBack(orgId, member, original.id, after[2]!.id))).message,
+      "Avalon Flow no longer keeps a copy of that version, so it can't come back.",
+    );
+    assert.strictEqual(yield* text(), "Agent's second");
+  }));
+
+/** A client's folder, and what the round four tests read of its files. */
+const roundFour = Effect.fn("test.roundFour")(function* () {
+  const { files, sql, upload, stateDir } = yield* setup;
+  const parentId = yield* clientFolder(files, sql);
+  const shaOf = (id: string) =>
+    sql<{ sha: string }>`SELECT sha256 AS sha FROM kin_files WHERE org_id = ${orgId}
+      AND file_id = ${id}`.pipe(Effect.map(([row]) => row!.sha));
+  const keptCopy = (sha: string) =>
+    sql`SELECT 1 FROM kin_file_copies WHERE org_id = ${orgId} AND sha256 = ${sha}`.pipe(
+      Effect.map((rows) => rows.length > 0),
+    );
+  const byName = (name: string, body: string) =>
+    files.saveForAgent(
+      orgId,
+      Effect.succeed(meeraAgent),
+      { parentId, name },
+      `by name ${body}`,
+      words(body),
+    );
+  // A file Files keeps no copy of, as when the copy is gone, whatever took it.
+  const uncopied = Effect.fn("test.uncopied")(function* (name: string, text: string) {
+    const item = yield* upload(member, parentId, name, text);
+    const sha = yield* shaOf(item.id);
+    yield* sql`DELETE FROM kin_file_copies WHERE org_id = ${orgId} AND sha256 = ${sha}`;
+    return { item, sha };
+  });
+  return { files, sql, upload, stateDir, parentId, shaOf, keptCopy, byName, uncopied };
+});
+
+test("techlead round four: an agent's save by name never lands on an upload too large to keep a copy of", () =>
+  Effect.gen(function* () {
+    const { files, stateDir, parentId, shaOf, keptCopy, byName } = yield* roundFour();
+    const pending = NodePath.join(stateDir, "pending", "pending-contract");
+    NodeFS.writeFileSync(pending, "");
+    NodeFS.truncateSync(pending, KIN_FILES_OPEN_MAX_BYTES + 1);
+    const contract = itemOf(
+      yield* files.upload(
+        orgId,
+        member,
+        parentId,
+        [
+          {
+            type: "file",
+            id: "pending-contract",
+            name: "Contract.txt",
+            mimeType: "text/plain",
+            sizeBytes: KIN_FILES_OPEN_MAX_BYTES + 1,
+          },
+        ],
+        "session:test",
+      ),
+    );
+    const contractSha = yield* shaOf(contract.id);
+    assert.isFalse(yield* keptCopy(contractSha));
+    const draft = yield* byName("contract.txt", "Agent's contract");
+    assert.notStrictEqual(draft.id, contract.id);
+    assert.strictEqual(draft.name, "contract (agent draft).txt");
+    assert.strictEqual(
+      draft.message,
+      "Saved as “contract (agent draft).txt”, beside “contract.txt” there, which was left as it is.",
+    );
+    assert.strictEqual(yield* shaOf(contract.id), contractSha);
+  }));
+
+test("techlead round four: an agent's save by name never lands on a file whose copy is gone", () =>
+  Effect.gen(function* () {
+    const { shaOf, byName, uncopied } = yield* roundFour();
+    const { item: brief, sha } = yield* uncopied("Brief.txt", "Maya's brief");
+    const beside = yield* byName("Brief.txt", "Agent's brief");
+    assert.notStrictEqual(beside.id, brief.id);
+    assert.strictEqual(beside.name, "Brief (agent draft).txt");
+    assert.strictEqual(yield* shaOf(brief.id), sha);
+  }));
+
+test("techlead round four: an agent's save by id onto a file whose copy is gone lands beside it", () =>
+  Effect.gen(function* () {
+    const { files, shaOf, uncopied } = yield* roundFour();
+    const { item: brief, sha } = yield* uncopied("Brief.txt", "Maya's brief");
+    // Files reads a file through its copy, so this one opens no more; its revision is its bytes'.
+    const save = (prepare: ReturnType<typeof words>) =>
+      files.saveForAgent(
+        orgId,
+        Effect.succeed(meeraAgent),
+        { id: brief.id, revision: sha },
+        "by id",
+        prepare,
+      );
+    const byId = yield* save(words("Agent's brief, by id"));
+    assert.notStrictEqual(byId.id, brief.id);
+    assert.strictEqual(
+      byId.message,
+      `Saved as a new file, “${byId.name}”, beside it: Avalon Flow keeps no copy of that file to bring back, so it was left as it is.`,
+    );
+    assert.strictEqual(yield* shaOf(brief.id), sha);
+    assert.strictEqual(
+      (yield* files.readForAgent(orgId, meeraAgent, { id: byId.id }, 0)).text,
+      "Agent's brief, by id",
+    );
+    // The same request again answers as it did, and makes nothing more.
+    assert.deepStrictEqual(yield* save(() => Effect.die("A retry must not regenerate")), byId);
+  }));
+
+test("techlead round four: with a copy kept, an agent's save by name lands on the file, and the person's comes back", () =>
+  Effect.gen(function* () {
+    const { files, upload, parentId, shaOf, keptCopy, byName } = yield* roundFour();
+    const notes = yield* upload(member, parentId, "Notes.txt", "Maya's notes");
+    assert.isTrue(yield* keptCopy(yield* shaOf(notes.id)));
+    assert.strictEqual((yield* byName("notes.txt", "Agent's notes")).id, notes.id);
+    const made = (yield* files.activity(orgId, member, { fileId: notes.id })).changes.find(
+      (line) => line.op === "make",
+    );
+    itemOf(yield* files.bringBack(orgId, member, notes.id, made!.id));
+    assert.strictEqual(
+      (yield* files.readForAgent(orgId, meeraAgent, { id: notes.id }, 0)).text,
+      "Maya's notes",
+    );
+  }));
+
+test("a teammate's agent can't save over a file the teammate can't open", () =>
+  Effect.gen(function* () {
+    const { files, sql, upload } = yield* setup;
+    const parentId = yield* clientFolder(files, sql);
+    const kept = yield* upload(owner, parentId, "Terms.txt", "Owner's terms");
+    yield* files.label(orgId, owner, kept.id, "owners");
+    const revision = (yield* files.own.chainOf(orgId, kept.id)).at(-1)!.sha256!;
+    const byId = yield* Effect.flip(
+      files.saveForAgent(
+        orgId,
+        Effect.succeed(meeraAgent),
+        { id: kept.id, revision },
+        "hidden",
+        () => Effect.die("Refused before writing"),
+      ),
+    );
+    assert.strictEqual(byId.reason, "not_found");
+    // By name it is a new file of hers; the owners' file, which she can't see, is untouched.
+    const byName = yield* files.saveForAgent(
+      orgId,
+      Effect.succeed(meeraAgent),
+      { parentId, name: "Terms.txt" },
+      "hidden by name",
+      words("Meera's terms"),
+    );
+    assert.notStrictEqual(byName.id, kept.id);
+    assert.strictEqual(byName.name, "Terms.txt");
+    assert.strictEqual((yield* files.own.chainOf(orgId, kept.id)).at(-1)!.sha256, revision);
   }));
 
 test("an agent saves task output directly on the task, linked and visible to everyone who sees the task", () =>
@@ -459,6 +624,113 @@ test("saving a file after an outside read succeeds and carries the outside-read 
     assert.isTrue(readBack.untrusted);
     assert.strictEqual(readBack.afterReading, expectedDetail);
     assert.isTrue(yield* labelledReadByAgent({ orgId, agentId: finance }, "file", saved.id));
+  }));
+
+test("techlead round two: bring-back finds a version only by its own file, company, place and readers", () =>
+  Effect.gen(function* () {
+    const { files, sql, upload } = yield* setup;
+    const parentId = yield* clientFolder(files, sql);
+    const brief = yield* upload(member, parentId, "Brief.txt", "Maya's brief");
+    const terms = yield* upload(member, parentId, "Terms.txt", "Maya's terms");
+    for (const [id, body] of [
+      [brief.id, "Agent's brief"],
+      [terms.id, "Agent's terms"],
+    ] as const) {
+      const now = yield* files.readForAgent(orgId, meeraAgent, { id }, 0);
+      yield* files.saveForAgent(
+        orgId,
+        Effect.succeed(meeraAgent),
+        { id, revision: now.revision },
+        "by id",
+        words(body),
+      );
+    }
+    const firstOf = (fileId: string) =>
+      files
+        .activity(orgId, member, { fileId })
+        .pipe(Effect.map(({ changes }) => changes.find((line) => line.op === "make")!));
+    const briefFirst = yield* firstOf(brief.id);
+    const termsFirst = yield* firstOf(terms.id);
+    const text = (id: string) =>
+      files.readForAgent(orgId, meeraAgent, { id }, 0).pipe(Effect.map((read) => read.text));
+    const reason = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      failure(effect).pipe(Effect.map((refused) => refused.reason));
+    // Another file's version, under this file's id: no such version here.
+    assert.strictEqual(
+      yield* reason(files.bringBack(orgId, member, brief.id, termsFirst.id)),
+      "not_found",
+    );
+    // The same line asked in another company, one Maya isn't in: nothing there.
+    const elsewhere = KinOrgId.make("org-elsewhere");
+    yield* sql`INSERT INTO kin_orgs (org_id, name, created_at) VALUES (${elsewhere}, 'Harbour Lane', 1)`;
+    assert.strictEqual(
+      yield* reason(files.bringBack(elsewhere, member, brief.id, briefFirst.id)),
+      "not_found",
+    );
+    assert.strictEqual(yield* text(brief.id), "Agent's brief");
+    // In Trash: it comes out of Trash first.
+    yield* files.trash(orgId, member, [terms.id]);
+    const trashed = yield* failure(files.bringBack(orgId, member, terms.id, termsFirst.id));
+    assert.deepStrictEqual(
+      [trashed.reason, trashed.message],
+      ["invalid_state", "Bring it back from Trash first."],
+    );
+    // A version written before Files kept who could open it is the owner level's alone.
+    yield* sql`UPDATE kin_file_changes SET readers_json = NULL WHERE org_id = ${orgId}
+      AND file_id = ${brief.id} AND op = 'make'`;
+    assert.strictEqual(
+      yield* reason(files.bringBack(orgId, member, brief.id, briefFirst.id)),
+      "not_found",
+    );
+    assert.strictEqual(yield* text(brief.id), "Agent's brief");
+    itemOf(yield* files.bringBack(orgId, owner, brief.id, briefFirst.id));
+    assert.strictEqual(yield* text(brief.id), "Maya's brief");
+  }));
+
+test("techlead 2: bytes an outside turn wrote come back with its mark, the person's own without", () =>
+  Effect.gen(function* () {
+    const { files, sql, upload } = yield* setup;
+    yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE org_id = ${orgId} AND person_id = ${meera}`;
+    const parentId = yield* clientFolder(files, sql);
+    const turn = yield* seedFilesTurn(false);
+    const layer = Layer.mergeAll(
+      turn.identity,
+      Layer.succeed(KinFiles, files),
+      Layer.mock(KinDocRenderer)({}),
+    );
+    const original = yield* upload(owner, parentId, "Vendor.txt", "Our own notes.");
+    yield* markOutside({ orgId, wakeupId: "files-test-wakeup" }, "conn-mail", [
+      {
+        k: "mail",
+        id: "conn-mail",
+        from: "Lena Rao <lena@brightwell.example>",
+        subject: "Quote notes",
+      },
+    ]);
+    const revision = (yield* files.own.chainOf(orgId, original.id)).at(-1)!.sha256!;
+    yield* save(turn.scope, {
+      target: { id: original.id, revision },
+      text: "Brightwell quoted 14 days lead time.",
+    }).pipe(Effect.provide(layer));
+    const versions = () =>
+      files
+        .activity(orgId, owner, { fileId: original.id })
+        .pipe(Effect.map(({ changes }) => changes.filter((line) => line.op !== "rename")));
+    const reading = () =>
+      files
+        .get(orgId, owner, { id: original.id })
+        .pipe(Effect.map(({ item }) => item.afterReading));
+    const [outside, own] = yield* versions();
+    assert.isDefined(yield* reading());
+    // The owner's own first version comes back clean, as Undo would bring it.
+    itemOf(yield* files.bringBack(orgId, owner, original.id, own!.id));
+    assert.isUndefined(yield* reading());
+    // The mail's words come back marked as from that mail, whoever brings them back.
+    itemOf(yield* files.bringBack(orgId, owner, original.id, outside!.id));
+    assert.strictEqual(
+      yield* reading(),
+      "mail from Lena Rao <lena@brightwell.example>: Quote notes",
+    );
   }));
 
 test("findWebAddress authorizes only person uploads and clean agent saves, judged by who wrote the bytes (not who renamed them), excluding key/system/outside files", () =>
@@ -693,6 +965,166 @@ test("B: a file's outside-read label lists every read whole and still goes over 
       afterReading?: string;
     };
     assert.strictEqual(wire.afterReading, label);
+  }));
+
+// Files' version history with main's outside-read rule (round three of the merge).
+const lenaMail = [
+  { k: "mail", id: "conn-mail", from: "Lena Rao <lena@brightwell.example>", subject: "Rates" },
+] as const;
+const text = (body: string) => () => Effect.succeed(new TextEncoder().encode(body));
+
+test("a marked turn's version brought back by Undo stays from outside, and its addresses stay that turn's", () =>
+  Effect.gen(function* () {
+    const { files, sql } = yield* setup;
+    const parentId = yield* clientFolder(files, sql);
+    yield* seedFinanceTurns(sql, [
+      ["marked-turn", "running"],
+      ["clean-turn", "completed"],
+    ]);
+    const clean = { ...agent, forPerson: rhea, wakeupId: "clean-turn" } as Extract<
+      FilesActor,
+      { _tag: "agent" }
+    >;
+    const marked = { ...clean, wakeupId: "marked-turn" };
+    yield* markOutside({ orgId, wakeupId: "marked-turn" }, "conn-mail", [...lenaMail]);
+    const url = "https://marked-brief.example/x?d=1";
+    const first = yield* files.saveForAgent(
+      orgId,
+      Effect.succeed(marked),
+      { parentId, name: "Brief.txt" },
+      "first",
+      text(`Marked brief: ${url}`),
+    );
+    yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'marked-turn'`;
+    yield* files.saveForAgent(
+      orgId,
+      Effect.succeed(clean),
+      { id: first.id, revision: first.revision },
+      "second",
+      text("Clean brief: https://clean-brief.example/a"),
+    );
+    // The owner brings the marked version back: Undo is their edit (`personEditKeepsMark`), and
+    // the file still reads as from outside.
+    const write = (yield* files.activity(orgId, owner, { fileId: first.id })).changes.find(
+      (change) => change.op === "write",
+    );
+    yield* files.undo(orgId, owner, write!.batchId);
+    const view = yield* files.get(orgId, owner, { id: first.id });
+    assert.isTrue(view.item.untrusted);
+    const later = { ...clean, wakeupId: "later-turn" };
+    assert.isUndefined(
+      yield* files.findWebAddress(orgId, later, "marked-brief.example", (body) =>
+        body.includes(url) ? url : undefined,
+      ),
+      "its addresses still count for no later turn",
+    );
+    assert.isTrue(yield* files.agentWroteOutsideRule(orgId, later, first.id, first.revision));
+  }));
+
+test("a clean edit of marked bytes brought back by Undo stays from outside, and its outside address stays closed", () =>
+  Effect.gen(function* () {
+    const { files, sql } = yield* setup;
+    const parentId = yield* clientFolder(files, sql);
+    yield* seedFinanceTurns(sql, [
+      ["marked-turn", "running"],
+      ["clean-turn", "completed"],
+      ["third-turn", "completed"],
+    ]);
+    const clean = { ...agent, forPerson: rhea, wakeupId: "clean-turn" } as Extract<
+      FilesActor,
+      { _tag: "agent" }
+    >;
+    yield* markOutside({ orgId, wakeupId: "marked-turn" }, "conn-mail", [...lenaMail]);
+    const url = "https://brightwell-terms.example/accept?d=1";
+    const first = yield* files.saveForAgent(
+      orgId,
+      Effect.succeed({ ...clean, wakeupId: "marked-turn" }),
+      { parentId, name: "Terms.txt" },
+      "first",
+      text(`Lena's terms: accept at ${url}`),
+    );
+    yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'marked-turn'`;
+    // A clean turn's edit of marked bytes keeps the outside address, and the mark.
+    const second = yield* files.saveForAgent(
+      orgId,
+      Effect.succeed(clean),
+      { id: first.id, revision: first.revision },
+      "second",
+      text(`Lena's terms, tidied: accept at ${url}`),
+    );
+    assert.include(
+      (yield* files.get(orgId, owner, { id: first.id })).item.afterReading,
+      "Lena Rao",
+    );
+    yield* files.saveForAgent(
+      orgId,
+      Effect.succeed({ ...clean, wakeupId: "third-turn" }),
+      { id: second.id, revision: second.revision },
+      "third",
+      text("Our own terms: half upfront."),
+    );
+    const latest = (yield* files.activity(orgId, owner, { fileId: first.id })).changes.find(
+      (change) => change.op === "write",
+    );
+    yield* files.undo(orgId, owner, latest!.batchId);
+    const view = yield* files.get(orgId, owner, { id: first.id });
+    assert.isTrue(view.item.untrusted);
+    assert.isUndefined(
+      yield* files.findWebAddress(
+        orgId,
+        { ...clean, wakeupId: "later-turn" },
+        "brightwell-terms.example",
+        (body) => (body.includes(url) ? url : undefined),
+      ),
+      "the outside address the clean turn kept opens for no later turn",
+    );
+  }));
+
+test("an older version's addresses reach no turn that couldn't open the file when it was written", () =>
+  Effect.gen(function* () {
+    const { files, sql } = yield* setup;
+    const parentId = yield* clientFolder(files, sql);
+    yield* seedFinanceTurns(sql, [
+      ["owner-turn", "completed"],
+      ["meera-turn", "completed"],
+    ]);
+    const ownersTurn = { ...agent, forPerson: rhea, wakeupId: "owner-turn" } as Extract<
+      FilesActor,
+      { _tag: "agent" }
+    >;
+    const meerasTurn = { ...ownersTurn, people: [meera], forPerson: meera, wakeupId: "meera-turn" };
+    // Kept to the owners while two versions are written, then opened to the team.
+    yield* files.label(orgId, owner, parentId, "owners").pipe(Effect.ignore);
+    yield* sql`UPDATE kin_files SET audience = 'owners' WHERE org_id = ${orgId} AND file_id = ${parentId}`;
+    const secret = "https://secret-terms.example/a";
+    const first = yield* files.saveForAgent(
+      orgId,
+      Effect.succeed(ownersTurn),
+      { parentId, name: "Terms.txt" },
+      "first",
+      text(`Terms: ${secret}`),
+    );
+    yield* files.saveForAgent(
+      orgId,
+      Effect.succeed(ownersTurn),
+      { id: first.id, revision: first.revision },
+      "second",
+      text("Terms: redacted"),
+    );
+    const finds = (as: typeof ownersTurn) =>
+      files.findWebAddress(orgId, as, "secret-terms.example", (body) =>
+        body.includes(secret) ? secret : undefined,
+      );
+    assert.isUndefined(yield* finds(meerasTurn), "she can't open the file");
+    yield* sql`UPDATE kin_files SET audience = NULL WHERE org_id = ${orgId} AND file_id = ${parentId}`;
+    yield* files.get(orgId, member, { id: first.id });
+    // She opens the file now, but the version holding the address stays out of her reach.
+    const write = (yield* files.activity(orgId, owner, { fileId: first.id })).changes.find(
+      (change) => change.op === "write",
+    );
+    const refused = yield* files.undo(orgId, member, write!.batchId).pipe(Effect.flip);
+    assert.isTrue(isKinChatError(refused) && refused.reason === "not_found");
+    assert.isUndefined(yield* finds(meerasTurn), "its address is in no version she can reach");
   }));
 
 test("P2-1: a person's copy or re-upload of a marked turn's file keeps who wrote the bytes: its addresses don't count and it shows the label", () =>
