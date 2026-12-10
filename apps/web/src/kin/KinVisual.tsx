@@ -319,8 +319,9 @@ function KinVisualBlockedHost(props: {
 }
 
 /**
- * A page built after an outside read loads nothing from outside until someone who sees it taps,
- * as an outside picture in such a turn's message does. The server keeps the tap and decides.
+ * A page built after an outside read loads nothing from outside until this viewer taps, as an
+ * outside picture in such a turn's message does: the tap is a token for this viewer's session
+ * alone, and the server checks it on every serve. Nothing is kept for anyone else.
  */
 function KinVisualOutsideWaits(props: {
   readonly environmentId: EnvironmentId;
@@ -518,8 +519,8 @@ export function KinVisual(props: {
           </Tooltip>
         )}
       </div>
-      {/* Waiting, the box holds only its notice; the page draws out of sight meanwhile, so its
-          height is known and the box takes it in one step after the tap. */}
+      {/* Waiting, the box holds only its notice and none of the page is sent. After the tap the
+          page loads out of sight, and the box takes the height it reports in one step. */}
       <div
         ref={observeBox}
         className={hidden ? "relative" : undefined}
@@ -540,7 +541,11 @@ export function KinVisual(props: {
               if (!frozen) setContentHeight(next);
               setOpening(false);
             }}
-            onWaits={() => setWaits(true)}
+            onWaits={() => {
+              // Served waiting again (a reload after the tap): the notice is live again.
+              setWaits(true);
+              setOpening(false);
+            }}
             onBlockedHost={(host) => {
               // A waiting page asks for nothing: the tap below is what lets it load.
               if (!declined && !waits) setBlocked((held) => held ?? host);

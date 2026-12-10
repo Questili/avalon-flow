@@ -460,8 +460,8 @@ export const KinVisual = memo(function KinVisual(props: {
           </Pressable>
         ) : null}
       </View>
-      {/* Waiting, the box holds only its notice; the page draws out of sight meanwhile, so its
-          height is known and the box takes it in one step after the tap. */}
+      {/* Waiting, the box holds only its notice and none of the page is sent. After the tap the
+          page loads out of sight, and the box takes the height it reports in one step. */}
       <View
         style={hidden && showing ? undefined : { height }}
         onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
@@ -484,7 +484,11 @@ export const KinVisual = memo(function KinVisual(props: {
                 if (!frozen) setContentHeight(next);
                 setOpening(false);
               }}
-              onWaits={() => setWaits(true)}
+              onWaits={() => {
+                // Served waiting again (a reload after the tap): the notice is live again.
+                setWaits(true);
+                setOpening(false);
+              }}
               onBlockedHost={(host) => {
                 // A waiting page asks for nothing: the tap below is what lets it load.
                 if (!declined && !waits) setBlocked((held) => held ?? host);

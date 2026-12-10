@@ -17,9 +17,9 @@ const rowTop = (row: ComponentRef<typeof Pressable>) =>
   new Promise<number | null>((resolve) => row.measureInWindow((_x, top) => resolve(top)));
 
 /**
- * A page built after an outside read loads nothing from outside until someone who sees it taps,
- * as an outside picture in such a turn's message does, and in the same look. The server keeps the
- * tap and decides.
+ * A page built after an outside read loads nothing from outside until this viewer taps, as an
+ * outside picture in such a turn's message does, and in the same look: the tap is a token for
+ * this viewer's session alone, which the server checks on every serve.
  */
 export function KinVisualOutsideWaits(props: {
   readonly environmentId: EnvironmentId;

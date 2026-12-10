@@ -461,3 +461,16 @@ it("an open page loads again when the company's chart rule moves, with nobody re
   await screen.show(shown);
   expect(frames.get(screen.uri(0))!.mount).not.toBe(before);
 });
+
+it("a tapped page served waiting again offers its tap again, never a stuck notice", async () => {
+  place.sealed = false;
+  await using screen = await stack(two("again"));
+  await screen.post(1, { type: "waits" });
+  await screen.wait(KIN_SETTLE_MS);
+  const load = () => button(screen.host, KIN_OUTSIDE_MEDIA_COPY.page.load)!;
+  await act(async () => load().click());
+  expect(load().disabled).toBe(true);
+  // The reload came back waiting: the notice is live again.
+  await screen.post(1, { type: "waits" }, `${screen.uri(1)}?tap=viewer-own-tap`);
+  expect(load().disabled).toBe(false);
+});

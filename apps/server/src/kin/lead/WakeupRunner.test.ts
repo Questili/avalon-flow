@@ -105,7 +105,6 @@ import {
   outsideStamp,
   OUTSIDE_TOOLS,
   outsideToolAllowed,
-  stampKey,
 } from "./OutsideContent.ts";
 import { recordUse } from "../host/cacheParts.ts";
 import { onPersonJoined } from "./ChatSharing.ts";
@@ -299,8 +298,38 @@ const taskNotice = Effect.fn("test.taskNotice")(function* (
   const sink = yield* EventSink.EventSinkV2;
   const notice = MessageId.make(`delegated-completion:${key}`);
   const completion = { generation: 1, taskIds: [NodeId.make(`task-${key}`)] };
+  const now = yield* DateTime.now;
   yield* sink.write({
     events: [
+      // The task itself, as a delegation records it: linked to its own run, which read nothing.
+      {
+        id: EventId.make(`task-linked:${key}`),
+        type: "subagent.updated",
+        threadId,
+        runId: parent.id,
+        occurredAt: now,
+        payload: {
+          id: NodeId.make(`task-${key}`),
+          threadId,
+          runId: parent.id,
+          parentNodeId: NodeId.make(`task-parent-${key}`),
+          origin: "app_owned",
+          createdBy: "agent",
+          driver: ProviderDriverKind.make("codex"),
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          providerThreadId: null,
+          childThreadId: ThreadId.make(`child-task-${key}`),
+          nativeTaskRef: null,
+          prompt: "Invented: tidy the notes",
+          title: null,
+          model: null,
+          status: "completed",
+          result: null,
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+        },
+      },
       {
         id: EventId.make(`task-delivery-ready:${key}`),
         type: "run.updated",
@@ -10038,6 +10067,13 @@ describe("WakeupRunner", () => {
       "local-marks",
     ],
     ["fails a finished task at the run attempt limit", true, true, false, "exhausted"],
+    [
+      "a finished task whose own run read outside text is outside-read from its claim",
+      true,
+      false,
+      false,
+      "child-read",
+    ],
   ] as const)("%s", ([, live, outside, sensitive, timing]) =>
     Effect.gen(function* () {
       const startsDuringPreparation = timing === "late";
@@ -10138,6 +10174,10 @@ describe("WakeupRunner", () => {
         assert.strictEqual(source.outsideRead, outside);
         assert.strictEqual(source.sensitive, sensitive);
         const task = yield* taskNotice(threadId, parent, "1");
+        // The task's own run read a web page: its finish carries that mark to whoever answers it.
+        if (timing === "child-read")
+          yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
+            VALUES (${orgId}, 'task:child-task-1', 0, 'web:child.example.com')`;
         let noticeRunId: RunId | undefined;
         const dispatch = Effect.gen(function* () {
           const { run: noticeRun, message } = yield* task.dispatch;
@@ -10299,13 +10339,7 @@ describe("WakeupRunner", () => {
             wakeupId: "fresh-probe",
             eventIds,
           });
-          // Only the finish's own mark: this invented task has no link to its run, so it fails
-          // closed (`finishedTasksStamp`). Nothing the preparation marked stuck to either event.
-          assert.deepStrictEqual(
-            eventStamps.map((row) => stampKey(String(row.outside_from))),
-            ["delegated-task"],
-          );
-          assert.strictEqual(stamp === undefined ? undefined : stampKey(stamp), "delegated-task");
+          assert.deepStrictEqual({ eventStamps, stamp }, { eventStamps: [], stamp: undefined });
           if (timing === "ends") {
             yield* Fiber.join(yield* run());
             const retry = (yield* wakeupRows).at(-1)!;
@@ -10361,6 +10395,14 @@ describe("WakeupRunner", () => {
           assert.notStrictEqual(runs[2]!.providerThreadId, parent.providerThreadId);
         }
         assert.deepStrictEqual(calls, ["allowed"]);
+        if (timing === "child-read") {
+          // Marked at the claim, before preparation finished and before the prompt was built.
+          assert.isTrue(early!.outsideRead);
+          assert.include(early!.stamp, "web:child.example.com");
+          assert.isTrue((yield* marks(wakeups[1]!.wakeupId)).outsideRead);
+          assert.deepStrictEqual(refusals, [SESSION_REFUSAL.outside]);
+          return;
+        }
         assert.deepStrictEqual(
           { early, marks: yield* marks(wakeups[1]!.wakeupId), refusals },
           {

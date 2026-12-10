@@ -19,7 +19,13 @@ import { MCP_APP_MAX_HTML_BYTES } from "@t3tools/shared/mcpApp";
 import serverPackage from "../package.json" with { type: "json" };
 import { ASSET_ROUTE_PREFIX, issueAssetUrl } from "./assets/AssetAccess.ts";
 
-import { AuthKinChatScope, AuthSessionId, KinOrgId, KinPersonId } from "@t3tools/contracts";
+import {
+  AuthKinChatScope,
+  AuthSessionId,
+  KinChatError,
+  KinOrgId,
+  KinPersonId,
+} from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NativeAppIconResolver from "./assets/NativeAppIconResolver.ts";
@@ -68,6 +74,7 @@ describe("Kin chat file URLs", () => {
       const allowedHosts: Array<string> = [];
       // Sealed for most of this test; the end opens it as a company that never sealed would be.
       const seal = { on: true };
+      const sourcesFail = { on: false };
       const member = AuthSessionId.make("member-session");
       const memberB = AuthSessionId.make("member-b-session");
       const outsider = AuthSessionId.make("outsider-session");
@@ -107,14 +114,18 @@ describe("Kin chat file URLs", () => {
                   people.some((person) => inChat.has(person.personId)),
               ),
             visualSources: () =>
-              Effect.succeedSome({
-                orgId,
-                files: [
-                  { attachmentId: kinFileId, mimeType: "image/png" },
-                  { attachmentId: documentId, mimeType: "application/pdf" },
-                  { attachmentId: audioId, mimeType: "audio/mpeg; charset=binary" },
-                ],
-              }),
+              sourcesFail.on
+                ? Effect.fail(
+                    new KinChatError({ reason: "unavailable", message: "Invented outage." }),
+                  )
+                : Effect.succeedSome({
+                    orgId,
+                    files: [
+                      { attachmentId: kinFileId, mimeType: "image/png" },
+                      { attachmentId: documentId, mimeType: "application/pdf" },
+                      { attachmentId: audioId, mimeType: "audio/mpeg; charset=binary" },
+                    ],
+                  }),
           }),
           Layer.mock(KinVisualHosts)({
             served: () => Effect.succeed(seal.on ? allowedHosts : KIN_VISUAL_OPEN),
@@ -360,6 +371,13 @@ describe("Kin chat file URLs", () => {
       // A decision that can't be found keeps the page waiting.
       yield* sql`DELETE FROM kin_visual_outside WHERE attachment_id = ${visualId}`;
       expect((yield* page("?frame=1", frame)).policy).toBe(closed);
+      // A sources lookup that fails serves the page as one that waits: none of it is sent.
+      sourcesFail.on = true;
+      const unread = yield* page("?frame=1", frame);
+      expect(unread.policy).toBe(closed);
+      expect(unread.body).toBe("<!doctype html><title>Waiting</title>");
+      expect((yield* page("")).body).toBe(kinVisualOuterDocument(true));
+      sourcesFail.on = false;
       // The rest of this test serves the page as one that never waited.
       yield* sql`INSERT INTO kin_visual_outside (org_id, attachment_id, load)
         VALUES (${orgId}, ${visualId}, 'auto')`;

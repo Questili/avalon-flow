@@ -113,6 +113,12 @@ const PAGE_ADDRESS = "https://kin-visual-page.invalid/";
 export const decideComposedPage = Effect.fn("KinOutsideMedia.decidePage")(function* (
   context: MessageAuthorContext,
 ) {
+  // A finished task's text may have reached this turn's run before Kin saw its notice.
+  if (context.authorKind === "agent" && context.postingWakeupId !== null) {
+    // Loaded here: the lead's modules import this one.
+    const { absorbFinishedTasks } = yield* Effect.promise(() => import("../lead/outsideWork.ts"));
+    yield* absorbFinishedTasks({ orgId: context.orgId, wakeupId: context.postingWakeupId });
+  }
   return (yield* decideAddress(context, PAGE_ADDRESS)).load;
 });
 

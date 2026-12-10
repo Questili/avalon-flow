@@ -137,7 +137,8 @@ export interface KinVisualSources {
   readonly waits: boolean;
 }
 
-const NO_SOURCES: KinVisualSources = { hosts: [], files: [], waits: false };
+// A lookup that fails or finds nothing serves the page as one that waits: none of it is sent.
+const NO_SOURCES: KinVisualSources = { hosts: [], files: [], waits: true };
 /** A logo bigger than this is left out of a chat's page rather than inlined into every load. */
 const INLINE_LOGO_BYTES = 512 * 1024;
 
@@ -163,7 +164,7 @@ const visualBrand = Effect.fn("Kin.visualBrand")(function* (orgId: KinOrgId) {
 
 /**
  * What a chat's page may load besides itself. A failed lookup yields nothing, so the page is
- * then served with no outside host and no chat file.
+ * then served as one that waits: none of it is sent.
  */
 export const kinVisualSources = Effect.fn("Kin.visualSources")(function* (attachmentId: string) {
   const kin = yield* Effect.serviceOption(KinServer);

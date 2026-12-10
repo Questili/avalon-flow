@@ -6,6 +6,8 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Predicate from "effect/Predicate";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -472,3 +474,39 @@ export const finishedTasksStamp = Effect.fn("KinOutsideWork.finishedTasksStamp")
     ? undefined
     : outsideSource(stampKey(first), stamps.flatMap(stampReads));
 });
+
+/**
+ * The finished tasks whose notices reached a turn's own run (T3 steers one into a run already
+ * going, or starts the run with it): the turn carries their marks. Read where a turn's page is
+ * decided, so the decision never depends on when Kin saw the notice. A lookup that fails counts
+ * as read.
+ */
+const decodeTaskIds = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Array(Schema.String)),
+);
+
+export const absorbFinishedTasks = Effect.fn("KinOutsideWork.absorbFinishedTasks")(
+  function* (turn: { readonly orgId: KinOrgId; readonly wakeupId: string }) {
+    const sql = yield* SqlClient.SqlClient;
+    const notices = yield* sql<{ threadId: string; taskIds: string | null }>`
+    SELECT m.thread_id AS "threadId",
+      json_extract(m.payload_json, '$.delegatedCompletion.taskIds') AS "taskIds"
+    FROM kin_wakeups w
+    JOIN orchestration_v2_projection_messages m ON m.run_id = w.run_id
+    WHERE w.org_id = ${turn.orgId} AND w.wakeup_id = ${turn.wakeupId}
+      AND json_extract(m.payload_json, '$.delegatedCompletion') IS NOT NULL
+    ORDER BY m.message_id`.pipe(Effect.option);
+    if (notices._tag === "None") {
+      yield* markOutside(turn, UNKNOWN_TASK_STAMP, undefined, "wakeup");
+      return;
+    }
+    for (const notice of notices.value) {
+      const taskIds = Option.getOrElse(decodeTaskIds(notice.taskIds ?? "[]"), () => []);
+      const stamp =
+        taskIds.length === 0
+          ? UNKNOWN_TASK_STAMP
+          : yield* finishedTasksStamp(turn.orgId, ThreadId.make(notice.threadId), taskIds);
+      if (stamp !== undefined) yield* markOutside(turn, stamp, undefined, "wakeup");
+    }
+  },
+);

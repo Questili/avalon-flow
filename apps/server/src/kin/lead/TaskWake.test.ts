@@ -30,6 +30,7 @@ import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { ownerOnlyWakeup } from "./Audience.testkit.ts";
 import { KinEventQueue, layer as kinEventQueueLayer } from "./KinEventQueue.ts";
 import { hashedEventId } from "./eventIds.ts";
+import { outsideRead, outsideStamp } from "./OutsideContent.ts";
 import * as TaskWake from "./TaskWake.ts";
 
 const orgId = KinOrgId.make("org");
@@ -204,6 +205,58 @@ it.effect(
         "web:news.example.com",
       );
       assert.include(yield* finish("finish-unknown", ["never-linked"]), "delegated-task");
+    }).pipe(
+      Effect.provide(KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()))),
+    ),
+);
+
+it.effect(
+  "a marked task's notice steered into a turn already going marks that turn; a clean task's leaves it",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* ownerOnlyWakeup({ orgId, agentId, wakeupId: "w-seed" });
+      yield* sql`INSERT INTO kin_agent_threads (thread_id, org_id, agent_id, started_at)
+        VALUES (${leadThread}, ${orgId}, ${agentId}, '2026-11-08T00:00:00.000Z')`;
+      // The lead's turn is going: its run is the one T3 steers the notice into.
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, started_at, status,
+          event_ids, thread_id, run_id)
+        VALUES ('w-going', ${orgId}, ${agentId}, 'model', 0, 'running', '[]', ${leadThread},
+          'run-going')`;
+      const child = (id: string) =>
+        sql`INSERT INTO orchestration_v2_projection_subagents (subagent_id, thread_id, run_id,
+          parent_node_id, provider, child_thread_id, origin, status, updated_at, payload_json)
+          VALUES (${id}, ${leadThread}, 'delegating', 'node', 'codex', ${`child-of-${id}`},
+            'app_owned', 'completed', '', '{}')`;
+      yield* child("clean-task");
+      yield* child("read-task");
+      yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
+        VALUES (${orgId}, 'task:child-of-read-task', 0, 'web:news.example.com')`;
+      const wake = yield* TaskWake.make.pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            Layer.mock(KinEventQueue)({
+              enqueue: (event) => Effect.succeed({ event, duplicate: false }),
+            }),
+            Layer.mock(ThreadManagement.ThreadManagementService)({
+              getThreadRecords: () => Effect.succeed({ messages: [], runs: [] } as never),
+            }),
+          ),
+        ),
+      );
+      const steered = (id: string, taskId: string) =>
+        ({
+          ...message(id, "run-going"),
+          delegatedCompletion: {
+            parentRunId: RunId.make("delegating"),
+            generation: 1,
+            taskIds: [NodeId.make(taskId)],
+          },
+        }) as unknown as OrchestrationV2ConversationMessage;
+      yield* wake.enqueue(steered("steer-clean", "clean-task"));
+      assert.isFalse(yield* outsideRead({ orgId, wakeupId: "w-going" }));
+      yield* wake.enqueue(steered("steer-read", "read-task"));
+      assert.include(yield* outsideStamp({ orgId, wakeupId: "w-going" }), "web:news.example.com");
     }).pipe(
       Effect.provide(KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()))),
     ),

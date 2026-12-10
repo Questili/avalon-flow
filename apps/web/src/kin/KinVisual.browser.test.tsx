@@ -412,7 +412,7 @@ it("a waiting page's box holds only its notice, then takes the page's height in 
     expect(await commands.routedHits(PIN)).toBe(0);
     // Nor was the page itself asked for: none of its script runs before the tap.
     expect(await commands.routedHits(`${PAGE}?frame=1`)).toBe(0);
-    // The hidden page has measured itself meanwhile.
+    // The frame holds only the outer document, which says the page waits.
     await expect.poll(() => view.frame().getAttribute("src")).toContain(PAGE);
     const heights: Array<number> = [];
     const watched = view.box();
@@ -547,4 +547,15 @@ it("loads an open page again when the company's chart rule moves, with nobody re
   await act(() => appAtomRegistry.set(ruleMoves.atom as never, 1 as never));
   await expect.poll(() => view.screen.container.querySelector("iframe")).not.toBe(before);
   await act(() => appAtomRegistry.set(ruleMoves.atom as never, 0 as never));
+});
+
+it("a tapped page served waiting again offers its tap again, never a stuck notice", async () => {
+  const view = await visual([{ attachmentId: "outside-again", height: 200 }], false);
+  await using _screen = view.screen;
+  await view.post({ type: "waits" });
+  await tapLoad(view.screen);
+  await expect.poll(() => loadOutside(view.screen)?.disabled).toBe(true);
+  // The reload came back waiting (an expired tap, a page the rule now holds back).
+  await view.post({ type: "waits" });
+  await expect.poll(() => loadOutside(view.screen)?.disabled).toBe(false);
 });

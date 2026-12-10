@@ -86,6 +86,7 @@ import * as Service from "./KinChatService.ts";
 import { withLinks } from "./messageLinks.ts";
 import * as VisualHosts from "./KinVisualHosts.ts";
 import * as VisualOutside from "./visualOutside.ts";
+import { outsideStamp } from "../lead/OutsideContent.ts";
 import { KIN_VISUAL_OPEN } from "@t3tools/shared/kinVisual";
 import * as Presence from "../reply/KinPresence.ts";
 import * as ChatWake from "../lead/ChatWake.ts";
@@ -2031,6 +2032,58 @@ describe("KinChatService", () => {
         assert.deepStrictEqual(
           yield* service.visual(inTurn, { ...input, clientMessageId: "visual-plain" }),
           plain,
+        );
+      }).pipe(Effect.provide(attachmentLayer)),
+  );
+
+  it.effect(
+    "a page built in a turn a marked task's result was steered into waits, before Kin has queued the notice",
+    () =>
+      Effect.gen(function* () {
+        const { service, person, agent, chat } = yield* seed();
+        const sql = yield* SqlClient.SqlClient;
+        const [turn] = yield* sql<{ wakeupId: string; threadId: string | null }>`SELECT
+            wakeup_id AS "wakeupId", thread_id AS "threadId"
+          FROM kin_wakeups WHERE org_id = ${person.orgId} AND status = 'running'`;
+        const thread = turn!.threadId ?? "invented-lead-thread";
+        yield* sql`UPDATE kin_wakeups SET run_id = 'invented-going-run', thread_id = ${thread}
+          WHERE wakeup_id = ${turn!.wakeupId}`;
+        const inTurn = { ...agent, wakeupId: KinWakeupId.make(turn!.wakeupId) };
+        const page = (clientMessageId: string) =>
+          Effect.gen(function* () {
+            yield* service.visual(inTurn, {
+              chatId: chat.chatId,
+              clientMessageId,
+              intent: "answer",
+              title: "Map",
+              html: `<p>${clientMessageId}</p>`,
+            });
+            const [row] = yield* sql<{
+              attachmentId: string;
+            }>`SELECT attachment_id AS "attachmentId"
+              FROM kin_visual_outside WHERE org_id = ${person.orgId}
+              ORDER BY rowid DESC LIMIT 1`;
+            return row!.attachmentId;
+          });
+        assert.isFalse(yield* VisualOutside.visualPageWaits(person.orgId, yield* page("before")));
+        // A task the lead handed out read a web page in its own run, and T3 steered its result
+        // into this turn's run. Kin has not seen the notice yet.
+        yield* sql`INSERT INTO orchestration_v2_projection_subagents (subagent_id, thread_id,
+            run_id, parent_node_id, provider, child_thread_id, origin, status, updated_at,
+            payload_json)
+          VALUES ('invented-task', ${thread}, 'invented-delegating', 'node', 'codex',
+            'invented-child', 'app_owned', 'completed', '', '{}')`;
+        yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
+          VALUES (${person.orgId}, 'task:invented-child', 0, 'web:news.example.com')`;
+        yield* sql`INSERT INTO orchestration_v2_projection_messages (message_id, thread_id, run_id,
+            role, streaming, created_at, updated_at, payload_json)
+          VALUES ('invented-notice', ${thread}, 'invented-going-run', 'user', 0, '', '',
+            json_object('delegatedCompletion', json_object('generation', 1,
+              'taskIds', json_array('invented-task'))))`;
+        assert.isTrue(yield* VisualOutside.visualPageWaits(person.orgId, yield* page("after")));
+        assert.include(
+          yield* outsideStamp({ orgId: person.orgId, wakeupId: turn!.wakeupId }),
+          "web:news.example.com",
         );
       }).pipe(Effect.provide(attachmentLayer)),
   );
