@@ -6,7 +6,7 @@ import * as Queue from "effect/Queue";
 import * as TestClock from "effect/testing/TestClock";
 
 /** A push request's own timeout, which a transport's backoff wait is told apart from. */
-export const PUSH_REQUEST_TIMEOUT_MS = 10_000;
+const PUSH_REQUEST_TIMEOUT_MS = 10_000;
 
 /**
  * The test clock, saying each sleep asked of it on a queue first, so a test runs `effect`, lets

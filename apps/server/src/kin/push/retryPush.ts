@@ -9,10 +9,10 @@ export const isTransientPushStatus = (status: number) =>
   status === 0 || status === 429 || status >= 500;
 
 /** At most this many more tries after the first, waiting `PUSH_BACKOFF` between them. */
-export const PUSH_RETRIES = 2;
+const PUSH_RETRIES = 2;
 const PUSH_BACKOFF = [Duration.seconds(1), Duration.seconds(4)] as const;
 /** A gateway's Retry-After is honoured up to this, so a send never holds its slot for long. */
-export const PUSH_RETRY_AFTER_MAX = Duration.seconds(10);
+const PUSH_RETRY_AFTER_MAX = Duration.seconds(10);
 
 type Answer = { readonly status: number; readonly retryAfter?: Duration.Duration | undefined };
 

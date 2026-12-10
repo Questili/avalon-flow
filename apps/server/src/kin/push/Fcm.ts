@@ -38,8 +38,8 @@ export type KinFcmPush = {
 };
 
 /**
- * `status` 0 means Google never answered; `reason` is FCM's `errorCode`, else the error's status.
- * `retryAfter` is Google's `Retry-After` on a refusal that names one.
+ * `status` 0 means FCM never answered; `reason` is FCM's `errorCode`, else the error's status.
+ * `retryAfter` is FCM's `Retry-After` on a refusal that names one.
  */
 export type KinFcmResult = {
   readonly status: number;
@@ -154,12 +154,12 @@ export const makeFcmTransport = Effect.fn("KinFcm.makeTransport")(function* (
         }),
       ),
     ).pipe(Effect.orElseSucceed(() => ({ status: 0, body: null, retryAfter: undefined })));
-    // No answer, throttled or Google's own trouble is asked again; a refusal (400, 401, 403) isn't.
+    // No answer, throttling or the server's own trouble is asked again; a refusal (400, 401, 403) isn't.
     const answer = yield* Effect.flatMap(ask, (first) => retryTransient(ask, first));
     const token = field(answer.body, "access_token");
     const lasts = field(answer.body, "expires_in");
     if (isTransientPushStatus(answer.status)) {
-      yield* Effect.logWarning("Kin couldn't get an FCM access token from Google.", {
+      yield* Effect.logWarning("Kin couldn't get an FCM access token.", {
         status: answer.status,
       });
       return undefined;
