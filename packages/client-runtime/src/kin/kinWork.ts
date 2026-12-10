@@ -32,6 +32,7 @@ import {
   KIN_WORK_STEPS_MAX,
   KIN_DISMISSED_FIELD,
   KIN_TAKEN_DEFAULT_FIELD,
+  kinOwnerLevel,
   kinWhenFormat,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -330,6 +331,9 @@ export function kinWorkNames(input: {
   readonly readerZone?: string | null;
 }): KinWorkNames {
   const org = input.orgs?.orgs.find((held) => held.orgId === input.orgId);
+  const me = input.orgs?.me.find((held) => held.orgId === input.orgId)?.personId ?? null;
+  // The host accepts any agent from someone at owner level, so only a teammate's picker hides them.
+  const ownerLevel = kinOwnerLevel(input.people?.find((person) => person.personId === me)?.access);
   return {
     people: new Map((input.people ?? []).map((person) => [person.personId, person.displayName])),
     // Every agent by name, the ones this person may not message too: who holds a task is no secret.
@@ -345,9 +349,9 @@ export function kinWorkNames(input: {
     ]),
     apart: new Set<string>([
       ...(input.apart ?? []),
-      ...(org?.otherAgents ?? []).map((agent) => agent.agentId),
+      ...(ownerLevel ? [] : (org?.otherAgents ?? []).map((agent) => agent.agentId)),
     ]),
-    me: input.orgs?.me.find((me) => me.orgId === input.orgId)?.personId ?? null,
+    me,
     owner: input.people?.find((person) => person.access === "owner")?.personId ?? null,
     zone: input.zone,
     readerZone: input.readerZone ?? null,

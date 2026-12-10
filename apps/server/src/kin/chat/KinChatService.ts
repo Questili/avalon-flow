@@ -184,7 +184,6 @@ import {
   personCanReadChat,
   repliesForViewer,
   sightOf,
-  taskChatRoleFor,
   visibleChatsForPerson,
 } from "./memberAccess.ts";
 import * as Reactions from "./reactions.ts";
@@ -411,10 +410,6 @@ export type KinChatServiceShape = {
     identity: PersonCaller,
     input: KinChatsClearInput,
   ) => Effect.Effect<KinChatsClearResult, ServiceError>;
-  readonly leaveChat: (
-    identity: PersonIdentity,
-    input: { readonly chatId: KinChatId; readonly memberId: KinMemberId },
-  ) => Effect.Effect<void, ServiceError>;
   readonly createDirect: (
     identity: PersonCaller,
     input: KinChatsCreateDirectInput,
@@ -3964,19 +3959,6 @@ const make = Effect.gen(function* () {
       );
       return { keptFiles: cleared.keptFiles };
     }, transaction),
-    leaveChat: Effect.fn("KinChatService.leaveChat")(function* (identity, input) {
-      const caller = yield* memberFor(identity, input.chatId);
-      if (!(yield* ownerSide(identity, caller))) return yield* notAllowed;
-      const member = yield* requireRecord(
-        repo.getMember({ orgId: identity.orgId, memberId: input.memberId }),
-      );
-      if (member.chatId !== input.chatId) return yield* notFound;
-      if (member.role === "owner") return yield* notAllowed;
-      for (const item of yield* repo.leaveChat({ ...member, leftAt: yield* now }))
-        yield* hub.publish({ type: "waiting.updated", orgId: identity.orgId, item });
-      const removed = yield* requireRecord(repo.getMember(member));
-      yield* hub.publish({ type: "member.removed", orgId: identity.orgId, member: removed });
-    }, transaction),
     subscribe: (caller, input) =>
       Stream.unwrap(
         Effect.gen(function* () {
@@ -4990,7 +4972,6 @@ const make = Effect.gen(function* () {
         let viewerPerson:
           | {
               readonly personId: KinPersonId;
-              readonly role: KinChatMember["role"];
               readonly memberId?: KinMemberId | undefined;
             }
           | undefined;
@@ -5017,13 +4998,8 @@ const make = Effect.gen(function* () {
           if (existing !== undefined && existing.leftAt === null) {
             viewerMemberId = existing.memberId;
           } else if (chat.taskRecordId !== null) {
-            const role = yield* taskChatRoleFor(identity.orgId, members, identity.personId).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-              Effect.mapError(toPersistenceSqlError("KinChatService.history")),
-            );
             viewerPerson = {
               personId: identity.personId,
-              role,
               ...(existing === undefined ? {} : { memberId: existing.memberId }),
             };
           } else {

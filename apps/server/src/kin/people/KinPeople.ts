@@ -96,7 +96,14 @@ import { KinRecords, type Writer } from "../work/KinRecords.ts";
 import { placeRefusals } from "../work/ownerWork.ts";
 import { KIN_OWNER_LEVEL, placesOf, viewerOfPeople } from "../work/teamView.ts";
 import { shellFor } from "../shell/listSections.ts";
-import { accessOf, accessSql, isOwnerHimself, mayActAsOwner, ownerLevel } from "./KinAccess.ts";
+import {
+  accessOf,
+  accessSql,
+  isOwnerHimself,
+  isOwnerLevelSql,
+  mayActAsOwner,
+  ownerLevel,
+} from "./KinAccess.ts";
 import { KIN_DEFAULT_QUIET_HOURS, stillAway, storedWorkHours } from "../triggers/quietHours.ts";
 import { profileSets } from "./profileFields.ts";
 import { reholdAfter, validZone } from "../triggers/quietHold.ts";
@@ -843,19 +850,22 @@ export const make = Effect.gen(function* () {
     // A member reads who is on the team, as their profiles already say, and who the owner is;
     // everyone else's access and places stay the owner's.
     if (!full) {
-      const apart: Array<KinPersonId> = [];
-      for (const one of people)
-        if (
-          (yield* Reach.mayReach(
-            orgId,
-            Reach.person(caller.personId),
-            Reach.person(one.personId),
-          ).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-            Effect.mapError(toPersistenceSqlError("KinPeople.apart")),
-          )) === "restricted"
-        )
-          apart.push(one.personId);
+      // Who this teammate may not message, as `Reach.mayReach` answers "restricted": both live,
+      // neither owner level, and a live limit on the pair, in one read.
+      const apart = yield* sql<{ personId: KinPersonId }>`SELECT p.person_id AS "personId"
+          FROM kin_people p JOIN kin_people c ON c.org_id = p.org_id
+            AND c.person_id = ${caller.personId}
+          WHERE p.org_id = ${orgId} AND p.person_id <> c.person_id
+            AND p.removed_at IS NULL AND c.removed_at IS NULL
+            AND NOT ${sql.literal(isOwnerLevelSql("p"))} AND NOT ${sql.literal(isOwnerLevelSql("c"))}
+            AND EXISTS (SELECT 1 FROM kin_reach_limits rl WHERE rl.org_id = p.org_id
+              AND rl.one_kind = 'person' AND rl.other_kind = 'person' AND rl.lifted_at IS NULL
+              AND ((rl.one_id = c.person_id AND rl.other_id = p.person_id)
+                OR (rl.one_id = p.person_id AND rl.other_id = c.person_id)))
+          ORDER BY p.handle, p.person_id`.pipe(
+        Effect.map((found) => found.map((row) => row.personId)),
+        Effect.mapError(toPersistenceSqlError("KinPeople.apart")),
+      );
       return {
         people: people.map(({ access, ...one }) => ({
           ...one,
