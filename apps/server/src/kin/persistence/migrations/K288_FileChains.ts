@@ -61,6 +61,17 @@ export default Effect.gen(function* () {
   if (made === undefined)
     yield* sql`INSERT OR IGNORE INTO kin_files_trash_kept (org_id, record_id)
       SELECT org_id, record_id FROM kin_records WHERE register_id = 'docs' AND state = 'dropped'`;
+  // A doc mirrored before the mark travelled with its bytes takes the mark its version carries.
+  yield* sql`UPDATE kin_files SET untrusted = 1 WHERE record_id IS NOT NULL AND EXISTS (
+    SELECT 1 FROM kin_doc_versions v WHERE v.org_id = kin_files.org_id
+      AND v.record_id = kin_files.record_id AND v.version = kin_files.doc_version
+      AND v.outside_source IS NOT NULL)`;
+  yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
+    SELECT f.org_id, 'file-outside:' || f.file_id, v.outside_source FROM kin_files f
+    JOIN kin_doc_versions v ON v.org_id = f.org_id AND v.record_id = f.record_id
+      AND v.version = f.doc_version
+    WHERE v.outside_source IS NOT NULL
+    ON CONFLICT (org_id, event_id) DO NOTHING`;
   // Who below the owner level could open the file when each version was written: only they, and
   // the owner level, see that version or bring it back, however sight widens later. A line
   // written before this is the owner level's (NULL).
