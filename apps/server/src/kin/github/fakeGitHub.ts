@@ -260,6 +260,8 @@ export class FakeGitHub {
   }> = [];
   /** Runs as each call arrives, before it is answered: GitHub changing mid-read. */
   onRequest: ((call: string) => void) | undefined;
+  /** Whether a call's answer trickles in too slowly to finish; read by the App's client. */
+  stall: ((call: string, accept: string | undefined) => boolean) | undefined;
   constructor(world: FakeWorld) {
     this.world = world;
   }
