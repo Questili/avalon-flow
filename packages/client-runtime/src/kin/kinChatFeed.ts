@@ -1265,6 +1265,9 @@ export function kinWithdrawnLine(row: MessageRow): string | null {
   return `${row.own ? "You" : row.authorLabel} withdrew a message: ${withdrawn.why}`;
 }
 
+/** Under a message whose words its agent put in place after reading outside text (`afterReading`). */
+export const kinChangedAfterReading = (source: string) => msg`Changed after reading: ${{ source }}`;
+
 /** The mark under a changed message: an agent puts the current version in place, a person edits. */
 export function kinChangedMark(message: KinMessage, time: (iso: string) => string): string | null {
   if (message.editedAt === null || message.status !== "posted") return null;

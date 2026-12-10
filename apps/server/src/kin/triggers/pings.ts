@@ -29,6 +29,7 @@ import { reaches, storedLabels } from "../memory/sensitivity.ts";
 import { personQuietUntil } from "./quietHold.ts";
 import { retiredOwnerChat } from "../lead/Retirement.ts";
 import { typedSql } from "../chat/keySent.ts";
+import { chasedItemStamp, stampNotice } from "../lead/OutsideContent.ts";
 
 const text = Schema.String.check(
   Schema.isTrimmed(),
@@ -365,9 +366,15 @@ const make = Effect.gen(function* () {
                   Effect.provideService(SqlClient.SqlClient, sql),
                 )) !== undefined;
               const batch = [];
+              const stamps: Array<string> = [];
               let body = "Reminder: next step below.";
               for (const candidate of candidates) {
                 const { row, request: r, handle } = candidate;
+                const stamp = yield* chasedItemStamp(
+                  orgId,
+                  r.itemId,
+                  candidate.item?.head.source_event,
+                ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
                 const pending =
                   yield* sql`SELECT person FROM kin_ping_items WHERE org_id = ${orgId} AND person = ${r.person} AND item_id = ${r.itemId} AND stopped_at IS NULL ORDER BY person`;
                 if (!pending.length) continue;
@@ -392,6 +399,10 @@ const make = Effect.gen(function* () {
                     body: `Waiting for a reply: next step below.\n${quoted(`${handle}: ${r.itemId}: ${r.nextStep}`)}`,
                   });
                   if (!notice.waiting) return yield* invalid;
+                  if (stamp !== undefined)
+                    yield* stampNotice(orgId, notice.message.messageId, [stamp]).pipe(
+                      Effect.provideService(SqlClient.SqlClient, sql),
+                    );
                   escalatedAt = now;
                   yield* sql`INSERT INTO kin_ping_escalations (org_id, item_id, waiting_id, escalated_at) VALUES (${orgId}, ${r.itemId}, ${notice.waiting.waitingId}, ${now}) ON CONFLICT DO NOTHING RETURNING item_id`;
                 }
@@ -402,6 +413,7 @@ const make = Effect.gen(function* () {
                   const line = `\n${quoted(`${r.itemId}: ${r.nextStep}`)}`;
                   if (body.length + line.length > KIN_MESSAGE_BODY_MAX_LENGTH) continue;
                   body += line;
+                  if (stamp !== undefined) stamps.push(stamp);
                   batch.push({ ...candidate, escalatedAt });
                 }
               }
@@ -414,6 +426,9 @@ const make = Effect.gen(function* () {
                 audience: first.audience,
                 body,
               });
+              yield* stampNotice(orgId, message.messageId, stamps).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+              );
               for (const { request: r, escalatedAt } of batch) {
                 yield* sql`INSERT INTO kin_ping_deliveries (org_id, person, item_id, message_id, seq, item_count)
               VALUES (${orgId}, ${r.person}, ${r.itemId}, ${message.messageId}, ${message.seq}, ${batch.length}) ON CONFLICT DO NOTHING RETURNING item_id`;

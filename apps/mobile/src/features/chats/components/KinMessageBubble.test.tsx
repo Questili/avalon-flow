@@ -66,7 +66,11 @@ vi.mock("./KinMessagePage", () => ({
   useKinOpenTarget: () => () => {},
 }));
 
-import { KinPendingBubble } from "./KinMessageBubble";
+import { buildKinFeedRows } from "@t3tools/client-runtime/kin/kinChatFeed";
+import { makeKinFixtureMessages } from "@t3tools/client-runtime/kin/kinChatFixtures";
+import type { KinMessage } from "@t3tools/contracts";
+
+import { KinMessageBubble, KinPendingBubble } from "./KinMessageBubble";
 
 const refused = (extra: Partial<KinOutboxEntry> = {}) =>
   ({
@@ -140,5 +144,64 @@ describe("an unsent message on the phone", () => {
     await tap("Delete");
     expect(asked).toEqual(["Delete this message?"]);
     expect(said.deleted).toBe(0);
+  });
+});
+
+describe("an agent's message it put new words in after reading a mail, on the phone", () => {
+  const read = "mail from Lena Rao <lena@brightwell.example>: New terms";
+  const drawn = async (afterReading?: string) => {
+    const message = {
+      ...makeKinFixtureMessages(1)[0]!,
+      author: {
+        _tag: "agent",
+        agentId: "lead",
+        memberId: "member-lead",
+        ownerPersonId: "zoya",
+        threadId: "thread-lead",
+      },
+      kind: "text",
+      status: "posted",
+      body: "Harbourline's terms are now 45 days.",
+      editedAt: "2026-11-16T04:30:00.000Z",
+      ...(afterReading === undefined ? {} : { afterReading }),
+    } as unknown as KinMessage;
+    const [row] = buildKinFeedRows(
+      [message],
+      { personId: "zoya" as never, agentNames: new Map() },
+      new Set(),
+    ).filter((one) => one.type === "message");
+    if (row?.type !== "message") throw new Error("no message row");
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    await act(async () =>
+      root.render(
+        <KinMessageBubble
+          row={row}
+          markdownStyle={{} as never}
+          ownMarkdownStyle={{} as never}
+          updateMarkdownStyle={{} as never}
+          onLinkPress={() => {}}
+          widget={undefined}
+          environmentId={"env-1" as never}
+          viewerPersonId={"zoya" as never}
+          reactions={[]}
+          onReact={null}
+          onOpenActions={null}
+          direct
+          onPressPreview={() => {}}
+          onOpenReceipt={() => {}}
+        />,
+      ),
+    );
+    unmount = () => act(async () => root.unmount());
+    return container.textContent ?? "";
+  };
+
+  it("says what it read under the new words, and nothing when it read nothing", async () => {
+    expect(await drawn(read)).toContain(`Changed after reading: ${read}`);
+    await unmount?.();
+    unmount = null;
+    expect(await drawn()).not.toContain("after reading");
   });
 });

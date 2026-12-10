@@ -397,6 +397,38 @@ it.effect("a notice whose quick tries all failed is queued once by the next slow
   ),
 );
 
+it.effect("a notice whose quick tries failed is queued by the next pass after its run ended", () =>
+  withQueue(
+    Effect.gen(function* () {
+      yield* seedLead;
+      const gaveUp = yield* Deferred.make<void>();
+      const queued = yield* Deferred.make<void>();
+      let tries = 0;
+      // T3's run for the notice is going while the quick tries fail, and done by the slow pass.
+      let records = notices([notice]);
+      yield* wakeWith({
+        records: () => Effect.succeed(records),
+        around: (event, queue) =>
+          ++tries <= 3
+            ? (tries === 3 ? Deferred.succeed(gaveUp, undefined) : Effect.void).pipe(
+                Effect.andThen(Effect.die("invented busy database")),
+              )
+            : queue.enqueue(event).pipe(Effect.tap(() => Deferred.succeed(queued, undefined))),
+      });
+      yield* TestClock.adjust("3 seconds");
+      yield* Deferred.await(gaveUp);
+      records = {
+        messages: records.messages,
+        runs: [run(`run-${notice}`, 2, notice, "completed")],
+      };
+      yield* TestClock.adjust("5 minutes");
+      yield* Deferred.await(queued);
+      assert.deepStrictEqual(yield* queuedNotices, [notice]);
+      assert.strictEqual(tries, 4);
+    }),
+  ),
+);
+
 it.effect("a live delivery racing a slow pass queues the notice once; ten passes add nothing", () =>
   withQueue(
     Effect.gen(function* () {

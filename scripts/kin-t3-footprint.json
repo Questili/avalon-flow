@@ -393,6 +393,7 @@
     "apps/server/src/cli/project.ts",
     "apps/server/src/environment/ServerEnvironment.ts",
     "apps/server/src/feedback/FeedbackReport.ts",
+    "apps/server/src/htmlRender/HtmlRender.test.ts",
     "apps/server/src/http.test.ts",
     "apps/server/src/http.ts",
     "apps/server/src/mcp/McpHttpServer.ts",

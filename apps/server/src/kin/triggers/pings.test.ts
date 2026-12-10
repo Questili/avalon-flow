@@ -30,6 +30,7 @@ import * as Cache from "../memory/MemoryCache.ts";
 import { authorise, fingerprint } from "../memory/sensitivity.ts";
 import { runKinMigrations } from "../persistence/KinMigrations.ts";
 import * as Pings from "./pings.ts";
+import { outsideSource, snapshotSource } from "../lead/OutsideContent.ts";
 
 const decodePerson = Schema.decodeEffect(KinPersonId);
 const decodeItem = Schema.decodeEffect(KinMemoryItemId);
@@ -691,6 +692,48 @@ describe("KinPings", () => {
         40,
       );
     }).pipe(Effect.provide(layer())),
+  );
+
+  it.effect(
+    "a chase and its escalation carry the stamp of an item made after an outside read",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const pings = yield* Pings.KinPings;
+        const sql = yield* SqlClient.SqlClient;
+        const stamp = outsideSource("conn-mail", [
+          {
+            k: "mail",
+            id: "conn-mail",
+            from: "Lena Rao <lena@brightwell.example>",
+            subject: "Due",
+          },
+        ]);
+        yield* snapshotSource({ orgId, wakeupId: "marked-wake" }, "item", false, stamp);
+        yield* TestClock.setTime(Date.parse("2026-10-31T14:00:00Z"));
+        yield* pings.put(request);
+        yield* pings.put({ ...request, itemId: yield* decodeItem("item-2") });
+        yield* pings.sweep(orgId);
+        yield* TestClock.setTime(Date.parse("2026-11-01T15:00:00Z"));
+        yield* pings.sweep(orgId);
+        const notices = yield* sql<{ chatId: string; body: string; stamp: string | null }>`SELECT
+          m.chat_id AS "chatId", m.body,
+          (SELECT o.outside_from FROM kin_event_outside o WHERE o.org_id = m.org_id
+            AND o.event_id = 'notice-outside:' || m.message_id) AS stamp
+        FROM kin_messages m WHERE m.org_id = ${orgId} AND m.author_kind = 'system' ORDER BY m.seq`;
+        const escalations = notices.filter((notice) => notice.chatId === ownerChatId);
+        assert.lengthOf(escalations, 2);
+        // Each notice quoting the marked item carries its stamp; the clean item's escalation none.
+        for (const notice of notices)
+          assert.strictEqual(
+            notice.stamp,
+            /\bitem: /.test(notice.body) ? stamp : null,
+            notice.body,
+          );
+        assert.isTrue(notices.some((notice) => notice.chatId === chatId && notice.stamp === stamp));
+        assert.isTrue(escalations.some((notice) => notice.stamp === stamp));
+        assert.isTrue(escalations.some((notice) => notice.stamp === null));
+      }).pipe(Effect.provide(layer())),
   );
 
   it.effect("escalates once per item across recipients and resolves on closure", () =>

@@ -341,6 +341,7 @@ const {
   form: _form,
   turnChanges: _turnChanges,
   withdrawn: _withdrawn,
+  afterReading: _afterReading,
   sourceWakeupId: _sourceWakeupId,
   lapsedQuestion: _lapsedQuestion,
   groupManager: _groupManager,
@@ -364,6 +365,7 @@ const MessageRow = Schema.Struct({
   storedOrigin: Schema.NullOr(Schema.fromJsonString(KinMessageOrigin)),
   storedWhen: Schema.NullOr(Schema.fromJsonString(KinMessageWhen)),
   storedWithdrawn: Schema.NullOr(Schema.fromJsonString(KinMessageWithdrawn)),
+  storedAfterReading: Schema.NullOr(Schema.String),
   storedLapsedQuestion: Schema.NullOr(
     Schema.fromJsonString(KinMessage.fields.lapsedQuestion.schema),
   ),
@@ -396,6 +398,7 @@ const MessageRow = Schema.Struct({
         storedOrigin,
         storedWhen,
         storedWithdrawn,
+        storedAfterReading,
         storedLapsedQuestion,
         storedGroupManager,
         storedToolLapsed,
@@ -409,6 +412,7 @@ const MessageRow = Schema.Struct({
         ...(storedSourceWakeupId === null ? {} : { sourceWakeupId: storedSourceWakeupId }),
         ...(storedWhen === null ? {} : { when: storedWhen }),
         ...(storedWithdrawn === null ? {} : { withdrawn: storedWithdrawn }),
+        ...(storedAfterReading === null ? {} : { afterReading: storedAfterReading }),
         ...(storedLapsedQuestion === null ? {} : { lapsedQuestion: storedLapsedQuestion }),
         ...(storedGroupManager === null ? {} : { groupManager: storedGroupManager }),
         ...(storedToolLapsed === null ? {} : { toolLapsed: storedToolLapsed }),
@@ -444,6 +448,7 @@ const MessageRow = Schema.Struct({
         links: _links,
         turnChanges: _turnChanges,
         withdrawn,
+        afterReading,
         lapsedQuestion,
         groupManager,
         toolLapsed,
@@ -459,6 +464,7 @@ const MessageRow = Schema.Struct({
         storedWhen: when ?? null,
         storedSourceWakeupId: sourceWakeupId ?? null,
         storedWithdrawn: withdrawn === undefined ? null : { why: withdrawn.why, at: withdrawn.at },
+        storedAfterReading: afterReading ?? null,
         storedLapsedQuestion: lapsedQuestion ?? null,
         storedGroupManager: groupManager ?? null,
         storedToolLapsed: toolLapsed ?? null,
@@ -504,7 +510,7 @@ export const latestOwnTextAtSql = (
       AND created_at > ${since} AND created_at <= ${through}
     ORDER BY created_at DESC LIMIT 1`;
 
-const messageColumns = `file_refs_json AS "storedFileRefs", ask_ref_json AS "storedAskRef", org_id AS "orgId", chat_id AS "chatId", message_id AS "messageId", seq AS "seq", change_seq AS "changeSeq", client_message_id AS "storedClientMessageId", author_role AS "authorRole", kind AS "kind", body AS "body", attachments_json AS "storedAttachments", refs_json AS "storedRefs", form AS "storedForm", embeds_json AS "storedEmbeds", intent AS "intent", mentions_json AS "mentions", reply_to AS "replyTo", widget_id AS "widgetId", floor_run_id AS "floorRunId", status AS "status", sent_by AS "sentBy", created_at AS "createdAt", edited_at AS "editedAt", discussion_id AS "storedDiscussionId", (SELECT 1 - final FROM kin_discussions d WHERE d.org_id = kin_messages.org_id AND d.discussion_id = kin_messages.discussion_id) AS "storedDiscussionOpen", relay_json AS "storedRelay", origin_json AS "storedOrigin", when_json AS "storedWhen", withdrawn_json AS "storedWithdrawn", lapsed_question_json AS "storedLapsedQuestion", group_manager_json AS "storedGroupManager", tool_lapsed_json AS "storedToolLapsed", CASE author_kind WHEN 'human' THEN json_object('_tag', 'human', 'personId', author_person_id, 'memberId', author_member_id)
+const messageColumns = `file_refs_json AS "storedFileRefs", ask_ref_json AS "storedAskRef", org_id AS "orgId", chat_id AS "chatId", message_id AS "messageId", seq AS "seq", change_seq AS "changeSeq", client_message_id AS "storedClientMessageId", author_role AS "authorRole", kind AS "kind", body AS "body", attachments_json AS "storedAttachments", refs_json AS "storedRefs", form AS "storedForm", embeds_json AS "storedEmbeds", intent AS "intent", mentions_json AS "mentions", reply_to AS "replyTo", widget_id AS "widgetId", floor_run_id AS "floorRunId", status AS "status", sent_by AS "sentBy", created_at AS "createdAt", edited_at AS "editedAt", discussion_id AS "storedDiscussionId", (SELECT 1 - final FROM kin_discussions d WHERE d.org_id = kin_messages.org_id AND d.discussion_id = kin_messages.discussion_id) AS "storedDiscussionOpen", relay_json AS "storedRelay", origin_json AS "storedOrigin", when_json AS "storedWhen", withdrawn_json AS "storedWithdrawn", (SELECT o.outside_from FROM kin_event_outside o WHERE o.org_id = kin_messages.org_id AND o.event_id = 'message-after-reading:' || kin_messages.message_id) AS "storedAfterReading", lapsed_question_json AS "storedLapsedQuestion", group_manager_json AS "storedGroupManager", tool_lapsed_json AS "storedToolLapsed", CASE author_kind WHEN 'human' THEN json_object('_tag', 'human', 'personId', author_person_id, 'memberId', author_member_id)
  WHEN 'agent' THEN json_object('_tag', 'agent', 'agentId', author_agent_id, 'memberId', author_member_id,
  'ownerPersonId', author_owner_person_id, 'threadId', author_thread_id)
  ELSE json_object('_tag', author_kind) END AS author, source_wakeup_id AS "storedSourceWakeupId",
