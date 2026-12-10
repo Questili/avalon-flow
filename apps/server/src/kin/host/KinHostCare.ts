@@ -1,4 +1,5 @@
 import { isSealed } from "../replay/sealed.ts";
+import { lapsesAtDeadline } from "../lead/cardTapDeliveries.ts";
 import { capText } from "../text.ts";
 import {
   formatKinWhen,
@@ -595,7 +596,8 @@ const make = Effect.gen(function* () {
         SUM(CASE WHEN ${stranded} THEN 1 ELSE 0 END) AS stranded,
         SUM(CASE WHEN e.state = 'done' THEN 1 ELSE 0 END) AS done,
         SUM(CASE WHEN e.state = 'queued' AND EXISTS (SELECT 1 FROM kin_lead_deliveries d
-          WHERE d.org_id = e.org_id AND d.event_id = e.event_id AND d.status = 'pending')
+          WHERE d.org_id = e.org_id AND d.event_id = e.event_id AND d.status = 'pending'
+            AND ${lapsesAtDeadline(sql, "d", "e")})
           THEN 1 ELSE 0 END) AS expiring
       FROM kin_events e WHERE e.org_id = ${orgId} AND e.held_by = ${trouble.troubleId}`;
     if (trouble.cause === "space" && trouble.closedAt === null) yield* measure();
@@ -1488,19 +1490,38 @@ const make = Effect.gen(function* () {
         return { started: false, reason: "unit_missing" } satisfies KinHostBackUpResult;
       // The same unit the nightly timer starts; systemd runs one at a time. Waited for in the
       // background, so the backup notice follows its result as soon as it ends.
-      yield* runner
-        .run({
+      const askedAt = yield* Clock.currentTimeMillis;
+      yield* HostBackup.settleTappedBackup({
+        orgId: _orgId,
+        statusFile: path.join(config.stateDir, HostBackup.BACKUP_STATUS_FILE),
+        askedAt,
+        run: runner.run({
           command: "systemctl",
           args: ["--user", "start", "--wait", "kin-backup.service"],
           timeout: "2 hours",
           maxOutputBytes: 4096,
           outputMode: "truncate",
-        })
-        .pipe(
-          Effect.andThen(recheckBackup),
-          Effect.catchCause((cause) => Effect.logWarning("Kin backup run failed", { cause })),
-          Effect.forkDetach,
-        );
+        }),
+        stillRunning: runner
+          .run({
+            command: "systemctl",
+            args: ["--user", "is-active", "kin-backup.service"],
+            timeout: "30 seconds",
+            maxOutputBytes: 256,
+            outputMode: "truncate",
+          })
+          .pipe(
+            Effect.map((out) => !["inactive", "failed"].includes(out.stdout.trim())),
+            Effect.orElseSucceed(() => true),
+          ),
+      }).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.andThen(recheckBackup),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Kin couldn't settle a tapped backup", { orgId: _orgId, cause }),
+        ),
+        Effect.forkDetach,
+      );
       return { started: true } satisfies KinHostBackUpResult;
     },
     Effect.mapError(() => unavailable),

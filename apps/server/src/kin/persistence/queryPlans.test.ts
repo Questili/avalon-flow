@@ -3,7 +3,7 @@
 import "../chat/KinChatService.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { KinChatError, KinOrgId, KinPersonId } from "@t3tools/contracts";
+import { KinAgentId, KinChatError, KinOrgId, KinPersonId, KinWakeupId } from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -14,7 +14,10 @@ import * as ServerConfig from "../../config.ts";
 import { makeMigratedSqliteLayer } from "./migratedSqlite.testkit.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import * as RefreshHub from "../chat/KinRefreshHub.ts";
+import { rowsFor } from "../arrivals/ArrivalStore.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
+import { loads } from "../lead/peopleRead.ts";
+import { laneFor } from "../reply/replyLane.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import * as Work from "../work/ownerWork.ts";
@@ -94,6 +97,31 @@ const HOT_QUERIES: ReadonlyArray<HotQuery> = [
     match: /category = 'obligation'/,
     alias: "kin_records",
     index: "idx_kin_records_register",
+  },
+  {
+    name: "What each person and agent holds, in an owner's turn",
+    run: loads(orgId, Date.parse("2026-01-02T00:00:00.000Z")),
+    match: /GROUP BY owner_kind, owner_id/,
+    alias: "kin_records",
+    index: "idx_kin_records_open_work_load",
+  },
+  {
+    name: "A mail-feed pass's open invoices and quotes",
+    run: rowsFor(orgId, "mailbox", [], []),
+    match: /AS shown/,
+    alias: "r",
+    index: "idx_kin_records_register",
+  },
+  {
+    name: "A turn's reply lane, from its own events",
+    run: laneFor({
+      orgId,
+      agentId: KinAgentId.make("lead"),
+      wakeupId: KinWakeupId.make("wake"),
+    }),
+    match: /wakeup_id = \?\s+AND tag IN/,
+    alias: "e",
+    index: "idx_kin_events_org_wakeup",
   },
 ];
 

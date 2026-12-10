@@ -345,6 +345,7 @@
   "05c448e34ad034e3": "Could not delete pending task",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "05ed7100b6901ab1": "Nothing on you needs action today.",
+  "05ee028bbcd943ae": "No clients yet",
   "0603cea023e843a2": ["today ", ["time"]],
   "06159fe223ae0433": "Skip code blocks",
   "061db4286660c980": "This device is offline",
@@ -623,6 +624,7 @@
     "."
   ],
   "0c883e0c85fa0dc2": "Code",
+  "0c91d47bc90435a9": "Companies you sell to or work for show here.",
   "0c977be7a4dbb10b": "HTML",
   "0c9a652698e900e5": "Needs a look",
   "0ca0aac1e87c7b75": "Clean",
@@ -1827,6 +1829,7 @@
   "222febaf80bd2401": "Out of date",
   "2240f79634b4ef97": ["Filter ", ["number"]],
   "22476fd7e2407d46": "Author",
+  "2259839dca7fd5d5": "Won",
   "225a6a5b65012664": "Say what the lead should do.",
   "2269639b96d04225": "Could not start task",
   "228a4d50a9bcd113": ["Remove from favorites: ", ["provider"], ", ", ["model"]],
@@ -3126,6 +3129,7 @@
   "394673f8222519ae": "or paste an API key",
   "394b8854a9fa8262": "Wrong docs",
   "39521aab44a1af98": "Review a pull request",
+  "39530f60fe2a5cd6": "Add the companies you sell to or work for. Or paste a contract into a chat with an agent and ask it to set the client up.",
   "3961708dd5257576": "Delete view",
   "39642f61eedf845d": "No agent has used this yet.",
   "39727ba5f67a4a40": ["Thread on ", ["label"]],
@@ -3389,6 +3393,7 @@
   "3d0a4088eec48975": "Stop watching a pull request",
   "3d26a1d817bf08fa": ["Uploaded ", ["name"]],
   "3d34e58fcc4397f3": "Row height",
+  "3d351df57c2cb22f": "Reopened",
   "3d487b1b50bfa8ae": "Opens the thread. Swipe left to un-settle.",
   "3d4be11b053efa4a": ["Route ", ["position"], " of ", ["count"]],
   "3d544795d27b02ee": "Try copying again.",
@@ -4343,6 +4348,7 @@
   "4e00c150291d7944": "Upload files to the preview browser",
   "4e0710d19dfc2e7e": "Send this report to the T3 team?",
   "4e224d52b9ff3685": "Workspace",
+  "4e29bcf035b0a454": "Lost",
   "4e2c7d3a46bfc1a4": "Could not authorize the environment request.",
   "4e478743842def88": "The terminal will load as soon as the environment is ready.",
   "4e4c434d64935a3a": "Value",
@@ -5772,6 +5778,7 @@
     ]
   ],
   "6a66deb361123960": "Posting comment",
+  "6a71a2360ffea8a8": "Couldn't load the won and lost deals",
   "6a76da9d92da023f": ["Line ", ["number"], ": ", ["line"]],
   "6a7eefcdebd51956": "The environment credential is invalid.",
   "6a83bbe00d8ace94": ["'", ["name"], "' was skipped because this server does not support files."],
@@ -6950,6 +6957,7 @@
   "7baec0e91cb4ca72": "Next Monday",
   "7bb15878b4ca3ccb": "Ultrafast",
   "7bbe0419bcc804fa": "Could not rename thread",
+  "7bc8dd153c83717e": ["Show ", ["rest"], " to see the rest."],
   "7bd4bc60d5154717": "Loading changes",
   "7bdb799504e05c70": "Only reads this service",
   "7bfe6d72241ff293": "Filters",
@@ -6966,6 +6974,7 @@
   ],
   "7c3356f5c9b20257": "<1m",
   "7c3adb711cde1998": ["Creates ", ["path"]],
+  "7c3c66ec1700c36c": "Won and lost",
   "7c4bc288cfb8e392": "Size",
   "7c5a779c141d3cb2": [
     [
@@ -10235,6 +10244,7 @@
     ]
   ],
   "aef62d5995a9efb9": "Could not link relay environment.",
+  "af1ceba809fcb211": "Marked lost",
   "af202eef507795c9": "Failed",
   "af303641e397a79c": "Disable notifications",
   "af5b12bdf2165f3d": [
@@ -12647,6 +12657,7 @@
   "da58250955b6e17b": "Mail message",
   "da591440b6b0d949": "Could not load earlier activity.",
   "da5aa1c1c5cb3638": ["Connection profile ", ["connectionId"], " is not an SSH connection."],
+  "da603cc4be186e68": "Marked won",
   "da64789fe051c23a": "File",
   "da67210520c11ad7": [
     "On a device already connected to ",
@@ -14418,6 +14429,7 @@
       }
     ]
   ],
+  "f904c19d17ef9ec8": "Show Anyone to see every client.",
   "f90f0350d232b28f": "Filter threads",
   "f9221387023f5a86": "Checking terminal access",
   "f92b4a0c6d770bb0": "Nested bullet point",

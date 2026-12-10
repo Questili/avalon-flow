@@ -356,6 +356,7 @@
   "05c448e34ad034e3": "Impossible de supprimer la tâche en attente",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "05ed7100b6901ab1": "Nothing on you needs action today.",
+  "05ee028bbcd943ae": "Aucun client pour l’instant",
   "0603cea023e843a2": ["today ", ["time"]],
   "06159fe223ae0433": "Ignorer les blocs de code",
   "061db4286660c980": "Cet appareil est hors ligne",
@@ -638,6 +639,7 @@
     "."
   ],
   "0c883e0c85fa0dc2": "Code",
+  "0c91d47bc90435a9": "Les entreprises à qui tu vends ou pour qui tu travailles s’affichent ici.",
   "0c977be7a4dbb10b": "HTML",
   "0c9a652698e900e5": "À vérifier",
   "0ca0aac1e87c7b75": "Propre",
@@ -1869,6 +1871,7 @@
   "222febaf80bd2401": "Obsolète",
   "2240f79634b4ef97": ["Filtre ", ["number"]],
   "22476fd7e2407d46": "Auteur",
+  "2259839dca7fd5d5": "Gagnées",
   "225a6a5b65012664": "Say what the lead should do.",
   "2269639b96d04225": "Impossible de démarrer la tâche",
   "228a4d50a9bcd113": ["Retirer des favoris : ", ["provider"], ", ", ["model"]],
@@ -3189,6 +3192,7 @@
   "394673f8222519ae": "ou collez une clé d’API",
   "394b8854a9fa8262": "Documentation incorrecte",
   "39521aab44a1af98": "Relire une pull request",
+  "39530f60fe2a5cd6": "Ajoute les entreprises à qui tu vends ou pour qui tu travailles. Ou colle un contrat dans un chat avec un agent et demande-lui de créer le client.",
   "3961708dd5257576": "Supprimer la vue",
   "39642f61eedf845d": "Aucun agent n'a encore utilisé ceci.",
   "39727ba5f67a4a40": ["Fil sur ", ["label"]],
@@ -3455,6 +3459,7 @@
   "3d0a4088eec48975": "Arrêter de suivre une pull request",
   "3d26a1d817bf08fa": ["Uploaded ", ["name"]],
   "3d34e58fcc4397f3": "Hauteur des lignes",
+  "3d351df57c2cb22f": "Rouverte",
   "3d487b1b50bfa8ae": "Ouvre le fil. Balayez vers la gauche pour le rouvrir.",
   "3d4be11b053efa4a": ["Route ", ["position"], " sur ", ["count"]],
   "3d544795d27b02ee": "Essayez de copier à nouveau.",
@@ -4425,6 +4430,7 @@
   "4e00c150291d7944": "Envoyer des fichiers vers le navigateur d’aperçu",
   "4e0710d19dfc2e7e": "Envoyer ce rapport à l'équipe T3 ?",
   "4e224d52b9ff3685": "Espace de travail",
+  "4e29bcf035b0a454": "Perdues",
   "4e2c7d3a46bfc1a4": "Impossible d’autoriser la requête vers l’environnement.",
   "4e478743842def88": "Le terminal se chargera dès que l’environnement sera prêt.",
   "4e4c434d64935a3a": "Valeur",
@@ -5867,6 +5873,7 @@
     ]
   ],
   "6a66deb361123960": "Publication du commentaire",
+  "6a71a2360ffea8a8": "Impossible de charger les affaires gagnées et perdues",
   "6a76da9d92da023f": ["Ligne ", ["number"], " : ", ["line"]],
   "6a7eefcdebd51956": "Les identifiants de l’environnement ne sont pas valides.",
   "6a83bbe00d8ace94": [
@@ -7075,6 +7082,7 @@
   "7baec0e91cb4ca72": "Lundi prochain",
   "7bb15878b4ca3ccb": "Ultrarapide",
   "7bbe0419bcc804fa": "Impossible de renommer le fil",
+  "7bc8dd153c83717e": ["Affiche ", ["rest"], " pour voir le reste."],
   "7bd4bc60d5154717": "Chargement des modifications",
   "7bdb799504e05c70": "Lit uniquement ce service",
   "7bfe6d72241ff293": "Filtres",
@@ -7091,6 +7099,7 @@
   ],
   "7c3356f5c9b20257": "<1 min",
   "7c3adb711cde1998": ["Crée ", ["path"]],
+  "7c3c66ec1700c36c": "Gagnées et perdues",
   "7c4bc288cfb8e392": "Size",
   "7c5a779c141d3cb2": [
     [
@@ -10394,6 +10403,7 @@
     ]
   ],
   "aef62d5995a9efb9": "Impossible d’associer l’environnement au relais.",
+  "af1ceba809fcb211": "Marquée comme perdue",
   "af202eef507795c9": "Échec",
   "af303641e397a79c": "Désactiver les notifications",
   "af5b12bdf2165f3d": [
@@ -12865,6 +12875,7 @@
     ["connectionId"],
     " n’est pas une connexion SSH."
   ],
+  "da603cc4be186e68": "Marquée comme gagnée",
   "da64789fe051c23a": "Fichier",
   "da67210520c11ad7": [
     "Sur un appareil déjà connecté à ",
@@ -14683,6 +14694,7 @@
       }
     ]
   ],
+  "f904c19d17ef9ec8": "Affiche N’importe qui pour voir tous les clients.",
   "f90f0350d232b28f": "Filtrer les fils",
   "f9221387023f5a86": "Vérification de l’accès au terminal",
   "f92b4a0c6d770bb0": "Puce imbriquée",

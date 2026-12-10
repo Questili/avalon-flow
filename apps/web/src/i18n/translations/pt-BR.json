@@ -24216,5 +24216,17 @@
   "181cb35495fb973f": ["Cancelado por você, ", ["day"], ", ", ["time"], "."],
   "443697d7fc827241": ["Cancelado por ", ["name"], ", ", ["day"], ", ", ["time"], "."],
   "30d41926a851344e": ["Interrompido por você, ", ["day"], ", ", ["time"], "."],
-  "8819eebda1bc04ff": ["Interrompido por ", ["name"], ", ", ["day"], ", ", ["time"], "."]
+  "8819eebda1bc04ff": ["Interrompido por ", ["name"], ", ", ["day"], ", ", ["time"], "."],
+  "0c91d47bc90435a9": "As empresas para quem você vende ou trabalha aparecem aqui.",
+  "7bc8dd153c83717e": ["Mostre ", ["rest"], " para ver o resto."],
+  "f904c19d17ef9ec8": "Mostre Qualquer pessoa para ver todos os clientes.",
+  "05ee028bbcd943ae": "Nenhum cliente ainda",
+  "39530f60fe2a5cd6": "Adicione as empresas para quem você vende ou trabalha. Ou cole um contrato em um chat com um agente e peça para ele cadastrar o cliente.",
+  "7c3c66ec1700c36c": "Ganhos e perdidos",
+  "2259839dca7fd5d5": "Ganhos",
+  "4e29bcf035b0a454": "Perdidos",
+  "6a71a2360ffea8a8": "Não foi possível carregar os negócios ganhos e perdidos",
+  "da603cc4be186e68": "Marcado como ganho",
+  "af1ceba809fcb211": "Marcado como perdido",
+  "3d351df57c2cb22f": "Reaberto"
 }

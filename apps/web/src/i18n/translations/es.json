@@ -24204,5 +24204,17 @@
   "181cb35495fb973f": ["Cancelado por ti, ", ["day"], ", ", ["time"], "."],
   "443697d7fc827241": ["Cancelado por ", ["name"], ", ", ["day"], ", ", ["time"], "."],
   "30d41926a851344e": ["Detenido por ti, ", ["day"], ", ", ["time"], "."],
-  "8819eebda1bc04ff": ["Detenido por ", ["name"], ", ", ["day"], ", ", ["time"], "."]
+  "8819eebda1bc04ff": ["Detenido por ", ["name"], ", ", ["day"], ", ", ["time"], "."],
+  "0c91d47bc90435a9": "Aquí aparecen las empresas a las que vendes o para las que trabajas.",
+  "7bc8dd153c83717e": ["Muestra ", ["rest"], " para ver el resto."],
+  "f904c19d17ef9ec8": "Muestra Cualquiera para ver todos los clientes.",
+  "05ee028bbcd943ae": "Aún no hay clientes",
+  "39530f60fe2a5cd6": "Añade las empresas a las que vendes o para las que trabajas. O pega un contrato en un chat con un agente y pídele que cree el cliente.",
+  "7c3c66ec1700c36c": "Ganados y perdidos",
+  "2259839dca7fd5d5": "Ganados",
+  "4e29bcf035b0a454": "Perdidos",
+  "6a71a2360ffea8a8": "No se pudieron cargar los tratos ganados y perdidos",
+  "da603cc4be186e68": "Marcado como ganado",
+  "af1ceba809fcb211": "Marcado como perdido",
+  "3d351df57c2cb22f": "Reabierto"
 }

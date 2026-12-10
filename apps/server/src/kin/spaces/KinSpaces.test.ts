@@ -1439,3 +1439,154 @@ describe("round four: what an open page is sent", () => {
     }).pipe(Effect.provide(layer)),
   );
 });
+
+describe("Prospects for a company with a fixed list of clients", () => {
+  const space = { orgId, space: "prospects" } as const;
+  // Invented: Rhea owns, Zoya sells (Clients on), Dev builds (no Clients); one plain client.
+  const seedPlain = Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Invented Quarrystone', ${at})`;
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES ('rhea', ${orgId}, 'rhea', 'Rhea', ${at}, 'owner'),
+        ('zoya', ${orgId}, 'zoya', 'Zoya', ${at}, NULL),
+        ('dev', ${orgId}, 'dev', 'Dev', ${at}, NULL)`;
+    yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id = 'zoya'`;
+    return yield* Clients.createParty([owner], {
+      orgId,
+      name: "Invented Harbour Clinic",
+      clientRequestId: "harbour",
+    });
+  });
+  const listed = (name: string) =>
+    KinSpaces.list(who(name), orgId).pipe(
+      Effect.map(({ spaces }) => spaces.some((one) => one.id === "prospects")),
+    );
+
+  it.effect(
+    "shows no Prospects until the first prospect or deal, and Clients lists clients without them",
+    () =>
+      Effect.gen(function* () {
+        const harbour = yield* seedPlain;
+        for (const name of ["rhea", "zoya", "dev"]) assert.isFalse(yield* listed(name));
+        // Their agent still finds it, out of the dock, to bring in when asked.
+        const offered = (yield* KinSpaces.catalogue(who("zoya"), orgId)).spaces.find(
+          (one) => one.id === "prospects",
+        );
+        assert.deepInclude(offered, { dock: false, rev: 0 });
+
+        // The first prospect brings it in for whoever can see it, and Clients leaves it out.
+        const first = yield* Clients.createParty([owner], {
+          orgId,
+          name: "Invented Fernhill Bakery",
+          clientRequestId: "fernhill",
+          prospect: true,
+        });
+        assert.isTrue(yield* listed("rhea"));
+        assert.isTrue(yield* listed("zoya"));
+        assert.isFalse(yield* listed("dev"));
+        const plain = yield* Clients.parties([owner], { orgId, withoutProspects: true });
+        assert.deepStrictEqual(
+          plain.parties.map((one) => one.key),
+          [harbour.key],
+        );
+        const only = yield* Clients.parties([owner], { orgId, prospect: true });
+        assert.deepStrictEqual(
+          only.parties.map((one) => one.key),
+          [first.key],
+        );
+
+        // Made a client, it takes Prospects with it; a deal alone brings it back.
+        yield* Clients.updateParty([owner], {
+          orgId,
+          key: first.key,
+          rev: first.rev,
+          prospect: false,
+        });
+        assert.isFalse(yield* listed("rhea"));
+        yield* Deals.create([owner], {
+          orgId,
+          party: harbour.key,
+          title: "Invented clinic renewal",
+          clientRequestId: "renewal",
+        });
+        assert.isTrue(yield* listed("rhea"));
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "an agent asked to bring Prospects in does, for that person only, and it stays the starter",
+    () =>
+      Effect.gen(function* () {
+        yield* seedPlain;
+        const done = yield* shape("zoya", { ops: [{ op: "dock", show: true }] });
+        assert.isTrue(done.ok);
+        assert.isTrue(yield* listed("zoya"));
+        assert.isFalse(yield* listed("rhea"));
+        const view = yield* KinSpaces.view(who("zoya"), space);
+        assert.strictEqual(view.from, "starter");
+        // A second ask changes nothing more.
+        const again = yield* shape("zoya", { ops: [{ op: "dock", show: true }] });
+        assert.deepInclude(again, { ok: true, receipt: "No change" });
+      }).pipe(Effect.provide(layer)),
+  );
+});
+
+describe("the starter Prospects adds and closes deals the way Deals does", () => {
+  const space = { orgId, space: "prospects" } as const;
+  it.effect("offers New deal to whoever reads deals, and opens a deal as the whole deal", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const view = yield* KinSpaces.view(who("zoya"), space);
+      assert.include(view.can.add, "deals");
+      const home = view.body.pages.find((page) => page.id === "home")!;
+      const add = home.blocks.find((block) => block.id === "add");
+      assert.deepStrictEqual(
+        add?.type === "actions" ? add.items.map((item) => [item.id, item.list]) : [],
+        [
+          ["new-prospect", "clients"],
+          ["new-deal", "deals"],
+        ],
+      );
+      const deal = view.body.pages.find((page) => page.id === "deal")!;
+      assert.deepStrictEqual(deal.blocks, [{ type: "slot", id: "deal-record", slot: "deal" }]);
+      // The outline says nothing about a part the screens can't draw.
+      const outline = kinSpaceOutline(view, Date.parse(at));
+      assert.isFalse(outline.warnings.some((line) => line.startsWith("[deal-record]")));
+      // Dev reads no deals, so he is offered no deal to add.
+      const dev = yield* KinSpaces.view(who("dev"), space);
+      assert.notInclude(dev.can.add, "deals");
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("moves a deal to Won or Lost only through Deals, as the person may", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const deals = yield* Deals.deals(who("rhea"), { orgId });
+      const zoyas = deals.deals.find((one) => one.title === "Invented studio site")!;
+      const rheas = deals.deals.find((one) => one.title === "Invented bakery app")!;
+      // Zoya looks after the studio site: she may mark it lost, with the reason Deals asks for.
+      const lost = yield* Deals.move(who("zoya"), {
+        orgId,
+        key: zoyas.key,
+        rev: zoyas.rev,
+        to: { _tag: "lost", reason: "Invented: went with a cheaper studio" },
+      });
+      assert.strictEqual(lost.deal.state, "lost");
+      // Not Rhea's: the same check refuses her.
+      const refused = yield* Deals.move(who("zoya"), {
+        orgId,
+        key: rheas.key,
+        rev: rheas.rev,
+        to: { _tag: "won" },
+      }).pipe(Effect.flip);
+      assert.isTrue(isChatError(refused));
+      // The space reads open deals, so the lost one leaves its pipeline.
+      const view = yield* KinSpaces.view(who("zoya"), space);
+      const open = view.lists.find((one) => one.list === "deals")!;
+      assert.notInclude(
+        open.rows.map((row) => row.key),
+        zoyas.key,
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+});

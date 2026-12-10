@@ -23899,5 +23899,17 @@
   "181cb35495fb973f": ["Cancelled by you, ", ["day"], ", ", ["time"], "."],
   "443697d7fc827241": ["Cancelled by ", ["name"], ", ", ["day"], ", ", ["time"], "."],
   "30d41926a851344e": ["Stopped by you, ", ["day"], ", ", ["time"], "."],
-  "8819eebda1bc04ff": ["Stopped by ", ["name"], ", ", ["day"], ", ", ["time"], "."]
+  "8819eebda1bc04ff": ["Stopped by ", ["name"], ", ", ["day"], ", ", ["time"], "."],
+  "0c91d47bc90435a9": "Companies you sell to or work for show here.",
+  "7bc8dd153c83717e": ["Show ", ["rest"], " to see the rest."],
+  "f904c19d17ef9ec8": "Show Anyone to see every client.",
+  "05ee028bbcd943ae": "No clients yet",
+  "39530f60fe2a5cd6": "Add the companies you sell to or work for. Or paste a contract into a chat with an agent and ask it to set the client up.",
+  "7c3c66ec1700c36c": "Won and lost",
+  "2259839dca7fd5d5": "Won",
+  "4e29bcf035b0a454": "Lost",
+  "6a71a2360ffea8a8": "Couldn't load the won and lost deals",
+  "da603cc4be186e68": "Marked won",
+  "af1ceba809fcb211": "Marked lost",
+  "3d351df57c2cb22f": "Reopened"
 }

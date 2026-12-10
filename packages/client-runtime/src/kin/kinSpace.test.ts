@@ -1,7 +1,7 @@
 import type { KinSpaceBody, KinSpaceField } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinSpaceMorph, kinSpaceMorphs } from "./kinSpace.ts";
+import { kinProspectsHome, kinSpaceMorph, kinSpaceMorphs } from "./kinSpace.ts";
 
 const fields: ReadonlyArray<KinSpaceField> = [
   { name: "title", label: "Deal", kind: "text", writes: false },
@@ -45,5 +45,18 @@ describe("kinSpaceMorph", () => {
       props: { type: "figure", agg: { op: "sum", field: "value" }, groupBy: null },
     });
     expect(kinSpaceMorph(body, "nope", "table", fields)).toBeNull();
+  });
+});
+
+describe("where prospects live for a viewer", () => {
+  it("is their Prospects space only while it is in their dock", () => {
+    const prospects = { id: "prospects", name: "Prospects", rev: 0, mine: false, dock: true };
+    expect(kinProspectsHome([prospects])).toBe(true);
+    // Taken out of the dock, Clients lists them again.
+    expect(kinProspectsHome([{ ...prospects, dock: false }])).toBe(false);
+    // Not listed (no prospect or deal seen yet, or no Clients place), loading, or no spaces.
+    expect(kinProspectsHome([{ ...prospects, id: "leads" }])).toBe(false);
+    expect(kinProspectsHome([])).toBe(false);
+    expect(kinProspectsHome(null)).toBe(false);
   });
 });

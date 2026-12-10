@@ -353,6 +353,7 @@
   "05c448e34ad034e3": "No se pudo eliminar la tarea pendiente",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "05ed7100b6901ab1": "Nothing on you needs action today.",
+  "05ee028bbcd943ae": "Aún no hay clientes",
   "0603cea023e843a2": ["today ", ["time"]],
   "06159fe223ae0433": "Omitir bloques de código",
   "061db4286660c980": "Este dispositivo no tiene conexión",
@@ -628,6 +629,7 @@
     "."
   ],
   "0c883e0c85fa0dc2": "Código",
+  "0c91d47bc90435a9": "Aquí aparecen las empresas a las que vendes o para las que trabajas.",
   "0c977be7a4dbb10b": "HTML",
   "0c9a652698e900e5": "Requiere revisión",
   "0ca0aac1e87c7b75": "Limpio",
@@ -1853,6 +1855,7 @@
   "222febaf80bd2401": "Desactualizado",
   "2240f79634b4ef97": ["Filtro ", ["number"]],
   "22476fd7e2407d46": "Autor",
+  "2259839dca7fd5d5": "Ganados",
   "225a6a5b65012664": "Say what the lead should do.",
   "2269639b96d04225": "No se pudo iniciar la tarea",
   "228a4d50a9bcd113": ["Quitar de favoritos: ", ["provider"], ", ", ["model"]],
@@ -3176,6 +3179,7 @@
   "394673f8222519ae": "o pega una clave de API",
   "394b8854a9fa8262": "Documentación incorrecta",
   "39521aab44a1af98": "Revisar una pull request",
+  "39530f60fe2a5cd6": "Añade las empresas a las que vendes o para las que trabajas. O pega un contrato en un chat con un agente y pídele que cree el cliente.",
   "3961708dd5257576": "Eliminar vista",
   "39642f61eedf845d": "Ningún agente ha usado esto todavía.",
   "39727ba5f67a4a40": ["Hilo en ", ["label"]],
@@ -3439,6 +3443,7 @@
   "3d0a4088eec48975": "Dejar de seguir una pull request",
   "3d26a1d817bf08fa": ["Uploaded ", ["name"]],
   "3d34e58fcc4397f3": "Altura de fila",
+  "3d351df57c2cb22f": "Reabierto",
   "3d487b1b50bfa8ae": "Abre el hilo. Desliza a la izquierda para quitarlo de resueltos.",
   "3d4be11b053efa4a": ["Ruta ", ["position"], " de ", ["count"]],
   "3d544795d27b02ee": "Prueba a copiar de nuevo.",
@@ -4402,6 +4407,7 @@
   "4e00c150291d7944": "Subir archivos al navegador de vista previa",
   "4e0710d19dfc2e7e": "¿Enviar este informe al equipo de T3?",
   "4e224d52b9ff3685": "Espacio de trabajo",
+  "4e29bcf035b0a454": "Perdidos",
   "4e2c7d3a46bfc1a4": "No se pudo autorizar la solicitud al entorno.",
   "4e478743842def88": "La terminal se cargará en cuanto el entorno esté listo.",
   "4e4c434d64935a3a": "Valor",
@@ -5845,6 +5851,7 @@
     ]
   ],
   "6a66deb361123960": "Publicando comentario",
+  "6a71a2360ffea8a8": "No se pudieron cargar los tratos ganados y perdidos",
   "6a76da9d92da023f": ["Línea ", ["number"], ": ", ["line"]],
   "6a7eefcdebd51956": "La credencial del entorno no es válida.",
   "6a83bbe00d8ace94": ["Se omitió «", ["name"], "» porque este servidor no admite archivos."],
@@ -7045,6 +7052,7 @@
   "7baec0e91cb4ca72": "El próximo lunes",
   "7bb15878b4ca3ccb": "Ultrarrápida",
   "7bbe0419bcc804fa": "No se pudo renombrar el hilo",
+  "7bc8dd153c83717e": ["Muestra ", ["rest"], " para ver el resto."],
   "7bd4bc60d5154717": "Cargando cambios",
   "7bdb799504e05c70": "Solo lee este servicio",
   "7bfe6d72241ff293": "Filtros",
@@ -7061,6 +7069,7 @@
   ],
   "7c3356f5c9b20257": "<1 min",
   "7c3adb711cde1998": ["Crea ", ["path"]],
+  "7c3c66ec1700c36c": "Ganados y perdidos",
   "7c4bc288cfb8e392": "Size",
   "7c5a779c141d3cb2": [
     [
@@ -10369,6 +10378,7 @@
     ]
   ],
   "aef62d5995a9efb9": "No se pudo vincular el entorno del relay.",
+  "af1ceba809fcb211": "Marcado como perdido",
   "af202eef507795c9": "Falló",
   "af303641e397a79c": "Desactivar notificaciones",
   "af5b12bdf2165f3d": [
@@ -12835,6 +12845,7 @@
   "da58250955b6e17b": "Mail message",
   "da591440b6b0d949": "No se pudo cargar la actividad anterior.",
   "da5aa1c1c5cb3638": ["El perfil de conexión ", ["connectionId"], " no es una conexión SSH."],
+  "da603cc4be186e68": "Marcado como ganado",
   "da64789fe051c23a": "Archivo",
   "da67210520c11ad7": [
     "En un dispositivo ya conectado a ",
@@ -14648,6 +14659,7 @@
       }
     ]
   ],
+  "f904c19d17ef9ec8": "Muestra Cualquiera para ver todos los clientes.",
   "f90f0350d232b28f": "Filtrar hilos",
   "f9221387023f5a86": "Comprobando el acceso a la terminal",
   "f92b4a0c6d770bb0": "Viñeta anidada",

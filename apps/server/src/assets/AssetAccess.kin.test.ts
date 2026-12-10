@@ -2,6 +2,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeWorkerThreads from "node:worker_threads";
 import { ThreadId } from "@t3tools/contracts";
@@ -32,13 +33,24 @@ import * as BuiltInDrivers from "../sourceControl/builtInDrivers.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { ASSET_ROUTE_PREFIX, issueAssetUrl, resolveAsset } from "./AssetAccess.ts";
 import { mayFollowOutsideWorkspaceLink, serveBoundAsset } from "../kin/containedFile.ts";
+import { aroundChildOpen, useDescriptorBackend } from "../kin/openBeneath.ts";
 import * as AssetSigner from "./AssetSigner.ts";
 import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
 import * as WorkspacePreviewRevisions from "./WorkspacePreviewRevisions.ts";
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof NodeFSP>();
-  return { ...actual, open: vi.fn(actual.open), realpath: vi.fn(actual.realpath) };
+  return {
+    ...actual,
+    open: vi.fn(actual.open),
+    lstat: vi.fn(actual.lstat),
+    realpath: vi.fn(actual.realpath),
+  };
+});
+
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof NodeFS>();
+  return { ...actual, realpath: Object.assign(vi.fn(actual.realpath), actual.realpath) };
 });
 
 vi.mock("@t3tools/shared/path", async (importOriginal) => {
@@ -358,12 +370,21 @@ describe("AssetAccess workspace symlink containment", () => {
         const openSpy = vi.mocked(NodeFSP.open);
         const actualOpen = openSpy.getMockImplementation()!;
         let swapped = false;
+        const swapToLink = async () => {
+          if (swapped) return;
+          swapped = true;
+          await NodeFSP.unlink(realInside);
+          await NodeFSP.symlink(secretFile, realInside);
+        };
+        // The leaf is opened through its folder's descriptor once the platform has one.
+        yield* Effect.promise(() =>
+          aroundChildOpen("notes.txt", async (open) => {
+            await swapToLink();
+            return open();
+          }),
+        );
         openSpy.mockImplementation(async (target, ...rest) => {
-          if (!swapped && String(target) === realInside) {
-            swapped = true;
-            await NodeFSP.unlink(realInside);
-            await NodeFSP.symlink(secretFile, realInside);
-          }
+          if (String(target) === realInside) await swapToLink();
           return actualOpen(target, ...rest);
         });
         try {
@@ -383,6 +404,7 @@ describe("AssetAccess workspace symlink containment", () => {
           ]).toContain(error._tag);
         } finally {
           openSpy.mockImplementation(actualOpen);
+          useDescriptorBackend(undefined);
         }
       }).pipe(Effect.provide(layerTest)),
   );
@@ -1556,6 +1578,134 @@ describe("AssetAccess workspace symlink containment", () => {
             ),
           );
           expect(fav304.status).toBe(304);
+        }),
+      ).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect.skipIf(!symlinksSupported)(
+    "never serves an outside file when the workspace folder is swapped out and back around each check of a download",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const clock = yield* Clock.Clock;
+          const shared = yield* Layer.build(
+            Layer.mergeAll(
+              layerTest,
+              Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
+              Layer.succeed(Clock.Clock, clock),
+            ),
+          );
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const config = yield* ServerConfig.ServerConfig.pipe(Effect.provide(shared));
+          const base = yield* fs.makeTempDirectoryScoped({ prefix: "kin-asset-aba-" });
+          const workspace = path.join(config.worktreesDir, "aba-workspace");
+          const workspaceAlt = path.join(config.worktreesDir, "aba-workspace-orig");
+          const outsideHome = path.join(base, "outside-home");
+          yield* fs.makeDirectory(workspace, { recursive: true });
+          yield* fs.makeDirectory(outsideHome, { recursive: true });
+          yield* fs.writeFileString(path.join(workspace, "notes.txt"), "safe-inside-notes");
+          yield* fs.writeFileString(path.join(outsideHome, "notes.txt"), "CANARY-OUTSIDE-NOTES");
+          const target = path.join(yield* fs.realPath(workspace), "notes.txt");
+
+          const { handler, dispose } = HttpRouter.toWebHandler(
+            layerAssetRoute.pipe(Layer.provideMerge(Layer.succeedContext(shared))),
+            { disableLogger: true },
+          );
+          yield* Effect.addFinalizer(() => Effect.promise(dispose));
+
+          let isLink = false;
+          const toLink = () => {
+            if (isLink) return;
+            NodeFS.renameSync(workspace, workspaceAlt);
+            NodeFS.symlinkSync(outsideHome, workspace);
+            isLink = true;
+          };
+          const toReal = () => {
+            if (!isLink) return;
+            NodeFS.unlinkSync(workspace);
+            NodeFS.renameSync(workspaceAlt, workspace);
+            isLink = false;
+          };
+          // The folder is a link to outside while the file is looked up or opened by its path,
+          // and real again whenever its real path is resolved: an A-B-A swap around each check.
+          let pathChecks = 0;
+          let descriptorOpens = 0;
+          let realpathSeen = false;
+          const byMediaFilePath = (target: unknown, expected: string) =>
+            String(target) === expected && (new Error().stack ?? "").includes("MediaFile.ts");
+
+          const lstatSpy = vi.mocked(NodeFSP.lstat);
+          const realpathSpy = vi.mocked(NodeFS.realpath);
+          const actualLstat = lstatSpy.getMockImplementation()!;
+          const actualRealpath = realpathSpy.getMockImplementation()!;
+          lstatSpy.mockImplementation((async (lstatTarget: NodeFS.PathLike, options?: never) => {
+            if (!byMediaFilePath(lstatTarget, target)) return actualLstat(lstatTarget, options);
+            pathChecks += 1;
+            const restoreAfter = realpathSeen;
+            realpathSeen = false;
+            toLink();
+            try {
+              return await actualLstat(lstatTarget, options);
+            } finally {
+              if (restoreAfter) toReal();
+            }
+          }) as typeof NodeFSP.lstat);
+          yield* Effect.promise(() =>
+            aroundChildOpen("notes.txt", async (open) => {
+              descriptorOpens += 1;
+              toLink();
+              try {
+                return await open();
+              } finally {
+                toReal();
+              }
+            }),
+          );
+          realpathSpy.mockImplementation(((realTarget: NodeFS.PathLike, ...rest: Array<never>) => {
+            if (byMediaFilePath(realTarget, target)) {
+              toReal();
+              realpathSeen = true;
+            }
+            return (actualRealpath as (...args: Array<unknown>) => void)(realTarget, ...rest);
+          }) as unknown as typeof NodeFS.realpath);
+
+          const served: Array<string> = [];
+          let minted = 0;
+          try {
+            for (let attempt = 0; attempt < 4; attempt += 1) {
+              const issued = yield* issueAssetUrl({
+                resource: {
+                  _tag: "draft-workspace-file",
+                  cwd: workspace,
+                  path: "notes.txt",
+                  disposition: "attachment",
+                },
+                workspaceRoot: workspace,
+              }).pipe(Effect.provide(shared), Effect.option);
+              toReal();
+              realpathSeen = false;
+              if (issued._tag === "None") continue;
+              minted += 1;
+              const response = yield* Effect.promise(() =>
+                handler(new Request(`http://localhost${issued.value.relativeUrl}`)),
+              );
+              toReal();
+              realpathSeen = false;
+              if (response.status === 200)
+                served.push(yield* Effect.promise(() => response.text()));
+            }
+          } finally {
+            lstatSpy.mockImplementation(actualLstat);
+            useDescriptorBackend(undefined);
+            realpathSpy.mockImplementation(actualRealpath);
+            toReal();
+          }
+
+          expect(pathChecks + descriptorOpens).toBeGreaterThan(0);
+          expect(served.filter((text) => text.includes("CANARY"))).toEqual([]);
+          expect(minted).toBeGreaterThan(0);
+          expect(served).toContain("safe-inside-notes");
         }),
       ).pipe(Effect.provide(layerTest)),
   );

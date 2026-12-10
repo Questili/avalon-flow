@@ -355,6 +355,7 @@
   "05c448e34ad034e3": "Não foi possível excluir a tarefa pendente",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "05ed7100b6901ab1": "Nothing on you needs action today.",
+  "05ee028bbcd943ae": "Nenhum cliente ainda",
   "0603cea023e843a2": ["today ", ["time"]],
   "06159fe223ae0433": "Pular blocos de código",
   "061db4286660c980": "Este dispositivo está offline",
@@ -634,6 +635,7 @@
     "."
   ],
   "0c883e0c85fa0dc2": "Código",
+  "0c91d47bc90435a9": "As empresas para quem você vende ou trabalha aparecem aqui.",
   "0c977be7a4dbb10b": "HTML",
   "0c9a652698e900e5": "Precisa de revisão",
   "0ca0aac1e87c7b75": "Limpo",
@@ -1865,6 +1867,7 @@
   "222febaf80bd2401": "Desatualizado",
   "2240f79634b4ef97": ["Filtro ", ["number"]],
   "22476fd7e2407d46": "Autor",
+  "2259839dca7fd5d5": "Ganhos",
   "225a6a5b65012664": "Say what the lead should do.",
   "2269639b96d04225": "Não foi possível iniciar a tarefa",
   "228a4d50a9bcd113": ["Remover dos favoritos: ", ["provider"], ", ", ["model"]],
@@ -3180,6 +3183,7 @@
   "394673f8222519ae": "ou cole uma chave de API",
   "394b8854a9fa8262": "Documentação incorreta",
   "39521aab44a1af98": "Revisar um pull request",
+  "39530f60fe2a5cd6": "Adicione as empresas para quem você vende ou trabalha. Ou cole um contrato em um chat com um agente e peça para ele cadastrar o cliente.",
   "3961708dd5257576": "Excluir visualização",
   "39642f61eedf845d": "Nenhum agente usou isso ainda.",
   "39727ba5f67a4a40": ["Thread em ", ["label"]],
@@ -3443,6 +3447,7 @@
   "3d0a4088eec48975": "Parar de acompanhar um pull request",
   "3d26a1d817bf08fa": ["Uploaded ", ["name"]],
   "3d34e58fcc4397f3": "Altura da linha",
+  "3d351df57c2cb22f": "Reaberto",
   "3d487b1b50bfa8ae": "Abre a thread. Deslize para a esquerda para reabrir.",
   "3d4be11b053efa4a": ["Rota ", ["position"], " de ", ["count"]],
   "3d544795d27b02ee": "Tente copiar novamente.",
@@ -4405,6 +4410,7 @@
   "4e00c150291d7944": "Enviar arquivos para o navegador de pré-visualização",
   "4e0710d19dfc2e7e": "Enviar este relatório para a equipe do T3?",
   "4e224d52b9ff3685": "Workspace",
+  "4e29bcf035b0a454": "Perdidos",
   "4e2c7d3a46bfc1a4": "Não foi possível autorizar a solicitação ao ambiente.",
   "4e478743842def88": "O terminal vai carregar assim que o ambiente estiver pronto.",
   "4e4c434d64935a3a": "Valor",
@@ -5847,6 +5853,7 @@
     ]
   ],
   "6a66deb361123960": "Publicando comentário",
+  "6a71a2360ffea8a8": "Não foi possível carregar os negócios ganhos e perdidos",
   "6a76da9d92da023f": ["Linha ", ["number"], ": ", ["line"]],
   "6a7eefcdebd51956": "A credencial do ambiente é inválida.",
   "6a83bbe00d8ace94": ["'", ["name"], "' foi ignorado porque este servidor não suporta arquivos."],
@@ -7041,6 +7048,7 @@
   "7baec0e91cb4ca72": "Na próxima segunda",
   "7bb15878b4ca3ccb": "Ultrarrápido",
   "7bbe0419bcc804fa": "Não foi possível renomear a thread",
+  "7bc8dd153c83717e": ["Mostre ", ["rest"], " para ver o resto."],
   "7bd4bc60d5154717": "Carregando alterações",
   "7bdb799504e05c70": "Lê somente este serviço",
   "7bfe6d72241ff293": "Filtros",
@@ -7057,6 +7065,7 @@
   ],
   "7c3356f5c9b20257": "<1min",
   "7c3adb711cde1998": ["Cria ", ["path"]],
+  "7c3c66ec1700c36c": "Ganhos e perdidos",
   "7c4bc288cfb8e392": "Size",
   "7c5a779c141d3cb2": [
     [
@@ -10366,6 +10375,7 @@
     ]
   ],
   "aef62d5995a9efb9": "Não foi possível vincular o ambiente do relay.",
+  "af1ceba809fcb211": "Marcado como perdido",
   "af202eef507795c9": "Com falha",
   "af303641e397a79c": "Desativar notificações",
   "af5b12bdf2165f3d": [
@@ -12820,6 +12830,7 @@
   "da58250955b6e17b": "Mail message",
   "da591440b6b0d949": "Não foi possível carregar a atividade anterior.",
   "da5aa1c1c5cb3638": ["O perfil de conexão ", ["connectionId"], " não é uma conexão SSH."],
+  "da603cc4be186e68": "Marcado como ganho",
   "da64789fe051c23a": "Arquivo",
   "da67210520c11ad7": [
     "Em um dispositivo já conectado a ",
@@ -14631,6 +14642,7 @@
       }
     ]
   ],
+  "f904c19d17ef9ec8": "Mostre Qualquer pessoa para ver todos os clientes.",
   "f90f0350d232b28f": "Filtrar threads",
   "f9221387023f5a86": "Verificando acesso ao terminal",
   "f92b4a0c6d770bb0": "Marcador aninhado",
