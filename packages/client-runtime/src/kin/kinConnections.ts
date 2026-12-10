@@ -1422,7 +1422,7 @@ export const kinMyMailboxLine = (view: KinMyMailbox, resolve: M = mFallback) => 
   if (all.length > 1)
     return { _tag: "several" as const, text: resolve(KIN_MY_MAILBOX_COPY.several) };
   const address = mailbox.account ?? mailbox.preset ?? resolve(KIN_MY_MAILBOX_COPY.title);
-  return mailbox.state === "needs_sign_in"
+  return mailbox.state === "needs_sign_in" || mailbox.needsSignInToSend === true
     ? { _tag: "signIn" as const, text: KIN_MY_MAILBOX_COPY.needsSignIn(address, resolve) }
     : { _tag: "connected" as const, text: KIN_MY_MAILBOX_COPY.connected(address, resolve) };
 };

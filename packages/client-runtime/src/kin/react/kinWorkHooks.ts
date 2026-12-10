@@ -290,7 +290,7 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
       people,
       joined: listed?.joined ?? null,
       invited,
-      names: kinWorkNames({ orgs, orgId, people, zone, readerZone }),
+      names: kinWorkNames({ orgs, orgId, people, apart: listed?.apart ?? null, zone, readerZone }),
     };
   }
 

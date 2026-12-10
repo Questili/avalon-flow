@@ -373,6 +373,7 @@ export const neverLeft = (error: unknown, depth = 0): boolean => {
     field(error, "syscall") === "connect"
   )
     return true;
+  // AggregateError .errors (happy-eyeballs) is not walked: "may or may not have gone" errs safe.
   return (
     neverLeft(field(error, "cause"), depth + 1) || neverLeft(field(error, "reason"), depth + 1)
   );

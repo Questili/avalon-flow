@@ -18,6 +18,7 @@ import {
   createKinConnectionActions,
   kinAcceptAll,
   KIN_MY_MAILBOX_COPY,
+  kinMyMailboxLine,
   kinConnectionAddCheck,
   kinConnectionDraft,
   kinCompanyMail,
@@ -241,6 +242,27 @@ describe("kinToolRows", () => {
     expect(kinConnectionStatus(connection({ needsSignInToSend: true })).label).toBe(
       "Sign in to send",
     );
+  });
+
+  it("asks an own mailbox signed in without what sending needs to sign in again", () => {
+    const mailbox = {
+      connectionId: "conn-own" as never,
+      preset: "microsoft" as const,
+      account: "meera@ambermill.example",
+      state: "active" as const,
+    };
+    const view = (one: typeof mailbox & { needsSignInToSend?: boolean }) => ({
+      orgId: "org-1" as never,
+      mailbox: one,
+      mailboxes: [one],
+      services: [],
+      signInAddress: "https://kin.invented/oauth/return",
+    });
+    expect(kinMyMailboxLine(view(mailbox))._tag).toBe("connected");
+    expect(kinMyMailboxLine(view({ ...mailbox, needsSignInToSend: true }))).toEqual({
+      _tag: "signIn",
+      text: KIN_MY_MAILBOX_COPY.needsSignIn("meera@ambermill.example"),
+    });
   });
 
   it("says paused or broken before anything else", () => {

@@ -509,6 +509,8 @@ const make = Effect.gen(function* () {
           : onHostClock(every.at, every.days, zone, Native.hostTimeZone(), now),
       ownerTime: zone === undefined ? undefined : every,
       around: input.around ?? source.looseAt !== null,
+      // A teammate's own check-in stays one when edited here.
+      checkIn: source.checkIn === 1,
       ...(source.audience === "shared" ? { audience: "shared" as const } : { audience: undefined }),
       now,
     });

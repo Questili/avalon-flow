@@ -829,11 +829,18 @@ const make = Effect.gen(function* () {
         ? []
         : yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
             WHERE org_id = ${orgId} AND person_id = ${relay.personId}`;
+    // Asked by several people at once, the host names them all and no one person.
+    const askedBy =
+      sender !== undefined
+        ? (sender.name.split(" ")[0] ?? sender.name)
+        : relay?.kind === "sent_by"
+          ? relay.personName
+          : undefined;
     const author =
-      sender === undefined
+      askedBy === undefined
         ? row.author_name
-        : `${sender.name.split(" ")[0] ?? sender.name}, via ${row.author_name ?? "Avalon Flow"}`;
-    const fromPerson = row.author_kind === "human" || sender !== undefined;
+        : `${askedBy}, via ${row.author_name ?? "Avalon Flow"}`;
+    const fromPerson = row.author_kind === "human" || askedBy !== undefined;
     const kind = (answers: boolean) =>
       fromPerson
         ? undefined
