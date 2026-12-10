@@ -256,15 +256,10 @@ describe("A doc renamed, moved, deleted and brought back in Files", () => {
       assert.strictEqual((yield* titleOf("D-2")).partyId, "c1");
       assert.strictEqual(yield* folderOf("D-2"), "Clients › Harbourline");
       if (moved._tag !== "changed") return assert.fail("moved");
-      // Back to Unfiled lets in more people than the client's folder did: asked first, then done.
-      const asked = yield* DocItems.undo(orgId, owner, moved.batchId);
-      if (asked._tag !== "wider") return assert.fail("asked");
-      assert.strictEqual(
-        (yield* titleOf("D-2")).partyId,
-        "c1",
-        "nothing changes before the answer",
-      );
-      yield* DocItems.undo(orgId, owner, moved.batchId, asked.planId);
+      // Back to Unfiled is wider than the client's folder by structure, but nobody on this team
+      // would gain sight of this team-shared doc, so nothing is asked (`widerNobody.test.ts`).
+      const undone = yield* DocItems.undo(orgId, owner, moved.batchId);
+      assert.strictEqual(undone._tag, "changed");
       assert.isNull((yield* titleOf("D-2")).partyId);
       assert.strictEqual(yield* folderOf("D-2"), "Unfiled");
 

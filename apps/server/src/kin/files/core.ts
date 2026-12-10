@@ -1346,6 +1346,18 @@ export function build(
   ) {
     const perItem = yield* gainsPerItem(orgId, widening);
     const named: Gains = new Map(perItem.flat().map((person) => [person.personId, person]));
+    const recheck = Effect.gen(function* () {
+      const viewer = yield* viewerOf(orgId, actor);
+      const now = yield* gainsPerItem(orgId, widening);
+      const same = now.every(
+        (people, n) => idsOf(people).join(",") === idsOf(perItem[n]!).join(","),
+      );
+      if (!viewer.all || !same) return yield* replan;
+    }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+    // Wider by structure, yet nobody on the team today would gain: nothing to ask. The commit
+    // still checks that nobody gains, and asks again, naming them, if someone would.
+    if (named.size === 0)
+      return { _tag: "go", narrow: new Set<number>(), recheck } satisfies Verdict;
     const personId = actor._tag === "person" ? actor.personId : "";
     const stored = new Map([...rows].map((row) => [row.fileId, row]));
     const hash = NodeCrypto.createHash("sha256").update(`${ask.key}\0${personId}\0`);
@@ -1363,18 +1375,7 @@ export function build(
       // Inside the commit, against live membership: the same people gain per item, and the asker
       // is still a person at the owner level; any difference refuses, and they are asked again.
       if (taken.length > 0)
-        return {
-          _tag: "go",
-          narrow: new Set<number>(),
-          recheck: Effect.gen(function* () {
-            const viewer = yield* viewerOf(orgId, actor);
-            const now = yield* gainsPerItem(orgId, widening);
-            const same = now.every(
-              (people, n) => idsOf(people).join(",") === idsOf(perItem[n]!).join(","),
-            );
-            if (!viewer.all || !same) return yield* replan;
-          }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
-        } satisfies Verdict;
+        return { _tag: "go", narrow: new Set<number>(), recheck } satisfies Verdict;
     }
     yield* sql`DELETE FROM kin_file_plans WHERE org_id = ${orgId}
       AND (expires_at <= ${now} OR used_at IS NOT NULL)`;

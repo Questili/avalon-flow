@@ -159,10 +159,14 @@ describe("Files, fix 4b", () => {
       const file = yield* upload(owner, yield* roleOf("company"), "Review.txt", "draft");
       itemOf(yield* files.label(orgId, owner, file.id, "owners"));
       const first = yield* files.label(orgId, owner, file.id, null);
+      const plan = planOf(first);
       yield* sql`UPDATE kin_people SET removed_at = '2026-11-03T00:00:00Z' WHERE org_id = ${orgId} AND person_id = ${meera}`;
-      const second = yield* files.label(orgId, owner, file.id, null, planOf(first));
-      assert.deepStrictEqual(shown(second), { _tag: "wider", gains: [] });
-      assert.strictEqual((yield* files.get(orgId, owner, { id: file.id })).item.audience, "owners");
+      // Nobody would gain now, so nothing is asked; the voided plan is never taken.
+      itemOf(yield* files.label(orgId, owner, file.id, null, plan));
+      assert.deepStrictEqual(
+        yield* sql`SELECT used_at FROM kin_file_plans WHERE plan_id = ${plan}`,
+        [{ used_at: null }],
+      );
     }));
 
   test("B3. a staging timeout leaves the original restorable the moment it reports failure", () =>
