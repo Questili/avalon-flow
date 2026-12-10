@@ -140,37 +140,43 @@ describe("the app's shell", () => {
   });
 
   it("docks Chats and every place of Work the grant reaches and the host has not refused", () => {
-    const none = { money: false, clients: false, docs: false };
-    expect(kinDockTabs(owner, true, none)).toEqual(["chats", "tasks", "money", "clients", "docs"]);
+    const none = { money: false, clients: false };
+    expect(kinDockTabs(owner, true, none)).toEqual(["chats", "tasks", "money", "clients", "files"]);
     expect(kinDockTabs(teammate, true, none)).toEqual([
       "chats",
       "tasks",
       "money",
       "clients",
-      "docs",
+      "files",
     ]);
     expect(kinDockTabs(owner, true, { ...none, money: true })).toEqual([
       "chats",
       "tasks",
       "clients",
-      "docs",
+      "files",
     ]);
-    expect(kinDockTabs(teammate, false, none)).toEqual(["chats", "tasks"]);
+    // Files is everyone's who reads Work, whatever the host says of their places.
+    expect(kinDockTabs(teammate, false, none)).toEqual(["chats", "tasks", "files"]);
     // Anyone else gets the places the host says they reach, and still loses a refused one.
     const reach = kinPlaceReach({
-      places: { money: false, clients: true, docs: false },
+      places: { money: false, clients: true },
       leads: [],
     });
-    expect(kinDockTabs(teammate, false, none, reach)).toEqual(["chats", "tasks", "clients"]);
-    const lead = kinPlaceReach({
-      places: { money: false, clients: false, docs: false },
-      leads: [1],
-    });
-    expect(kinDockTabs(teammate, false, { ...none, docs: true }, lead)).toEqual([
+    expect(kinDockTabs(teammate, false, none, reach)).toEqual([
       "chats",
       "tasks",
-      "money",
       "clients",
+      "files",
+    ]);
+    const lead = kinPlaceReach({
+      places: { money: false, clients: false },
+      leads: [1],
+    });
+    expect(kinDockTabs(teammate, false, { ...none, money: true }, lead)).toEqual([
+      "chats",
+      "tasks",
+      "clients",
+      "files",
     ]);
     expect(kinDockTabs(null, true, none)).toEqual(["chats"]);
   });

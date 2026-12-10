@@ -32,7 +32,7 @@ const exceptions: Readonly<Record<string, string>> = {
   // The server's own bookkeeping of fenced launches it answers for, not agent work.
   "fence/AgentFence.ts": "MAX_TRACKED_LAUNCHES",
   "files/agentReads.ts": "LIMIT",
-  "files/core.ts": "COPY_MAX_BYTES",
+  "files/core.ts": "SAVE_MAX_BYTES",
   "files/names.ts": "MAX_DEPTH MAX_CHAIN",
   "files/zipParts.ts": "ZIP_CAPS",
   "gendocs/brand.ts": "LOGO_CAPS",
@@ -178,7 +178,6 @@ const wired = [
   ["pulse/factCards.ts", "NOTICE_CARDS_PER_PASS", "pulse/factCards.ts"],
   ["pulse/prepareSenses.ts", "HEAD_STARTS_PER_DAY", "pulse/KinPulse.ts"],
   ["pulse/prepareSenses.ts", "PREPARES_PER_TURN", "lead/KinEventQueue.ts"],
-  ["scheduled/personal.ts", "MEMBER_SCHEDULE_LIMIT", "scheduled/personal.ts"],
   ["team/turns.ts", "TEAM_UNITS_CAP", "team/KinTeam.ts"],
   ["team/turns.ts", "TEAM_DAILY_SHARE", "team/KinTeam.ts"],
   ["work/billMail/billSenderCards.ts", "DAILY_CARDS", "work/billMail/billSenderCards.ts"],

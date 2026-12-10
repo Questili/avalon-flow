@@ -6,10 +6,9 @@ import { kinFilesRefreshTrigger } from "./kinFilesClient.ts";
 
 describe("kinFilesRefreshTrigger", () => {
   it("reads a shown list again after a reconnect, even when the host's count starts over", () => {
-    const query = Atom.make<AsyncResult.AsyncResult<unknown, unknown>>(AsyncResult.success([]));
     const live = Atom.make<AsyncResult.AsyncResult<KinFilesEvent, unknown>>(AsyncResult.initial());
     const session = Atom.make(1);
-    const trigger = kinFilesRefreshTrigger(query, live, session);
+    const trigger = kinFilesRefreshTrigger(live, session);
     const registry = AtomRegistry.make();
     const stop = registry.mount(trigger);
     const heard = (rev: number) =>

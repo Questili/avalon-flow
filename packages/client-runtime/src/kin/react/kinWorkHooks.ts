@@ -103,7 +103,7 @@ const noInvitesAtom: Atom.Atom<AsyncResult.AsyncResult<KinPeopleListInvitesResul
   Atom.make(AsyncResult.initial());
 
 /** Who is signed in to this host, by person id; null until the host says. */
-export function useKinViewer<R, ER>(
+function useKinViewer<R, ER>(
   runtime: KinHookApp<R, ER>["runtime"],
   environmentId: EnvironmentId,
 ): string | null {
@@ -124,7 +124,7 @@ export type KinPagedKeeper<Filter extends { readonly text: string }, Row> = Retu
   typeof createKinListKeeper<Paged<Filter, Row>, KinPagedListState<Filter, Row>>
 >;
 
-export const kinPagedKeeper = <Filter extends { readonly text: string }, Row>(): KinPagedKeeper<
+const kinPagedKeeper = <Filter extends { readonly text: string }, Row>(): KinPagedKeeper<
   Filter,
   Row
 > => createKinListKeeper<Paged<Filter, Row>, KinPagedListState<Filter, Row>>(Date.now);
@@ -290,7 +290,7 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
       people,
       joined: listed?.joined ?? null,
       invited,
-      names: kinWorkNames({ orgs, orgId, people, zone, readerZone }),
+      names: kinWorkNames({ orgs, orgId, people, apart: listed?.apart ?? null, zone, readerZone }),
     };
   }
 

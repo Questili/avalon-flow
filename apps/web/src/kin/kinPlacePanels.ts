@@ -4,8 +4,12 @@ export const KinDocPage = kinLazy(() =>
   import("./KinDocPage").then((module) => ({ default: module.KinDocPage })),
 );
 
-export const KinDocsList = kinLazy(() =>
-  import("./KinDocsList").then((module) => ({ default: module.KinDocsList })),
+export const KinFilesPage = kinLazy(() =>
+  import("./KinFilesPage").then((module) => ({ default: module.KinFilesPage })),
+);
+
+export const KinFileViewer = kinLazy(() =>
+  import("./KinFileViewer").then((module) => ({ default: module.KinFileViewer })),
 );
 
 export const KinSubscriptionsPage = kinLazy(() =>

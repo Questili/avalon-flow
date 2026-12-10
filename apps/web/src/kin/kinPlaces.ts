@@ -5,6 +5,7 @@ import {
   KinAgentId,
   KinBillBatchId,
   KinDocSectionId,
+  KinFileId,
   KinListId,
   KinPersonId,
   KinRecordKey,
@@ -17,14 +18,18 @@ import * as Schema from "effect/Schema";
 import type { KinDocWhere } from "./KinDocPage";
 
 /** Kin's work, each reached straight from the sidebar. There is no hub page above them. */
-export type KinPlace = "tasks" | "money" | "clients" | "docs";
+export type KinPlace = "tasks" | "money" | "clients" | "files";
 
 export const KIN_PLACE_PATH = {
   tasks: "/kin/$environmentId/$orgId/tasks",
   money: "/kin/$environmentId/$orgId/money",
   clients: "/kin/$environmentId/$orgId/clients",
-  docs: "/kin/$environmentId/$orgId/docs",
+  files: "/kin/$environmentId/$orgId/files",
 } as const satisfies Record<KinPlace, string>;
+
+/** The place an address's last part names; anything else is Tasks. */
+export const kinPlaceNamed = (segment: string | undefined): KinPlace =>
+  segment === "money" || segment === "clients" || segment === "files" ? segment : "tasks";
 
 type KinRecordKind = Extract<KinMessageLinkTarget, { readonly _tag: "record" }>["kind"];
 
@@ -41,7 +46,7 @@ export function kinRecordPlace(to: { readonly kind: KinRecordKind; readonly key:
     case "project":
       return { to: KIN_PLACE_PATH.clients, search: { project: to.key } };
     case "doc":
-      return { to: KIN_PLACE_PATH.docs, search: { doc: to.key } };
+      return { to: KIN_PLACE_PATH.files, search: { doc: to.key } };
     case "entry":
       return { to: KIN_PLACE_PATH.money, search: { task: to.key } };
     case "task":
@@ -72,7 +77,7 @@ export function kinSearchHitPlace(hit: Parameters<typeof kinSearchHitRecord<KinR
   const record = kinSearchHitRecord(hit);
   if (record === null) return null;
   const place = kinRecordPlace(record);
-  return place.to === KIN_PLACE_PATH.docs && record.section !== null
+  return place.to === KIN_PLACE_PATH.files && record.section !== null
     ? { ...place, search: { ...place.search, section: record.section } }
     : place;
 }
@@ -89,6 +94,7 @@ export type KinRecordWhere =
   | { readonly subscriptions: true }
   | { readonly bills: KinBillBatchId | null }
   | KinMoneyWhere
+  | { readonly file: KinFileId }
   | KinDocWhere;
 
 /** A page Money's home opens, as the phone's; `entries` names the partner figure it shows. */
@@ -121,6 +127,10 @@ export interface KinPlaceSearch {
   changes?: number;
   from?: number;
   history?: true;
+  /** Files' open folder, Trash instead of a folder, and the file open in the viewer. */
+  folder?: KinFileId;
+  view?: "trash";
+  file?: KinFileId;
   /** A dialog open over the place, so Back closes it. */
   open?: KinPlaceDialog;
   /**
@@ -182,6 +192,7 @@ export const withKinAgentPage = <T extends object>(search: T, agent: KinAgentId)
 };
 
 const isKey = Schema.is(KinRecordKey);
+const isFile = Schema.is(KinFileId);
 const isPerson = Schema.is(KinPersonId);
 const isList = Schema.is(KinListId);
 const isSection = Schema.is(KinDocSectionId);
@@ -217,6 +228,9 @@ const PLACE_SEARCH_KEYS: ReadonlyArray<keyof KinPlaceSearch> = [
   "changes",
   "from",
   "history",
+  "folder",
+  "view",
+  "file",
   "open",
   "tab",
   "person",
@@ -263,6 +277,9 @@ export function validateKinPlaceSearch(raw: Record<string, unknown>): KinPlaceSe
     ...(changes === undefined ? {} : { changes }),
     ...(from === undefined ? {} : { from }),
     ...(raw.history === true ? { history: true } : {}),
+    ...(isFile(raw.folder) ? { folder: raw.folder } : {}),
+    ...(raw.view === "trash" ? { view: "trash" as const } : {}),
+    ...(isFile(raw.file) ? { file: raw.file } : {}),
     ...(raw.open === "new" || raw.open === "search" || raw.open === "import"
       ? { open: raw.open }
       : {}),
@@ -289,6 +306,7 @@ export function kinRecordOf(search: KinPlaceSearch): KinRecordWhere | null {
           }),
       ...(search.history === true ? { history: true } : {}),
     };
+  if (search.file !== undefined) return { file: search.file };
   if (search[CLIENT] !== undefined) return { party: search[CLIENT] };
   if (search.project !== undefined) return { project: search.project };
   if (search.list !== undefined) return { list: search.list };
@@ -308,6 +326,7 @@ export function kinRecordOf(search: KinPlaceSearch): KinRecordWhere | null {
 
 export function kinSearchOf(record: KinRecordWhere | null): KinPlaceSearch {
   if (record === null) return {};
+  if ("file" in record) return { file: record.file };
   if ("party" in record) return { [CLIENT]: record.party };
   if ("project" in record) return { project: record.project };
   if ("list" in record) return { list: record.list };
@@ -333,6 +352,15 @@ export function kinSearchOf(record: KinRecordWhere | null): KinPlaceSearch {
   };
 }
 
+/** What Files keeps while a doc or file opens over it: the folder, or Trash, it was opened from. */
+export const kinFilesKept = (place: KinPlace, search: KinPlaceSearch): KinPlaceSearch =>
+  place !== "files"
+    ? {}
+    : {
+        ...(search.folder === undefined ? {} : { folder: search.folder }),
+        ...(search.view === undefined ? {} : { view: search.view }),
+      };
+
 /** The address with a task open over what the place shows, or closed; nothing else changes. */
 export function kinTaskAddress(place: KinPlace, search: KinPlaceSearch, task: KinRecordKey | null) {
   return {
@@ -340,6 +368,7 @@ export function kinTaskAddress(place: KinPlace, search: KinPlaceSearch, task: Ki
     search: {
       ...kinSearchOf(kinRecordOf(search)),
       ...(place === "clients" && search.tab !== undefined ? { tab: search.tab } : {}),
+      ...kinFilesKept(place, search),
       ...(task === null ? {} : { task }),
     },
   };
@@ -351,13 +380,14 @@ export function kinPlaceOfRecord(record: KinRecordWhere | null): KinPlace {
   if ("party" in record || "project" in record) return "clients";
   if ("dates" in record || "subscriptions" in record || "bills" in record || "money" in record)
     return "money";
-  if ("list" in record) return kinInMoney(record) ? "money" : "docs";
-  return "docs";
+  // A list of the company's own opens beside Tasks; its own page is under Lists.
+  if ("list" in record) return kinInMoney(record) ? "money" : "tasks";
+  return "files";
 }
 
 /**
  * Where an old Work address lands: the place its open record lives in, else the place that took
- * over the part it showed (projects sit under clients, dates in money, lists among docs).
+ * over the part it showed (projects sit under clients, dates in money, docs in Files).
  */
 export function kinPlaceOfWork(search: KinPlaceSearch & { readonly show?: unknown }): {
   readonly place: KinPlace;
@@ -374,8 +404,8 @@ export function kinPlaceOfWork(search: KinPlaceSearch & { readonly show?: unknow
       ? "clients"
       : show === "money"
         ? "money"
-        : show === "docs" || show === "lists"
-          ? "docs"
+        : show === "docs" || show === "files"
+          ? "files"
           : "tasks";
   return { place, search: kept };
 }

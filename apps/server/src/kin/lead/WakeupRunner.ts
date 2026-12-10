@@ -53,6 +53,7 @@ import * as ThreadManagementService from "../../orchestration-v2/ThreadManagemen
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
+import { absorbFinishedTasks } from "./outsideWork.ts";
 import { noticeState } from "./TaskWake.ts";
 import * as KinIdentity from "../chat/KinIdentity.ts";
 import { KinRefreshHub, KinRefreshObserver } from "../chat/KinRefreshHub.ts";
@@ -176,7 +177,7 @@ import {
   troubleCause,
   troubleDetail,
 } from "../host/troubleCauses.ts";
-import { isOwnerLevelSql, ownerLevelPeople } from "../people/KinAccess.ts";
+import { isOwnerLevelSql } from "../people/KinAccess.ts";
 import { KinTeam } from "../team/KinTeam.ts";
 import { KinHandoff } from "./Handoff.ts";
 import * as WorkFor from "./workFor.ts";
@@ -511,15 +512,17 @@ const make = Effect.gen(function* () {
   const admitEvents = Effect.fn("WakeupRunner.admitEvents")(function* <
     E extends KinEvent & { readonly priority: "P0" | "P1" | "P2" | "P3" },
   >(orgId: KinOrgId, agentId: KinAgentId, events: ReadonlyArray<E>) {
-    const [agent] = yield* sql<{ owner: string }>`SELECT owner_person_id AS owner
-      FROM kin_agents WHERE org_id = ${orgId} AND agent_id = ${agentId} ORDER BY agent_id`;
-    const ownerLevel = new Set(
-      yield* ownerLevelPeople(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+    if (events.length === 0) return { atLimit: false, held: [] };
+    // Read from the stored events, as their charge will be; one not found counts as a teammate's.
+    const owners = new Set(
+      (yield* sql<{ eventId: string }>`SELECT e.event_id AS "eventId" FROM kin_events e
+        WHERE e.org_id = ${orgId} AND e.agent_id = ${agentId}
+          AND e.event_id IN ${sql.in(events.map((event) => event.eventId))}
+          AND NOT ${KinBudget.askedByTeammateSql(sql, "e")}`).map((row) => row.eventId),
     );
-    if (agent !== undefined) ownerLevel.add(agent.owner);
     const groups = new Map<string, Array<E>>();
     for (const event of events) {
-      const asker = KinBudget.askedByTeammate(event, ownerLevel) ? "teammate" : "owner";
+      const asker = owners.has(event.eventId) ? "owner" : "teammate";
       const key = `${event.priority}:${asker}`;
       groups.set(key, [...(groups.get(key) ?? []), event]);
     }
@@ -660,6 +663,13 @@ const make = Effect.gen(function* () {
         ).pipe(provideSql);
     }
   });
+
+  /**
+   * A turn that takes up a run carries every finished task whose text its session already holds
+   * there, so each check in the run sees the mark, not only a page decision.
+   */
+  const absorbTaken = (turn: { readonly orgId: KinOrgId; readonly wakeupId: string }) =>
+    absorbFinishedTasks({ orgId: turn.orgId, wakeupId: turn.wakeupId }).pipe(provideSql);
 
   const inheritTaken = Effect.fn("WakeupRunner.inheritTaken")(function* (
     row: typeof RunningRow.Type,
@@ -1730,6 +1740,9 @@ const make = Effect.gen(function* () {
         yield* startSteeringTurn();
         yield* steerWhileWaiting.pipe(Effect.forkScoped);
         while (true) {
+          // A later run of its own may follow one T3 ran with no wake-up, in the same session.
+          // A mark that can't be written fails the wait: no run goes on unmarked.
+          if (followUp || current !== initial) yield* absorbTaken(row);
           const result = yield* waitForTurn(current, followUp);
           yield* Deferred.succeed(steering.turnEnded, undefined);
           // Under the steer lock, so no steer lands once the wake-up stops waiting.
@@ -2367,6 +2380,7 @@ const make = Effect.gen(function* () {
                   yield* sql`UPDATE kin_wakeups SET thread_id = ${event.threadId}, run_id = ${state.run.id}
                     WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId} AND agent_id = ${agentId}
                       AND status = 'running'`;
+                  yield* absorbTaken(claimed);
                 }),
               );
               row = claimed;
@@ -3064,6 +3078,7 @@ const make = Effect.gen(function* () {
                   THEN json_set(COALESCE(carry_json, '{}'), '$.background', json('true'))
                   ELSE carry_json END
               WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId} AND agent_id = ${agentId} AND status = 'running'`;
+                if (claimed.runId !== null) yield* absorbTaken(claimed);
               }),
             );
             row = claimed;

@@ -42,8 +42,9 @@ export const kinCachedOrgsAtom = Atom.family((environmentId: EnvironmentId) =>
     .pipe(Atom.withLabel(`kin:orgs-cache:${environmentId}`)),
 );
 
+// "docs" is the name a device saved before Files took Docs' place in the dock.
 const dockCache = persistQuery(
-  Schema.Array(Schema.Literals(["chats", "tasks", "money", "clients", "docs"])),
+  Schema.Array(Schema.Literals(["chats", "tasks", "money", "clients", "files", "docs"])),
 );
 const DOCK_CACHE_KEY = "dock";
 
@@ -53,7 +54,11 @@ export const kinCachedDockAtom = Atom.family((environmentId: EnvironmentId) =>
     .atom(
       Effect.gen(function* () {
         const cached = yield* withKinCache(dockCache.load(environmentId, DOCK_CACHE_KEY));
-        return Option.getOrNull(cached);
+        return Option.getOrNull(
+          Option.map(cached, (tabs) =>
+            tabs.map((tab): KinDestination => (tab === "docs" ? "files" : tab)),
+          ),
+        );
       }),
     )
     .pipe(Atom.withLabel(`kin:dock-cache:${environmentId}`)),

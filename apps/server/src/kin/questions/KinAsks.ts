@@ -51,7 +51,12 @@ import { markPrivate, privateTo } from "../connections/privateTurn.ts";
 import { DAY_MS } from "../durations.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
-import { heldCallOutcome, heldCallText, mailOutcome } from "../lead/cardTapDeliveries.ts";
+import {
+  heldCallIn,
+  heldCallOutcome,
+  heldCallText,
+  mailOutcome,
+} from "../lead/cardTapDeliveries.ts";
 import { hashedEventId } from "../lead/eventIds.ts";
 import { mayReadChat, turnAsker } from "../lead/Audience.ts";
 import { OUTSIDE_ASK, outsideStamp, stampEvent, storedStamp } from "../lead/OutsideContent.ts";
@@ -490,14 +495,73 @@ const make = Effect.gen(function* () {
     return row === undefined ? undefined : { ...(yield* opened(row)), retry: true as const };
   }, context);
 
+  /** `personId`'s own direct chat with the agent, made if they have none yet. */
+  const ownChat = Effect.fnUntraced(function* (
+    orgId: KinOrgId,
+    agentId: KinAgentId,
+    personId: KinPersonId,
+    now: number,
+  ) {
+    const [found] = yield* sql<{ chatId: KinChatId }>`SELECT c.chat_id AS "chatId"
+      FROM kin_chats c
+      JOIN kin_chat_members mp ON mp.org_id = c.org_id AND mp.chat_id = c.chat_id
+        AND mp.principal_kind = 'person' AND mp.person_id = ${personId}
+        AND mp.left_at IS NULL
+      JOIN kin_chat_members ma ON ma.org_id = c.org_id AND ma.chat_id = c.chat_id
+        AND ma.principal_kind = 'agent' AND ma.agent_id = ${agentId}
+        AND ma.left_at IS NULL
+      WHERE c.org_id = ${orgId} AND c.kind = 'direct' AND c.archived_at IS NULL
+      LIMIT 1`;
+    if (found !== undefined) return found.chatId;
+    const [lead] = yield* sql<{
+      ownerPersonId: KinPersonId;
+    }>`SELECT owner_person_id AS "ownerPersonId"
+      FROM kin_agents WHERE org_id = ${orgId} AND agent_id = ${agentId} LIMIT 1`;
+    const chatId = yield* decodeChatId(NodeCrypto.randomUUID()).pipe(Effect.orDie);
+    const createdAt = yield* decodeIsoDateTime(iso(now)).pipe(Effect.orDie);
+    const direct = yield* repo.createChat({
+      orgId,
+      chatId,
+      kind: "direct",
+      directKey: LeadAccess.directKey(personId, agentId),
+      title: null,
+      teamId: null,
+      lastMessageAt: null,
+      createdAt,
+      archivedAt: null,
+    });
+    if (direct.chatId === chatId) {
+      const personRole = lead !== undefined && ownsAgent(lead, personId) ? "owner" : "member";
+      for (const principal of [
+        { _tag: "person", personId },
+        { _tag: "agent", agentId },
+      ] as const) {
+        yield* repo.addMember({
+          orgId,
+          chatId: direct.chatId,
+          memberId: yield* decodeMemberId(NodeCrypto.randomUUID()).pipe(Effect.orDie),
+          principal,
+          role: principal._tag === "person" ? personRole : "member",
+          joinedAt: direct.createdAt,
+          leftAt: null,
+          mutedUntil: null,
+        });
+      }
+      yield* hub.publish({ type: "chat.created", orgId, chat: direct });
+    }
+    return direct.chatId;
+  });
+
   const outbox = Effect.fn("KinAsks.outbox")(function* (
     row: AskRow,
     ending: Told | "due",
     now: number,
     mode: "normal" | "passive" | "settled-send" | "settled-asker" = "normal",
     answerButton?: string,
-    /** On `settled-asker`: the stamp of what the asking chat's turn is shown, such as a result. */
+    /** On `settled-asker`: the stamp of what the told chat's turn is shown, such as a result. */
     shown?: string,
+    /** On `settled-asker`: an owner-level confirmer told in their own chat, not the asking one. */
+    confirmer?: KinPersonId,
   ) {
     // No agent asked Kin's own card, so none is told of it. The one named exception is not the
     // ask's: an action its tap runs may change a record an agent holds, and that agent hears its
@@ -534,8 +598,11 @@ const make = Effect.gen(function* () {
       });
     });
     if (mode === "settled-asker") {
-      // A teammate's held call settled: the chat it was asked in hears how, and its result.
-      if (row.chatId !== row.askerChatId) yield* publish(row.askerChatId, false, false, true);
+      // A held call settled. A teammate's: the chat it was asked in hears how, and its result.
+      // An owner's held because others read that chat: only the confirmer's own chat hears it.
+      if (confirmer !== undefined)
+        yield* publish(yield* ownChat(row.orgId, row.agentId, confirmer, now), false, false, true);
+      else if (row.chatId !== row.askerChatId) yield* publish(row.askerChatId, false, false, true);
       return;
     }
     if (ending === "withdrawn" || ending === "replaced") {
@@ -549,62 +616,12 @@ const make = Effect.gen(function* () {
       });
       let fullChatId = row.chatId;
       if (!canReadCardChat) {
-        const [directRow] =
+        const [lead] =
           row.recipient === "owner_level"
             ? yield* sql<{ chatId: KinChatId }>`SELECT owner_chat_id AS "chatId"
                 FROM kin_leads WHERE org_id = ${row.orgId} AND agent_id = ${row.agentId} LIMIT 1`
-            : yield* sql<{ chatId: KinChatId }>`SELECT c.chat_id AS "chatId"
-                FROM kin_chats c
-                JOIN kin_chat_members mp ON mp.org_id = c.org_id AND mp.chat_id = c.chat_id
-                  AND mp.principal_kind = 'person' AND mp.person_id = ${row.personId}
-                  AND mp.left_at IS NULL
-                JOIN kin_chat_members ma ON ma.org_id = c.org_id AND ma.chat_id = c.chat_id
-                  AND ma.principal_kind = 'agent' AND ma.agent_id = ${row.agentId}
-                  AND ma.left_at IS NULL
-                WHERE c.org_id = ${row.orgId} AND c.kind = 'direct' AND c.archived_at IS NULL
-                LIMIT 1`;
-        if (directRow !== undefined) {
-          fullChatId = directRow.chatId;
-        } else {
-          const [lead] = yield* sql<{
-            ownerPersonId: KinPersonId;
-          }>`SELECT owner_person_id AS "ownerPersonId"
-            FROM kin_agents WHERE org_id = ${row.orgId} AND agent_id = ${row.agentId} LIMIT 1`;
-          const chatId = yield* decodeChatId(NodeCrypto.randomUUID()).pipe(Effect.orDie);
-          const createdAt = yield* decodeIsoDateTime(iso(now)).pipe(Effect.orDie);
-          const direct = yield* repo.createChat({
-            orgId: row.orgId,
-            chatId,
-            kind: "direct",
-            directKey: LeadAccess.directKey(row.personId, row.agentId),
-            title: null,
-            teamId: null,
-            lastMessageAt: null,
-            createdAt,
-            archivedAt: null,
-          });
-          if (direct.chatId === chatId) {
-            const personRole =
-              lead !== undefined && ownsAgent(lead, row.personId) ? "owner" : "member";
-            for (const principal of [
-              { _tag: "person", personId: row.personId },
-              { _tag: "agent", agentId: row.agentId },
-            ] as const) {
-              yield* repo.addMember({
-                orgId: row.orgId,
-                chatId: direct.chatId,
-                memberId: yield* decodeMemberId(NodeCrypto.randomUUID()).pipe(Effect.orDie),
-                principal,
-                role: principal._tag === "person" ? personRole : "member",
-                joinedAt: direct.createdAt,
-                leftAt: null,
-                mutedUntil: null,
-              });
-            }
-            yield* hub.publish({ type: "chat.created", orgId: row.orgId, chat: direct });
-          }
-          fullChatId = direct.chatId;
-        }
+            : [];
+        fullChatId = lead?.chatId ?? (yield* ownChat(row.orgId, row.agentId, row.personId, now));
       }
       yield* publish(fullChatId, false, mode === "passive");
       if (fullChatId !== row.askerChatId && mode !== "settled-send") {
@@ -631,18 +648,22 @@ const make = Effect.gen(function* () {
     }
   });
 
-  /** A teammate's held call settled after Confirm: its asking chat's agent is told, once. */
+  /**
+   * A held call settled after Confirm, told once: a teammate's to the chat it was asked from; an
+   * owner's held because others read that chat, to `confirmer`'s own chat with the agent.
+   */
   const tellAsker = Effect.fn("KinAsks.tellAsker")(function* (
     orgId: KinOrgId,
     widgetId: string,
     now: number,
     shown: string | undefined,
+    confirmer?: KinPersonId,
   ) {
     const [row] = yield* sql<AskRow>`SELECT ${sql.literal(columns)} FROM kin_asks
       WHERE org_id = ${orgId} AND widget_id = ${widgetId} AND ending = 'answered'
         AND ${sql.literal(tellsAgent)}`;
     if (row === undefined) return;
-    yield* outbox(row, "answered", now, "settled-asker", undefined, shown);
+    yield* outbox(row, "answered", now, "settled-asker", undefined, shown, confirmer);
   }, context);
 
   const tellSend = Effect.fn("KinAsks.tellSend")(function* (
@@ -1910,7 +1931,10 @@ export const askTurnText = Effect.fn("KinAsks.turnText")(function* (input: {
           SELECT 1 FROM kin_leads l WHERE l.org_id = kin_asks.org_id
             AND l.agent_id = kin_asks.agent_id AND l.owner_chat_id = ${input.chatId}
         ))
-        OR (recipient = 'person' AND ${targetPerson ?? null} = person_id))
+        OR (recipient = 'person' AND ${targetPerson ?? null} = person_id)
+        OR EXISTS (SELECT 1 FROM kin_connection_asks k WHERE k.org_id = kin_asks.org_id
+          AND k.widget_id = kin_asks.widget_id AND k.shared_held = 1
+          AND k.decided_by = ${targetPerson ?? null}))
       AND EXISTS (SELECT 1 FROM kin_chats c JOIN kin_chat_members m
         ON c.org_id = m.org_id AND c.chat_id = m.chat_id
         WHERE c.org_id = ${input.orgId} AND c.chat_id = ${input.chatId}
@@ -1933,13 +1957,9 @@ export const askTurnText = Effect.fn("KinAsks.turnText")(function* (input: {
         ask: row,
       }))) ||
     (row.chatId !== input.chatId && inEntitledDirect);
-  // A teammate's held call, in the chat they asked from: how it ended, and what it returned.
-  if (
-    input.chatId === row.askerChatId &&
-    row.chatId !== row.askerChatId &&
-    input.ending !== "due"
-  ) {
-    const held = yield* heldCallOutcome(row.orgId, row.widgetId);
+  // A held call, in the one chat that hears it in full: how it ended, and what it returned.
+  if (input.ending !== "due") {
+    const held = yield* heldCallIn(row.orgId, row.askId, input.chatId);
     const told = held === undefined ? undefined : heldCallText(held);
     if (told !== undefined) return `${row.askId}: ${told}`;
   }

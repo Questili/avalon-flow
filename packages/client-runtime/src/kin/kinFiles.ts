@@ -5,9 +5,12 @@
  */
 
 import {
+  KinFileId,
   kinWhenFormat,
+  KinRecordKey,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   type KinFileBy,
+  type KinFileChange,
   type KinFileItem,
   type KinFilePlanId,
   type KinFilesChanged,
@@ -16,6 +19,7 @@ import {
   type KinFileStep,
   type KinFilesWider,
 } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import { mFallback, msg, part, plural } from "gt-i18n";
 import type { M } from "gt-i18n";
 import { AsyncResult } from "effect/reactivity";
@@ -23,7 +27,6 @@ import { AsyncResult } from "effect/reactivity";
 import { squashAtomCommandFailure } from "../state/runtime.ts";
 import { kinFailure } from "./kinAnswers.ts";
 import { kinDaysBetween } from "./kinDays.ts";
-import { kinHostLacksCall } from "./kinHost.ts";
 import { kinWorkName, type KinWhoNames } from "./kinWork.ts";
 
 export const KIN_FILES = {
@@ -38,7 +41,6 @@ export const KIN_FILES = {
   newFolderName: msg("Folder name"),
   make: msg("Make folder"),
   open: msg({ context: "verb, opens a file or folder" })`Open`,
-  openInDocs: msg("Open in Docs"),
   download: msg("Download"),
   rename: msg("Rename"),
   renameTitle: msg("Rename"),
@@ -80,8 +82,8 @@ export const KIN_FILES = {
   changed: msg("Changed"),
   ownersOnly: msg("Owners only"),
   fromOutside: msg("From outside"),
+  fromOutsideNote: msg("From outside the company. Open it only if you expected it."),
   savedAfterReading: (source: string) => msg`Saved after reading: ${{ source }}`,
-  docInDocs: msg("Rename it or delete it in Docs."),
   pickerTitle: msg("Move to"),
   pickerCopyTitle: msg("Copy to"),
   pickerEmpty: msg("No folders in here."),
@@ -91,10 +93,6 @@ export const KIN_FILES = {
   widerTitle: msg("More people would see this"),
   widen: msg("Let them see it"),
   keepNarrow: msg("Keep it owners only"),
-  off: {
-    title: msg("Files isn't on here"),
-    detail: msg("This Avalon Flow server doesn't have Files switched on."),
-  },
   avalon: msg("Avalon Flow"),
   you: msg("You"),
   entryLine: msg("The company's folders and files"),
@@ -110,7 +108,31 @@ export const KIN_FILES = {
   share: msg("Share or save"),
   opening: msg("Opening…"),
   emptyFolderPhone: msg("Add a file or a photo, or make a folder."),
+  history: msg("Versions"),
+  historyDetail: msg("Who saved each version. Bring back any earlier one for 30 days."),
+  historyEmpty: msg("No earlier versions."),
+  historyFailed: msg("Couldn't read this file's versions."),
+  versionFirst: msg("First version"),
+  versionSaved: msg("Saved a new version"),
+  versionNow: msg({ context: "the version a file is now" })`Current`,
+  bringBack: msg("Bring this back"),
+  broughtBack: msg("Brought the earlier version back"),
+  versionGone: msg("Its copy is gone, so it can't come back"),
+  back: msg({ context: "button, returns to the folder" })`Back`,
+  viewerGone: msg("This file isn't here any more"),
+  viewerGoneDetail: msg("It may have been deleted, or it isn't shared with you."),
+  tooLarge: msg("This file is too large to show here."),
+  filedUnderEmpty: msg("No files here yet."),
+  filedUnderFailed: msg("Couldn't read these files."),
+  whatWeSell: msg("What we sell"),
+  allInFiles: msg("See all in Files"),
 } as const;
+
+/** A doc in Trash says where it went; `deleted` is who deleted it and when, when known. */
+export const kinDocInTrash = (deleted: string | null, resolve: M = mFallback) =>
+  deleted === null
+    ? resolve(msg("This doc is in Trash. Restore it from Files › Trash."))
+    : resolve(msg`${{ deleted }}. This doc is in Trash. Restore it from Files › Trash.`);
 
 /** What the person reads for one action on one item; `files` says how this app opens a file. */
 export function kinFileActionLabel(
@@ -129,8 +151,8 @@ export function kinFileActionLabel(
         restore: KIN_FILES.restore,
       }[action],
     );
-  if (item.doc !== undefined) return resolve(KIN_FILES.openInDocs);
-  if (item.kind === "folder" || files === "open") return resolve(KIN_FILES.open);
+  if (item.kind === "folder" || item.doc !== undefined || files === "open")
+    return resolve(KIN_FILES.open);
   return resolve(KIN_FILES.download);
 }
 
@@ -195,18 +217,6 @@ export const kinFileMoreLabel = (name: string, resolve: M = mFallback) =>
 /** The upload path's limit for one file; larger ones are refused before they leave the device. */
 export const KIN_FILES_MAX_BYTES = PROVIDER_SEND_TURN_MAX_FILE_BYTES;
 
-/**
- * Whether this host serves Files: its switch is the host's own, so the only sign is that a read
- * answers (`on`) or that the host lacks the call (`off`). Anything else isn't known yet.
- */
-export function kinFilesSwitch(
-  result: AsyncResult.AsyncResult<unknown, unknown>,
-): "on" | "off" | "unknown" {
-  if (AsyncResult.isSuccess(result)) return "on";
-  if (AsyncResult.isFailure(result)) return kinHostLacksCall(result.cause) ? "off" : "on";
-  return "unknown";
-}
-
 export type KinFileIcon = "folder" | "doc" | "pdf" | "image" | "file";
 
 function kinFileIcon(item: Pick<KinFileItem, "kind" | "doc" | "mimeType" | "name">) {
@@ -249,6 +259,26 @@ function kinFileByName(by: KinFileBy, names: KinWhoNames, resolve: M = mFallback
   return kinWorkName({ _tag: "person", personId: by.personId }, names, resolve(KIN_FILES.you));
 }
 
+/**
+ * Who made one version, in full: "Maya", "Maya's coding agent", "Finance, for Maya", or
+ * "Avalon Flow". An agent's save is a version like anyone's, named for the person it worked for.
+ */
+export function kinFileAuthor(by: KinFileBy, names: KinWhoNames, resolve: M = mFallback): string {
+  if (by._tag === "system") return resolve(KIN_FILES.avalon);
+  const person = (personId: NonNullable<Extract<KinFileBy, { _tag: "agent" }>["for"]>) =>
+    kinWorkName({ _tag: "person", personId }, names, resolve(KIN_FILES.you));
+  if (by._tag === "agent") {
+    const agent = kinWorkName({ _tag: "agent", agentId: by.agentId }, names);
+    if (by.for === undefined) return agent;
+    if (by.for === names.me) return resolve(msg`${{ agent }}, for you`);
+    return resolve(msg`${{ agent }}, for ${{ person: person(by.for) }}`);
+  }
+  if (by.codingAgent === undefined) return person(by.personId);
+  return by.personId === names.me
+    ? resolve(msg("Your coding agent"))
+    : resolve(msg`${{ person: person(by.personId) }}'s coding agent`);
+}
+
 const clockFormat = kinWhenFormat("time");
 const dayFormat = kinWhenFormat("date");
 const dayYearFormat = kinWhenFormat("dateYear");
@@ -277,6 +307,7 @@ export interface KinFileRowView {
   /** In Trash: "Moved to Trash by Maya · 12 days left". */
   readonly trashed: string | null;
   readonly ownersOnly: boolean;
+  /** Shows "From outside": it came from outside, or a doc saved after reading outside text. */
   readonly untrusted: boolean;
   readonly accessibilityLabel: string;
 }
@@ -304,7 +335,7 @@ export function kinFileRow(
     changed,
     trashed,
     ownersOnly: item.narrower === true,
-    untrusted: item.untrusted === true,
+    untrusted: item.untrusted === true || item.afterReading !== undefined,
     accessibilityLabel: [item.name, kind, size, trashed ?? changed]
       .filter((one) => one !== "")
       .join(", "),
@@ -318,6 +349,7 @@ function kinFileTrashLine(
 ) {
   const who = kinFileByName(trashed.by, names, resolve);
   const days = trashed.daysLeft;
+  if (days === undefined) return resolve(msg`Moved to Trash by ${{ who }} · kept until deleted`);
   return resolve(
     msg`${plural(
       { days },
@@ -356,25 +388,20 @@ export function kinFilesCrumbs(
 export type KinFileAction = "open" | "rename" | "move" | "copy" | "trash" | "restore";
 
 /**
- * What a person is offered on one item. Avalon Flow documents are renamed and deleted in Docs
- * (the host refuses it here), so those two are shown off with the reason; Trash offers Restore.
+ * What a person is offered on one item; Trash offers Restore. A doc is renamed, moved and deleted
+ * in Files like any file, but never copied: its versions and history belong to the one doc.
  */
 export function kinFileActions(
   item: Pick<KinFileItem, "doc" | "trashed" | "parentId">,
-  resolve: M = mFallback,
 ): ReadonlyArray<{ readonly action: KinFileAction; readonly off: string | null }> {
-  if (item.trashed !== undefined)
-    return [
-      { action: "restore", off: item.doc === undefined ? null : resolve(KIN_FILES.docInDocs) },
-    ];
+  if (item.trashed !== undefined) return [{ action: "restore", off: null }];
   if (item.parentId === null) return [{ action: "open", off: null }];
-  const inDocs = item.doc === undefined ? null : resolve(KIN_FILES.docInDocs);
   return [
     { action: "open", off: null },
-    { action: "rename", off: inDocs },
+    { action: "rename", off: null },
     { action: "move", off: null },
-    { action: "copy", off: null },
-    { action: "trash", off: inDocs },
+    ...(item.doc === undefined ? [{ action: "copy" as const, off: null }] : []),
+    { action: "trash", off: null },
   ];
 }
 
@@ -386,7 +413,8 @@ export type KinFileChangeKind =
   | "copy"
   | "trash"
   | "restore"
-  | "undo";
+  | "undo"
+  | "bringBack";
 
 /** What one change did, said as the toast that offers its Undo. */
 export function kinFilesChangedText(
@@ -427,6 +455,8 @@ export function kinFilesChangedText(
     }
     case "undo":
       return resolve(msg("Undone"));
+    case "bringBack":
+      return resolve(KIN_FILES.broughtBack);
   }
 }
 
@@ -538,4 +568,88 @@ export function kinFilesPickerProblem(
   if (!copy && moving.every((item) => item.parentId === target.id))
     return resolve(KIN_FILES.pickerSame);
   return null;
+}
+
+/**
+ * What the file viewer opens: a Files item by its id, or a written doc by its key, which every
+ * older link (a chat chip, an invoice, a Docs bookmark) carries. A section scrolls the doc to it.
+ */
+export type KinFileViewerTarget =
+  | { readonly _tag: "file"; readonly id: KinFileId }
+  | { readonly _tag: "doc"; readonly key: KinRecordKey; readonly section?: string };
+
+const isFileId = Schema.is(KinFileId);
+const isDocKey = Schema.is(KinRecordKey);
+
+/** The viewer's target from an address: `file`, else `doc` with its `section`; null for neither. */
+export function kinFileViewerTarget(search: {
+  readonly file?: unknown;
+  readonly doc?: unknown;
+  readonly section?: unknown;
+}): KinFileViewerTarget | null {
+  if (isFileId(search.file)) return { _tag: "file", id: search.file };
+  if (!isDocKey(search.doc)) return null;
+  const section =
+    typeof search.section === "string" && search.section !== "" ? search.section : null;
+  return { _tag: "doc", key: search.doc, ...(section === null ? {} : { section }) };
+}
+
+/** The address' search for a target, the inverse of `kinFileViewerTarget`. */
+export const kinFileViewerSearch = (target: KinFileViewerTarget) =>
+  target._tag === "file"
+    ? { file: target.id }
+    : { doc: target.key, ...(target.section === undefined ? {} : { section: target.section }) };
+
+export interface KinFileVersionView {
+  readonly id: string;
+  readonly at: string;
+  /** "Maya", "Finance, for Maya", "Maya's coding agent", "Avalon Flow". */
+  readonly who: string;
+  readonly when: string;
+  /** "Uploaded" for the first, "Saved a new version" after. */
+  readonly what: string;
+  /** The file as it is now. */
+  readonly current: boolean;
+  /**
+   * The line to bring back (`kin.files.bringBack`): any earlier version whose copy Files keeps
+   * (30 days, or longer while a change names it). It comes back as a new version.
+   */
+  readonly bringBack: string | null;
+  /** An earlier version whose copy is gone, so nothing can bring it back. */
+  readonly gone: boolean;
+}
+
+/**
+ * A file's versions, newest first, from its own Activity lines (`kin.files.activity { fileId }`):
+ * each save that made or replaced its bytes and wasn't undone, with who made it and when.
+ */
+export function kinFileVersions(
+  changes: ReadonlyArray<KinFileChange>,
+  names: KinWhoNames,
+  now: Date,
+  resolve: M = mFallback,
+): ReadonlyArray<KinFileVersionView> {
+  const saves = changes.filter(
+    (line) =>
+      (line.op === "make" || line.op === "write" || line.op === "copy") &&
+      line.undoneBy === undefined,
+  );
+  // A save that undid another, like one Bring this back made, brought an earlier version back.
+  const restored = (line: KinFileChange) =>
+    line.broughtBack === true || changes.some((one) => one.undoneBy === line.batchId);
+  return saves.map((line, index) => ({
+    id: line.id,
+    at: line.at,
+    who: kinFileAuthor(line.by, names, resolve),
+    when: kinFileWhen(line.at, now, resolve),
+    what:
+      line.op === "make" || line.op === "copy"
+        ? resolve(KIN_FILES.versionFirst)
+        : restored(line)
+          ? resolve(KIN_FILES.broughtBack)
+          : resolve(KIN_FILES.versionSaved),
+    current: index === 0,
+    bringBack: index > 0 && line.copy === "kept" ? line.id : null,
+    gone: index > 0 && line.copy === "gone",
+  }));
 }

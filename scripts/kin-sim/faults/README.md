@@ -111,7 +111,7 @@ invoking storage. Receipts contain rule IDs and counts, not signed URLs.
 ## Proof commands
 
 ```sh
-KIN_FILES_ENABLED=true KIN_VERIFY_HEADLESS=1 node scripts/kin-sim.ts --instance hfaults up
+KIN_VERIFY_HEADLESS=1 node scripts/kin-sim.ts --instance hfaults up
 KIN_VERIFY_HEADLESS=1 node scripts/kin-sim.ts --instance hfaults prove-faults
 node scripts/kin-sim.ts --instance hfaults down
 node scripts/kin-sim/core/prove-packed-seam.ts

@@ -2495,6 +2495,11 @@ it.effect(
       const projectDoc = yield* document("Invented project draft", project.recordId);
       const appProjectDoc = yield* document("Invented app project draft", project.recordId);
       const projectRestore = { ...restore, key: projectDoc.key };
+      // On the project with Files on, Arjun reads its draft, and may not restore it.
+      yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.members',
+          json_array('person:' || ${arjun.app[0]!.personId})) WHERE record_id = ${project.recordId}`;
+      yield* sql`UPDATE kin_people SET sees_docs = 1
+        WHERE person_id IN (${arjun.app[0]!.personId}, ${dev.app[0]!.personId})`;
       hasResult(yield* arjun.use("read_doc", { key: projectDoc.key }), { version: 2 });
       const memberDenied = yield* OwnerDocs.restore(arjun.app, {
         orgId,

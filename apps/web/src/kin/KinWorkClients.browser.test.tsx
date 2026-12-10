@@ -74,7 +74,7 @@ vi.mock(
   import("./KinWorkPlaceLists"),
   () => ({ KinWorkPlaceLists: () => null, KinPlaceOwedRow: () => null }) as never,
 );
-vi.mock(import("./KinDocsList"), () => ({ KinDocsUnder: () => null }) as never);
+vi.mock(import("./KinFileList"), () => ({ KinFileList: () => null }) as never);
 vi.mock(import("./useKinOwnerLevel"), async (importOriginal) => ({
   ...(await importOriginal()),
   useKinSeesClients: () => state.sees,
@@ -322,7 +322,6 @@ const clientScreen = (onAddTask: (() => void) | null, onOpenTask = vi.fn()) => (
       onOpenClient={() => {}}
       onOpenProject={() => {}}
       onOpenDoc={() => {}}
-      onSeeAllDocs={() => {}}
       onSeeAllProjects={() => {}}
       onSeeAll={() => {}}
       onAddTask={onAddTask}

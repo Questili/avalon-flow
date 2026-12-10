@@ -412,6 +412,13 @@ describe("rows", () => {
       ).map((row) => row.type === "message" && row.authorLabel);
     expect(label()).toEqual(["Member"]);
     expect(label(new Map([["m-ravi", "Ravi"]]))).toEqual(["Ravi"]);
+    // Whoever runs a group holds its `owner` role, a teammate too: never shown as the owner.
+    const runner = messageRows(
+      [{ ...teammate, authorRole: "owner" } as KinMessage],
+      viewer,
+      new Set(),
+    );
+    expect(runner.map((row) => row.type === "message" && row.authorLabel)).toEqual(["Member"]);
   });
 
   it("draws no bubble for a card tap: the card shows what was chosen", () => {
@@ -665,6 +672,15 @@ describe("rows", () => {
             afterReading: "the web page brightwell.example",
           },
         }),
+        // Asked by two people at once: the host names both and no one person.
+        agentMessage(5, {
+          body: "The install crew needs booking today.",
+          relay: {
+            kind: "sent_by",
+            agentId: KIN_FIXTURE_AGENT,
+            personName: "Arjun Rao and Zoya Sheikh",
+          },
+        }),
       ],
       viewer,
       new Set(),
@@ -683,6 +699,7 @@ describe("rows", () => {
         text: "Rhea says yes.",
         afterReading: "Sent after reading: the web page brightwell.example",
       },
+      { type: "relay", personLabel: "Arjun Rao and Zoya Sheikh" },
     ]);
     expect("afterReading" in passed[0]!).toBe(false);
     // In the Team room a discussion is open under its line until the viewer closes it.

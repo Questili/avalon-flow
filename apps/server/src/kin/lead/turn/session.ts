@@ -1,7 +1,6 @@
 import { mediaKindFromPath } from "@t3tools/shared/mediaPreview";
 import { resolveNodeExecutable } from "@t3tools/shared/nodeRuntime";
 import {
-  type KinAgentId,
   type KinCapability,
   type KinOrgId,
   kinCantDo,
@@ -28,7 +27,7 @@ import { KinServer } from "../../KinServer.ts";
 import { KinFiles } from "../../files/KinFiles.ts";
 import { KinMemoryChanges } from "../../memory/MemoryChanges.ts";
 import { whyHealthState } from "../../why/healthState.ts";
-import { wakeupOfRuns } from "../../chat/wakeupRuns.ts";
+import { wakeupOfActiveRun, wakeupOfRuns } from "../../chat/wakeupRuns.ts";
 import { PAGE_NOT_GIVEN, pageSpelling } from "../../sales/text.ts";
 import { SESSION_REFUSAL, SHARED_THREAD_PREFIX } from "../Audience.ts";
 import {
@@ -266,10 +265,7 @@ const turnOfThread = Effect.fnUntraced(function* (threadId: ThreadId) {
   const [ownRow] = yield* sql<{ ended: number }>`SELECT ended_at IS NOT NULL AS ended
     FROM kin_agent_threads WHERE thread_id = ${threadId} LIMIT 1`;
   if (ownRow?.ended === 1) return undefined;
-  const [running] = yield* sql<{ orgId: KinOrgId; agentId: KinAgentId; wakeupId: string }>`
-    SELECT org_id AS "orgId", agent_id AS "agentId", wakeup_id AS "wakeupId" FROM kin_wakeups
-    WHERE thread_id = ${threadId} AND status = 'running'
-    ORDER BY started_at, wakeup_id LIMIT 1`;
+  const [running] = yield* wakeupOfActiveRun(sql, threadId);
   if (ownRow !== undefined || running !== undefined)
     return running === undefined ? undefined : { turn: running, taskRoot: undefined };
   if (workOfId(threadId) !== "none") return undefined;
@@ -412,10 +408,9 @@ export class KinSessions extends Context.Service<
           Context.getOption(services, KinMemoryChanges),
         ),
       );
-      const fileFinder =
-        Option.isSome(kinFiles) && kinFiles.value.on
-          ? { findWebAddress: kinFiles.value.findWebAddress }
-          : undefined;
+      const fileFinder = Option.isSome(kinFiles)
+        ? { findWebAddress: kinFiles.value.findWebAddress }
+        : undefined;
       const memoryReader =
         Option.isSome(kinMemoryChanges) && kinMemoryChanges.value.currentItems !== undefined
           ? { currentItems: kinMemoryChanges.value.currentItems }

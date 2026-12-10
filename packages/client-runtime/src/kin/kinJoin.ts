@@ -246,7 +246,6 @@ export function kinPlaceReach(
   return {
     money: kinSectionOn(me.shell, "money") && (me.places.money || lead),
     clients: kinSectionOn(me.shell, "clients") && (me.places.clients || lead),
-    docs: me.places.docs || lead,
   };
 }
 
@@ -259,8 +258,7 @@ export function kinViewerReachKey(me: {
   readonly places?: KinDockRefused | undefined;
   readonly leads?: ReadonlyArray<{ readonly recordId: string }> | undefined;
 }): string {
-  const places =
-    me.places === undefined ? "" : `${+me.places.money}${+me.places.clients}${+me.places.docs}`;
+  const places = me.places === undefined ? "" : `${+me.places.money}${+me.places.clients}`;
   const leads = (me.leads ?? []).map((lead) => lead.recordId).sort();
   return `${me.access ?? ""}:${places}:${leads.join(",")}`;
 }

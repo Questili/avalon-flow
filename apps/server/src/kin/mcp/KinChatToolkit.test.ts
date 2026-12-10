@@ -235,10 +235,7 @@ it("advertises the agent's kin_chat_post without Files' fields", () => {
   const post = advertisedJsonSchema(KinChatToolkit.tools.kin_chat_post);
   assert.notProperty(post.properties as object, "fileRefs");
 });
-it.effect.each([
-  ["off", false],
-  ["on", true],
-] as const)("gives an agent the released message shape with Files %s", ([, filesOn]) =>
+it.effect("gives an agent the released message shape with Files' mentions", () =>
   Effect.gen(function* () {
     const { chat, sql } = yield* seed();
     // A mention as a host with Files on stores it.
@@ -250,7 +247,7 @@ it.effect.each([
     const held = (yield* read(agent, { chatId: chat.chatId })).find(
       (message) => message.body === "Owner question",
     );
-    assert.deepStrictEqual(held?.fileRefs, filesOn ? [{ id: "F-1" }] : undefined);
+    assert.deepStrictEqual(held?.fileRefs, [{ id: "F-1" }]);
     const posted = yield* call("kin_chat_post", {
       chatId: chat.chatId,
       body: "Evidence",
@@ -266,15 +263,11 @@ it.effect.each([
       assert.notInclude(json, '"files"');
       assert.notInclude(json, '\\"files\\"');
     }
-    // Nothing stored was dropped: the mention is still there for when Files is on.
+    // Nothing stored was dropped.
     const [stored] = yield* sql<{ refs: string | null }>`SELECT file_refs_json AS refs
         FROM kin_messages WHERE client_message_id = 'send:seed-human'`;
     assert.strictEqual(stored?.refs, '[{"id":"F-1"}]');
-  }).pipe(
-    Effect.provide(
-      layerWith(filesOn ? { KIN_ENABLED: true, KIN_FILES_ENABLED: true } : { KIN_ENABLED: true }),
-    ),
-  ),
+  }).pipe(Effect.provide(layerWith({ KIN_ENABLED: true }))),
 );
 
 it.effect(
@@ -1669,4 +1662,43 @@ it.effect(
       assert.isFalse((yield* read()).isError);
       assert.include(yield* outsideStamp(turn), "conn-mail");
     }).pipe(Effect.provide(gatedLayer)),
+);
+
+// Case (a): Dev made the group and runs it; the owner is a plain member. The agent reads "owner"
+// as the company's owner now, never as whoever holds the group's stored `owner` role.
+it.effect(
+  "kin_chat_read names the company's owner as owner and a group's teammate runner as member",
+  () =>
+    Effect.gen(function* () {
+      const { person, chatService, sql } = yield* seed();
+      const at = "1970-01-01T00:00:00.000Z";
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES ('dev', ${person.orgId}, 'dev', 'Dev', ${at}, 'member')`;
+      // Shared from its first line, as a group a teammate makes is.
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at, made_by_teammate_id,
+        shared_from_seq)
+      VALUES ('devs', ${person.orgId}, 'team_group', 0, ${at}, 'dev', 1)`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
+      VALUES ('devs-dev', ${person.orgId}, 'devs', 'person', 'dev', NULL, 'owner', ${at}),
+        ('devs-owner', ${person.orgId}, 'devs', 'person', ${person.personId}, NULL, 'member', ${at}),
+        ('devs-lead', ${person.orgId}, 'devs', 'agent', NULL, ${agentId}, 'member', ${at})`;
+      const asked = yield* chatService.send(person, {
+        chatId: KinChatId.make("devs"),
+        body: "Invented question from the owner",
+        clientMessageId: "devs-owner-question",
+      });
+      yield* sql`UPDATE kin_chats SET last_seq = last_seq + 1 WHERE chat_id = 'devs'`;
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
+        author_member_id, author_role, kind, body, mentions_json, status, created_at)
+      SELECT 'devs-said', ${person.orgId}, 'devs', last_seq, 'human', 'dev', 'devs-dev', 'owner', 'text',
+        'Invented plan from Dev', '[]', 'posted', ${at} FROM kin_chats WHERE chat_id = 'devs'`;
+      yield* startAgentWakeup({ orgId: person.orgId, agentId, threadId, message: asked });
+      const read = resultOf(yield* call("kin_chat_read", { chatId: "devs" })) as ReadonlyArray<{
+        readonly body: string;
+        readonly authorRole: string;
+      }>;
+      const roleOf = (body: string) => read.find((message) => message.body === body)?.authorRole;
+      assert.strictEqual(roleOf("Invented plan from Dev"), "member");
+      assert.strictEqual(roleOf("Invented question from the owner"), "owner");
+    }).pipe(Effect.provide(layer)),
 );

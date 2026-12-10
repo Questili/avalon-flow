@@ -135,6 +135,8 @@ export interface KinVisualSources {
    * reader's tap (`visualTap.ts`), checked on each serve.
    */
   readonly waits: boolean;
+  /** The company the page belongs to; a tap opens it only with that company's claim. */
+  readonly orgId?: KinOrgId | undefined;
 }
 
 // A lookup that fails or finds nothing serves the page as one that waits: none of it is sent.
@@ -203,7 +205,13 @@ export const kinVisualSources = Effect.fn("Kin.visualSources")(function* (attach
                     sources.value.orgId,
                     load !== undefined,
                   ),
-                  (hosts) => ({ hosts, brand, waits: load === "tap", files: sources.value.files }),
+                  (hosts) => ({
+                    hosts,
+                    brand,
+                    waits: load === "tap",
+                    files: sources.value.files,
+                    orgId: sources.value.orgId,
+                  }),
                 ),
               ),
             ),

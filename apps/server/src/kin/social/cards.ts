@@ -34,7 +34,7 @@ import {
   resolveAttachmentPathById,
 } from "../../attachmentStore.ts";
 import { ServerConfig } from "../../config.ts";
-import { KIN_ATTACHMENT_ID_PREFIX } from "../chat/attachmentIds.ts";
+import { KIN_ATTACHMENT_ID_PREFIX, keptFileId } from "../chat/attachmentIds.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { effectiveAudience, turnChat } from "../lead/Audience.ts";
@@ -538,8 +538,15 @@ const showFile = Effect.fn("KinSocialCards.showFile")(function* (
     WHERE a.org_id = ${card.orgId} AND a.attachment_id = ${media.attachmentId}
       AND kin_messages.status <> 'deleted'`;
   const path = resolveAttachmentPathById({ attachmentsDir, attachmentId: media.attachmentId });
-  if (source === undefined || path === null) return yield* unavailableMedia();
-  if (source.here === 1) return media;
+  // Its chat cleared, a post's file stays (`kin_kept_files`) and is copied onto the card as any other.
+  const kept =
+    source === undefined
+      ? yield* sql`SELECT 1 FROM kin_kept_files WHERE org_id = ${card.orgId}
+          AND attachment_id = ${keptFileId(media.attachmentId)}`
+      : [];
+  if ((source === undefined && kept.length === 0) || path === null)
+    return yield* unavailableMedia();
+  if (source?.here === 1) return media;
 
   const extension = attachmentFileExtension(path);
   const attachmentId = createAttachmentId(

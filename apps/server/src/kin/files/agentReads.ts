@@ -19,10 +19,12 @@ const shape = (item: {
   readonly name: string;
   readonly kind: "file" | "folder";
   readonly audience: "owners" | "team";
+  readonly doc?: { readonly key: string } | undefined;
 }) => ({
   id: item.id,
   name: item.name,
   kind: item.kind,
+  ...(item.doc === undefined ? {} : { key: item.doc.key }),
   ...(item.audience === "owners" ? { sensitive: true as const } : {}),
 });
 
@@ -39,6 +41,8 @@ export const ListResult = Schema.Struct({
       name: Schema.String,
       kind: Schema.Literals(["file", "folder"]),
       path: Schema.Array(Schema.String),
+      /** A doc's key, for doc_read. */
+      key: Schema.optional(Schema.String),
       sensitive: Schema.optional(Schema.Literal(true)),
       afterReading: Schema.optional(Schema.String),
     }),

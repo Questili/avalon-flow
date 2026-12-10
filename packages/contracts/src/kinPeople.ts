@@ -54,6 +54,7 @@ export type KinPeopleListInput = typeof KinPeopleListInput.Type;
 /** The places a person sees beyond Chats and Tasks. Owner-level people see every place. */
 export const KinPersonPlaceSwitches = Schema.Struct({
   clients: Schema.Boolean,
+  /** Always true from a host where Files is everyone's; older apps still read it. */
   docs: Schema.Boolean,
   money: Schema.Boolean,
 });
@@ -70,6 +71,9 @@ export const KinPeopleListResult = Schema.Struct({
   people: Schema.Array(KinPerson),
   // The people with a device that still opens Kin; the rest need a new invite link.
   joined: Schema.Array(KinPersonId),
+  // For a teammate: who an owner keeps them from messaging, so pickers leave them out. Absent
+  // for the owner level and from an older host.
+  apart: Schema.optional(Schema.Array(KinPersonId)),
   // Absent from a host older than places.
   places: Schema.optional(Schema.Array(KinPersonPlaces)),
   // Whose access was removed, for the owner and co-owners; `access`, the owner's alone, is the
@@ -227,7 +231,6 @@ export const KinPeopleSetPlacesInput = Schema.Struct({
   orgId: KinOrgId,
   personId: KinPersonId,
   clients: Schema.optional(Schema.Boolean),
-  docs: Schema.optional(Schema.Boolean),
   money: Schema.optional(Schema.Boolean),
 });
 export type KinPeopleSetPlacesInput = typeof KinPeopleSetPlacesInput.Type;
@@ -243,8 +246,9 @@ export const KinAccessMeResult = Schema.Struct({
   places: Schema.optional(KinPersonPlaceSwitches),
   leads: Schema.optional(Schema.Array(KinRecordRef)),
   /**
-   * The places this host refuses the caller, by the check Money and Docs refuse with. Work is never
-   * refused to a caller this answers. Absent from an older host.
+   * The places this host refuses the caller, by the check Money refuses with; `docs` is never
+   * refused now that Files is everyone's. Work is never refused to a caller this answers. Absent
+   * from an older host.
    */
   refused: Schema.optional(Schema.Struct({ money: Schema.Boolean, docs: Schema.Boolean })),
   /** The company's home currency, which every member's forms start amounts in; absent from an older host. */

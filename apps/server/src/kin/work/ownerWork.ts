@@ -154,16 +154,17 @@ export type Viewer = Effect.Success<ReturnType<typeof viewerOf>>;
 
 /**
  * The places the host refuses the caller: none for the owner level, else each one `placesOf` says
- * they don't reach. Money's and Docs' gates and `kin.access.me` all answer from this.
+ * they don't reach. Money's gate and `kin.access.me` answer from this.
  */
 export const placeRefusals = Effect.fn("KinWork.placeRefusals")(function* (
   people: ReadonlyArray<PersonIdentity>,
   orgId: KinOrgId,
 ) {
   const viewer = yield* viewerOf(people, orgId);
+  // Files, and every doc in it, is everyone's: `docs` stays on the wire, never refused.
   if (!viewer.teammate) return { viewer, refused: { money: false, docs: false } };
   const { reaches } = yield* placesOf(orgId, viewer.person.personId).pipe(workFailure);
-  return { viewer, refused: { money: !reaches.money, docs: !reaches.docs } };
+  return { viewer, refused: { money: !reaches.money, docs: false } };
 });
 export const writerOf = (viewer: Viewer): Writer =>
   viewer.teammate ? { ...ownerWriter(viewer.person), teammate: true } : ownerWriter(viewer.person);

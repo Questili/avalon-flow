@@ -114,12 +114,7 @@ import { ownerZone } from "../work/recordRows.ts";
 import { pauseTriggers } from "../triggers/KinTriggerStore.ts";
 import { keySentSql, typedSql } from "../chat/keySent.ts";
 import { ownTypedSql, ownTypedTurn } from "./awaySet.ts";
-import {
-  MEMBER_SCHEDULE_LIMIT,
-  dropPersonalReminderSetup,
-  memberScheduleRoom,
-  recordPersonalSetup,
-} from "../scheduled/personal.ts";
+import { dropPersonalReminderSetup, recordPersonalSetup } from "../scheduled/personal.ts";
 import { personAccess } from "../scheduled/rows.ts";
 import { knownArguments } from "../mcp/knownArguments.ts";
 
@@ -133,6 +128,22 @@ const deferDue = date.check(
   Schema.makeFilter((value) => /^20\d\d-/.test(value), { expected: "a date in 2000-2099" }),
 );
 const itemId = KinMemoryItemId.check(Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,199}$/));
+/**
+ * How far memory may trust a person's words: the owner side's only from someone owner level now.
+ * A group's stored `owner` role only says who runs it (a teammate in a group they made), so it
+ * adds nothing. A copy Kin passed on or took private is never the owner side's own word; what their
+ * coding agent sent through its key is outside text.
+ */
+export const personTrust = (
+  person: { readonly role: string; readonly level: number },
+  said: { readonly copied: number; readonly keyed: number } | undefined,
+) =>
+  said?.keyed === 1
+    ? ("external" as const)
+    : person.level === 1 && said?.copied !== 1
+      ? ("owner" as const)
+      : ("member" as const);
+
 export const SearchInput = Schema.Struct({
   text: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))).annotate({
     description: "Words to find in an item's title or body, any case.",
@@ -506,14 +517,8 @@ export const authority = Layer.effect(
             sources.set(event.eventId, {
               ...(said === undefined ? {} : { text: said.body }),
               saidBy: person?.handle ?? (who._tag === "agent" ? who.agentId : "external"),
-              // A copy Kin passed on or took private is never the owner side's own word;
-              // what their coding agent sent through its key is outside text.
               trust: person
-                ? said?.keyed === 1
-                  ? "external"
-                  : (person.role === "owner" || person.level === 1) && said?.copied !== 1
-                    ? "owner"
-                    : "member"
+                ? personTrust(person, said)
                 : who._tag === "agent"
                   ? "agent"
                   : "external",
@@ -815,22 +820,6 @@ const make = Effect.gen(function* () {
     "Teammates can only set schedules and reminders for themselves, from their own message in their direct chat with this agent.";
   const ownerOnly =
     "Only the owner's own message can set up a scheduled task. Ask the owner to say what to run and when.";
-  const checkItemLimit = Effect.fn("LeadMemory.checkScheduledItemLimit")(function* (
-    ctx: Effect.Success<ReturnType<typeof resolve>>,
-    id: KinMemoryItemId,
-    kind: "schedule" | "deferral",
-    personId: KinPersonId | undefined,
-    sourceEventId: string,
-    replacing?: string,
-  ) {
-    if (
-      personId !== undefined &&
-      !(yield* memberScheduleRoom(sql, ctx, personId, id, kind, sourceEventId, replacing))
-    )
-      return yield* invalid(
-        `You already have ${MEMBER_SCHEDULE_LIMIT} scheduled items. Delete one in Scheduled before adding another.`,
-      );
-  });
   const scheduledSetup = Effect.fn("LeadMemory.scheduledSetup")(function* (
     scope: McpInvocationScope,
     input: typeof ScheduleInput.Type | typeof DeferInput.Type,
@@ -871,10 +860,9 @@ const make = Effect.gen(function* () {
         speaker.chatId !== input.chatId ||
         !speaker.eventIds.includes(input.sourceEventId) ||
         source.trust !== "member" ||
-        (schedule
-          ? input.checkIn === true
-          : (input.onDue !== "remind" && input.onDue !== "ask" && input.onDue !== "start") ||
-            input.ask !== undefined)
+        (!schedule &&
+          ((input.onDue !== "remind" && input.onDue !== "ask" && input.onDue !== "start") ||
+            input.ask !== undefined))
       )
         return yield* invalid(memberOnly);
       const access = yield* personAccess(sql, ctx.orgId, asker);
@@ -1990,7 +1978,6 @@ const make = Effect.gen(function* () {
             if (replaced !== undefined) return yield* invalid(SHARED_REFUSAL);
             yield* cancelOwn(ctx, oldReminder, input.sourceEventId, true, true);
           }
-          yield* checkItemLimit(ctx, id, "deferral", member, input.sourceEventId, oldReminder);
           const cut =
             member === undefined &&
             replaced === undefined &&
@@ -2155,6 +2142,11 @@ const make = Effect.gen(function* () {
             return yield* invalid(
               "That id is a feed's. Leave itemId out and Avalon Flow picks one.",
             );
+          // The company's check-ins keep their own ids (`pulse/checkInSeeds.ts`).
+          if (input.itemId !== undefined && input.itemId.startsWith("checkin-"))
+            return yield* invalid(
+              "That id is reserved for the company's check-ins. Leave itemId out and Avalon Flow picks one.",
+            );
           const [chat] =
             yield* sql`SELECT 1 FROM kin_chats WHERE org_id = ${ctx.orgId} AND chat_id = ${chatId}`;
           if (!chat) return yield* missing();
@@ -2202,7 +2194,6 @@ const make = Effect.gen(function* () {
               !(yield* setUpHere(ctx, id, "schedule").pipe(provideSql))
             )
               return yield* new Writer.MemoryConflict({ existingId: id });
-            yield* checkItemLimit(ctx, id, "schedule", member, input.sourceEventId);
             if (member !== undefined)
               yield* recordPersonalSetup(sql, ctx, id, "schedule", input.sourceEventId, member);
             yield* save(id, false, kept);

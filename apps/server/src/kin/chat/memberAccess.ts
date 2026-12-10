@@ -61,8 +61,7 @@ export const actingPeopleForAgent = Effect.fn("KinChatMembers.actingPeopleForAge
 /**
  * Role a person holds (or receives upon opening Discuss) in a task chat: keeps any existing
  * member row's role, otherwise the first owner-level person becomes the chat's owner and everyone
- * else is a member. Shared by `ensureTaskChatMember` and task-viewer history reads so web and
- * coding-agent keys see the exact same rows.
+ * else is a member.
  */
 export const taskChatRoleFor = Effect.fn("KinChatMembers.taskChatRoleFor")(function* (
   orgId: KinOrgId,
@@ -78,7 +77,8 @@ export const taskChatRoleFor = Effect.fn("KinChatMembers.taskChatRoleFor")(funct
     : ("member" as const);
 });
 
-const sightOf = Effect.fn("KinChatMembers.sightOf")(function* (
+/** Sight of a chat from its stored team and task; `actorCanSeeChat` reads them from its row. */
+export const sightOf = Effect.fn("KinChatMembers.sightOf")(function* (
   identity: PersonIdentity | AgentIdentity,
   teamId: string | null,
   taskRecordId: string | null,

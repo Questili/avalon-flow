@@ -29,6 +29,7 @@ import { withLinks } from "./messageLinks.ts";
 import { isDismissedSystemLine, messageForViewer } from "./messageView.ts";
 import { isAgentHandoff, memberReads } from "./sharing.ts";
 import { readableMemberForPerson } from "./memberAccess.ts";
+import { ownerLevel } from "../people/KinAccess.ts";
 import * as Repository from "./KinChatRepository.ts";
 import type { AgentIdentity, PersonIdentity } from "./KinIdentity.ts";
 import * as PubSub from "effect/PubSub";
@@ -334,15 +335,23 @@ const make = Effect.gen(function* () {
                   (yield* repo.getMessage({ orgId: identity.orgId, messageId })));
           if (messageId !== null) messages.set(messageId, message);
           if (messageId !== null && Option.isNone(message)) return false;
-          return (
+          if (
             Option.isNone(message) ||
             (identity._tag === "person" &&
               event.type === "message.changed" &&
               isDismissedSystemLine(message.value)) ||
             !["suggested", "dismissed"].includes(message.value.status) ||
-            member.role === "owner" ||
             (message.value.author._tag !== "system" &&
               message.value.author.memberId === member.memberId)
+          )
+            return true;
+          // Others' suggested lines go to someone owner level now, whatever their chat role.
+          return (
+            identity._tag === "person" &&
+            (yield* ownerLevel(identity.orgId, identity.personId).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.orElseSucceed(() => false),
+            ))
           );
         });
         return yield* Effect.filter(batch, canDeliver);
