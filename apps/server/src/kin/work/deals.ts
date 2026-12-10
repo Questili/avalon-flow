@@ -979,9 +979,10 @@ const totalsOf = (rows: ReadonlyArray<Summed>) => {
 const openPipelineRows = Effect.fn("KinDeals.openPipelineRows")(function* (
   orgId: KinOrgId,
   viewer: KinViewer,
+  narrowed: ReadonlyArray<Statement.Fragment> = [],
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const where = pipelineWhere(sql, orgId, viewer);
+  const where = [...pipelineWhere(sql, orgId, viewer), ...narrowed];
   const seen = yield* dealValuesSeen(orgId, viewer);
   return yield* sql<Summed & { stage: string | null }>`SELECT
       json_extract(r.fields_json, '$.stage') AS stage,
@@ -1005,10 +1006,11 @@ export const openPipelineValue = Effect.fn("KinDeals.openPipelineValue")(functio
 export const pipelineTotals = Effect.fn("KinDeals.pipelineTotals")(function* (
   orgId: KinOrgId,
   viewer: KinViewer,
+  narrowed: ReadonlyArray<Statement.Fragment> = [],
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const where = pipelineWhere(sql, orgId, viewer);
-  const open = yield* openPipelineRows(orgId, viewer);
+  const where = [...pipelineWhere(sql, orgId, viewer), ...narrowed];
+  const open = yield* openPipelineRows(orgId, viewer, narrowed);
   const seen = yield* dealValuesSeen(orgId, viewer);
   const closed = yield* sql<Summed & { state: string }>`SELECT r.state,
       ${valueSql(sql, seen, "currency")} AS currency,
@@ -1242,20 +1244,23 @@ const ownerKey = (kind: string, id: string) => `${kind}\0${id}`;
  * The Deals tab's figures for `viewer`, or undefined when it sees no deal at all. The owner level
  * gets every figure; a single member their own row and week with the team's open and won this
  * month (all they see); several people together, only what each of them may: no one's own row.
+ * With `narrowTo`, every figure counts only the deals they look after, and sources are left out.
  */
 export const summary = Effect.fn("KinDeals.summary")(function* (
   orgId: KinOrgId,
   viewer: KinViewer,
+  narrowTo?: KinWorkPrincipal,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const now = yield* Clock.currentTimeMillis;
   const zone = yield* ownerZone(orgId);
   const days = dealCalendar(now, zone);
-  const where = pipelineWhere(sql, orgId, viewer);
+  const narrowed = narrowTo === undefined ? [] : [byOwner(sql, narrowTo)];
+  const where = [...pipelineWhere(sql, orgId, viewer), ...narrowed];
   const [{ any } = { any: 0 }] = yield* sql<{ any: number }>`SELECT COUNT(*) AS any FROM
     (SELECT 1 FROM kin_records r WHERE ${sql.and(where)} LIMIT 1)`;
   if (any === 0) return undefined;
-  const totals = yield* pipelineTotals(orgId, viewer);
+  const totals = yield* pipelineTotals(orgId, viewer, narrowed);
   const seen = yield* dealValuesSeen(orgId, viewer);
   const owner = viewer._tag === "ownerLevel";
   const one = viewer._tag === "people" && viewer.people.length === 1 ? viewer.people[0] : undefined;
@@ -1275,7 +1280,11 @@ export const summary = Effect.fn("KinDeals.summary")(function* (
   for (const row of [...openSums, ...wonThisMonth, ...lostThisMonth, ...late])
     if (row.kind !== null && row.id !== null)
       people.set(ownerKey(row.kind, row.id), { kind: row.kind, id: row.id });
-  if (one !== undefined) people.set(ownerKey("person", one), { kind: "person", id: one });
+  if (
+    one !== undefined &&
+    (narrowTo === undefined || (narrowTo._tag === "person" && narrowTo.personId === one))
+  )
+    people.set(ownerKey("person", one), { kind: "person", id: one });
   const personRows = [...people.values()]
     .filter((who) => owner || (who.kind === "person" && who.id === one))
     .toSorted((a, b) => ownerKey(a.kind, a.id).localeCompare(ownerKey(b.kind, b.id)))
@@ -1316,7 +1325,10 @@ export const summary = Effect.fn("KinDeals.summary")(function* (
   const decided = yield* sql<{ state: string; count: number }>`SELECT r.state, COUNT(*) AS count
     FROM kin_records r WHERE ${sql.and([...where, sql`r.state IN ('done', 'dropped')`, sql`r.closed_at >= ${now - WIN_RATE_DAYS * DAY_MS}`])}
     GROUP BY r.state ORDER BY r.state`;
-  const sources = yield* sql<{ source: string | null; count: number }>`SELECT
+  const sources =
+    narrowTo !== undefined
+      ? []
+      : yield* sql<{ source: string | null; count: number }>`SELECT
       json_extract(r.fields_json, '$.source') AS source, COUNT(*) AS count
     FROM kin_records r WHERE r.org_id = ${orgId} AND r.register_id = 'clients'
       AND r.created_at >= ${days.monthAt} AND r.created_at < ${nextMonthAt}
@@ -1340,7 +1352,7 @@ export const summary = Effect.fn("KinDeals.summary")(function* (
       yield* sumsOf([...where, closedIn(sql, "dropped", days.lastMonthAt, days.monthAt)], seen),
     ),
     winRate: { won: count("done"), decided: count("done") + count("dropped") },
-    sources: sourcesShown(sources, campaigns),
+    ...(narrowTo === undefined ? { sources: sourcesShown(sources, campaigns) } : {}),
     late: late.reduce((sum, row) => sum + row.count, 0),
     week: yield* week(orgId, where, days.weekAt, now + 1),
   } satisfies KinDealNumbers;
@@ -1464,13 +1476,18 @@ export const deals = Effect.fn("KinDeals.list")(function* (
       : sql`r.state = 'open' DESC, r.due_at IS NULL, r.due_at, r.closed_at DESC, r.key`;
   const offset = options.offset ?? input.offset ?? 0;
   // A page asked for by size is only its rows and counts: the figures and concerns stay with Deals.
-  const paged = input.limit !== undefined;
+  const figuresOnly = input.figuresOnly === true;
+  const paged = input.limit !== undefined && !figuresOnly;
   const result = yield* Effect.gen(function* () {
-    const rows = yield* sql<RecordRow>`${selectRecords(sql)} WHERE ${sql.and(filtered)}
+    const rows = figuresOnly
+      ? []
+      : yield* sql<RecordRow>`${selectRecords(sql)} WHERE ${sql.and(filtered)}
       ORDER BY ${order} LIMIT ${input.limit ?? KIN_DEALS_CAP} OFFSET ${offset}`;
-    const [{ total } = { total: 0 }] = yield* sql<{
-      total: number;
-    }>`SELECT COUNT(*) AS total FROM kin_records r WHERE ${sql.and(filtered)}`;
+    const [{ total } = { total: 0 }] = figuresOnly
+      ? []
+      : yield* sql<{
+          total: number;
+        }>`SELECT COUNT(*) AS total FROM kin_records r WHERE ${sql.and(filtered)}`;
     const seen = yield* dealValuesSeen(input.orgId, viewer);
     const sums = yield* sql<{ currency: string | null; minor: number | null; count: number }>`
       SELECT ${valueSql(sql, seen, "currency")} AS currency,
@@ -1479,7 +1496,10 @@ export const deals = Effect.fn("KinDeals.list")(function* (
       GROUP BY ${valueSql(sql, seen, "currency")} ORDER BY ${valueSql(sql, seen, "currency")}`;
     const { stages } = yield* stagesOf(input.orgId);
     const shown = rows;
-    const numbers = party === undefined && !paged ? yield* summary(input.orgId, viewer) : undefined;
+    const numbers =
+      party === undefined && !paged
+        ? yield* summary(input.orgId, viewer, figuresOnly ? input.owner : undefined)
+        : undefined;
     return {
       stages,
       deals: yield* dealsOut(input.orgId, viewer, shown),

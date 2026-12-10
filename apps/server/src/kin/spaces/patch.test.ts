@@ -101,9 +101,12 @@ describe("applyOps", () => {
     expect(home.blocks.map((one) => one.id)).toEqual([
       "mine",
       "prospect-count",
+      "deal-filters",
       "figures",
       "pipeline",
       "closed-deals",
+      "deal-figures",
+      "what-we-hear",
       "prospects",
     ]);
     expect(home.title).toBe("My prospects");
