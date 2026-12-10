@@ -1,3 +1,6 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect has no incremental digest.
+import * as NodeCrypto from "node:crypto";
+
 import { KinOrgId } from "@t3tools/contracts";
 import { formatBytes } from "@t3tools/shared/formatBytes";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -11,6 +14,7 @@ import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 import { Command, Flag, GlobalFlag } from "effect/cli";
 
 import { authLocationFlags, resolveCliAuthConfig } from "../../cli/config.ts";
@@ -36,7 +40,6 @@ import {
   type SweepPlan,
 } from "../chat/sweepFiles.ts";
 import { kinMigrations } from "../persistence/KinMigrations.ts";
-import { sha256Hex } from "../shortHash.ts";
 
 const fail = (message: string) => Effect.fail(new ClearAllChatsError({ message }));
 const isClearError = Schema.is(ClearAllChatsError);
@@ -101,17 +104,37 @@ const tableShape = Effect.fn("kin.chats.tableShape")(function* () {
   return shape;
 });
 
-/** Every file under `folder` by its path inside it, with its bytes. */
-const filesIn = Effect.fn("kin.chats.filesIn")(function* (folder: string) {
+/** A file of its own: not a link to another, and no other name on disk. */
+const plainFile = (info: FileSystem.File.Info) =>
+  info.type === "File" && Option.getOrElse(info.nlink, () => 1n) <= 1n;
+
+/**
+ * Every file under `folder` by its path inside it, with its bytes. With `plain`, a link or a file
+ * with other names on disk counts as -1 bytes, so it never matches a live file.
+ */
+const filesIn = Effect.fn("kin.chats.filesIn")(function* (folder: string, plain = false) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const files = new Map<string, number>();
   if (!(yield* fs.exists(folder))) return files;
   for (const name of yield* fs.readDirectory(folder, { recursive: true })) {
-    const info = yield* fs.stat(path.join(folder, name)).pipe(Effect.option);
-    if (Option.isSome(info) && info.value.type === "File") files.set(name, Number(info.value.size));
+    const at = path.join(folder, name);
+    const info = yield* (plain ? fs.lstat(at) : fs.stat(at)).pipe(Effect.option);
+    if (Option.isNone(info) || info.value.type === "Directory") continue;
+    if (!plain && info.value.type !== "File") continue;
+    files.set(name, plain && !plainFile(info.value) ? -1 : Number(info.value.size));
   }
   return files;
+});
+
+/** SHA-256 of a file, read in chunks. */
+const fileDigest = Effect.fn("kin.chats.fileDigest")(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const hash = NodeCrypto.createHash("sha256");
+  yield* fs
+    .stream(file)
+    .pipe(Stream.runForEach((chunk) => Effect.sync(() => void hash.update(chunk))));
+  return hash.digest("hex");
 });
 
 const within = (path: Path.Path, outer: string, inner: string) =>
@@ -183,7 +206,8 @@ const locateBackup = Effect.fn("kin.chats.locateBackup")(function* (
 
 /**
  * The backup holds this host as it is now: it opens, passes its integrity check, has the same
- * rows and highest rowid in every table, and the same attachments by path and size.
+ * rows and highest rowid in every table, and each attachment as a plain file of its own (no link,
+ * no other name) at the same path and size. What the sweep would delete is checked by content too.
  */
 const checkBackup = Effect.fn("kin.chats.checkBackup")(function* (input: {
   readonly backup: Backup;
@@ -214,7 +238,7 @@ const checkBackup = Effect.fn("kin.chats.checkBackup")(function* (input: {
       `The backup in ${input.backup.folder} isn't a copy of the database as it is now (${differ.slice(0, 5).join(", ")} differ). ${BACKUP_HINT}`,
     );
   const live = yield* filesIn(input.attachmentsDir);
-  const kept = yield* filesIn(input.backup.attachments);
+  const kept = yield* filesIn(input.backup.attachments, true);
   const off = [...new Set([...live.keys(), ...kept.keys()])]
     .filter((name) => live.get(name) !== kept.get(name))
     .toSorted();
@@ -225,8 +249,8 @@ const checkBackup = Effect.fn("kin.chats.checkBackup")(function* (input: {
 });
 
 /**
- * Whether the backup holds `file` of the live attachments folder: at the same path and size and
- * not the same file on disk, up front; and, right before it is deleted, with the same SHA-256.
+ * Whether the backup holds `file` of the live attachments folder: a plain file of its own at the
+ * same path and size, up front; and with the same SHA-256, checked again right before it goes.
  */
 const backupCheck = (
   attachmentsDir: string,
@@ -236,8 +260,9 @@ const backupCheck = (
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const copy = path.join(backup.attachments, path.relative(attachmentsDir, file.path));
-    const info = yield* fs.stat(copy).pipe(Effect.option);
-    if (Option.isNone(info) || Number(info.value.size) !== file.bytes) return undefined;
+    const info = yield* fs.lstat(copy).pipe(Effect.option);
+    if (Option.isNone(info) || !plainFile(info.value) || Number(info.value.size) !== file.bytes)
+      return undefined;
     const live = yield* fs.stat(file.path);
     const linked =
       info.value.dev === live.dev &&
@@ -249,8 +274,7 @@ const backupCheck = (
     same: Effect.fn("kin.chats.backupSame")(function* (file) {
       const copy = yield* present(file);
       if (copy === undefined) return false;
-      const fs = yield* FileSystem.FileSystem;
-      return sha256Hex(yield* fs.readFile(copy)) === sha256Hex(yield* fs.readFile(file.path));
+      return (yield* fileDigest(copy)) === (yield* fileDigest(file.path));
     }),
   };
 };
@@ -447,7 +471,11 @@ export const runClearAllChats = Effect.fn("kin.chats.clearAll")(function* (input
   const path = yield* Path.Path;
   const beside = path.dirname(path.resolve(input.backup));
   for (const name of (yield* fs.exists(beside)) ? yield* fs.readDirectory(beside) : [])
-    if (name.startsWith(DRY_RUN_PREFIX)) {
+    if (
+      name.startsWith(DRY_RUN_PREFIX) &&
+      path.join(beside, name) !== path.resolve(input.backup) &&
+      path.join(beside, name) !== located?.folder
+    ) {
       yield* Console.log(
         `Removing a stopped dry run's copy of the database: ${path.join(beside, name)}`,
       );
@@ -487,6 +515,14 @@ export const runClearAllChats = Effect.fn("kin.chats.clearAll")(function* (input
           }
           if (plan.empty) return;
           yield* checkBackup({ backup: located, live, attachmentsDir: input.attachmentsDir });
+          // Before anything is committed: every file the sweep will delete is in the backup.
+          const check = backupCheck(input.attachmentsDir, located);
+          for (const one of (yield* planSweep(input.attachmentsDir)).remove)
+            for (const file of one.files)
+              if (!(yield* check.same(file)))
+                return yield* fail(
+                  `Nothing was changed: the backup's copy of ${file.path} isn't the same file (missing, a link, or other content). ${BACKUP_HINT}`,
+                );
           yield* Console.log(
             `Backup checked: ${located.database} is a copy of this host as it is now.`,
           );

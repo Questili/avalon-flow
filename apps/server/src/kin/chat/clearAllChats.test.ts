@@ -466,6 +466,7 @@ const seedCompany = Effect.fn("test.seedCompany")(function* () {
   ]);
   const chatOnly = yield* sendWith(taraChat.chatId, tara, "t1", "snapshot.png");
   const groupPhoto = yield* sendWith(group.chatId, owner, "g1", "launch-photo.png");
+  const poster = yield* sendWith(group.chatId, owner, "g2", "poster.png");
   const commentPhoto = yield* sendWith(taskChat.chatId, tara, "t3", "gate.png");
   // Kept files from the task's chat, which goes, and from Tara's chat, which stays.
   const taskFile = yield* sendWith(taskChat.chatId, tara, "t5", "gate-receipt.png");
@@ -482,8 +483,9 @@ const seedCompany = Effect.fn("test.seedCompany")(function* () {
   });
   yield* service.send(owner, { chatId: room.chatId, body: "Morning all", clientMessageId: "o4" });
   yield* service.send(tara, { chatId: taskChat.chatId, body: "Gate fixed", clientMessageId: "t4" });
-  // A GitHub event already handled names the task's chat in its JSON, which only remembers it;
-  // a reminder still to run in a group names it there too, and keeps it.
+  // Text that names a group only keeps it where the row will still post there: a reminder, an
+  // open ping and a GitHub delivery still to run do; a handled event, a stopped ping and a
+  // finished tidy-up run's positions only remember it.
   yield* event(
     "github-task",
     ana,
@@ -504,6 +506,44 @@ const seedCompany = Effect.fn("test.seedCompany")(function* () {
     subject: { type: "reminder", itemId: "memory-2" },
     chatId: standup.chatId,
   });
+  const releaseChat = yield* makeChat("release-task", "team_group", { title: "Ship it" }, [
+    ["person", owner.personId],
+    ["agent", ana],
+  ]);
+  yield* service.send(owner, {
+    chatId: releaseChat.chatId,
+    body: "Release on Friday",
+    clientMessageId: "r1",
+  });
+  yield* event("github-release", ana, "github", {
+    deliveryId: "d-2",
+    chatId: releaseChat.chatId,
+  });
+  const ping = (person: string, itemId: string, chatId: string, stoppedAt: number | null) =>
+    sql`INSERT INTO kin_ping_items (org_id, person, item_id, request_json, stopped_at)
+      VALUES (${orgId}, ${person}, ${itemId}, ${JSON.stringify({ orgId, person, itemId, chatId })},
+        ${stoppedAt})`;
+  yield* ping("tara", "memory-3", group.chatId, at);
+  yield* ping(owner.personId, "memory-4", standup.chatId, null);
+  const marks = JSON.stringify({
+    chats: { [group.chatId]: 3, [taskChat.chatId]: 2, [standup.chatId]: 1 },
+    docs: {},
+  });
+  yield* sql`INSERT INTO kin_dream_runs (org_id, owner_date, dream_id, full, status, branch, head,
+      material_from, material_until, material_from_seqs, material_until_seqs, started_at, ended_at)
+    VALUES (${orgId}, '2026-01-04', 'dream-1', 0, 'succeeded', 'dream/1', 'abc', 0, ${at},
+      ${marks}, ${marks}, ${at}, ${at})`;
+  // Two people's own chat stays, emptied, as the Team room does.
+  const pair = yield* makeChat(
+    "owner-tara",
+    "team_group",
+    { teamId: `people:${[owner.personId, "tara"].toSorted().join(":")}` },
+    [
+      ["person", owner.personId],
+      ["person", "tara"],
+    ],
+  );
+  yield* service.send(tara, { chatId: pair.chatId, body: "Just us", clientMessageId: "p1" });
 
   // The business those chats produced.
   for (const [registerId, prefix] of [
@@ -544,6 +584,7 @@ const seedCompany = Effect.fn("test.seedCompany")(function* () {
   yield* record("task-3", "work", "Fix the gate");
   yield* sql`UPDATE kin_records SET owner_id = 'tara' WHERE record_id = 'task-3'`;
   yield* sql`UPDATE kin_chats SET task_record_id = 'task-3' WHERE chat_id = ${taskChat.chatId}`;
+  yield* sql`UPDATE kin_chats SET task_record_id = 'task-2' WHERE chat_id = ${releaseChat.chatId}`;
   yield* record("bill-1", "test-bills", "Power bill", {
     amount: 12_000,
     sourceMessage: bill.message.messageId,
@@ -799,6 +840,34 @@ const seedCompany = Effect.fn("test.seedCompany")(function* () {
     version: 1,
     attachment_id: picture.id,
   });
+  // A picture made in the launch group and not shared with Docs: its image opens for whom the
+  // reply it was posted on does.
+  yield* sql`INSERT OR IGNORE INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
+    VALUES (${orgId}, 'docs', 'docs', 'DOC', ${at})`;
+  yield* record("picture-1", "docs", "Launch poster");
+  yield* sql`UPDATE kin_records SET origin_key = 'picture:launch-poster', team_shared = 0
+    WHERE record_id = 'picture-1'`;
+  yield* row("kin_doc_versions", {
+    org_id: orgId,
+    record_id: "picture-1",
+    version: 1,
+    title: "Launch poster",
+    kind: "created",
+    summary: "A poster",
+    operations_json: "[]",
+    actor_kind: "agent",
+    via: "mcp",
+    origin_key: "picture-1:1",
+    created_at: at,
+    audience: "shared",
+    file_attachment_id: poster.id,
+  });
+  yield* row("kin_picture_images", {
+    org_id: orgId,
+    record_id: "picture-1",
+    version: 1,
+    attachment_id: poster.id,
+  });
   yield* row("kin_file_copies", {
     org_id: orgId,
     sha256: "sha-copy",
@@ -890,7 +959,18 @@ const seedCompany = Effect.fn("test.seedCompany")(function* () {
     tara,
     uma,
     identity,
-    chats: { anaChat, benChat, taraChat, routed, group, room, taskChat, standup },
+    chats: {
+      anaChat,
+      benChat,
+      taraChat,
+      routed,
+      group,
+      room,
+      taskChat,
+      standup,
+      releaseChat,
+      pair,
+    },
     files: {
       bill: bill.id,
       reading: reading.id,
@@ -902,6 +982,7 @@ const seedCompany = Effect.fn("test.seedCompany")(function* () {
       logo: logo.id,
       picture: picture.id,
       groupPhoto: groupPhoto.id,
+      poster: poster.id,
       chatOnly: chatOnly.id,
       commentPhoto: commentPhoto.id,
       taskFile: taskFile.id,
@@ -997,8 +1078,8 @@ describe("clearing every chat in a company", () => {
         assert.deepStrictEqual(done.changed, {
           "sends cancelled": 1,
           "waiting items closed": 1,
-          // Ben's message, the question's and the bills' events, the GitHub one for a gone chat,
-          // and the message Ana's running turn had claimed (put back, then dropped).
+          // Ben's message, the question's and the bills' events, and the message Ana's running
+          // turn had claimed (put back, then dropped). The GitHub delivery still runs.
           "queued events dropped": 4,
           "running turns stopped": 1,
           "bills to read again": 1,
@@ -1010,11 +1091,19 @@ describe("clearing every chat in a company", () => {
         assert.strictEqual(done.groupsDeleted, 2);
         assert.deepStrictEqual(done.groupsKept, [
           { chatId: "invoices-group", title: "Invoices", namedBy: ["kin_mail_rules.chat_id"] },
-          { chatId: "standup", title: "Standup", namedBy: ["kin_events.json (text)"] },
+          { chatId: "release-task", title: "Ship it", namedBy: ["kin_events.json (text)"] },
+          {
+            chatId: "standup",
+            title: "Standup",
+            namedBy: ["kin_events.json (text)", "kin_ping_items.request_json (text)"],
+          },
         ]);
         assert.deepStrictEqual(done.groupPointersLeft, {
           "kin_connection_asks.chat_id": 1,
+          "kin_dream_runs.material_from_seqs (text)": 2,
+          "kin_dream_runs.material_until_seqs (text)": 2,
           "kin_events.json (text)": 1,
+          "kin_ping_items.request_json (text)": 1,
         });
         assert.deepStrictEqual(
           yield* sql`SELECT chat_id AS "chatId" FROM kin_workers WHERE worker_id = 'worker-retired'`,
@@ -1055,7 +1144,16 @@ describe("clearing every chat in a company", () => {
         // Groups go with their names and members; one a mail rule posts to stays, empty.
         assert.deepStrictEqual(
           after.kin_chats!.map((one) => one.chat_id).toSorted(),
-          [chats.anaChat, chats.benChat, chats.taraChat, chats.routed, chats.room, chats.standup]
+          [
+            chats.anaChat,
+            chats.benChat,
+            chats.taraChat,
+            chats.routed,
+            chats.room,
+            chats.standup,
+            chats.releaseChat,
+            chats.pair,
+          ]
             .map((chat) => chat.chatId)
             .toSorted(),
         );
@@ -1066,6 +1164,17 @@ describe("clearing every chat in a company", () => {
               .pipe(Effect.flip)) !== undefined,
           );
         assert.isFalse(after.kin_chat_members!.some((one) => one.chat_id === chats.group.chatId));
+        // Two people's own chat stays with both of them, empty, and still reads.
+        assert.deepStrictEqual(
+          yield* sql`SELECT member_id AS id FROM kin_chat_members
+            WHERE chat_id = ${chats.pair.chatId} AND left_at IS NULL ORDER BY member_id`,
+          [{ id: `owner-tara:${owner.personId}` }, { id: "owner-tara:tara" }],
+        );
+        assert.deepStrictEqual(
+          (yield* service.history(tara, { chatId: chats.pair.chatId, beforeSeq: 100, limit: 50 }))
+            .messages,
+          [],
+        );
 
         // Business reads exactly as before: every table the clear doesn't write is unchanged.
         for (const table of Object.keys(before))
@@ -1154,7 +1263,7 @@ describe("clearing every chat in a company", () => {
         assert.deepStrictEqual(
           yield* sql`SELECT event_id AS id FROM kin_events WHERE state IN ('queued', 'claimed')
             ORDER BY event_id`,
-          [{ id: "reminder-due" }, { id: "standup-reminder" }],
+          [{ id: "github-release" }, { id: "reminder-due" }, { id: "standup-reminder" }],
         );
         assert.deepStrictEqual(
           yield* sql`SELECT COUNT(*) AS n FROM kin_wakeups WHERE status = 'running'`,
@@ -1176,6 +1285,7 @@ describe("clearing every chat in a company", () => {
           files.logo,
           files.picture,
           files.groupPhoto,
+          files.poster,
         ];
         assert.lengthOf(yield* store.stored(kept), kept.length);
         assert.deepStrictEqual(yield* store.stored([files.chatOnly, files.commentPhoto]), []);
@@ -1187,6 +1297,14 @@ describe("clearing every chat in a company", () => {
         for (const id of kept) assert.deepStrictEqual(opensAfter[id], opensBefore[id], id);
         // Owner, Tara, Uma: the group's photo for its members, chat files for their chat.
         assert.deepStrictEqual(opensAfter[files.groupPhoto], [true, true, false]);
+        // A picture not shared with Docs, made in the group: Tara still opens it as she read it
+        // there, and only while the picture's own rule lets her (a label takes it away).
+        assert.deepStrictEqual(opensBefore[files.poster], [true, true, false]);
+        assert.deepStrictEqual(opensAfter[files.poster], [true, true, false]);
+        yield* sql`UPDATE kin_records SET sensitive = 1 WHERE record_id = 'picture-1'`;
+        assert.isFalse(yield* service.attachmentReadable(tara, files.poster));
+        assert.isTrue(yield* service.attachmentReadable(owner, files.poster));
+        yield* sql`UPDATE kin_records SET sensitive = 0 WHERE record_id = 'picture-1'`;
         assert.deepStrictEqual(opensAfter[files.receipt], [true, false, false]);
         assert.deepStrictEqual(opensAfter[files.avatar], [true, true, true]);
         assert.deepStrictEqual(opensAfter[files.chatOnly], [false, false, false]);
@@ -1454,8 +1572,20 @@ describe("clearing every chat in a company", () => {
         assert.include(printed, "named in kin_records.fields_json: 4");
         assert.include(printed, "Kept empty: Invoices, because kin_mail_rules.chat_id will post");
         assert.include(printed, "Still naming a deleted group: 1 in kin_connection_asks.chat_id");
-        assert.include(printed, "Kept empty: Standup, because kin_events.json (text) will post");
+        assert.include(
+          printed,
+          "Kept empty: Standup, because kin_events.json (text), kin_ping_items.request_json (text) will post",
+        );
+        assert.include(printed, "Kept empty: Ship it, because kin_events.json (text) will post");
         assert.include(printed, "Still naming a deleted group: 1 in kin_events.json (text)");
+        assert.include(
+          printed,
+          "Still naming a deleted group: 1 in kin_ping_items.request_json (text)",
+        );
+        assert.include(
+          printed,
+          "Still naming a deleted group: 2 in kin_dream_runs.material_from_seqs (text)",
+        );
         assert.include(printed, "Agents' old conversations: 2, left as they are");
         assert.include(printed, "transcripts in the providers' session folders, on disk");
         assert.include(printed, `No backup at ${backup} yet.`);
@@ -1520,6 +1650,14 @@ describe("clearing every chat in a company", () => {
           (yield* command({ apply: false }).pipe(Effect.andThen(TestConsole.logLines))).join("\n"),
           "matches this host as it is now",
         );
+        // A backup named like a dry run's copy is the backup, never taken for a leftover.
+        const namedLikeCopy = NodePath.join(outside, "kin-clear-all-dry-run-mine");
+        yield* writeBackup(namedLikeCopy);
+        yield* command({ apply: false, backup: namedLikeCopy });
+        assert.isTrue(
+          NodeFS.existsSync(NodePath.join(namedLikeCopy, "userdata", "statev2.sqlite")),
+        );
+        NodeFS.rmSync(namedLikeCopy, { recursive: true });
 
         // A hard link is not a copy: the backup's database can't be the live one under another
         // name, nor have other names that may change it.
@@ -1560,11 +1698,11 @@ describe("clearing every chat in a company", () => {
         );
         assert.strictEqual(
           yield* count(
-            "SELECT COUNT(*) AS n FROM kin_chats WHERE chat_id IN ('invoices-group', 'standup')",
+            "SELECT COUNT(*) AS n FROM kin_chats WHERE chat_id IN ('invoices-group', 'standup', 'release-task', 'owner-tara')",
           ),
-          2,
+          4,
         );
-        assert.strictEqual(yield* count("SELECT COUNT(*) AS n FROM kin_kept_files"), 12);
+        assert.strictEqual(yield* count("SELECT COUNT(*) AS n FROM kin_kept_files"), 13);
         assert.lengthOf(attachments(), filesBefore.length - 2);
         assert.isFalse(NodeFS.existsSync(chatOnly));
         assert.deepStrictEqual(
@@ -1587,8 +1725,8 @@ describe("clearing every chat in a company", () => {
         assert.strictEqual(yield* count(messages), full);
         assert.deepStrictEqual(attachments(), filesBefore);
 
-        // The backup's copy has the same name and size but other bytes: checked by its hash
-        // just before it would be deleted, so the clear is done and that file stays.
+        // Before anything commits, the backup must hold each attachment as a plain file of its
+        // own at the same path and size, and each file the sweep would delete with the same bytes.
         const copyOfChatOnly = NodePath.join(
           backup,
           "userdata",
@@ -1596,19 +1734,55 @@ describe("clearing every chat in a company", () => {
           NodePath.basename(chatOnly),
         );
         const original = NodeFS.readFileSync(copyOfChatOnly);
+        const elsewhere = NodePath.join(outside, "elsewhere.png");
+        NodeFS.writeFileSync(elsewhere, original);
+        const refusedBeforeCommit = (expected: string) =>
+          Effect.gen(function* () {
+            assert.include(yield* refusal({ apply: true }), expected);
+            assert.strictEqual(yield* count(messages), full);
+            assert.isTrue(NodeFS.existsSync(chatOnly));
+          });
+        const holds = "doesn't hold this host's attachments";
+        const replaceCopy = (make: () => void) => {
+          NodeFS.rmSync(copyOfChatOnly);
+          make();
+        };
+        // The same name and size, other bytes.
         NodeFS.writeFileSync(copyOfChatOnly, Buffer.alloc(original.byteLength, 7));
-        const differs = yield* refusal({ apply: true });
+        yield* refusedBeforeCommit(
+          `Nothing was changed: the backup's copy of ${chatOnly} isn't the same file`,
+        );
+        // A link to a file elsewhere with the same bytes, a second name of one, or the live file.
+        replaceCopy(() => NodeFS.symlinkSync(elsewhere, copyOfChatOnly));
+        yield* refusedBeforeCommit(holds);
+        replaceCopy(() => NodeFS.linkSync(elsewhere, copyOfChatOnly));
+        yield* refusedBeforeCommit(holds);
+        replaceCopy(() => NodeFS.linkSync(chatOnly, copyOfChatOnly));
+        yield* refusedBeforeCommit(holds);
+        replaceCopy(() => NodeFS.writeFileSync(copyOfChatOnly, original));
+
+        // A stop right after the commit, and the backup changed since: the sweep checks each
+        // file again right before deleting it, and stops at the first it can't vouch for.
+        yield* runClearInTransaction(company.orgId, () => Effect.void).pipe(
+          Effect.provide(
+            Layer.fresh(Repository.layer).pipe(
+              Layer.provideMerge(Layer.fresh(NodeSqliteClient.layer({ filename: config.dbPath }))),
+            ),
+          ),
+        );
+        assert.strictEqual(yield* count(messages), 0);
+        NodeFS.writeFileSync(copyOfChatOnly, Buffer.alloc(original.byteLength, 7));
+        const differs = yield* refusal({ apply: true, sweepFiles: true });
         assert.include(differs, `${NodePath.basename(chatOnly)} isn't the same file`);
         assert.include(differs, "so the sweep stopped before deleting it");
-        assert.strictEqual(yield* count(messages), 0);
         assert.isTrue(NodeFS.existsSync(chatOnly));
-        // A hard link to the live file isn't a copy either: nothing is deleted.
-        NodeFS.rmSync(copyOfChatOnly);
-        NodeFS.linkSync(chatOnly, copyOfChatOnly);
-        assert.include(yield* refusal({ apply: true }), "lacks 1 of the files to delete");
+        replaceCopy(() => NodeFS.symlinkSync(elsewhere, copyOfChatOnly));
+        assert.include(
+          yield* refusal({ apply: true, sweepFiles: true }),
+          "lacks 1 of the files to delete",
+        );
         assert.isTrue(NodeFS.existsSync(chatOnly));
-        NodeFS.rmSync(copyOfChatOnly);
-        NodeFS.writeFileSync(copyOfChatOnly, original);
+        replaceCopy(() => NodeFS.writeFileSync(copyOfChatOnly, original));
 
         // A dry sweep shows what is left; the next run finds nothing to clear and finishes.
         yield* command({ apply: false, sweepFiles: true });

@@ -1,4 +1,9 @@
-import { KIN_TEAM_ROOM_TEAM_ID, KinChatId, type KinOrgId } from "@t3tools/contracts";
+import {
+  KIN_PEOPLE_CHAT_TEAM_PREFIX,
+  KIN_TEAM_ROOM_TEAM_ID,
+  KinChatId,
+  type KinOrgId,
+} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -209,12 +214,15 @@ const answersChat = (sql: SqlClient.SqlClient) =>
     OR (tag = 'deferral.due' AND json_extract(json, '$.subject.type') IN ('question', 'ask')))`;
 
 /**
- * Text and JSON columns that name a chat without being a chat column, and which rows there will
- * post to it later; the rest are history. Any other column keeps the groups it names.
+ * The only text and JSON columns whose rows will still post to a chat they name, and which rows
+ * do. Every other mention (a tidy-up run's positions, a stopped ping) is history: it keeps no
+ * group, and the dry run lists it.
  */
 const TEXT_POSTERS: Readonly<Record<string, (sql: SqlClient.SqlClient) => Fragment>> = {
-  // A reminder or routine still to run answers in its chat.
+  // A reminder, routine or GitHub delivery still to run answers in its chat.
   "kin_events.json": (sql) => sql`state IN ('queued', 'claimed') AND NOT ${answersChat(sql)}`,
+  // A ping still open reads its answer there.
+  "kin_ping_items.request_json": (sql) => sql`stopped_at IS NULL`,
 };
 
 /**
@@ -245,7 +253,7 @@ const chatTextMentions = Effect.fn("KinClearAllChats.chatTextMentions")(function
       for (let from = 0; from < ids.length; from += 200) {
         const chunk = ids.slice(from, from + 200);
         const rows = yield* sql<{ text: string; posts: number }>`SELECT ${text} AS text,
-            CASE WHEN ${TEXT_POSTERS[at]?.(sql) ?? sql`1`} THEN 1 ELSE 0 END AS posts
+            CASE WHEN ${TEXT_POSTERS[at]?.(sql) ?? sql`0`} THEN 1 ELSE 0 END AS posts
           FROM ${sql(table)}
           WHERE ${text} IN ${sql.in(chunk)}
             OR ${sql.or(chunk.map((id) => sql`instr(${text}, ${`"${id}"`}) > 0`))}`;
@@ -272,14 +280,15 @@ export const knownChatColumn = (at: string) => POSTERS.has(at) || HISTORY.has(at
  * Groups and task chats go, unless a row that stays will post there (a live mail rule, schedule,
  * routine, a bill still to read): that one stays empty, and the dry run says why. History that
  * names a group that goes stops naming it where its column allows. Owner chats, two people's
- * chats and the Team room stay empty.
+ * chats (a `people:` team) and the Team room stay empty.
  */
 const deleteGroups = Effect.fn("KinClearAllChats.deleteGroups")(function* (orgId: KinOrgId) {
   const sql = yield* SqlClient.SqlClient;
   const groups = yield* sql<{ chatId: string; title: string | null }>`SELECT chat_id AS "chatId",
       title FROM kin_chats
     WHERE org_id = ${orgId} AND kind IN ('team_group', 'project_group')
-      AND team_id IS NOT ${KIN_TEAM_ROOM_TEAM_ID}
+      AND (team_id IS NULL OR (team_id <> ${KIN_TEAM_ROOM_TEAM_ID}
+        AND team_id NOT LIKE ${`${KIN_PEOPLE_CHAT_TEAM_PREFIX}%`}))
     ORDER BY chat_id`;
   if (groups.length === 0) return { deleted: 0, kept: [], left: {} };
   const columns = yield* chatColumns();
@@ -448,8 +457,8 @@ const clearInTransaction = Effect.fn("KinClearAllChats.clearInTransaction")(func
 
   const groups = yield* deleteGroups(orgId);
 
-  // No queued work answers what is gone: a message, card, reaction, question, ask, bill read,
-  // removed comment or deleted chat. Reminders, routines, mail and GitHub still run.
+  // No queued work answers what is gone: a message, card, reaction, question, ask, bill read or
+  // removed comment. Reminders, routines, mail and GitHub still run, and kept their groups above.
   const commented =
     comments.length === 0
       ? sql`0`
@@ -459,9 +468,7 @@ const clearInTransaction = Effect.fn("KinClearAllChats.clearInTransaction")(func
   yield* sql`UPDATE kin_events SET state = 'expired'
     WHERE org_id = ${orgId} AND state IN ('queued', 'claimed') AND (
       ${answersChat(sql)}
-      OR ${commented}
-      OR (json_extract(json, '$.chatId') IS NOT NULL AND json_extract(json, '$.chatId') NOT IN
-        (SELECT chat_id FROM kin_chats WHERE org_id = ${orgId})))`;
+      OR ${commented})`;
 
   // Pushes about chats; what a remaining push was about stays.
   yield* sql`DELETE FROM kin_push_sent WHERE org_id = ${orgId}
