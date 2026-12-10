@@ -201,7 +201,7 @@ import OutsideSourceLabels from "./migrations/K278_OutsideSourceLabels.ts";
 import MessageOutsideMedia from "./migrations/K281_MessageOutsideMedia.ts";
 import ConnectionTeammates from "./migrations/K282_ConnectionTeammates.ts";
 import GroupMadeByTeammate from "./migrations/K289_GroupMadeByTeammate.ts";
-import FileChains from "./migrations/K290_FileChains.ts";
+import FileChains from "./migrations/K291_FileChains.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -502,7 +502,7 @@ const migrations = {
   "287_VisualSeal": VisualSeal,
   "288_AskMailKeys": AskMailKeys,
   "289_GroupMadeByTeammate": GroupMadeByTeammate,
-  "290_FileChains": FileChains,
+  "291_FileChains": FileChains,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 

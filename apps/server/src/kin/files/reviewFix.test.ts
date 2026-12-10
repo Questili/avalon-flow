@@ -11,7 +11,7 @@ import * as OwnerDocs from "../work/ownerDocs.ts";
 import { seenBy, viewerOfPeople } from "../work/teamView.ts";
 import { people } from "./docSeed.testkit.ts";
 import { flowTest, seedFlow } from "./docFlows.testkit.ts";
-import FileChains from "../persistence/migrations/K290_FileChains.ts";
+import FileChains from "../persistence/migrations/K291_FileChains.ts";
 import { KinDocRenderer } from "../gendocs/render.ts";
 import { read } from "./agentReads.ts";
 import { seedFilesTurn } from "./agentTurn.testkit.ts";
@@ -256,7 +256,7 @@ describe("Files replacing Docs: the review's harms", () => {
           project: "p1",
           state: "dropped",
         });
-        // As K290 records them on the day of the move.
+        // As K291 records them on the day of the move.
         yield* sql`INSERT OR IGNORE INTO kin_files_trash_kept (org_id, record_id)
         SELECT org_id, record_id FROM kin_records WHERE register_id = 'docs' AND state = 'dropped'`;
         // One deleted since, by a person: Trash's 30 days are for that one.
