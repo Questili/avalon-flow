@@ -118,6 +118,8 @@ function PagedSpace() {
     send,
     openKey: null,
     open: () => undefined,
+    owner: null,
+    narrowTo: () => undefined,
   };
   return (
     <div>
@@ -164,6 +166,8 @@ function DeepSpace() {
     send: {} as Kit["send"],
     openKey: null,
     open: () => undefined,
+    owner: null,
+    narrowTo: () => undefined,
   };
   return <SpaceBlocks page={page} kit={kit} />;
 }
@@ -255,6 +259,8 @@ describe("ListBlock paging over 600+ clients", () => {
         send: {} as Kit["send"],
         openKey: "CL-600",
         open: () => undefined,
+        owner: null,
+        narrowTo: () => undefined,
       };
       return (
         <div>
@@ -332,6 +338,8 @@ describe("ListBlock paging over 600+ clients", () => {
         send,
         openKey: null,
         open: () => undefined,
+        owner: null,
+        narrowTo: () => undefined,
       };
       return (
         <div>
@@ -462,6 +470,8 @@ describe("ListBlock paging over 600+ clients", () => {
         send,
         openKey: null,
         open: () => undefined,
+        owner: null,
+        narrowTo: () => undefined,
       };
       return <ListBlock block={BOARD_BLOCK} kit={kit} />;
     }
@@ -469,6 +479,117 @@ describe("ListBlock paging over 600+ clients", () => {
     // Proposal lane loads its own 12 cards even though raw page 1 had 0 proposal rows!
     await expect.element(screen.getByText("Invented Proposal 1", { exact: true })).toBeVisible();
     await expect.element(screen.getByText("Invented Proposal 12", { exact: true })).toBeVisible();
+  });
+
+  it("a paged board narrowed from one person to another shows only the second's cards", async () => {
+    const STAGE: KinSpaceField = {
+      name: "stage",
+      label: "Stage",
+      kind: "choice",
+      writes: true,
+      options: [{ id: "new", name: "New" }],
+    };
+    const BOARD_BLOCK: KinSpaceListBlock = {
+      type: "list",
+      id: "pipeline",
+      title: "Pipeline",
+      layout: "board",
+      groupBy: "stage",
+      source: { list: "deals" },
+      columns: ["title"],
+    };
+    const cardsOf = (who: "A" | "B"): ReadonlyArray<KinSpaceRow> =>
+      Array.from({ length: 55 }, (_, i) => ({
+        key: `DL-${who}${i + 1}`,
+        rev: 1,
+        values: { title: `Invented ${who} deal ${i + 1}`, stage: "new" },
+        can: { edit: true, remove: false },
+      }));
+    function Narrowed() {
+      const m = useMessages();
+      const [who, setWho] = useState<"A" | "B">("A");
+      const rows = cardsOf(who);
+      const owner = { _tag: "person" as const, personId: `person-${who}` as never };
+      const view: KinSpaceView = {
+        space: "prospects",
+        body: { name: "Prospects", version: 1, pages: [{ id: "home", blocks: [BOARD_BLOCK] }] },
+        from: "starter",
+        rev: 0,
+        history: [],
+        can: { add: [] },
+        me: "me",
+        people: [],
+        lists: [
+          {
+            list: "deals",
+            fields: [NAME, STAGE],
+            rows: rows.slice(0, 50),
+            more: 5,
+            total: 55,
+            nextCursor: "o:50",
+          },
+        ],
+        summaries: [{ id: "pipeline", count: 55, groups: [{ value: "new", count: 55 }] }],
+        seq: 7,
+        stamp: "st",
+      };
+      // An older host's answer: one stamp whoever the list is narrowed to, so a refresh at the
+      // same seq is an empty delta. The board itself must not carry one person's cards over.
+      const send = {
+        rows: async (input: {
+          readonly cursor?: string;
+          readonly limit?: number;
+          readonly window?: number;
+          readonly sinceSeq?: number;
+        }) => {
+          const base = { total: 55, seq: 7, stamp: "st", asOf: "2026-12-09T00:00:00.000Z" };
+          if (input.sinceSeq !== undefined)
+            return {
+              ok: true as const,
+              value: { ...base, rows: [], delta: { updated: [], removed: [] }, nextCursor: "o:50" },
+            };
+          const offset = input.cursor === undefined ? 0 : Number(input.cursor.slice(2));
+          const slice = rows.slice(offset, offset + (input.limit ?? 50));
+          const next = offset + slice.length;
+          return {
+            ok: true as const,
+            value: { ...base, rows: slice, nextCursor: next < rows.length ? `o:${next}` : null },
+          };
+        },
+      } as unknown as Kit["send"];
+      const kit: Kit = {
+        target: TEST_TARGET,
+        view,
+        m,
+        now: 0,
+        param: undefined,
+        settling: false,
+        text: (field, value) =>
+          kinSpaceValueText(view, field, value, { day: (iso) => iso, locale: "en-US" }),
+        amount: (amount, currency) => kinSpaceAmount(amount, currency, "en-US"),
+        reshape: () => undefined,
+        edit: async () => true,
+        send,
+        openKey: null,
+        open: () => undefined,
+        owner,
+        narrowTo: () => undefined,
+      };
+      return (
+        <>
+          <button type="button" onClick={() => setWho("B")}>
+            Narrow to B
+          </button>
+          <ListBlock block={BOARD_BLOCK} kit={kit} />
+        </>
+      );
+    }
+    await using screen = await render(<Narrowed />);
+    await expect.element(screen.getByText("Invented A deal 1", { exact: true })).toBeVisible();
+    await screen.getByRole("button", { name: "Narrow to B" }).click();
+    await expect.element(screen.getByText("Invented B deal 1", { exact: true })).toBeVisible();
+    const board = screen.container.querySelector('[data-kin-block="pipeline"]')!;
+    expect(board.textContent).not.toMatch(/Invented A deal/);
   });
 
   it("Round 3 (Item 2): moves deal 30 from New to Proposal on a 60-deal board with a stable send", async () => {
@@ -608,6 +729,8 @@ describe("ListBlock paging over 600+ clients", () => {
         send: stableSend,
         openKey: null,
         open: () => undefined,
+        owner: null,
+        narrowTo: () => undefined,
       };
       return (
         <div>
@@ -747,6 +870,8 @@ describe("ListBlock paging over 600+ clients", () => {
         send,
         openKey: null,
         open: () => undefined,
+        owner: null,
+        narrowTo: () => undefined,
       };
       return (
         <div>
@@ -922,6 +1047,8 @@ describe("ListBlock paging over 600+ clients", () => {
       send,
       openKey: null,
       open: () => undefined,
+      owner: null,
+      narrowTo: () => undefined,
     };
   };
 

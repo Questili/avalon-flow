@@ -2187,7 +2187,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "While agents are stopped, every chat with an agent says so above the box, for every member (only owners and co-owners can use the company-wide switch), and it follows the switch without a reload. Teammates can stop a turn they started from their chat. On the web it is the first card on Agents. On the phone it is a Settings row, and still on Company details too.",
+    "note": "While agents are stopped, every chat with an agent says so above the box, for every member (only owners and co-owners can use the company-wide switch), and it follows the switch without a reload. Teammates can stop a turn they started from their chat. On the web it is the first card on Agents. On the phone it is a Settings row, and still on Company details too. While a stop has left some work running, the row names the agents still running instead of saying all are stopped, and offers Try again beside Resume, on every device and after a reload, and a chat's line names them too. The pause line in owner chats is posted once nothing runs.",
     "form": false
   },
   {

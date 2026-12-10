@@ -1,3 +1,4 @@
+import { useLocale, useMessages } from "gt-react-native";
 import { kinReplyButtons } from "@t3tools/client-runtime/kin/kinReplyButtons";
 import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import { kinChatDirect } from "@t3tools/client-runtime/kin/kinAskBlocks";
@@ -408,11 +409,15 @@ function KinLiveChat(props: {
       ? undefined
       : pairProfiles.profiles.find((profile) => profile.personId === pairWith);
   const away = pairProfile === undefined ? null : kinAwayLine(pairProfile, { mine: false });
+  const stopWords = useMessages();
+  const stopLocale = useLocale();
   // A chat between people goes on while agents are stopped.
   const stopLine = useKinStopLine(
     environmentId === null || summary === undefined || pairWith !== null
       ? null
       : { environmentId, orgId: summary.orgId },
+    stopWords,
+    stopLocale,
   );
   const navigation = useNavigation();
   const canInterrupt = useAtomValue(kinClient.leadInterrupt.permissionAtom(props.environmentId));
