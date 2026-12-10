@@ -28,9 +28,11 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import { KinDocRenderer } from "../gendocs/render.ts";
 import { KinWorkspace } from "../gendocs/workspace.ts";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Redacted from "effect/Redacted";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -84,7 +86,7 @@ import type { TasksKeyHolder } from "../tasksKey/TasksKeys.ts";
 import * as KinTriggerSink from "../triggers/KinTriggerSink.ts";
 import { KIN_SCHEDULE_TASK_PREFIX } from "../triggers/taskIds.ts";
 import { makeKinWatchHandlers } from "../watches/rpcHandlers.ts";
-import { answerChoice } from "../work/cardAnswers.ts";
+import { answerChoice, resumeInterruptedSends } from "../work/cardAnswers.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import * as Work from "../work/ownerWork.ts";
 import * as Operations from "./Operations.ts";
@@ -3545,6 +3547,8 @@ describe("Round 6: a connection closed to teammates in a chat they read", () => 
     for (const chatId of ["mira-dm", "owner-chat", g.chatId, "mate-dm"]) {
       const told = yield* h.toldInMateChat(widgetId, chatId);
       assert.notInclude(told.text ?? "", "list_orders:ok", chatId);
+      // Nor is the agent asked to report a result it isn't given.
+      assert.notInclude(told.text ?? "", "the result below", chatId);
       assert.isUndefined(yield* heldResultShown(h.orgId, told.askId, chatId), chatId);
     }
     const [row] = yield* h.sql<{ quoted: string | null }>`SELECT
@@ -3846,6 +3850,198 @@ describe("Round 6: a connection closed to teammates in a chat they read", () => 
           );
           assert.strictEqual((yield* outcomeOf(h, widgetId))?.answer?.status, "not_delivered");
           yield* nowhere(h, g, widgetId, askId);
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  const NO_ANSWER_LANES = [
+    ...MIRA_LANES.map(({ name, change, during }) => ({ name, change, during, ownChat: true })),
+    {
+      name: "she has no chat of her own yet",
+      change: () => () => Effect.void,
+      during: false,
+      ownChat: false,
+    },
+  ];
+  it.effect.each(NO_ANSWER_LANES)(
+    "a co-owner's call that failed with no answer says nothing of one on the card when $name",
+    (lane) =>
+      Effect.gen(function* () {
+        let during: Effect.Effect<unknown, SqlError> = Effect.void;
+        const fakeMcp = yield* makeFakeMcp(
+          TEAMMATE_TOOLS.map((tool) =>
+            tool.name === "list_orders"
+              ? {
+                  ...tool,
+                  during: () => during.pipe(Effect.andThen(Effect.die("invented outage"))),
+                }
+              : tool,
+          ),
+        );
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          const g = yield* h.seedGroup();
+          yield* withMira(h, lane.ownChat);
+          const { widgetId, askId } = yield* heldInGroup(h, g);
+          const change = lane.change(h.memberId)(h.sql);
+          if (lane.during) during = change;
+          else yield* change;
+          assert.strictEqual(
+            yield* h.ownerConfirms(widgetId, true, KinPersonId.make("mira")),
+            "failed",
+          );
+          assert.isUndefined((yield* outcomeOf(h, widgetId))?.answer);
+          const [row] = yield* h.sql<{ answer: string | null }>`SELECT
+              json_extract(result_json, '$.answer') AS answer FROM kin_connection_asks
+            WHERE ask_id = ${askId}`;
+          assert.isNull(row?.answer ?? null);
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  /** The send a Confirm starts, cut off where `stop` refuses a write, as a stop would. */
+  const stoppedThenRestarted = Effect.fnUntraced(function* (
+    h: Harness,
+    widgetId: string,
+    stop: string,
+  ) {
+    yield* h.sql.unsafe(`CREATE TRIGGER invented_stop ${stop}
+      BEGIN SELECT RAISE(ABORT, 'invented stop'); END`);
+    const failures = yield* Queue.unbounded<unknown>();
+    const watch = Logger.make(({ logLevel, message }) => {
+      if (logLevel === "Warn" || logLevel === "Error") Queue.offerUnsafe(failures, message);
+    });
+    yield* h
+      .tapCard(h.ownerId, widgetId, true)
+      .pipe(Effect.provide(Logger.layer([watch], { mergeWithExisting: true })));
+    // The cut-off send ends in a logged failure; the restart comes after it.
+    yield* Queue.take(failures);
+    yield* h.sql`DROP TRIGGER invented_stop`;
+    yield* resumeInterruptedSends(h.orgId, Number.MAX_SAFE_INTEGER);
+  });
+  const STOPS = [
+    {
+      name: "after the call ran, before the settle",
+      stop: `BEFORE UPDATE OF state ON kin_connection_asks
+        WHEN OLD.state = 'sending' AND NEW.state = 'sent'`,
+    },
+    {
+      name: "at the settle's last write, the answer's status",
+      stop: `BEFORE UPDATE OF result_json ON kin_connection_asks
+        WHEN json_extract(NEW.result_json, '$.answer') IS NOT NULL`,
+    },
+  ];
+  it.effect.each(STOPS)(
+    "a held call's settle cut off $name leaves after the restart no answer and a card that says why",
+    ({ stop }) =>
+      Effect.gen(function* () {
+        let during: Effect.Effect<unknown, SqlError> = Effect.void;
+        const fakeMcp = yield* makeFakeMcp(
+          TEAMMATE_TOOLS.map((tool) =>
+            tool.name === "list_orders" ? { ...tool, during: () => during } : tool,
+          ),
+        );
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          const g = yield* h.seedGroup();
+          const { widgetId, askId } = yield* heldInGroup(h, g);
+          // Nothing will take the answer, so the settle ends by writing why.
+          during = h.sql`UPDATE kin_asks SET ending = 'expired' WHERE widget_id = ${widgetId}`;
+          yield* stoppedThenRestarted(h, widgetId, stop);
+          assert.lengthOf(h.vendorCalls("list_orders"), 1);
+          const outcome = yield* outcomeOf(h, widgetId);
+          assert.strictEqual(outcome?.state, "failed");
+          assert.include(outcome?.reason ?? "", "restarted while sending");
+          assert.isUndefined(outcome?.answer);
+          yield* nowhere(h, g, widgetId, askId);
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "a co-owner's answer settled before a restart, its card not yet drawn, shows after it where the answer went, which she was told",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(TEAMMATE_TOOLS);
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          const g = yield* h.seedGroup();
+          yield* withMira(h);
+          const { widgetId } = yield* heldInGroup(h, g);
+          assert.strictEqual(
+            yield* h.ownerConfirms(widgetId, true, KinPersonId.make("mira")),
+            "sent",
+          );
+          const drawn = yield* outcomeOf(h, widgetId);
+          // As a stop between the settle and the card would leave it: still sending.
+          yield* h.sql`UPDATE kin_widgets
+            SET state_json = json_set(state_json, '$.send.outcome', json_object('state', 'sending',
+              'reason', NULL, 'at', ${drawn!.at}))
+            WHERE widget_id = ${widgetId}`;
+          yield* resumeInterruptedSends(h.orgId, Number.MAX_SAFE_INTEGER);
+          const redrawn = yield* outcomeOf(h, widgetId);
+          assert.strictEqual(redrawn?.state, "sent");
+          assert.strictEqual(redrawn?.answer?.status, "elsewhere");
+          assert.include(
+            (yield* h.toldInMateChat(widgetId, "mira-dm")).text ?? "",
+            "list_orders:ok",
+          );
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "a co-owner's answer whose telling fails outright says so on the card and leaves nothing behind",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(TEAMMATE_TOOLS);
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          const g = yield* h.seedGroup();
+          yield* withMira(h);
+          const { widgetId, askId } = yield* heldInGroup(h, g);
+          yield* h.sql`CREATE TRIGGER invented_refusal BEFORE INSERT ON kin_events
+            WHEN json_extract(NEW.json, '$.dedupeKey') LIKE '%:settled'
+            BEGIN SELECT RAISE(ABORT, 'invented refusal'); END`;
+          assert.strictEqual(
+            yield* h.ownerConfirms(widgetId, true, KinPersonId.make("mira")),
+            "sent",
+          );
+          assert.strictEqual((yield* outcomeOf(h, widgetId))?.answer?.status, "not_delivered");
+          yield* nowhere(h, g, widgetId, askId);
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "a confirmer whose stored name is long and untrimmed is still named on the card, fitted",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(TEAMMATE_TOOLS);
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          const g = yield* h.seedGroup();
+          yield* withMira(h);
+          yield* h.sql`UPDATE kin_people SET display_name = ${` ${"M".repeat(250)} `}
+            WHERE person_id = 'mira'`;
+          const { widgetId } = yield* heldInGroup(h, g);
+          assert.strictEqual(
+            yield* h.ownerConfirms(widgetId, true, KinPersonId.make("mira")),
+            "sent",
+          );
+          const answer = (yield* outcomeOf(h, widgetId))?.answer;
+          assert.strictEqual(answer?.status, "elsewhere");
+          assert.strictEqual(answer?.name, "M".repeat(200));
         }).pipe(
           Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
         );

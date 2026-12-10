@@ -244,13 +244,14 @@ export const heldCallIn = Effect.fn("KinLeadDelivery.heldCallIn")(function* (
     agentId: string;
     askerChatId: string;
     cardChatId: string;
+    answer: string | null;
   }>`SELECT k.state, k.reason, json_extract(k.result_json, '$.quoted') AS quoted,
       json_extract(k.result_json, '$.mayHaveGone') AS "mayHaveGone",
       CASE WHEN k.teammate_held = 1 THEN 'teammate' ELSE 'shared' END AS held,
       json_extract(k.result_json, '$.outside') AS outside, k.tool_name AS tool,
       COALESCE(c.label, 'the connection') AS connection, p.display_name AS decider,
       k.decided_by AS "decidedBy", k.agent_id AS "agentId", a.asker_chat_id AS "askerChatId",
-      a.chat_id AS "cardChatId"
+      a.chat_id AS "cardChatId", json_extract(k.result_json, '$.answer') AS answer
     FROM kin_asks a
     JOIN kin_connection_asks k ON k.org_id = a.org_id AND k.widget_id = a.widget_id
     LEFT JOIN kin_connections c ON c.org_id = k.org_id AND c.connection_id = k.connection_id
@@ -261,7 +262,9 @@ export const heldCallIn = Effect.fn("KinLeadDelivery.heldCallIn")(function* (
   if (call === undefined) return undefined;
   if (call.held === "teammate")
     return call.askerChatId === chatId && call.cardChatId !== call.askerChatId ? call : undefined;
-  if (call.decidedBy === null) return undefined;
+  // One withheld at the settle stays withheld: its result is gone, and nothing is left to report.
+  if (call.decidedBy === null || (call.answer !== null && call.answer !== "elsewhere"))
+    return undefined;
   const lane = yield* confirmerLane(orgId, call.agentId, call.decidedBy);
   return lane._tag === "delivered" && lane.chatId === chatId ? call : undefined;
 });

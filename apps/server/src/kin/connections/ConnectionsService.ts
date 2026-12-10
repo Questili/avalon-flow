@@ -243,7 +243,6 @@ import {
   SIGN_IN_PRESETS,
 } from "./presets.ts";
 import { resultShownTexts, resultSource, resultText } from "./ResultText.ts";
-import { confirmerLane } from "../lead/cardTapDeliveries.ts";
 import { accessOf, accessSql, ownerLevel, ownerLevelSql } from "../people/KinAccess.ts";
 import { viewVisible } from "../work/teamView.ts";
 import {
@@ -7549,6 +7548,9 @@ const make = Effect.gen(function* () {
       ),
     );
   const decodeAnswer = Schema.decodeUnknownOption(KinSendAnswer);
+  // A stored name may be longer or looser than the card's contract takes: fit it, never drop the line.
+  const shownName = (name: string | null, id: string) =>
+    capText((name ?? "").replaceAll("\0", "").trim(), 200).trim() || id;
   /**
    * What a held call's card says of its answer, from the status the settle stored beside it, and
    * who and which agent it names. Its row keeps no answer its confirmer didn't get.
@@ -7574,9 +7576,9 @@ const make = Effect.gen(function* () {
       decodeAnswer({
         status: row.status,
         personId: row.personId,
-        name: row.name ?? row.personId,
+        name: shownName(row.name, row.personId),
         agentId: row.agentId,
-        agent: row.agent ?? row.agentId,
+        agent: shownName(row.agent, row.agentId),
       }),
     );
   });
@@ -7606,6 +7608,8 @@ const make = Effect.gen(function* () {
       settled: Effect.Effect<void> = Effect.void,
     ) {
       const now = yield* Clock.currentTimeMillis;
+      // What the service said back: a result, or a tool's own error text. Nothing else is an answer.
+      const answered = state === "sent" || Predicate.hasProperty(result, "quoted");
       const wrote = yield* sql.withTransaction(
         Effect.gen(function* () {
           const updated = yield* sql<{
@@ -7641,9 +7645,7 @@ const make = Effect.gen(function* () {
           // A result, or a tool's own error text, is what the service said. Its stamp is kept
           // with it, so whatever later shows it to the chat told marks that turn.
           const source =
-            held !== undefined &&
-            (held.teammateHeld === 1 || held.sharedHeld === 1) &&
-            (state === "sent" || Predicate.hasProperty(result, "quoted"))
+            held !== undefined && (held.teammateHeld === 1 || held.sharedHeld === 1) && answered
               ? outsideSource(held.connectionId, [
                   {
                     k: "service",
@@ -7659,28 +7661,36 @@ const make = Effect.gen(function* () {
             yield* sql`UPDATE kin_connection_asks
               SET result_json = json_set(COALESCE(result_json, '{}'), '$.outside', ${source})
               WHERE org_id = ${orgId} AND ask_id = ${askId}`;
-          // An owner's held call that answered: where the answer goes is the one rule's, decided
-          // with the outcome; one its confirmer won't get leaves the row here.
-          let undelivered = false;
+          // An owner's call held because others read the chat: only the confirmer's own chat is
+          // told, in this same step, so the card's word on its answer and the telling commit
+          // together. An answer that wasn't told leaves the row here.
           if (
             held !== undefined &&
             held.sharedHeld === 1 &&
             held.decidedBy !== null &&
-            held.widgetId !== null &&
-            (state === "sent" || Predicate.hasProperty(result, "quoted"))
+            held.widgetId !== null
           ) {
-            const lane = yield* confirmerLane(orgId, held.agentId, held.decidedBy).pipe(provideSql);
+            const lane = yield* tellAsker(
+              orgId,
+              held.widgetId,
+              now,
+              source,
+              KinPersonId.make(held.decidedBy),
+            );
             const [card] = yield* sql<{ chatId: string }>`SELECT chat_id AS "chatId"
               FROM kin_widgets WHERE org_id = ${orgId} AND widget_id = ${held.widgetId}`;
-            if (lane._tag === "undelivered") {
-              undelivered = true;
-              yield* withheld(orgId, askId, lane.why);
-            } else if (lane._tag === "missing" || lane.chatId !== card?.chatId)
+            if (answered && lane?._tag !== "delivered")
+              yield* withheld(
+                orgId,
+                askId,
+                lane?._tag === "undelivered" ? lane.why : "not_delivered",
+              );
+            else if (answered && lane?._tag === "delivered" && lane.chatId !== card?.chatId)
               yield* sql`UPDATE kin_connection_asks
                 SET result_json = json_set(COALESCE(result_json, '{}'), '$.answer', 'elsewhere')
                 WHERE org_id = ${orgId} AND ask_id = ${askId}`;
           }
-          return { updated, source, undelivered };
+          return { updated, source };
         }),
       );
       if (wrote.updated.length > 0) {
@@ -7690,36 +7700,6 @@ const make = Effect.gen(function* () {
         // A teammate's call: the chat it was asked in hears how it went, and what it returned.
         if (row !== undefined && row.teammateHeld === 1 && row.widgetId !== null)
           yield* tellAsker(orgId, row.widgetId, now, wrote.source);
-        // An owner's call held because others read the chat: only the confirmer's own chat does.
-        if (
-          row !== undefined &&
-          row.sharedHeld === 1 &&
-          row.widgetId !== null &&
-          row.decidedBy !== null &&
-          !wrote.undelivered
-        ) {
-          const lane = yield* tellAsker(
-            orgId,
-            row.widgetId,
-            now,
-            wrote.source,
-            KinPersonId.make(row.decidedBy),
-          );
-          // Not told after all, as when the chat changed since or the telling failed: the card
-          // says so, and nothing is left in the row to tell later.
-          if (lane === undefined || lane._tag !== "delivered")
-            yield* withheld(
-              orgId,
-              askId,
-              lane?._tag === "undelivered" ? lane.why : "not_delivered",
-            ).pipe(
-              Effect.catchCause((cause) =>
-                Effect.logError("Kin couldn't withdraw a held call's undelivered answer", {
-                  cause,
-                }),
-              ),
-            );
-        }
       }
       yield* touched(orgId);
       const answer = yield* answerOf(orgId, askId);
