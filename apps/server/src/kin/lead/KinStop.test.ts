@@ -1378,6 +1378,101 @@ describe("KinStop", () => {
     }).pipe(Effect.provide(harness({ untilInterrupted: true })), provideDeterministicTestRuntime),
   );
 
+  it.effect("Try again through the same fan-out sends again a task's stop the engine refused", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const stop = yield* KinStop.KinStop;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const engine = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const leadThread = ThreadId.make("kin-lead-refused-task-stop");
+      yield* launchThread(leadThread);
+      yield* sql`UPDATE kin_leads SET thread_id = ${leadThread} WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
+      yield* worker.drain();
+      // A task running under the lead since before the clock's start, so any stop comes after it.
+      yield* taskRow(
+        leadThread,
+        "task:invented-child",
+        "invented-child",
+        JSON.stringify({
+          id: "task:invented-child",
+          threadId: leadThread,
+          runId: null,
+          parentNodeId: "node",
+          origin: "app_owned",
+          createdBy: "agent",
+          driver: "claudeAgent",
+          providerInstanceId: "claudeAgent",
+          providerThreadId: null,
+          childThreadId: "invented-child",
+          nativeTaskRef: null,
+          prompt: "Invented task",
+          title: null,
+          model: null,
+          status: "running",
+          result: null,
+          startedAt: null,
+          completedAt: null,
+          updatedAt: "2026-11-09T00:00:00.000Z",
+        }),
+      );
+      yield* runRow(
+        "invented-child",
+        "invented-child-run",
+        0,
+        "running",
+        "1970-01-01T00:00:00.000Z",
+      );
+      // The engine rejects the child's first stop under its real id; a later one it accepts.
+      const sent: Array<string> = [];
+      yield* stop.attach(
+        yield* KinStop.makeFanOut(Option.none()).pipe(
+          Effect.provideService(ThreadManagement.ThreadManagementService, {
+            ...threads,
+            stopDelegatedTasks: (input) => {
+              const commandId = CommandId.make(`${input.commandId}:stop:invented-child`);
+              sent.push(commandId);
+              return sent.length === 1
+                ? engine
+                    .dispatch({
+                      type: "run.interrupt",
+                      commandId,
+                      threadId: leadThread,
+                      runId: RunId.make("invented-gone-run"),
+                    })
+                    .pipe(Effect.andThen(Effect.die("the engine took a stop it can't apply")))
+                : engine
+                    .dispatch({
+                      type: "thread.stop",
+                      commandId,
+                      threadId: leadThread,
+                      stopDelegatedTasks: false,
+                    })
+                    .pipe(Effect.asVoid);
+            },
+          }),
+        ),
+      );
+      const failure = yield* Effect.flip(stop.pause(owner, { orgId }));
+      assert.deepStrictEqual("stillRunning" in failure ? failure.stillRunning : null, {
+        agents: [agentId],
+        other: false,
+      });
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM orchestration_command_receipts
+          WHERE command_id LIKE 'kin-stop-tasks:%' AND status = 'rejected'`,
+        1,
+      );
+
+      const again = yield* stop.pause(owner, { orgId });
+      assert.notProperty(again, "stillRunning");
+      assert.lengthOf(sent, 2);
+      assert.notStrictEqual(sent[1], sent[0]);
+      assert.notProperty(yield* stop.view(owner, orgId), "stillRunning");
+    }).pipe(Effect.provide(harness({ untilInterrupted: true })), provideDeterministicTestRuntime),
+  );
+
   it.effect("a pause stops a thread's running run and the run queued behind it", () =>
     Effect.gen(function* () {
       yield* seed;

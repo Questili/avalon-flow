@@ -115,6 +115,13 @@ export function makeKinStopHooks<R, ER>(app: KinHookApp<R, ER>) {
         : kinClient.leads({ environmentId: target.environmentId, input: { orgId: target.orgId } }),
     );
     if (target === null) return null;
+    // No line until the names arrive, rather than "another agent" for a moment.
+    if (
+      state?.paused === true &&
+      (state.stillRunning?.agents.length ?? 0) > 0 &&
+      AsyncResult.isInitial(leads)
+    )
+      return null;
     const agents = Option.getOrNull(AsyncResult.value(leads))?.leads ?? [];
     // While work still runs, the chat says so instead of "All agents are stopped."
     const left =
