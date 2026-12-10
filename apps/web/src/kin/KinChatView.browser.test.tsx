@@ -28,6 +28,8 @@ const host = vi.hoisted(() => ({
   // The company's pause, with what still runs, as the host reads it now; and a way to read again.
   paused: null as { readonly agents: ReadonlyArray<string>; readonly other: boolean } | null,
   readPause: () => {},
+  // Each time the chat asks for the company's agent list.
+  leadsReads: 0,
 }));
 
 // The feed asks whether the main view covers it on every draw, and nothing else does.
@@ -362,7 +364,10 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
       orgs: () => orgs,
       chatMembers: () => members,
       orgState: () => orgState,
-      leads: () => leads,
+      leads: () => {
+        host.leadsReads++;
+        return leads;
+      },
       markRead: {
         label: "test:markRead",
         permissionAtom: () => allowed,
@@ -887,5 +892,22 @@ describe("the line above the box while agents are stopped", () => {
     host.readPause();
     await expect.element(page.getByText(/^All agents are stopped\./)).toBeVisible();
     expect(page.getByText(/still running/).elements()).toHaveLength(0);
+  });
+
+  it("reads the agent list for the stop line only while the company is paused", async () => {
+    setup(null);
+    host.paused = null;
+    host.readPause();
+    host.leadsReads = 0;
+    // A group's screen reads no agent list of its own.
+    await using _screen = await screen("chat-two");
+    await expect.element(page.getByRole("button", { name: /^Stop/ })).toBeVisible();
+    expect(host.leadsReads).toBe(0);
+    host.paused = { agents: ["agent-ledger"], other: false };
+    host.readPause();
+    await expect
+      .element(page.getByText("Paused, but this is still running: Ledger."))
+      .toBeVisible();
+    expect(host.leadsReads).toBeGreaterThan(0);
   });
 });

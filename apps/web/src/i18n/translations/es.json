@@ -23892,7 +23892,7 @@
       "plural",
       {
         "=1": ["En pausa, pero esto sigue en marcha: ", ["names"], ". Inténtalo de nuevo."],
-        "other": ["En pausa, pero esto sigue en marcha: ", ["names"], ". Inténtalo de nuevo."]
+        "other": ["En pausa, pero estos siguen en marcha: ", ["names"], ". Inténtalo de nuevo."]
       }
     ]
   ],
@@ -23902,7 +23902,7 @@
       "plural",
       {
         "=1": ["En pausa, pero esto sigue en marcha: ", ["names"], "."],
-        "other": ["En pausa, pero esto sigue en marcha: ", ["names"], "."]
+        "other": ["En pausa, pero estos siguen en marcha: ", ["names"], "."]
       }
     ]
   ],
