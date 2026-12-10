@@ -4,7 +4,7 @@ import { useKinIsOwnerLevel } from "./state/kinChatOnly";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { KIN_RETRY, kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { useAtomValue } from "@effect/atom-react";
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { kinDocInTrash } from "@t3tools/client-runtime/kin/kinFiles";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
@@ -184,17 +184,18 @@ const sectionActions = (ownerLevel: boolean, byHand: boolean) => [
 
 /** A doc as a document: who last changed it and how, then everything the agent wrote. */
 export function KinDocScreen({ route }: StaticScreenProps<KinDocParams>) {
+  const gt = useGT();
   const navigation = useNavigation();
   const environmentId = Option.getOrNull(decodeEnvironmentId(route.params.environmentId));
   const orgId = Option.getOrNull(decodeOrgId(route.params.orgId));
   const key = Option.getOrNull(decodeKey(route.params.doc));
   if (environmentId === null || orgId === null || key === null) {
     return (
-      <KinWorkFrame title="Doc" onBack={() => navigation.goBack()}>
+      <KinWorkFrame title={gt`Doc`} onBack={() => navigation.goBack()}>
         <EmptyState
           variant="plain"
-          title="This link doesn't name a doc"
-          detail="Open Files to find it."
+          title={gt`This link doesn't name a doc`}
+          detail={gt`Open Files to find it.`}
         />
       </KinWorkFrame>
     );
@@ -223,6 +224,7 @@ type DocTarget = KinWorkTarget & {
 };
 
 function KinDocStates(props: DocTarget) {
+  const m = useMessages();
   const navigation = useNavigation();
   const { state, refresh } = useKinDoc(props, props.docKey, props.version, props.card ?? null);
   if (state._tag === "ready")
@@ -232,11 +234,19 @@ function KinDocStates(props: DocTarget) {
       {state._tag === "loading" ? (
         <KinWorkLoading label="Loading doc" />
       ) : state._tag === "gone" ? (
-        <EmptyState variant="plain" {...KIN_DOCS.gone} />
+        <EmptyState
+          variant="plain"
+          title={m(KIN_DOCS.gone.title)}
+          detail={m(KIN_DOCS.gone.detail)}
+        />
       ) : state._tag === "private" ? (
         <EmptyState variant="plain" {...KIN_DOCS.privateNow(state.by)} />
       ) : state._tag === "refused" ? (
-        <EmptyState variant="plain" {...KIN_DOCS.unavailable} />
+        <EmptyState
+          variant="plain"
+          title={m(KIN_DOCS.unavailable.title)}
+          detail={m(KIN_DOCS.unavailable.detail)}
+        />
       ) : (
         <EmptyState
           variant="plain"

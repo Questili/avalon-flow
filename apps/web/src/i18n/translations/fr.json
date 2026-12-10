@@ -3031,6 +3031,7 @@
   "5aea5cde51fae956": "Nightly memory pass",
   "aa73349157e5ca67": "Other work",
   "8824f67a27e92e6e": ["Rien de nouveau à signaler à ", ["at"], "."],
+  "c269e209043238c5": "Afficher plus",
   "924b3f7a279da83f": ["Modifié après lecture : ", ["source"]],
   "5558452323257b22": "Right away",
   "85595fb4aeaf441b": "After 6 hours",
@@ -3133,6 +3134,10 @@
   "3c8b8a0ab4e7e7b0": "Redémarré.",
   "a4518f47f78ddd8f": ["Déconnexion le ", ["date"], " en cas d’inactivité"],
   "e80ac53c256085a3": "Fichiers",
+  "009ee38d93a5b3b0": "Les fichiers ne vous sont pas encore accessibles",
+  "720bfb9de982ef26": "Pour l'instant, seule la personne qui gère cet espace de travail peut les lire.",
+  "0918f8fb8164c9f4": "Ce document n'est plus là",
+  "1e9f4ccf76391950": "Ouvrez Fichiers pour voir ce qu'il y a maintenant.",
   "4fb7ff89f6c5f46c": "Trash",
   "31528bb428d7dbe9": "Search files by name",
   "c18b042e98f914ee": "No files match that name.",
@@ -3555,6 +3560,7 @@
       }
     ]
   ],
+  "c11f5a659907638c": "Les parties d'Avalon Flow que votre entreprise utilise. En désactiver une la masque pour tout le monde ; rien n'est supprimé. Chats, Tâches et Fichiers sont toujours activés.",
   "86e3c959bc93a789": "Impossible de charger cet espace",
   "3a4ab046cab77055": "Votre disposition n'a pas pu s'afficher",
   "a81ada50a1754156": "Revenez à la disposition de départ. Annuler rétablit celle-ci.",
@@ -3588,7 +3594,6 @@
   "bc85f8ac74fbe2e7": "Demandez au propriétaire ou à un copropriétaire d'activer Clients pour vous.",
   "7492fd301af0b2f8": "Faites glisser une carte vers une autre colonne, ou appuyez sur Maj et une flèche, pour la déplacer.",
   "f1a92226021b1db2": "Privé",
-  "c269e209043238c5": "Afficher plus",
   "d453bcb723e74fdf": "Mettez à jour Avalon Flow pour voir cette partie.",
   "c0efcb6ab9159a8f": "Celui-ci n'est pas dans cet espace.",
   "7c3c66ec1700c36c": "Gagnées et perdues",
@@ -3607,6 +3612,39 @@
   "401c73a6f27db756": "Impossible de charger l’avancement des deals",
   "27b90497293caf28": "Impossible de charger ce qu’on entend",
   "feb78818de3e0a2c": "Aucun deal à compter pour ce choix. Effacez-le pour voir ceux de tout le monde.",
+  "c3f3e8be67d68cf9": "Réessayer",
+  "3f26df4c4183171b": "Nouvel essai…",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "un autre agent",
+        "other": [["count"], " autres agents"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "travail en arrière-plan",
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["En pause, mais ceci tourne encore : ", ["names"], "."],
+        "other": ["En pause, mais ceux-ci tournent encore : ", ["names"], "."]
+      }
+    ]
+  ],
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["En pause, mais ceci tourne encore : ", ["names"], ". Réessayez."],
+        "other": ["En pause, mais ceux-ci tournent encore : ", ["names"], ". Réessayez."]
+      }
+    ]
+  ],
   "f53c9ccd93f89ca4": "Arrêter les agents de cette discussion ?",
   "55557f4866d7f245": ["Arrêter ", ["name"], " ?"],
   "faa5aaa4d6ba348c": "Cela arrête uniquement les agents qui travaillent dans cette discussion. Les personnes présentes et leurs messages ne sont pas concernés.",
@@ -3684,6 +3722,8 @@
   "0c4f08fb95aaedb8": [["done"], " étapes sur ", ["total"]],
   "380d48f3e9be747f": ["Ensuite : ", ["step"]],
   "c406c37af4f11a8f": "Ce lien sera refusé parce qu’il commence par http://. Ouvrez Avalon Flow à une adresse qui commence par https://, puis créez le lien à cette adresse.",
+  "300d6a7353edadc6": "Dirige l'entreprise avec vous : Tâches, Argent, Clients, Fichiers, agents et Paramètres.",
+  "6e8822374c17e17d": "Discute avec tout le monde dans l'entreprise sauf si vous le limitez, et voit les Tâches partagées avec elle.",
   "adf9ae9de29db0b2": "Impossible de retirer ce suivi.",
   "181cb35495fb973f": ["Annulé par vous, ", ["day"], ", ", ["time"], "."],
   "443697d7fc827241": ["Annulé par ", ["name"], ", ", ["day"], ", ", ["time"], "."],
@@ -9853,6 +9893,11 @@
   "8467ff4782eb3d00": "Panneau latéral",
   "2843b5e02c1d158e": "Vue principale",
   "e91952ce5869d80c": "maintenant",
+  "f2b2c64b66136b77": "Chats : vos agents, salons et personnes",
+  "8b5dd86b016d9f04": "Tâches : ce qui est ouvert et qui s'en charge",
+  "1eb15968cb8b476f": "Argent : qui vous doit, ce qui est entré et ce qui est sorti",
+  "a1f6232e7f4516fc": "Clients : ce que vous leur devez et ce qu'ils vous doivent",
+  "30a1937feb92099b": "Fichiers : chaque document et fichier, dans son dossier",
   "12a12c5448ea77c7": "Chat de tâche",
   "d4d809a01c4bf173": "Open your team's join link in your browser instead.",
   "e224eb6d20f0d98f": "Company details",
@@ -24012,38 +24057,5 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
-  "c3f3e8be67d68cf9": "Réessayer",
-  "3f26df4c4183171b": "Nouvel essai…",
-  "c2ad0a7fa1f605a6": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "un autre agent",
-        "other": [["count"], " autres agents"]
-      }
-    ]
-  ],
-  "52b9404fbbfe3839": "travail en arrière-plan",
-  "036266c44af1f770": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["En pause, mais ceci tourne encore : ", ["names"], ". Réessayez."],
-        "other": ["En pause, mais ceux-ci tournent encore : ", ["names"], ". Réessayez."]
-      }
-    ]
-  ],
-  "677d0f330b4d8ca1": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["En pause, mais ceci tourne encore : ", ["names"], "."],
-        "other": ["En pause, mais ceux-ci tournent encore : ", ["names"], "."]
-      }
-    ]
-  ]
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
 }

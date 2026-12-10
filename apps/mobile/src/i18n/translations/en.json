@@ -7637,6 +7637,10 @@
   "74754782915b7d1c": "This card can't take that answer any more.",
   "3c8b8a0ab4e7e7b0": "Started again.",
   "a4518f47f78ddd8f": ["Signs out ", ["date"], " if unused"],
+  "009ee38d93a5b3b0": "Files aren't available to you yet",
+  "720bfb9de982ef26": "For now only the person who runs this workspace can read them.",
+  "0918f8fb8164c9f4": "This doc isn't here any more",
+  "1e9f4ccf76391950": "Open Files to see what there is now.",
   "4fb7ff89f6c5f46c": "Trash",
   "31528bb428d7dbe9": "Search files by name",
   "c18b042e98f914ee": "No files match that name.",
@@ -8033,6 +8037,7 @@
       }
     ]
   ],
+  "c11f5a659907638c": "The parts of Avalon Flow your company uses. Turning one off hides it for everyone; nothing is deleted. Chats, Tasks and Files are always on.",
   "86e3c959bc93a789": "Couldn't load this space",
   "3a4ab046cab77055": "Your layout couldn't be drawn",
   "a81ada50a1754156": "Go back to the starter layout. Undo brings this one back.",
@@ -8080,6 +8085,39 @@
   "401c73a6f27db756": "Couldn't load how deals are going",
   "27b90497293caf28": "Couldn't load what we hear",
   "feb78818de3e0a2c": "No deals to count for this choice. Clear it to see everyone's.",
+  "c3f3e8be67d68cf9": "Try again",
+  "3f26df4c4183171b": "Trying again…",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "another agent",
+        "other": [["count"], " other agents"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "background work",
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Paused, but this is still running: ", ["names"], "."],
+        "other": ["Paused, but these are still running: ", ["names"], "."]
+      }
+    ]
+  ],
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Paused, but this is still running: ", ["names"], ". Try again."],
+        "other": ["Paused, but these are still running: ", ["names"], ". Try again."]
+      }
+    ]
+  ],
   "f53c9ccd93f89ca4": "Stop agents in this chat?",
   "55557f4866d7f245": ["Stop ", ["name"], "?"],
   "faa5aaa4d6ba348c": "This only stops agents that are working in this chat. It doesn't affect people here or their messages.",
@@ -8157,6 +8195,8 @@
   "0c4f08fb95aaedb8": [["done"], " of ", ["total"], " steps"],
   "380d48f3e9be747f": ["Next: ", ["step"]],
   "c406c37af4f11a8f": "This link will be refused because it starts with http://. Open Avalon Flow at an https:// address, then make the link there.",
+  "300d6a7353edadc6": "Runs the company with you: Tasks, Money, Clients, Files, agents and Settings.",
+  "6e8822374c17e17d": "Chats with anyone in the company unless you restrict it, and Tasks shared with them.",
   "adf9ae9de29db0b2": "Couldn't remove this follow-up.",
   "181cb35495fb973f": ["Cancelled by you, ", ["day"], ", ", ["time"], "."],
   "443697d7fc827241": ["Cancelled by ", ["name"], ", ", ["day"], ", ", ["time"], "."],
@@ -11849,6 +11889,9 @@
       "t": "s"
     }
   },
+  "a5ab05f3e3964a8f": "Doc",
+  "9484fa7744376f67": "This link doesn't name a doc",
+  "50f1a6d898cfdb6d": "Open Files to find it.",
   "6d960e309516f235": ["Delete ", ["title"], "?"],
   "271a68d16e86b149": "Delete group",
   "dfed3fe1dc8996fd": "Deleting closes the group for everyone in it.",
@@ -14537,38 +14580,5 @@
   "1ab119761e56e578": "Sets both light and dark appearances",
   "24acaf6376f08666": [["theme"], " theme"],
   "fc81bc22e1922b68": [["mode"], " appearance"],
-  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
-  "c3f3e8be67d68cf9": "Try again",
-  "3f26df4c4183171b": "Trying again…",
-  "c2ad0a7fa1f605a6": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "another agent",
-        "other": [["count"], " other agents"]
-      }
-    ]
-  ],
-  "52b9404fbbfe3839": "background work",
-  "036266c44af1f770": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Paused, but this is still running: ", ["names"], ". Try again."],
-        "other": ["Paused, but these are still running: ", ["names"], ". Try again."]
-      }
-    ]
-  ],
-  "677d0f330b4d8ca1": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Paused, but this is still running: ", ["names"], "."],
-        "other": ["Paused, but these are still running: ", ["names"], "."]
-      }
-    ]
-  ]
+  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show."
 }

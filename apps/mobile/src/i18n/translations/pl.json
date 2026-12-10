@@ -8522,6 +8522,10 @@
   "74754782915b7d1c": "Ta karta nie może już przyjąć tej odpowiedzi.",
   "3c8b8a0ab4e7e7b0": "Uruchomiono ponownie.",
   "a4518f47f78ddd8f": ["Wylogowanie ", ["date"], ", jeśli nieużywane"],
+  "009ee38d93a5b3b0": "Pliki nie są jeszcze dla Ciebie dostępne",
+  "720bfb9de982ef26": "Na razie może je czytać tylko osoba prowadząca tę przestrzeń roboczą.",
+  "0918f8fb8164c9f4": "Tego dokumentu już tu nie ma",
+  "1e9f4ccf76391950": "Otwórz Pliki, aby zobaczyć, co jest teraz.",
   "4fb7ff89f6c5f46c": "Trash",
   "31528bb428d7dbe9": "Search files by name",
   "c18b042e98f914ee": "No files match that name.",
@@ -8924,6 +8928,7 @@
       }
     ]
   ],
+  "c11f5a659907638c": "Części Avalon Flow, których używa Twoja firma. Wyłączenie jednej ukrywa ją dla wszystkich; nic nie jest usuwane. Chats, Zadania i Pliki są zawsze włączone.",
   "86e3c959bc93a789": "Nie udało się wczytać tej przestrzeni",
   "3a4ab046cab77055": "Nie udało się wyświetlić twojego układu",
   "a81ada50a1754156": "Wróć do układu startowego. Cofnij przywróci ten.",
@@ -8971,6 +8976,41 @@
   "401c73a6f27db756": "Nie udało się wczytać, jak idą deale",
   "27b90497293caf28": "Nie udało się wczytać tego, co słyszymy",
   "feb78818de3e0a2c": "Dla tego wyboru nie ma deali do policzenia. Wyczyść go, aby zobaczyć deale wszystkich.",
+  "c3f3e8be67d68cf9": "Spróbuj ponownie",
+  "3f26df4c4183171b": "Ponawianie…",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "jeszcze jeden agent",
+        "few": [["count"], " inni agenci"],
+        "many": [["count"], " innych agentów"],
+        "other": [["count"], " innych agentów"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "praca w tle",
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Wstrzymano, ale nadal działa: ", ["names"], "."],
+        "other": ["Wstrzymano, ale nadal działają: ", ["names"], "."]
+      }
+    ]
+  ],
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Wstrzymano, ale nadal działa: ", ["names"], ". Spróbuj ponownie."],
+        "other": ["Wstrzymano, ale nadal działają: ", ["names"], ". Spróbuj ponownie."]
+      }
+    ]
+  ],
   "f53c9ccd93f89ca4": "Zatrzymać agentów w tym czacie?",
   "55557f4866d7f245": ["Zatrzymać: ", ["name"], "?"],
   "faa5aaa4d6ba348c": "To zatrzymuje tylko agentów, którzy pracują w tym czacie. Nie dotyczy osób tutaj ani ich wiadomości.",
@@ -9054,6 +9094,8 @@
   "0c4f08fb95aaedb8": ["Kroki: ", ["done"], " z ", ["total"]],
   "380d48f3e9be747f": ["Dalej: ", ["step"]],
   "c406c37af4f11a8f": "Ten link zostanie odrzucony, bo zaczyna się od http://. Otwórz Avalon Flow pod adresem zaczynającym się od https:// i utwórz tam link.",
+  "300d6a7353edadc6": "Prowadzi firmę razem z Tobą: Zadania, Kwota, Klienci, Pliki, agenci i Ustawienia.",
+  "6e8822374c17e17d": "Rozmawia z każdym w firmie, chyba że to ograniczysz, i widzi udostępnione mu Zadania.",
   "adf9ae9de29db0b2": "Nie udało się usunąć tego przypomnienia.",
   "181cb35495fb973f": ["Anulowane przez Ciebie, ", ["day"], ", ", ["time"], "."],
   "443697d7fc827241": ["Anulowane przez: ", ["name"], ", ", ["day"], ", ", ["time"], "."],
@@ -13063,6 +13105,9 @@
       "t": "s"
     }
   },
+  "a5ab05f3e3964a8f": "Dokument",
+  "9484fa7744376f67": "Ten link nie wskazuje dokumentu",
+  "50f1a6d898cfdb6d": "Otwórz Pliki, aby go znaleźć.",
   "6d960e309516f235": ["Delete ", ["title"], "?"],
   "271a68d16e86b149": "Delete group",
   "dfed3fe1dc8996fd": "Deleting closes the group for everyone in it.",
@@ -15866,40 +15911,5 @@
   "1ab119761e56e578": "Ustawia zarówno jasny, jak i ciemny wygląd",
   "24acaf6376f08666": ["Motyw ", ["theme"]],
   "fc81bc22e1922b68": ["Wygląd ", ["mode"]],
-  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne.",
-  "c3f3e8be67d68cf9": "Spróbuj ponownie",
-  "3f26df4c4183171b": "Ponawianie…",
-  "c2ad0a7fa1f605a6": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "jeszcze jeden agent",
-        "few": [["count"], " inni agenci"],
-        "many": [["count"], " innych agentów"],
-        "other": [["count"], " innych agentów"]
-      }
-    ]
-  ],
-  "52b9404fbbfe3839": "praca w tle",
-  "036266c44af1f770": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Wstrzymano, ale nadal działa: ", ["names"], ". Spróbuj ponownie."],
-        "other": ["Wstrzymano, ale nadal działają: ", ["names"], ". Spróbuj ponownie."]
-      }
-    ]
-  ],
-  "677d0f330b4d8ca1": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Wstrzymano, ale nadal działa: ", ["names"], "."],
-        "other": ["Wstrzymano, ale nadal działają: ", ["names"], "."]
-      }
-    ]
-  ]
+  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne."
 }

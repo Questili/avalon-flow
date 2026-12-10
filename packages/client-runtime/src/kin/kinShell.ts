@@ -1,4 +1,5 @@
 import type { KinShell } from "@t3tools/contracts";
+import { msg } from "gt-i18n";
 
 /** The company's built-in sections, in the host's fixed order. */
 export type KinSectionId = "clients" | "deals" | "money" | "invoices" | "docs";
@@ -555,8 +556,9 @@ export const KIN_SECTION_SWITCHES: Readonly<Record<KinSwitchableSection, KinSect
 /** Settings › Sections, written once for the web and the phone. */
 export const KIN_SECTIONS_PAGE = {
   title: "Sections",
-  intro:
+  intro: msg(
     "The parts of Avalon Flow your company uses. Turning one off hides it for everyone; nothing is deleted. Chats, Tasks and Files are always on.",
+  ),
   olderHost: "This computer's Avalon Flow is too old for sections. Update it to choose them.",
   onlyOwner: {
     title: "Sections aren't open to you",

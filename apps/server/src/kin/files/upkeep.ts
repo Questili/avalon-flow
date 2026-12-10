@@ -397,12 +397,34 @@ export const withUpkeep = (core: FilesCore) => {
       ORDER BY r.created_at, r.record_id LIMIT 200`;
   /** Every doc whose live file sits outside its home: filed elsewhere since it was placed. */
   const docsMisplaced = Effect.fn("KinFiles.docsMisplaced")(function* (orgId: KinOrgId) {
-    const placed = yield* sql<DocRow & { fileId: string }>`SELECT f.file_id AS "fileId",
+    // Page by page, as `docsBehind`: every live doc is checked, each page's ids in one query.
+    const misplaced: Array<string> = [];
+    let after = -1;
+    for (;;) {
+      const page = yield* placedAfter(orgId, after);
+      if (page.length === 0) return misplaced;
+      after = page.at(-1)!.serial;
+      const rows = yield* ancestry(
+        orgId,
+        page.map((doc) => doc.fileId),
+      ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      for (const doc of page) {
+        const chain = chainIn(rows, doc.fileId);
+        if (chain.length === 0 || trashedIn(chain)) continue;
+        const file =
+          doc.fileJson === null ? undefined : Option.getOrUndefined(decodeDocFile(doc.fileJson));
+        if (!placedAt(chain, homeOf(doc, file))) misplaced.push(doc.recordId);
+      }
+    }
+  });
+  /** Live docs' files after `after` in Files' own order, a page at a time. */
+  const placedAfter = (orgId: KinOrgId, after: number) =>
+    sql<DocRow & { fileId: string; serial: number }>`SELECT f.file_id AS "fileId", f.serial,
         r.record_id AS "recordId", r.title, r.state, r.party_id AS "partyId",
         r.project_id AS "projectId", json_extract(r.fields_json, '$.home') AS home, r.category,
         r.origin_key AS "originKey", v.version, v.body_kind AS "bodyKind", '' AS body,
         v.file_json AS "fileJson", v.created_at AS "versionAt", v.actor_kind AS "actorKind",
-        v.actor_id AS "actorId", v.wakeup_id AS "wakeupId", (r.party_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM kin_records gx
+        v.actor_id AS "actorId", v.wakeup_id AS "wakeupId", v.outside_source AS "outsideSource", (r.party_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM kin_records gx
           WHERE gx.org_id = r.org_id AND gx.record_id = r.party_id))
         OR (r.project_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM kin_records gx
           WHERE gx.org_id = r.org_id AND gx.record_id = r.project_id)) AS gone
@@ -412,19 +434,8 @@ export const withUpkeep = (core: FilesCore) => {
         AND v.version = (SELECT MAX(lv.version) FROM kin_doc_versions lv
           WHERE lv.org_id = r.org_id AND lv.record_id = r.record_id)
       WHERE f.org_id = ${orgId} AND f.trashed_at IS NULL AND r.state <> 'dropped'
-      ORDER BY f.serial`;
-    const rows = yield* ancestry(
-      orgId,
-      placed.map((doc) => doc.fileId),
-    ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-    return placed.flatMap((doc) => {
-      const chain = chainIn(rows, doc.fileId);
-      if (chain.length === 0 || trashedIn(chain)) return [];
-      const file =
-        doc.fileJson === null ? undefined : Option.getOrUndefined(decodeDocFile(doc.fileJson));
-      return placedAt(chain, homeOf(doc, file)) ? [] : [doc.recordId];
-    });
-  });
+        AND f.serial > ${after}
+      ORDER BY f.serial LIMIT 200`;
   /** Bills and receipts Kin read, filed once under Money by the month they came in: the owners'. */
   const syncBills = Effect.fn("KinFiles.syncBills")(function* (orgId: KinOrgId) {
     let failed = 0;

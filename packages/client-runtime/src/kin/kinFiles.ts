@@ -625,7 +625,9 @@ export function kinFileVersions(
   resolve: M = mFallback,
 ): ReadonlyArray<KinFileVersionView> {
   const saves = changes.filter(
-    (line) => (line.op === "make" || line.op === "write") && line.undoneBy === undefined,
+    (line) =>
+      (line.op === "make" || line.op === "write" || line.op === "copy") &&
+      line.undoneBy === undefined,
   );
   // A save that undid another brought an earlier version back; undoing it again would restore
   // the save it hid, which isn't listed, so it offers no Bring this back.
@@ -637,7 +639,7 @@ export function kinFileVersions(
     who: kinFileAuthor(line.by, names, resolve),
     when: kinFileWhen(line.at, now, resolve),
     what:
-      line.op === "make"
+      line.op === "make" || line.op === "copy"
         ? resolve(KIN_FILES.versionFirst)
         : restored(line)
           ? resolve(KIN_FILES.broughtBack)

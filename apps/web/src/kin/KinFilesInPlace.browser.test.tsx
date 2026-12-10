@@ -229,6 +229,38 @@ describe("Files replaces Docs", () => {
     expect(list().scrollTop).toBe(left);
   });
 
+  it("reads a file's bytes again on Retry after a failed download", async () => {
+    state.items = [item("F-2", "Brief.pdf")];
+    let calls = 0;
+    using _fetch = stubGlobal("fetch", async () => {
+      calls += 1;
+      return calls === 1
+        ? new Response(null, { status: 502 })
+        : new Response(new Blob(["%PDF-1.4"]), { status: 200 });
+    });
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <ToastProvider>
+          <KinFileViewer
+            environmentId={environmentId}
+            orgId={orgId}
+            fileId="F-2"
+            directory={{ names } as never}
+            onBack={() => {}}
+            backLabel="Back to Files"
+          />
+        </ToastProvider>
+      </AppAtomRegistryProvider>,
+    );
+    const retry = screen.getByRole("button", { name: "Try again" });
+    await expect.element(retry).toBeVisible();
+    await userEvent.click(retry);
+    await expect
+      .element(screen.getByRole("document", { name: "Preview of Brief.pdf" }))
+      .toBeVisible();
+    expect(calls).toBe(2);
+  });
+
   it("names who saved each version, an agent's and a person's, and brings the earlier one back", async () => {
     state.items = [item("F-2", "Brief.pdf")];
     state.lines = [

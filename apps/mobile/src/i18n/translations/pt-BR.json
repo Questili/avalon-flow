@@ -7749,6 +7749,10 @@
   "74754782915b7d1c": "Este cartão não aceita mais essa resposta.",
   "3c8b8a0ab4e7e7b0": "Iniciado novamente.",
   "a4518f47f78ddd8f": ["Desconecta em ", ["date"], " se não for usado"],
+  "009ee38d93a5b3b0": "Os arquivos ainda não estão disponíveis para você",
+  "720bfb9de982ef26": "Por enquanto, só a pessoa que administra este espaço de trabalho pode lê-los.",
+  "0918f8fb8164c9f4": "Este documento não está mais aqui",
+  "1e9f4ccf76391950": "Abra Arquivos para ver o que há agora.",
   "4fb7ff89f6c5f46c": "Trash",
   "31528bb428d7dbe9": "Search files by name",
   "c18b042e98f914ee": "No files match that name.",
@@ -8149,6 +8153,7 @@
       }
     ]
   ],
+  "c11f5a659907638c": "As partes do Avalon Flow que sua empresa usa. Desativar uma a oculta para todos; nada é excluído. Chats, Tarefas e Arquivos estão sempre ativos.",
   "86e3c959bc93a789": "Não foi possível carregar este espaço",
   "3a4ab046cab77055": "Não foi possível mostrar seu layout",
   "a81ada50a1754156": "Volte ao layout inicial. Desfazer traz este de volta.",
@@ -8196,6 +8201,39 @@
   "401c73a6f27db756": "Não foi possível carregar como estão os negócios",
   "27b90497293caf28": "Não foi possível carregar o que ouvimos",
   "feb78818de3e0a2c": "Não há negócios para contar com essa escolha. Limpe-a para ver os de todos.",
+  "c3f3e8be67d68cf9": "Tentar novamente",
+  "3f26df4c4183171b": "Tentando novamente…",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "outro agente",
+        "other": [["count"], " outros agentes"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "trabalho em segundo plano",
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Pausado, mas isto ainda está em execução: ", ["names"], "."],
+        "other": ["Pausado, mas estes ainda estão em execução: ", ["names"], "."]
+      }
+    ]
+  ],
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Pausado, mas isto ainda está em execução: ", ["names"], ". Tente novamente."],
+        "other": ["Pausado, mas estes ainda estão em execução: ", ["names"], ". Tente novamente."]
+      }
+    ]
+  ],
   "f53c9ccd93f89ca4": "Parar os agentes deste chat?",
   "55557f4866d7f245": ["Parar ", ["name"], "?"],
   "faa5aaa4d6ba348c": "Isso só para os agentes que estão trabalhando neste chat. Não afeta as pessoas daqui nem as mensagens delas.",
@@ -8273,6 +8311,8 @@
   "0c4f08fb95aaedb8": [["done"], " de ", ["total"], " etapas"],
   "380d48f3e9be747f": ["Próximo: ", ["step"]],
   "c406c37af4f11a8f": "Este link será recusado porque começa com http://. Abra o Avalon Flow em um endereço que comece com https:// e crie o link lá.",
+  "300d6a7353edadc6": "Administra a empresa com você: Tarefas, Dinheiro, Clientes, Arquivos, agentes e Configurações.",
+  "6e8822374c17e17d": "Conversa com qualquer pessoa da empresa, a menos que você restrinja, e vê as Tarefas compartilhadas com ela.",
   "adf9ae9de29db0b2": "Não foi possível remover este acompanhamento.",
   "181cb35495fb973f": ["Cancelado por você, ", ["day"], ", ", ["time"], "."],
   "443697d7fc827241": ["Cancelado por ", ["name"], ", ", ["day"], ", ", ["time"], "."],
@@ -12035,6 +12075,9 @@
       "t": "s"
     }
   },
+  "a5ab05f3e3964a8f": "Documento",
+  "9484fa7744376f67": "Este link não aponta para um documento",
+  "50f1a6d898cfdb6d": "Abra Arquivos para encontrá-lo.",
   "6d960e309516f235": ["Delete ", ["title"], "?"],
   "271a68d16e86b149": "Delete group",
   "dfed3fe1dc8996fd": "Deleting closes the group for everyone in it.",
@@ -14750,38 +14793,5 @@
   "1ab119761e56e578": "Define as aparências clara e escura",
   "24acaf6376f08666": ["Tema ", ["theme"]],
   "fc81bc22e1922b68": ["Aparência ", ["mode"]],
-  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem.",
-  "c3f3e8be67d68cf9": "Tentar novamente",
-  "3f26df4c4183171b": "Tentando novamente…",
-  "c2ad0a7fa1f605a6": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "outro agente",
-        "other": [["count"], " outros agentes"]
-      }
-    ]
-  ],
-  "52b9404fbbfe3839": "trabalho em segundo plano",
-  "036266c44af1f770": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Pausado, mas isto ainda está em execução: ", ["names"], ". Tente novamente."],
-        "other": ["Pausado, mas estes ainda estão em execução: ", ["names"], ". Tente novamente."]
-      }
-    ]
-  ],
-  "677d0f330b4d8ca1": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Pausado, mas isto ainda está em execução: ", ["names"], "."],
-        "other": ["Pausado, mas estes ainda estão em execução: ", ["names"], "."]
-      }
-    ]
-  ]
+  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem."
 }

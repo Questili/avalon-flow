@@ -575,12 +575,14 @@ export const KIN_ACCESS_CHOICES = [
   {
     access: "co_owner",
     label: KIN_ACCESS_LABELS.co_owner,
-    detail: "Runs the company with you: Tasks, Money, Clients, Files, agents and Settings.",
+    detail: msg("Runs the company with you: Tasks, Money, Clients, Files, agents and Settings."),
   },
   {
     access: "member",
     label: KIN_ACCESS_LABELS.member,
-    detail: "Chats with anyone in the company unless you restrict it, and Tasks shared with them.",
+    detail: msg(
+      "Chats with anyone in the company unless you restrict it, and Tasks shared with them.",
+    ),
   },
 ] as const satisfies ReadonlyArray<{
   readonly access: KinPeopleSetAccessInput["access"];

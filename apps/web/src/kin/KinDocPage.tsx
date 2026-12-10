@@ -271,7 +271,7 @@ export function KinDocPage(
             <ArrowLeftIcon />
           </Button>
         )}
-        <WorkspaceBreadcrumb ariaLabel={KIN_DOCS.title}>
+        <WorkspaceBreadcrumb ariaLabel={m(KIN_DOCS.title)}>
           {inPane ? null : (
             <>
               <WorkspaceBreadcrumbItem className="max-md:hidden">
@@ -391,10 +391,15 @@ export function KinDocPage(
         />
       )}
       {state._tag === "refused" ? (
-        <KinWorkNotice {...KIN_DOCS.unavailable} />
+        <KinWorkNotice
+          title={m(KIN_DOCS.unavailable.title)}
+          detail={m(KIN_DOCS.unavailable.detail)}
+        />
       ) : state._tag === "gone" || state._tag === "private" ? (
         <KinWorkNotice
-          {...(state._tag === "private" ? KIN_DOCS.privateNow(state.by) : KIN_DOCS.gone)}
+          {...(state._tag === "private"
+            ? KIN_DOCS.privateNow(state.by)
+            : { title: m(KIN_DOCS.gone.title), detail: m(KIN_DOCS.gone.detail) })}
           action={
             <Button size="sm" variant="outline" onClick={() => onGo(null)}>
               {backToPlace}

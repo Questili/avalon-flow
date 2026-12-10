@@ -7770,6 +7770,10 @@
   "74754782915b7d1c": "Esta tarjeta ya no acepta esa respuesta.",
   "3c8b8a0ab4e7e7b0": "Iniciado de nuevo.",
   "a4518f47f78ddd8f": ["Cierra sesión el ", ["date"], " si no se usa"],
+  "009ee38d93a5b3b0": "Los archivos aún no están disponibles para ti",
+  "720bfb9de982ef26": "Por ahora solo la persona que dirige este espacio de trabajo puede leerlos.",
+  "0918f8fb8164c9f4": "Este documento ya no está aquí",
+  "1e9f4ccf76391950": "Abre Archivos para ver lo que hay ahora.",
   "4fb7ff89f6c5f46c": "Trash",
   "31528bb428d7dbe9": "Search files by name",
   "c18b042e98f914ee": "No files match that name.",
@@ -8170,6 +8174,7 @@
       }
     ]
   ],
+  "c11f5a659907638c": "Las partes de Avalon Flow que usa tu empresa. Desactivar una la oculta para todos; no se borra nada. Chats, Tareas y Archivos están siempre activos.",
   "86e3c959bc93a789": "No se pudo cargar este espacio",
   "3a4ab046cab77055": "No se pudo mostrar tu diseño",
   "a81ada50a1754156": "Vuelve al diseño inicial. Deshacer recupera este.",
@@ -8217,6 +8222,39 @@
   "401c73a6f27db756": "No se pudo cargar cómo van los deals",
   "27b90497293caf28": "No se pudo cargar lo que oímos",
   "feb78818de3e0a2c": "No hay deals que contar con esta elección. Quítala para ver los de todos.",
+  "c3f3e8be67d68cf9": "Reintentar",
+  "3f26df4c4183171b": "Reintentando…",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "otro agente",
+        "other": [["count"], " agentes más"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "trabajo en segundo plano",
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["En pausa, pero esto sigue en marcha: ", ["names"], "."],
+        "other": ["En pausa, pero esto sigue en marcha: ", ["names"], "."]
+      }
+    ]
+  ],
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["En pausa, pero esto sigue en marcha: ", ["names"], ". Inténtalo de nuevo."],
+        "other": ["En pausa, pero esto sigue en marcha: ", ["names"], ". Inténtalo de nuevo."]
+      }
+    ]
+  ],
   "f53c9ccd93f89ca4": "¿Detener los agentes de este chat?",
   "55557f4866d7f245": ["¿Detener a ", ["name"], "?"],
   "faa5aaa4d6ba348c": "Esto solo detiene a los agentes que están trabajando en este chat. No afecta a las personas de aquí ni a sus mensajes.",
@@ -8294,6 +8332,8 @@
   "0c4f08fb95aaedb8": [["done"], " de ", ["total"], " pasos"],
   "380d48f3e9be747f": ["Siguiente: ", ["step"]],
   "c406c37af4f11a8f": "Este enlace se rechazará porque empieza por http://. Abre Avalon Flow en una dirección que empiece por https:// y crea el enlace allí.",
+  "300d6a7353edadc6": "Dirige la empresa contigo: Tareas, Dinero, Clientes, Archivos, agentes y Ajustes.",
+  "6e8822374c17e17d": "Chatea con cualquiera de la empresa salvo que lo restrinjas, y ve las Tareas compartidas con esa persona.",
   "adf9ae9de29db0b2": "No se pudo quitar este seguimiento.",
   "181cb35495fb973f": ["Cancelado por ti, ", ["day"], ", ", ["time"], "."],
   "443697d7fc827241": ["Cancelado por ", ["name"], ", ", ["day"], ", ", ["time"], "."],
@@ -12052,6 +12092,9 @@
       "t": "s"
     }
   },
+  "a5ab05f3e3964a8f": "Documento",
+  "9484fa7744376f67": "Este enlace no indica ningún documento",
+  "50f1a6d898cfdb6d": "Abre Archivos para encontrarlo.",
   "6d960e309516f235": ["Delete ", ["title"], "?"],
   "271a68d16e86b149": "Delete group",
   "dfed3fe1dc8996fd": "Deleting closes the group for everyone in it.",
@@ -14763,38 +14806,5 @@
   "1ab119761e56e578": "Define las apariencias clara y oscura",
   "24acaf6376f08666": ["Tema ", ["theme"]],
   "fc81bc22e1922b68": ["Apariencia ", ["mode"]],
-  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran.",
-  "c3f3e8be67d68cf9": "Reintentar",
-  "3f26df4c4183171b": "Reintentando…",
-  "c2ad0a7fa1f605a6": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "otro agente",
-        "other": [["count"], " agentes más"]
-      }
-    ]
-  ],
-  "52b9404fbbfe3839": "trabajo en segundo plano",
-  "036266c44af1f770": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["En pausa, pero esto sigue en marcha: ", ["names"], ". Inténtalo de nuevo."],
-        "other": ["En pausa, pero esto sigue en marcha: ", ["names"], ". Inténtalo de nuevo."]
-      }
-    ]
-  ],
-  "677d0f330b4d8ca1": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["En pausa, pero esto sigue en marcha: ", ["names"], "."],
-        "other": ["En pausa, pero esto sigue en marcha: ", ["names"], "."]
-      }
-    ]
-  ]
+  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran."
 }

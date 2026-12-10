@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import {
   KIN_LIST_SECTIONS,
   KIN_PLACE_DOCK,
@@ -280,6 +281,7 @@ function KinSectionRename(props: { readonly held: KinHeldShell; readonly shell: 
 
 /** Settings › Sections on the phone: each section the company can switch, and Clients' name. */
 export function KinSectionsSettings(props: KinWorkTarget) {
+  const m = useMessages();
   const may = useKinSectionCanSet(props.environmentId);
   const held = useHeldShell(props);
   // A failed read says nothing extra; the switches still work.
@@ -300,7 +302,7 @@ export function KinSectionsSettings(props: KinWorkTarget) {
   return (
     <>
       <Text textRole="footnote" className="px-2 text-foreground-muted">
-        {KIN_SECTIONS_PAGE.intro}
+        {m(KIN_SECTIONS_PAGE.intro)}
       </Text>
       <KinSetUpRow {...props} />
       {KIN_SWITCHABLE_SECTIONS.map((id) => {

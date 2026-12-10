@@ -45,7 +45,7 @@ export default Effect.gen(function* () {
           UNION ALL SELECT d.value, 2, d.key FROM json_each(kin_files.chain_json) d
             WHERE d.key > (SELECT x.key FROM json_each(kin_files.chain_json) x
               WHERE x.value = NEW.file_id))) END
-      WHERE org_id = NEW.org_id AND file_id <> NEW.file_id
+      WHERE NEW.kind = 'folder' AND org_id = NEW.org_id AND file_id <> NEW.file_id
         AND EXISTS (SELECT 1 FROM json_each(kin_files.chain_json) e WHERE e.value = NEW.file_id);
   END`;
   // Deleted in Docs before Files held every doc: Docs kept those for good, so Trash keeps them

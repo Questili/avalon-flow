@@ -7772,6 +7772,10 @@
   "74754782915b7d1c": "Diese Karte nimmt diese Antwort nicht mehr an.",
   "3c8b8a0ab4e7e7b0": "Erneut gestartet.",
   "a4518f47f78ddd8f": ["Meldet am ", ["date"], " bei Nichtnutzung ab"],
+  "009ee38d93a5b3b0": "Dateien sind für dich noch nicht verfügbar",
+  "720bfb9de982ef26": "Vorerst kann nur die Person, die diesen Arbeitsbereich führt, sie lesen.",
+  "0918f8fb8164c9f4": "Dieses Dokument ist nicht mehr da",
+  "1e9f4ccf76391950": "Öffne Dateien, um zu sehen, was es jetzt gibt.",
   "4fb7ff89f6c5f46c": "Trash",
   "31528bb428d7dbe9": "Search files by name",
   "c18b042e98f914ee": "No files match that name.",
@@ -8172,6 +8176,7 @@
       }
     ]
   ],
+  "c11f5a659907638c": "Die Bereiche von Avalon Flow, die dein Unternehmen nutzt. Wenn du einen ausschaltest, ist er für alle ausgeblendet; nichts wird gelöscht. Chats, Aufgaben und Dateien sind immer an.",
   "86e3c959bc93a789": "Dieser Bereich konnte nicht geladen werden",
   "3a4ab046cab77055": "Dein Layout konnte nicht angezeigt werden",
   "a81ada50a1754156": "Geh zurück zum Startlayout. Rückgängig holt dieses zurück.",
@@ -8219,6 +8224,39 @@
   "401c73a6f27db756": "Der Stand der Deals konnte nicht geladen werden",
   "27b90497293caf28": "„Was wir hören“ konnte nicht geladen werden",
   "feb78818de3e0a2c": "Für diese Auswahl gibt es keine Deals zu zählen. Setze sie zurück, um die von allen zu sehen.",
+  "c3f3e8be67d68cf9": "Erneut versuchen",
+  "3f26df4c4183171b": "Erneuter Versuch …",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "ein weiterer Agent",
+        "other": [["count"], " weitere Agenten"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "Hintergrundarbeit",
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Pausiert, aber das läuft noch: ", ["names"], "."],
+        "other": ["Pausiert, aber diese laufen noch: ", ["names"], "."]
+      }
+    ]
+  ],
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Pausiert, aber das läuft noch: ", ["names"], ". Versuche es erneut."],
+        "other": ["Pausiert, aber diese laufen noch: ", ["names"], ". Versuche es erneut."]
+      }
+    ]
+  ],
   "f53c9ccd93f89ca4": "Agenten in diesem Chat stoppen?",
   "55557f4866d7f245": [["name"], " stoppen?"],
   "faa5aaa4d6ba348c": "Das stoppt nur Agenten, die in diesem Chat arbeiten. Personen hier und ihre Nachrichten sind nicht betroffen.",
@@ -8296,6 +8334,8 @@
   "0c4f08fb95aaedb8": [["done"], " von ", ["total"], " Schritten"],
   "380d48f3e9be747f": ["Als Nächstes: ", ["step"]],
   "c406c37af4f11a8f": "Dieser Link wird abgelehnt, weil er mit http:// beginnt. Öffne Avalon Flow unter einer https://-Adresse und erstelle den Link dort.",
+  "300d6a7353edadc6": "Führt das Unternehmen mit dir: Aufgaben, Geld, Kunden, Dateien, Agenten und Einstellungen.",
+  "6e8822374c17e17d": "Chattet mit allen im Unternehmen, sofern du es nicht einschränkst, und mit den Aufgaben, die mit ihr geteilt sind.",
   "adf9ae9de29db0b2": "Diese Nachverfolgung konnte nicht entfernt werden.",
   "181cb35495fb973f": ["Abgebrochen von dir, ", ["day"], ", ", ["time"], "."],
   "443697d7fc827241": ["Abgebrochen von ", ["name"], ", ", ["day"], ", ", ["time"], "."],
@@ -12089,6 +12129,9 @@
       "t": "s"
     }
   },
+  "a5ab05f3e3964a8f": "Dokument",
+  "9484fa7744376f67": "Dieser Link nennt kein Dokument",
+  "50f1a6d898cfdb6d": "Öffne Dateien, um es zu finden.",
   "6d960e309516f235": ["Delete ", ["title"], "?"],
   "271a68d16e86b149": "Delete group",
   "dfed3fe1dc8996fd": "Deleting closes the group for everyone in it.",
@@ -14811,38 +14854,5 @@
   "1ab119761e56e578": "Legt helle und dunkle Darstellung fest",
   "24acaf6376f08666": ["Design ", ["theme"]],
   "fc81bc22e1922b68": ["Darstellung ", ["mode"]],
-  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
-  "c3f3e8be67d68cf9": "Erneut versuchen",
-  "3f26df4c4183171b": "Erneuter Versuch …",
-  "c2ad0a7fa1f605a6": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "ein weiterer Agent",
-        "other": [["count"], " weitere Agenten"]
-      }
-    ]
-  ],
-  "52b9404fbbfe3839": "Hintergrundarbeit",
-  "036266c44af1f770": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Pausiert, aber das läuft noch: ", ["names"], ". Versuche es erneut."],
-        "other": ["Pausiert, aber diese laufen noch: ", ["names"], ". Versuche es erneut."]
-      }
-    ]
-  ],
-  "677d0f330b4d8ca1": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Pausiert, aber das läuft noch: ", ["names"], "."],
-        "other": ["Pausiert, aber diese laufen noch: ", ["names"], "."]
-      }
-    ]
-  ]
+  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt."
 }

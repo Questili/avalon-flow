@@ -36,11 +36,17 @@ type Bytes =
 type Opened = NonNullable<KinFilesGetResult["open"]>;
 
 /** The file's bytes, read on the viewer's own session; a newer open drops an older read. */
-function useKinFileBytes(target: KinWorkTarget, open: Opened | null, version: string) {
+function useKinFileBytes(
+  target: KinWorkTarget,
+  open: Opened | null,
+  version: string,
+  attempt: number,
+) {
   const [held, setHeld] = useState<{ readonly key: string; readonly bytes: Bytes } | null>(null);
   const url = open?.url ?? null;
   const size = open?.bytes ?? 0;
-  const key = url === null ? "" : `${url}:${version}`;
+  // A Retry reads again: the same file and version, one more attempt.
+  const key = url === null ? "" : `${url}:${version}:${attempt}`;
   const { environmentId } = target;
   const large = size > KIN_FILE_VIEW_MAX_BYTES;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches the file's bytes from the host whenever the open file or its version changes
@@ -94,8 +100,9 @@ export function KinFileViewer(
   const result = useKinFileItem(props, props.fileId);
   const held = Option.getOrNull(AsyncResult.value(result));
   const [versions, setVersions] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const open = held?.open ?? null;
-  const bytes = useKinFileBytes(props, open, held?.item.changedAt ?? "");
+  const bytes = useKinFileBytes(props, open, held?.item.changedAt ?? "", attempt);
   const refresh = () =>
     appAtomRegistry.refresh(
       kinFiles.item({
@@ -165,7 +172,10 @@ export function KinFileViewer(
       <KinLoadFailed
         what={m(KIN_FILES.openFailed)}
         cause={null}
-        onRetry={refresh}
+        onRetry={() => {
+          setAttempt((count) => count + 1);
+          refresh();
+        }}
         className="mx-auto w-full max-w-3xl p-4"
       />
     );

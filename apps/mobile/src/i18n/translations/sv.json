@@ -7712,6 +7712,10 @@
   "74754782915b7d1c": "Det här kortet kan inte ta emot det svaret längre.",
   "3c8b8a0ab4e7e7b0": "Startad igen.",
   "a4518f47f78ddd8f": ["Loggar ut ", ["date"], " om den inte används"],
+  "009ee38d93a5b3b0": "Filer är inte tillgängliga för dig än",
+  "720bfb9de982ef26": "Just nu kan bara personen som driver den här arbetsytan läsa dem.",
+  "0918f8fb8164c9f4": "Det här dokumentet finns inte längre här",
+  "1e9f4ccf76391950": "Öppna Filer för att se vad som finns nu.",
   "4fb7ff89f6c5f46c": "Trash",
   "31528bb428d7dbe9": "Search files by name",
   "c18b042e98f914ee": "No files match that name.",
@@ -8112,6 +8116,7 @@
       }
     ]
   ],
+  "c11f5a659907638c": "De delar av Avalon Flow som ditt företag använder. Om du stänger av en döljs den för alla; inget raderas. Chats, Uppgifter och Filer är alltid på.",
   "86e3c959bc93a789": "Det gick inte att läsa in det här utrymmet",
   "3a4ab046cab77055": "Din layout kunde inte visas",
   "a81ada50a1754156": "Gå tillbaka till startlayouten. Ångra tar tillbaka den här.",
@@ -8159,6 +8164,39 @@
   "401c73a6f27db756": "Det gick inte att läsa in hur affärerna går",
   "27b90497293caf28": "Det gick inte att läsa in vad vi hör",
   "feb78818de3e0a2c": "Inga affärer att räkna för det här valet. Rensa det för att se allas.",
+  "c3f3e8be67d68cf9": "Försök igen",
+  "3f26df4c4183171b": "Försöker igen …",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "en agent till",
+        "other": [["count"], " andra agenter"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "bakgrundsarbete",
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Pausat, men det här körs fortfarande: ", ["names"], "."],
+        "other": ["Pausat, men de här körs fortfarande: ", ["names"], "."]
+      }
+    ]
+  ],
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Pausat, men det här körs fortfarande: ", ["names"], ". Försök igen."],
+        "other": ["Pausat, men de här körs fortfarande: ", ["names"], ". Försök igen."]
+      }
+    ]
+  ],
   "f53c9ccd93f89ca4": "Stoppa agenterna i den här chatten?",
   "55557f4866d7f245": ["Stoppa ", ["name"], "?"],
   "faa5aaa4d6ba348c": "Det här stoppar bara agenter som arbetar i den här chatten. Det påverkar inte personerna här eller deras meddelanden.",
@@ -8236,6 +8274,8 @@
   "0c4f08fb95aaedb8": [["done"], " av ", ["total"], " steg"],
   "380d48f3e9be747f": ["Nästa: ", ["step"]],
   "c406c37af4f11a8f": "Länken avvisas eftersom den börjar med http://. Öppna Avalon Flow på en adress som börjar med https:// och skapa länken där.",
+  "300d6a7353edadc6": "Driver företaget med dig: Uppgifter, Pengar, Kunder, Filer, agenter och Inställningar.",
+  "6e8822374c17e17d": "Chattar med alla i företaget om du inte begränsar det, och ser Uppgifter som delats med personen.",
   "adf9ae9de29db0b2": "Det gick inte att ta bort den här uppföljningen.",
   "181cb35495fb973f": ["Avbruten av dig, ", ["day"], ", ", ["time"], "."],
   "443697d7fc827241": ["Avbruten av ", ["name"], ", ", ["day"], ", ", ["time"], "."],
@@ -11956,6 +11996,9 @@
       "t": "s"
     }
   },
+  "a5ab05f3e3964a8f": "Dokument",
+  "9484fa7744376f67": "Den här länken pekar inte på något dokument",
+  "50f1a6d898cfdb6d": "Öppna Filer för att hitta det.",
   "6d960e309516f235": ["Delete ", ["title"], "?"],
   "271a68d16e86b149": "Delete group",
   "dfed3fe1dc8996fd": "Deleting closes the group for everyone in it.",
@@ -14606,38 +14649,5 @@
   "1ab119761e56e578": "Anger både ljust och mörkt utseende",
   "24acaf6376f08666": ["Temat ", ["theme"]],
   "fc81bc22e1922b68": ["Utseende ", ["mode"]],
-  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
-  "c3f3e8be67d68cf9": "Försök igen",
-  "3f26df4c4183171b": "Försöker igen …",
-  "c2ad0a7fa1f605a6": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "en agent till",
-        "other": [["count"], " andra agenter"]
-      }
-    ]
-  ],
-  "52b9404fbbfe3839": "bakgrundsarbete",
-  "036266c44af1f770": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Pausat, men det här körs fortfarande: ", ["names"], ". Försök igen."],
-        "other": ["Pausat, men de här körs fortfarande: ", ["names"], ". Försök igen."]
-      }
-    ]
-  ],
-  "677d0f330b4d8ca1": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Pausat, men det här körs fortfarande: ", ["names"], "."],
-        "other": ["Pausat, men de här körs fortfarande: ", ["names"], "."]
-      }
-    ]
-  ]
+  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid."
 }

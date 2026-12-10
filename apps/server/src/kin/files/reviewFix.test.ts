@@ -342,6 +342,51 @@ describe("Files replacing Docs: the review's harms", () => {
       }),
   );
   flowTest(
+    "R7 P2-2: the sweep checks every doc's place in a company with more docs than one query holds",
+    () =>
+      Effect.gen(function* () {
+        const { files } = yield* seedFlow;
+        const sql = yield* SqlClient.SqlClient;
+        yield* doc({ id: "bulk", key: "D-49", by: rhea, fields: { home: "company" } });
+        yield* files.syncDoc(orgId, "bulk");
+        // Past SQLite's 32,766 variables: each a copy of that doc, filed in its home.
+        const many = 33_000;
+        const copied = (table: string, where: string, set: Record<string, string>) =>
+          Effect.gen(function* () {
+            const columns = (yield* sql<{ name: string }>`SELECT name
+              FROM pragma_table_info(${table})`).map((one) => one.name);
+            const pick = columns.map((name) => set[name] ?? name).join(", ");
+            yield* sql.unsafe(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n
+                WHERE i < ${many})
+              INSERT INTO ${table} (${columns.join(", ")}) SELECT ${pick} FROM ${table}, n
+              WHERE ${where}`);
+          });
+        yield* copied("kin_records", "record_id = 'bulk'", {
+          record_id: "'bulk-' || i",
+          key: "'D-B' || i",
+          origin_key: "'test:bulk-' || i",
+        });
+        yield* copied("kin_doc_versions", "record_id = 'bulk'", {
+          record_id: "'bulk-' || i",
+          origin_key: "'test:bulk-' || i || ':v1'",
+        });
+        yield* copied("kin_files", "record_id = 'bulk'", {
+          file_id: "'F-B' || i",
+          serial: "serial + i",
+          record_id: "'bulk-' || i",
+          source_key: "'doc:bulk-' || i",
+          name: "'Bulk ' || i || '.md'",
+          name_key: "'bulk ' || i || '.md'",
+          disk_name: "'Bulk ' || i || '.md'",
+          disk_key: "'bulk ' || i || '.md'",
+        });
+        yield* files.syncDocs(orgId);
+        const [moved] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_file_changes
+          WHERE org_id = ${orgId} AND op = 'move'`;
+        assert.strictEqual(moved!.n, 0, "every doc checked, all in their home");
+      }),
+  );
+  flowTest(
     "S1 kept: in a client's or project's folder, open to all, a labelled doc or file is hidden from whoever can't see the label",
     () =>
       Effect.gen(function* () {

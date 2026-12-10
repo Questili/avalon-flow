@@ -101,6 +101,8 @@ import {
 } from "./visibility.ts";
 
 /** A restore copy is kept for files up to this size (the design's figure). */
+/** The changes that make a version of a file: who could open it then is kept on each. */
+const VERSION_OPS = new Set(["make", "write", "copy"]);
 const COPY_MAX_BYTES = KIN_FILES_OPEN_MAX_BYTES;
 /** One disk step for a tap; past it the tap says so and the check looks again. An assumption. */
 const DISK_STEP = Duration.seconds(30);
@@ -811,7 +813,7 @@ export function build(
     const by = actorColumns(actor);
     // A version's readers, by the one rule as the file stands now that it is written.
     const readers =
-      change.op === "make" || change.op === "write"
+      change.op === "make" || change.op === "write" || change.op === "copy"
         ? sql`(SELECT json_group_array(p.person_id) FROM kin_people p
             WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
               AND NOT (${sql.literal(isOwnerLevelSql("p"))})
@@ -3757,7 +3759,8 @@ export function build(
             readersJson: string | null;
           }>`SELECT readers_json AS "readersJson"
             FROM kin_file_changes WHERE org_id = ${orgId} AND file_id = ${step.fileId}
-              AND op IN ('make', 'write') AND after_sha IS ${step.beforeSha} AND seq < ${step.seq}
+              AND op IN ('make', 'write', 'copy') AND after_sha IS ${step.beforeSha}
+              AND seq < ${step.seq}
             ORDER BY seq DESC LIMIT 1`;
           if (!versionSeen(viewer, wrote?.readersJson ?? null)) return yield* notFound;
         }
@@ -4269,8 +4272,7 @@ export function build(
       if (out.length >= limit) break;
       const chain = shown.get(row.fileId);
       if (chain === undefined) continue;
-      if ((row.op === "make" || row.op === "write") && !versionSeen(viewer, row.readersJson))
-        continue;
+      if (VERSION_OPS.has(row.op) && !versionSeen(viewer, row.readersJson)) continue;
       const item = chain.at(-1)!;
       const step = (id: string | null) => {
         const folder = id === null ? undefined : shown.get(id);

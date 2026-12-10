@@ -80,6 +80,20 @@ describe("kinFileVersions", () => {
     item: { id: "F-1", name: "Brief.txt", kind: "file" },
     ...patch,
   });
+  it("counts a copy as the copied file's first version, which an edit can bring back", () => {
+    const versions = kinFileVersions(
+      [
+        line({ id: "b1/write/F-1", batchId: "b1", undoable: true }),
+        line({ id: "b0/copy/F-1", batchId: "b0", op: "copy" }),
+      ],
+      names,
+      now,
+    );
+    expect(versions.map((one) => [one.what, one.current, one.bringBack])).toEqual([
+      ["Saved a new version", true, null],
+      ["First version", false, "b1"],
+    ]);
+  });
   it("names who saved each version, an agent for the person it worked for, and brings the one before back", () => {
     const versions = kinFileVersions(
       [

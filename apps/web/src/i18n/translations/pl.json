@@ -3654,6 +3654,7 @@
   "5aea5cde51fae956": "Nightly memory pass",
   "aa73349157e5ca67": "Other work",
   "8824f67a27e92e6e": ["Nic nowego do zgłoszenia (", ["at"], ")."],
+  "c269e209043238c5": "Pokaż więcej",
   "924b3f7a279da83f": ["Zmieniono po przeczytaniu: ", ["source"]],
   "5558452323257b22": "Right away",
   "85595fb4aeaf441b": "After 6 hours",
@@ -3769,6 +3770,10 @@
   "3c8b8a0ab4e7e7b0": "Uruchomiono ponownie.",
   "a4518f47f78ddd8f": ["Wylogowanie ", ["date"], ", jeśli nieużywane"],
   "e80ac53c256085a3": "Pliki",
+  "009ee38d93a5b3b0": "Pliki nie są jeszcze dla Ciebie dostępne",
+  "720bfb9de982ef26": "Na razie może je czytać tylko osoba prowadząca tę przestrzeń roboczą.",
+  "0918f8fb8164c9f4": "Tego dokumentu już tu nie ma",
+  "1e9f4ccf76391950": "Otwórz Pliki, aby zobaczyć, co jest teraz.",
   "4fb7ff89f6c5f46c": "Trash",
   "31528bb428d7dbe9": "Search files by name",
   "c18b042e98f914ee": "No files match that name.",
@@ -4193,6 +4198,7 @@
       }
     ]
   ],
+  "c11f5a659907638c": "Części Avalon Flow, których używa Twoja firma. Wyłączenie jednej ukrywa ją dla wszystkich; nic nie jest usuwane. Chats, Zadania i Pliki są zawsze włączone.",
   "86e3c959bc93a789": "Nie udało się wczytać tej przestrzeni",
   "3a4ab046cab77055": "Nie udało się wyświetlić twojego układu",
   "a81ada50a1754156": "Wróć do układu startowego. Cofnij przywróci ten.",
@@ -4226,7 +4232,6 @@
   "bc85f8ac74fbe2e7": "Poproś właściciela lub współwłaściciela o włączenie Klientów dla ciebie.",
   "7492fd301af0b2f8": "Przeciągnij kartę do innej kolumny albo naciśnij Shift i strzałkę, aby ją przenieść.",
   "f1a92226021b1db2": "Prywatne",
-  "c269e209043238c5": "Pokaż więcej",
   "d453bcb723e74fdf": "Zaktualizuj Avalon Flow, aby zobaczyć tę część.",
   "c0efcb6ab9159a8f": "Tego nie ma w tej przestrzeni.",
   "7c3c66ec1700c36c": "Wygrane i przegrane",
@@ -4245,6 +4250,41 @@
   "401c73a6f27db756": "Nie udało się wczytać, jak idą deale",
   "27b90497293caf28": "Nie udało się wczytać tego, co słyszymy",
   "feb78818de3e0a2c": "Dla tego wyboru nie ma deali do policzenia. Wyczyść go, aby zobaczyć deale wszystkich.",
+  "c3f3e8be67d68cf9": "Spróbuj ponownie",
+  "3f26df4c4183171b": "Ponawianie…",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "jeszcze jeden agent",
+        "few": [["count"], " inni agenci"],
+        "many": [["count"], " innych agentów"],
+        "other": [["count"], " innych agentów"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "praca w tle",
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Wstrzymano, ale nadal działa: ", ["names"], "."],
+        "other": ["Wstrzymano, ale nadal działają: ", ["names"], "."]
+      }
+    ]
+  ],
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Wstrzymano, ale nadal działa: ", ["names"], ". Spróbuj ponownie."],
+        "other": ["Wstrzymano, ale nadal działają: ", ["names"], ". Spróbuj ponownie."]
+      }
+    ]
+  ],
   "f53c9ccd93f89ca4": "Zatrzymać agentów w tym czacie?",
   "55557f4866d7f245": ["Zatrzymać: ", ["name"], "?"],
   "faa5aaa4d6ba348c": "To zatrzymuje tylko agentów, którzy pracują w tym czacie. Nie dotyczy osób tutaj ani ich wiadomości.",
@@ -4328,6 +4368,8 @@
   "0c4f08fb95aaedb8": ["Kroki: ", ["done"], " z ", ["total"]],
   "380d48f3e9be747f": ["Dalej: ", ["step"]],
   "c406c37af4f11a8f": "Ten link zostanie odrzucony, bo zaczyna się od http://. Otwórz Avalon Flow pod adresem zaczynającym się od https:// i utwórz tam link.",
+  "300d6a7353edadc6": "Prowadzi firmę razem z Tobą: Zadania, Kwota, Klienci, Pliki, agenci i Ustawienia.",
+  "6e8822374c17e17d": "Rozmawia z każdym w firmie, chyba że to ograniczysz, i widzi udostępnione mu Zadania.",
   "adf9ae9de29db0b2": "Nie udało się usunąć tego przypomnienia.",
   "181cb35495fb973f": ["Anulowane przez Ciebie, ", ["day"], ", ", ["time"], "."],
   "443697d7fc827241": ["Anulowane przez: ", ["name"], ", ", ["day"], ", ", ["time"], "."],
@@ -10754,6 +10796,11 @@
   "8467ff4782eb3d00": "Panel boczny",
   "2843b5e02c1d158e": "Widok główny",
   "e91952ce5869d80c": "teraz",
+  "f2b2c64b66136b77": "Chats: Twoi agenci, pokoje i osoby",
+  "8b5dd86b016d9f04": "Zadania: co jest otwarte i kto to ma",
+  "1eb15968cb8b476f": "Kwota: kto Ci jest winien, co wpłynęło i co wyszło",
+  "a1f6232e7f4516fc": "Klienci: co jesteś im winien i co oni Tobie",
+  "30a1937feb92099b": "Pliki: każdy dokument i plik w swoim folderze",
   "12a12c5448ea77c7": "Czat zadania",
   "d4d809a01c4bf173": "Open your team's join link in your browser instead.",
   "e224eb6d20f0d98f": "Company details",
@@ -25555,40 +25602,5 @@
   "8a7fde7c3ead39fc": "Przewodnik przeglądu gotowy",
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
-  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
-  "c3f3e8be67d68cf9": "Spróbuj ponownie",
-  "3f26df4c4183171b": "Ponawianie…",
-  "c2ad0a7fa1f605a6": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "jeszcze jeden agent",
-        "few": [["count"], " inni agenci"],
-        "many": [["count"], " innych agentów"],
-        "other": [["count"], " innych agentów"]
-      }
-    ]
-  ],
-  "52b9404fbbfe3839": "praca w tle",
-  "036266c44af1f770": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Wstrzymano, ale nadal działa: ", ["names"], ". Spróbuj ponownie."],
-        "other": ["Wstrzymano, ale nadal działają: ", ["names"], ". Spróbuj ponownie."]
-      }
-    ]
-  ],
-  "677d0f330b4d8ca1": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Wstrzymano, ale nadal działa: ", ["names"], "."],
-        "other": ["Wstrzymano, ale nadal działają: ", ["names"], "."]
-      }
-    ]
-  ]
+  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu"
 }

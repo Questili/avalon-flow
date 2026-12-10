@@ -1,4 +1,5 @@
 // @effect-diagnostics globalDate:off - Pure view helpers format host ISO times for React render, outside an Effect runtime.
+import { msg } from "gt-i18n";
 import { KIN_SCOPE_ALL, type KinViewerScope } from "./kinViewerScope.ts";
 import { KIN_CHECK_CONNECTION, kinFailureText } from "./kinAnswers.ts";
 import { kinIsDealKey } from "./kinDeals.ts";
@@ -68,7 +69,7 @@ export const KIN_DOCS = {
   restoreDetail: (version: number | undefined) =>
     `The doc will read as it did at version ${version ?? ""}. Nothing is lost: the restore is saved as a new version, and you can undo it.`,
   noText: "This doc has no text yet.",
-  title: "Files",
+  title: msg("Files"),
   archived: "Deleted",
   delete: "Delete",
   contents: "Contents",
@@ -108,12 +109,12 @@ export const KIN_DOCS = {
   top: "Introduction",
   // A teammate, until docs are shared with the team.
   unavailable: {
-    title: "Files aren't available to you yet",
-    detail: "For now only the person who runs this workspace can read them.",
+    title: msg("Files aren't available to you yet"),
+    detail: msg("For now only the person who runs this workspace can read them."),
   },
   gone: {
-    title: "This doc isn't here any more",
-    detail: "Open Files to see what there is now.",
+    title: msg("This doc isn't here any more"),
+    detail: msg("Open Files to see what there is now."),
   },
   // A draft filed for this reader that an owner has since kept to owners only.
   privateNow: (by: string) => ({
