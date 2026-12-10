@@ -25,6 +25,7 @@ const { state } = vi.hoisted(() => ({
     pushed: [] as Array<unknown>,
     sent: [] as Array<{ readonly command: string; readonly input: unknown }>,
     asked: [] as Array<string>,
+    checkIns: null as unknown,
   },
 }));
 
@@ -46,7 +47,11 @@ vi.mock("@effect/atom-react", async () => {
           : Result.success(state.list)
         : atom.read === "get"
           ? Result.success(state.detail)
-          : true,
+          : atom.read === "checkIns"
+            ? state.checkIns === null
+              ? Result.initial()
+              : Result.success(state.checkIns)
+            : true,
   };
 });
 vi.mock("./state/kinScheduled", () => ({
@@ -58,6 +63,13 @@ vi.mock("./state/kinScheduled", () => ({
     resume: "resume",
     delete: "delete",
   },
+}));
+vi.mock("./state/kinClient", () => ({
+  kinClient: {
+    checkIns: () => ({ read: "checkIns" }),
+    checkInAct: Object.assign("checkInAct", { permissionAtom: () => ({ read: "allowed" }) }),
+  },
+  refreshKinBriefs: () => {},
 }));
 vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: (command: string) =>
@@ -173,6 +185,7 @@ afterEach(async () => {
   await unmount?.();
   unmount = null;
   state.host = { _tag: "host", connected: true };
+  state.checkIns = null;
 });
 
 async function render(node: ReactNode) {
@@ -270,6 +283,26 @@ describe("Scheduled on the phone", () => {
       await unmount?.();
       unmount = null;
     }
+  });
+
+  it("offers a paused check-in its own Resume, the switch Settings offers", async () => {
+    state.checkIns = {
+      zone: "Europe/London",
+      agents: [],
+      checkIns: [{ scheduleId: "checkin-afternoon", on: false }],
+    };
+    state.sent = [];
+    const screen = await itemScreen(
+      row("native:checkin-afternoon", { pause: paused, nextAt: null, can: none }),
+    );
+    expect(buttons(screen)).toEqual(["Resume"]);
+    await act(async () => screen.querySelector("button")?.click());
+    expect(state.sent.map((one) => ({ ...one, command: String(one.command) }))).toEqual([
+      {
+        command: "checkInAct",
+        input: { orgId: "org-1", scheduleId: "checkin-afternoon", action: "turn_on" },
+      },
+    ]);
   });
 
   it("pauses on one tap and asks before deleting", async () => {

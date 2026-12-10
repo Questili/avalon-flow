@@ -20,17 +20,21 @@ import {
   type KinScheduledStatus,
 } from "@t3tools/client-runtime/kin/kinScheduled";
 import { scheduledBehavior, scheduledOutcome } from "@t3tools/client-runtime/kin/scheduledText";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  squashAtomCommandFailure,
+  type AtomCommandResult,
+} from "@t3tools/client-runtime/state/runtime";
 import {
   EnvironmentId,
   formatKinWhen,
   KinOrgId,
   KinScheduledId,
+  type KinCheckInsResult,
   type KinScheduledDetail,
   type KinScheduledRow,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { useMessages } from "gt-react-native";
 import { useState, type ReactNode } from "react";
@@ -56,6 +60,8 @@ import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinWorkLoading } from "./components/KinWorkPieces";
 import { useKinHostAt } from "./state/useKinHost";
 import { kinScheduled } from "./state/kinScheduled";
+import { kinClient, refreshKinBriefs } from "./state/kinClient";
+import { kinScheduledCheckInId, kinScheduledWithCheckIn } from "./state/kinScheduledCheckIn";
 import type { KinWorkTarget } from "./state/useKinWork";
 
 export type KinScheduledParams = {
@@ -75,6 +81,7 @@ const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
 const decodeOrgId = Schema.decodeUnknownOption(KinOrgId);
 const decodeId = Schema.decodeUnknownOption(KinScheduledId);
 const quiet = { reportFailure: false } as const;
+const noCheckIns = Atom.make(AsyncResult.initial<KinCheckInsResult, unknown>());
 
 const STATUS_CLASS: Record<NonNullable<KinScheduledStatus>["tone"], string> = {
   paused: "text-warning-foreground",
@@ -334,7 +341,21 @@ function KinScheduledItem(props: KinWorkTarget & { readonly id: KinScheduledId }
   const m = useMessages();
   const itemAtom = kinScheduled.get({ environmentId, input: { orgId, id } });
   const result = useAtomValue(itemAtom);
-  const detail = Option.getOrNull(AsyncResult.value(result));
+  const read = Option.getOrNull(AsyncResult.value(result));
+  // A check-in's Pause and Resume are its own switch, offered to whoever Settings offers it to.
+  const checkInId = kinScheduledCheckInId(id);
+  const canSwitchCheckIn = useAtomValue(kinClient.checkInAct.permissionAtom(environmentId));
+  const checkInsAtom: Atom.Atom<AsyncResult.AsyncResult<KinCheckInsResult, unknown>> =
+    checkInId === null || !canSwitchCheckIn
+      ? noCheckIns
+      : kinClient.checkIns({ environmentId, input: { orgId } });
+  const checkIns = useAtomValue(checkInsAtom);
+  const checkIn =
+    Option.getOrNull(AsyncResult.value(checkIns))?.checkIns.find(
+      (one) => one.scheduleId === checkInId,
+    ) ?? null;
+  const detail = read === null ? null : kinScheduledWithCheckIn(read, checkIn);
+  const switchCheckIn = useAtomCommand(kinClient.checkInAct, quiet);
   const link = kinHostLink(useKinHostAt(environmentId));
   const now = useNowMinuteMs();
   const run = {
@@ -345,11 +366,14 @@ function KinScheduledItem(props: KinWorkTarget & { readonly id: KinScheduledId }
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [said, setSaid] = useState<KinScheduledSaid | null>(null);
-  const refresh = () => appAtomRegistry.refresh(itemAtom);
+  const refresh = () => {
+    appAtomRegistry.refresh(itemAtom);
+    if (checkIn !== null) refreshKinBriefs(environmentId, orgId);
+  };
 
   /** One change: a fresh read and a line saying so, or the host's refusal in its own words. */
   const act = async (
-    send: () => ReturnType<typeof run.resume>,
+    send: () => Promise<AtomCommandResult<unknown, unknown>>,
     done: string,
     paused: boolean | null,
     gone = false,
@@ -391,8 +415,32 @@ function KinScheduledItem(props: KinWorkTarget & { readonly id: KinScheduledId }
         problem={problem}
         said={kinScheduledSaidShown(said, detail.item)}
         onDismissProblem={() => setProblem(null)}
-        onResume={() => void act(() => run.resume(key), m(KIN_SCHEDULED.resumed), false)}
-        onPause={() => void act(() => run.pause(key), m(KIN_SCHEDULED.paused), true)}
+        onResume={() =>
+          void act(
+            () =>
+              checkIn === null
+                ? run.resume(key)
+                : switchCheckIn({
+                    environmentId,
+                    input: { orgId, scheduleId: checkIn.scheduleId, action: "turn_on" },
+                  }),
+            m(KIN_SCHEDULED.resumed),
+            false,
+          )
+        }
+        onPause={() =>
+          void act(
+            () =>
+              checkIn === null
+                ? run.pause(key)
+                : switchCheckIn({
+                    environmentId,
+                    input: { orgId, scheduleId: checkIn.scheduleId, action: "turn_off" },
+                  }),
+            m(KIN_SCHEDULED.paused),
+            true,
+          )
+        }
         onDelete={() =>
           Dialog.confirm({
             title: m(KIN_SCHEDULED.deleteTitle),
