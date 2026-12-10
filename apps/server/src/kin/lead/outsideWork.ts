@@ -489,29 +489,48 @@ const decodeTaskIds = Schema.decodeUnknownOption(
 export const absorbFinishedTasks = Effect.fn("KinOutsideWork.absorbFinishedTasks")(
   function* (turn: { readonly orgId: KinOrgId; readonly wakeupId: string }) {
     const sql = yield* SqlClient.SqlClient;
-    // Every finished-task notice on the turn's thread whose run is this turn's, by the one
-    // definition of a turn's runs (`wakeupOfRun`): its own run, the launch window, steers,
-    // rescues, nudges and their continuations.
+    // Finished-task notices on the thread whose run is this turn's (`wakeupOfRun`), plus one no
+    // wake-up owns: T3 started it by itself after the turn's run, so this turn's next run holds
+    // its text. Still queued, it has reached nobody and stays out.
     const notices = yield* Effect.gen(function* () {
-      const [own] = yield* sql<{ threadId: string | null }>`SELECT thread_id AS "threadId"
-        FROM kin_wakeups WHERE org_id = ${turn.orgId} AND wakeup_id = ${turn.wakeupId}`;
+      const [own] = yield* sql<{ threadId: string | null; ordinal: number | null }>`
+        SELECT w.thread_id AS "threadId", r.ordinal AS "ordinal" FROM kin_wakeups w
+        LEFT JOIN orchestration_v2_projection_runs r
+          ON r.thread_id = w.thread_id AND r.run_id = w.run_id
+        WHERE w.org_id = ${turn.orgId} AND w.wakeup_id = ${turn.wakeupId}`;
       const threadId = own?.threadId ?? null;
       if (threadId === null) return [];
-      const found = yield* sql<{ runId: string; taskIds: string | null }>`
-        SELECT run_id AS "runId",
-          json_extract(payload_json, '$.delegatedCompletion.taskIds') AS "taskIds"
-        FROM orchestration_v2_projection_messages
-        WHERE thread_id = ${threadId} AND run_id IS NOT NULL
-          AND json_extract(payload_json, '$.delegatedCompletion') IS NOT NULL
-        ORDER BY message_id`;
+      const found = yield* sql<{
+        runId: string;
+        taskIds: string | null;
+        ordinal: number | null;
+        status: string | null;
+      }>`
+        SELECT m.run_id AS "runId",
+          json_extract(m.payload_json, '$.delegatedCompletion.taskIds') AS "taskIds",
+          r.ordinal AS "ordinal", r.status AS "status"
+        FROM orchestration_v2_projection_messages m
+        LEFT JOIN orchestration_v2_projection_runs r
+          ON r.thread_id = m.thread_id AND r.run_id = m.run_id
+        WHERE m.thread_id = ${threadId} AND m.run_id IS NOT NULL
+          AND json_extract(m.payload_json, '$.delegatedCompletion') IS NOT NULL
+        ORDER BY m.message_id`;
       const reached: Array<{ readonly threadId: string; readonly taskIds: string | null }> = [];
       for (const notice of found) {
-        const owner = yield* wakeupOfRun(
+        const run = { threadId, runId: notice.runId };
+        const mine = yield* wakeupOfRun(
           sql,
-          { threadId, runId: notice.runId },
+          run,
           sql`w.org_id = ${turn.orgId} AND w.wakeup_id = ${turn.wakeupId}`,
         );
-        if (owner.length > 0) reached.push({ threadId, taskIds: notice.taskIds });
+        const started = notice.status !== "queued" && notice.status !== "preparing";
+        const after = (notice.ordinal ?? Infinity) > (own?.ordinal ?? -1);
+        const unowned =
+          mine.length === 0 &&
+          started &&
+          after &&
+          (yield* wakeupOfRun(sql, run, sql`w.org_id = ${turn.orgId}`)).length === 0;
+        if (mine.length > 0 || unowned) reached.push({ threadId, taskIds: notice.taskIds });
       }
       return reached;
     }).pipe(Effect.option);

@@ -9,6 +9,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import { decideComposedPage } from "../media/messageMedia.ts";
@@ -131,7 +132,7 @@ it.effect(
       yield* run("run-own", 1, "kin-wakeup-msg:w-clean");
       yield* message("kin-wakeup-msg:w-clean", "run-own", "system");
       // T3 queued the notice as a run of its own behind the turn going now.
-      yield* run("run-notice", 2, "notice-1");
+      yield* run("run-notice", 2, "notice-1", undefined, "queued");
       yield* message("notice-1", "run-notice", "agent", ["read-task"]);
       const wake = yield* taskWake;
       yield* wake.enqueue(notice("notice-1", "run-notice"));
@@ -143,5 +144,28 @@ it.effect(
       assert.isTrue(yield* outsideRead({ orgId, wakeupId: "w-claims" }));
       assert.strictEqual(yield* pageOf("w-claims"), "tap");
       assert.isFalse(yield* outsideRead({ orgId, wakeupId: "w-clean" }));
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a marked notice T3 started by itself behind the turn's run, then a rescue behind that, makes the turn's page wait",
+  () =>
+    Effect.gen(function* () {
+      yield* seedTasks;
+      yield* wakeup("w-turn", "run-own");
+      yield* run("run-own", 1, "kin-wakeup-msg:w-turn");
+      yield* message("kin-wakeup-msg:w-turn", "run-own", "system");
+      // Queued behind the turn's run, the notice has reached nobody.
+      yield* run("run-notice", 2, "notice-1", undefined, "queued");
+      yield* message("notice-1", "run-notice", "agent", ["read-task"]);
+      assert.strictEqual(yield* pageOf("w-turn"), "auto");
+      // The turn's run ends, T3 starts the notice's run with no wake-up of its own, and the same
+      // wake-up sends a rescue behind it: that run holds the task's text.
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed'
+        WHERE run_id = 'run-notice'`;
+      yield* run("run-rescue", 3, "kin-rescue-msg:w-turn");
+      yield* message("kin-rescue-msg:w-turn", "run-rescue", "system");
+      assert.strictEqual(yield* pageOf("w-turn"), "tap");
     }).pipe(Effect.provide(layer)),
 );
