@@ -9,6 +9,8 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { ownerLevelSql } from "../people/KinAccess.ts";
+
 export const CardTapAnswer = Schema.Struct({
   personId: KinPersonId,
   optionId: Schema.String,
@@ -123,9 +125,15 @@ export const heldCallOutcome = Effect.fn("KinLeadDelivery.heldCallOutcome")(func
 });
 
 /** What the asking chat's agent is told of a held call, once decided; undefined while it waits. */
-export const heldCallText = (
-  call: NonNullable<Effect.Success<ReturnType<typeof heldCallOutcome>>>,
-) => {
+export const heldCallText = (call: {
+  readonly state: string;
+  readonly reason: string | null;
+  readonly quoted: string | null;
+  readonly mayHaveGone: number | null;
+  readonly tool: string;
+  readonly connection: string;
+  readonly decider: string | null;
+}) => {
   const who = call.decider ?? "An owner";
   const what = `${call.tool} on ${call.connection}`;
   switch (call.state) {
@@ -157,7 +165,50 @@ export const heldCallText = (
 };
 
 /**
- * Whether an ask's wake in `chatId` shows a teammate's held call's result, sensitive as a read
+ * The held call on an ask's card that a wake in `chatId` hears in full, result and all, with the
+ * outside stamp stored beside that result. A teammate's: in the chat they asked from. An owner's,
+ * held because others read the chat she asked in: only in the confirmer's own chat with the agent,
+ * while they are owner level and read it alone. Undefined in any other chat.
+ */
+export const heldCallIn = Effect.fn("KinLeadDelivery.heldCallIn")(function* (
+  orgId: KinOrgId,
+  askId: string,
+  chatId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [call] = yield* sql<{
+    state: string;
+    reason: string | null;
+    quoted: string | null;
+    mayHaveGone: number | null;
+    outside: string | null;
+    tool: string;
+    connection: string;
+    decider: string | null;
+  }>`SELECT k.state, k.reason, json_extract(k.result_json, '$.quoted') AS quoted,
+      json_extract(k.result_json, '$.mayHaveGone') AS "mayHaveGone",
+      json_extract(k.result_json, '$.outside') AS outside, k.tool_name AS tool,
+      COALESCE(c.label, 'the connection') AS connection, p.display_name AS decider
+    FROM kin_asks a
+    JOIN kin_connection_asks k ON k.org_id = a.org_id AND k.widget_id = a.widget_id
+    LEFT JOIN kin_connections c ON c.org_id = k.org_id AND c.connection_id = k.connection_id
+    LEFT JOIN kin_people p ON p.org_id = k.org_id AND p.person_id = k.decided_by
+    WHERE a.org_id = ${orgId} AND a.ask_id = ${askId} AND (
+      (k.teammate_held = 1 AND a.asker_chat_id = ${chatId} AND a.chat_id <> a.asker_chat_id)
+      OR (k.shared_held = 1 AND k.decided_by IS NOT NULL
+        AND ${sql.literal(ownerLevelSql("k.org_id", "k.decided_by"))}
+        AND EXISTS (SELECT 1 FROM kin_chats dc WHERE dc.org_id = k.org_id AND dc.chat_id = ${chatId}
+          AND dc.kind = 'direct' AND dc.archived_at IS NULL
+          AND dc.direct_key = k.decided_by || ':' || k.agent_id)
+        AND NOT EXISTS (SELECT 1 FROM kin_chat_members m WHERE m.org_id = k.org_id
+          AND m.chat_id = ${chatId} AND m.person_id IS NOT NULL AND m.person_id <> k.decided_by
+          AND m.left_at IS NULL)))
+    ORDER BY k.proposed_at DESC, k.rowid DESC LIMIT 1`;
+  return call;
+});
+
+/**
+ * Whether an ask's wake in `chatId` shows a held call's result (`heldCallIn`), sensitive as a read
  * is, and the outside stamp stored with that result: a wake showing it reads outside text.
  */
 export const heldResultShown = Effect.fn("KinLeadDelivery.heldResultShown")(function* (
@@ -165,13 +216,10 @@ export const heldResultShown = Effect.fn("KinLeadDelivery.heldResultShown")(func
   askId: string,
   chatId: string,
 ) {
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ outside: string | null }>`SELECT
-      json_extract(k.result_json, '$.outside') AS outside FROM kin_asks a
-    JOIN kin_connection_asks k ON k.org_id = a.org_id AND k.widget_id = a.widget_id
-    WHERE a.org_id = ${orgId} AND a.ask_id = ${askId} AND a.asker_chat_id = ${chatId}
-      AND a.chat_id <> a.asker_chat_id AND k.teammate_held = 1 AND k.state IN ('sent', 'failed')
-      AND json_extract(k.result_json, '$.quoted') IS NOT NULL
-    LIMIT 1`;
-  return row === undefined ? undefined : { outside: row.outside ?? undefined };
+  const call = yield* heldCallIn(orgId, askId, chatId);
+  return call === undefined ||
+    call.quoted === null ||
+    (call.state !== "sent" && call.state !== "failed")
+    ? undefined
+    : { outside: call.outside ?? undefined };
 });
