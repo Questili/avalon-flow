@@ -349,7 +349,6 @@ function Money(props: { readonly start?: KinRecordWhere }) {
       dialog={null}
       onDialog={() => {}}
       docLink={() => ""}
-      onLeave={() => {}}
     />
   );
 }

@@ -122,7 +122,7 @@ import {
   kinWhenFormat,
 } from "@t3tools/contracts";
 import { Link, useRouter } from "@tanstack/react-router";
-import { useGT, useMessages } from "gt-react";
+import { useGT, useLocale, useMessages } from "gt-react";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -443,11 +443,15 @@ export function KinChatView(props: {
         handles,
       })
     : NO_MENTION_NAMES;
+  const stopWords = useMessages();
+  const stopLocale = useLocale();
   // A chat between people goes on while agents are stopped.
   const stopLine = useKinStopLine(
     environmentId === null || summary === undefined || pairWith !== null
       ? null
       : { environmentId, orgId: summary.orgId },
+    stopWords,
+    stopLocale,
   );
   const pinsOrgId = summary?.orgId ?? KinOrgId.make(props.orgId);
   const pinsReady = state._tag === "ready" && environmentId !== null && chatId !== null;

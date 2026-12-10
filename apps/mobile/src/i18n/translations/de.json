@@ -7736,10 +7736,6 @@
   "843b64bbd73c0b0d": "Geändert, seit du es erlaubt hast.",
   "677be0e3ca6860e2": "Geändert, seit du es erlaubt hast, und sendet Geld. Mit „Allowed“ läuft es ohne deinen Tipp.",
   "e8fe244ac0b83be1": "Geändert, seit du es erlaubt hast, und sendet E-Mails. Mit „Allowed“ läuft es ohne deinen Tipp.",
-  "47afa9d5b496e9ed": "Diagramme abschotten",
-  "c9512fd45cb7885a": "Aus. Diagramme deiner Agents können Karten, Bilder und Daten von jeder Website laden, und diese Website kann sehen, was das Diagramm zeigt.",
-  "a3b2c4d09d885cda": "An. Diagramme laden nur von den Websites, die du unten erlaubst.",
-  "2ff3b8863ef46ac7": "Konnte das nicht ändern.",
   "7a94d3e20ed28d55": "Ein Termin ohne weitere Gäste kann ohne Tippen in Ihrem Hauptkalender (ohne dessen Freigabe zu prüfen) und in einem anderen eigenen Kalender ausgeführt werden, wenn sich dessen Freigabe lesen lässt und niemanden sonst zeigt. Eine Terminserie fragt möglicherweise weiterhin nach; alles mit einem weiteren Gast, in einem freigegebenen Kalender oder wenn die Freigabe nicht gelesen werden kann, fragt Sie zuerst.",
   "7ccf96c0cc4cca88": "Termin löschen",
   "6643608ded5cc876": "Einladung ablehnen",
@@ -8055,9 +8051,6 @@
   "71b1951ffc6117ec": "Bild laden",
   "6d5cdc308bd183bd": "Video laden",
   "521b2dd933d7da72": "Audio laden",
-  "2574a5c2b53cb19e": "Ein Agent hat das nach dem Lesen externer Inhalte erstellt, daher lädt es nichts von außen, bis du es erlaubst.",
-  "13c0a1457e929e24": "Externe Inhalte laden",
-  "2e35fff2f6b1b1e6": "Konnte es nicht laden.",
   "15ede662e5570f7f": "Deine eigenen Verbindungen",
   "eb39d46ff8c3cedc": "Verbinde einen eigenen Dienst, etwa deine eigene Analyse oder ein Kurierportal. Nur deine Agenten nutzen ihn, und nur in deinem eigenen Chat mit ihnen.",
   "6859517f2eba4c49": "Nur deine Agenten nutzen diese, und nur in deinem eigenen Chat mit ihnen: nie in einer Gruppe oder im Chat anderer. Der Inhaber und Mitinhaber sehen jede davon und können sie entfernen, nie aber ihren Schlüssel.",
@@ -8178,6 +8171,7 @@
   "4228b4bb3f4bf2df": "Layout geändert. Nur du siehst es.",
   "2c791fc2a28f3dcf": "Layout wiederhergestellt",
   "c26bc34c8856a764": "Hier stehen Daten, die du nicht sehen kannst, daher bleibt es leer.",
+  "558bd7dc2a87b241": "Deals ist für diese Firma ausgeschaltet.",
   "13d0e8cd2e9dbb80": "Dieser Bereich ist für dich nicht offen",
   "bc85f8ac74fbe2e7": "Bitte die Inhaberin oder einen Mitinhaber, Kunden für dich einzuschalten.",
   "7492fd301af0b2f8": "Ziehe eine Karte in eine andere Spalte oder drücke Umschalt und eine Pfeiltaste, um sie zu verschieben.",
@@ -8190,6 +8184,14 @@
   "da603cc4be186e68": "Als gewonnen markiert",
   "af1ceba809fcb211": "Als verloren markiert",
   "3d351df57c2cb22f": "Wieder geöffnet",
+  "235f9b5ecf916948": "Betreut von",
+  "371a14acd78a83ee": "Alle",
+  "f63db6072fadd9e4": "Ich",
+  "889977c14ee9b7df": "Jemand",
+  "880a9b358ea18502": "Jemand anderes",
+  "401c73a6f27db756": "Der Stand der Deals konnte nicht geladen werden",
+  "27b90497293caf28": "„Was wir hören“ konnte nicht geladen werden",
+  "feb78818de3e0a2c": "Für diese Auswahl gibt es keine Deals zu zählen. Setze sie zurück, um die von allen zu sehen.",
   "f53c9ccd93f89ca4": "Agenten in diesem Chat stoppen?",
   "55557f4866d7f245": [["name"], " stoppen?"],
   "faa5aaa4d6ba348c": "Das stoppt nur Agenten, die in diesem Chat arbeiten. Personen hier und ihre Nachrichten sind nicht betroffen.",
@@ -14778,5 +14780,45 @@
   "1ab119761e56e578": "Legt helle und dunkle Darstellung fest",
   "24acaf6376f08666": ["Design ", ["theme"]],
   "fc81bc22e1922b68": ["Darstellung ", ["mode"]],
-  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt."
+  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
+  "c3f3e8be67d68cf9": "Erneut versuchen",
+  "3f26df4c4183171b": "Erneuter Versuch …",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "ein weiterer Agent",
+        "other": [["count"], " weitere Agenten"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "Hintergrundarbeit",
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Pausiert, aber das läuft noch: ", ["names"], ". Versuche es erneut."],
+        "other": ["Pausiert, aber diese laufen noch: ", ["names"], ". Versuche es erneut."]
+      }
+    ]
+  ],
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Pausiert, aber das läuft noch: ", ["names"], "."],
+        "other": ["Pausiert, aber diese laufen noch: ", ["names"], "."]
+      }
+    ]
+  ],
+  "47afa9d5b496e9ed": "Diagramme abschotten",
+  "c9512fd45cb7885a": "Aus. Diagramme deiner Agents können Karten, Bilder und Daten von jeder Website laden, und diese Website kann sehen, was das Diagramm zeigt.",
+  "a3b2c4d09d885cda": "An. Diagramme laden nur von den Websites, die du unten erlaubst.",
+  "2ff3b8863ef46ac7": "Konnte das nicht ändern.",
+  "2574a5c2b53cb19e": "Ein Agent hat das nach dem Lesen externer Inhalte erstellt, daher lädt es nichts von außen, bis du es erlaubst.",
+  "13c0a1457e929e24": "Externe Inhalte laden",
+  "2e35fff2f6b1b1e6": "Konnte es nicht laden."
 }

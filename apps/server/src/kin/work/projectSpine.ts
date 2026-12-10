@@ -97,7 +97,10 @@ export const milestoneRisk = (input: {
 
 export const milestonesOf = Effect.fn("KinProjectSpine.milestones")(function* (
   orgId: KinOrgId,
-  project: { readonly projectId: string } | { readonly recordId: string },
+  project:
+    | { readonly projectId: string }
+    | { readonly recordId: string }
+    | { readonly recordIds: ReadonlyArray<string> },
   now: number,
   viewer: KinViewer,
 ) {
@@ -113,9 +116,10 @@ export const milestonesOf = Effect.fn("KinProjectSpine.milestones")(function* (
   }>`SELECT r.record_id AS "recordId", r.key, r.title, r.state, r.due_at AS "dueAt",
       r.due_all_day AS "dueAllDay", r.rev
     FROM kin_records r WHERE r.org_id = ${orgId} AND r.register_id = 'milestones'
-      AND ${"projectId" in project ? sql`r.project_id = ${project.projectId}` : sql`r.record_id = ${project.recordId}`}
+      AND ${"projectId" in project ? sql`r.project_id = ${project.projectId}` : "recordIds" in project ? sql`r.record_id IN ${sql.in(project.recordIds.length === 0 ? [""] : [...project.recordIds])}` : sql`r.record_id = ${project.recordId}`}
       AND ${seenBy(sql, viewer)}
-    ORDER BY r.state = 'dropped', r.due_at IS NULL, r.due_at, r.key LIMIT 50`;
+    ORDER BY r.state = 'dropped', r.due_at IS NULL, r.due_at, r.key
+    ${"recordIds" in project ? sql`` : sql`LIMIT 50`}`;
   if (rows.length === 0) return [];
   const headsUpDays = (yield* playbookThreshold(orgId, "milestone_heads_up_days")).value;
   const tasks = yield* sql<{ milestone: string; state: string; dueAt: number | null }>`

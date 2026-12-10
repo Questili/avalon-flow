@@ -700,7 +700,18 @@ const samples = {
       reason: "conflict",
       message: "Tick first",
       mayHaveGone: { tryId: "ask-1", at },
+    })
+    .concat({
+      _tag: "KinChatError",
+      reason: "unavailable",
+      message: "Paused, but some work could not be stopped",
+      stillRunning: { agents: ["agent-1", "agent-2"], other: true },
     }),
+  KinStillRunning: [
+    { agents: [], other: true },
+    { agents: ["agent-1", "agent-2"], other: false },
+    { agents: ["agent-1"], other: false, hiddenAgents: 2 },
+  ],
   KinChatTaskState: ["open", "doing", "waiting", "done", "dropped"],
   KinChatTaskRef: [
     {
@@ -785,8 +796,17 @@ describe("Kin chat contracts", () => {
     expect(decodeSend(payload)).toEqual(send);
   });
 
-  it.each(["", "  \n ", "x".repeat(16_001), "a\u0000b"])("rejects send body %j", (body) => {
+  it.each(["", "  \n ", "a\u0000b"])("rejects send body %j", (body) => {
     expect(() => decodeSend({ ...send, body })).toThrow();
+  });
+
+  it("rejects a body past the wire's bound", () => {
+    expect(() => decodeSend({ ...send, body: "x".repeat(1_000_001) })).toThrow();
+  });
+
+  it("sends a person's long message whole, past the 16,000 characters once refused", () => {
+    const body = "Invented notes from the site visit. ".repeat(1500);
+    expect(decodeSend({ ...send, body }).body).toBe(body);
   });
 
   it.each([
@@ -828,11 +848,6 @@ describe("Kin chat contracts", () => {
   it.each([
     { schema: Kin.KinMessagesReactInput, value: { messageId: "m", emoji: "🦄", on: true } },
     { schema: Kin.KinChoiceCardState, value: { ...choice, options: choiceOptions.slice(0, 1) } },
-    {
-      schema: Kin.KinChoiceCardState,
-      value: { ...choice, options: Array.from({ length: 5 }, () => choiceOptions).flat() },
-    },
-    { schema: Kin.KinChoiceCardState, value: { ...choice, question: "x".repeat(241) } },
     { schema: Kin.KinPresence, value: { ...presence, label: "x".repeat(61) } },
   ])("rejects out-of-range values %#", ({ schema, value }) => {
     const codec: Schema.Codec<unknown> = schema;

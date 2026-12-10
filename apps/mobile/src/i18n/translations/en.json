@@ -7608,10 +7608,6 @@
   "843b64bbd73c0b0d": "Changed since you allowed it.",
   "677be0e3ca6860e2": "Changed since you allowed it, and sends money. Choosing Allowed runs it without your tap.",
   "e8fe244ac0b83be1": "Changed since you allowed it, and sends mail. Choosing Allowed runs it without your tap.",
-  "47afa9d5b496e9ed": "Seal charts",
-  "c9512fd45cb7885a": "Off. Charts your agents make can load maps, pictures and data from any website, and that website can see what the chart shows.",
-  "a3b2c4d09d885cda": "On. Charts load only from the websites you allow below.",
-  "2ff3b8863ef46ac7": "Couldn't change that.",
   "7a94d3e20ed28d55": "An event with no other guest can run without a tap on your main calendar (without checking its sharing) and on another calendar you own when its sharing can be read and shows no one else. A repeating series may still ask; anything with another guest, on a shared calendar, or when sharing can't be read asks you first.",
   "7ccf96c0cc4cca88": "Delete an event",
   "6643608ded5cc876": "Decline an invitation",
@@ -7920,9 +7916,6 @@
   "71b1951ffc6117ec": "Load picture",
   "6d5cdc308bd183bd": "Load video",
   "521b2dd933d7da72": "Load audio",
-  "2574a5c2b53cb19e": "An agent made this after reading outside content, so it loads nothing from outside until you allow it.",
-  "13c0a1457e929e24": "Load outside content",
-  "2e35fff2f6b1b1e6": "Couldn't load it.",
   "15ede662e5570f7f": "Your own connections",
   "eb39d46ff8c3cedc": "Connect a service of your own, such as your own analytics or a courier portal. Only your agents use it, and only in your own chat with them.",
   "6859517f2eba4c49": "Only your agents use these, and only in your own chat with them: never in a group or anyone else's chat. The owner and co-owners can see each one and remove it, never its key.",
@@ -8039,6 +8032,7 @@
   "4228b4bb3f4bf2df": "Layout changed. Only you see it.",
   "2c791fc2a28f3dcf": "Layout put back",
   "c26bc34c8856a764": "This shows data you can't see, so it stays empty.",
+  "558bd7dc2a87b241": "Deals is turned off for this company.",
   "13d0e8cd2e9dbb80": "This space isn't open to you",
   "bc85f8ac74fbe2e7": "Ask the owner or a co-owner to switch Clients on for you.",
   "7492fd301af0b2f8": "Drag a card to another column, or press Shift and an arrow key, to move it.",
@@ -8051,6 +8045,14 @@
   "da603cc4be186e68": "Marked won",
   "af1ceba809fcb211": "Marked lost",
   "3d351df57c2cb22f": "Reopened",
+  "235f9b5ecf916948": "Looked after by",
+  "371a14acd78a83ee": "Everyone",
+  "f63db6072fadd9e4": "Me",
+  "889977c14ee9b7df": "Someone",
+  "880a9b358ea18502": "Someone else",
+  "401c73a6f27db756": "Couldn't load how deals are going",
+  "27b90497293caf28": "Couldn't load what we hear",
+  "feb78818de3e0a2c": "No deals to count for this choice. Clear it to see everyone's.",
   "f53c9ccd93f89ca4": "Stop agents in this chat?",
   "55557f4866d7f245": ["Stop ", ["name"], "?"],
   "faa5aaa4d6ba348c": "This only stops agents that are working in this chat. It doesn't affect people here or their messages.",
@@ -14504,5 +14506,45 @@
   "1ab119761e56e578": "Sets both light and dark appearances",
   "24acaf6376f08666": [["theme"], " theme"],
   "fc81bc22e1922b68": [["mode"], " appearance"],
-  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show."
+  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
+  "c3f3e8be67d68cf9": "Try again",
+  "3f26df4c4183171b": "Trying again…",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "another agent",
+        "other": [["count"], " other agents"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "background work",
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Paused, but this is still running: ", ["names"], ". Try again."],
+        "other": ["Paused, but these are still running: ", ["names"], ". Try again."]
+      }
+    ]
+  ],
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Paused, but this is still running: ", ["names"], "."],
+        "other": ["Paused, but these are still running: ", ["names"], "."]
+      }
+    ]
+  ],
+  "47afa9d5b496e9ed": "Seal charts",
+  "c9512fd45cb7885a": "Off. Charts your agents make can load maps, pictures and data from any website, and that website can see what the chart shows.",
+  "a3b2c4d09d885cda": "On. Charts load only from the websites you allow below.",
+  "2ff3b8863ef46ac7": "Couldn't change that.",
+  "2574a5c2b53cb19e": "An agent made this after reading outside content, so it loads nothing from outside until you allow it.",
+  "13c0a1457e929e24": "Load outside content",
+  "2e35fff2f6b1b1e6": "Couldn't load it."
 }

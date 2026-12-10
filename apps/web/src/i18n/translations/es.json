@@ -3091,10 +3091,6 @@
   "843b64bbd73c0b0d": "Cambió desde que lo permitiste.",
   "677be0e3ca6860e2": "Cambió desde que lo permitiste y envía dinero. Con «Allowed» se ejecuta sin tu toque.",
   "e8fe244ac0b83be1": "Cambió desde que lo permitiste y envía correo. Con «Allowed» se ejecuta sin tu toque.",
-  "47afa9d5b496e9ed": "Aislar gráficos",
-  "c9512fd45cb7885a": "Desactivado. Los gráficos que crean tus agentes pueden cargar mapas, imágenes y datos de cualquier sitio web, y ese sitio puede ver lo que muestra el gráfico.",
-  "a3b2c4d09d885cda": "Activado. Los gráficos solo cargan de los sitios web que permitas abajo.",
-  "2ff3b8863ef46ac7": "No se pudo cambiar.",
   "7a94d3e20ed28d55": "Un evento sin otros invitados puede ejecutarse sin tocar en tu calendario principal (sin comprobar si está compartido) y en otro calendario que sea tuyo cuando pueda leerse su uso compartido y no muestre a nadie más. Una serie periódica puede seguir preguntando; cualquier evento con otro invitado, en un calendario compartido o cuando no pueda leerse el uso compartido te pregunta primero.",
   "7ccf96c0cc4cca88": "Eliminar un evento",
   "6643608ded5cc876": "Rechazar una invitación",
@@ -3416,9 +3412,6 @@
   "71b1951ffc6117ec": "Cargar imagen",
   "6d5cdc308bd183bd": "Cargar vídeo",
   "521b2dd933d7da72": "Cargar audio",
-  "2574a5c2b53cb19e": "Un agente creó esto después de leer contenido externo, así que no carga nada de fuera hasta que lo permitas.",
-  "13c0a1457e929e24": "Cargar contenido externo",
-  "2e35fff2f6b1b1e6": "No se pudo cargar.",
   "15ede662e5570f7f": "Tus propias conexiones",
   "eb39d46ff8c3cedc": "Conecta un servicio propio, como tu propia analítica o un portal de mensajería. Solo tus agentes lo usan, y solo en tu propio chat con ellos.",
   "6859517f2eba4c49": "Solo tus agentes las usan, y solo en tu propio chat con ellos: nunca en un grupo ni en el chat de otra persona. El propietario y los copropietarios pueden ver cada una y quitarla, nunca su clave.",
@@ -3551,6 +3544,7 @@
   "4228b4bb3f4bf2df": "Diseño cambiado. Solo tú lo ves.",
   "2c791fc2a28f3dcf": "Diseño restablecido",
   "c26bc34c8856a764": "Esto muestra datos que no puedes ver, así que queda vacío.",
+  "558bd7dc2a87b241": "Los deals están desactivados en esta empresa.",
   "13d0e8cd2e9dbb80": "Este espacio no está abierto para ti",
   "bc85f8ac74fbe2e7": "Pide a la persona propietaria o a un copropietario que active Clientes para ti.",
   "7492fd301af0b2f8": "Arrastra una tarjeta a otra columna, o pulsa Mayús y una flecha, para moverla.",
@@ -3565,6 +3559,15 @@
   "da603cc4be186e68": "Marcado como ganado",
   "af1ceba809fcb211": "Marcado como perdido",
   "3d351df57c2cb22f": "Reabierto",
+  "235f9b5ecf916948": "A cargo de",
+  "371a14acd78a83ee": "Todos",
+  "f63db6072fadd9e4": "Yo",
+  "889977c14ee9b7df": "Alguien",
+  "880a9b358ea18502": "Otra persona",
+  "3ec5fb24a1d31358": "Quitar",
+  "401c73a6f27db756": "No se pudo cargar cómo van los deals",
+  "27b90497293caf28": "No se pudo cargar lo que oímos",
+  "feb78818de3e0a2c": "No hay deals que contar con esta elección. Quítala para ver los de todos.",
   "f53c9ccd93f89ca4": "¿Detener los agentes de este chat?",
   "55557f4866d7f245": ["¿Detener a ", ["name"], "?"],
   "faa5aaa4d6ba348c": "Esto solo detiene a los agentes que están trabajando en este chat. No afecta a las personas de aquí ni a sus mensajes.",
@@ -23869,5 +23872,45 @@
   "8a7fde7c3ead39fc": "Guía de revisión lista",
   "6d7f7e9d1c304fbf": "Falló la guía de revisión",
   "3c0251c48f1b09b1": "Abrir guía",
-  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión"
+  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión",
+  "c3f3e8be67d68cf9": "Reintentar",
+  "3f26df4c4183171b": "Reintentando…",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "otro agente",
+        "other": [["count"], " agentes más"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "trabajo en segundo plano",
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["En pausa, pero esto sigue en marcha: ", ["names"], ". Inténtalo de nuevo."],
+        "other": ["En pausa, pero esto sigue en marcha: ", ["names"], ". Inténtalo de nuevo."]
+      }
+    ]
+  ],
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["En pausa, pero esto sigue en marcha: ", ["names"], "."],
+        "other": ["En pausa, pero esto sigue en marcha: ", ["names"], "."]
+      }
+    ]
+  ],
+  "47afa9d5b496e9ed": "Aislar gráficos",
+  "c9512fd45cb7885a": "Desactivado. Los gráficos que crean tus agentes pueden cargar mapas, imágenes y datos de cualquier sitio web, y ese sitio puede ver lo que muestra el gráfico.",
+  "a3b2c4d09d885cda": "Activado. Los gráficos solo cargan de los sitios web que permitas abajo.",
+  "2ff3b8863ef46ac7": "No se pudo cambiar.",
+  "2574a5c2b53cb19e": "Un agente creó esto después de leer contenido externo, así que no carga nada de fuera hasta que lo permitas.",
+  "13c0a1457e929e24": "Cargar contenido externo",
+  "2e35fff2f6b1b1e6": "No se pudo cargar."
 }

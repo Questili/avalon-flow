@@ -1,4 +1,3 @@
-import { cutText } from "../text.ts";
 import {
   KIN_CHOICE_CARD_ACTION,
   KIN_CHOICE_CARD_TTL_MS,
@@ -34,8 +33,8 @@ export const AskInput = Schema.Struct({
       label: KinChoiceOption.fields.label,
       kind: KinChoiceOption.fields.kind,
     }),
-  ).check(Schema.isMinLength(2), Schema.isMaxLength(4)),
-  detail: Schema.optional(KinText.check(Schema.isMaxLength(2000))),
+  ).check(Schema.isMinLength(2)),
+  detail: Schema.optional(KinText),
 });
 const bounded = (max: number) => Schema.optionalKey(KinTrimmedText.check(Schema.isMaxLength(max)));
 
@@ -46,7 +45,7 @@ export const AskDraftInput = Schema.Struct({
 
 export const LeadAskInput = Schema.Struct({
   to: bounded(120),
-  question: bounded(240),
+  question: Schema.optionalKey(KinTrimmedText),
   detail: Schema.optionalKey(KinText.check(Schema.isMaxLength(DOC_BODY_MAX))),
   answers: Schema.optionalKey(
     Schema.Array(
@@ -60,7 +59,7 @@ export const LeadAskInput = Schema.Struct({
         ),
         action: Schema.optionalKey(Schema.Unknown),
       }),
-    ).check(Schema.isMaxLength(4)),
+    ),
   ),
   other: Schema.optionalKey(Schema.Literal(true)),
   fill: Schema.optionalKey(
@@ -69,7 +68,7 @@ export const LeadAskInput = Schema.Struct({
         label: KinChoiceOption.fields.label,
         value: Schema.optionalKey(KinText.check(Schema.isMaxLength(200))),
       }),
-    ).check(Schema.isMaxLength(4)),
+    ),
   ),
   by: Schema.optionalKey(KinTrimmedText.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/))),
   about: Schema.optionalKey(
@@ -130,15 +129,6 @@ export const readAs = (label: string) =>
     .trim()
     .toLowerCase();
 
-export const DETAIL_MAX = 2000;
-/** What is left of `detail` for the agent's words once Kin adds its action options' lines. */
-export const detailRoom = (options: ReadonlyArray<KinChoiceOption>) => {
-  const note = kinChoiceActionNote(options);
-  return note === "" ? DETAIL_MAX : DETAIL_MAX - note.length - 2;
-};
-/** Why `kin_ask` made no card: its detail would have to be cut. */
-export const detailTooLong = (length: number, room: number) =>
-  `detail is ${length.toLocaleString("en-US")} characters, and with the lines Avalon Flow adds for options with an action this card holds ${room.toLocaleString("en-US")} of it: shorten detail and ask again.`;
 /**
  * An option that runs an action shows the server's button and line and has no yes/no kind, so no
  * reaction can pick it. The lines are in `detail` too, for clients that don't read `action`.
@@ -166,8 +156,7 @@ export const choiceCardState = (input: AskInput): KinChoiceCardState => {
   });
   const note = kinChoiceActionNote(options);
   const own = input.detail === undefined || input.detail.trim() === "" ? null : input.detail;
-  const room = detailRoom(options);
-  const detail = note === "" ? own : own === null ? note : `${cutText(own, room)}\n\n${note}`;
+  const detail = note === "" ? own : own === null ? note : `${own}\n\n${note}`;
   return {
     question: input.question,
     detail,

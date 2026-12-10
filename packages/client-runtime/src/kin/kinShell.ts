@@ -530,7 +530,7 @@ export const KIN_SECTION_SWITCHES: Readonly<Record<KinSwitchableSection, KinSect
   deals: {
     title: "Deals",
     detail:
-      "Shows the Deals tab, deals on client and project pages and in search, and Avalon Flow's deal nudges.",
+      "Shows deals: the pipeline, deals on client and project pages and in search, and Avalon Flow's deal nudges.",
     kept: KEPT,
     inactive: "Deals is off, so these settings aren't used until you turn it back on.",
     off: "Deals is turned off for this company.",

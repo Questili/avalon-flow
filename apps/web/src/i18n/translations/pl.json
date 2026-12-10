@@ -3732,10 +3732,6 @@
   "843b64bbd73c0b0d": "Zmienione, odkąd na to zezwoliłeś.",
   "677be0e3ca6860e2": "Zmienione, odkąd na to zezwoliłeś, i wysyła pieniądze. Po wybraniu „Allowed” działa bez twojego stuknięcia.",
   "e8fe244ac0b83be1": "Zmienione, odkąd na to zezwoliłeś, i wysyła pocztę. Po wybraniu „Allowed” działa bez twojego stuknięcia.",
-  "47afa9d5b496e9ed": "Zablokuj wykresy",
-  "c9512fd45cb7885a": "Wyłączone. Wykresy tworzone przez agentów mogą wczytywać mapy, obrazy i dane z dowolnej strony, a ta strona widzi, co pokazuje wykres.",
-  "a3b2c4d09d885cda": "Włączone. Wykresy wczytują dane tylko ze stron, na które zezwolisz poniżej.",
-  "2ff3b8863ef46ac7": "Nie udało się tego zmienić.",
   "7a94d3e20ed28d55": "Wydarzenie bez innych gości może zostać wykonane bez dotknięcia w Twoim głównym kalendarzu (bez sprawdzania jego udostępniania) oraz w innym Twoim kalendarzu, gdy można odczytać jego udostępnianie i nie widać tam nikogo innego. Seria cykliczna może nadal pytać; wszystko z innym gościem, we współdzielonym kalendarzu lub gdy nie można odczytać udostępniania najpierw pyta Ciebie.",
   "7ccf96c0cc4cca88": "Usuń wydarzenie",
   "6643608ded5cc876": "Odrzuć zaproszenie",
@@ -4064,9 +4060,6 @@
   "71b1951ffc6117ec": "Wczytaj obraz",
   "6d5cdc308bd183bd": "Wczytaj film",
   "521b2dd933d7da72": "Wczytaj audio",
-  "2574a5c2b53cb19e": "Agent zrobił to po przeczytaniu treści z zewnątrz, więc nic z zewnątrz się nie wczyta, dopóki na to nie pozwolisz.",
-  "13c0a1457e929e24": "Wczytaj treści z zewnątrz",
-  "2e35fff2f6b1b1e6": "Nie udało się wczytać.",
   "15ede662e5570f7f": "Twoje własne połączenia",
   "eb39d46ff8c3cedc": "Połącz własną usługę, na przykład własną analitykę albo portal kurierski. Używają jej tylko twoi agenci i tylko w twoim własnym czacie z nimi.",
   "6859517f2eba4c49": "Używają ich tylko twoi agenci i tylko w twoim własnym czacie z nimi: nigdy w grupie ani w czacie kogoś innego. Właściciel i współwłaściciele widzą każde z nich i mogą je usunąć, ale nigdy nie widzą klucza.",
@@ -4201,6 +4194,7 @@
   "4228b4bb3f4bf2df": "Układ zmieniony. Widzisz go tylko ty.",
   "2c791fc2a28f3dcf": "Układ przywrócony",
   "c26bc34c8856a764": "To pokazuje dane, których nie widzisz, więc zostaje puste.",
+  "558bd7dc2a87b241": "Deale są wyłączone w tej firmie.",
   "13d0e8cd2e9dbb80": "Ta przestrzeń nie jest dla ciebie otwarta",
   "bc85f8ac74fbe2e7": "Poproś właściciela lub współwłaściciela o włączenie Klientów dla ciebie.",
   "7492fd301af0b2f8": "Przeciągnij kartę do innej kolumny albo naciśnij Shift i strzałkę, aby ją przenieść.",
@@ -4215,6 +4209,15 @@
   "da603cc4be186e68": "Oznaczono jako wygraną",
   "af1ceba809fcb211": "Oznaczono jako przegraną",
   "3d351df57c2cb22f": "Otwarto ponownie",
+  "235f9b5ecf916948": "Prowadzi",
+  "371a14acd78a83ee": "Wszyscy",
+  "f63db6072fadd9e4": "Ja",
+  "889977c14ee9b7df": "Ktoś",
+  "880a9b358ea18502": "Ktoś inny",
+  "3ec5fb24a1d31358": "Wyczyść",
+  "401c73a6f27db756": "Nie udało się wczytać, jak idą deale",
+  "27b90497293caf28": "Nie udało się wczytać tego, co słyszymy",
+  "feb78818de3e0a2c": "Dla tego wyboru nie ma deali do policzenia. Wyczyść go, aby zobaczyć deale wszystkich.",
   "f53c9ccd93f89ca4": "Zatrzymać agentów w tym czacie?",
   "55557f4866d7f245": ["Zatrzymać: ", ["name"], "?"],
   "faa5aaa4d6ba348c": "To zatrzymuje tylko agentów, którzy pracują w tym czacie. Nie dotyczy osób tutaj ani ich wiadomości.",
@@ -25522,5 +25525,47 @@
   "8a7fde7c3ead39fc": "Przewodnik przeglądu gotowy",
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
-  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu"
+  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
+  "c3f3e8be67d68cf9": "Spróbuj ponownie",
+  "3f26df4c4183171b": "Ponawianie…",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "jeszcze jeden agent",
+        "few": [["count"], " inni agenci"],
+        "many": [["count"], " innych agentów"],
+        "other": [["count"], " innych agentów"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "praca w tle",
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Wstrzymano, ale nadal działa: ", ["names"], ". Spróbuj ponownie."],
+        "other": ["Wstrzymano, ale nadal działają: ", ["names"], ". Spróbuj ponownie."]
+      }
+    ]
+  ],
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Wstrzymano, ale nadal działa: ", ["names"], "."],
+        "other": ["Wstrzymano, ale nadal działają: ", ["names"], "."]
+      }
+    ]
+  ],
+  "47afa9d5b496e9ed": "Zablokuj wykresy",
+  "c9512fd45cb7885a": "Wyłączone. Wykresy tworzone przez agentów mogą wczytywać mapy, obrazy i dane z dowolnej strony, a ta strona widzi, co pokazuje wykres.",
+  "a3b2c4d09d885cda": "Włączone. Wykresy wczytują dane tylko ze stron, na które zezwolisz poniżej.",
+  "2ff3b8863ef46ac7": "Nie udało się tego zmienić.",
+  "2574a5c2b53cb19e": "Agent zrobił to po przeczytaniu treści z zewnątrz, więc nic z zewnątrz się nie wczyta, dopóki na to nie pozwolisz.",
+  "13c0a1457e929e24": "Wczytaj treści z zewnątrz",
+  "2e35fff2f6b1b1e6": "Nie udało się wczytać."
 }

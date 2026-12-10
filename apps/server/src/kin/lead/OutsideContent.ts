@@ -839,19 +839,49 @@ export const itemSource = Effect.fn("KinOutsideContent.itemSource")(function* (
   return sourceEvent === undefined ? undefined : yield* storedStamp(orgId, sourceEvent);
 });
 
-/** The stamp of an item a chase quotes: the read it was made after (`itemSource`), or its label. */
-export const chasedItemStamp = Effect.fn("KinOutsideContent.chasedItemStamp")(function* (
+/**
+ * The stamp of each item a chase quotes, by item id: the read it was made after (`itemSource`),
+ * or its label. Two reads however many items.
+ */
+export const chasedItemStamps = Effect.fn("KinOutsideContent.chasedItemStamps")(function* (
   orgId: KinOrgId,
-  itemId: string,
-  sourceEvent: string | undefined,
+  items: ReadonlyArray<{ readonly id: string; readonly sourceEvent: string | undefined }>,
 ) {
-  const made = yield* itemSource(orgId, itemId, sourceEvent);
-  if (made !== undefined) return made;
+  const stamps = new Map<string, string | undefined>();
+  if (items.length === 0) return stamps;
   const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ source: string }>`SELECT outside_source AS source
-    FROM kin_memory_labels
-    WHERE org_id = ${orgId} AND item_id = ${itemId} AND outside_source IS NOT NULL`;
-  return row?.source;
+  const keys = new Set(
+    items.flatMap((item) =>
+      item.sourceEvent === undefined
+        ? [itemSourceKey(item.id)]
+        : [itemSourceKey(item.id), item.sourceEvent],
+    ),
+  );
+  const stored = new Map(
+    (yield* sql<{ key: string; source: string }>`SELECT event_id AS key, outside_from AS source
+      FROM kin_event_outside WHERE org_id = ${orgId} AND event_id IN ${sql.in([...keys])}`).map(
+      (row) => [row.key, row.source],
+    ),
+  );
+  const labels = new Map(
+    (yield* sql<{ id: string; source: string }>`SELECT item_id AS id, outside_source AS source
+      FROM kin_memory_labels
+      WHERE org_id = ${orgId} AND item_id IN ${sql.in([...new Set(items.map((item) => item.id))])}
+        AND outside_source IS NOT NULL`).map((row) => [row.id, row.source]),
+  );
+  for (const { id, sourceEvent } of items) {
+    const snapshot = stored.get(itemSourceKey(id));
+    const made =
+      snapshot !== undefined
+        ? snapshot === ""
+          ? undefined
+          : snapshot
+        : sourceEvent === undefined
+          ? undefined
+          : stored.get(sourceEvent);
+    stamps.set(id, made ?? labels.get(id));
+  }
+  return stamps;
 });
 
 /** An item's title as a chase quotes it: its addresses masked when it was made after a read. */
@@ -863,8 +893,8 @@ export const chaseTitle = Effect.fn("KinOutsideContent.chaseTitle")(function* (
     readonly source_event?: string | undefined;
   },
 ) {
-  const stamp = yield* chasedItemStamp(orgId, item.id, item.source_event);
-  return standingTitle(item.title, stamp !== undefined);
+  const stamps = yield* chasedItemStamps(orgId, [{ id: item.id, sourceEvent: item.source_event }]);
+  return standingTitle(item.title, stamps.get(item.id) !== undefined);
 });
 
 const noticeKey = (messageId: string) => `notice-outside:${messageId}`;

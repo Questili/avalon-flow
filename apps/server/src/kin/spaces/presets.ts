@@ -34,6 +34,8 @@ const PROSPECTS: KinSpaceBody = {
             },
           ],
         },
+        // Whose deals: every deals part below narrows with it, for now only.
+        { type: "slot", id: "deal-filters", slot: "dealFilters" },
         {
           type: "container",
           id: "figures",
@@ -70,6 +72,9 @@ const PROSPECTS: KinSpaceBody = {
         },
         // Won and lost, read a page at a time from Deals; nothing shows until one is closed.
         { type: "slot", id: "closed-deals", title: "Won and lost", slot: "closedDeals" },
+        // Deals' own figures and What we hear, counted by Deals in SQL; nothing until a deal exists.
+        { type: "slot", id: "deal-figures", title: "How deals are going", slot: "dealFigures" },
+        { type: "slot", id: "what-we-hear", title: "What we hear", slot: "dealConcerns" },
         {
           type: "list",
           id: "prospects",
