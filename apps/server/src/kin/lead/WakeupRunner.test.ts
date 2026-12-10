@@ -105,6 +105,7 @@ import {
   outsideStamp,
   OUTSIDE_TOOLS,
   outsideToolAllowed,
+  stampKey,
 } from "./OutsideContent.ts";
 import { recordUse } from "../host/cacheParts.ts";
 import { onPersonJoined } from "./ChatSharing.ts";
@@ -10298,7 +10299,13 @@ describe("WakeupRunner", () => {
             wakeupId: "fresh-probe",
             eventIds,
           });
-          assert.deepStrictEqual({ eventStamps, stamp }, { eventStamps: [], stamp: undefined });
+          // Only the finish's own mark: this invented task has no link to its run, so it fails
+          // closed (`finishedTasksStamp`). Nothing the preparation marked stuck to either event.
+          assert.deepStrictEqual(
+            eventStamps.map((row) => stampKey(String(row.outside_from))),
+            ["delegated-task"],
+          );
+          assert.strictEqual(stamp === undefined ? undefined : stampKey(stamp), "delegated-task");
           if (timing === "ends") {
             yield* Fiber.join(yield* run());
             const retry = (yield* wakeupRows).at(-1)!;
