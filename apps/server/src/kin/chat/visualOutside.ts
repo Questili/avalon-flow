@@ -20,20 +20,24 @@ export const keepVisualPageLoad = Effect.fn("KinVisualOutside.keep")(function* (
     ON CONFLICT (org_id, attachment_id) DO NOTHING`;
 });
 
-/**
- * Whether a page waits for a viewer's tap before it loads anything from outside. A page with no
- * stored decision (made before they were kept) waits, as a message whose turn is unknown does.
- * A tap is never stored: each viewer's own signed token opens it for them (`visualTap.ts`).
- */
-export const visualPageWaits = Effect.fn("KinVisualOutside.waits")(function* (
+/** A page's kept decision; none for a page made before decisions were kept. */
+export const visualPageLoad = Effect.fn("KinVisualOutside.load")(function* (
   orgId: KinOrgId,
   attachmentId: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{ load: KinOutsideMediaLoad }>`SELECT load
     FROM kin_visual_outside WHERE org_id = ${orgId} AND attachment_id = ${attachmentId.toLowerCase()}`;
-  return row === undefined || row.load === "tap";
+  return row?.load;
 });
+
+/**
+ * Whether a page waits for a viewer's tap before it loads anything from outside. A page with no
+ * kept decision doesn't: it is shown as it always was, on the company's allowed hosts only.
+ * A tap is never stored: each viewer's own signed token opens it for them (`visualTap.ts`).
+ */
+export const visualPageWaits = (orgId: KinOrgId, attachmentId: string) =>
+  Effect.map(visualPageLoad(orgId, attachmentId), (load) => load === "tap");
 
 const notFound = new KinChatError({ reason: "not_found", message: "Visual not found." });
 

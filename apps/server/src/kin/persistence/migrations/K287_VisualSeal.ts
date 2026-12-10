@@ -15,7 +15,7 @@ export default Effect.gen(function* () {
     sealed_at INTEGER NOT NULL
   )`;
   yield* sql`CREATE TABLE IF NOT EXISTS kin_visual_outside (
-    org_id TEXT NOT NULL,
+    org_id TEXT NOT NULL REFERENCES kin_orgs(org_id) ON DELETE CASCADE,
     attachment_id TEXT NOT NULL,
     load TEXT NOT NULL CHECK (load IN ('auto', 'tap')),
     PRIMARY KEY (org_id, attachment_id)

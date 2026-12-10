@@ -792,7 +792,7 @@ function EditDialog(props: {
   const [value, setValue] = useState(opened);
   const [busy, setBusy] = useState(false);
   const [tried, setTried] = useState(false);
-  const max = note ? 200 : Infinity;
+  const max = rename ? 80 : note ? 200 : 4096;
   const notReady =
     !note && value.trim() === ""
       ? rename

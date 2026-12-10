@@ -83,7 +83,11 @@ export class KinVisualHosts extends Context.Service<
       mint: (attachmentId: string) => Effect.Effect<string>,
     ) => Effect.Effect<KinVisualOutsideResult, HostsError>;
     /** For the route that serves a visual: the policy it sends is built from this. */
-    readonly served: (orgId: KinOrgId) => Effect.Effect<KinVisualOutside, PersistenceSqlError>;
+    readonly served: (
+      orgId: KinOrgId,
+      /** False for a page with no kept decision: it gets the allowed hosts, sealed or not. */
+      decided?: boolean,
+    ) => Effect.Effect<KinVisualOutside, PersistenceSqlError>;
   }
 >()("t3/kin/chat/KinVisualHosts") {}
 
@@ -174,8 +178,8 @@ const make = Effect.gen(function* () {
       Effect.mapError(mapError),
     ),
     served: Effect.fn("KinVisualHosts.served")(
-      function* (orgId) {
-        return (yield* sealed(orgId)) ? yield* read(orgId) : KIN_VISUAL_OPEN;
+      function* (orgId, decided = true) {
+        return !decided || (yield* sealed(orgId)) ? yield* read(orgId) : KIN_VISUAL_OPEN;
       },
       Effect.mapError(toPersistenceSqlError("KinVisualHosts.served")),
     ),

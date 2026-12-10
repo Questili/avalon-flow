@@ -4,7 +4,7 @@ import {
   type AssetResource,
   type AuthSessionId,
 } from "@t3tools/contracts";
-import type { KinOrgId } from "@t3tools/contracts";
+import type { KinOrgId, KinOutsideMediaLoad } from "@t3tools/contracts";
 import type { KinVisualBrand, KinVisualOutside } from "@t3tools/shared/kinVisual";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -21,7 +21,7 @@ import { KIN_ATTACHMENT_ID_PREFIX } from "./attachmentIds.ts";
 import { KinChatService } from "./KinChatServiceKey.ts";
 import { KinIdentity } from "./KinIdentity.ts";
 import { KinVisualHosts } from "./KinVisualHosts.ts";
-import { visualPageWaits } from "./visualOutside.ts";
+import { visualPageLoad } from "./visualOutside.ts";
 
 type AttachmentResource = Extract<AssetResource, { readonly _tag: "attachment" }>;
 
@@ -177,14 +177,13 @@ export const kinVisualSources = Effect.fn("Kin.visualSources")(function* (attach
         Option.isNone(sources)
           ? Effect.succeed(NO_SOURCES)
           : Effect.all({
-              hosts: Context.get(services.value, KinVisualHosts).served(sources.value.orgId),
               // Fails closed: a decision that can't be read keeps the page waiting.
-              waits: Option.match(Context.getOption(services.value, SqlClient.SqlClient), {
-                onNone: () => Effect.succeed(true),
+              load: Option.match(Context.getOption(services.value, SqlClient.SqlClient), {
+                onNone: () => Effect.succeed<KinOutsideMediaLoad | undefined>("tap"),
                 onSome: (sql) =>
-                  visualPageWaits(sources.value.orgId, attachmentId).pipe(
+                  visualPageLoad(sources.value.orgId, attachmentId).pipe(
                     Effect.provideService(SqlClient.SqlClient, sql),
-                    Effect.orElseSucceed(() => true),
+                    Effect.orElseSucceed(() => "tap" as const),
                   ),
               }),
               // A brand that can't be read is no brand: the page keeps the theme's look.
@@ -196,7 +195,18 @@ export const kinVisualSources = Effect.fn("Kin.visualSources")(function* (attach
                     Effect.catchCause(() => Effect.undefined),
                   ),
               }),
-            }).pipe(Effect.map((found) => ({ ...found, files: sources.value.files }))),
+            }).pipe(
+              // A page with no kept decision is shown as before decisions: allowed hosts only.
+              Effect.flatMap(({ load, brand }) =>
+                Effect.map(
+                  Context.get(services.value, KinVisualHosts).served(
+                    sources.value.orgId,
+                    load !== undefined,
+                  ),
+                  (hosts) => ({ hosts, brand, waits: load === "tap", files: sources.value.files }),
+                ),
+              ),
+            ),
       ),
       Effect.tapError((cause) =>
         Effect.logWarning("Kin could not read a visual's sources.", cause),

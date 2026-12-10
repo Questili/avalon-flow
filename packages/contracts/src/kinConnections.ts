@@ -294,14 +294,14 @@ export type KinConnectionDetail = typeof KinConnectionDetail.Type;
 
 /** A key or token, redacted from the moment it is decoded; never sent back. */
 export const KinConnectionKey = Schema.RedactedFromValue(
-  Schema.String.check(Schema.isMinLength(1)),
+  Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096)),
 );
 const HeaderName = Schema.String.check(Schema.isPattern(/^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,64}$/));
 
 export const KinConnectionAddInput = Schema.Struct({
   orgId: KinOrgId,
   service: Schema.Union([KinConnectionPreset, Schema.Literal("custom")]),
-  label: Schema.optional(TrimmedNonEmptyString),
+  label: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(80))),
   /** Custom only: the server's https URL. */
   url: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(2048))),
   /** Custom only: `none`, or `key` sent in `header` (default `Authorization: Bearer`). */
@@ -368,7 +368,7 @@ export type KinConnectionAcceptInput = typeof KinConnectionAcceptInput.Type;
 export const KinConnectionUpdateInput = Schema.Struct({
   orgId: KinOrgId,
   connectionId: KinConnectionId,
-  label: Schema.optional(TrimmedNonEmptyString),
+  label: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(80))),
   note: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(200)))),
   paused: Schema.optional(Schema.Boolean),
 });
@@ -426,7 +426,7 @@ export const KinConnectionSignInStartInput = Schema.Struct({
   orgId: KinOrgId,
   service: Schema.optional(KinConnectionPreset),
   connectionId: Schema.optional(KinConnectionId),
-  label: Schema.optional(TrimmedNonEmptyString),
+  label: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(80))),
   org: Schema.optional(
     TrimmedNonEmptyString.check(Schema.isPattern(/^[\w.-]{1,100}(\/[\w.-]{1,100})?$/)),
   ),

@@ -128,7 +128,8 @@ describe("Kin chat file URLs", () => {
                   }),
           }),
           Layer.mock(KinVisualHosts)({
-            served: () => Effect.succeed(seal.on ? allowedHosts : KIN_VISUAL_OPEN),
+            served: (_orgId: KinOrgId, decided = true) =>
+              Effect.succeed(!decided || seal.on ? allowedHosts : KIN_VISUAL_OPEN),
           }),
         ),
       );
@@ -368,9 +369,16 @@ describe("Kin chat file URLs", () => {
       );
       // Nothing was stored: the page still waits for everyone without their own tap.
       expect((yield* page("?frame=1", frame)).policy).toBe(closed);
-      // A decision that can't be found keeps the page waiting.
+      // A page with no kept decision (made before they were kept) is shown as it always was:
+      // the owner's allowed hosts only, sealed or not, and nothing to tap.
       yield* sql`DELETE FROM kin_visual_outside WHERE attachment_id = ${visualId}`;
-      expect((yield* page("?frame=1", frame)).policy).toBe(closed);
+      for (const on of [true, false]) {
+        seal.on = on;
+        const old = yield* page("?frame=1", frame);
+        expect(old.policy).toBe(kinVisualContentSecurityPolicy("page", ["tiles.example.com"]));
+        expect(old.body).not.toBe("<!doctype html><title>Waiting</title>");
+        expect((yield* page("")).body).toBe(KIN_VISUAL_OUTER_DOCUMENT);
+      }
       // A sources lookup that fails serves the page as one that waits: none of it is sent.
       sourcesFail.on = true;
       const unread = yield* page("?frame=1", frame);
