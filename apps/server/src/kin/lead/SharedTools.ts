@@ -412,9 +412,8 @@ export const toolRefusal = Effect.fn("KinSharedTools.refusal")(
     }
     if ((yield* effectiveAudience(turn)) === "owner_only") return undefined;
     if (yield* sharedToolAllowed(turn, name, args)) return undefined;
-    if (name === "kin_connection_tools" || name === "kin_connection_call") {
-      const named = field(args, "connection");
-      const closed = yield* closedToTeammates(turn, typeof named === "string" ? named : undefined);
+    if (name === "kin_connection_tools" && field(args, "connection") === undefined) {
+      const closed = yield* closedToTeammates(turn);
       if (closed !== undefined) return closed;
     }
     return refusal;

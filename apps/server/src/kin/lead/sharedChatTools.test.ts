@@ -56,7 +56,6 @@ import * as Lead from "./LeadMemory.ts";
 import { handlers as leadHandlers } from "./mcp/handlers.ts";
 import { KinLeadToolkit } from "./mcp/tools.ts";
 import * as ConnectionsMcp from "../connections/mcp.ts";
-import { CLOSED_TO_TEAMMATES } from "../connections/ConnectionsService.ts";
 import { CLOSED_TO_TEAMMATES_UNNAMED } from "../connections/turnMailbox.ts";
 import { PRIVATE_DESTINATION, PRIVATE_UNOPENED, SHARED_REFUSAL } from "./Audience.ts";
 import { KinChatToolkit, handlers as chatHandlers } from "../mcp/KinChatToolkit.ts";
@@ -722,15 +721,17 @@ it.effect(
               ["kin_connection_tools", {}],
               ["kin_connection_tools", { connection: "PostHog" }],
               ["kin_connection_call", { connection: "posthog", tool: "list_orders" }],
+              ["kin_connection_tools", { connection: "Invented Nothing" }],
             ] as const,
             ([name, args]) => call(name, args),
           );
         });
-        // Named, it says which; unnamed, it says why without naming it to the teammates reading.
+        // Unnamed, it says why without naming it; named, it answers as a name that matches
+        // nothing, so a guess confirms no connection to the teammates reading.
         const [alone, ...named] = yield* asksInGroup(owner);
         assert.deepStrictEqual(alone, { ok: false, text: CLOSED_TO_TEAMMATES_UNNAMED });
-        for (const refused of named)
-          assert.deepStrictEqual(refused, { ok: false, text: CLOSED_TO_TEAMMATES("PostHog") });
+        for (const refused of named) assert.deepStrictEqual(refused, named.at(-1));
+        assert.notInclude(JSON.stringify(named), "PostHog");
         const zoya = { _tag: "person", orgId, personId: KinPersonId.make("zoya") } as const;
         for (const refused of yield* asksInGroup(zoya))
           assert.deepStrictEqual(refused, { ok: false, text: SHARED_REFUSAL });
@@ -740,17 +741,16 @@ it.effect(
           VALUES (${orgId}, 'conn-sentry', 'sentry', 'Sentry', 'remote',
             'https://mcp.sentry.example/mcp', 'mcp.sentry.example', 'key', 'closed', 'active',
             0, 0, 0)`;
-        const [unnamed, byName, called] = yield* asksInGroup(owner);
+        const [unnamed, byName, called, none] = yield* asksInGroup(owner);
         assert.deepStrictEqual(unnamed, { ok: false, text: SHARED_REFUSAL });
-        assert.deepStrictEqual(byName, { ok: false, text: CLOSED_TO_TEAMMATES("PostHog") });
-        assert.deepStrictEqual(called, { ok: false, text: CLOSED_TO_TEAMMATES("PostHog") });
+        assert.deepStrictEqual([byName, called], [none, none]);
       }).pipe(Effect.provide(layer)),
     ),
 );
 
-it.effect(
-  "through the agent's tools, a turn told a held call's answer in the owner's own chat can't post it into a group a teammate reads",
-  () =>
+it.effect.each(["owner", "co-owner"] as const)(
+  "through the agent's tools, a turn told a held call's answer in the %s's own chat can't post it into a group a teammate reads",
+  (confirmer) =>
     Effect.andThen(
       TestClock.setTime(Date.UTC(2026, 10, 16, 6)),
       Effect.gen(function* () {
@@ -815,7 +815,35 @@ it.effect(
           VALUES (${orgId}, 'held-call', 'conn-posthog', 'list_orders', 'pin', '{}', ${chief},
             'asked-wake', ${group}, 'held-card', 'sent', ${JSON.stringify({ quoted: RESULT })},
             0, 0, 0, ${owner.personId}, 1)`;
-        // The turn its answer wakes, in her own chat.
+        // A co-owner's own chat, made for the answer as `KinAsks` makes it: just her and the agent.
+        const confirmerId =
+          confirmer === "owner" ? owner.personId : KinPersonId.make("invented-coowner");
+        let confirmerChat = ownerChat;
+        if (confirmer === "co-owner") {
+          yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at,
+              access, time_zone)
+            VALUES (${confirmerId}, ${orgId}, 'coowner', 'Invented Coowner', ${at}, 'co_owner', 'UTC')`;
+          confirmerChat = KinChatId.make("coowner-own");
+          yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+            VALUES (${confirmerChat}, ${orgId}, 'direct', ${`${confirmerId}:${chief}`}, 0, ${at})`;
+          for (const [memberId, principal] of [
+            ["coowner-own-person", { _tag: "person", personId: confirmerId }],
+            ["coowner-own-agent", { _tag: "agent", agentId: chief }],
+          ] as const)
+            yield* repo.addMember({
+              orgId,
+              chatId: confirmerChat,
+              memberId: KinMemberId.make(memberId),
+              principal,
+              role: "member",
+              joinedAt: at,
+              leftAt: null,
+              mutedUntil: null,
+            });
+          yield* sql`UPDATE kin_connection_asks SET decided_by = ${confirmerId}
+            WHERE ask_id = 'held-call'`;
+        }
+        // The turn its answer wakes, in the confirmer's own chat.
         yield* startAgentWakeup({
           orgId,
           agentId: chief,
@@ -824,7 +852,7 @@ it.effect(
             ...base,
             _tag: "deferral.due",
             provenance: { _tag: "system" },
-            chatId: ownerChat,
+            chatId: confirmerChat,
             subject: { type: "ask", askId: "ASK-HELD", ending: "answered" },
             lateByMs: 0,
           }),

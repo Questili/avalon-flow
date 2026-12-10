@@ -443,6 +443,14 @@ function SendDetail(props: {
           {send.outcome.text}
         </Text>
       )}
+      {send.answer === null ? null : (
+        <Text
+          textRole="footnote"
+          className={send.answer.warn ? "text-warning-foreground" : "text-foreground-muted"}
+        >
+          {send.answer.text}
+        </Text>
+      )}
     </View>
   );
 }

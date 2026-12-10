@@ -296,8 +296,8 @@ const heldCall = (tool: string, does: string | undefined, args: Record<string, u
 };
 
 const SHOTS = import.meta.env.VITE_KIN_SHOTS as string | undefined;
-/** A held call an owner-level person confirmed, settled with what the host says of its answer. */
-const ran = (reason: string | null) => {
+/** A held call an owner-level person confirmed, settled with where its answer went. */
+const ran = (status: "elsewhere" | "archived") => {
   const held = heldCall("list_orders", "Lists recent customer orders.", {}) as KinWidget;
   const drawn = held.state as { send: Record<string, unknown> };
   return {
@@ -315,32 +315,52 @@ const ran = (reason: string | null) => {
       },
       send: {
         ...drawn.send,
-        outcome: { state: "sent", reason, at: "2026-11-19T09:01:00.000Z" },
+        outcome: {
+          state: "sent",
+          reason: null,
+          at: "2026-11-19T09:01:00.000Z",
+          answer: { status, personId: "mira", name: "Mira", agentId: "chief", agent: "Chief" },
+        },
       },
     },
   } as never;
 };
-const ELSEWHERE = "It ran. Its answer is in Mira's own chat with Chief.";
-const NOWHERE = "It ran. Its answer wasn't given to Mira: their chat with Chief is archived.";
+const ELSEWHERE = "Its answer is in Mira's own chat with Chief.";
+const NOWHERE = "Its answer wasn't given to Mira: their chat with Chief is archived.";
 
-it("a held call that ran says where its answer went, or why it went nowhere", async () => {
+it("a held call that ran says where its answer went, and warns when it went nowhere", async () => {
   setup();
-  await using screen = await render(view(ran(NOWHERE)));
-  await expect.element(screen.getByText(NOWHERE)).toBeVisible();
-  await screen.rerender(view(ran(ELSEWHERE)));
-  await expect.element(screen.getByText(ELSEWHERE)).toBeVisible();
+  await using screen = await render(view(ran("archived")));
+  await expect.element(screen.getByText("Sent")).toBeVisible();
+  const nowhere = screen.getByText(NOWHERE);
+  await expect.element(nowhere).toBeVisible();
+  expect(nowhere.element().className).toContain("text-warning-foreground");
+  await screen.rerender(view(ran("elsewhere")));
+  const elsewhere = screen.getByText(ELSEWHERE);
+  await expect.element(elsewhere).toBeVisible();
+  expect(elsewhere.element().className).toContain("text-muted-foreground");
+});
+
+it("the line is in the reader's language", async () => {
+  setup();
+  await using screen = await render(view(ran("archived")), { locale: "de" });
+  await expect
+    .element(
+      screen.getByText("Mira hat die Antwort nicht erhalten: der Chat mit Chief ist archiviert."),
+    )
+    .toBeVisible();
 });
 
 it.runIf(SHOTS !== undefined)(
   "draws a held call's settled card, light and dark, wide and narrow",
   async () => {
     setup();
-    await using screen = await render(view(ran(NOWHERE)));
-    for (const [name, reason] of [
-      ["nowhere", NOWHERE],
-      ["elsewhere", ELSEWHERE],
+    await using screen = await render(view(ran("archived")));
+    for (const [name, status] of [
+      ["nowhere", "archived"],
+      ["elsewhere", "elsewhere"],
     ] as const) {
-      await screen.rerender(view(ran(reason)));
+      await screen.rerender(view(ran(status)));
       for (const width of [1100, 390]) {
         await page.viewport(width, 700);
         for (const dark of [false, true]) {

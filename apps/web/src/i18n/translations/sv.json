@@ -2873,6 +2873,7 @@
     " manuellt; det kan inte uppdatera sig självt."
   ],
   "eb5348123c451d7e": [["host"], " kom inte tillbaka med en kompatibel version av T3 Code."],
+  "0e3501f07c683124": "Den här enheten har loggats ut. En ny parkopplingslänk loggar in den igen, om ingen loggade ut den med avsikt: då måste värdens ägare först släppa in den igen.",
   "967e098b5f1cd486": "Tillgänglig",
   "7ca97056e5a14fad": "Offline",
   "e5178e2feb17b236": "Ansluter...",
@@ -3004,7 +3005,11 @@
   "7fe4471856cfe9aa": "Coding helpers",
   "5aea5cde51fae956": "Nightly memory pass",
   "aa73349157e5ca67": "Other work",
+  "61afec83d0cc1f92": "Uppdatera Avalon Flow för att se det här kortet.",
   "8824f67a27e92e6e": ["Inget nytt att rapportera (", ["at"], ")."],
+  "46215f972e430c49": "Gäst",
+  "cf96c16d2ed21fcc": "Medlem",
+  "c269e209043238c5": "Visa mer",
   "924b3f7a279da83f": ["Ändrat efter läsning: ", ["source"]],
   "5558452323257b22": "Right away",
   "85595fb4aeaf441b": "After 6 hours",
@@ -3035,6 +3040,179 @@
         "other": [["count"], " fält"]
       }
     ]
+  ],
+  "f3541a4ed60d9073": "Om det inte gick iväg kan en oskickad kopia fortfarande ligga i brevlådans utkast; ta bort den där så att den inte skickas av misstag.",
+  "75b52e7f68bb0432": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Det här mejlet gick ",
+          ["time"],
+          " och finns i kontots skickade mejl; att bocka i och bekräfta skickar en andra kopia."
+        ],
+        "today": [
+          "Det här mejlet gick kl. ",
+          ["time"],
+          " och finns i kontots skickade mejl; att bocka i och bekräfta skickar en andra kopia."
+        ]
+      }
+    ]
+  ],
+  "12fc5a5e45b8a917": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Ett mejl ”",
+          ["subject"],
+          "” gick ",
+          ["time"],
+          " och finns i kontots skickade mejl; att bocka i och bekräfta skickar en andra kopia."
+        ],
+        "today": [
+          "Ett mejl ”",
+          ["subject"],
+          "” gick kl. ",
+          ["time"],
+          " och finns i kontots skickade mejl; att bocka i och bekräfta skickar en andra kopia."
+        ]
+      }
+    ]
+  ],
+  "8e4790361b73c0f5": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Ett mejl ”",
+          ["subject"],
+          "” till ",
+          ["to"],
+          " gick ",
+          ["time"],
+          " och finns i kontots skickade mejl; att bocka i och bekräfta skickar en andra kopia."
+        ],
+        "today": [
+          "Ett mejl ”",
+          ["subject"],
+          "” till ",
+          ["to"],
+          " gick kl. ",
+          ["time"],
+          " och finns i kontots skickade mejl; att bocka i och bekräfta skickar en andra kopia."
+        ]
+      }
+    ]
+  ],
+  "d2d223cfb7a75b2d": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Ett tidigare försök med det här mejlet ",
+          ["time"],
+          " kan redan ha gått iväg. Kolla kontots skickade mejl innan du bekräftar."
+        ],
+        "today": [
+          "Ett tidigare försök med det här mejlet kl. ",
+          ["time"],
+          " kan redan ha gått iväg. Kolla kontots skickade mejl innan du bekräftar."
+        ]
+      }
+    ]
+  ],
+  "042511628310f0be": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Ett mejl ”",
+          ["subject"],
+          "” ",
+          ["time"],
+          " kan redan ha gått iväg. Kolla kontots skickade mejl innan du bekräftar."
+        ],
+        "today": [
+          "Ett mejl ”",
+          ["subject"],
+          "” kl. ",
+          ["time"],
+          " kan redan ha gått iväg. Kolla kontots skickade mejl innan du bekräftar."
+        ]
+      }
+    ]
+  ],
+  "5fb930be6c310506": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Ett mejl ”",
+          ["subject"],
+          "” till ",
+          ["to"],
+          " ",
+          ["time"],
+          " kan redan ha gått iväg. Kolla kontots skickade mejl innan du bekräftar."
+        ],
+        "today": [
+          "Ett mejl ”",
+          ["subject"],
+          "” till ",
+          ["to"],
+          " kl. ",
+          ["time"],
+          " kan redan ha gått iväg. Kolla kontots skickade mejl innan du bekräftar."
+        ]
+      }
+    ]
+  ],
+  "f3e88408e842ab40": [
+    "Svaret finns i den egna chatten mellan ",
+    ["name"],
+    " och ",
+    ["agent"],
+    "."
+  ],
+  "4cd852c2326c20d6": [
+    "Svaret gavs inte till ",
+    ["name"],
+    ": personen är inte längre ägare eller delägare."
+  ],
+  "030e1e1fd50ca173": ["Svaret gavs inte till ", ["name"], ": ", ["agent"], " är avvecklad."],
+  "e5ec062181bbba1d": [
+    "Svaret gavs inte till ",
+    ["name"],
+    ": chatten med ",
+    ["agent"],
+    " är arkiverad."
+  ],
+  "15c84e3a37655ec0": [
+    "Svaret gavs inte till ",
+    ["name"],
+    ": personen har lämnat chatten med ",
+    ["agent"],
+    "."
+  ],
+  "da4f52a5a37f30c0": ["Svaret gavs inte till ", ["name"], ": ", ["agent"], " har lämnat chatten."],
+  "51ca55c5ceef8d83": [
+    "Svaret gavs inte till ",
+    ["name"],
+    ": någon annan läser nu chatten med ",
+    ["agent"],
+    "."
+  ],
+  "c37e740b206315b7": [
+    "Svaret gavs inte till ",
+    ["name"],
+    ": Avalon Flow kunde inte lämna över det."
   ],
   "206ff8e10efce204": [["name"], " bad om det här."],
   "f5738fd6d5921355": "Det kan skicka pengar, så det väntar på en ägare eller delägare.",
@@ -3077,6 +3255,10 @@
   "843b64bbd73c0b0d": "Ändrat sedan du tillät det.",
   "677be0e3ca6860e2": "Ändrat sedan du tillät det, och skickar pengar. Med ”Allowed” körs det utan ditt tryck.",
   "e8fe244ac0b83be1": "Ändrat sedan du tillät det, och skickar e-post. Med ”Allowed” körs det utan ditt tryck.",
+  "47afa9d5b496e9ed": "Stäng in diagram",
+  "c9512fd45cb7885a": "Av. Diagram som dina agenter gör kan läsa in kartor, bilder och data från vilken webbplats som helst, och den webbplatsen kan se vad diagrammet visar.",
+  "a3b2c4d09d885cda": "På. Diagram läser bara in från webbplatserna du tillåter nedan.",
+  "2ff3b8863ef46ac7": "Kunde inte ändra det.",
   "7a94d3e20ed28d55": "En händelse utan andra gäster kan köras utan ett tryck i din huvudkalender (utan att kontrollera dess delning) och i en annan kalender du äger när dess delning kan läsas och inte visar någon annan. En återkommande serie kan fortfarande fråga; allt med en annan gäst, i en delad kalender eller när delningen inte kan läsas frågar dig först.",
   "7ccf96c0cc4cca88": "Ta bort en händelse",
   "6643608ded5cc876": "Tacka nej till en inbjudan",
@@ -3399,6 +3581,9 @@
   "71b1951ffc6117ec": "Läs in bild",
   "6d5cdc308bd183bd": "Läs in video",
   "521b2dd933d7da72": "Läs in ljud",
+  "2574a5c2b53cb19e": "En agent gjorde det här efter att ha läst externt innehåll, så inget utifrån läses in förrän du tillåter det.",
+  "13c0a1457e929e24": "Läs in externt innehåll",
+  "2e35fff2f6b1b1e6": "Kunde inte läsa in det.",
   "15ede662e5570f7f": "Dina egna anslutningar",
   "eb39d46ff8c3cedc": "Anslut en egen tjänst, till exempel din egen analys eller en kurirportal. Bara dina agenter använder den, och bara i din egen chatt med dem.",
   "6859517f2eba4c49": "Bara dina agenter använder dessa, och bara i din egen chatt med dem: aldrig i en grupp eller i någon annans chatt. Ägaren och delägarna kan se varje anslutning och ta bort den, men aldrig se nyckeln.",
@@ -3536,7 +3721,6 @@
   "bc85f8ac74fbe2e7": "Be ägaren eller en delägare att slå på Kunder åt dig.",
   "7492fd301af0b2f8": "Dra ett kort till en annan kolumn, eller tryck Skift och en piltangent, för att flytta det.",
   "f1a92226021b1db2": "Privat",
-  "c269e209043238c5": "Visa mer",
   "d453bcb723e74fdf": "Uppdatera Avalon Flow för att se den här delen.",
   "c0efcb6ab9159a8f": "Den här finns inte i det här utrymmet.",
   "7c3c66ec1700c36c": "Vunna och förlorade",
@@ -3555,6 +3739,39 @@
   "401c73a6f27db756": "Det gick inte att läsa in hur affärerna går",
   "27b90497293caf28": "Det gick inte att läsa in vad vi hör",
   "feb78818de3e0a2c": "Inga affärer att räkna för det här valet. Rensa det för att se allas.",
+  "c3f3e8be67d68cf9": "Försök igen",
+  "3f26df4c4183171b": "Försöker igen …",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "en agent till",
+        "other": [["count"], " andra agenter"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "bakgrundsarbete",
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Pausat, men det här körs fortfarande: ", ["names"], "."],
+        "other": ["Pausat, men de här körs fortfarande: ", ["names"], "."]
+      }
+    ]
+  ],
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Pausat, men det här körs fortfarande: ", ["names"], ". Försök igen."],
+        "other": ["Pausat, men de här körs fortfarande: ", ["names"], ". Försök igen."]
+      }
+    ]
+  ],
   "f53c9ccd93f89ca4": "Stoppa agenterna i den här chatten?",
   "55557f4866d7f245": ["Stoppa ", ["name"], "?"],
   "faa5aaa4d6ba348c": "Det här stoppar bara agenter som arbetar i den här chatten. Det påverkar inte personerna här eller deras meddelanden.",
@@ -10647,8 +10864,6 @@
   "ec5e89ce54bc1048": "Skapa länk",
   "e2b5f170e6809236": [["guestName"], " är gäst"],
   "012e3236dca5e881": "Gästlänken är aktiv",
-  "46215f972e430c49": "Gäst",
-  "cf96c16d2ed21fcc": "Medlem",
   "360366a33f235a20": [
     [
       "count",
@@ -23716,180 +23931,5 @@
   "8a7fde7c3ead39fc": "Granskningsguiden är klar",
   "6d7f7e9d1c304fbf": "Granskningsguiden misslyckades",
   "3c0251c48f1b09b1": "Öppna guiden",
-  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide",
-  "c3f3e8be67d68cf9": "Försök igen",
-  "3f26df4c4183171b": "Försöker igen …",
-  "c2ad0a7fa1f605a6": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "en agent till",
-        "other": [["count"], " andra agenter"]
-      }
-    ]
-  ],
-  "52b9404fbbfe3839": "bakgrundsarbete",
-  "036266c44af1f770": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Pausat, men det här körs fortfarande: ", ["names"], ". Försök igen."],
-        "other": ["Pausat, men de här körs fortfarande: ", ["names"], ". Försök igen."]
-      }
-    ]
-  ],
-  "677d0f330b4d8ca1": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Pausat, men det här körs fortfarande: ", ["names"], "."],
-        "other": ["Pausat, men de här körs fortfarande: ", ["names"], "."]
-      }
-    ]
-  ],
-  "0e3501f07c683124": "Den här enheten har loggats ut. En ny parkopplingslänk loggar in den igen, om ingen loggade ut den med avsikt: då måste värdens ägare först släppa in den igen.",
-  "47afa9d5b496e9ed": "Stäng in diagram",
-  "c9512fd45cb7885a": "Av. Diagram som dina agenter gör kan läsa in kartor, bilder och data från vilken webbplats som helst, och den webbplatsen kan se vad diagrammet visar.",
-  "a3b2c4d09d885cda": "På. Diagram läser bara in från webbplatserna du tillåter nedan.",
-  "2ff3b8863ef46ac7": "Kunde inte ändra det.",
-  "2574a5c2b53cb19e": "En agent gjorde det här efter att ha läst externt innehåll, så inget utifrån läses in förrän du tillåter det.",
-  "13c0a1457e929e24": "Läs in externt innehåll",
-  "2e35fff2f6b1b1e6": "Kunde inte läsa in det.",
-  "61afec83d0cc1f92": "Uppdatera Avalon Flow för att se det här kortet.",
-  "f3541a4ed60d9073": "Om det inte gick iväg kan en oskickad kopia fortfarande ligga i brevlådans utkast; ta bort den där så att den inte skickas av misstag.",
-  "75b52e7f68bb0432": [
-    [
-      "day",
-      "select",
-      {
-        "other": [
-          "Det här mejlet gick ",
-          ["time"],
-          " och finns i kontots skickade mejl; att bocka i och bekräfta skickar en andra kopia."
-        ],
-        "today": [
-          "Det här mejlet gick kl. ",
-          ["time"],
-          " och finns i kontots skickade mejl; att bocka i och bekräfta skickar en andra kopia."
-        ]
-      }
-    ]
-  ],
-  "12fc5a5e45b8a917": [
-    [
-      "day",
-      "select",
-      {
-        "other": [
-          "Ett mejl ”",
-          ["subject"],
-          "” gick ",
-          ["time"],
-          " och finns i kontots skickade mejl; att bocka i och bekräfta skickar en andra kopia."
-        ],
-        "today": [
-          "Ett mejl ”",
-          ["subject"],
-          "” gick kl. ",
-          ["time"],
-          " och finns i kontots skickade mejl; att bocka i och bekräfta skickar en andra kopia."
-        ]
-      }
-    ]
-  ],
-  "8e4790361b73c0f5": [
-    [
-      "day",
-      "select",
-      {
-        "other": [
-          "Ett mejl ”",
-          ["subject"],
-          "” till ",
-          ["to"],
-          " gick ",
-          ["time"],
-          " och finns i kontots skickade mejl; att bocka i och bekräfta skickar en andra kopia."
-        ],
-        "today": [
-          "Ett mejl ”",
-          ["subject"],
-          "” till ",
-          ["to"],
-          " gick kl. ",
-          ["time"],
-          " och finns i kontots skickade mejl; att bocka i och bekräfta skickar en andra kopia."
-        ]
-      }
-    ]
-  ],
-  "d2d223cfb7a75b2d": [
-    [
-      "day",
-      "select",
-      {
-        "other": [
-          "Ett tidigare försök med det här mejlet ",
-          ["time"],
-          " kan redan ha gått iväg. Kolla kontots skickade mejl innan du bekräftar."
-        ],
-        "today": [
-          "Ett tidigare försök med det här mejlet kl. ",
-          ["time"],
-          " kan redan ha gått iväg. Kolla kontots skickade mejl innan du bekräftar."
-        ]
-      }
-    ]
-  ],
-  "042511628310f0be": [
-    [
-      "day",
-      "select",
-      {
-        "other": [
-          "Ett mejl ”",
-          ["subject"],
-          "” ",
-          ["time"],
-          " kan redan ha gått iväg. Kolla kontots skickade mejl innan du bekräftar."
-        ],
-        "today": [
-          "Ett mejl ”",
-          ["subject"],
-          "” kl. ",
-          ["time"],
-          " kan redan ha gått iväg. Kolla kontots skickade mejl innan du bekräftar."
-        ]
-      }
-    ]
-  ],
-  "5fb930be6c310506": [
-    [
-      "day",
-      "select",
-      {
-        "other": [
-          "Ett mejl ”",
-          ["subject"],
-          "” till ",
-          ["to"],
-          " ",
-          ["time"],
-          " kan redan ha gått iväg. Kolla kontots skickade mejl innan du bekräftar."
-        ],
-        "today": [
-          "Ett mejl ”",
-          ["subject"],
-          "” till ",
-          ["to"],
-          " kl. ",
-          ["time"],
-          " kan redan ha gått iväg. Kolla kontots skickade mejl innan du bekräftar."
-        ]
-      }
-    ]
-  ]
+  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide"
 }

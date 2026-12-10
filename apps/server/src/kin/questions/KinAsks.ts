@@ -52,6 +52,7 @@ import { DAY_MS } from "../durations.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
 import {
+  confirmerLane,
   heldCallIn,
   heldCallOutcome,
   heldCallText,
@@ -404,15 +405,6 @@ const opened = Effect.fn("KinAsks.opened")(function* (row: AskRow) {
   };
 });
 
-/** Why a confirmed held call's answer stayed undelivered (`confirmerLane`). */
-export type ConfirmerUndelivered =
-  | "demoted"
-  | "retired"
-  | "archived"
-  | "person_left"
-  | "agent_left"
-  | "other_reader";
-
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const repo = yield* KinChatRepository;
@@ -520,6 +512,7 @@ const make = Effect.gen(function* () {
         AND ma.principal_kind = 'agent' AND ma.agent_id = ${agentId}
         AND ma.left_at IS NULL
       WHERE c.org_id = ${orgId} AND c.kind = 'direct' AND c.archived_at IS NULL
+        AND c.direct_key = ${LeadAccess.directKey(personId, agentId)}
       LIMIT 1`;
     if (found !== undefined) return found.chatId;
     const [lead] = yield* sql<{
@@ -559,45 +552,6 @@ const make = Effect.gen(function* () {
       yield* hub.publish({ type: "chat.created", orgId, chat: direct });
     }
     return direct.chatId;
-  });
-
-  /**
-   * Where a confirmed held call's answer goes: the confirmer's own chat with the agent, while they
-   * are owner level, the agent is live and in it, and nobody else reads it; else why it can't.
-   */
-  const confirmerLane = Effect.fnUntraced(function* (
-    orgId: KinOrgId,
-    agentId: KinAgentId,
-    personId: KinPersonId,
-    now: number,
-  ) {
-    const undelivered = (why: ConfirmerUndelivered) => ({ _tag: "undelivered" as const, why });
-    if (!(yield* ownerLevel(orgId, personId))) return undelivered("demoted");
-    const [agent] = yield* sql<{ retired: number }>`SELECT (retired_at IS NOT NULL) AS retired
-      FROM kin_agents WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
-    if (agent === undefined || agent.retired === 1) return undelivered("retired");
-    const [chat] = yield* sql<{
-      chatId: KinChatId;
-      archived: number;
-      personIn: number;
-      agentIn: number;
-      others: number;
-    }>`SELECT c.chat_id AS "chatId", (c.archived_at IS NOT NULL) AS archived,
-        EXISTS (SELECT 1 FROM kin_chat_members m WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id
-          AND m.person_id = ${personId} AND m.left_at IS NULL) AS "personIn",
-        EXISTS (SELECT 1 FROM kin_chat_members m WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id
-          AND m.principal_kind = 'agent' AND m.agent_id = ${agentId} AND m.left_at IS NULL) AS "agentIn",
-        EXISTS (SELECT 1 FROM kin_chat_members m WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id
-          AND m.person_id IS NOT NULL AND m.person_id <> ${personId} AND m.left_at IS NULL) AS others
-      FROM kin_chats c WHERE c.org_id = ${orgId} AND c.kind = 'direct'
-        AND c.direct_key = ${LeadAccess.directKey(personId, agentId)}`;
-    if (chat === undefined)
-      return { _tag: "delivered" as const, chatId: yield* ownChat(orgId, agentId, personId, now) };
-    if (chat.archived === 1) return undelivered("archived");
-    if (chat.personIn === 0) return undelivered("person_left");
-    if (chat.agentIn === 0) return undelivered("agent_left");
-    if (chat.others === 1) return undelivered("other_reader");
-    return { _tag: "delivered" as const, chatId: chat.chatId };
   });
 
   const outbox = Effect.fn("KinAsks.outbox")(function* (
@@ -714,10 +668,14 @@ const make = Effect.gen(function* () {
       yield* outbox(row, "answered", now, "settled-asker", undefined, shown);
       return undefined;
     }
-    const lane = yield* confirmerLane(row.orgId, row.agentId, confirmer, now);
+    const first = yield* confirmerLane(row.orgId, row.agentId, confirmer);
+    // None yet: one is made for it, and the rule is read again on the chat it made.
+    if (first._tag === "missing") yield* ownChat(row.orgId, row.agentId, confirmer, now);
+    const lane =
+      first._tag === "missing" ? yield* confirmerLane(row.orgId, row.agentId, confirmer) : first;
     if (lane._tag === "delivered")
       yield* outbox(row, "answered", now, "settled-asker", undefined, shown, lane.chatId);
-    return { ...lane, agentName: row.agentName };
+    return lane;
   }, context);
 
   const tellSend = Effect.fn("KinAsks.tellSend")(function* (

@@ -885,8 +885,8 @@ describe("choice cards", () => {
     ]);
   });
 
-  it("shows what the host says of a sent call's answer, and Sent where it says nothing", () => {
-    const call = (reason: string | null) =>
+  it("says where a sent held call's answer went, and warns when it went nowhere", () => {
+    const call = (answer?: Record<string, string>) =>
       choice({
         revision: 3,
         state: {
@@ -900,14 +900,30 @@ describe("choice cards", () => {
             subject: "list_orders",
             body: "{}",
             attachments: [],
-            outcome: { state: "sent", reason, at: "2026-11-08T09:06:00.000Z" },
+            outcome: {
+              state: "sent",
+              reason: null,
+              at: "2026-11-08T09:06:00.000Z",
+              ...(answer === undefined ? {} : { answer }),
+            },
           },
         },
-      }).send?.outcome;
-    const away = "It ran. Its answer wasn't given to Mira: their chat with Chief is archived.";
-    expect([call(null), call(away)]).toEqual([
-      { tone: "ok", text: "Sent" },
-      { tone: "ok", text: away },
+      }).send;
+    const who = { personId: "mira", name: "Mira", agentId: "chief", agent: "Chief" };
+    expect(
+      [call(), call({ ...who, status: "archived" }), call({ ...who, status: "elsewhere" })].map(
+        (send) => [send?.outcome, send?.answer],
+      ),
+    ).toEqual([
+      [{ tone: "ok", text: "Sent" }, null],
+      [
+        { tone: "ok", text: "Sent" },
+        { warn: true, text: "Its answer wasn't given to Mira: their chat with Chief is archived." },
+      ],
+      [
+        { tone: "ok", text: "Sent" },
+        { warn: false, text: "Its answer is in Mira's own chat with Chief." },
+      ],
     ]);
   });
 
@@ -2346,6 +2362,7 @@ describe("kinSendTapOwner", () => {
     noBank: null,
     folds: true,
     outcome: null,
+    answer: null,
     edit: null,
     edited: null,
     mayHaveGone: null,

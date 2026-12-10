@@ -1,6 +1,8 @@
 import {
+  KinAgentId,
   KinMessageId,
   KinPersonId,
+  type KinChatId,
   type KinEventId,
   type KinOrgId,
   type KinWidgetId,
@@ -9,7 +11,8 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { ownerLevelSql } from "../people/KinAccess.ts";
+import { ownerLevel } from "../people/KinAccess.ts";
+import { directKey } from "./LeadAccess.ts";
 
 export const CardTapAnswer = Schema.Struct({
   personId: KinPersonId,
@@ -168,11 +171,58 @@ export const heldCallText = (call: {
   }
 };
 
+/** Why a confirmed held call's answer isn't given to its confirmer (`confirmerLane`). */
+export type ConfirmerUndelivered =
+  | "demoted"
+  | "retired"
+  | "archived"
+  | "person_left"
+  | "agent_left"
+  | "other_reader";
+
+/**
+ * The one rule for where a confirmed held call's answer may go: the confirmer's own chat with the
+ * agent, while they are owner level, the agent is live and in it, and nobody else reads it; else
+ * why not. `missing` when they have no such chat yet, so one is made for it.
+ */
+export const confirmerLane = Effect.fn("KinLeadDelivery.confirmerLane")(function* (
+  orgId: KinOrgId,
+  agentId: string,
+  personId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const undelivered = (why: ConfirmerUndelivered) => ({ _tag: "undelivered" as const, why });
+  if (!(yield* ownerLevel(orgId, KinPersonId.make(personId)))) return undelivered("demoted");
+  const [agent] = yield* sql<{ retired: number }>`SELECT (retired_at IS NOT NULL) AS retired
+    FROM kin_agents WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
+  if (agent === undefined || agent.retired === 1) return undelivered("retired");
+  const [chat] = yield* sql<{
+    chatId: KinChatId;
+    archived: number;
+    personIn: number;
+    agentIn: number;
+    others: number;
+  }>`SELECT c.chat_id AS "chatId", (c.archived_at IS NOT NULL) AS archived,
+      EXISTS (SELECT 1 FROM kin_chat_members m WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id
+        AND m.person_id = ${personId} AND m.left_at IS NULL) AS "personIn",
+      EXISTS (SELECT 1 FROM kin_chat_members m WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id
+        AND m.principal_kind = 'agent' AND m.agent_id = ${agentId} AND m.left_at IS NULL) AS "agentIn",
+      EXISTS (SELECT 1 FROM kin_chat_members m WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id
+        AND m.person_id IS NOT NULL AND m.person_id <> ${personId} AND m.left_at IS NULL) AS others
+    FROM kin_chats c WHERE c.org_id = ${orgId} AND c.kind = 'direct'
+      AND c.direct_key = ${directKey(KinPersonId.make(personId), KinAgentId.make(agentId))}`;
+  if (chat === undefined) return { _tag: "missing" as const };
+  if (chat.archived === 1) return undelivered("archived");
+  if (chat.personIn === 0) return undelivered("person_left");
+  if (chat.agentIn === 0) return undelivered("agent_left");
+  if (chat.others === 1) return undelivered("other_reader");
+  return { _tag: "delivered" as const, chatId: chat.chatId };
+});
+
 /**
  * The held call on an ask's card that a wake in `chatId` hears in full, result and all, with the
  * outside stamp stored beside that result. A teammate's: in the chat they asked from. An owner's,
- * held because others read the chat she asked in: only in the confirmer's own chat with the agent,
- * while they are owner level and read it alone with the agent, still live, in it. Undefined in any other chat.
+ * held because others read the chat she asked in: only where `confirmerLane` delivers it.
  */
 export const heldCallIn = Effect.fn("KinLeadDelivery.heldCallIn")(function* (
   orgId: KinOrgId,
@@ -190,33 +240,30 @@ export const heldCallIn = Effect.fn("KinLeadDelivery.heldCallIn")(function* (
     connection: string;
     decider: string | null;
     held: "teammate" | "shared";
+    decidedBy: string | null;
+    agentId: string;
+    askerChatId: string;
+    cardChatId: string;
   }>`SELECT k.state, k.reason, json_extract(k.result_json, '$.quoted') AS quoted,
       json_extract(k.result_json, '$.mayHaveGone') AS "mayHaveGone",
       CASE WHEN k.teammate_held = 1 THEN 'teammate' ELSE 'shared' END AS held,
       json_extract(k.result_json, '$.outside') AS outside, k.tool_name AS tool,
-      COALESCE(c.label, 'the connection') AS connection, p.display_name AS decider
+      COALESCE(c.label, 'the connection') AS connection, p.display_name AS decider,
+      k.decided_by AS "decidedBy", k.agent_id AS "agentId", a.asker_chat_id AS "askerChatId",
+      a.chat_id AS "cardChatId"
     FROM kin_asks a
     JOIN kin_connection_asks k ON k.org_id = a.org_id AND k.widget_id = a.widget_id
     LEFT JOIN kin_connections c ON c.org_id = k.org_id AND c.connection_id = k.connection_id
     LEFT JOIN kin_people p ON p.org_id = k.org_id AND p.person_id = k.decided_by
-    WHERE a.org_id = ${orgId} AND a.ask_id = ${askId} AND (
-      (k.teammate_held = 1 AND a.asker_chat_id = ${chatId} AND a.chat_id <> a.asker_chat_id)
-      OR (k.shared_held = 1 AND k.decided_by IS NOT NULL
-        AND ${sql.literal(ownerLevelSql("k.org_id", "k.decided_by"))}
-        AND EXISTS (SELECT 1 FROM kin_chats dc WHERE dc.org_id = k.org_id AND dc.chat_id = ${chatId}
-          AND dc.kind = 'direct' AND dc.archived_at IS NULL
-          AND dc.direct_key = k.decided_by || ':' || k.agent_id)
-        AND NOT EXISTS (SELECT 1 FROM kin_chat_members m WHERE m.org_id = k.org_id
-          AND m.chat_id = ${chatId} AND m.person_id IS NOT NULL AND m.person_id <> k.decided_by
-          AND m.left_at IS NULL)
-        AND EXISTS (SELECT 1 FROM kin_chat_members m WHERE m.org_id = k.org_id
-          AND m.chat_id = ${chatId} AND m.person_id = k.decided_by AND m.left_at IS NULL)
-        AND EXISTS (SELECT 1 FROM kin_chat_members m JOIN kin_agents a ON a.org_id = m.org_id
-          AND a.agent_id = m.agent_id AND a.retired_at IS NULL
-          WHERE m.org_id = k.org_id AND m.chat_id = ${chatId} AND m.agent_id = k.agent_id
-            AND m.left_at IS NULL)))
+    WHERE a.org_id = ${orgId} AND a.ask_id = ${askId}
+      AND (k.teammate_held = 1 OR k.shared_held = 1)
     ORDER BY k.proposed_at DESC, k.rowid DESC LIMIT 1`;
-  return call;
+  if (call === undefined) return undefined;
+  if (call.held === "teammate")
+    return call.askerChatId === chatId && call.cardChatId !== call.askerChatId ? call : undefined;
+  if (call.decidedBy === null) return undefined;
+  const lane = yield* confirmerLane(orgId, call.agentId, call.decidedBy);
+  return lane._tag === "delivered" && lane.chatId === chatId ? call : undefined;
 });
 
 /**
