@@ -296,6 +296,7 @@ describe("Settings → Stop all agents", () => {
     await stopAll();
     await expect.element(page.getByText(/^That didn.t go through\./)).toBeVisible();
     await expect.element(page.getByText("All agents are stopped.")).toBeVisible();
+    await snap("failed-nothing-left");
     expect(page.getByText(/still running/).elements()).toHaveLength(0);
   });
 
