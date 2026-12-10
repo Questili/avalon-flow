@@ -276,6 +276,22 @@ export const reachOf = (chain: ReadonlyArray<Row>): Reach => {
     gates: [...new Set(gatesOf(chain))].toSorted(),
   };
 };
+/**
+ * What the one rule reads of a plain file's own row (`reachOf`; `teamView.ts` `fileChainOpen`,
+ * `moneyOpen`), beyond its folders: a new file in the same folder with these is seen as it is.
+ */
+export const ownSight = (row: Row) => ({
+  audience: row.audience,
+  ownersOnly: row.ownersOnly === 1,
+  untrusted: row.untrusted === 1,
+});
+type OwnSight = ReturnType<typeof ownSight>;
+/** Two own sights alike in every part `ownSight` takes; neither given is alike too. */
+export const sameSight = (a: OwnSight | undefined, b: OwnSight | undefined) =>
+  a === undefined || b === undefined
+    ? a === b
+    : (Object.keys(a) as Array<keyof OwnSight>).every((key) => a[key] === b[key]);
+
 const ReachJson = Schema.fromJsonString(
   Schema.Struct({
     owners: Schema.Boolean,

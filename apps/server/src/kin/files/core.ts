@@ -88,11 +88,13 @@ import {
   type FilesActor,
   filingRole,
   type Kind,
+  ownSight,
   peopleOf,
   reachIn,
   released,
   roleRecord,
   type Row,
+  sameSight,
   sees,
   trashedIn,
   TRASH_MS,
@@ -4180,8 +4182,7 @@ export function build(
       name,
       mimeType,
       replace,
-      sight:
-        lent === undefined ? {} : { audience: lent.audience, ownersOnly: lent.ownersOnly === 1 },
+      sight: lent === undefined ? undefined : ownSight(lent),
     };
   });
 
@@ -4271,6 +4272,7 @@ export function build(
                 landed.row.ownersOnly !== place.row.ownersOnly ||
                 landed.row.untrusted !== place.row.untrusted ||
                 landed.replace !== place.replace ||
+                !sameSight(landed.sight, place.sight) ||
                 landed.name !== place.name ||
                 landed.mimeType !== place.mimeType ||
                 exceeds(reachOf(place.chain), reachOf(landed.chain))
