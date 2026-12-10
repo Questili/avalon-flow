@@ -5,6 +5,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import type { M } from "gt-i18n";
 import { useState } from "react";
 
+import { KIN_OFFLINE_NOT_SENT } from "../kinAnswers.ts";
 import { kinListSend } from "../kinLists.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
 import {
@@ -40,7 +41,10 @@ export function makeKinStopHooks<R, ER>(app: KinHookApp<R, ER>) {
     const pause = useAtomCommand(kinClient.orgPause, { reportFailure: false });
     const resume = useAtomCommand(kinClient.orgResume, { reportFailure: false });
     const [busy, setBusy] = useState<KinStopBusy>(null);
-    const [problem, setProblem] = useState<string | null>(null);
+    const [problem, setProblem] = useState<{
+      readonly text: string;
+      readonly partialPause: boolean;
+    } | null>(null);
     const refresh = () => registry.refresh(atom);
     const run = async (
       kind: "stop" | "resume",
@@ -50,7 +54,12 @@ export function makeKinStopHooks<R, ER>(app: KinHookApp<R, ER>) {
       setProblem(null);
       const outcome = await kinListSend({ online: () => kinHostConnected(environmentId), send });
       setBusy(null);
-      if (!outcome.ok) setProblem(outcome.problem);
+      // Only a pause the host answered can be the "some work is still running" failure.
+      if (!outcome.ok)
+        setProblem({
+          text: outcome.problem,
+          partialPause: kind === "stop" && outcome.problem !== KIN_OFFLINE_NOT_SENT,
+        });
       refresh();
     };
     const people = Option.getOrNull(AsyncResult.value(profiles))?.profiles ?? [];
@@ -59,7 +68,8 @@ export function makeKinStopHooks<R, ER>(app: KinHookApp<R, ER>) {
       read,
       canAct,
       busy,
-      problem,
+      problem: problem?.text ?? null,
+      problemIsPartialPause: problem?.partialPause ?? false,
       nameOf: (personId) =>
         people.find((profile) => profile.personId === personId)?.displayName ?? null,
       everyAgentPaused: kinPausedAgents(agents).every,

@@ -94,7 +94,7 @@ export function kinStillRunningLine(
       resolve(msg({ context: "an item in a list of work still running" })`background work`),
     );
   const names = formatConjunctionList(items, locale, resolve);
-  const total = items.length;
+  const total = left.names.length + left.unnamedAgents + (left.other ? 1 : 0);
   if (short)
     return resolve(
       msg`${plural({ total }, { "=1": part`Paused, but this is still running: ${{ names }}.`, other: part`Paused, but these are still running: ${{ names }}.` })}`,
@@ -144,6 +144,8 @@ export function kinStopRow(input: {
   readonly busy: KinStopBusy;
   /** Why the last stop or resume didn't go through (`kinListSend`), until the next one. */
   readonly problem: string | null;
+  /** The problem is the host's answer to a pause that left work running, which the row then names. */
+  readonly problemIsPartialPause?: boolean;
   readonly nameOf: (personId: string) => string | null;
   /** Each active agent is paused on its own page: none works, though the switch is off. */
   readonly everyAgentPaused?: boolean;
@@ -188,8 +190,8 @@ export function kinStopRow(input: {
           busy: busy !== null,
         }
       : null,
-    // A failure shows unless the row already names what still runs.
-    problem: left === null ? problem : null,
+    // A pause's own failure is dropped where the row names what still runs; any other shows.
+    problem: left !== null && input.problemIsPartialPause === true ? null : problem,
   };
 }
 

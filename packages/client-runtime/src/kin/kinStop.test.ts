@@ -41,7 +41,10 @@ const agentNames: Readonly<Record<string, string>> = { ledger: "Ledger", scout: 
 const row = (
   state: KinOrgState,
   options: Partial<
-    Pick<Parameters<typeof kinStopRow>[0], "canAct" | "busy" | "problem" | "everyAgentPaused">
+    Pick<
+      Parameters<typeof kinStopRow>[0],
+      "canAct" | "busy" | "problem" | "problemIsPartialPause" | "everyAgentPaused"
+    >
   > = {},
 ) => {
   const view = kinStopRow({
@@ -147,9 +150,16 @@ describe("the company stop switch", () => {
     const problem = "Avalon Flow is paused, but some running work could not be stopped. Try again.";
     // The host's read finds nothing running, or an older host doesn't say: the failure shows.
     expect(row(stopped(null), { problem })).toMatchObject({ stillRunning: null, problem });
-    expect(
-      row(stopped(null, { agents: [KinAgentId.make("ledger")], other: false }), { problem }),
-    ).toMatchObject({ stillRunning: { names: ["Ledger"] }, problem: null });
+    const running = stopped(null, { agents: [KinAgentId.make("ledger")], other: false });
+    expect(row(running, { problem, problemIsPartialPause: true })).toMatchObject({
+      stillRunning: { names: ["Ledger"] },
+      problem: null,
+    });
+    // A failed Resume, or a press that never left the device, still says so beside the names.
+    expect(row(running, { problem: "You're offline. Nothing was sent." })).toMatchObject({
+      stillRunning: { names: ["Ledger"] },
+      problem: "You're offline. Nothing was sent.",
+    });
   });
 
   it("counts running agents a member may not see as other agents", () => {
@@ -211,7 +221,7 @@ describe("the company stop switch", () => {
     expect(line(["Ledger"], 1, true)).toBe(
       "Paused, but these are still running: Ledger, another agent, and background work. Try again.",
     );
-    expect(line([], 2)).toBe("Paused, but this is still running: 2 other agents. Try again.");
+    expect(line([], 2)).toBe("Paused, but these are still running: 2 other agents. Try again.");
     expect(line([], 0, true)).toBe(
       "Paused, but this is still running: background work. Try again.",
     );
