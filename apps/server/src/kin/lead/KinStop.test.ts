@@ -46,6 +46,7 @@ import * as Routines from "../triggers/routines.ts";
 import { kinStopRule } from "./groupStop.ts";
 import * as KinEventQueue from "./KinEventQueue.ts";
 import * as KinStop from "./KinStop.ts";
+import { watchPausedRuns } from "./pauseWatch.ts";
 import * as WakeupRunner from "./WakeupRunner.ts";
 import { agentId, event, harness, orgId, seed } from "./WakeupRunner.testkit.ts";
 
@@ -896,7 +897,8 @@ describe("KinStop", () => {
         assert.lengthOf(stopLine, 1);
         assert.strictEqual(stopLine[0]!.body, KinStop.PAUSED_NOTICE);
         yield* stop.pause(owner, { orgId }).pipe(told);
-        assert.deepStrictEqual(touched, [`${orgId}:stop`]);
+        // Each press reads what still runs again, so every screen hears it, a repeat too.
+        assert.deepStrictEqual(touched, [`${orgId}:stop`, `${orgId}:stop`]);
         assert.isTrue(yield* stop.isPaused(orgId));
         const directChat = KinChatId.make("direct");
         const groupChat = KinChatId.make("renewals");
@@ -999,7 +1001,7 @@ describe("KinStop", () => {
           reason: null,
         });
         assert.deepStrictEqual(yield* stop.resume(owner, { orgId }).pipe(told), resumed);
-        assert.deepStrictEqual(touched, [`${orgId}:stop`, `${orgId}:stop`]);
+        assert.deepStrictEqual(touched, [`${orgId}:stop`, `${orgId}:stop`, `${orgId}:stop`]);
         assert.isFalse(yield* stop.isPaused(orgId));
         assert.deepStrictEqual(
           yield* sql`SELECT message_id AS id, body FROM kin_messages
@@ -1191,6 +1193,92 @@ describe("KinStop", () => {
         other: true,
       });
     }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
+  );
+
+  it.effect.each(["a retry stops it", "it ends on its own"] as const)(
+    "any reader sees what a pause left running until %s, then the pause line and a refresh",
+    (ending) =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const stop = yield* KinStop.KinStop;
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const touched: Array<string> = [];
+        const told = Effect.provideService(KinRefreshObserver, {
+          touch: (org, topic) => Effect.sync(() => void touched.push(`${org}:${topic}`)),
+        });
+        const stuck = ThreadId.make("kin-chat:stuck-session");
+        yield* launchThread(stuck);
+        yield* sql`INSERT INTO kin_agent_threads (thread_id, org_id, agent_id, started_at, ended_at)
+          VALUES (${stuck}, ${orgId}, ${agentId}, '2026-11-09T00:00:00.000Z', NULL)`;
+        yield* worker.drain();
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* stop.attach(
+              yield* KinStop.makeFanOut(yield* recordingRoutines([])).pipe(
+                Effect.provideService(ThreadManagement.ThreadManagementService, {
+                  ...threads,
+                  getThreadProjection: (threadId) =>
+                    threadId === stuck
+                      ? Effect.die("unreadable projection")
+                      : threads.getThreadProjection(threadId),
+                }),
+              ),
+            );
+            yield* Effect.flip(stop.pause(owner, { orgId }).pipe(told));
+          }),
+        );
+        // Any device, any time: the owner's read names the agent; a member hears only that work runs.
+        assert.deepStrictEqual((yield* stop.view(owner, orgId)).stillRunning, {
+          agents: [agentId],
+          other: false,
+        });
+        const memberId = KinPersonId.make("invented-member");
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+          VALUES (${memberId}, ${orgId}, 'invented-member', 'Invented Member', '2026-11-08T00:00:00.000Z')`;
+        const member = [{ _tag: "person" as const, orgId, personId: memberId }];
+        assert.deepStrictEqual((yield* stop.view(member, orgId)).stillRunning, {
+          agents: [],
+          other: true,
+        });
+        // Nothing says all stopped while it runs.
+        assert.isEmpty(
+          yield* sql`SELECT 1 FROM kin_messages WHERE org_id = ${orgId} AND body = ${KinStop.PAUSED_NOTICE}`,
+        );
+        assert.deepStrictEqual(touched, [`${orgId}:stop`]);
+
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* watchPausedRuns(stop).pipe(told);
+            if (ending === "a retry stops it") {
+              yield* stop.attach(yield* KinStop.makeFanOut(yield* recordingRoutines([])));
+              const again = yield* stop.pause(owner, { orgId }).pipe(told);
+              assert.notProperty(again, "stillRunning");
+            } else {
+              const projection = yield* threads.getThreadProjection(stuck);
+              yield* threads.interruptThread({
+                projectId: projection.thread.projectId,
+                threadId: stuck,
+                runId: projection.runs.at(-1)!.id,
+                commandId: CommandId.make("invented-provider-ends-it"),
+                reason: "Finished",
+              });
+            }
+            yield* worker.drain();
+            yield* TestClock.adjust("1 second");
+            assert.strictEqual(yield* lastRunStatus(stuck), "interrupted");
+            assert.notProperty(yield* stop.view(owner, orgId), "stillRunning");
+            assert.lengthOf(
+              yield* sql`SELECT 1 FROM kin_messages WHERE org_id = ${orgId} AND body = ${KinStop.PAUSED_NOTICE}`,
+              1,
+            );
+            // Screens heard it: the retry's own read, or the run's end, moved "stop" again.
+            assert.isAtLeast(touched.length, 2);
+            assert.isTrue(touched.every((one) => one === `${orgId}:stop`));
+          }),
+        );
+      }).pipe(Effect.provide(harness({ untilInterrupted: true })), provideDeterministicTestRuntime),
   );
 
   it.effect("a resume during a slow pause fan-out waits for it and leaves routines running", () =>
