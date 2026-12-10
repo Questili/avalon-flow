@@ -1,10 +1,6 @@
 import { KIN_OFFLINE_PAGE, kinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_FILES, kinFileVersions } from "@t3tools/client-runtime/kin/kinFiles";
-import {
-  KIN_FILES_OPEN_MAX_BYTES,
-  type KinFileId,
-  type KinFilesGetResult,
-} from "@t3tools/contracts";
+import { type KinFileId, type KinFilesGetResult } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { T, useGT, useMessages } from "gt-react";
@@ -147,13 +143,9 @@ export function KinFileViewer(
   const { item } = held;
   let shown: ReactNode;
   if (open === null) {
-    // Here, but past the size Files keeps a copy of to open.
-    shown =
-      (item.bytes ?? 0) > KIN_FILES_OPEN_MAX_BYTES ? (
-        <KinWorkNotice title={m(KIN_FILES.tooLarge)} detail={m(KIN_FILES.tooLargeToOpen)} />
-      ) : (
-        <KinWorkNotice title={m(KIN_FILES.viewerGone)} detail={m(KIN_FILES.viewerGoneDetail)} />
-      );
+    shown = (
+      <KinWorkNotice title={m(KIN_FILES.viewerGone)} detail={m(KIN_FILES.viewerGoneDetail)} />
+    );
   } else if (bytes._tag === "large") {
     shown = (
       <KinWorkNotice

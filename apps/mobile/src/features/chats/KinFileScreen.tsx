@@ -8,13 +8,7 @@ import {
   type KinFileVersionView,
 } from "@t3tools/client-runtime/kin/kinFiles";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import {
-  EnvironmentId,
-  KIN_FILES_OPEN_MAX_BYTES,
-  KinFileId,
-  KinOrgId,
-  type KinFilesGetResult,
-} from "@t3tools/contracts";
+import { EnvironmentId, KinFileId, KinOrgId, type KinFilesGetResult } from "@t3tools/contracts";
 import { Image as ExpoImage } from "expo-image";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
@@ -265,13 +259,7 @@ function KinFileView(props: KinWorkTarget & { readonly fileId: KinFileId }) {
       {problem === null ? null : (
         <Notice tone="danger" message={problem} onDismiss={() => setProblem(null)} />
       )}
-      {open === undefined && (item.bytes ?? 0) > KIN_FILES_OPEN_MAX_BYTES ? (
-        <EmptyState
-          variant="plain"
-          title={m(KIN_FILES.tooLarge)}
-          detail={m(KIN_FILES.tooLargeToOpen)}
-        />
-      ) : open === undefined ? (
+      {open === undefined ? (
         <EmptyState
           variant="plain"
           title={m(KIN_FILES.viewerGone)}

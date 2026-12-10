@@ -32,7 +32,7 @@ const exceptions: Readonly<Record<string, string>> = {
   // The server's own bookkeeping of fenced launches it answers for, not agent work.
   "fence/AgentFence.ts": "MAX_TRACKED_LAUNCHES",
   "files/agentReads.ts": "LIMIT",
-  "files/core.ts": "COPY_MAX_BYTES",
+  "files/core.ts": "SAVE_MAX_BYTES",
   "files/names.ts": "MAX_DEPTH MAX_CHAIN",
   "files/zipParts.ts": "ZIP_CAPS",
   "gendocs/brand.ts": "LOGO_CAPS",

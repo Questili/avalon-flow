@@ -23,14 +23,6 @@ import { KinFiles } from "./KinFiles.ts";
 
 const missing = () =>
   HttpServerResponse.empty({ status: 404, headers: { "cache-control": "no-store" } });
-/** Said only to someone who may read the file; anyone else gets `missing`. */
-export const TOO_LARGE = "This file is too large to open here yet.";
-export const tooLarge = () =>
-  HttpServerResponse.text(TOO_LARGE, {
-    status: 413,
-    headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" },
-  });
-
 /**
  * How a file's bytes go out: always a download, of a type no browser runs or sniffs, never
  * cached, so nothing in a file can act in Kin's page.
@@ -151,7 +143,6 @@ export const layer = HttpRouter.add(
       );
     }).pipe(Effect.provideContext(services), Effect.option);
     if (Option.isNone(file) || file.value === undefined) return missing();
-    if (file.value._tag === "tooLarge") return tooLarge();
     return yield* downloadFile(file.value, (yield* ServerConfig.ServerConfig).attachmentsDir);
   }).pipe(
     Effect.catchCause((cause) =>
