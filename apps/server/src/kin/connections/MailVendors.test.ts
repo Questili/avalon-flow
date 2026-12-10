@@ -403,7 +403,7 @@ const CASES: ReadonlyArray<readonly [string, (run: Run) => Effect.Effect<void, K
         }),
     ],
     [
-      "answers a follow-up to its own mail to at most ten people",
+      "answers a follow-up to its own mail to everyone it went to",
       ({ provider, fake, http, token }) =>
         Effect.gen(function* () {
           const many = Array.from({ length: 12 }, (_, at) => `guest${at}@client.example`);
@@ -413,7 +413,7 @@ const CASES: ReadonlyArray<readonly [string, (run: Run) => Effect.Effect<void, K
           });
           assert.lengthOf(fake.sent(), 1);
           const target = yield* provider.replyTarget(http, token, mailbox, sent.threadId!);
-          assert.deepStrictEqual(target.to, many.slice(0, 10));
+          assert.deepStrictEqual(target.to, many);
           assert.strictEqual(target.receivedAt, BILLING);
         }),
     ],

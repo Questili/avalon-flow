@@ -316,16 +316,20 @@ export const agendaPages = Effect.fn("KinMail.agendaPages")(function* (
   read: (next: string | null) => Effect.Effect<MailAgendaPage, KinGatewayError>,
 ) {
   const events: Array<MailAgendaEvent> = [];
+  const seen = new Set<string>();
   let next: string | null = null;
   do {
     const page: MailAgendaPage = yield* read(next);
     events.push(...page.events);
     next = page.next;
+    // A calendar that hands back a page it already gave would never end.
+    if (next !== null && seen.has(next))
+      return yield* failure("protocol", "The calendar kept giving the same page.");
+    if (next !== null) seen.add(next);
   } while (next !== null);
   return events.sort(agendaStartOrder);
 });
 
-const MAX_RECIPIENTS = 10;
 const MESSAGE_CHARS = 12_000;
 const PREVIEW_CHARS = 300;
 const LINE_BREAK = /[\r\n]/;
@@ -339,16 +343,14 @@ const max = (limit: number) => ({
   description: `At most ${limit}.`,
 });
 const pageToken = { type: "string", description: "The nextPage value of the previous answer." };
-const addresses = (limit: number, description: string) => ({
+const addresses = (description: string) => ({
   type: "array",
   items: { type: "string", description: "A plain address, such as ana@example.com." },
-  maxItems: limit,
   description,
 });
 const attachments = {
   type: "array",
   items: { type: "string" },
-  maxItems: 5,
   description:
     "Avalon Flow's own files to attach, by key: an invoice, quote, receipt or credit note entry (its latest PDF) or a doc key.",
 };
@@ -470,12 +472,11 @@ const sendTools = (vendor: MailVendor) => {
               "One of this account's addresses (kin_connection_tools lists them); its main address when left out.",
           },
           to: addresses(
-            MAX_RECIPIENTS,
             "Who it goes to. Leave it out with an invoice or receipt attached: it goes to whoever it bills.",
           ),
-          cc: addresses(MAX_RECIPIENTS, "Who gets a copy."),
-          subject: { type: "string", maxLength: 300 },
-          body: { type: "string", maxLength: 20_000, description: "Plain text, in full." },
+          cc: addresses("Who gets a copy."),
+          subject: { type: "string" },
+          body: { type: "string", description: "Plain text, in full." },
           attachments,
         },
         required: ["subject", "body"],
@@ -489,8 +490,8 @@ const sendTools = (vendor: MailVendor) => {
         type: "object",
         properties: {
           threadId: { type: "string" },
-          body: { type: "string", maxLength: 20_000, description: "Plain text, in full." },
-          cc: addresses(MAX_RECIPIENTS, "Who else gets a copy."),
+          body: { type: "string", description: "Plain text, in full." },
+          cc: addresses("Who else gets a copy."),
           attachments,
         },
         required: ["threadId", "body"],
@@ -505,13 +506,13 @@ const sendTools = (vendor: MailVendor) => {
         properties: {
           eventId: { type: "string", description: "The event to change; leave out to add one." },
           calendarId,
-          title: { type: "string", maxLength: 300 },
+          title: { type: "string" },
           start: { type: "string", format: "date-time" },
           end: { type: "string", format: "date-time" },
           timeZone: { type: "string", description: "An IANA zone such as Asia/Kolkata." },
-          location: { type: "string", maxLength: 500 },
-          notes: { type: "string", maxLength: 8_000 },
-          invitees: addresses(50, `Who is invited; ${words.inviter} emails each one.`),
+          location: { type: "string" },
+          notes: { type: "string" },
+          invitees: addresses(`Who is invited; ${words.inviter} emails each one.`),
         },
         required: ["title", "start", "end"],
       },
@@ -760,7 +761,7 @@ const replyTarget = Effect.fn("KinMail.replyTarget")(function* (
   const body = last.body?.text ?? "";
   const withheld = looksLikeSignInMail(last.subject, body);
   return {
-    to: to.slice(0, MAX_RECIPIENTS),
+    to,
     subject: /^re:/i.test(subject) ? subject : `Re: ${subject}`,
     inReplyTo: last.messageId,
     references: references.length === 0 ? null : references.join(" "),
@@ -842,6 +843,7 @@ export const mailProvider = (vendor: MailVendor): MailProvider => {
     canSend: vendor.canSend,
     readsCalendar: vendor.readsCalendar,
     suppressesCalendarNotices: vendor.suppressesCalendarNotices,
+    messageBytes: vendor.messageBytes,
     agenda: (http, token, window) => vendor.agenda({ http, token }, window),
     tools: readTools(vendor),
     attachment: vendor.attachment,

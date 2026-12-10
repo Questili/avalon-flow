@@ -749,3 +749,59 @@ describe("solo calendar safety invariants (H1, H2, H3, SF3, SF4)", () => {
       }),
   );
 });
+
+describe("a mail is as long and as widely sent as its provider takes", () => {
+  const ACCOUNT = "rhea@invented-co.example";
+  const prepSend = (provider: MailProvider, args: Readonly<Record<string, unknown>>) =>
+    prepareMail({
+      fillRecipient: false,
+      provider,
+      http: {} as HttpClient.HttpClient,
+      token: Effect.succeed("tok"),
+      orgId: KinOrgId.make("org-probe"),
+      account: ACCOUNT,
+      sendAs: [{ address: ACCOUNT, name: null, isDefault: true }],
+      tool: "mail_send",
+      args,
+    }).pipe(Effect.provideService(SqlClient.SqlClient, {} as SqlClient.SqlClient));
+  const people = (count: number, at: string) =>
+    Array.from({ length: count }, (_, index) => `buyer${index}@${at}.example`);
+
+  it.effect("takes any number of recipients, a long subject and a long body", () =>
+    Effect.gen(function* () {
+      const args = {
+        to: people(60, "lumen"),
+        cc: people(40, "juniper"),
+        subject: `Quarterly figures ${"and notes ".repeat(60)}`.trim(),
+        body: "The figures are below.\n".repeat(2_000),
+      };
+      for (const provider of [googleMail, microsoftMail]) {
+        const out = yield* prepSend(provider, args);
+        if (out.prepared._tag !== "email") return assert.fail("not a mail");
+        assert.lengthOf(out.prepared.to, 60);
+        assert.lengthOf(out.prepared.cc, 40);
+        assert.strictEqual(out.prepared.subject, args.subject);
+        assert.strictEqual(out.prepared.body, args.body);
+      }
+    }),
+  );
+
+  it.effect("refuses only past the provider's own message size, and says whose rule it is", () =>
+    Effect.gen(function* () {
+      const mail = { to: ["ravi@lumen.example"], subject: "Archive" };
+      const five = "x".repeat(5 * 1024 * 1024);
+      const googleTook = yield* prepSend(googleMail, { ...mail, body: five });
+      assert.strictEqual(googleTook.prepared._tag, "email");
+      const outlook = yield* prepSend(microsoftMail, { ...mail, body: five }).pipe(Effect.flip);
+      assert.strictEqual(
+        outlook.message,
+        "Outlook takes a mail of up to 4 MB, and this one's text and files come to 5.0 MB. Send fewer or smaller files.",
+      );
+      const gmail = yield* prepSend(googleMail, {
+        ...mail,
+        body: "x".repeat(26 * 1024 * 1024),
+      }).pipe(Effect.flip);
+      assert.include(gmail.message, "Gmail takes a mail of up to 25 MB");
+    }),
+  );
+});

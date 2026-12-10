@@ -250,7 +250,6 @@ import {
   type Email,
   type FromChoice,
   fromOf,
-  MAX_CARD_ARGS,
   prepareMail,
   type Prepared,
   PreparedJson,
@@ -6035,12 +6034,6 @@ const make = Effect.gen(function* () {
       approvedMail && called._tag === "email"
         ? { ...called, body: plainMail(called.body) }
         : called;
-    if (prepared._tag === "call" && toJson(args).length > MAX_CARD_ARGS)
-      return yield* refuse(
-        turn,
-        entry,
-        fail("invalid_state", "These arguments are too long to show the owner on a card."),
-      );
     const chat = yield* turnChat(turn).pipe(provideSql);
     if (chat === undefined)
       return yield* refuse(turn, entry, fail("not_allowed", "This turn has no chat to ask in."));
@@ -7943,7 +7936,9 @@ const make = Effect.gen(function* () {
             if (provider === undefined) return yield* unavailable;
             const token = yield* tokenOf(orgId, connection, false);
             const since = tried.leftAt - MINUTE_MS;
-            // Every page is sent since the try left: read on, one page at a time, to the end.
+            // Every page is sent since the try left: read on, one page at a time, to the end. A
+            // listing that hands back a page it already gave never ends: that look is unreadable.
+            const seen = new Set<string>();
             let page: string | null = null;
             do {
               const read: Effect.Success<ReturnType<typeof provider.sentSince>> =
@@ -7951,6 +7946,8 @@ const make = Effect.gen(function* () {
               const found = read.messages.find((message) => matchesSentMail(mail, since, message));
               if (found !== undefined) return DateTime.formatIso(DateTime.makeUnsafe(found.sentAt));
               page = read.next;
+              if (page !== null && seen.has(page)) return yield* unavailable;
+              if (page !== null) seen.add(page);
             } while (page !== null);
             return null;
           }).pipe(Effect.timeout(CONNECTION_LIMITS.timeout), Effect.option);

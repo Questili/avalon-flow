@@ -583,10 +583,10 @@ export const KinConnectionSendEditedInput = Schema.Struct({
   revision: NonNegativeInt,
   /** One per press: a retry of the same press answers as the first did. */
   clientActionId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
-  to: Schema.Array(Schema.String.check(Schema.isMaxLength(320))).check(Schema.isMaxLength(50)),
-  cc: Schema.Array(Schema.String.check(Schema.isMaxLength(320))).check(Schema.isMaxLength(50)),
-  subject: Schema.String.check(Schema.isMaxLength(400)),
-  body: Schema.String.check(Schema.isMaxLength(24_000)),
+  to: Schema.Array(Schema.String.check(Schema.isMaxLength(320))),
+  cc: Schema.Array(Schema.String.check(Schema.isMaxLength(320))),
+  subject: Schema.String,
+  body: Schema.String,
   /** The try the person checked the sent mail for: the card's or the refusal's `mayHaveGone`. */
   checkedSent: Schema.optional(KinSendTry),
 });
@@ -608,10 +608,10 @@ export const KinConnectionSaveEditedInput = Schema.Struct({
   revision: NonNegativeInt,
   edit: Schema.NullOr(
     Schema.Struct({
-      to: Schema.Array(Schema.String.check(Schema.isMaxLength(320))).check(Schema.isMaxLength(50)),
-      cc: Schema.Array(Schema.String.check(Schema.isMaxLength(320))).check(Schema.isMaxLength(50)),
-      subject: Schema.String.check(Schema.isMaxLength(400)),
-      body: Schema.String.check(Schema.isMaxLength(24_000)),
+      to: Schema.Array(Schema.String.check(Schema.isMaxLength(320))),
+      cc: Schema.Array(Schema.String.check(Schema.isMaxLength(320))),
+      subject: Schema.String,
+      body: Schema.String,
     }),
   ),
 });

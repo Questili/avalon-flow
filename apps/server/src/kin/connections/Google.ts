@@ -668,6 +668,8 @@ const google: MailVendor = {
   preset: "google",
   name: GOOGLE.name,
   mailService: "Gmail",
+  // Gmail takes a message of up to 25 MB (support.google.com/mail/answer/6584).
+  messageBytes: 25 * 1024 * 1024,
   calendarService: "Google Calendar",
   refused: GOOGLE.refused,
   words: {

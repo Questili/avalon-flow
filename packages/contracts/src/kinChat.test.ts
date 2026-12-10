@@ -1015,3 +1015,32 @@ it("requires the inbox checkpoint fields on the wire", () => {
   expect(isInboxEvent({ _tag: "snapshot", chats: [], waiting: [] })).toBe(false);
   expect(isInboxEvent({ _tag: "snapshot", chats: [], waiting: [], cursor: null })).toBe(true);
 });
+
+const decodeSendCard = Schema.decodeUnknownSync(Kin.KinSendCard);
+// A phone build from before this decodes the card with its old bounds.
+const isWithinOldBounds = Schema.is(
+  Schema.Struct({
+    to: Schema.Array(Schema.String).check(Schema.isMaxLength(50)),
+    body: Schema.String.check(Schema.isMaxLength(24_000)),
+  }),
+);
+
+it("carries a send card as wide and as long as its provider takes", () => {
+  const decode = decodeSendCard;
+  const wide = {
+    ...sendCard,
+    to: Array.from({ length: 60 }, (_, index) => `buyer${index}@lumen.example`),
+    cc: Array.from({ length: 60 }, (_, index) => `buyer${index}@juniper.example`),
+    subject: "Quarterly figures ".repeat(40),
+    body: "The figures are below.\n".repeat(2_000),
+    attachments: Array.from({ length: 12 }, (_, index) => ({
+      name: `INV-${index}.pdf`,
+      label: null,
+      bytes: 1200,
+    })),
+  };
+  expect(decode(wide)).toEqual(wide);
+  // It fails there, so that phone doesn't draw this one card; the chat and other cards show.
+  expect(isWithinOldBounds(wide)).toBe(false);
+  expect(isWithinOldBounds(sendCard)).toBe(true);
+});

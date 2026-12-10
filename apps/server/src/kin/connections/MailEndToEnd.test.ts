@@ -2105,7 +2105,7 @@ describe("a look in Sent clears the tick only when it could look and found nothi
     { provider: "google", account: ACCOUNTS },
     { provider: "microsoft", account: HELLO },
   ] as const)(
-    "a full page of Sent with no match keeps the tick: $provider",
+    "a Sent listing that gives the same next page again keeps the tick: $provider",
     ({ provider, account }) =>
       setUp((fake, cards, gates) =>
         Effect.gen(function* () {
@@ -2117,7 +2117,7 @@ describe("a look in Sent clears the tick only when it could look and found nothi
           const first = cards.at(-1)!;
           const { tried, fresh } = yield* unknownTry(fake, steering, account, first.widgetId, true);
           const again = yield* comeBack(first, fresh, "w-00000000-0000-4000-8000-000000000071");
-          // Twenty-five later mails fill the one page Kin reads; the copy that went is on the next.
+          // Twenty-five later mails, and every page says the same next page follows.
           const later = Array.from({ length: 25 }, (_, index) => ({
             id: `fm-later-${index + 1}`,
             at: NOW + 60_000 * (25 - index),
@@ -2155,7 +2155,7 @@ describe("a look in Sent clears the tick only when it could look and found nothi
           };
           yield* TestClock.adjust(5 * 60_000);
           yield* look;
-          assert.strictEqual(steering.reads, 1);
+          assert.strictEqual(steering.reads, 2);
           assert.deepStrictEqual(yield* lookOn(tried.tryId), {
             at: iso(NOW + 5 * 60_000),
             unreadable: true,
