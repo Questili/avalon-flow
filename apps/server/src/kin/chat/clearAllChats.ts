@@ -196,7 +196,8 @@ const HISTORY = new Set([
 
 /**
  * History kept exactly as written, a gone group's id included: Files' record of where a change was
- * made. Files are business data, so a clear changes none of their rows; nothing reads the column.
+ * made. A clear leaves Files' files, versions, copies and history as they are (only an unanswered
+ * "Who can see it" question goes, `kin_file_plans`); nothing reads this column.
  */
 const AS_WRITTEN = new Set(["kin_file_changes.chat_id"]);
 

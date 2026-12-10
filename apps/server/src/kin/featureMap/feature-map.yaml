@@ -1254,8 +1254,9 @@ features:
     phone: [tab:files]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     note: >-
-      Everyone who reads Work has Files; each sees the docs and folders they may open (Money and
-      From mail stay with the owners). A doc or file opens in place; Back returns to the folder.
+      Everyone who reads Work has Files; each sees the docs and folders they may open (Money only
+      with Money, From mail only for the owners). A doc or file opens in place; Back returns to
+      the folder.
     tools: [docs_search, files_list, files_read, files_save]
     proof:
       - apps/server/src/kin/work/docs.test.ts

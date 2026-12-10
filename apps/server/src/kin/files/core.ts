@@ -3975,7 +3975,8 @@ export function build(
           return yield* invalid(
             "Avalon Flow no longer keeps a copy of that version, so it can't come back.",
           );
-        // Bytes an outside turn wrote come back with its mark, wherever the file is now.
+        // Bytes an outside turn wrote come back with its mark, wherever the file is now. Looked up
+        // by content across the company on purpose: the same bytes from any file only over-mark.
         const [wrote] = yield* sql<{ wakeupId: string }>`SELECT ch.wakeup_id AS "wakeupId"
           FROM kin_file_changes ch WHERE ch.org_id = ${orgId} AND ch.after_sha = ${version.afterSha}
             AND EXISTS (SELECT 1 FROM kin_wakeup_outside_reads r

@@ -1790,7 +1790,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Everyone who reads Work has Files; each sees the docs and folders they may open (Money and From mail stay with the owners). A doc or file opens in place; Back returns to the folder.",
+    "note": "Everyone who reads Work has Files; each sees the docs and folders they may open (Money only with Money, From mail only for the owners). A doc or file opens in place; Back returns to the folder.",
     "form": false
   },
   {

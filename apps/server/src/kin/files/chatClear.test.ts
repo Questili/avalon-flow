@@ -3,16 +3,20 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 
+import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import { type ClearAllChatsReport, runClearInTransaction } from "../chat/clearAllChats.ts";
-import { fileMentions } from "../chat/keptFiles.ts";
+import { applySweep, planSweep } from "../chat/sweepFiles.ts";
 import { filesTest, itemOf, orgId, owner, setup } from "./files.testkit.ts";
 
 // The host's one-time clear of every chat meets Files: Files are business data, so the clear
-// leaves every Files row and every byte Files keeps exactly as it was, and its dry run says so.
+// leaves Files' files, versions, copies and history as they were (only an open "Who can see it"
+// question goes with the chats), and its dry run says so.
 
 const test = filesTest();
 const FILES_TABLES = ["kin_files", "kin_file_changes", "kin_file_copies", "kin_files_trash_kept"];
@@ -39,7 +43,7 @@ const disk = (dir: string) => {
 };
 
 describe("the one-time chat clear on a company with Files", () => {
-  test("techlead round three: leaves every Files row and file as it was, and its dry run says so", () =>
+  test("techlead round three: leaves Files' files, versions, copies and history as they were, takes an open plan, and its dry run says so", () =>
     Effect.gen(function* () {
       const { files, sql, upload, roleOf, stateDir } = yield* setup;
       const company = yield* roleOf("company");
@@ -85,6 +89,11 @@ describe("the one-time chat clear on a company with Files", () => {
       );
       yield* sql`INSERT INTO kin_message_attachments (attachment_id, org_id, chat_id, message_id)
         VALUES (${chatPhoto}, ${orgId}, ${group}, 'launch-1')`;
+      // A "Who can see it" question still open: it goes with the chats.
+      yield* sql`INSERT INTO kin_file_plans (org_id, plan_id, person_id, ask, seal, made_at,
+          expires_at)
+        VALUES (${orgId}, 'plan-open', ${owner.personId}, 'move', 'seal', 0, 9999999999999)`;
+      const plans = sql`SELECT 1 FROM kin_file_plans WHERE org_id = ${orgId}`;
 
       const rows = Effect.fn("test.rows")(function* () {
         const out: Record<string, unknown> = {};
@@ -111,20 +120,34 @@ describe("the one-time chat clear on a company with Files", () => {
       assert.deepStrictEqual(report.groupPointersLeft, { "kin_file_changes.chat_id": 1 });
       for (const one of report.tables.filter((row) => FILES_TABLES.includes(row.table)))
         assert.strictEqual(one.after, one.before, one.table);
+      assert.deepInclude(report.tables, { table: "kin_file_plans", before: 1, after: 0 });
       assert.deepStrictEqual(yield* rows(), rowsBefore);
+      assert.lengthOf(yield* plans, 1);
 
       // The clear itself.
       yield* runClearInTransaction(orgId, () => Effect.void).pipe(Effect.provide(Repository.layer));
       assert.lengthOf(yield* sql`SELECT 1 FROM kin_chats WHERE chat_id = ${group}`, 0);
       assert.deepStrictEqual(yield* rows(), rowsBefore);
       assert.deepStrictEqual(disk(stateDir), diskBefore);
-      // The sweep after it finds every restore copy named, so it takes none of them; the chat's
-      // name for the same bytes is named by nothing now, and taking it leaves Files' copy whole.
-      const { named } = yield* fileMentions([...copies.map((one) => one.id), chatPhoto]);
-      for (const { id } of copies)
-        assert.include(named.get(id.toLowerCase()) ?? [], "kin_file_copies.attachment_id", id);
-      assert.isFalse(named.has(chatPhoto));
-      NodeFS.rmSync(NodePath.join(attachments, `${chatPhoto}.txt`));
+      assert.lengthOf(yield* plans, 0);
+      // The sweep after it, as the command runs it: only the chat's name for the poster's bytes
+      // is named by nothing now; every restore copy stays, and Files' copy stays whole.
+      const sweep = Layer.mergeAll(
+        NodeServices.layer,
+        Layer.mock(KinAttachmentStore)({ stored: () => Effect.succeed([]) }),
+      );
+      const plan = yield* planSweep(attachments).pipe(Effect.provide(sweep));
+      assert.deepStrictEqual(
+        plan.remove.map((one) => one.id),
+        [chatPhoto],
+      );
+      const swept = yield* applySweep(plan, {
+        present: () => Effect.succeed(true),
+        same: () => Effect.succeed(true),
+      }).pipe(Effect.provide(sweep));
+      assert.deepStrictEqual(swept, { removed: 1, missing: [], differs: undefined });
+      assert.isFalse(NodeFS.existsSync(NodePath.join(attachments, `${chatPhoto}.txt`)));
+      assert.deepStrictEqual(yield* rows(), rowsBefore);
       const copyOnDisk = `attachments/${first!.id}.txt`;
       assert.deepStrictEqual(disk(stateDir)[copyOnDisk], {
         ...diskBefore[copyOnDisk]!,

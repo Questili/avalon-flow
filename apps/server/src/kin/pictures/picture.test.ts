@@ -28,7 +28,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../config.ts";
-import { make as makeFiles } from "../files/KinFiles.ts";
+import * as DocItems from "../files/docItems.ts";
+import { KinFiles, make as makeFiles } from "../files/KinFiles.ts";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
@@ -1207,6 +1208,13 @@ describe("kin_picture", () => {
           WHERE org_id = ${orgId} AND record_id = ${doc!.recordId}`;
         yield* files.syncDoc(orgId, doc!.recordId);
         assert.deepStrictEqual(yield* reads, [false, false], "in Trash");
+        // The owner brings it back from Trash, as Restore in Files does: it opens to them again,
+        // and to nobody the label keeps out.
+        const restored = yield* DocItems.restore(orgId, rhea, [item!.fileId]).pipe(
+          Effect.provideService(KinFiles, files),
+        );
+        assert.strictEqual(restored._tag, "changed");
+        assert.deepStrictEqual(yield* reads, [true, false], "restored");
       }).pipe(Effect.provide(layer)),
   );
 
