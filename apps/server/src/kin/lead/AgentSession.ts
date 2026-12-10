@@ -37,7 +37,7 @@ import { isT3Tool } from "./t3Calls.ts";
 import { isDiscoveryTool } from "./toolCatalog.ts";
 import { leadToolNames, leadToolSummaries } from "./leadToolIndex.ts";
 import { KinFiles } from "../files/KinFiles.ts";
-import { wakeupOfRuns } from "../chat/wakeupRuns.ts";
+import { wakeupOfActiveRun, wakeupOfRuns } from "../chat/wakeupRuns.ts";
 import { isSocialTool } from "../social/mcp.ts";
 import { socialSeatThread } from "../social/seat.ts";
 import { seatOf } from "./characterDefaults.ts";
@@ -125,10 +125,8 @@ const findWork = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
   const own = yield* agentThread(threadId);
   if (own?.ended === true) return { work: "ended", turn: undefined, agent: own.agent };
-  const [running] = yield* sql<Turn>`
-    SELECT org_id AS "orgId", agent_id AS "agentId", wakeup_id AS "wakeupId" FROM kin_wakeups
-    WHERE thread_id = ${threadId} AND status = 'running'
-    ORDER BY started_at, wakeup_id LIMIT 1`;
+  // The calling run's own wake-up, as Kin's own tools find it: none in a run no wake-up owns.
+  const [running] = yield* wakeupOfActiveRun(sql, threadId);
   if (own !== undefined || running !== undefined)
     return { work: "agent", turn: running, agent: own?.agent };
   const chain = [threadId as string];
