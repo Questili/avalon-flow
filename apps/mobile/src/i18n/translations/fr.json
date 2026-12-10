@@ -15013,5 +15013,57 @@
   "002022e21ae99ecb": "Everything your agents keep track of",
   "3ed513c928cf3138": "This link doesn't open anything",
   "ee4fdad612310e0e": "Open Lists from Chats.",
-  "8ce187f7e3241f74": "Searching"
+  "8ce187f7e3241f74": "Searching",
+  "f3e88408e842ab40": [
+    "La réponse se trouve dans la discussion de ",
+    ["name"],
+    " avec ",
+    ["agent"],
+    "."
+  ],
+  "4cd852c2326c20d6": [
+    "La réponse n'a pas été transmise à ",
+    ["name"],
+    " : cette personne n'est plus propriétaire ni copropriétaire."
+  ],
+  "030e1e1fd50ca173": [
+    "La réponse n'a pas été transmise à ",
+    ["name"],
+    " : ",
+    ["agent"],
+    " est retiré."
+  ],
+  "e5ec062181bbba1d": [
+    "La réponse n'a pas été transmise à ",
+    ["name"],
+    " : sa discussion avec ",
+    ["agent"],
+    " est archivée."
+  ],
+  "15c84e3a37655ec0": [
+    "La réponse n'a pas été transmise à ",
+    ["name"],
+    " : cette personne a quitté sa discussion avec ",
+    ["agent"],
+    "."
+  ],
+  "da4f52a5a37f30c0": [
+    "La réponse n'a pas été transmise à ",
+    ["name"],
+    " : ",
+    ["agent"],
+    " a quitté sa discussion."
+  ],
+  "51ca55c5ceef8d83": [
+    "La réponse n'a pas été transmise à ",
+    ["name"],
+    " : quelqu'un d'autre lit maintenant sa discussion avec ",
+    ["agent"],
+    "."
+  ],
+  "c37e740b206315b7": [
+    "La réponse n'a pas été transmise à ",
+    ["name"],
+    " : Avalon Flow n'a pas pu la transmettre."
+  ]
 }

@@ -23808,5 +23808,45 @@
   "8b5dd86b016d9f04": "Tasks: what's open and who has it",
   "1eb15968cb8b476f": "Money: who owes you, what came in and what went out",
   "a1f6232e7f4516fc": "Clients: what you owe them and what they owe you",
-  "30a1937feb92099b": "Files: every document and file, in its folder"
+  "30a1937feb92099b": "Files: every document and file, in its folder",
+  "f3e88408e842ab40": ["Its answer is in ", ["name"], "'s own chat with ", ["agent"], "."],
+  "4cd852c2326c20d6": [
+    "Its answer wasn't given to ",
+    ["name"],
+    ": they are no longer an owner or co-owner."
+  ],
+  "030e1e1fd50ca173": ["Its answer wasn't given to ", ["name"], ": ", ["agent"], " is retired."],
+  "e5ec062181bbba1d": [
+    "Its answer wasn't given to ",
+    ["name"],
+    ": their chat with ",
+    ["agent"],
+    " is archived."
+  ],
+  "15c84e3a37655ec0": [
+    "Its answer wasn't given to ",
+    ["name"],
+    ": they left their chat with ",
+    ["agent"],
+    "."
+  ],
+  "da4f52a5a37f30c0": [
+    "Its answer wasn't given to ",
+    ["name"],
+    ": ",
+    ["agent"],
+    " left their chat."
+  ],
+  "51ca55c5ceef8d83": [
+    "Its answer wasn't given to ",
+    ["name"],
+    ": someone else now reads their chat with ",
+    ["agent"],
+    "."
+  ],
+  "c37e740b206315b7": [
+    "Its answer wasn't given to ",
+    ["name"],
+    ": Avalon Flow couldn't hand it over."
+  ]
 }

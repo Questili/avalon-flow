@@ -25760,5 +25760,39 @@
   "8b5dd86b016d9f04": "Zadania: co jest otwarte i kto to ma",
   "1eb15968cb8b476f": "Kwota: kto Ci jest winien, co wpłynęło i co wyszło",
   "a1f6232e7f4516fc": "Klienci: co jesteś im winien i co oni Tobie",
-  "30a1937feb92099b": "Pliki: każdy dokument i plik w swoim folderze"
+  "30a1937feb92099b": "Pliki: każdy dokument i plik w swoim folderze",
+  "f3e88408e842ab40": ["Odpowiedź jest we własnym czacie ", ["name"], " z ", ["agent"], "."],
+  "4cd852c2326c20d6": [
+    "Odpowiedź nie trafiła do ",
+    ["name"],
+    ": ta osoba nie jest już właścicielem ani współwłaścicielem."
+  ],
+  "030e1e1fd50ca173": ["Odpowiedź nie trafiła do ", ["name"], ": ", ["agent"], " został wycofany."],
+  "e5ec062181bbba1d": [
+    "Odpowiedź nie trafiła do ",
+    ["name"],
+    ": czat z ",
+    ["agent"],
+    " jest zarchiwizowany."
+  ],
+  "15c84e3a37655ec0": [
+    "Odpowiedź nie trafiła do ",
+    ["name"],
+    ": ta osoba opuściła czat z ",
+    ["agent"],
+    "."
+  ],
+  "da4f52a5a37f30c0": ["Odpowiedź nie trafiła do ", ["name"], ": ", ["agent"], " opuścił czat."],
+  "51ca55c5ceef8d83": [
+    "Odpowiedź nie trafiła do ",
+    ["name"],
+    ": ktoś inny czyta teraz czat z ",
+    ["agent"],
+    "."
+  ],
+  "c37e740b206315b7": [
+    "Odpowiedź nie trafiła do ",
+    ["name"],
+    ": Avalon Flow nie mógł jej przekazać."
+  ]
 }

@@ -15017,5 +15017,44 @@
   "002022e21ae99ecb": "Everything your agents keep track of",
   "3ed513c928cf3138": "This link doesn't open anything",
   "ee4fdad612310e0e": "Open Lists from Chats.",
-  "8ce187f7e3241f74": "Searching"
+  "8ce187f7e3241f74": "Searching",
+  "f3e88408e842ab40": ["Die Antwort steht im eigenen Chat von ", ["name"], " mit ", ["agent"], "."],
+  "4cd852c2326c20d6": [
+    ["name"],
+    " hat die Antwort nicht erhalten: die Person ist nicht mehr Inhaber oder Mitinhaber."
+  ],
+  "030e1e1fd50ca173": [
+    ["name"],
+    " hat die Antwort nicht erhalten: ",
+    ["agent"],
+    " ist stillgelegt."
+  ],
+  "e5ec062181bbba1d": [
+    ["name"],
+    " hat die Antwort nicht erhalten: der Chat mit ",
+    ["agent"],
+    " ist archiviert."
+  ],
+  "15c84e3a37655ec0": [
+    ["name"],
+    " hat die Antwort nicht erhalten: die Person hat den Chat mit ",
+    ["agent"],
+    " verlassen."
+  ],
+  "da4f52a5a37f30c0": [
+    ["name"],
+    " hat die Antwort nicht erhalten: ",
+    ["agent"],
+    " hat den Chat verlassen."
+  ],
+  "51ca55c5ceef8d83": [
+    ["name"],
+    " hat die Antwort nicht erhalten: jemand anderes liest den Chat mit ",
+    ["agent"],
+    " jetzt mit."
+  ],
+  "c37e740b206315b7": [
+    ["name"],
+    " hat die Antwort nicht erhalten: Avalon Flow konnte sie nicht übergeben."
+  ]
 }

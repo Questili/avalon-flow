@@ -24105,5 +24105,57 @@
   "8b5dd86b016d9f04": "Tareas: qué está abierto y quién lo tiene",
   "1eb15968cb8b476f": "Dinero: quién te debe, qué entró y qué salió",
   "a1f6232e7f4516fc": "Clientes: lo que les debes y lo que te deben",
-  "30a1937feb92099b": "Archivos: cada documento y archivo, en su carpeta"
+  "30a1937feb92099b": "Archivos: cada documento y archivo, en su carpeta",
+  "f3e88408e842ab40": [
+    "La respuesta está en el chat propio de ",
+    ["name"],
+    " con ",
+    ["agent"],
+    "."
+  ],
+  "4cd852c2326c20d6": [
+    "La respuesta no se entregó a ",
+    ["name"],
+    ": ya no es propietario ni copropietario."
+  ],
+  "030e1e1fd50ca173": [
+    "La respuesta no se entregó a ",
+    ["name"],
+    ": ",
+    ["agent"],
+    " está retirado."
+  ],
+  "e5ec062181bbba1d": [
+    "La respuesta no se entregó a ",
+    ["name"],
+    ": su chat con ",
+    ["agent"],
+    " está archivado."
+  ],
+  "15c84e3a37655ec0": [
+    "La respuesta no se entregó a ",
+    ["name"],
+    ": salió de su chat con ",
+    ["agent"],
+    "."
+  ],
+  "da4f52a5a37f30c0": [
+    "La respuesta no se entregó a ",
+    ["name"],
+    ": ",
+    ["agent"],
+    " salió de su chat."
+  ],
+  "51ca55c5ceef8d83": [
+    "La respuesta no se entregó a ",
+    ["name"],
+    ": ahora otra persona lee su chat con ",
+    ["agent"],
+    "."
+  ],
+  "c37e740b206315b7": [
+    "La respuesta no se entregó a ",
+    ["name"],
+    ": Avalon Flow no pudo entregarla."
+  ]
 }

@@ -22,3 +22,5 @@ Confirmed against `252c46ce43d`
 **Confirmed 2026-11-28** on `fix/kin-sec-defaults-need-a-plan`: all 17 rules hold over 22,092 states and all 17 variants were caught. `TakeDefault` requires the chosen option's sealed plan and runs its action inside settlement. `HoldPlainDefault` puts a previously stored plain default on the one-time raise schedule. `NoDefaultWithoutPlan` catches the `no-seal-check` variant.
 
 Confirmed against `816e8c9011c`
+
+**Re-confirmed 2026-12-10** on `fix/connection-result-leftovers` (`node scripts/kin-model.ts questions` passed across 22,092 states, every rule holds; no spec change). `KinAsks.tellAsker` now reads where a confirmed held call's answer may go from the one rule in `cardTapDeliveries.confirmerLane`, and its own direct chat is found by its direct key. How a question is asked, answered or ended is unchanged.
