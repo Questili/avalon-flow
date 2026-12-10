@@ -11,6 +11,7 @@ import * as NodePath from "node:path";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import { undoBatch } from "../work/importUndo.ts";
+import * as OwnerClients from "../work/ownerClients.ts";
 import * as Chat from "./layer.ts";
 import { KinIdentity } from "./KinIdentity.ts";
 import { KinChatRepository } from "./KinChatRepository.ts";
@@ -393,6 +394,49 @@ it.effect("admits and reads a source only through its own screen's gates, as the
       (yield* pins.list([rhea], input)).pins.map((pin) => pin._tag),
       ["task", "project"],
     );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("shows a pinned project to exactly the people its own page opens for", () =>
+  Effect.gen(function* () {
+    const { sql, rhea, zoya, pins, input, project, addZoya } = yield* setup;
+    yield* addZoya;
+    const state = (one: {
+      readonly inIt: boolean;
+      readonly clients: boolean;
+      readonly made: boolean;
+      readonly sensitive: boolean;
+    }) =>
+      Effect.gen(function* () {
+        yield* sql`UPDATE kin_people SET sees_clients = ${one.clients ? 1 : 0}
+          WHERE person_id = ${zoya.personId}`;
+        yield* sql`UPDATE kin_records SET sensitive = ${one.sensitive ? 1 : 0},
+            fields_json = ${JSON.stringify({ members: one.inIt ? [`person:${zoya.personId}`] : [] })},
+            created_by_kind = 'person',
+            created_by_id = ${one.made ? zoya.personId : rhea.personId}
+          WHERE record_id = ${project.recordId}`;
+      });
+    yield* state({ inIt: true, clients: false, made: false, sensitive: false });
+    yield* pins.pin([rhea], { ...input, key: project.key });
+    const outcomes: Array<boolean> = [];
+    for (const inIt of [false, true])
+      for (const clients of [false, true])
+        for (const made of [false, true])
+          for (const sensitive of [false, true]) {
+            const one = { inIt, clients, made, sensitive };
+            yield* state(one);
+            const page = yield* Effect.exit(
+              OwnerClients.project([zoya], { orgId: input.orgId, key: project.key }),
+            );
+            const [pin] = (yield* pins.list([zoya], input)).pins;
+            assert.strictEqual(
+              pin?._tag === "project",
+              page._tag === "Success",
+              JSON.stringify(one),
+            );
+            outcomes.push(page._tag === "Success");
+          }
+    assert.isTrue(outcomes.includes(true) && outcomes.includes(false));
   }).pipe(Effect.provide(layer)),
 );
 
