@@ -32,6 +32,7 @@ const { state } = vi.hoisted(() => ({
     done: null as unknown,
     undoAsks: false,
     undoPlans: [] as Array<string | undefined>,
+    doneSet: [] as Array<unknown>,
     alerts: [] as Array<{
       readonly title: string;
       readonly buttons: ReadonlyArray<{ readonly text: string; readonly onPress?: () => void }>;
@@ -167,7 +168,12 @@ vi.mock("./state/useKinMoney", () => ({
 }));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => async () => state.answer }));
 vi.mock("../../state/atom-registry", () => ({
-  appAtomRegistry: { refresh: () => {}, set: () => {} },
+  appAtomRegistry: {
+    refresh: () => {},
+    set: (atom: { readonly read?: string }, value: unknown) => {
+      if (atom.read === "done") state.doneSet.push(value);
+    },
+  },
 }));
 vi.mock("../../lib/clock", () => ({
   useNowMinuteMs: () => Date.parse("2026-12-05T15:00:00.000Z"),
@@ -359,6 +365,7 @@ afterEach(async () => {
   state.done = null;
   state.undoAsks = false;
   state.undoPlans = [];
+  state.doneSet = [];
   state.alerts = [];
 });
 
@@ -471,9 +478,12 @@ describe("Undo on the phone's Files", () => {
     expect(
       state.alerts.map((one) => [one.title, one.buttons.map((button) => button.text)]),
     ).toEqual([["More people would see this", ["Cancel", "Let them see it"]]]);
+    // Asked, nothing is cleared yet: Cancel leaves the Undo toast where it was.
+    expect(state.doneSet).toEqual([]);
     await act(async () => state.alerts[0]!.buttons[1]!.onPress!());
     expect(state.undoPlans).toEqual([undefined, "plan-1"]);
     expect(state.undone).toEqual(["b-move"]);
+    expect(state.doneSet).toEqual([null]);
   });
 });
 

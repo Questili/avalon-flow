@@ -304,8 +304,14 @@ describe("Files replaces Docs", () => {
     await expect
       .element(screen.getByRole("button", { name: "Keep it owners only" }))
       .not.toBeInTheDocument();
+    // Cancel leaves it as it is, with Undo still there to try again.
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    const again = screen.getByRole("button", { name: "Undo" });
+    await expect.element(again).toBeVisible();
+    await userEvent.click(again);
+    await expect.element(screen.getByText("More people would see this")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Let them see it" }));
-    await vi.waitFor(() => expect(state.undoPlans).toEqual([undefined, "plan-1"]));
+    await vi.waitFor(() => expect(state.undoPlans).toEqual([undefined, undefined, "plan-1"]));
     expect(state.undone).toEqual(["b-trash"]);
     state.undoAsks = false;
   });

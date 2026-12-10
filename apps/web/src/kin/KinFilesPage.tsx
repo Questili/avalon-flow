@@ -128,7 +128,8 @@ type Wider = {
       readonly to: KinFileStep;
     }
   // Undo puts back what was: it widens or it doesn't happen, nothing to keep narrow.
-  | { readonly kind: "undo"; readonly batchId: string }
+  // Its Undo toast's text, so Cancel puts the toast back.
+  | { readonly kind: "undo"; readonly batchId: string; readonly title: string }
 );
 
 type Picking = { readonly kind: "move" | "copy"; readonly items: ReadonlyArray<KinFileItem> };
@@ -212,14 +213,11 @@ export function KinFilesPage(
     props.onOpenTrash();
   };
 
-  /** One change: its toast with Undo, or the refusal in the host's words (returned, not shown). */
-  const settle = (outcome: KinFilesOutcome): string | null => {
-    if (outcome._tag !== "done") return outcome.text;
-    setProblem(null);
-    const { batchId } = outcome;
+  /** A change's toast, with Undo while it can be undone. */
+  const offerUndo = (title: string, batchId: string | null) => {
     const id = toastManager.add({
       type: "success",
-      title: outcome.text,
+      title,
       ...(batchId === null
         ? {}
         : {
@@ -228,11 +226,17 @@ export function KinFilesPage(
               children: m(KIN_FILES.undo),
               onClick: () => {
                 toastManager.close(id);
-                void undo(batchId);
+                void undo(batchId, undefined, title);
               },
             },
           }),
     });
+  };
+  /** One change: its toast with Undo, or the refusal in the host's words (returned, not shown). */
+  const settle = (outcome: KinFilesOutcome): string | null => {
+    if (outcome._tag !== "done") return outcome.text;
+    setProblem(null);
+    offerUndo(outcome.text, outcome.batchId);
     return null;
   };
   /** A change started from the list says its refusal above the list. */
@@ -241,10 +245,10 @@ export function KinFilesPage(
   };
 
   /** Null once done, or once the "who would see it" question is up; else the refusal. */
-  const undo = async (batchId: string, plan?: KinFilePlanId) => {
+  const undo = async (batchId: string, plan?: KinFilePlanId, title = "") => {
     const outcome = await changes.undo(batchId, plan);
     if (outcome._tag === "wider") {
-      setWider({ kind: "undo", batchId, gains: outcome.gains, planId: outcome.planId });
+      setWider({ kind: "undo", batchId, title, gains: outcome.gains, planId: outcome.planId });
       return;
     }
     shown(settle(outcome));
@@ -670,7 +674,7 @@ export function KinFilesPage(
           setPicking(null);
           if (asked === null) return;
           if (asked.kind === "undo") {
-            if (whenWider === "widen") void undo(asked.batchId, asked.planId);
+            if (whenWider === "widen") void undo(asked.batchId, asked.planId, asked.title);
             return;
           }
           void moveOrCopy(
@@ -681,7 +685,12 @@ export function KinFilesPage(
             whenWider === "widen" ? asked.planId : undefined,
           ).then(shown);
         }}
-        onClose={() => setWider(null)}
+        onClose={() => {
+          const asked = wider;
+          setWider(null);
+          // Cancel on Undo's question leaves the change as it is, Undo still offered.
+          if (asked?.kind === "undo") offerUndo(asked.title, asked.batchId);
+        }}
       />
       <KinConfirm
         ask={

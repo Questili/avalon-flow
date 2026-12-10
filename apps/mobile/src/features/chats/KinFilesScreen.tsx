@@ -335,11 +335,12 @@ export function KinFilesPage(
   };
 
   const undo = async (change: { readonly batchId: string | null }, plan?: KinFilePlanId) => {
-    appAtomRegistry.set(kinFilesDoneAtom, null);
     const { batchId } = change;
-    if (batchId === null) return;
+    if (batchId === null) return appAtomRegistry.set(kinFilesDoneAtom, null);
     const outcome = await changes.undo(batchId, plan);
-    // Undo puts back what was: it widens or it doesn't happen, nothing to keep narrow.
+    // Undo puts back what was: it widens or it doesn't happen, nothing to keep narrow. Its
+    // toast stays while the question is up, so Cancel leaves Undo where it was.
+    if (outcome._tag !== "wider") appAtomRegistry.set(kinFilesDoneAtom, null);
     if (outcome._tag === "wider")
       return Dialog.alert(m(KIN_FILES.widerTitle), outcome.text, [
         { text: m(KIN_FILES.cancel), style: "cancel" },
