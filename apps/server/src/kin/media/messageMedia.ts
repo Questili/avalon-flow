@@ -47,7 +47,7 @@ type DecidedOutsideMedia = {
 /** The agent turn whose words these are, when Kin posts them under another name (a relay). */
 export type OutsideMediaComposer = { readonly agentId: KinAgentId; readonly wakeupId: string };
 
-type MessageAuthorContext = {
+export type MessageAuthorContext = {
   readonly orgId: KinOrgId;
   readonly authorKind: "agent" | "system" | "human";
   readonly authorAgentId: KinAgentId | null;
@@ -101,6 +101,25 @@ const decideAddress = Effect.fnUntraced(function* (
     { agentId: context.authorAgentId, wakeupId: context.postingWakeupId },
     address,
   );
+});
+
+/** No one can have typed or been shown this, so only the composer's own turn can open it. */
+const PAGE_ADDRESS = "https://kin-visual-page.invalid/";
+
+/**
+ * The same rule for a page an agent built (a visual): whatever it loads, it names no address a
+ * person gave, so it loads by itself only when its composer's words would; otherwise it waits.
+ */
+export const decideComposedPage = Effect.fn("KinOutsideMedia.decidePage")(function* (
+  context: MessageAuthorContext,
+) {
+  // A finished task's text may have reached this turn's run before Kin saw its notice.
+  if (context.authorKind === "agent" && context.postingWakeupId !== null) {
+    // Loaded here: the lead's modules import this one.
+    const { absorbFinishedTasks } = yield* Effect.promise(() => import("../lead/outsideWork.ts"));
+    yield* absorbFinishedTasks({ orgId: context.orgId, wakeupId: context.postingWakeupId });
+  }
+  return (yield* decideAddress(context, PAGE_ADDRESS)).load;
 });
 
 const decideText = Effect.fnUntraced(function* (
@@ -449,7 +468,7 @@ export const attachOutsideMedia = Effect.fn("KinOutsideMedia.attachOutsideMedia"
  * (`readableMemberForPerson`, which leaves out anyone removed) plus the message's own status.
  * A withdrawn message's words are the owner's and co-owners' only (`withdrawnSaid`).
  */
-const personCanReadMessage = Effect.fn("KinOutsideMedia.personCanReadMessage")(function* (
+export const personCanReadMessage = Effect.fn("KinOutsideMedia.personCanReadMessage")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
   chatId: KinChatId,
@@ -483,8 +502,8 @@ const personCanReadMessage = Effect.fn("KinOutsideMedia.personCanReadMessage")(f
   }
   if (
     (row.status === "suggested" || row.status === "dismissed") &&
-    member.role !== "owner" &&
-    row.authorMemberId !== member.memberId
+    row.authorMemberId !== member.memberId &&
+    !(yield* ownerLevel(orgId, personId))
   ) {
     return false;
   }

@@ -4,6 +4,7 @@ import * as Layer from "effect/Layer";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 
+import { wholeMail } from "./FakeMail.ts";
 import { MAIL_TOOL, type Mailbox } from "./MailProvider.ts";
 import { dmarcPassedFor, senderVerdictForAddress } from "./MailText.ts";
 import { microsoftMail } from "./Microsoft.ts";
@@ -289,19 +290,19 @@ describe("Microsoft mail", () => {
         "",
         "Attached.",
       ].join("\r\n");
-      yield* microsoftMail.sendMessage(http, TOKEN, { raw, threadId: "c1" });
+      yield* microsoftMail.sendMessage(http, TOKEN, wholeMail(raw, "c1"));
       const posted = graph.seen.at(-1)!;
       assert.strictEqual(posted.url.pathname, "/v1.0/me/messages/m1/reply");
       assert.strictEqual(Buffer.from(posted.body, "base64").toString(), raw);
 
       // A reply whose message is in another conversation is refused, not sent fresh.
       const elsewhere = yield* microsoftMail
-        .sendMessage(http, TOKEN, { raw, threadId: "c2" })
+        .sendMessage(http, TOKEN, wholeMail(raw, "c2"))
         .pipe(Effect.flip);
       assert.include(elsewhere.message, "couldn't find");
 
       // A new mail is kept as a draft, then sent, so its conversation is known for a reminder.
-      const fresh = yield* microsoftMail.sendMessage(http, TOKEN, { raw, threadId: null });
+      const fresh = yield* microsoftMail.sendMessage(http, TOKEN, wholeMail(raw, null));
       assert.strictEqual(fresh.threadId, "c9");
       assert.deepStrictEqual(
         graph.seen.slice(-2).map((one) => [one.method, one.url.pathname]),
@@ -350,10 +351,13 @@ describe("Microsoft mail", () => {
       );
       assert.isTrue(
         microsoftMail.canSend(
-          "openid https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite",
+          "openid https://graph.microsoft.com/Mail.ReadWrite https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite",
         ),
       );
       assert.isFalse(microsoftMail.canSend("Mail.Read User.Read"));
+      // A large mail goes as a draft first, so sending needs the mailbox write permission too.
+      assert.include(microsoftMail.signIn.scope.split(" "), "Mail.ReadWrite");
+      assert.isFalse(microsoftMail.canSend("openid Mail.Read Mail.Send Calendars.ReadWrite"));
     }).pipe(Effect.provide(graph.layer));
   });
 });

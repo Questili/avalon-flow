@@ -84,6 +84,9 @@ import * as Identity from "./KinIdentity.ts";
 import * as Service from "./KinChatService.ts";
 import { withLinks } from "./messageLinks.ts";
 import * as VisualHosts from "./KinVisualHosts.ts";
+import * as VisualOutside from "./visualOutside.ts";
+import { outsideStamp } from "../lead/OutsideContent.ts";
+import { KIN_VISUAL_OPEN } from "@t3tools/shared/kinVisual";
 import * as Presence from "../reply/KinPresence.ts";
 import * as ChatWake from "../lead/ChatWake.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
@@ -2030,6 +2033,181 @@ describe("KinChatService", () => {
   );
 
   it.effect(
+    "a page built in a turn a marked task's result was steered into waits, before Kin has queued the notice",
+    () =>
+      Effect.gen(function* () {
+        const { service, person, agent, chat } = yield* seed();
+        const sql = yield* SqlClient.SqlClient;
+        const [turn] = yield* sql<{ wakeupId: string; threadId: string | null }>`SELECT
+            wakeup_id AS "wakeupId", thread_id AS "threadId"
+          FROM kin_wakeups WHERE org_id = ${person.orgId} AND status = 'running'`;
+        const thread = turn!.threadId ?? "invented-lead-thread";
+        // The turn's own run, as T3's projection keeps it: started by Kin's own message for it.
+        const kinMessage = `kin-wakeup-msg:${turn!.wakeupId}`;
+        const [existing] = yield* sql<{ runId: string }>`SELECT run_id AS "runId"
+          FROM orchestration_v2_projection_runs
+          WHERE thread_id = ${thread} AND json_extract(payload_json, '$.userMessageId') = ${kinMessage}`;
+        const going = existing?.runId ?? "invented-going-run";
+        if (existing === undefined) {
+          yield* sql`INSERT INTO orchestration_v2_projection_runs (run_id, thread_id, ordinal,
+              provider, status, requested_at, payload_json)
+            VALUES (${going}, ${thread}, 1000, 'codex', 'running', '',
+              json_object('userMessageId', ${kinMessage}))`;
+          yield* sql`INSERT INTO orchestration_v2_projection_messages (message_id, thread_id,
+              run_id, role, streaming, created_at, updated_at, payload_json)
+            VALUES (${kinMessage}, ${thread}, ${going}, 'user', 0, '', '',
+              json_object('createdBy', 'system', 'creationSource', 'server'))`;
+        }
+        yield* sql`UPDATE kin_wakeups SET run_id = ${going}, thread_id = ${thread}
+          WHERE wakeup_id = ${turn!.wakeupId}`;
+        const inTurn = { ...agent, wakeupId: KinWakeupId.make(turn!.wakeupId) };
+        const page = (clientMessageId: string) =>
+          Effect.gen(function* () {
+            yield* service.visual(inTurn, {
+              chatId: chat.chatId,
+              clientMessageId,
+              intent: "answer",
+              title: "Map",
+              html: `<p>${clientMessageId}</p>`,
+            });
+            const [row] = yield* sql<{
+              attachmentId: string;
+            }>`SELECT attachment_id AS "attachmentId"
+              FROM kin_visual_outside WHERE org_id = ${person.orgId}
+              ORDER BY rowid DESC LIMIT 1`;
+            return row!.attachmentId;
+          });
+        assert.isFalse(yield* VisualOutside.visualPageWaits(person.orgId, yield* page("before")));
+        // A task the lead handed out read a web page in its own run, and T3 steered its result
+        // into this turn's run. Kin has not seen the notice yet.
+        yield* sql`INSERT INTO orchestration_v2_projection_subagents (subagent_id, thread_id,
+            run_id, parent_node_id, provider, child_thread_id, origin, status, updated_at,
+            payload_json)
+          VALUES ('invented-task', ${thread}, 'invented-delegating', 'node', 'codex',
+            'invented-child', 'app_owned', 'completed', '', '{}')`;
+        yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
+          VALUES (${person.orgId}, 'task:invented-child', 0, 'web:news.example.com')`;
+        yield* sql`INSERT INTO orchestration_v2_projection_messages (message_id, thread_id, run_id,
+            role, streaming, created_at, updated_at, payload_json)
+          VALUES ('invented-notice', ${thread}, ${going}, 'user', 0, '', '',
+            json_object('delegatedCompletion', json_object('generation', 1,
+              'taskIds', json_array('invented-task'))))`;
+        assert.isTrue(yield* VisualOutside.visualPageWaits(person.orgId, yield* page("after")));
+        assert.include(
+          yield* outsideStamp({ orgId: person.orgId, wakeupId: turn!.wakeupId }),
+          "web:news.example.com",
+        );
+      }).pipe(Effect.provide(attachmentLayer)),
+  );
+
+  it.effect(
+    "a page built after an outside read waits, and a viewer who sees it gets their own tap; a clean turn's loads; a new page asks again",
+    () =>
+      Effect.gen(function* () {
+        const { service, person, agent, chat } = yield* seed();
+        const sql = yield* SqlClient.SqlClient;
+        const [turn] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
+          FROM kin_wakeups WHERE org_id = ${person.orgId} AND status = 'running'`;
+        // Outside a turn, as Kin posts for an agent: a page whose turn is unknown waits.
+        const pageOf = (card: unknown) =>
+          String(
+            (card as { readonly state: { readonly attachmentId: string } }).state.attachmentId,
+          );
+        const unknown = pageOf(
+          yield* service.visual(agent, {
+            chatId: chat.chatId,
+            clientMessageId: "visual-unknown",
+            intent: "answer",
+            title: "Map",
+            html: "<p>map</p>",
+          }),
+        );
+        const waits = (attachmentId: string) =>
+          VisualOutside.visualPageWaits(person.orgId, attachmentId);
+        assert.isTrue(yield* waits(unknown));
+        // In a clean turn the page loads as the seal says; once the turn reads outside text, the
+        // next page waits.
+        const inTurn = { ...agent, wakeupId: KinWakeupId.make(turn!.wakeupId) };
+        const made = (clientMessageId: string, html: string, wakeupId = inTurn.wakeupId) =>
+          Effect.gen(function* () {
+            const result = yield* service.visual(
+              { ...inTurn, wakeupId },
+              {
+                chatId: chat.chatId,
+                clientMessageId,
+                intent: "answer",
+                title: "Map",
+                html,
+              },
+            );
+            const [row] = yield* sql<{
+              attachmentId: string;
+            }>`SELECT attachment_id AS "attachmentId"
+              FROM kin_visual_outside WHERE org_id = ${person.orgId}
+              ORDER BY rowid DESC LIMIT 1`;
+            return { result, attachmentId: row!.attachmentId };
+          });
+        const clean = yield* made("visual-clean", "<p>clean</p>");
+        assert.isFalse(yield* waits(clean.attachmentId));
+        yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
+          VALUES (${person.orgId}, ${turn!.wakeupId}, 0, 'web:news.example.com')`;
+        const marked = yield* made("visual-marked", "<p>after reading</p>");
+        assert.isTrue(yield* waits(marked.attachmentId));
+        // Both go out on the turn's reply, where the chat's people see them.
+        const figures = [clean, marked].map(({ result }) =>
+          "figure" in result ? result.figure : assert.fail("Expected a staged visual"),
+        );
+        yield* service.send(inTurn, {
+          chatId: chat.chatId,
+          body: `Here it is.\n\n${figures.join("\n\n")}`,
+          clientMessageId: "visual-reply",
+          placeReplyFigures: true,
+          intent: "answer",
+        });
+        // Only someone who may see the page can tap; anyone else learns nothing.
+        const stranger = { ...person, personId: KinPersonId.make("invented-stranger") };
+        const tap = (who: typeof person, attachmentId: string) =>
+          VisualOutside.tapVisualPage(
+            [who],
+            { orgId: person.orgId, attachmentId },
+            (id) => service.attachmentReadable(who, id),
+            (id) => Effect.succeed(`tap-of-${who.personId}-for-${id}`),
+          );
+        assert.include(yield* tap(stranger, marked.attachmentId).pipe(Effect.flip), {
+          reason: "not_found",
+        });
+        assert.isTrue(yield* waits(marked.attachmentId));
+        // The viewer's own tap is a token for them; nothing is stored, so it still waits for others.
+        assert.deepStrictEqual(yield* tap(person, marked.attachmentId), {
+          attachmentId: marked.attachmentId,
+          waits: true,
+          tap: `tap-of-${person.personId}-for-${marked.attachmentId}`,
+        });
+        assert.isTrue(yield* waits(marked.attachmentId));
+        // The tap is that page's: a page made again in a later turn that read outside text asks again.
+        yield* sql`CREATE TEMP TABLE next_turn AS SELECT * FROM kin_wakeups
+          WHERE wakeup_id = ${turn!.wakeupId}`;
+        yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = ${turn!.wakeupId}`;
+        yield* sql`UPDATE next_turn SET wakeup_id = 'invented-next-turn'`;
+        yield* sql`INSERT INTO kin_wakeups SELECT * FROM next_turn`;
+        yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
+          VALUES (${person.orgId}, 'invented-next-turn', 0, 'web:news.example.com')`;
+        const again = yield* made(
+          "visual-marked-again",
+          "<p>read again</p>",
+          KinWakeupId.make("invented-next-turn"),
+        );
+        assert.notStrictEqual(again.attachmentId, marked.attachmentId);
+        assert.isTrue(yield* waits(again.attachmentId));
+        // A page that never waited needs no tap, and gets none.
+        assert.deepStrictEqual(yield* tap(person, clean.attachmentId), {
+          attachmentId: clean.attachmentId,
+          waits: false,
+        });
+      }).pipe(Effect.provide(attachmentLayer)),
+  );
+
+  it.effect(
     "keeps every chart a turn makes: four ride on its reply and the rest follow it, none refused or dropped",
     () =>
       Effect.gen(function* () {
@@ -2180,17 +2358,29 @@ describe("KinChatService", () => {
   );
 
   it.effect(
-    "lets only the owner choose where visuals load from, as bare hosts, and serves exactly that list",
+    "visuals load over https until the owner seals them; sealed, they serve exactly the owner's bare hosts",
     () =>
       Effect.gen(function* () {
         const { repo, person } = yield* seed();
         const hosts = yield* VisualHosts.KinVisualHosts;
         const orgId = person.orgId;
-        assert.deepStrictEqual(yield* hosts.list([person], { orgId }), { orgId, hosts: [] });
+        assert.deepStrictEqual(yield* hosts.list([person], { orgId }), {
+          orgId,
+          hosts: [],
+          sealed: false,
+        });
+        assert.strictEqual(yield* hosts.served(orgId), KIN_VISUAL_OPEN);
+        assert.deepStrictEqual(yield* hosts.seal([person], { orgId, sealed: true }), {
+          orgId,
+          hosts: [],
+          sealed: true,
+        });
+        // Sealing twice keeps one row.
+        yield* hosts.seal([person], { orgId, sealed: true });
         assert.deepStrictEqual(yield* hosts.served(orgId), []);
         assert.deepStrictEqual(
           yield* hosts.allow([person], { orgId, host: " https://Tiles.Example.com/v1/ " }),
-          { orgId, hosts: ["tiles.example.com"] },
+          { orgId, hosts: ["tiles.example.com"], sealed: true },
         );
         // Allowing a host twice keeps one row.
         yield* hosts.allow([person], { orgId, host: "tiles.example.com" });
@@ -2216,6 +2406,7 @@ describe("KinChatService", () => {
           hosts.list([teammate], { orgId }),
           hosts.allow([teammate], { orgId, host: "evil.example.com" }),
           hosts.remove([teammate], { orgId, host: "tiles.example.com" }),
+          hosts.seal([teammate], { orgId, sealed: false }),
         ])
           assert.include(yield* refused.pipe(Effect.flip), { reason: "not_allowed" });
         // Someone outside the org learns nothing, not even that it exists.
@@ -2230,12 +2421,18 @@ describe("KinChatService", () => {
           {
             orgId,
             hosts: ["fonts.example.com"],
+            sealed: true,
           },
         );
         // A row that is not a bare host never reaches a policy, however it got there.
         const sql = yield* SqlClient.SqlClient;
         yield* sql`INSERT INTO kin_visual_hosts (org_id, host, added_by, created_at)
           VALUES (${orgId}, ${"x.example.com; script-src *"}, ${person.personId}, 0)`;
+        assert.deepStrictEqual(yield* hosts.served(orgId), ["fonts.example.com"]);
+        // Unsealing opens visuals again and keeps the list for the next seal.
+        assert.strictEqual((yield* hosts.seal([person], { orgId, sealed: false })).sealed, false);
+        assert.strictEqual(yield* hosts.served(orgId), KIN_VISUAL_OPEN);
+        yield* hosts.seal([person], { orgId, sealed: true });
         assert.deepStrictEqual(yield* hosts.served(orgId), ["fonts.example.com"]);
       }).pipe(Effect.provide(Layer.provideMerge(VisualHosts.layer, layer))),
   );

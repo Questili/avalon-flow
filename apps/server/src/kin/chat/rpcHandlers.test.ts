@@ -1537,23 +1537,37 @@ it.effect(
       assert.deepStrictEqual(yield* client["kin.visuals.hosts.allow"](host), {
         orgId: person.orgId,
         hosts: ["tiles.example.com"],
+        sealed: false,
+      });
+      const seal = { orgId: person.orgId, sealed: true };
+      assert.deepStrictEqual(yield* client["kin.visuals.seal.set"](seal), {
+        orgId: person.orgId,
+        hosts: ["tiles.example.com"],
+        sealed: true,
       });
       for (const call of [
         memberClient["kin.visuals.hosts.list"]({ orgId: person.orgId }),
         memberClient["kin.visuals.hosts.allow"]({ ...host, host: "evil.example.com" }),
         memberClient["kin.visuals.hosts.remove"](host),
+        memberClient["kin.visuals.seal.set"]({ ...seal, sealed: false }),
       ])
         assert.strictEqual((yield* call.pipe(Effect.flip))._tag, "EnvironmentAuthorizationError");
       for (const call of [
         readOnly["kin.visuals.hosts.list"]({ orgId: person.orgId }),
         readOnly["kin.visuals.hosts.allow"](host),
         readOnly["kin.visuals.hosts.remove"](host),
+        readOnly["kin.visuals.seal.set"]({ ...seal, sealed: false }),
       ])
         assert.strictEqual((yield* call.pipe(Effect.flip))._tag, "EnvironmentAuthorizationError");
       assert.deepStrictEqual(yield* client["kin.visuals.hosts.remove"](host), {
         orgId: person.orgId,
         hosts: [],
+        sealed: true,
       });
+      assert.strictEqual(
+        (yield* client["kin.visuals.seal.set"]({ ...seal, sealed: false })).sealed,
+        false,
+      );
     }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 

@@ -829,6 +829,12 @@ layer(testLayer)("what a teammate sees and is told", (it) => {
           KinPersonId.make("ben"),
         ),
       );
+      // No asker below the owner level is the owner level asking: every hidden sum counts.
+      assert.strictEqual(
+        yield* unreadableBy(orgId, KinPersonId.make("ana"), "Is it 987654?", []),
+        yield* to("ana", "Is it 987654?"),
+      );
+      assert.isDefined(yield* to("ana", "Is it 987654?"));
       // Her own figure is lifted out of what is held against her; an entry key's number never is.
       assert.strictEqual(
         withoutOwnFigures("INV-3 for 3 seats at 2,50,000", "3 seats at 250000"),

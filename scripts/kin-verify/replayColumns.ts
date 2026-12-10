@@ -62,7 +62,7 @@ export const replayColumns = new Map([
   ["kin_chat_pins", "chat_id org_id pin_id pinned_at pinned_by_person_id record_id"],
   [
     "kin_chats",
-    "archived_at change_seq chat_id cleared_change_seq cleared_seq created_at default_answerer direct_key kind last_message_at last_seq lead_agent_id org_id shared_at shared_from_seq task_record_id team_id title",
+    "archived_at change_seq chat_id cleared_change_seq cleared_seq created_at default_answerer direct_key kind last_message_at last_seq lead_agent_id made_by_teammate_id org_id shared_at shared_from_seq task_record_id team_id title",
   ],
   [
     "kin_client_builds",
@@ -385,6 +385,8 @@ export const replayColumns = new Map([
     "agent_id attachment_id chat_id client_message_id created_at embed_json figure_id kind message_id org_id wakeup_id",
   ],
   ["kin_visual_hosts", "added_by created_at host org_id"],
+  ["kin_visual_outside", "attachment_id load org_id"],
+  ["kin_visual_seal", "org_id sealed_at sealed_by"],
   [
     "kin_waiting",
     "chat_id created_at message_id org_id person_id reason resolution resolved_at waiting_id widget_id",
@@ -522,7 +524,7 @@ export const replayOtherColumns = new Map([
   ],
   [
     "kin_connection_asks",
-    "account agent_id ask_id asked_by chat_id connection_id decided_at decided_by dispatched_at done_at entry_record_id left_at org_id outside_from owes_card payload_json pin_digest proposed_at reason result_json shared_held sign_in_gen state teammate_held tool_name wakeup_id widget_id",
+    "account agent_id ask_id asked_by chat_id connection_id decided_at decided_by dispatched_at done_at entry_record_id heeded_at left_at mail_key org_id outside_from owes_card payload_json pin_digest proposed_at reason result_json shared_held sign_in_gen state teammate_held tool_name wakeup_id widget_id",
   ],
   [
     "kin_connection_calls",

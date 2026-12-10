@@ -152,6 +152,7 @@ import {
   unavailable,
   wordsOf,
 } from "./recordRows.ts";
+import { projectMembersRefusal } from "./projectMembers.ts";
 import {
   checkFields,
   isBuiltIn,
@@ -2336,6 +2337,37 @@ const make = Effect.gen(function* () {
    * One new entry, in the caller's transaction. `wake` is false for the next occurrence of a
    * repeating entry, which is owed later and is nobody's new instruction.
    */
+  /**
+   * A project's `members`, as written by any route: never someone gone, and by a teammate's hand
+   * (their own app, or a turn they read) only whom they may message (`projectMembers.ts`).
+   */
+  const membersGuard = Effect.fn("KinRecords.membersGuard")(function* (
+    orgId: KinOrgId,
+    writer: Writer,
+    before: ReadonlyArray<string>,
+    fields: Readonly<Record<string, FieldValue | null>> | undefined,
+  ) {
+    const asked = fields?.["members"];
+    if (asked === undefined || asked === null) return;
+    // One text value would read as one member (`json_each`) and skip every check below.
+    if (!Array.isArray(asked))
+      return yield* invalid("Who is on a project is a list of person:<id> and agent:<id>.");
+    // The writing person's own level, not how their route set the writer up.
+    const askers = new Set(writer.view?.people ?? []);
+    if (
+      writer.actor._tag === "person" &&
+      !(yield* ownerLevel(orgId, writer.actor.personId).pipe(provideSql))
+    )
+      askers.add(writer.actor.personId);
+    const refused = yield* projectMembersRefusal(
+      orgId,
+      [...askers],
+      before,
+      fieldList({ members: asked }, "members"),
+    ).pipe(provideSql);
+    if (refused !== undefined) return yield* refused;
+  });
+
   const insert = Effect.fn("KinRecords.insert")(function* (
     orgId: KinOrgId,
     writer: Writer,
@@ -2370,6 +2402,13 @@ const make = Effect.gen(function* () {
                 }
               : undefined,
           ).pipe(provideSql);
+    if (input.list === "projects")
+      yield* membersGuard(
+        orgId,
+        writer,
+        existing === undefined ? [] : fieldList(parseFields(existing.fieldsJson), "members"),
+        input.fields,
+      );
     if (existing !== undefined) {
       const [stored] = yield* sql<{ hash: string | null }>`SELECT request_hash AS hash
         FROM kin_records WHERE org_id = ${orgId} AND record_id = ${recordId}`;
@@ -2720,6 +2759,13 @@ const make = Effect.gen(function* () {
         if (writer.teammate === true && writer.actor._tag === "person")
           yield* teamGuard(orgId, writer.actor.personId, write).pipe(provideSql);
         if (writer.view !== undefined) yield* viewGuard(orgId, writer.view, write).pipe(provideSql);
+        if (row.registerId === "projects")
+          yield* membersGuard(
+            orgId,
+            writer,
+            fieldList(parseFields(row.fieldsJson), "members"),
+            patch.fields,
+          );
         const before = toRecord(row, now);
         const def = yield* resolveList(orgId, row.registerId);
         const list = def.id;

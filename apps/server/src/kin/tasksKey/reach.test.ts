@@ -549,6 +549,8 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.visuals.hosts.list": "not a person action (screens only: settings screen)",
   "kin.visuals.hosts.allow": "stays in the app: 5 (host, company sections and settings)",
   "kin.visuals.hosts.remove": "stays in the app: 5 (host, company sections and settings)",
+  "kin.visuals.seal.set": "stays in the app: 5 (host, company sections and settings)",
+  "kin.visuals.outside.load": "stays in the app: a person's own tap on a page they see",
   "kin.approvals.list": ["list_waiting"],
   "kin.approvals.get": "not a person action (screens only: an approval card's detail)",
   "kin.approvals.challenge": "stays in the app: 1 (tapping a card)",

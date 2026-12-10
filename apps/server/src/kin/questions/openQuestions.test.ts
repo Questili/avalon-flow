@@ -4286,35 +4286,23 @@ it.effect("a long draft goes up as its opening and is approved only at the versi
       assert.notStrictEqual((yield* openFor(renamed.key)).questionId, renamedUp.questionId);
 
       // Where it goes would refuse it whole: Send to says so, nothing reaches Rhea, and the card
-      // may go up once it is short enough.
-      asked = yield* turnIn("Now the three that are too long to send.");
-      const tooLong = [
-        [
-          yield* file("Long mail", long(20_001, 1400), "mail"),
-          "This mail is 20,001 characters, and a mail holds at most 20,000. Shorten it, then send it again.",
-        ],
-        [
-          yield* file("Long post", long(3500, 1500), "post"),
+      // may go up once it is short enough. A long mail or quote is no such thing: it goes up.
+      asked = yield* turnIn("Now the three that are long.");
+      const longPost = yield* file("Long post", long(3500, 1500), "post");
+      const postCard = (yield* cardOf(longPost.key)).widgetId;
+      assert.deepInclude(yield* Effect.flip(press(postCard)), {
+        reason: "invalid_state",
+        message:
           "This post is 3,500 characters, and LinkedIn takes at most 3,000. Shorten it, then send it again.",
-        ],
-        [
-          yield* file("Long quote", long(4100, 1600), "quote"),
-          "This quote is 4,100 characters, and its notes hold at most 4,000. Shorten it, then send it again.",
-        ],
-      ] as const;
-      for (const [doc, line] of tooLong) {
-        const widgetId = (yield* cardOf(doc.key)).widgetId;
-        assert.deepInclude(yield* Effect.flip(press(widgetId)), {
-          reason: "invalid_state",
-          message: line,
-        });
-        assert.lengthOf(yield* upFor(doc.key), 0);
-        assert.notProperty((yield* cardOf(doc.key)).state.draft, "sent");
-      }
-      yield* handEdit(tooLong[0][0].key, long(19_000, 1400));
-      assert.deepInclude(yield* press((yield* cardOf(tooLong[0][0].key)).widgetId), {
-        held: false,
       });
+      assert.lengthOf(yield* upFor(longPost.key), 0);
+      assert.notProperty((yield* cardOf(longPost.key)).state.draft, "sent");
+      const longQuote = yield* file("Long quote", long(4100, 1600), "quote");
+      assert.deepInclude(yield* press((yield* cardOf(longQuote.key)).widgetId), { held: false });
+      yield* sql`UPDATE kin_questions SET state = 'answered'
+        WHERE question_id = ${(yield* openFor(longQuote.key)).questionId}`;
+      const longMail = yield* file("Long mail", long(20_001, 1400), "mail");
+      assert.deepInclude(yield* press((yield* cardOf(longMail.key)).widgetId), { held: false });
 
       // A long draft that named no client: its redraft naming one is still the one it redoes, and
       // goes back up on its own Approve card bound to its own version.

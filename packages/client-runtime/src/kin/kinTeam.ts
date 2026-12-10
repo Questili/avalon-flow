@@ -364,18 +364,21 @@ export const kinInvitedPeople = (
 
 /**
  * Who a people picker shows: teammates who hold Kin now, then re-invited ones who haven't opened
- * the new link, shown as invited and not pickable. Teammates whose access was removed are left out.
+ * the new link, shown as invited and not pickable. Teammates whose access was removed, and anyone
+ * an owner keeps the viewer from messaging (`apart`), are left out.
  */
 export function kinPickablePeople<P extends { readonly personId: KinPersonId }>(
   people: ReadonlyArray<P>,
   joined: ReadonlyArray<KinPersonId>,
   invited: ReadonlyArray<KinPersonId>,
+  apart: ReadonlyArray<KinPersonId> = [],
 ): ReadonlyArray<{ readonly person: P; readonly invited: boolean }> {
   const holds = new Set(joined);
   const asked = new Set(invited);
+  const open = people.filter((p) => !apart.includes(p.personId));
   return [
-    ...people.filter((p) => holds.has(p.personId)).map((person) => ({ person, invited: false })),
-    ...people
+    ...open.filter((p) => holds.has(p.personId)).map((person) => ({ person, invited: false })),
+    ...open
       .filter((p) => !holds.has(p.personId) && asked.has(p.personId))
       .map((person) => ({ person, invited: true })),
   ];

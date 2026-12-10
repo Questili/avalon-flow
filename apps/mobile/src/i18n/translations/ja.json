@@ -7199,6 +7199,7 @@
   "5aea5cde51fae956": "Nightly memory pass",
   "aa73349157e5ca67": "Other work",
   "8824f67a27e92e6e": [["at"], "の実行では、新しい報告はありませんでした。"],
+  "cf96c16d2ed21fcc": "メンバー",
   "924b3f7a279da83f": ["閲覧後に変更: ", ["source"]],
   "5558452323257b22": "Right away",
   "85595fb4aeaf441b": "After 6 hours",
@@ -7296,10 +7297,6 @@
   "74754782915b7d1c": "このカードではその回答を受け付けられなくなりました。",
   "3c8b8a0ab4e7e7b0": "再開しました。",
   "a4518f47f78ddd8f": ["未使用の場合 ", ["date"], " にサインアウト"],
-  "009ee38d93a5b3b0": "ファイルはまだ利用できません",
-  "720bfb9de982ef26": "現在は、このワークスペースを運営している人だけが読めます。",
-  "0918f8fb8164c9f4": "このドキュメントはもうありません",
-  "1e9f4ccf76391950": "ファイルを開いて、今あるものを確認してください。",
   "4fb7ff89f6c5f46c": "Trash",
   "31528bb428d7dbe9": "Search files by name",
   "c18b042e98f914ee": "No files match that name.",
@@ -7340,7 +7337,6 @@
   "f19e9319e14f738a": "Changed",
   "d884c4fb9a603c6e": "Owners only",
   "2b63308d6838fef0": "From outside",
-  "92f6168e0579a1f1": "From outside the company. Open it only if you expected it.",
   "0b7212069279a896": ["閲覧後に保存: ", ["source"]],
   "b7e516bfb83821e4": "Move to",
   "50c2a3649fe720e6": "Copy to",
@@ -7361,37 +7357,12 @@
   "abdb854fbc4f7e17": "Share or save",
   "e544353b2d8a5979": "Opening…",
   "31253057c232a6f6": "Add a file or a photo, or make a folder.",
-  "43fcfd1dcb02d09d": "Versions",
-  "a982d4b94136e36f": "Who saved each version. Bring back the one before for 30 days.",
-  "1923d4240015f5a3": "No earlier versions.",
-  "2b157b7263a048a4": "Couldn't read this file's versions.",
-  "f1ad5ccb4f51da4b": "First version",
-  "06b1ec0ddfeb7536": "Saved a new version",
-  "d0f9634936fe833c": "Current",
-  "1f798e3dae64548b": "Bring this back",
-  "14f21198c2763cd1": "Brought the earlier version back",
-  "46e41d41b4371a88": "Back",
-  "f798e6bd2d9d6740": "This file isn't here any more",
-  "004caec5cbf3444f": "It may have been deleted, or it isn't shared with you.",
-  "317efee891654e75": "This file is too large to show here.",
-  "63e85aa458a29dab": "ファイルで開いたりダウンロードしたりできるのは 100 MB までのファイルです。",
-  "3ac13e45944c154c": "No files here yet.",
-  "a9573da51b8d8e66": "Couldn't read these files.",
-  "b8253e1a83519ece": "What we sell",
-  "b5372ce0e57c434d": "See all in Files",
-  "a86c846e6874c0de": "This doc is in Trash. Restore it from Files › Trash.",
-  "6b7fda1d2729e510": [["deleted"], ". This doc is in Trash. Restore it from Files › Trash."],
   "9f06f839d33cb550": ["More actions for ", ["name"]],
   "e9417cf1171d6dac": [["bytes"], " B"],
   "f0949382a60ecd4a": [["size"], " ", ["unit"]],
-  "cce9417c7bbdc7fa": [["agent"], ", for you"],
-  "51e9146bd8e6b5d4": [["agent"], ", for ", ["person"]],
-  "6e1ff0725859ad39": "Your coding agent",
-  "652ae6202385fa9b": [["person"], "'s coding agent"],
   "0603cea023e843a2": ["today ", ["time"]],
   "8ad42fc51cb401ec": ["yesterday ", ["time"]],
   "e03e45edc8d3d881": [["who"], " · ", ["when"]],
-  "689be7b96610df46": ["Moved to Trash by ", ["who"], " · kept until deleted"],
   "3f0e5e36cc8fc8d9": [
     [
       "days",
@@ -7460,6 +7431,7 @@
   "6e98c75b2d950d8e": [["name"], " is larger than ", ["max"], ", so nothing was uploaded."],
   "68c5caf53ad37c9d": [["name"], " is empty, so nothing was uploaded."],
   "1e99e77e5f86c17d": [["name"], "さんがこのグループを管理するようになりました。"],
+  "a183a5c6a43702c6": "このグループを運営",
   "c52549b81a010227": "両方を指名",
   "a6077dae8344d8d2": [["count"], "人全員を指名"],
   "71d13cbd2a5688c9": "Status",
@@ -7532,11 +7504,6 @@
   "53d3e2132fc8251f": "選択肢は30個までです。",
   "1948fce58199e6e2": "フィールドは20個までです。",
   "80674677d369e8d0": "カテゴリは30個までです。",
-  "969142aad3170675": "Loading lists",
-  "e86c2e6a159a3f21": "Lists aren't open to you",
-  "93b92cb221e5fb7a": "The owner or a co-owner decides who sees the company's lists.",
-  "20fd5199e9e8a769": "Search lists",
-  "1f86eb66534159bf": "No list is called that.",
   "03ed2b35c6f2a73f": "New rule",
   "704e88fecc681776": "No rules yet. Make one with New rule, or ask an agent in chat.",
   "0d807e081af1d435": "No rules yet. A rule needs a company mailbox that's on; then ask an agent in chat for one.",
@@ -7698,7 +7665,6 @@
       }
     ]
   ],
-  "c11f5a659907638c": "会社で使う Avalon Flow の各部分です。オフにすると全員に対して非表示になりますが、何も削除されません。Chats、タスク、ファイルは常にオンです。",
   "86e3c959bc93a789": "このスペースを読み込めませんでした",
   "3a4ab046cab77055": "あなたのレイアウトを表示できませんでした",
   "a81ada50a1754156": "初期レイアウトに戻してください。元に戻すとこのレイアウトが戻ります。",
@@ -7746,39 +7712,6 @@
   "401c73a6f27db756": "商談の状況を読み込めませんでした",
   "27b90497293caf28": "聞こえてくる声を読み込めませんでした",
   "feb78818de3e0a2c": "この選択では数える商談がありません。解除すると全員の商談が見られます。",
-  "c3f3e8be67d68cf9": "もう一度試す",
-  "3f26df4c4183171b": "もう一度試しています…",
-  "c2ad0a7fa1f605a6": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "ほかのエージェント1件",
-        "other": ["ほかのエージェント", ["count"], "件"]
-      }
-    ]
-  ],
-  "52b9404fbbfe3839": "バックグラウンドの作業",
-  "677d0f330b4d8ca1": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["一時停止しましたが、まだ動いています：", ["names"], "。"],
-        "other": ["一時停止しましたが、まだ動いています：", ["names"], "。"]
-      }
-    ]
-  ],
-  "036266c44af1f770": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["一時停止しましたが、まだ動いています：", ["names"], "。もう一度お試しください。"],
-        "other": ["一時停止しましたが、まだ動いています：", ["names"], "。もう一度お試しください。"]
-      }
-    ]
-  ],
   "f53c9ccd93f89ca4": "このチャットのエージェントを停止しますか？",
   "55557f4866d7f245": [["name"], "を停止しますか？"],
   "faa5aaa4d6ba348c": "このチャットで作業中のエージェントだけを停止します。ここにいる人やそのメッセージには影響しません。",
@@ -7853,8 +7786,6 @@
   "0c4f08fb95aaedb8": [["total"], " ステップ中 ", ["done"], " 完了"],
   "380d48f3e9be747f": ["次: ", ["step"]],
   "c406c37af4f11a8f": "このリンクは http:// で始まるため、拒否されます。https:// で始まるアドレスで Avalon Flow を開き、そこでリンクを作成してください。",
-  "300d6a7353edadc6": "あなたと一緒に会社を運営します: タスク、金額、クライアント、ファイル、エージェント、設定。",
-  "6e8822374c17e17d": "制限しない限り社内の誰とでもチャットでき、共有されたタスクを見られます。",
   "adf9ae9de29db0b2": "このフォローアップを削除できませんでした。",
   "181cb35495fb973f": ["あなたがキャンセル、", ["day"], "、", ["time"], "。"],
   "443697d7fc827241": [["name"], "さんがキャンセル、", ["day"], "、", ["time"], "。"],
@@ -11480,9 +11411,6 @@
       "t": "s"
     }
   },
-  "a5ab05f3e3964a8f": "ドキュメント",
-  "9484fa7744376f67": "このリンクはドキュメントを指していません",
-  "50f1a6d898cfdb6d": "ファイルを開いて探してください。",
   "6d960e309516f235": ["Delete ", ["title"], "?"],
   "271a68d16e86b149": "Delete group",
   "dfed3fe1dc8996fd": "Deleting closes the group for everyone in it.",
@@ -11503,9 +11431,6 @@
   "14bacddb308af4c9": "This deletes every message here for good, and unpins anything pinned here.",
   "e83d3ac659e98577": "What the agents remember is kept, except quotes from these messages. Older copies of those quotes stay in your memory repository's history on GitHub.",
   "0480b6e1d5530d7a": "The group closes for everyone in it. This can't be undone.",
-  "002022e21ae99ecb": "Everything your agents keep track of",
-  "3ed513c928cf3138": "This link doesn't open anything",
-  "ee4fdad612310e0e": "Open Lists from Chats.",
   "bb42e5259b4a0da4": "T3 Code チームが接続の問題を修正するのに役立ちます。トレースには所要時間、エラーの種類、このアプリセッションの ID、アプリのバージョンが含まれ、スレッド、プロンプト、コードは含まれません。設定 > T3 Code について > 診断 で変更できます。",
   "53d86c6c1d6bd54c": "マシンにこのコードが表示されている場合のみ追加してください。",
   "ed5a32eddd489a9d": "マシンの接続を待っています",
@@ -13804,7 +13729,6 @@
   "d312a2d1aaac5920": "このアドレスを開きますか？",
   "73ac8fe8e9a3bb23": "開く",
   "5b767324ead83f73": ["画像: ", ["alt"]],
-  "8ce187f7e3241f74": "Searching",
   "84e42e176a756607": "話し合う",
   "fce238faa7bef902": "話し合う相手",
   "ed43484613789db4": "あなたのエージェント",
@@ -14023,5 +13947,219 @@
   "1ab119761e56e578": "ライトとダークの両方の外観を設定します",
   "24acaf6376f08666": [["theme"], " テーマ"],
   "fc81bc22e1922b68": [["mode"], " の外観"],
-  "8d545d54c0a9e950": "エージェントが実行するコマンド、編集、検索を非表示にします。「成功したものを非表示」では失敗は表示されます。Zen では最終的な回答だけを表示します。承認、質問、エラーは常に表示されます。"
+  "8d545d54c0a9e950": "エージェントが実行するコマンド、編集、検索を非表示にします。「成功したものを非表示」では失敗は表示されます。Zen では最終的な回答だけを表示します。承認、質問、エラーは常に表示されます。",
+  "c3f3e8be67d68cf9": "もう一度試す",
+  "3f26df4c4183171b": "もう一度試しています…",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "ほかのエージェント1件",
+        "other": ["ほかのエージェント", ["count"], "件"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "バックグラウンドの作業",
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["一時停止しましたが、まだ動いています：", ["names"], "。もう一度お試しください。"],
+        "other": ["一時停止しましたが、まだ動いています：", ["names"], "。もう一度お試しください。"]
+      }
+    ]
+  ],
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["一時停止しましたが、まだ動いています：", ["names"], "。"],
+        "other": ["一時停止しましたが、まだ動いています：", ["names"], "。"]
+      }
+    ]
+  ],
+  "0e3501f07c683124": "このデバイスはサインアウトされました。新しいペアリングリンクで再びサインインできます。ただし、意図的にサインアウトされた場合は、先にホストの所有者が再び許可する必要があります。",
+  "fa82c91cbccc3e44": "このスマートフォンはサインアウトされました",
+  "965882cdee204bf0": "Avalon Flow がこのスマートフォンのサインインを終了しました。30日間使われていなかった場合は、Avalon Flow を実行しているコンピューターの新しいペアリングリンクで、もう一度サインインしてください。誰かが意図的にサインアウトした場合は、所有者がそのコンピューターでこのスマートフォンを再び許可するまで、新しいリンクは使えません。",
+  "47afa9d5b496e9ed": "グラフを封じる",
+  "c9512fd45cb7885a": "オフ。エージェントが作るグラフは、どのウェブサイトからも地図・画像・データを読み込めます。そのサイトはグラフの内容を見ることができます。",
+  "a3b2c4d09d885cda": "オン。グラフは下で許可したウェブサイトからのみ読み込みます。",
+  "2ff3b8863ef46ac7": "変更できませんでした。",
+  "2574a5c2b53cb19e": "エージェントが外部のコンテンツを読んだ後に作成したため、許可するまで外部から何も読み込みません。",
+  "13c0a1457e929e24": "外部コンテンツを読み込む",
+  "2e35fff2f6b1b1e6": "読み込めませんでした。",
+  "61afec83d0cc1f92": "このカードを表示するには Avalon Flow をアップデートしてください。",
+  "f3541a4ed60d9073": "送信されていない場合、未送信のコピーがメールボックスの下書きに残っている可能性があります。誤って送信されないよう、そこで削除してください。",
+  "75b52e7f68bb0432": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "このメールは ",
+          ["time"],
+          " に送信済みで、アカウントの送信済みメールにあります。チェックして確定すると 2 通目が送信されます。"
+        ],
+        "today": [
+          "このメールは ",
+          ["time"],
+          " に送信済みで、アカウントの送信済みメールにあります。チェックして確定すると 2 通目が送信されます。"
+        ]
+      }
+    ]
+  ],
+  "12fc5a5e45b8a917": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "メール「",
+          ["subject"],
+          "」は ",
+          ["time"],
+          " に送信済みで、アカウントの送信済みメールにあります。チェックして確定すると 2 通目が送信されます。"
+        ],
+        "today": [
+          "メール「",
+          ["subject"],
+          "」は ",
+          ["time"],
+          " に送信済みで、アカウントの送信済みメールにあります。チェックして確定すると 2 通目が送信されます。"
+        ]
+      }
+    ]
+  ],
+  "8e4790361b73c0f5": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          ["to"],
+          " 宛てのメール「",
+          ["subject"],
+          "」は ",
+          ["time"],
+          " に送信済みで、アカウントの送信済みメールにあります。チェックして確定すると 2 通目が送信されます。"
+        ],
+        "today": [
+          ["to"],
+          " 宛てのメール「",
+          ["subject"],
+          "」は ",
+          ["time"],
+          " に送信済みで、アカウントの送信済みメールにあります。チェックして確定すると 2 通目が送信されます。"
+        ]
+      }
+    ]
+  ],
+  "d2d223cfb7a75b2d": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          ["time"],
+          " のこのメールの以前の送信がすでに届いている可能性があります。確定する前にアカウントの送信済みメールを確認してください。"
+        ],
+        "today": [
+          ["time"],
+          " のこのメールの以前の送信がすでに届いている可能性があります。確定する前にアカウントの送信済みメールを確認してください。"
+        ]
+      }
+    ]
+  ],
+  "042511628310f0be": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          ["time"],
+          " のメール「",
+          ["subject"],
+          "」はすでに送信された可能性があります。確定する前にアカウントの送信済みメールを確認してください。"
+        ],
+        "today": [
+          ["time"],
+          " のメール「",
+          ["subject"],
+          "」はすでに送信された可能性があります。確定する前にアカウントの送信済みメールを確認してください。"
+        ]
+      }
+    ]
+  ],
+  "5fb930be6c310506": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          ["time"],
+          " の ",
+          ["to"],
+          " 宛てのメール「",
+          ["subject"],
+          "」はすでに送信された可能性があります。確定する前にアカウントの送信済みメールを確認してください。"
+        ],
+        "today": [
+          ["time"],
+          " の ",
+          ["to"],
+          " 宛てのメール「",
+          ["subject"],
+          "」はすでに送信された可能性があります。確定する前にアカウントの送信済みメールを確認してください。"
+        ]
+      }
+    ]
+  ],
+  "009ee38d93a5b3b0": "ファイルはまだ利用できません",
+  "720bfb9de982ef26": "現在は、このワークスペースを運営している人だけが読めます。",
+  "0918f8fb8164c9f4": "このドキュメントはもうありません",
+  "1e9f4ccf76391950": "ファイルを開いて、今あるものを確認してください。",
+  "92f6168e0579a1f1": "From outside the company. Open it only if you expected it.",
+  "43fcfd1dcb02d09d": "Versions",
+  "a982d4b94136e36f": "Who saved each version. Bring back the one before for 30 days.",
+  "1923d4240015f5a3": "No earlier versions.",
+  "2b157b7263a048a4": "Couldn't read this file's versions.",
+  "f1ad5ccb4f51da4b": "First version",
+  "06b1ec0ddfeb7536": "Saved a new version",
+  "d0f9634936fe833c": "Current",
+  "1f798e3dae64548b": "Bring this back",
+  "14f21198c2763cd1": "Brought the earlier version back",
+  "46e41d41b4371a88": "Back",
+  "f798e6bd2d9d6740": "This file isn't here any more",
+  "004caec5cbf3444f": "It may have been deleted, or it isn't shared with you.",
+  "317efee891654e75": "This file is too large to show here.",
+  "63e85aa458a29dab": "ファイルで開いたりダウンロードしたりできるのは 100 MB までのファイルです。",
+  "3ac13e45944c154c": "No files here yet.",
+  "a9573da51b8d8e66": "Couldn't read these files.",
+  "b8253e1a83519ece": "What we sell",
+  "b5372ce0e57c434d": "See all in Files",
+  "a86c846e6874c0de": "This doc is in Trash. Restore it from Files › Trash.",
+  "6b7fda1d2729e510": [["deleted"], ". This doc is in Trash. Restore it from Files › Trash."],
+  "cce9417c7bbdc7fa": [["agent"], ", for you"],
+  "51e9146bd8e6b5d4": [["agent"], ", for ", ["person"]],
+  "6e1ff0725859ad39": "Your coding agent",
+  "652ae6202385fa9b": [["person"], "'s coding agent"],
+  "689be7b96610df46": ["Moved to Trash by ", ["who"], " · kept until deleted"],
+  "969142aad3170675": "Loading lists",
+  "e86c2e6a159a3f21": "Lists aren't open to you",
+  "93b92cb221e5fb7a": "The owner or a co-owner decides who sees the company's lists.",
+  "20fd5199e9e8a769": "Search lists",
+  "1f86eb66534159bf": "No list is called that.",
+  "c11f5a659907638c": "会社で使う Avalon Flow の各部分です。オフにすると全員に対して非表示になりますが、何も削除されません。Chats、タスク、ファイルは常にオンです。",
+  "300d6a7353edadc6": "あなたと一緒に会社を運営します: タスク、金額、クライアント、ファイル、エージェント、設定。",
+  "6e8822374c17e17d": "制限しない限り社内の誰とでもチャットでき、共有されたタスクを見られます。",
+  "a5ab05f3e3964a8f": "ドキュメント",
+  "9484fa7744376f67": "このリンクはドキュメントを指していません",
+  "50f1a6d898cfdb6d": "ファイルを開いて探してください。",
+  "002022e21ae99ecb": "Everything your agents keep track of",
+  "3ed513c928cf3138": "This link doesn't open anything",
+  "ee4fdad612310e0e": "Open Lists from Chats.",
+  "8ce187f7e3241f74": "Searching"
 }

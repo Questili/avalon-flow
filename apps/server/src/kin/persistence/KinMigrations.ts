@@ -200,6 +200,7 @@ import MessagePostingTurn from "./migrations/K277_MessagePostingTurn.ts";
 import OutsideSourceLabels from "./migrations/K278_OutsideSourceLabels.ts";
 import MessageOutsideMedia from "./migrations/K281_MessageOutsideMedia.ts";
 import ConnectionTeammates from "./migrations/K282_ConnectionTeammates.ts";
+import GroupMadeByTeammate from "./migrations/K289_GroupMadeByTeammate.ts";
 import FileChains from "./migrations/K290_FileChains.ts";
 
 import * as Effect from "effect/Effect";
@@ -248,6 +249,8 @@ import OutsideMediaFollowsWords from "./migrations/K283_OutsideMediaFollowsWords
 import HotPathIndexes from "./migrations/K284_HotPathIndexes.ts";
 import DreamMessageSeqs from "./migrations/K285_DreamMessageSeqs.ts";
 import ContactEmailIndexes from "./migrations/K286_ContactEmailIndexes.ts";
+import VisualSeal from "./migrations/K287_VisualSeal.ts";
+import AskMailKeys from "./migrations/K288_AskMailKeys.ts";
 
 const table = "kin_sql_migrations";
 const run = Migrator.make({});
@@ -496,6 +499,9 @@ const migrations = {
   "284_HotPathIndexes": HotPathIndexes,
   "285_DreamMessageSeqs": DreamMessageSeqs,
   "286_ContactEmailIndexes": ContactEmailIndexes,
+  "287_VisualSeal": VisualSeal,
+  "288_AskMailKeys": AskMailKeys,
+  "289_GroupMadeByTeammate": GroupMadeByTeammate,
   "290_FileChains": FileChains,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
