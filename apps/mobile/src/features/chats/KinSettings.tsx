@@ -288,7 +288,7 @@ export function KinSettings(props: {
               {...(hostComputer === null
                 ? {}
                 : {
-                    value: hostComputer.label,
+                    value: probe?.orgs.orgs[0]?.name ?? hostComputer.label,
                     valueEnd: ` · ${KIN_CONNECTION_LABEL[hostComputer.connection.phase]}`,
                   })}
               onPress={() => navigation.navigate("KinThisPhone")}
