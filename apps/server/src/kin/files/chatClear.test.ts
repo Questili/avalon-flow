@@ -12,7 +12,7 @@ import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import { type ClearAllChatsReport, runClearInTransaction } from "../chat/clearAllChats.ts";
 import { applySweep, planSweep } from "../chat/sweepFiles.ts";
-import { filesTest, itemOf, orgId, owner, setup } from "./files.testkit.ts";
+import { filesTest, itemOf, orgId, owner, rhea, setup } from "./files.testkit.ts";
 
 // The host's one-time clear of every chat meets Files: Files are business data, so the clear
 // leaves Files' files, versions, copies and history as they were (only an open "Who can see it"
@@ -92,7 +92,7 @@ describe("the one-time chat clear on a company with Files", () => {
       // A "Who can see it" question still open: it goes with the chats.
       yield* sql`INSERT INTO kin_file_plans (org_id, plan_id, person_id, ask, seal, made_at,
           expires_at)
-        VALUES (${orgId}, 'plan-open', ${owner.personId}, 'move', 'seal', 0, 9999999999999)`;
+        VALUES (${orgId}, 'plan-open', ${rhea}, 'move', 'seal', 0, 9999999999999)`;
       const plans = sql`SELECT 1 FROM kin_file_plans WHERE org_id = ${orgId}`;
 
       const rows = Effect.fn("test.rows")(function* () {
