@@ -14767,5 +14767,28 @@
   "6a71a2360ffea8a8": "Impossible de charger les affaires gagnées et perdues",
   "da603cc4be186e68": "Marquée comme gagnée",
   "af1ceba809fcb211": "Marquée comme perdue",
-  "3d351df57c2cb22f": "Rouverte"
+  "3d351df57c2cb22f": "Rouverte",
+  "c3f3e8be67d68cf9": "Réessayer",
+  "3f26df4c4183171b": "Nouvel essai…",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "un autre agent",
+        "other": [["count"], " autres agents"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "travail en arrière-plan",
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["En pause, mais ceci tourne encore : ", ["names"], ". Réessayez."],
+        "other": ["En pause, mais ceux-ci tournent encore : ", ["names"], ". Réessayez."]
+      }
+    ]
+  ]
 }

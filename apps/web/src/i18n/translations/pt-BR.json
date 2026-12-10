@@ -23878,5 +23878,28 @@
   "6a71a2360ffea8a8": "Não foi possível carregar os negócios ganhos e perdidos",
   "da603cc4be186e68": "Marcado como ganho",
   "af1ceba809fcb211": "Marcado como perdido",
-  "3d351df57c2cb22f": "Reaberto"
+  "3d351df57c2cb22f": "Reaberto",
+  "c3f3e8be67d68cf9": "Tentar novamente",
+  "3f26df4c4183171b": "Tentando novamente…",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "outro agente",
+        "other": [["count"], " outros agentes"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "trabalho em segundo plano",
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Pausado, mas isto ainda está em execução: ", ["names"], ". Tente novamente."],
+        "other": ["Pausado, mas estes ainda estão em execução: ", ["names"], ". Tente novamente."]
+      }
+    ]
+  ]
 }

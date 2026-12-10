@@ -1,15 +1,19 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomValue } from "@effect/atom-react";
 import type { KinLeadsListResult, KinOrgState } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
 
+import { squashAtomCommandFailure } from "../../state/runtime.ts";
 import { kinListSend } from "../kinLists.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
 import {
   kinPausedAgents,
   kinStopChatLine,
   kinStopReason,
+  kinStillRunning,
+  kinStillRunningAtom,
+  kinStillRunningKey,
   kinStopRow,
   type KinPausedAgents,
   type KinStopBusy,
@@ -38,6 +42,9 @@ export function makeKinStopHooks<R, ER>(app: KinHookApp<R, ER>) {
     const resume = useAtomCommand(kinClient.orgResume, { reportFailure: false });
     const [busy, setBusy] = useState<KinStopBusy>(null);
     const [problem, setProblem] = useState<string | null>(null);
+    const [stillRunning, setStillRunning] = useAtom(
+      kinStillRunningAtom(kinStillRunningKey(environmentId, orgId)),
+    );
     const refresh = () => registry.refresh(atom);
     const run = async (
       kind: "stop" | "resume",
@@ -45,12 +52,26 @@ export function makeKinStopHooks<R, ER>(app: KinHookApp<R, ER>) {
     ) => {
       setBusy(kind);
       setProblem(null);
-      const outcome = await kinListSend({ online: () => kinHostConnected(environmentId), send });
+      const caught: { left: typeof stillRunning } = { left: null };
+      const outcome = await kinListSend({
+        online: () => kinHostConnected(environmentId),
+        send: async () => {
+          const result = await send();
+          if (kind === "stop" && AsyncResult.isFailure(result))
+            caught.left = kinStillRunning(squashAtomCommandFailure(result));
+          return result;
+        },
+      });
       setBusy(null);
-      if (!outcome.ok) setProblem(outcome.problem);
+      // A pause that named what still runs says so on the row; anything else keeps today's line.
+      const { left } = caught;
+      if (left !== null) setStillRunning(left);
+      else if (outcome.ok) setStillRunning(null);
+      if (!outcome.ok && left === null) setProblem(outcome.problem);
       refresh();
     };
     const people = Option.getOrNull(AsyncResult.value(profiles))?.profiles ?? [];
+    const agents = Option.getOrNull(AsyncResult.value(leads))?.leads ?? [];
     const row = kinStopRow({
       read,
       canAct,
@@ -58,8 +79,9 @@ export function makeKinStopHooks<R, ER>(app: KinHookApp<R, ER>) {
       problem,
       nameOf: (personId) =>
         people.find((profile) => profile.personId === personId)?.displayName ?? null,
-      everyAgentPaused: kinPausedAgents(Option.getOrNull(AsyncResult.value(leads))?.leads ?? [])
-        .every,
+      everyAgentPaused: kinPausedAgents(agents).every,
+      stillRunning,
+      nameOfAgent: (agentId) => agents.find((lead) => lead.agentId === agentId)?.name ?? null,
     });
     return {
       row,
@@ -67,6 +89,8 @@ export function makeKinStopHooks<R, ER>(app: KinHookApp<R, ER>) {
       refresh,
       stop: (typed: string) =>
         run("stop", () => pause({ environmentId, input: { orgId, ...kinStopReason(typed) } })),
+      /** Pauses again for work the last pause left running; the host keeps the first reason. */
+      retry: () => run("stop", () => pause({ environmentId, input: { orgId } })),
       resume: () => run("resume", () => resume({ environmentId, input: { orgId } })),
     };
   }

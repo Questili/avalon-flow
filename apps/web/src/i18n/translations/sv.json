@@ -23704,5 +23704,28 @@
   "6a71a2360ffea8a8": "Det gick inte att läsa in vunna och förlorade affärer",
   "da603cc4be186e68": "Markerad som vunnen",
   "af1ceba809fcb211": "Markerad som förlorad",
-  "3d351df57c2cb22f": "Öppnad igen"
+  "3d351df57c2cb22f": "Öppnad igen",
+  "c3f3e8be67d68cf9": "Försök igen",
+  "3f26df4c4183171b": "Försöker igen …",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "en agent till",
+        "other": [["count"], " andra agenter"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "bakgrundsarbete",
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Pausat, men det här körs fortfarande: ", ["names"], ". Försök igen."],
+        "other": ["Pausat, men de här körs fortfarande: ", ["names"], ". Försök igen."]
+      }
+    ]
+  ]
 }

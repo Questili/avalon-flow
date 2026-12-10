@@ -23565,5 +23565,28 @@
   "6a71a2360ffea8a8": "Couldn't load the won and lost deals",
   "da603cc4be186e68": "Marked won",
   "af1ceba809fcb211": "Marked lost",
-  "3d351df57c2cb22f": "Reopened"
+  "3d351df57c2cb22f": "Reopened",
+  "c3f3e8be67d68cf9": "Try again",
+  "3f26df4c4183171b": "Trying again…",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "another agent",
+        "other": [["count"], " other agents"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "background work",
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Paused, but this is still running: ", ["names"], ". Try again."],
+        "other": ["Paused, but these are still running: ", ["names"], ". Try again."]
+      }
+    ]
+  ]
 }

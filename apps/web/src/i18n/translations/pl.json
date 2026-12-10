@@ -25515,5 +25515,30 @@
   "6a71a2360ffea8a8": "Nie udało się wczytać wygranych i przegranych transakcji",
   "da603cc4be186e68": "Oznaczono jako wygraną",
   "af1ceba809fcb211": "Oznaczono jako przegraną",
-  "3d351df57c2cb22f": "Otwarto ponownie"
+  "3d351df57c2cb22f": "Otwarto ponownie",
+  "c3f3e8be67d68cf9": "Spróbuj ponownie",
+  "3f26df4c4183171b": "Ponawianie…",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "jeszcze jeden agent",
+        "few": [["count"], " inni agenci"],
+        "many": [["count"], " innych agentów"],
+        "other": [["count"], " innych agentów"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "praca w tle",
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Wstrzymano, ale nadal działa: ", ["names"], ". Spróbuj ponownie."],
+        "other": ["Wstrzymano, ale nadal działają: ", ["names"], ". Spróbuj ponownie."]
+      }
+    ]
+  ]
 }
