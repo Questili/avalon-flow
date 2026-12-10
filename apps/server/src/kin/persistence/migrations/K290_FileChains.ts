@@ -98,4 +98,12 @@ export default Effect.gen(function* () {
     WHERE role LIKE 'task:%' AND audience = 'owners' AND NOT EXISTS (SELECT 1 FROM kin_file_changes c
       WHERE c.org_id = kin_files.org_id AND c.file_id = kin_files.file_id AND c.op = 'label'
         AND c.actor_kind <> 'system')`;
+  // The backfill stops 64 folders down, and reaches nothing cut off from the top: such rows keep
+  // no chain and open to nobody below the owner level. Said once, so the host's log shows it.
+  const [unchained] = yield* sql<{ readonly rows: number }>`SELECT COUNT(*) AS rows
+    FROM kin_files WHERE chain_json IS NULL`;
+  if (unchained !== undefined && unchained.rows > 0)
+    yield* Effect.logWarning(
+      `Kin files: ${unchained.rows} left without folders above them, so only the owner level opens them`,
+    );
 });

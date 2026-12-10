@@ -2,6 +2,7 @@ import { assert, describe } from "@effect/vitest";
 import { KinAgentId, type KinPersonId, KinRecordKey } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -463,6 +464,27 @@ describe("Files replacing Docs: the review's harms", () => {
         const readBack = yield* read(turn.scope, { id: fileId }).pipe(Effect.provide(layer));
         assert.strictEqual(readBack.afterReading, "text from a connected service");
       }),
+  );
+  flowTest("techlead 4: the migration says once how many items it left without a chain", () =>
+    Effect.gen(function* () {
+      const { files } = yield* seedFlow;
+      const sql = yield* SqlClient.SqlClient;
+      const top = yield* files.folderFor(orgId, "client:c1");
+      const box = yield* files.makeFolder(orgId, tap(rhea), top, "Box");
+      if (box._tag !== "changed") return assert.fail("box");
+      const inner = yield* files.makeFolder(orgId, tap(rhea), box.items[0]!.id, "Inner");
+      if (inner._tag !== "changed") return assert.fail("inner");
+      // Cut off from the top, as a chain deeper than the backfill goes would be.
+      yield* sql`UPDATE kin_files SET parent_id = ${inner.items[0]!.id}
+        WHERE org_id = ${orgId} AND file_id = ${box.items[0]!.id}`;
+      const logs: Array<unknown> = [];
+      yield* FileChains.pipe(
+        Effect.provide(Logger.layer([Logger.make((entry) => void logs.push(entry.message))])),
+      );
+      assert.deepStrictEqual(logs, [
+        ["Kin files: 2 left without folders above them, so only the owner level opens them"],
+      ]);
+    }),
   );
   flowTest(
     "R8 P2: undoing an owner-only-turn doc's move out of its project lets nobody back in unasked",

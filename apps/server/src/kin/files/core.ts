@@ -136,7 +136,8 @@ const kinMarkFixed = (chain: ReadonlyArray<Row>) => {
     !(row.audience === "owners" && chain.some((node) => node.role === "money"))
   );
 };
-export const OWNERS_ALWAYS = "Money and From mail stay the owners' only, wherever they are.";
+export const OWNERS_ALWAYS =
+  "Money stays with the owners and people with Money, and From mail with the owners, wherever they are.";
 // A doc's own changes go through its doc (`docItems.ts`); these refusals keep any other way out.
 const DOC_IN_DOCS = "Rename, delete or bring back a doc on its own.";
 const DOCS_INSIDE =
