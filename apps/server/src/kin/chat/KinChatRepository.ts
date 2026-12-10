@@ -84,7 +84,7 @@ import {
   taskViewerFloor,
   visibleToPeople,
 } from "./sharing.ts";
-import { accessSql } from "../people/KinAccess.ts";
+import { accessSql, isOwnerLevelSql, ownerLevelSql } from "../people/KinAccess.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
@@ -1062,6 +1062,11 @@ const make = Effect.gen(function* () {
     sql`(SELECT value FROM json_each(${JSON.stringify(ids)}))`;
   const historyStatus = (owner: Statement.Fragment, memberId: string | Statement.Fragment | null) =>
     sql`(${owner} OR status NOT IN ('suggested', 'dismissed') OR author_member_id = ${memberId})`;
+  // Others' suggested and dismissed lines are for someone owner level now, whatever their role.
+  const memberOwnerLevel = (orgId: string, chatId: string, memberId: string | null) =>
+    sql`EXISTS (SELECT 1 FROM kin_chat_members os WHERE os.org_id = ${orgId}
+      AND os.chat_id = ${chatId} AND os.member_id = ${memberId} AND os.principal_kind = 'person'
+      AND ${sql.literal(ownerLevelSql("os.org_id", "os.person_id"))})`;
   const linked = (...args: Parameters<typeof withLinks>) =>
     withLinks(...args).pipe(Effect.provideService(SqlClient.SqlClient, sql));
   // People read an agent's helper threads and entries by their names, never a link or a key.
@@ -2102,7 +2107,7 @@ const make = Effect.gen(function* () {
                   SELECT json_group_array(message_id) FROM (
                     SELECT message_id FROM kin_messages
                     WHERE org_id = reader.org_id AND chat_id = reader.chat_id AND seq <= c.last_seq
-                      AND ${historyStatus(sql`reader.role = 'owner'`, sql`reader.member_id`)}
+                      AND ${historyStatus(sql.literal(`(reader.principal_kind = 'person' AND ${ownerLevelSql("reader.org_id", "reader.person_id")})`), sql`reader.member_id`)}
                       AND ${readableFrom(sql, input.orgId, sql`COALESCE(reader.joined_seq, 0)`)}
                       AND NOT ${dismissedSystemLineSql(sql)}
                     ORDER BY seq DESC LIMIT ${input.limit}
@@ -2236,7 +2241,10 @@ const make = Effect.gen(function* () {
           };
         // Without a change cursor, replay only new messages; change_seq runs ahead of seq.
         const afterChangeSeq = input.afterChangeSeq ?? lastChangeSeq;
-        const visible = sql`(${member.role === "owner" ? 1 : 0} = 1 OR status NOT IN ('suggested', 'dismissed') OR author_member_id = ${member.memberId})`;
+        const visible = historyStatus(
+          memberOwnerLevel(member.orgId, member.chatId, member.memberId),
+          member.memberId,
+        );
         const tombstone = member.principal._tag === "person" ? dismissedSystemLineSql(sql) : sql`0`;
         const readable = readableBy(sql, input.orgId, member.memberId);
         const messages = yield* SqlSchema.findAll({
@@ -3061,7 +3069,7 @@ const make = Effect.gen(function* () {
                 viewer !== null
                   ? {
                       principal: viewer.principal,
-                      isOwner: viewer.role === "owner",
+                      isOwner: memberOwnerLevel(input.orgId, input.chatId, viewer.memberId),
                       memberId: viewer.memberId,
                       readability: readableBy(
                         sql,
@@ -3076,7 +3084,10 @@ const make = Effect.gen(function* () {
                           _tag: "person" as const,
                           personId: input.viewerPerson.personId,
                         },
-                        isOwner: input.viewerPerson.role === "owner",
+                        isOwner: sql`EXISTS (SELECT 1 FROM kin_people ol
+                          WHERE ol.org_id = ${input.orgId}
+                            AND ol.person_id = ${input.viewerPerson.personId}
+                            AND ${sql.literal(isOwnerLevelSql("ol"))})`,
                         memberId: input.viewerPerson.memberId ?? null,
                         readability:
                           input.viewerPerson.memberId !== undefined
@@ -3095,7 +3106,7 @@ const make = Effect.gen(function* () {
                       }
                     : {
                         principal: undefined,
-                        isOwner: true,
+                        isOwner: sql`1`,
                         memberId: null,
                         readability: sql`1 = 1`,
                       };
@@ -3106,7 +3117,7 @@ const make = Effect.gen(function* () {
                   () => sql`SELECT ${sql.literal(columns)} FROM kin_messages WHERE org_id = ${input.orgId}
  AND chat_id = ${input.chatId} AND seq < ${request.beforeSeq}
  ${input.messageIds === undefined ? sql`` : sql`AND message_id IN ${sql.in(input.messageIds)}`}
- AND ${historyStatus(resolvedViewer.isOwner ? sql`1` : sql`0`, resolvedViewer.memberId)}
+ AND ${historyStatus(resolvedViewer.isOwner, resolvedViewer.memberId)}
  AND ${resolvedViewer.readability}
  AND NOT ${resolvedViewer.principal?._tag === "person" ? dismissedSystemLineSql(sql) : sql`0`}
  ORDER BY seq DESC LIMIT ${request.limit + 1}`,
@@ -3150,7 +3161,7 @@ const make = Effect.gen(function* () {
           execute:
             () => sql`SELECT ${sql.literal(columns)} FROM kin_messages WHERE org_id = ${input.orgId}
  AND chat_id = ${input.chatId} AND seq > ${request.afterSeq}${input.beforeSeq === undefined ? sql`` : sql` AND seq < ${input.beforeSeq}`}
- AND (${input.viewerMemberId ?? null} IS NULL OR status NOT IN ('suggested', 'dismissed') OR author_member_id = ${input.viewerMemberId ?? null} OR EXISTS (SELECT 1 FROM kin_chat_members WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId} AND member_id = ${input.viewerMemberId ?? null} AND role = 'owner'))
+ AND (${input.viewerMemberId ?? null} IS NULL OR status NOT IN ('suggested', 'dismissed') OR author_member_id = ${input.viewerMemberId ?? null} OR ${memberOwnerLevel(input.orgId, input.chatId, input.viewerMemberId ?? null)})
  AND ${readableBy(sql, input.orgId, input.viewerMemberId, input.fromHistoryFloor === true ? input.chatId : undefined)} ORDER BY seq ${input.latest === true ? sql`DESC` : sql`ASC`} LIMIT ${request.limit}`,
         })(input).pipe(
           NodeSqliteClient.readOnly,

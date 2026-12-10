@@ -1,5 +1,5 @@
 // @effect-diagnostics globalDate:off globalTimers:off - Pure view helpers format a mail thread's date, and a held press waits on the device's timer, outside an Effect runtime.
-import { mFallback, msg, part, plural, type M } from "gt-i18n";
+import { mFallback, msg, part, plural, select, type M } from "gt-i18n";
 import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import {
   kinClaimText,
@@ -378,22 +378,83 @@ export const KIN_SEND_COPY = {
 export const KIN_SEND_CHECKED = "I've checked the sent mail";
 
 /**
- * "An earlier try at this mail at 9:52 AM may already have gone…"; once Kin found the mail in the
- * account's sent mail (`seenInSentAt`), when it went and that the tick sends a second copy.
+ * "A mail “Quarterly figures” to ravi@… at 9:52 AM may already have gone…"; once Kin found it in
+ * the account's sent mail (`seenInSentAt`), when it went and that the tick sends a second copy.
+ * A try from a host that names no subject reads as "an earlier try at this mail".
  */
 export function kinMayHaveGoneLine(
-  sendTry: Pick<KinSendTry, "at" | "seenInSentAt">,
+  sendTry: Pick<KinSendTry, "at" | "seenInSentAt" | "subject" | "to" | "draftLeft">,
   now: Date = new Date(),
+  resolve: M = mFallback,
 ): string {
-  const when = (at: string) => {
-    const date = new Date(at);
-    return date.toDateString() === now.toDateString()
-      ? `at ${formatKinWhen(date, "time")}`
-      : `on ${formatKinWhen(date, "dayTime")}`;
-  };
-  return sendTry.seenInSentAt === undefined
-    ? `An earlier try at this mail ${when(sendTry.at)} may already have gone. Check the account's sent mail before you confirm.`
-    : `This mail went ${when(sendTry.seenInSentAt)} and is in the account's sent mail; ticking and confirming sends a second copy.`;
+  const line = kinMayHaveGoneSentence(sendTry, now, resolve);
+  return sendTry.draftLeft === true && sendTry.seenInSentAt === undefined
+    ? `${line} ${resolve(msg("If it didn't go, an unsent copy may still be in the mailbox's Drafts; delete it there so it doesn't go by mistake."))}`
+    : line;
+}
+
+function kinMayHaveGoneSentence(
+  sendTry: Pick<KinSendTry, "at" | "seenInSentAt" | "subject" | "to">,
+  now: Date,
+  resolve: M,
+): string {
+  const at = new Date(sendTry.seenInSentAt ?? sendTry.at);
+  const day = at.toDateString() === now.toDateString() ? "today" : "other";
+  const time = formatKinWhen(at, day === "today" ? "time" : "dayTime");
+  const subject = sendTry.subject;
+  const to =
+    sendTry.to === undefined || sendTry.to.length === 0 ? undefined : sendTry.to.join(", ");
+  if (sendTry.seenInSentAt !== undefined)
+    return resolve(
+      subject === undefined
+        ? msg`${select(
+            { day },
+            {
+              today: part`This mail went at ${{ time }} and is in the account's sent mail; ticking and confirming sends a second copy.`,
+              other: part`This mail went on ${{ time }} and is in the account's sent mail; ticking and confirming sends a second copy.`,
+            },
+          )}`
+        : to === undefined
+          ? msg`${select(
+              { day },
+              {
+                today: part`A mail “${{ subject }}” went at ${{ time }} and is in the account's sent mail; ticking and confirming sends a second copy.`,
+                other: part`A mail “${{ subject }}” went on ${{ time }} and is in the account's sent mail; ticking and confirming sends a second copy.`,
+              },
+            )}`
+          : msg`${select(
+              { day },
+              {
+                today: part`A mail “${{ subject }}” to ${{ to }} went at ${{ time }} and is in the account's sent mail; ticking and confirming sends a second copy.`,
+                other: part`A mail “${{ subject }}” to ${{ to }} went on ${{ time }} and is in the account's sent mail; ticking and confirming sends a second copy.`,
+              },
+            )}`,
+    );
+  return resolve(
+    subject === undefined
+      ? msg`${select(
+          { day },
+          {
+            today: part`An earlier try at this mail at ${{ time }} may already have gone. Check the account's sent mail before you confirm.`,
+            other: part`An earlier try at this mail on ${{ time }} may already have gone. Check the account's sent mail before you confirm.`,
+          },
+        )}`
+      : to === undefined
+        ? msg`${select(
+            { day },
+            {
+              today: part`A mail “${{ subject }}” at ${{ time }} may already have gone. Check the account's sent mail before you confirm.`,
+              other: part`A mail “${{ subject }}” on ${{ time }} may already have gone. Check the account's sent mail before you confirm.`,
+            },
+          )}`
+        : msg`${select(
+            { day },
+            {
+              today: part`A mail “${{ subject }}” to ${{ to }} at ${{ time }} may already have gone. Check the account's sent mail before you confirm.`,
+              other: part`A mail “${{ subject }}” to ${{ to }} on ${{ time }} may already have gone. Check the account's sent mail before you confirm.`,
+            },
+          )}`,
+  );
 }
 
 /** An open editor: the words as typed, bound to the card revision it was opened on. */
@@ -555,7 +616,7 @@ function kinSendView(
       send.mayHaveGone === undefined || send.outcome !== null
         ? null
         : {
-            line: kinMayHaveGoneLine(send.mayHaveGone, now),
+            line: kinMayHaveGoneLine(send.mayHaveGone, now, resolve),
             tryId: send.mayHaveGone.tryId,
             at: send.mayHaveGone.at,
             confirmId,

@@ -9,7 +9,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 
 import { ServerConfig } from "../../config.ts";
-import { type FakeMail, fileStore, makeFakeMail } from "./FakeMail.ts";
+import { type FakeMail, fileStore, makeFakeMail, wholeMail } from "./FakeMail.ts";
 import { MAIL_TOOL, type MailActivity, type Mailbox, type MailProvider } from "./MailProvider.ts";
 import type { KinGatewayError } from "./McpGateway.ts";
 import { MAIL_PROVIDERS } from "./mailProviders.ts";
@@ -317,14 +317,14 @@ const CASES: ReadonlyArray<readonly [string, (run: Run) => Effect.Effect<void, K
         }),
     ],
     [
-      "cuts a long message with a marker and withholds sign-in mail",
+      "cuts a long message with where to read on, reads the rest, and withholds sign-in mail",
       ({ fake, call }) =>
         Effect.gen(function* () {
           const long = fake.deliver({
             to: OWNER,
             from: CLIENT,
             subject: "Contract",
-            body: "x".repeat(13_000),
+            body: `${"x".repeat(12_000)}${"y".repeat(1_000)}`,
             at: NOW - 2 * HOUR,
           });
           const code = fake.deliver({
@@ -335,8 +335,16 @@ const CASES: ReadonlyArray<readonly [string, (run: Run) => Effect.Effect<void, K
             at: NOW - HOUR,
           });
           const read = yield* call(MAIL_TOOL.read, { threadId: long.threadId });
-          assert.isTrue(read.messages[0].text.endsWith("\n[cut: 1000 more characters]"));
-          assert.lengthOf(read.messages[0].text, 12_000 + "\n[cut: 1000 more characters]".length);
+          const messageId: string = read.messages[0].messageId;
+          const marker = `\n[cut: 1000 more characters; read on with messageId ${messageId} and offset 12000]`;
+          assert.strictEqual(read.messages[0].text, `${"x".repeat(12_000)}${marker}`);
+          const rest = yield* call(MAIL_TOOL.read, {
+            threadId: long.threadId,
+            messageId,
+            offset: 12_000,
+          });
+          assert.lengthOf(rest.messages, 1);
+          assert.strictEqual(rest.messages[0].text, "y".repeat(1_000));
           const secret = yield* call(MAIL_TOOL.read, { threadId: code.threadId });
           assert.notInclude(JSON.stringify(secret), "123456");
           const listed = yield* call(MAIL_TOOL.list);
@@ -375,15 +383,17 @@ const CASES: ReadonlyArray<readonly [string, (run: Run) => Effect.Effect<void, K
             at: NOW - HOUR,
           });
           const target = yield* provider.replyTarget(http, token, mailbox, asked.threadId);
-          const sent = yield* provider.sendMessage(http, token, {
-            raw: reply("ana@client.example", target.inReplyTo, "Attached."),
-            threadId: asked.threadId,
-          });
+          const sent = yield* provider.sendMessage(
+            http,
+            token,
+            wholeMail(reply("ana@client.example", target.inReplyTo, "Attached."), asked.threadId),
+          );
           assert.strictEqual(sent.threadId, asked.threadId);
-          const fresh = yield* provider.sendMessage(http, token, {
-            raw: reply("ana@client.example", null, "A new one."),
-            threadId: null,
-          });
+          const fresh = yield* provider.sendMessage(
+            http,
+            token,
+            wholeMail(reply("ana@client.example", null, "A new one."), null),
+          );
           assert.notStrictEqual(fresh.threadId, asked.threadId);
           assert.deepStrictEqual(
             fake.sent().map((one) => [one.threadId === asked.threadId, one.body]),
@@ -395,17 +405,42 @@ const CASES: ReadonlyArray<readonly [string, (run: Run) => Effect.Effect<void, K
         }),
     ],
     [
-      "answers a follow-up to its own mail to at most ten people",
+      "finds its own sent mail by a long subject in several encoded words",
+      ({ provider, fake, http, token }) =>
+        Effect.gen(function* () {
+          const subject = "Änderung der Rechnung für das zweite Quartal, mit allen Zahlen";
+          const words = [subject.slice(0, 30), subject.slice(30)].map(
+            (word) => `=?UTF-8?B?${Buffer.from(word).toString("base64")}?=`,
+          );
+          const raw = [
+            `From: ${BILLING}`,
+            "To: ana@client.example",
+            `Subject: ${words.join("\r\n ")}`,
+            "",
+            "Die Zahlen.",
+          ].join("\r\n");
+          yield* provider.sendMessage(http, token, wholeMail(raw, null));
+          assert.lengthOf(fake.sent(), 1);
+          const { messages } = yield* provider.sentSince(http, token, NOW - HOUR, null);
+          assert.deepStrictEqual(
+            messages.map((one) => one.subject),
+            [subject],
+          );
+        }),
+    ],
+    [
+      "answers a follow-up to its own mail to everyone it went to",
       ({ provider, fake, http, token }) =>
         Effect.gen(function* () {
           const many = Array.from({ length: 12 }, (_, at) => `guest${at}@client.example`);
-          const sent = yield* provider.sendMessage(http, token, {
-            raw: reply(many.join(", "), null, "Hello all."),
-            threadId: null,
-          });
+          const sent = yield* provider.sendMessage(
+            http,
+            token,
+            wholeMail(reply(many.join(", "), null, "Hello all."), null),
+          );
           assert.lengthOf(fake.sent(), 1);
           const target = yield* provider.replyTarget(http, token, mailbox, sent.threadId!);
-          assert.deepStrictEqual(target.to, many.slice(0, 10));
+          assert.deepStrictEqual(target.to, many);
           assert.strictEqual(target.receivedAt, BILLING);
         }),
     ],
@@ -928,7 +963,7 @@ it.effect("reads and clears a provider failure from another fake using the same 
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.effect("stops a start-ordered Google agenda after four pages of 100", () =>
+it.effect("reads a Google agenda to its last page, soonest first", () =>
   run(MAIL_PROVIDERS.google, ({ provider, fake, http, token, requests }) =>
     Effect.gen(function* () {
       for (let index = 499; index >= 0; index--) {
@@ -946,11 +981,10 @@ it.effect("stops a start-ordered Google agenda after four pages of 100", () =>
         from: "2026-11-16T00:00:00Z",
         to: "2026-11-17T00:00:00Z",
       });
-      assert.lengthOf(requests, 4);
-      assert.lengthOf(agenda, 301);
+      assert.lengthOf(requests, 5);
       assert.deepStrictEqual(
-        agenda.slice(0, 300).map(({ id }) => id),
-        Array.from({ length: 300 }, (_, index) => `event_tidewater_${index}`),
+        agenda.map(({ id }) => id),
+        Array.from({ length: 500 }, (_, index) => `event_tidewater_${index}`),
       );
     }),
   ),

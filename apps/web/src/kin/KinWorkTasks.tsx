@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { kinAccessMeAtom } from "@t3tools/client-runtime/kin/kinAccess";
 import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import { KIN_PROMISES } from "@t3tools/client-runtime/kin/kinPromises";
@@ -190,6 +191,7 @@ export function KinWorkTaskList(
   },
 ) {
   const { environmentId, orgId, live, within } = props;
+  const resolve = useMessages();
   const navigate = useNavigate();
   const scope = useKinViewerScope(environmentId);
   const named = useKinSectionNamed(environmentId);
@@ -577,7 +579,7 @@ export function KinWorkTaskList(
               );
             case "task": {
               const { record } = item;
-              const step = kinTaskStep(record, item.move, names);
+              const step = kinTaskStep(record, item.move, names, undefined, resolve);
               const shown = kinTaskRowStep(
                 step?.kind === "nudge" && steps.nudged.has(record.key)
                   ? { ...step, nudged: true }

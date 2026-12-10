@@ -61,12 +61,23 @@ type PostInput = KinMessagesSendInput & {
   readonly reply?: true;
   readonly silent?: true;
 };
+/** One answer for any words a colleague may not read: never which, nor whether it exists. */
+const UNREADABLE_FOR_THEM = {
+  reason: "not_allowed" as const,
+  message:
+    "Nothing was sent: those words carry something they may not read. Send it with plain words only.",
+};
 type PostToInput = PostInput & {
   /** Why it should alert through quiet hours: logged, and its push rings now. */
   readonly urgent?: string | undefined;
   readonly heldWords?: "relay_delivery" | "recipient_not_signed_in" | undefined;
   /** Another person's words the agent passes on (`kin_relay`), drawn as sent by them. */
   readonly relay?: KinMessageRelay | undefined;
+  /**
+   * The people behind a shared turn, which may write there too: the person's own chat, its route
+   * checked by the caller, in words that person may read, judged only by what these people see.
+   */
+  readonly sharedBy?: ReadonlyArray<KinPersonId> | undefined;
 };
 /**
  * A message for a person that waits, stored, for their quiet hours to end or their working
@@ -322,6 +333,7 @@ const make = Effect.gen(function* () {
     [OTHERS_CHAT, "level.private_read"],
     [SHARED_REFUSAL, "tool.shared"],
     [OUTSIDE_ASK, "level.outside_ask"],
+    [UNREADABLE_FOR_THEM.message, "level.unreadable"],
     ["The floor is not granted.", "floor.not_granted"],
     ["Agent notice limit reached.", "floor.notice_limit"],
   ]);
@@ -419,6 +431,8 @@ const make = Effect.gen(function* () {
       readonly text: string;
       /** A shared turn may write there too: the person's own chat, its route checked already. */
       readonly outside?: true;
+      /** The people behind that turn: words are judged only by what they all see. */
+      readonly sharedBy?: ReadonlyArray<KinPersonId>;
     },
     open?: Effect.Effect<void, KinChatError>,
   ): Effect.Effect<A, KinChatError> =>
@@ -481,6 +495,18 @@ const make = Effect.gen(function* () {
                 return where === "private"
                   ? yield* new PrivateDestination(turn)
                   : yield* notAllowed;
+              // Into someone's own chat, from a turn others read: only words that person may read,
+              // compared only with what the people behind it see, and refused in words that never
+              // say what matched, so a guess learns nothing.
+              if (where === "elsewhere" && to?.sharedBy !== undefined) {
+                const why = yield* unreadableBy(
+                  agent.orgId,
+                  to.personId,
+                  to.text,
+                  to.sharedBy,
+                ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+                if (why !== undefined) return yield* new KinChatError(UNREADABLE_FOR_THEM);
+              }
               if (where === "private") {
                 if (to === undefined) return yield* new PrivateDestination(turn);
                 const why = yield* unreadableBy(agent.orgId, to.personId, to.text).pipe(
@@ -698,7 +724,11 @@ const make = Effect.gen(function* () {
           }
           return replaced === 0 ? sent : { ...sent, replaced };
         }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
-        { personId, text: input.body },
+        {
+          personId,
+          text: input.body,
+          ...(input.sharedBy === undefined ? {} : { outside: true, sharedBy: input.sharedBy }),
+        },
       ),
     ),
     extend: Effect.fn("KinLevelGate.extend")((agent, input, bind) =>

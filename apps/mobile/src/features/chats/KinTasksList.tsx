@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { kinAccessMeAtom } from "@t3tools/client-runtime/kin/kinAccess";
 import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import { useAtomValue } from "@effect/atom-react";
@@ -162,6 +163,7 @@ export function KinTasksList(
   },
 ) {
   const navigation = useNavigation();
+  const resolve = useMessages();
   const tab = useKinTab();
   const bottomInset = useKinBottomInset();
   const openRecord = useKinWorkLink();
@@ -666,7 +668,7 @@ export function KinTasksList(
                 );
               case "task": {
                 const { record } = item;
-                const step = kinTaskStep(record, item.move, names);
+                const step = kinTaskStep(record, item.move, names, undefined, resolve);
                 const shown =
                   step?.kind === "nudge" && steps.nudged.has(record.key)
                     ? { ...step, nudged: true }

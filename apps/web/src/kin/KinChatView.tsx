@@ -123,7 +123,7 @@ import {
   kinWhenFormat,
 } from "@t3tools/contracts";
 import { Link, useRouter } from "@tanstack/react-router";
-import { useGT, useLocale, useMessages } from "gt-react";
+import { msg, useGT, useLocale, useMessages } from "gt-react";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -582,7 +582,9 @@ export function KinChatView(props: {
           error={state.error}
           onRetry={retry}
           viewer={
-            isGroup ? { ...viewer, memberNames: kinMemberNames(group?.members ?? null) } : viewer
+            isGroup
+              ? { ...viewer, resolve, memberNames: kinMemberNames(group?.members ?? null) }
+              : { ...viewer, resolve }
           }
           mentionable={mentionable}
           mentionNames={mentionNames}
@@ -1019,12 +1021,13 @@ function KinChatFeed(props: {
     canReactHere &&
     viewerMemberId !== null &&
     props.members.some((member) => member.memberId === viewerMemberId && member.role !== "guest");
+  const reactorWords = useMessages();
   const reactorName = (memberId: string) => {
     const member = props.members.find((candidate) => candidate.memberId === memberId);
     if (member === undefined) return null;
     return member.principal._tag === "agent"
-      ? (props.viewer.agentNames.get(member.principal.agentId) ?? "Agent")
-      : (props.viewer.memberNames?.get(memberId) ?? (member.role === "owner" ? "Owner" : "Member"));
+      ? (props.viewer.agentNames.get(member.principal.agentId) ?? reactorWords(msg("Agent")))
+      : (props.viewer.memberNames?.get(memberId) ?? reactorWords(msg("Member")));
   };
   const { landOn } = props;
   const landed = useRef<string | null>(null);

@@ -57,7 +57,7 @@ const NumbersReadResult = Schema.Union([
 export const numberRecordTool = Tool.make("number_record", {
   ...shared,
   description:
-    "Record values of this company's watched numbers. Each value names its number, the value, the day it is as of, and where it came from. A newer value for the same day is the one shown; both are kept. Works only where just the owner or a co-owner reads.",
+    "Record values of this company's watched numbers. Each value names its number, the value, the day it is as of, and where it came from. A newer value for the same day is the one shown; both are kept. In a chat others read, only numbers they all see.",
   parameters: NumberRecordInput,
   success: KinNumbersRecordResult,
 });
@@ -65,7 +65,7 @@ export const numberRecordTool = Tool.make("number_record", {
 export const numbersReadTool = Tool.make("numbers_read", {
   ...shared,
   description:
-    "Read this company's watched numbers: each one's latest value, unit, bound and the day it is as of; or, with from and to, the recorded values of the numbers named between those days. Read-only.",
+    "Read this company's watched numbers: each one's latest value, unit, bound and the day it is as of; or, with from and to, the recorded values of the numbers named between those days. In a chat others read, only numbers they all see: company money figures are left out, so say so. Read-only.",
   parameters: NumbersReadInput,
   success: NumbersReadResult,
 });
