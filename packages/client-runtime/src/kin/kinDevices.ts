@@ -10,7 +10,7 @@ import { formatKinTime } from "./kinScreenState.ts";
 
 export const KIN_DEVICES_COPY = {
   loadFailed: "Couldn't load devices",
-  title: "Your devices",
+  title: msg("Your devices"),
   theirTitle: "Devices",
   theirEmpty: "Not signed in anywhere.",
   rowDetail: "Phones and browsers signed in as you",
@@ -44,7 +44,15 @@ export const KIN_DEVICE_BACK_IN = {
   /** Nothing was kept out: never signed out on purpose, or let back in already. */
   notKeptOut: msg("It isn't kept out, so it can already pair the usual way."),
   failed: msg("Couldn't let that device back in."),
+  /** The confirm's words: what the press does, and the T3 Connect case it opens. */
+  confirm: msg(
+    "It can link again with a new device link. If it's still signed in to your T3 Connect account, it can also sign in again there without one, right away.",
+  ),
 } as const;
+
+/** The confirm's title before a device is let back in. */
+export const kinLetBackInTitle = (device: KinPersonDevice, resolve: M = mFallback) =>
+  resolve(msg`Let ${{ name: kinDeviceLabel(device) }} back in?`);
 
 /** Signed out on purpose and still kept out: the rows that offer Let back in. */
 export const kinBlockedDevices = (devices: ReadonlyArray<KinPersonDevice>) =>

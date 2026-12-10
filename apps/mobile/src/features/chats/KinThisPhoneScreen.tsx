@@ -9,6 +9,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinDevice";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
+import { useMessages } from "gt-react-native";
 import { View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
@@ -56,6 +57,7 @@ const shortAddress = (url: string) =>
  * pairing of the same Kin replaced is not drawn here; Settings forgets it.
  */
 export function KinThisPhoneScreen() {
+  const m = useMessages();
   const inCodingApp = !useKinIsHome();
   const navigation = useNavigation();
   const { environments } = useEnvironments();
@@ -204,7 +206,7 @@ export function KinThisPhoneScreen() {
               <SettingsRow
                 labelWholeWords
                 icon="iphone"
-                label={KIN_DEVICES_COPY.title}
+                label={m(KIN_DEVICES_COPY.title)}
                 value={KIN_DEVICES_COPY.rowDetail}
                 onPress={() =>
                   navigation.navigate("KinDevices", {
@@ -223,7 +225,7 @@ export function KinThisPhoneScreen() {
           !teammateIds.includes(hostId) ? (
             <KinBlockedDevices
               target={{ environmentId: hostId, orgId, personId: myPersonId }}
-              title={KIN_DEVICES_COPY.title}
+              title={m(KIN_DEVICES_COPY.title)}
             />
           ) : null}
           {yourKin.length === 0 ? null : (

@@ -108,14 +108,13 @@ export const kinAccessEndedCopy = (device: "browser" | "phone", left = false) =>
       } as const)
     : ({
         title: msg("Your access to Avalon Flow has ended"),
-        // Signed out on purpose, the device is kept out until the owner lets it back in.
         detail:
           device === "phone"
             ? msg(
-                "Whoever runs your team's Avalon Flow removed your access or signed this phone out. Ask them for a new join link. If they signed this phone out, they let it back in from Settings first.",
+                "Whoever runs your team's Avalon Flow removed your access or signed this phone out. Ask them for a new join link: opening it brings you back with your chats and tasks.",
               )
             : msg(
-                "Whoever runs your team's Avalon Flow removed your access or signed this browser out. Ask them for a new join link. If they signed this browser out, they let it back in from Settings first.",
+                "Whoever runs your team's Avalon Flow removed your access or signed this browser out. Ask them for a new join link: opening it brings you back with your chats and tasks.",
               ),
         action: msg("Join with a new link"),
       } as const);

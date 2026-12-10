@@ -6,9 +6,16 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 
 const host = vi.hoisted(() => ({
-  devices: [] as Array<unknown>,
+  devices: [] as Array<unknown> | "failed",
   allowed: true,
   letIn: [] as Array<unknown>,
+  /** The confirms asked, newest last; a test answers one by calling its onConfirm. */
+  asked: [] as Array<{
+    readonly title: string;
+    readonly message: string;
+    readonly confirmText: string;
+    readonly onConfirm: () => void;
+  }>,
   /** How the host answers Let back in. */
   answer: "lifted" as "lifted" | "notKeptOut" | "refused",
 }));
@@ -26,9 +33,19 @@ vi.mock("gt-react-native", async () => {
 });
 vi.mock("@effect/atom-react", async () => {
   const { AsyncResult } = await import("effect/reactivity");
+  const Cause = await import("effect/Cause");
+  const { KinChatError } = await import("@t3tools/contracts");
   return {
     useAtomValue: (atom: unknown) =>
-      atom === "devices" ? AsyncResult.success({ devices: host.devices }) : host.allowed,
+      atom !== "devices"
+        ? host.allowed
+        : host.devices === "failed"
+          ? AsyncResult.failure(
+              Cause.fail(
+                new KinChatError({ reason: "unavailable", message: "The host didn't answer." }),
+              ),
+            )
+          : AsyncResult.success({ devices: host.devices }),
     useAtomRefresh: () => () => {},
   };
 });
@@ -72,7 +89,9 @@ vi.mock("../../components/ui/AppText", () => ({
   AppText: ({ children }: Props) => <span>{children}</span>,
 }));
 vi.mock("../../components/ui/Button", () => ({ Button: () => null }));
-vi.mock("../../components/ui/Dialog", () => ({ confirm: () => {} }));
+vi.mock("../../components/ui/Dialog", () => ({
+  confirm: (request: (typeof host.asked)[number]) => host.asked.push(request),
+}));
 vi.mock("../../components/ui/EmptyState", () => ({ EmptyState: () => null }));
 vi.mock("../../components/ui/ErrorBanner", () => ({
   ErrorBanner: ({ message }: Props) => <p role="alert">{String(message)}</p>,
@@ -100,7 +119,9 @@ vi.mock("../../components/ui/ListSection", () => ({
 }));
 vi.mock("../../components/ui/ScreenContent", () => ({ ScreenContent: () => null }));
 vi.mock("./components/KinScrollView", () => ({ KinScrollView: () => null }));
-vi.mock("./components/KinLoadFailed", () => ({ KinLoadFailedRow: () => null }));
+vi.mock("./components/KinLoadFailed", () => ({
+  KinLoadFailedRow: ({ title }: Props) => <p role="status">{String(title)}</p>,
+}));
 vi.mock("./components/KinQrCode", () => ({ KinQrCode: () => null }));
 
 const { KinBlockedDevices, KinDeviceList } = await import("./KinDevicesScreen");
@@ -128,10 +149,12 @@ beforeEach(() => {
       revokedAt: "2026-12-06T09:00:00.000Z",
       removable: false,
       blocked: true,
+      keptOutSince: 1_765_011_600_000,
     }),
   ];
   host.allowed = true;
   host.letIn.length = 0;
+  host.asked.length = 0;
   host.answer = "lifted";
 });
 afterEach(async () => {
@@ -151,6 +174,12 @@ async function render(view: ReactNode = <KinDeviceList target={target} self={fal
 const button = (container: HTMLElement, name: string) =>
   container.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`);
 
+/** Let back in on the row, then yes on the confirm it asks. */
+async function letBackIn(container: HTMLElement) {
+  await act(async () => button(container, "Let back in Rhea's invented phone")?.click());
+  await act(async () => host.asked.at(-1)?.onConfirm());
+}
+
 it("on a teammate's devices, shows a phone signed out on purpose with one action that lets it back in", async () => {
   const container = await render();
   const row = button(container, "Let back in Rhea's invented phone");
@@ -158,11 +187,30 @@ it("on a teammate's devices, shows a phone signed out on purpose with one action
     "Signed out on purpose. It can't sign in again until you let it back in. If it's still signed in to your T3 Connect account, letting it back in lets it sign in again without a new link.",
   );
   expect(row?.disabled).toBe(false);
+  // The press only asks, saying what it does and that T3 Connect can sign it straight in.
   await act(async () => row?.click());
+  expect(host.letIn).toEqual([]);
+  expect(
+    host.asked.map(({ title, message, confirmText }) => ({ title, message, confirmText })),
+  ).toEqual([
+    {
+      title: "Let Rhea's invented phone back in?",
+      message:
+        "It can link again with a new device link. If it's still signed in to your T3 Connect account, it can also sign in again there without one, right away.",
+      confirmText: "Let back in",
+    },
+  ]);
+  await act(async () => host.asked[0]?.onConfirm());
+  // It names the sign-out its row was shown for, so a newer one is never lifted.
   expect(host.letIn).toEqual([
     {
       environmentId: "env-1",
-      input: { orgId: "org-1", personId: "p-owner", sessionId: "s-phone" },
+      input: {
+        orgId: "org-1",
+        personId: "p-owner",
+        sessionId: "s-phone",
+        keptOutSince: 1_765_011_600_000,
+      },
     },
   ]);
   expect([...container.querySelectorAll("footer")].map((f) => f.textContent)).toContain(
@@ -183,7 +231,7 @@ it("without leave to let devices in, still shows the blocked phone but offers no
 it("says what is true when nothing was kept out, and shows a refusal in the host's words", async () => {
   host.answer = "notKeptOut";
   let container = await render();
-  await act(async () => button(container, "Let back in Rhea's invented phone")?.click());
+  await letBackIn(container);
   const footers = () => [...container.querySelectorAll("footer")].map((f) => f.textContent);
   expect(footers()).toContain("It isn't kept out, so it can already pair the usual way.");
   expect(footers()).not.toContain("It can sign in again now: pair it the usual way.");
@@ -192,10 +240,12 @@ it("says what is true when nothing was kept out, and shows a refusal in the host
 
   host.answer = "refused";
   container = await render();
-  await act(async () => button(container, "Let back in Rhea's invented phone")?.click());
+  await letBackIn(container);
   expect(container.querySelector("[role=alert]")?.textContent).toBe(
     "This session cannot let devices back in.",
   );
+  // A refused press keeps the row, so it can be pressed again.
+  expect(button(container, "Let back in Rhea's invented phone")?.disabled).toBe(false);
 });
 
 it("shows the owner's own kept-out phone under Your devices, and nothing on a teammate's own list", async () => {
@@ -208,4 +258,17 @@ it("shows the owner's own kept-out phone under Your devices, and nothing on a te
   container = await render(<KinDeviceList target={target} self />);
   expect(container.textContent).toContain("Studio tablet");
   expect(container.textContent).not.toContain("Signed out on purpose");
+});
+
+it("says so when the owner's list fails to load, and stays out of a teammate's failed list", async () => {
+  host.devices = "failed";
+  let container = await render(<KinBlockedDevices target={target} title="Your devices" />);
+  expect(container.querySelector("section h3")?.textContent).toBe("Your devices");
+  expect(container.querySelector("[role=status]")?.textContent).toBe("Couldn't load devices");
+  await unmount?.();
+  unmount = null;
+
+  // Under a teammate's list, that list says it once.
+  container = await render();
+  expect(container.querySelectorAll("[role=status]")).toHaveLength(1);
 });

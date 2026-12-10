@@ -11,6 +11,7 @@ import {
   kinDeviceLinkLeft,
   kinDeviceLinkProblem,
   kinDeviceRemovable,
+  kinLetBackInTitle,
   kinRemoveDeviceCopy,
   kinRemoveDeviceProblem,
 } from "@t3tools/client-runtime/kin/kinDevices";
@@ -69,6 +70,7 @@ const decodePersonId = Schema.decodeUnknownOption(KinPersonId);
 
 /** The phones and browsers signed in as you, and the way to add one more. */
 export function KinDevicesScreen({ route }: StaticScreenProps<KinDevicesParams>) {
+  const m = useMessages();
   const navigation = useNavigation();
   const environmentId = Option.getOrNull(decodeEnvironmentId(route.params.environmentId));
   const orgId = Option.getOrNull(decodeOrgId(route.params.orgId));
@@ -100,7 +102,7 @@ export function KinDevicesScreen({ route }: StaticScreenProps<KinDevicesParams>)
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
-        title={made === null ? KIN_DEVICES_COPY.title : KIN_DEVICES_COPY.link}
+        title={made === null ? m(KIN_DEVICES_COPY.title) : KIN_DEVICES_COPY.link}
         onBack={() => (made === null ? navigation.goBack() : setMade(null))}
         {...(made === null ? {} : { confirm: { label: "Done", onPress: () => setMade(null) } })}
       />
@@ -253,7 +255,7 @@ export function KinDeviceList(props: {
 /**
  * Devices signed out on purpose and kept out, each with Let back in for a session that may: the
  * owner's, managing access. It only lifts the block; the device still has to pair. Nothing shows
- * while there are none.
+ * while there are none. Standing alone (with a title), it says when the list failed to load.
  */
 export function KinBlockedDevices(props: {
   readonly target: KinDevicesTarget;
@@ -262,7 +264,8 @@ export function KinBlockedDevices(props: {
   const m = useMessages();
   const { environmentId, orgId, personId } = props.target;
   const atom = kinClient.devices({ environmentId, input: { orgId, personId } });
-  const held = Option.getOrNull(AsyncResult.value(useAtomValue(atom)));
+  const result = useAtomValue(atom);
+  const held = Option.getOrNull(AsyncResult.value(result));
   const refresh = useAtomRefresh(atom);
   const blocked = held === null ? [] : kinBlockedDevices(held.devices);
   const mayLetIn = useAtomValue(kinClient.deviceLetBackIn.permissionAtom(environmentId));
@@ -276,7 +279,15 @@ export function KinBlockedDevices(props: {
     void runAtomCommand(
       appAtomRegistry,
       kinClient.deviceLetBackIn,
-      { environmentId, input: { orgId, personId, sessionId: device.sessionId } },
+      {
+        environmentId,
+        input: {
+          orgId,
+          personId,
+          sessionId: device.sessionId,
+          ...(device.keptOutSince === undefined ? {} : { keptOutSince: device.keptOutSince }),
+        },
+      },
       { reportFailure: false, reportDefect: true },
     ).then((outcome) => {
       setLettingIn(null);
@@ -289,6 +300,19 @@ export function KinBlockedDevices(props: {
       refresh();
     });
   };
+  const ask = (device: KinPersonDevice) =>
+    Dialog.confirm({
+      title: kinLetBackInTitle(device, m),
+      message: m(KIN_DEVICE_BACK_IN.confirm),
+      confirmText: m(KIN_DEVICE_BACK_IN.action),
+      onConfirm: () => letBackIn(device),
+    });
+  if (held === null && AsyncResult.isFailure(result) && props.title !== undefined)
+    return (
+      <ListSection title={props.title}>
+        <KinLoadFailedRow title={KIN_DEVICES_COPY.loadFailed} cause={result} onRetry={refresh} />
+      </ListSection>
+    );
   if (blocked.length === 0 && letIn === null && problem === null) return null;
   return (
     <>
@@ -319,7 +343,7 @@ export function KinBlockedDevices(props: {
                   : {})}
                 loading={lettingIn === device.sessionId}
                 disabled={!mayLetIn || lettingIn !== null}
-                onPress={() => letBackIn(device)}
+                onPress={() => ask(device)}
               />
             </View>
           ))}

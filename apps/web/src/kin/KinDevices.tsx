@@ -10,6 +10,7 @@ import {
   kinDeviceLinkLeft,
   kinDeviceLinkProblem,
   kinDeviceRemovable,
+  kinLetBackInTitle,
   kinRemoveDeviceCopy,
   kinRemoveDeviceProblem,
 } from "@t3tools/client-runtime/kin/kinDevices";
@@ -94,6 +95,7 @@ function useActiveDevices(target: KinDevicesTarget) {
  */
 export function KinMyDevices(props: KinDevicesTarget & { readonly owner?: boolean }) {
   const gt = useGT();
+  const m = useMessages();
   const { devices } = useActiveDevices(props);
   const link = useAtomCommand(kinClient.deviceLink, { reportFailure: false });
   const managesAccess = useEnvironmentScope(props.environmentId, AuthAccessWriteScope);
@@ -120,7 +122,7 @@ export function KinMyDevices(props: KinDevicesTarget & { readonly owner?: boolea
   };
   return (
     <KinSettingsSection
-      title={KIN_DEVICES_COPY.title}
+      title={m(KIN_DEVICES_COPY.title)}
       {...(readOnly
         ? {
             description: gt`To remove one, use Sharing & access in Settings on a device that can manage access.`,
@@ -245,10 +247,19 @@ function KinDeviceRows(
  * Sharing & access; nothing shows here while none is kept out and nothing was just said.
  */
 export function KinMyBlockedDevices(props: KinDevicesTarget) {
+  const m = useMessages();
   const letting = useLetBackIn(props);
+  if (letting.loadFailed)
+    return (
+      <KinSettingsSection title={m(KIN_DEVICES_COPY.title)}>
+        <KinSettingsLoadFailed onRetry={() => void refreshDevices(props)}>
+          {KIN_DEVICES_COPY.loadFailed}
+        </KinSettingsLoadFailed>
+      </KinSettingsSection>
+    );
   if (letting.blocked.length === 0 && letting.said === null) return null;
   return (
-    <KinSettingsSection title={KIN_DEVICES_COPY.title}>
+    <KinSettingsSection title={m(KIN_DEVICES_COPY.title)}>
       <KinBlockedDeviceRows letting={letting} />
     </KinSettingsSection>
   );
@@ -260,10 +271,12 @@ export function KinMyBlockedDevices(props: KinDevicesTarget) {
  */
 function useLetBackIn(props: KinDevicesTarget) {
   const m = useMessages();
-  const held = Option.getOrNull(AsyncResult.value(useAtomValue(devicesAtom(props))));
+  const result = useAtomValue(devicesAtom(props));
+  const held = Option.getOrNull(AsyncResult.value(result));
   const may = useAtomValue(kinClient.deviceLetBackIn.permissionAtom(props.environmentId));
   const letBackIn = useAtomCommand(kinClient.deviceLetBackIn, { reportFailure: false });
   const [busy, setBusy] = useState(false);
+  const [asked, setAsked] = useState<KinPersonDevice | null>(null);
   const [said, setSaid] = useState<{ readonly text: string; readonly failed: boolean } | null>(
     null,
   );
@@ -272,7 +285,12 @@ function useLetBackIn(props: KinDevicesTarget) {
     setSaid(null);
     const result = await letBackIn({
       environmentId: props.environmentId,
-      input: { orgId: props.orgId, personId: props.personId, sessionId: device.sessionId },
+      input: {
+        orgId: props.orgId,
+        personId: props.personId,
+        sessionId: device.sessionId,
+        ...(device.keptOutSince === undefined ? {} : { keptOutSince: device.keptOutSince }),
+      },
     });
     setBusy(false);
     setSaid(
@@ -290,12 +308,36 @@ function useLetBackIn(props: KinDevicesTarget) {
     );
     await refreshDevices(props);
   };
-  return { blocked: held === null ? [] : kinBlockedDevices(held.devices), may, busy, said, letIn };
+  return {
+    blocked: held === null ? [] : kinBlockedDevices(held.devices),
+    loadFailed: held === null && AsyncResult.isFailure(result),
+    may,
+    busy,
+    said,
+    ask: setAsked,
+    confirm: (
+      <KinConfirm
+        ask={
+          asked === null
+            ? null
+            : {
+                title: kinLetBackInTitle(asked, m),
+                detail: m(KIN_DEVICE_BACK_IN.confirm),
+                action: m(KIN_DEVICE_BACK_IN.action),
+              }
+        }
+        onConfirm={() => {
+          if (asked !== null) void letIn(asked);
+        }}
+        onClose={() => setAsked(null)}
+      />
+    ),
+  };
 }
 
 function KinBlockedDeviceRows(props: { readonly letting: ReturnType<typeof useLetBackIn> }) {
   const m = useMessages();
-  const { blocked, may, busy, said, letIn } = props.letting;
+  const { blocked, may, busy, said, ask, confirm } = props.letting;
   return (
     <>
       {blocked.map((device) => (
@@ -315,7 +357,7 @@ function KinBlockedDeviceRows(props: { readonly letting: ReturnType<typeof useLe
                 variant="outline"
                 disabled={busy}
                 aria-label={`${m(KIN_DEVICE_BACK_IN.action)} ${kinDeviceLabel(device)}`}
-                onClick={() => void letIn(device)}
+                onClick={() => ask(device)}
               >
                 {m(KIN_DEVICE_BACK_IN.action)}
               </Button>
@@ -328,6 +370,7 @@ function KinBlockedDeviceRows(props: { readonly letting: ReturnType<typeof useLe
           <AlertDescription>{said.text}</AlertDescription>
         </Alert>
       )}
+      {confirm}
     </>
   );
 }

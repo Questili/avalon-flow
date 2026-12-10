@@ -5,12 +5,14 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 const host = vi.hoisted(() => ({
-  devices: null as ReadonlyArray<unknown> | "refused" | null,
+  devices: null as ReadonlyArray<unknown> | "refused" | "failed" | null,
   scope: true,
   removes: [] as string[],
   refuseRemove: false,
   mayLetIn: true,
   letIn: [] as string[],
+  /** The sign-out each press named. */
+  letInSince: [] as Array<number | undefined>,
   /** How the host answers Let back in. */
   letInAnswer: "lifted" as "lifted" | "notKeptOut" | "refused",
 }));
@@ -27,9 +29,14 @@ vi.mock("../state/use-atom-command", async () => {
   return {
     useAtomCommand:
       (command: { readonly label: string }) =>
-      async ({ input }: { readonly input: { readonly sessionId?: string } }) => {
+      async ({
+        input,
+      }: {
+        readonly input: { readonly sessionId?: string; readonly keptOutSince?: number };
+      }) => {
         if (command.label === "kin:device:let-back-in") {
           host.letIn.push(input.sessionId ?? "");
+          host.letInSince.push(input.keptOutSince);
           if (host.letInAnswer === "refused")
             return AsyncResult.failure(
               Cause.fail(
@@ -68,9 +75,13 @@ vi.mock("./kinClient", async (importOriginal) => {
   const devices = Atom.make(() =>
     host.devices === null
       ? AsyncResult.initial(true)
-      : host.devices === "refused"
+      : host.devices === "refused" || host.devices === "failed"
         ? AsyncResult.failure(
-            Cause.fail(new KinChatError({ reason: "not_allowed", message: "Refused." })),
+            Cause.fail(
+              host.devices === "refused"
+                ? new KinChatError({ reason: "not_allowed", message: "Refused." })
+                : new KinChatError({ reason: "unavailable", message: "The host didn't answer." }),
+            ),
           )
         : AsyncResult.success({ devices: host.devices }),
   );
@@ -119,6 +130,7 @@ function setup(over: Partial<typeof host>) {
     refuseRemove: false,
     mayLetIn: true,
     letIn: [],
+    letInSince: [],
     letInAnswer: "lifted",
     ...over,
   });
@@ -181,8 +193,16 @@ describe("the owner's own device signed out on purpose", () => {
       revokedAt: "2026-12-06T09:00:00.000Z",
       removable: false,
       blocked: true,
+      keptOutSince: 1_765_011_600_000,
     }),
   ];
+  /** Let back in on the row, then the confirm's own Let back in. */
+  const letBackIn = async () => {
+    await userEvent.click(page.getByRole("button", { name: "Let back in Rhea's invented phone" }));
+    await userEvent.click(
+      page.getByRole("alertdialog").getByRole("button", { name: "Let back in" }),
+    );
+  };
   const owned = () => (
     <AppAtomRegistryProvider>
       <KinMyBlockedDevices {...target} />
@@ -201,8 +221,24 @@ describe("the owner's own device signed out on purpose", () => {
         ),
       )
       .toBeVisible();
+    // It asks first, saying what the press does and that T3 Connect can sign it straight in.
     await userEvent.click(page.getByRole("button", { name: "Let back in Rhea's invented phone" }));
+    const confirm = page.getByRole("alertdialog");
+    await expect.element(confirm.getByText("Let Rhea's invented phone back in?")).toBeVisible();
+    await expect
+      .element(
+        confirm.getByText(
+          "It can link again with a new device link. If it's still signed in to your T3 Connect account, it can also sign in again there without one, right away.",
+        ),
+      )
+      .toBeVisible();
+    await userEvent.click(confirm.getByRole("button", { name: "Cancel" }));
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+    expect(host.letIn).toEqual([]);
+    await letBackIn();
     await expect.poll(() => host.letIn).toEqual(["s-phone"]);
+    // The press names the sign-out its row was shown for, so a newer one is never lifted.
+    expect(host.letInSince).toEqual([1_765_011_600_000]);
     // The row goes once it is let back in; what happened stays said.
     await expect
       .element(page.getByRole("button", { name: /^Let back in/ }))
@@ -224,6 +260,14 @@ describe("the owner's own device signed out on purpose", () => {
       .not.toBeInTheDocument();
   });
 
+  it("says so when the list fails to load, with a way to try again", async () => {
+    setup({ devices: "failed" });
+    await using _screen = await render(owned());
+    await expect.element(page.getByText("Your devices")).toBeVisible();
+    await expect.element(page.getByText("Couldn't load devices")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  });
+
   it("shows nothing while no device is kept out, and a teammate's own list never offers it", async () => {
     setup({});
     await using _screen = await render(owned());
@@ -237,9 +281,7 @@ describe("the owner's own device signed out on purpose", () => {
     setup({ devices: blocked(), letInAnswer: "notKeptOut" });
     {
       await using _screen = await render(owned());
-      await userEvent.click(
-        page.getByRole("button", { name: "Let back in Rhea's invented phone" }),
-      );
+      await letBackIn();
       await expect
         .element(page.getByText("It isn't kept out, so it can already pair the usual way."))
         .toBeVisible();
@@ -247,9 +289,13 @@ describe("the owner's own device signed out on purpose", () => {
     }
     setup({ devices: blocked(), letInAnswer: "refused" });
     await using _screen = await render(owned());
-    await userEvent.click(page.getByRole("button", { name: "Let back in Rhea's invented phone" }));
+    await letBackIn();
     await expect
       .element(page.getByRole("alert"))
       .toHaveTextContent("This session cannot let devices back in.");
+    // A refused press keeps the row, so it can be pressed again.
+    await expect
+      .element(page.getByRole("button", { name: "Let back in Rhea's invented phone" }))
+      .toBeVisible();
   });
 });

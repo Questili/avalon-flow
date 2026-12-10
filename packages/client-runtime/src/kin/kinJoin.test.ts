@@ -288,13 +288,17 @@ describe("kinJoinOffersApp", () => {
 });
 
 describe("kinAccessEndedCopy", () => {
-  it("tells a device signed out on purpose that the owner lets it back in from Settings", () => {
+  it("sends a teammate to a new join link and promises no Let back in, which never applies to them", () => {
     for (const device of ["phone", "browser"] as const) {
-      const copy = kinAccessEndedCopy(device);
-      expect(mFallback(copy.detail)).toBe(
-        `Whoever runs your team's Avalon Flow removed your access or signed this ${device} out. Ask them for a new join link. If they signed this ${device} out, they let it back in from Settings first.`,
-      );
-      expect(mFallback(kinAccessEndedCopy(device, true).detail)).not.toContain("Settings");
+      for (const left of [false, true]) {
+        const detail = mFallback(kinAccessEndedCopy(device, left).detail);
+        expect(detail.toLowerCase()).toContain(`this ${device}`);
+        expect(detail).toContain(
+          "new join link: opening it brings you back with your chats and tasks.",
+        );
+        expect(detail).not.toContain("Settings");
+        expect(detail).not.toContain("back in");
+      }
     }
   });
 });
