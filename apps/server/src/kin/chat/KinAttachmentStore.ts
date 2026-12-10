@@ -10,6 +10,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 
 import { forgetPendingAttachment, type PendingUploadOwner } from "../../assets/AttachmentUpload.ts";
 import { resolveAttachmentRelativePath } from "../../attachmentPaths.ts";
@@ -83,6 +84,10 @@ export class KinAttachmentStore extends Context.Service<
     }) => Effect.Effect<KinAttachment, KinChatError>;
     /** Deletes Kin's stored files by id, for good; one already gone is not an error. */
     readonly remove: (attachmentIds: ReadonlyArray<string>) => Effect.Effect<void>;
+    /** The files on disk `remove` would delete for these ids, with their sizes. */
+    readonly stored: (
+      attachmentIds: ReadonlyArray<string>,
+    ) => Effect.Effect<ReadonlyArray<{ readonly path: string; readonly bytes: number }>>;
   }
 >()("t3/kin/chat/KinAttachmentStore") {}
 
@@ -96,6 +101,22 @@ export const layer = Layer.effect(
     );
     const { attachmentsDir } = Context.get(context, ServerConfig.ServerConfig);
     const fs = Context.get(context, FileSystem.FileSystem);
+    const pathsOf = (attachmentIds: ReadonlyArray<string>) =>
+      attachmentIds.filter(isKinAttachmentId).flatMap((attachmentId) => {
+        const originals = [attachmentId, ...pagesOf(attachmentId)]
+          .map((id) => resolveAttachmentPathById({ attachmentsDir, attachmentId: id }))
+          .filter((path) => path !== null);
+        return [
+          ...originals,
+          ...originals.flatMap((path) => [
+            attachmentTilePath(path),
+            attachmentTileRefusalPath(path),
+          ]),
+          ...(["bill", "chat"] as const).flatMap(
+            (kind) => billPhotoPreviewPath(attachmentsDir, attachmentId, kind) ?? [],
+          ),
+        ];
+      });
     const save = Effect.fnUntraced(function* (
       content: string | Uint8Array,
       extension: string,
@@ -216,24 +237,20 @@ export const layer = Layer.effect(
             };
       }),
       remove: Effect.fn("KinAttachmentStore.remove")((attachmentIds) =>
-        AttachmentClaims.releaseClaimedAttachments(
-          attachmentIds.filter(isKinAttachmentId).flatMap((attachmentId) => {
-            const originals = [attachmentId, ...pagesOf(attachmentId)]
-              .map((id) => resolveAttachmentPathById({ attachmentsDir, attachmentId: id }))
-              .filter((path) => path !== null);
-            return [
-              ...originals,
-              ...originals.flatMap((path) => [
-                attachmentTilePath(path),
-                attachmentTileRefusalPath(path),
-              ]),
-              ...(["bill", "chat"] as const).flatMap(
-                (kind) => billPhotoPreviewPath(attachmentsDir, attachmentId, kind) ?? [],
-              ),
-            ];
-          }),
-        ).pipe(Effect.provideContext(context)),
+        AttachmentClaims.releaseClaimedAttachments(pathsOf(attachmentIds)).pipe(
+          Effect.provideContext(context),
+        ),
       ),
+      stored: Effect.fn("KinAttachmentStore.stored")(function* (attachmentIds) {
+        // `releaseClaimedAttachments` also deletes the text read from each file, beside it.
+        const found = [];
+        for (const path of pathsOf(attachmentIds).flatMap((one) => [one, `${one}.txt`])) {
+          const info = yield* fs.stat(path).pipe(Effect.option);
+          if (Option.isSome(info) && info.value.type === "File")
+            found.push({ path, bytes: Number(info.value.size) });
+        }
+        return found;
+      }),
     });
   }),
 );

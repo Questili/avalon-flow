@@ -279,6 +279,20 @@ The destination must be a mounted volume of its own: `backup.sh` refuses one on 
 
 The timer does nothing until that file exists. Each run records its outcome in `~/.t3/userdata/kin-backup-status.json`; when the last good backup is over 36 hours old, or there is none, Avalon Flow tells the owner in their Chief of staff chat, once a day. Run one by hand with `systemctl --user start kin-backup` and read the details with `journalctl --user -u kin-backup`.
 
+## Clearing every chat
+
+To start the chats over, `kin chats clear-all` empties every chat in the company for good: messages, cards, files sent only in chats, waiting items, open questions, queued chat work, sends still waiting on their Confirm, and the agents' conversations (each agent starts a new one, and its session transcripts are deleted). Chats, their members, bills and their photos, money, records, documents, Files, schedules, connections, people, agents, settings, the audit log and memory stay. It runs only with the server stopped:
+
+```bash
+systemctl --user stop kin-server
+kin chats clear-all                     # reports what would go, changes nothing
+systemctl --user start kin-backup       # then note the kin-YYYY-MM-DD folder it wrote
+kin chats clear-all --apply --backup /mnt/backup/kin/kin-YYYY-MM-DD
+systemctl --user start kin-server
+```
+
+`--apply` refuses a backup that isn't a copy of the database as it is now or lacks a file it would delete. The database part is one transaction; files go after it commits, then a `VACUUM` rewrites the database so the deleted words don't stay in it (it needs free space about the database's size). To undo, restore that backup with [restore.md](restore.md). A second run finds nothing to clear.
+
 ## Storage
 
 Avalon Flow's temporary files live on the main disk in `~/.cache/kin-tmp`, not in `/tmp`, which on many hosts is a small part of memory with a per-user limit. `setup.sh` and `update.sh` create the folder and set `TMPDIR` to it in `~/.config/kin/kin-server.env`, so the server, its agents and `update.sh`'s own build all use it. For another folder, set `TMPDIR=<absolute path>` in `~/.t3/service.env`: the next `update.sh` or `setup.sh` copies it into `kin-server.env`, which the unit reads last, and the restart applies it.

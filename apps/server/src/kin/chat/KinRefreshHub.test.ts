@@ -730,8 +730,14 @@ describe("KinRefreshHub", () => {
       // and returns the companies it changed: the session store tells the hub after commit.
       kin_people_invites: ["people/KinPeople.ts", "auth/linkedDevices.ts"],
       kin_session_bindings: ["people/KinPeople.ts", "auth/linkedDevices.ts"],
-      // The runner's thread and the hidden level are never part of a lead's list.
-      kin_leads: ["lead/KinLeadProvision.ts", "lead/WakeupRunner.ts", "lead/KinLevels.ts"],
+      // The runner's thread and the hidden level are never part of a lead's list; the host's
+      // clear of every chat forgets that thread with the server stopped.
+      kin_leads: [
+        "lead/KinLeadProvision.ts",
+        "lead/WakeupRunner.ts",
+        "lead/KinLevels.ts",
+        "chat/clearAllChats.ts",
+      ],
       kin_lead_access: ["lead/KinLeadProvision.ts", "people/KinPeople.ts"],
       kin_team_agents: ["lead/KinLeadProvision.ts"],
       kin_trigger_settings: ["triggers/routines.ts"],
