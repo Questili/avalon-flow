@@ -24,6 +24,7 @@ import { forkParked } from "../../serverActivation.ts";
 import { SHARED_THREAD_PREFIX } from "./Audience.ts";
 import { hashedEventId } from "./eventIds.ts";
 import { KinEventQueue } from "./KinEventQueue.ts";
+import { wakeupOfRun } from "../chat/wakeupRuns.ts";
 import { markOutside, stampEvent } from "./OutsideContent.ts";
 import { finishedTasksStamp } from "./outsideWork.ts";
 import { OWNER_CHAT_THREAD_PREFIX } from "./sessionAudience.ts";
@@ -126,14 +127,15 @@ export const make = Effect.gen(function* () {
     // The woken turn is shown each task's summary, so it starts as marked as the tasks' own runs.
     const stamp = yield* finishedTasksStamp(lead.orgId, message.threadId, completion.taskIds);
     yield* stampEvent(lead.orgId, eventId, stamp);
-    // T3 may have steered the notice into a turn already going on this thread: that turn has the
-    // task's text now, so it carries the task's mark too, whichever run took the notice.
-    if (stamp !== undefined) {
-      const into = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
-        FROM kin_wakeups WHERE org_id = ${lead.orgId} AND agent_id = ${lead.agentId}
-          AND (run_id = ${message.runId ?? ""}
-            OR (status = 'running' AND thread_id = ${message.threadId}))
-        ORDER BY wakeup_id`;
+    // The wake-up that owns the run T3 put the notice in (`wakeupOfRun`: steered into a turn's
+    // run, running or since finished) has the task's text, so it carries the task's mark. A notice
+    // queued as a run of its own marks the wake-up that claims that run, at the claim.
+    if (stamp !== undefined && message.runId !== null) {
+      const into = yield* wakeupOfRun(
+        sql,
+        { threadId: message.threadId, runId: message.runId },
+        sql`w.org_id = ${lead.orgId} AND w.agent_id = ${lead.agentId}`,
+      );
       for (const turn of into)
         yield* markOutside(
           { orgId: lead.orgId, wakeupId: turn.wakeupId },

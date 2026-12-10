@@ -223,6 +223,15 @@ it.effect(
           event_ids, thread_id, run_id)
         VALUES ('w-going', ${orgId}, ${agentId}, 'model', 0, 'running', '[]', ${leadThread},
           'run-going')`;
+      // Its run, as T3's projection keeps it: started by Kin's own message for this wake-up.
+      yield* sql`INSERT INTO orchestration_v2_projection_runs (run_id, thread_id, ordinal, provider,
+          status, requested_at, payload_json)
+        VALUES ('run-going', ${leadThread}, 1, 'codex', 'running', '',
+          json_object('userMessageId', 'kin-wakeup-msg:w-going'))`;
+      yield* sql`INSERT INTO orchestration_v2_projection_messages (message_id, thread_id, run_id,
+          role, streaming, created_at, updated_at, payload_json)
+        VALUES ('kin-wakeup-msg:w-going', ${leadThread}, 'run-going', 'user', 0, '', '',
+          json_object('createdBy', 'system', 'creationSource', 'server'))`;
       const child = (id: string) =>
         sql`INSERT INTO orchestration_v2_projection_subagents (subagent_id, thread_id, run_id,
           parent_node_id, provider, child_thread_id, origin, status, updated_at, payload_json)

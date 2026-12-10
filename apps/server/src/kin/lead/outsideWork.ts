@@ -11,6 +11,7 @@ import * as Schema from "effect/Schema";
 import * as Predicate from "effect/Predicate";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { wakeupOfRun } from "../chat/wakeupRuns.ts";
 import { companyWorkWithTask, taskOutsideTurn, type WorkWithTask } from "./AgentSession.ts";
 import { effectiveAudience } from "./Audience.ts";
 import {
@@ -488,14 +489,32 @@ const decodeTaskIds = Schema.decodeUnknownOption(
 export const absorbFinishedTasks = Effect.fn("KinOutsideWork.absorbFinishedTasks")(
   function* (turn: { readonly orgId: KinOrgId; readonly wakeupId: string }) {
     const sql = yield* SqlClient.SqlClient;
-    const notices = yield* sql<{ threadId: string; taskIds: string | null }>`
-    SELECT m.thread_id AS "threadId",
-      json_extract(m.payload_json, '$.delegatedCompletion.taskIds') AS "taskIds"
-    FROM kin_wakeups w
-    JOIN orchestration_v2_projection_messages m ON m.run_id = w.run_id
-    WHERE w.org_id = ${turn.orgId} AND w.wakeup_id = ${turn.wakeupId}
-      AND json_extract(m.payload_json, '$.delegatedCompletion') IS NOT NULL
-    ORDER BY m.message_id`.pipe(Effect.option);
+    // Every finished-task notice on the turn's thread whose run is this turn's, by the one
+    // definition of a turn's runs (`wakeupOfRun`): its own run, the launch window, steers,
+    // rescues, nudges and their continuations.
+    const notices = yield* Effect.gen(function* () {
+      const [own] = yield* sql<{ threadId: string | null }>`SELECT thread_id AS "threadId"
+        FROM kin_wakeups WHERE org_id = ${turn.orgId} AND wakeup_id = ${turn.wakeupId}`;
+      const threadId = own?.threadId ?? null;
+      if (threadId === null) return [];
+      const found = yield* sql<{ runId: string; taskIds: string | null }>`
+        SELECT run_id AS "runId",
+          json_extract(payload_json, '$.delegatedCompletion.taskIds') AS "taskIds"
+        FROM orchestration_v2_projection_messages
+        WHERE thread_id = ${threadId} AND run_id IS NOT NULL
+          AND json_extract(payload_json, '$.delegatedCompletion') IS NOT NULL
+        ORDER BY message_id`;
+      const reached: Array<{ readonly threadId: string; readonly taskIds: string | null }> = [];
+      for (const notice of found) {
+        const owner = yield* wakeupOfRun(
+          sql,
+          { threadId, runId: notice.runId },
+          sql`w.org_id = ${turn.orgId} AND w.wakeup_id = ${turn.wakeupId}`,
+        );
+        if (owner.length > 0) reached.push({ threadId, taskIds: notice.taskIds });
+      }
+      return reached;
+    }).pipe(Effect.option);
     if (notices._tag === "None") {
       yield* markOutside(turn, UNKNOWN_TASK_STAMP, undefined, "wakeup");
       return;
@@ -505,7 +524,9 @@ export const absorbFinishedTasks = Effect.fn("KinOutsideWork.absorbFinishedTasks
       const stamp =
         taskIds.length === 0
           ? UNKNOWN_TASK_STAMP
-          : yield* finishedTasksStamp(turn.orgId, ThreadId.make(notice.threadId), taskIds);
+          : yield* finishedTasksStamp(turn.orgId, ThreadId.make(notice.threadId), taskIds).pipe(
+              Effect.orElseSucceed(() => UNKNOWN_TASK_STAMP),
+            );
       if (stamp !== undefined) yield* markOutside(turn, stamp, undefined, "wakeup");
     }
   },

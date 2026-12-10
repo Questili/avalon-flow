@@ -2046,7 +2046,23 @@ describe("KinChatService", () => {
             wakeup_id AS "wakeupId", thread_id AS "threadId"
           FROM kin_wakeups WHERE org_id = ${person.orgId} AND status = 'running'`;
         const thread = turn!.threadId ?? "invented-lead-thread";
-        yield* sql`UPDATE kin_wakeups SET run_id = 'invented-going-run', thread_id = ${thread}
+        // The turn's own run, as T3's projection keeps it: started by Kin's own message for it.
+        const kinMessage = `kin-wakeup-msg:${turn!.wakeupId}`;
+        const [existing] = yield* sql<{ runId: string }>`SELECT run_id AS "runId"
+          FROM orchestration_v2_projection_runs
+          WHERE thread_id = ${thread} AND json_extract(payload_json, '$.userMessageId') = ${kinMessage}`;
+        const going = existing?.runId ?? "invented-going-run";
+        if (existing === undefined) {
+          yield* sql`INSERT INTO orchestration_v2_projection_runs (run_id, thread_id, ordinal,
+              provider, status, requested_at, payload_json)
+            VALUES (${going}, ${thread}, 1000, 'codex', 'running', '',
+              json_object('userMessageId', ${kinMessage}))`;
+          yield* sql`INSERT INTO orchestration_v2_projection_messages (message_id, thread_id,
+              run_id, role, streaming, created_at, updated_at, payload_json)
+            VALUES (${kinMessage}, ${thread}, ${going}, 'user', 0, '', '',
+              json_object('createdBy', 'system', 'creationSource', 'server'))`;
+        }
+        yield* sql`UPDATE kin_wakeups SET run_id = ${going}, thread_id = ${thread}
           WHERE wakeup_id = ${turn!.wakeupId}`;
         const inTurn = { ...agent, wakeupId: KinWakeupId.make(turn!.wakeupId) };
         const page = (clientMessageId: string) =>
@@ -2077,7 +2093,7 @@ describe("KinChatService", () => {
           VALUES (${person.orgId}, 'task:invented-child', 0, 'web:news.example.com')`;
         yield* sql`INSERT INTO orchestration_v2_projection_messages (message_id, thread_id, run_id,
             role, streaming, created_at, updated_at, payload_json)
-          VALUES ('invented-notice', ${thread}, 'invented-going-run', 'user', 0, '', '',
+          VALUES ('invented-notice', ${thread}, ${going}, 'user', 0, '', '',
             json_object('delegatedCompletion', json_object('generation', 1,
               'taskIds', json_array('invented-task'))))`;
         assert.isTrue(yield* VisualOutside.visualPageWaits(person.orgId, yield* page("after")));

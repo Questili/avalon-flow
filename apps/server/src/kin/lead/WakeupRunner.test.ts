@@ -105,7 +105,9 @@ import {
   outsideStamp,
   OUTSIDE_TOOLS,
   outsideToolAllowed,
+  stampEvent,
 } from "./OutsideContent.ts";
+import { finishedTasksStamp } from "./outsideWork.ts";
 import { recordUse } from "../host/cacheParts.ts";
 import { onPersonJoined } from "./ChatSharing.ts";
 import { wakeEvent } from "./ChatWake.ts";
@@ -10074,9 +10076,17 @@ describe("WakeupRunner", () => {
       false,
       "child-read",
     ],
+    [
+      "a finished task started during preparation whose own run read outside text is outside-read from the second claim",
+      true,
+      false,
+      false,
+      "late-child-read",
+    ],
   ] as const)("%s", ([, live, outside, sensitive, timing]) =>
     Effect.gen(function* () {
-      const startsDuringPreparation = timing === "late";
+      const startsDuringPreparation = timing === "late" || timing === "late-child-read";
+      const childRead = timing === "child-read" || timing === "late-child-read";
       const endsDuringPreparation =
         timing === "ends" || timing === "local-marks" || timing === "exhausted";
       const wholeThreadReads: Array<ThreadId> = [];
@@ -10175,7 +10185,7 @@ describe("WakeupRunner", () => {
         assert.strictEqual(source.sensitive, sensitive);
         const task = yield* taskNotice(threadId, parent, "1");
         // The task's own run read a web page: its finish carries that mark to whoever answers it.
-        if (timing === "child-read")
+        if (childRead)
           yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
             VALUES (${orgId}, 'task:child-task-1', 0, 'web:child.example.com')`;
         let noticeRunId: RunId | undefined;
@@ -10233,6 +10243,13 @@ describe("WakeupRunner", () => {
             taskIds: task.taskIds,
             chatId: KinChatId.make("owner-chat"),
           });
+          // Stamped as TaskWake stamps a finished task's event: with the task's own run's mark.
+          if (childRead)
+            yield* stampEvent(
+              orgId,
+              event("late-task").eventId,
+              yield* finishedTasksStamp(orgId, threadId, task.taskIds),
+            );
           inspectEarly = Effect.gen(function* () {
             assert.deepStrictEqual(
               yield* sql`SELECT run_id FROM kin_wakeups WHERE status = 'running'`,
@@ -10395,7 +10412,7 @@ describe("WakeupRunner", () => {
           assert.notStrictEqual(runs[2]!.providerThreadId, parent.providerThreadId);
         }
         assert.deepStrictEqual(calls, ["allowed"]);
-        if (timing === "child-read") {
+        if (childRead) {
           // Marked at the claim, before preparation finished and before the prompt was built.
           assert.isTrue(early!.outsideRead);
           assert.include(early!.stamp, "web:child.example.com");
