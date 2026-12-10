@@ -142,6 +142,12 @@ const MEMBER = [
   "kin.files.undo",
   "kin.files.upload",
   "kin.goals.list",
+  "kin.groups.addMember",
+  "kin.groups.create",
+  "kin.groups.delete",
+  "kin.groups.removeMember",
+  "kin.groups.rename",
+  "kin.groups.setLead",
   "kin.lead.interrupt",
   "kin.leads.list",
   "kin.media.issueUrl",
@@ -194,6 +200,8 @@ const MEMBER = [
   "kin.tasksKeys.list",
   "kin.tasksKeys.revoke",
   "kin.triggers.getTimeZone",
+  // A tap on a page the member sees; the server checks they may see it.
+  "kin.visuals.outside.load",
   // What Kin keeps watch on: the service shows and acts on only the watches this person may see.
   "kin.watches.again",
   "kin.watches.followUps",
@@ -216,6 +224,7 @@ const MEMBER = [
   "kin.work.createParty",
   // Both writes of `ownerClients.createParty` and `deals.createIn`, each deciding as alone.
   "kin.work.createPartyWithDeal",
+  "kin.work.createProject",
   "kin.work.dates",
   "kin.work.deal",
   "kin.work.dealStages",

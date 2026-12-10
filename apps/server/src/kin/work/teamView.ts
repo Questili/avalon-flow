@@ -155,17 +155,25 @@ export const pictureOrigin = (sql: SqlClient.SqlClient) =>
 
 /**
  * Version `pv` of a picture was made in a turn others read and posted on a reply this person reads
- * now: in its chat, from their join on (`personReads`).
+ * now: in its chat, from their join on (`personReads`). `keptImages`: its images whose chat was
+ * cleared that this person still opens as a reader of then (`KinChatService`), read as that reply.
  */
 const pictureVersionReader = (
   sql: SqlClient.SqlClient,
   personId: KinPersonId | Statement.Fragment,
+  keptImages: ReadonlyArray<string> = [],
 ) =>
-  sql`COALESCE(pv.audience = 'shared' AND EXISTS (SELECT 1 FROM kin_picture_images pi
+  sql`COALESCE(pv.audience = 'shared' AND (EXISTS (SELECT 1 FROM kin_picture_images pi
     JOIN kin_message_attachments pa ON pa.org_id = pi.org_id AND pa.attachment_id = pi.attachment_id
     JOIN kin_messages ON kin_messages.org_id = pa.org_id AND kin_messages.message_id = pa.message_id
     WHERE pi.org_id = pv.org_id AND pi.record_id = pv.record_id AND pi.version = pv.version
-      AND kin_messages.status <> 'deleted' AND ${personReads(sql, typeof personId === "string" ? stableBinding(sql, personId) : personId)}), 0)`;
+      AND kin_messages.status <> 'deleted' AND ${personReads(sql, typeof personId === "string" ? stableBinding(sql, personId) : personId)})${
+        keptImages.length === 0
+          ? sql``
+          : sql` OR EXISTS (SELECT 1 FROM kin_picture_images pi
+            WHERE pi.org_id = pv.org_id AND pi.record_id = pv.record_id AND pi.version = pv.version
+              AND pi.attachment_id IN ${sql.in([...keptImages])})`
+      }), 0)`;
 
 /**
  * Version `pv` of picture doc `r`, for someone below the owner level: unlabelled, and its reply
@@ -175,23 +183,30 @@ const pictureVersionReader = (
 export const pictureVersionSeen = (
   sql: SqlClient.SqlClient,
   personId: KinPersonId | Statement.Fragment,
+  keptImages: ReadonlyArray<string> = [],
 ) =>
-  sql`(NOT ${sensitiveNow(sql)} AND (${pictureVersionReader(sql, personId)}
+  sql`(NOT ${sensitiveNow(sql)} AND (${pictureVersionReader(sql, personId, keptImages)}
     OR (r.team_shared = 1 AND ${placeOn(sql, personId, "sees_docs")})))`;
 
 /** `r` is a picture whose latest version this person reads; a later owner-only one takes it back. */
-const pictureReader = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
+const pictureReader = (
+  sql: SqlClient.SqlClient,
+  personId: KinPersonId | Statement.Fragment,
+  keptImages: ReadonlyArray<string> = [],
+) =>
   sql`(${pictureOrigin(sql)} AND EXISTS (SELECT 1 FROM kin_doc_versions pv
     WHERE pv.org_id = r.org_id AND pv.record_id = r.record_id
       AND pv.version = (SELECT MAX(lv.version) FROM kin_doc_versions lv
         WHERE lv.org_id = r.org_id AND lv.record_id = r.record_id)
-      AND ${pictureVersionSeen(sql, personId)}))`;
+      AND ${pictureVersionSeen(sql, personId, keptImages)}))`;
 
 /** Version `pv` of picture doc `r`, its file and its chat image: its doc and that version seen. */
 export const pictureFileReader = (
   sql: SqlClient.SqlClient,
   personId: KinPersonId | Statement.Fragment,
-) => sql`(${pictureReader(sql, personId)} AND ${pictureVersionSeen(sql, personId)})`;
+  keptImages: ReadonlyArray<string> = [],
+) =>
+  sql`(${pictureReader(sql, personId, keptImages)} AND ${pictureVersionSeen(sql, personId, keptImages)})`;
 
 const isPicture = (sql: SqlClient.SqlClient) =>
   sql`(r.register_id = 'docs' AND ${pictureOrigin(sql)})`;
@@ -1947,17 +1962,20 @@ export const withoutOwnFigures = (text: string, own: string) => {
 
 /**
  * Why `text` can't go to this person, or undefined: no amount, money document number, client's
- * terms, or key or title of an entry they don't see. `askedBy`, a teammate whose own words these
- * are, is held only to what they see, so a refusal never says a guess matches something hidden.
- * `own`: words whose figures are theirs to read, exempt from the amount checks only.
+ * terms, or key or title of an entry they don't see. `askedBy`'s words meet only rows and sums they
+ * all read, never an owner-level field. `own`: figures theirs to read, exempt from the sum checks.
  */
 export const unreadableBy = Effect.fn("KinTeamView.unreadableBy")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
   text: string,
-  askedBy?: KinPersonId,
+  askedBy?: KinPersonId | ReadonlyArray<KinPersonId>,
   own?: string,
 ) {
+  const listed =
+    askedBy === undefined ? undefined : typeof askedBy === "string" ? [askedBy] : askedBy;
+  // No asker below the owner level reads as the owner level's ask: every hidden row counts.
+  const askers = listed?.length === 0 ? undefined : listed;
   // Keys, titles and terms are matched as written: an exempt figure never hides one.
   const sums = own === undefined ? text : withoutOwnFigures(text, own);
   // The agent is told which words read as a sum, so it can send the rest or ask the owner.
@@ -1971,7 +1989,7 @@ export const unreadableBy = Effect.fn("KinTeamView.unreadableBy")(function* (
     (MONEY_CONTEXT.test(sums) ? THOUSANDS.exec(sums) : null);
   if (written !== null) return figure(written[0]);
   const sql = yield* SqlClient.SqlClient;
-  const known = askedBy === undefined ? sql`1 = 1` : personSees(sql, askedBy);
+  const known = askers === undefined ? sql`1 = 1` : viewSees(sql, askers);
   // A bare figure that is the sum on something they can't see, however it is written.
   const figures = figuresIn(sums);
   if (figures.length > 0) {
@@ -1982,8 +2000,18 @@ export const unreadableBy = Effect.fn("KinTeamView.unreadableBy")(function* (
         WHEN ${currency} IN ${sql.in(kinCurrenciesWithDecimals(3))} THEN ${column} / 1000
         ELSE ${column} / 100 END) IN ${sql.in(figures)})`;
     const figureSeen = sql`(${personSees(sql, personId)} AND ${listMoneyFor(sql, [personId])})`;
+    // Askers' words meet only sums they read themselves: with Money on, or on a deal of their own
+    // (`dealValuesSeen`), never one their own sight would not show them.
     const figureKnown =
-      askedBy === undefined ? known : sql`(${known} AND ${listMoneyFor(sql, [askedBy])})`;
+      askers === undefined
+        ? known
+        : sql`(${known} AND ${sql.and(
+            askers.map(
+              (asker) =>
+                sql`(${placeOn(sql, asker, "sees_money")} OR (r.register_id = 'deals'
+                  AND r.owner_kind = 'person' AND r.owner_id = ${asker}))`,
+            ),
+          )})`;
     const [hit] = yield* sql<{ hit: number }>`SELECT EXISTS (SELECT 1 FROM kin_records r
         WHERE r.org_id = ${orgId} AND r.amount_minor IS NOT NULL
           AND ${same(sql`r.amount_minor`, sql`r.currency`)} AND NOT ${figureSeen} AND ${figureKnown})
@@ -2010,16 +2038,23 @@ export const unreadableBy = Effect.fn("KinTeamView.unreadableBy")(function* (
         AND NOT EXISTS (SELECT 1 FROM kin_questions q WHERE q.org_id = r.org_id
           AND q.for_person_id = ${personId}
           AND r.origin_key = ${approvedDocOrigin("")} || q.question_id)
-    UNION ALL SELECT json_extract(r.fields_json, '$.terms') FROM kin_records r
+    ${
+      askers === undefined
+        ? sql`UNION ALL SELECT json_extract(r.fields_json, '$.terms') FROM kin_records r
       WHERE r.org_id = ${orgId} AND r.register_id = 'clients'
-        AND length(json_extract(r.fields_json, '$.terms')) >= 10 AND ${known}
+        AND length(json_extract(r.fields_json, '$.terms')) >= 10`
+        : sql``
+    }
     LIMIT 2000`;
   const named = hidden.find((row) => row.words !== null && folded.includes(spacedName(row.words)));
   if (named !== undefined) return "it repeats a private entry or a client's terms they can't see";
+  // A client's terms are the owner level's own field, on a row a teammate may well see: askers'
+  // words are never weighed against them, so no answer of theirs depends on what terms say.
+  if (askers !== undefined) return undefined;
   const termsFigures = yield* sql<{ terms: string }>`SELECT json_extract(r.fields_json, '$.terms')
       AS terms FROM kin_records r
     WHERE r.org_id = ${orgId} AND r.register_id = 'clients'
-      AND json_extract(r.fields_json, '$.terms') GLOB '*[0-9]*' AND ${known}
+      AND json_extract(r.fields_json, '$.terms') GLOB '*[0-9]*'
     LIMIT 2000`;
   return figures.length > 0 &&
     termsFigures.some((row) => figuresIn(row.terms).some((n) => figures.includes(n)))

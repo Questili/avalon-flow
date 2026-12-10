@@ -31,6 +31,19 @@ export const ownerLevelSql = (org: string, person: string) =>
   `EXISTS (SELECT 1 FROM kin_people ol WHERE ol.org_id = ${org} AND ol.person_id = ${person}
     AND ${isOwnerLevelSql("ol")})`;
 
+/**
+ * SQL over a trusted `kin_chat_members` alias: the owner level made and runs this group, its
+ * `owner` member owner level now. Only "did the owner level place this" asks it (the dream, an
+ * agent's level); whether a person is owner level is their level now, never a chat role.
+ */
+export const ownerSideSql = (member: string) =>
+  `(${member}.role = 'owner' AND ${member}.principal_kind = 'person' AND ${ownerLevelSql(`${member}.org_id`, `${member}.person_id`)})`;
+
+/** SQL over trusted column names, for `sql.literal`: `person` is the company's owner now. */
+export const companyOwnerSql = (org: string, person: string) =>
+  `EXISTS (SELECT 1 FROM kin_people co WHERE co.org_id = ${org} AND co.person_id = ${person}
+    AND ${accessSql("co")} = 'owner')`;
+
 const decodeAccess = Schema.decodeUnknownOption(KinPersonAccess);
 
 export const accessOf = Effect.fn("KinAccess.accessOf")(
@@ -206,6 +219,18 @@ export const ownerLevelPeople = Effect.fn("KinAccess.ownerLevelPeople")(function
   const rows = yield* sql<{ personId: string }>`SELECT p.person_id AS "personId"
     FROM kin_people p WHERE p.org_id = ${orgId}
       AND ${sql.literal(ownerLevelSql("p.org_id", "p.person_id"))}
+    ORDER BY p.person_id`;
+  return new Set(rows.map((row) => row.personId));
+});
+
+/** Who is the company's owner now (`access = 'owner'`), as a set of person ids. */
+export const companyOwnerPeople = Effect.fn("KinAccess.companyOwnerPeople")(function* (
+  orgId: KinOrgId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ personId: string }>`SELECT p.person_id AS "personId"
+    FROM kin_people p WHERE p.org_id = ${orgId}
+      AND ${sql.literal(companyOwnerSql("p.org_id", "p.person_id"))}
     ORDER BY p.person_id`;
   return new Set(rows.map((row) => row.personId));
 });

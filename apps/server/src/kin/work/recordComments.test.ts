@@ -1007,6 +1007,17 @@ it.effect(
         yield* Effect.flip(Comments.leadProjectNote(scope, { key: site.key, note: null })),
         { reason: "not_allowed" },
       );
+      // A project Zoya leads: in her turn the agent sets its note for her.
+      const hers = yield* OwnerClients.createProject([rhea], {
+        orgId,
+        name: "Invented Zoya project",
+        owner: { _tag: "person", personId: zoyaId },
+        clientRequestId: "zoya-led",
+      });
+      assert.deepStrictEqual(
+        yield* Comments.leadProjectNote(scope, { key: hers.key, note: "Invented: Zoya's plan" }),
+        { key: hers.key, note: "Invented: Zoya's plan" },
+      );
     }).pipe(Effect.provide(layer)),
 );
 

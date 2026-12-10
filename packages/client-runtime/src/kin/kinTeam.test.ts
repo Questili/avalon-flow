@@ -26,6 +26,7 @@ import {
   kinNamesakeHandle,
   kinOpenCountsFollower,
   kinPickLine,
+  kinPickablePeople,
   kinRemovedNamesake,
   kinTeamEntrySummary,
   kinTeamSearch,
@@ -491,5 +492,24 @@ describe("kinOpenCountsFollower", () => {
       ["a", 2, true], // the stream started over
     ];
     expect(steps.map(([key, seq]) => follow(key, seq))).toEqual(steps.map(([, , read]) => read));
+  });
+});
+
+describe("kinPickablePeople", () => {
+  it("leaves out whoever the host says the viewer is kept apart from", () => {
+    const [zoya, arjun, meera] = ["zoya", "arjun", "meera"].map((id) => ({
+      personId: KinPersonId.make(id),
+    }));
+    const joined = [zoya!.personId, arjun!.personId];
+    const pick = (apart?: ReadonlyArray<KinPersonId>) =>
+      kinPickablePeople([zoya!, arjun!, meera!], joined, [meera!.personId], apart).map(
+        ({ person, invited }) => [person.personId, invited],
+      );
+    expect(pick()).toEqual([
+      ["zoya", false],
+      ["arjun", false],
+      ["meera", true],
+    ]);
+    expect(pick([arjun!.personId, meera!.personId])).toEqual([["zoya", false]]);
   });
 });

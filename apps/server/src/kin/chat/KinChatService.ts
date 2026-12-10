@@ -149,7 +149,11 @@ import { compactInboxSnapshot } from "./inboxGroupRows.ts";
 import { filesSwitch } from "../files/switch.ts";
 import { chips as fileChips } from "../files/visibility.ts";
 import { linkAccessStamp, withLinks } from "./messageLinks.ts";
-import { attachOutsideMedia, type OutsideMediaComposer } from "../media/messageMedia.ts";
+import {
+  attachOutsideMedia,
+  decideComposedPage,
+  type OutsideMediaComposer,
+} from "../media/messageMedia.ts";
 import { makeInboxResume } from "./inboxResume.ts";
 import * as Hub from "./KinChatHub.ts";
 import { makeTypingTracker, READS_BATCH_MS } from "./typing.ts";
@@ -157,6 +161,7 @@ import { KinPresence, syncQueued } from "../reply/KinPresence.ts";
 import { effectiveAudience } from "../lead/Audience.ts";
 import { KinStop } from "../lead/KinStop.ts";
 import { isOrgOwner } from "../lead/orgState.ts";
+import { keepVisualPageLoad } from "./visualOutside.ts";
 import { docPageSources } from "../work/docFiles.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 import {
@@ -169,6 +174,7 @@ import { hasTurnChanges } from "../lead/turnChanges.ts";
 import * as Repository from "./KinChatRepository.ts";
 import type { WriteAudience } from "./KinChatRepository.ts";
 import { KinAttachmentStore } from "./KinAttachmentStore.ts";
+import { keptReaderChat } from "./keptFiles.ts";
 import { KinIdentity, type AgentIdentity, type PersonIdentity } from "./KinIdentity.ts";
 import { finishPersonJoin, onPersonJoined } from "../lead/ChatSharing.ts";
 import { queueForMessage, showQueuedLine } from "../lead/queueForMessage.ts";
@@ -176,13 +182,14 @@ import {
   actorCanSeeChat,
   personCanReadChat,
   repliesForViewer,
+  sightOf,
   taskChatRoleFor,
   visibleChatsForPerson,
 } from "./memberAccess.ts";
 import * as Reactions from "./reactions.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
 import * as Reach from "../lead/Reach.ts";
-import { ownerLevel, ownerLevelSql, ownsAgent } from "../people/KinAccess.ts";
+import { companyOwnerPeople, ownerLevel, ownerLevelSql, ownsAgent } from "../people/KinAccess.ts";
 import { isNotificationTimeNote } from "../push/personPost.ts";
 import { HELD_ID } from "../triggers/heldDelivery.ts";
 import { holdFor, relayWakeup } from "../triggers/quietHold.ts";
@@ -191,7 +198,7 @@ import { arrivalNoteId } from "./arrivalNotes.ts";
 import { isDismissedSystemLine } from "./messageView.ts";
 import { keyMessageSourceKey, typedSql } from "./keySent.ts";
 import { stampEvent } from "../lead/OutsideContent.ts";
-import { canManageGroup, memberReads } from "./sharing.ts";
+import { canManageGroup, memberReads, teammateWipeBlock } from "./sharing.ts";
 import { mentionsInChat } from "./mentions.ts";
 import { KinChatService } from "./KinChatServiceKey.ts";
 import { turnThreadSql } from "../lead/turnThread.ts";
@@ -1358,19 +1365,17 @@ const make = Effect.gen(function* () {
       return yield* notAllowed;
     if (yield* pairClosed(identity, member)) return yield* notAllowed;
   });
-  /** The chat's owner, or a co-owner in her own direct chat with a lead: owner-level there. */
+  /**
+   * The owner side of a chat: a person in it who is owner level now. The stored `owner` role only
+   * says who runs a group (a teammate who made it, too), so it is not asked.
+   */
   const ownerSide = Effect.fn("KinChatService.ownerSide")(function* (
     identity: Identity,
     member: KinChatMember,
   ) {
-    if (member.role === "owner") return true;
-    if (identity._tag !== "person" || member.role !== "member") return false;
-    const chat = yield* requireRecord(repo.getChat(member));
-    return (
-      chat.kind === "direct" &&
-      (yield* ownerLevel(identity.orgId, identity.personId).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-      ))
+    if (identity._tag !== "person" || member.role === "guest") return false;
+    return yield* ownerLevel(identity.orgId, identity.personId).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
     );
   });
   const ownDirectChat = Effect.fn("KinChatService.ownDirectChat")(
@@ -1420,15 +1425,28 @@ const make = Effect.gen(function* () {
       Effect.map((found) => found.some(Boolean)),
       Effect.mapError(toPersistenceSqlError("KinChatService.docFileReadable")),
     );
+  /** A file kept once its chat was cleared opens for whom it did then (`keptFiles.ts`). */
+  const keptReaderSees = Effect.fn("KinChatService.keptReaderSees")(
+    function* (identity: PersonIdentity, attachmentId: string) {
+      const reader = yield* keptReaderChat(sql, identity.orgId, identity.personId, attachmentId);
+      if (reader === undefined) return false;
+      // A deleted chat is seen as its row was: a task chat's file only while the task is.
+      return reader.standing === 1
+        ? yield* actorCanSeeChat(identity, reader.chatId)
+        : yield* sightOf(identity, reader.teamId, reader.taskRecordId);
+    },
+    Effect.provideService(SqlClient.SqlClient, sql),
+  );
   /**
    * A picture version's file or its image in the chat, by the version's own rule
-   * (`pictureFileReader`), or the owner level; undefined when the file is no picture's.
+   * (`pictureFileReader`), or the owner level; undefined when the file is no picture's. An image
+   * whose chat was cleared counts as read by whom it still opens for as a kept file.
    */
   const pictureReadable = (caller: PersonCaller, attachmentId: string) =>
     Effect.forEach("_tag" in caller ? [caller] : caller, (person) =>
       Effect.gen(function* () {
-        const rows = yield* sql<{ readable: number }>`SELECT
-            ${pictureFileReader(sql, person.personId)} AS readable
+        const readableBy = (keptImages: ReadonlyArray<string>) => sql<{ readable: number }>`SELECT
+            ${pictureFileReader(sql, person.personId, keptImages)} AS readable
           FROM kin_doc_versions pv JOIN kin_records r ON r.org_id = pv.org_id AND r.record_id = pv.record_id
           WHERE pv.org_id = ${person.orgId} AND r.origin_key LIKE ${`${PICTURE_DOC_ORIGIN}%`}
             AND (pv.record_id, pv.version) IN (SELECT record_id, version FROM kin_doc_versions
@@ -1436,11 +1454,21 @@ const make = Effect.gen(function* () {
               UNION SELECT record_id, version FROM kin_picture_images
                 WHERE org_id = ${person.orgId} AND attachment_id = ${attachmentId})
           ORDER BY pv.record_id, pv.version`;
+        const rows = yield* readableBy([]);
         if (rows.length === 0) return undefined;
-        return (
-          rows.some((row) => row.readable === 1) ||
-          (yield* ownerLevel(person.orgId, person.personId))
-        );
+        if (rows.some((row) => row.readable === 1)) return true;
+        if (yield* ownerLevel(person.orgId, person.personId)) return true;
+        const kept = yield* sql<{ id: string }>`SELECT DISTINCT img.attachment_id AS id
+          FROM kin_picture_images img JOIN kin_kept_file_readers kr ON kr.org_id = img.org_id
+            AND kr.attachment_id = img.attachment_id AND kr.person_id = ${person.personId}
+          WHERE img.org_id = ${person.orgId} AND img.record_id IN (SELECT record_id
+              FROM kin_doc_versions WHERE org_id = ${person.orgId} AND file_attachment_id = ${attachmentId}
+            UNION SELECT record_id FROM kin_picture_images
+              WHERE org_id = ${person.orgId} AND attachment_id = ${attachmentId})
+          ORDER BY id`;
+        const seen: Array<string> = [];
+        for (const { id } of kept) if (yield* keptReaderSees(person, id)) seen.push(id);
+        return seen.length > 0 && (yield* readableBy(seen)).some((row) => row.readable === 1);
       }),
     ).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
@@ -3861,7 +3889,7 @@ const make = Effect.gen(function* () {
                 Effect.provideService(SqlClient.SqlClient, sql),
                 Effect.mapError(toPersistenceSqlError("KinChatService.clear")),
               ))
-            : yield* canManageGroup(chat, identity.personId).pipe(
+            : yield* canManageGroup(chat, identity.personId, "clear").pipe(
                 Effect.provideService(SqlClient.SqlClient, sql),
                 Effect.mapError(toPersistenceSqlError("KinChatService.clear")),
               );
@@ -3870,8 +3898,19 @@ const make = Effect.gen(function* () {
           reason: "not_allowed",
           message: kinIsPeopleChat(chat)
             ? "A chat between two people can't be cleared."
-            : "Only the owner or a co-owner can clear this group.",
+            : "Only the owner, a co-owner, or the teammate who made this group and still runs it can clear it.",
         });
+      // A teammate never clears a group while an owner or co-owner is in it, or while a Confirm
+      // in it still waits; once they have left, what they wrote goes with the rest.
+      const blocked =
+        chat.kind === "direct" || kinIsPeopleChat(chat)
+          ? undefined
+          : yield* teammateWipeBlock(chat, identity.personId, "clear").pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.mapError(toPersistenceSqlError("KinChatService.clear")),
+            );
+      if (blocked !== undefined)
+        return yield* new KinChatError({ reason: "not_allowed", message: blocked });
       if (input.preview === true) return { keptFiles: yield* repo.docKeptFiles(chat) };
       const clearedAtMs = yield* Clock.currentTimeMillis;
       yield* asks
@@ -3887,6 +3926,7 @@ const make = Effect.gen(function* () {
         yield* hub.publish({ type: "waiting.updated", orgId: chat.orgId, item });
       if (cleared.removedPins) yield* refresh.touch(chat.orgId, "pins");
       if (cleared.endedSuggestion) yield* refresh.touch(chat.orgId, "recommendations");
+      if (cleared.staleSends) yield* refresh.touch(chat.orgId, "connections");
       yield* hub.publish({
         type: "chat.cleared",
         orgId: chat.orgId,
@@ -3925,7 +3965,7 @@ const make = Effect.gen(function* () {
     }, transaction),
     leaveChat: Effect.fn("KinChatService.leaveChat")(function* (identity, input) {
       const caller = yield* memberFor(identity, input.chatId);
-      if (caller.role !== "owner") return yield* notAllowed;
+      if (!(yield* ownerSide(identity, caller))) return yield* notAllowed;
       const member = yield* requireRecord(
         repo.getMember({ orgId: identity.orgId, memberId: input.memberId }),
       );
@@ -4689,23 +4729,41 @@ const make = Effect.gen(function* () {
         const picture = yield* pictureReadable(caller, attachmentId);
         if (picture !== undefined) return picture;
         const owner = yield* repo.attachmentChat(attachmentId);
-        if (Option.isNone(owner)) return yield* docFileReadable(caller, attachmentId);
+        // A bill's file is for the owner level of its company, whoever added it (`work/bills.ts`).
+        const billReadable = (identity: PersonIdentity) =>
+          sql`SELECT 1 FROM kin_bill_reads
+            WHERE org_id = ${identity.orgId} AND attachment_id = ${attachmentId} LIMIT 1`.pipe(
+            Effect.flatMap((bill) =>
+              bill.length === 0
+                ? Effect.succeed(false)
+                : ownerLevel(identity.orgId, identity.personId).pipe(
+                    Effect.provideService(SqlClient.SqlClient, sql),
+                  ),
+            ),
+            Effect.mapError(toPersistenceSqlError("KinChatService.attachmentReadable")),
+          );
+        const keptReadable = Effect.fn("KinChatService.keptReadable")(
+          function* (identity: PersonIdentity) {
+            return (
+              (yield* billReadable(identity)) || (yield* keptReaderSees(identity, attachmentId))
+            );
+          },
+          Effect.mapError(toPersistenceSqlError("KinChatService.attachmentReadable")),
+        );
+        if (Option.isNone(owner)) {
+          const kept = yield* sql`SELECT 1 FROM kin_kept_files
+            WHERE org_id IN ${sql.in(orgs)} AND lower(attachment_id) = ${attachmentId} LIMIT 1`.pipe(
+            Effect.mapError(toPersistenceSqlError("KinChatService.attachmentReadable")),
+          );
+          if (kept.length > 0)
+            for (const person of "_tag" in caller ? [caller] : caller)
+              if (yield* keptReadable(person)) return true;
+          return yield* docFileReadable(caller, attachmentId);
+        }
         const identity =
           "_tag" in caller ? caller : caller.find((viewer) => viewer.orgId === owner.value.orgId);
         if (identity === undefined || identity.orgId !== owner.value.orgId) return false;
-        // A bill's file is for the owner level of its company, whoever added it (`work/bills.ts`).
-        const bill = yield* sql`SELECT 1 FROM kin_bill_reads
-          WHERE org_id = ${identity.orgId} AND attachment_id = ${attachmentId} LIMIT 1`.pipe(
-          Effect.mapError(toPersistenceSqlError("KinChatService.attachmentReadable")),
-        );
-        if (
-          bill.length > 0 &&
-          (yield* ownerLevel(identity.orgId, identity.personId).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-            Effect.mapError(toPersistenceSqlError("KinChatService.attachmentReadable")),
-          ))
-        )
-          return true;
+        if (yield* billReadable(identity)) return true;
         const chatRow = yield* repo.getChat(owner.value);
         if (
           Option.isSome(chatRow) &&
@@ -4894,10 +4952,32 @@ const make = Effect.gen(function* () {
         // Whatever page it asks for, a shared turn sees nothing below the chat's history floor.
         fromHistoryFloor: "sharedTurn" in viewer && viewer.sharedTurn,
       });
-      const visible =
+      // An agent reads "owner" as the company's owner now: a chat's stored `owner` role only says
+      // who runs a group, and a teammate can hold it.
+      const owners =
         identity._tag === "agent"
-          ? messages.filter((message) => !isNotificationTimeNote(message.messageId))
-          : messages;
+          ? yield* companyOwnerPeople(identity.orgId).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.mapError(toPersistenceSqlError("KinChatService.read")),
+            )
+          : undefined;
+      const visible =
+        owners === undefined
+          ? messages
+          : messages
+              .filter((message) => !isNotificationTimeNote(message.messageId))
+              .map((message) =>
+                message.author._tag !== "human"
+                  ? message
+                  : {
+                      ...message,
+                      authorRole: owners.has(message.author.personId)
+                        ? ("owner" as const)
+                        : message.authorRole === "owner"
+                          ? ("member" as const)
+                          : message.authorRole,
+                    },
+              );
       return (yield* redactForViewer(identity.orgId, viewer, { messages: visible, widgets: [] }))
         .messages;
     }, transaction),
@@ -5871,6 +5951,19 @@ const make = Effect.gen(function* () {
           Effect.provideService(SqlClient.SqlClient, sql),
           Effect.mapError(toPersistenceSqlError("KinChatService.visual")),
         ));
+      // Its outside media decision, by the rule a message's addresses follow: a turn that read
+      // outside content makes the page load nothing from outside until someone taps.
+      const load = yield* decideComposedPage({
+        orgId: identity.orgId,
+        authorKind: "agent",
+        authorAgentId: identity.agentId,
+        postingWakeupId: identity.wakeupId ?? null,
+        clientMessageId: input.clientMessageId,
+        serverPosted: identity.hostPosted === true,
+      }).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.mapError(toPersistenceSqlError("KinChatService.visual")),
+      );
       const attachmentId = yield* store.storePage(page.html);
       const embed = {
         _tag: "visual" as const,
@@ -5879,10 +5972,15 @@ const make = Effect.gen(function* () {
         height: page.height,
         ...(sensitive ? { sensitive: true as const } : {}),
       };
+      const keepLoad = keepVisualPageLoad(identity.orgId, attachmentId, load).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.mapError(toPersistenceSqlError("KinChatService.visual")),
+      );
       const use = Effect.gen(function* () {
         const wakeupId = yield* figureLane(identity, input.chatId);
         if (wakeupId !== null) {
           const { figure, kept } = yield* stageFigure({ ...identity, wakeupId }, input, embed);
+          if (kept) yield* keepLoad;
           return { result: { figure }, kept };
         }
         const widget = yield* postCard(identity, {
@@ -5894,14 +5992,13 @@ const make = Effect.gen(function* () {
           file: attachmentId,
         });
         const state = widget.state;
-        return {
-          result: widget,
-          kept:
-            typeof state === "object" &&
-            state !== null &&
-            "attachmentId" in state &&
-            state.attachmentId === attachmentId,
-        };
+        const kept =
+          typeof state === "object" &&
+          state !== null &&
+          "attachmentId" in state &&
+          state.attachmentId === attachmentId;
+        if (kept) yield* keepLoad;
+        return { result: widget, kept };
       });
       return yield* transaction(use).pipe(
         Effect.tap(({ kept }) => (kept ? Effect.void : store.remove([attachmentId]))),

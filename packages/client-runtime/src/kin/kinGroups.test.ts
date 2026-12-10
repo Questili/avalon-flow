@@ -12,6 +12,8 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   KIN_GROUP_PEOPLE_NOTE,
   kinApplyMention,
+  kinGroupClears,
+  kinGroupDeletes,
   kinGroupManaged,
   kinGroupProblem,
   kinGroupTakesAdds,
@@ -86,7 +88,7 @@ describe("kin group mentions", () => {
     ]);
   });
 
-  it("marks whoever holds a task chat's task, and nobody on an older host or another chat", () => {
+  it("marks whoever holds a task chat's task or is kept in, and nobody on an older host or another chat", () => {
     const member = (principal: object, name: string) => ({
       memberId: KinMemberId.make(`m-${name}`),
       principal,
@@ -116,6 +118,26 @@ describe("kin group mentions", () => {
     ]);
     expect(holds({ key: "W-1" }).every(([, held]) => held === false)).toBe(true);
     expect(holds(undefined).every(([, held]) => held === false)).toBe(true);
+    const kept = (keptIn: ReadonlyArray<string> | undefined) =>
+      kinGroupMemberViews(
+        { chat: { leadAgentId: null }, members, keptIn } as unknown as KinChatMembersResult,
+        null,
+      ).map((view) => [view.name, view.keptIn]);
+    expect(kept([members[1]!.memberId])).toEqual([
+      ["Ops", false],
+      ["Zoya", false],
+      ["Arjun", true],
+    ]);
+    expect(kept(undefined).every(([, keptIn]) => keptIn === false)).toBe(true);
+    // Whoever holds the group's `owner` role runs it; a teammate who made it is no company owner.
+    const runs = kinGroupMemberViews(
+      {
+        chat: { leadAgentId: null },
+        members: [{ ...members[1]!, role: "owner" }],
+      } as unknown as KinChatMembersResult,
+      null,
+    );
+    expect(runs.map((view) => [view.name, view.detail])).toEqual([["Arjun", "Runs this group"]]);
   });
 
   it("holds back a name the host would refuse", () => {
@@ -228,9 +250,28 @@ describe("kinGroupManaged", () => {
     expect(managed(company, "cole", true)).toBe(true);
   });
 
-  it("offers nothing to a co-owner outside the group, a teammate, or anyone the host refuses", () => {
+  it("offers a teammate who runs a group what the host allows them", () => {
+    expect(managed(company, "tess", false)).toBe(true);
+  });
+
+  it("offers Clear only where the host says, and on an older host to whoever runs it", () => {
+    const taken = { ...company, canClear: false } as KinChatMembersResult;
+    expect(managed(taken, "tess", false)).toBe(true);
+    expect(kinGroupClears(taken, { personId: "tess", ownerLevel: false })).toBe(false);
+    expect(kinGroupClears(company, { personId: "ana", ownerLevel: true })).toBe(true);
+    const refused = group({ kind: "team_group", teamId: null }, false);
+    expect(kinGroupClears(refused, { personId: "tess", ownerLevel: false })).toBe(false);
+  });
+
+  it("offers Delete only where the host says, and on an older host to whoever runs it", () => {
+    const held = { ...company, canDelete: false } as KinChatMembersResult;
+    expect(kinGroupDeletes(held, { personId: "tess", ownerLevel: false })).toBe(false);
+    expect(kinGroupDeletes(company, { personId: "tess", ownerLevel: false })).toBe(true);
+  });
+
+  it("offers nothing to a co-owner outside the group, or anyone the host refuses", () => {
     expect(managed(company, "nell", true)).toBe(false);
-    expect(managed(company, "tess", false)).toBe(false);
+    expect(managed(group({ kind: "team_group", teamId: null }, false), "tess", false)).toBe(false);
     expect(managed(group({ kind: "team_group", teamId: null }, false), "cole", true)).toBe(false);
     const left = {
       ...company,
@@ -250,6 +291,8 @@ describe("kinGroupManaged", () => {
     const older = group({ kind: "team_group", teamId: null }, undefined);
     expect(managed(older, "ana", true)).toBe(true);
     expect(managed(older, "cole", true)).toBe(false);
+    // An older host let only an owner-level maker change a group.
+    expect(managed(older, "ana", false)).toBe(false);
   });
 
   it("says a refusal in the host's words", () => {

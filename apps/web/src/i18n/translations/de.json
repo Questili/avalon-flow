@@ -3293,6 +3293,7 @@
   "6e98c75b2d950d8e": [["name"], " is larger than ", ["max"], ", so nothing was uploaded."],
   "68c5caf53ad37c9d": [["name"], " is empty, so nothing was uploaded."],
   "1e99e77e5f86c17d": [["name"], " leitet jetzt diese Gruppe."],
+  "a183a5c6a43702c6": "Leitet diese Gruppe",
   "c52549b81a010227": "Nennt beide",
   "a6077dae8344d8d2": ["Nennt alle ", ["count"]],
   "71d13cbd2a5688c9": "Status",
@@ -10803,6 +10804,7 @@
   "e2b5f170e6809236": [["guestName"], " ist Gast"],
   "012e3236dca5e881": "Gastlink aktiv",
   "46215f972e430c49": "Gast",
+  "cf96c16d2ed21fcc": "Mitglied",
   "360366a33f235a20": [
     [
       "count",
@@ -23991,5 +23993,146 @@
       }
     ]
   ],
-  "0e3501f07c683124": "Dieses Gerät wurde abgemeldet. Ein neuer Kopplungslink meldet es wieder an, außer es wurde absichtlich abgemeldet: Dann muss der Besitzer des Hosts es zuerst wieder zulassen."
+  "0e3501f07c683124": "Dieses Gerät wurde abgemeldet. Ein neuer Kopplungslink meldet es wieder an, außer es wurde absichtlich abgemeldet: Dann muss der Besitzer des Hosts es zuerst wieder zulassen.",
+  "47afa9d5b496e9ed": "Diagramme abschotten",
+  "c9512fd45cb7885a": "Aus. Diagramme deiner Agents können Karten, Bilder und Daten von jeder Website laden, und diese Website kann sehen, was das Diagramm zeigt.",
+  "a3b2c4d09d885cda": "An. Diagramme laden nur von den Websites, die du unten erlaubst.",
+  "2ff3b8863ef46ac7": "Konnte das nicht ändern.",
+  "2574a5c2b53cb19e": "Ein Agent hat das nach dem Lesen externer Inhalte erstellt, daher lädt es nichts von außen, bis du es erlaubst.",
+  "13c0a1457e929e24": "Externe Inhalte laden",
+  "2e35fff2f6b1b1e6": "Konnte es nicht laden.",
+  "61afec83d0cc1f92": "Aktualisiere Avalon Flow, um diese Karte zu sehen.",
+  "f3541a4ed60d9073": "Falls sie nicht rausgegangen ist, liegt vielleicht noch eine ungesendete Kopie in den Entwürfen des Postfachs; lösch sie dort, damit sie nicht versehentlich rausgeht.",
+  "75b52e7f68bb0432": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Diese Mail ging am ",
+          ["time"],
+          " raus und liegt in den gesendeten Mails des Kontos; Abhaken und Bestätigen sendet eine zweite Kopie."
+        ],
+        "today": [
+          "Diese Mail ging um ",
+          ["time"],
+          " raus und liegt in den gesendeten Mails des Kontos; Abhaken und Bestätigen sendet eine zweite Kopie."
+        ]
+      }
+    ]
+  ],
+  "12fc5a5e45b8a917": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Eine Mail „",
+          ["subject"],
+          "“ ging am ",
+          ["time"],
+          " raus und liegt in den gesendeten Mails des Kontos; Abhaken und Bestätigen sendet eine zweite Kopie."
+        ],
+        "today": [
+          "Eine Mail „",
+          ["subject"],
+          "“ ging um ",
+          ["time"],
+          " raus und liegt in den gesendeten Mails des Kontos; Abhaken und Bestätigen sendet eine zweite Kopie."
+        ]
+      }
+    ]
+  ],
+  "8e4790361b73c0f5": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Eine Mail „",
+          ["subject"],
+          "“ an ",
+          ["to"],
+          " ging am ",
+          ["time"],
+          " raus und liegt in den gesendeten Mails des Kontos; Abhaken und Bestätigen sendet eine zweite Kopie."
+        ],
+        "today": [
+          "Eine Mail „",
+          ["subject"],
+          "“ an ",
+          ["to"],
+          " ging um ",
+          ["time"],
+          " raus und liegt in den gesendeten Mails des Kontos; Abhaken und Bestätigen sendet eine zweite Kopie."
+        ]
+      }
+    ]
+  ],
+  "d2d223cfb7a75b2d": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Ein früherer Versuch dieser Mail am ",
+          ["time"],
+          " ist vielleicht schon rausgegangen. Prüf die gesendeten Mails des Kontos, bevor du bestätigst."
+        ],
+        "today": [
+          "Ein früherer Versuch dieser Mail um ",
+          ["time"],
+          " ist vielleicht schon rausgegangen. Prüf die gesendeten Mails des Kontos, bevor du bestätigst."
+        ]
+      }
+    ]
+  ],
+  "042511628310f0be": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Eine Mail „",
+          ["subject"],
+          "“ am ",
+          ["time"],
+          " ist vielleicht schon rausgegangen. Prüf die gesendeten Mails des Kontos, bevor du bestätigst."
+        ],
+        "today": [
+          "Eine Mail „",
+          ["subject"],
+          "“ um ",
+          ["time"],
+          " ist vielleicht schon rausgegangen. Prüf die gesendeten Mails des Kontos, bevor du bestätigst."
+        ]
+      }
+    ]
+  ],
+  "5fb930be6c310506": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Eine Mail „",
+          ["subject"],
+          "“ an ",
+          ["to"],
+          " am ",
+          ["time"],
+          " ist vielleicht schon rausgegangen. Prüf die gesendeten Mails des Kontos, bevor du bestätigst."
+        ],
+        "today": [
+          "Eine Mail „",
+          ["subject"],
+          "“ an ",
+          ["to"],
+          " um ",
+          ["time"],
+          " ist vielleicht schon rausgegangen. Prüf die gesendeten Mails des Kontos, bevor du bestätigst."
+        ]
+      }
+    ]
+  ]
 }

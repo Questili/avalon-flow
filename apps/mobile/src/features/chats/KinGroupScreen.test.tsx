@@ -210,6 +210,18 @@ const all = [
 ];
 
 describe("the phone's group details", () => {
+  it("offers no Clear or Delete the host says would refuse, and every other change", () => {
+    const held = { ...group(true), canClear: false, canDelete: false } as KinChatMembersResult;
+    expect(offered(held, "cole", false)).toEqual(
+      all.filter((one) => one !== "Delete group" && one !== "Clear chat"),
+    );
+  });
+
+  it("offers no Remove on a member the host keeps in", () => {
+    const kept = { ...group(true), keptIn: ["m-tess"] } as unknown as KinChatMembersResult;
+    expect(offered(kept, "cole", false)).toEqual(all.filter((one) => one !== "Remove Tess Lin"));
+  });
+
   it("offers a co-owner in the group every change, with no Remove on their own row", () => {
     expect(offered(group(true), "cole", true)).toEqual(all);
     expect(offered(group(true), "ana", true)).toEqual([
@@ -221,11 +233,11 @@ describe("the phone's group details", () => {
     ]);
   });
 
-  it("offers none to a teammate, where the host refuses, or in a two-person chat", () => {
+  it("offers none where the host refuses or in a two-person chat; a teammate who runs it, all", () => {
     expect(offered(group(false), "tess", false)).toEqual([]);
     expect(offered(group(false), "cole", true)).toEqual([]);
     expect(offered(group(true, `${KIN_PEOPLE_CHAT_TEAM_PREFIX}x`), "ana", true)).toEqual([]);
-    expect(offered(group(true), "cole", false)).toEqual([]);
+    expect(offered(group(true), "cole", false)).not.toEqual([]);
   });
 
   it("offers no Remove on a task chat's holder, and says why where it would be", () => {

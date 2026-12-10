@@ -6,7 +6,9 @@ import {
 } from "@t3tools/client-runtime/kin/kinClearChat";
 import {
   KIN_GROUP_NAME_MAX,
+  kinGroupClears,
   kinGroupCountLabel,
+  kinGroupDeletes,
   kinGroupManaged,
   kinGroupMemberViews,
   kinGroupNameCheck,
@@ -95,15 +97,16 @@ export function KinGroupSheet(props: {
   // A task's chat is named by its task and lives and ends with it: no rename, no delete.
   const taskChat = group.chat.task !== undefined;
   const navigate = useNavigate();
-  const members = kinGroupMemberViews(group, personId, props.retiredAgents);
+  const resolve = useMessages();
+  const members = kinGroupMemberViews(group, personId, props.retiredAgents, resolve);
   const leads = members.filter((member) => member.kind === "lead");
   // Only an agent still at work can be chosen to answer.
   const answerers = leads.filter((lead) => !lead.retired);
   const silent = leads.find((lead) => lead.answers && lead.retired) ?? null;
-  const manages = kinGroupManaged(group, {
-    personId,
-    ownerLevel: useKinOwnerLevel(environmentId),
-  });
+  const ownerLevel = useKinOwnerLevel(environmentId);
+  const manages = kinGroupManaged(group, { personId, ownerLevel });
+  const clears = kinGroupClears(group, { personId, ownerLevel });
+  const deletes = kinGroupDeletes(group, { personId, ownerLevel });
   // The host decides again on every call; this only hides what it would refuse.
   const canChange = useAtomValue(kinClient.groupRename.permissionAtom(environmentId)) && manages;
   // Any agent at work, or none: a message that names no one goes to the one chosen.
@@ -111,14 +114,13 @@ export function KinGroupSheet(props: {
   const onlyWhenNamed = group.chat.defaultAnswerer === false;
   const answering = onlyWhenNamed ? null : (answerers.find((lead) => lead.answers) ?? null);
   const gt = useGT();
-  const resolve = useMessages();
   const canMute = useAtomValue(kinClient.mute.permissionAtom(environmentId));
   const mute = useAtomCommand(kinClient.mute, { reportFailure: false });
   const rename = useAtomCommand(kinClient.groupRename, { reportFailure: false });
   const setLead = useAtomCommand(kinClient.groupSetLead, { reportFailure: false });
   const removeMember = useAtomCommand(kinClient.groupRemoveMember, { reportFailure: false });
   const deleteGroup = useAtomCommand(kinClient.groupDelete, { reportFailure: false });
-  const canClear = useAtomValue(kinClient.clear.permissionAtom(environmentId)) && manages;
+  const canClear = useAtomValue(kinClient.clear.permissionAtom(environmentId)) && clears;
   const clear = useAtomCommand(kinClient.clear, { reportFailure: false });
   const clearPreview = useKinClearPreview(environmentId, chatId);
   const title = group.chat.title ?? "Group";
@@ -239,7 +241,11 @@ export function KinGroupSheet(props: {
                       </span>
                     ) : null}
                   </div>
-                  {canChange && member.kind !== "owner" && !member.you && !member.holdsTask ? (
+                  {canChange &&
+                  member.kind !== "owner" &&
+                  !member.you &&
+                  !member.holdsTask &&
+                  !member.keptIn ? (
                     <Button
                       size="xs"
                       variant="ghost"
@@ -384,7 +390,7 @@ export function KinGroupSheet(props: {
                       {KIN_CLEAR_CHAT_ACTION}
                     </Button>
                   ) : null}
-                  {taskChat ? null : (
+                  {taskChat || !deletes ? null : (
                     <Button
                       size="sm"
                       variant="destructive-outline"

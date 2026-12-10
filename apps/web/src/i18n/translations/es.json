@@ -3265,6 +3265,7 @@
   "6e98c75b2d950d8e": [["name"], " is larger than ", ["max"], ", so nothing was uploaded."],
   "68c5caf53ad37c9d": [["name"], " is empty, so nothing was uploaded."],
   "1e99e77e5f86c17d": [["name"], " ahora gestiona este grupo."],
+  "a183a5c6a43702c6": "Dirige este grupo",
   "c52549b81a010227": "Nombra a ambos",
   "a6077dae8344d8d2": ["Nombra a los ", ["count"]],
   "71d13cbd2a5688c9": "Status",
@@ -10698,6 +10699,7 @@
   "e2b5f170e6809236": [["guestName"], " es un invitado"],
   "012e3236dca5e881": "Enlace de invitado activo",
   "46215f972e430c49": "Invitado",
+  "cf96c16d2ed21fcc": "Miembro",
   "360366a33f235a20": [
     [
       "count",
@@ -23906,5 +23908,146 @@
       }
     ]
   ],
-  "0e3501f07c683124": "Este dispositivo cerró sesión. Un enlace de emparejamiento nuevo vuelve a iniciar su sesión, salvo que alguien lo desconectara a propósito: entonces el propietario del host tiene que volver a admitirlo primero."
+  "0e3501f07c683124": "Este dispositivo cerró sesión. Un enlace de emparejamiento nuevo vuelve a iniciar su sesión, salvo que alguien lo desconectara a propósito: entonces el propietario del host tiene que volver a admitirlo primero.",
+  "47afa9d5b496e9ed": "Aislar gráficos",
+  "c9512fd45cb7885a": "Desactivado. Los gráficos que crean tus agentes pueden cargar mapas, imágenes y datos de cualquier sitio web, y ese sitio puede ver lo que muestra el gráfico.",
+  "a3b2c4d09d885cda": "Activado. Los gráficos solo cargan de los sitios web que permitas abajo.",
+  "2ff3b8863ef46ac7": "No se pudo cambiar.",
+  "2574a5c2b53cb19e": "Un agente creó esto después de leer contenido externo, así que no carga nada de fuera hasta que lo permitas.",
+  "13c0a1457e929e24": "Cargar contenido externo",
+  "2e35fff2f6b1b1e6": "No se pudo cargar.",
+  "61afec83d0cc1f92": "Actualiza Avalon Flow para ver esta tarjeta.",
+  "f3541a4ed60d9073": "Si no salió, puede que aún haya una copia sin enviar en los borradores del buzón; bórrala allí para que no salga por error.",
+  "75b52e7f68bb0432": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Este correo salió el ",
+          ["time"],
+          " y está en los enviados de la cuenta; marcar y confirmar envía una segunda copia."
+        ],
+        "today": [
+          "Este correo salió a las ",
+          ["time"],
+          " y está en los enviados de la cuenta; marcar y confirmar envía una segunda copia."
+        ]
+      }
+    ]
+  ],
+  "12fc5a5e45b8a917": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Un correo «",
+          ["subject"],
+          "» salió el ",
+          ["time"],
+          " y está en los enviados de la cuenta; marcar y confirmar envía una segunda copia."
+        ],
+        "today": [
+          "Un correo «",
+          ["subject"],
+          "» salió a las ",
+          ["time"],
+          " y está en los enviados de la cuenta; marcar y confirmar envía una segunda copia."
+        ]
+      }
+    ]
+  ],
+  "8e4790361b73c0f5": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Un correo «",
+          ["subject"],
+          "» para ",
+          ["to"],
+          " salió el ",
+          ["time"],
+          " y está en los enviados de la cuenta; marcar y confirmar envía una segunda copia."
+        ],
+        "today": [
+          "Un correo «",
+          ["subject"],
+          "» para ",
+          ["to"],
+          " salió a las ",
+          ["time"],
+          " y está en los enviados de la cuenta; marcar y confirmar envía una segunda copia."
+        ]
+      }
+    ]
+  ],
+  "d2d223cfb7a75b2d": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Un intento anterior de este correo el ",
+          ["time"],
+          " puede que ya haya salido. Revisa los enviados de la cuenta antes de confirmar."
+        ],
+        "today": [
+          "Un intento anterior de este correo a las ",
+          ["time"],
+          " puede que ya haya salido. Revisa los enviados de la cuenta antes de confirmar."
+        ]
+      }
+    ]
+  ],
+  "042511628310f0be": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Un correo «",
+          ["subject"],
+          "» el ",
+          ["time"],
+          " puede que ya haya salido. Revisa los enviados de la cuenta antes de confirmar."
+        ],
+        "today": [
+          "Un correo «",
+          ["subject"],
+          "» a las ",
+          ["time"],
+          " puede que ya haya salido. Revisa los enviados de la cuenta antes de confirmar."
+        ]
+      }
+    ]
+  ],
+  "5fb930be6c310506": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Un correo «",
+          ["subject"],
+          "» para ",
+          ["to"],
+          " el ",
+          ["time"],
+          " puede que ya haya salido. Revisa los enviados de la cuenta antes de confirmar."
+        ],
+        "today": [
+          "Un correo «",
+          ["subject"],
+          "» para ",
+          ["to"],
+          " a las ",
+          ["time"],
+          " puede que ya haya salido. Revisa los enviados de la cuenta antes de confirmar."
+        ]
+      }
+    ]
+  ]
 }

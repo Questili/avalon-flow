@@ -3277,6 +3277,7 @@
   "6e98c75b2d950d8e": [["name"], " is larger than ", ["max"], ", so nothing was uploaded."],
   "68c5caf53ad37c9d": [["name"], " is empty, so nothing was uploaded."],
   "1e99e77e5f86c17d": [["name"], " gère maintenant ce groupe."],
+  "a183a5c6a43702c6": "Gère ce groupe",
   "c52549b81a010227": "Nomme les deux",
   "a6077dae8344d8d2": ["Nomme les ", ["count"]],
   "71d13cbd2a5688c9": "Status",
@@ -10767,6 +10768,7 @@
   "e2b5f170e6809236": [["guestName"], " est invité"],
   "012e3236dca5e881": "Lien invité actif",
   "46215f972e430c49": "Invité",
+  "cf96c16d2ed21fcc": "Membre",
   "360366a33f235a20": [
     [
       "count",
@@ -24016,5 +24018,146 @@
       }
     ]
   ],
-  "0e3501f07c683124": "Cet appareil a été déconnecté. Un nouveau lien d’appairage le reconnecte, sauf s’il a été déconnecté volontairement : le propriétaire de l’hôte doit alors d’abord le réautoriser."
+  "0e3501f07c683124": "Cet appareil a été déconnecté. Un nouveau lien d’appairage le reconnecte, sauf s’il a été déconnecté volontairement : le propriétaire de l’hôte doit alors d’abord le réautoriser.",
+  "47afa9d5b496e9ed": "Isoler les graphiques",
+  "c9512fd45cb7885a": "Désactivé. Les graphiques créés par vos agents peuvent charger des cartes, des images et des données depuis n’importe quel site, et ce site peut voir ce que montre le graphique.",
+  "a3b2c4d09d885cda": "Activé. Les graphiques ne chargent que depuis les sites que vous autorisez ci-dessous.",
+  "2ff3b8863ef46ac7": "Impossible de modifier ce réglage.",
+  "2574a5c2b53cb19e": "Un agent a créé ceci après avoir lu du contenu externe : rien d’extérieur ne se charge tant que vous ne l’autorisez pas.",
+  "13c0a1457e929e24": "Charger le contenu externe",
+  "2e35fff2f6b1b1e6": "Impossible de le charger.",
+  "61afec83d0cc1f92": "Mettez à jour Avalon Flow pour voir cette carte.",
+  "f3541a4ed60d9073": "S'il n'est pas parti, une copie non envoyée se trouve peut-être encore dans les brouillons de la boîte ; supprimez-la là-bas pour qu'elle ne parte pas par erreur.",
+  "75b52e7f68bb0432": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Ce mail est parti le ",
+          ["time"],
+          " et se trouve dans les envois du compte ; cocher puis confirmer en envoie une deuxième copie."
+        ],
+        "today": [
+          "Ce mail est parti à ",
+          ["time"],
+          " et se trouve dans les envois du compte ; cocher puis confirmer en envoie une deuxième copie."
+        ]
+      }
+    ]
+  ],
+  "12fc5a5e45b8a917": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Un mail « ",
+          ["subject"],
+          " » est parti le ",
+          ["time"],
+          " et se trouve dans les envois du compte ; cocher puis confirmer en envoie une deuxième copie."
+        ],
+        "today": [
+          "Un mail « ",
+          ["subject"],
+          " » est parti à ",
+          ["time"],
+          " et se trouve dans les envois du compte ; cocher puis confirmer en envoie une deuxième copie."
+        ]
+      }
+    ]
+  ],
+  "8e4790361b73c0f5": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Un mail « ",
+          ["subject"],
+          " » à ",
+          ["to"],
+          " est parti le ",
+          ["time"],
+          " et se trouve dans les envois du compte ; cocher puis confirmer en envoie une deuxième copie."
+        ],
+        "today": [
+          "Un mail « ",
+          ["subject"],
+          " » à ",
+          ["to"],
+          " est parti à ",
+          ["time"],
+          " et se trouve dans les envois du compte ; cocher puis confirmer en envoie une deuxième copie."
+        ]
+      }
+    ]
+  ],
+  "d2d223cfb7a75b2d": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Une tentative précédente de ce mail le ",
+          ["time"],
+          " est peut-être déjà partie. Vérifiez les envois du compte avant de confirmer."
+        ],
+        "today": [
+          "Une tentative précédente de ce mail à ",
+          ["time"],
+          " est peut-être déjà partie. Vérifiez les envois du compte avant de confirmer."
+        ]
+      }
+    ]
+  ],
+  "042511628310f0be": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Un mail « ",
+          ["subject"],
+          " » le ",
+          ["time"],
+          " est peut-être déjà parti. Vérifiez les envois du compte avant de confirmer."
+        ],
+        "today": [
+          "Un mail « ",
+          ["subject"],
+          " » à ",
+          ["time"],
+          " est peut-être déjà parti. Vérifiez les envois du compte avant de confirmer."
+        ]
+      }
+    ]
+  ],
+  "5fb930be6c310506": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Un mail « ",
+          ["subject"],
+          " » à ",
+          ["to"],
+          " le ",
+          ["time"],
+          " est peut-être déjà parti. Vérifiez les envois du compte avant de confirmer."
+        ],
+        "today": [
+          "Un mail « ",
+          ["subject"],
+          " » à ",
+          ["to"],
+          " à ",
+          ["time"],
+          " est peut-être déjà parti. Vérifiez les envois du compte avant de confirmer."
+        ]
+      }
+    ]
+  ]
 }

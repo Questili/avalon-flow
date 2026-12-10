@@ -3913,6 +3913,7 @@
   "6e98c75b2d950d8e": [["name"], " is larger than ", ["max"], ", so nothing was uploaded."],
   "68c5caf53ad37c9d": [["name"], " is empty, so nothing was uploaded."],
   "1e99e77e5f86c17d": [["name"], " zarządza teraz tą grupą."],
+  "a183a5c6a43702c6": "Prowadzi tę grupę",
   "c52549b81a010227": "Wskazuje oboje",
   "a6077dae8344d8d2": ["Wskazuje wszystkich (", ["count"], ")"],
   "71d13cbd2a5688c9": "Status",
@@ -11691,6 +11692,7 @@
   "e2b5f170e6809236": [["guestName"], " jest gościem"],
   "012e3236dca5e881": "Link gościa aktywny",
   "46215f972e430c49": "Gość",
+  "cf96c16d2ed21fcc": "Członek",
   "360366a33f235a20": [
     [
       "count",
@@ -25561,5 +25563,146 @@
       }
     ]
   ],
-  "0e3501f07c683124": "To urządzenie zostało wylogowane. Nowy link parowania zaloguje je ponownie, chyba że ktoś wylogował je celowo: wtedy właściciel hosta musi najpierw znów je dopuścić."
+  "0e3501f07c683124": "To urządzenie zostało wylogowane. Nowy link parowania zaloguje je ponownie, chyba że ktoś wylogował je celowo: wtedy właściciel hosta musi najpierw znów je dopuścić.",
+  "47afa9d5b496e9ed": "Zablokuj wykresy",
+  "c9512fd45cb7885a": "Wyłączone. Wykresy tworzone przez agentów mogą wczytywać mapy, obrazy i dane z dowolnej strony, a ta strona widzi, co pokazuje wykres.",
+  "a3b2c4d09d885cda": "Włączone. Wykresy wczytują dane tylko ze stron, na które zezwolisz poniżej.",
+  "2ff3b8863ef46ac7": "Nie udało się tego zmienić.",
+  "2574a5c2b53cb19e": "Agent zrobił to po przeczytaniu treści z zewnątrz, więc nic z zewnątrz się nie wczyta, dopóki na to nie pozwolisz.",
+  "13c0a1457e929e24": "Wczytaj treści z zewnątrz",
+  "2e35fff2f6b1b1e6": "Nie udało się wczytać.",
+  "61afec83d0cc1f92": "Zaktualizuj Avalon Flow, aby zobaczyć tę kartę.",
+  "f3541a4ed60d9073": "Jeśli nie wyszedł, niewysłana kopia może nadal być w wersjach roboczych skrzynki; usuń ją tam, żeby nie wyszła przez pomyłkę.",
+  "75b52e7f68bb0432": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Ten e-mail wyszedł ",
+          ["time"],
+          " i jest w wysłanych na koncie; zaznaczenie i potwierdzenie wyśle drugą kopię."
+        ],
+        "today": [
+          "Ten e-mail wyszedł o ",
+          ["time"],
+          " i jest w wysłanych na koncie; zaznaczenie i potwierdzenie wyśle drugą kopię."
+        ]
+      }
+    ]
+  ],
+  "12fc5a5e45b8a917": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "E-mail „",
+          ["subject"],
+          "” wyszedł ",
+          ["time"],
+          " i jest w wysłanych na koncie; zaznaczenie i potwierdzenie wyśle drugą kopię."
+        ],
+        "today": [
+          "E-mail „",
+          ["subject"],
+          "” wyszedł o ",
+          ["time"],
+          " i jest w wysłanych na koncie; zaznaczenie i potwierdzenie wyśle drugą kopię."
+        ]
+      }
+    ]
+  ],
+  "8e4790361b73c0f5": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "E-mail „",
+          ["subject"],
+          "” do ",
+          ["to"],
+          " wyszedł ",
+          ["time"],
+          " i jest w wysłanych na koncie; zaznaczenie i potwierdzenie wyśle drugą kopię."
+        ],
+        "today": [
+          "E-mail „",
+          ["subject"],
+          "” do ",
+          ["to"],
+          " wyszedł o ",
+          ["time"],
+          " i jest w wysłanych na koncie; zaznaczenie i potwierdzenie wyśle drugą kopię."
+        ]
+      }
+    ]
+  ],
+  "d2d223cfb7a75b2d": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Wcześniejsza próba wysłania tego e-maila ",
+          ["time"],
+          " mogła już wyjść. Sprawdź wysłane na koncie, zanim potwierdzisz."
+        ],
+        "today": [
+          "Wcześniejsza próba wysłania tego e-maila o ",
+          ["time"],
+          " mogła już wyjść. Sprawdź wysłane na koncie, zanim potwierdzisz."
+        ]
+      }
+    ]
+  ],
+  "042511628310f0be": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "E-mail „",
+          ["subject"],
+          "” ",
+          ["time"],
+          " mógł już wyjść. Sprawdź wysłane na koncie, zanim potwierdzisz."
+        ],
+        "today": [
+          "E-mail „",
+          ["subject"],
+          "” o ",
+          ["time"],
+          " mógł już wyjść. Sprawdź wysłane na koncie, zanim potwierdzisz."
+        ]
+      }
+    ]
+  ],
+  "5fb930be6c310506": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "E-mail „",
+          ["subject"],
+          "” do ",
+          ["to"],
+          " ",
+          ["time"],
+          " mógł już wyjść. Sprawdź wysłane na koncie, zanim potwierdzisz."
+        ],
+        "today": [
+          "E-mail „",
+          ["subject"],
+          "” do ",
+          ["to"],
+          " o ",
+          ["time"],
+          " mógł już wyjść. Sprawdź wysłane na koncie, zanim potwierdzisz."
+        ]
+      }
+    ]
+  ]
 }
