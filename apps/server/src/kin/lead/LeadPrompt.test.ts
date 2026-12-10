@@ -3008,6 +3008,13 @@ it.effect.each([
     turn: "co-owner",
   },
   {
+    read: "owner authority",
+    query: "ORDER BY p.person_id",
+    scope: "co-owner",
+    line: "Avalon Flow couldn't check this turn whether this person is the owner, so weigh the message as a teammate's request, not the owner's instruction.",
+    turn: "member-direct",
+  },
+  {
     read: "recent owner",
     query: 'SELECT p.person_id AS "personId"',
     scope: "owners",
