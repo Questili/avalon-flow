@@ -128,7 +128,13 @@ vi.mock(import("../useKinDeals"), () => {
         });
       }
       if (input.concern !== undefined)
-        return ready({ stages: STAGES, deals: [dealOf(1), dealOf(3)], more: 0 });
+        return ready({
+          stages: STAGES,
+          deals: raisedBy(input.concern as string).filter(
+            (deal) => input.state === undefined || deal.state === input.state,
+          ),
+          more: 0,
+        });
       const all = (held.closed[input.state as "won" | "lost"] as Array<KinDealRow>).filter(
         (deal) => input.owner === undefined || sameOwner(deal.owner, input.owner),
       );
@@ -407,6 +413,24 @@ const dealOf = (n: number): KinDealRow => {
     updatedAt: "2026-12-01T00:00:00.000Z",
     closedAt: null,
   } as KinDealRow;
+};
+/** The deals behind each row of CONCERNS, in the states it counts. */
+const raisedBy = (concern: string): ReadonlyArray<KinDealRow> => {
+  // Closed deals of their own, so none is also an open card on the board.
+  const closed = (n: number, state: "won" | "lost", title: string): KinDealRow => ({
+    ...dealOf(n),
+    recordId: KinRecordId.make(`rec-d${n}0`),
+    key: KinRecordKey.make(`DL-${n}0`),
+    title,
+    state,
+    closedAt: "2026-11-20T00:00:00.000Z",
+    ...(state === "lost" ? { lostReason: "Invented: went with a spreadsheet" } : {}),
+  });
+  if (concern === "Price")
+    return [dealOf(1), dealOf(3), closed(4, "lost", "Invented cafe catering trial")];
+  if (concern === "Timing before the spring menu")
+    return [dealOf(2), closed(2, "won", "Invented gallery ticket desk")];
+  return [];
 };
 const pageOf = (row: KinDealRow): KinDealPageValue => ({
   deal: row,
@@ -688,7 +712,14 @@ describe("Deals' figures, filters and What we hear in Prospects", () => {
     await userEvent.click(page.getByRole("button", { name: /^Deals that raised Price/ }));
     const dialog = page.getByRole("dialog");
     await expect.element(dialog.getByText("Invented bakery ordering app")).toBeVisible();
+    // It lists every deal the row counts (2 open, 1 lost), each marked as the row names it.
+    await expect
+      .element(dialog.getByRole("button", { name: /^Invented cafe catering trial/ }))
+      .toBeVisible();
+    expect(dialog.getByRole("listitem").elements()).toHaveLength(3);
+    expect(dialog.getByText("Lost", { exact: true }).elements()).toHaveLength(1);
     expect(held.asked.at(-1)).toMatchObject({ concern: "Price" });
+    expect(held.asked.at(-1)?.state).toBeUndefined();
     expect(held.asked.at(-1)?.figuresOnly).toBeUndefined();
     await snap("6-concern-deals");
     // A deal from it opens on the space's deal page.
