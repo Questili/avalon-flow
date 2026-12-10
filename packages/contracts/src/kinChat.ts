@@ -1511,6 +1511,18 @@ export const KinChatStopAllResult = Schema.Struct({
 });
 export type KinChatStopAllResult = typeof KinChatStopAllResult.Type;
 
+/**
+ * During a company pause, the work still running: the agents whose runs no stop has reached, and
+ * whether work with no agent (memory tidy-up, scheduled routines) still runs too. `hiddenAgents`
+ * counts running agents left out of `agents` because the reader may not see them.
+ */
+export const KinStillRunning = Schema.Struct({
+  agents: Schema.Array(KinAgentId),
+  other: Schema.Boolean,
+  hiddenAgents: Schema.optionalKey(NonNegativeInt),
+});
+export type KinStillRunning = typeof KinStillRunning.Type;
+
 export class KinChatError extends Schema.TaggedError<KinChatError>()("KinChatError", {
   reason: Schema.Literals([
     "not_found",
@@ -1539,6 +1551,8 @@ export class KinChatError extends Schema.TaggedError<KinChatError>()("KinChatErr
   ),
   /** On a doc filed as the reader's own draft that an owner has since kept to owners only: who. */
   privateNow: Schema.optionalKey(Schema.Struct({ by: Schema.String })),
+  /** On a company pause that couldn't stop everything: what still runs. */
+  stillRunning: Schema.optionalKey(KinStillRunning),
 }) {}
 
 export const KinChatPinId = kinEntityId("KinChatPinId");

@@ -2,14 +2,18 @@ import { useAtomValue } from "@effect/atom-react";
 import type { KinLeadsListResult, KinOrgState } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
+import type { M } from "gt-i18n";
 import { useState } from "react";
 
+import { KIN_OFFLINE_NOT_SENT } from "../kinAnswers.ts";
 import { kinListSend } from "../kinLists.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
 import {
   kinPausedAgents,
   kinStopChatLine,
   kinStopReason,
+  kinStillRunningLine,
+  kinStillRunningNames,
   kinStopRow,
   type KinPausedAgents,
   type KinStopBusy,
@@ -37,7 +41,10 @@ export function makeKinStopHooks<R, ER>(app: KinHookApp<R, ER>) {
     const pause = useAtomCommand(kinClient.orgPause, { reportFailure: false });
     const resume = useAtomCommand(kinClient.orgResume, { reportFailure: false });
     const [busy, setBusy] = useState<KinStopBusy>(null);
-    const [problem, setProblem] = useState<string | null>(null);
+    const [problem, setProblem] = useState<{
+      readonly text: string;
+      readonly partialPause: boolean;
+    } | null>(null);
     const refresh = () => registry.refresh(atom);
     const run = async (
       kind: "stop" | "resume",
@@ -47,19 +54,26 @@ export function makeKinStopHooks<R, ER>(app: KinHookApp<R, ER>) {
       setProblem(null);
       const outcome = await kinListSend({ online: () => kinHostConnected(environmentId), send });
       setBusy(null);
-      if (!outcome.ok) setProblem(outcome.problem);
+      // Only a pause the host answered can be the "some work is still running" failure.
+      if (!outcome.ok)
+        setProblem({
+          text: outcome.problem,
+          partialPause: kind === "stop" && outcome.problem !== KIN_OFFLINE_NOT_SENT,
+        });
       refresh();
     };
     const people = Option.getOrNull(AsyncResult.value(profiles))?.profiles ?? [];
+    const agents = Option.getOrNull(AsyncResult.value(leads))?.leads ?? [];
     const row = kinStopRow({
       read,
       canAct,
       busy,
-      problem,
+      problem: problem?.text ?? null,
+      problemIsPartialPause: problem?.partialPause ?? false,
       nameOf: (personId) =>
         people.find((profile) => profile.personId === personId)?.displayName ?? null,
-      everyAgentPaused: kinPausedAgents(Option.getOrNull(AsyncResult.value(leads))?.leads ?? [])
-        .every,
+      everyAgentPaused: kinPausedAgents(agents).every,
+      nameOfAgent: (agentId) => agents.find((lead) => lead.agentId === agentId)?.name ?? null,
     });
     return {
       row,
@@ -67,19 +81,40 @@ export function makeKinStopHooks<R, ER>(app: KinHookApp<R, ER>) {
       refresh,
       stop: (typed: string) =>
         run("stop", () => pause({ environmentId, input: { orgId, ...kinStopReason(typed) } })),
+      /** Pauses again for work the last pause left running; the host keeps the first reason. */
+      retry: () => run("stop", () => pause({ environmentId, input: { orgId } })),
       resume: () => run("resume", () => resume({ environmentId, input: { orgId } })),
     };
   }
 
-  /** "All agents are stopped…" for a chat with an agent, or null; null target reads nothing. */
-  function useKinStopLine(target: KinScreenTarget | null) {
+  /**
+   * "All agents are stopped…" for a chat with an agent, or what still runs while something does;
+   * null while they work, and a null target reads nothing.
+   */
+  function useKinStopLine(target: KinScreenTarget | null, resolve: M, locale: string) {
     const result = useAtomValue(target === null ? noState : stateAtom(target));
     const canResume = useAtomValue(
       kinClient.orgResume.permissionAtom(target?.environmentId ?? null),
     );
-    return target === null
-      ? null
-      : kinStopChatLine(Option.getOrNull(AsyncResult.value(result)), canResume);
+    const leads = useAtomValue(
+      target === null
+        ? noLeads
+        : kinClient.leads({ environmentId: target.environmentId, input: { orgId: target.orgId } }),
+    );
+    if (target === null) return null;
+    const state = Option.getOrNull(AsyncResult.value(result));
+    const agents = Option.getOrNull(AsyncResult.value(leads))?.leads ?? [];
+    // While work still runs, the chat says so instead of "All agents are stopped."
+    const left =
+      state?.paused === true
+        ? kinStillRunningNames(
+            state.stillRunning,
+            (agentId) => agents.find((lead) => lead.agentId === agentId)?.name ?? null,
+          )
+        : null;
+    return left === null
+      ? kinStopChatLine(state, canResume)
+      : kinStillRunningLine(left, locale, resolve, true);
   }
 
   /** Which agents are paused, for the chat list; null until read, or with no target. */
