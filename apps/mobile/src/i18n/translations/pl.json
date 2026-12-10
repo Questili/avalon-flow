@@ -9097,6 +9097,7 @@
   "923433741e1c10a2": "Połączono",
   "9240bd2df689ab30": "Odczyt projektów i wątków. Nie może uruchamiać, wysyłać wiadomości ani zmieniać czegokolwiek.",
   "9244ee7f89e09a0a": ["Połącz ", ["targetName"]],
+  "924b3f7a279da83f": ["Zmieniono po przeczytaniu: ", ["source"]],
   "925784e5630d12ab": "Ta aplikacja nie jest z tym połączona",
   "926484cbb3c88023": "To zgłoszenie jest poza zakresem każdego projektu, więc tutaj jest tylko do odczytu.",
   "9289f7c5e562ab50": "Choose a mailbox",

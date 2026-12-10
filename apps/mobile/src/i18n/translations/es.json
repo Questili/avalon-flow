@@ -8513,6 +8513,7 @@
   "923433741e1c10a2": "Conectado",
   "9240bd2df689ab30": "Leer proyectos e hilos. No puede iniciar, enviar mensajes ni cambiar nada.",
   "9244ee7f89e09a0a": ["Vincular ", ["targetName"]],
+  "924b3f7a279da83f": ["Cambiado tras leer: ", ["source"]],
   "925784e5630d12ab": "Esta app no está conectada a ella",
   "926484cbb3c88023": "Esta issue está fuera del ámbito de todos los proyectos, así que aquí es de solo lectura.",
   "9289f7c5e562ab50": "Choose a mailbox",

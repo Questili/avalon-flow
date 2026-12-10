@@ -8535,6 +8535,7 @@
   "923433741e1c10a2": "Verbunden",
   "9240bd2df689ab30": "Projekte und Threads lesen. Kann nichts starten, keine Nachrichten senden und nichts ändern.",
   "9244ee7f89e09a0a": [["targetName"], " verknüpfen"],
+  "924b3f7a279da83f": ["Nach dem Lesen geändert: ", ["source"]],
   "925784e5630d12ab": "Diese App ist nicht damit verbunden",
   "926484cbb3c88023": "Dieses Issue liegt außerhalb des Bereichs aller Projekte und ist hier daher schreibgeschützt.",
   "9289f7c5e562ab50": "Choose a mailbox",

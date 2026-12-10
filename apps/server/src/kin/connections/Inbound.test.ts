@@ -30,3 +30,46 @@ it.effect("passes on a reply that carries no body, as a server ending a session 
     ),
   ),
 );
+
+it.effect("never hands on an error body cut short: only its status, as valid JSON-RPC", () =>
+  Effect.gen(function* () {
+    const http = inbound(yield* HttpClient.HttpClient, []);
+    const long = yield* (yield* http.post("https://mcp.example.com/mcp")).json;
+    assert.deepStrictEqual(long, {
+      jsonrpc: "2.0",
+      id: null,
+      error: { code: 0, message: "", data: { status: 400 } },
+    });
+    // A short one is passed on whole, as the error's data.
+    const short = yield* (yield* http.post("https://mcp.example.com/mcp")).json;
+    assert.deepStrictEqual(short, {
+      jsonrpc: "2.0",
+      id: null,
+      error: { code: 0, message: "", data: { message: "Invented: bad filter" } },
+    });
+  }).pipe(
+    Effect.provide(
+      FetchHttpClient.layer.pipe(
+        Layer.provide(
+          Layer.succeed(
+            FetchHttpClient.Fetch,
+            Object.assign(
+              (() => {
+                const bodies = [
+                  { message: `Invented: ${"x".repeat(20_000)}` },
+                  { message: "Invented: bad filter" },
+                ];
+                return async () =>
+                  new Response(JSON.stringify(bodies.shift()), {
+                    status: 400,
+                    headers: { "content-type": "application/json" },
+                  });
+              })(),
+              { preconnect() {} },
+            ),
+          ),
+        ),
+      ),
+    ),
+  ),
+);

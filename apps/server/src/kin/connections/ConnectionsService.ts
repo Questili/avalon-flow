@@ -188,6 +188,16 @@ import { ownDirectChat, turnMailboxes } from "./turnMailbox.ts";
 import { callPrivacy, markPrivate } from "./privateTurn.ts";
 import { CONNECTION_LIMITS } from "./limits.ts";
 import { KinGatewayError, KinMcpGateway, type GatewayTarget } from "./McpGateway.ts";
+import {
+  againAfter,
+  CALL_MS,
+  CallDeadline,
+  reasonFor,
+  signInRefused,
+  unsent,
+  withOutsideReason,
+  withTries,
+} from "./outsideFailure.ts";
 import { credentialForms } from "./Inbound.ts";
 import {
   ACROSS_ACCOUNTS,
@@ -213,7 +223,13 @@ import type { Memory } from "../memory/Memory.ts";
 import { MAIL_PRESETS, mailProviderOf } from "./mailProviders.ts";
 import { mailSenderVoices } from "./mailSenderVoice.ts";
 import * as OAuth from "./OAuth.ts";
-import { instructionsDigest, pinDigest, reconcile } from "./Pinning.ts";
+import {
+  instructionsDigest,
+  pinDigest,
+  reconcile,
+  sentReadOnly,
+  withoutReadOnly,
+} from "./Pinning.ts";
 import {
   CUSTOM_REACH,
   DEFAULT_KEY_HEADER,
@@ -845,28 +861,53 @@ const askBlocked = Effect.fnUntraced(function* (
   );
 });
 /**
- * How a confirmed send that failed ended, judged where its request leaves Kin. Before that,
- * nothing went. After it, only a proven rejection before it ran (a 4xx, a refused key, JSON-RPC's
- * own parse, request, method and params codes) or a tool's error result says it didn't go; any
- * other error code, no answer, one Kin couldn't read, or any 5xx may have gone.
+ * How a failed send ended. Before its request leaves Kin, or one that provably never left, nothing
+ * went; else only a proven rejection before it ran (4xx, 307/308, a refused key, JSON-RPC
+ * parse/request/method/params codes) says it didn't go. Anything else may have gone.
  */
 const sendEnded = (started: boolean, error: unknown): "not_sent" | "refused" | "unknown" => {
   if (!started) return "not_sent";
   if (isChatError(error)) return "refused";
   if (!isGatewayError(error)) return "unknown";
+  if (unsent(error)) return "not_sent";
   switch (error.reason) {
     case "refused_address":
       return "not_sent";
     case "key_refused":
       return "refused";
     case "unreachable":
-      return /\((?:HTTP )?4\d\d\)/.test(error.message) ? "refused" : "unknown";
+      // A connection's bare 404 doesn't say whether the tool ran; one with a reason refused it.
+      if (error.status === 404 && error.said === undefined) return "unknown";
+      // A 307 or 308 sends the request elsewhere unrun; Kin follows no redirect for it.
+      return /\((?:HTTP )?(?:4\d\d|30[78])\)/.test(error.message) ? "refused" : "unknown";
     case "protocol":
       return /\((?:code -32(?:700|60[0-2])|4\d\d)\)/.test(error.message) ? "refused" : "unknown";
     default:
       return "unknown";
   }
 };
+/** A write that left and wasn't proven refused may have run: the agent hears so, not "retry". */
+const mayHaveRun = (message: string, error: unknown) =>
+  isGatewayError(error) && error.neverLeft !== true && sendEnded(true, error) === "unknown"
+    ? `${message} It may or may not have run; check before calling it again.`
+    : message;
+/** A call that failed on every try: how many were made, and that the agent may call again. */
+// A write runs again only when its request never left, so then no try reached the service.
+const triedOut = (error: KinGatewayError, tries: number, read: boolean) =>
+  new KinGatewayError({
+    reason: error.reason,
+    message: `${error.message} Avalon Flow tried ${tries} times${!read && error.neverLeft === true ? " and none reached it, so nothing was done there" : ""}; you can call it again.`,
+    ...(error.status === undefined ? {} : { status: error.status }),
+    ...(error.retryAfter === undefined ? {} : { retryAfter: error.retryAfter }),
+    ...(error.said === undefined ? {} : { said: error.said }),
+    ...(error.neverLeft === undefined ? {} : { neverLeft: error.neverLeft }),
+  });
+/** A read the call's minute ran out on: it is cut off, and no other try starts. */
+const ranOut = (label: string) =>
+  new KinGatewayError({
+    reason: "timeout",
+    message: `${label} didn't finish within a minute, so Avalon Flow stopped waiting; nothing was changed there. You can call it again.`,
+  });
 const nothingSent = (why: string) =>
   /nothing was (?:sent|deleted)/i.test(why) ? why : `${why} Nothing was sent.`;
 /** What an identical call is told about its ask, or undefined while its card still waits. */
@@ -1640,6 +1681,7 @@ const make = Effect.gen(function* () {
         connectionId: row.connectionId,
         url,
         protocolVersion: row.protocolVersion,
+        signIn: true,
         headers: Redacted.make({ authorization: value }),
         credentials: Redacted.make(
           credentialForms([
@@ -1678,7 +1720,10 @@ const make = Effect.gen(function* () {
   });
 
   const refusedKey = (error: unknown) => isGatewayError(error) && error.reason === "key_refused";
-  /** A refused token gets one forced refresh; refused again, the owner signs in again. */
+  /**
+   * A token refused with a 401 gets one forced refresh and one more send (`signInRefused`, the
+   * one exception in the rule for writes); refused again, the owner signs in again.
+   */
   const withSignIn = <A, E>(
     orgId: KinOrgId,
     row: ConnectionRow,
@@ -1687,7 +1732,7 @@ const make = Effect.gen(function* () {
   ): Effect.Effect<A, E> =>
     use(false).pipe(
       Effect.catchIf(
-        (error) => row.auth === "oauth" && refusedKey(error),
+        (error) => row.auth === "oauth" && isGatewayError(error) && signInRefused(error),
         () =>
           use(true).pipe(
             Effect.tapError((error) =>
@@ -1815,6 +1860,7 @@ const make = Effect.gen(function* () {
     row: ConnectionRow,
     tool: McpSchema.Tool,
     args: Readonly<Record<string, unknown>>,
+    read: boolean,
   ) {
     const provider = mailProviderOf(row);
     if (provider !== undefined)
@@ -1826,7 +1872,9 @@ const make = Effect.gen(function* () {
         ),
       );
     return yield* withSignIn(orgId, row, (force) =>
-      target(orgId, row, force).pipe(Effect.flatMap((to) => gateway.callTool(to, tool, args))),
+      target(orgId, row, force).pipe(
+        Effect.flatMap((to) => gateway.callTool(to, tool, args, { read })),
+      ),
     );
   });
   const accountOf = Effect.fnUntraced(function* (
@@ -2120,11 +2168,15 @@ const make = Effect.gen(function* () {
               marks === undefined
                 ? "ask"
                 : suggestedModeFromMarks(marks, alwaysAsk(row, tool.name));
+            // Usable at once, as before. Its read-only claim counts only once the owner accepts
+            // it: accepted without it, the tool shows as changed until then.
+            const unclaimed = withoutReadOnly(tool.definition);
             yield* sql`INSERT INTO kin_connection_tools (org_id, connection_id, tool_name,
                 definition_json, pin_digest, mode, suggested_mode, open_world, first_seen_at,
                 accepted_json, accepted_digest, accepted_at, marks_json)
               VALUES (${orgId}, ${row.connectionId}, ${tool.name}, ${json}, ${digest},
-                ${mode}, ${mode}, ${open}, ${now}, ${json}, ${digest}, ${now},
+                ${mode}, ${mode}, ${open}, ${now}, ${toJson(unclaimed)},
+                ${pinDigest(unclaimed)}, ${now},
                 ${marks === undefined ? null : encodeStoredMarks(marks)})
               ON CONFLICT (org_id, connection_id, tool_name) DO NOTHING`;
           } else if (change._tag === "changed") {
@@ -2155,6 +2207,12 @@ const make = Effect.gen(function* () {
                 ? undefined
                 : mergeChangedMarks(prev?.marksJson ?? null, rawMarks);
             const toolAlwaysAsk = alwaysAsk(row, tool.name);
+            // A newly claimed read-only lets a failed call run again unasked, so the owner
+            // accepts that claim before it counts; until then the tool shows as changed.
+            const claimsReadOnly =
+              prev?.acceptedJson != null &&
+              sentReadOnly(tool.definition) &&
+              !sentReadOnly(Option.getOrUndefined(fromJson(prev.acceptedJson)));
             const gained = worsenedDimensions(prev?.marksJson ?? null, rawMarks);
             const worsened = marksWorsened(prev?.marksJson ?? null, rawMarks, baseMarks);
             const keepAllowedOwner =
@@ -2233,8 +2291,12 @@ const make = Effect.gen(function* () {
                 owner_marks_json = ${nextOwnerMarksJson},
                 suggested_mode = ${suggested},
                 mode = ${nextMode},
-                open_world = ${open}, removed_at = NULL, changed_at = ${now},
-                accepted_digest = ${digest}, accepted_json = ${json}, accepted_at = ${now}
+                open_world = ${open}, removed_at = NULL, changed_at = ${now}${
+                  claimsReadOnly
+                    ? sql``
+                    : sql`, accepted_digest = ${digest}, accepted_json = ${json},
+                        accepted_at = ${now}`
+                }
               WHERE org_id = ${orgId} AND connection_id = ${row.connectionId}
                 AND tool_name = ${tool.name}`;
             if (lapsedActiveAllowed || lapsedTeammatesAudience) {
@@ -4949,6 +5011,25 @@ const make = Effect.gen(function* () {
     if (own !== null) yield* markPrivate(turn, own);
   }, provideSql);
 
+  /**
+   * A failed call as its agent hears it: Kin's own line, and what the service said quoted after
+   * it, once the turn is marked as having read it.
+   */
+  const toldAgent = Effect.fn("KinConnections.toldAgent")(function* (
+    turn: Turn,
+    row: ConnectionRow,
+    tool: string,
+    error: KinGatewayError,
+    read: boolean,
+  ) {
+    const line = read ? error.message : mayHaveRun(error.message, error);
+    const said = reasonFor(error.status, error.said);
+    if (said === undefined) return yield* fail("unavailable", line);
+    const service = mailProviderOf(row)?.name ?? row.label;
+    yield* shown(turn, row.connectionId, { k: "service", label: row.label, tool });
+    return yield* fail("unavailable", withOutsideReason(line, service, said));
+  });
+
   const saveAttachment = Effect.fn("KinConnections.saveAttachment")(function* (
     turn: Turn,
     row: ConnectionRow,
@@ -5275,6 +5356,15 @@ const make = Effect.gen(function* () {
       ),
     );
     const started = yield* Clock.currentTimeMillis;
+    // Runs again only a read: no tap needed, a closed reach, not open-world, and the definition
+    // the owner accepted says it only reads. The tap's class alone can't say: a plain write
+    // needs no tap either, and a live claim a server just made isn't accepted yet.
+    const readOnly =
+      mark === "read" &&
+      row.reach !== "open" &&
+      tool.openWorld !== 1 &&
+      tool.acceptedJson !== null &&
+      sentReadOnly(stored(tool.acceptedJson));
     const writeSoloCalendarOnce = Effect.fnUntraced(function* (prepared: Prepared) {
       const mailProvider = mailProviderOf(row)!;
       if (prepared._tag === "event") {
@@ -5374,7 +5464,7 @@ const make = Effect.gen(function* () {
           current = fresh;
           continue;
         }
-        return yield* fail("unavailable", error.message);
+        return yield* fail("unavailable", mayHaveRun(error.message, error));
       }
       return yield* Effect.die("Unreachable: bounded solo calendar retry always returns.");
     });
@@ -5385,12 +5475,24 @@ const make = Effect.gen(function* () {
         target: row.connectionId,
         args: loggedArgs,
         allowPersonalMailbox: allowCall,
-        execute: () =>
+        execute: (): Effect.Effect<
+          CallOut,
+          Effect.Error<ReturnType<typeof runSoloCalendar>> | KinGatewayError
+        > =>
           preparedCalendar !== undefined
             ? runSoloCalendar()
             : (provider === undefined
-                ? callFor(turn.orgId, row, definition, args).pipe(
-                    Effect.mapError((error) => fail("unavailable", error.message)),
+                ? withTries(callFor(turn.orgId, row, definition, args, readOnly), {
+                    read: readOnly,
+                    again: (error) =>
+                      isGatewayError(error) ? againAfter(error, readOnly) : undefined,
+                    exhausted: (error, tries) =>
+                      isGatewayError(error) ? triedOut(error, tries, readOnly) : error,
+                    ranOut: () => ranOut(mailProviderOf(row)?.name ?? row.label),
+                  }).pipe(
+                    Effect.mapError((error) =>
+                      isGatewayError(error) ? error : fail("unavailable", error.message),
+                    ),
                   )
                 : saveAttachment(turn, row, provider, args).pipe(
                     settle,
@@ -5427,8 +5529,10 @@ const make = Effect.gen(function* () {
         }),
       })
       .pipe(
-        Effect.mapError((error) =>
-          isChatError(error) ? error : fail("not_allowed", error.message),
+        Effect.catch((error) =>
+          isGatewayError(error)
+            ? toldAgent(turn, row, definition.name, error, readOnly)
+            : Effect.fail(isChatError(error) ? error : fail("not_allowed", error.message)),
         ),
       );
     if (outcome.value._tag === "held") {
@@ -5524,6 +5628,8 @@ const make = Effect.gen(function* () {
         ACROSS_ACCOUNTS.has(input.tool) &&
         several.every((row) => mailProviderOf(row) !== undefined)
       ) {
+        // One minute for the whole read, as for one account: a later account gets what is left.
+        const deadline = (yield* Clock.currentTimeMillis) + CALL_MS;
         const parts = yield* Effect.forEach(several, (row) =>
           callOn(turn, row, input, base, ownerAsker, ownerOnly).pipe(
             Effect.map((result) => ({
@@ -5534,7 +5640,7 @@ const make = Effect.gen(function* () {
               Effect.succeed({ row: undefined, text: `${accountName(row)}: ${error.message}` }),
             ),
           ),
-        );
+        ).pipe(Effect.provideService(CallDeadline, deadline));
         const left = found.live.filter(
           (row) =>
             mailProviderOf(row) !== undefined &&
@@ -7364,29 +7470,38 @@ const make = Effect.gen(function* () {
             });
             yield* settled;
           }
-          return updated;
+          const [held] = updated;
+          // A result, or a tool's own error text, is what the service said. Its stamp is kept
+          // with it, so whatever later shows it to the teammate's chat marks that turn.
+          const source =
+            held !== undefined &&
+            held.teammateHeld === 1 &&
+            (state === "sent" || Predicate.hasProperty(result, "quoted"))
+              ? outsideSource(held.connectionId, [
+                  {
+                    k: "service",
+                    id: held.connectionId,
+                    label:
+                      (yield* connectionEverById(orgId, held.connectionId).pipe(provideSql))
+                        ?.label ?? held.connectionId,
+                    tool: held.toolName,
+                  },
+                ])
+              : undefined;
+          if (source !== undefined)
+            yield* sql`UPDATE kin_connection_asks
+              SET result_json = json_set(COALESCE(result_json, '{}'), '$.outside', ${source})
+              WHERE org_id = ${orgId} AND ask_id = ${askId}`;
+          return { updated, source };
         }),
       );
-      if (wrote.length > 0) {
-        const [row] = wrote;
+      if (wrote.updated.length > 0) {
+        const [row] = wrote.updated;
         if (row?.kind === "email" && row.widgetId !== null)
           yield* tellSend(orgId, row.widgetId, now);
         // A teammate's call: the chat it was asked in hears how it went, and what it returned.
-        if (row !== undefined && row.teammateHeld === 1 && row.widgetId !== null) {
-          const label =
-            (yield* connectionEverById(orgId, row.connectionId).pipe(provideSql))?.label ??
-            row.connectionId;
-          yield* tellAsker(
-            orgId,
-            row.widgetId,
-            now,
-            state === "sent"
-              ? outsideSource(row.connectionId, [
-                  { k: "service", id: row.connectionId, label, tool: row.toolName },
-                ])
-              : undefined,
-          );
-        }
+        if (row !== undefined && row.teammateHeld === 1 && row.widgetId !== null)
+          yield* tellAsker(orgId, row.widgetId, now, wrote.source);
       }
       yield* touched(orgId);
       return { state, reason } satisfies AskOutcome;
@@ -7501,6 +7616,8 @@ const make = Effect.gen(function* () {
     let started = false;
     // How the last try that left ended: a forced retry that never leaves doesn't replace it.
     let answer: { readonly error: unknown } | undefined;
+    // What a tool that answered with an error said, quoted, for the teammate's chat that asked.
+    let toolFailed: string | undefined;
     const attempt = <A, E>(effect: Effect.Effect<A, E>) =>
       Effect.sync(() => {
         started = false;
@@ -7537,15 +7654,23 @@ const make = Effect.gen(function* () {
                   [row.connectionId],
                   asShown.pipe(
                     Effect.andThen(leaving),
-                    Effect.andThen(gateway.callTool(to, definition, prepared.args, true)),
+                    Effect.andThen(
+                      gateway.callTool(to, definition, prepared.args, { confirmed: true }),
+                    ),
                   ),
                 ),
               ),
             ),
           ),
         );
-        if (result.isError === true)
-          return yield* fail("unavailable", `${connection.label} answered with an error.`);
+        // The tool ran and said it failed: it may have done part of it, so it is never sent again.
+        if (result.isError === true) {
+          toolFailed = resultText({ label: connection.label, tool: definition, result }).quoted;
+          return yield* new KinGatewayError({
+            reason: "protocol",
+            message: `${connection.label} answered that ${row.toolName} failed.`,
+          });
+        }
         // A teammate asked: what it returned goes back to their chat, quoted as outside text.
         return {
           messageId: null,
@@ -7610,18 +7735,20 @@ const make = Effect.gen(function* () {
               ? `${where} gave no clear answer, so the event may or may not be deleted. Check the calendar before asking to delete it again.`
               : prepared._tag === "eventDecline"
                 ? `${where} gave no clear answer, so the event may or may not be declined. Check the calendar before asking to decline it again.`
-                : `${where} gave no clear answer. ${UNKNOWN_DELIVERY} Check before sending again.`,
-          MAY_HAVE_GONE,
+                : toolFailed !== undefined
+                  ? `${where} answered that ${row.toolName} failed. ${UNKNOWN_DELIVERY} Check before sending again.`
+                  : `${where} gave no clear answer. ${UNKNOWN_DELIVERY} Check before sending again.`,
+          toolFailed !== undefined && row.teammateHeld === 1
+            ? { ...MAY_HAVE_GONE, quoted: toolFailed }
+            : MAY_HAVE_GONE,
           email,
         );
         return email ? again(failed, row, drafted, connection) : failed;
       }
       const after = yield* connectionById(orgId, row.connectionId).pipe(provideSql);
-      // A refusal sent nothing, so when the retry it forced ended here, that reason says what to do.
-      const said =
-        ended === "refused" && answer !== undefined && sent.failure !== answer.error
-          ? sent.failure
-          : failure;
+      // A refusal or a request that never left sent nothing, so when the retry it forced ended
+      // here, that reason says what to do.
+      const said = answer !== undefined && sent.failure !== answer.error ? sent.failure : failure;
       const message =
         isChatError(said) || isGatewayError(said) ? said.message : "Avalon Flow couldn't send it.";
       if (prepared._tag === "email" && (yield* superseded(orgId, askId)))

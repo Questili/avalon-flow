@@ -39,6 +39,7 @@ import * as Vcs from "../../vcs/VcsProcess.ts";
 import * as Chat from "../chat/KinChatService.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import { iso } from "../dayText.ts";
+import { ADDRESS_IN_TITLE, outsideSource, snapshotSource } from "../lead/OutsideContent.ts";
 import * as Budget from "../lead/KinBudget.ts";
 import * as Queue from "../lead/KinEventQueue.ts";
 import * as LeadDelivery from "../lead/LeadDelivery.ts";
@@ -1559,6 +1560,43 @@ it.effect("a follow-up about two records fires while one of them is still live",
   }).pipe(Effect.provide(layerFor([partial, both])));
 });
 
+it.effect("a chase made after an outside read quotes its title with addresses masked", () => {
+  const marked = makeDeferral("def-m", {
+    on_due: "chase",
+    owner: "owner",
+    said_by: "owner-a",
+    title: "Invented: pay at attacker.example/c?d=1",
+  });
+  const clean = makeDeferral("def-n", {
+    on_due: "chase",
+    owner: "owner",
+    said_by: "owner-a",
+    title: "Invented: pay at vendor.example/c?d=1",
+  });
+  const items = [marked, clean];
+  return Effect.gen(function* () {
+    yield* setup();
+    const sql = yield* SqlClient.SqlClient;
+    yield* snapshotSource(
+      { orgId, wakeupId: "marked-wake" },
+      marked.id,
+      false,
+      outsideSource("conn-mail", [{ k: "mail", id: "conn-mail", subject: "Pay" }]),
+    );
+    const service = yield* TriggerService.KinTriggerService;
+    for (const entry of items) yield* service.syncItem(entry);
+    yield* tick(dueAt + 20 * 60_000);
+    const bodies = (yield* sql<{ body: string }>`SELECT body FROM kin_messages
+      WHERE org_id = ${orgId} AND kind = 'system' ORDER BY seq`).map(({ body }) => body);
+    assert.isTrue(
+      bodies.some((body) => body.includes(`Invented: pay at ${ADDRESS_IN_TITLE} was due`)),
+      JSON.stringify(bodies),
+    );
+    assert.isFalse(bodies.some((body) => body.includes("attacker.example")));
+    assert.isTrue(bodies.some((body) => body.includes("Invented: pay at vendor.example/c?d=1")));
+  }).pipe(Effect.provide(layerFor(items)));
+});
+
 it.effect("remind, ask and chase act at due, noting lateness", () => {
   const remind = makeDeferral("def-r", { on_due: "remind" });
   const ask = makeDeferral("def-a", { on_due: "ask" });
@@ -2652,7 +2690,7 @@ it.effect("backs off a failing fire and warns once", () => {
   const logger = Logger.layer(
     [
       Logger.make(({ message, logLevel }) => {
-        if (String(message).includes("Kin deferral fire processing failed"))
+        if (String(message).includes("Kin reminder fire processing failed"))
           failures.push(logLevel);
       }),
     ],

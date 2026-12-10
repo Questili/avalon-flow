@@ -8446,6 +8446,7 @@
   "923433741e1c10a2": "Ansluten",
   "9240bd2df689ab30": "Läs projekt och trådar. Kan inte starta, skicka meddelanden eller ändra något.",
   "9244ee7f89e09a0a": ["Länka ", ["targetName"]],
+  "924b3f7a279da83f": ["Ändrat efter läsning: ", ["source"]],
   "925784e5630d12ab": "Den här appen är inte ansluten till den",
   "926484cbb3c88023": "Det här ärendet ligger utanför alla projekts eget omfång, så det är skrivskyddat här.",
   "9289f7c5e562ab50": "Choose a mailbox",

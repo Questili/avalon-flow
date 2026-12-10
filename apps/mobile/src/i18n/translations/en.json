@@ -8402,6 +8402,7 @@
   "923433741e1c10a2": "Connected",
   "9240bd2df689ab30": "Read projects and threads. Cannot start, message or change anything.",
   "9244ee7f89e09a0a": ["Link ", ["targetName"]],
+  "924b3f7a279da83f": ["Changed after reading: ", ["source"]],
   "925784e5630d12ab": "This app is not connected to it",
   "926484cbb3c88023": "This issue is outside every project's own scope, so it is read-only here.",
   "9289f7c5e562ab50": "Choose a mailbox",

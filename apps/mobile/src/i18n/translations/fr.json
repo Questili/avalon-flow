@@ -8544,6 +8544,7 @@
   "923433741e1c10a2": "Connecté",
   "9240bd2df689ab30": "Lire les projets et les fils. Ne peut rien démarrer, envoyer ni modifier.",
   "9244ee7f89e09a0a": ["Associer ", ["targetName"]],
+  "924b3f7a279da83f": ["Modifié après lecture : ", ["source"]],
   "925784e5630d12ab": "Cette app n’y est pas connectée",
   "926484cbb3c88023": "Ce ticket est hors du périmètre de chaque projet ; il est donc en lecture seule ici.",
   "9289f7c5e562ab50": "Choose a mailbox",

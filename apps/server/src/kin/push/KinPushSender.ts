@@ -43,12 +43,14 @@ import {
   kinWhenParts,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FiberSet from "effect/FiberSet";
 import * as Layer from "effect/Layer";
 import * as Schedule from "effect/Schedule";
+import * as Semaphore from "effect/Semaphore";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -86,6 +88,7 @@ import {
   type KinPushSettled,
 } from "./KinPushTopics.ts";
 import { isPersonPush, personPushMode } from "./personPost.ts";
+import type { PushSlot } from "./retryPush.ts";
 import { lastAsk, turnAsks } from "./turnAsks.ts";
 
 /**
@@ -1274,6 +1277,7 @@ const make = Effect.gen(function* () {
       /** Their next version of the push's topic, taken once, by the first phone that shows it. */
       readonly version: Effect.Effect<number | undefined> | undefined;
     },
+    slot: PushSlot,
   ) {
     const note = (outcome: KinWhyPushOutcome, reason: KinWhyCode, httpStatus?: number) =>
       decisions.record({
@@ -1383,11 +1387,14 @@ const make = Effect.gen(function* () {
       });
       if (landing !== undefined && dataBytes(message("")) > KIN_FCM_DATA_MAX - PUSH_ELLIPSIS_BYTES)
         encoded = yield* encodeJson(overflowData);
-      const result = yield* fcm.send({
-        token: device.token,
-        priority: "HIGH",
-        data: message(kinPushFit(push.body, KIN_FCM_DATA_MAX - dataBytes(message("")))),
-      });
+      const result = yield* fcm.send(
+        {
+          token: device.token,
+          priority: "HIGH",
+          data: message(kinPushFit(push.body, KIN_FCM_DATA_MAX - dataBytes(message("")))),
+        },
+        slot,
+      );
       yield* reportGateway(result);
       return yield* fcmOutcome(orgId, device, result, recipient.badge);
     }
@@ -1414,13 +1421,16 @@ const make = Effect.gen(function* () {
       jsonBytes(payload("")) > KIN_APNS_PAYLOAD_MAX - PUSH_ELLIPSIS_BYTES
     )
       apnsData = overflowData;
-    const result = yield* apns.send({
-      token: device.token,
-      environment: device.apsEnvironment,
-      // A badge-only push must not replace the banner a loud one left under the same id.
-      ...(collapseId === undefined || recipient.delivery === "badge" ? {} : { collapseId }),
-      payload: payload(kinPushFit(push.body, KIN_APNS_PAYLOAD_MAX - jsonBytes(payload("")))),
-    });
+    const result = yield* apns.send(
+      {
+        token: device.token,
+        environment: device.apsEnvironment,
+        // A badge-only push must not replace the banner a loud one left under the same id.
+        ...(collapseId === undefined || recipient.delivery === "badge" ? {} : { collapseId }),
+        payload: payload(kinPushFit(push.body, KIN_APNS_PAYLOAD_MAX - jsonBytes(payload("")))),
+      },
+      slot,
+    );
     yield* reportGateway(result);
     if (result.status === 200) {
       shownBadge.set(device.token, recipient.badge);
@@ -1460,9 +1470,15 @@ const make = Effect.gen(function* () {
 
   const deliver = Effect.fn("KinPushSender.deliver")(function* (
     orgId: KinOrgId,
-    push: Push,
+    given: Push,
     off = false,
   ) {
+    // A push with no id of its own gets one for this send alone, so a gateway retry of a push
+    // that did arrive replaces its banner instead of showing a second.
+    const push: Push =
+      given.collapseId === undefined
+        ? { ...given, collapseId: `kin:d:${SecureRandom.uuidV4Unsafe().replaceAll("-", "")}` }
+        : given;
     const devicesForPush = (yield* devices.forPeople(
       orgId,
       push.recipients.map((recipient) => recipient.personId),
@@ -1570,16 +1586,19 @@ const make = Effect.gen(function* () {
       }
       yield* desktop.offer(orgId, push, notices);
     }
-    // Bounded, so one slow device doesn't hold up the rest and a big org doesn't flood APNs.
+    // Each phone's send starts at once; only its tries at the gateway take one of the slots, so a
+    // big org doesn't flood APNs, and one waiting to retry doesn't hold up a phone not yet tried.
+    const slots = yield* Semaphore.make(SEND_CONCURRENCY);
+    const slot: PushSlot = (attempt) => slots.withPermits(1)(attempt);
     const results = yield* Effect.forEach(
       targets,
       (device) => {
         const recipient = recipients.get(device.personId);
         return recipient === undefined
           ? Effect.succeed("failed" as const)
-          : sendTo(orgId, push, device, recipient);
+          : sendTo(orgId, push, device, recipient, slot);
       },
-      { concurrency: SEND_CONCURRENCY },
+      { concurrency: "unbounded" },
     );
     // What settled while this was with the gateway, before its row stood to be found: withdrawn now.
     if (reserved.size > 0)
