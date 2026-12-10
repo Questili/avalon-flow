@@ -58,7 +58,7 @@ import { personHoldNow } from "../triggers/quietHold.ts";
 import { newCompanyProfileJson, readProfile, setProfile } from "../work/companyProfile.ts";
 import * as Records from "../work/KinRecords.ts";
 import { money as moneySummary } from "../work/ownerMoney.ts";
-import { makeDocsStream } from "../work/ownerDocs.ts";
+import { list as docsList } from "../work/ownerDocs.ts";
 import { KinPushSender, type KinPushNotification } from "../push/KinPushSender.ts";
 import * as TasksKeys from "../tasksKey/TasksKeys.ts";
 import * as People from "./KinPeople.ts";
@@ -507,6 +507,68 @@ it.effect("a teammate links, lists and removes only their own devices", () =>
     assert.equal((yield* sessions.verify(laptop.accessToken).pipe(Effect.result))._tag, "Failure");
     assert.equal(yield* refused(service.linkDevice(laptopSession, { orgId })), "not_allowed");
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a teammate's list keeps apart exactly whom they may not message, in one read", () =>
+  Effect.gen(function* () {
+    const service = yield* People.KinPeople;
+    const identity = yield* KinIdentity;
+    const sessions = yield* SessionStore;
+    const sql = yield* SqlClient.SqlClient;
+    yield* pairSession(ownerSession.sessionId);
+    const orgId = identity.owner.orgId;
+    const join = Effect.fn("test.join")(function* (displayName: string) {
+      const invite = yield* service.createInvite(ownerSession, { orgId, displayName });
+      const accepted = yield* service.accept({ secret: invite.secret });
+      return { ...accepted, session: yield* sessions.verify(accepted.accessToken) };
+    });
+    const [asha, ravi, meera, cora, dev, zoya] = yield* Effect.forEach(
+      ["Asha", "Ravi", "Meera", "Cora", "Dev", "Zoya"],
+      join,
+    );
+    const limit = (a: KinPersonId, b: KinPersonId, restricted = true) =>
+      Reach.setLimit({
+        orgId,
+        by: identity.owner.personId,
+        a: Reach.person(a),
+        b: Reach.person(b),
+        restricted,
+      });
+    yield* limit(asha!.person.personId, ravi!.person.personId);
+    yield* limit(meera!.person.personId, asha!.person.personId);
+    yield* limit(asha!.person.personId, meera!.person.personId, false);
+    yield* limit(asha!.person.personId, cora!.person.personId);
+    yield* limit(asha!.person.personId, dev!.person.personId);
+    yield* limit(ravi!.person.personId, zoya!.person.personId);
+    // A limit stays stored when its person becomes a co-owner or leaves; neither keeps them apart.
+    yield* service.setAccess(ownerSession, {
+      orgId,
+      personId: cora!.person.personId,
+      access: "co_owner",
+    });
+    yield* sql`UPDATE kin_people SET removed_at = 1 WHERE org_id = ${orgId} AND person_id = ${dev!.person.personId}`;
+    const apartFor = (who: typeof asha) =>
+      service.list(who!.session, orgId).pipe(Effect.map((listed) => listed.apart));
+    assert.deepEqual(yield* apartFor(asha), [ravi!.person.personId]);
+    assert.deepEqual(yield* apartFor(ravi), [asha!.person.personId, zoya!.person.personId]);
+    assert.deepEqual(yield* apartFor(meera), []);
+    assert.deepEqual(yield* apartFor(zoya), [ravi!.person.personId]);
+    // The same answers `Reach.mayReach` gives pair by pair.
+    const listed = (yield* service.list(ownerSession, orgId)).people;
+    for (const viewer of [asha, ravi, meera, zoya]) {
+      const pairwise: Array<KinPersonId> = [];
+      for (const one of listed)
+        if (
+          (yield* Reach.mayReach(
+            orgId,
+            Reach.person(viewer!.person.personId),
+            Reach.person(one.personId),
+          )) === "restricted"
+        )
+          pairwise.push(one.personId);
+      assert.deepEqual(yield* apartFor(viewer), pairwise);
+    }
+  }).pipe(Effect.provide(MemoryChanges.layer.pipe(Layer.provideMerge(layer)))),
 );
 
 it.effect("the owner lists and removes their own paired devices", () =>
@@ -1805,7 +1867,7 @@ it.effect(
         service.accessMe(session, { orgId }).pipe(Effect.map((me) => me.places));
       assert.deepEqual(yield* placesOf(raviSession), { clients: true, docs: true, money: false });
       assert.deepEqual(yield* placesOf(ownerSession), { clients: true, docs: true, money: true });
-      // What `me` says is refused, Money's summary and Docs' stream refuse alike; the owner, neither.
+      // What `me` says is refused, Money's summary and the doc reads refuse alike; the owner, neither.
       const refusals = (session: Parameters<typeof service.accessMe>[0]) =>
         Effect.gen(function* () {
           const people = yield* identity.resolve(session);
@@ -1815,7 +1877,7 @@ it.effect(
             me: (yield* service.accessMe(session, { orgId })).refused,
             host: {
               money: yield* refusedBy(moneySummary(people, { orgId, upcomingRows: false })),
-              docs: yield* refusedBy(makeDocsStream(people, { orgId })),
+              docs: yield* refusedBy(docsList(people, { orgId })),
             },
           };
         });
@@ -1834,11 +1896,11 @@ it.effect(
         orgId,
         personId: ravi.person.personId,
         money: true,
-        docs: false,
       });
-      assert.deepInclude(switched, { clients: true, docs: false, money: true, leads: [] });
-      assert.deepEqual(yield* placesOf(raviSession), { clients: true, docs: false, money: true });
-      yield* alike(raviSession, { money: false, docs: true });
+      // Files is everyone's: no switch closes it, and older apps still read it as on.
+      assert.deepInclude(switched, { clients: true, docs: true, money: true, leads: [] });
+      assert.deepEqual(yield* placesOf(raviSession), { clients: true, docs: true, money: true });
+      yield* alike(raviSession, { money: false, docs: false });
       // Every kind is told the host's public address for the links it makes, and nothing while it has none.
       const coOwner = yield* service.setAccess(ownerSession, {
         orgId,
@@ -3883,7 +3945,8 @@ it.effect(
           "reason",
           "not_allowed",
         );
-      assert.deepStrictEqual((yield* joined(again.secret)).places, quiet);
+      // Files is everyone's: the joined person reads Docs whatever the invite chose.
+      assert.deepStrictEqual((yield* joined(again.secret)).places, { ...quiet, docs: true });
 
       // Another company's invite looks unknown, to make and to open.
       const elsewhere = KinOrgId.make("another-company");

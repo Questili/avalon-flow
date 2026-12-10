@@ -236,16 +236,16 @@ const specific: Readonly<Record<string, ReadonlyArray<readonly [string, string, 
     ],
   ],
   "kin.docs.get": [
-    ["kin/work/ownerDocs.ts", "Only the owner or a co-owner can open Docs for you."],
+    ["kin/work/ownerDocs.ts", "Only the owner or a co-owner can open Files for you."],
   ],
   "kin.docs.history": [
-    ["kin/work/ownerDocs.ts", "Only the owner or a co-owner can open Docs for you."],
+    ["kin/work/ownerDocs.ts", "Only the owner or a co-owner can open Files for you."],
   ],
   "kin.docs.list": [
-    ["kin/work/ownerDocs.ts", "Only the owner or a co-owner can open Docs for you."],
+    ["kin/work/ownerDocs.ts", "Only the owner or a co-owner can open Files for you."],
   ],
   "kin.docs.subscribe": [
-    ["kin/work/ownerDocs.ts", "Only the owner or a co-owner can open Docs for you."],
+    ["kin/work/ownerDocs.ts", "Only the owner or a co-owner can open Files for you."],
   ],
   "kin.files.get": [["kin/files/core.ts", "Avalon Flow couldn't find that file."]],
   "kin.files.list": [

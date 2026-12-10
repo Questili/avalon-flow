@@ -1849,7 +1849,7 @@ export const setQuietDays = Effect.fn("KinDeals.setQuietDays")(function* (
           AND state <> 'dropped' ORDER BY key LIMIT 1`.pipe(workFailure);
   if (doc === undefined)
     return yield* invalid(
-      "No playbook sets this: bring Winning customers back in Docs, or add deal_quiet_days to a company playbook.",
+      "No playbook sets this: bring Winning customers back in Files, or add deal_quiet_days to a company playbook.",
     );
   // oxlint-disable-next-line t3code/kin-viewer-scoped-reads -- owner level only, checked above.
   const [latest] = yield* sql<{ body: string }>`SELECT v.body FROM kin_doc_versions v

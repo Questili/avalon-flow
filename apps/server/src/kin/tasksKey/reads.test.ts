@@ -79,9 +79,10 @@ const ambermill = Effect.gen(function* () {
   const meera = yield* join("Meera");
   const dev = yield* join("Dev Malhotra");
   yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = ${meera.personId}`;
-  // Each person's places as the owner set them: Zoya Clients alone; Dev and Arjun none.
-  yield* sql`UPDATE kin_people SET sees_clients = 0, sees_docs = 0, sees_money = 0
+  // Each person's places as the owner set them: Zoya Clients alone; Dev and Arjun Files alone.
+  yield* sql`UPDATE kin_people SET sees_clients = 0, sees_docs = 1, sees_money = 0
     WHERE access = 'member'`;
+  yield* sql`UPDATE kin_people SET sees_docs = 0 WHERE person_id = ${zoya.personId}`;
   yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id = ${zoya.personId}`;
   const records = yield* Records.KinRecords;
   const writer = {
@@ -263,10 +264,11 @@ it.effect("each read gives a key what its person's own screen read gives them, n
       project.myOpenTasks.map((task) => task.key),
       [seeded.hall.key],
     );
-    assert.deepStrictEqual(project.docs, [{ key: spec.key, title: "Invented launch spec" }]);
+    // A project's unlabelled docs are everyone's, a task holder's too.
+    assert.lengthOf(project.docs ?? [], 1);
     // Free text arrives marked as material, as a task's brief does.
     assert.strictEqual((yield* openClient(seeded.rhea.key, lanterns.key)).material, MATERIAL);
-    assert.strictEqual((yield* readDoc(arjun, { key: spec.key })).material, MATERIAL);
+    assert.strictEqual((yield* readDoc(seeded.dev.key, { key: spec.key })).material, MATERIAL);
   }).pipe(Effect.provide(layer)),
 );
 

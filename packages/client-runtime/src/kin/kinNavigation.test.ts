@@ -19,7 +19,7 @@ const none = { money: false, clients: false, docs: false };
 // The company's sections with these switched off, as `kin.access.me` sends them.
 const sectionsOff = (...off: ReadonlyArray<string>) => ({
   rev: 3,
-  sections: ["clients", "deals", "money", "invoices", "docs"].map((id) => ({
+  sections: ["clients", "deals", "money", "invoices", "files"].map((id) => ({
     id,
     on: !off.includes(id),
   })),
@@ -47,21 +47,21 @@ describe("kinDestinations", () => {
   it("gives each role the destinations it can open, in the dock's order", () => {
     const of = (role: keyof typeof ROLES) =>
       kinDestinations({ work: true, refused: none, ...ROLES[role] });
-    expect(of("owner")).toEqual(["chats", "tasks", "money", "clients", "docs"]);
-    expect(of("coOwner")).toEqual(["chats", "tasks", "money", "clients", "docs"]);
-    expect(of("lead")).toEqual(["chats", "tasks", "money", "clients", "docs"]);
-    expect(of("member")).toEqual(["chats", "tasks", "clients"]);
+    expect(of("owner")).toEqual(["chats", "tasks", "money", "clients", "files"]);
+    expect(of("coOwner")).toEqual(["chats", "tasks", "money", "clients", "files"]);
+    expect(of("lead")).toEqual(["chats", "tasks", "money", "clients", "files"]);
+    expect(of("member")).toEqual(["chats", "tasks", "clients", "files"]);
   });
 
   it("drops a place the host refused, and everything but Chats without Work", () => {
     expect(
       kinDestinations({ work: true, refused: { ...none, money: true }, ...ROLES.lead }),
-    ).toEqual(["chats", "tasks", "clients", "docs"]);
+    ).toEqual(["chats", "tasks", "clients", "files"]);
     expect(kinDestinations({ work: false, refused: none, ...ROLES.owner })).toEqual(["chats"]);
     // A member whose reach isn't known yet gets no place that may turn out refused.
     expect(
       kinDestinations({ work: true, refused: none, ownerLevel: false, reaches: null }),
-    ).toEqual(["chats", "tasks"]);
+    ).toEqual(["chats", "tasks", "files"]);
   });
 });
 
@@ -81,8 +81,8 @@ describe("kinPlacesFromMe", () => {
       ...(refused === undefined ? {} : { refused }),
       ...(off.length === 0 ? {} : { shell: sectionsOff(...off) }),
     });
-  const all = ["chats", "tasks", "money", "clients", "docs"];
-  // Each role's tabs as the nav and the dock drew them from Work's, Money's and Docs' streams.
+  const all = ["chats", "tasks", "money", "clients", "files"];
+  // Each role's tabs as the nav and the dock drew them from Work's and Money's streams.
   it.each([
     // role, me, owner level, tabs
     ["owner", me("owner", {}, { money: false, docs: false }), true, all],
@@ -92,26 +92,26 @@ describe("kinPlacesFromMe", () => {
       "member with Clients",
       me("member", { clients: true }, { money: true, docs: true }),
       false,
-      ["chats", "tasks", "clients"],
+      ["chats", "tasks", "clients", "files"],
     ],
     [
       "member with Money",
       me("member", { clients: true, money: true }, { money: false, docs: true }),
       false,
-      ["chats", "tasks", "money", "clients"],
+      ["chats", "tasks", "money", "clients", "files"],
     ],
-    // A section the company turned off leaves everyone's places; Docs, Tasks and Chats stay.
+    // A section the company turned off leaves everyone's places; Files, Tasks and Chats stay.
     [
       "owner, Clients off",
       me("owner", {}, { money: false, docs: false }, [], ["clients"]),
       true,
-      ["chats", "tasks", "money", "docs"],
+      ["chats", "tasks", "money", "files"],
     ],
     [
       "owner, Money off",
       me("owner", {}, { money: false, docs: false }, [], ["money", "invoices"]),
       true,
-      ["chats", "tasks", "clients", "docs"],
+      ["chats", "tasks", "clients", "files"],
     ],
     // Invoices and quotes, and Deals, live inside places: no place leaves with them.
     [
@@ -125,34 +125,34 @@ describe("kinPlacesFromMe", () => {
       "co-owner, Clients and Money off",
       me("co_owner", {}, { money: false, docs: false }, [], ["clients", "money", "invoices"]),
       true,
-      ["chats", "tasks", "docs"],
+      ["chats", "tasks", "files"],
     ],
     [
       "lead, Clients off",
       me("member", {}, { money: false, docs: false }, ["P-1"], ["clients"]),
       false,
-      ["chats", "tasks", "money", "docs"],
+      ["chats", "tasks", "money", "files"],
     ],
     [
       "member with Clients only, Clients off",
       me("member", { clients: true }, { money: true, docs: true }, [], ["clients"]),
       false,
-      ["chats", "tasks"],
+      ["chats", "tasks", "files"],
     ],
     [
       "member with Clients only, Money off",
       me("member", { clients: true }, { money: true, docs: true }, [], ["money"]),
       false,
-      ["chats", "tasks", "clients"],
+      ["chats", "tasks", "clients", "files"],
     ],
     [
       "member with Money, Money off",
       me("member", { clients: true, money: true }, { money: false, docs: true }, [], ["money"]),
       false,
-      ["chats", "tasks", "clients"],
+      ["chats", "tasks", "clients", "files"],
     ],
     ["the owner's own session before the host answers", null, true, all],
-    ["a member before the host answers", null, false, ["chats", "tasks"]],
+    ["a member before the host answers", null, false, ["chats", "tasks", "files"]],
   ] as const)("%s", (_, held, ownerLevel, tabs) => {
     expect(kinPlacesFromMe({ me: held, ownerLevel, work: true })).toEqual({
       destinations: tabs,
@@ -183,30 +183,24 @@ describe("kinPlaceReach", () => {
       ...(off.length === 0 ? {} : { shell: sectionsOff(...off) }),
     });
   it.each([
-    [
-      "Zoya, Clients only, all on",
-      { clients: true },
-      [],
-      [],
-      { money: false, clients: true, docs: false },
-    ],
-    ["Zoya, Clients off", { clients: true }, [], ["clients"], none],
+    ["Zoya, Clients only, all on", { clients: true }, [], [], { money: false, clients: true }],
+    ["Zoya, Clients off", { clients: true }, [], ["clients"], { money: false, clients: false }],
     [
       "Arjun, Money and Clients, Money off",
       { money: true, clients: true },
       [],
       ["money"],
-      { ...none, clients: true },
+      { money: false, clients: true },
     ],
-    ["a lead, Clients off", {}, ["P-1"], ["clients"], { money: true, clients: false, docs: true }],
-    ["a lead, Money off", {}, ["P-1"], ["money"], { money: false, clients: true, docs: true }],
-    // Invoices and Deals hold no place of their own; Docs can't be off.
+    ["a lead, Clients off", {}, ["P-1"], ["clients"], { money: true, clients: false }],
+    ["a lead, Money off", {}, ["P-1"], ["money"], { money: false, clients: true }],
+    // Invoices and Deals hold no place of their own; Files can't be off.
     [
       "Zoya, Invoices and Deals off",
       { clients: true },
       [],
       ["invoices", "deals"],
-      { ...none, clients: true },
+      { money: false, clients: true },
     ],
   ] as const)("%s", (_, places, leads, off, reaches) => {
     expect(reach(places, leads, off)).toEqual(reaches);
@@ -214,7 +208,7 @@ describe("kinPlaceReach", () => {
 });
 
 describe("kinDockShown", () => {
-  const owner = ["chats", "tasks", "money", "clients", "docs"] as const;
+  const owner = ["chats", "tasks", "money", "clients", "files"] as const;
   it.each([
     // live answer, device's last dock, drawn, known
     ["live", owner, null, owner, true],
@@ -243,7 +237,7 @@ describe("kinDockSelection", () => {
 
 describe("kinDockBack", () => {
   it("goes from any other tab to Chats, and leaves the app only from Chats", () => {
-    expect(kinDockBack("docs")).toBe("chats");
+    expect(kinDockBack("files")).toBe("chats");
     expect(kinDockBack("tasks")).toBe("chats");
     expect(kinDockBack("chats")).toBeNull();
   });

@@ -4519,10 +4519,10 @@ it.effect(
         const read = yield* pageReads(person);
         assert.deepStrictEqual(money(read), [...amounts, ...titles, ...keys]);
       }
-      // Money on: the client's figures as Money shows them (its docs are Docs' to share).
+      // Money on: the client's figures as Money shows them, and its unlabelled quote doc with them.
       assert.deepStrictEqual(money(yield* pageReads(who("both"))), [
         ...amounts,
-        ...titles.filter((one) => one !== "Invented quote document"),
+        ...titles,
         ...keys,
       ]);
       // Money off: none of it, whichever of its projects they lead, Clients on or off.

@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { KIN_SECTIONS_PAGE } from "@t3tools/client-runtime/kin/kinShell";
 
 import { kinNewLeadTarget } from "../KinNewLeadButton";
@@ -11,10 +12,11 @@ import type { KinSettingsTarget } from "./kinSettingsTarget";
  * its company, kept while the host is offline; the old address finds the connected one.
  */
 export function KinSectionsPage(props: { readonly target?: KinSettingsTarget }) {
+  const m = useMessages();
   const connected = kinNewLeadTarget(useKinHost());
   const target = props.target ?? connected;
   return target === null ? null : (
-    <KinSettingsPage purpose={KIN_SECTIONS_PAGE.intro}>
+    <KinSettingsPage purpose={m(KIN_SECTIONS_PAGE.intro)}>
       <KinSectionsSettings {...target} />
     </KinSettingsPage>
   );

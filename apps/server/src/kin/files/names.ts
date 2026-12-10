@@ -72,9 +72,10 @@ export const fileNameOf = (title: string, extension: string) => {
       .replace(/\s+/g, " ")
       .trim()
       .replace(/^\.+/, "") || "Untitled";
-  let cut = base;
-  while (new TextEncoder().encode(`${cut}${extension}`).length > NAME_BYTES) cut = cut.slice(0, -1);
-  return `${cut.trim() || "Untitled"}${extension}`;
+  // By whole characters, so an emoji is never cut in half.
+  const kept = [...base];
+  while (bytesOf(`${kept.join("")}${extension}`) > NAME_BYTES) kept.pop();
+  return `${kept.join("").trim() || "Untitled"}${extension}`;
 };
 
 const bytesOf = (text: string) => new TextEncoder().encode(text).length;

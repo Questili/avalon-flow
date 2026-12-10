@@ -59,7 +59,6 @@ import {
   ASKED_FOR_OWNER_CONFIRM,
   CLOSED_TO_TEAMMATES,
   KinConnections,
-  SHARED_CONNECTIONS,
   layer as connectionsLayer,
 } from "../connections/ConnectionsService.ts";
 import { guarded } from "../connections/EgressGuard.ts";
@@ -2360,9 +2359,13 @@ const teammateHarness = Effect.fnUntraced(function* (
     });
   });
   /** The owner's tap, then the send it starts, awaited on the card's own update. */
-  const ownerConfirms = Effect.fnUntraced(function* (widgetId: string, confirm = true) {
+  const ownerConfirms = Effect.fnUntraced(function* (
+    widgetId: string,
+    confirm = true,
+    by: KinPersonId = ownerId,
+  ) {
     const updates = yield* Stream.toQueue(yield* hub.subscribeAll, { capacity: "unbounded" });
-    yield* tapCard(ownerId, widgetId, confirm);
+    yield* tapCard(by, widgetId, confirm);
     if (!confirm) return;
     const outcome = yield* Stream.fromQueue(updates).pipe(
       Stream.map((event) =>
@@ -3241,13 +3244,27 @@ describe("Round 6: a connection closed to teammates in a chat they read", () => 
             .tools(ownerTurn.scope, { connection: h.companyId })
             .pipe(Effect.flip);
           assert.strictEqual(named.message, CLOSED_TO_TEAMMATES("PostHog"));
-          // It is the company's only connection, so the turn has none to list.
+          // It is the company's only connection: unnamed, the turn still hears which and why.
           const listed = yield* h.connections.tools(ownerTurn.scope, {}).pipe(Effect.flip);
-          assert.strictEqual(listed.message, SHARED_CONNECTIONS);
+          assert.strictEqual(listed.message, CLOSED_TO_TEAMMATES("PostHog"));
           const held = yield* h.sql`SELECT 1 FROM kin_connection_asks
             WHERE org_id = ${h.orgId} AND wakeup_id IN (${zoyaTurn.wakeupId}, ${ownerTurn.wakeupId})`;
           assert.lengthOf(held, 0);
           assert.lengthOf(h.vendorCalls("list_orders"), 0);
+
+          // A person's own connection is not the company's: named in the group it is never
+          // called "closed to teammates", and PostHog is still the company's only one.
+          yield* h.sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, kind, url,
+              url_host, auth, auth_header, reach, state, created_at, updated_at, listed_at, person_id)
+            SELECT org_id, 'conn_own_tooling', preset, 'Own Tooling', kind, url, url_host, auth,
+              auth_header, reach, state, created_at, updated_at, listed_at, ${h.memberId}
+            FROM kin_connections WHERE org_id = ${h.orgId} AND connection_id = ${h.companyId}`;
+          const personal = yield* h.connections
+            .tools(ownerTurn.scope, { connection: "conn_own_tooling" })
+            .pipe(Effect.flip);
+          assert.notInclude(personal.message, "closed to teammates");
+          const stillListed = yield* h.connections.tools(ownerTurn.scope, {}).pipe(Effect.flip);
+          assert.strictEqual(stillListed.message, CLOSED_TO_TEAMMATES("PostHog"));
 
           // In her own chat, which only owners read, it runs as before.
           const own = yield* h.mateAsks(
@@ -3262,6 +3279,158 @@ describe("Round 6: a connection closed to teammates in a chat they read", () => 
           );
           assert.isString(own.called.quoted);
           assert.lengthOf(h.vendorCalls("list_orders"), 1);
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  /** Every stored row, in any table but the held call's own, whose text holds `text`. */
+  const storedWith = Effect.fnUntraced(function* (text: string) {
+    const sql = yield* SqlClient.SqlClient;
+    const tables = yield* sql<{ name: string }>`SELECT name FROM sqlite_master
+      WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'kin_connection_asks'`;
+    const found: Array<string> = [];
+    for (const { name } of tables) {
+      const columns = yield* sql<{ name: string }>`SELECT name FROM pragma_table_info(${name})`;
+      for (const column of columns) {
+        const hits = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM ${sql(name)}
+          WHERE CAST(${sql(column.name)} AS TEXT) LIKE ${`%${text}%`}`.pipe(
+          Effect.orElseSucceed(() => [{ n: 0 }]),
+        );
+        if ((hits[0]?.n ?? 0) > 0) found.push(`${name}.${column.name}`);
+      }
+    }
+    return found;
+  });
+
+  it.effect(
+    "an owner's Owner level only read held in a group reaches, on Confirm, only the confirmer's own chat: never the group, Zoya, a card or anything stored",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(TEAMMATE_TOOLS);
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          const g = yield* h.seedGroup();
+          yield* h.sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+            VALUES ('mira', ${h.orgId}, 'mira', 'Mira', ${at}, 'co_owner')`;
+          yield* h.connections.setToolAudience(h.owner, {
+            orgId: h.orgId,
+            connectionId: h.companyId,
+            tool: "list_orders",
+            audience: "owner_only",
+          });
+          const inGroup = { chatId: g.chatId, threadId: g.threadId, authors: [g.owner] };
+          const RESULT = "list_orders:ok";
+          /** What each chat's agent hears of the card, and whether a wake there shows the result. */
+          const heard = Effect.fnUntraced(function* (widgetId: string, chatId: string) {
+            const told = yield* h.toldInMateChat(widgetId, chatId);
+            return {
+              text: told.text ?? "",
+              shown: yield* heldResultShown(h.orgId, told.askId, chatId),
+              settled: told.wakes.filter((one) =>
+                String((JSON.parse(one.json) as { dedupeKey?: string }).dedupeKey).endsWith(
+                  ":settled",
+                ),
+              ),
+            };
+          });
+
+          // The owner confirms: the result is heard in her own chat with the agent, as a read.
+          const asked = yield* h.mateAsks("list_orders", {}, inGroup);
+          assert.deepInclude(asked.ask, { state: "open", teammateHeld: 0, sharedHeld: 1 });
+          const widgetId = asked.ask!.widgetId!;
+          assert.strictEqual(yield* h.ownerConfirms(widgetId), "sent");
+          assert.lengthOf(h.vendorCalls("list_orders"), 1);
+          const own = yield* heard(widgetId, "owner-chat");
+          assert.include(own.text, "confirmed list_orders on PostHog, and it ran");
+          assert.include(own.text, RESULT);
+          assert.lengthOf(own.settled, 1);
+          assert.include(own.settled[0]!.stamp ?? "", "list_orders");
+          assert.include(own.shown?.outside ?? "", "PostHog");
+          // Nowhere else: not the group it was asked in, not Zoya's own chat.
+          for (const chatId of [g.chatId, "mate-dm"]) {
+            const other = yield* heard(widgetId, chatId);
+            assert.notInclude(other.text, RESULT, chatId);
+            assert.isUndefined(other.shown, chatId);
+            assert.lengthOf(other.settled, 0, chatId);
+          }
+          // The card says only that it ran; no message, card, log or search row holds the result.
+          const card = JSON.parse((yield* h.widgetOf(widgetId)).state) as {
+            send: { outcome: { state: string } | null };
+          };
+          assert.strictEqual(card.send.outcome?.state, "sent");
+          assert.deepStrictEqual(yield* storedWith(RESULT), []);
+
+          // A co-owner's Confirm: the result goes to her own chat, which is made for it, alone.
+          const again = yield* h.mateAsks("list_orders", { page: 2 }, inGroup);
+          const second = again.ask!.widgetId!;
+          assert.strictEqual(
+            yield* h.ownerConfirms(second, true, KinPersonId.make("mira")),
+            "sent",
+          );
+          const [miraChat] = yield* h.sql<{ chatId: string }>`SELECT chat_id AS "chatId"
+            FROM kin_chats WHERE org_id = ${h.orgId} AND direct_key = ${`mira:${h.agentId}`}`;
+          assert.isDefined(miraChat);
+          const hers = yield* heard(second, miraChat!.chatId);
+          assert.include(hers.text, "Mira confirmed list_orders on PostHog, and it ran");
+          assert.include(hers.text, RESULT);
+          assert.lengthOf(hers.settled, 1);
+          for (const chatId of ["owner-chat", g.chatId, "mate-dm"]) {
+            const other = yield* heard(second, chatId);
+            assert.notInclude(other.text, RESULT, chatId);
+            assert.isUndefined(other.shown, chatId);
+            assert.lengthOf(other.settled, 0, chatId);
+          }
+          // Her chat gains a reader: what it would show there is no longer shown to anyone.
+          yield* h.sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+              person_id, role, joined_at)
+            VALUES ('cm-mira-zoya', ${h.orgId}, ${miraChat!.chatId}, 'person', ${h.memberId},
+              'member', ${at})`;
+          const shared = yield* heard(second, miraChat!.chatId);
+          assert.notInclude(shared.text, RESULT);
+          assert.isUndefined(shared.shown);
+          assert.deepStrictEqual(yield* storedWith(RESULT), []);
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "an owner's card held in a group still runs on her Confirm once the connection is closed to teammates, and its result reaches only her own chat",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(TEAMMATE_TOOLS);
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          const g = yield* h.seedGroup();
+          yield* h.connections.setToolAudience(h.owner, {
+            orgId: h.orgId,
+            connectionId: h.companyId,
+            tool: "list_orders",
+            audience: "owner_only",
+          });
+          const asked = yield* h.mateAsks(
+            "list_orders",
+            {},
+            { chatId: g.chatId, threadId: g.threadId, authors: [g.owner] },
+          );
+          assert.deepInclude(asked.ask, { state: "open", sharedHeld: 1 });
+          yield* h.connections.setTeammatesAllowed(h.owner, {
+            orgId: h.orgId,
+            connectionId: h.companyId,
+            teammatesAllowed: false,
+          });
+          // Her tap is owner level, so it runs; the chat teammates read hears only that it ran.
+          assert.strictEqual(yield* h.ownerConfirms(asked.ask!.widgetId!), "sent");
+          assert.lengthOf(h.vendorCalls("list_orders"), 1);
+          const own = yield* h.toldInMateChat(asked.ask!.widgetId!, "owner-chat");
+          assert.include(own.text ?? "", "list_orders:ok");
+          const group = yield* h.toldInMateChat(asked.ask!.widgetId!, g.chatId);
+          assert.notInclude(group.text ?? "", "list_orders:ok");
+          assert.isUndefined(yield* heldResultShown(h.orgId, group.askId, g.chatId));
+          assert.deepStrictEqual(yield* storedWith("list_orders:ok"), []);
         }).pipe(
           Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
         );

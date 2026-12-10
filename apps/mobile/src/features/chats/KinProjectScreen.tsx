@@ -69,7 +69,7 @@ import {
 } from "./components/KinWorkPieces";
 import { KinWorkHealthWord } from "./KinWorkLists";
 import { KinPlaceLists } from "./KinPlaceLists";
-import { KinDocsUnder } from "./KinDocsList";
+import { KinFileList } from "./components/KinFileList";
 import { KinCampaignResultsSection } from "./KinMarketing";
 import { useKinSectionOn, useKinShell } from "./state/useKinShell";
 import { kinSectionOffLine } from "@t3tools/client-runtime/kin/kinShell";
@@ -497,11 +497,11 @@ function KinProjectBody(
             )
           }
           docs={
-            <KinDocsUnder
+            <KinFileList
               environmentId={environmentId}
               orgId={orgId}
               names={props.directory.names}
-              under={{ project: { key: view.key, title: view.name } }}
+              filedUnder={view.key}
               shown={KIN_PROJECT_SHOWN.phone.docs}
             />
           }

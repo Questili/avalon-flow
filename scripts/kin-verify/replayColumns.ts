@@ -110,14 +110,15 @@ export const replayColumns = new Map([
   ],
   [
     "kin_file_changes",
-    "actor_id actor_kind after_audience after_sha at batch_id before_audience before_sha chat_id coding_agent_key file_id for_person_id from_name from_parent op org_id seq source_key to_name to_parent undone_in wakeup_id",
+    "actor_id actor_kind after_audience after_sha at batch_id before_audience before_sha brought_back chat_id coding_agent_key file_id for_person_id from_name from_parent op org_id readers_json seq source_key to_name to_parent undone_in wakeup_id",
   ],
   ["kin_file_copies", "attachment_id bytes made_at org_id sha256"],
   ["kin_file_plans", "ask expires_at made_at org_id person_id plan_id seal used_at"],
   [
     "kin_files",
-    "audience bytes changed_at changed_by_id changed_by_key changed_by_kind created_at device disk_key disk_name doc_version file_id inode kind mime_type name name_key org_id owners_only parent_id record_id role serial sha256 source_key trashed_at trashed_by_id trashed_by_key trashed_by_kind trashed_reach_json untrusted",
+    "audience bytes chain_json changed_at changed_by_id changed_by_key changed_by_kind created_at device disk_key disk_name doc_version file_id inode kind mime_type name name_key org_id owners_only parent_id record_id role serial sha256 source_key trashed_at trashed_by_id trashed_by_key trashed_by_kind trashed_reach_json untrusted",
   ],
+  ["kin_files_trash_kept", "org_id record_id"],
   ["kin_floor_notices", "agent_id chat_id message_id org_id posted_at"],
   [
     "kin_floor_runs",
@@ -164,6 +165,11 @@ export const replayColumns = new Map([
     "kin_issued_numbers",
     "issued_at issued_by_id issued_by_kind number org_id record_id register_id seq series tax_by_customer",
   ],
+  [
+    "kin_kept_file_readers",
+    "attachment_id chat_id message_seq org_id person_id task_record_id team_id",
+  ],
+  ["kin_kept_files", "attachment_id kept_at mime_type name org_id size_bytes"],
   ["kin_lead_access", "agent_id granted_at granted_by org_id person_id revoked_at"],
   [
     "kin_lead_deliveries",

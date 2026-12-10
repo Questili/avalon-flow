@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import { kinFeedViewer } from "@t3tools/client-runtime/kin/kinChatFeed";
@@ -399,6 +400,7 @@ function KinTeammatePage(props: {
   const kind = kinTeammateKind(teammate);
   const shell = useKinShell(props.environmentId);
   const named = useKinSectionNamed(props.environmentId);
+  const m = useMessages();
   const kindDetail = KIN_ACCESS_CHOICES.find((choice) => choice.access === kind)?.detail;
   const kindCopy =
     kindAsked === null
@@ -452,7 +454,7 @@ function KinTeammatePage(props: {
       {kinTeammateKindEditable(teammate, props.viewer) ? (
         <KinSettingsSection
           title={teammate.backAs === null ? KIN_TEAM_COPY.canDo : KIN_TEAM_COPY.canDoBack}
-          description={kindDetail === undefined ? undefined : named(kindDetail)}
+          description={kindDetail === undefined ? undefined : named(m(kindDetail))}
           problem={props.problem}
         >
           <KinSettingsRow

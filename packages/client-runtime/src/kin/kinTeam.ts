@@ -58,7 +58,7 @@ export const KIN_TEAM_ADD_COPY = {
   seesFooter: "Tasks shared with the team, always. You can change these on their page later.",
 } as const;
 
-/** Where a new teammate's switches start: client names and shared docs, money off, as the host. */
+/** Where a new teammate's switches start: client names on, money off, as the host; Files is everyone's. */
 export const KIN_NEW_TEAMMATE_SEES: KinPersonPlaceSwitches = {
   clients: true,
   docs: true,
@@ -190,11 +190,6 @@ export const KIN_PLACE_SWITCHES = [
     place: "clients",
     label: "Can see Clients",
     detail: "Client names and contacts. Never terms or what they owe.",
-  },
-  {
-    place: "docs",
-    label: "Can see Docs",
-    detail: "Company docs and those you share. A project's people read its docs anyway.",
   },
 ] as const;
 
@@ -583,12 +578,14 @@ export const KIN_ACCESS_CHOICES = [
   {
     access: "co_owner",
     label: KIN_ACCESS_LABELS.co_owner,
-    detail: "Runs the company with you: Tasks, Money, Clients, Docs, agents and Settings.",
+    detail: msg("Runs the company with you: Tasks, Money, Clients, Files, agents and Settings."),
   },
   {
     access: "member",
     label: KIN_ACCESS_LABELS.member,
-    detail: "Chats with anyone in the company unless you restrict it, and Tasks shared with them.",
+    detail: msg(
+      "Chats with anyone in the company unless you restrict it, and Tasks shared with them.",
+    ),
   },
 ] as const satisfies ReadonlyArray<{
   readonly access: KinPeopleSetAccessInput["access"];
@@ -622,7 +619,7 @@ export function kinAccessChangeCopy(
   return access === "co_owner"
     ? {
         title: `Make ${name} a co-owner?`,
-        detail: `${name} ${kinSectionNamed(shell, "will see Tasks, Money, Clients, Docs and Settings, use every agent in their own chats with it, and confirm what you can. Only you can change who is a co-owner.")}`,
+        detail: `${name} ${kinSectionNamed(shell, "will see Tasks, Money, Clients, Files and Settings, use every agent in their own chats with it, and confirm what you can. Only you can change who is a co-owner.")}`,
         confirm: "Make co-owner",
       }
     : {

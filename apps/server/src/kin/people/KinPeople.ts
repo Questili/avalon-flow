@@ -96,7 +96,14 @@ import { KinRecords, type Writer } from "../work/KinRecords.ts";
 import { placeRefusals } from "../work/ownerWork.ts";
 import { KIN_OWNER_LEVEL, placesOf, viewerOfPeople } from "../work/teamView.ts";
 import { shellFor } from "../shell/listSections.ts";
-import { accessOf, accessSql, isOwnerHimself, mayActAsOwner, ownerLevel } from "./KinAccess.ts";
+import {
+  accessOf,
+  accessSql,
+  isOwnerHimself,
+  isOwnerLevelSql,
+  mayActAsOwner,
+  ownerLevel,
+} from "./KinAccess.ts";
 import { KIN_DEFAULT_QUIET_HOURS, stillAway, storedWorkHours } from "../triggers/quietHours.ts";
 import { profileSets } from "./profileFields.ts";
 import { reholdAfter, validZone } from "../triggers/quietHold.ts";
@@ -565,7 +572,6 @@ export const make = Effect.gen(function* () {
     yield* sql`UPDATE kin_people
       SET access = COALESCE(json_extract(removed_access_json, '$.access'), access),
         sees_clients = COALESCE(json_extract(removed_access_json, '$.clients'), sees_clients),
-        sees_docs = COALESCE(json_extract(removed_access_json, '$.docs'), sees_docs),
         sees_money = COALESCE(json_extract(removed_access_json, '$.money'), sees_money),
         removed_access_json = NULL, removed_at = NULL
       WHERE org_id = ${orgId} AND person_id = ${personId}`.pipe(
@@ -692,9 +698,9 @@ export const make = Effect.gen(function* () {
                 (yield* level(identity.owner.orgId, KinPersonId.make(chooser))));
             const sees = granted ? chosen.value : KIN_NEW_TEAMMATE_SEES;
             yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access,
-            sees_clients, sees_docs, sees_money)
+            sees_clients, sees_money)
           VALUES (${personId}, ${orgId}, ${handle}, ${row.display_name}, ${DateTime.formatIso(DateTime.makeUnsafe(now))}, 'member',
-            ${sees.clients ? 1 : 0}, ${sees.docs ? 1 : 0}, ${sees.money ? 1 : 0})`.pipe(
+            ${sees.clients ? 1 : 0}, ${sees.money ? 1 : 0})`.pipe(
               Effect.mapError(toPersistenceSqlError("KinPeople.insertPerson")),
             );
           }
@@ -843,19 +849,22 @@ export const make = Effect.gen(function* () {
     // A member reads who is on the team, as their profiles already say, and who the owner is;
     // everyone else's access and places stay the owner's.
     if (!full) {
-      const apart: Array<KinPersonId> = [];
-      for (const one of people)
-        if (
-          (yield* Reach.mayReach(
-            orgId,
-            Reach.person(caller.personId),
-            Reach.person(one.personId),
-          ).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-            Effect.mapError(toPersistenceSqlError("KinPeople.apart")),
-          )) === "restricted"
-        )
-          apart.push(one.personId);
+      // Who this teammate may not message, as `Reach.mayReach` answers "restricted": both live,
+      // neither owner level, and a live limit on the pair, in one read.
+      const apart = yield* sql<{ personId: KinPersonId }>`SELECT p.person_id AS "personId"
+          FROM kin_people p JOIN kin_people c ON c.org_id = p.org_id
+            AND c.person_id = ${caller.personId}
+          WHERE p.org_id = ${orgId} AND p.person_id <> c.person_id
+            AND p.removed_at IS NULL AND c.removed_at IS NULL
+            AND NOT ${sql.literal(isOwnerLevelSql("p"))} AND NOT ${sql.literal(isOwnerLevelSql("c"))}
+            AND EXISTS (SELECT 1 FROM kin_reach_limits rl WHERE rl.org_id = p.org_id
+              AND rl.one_kind = 'person' AND rl.other_kind = 'person' AND rl.lifted_at IS NULL
+              AND ((rl.one_id = c.person_id AND rl.other_id = p.person_id)
+                OR (rl.one_id = p.person_id AND rl.other_id = c.person_id)))
+          ORDER BY p.handle, p.person_id`.pipe(
+        Effect.map((found) => found.map((row) => row.personId)),
+        Effect.mapError(toPersistenceSqlError("KinPeople.apart")),
+      );
       return {
         people: people.map(({ access, ...one }) => ({
           ...one,
@@ -893,7 +902,8 @@ export const make = Effect.gen(function* () {
     return {
       personId,
       clients: places.clients,
-      docs: places.docs,
+      // Files is everyone's; kept on the wire for apps that still show the switch.
+      docs: true,
       money: places.money,
       leads: places.leads,
     } satisfies KinPersonPlaces;
@@ -1351,8 +1361,8 @@ export const make = Effect.gen(function* () {
           if (before === null) {
             // Removed, they hold no level anywhere; what they had is kept for a new link to restore.
             yield* sql`UPDATE kin_people SET removed_access_json = json_object('access', access,
-                'clients', sees_clients, 'docs', sees_docs, 'money', sees_money),
-                access = 'member', sees_clients = 1, sees_docs = 1, sees_money = 0,
+                'clients', sees_clients, 'money', sees_money),
+                access = 'member', sees_clients = 1, sees_money = 0,
                 removed_at = ${now}
               WHERE org_id = ${input.orgId} AND person_id = ${input.personId}`.pipe(
               Effect.mapError(toPersistenceSqlError("KinPeople.removeAccessReset")),
@@ -1845,7 +1855,7 @@ export const make = Effect.gen(function* () {
       access,
       places: all
         ? { clients: true, docs: true, money: true }
-        : { clients: places.clients, docs: places.docs, money: places.money },
+        : { clients: places.clients, docs: true, money: places.money },
       leads: places.leads,
       refused,
       shell: yield* shellFor(
@@ -1887,7 +1897,6 @@ export const make = Effect.gen(function* () {
           const kept = yield* sql`UPDATE kin_people SET removed_access_json = json_set(
                 removed_access_json,
                 '$.clients', COALESCE(${flag(input.clients)}, json_extract(removed_access_json, '$.clients')),
-                '$.docs', COALESCE(${flag(input.docs)}, json_extract(removed_access_json, '$.docs')),
                 '$.money', COALESCE(${flag(input.money)}, json_extract(removed_access_json, '$.money')))
             WHERE org_id = ${input.orgId} AND person_id = ${input.personId}
               AND removed_at IS NOT NULL AND removed_access_json IS NOT NULL
@@ -1900,7 +1909,6 @@ export const make = Effect.gen(function* () {
           }
           const changed = yield* sql`UPDATE kin_people SET
               sees_clients = COALESCE(${flag(input.clients)}, sees_clients),
-              sees_docs = COALESCE(${flag(input.docs)}, sees_docs),
               sees_money = COALESCE(${flag(input.money)}, sees_money)
             WHERE org_id = ${input.orgId} AND person_id = ${input.personId}
             RETURNING person_id`.pipe(

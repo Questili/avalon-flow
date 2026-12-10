@@ -108,7 +108,8 @@ export const KinMessageFileChip = Schema.Union([
   Schema.TaggedStruct("trashed", {
     id: KinFileId,
     name: KinTrimmedText,
-    daysLeft: NonNegativeInt,
+    /** Absent while it is kept until a person deletes it (`KinFileItem.trashed`). */
+    daysLeft: Schema.optional(NonNegativeInt),
     restorable: Schema.Boolean,
   }),
   Schema.TaggedStruct("gone", { id: KinFileId }),
@@ -1524,9 +1525,10 @@ export const KinChatStopAllResult = Schema.Struct({
 export type KinChatStopAllResult = typeof KinChatStopAllResult.Type;
 
 /**
- * During a company pause, the work still running: the agents whose runs no stop has reached, and
- * whether work with no agent (memory tidy-up, scheduled routines) still runs too. `hiddenAgents`
- * counts running agents left out of `agents` because the reader may not see them.
+ * During a company pause, the work still running: the agents with a run that hasn't ended yet, even
+ * one already asked to stop, and whether work with no agent (memory tidy-up, scheduled routines)
+ * still runs too. `hiddenAgents` counts running agents left out of `agents` because the reader may
+ * not see them.
  */
 export const KinStillRunning = Schema.Struct({
   agents: Schema.Array(KinAgentId),

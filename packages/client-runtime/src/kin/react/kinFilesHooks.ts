@@ -2,6 +2,7 @@ import { useAtomSet, useAtomSubscribe, useAtomValue } from "@effect/atom-react";
 import type {
   KinAttachment,
   KinFileId,
+  KinRecordKey,
   KinFileItem,
   KinFilePlanId,
   KinFileStep,
@@ -18,7 +19,6 @@ import {
   kinFilesEmptied,
   kinFilesOutcome,
   kinFilesRefusal,
-  kinFilesSwitch,
   type KinFileChangeKind,
   type KinFilesOutcome,
 } from "../kinFiles.ts";
@@ -43,9 +43,27 @@ export function makeKinFilesHooks<R, ER>(
   /** Changes made from this app, so a search on screen asks again after one. */
   const changedAtom = Atom.make(0).pipe(Atom.keepAlive);
 
-  /** Whether this host serves Files, from the top folder's read; the switch is the host's own. */
-  function useKinFilesOn({ environmentId, orgId }: KinScreenTarget) {
-    return kinFilesSwitch(useAtomValue(files.list({ environmentId, input: { orgId } })));
+  /** Files' change key for this company: it moves whenever something this viewer sees changes. */
+  function useKinFilesRev({ environmentId, orgId }: KinScreenTarget) {
+    return useAtomValue(files.rev(JSON.stringify([environmentId, orgId])));
+  }
+
+  /**
+   * The files filed under one client or project, as its page lists them: empty until something
+   * is filed there, or when this viewer can't open its folder.
+   */
+  function useKinFilesUnder({ environmentId, orgId }: KinScreenTarget, filedUnder: KinRecordKey) {
+    return useAtomValue(files.list({ environmentId, input: { orgId, filedUnder } }));
+  }
+
+  /** One item by id, with its path and where its bytes open. */
+  function useKinFileItem({ environmentId, orgId }: KinScreenTarget, id: KinFileId) {
+    return useAtomValue(files.item({ environmentId, input: { orgId, id } }));
+  }
+
+  /** One file's own Activity lines: its versions, each with who saved it (`kinFileVersions`). */
+  function useKinFileLines({ environmentId, orgId }: KinScreenTarget, fileId: KinFileId) {
+    return useAtomValue(files.activity({ environmentId, input: { orgId, fileId, limit: 50 } }));
   }
 
   /**
@@ -64,6 +82,7 @@ export function makeKinFilesHooks<R, ER>(
       restore: useAtomCommand(files.restore, quiet),
       emptyTrash: useAtomCommand(files.emptyTrash, quiet),
       undo: useAtomCommand(files.undo, quiet),
+      bringBack: useAtomCommand(files.bringBack, quiet),
     };
     const bump = useAtomSet(changedAtom);
     const settle = (
@@ -123,8 +142,23 @@ export function makeKinFilesHooks<R, ER>(
         settle("trash", await run.trash({ environmentId, input: { orgId, ids } }), null),
       restore: async (ids: ReadonlyArray<KinFileId>) =>
         settle("restore", await run.restore({ environmentId, input: { orgId, ids } }), null),
-      undo: async (batchId: string) =>
-        settle("undo", await run.undo({ environmentId, input: { orgId, batchId } }), null),
+      /** `plan` answers the "who would see it" question an earlier Undo asked. */
+      undo: async (batchId: string, plan?: KinFilePlanId) =>
+        settle(
+          "undo",
+          await run.undo({
+            environmentId,
+            input: { orgId, batchId, ...(plan === undefined ? {} : { plan }) },
+          }),
+          null,
+        ),
+      /** An earlier version of the file, by its Versions line, as a new version Undo can take back. */
+      bringBack: async (fileId: KinFileId, version: string) =>
+        settle(
+          "bringBack",
+          await run.bringBack({ environmentId, input: { orgId, fileId, version } }),
+          null,
+        ),
       /** `count` is what the confirm named; the host refuses if Trash changed since. */
       emptyTrash: async (count: number): Promise<KinFilesOutcome> => {
         const answer = await run.emptyTrash({ environmentId, input: { orgId, count } });
@@ -199,7 +233,14 @@ export function makeKinFilesHooks<R, ER>(
     };
   }
 
-  return { useKinFilesOn, useKinFilesChanges, useKinFilesSearch };
+  return {
+    useKinFilesRev,
+    useKinFilesUnder,
+    useKinFileItem,
+    useKinFileLines,
+    useKinFilesChanges,
+    useKinFilesSearch,
+  };
 }
 
 export type KinFilesHooks = ReturnType<typeof makeKinFilesHooks>;

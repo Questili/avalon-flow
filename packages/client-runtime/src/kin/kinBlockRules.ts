@@ -383,7 +383,7 @@ const sectionLabel = {
   deals: "Deals",
   money: "Money",
   invoices: "Invoices",
-  docs: "Docs",
+  docs: "Files",
 };
 const sectionCopy = (section: (typeof KIN_BLOCK_SECTION_IDS)[number]) => {
   const label = sectionLabel[section];
@@ -430,7 +430,7 @@ export const KIN_BLOCK_DETAILS = {
     approved_only: says(approvedOnly),
     already_written: title(
       "Already made at approval",
-      "Avalon Flow wrote this one itself when it was approved: it is in Docs.",
+      "Avalon Flow wrote this one itself when it was approved: it is in Files.",
     ),
     post_first: title("Approved post not saved yet", "Save the approved post first."),
     one_entry: title(
