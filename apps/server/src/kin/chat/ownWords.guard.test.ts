@@ -19,7 +19,7 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "kin/arrivals/proposeMailRule.ts": [0, 2, 0, OWN_WORD],
   "kin/blocks/KinBlocks.ts": [0, 4, 0, SHOWN],
   "kin/chat/KinChatRepository.ts": [2, 0, 0, SHOWN],
-  "kin/chat/KinChatService.ts": [5, 0, 0, SHOWN],
+  "kin/chat/KinChatService.ts": [6, 0, 0, SHOWN],
   "kin/chat/KinGroups.ts": [1, 0, 0, SHOWN],
   "kin/chat/inboxGroupRows.ts": [1, 0, 0, SHOWN],
   "kin/chat/messageView.ts": [1, 0, 0, SHOWN],
