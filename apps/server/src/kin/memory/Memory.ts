@@ -782,10 +782,9 @@ const make = Effect.gen(function* () {
   );
 
   /**
-   * Swaps a staged folder in for `target` with two renames; a reader sees old, new or none. Staged
-   * beside `target` (EXDEV), where a turn can't write, and rename never follows a link at its last
-   * name. The old one leaves with the staging folder, or with `park` stays there, its `.git` moved
-   * across, until every wake-up in `protects` has ended (`sweepParked`).
+   * Swaps a staged folder in for `target` by rename (never follows a link), staged beside it where
+   * no turn writes. With `park` the old folder, its `.git` too, stays until every wake-up in
+   * `protects` ends; the new one always gets the server's repo, never a turn's planted hooks.
    */
   const swapFolder = <E>(
     orgId: KinOrgId,
@@ -829,8 +828,6 @@ const make = Effect.gen(function* () {
                 yield* encodeProtects(park.protects),
               );
             if (existing) yield* fs.rename(target, old);
-            if (existing && park !== undefined)
-              yield* carryGit(orgId, old, read, path.join(staging, "fresh.git"));
             yield* fs.rename(read, target);
             if (park === undefined) yield* discard(orgId, staging);
           }),
@@ -845,8 +842,8 @@ const make = Effect.gen(function* () {
     );
   /**
    * After a parked swap stopped early: true when it had landed (the new folder is in place), so
-   * the old one stays parked for the turn in it. Otherwise that folder goes back where it was,
-   * with its `.git` if `carryGit` had moved it, rather than leaving with the staging folder.
+   * the old one stays parked for the turn in it. Otherwise that folder goes back where it was
+   * rather than leaving with the staging folder.
    */
   const settleParked = Effect.fn("Memory.settleParked")(function* (
     staging: string,
@@ -859,62 +856,8 @@ const make = Effect.gen(function* () {
       );
     const old = path.join(staging, "old");
     if (!(yield* there(path.join(staging, "read")))) return yield* there(old);
-    yield* putBack(staging, target);
+    if ((yield* there(old)) && !(yield* there(target))) yield* fs.rename(old, target);
     return false;
-  });
-  /**
-   * After a failed parked swap: the running turn's folder goes back where it was, with its `.git`
-   * if `carryGit` had moved it, rather than leaving with the staging folder.
-   */
-  const putBack = Effect.fn("Memory.putBack")(function* (staging: string, target: string) {
-    const old = path.join(staging, "old");
-    const there = (at: string) =>
-      fs.lstat(at).pipe(
-        Effect.as(true),
-        Effect.orElseSucceed(() => false),
-      );
-    if (!(yield* there(old)) || (yield* there(target))) return;
-    if ((yield* there(path.join(staging, "fresh.git"))) && !(yield* there(path.join(old, ".git"))))
-      yield* fs
-        .rename(path.join(staging, "read", ".git"), path.join(old, ".git"))
-        .pipe(Effect.ignore);
-    yield* fs.rename(old, target);
-  });
-  /**
-   * Moves the old folder's `.git` into the new one. Both now sit in the server's staging folder,
-   * out of the turn's reach, so the lstat after the rename sees what stays; a link is dropped
-   * unfollowed and the fresh repo kept.
-   */
-  const carryGit = Effect.fn("Memory.carryGit")(function* (
-    orgId: KinOrgId,
-    old: string,
-    read: string,
-    fresh: string,
-  ) {
-    // `old` is in staging now, so this sees what stays: a link there would carry its target's `.git`.
-    if ((yield* fs.lstat(old)).type !== "Directory") {
-      yield* Effect.logWarning(
-        "Kin memory checkout did not carry .git from a folder that was not a folder",
-        {
-          orgId,
-        },
-      );
-      return;
-    }
-    const git = path.join(read, ".git");
-    yield* fs.rename(git, fresh);
-    const carried = yield* fs.rename(path.join(old, ".git"), git).pipe(
-      Effect.as(true),
-      Effect.orElseSucceed(() => false),
-    );
-    if (carried && (yield* fs.lstat(git)).type === "Directory") return;
-    if (carried) {
-      yield* Effect.logWarning("Kin memory checkout dropped a .git that was not a folder", {
-        orgId,
-      });
-      yield* fs.remove(git);
-    }
-    yield* fs.rename(fresh, git);
   });
   /**
    * Removes every parked folder none of whose wake-ups still runs: by its pin here or its row.

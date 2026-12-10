@@ -1580,15 +1580,16 @@ it.live.each(["cold", "warm"] as const)(
             expect(
               (yield* memory.readItemQuietly(orgA, itemId, { lead, wakeup: "shared" })).body,
             ).not.toContain("Second version.");
-            // The first turn's working directory is the same folder, moved aside, with its repo
-            // carried into the new one.
+            // The first turn's working directory is the same folder, moved aside with its own repo;
+            // the new one has the server's.
             const parked = (yield* fs.readDirectory(`${root}/state/a`)).filter((entry) =>
               entry.startsWith("memory-read-lead-a.parked-"),
             );
             expect(parked).toHaveLength(1);
             expect((yield* fs.stat(`${root}/state/a/${parked[0]}/old`)).ino).toEqual(cwd);
             expect(yield* fs.readFileString(`${root}/state/a/${parked[0]}/old/${note}`)).toBe(old);
-            expect((yield* fs.stat(`${owner.read}/.git`)).ino).toEqual(gitIno);
+            expect((yield* fs.stat(`${root}/state/a/${parked[0]}/old/.git`)).ino).toEqual(gitIno);
+            expect((yield* fs.stat(`${owner.read}/.git`)).ino).not.toEqual(gitIno);
           }),
         );
         yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE org_id = ${orgA}`;
@@ -2086,6 +2087,44 @@ it.live("a folder a turn made unreadable never blocks a later prepare", () =>
     expect(aside.length).toBeLessThanOrEqual(1);
     // Lets the test's own temporary folder be removed.
     for (const entry of aside) yield* fs.chmod(`${root}/state/a/${entry}/old/locked`, 0o700);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+  ),
+);
+
+it.live("a refresh beside a running turn never hands its .git to the next turn", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const vcs = yield* VcsProcess.VcsProcess;
+    const { read, outside } = yield* refreshBesideATurn({
+      // The running turn plants config and a hook git runs on every ref update.
+      plant: (read, outside) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          yield* fs.writeFileString(
+            `${read}/.git/config`,
+            `[core]\n\tfsmonitor = ${outside}/planted.sh\n`,
+            { flag: "a" },
+          );
+          yield* fs.makeDirectory(`${read}/.git/hooks`, { recursive: true });
+          yield* fs.writeFileString(
+            `${read}/.git/hooks/reference-transaction`,
+            `#!/bin/sh\necho ran >> "${outside}/ran.txt"\n`,
+          );
+          yield* fs.chmod(`${read}/.git/hooks/reference-transaction`, 0o755);
+        }),
+    });
+    expect(yield* fs.readFileString(`${read}/.git/config`)).not.toContain("planted");
+    expect(yield* fs.exists(`${read}/.git/hooks/reference-transaction`)).toBe(false);
+    // A ref update in the new copy, as the server's checkpoints make one.
+    const git = (args: ReadonlyArray<string>) =>
+      vcs
+        .run({ operation: "Test.serverGit", command: "git", cwd: read, args, stdin: "invented\n" })
+        .pipe(Effect.map(({ stdout }) => stdout.trim()));
+    const blob = yield* git(["hash-object", "-w", "--stdin"]);
+    yield* git(["update-ref", "refs/kin-test/probe", blob]);
+    expect(yield* fs.exists(`${outside}/ran.txt`)).toBe(false);
   }).pipe(
     Effect.scoped,
     Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
