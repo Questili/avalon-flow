@@ -414,23 +414,37 @@ export const KinVisual = memo(function KinVisual(props: {
           </Pressable>
         ) : null}
       </View>
-      <View style={{ height }} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+      {/* Waiting, the box holds only its notice; the page draws out of sight meanwhile, so its
+          height is known and the box takes it in one step after the tap. */}
+      <View
+        style={waits && showing ? undefined : { height }}
+        onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+      >
         {showing && !inView ? null : showing ? (
-          <KinVisualWebView
-            key={`${uri}:${attempt}`}
-            uri={uri}
-            title={title}
-            onHeight={(next) => {
-              measuredHeights.set(attachmentId, next);
-              if (!frozen) setContentHeight(next);
-            }}
-            onWaits={() => setWaits(true)}
-            onBlockedHost={(host) => {
-              // A waiting page asks for nothing: the tap below is what lets it load.
-              if (!declined && !waits) setBlocked((held) => held ?? host);
-            }}
-            onLoadError={() => setFailed("once")}
-          />
+          <View
+            pointerEvents={waits ? "none" : "auto"}
+            style={
+              waits
+                ? { position: "absolute", left: 0, right: 0, top: 0, height: 160, opacity: 0 }
+                : { flex: 1 }
+            }
+          >
+            <KinVisualWebView
+              key={`${uri}:${attempt}`}
+              uri={uri}
+              title={title}
+              onHeight={(next) => {
+                measuredHeights.set(attachmentId, next);
+                if (!frozen) setContentHeight(next);
+              }}
+              onWaits={() => setWaits(true)}
+              onBlockedHost={(host) => {
+                // A waiting page asks for nothing: the tap below is what lets it load.
+                if (!declined && !waits) setBlocked((held) => held ?? host);
+              }}
+              onLoadError={() => setFailed("once")}
+            />
+          </View>
         ) : failed === "gone" ? (
           <View className="flex-1 items-center justify-center">
             <Text textRole="footnote" className="text-foreground-muted">
@@ -453,19 +467,19 @@ export const KinVisual = memo(function KinVisual(props: {
             <AppActivityIndicator />
           </View>
         )}
+        {waits && showing ? (
+          <KinVisualOutsideWaits
+            environmentId={props.environmentId}
+            orgId={props.orgId}
+            attachmentId={attachmentId}
+            onLoaded={() => {
+              setWaits(false);
+              // The same address now answers with the page's outside sources.
+              setAttempt((value) => value + 1);
+            }}
+          />
+        ) : null}
       </View>
-      {waits && showing ? (
-        <KinVisualOutsideWaits
-          environmentId={props.environmentId}
-          orgId={props.orgId}
-          attachmentId={attachmentId}
-          onLoaded={() => {
-            setWaits(false);
-            // The same address now answers with the page's outside sources.
-            setAttempt((value) => value + 1);
-          }}
-        />
-      ) : null}
       {asking && blocked !== null ? (
         <KinVisualHostAsk
           key={blocked}

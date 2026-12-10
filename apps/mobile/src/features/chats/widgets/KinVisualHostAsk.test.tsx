@@ -315,8 +315,9 @@ async function stack(shown: ReadonlyArray<Shown>) {
         });
       }),
     frameHeight: (index: number) =>
-      host.querySelector(`[data-frame="${uri(index)}"]`)!.parentElement!.parentElement!.style
-        .height,
+      // The WebView's own view, the wrapper that hides a waiting page, then the box.
+      host.querySelector(`[data-frame="${uri(index)}"]`)!.parentElement!.parentElement!
+        .parentElement!.style.height,
     show: (next: ReadonlyArray<Shown>) => act(async () => root.render(visuals(next))),
     tap: () => act(async () => allow().click()),
     wait: (ms: number) => act(async () => vi.advanceTimersByTime(ms)),
@@ -382,8 +383,11 @@ it("takes no tap when a visual above moves anyway, until the row has sat still a
 it("offers one tap when the server says the page waits, and reloads it once the tap is kept", async () => {
   place.sealed = false;
   await using screen = await stack(two("waits"));
+  await screen.post(1, { type: "height", height: 240 });
   await screen.post(1, { type: "waits" });
   expect(screen.host.textContent).toContain(KIN_OUTSIDE_MEDIA_COPY.page.waits);
+  // Waiting, the box holds only its notice: no fixed height, and the notice is inside it.
+  expect(screen.frameHeight(1)).toBe("");
   // A waiting page asks for no host: its tap is the one way it loads from outside.
   place.sealed = true;
   await screen.post(1, { type: "blocked", host: "tiles.example.com" });
@@ -394,4 +398,6 @@ it("offers one tap when the server says the page waits, and reloads it once the 
   await act(async () => load.click());
   expect(tapped).toEqual(["waits-lower"]);
   expect(screen.host.textContent).not.toContain(KIN_OUTSIDE_MEDIA_COPY.page.waits);
+  // Straight to the height the hidden page measured.
+  expect(screen.frameHeight(1)).toBe("240px");
 });

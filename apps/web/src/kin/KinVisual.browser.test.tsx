@@ -4,18 +4,42 @@ import { KIN_CARD_COPY } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import { KIN_OUTSIDE_MEDIA_COPY } from "@t3tools/client-runtime/kin/kinOutsideMedia";
 import { KIN_SETTLE_MS } from "@t3tools/client-runtime/kin/react/kinSettled";
 import { EnvironmentId, KinOrgId } from "@t3tools/contracts";
+import {
+  KIN_VISUAL_OPEN,
+  kinVisualContentSecurityPolicy,
+  kinVisualOuterDocument,
+  kinVisualPageDocument,
+} from "@t3tools/shared/kinVisual";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { commands, page } from "vite-plus/test/browser";
+
+declare module "vite-plus/test/browser" {
+  interface BrowserCommands {
+    /** Defined in kinBrowserCommands.ts: answers these exact addresses as a server would. */
+    routeAnswers: (
+      answers: ReadonlyArray<{
+        readonly url: string;
+        readonly headers: Readonly<Record<string, string>>;
+        readonly body: string;
+      }>,
+    ) => Promise<void>;
+    /** Resolves once the newest frame at this address has loaded, its pictures included. */
+    frameLoaded: (url: string) => Promise<void>;
+    /** How many times an address answered by routeAnswers was asked for. */
+    routedHits: (url: string) => Promise<number>;
+  }
+}
 
 const host = vi.hoisted(() => ({
   allowed: [] as string[],
   sealed: true,
   tapped: [] as string[],
   stillWaits: false,
+  url: "about:blank",
 }));
 
 vi.mock("../assets/longLivedAssetUrls", () => ({
-  useLongLivedAssetUrl: () => ({ _tag: "Success", url: "about:blank" }),
+  useLongLivedAssetUrl: () => ({ _tag: "Success", url: host.url }),
 }));
 vi.mock("../assets/assetUrls", () => ({ useAssetUrlRefresh: () => async () => null }));
 
@@ -60,7 +84,9 @@ vi.mock("./kinClient", async (importOriginal) => {
 
 import { act, fakeTimers, render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
+import { getThemeSnapshot, setAppearanceMode } from "../hooks/useTheme";
 import { KinVisual } from "./KinVisual";
+import { CardFrame } from "./KinCards";
 
 interface Shown {
   readonly attachmentId: string;
@@ -265,36 +291,149 @@ it("keeps the tap offered and says so when the server kept the page waiting", as
   expect(loadOutside(view.screen)).toBeDefined();
 });
 
+const PAGE = "https://visual.kin.test/sales-by-region";
+const PIN = "https://tiles.example.com/pin.svg";
+// An invented chart the page draws itself, and one invented picture from outside.
+const SALES_PAGE = `<!doctype html><html><body style="margin:0;font:13px system-ui;color:var(--foreground)">
+<svg width="320" height="168" viewBox="0 0 320 168" role="img" aria-label="Sales by region">
+${[
+  ["North", 92],
+  ["South", 64],
+  ["East", 118],
+  ["West", 41],
+]
+  .map(
+    ([name, value], index) =>
+      `<rect x="${20 + index * 75}" y="${146 - Number(value)}" width="44" height="${value}" fill="var(--chart-${index + 1})"/><text x="${42 + index * 75}" y="162" text-anchor="middle" fill="currentColor">${name}</text><text x="${42 + index * 75}" y="${140 - Number(value)}" text-anchor="middle" fill="currentColor">${value}k</text>`,
+  )
+  .join("")}
+</svg>
+<p style="display:flex;align-items:center;gap:8px;margin:8px 0 0"><img src="${PIN}" width="32" height="32" alt="Map pin">Offices from tiles.example.com</p>
+</body></html>`;
+const PIN_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><path d="M16 2a10 10 0 0 0-10 10c0 8 10 18 10 18s10-10 10-18A10 10 0 0 0 16 2z" fill="#e5484d"/><circle cx="16" cy="12" r="4" fill="#fff"/></svg>`;
+
+/** The page as the server answers it: waiting (nothing from outside) or tapped and open. */
+const servePage = (waits: boolean) =>
+  commands.routeAnswers([
+    {
+      url: PAGE,
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "content-security-policy": kinVisualContentSecurityPolicy("outer"),
+      },
+      body: kinVisualOuterDocument(waits),
+    },
+    {
+      url: `${PAGE}?frame=1`,
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "content-security-policy": kinVisualContentSecurityPolicy(
+          "page",
+          waits ? [] : KIN_VISUAL_OPEN,
+        ),
+      },
+      body: kinVisualPageDocument(SALES_PAGE, waits ? [] : KIN_VISUAL_OPEN),
+    },
+    {
+      url: PIN,
+      headers: { "content-type": "image/svg+xml", "access-control-allow-origin": "*" },
+      body: PIN_SVG,
+    },
+  ]);
+
+async function realPage(attachmentId: string) {
+  host.url = PAGE;
+  host.sealed = false;
+  host.tapped = [];
+  host.stillWaits = false;
+  await servePage(true);
+  const screen = await render(
+    <AppAtomRegistryProvider>
+      <div className="mx-auto w-full max-w-2xl bg-background p-4 text-foreground">
+        <CardFrame label="Sales by region">
+          <KinVisual
+            environmentId={EnvironmentId.make("env-1")}
+            orgId={KinOrgId.make("org-1")}
+            visual={{ attachmentId, title: "Sales by region", height: 360 }}
+          />
+        </CardFrame>
+      </div>
+    </AppAtomRegistryProvider>,
+  );
+  const frame = () => screen.container.querySelector("iframe")!;
+  const box = () => frame().parentElement!;
+  return { screen, frame, box };
+}
+
+it("a waiting page's box holds only its notice, then takes the page's height in one step and loads the outside picture", async () => {
+  const view = await realPage("real-sales");
+  await using _screen = view.screen;
+  try {
+    await expect.poll(() => loadOutside(view.screen), { timeout: 10_000 }).toBeDefined();
+    // Only the notice: no empty frame above it, and nothing from outside was asked for.
+    const notice = loadOutside(view.screen)!.parentElement!;
+    expect(view.box().contains(notice)).toBe(true);
+    expect(view.box().style.height).toBe("");
+    expect(view.box().getBoundingClientRect().height).toBeLessThan(80);
+    expect(await commands.routedHits(PIN)).toBe(0);
+    // The hidden page has measured itself meanwhile.
+    await expect.poll(() => view.frame().getAttribute("src")).toContain(PAGE);
+    const heights: Array<number> = [];
+    const watched = view.box();
+    const watch = new ResizeObserver(() => heights.push(watched.getBoundingClientRect().height));
+    await servePage(false);
+    await act(() => loadOutside(view.screen)!.click());
+    watch.observe(watched);
+    await expect.poll(() => commands.routedHits(PIN), { timeout: 10_000 }).toBe(1);
+    await expect.poll(() => watched.style.height).not.toBe("");
+    const drawn = watched.getBoundingClientRect().height;
+    // The page's own height, well past the notice's, reached in one step: no default box between.
+    expect(drawn).toBeGreaterThan(150);
+    expect(new Set(heights.map(Math.round))).toEqual(new Set([Math.round(drawn)]));
+    watch.disconnect();
+  } finally {
+    host.url = "about:blank";
+  }
+});
+
 it.runIf(SHOTS !== undefined)(
-  "draws a page waiting for its tap and loaded, light and dark, narrow and wide",
+  "draws a real page waiting for its tap and loaded, light and dark, narrow and wide",
   async () => {
     const still = document.createElement("style");
     still.textContent = "*,*::before,*::after{transition:none!important}";
     document.head.append(still);
-    for (const width of [390, 1100]) {
-      await page.viewport(width, 520);
-      for (const dark of [false, true]) {
-        document.documentElement.classList.toggle("dark", dark);
-        for (const state of ["waiting", "loaded"] as const) {
-          const view = await visual(
-            [{ attachmentId: `shot-${width}-${dark}-${state}`, height: 160 }],
-            false,
-          );
-          view.screen.container.className = "mx-auto max-w-2xl bg-background p-4 text-foreground";
-          await view.post({ type: "waits" });
-          if (state === "loaded") {
-            await act(() => loadOutside(view.screen)!.click());
-            await expect.poll(() => loadOutside(view.screen)).toBeUndefined();
+    const mode = getThemeSnapshot().appearanceMode;
+    try {
+      for (const width of [390, 1100]) {
+        await page.viewport(width, 520);
+        for (const dark of [false, true]) {
+          // The app's own setting, so the page gets the theme the app would send it.
+          setAppearanceMode(dark ? "dark" : "light");
+          for (const state of ["waiting", "loaded"] as const) {
+            const view = await realPage(`shot-${width}-${dark}-${state}`);
+            await expect.poll(() => loadOutside(view.screen), { timeout: 10_000 }).toBeDefined();
+            if (state === "loaded") {
+              const asked = await commands.routedHits(PIN);
+              await servePage(false);
+              await act(() => loadOutside(view.screen)!.click());
+              await expect
+                .poll(() => commands.routedHits(PIN), { timeout: 10_000 })
+                .toBe(asked + 1);
+              await expect.poll(() => view.box().style.height).not.toBe("");
+              await commands.frameLoaded(`${PAGE}?frame=1`);
+            }
+            await page.screenshot({
+              path: `${SHOTS}/page-${state}-${dark ? "dark" : "light"}-${width}.png`,
+              element: view.screen.container,
+            });
+            await view.screen[Symbol.asyncDispose]();
           }
-          await page.screenshot({
-            path: `${SHOTS}/page-${state}-${dark ? "dark" : "light"}-${width}.png`,
-            element: view.screen.container,
-          });
-          await view.screen[Symbol.asyncDispose]();
         }
       }
+    } finally {
+      setAppearanceMode(mode);
+      still.remove();
+      host.url = "about:blank";
     }
-    document.documentElement.classList.remove("dark");
-    still.remove();
   },
 );

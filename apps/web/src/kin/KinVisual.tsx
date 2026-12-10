@@ -460,13 +460,23 @@ export function KinVisual(props: {
           </Tooltip>
         )}
       </div>
-      <div ref={observeBox} style={{ height }}>
+      {/* Waiting, the box holds only its notice; the page draws out of sight meanwhile, so its
+          height is known and the box takes it in one step after the tap. */}
+      <div
+        ref={observeBox}
+        className={waits ? "relative" : undefined}
+        style={waits ? undefined : { height }}
+      >
         {loaded !== null ? (
           <KinVisualFrame
             key={attempt}
             src={loaded}
             title={title}
-            className="block size-full border-0"
+            className={
+              waits
+                ? "pointer-events-none invisible absolute inset-x-0 top-0 block h-40 w-full border-0"
+                : "block size-full border-0"
+            }
             onHeight={(next) => {
               measuredHeights.set(attachmentId, next);
               if (!frozen) setContentHeight(next);
@@ -495,19 +505,19 @@ export function KinVisual(props: {
             Loading…
           </p>
         )}
+        {waits && loaded !== null ? (
+          <KinVisualOutsideWaits
+            environmentId={props.environmentId}
+            orgId={props.orgId}
+            attachmentId={attachmentId}
+            onLoaded={() => {
+              setWaits(false);
+              // The same URL now answers with the page's outside sources.
+              setAttempt((value) => value + 1);
+            }}
+          />
+        ) : null}
       </div>
-      {waits && loaded !== null ? (
-        <KinVisualOutsideWaits
-          environmentId={props.environmentId}
-          orgId={props.orgId}
-          attachmentId={attachmentId}
-          onLoaded={() => {
-            setWaits(false);
-            // The same URL now answers with the page's outside sources.
-            setAttempt((value) => value + 1);
-          }}
-        />
-      ) : null}
       {asking && blocked !== null ? (
         <KinVisualBlockedHost
           key={blocked}
