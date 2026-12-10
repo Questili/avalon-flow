@@ -8,6 +8,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Command, Flag, GlobalFlag } from "effect/cli";
@@ -27,8 +28,15 @@ import {
   type ClearAllChatsReport,
   runClearInTransaction,
 } from "../chat/clearAllChats.ts";
-import { applySweep, planSweep, type SweepFile, type SweepPlan } from "../chat/sweepFiles.ts";
+import {
+  applySweep,
+  type BackupCheck,
+  planSweep,
+  type SweepFile,
+  type SweepPlan,
+} from "../chat/sweepFiles.ts";
 import { kinMigrations } from "../persistence/KinMigrations.ts";
+import { sha256Hex } from "../shortHash.ts";
 
 const fail = (message: string) => Effect.fail(new ClearAllChatsError({ message }));
 const isClearError = Schema.is(ClearAllChatsError);
@@ -39,6 +47,8 @@ const SERVER_RUNNING =
   "Avalon Flow's server is running on this database. Stop it first (in a kin shell: systemctl --user stop kin-server), then run this again. Nothing was changed.";
 const LEFT_ON_DISK =
   "Their old conversations stay in T3's database and their transcripts in the providers' session folders, on disk; nothing in Avalon Flow reads them again.";
+
+const DRY_RUN_PREFIX = "kin-clear-all-dry-run-";
 
 /** A folder something else writes, replaces or empties: a backup must be outside all of them. */
 export type ManagedRoot = { readonly label: string; readonly path: string };
@@ -116,11 +126,20 @@ type Backup = { readonly folder: string; readonly database: string; readonly att
 const locateBackup = Effect.fn("kin.chats.locateBackup")(function* (
   backup: string,
   roots: ReadonlyArray<ManagedRoot>,
+  dbPath: string,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const real = (file: string) =>
-    fs.realPath(file).pipe(Effect.orElseSucceed(() => path.resolve(file)));
+  // A path not made yet resolves through the nearest folder that is, links and all.
+  const real = (file: string): Effect.Effect<string> =>
+    fs.realPath(file).pipe(
+      Effect.catch(() => {
+        const parent = path.dirname(path.resolve(file));
+        return parent === path.resolve(file)
+          ? Effect.succeed(parent)
+          : real(parent).pipe(Effect.map((at) => path.join(at, path.basename(file))));
+      }),
+    );
   const resolved = yield* Effect.forEach(roots, (root) =>
     real(root.path).pipe(Effect.map((at) => ({ ...root, at }))),
   );
@@ -148,6 +167,17 @@ const locateBackup = Effect.fn("kin.chats.locateBackup")(function* (
   } satisfies Backup;
   yield* refuse("database", located.database);
   yield* refuse("attachments folder", located.attachments);
+  // A hard link passes every check above and is then changed with the live file.
+  const copy = yield* fs.stat(located.database);
+  const live = yield* fs.stat(dbPath);
+  if (copy.dev === live.dev && Option.getOrNull(copy.ino) === Option.getOrNull(live.ino))
+    return yield* fail(
+      `The backup database ${located.database} is the live database under another name (a hard link). Copy it, don't link it. ${BACKUP_HINT}`,
+    );
+  if (Option.getOrElse(copy.nlink, () => 1n) > 1n)
+    return yield* fail(
+      `The backup database ${located.database} has other names on disk (hard links), so it may change with them. Copy it, don't link it. ${BACKUP_HINT}`,
+    );
   return located;
 });
 
@@ -194,18 +224,36 @@ const checkBackup = Effect.fn("kin.chats.checkBackup")(function* (input: {
     );
 });
 
-/** Whether the backup holds `file` of the live attachments folder, at the same path and size. */
-const inBackup =
-  (attachmentsDir: string, backup: Backup) =>
-  (file: SweepFile): Effect.Effect<boolean, never, FileSystem.FileSystem | Path.Path> =>
-    Effect.gen(function* () {
+/**
+ * Whether the backup holds `file` of the live attachments folder: at the same path and size and
+ * not the same file on disk, up front; and, right before it is deleted, with the same SHA-256.
+ */
+const backupCheck = (
+  attachmentsDir: string,
+  backup: Backup,
+): BackupCheck<PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> => {
+  const present = Effect.fn("kin.chats.backupHolds")(function* (file: SweepFile) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const copy = path.join(backup.attachments, path.relative(attachmentsDir, file.path));
+    const info = yield* fs.stat(copy).pipe(Effect.option);
+    if (Option.isNone(info) || Number(info.value.size) !== file.bytes) return undefined;
+    const live = yield* fs.stat(file.path);
+    const linked =
+      info.value.dev === live.dev &&
+      Option.getOrNull(info.value.ino) === Option.getOrNull(live.ino);
+    return linked ? undefined : copy;
+  });
+  return {
+    present: (file) => present(file).pipe(Effect.map((copy) => copy !== undefined)),
+    same: Effect.fn("kin.chats.backupSame")(function* (file) {
+      const copy = yield* present(file);
+      if (copy === undefined) return false;
       const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const info = yield* fs
-        .stat(path.join(backup.attachments, path.relative(attachmentsDir, file.path)))
-        .pipe(Effect.option);
-      return Option.isSome(info) && Number(info.value.size) === file.bytes;
-    });
+      return sha256Hex(yield* fs.readFile(copy)) === sha256Hex(yield* fs.readFile(file.path));
+    }),
+  };
+};
 
 const printClear = Effect.fn("kin.chats.printClear")(function* (
   report: ClearAllChatsReport,
@@ -226,7 +274,7 @@ const printClear = Effect.fn("kin.chats.printClear")(function* (
     );
   for (const [at, count] of Object.entries(report.groupPointersLeft).toSorted())
     yield* Console.log(
-      `  Still naming a deleted group: ${count} in ${at} (history; the column can't be emptied, and nothing opens the group through it).`,
+      `  Still naming a deleted group: ${count} in ${at} (history, left as written; nothing opens the group through it).`,
     );
   const rows = report.tables.filter((row) => row.before > 0 || row.after > 0);
   const width = Math.max(...rows.map((row) => row.table.length), 5);
@@ -285,10 +333,14 @@ const finish = Effect.fn("kin.chats.finish")(function* (input: {
   const sql = yield* SqlClient.SqlClient;
   const plan = yield* planSweep(input.attachmentsDir);
   yield* printSweep(plan, false);
-  const swept = yield* applySweep(plan, inBackup(input.attachmentsDir, input.backup));
+  const swept = yield* applySweep(plan, backupCheck(input.attachmentsDir, input.backup));
   if (swept.missing.length > 0)
     return yield* fail(
       `The backup in ${input.backup.folder} lacks ${swept.missing.length} of the files to delete (first ${swept.missing[0]}), so none was deleted. Name a backup that holds them, then run: ${input.again}`,
+    );
+  if (swept.differs !== undefined)
+    return yield* fail(
+      `The backup's copy of ${swept.differs} isn't the same file (its content differs, or it is the same file linked), so the sweep stopped before deleting it; ${swept.removed} deleted before it. Name a backup that holds a copy, then run: ${input.again}`,
     );
   yield* Console.log(`Files deleted: ${swept.removed}.`);
   const failed = (step: string) => () =>
@@ -327,12 +379,14 @@ const dryRun = Effect.fn("kin.chats.dryRun")(function* (input: {
     const info = yield* fs.stat(`${input.dbPath}${suffix}`).pipe(Effect.option);
     if (Option.isSome(info)) bytes += Number(info.value.size);
   }
-  const directory = path.dirname(path.resolve(input.backup));
-  yield* Console.log(
-    `Copying the database (${formatBytes(bytes)}) into ${directory} for the dry run; the copy is removed when it ends.`,
-  );
-  const folder = yield* fs.makeTempDirectoryScoped({ directory, prefix: "kin-clear-all-dry-run-" });
+  const folder = yield* fs.makeTempDirectoryScoped({
+    directory: path.dirname(path.resolve(input.backup)),
+    prefix: DRY_RUN_PREFIX,
+  });
   yield* fs.chmod(folder, 0o700);
+  yield* Console.log(
+    `Copying the database (${formatBytes(bytes)}) into ${folder} for the dry run; the copy is removed when it ends, or by the next run if this one is stopped.`,
+  );
   const copy = path.join(folder, path.basename(input.dbPath));
   for (const suffix of ["", "-wal", "-shm"])
     if (yield* fs.exists(`${input.dbPath}${suffix}`))
@@ -388,7 +442,17 @@ export const runClearAllChats = Effect.fn("kin.chats.clearAll")(function* (input
   // The dry run writes nothing, the ownership lock file included, so it only looks.
   if (yield* ServerOwnership.serverOwnsState(input.serverRuntimeStatePath))
     return yield* fail(SERVER_RUNNING);
-  const located = yield* locateBackup(input.backup, input.managedRoots);
+  const located = yield* locateBackup(input.backup, input.managedRoots, input.dbPath);
+  // A dry run that was stopped left its copy of the database, with every chat, beside the backup.
+  const path = yield* Path.Path;
+  const beside = path.dirname(path.resolve(input.backup));
+  for (const name of (yield* fs.exists(beside)) ? yield* fs.readDirectory(beside) : [])
+    if (name.startsWith(DRY_RUN_PREFIX)) {
+      yield* Console.log(
+        `Removing a stopped dry run's copy of the database: ${path.join(beside, name)}`,
+      );
+      yield* fs.remove(path.join(beside, name), { recursive: true });
+    }
   const again = `kin chats clear-all --sweep-files --apply --backup "${input.backup}"`;
   if (!input.apply) {
     if (!input.sweepFiles) return yield* dryRun({ ...input, located });
@@ -440,7 +504,7 @@ export const runClearAllChats = Effect.fn("kin.chats.clearAll")(function* (input
 }, Effect.scoped);
 
 /** Folders the backup must stay out of: the live state, and those other jobs replace or empty. */
-const managedRoots = Effect.fn("kin.chats.managedRoots")(function* (baseDir: string) {
+export const managedRoots = Effect.fn("kin.chats.managedRoots")(function* (baseDir: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const home = yield* HostProcess.HomeDirectory;
@@ -464,7 +528,8 @@ const managedRoots = Effect.fn("kin.chats.managedRoots")(function* (baseDir: str
       path: env.KIN_UPDATE_BACKUPS ?? path.join(home, "kin-update-backups"),
     },
     { label: temp, path: "/tmp" },
-    { label: temp, path: env.TMPDIR ?? path.join(home, ".cache", "kin-tmp") },
+    { label: temp, path: path.join(home, ".cache", "kin-tmp") },
+    ...(env.TMPDIR === undefined ? [] : [{ label: temp, path: env.TMPDIR }]),
   ] satisfies ReadonlyArray<ManagedRoot>;
 });
 

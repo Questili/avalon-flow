@@ -177,6 +177,7 @@ import {
   actorCanSeeChat,
   personCanReadChat,
   repliesForViewer,
+  sightOf,
   taskChatRoleFor,
   visibleChatsForPerson,
 } from "./memberAccess.ts";
@@ -4708,14 +4709,17 @@ const make = Effect.gen(function* () {
         const keptReadable = Effect.fn("KinChatService.keptReadable")(
           function* (identity: PersonIdentity) {
             if (yield* billReadable(identity)) return true;
-            const chatId = yield* keptReaderChat(
+            const reader = yield* keptReaderChat(
               sql,
               identity.orgId,
               identity.personId,
               attachmentId,
             );
-            if (chatId === undefined) return false;
-            return yield* actorCanSeeChat(identity, chatId);
+            if (reader === undefined) return false;
+            // A deleted chat is seen as its row was: a task chat's file only while the task is.
+            return reader.standing === 1
+              ? yield* actorCanSeeChat(identity, reader.chatId)
+              : yield* sightOf(identity, reader.teamId, reader.taskRecordId);
           },
           Effect.provideService(SqlClient.SqlClient, sql),
           Effect.mapError(toPersistenceSqlError("KinChatService.attachmentReadable")),

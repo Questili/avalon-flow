@@ -90,7 +90,8 @@ export type KinRepeatRule = typeof KinRepeatRule.Type;
 
 /**
  * A file kept on an entry: one sent in chat, readable by whoever may read that chat. Once that
- * chat is cleared it has no chat or message, and opens to whoever sees an entry naming it.
+ * chat is cleared it has no chat or message, and opens for the people it opened for then
+ * (`kin_kept_file_readers`).
  */
 export const KinFileRef = Schema.Struct({
   attachmentId: TrimmedNonEmptyString,

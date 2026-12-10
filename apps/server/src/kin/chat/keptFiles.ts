@@ -5,6 +5,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { KIN_ATTACHMENT_ID_PREFIX } from "./attachmentIds.ts";
 import { actorCanSeeChat } from "./memberAccess.ts";
 import { memberReads } from "./sharing.ts";
+import { allLists } from "../work/registers.ts";
 
 /**
  * A chat's file that outlives its chat keeps two things the chat held: its name and type, and
@@ -96,10 +97,17 @@ export const heldFiles = Effect.fn("KinKeptFiles.heldFiles")(function* (
     UNION SELECT json_extract(profile_json, '$.logo.attachmentId') FROM kin_company_profile
       WHERE org_id = ${orgId} AND json_extract(profile_json, '$.logo.attachmentId') IN ${wanted}
     UNION SELECT json_extract(media_json, '$.attachmentId') FROM kin_social_posts
-      WHERE org_id = ${orgId} AND json_extract(media_json, '$.attachmentId') IN ${wanted}
-    UNION SELECT v.value FROM kin_records r, json_each(r.fields_json) f, json_each(f.value) v
-      WHERE r.org_id = ${orgId} AND f.type = 'array' AND v.value IN ${wanted}`;
-  return new Set(rows.map((row) => row.id));
+      WHERE org_id = ${orgId} AND json_extract(media_json, '$.attachmentId') IN ${wanted}`;
+  const held = new Set(rows.map((row) => row.id));
+  // Only a list's file fields hold files: each read over that list's entries, by its index.
+  for (const list of (yield* allLists(orgId)).values())
+    for (const field of list.fields.filter((one) => one.type === "file")) {
+      const entries = yield* sql<{ id: string }>`SELECT v.value AS id
+        FROM kin_records r, json_each(r.fields_json, ${`$."${field.key}"`}) v
+        WHERE r.org_id = ${orgId} AND r.register_id = ${list.id} AND v.value IN ${wanted}`;
+      for (const entry of entries) held.add(entry.id);
+    }
+  return held;
 });
 
 /**
@@ -150,10 +158,18 @@ export const keepFileAccess = Effect.fn("KinKeptFiles.keepFileAccess")(function*
     )
       seeing.push(member);
   if (seeing.length === 0) return;
+  // What sight of the chat rests on, for when its row is gone (`memberAccess.sightOf`).
+  const [chat] = yield* sql<{ teamId: string | null; taskRecordId: string | null }>`SELECT
+      team_id AS "teamId", task_record_id AS "taskRecordId" FROM kin_chats
+    WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
   // The message `KinChatRepository.attachmentChat` answers with for each file.
   for (const id of new Set(input.ids)) {
-    const [on] = yield* sql<{ chatId: string; messageId: string }>`SELECT a.chat_id AS "chatId",
-        a.message_id AS "messageId" FROM kin_message_attachments a
+    const [on] = yield* sql<{
+      chatId: string;
+      messageId: string;
+      seq: number;
+    }>`SELECT a.chat_id AS "chatId", a.message_id AS "messageId", m.seq AS seq
+      FROM kin_message_attachments a
       JOIN kin_messages m ON m.org_id = a.org_id AND m.message_id = a.message_id
       WHERE a.attachment_id = ${id} AND m.status <> 'deleted' LIMIT 1`;
     if (on === undefined || on.chatId !== input.chatId) continue;
@@ -166,14 +182,16 @@ export const keepFileAccess = Effect.fn("KinKeptFiles.keepFileAccess")(function*
         })
       )
         yield* sql`INSERT OR IGNORE INTO kin_kept_file_readers
-            (attachment_id, org_id, person_id, chat_id)
-          VALUES (${id.toLowerCase()}, ${input.orgId}, ${member.personId}, ${input.chatId})`;
+            (attachment_id, org_id, person_id, chat_id, team_id, task_record_id, message_seq)
+          VALUES (${id.toLowerCase()}, ${input.orgId}, ${member.personId}, ${input.chatId},
+            ${chat?.teamId ?? null}, ${chat?.taskRecordId ?? null}, ${on.seq})`;
   }
 });
 
 /**
  * The chat through which a person could open a kept file when it was kept, while they still could:
- * on the team, and still a member if the chat is still there. The caller checks sight of it.
+ * on the team, and if the chat stands, a member since before the file's message (a member who
+ * left and joined again reads from the new join). The caller checks they still see the chat.
  */
 export const keptReaderChat = (
   sql: SqlClient.SqlClient,
@@ -181,15 +199,23 @@ export const keptReaderChat = (
   personId: KinPersonId,
   attachmentId: string,
 ) =>
-  sql<{ chatId: KinChatId }>`SELECT r.chat_id AS "chatId" FROM kin_kept_file_readers r
+  sql<{
+    chatId: KinChatId;
+    standing: number;
+    teamId: string | null;
+    taskRecordId: string | null;
+  }>`SELECT r.chat_id AS "chatId", r.team_id AS "teamId", r.task_record_id AS "taskRecordId",
+      EXISTS (SELECT 1 FROM kin_chats c WHERE c.org_id = r.org_id AND c.chat_id = r.chat_id)
+        AS standing
+    FROM kin_kept_file_readers r
     JOIN kin_people p ON p.org_id = r.org_id AND p.person_id = r.person_id AND p.removed_at IS NULL
     WHERE r.attachment_id = ${attachmentId.toLowerCase()} AND r.org_id = ${orgId}
       AND r.person_id = ${personId}
       AND (NOT EXISTS (SELECT 1 FROM kin_chats c WHERE c.org_id = r.org_id AND c.chat_id = r.chat_id)
         OR EXISTS (SELECT 1 FROM kin_chat_members m WHERE m.org_id = r.org_id
           AND m.chat_id = r.chat_id AND m.principal_kind = 'person' AND m.person_id = r.person_id
-          AND m.left_at IS NULL))
-    LIMIT 1`.pipe(Effect.map(([row]) => row?.chatId));
+          AND m.left_at IS NULL AND COALESCE(m.joined_seq, 0) <= r.message_seq))
+    LIMIT 1`.pipe(Effect.map(([row]) => row));
 
 /** Drops what was kept of files whose bytes are gone. */
 export const forgetFiles = (sql: SqlClient.SqlClient, ids: ReadonlyArray<string>) => {

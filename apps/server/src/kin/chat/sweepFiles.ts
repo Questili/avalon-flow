@@ -75,29 +75,37 @@ export const planSweep = Effect.fn("KinSweepFiles.plan")(function* (attachmentsD
   } satisfies SweepPlan;
 });
 
+/** Whether the backup holds a file: `present` up front, `same` right before it is deleted. */
+export type BackupCheck<E, R> = {
+  readonly present: (file: SweepFile) => Effect.Effect<boolean, E, R>;
+  readonly same: (file: SweepFile) => Effect.Effect<boolean, E, R>;
+};
+
 /**
- * Deletes what `plan` lists, each file only once `inBackup` says the backup holds it. What was
- * kept of a file goes first, so a stop between the two leaves a file the next sweep takes again.
+ * Deletes what `plan` lists: nothing unless the backup has every file, and each file only once
+ * the backup's copy is confirmed the same at that moment; the first that isn't stops the sweep.
+ * What was kept of an attachment goes just before its files, so a stop between the two leaves
+ * files the next sweep takes again.
  */
 export const applySweep = Effect.fn("KinSweepFiles.apply")(function* <E, R>(
   plan: SweepPlan,
-  inBackup: (file: SweepFile) => Effect.Effect<boolean, E, R>,
+  backup: BackupCheck<E, R>,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const sql = yield* SqlClient.SqlClient;
   const missing: Array<string> = [];
   for (const one of plan.remove)
-    for (const file of one.files) if (!(yield* inBackup(file))) missing.push(file.path);
-  if (missing.length > 0) return { removed: 0, missing };
-  yield* forgetFiles(
-    sql,
-    plan.remove.map((one) => one.id),
-  );
+    for (const file of one.files) if (!(yield* backup.present(file))) missing.push(file.path);
+  if (missing.length > 0) return { removed: 0, missing, differs: undefined };
   let removed = 0;
-  for (const one of plan.remove)
+  for (const one of plan.remove) {
+    for (const file of one.files)
+      if (!(yield* backup.same(file))) return { removed, missing, differs: file.path };
+    yield* forgetFiles(sql, [one.id]);
     for (const file of one.files) {
       yield* fs.remove(file.path, { force: true });
       removed += 1;
     }
-  return { removed, missing };
+  }
+  return { removed, missing, differs: undefined };
 });

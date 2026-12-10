@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { Fragment } from "effect/sql/Statement";
 
 import * as Audit from "../audit/Audit.ts";
 import { syncAskOperations } from "../operations/Operations.ts";
@@ -41,7 +42,7 @@ export type ClearAllChatsReport = {
     readonly title: string | null;
     readonly namedBy: ReadonlyArray<string>;
   }>;
-  /** History rows that still name a deleted group, by column: the column can't be emptied. */
+  /** History rows that still name a deleted group, by column: one that can't be emptied, or text that names it. */
   readonly groupPointersLeft: Readonly<Record<string, number>>;
   readonly tables: ReadonlyArray<TableCount>;
   /** Rows changed but kept, by what changed. */
@@ -202,6 +203,68 @@ export const chatColumns = Effect.fn("KinClearAllChats.chatColumns")(function* (
   return columns.filter((one) => !own.has(one.table) && !GONE.has(one.table));
 });
 
+/** Queued work that only answers what a chat said: it goes with the chat, so it posts nowhere. */
+const answersChat = (sql: SqlClient.SqlClient) =>
+  sql`(tag IN ('chat.message', 'widget.action', 'chat.reaction', 'bills.read', 'task.finished')
+    OR (tag = 'deferral.due' AND json_extract(json, '$.subject.type') IN ('question', 'ask')))`;
+
+/**
+ * Text and JSON columns that name a chat without being a chat column, and which rows there will
+ * post to it later; the rest are history. Any other column keeps the groups it names.
+ */
+const TEXT_POSTERS: Readonly<Record<string, (sql: SqlClient.SqlClient) => Fragment>> = {
+  // A reminder or routine still to run answers in its chat.
+  "kin_events.json": (sql) => sql`state IN ('queued', 'claimed') AND NOT ${answersChat(sql)}`,
+};
+
+/**
+ * For each of `ids`, the text and JSON columns outside the chat columns that name it, by its
+ * whole value or as a quoted JSON string (so words in a message are not taken for an id): which
+ * would post to it, and which only remember it, with how many rows. One pass per column.
+ */
+const chatTextMentions = Effect.fn("KinClearAllChats.chatTextMentions")(function* (
+  ids: ReadonlyArray<string>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const toPost = new Map<string, Set<string>>();
+  const remembering = new Map<string, Map<string, number>>();
+  if (ids.length === 0) return { posting: toPost, remembering };
+  const tables = yield* sql<{ name: string }>`SELECT name FROM sqlite_schema
+    WHERE type = 'table' AND name LIKE 'kin\\_%' ESCAPE '\\' AND sql NOT LIKE 'CREATE VIRTUAL%'
+    ORDER BY name`;
+  const own = new Set<string>(["kin_chats", "kin_kept_file_readers", ...CHAT_ROWS, ...GONE]);
+  for (const { name: table } of tables) {
+    if (own.has(table)) continue;
+    const columns = yield* sql<{ name: string; type: string }>`SELECT name, type
+      FROM pragma_table_info(${table})`;
+    for (const { name: column, type } of columns) {
+      if (column.endsWith("chat_id") || /^(INTEGER|INT|REAL|NUMERIC|BOOLEAN)$/i.test(type.trim()))
+        continue;
+      const at = `${table}.${column}`;
+      const text = sql`CAST(${sql(column)} AS TEXT)`;
+      for (let from = 0; from < ids.length; from += 200) {
+        const chunk = ids.slice(from, from + 200);
+        const rows = yield* sql<{ text: string; posts: number }>`SELECT ${text} AS text,
+            CASE WHEN ${TEXT_POSTERS[at]?.(sql) ?? sql`1`} THEN 1 ELSE 0 END AS posts
+          FROM ${sql(table)}
+          WHERE ${text} IN ${sql.in(chunk)}
+            OR ${sql.or(chunk.map((id) => sql`instr(${text}, ${`"${id}"`}) > 0`))}`;
+        for (const row of rows)
+          for (const id of chunk) {
+            if (row.text !== id && !row.text.includes(`"${id}"`)) continue;
+            if (row.posts === 1) toPost.set(id, (toPost.get(id) ?? new Set()).add(`${at} (text)`));
+            else {
+              const counts = remembering.get(id) ?? new Map<string, number>();
+              remembering.set(id, counts.set(at, (counts.get(at) ?? 0) + 1));
+            }
+          }
+      }
+    }
+    yield* Effect.yieldNow;
+  }
+  return { posting: toPost, remembering };
+});
+
 /** Whether the clear knows what a chat column is for; a new one keeps its groups until it does. */
 export const knownChatColumn = (at: string) => POSTERS.has(at) || HISTORY.has(at);
 
@@ -231,8 +294,14 @@ const deleteGroups = Effect.fn("KinClearAllChats.deleteGroups")(function* (orgId
       FROM ${sql(table)} WHERE ${sql(column)} IN ${ids} AND ${keeps}`;
     for (const row of rows) named.set(row.chatId, (named.get(row.chatId) ?? new Set()).add(at));
   }
+  const text = yield* chatTextMentions(groups.map((group) => group.chatId));
+  for (const [id, at] of text.posting)
+    for (const one of at) named.set(id, (named.get(id) ?? new Set()).add(one));
   const going = groups.flatMap((group) => (named.has(group.chatId) ? [] : [group.chatId]));
   const left: Record<string, number> = {};
+  for (const id of going)
+    for (const [at, count] of text.remembering.get(id) ?? [])
+      left[`${at} (text)`] = (left[`${at} (text)`] ?? 0) + count;
   if (going.length > 0) {
     const gone = sql.in(going);
     for (const { table, column, notNull } of columns) {
@@ -389,8 +458,7 @@ const clearInTransaction = Effect.fn("KinClearAllChats.clearInTransaction")(func
             IN ${sql.in(comments.map((row) => `${row.recordId}#${row.seq}`))})`;
   yield* sql`UPDATE kin_events SET state = 'expired'
     WHERE org_id = ${orgId} AND state IN ('queued', 'claimed') AND (
-      tag IN ('chat.message', 'widget.action', 'chat.reaction', 'bills.read', 'task.finished')
-      OR (tag = 'deferral.due' AND json_extract(json, '$.subject.type') IN ('question', 'ask'))
+      ${answersChat(sql)}
       OR ${commented}
       OR (json_extract(json, '$.chatId') IS NOT NULL AND json_extract(json, '$.chatId') NOT IN
         (SELECT chat_id FROM kin_chats WHERE org_id = ${orgId})))`;

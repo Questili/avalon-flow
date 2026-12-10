@@ -64,4 +64,4 @@ sqlite3 "$HOME/.t3/userdata/statev2.sqlite" 'PRAGMA integrity_check;'   # prints
 systemctl --user start kin-server
 ```
 
-The copy's `statev2.sqlite-wal`, if there is one, belongs with it: it moves together with the database. The chats, their files and the agents' last conversations come back as they were before the clear. Check as in step 5, then delete the `before-restore-*` directory.
+The copy's `statev2.sqlite-wal`, if there is one, belongs with it: it moves together with the database. Undo before starting the server if you can: once it has run, the restore also rolls back everything since the copy was made (new records and payments, and connections' refreshed sign-in tokens, which may then need signing in again). The chats, their files and the agents' last conversations come back as they were before the clear. Check as in step 5, then delete the `before-restore-*` directory.

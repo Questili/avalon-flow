@@ -22,6 +22,9 @@ export default Effect.gen(function* () {
     org_id TEXT NOT NULL REFERENCES kin_orgs(org_id),
     person_id TEXT NOT NULL,
     chat_id TEXT NOT NULL,
+    team_id TEXT,
+    task_record_id TEXT,
+    message_seq INTEGER NOT NULL,
     PRIMARY KEY (attachment_id, person_id)
   ) WITHOUT ROWID`;
 });

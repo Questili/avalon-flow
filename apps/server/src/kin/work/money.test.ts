@@ -3488,6 +3488,14 @@ describe("the owner's taps", () => {
 
       // As KinChatService.clear does: the chat empties, and only a file no entry holds is let go.
       const sql = yield* SqlClient.SqlClient;
+      // Only a list's file fields hold files: an id typed into a client's tags is just text, and
+      // the clear reads no entry of a list without a file field.
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+        VALUES (${orgId}, 'clients', 'Clients', 'C', 1, 0) ON CONFLICT DO NOTHING`;
+      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+          owner_id, created_by_kind, origin_key, created_at, updated_at, confirmed, fields_json)
+        VALUES (${orgId}, 'tagged-client', 'clients', 'C-1', 'Invented client', 'person', ${ownerId},
+          'system', 'tagged-client', 0, 0, 1, '{"tags":["att-3-1"]}')`;
       yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE status = 'running'`;
       const repo = yield* KinChatRepository.KinChatRepository;
       const cleared = yield* repo.clearChat({
