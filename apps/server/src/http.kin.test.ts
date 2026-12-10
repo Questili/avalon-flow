@@ -362,6 +362,15 @@ describe("Kin chat file URLs", () => {
       expect((yield* page(`?frame=1${guestTap}`, frame, bUrl)).policy).toBe(closed);
       // A forged or other page's token opens nothing either.
       expect((yield* page(`?frame=1${aTap}x`, frame)).policy).toBe(closed);
+      // Nor does A's tap signed for another company, on this page and A's own address.
+      const otherOrgTap = yield* mintVisualTap(signer, {
+        orgId: KinOrgId.make("other-org"),
+        attachmentId: visualId,
+        reader: member,
+      });
+      expect((yield* page(`?frame=1&tap=${encodeURIComponent(otherOrgTap)}`, frame)).policy).toBe(
+        closed,
+      );
       // Sealed, A's tap gives A the owner's allowed hosts only.
       seal.on = true;
       expect((yield* page(`?frame=1${aTap}`, frame)).policy).toBe(

@@ -47,7 +47,11 @@ export const mintVisualTap = Effect.fn("KinVisualTap.mint")(function* (
 export const visualTapHolds = Effect.fn("KinVisualTap.holds")(function* (
   signer: AssetSigner["Service"],
   token: string | null,
-  page: { readonly attachmentId: string; readonly reader: AuthSessionId },
+  page: {
+    readonly attachmentId: string;
+    readonly reader: AuthSessionId;
+    readonly orgId?: KinOrgId | undefined;
+  },
 ) {
   if (token === null) return false;
   const dot = token.indexOf(".");
@@ -69,6 +73,7 @@ export const visualTapHolds = Effect.fn("KinVisualTap.holds")(function* (
     (one) =>
       one.expiresAt > now &&
       one.reader === page.reader &&
+      (page.orgId === undefined || one.orgId === page.orgId) &&
       one.attachmentId === page.attachmentId.toLowerCase(),
   );
 });
