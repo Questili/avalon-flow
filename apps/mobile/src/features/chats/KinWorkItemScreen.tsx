@@ -148,6 +148,7 @@ import type { KinMakeStep } from "./kinMakeStep";
 import {
   KIN_URGENT_SYMBOL,
   KinWorkFieldBox,
+  useKinAskBeforeDiscard,
   KinWorkFrame,
   KinWorkLoading,
   KinWorkTaskRow,
@@ -309,6 +310,12 @@ function KinWorkItemBody(props: ItemTarget) {
   const openLinked = useKinOpenLinked(props);
   const itemAtom = kinClient.workItem({ environmentId, input: { orgId, key: itemKey } });
   const { state: changed, changes } = useKinWorkChanges(props);
+  // Leaving with a title or brief typed and not saved asks first, as the app's forms do.
+  useKinAskBeforeDiscard(
+    changed.edit !== null &&
+      (changed.edit.title !== changed.edit.from.title ||
+        changed.edit.notes !== changed.edit.from.notes),
+  );
   const state = kinWorkItemState(useAtomValue(itemAtom), useKinWorkAnswer(props, itemKey));
   useKinWorkItemWatch(
     props,
