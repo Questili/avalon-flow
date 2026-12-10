@@ -153,6 +153,11 @@ export const KinPersonDevice = Schema.Struct({
   keysMade: Schema.optional(NonNegativeInt),
   /** Signed out on purpose and kept out: it can't pair again until the owner lets it back in. */
   blocked: Schema.optional(Schema.Boolean),
+  /**
+   * When the sign-out keeping it out was made (epoch ms). Let back in names it, so a row shown
+   * for one sign-out never lifts a later one. Absent for one made before hosts recorded it.
+   */
+  keptOutSince: Schema.optional(NonNegativeInt),
 });
 export type KinPersonDevice = typeof KinPersonDevice.Type;
 
@@ -175,8 +180,16 @@ export type KinPeopleRevokeDeviceInput = typeof KinPeopleRevokeDeviceInput.Type;
 export const KinPeopleRevokeDeviceResult = Schema.Struct({ revoked: Schema.Boolean });
 export type KinPeopleRevokeDeviceResult = typeof KinPeopleRevokeDeviceResult.Type;
 
-/** An owner lets a device that was signed out on purpose pair again; it still has to pair. */
-export const KinPeopleLetDeviceBackInInput = KinPeopleRevokeDeviceInput;
+/**
+ * An owner lets a device that was signed out on purpose pair again; it still has to pair.
+ * `keptOutSince` is the row's own, as listed: absent when the row had none.
+ */
+export const KinPeopleLetDeviceBackInInput = Schema.Struct({
+  orgId: KinOrgId,
+  personId: KinPersonId,
+  sessionId: AuthSessionId,
+  keptOutSince: Schema.optional(NonNegativeInt),
+});
 export type KinPeopleLetDeviceBackInInput = typeof KinPeopleLetDeviceBackInInput.Type;
 export const KinPeopleLetDeviceBackInResult = Schema.Struct({ letBackIn: Schema.Boolean });
 export type KinPeopleLetDeviceBackInResult = typeof KinPeopleLetDeviceBackInResult.Type;

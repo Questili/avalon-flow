@@ -63,7 +63,12 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { EnvironmentAuth, type AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import { SessionStore } from "../../auth/SessionStore.ts";
-import { deviceBlocked, letBackIn, proofKeyRevoked } from "../auth/ProofKeySessions.ts";
+import {
+  deviceBlockState,
+  keptOutSince,
+  letBackIn,
+  proofKeyRevoked,
+} from "../auth/ProofKeySessions.ts";
 import { KIN_MEMBER_SESSION_TTL, KIN_MEMBER_SUBJECT } from "../auth/sessionHooks.ts";
 import { sessionUploadOwner } from "../../assets/AttachmentUpload.ts";
 import { iso } from "../dayText.ts";
@@ -1168,8 +1173,9 @@ export const make = Effect.gen(function* () {
     return rows.length > 0;
   });
   /**
-   * The owner's own devices signed out on purpose and still kept out, one per device key: the
-   * newest session it had. Signing out drops their pairing marks, so they are found by their keys.
+   * The owner's own devices signed out on purpose and still kept out (`proofKeyRevoked`, as the
+   * lift reads it), one per device key: its newest owner session, however narrow a later one is.
+   * Signing out drops their pairing marks, so they are found by their keys.
    */
   const blockedOwnerDevices = Effect.fn("KinPeople.blockedOwnerDevices")(function* () {
     const rows = yield* sql<{
@@ -1181,19 +1187,22 @@ export const make = Effect.gen(function* () {
       expiresAt: string;
       revokedAt: string;
       lastConnectedAt: string | null;
+      key: string;
+      since: number | null;
     }>`SELECT s.session_id AS "sessionId", s.scopes, s.client_label AS label,
         s.client_device_type AS "deviceType", s.issued_at AS "issuedAt", s.expires_at AS "expiresAt",
-        s.revoked_at AS "revokedAt", s.last_connected_at AS "lastConnectedAt"
+        s.revoked_at AS "revokedAt", s.last_connected_at AS "lastConnectedAt",
+        k.proof_key_thumbprint AS key, ${keptOutSince(sql, sql`k.proof_key_thumbprint`)} AS since
       FROM kin_auth_session_keys k JOIN auth_sessions s ON s.session_id = k.session_id
       WHERE s.revoked_at IS NOT NULL AND s.subject <> ${KIN_MEMBER_SUBJECT}
         AND ${proofKeyRevoked(sql, sql`k.proof_key_thumbprint`)}
-        AND NOT EXISTS (SELECT 1 FROM kin_auth_session_keys ok
-          JOIN auth_sessions o ON o.session_id = ok.session_id
-          WHERE ok.proof_key_thumbprint = k.proof_key_thumbprint AND ok.session_id <> k.session_id
-            AND (o.issued_at > s.issued_at OR (o.issued_at = s.issued_at AND o.session_id > s.session_id)))
-      ORDER BY s.issued_at DESC`.pipe(Effect.mapError(sqlError("KinPeople.blockedOwnerDevices")));
+      ORDER BY s.issued_at DESC, s.session_id DESC`.pipe(
+      Effect.mapError(sqlError("KinPeople.blockedOwnerDevices")),
+    );
+    const shown = new Set<string>();
     return rows.flatMap((row) => {
-      if (!ownerScoped(row.scopes)) return [];
+      if (!ownerScoped(row.scopes) || shown.has(row.key)) return [];
+      shown.add(row.key);
       return [
         {
           sessionId: row.sessionId,
@@ -1209,6 +1218,7 @@ export const make = Effect.gen(function* () {
           removable: false,
           keysMade: 0,
           blocked: true,
+          ...(row.since === null ? {} : { keptOutSince: row.since }),
         },
       ];
     });
@@ -1227,19 +1237,24 @@ export const make = Effect.gen(function* () {
       };
     yield* person(input.orgId, input.personId);
     const rows = yield* deviceRows(input.orgId, input.personId);
-    // Signed out on purpose and kept out: Let this device back in is offered for these.
-    const blocked = new Set<string>();
-    const here = yield* present(input.orgId, input.personId);
-    for (const r of rows)
-      if (
-        here &&
-        (r.revoked_at !== null || r.session_revoked_at !== null) &&
-        (yield* deviceBlocked(r.session_id).pipe(
+    // Signed out on purpose and kept out, by the reading the lift uses: one row per device key,
+    // its newest (rows run oldest first, ties as the owner's list breaks them), offering Let back
+    // in with the sign-out it was shown for.
+    const blocked = new Map<string, number | null>();
+    const keys = new Map<string, string>();
+    if (yield* present(input.orgId, input.personId))
+      for (const r of rows) {
+        if (r.revoked_at === null && r.session_revoked_at === null) continue;
+        const state = yield* deviceBlockState(r.session_id).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
-          Effect.mapError(sqlError("KinPeople.deviceBlocked")),
-        ))
-      )
-        blocked.add(r.session_id);
+          Effect.mapError(sqlError("KinPeople.deviceBlockState")),
+        );
+        if (state.state !== "blocked") continue;
+        const held = keys.get(state.thumbprint);
+        if (held !== undefined) blocked.delete(held);
+        keys.set(state.thumbprint, r.session_id);
+        blocked.set(r.session_id, state.since);
+      }
     return {
       devices: rows.map((r) => {
         // Signed out by any path, binding or session: the list never shows it as signed in.
@@ -1258,7 +1273,14 @@ export const make = Effect.gen(function* () {
           linkId: r.link_id,
           removable: true,
           keysMade: r.keys_made,
-          ...(blocked.has(r.session_id) ? { blocked: true } : {}),
+          ...(blocked.has(r.session_id)
+            ? {
+                blocked: true,
+                ...(blocked.get(r.session_id) == null
+                  ? {}
+                  : { keptOutSince: blocked.get(r.session_id)! }),
+              }
+            : {}),
         };
       }),
     };
@@ -1402,7 +1424,7 @@ export const make = Effect.gen(function* () {
             const rows = yield* deviceRows(input.orgId, input.personId);
             if (!rows.some((r) => r.session_id === input.sessionId)) return yield* missing;
           }
-          return yield* letBackIn(input.sessionId).pipe(
+          return yield* letBackIn(input.sessionId, input.keptOutSince ?? null).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
             Effect.mapError(sqlError("KinPeople.letDeviceBackIn")),
           );

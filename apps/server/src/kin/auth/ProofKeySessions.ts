@@ -60,8 +60,17 @@ const repairKey = (sql: SqlClient.SqlClient, thumbprint: string, now: number) =>
       AND session_id IN (SELECT session_id FROM auth_sessions WHERE revoked_at IS NOT NULL)`;
 
 /**
- * `stale`: not the key's newest session, or not signed out, so a row naming it is out of date.
- * `free`: the newest, but not kept out (never signed out on purpose, or let back in already).
+ * When the sign-out keeping `proofKey` out now was made: its newest counting mark (`marked_at`).
+ * Null for a mark set before Kin recorded the time.
+ */
+export const keptOutSince = (sql: SqlClient.SqlClient, proofKey: Column) =>
+  sql`(SELECT MAX(m.marked_at) FROM kin_auth_session_keys m JOIN auth_sessions s ON s.session_id = m.session_id
+    WHERE m.proof_key_thumbprint = ${proofKey} AND s.revoked_at IS NOT NULL AND ${marked(sql, {})})`;
+
+/**
+ * The one reading of "kept out", for the owner's list and the lift alike: a signed-out session's
+ * device is kept out while its key is (`proofKeyRevoked`), whichever of its sessions holds the
+ * mark. `stale`: no such signed-out session. `free`: its device isn't kept out (any more).
  */
 export const deviceBlockState = Effect.fn("ProofKeySessions.deviceBlockState")(function* (
   sessionId: string,
@@ -70,51 +79,46 @@ export const deviceBlockState = Effect.fn("ProofKeySessions.deviceBlockState")(f
   const [row] = yield* sql<{
     thumbprint: string;
     revoked: number;
-    newest: number;
-    marked: number;
+    blocked: number;
+    since: number | null;
   }>`SELECT k.proof_key_thumbprint AS thumbprint, s.revoked_at IS NOT NULL AS revoked,
-      NOT EXISTS (SELECT 1 FROM kin_auth_session_keys ok
-        JOIN auth_sessions o ON o.session_id = ok.session_id
-        WHERE ok.proof_key_thumbprint = k.proof_key_thumbprint AND ok.session_id <> k.session_id
-          AND (o.issued_at > s.issued_at OR (o.issued_at = s.issued_at AND o.session_id > s.session_id))
-      ) AS newest,
-      (k.individually_revoked != 0 AND k.repaired_at IS NULL) AS marked
+      ${proofKeyRevoked(sql, sql`k.proof_key_thumbprint`)} AS blocked,
+      ${keptOutSince(sql, sql`k.proof_key_thumbprint`)} AS since
     FROM kin_auth_session_keys k JOIN auth_sessions s ON s.session_id = k.session_id
     WHERE k.session_id = ${sessionId}`;
-  if (row === undefined || row.revoked !== 1 || row.newest !== 1)
-    return { state: "stale" as const };
-  const [key] = yield* sql<{
-    blocked: number;
-  }>`SELECT ${proofKeyRevoked(sql, row.thumbprint)} AS blocked`;
-  return row.marked === 1 && key?.blocked === 1
-    ? { state: "blocked" as const, thumbprint: row.thumbprint }
+  if (row === undefined || row.revoked !== 1) return { state: "stale" as const };
+  return row.blocked === 1
+    ? { state: "blocked" as const, thumbprint: row.thumbprint, since: row.since }
     : { state: "free" as const };
-});
-
-/** Whether the device a signed-out session was on is kept out, by that session's own sign-out. */
-export const deviceBlocked = Effect.fn("ProofKeySessions.deviceBlocked")(function* (
-  sessionId: string,
-) {
-  return (yield* deviceBlockState(sessionId)).state === "blocked";
 });
 
 /**
  * Lifts the key block as a redeemed `--repair-proof-key` link does; it signs nothing in. Only
- * through the key's newest session, kept out by its own sign-out, so an older row never clears a
- * newer one. Run inside the caller's transaction, with its checks.
+ * while the key is kept out by the very sign-out the row was shown for (`since`): a later one,
+ * "sign out other devices" too, makes the row stale. Run inside the caller's transaction.
  */
-export const letBackIn = Effect.fn("ProofKeySessions.letBackIn")(function* (sessionId: string) {
+export const letBackIn = Effect.fn("ProofKeySessions.letBackIn")(function* (
+  sessionId: string,
+  since: number | null,
+) {
   const sql = yield* SqlClient.SqlClient;
   const found = yield* deviceBlockState(sessionId);
   if (found.state !== "blocked") return found.state;
+  if (found.since !== since) return "stale" as const;
+  const tables = new Set(
+    (yield* sql<{ name: string }>`SELECT name FROM sqlite_master WHERE type = 'table'
+      AND name IN ('kin_push_devices', 'auth_connect_devices')`).map((row) => row.name),
+  );
   // A signed-out phone's push row is cleared on the next send only while its key is kept out:
   // it goes now, so lifting the block never brings notifications back before it pairs again.
-  const pushTable =
-    yield* sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'kin_push_devices'`;
-  if (pushTable.length > 0)
+  if (tables.has("kin_push_devices"))
     yield* sql`DELETE FROM kin_push_devices WHERE proof_key_thumbprint = ${found.thumbprint}
       OR session_id IN (SELECT session_id FROM kin_auth_session_keys
         WHERE proof_key_thumbprint = ${found.thumbprint})`;
+  // A kept-out key that retried T3 Connect was trusted again before it was refused: with Connect
+  // device approval on, a device let back in waits for an approval like any new one.
+  if (tables.has("auth_connect_devices"))
+    yield* sql`DELETE FROM auth_connect_devices WHERE proof_key_thumbprint = ${found.thumbprint}`;
   const now = yield* DateTime.now;
   yield* repairKey(sql, found.thumbprint, now.epochMilliseconds);
   return "lifted" as const;
@@ -317,11 +321,13 @@ const enabled = (options: { readonly recordsPairings: boolean }) =>
                     : sql`SELECT proof_key_thumbprint FROM kin_auth_session_keys
               WHERE session_id IN (${selected}) AND individually_revoked = ${UNCONDITIONAL_BLOCK} AND ${notCallerKey}`;
                   if (bulk) {
-                    yield* sql`UPDATE kin_auth_session_keys SET individually_revoked = ${UNCONDITIONAL_BLOCK}, repaired_at = NULL
+                    yield* sql`UPDATE kin_auth_session_keys SET individually_revoked = ${UNCONDITIONAL_BLOCK}, repaired_at = NULL,
+                marked_at = ${now.epochMilliseconds}
               WHERE proof_key_thumbprint IN (${blockedKeys})`;
                   } else {
                     yield* sql`UPDATE kin_auth_session_keys SET individually_revoked =
-                CASE WHEN session_id IN (${active}) THEN ${UNCONDITIONAL_BLOCK} ELSE ${GUARDED_BLOCK} END
+                CASE WHEN session_id IN (${active}) THEN ${UNCONDITIONAL_BLOCK} ELSE ${GUARDED_BLOCK} END,
+                marked_at = ${now.epochMilliseconds}
               WHERE session_id IN (${selected}) AND ${notCallerKey}`;
                   }
                   // A repair link issued before this block must not lift it.
@@ -462,7 +468,8 @@ const enabled = (options: { readonly recordsPairings: boolean }) =>
                 .withTransaction(
                   Effect.gen(function* () {
                     const now = yield* DateTime.now;
-                    yield* sql`UPDATE kin_auth_session_keys SET individually_revoked = ${UNCONDITIONAL_BLOCK}, repaired_at = NULL
+                    yield* sql`UPDATE kin_auth_session_keys SET individually_revoked = ${UNCONDITIONAL_BLOCK}, repaired_at = NULL,
+                marked_at = ${now.epochMilliseconds}
               WHERE proof_key_thumbprint = ${thumbprint}`;
                     yield* sql`UPDATE kin_auth_key_repairs SET consumed_at = ${now.epochMilliseconds}
               WHERE consumed_at IS NULL AND thumbprint = ${thumbprint}`;
