@@ -1,5 +1,6 @@
 import { rememberSchedule, reminderPerson, scheduledId } from "../scheduled/rows.ts";
-import { scheduledMoved } from "../scheduled/wait.ts";
+import { LIVE_RUN_STATES, scheduledMoved } from "../scheduled/wait.ts";
+import { ownerLevelSql } from "../people/KinAccess.ts";
 import {
   KinChatId,
   type KinDeferralCard,
@@ -504,14 +505,14 @@ export const cancelDeferralRun = Effect.fn("KinTriggerService.cancelDeferralRun"
                 ELSE snapshot_json END,
               updated_at = ${now}
             WHERE org_id = ${orgId} AND item_id = ${itemId}
-              AND state IN ('armed', 'heads_up', 'grace', 'asked', 'snoozed') RETURNING item_id`
+              AND state IN ${sql.in(LIVE_RUN_STATES)} RETURNING item_id`
         : yield* sql`UPDATE kin_deferral_runs SET state = 'undone',
               snapshot_json = CASE WHEN json_valid(snapshot_json)
                 THEN json_set(json_remove(snapshot_json, '$.hiddenFor'), '$.stoppedBy', ${stoppedBy}, '$.stoppedAt', ${now})
                 ELSE snapshot_json END,
               updated_at = ${now}
             WHERE org_id = ${orgId} AND item_id = ${itemId}
-              AND state IN ('armed', 'heads_up', 'grace', 'asked', 'snoozed') RETURNING item_id`;
+              AND state IN ${sql.in(LIVE_RUN_STATES)} RETURNING item_id`;
     if (stopped.length === 0) return false;
     yield* scheduledMoved(orgId);
     yield* pauseTriggers(
@@ -537,37 +538,54 @@ export const rearmDeferralRun = Effect.fn("KinTriggerService.rearmDeferralRun")(
   const { orgId, itemId, now, restartedBy } = input;
   const rearmed = yield* sql<{ dueAt: number | null }>`UPDATE kin_deferral_runs SET state = 'armed',
       snapshot_json = CASE WHEN json_valid(snapshot_json)
-        THEN json_set(json_remove(snapshot_json, '$.stoppedBy', '$.stoppedAt', '$.hiddenFor'),
+        THEN json_set(json_remove(snapshot_json, '$.stoppedBy', '$.stoppedAt', '$.hiddenFor',
+            '$.snoozedUntil'),
           '$.restartedBy', ${restartedBy})
         ELSE json_object('restartedBy', ${restartedBy}) END,
       updated_at = ${now}
     WHERE org_id = ${orgId} AND item_id = ${itemId} AND state = 'undone'
     RETURNING due_at AS "dueAt"`;
   if (rearmed.length === 0) return false;
-  // Started again after a delete from Scheduled: it is back there, and its fire is no longer dropped.
-  yield* sql`UPDATE kin_scheduled_control SET deleted_at = NULL
-    WHERE org_id = ${orgId} AND id = ${scheduledId("once", itemId)} AND deleted_at IS NOT NULL`;
+  // Started again after a delete from Scheduled: it is back there and runs. A pause it had goes
+  // too, except an owner-level pause on someone else's item, which only the owner level lifts.
+  const restarterOwnerLevel = sql`EXISTS (SELECT 1 FROM kin_people rp WHERE rp.org_id = ${orgId}
+    AND rp.person_id = ${restartedBy} AND ${sql.literal(ownerLevelSql("rp.org_id", "rp.person_id"))})`;
+  yield* sql`UPDATE kin_scheduled_control SET deleted_at = NULL,
+      paused_at = CASE WHEN paused_by_owner = 1 AND NOT ${restarterOwnerLevel} THEN paused_at END,
+      paused_by = CASE WHEN paused_by_owner = 1 AND NOT ${restarterOwnerLevel} THEN paused_by END,
+      note = CASE WHEN paused_by_owner = 1 AND NOT ${restarterOwnerLevel} THEN note END,
+      paused_by_owner = CASE WHEN paused_by_owner = 1 AND NOT ${restarterOwnerLevel} THEN 1 ELSE 0 END
+    WHERE org_id = ${orgId} AND id = ${scheduledId("once", itemId)}`;
   const dueId = deferralTriggerId(itemId, "due");
-  const dueAt = rearmed[0]?.dueAt ?? null;
-  if (dueAt !== null) {
-    yield* sql`UPDATE kin_triggers SET enabled = 1, next_run_at = ${dueAt},
-        updated_at = max(updated_at, ${now})
-      WHERE org_id = ${orgId} AND trigger_id = ${dueId}`;
-  } else {
+  let dueAt = rearmed[0]?.dueAt ?? null;
+  if (dueAt === null) {
     const [row] = yield* sql<{ schedule: string }>`SELECT schedule_json AS schedule
       FROM kin_triggers WHERE org_id = ${orgId} AND trigger_id = ${dueId}`;
-    if (row !== undefined) {
-      const schedule = yield* decodeSchedule(row.schedule).pipe(Effect.option);
-      if (Option.isSome(schedule) && schedule.value.type === "once") {
-        const runAt = Date.parse(schedule.value.runAt);
-        if (!Number.isNaN(runAt)) {
-          yield* sql`UPDATE kin_triggers SET enabled = 1, next_run_at = ${runAt},
-              updated_at = max(updated_at, ${now})
-            WHERE org_id = ${orgId} AND trigger_id = ${dueId}`;
-        }
-      }
+    const schedule =
+      row === undefined ? Option.none() : yield* decodeSchedule(row.schedule).pipe(Effect.option);
+    if (Option.isSome(schedule) && schedule.value.type === "once") {
+      const runAt = Date.parse(schedule.value.runAt);
+      if (!Number.isNaN(runAt)) dueAt = runAt;
     }
   }
+  if (dueAt === null) {
+    yield* scheduledMoved(orgId);
+    return true;
+  }
+  // Started again after its due time: a new firing now, moved as Monday moves one (`movedFrom`
+  // keeps the item's own due), so its fire, event and card are new and not the earlier firing's.
+  const fireAt = dueAt > now ? dueAt : Math.max(now, dueAt + 1);
+  if (fireAt !== dueAt)
+    yield* sql`UPDATE kin_deferral_runs SET due_at = ${fireAt},
+        snapshot_json = CASE WHEN json_valid(snapshot_json)
+          THEN json_set(snapshot_json, '$.movedFrom',
+            COALESCE(json_extract(snapshot_json, '$.movedFrom'), ${dueAt}))
+          ELSE json_object('movedFrom', ${dueAt}) END
+      WHERE org_id = ${orgId} AND item_id = ${itemId}`;
+  const schedule = yield* encodeSchedule({ type: "once", runAt: iso(fireAt) });
+  yield* sql`UPDATE kin_triggers SET enabled = 1, schedule_json = ${schedule},
+      next_run_at = ${fireAt}, updated_at = max(updated_at, ${now})
+    WHERE org_id = ${orgId} AND trigger_id = ${dueId}`;
   yield* scheduledMoved(orgId);
   return true;
 });

@@ -3,6 +3,7 @@ import { kinFailureText } from "./kinAnswers.ts";
 import {
   KIN_AGENT_PAUSED_REFUSAL_END,
   KIN_ASKER_ONLY_REFUSAL,
+  KIN_START_AGAIN_REFUSAL,
   KIN_DEFERRAL_CARD_ACTIONS,
   type KinCardAsker,
   KinChatError,
@@ -419,9 +420,11 @@ export function kinDeferralCardView(
           phase: "closed",
           lines: [],
           countdown: null,
-          // The host lists Start again only on a card whose run is stopped, not on one that ended.
+          // The host lists Start again only on a card whose run is stopped, not on one that ended,
+          // and it is the setter's or the owner level's (the host's `startAgain`); not a teammate's.
           actions:
-            card.actions?.includes("start_again") === true
+            card.actions?.includes("start_again") === true &&
+            (ownerLevel !== false || (viewer !== null && card.askedBy?.personId === viewer))
               ? [KIN_DEFERRAL_ACTIONS.start_again]
               : [],
         };
@@ -464,8 +467,9 @@ export function kinDeferralCardView(
 export function kinDeferralIsBookkeeping(widget: KinWidget): boolean {
   const decoded = decodeDeferral(widget.state);
   if (Option.isNone(decoded)) return false;
-  const { phase, actions } = decoded.value;
-  return phase === undefined && (actions?.length ?? 0) === 0;
+  const { phase, actions, closed } = decoded.value;
+  // A card closed with a reason says how it ended, taps or none.
+  return phase === undefined && closed === undefined && (actions?.length ?? 0) === 0;
 }
 
 type KinCardTarget = Pick<KinDeferralCardView, "widgetId" | "revision" | "itemId">;
@@ -505,6 +509,15 @@ export function kinActionFailureNotice(
     case "not_allowed":
       if (cause.message === KIN_ASKER_ONLY_REFUSAL)
         return { kind: "error", text: KIN_ASKER_ONLY_REFUSAL };
+      if (cause.message === KIN_START_AGAIN_REFUSAL)
+        return {
+          kind: "error",
+          text: mFallback(
+            msg(
+              "Only the person who set it, or the owner or a co-owner in its chat, can start it again.",
+            ),
+          ),
+        };
       return {
         kind: "error",
         text: mFallback(

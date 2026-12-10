@@ -23794,5 +23794,8 @@
   "8b5dd86b016d9f04": "Tasks: what's open and who has it",
   "1eb15968cb8b476f": "Money: who owes you, what came in and what went out",
   "a1f6232e7f4516fc": "Clients: what you owe them and what they owe you",
-  "30a1937feb92099b": "Files: every document and file, in its folder"
+  "30a1937feb92099b": "Files: every document and file, in its folder",
+  "3c5a2ef37374b95e": "Only the person who set it, or the owner or a co-owner in its chat, can start it again.",
+  "4822d1ef02ba87f3": ["Cancelled, ", ["day"], ", ", ["time"], "."],
+  "6980633f28ff68ea": ["Stopped, ", ["day"], ", ", ["time"], "."]
 }

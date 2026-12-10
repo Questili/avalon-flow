@@ -154,11 +154,14 @@ export const KinFollowUp = Schema.Struct({
   stopped: Schema.optional(
     Schema.Struct({
       at: IsoDateTime,
-      by: Schema.Struct({
-        personId: KinPersonId,
-        name: KinText,
-        you: Schema.Boolean,
-      }),
+      /** Who stopped it; absent when no person did (its agent, or Avalon Flow when a restarter left). */
+      by: Schema.optional(
+        Schema.Struct({
+          personId: KinPersonId,
+          name: KinText,
+          you: Schema.Boolean,
+        }),
+      ),
       /** Stopped by cancelling its card, which then reads "Cancelled": the list says so too. */
       cancelled: Schema.optional(Schema.Boolean),
     }),
@@ -169,6 +172,8 @@ export const KinFollowUp = Schema.Struct({
       sectionName: KinText,
     }),
   ),
+  /** This reader may start it again: its setter, or owner level and still in its chat. */
+  startAgain: Schema.optional(Schema.Boolean),
 });
 export type KinFollowUp = typeof KinFollowUp.Type;
 

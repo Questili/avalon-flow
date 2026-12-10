@@ -23933,5 +23933,8 @@
   "8b5dd86b016d9f04": "Uppgifter: vad som är öppet och vem som har det",
   "1eb15968cb8b476f": "Pengar: vem som är skyldig dig, vad som kom in och vad som gick ut",
   "a1f6232e7f4516fc": "Kunder: vad du är skyldig dem och vad de är skyldiga dig",
-  "30a1937feb92099b": "Filer: varje dokument och fil, i sin mapp"
+  "30a1937feb92099b": "Filer: varje dokument och fil, i sin mapp",
+  "3c5a2ef37374b95e": "Bara den som lade upp det, eller ägaren eller en delägare i chatten, kan starta det igen.",
+  "4822d1ef02ba87f3": ["Avbruten, ", ["day"], ", ", ["time"], "."],
+  "6980633f28ff68ea": ["Stoppad, ", ["day"], ", ", ["time"], "."]
 }

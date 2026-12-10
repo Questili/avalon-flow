@@ -3089,7 +3089,7 @@ it.effect(
 );
 
 it.effect(
-  "anyone who can see a cancelled or undone deferral card can tap Start again from the card",
+  "Start again on a cancelled or undone card is its setter's or the owner level's; a teammate who sees it is refused",
   () => {
     const asked = makeDeferral("def-2", { on_due: "ask", due: "2026-11-12T09:00+05:30" });
     return Effect.gen(function* () {
@@ -3112,7 +3112,9 @@ it.effect(
       assert.equal((yield* cardOf("def-1")).closed, "undone");
       assert.isNotNull(yield* closedAtOf("def-1"));
 
-      assert.equal(outcome(yield* tap("start_again", "arjun", "def-1")), "ok");
+      assert.equal(outcome(yield* tap("start_again", "arjun", "def-1")), "not_allowed");
+      assert.equal((yield* runOf("def-1"))?.state, "undone");
+      assert.equal(outcome(yield* tap("start_again", `owner-${orgId}`, "def-1")), "ok");
       assert.equal((yield* runOf("def-1"))?.state, "armed");
       assert.isNull(yield* closedAtOf("def-1"));
       assert.deepStrictEqual((yield* cardOf("def-1")).actions, ["undo"]);
@@ -3123,7 +3125,8 @@ it.effect(
       assert.equal((yield* cardOf("def-2")).closed, "cancelled");
       assert.isNotNull(yield* closedAtOf("def-2"));
 
-      assert.equal(outcome(yield* tap("start_again", "arjun", "def-2")), "ok");
+      assert.equal(outcome(yield* tap("start_again", "arjun", "def-2")), "not_allowed");
+      assert.equal(outcome(yield* tap("start_again", `owner-${orgId}`, "def-2")), "ok");
       assert.equal((yield* runOf("def-2"))?.state, "armed");
       assert.isNull(yield* closedAtOf("def-2"));
     }).pipe(Effect.provide(layerFor([deferral, asked])));
@@ -3131,7 +3134,7 @@ it.effect(
 );
 
 it.effect.each(["start", "chase"] as const)(
-  "a teammate who starts an owner-cancelled %s follow-up again gives it their own reach",
+  "a teammate can't start the owner's cancelled %s follow-up from its card; one started again by a teammate runs at their level",
   (onDue) => {
     const followUp = makeDeferral("def-1", { on_due: onDue });
     return Effect.gen(function* () {
@@ -3139,22 +3142,19 @@ it.effect.each(["start", "chase"] as const)(
       const sql = yield* SqlClient.SqlClient;
       yield* (yield* TriggerService.KinTriggerService).syncItem(followUp);
       yield* joinChat("arjun", "member");
-      // The owner set it and cancels it; a teammate who sees it starts it again.
+      // The owner set it and cancels it; a teammate who only sees it can't start it again.
       assert.equal(outcome(yield* tap("undo")), "ok");
+      assert.equal(outcome(yield* tap("start_again", "arjun")), "not_allowed");
       assert.equal((yield* runOf("def-1"))?.state, "undone");
-      const closedRevision = (yield* cardOf("def-1")).revision;
-      const startAgain = {
-        widgetId: widgetFor("def-1"),
-        revision: closedRevision,
-        actionId: "start_again",
-        value: "def-1",
-        clientActionId: "start-again-arjun-once",
-      };
-      const arjunTaps = { _tag: "person", orgId, personId: KinPersonId.make("arjun") } as const;
-      const chat = yield* Chat.KinChatService;
-      const first = yield* chat.act(arjunTaps, startAgain);
-      // A retry of the same tap gets the same answer and starts nothing more.
-      assert.deepStrictEqual(yield* chat.act(arjunTaps, startAgain), first);
+      // Restarted under a teammate's name (their own follow-up, say): it carries their reach.
+      assert.isTrue(
+        yield* TriggerService.rearmDeferralRun({
+          orgId,
+          itemId: KinMemoryItemId.make("def-1"),
+          now: startsAt,
+          restartedBy: KinPersonId.make("arjun"),
+        }),
+      );
       const [restart] = yield* sql<{ by: string | null }>`SELECT
           json_extract(snapshot_json, '$.restartedBy') AS by
         FROM kin_deferral_runs WHERE org_id = ${orgId} AND item_id = 'def-1'`;
@@ -3404,17 +3404,280 @@ it.effect(
       yield* (yield* TriggerService.KinTriggerService).syncItem(followUp);
       yield* joinChat("arjun", "member");
       assert.equal(outcome(yield* tap("undo")), "ok");
-      assert.equal(outcome(yield* tap("start_again", "arjun")), "ok");
+      // Started again under Arjun's name, as a follow-up he set would be.
+      assert.isTrue(
+        yield* TriggerService.rearmDeferralRun({
+          orgId,
+          itemId: KinMemoryItemId.make("def-1"),
+          now: startsAt,
+          restartedBy: KinPersonId.make("arjun"),
+        }),
+      );
+      // Removed from the company, which also takes them out of its chats.
       yield* sql`UPDATE kin_people SET removed_at = 1 WHERE org_id = ${orgId} AND person_id = 'arjun'`;
+      yield* sql`UPDATE kin_chat_members SET left_at = '2026-11-12T00:00:00.000Z'
+        WHERE org_id = ${orgId} AND person_id = 'arjun'`;
       yield* tick(dueAt);
+      assert.deepStrictEqual(yield* starts(), []);
+      assert.equal((yield* runOf("def-1"))?.state, "undone");
+      const card = yield* cardOf("def-1");
+      assert.include(["cancelled", "undone"], card.closed);
+      assert.deepStrictEqual(card.actions, ["start_again"]);
+      assert.equal(outcome(yield* tap("undo")), "invalid_state");
+      assert.equal(outcome(yield* tap("start_again")), "ok");
+      assert.equal((yield* runOf("def-1"))?.state, "armed");
+      // Started again after its due time had already fired once: it fires now, once.
+      yield* tick(dueAt + 60_000);
+      assert.lengthOf(yield* starts(), 1);
+      yield* tick(dueAt + 180_000);
+      assert.lengthOf(yield* starts(), 1);
+    }).pipe(Effect.provide(layerFor([followUp])));
+  },
+);
+
+const withScheduled = (items: ReadonlyArray<MemoryItemHead>) =>
+  Scheduled.layer.pipe(
+    Layer.provideMerge(Native.layer.pipe(Layer.provideMerge(bindNative))),
+    Layer.provideMerge(layerFor(items)),
+  );
+const ownerCaller = {
+  _tag: "person",
+  orgId,
+  personId: KinPersonId.make(`owner-${orgId}`),
+} as const;
+/** How many times the item's due trigger fired: one ledger row per firing. */
+const firings = Effect.fn("test.deferralFirings")(function* (itemId: string) {
+  const sql = yield* SqlClient.SqlClient;
+  return (
+    (yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_trigger_inbox
+    WHERE org_id = ${orgId} AND fire_id LIKE ${`deferral:${itemId}:due:%`}`)[0]?.n ?? 0
+  );
+});
+
+it.effect(
+  "deleting a finished follow-up from Scheduled leaves its run and its Started card as they are",
+  () => {
+    const followUp = makeDeferral("def-1", { said_by: `owner-${orgId}` });
+    return Effect.gen(function* () {
+      yield* setup();
+      yield* (yield* TriggerService.KinTriggerService).syncItem(followUp);
+      yield* tick(dueAt);
+      assert.equal((yield* runOf("def-1"))?.state, "started");
+      const before = yield* cardOf("def-1");
+      yield* (yield* Scheduled.KinScheduled).delete(ownerCaller, {
+        orgId,
+        id: scheduledId("once", "def-1"),
+      });
+      assert.equal((yield* runOf("def-1"))?.state, "started");
+      const after = yield* cardOf("def-1");
+      assert.equal(after.closed, "started");
+      assert.notInclude(after.actions ?? [], "start_again");
+      assert.equal(after.revision, before.revision);
+    }).pipe(Effect.provide(withScheduled([followUp])));
+  },
+);
+
+it.effect("an asked follow-up cancelled on its card and started again asks again, once", () => {
+  const asked = makeDeferral("def-1", { on_due: "ask" });
+  return Effect.gen(function* () {
+    yield* setup();
+    yield* (yield* TriggerService.KinTriggerService).syncItem(asked);
+    yield* tick(dueAt);
+    assert.equal((yield* runOf("def-1"))?.state, "asked");
+    assert.equal(outcome(yield* tap("cancel")), "ok");
+    assert.equal(outcome(yield* tap("start_again")), "ok");
+    yield* tick(dueAt + 60_000);
+    assert.equal((yield* runOf("def-1"))?.state, "asked");
+    // The first asking and this one: the restart is its own firing, and fires only once.
+    assert.equal(yield* firings("def-1"), 2);
+    yield* tick(dueAt + 180_000);
+    assert.equal(yield* firings("def-1"), 2);
+  }).pipe(Effect.provide(layerFor([asked])));
+});
+
+it.effect(
+  "a paused follow-up held at its due time, deleted from Scheduled and started again, runs, once",
+  () => {
+    const followUp = makeDeferral("def-1", { said_by: `owner-${orgId}` });
+    const id = scheduledId("once", "def-1");
+    return Effect.gen(function* () {
+      yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      const service = yield* Scheduled.KinScheduled;
+      yield* (yield* TriggerService.KinTriggerService).syncItem(followUp);
+      yield* service.pause(ownerCaller, { orgId, id });
+      yield* tick(dueAt);
+      assert.deepStrictEqual(yield* starts(), [], "held while paused");
+      yield* service.delete(ownerCaller, { orgId, id });
+      assert.equal(outcome(yield* tap("start_again")), "ok");
+      // Back in Scheduled, running: the pause went with the delete it came back from.
+      const [back] = yield* scheduleRows(sql, orgId, { id });
+      assert.isNull(back?.pausedAt ?? null);
+      yield* tick(dueAt + 60_000);
+      assert.lengthOf(yield* starts(), 1);
+      yield* tick(dueAt + 180_000);
+      assert.lengthOf(yield* starts(), 1);
+    }).pipe(Effect.provide(withScheduled([followUp])));
+  },
+);
+
+it.effect("a snoozed reminder stopped and started again reminds again, once", () => {
+  const remind = makeDeferral("def-r", { on_due: "remind" });
+  return Effect.gen(function* () {
+    yield* setup();
+    yield* (yield* TriggerService.KinTriggerService).syncItem(remind);
+    yield* tick(dueAt);
+    yield* leadWakeup({
+      orgId,
+      eventId: yield* reminderEvent(),
+      chatId: "chat-a",
+      body: "Invented reminder for def-r.",
+    });
+    yield* (yield* LeadDelivery.KinLeadDelivery).settle(orgId);
+    const card = yield* reminderCard("def-r", dueAt);
+    const chat = yield* Chat.KinChatService;
+    yield* chat.act(owner, {
+      widgetId: card.widgetId,
+      revision: card.revision,
+      actionId: "snooze_1h",
+      value: "def-r",
+      clientActionId: "snooze-def-r-1h",
+    });
+    assert.equal((yield* runOf("def-r"))?.state, "snoozed");
+    const itemId = KinMemoryItemId.make("def-r");
+    assert.isTrue(yield* TriggerService.cancelDeferralRun({ orgId, itemId, now: dueAt + 60_000 }));
+    assert.isTrue(
+      yield* TriggerService.rearmDeferralRun({
+        orgId,
+        itemId,
+        now: dueAt + 60_000,
+        restartedBy: KinPersonId.make(`owner-${orgId}`),
+      }),
+    );
+    yield* tick(dueAt + 120_000);
+    assert.lengthOf(yield* handedReminders(), 2);
+    yield* tick(dueAt + 240_000);
+    assert.lengthOf(yield* handedReminders(), 2);
+  }).pipe(Effect.provide(layerFor([remind])));
+});
+
+it.effect(
+  "a follow-up stopped on its card and then cancelled by its agent no longer offers Start again",
+  () => {
+    const followUp = makeDeferral("def-1");
+    return Effect.gen(function* () {
+      yield* setup();
+      const service = yield* TriggerService.KinTriggerService;
+      yield* service.syncItem(followUp);
+      assert.equal(outcome(yield* tap("undo")), "ok");
+      assert.deepStrictEqual((yield* cardOf("def-1")).actions, ["start_again"]);
+      // Its agent's kin_cancel ends the item in memory; that sync reaches the closed card.
+      yield* service.syncItem({ ...followUp, status: "cancelled" });
+      const card = yield* cardOf("def-1");
+      assert.equal(card.closed, "cancelled");
+      assert.notInclude(card.actions ?? [], "start_again");
+      assert.equal(outcome(yield* tap("start_again")), "invalid_state");
+    }).pipe(Effect.provide(layerFor([followUp])));
+  },
+);
+
+it.effect(
+  "Start now on an asked card after whoever started it again has left stops it, and that stop stays",
+  () => {
+    const followUp = makeDeferral("def-1");
+    return Effect.gen(function* () {
+      yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      yield* (yield* TriggerService.KinTriggerService).syncItem(followUp);
+      yield* joinChat("arjun", "member");
+      assert.equal(outcome(yield* tap("undo")), "ok");
+      assert.isTrue(
+        yield* TriggerService.rearmDeferralRun({
+          orgId,
+          itemId: KinMemoryItemId.make("def-1"),
+          now: startsAt,
+          restartedBy: KinPersonId.make("arjun"),
+        }),
+      );
+      yield* sql`UPDATE kin_chat_members SET left_at = '2026-11-08T00:00:00.000Z'
+        WHERE org_id = ${orgId} AND member_id = 'member-arjun'`;
+      // At Arjun's level the due start asks an owner.
+      yield* tick(dueAt);
+      assert.equal((yield* runOf("def-1"))?.state, "asked");
+      yield* sql`UPDATE kin_people SET removed_at = 1 WHERE org_id = ${orgId} AND person_id = 'arjun'`;
+      const tapped = yield* tap("start_now");
+      assert.equal(outcome(tapped), "invalid_state");
       assert.deepStrictEqual(yield* starts(), []);
       assert.equal((yield* runOf("def-1"))?.state, "undone");
       const card = yield* cardOf("def-1");
       assert.equal(card.closed, "cancelled");
       assert.deepStrictEqual(card.actions, ["start_again"]);
-      assert.equal(outcome(yield* tap("undo")), "invalid_state");
+    }).pipe(Effect.provide(layerFor([followUp])));
+  },
+);
+
+it.effect(
+  "a follow-up paused, deleted and started again comes back running, unless an owner's pause holds it for a teammate",
+  () => {
+    const followUp = makeDeferral("def-1", { said_by: `owner-${orgId}` });
+    const id = scheduledId("once", "def-1");
+    return Effect.gen(function* () {
+      yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      const service = yield* Scheduled.KinScheduled;
+      yield* (yield* TriggerService.KinTriggerService).syncItem(followUp);
+      yield* service.pause(ownerCaller, { orgId, id });
+      yield* service.delete(ownerCaller, { orgId, id });
       assert.equal(outcome(yield* tap("start_again")), "ok");
-      assert.equal((yield* runOf("def-1"))?.state, "armed");
+      const [back] = yield* scheduleRows(sql, orgId, { id });
+      assert.isNull(back?.pausedAt ?? null, "running again");
+      yield* tick(dueAt);
+      assert.lengthOf(yield* starts(), 1);
+
+      // An owner-level pause on someone else's item: a teammate's restart leaves it paused,
+      // where Scheduled shows it; the owner level's restart lifts it.
+      yield* joinChat("arjun", "member");
+      const control = () =>
+        sql<{ paused: number }>`SELECT paused_at IS NOT NULL AS paused FROM kin_scheduled_control
+          WHERE org_id = ${orgId} AND id = ${id}`.pipe(Effect.map(([row]) => row?.paused === 1));
+      const restart = (by: string) =>
+        TriggerService.cancelDeferralRun({
+          orgId,
+          itemId: KinMemoryItemId.make("def-1"),
+          now: dueAt,
+        }).pipe(
+          Effect.andThen(
+            TriggerService.rearmDeferralRun({
+              orgId,
+              itemId: KinMemoryItemId.make("def-1"),
+              now: dueAt,
+              restartedBy: KinPersonId.make(by),
+            }),
+          ),
+        );
+      yield* sql`UPDATE kin_deferral_runs SET state = 'armed' WHERE org_id = ${orgId} AND item_id = 'def-1'`;
+      yield* sql`UPDATE kin_scheduled_control SET paused_at = 1, paused_by = ${`owner-${orgId}`},
+          paused_by_owner = 1, deleted_at = 2 WHERE org_id = ${orgId} AND id = ${id}`;
+      yield* restart("arjun");
+      assert.isTrue(yield* control(), "an owner's pause stays for a teammate");
+      yield* restart(`owner-${orgId}`);
+      assert.isFalse(yield* control(), "the owner level lifts it");
+    }).pipe(Effect.provide(withScheduled([followUp])));
+  },
+);
+
+it.effect(
+  "an armed follow-up keeps the event it was set from, so its due turn can name who set it",
+  () => {
+    const followUp = makeDeferral("def-1", { source_event: KinEventId.make("invented-set-event") });
+    return Effect.gen(function* () {
+      yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      yield* (yield* TriggerService.KinTriggerService).syncItem(followUp);
+      const [run] = yield* sql<{ setFrom: string | null }>`SELECT
+        json_extract(snapshot_json, '$.setFrom') AS "setFrom"
+      FROM kin_deferral_runs WHERE org_id = ${orgId} AND item_id = 'def-1'`;
+      assert.equal(run?.setFrom, "invented-set-event");
     }).pipe(Effect.provide(layerFor([followUp])));
   },
 );

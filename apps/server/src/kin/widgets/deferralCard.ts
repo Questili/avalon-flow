@@ -33,6 +33,7 @@ import {
   makeDeferralRedraw,
   makeDeferralStarter,
   nextMondayDue,
+  RESTARTER_LEFT,
   START_AGAIN_ACTIONS,
 } from "../triggers/deferrals.ts";
 
@@ -184,8 +185,14 @@ export const applyDeferralTap = Effect.fn("KinDeferralCard.apply")(function* (
           KinEventQueueUnknownEvent: () => Effect.succeed(false),
         }),
       );
-      if (!started)
+      if (!started) {
+        // Stopped because whoever started it again has left: that stop and its closed card
+        // commit with the refusal, so the card offers Start again instead of a dead Start now.
+        const [after] = yield* sql<{ state: string }>`SELECT state FROM kin_deferral_runs
+          WHERE org_id = ${orgId} AND item_id = ${itemId}`;
+        if (after?.state === "undone") return invalid(RESTARTER_LEFT);
         return yield* invalid("Avalon Flow couldn't start it now. Ask your agent in the chat.");
+      }
       return;
     }
     case "monday": {

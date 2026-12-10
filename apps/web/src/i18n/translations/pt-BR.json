@@ -24107,5 +24107,8 @@
   "8b5dd86b016d9f04": "Tarefas: o que está aberto e com quem está",
   "1eb15968cb8b476f": "Dinheiro: quem te deve, o que entrou e o que saiu",
   "a1f6232e7f4516fc": "Clientes: o que você deve a eles e o que eles te devem",
-  "30a1937feb92099b": "Arquivos: cada documento e arquivo, em sua pasta"
+  "30a1937feb92099b": "Arquivos: cada documento e arquivo, em sua pasta",
+  "3c5a2ef37374b95e": "Só quem criou, ou o dono ou um codono nesse chat, pode iniciar de novo.",
+  "4822d1ef02ba87f3": ["Cancelado, ", ["day"], ", ", ["time"], "."],
+  "6980633f28ff68ea": ["Interrompido, ", ["day"], ", ", ["time"], "."]
 }

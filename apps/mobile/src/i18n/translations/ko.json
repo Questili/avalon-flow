@@ -14083,5 +14083,8 @@
   "002022e21ae99ecb": "Everything your agents keep track of",
   "3ed513c928cf3138": "This link doesn't open anything",
   "ee4fdad612310e0e": "Open Lists from Chats.",
-  "8ce187f7e3241f74": "Searching"
+  "8ce187f7e3241f74": "Searching",
+  "3c5a2ef37374b95e": "설정한 사람이나 그 채팅에 있는 소유자 또는 공동 소유자만 다시 시작할 수 있습니다.",
+  "4822d1ef02ba87f3": ["취소됨, ", ["day"], ", ", ["time"], "."],
+  "6980633f28ff68ea": ["중지됨, ", ["day"], ", ", ["time"], "."]
 }

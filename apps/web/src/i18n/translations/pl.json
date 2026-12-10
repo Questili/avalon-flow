@@ -25746,5 +25746,8 @@
   "8b5dd86b016d9f04": "Zadania: co jest otwarte i kto to ma",
   "1eb15968cb8b476f": "Kwota: kto Ci jest winien, co wpłynęło i co wyszło",
   "a1f6232e7f4516fc": "Klienci: co jesteś im winien i co oni Tobie",
-  "30a1937feb92099b": "Pliki: każdy dokument i plik w swoim folderze"
+  "30a1937feb92099b": "Pliki: każdy dokument i plik w swoim folderze",
+  "3c5a2ef37374b95e": "Ponownie uruchomić może tylko osoba, która to ustawiła, albo właściciel lub współwłaściciel w tym czacie.",
+  "4822d1ef02ba87f3": ["Anulowane, ", ["day"], ", ", ["time"], "."],
+  "6980633f28ff68ea": ["Zatrzymane, ", ["day"], ", ", ["time"], "."]
 }

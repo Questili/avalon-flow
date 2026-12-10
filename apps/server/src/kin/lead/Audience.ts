@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { typedSql } from "../chat/keySent.ts";
 import { ownerRoutineSetter, personalSetter } from "../scheduled/personal.ts";
-import { ownerLevelPeople, ownerLevelSql } from "../people/KinAccess.ts";
+import { ownerInChatSql, ownerLevelPeople, ownerLevelSql } from "../people/KinAccess.ts";
 import { outsideTriage } from "./outsideTriage.ts";
 import { outsideReview } from "./outsideReview.ts";
 
@@ -307,7 +307,8 @@ const memorySetter = Effect.fn("KinAudience.memorySetter")(function* (
   const setupKey = `personal-schedule:${itemId}:`;
   const sources = reminder
     ? yield* sql<{ source: string | null }>`SELECT CASE WHEN json_valid(d.snapshot_json)
-          THEN json_extract(d.snapshot_json, '$.source.sourceEvent') END AS source
+          THEN COALESCE(json_extract(d.snapshot_json, '$.source.sourceEvent'),
+            json_extract(d.snapshot_json, '$.setFrom')) END AS source
         FROM kin_deferral_runs d WHERE d.org_id = ${orgId} AND d.item_id = ${itemId}
           AND d.state NOT IN ('disarmed', 'undone') AND NOT ${deleted}`
     : yield* sql<{ source: string | null }>`SELECT DISTINCT
@@ -365,10 +366,12 @@ const dueSetters = Effect.fnUntraced(function* (turn: Turn) {
     saidBy: string | null;
     source: string | null;
     deleted: number;
+    chat: string | null;
   }>`
     SELECT json_extract(e.json, '$.subject.itemId') AS "itemId",
       json_extract(e.json, '$.subject.type') AS type,
       json_extract(e.json, '$.origin.personId') AS origin,
+      COALESCE(json_extract(e.json, '$.origin.chatId'), json_extract(e.json, '$.chatId')) AS chat,
       s.schedule_id IS NOT NULL AS native, s.said_by AS "saidBy", s.source_event AS source,
       COALESCE(s.deleted_at IS NOT NULL, 0) AS deleted
     FROM kin_events e
@@ -400,9 +403,17 @@ const dueSetters = Effect.fnUntraced(function* (turn: Turn) {
           : yield* memorySetter(turn.orgId, one.type, one.itemId);
       if (found.setter === null) return found;
       // An owner-level setter's run carries no person in its origin; anyone else's names them.
+      // That setter counts as the owner's own ask only while owner level now and still in the
+      // chat the turn answers (`ownerInChatSql`), as their own message there would.
       const agrees =
         one.origin === null
-          ? yield* ownerRoutineSetter(sql, turn.orgId, found.setter)
+          ? one.chat !== null &&
+            (yield* sql<{ ok: number }>`SELECT ${ownerInChatSql(
+              sql,
+              turn.orgId,
+              sql`${one.chat}`,
+              sql`${found.setter}`,
+            )} AS ok`)[0]?.ok === 1
           : one.origin === found.setter;
       return agrees ? found : { setter: null, also: [...found.also, found.setter] };
     }),

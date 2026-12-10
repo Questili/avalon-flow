@@ -238,6 +238,28 @@ describe("kinDeferralCardView", () => {
     expect(card.accessibilityLabel).toBe(label);
   });
 
+  it("offers Start again to its setter and the owner level, not a teammate who only sees it", () => {
+    const shared = deferral(
+      {
+        onDue: "remind",
+        closed: "cancelled",
+        actions: ["start_again"],
+        askedBy: { personId: "zoya", name: "Zoya" },
+      },
+      { closedAt: DUE },
+    );
+    const offered = (ownerLevel: boolean | undefined, viewer: string) =>
+      kinDeferralCardView(shared, "UTC", ownerLevel, KinPersonId.make(viewer))!.actions.map(
+        (action) => action.id,
+      );
+    expect(offered(false, "zoya")).toEqual(["start_again"]);
+    expect(offered(true, "rhea")).toEqual(["start_again"]);
+    expect(offered(false, "arjun")).toEqual([]);
+    // Closed with a reason and nothing to tap, it still says how it ended.
+    const ended = deferral({ closed: "cancelled", actions: [] }, { closedAt: DUE });
+    expect(kinDeferralIsBookkeeping(ended)).toBe(false);
+  });
+
   it("offers Start again on a closed card only when the host lists it", () => {
     // Stopped (a Stop, Cancel, Undo or a delete from Scheduled): its run can start again.
     const stopped = view(

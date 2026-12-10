@@ -55,6 +55,10 @@ const state = vi.hoisted(() => ({
   askReads: [] as Array<string>,
   /** Chats whose members (and the host's word on stopping there) a card read. */
   membersRead: [] as Array<string>,
+  /** Whether this viewer is owner level; a teammate's view when false. */
+  ownerLevel: true,
+  /** How the host answers a tap on a card: refused in its words, or null for done. */
+  actRefusal: null as string | null,
 }));
 
 vi.mock(import("~/state/use-atom-command"), async () => {
@@ -84,7 +88,11 @@ vi.mock(import("~/state/use-atom-command"), async () => {
         }
         if (command.label === "kin:widget:act" && "actionId" in value.input) {
           state.acted.push(value.input);
-          return AsyncResult.success({});
+          return state.actRefusal === null
+            ? AsyncResult.success({})
+            : AsyncResult.failure(
+                Cause.fail(new KinChatError({ reason: "not_allowed", message: state.actRefusal })),
+              );
         }
         if ("edit" in value.input) {
           state.saved.push(value.input);
@@ -165,7 +173,10 @@ vi.mock(import("../connection/catalog"), async () => {
     environmentCatalog: { catalogValueAtom: Atom.make({ isReady: false, entries: new Map() }) },
   } as never;
 });
-vi.mock(import("./useKinOwnerLevel"), () => ({ useKinOwnerLevelKnown: () => true }) as never);
+vi.mock(
+  import("./useKinOwnerLevel"),
+  () => ({ useKinOwnerLevelKnown: () => state.ownerLevel }) as never,
+);
 vi.mock(import("./useKinHost"), async (importOriginal) => ({
   ...(await importOriginal()),
   kinHostConnected: () => true,
@@ -185,6 +196,8 @@ function setup() {
   state.asks.clear();
   state.askReads.length = 0;
   state.membersRead.length = 0;
+  state.ownerLevel = true;
+  state.actRefusal = null;
   kinSendEditHold(kinSendEditHeldKey("env-1", KinPersonId.make("rhea"), "choice:m1"), null);
 }
 
@@ -1829,5 +1842,34 @@ describe("a closed follow-up card", () => {
     await using screen = await render(view(followUp([])));
     await expect.element(screen.getByText(/Cancelled/)).toBeVisible();
     expect(screen.getByRole("button", { name: "Start this follow-up again" }).query()).toBeNull();
+  });
+
+  it("isn't offered to a teammate who didn't set it, and a refused tap shows the host's words", async () => {
+    setup();
+    const shared = (asker: string): KinWidget => {
+      const card = followUp(["start_again"]);
+      return {
+        ...card,
+        state: {
+          ...(card.state as object),
+          onDue: "remind",
+          askedBy: { personId: asker, name: "Zoya" },
+        },
+      } as never;
+    };
+    state.ownerLevel = false;
+    {
+      await using screen = await render(view(shared("zoya")));
+      await expect.element(screen.getByText(/Cancelled/)).toBeVisible();
+      expect(screen.getByRole("button", { name: "Start this follow-up again" }).query()).toBeNull();
+    }
+    // Rhea set it here; the host refuses anyway (say, she left the chat): its words show.
+    state.actRefusal =
+      "Only the person who set it, or the owner or a co-owner in its chat, can start it again.";
+    await using screen = await render(view(shared("rhea")));
+    await userEvent.click(screen.getByRole("button", { name: "Start this follow-up again" }));
+    await expect
+      .element(screen.getByText(/Only the person who set it, or the owner or a co-owner/))
+      .toBeVisible();
   });
 });

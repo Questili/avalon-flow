@@ -1,3 +1,4 @@
+import { followUpsMoved, scheduledMoved } from "../scheduled/wait.ts";
 import { sha256Hex } from "../shortHash.ts";
 import { reminderLateNoteMs } from "../handler/stale.ts";
 import {
@@ -103,6 +104,8 @@ export const DeferralSnapshot = Schema.Struct({
   restarts: Schema.optional(Schema.Number),
   /** Who started it again after it was stopped: its due work runs with their reach. */
   restartedBy: Schema.optional(KinPersonId),
+  /** The event the item was set from, so its due turn can name who set it (`memorySetter`). */
+  setFrom: Schema.optional(KinEventId),
 });
 export type DeferralSnapshot = typeof DeferralSnapshot.Type;
 
@@ -138,6 +141,7 @@ export const deferralSnapshot = (
   supersededBy: item.superseded_by,
   links: item.links,
   github,
+  ...(item.source_event === undefined ? {} : { setFrom: item.source_event }),
 });
 
 const then: Record<OnDue, string> = {
@@ -256,12 +260,16 @@ export const stopIfRestarterLeft = Effect.fn("Deferrals.stopIfRestarterLeft")(fu
   const [person] = yield* sql<{ active: number }>`SELECT removed_at IS NULL AS active
     FROM kin_people WHERE org_id = ${input.orgId} AND person_id = ${input.restartedBy}`;
   if (person?.active === 1) return false;
-  const stopped =
-    yield* sql`UPDATE kin_deferral_runs SET state = 'undone', updated_at = ${input.now}
+  // Stopped by no person: the lists say when, and name nobody.
+  const stopped = yield* sql`UPDATE kin_deferral_runs SET state = 'undone',
+      snapshot_json = CASE WHEN json_valid(snapshot_json)
+        THEN json_set(json_remove(snapshot_json, '$.stoppedBy', '$.hiddenFor'), '$.stoppedAt', ${input.now})
+        ELSE json_object('stoppedAt', ${input.now}) END,
+      updated_at = ${input.now}
     WHERE org_id = ${input.orgId} AND item_id = ${input.itemId} AND due_at = ${input.dueAt}
       AND state = ${input.from} RETURNING item_id`;
   // Its card stops offering Undo, which acts only on an armed run, and offers Start again.
-  if (stopped.length > 0)
+  if (stopped.length > 0) {
     yield* cards.close({
       orgId: input.orgId,
       itemId: input.itemId,
@@ -269,6 +277,9 @@ export const stopIfRestarterLeft = Effect.fn("Deferrals.stopIfRestarterLeft")(fu
       closed: "cancelled",
       restartable: true,
     });
+    yield* scheduledMoved(input.orgId);
+    yield* followUpsMoved(input.orgId);
+  }
   return true;
 });
 
@@ -437,26 +448,33 @@ export const makeDeferralCards = Effect.gen(function* () {
           Option.isSome(hub) ? Effect.provideService(effect, KinChatHub, hub.value) : effect,
       );
     }
-    if (existing.value.closedAt !== null) return;
     const previous = existing.value.state;
+    const card = typeof previous === "object" && previous !== null ? previous : undefined;
+    const offered: ReadonlyArray<unknown> =
+      card !== undefined && "actions" in card && Array.isArray(card.actions) ? card.actions : [];
+    // Closed already by a person's stop: only an end of the item itself (its agent's cancel, or
+    // memory's done) changes it, taking Start again away, since nothing could start then.
+    if (existing.value.closedAt !== null) {
+      if (input.restartable || card === undefined || !offered.includes("start_again")) return;
+    }
     const state =
-      typeof previous === "object" && previous !== null
-        ? {
-            ...previous,
-            closed: input.closed,
-            ...(input.restartable
-              ? { actions: START_AGAIN_ACTIONS }
+      card === undefined
+        ? previous
+        : {
+            ...card,
+            closed: input.closed ?? ("closed" in card ? card.closed : undefined),
+            actions: input.restartable
+              ? START_AGAIN_ACTIONS
               : input.fired
-                ? { actions: [] }
-                : {}),
-          }
-        : previous;
+                ? []
+                : offered.filter((action) => action !== "start_again"),
+          };
     const widget = yield* repo.updateWidget({
       ...existing.value,
       audience: "chat",
       state,
       expectedRevision: existing.value.revision,
-      closedAt: at,
+      closedAt: existing.value.closedAt ?? at,
       updatedAt: at,
     });
     yield* publish({ type: "widget.updated", orgId, widget });

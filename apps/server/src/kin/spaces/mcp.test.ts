@@ -27,7 +27,13 @@ import { McpInvocationContext, type McpInvocationScope } from "../../mcp/McpInvo
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinServer, type Services } from "../KinServer.ts";
-import { chatAsker, recordAudience, turnAudience, turnHeldAskers } from "../lead/Audience.ts";
+import {
+  chatAsker,
+  recordAudience,
+  turnAskerIsOwnerLevel,
+  turnAudience,
+  turnHeldAskers,
+} from "../lead/Audience.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
@@ -643,12 +649,64 @@ it.effect(
       yield* rememberReminder("fol-1", zoya, "started");
       yield* sql`UPDATE kin_deferral_runs SET on_due = 'start' WHERE item_id = 'fol-1'`;
       yield* dueNow({ type: "deferral", itemId: "fol-1" }, zoya);
+      yield* recordAudience(turn, yield* turnAudience(turn));
       assert.strictEqual(yield* chatAsker(turn), zoya);
       assert.deepStrictEqual(yield* turnHeldAskers(turn), [zoya]);
+      // A teammate's follow-up is never the owner level's own ask.
+      assert.isFalse(yield* turnAskerIsOwnerLevel(turn));
       // Started again by Dev: it runs as Dev's, not Zoya's, so it names no setter.
       yield* dueNow({ type: "deferral", itemId: "fol-1" }, dev);
       assert.isNull(yield* chatAsker(turn));
       assert.include(yield* turnHeldAskers(turn), zoya);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a due follow-up counts as the owner level's own ask only while its setter is owner level now and still in its chat",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      const meera = KinPersonId.make("meera");
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES (${meera}, ${orgId}, 'meera', 'Meera', ${at}, 'co_owner')`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('own-chat-meera', ${orgId}, 'own-chat', 'person', ${meera}, 'member', ${at})`;
+      /** An owner-level person's follow-up as arming leaves it: where it was set, in `setFrom`. */
+      const ownersFollowUp = (itemId: string, setter: KinPersonId) =>
+        Effect.gen(function* () {
+          yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model,
+              started_at, status, event_ids, audience)
+            VALUES (${`set-wake-${itemId}`}, ${orgId}, ${lead}, 'lead-thread', 'test', 0,
+              'completed', '[]', 'owner_only')`;
+          yield* typedIn(`set-wake-${itemId}`, `set-${itemId}`, setter);
+          yield* sql`INSERT INTO kin_deferral_runs (org_id, item_id, state, due_at, on_due,
+              snapshot_json, updated_at)
+            VALUES (${orgId}, ${itemId}, 'started', 0, 'start',
+              ${JSON.stringify({ setFrom: `set-${itemId}-event` })}, 0)`;
+          yield* sql`INSERT INTO kin_scheduled_memory (org_id, id, item_id, owner_person_id, chat_id, title, words)
+            VALUES (${orgId}, ${`deferral:${itemId}:due`}, ${itemId}, ${setter}, 'own-chat', 'Invented', 'Invented')`;
+        });
+      const asks = (itemId: string, origin?: KinPersonId) =>
+        Effect.gen(function* () {
+          yield* dueNow({ type: "deferral", itemId }, origin);
+          yield* recordAudience(turn, yield* turnAudience(turn));
+          return { asker: yield* chatAsker(turn), ownerLevel: yield* turnAskerIsOwnerLevel(turn) };
+        });
+
+      // The owner's own, still in the chat: named, and the owner level's ask.
+      yield* ownersFollowUp("fol-r", rhea);
+      assert.deepStrictEqual(yield* asks("fol-r"), { asker: rhea, ownerLevel: true });
+      // A teammate started the owner's follow-up again: it runs as Dev's, and names nobody.
+      assert.deepStrictEqual(yield* asks("fol-r", dev), { asker: null, ownerLevel: false });
+      // A co-owner's, then that co-owner demoted: no longer anyone's owner-level ask.
+      yield* ownersFollowUp("fol-m", meera);
+      assert.strictEqual((yield* asks("fol-m")).asker, meera);
+      yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${meera}`;
+      assert.isNull((yield* asks("fol-m")).asker);
+      // The owner left that chat: owner level still, but no longer asking there.
+      yield* sql`UPDATE kin_chat_members SET left_at = ${at} WHERE member_id = 'own-chat-person'`;
+      assert.isNull((yield* asks("fol-r")).asker);
     }).pipe(Effect.provide(layer)),
 );
 

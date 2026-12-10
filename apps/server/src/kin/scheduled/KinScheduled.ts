@@ -44,7 +44,7 @@ import { canResume, ownersPersonal, paused, resumeSchedule, resumedCard } from "
 import { pausedCard, updateScheduleCard } from "./cardState.ts";
 import { allowance, readRuns } from "./runs.ts";
 import { decodeSchedule, personAccess, scheduleRows, type SourceRow } from "./rows.ts";
-import { scheduledMoved } from "./wait.ts";
+import { followUpsMoved, LIVE_RUN_STATES, scheduledMoved } from "./wait.ts";
 
 const absent = new KinChatError({
   reason: "not_found",
@@ -403,19 +403,24 @@ const make = Effect.gen(function* () {
       if (row.kind === "once") {
         // A deleted reminder reads as stopped by whoever deleted it, and its card closes with
         // Start again, which brings it back (`rearmDeferralRun`).
-        yield* sql`UPDATE kin_deferral_runs SET state = 'undone',
+        // Only a run still to come stops: a finished one (reminded, started, chased) keeps its card.
+        const stopped = yield* sql`UPDATE kin_deferral_runs SET state = 'undone',
           snapshot_json = CASE WHEN json_valid(snapshot_json)
             THEN json_set(json_remove(snapshot_json, '$.hiddenFor'), '$.stoppedBy', ${actor.personId}, '$.stoppedAt', ${now})
             ELSE json_object('stoppedBy', ${actor.personId}, 'stoppedAt', ${now}) END,
           updated_at = ${now}
-        WHERE org_id = ${orgId} AND item_id = ${row.itemId}`;
-        yield* deferralCards.close({
-          orgId,
-          itemId: KinMemoryItemId.make(row.itemId),
-          now,
-          closed: "cancelled",
-          restartable: true,
-        });
+        WHERE org_id = ${orgId} AND item_id = ${row.itemId} AND state IN ${sql.in(LIVE_RUN_STATES)}
+        RETURNING item_id`;
+        if (stopped.length > 0) {
+          yield* deferralCards.close({
+            orgId,
+            itemId: KinMemoryItemId.make(row.itemId),
+            now,
+            closed: "cancelled",
+            restartable: true,
+          });
+          yield* followUpsMoved(orgId);
+        }
       }
       const triggers = row.kind === "once" ? [row.id, `deferral:${row.itemId}:heads_up`] : [row.id];
       yield* pauseTriggers(orgId, triggers, now).pipe(

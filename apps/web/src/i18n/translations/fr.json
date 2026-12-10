@@ -24201,5 +24201,8 @@
   "8b5dd86b016d9f04": "Tâches : ce qui est ouvert et qui s'en charge",
   "1eb15968cb8b476f": "Argent : qui vous doit, ce qui est entré et ce qui est sorti",
   "a1f6232e7f4516fc": "Clients : ce que vous leur devez et ce qu'ils vous doivent",
-  "30a1937feb92099b": "Fichiers : chaque document et fichier, dans son dossier"
+  "30a1937feb92099b": "Fichiers : chaque document et fichier, dans son dossier",
+  "3c5a2ef37374b95e": "Seule la personne qui l’a créé, ou le propriétaire ou un copropriétaire dans sa discussion, peut le relancer.",
+  "4822d1ef02ba87f3": ["Annulé, ", ["day"], ", ", ["time"], "."],
+  "6980633f28ff68ea": ["Arrêté, ", ["day"], ", ", ["time"], "."]
 }

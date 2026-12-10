@@ -13769,5 +13769,8 @@
   "002022e21ae99ecb": "Everything your agents keep track of",
   "3ed513c928cf3138": "This link doesn't open anything",
   "ee4fdad612310e0e": "Open Lists from Chats.",
-  "8ce187f7e3241f74": "Searching"
+  "8ce187f7e3241f74": "Searching",
+  "3c5a2ef37374b95e": "只有设置它的人，或该聊天中的所有者或共同所有者，才能重新开始它。",
+  "4822d1ef02ba87f3": ["已取消，", ["day"], "，", ["time"], "。"],
+  "6980633f28ff68ea": ["已停止，", ["day"], "，", ["time"], "。"]
 }

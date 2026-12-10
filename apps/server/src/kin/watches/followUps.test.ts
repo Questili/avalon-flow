@@ -304,16 +304,21 @@ it.effect(
 );
 
 it.effect(
-  "card-cancelled runs can be restarted by any viewer, group stop notices omit titles while direct chats keep them, and past-due restarts arm only due and fire once",
+  "card-cancelled runs are restarted by their setter, not a teammate who only sees them; group stop notices omit titles while direct chats keep them; past-due restarts fire once",
   () =>
     Effect.gen(function* () {
       yield* setup();
       const sql = yield* SqlClient.SqlClient;
       const now = Date.parse(dueAt);
 
-      // 1. Card-cancelled run (undone with no stoppedBy): any viewer of its chat/task can restart it.
+      // 1. Card-cancelled run (undone with no stoppedBy): Arjun sees it but didn't set it, and
+      //    isn't owner level, so he can't start it again; Zoya, who set it, can.
       assert.isTrue(yield* TriggerService.cancelDeferralRun({ orgId, itemId: shared.id, now }));
-      yield* FollowUps.start(orgId, arjun, shared.id);
+      assert.deepInclude(yield* FollowUps.start(orgId, arjun, shared.id).pipe(Effect.flip), {
+        reason: "not_allowed",
+        message: FollowUps.START_AGAIN_REFUSAL,
+      });
+      yield* FollowUps.start(orgId, zoya, shared.id);
       assert.equal((yield* withRuns(orgId, [shared]))[0]?.status, "open");
       // Re-cancel and let another viewer (zoya) restart via rearmDeferralRun directly.
       assert.isTrue(yield* TriggerService.cancelDeferralRun({ orgId, itemId: shared.id, now }));
@@ -379,7 +384,8 @@ it.effect(
             AND trigger_id IN (${`deferral:${own.id}:heads_up`}, ${`deferral:${own.id}:due`})
           ORDER BY trigger_id`,
         [
-          { id: `deferral:${own.id}:due`, enabled: 1, next: now },
+          // Started again past its due: a new firing at the moment it was started again.
+          { id: `deferral:${own.id}:due`, enabled: 1, next: pastDue },
           { id: `deferral:${own.id}:heads_up`, enabled: 0, next: null },
         ],
       );
@@ -394,7 +400,7 @@ it.effect(
 );
 
 it.effect(
-  "stopped and card-cancelled follow-ups stay listed past 30 days until removed or subject closed, and anyone who sees them can restart them",
+  "stopped and card-cancelled follow-ups stay listed past 30 days until removed or subject closed, and their setter can restart them",
   () =>
     Effect.gen(function* () {
       yield* setup();
@@ -411,7 +417,7 @@ it.effect(
       assert.isDefined(after60?.stopped);
 
       // 2. Restarting it works even 60 days later; stopping and removing drops it from the list.
-      yield* FollowUps.start(orgId, arjun, shared.id);
+      yield* FollowUps.start(orgId, zoya, shared.id);
       assert.isUndefined(
         (yield* FollowUps.list(orgId, arjun)).followUps.find((one) => one.itemId === shared.id)
           ?.stopped,
@@ -423,7 +429,7 @@ it.effect(
         "removed stopped follow-up should leave the list",
       );
 
-      // 3. Card-cancelled run (even legacy undone with no stoppedBy) is listed and restartable by any viewer.
+      // 3. Card-cancelled run (undone with no stoppedBy) is listed and restartable by its setter.
       assert.isTrue(
         yield* TriggerService.cancelDeferralRun({ orgId, itemId: own.id, now: now + 1000 }),
       );
@@ -529,5 +535,59 @@ it.effect(
       yield* FollowUps.start(orgId, zoya, shared.id);
       yield* FollowUps.stop(orgId, zoya, shared.id);
       for (const who of [arjun, zoya, rhea]) assert.isDefined((yield* listed(who))?.stopped);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+);
+
+it.effect(
+  "Start again is its setter's and the owner level's in its chat: the list says so per reader, and the rest are refused",
+  () =>
+    Effect.gen(function* () {
+      yield* setup();
+      yield* FollowUps.stop(orgId, zoya, shared.id);
+      const offered = (who: typeof rhea) =>
+        FollowUps.list(orgId, who).pipe(
+          Effect.map(
+            ({ followUps }) =>
+              followUps.find((one) => one.itemId === shared.id)?.startAgain === true,
+          ),
+        );
+      // Zoya set it; Rhea is the owner and in the group. Arjun only sees it. Meera is a
+      // co-owner who isn't in that group: owner level, but not in its chat.
+      assert.deepStrictEqual(
+        [yield* offered(zoya), yield* offered(rhea), yield* offered(arjun), yield* offered(meera)],
+        [true, true, false, false],
+      );
+      for (const who of [arjun, meera])
+        assert.deepInclude(yield* FollowUps.start(orgId, who, shared.id).pipe(Effect.flip), {
+          reason: "not_allowed",
+          message: FollowUps.START_AGAIN_REFUSAL,
+        });
+      yield* FollowUps.start(orgId, rhea, shared.id);
+      assert.isUndefined(
+        (yield* FollowUps.list(orgId, zoya)).followUps.find((one) => one.itemId === shared.id)
+          ?.stopped,
+      );
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+);
+
+it.effect(
+  "a follow-up stopped by no person names nobody, and one reader's Remove moves nothing for the others",
+  () =>
+    Effect.gen(function* () {
+      yield* setup();
+      const now = Date.parse(dueAt);
+      // Cancelled by its agent: no person stopped it.
+      assert.isTrue(yield* TriggerService.cancelDeferralRun({ orgId, itemId: shared.id, now }));
+      const stoppedFor = (who: typeof rhea) =>
+        FollowUps.list(orgId, who).pipe(
+          Effect.map(({ followUps }) => followUps.find((one) => one.itemId === shared.id)?.stopped),
+        );
+      const before = yield* stoppedFor(zoya);
+      assert.isDefined(before);
+      assert.isUndefined(before?.by);
+      yield* TestClock.setTime(now + 3_600_000);
+      yield* FollowUps.remove(orgId, arjun, shared.id);
+      assert.isUndefined(yield* stoppedFor(arjun));
+      assert.deepStrictEqual(yield* stoppedFor(zoya), before);
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
 );

@@ -552,6 +552,9 @@ export const kinAgentPausedRefusal = (agent: string) => `${agent}${KIN_AGENT_PAU
 /** What a tap on a shared chat's reminder or routine by anyone else is refused with. */
 export const KIN_ASKER_ONLY_REFUSAL =
   "Only the person who asked for it, the owner or a co-owner can change this.";
+/** The host's refusal of Start again to anyone but its setter or the owner level in its chat. */
+export const KIN_START_AGAIN_REFUSAL =
+  "Only the person who set it, or the owner or a co-owner in its chat, can start it again.";
 
 export const KinDeferralCard = Schema.Struct({
   itemId: KinMemoryItemId,

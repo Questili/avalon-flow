@@ -1,4 +1,5 @@
 import {
+  KIN_START_AGAIN_REFUSAL,
   KinChatError,
   KinChatId,
   KinDeferralCard,
@@ -21,11 +22,10 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as Repository from "../chat/KinChatRepository.ts";
-import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { personReads } from "../chat/sharing.ts";
 import { MemorySyncHooks, type MemorySyncSnapshot } from "../memory/Memory.ts";
 import { CHAT_SOURCE, readableSources } from "../memory/quoteAccess.ts";
-import { accessSql } from "../people/KinAccess.ts";
+import { accessSql, ownerInChatSql, ownerLevelSql } from "../people/KinAccess.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import { looksLikeRecordReference, resolveSections } from "../shell/sections.ts";
 import { shortHash } from "../shortHash.ts";
@@ -48,6 +48,7 @@ import {
 } from "../work/teamView.ts";
 import type { WatchReader } from "./readRpcs.ts";
 import { iso } from "../dayText.ts";
+import { followUpsMoved, LIVE_RUN_STATES } from "../scheduled/wait.ts";
 
 export class KinFollowUpItems extends Context.Service<
   KinFollowUpItems,
@@ -81,7 +82,6 @@ export const rememberSnapshots = Layer.effect(
   }),
 );
 
-const activeStates = ["armed", "heads_up", "asked", "grace", "snoozed"];
 const CLOSED_RECORD_STATES = ["done", "closed", "cancelled", "void", "paid", "dropped"];
 const decodeCard = Schema.decodeUnknownOption(Schema.fromJsonString(KinDeferralCard));
 
@@ -110,6 +110,7 @@ interface Run {
   readonly stoppedAt: number | null;
   readonly onDue: KinFollowUp["onDue"];
   readonly card: string | null;
+  readonly cardChatId: string | null;
   readonly cardReadable: number;
 }
 
@@ -126,7 +127,7 @@ const runs = Effect.fn("KinFollowUps.runs")(function* (
       sp.display_name AS "stoppedByName",
       CASE WHEN json_valid(d.snapshot_json) THEN json_extract(d.snapshot_json, '$.stoppedAt') END AS "stoppedAt",
       d.on_due AS "onDue",
-      w.state_json AS card, EXISTS (
+      w.state_json AS card, w.chat_id AS "cardChatId", EXISTS (
         SELECT 1 FROM kin_messages WHERE kin_messages.org_id = w.org_id
           AND kin_messages.message_id = w.message_id AND kin_messages.status = 'posted'
           AND ${personReads(sql, reader.personId)}
@@ -139,7 +140,7 @@ const runs = Effect.fn("KinFollowUps.runs")(function* (
     WHERE d.org_id = ${orgId}
       ${
         itemId === undefined
-          ? sql`AND (d.state IN ${sql.in(activeStates)}
+          ? sql`AND (d.state IN ${sql.in(LIVE_RUN_STATES)}
               OR (d.state = 'undone' AND NOT (json_valid(d.snapshot_json)
                 AND EXISTS (SELECT 1 FROM json_each(d.snapshot_json, '$.hiddenFor') h
                   WHERE h.value = ${reader.personId}))))`
@@ -216,7 +217,20 @@ const followUpAccess = Effect.fn("KinFollowUps.access")(function* (
       (yield* titleMayName(orgId, reader, refs)) &&
       (yield* unreadableBy(orgId, reader.personId, head.title)) === undefined);
   const visible = owner || askedBy?.personId === reader.personId || canShowTitle;
-  return { visible, canShowTitle, askedBy, refs, card };
+  // Start again, on the card and in the list: its setter, or owner level now and still in its
+  // chat (`ownerInChatSql`); owning the agent or a chat role never counts.
+  const chat = run.cardChatId ?? head.chat ?? chatFromSource(head.source);
+  const [inChat] =
+    askedBy?.personId === reader.personId
+      ? [{ ok: 1 }]
+      : yield* sql<{ ok: number }>`SELECT ${
+          chat === undefined
+            ? sql.literal(ownerLevelSql("p.org_id", "p.person_id"))
+            : ownerInChatSql(sql, orgId, sql`${chat}`, sql`p.person_id`)
+        } AS ok FROM kin_people p WHERE p.org_id = ${orgId} AND p.person_id = ${reader.personId}
+          AND p.removed_at IS NULL`;
+  const startAgain = visible && inChat?.ok === 1;
+  return { visible, canShowTitle, askedBy, refs, card, startAgain };
 });
 
 const chatFromSource = (source: string): KinChatId | undefined => {
@@ -269,11 +283,16 @@ export const list = Effect.fn("KinFollowUps.list")(function* (
       run.state === "undone"
         ? {
             at: iso(run.stoppedAt ?? run.updatedAt),
-            by: {
-              personId: KinPersonId.make(run.stoppedBy ?? "someone"),
-              name: run.stoppedByName ?? "Someone",
-              you: run.stoppedBy !== null && run.stoppedBy === reader.personId,
-            },
+            // No name when no person stopped it: its agent, or Avalon Flow when a restarter left.
+            ...(run.stoppedBy === null
+              ? {}
+              : {
+                  by: {
+                    personId: KinPersonId.make(run.stoppedBy),
+                    name: run.stoppedByName ?? "",
+                    you: run.stoppedBy === reader.personId,
+                  },
+                }),
             ...(access.card?.closed === "cancelled" ? { cancelled: true } : {}),
           }
         : undefined;
@@ -304,11 +323,15 @@ export const list = Effect.fn("KinFollowUps.list")(function* (
       agent: lead === undefined ? null : { agentId: lead.agentId, name: lead.name },
       ...(access.askedBy === undefined ? {} : { askedBy: access.askedBy }),
       ...(stopped === undefined ? {} : { stopped }),
+      ...(stopped !== undefined && access.startAgain ? { startAgain: true } : {}),
       ...(held === undefined ? {} : { held }),
     });
   }
   return { followUps };
 });
+
+/** Who may start a stopped follow-up again (`followUpAccess`'s `startAgain`), in their words. */
+export const START_AGAIN_REFUSAL = KIN_START_AGAIN_REFUSAL;
 
 const notFound = () =>
   new KinChatError({ reason: "not_found", message: "No such follow-up here." });
@@ -352,13 +375,6 @@ const activeReader = Effect.fn("KinFollowUps.activeReader")(function* (
   return { person, effective };
 });
 
-const touchWatches = (orgId: KinOrgId) =>
-  Effect.serviceOption(KinRefreshObserver).pipe(
-    Effect.flatMap(
-      Option.match({ onNone: () => Effect.void, onSome: (obs) => obs.touch(orgId, "watches") }),
-    ),
-  );
-
 export const stop = Effect.fn("KinFollowUps.stop")(function* (
   orgId: KinOrgId,
   reader: WatchReader,
@@ -378,7 +394,7 @@ export const stop = Effect.fn("KinFollowUps.stop")(function* (
       if (!oneTimeFollowUp(head)) return yield* notFound();
       const access = yield* followUpAccess(sql, orgId, effective, head, run);
       if (!access.visible) return yield* notFound();
-      if (!deferralOpen(head) || !activeStates.includes(run.state) || !matchesDue(head, run))
+      if (!deferralOpen(head) || !LIVE_RUN_STATES.includes(run.state) || !matchesDue(head, run))
         return;
       // The undone run is the memory reader's cancelled overlay, just as for a card tap.
       if (!(yield* cancelDeferralRun({ orgId, itemId, now, stoppedBy: effective.personId })))
@@ -445,7 +461,7 @@ export const stop = Effect.fn("KinFollowUps.stop")(function* (
           }
         }
       }
-      yield* touchWatches(orgId);
+      yield* followUpsMoved(orgId);
     }),
   );
 });
@@ -470,6 +486,8 @@ export const restartFollowUp = Effect.fn("KinFollowUps.restart")(function* (
   if (run === undefined || !oneTimeFollowUp(head)) return yield* notFound();
   const access = yield* followUpAccess(sql, orgId, effective, head, run);
   if (!access.visible) return yield* notFound();
+  if (!access.startAgain)
+    return yield* new KinChatError({ reason: "not_allowed", message: START_AGAIN_REFUSAL });
   if (
     !deferralOpen(head) ||
     run.state !== "undone" ||
@@ -506,7 +524,7 @@ export const restartFollowUp = Effect.fn("KinFollowUps.restart")(function* (
     });
     yield* cards.publish({ type: "widget.updated", orgId, widget: reopened });
   }
-  yield* touchWatches(orgId);
+  yield* followUpsMoved(orgId);
   return true;
 });
 
@@ -534,7 +552,6 @@ export const remove = Effect.fn("KinFollowUps.remove")(function* (
   return yield* sql.withTransaction(
     Effect.gen(function* () {
       const { effective } = yield* activeReader(sql, orgId, reader);
-      const now = yield* Clock.currentTimeMillis;
       const [run] = yield* runs(orgId, effective, itemId);
       if (run === undefined) return yield* notFound();
       const head = snapshotHead(items.get(orgId), orgId, itemId);
@@ -548,10 +565,9 @@ export const remove = Effect.fn("KinFollowUps.remove")(function* (
             THEN json_set(snapshot_json, '$.hiddenFor', json((SELECT json_group_array(value) FROM (
               SELECT h.value FROM json_each(snapshot_json, '$.hiddenFor') h
               UNION SELECT ${effective.personId}))))
-            ELSE json_object('hiddenFor', json_array(${effective.personId})) END,
-          updated_at = ${now}
+            ELSE json_object('hiddenFor', json_array(${effective.personId})) END
         WHERE org_id = ${orgId} AND item_id = ${itemId} AND state = 'undone'`;
-      yield* touchWatches(orgId);
+      yield* followUpsMoved(orgId);
     }),
   );
 });

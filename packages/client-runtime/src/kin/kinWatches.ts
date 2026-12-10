@@ -357,6 +357,9 @@ const KIN_FOLLOW_UP_STOPPED = {
   stoppedByYou: (day: string, time: string) => msg`Stopped by you, ${{ day }}, ${{ time }}.`,
   stoppedBy: (name: string, day: string, time: string) =>
     msg`Stopped by ${{ name }}, ${{ day }}, ${{ time }}.`,
+  /** No person stopped it: its agent, or Avalon Flow when whoever started it again left. */
+  cancelledAt: (day: string, time: string) => msg`Cancelled, ${{ day }}, ${{ time }}.`,
+  stoppedAt: (day: string, time: string) => msg`Stopped, ${{ day }}, ${{ time }}.`,
 };
 
 export function kinFollowUpView(
@@ -379,18 +382,22 @@ export function kinFollowUpView(
       title: followUp.title.trim() === "" ? KIN_FOLLOW_UP_COPY.hidden : followUp.title,
       lines: [
         resolve(
-          cancelled === true
-            ? by.you
-              ? copy.cancelledByYou(day, time)
-              : copy.cancelledBy(by.name, day, time)
-            : by.you
-              ? copy.stoppedByYou(day, time)
-              : copy.stoppedBy(by.name, day, time),
+          by === undefined
+            ? cancelled === true
+              ? copy.cancelledAt(day, time)
+              : copy.stoppedAt(day, time)
+            : cancelled === true
+              ? by.you
+                ? copy.cancelledByYou(day, time)
+                : copy.cancelledBy(by.name, day, time)
+              : by.you
+                ? copy.stoppedByYou(day, time)
+                : copy.stoppedBy(by.name, day, time),
         ),
         ...(asked === null ? [] : [asked]),
       ],
       stop: false,
-      start: true,
+      start: followUp.startAgain === true,
       remove: true,
     };
   }
