@@ -4202,3 +4202,67 @@ it("trusts a person's words as the owner side's only while they are owner level"
   expect(Lead.personTrust({ role: "owner", level: 1 }, { copied: 1, keyed: 0 })).toBe("member");
   expect(Lead.personTrust({ role: "owner", level: 1 }, { copied: 0, keyed: 1 })).toBe("external");
 });
+
+it.effect(
+  "memory trusts a teammate who runs their group as a member, and the owner in it as the owner",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const orgId = KinOrgId.make("trust-org");
+      const at = "2026-11-08T00:00:00.000Z";
+      yield* sql`INSERT INTO kin_orgs (org_id, name, created_at) VALUES (${orgId}, 'Invented', ${at})`;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES ('rhea', ${orgId}, 'rhea', 'Rhea', ${at}, 'owner'),
+          ('dev', ${orgId}, 'dev', 'Dev', ${at}, 'member')`;
+      yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+        VALUES ('chief', ${orgId}, 'Chief', 'lead', 'rhea', ${at})`;
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at, made_by_teammate_id)
+        VALUES ('devs', ${orgId}, 'team_group', 2, ${at}, 'dev')`;
+      yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level, level_since, models_json,
+          worker_projects_json, owner_chat_id)
+        VALUES ('chief', ${orgId}, 'Chief', 'L1', 0, '{}', '[]', 'devs')`;
+      // Dev made the group and runs it; Rhea, the owner, is a plain member of it.
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('m-dev', ${orgId}, 'devs', 'person', 'dev', 'owner', ${at}),
+          ('m-rhea', ${orgId}, 'devs', 'person', 'rhea', 'member', ${at})`;
+      for (const [id, member, person, role, seq] of [
+        ["said-dev", "m-dev", "dev", "owner", 1],
+        ["said-rhea", "m-rhea", "rhea", "member", 2],
+      ] as const)
+        yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+            author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
+          VALUES (${id}, ${orgId}, 'devs', ${seq}, 'human', ${person}, ${member}, ${role}, 'text',
+            'Invented words', '[]', 'posted', ${at})`;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status, event_ids)
+        VALUES ('trust-wake', ${orgId}, 'chief', 'chief-thread', 'test', 0, 'running', '[]')`;
+      for (const [id, member, person] of [
+        ["said-dev", "m-dev", "dev"],
+        ["said-rhea", "m-rhea", "rhea"],
+      ] as const)
+        yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+            queued_at, state, wakeup_id)
+          VALUES (${`e-${id}`}, ${orgId}, 'chief', 'chat.message', 'P0', ${JSON.stringify({
+            _tag: "chat.message",
+            orgId,
+            agentId: "chief",
+            eventId: `e-${id}`,
+            receivedAt: at,
+            dedupeKey: null,
+            provenance: { _tag: "human", personId: person, memberId: member },
+            chatId: "devs",
+            messageId: id,
+          })}, 0, 0, 'claimed', 'trust-wake')`;
+      const resolved = yield* (yield* Writer.MemoryWriterAuthority).resolve(orgId, "trust-wake");
+      expect(resolved.sources.get("e-said-dev")?.trust).toBe("member");
+      expect(resolved.sources.get("e-said-rhea")?.trust).toBe("owner");
+    }).pipe(
+      Effect.provide(
+        Lead.authority.pipe(
+          Layer.provide(Cache.layer),
+          Layer.provideMerge(
+            KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())),
+          ),
+        ),
+      ),
+    ),
+);

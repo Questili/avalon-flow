@@ -130,8 +130,8 @@ const deferDue = date.check(
 const itemId = KinMemoryItemId.check(Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,199}$/));
 /**
  * How far memory may trust a person's words: the owner side's only from someone owner level now.
- * A group's stored `owner` role is a teammate's in a group they made (`isOwnerSide`), so it adds
- * nothing. A copy Kin passed on or took private is never the owner side's own word; what their
+ * A group's stored `owner` role only says who runs it (a teammate in a group they made), so it
+ * adds nothing. A copy Kin passed on or took private is never the owner side's own word; what their
  * coding agent sent through its key is outside text.
  */
 export const personTrust = (

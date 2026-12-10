@@ -31,7 +31,7 @@ import { readableMemberForPerson } from "../chat/memberAccess.ts";
 import { memberReads } from "../chat/sharing.ts";
 import { KinServer } from "../KinServer.ts";
 import { storedStamp, webAddressForFetch } from "../lead/OutsideContent.ts";
-import { isOwnerSide, ownerLevel } from "../people/KinAccess.ts";
+import { ownerLevel } from "../people/KinAccess.ts";
 import { onWriter } from "../persistence/onWriter.ts";
 import { extractMessageOutsideMedia, mayContainOutsideMedia } from "./markdownExtract.ts";
 import { kinViewerSession, mintOutsideMediaUrl, type OutsideMediaClaims } from "./tokens.ts";
@@ -484,7 +484,7 @@ const personCanReadMessage = Effect.fn("KinOutsideMedia.personCanReadMessage")(f
   if (
     (row.status === "suggested" || row.status === "dismissed") &&
     row.authorMemberId !== member.memberId &&
-    !(member.role === "owner" && isOwnerSide(member, yield* ownerLevel(orgId, personId)))
+    !(yield* ownerLevel(orgId, personId))
   ) {
     return false;
   }

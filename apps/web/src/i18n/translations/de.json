@@ -3293,6 +3293,7 @@
   "6e98c75b2d950d8e": [["name"], " is larger than ", ["max"], ", so nothing was uploaded."],
   "68c5caf53ad37c9d": [["name"], " is empty, so nothing was uploaded."],
   "1e99e77e5f86c17d": [["name"], " leitet jetzt diese Gruppe."],
+  "a183a5c6a43702c6": "Leitet diese Gruppe",
   "c52549b81a010227": "Nennt beide",
   "a6077dae8344d8d2": ["Nennt alle ", ["count"]],
   "71d13cbd2a5688c9": "Status",

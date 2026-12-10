@@ -179,6 +179,7 @@ export function kinGroupMemberViews(
   group: KinChatMembersResult,
   me: string | null,
   retiredAgents: ReadonlySet<string> = NO_AGENTS,
+  resolve: M = mFallback,
 ): ReadonlyArray<KinGroupMemberView> {
   const rank = (member: GroupMember) =>
     member.principal._tag !== "agent"
@@ -217,7 +218,7 @@ export function kinGroupMemberViews(
                 ? "You"
                 : // Whoever runs it, a teammate who made it too: not the company's owner.
                   member.role === "owner"
-                  ? "Runs this group"
+                  ? resolve(msg("Runs this group"))
                   : null,
           avatar: avatarOf(principal, member.displayName),
           principal,

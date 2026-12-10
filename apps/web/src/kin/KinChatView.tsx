@@ -1023,7 +1023,7 @@ function KinChatFeed(props: {
     if (member === undefined) return null;
     return member.principal._tag === "agent"
       ? (props.viewer.agentNames.get(member.principal.agentId) ?? "Agent")
-      : (props.viewer.memberNames?.get(memberId) ?? (member.role === "owner" ? "Owner" : "Member"));
+      : (props.viewer.memberNames?.get(memberId) ?? "Member");
   };
   const { landOn } = props;
   const landed = useRef<string | null>(null);

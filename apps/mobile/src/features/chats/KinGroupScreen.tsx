@@ -195,7 +195,7 @@ function KinGroupDetails(props: {
   const { environmentId, orgId, group, personId } = props;
   const { chatId } = group.chat;
   const taskChat = group.chat.task !== undefined;
-  const members = kinGroupMemberViews(group, personId, props.retiredAgents);
+  const members = kinGroupMemberViews(group, personId, props.retiredAgents, resolve);
   const leads = members.filter((member) => member.kind === "lead");
   // Only an agent still at work can be chosen to answer.
   const answerers = leads.filter((lead) => !lead.retired);

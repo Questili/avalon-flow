@@ -412,6 +412,13 @@ describe("rows", () => {
       ).map((row) => row.type === "message" && row.authorLabel);
     expect(label()).toEqual(["Member"]);
     expect(label(new Map([["m-ravi", "Ravi"]]))).toEqual(["Ravi"]);
+    // Whoever runs a group holds its `owner` role, a teammate too: never shown as the owner.
+    const runner = messageRows(
+      [{ ...teammate, authorRole: "owner" } as KinMessage],
+      viewer,
+      new Set(),
+    );
+    expect(runner.map((row) => row.type === "message" && row.authorLabel)).toEqual(["Member"]);
   });
 
   it("draws no bubble for a card tap: the card shows what was chosen", () => {

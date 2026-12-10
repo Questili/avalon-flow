@@ -182,7 +182,7 @@ import {
 import * as Reactions from "./reactions.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
 import * as Reach from "../lead/Reach.ts";
-import { ownerLevel, ownerLevelSql, ownerSideNow, ownsAgent } from "../people/KinAccess.ts";
+import { ownerLevel, ownerLevelSql, ownsAgent } from "../people/KinAccess.ts";
 import { isNotificationTimeNote } from "../push/personPost.ts";
 import { HELD_ID } from "../triggers/heldDelivery.ts";
 import { holdFor, relayWakeup } from "../triggers/quietHold.ts";
@@ -1359,24 +1359,16 @@ const make = Effect.gen(function* () {
     if (yield* pairClosed(identity, member)) return yield* notAllowed;
   });
   /**
-   * The chat's owner, or a co-owner in her own direct chat with a lead: owner-level there. The
-   * stored `owner` role counts only for someone owner level now (`isOwnerSide`).
+   * The owner side of a chat: a person in it who is owner level now. The stored `owner` role only
+   * says who runs a group (a teammate who made it, too), so it is not asked.
    */
   const ownerSide = Effect.fn("KinChatService.ownerSide")(function* (
     identity: Identity,
     member: KinChatMember,
   ) {
-    if (member.role === "owner")
-      return yield* ownerSideNow(identity.orgId, member).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-      );
-    if (identity._tag !== "person" || member.role !== "member") return false;
-    const chat = yield* requireRecord(repo.getChat(member));
-    return (
-      chat.kind === "direct" &&
-      (yield* ownerLevel(identity.orgId, identity.personId).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-      ))
+    if (identity._tag !== "person" || member.role === "guest") return false;
+    return yield* ownerLevel(identity.orgId, identity.personId).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
     );
   });
   const ownDirectChat = Effect.fn("KinChatService.ownDirectChat")(
@@ -3942,13 +3934,7 @@ const make = Effect.gen(function* () {
     }, transaction),
     leaveChat: Effect.fn("KinChatService.leaveChat")(function* (identity, input) {
       const caller = yield* memberFor(identity, input.chatId);
-      if (
-        !(yield* ownerSideNow(identity.orgId, caller).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-          Effect.mapError(toPersistenceSqlError("KinChatService.leaveChat")),
-        ))
-      )
-        return yield* notAllowed;
+      if (!(yield* ownerSide(identity, caller))) return yield* notAllowed;
       const member = yield* requireRecord(
         repo.getMember({ orgId: identity.orgId, memberId: input.memberId }),
       );

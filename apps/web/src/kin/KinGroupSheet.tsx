@@ -97,7 +97,8 @@ export function KinGroupSheet(props: {
   // A task's chat is named by its task and lives and ends with it: no rename, no delete.
   const taskChat = group.chat.task !== undefined;
   const navigate = useNavigate();
-  const members = kinGroupMemberViews(group, personId, props.retiredAgents);
+  const resolve = useMessages();
+  const members = kinGroupMemberViews(group, personId, props.retiredAgents, resolve);
   const leads = members.filter((member) => member.kind === "lead");
   // Only an agent still at work can be chosen to answer.
   const answerers = leads.filter((lead) => !lead.retired);
@@ -113,7 +114,6 @@ export function KinGroupSheet(props: {
   const onlyWhenNamed = group.chat.defaultAnswerer === false;
   const answering = onlyWhenNamed ? null : (answerers.find((lead) => lead.answers) ?? null);
   const gt = useGT();
-  const resolve = useMessages();
   const canMute = useAtomValue(kinClient.mute.permissionAtom(environmentId));
   const mute = useAtomCommand(kinClient.mute, { reportFailure: false });
   const rename = useAtomCommand(kinClient.groupRename, { reportFailure: false });

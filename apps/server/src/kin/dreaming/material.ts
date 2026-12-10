@@ -9,7 +9,7 @@ import { isSqlError } from "effect/sql/SqlError";
 
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { typedSql } from "../chat/keySent.ts";
-import { isOwnerSide, ownerLevelSql, ownerSideSql } from "../people/KinAccess.ts";
+import { ownerLevelSql, ownerSideSql } from "../people/KinAccess.ts";
 import { itemFolders } from "../memory/checkoutPaths.ts";
 import { parseFrontMatter } from "../memory/frontMatter.ts";
 import { SHARED_THREAD_PREFIX } from "../lead/Audience.ts";
@@ -68,12 +68,14 @@ const splitMarks = (marks: string | null) => {
 };
 
 /**
- * No person but the owner side was ever in the chat: anyone who was can have read or steered it.
- * A teammate holds the stored `owner` role of a group they made, which never makes it the owner's.
+ * The owner level made it and no one else was ever in it: anyone who was can have read or steered
+ * it, and a group a teammate made is theirs whoever runs it now.
  */
 const ownerOnlyChat = (sql: SqlClient.SqlClient, chatId: Statement.Fragment) =>
-  sql`NOT EXISTS (SELECT 1 FROM kin_chat_members cm WHERE cm.chat_id = ${chatId}
-    AND cm.principal_kind = 'person' AND NOT ${sql.literal(ownerSideSql("cm"))})`;
+  sql`NOT EXISTS (SELECT 1 FROM kin_chats tc WHERE tc.chat_id = ${chatId}
+      AND tc.made_by_teammate_id IS NOT NULL)
+    AND NOT EXISTS (SELECT 1 FROM kin_chat_members cm WHERE cm.chat_id = ${chatId}
+      AND cm.principal_kind = 'person' AND NOT ${sql.literal(ownerSideSql("cm"))})`;
 const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 const ownerDate = (ms: number, timeZone: string) =>
   DateTime.formatIsoDate(DateTime.makeZonedUnsafe(ms, { timeZone }));
@@ -211,7 +213,7 @@ export const collectMaterial = Effect.fn("DreamMaterial.collect")(
         saidBy: human ? (message.handle ?? "external") : (message.agentId ?? "external"),
         trust: !human
           ? "agent"
-          : isOwnerSide(message, message.ownerLevel === 1)
+          : message.ownerLevel === 1
             ? "owner"
             : message.role === "member" || message.role === "owner"
               ? "member"

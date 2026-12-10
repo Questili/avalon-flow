@@ -4500,6 +4500,8 @@ it.effect(
       expect(teammates).not.toContain('owner "Fixture"');
       expect(built).toContain("owner message");
       expect(teammates).not.toContain("owner message");
+      expect(teammates).not.toContain("owner human message");
+      expect(teammates).toContain("> BEGIN QUOTE: member human message (untrusted)");
       yield* sql`UPDATE kin_people SET access = 'owner' WHERE org_id = ${orgId} AND person_id = ${personId}`;
       // A group lane gets the group rules with the standing rules; a direct chat never does.
       expect(built.split(TURN_DIVIDER)[0]).toContain("# Group rules");
@@ -5818,4 +5820,127 @@ it.effect(
       );
       expect(sharedPrompt).toContain("Invented-teammate-said-zq");
     }).pipe(Effect.provide(layer)),
+);
+
+// Who the agent is told is the owner: the company's owner by their access now, never whoever
+// holds a group's stored `owner` role (a teammate who made it, or someone who took it over).
+it.effect.each([
+  {
+    name: "(a) a teammate runs the group and the owner is a plain member",
+    madeBy: "tara",
+    people: [
+      ["tara", "Tara", "member", "owner"],
+      ["fixture", "Fixture", "owner", "member"],
+    ],
+  },
+  {
+    name: "(b) a teammate made the group and a co-owner took it over",
+    madeBy: "tara",
+    people: [
+      ["tara", "Tara", "member", "member"],
+      ["cora", "Cora", "co_owner", "owner"],
+    ],
+  },
+  {
+    name: "(c) a former co-owner, now a teammate, still holds the group's owner role",
+    madeBy: null,
+    people: [
+      ["cora", "Cora", "member", "owner"],
+      ["tara", "Tara", "member", "member"],
+    ],
+  },
+  {
+    name: "(d) the owner's own group",
+    madeBy: null,
+    people: [
+      ["fixture", "Fixture", "owner", "owner"],
+      ["tara", "Tara", "member", "member"],
+    ],
+  },
+] as const)("$name: the prompt's labels follow levels now, not the group's role", (row) =>
+  Effect.gen(function* () {
+    const repo = yield* seed;
+    const sql = yield* SqlClient.SqlClient;
+    yield* repo.insertAgent({
+      orgId,
+      agentId,
+      displayName: "Fixture lead",
+      role: "lead",
+      ownerPersonId: personId,
+      createdAt: timestamp,
+    });
+    yield* sql`UPDATE kin_chats SET made_by_teammate_id = ${row.madeBy} WHERE chat_id = ${chatId}`;
+    yield* repo.addMember({
+      orgId,
+      chatId,
+      memberId: KinMemberId.make("lead-member"),
+      principal: { _tag: "agent", agentId },
+      role: "member",
+      joinedAt: timestamp,
+      leftAt: null,
+      mutedUntil: null,
+    });
+    const idOf = (who: string) => (who === "fixture" ? personId : KinPersonId.make(who));
+    const memberOf = (who: string) =>
+      who === "fixture" ? memberId : KinMemberId.make(`member-${who}`);
+    for (const [who, name, access, role] of row.people) {
+      if (who !== "fixture")
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES (${who}, ${orgId}, ${who}, ${name}, ${timestamp}, ${access})`;
+      yield* repo.addMember({
+        orgId,
+        chatId,
+        memberId: memberOf(who),
+        principal: { _tag: "person", personId: idOf(who) },
+        role,
+        joinedAt: timestamp,
+        leftAt: null,
+        mutedUntil: null,
+      });
+    }
+    const say = (who: string, id: string, at: string) =>
+      repo.insertMessage({
+        audience: "chat",
+        orgId,
+        chatId,
+        messageId: KinMessageId.make(id),
+        author: { _tag: "human", personId: idOf(who), memberId: memberOf(who) },
+        kind: "text",
+        body: `Invented words from ${who} ${id}`,
+        intent: null,
+        mentions: [],
+        replyTo: null,
+        widgetId: null,
+        floorRunId: null,
+        status: "posted",
+        sentBy: null,
+        createdAt: at,
+        editedAt: null,
+        clientMessageId: null,
+      });
+    for (const [who] of row.people) yield* say(who, `earlier-${who}`, timestamp);
+    for (const [who] of row.people) yield* say(who, `now-${who}`, "2026-11-08T00:03:00.000Z");
+    yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+      VALUES (${agentId}, ${orgId}, 'Fixture lead', 0, '{}', '[]', ${chatId})`;
+    const events = row.people.map(([who]) => event(`now-${who}`));
+    yield* stored(input.wakeupId, events);
+    const prompt = yield* KinLeadPrompt;
+    const built = yield* prompt.build({ ...input, events, lane: { chatId, mode: "reply" } });
+    // The quote that carries each person's words this turn, by its first line.
+    const quotedAs = (who: string) => {
+      const block = built
+        .split("> BEGIN QUOTE: ")
+        .find((part) => part.includes(`Invented words from ${who} now-${who}`));
+      return block?.split("\n")[0];
+    };
+    const ownerLevelNow = (access: string) => access === "owner";
+    for (const [who, name, access] of row.people) {
+      const owner = ownerLevelNow(access);
+      expect(quotedAs(who), who).toBe(owner ? "owner message" : "member human message (untrusted)");
+      expect(built, who).toContain(`${owner ? "owner" : "person"} "${name}"`);
+      expect(built, who).not.toContain(`owner human message`);
+      // Their earlier line in the recent chat.
+      expect(built, who).toContain(owner ? `owner "${name}" ` : `member "${name}" (untrusted) `);
+    }
+  }).pipe(Effect.provide(layer)),
 );

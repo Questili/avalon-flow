@@ -29,7 +29,7 @@ import { withLinks } from "./messageLinks.ts";
 import { isDismissedSystemLine, messageForViewer } from "./messageView.ts";
 import { isAgentHandoff, memberReads } from "./sharing.ts";
 import { readableMemberForPerson } from "./memberAccess.ts";
-import { ownerSideNow } from "../people/KinAccess.ts";
+import { ownerLevel } from "../people/KinAccess.ts";
 import * as Repository from "./KinChatRepository.ts";
 import type { AgentIdentity, PersonIdentity } from "./KinIdentity.ts";
 import * as PubSub from "effect/PubSub";
@@ -345,10 +345,10 @@ const make = Effect.gen(function* () {
               message.value.author.memberId === member.memberId)
           )
             return true;
-          // Others' suggested lines go to the owner side only (`isOwnerSide`), not a teammate's group role.
+          // Others' suggested lines go to someone owner level now, whatever their chat role.
           return (
-            member.role === "owner" &&
-            (yield* ownerSideNow(identity.orgId, member).pipe(
+            identity._tag === "person" &&
+            (yield* ownerLevel(identity.orgId, identity.personId).pipe(
               Effect.provideService(SqlClient.SqlClient, sql),
               Effect.orElseSucceed(() => false),
             ))

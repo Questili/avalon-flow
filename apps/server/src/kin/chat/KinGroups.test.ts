@@ -3169,3 +3169,97 @@ it.effect("a hand-over clients hear of only once it is stored", () =>
     );
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
+
+// Settling an item waiting on someone else and reading others' suggested lines go to whoever is
+// owner level now, whatever the group's stored roles say.
+it.effect.each([
+  {
+    name: "(a) a teammate runs the group and the owner is a plain member",
+    madeBy: "sam",
+    people: [
+      ["sam", "member", "owner"],
+      ["owner", "owner", "member"],
+    ],
+  },
+  {
+    name: "(b) a teammate made the group and a co-owner took it over",
+    madeBy: "sam",
+    people: [
+      ["sam", "member", "member"],
+      ["priya", "co_owner", "owner"],
+      ["owner", "owner", "member"],
+    ],
+  },
+  {
+    name: "(c) a former co-owner, now a teammate, still holds the group's owner role",
+    madeBy: null,
+    people: [
+      ["priya", "member", "owner"],
+      ["sam", "member", "member"],
+      ["owner", "owner", "member"],
+    ],
+  },
+  {
+    name: "(d) the owner's own group",
+    madeBy: null,
+    people: [
+      ["owner", "owner", "owner"],
+      ["sam", "member", "member"],
+      ["priya", "co_owner", "member"],
+    ],
+  },
+] as const)("$name: settling and suggested lines follow levels now", (row) =>
+  Effect.gen(function* () {
+    const { chats, owner, orgId, sql, priya, sam } = yield* seed;
+    const repo = yield* Repository.KinChatRepository;
+    const who = { owner, priya, sam } as const;
+    const chatId = KinChatId.make("levels-now");
+    yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at, made_by_teammate_id)
+      VALUES (${chatId}, ${orgId}, 'team_group', 'Invented crew', 0, ${at}, ${row.madeBy})`;
+    for (const [id, access, role] of row.people) {
+      if (id !== "owner")
+        yield* sql`UPDATE kin_people SET access = ${access} WHERE org_id = ${orgId} AND person_id = ${id}`;
+      yield* repo.addMember({
+        orgId,
+        chatId,
+        memberId: KinMemberId.make(`levels-${id}`),
+        principal: { _tag: "person", personId: who[id].personId },
+        role,
+        joinedAt: at,
+        leftAt: null,
+        mutedUntil: null,
+      });
+    }
+    for (const [id, access] of row.people) {
+      const other = row.people.find(([otherId]) => otherId !== id)![0];
+      const ownerLevelNow = access === "owner" || access === "co_owner";
+      // An item waiting on the other person: theirs to settle, or the owner level's.
+      const waiting = yield* chats.addWaiting(who[other], {
+        chatId,
+        personId: who[other].personId,
+        messageId: null,
+        widgetId: null,
+        reason: "mention",
+      });
+      const settled = yield* chats
+        .resolveWaiting(who[id], { waitingId: waiting.waitingId, resolution: "done" })
+        .pipe(Effect.match({ onFailure: () => "refused", onSuccess: () => "settled" }));
+      assert.strictEqual(settled, ownerLevelNow ? "settled" : "refused", `${id} settling`);
+      // A line the other person was offered and not sent: the owner level's to read.
+      yield* sql`UPDATE kin_chats SET last_seq = last_seq + 1 WHERE chat_id = ${chatId}`;
+      const [{ seq }] = yield* sql<{
+        seq: number;
+      }>`SELECT last_seq AS seq FROM kin_chats WHERE chat_id = ${chatId}`;
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
+          author_member_id, author_role, kind, body, mentions_json, status, created_at)
+        VALUES (${`suggested-for-${id}`}, ${orgId}, ${chatId}, ${seq}, 'human', ${who[other].personId},
+          ${`levels-${other}`}, 'member', 'text', 'Invented suggested words', '[]', 'suggested', ${at})`;
+      const { messages } = yield* chats.history(who[id], { chatId, beforeSeq: 99, limit: 100 });
+      assert.strictEqual(
+        messages.some((message) => message.messageId === `suggested-for-${id}`),
+        ownerLevelNow,
+        `${id} reading another's suggested line`,
+      );
+    }
+  }).pipe(Effect.provide(layer)),
+);

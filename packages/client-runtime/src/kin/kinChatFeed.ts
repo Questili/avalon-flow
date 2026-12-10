@@ -333,7 +333,8 @@ export const kinFoldDecision = (row: Pick<KinFoldFeedRow, "decision">) =>
         ?.replace(/[*_`#>]/g, "")
         .trim() ?? "");
 
-const ROLE_LABELS = { owner: "Owner", member: "Member", guest: "Guest" } as const;
+// A chat's `owner` role only says who runs a group (a teammate too), never the company's owner.
+const ROLE_LABELS = { owner: "Member", member: "Member", guest: "Guest" } as const;
 
 function kinAuthorLabel(message: KinMessage, viewer: KinFeedViewer): string {
   const { author } = message;

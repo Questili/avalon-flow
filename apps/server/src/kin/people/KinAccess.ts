@@ -32,16 +32,17 @@ export const ownerLevelSql = (org: string, person: string) =>
     AND ${isOwnerLevelSql("ol")})`;
 
 /**
- * SQL over a trusted `kin_chat_members` alias: this member is the owner side of the chat, the
- * stored `owner` role AND owner level now. A teammate holds that role in a group they made, and
- * it grants them none of the owner's trust, labels or reach.
+ * SQL over a trusted `kin_chat_members` alias: the owner level made and runs this group, its
+ * `owner` member owner level now. Only "did the owner level place this" asks it (the dream, an
+ * agent's level); whether a person is owner level is their level now, never a chat role.
  */
 export const ownerSideSql = (member: string) =>
   `(${member}.role = 'owner' AND ${member}.principal_kind = 'person' AND ${ownerLevelSql(`${member}.org_id`, `${member}.person_id`)})`;
 
-/** `ownerSideSql` for a member already read, given whether its person is owner level now. */
-export const isOwnerSide = (member: { readonly role: string }, ownerLevelNow: boolean) =>
-  member.role === "owner" && ownerLevelNow;
+/** SQL over trusted column names, for `sql.literal`: `person` is the company's owner now. */
+export const companyOwnerSql = (org: string, person: string) =>
+  `EXISTS (SELECT 1 FROM kin_people co WHERE co.org_id = ${org} AND co.person_id = ${person}
+    AND ${accessSql("co")} = 'owner')`;
 
 const decodeAccess = Schema.decodeUnknownOption(KinPersonAccess);
 
@@ -68,22 +69,6 @@ export const mayDo = Effect.fn("KinAccess.mayDo")(function* (
 export const ownerLevel = Effect.fn("KinAccess.ownerLevel")(
   (orgId: KinOrgId, personId: KinPersonId) => mayDo(orgId, personId, "owner_level"),
 );
-
-/** Whether a chat member read whole is its owner side now (`ownerSideSql`). */
-export const ownerSideNow = Effect.fn("KinAccess.ownerSideNow")(function* (
-  orgId: KinOrgId,
-  member: {
-    readonly role: string;
-    readonly principal:
-      | { readonly _tag: "person"; readonly personId: KinPersonId }
-      | { readonly _tag: "agent" };
-  },
-) {
-  return (
-    member.principal._tag === "person" &&
-    isOwnerSide(member, yield* ownerLevel(orgId, member.principal.personId))
-  );
-});
 
 export const mayActForAgentOwner = Effect.fn("KinAccess.mayActForAgentOwner")(function* (
   orgId: KinOrgId,
@@ -234,6 +219,18 @@ export const ownerLevelPeople = Effect.fn("KinAccess.ownerLevelPeople")(function
   const rows = yield* sql<{ personId: string }>`SELECT p.person_id AS "personId"
     FROM kin_people p WHERE p.org_id = ${orgId}
       AND ${sql.literal(ownerLevelSql("p.org_id", "p.person_id"))}
+    ORDER BY p.person_id`;
+  return new Set(rows.map((row) => row.personId));
+});
+
+/** Who is the company's owner now (`access = 'owner'`), as a set of person ids. */
+export const companyOwnerPeople = Effect.fn("KinAccess.companyOwnerPeople")(function* (
+  orgId: KinOrgId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ personId: string }>`SELECT p.person_id AS "personId"
+    FROM kin_people p WHERE p.org_id = ${orgId}
+      AND ${sql.literal(companyOwnerSql("p.org_id", "p.person_id"))}
     ORDER BY p.person_id`;
   return new Set(rows.map((row) => row.personId));
 });
