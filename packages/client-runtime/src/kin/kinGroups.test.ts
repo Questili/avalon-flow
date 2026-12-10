@@ -309,7 +309,7 @@ describe("kinGroupManaged", () => {
 describe("KIN_GROUP_PEOPLE_NOTE", () => {
   it("reads true for a co-owner as well as the owner", () => {
     expect(KIN_GROUP_PEOPLE_NOTE).not.toMatch(/only you/i);
-    expect(KIN_GROUP_PEOPLE_NOTE).toMatch(/the owner or a co-owner can have one start work/);
+    expect(KIN_GROUP_PEOPLE_NOTE).toMatch(/the owner or a co-owner can have an agent start work/);
   });
 });
 
