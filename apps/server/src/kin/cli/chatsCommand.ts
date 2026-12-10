@@ -14,6 +14,7 @@ import { Command, Flag, GlobalFlag } from "effect/cli";
 
 import { authLocationFlags, resolveCliAuthConfig } from "../../cli/config.ts";
 import * as ServerConfig from "../../config.ts";
+import { rebuildMessageSearch } from "../../orchestration-v2/messageSearchIndex.ts";
 import { hasPendingMigrations } from "../../persistence/Migrations.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
@@ -21,23 +22,26 @@ import * as ServerOwnership from "../../serverOwnership.ts";
 import * as KinEnabled from "../KinEnabled.ts";
 import * as AttachmentStore from "../chat/KinAttachmentStore.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
-import { agentThreadStoresLayer } from "../chat/clearAgentThreads.ts";
 import {
   ClearAllChatsError,
   type ClearAllChatsReport,
-  removeClearedFiles,
   runClearInTransaction,
 } from "../chat/clearAllChats.ts";
-import { transcriptRoots, type TranscriptRoots } from "../chat/clearTranscripts.ts";
+import { applySweep, planSweep, type SweepFile, type SweepPlan } from "../chat/sweepFiles.ts";
 import { kinMigrations } from "../persistence/KinMigrations.ts";
 
 const fail = (message: string) => Effect.fail(new ClearAllChatsError({ message }));
 const isClearError = Schema.is(ClearAllChatsError);
 
 const BACKUP_HINT =
-  "Make one in a kin shell with the server stopped: systemctl --user start kin-backup, or ops/kin/host/backup.sh --dest <encrypted backup volume>. It writes <destination>/kin-YYYY-MM-DD.";
+  "Make it with the server stopped, as a plain copy of the state folder (the one holding statev2.sqlite) into a folder of its own; the dry run prints the command (ops/kin/host/README.md, Clearing every chat).";
 const SERVER_RUNNING =
   "Avalon Flow's server is running on this database. Stop it first (in a kin shell: systemctl --user stop kin-server), then run this again. Nothing was changed.";
+const LEFT_ON_DISK =
+  "Their old conversations stay in T3's database and their transcripts in the providers' session folders, on disk; nothing in Avalon Flow reads them again.";
+
+/** A folder something else writes, replaces or empties: a backup must be outside all of them. */
+export type ManagedRoot = { readonly label: string; readonly path: string };
 
 /** Pending migrations change the schema this command reads, so the server must run them first. */
 const requireCurrentSchema = Effect.fn("kin.chats.requireCurrentSchema")(function* () {
@@ -45,7 +49,9 @@ const requireCurrentSchema = Effect.fn("kin.chats.requireCurrentSchema")(functio
   const [kin] = yield* sql<{ latest: number | null }>`SELECT MAX(migration_id) AS latest
     FROM kin_sql_migrations`.pipe(Effect.orElseSucceed(() => [{ latest: null }]));
   const newest = kinMigrations.at(-1)?.[0] ?? 0;
-  if ((yield* hasPendingMigrations()) || (kin?.latest ?? 0) !== newest)
+  const tables = yield* sql<{ name: string }>`SELECT name FROM sqlite_schema
+    WHERE type = 'table' AND name IN ('kin_kept_files', 'kin_kept_file_readers')`;
+  if ((yield* hasPendingMigrations()) || (kin?.latest ?? 0) !== newest || tables.length !== 2)
     return yield* fail(
       "This database isn't at this build's version. Start Avalon Flow once on this build so it updates its database, stop it, then run this again. Nothing was changed.",
     );
@@ -68,103 +74,147 @@ const chooseOrg = Effect.fn("kin.chats.chooseOrg")(function* (requested: Option.
   );
 });
 
-/** Rows in every table: a backup made since the server stopped has exactly these. */
-const rowCounts = Effect.fn("kin.chats.rowCounts")(function* () {
+/** Each table's rows and highest rowid: a copy made since the server stopped has exactly these. */
+const tableShape = Effect.fn("kin.chats.tableShape")(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const tables = yield* sql<{ name: string }>`SELECT name FROM sqlite_schema
+  const tables = yield* sql<{ name: string; ddl: string }>`SELECT name, sql AS ddl
+    FROM sqlite_schema
     WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND sql NOT LIKE 'CREATE VIRTUAL%'
     ORDER BY name`;
-  const counts = new Map<string, number>();
-  for (const { name } of tables) {
-    const [row] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM ${sql(name)}`;
-    counts.set(name, row?.count ?? 0);
+  const shape = new Map<string, string>();
+  for (const { name, ddl } of tables) {
+    const rowid = /WITHOUT\s+ROWID\s*$/i.test(ddl.trim()) ? sql`NULL` : sql`MAX(rowid)`;
+    const [row] = yield* sql<{ count: number; last: number | null }>`SELECT COUNT(*) AS count,
+      ${rowid} AS last FROM ${sql(name)}`;
+    shape.set(name, `${row?.count ?? 0} rows, last ${row?.last ?? "-"}`);
   }
-  return counts;
+  return shape;
 });
 
-/** Every file under `folder`, counted with its bytes. */
-const folderTotal = Effect.fn("kin.chats.folderTotal")(function* (folder: string) {
+/** Every file under `folder` by its path inside it, with its bytes. */
+const filesIn = Effect.fn("kin.chats.filesIn")(function* (folder: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  if (!(yield* fs.exists(folder))) return { files: 0, bytes: 0 };
-  let files = 0;
-  let bytes = 0;
+  const files = new Map<string, number>();
+  if (!(yield* fs.exists(folder))) return files;
   for (const name of yield* fs.readDirectory(folder, { recursive: true })) {
     const info = yield* fs.stat(path.join(folder, name)).pipe(Effect.option);
-    if (Option.isNone(info) || info.value.type !== "File") continue;
-    files += 1;
-    bytes += Number(info.value.size);
+    if (Option.isSome(info) && info.value.type === "File") files.set(name, Number(info.value.size));
   }
-  return { files, bytes };
+  return files;
 });
 
 const within = (path: Path.Path, outer: string, inner: string) =>
   inner === outer || inner.startsWith(`${outer}${path.sep}`);
 
+type Backup = { readonly folder: string; readonly database: string; readonly attachments: string };
+
 /**
- * The backup the owner names must be outside the state folder, open cleanly, hold the same rows
- * in every table as this database now, and the same attachments, by count and bytes.
+ * Where the owner's backup is: by real path, it and its database and attachments are outside
+ * the state folder and any folder another job replaces or empties, and hold none of them.
  */
-const checkBackup = Effect.fn("kin.chats.checkBackup")(function* (input: {
-  readonly backup: string;
-  readonly dbPath: string;
-  readonly attachmentsDir: string;
-}) {
+const locateBackup = Effect.fn("kin.chats.locateBackup")(function* (
+  backup: string,
+  roots: ReadonlyArray<ManagedRoot>,
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const real = (file: string) =>
     fs.realPath(file).pipe(Effect.orElseSucceed(() => path.resolve(file)));
-  if (!(yield* fs.exists(input.backup)))
-    return yield* fail(`No backup folder ${input.backup}. ${BACKUP_HINT}`);
-  const backup = yield* real(input.backup);
-  const state = yield* real(path.dirname(input.dbPath));
-  if (within(path, state, backup) || within(path, backup, state))
-    return yield* fail(
-      `The backup ${input.backup} is inside the folder it backs up, or holds it; name the copy backup.sh made elsewhere. ${BACKUP_HINT}`,
-    );
+  const resolved = yield* Effect.forEach(roots, (root) =>
+    real(root.path).pipe(Effect.map((at) => ({ ...root, at }))),
+  );
+  const refuse = Effect.fn("kin.chats.refuseBackupPlace")(function* (what: string, at: string) {
+    for (const root of resolved)
+      if (within(path, root.at, at) || within(path, at, root.at))
+        return yield* fail(
+          `The backup ${what} ${at} is inside ${root.label} (${root.path}), or holds it. Copy it into a folder of its own. ${BACKUP_HINT}`,
+        );
+  });
+  const folder = yield* real(backup);
+  yield* refuse("folder", folder);
+  if (!(yield* fs.exists(folder))) return undefined;
   let database: string | undefined;
   for (const candidate of [
-    path.join(backup, "userdata", "statev2.sqlite"),
-    path.join(backup, "statev2.sqlite"),
+    path.join(folder, "userdata", "statev2.sqlite"),
+    path.join(folder, "statev2.sqlite"),
   ])
     if (database === undefined && (yield* fs.exists(candidate))) database = candidate;
-  if (database === undefined)
-    return yield* fail(`No backup database in ${input.backup}. ${BACKUP_HINT}`);
-  const live = yield* rowCounts();
+  if (database === undefined) return yield* fail(`No backup database in ${backup}. ${BACKUP_HINT}`);
+  const located = {
+    folder,
+    database: yield* real(database),
+    attachments: yield* real(path.join(path.dirname(database), "attachments")),
+  } satisfies Backup;
+  yield* refuse("database", located.database);
+  yield* refuse("attachments folder", located.attachments);
+  return located;
+});
+
+/**
+ * The backup holds this host as it is now: it opens, passes its integrity check, has the same
+ * rows and highest rowid in every table, and the same attachments by path and size.
+ */
+const checkBackup = Effect.fn("kin.chats.checkBackup")(function* (input: {
+  readonly backup: Backup;
+  readonly live: ReadonlyMap<string, string>;
+  readonly attachmentsDir: string;
+}) {
   const copied = yield* Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    const checks = yield* sql<{ quick_check: string }>`PRAGMA quick_check`;
-    return checks.length === 1 && checks[0]?.quick_check === "ok" ? yield* rowCounts() : undefined;
+    const checks = yield* sql<{ integrity_check: string }>`PRAGMA integrity_check`;
+    return checks.length === 1 && checks[0]?.integrity_check === "ok"
+      ? yield* tableShape()
+      : undefined;
   }).pipe(
-    Effect.provide(Layer.fresh(NodeSqliteClient.layer({ filename: database, readonly: true }))),
+    Effect.provide(
+      Layer.fresh(NodeSqliteClient.layer({ filename: input.backup.database, readonly: true })),
+    ),
     Effect.orElseSucceed(() => undefined),
   );
   if (copied === undefined)
-    return yield* fail(`The backup database ${database} doesn't open cleanly. ${BACKUP_HINT}`);
-  const differ = [...new Set([...live.keys(), ...copied.keys()])].filter(
-    (table) => live.get(table) !== copied.get(table),
+    return yield* fail(
+      `The backup database ${input.backup.database} doesn't open cleanly or fails its integrity check. ${BACKUP_HINT}`,
+    );
+  const differ = [...new Set([...input.live.keys(), ...copied.keys()])].filter(
+    (table) => input.live.get(table) !== copied.get(table),
   );
   if (differ.length > 0)
     return yield* fail(
-      `The backup in ${input.backup} isn't a copy of the database as it is now (${differ.slice(0, 5).join(", ")} differ). ${BACKUP_HINT}`,
+      `The backup in ${input.backup.folder} isn't a copy of the database as it is now (${differ.slice(0, 5).join(", ")} differ). ${BACKUP_HINT}`,
     );
-  const liveFiles = yield* folderTotal(input.attachmentsDir);
-  const backupFiles = yield* folderTotal(path.join(path.dirname(database), "attachments"));
-  if (liveFiles.files !== backupFiles.files || liveFiles.bytes !== backupFiles.bytes)
+  const live = yield* filesIn(input.attachmentsDir);
+  const kept = yield* filesIn(input.backup.attachments);
+  const off = [...new Set([...live.keys(), ...kept.keys()])]
+    .filter((name) => live.get(name) !== kept.get(name))
+    .toSorted();
+  if (off.length > 0)
     return yield* fail(
-      `The backup in ${input.backup} holds ${backupFiles.files} files (${formatBytes(backupFiles.bytes)}) where this host has ${liveFiles.files} (${formatBytes(liveFiles.bytes)}). ${BACKUP_HINT}`,
+      `The backup in ${input.backup.folder} doesn't hold this host's attachments as they are (${off.length} differ, first ${off.slice(0, 3).join(", ")}). ${BACKUP_HINT}`,
     );
-  return { database, folder: backup };
 });
 
-const print = Effect.fn("kin.chats.print")(function* (
+/** Whether the backup holds `file` of the live attachments folder, at the same path and size. */
+const inBackup =
+  (attachmentsDir: string, backup: Backup) =>
+  (file: SweepFile): Effect.Effect<boolean, never, FileSystem.FileSystem | Path.Path> =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const info = yield* fs
+        .stat(path.join(backup.attachments, path.relative(attachmentsDir, file.path)))
+        .pipe(Effect.option);
+      return Option.isSome(info) && Number(info.value.size) === file.bytes;
+    });
+
+const printClear = Effect.fn("kin.chats.printClear")(function* (
   report: ClearAllChatsReport,
   orgName: string,
   dryRun: boolean,
 ) {
   const go = dryRun ? "would go" : "went";
   yield* Console.log(
-    `${dryRun ? "Dry run: nothing was changed." : "Done."} Every chat in ${orgName} (${report.orgId}).`,
+    `${dryRun ? "Dry run: nothing was changed." : "Cleared."} Every chat in ${orgName} (${report.orgId}).`,
   );
   yield* Console.log(`Chats with something in them: ${report.chatsCleared}`);
   yield* Console.log(
@@ -172,7 +222,11 @@ const print = Effect.fn("kin.chats.print")(function* (
   );
   for (const group of report.groupsKept)
     yield* Console.log(
-      `  Kept empty: ${group.title ?? group.chatId}, because ${group.namedBy.join(", ")} names it.`,
+      `  Kept empty: ${group.title ?? group.chatId}, because ${group.namedBy.join(", ")} will post there.`,
+    );
+  for (const [at, count] of Object.entries(report.groupPointersLeft).toSorted())
+    yield* Console.log(
+      `  Still naming a deleted group: ${count} in ${at} (history; the column can't be emptied, and nothing opens the group through it).`,
     );
   const rows = report.tables.filter((row) => row.before > 0 || row.after > 0);
   const width = Math.max(...rows.map((row) => row.table.length), 5);
@@ -187,89 +241,135 @@ const print = Effect.fn("kin.chats.print")(function* (
   if (changed.length > 0) {
     yield* Console.log(`\nKept, but changed:`);
     for (const [what, count] of changed) yield* Console.log(`  ${what}: ${count}`);
+    if ((report.changed["sends cancelled"] ?? 0) > 0)
+      yield* Console.log(`  (a cancelled send keeps who, when and to whom; its draft is blanked)`);
   }
   yield* Console.log(
-    `\nAgents' conversations ${dryRun ? "to delete" : "deleted"} in T3: ${report.threads.deleted} (${report.threads.purgedNow} emptied now, the rest when the server next starts).`,
+    `\nAgents' old conversations: ${report.oldAgentConversations}, left as they are; every agent starts a new one. ${LEFT_ON_DISK}`,
   );
-  yield* Console.log(
-    `Files ${dryRun ? "to delete" : "deleted"}: ${report.filesRemoved.files} (${formatBytes(report.filesRemoved.bytes)}), named by nothing that stays.`,
-  );
-  yield* Console.log(
-    `Files kept, could not prove chat-only: ${report.filesKept.files} (${formatBytes(report.filesKept.bytes)}).`,
-  );
-  for (const [at, count] of Object.entries(report.filesKept.namedBy).toSorted())
-    yield* Console.log(`  named in ${at}: ${count}`);
-  const transcriptBytes = report.transcripts.reduce((sum, file) => sum + file.bytes, 0);
-  yield* Console.log(
-    `Agent transcripts ${dryRun ? "to delete" : "deleted"}: ${report.transcripts.length} (${formatBytes(transcriptBytes)}).`,
-  );
-  for (const skipped of report.transcriptsSkipped)
-    yield* Console.log(`  Left: ${skipped.what} (${skipped.why})`);
   if (report.sending > 0)
     yield* Console.log(
       `\n${report.sending} confirmed mail ${report.sending === 1 ? "is" : "are"} still going out. Start Avalon Flow, wait until it has sent ${report.sending === 1 ? "it" : "them"}, stop it, then run this again: --apply refuses until then.`,
     );
 });
 
-/** The database at `dbPath`, with the services the clear reads and writes through. */
-const onDatabase = (filename: string) =>
+const printSweep = Effect.fn("kin.chats.printSweep")(function* (plan: SweepPlan, dryRun: boolean) {
+  const files = plan.remove.reduce((sum, one) => sum + one.files.length, 0);
+  yield* Console.log(
+    `\nFiles ${dryRun ? "to delete" : "to delete now"}: ${files} (${formatBytes(plan.removeBytes)}), of ${plan.remove.length} attachments no row in the database names.`,
+  );
+  yield* Console.log(
+    `Files kept because a row names them, or the file they belong to: ${plan.kept.files} (${formatBytes(plan.kept.bytes)}).`,
+  );
+  for (const [at, count] of Object.entries(plan.namedBy).toSorted())
+    yield* Console.log(`  named in ${at}: ${count}`);
+});
+
+/** The database at `filename`, with the services the clear reads and writes through. */
+const onDatabase = (filename: string, readonly = false) =>
   // Fresh: a layer already built for another database must never answer for this one.
-  Layer.mergeAll(Layer.fresh(Repository.layer), Layer.fresh(agentThreadStoresLayer)).pipe(
-    Layer.provideMerge(Layer.fresh(NodeSqliteClient.layer({ filename }))),
+  Layer.fresh(Repository.layer).pipe(
+    Layer.provideMerge(Layer.fresh(NodeSqliteClient.layer({ filename, readonly }))),
   );
 
 /**
- * The clear run on a private copy of the database, so the live one is only read: its files, the
- * log and its index included. The copy goes when the run ends.
+ * After the clear commits, and on every later run: files no row names go, then the database is
+ * rewritten so deleted words don't stay in its free pages. Each step reads the database as it
+ * is, so a run after a stop anywhere here finishes the rest.
  */
-const planOnCopy = Effect.fn("kin.chats.planOnCopy")(function* (input: {
+const finish = Effect.fn("kin.chats.finish")(function* (input: {
+  readonly attachmentsDir: string;
+  readonly backup: Backup;
+  readonly again: string;
+}) {
+  const sql = yield* SqlClient.SqlClient;
+  const plan = yield* planSweep(input.attachmentsDir);
+  yield* printSweep(plan, false);
+  const swept = yield* applySweep(plan, inBackup(input.attachmentsDir, input.backup));
+  if (swept.missing.length > 0)
+    return yield* fail(
+      `The backup in ${input.backup.folder} lacks ${swept.missing.length} of the files to delete (first ${swept.missing[0]}), so none was deleted. Name a backup that holds them, then run: ${input.again}`,
+    );
+  yield* Console.log(`Files deleted: ${swept.removed}.`);
+  const failed = (step: string) => () =>
+    new ClearAllChatsError({
+      message: `${step} failed (it needs free disk about the database's size). Then run: ${input.again}`,
+    });
+  yield* sql`VACUUM`.pipe(Effect.mapError(failed("Compacting the database (VACUUM)")));
+  // VACUUM may renumber the rows T3's message search points at.
+  yield* rebuildMessageSearch(sql).pipe(Effect.mapError(failed("Rebuilding message search")));
+  yield* sql`PRAGMA wal_checkpoint(TRUNCATE)`;
+  const checks = yield* sql<{ quick_check: string }>`PRAGMA quick_check`;
+  if (checks.length !== 1 || checks[0]?.quick_check !== "ok")
+    return yield* fail(
+      `The database fails its integrity check (${checks.map((row) => row.quick_check).join("; ")}). Keep the server stopped and restore ${input.backup.folder} as ops/kin/host/restore.md says.`,
+    );
+  yield* Console.log(
+    `Database compacted, message search rebuilt, write-ahead log emptied; integrity check: ok. To undo the clear, restore ${input.backup.folder} as ops/kin/host/restore.md says.`,
+  );
+});
+
+/**
+ * The dry run: the clear on a private copy beside the backup, then the sweep that would follow,
+ * read against that copy and the live attachments. The live database is only read.
+ */
+const dryRun = Effect.fn("kin.chats.dryRun")(function* (input: {
   readonly dbPath: string;
+  readonly attachmentsDir: string;
   readonly org: Option.Option<KinOrgId>;
-  readonly roots: TranscriptRoots;
+  readonly backup: string;
+  readonly located: Backup | undefined;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const folder = yield* fs.makeTempDirectoryScoped({ prefix: "kin-clear-all-" });
+  let bytes = 0;
+  for (const suffix of ["", "-wal", "-shm"]) {
+    const info = yield* fs.stat(`${input.dbPath}${suffix}`).pipe(Effect.option);
+    if (Option.isSome(info)) bytes += Number(info.value.size);
+  }
+  const directory = path.dirname(path.resolve(input.backup));
+  yield* Console.log(
+    `Copying the database (${formatBytes(bytes)}) into ${directory} for the dry run; the copy is removed when it ends.`,
+  );
+  const folder = yield* fs.makeTempDirectoryScoped({ directory, prefix: "kin-clear-all-dry-run-" });
   yield* fs.chmod(folder, 0o700);
   const copy = path.join(folder, path.basename(input.dbPath));
   for (const suffix of ["", "-wal", "-shm"])
     if (yield* fs.exists(`${input.dbPath}${suffix}`))
       yield* fs.copyFile(`${input.dbPath}${suffix}`, `${copy}${suffix}`);
-  return yield* Effect.gen(function* () {
+  const { org, report, sweep } = yield* Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* sql`PRAGMA foreign_keys = ON`;
     yield* requireCurrentSchema();
     const org = yield* chooseOrg(input.org);
-    const plan = yield* runClearInTransaction(org.orgId, input.roots);
-    return { org, plan };
+    const report = yield* runClearInTransaction(org.orgId, () => Effect.void);
+    return { org, report, sweep: yield* planSweep(input.attachmentsDir) };
   }).pipe(Effect.provide(onDatabase(copy)));
-}, Effect.scoped);
-
-/** Copies each transcript into the backup before it is deleted, and checks the copy's size. */
-const keepTranscripts = Effect.fn("kin.chats.keepTranscripts")(function* (
-  folder: string,
-  report: ClearAllChatsReport,
-) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const roots = [...new Set(report.transcripts.map((file) => file.root))];
-  for (const file of report.transcripts) {
-    const target = path.join(
-      folder,
-      "kin-clear-all-transcripts",
-      `${roots.indexOf(file.root) + 1}-${path.basename(file.root)}`,
-      path.relative(file.root, file.path),
+  if (report.empty) yield* Console.log(`Nothing to clear in ${org.name}: every chat is empty.`);
+  else yield* printClear(report, org.name, true);
+  yield* printSweep(sweep, true);
+  if (input.located === undefined)
+    yield* Console.log(
+      `\nNo backup at ${input.backup} yet. With the server stopped, make it with:\n  mkdir -m 700 "${input.backup}" && cp -a "${path.dirname(input.dbPath)}" "${input.backup}/"`,
     );
-    yield* fs.makeDirectory(path.dirname(target), { recursive: true });
-    yield* fs.copyFile(file.path, target);
-    const copied = yield* fs.stat(target);
-    if (Number(copied.size) !== file.bytes)
-      return yield* fail(
-        `Copying ${file.path} into the backup came out short. Nothing was deleted.`,
-      );
+  else {
+    const checked = yield* checkBackup({
+      backup: input.located,
+      live: yield* tableShape().pipe(Effect.provide(onDatabase(input.dbPath, true))),
+      attachmentsDir: input.attachmentsDir,
+    }).pipe(
+      Effect.as("matches this host as it is now"),
+      Effect.catchTags({
+        ClearAllChatsError: (error) => Effect.succeed(`refused: ${error.message}`),
+      }),
+    );
+    yield* Console.log(`\nBackup ${input.located.folder}: ${checked}`);
   }
-  return path.join(folder, "kin-clear-all-transcripts");
-});
+  yield* Console.log(
+    `\nTo clear for real: keep the server stopped, make the backup, then run this again with --apply --backup "${input.backup}".`,
+  );
+  return report;
+}, Effect.scoped);
 
 /** The whole command against one host's state. */
 export const runClearAllChats = Effect.fn("kin.chats.clearAll")(function* (input: {
@@ -278,72 +378,95 @@ export const runClearAllChats = Effect.fn("kin.chats.clearAll")(function* (input
   readonly serverRuntimeStatePath: string;
   readonly org: Option.Option<KinOrgId>;
   readonly apply: boolean;
-  readonly backup: Option.Option<string>;
-  readonly roots: TranscriptRoots;
+  /** Only the file sweep and compaction, which every applied run ends with. */
+  readonly sweepFiles: boolean;
+  readonly backup: string;
+  readonly managedRoots: ReadonlyArray<ManagedRoot>;
 }) {
   const fs = yield* FileSystem.FileSystem;
   if (!(yield* fs.exists(input.dbPath))) return yield* fail(`No database at ${input.dbPath}.`);
   // The dry run writes nothing, the ownership lock file included, so it only looks.
   if (yield* ServerOwnership.serverOwnsState(input.serverRuntimeStatePath))
     return yield* fail(SERVER_RUNNING);
-  const { org, plan } = yield* planOnCopy(input);
+  const located = yield* locateBackup(input.backup, input.managedRoots);
+  const again = `kin chats clear-all --sweep-files --apply --backup "${input.backup}"`;
   if (!input.apply) {
-    yield* print(plan, org.name, true);
-    yield* Console.log(
-      "\nTo clear for real: keep the server stopped, make a backup, then run this again with --apply --backup <the backup's folder>.",
-    );
-    return plan;
+    if (!input.sweepFiles) return yield* dryRun({ ...input, located });
+    const sweep = yield* Effect.gen(function* () {
+      yield* requireCurrentSchema();
+      return yield* planSweep(input.attachmentsDir);
+    }).pipe(Effect.provide(onDatabase(input.dbPath, true)));
+    yield* Console.log("Dry run: nothing was changed.");
+    yield* printSweep(sweep, true);
+    yield* Console.log(`\nTo delete them: ${again}`);
+    return undefined;
   }
-  if (plan.empty) {
-    yield* Console.log(`Nothing to clear in ${org.name}: every chat is already empty.`);
-    return plan;
-  }
-  if (plan.sending > 0) {
-    yield* print(plan, org.name, true);
-    return yield* fail("Nothing was changed: mail is still going out (above).");
-  }
-  if (Option.isNone(input.backup))
-    return yield* fail(`--apply needs --backup <folder>. ${BACKUP_HINT}`);
-  const backupFolder = input.backup.value;
-  // Held to the end: a server can't start on this database while the clear runs.
+  if (located === undefined) return yield* fail(`No backup folder ${input.backup}. ${BACKUP_HINT}`);
+  // Held to the end: a server can't start on this database while this runs.
   yield* ServerOwnership.holdServerOwnershipLock(input.serverRuntimeStatePath).pipe(
     Effect.catchTags({ ServerAlreadyRunningError: () => fail(SERVER_RUNNING) }),
   );
   return yield* Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* sql`PRAGMA foreign_keys = ON`;
-    const checked = yield* checkBackup({
-      backup: backupFolder,
-      dbPath: input.dbPath,
-      attachmentsDir: input.attachmentsDir,
-    });
-    yield* Console.log(`Backup checked: ${checked.database} is a copy of this host as it is now.`);
-    const done = yield* runClearInTransaction(org.orgId, input.roots);
-    // Only after the commit, and each transcript only once the backup holds it.
-    const kept = yield* keepTranscripts(checked.folder, done);
-    yield* removeClearedFiles(done);
-    yield* print(done, org.name, false);
-    if (done.transcripts.length > 0) yield* Console.log(`Transcripts copied first into ${kept}.`);
-    yield* sql`VACUUM`.pipe(
-      Effect.mapError(
-        () =>
-          new ClearAllChatsError({
-            message: `The clear is done, but compacting the database failed (free disk about its size, then run: sqlite3 ${input.dbPath} VACUUM).`,
-          }),
-      ),
-    );
-    yield* sql`PRAGMA wal_checkpoint(TRUNCATE)`;
-    const checks = yield* sql<{ quick_check: string }>`PRAGMA quick_check`;
-    if (checks.length !== 1 || checks[0]?.quick_check !== "ok")
-      return yield* fail(
-        `The database fails its integrity check after the clear (${checks.map((row) => row.quick_check).join("; ")}). Keep the server stopped and restore ${backupFolder} as ops/kin/host/restore.md says.`,
+    yield* requireCurrentSchema();
+    let report: ClearAllChatsReport | undefined;
+    if (!input.sweepFiles) {
+      const org = yield* chooseOrg(input.org);
+      const live = yield* tableShape();
+      report = yield* runClearInTransaction(
+        org.orgId,
+        Effect.fn("kin.chats.beforeCommit")(function* (plan) {
+          if (plan.sending > 0) {
+            yield* printClear(plan, org.name, true);
+            return yield* fail("Nothing was changed: mail is still going out (above).");
+          }
+          if (plan.empty) return;
+          yield* checkBackup({ backup: located, live, attachmentsDir: input.attachmentsDir });
+          yield* Console.log(
+            `Backup checked: ${located.database} is a copy of this host as it is now.`,
+          );
+        }),
       );
-    yield* Console.log(
-      `\nDatabase compacted (VACUUM) and its write-ahead log emptied; integrity check: ok. To undo, restore ${backupFolder} as ops/kin/host/restore.md says.`,
-    );
-    return done;
+      if (report.empty)
+        yield* Console.log(
+          `Nothing to clear in ${org.name}: every chat is already empty. Finishing what a run before may have left.`,
+        );
+      else yield* printClear(report, org.name, false);
+    }
+    yield* finish({ attachmentsDir: input.attachmentsDir, backup: located, again });
+    return report;
   }).pipe(Effect.provide(onDatabase(input.dbPath)));
 }, Effect.scoped);
+
+/** Folders the backup must stay out of: the live state, and those other jobs replace or empty. */
+const managedRoots = Effect.fn("kin.chats.managedRoots")(function* (baseDir: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const home = yield* HostProcess.HomeDirectory;
+  const env = yield* HostProcess.Environment;
+  const backupEnv = yield* fs
+    .readFileString(path.join(home, ".config", "kin", "backup.env"))
+    .pipe(Effect.orElseSucceed(() => ""));
+  const nightly = [
+    env.KIN_BACKUP_DEST,
+    ...backupEnv
+      .split("\n")
+      .flatMap((line) => /^\s*(?:export\s+)?KIN_BACKUP_DEST=(.*)$/.exec(line)?.[1] ?? [])
+      .map((value) => value.trim().replace(/^(['"])(.*)\1$/, "$2")),
+  ].filter((value): value is string => value !== undefined && value !== "");
+  const temp = "a temp folder the hourly clean empties";
+  return [
+    { label: "the state folder", path: baseDir },
+    ...nightly.map((at) => ({ label: "the nightly backup's folder (KIN_BACKUP_DEST)", path: at })),
+    {
+      label: "update.sh's backups",
+      path: env.KIN_UPDATE_BACKUPS ?? path.join(home, "kin-update-backups"),
+    },
+    { label: temp, path: "/tmp" },
+    { label: temp, path: env.TMPDIR ?? path.join(home, ".cache", "kin-tmp") },
+  ] satisfies ReadonlyArray<ManagedRoot>;
+});
 
 export const chatsCommand = Command.make("chats").pipe(
   Command.withDescription("Every chat in a company, at once."),
@@ -359,15 +482,20 @@ export const chatsCommand = Command.make("chats").pipe(
         Flag.withDescription("Clear for real. Without it, only reports what would go."),
         Flag.withDefault(false),
       ),
+      sweepFiles: Flag.Boolean("sweep-files").pipe(
+        Flag.withDescription(
+          "Only delete the attachments no row names and compact the database, as every applied run ends; finishes a run that stopped.",
+        ),
+        Flag.withDefault(false),
+      ),
       backup: Flag.String("backup").pipe(
         Flag.withDescription(
-          "With --apply: the folder ops/kin/host/backup.sh wrote after the server stopped.",
+          "A plain copy of the state folder made with the server stopped, in a folder of its own (not the nightly backup's). The dry run's private copy goes beside it.",
         ),
-        Flag.optional,
       ),
     }).pipe(
       Command.withDescription(
-        "Empties every chat in the company for good: messages, cards, groups, task discussion, files nothing else names, waiting items, open questions, queued chat work, and the agents' conversations and transcripts. Bills, money, records, documents, contacts, tasks, schedules, connections, people, agents, settings, the audit log and memory stay. Needs the server stopped. Without --apply it only reports.",
+        "Empties every chat in the company for good: messages, cards, groups, task discussion, files nothing else names, waiting items, open questions and queued chat work; every agent starts a new conversation. The agents' old conversations and transcripts are left on disk. Bills, money, records, documents, contacts, tasks, schedules, connections, people, agents, settings, the audit log and memory stay. Needs the server stopped. Without --apply it only reports.",
       ),
       Command.withHandler(
         Effect.fn("kin.chats.clearAllCommand")(
@@ -383,22 +511,15 @@ export const chatsCommand = Command.make("chats").pipe(
             const paths = yield* ServerConfig.ServerConfig.pipe(
               Effect.provide(ServerConfig.layer(config)),
             );
-            const env = yield* HostProcess.Environment;
-            const roots = transcriptRoots(yield* Path.Path, {
-              home: yield* HostProcess.HomeDirectory,
-              ...(env.CLAUDE_CONFIG_DIR === undefined
-                ? {}
-                : { claudeConfigDir: env.CLAUDE_CONFIG_DIR }),
-              ...(env.CODEX_HOME === undefined ? {} : { codexHome: env.CODEX_HOME }),
-            });
             yield* runClearAllChats({
               dbPath: paths.dbPath,
               attachmentsDir: paths.attachmentsDir,
               serverRuntimeStatePath: paths.serverRuntimeStatePath,
               org: flags.org,
               apply: flags.apply,
+              sweepFiles: flags.sweepFiles,
               backup: flags.backup,
-              roots,
+              managedRoots: yield* managedRoots(paths.baseDir),
             }).pipe(
               Effect.provide(
                 Layer.merge(

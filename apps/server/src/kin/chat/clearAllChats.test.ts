@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the fixture writes uploads and transcripts on disk.
+// @effect-diagnostics nodeBuiltinImport:off -- the fixture writes uploads and backups on disk.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -10,6 +10,7 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   AuthSessionId,
   AuthStandardClientScopes,
+  CommandId,
   EnvironmentId,
   KIN_TEAM_ROOM_TEAM_ID,
   KinAgentId,
@@ -17,6 +18,7 @@ import {
   KinMemberId,
   KinMessageId,
   KinPersonId,
+  MessageId,
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -32,24 +34,23 @@ import { recordTestUploadOwner, TEST_UPLOAD_OWNER } from "../../assets/Attachmen
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../../config.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
+import * as EffectWorker from "../../orchestration-v2/EffectWorker.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
-import * as ProjectionMaintenance from "../../orchestration-v2/ProjectionMaintenance.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as ServerOwnership from "../../serverOwnership.ts";
 import * as Audit from "../audit/Audit.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { runClearAllChats } from "../cli/chatsCommand.ts";
-import { agentThreadStoresLayer } from "./clearAgentThreads.ts";
-import { removeClearedFiles, runClearInTransaction } from "./clearAllChats.ts";
+import { chatColumns, knownChatColumn, runClearInTransaction } from "./clearAllChats.ts";
 import { CARD_POINTERS, MESSAGE_POINTERS } from "./clearedRefs.ts";
-import type { TranscriptRoots } from "./clearTranscripts.ts";
 import * as Hub from "./KinChatHub.ts";
 import * as Repository from "./KinChatRepository.ts";
 import * as Service from "./KinChatService.ts";
 import * as AttachmentStore from "./KinAttachmentStore.ts";
 import * as Identity from "./KinIdentity.ts";
 import * as RefreshHub from "./KinRefreshHub.ts";
+import { applySweep, planSweep } from "./sweepFiles.ts";
 import { environment } from "./TaskCard.testkit.ts";
 import { authorityLayer, startAgentWakeup, startWakeupRun } from "./WakeupAuthority.testkit.ts";
 
@@ -63,7 +64,7 @@ const layer = Layer.provideMerge(
       Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-kin-clear-all-" })),
       Layer.provideMerge(NodeServices.layer),
     ),
-    Layer.provideMerge(Layer.fresh(agentThreadStoresLayer), dependencies),
+    dependencies,
   ),
 ).pipe(
   Layer.provideMerge(environment),
@@ -152,6 +153,10 @@ const NOT_CHAT_POINTERS: Record<string, string> = {
   "kin_recommendations.widget_id":
     "NOT NULL history: the per-chat clear keeps it the same way; KinRecommend checks the card exists",
   "kin_kept_files.attachment_id": "the kept names of files, checked by the text walk below",
+  "kin_kept_file_readers.chat_id":
+    "the chat a kept file opened through, kept as it was when a deleted group still stood",
+  "kin_connection_asks.chat_id":
+    "NOT NULL history: a decided send keeps the chat it was asked in; nothing opens it through this",
 };
 const targetOf = (column: string) =>
   /(^|_)chat_id$/.test(column)
@@ -231,12 +236,23 @@ const everything = Effect.fn("test.everything")(function* () {
   return all;
 });
 
+/** Every row of every table that isn't Kin's: T3's own, which the clear never writes. */
+const t3Tables = Effect.fn("test.t3Tables")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const tables = yield* sql<{ name: string }>`SELECT name FROM sqlite_schema
+    WHERE type = 'table' AND name NOT LIKE 'kin_%' AND name NOT LIKE 'sqlite_%'
+      AND sql NOT LIKE 'CREATE VIRTUAL%' ORDER BY name`;
+  const all: Record<string, ReadonlyArray<Record<string, unknown>>> = {};
+  for (const { name } of tables)
+    all[name] = yield* sql<Record<string, unknown>>`SELECT * FROM ${sql(name)}`;
+  return all;
+});
+
 /** A company with every kind of chat, and the business those chats produced. */
 const seedCompany = Effect.fn("test.seedCompany")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const repo = yield* Repository.KinChatRepository;
   const service = yield* Service.KinChatService;
-  const config = yield* ServerConfig.ServerConfig;
   const identity = yield* Identity.KinIdentity.pipe(Effect.provide(identityLayer));
   yield* pairSession(session.sessionId);
   const [owner] = yield* identity.resolve(session);
@@ -379,6 +395,14 @@ const seedCompany = Effect.fn("test.seedCompany")(function* () {
     ...tara,
     handle: "tara",
     displayName: "Tara",
+    githubLogin: null,
+    createdAt: timestamp,
+  });
+  const uma = { ...owner, personId: KinPersonId.make("uma") };
+  yield* repo.insertPerson({
+    ...uma,
+    handle: "uma",
+    displayName: "Uma",
     githubLogin: null,
     createdAt: timestamp,
   });
@@ -528,10 +552,30 @@ const seedCompany = Effect.fn("test.seedCompany")(function* () {
       reach, state, created_at, updated_at)
     VALUES (${orgId}, 'mail-1', 'google', 'Mail', 'builtin', 'mail.invalid', 'oauth', 'closed',
       'active', ${at}, ${at})`;
+  const draft = (subject: string, body: string) =>
+    JSON.stringify({
+      _tag: "email",
+      to: ["client@invented.invalid"],
+      cc: [],
+      subject,
+      body,
+      threadId: null,
+      inReplyTo: null,
+      references: null,
+      quoted: "Earlier mail quoted from the chat",
+      attachments: [],
+    });
   yield* sql`INSERT INTO kin_connection_asks (org_id, ask_id, connection_id, tool_name, pin_digest,
       payload_json, agent_id, wakeup_id, chat_id, widget_id, state, proposed_at, owes_card)
-    VALUES (${orgId}, 'ask-send', 'mail-1', 'send_mail', 'digest', '{"to":"client@invented.invalid"}',
-      ${ana}, ${anaRun}, ${anaChat.chatId}, 'w-send', 'open', ${at}, 1)`;
+    VALUES (${orgId}, 'ask-send', 'mail-1', 'send_mail', 'digest',
+      ${draft("Invoice for Invented Client", "Drafted from the chat")}, ${ana}, ${anaRun},
+      ${anaChat.chatId}, 'w-send', 'open', ${at}, 1)`;
+  // A send decided in the launch group long ago: history, which keeps no group.
+  yield* sql`INSERT INTO kin_connection_asks (org_id, ask_id, connection_id, tool_name, pin_digest,
+      payload_json, agent_id, wakeup_id, chat_id, state, proposed_at, decided_at, owes_card)
+    VALUES (${orgId}, 'ask-sent', 'mail-1', 'send_mail', 'digest',
+      ${draft("Launch date", "Sent and kept")}, ${ana}, ${anaRun}, ${group.chatId}, 'sent', ${at},
+      ${at}, 0)`;
   yield* sql`INSERT INTO kin_operations (org_id, op_id, at, operation, mark, actor_kind, actor_id, via,
       target, status)
     VALUES (${orgId}, 'ask-send', ${at}, 'send_mail', 'send', 'agent', ${ana}, 'mcp',
@@ -665,6 +709,17 @@ const seedCompany = Effect.fn("test.seedCompany")(function* () {
     created_at: at,
     updated_at: at,
   });
+  yield* row("kin_workers", {
+    org_id: orgId,
+    worker_id: "worker-retired",
+    agent_id: ana,
+    wakeup_id: anaRun,
+    thread_id: "worker-thread",
+    kind: "build",
+    status: "retired",
+    chat_id: taskChat.chatId,
+    started_at: at,
+  });
   yield* row("kin_worker_attempts", {
     org_id: orgId,
     worker_id: "worker-1",
@@ -771,46 +826,36 @@ const seedCompany = Effect.fn("test.seedCompany")(function* () {
     created_at: at,
   });
 
-  // Ana's provider sessions: the current one Kin recorded, a rotated one, a link and a stray.
-  const home = NodePath.join(config.stateDir, "provider-home");
-  const transcriptOf = (name: string) => NodePath.join(home, "proj", `${name}.jsonl`);
-  const current = "0f8e2d6a-4b1c-4d3e-9f00-1a2b3c4d5e6f";
-  const rotated = "1a8e2d6a-4b1c-4d3e-9f00-1a2b3c4d5e6f";
-  NodeFS.mkdirSync(NodePath.dirname(transcriptOf(current)), { recursive: true });
-  NodeFS.writeFileSync(transcriptOf(current), '{"text":"Draft the invoice"}\n');
-  NodeFS.writeFileSync(transcriptOf(rotated), '{"text":"An older conversation"}\n');
-  const outside = NodePath.join(config.stateDir, "elsewhere.txt");
-  NodeFS.writeFileSync(outside, "not a transcript");
-  const linked = "2b8e2d6a-4b1c-4d3e-9f00-1a2b3c4d5e6f";
-  NodeFS.symlinkSync(outside, transcriptOf(linked));
   yield* sql`INSERT INTO kin_session_seen (org_id, agent_id, thread_id, chat_id, wakeup_id,
       provider_thread_id, native_session_id, transcript_path, snapshot_json)
     VALUES (${orgId}, ${ana}, ${anaThread}, ${anaChat.chatId}, ${anaRun}, 'provider-thread',
-      ${current}, ${transcriptOf(current)}, '{}')`;
-  // Earlier provider sessions of Ana's thread, as T3 records them.
-  const [providerThread] = yield* sql<Record<string, string | number | null>>`SELECT *
-    FROM orchestration_v2_projection_provider_threads WHERE thread_id = ${anaThread} LIMIT 1`;
-  assert.isDefined(providerThread);
-  for (const session of [rotated, linked]) {
-    const payload = JSON.parse(String(providerThread.payload_json)) as Record<string, unknown>;
-    yield* sql`INSERT INTO orchestration_v2_projection_provider_threads ${sql.insert({
-      ...providerThread,
-      provider_thread_id: session,
-      provider: "claudeAgent",
-      payload_json: JSON.stringify({
-        ...payload,
-        id: session,
-        nativeThreadRef: { driver: "claudeAgent", nativeId: session, strength: "strong" },
-      }),
-    })}`;
-  }
-  const roots: TranscriptRoots = { claude: [home], codex: [NodePath.join(home, "codex")] };
+      'native-session', '/invented/transcript.jsonl', '{}')`;
+  // A bills turn hands the bill's photo to Ana's T3 conversation, which keeps naming it.
+  yield* (yield* Orchestrator.OrchestratorV2).dispatch({
+    type: "message.dispatch",
+    commandId: CommandId.make("dispatch:bills-turn"),
+    threadId: anaThread,
+    messageId: MessageId.make("kin-wakeup-msg:bills-turn"),
+    text: "Read B1",
+    attachments: [
+      {
+        type: "image",
+        id: bill.id,
+        name: "B1.png",
+        mimeType: "image/png",
+        sizeBytes: PHOTO_BYTES.byteLength,
+      },
+    ],
+    dispatchMode: { type: "start_immediately" },
+    createdBy: "system",
+    creationSource: "server",
+  });
   return {
     orgId,
     owner,
     tara,
+    uma,
     identity,
-    roots,
     chats: { anaChat, benChat, taraChat, routed, group, room, taskChat },
     files: {
       bill: bill.id,
@@ -826,7 +871,6 @@ const seedCompany = Effect.fn("test.seedCompany")(function* () {
       chatOnly: chatOnly.id,
       commentPhoto: commentPhoto.id,
     },
-    transcripts: { current: transcriptOf(current), rotated: transcriptOf(rotated), outside },
   };
 });
 
@@ -862,6 +906,8 @@ const WRITTEN = new Set([
   "kin_waiting",
   "kin_bill_reads",
   "kin_kept_files",
+  "kin_kept_file_readers",
+  "kin_workers",
   "kin_gate_hits",
   "kin_shadow_entries",
   "kin_record_comments",
@@ -880,8 +926,19 @@ describe("clearing every chat in a company", () => {
         const service = yield* Service.KinChatService;
         const store = yield* AttachmentStore.KinAttachmentStore;
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const config = yield* ServerConfig.ServerConfig;
         const company = yield* seedCompany();
-        const { orgId, owner, tara, chats, files } = company;
+        const { orgId, owner, tara, uma, chats, files } = company;
+        const people = [owner, tara, uma];
+        const opens = Effect.fn("test.opens")(function* () {
+          const all: Record<string, ReadonlyArray<boolean>> = {};
+          for (const id of Object.values(files))
+            all[id] = yield* Effect.forEach(people, (person) =>
+              service.attachmentReadable(person, id),
+            );
+          return all;
+        });
+        const opensBefore = yield* opens();
         const held = new Map<string, { lastSeq: number; changeSeq: number }>();
         for (const chat of Object.values(chats)) {
           const [one] = yield* sql<{ lastSeq: number; changeSeq: number }>`SELECT
@@ -890,10 +947,12 @@ describe("clearing every chat in a company", () => {
           held.set(chat.chatId, one!);
         }
         const before = yield* everything();
+        const t3Before = yield* t3Tables();
         const coding = yield* orchestrator.getThreadProjection(codingThread);
 
-        const done = yield* runClearInTransaction(orgId, company.roots);
-        yield* removeClearedFiles(done);
+        const done = yield* runClearInTransaction(orgId, () => Effect.void);
+        const sweep = yield* planSweep(config.attachmentsDir);
+        yield* applySweep(sweep, () => Effect.succeed(true));
         assert.isFalse(done.empty);
         assert.strictEqual(done.sending, 0);
         assert.deepStrictEqual(done.changed, {
@@ -908,12 +967,23 @@ describe("clearing every chat in a company", () => {
           "agents' last conversation forgotten": 2,
           "block details blanked": 1,
         });
+        // Only rows that post there keep a group; history names a deleted one, or stops naming it.
         assert.strictEqual(done.groupsDeleted, 2);
         assert.deepStrictEqual(done.groupsKept, [
           { chatId: "invoices-group", title: "Invoices", namedBy: ["kin_mail_rules.chat_id"] },
         ]);
+        assert.deepStrictEqual(done.groupPointersLeft, { "kin_connection_asks.chat_id": 1 });
+        assert.deepStrictEqual(
+          yield* sql`SELECT chat_id AS "chatId" FROM kin_workers WHERE worker_id = 'worker-retired'`,
+          [{ chatId: null }],
+        );
+        assert.strictEqual(done.oldAgentConversations, 2);
         const after = yield* everything();
-        for (const table of done.tables.filter((one) => one.table.startsWith("kin_")))
+        // The sweep after the commit forgets what was kept of the files it removed.
+        const swept = new Set(["kin_kept_files", "kin_kept_file_readers"]);
+        for (const table of done.tables.filter(
+          (one) => one.table.startsWith("kin_") && !swept.has(one.table),
+        ))
           assert.strictEqual(
             table.before - table.after,
             before[table.table]!.length - after[table.table]!.length,
@@ -998,10 +1068,32 @@ describe("clearing every chat in a company", () => {
           [["outside", null]],
         );
 
-        // Nothing is sent or recorded as paid; the read bill can be read again.
-        assert.deepInclude(
-          (yield* sql`SELECT state FROM kin_connection_asks WHERE ask_id = 'ask-send'`)[0],
-          { state: "stale" },
+        // Nothing is sent or recorded as paid; the read bill can be read again. The cancelled
+        // send keeps who it was to and loses what the agent drafted; a sent one stays whole.
+        assert.deepStrictEqual(
+          yield* sql`SELECT ask_id AS id, state, json_extract(payload_json, '$.to') AS "to",
+              json_extract(payload_json, '$.subject') AS subject,
+              json_extract(payload_json, '$.body') AS body,
+              json_extract(payload_json, '$.quoted') AS quoted
+            FROM kin_connection_asks ORDER BY ask_id`,
+          [
+            {
+              id: "ask-send",
+              state: "stale",
+              to: '["client@invented.invalid"]',
+              subject: "",
+              body: "",
+              quoted: null,
+            },
+            {
+              id: "ask-sent",
+              state: "sent",
+              to: '["client@invented.invalid"]',
+              subject: "Launch date",
+              body: "Sent and kept",
+              quoted: "Earlier mail quoted from the chat",
+            },
+          ],
         );
         assert.deepStrictEqual(
           yield* sql`SELECT status FROM kin_operations WHERE op_id = 'ask-send'`,
@@ -1026,7 +1118,8 @@ describe("clearing every chat in a company", () => {
           [{ n: 0 }],
         );
 
-        // Files a row that stays names keep their bytes and still open; the rest are gone.
+        // Files a row that stays names keep their bytes; the rest are gone. Each kept file
+        // opens for exactly the people it opened for before, and no one else.
         const kept = [
           files.bill,
           files.reading,
@@ -1040,56 +1133,44 @@ describe("clearing every chat in a company", () => {
           files.groupPhoto,
         ];
         assert.lengthOf(yield* store.stored(kept), kept.length);
-        assert.strictEqual(done.filesKept.files, kept.length);
-        for (const id of [files.bill, files.receipt, files.docPhoto, files.statement, files.logo])
-          assert.isTrue(yield* service.attachmentReadable(owner, id), id);
-        // A teammate who can't see the expense can't open its receipt either.
-        assert.isFalse(yield* service.attachmentReadable(tara, files.receipt));
         assert.deepStrictEqual(yield* store.stored([files.chatOnly, files.commentPhoto]), []);
+        assert.deepStrictEqual(
+          sweep.remove.map((one) => one.id).toSorted(),
+          [files.chatOnly, files.commentPhoto].toSorted(),
+        );
+        const opensAfter = yield* opens();
+        for (const id of kept) assert.deepStrictEqual(opensAfter[id], opensBefore[id], id);
+        // Owner, Tara, Uma: the group's photo for its members, chat files for their chat.
+        assert.deepStrictEqual(opensAfter[files.groupPhoto], [true, true, false]);
+        assert.deepStrictEqual(opensAfter[files.receipt], [true, false, false]);
+        assert.deepStrictEqual(opensAfter[files.avatar], [true, true, true]);
+        assert.deepStrictEqual(opensAfter[files.chatOnly], [false, false, false]);
+        // Removed from the team, Tara opens none of it, as she couldn't open the group then.
+        yield* sql`UPDATE kin_people SET removed_at = ${at} WHERE person_id = ${tara.personId}`;
+        assert.isFalse(yield* service.attachmentReadable(tara, files.groupPhoto));
+        yield* sql`UPDATE kin_people SET removed_at = NULL WHERE person_id = ${tara.personId}`;
         assert.deepStrictEqual(
           yield* sql`SELECT attachment_id AS id, name FROM kin_kept_files
             WHERE attachment_id = ${files.receipt}`,
           [{ id: files.receipt, name: "receipt.png" }],
         );
-        assert.deepStrictEqual(done.filesRemoved.files, 2);
 
-        // The agents' conversations are deleted in T3, and every transcript found goes; a link
-        // and a file outside the providers' folders are left and said so.
-        // T3's delete queues its own cleanups ahead of the purge; the server runs them on start.
-        assert.deepStrictEqual(done.threads, { deleted: 1, purgedNow: 0 });
-        const anaT3 = yield* orchestrator.getThreadProjection(anaThread);
-        assert.isNotNull(anaT3.thread.deletedAt);
-        assert.deepStrictEqual(
-          yield* sql`SELECT effect_type AS type FROM orchestration_v2_effect_outbox
-            WHERE thread_id = ${anaThread} AND status = 'pending' ORDER BY effect_type`,
-          [
-            { type: "preview.cleanup" },
-            { type: "scheduled-tasks.cleanup" },
-            { type: "terminal.cleanup" },
-            { type: "thread-content.purge" },
-          ],
-        );
-        yield* sql`UPDATE orchestration_v2_effect_outbox SET status = 'succeeded'
-          WHERE thread_id = ${anaThread} AND effect_type LIKE '%.cleanup'`;
-        yield* (yield* ProjectionMaintenance.ProjectionMaintenanceV2).purgeDeletedThread(anaThread);
-        assert.deepStrictEqual(
-          yield* sql`SELECT COUNT(*) AS n FROM orchestration_v2_projection_messages
-            WHERE thread_id = ${anaThread}`,
-          [{ n: 0 }],
-        );
-        assert.deepInclude((yield* orchestrator.getThreadProjection(anaThread)).thread, {
-          title: "Deleted thread",
-        });
+        // T3's tables are not touched: the agents' old conversations stay as they were, and
+        // T3's own cleanups, run as a server start runs them, leave the bill's photo.
+        assert.deepStrictEqual(yield* t3Tables(), t3Before);
         const codingAfter = yield* orchestrator.getThreadProjection(codingThread);
         assert.deepStrictEqual(codingAfter.messages, coding.messages);
-        assert.isNull(codingAfter.thread.deletedAt);
-        assert.isFalse(NodeFS.existsSync(company.transcripts.current));
-        assert.isFalse(NodeFS.existsSync(company.transcripts.rotated));
-        assert.isTrue(NodeFS.existsSync(company.transcripts.outside));
+        assert.isNull((yield* orchestrator.getThreadProjection(anaThread)).thread.deletedAt);
         assert.deepStrictEqual(
-          done.transcriptsSkipped.map((one) => one.why),
-          ["a link, not a file"],
+          yield* sql`SELECT COUNT(*) AS n FROM orchestration_v2_projection_messages
+            WHERE thread_id = ${anaThread} AND payload_json LIKE ${`%${files.bill}%`}`,
+          [{ n: 1 }],
         );
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        yield* worker.runRecoveryOnce;
+        yield* worker.drain();
+        assert.lengthOf(yield* store.stored([files.bill]), 1);
+        assert.isTrue(yield* service.attachmentReadable(owner, files.bill));
 
         // Nothing points at what went.
         assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
@@ -1100,9 +1181,10 @@ describe("clearing every chat in a company", () => {
           assert.include(pointers.walked, `${one.table}.${one.column}`);
 
         // A second run finds nothing and changes nothing.
-        const again = yield* runClearInTransaction(orgId, company.roots);
+        const again = yield* runClearInTransaction(orgId, () => Effect.void);
         assert.isTrue(again.empty);
         assert.deepStrictEqual(yield* everything(), after);
+        assert.deepStrictEqual((yield* planSweep(config.attachmentsDir)).remove, []);
 
         // Ana wakes in her owner chat on a new conversation, and the chat reads normally.
         const freshThread = ThreadId.make("kin:owner-chat:ana-2");
@@ -1140,7 +1222,18 @@ describe("clearing every chat in a company", () => {
   );
 
   it.effect(
-    "as a host command: looks only at a copy, refuses while a server runs or mail is going out, and clears only after a backup it checks",
+    "knows every column that names a chat, so a new one can't empty a group it posts to",
+    () =>
+      Effect.gen(function* () {
+        const unknown = (yield* chatColumns())
+          .map((one) => `${one.table}.${one.column}`)
+          .filter((at) => !knownChatColumn(at));
+        assert.deepStrictEqual(unknown, []);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "as a host command: dry run on a copy beside the backup, refuses a managed or stale backup, finishes after a stop, and restores",
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -1159,17 +1252,33 @@ describe("clearing every chat in a company", () => {
               return (yield* db.unsafe<{ n: number }>(query))[0]!.n;
             }),
           );
-        const command = (options: { readonly apply: boolean; readonly backup?: string }) =>
+        const outside = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-clear-backup-"));
+        const nightly = NodePath.join(outside, "nightly");
+        NodeFS.mkdirSync(nightly);
+        const backup = NodePath.join(outside, "kin-clear-all-backup");
+        const command = (options: {
+          readonly apply: boolean;
+          readonly backup?: string;
+          readonly sweepFiles?: boolean;
+        }) =>
           runClearAllChats({
             dbPath: config.dbPath,
             attachmentsDir: config.attachmentsDir,
             serverRuntimeStatePath: config.serverRuntimeStatePath,
             org: Option.none(),
             apply: options.apply,
-            backup: Option.fromNullishOr(options.backup),
-            roots: company.roots,
+            sweepFiles: options.sweepFiles ?? false,
+            backup: options.backup ?? backup,
+            managedRoots: [
+              { label: "the state folder", path: config.baseDir },
+              { label: "the nightly backup's folder (KIN_BACKUP_DEST)", path: nightly },
+            ],
           });
-        const refusal = (options: { readonly apply: boolean; readonly backup?: string }) =>
+        const refusal = (options: {
+          readonly apply: boolean;
+          readonly backup?: string;
+          readonly sweepFiles?: boolean;
+        }) =>
           command(options).pipe(
             Effect.flip,
             Effect.map((error) => error.message),
@@ -1177,6 +1286,7 @@ describe("clearing every chat in a company", () => {
         const messages = "SELECT COUNT(*) AS n FROM kin_messages";
         const full = yield* count(messages);
         assert.isAbove(full, 0);
+        const chatOnly = NodePath.join(config.attachmentsDir, `${company.files.chatOnly}.png`);
         const folder = () =>
           NodeFS.readdirSync(config.stateDir)
             .toSorted()
@@ -1208,23 +1318,37 @@ describe("clearing every chat in a company", () => {
         assert.include(yield* refusal({ apply: false }), "server is running");
         NodeFS.rmSync(config.serverRuntimeStatePath);
 
-        // The dry run reads the live files and writes none of them, nor the lock file.
+        // The dry run reads the live files and writes none of them, nor the lock file; its copy
+        // goes beside the backup and is gone when it ends.
         const untouched = folder();
         const plan = yield* command({ apply: false });
         assert.deepStrictEqual(folder(), untouched);
-        assert.isFalse(plan.empty);
+        assert.deepStrictEqual(NodeFS.readdirSync(outside), ["nightly"]);
+        assert.isFalse(plan?.empty);
         assert.strictEqual(yield* count(messages), full);
         const printed = (yield* TestConsole.logLines).join("\n");
+        assert.match(printed, /Copying the database \(.+\) into .+ for the dry run/);
         assert.include(printed, "Dry run: nothing was changed. Every chat in Invented Traders");
         assert.match(printed, /kin_messages +\d+ would go +0 stay/);
         assert.match(printed, /kin_record_payments +0 would go +1 stay/);
-        assert.include(printed, "Files to delete: 2 (16 B), named by nothing that stays.");
-        assert.include(printed, "Files kept, could not prove chat-only: 10 (80 B).");
+        assert.include(printed, "Files to delete: 2 (16 B), of 2 attachments no row");
         assert.include(printed, "named in kin_records.fields_json: 2");
-        assert.include(printed, "Kept empty: Invoices, because kin_mail_rules.chat_id names it.");
-        assert.include(printed, "Agent transcripts to delete: 2");
+        assert.include(printed, "Kept empty: Invoices, because kin_mail_rules.chat_id will post");
+        assert.include(printed, "Still naming a deleted group: 1 in kin_connection_asks.chat_id");
+        assert.include(printed, "Agents' old conversations: 2, left as they are");
+        assert.include(printed, "transcripts in the providers' session folders, on disk");
+        assert.include(printed, `No backup at ${backup} yet.`);
+        assert.include(printed, `cp -a "${config.stateDir}" "${backup}/"`);
 
         // Mail already confirmed and going out holds the real run back.
+        const writeBackup = (target: string) =>
+          Effect.sync(() => {
+            // A plain copy of the state folder, made with the server stopped.
+            NodeFS.rmSync(target, { recursive: true, force: true });
+            NodeFS.mkdirSync(target, { recursive: true });
+            NodeFS.cpSync(config.stateDir, NodePath.join(target, "userdata"), { recursive: true });
+          });
+        yield* writeBackup(backup);
         yield* onFile(
           Effect.gen(function* () {
             const db = yield* SqlClient.SqlClient;
@@ -1239,34 +1363,20 @@ describe("clearing every chat in a company", () => {
           }),
         );
 
-        // --apply needs a backup outside the state folder, current, with every file.
-        assert.include(yield* refusal({ apply: true }), "--apply needs --backup");
-        const inside = NodePath.join(config.stateDir, "backups", "kin-2026-01-05");
-        const outside = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-clear-backup-"));
-        const backup = NodePath.join(outside, "kin-2026-01-05");
-        const writeBackup = (target: string) =>
-          onFile(
-            Effect.gen(function* () {
-              NodeFS.rmSync(target, { recursive: true, force: true });
-              NodeFS.mkdirSync(NodePath.join(target, "userdata"), { recursive: true });
-              NodeFS.cpSync(
-                config.attachmentsDir,
-                NodePath.join(target, "userdata", "attachments"),
-                {
-                  recursive: true,
-                },
-              );
-              const db = yield* SqlClient.SqlClient;
-              yield* db`VACUUM INTO ${NodePath.join(target, "userdata", "statev2.sqlite")}`;
-            }),
-          );
-        yield* writeBackup(inside);
-        assert.include(yield* refusal({ apply: true, backup: inside }), "inside the folder");
+        // The backup must be a folder of its own: not in the state folder or the nightly one,
+        // nor linking back into the live state; and a copy of the host as it is now.
+        const inState = NodePath.join(config.stateDir, "backups", "copy");
+        assert.include(yield* refusal({ apply: true, backup: inState }), "inside the state folder");
+        const inNightly = NodePath.join(nightly, "kin-2026-01-05");
+        yield* writeBackup(inNightly);
         assert.include(
-          yield* refusal({ apply: true, backup: config.stateDir }),
-          "inside the folder",
+          yield* refusal({ apply: true, backup: inNightly }),
+          "inside the nightly backup's folder",
         );
-        yield* writeBackup(backup);
+        const linked = NodePath.join(outside, "linked");
+        NodeFS.mkdirSync(linked);
+        NodeFS.symlinkSync(config.stateDir, NodePath.join(linked, "userdata"));
+        assert.include(yield* refusal({ apply: true, backup: linked }), "inside the state folder");
         yield* onFile(
           Effect.gen(function* () {
             const db = yield* SqlClient.SqlClient;
@@ -1277,63 +1387,64 @@ describe("clearing every chat in a company", () => {
               'person', ${company.owner.personId})`;
           }),
         );
-        assert.include(yield* refusal({ apply: true, backup }), "isn't a copy");
+        assert.include(yield* refusal({ apply: true }), "isn't a copy");
         yield* writeBackup(backup);
         NodeFS.rmSync(
-          NodePath.join(backup, "userdata", "attachments", `${company.files.chatOnly}.png`),
+          NodePath.join(backup, "userdata", "attachments", NodePath.basename(chatOnly)),
         );
-        assert.include(yield* refusal({ apply: true, backup }), "holds");
+        assert.include(yield* refusal({ apply: true }), "doesn't hold this host's attachments");
         assert.strictEqual(yield* count(messages), full);
         yield* writeBackup(backup);
+        assert.include(
+          (yield* command({ apply: false }).pipe(Effect.andThen(TestConsole.logLines))).join("\n"),
+          "matches this host as it is now",
+        );
 
-        const replan = yield* command({ apply: false });
-        const done = yield* command({ apply: true, backup });
-        assert.deepStrictEqual(
-          {
-            tables: done.tables,
-            changed: done.changed,
-            removed: done.filesRemoved,
-            kept: done.filesKept,
-            transcripts: done.transcripts,
-          },
-          {
-            tables: replan.tables,
-            changed: replan.changed,
-            removed: replan.filesRemoved,
-            kept: replan.filesKept,
-            transcripts: replan.transcripts,
-          },
+        // A stop right after the commit: the chats are empty, the files still there. A dry
+        // sweep shows them; the next run finds nothing to clear and finishes the rest.
+        yield* runClearInTransaction(company.orgId, () => Effect.void).pipe(
+          Effect.provide(
+            Layer.fresh(Repository.layer).pipe(
+              Layer.provideMerge(Layer.fresh(NodeSqliteClient.layer({ filename: config.dbPath }))),
+            ),
+          ),
         );
         assert.strictEqual(yield* count(messages), 0);
-        const applied = (yield* TestConsole.logLines).join("\n");
-        assert.include(applied, "Backup checked:");
-        assert.include(applied, "integrity check: ok");
-        // The transcripts went only after the backup held a copy of each.
-        assert.isFalse(NodeFS.existsSync(company.transcripts.current));
-        assert.strictEqual(
-          NodeFS.readFileSync(
-            NodePath.join(
-              backup,
-              "kin-clear-all-transcripts",
-              `1-${NodePath.basename(company.roots.claude[0]!)}`,
-              "proj",
-              NodePath.basename(company.transcripts.current),
-            ),
-            "utf8",
-          ),
-          '{"text":"Draft the invoice"}\n',
+        assert.isTrue(NodeFS.existsSync(chatOnly));
+        yield* command({ apply: false, sweepFiles: true });
+        assert.include(
+          (yield* TestConsole.logLines).join("\n"),
+          "Files to delete: 2 (16 B), of 2 attachments no row",
         );
+        assert.isTrue(NodeFS.existsSync(chatOnly));
+        const finished = yield* command({ apply: true });
+        assert.isTrue(finished?.empty);
+        const applied = (yield* TestConsole.logLines).join("\n");
+        assert.include(
+          applied,
+          "Nothing to clear in Invented Traders: every chat is already empty.",
+        );
+        assert.include(applied, "Files deleted: 2.");
+        assert.include(applied, "integrity check: ok");
+        assert.isFalse(NodeFS.existsSync(chatOnly));
         assert.isFalse(
           NodeFS.existsSync(`${config.dbPath}-wal`) &&
             NodeFS.statSync(`${config.dbPath}-wal`).size > 0,
         );
+        // Again: nothing left, and nothing asked of the backup it can't give.
+        yield* command({ apply: true, sweepFiles: true });
+        assert.include((yield* TestConsole.logLines).join("\n"), "Files deleted: 0.");
 
-        // Run again: nothing to clear, so no backup is asked for.
-        const again = yield* command({ apply: true });
-        assert.isTrue(again.empty);
+        // Restore, as ops/kin/host/restore.md says: the backup's state folder back in place.
+        for (const name of NodeFS.readdirSync(config.stateDir))
+          NodeFS.rmSync(NodePath.join(config.stateDir, name), { recursive: true, force: true });
+        NodeFS.cpSync(NodePath.join(backup, "userdata"), config.stateDir, { recursive: true });
+        assert.strictEqual(yield* count(messages), full);
+        assert.isTrue(NodeFS.existsSync(chatOnly));
         assert.strictEqual(
-          (yield* TestConsole.logLines).at(-1),
-          "Nothing to clear in Invented Traders: every chat is already empty.",
+          yield* count(`SELECT COUNT(*) AS n FROM kin_message_attachments
+            WHERE attachment_id = '${company.files.chatOnly}'`),
+          1,
         );
         NodeFS.rmSync(outside, { recursive: true, force: true });
       }).pipe(Effect.provide(Layer.merge(layer, TestConsole.layer))),

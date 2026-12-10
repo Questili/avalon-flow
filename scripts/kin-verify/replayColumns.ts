@@ -164,6 +164,7 @@ export const replayColumns = new Map([
     "kin_issued_numbers",
     "issued_at issued_by_id issued_by_kind number org_id record_id register_id seq series tax_by_customer",
   ],
+  ["kin_kept_file_readers", "attachment_id chat_id org_id person_id"],
   ["kin_kept_files", "attachment_id kept_at mime_type name org_id size_bytes"],
   ["kin_lead_access", "agent_id granted_at granted_by org_id person_id revoked_at"],
   [

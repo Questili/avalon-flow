@@ -78,7 +78,7 @@ import { dismissedSystemLineSql, messageForViewer } from "./messageView.ts";
 import { typedSql } from "./keySent.ts";
 import { syncAskOperations } from "../operations/Operations.ts";
 import { CARD_POINTERS, CLEARED_ASK_REASON, MESSAGE_POINTERS } from "./clearedRefs.ts";
-import { keepFileNames } from "./keptFiles.ts";
+import { heldFiles, keepFileAccess } from "./keptFiles.ts";
 import {
   chatShared,
   readableBy,
@@ -3360,6 +3360,12 @@ const make = Effect.gen(function* () {
         const unplaced = yield* sql<{ id: string }>`SELECT attachment_id AS id FROM kin_turn_figures
           WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}
             AND message_id IS NULL AND attachment_id IS NOT NULL`;
+        // A file a business row holds stays, with its name and who could open it.
+        const held = yield* heldFiles(input.orgId, [
+          ...attachments.map((row) => row.id),
+          ...unplaced.map((row) => row.id),
+        ]).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+        const keeps = (id: string, doc = 0) => doc === 1 || held.has(id);
         const taskCards = yield* SqlSchema.findAll({
           Request: Schema.Unknown,
           Result: WidgetRow,
@@ -3404,7 +3410,12 @@ const make = Effect.gen(function* () {
         yield* sql`DELETE FROM kin_ping_deliveries WHERE org_id = ${input.orgId} AND message_id IN (${said})`;
         yield* sql`DELETE FROM kin_handoffs WHERE org_id = ${input.orgId} AND message_id IN (${said})`;
         yield* sql`DELETE FROM kin_reactions WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
-        yield* keepFileNames(sql, { ...input, keptAtMs: input.clearedAtMs });
+        yield* keepFileAccess({
+          orgId: input.orgId,
+          chatId: input.chatId,
+          ids: attachments.flatMap((row) => (keeps(row.id, row.doc) ? [row.id] : [])),
+          keptAtMs: input.clearedAtMs,
+        }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
         yield* sql`DELETE FROM kin_message_attachments WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
         // A removed card runs nothing: its sealed plans go, and the questions it asks close.
         const cards = sql`SELECT widget_id FROM kin_widgets
@@ -3470,7 +3481,10 @@ const make = Effect.gen(function* () {
         return {
           lastSeq: counters!.lastSeq,
           lastChangeSeq: counters!.lastChangeSeq,
-          attachmentIds: [...attachments.map((row) => row.id), ...unplaced.map((row) => row.id)],
+          attachmentIds: [
+            ...attachments.flatMap((row) => (keeps(row.id, row.doc) ? [] : [row.id])),
+            ...unplaced.flatMap((row) => (keeps(row.id) ? [] : [row.id])),
+          ],
           keptFiles: attachments.filter((row) => row.doc === 1).length,
           waiting,
           taskCards,

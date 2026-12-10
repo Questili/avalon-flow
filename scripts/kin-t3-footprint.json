@@ -453,6 +453,7 @@
     "apps/server/src/scheduledTasks/webhookRoute.ts",
     "apps/server/src/secrets/SecretRequests.ts",
     "apps/server/src/server.ts",
+    "apps/server/src/serverOwnership.ts",
     "apps/server/src/serverSettings.ts",
     "apps/server/src/terminal/OutputProtocol.test.ts",
     "apps/server/src/terminal/OutputProtocol.ts",

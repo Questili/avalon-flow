@@ -281,17 +281,25 @@ The timer does nothing until that file exists. Each run records its outcome in `
 
 ## Clearing every chat
 
-To start the chats over, `kin chats clear-all` empties every chat in the company for good: messages, cards, files sent only in chats, waiting items, open questions and suggestions, queued chat work, sends still waiting on their Confirm, old task discussion, and the agents' conversations (their T3 threads are deleted, each agent starts a new one, and their Claude and Codex session transcripts are deleted). Group and task chats go too, unless something that stays still posts to one (a mail rule, say); that one is kept empty and named. Direct chats and the Team room stay, empty. Bills, money, records, documents, Files, schedules, connections, people, agents, settings, the audit log and memory stay, and any file a row that stays still names keeps its bytes and still opens. It runs only with the server stopped:
+To start the chats over, `kin chats clear-all` empties every chat in the company for good: messages, cards, files sent only in chats, waiting items, open questions and suggestions, queued chat work, sends still waiting on their Confirm (each keeps who, when and to whom; what the agent drafted is blanked), and old task discussion. Every agent starts a new conversation. Group and task chats go too, unless something that stays will post to one (a live mail rule, a schedule or routine, a bill still to read); that one is kept empty and named. Direct chats and the Team room stay, empty. Bills, money, records, documents, Files, schedules, connections, people, agents, settings, the audit log and memory stay, and a file a row that stays still names keeps its bytes and opens for exactly the people it opened for before.
+
+The agents' old conversations are not deleted: they stay in T3's tables, and their Claude and Codex transcripts stay in the providers' session folders on disk. Nothing in Avalon Flow reads them again. This is a fresh start, not a privacy wipe.
+
+It runs only with the server stopped, and needs a backup it can check: a plain copy of the state folder, made while the server is stopped, in a folder of its own. Not the nightly backup's folder (`backup.sh` replaces and prunes it), not `~/kin-update-backups`, not `/tmp` or `~/.cache/kin-tmp`, and not inside `~/.t3`. The copy needs free space about the size of `~/.t3/userdata`.
 
 ```bash
 systemctl --user stop kin-server
-kin chats clear-all                     # reports what would go, changes nothing
-systemctl --user start kin-backup       # then note the kin-YYYY-MM-DD folder it wrote
-kin chats clear-all --apply --backup /mnt/backup/kin/kin-YYYY-MM-DD
+kin chats clear-all --backup ~/kin-clear-all-backup        # reports what would go, changes nothing
+mkdir -m 700 ~/kin-clear-all-backup && cp -a ~/.t3/userdata ~/kin-clear-all-backup/
+kin chats clear-all --backup ~/kin-clear-all-backup --apply
 systemctl --user start kin-server
 ```
 
-The dry run works on a private copy and writes nothing in the state folder. `--apply` refuses while mail confirmed in a chat is still going out (start the server, let it finish, and stop it again), and refuses a backup that is inside the state folder, isn't a copy of the database as it is now, or doesn't hold the same files. The transcripts are copied into the backup folder before they are deleted. The database part is one transaction; files go after it commits, then a `VACUUM` rewrites the database so the deleted words don't stay in it (it needs free space about the database's size), and an integrity check must pass. Deleted agent conversations are emptied in full when the server next starts. To undo, restore that backup with [restore.md](restore.md). A second run finds nothing to clear.
+The dry run works on a private copy of the database, made beside the backup folder (it prints the size first) and removed when it ends; it says whether the backup matches. `--apply` refuses while mail confirmed in a chat is still going out (start the server, let it finish, and stop it again). It refuses a backup in one of the folders above, or one whose database or attachments link back into the state folder, and, when there is anything to clear, one that doesn't open, fails its integrity check, or doesn't hold the same rows in every table and the same attachments by name and size. The database part is one transaction, committed only after those checks pass.
+
+After the commit it finishes: it deletes every attachment no row in the database names (each only once the backup holds it), rewrites the database with `VACUUM` so deleted words don't stay in it (it needs free space about the database's size), rebuilds message search and checks integrity. Each of these reads the database as it is, so if the run stops or fails anywhere after the commit, run the same `--apply` command again: it finds nothing to clear and finishes the rest. `kin chats clear-all --sweep-files --backup <folder>` shows the file part alone, and with `--apply` does only that part.
+
+To undo, restore that copy as [restore.md](restore.md#undoing-kin-chats-clear-all) says. Delete `~/kin-clear-all-backup` once the cleared company looks right.
 
 ## Storage
 

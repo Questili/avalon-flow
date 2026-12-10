@@ -6123,19 +6123,33 @@ it.effect("K284 adds the hot-path indexes once and is safe to run twice", () =>
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("K287 adds the kept files table once and is safe to run twice", () =>
+it.effect("the kept files migration adds its tables once and is safe to run twice", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* runKinMigrations();
-    const columns = sql<{ name: string }>`SELECT name FROM pragma_table_info('kin_kept_files')
-      ORDER BY cid`;
-    const names = ["attachment_id", "org_id", "name", "mime_type", "size_bytes", "kept_at"];
+    // Found by name: the number is set when the branch merges.
+    const [id] = kinMigrations.find(([, name]) => name === "KeptFiles")!;
+    const columns = sql<{ name: string }>`SELECT m.name || '.' || p.name AS name
+      FROM sqlite_schema m, pragma_table_info(m.name) p
+      WHERE m.name IN ('kin_kept_files', 'kin_kept_file_readers') ORDER BY m.name, p.cid`;
+    const names = [
+      "kin_kept_file_readers.attachment_id",
+      "kin_kept_file_readers.org_id",
+      "kin_kept_file_readers.person_id",
+      "kin_kept_file_readers.chat_id",
+      "kin_kept_files.attachment_id",
+      "kin_kept_files.org_id",
+      "kin_kept_files.name",
+      "kin_kept_files.mime_type",
+      "kin_kept_files.size_bytes",
+      "kin_kept_files.kept_at",
+    ];
     assert.deepStrictEqual(
       (yield* columns).map((column) => column.name),
       names,
     );
-    yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 287`;
-    assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(287));
+    yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= ${id}`;
+    assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(id));
     assert.deepStrictEqual(
       (yield* columns).map((column) => column.name),
       names,

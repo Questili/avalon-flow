@@ -21,25 +21,18 @@ import {
   seedDirectChats,
   wake,
 } from "../lead/WakeupRunner.testkit.ts";
-import { agentThreadStoresLayer } from "./clearAgentThreads.ts";
 import { runClearInTransaction } from "./clearAllChats.ts";
 import * as AttachmentStore from "./KinAttachmentStore.ts";
 
 const provideDeterministicTestRuntime: typeof provideRuntime = (effect, options) =>
   provideRuntime(effect.pipe(withWorkLimitsForTest(true)), options);
 const layer = Layer.provideMerge(
-  Layer.mergeAll(
-    Layer.fresh(agentThreadStoresLayer),
-    AttachmentStore.layer.pipe(
-      Layer.provideMerge(DocumentText.layer),
-      Layer.provideMerge(
-        ServerConfig.layerTest(process.cwd(), { prefix: "t3-kin-clear-restart-" }),
-      ),
-    ),
+  AttachmentStore.layer.pipe(
+    Layer.provideMerge(DocumentText.layer),
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-kin-clear-restart-" })),
   ),
   Layer.mergeAll(harness(), NodeServices.layer, NodeCrypto.layer),
 );
-const noTranscripts = { claude: [], codex: [] };
 
 describe("starting again after every chat is cleared", () => {
   it.effect(
@@ -66,9 +59,9 @@ describe("starting again after every chat is cleared", () => {
           replied_at = CASE WHEN event_id = 'answered' THEN 1 ELSE NULL END
         WHERE event_id IN ('answered', 'claimed')`;
 
-        const done = yield* runClearInTransaction(orgId, noTranscripts);
+        const done = yield* runClearInTransaction(orgId, () => Effect.void);
         assert.strictEqual(done.changed["running turns stopped"], 1);
-        assert.strictEqual(done.threads.deleted, 1);
+        assert.strictEqual(done.oldAgentConversations, 1);
         assert.deepStrictEqual(
           yield* sql`SELECT event_id AS id, state FROM kin_events
           WHERE state IN ('queued', 'claimed') ORDER BY event_id`,
@@ -101,6 +94,11 @@ describe("starting again after every chat is cleared", () => {
           ThreadId.make(after!.thread!),
         );
         assert.isNull(fresh.thread.deletedAt);
+        // The old conversation stays in T3 as it was, and no turn reads it again.
+        const old = yield* (yield* Orchestrator.OrchestratorV2).getThreadProjection(
+          ThreadId.make(before!.thread),
+        );
+        assert.isNull(old.thread.deletedAt);
         assert.strictEqual(fresh.runs.length, 1);
         assert.deepStrictEqual(
           yield* sql`SELECT COUNT(*) AS n FROM kin_wakeups WHERE status = 'running'`,

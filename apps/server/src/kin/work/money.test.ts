@@ -56,7 +56,6 @@ import { ThreadManagementService } from "../../orchestration-v2/ThreadManagement
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { KinChatService } from "../chat/KinChatService.ts";
 import * as KinChatRepository from "../chat/KinChatRepository.ts";
-import { fileMentions, forgetFileNames } from "../chat/keptFiles.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { environment } from "../chat/TaskCard.testkit.ts";
 import { authorityLayer } from "../chat/WakeupAuthority.testkit.ts";
@@ -3487,7 +3486,7 @@ describe("the owner's taps", () => {
         });
       yield* edit({ bill: ["att-3-0"] });
 
-      // As KinChatService.clear does: the chat empties, and only files nothing names lose bytes.
+      // As KinChatService.clear does: the chat empties, and only a file no entry holds is let go.
       const sql = yield* SqlClient.SqlClient;
       yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE status = 'running'`;
       const repo = yield* KinChatRepository.KinChatRepository;
@@ -3497,13 +3496,7 @@ describe("the owner's taps", () => {
         clearedAt: at,
         clearedAtMs: Date.parse(at),
       });
-      const named = yield* fileMentions(orgId, cleared.attachmentIds, "kin");
-      assert.deepStrictEqual([...named.keys()], ["att-3-0"]);
-      yield* forgetFileNames(
-        sql,
-        orgId,
-        cleared.attachmentIds.filter((id) => !named.has(id)),
-      );
+      assert.deepStrictEqual(cleared.attachmentIds, ["att-3-1"]);
       assert.deepStrictEqual(yield* sql`SELECT COUNT(*) AS n FROM kin_messages`, [{ n: 0 }]);
 
       const row = yield* records.get(orgId, key);

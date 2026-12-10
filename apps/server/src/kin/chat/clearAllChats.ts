@@ -2,24 +2,20 @@ import { KIN_TEAM_ROOM_TEAM_ID, KinChatId, type KinOrgId } from "@t3tools/contra
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as Audit from "../audit/Audit.ts";
 import { syncAskOperations } from "../operations/Operations.ts";
-import { agentThreadIds, deleteAgentThreads } from "./clearAgentThreads.ts";
 import { CLEARED_ASK_REASON } from "./clearedRefs.ts";
-import { findTranscripts, type TranscriptFile, type TranscriptRoots } from "./clearTranscripts.ts";
-import * as AttachmentStore from "./KinAttachmentStore.ts";
 import { KinChatRepository } from "./KinChatRepository.ts";
-import { fileMentions, forgetFileNames } from "./keptFiles.ts";
+import { keepFileAccess } from "./keptFiles.ts";
 
 /**
- * `kin chats clear-all`, run with the server stopped: each chat through the per-chat clear, then
- * groups, task discussion, the agents' conversations and transcripts, and files nothing that
- * stays names. Business rows, the audit chain and the agents' memory stay.
+ * `kin chats clear-all` with the server stopped: every chat, group and task discussion, in one
+ * transaction. Agents start new conversations; the old ones stay in T3, unread. Files go after
+ * the commit in a sweep that can run again (`sweepFiles.ts`). Business rows and memory stay.
  */
 
 export class ClearAllChatsError extends Schema.TaggedError<ClearAllChatsError>()(
@@ -35,33 +31,27 @@ export type TableCount = {
   readonly before: number;
   readonly after: number;
 };
-export type FileTotal = { readonly files: number; readonly bytes: number };
-
 export type ClearAllChatsReport = {
   readonly orgId: KinOrgId;
   readonly chatsCleared: number;
   readonly groupsDeleted: number;
-  /** Groups kept as empty chats because a row that stays names them, with those columns. */
+  /** Groups kept as empty chats because a row that stays will post there, with those columns. */
   readonly groupsKept: ReadonlyArray<{
     readonly chatId: string;
     readonly title: string | null;
     readonly namedBy: ReadonlyArray<string>;
   }>;
+  /** History rows that still name a deleted group, by column: the column can't be emptied. */
+  readonly groupPointersLeft: Readonly<Record<string, number>>;
   readonly tables: ReadonlyArray<TableCount>;
   /** Rows changed but kept, by what changed. */
   readonly changed: Readonly<Record<string, number>>;
   /** Mail confirmed and still going out: a real run waits until none is. */
   readonly sending: number;
-  readonly filesRemoved: FileTotal;
-  /** Chat files kept because a row that stays names them, and how many each column names. */
-  readonly filesKept: FileTotal & { readonly namedBy: Readonly<Record<string, number>> };
-  readonly threads: { readonly deleted: number; readonly purgedNow: number };
-  readonly transcripts: ReadonlyArray<TranscriptFile>;
-  readonly transcriptsSkipped: ReadonlyArray<{ readonly what: string; readonly why: string }>;
+  /** Agents' old conversations left in T3 and on disk, unread from now on. */
+  readonly oldAgentConversations: number;
   /** Nothing to clear: a run changes nothing. */
   readonly empty: boolean;
-  /** Stored files the clear deletes, by attachment id. */
-  readonly attachmentIds: ReadonlyArray<string>;
 };
 
 const tableCounts = Effect.fn("KinClearAllChats.tableCounts")(function* () {
@@ -130,26 +120,96 @@ const CHAT_ROWS = [
   "kin_chat_members",
 ] as const;
 
-/** History that names a chat it can do without: emptied when the chat goes. */
-const CHAT_HISTORY = [
-  { table: "kin_wakeups", column: "why_chat_id" },
-  { table: "kin_wakeups", column: "reply_chat_id" },
-  { table: "kin_agent_threads", column: "chat_id" },
-  { table: "kin_gate_hits", column: "chat_id" },
-  { table: "kin_push_sent", column: "chat_id" },
-  { table: "kin_push_outcomes", column: "chat_id" },
-  { table: "kin_record_changes", column: "chat_id" },
-  { table: "kin_records", column: "source_chat_id" },
-  { table: "kin_doc_jobs", column: "chat_id" },
-  { table: "kin_doc_versions", column: "chat_id" },
-  { table: "kin_file_changes", column: "chat_id" },
-  { table: "kin_questions", column: "for_chat_id" },
-] as const;
+/** Tables emptied company-wide by the clear: what they say about a group goes with them. */
+const GONE = new Set([
+  "kin_amount_notices",
+  "kin_asks",
+  "kin_discussions",
+  "kin_handoffs",
+  "kin_held_posts",
+  "kin_lead_deliveries",
+  "kin_questions",
+  "kin_reaction_wakes",
+]);
+
+/** Rows that will post into a group later: a group any of them names stays. */
+const POSTERS = new Set([
+  "kin_bank_statements.chat_id",
+  "kin_bill_reads.card_chat_id",
+  "kin_bill_reads.chat_id",
+  "kin_leads.owner_chat_id",
+  "kin_mail_rules.chat_id",
+  "kin_scheduled_memory.chat_id",
+  "kin_scheduled_tasks.chat_id",
+  "kin_schedules.chat_id",
+]);
+
+/** Of a poster table, the rows that post again; the rest are history. */
+const posting = (sql: SqlClient.SqlClient, table: string) => {
+  switch (table) {
+    case "kin_mail_rules":
+      return sql`state <> 'removed'`;
+    case "kin_schedules":
+      return sql`deleted_at IS NULL`;
+    case "kin_scheduled_tasks":
+      return sql`state <> 'deleted'`;
+    // Read again posts its card where the bill came (`bills.read`).
+    case "kin_bill_reads":
+      return sql`state <> 'read'`;
+    case "kin_bank_statements":
+      return sql`status IN ('needs_password', 'scanned')`;
+    default:
+      return sql`1`;
+  }
+};
+
+/** History: a pointer to a deleted group is emptied where the column allows it, else left. */
+const HISTORY = new Set([
+  "kin_agent_threads.chat_id",
+  "kin_bank_statements.chat_id",
+  "kin_bill_reads.chat_id",
+  "kin_bill_reads.card_chat_id",
+  "kin_connection_asks.chat_id",
+  "kin_doc_jobs.chat_id",
+  "kin_doc_versions.chat_id",
+  "kin_file_changes.chat_id",
+  "kin_gate_hits.chat_id",
+  "kin_list_proposals.chat_id",
+  "kin_mail_rules.chat_id",
+  "kin_push_outcomes.chat_id",
+  "kin_push_sent.chat_id",
+  "kin_receipt_proposals.chat_id",
+  "kin_record_changes.chat_id",
+  "kin_record_links.chat_id",
+  "kin_records.source_chat_id",
+  "kin_schedules.chat_id",
+  "kin_scheduled_tasks.chat_id",
+  "kin_wakeups.reply_chat_id",
+  "kin_wakeups.why_chat_id",
+  "kin_workers.chat_id",
+]);
+
+/** Every column that names a chat, outside the chat's own rows and the tables emptied. */
+export const chatColumns = Effect.fn("KinClearAllChats.chatColumns")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const columns = yield* sql<{ table: string; column: string; notNull: number }>`SELECT
+      m.name AS "table", p.name AS "column", p."notnull" AS "notNull"
+    FROM sqlite_schema m, pragma_table_info(m.name) p
+    WHERE m.type = 'table' AND m.name LIKE 'kin\\_%' ESCAPE '\\' AND p.name LIKE '%chat\\_id' ESCAPE '\\'
+    ORDER BY m.name, p.name`;
+  // A kept file's readers name the chat it opened through, gone or not.
+  const own = new Set<string>(["kin_chats", "kin_kept_file_readers", ...CHAT_ROWS]);
+  return columns.filter((one) => !own.has(one.table) && !GONE.has(one.table));
+});
+
+/** Whether the clear knows what a chat column is for; a new one keeps its groups until it does. */
+export const knownChatColumn = (at: string) => POSTERS.has(at) || HISTORY.has(at);
 
 /**
- * Groups and task chats go, unless a row that stays names one (a schedule or mail rule posts
- * there, a bill came in there): that one stays as an empty chat, and the dry run says why. Owner
- * chats, two people's chats and the Team room stay empty.
+ * Groups and task chats go, unless a row that stays will post there (a live mail rule, schedule,
+ * routine, a bill still to read): that one stays empty, and the dry run says why. History that
+ * names a group that goes stops naming it where its column allows. Owner chats, two people's
+ * chats and the Team room stay empty.
  */
 const deleteGroups = Effect.fn("KinClearAllChats.deleteGroups")(function* (orgId: KinOrgId) {
   const sql = yield* SqlClient.SqlClient;
@@ -158,38 +218,34 @@ const deleteGroups = Effect.fn("KinClearAllChats.deleteGroups")(function* (orgId
     WHERE org_id = ${orgId} AND kind IN ('team_group', 'project_group')
       AND team_id IS NOT ${KIN_TEAM_ROOM_TEAM_ID}
     ORDER BY chat_id`;
-  if (groups.length === 0) return { deleted: 0, kept: [] };
-  const skip = new Set<string>([
-    "kin_chats",
-    ...CHAT_ROWS,
-    ...CHAT_HISTORY.map((one) => `${one.table}.${one.column}`),
-  ]);
-  const columns = yield* sql<{ table: string; column: string }>`SELECT m.name AS "table",
-      p.name AS "column"
-    FROM sqlite_schema m, pragma_table_info(m.name) p
-    WHERE m.type = 'table' AND m.name LIKE 'kin\\_%' ESCAPE '\\' AND p.name LIKE '%chat\\_id' ESCAPE '\\'
-    ORDER BY m.name, p.name`;
-  const holders = columns.filter(
-    (one) => !skip.has(one.table) && !skip.has(`${one.table}.${one.column}`),
-  );
-  const ids = groups.map((group) => group.chatId);
+  if (groups.length === 0) return { deleted: 0, kept: [], left: {} };
+  const columns = yield* chatColumns();
+  const ids = sql.in(groups.map((group) => group.chatId));
   const named = new Map<string, Set<string>>();
-  for (const { table, column } of holders) {
+  for (const { table, column } of columns) {
+    const at = `${table}.${column}`;
+    // An unknown column might post there: its groups stay, named by it.
+    const keeps = POSTERS.has(at) ? posting(sql, table) : HISTORY.has(at) ? null : sql`1`;
+    if (keeps === null) continue;
     const rows = yield* sql<{ chatId: string }>`SELECT DISTINCT ${sql(column)} AS "chatId"
-      FROM ${sql(table)} WHERE ${sql(column)} IN ${sql.in(ids)}`;
-    for (const row of rows) {
-      const at = named.get(row.chatId) ?? new Set<string>();
-      at.add(`${table}.${column}`);
-      named.set(row.chatId, at);
-    }
+      FROM ${sql(table)} WHERE ${sql(column)} IN ${ids} AND ${keeps}`;
+    for (const row of rows) named.set(row.chatId, (named.get(row.chatId) ?? new Set()).add(at));
   }
-  const going = ids.filter((id) => !named.has(id));
+  const going = groups.flatMap((group) => (named.has(group.chatId) ? [] : [group.chatId]));
+  const left: Record<string, number> = {};
   if (going.length > 0) {
-    for (const { table, column } of CHAT_HISTORY)
-      yield* sql`UPDATE ${sql(table)} SET ${sql(column)} = NULL WHERE ${sql(column)} IN ${sql.in(going)}`;
+    const gone = sql.in(going);
+    for (const { table, column, notNull } of columns) {
+      if (notNull === 1) {
+        const [row] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM ${sql(table)}
+          WHERE ${sql(column)} IN ${gone}`;
+        if ((row?.count ?? 0) > 0) left[`${table}.${column}`] = row!.count;
+      } else
+        yield* sql`UPDATE ${sql(table)} SET ${sql(column)} = NULL WHERE ${sql(column)} IN ${gone}`;
+    }
     for (const table of CHAT_ROWS)
-      yield* sql`DELETE FROM ${sql(table)} WHERE org_id = ${orgId} AND chat_id IN ${sql.in(going)}`;
-    yield* sql`DELETE FROM kin_chats WHERE org_id = ${orgId} AND chat_id IN ${sql.in(going)}`;
+      yield* sql`DELETE FROM ${sql(table)} WHERE org_id = ${orgId} AND chat_id IN ${gone}`;
+    yield* sql`DELETE FROM kin_chats WHERE org_id = ${orgId} AND chat_id IN ${gone}`;
   }
   return {
     deleted: going.length,
@@ -197,17 +253,29 @@ const deleteGroups = Effect.fn("KinClearAllChats.deleteGroups")(function* (orgId
       const at = named.get(group.chatId);
       return at === undefined ? [] : [{ ...group, namedBy: [...at].toSorted() }];
     }),
+    left,
   };
 });
 
-/** Every step of the clear, in the caller's transaction; returns what it did and must finish. */
-const clearInTransaction = Effect.fn("KinClearAllChats.clearInTransaction")(function* (
+/** What an agent drafted from a chat, on a send this clear cancels; who, when and where stay. */
+const blankDrafts = (sql: SqlClient.SqlClient, orgId: KinOrgId, nowMs: number) =>
+  sql`UPDATE kin_connection_asks SET payload_json = CASE json_extract(payload_json, '$._tag')
+      WHEN 'email' THEN json_set(payload_json, '$.subject', '', '$.body', '',
+        '$.quoted', NULL, '$.thread', NULL, '$.attachments', json('[]'))
+      WHEN 'event' THEN json_set(payload_json, '$.title', '', '$.notes', NULL,
+        '$.location', NULL, '$.current', NULL)
+      WHEN 'call' THEN json_set(payload_json, '$.args', json('{}'))
+      ELSE payload_json END
+    WHERE org_id = ${orgId} AND state = 'stale' AND reason = ${CLEARED_ASK_REASON}
+      AND decided_at = ${nowMs} AND json_valid(payload_json)`;
+
+/** Every step of the clear, in the caller's transaction. */
+const clearInTransaction = Effect.fn("KinClearAllChats.clearInTransaction")(function* <E, R>(
   orgId: KinOrgId,
-  roots: TranscriptRoots,
+  beforeCommit: (report: ClearAllChatsReport) => Effect.Effect<void, E, R>,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const repo = yield* KinChatRepository;
-  const store = yield* AttachmentStore.KinAttachmentStore;
   const audit = yield* Audit.make;
   const nowMs = yield* Clock.currentTimeMillis;
   const nowIso = DateTime.formatIso(DateTime.makeUnsafe(nowMs));
@@ -217,6 +285,8 @@ const clearInTransaction = Effect.fn("KinClearAllChats.clearInTransaction")(func
   const statesBefore = yield* stateCounts(orgId);
   const [sending] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count
     FROM kin_connection_asks WHERE org_id = ${orgId} AND state = 'sending'`;
+  const [old] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count
+    FROM kin_agent_threads WHERE org_id = ${orgId}`;
 
   // A turn still running stops as a restart stops it (`KinEventQueue.requeueUnfinished`): its
   // answered events are done and the rest queued again, for the rules below to keep or drop.
@@ -240,15 +310,13 @@ const clearInTransaction = Effect.fn("KinClearAllChats.clearInTransaction")(func
       OR EXISTS (SELECT 1 FROM kin_turn_figures f WHERE f.org_id = c.org_id AND f.chat_id = c.chat_id)
       OR EXISTS (SELECT 1 FROM kin_floor_runs r WHERE r.org_id = c.org_id AND r.chat_id = c.chat_id))
     ORDER BY c.chat_id`;
-  const candidates = new Set<string>();
   for (const { chatId } of chats) {
-    const cleared = yield* repo.clearChat({
-      orgId,
-      chatId: KinChatId.make(chatId),
-      clearedAt: nowIso,
-      clearedAtMs: nowMs,
-    });
-    for (const id of cleared.attachmentIds) candidates.add(id);
+    const id = KinChatId.make(chatId);
+    // Every file keeps its name and readers; the sweep removes those no row names.
+    const files = yield* sql<{ id: string }>`SELECT DISTINCT attachment_id AS id
+      FROM kin_message_attachments WHERE org_id = ${orgId} AND chat_id = ${chatId}`;
+    yield* keepFileAccess({ orgId, chatId: id, ids: files.map((row) => row.id), keptAtMs: nowMs });
+    yield* repo.clearChat({ orgId, chatId: id, clearedAt: nowIso, clearedAtMs: nowMs });
   }
 
   // What waits on a person in a chat waits on nothing now: sends, items, suggestions, proposals.
@@ -263,6 +331,7 @@ const clearInTransaction = Effect.fn("KinClearAllChats.clearInTransaction")(func
     CLEARED_ASK_REASON,
     nowMs,
   );
+  yield* blankDrafts(sql, orgId, nowMs);
   yield* sql`UPDATE kin_waiting SET message_id = NULL, widget_id = NULL,
       resolved_at = COALESCE(resolved_at, ${nowIso}), resolution = COALESCE(resolution, 'cancelled')
     WHERE org_id = ${orgId} AND resolved_at IS NULL`;
@@ -302,17 +371,7 @@ const clearInTransaction = Effect.fn("KinClearAllChats.clearInTransaction")(func
     yield* sql`DELETE FROM kin_record_comment_files WHERE org_id = ${orgId}
       AND comment_id IN ${sql.in(comments.map((row) => row.commentId))}`;
 
-  // Every agent starts a new conversation; the old ones are deleted in T3 as T3 deletes them.
-  const threadIds = yield* agentThreadIds(orgId);
-  const transcripts = yield* findTranscripts(orgId, threadIds, roots);
-  const threads = yield* deleteAgentThreads(orgId, threadIds).pipe(
-    Effect.mapError(
-      (cause) =>
-        new ClearAllChatsError({
-          message: `T3 could not delete an agent's conversation (${String(cause)}). Nothing was changed.`,
-        }),
-    ),
-  );
+  // Every agent starts a new conversation; the old ones stay in T3, unread by Kin.
   yield* sql`UPDATE kin_agent_threads SET ended_at = ${nowIso}
     WHERE org_id = ${orgId} AND ended_at IS NULL`;
   yield* sql`UPDATE kin_leads SET thread_id = NULL WHERE org_id = ${orgId} AND thread_id IS NOT NULL`;
@@ -330,7 +389,7 @@ const clearInTransaction = Effect.fn("KinClearAllChats.clearInTransaction")(func
             IN ${sql.in(comments.map((row) => `${row.recordId}#${row.seq}`))})`;
   yield* sql`UPDATE kin_events SET state = 'expired'
     WHERE org_id = ${orgId} AND state IN ('queued', 'claimed') AND (
-      tag IN ('chat.message', 'widget.action', 'chat.reaction', 'bills.read')
+      tag IN ('chat.message', 'widget.action', 'chat.reaction', 'bills.read', 'task.finished')
       OR (tag = 'deferral.due' AND json_extract(json, '$.subject.type') IN ('question', 'ask'))
       OR ${commented}
       OR (json_extract(json, '$.chatId') IS NOT NULL AND json_extract(json, '$.chatId') NOT IN
@@ -344,11 +403,6 @@ const clearInTransaction = Effect.fn("KinClearAllChats.clearInTransaction")(func
   yield* sql`DELETE FROM kin_push_about WHERE org_id = ${orgId}
     AND ref NOT IN (SELECT topic FROM kin_push_sent WHERE org_id = ${orgId})
     AND ref NOT IN (SELECT message_id FROM kin_messages WHERE org_id = ${orgId})`;
-
-  // A chat's file goes only when nothing that stays names it, in any column of any table.
-  const named = yield* fileMentions(orgId, [...candidates], "all");
-  const attachmentIds = [...candidates].filter((id) => !named.has(id.toLowerCase())).toSorted();
-  yield* forgetFileNames(sql, orgId, attachmentIds);
 
   const problemsAfter = yield* foreignKeyProblems();
   const added = [...problemsAfter].filter((problem) => !problemsBefore.has(problem));
@@ -369,67 +423,39 @@ const clearInTransaction = Effect.fn("KinClearAllChats.clearInTransaction")(func
       count - (statesAfter[what] ?? 0) > 0 ? [[what, count - (statesAfter[what] ?? 0)]] : [],
     ),
   );
-  const removed = yield* store.stored(attachmentIds);
-  const keptIds = [...candidates].filter((id) => named.has(id.toLowerCase())).toSorted();
-  const kept = yield* store.stored(keptIds);
-  const namedBy: Record<string, number> = {};
-  for (const id of keptIds)
-    for (const at of named.get(id.toLowerCase()) ?? []) namedBy[at] = (namedBy[at] ?? 0) + 1;
   const tables = [...before].map(([table, rows]) => ({
     table,
     before: rows,
     after: after.get(table) ?? 0,
   }));
-  return {
+  const report = {
     orgId,
     chatsCleared: chats.length,
     groupsDeleted: groups.deleted,
     groupsKept: groups.kept,
+    groupPointersLeft: groups.left,
     tables,
     changed,
     sending: sending?.count ?? 0,
-    filesRemoved: {
-      files: removed.length,
-      bytes: removed.reduce((sum, file) => sum + file.bytes, 0),
-    },
-    filesKept: {
-      files: kept.length,
-      bytes: kept.reduce((sum, file) => sum + file.bytes, 0),
-      namedBy,
-    },
-    threads: { deleted: threads.deleted, purgedNow: threads.purged },
-    transcripts: transcripts.files,
-    transcriptsSkipped: transcripts.skipped,
+    oldAgentConversations: old?.count ?? 0,
     empty:
       chats.length === 0 &&
       groups.deleted === 0 &&
-      threads.deleted === 0 &&
       Object.keys(changed).length === 0 &&
-      tables.every((row) => row.before === row.after) &&
-      removed.length === 0 &&
-      transcripts.files.length === 0,
-    attachmentIds,
+      tables.every((row) => row.before === row.after),
   } satisfies ClearAllChatsReport;
+  yield* beforeCommit(report);
+  return report;
 });
 
 /**
- * The clear in one transaction: on `apply` it commits, otherwise (a dry run, on a copy of the
- * database) its report is all that's kept.
+ * The clear in one transaction. `beforeCommit` sees the report last, inside it: a failure there
+ * (a backup that doesn't match, mail still sending) rolls everything back.
  */
-export const runClearInTransaction = Effect.fn("KinClearAllChats.run")(function* (
+export const runClearInTransaction = Effect.fn("KinClearAllChats.run")(function* <E, R>(
   orgId: KinOrgId,
-  roots: TranscriptRoots,
+  beforeCommit: (report: ClearAllChatsReport) => Effect.Effect<void, E, R>,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  return yield* sql.withTransaction(clearInTransaction(orgId, roots));
-});
-
-/** After the commit: the files and transcripts the clear no longer names. */
-export const removeClearedFiles = Effect.fn("KinClearAllChats.removeFiles")(function* (
-  report: ClearAllChatsReport,
-) {
-  const store = yield* AttachmentStore.KinAttachmentStore;
-  const fs = yield* FileSystem.FileSystem;
-  yield* store.remove(report.attachmentIds);
-  for (const file of report.transcripts) yield* fs.remove(file.path);
+  return yield* sql.withTransaction(clearInTransaction(orgId, beforeCommit));
 });
