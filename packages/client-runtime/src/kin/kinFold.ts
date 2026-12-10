@@ -18,12 +18,17 @@ export function kinFold<R>(
 export interface KinFold {
   readonly chars: number;
   readonly lines: number;
+  /**
+   * The most lines it shows as drawn, wrapped at the width it has, so a folded message is about
+   * as tall on a phone as on a computer. `chars` and `lines` only bound what is laid out.
+   */
+  readonly drawn?: number;
 }
 
 /** A card's detail: a few lines under its question. */
 export const KIN_FOLD_DETAIL: KinFold = { chars: 600, lines: 8 };
 /** A message's words: about a screen of them. */
-export const KIN_FOLD_MESSAGE: KinFold = { chars: 3000, lines: 40 };
+export const KIN_FOLD_MESSAGE: KinFold = { chars: 3000, lines: 40, drawn: 20 };
 
 /**
  * The start a long text shows folded, ending at a line or a word, or null when it shows whole.
