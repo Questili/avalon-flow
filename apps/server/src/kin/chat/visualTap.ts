@@ -73,7 +73,9 @@ export const visualTapHolds = Effect.fn("KinVisualTap.holds")(function* (
     (one) =>
       one.expiresAt > now &&
       one.reader === page.reader &&
-      (page.orgId === undefined || one.orgId === page.orgId) &&
+      // A page whose company couldn't be read stays closed, whatever the tap.
+      page.orgId !== undefined &&
+      one.orgId === page.orgId &&
       one.attachmentId === page.attachmentId.toLowerCase(),
   );
 });

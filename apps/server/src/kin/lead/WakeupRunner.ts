@@ -1739,6 +1739,7 @@ const make = Effect.gen(function* () {
         yield* steerWhileWaiting.pipe(Effect.forkScoped);
         while (true) {
           // A later run of its own may follow one T3 ran with no wake-up, in the same session.
+          // A mark that can't be written fails the wait: no run goes on unmarked.
           if (followUp || current !== initial) yield* absorbTaken(row);
           const result = yield* waitForTurn(current, followUp);
           yield* Deferred.succeed(steering.turnEnded, undefined);
