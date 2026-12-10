@@ -14776,5 +14776,38 @@
   "1ab119761e56e578": "Définit les apparences claire et sombre",
   "24acaf6376f08666": ["Thème ", ["theme"]],
   "fc81bc22e1922b68": ["Apparence ", ["mode"]],
-  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours."
+  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
+  "c3f3e8be67d68cf9": "Réessayer",
+  "3f26df4c4183171b": "Nouvel essai…",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "un autre agent",
+        "other": [["count"], " autres agents"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "travail en arrière-plan",
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["En pause, mais ceci tourne encore : ", ["names"], ". Réessayez."],
+        "other": ["En pause, mais ceux-ci tournent encore : ", ["names"], ". Réessayez."]
+      }
+    ]
+  ],
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["En pause, mais ceci tourne encore : ", ["names"], "."],
+        "other": ["En pause, mais ceux-ci tournent encore : ", ["names"], "."]
+      }
+    ]
+  ]
 }

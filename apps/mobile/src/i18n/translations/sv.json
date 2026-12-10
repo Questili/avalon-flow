@@ -14575,5 +14575,38 @@
   "1ab119761e56e578": "Anger både ljust och mörkt utseende",
   "24acaf6376f08666": ["Temat ", ["theme"]],
   "fc81bc22e1922b68": ["Utseende ", ["mode"]],
-  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid."
+  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
+  "c3f3e8be67d68cf9": "Försök igen",
+  "3f26df4c4183171b": "Försöker igen …",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "en agent till",
+        "other": [["count"], " andra agenter"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "bakgrundsarbete",
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Pausat, men det här körs fortfarande: ", ["names"], ". Försök igen."],
+        "other": ["Pausat, men de här körs fortfarande: ", ["names"], ". Försök igen."]
+      }
+    ]
+  ],
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Pausat, men det här körs fortfarande: ", ["names"], "."],
+        "other": ["Pausat, men de här körs fortfarande: ", ["names"], "."]
+      }
+    ]
+  ]
 }

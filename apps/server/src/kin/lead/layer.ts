@@ -88,6 +88,7 @@ import * as ReplyBridge from "../reply/KinReplyBridge.ts";
 import * as RoutineContent from "./RoutineContent.ts";
 import * as LeadDelivery from "./LeadDelivery.ts";
 import * as KinStop from "./KinStop.ts";
+import { watchPausedRuns } from "./pauseWatch.ts";
 import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
 import * as DreamRunner from "../dreaming/DreamRunner.ts";
 import * as DreamSession from "../dreaming/DreamSession.ts";
@@ -321,6 +322,7 @@ const runner = Layer.effectDiscard(
       );
       const routines = Context.getOption(context, Routines.KinRoutines);
       yield* stop.attach({ ...(yield* KinStop.makeFanOut(routines)), abort: runner.abort });
+      yield* watchPausedRuns(stop);
       if (Option.isSome(routines) && Option.isSome(ownerTimeZone))
         yield* ownerTimeZone.value.attach(routines.value);
       if (Option.isSome(native) && Option.isSome(scheduled))
