@@ -3490,7 +3490,7 @@ describe("KinChatService", () => {
     }).pipe(Effect.provide(layer)),
   );
   it.effect(
-    "requires an owner to remove members and publishes cancelled waiting only after commit",
+    "a removed member's waiting is cancelled and their streams hear it only after commit",
     () =>
       Effect.gen(function* () {
         const { repo, service, person, chat } = yield* seed();
@@ -3522,34 +3522,27 @@ describe("KinChatService", () => {
           reason: "mention",
         });
         const published: Array<Hub.KinChatHubEvent> = [];
-        const monitored = yield* Service.KinChatService.pipe(
-          Effect.provide(
-            Layer.fresh(Service.layer).pipe(
-              Layer.provide(
-                Layer.succeed(Hub.KinChatHub, {
-                  ...hub,
-                  publish: (event) =>
-                    hub.publish(event).pipe(
-                      Effect.andThen(
-                        sql.afterCommit(
-                          Effect.sync(() => {
-                            published.push(event);
-                          }),
-                        ),
-                      ),
-                    ),
+        const publish = (event: Hub.KinChatHubEvent) =>
+          hub.publish(event).pipe(
+            Effect.andThen(
+              sql.afterCommit(
+                Effect.sync(() => {
+                  published.push(event);
                 }),
               ),
             ),
-          ),
+          );
+        // As `KinGroups.dismiss` takes a member out.
+        const remove = sql.withTransaction(
+          Effect.gen(function* () {
+            for (const item of yield* repo.leaveChat({ ...member, leftAt: timestamp }))
+              yield* publish({ type: "waiting.updated", orgId: person.orgId, item });
+            const removed = Option.getOrThrow(yield* repo.getMember(member));
+            yield* publish({ type: "member.removed", orgId: person.orgId, member: removed });
+          }),
         );
-        assert.include(yield* Effect.flip(monitored.leaveChat(other, member)), {
-          reason: "not_allowed",
-        });
         yield* sql
-          .withTransaction(
-            monitored.leaveChat(person, member).pipe(Effect.andThen(Effect.fail("rollback"))),
-          )
+          .withTransaction(remove.pipe(Effect.andThen(Effect.fail("rollback"))))
           .pipe(Effect.flip);
         assert.deepStrictEqual(published, []);
         assert.deepStrictEqual(yield* repo.listOpenWaiting(other), [waiting]);
@@ -3562,7 +3555,7 @@ describe("KinChatService", () => {
           capacity: "unbounded",
         });
         assert.strictEqual((yield* Queue.take(updates))._tag, "snapshot");
-        yield* monitored.leaveChat(person, member);
+        yield* remove;
         const cancelled = Option.getOrThrow(yield* repo.getWaiting(waiting));
         assert.strictEqual(cancelled.resolution, "cancelled");
         const markerChat = yield* repo.createChat({

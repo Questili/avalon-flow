@@ -927,7 +927,6 @@ export class KinChatRepository extends Context.Service<
           readonly viewerMemberId?: KinMemberId;
           readonly viewerPerson?: {
             readonly personId: KinPersonId;
-            readonly role: KinChatMember["role"];
             readonly memberId?: KinMemberId | undefined;
           };
           readonly receipts?: false;
