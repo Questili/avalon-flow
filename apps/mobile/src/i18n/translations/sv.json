@@ -14609,9 +14609,7 @@
       }
     ]
   ],
-  "0e3501f07c683124": "Den här enheten har loggats ut. En ny parkopplingslänk loggar in den igen, om ingen loggade ut den med avsikt: då måste värdens ägare först släppa in den igen.",
   "fa82c91cbccc3e44": "Den här telefonen har loggats ut",
-  "965882cdee204bf0": "Ditt Avalon Flow avslutade den här telefonens inloggning. Om den inte använts på 30 dagar loggar du in igen med en ny parkopplingslänk från datorn som kör det. Om någon loggade ut den med avsikt fungerar en ny länk inte förrän ägaren släpper in den här telefonen igen på den datorn.",
   "47afa9d5b496e9ed": "Stäng in diagram",
   "c9512fd45cb7885a": "Av. Diagram som dina agenter gör kan läsa in kartor, bilder och data från vilken webbplats som helst, och den webbplatsen kan se vad diagrammet visar.",
   "a3b2c4d09d885cda": "På. Diagram läser bara in från webbplatserna du tillåter nedan.",
@@ -14752,5 +14750,18 @@
         ]
       }
     ]
-  ]
+  ],
+  "67b66eee966f791e": "Den här enheten har loggats ut. En ny parkopplingslänk loggar in den igen, om ingen loggade ut den med avsikt: då släpper en ägare först in den igen i Inställningar.",
+  "6762a8f0a8394ec0": "Utloggad med avsikt. Den kan inte logga in igen förrän du släpper in den igen.",
+  "aa3fd36bf3663173": "Släpp in igen",
+  "9f1a3dbf02522a3e": "Den kan logga in igen nu: parkoppla den som vanligt.",
+  "c2faeebc86764708": "Det gick inte att släppa in den enheten igen.",
+  "460b1dfdbad016eb": "Du har lämnat teamet",
+  "0059538a2eef309c": "Den här telefonen är utloggad från teamets Avalon Flow. Be den som ansvarar för det om en ny inbjudningslänk. När du öppnar länken får du tillgång till dina chattar och uppgifter igen.",
+  "4a9b1e892207d76d": "Den här webbläsaren är utloggad från teamets Avalon Flow. Be den som ansvarar för det om en ny inbjudningslänk. När du öppnar länken får du tillgång till dina chattar och uppgifter igen.",
+  "c66ef01e1ef9b918": "Gå med via en ny länk",
+  "050f49dac20f6987": "Din åtkomst till Avalon Flow har upphört",
+  "d47b0a038928d75e": "Den som ansvarar för teamets Avalon Flow har tagit bort din åtkomst eller loggat ut den här telefonen. Be personen om en ny inbjudningslänk. Om personen loggade ut den här telefonen släpper hen först in den igen i Inställningar.",
+  "a5395022519b191e": "Den som ansvarar för teamets Avalon Flow har tagit bort din åtkomst eller loggat ut den här webbläsaren. Be personen om en ny inbjudningslänk. Om personen loggade ut den här webbläsaren släpper hen först in den igen i Inställningar.",
+  "38f50c615edacd5f": "Ditt Avalon Flow avslutade den här telefonens inloggning. Om den inte använts på 30 dagar loggar du in igen med en ny parkopplingslänk från datorn som kör det. Om någon loggade ut den med avsikt ber du en ägare att först släppa in den här telefonen igen i Inställningar; sedan fungerar en ny länk."
 }

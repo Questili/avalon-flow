@@ -9518,7 +9518,6 @@
   "460b1dfdbad016eb": "You left this team",
   "5291116150ebdb1c": ["Your access to ", ["company"], " has ended"],
   "4a9b1e892207d76d": "This browser is signed out of your team's Avalon Flow. To come back, ask whoever runs it for a new join link: opening it brings you back with your chats and tasks.",
-  "a99a18b3c434a921": "Whoever runs your team's Avalon Flow removed your access or signed this browser out. Ask them for a new join link: opening it brings you back with your chats and tasks.",
   "de0b308528c96ecf": "Pair with a token instead",
   "e56184b482c4f5d6": "Paste your team's join link into Host and leave the pairing code blank.",
   "7ce86e97992f0ffe": "The logo didn't upload. Choose it again.",
@@ -23609,7 +23608,6 @@
       }
     ]
   ],
-  "0e3501f07c683124": "This device was signed out. A new pairing link signs it in again, unless it was signed out on purpose: then the host's owner has to let it back in first.",
   "47afa9d5b496e9ed": "Seal charts",
   "c9512fd45cb7885a": "Off. Charts your agents make can load maps, pictures and data from any website, and that website can see what the chart shows.",
   "a3b2c4d09d885cda": "On. Charts load only from the websites you allow below.",
@@ -23750,5 +23748,15 @@
         ]
       }
     ]
-  ]
+  ],
+  "67b66eee966f791e": "This device was signed out. A new pairing link signs it in again, unless it was signed out on purpose: then an owner lets it back in from Settings first.",
+  "6762a8f0a8394ec0": "Signed out on purpose. It can't sign in again until you let it back in.",
+  "aa3fd36bf3663173": "Let back in",
+  "9f1a3dbf02522a3e": "It can sign in again now: pair it the usual way.",
+  "c2faeebc86764708": "Couldn't let that device back in.",
+  "0059538a2eef309c": "This phone is signed out of your team's Avalon Flow. To come back, ask whoever runs it for a new join link: opening it brings you back with your chats and tasks.",
+  "c66ef01e1ef9b918": "Join with a new link",
+  "050f49dac20f6987": "Your access to Avalon Flow has ended",
+  "d47b0a038928d75e": "Whoever runs your team's Avalon Flow removed your access or signed this phone out. Ask them for a new join link. If they signed this phone out, they let it back in from Settings first.",
+  "a5395022519b191e": "Whoever runs your team's Avalon Flow removed your access or signed this browser out. Ask them for a new join link. If they signed this browser out, they let it back in from Settings first."
 }

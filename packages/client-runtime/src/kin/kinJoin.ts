@@ -95,14 +95,29 @@ export const KIN_JOIN_UNREACHABLE =
 export const kinAccessEndedCopy = (device: "browser" | "phone", left = false) =>
   left
     ? ({
-        title: "You left this team",
-        detail: `This ${device} is signed out of your team's Avalon Flow. To come back, ask whoever runs it for a new join link: opening it brings you back with your chats and tasks.`,
-        action: "Join with a new link",
+        title: msg("You left this team"),
+        detail:
+          device === "phone"
+            ? msg(
+                "This phone is signed out of your team's Avalon Flow. To come back, ask whoever runs it for a new join link: opening it brings you back with your chats and tasks.",
+              )
+            : msg(
+                "This browser is signed out of your team's Avalon Flow. To come back, ask whoever runs it for a new join link: opening it brings you back with your chats and tasks.",
+              ),
+        action: msg("Join with a new link"),
       } as const)
     : ({
-        title: "Your access to Avalon Flow has ended",
-        detail: `Whoever runs your team's Avalon Flow removed your access or signed this ${device} out. Ask them for a new join link: opening it brings you back with your chats and tasks.`,
-        action: "Join with a new link",
+        title: msg("Your access to Avalon Flow has ended"),
+        // Signed out on purpose, the device is kept out until an owner lets it back in.
+        detail:
+          device === "phone"
+            ? msg(
+                "Whoever runs your team's Avalon Flow removed your access or signed this phone out. Ask them for a new join link. If they signed this phone out, they let it back in from Settings first.",
+              )
+            : msg(
+                "Whoever runs your team's Avalon Flow removed your access or signed this browser out. Ask them for a new join link. If they signed this browser out, they let it back in from Settings first.",
+              ),
+        action: msg("Join with a new link"),
       } as const);
 export const KIN_JOIN_UPDATE_APP =
   "Update this app to join your team's Avalon Flow, then try again.";

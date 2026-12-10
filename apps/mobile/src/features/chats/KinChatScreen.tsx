@@ -1057,9 +1057,9 @@ function KinChatStateView(props: {
         return teammate ? (
           <EmptyState
             variant="plain"
-            title={ACCESS_ENDED.title}
-            detail={ACCESS_ENDED.detail}
-            actionLabel={ACCESS_ENDED.action}
+            title={m(ACCESS_ENDED.title)}
+            detail={m(ACCESS_ENDED.detail)}
+            actionLabel={m(ACCESS_ENDED.action)}
             onAction={() => navigation.navigate("KinJoin")}
           />
         ) : (

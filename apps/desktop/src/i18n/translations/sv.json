@@ -195,5 +195,12 @@
   "e3c238346b7042ce": "There is more than one link here. Paste just the join link.",
   "867c7cce0a0da6e1": "That doesn't look like a join link. Paste the whole link your team sent you.",
   "68e6cd40ceef9501": "Länken börjar med http:// och är därför inte säker att logga in med. Be den som skickade den om en länk som börjar med https://.",
-  "3ba70ed9c790993c": "Länken är avklippt eller har ändrats. Öppna hela länken som ditt team skickade, eller be dem om en ny."
+  "3ba70ed9c790993c": "Länken är avklippt eller har ändrats. Öppna hela länken som ditt team skickade, eller be dem om en ny.",
+  "460b1dfdbad016eb": "Du har lämnat teamet",
+  "0059538a2eef309c": "Den här telefonen är utloggad från teamets Avalon Flow. Be den som ansvarar för det om en ny inbjudningslänk. När du öppnar länken får du tillgång till dina chattar och uppgifter igen.",
+  "4a9b1e892207d76d": "Den här webbläsaren är utloggad från teamets Avalon Flow. Be den som ansvarar för det om en ny inbjudningslänk. När du öppnar länken får du tillgång till dina chattar och uppgifter igen.",
+  "c66ef01e1ef9b918": "Gå med via en ny länk",
+  "050f49dac20f6987": "Din åtkomst till Avalon Flow har upphört",
+  "d47b0a038928d75e": "Den som ansvarar för teamets Avalon Flow har tagit bort din åtkomst eller loggat ut den här telefonen. Be personen om en ny inbjudningslänk. Om personen loggade ut den här telefonen släpper hen först in den igen i Inställningar.",
+  "a5395022519b191e": "Den som ansvarar för teamets Avalon Flow har tagit bort din åtkomst eller loggat ut den här webbläsaren. Be personen om en ny inbjudningslänk. Om personen loggade ut den här webbläsaren släpper hen först in den igen i Inställningar."
 }

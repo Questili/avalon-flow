@@ -10631,7 +10631,6 @@
   "460b1dfdbad016eb": "Nie należysz już do tego zespołu",
   "5291116150ebdb1c": ["Twój dostęp do ", ["company"], " wygasł"],
   "4a9b1e892207d76d": "Ta przeglądarka została wylogowana z Avalon Flow Twojego zespołu. Aby wrócić, poproś osobę zarządzającą o nowy link z zaproszeniem. Po otwarciu linku odzyskasz dostęp do czatów i zadań.",
-  "a99a18b3c434a921": "Osoba zarządzająca Avalon Flow Twojego zespołu odebrała Ci dostęp lub wylogowała tę przeglądarkę. Poproś ją o nowy link z zaproszeniem. Po otwarciu linku odzyskasz dostęp do czatów i zadań.",
   "de0b308528c96ecf": "Zamiast tego sparuj za pomocą tokena",
   "e56184b482c4f5d6": "Wklej link z zaproszeniem do zespołu w polu Host i zostaw pole kodu parowania puste.",
   "7ce86e97992f0ffe": "Logo nie zostało przesłane. Wybierz je ponownie.",
@@ -25561,7 +25560,6 @@
       }
     ]
   ],
-  "0e3501f07c683124": "To urządzenie zostało wylogowane. Nowy link parowania zaloguje je ponownie, chyba że ktoś wylogował je celowo: wtedy właściciel hosta musi najpierw znów je dopuścić.",
   "47afa9d5b496e9ed": "Zablokuj wykresy",
   "c9512fd45cb7885a": "Wyłączone. Wykresy tworzone przez agentów mogą wczytywać mapy, obrazy i dane z dowolnej strony, a ta strona widzi, co pokazuje wykres.",
   "a3b2c4d09d885cda": "Włączone. Wykresy wczytują dane tylko ze stron, na które zezwolisz poniżej.",
@@ -25702,5 +25700,15 @@
         ]
       }
     ]
-  ]
+  ],
+  "67b66eee966f791e": "To urządzenie zostało wylogowane. Nowy link parowania zaloguje je ponownie, chyba że ktoś wylogował je celowo: wtedy właściciel najpierw znów je dopuszcza w Ustawieniach.",
+  "6762a8f0a8394ec0": "Wylogowane celowo. Nie zaloguje się ponownie, dopóki znów go nie dopuścisz.",
+  "aa3fd36bf3663173": "Dopuść ponownie",
+  "9f1a3dbf02522a3e": "Może się już ponownie zalogować: sparuj je jak zwykle.",
+  "c2faeebc86764708": "Nie udało się ponownie dopuścić tego urządzenia.",
+  "0059538a2eef309c": "Ten telefon został wylogowany z Avalon Flow Twojego zespołu. Aby wrócić, poproś osobę zarządzającą o nowy link z zaproszeniem. Po otwarciu linku odzyskasz dostęp do czatów i zadań.",
+  "c66ef01e1ef9b918": "Dołącz przez nowy link",
+  "050f49dac20f6987": "Twój dostęp do Avalon Flow się zakończył",
+  "d47b0a038928d75e": "Osoba zarządzająca Avalon Flow Twojego zespołu odebrała Ci dostęp lub wylogowała ten telefon. Poproś ją o nowy link z zaproszeniem. Jeśli wylogowała ten telefon, najpierw znów go dopuszcza w Ustawieniach.",
+  "a5395022519b191e": "Osoba zarządzająca Avalon Flow Twojego zespołu odebrała Ci dostęp lub wylogowała tę przeglądarkę. Poproś ją o nowy link z zaproszeniem. Jeśli wylogowała tę przeglądarkę, najpierw znów ją dopuszcza w Ustawieniach."
 }

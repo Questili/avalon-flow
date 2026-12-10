@@ -9,6 +9,8 @@ const host = vi.hoisted(() => ({
   scope: true,
   removes: [] as string[],
   refuseRemove: false,
+  mayLetIn: true,
+  letIn: [] as string[],
 }));
 
 vi.mock("../state/session", async (importOriginal) => ({
@@ -24,6 +26,17 @@ vi.mock("../state/use-atom-command", async () => {
     useAtomCommand:
       (command: { readonly label: string }) =>
       async ({ input }: { readonly input: { readonly sessionId?: string } }) => {
+        if (command.label === "kin:device:let-back-in") {
+          host.letIn.push(input.sessionId ?? "");
+          // Let back in: the list reads it as signed out, no longer kept out.
+          if (Array.isArray(host.devices))
+            host.devices = host.devices.map((one) =>
+              (one as { sessionId: string }).sessionId === input.sessionId
+                ? { ...(one as object), blocked: undefined }
+                : one,
+            );
+          return AsyncResult.success({ letBackIn: true });
+        }
         if (command.label !== "kin:device:remove") return AsyncResult.success({});
         host.removes.push(input.sessionId ?? "");
         return host.refuseRemove
@@ -49,18 +62,20 @@ vi.mock("./kinClient", async (importOriginal) => {
           )
         : AsyncResult.success({ devices: host.devices }),
   );
+  const mayLetIn = Atom.make(() => host.mayLetIn);
   return {
     ...real,
     kinClient: {
       ...real.kinClient,
       devices: () => devices,
+      deviceLetBackIn: { ...real.kinClient.deviceLetBackIn, permissionAtom: () => mayLetIn },
     },
   };
 });
 
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
-import { KinMyDevices } from "./KinDevices";
+import { KinMyBlockedDevices, KinMyDevices } from "./KinDevices";
 
 const target = {
   environmentId: EnvironmentId.make("env-1"),
@@ -90,6 +105,8 @@ function setup(over: Partial<typeof host>) {
     scope: true,
     removes: [],
     refuseRemove: false,
+    mayLetIn: true,
+    letIn: [],
     ...over,
   });
 }
@@ -141,5 +158,60 @@ describe("the owner's own devices", () => {
     await userEvent.click(page.getByRole("button", { name: "Remove Rhea's invented phone" }));
     await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Remove" }));
     await expect.element(page.getByText(/isn't allowed to remove your devices/)).toBeVisible();
+  });
+});
+
+describe("the owner's own device signed out on purpose", () => {
+  const blocked = () => [
+    device("s-this", "Studio laptop", { current: true, removable: false }),
+    device("s-phone", "Rhea's invented phone", {
+      revokedAt: "2026-12-06T09:00:00.000Z",
+      removable: false,
+      blocked: true,
+    }),
+  ];
+  const owned = () => (
+    <AppAtomRegistryProvider>
+      <KinMyBlockedDevices {...target} />
+    </AppAtomRegistryProvider>
+  );
+
+  it("shows under Your devices as kept out, with one action that lets it back in", async () => {
+    setup({ devices: blocked() });
+    await using _screen = await render(owned());
+    await expect.element(page.getByText("Your devices")).toBeVisible();
+    await expect.element(page.getByText("Studio laptop")).not.toBeInTheDocument();
+    await expect
+      .element(
+        page.getByText("Signed out on purpose. It can't sign in again until you let it back in."),
+      )
+      .toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Let back in Rhea's invented phone" }));
+    await expect.poll(() => host.letIn).toEqual(["s-phone"]);
+    // The row goes once it is let back in; what happened stays said.
+    await expect
+      .element(page.getByRole("button", { name: /^Let back in/ }))
+      .not.toBeInTheDocument();
+    await expect
+      .element(page.getByText("It can sign in again now: pair it the usual way."))
+      .toBeVisible();
+  });
+
+  it("offers no action to a session that may not let devices in", async () => {
+    setup({ devices: blocked(), mayLetIn: false });
+    await using _screen = await render(owned());
+    await expect.element(page.getByText(/^Signed out on purpose\./)).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: /^Let back in/ }))
+      .not.toBeInTheDocument();
+  });
+
+  it("shows nothing while no device is kept out, and a teammate's own list never offers it", async () => {
+    setup({});
+    await using _screen = await render(owned());
+    await expect.element(page.getByText("Your devices")).not.toBeInTheDocument();
+    setup({ devices: blocked() });
+    await using _mine = await render(screen());
+    await expect.element(page.getByText(/^Signed out on purpose\./)).not.toBeInTheDocument();
   });
 });

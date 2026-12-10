@@ -5,6 +5,7 @@ import {
   mapRemoteEnvironmentError,
 } from "../connection/errors.ts";
 import { describe, expect, it } from "@effect/vitest";
+import { mFallback } from "gt-i18n";
 import { AuthStandardClientScopes, EnvironmentId } from "@t3tools/contracts";
 
 import { KIN_JOIN_LINK_SPENT } from "./kinInviteOnboarding.ts";
@@ -14,6 +15,7 @@ import {
   KIN_JOIN_UNREACHABLE,
   KIN_JOIN_UPDATE_APP,
   kinAccessEnded,
+  kinAccessEndedCopy,
   kinAppShell,
   kinChatOnlyEnvironments,
   kinDockTabs,
@@ -276,5 +278,17 @@ describe("kinJoinOffersApp", () => {
     expect(kinJoinOffersApp("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605")).toBe(
       false,
     );
+  });
+});
+
+describe("kinAccessEndedCopy", () => {
+  it("tells a device signed out on purpose that an owner lets it back in from Settings", () => {
+    for (const device of ["phone", "browser"] as const) {
+      const copy = kinAccessEndedCopy(device);
+      expect(mFallback(copy.detail)).toBe(
+        `Whoever runs your team's Avalon Flow removed your access or signed this ${device} out. Ask them for a new join link. If they signed this ${device} out, they let it back in from Settings first.`,
+      );
+      expect(mFallback(kinAccessEndedCopy(device, true).detail)).not.toContain("Settings");
+    }
   });
 });

@@ -14753,9 +14753,7 @@
       }
     ]
   ],
-  "0e3501f07c683124": "Este dispositivo foi desconectado. Um novo link de pareamento o conecta de novo, a menos que alguém o tenha desconectado de propósito: nesse caso, o dono do host precisa permitir a volta dele primeiro.",
   "fa82c91cbccc3e44": "Este telefone foi desconectado",
-  "965882cdee204bf0": "Seu Avalon Flow encerrou o login deste telefone. Se ele ficou 30 dias sem uso, entre novamente com um novo link de pareamento do computador onde ele roda. Se alguém o desconectou de propósito, um novo link só vai funcionar depois que o dono permitir a volta deste telefone nesse computador.",
   "47afa9d5b496e9ed": "Isolar gráficos",
   "c9512fd45cb7885a": "Desativado. Os gráficos que seus agentes criam podem carregar mapas, imagens e dados de qualquer site, e esse site pode ver o que o gráfico mostra.",
   "a3b2c4d09d885cda": "Ativado. Os gráficos carregam apenas dos sites que você permitir abaixo.",
@@ -14896,5 +14894,18 @@
         ]
       }
     ]
-  ]
+  ],
+  "67b66eee966f791e": "Este dispositivo foi desconectado. Um novo link de pareamento o conecta de novo, a menos que alguém o tenha desconectado de propósito: nesse caso, um dono permite a volta dele primeiro em Configurações.",
+  "6762a8f0a8394ec0": "Desconectado de propósito. Ele só pode entrar de novo depois que você permitir a volta dele.",
+  "aa3fd36bf3663173": "Permitir volta",
+  "9f1a3dbf02522a3e": "Ele já pode entrar de novo: pareie como sempre.",
+  "c2faeebc86764708": "Não foi possível permitir a volta desse dispositivo.",
+  "460b1dfdbad016eb": "Você saiu desta equipe",
+  "0059538a2eef309c": "Este telefone saiu do Avalon Flow da sua equipe. Para voltar, peça um novo link de convite à pessoa que o administra. Ao abrir o link, você terá acesso às suas conversas e tarefas novamente.",
+  "4a9b1e892207d76d": "Este navegador saiu do Avalon Flow da sua equipe. Para voltar, peça um novo link de convite à pessoa que o administra. Ao abrir o link, você terá acesso às suas conversas e tarefas novamente.",
+  "c66ef01e1ef9b918": "Entrar com um novo link",
+  "050f49dac20f6987": "Seu acesso ao Avalon Flow terminou",
+  "d47b0a038928d75e": "A pessoa que administra o Avalon Flow da sua equipe removeu seu acesso ou desconectou este telefone. Peça a ela um novo link de convite. Se ela desconectou este telefone, primeiro permite a volta dele em Configurações.",
+  "a5395022519b191e": "A pessoa que administra o Avalon Flow da sua equipe removeu seu acesso ou encerrou a sessão neste navegador. Peça a ela um novo link de convite. Se ela encerrou a sessão neste navegador, primeiro permite a volta dele em Configurações.",
+  "38f50c615edacd5f": "Seu Avalon Flow encerrou o login deste telefone. Se ele ficou 30 dias sem uso, entre novamente com um novo link de pareamento do computador onde ele roda. Se alguém o desconectou de propósito, peça a um dono que permita a volta deste telefone em Configurações primeiro; depois, um novo link funciona."
 }

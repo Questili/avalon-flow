@@ -30,6 +30,18 @@ export const KIN_DEVICES_COPY = {
   ownerFooter: "Removing a device signs it out right away.",
 } as const;
 
+/** A device signed out on purpose and kept out, which an owner may let back in. */
+export const KIN_DEVICE_BACK_IN = {
+  detail: msg("Signed out on purpose. It can't sign in again until you let it back in."),
+  action: msg("Let back in"),
+  done: msg("It can sign in again now: pair it the usual way."),
+  failed: msg("Couldn't let that device back in."),
+} as const;
+
+/** Signed out on purpose and still kept out: the rows that offer Let back in. */
+export const kinBlockedDevices = (devices: ReadonlyArray<KinPersonDevice>) =>
+  devices.filter((device) => device.blocked === true);
+
 /** Signed in now: not removed and not run out. A device with no session left is gone too. */
 export function kinActiveDevices(
   devices: ReadonlyArray<KinPersonDevice>,

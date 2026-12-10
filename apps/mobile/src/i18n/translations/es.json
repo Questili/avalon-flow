@@ -14766,9 +14766,7 @@
       }
     ]
   ],
-  "0e3501f07c683124": "Este dispositivo cerró sesión. Un enlace de emparejamiento nuevo vuelve a iniciar su sesión, salvo que alguien lo desconectara a propósito: entonces el propietario del host tiene que volver a admitirlo primero.",
   "fa82c91cbccc3e44": "Este teléfono cerró sesión",
-  "965882cdee204bf0": "Tu Avalon Flow cerró la sesión de este teléfono. Si llevaba 30 días sin usarse, vuelve a iniciar sesión con un enlace de emparejamiento nuevo del ordenador donde se ejecuta. Si alguien lo desconectó a propósito, un enlace nuevo no funcionará hasta que el propietario vuelva a admitir este teléfono en ese ordenador.",
   "47afa9d5b496e9ed": "Aislar gráficos",
   "c9512fd45cb7885a": "Desactivado. Los gráficos que crean tus agentes pueden cargar mapas, imágenes y datos de cualquier sitio web, y ese sitio puede ver lo que muestra el gráfico.",
   "a3b2c4d09d885cda": "Activado. Los gráficos solo cargan de los sitios web que permitas abajo.",
@@ -14909,5 +14907,18 @@
         ]
       }
     ]
-  ]
+  ],
+  "67b66eee966f791e": "Este dispositivo cerró sesión. Un enlace de emparejamiento nuevo vuelve a iniciar su sesión, salvo que alguien lo desconectara a propósito: entonces un propietario lo vuelve a admitir primero desde Ajustes.",
+  "6762a8f0a8394ec0": "Desconectado a propósito. No puede volver a iniciar sesión hasta que lo vuelvas a admitir.",
+  "aa3fd36bf3663173": "Volver a admitir",
+  "9f1a3dbf02522a3e": "Ya puede volver a iniciar sesión: emparéjalo como siempre.",
+  "c2faeebc86764708": "No se pudo volver a admitir ese dispositivo.",
+  "460b1dfdbad016eb": "Has salido de este equipo",
+  "0059538a2eef309c": "Este teléfono ya no tiene una sesión abierta en el Avalon Flow de tu equipo. Para volver, pide un enlace de invitación a quien lo administra. Al abrirlo, recuperarás tus chats y tareas.",
+  "4a9b1e892207d76d": "Este navegador ya no tiene una sesión abierta en el Avalon Flow de tu equipo. Para volver, pide un enlace de invitación a quien lo administra. Al abrirlo, recuperarás tus chats y tareas.",
+  "c66ef01e1ef9b918": "Unirse con un enlace nuevo",
+  "050f49dac20f6987": "Tu acceso a Avalon Flow ha terminado",
+  "d47b0a038928d75e": "La persona que administra el Avalon Flow de tu equipo te quitó el acceso o cerró la sesión de este teléfono. Pídele un enlace de invitación nuevo. Si cerró la sesión de este teléfono, primero lo vuelve a admitir desde Ajustes.",
+  "a5395022519b191e": "La persona que administra el Avalon Flow de tu equipo te quitó el acceso o cerró la sesión de este navegador. Pídele un enlace de invitación nuevo. Si cerró la sesión de este navegador, primero lo vuelve a admitir desde Ajustes.",
+  "38f50c615edacd5f": "Tu Avalon Flow cerró la sesión de este teléfono. Si llevaba 30 días sin usarse, vuelve a iniciar sesión con un enlace de emparejamiento nuevo del ordenador donde se ejecuta. Si alguien lo desconectó a propósito, pide a un propietario que vuelva a admitir este teléfono desde Ajustes; después, un enlace nuevo funciona."
 }

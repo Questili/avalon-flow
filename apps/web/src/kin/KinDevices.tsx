@@ -1,7 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  KIN_DEVICE_BACK_IN,
   KIN_DEVICES_COPY,
   kinActiveDevices,
+  kinBlockedDevices,
   kinDeviceJustLinked,
   kinDeviceLabel,
   kinDeviceLine,
@@ -170,6 +172,7 @@ export function KinMyDevices(props: KinDevicesTarget & { readonly owner?: boolea
 /** A teammate's devices on their page in Team, each with Remove. */
 export function KinTeammateDevices(props: KinDevicesTarget) {
   const removal = useDeviceRemoval(props, false, false);
+  const letting = useLetBackIn(props);
   return (
     <KinSettingsSection title={KIN_DEVICES_COPY.theirTitle} problem={removal.problem}>
       <KinDeviceRows
@@ -178,6 +181,7 @@ export function KinTeammateDevices(props: KinDevicesTarget) {
         readOnly={false}
         empty={KIN_DEVICES_COPY.theirEmpty}
       />
+      <KinBlockedDeviceRows letting={letting} />
       {removal.confirm}
     </KinSettingsSection>
   );
@@ -234,6 +238,89 @@ function KinDeviceRows(
       }
     />
   ));
+}
+
+/**
+ * The owner's own devices signed out on purpose. The rest of them are paired and removed in
+ * Sharing & access; nothing shows here while none is kept out and nothing was just said.
+ */
+export function KinMyBlockedDevices(props: KinDevicesTarget) {
+  const letting = useLetBackIn(props);
+  if (letting.blocked.length === 0 && letting.said === null) return null;
+  return (
+    <KinSettingsSection title={KIN_DEVICES_COPY.title}>
+      <KinBlockedDeviceRows letting={letting} />
+    </KinSettingsSection>
+  );
+}
+
+/**
+ * Devices signed out on purpose and kept out, and Let back in for whoever may: the owner, from a
+ * session that manages access. It only lifts the block; the device still has to pair.
+ */
+function useLetBackIn(props: KinDevicesTarget) {
+  const m = useMessages();
+  const held = Option.getOrNull(AsyncResult.value(useAtomValue(devicesAtom(props))));
+  const may = useAtomValue(kinClient.deviceLetBackIn.permissionAtom(props.environmentId));
+  const letBackIn = useAtomCommand(kinClient.deviceLetBackIn, { reportFailure: false });
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<{ readonly text: string; readonly failed: boolean } | null>(
+    null,
+  );
+  const letIn = async (device: KinPersonDevice) => {
+    setBusy(true);
+    setSaid(null);
+    const result = await letBackIn({
+      environmentId: props.environmentId,
+      input: { orgId: props.orgId, personId: props.personId, sessionId: device.sessionId },
+    });
+    setBusy(false);
+    setSaid(
+      AsyncResult.isSuccess(result)
+        ? { text: m(KIN_DEVICE_BACK_IN.done), failed: false }
+        : {
+            text: kinFailureText(squashAtomCommandFailure(result), m(KIN_DEVICE_BACK_IN.failed)),
+            failed: true,
+          },
+    );
+    await refreshDevices(props);
+  };
+  return { blocked: held === null ? [] : kinBlockedDevices(held.devices), may, busy, said, letIn };
+}
+
+function KinBlockedDeviceRows(props: { readonly letting: ReturnType<typeof useLetBackIn> }) {
+  const m = useMessages();
+  const { blocked, may, busy, said, letIn } = props.letting;
+  return (
+    <>
+      {blocked.map((device) => (
+        <KinSettingsRow
+          key={device.sessionId}
+          wrap
+          title={kinDeviceLabel(device)}
+          detail={m(KIN_DEVICE_BACK_IN.detail)}
+          control={
+            may ? (
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={busy}
+                aria-label={`${m(KIN_DEVICE_BACK_IN.action)} ${kinDeviceLabel(device)}`}
+                onClick={() => void letIn(device)}
+              >
+                {m(KIN_DEVICE_BACK_IN.action)}
+              </Button>
+            ) : null
+          }
+        />
+      ))}
+      {said === null ? null : (
+        <Alert variant={said.failed ? "error" : "info"}>
+          <AlertDescription>{said.text}</AlertDescription>
+        </Alert>
+      )}
+    </>
+  );
 }
 
 /** Removing one of `mine`'s or a teammate's devices: asks first, then signs it out. */

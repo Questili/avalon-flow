@@ -14814,9 +14814,7 @@
       }
     ]
   ],
-  "0e3501f07c683124": "Dieses Gerät wurde abgemeldet. Ein neuer Kopplungslink meldet es wieder an, außer es wurde absichtlich abgemeldet: Dann muss der Besitzer des Hosts es zuerst wieder zulassen.",
   "fa82c91cbccc3e44": "Dieses Telefon wurde abgemeldet",
-  "965882cdee204bf0": "Dein Avalon Flow hat die Anmeldung dieses Telefons beendet. Wurde es 30 Tage nicht benutzt, melde dich mit einem neuen Kopplungslink von dem Computer, auf dem es läuft, erneut an. Hat jemand es absichtlich abgemeldet, funktioniert ein neuer Link erst, wenn der Besitzer dieses Telefon auf diesem Computer wieder zulässt.",
   "47afa9d5b496e9ed": "Diagramme abschotten",
   "c9512fd45cb7885a": "Aus. Diagramme deiner Agents können Karten, Bilder und Daten von jeder Website laden, und diese Website kann sehen, was das Diagramm zeigt.",
   "a3b2c4d09d885cda": "An. Diagramme laden nur von den Websites, die du unten erlaubst.",
@@ -14957,5 +14955,18 @@
         ]
       }
     ]
-  ]
+  ],
+  "67b66eee966f791e": "Dieses Gerät wurde abgemeldet. Ein neuer Kopplungslink meldet es wieder an, außer es wurde absichtlich abgemeldet: Dann lässt es ein Besitzer zuerst in den Einstellungen wieder zu.",
+  "6762a8f0a8394ec0": "Absichtlich abgemeldet. Es kann sich erst wieder anmelden, wenn du es wieder zulässt.",
+  "aa3fd36bf3663173": "Wieder zulassen",
+  "9f1a3dbf02522a3e": "Es kann sich jetzt wieder anmelden: Kopple es wie gewohnt.",
+  "c2faeebc86764708": "Das Gerät konnte nicht wieder zugelassen werden.",
+  "460b1dfdbad016eb": "Du hast dieses Team verlassen",
+  "0059538a2eef309c": "Dieses Telefon ist von Avalon Flow für dein Team abgemeldet. Bitte die Person, die es verwaltet, um einen neuen Einladungslink. Damit erhältst du wieder Zugriff auf deine Chats und Aufgaben.",
+  "4a9b1e892207d76d": "Dieser Browser ist von Avalon Flow für dein Team abgemeldet. Bitte die Person, die es verwaltet, um einen neuen Einladungslink. Damit erhältst du wieder Zugriff auf deine Chats und Aufgaben.",
+  "c66ef01e1ef9b918": "Mit neuem Link beitreten",
+  "050f49dac20f6987": "Dein Zugriff auf Avalon Flow ist beendet",
+  "d47b0a038928d75e": "Die Person, die Avalon Flow für dein Team verwaltet, hat deinen Zugriff entfernt oder dieses Telefon abgemeldet. Bitte sie um einen neuen Einladungslink. Hat sie dieses Telefon abgemeldet, lässt sie es zuerst in den Einstellungen wieder zu.",
+  "a5395022519b191e": "Die Person, die Avalon Flow für dein Team verwaltet, hat deinen Zugriff entfernt oder diesen Browser abgemeldet. Bitte sie um einen neuen Einladungslink. Hat sie diesen Browser abgemeldet, lässt sie ihn zuerst in den Einstellungen wieder zu.",
+  "38f50c615edacd5f": "Dein Avalon Flow hat die Anmeldung dieses Telefons beendet. Wurde es 30 Tage nicht benutzt, melde dich mit einem neuen Kopplungslink von dem Computer, auf dem es läuft, erneut an. Hat jemand es absichtlich abgemeldet, bitte einen Besitzer, dieses Telefon zuerst in den Einstellungen wieder zuzulassen; dann funktioniert ein neuer Link."
 }

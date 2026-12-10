@@ -193,5 +193,12 @@
   "e3c238346b7042ce": "There is more than one link here. Paste just the join link.",
   "867c7cce0a0da6e1": "That doesn't look like a join link. Paste the whole link your team sent you.",
   "68e6cd40ceef9501": "Dieser Link beginnt mit http:// und ist deshalb nicht sicher für die Anmeldung. Bitte die Person, die ihn geschickt hat, um einen Link, der mit https:// beginnt.",
-  "3ba70ed9c790993c": "Dieser Link ist abgeschnitten oder wurde verändert. Öffne den vollständigen Link, den dein Team dir geschickt hat, oder bitte um einen neuen."
+  "3ba70ed9c790993c": "Dieser Link ist abgeschnitten oder wurde verändert. Öffne den vollständigen Link, den dein Team dir geschickt hat, oder bitte um einen neuen.",
+  "460b1dfdbad016eb": "Du hast dieses Team verlassen",
+  "0059538a2eef309c": "Dieses Telefon ist von Avalon Flow für dein Team abgemeldet. Bitte die Person, die es verwaltet, um einen neuen Einladungslink. Damit erhältst du wieder Zugriff auf deine Chats und Aufgaben.",
+  "4a9b1e892207d76d": "Dieser Browser ist von Avalon Flow für dein Team abgemeldet. Bitte die Person, die es verwaltet, um einen neuen Einladungslink. Damit erhältst du wieder Zugriff auf deine Chats und Aufgaben.",
+  "c66ef01e1ef9b918": "Mit neuem Link beitreten",
+  "050f49dac20f6987": "Dein Zugriff auf Avalon Flow ist beendet",
+  "d47b0a038928d75e": "Die Person, die Avalon Flow für dein Team verwaltet, hat deinen Zugriff entfernt oder dieses Telefon abgemeldet. Bitte sie um einen neuen Einladungslink. Hat sie dieses Telefon abgemeldet, lässt sie es zuerst in den Einstellungen wieder zu.",
+  "a5395022519b191e": "Die Person, die Avalon Flow für dein Team verwaltet, hat deinen Zugriff entfernt oder diesen Browser abgemeldet. Bitte sie um einen neuen Einladungslink. Hat sie diesen Browser abgemeldet, lässt sie ihn zuerst in den Einstellungen wieder zu."
 }

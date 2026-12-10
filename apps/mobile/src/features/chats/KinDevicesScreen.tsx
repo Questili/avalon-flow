@@ -1,8 +1,10 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
+  KIN_DEVICE_BACK_IN,
   KIN_DEVICES_COPY,
   kinActiveDevices,
+  kinBlockedDevices,
   kinDeviceJustLinked,
   kinDeviceLabel,
   kinDeviceLine,
@@ -12,6 +14,7 @@ import {
   kinRemoveDeviceCopy,
   kinRemoveDeviceProblem,
 } from "@t3tools/client-runtime/kin/kinDevices";
+import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinShareLink } from "@t3tools/client-runtime/kin/kinTeam";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -241,6 +244,80 @@ export function KinDeviceList(props: {
           ))
         )}
       </ListSection>
+      {/* A teammate can't let their own device back in; the owner sees it on their page. */}
+      {props.self ? null : <KinBlockedDevices target={props.target} />}
+    </>
+  );
+}
+
+/**
+ * Devices signed out on purpose and kept out, each with Let back in for a session that may: the
+ * owner's, managing access. It only lifts the block; the device still has to pair. Nothing shows
+ * while there are none.
+ */
+export function KinBlockedDevices(props: {
+  readonly target: KinDevicesTarget;
+  readonly title?: string;
+}) {
+  const m = useMessages();
+  const { environmentId, orgId, personId } = props.target;
+  const atom = kinClient.devices({ environmentId, input: { orgId, personId } });
+  const held = Option.getOrNull(AsyncResult.value(useAtomValue(atom)));
+  const refresh = useAtomRefresh(atom);
+  const blocked = held === null ? [] : kinBlockedDevices(held.devices);
+  const mayLetIn = useAtomValue(kinClient.deviceLetBackIn.permissionAtom(environmentId));
+  const [lettingIn, setLettingIn] = useState<string | null>(null);
+  const [letIn, setLetIn] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const letBackIn = (device: KinPersonDevice) => {
+    setLettingIn(device.sessionId);
+    setProblem(null);
+    setLetIn(null);
+    void runAtomCommand(
+      appAtomRegistry,
+      kinClient.deviceLetBackIn,
+      { environmentId, input: { orgId, personId, sessionId: device.sessionId } },
+      { reportFailure: false, reportDefect: true },
+    ).then((outcome) => {
+      setLettingIn(null);
+      if (AsyncResult.isFailure(outcome))
+        setProblem(kinFailureText(squashAtomCommandFailure(outcome), m(KIN_DEVICE_BACK_IN.failed)));
+      else setLetIn(m(KIN_DEVICE_BACK_IN.done));
+      refresh();
+    });
+  };
+  if (blocked.length === 0 && letIn === null && problem === null) return null;
+  return (
+    <>
+      {problem === null ? null : <ErrorBanner message={problem} />}
+      {blocked.length === 0 && letIn === null ? null : (
+        <ListSection
+          {...(props.title === undefined ? {} : { title: props.title })}
+          {...(letIn === null ? {} : { footer: letIn })}
+        >
+          {blocked.map((device, index) => (
+            <View
+              key={device.sessionId}
+              className={index === 0 ? undefined : "border-t border-border-subtle"}
+            >
+              <ListActionRow
+                icon={device.deviceType === "mobile" ? "iphone" : "laptopcomputer"}
+                label={kinDeviceLabel(device)}
+                description={m(KIN_DEVICE_BACK_IN.detail)}
+                {...(mayLetIn
+                  ? {
+                      accessibilityLabel: `${m(KIN_DEVICE_BACK_IN.action)} ${kinDeviceLabel(device)}`,
+                      detail: m(KIN_DEVICE_BACK_IN.action),
+                    }
+                  : {})}
+                loading={lettingIn === device.sessionId}
+                disabled={!mayLetIn || lettingIn !== null}
+                onPress={() => letBackIn(device)}
+              />
+            </View>
+          ))}
+        </ListSection>
+      )}
     </>
   );
 }

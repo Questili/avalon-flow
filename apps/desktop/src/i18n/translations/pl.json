@@ -191,5 +191,12 @@
   "e3c238346b7042ce": "There is more than one link here. Paste just the join link.",
   "867c7cce0a0da6e1": "That doesn't look like a join link. Paste the whole link your team sent you.",
   "68e6cd40ceef9501": "Ten link zaczyna się od http://, więc nie można się przez niego bezpiecznie zalogować. Poproś nadawcę o link zaczynający się od https://.",
-  "3ba70ed9c790993c": "Ten link jest ucięty lub został zmieniony. Otwórz cały link od zespołu albo poproś o nowy."
+  "3ba70ed9c790993c": "Ten link jest ucięty lub został zmieniony. Otwórz cały link od zespołu albo poproś o nowy.",
+  "460b1dfdbad016eb": "Nie należysz już do tego zespołu",
+  "0059538a2eef309c": "Ten telefon został wylogowany z Avalon Flow Twojego zespołu. Aby wrócić, poproś osobę zarządzającą o nowy link z zaproszeniem. Po otwarciu linku odzyskasz dostęp do czatów i zadań.",
+  "4a9b1e892207d76d": "Ta przeglądarka została wylogowana z Avalon Flow Twojego zespołu. Aby wrócić, poproś osobę zarządzającą o nowy link z zaproszeniem. Po otwarciu linku odzyskasz dostęp do czatów i zadań.",
+  "c66ef01e1ef9b918": "Dołącz przez nowy link",
+  "050f49dac20f6987": "Twój dostęp do Avalon Flow się zakończył",
+  "d47b0a038928d75e": "Osoba zarządzająca Avalon Flow Twojego zespołu odebrała Ci dostęp lub wylogowała ten telefon. Poproś ją o nowy link z zaproszeniem. Jeśli wylogowała ten telefon, najpierw znów go dopuszcza w Ustawieniach.",
+  "a5395022519b191e": "Osoba zarządzająca Avalon Flow Twojego zespołu odebrała Ci dostęp lub wylogowała tę przeglądarkę. Poproś ją o nowy link z zaproszeniem. Jeśli wylogowała tę przeglądarkę, najpierw znów ją dopuszcza w Ustawieniach."
 }

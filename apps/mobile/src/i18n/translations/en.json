@@ -14540,9 +14540,7 @@
       }
     ]
   ],
-  "0e3501f07c683124": "This device was signed out. A new pairing link signs it in again, unless it was signed out on purpose: then the host's owner has to let it back in first.",
   "fa82c91cbccc3e44": "This phone was signed out",
-  "965882cdee204bf0": "Your Avalon Flow ended this phone's sign-in. If it went unused for 30 days, sign in again with a new pairing link from the computer that runs it. If someone signed it out on purpose, a new link won't work until the owner lets this phone back in on that computer.",
   "47afa9d5b496e9ed": "Seal charts",
   "c9512fd45cb7885a": "Off. Charts your agents make can load maps, pictures and data from any website, and that website can see what the chart shows.",
   "a3b2c4d09d885cda": "On. Charts load only from the websites you allow below.",
@@ -14683,5 +14681,18 @@
         ]
       }
     ]
-  ]
+  ],
+  "67b66eee966f791e": "This device was signed out. A new pairing link signs it in again, unless it was signed out on purpose: then an owner lets it back in from Settings first.",
+  "6762a8f0a8394ec0": "Signed out on purpose. It can't sign in again until you let it back in.",
+  "aa3fd36bf3663173": "Let back in",
+  "9f1a3dbf02522a3e": "It can sign in again now: pair it the usual way.",
+  "c2faeebc86764708": "Couldn't let that device back in.",
+  "460b1dfdbad016eb": "You left this team",
+  "0059538a2eef309c": "This phone is signed out of your team's Avalon Flow. To come back, ask whoever runs it for a new join link: opening it brings you back with your chats and tasks.",
+  "4a9b1e892207d76d": "This browser is signed out of your team's Avalon Flow. To come back, ask whoever runs it for a new join link: opening it brings you back with your chats and tasks.",
+  "c66ef01e1ef9b918": "Join with a new link",
+  "050f49dac20f6987": "Your access to Avalon Flow has ended",
+  "d47b0a038928d75e": "Whoever runs your team's Avalon Flow removed your access or signed this phone out. Ask them for a new join link. If they signed this phone out, they let it back in from Settings first.",
+  "a5395022519b191e": "Whoever runs your team's Avalon Flow removed your access or signed this browser out. Ask them for a new join link. If they signed this browser out, they let it back in from Settings first.",
+  "38f50c615edacd5f": "Your Avalon Flow ended this phone's sign-in. If it went unused for 30 days, sign in again with a new pairing link from the computer that runs it. If someone signed it out on purpose, ask an owner to let this phone back in from Settings first; then a new link works."
 }

@@ -9730,7 +9730,6 @@
   "460b1dfdbad016eb": "Vous avez quitté cette équipe",
   "5291116150ebdb1c": ["Votre accès à ", ["company"], " a pris fin"],
   "4a9b1e892207d76d": "Ce navigateur est déconnecté de l’espace Avalon Flow de votre équipe. Pour revenir, demandez un nouveau lien d’invitation à la personne qui le gère. En l’ouvrant, vous retrouverez vos conversations et vos tâches.",
-  "a99a18b3c434a921": "La personne qui gère l’espace Avalon Flow de votre équipe a retiré votre accès ou déconnecté ce navigateur. Demandez-lui un nouveau lien d’invitation. En l’ouvrant, vous retrouverez vos conversations et vos tâches.",
   "de0b308528c96ecf": "Associer avec un jeton à la place",
   "e56184b482c4f5d6": "Collez le lien d’invitation de votre équipe dans le champ Hôte et laissez le code d’appairage vide.",
   "7ce86e97992f0ffe": "Le logo n’a pas été envoyé. Choisissez-le à nouveau.",
@@ -24016,7 +24015,6 @@
       }
     ]
   ],
-  "0e3501f07c683124": "Cet appareil a été déconnecté. Un nouveau lien d’appairage le reconnecte, sauf s’il a été déconnecté volontairement : le propriétaire de l’hôte doit alors d’abord le réautoriser.",
   "47afa9d5b496e9ed": "Isoler les graphiques",
   "c9512fd45cb7885a": "Désactivé. Les graphiques créés par vos agents peuvent charger des cartes, des images et des données depuis n’importe quel site, et ce site peut voir ce que montre le graphique.",
   "a3b2c4d09d885cda": "Activé. Les graphiques ne chargent que depuis les sites que vous autorisez ci-dessous.",
@@ -24157,5 +24155,15 @@
         ]
       }
     ]
-  ]
+  ],
+  "67b66eee966f791e": "Cet appareil a été déconnecté. Un nouveau lien d’appairage le reconnecte, sauf s’il a été déconnecté volontairement : un propriétaire doit alors d’abord le réautoriser dans les Paramètres.",
+  "6762a8f0a8394ec0": "Déconnecté volontairement. Il ne peut plus se connecter tant que vous ne l’avez pas réautorisé.",
+  "aa3fd36bf3663173": "Réautoriser",
+  "9f1a3dbf02522a3e": "Il peut de nouveau se connecter : appairez-le comme d’habitude.",
+  "c2faeebc86764708": "Impossible de réautoriser cet appareil.",
+  "0059538a2eef309c": "Ce téléphone est déconnecté de l’espace Avalon Flow de votre équipe. Pour revenir, demandez un nouveau lien d’invitation à la personne qui le gère. En l’ouvrant, vous retrouverez vos conversations et vos tâches.",
+  "c66ef01e1ef9b918": "Rejoindre avec un nouveau lien",
+  "050f49dac20f6987": "Votre accès à Avalon Flow a pris fin",
+  "d47b0a038928d75e": "La personne qui gère l’espace Avalon Flow de votre équipe a retiré votre accès ou déconnecté ce téléphone. Demandez-lui un nouveau lien d’invitation. Si elle a déconnecté ce téléphone, elle le réautorise d’abord dans les Paramètres.",
+  "a5395022519b191e": "La personne qui gère l’espace Avalon Flow de votre équipe a retiré votre accès ou déconnecté ce navigateur. Demandez-lui un nouveau lien d’invitation. Si elle a déconnecté ce navigateur, elle le réautorise d’abord dans les Paramètres."
 }

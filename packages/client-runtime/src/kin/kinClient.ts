@@ -1189,6 +1189,12 @@ export function makeKinClient<R, ER>(
       tag: KIN_PEOPLE_WS_METHODS.peopleRevokeDevice,
       concurrency: { mode: "singleFlight", key: ({ input }) => input.sessionId },
     }),
+    /** Lets a device signed out on purpose pair again; it signs nothing in. */
+    deviceLetBackIn: createKinRpcCommand(runtime, {
+      label: "kin:device:let-back-in",
+      tag: KIN_PEOPLE_WS_METHODS.peopleLetDeviceBackIn,
+      concurrency: { mode: "singleFlight", key: ({ input }) => input.sessionId },
+    }),
     /** A code and link for one more of your own devices; shown once, kept nowhere. */
     deviceLink: createKinRpcCommand(runtime, {
       label: "kin:device:link",

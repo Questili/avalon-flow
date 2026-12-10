@@ -28,8 +28,16 @@ vi.mock("./useKinHost", () => ({
 }));
 
 it.each([
-  ["en", "Your access to North Star Studio has ended", /ask them for a new join link/i],
-  ["de", "Dein Zugriff auf North Star Studio ist beendet", /einen neuen Einladungslink/i],
+  [
+    "en",
+    "Your access to North Star Studio has ended",
+    /new join link\. If they signed this browser out, they let it back in from Settings first/,
+  ],
+  [
+    "de",
+    "Dein Zugriff auf North Star Studio ist beendet",
+    /lässt sie ihn zuerst in den Einstellungen wieder zu/,
+  ],
 ] as const)(
   "replaces an open teammate view when company access ends (%s)",
   async (locale, heading, detail) => {
