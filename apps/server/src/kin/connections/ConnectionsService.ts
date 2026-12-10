@@ -7977,80 +7977,89 @@ const make = Effect.gen(function* () {
     for (const tried of tries) {
       const draft = Option.getOrUndefined(decodePrepared(tried.payload));
       const mail = draft === undefined ? undefined : confirmedOf(draft, tried.payload);
-      yield* fenced(
-        [tried.connectionId],
-        Effect.gen(function* () {
-          const stillRecent = (yield* Clock.currentTimeMillis) - WEEK_MS;
-          const [pending] = yield* sql<{ result: string | null }>`SELECT result_json AS result
-            FROM kin_connection_asks WHERE org_id = ${orgId} AND ask_id = ${tried.askId}
-              AND done_at >= ${stillRecent} AND ${noSentLook}`;
-          if (pending === undefined) return;
-          const sent = yield* Effect.gen(function* () {
-            if (mail?._tag !== "email" || tried.leftAt === null) return yield* unavailable;
-            const connection = yield* connectionById(orgId, tried.connectionId).pipe(provideSql);
-            if (
-              connection === undefined ||
-              !signedInAsShown(tried, connection) ||
-              connection.state === "needs_sign_in" ||
-              connection.pausedAt !== null
-            )
-              return yield* unavailable;
-            const provider = mailProviderOf(connection);
-            if (provider === undefined) return yield* unavailable;
-            const token = yield* tokenOf(orgId, connection, false);
-            const since = tried.leftAt - MINUTE_MS;
-            // Every page is sent since the try left: read on, one page at a time, to the end. A
-            // listing that hands back a page it already gave never ends: that look is unreadable.
-            const seen = new Set<string>();
-            let page: string | null = null;
-            do {
-              const read: Effect.Success<ReturnType<typeof provider.sentSince>> =
-                yield* provider.sentSince(http, token, since, page);
-              const found = read.messages.find((message) => matchesSentMail(mail, since, message));
-              if (found !== undefined) return DateTime.formatIso(DateTime.makeUnsafe(found.sentAt));
-              page = read.next;
-              if (page !== null && seen.has(page)) return yield* unavailable;
-              if (page !== null) seen.add(page);
-            } while (page !== null);
-            return null;
-          }).pipe(Effect.timeout(CONNECTION_LIMITS.timeout), Effect.option);
-          const at = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
-          const sentLook = Option.isSome(sent)
-            ? { at, found: sent.value }
-            : { at, unreadable: true };
-          const old = pending.result === null ? undefined : stored(pending.result);
-          const result = toJson({
-            ...(Predicate.isReadonlyObject(old) ? old : {}),
-            ...MAY_HAVE_GONE,
-            sentLook,
-          });
-          yield* sql.withTransaction(
-            Effect.gen(function* () {
-              const [written] = yield* sql`UPDATE kin_connection_asks SET result_json = ${result}
-                WHERE org_id = ${orgId} AND ask_id = ${tried.askId} AND ${noSentLook} RETURNING 1`;
-              if (written === undefined || Option.isNone(sent)) return;
-              const cards = yield* warningsForTry(orgId, tried);
-              for (const card of cards)
-                yield* rewrite(card).pipe(
-                  Effect.catch(() =>
-                    Effect.logWarning("Kin couldn't redraw a card for the same mail", {
-                      orgId,
-                      widgetId: card.widgetId,
-                    }),
-                  ),
-                );
-              if (cards.length > 0)
-                yield* records
-                  .announce(orgId)
-                  .pipe(
+      const stillPending = Effect.gen(function* () {
+        const stillRecent = (yield* Clock.currentTimeMillis) - WEEK_MS;
+        const [pending] = yield* sql<{ result: string | null }>`SELECT result_json AS result
+          FROM kin_connection_asks WHERE org_id = ${orgId} AND ask_id = ${tried.askId}
+            AND done_at >= ${stillRecent} AND ${noSentLook}`;
+        return pending;
+      });
+      yield* Effect.gen(function* () {
+        if ((yield* stillPending) === undefined) return;
+        // Sent is read outside the mailbox's fence, so a confirmed send never waits on the look;
+        // the fence is taken only to record what it found.
+        const sent = yield* Effect.gen(function* () {
+          if (mail?._tag !== "email" || tried.leftAt === null) return yield* unavailable;
+          const connection = yield* connectionById(orgId, tried.connectionId).pipe(provideSql);
+          if (
+            connection === undefined ||
+            !signedInAsShown(tried, connection) ||
+            connection.state === "needs_sign_in" ||
+            connection.pausedAt !== null
+          )
+            return yield* unavailable;
+          const provider = mailProviderOf(connection);
+          if (provider === undefined) return yield* unavailable;
+          const token = yield* tokenOf(orgId, connection, false);
+          const since = tried.leftAt - MINUTE_MS;
+          // Every page is sent since the try left: read on, one page at a time, to the end. A
+          // listing that hands back a page it already gave never ends: that look is unreadable.
+          const seen = new Set<string>();
+          let page: string | null = null;
+          do {
+            const read: Effect.Success<ReturnType<typeof provider.sentSince>> =
+              yield* provider.sentSince(http, token, since, page);
+            const found = read.messages.find((message) => matchesSentMail(mail, since, message));
+            if (found !== undefined) return DateTime.formatIso(DateTime.makeUnsafe(found.sentAt));
+            page = read.next;
+            if (page !== null && seen.has(page)) return yield* unavailable;
+            if (page !== null) seen.add(page);
+          } while (page !== null);
+          return null;
+        }).pipe(Effect.timeout(CONNECTION_LIMITS.timeout), Effect.option);
+        yield* fenced(
+          [tried.connectionId],
+          Effect.gen(function* () {
+            const pending = yield* stillPending;
+            if (pending === undefined) return;
+            const at = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
+            const sentLook = Option.isSome(sent)
+              ? { at, found: sent.value }
+              : { at, unreadable: true };
+            const old = pending.result === null ? undefined : stored(pending.result);
+            const result = toJson({
+              ...(Predicate.isReadonlyObject(old) ? old : {}),
+              ...MAY_HAVE_GONE,
+              sentLook,
+            });
+            yield* sql.withTransaction(
+              Effect.gen(function* () {
+                const [written] = yield* sql`UPDATE kin_connection_asks SET result_json = ${result}
+                  WHERE org_id = ${orgId} AND ask_id = ${tried.askId} AND ${noSentLook} RETURNING 1`;
+                if (written === undefined || Option.isNone(sent)) return;
+                const cards = yield* warningsForTry(orgId, tried);
+                for (const card of cards)
+                  yield* rewrite(card).pipe(
                     Effect.catch(() =>
-                      Effect.logWarning("Kin couldn't tell Tasks to read again", { orgId }),
+                      Effect.logWarning("Kin couldn't redraw a card for the same mail", {
+                        orgId,
+                        widgetId: card.widgetId,
+                      }),
                     ),
                   );
-            }),
-          );
-        }),
-      ).pipe(
+                if (cards.length > 0)
+                  yield* records
+                    .announce(orgId)
+                    .pipe(
+                      Effect.catch(() =>
+                        Effect.logWarning("Kin couldn't tell Tasks to read again", { orgId }),
+                      ),
+                    );
+              }),
+            );
+          }),
+        );
+      }).pipe(
         Effect.catch(() =>
           Effect.logWarning("Kin couldn't record a sent-mail check", { orgId, askId: tried.askId }),
         ),

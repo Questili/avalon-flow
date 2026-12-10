@@ -2055,18 +2055,20 @@ describe("a look in Sent clears the tick only when it could look and found nothi
           };
           const looking = yield* look.pipe(Effect.forkChild);
           yield* Effect.promise(() => held);
-          // A first mail from the same mailbox, while the look holds its fence: no warning, and it
-          // goes once the read's deadline lets the fence go.
+          // A first mail from the same mailbox, while the look still reads Sent: no warning, and
+          // it goes now, never waiting on the read.
           yield* wake({ person: owner, says: "Tell Arjun the dock times." });
           yield* callTool(ACCOUNTS, "mail_send", {
             to: ["arjun@tidewater.example"],
             subject: "Dock times",
             body: "The dock opens at eight.",
           });
-          const sending = yield* tap(cards.at(-1)!.widgetId, owner).pipe(Effect.forkChild);
+          assert.deepStrictEqual(yield* tap(cards.at(-1)!.widgetId, owner), {
+            state: "sent",
+            reason: null,
+          });
           yield* TestClock.adjust(30_000);
           yield* Fiber.join(looking);
-          assert.deepStrictEqual(yield* Fiber.join(sending), { state: "sent", reason: null });
           delete gates.sentRead;
           sentBefore = 2;
         } else {
