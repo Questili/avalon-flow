@@ -31,6 +31,7 @@ const { state } = vi.hoisted(() => ({
     shared: [] as Array<string>,
     viewed: [] as Array<string>,
     fileText: "" as string,
+    shareSays: null as string | null,
     done: null as unknown,
     undoAsks: false,
     undoPlans: [] as Array<string | undefined>,
@@ -122,7 +123,7 @@ vi.mock("./state/useKinFiles", async () => {
     kinFilesFetchLocal: async () => state.local,
     kinFilesShare: async (input: { readonly file: { readonly name: string } }) => {
       state.shared.push(input.file.name);
-      return null;
+      return state.shareSays;
     },
     kinFilesPick: async () => ({ drafts: [], error: null }),
     kinFilesReleaseUploads: async () => {},
@@ -262,7 +263,16 @@ vi.mock("../../components/ui/ListSection", () => ({
 }));
 vi.mock("../../components/ui/Menu", () => ({ Menu: () => null }));
 vi.mock("../../components/ui/Notice", () => ({
-  Notice: ({ message }: Props) => <p role="alert">{String(message)}</p>,
+  Notice: ({ message, action }: Props) => (
+    <>
+      <p role="alert">{String(message)}</p>
+      {action === undefined ? null : (
+        <button type="button" onClick={(action as { onPress: () => void }).onPress}>
+          {(action as { label: string }).label}
+        </button>
+      )}
+    </>
+  ),
 }));
 vi.mock("../../components/ui/ScreenContent", () => ({
   ScreenContent: ({ children }: Props) => <div>{children}</div>,
@@ -382,6 +392,7 @@ afterEach(async () => {
   state.shared = [];
   state.viewed = [];
   state.fileText = "";
+  state.shareSays = null;
   state.done = null;
   state.undoAsks = false;
   state.undoPlans = [];
@@ -602,6 +613,45 @@ describe("a text file opened on the phone", () => {
     expect(screen.querySelector("[data-markdown]")).toBeNull();
     expect(screen.textContent).toContain("# not a heading");
     expect(state.viewed).toEqual([]);
+  });
+});
+
+describe("a picture too large to show, opened on the phone", () => {
+  const huge = async () => {
+    const { AsyncResult } = await import("effect/reactivity");
+    const open = {
+      url: "/api/kin/files/org-1/F-2",
+      name: "site-scan.png",
+      mimeType: "image/png",
+      bytes: 30 * 1024 * 1024,
+    };
+    state.item = { item: item({ name: "site-scan.png" }), path: [], open };
+    state.lines = { changes: [line({ id: "b0/make/F-2", batchId: "b0", op: "make" })] };
+    state.answer = AsyncResult.success({ open });
+    return render(
+      <KinFileScreen
+        route={{ params: { environmentId: "env-1", orgId: "org-1", file: "F-2" } } as never}
+      />,
+    );
+  };
+
+  // The Android walk: a 29 MB picture showed no picture and no words, and a failed save had only ×.
+  it("says it's too large to show here, beside Share or save", async () => {
+    const screen = await huge();
+    expect(screen.querySelector("[data-picture]")).toBeNull();
+    expect(screen.textContent).toContain("This file is too large to show here.");
+    expect(screen.textContent).toContain("Share or save");
+  });
+
+  it("offers Try again when saving fails, and trying again shares it", async () => {
+    const screen = await huge();
+    state.shareSays = "Couldn't open that file.";
+    await click(screen, "Share or save");
+    expect(screen.querySelector("[role=alert]")?.textContent).toBe("Couldn't open that file.");
+    state.shareSays = null;
+    await click(screen, "Try again");
+    expect(state.shared).toEqual(["site-scan.png", "site-scan.png"]);
+    expect(screen.querySelector("[role=alert]")).toBeNull();
   });
 });
 

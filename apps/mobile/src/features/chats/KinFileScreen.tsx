@@ -1,5 +1,5 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { kinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
+import { KIN_RETRY, kinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
   KIN_FILES,
   kinFileRow,
@@ -138,6 +138,8 @@ function KinFileView(props: KinWorkTarget & { readonly fileId: KinFileId }) {
   const now = new Date(useNowMinuteMs());
   const getFile = useAtomCommand(kinFiles.get, { reportFailure: false });
   const [problem, setProblem] = useState<string | null>(null);
+  // What failed, so its notice can offer it again.
+  const [again, setAgain] = useState<"share" | "view" | null>(null);
   const [busy, setBusy] = useState(false);
   // The version whose picture this phone couldn't draw: its viewer would be blank too.
   const [undrawn, setUndrawn] = useState<string | null>(null);
@@ -198,17 +200,15 @@ function KinFileView(props: KinWorkTarget & { readonly fileId: KinFileId }) {
     const answer = await getFile({ environmentId, input: { orgId, id: fileId } });
     const opened = AsyncResult.isSuccess(answer) ? answer.value.open : undefined;
     if (opened !== undefined) return opened;
-    setProblem(
-      kinFilesRefusal(
-        AsyncResult.isFailure(answer) ? squashAtomCommandFailure(answer) : null,
-        m(KIN_FILES.openFailed),
-      ),
-    );
+    const cause = AsyncResult.isFailure(answer) ? squashAtomCommandFailure(answer) : null;
+    if (!kinFailure(cause, "").retry) setAgain(null);
+    setProblem(kinFilesRefusal(cause, m(KIN_FILES.openFailed)));
     return null;
   };
 
   const share = async () => {
     setProblem(null);
+    setAgain("share");
     setBusy(true);
     const opened = await fresh();
     if (opened === null) return setBusy(false);
@@ -219,11 +219,14 @@ function KinFileView(props: KinWorkTarget & { readonly fileId: KinFileId }) {
       signal: scope.current.signal,
     });
     setBusy(false);
+    // Only a copy that never arrived is worth another try; the share sheet's own refusal isn't.
+    if (said !== m(KIN_FILES.openFailed)) setAgain(null);
     setProblem(said);
   };
 
   const view = async () => {
     setProblem(null);
+    setAgain("view");
     setBusy(true);
     const opened = await fresh();
     if (opened === null) return setBusy(false);
@@ -260,7 +263,19 @@ function KinFileView(props: KinWorkTarget & { readonly fileId: KinFileId }) {
         </Text>
       ) : null}
       {problem === null ? null : (
-        <Notice tone="danger" message={problem} onDismiss={() => setProblem(null)} />
+        <Notice
+          tone="danger"
+          message={problem}
+          onDismiss={() => setProblem(null)}
+          {...(again === null
+            ? {}
+            : {
+                action: {
+                  label: KIN_RETRY,
+                  onPress: () => void (again === "share" ? share() : view()),
+                },
+              })}
+        />
       )}
       {open === undefined ? (
         <EmptyState
@@ -285,6 +300,10 @@ function KinFileView(props: KinWorkTarget & { readonly fileId: KinFileId }) {
           onPress={() => void view()}
           onUndrawable={() => setUndrawn(pictureKey)}
         />
+      ) : open.mimeType.startsWith("image/") ? (
+        <Text textRole="body" className="px-3 text-foreground-muted">
+          {m(KIN_FILES.tooLarge)}
+        </Text>
       ) : null}
       {open === undefined ? null : (
         <ListSection>
@@ -313,7 +332,10 @@ function KinFileView(props: KinWorkTarget & { readonly fileId: KinFileId }) {
           viewing?.dispose();
           setViewing(null);
         }}
-        onOpenError={(cause) => setProblem(nativeViewerErrorMessage(cause))}
+        onOpenError={(cause) => {
+          setAgain(null);
+          setProblem(nativeViewerErrorMessage(cause));
+        }}
       />
     </KinFileFrame>
   );
