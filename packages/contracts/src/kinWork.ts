@@ -1690,6 +1690,8 @@ export const KinPartiesInput = Schema.Struct({
   kind: Schema.optional(KinPartyKind),
   /** Only prospects. */
   prospect: Schema.optional(Schema.Literal(true)),
+  /** Leaves prospects out, as Clients does by default; a host before it lists them too. */
+  withoutProspects: Schema.optional(Schema.Literal(true)),
   /** Only those this person or agent looks after. */
   owner: Schema.optional(KinWorkPrincipal),
   active: Schema.optional(Schema.Boolean),
@@ -1959,6 +1961,7 @@ export type KinMarketing = typeof KinMarketing.Type;
 const KinPartiesFilter = Schema.Struct({
   kind: Schema.optional(KinPartyKind),
   prospect: Schema.optional(Schema.Literal(true)),
+  withoutProspects: Schema.optional(Schema.Literal(true)),
   owner: Schema.optional(KinWorkPrincipal),
   active: Schema.optional(Schema.Boolean),
   text: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),

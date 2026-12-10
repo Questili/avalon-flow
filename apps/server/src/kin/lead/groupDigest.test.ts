@@ -17,7 +17,7 @@ import {
   seed,
   zoya,
 } from "../questions/KinAsks.testkit.ts";
-import { buildAddedAgentGroupDigest } from "./groupDigest.ts";
+import { buildAddedAgentGroupDigest, GROUP_DIGEST_MAX_BYTES } from "./groupDigest.ts";
 
 const opsAgentId = KinAgentId.make("ops");
 
@@ -491,4 +491,31 @@ it.effect(
       assert.notInclude(digest!, "$95,000");
       assert.notInclude(digest!, `Chase ${longer}`);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a catch-up digest cut short says so and what the added agent can do", () =>
+  Effect.gen(function* () {
+    const { chat } = yield* seed();
+    for (let n = 0; n < 5; n++)
+      yield* chat.send(arjun, {
+        chatId: groupId,
+        body: `Invented note ${n}: ${"é".repeat(300)}`,
+        clientMessageId: `digest-long-${n}`,
+      });
+    yield* addMidGroupAgent(groupId);
+    const digest = yield* buildAddedAgentGroupDigest({
+      orgId,
+      chatId: groupId,
+      agentId: opsAgentId,
+      ownerOnly: false,
+    });
+    assert.isDefined(digest);
+    assert.isAtMost(Buffer.byteLength(digest!, "utf8"), GROUP_DIGEST_MAX_BYTES);
+    assert.isTrue(
+      digest!.endsWith(
+        "\n(Cut short: the rest of this catch-up didn't fit. kin_chat_read shows only messages since you joined, so ask in the chat for anything earlier you need.)",
+      ),
+    );
+    assert.include(digest!, "Invented note 0");
+  }).pipe(Effect.provide(layer)),
 );

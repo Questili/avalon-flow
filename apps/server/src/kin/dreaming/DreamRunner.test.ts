@@ -447,10 +447,10 @@ const runRow = Effect.fn("test.runRow")(function* () {
       full, ended_at AS "endedAt" FROM kin_dream_runs WHERE org_id = ${orgId} ORDER BY owner_date`;
 });
 
-/** Something the owner said just now: new material for the next dream. */
-const ownerSays = Effect.fn("test.ownerSays")(function* (id: string) {
+/** Something the owner said just now (or stamped `atMs`): new material for the next dream. */
+const ownerSays = Effect.fn("test.ownerSays")(function* (id: string, atMs?: number) {
   const sql = yield* SqlClient.SqlClient;
-  const at = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
+  const at = DateTime.formatIso(DateTime.makeUnsafe(atMs ?? (yield* Clock.currentTimeMillis)));
   const [chat] = yield* sql<{
     seq: number;
   }>`UPDATE kin_chats SET last_seq = last_seq + 1 WHERE chat_id = 'owner-chat' RETURNING last_seq AS seq`;
@@ -747,6 +747,29 @@ it.live("dream recovery removes recorded scratch and refuses a symlinked dreams 
       );
     }),
   ),
+);
+
+// The wall clock can step back (NTP, a VM's time sync) after a night starts, so what the owner
+// says next is stamped at or before that night's `material_until`.
+it.live.each([0, 2000])(
+  "a message stamped %i ms before the last night started is still the next night's",
+  (back) =>
+    fixture(({ turns, behave }) =>
+      Effect.gen(function* () {
+        const runner = yield* DreamRunner.DreamRunner;
+        expect((yield* runner.run(orgId, { full: false, ownerDate: "2026-11-08" }))._tag).toBe(
+          "succeeded",
+        );
+        const [night] = yield* runRow();
+        yield* ownerSays("owner-msg-2", night!.materialUntil - back);
+        // The model runs only on new material, and this message is the only original since.
+        behave("failed-turn");
+        expect((yield* runner.run(orgId, { full: false, ownerDate: "2026-11-09" }))._tag).toBe(
+          "failed",
+        );
+        expect(turns).toHaveLength(2);
+      }),
+    ),
 );
 
 it.live.each(["fails", "is interrupted"] as const)(

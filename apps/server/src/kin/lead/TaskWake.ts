@@ -9,8 +9,12 @@ import {
   type OrchestrationV2Run,
   ThreadId,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schedule from "effect/Schedule";
+import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
@@ -95,6 +99,9 @@ export const taskChat = Effect.fn("KinTaskWake.taskChat")(function* (threadId: T
   return row === undefined ? undefined : { ...row, chatId: KinChatId.make(row.chatId) };
 });
 
+/** How often a pass looks again for notices whose quick tries all failed. */
+const SCAN_EVERY = "5 minutes";
+
 /**
  * T3 tells a thread when tasks it delegated end (`ProviderContinuationService`). On a lead's own
  * thread that notice becomes a `task.finished` event, so a Kin wake-up owns the run that answers
@@ -144,26 +151,69 @@ export const make = Effect.gen(function* () {
       );
   });
 
-  // A notice T3 sent while this server was down, or re-sent when it started, still waits.
-  const scan = Effect.gen(function* () {
+  /**
+   * One notice, tried again twice: it is keyed on T3's message, so a repeat queues nothing more.
+   * One that still fails is logged and left, so it never holds back the notices after it.
+   */
+  const deliver = (message: OrchestrationV2ConversationMessage) =>
+    enqueue(message).pipe(
+      Effect.sandbox,
+      Effect.retry({ schedule: Schedule.exponential("1 second"), times: 2 }),
+      Effect.catch((cause) =>
+        Effect.logWarning("Kin couldn't queue a finished-task notice", {
+          threadId: message.threadId,
+          messageId: message.id,
+          cause,
+        }),
+      ),
+    );
+
+  const passing = yield* Semaphore.make(1);
+  // A notice T3 sent while this server was down, re-sent when it started, or whose quick tries
+  // all failed, still waits. One pass runs at a time; one due while another runs is skipped.
+  const pass = Effect.gen(function* () {
     const live = yield* sql<{ threadId: string }>`
       SELECT DISTINCT thread_id AS "threadId" FROM kin_agent_threads
       WHERE ended_at IS NULL AND substr(thread_id, 1, 4) = 'kin:' ORDER BY thread_id`;
+    const waiting: Array<OrchestrationV2ConversationMessage> = [];
     for (const { threadId } of live) {
-      const records = yield* threads.getThreadRecords(ThreadId.make(threadId), [
-        "messages",
-        "runs",
-      ]);
+      // One thread that can't be read doesn't hold back the others' notices.
+      const read = yield* threads
+        .getThreadRecords(ThreadId.make(threadId), ["messages", "runs"])
+        .pipe(
+          Effect.tapCause((cause) =>
+            Effect.logWarning("Kin couldn't read a thread for finished tasks", { threadId, cause }),
+          ),
+          Effect.option,
+        );
+      if (Option.isNone(read)) continue;
+      const records = read.value;
       for (const message of records.messages)
         if (
           message.delegatedCompletion !== undefined &&
           noticeState(records, message.id)._tag === "live"
         )
-          yield* enqueue(message);
+          waiting.push(message);
     }
+    if (waiting.length === 0) return;
+    const queued = new Set(
+      (yield* sql<{ eventId: string }>`SELECT event_id AS "eventId" FROM kin_events
+        WHERE event_id IN ${sql.in(waiting.map((message) => hashedEventId("task", message.id)))}`).map(
+        (row) => row.eventId,
+      ),
+    );
+    const oldest = waiting
+      .filter((message) => !queued.has(hashedEventId("task", message.id)))
+      .toSorted(
+        (a, b) =>
+          DateTime.toEpochMillis(a.createdAt) - DateTime.toEpochMillis(b.createdAt) ||
+          a.id.localeCompare(b.id),
+      );
+    for (const message of oldest) yield* deliver(message);
   });
+  const scan = pass.pipe(passing.withPermitsIfAvailable(1), Effect.asVoid);
 
-  return { enqueue, scan };
+  return { enqueue, deliver, scan };
 });
 
 export const layer = Layer.effectDiscard(
@@ -174,14 +224,29 @@ export const layer = Layer.effectDiscard(
     const watch = threads.streamDomainEvents.pipe(
       Stream.runForEach((event) =>
         event.type === "message.updated" && event.payload.delegatedCompletion !== undefined
-          ? wake.enqueue(event.payload).pipe(Effect.ignoreCause({ log: true }))
+          ? wake.deliver(event.payload)
           : Effect.void,
       ),
-      reconnect("task notice"),
     );
-    yield* Effect.all([watch, wake.scan.pipe(Effect.ignoreCause({ log: true }))], {
-      concurrency: "unbounded",
-      discard: true,
-    }).pipe(forkParked);
+    // Each notice handles its own failure; only the feed (or the scan's thread list) failing
+    // follows again, and rescans what it may have missed meanwhile.
+    yield* Effect.all([watch, wake.scan], { concurrency: "unbounded", discard: true }).pipe(
+      Effect.sandbox,
+      Effect.tapError((cause) =>
+        Effect.logWarning("Kin task notices stopped following", { cause }),
+      ),
+      reconnect("task notice"),
+      forkParked,
+    );
+    // Until the server stops: a pass every SCAN_EVERY, each logging its own failure.
+    yield* Effect.sleep(SCAN_EVERY).pipe(
+      Effect.andThen(wake.scan),
+      Effect.sandbox,
+      Effect.catch((cause) =>
+        Effect.logWarning("Kin couldn't look again for finished-task notices", { cause }),
+      ),
+      Effect.forever,
+      forkParked,
+    );
   }),
 );

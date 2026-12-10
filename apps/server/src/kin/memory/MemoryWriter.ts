@@ -1497,12 +1497,13 @@ const make = Effect.gen(function* () {
               MemoryLander.STANDING_RULES_DECLINED,
             ]).pipe(Effect.isSuccess);
             if (wasDeclined) {
+              // The owner saved again to re-propose; a decline left in place would say yes to nothing.
               yield* git(orgId, writer, [
                 "update-ref",
                 "--no-deref",
                 "-d",
                 MemoryLander.STANDING_RULES_DECLINED,
-              ]).pipe(Effect.ignore);
+              ]);
               yield* lander.signal(orgId);
             }
             return current;
@@ -1543,17 +1544,30 @@ const make = Effect.gen(function* () {
                 .pipe(
                   Effect.onError(() =>
                     git(orgId, writer, ["update-ref", "--no-deref", ref, head, commit]).pipe(
-                      Effect.ignore,
+                      Effect.catchCause((cause) =>
+                        Effect.logWarning(
+                          "Kin couldn't roll back unrecorded standing rules; memory recovery will read the branch",
+                          { orgId, branch, cause },
+                        ),
+                      ),
                     ),
                   ),
                 );
-              // Any saved change is a new proposal, whatever was declined before.
+              // Any saved change is a new proposal, whatever was declined before. The rules are
+              // saved by now, so a decline left behind is logged; saving them again clears it.
               yield* git(orgId, writer, [
                 "update-ref",
                 "--no-deref",
                 "-d",
                 MemoryLander.STANDING_RULES_DECLINED,
-              ]).pipe(Effect.ignore);
+              ]).pipe(
+                Effect.catchCause((cause) =>
+                  Effect.logWarning("Kin couldn't clear a declined standing rules proposal", {
+                    orgId,
+                    cause,
+                  }),
+                ),
+              );
               yield* lander.signal(orgId);
             }),
           );

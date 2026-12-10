@@ -23934,5 +23934,17 @@
   "181cb35495fb973f": ["Abgebrochen von dir, ", ["day"], ", ", ["time"], "."],
   "443697d7fc827241": ["Abgebrochen von ", ["name"], ", ", ["day"], ", ", ["time"], "."],
   "30d41926a851344e": ["Gestoppt von dir, ", ["day"], ", ", ["time"], "."],
-  "8819eebda1bc04ff": ["Gestoppt von ", ["name"], ", ", ["day"], ", ", ["time"], "."]
+  "8819eebda1bc04ff": ["Gestoppt von ", ["name"], ", ", ["day"], ", ", ["time"], "."],
+  "0c91d47bc90435a9": "Hier erscheinen die Firmen, an die du verkaufst oder für die du arbeitest.",
+  "7bc8dd153c83717e": ["Wähle ", ["rest"], ", um den Rest zu sehen."],
+  "f904c19d17ef9ec8": "Wähle „Alle“, um jeden Kunden zu sehen.",
+  "05ee028bbcd943ae": "Noch keine Kunden",
+  "39530f60fe2a5cd6": "Füge die Firmen hinzu, an die du verkaufst oder für die du arbeitest. Oder füge einen Vertrag in einen Chat mit einem Agenten ein und bitte ihn, den Kunden anzulegen.",
+  "7c3c66ec1700c36c": "Gewonnen und verloren",
+  "2259839dca7fd5d5": "Gewonnen",
+  "4e29bcf035b0a454": "Verloren",
+  "6a71a2360ffea8a8": "Die gewonnenen und verlorenen Deals konnten nicht geladen werden",
+  "da603cc4be186e68": "Als gewonnen markiert",
+  "af1ceba809fcb211": "Als verloren markiert",
+  "3d351df57c2cb22f": "Wieder geöffnet"
 }

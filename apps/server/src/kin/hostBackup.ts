@@ -15,10 +15,12 @@ import * as Config from "effect/Config";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import type { ProcessRunError, ProcessRunOutput } from "../processRunner.ts";
 import { dreamRetryPending } from "./dreaming/retryWindow.ts";
 import { ownerPrivateChat } from "./chat/ownerPrivateChat.ts";
 import * as Repository from "./chat/KinChatRepository.ts";
@@ -53,6 +55,94 @@ const statusOf = (statusFile: string | undefined) =>
   statusFile === undefined ? Option.none() : decodeStatus(statusFile);
 /** What `backup.sh` last recorded, as Settings › Kin's computer shows it. */
 export const backupRecord = statusOf;
+
+const encodeStatus = Schema.encodeSync(BackupStatus);
+/**
+ * `backup.sh` records every run it gets to, so a run asked for at `askedAt` that left no newer
+ * record never reached it: the record to write in its place, keeping the last good time, so
+ * Settings shows the failure where the owner asked. `undefined` when the script recorded it.
+ */
+export const unrecordedRun = (
+  statusFile: string | undefined,
+  askedAt: number,
+  now: number,
+  error: string,
+) => {
+  const status = Option.getOrUndefined(statusOf(statusFile));
+  if (status?.ranAt != null && status.ranAt >= askedAt) return undefined;
+  return `${encodeStatus({ ranAt: now, ok: false, lastGoodAt: status?.lastGoodAt ?? null, error })}\n`;
+};
+
+const BACKUP_ENDED_UNRECORDED = "The backup stopped before it could record a result.";
+const BACKUP_NOT_STARTED = "Avalon Flow couldn't start the backup service.";
+
+/**
+ * After the owner's "Back up now" wait ends: a run that truly ended without `backup.sh`'s record
+ * is recorded as failed. A wait that ran out while the unit still runs records nothing; the
+ * script records its own result when it finishes. Never overwrites a record newer than the ask,
+ * and writes beside the file then renames, so a reader never sees half a record.
+ */
+export const settleTappedBackup = Effect.fn("KinHostBackup.settleTappedBackup")(function* (input: {
+  readonly orgId: KinOrgId;
+  readonly statusFile: string;
+  readonly askedAt: number;
+  readonly run: Effect.Effect<ProcessRunOutput, ProcessRunError>;
+  /** Whether the backup unit is still going; true when that can't be told. */
+  readonly stillRunning: Effect.Effect<boolean>;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const outcome = yield* input.run.pipe(
+    Effect.map((out) => (out.code === 0 ? ("done" as const) : ("ended" as const))),
+    Effect.catch((error) =>
+      Effect.logWarning("Kin backup wait ended without a result", {
+        orgId: input.orgId,
+        error: error._tag,
+      }).pipe(
+        Effect.as(
+          error._tag === "ProcessSpawnError" ? ("not_started" as const) : ("waited" as const),
+        ),
+      ),
+    ),
+  );
+  if (outcome === "done") return "done" as const;
+  if (outcome === "waited" && (yield* input.stillRunning)) {
+    yield* Effect.logInfo("Kin backup still running after Back up now stopped waiting", {
+      orgId: input.orgId,
+    });
+    return "running" as const;
+  }
+  yield* Effect.logWarning("Kin backup run failed", { orgId: input.orgId, outcome });
+  const error = outcome === "not_started" ? BACKUP_NOT_STARTED : BACKUP_ENDED_UNRECORDED;
+  const read = fs
+    .readFileString(input.statusFile)
+    .pipe(Effect.option, Effect.map(Option.getOrUndefined));
+  const record = unrecordedRun(yield* read, input.askedAt, yield* Clock.currentTimeMillis, error);
+  if (record === undefined) return "recorded" as const;
+  const temporary = `${input.statusFile}.${input.askedAt}.tmp`;
+  return yield* Effect.gen(function* () {
+    yield* fs.writeFileString(temporary, record);
+    // backup.sh may have finished in between: its record stands.
+    if (unrecordedRun(yield* read, input.askedAt, 0, error) === undefined) {
+      yield* fs.remove(temporary);
+      return "recorded" as const;
+    }
+    // A record backup.sh writes between that read and this rename is still lost; only a run
+    // that already ended gets here, so that is another run (the nightly timer) finishing.
+    yield* fs.rename(temporary, input.statusFile);
+    return "failed" as const;
+  }).pipe(
+    Effect.onError(() =>
+      fs.remove(temporary, { force: true }).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Kin couldn't remove a backup status draft", {
+            orgId: input.orgId,
+            cause,
+          }),
+        ),
+      ),
+    ),
+  );
+});
 
 /**
  * Whether the owner should hear about this server's backups: none ever good, or the last good one
