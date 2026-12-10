@@ -2345,6 +2345,160 @@ describe("WakeupRunner", () => {
         );
       }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
   );
+  // Every branch of the budget's rule, through the real admission and the real charge. Each row
+  // leaves room only for the side it should spend, so the wrong side holds it.
+  it.effect.each(
+    (
+      [
+        ["their message in the chat", "message"],
+        ["their task change, which names no chat", "task"],
+        ["their GitHub review ask", "github"],
+        ["a follow-up they started again, from a chat they are not in", "restarted"],
+        ["a reminder from a turn their task change woke, in the owner's chat", "woken"],
+        ["their routine for a shared chat they have left", "left"],
+      ] as const
+    ).flatMap(([what, kind]) =>
+      (
+        [
+          ["the owner", "owner"],
+          ["a co-owner", "cora"],
+          ["a teammate who owns the agent", "tara"],
+        ] as const
+      ).map(([who, personId]) => [what, who, kind, personId] as const),
+    ),
+  )("%s, by %s, spends that person's side of the budget", ([, , kind, personId]) =>
+    Effect.gen(function* () {
+      yield* seed;
+      const budget = yield* Budget.KinBudget;
+      const queue = yield* KinEventQueue.KinEventQueue;
+      const sql = yield* SqlClient.SqlClient;
+      const at = "2026-11-08T00:00:00.000Z";
+      const teammate = personId === "tara";
+      yield* sql`UPDATE kin_people SET access = 'owner' WHERE org_id = ${orgId} AND person_id = 'owner'`;
+      yield* sql`INSERT INTO kin_people (org_id, person_id, handle, display_name, access, created_at)
+        VALUES (${orgId}, 'tara', 'tara', 'Tara', 'member', ${at}),
+          (${orgId}, 'cora', 'cora', 'Cora', 'co_owner', ${at})`;
+      yield* sql`UPDATE kin_agents SET owner_person_id = 'tara' WHERE agent_id = ${agentId}`;
+      for (const chat of ["mate-chat", "shared"])
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at)
+          VALUES (${chat}, ${orgId}, 'team_group', 0, ${at})`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+        VALUES ('owner-chat-agent', ${orgId}, 'owner-chat', 'agent', ${agentId}, 'member', ${at})`;
+      yield* budget.set([{ _tag: "person", orgId, personId: KinPersonId.make("owner") }], {
+        orgId,
+        limits: teammate
+          ? { leadUnits: 0, workerUnits: 0, teammateUnits: 1000 }
+          : { leadUnits: 1000, workerUnits: 1000, teammateUnits: 0 },
+      });
+      const base = {
+        orgId,
+        agentId,
+        eventId: "asks",
+        receivedAt: at,
+        dedupeKey: "asks",
+        provenance: { _tag: "system" },
+      } as const;
+      const due = (chatId: string) =>
+        ({
+          ...base,
+          _tag: "deferral.due",
+          subject: { type: "scheduled_task", itemId: "schedule-item", runId: "fire-1" },
+          lateByMs: 0,
+          origin: { agentId, chatId, personId },
+        }) as const;
+      if (kind === "message") {
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+          VALUES (${`owner-chat-${personId}`}, ${orgId}, 'owner-chat', 'person', ${personId}, 'member', ${at})`;
+        yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+            author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
+          VALUES ('asks', ${orgId}, 'owner-chat', 1, 'human', ${personId}, ${`owner-chat-${personId}`},
+            'member', 'text', 'Invented question', '[]', 'posted', ${at})`;
+        yield* sql`UPDATE kin_chats SET last_seq = 1 WHERE org_id = ${orgId} AND chat_id = 'owner-chat'`;
+      }
+      if (kind === "left")
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at, left_at)
+          VALUES (${`shared-${personId}`}, ${orgId}, 'shared', 'person', ${personId}, 'member', ${at}, ${at})`;
+      yield* queue.enqueue(
+        kind === "message"
+          ? laneMessage("asks", "owner-chat", personId, `owner-chat-${personId}`)
+          : decodeEvent(
+              kind === "task"
+                ? ({
+                    ...base,
+                    _tag: "record.changed",
+                    provenance: { _tag: "human", personId, memberId: `direct-${personId}` },
+                    recordId: "record-1",
+                    key: "W-1",
+                    seq: 1,
+                    reason: "assigned",
+                  } as const)
+                : kind === "github"
+                  ? ({
+                      ...base,
+                      _tag: "github",
+                      deliveryId: "asks",
+                      eventName: "pull_request",
+                      repo: "invented/repo",
+                      summary: "Review asked for",
+                      askedBy: personId,
+                    } as const)
+                  : due(
+                      kind === "restarted"
+                        ? "mate-chat"
+                        : kind === "woken"
+                          ? "owner-chat"
+                          : "shared",
+                    ),
+            ),
+      );
+      if (kind === "github") {
+        // Past admission, an asked-for review checks GitHub, which this harness doesn't answer, so
+        // it ends there unrun; a held one would still be queued.
+        const running = yield* run();
+        yield* TestClock.adjust("5 seconds");
+        assert.deepStrictEqual(
+          yield* sql`SELECT state, budget_deferred AS held FROM kin_events
+            WHERE org_id = ${orgId} AND event_id = 'asks'`,
+          [{ state: "expired", held: 0 }],
+        );
+        yield* Fiber.interrupt(running);
+      } else {
+        yield* Fiber.join(yield* run());
+        assert.deepStrictEqual(
+          yield* sql`SELECT state, budget_deferred AS held FROM kin_events
+            WHERE org_id = ${orgId} AND event_id = 'asks'`,
+          [{ state: "done", held: 0 }],
+        );
+      }
+      // Some of these end without a turn of their own (nothing to run): charge one that held it.
+      const charged = KinWakeupId.make("charged");
+      yield* sql`INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, model, started_at, status, event_ids)
+        VALUES (${orgId}, ${charged}, ${agentId}, 'cheap', 0, 'completed', '["asks"]')`;
+      yield* sql`UPDATE kin_events SET wakeup_id = ${charged} WHERE org_id = ${orgId} AND event_id = 'asks'`;
+      yield* budget.charge({
+        orgId,
+        wakeupId: charged,
+        usage: [
+          {
+            providerTurnId: "turn",
+            usedTokens: 30,
+            turnTokenUsage: {
+              usageScope: "main_agent",
+              usageStatus: "complete",
+              hasSubagents: false,
+              inputTokens: 20,
+              cachedInputTokens: 5,
+              outputTokens: 10,
+            },
+          },
+        ],
+      });
+      assert.deepStrictEqual(
+        yield* sql`SELECT teammate FROM kin_budget_charges WHERE org_id = ${orgId} AND wakeup_id = ${charged}`,
+        [{ teammate: teammate ? 1 : 0 }],
+      );
+    }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
+  );
   it.effect(
     "defers P3 until the owner-local reset without attempts and re-admits it after limits rise or go",
     () =>

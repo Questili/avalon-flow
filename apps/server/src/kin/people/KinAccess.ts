@@ -33,9 +33,9 @@ export const ownerLevelSql = (org: string, person: string) =>
     AND ${isOwnerLevelSql("ol")})`;
 
 /**
- * `person` is owner level now and still in `chat`: the one test for the owner's place in an
- * agent's queue, who may add to a running turn, a chat only teammates read, and whose budget a
- * turn uses and is charged to. Owning the agent or a chat's role never counts.
+ * `person` is owner level now and still in `chat`: the one test for someone's own words in a
+ * chat, for their place in an agent's queue, adding to a running turn, a chat only teammates
+ * read, and whose budget the turn spends. Owning the agent or a chat's role never counts.
  */
 export const ownerInChatSql = (
   sql: SqlClient.SqlClient,

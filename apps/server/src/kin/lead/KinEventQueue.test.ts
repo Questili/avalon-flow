@@ -450,6 +450,26 @@ describe("KinEventQueue", () => {
       }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("a claim writes a waiting message's place only when it changes", () =>
+    Effect.gen(function* () {
+      yield* seed();
+      const queue = yield* KinEventQueue.KinEventQueue;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE kin_people SET access = 'owner' WHERE person_id = 'person-lead-a'`;
+      yield* queue.enqueue(yield* event("asks", "chat.message"));
+      yield* sql`CREATE TABLE place_writes (n INTEGER)`;
+      yield* sql`CREATE TRIGGER place_written AFTER UPDATE OF priority ON kin_events
+        BEGIN INSERT INTO place_writes VALUES (1); END`;
+      const claimed = yield* Effect.scoped(queue.claim(input("asks"))).pipe(Effect.forkChild);
+      yield* TestClock.adjust("2 seconds");
+      assert.deepStrictEqual(
+        (yield* Fiber.join(claimed)).map((entry) => [entry.eventId, entry.priority]),
+        [["asks", "P0"]],
+      );
+      assert.deepStrictEqual(yield* sql`SELECT COUNT(*) AS n FROM place_writes`, [{ n: 0 }]);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("an owner's post in the Team room keeps the discussion's own order of turns", () =>
     Effect.gen(function* () {
       yield* seed();
@@ -1932,8 +1952,14 @@ describe("KinEventQueue", () => {
             yield* queue.enqueue(yield* says(`${wakeupId}-${person}`, person));
           const steered = ids(yield* queue.steer(turn));
           yield* finish(wakeupId);
-          yield* sql`DELETE FROM kin_events WHERE state = 'queued'`;
-          return steered;
+          // What didn't join waits, and is the next turn.
+          const [waiting] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_events
+            WHERE state = 'queued'`;
+          if (waiting?.n === 0) return { steered, next: [] };
+          yield* TestClock.adjust("20 seconds");
+          const next = ids(yield* Effect.scoped(queue.claim(input(`${wakeupId}-next`))));
+          yield* finish(`${wakeupId}-next`);
+          return { steered, next };
         });
       // The agent's owner, now a teammate, joins nothing they didn't start; the owner joins a
       // turn that teammate started.
@@ -1942,15 +1968,15 @@ describe("KinEventQueue", () => {
       // On a co-owner's agent, a teammate still can't join the owner's turn; the co-owner can.
       yield* sql`UPDATE kin_agents SET owner_person_id = 'cora' WHERE agent_id = 'lead-a'`;
       const coOwnersAgent = yield* joined("rhea", ["mate", "cora"]);
-      // A teammate joins their own turn, never another teammate's.
+      // A teammate joins their own turn, never another teammate's, whose message runs next.
       const ownTurn = yield* joined("mate", ["mate", "mate2"]);
       assert.deepStrictEqual(
         { teammateOwner, owner, coOwnersAgent, ownTurn },
         {
-          teammateOwner: [],
-          owner: ["turn-2-rhea"],
-          coOwnersAgent: ["turn-3-cora"],
-          ownTurn: ["turn-4-mate"],
+          teammateOwner: { steered: [], next: ["turn-1-person-lead-a"] },
+          owner: { steered: ["turn-2-rhea"], next: [] },
+          coOwnersAgent: { steered: ["turn-3-cora"], next: ["turn-3-mate"] },
+          ownTurn: { steered: ["turn-4-mate"], next: ["turn-4-mate2"] },
         },
       );
     }).pipe(Effect.provide(layer)),

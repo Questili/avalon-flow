@@ -116,15 +116,15 @@ type Admission = {
   readonly heldBy: HeldBy | null;
 };
 /**
- * SQL over the stored event aliased `e`: it was asked by someone below the owner level, so it
- * spends as a teammate's, never the owner's. Whoever asked in a chat counts as owner level only
- * while they are and are still in it; owning the agent never counts.
+ * SQL over the stored event aliased `e`: asked by someone below the owner level. Own words in a
+ * chat need them in it; whoever `origin` names, a task change and a GitHub ask go by level alone
+ * (the origin's chat is where it answers, not one they must be in). Owning the agent never counts.
  */
 export const askedByTeammateSql = (sql: SqlClient.SqlClient, e: string) => {
   const at = (path: string) => sql.literal(`json_extract(${e}.json, '${path}')`);
   const org = sql.literal(`${e}.org_id`);
   return sql`((${at("$.origin.personId")} IS NOT NULL
-      AND NOT ${ownerInChatSql(sql, org, at("$.origin.chatId"), at("$.origin.personId"))})
+      AND NOT ${sql.literal(ownerLevelSql(`${e}.org_id`, `json_extract(${e}.json, '$.origin.personId')`))})
     OR (${at("$.provenance._tag")} = 'human' AND NOT CASE WHEN ${at("$.chatId")} IS NULL
       THEN ${sql.literal(ownerLevelSql(`${e}.org_id`, `json_extract(${e}.json, '$.provenance.personId')`))}
       ELSE ${ownerInChatSql(sql, org, at("$.chatId"), at("$.provenance.personId"))} END)

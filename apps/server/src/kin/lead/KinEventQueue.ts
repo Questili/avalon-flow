@@ -634,8 +634,7 @@ const make = Effect.gen(function* () {
       ${eventId === undefined ? sql`` : sql`AND e.event_id = ${eventId}`}`;
     const chat = sql`json_extract(e.json, '$.chatId')`;
     const sender = sql`json_extract(e.json, '$.provenance.personId')`;
-    return sql`UPDATE kin_events AS e SET priority = CASE WHEN
-        ${ownerInChatSql(sql, sql`e.org_id`, chat, sender)}
+    const place = sql`CASE WHEN ${ownerInChatSql(sql, sql`e.org_id`, chat, sender)}
         AND EXISTS (SELECT 1 FROM kin_chat_members s WHERE s.org_id = e.org_id
           AND s.chat_id = ${chat} AND s.member_id = json_extract(e.json, '$.provenance.memberId')
           AND s.person_id = ${sender} AND s.left_at IS NULL)
@@ -644,8 +643,13 @@ const make = Effect.gen(function* () {
         AND EXISTS (SELECT 1 FROM kin_chat_members g WHERE g.org_id = e.org_id
           AND g.chat_id = ${chat} AND g.principal_kind = 'agent' AND g.agent_id = e.agent_id
           AND g.left_at IS NULL)
-      THEN 'P0' ELSE 'P2' END WHERE ${which}`.pipe(
-      Effect.catch(() => sql`UPDATE kin_events AS e SET priority = 'P2' WHERE ${which}`),
+      THEN 'P0' ELSE 'P2' END`;
+    // Only rows whose place changes are written.
+    return sql`UPDATE kin_events AS e SET priority = ${place}
+      WHERE ${which} AND e.priority <> ${place}`.pipe(
+      Effect.catch(
+        () => sql`UPDATE kin_events AS e SET priority = 'P2' WHERE ${which} AND e.priority <> 'P2'`,
+      ),
     );
   };
   const organizations = new Map<KinOrgId, { changed: Deferred.Deferred<void> }>();
