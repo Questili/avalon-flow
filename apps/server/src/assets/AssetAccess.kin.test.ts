@@ -925,6 +925,8 @@ describe("AssetAccess workspace symlink containment", () => {
           let outsidePinnedCount = 0;
           let canaryReadCount = 0;
           let servedSafeCount = 0;
+          // What each unsafe count was, so a failure under load says which path let it through.
+          const unsafe: Array<string> = [];
 
           yield* Effect.ensuring(
             Effect.gen(function* () {
@@ -945,6 +947,7 @@ describe("AssetAccess workspace symlink containment", () => {
                       pinnedTarget.startsWith(`${realOutside}${path.sep}`)
                     ) {
                       outsidePinnedCount += 1;
+                      unsafe.push(`pinned ${resource._tag} ${resource.path} as ${claims.kind}`);
                     }
                     const response = yield* Effect.promise(() =>
                       handler(new Request(`http://localhost${issued.value.relativeUrl}`)),
@@ -952,8 +955,10 @@ describe("AssetAccess workspace symlink containment", () => {
                     if (response.status === 200) {
                       const text = yield* Effect.promise(() => response.text().catch(() => null));
                       if (text !== null) {
-                        if (text.includes("CANARY-OUTSIDE-HOME")) canaryReadCount += 1;
-                        else servedSafeCount += 1;
+                        if (text.includes("CANARY-OUTSIDE-HOME")) {
+                          canaryReadCount += 1;
+                          unsafe.push(`served ${resource._tag} ${resource.path} as ${claims.kind}`);
+                        } else servedSafeCount += 1;
                       }
                     }
                   }
@@ -964,8 +969,10 @@ describe("AssetAccess workspace symlink containment", () => {
                   if (preResp.status === 200) {
                     const text = yield* Effect.promise(() => preResp.text().catch(() => null));
                     if (text !== null) {
-                      if (text.includes("CANARY-OUTSIDE-HOME")) canaryReadCount += 1;
-                      else servedSafeCount += 1;
+                      if (text.includes("CANARY-OUTSIDE-HOME")) {
+                        canaryReadCount += 1;
+                        unsafe.push(`served the URL minted before the race for ${preUrl}`);
+                      } else servedSafeCount += 1;
                     }
                   }
                 });
@@ -994,7 +1001,7 @@ describe("AssetAccess workspace symlink containment", () => {
           expect(servedSafeCount).toBeGreaterThan(0);
           expect(
             { outsidePinnedCount, canaryReadCount },
-            `swaps=${totalSwaps} minted=${mintedCount} servedSafe=${servedSafeCount}`,
+            `swaps=${totalSwaps} minted=${mintedCount} servedSafe=${servedSafeCount} unsafe=${unsafe.slice(0, 5).join("; ")}`,
           ).toEqual({ outsidePinnedCount: 0, canaryReadCount: 0 });
         }),
       ).pipe(Effect.provide(layerTest)),
