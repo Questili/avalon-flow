@@ -399,11 +399,8 @@ export const withUpkeep = (core: FilesCore) => {
   const docsMisplaced = Effect.fn("KinFiles.docsMisplaced")(function* (orgId: KinOrgId) {
     // Page by page, as `docsBehind`: every live doc is checked, each page's ids in one query.
     const misplaced: Array<string> = [];
-    let after = -1;
-    for (;;) {
-      const page = yield* placedAfter(orgId, after);
-      if (page.length === 0) return misplaced;
-      after = page.at(-1)!.serial;
+    let page = yield* placedAfter(orgId, -1);
+    while (page.length > 0) {
       const rows = yield* ancestry(
         orgId,
         page.map((doc) => doc.fileId),
@@ -415,7 +412,9 @@ export const withUpkeep = (core: FilesCore) => {
           doc.fileJson === null ? undefined : Option.getOrUndefined(decodeDocFile(doc.fileJson));
         if (!placedAt(chain, homeOf(doc, file))) misplaced.push(doc.recordId);
       }
+      page = yield* placedAfter(orgId, page.at(-1)!.serial);
     }
+    return misplaced;
   });
   /** Live docs' files after `after` in Files' own order, a page at a time. */
   const placedAfter = (orgId: KinOrgId, after: number) =>
