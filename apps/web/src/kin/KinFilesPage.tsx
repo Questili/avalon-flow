@@ -383,7 +383,7 @@ export function KinFilesPage(
     <div className="mx-auto flex min-h-11 w-full max-w-4xl shrink-0 items-center gap-2 px-4 pt-2">
       <WorkspaceBreadcrumb
         ariaLabel={m(KIN_FILES.title)}
-        {...(!trash && crumbs.length <= 1 ? { className: "invisible" } : {})}
+        className={cn("flex-1 overflow-hidden", !trash && crumbs.length <= 1 && "invisible")}
       >
         {trash ? (
           <>
@@ -408,14 +408,39 @@ export function KinFilesPage(
         ) : (
           crumbs.map((crumb, index) => {
             const last = index === crumbs.length - 1;
-            // On a narrow screen only the folder you are in and the one above it show.
+            // The top and the two folders nearest stay; any between fold into "…", which opens
+            // the nearest hidden one. On a narrow screen only the nearest two show.
+            const between = crumbs.length > 4 && index > 0 && index < crumbs.length - 2;
+            if (between && index !== crumbs.length - 3) return null;
+            if (between) {
+              return [
+                <WorkspaceBreadcrumbSeparator
+                  key={`${crumb.id}-sep`}
+                  className="hidden @2xl:flex"
+                />,
+                <WorkspaceBreadcrumbItem key={crumb.id} className="hidden @2xl:flex">
+                  <button
+                    type="button"
+                    aria-label={crumb.name}
+                    className="outline-none hover:text-foreground focus-visible:underline"
+                    onClick={() => openFolder(crumb.id)}
+                  >
+                    …
+                  </button>
+                </WorkspaceBreadcrumbItem>,
+              ];
+            }
             const hidden = index < crumbs.length - 2 ? "hidden @2xl:flex" : "";
             const sepHidden = index - 1 < crumbs.length - 2 ? "hidden @2xl:flex" : "";
             return [
               index === 0 ? null : (
                 <WorkspaceBreadcrumbSeparator key={`${crumb.id}-sep`} className={sepHidden} />
               ),
-              <WorkspaceBreadcrumbItem key={crumb.id} current={last} className={hidden}>
+              <WorkspaceBreadcrumbItem
+                key={crumb.id}
+                current={last}
+                className={cn("min-w-0 shrink", hidden)}
+              >
                 {last ? (
                   <span className="truncate">{crumb.name}</span>
                 ) : (

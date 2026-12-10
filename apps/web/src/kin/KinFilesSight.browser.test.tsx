@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   /** Lifting "owners only" answers "who would see it" until it carries the plan. */
   asks: false,
   calls: [] as Array<{ id: string; on: boolean; plan?: string }>,
+  path: [{ id: "F-0", name: "" }] as Array<{ id: string; name: string }>,
 }));
 
 vi.mock(import("./useKinFiles"), async () => {
@@ -26,7 +27,7 @@ vi.mock(import("./useKinFiles"), async () => {
     changedBy: { _tag: "system" },
   };
   const listed = Atom.make(() =>
-    AsyncResult.success({ folder, path: [{ id: "F-0", name: "" }], items: state.items }),
+    AsyncResult.success({ folder, path: state.path, items: state.items }),
   );
   const none = Atom.make(() => AsyncResult.initial());
   return {
@@ -198,5 +199,26 @@ describe("Owners only in Files", () => {
     await expect
       .element(dialog.getByRole("button", { name: /Plans.*Owners only/ }))
       .not.toBeInTheDocument();
+  });
+
+  it("a deep folder keeps its path to the top, the two nearest, and a way to the rest", async () => {
+    state.items = [];
+    state.path = [
+      { id: "F-0", name: "" },
+      { id: "F-a", name: "Quarterly planning 2026" },
+      { id: "F-b", name: "Northern region accounts" },
+      { id: "F-c", name: "Signed contracts archive" },
+    ];
+    await using screen = await page();
+    await expect.element(screen.getByText("Company")).toBeInTheDocument();
+    const nav = [...screen.container.querySelectorAll('nav[aria-label="Files"]')].at(-1)!;
+    const buttons = [...nav.querySelectorAll("button")].map(
+      (one) => one.getAttribute("aria-label") ?? one.textContent,
+    );
+    // The top, "…" opening the nearest hidden folder, then the folder above this one.
+    expect(buttons).toEqual(["Files", "Northern region accounts", "Signed contracts archive"]);
+    expect(nav.textContent).not.toContain("Quarterly planning 2026");
+    expect(nav.textContent).toContain("…");
+    state.path = [{ id: "F-0", name: "" }];
   });
 });
