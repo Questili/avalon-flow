@@ -793,7 +793,7 @@ function EditDialog(props: {
   const [value, setValue] = useState(opened);
   const [busy, setBusy] = useState(false);
   const [tried, setTried] = useState(false);
-  const max = rename ? 80 : note ? 200 : 4096;
+  const max = note ? 200 : Infinity;
   const notReady =
     !note && value.trim() === ""
       ? rename
@@ -851,7 +851,7 @@ function EditDialog(props: {
             id={ids.control}
             type={rename || note ? "text" : "password"}
             value={value}
-            maxLength={max}
+            maxLength={note ? max : undefined}
             placeholder={
               rename
                 ? m(COPY.namePlaceholder)

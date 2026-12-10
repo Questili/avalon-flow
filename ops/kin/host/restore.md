@@ -50,3 +50,18 @@ BACKUP="$DEST/kin-$DAY"
    - Held webhooks the relay kept while the server was down arrive on reconnect (Hold webhooks while offline). `github_recheck` covers anything older than 24 h.
 
 When the restored server looks right, delete the `before-restore-*` directory. To roll back instead: stop the server, `mv "$T3/userdata" "$T3/userdata.failed-restore"`, move `"$aside/userdata"` and `"$aside/service.env"` back into `$T3`, and start it.
+
+## Undoing `kin chats clear-all`
+
+The copy `kin chats clear-all --apply` checked is a whole state folder, so it goes back the same way, from that copy instead of a nightly backup:
+
+```bash
+systemctl --user stop kin-server
+aside="$HOME/.t3/before-restore-$(date +%F-%H%M%S)"
+mkdir -m 700 "$aside" && mv "$HOME/.t3/userdata" "$aside/"
+cp -a "$HOME/kin-clear-all-backup/userdata" "$HOME/.t3/userdata"
+sqlite3 "$HOME/.t3/userdata/statev2.sqlite" 'PRAGMA integrity_check;'   # prints: ok
+systemctl --user start kin-server
+```
+
+The copy's `statev2.sqlite-wal`, if there is one, belongs with it: it moves together with the database. `cp -a` brings back the hard links Files keeps between an attachment and its restore copy where the backup kept them; where it didn't, each comes back as its own file with the same bytes. Undo before starting the server if you can: once it has run, the restore also rolls back everything since the copy was made (new records and payments, and connections' refreshed sign-in tokens, which may then need signing in again). The chats, their files and the agents' last conversations come back as they were before the clear. Check as in step 5, then delete the `before-restore-*` directory.

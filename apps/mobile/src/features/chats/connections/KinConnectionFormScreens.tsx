@@ -202,7 +202,6 @@ function AddForm(props: {
                   accessibilityLabel={m(COPY.nameLabel)}
                   value={shown.label}
                   editable={!busy}
-                  maxLength={80}
                   autoCorrect={false}
                   placeholder={custom ? m(COPY.namePlaceholder) : (service?.label ?? "")}
                   placeholderTextColorClassName="accent-placeholder"
@@ -499,7 +498,7 @@ function EditForm(props: {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const shown = value ?? (props.rename ? (detail?.connection.label ?? "") : "");
-  const valid = shown.trim() !== "" && shown.trim().length <= (props.rename ? 80 : 4096);
+  const valid = shown.trim() !== "";
 
   const save = async (typed?: string) => {
     const text = typed ?? shown;
@@ -556,7 +555,6 @@ function EditForm(props: {
                 value={shown}
                 editable={!busy}
                 autoFocus
-                maxLength={80}
                 autoCorrect={false}
                 returnKeyType="done"
                 placeholder={m(COPY.namePlaceholder)}

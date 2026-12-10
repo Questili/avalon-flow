@@ -155,17 +155,25 @@ export const pictureOrigin = (sql: SqlClient.SqlClient) =>
 
 /**
  * Version `pv` of a picture was made in a turn others read and posted on a reply this person reads
- * now: in its chat, from their join on (`personReads`).
+ * now: in its chat, from their join on (`personReads`). `keptImages`: its images whose chat was
+ * cleared that this person still opens as a reader of then (`KinChatService`), read as that reply.
  */
 const pictureVersionReader = (
   sql: SqlClient.SqlClient,
   personId: KinPersonId | Statement.Fragment,
+  keptImages: ReadonlyArray<string> = [],
 ) =>
-  sql`COALESCE(pv.audience = 'shared' AND EXISTS (SELECT 1 FROM kin_picture_images pi
+  sql`COALESCE(pv.audience = 'shared' AND (EXISTS (SELECT 1 FROM kin_picture_images pi
     JOIN kin_message_attachments pa ON pa.org_id = pi.org_id AND pa.attachment_id = pi.attachment_id
     JOIN kin_messages ON kin_messages.org_id = pa.org_id AND kin_messages.message_id = pa.message_id
     WHERE pi.org_id = pv.org_id AND pi.record_id = pv.record_id AND pi.version = pv.version
-      AND kin_messages.status <> 'deleted' AND ${personReads(sql, typeof personId === "string" ? stableBinding(sql, personId) : personId)}), 0)`;
+      AND kin_messages.status <> 'deleted' AND ${personReads(sql, typeof personId === "string" ? stableBinding(sql, personId) : personId)})${
+        keptImages.length === 0
+          ? sql``
+          : sql` OR EXISTS (SELECT 1 FROM kin_picture_images pi
+            WHERE pi.org_id = pv.org_id AND pi.record_id = pv.record_id AND pi.version = pv.version
+              AND pi.attachment_id IN ${sql.in([...keptImages])})`
+      }), 0)`;
 
 /**
  * Version `pv` of picture doc `r`, for someone below the owner level: unlabelled, and its reply
@@ -175,23 +183,30 @@ const pictureVersionReader = (
 export const pictureVersionSeen = (
   sql: SqlClient.SqlClient,
   personId: KinPersonId | Statement.Fragment,
+  keptImages: ReadonlyArray<string> = [],
 ) =>
-  sql`(NOT ${sensitiveNow(sql)} AND (${pictureVersionReader(sql, personId)}
+  sql`(NOT ${sensitiveNow(sql)} AND (${pictureVersionReader(sql, personId, keptImages)}
     OR (r.team_shared = 1 AND ${placeOn(sql, personId, "sees_docs")})))`;
 
 /** `r` is a picture whose latest version this person reads; a later owner-only one takes it back. */
-const pictureReader = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
+const pictureReader = (
+  sql: SqlClient.SqlClient,
+  personId: KinPersonId | Statement.Fragment,
+  keptImages: ReadonlyArray<string> = [],
+) =>
   sql`(${pictureOrigin(sql)} AND EXISTS (SELECT 1 FROM kin_doc_versions pv
     WHERE pv.org_id = r.org_id AND pv.record_id = r.record_id
       AND pv.version = (SELECT MAX(lv.version) FROM kin_doc_versions lv
         WHERE lv.org_id = r.org_id AND lv.record_id = r.record_id)
-      AND ${pictureVersionSeen(sql, personId)}))`;
+      AND ${pictureVersionSeen(sql, personId, keptImages)}))`;
 
 /** Version `pv` of picture doc `r`, its file and its chat image: its doc and that version seen. */
 export const pictureFileReader = (
   sql: SqlClient.SqlClient,
   personId: KinPersonId | Statement.Fragment,
-) => sql`(${pictureReader(sql, personId)} AND ${pictureVersionSeen(sql, personId)})`;
+  keptImages: ReadonlyArray<string> = [],
+) =>
+  sql`(${pictureReader(sql, personId, keptImages)} AND ${pictureVersionSeen(sql, personId, keptImages)})`;
 
 const isPicture = (sql: SqlClient.SqlClient) =>
   sql`(r.register_id = 'docs' AND ${pictureOrigin(sql)})`;
