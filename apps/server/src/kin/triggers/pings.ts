@@ -29,7 +29,7 @@ import { reaches, storedLabels } from "../memory/sensitivity.ts";
 import { personQuietUntil } from "./quietHold.ts";
 import { retiredOwnerChat } from "../lead/Retirement.ts";
 import { typedSql } from "../chat/keySent.ts";
-import { chasedItemStamp, stampNotice } from "../lead/OutsideContent.ts";
+import { chasedItemStamps, stampNotice } from "../lead/OutsideContent.ts";
 
 const text = Schema.String.check(
   Schema.isTrimmed(),
@@ -297,26 +297,53 @@ const make = Effect.gen(function* () {
             const shares = new Map<string, Result.Result<boolean, SqlError.SqlError>>();
             const sharedChat = (chatId: KinChatId) =>
               once(shares, chatId, chatShared(sql, { orgId, chatId }));
+            // Each of these is one read for the whole sweep, kept current as the sweep stops and
+            // escalates rows, so a sweep's reads don't grow with how many pings are open. CROSS
+            // JOIN walks the open pings first, never every delivery or ledger day ever kept.
+            const pingKey = (person: string, itemId: string) =>
+              `${person.length}:${person}${itemId}`;
+            const open = new Map(
+              (yield* sql<Row>`SELECT * FROM kin_ping_items WHERE org_id = ${orgId} AND stopped_at IS NULL
+                ORDER BY person, item_id`).map((row) => [pingKey(row.person, row.item_id), row]),
+            );
+            const answered = new Set(
+              (yield* sql<{ person: string; itemId: string }>`SELECT DISTINCT d.person,
+                  d.item_id AS "itemId"
+                FROM kin_ping_items i
+                CROSS JOIN kin_ping_deliveries d ON d.org_id = i.org_id AND d.person = i.person
+                  AND d.item_id = i.item_id
+                JOIN kin_messages m ON m.org_id = d.org_id
+                  AND m.chat_id = CASE WHEN json_valid(i.request_json)
+                    THEN json_extract(i.request_json, '$.chatId') END
+                  AND m.author_person_id = d.person
+                  AND ${sql.literal(typedSql("m"))} AND m.status = 'posted'
+                  AND m.seq > d.seq
+                  AND (m.reply_to = d.message_id OR d.item_count = 1)
+                WHERE i.org_id = ${orgId} AND i.stopped_at IS NULL
+                ORDER BY d.person, d.item_id`).map((row) => pingKey(row.person, row.itemId)),
+            );
+            const stopOpen = (r: Request, closed: boolean, resolution?: "closed" | "answered") =>
+              stop(r, now, closed, resolution).pipe(
+                Effect.tap(() =>
+                  Effect.sync(() => {
+                    for (const [key, row] of open)
+                      if (row.item_id === r.itemId && (closed || row.person === r.person))
+                        open.delete(key);
+                  }),
+                ),
+              );
             for (const candidate of candidates) {
               const { row, request: r, closed } = candidate;
-              const current =
-                yield* sql<Row>`SELECT * FROM kin_ping_items WHERE org_id = ${orgId} AND person = ${r.person} AND item_id = ${r.itemId} AND stopped_at IS NULL ORDER BY item_id`;
+              const current = open.get(pingKey(r.person, r.itemId));
               if (
-                !current[0] ||
-                current[0].request_json !== row.request_json ||
-                current[0].first_seq !== row.first_seq
+                !current ||
+                current.request_json !== row.request_json ||
+                current.first_seq !== row.first_seq
               )
                 continue;
-              const replies =
-                yield* sql`SELECT m.message_id FROM kin_messages m JOIN kin_ping_deliveries d
-              ON d.org_id = m.org_id AND d.person = ${r.person} AND d.item_id = ${r.itemId}
-              WHERE m.org_id = ${orgId} AND m.chat_id = ${r.chatId} AND m.author_person_id = ${r.person}
-              AND ${sql.literal(typedSql("m"))} AND m.status = 'posted'
-              AND m.seq > d.seq
-              AND (m.reply_to = d.message_id OR d.item_count = 1) ORDER BY m.seq LIMIT 1`;
 
-              if (closed || replies.length > 0) {
-                yield* stop(r, now, closed);
+              if (closed || answered.has(pingKey(r.person, r.itemId))) {
+                yield* stopOpen(r, closed);
                 continue;
               }
               // Its agent was retired: held, not stopped, so restoring it brings the chase back.
@@ -333,7 +360,7 @@ const make = Effect.gen(function* () {
                 checkOwner(r).pipe(Effect.andThen(validate(r))),
               ).pipe(Effect.result);
               if (valid._tag === "Failure") {
-                if (valid.failure._tag === "KinChatError") yield* stop(r, now, false, "closed");
+                if (valid.failure._tag === "KinChatError") yield* stopOpen(r, false, "closed");
                 yield* Effect.logWarning("Kin ping destination skipped", {
                   orgId,
                   person: r.person,
@@ -347,7 +374,7 @@ const make = Effect.gen(function* () {
                 shared &&
                 (candidate.item === null || !reaches("shared", candidate.item, yield* labels))
               ) {
-                yield* stop(r, now, false, "closed");
+                yield* stopOpen(r, false, "closed");
                 yield* Effect.logInfo("Kin ping withheld: the team may not know its item", {
                   orgId,
                   itemId: r.itemId,
@@ -359,6 +386,41 @@ const make = Effect.gen(function* () {
               batch.push({ ...candidate, audience: shared ? "chat" : "owner" });
               batches.set(key, batch);
             }
+            const chased = [...batches.values()].flat();
+            const chasedItems = [...new Set(chased.map(({ request }) => request.itemId))];
+            const stampOf =
+              chased.length === 0
+                ? new Map<string, string | undefined>()
+                : yield* chasedItemStamps(
+                    orgId,
+                    chased.map(({ request, item }) => ({
+                      id: request.itemId,
+                      sourceEvent: item?.head.source_event,
+                    })),
+                  ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+            const escalated = new Set(
+              chasedItems.length === 0
+                ? []
+                : (yield* sql<{
+                    itemId: string;
+                  }>`SELECT item_id AS "itemId" FROM kin_ping_escalations
+                    WHERE org_id = ${orgId} AND item_id IN ${sql.in(chasedItems)} ORDER BY item_id`).map(
+                    (one) => one.itemId,
+                  ),
+            );
+            const sentToday = new Set(
+              chasedItems.length === 0
+                ? []
+                : (yield* sql<{
+                    person: string;
+                    itemId: string;
+                  }>`SELECT l.person, l.item_id AS "itemId"
+                    FROM kin_ping_items i
+                    CROSS JOIN kin_ping_ledger l ON l.org_id = i.org_id AND l.person = i.person
+                      AND l.item_id = i.item_id AND l.day = ${day}
+                    WHERE i.org_id = ${orgId} AND i.stopped_at IS NULL
+                    ORDER BY l.person, l.item_id`).map((one) => pingKey(one.person, one.itemId)),
+            );
             for (const candidates of batches.values()) {
               const person = candidates[0]!.request.person;
               const quiet =
@@ -370,22 +432,14 @@ const make = Effect.gen(function* () {
               let body = "Reminder: next step below.";
               for (const candidate of candidates) {
                 const { row, request: r, handle } = candidate;
-                const stamp = yield* chasedItemStamp(
-                  orgId,
-                  r.itemId,
-                  candidate.item?.head.source_event,
-                ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-                const pending =
-                  yield* sql`SELECT person FROM kin_ping_items WHERE org_id = ${orgId} AND person = ${r.person} AND item_id = ${r.itemId} AND stopped_at IS NULL ORDER BY person`;
-                if (!pending.length) continue;
+                const stamp = stampOf.get(r.itemId);
+                if (!open.has(pingKey(r.person, r.itemId))) continue;
                 let escalatedAt: number | null = null;
-                const escalation =
-                  yield* sql`SELECT waiting_id FROM kin_ping_escalations WHERE org_id = ${orgId} AND item_id = ${r.itemId} ORDER BY item_id`;
                 // The escalation quotes the item to the owner: never where anyone else reads.
                 if (
                   row.first_day !== null &&
                   row.first_day < day &&
-                  !escalation.length &&
+                  !escalated.has(r.itemId) &&
                   !(yield* sharedChat(r.ownerChatId))
                 ) {
                   const notice = yield* chat.notice({
@@ -405,11 +459,10 @@ const make = Effect.gen(function* () {
                     );
                   escalatedAt = now;
                   yield* sql`INSERT INTO kin_ping_escalations (org_id, item_id, waiting_id, escalated_at) VALUES (${orgId}, ${r.itemId}, ${notice.waiting.waitingId}, ${now}) ON CONFLICT DO NOTHING RETURNING item_id`;
+                  escalated.add(r.itemId);
                 }
                 if (quiet) continue;
-                const sent =
-                  yield* sql`SELECT item_id FROM kin_ping_ledger WHERE org_id = ${orgId} AND person = ${r.person} AND item_id = ${r.itemId} AND day = ${day} ORDER BY item_id`;
-                if (!sent.length) {
+                if (!sentToday.has(pingKey(r.person, r.itemId))) {
                   const line = `\n${quoted(`${r.itemId}: ${r.nextStep}`)}`;
                   if (body.length + line.length > KIN_MESSAGE_BODY_MAX_LENGTH) continue;
                   body += line;
@@ -433,6 +486,7 @@ const make = Effect.gen(function* () {
                 yield* sql`INSERT INTO kin_ping_deliveries (org_id, person, item_id, message_id, seq, item_count)
               VALUES (${orgId}, ${r.person}, ${r.itemId}, ${message.messageId}, ${message.seq}, ${batch.length}) ON CONFLICT DO NOTHING RETURNING item_id`;
                 yield* sql`INSERT INTO kin_ping_ledger (org_id, person, item_id, day, pinged_at, escalated_at) VALUES (${orgId}, ${r.person}, ${r.itemId}, ${day}, ${now}, ${escalatedAt}) ON CONFLICT DO NOTHING RETURNING item_id`;
+                sentToday.add(pingKey(r.person, r.itemId));
                 yield* sql`UPDATE kin_ping_items SET first_day = COALESCE(first_day, ${day}), first_seq = COALESCE(first_seq, ${message.seq}) WHERE org_id = ${orgId} AND person = ${r.person} AND item_id = ${r.itemId}`;
               }
             }
