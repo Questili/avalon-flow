@@ -5,7 +5,6 @@ import * as NodePath from "node:path";
 
 import {
   KIN_CODING_AGENT_UNNAMED,
-  KIN_FILES_OPEN_MAX_BYTES,
   KIN_FILES_ROUTE,
   KinChatError,
   type KinAttachment,
@@ -89,19 +88,21 @@ import {
   type FilesActor,
   filingRole,
   type Kind,
+  ownSight,
   peopleOf,
   reachIn,
   released,
   roleRecord,
   type Row,
+  sameSight,
   sees,
   trashedIn,
   TRASH_MS,
   type Viewer,
 } from "./visibility.ts";
 
-/** A restore copy is kept for files up to this size (the design's figure). */
-const COPY_MAX_BYTES = KIN_FILES_OPEN_MAX_BYTES;
+/** The largest file an agent saves in one go ("That file is too large to save."). */
+const SAVE_MAX_BYTES = 100 * 1024 * 1024;
 /** The changes that make a version of a file: who could open it then is kept on each. */
 const VERSION_OPS: ReadonlySet<string> = new Set(["make", "write", "copy"]);
 /** One disk step for a tap; past it the tap says so and the check looks again. An assumption. */
@@ -642,7 +643,6 @@ export function build(
     source: { readonly path: string; readonly name: string; readonly linkable: boolean },
     content: { readonly sha256: string; readonly bytes: number },
   ) {
-    if (content.bytes > COPY_MAX_BYTES) return undefined;
     const held = yield* copyOf(orgId, content.sha256);
     const leaving = dropping.has(`${orgId}/${content.sha256}`);
     // A copy whose removal may still land is never adopted: the content gets a fresh one, and
@@ -2141,8 +2141,8 @@ export function build(
 
   /**
    * A file's bytes for the bytes route, for this requester as they are now: a live file they may
-   * open, by its restore copy. One too big to keep a copy of isn't served yet (that needs a pinned,
-   * checked handle): its reader is told so. Anything else is none, as a file that isn't there.
+   * open, by its restore copy, whatever its size (the route streams it). Anything else is none, as
+   * a file that isn't there.
    */
   const bytesFor = Effect.fn("KinFiles.bytesFor")(function* (
     orgId: KinOrgId,
@@ -2155,11 +2155,9 @@ export function build(
     if (chain === undefined || row === undefined || row.kind !== "file" || trashedIn(chain))
       return undefined;
     const copy = yield* copyOf(orgId, row.sha256);
-    if (copy !== undefined && copy.bytes <= COPY_MAX_BYTES)
-      return { _tag: "bytes" as const, path: copy.path, name: row.name, bytes: copy.bytes };
-    return (copy?.bytes ?? row.bytes ?? 0) > COPY_MAX_BYTES
-      ? { _tag: "tooLarge" as const }
-      : undefined;
+    return copy === undefined
+      ? undefined
+      : { _tag: "bytes" as const, path: copy.path, name: row.name, bytes: copy.bytes };
   });
   const readForAgent = Effect.fn("KinFiles.readForAgent")(function* (
     orgId: KinOrgId,
@@ -3279,10 +3277,9 @@ export function build(
       const id = top ? fileId : yield* freshId(draft);
       indexed.set(key, id);
       const source = { path: NodePath.join(slot, ...entry.parts.slice(1)), name, linkable: false };
-      const content =
-        entry.info.isFile() && entry.info.size <= BigInt(COPY_MAX_BYTES)
-          ? yield* sha256Of(source.path).pipe(Effect.mapError(asChatError))
-          : undefined;
+      const content = entry.info.isFile()
+        ? yield* sha256Of(source.path).pipe(Effect.mapError(asChatError))
+        : undefined;
       if (content !== undefined) yield* keepCopy(orgId, source, content);
       const fields = {
         fileId: id,
@@ -4010,6 +4007,8 @@ export function build(
       /** The outside mark the bytes carry (a mirrored doc's version), else the turn's own. */
       readonly outside?: string;
       readonly broughtBack?: boolean;
+      /** `source` is Files' or the store's own and never changes: its copy is a link to it. */
+      readonly linkable?: boolean;
     } = {},
   ) {
     const { orgId } = draft;
@@ -4025,7 +4024,11 @@ export function build(
     const target = yield* placeOf(orgId, chain);
     const content = yield* sha256Of(source).pipe(Effect.mapError(asChatError));
     if (row.sha256 === content.sha256 && extra.docVersion === undefined) return;
-    yield* keepCopy(orgId, { path: source, name: row.name, linkable: false }, content);
+    yield* keepCopy(
+      orgId,
+      { path: source, name: row.name, linkable: extra.linkable === true },
+      content,
+    );
     const outside = extra.outside ?? (yield* outsideTurnStamp(orgId, actor));
     const dropsMark =
       outside === undefined &&
@@ -4107,7 +4110,11 @@ export function build(
     batchId: string,
     chain: ReadonlyArray<Row>,
     source: string,
-    extra: { readonly docVersion?: number; readonly outside?: string } = {},
+    extra: {
+      readonly docVersion?: number;
+      readonly outside?: string;
+      readonly linkable?: boolean;
+    } = {},
   ) {
     const draft = draftOf(orgId);
     yield* planWrite(draft, actor, batchId, chain, source, extra);
@@ -4154,7 +4161,10 @@ export function build(
     const over = shown !== undefined && (yield* kept(shown.at(-1)!)) ? shown : undefined;
     const beside = "id" in target && !(yield* kept(row));
     const folder = beside ? chain.slice(0, -1) : chain;
-    const reach = reachOf(over ?? folder);
+    // A save that lands beside a file it would have saved over takes that file's own sight.
+    const lender = beside ? chain : over === undefined ? shown : undefined;
+    const lent = lender?.at(-1);
+    const reach = reachOf(over ?? lender ?? folder);
     // Sensitive reads keep no kind, so none is taken for money: only the owners' folders take it.
     if (!reach.owners && (yield* turnSensitive(orgId, actor.wakeupId)))
       return yield* refused("This turn saw private information and can't save a file here.");
@@ -4172,6 +4182,7 @@ export function build(
       name,
       mimeType,
       replace,
+      sight: lent === undefined ? undefined : ownSight(lent),
     };
   });
 
@@ -4200,7 +4211,7 @@ export function build(
         ? {
             message: `Saved as a new file, “${name}”, beside it: Avalon Flow keeps no copy of that file to bring back, so it was left as it is.`,
           }
-        : requestedName !== null && createdName !== requestedName
+        : requestedName !== null && nameKey(createdName) !== nameKey(requestedName)
           ? {
               message: `Saved as “${name}”, beside “${requestedName}” there, which was left as it is.`,
             }
@@ -4223,7 +4234,7 @@ export function build(
     const first = yield* savePlace(orgId, actor, target);
     if ("id" in target && first.row.sha256 !== target.revision) return yield* changedRevision;
     const data = yield* prepare(first.mimeType);
-    if (data.byteLength > COPY_MAX_BYTES) return yield* invalid("That file is too large to save.");
+    if (data.byteLength > SAVE_MAX_BYTES) return yield* invalid("That file is too large to save.");
     const staged = NodePath.join(yield* stagingDir(orgId), NodeCrypto.randomUUID());
     const contents = NodeCrypto.createHash("sha256").update(data).digest("hex");
     const remove = () =>
@@ -4261,6 +4272,7 @@ export function build(
                 landed.row.ownersOnly !== place.row.ownersOnly ||
                 landed.row.untrusted !== place.row.untrusted ||
                 landed.replace !== place.replace ||
+                !sameSight(landed.sight, place.sight) ||
                 landed.name !== place.name ||
                 landed.mimeType !== place.mimeType ||
                 exceeds(reachOf(place.chain), reachOf(landed.chain))
@@ -4271,6 +4283,7 @@ export function build(
             if (place.replace) {
               yield* planWrite(draft, current, batchId, place.chain, staged, {
                 allowOutsideSave: true,
+                linkable: true,
               });
               yield* runGuarded(draft.steps, recheck);
               return saved(place.row.fileId, place.name, contents);
@@ -4280,9 +4293,9 @@ export function build(
               current,
               batchId,
               place.chain,
-              { kind: "file", name: place.name, mimeType: place.mimeType },
+              { kind: "file", name: place.name, mimeType: place.mimeType, ...place.sight },
               "make",
-              { path: staged, name: place.name, linkable: false },
+              { path: staged, name: place.name, linkable: true },
               requestedName !== null || "id" in target ? "agent-save" : "numbered",
               true,
             );

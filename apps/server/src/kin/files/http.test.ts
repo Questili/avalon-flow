@@ -29,14 +29,7 @@ import { KinServer, type Services as KinServices } from "../KinServer.ts";
 import { aroundChildOpen, useDescriptorBackend } from "../openBeneath.ts";
 import { KinFiles } from "./KinFiles.ts";
 import { filesTest, itemOf, meera, orgId, owner, rhea, setup } from "./files.testkit.ts";
-import {
-  downloadFile,
-  fileForRequester,
-  fileHeaders,
-  layer as filesRoute,
-  TOO_LARGE,
-  tooLarge,
-} from "./http.ts";
+import { downloadFile, fileForRequester, fileHeaders, layer as filesRoute } from "./http.ts";
 
 const test = filesTest();
 
@@ -294,15 +287,50 @@ describe("Files bytes", () => {
       yield* ask("GET", (request, response) => response.once("data", () => request.destroy()));
       assert.strictEqual(openOnCopy(), 0);
     }));
-  test("R4. a file too large to keep a copy of tells its reader so in plain text, never its bytes", () =>
-    Effect.sync(() => {
-      const response = tooLarge();
-      assert.strictEqual(response.status, 413);
-      assert.strictEqual(response.headers["cache-control"], "no-store");
-      assert.strictEqual(response.headers["x-content-type-options"], "nosniff");
-      assert.strictEqual(
-        response.body._tag === "Uint8Array" ? new TextDecoder().decode(response.body.body) : "",
-        TOO_LARGE,
+  test("a file over 100 MB keeps its copy and downloads, streamed from it", () =>
+    Effect.gen(function* () {
+      const { files, roleOf, stateDir } = yield* setup;
+      const company = yield* roleOf("company");
+      const size = 100 * 1024 * 1024 + 1;
+      // Sparse: the test writes few real bytes for it.
+      const pending = NodePath.join(stateDir, "pending", "pending-archive");
+      NodeFS.writeFileSync(pending, "");
+      NodeFS.truncateSync(pending, size);
+      const uploaded = yield* files.upload(
+        orgId,
+        owner,
+        company,
+        [
+          {
+            type: "file",
+            id: "pending-archive",
+            name: "Archive.txt",
+            mimeType: "text/plain",
+            sizeBytes: size,
+          },
+        ],
+        "session:test",
       );
+      const item = itemOf(uploaded);
+      const file = yield* fileForRequester(
+        files,
+        session([AuthKinChatScope]),
+        as(meera),
+        orgId,
+        item.id,
+      );
+      if (file?._tag !== "bytes") return yield* Effect.die("A file this size must still download.");
+      assert.strictEqual(file.bytes, size);
+      const response = yield* downloadFile(file, NodePath.join(stateDir, "attachments")).pipe(
+        Effect.provide(Layer.mergeAll(NodeHttpPlatform.layer, NodeServices.layer)),
+      );
+      assert.strictEqual(response.body._tag, "Stream");
+      const web = HttpServerResponse.toWeb(response);
+      assert.strictEqual(web.headers.get("content-length"), String(size));
+      // The first piece is enough: the rest streams the same way.
+      const reader = web.body!.getReader();
+      const first = yield* Effect.promise(() => reader.read());
+      assert.isAbove(first.value?.byteLength ?? 0, 0);
+      yield* Effect.promise(() => reader.cancel());
     }));
 });

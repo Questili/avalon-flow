@@ -4,11 +4,12 @@ import * as NodePath from "node:path";
 
 import { assert } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import type { Success } from "effect/Effect";
 import * as Ref from "effect/Ref";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { KIN_FILES_OPEN_MAX_BYTES, KinChatError, KinFileItem, KinOrgId } from "@t3tools/contracts";
+import { KinChatError, KinFileItem, KinOrgId } from "@t3tools/contracts";
 import { resolveAttachmentPathById } from "../../attachmentStore.ts";
 import { KinDocRenderer } from "../gendocs/render.ts";
 import {
@@ -365,7 +366,7 @@ test("techlead 2: after two agent saves over a person's upload, any earlier vers
     assert.strictEqual((yield* files.own.chainOf(orgId, original.id)).at(-1)!.audience, audience);
     itemOf(yield* files.bringBack(orgId, member, original.id, after[1]!.id));
     assert.strictEqual(yield* text(), "Agent's second");
-    // Its copy gone (past its days, or too large to keep): it says so and nothing comes back.
+    // Its copy gone, whatever took it: it says so and nothing comes back.
     yield* sql`DELETE FROM kin_file_copies WHERE org_id = ${orgId} AND sha256 NOT IN
       (SELECT sha256 FROM kin_files WHERE org_id = ${orgId} AND sha256 IS NOT NULL)`;
     const gone = (yield* lines()).find((line) => line.id === after[2]!.id);
@@ -406,12 +407,15 @@ const roundFour = Effect.fn("test.roundFour")(function* () {
   return { files, sql, upload, stateDir, parentId, shaOf, keptCopy, byName, uncopied };
 });
 
-test("techlead round four: an agent's save by name never lands on an upload too large to keep a copy of", () =>
+/** Past the 100 MB Files once kept no copy of; sparse, so the test writes few real bytes. */
+const OVER_THE_OLD_CAP = 100 * 1024 * 1024 + 1;
+
+test("an upload over 100 MB keeps its copy: an agent's saves land on it, and Versions brings the person's back", () =>
   Effect.gen(function* () {
     const { files, stateDir, parentId, shaOf, keptCopy, byName } = yield* roundFour();
     const pending = NodePath.join(stateDir, "pending", "pending-contract");
     NodeFS.writeFileSync(pending, "");
-    NodeFS.truncateSync(pending, KIN_FILES_OPEN_MAX_BYTES + 1);
+    NodeFS.truncateSync(pending, OVER_THE_OLD_CAP);
     const contract = itemOf(
       yield* files.upload(
         orgId,
@@ -423,21 +427,31 @@ test("techlead round four: an agent's save by name never lands on an upload too 
             id: "pending-contract",
             name: "Contract.txt",
             mimeType: "text/plain",
-            sizeBytes: KIN_FILES_OPEN_MAX_BYTES + 1,
+            sizeBytes: OVER_THE_OLD_CAP,
           },
         ],
         "session:test",
       ),
     );
     const contractSha = yield* shaOf(contract.id);
-    assert.isFalse(yield* keptCopy(contractSha));
-    const draft = yield* byName("contract.txt", "Agent's contract");
-    assert.notStrictEqual(draft.id, contract.id);
-    assert.strictEqual(draft.name, "contract (agent draft).txt");
-    assert.strictEqual(
-      draft.message,
-      "Saved as “contract (agent draft).txt”, beside “contract.txt” there, which was left as it is.",
+    assert.isTrue(yield* keptCopy(contractSha));
+    const byNameSave = yield* byName("contract.txt", "Agent's contract");
+    assert.strictEqual(byNameSave.id, contract.id);
+    assert.isUndefined(byNameSave.message);
+    const byIdSave = yield* files.saveForAgent(
+      orgId,
+      Effect.succeed(meeraAgent),
+      { id: contract.id, revision: byNameSave.revision },
+      "by id",
+      words("Agent's contract, by id"),
     );
+    assert.strictEqual(byIdSave.id, contract.id);
+    assert.isUndefined(byIdSave.message);
+    const made = (yield* files.activity(orgId, member, { fileId: contract.id })).changes.find(
+      (line) => line.op === "make",
+    );
+    assert.strictEqual(made?.copy, "kept");
+    itemOf(yield* files.bringBack(orgId, member, contract.id, made!.id));
     assert.strictEqual(yield* shaOf(contract.id), contractSha);
   }));
 
@@ -448,6 +462,10 @@ test("techlead round four: an agent's save by name never lands on a file whose c
     const beside = yield* byName("Brief.txt", "Agent's brief");
     assert.notStrictEqual(beside.id, brief.id);
     assert.strictEqual(beside.name, "Brief (agent draft).txt");
+    assert.strictEqual(
+      beside.message,
+      "Saved as “Brief (agent draft).txt”, beside “Brief.txt” there, which was left as it is.",
+    );
     assert.strictEqual(yield* shaOf(brief.id), sha);
   }));
 
@@ -492,6 +510,158 @@ test("techlead round four: with a copy kept, an agent's save by name lands on th
     assert.strictEqual(
       (yield* files.readForAgent(orgId, meeraAgent, { id: notes.id }, 0)).text,
       "Maya's notes",
+    );
+  }));
+
+test("a save by id that lands beside a file Files keeps no copy of takes that file's own label, on every reader", () =>
+  Effect.gen(function* () {
+    const { files, sql, upload } = yield* setup;
+    const parentId = yield* clientFolder(files, sql);
+    // Kept to the owners by its own label, in a client's folder Meera sees; its copy is gone.
+    const brief = yield* upload(owner, parentId, "Brief.txt", "The team's brief");
+    const terms = yield* upload(owner, parentId, "Terms.txt", "Owner's terms");
+    itemOf(yield* files.label(orgId, owner, terms.id, "owners"));
+    const [row] = yield* sql<{ sha: string }>`SELECT sha256 AS sha FROM kin_files
+      WHERE org_id = ${orgId} AND file_id = ${terms.id}`;
+    yield* sql`DELETE FROM kin_file_copies WHERE org_id = ${orgId} AND sha256 = ${row!.sha}`;
+    const rheaAgent = { ...agent, forPerson: rhea } as Extract<FilesActor, { _tag: "agent" }>;
+    const saved = yield* files.saveForAgent(
+      orgId,
+      Effect.succeed(rheaAgent),
+      { id: terms.id, revision: row!.sha },
+      "by id",
+      words("Owner's terms, revised"),
+    );
+    assert.notStrictEqual(saved.id, terms.id);
+    assert.strictEqual((yield* files.get(orgId, owner, { id: saved.id })).item.audience, "owners");
+    // Meera sees the folder, and nothing of the new file: not listed, opened, downloaded or read.
+    const listed = (yield* files.list(orgId, member, { folderId: parentId })).items;
+    assert.deepStrictEqual(
+      listed.map((item) => item.id),
+      [brief.id],
+    );
+    assert.strictEqual(
+      (yield* failure(files.get(orgId, member, { id: saved.id }))).reason,
+      "not_found",
+    );
+    assert.isUndefined(
+      yield* files.bytesFor(orgId, { _tag: "person", personId: meera, ownTap: false }, saved.id),
+    );
+    assert.strictEqual(
+      (yield* failure(files.readForAgent(orgId, meeraAgent, { id: saved.id }, 0))).reason,
+      "not_found",
+    );
+  }));
+
+/** Meera reaches nothing of `id` on any reader: listed, opened, downloaded or read by her agent. */
+const hiddenFromMeera = Effect.fn("test.hiddenFromMeera")(function* (
+  files: KinFiles["Service"],
+  parentId: string,
+  id: string,
+) {
+  const listed = (yield* files.list(orgId, member, { folderId: parentId })).items;
+  assert.isFalse(
+    listed.some((item) => item.id === id),
+    "listed",
+  );
+  assert.strictEqual((yield* failure(files.get(orgId, member, { id }))).reason, "not_found");
+  assert.isUndefined(
+    yield* files.bytesFor(orgId, { _tag: "person", personId: meera, ownTap: false }, id),
+  );
+  assert.strictEqual(
+    (yield* failure(files.readForAgent(orgId, meeraAgent, { id }, 0))).reason,
+    "not_found",
+  );
+  return listed.map((item) => item.id);
+});
+/** A file of the owner's in `parentId` whose copy is gone. */
+const uncopiedOf = Effect.fn("test.uncopiedOf")(function* (
+  t: Success<typeof setup>,
+  parentId: string,
+  name: string,
+) {
+  const item = yield* t.upload(owner, parentId, name, `The owner's ${name}`);
+  yield* t.sql`DELETE FROM kin_file_copies WHERE org_id = ${orgId} AND sha256 = (SELECT sha256
+    FROM kin_files WHERE org_id = ${orgId} AND file_id = ${item.id})`;
+  return item;
+});
+const ownersAgent = { ...agent, forPerson: rhea } as Extract<FilesActor, { _tag: "agent" }>;
+
+test("a save by name that lands beside a labelled file Files keeps no copy of takes its label, on every reader", () =>
+  Effect.gen(function* () {
+    const t = yield* setup;
+    const { files, sql, upload } = t;
+    const parentId = yield* clientFolder(files, sql);
+    const brief = yield* upload(owner, parentId, "Brief.txt", "The team's brief");
+    const terms = yield* uncopiedOf(t, parentId, "Terms.txt");
+    itemOf(yield* files.label(orgId, owner, terms.id, "owners"));
+    const saved = yield* files.saveForAgent(
+      orgId,
+      Effect.succeed(ownersAgent),
+      { parentId, name: "Terms.txt" },
+      "beside by name",
+      words("Owner's terms, revised"),
+    );
+    assert.strictEqual(saved.name, "Terms (agent draft).txt");
+    assert.strictEqual((yield* files.get(orgId, owner, { id: saved.id })).item.audience, "owners");
+    assert.deepStrictEqual(yield* hiddenFromMeera(files, parentId, saved.id), [brief.id]);
+  }));
+
+test("a turn that read the owners' lands beside an untrusted file under Money, Files keeping no copy, and stays kept from Money's people", () =>
+  Effect.gen(function* () {
+    const t = yield* setup;
+    const { files, sql, upload, roleOf } = t;
+    // Meera has Clients and Money: she opens a client's folder filed under Money.
+    yield* sql`UPDATE kin_people SET sees_clients = 1, sees_money = 1
+      WHERE org_id = ${orgId} AND person_id = ${meera}`;
+    const parentId = yield* clientFolder(files, sql);
+    yield* files.move(orgId, owner, [parentId], yield* roleOf("money"), "keepNarrow");
+    const rates = yield* upload(owner, parentId, "Rates.txt", "Our rates");
+    // What came from outside is no money's: the owners' alone, under Money too.
+    const bill = yield* uncopiedOf(t, parentId, "Bill.txt");
+    yield* sql`UPDATE kin_files SET untrusted = 1 WHERE org_id = ${orgId} AND file_id = ${bill.id}`;
+    yield* hiddenFromMeera(files, parentId, bill.id);
+    yield* sql`INSERT INTO kin_wakeup_sensitive_reads (org_id, wakeup_id, read_at)
+      VALUES (${orgId}, ${ownersAgent.wakeupId}, 1)`;
+    const saved = yield* files.saveForAgent(
+      orgId,
+      Effect.succeed(ownersAgent),
+      { parentId, name: "Bill.txt" },
+      "beside untrusted",
+      words("The bill, with what the turn read"),
+    );
+    assert.strictEqual(saved.name, "Bill (agent draft).txt");
+    assert.deepStrictEqual(yield* hiddenFromMeera(files, parentId, saved.id), [rates.id]);
+  }));
+
+test("a save by name that lands beside a file whose sight changes before it is written is refused, never wider", () =>
+  Effect.gen(function* () {
+    const t = yield* setup;
+    const { files, sql } = t;
+    const parentId = yield* clientFolder(files, sql);
+    const plan = yield* uncopiedOf(t, parentId, "Plan.txt");
+    // The third ask is the check just before the write: the owner labels the file then.
+    let asked = 0;
+    const authorize = Effect.gen(function* () {
+      asked += 1;
+      if (asked === 3)
+        yield* sql`UPDATE kin_files SET audience = 'owners'
+          WHERE org_id = ${orgId} AND file_id = ${plan.id}`.pipe(Effect.orDie);
+      return ownersAgent;
+    });
+    const refused = yield* failure(
+      files.saveForAgent(
+        orgId,
+        authorize,
+        { parentId, name: "Plan.txt" },
+        "raced",
+        words("A plan"),
+      ),
+    );
+    assert.strictEqual(refused.reason, "conflict");
+    assert.lengthOf(
+      yield* sql`SELECT 1 FROM kin_files WHERE org_id = ${orgId} AND name LIKE 'Plan (agent draft)%'`,
+      0,
     );
   }));
 

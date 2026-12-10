@@ -297,6 +297,7 @@ export const withUpkeep = (core: FilesCore) => {
           const wrote = yield* withSource(orgId, doc, file, (source) =>
             replaceBytes(orgId, actor, batch(), chain, source.path, {
               docVersion: doc.version,
+              linkable: source.linkable,
               ...(doc.outsideSource === null ? {} : { outside: doc.outsideSource }),
             }).pipe(Effect.as(true)),
           );
