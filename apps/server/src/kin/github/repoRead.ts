@@ -16,6 +16,15 @@ import * as Reach from "../lead/Reach.ts";
 import { boundIssue } from "./boundIssue.ts";
 import { boundReview } from "./boundReview.ts";
 import { askerOf, maySee } from "./reviewAsk.ts";
+import {
+  againAfter,
+  CALL_MS,
+  CallDeadline,
+  outsideReason,
+  reasonFor,
+  withOutsideReason,
+  withTries,
+} from "../connections/outsideFailure.ts";
 
 /**
  * `kin_github_read`: a folder, a file or a code search in a repo Kin's GitHub App is installed on,
@@ -96,6 +105,9 @@ export const READ_REFUSAL = {
   refused: (minutes: number | undefined) =>
     `GitHub refused Avalon Flow's requests for now${minutes === undefined ? "" : `; it takes them again in about ${minutes} minutes`}: tell them so, and to ask again then. ${NOTHING}`,
   unreachable: `Avalon Flow couldn't reach GitHub just now. ${NOTHING}`,
+  ranOut: `GitHub didn't finish within a minute, so Avalon Flow stopped waiting. ${NOTHING} You can ask again.`,
+  ranOutDeep: `GitHub didn't send that part within a minute: everything before it in the file comes first, so a part this far in can't be reached on this line. ${NOTHING} Search the repo for what you need instead.`,
+  refusedRead: (status: number) => `GitHub refused that read (HTTP ${status}). ${NOTHING}`,
   missing: (repo: string, path: string, ref: string) =>
     `${repo} has nothing at ${path === "" ? "its top" : path} on ${ref}: list the folder above it, or check the ref. ${NOTHING}`,
   ended: `This turn ended before the read finished. ${NOTHING}`,
@@ -326,13 +338,61 @@ export const readRepo = Effect.fn("KinGitHubRepoRead.read")(function* (
   const reader = yield* app.reader(named);
   if (reader === undefined) return yield* refuse(READ_REFUSAL.unreached(named));
 
+  // Every request of this one read shares its minute; one GitHub was briefly unable to answer
+  // is made again within it.
+  const deadline = (yield* Clock.currentTimeMillis) + CALL_MS;
+  let outOfTime = false;
+  const again = (answer: KinGitHubAppRead) =>
+    againAfter(
+      answer.status === 0
+        ? { reason: "unreachable" }
+        : { reason: "answered", status: answer.status, retryAfter: answer.headers["retry-after"] },
+      true,
+    );
+  const read = (
+    target: string,
+    options: { readonly accept?: string; readonly limit: number; readonly skip?: number },
+  ) =>
+    withTries(
+      reader.get(target, options).pipe(
+        Effect.filterOrFail(
+          (answer) => again(answer) === undefined,
+          (answer) => answer,
+        ),
+      ),
+      {
+        read: true,
+        again,
+        exhausted: (answer) => answer,
+        ranOut: (): KinGitHubAppRead => {
+          outOfTime = true;
+          return { status: 0, headers: {}, bytes: new Uint8Array(), cut: false };
+        },
+      },
+    ).pipe(
+      Effect.catch((answer) => Effect.succeed(answer)),
+      Effect.provideService(CallDeadline, deadline),
+    );
   const get = (target: string, headers?: Record<string, string>, limit = META_LIMIT) =>
-    reader
-      .get(target, { limit, ...(headers?.Accept === undefined ? {} : { accept: headers.Accept }) })
-      .pipe(Effect.map(asApi));
+    read(target, {
+      limit,
+      ...(headers?.Accept === undefined ? {} : { accept: headers.Accept }),
+    }).pipe(Effect.map(asApi));
   const failed = Effect.fn("KinGitHubRepoRead.failed")(function* (answer: ApiAnswer) {
     if (moved(answer.status)) return yield* refuse(READ_REFUSAL.moved(named));
+    if (outOfTime)
+      return yield* refuse(
+        (input.from ?? 0) > 0 ? READ_REFUSAL.ranOutDeep : READ_REFUSAL.ranOut,
+        "unavailable",
+      );
     const refused = refusedFor(answer, yield* Clock.currentTimeMillis);
+    const said = reasonFor(answer.status, outsideReason(answer.body));
+    if (refused === undefined && said !== undefined) {
+      yield* markOutside(lead, "github");
+      return yield* refuse(
+        withOutsideReason(READ_REFUSAL.refusedRead(answer.status), "GitHub", said),
+      );
+    }
     if (refused === undefined) return yield* refuse(READ_REFUSAL.unreachable, "unavailable");
     const now = yield* Clock.currentTimeMillis;
     return yield* refuse(
@@ -526,7 +586,7 @@ export const readRepo = Effect.fn("KinGitHubRepoRead.read")(function* (
     // The byte before it is read too, to tell whether `from` starts a line.
     const asked = input.from ?? 0;
     const before = asked > 0 ? 1 : 0;
-    const raw = yield* reader.get(contents, {
+    const raw = yield* read(contents, {
       accept: "application/vnd.github.raw",
       limit: RAW_WINDOW + before,
       skip: asked - before,

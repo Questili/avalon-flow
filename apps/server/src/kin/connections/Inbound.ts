@@ -1,3 +1,4 @@
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as Stream from "effect/Stream";
@@ -8,6 +9,7 @@ import type * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import { CONNECTION_LIMITS } from "./limits.ts";
+import { ERROR_BODY_BYTES, firstBytes, jsonOf } from "./outsideFailure.ts";
 
 /** What a connection's own credential reads as wherever its server echoes it back. */
 const CREDENTIAL_MARKER = "[credential removed]";
@@ -122,6 +124,35 @@ const tooLarge = (request: HttpClientRequest.HttpClientRequest) =>
 const BODILESS = new Set([204, 205, 304]);
 
 /**
+ * Counts, while one call ran, the requests it handed to the connection (`sent`) and the answers
+ * the connection gave (`count`). No request handed on proves the call never left. A call that got
+ * any answer reached the server, whatever failed after: a reply to the server's ping, sent
+ * mid-call, can find the connection refused.
+ */
+export const Answered = Context.Reference<{ count: number; sent: number } | undefined>(
+  "t3/kin/connections/Inbound/Answered",
+  { defaultValue: () => undefined },
+);
+
+/**
+ * A refusal whose JSON body isn't JSON-RPC, as one the MCP client reads: the body itself as the
+ * error's data, so its reason isn't dropped. A JSON-RPC body passes unchanged. One cut short at
+ * `ERROR_BODY_BYTES`, or no JSON at all, is never handed on: only its status, and Kin's own line
+ * then says the rest.
+ */
+const asRpcError = (bytes: Uint8Array, status: number) => {
+  const body = jsonOf(bytes);
+  if (Predicate.hasProperty(body, "jsonrpc")) return bytes;
+  return new TextEncoder().encode(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id: null,
+      error: { code: 0, message: "", data: body === undefined ? { status } : body },
+    }),
+  );
+};
+
+/**
  * Every reply from a connection passes here before the MCP client reads it: the connection's
  * credential is replaced in it, so no echo reaches a span, a log, a row or a model. `pages`
  * gets each `tools/list` reply as sent, bounded as the client bounds it.
@@ -132,6 +163,20 @@ export const inbound = (
   pages?: Array<ListedPage>,
 ) =>
   http.pipe(
+    HttpClient.tapRequest(() =>
+      Effect.gen(function* () {
+        const seen = yield* Answered;
+        if (seen !== undefined) seen.sent++;
+      }),
+    ),
+    HttpClient.transformResponse(
+      Effect.tap(() =>
+        Effect.gen(function* () {
+          const seen = yield* Answered;
+          if (seen !== undefined) seen.count++;
+        }),
+      ),
+    ),
     HttpClient.transformResponse(
       Effect.flatMap((response) => {
         const request = response.request;
@@ -140,6 +185,19 @@ export const inbound = (
           Object.entries(response.headers).filter(([name]) => name !== "content-length"),
         );
         const clean = forms.length === 0 ? response.stream : redactStream(response.stream, forms);
+        const type = mediaType(response);
+        if (response.status >= 400 && (type === "application/json" || type.endsWith("+json")))
+          return firstBytes(clean, ERROR_BODY_BYTES).pipe(
+            Effect.map((bytes) =>
+              HttpClientResponse.fromWeb(
+                request,
+                new Response(asRpcError(bytes, response.status), {
+                  status: response.status,
+                  headers: { ...headers, "content-type": "application/json" },
+                }),
+              ),
+            ),
+          );
         if (asked?.method !== "tools/list" || pages === undefined)
           return Effect.succeed(
             HttpClientResponse.fromWeb(
