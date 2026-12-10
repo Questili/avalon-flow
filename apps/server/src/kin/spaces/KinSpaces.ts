@@ -30,6 +30,7 @@ import {
   type KinSpaceInput,
   type KinSpaceList,
   type KinSpaceMissingCount,
+  type KinSpaceNarrow,
   type KinSpaceOpenedRecord,
   type KinSpacePage,
   type KinSpaceProblem,
@@ -356,6 +357,8 @@ const CACHE_MAX_QUERIES = 128;
 
 interface LoadedList {
   readonly list: KinSpaceList;
+  /** The list and how it was narrowed, so a narrowed read never stands in for the whole one. */
+  readonly id: string;
   readonly fields: ReadonlyArray<KinSpaceField>;
   readonly rows: ReadonlyArray<KinSpaceRow>;
   readonly add: boolean;
@@ -367,7 +370,7 @@ interface ViewerCache {
   readonly orgToken: string;
   readonly token: string;
   lastUsed: number;
-  lists: Map<KinSpaceList, LoadedList | null>;
+  lists: Map<string, LoadedList | null>;
   filtered: Map<string, ReadonlyArray<KinSpaceRow>>;
   sorted: Map<string, ReadonlyArray<KinSpaceRow>>;
 }
@@ -618,11 +621,15 @@ interface DealSpaceRow {
   readonly partyTitle: string | null;
 }
 
-/** Open deals as `viewer` may read them, values governed by `dealValuesSeen`. */
+/**
+ * Open deals as `viewer` may read them, values governed by `dealValuesSeen`; with `owner`, only
+ * those they look after, narrowed in the query.
+ */
 const readDealsForViewer = Effect.fn("KinSpaces.readDeals")(function* (
   orgId: KinOrgId,
   viewer: KinViewer,
   _params: KinSpaceSourceParams,
+  owner: KinWorkPrincipal | undefined,
 ) {
   const sql = yield* SqlClient.SqlClient;
   if (viewer._tag === "people") {
@@ -641,6 +648,7 @@ const readDealsForViewer = Effect.fn("KinSpaces.readDeals")(function* (
     LEFT JOIN kin_records p ON p.org_id = r.org_id AND p.record_id = r.party_id
     WHERE r.org_id = ${orgId} AND r.register_id = 'deals' AND r.state = 'open'
       AND ${crmSeenBy(sql, viewer)}
+      AND ${owner === undefined ? sql`1 = 1` : sql`r.owner_kind = ${owner._tag} AND r.owner_id = ${owner._tag === "person" ? owner.personId : owner.agentId}`}
     ORDER BY r.due_at IS NULL, r.due_at, r.created_at, r.key`;
   const rows: Array<KinSpaceRow> = new Array(stored.length);
   for (let i = 0; i < stored.length; i += 1) {
@@ -712,23 +720,44 @@ const readLists = Effect.fn("KinSpaces.readLists")(function* (
   lists: ReadonlyArray<KinSpaceList>,
   viewer: KinViewer,
   params: KinSpaceSourceParams = {},
+  narrow: KinSpaceNarrow = {},
 ) {
   const person = yield* personIn(people, orgId);
   const me = `person:${person.personId}`;
   const sql = yield* SqlClient.SqlClient;
   const now = yield* Clock.currentTimeMillis;
-  const { seq, stamp, zone, orgToken, token } = yield* cacheToken(orgId, viewer, me, now);
+  const narrowedTo =
+    narrow.owner === undefined || !lists.includes("deals")
+      ? undefined
+      : `${narrow.owner._tag}:${narrow.owner._tag === "person" ? narrow.owner.personId : narrow.owner.agentId}`;
+  // Only someone in this company, as every space's people list names them, narrows anything:
+  // anyone else is refused before a cache entry or a query is made for them.
+  if (narrow.owner !== undefined && narrowedTo !== undefined) {
+    const [here] =
+      narrow.owner._tag === "person"
+        ? yield* sql`SELECT 1 AS here FROM kin_people
+            WHERE org_id = ${orgId} AND person_id = ${narrow.owner.personId}`
+        : yield* sql`SELECT 1 AS here FROM kin_agents
+            WHERE org_id = ${orgId} AND agent_id = ${narrow.owner.agentId}`;
+    if (here === undefined) return yield* invalid("There is no one by that name in this company.");
+  }
+  const token$ = yield* cacheToken(orgId, viewer, me, now);
+  const { seq, zone, orgToken, token } = token$;
+  // Narrowed rows are other rows: a stamp from one choice never stands for another's.
+  const stamp = narrowedTo === undefined ? token$.stamp : viewHash(`${token$.stamp}:${narrowedTo}`);
   const cache = cacheFor(sql, orgId, viewerKeyOf(viewer, me), orgToken, token, now);
   const out: Array<LoadedList> = [];
   for (const list of lists) {
-    if (cache.lists.has(list)) {
-      const hit = cache.lists.get(list);
+    const id = list === "deals" && narrowedTo !== undefined ? `${list}@${narrowedTo}` : list;
+    const owner = list === "deals" ? narrow.owner : undefined;
+    if (cache.lists.has(id)) {
+      const hit = cache.lists.get(id);
       if (hit !== null && hit !== undefined) out.push(hit);
       continue;
     }
     // A section the company switched off shows nothing here, as everywhere else.
     if (!(yield* sectionOnFor(orgId, list))) {
-      cache.lists.set(list, null);
+      cache.lists.set(id, null);
       continue;
     }
     if (list === "clients") {
@@ -736,23 +765,24 @@ const readLists = Effect.fn("KinSpaces.readLists")(function* (
         Effect.catchIf(refusedRead, () => Effect.succeed(null)),
       );
       if (read === null) {
-        cache.lists.set(list, null);
+        cache.lists.set(id, null);
         continue;
       }
       const loaded: LoadedList = {
         list,
+        id,
         fields: yield* fieldsFor(orgId, list, read.full, read.ownerLevel),
         rows: read.rows,
         add: read.add,
       };
-      cache.lists.set(list, loaded);
+      cache.lists.set(id, loaded);
       out.push(loaded);
     } else {
-      const read = yield* readDealsForViewer(orgId, viewer, params).pipe(
+      const read = yield* readDealsForViewer(orgId, viewer, params, owner).pipe(
         Effect.catchIf(refusedRead, () => Effect.succeed(null)),
       );
       if (read === null) {
-        cache.lists.set(list, null);
+        cache.lists.set(id, null);
         continue;
       }
       const fields = (yield* fieldsFor(orgId, list, true)).map((field) =>
@@ -761,8 +791,8 @@ const readLists = Effect.fn("KinSpaces.readLists")(function* (
           : field,
       );
       // A deal is added through Deals' own form and service; whoever reads deals here may.
-      const loaded: LoadedList = { list, fields, rows: read.rows, add: true };
-      cache.lists.set(list, loaded);
+      const loaded: LoadedList = { list, id, fields, rows: read.rows, add: true };
+      cache.lists.set(id, loaded);
       out.push(loaded);
     }
   }
@@ -1041,7 +1071,7 @@ const sourceRowsCached = (
   needSort: boolean,
 ): ReadonlyArray<KinSpaceRow> => {
   const filterKey = JSON.stringify({
-    list: source.list,
+    list: list.id,
     where: source.where ?? [],
     param: context.param ?? null,
     zone: context.zone ?? null,
@@ -1241,6 +1271,8 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
     orgId,
     walkOf(now$).lists,
     viewer,
+    {},
+    input.narrow,
   );
   const names = yield* toolNamesOf(orgId, null);
 
@@ -1367,6 +1399,8 @@ export const rows = Effect.fn("KinSpaces.rows")(function* (
     orgId,
     [block.source.list],
     viewer,
+    {},
+    input.narrow,
   );
   const list = lists[0];
   if (list === undefined)
@@ -1560,6 +1594,12 @@ const SLOT_WHAT: Record<(typeof KIN_SPACE_SLOTS)[number], string> = {
   deal: "On a deal's page: the whole deal, as Deals shows it, with its stage, value, history, people, notes, files and tasks, and Won and Lost for whoever may move it.",
   closedDeals:
     "The deals won and lost, newest first and a page at a time, each opening on the deal's page, where whoever may move it reopens it. Nothing shows while there are none.",
+  dealFilters:
+    "Looked after by: the person reading picks whose deals they see, and every deals part on the page narrows with it (pipeline, figures, What we hear, won and lost), with Clear to show everyone's again. Only for that moment, never saved in the layout.",
+  dealFigures:
+    "Deals' figures, counted by the host as Deals counts them: won this month, this week's new, won and lost, each person's open and won (only their own for a teammate), and the owner level's month, win rate and where new prospects came from.",
+  dealConcerns:
+    "What we hear: the concerns raised on the deals the person sees, how many deals raised each and how they stand; one opens the deals that raised it.",
 };
 
 /**

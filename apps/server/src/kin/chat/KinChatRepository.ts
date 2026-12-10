@@ -8,6 +8,7 @@ import {
   KIN_MONEY_SECTION,
   KIN_TEAM_ROOM_TEAM_ID,
   KIN_MESSAGE_FIGURES_MAX,
+  KIN_MESSAGE_PAGES_MAX,
   KIN_FIGURE_SCHEME,
   KinEmbed,
   KinWakeupId,
@@ -589,6 +590,8 @@ const WaitingAskRow = Schema.Struct({
   ),
   waitsForName: Schema.optional(Schema.NullOr(Schema.String)),
 });
+/** The most options a waiting ask carries that apps from before this release decode. */
+const OLD_APP_ASK_OPTIONS = 8;
 const EXCERPT_LINES = 3;
 const EXCERPT_CHARS = 300;
 /** A card's first lines of what it asks about, past the asker's and while-open lines. */
@@ -624,7 +627,9 @@ const withoutNoQuestion = ({
   return {
     ...item,
     ...(question == null ? {} : { question }),
-    ...(ask == null ? {} : { ask }),
+    // Apps from before options were unbounded read at most 8 here, and a list event that fails
+    // to decode costs them the whole chat list: past 8 the summary is left out, the card has them.
+    ...(ask == null || ask.options.length > OLD_APP_ASK_OPTIONS ? {} : { ask }),
     ...(ordinaryTurnAsk === null ? {} : { ordinaryTurnAsk }),
     ...(card == null ? {} : { card }),
     ...(excerpt === undefined ? {} : { excerpt }),
@@ -1535,9 +1540,17 @@ const make = Effect.gen(function* () {
     const candidates = new Map(figures.map((figure) => [figure.id, figure]));
     let body = prior + tail.replace(figureToken, (_token, title: string) => title);
     const placed = new Map<string, typeof StoredFigure.Type>();
+    // What one message holds; the rest stay staged and follow the reply in messages of their own.
     const room = KIN_MESSAGE_FIGURES_MAX - existing.length;
+    const pagesRoom =
+      KIN_MESSAGE_PAGES_MAX - existing.filter((embed) => embed._tag === "visual").length;
+    const pages = () => [...placed.values()].filter((one) => one.embed._tag === "visual").length;
     const accept = (next: string, figure: typeof StoredFigure.Type) => {
-      if (placed.size >= room || !kinDocBlocks(next).some((block) => block.content === figure.id))
+      if (
+        placed.size >= room ||
+        (figure.embed._tag === "visual" && pages() >= pagesRoom) ||
+        !kinDocBlocks(next).some((block) => block.content === figure.id)
+      )
         return false;
       body = next;
       placed.set(figure.id, figure);

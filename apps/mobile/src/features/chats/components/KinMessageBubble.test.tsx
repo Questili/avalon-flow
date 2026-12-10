@@ -115,7 +115,7 @@ async function bubble(entry: KinOutboxEntry) {
   const find = (text: string) =>
     [...container.querySelectorAll("button")].find((one) => one.textContent === text);
   const tap = (text: string) => act(async () => find(text)?.click());
-  return { said, find, tap };
+  return { said, find, tap, container };
 }
 
 describe("an unsent message on the phone", () => {
@@ -126,6 +126,13 @@ describe("an unsent message on the phone", () => {
     await tap("Delete");
     expect(said).toEqual({ edited: 1, deleted: 1 });
     expect(asked).toEqual([]);
+  });
+
+  it("lays out a long one folded while it sends", async () => {
+    const body = Array.from({ length: 60 }, (_, at) => `Invented site note ${at + 1}.`).join("\n");
+    const { container } = await bubble(refused({ body, state: "sending", error: null } as never));
+    expect(container.textContent).toContain("Invented site note 40.");
+    expect(container.textContent).not.toContain("Invented site note 60.");
   });
 
   it("never deletes one with a doc link on a tap, and asks before Delete drops it", async () => {
