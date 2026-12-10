@@ -163,6 +163,8 @@ export class KinStop extends Context.Service<
     readonly attach: (fanOut: KinStopFanOut) => Effect.Effect<void, never, Scope.Scope>;
     /** A run ended on `threadId`: a paused company it belongs to reads what still runs again. */
     readonly runEnded: (threadId: ThreadId) => Effect.Effect<void>;
+    /** Every paused company reads what still runs again, as after events it may have missed. */
+    readonly recheck: () => Effect.Effect<void>;
     readonly onChatStopped: (end: KinStopChatEnd) => Effect.Effect<void, never, Scope.Scope>;
     /**
      * After the commit that marked them (`abortChatTurns`): stops each wake-up's run without
@@ -205,8 +207,9 @@ const make = Effect.gen(function* () {
   const chat = yield* Chat.KinChatRepository;
   const hub = yield* Hub.KinChatHub;
   let attached: KinStopFanOut | undefined;
-  // Orgs with a run's re-read waiting on their lock; one waiting read covers a burst of run ends.
-  const settling = new Set<KinOrgId>();
+  // Orgs with a run's re-read waiting on their lock, by that read's token; one waiting read covers
+  // a burst of run ends.
+  const settling = new Map<KinOrgId, object>();
   const refresh = yield* KinRefreshObserver;
   let chatEnd: KinStopChatEnd | undefined;
   // Pause plus its fan-out and resume plus resumeAll run one at a time per org, so the last
@@ -459,7 +462,7 @@ const make = Effect.gen(function* () {
         SELECT agent_id, thread_id, 0 FROM owned
         UNION SELECT tree.agent_id, t.child_thread_id, 1 FROM tree
           JOIN orchestration_v2_projection_subagents t ON t.thread_id = tree.thread_id
-          WHERE t.child_thread_id IS NOT NULL
+          WHERE t.child_thread_id IS NOT NULL AND t.origin = 'app_owned'
       ),
       running(agent_id) AS (
         SELECT tree.agent_id FROM tree
@@ -674,6 +677,33 @@ const make = Effect.gen(function* () {
     }
     return yield* state(input.orgId);
   });
+
+  /** Reads what still runs for a paused org off the caller's fiber, under the org's lock. */
+  const settleLater = (orgId: KinOrgId) =>
+    Effect.suspend(() => {
+      // A fan-out holding the org's lock must not hold up the watch's events.
+      if (settling.has(orgId)) return Effect.void;
+      const mine = {};
+      settling.set(orgId, mine);
+      const done = Effect.sync(() => {
+        if (settling.get(orgId) === mine) settling.delete(orgId);
+      });
+      return withOrgLock(
+        orgId,
+        Effect.gen(function* () {
+          yield* done;
+          const current = yield* state(orgId);
+          if (current.paused) yield* settle(orgId, DateTime.toEpochMillis(current.pausedAt), true);
+        }),
+      ).pipe(
+        Effect.ensuring(done),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Kin couldn't read what a pause left running", { orgId, cause }),
+        ),
+        Effect.forkIn(scope),
+        Effect.asVoid,
+      );
+    });
 
   return KinStop.of({
     isPaused: Effect.fn("KinStop.isPaused")((orgId) =>
@@ -953,6 +983,19 @@ const make = Effect.gen(function* () {
           }),
       );
     }),
+    recheck: Effect.fn("KinStop.recheck")(
+      function* () {
+        const orgs = yield* sql<{ orgId: KinOrgId }>`SELECT org_id AS "orgId" FROM kin_org_state
+          WHERE paused = 1 ORDER BY org_id`;
+        for (const { orgId } of orgs) yield* settleLater(orgId);
+      },
+      (effect) =>
+        effect.pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Kin couldn't read what a pause left running", { cause }),
+          ),
+        ),
+    ),
     runEnded: Effect.fn("KinStop.runEnded")(
       function* (threadId) {
         // Nothing paused, the usual case, ends at the first table.
@@ -960,7 +1003,7 @@ const make = Effect.gen(function* () {
           WITH RECURSIVE up(thread_id) AS (
             SELECT ${threadId}
             UNION SELECT t.thread_id FROM orchestration_v2_projection_subagents t
-              JOIN up ON t.child_thread_id = up.thread_id
+              JOIN up ON t.child_thread_id = up.thread_id WHERE t.origin = 'app_owned'
           )
           SELECT s.org_id AS "orgId" FROM kin_org_state s
           WHERE s.paused = 1 AND EXISTS (SELECT 1 FROM up WHERE up.thread_id IN (
@@ -968,26 +1011,7 @@ const make = Effect.gen(function* () {
             UNION ALL SELECT thread_id FROM kin_dream_runs WHERE org_id = s.org_id
             UNION ALL SELECT thread_id FROM kin_agent_threads WHERE org_id = s.org_id))
           ORDER BY s.org_id`;
-        // Off the watch's fiber: a fan-out holding the org's lock must not hold up every event.
-        for (const { orgId } of orgs) {
-          if (settling.has(orgId)) continue;
-          settling.add(orgId);
-          yield* withOrgLock(
-            orgId,
-            Effect.gen(function* () {
-              settling.delete(orgId);
-              const current = yield* state(orgId);
-              if (current.paused)
-                yield* settle(orgId, DateTime.toEpochMillis(current.pausedAt), true);
-            }),
-          ).pipe(
-            Effect.ensuring(Effect.sync(() => settling.delete(orgId))),
-            Effect.catchCause((cause) =>
-              Effect.logWarning("Kin couldn't read what a pause left running", { orgId, cause }),
-            ),
-            Effect.forkIn(scope),
-          );
-        }
+        for (const { orgId } of orgs) yield* settleLater(orgId);
       },
       (effect, threadId) =>
         effect.pipe(
@@ -1158,16 +1182,23 @@ const LIVE_RUN_STATUSES: ReadonlyArray<string> = [
   ...ThreadManagement.ACTIVE_RUN_STATUSES,
 ];
 /**
- * The threads a pause stops and counts, as `owned(thread_id, agent_id)`: each agent's, a running
- * tidy-up's, each open chat session's, and a tidy-up or session thread marked ended while a live run
- * still runs under it (a silent tidy-up's timeout, a shared chat's aborted turn), found upward from
- * the live runs so past threads are never scanned.
+ * The threads a pause stops and counts, as `owned(thread_id, agent_id)`: agents', running tidy-ups',
+ * open sessions', and an ended tidy-up or session with a live run under it, found upward from live
+ * runs through the app's own tasks only (as the stop walks); a task's held run keeps none.
  */
 const ownedThreads = (sql: SqlClient.SqlClient, orgId: KinOrgId) => sql`
+  live_task_up(thread_id) AS (
+    SELECT t.thread_id FROM orchestration_v2_projection_runs r
+      JOIN orchestration_v2_projection_subagents t ON t.child_thread_id = r.thread_id
+    WHERE t.origin = 'app_owned' AND r.status IN ${sql.in(LIVE_RUN_STATUSES)}
+      AND NOT (r.status = 'queued' AND json_extract(r.payload_json, '$.queueHeld') IS 1)
+    UNION SELECT t.thread_id FROM live_task_up
+      JOIN orchestration_v2_projection_subagents t ON t.child_thread_id = live_task_up.thread_id
+    WHERE t.origin = 'app_owned'
+  ),
   live_up(thread_id) AS (
     SELECT thread_id FROM orchestration_v2_projection_runs WHERE status IN ${sql.in(LIVE_RUN_STATUSES)}
-    UNION SELECT t.thread_id FROM live_up
-      JOIN orchestration_v2_projection_subagents t ON t.child_thread_id = live_up.thread_id
+    UNION SELECT thread_id FROM live_task_up
   ),
   owned(thread_id, agent_id) AS (
     SELECT thread_id, agent_id FROM kin_leads WHERE org_id = ${orgId} AND thread_id IS NOT NULL
