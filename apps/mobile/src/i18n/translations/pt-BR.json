@@ -14985,5 +14985,27 @@
     "A resposta não foi entregue a ",
     ["name"],
     ": o Avalon Flow não conseguiu entregá-la."
-  ]
+  ],
+  "56700ba32f524347": "Novo",
+  "c2cb29128044e0d2": "Novo grupo",
+  "2e119a0603dfdba8": "Novo agente",
+  "d24a95ba06e0e919": "Adicionar colega",
+  "420495e182c8f41c": ["Mensagem para ", ["name"]],
+  "97847af4466c09a7": "Ajustes",
+  "51dd7b67241f7b53": "Boas-vindas ao Avalon Flow",
+  "290bbf798146c5e5": "Vai entrar em uma equipe? Use o link que enviaram para você. Vai usar o Avalon Flow na sua própria equipe? Conecte este telefone ao computador onde ele roda.",
+  "fe13fa61c25ef89c": "Tenho um link de convite",
+  "6f2b10ffb74bcdf7": "Configurar o Avalon Flow para minha equipe",
+  "8775023fdaf95558": "Ajustes",
+  "245ada045b1bd15b": "Você",
+  "516d6fb6a01eb8a8": "Empresa",
+  "6a6dc3a8fae11ff6": "Atualizar",
+  "0659fea3c0f8ba89": ["Perguntar a ", ["name"]],
+  "2324021ea84edfa6": ["Mostrando ", ["narrowed"], ". ", ["clear"]],
+  "a68dfa6cd9a4d917": "Carregando tarefas",
+  "0aa562e7f710ea39": "Abre o projeto",
+  "a1136b1496137f5b": "Tarefas",
+  "4d658c465a6f1248": "Dinheiro",
+  "a558e491281113bf": "Clientes",
+  "e1abaa529a6bc31c": "Arquivos"
 }

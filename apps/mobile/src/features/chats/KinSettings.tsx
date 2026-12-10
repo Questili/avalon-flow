@@ -5,7 +5,7 @@ import type { KinHost } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_PROFILE_COPY } from "@t3tools/client-runtime/kin/kinProfiles";
 import { KIN_MY_MAILBOX_COPY } from "@t3tools/client-runtime/kin/kinConnections";
 import { KIN_OWN_CONNECTIONS_COPY } from "@t3tools/client-runtime/kin/kinOwnConnections";
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import {
   KIN_NOTIFICATIONS_OPENS,
   KIN_SET_UP_ON_COMPUTER,
@@ -99,6 +99,7 @@ export function KinSettings(props: {
   const inCodingApp = props.inCodingApp === true;
   const navigation = useNavigation();
   const m = useMessages();
+  const gt = useGT();
   const pushed = useRoute().name !== "Home";
   const settingsBack = useSettingsPageBack();
   const bottomClearance = useKinTab()?.bottomClearance ?? 0;
@@ -145,7 +146,7 @@ export function KinSettings(props: {
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
-        title={inCodingApp ? "Avalon Flow" : "Settings"}
+        title={inCodingApp ? "Avalon Flow" : gt({ context: "page title, app settings" })`Settings`}
         {...(inCodingApp
           ? settingsBack === undefined
             ? {}
@@ -164,7 +165,7 @@ export function KinSettings(props: {
             gap: 20,
           }}
         >
-          <SettingsSection title="You">
+          <SettingsSection title={gt({ context: "settings section about the viewer" })`You`}>
             {rows.you.map((page) => {
               switch (page) {
                 case "profile":
@@ -231,7 +232,7 @@ export function KinSettings(props: {
             })}
           </SettingsSection>
           {here === null || rows.company.length === 0 ? null : (
-            <SettingsSection title="Company">
+            <SettingsSection title={gt({ context: "settings section about the company" })`Company`}>
               {rows.company.map((page) => {
                 if (page === "mailRules") return <KinMailRulesSettingsRow key={page} {...here} />;
                 if (page === "rules") return <KinRulesSettingsRow key={page} {...here} />;

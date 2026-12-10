@@ -8,6 +8,7 @@ import { useFloatingWorkspaceTabs } from "../../layout/workspace/useSystemWorksp
 import { workspaceDockBottomClearance } from "../../layout/workspace/workspace-tabs-state";
 import type { KinDockProps } from "./KinDock";
 import { kinDockNativeTitles } from "./kinDockTitles";
+import { useMessages } from "gt-react-native";
 
 const NativeSidebarTabBar = requireNativeView<
   ViewProps & {
@@ -36,6 +37,7 @@ const KIN_DOCK_NAMES: Record<Exclude<KinDockTab, `list:${string}`>, string> = {
 
 /** The workspace's floating dock, over the foot of the tab. */
 export function KinDock(props: KinDockProps) {
+  const m = useMessages();
   const compact = useFloatingWorkspaceTabs();
   return (
     <View
@@ -47,7 +49,7 @@ export function KinDock(props: KinDockProps) {
         reserveComposeSpace={false}
         showsLabels
         {...(props.badges === undefined ? {} : { badges: props.badges })}
-        titles={kinDockNativeTitles(props.titles)}
+        titles={kinDockNativeTitles(props.titles, m)}
         tabs={props.tabs}
         selectedTab={props.selectedTab}
         onSelect={props.onSelect}

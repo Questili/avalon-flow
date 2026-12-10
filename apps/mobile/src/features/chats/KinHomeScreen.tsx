@@ -26,6 +26,7 @@ import { KinListId, type SessionGrantInput } from "@t3tools/contracts";
 import { KIN_APP_COPY } from "@t3tools/client-runtime/kin/kinAppCopy";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
+import { useGT } from "gt-react-native";
 import { Activity, useEffect, useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -168,6 +169,7 @@ function KinHomeTabs(props: {
   readonly hostOlder: boolean;
 }) {
   const navigation = useNavigation();
+  const gt = useGT();
   const { tabs, workTarget } = props;
   const teammate = useKinAppShell() === "chatOnly";
   const accessEnded = useKinAccessEnded().length > 0;
@@ -199,7 +201,7 @@ function KinHomeTabs(props: {
     return true;
   });
   const settings: AppBarAction = {
-    accessibilityLabel: "Settings",
+    accessibilityLabel: gt({ context: "button: opens app settings" })`Settings`,
     icon: "gearshape",
     primary: true,
     onPress: () => navigation.navigate("SettingsKin"),
@@ -351,6 +353,7 @@ function KinHomeMessage(props: {
 /** First run of a Kin-only app: the two ways in, and nothing about coding. */
 function KinWelcome() {
   const navigation = useNavigation();
+  const gt = useGT();
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <NativeStackScreenOptions options={{ headerTitle: undefined }} />
@@ -363,18 +366,18 @@ function KinWelcome() {
         >
           <EmptyState
             variant="plain"
-            title="Welcome to Avalon Flow"
-            detail="Joining a team? Use the link they sent you. Running Avalon Flow for your own team? Connect this phone to the computer it runs on."
+            title={gt`Welcome to Avalon Flow`}
+            detail={gt`Joining a team? Use the link they sent you. Running Avalon Flow for your own team? Connect this phone to the computer it runs on.`}
             action={
               <View className="items-center gap-3">
                 <Button
                   tone="primary"
-                  label="I have a join link"
+                  label={gt`I have a join link`}
                   onPress={() => navigation.navigate("KinJoin")}
                 />
                 <Button
                   tone="secondary"
-                  label="Set up Avalon Flow for my team"
+                  label={gt`Set up Avalon Flow for my team`}
                   onPress={() => navigation.navigate("ConnectionsNew")}
                 />
               </View>
