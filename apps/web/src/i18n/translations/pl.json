@@ -25927,5 +25927,6 @@
   "fd22687cbd3524a3": "Niedozwolone",
   "fd2ef720cd3c566a": "Otworzyć ten link?",
   "fe96f08d92657183": "Połącz własną pocztę Google lub Microsoft, a Avalon Flow przygotuje z niej szkice odpowiedzi. Nic nie zostanie wysłane, dopóki nie klikniesz Potwierdź, i tylko Ty widzisz jej zawartość.",
-  "ffe1523dbf752d92": "Klucz"
+  "ffe1523dbf752d92": "Klucz",
+  "0e3501f07c683124": "To urządzenie zostało wylogowane. Nowy link parowania zaloguje je ponownie, chyba że ktoś wylogował je celowo: wtedy właściciel hosta musi najpierw znów je dopuścić."
 }

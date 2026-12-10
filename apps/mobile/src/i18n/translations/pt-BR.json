@@ -15111,5 +15111,8 @@
   "fd22687cbd3524a3": "Não permitido",
   "fd2ef720cd3c566a": "Abrir este link?",
   "fe96f08d92657183": "Conecte seu próprio e-mail do Google ou da Microsoft, e o Avalon Flow rascunha seus retornos a partir dele. Nada é enviado até você tocar em Confirmar, e só você vê o conteúdo.",
-  "ffe1523dbf752d92": "Chave"
+  "ffe1523dbf752d92": "Chave",
+  "0e3501f07c683124": "Este dispositivo foi desconectado. Um novo link de pareamento o conecta de novo, a menos que alguém o tenha desconectado de propósito: nesse caso, o dono do host precisa permitir a volta dele primeiro.",
+  "fa82c91cbccc3e44": "Este telefone foi desconectado",
+  "965882cdee204bf0": "Seu Avalon Flow encerrou o login deste telefone. Se ele ficou 30 dias sem uso, entre novamente com um novo link de pareamento do computador onde ele roda. Se alguém o desconectou de propósito, um novo link só vai funcionar depois que o dono permitir a volta deste telefone nesse computador."
 }

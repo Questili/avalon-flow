@@ -15172,5 +15172,8 @@
   "fd22687cbd3524a3": "Nicht erlaubt",
   "fd2ef720cd3c566a": "Diesen Link öffnen?",
   "fe96f08d92657183": "Verbinde deine eigene Google- oder Microsoft-Mail, und Avalon Flow entwirft daraus deine Follow-ups. Nichts wird gesendet, bis du auf Bestätigen tippst, und nur du siehst den Inhalt.",
-  "ffe1523dbf752d92": "Schlüssel"
+  "ffe1523dbf752d92": "Schlüssel",
+  "0e3501f07c683124": "Dieses Gerät wurde abgemeldet. Ein neuer Kopplungslink meldet es wieder an, außer es wurde absichtlich abgemeldet: Dann muss der Besitzer des Hosts es zuerst wieder zulassen.",
+  "fa82c91cbccc3e44": "Dieses Telefon wurde abgemeldet",
+  "965882cdee204bf0": "Dein Avalon Flow hat die Anmeldung dieses Telefons beendet. Wurde es 30 Tage nicht benutzt, melde dich mit einem neuen Kopplungslink von dem Computer, auf dem es läuft, erneut an. Hat jemand es absichtlich abgemeldet, funktioniert ein neuer Link erst, wenn der Besitzer dieses Telefon auf diesem Computer wieder zulässt."
 }

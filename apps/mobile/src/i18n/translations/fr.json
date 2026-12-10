@@ -15172,5 +15172,8 @@
   "fd22687cbd3524a3": "Non autorisé",
   "fd2ef720cd3c566a": "Ouvrir ce lien ?",
   "fe96f08d92657183": "Connectez votre propre messagerie Google ou Microsoft et Avalon Flow rédigera vos relances à partir de celle-ci. Rien n'est envoyé tant que vous ne cliquez pas sur Confirmer, et vous seul voyez son contenu.",
-  "ffe1523dbf752d92": "Clé"
+  "ffe1523dbf752d92": "Clé",
+  "0e3501f07c683124": "Cet appareil a été déconnecté. Un nouveau lien d’appairage le reconnecte, sauf s’il a été déconnecté volontairement : le propriétaire de l’hôte doit alors d’abord le réautoriser.",
+  "fa82c91cbccc3e44": "Ce téléphone a été déconnecté",
+  "965882cdee204bf0": "Votre Avalon Flow a mis fin à la connexion de ce téléphone. S’il n’a pas été utilisé pendant 30 jours, reconnectez-vous avec un nouveau lien d’appairage depuis l’ordinateur qui l’exécute. Si quelqu’un l’a déconnecté volontairement, un nouveau lien ne fonctionnera pas tant que le propriétaire n’aura pas réautorisé ce téléphone sur cet ordinateur."
 }

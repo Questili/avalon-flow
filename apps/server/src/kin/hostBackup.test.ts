@@ -23,6 +23,7 @@ import * as Clock from "effect/Clock";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -127,6 +128,7 @@ const sqlite = makeMigratedSqliteLayer();
 const servicesWith = (
   fields: Record<string, unknown>,
   runner: Layer.Layer<ProcessRunner.ProcessRunner> = fakeRunner(),
+  files: (fs: FileSystem.FileSystem) => FileSystem.FileSystem = (fs) => fs,
 ) =>
   KinHostCare.layerWithoutRunner.pipe(
     Layer.provide(runner),
@@ -138,6 +140,9 @@ const servicesWith = (
       KinPersistence.layer.pipe(Layer.provideMerge(sqlite), Layer.provideMerge(config(fields))),
     ),
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-host-backup-" })),
+    Layer.provideMerge(
+      Layer.effect(FileSystem.FileSystem, Effect.map(FileSystem.FileSystem, files)),
+    ),
     Layer.provideMerge(NodeServices.layer),
   );
 const services = servicesWith({ KIN_CHECKOUT: "/srv/kin-current" });
@@ -1324,6 +1329,85 @@ it.effect("Back up now says why it can't start, and a good backup closes the not
     ),
   ),
 );
+
+it.effect("a Back up now that fails tells the owner, even with a recent good backup", () => {
+  const lastGood = DAY_START - HOUR;
+  const started = Deferred.makeUnsafe<void>();
+  const ended = Deferred.makeUnsafe<void>();
+  const answer = (stdout: string, code: number) => ({
+    stdout,
+    stderr: "",
+    code: code as never,
+    timedOut: false,
+    stdoutTruncated: false,
+    stderrTruncated: false,
+    stdoutInvalidUtf8: false,
+    stderrInvalidUtf8: false,
+  });
+  const runner = Layer.succeed(
+    ProcessRunner.ProcessRunner,
+    ProcessRunner.ProcessRunner.of({
+      run: (input) => {
+        const args = input.args ?? [];
+        if (args.includes("start"))
+          return Deferred.succeed(started, undefined).pipe(
+            Effect.andThen(Deferred.await(ended)),
+            Effect.as(answer("", 1)),
+          );
+        return Effect.succeed(
+          input.command === "du"
+            ? answer(`1024\t${args.at(-1) ?? ""}\n`, 0)
+            : args.includes("cat")
+              ? answer("", 0)
+              : args.includes("is-active")
+                ? answer("failed\n", 3)
+                : answer("", 127),
+        );
+      },
+    }),
+  );
+  return Effect.gen(function* () {
+    yield* seed;
+    const care = yield* KinHostCare.KinHostCare;
+    const fs = yield* FileSystem.FileSystem;
+    const statusFile = (yield* Path.Path).join(
+      (yield* ServerConfig.ServerConfig).stateDir,
+      HostBackup.BACKUP_STATUS_FILE,
+    );
+    const hub = yield* Hub.KinChatHub;
+    const events = yield* Stream.toQueue(yield* hub.subscribeAll, { capacity: "unbounded" });
+    assert.deepStrictEqual(yield* care.backUpNow(orgId), { started: true });
+    yield* Deferred.await(started);
+    // backup.sh records its own failure, as it does when the backup drive is missing.
+    yield* fs.writeFileString(
+      statusFile,
+      JSON.stringify({
+        ranAt: DAY_START,
+        ok: false,
+        lastGoodAt: lastGood,
+        error: "the volume is not mounted",
+      }),
+    );
+    yield* Deferred.succeed(ended, undefined);
+    let posted = yield* Queue.take(events);
+    while (posted.type !== "message.posted") posted = yield* Queue.take(events);
+    assert.strictEqual(posted.message.chatId, "rhea-chief");
+    assert.match(posted.message.body, /^Back up now failed: the volume is not mounted\. /);
+    assert.include(posted.message.body, "The last good backup is still the one from");
+    // The good backup is recent, so no backup trouble opened: this notice is how it's heard.
+    assert.deepStrictEqual(yield* cards, []);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      servicesWith({ KIN_CHECKOUT: "/srv/kin-current" }, runner, (fs) => ({
+        ...fs,
+        // Nightly backups are set up on this host: its backup.env is there.
+        exists: (path) =>
+          path.endsWith("/.config/kin/backup.env") ? Effect.succeed(true) : fs.exists(path),
+      })).pipe(withFixtureClock(DAY_START)),
+    ),
+  );
+});
 
 it("a tapped backup that ended before backup.sh recorded it is recorded as failed", () => {
   const asked = 5_000;

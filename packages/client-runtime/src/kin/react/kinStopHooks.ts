@@ -5,7 +5,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import type { M } from "gt-i18n";
 import { useState } from "react";
 
-import { KIN_OFFLINE_NOT_SENT } from "../kinAnswers.ts";
+import { squashAtomCommandFailure, type AtomCommandResult } from "../../state/runtime.ts";
 import { kinListSend } from "../kinLists.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
 import {
@@ -18,11 +18,18 @@ import {
   type KinPausedAgents,
   type KinStopBusy,
 } from "../kinStop.ts";
+import { isKinChatError } from "../kinWork.ts";
 import { kinWorkReadState } from "../kinWorkForms.ts";
 import type { KinHookApp } from "./kinHookApp.ts";
 
 const noState = Atom.make(AsyncResult.initial<KinOrgState, unknown>());
 const noLeads = Atom.make(AsyncResult.initial<KinLeadsListResult, unknown>());
+
+const kinPauseLeftRunning = (result: AtomCommandResult<unknown, unknown>) => {
+  if (!AsyncResult.isFailure(result)) return false;
+  const error = squashAtomCommandFailure(result);
+  return isKinChatError(error) && error.stillRunning !== undefined;
+};
 
 /** The company stop switch on one app's client: its Settings row and a stopped chat's line. */
 export function makeKinStopHooks<R, ER>(app: KinHookApp<R, ER>) {
@@ -52,14 +59,18 @@ export function makeKinStopHooks<R, ER>(app: KinHookApp<R, ER>) {
     ) => {
       setBusy(kind);
       setProblem(null);
-      const outcome = await kinListSend({ online: () => kinHostConnected(environmentId), send });
+      let partialPause = false;
+      const outcome = await kinListSend({
+        online: () => kinHostConnected(environmentId),
+        send: async () => {
+          const result = await send();
+          // Only the host's answer naming what a pause left running; a refusal still shows.
+          partialPause = kind === "stop" && kinPauseLeftRunning(result);
+          return result;
+        },
+      });
       setBusy(null);
-      // Only a pause the host answered can be the "some work is still running" failure.
-      if (!outcome.ok)
-        setProblem({
-          text: outcome.problem,
-          partialPause: kind === "stop" && outcome.problem !== KIN_OFFLINE_NOT_SENT,
-        });
+      if (!outcome.ok) setProblem({ text: outcome.problem, partialPause });
       refresh();
     };
     const people = Option.getOrNull(AsyncResult.value(profiles))?.profiles ?? [];
@@ -96,13 +107,21 @@ export function makeKinStopHooks<R, ER>(app: KinHookApp<R, ER>) {
     const canResume = useAtomValue(
       kinClient.orgResume.permissionAtom(target?.environmentId ?? null),
     );
+    const state = Option.getOrNull(AsyncResult.value(result));
+    // Agents' names matter only while paused, for what still runs.
     const leads = useAtomValue(
-      target === null
+      target === null || state?.paused !== true
         ? noLeads
         : kinClient.leads({ environmentId: target.environmentId, input: { orgId: target.orgId } }),
     );
     if (target === null) return null;
-    const state = Option.getOrNull(AsyncResult.value(result));
+    // No line until the names arrive, rather than "another agent" for a moment.
+    if (
+      state?.paused === true &&
+      (state.stillRunning?.agents.length ?? 0) > 0 &&
+      AsyncResult.isInitial(leads)
+    )
+      return null;
     const agents = Option.getOrNull(AsyncResult.value(leads))?.leads ?? [];
     // While work still runs, the chat says so instead of "All agents are stopped."
     const left =

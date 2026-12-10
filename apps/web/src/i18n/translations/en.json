@@ -23955,5 +23955,6 @@
   "fd22687cbd3524a3": "Not allowed",
   "fd2ef720cd3c566a": "Open this link?",
   "fe96f08d92657183": "Connect your own Google or Microsoft mail, and Avalon Flow drafts your follow-ups from it. Nothing is sent until you tap Confirm, and only you see what is in it.",
-  "ffe1523dbf752d92": "Key"
+  "ffe1523dbf752d92": "Key",
+  "0e3501f07c683124": "This device was signed out. A new pairing link signs it in again, unless it was signed out on purpose: then the host's owner has to let it back in first."
 }
