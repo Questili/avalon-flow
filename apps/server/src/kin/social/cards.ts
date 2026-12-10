@@ -34,7 +34,7 @@ import {
   resolveAttachmentPathById,
 } from "../../attachmentStore.ts";
 import { ServerConfig } from "../../config.ts";
-import { KIN_ATTACHMENT_ID_PREFIX } from "../chat/attachmentIds.ts";
+import { KIN_ATTACHMENT_ID_PREFIX, keptFileId } from "../chat/attachmentIds.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { effectiveAudience, turnChat } from "../lead/Audience.ts";
@@ -542,7 +542,7 @@ const showFile = Effect.fn("KinSocialCards.showFile")(function* (
   const kept =
     source === undefined
       ? yield* sql`SELECT 1 FROM kin_kept_files WHERE org_id = ${card.orgId}
-          AND lower(attachment_id) = ${media.attachmentId.toLowerCase()}`
+          AND attachment_id = ${keptFileId(media.attachmentId)}`
       : [];
   if ((source === undefined && kept.length === 0) || path === null)
     return yield* unavailableMedia();

@@ -1,8 +1,7 @@
 import { cutText } from "../text.ts";
 import { STORED_UPDATE_PREFIX } from "../reply/turnVoice.ts";
-import { ACTIVE_RUN_STATUSES } from "../../orchestration-v2/ThreadManagementService.ts";
 import { McpInvocationContext, type McpThreadCaller } from "../../mcp/McpInvocationContext.ts";
-import { wakeupOfRuns } from "./wakeupRuns.ts";
+import { wakeupOfActiveRun } from "./wakeupRuns.ts";
 import {
   KIN_MONEY_SECTION,
   KIN_TEAM_ROOM_TEAM_ID,
@@ -1418,13 +1417,10 @@ const make = Effect.gen(function* () {
     ) {
       if (input.caller.subagent === true || input.caller.threadId !== input.threadId)
         return Option.none<KinWakeupId>();
-      const rows = yield* wakeupOfRuns(
+      const rows = yield* wakeupOfActiveRun(
         sql,
-        sql`SELECT run_id, thread_id, ordinal, payload_json
-          FROM orchestration_v2_projection_runs INDEXED BY orchestration_v2_projection_runs_thread_status_idx
-          WHERE thread_id = ${input.threadId} AND status IN ${sql.in(ACTIVE_RUN_STATUSES)}`,
-        sql`w.org_id = ${input.orgId} AND w.agent_id = ${input.agentId}
-          AND w.thread_id = ${input.threadId} AND w.status = 'running'`,
+        input.threadId,
+        sql`w.org_id = ${input.orgId} AND w.agent_id = ${input.agentId}`,
       );
       const row = rows[0];
       return row === undefined

@@ -55,6 +55,9 @@ import * as Team from "../team/KinTeam.ts";
 import * as Lead from "./LeadMemory.ts";
 import { handlers as leadHandlers } from "./mcp/handlers.ts";
 import { KinLeadToolkit } from "./mcp/tools.ts";
+import * as ConnectionsMcp from "../connections/mcp.ts";
+import { CLOSED_TO_TEAMMATES } from "../connections/ConnectionsService.ts";
+import { SHARED_REFUSAL } from "./Audience.ts";
 
 // Ambermill: Rhea owns it; Zoya and Dev are teammates in the "Plans" group with the Chief of staff.
 const chief = KinAgentId.make("chief");
@@ -125,6 +128,7 @@ const kinServices = Layer.unwrap(
 const layer = Layer.mergeAll(
   McpHttpServer.toolkitRegistration(KinLeadToolkit, leadHandlers),
   McpHttpServer.toolkitRegistration(KinWorkToolkit, workHandlers),
+  ConnectionsMcp.registration,
   KinToolGate.layer,
 ).pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
@@ -634,6 +638,106 @@ it.effect(
         const placed = yield* put(["Priya Rao"]);
         assert.isTrue(placed.ok, placed.text);
         assert.strictEqual(yield* members(), JSON.stringify(["person:priya"]));
+      }).pipe(Effect.provide(layer)),
+    ),
+);
+
+it.effect(
+  "through the agent's tools, the company's only connection closed to teammates is named to an owner asking in a group, and a teammate hears the plain refusal",
+  () =>
+    Effect.andThen(
+      TestClock.setTime(Date.UTC(2026, 10, 16, 6)),
+      Effect.gen(function* () {
+        const services = Option.getOrThrow((yield* Kin.KinServer).services);
+        const identity = Context.get(services, KinIdentity);
+        const chats = Context.get(services, KinChatService);
+        const repo = Context.get(services, KinChatRepository);
+        const sql = yield* SqlClient.SqlClient;
+        yield* pairSession(AuthSessionId.make("owner"));
+        const [resolved] = yield* identity.resolve({
+          sessionId: AuthSessionId.make("owner"),
+          subject: "browser",
+          method: "browser-session-cookie",
+          scopes: AuthStandardClientScopes,
+        });
+        const owner = resolved!;
+        const { orgId } = owner;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at,
+            access, time_zone)
+          VALUES ('zoya', ${orgId}, 'zoya', 'Zoya Sheikh', ${at}, 'member', 'UTC')`;
+        yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+          VALUES (${chief}, ${orgId}, 'Chief of staff', 'lead', ${owner.personId}, ${at})`;
+        yield* identity.registerAgentThread({ orgId, agentId: chief, threadId });
+        const ownerChat = (yield* chats.createDirect(owner, { orgId, agentId: chief })).chatId;
+        yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, thread_id, models_json,
+            worker_projects_json, owner_chat_id, domain)
+          VALUES (${chief}, ${orgId}, 'Chief of staff', 0, ${threadId}, '{}', '[]', ${ownerChat},
+            'chief-of-staff')`;
+        const group = KinChatId.make("plans");
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at)
+          VALUES (${group}, ${orgId}, 'team_group', 'Plans', 0, ${at})`;
+        for (const [memberId, principal, role] of [
+          ["plans-rhea", { _tag: "person", personId: owner.personId }, "owner"],
+          ["plans-zoya", { _tag: "person", personId: KinPersonId.make("zoya") }, "member"],
+          ["plans-chief", { _tag: "agent", agentId: chief }, "member"],
+        ] as const)
+          yield* repo.addMember({
+            orgId,
+            chatId: group,
+            memberId: KinMemberId.make(memberId),
+            principal,
+            role,
+            joinedAt: at,
+            leftAt: null,
+            mutedUntil: null,
+          });
+        // The company's one connection, its "Teammates can use this connection" switched off.
+        yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, kind, url,
+            url_host, auth, reach, state, created_at, updated_at, teammates_allowed)
+          VALUES (${orgId}, 'conn-posthog', 'posthog', 'PostHog', 'remote',
+            'https://mcp.posthog.example/mcp', 'mcp.posthog.example', 'key', 'closed', 'active',
+            0, 0, 0)`;
+        let said = 0;
+        const asksInGroup = Effect.fn("test.asksInGroup")(function* (
+          who:
+            | typeof owner
+            | {
+                readonly _tag: "person";
+                readonly orgId: typeof orgId;
+                readonly personId: KinPersonId;
+              },
+        ) {
+          said += 1;
+          const message = yield* chats.send(who, {
+            chatId: group,
+            body: "What were last week's signups?",
+            clientMessageId: `ask-${said}`,
+          });
+          yield* startAgentWakeup({ orgId, agentId: chief, threadId, message });
+          return yield* Effect.forEach(
+            [
+              ["kin_connection_tools", {}],
+              ["kin_connection_tools", { connection: "PostHog" }],
+              ["kin_connection_call", { connection: "posthog", tool: "list_orders" }],
+            ] as const,
+            ([name, args]) => call(name, args),
+          );
+        });
+        for (const refused of yield* asksInGroup(owner))
+          assert.deepStrictEqual(refused, { ok: false, text: CLOSED_TO_TEAMMATES("PostHog") });
+        const zoya = { _tag: "person", orgId, personId: KinPersonId.make("zoya") } as const;
+        for (const refused of yield* asksInGroup(zoya))
+          assert.deepStrictEqual(refused, { ok: false, text: SHARED_REFUSAL });
+        // With a second company connection there is no "only one": unnamed, the plain refusal.
+        yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, kind, url,
+            url_host, auth, reach, state, created_at, updated_at, teammates_allowed)
+          VALUES (${orgId}, 'conn-sentry', 'sentry', 'Sentry', 'remote',
+            'https://mcp.sentry.example/mcp', 'mcp.sentry.example', 'key', 'closed', 'active',
+            0, 0, 0)`;
+        const [unnamed, named, called] = yield* asksInGroup(owner);
+        assert.deepStrictEqual(unnamed, { ok: false, text: SHARED_REFUSAL });
+        assert.deepStrictEqual(named, { ok: false, text: CLOSED_TO_TEAMMATES("PostHog") });
+        assert.deepStrictEqual(called, { ok: false, text: CLOSED_TO_TEAMMATES("PostHog") });
       }).pipe(Effect.provide(layer)),
     ),
 );

@@ -120,7 +120,7 @@ describe("the one-time chat clear on a company with Files", () => {
       assert.deepStrictEqual(disk(stateDir), diskBefore);
       // The sweep after it finds every restore copy named, so it takes none of them; the chat's
       // name for the same bytes is named by nothing now, and taking it leaves Files' copy whole.
-      const named = yield* fileMentions([...copies.map((one) => one.id), chatPhoto]);
+      const { named } = yield* fileMentions([...copies.map((one) => one.id), chatPhoto]);
       for (const { id } of copies)
         assert.include(named.get(id.toLowerCase()) ?? [], "kin_file_copies.attachment_id", id);
       assert.isFalse(named.has(chatPhoto));

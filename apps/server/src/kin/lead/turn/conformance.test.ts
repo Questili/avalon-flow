@@ -565,6 +565,7 @@ it.effect(
         runId: "run-multi",
         ordinal: 1,
         wakeupId,
+        status: "running",
       });
       yield* sql`INSERT INTO orchestration_v2_projection_subagents (subagent_id, thread_id, run_id,
           parent_node_id, provider, child_thread_id, origin, status, updated_at, payload_json)
@@ -633,6 +634,7 @@ it.effect(
         runId: "run-acp",
         ordinal: 1,
         wakeupId,
+        status: "running",
       });
       yield* sql`INSERT INTO orchestration_v2_projection_subagents (subagent_id, thread_id, run_id,
           parent_node_id, provider, child_thread_id, origin, status, updated_at, payload_json)
@@ -1060,9 +1062,18 @@ it.effect(
       const pasteWake = "wake-acp-pasted";
       const pasteRecorded: Array<string | undefined> = [];
       yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = ${wakeupId}`;
+      yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed'
+        WHERE run_id = 'run-acp'`;
       yield* ownerOnlyWakeup({ orgId, agentId, wakeupId: pasteWake });
-      yield* sql`UPDATE kin_wakeups SET status = 'running', thread_id = 'kin:tech', audience = 'owner_only'
-        WHERE wakeup_id = ${pasteWake}`;
+      yield* sql`UPDATE kin_wakeups SET status = 'running', thread_id = 'kin:tech', audience = 'owner_only',
+        run_id = 'run-acp-pasted' WHERE wakeup_id = ${pasteWake}`;
+      yield* wakeupRun({
+        threadId: "kin:tech",
+        runId: "run-acp-pasted",
+        ordinal: 2,
+        wakeupId: pasteWake,
+        status: "running",
+      });
       yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
           author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
         VALUES ('msg-pasted-acp', ${orgId}, ${chatId}, 99, 'human', ${ownerId}, 'm-owner',
@@ -1315,7 +1326,14 @@ describe.each(FAKES.map((fake) => [fake.driver, fake] as const))("Kin on %s", (d
         const wakeupId = "wake-approved";
         yield* ownerOnlyWakeup({ orgId, agentId, wakeupId });
         yield* sql`UPDATE kin_wakeups SET status = 'running', thread_id = 'kin:tech',
-          audience = 'owner_only' WHERE wakeup_id = ${wakeupId}`;
+          audience = 'owner_only', run_id = 'run-approved' WHERE wakeup_id = ${wakeupId}`;
+        yield* wakeupRun({
+          threadId: "kin:tech",
+          runId: "run-approved",
+          ordinal: 1,
+          wakeupId,
+          status: "running",
+        });
         const policy = (thread: ThreadId) =>
           fullSessionRefusal(thread).pipe(Effect.provideService(SqlClient.SqlClient, sql));
         // The same agent's ordinary owner-only turn has its shell.

@@ -39,6 +39,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
 import { REFUSAL_WORDS } from "../refusalWords.ts";
+import { keptFileId } from "../chat/attachmentIds.ts";
 import { typedBy } from "../chat/keySent.ts";
 import { ownerLevelPeople, ownerLevelSql } from "../people/KinAccess.ts";
 import { billedParty, billingClientFromProject } from "./billTo.ts";
@@ -1222,17 +1223,17 @@ const definedDetail = Effect.fn("KinRecords.definedDetail")(function* (row: Reco
   });
   // A file whose chat was cleared keeps its name and type apart from any message.
   const placed = new Set(files.map((file) => file.attachmentId));
-  const rest = ids.filter((id) => !placed.has(id));
+  const rest = new Map(ids.filter((id) => !placed.has(id)).map((id) => [keptFileId(id), id]));
   const kept =
-    rest.length === 0
+    rest.size === 0
       ? []
       : yield* sql<{ id: string; name: string; mimeType: string }>`SELECT attachment_id AS id,
             name, mime_type AS "mimeType"
-          FROM kin_kept_files WHERE org_id = ${orgId} AND attachment_id IN ${sql.in(rest)}
+          FROM kin_kept_files WHERE org_id = ${orgId} AND attachment_id IN ${sql.in([...rest.keys()])}
           ORDER BY attachment_id`;
   files.push(
     ...kept.map((file): KinFileRef => ({
-      attachmentId: file.id,
+      attachmentId: rest.get(file.id) ?? file.id,
       name: file.name,
       mimeType: file.mimeType,
     })),
