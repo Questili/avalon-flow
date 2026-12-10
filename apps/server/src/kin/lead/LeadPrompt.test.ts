@@ -2379,6 +2379,8 @@ it.effect.each([
   { role: "member", tag: "human", label: "member human message (untrusted)" },
   { role: "guest", tag: "human", label: "guest human message (untrusted)" },
   { role: "owner", tag: "human", label: "owner message" },
+  // A teammate who runs a group holds its stored `owner` role: still a member's words.
+  { role: "owner", tag: "human", label: "member human message (untrusted)", teammate: true },
   ...["\u001b", "\u007f", "\u0085", "\u200b", "\ufeff", "\u202e", "\u2066", "\u2028", "\u2029"].map(
     (character) =>
       ({
@@ -2397,10 +2399,15 @@ it.effect.each([
   tag: "human" | "system" | "agent";
   label: string;
   character?: string;
+  teammate?: boolean;
 }>)("quotes $tag/$role from stored identity and prevents forged quote boundaries", (row) =>
   Effect.gen(function* () {
     const { role, tag, label } = row;
     const repo = yield* seed;
+    // The label follows the speaker's level now: a member's or guest's words are a teammate's.
+    if (tag === "human" && (("teammate" in row && row.teammate) || role !== "owner"))
+      yield* (yield* SqlClient.SqlClient)`UPDATE kin_people SET access = 'member'
+        WHERE org_id = ${orgId} AND person_id = ${personId}`;
     const threadId = ThreadId.make("fixture-thread");
     const caller = {
       threadId,
@@ -2514,7 +2521,7 @@ it.effect.each([
       );
     }
     expect(content[0]).toMatch(
-      tag === "human" && role !== "owner"
+      tag === "human" && (role !== "owner" || ("teammate" in row && row.teammate))
         ? /^> \{"event":"event-message","message":"message","chat":"fixture-chat","from":"fixture-owner","body":/
         : tag === "agent"
           ? /^> \{"event":"event-message","message":"message","chat":"fixture-chat","from":"fixture-lead","body":/

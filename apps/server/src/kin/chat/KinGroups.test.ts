@@ -3247,9 +3247,10 @@ it.effect.each([
       assert.strictEqual(settled, ownerLevelNow ? "settled" : "refused", `${id} settling`);
       // A line the other person was offered and not sent: the owner level's to read.
       yield* sql`UPDATE kin_chats SET last_seq = last_seq + 1 WHERE chat_id = ${chatId}`;
-      const [{ seq }] = yield* sql<{
+      const [last] = yield* sql<{
         seq: number;
       }>`SELECT last_seq AS seq FROM kin_chats WHERE chat_id = ${chatId}`;
+      const seq = last!.seq;
       yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
           author_member_id, author_role, kind, body, mentions_json, status, created_at)
         VALUES (${`suggested-for-${id}`}, ${orgId}, ${chatId}, ${seq}, 'human', ${who[other].personId},
