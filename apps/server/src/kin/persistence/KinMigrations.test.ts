@@ -6169,16 +6169,16 @@ it.effect(
 );
 
 it.effect(
-  "K287 adds who below the owner level made a group, empty for every older group, twice safely",
+  "K289 adds who below the owner level made a group, empty for every older group, twice safely",
   () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* runKinMigrations();
       yield* sql`ALTER TABLE kin_chats DROP COLUMN made_by_teammate_id`;
-      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 287`;
-      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(287));
-      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 287`;
-      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(287));
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 289`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(289));
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 289`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(289));
       const columns = yield* sql<{ name: string }>`PRAGMA table_info(kin_chats)`;
       assert.isTrue(columns.some(({ name }) => name === "made_by_teammate_id"));
       assert.deepStrictEqual(yield* runKinMigrations(), []);
