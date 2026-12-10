@@ -467,6 +467,7 @@ describe("Kin migrations", () => {
           { name: "idx_kin_gate_hits_org_at" },
           { name: "idx_kin_gate_hits_org_chat_at" },
           { name: "idx_kin_gate_hits_org_wakeup_at" },
+          { name: "idx_kin_kept_files_org" },
           { name: "idx_kin_lead_access_person" },
           { name: "idx_kin_lead_deliveries_pending" },
           { name: "idx_kin_leads_org_domain" },
@@ -6120,6 +6121,43 @@ it.effect("K284 adds the hot-path indexes once and is safe to run twice", () =>
     yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 284`;
     assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(284));
     assert.deepStrictEqual(yield* indexes, names);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("the kept files migration adds its tables once and is safe to run twice", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* runKinMigrations();
+    // Found by name: the number is set when the branch merges.
+    const [id] = kinMigrations.find(([, name]) => name === "KeptFiles")!;
+    const columns = sql<{ name: string }>`SELECT m.name || '.' || p.name AS name
+      FROM sqlite_schema m, pragma_table_info(m.name) p
+      WHERE m.name IN ('kin_kept_files', 'kin_kept_file_readers') ORDER BY m.name, p.cid`;
+    const names = [
+      "kin_kept_file_readers.attachment_id",
+      "kin_kept_file_readers.org_id",
+      "kin_kept_file_readers.person_id",
+      "kin_kept_file_readers.chat_id",
+      "kin_kept_file_readers.team_id",
+      "kin_kept_file_readers.task_record_id",
+      "kin_kept_file_readers.message_seq",
+      "kin_kept_files.attachment_id",
+      "kin_kept_files.org_id",
+      "kin_kept_files.name",
+      "kin_kept_files.mime_type",
+      "kin_kept_files.size_bytes",
+      "kin_kept_files.kept_at",
+    ];
+    assert.deepStrictEqual(
+      (yield* columns).map((column) => column.name),
+      names,
+    );
+    yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= ${id}`;
+    assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(id));
+    assert.deepStrictEqual(
+      (yield* columns).map((column) => column.name),
+      names,
+    );
   }).pipe(Effect.provide(layer)),
 );
 
