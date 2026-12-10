@@ -257,7 +257,7 @@ describe("the clients list's Show and Looked after by", () => {
   const orgId = KinOrgId.make("invented-org");
   const arjun = { _tag: "person", personId: KinPersonId.make("arjun") } as const;
   it.each([
-    ["open", { withoutProspects: true }],
+    ["open", {}],
     ["prospects", { prospect: true }],
     ["clients", { kind: "client" }],
     ["vendors", { kind: "vendor" }],
@@ -279,7 +279,7 @@ describe("the clients list's Show and Looked after by", () => {
         cameFrom: "campaign:P-3",
         tag: "harbour",
       }),
-    ).toEqual({ orgId, withoutProspects: true, source: "campaign:P-3", tag: "harbour" });
+    ).toEqual({ orgId, source: "campaign:P-3", tag: "harbour" });
   });
 
   it("offers someone who reads names only no choice that tells a prospect from a client", () => {
@@ -293,17 +293,33 @@ describe("the clients list's Show and Looked after by", () => {
     expect(kinClientsShowChoices(false).map((one) => one.id)).toEqual(["open", "closed"]);
   });
 
-  it("names no prospect for a company that has none, and leaves prospects out by default", () => {
+  it("lists prospects under Open unless the screen says the viewer's Prospects space holds them", () => {
+    // The phone has no spaces: its Open is everyone open, prospects included, as before.
+    expect(kinClientsQuery(orgId, KIN_CLIENTS_DEFAULT_FILTER)).toEqual({ orgId });
+    expect(
+      kinClientsQuery(orgId, KIN_CLIENTS_DEFAULT_FILTER, { prospectsElsewhere: false }),
+    ).toEqual({ orgId });
+    // The web with Prospects in the dock leaves them to it, and only under Open.
+    expect(
+      kinClientsQuery(orgId, KIN_CLIENTS_DEFAULT_FILTER, { prospectsElsewhere: true }),
+    ).toEqual({ orgId, withoutProspects: true });
+    for (const show of ["prospects", "clients", "vendors", "closed"] as const)
+      expect(
+        kinClientsQuery(
+          orgId,
+          { ...KIN_CLIENTS_DEFAULT_FILTER, show },
+          { prospectsElsewhere: true },
+        ),
+      ).toEqual(kinClientsQuery(orgId, { ...KIN_CLIENTS_DEFAULT_FILTER, show }));
+  });
+
+  it("names no prospect for a company that has none", () => {
     expect(kinClientsShowChoices(true, false).map((one) => one.id)).toEqual([
       "open",
       "clients",
       "vendors",
       "closed",
     ]);
-    expect(kinClientsQuery(orgId, KIN_CLIENTS_DEFAULT_FILTER)).toEqual({
-      orgId,
-      withoutProspects: true,
-    });
     expect(kinClientsQuery(orgId, { ...KIN_CLIENTS_DEFAULT_FILTER, show: "prospects" })).toEqual({
       orgId,
       prospect: true,

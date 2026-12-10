@@ -16,6 +16,8 @@ const state = vi.hoisted(() => ({
   filters: [] as Array<unknown>,
   sees: false,
   prospects: true,
+  home: false,
+  asked: [] as Array<unknown>,
   marketing: { tags: [] as Array<string>, cameFrom: [] as Array<unknown> },
 }));
 
@@ -45,7 +47,10 @@ vi.mock(import("./useKinWork"), async (importOriginal) => {
   });
   return {
     ...(await importOriginal()),
-    useKinClientsList: (() => list(state.clients, KIN_CLIENTS_DEFAULT_FILTER)) as never,
+    useKinClientsList: ((_: unknown, __: unknown, ___: unknown, elsewhere: unknown) => {
+      state.asked.push(elsewhere);
+      return list(state.clients, KIN_CLIENTS_DEFAULT_FILTER);
+    }) as never,
     useKinClientPage: (() => ({
       state: { _tag: "ready", value: state.page, stale: false },
       refresh: () => {},
@@ -77,6 +82,7 @@ vi.mock(import("./useKinOwnerLevel"), async (importOriginal) => ({
 vi.mock(import("./useKinSpace"), async (importOriginal) => ({
   ...(await importOriginal()),
   useKinProspectsShown: () => state.prospects,
+  useKinProspectsHome: () => state.home,
 }));
 vi.mock(import("./KinMarketing"), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -114,12 +120,15 @@ function setup(input: {
   readonly page?: unknown;
   readonly sees?: boolean;
   readonly prospects?: boolean;
+  readonly home?: boolean;
 }) {
   state.clients = [...(input.clients ?? [])];
   state.page = input.page ?? null;
   state.filters = [];
   state.sees = input.sees ?? false;
   state.prospects = input.prospects ?? true;
+  state.home = input.home ?? false;
+  state.asked = [];
   state.marketing = {
     tags: ["harbour", "clinics"],
     cameFrom: [
@@ -197,6 +206,23 @@ describe("the Clients list", () => {
     expect(page.getByRole("button", { name: /Import/ }).elements()).toHaveLength(0);
     await userEvent.click(page.getByRole("button", { name: "Add a prospect" }));
     expect(onAdd).toHaveBeenCalledWith("prospect");
+  });
+
+  it("keeps prospects under Open unless the viewer's Prospects space is in their dock", async () => {
+    // A names-only reader, or anyone without Prospects in the dock: Open lists their prospects.
+    setup({ clients: [row("C-1", "Invented Fennick Bakery", { prospect: true })], sees: false });
+    {
+      await using _screen = await render(clientsList());
+      await expect
+        .element(page.getByRole("button", { name: /^Invented Fennick Bakery/ }))
+        .toBeVisible();
+      expect(state.asked.at(-1)).toEqual({ prospectsElsewhere: false });
+    }
+    // With Prospects in the dock, Clients leaves them to it.
+    setup({ sees: true, home: true });
+    await using _screen = await render(clientsList());
+    await expect.element(page.getByRole("button", { name: "Filter" })).toBeVisible();
+    expect(state.asked.at(-1)).toEqual({ prospectsElsewhere: true });
   });
 
   it("names no prospect for a company that has none", async () => {

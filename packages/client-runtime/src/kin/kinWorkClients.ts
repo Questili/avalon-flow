@@ -652,22 +652,30 @@ export const kinClientsSameFilter = (a: KinClientsFilter, b: KinClientsFilter) =
   (a.tag ?? null) === (b.tag ?? null);
 
 const SHOW_QUERY: Record<KinClientsShow, Partial<KinPartiesInput>> = {
-  // Clients leaves prospects out by default; they have their own choice and space.
-  open: { withoutProspects: true },
+  open: {},
   prospects: { prospect: true },
   clients: { kind: "client" },
   vendors: { kind: "vendor" },
   closed: { active: false },
 };
 
+/** Where else this screen shows prospects; nowhere unless it says so. */
+export interface KinClientsElsewhere {
+  /** The viewer's Prospects space is in their dock, so Open leaves prospects to it. */
+  readonly prospectsElsewhere?: boolean;
+}
+
 export function kinClientsQuery(
   orgId: KinOrgId,
   filter: KinClientsFilter,
+  elsewhere: KinClientsElsewhere = {},
 ): Omit<KinPartiesInput, "cursor" | "limit"> {
   const text = filter.text.trim().slice(0, 200);
   return {
     orgId,
-    ...SHOW_QUERY[filter.show],
+    ...(filter.show === "open" && elsewhere.prospectsElsewhere === true
+      ? { withoutProspects: true as const }
+      : SHOW_QUERY[filter.show]),
     ...(filter.lookedAfter === "anyone" ? {} : { owner: filter.lookedAfter }),
     ...(text === "" ? {} : { text }),
     ...(filter.cameFrom == null ? {} : { source: filter.cameFrom }),

@@ -151,27 +151,41 @@ import {
   type KinWorkDirectory,
   type KinWorkTarget,
 } from "./useKinWork";
-import { useKinProspectsShown } from "./useKinSpace";
+import { useKinProspectsHome, useKinProspectsShown } from "./useKinSpace";
 
 const ANYONE = "anyone";
 const ANYWHERE = "";
 const ME = "me";
 
-/** Everyone the company sells to, works for or buys from. The Filter picks which, and whose. */
-export function KinWorkClientsList(
-  props: KinWorkTarget & {
-    readonly live: KinWorkLive;
-    readonly stale: boolean;
-    readonly directory: KinWorkDirectory;
-    readonly onOpen: (key: KinRecordKey) => void;
-    /** Adds a client, or (from an empty list) a prospect. */
-    readonly onAdd: ((start: KinClientDraftKind) => void) | null;
-    /** The client showing beside the list, marked in it. */
-    readonly selected?: KinRecordKey | null;
-    /** Where it starts instead of the viewer's own start, such as a campaign's prospects. */
-    readonly start?: KinClientsFilter;
-  },
-) {
+type ClientsListProps = KinWorkTarget & {
+  readonly live: KinWorkLive;
+  readonly stale: boolean;
+  readonly directory: KinWorkDirectory;
+  readonly onOpen: (key: KinRecordKey) => void;
+  /** Adds a client, or (from an empty list) a prospect. */
+  readonly onAdd: ((start: KinClientDraftKind) => void) | null;
+  /** The client showing beside the list, marked in it. */
+  readonly selected?: KinRecordKey | null;
+  /** Where it starts instead of the viewer's own start, such as a campaign's prospects. */
+  readonly start?: KinClientsFilter;
+};
+
+/**
+ * Everyone the company sells to, works for or buys from. The Filter picks which, and whose. With
+ * Prospects in the viewer's dock, Open leaves prospects to it; the list mounts again when that changes.
+ */
+export function KinWorkClientsList(props: ClientsListProps) {
+  const prospectsElsewhere = useKinProspectsHome(props);
+  return (
+    <ClientsList
+      key={prospectsElsewhere ? "prospects-elsewhere" : "prospects-here"}
+      {...props}
+      prospectsElsewhere={prospectsElsewhere}
+    />
+  );
+}
+
+function ClientsList(props: ClientsListProps & { readonly prospectsElsewhere: boolean }) {
   const KIN_CLIENTS = useKinSectionWords(props.environmentId, KIN_CLIENTS_WORDS);
   const named = useKinSectionNamed(props.environmentId);
   const shell = useKinShell(props.environmentId);
@@ -191,6 +205,7 @@ export function KinWorkClientsList(
     props,
     props.stale ? null : props.live.seq,
     props.start ?? (remembered === null ? viewerStart : { ...remembered, text: "" }),
+    { prospectsElsewhere: props.prospectsElsewhere },
   );
   const setFilter = (next: KinClientsFilter) => {
     if (chosen !== null) {
@@ -397,7 +412,11 @@ export function KinWorkClientsList(
               <KinExportListButton
                 environmentId={props.environmentId}
                 orgId={props.orgId}
-                input={kinContactListOfClients(kinClientsQuery(props.orgId, filter))}
+                input={kinContactListOfClients(
+                  kinClientsQuery(props.orgId, filter, {
+                    prospectsElsewhere: props.prospectsElsewhere,
+                  }),
+                )}
               />
             </div>
           )}

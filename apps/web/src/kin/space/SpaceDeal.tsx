@@ -317,7 +317,7 @@ function ClosedPage(props: {
             row={kinDealRow(deal, directory.names, now)}
             selected={kit.param === deal.key}
             onOpen={() =>
-              // A deal key opens on Deals, whatever kind it comes as.
+              // Links have no "deal" kind: `kinRecordPlace` opens a deal's key on Deals by its prefix.
               opens === null ? elsewhere("task", deal.key) : kit.open(opens, deal.key)
             }
           />

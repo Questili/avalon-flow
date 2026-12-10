@@ -88,6 +88,14 @@ export const KIN_SPACE_COPY = {
   reopened: msg("Reopened"),
 } as const;
 
+/**
+ * Whether prospects have a home of their own for this viewer: their Prospects space is in their
+ * dock. Without the host's list (still loading, or a host without spaces) they don't.
+ */
+export const kinProspectsHome = (
+  spaces: ReadonlyArray<{ readonly id: string; readonly dock: boolean }> | null,
+) => spaces?.some((space) => space.id === "prospects" && space.dock) === true;
+
 /** The lists' fields and rows the host sent, by list. */
 export const kinSpaceListView = (view: KinSpaceView, list: KinSpaceList) =>
   view.lists.find((one) => one.list === list) ?? { list, fields: [], rows: [], more: 0 };
