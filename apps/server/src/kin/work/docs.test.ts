@@ -1914,6 +1914,8 @@ it.effect("one search finds entries and docs, and the team view hides what label
       ["Invented launch plan", "docs", false, "pricing"],
     ]);
     // Who is on a project is ids, not words: no search finds them or shows them in a snippet.
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+      VALUES ('invented-member-id', ${orgId}, 'invented-member', 'Invented Member', 0)`;
     yield* records.create(orgId, writer, {
       list: "projects",
       originKey: "booking-project",

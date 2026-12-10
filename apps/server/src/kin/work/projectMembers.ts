@@ -4,7 +4,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as Reach from "../lead/Reach.ts";
 
-export const PEOPLE_GONE = new KinChatError({
+const PEOPLE_GONE = new KinChatError({
   reason: "invalid_state",
   message: "Someone you picked isn't on the team any more.",
 });
