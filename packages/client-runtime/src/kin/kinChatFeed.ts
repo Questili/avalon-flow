@@ -1,5 +1,7 @@
 // @effect-diagnostics globalDate:off - Pure view helpers format host ISO times for React render, outside an Effect runtime.
 import { kinNow } from "./kinNow.ts";
+import { mFallback, msg, type M } from "gt-i18n";
+import { KIN_FOLD_MESSAGE, kinFoldStart } from "./kinFold.ts";
 import { kinMessageText } from "./kinMessagePage.ts";
 import {
   EnvironmentAuthorizationError,
@@ -28,7 +30,6 @@ import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { msg } from "gt-i18n";
 
 import { formatConjunctionList } from "../listFormat.ts";
 import { kinAttachmentSummary } from "./kinAttachments.ts";
@@ -228,6 +229,8 @@ export interface KinFeedViewer {
   readonly retiredAgents?: ReadonlySet<string>;
   /** People by member id, in a group whose members are loaded; a role stands in without it. */
   readonly memberNames?: ReadonlyMap<string, string>;
+  /** The reader's language, for the words that stand in for a name; English without it. */
+  readonly resolve?: M;
 }
 
 export type KinFeedRow =
@@ -332,13 +335,17 @@ export const kinFoldDecision = (row: Pick<KinFoldFeedRow, "decision">) =>
         ?.replace(/[*_`#>]/g, "")
         .trim() ?? "");
 
-const ROLE_LABELS = { owner: "Owner", member: "Member", guest: "Guest" } as const;
-
 function kinAuthorLabel(message: KinMessage, viewer: KinFeedViewer): string {
   const { author } = message;
-  if (author._tag === "agent") return viewer.agentNames.get(author.agentId) ?? "Agent";
+  const resolve = viewer.resolve ?? mFallback;
+  if (author._tag === "agent")
+    return viewer.agentNames.get(author.agentId) ?? resolve(msg("Agent"));
   if (author._tag === "human")
-    return viewer.memberNames?.get(author.memberId) ?? ROLE_LABELS[message.authorRole];
+    return (
+      viewer.memberNames?.get(author.memberId) ??
+      // A chat's `owner` role only says who runs a group (a teammate too), never the owner.
+      (message.authorRole === "guest" ? resolve(msg("Guest")) : resolve(msg("Member")))
+    );
   return "Avalon Flow";
 }
 
@@ -867,7 +874,12 @@ export function buildKinFeedRows(
 
   const pushMessage = (message: KinMessage) => {
     startDay(message);
-    const passedOn = message.relay?.personId === undefined ? undefined : message.relay;
+    // Asked by several people at once, the host names them all and no one person.
+    const passedOn =
+      message.relay?.kind === "sent_by" &&
+      (message.relay.personId !== undefined || message.relay.personName !== undefined)
+        ? message.relay
+        : undefined;
     if (passedOn !== undefined && message.author._tag === "agent") {
       rows.push({
         type: "relay",
@@ -1226,6 +1238,14 @@ export const kinDocMarkdown = (
 export const kinImageText = (image: { readonly alt: string | null }) =>
   image.alt?.trim() ? `Image: ${image.alt.trim()}` : "Image";
 
+/** Words as a folded bubble shows them, read aloud as plain text: its start and "Show more". */
+export function kinFoldedWords(words: string, resolve: M = mFallback): string {
+  const start = kinFoldStart(words, KIN_FOLD_MESSAGE);
+  return start === null
+    ? kinPlainText(words)
+    : `${kinPlainText(start)}… ${resolve(msg("Show more"))}`;
+}
+
 /** The bubble's one VoiceOver label: "Tech lead, agent. Payments test fixed. 9:30." */
 export function kinMessageLabel(row: MessageRow, time: string): string {
   const { message } = row;
@@ -1239,7 +1259,7 @@ export function kinMessageLabel(row: MessageRow, time: string): string {
   ];
   if (deleted) parts.push("Message deleted");
   else {
-    parts.push(kinPlainText(kinMessageText(message, (title) => title)));
+    parts.push(kinFoldedWords(kinMessageText(message, (title) => title)));
     if (message.attachments !== undefined) parts.push(kinAttachmentSummary(message.attachments));
   }
   parts.push(time);

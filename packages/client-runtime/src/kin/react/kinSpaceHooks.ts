@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type {
   KinRecordKey,
   KinSpaceChange,
+  KinSpaceNarrow,
   KinSpaceRowsInput,
   KinSpaceShapeInput,
   KinSpaceView,
@@ -43,21 +44,26 @@ export function makeKinSpaceHooks<R, ER>(app: KinHookApp<R, ER>) {
 
   /**
    * Whether this viewer's Prospects space is in their dock, where prospects have their home and
-   * Clients can leave them out. Until the host answers, or a host without spaces, it isn't.
+   * Clients can leave them out; null until the host answers. A host without spaces says no.
    */
-  function useKinProspectsHome(target: KinScreenTarget) {
+  function useKinProspectsHome(target: KinScreenTarget): boolean | null {
     const result = useAtomValue(
       kinClient.spacesList({ environmentId: target.environmentId, input: { orgId: target.orgId } }),
     );
     if (AsyncResult.isFailure(result)) return false;
-    return kinProspectsHome(Option.getOrNull(AsyncResult.value(result))?.spaces ?? null);
+    const held = Option.getOrNull(AsyncResult.value(result));
+    return held === null ? null : kinProspectsHome(held.spaces);
   }
 
-  /** One space, live: the definition this viewer is shown and the rows they may read. */
+  /**
+   * One space, live: the definition this viewer is shown and the rows they may read, narrowed to
+   * whose deals they picked.
+   */
   function useKinSpace(
     target: KinScreenTarget,
     space: string,
     open?: { readonly page: string | null; readonly key: KinRecordKey | null },
+    narrow?: KinSpaceNarrow,
   ) {
     return kinWorkReadState<KinSpaceView>(
       useAtomValue(
@@ -69,14 +75,18 @@ export function makeKinSpaceHooks<R, ER>(app: KinHookApp<R, ER>) {
             ...(open?.page != null && open?.key != null
               ? { openPage: open.page, openKey: open.key }
               : {}),
+            ...(narrow?.owner === undefined ? {} : { narrow: { owner: narrow.owner } }),
           },
         }),
       ),
     );
   }
 
-  /** A row changed, a page of rows read, or a copy of the definition; the open space shows it from the host's stream. */
-  function useKinSpaceSend(target: KinScreenTarget, space: string) {
+  /**
+   * A row changed, a page of rows read (narrowed as the view is), or a copy of the definition; the
+   * open space shows it from the host's stream.
+   */
+  function useKinSpaceSend(target: KinScreenTarget, space: string, narrow?: KinSpaceNarrow) {
     const { environmentId, orgId } = target;
     const change = useAtomCommand(kinClient.spaceChange, { reportFailure: false });
     const shape = useAtomCommand(kinClient.spaceShape, { reportFailure: false });
@@ -96,7 +106,16 @@ export function makeKinSpaceHooks<R, ER>(app: KinHookApp<R, ER>) {
       rows: (one: Omit<KinSpaceRowsInput, "orgId" | "space">) =>
         kinListSend({
           online,
-          send: () => rows({ environmentId, input: { orgId, space, ...one } }),
+          send: () =>
+            rows({
+              environmentId,
+              input: {
+                orgId,
+                space,
+                ...one,
+                ...(narrow?.owner === undefined ? {} : { narrow: { owner: narrow.owner } }),
+              },
+            }),
         }),
     };
   }

@@ -58,6 +58,7 @@ import {
   kinTouchNext,
   kinWorkTimeline,
 } from "./kinWorkClients.ts";
+import { kinWorkNames } from "./kinWork.ts";
 
 describe("kinLastContactLine", () => {
   const now = new Date("2026-11-15T10:00:00.000Z");
@@ -989,6 +990,70 @@ describe("kinProjectPeopleChoices", () => {
       ],
     });
     expect(choices.map((one) => one.name)).toEqual(["Arjun", "Dev", "Chief of staff"]);
+  });
+
+  it("leaves out whoever the viewer may not message: a person kept apart, another's agent", () => {
+    const orgId = KinOrgId.make("invented-org");
+    const people = [person("zoya", "Zoya"), person("arjun", "Arjun")];
+    const names = kinWorkNames({
+      orgs: {
+        orgs: [
+          {
+            orgId,
+            agents: [
+              { agentId: KinAgentId.make("chief"), displayName: "Chief of staff", retired: false },
+            ],
+            otherAgents: [
+              { agentId: KinAgentId.make("finance"), displayName: "Finance", retired: false },
+            ],
+          },
+        ],
+        me: [{ orgId, personId: KinPersonId.make("dev") }],
+      } as unknown as Parameters<typeof kinWorkNames>[0]["orgs"],
+      orgId,
+      people,
+      apart: [KinPersonId.make("arjun")],
+      zone: null,
+    });
+    expect(kinProjectPeopleChoices({ people, names, on: [] }).map((one) => one.name)).toEqual([
+      "Zoya",
+      "Chief of staff",
+    ]);
+    // An older host says nothing: everyone is offered, as before.
+    const older = kinWorkNames({ orgs: null, orgId, people, zone: null });
+    expect(
+      kinProjectPeopleChoices({ people, names: older, on: [] }).map((one) => one.name),
+    ).toEqual(["Arjun", "Zoya"]);
+  });
+
+  it("offers another's agent to an owner-level viewer, never to a teammate", () => {
+    const orgId = KinOrgId.make("invented-org");
+    const as = (access: "owner" | "co_owner" | "member") => {
+      const people = [{ ...person("cora", "Cora"), access }];
+      const names = kinWorkNames({
+        orgs: {
+          orgs: [
+            {
+              orgId,
+              agents: [],
+              otherAgents: [
+                { agentId: KinAgentId.make("finance"), displayName: "Finance", retired: false },
+              ],
+            },
+          ],
+          me: [{ orgId, personId: KinPersonId.make("cora") }],
+        } as unknown as Parameters<typeof kinWorkNames>[0]["orgs"],
+        orgId,
+        people,
+        zone: null,
+      });
+      return kinProjectPeopleChoices({ people, names, on: [] }).map((one) => one.name);
+    };
+    expect([as("owner"), as("co_owner"), as("member")]).toEqual([
+      ["Cora", "Finance"],
+      ["Cora", "Finance"],
+      ["Cora"],
+    ]);
   });
 });
 

@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- tests plant links and swap folders at the open boundary.
 import * as NodeFS from "node:fs";
+import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeWorkerThreads from "node:worker_threads";
@@ -20,6 +21,7 @@ import {
   layerStartupProbe,
   linuxOpenatBackend,
   openCanonicalFile,
+  selectBackendFrom,
   unavailableBackend,
   useDescriptorBackend,
 } from "./openBeneath.ts";
@@ -194,7 +196,7 @@ describe.skipIf(!(onMac || (onLinux && libcOpenat !== null)) || !symlinksSupport
         assert.lengthOf(logs, 1);
         assert.include(
           JSON.stringify(logs),
-          "File previews, downloads and agent file reads are refused on this Mac: no openat here.",
+          "File previews, downloads and agent file reads are refused on this host: no openat here.",
         );
       }).pipe(Effect.scoped),
     );
@@ -396,3 +398,81 @@ describe.skipIf(!(onMac || (onLinux && libcOpenat !== null)) || !symlinksSupport
     );
   },
 );
+
+it.effect("refuses where no backend starts on Linux or a Mac; only Windows checks by path", () =>
+  Effect.gen(function* () {
+    const broken = (): DescriptorBackend => ({
+      openChild: () => Promise.reject(Object.assign(new Error("ENOENT"), { code: "ENOENT" })),
+      descriptorPath: async () => null,
+      walkFlags: NodeFS.constants.O_RDONLY,
+    });
+    for (const platform of ["linux", "darwin", "freebsd"]) {
+      const chosen = yield* Effect.promise(() => selectBackendFrom([broken], platform));
+      assert.isString(chosen?.unavailable, platform);
+    }
+    assert.isNull(yield* Effect.promise(() => selectBackendFrom([broken], "win32")));
+  }),
+);
+
+describe.skipIf(!onLinux || !symlinksSupported)("a Linux host without /proc/self/fd", () => {
+  it.effect(
+    "refuses a media file rather than checking it by path, which a folder swapped out and back wins",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* tempDir;
+        const { sub, outside, file } = plantInsideAndOutside(root);
+        const swap = swappableFolder(sub, outside);
+        // `openMediaFile`'s path checks were: lstat, open, realpath, lstat. A link at the first
+        // lstat and the open, the real folder at the realpath, and a link again at the last lstat
+        // pass every one of them while the descriptor is open on the outside file.
+        const open = NodeFS.promises.open.bind(NodeFS.promises);
+        const lstat = NodeFS.promises.lstat.bind(NodeFS.promises);
+        yield* Effect.acquireRelease(
+          Effect.sync(() => {
+            const spies = [
+              vi.spyOn(NodeFS.promises, "open").mockImplementation((async (
+                target: NodeFS.PathLike,
+                flags?: string | number,
+              ) => {
+                // No working /proc/self/fd: nothing opens through it.
+                if (String(target).startsWith("/proc/"))
+                  throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+                if (String(target) !== file) return open(target, flags);
+                const opened = await open(target, flags);
+                swap.toReal();
+                return opened;
+              }) as typeof NodeFS.promises.open),
+              vi.spyOn(NodeFS.promises, "lstat").mockImplementation((async (
+                target: NodeFS.PathLike,
+                options?: NodeFS.StatOptions,
+              ) => {
+                if (String(target) === file) swap.toLink();
+                return lstat(target, options);
+              }) as typeof NodeFS.promises.lstat),
+            ];
+            NodeModule.syncBuiltinESMExports();
+            useDescriptorBackend(undefined);
+            return spies;
+          }),
+          (spies) =>
+            Effect.sync(() => {
+              for (const spy of spies) spy.mockRestore();
+              NodeModule.syncBuiltinESMExports();
+              swap.toReal();
+              useDescriptorBackend(undefined);
+            }),
+        );
+        const read = yield* openMediaFile(file).pipe(
+          Effect.flatMap((opened) =>
+            opened === null
+              ? Effect.succeed(null)
+              : Effect.promise(() => opened.handle.readFile({ encoding: "utf8" })),
+          ),
+          Effect.scoped,
+        );
+        swap.toReal();
+        assert.isNull(read);
+        assert.isString((yield* Effect.promise(descriptorBackend))?.unavailable);
+      }).pipe(Effect.scoped),
+  );
+});

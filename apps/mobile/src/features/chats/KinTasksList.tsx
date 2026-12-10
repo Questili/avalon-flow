@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { kinAccessMeAtom } from "@t3tools/client-runtime/kin/kinAccess";
 import { useAtomValue } from "@effect/atom-react";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
@@ -99,7 +100,7 @@ import { cn } from "../../lib/cn";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { KinAttentionItem } from "./KinAttention";
-import { KinSearchHits } from "./KinDocsList";
+import { KinSearchHits } from "./components/KinSearchHits";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
 import { kinTabActions, kinTabBar, useKinTab, kinTabFoot } from "./components/KinTab";
@@ -161,6 +162,7 @@ export function KinTasksList(
   },
 ) {
   const navigation = useNavigation();
+  const resolve = useMessages();
   const tab = useKinTab();
   const bottomInset = useKinBottomInset();
   const openRecord = useKinWorkLink();
@@ -664,7 +666,7 @@ export function KinTasksList(
                 );
               case "task": {
                 const { record } = item;
-                const step = kinTaskStep(record, item.move, names);
+                const step = kinTaskStep(record, item.move, names, undefined, resolve);
                 const shown =
                   step?.kind === "nudge" && steps.nudged.has(record.key)
                     ? { ...step, nudged: true }

@@ -6957,6 +6957,7 @@
   "5aea5cde51fae956": "Nightly memory pass",
   "aa73349157e5ca67": "Other work",
   "8824f67a27e92e6e": [["at"], "没有新消息可报告。"],
+  "cf96c16d2ed21fcc": "成员",
   "924b3f7a279da83f": ["阅读后更改：", ["source"]],
   "5558452323257b22": "Right away",
   "85595fb4aeaf441b": "After 6 hours",
@@ -7003,6 +7004,8 @@
     ]
   ],
   "216536fd25102307": ["在 ", ["service"], " 中执行此操作?"],
+  "e53924ade13b56ba": ["仅 ", ["name"], " 可以确认此操作。"],
+  "b48519aabd817ae3": "仅被询问的本人可以确认此操作。",
   "4fe5d3811db58af3": "“Off”：代理不能使用。“Allowed”：代理在需要时使用；有其他邀请对象的日程、共享日历上的日程，或无法读取共享设置时，仍会询问你（你的主日历会跳过共享检查）。先问我：在一张准确显示它将做什么的卡片上点按“Confirm”之前，什么都不会发生。",
   "f9b2b1de6e5fba04": "允许",
   "5932fbb44557c363": "先问我",
@@ -7046,6 +7049,11 @@
   "e296fe045eed8b78": "它会发送到公司外部。",
   "588e1c7205d8e6be": "它的说明以风险更高的方式发生了变化。",
   "a6b5a72a230811ea": "你可以在 设置 › 连接 中查看。",
+  "aadab1f6c517e860": "重新开始",
+  "3590667b393218ce": "重新开始此跟进",
+  "bba3969e8f075977": "Avalon Flow 未接受该回复。请在聊天中直接告诉你的智能体。",
+  "74754782915b7d1c": "此卡片已无法再接受该回复。",
+  "3c8b8a0ab4e7e7b0": "已重新开始。",
   "a4518f47f78ddd8f": ["如未使用，将于 ", ["date"], " 退出登录"],
   "4fb7ff89f6c5f46c": "Trash",
   "31528bb428d7dbe9": "Search files by name",
@@ -7056,7 +7064,6 @@
   "d5c8fa1b5d3127db": "Folder name",
   "fb86dd02107edfd9": "Make folder",
   "5fedf2355602d8a6": "Open",
-  "86699d0821ec4cd5": "Open in Docs",
   "a2574f8f3909bcee": "Download",
   "c8f1a564df775b96": "Rename",
   "03f87597b7c94633": "Move to…",
@@ -7089,7 +7096,6 @@
   "d884c4fb9a603c6e": "Owners only",
   "2b63308d6838fef0": "From outside",
   "0b7212069279a896": ["阅读后保存：", ["source"]],
-  "4c4a4ddceacb7931": "Rename it or delete it in Docs.",
   "b7e516bfb83821e4": "Move to",
   "50c2a3649fe720e6": "Copy to",
   "938e3e20efa7bef8": "No folders in here.",
@@ -7099,8 +7105,6 @@
   "0b7affcb3dc00b8f": "More people would see this",
   "a5201084aa4d3517": "Let them see it",
   "dcf2a25880d92bde": "Keep it owners only",
-  "dd4f29549633566b": "Files isn't on here",
-  "bb705ee8e8cc1a60": "This Avalon Flow server doesn't have Files switched on.",
   "0031097ff37faa37": "Avalon Flow",
   "94c2911cee1a3014": "The company's folders and files",
   "393f7472c76e6aa0": "Loading Files",
@@ -7185,6 +7189,7 @@
   "6e98c75b2d950d8e": [["name"], " is larger than ", ["max"], ", so nothing was uploaded."],
   "68c5caf53ad37c9d": [["name"], " is empty, so nothing was uploaded."],
   "1e99e77e5f86c17d": [["name"], "现在管理此群组。"],
+  "a183a5c6a43702c6": "管理此群组",
   "c52549b81a010227": "同时点名两人",
   "a6077dae8344d8d2": ["同时点名全部 ", ["count"], " 人"],
   "71d13cbd2a5688c9": "Status",
@@ -7441,11 +7446,27 @@
   "4228b4bb3f4bf2df": "布局已更改。只有你能看到。",
   "2c791fc2a28f3dcf": "布局已恢复",
   "c26bc34c8856a764": "这里显示的是你看不到的数据，所以保持为空。",
+  "558bd7dc2a87b241": "此公司已关闭交易。",
   "13d0e8cd2e9dbb80": "此空间未向你开放",
   "bc85f8ac74fbe2e7": "请让所有者或共同所有者为你开启客户。",
   "7492fd301af0b2f8": "将卡片拖到另一列，或按 Shift 和方向键来移动它。",
   "d453bcb723e74fdf": "更新 Avalon Flow 才能查看此部分。",
   "c0efcb6ab9159a8f": "此项不在此空间中。",
+  "7c3c66ec1700c36c": "已成交和已丢失",
+  "2259839dca7fd5d5": "已成交",
+  "4e29bcf035b0a454": "已丢失",
+  "6a71a2360ffea8a8": "无法加载已成交和已丢失的交易",
+  "da603cc4be186e68": "已标记为成交",
+  "af1ceba809fcb211": "已标记为丢失",
+  "3d351df57c2cb22f": "已重新打开",
+  "235f9b5ecf916948": "负责人",
+  "371a14acd78a83ee": "所有人",
+  "f63db6072fadd9e4": "我",
+  "889977c14ee9b7df": "某人",
+  "880a9b358ea18502": "其他人",
+  "401c73a6f27db756": "无法加载交易进展",
+  "27b90497293caf28": "无法加载我们听到的反馈",
+  "feb78818de3e0a2c": "此选择下没有可统计的交易。清除后可查看所有人的交易。",
   "f53c9ccd93f89ca4": "停止此聊天中的智能体？",
   "55557f4866d7f245": ["停止 ", ["name"], "？"],
   "faa5aaa4d6ba348c": "这只会停止在此聊天中工作的智能体，不会影响这里的人或他们的消息。",
@@ -7520,7 +7541,17 @@
   "0c4f08fb95aaedb8": [["total"], " 个步骤中完成 ", ["done"], " 个"],
   "380d48f3e9be747f": ["下一步：", ["step"]],
   "c406c37af4f11a8f": "此链接以 http:// 开头，将被拒绝。请用以 https:// 开头的地址打开 Avalon Flow，再创建链接。",
+  "adf9ae9de29db0b2": "无法移除此跟进。",
+  "181cb35495fb973f": ["已由你取消，", ["day"], "，", ["time"], "。"],
+  "443697d7fc827241": ["已由 ", ["name"], " 取消，", ["day"], "，", ["time"], "。"],
+  "30d41926a851344e": ["已由你停止，", ["day"], "，", ["time"], "。"],
+  "8819eebda1bc04ff": ["已由 ", ["name"], " 停止，", ["day"], "，", ["time"], "。"],
   "678c81cbe272c5a2": "Gets invoices",
+  "0c91d47bc90435a9": "你销售或服务的公司会显示在这里。",
+  "7bc8dd153c83717e": ["显示", ["rest"], "以查看其余内容。"],
+  "f904c19d17ef9ec8": "显示“任何人”以查看所有客户。",
+  "05ee028bbcd943ae": "还没有客户",
+  "39530f60fe2a5cd6": "添加你销售或服务的公司。也可以把合同粘贴到与智能体的聊天中，请它创建客户。",
   "8e2b545288d1034f": "Gets the invoices",
   "5b8220075e7df289": "Invoices and receipts for this client go to them. Turning this on for someone else moves it.",
   "164a422d1b83813a": "Only the first few are shown. Couldn't load the rest.",
@@ -13521,28 +13552,223 @@
   "24acaf6376f08666": [["theme"], " 主题"],
   "fc81bc22e1922b68": [["mode"], " 外观"],
   "8d545d54c0a9e950": "隐藏智能体执行的命令、编辑和搜索。“隐藏成功的调用”仍保留失败项；“专注模式”仅显示最终回答。审批、提问和错误始终显示。",
-  "e53924ade13b56ba": ["仅 ", ["name"], " 可以确认此操作。"],
-  "b48519aabd817ae3": "仅被询问的本人可以确认此操作。",
-  "aadab1f6c517e860": "重新开始",
-  "3590667b393218ce": "重新开始此跟进",
-  "bba3969e8f075977": "Avalon Flow 未接受该回复。请在聊天中直接告诉你的智能体。",
-  "74754782915b7d1c": "此卡片已无法再接受该回复。",
-  "3c8b8a0ab4e7e7b0": "已重新开始。",
-  "adf9ae9de29db0b2": "无法移除此跟进。",
-  "181cb35495fb973f": ["已由你取消，", ["day"], "，", ["time"], "。"],
-  "443697d7fc827241": ["已由 ", ["name"], " 取消，", ["day"], "，", ["time"], "。"],
-  "30d41926a851344e": ["已由你停止，", ["day"], "，", ["time"], "。"],
-  "8819eebda1bc04ff": ["已由 ", ["name"], " 停止，", ["day"], "，", ["time"], "。"],
-  "0c91d47bc90435a9": "你销售或服务的公司会显示在这里。",
-  "7bc8dd153c83717e": ["显示", ["rest"], "以查看其余内容。"],
-  "f904c19d17ef9ec8": "显示“任何人”以查看所有客户。",
-  "05ee028bbcd943ae": "还没有客户",
-  "39530f60fe2a5cd6": "添加你销售或服务的公司。也可以把合同粘贴到与智能体的聊天中，请它创建客户。",
-  "7c3c66ec1700c36c": "已成交和已丢失",
-  "2259839dca7fd5d5": "已成交",
-  "4e29bcf035b0a454": "已丢失",
-  "6a71a2360ffea8a8": "无法加载已成交和已丢失的交易",
-  "da603cc4be186e68": "已标记为成交",
-  "af1ceba809fcb211": "已标记为丢失",
-  "3d351df57c2cb22f": "已重新打开"
+  "c3f3e8be67d68cf9": "重试",
+  "3f26df4c4183171b": "正在重试…",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "另一个智能体",
+        "other": ["其他 ", ["count"], " 个智能体"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "后台工作",
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["已暂停，但这项仍在运行：", ["names"], "。请重试。"],
+        "other": ["已暂停，但这些仍在运行：", ["names"], "。请重试。"]
+      }
+    ]
+  ],
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["已暂停，但这项仍在运行：", ["names"], "。"],
+        "other": ["已暂停，但这些仍在运行：", ["names"], "。"]
+      }
+    ]
+  ],
+  "0e3501f07c683124": "此设备已退出登录。新的配对链接可以让它重新登录；但如果有人故意将其退出登录，需要主机所有者先重新允许它。",
+  "fa82c91cbccc3e44": "此手机已退出登录",
+  "965882cdee204bf0": "你的 Avalon Flow 已结束此手机的登录。如果它 30 天未使用，请使用运行 Avalon Flow 的电脑提供的新配对链接重新登录。如果有人故意将其退出登录，在所有者于那台电脑上重新允许此手机之前，新链接将无法使用。",
+  "47afa9d5b496e9ed": "封闭图表",
+  "c9512fd45cb7885a": "关闭。智能体制作的图表可以从任何网站加载地图、图片和数据，该网站能看到图表显示的内容。",
+  "a3b2c4d09d885cda": "开启。图表只从你在下方允许的网站加载内容。",
+  "2ff3b8863ef46ac7": "无法更改。",
+  "2574a5c2b53cb19e": "这是智能体在读取外部内容后制作的，在你允许之前不会从外部加载任何内容。",
+  "13c0a1457e929e24": "加载外部内容",
+  "2e35fff2f6b1b1e6": "无法加载。",
+  "61afec83d0cc1f92": "请更新 Avalon Flow 以查看此卡片。",
+  "f3541a4ed60d9073": "如果没有发出，邮箱的草稿箱里可能还有一份未发送的副本；请在那里删除，以免误发。",
+  "75b52e7f68bb0432": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "这封邮件已于 ",
+          ["time"],
+          " 发出，在该账户的已发送邮件中；勾选并确认会再发送一份。"
+        ],
+        "today": [
+          "这封邮件已于 ",
+          ["time"],
+          " 发出，在该账户的已发送邮件中；勾选并确认会再发送一份。"
+        ]
+      }
+    ]
+  ],
+  "12fc5a5e45b8a917": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "邮件“",
+          ["subject"],
+          "”已于 ",
+          ["time"],
+          " 发出，在该账户的已发送邮件中；勾选并确认会再发送一份。"
+        ],
+        "today": [
+          "邮件“",
+          ["subject"],
+          "”已于 ",
+          ["time"],
+          " 发出，在该账户的已发送邮件中；勾选并确认会再发送一份。"
+        ]
+      }
+    ]
+  ],
+  "8e4790361b73c0f5": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "发给 ",
+          ["to"],
+          " 的邮件“",
+          ["subject"],
+          "”已于 ",
+          ["time"],
+          " 发出，在该账户的已发送邮件中；勾选并确认会再发送一份。"
+        ],
+        "today": [
+          "发给 ",
+          ["to"],
+          " 的邮件“",
+          ["subject"],
+          "”已于 ",
+          ["time"],
+          " 发出，在该账户的已发送邮件中；勾选并确认会再发送一份。"
+        ]
+      }
+    ]
+  ],
+  "d2d223cfb7a75b2d": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "这封邮件在 ",
+          ["time"],
+          " 的上一次尝试可能已经发出。确认前请检查该账户的已发送邮件。"
+        ],
+        "today": [
+          "这封邮件在 ",
+          ["time"],
+          " 的上一次尝试可能已经发出。确认前请检查该账户的已发送邮件。"
+        ]
+      }
+    ]
+  ],
+  "042511628310f0be": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          ["time"],
+          " 的邮件“",
+          ["subject"],
+          "”可能已经发出。确认前请检查该账户的已发送邮件。"
+        ],
+        "today": [
+          ["time"],
+          " 的邮件“",
+          ["subject"],
+          "”可能已经发出。确认前请检查该账户的已发送邮件。"
+        ]
+      }
+    ]
+  ],
+  "5fb930be6c310506": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          ["time"],
+          " 发给 ",
+          ["to"],
+          " 的邮件“",
+          ["subject"],
+          "”可能已经发出。确认前请检查该账户的已发送邮件。"
+        ],
+        "today": [
+          ["time"],
+          " 发给 ",
+          ["to"],
+          " 的邮件“",
+          ["subject"],
+          "”可能已经发出。确认前请检查该账户的已发送邮件。"
+        ]
+      }
+    ]
+  ],
+  "009ee38d93a5b3b0": "你暂时还不能使用文件",
+  "720bfb9de982ef26": "目前只有管理此工作区的人可以阅读它们。",
+  "0918f8fb8164c9f4": "这份文档已不在这里",
+  "1e9f4ccf76391950": "打开文件，查看现在有什么。",
+  "92f6168e0579a1f1": "From outside the company. Open it only if you expected it.",
+  "43fcfd1dcb02d09d": "Versions",
+  "c0c2cdd1e2d3babd": "每个版本由谁保存。30 天内可以恢复任何更早的版本。",
+  "1923d4240015f5a3": "No earlier versions.",
+  "2b157b7263a048a4": "Couldn't read this file's versions.",
+  "f1ad5ccb4f51da4b": "First version",
+  "06b1ec0ddfeb7536": "Saved a new version",
+  "d0f9634936fe833c": "Current",
+  "1f798e3dae64548b": "Bring this back",
+  "14f21198c2763cd1": "Brought the earlier version back",
+  "dae2b550842cfb94": "副本已不存在，无法恢复",
+  "46e41d41b4371a88": "Back",
+  "f798e6bd2d9d6740": "This file isn't here any more",
+  "004caec5cbf3444f": "It may have been deleted, or it isn't shared with you.",
+  "317efee891654e75": "This file is too large to show here.",
+  "63e85aa458a29dab": "文件可打开和下载不超过 100 MB 的文件。",
+  "3ac13e45944c154c": "No files here yet.",
+  "a9573da51b8d8e66": "Couldn't read these files.",
+  "b8253e1a83519ece": "What we sell",
+  "b5372ce0e57c434d": "See all in Files",
+  "a86c846e6874c0de": "This doc is in Trash. Restore it from Files › Trash.",
+  "6b7fda1d2729e510": [["deleted"], ". This doc is in Trash. Restore it from Files › Trash."],
+  "cce9417c7bbdc7fa": [["agent"], ", for you"],
+  "51e9146bd8e6b5d4": [["agent"], ", for ", ["person"]],
+  "6e1ff0725859ad39": "Your coding agent",
+  "652ae6202385fa9b": [["person"], "'s coding agent"],
+  "689be7b96610df46": ["Moved to Trash by ", ["who"], " · kept until deleted"],
+  "969142aad3170675": "Loading lists",
+  "e86c2e6a159a3f21": "Lists aren't open to you",
+  "93b92cb221e5fb7a": "The owner or a co-owner decides who sees the company's lists.",
+  "20fd5199e9e8a769": "Search lists",
+  "1f86eb66534159bf": "No list is called that.",
+  "c11f5a659907638c": "你的公司使用的 Avalon Flow 各部分。关闭某一部分会对所有人隐藏它，不会删除任何内容。Chats、任务和文件始终开启。",
+  "300d6a7353edadc6": "与你一起经营公司：任务、金额、客户、文件、代理和设置。",
+  "6e8822374c17e17d": "除非你加以限制，可与公司里的任何人聊天，并查看与其共享的任务。",
+  "a5ab05f3e3964a8f": "文档",
+  "9484fa7744376f67": "此链接没有指向文档",
+  "50f1a6d898cfdb6d": "打开文件来查找。",
+  "002022e21ae99ecb": "Everything your agents keep track of",
+  "3ed513c928cf3138": "This link doesn't open anything",
+  "ee4fdad612310e0e": "Open Lists from Chats.",
+  "8ce187f7e3241f74": "Searching"
 }

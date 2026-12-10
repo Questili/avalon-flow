@@ -34,6 +34,7 @@ import {
   kinImageText,
   kinLinkToOpen,
   kinEarlierPage,
+  kinFoldedWords,
   kinMessageLabel,
   kinMessageLinks,
   kinNoteMarkdown,
@@ -411,6 +412,13 @@ describe("rows", () => {
       ).map((row) => row.type === "message" && row.authorLabel);
     expect(label()).toEqual(["Member"]);
     expect(label(new Map([["m-ravi", "Ravi"]]))).toEqual(["Ravi"]);
+    // Whoever runs a group holds its `owner` role, a teammate too: never shown as the owner.
+    const runner = messageRows(
+      [{ ...teammate, authorRole: "owner" } as KinMessage],
+      viewer,
+      new Set(),
+    );
+    expect(runner.map((row) => row.type === "message" && row.authorLabel)).toEqual(["Member"]);
   });
 
   it("draws no bubble for a card tap: the card shows what was chosen", () => {
@@ -664,6 +672,15 @@ describe("rows", () => {
             afterReading: "the web page brightwell.example",
           },
         }),
+        // Asked by two people at once: the host names both and no one person.
+        agentMessage(5, {
+          body: "The install crew needs booking today.",
+          relay: {
+            kind: "sent_by",
+            agentId: KIN_FIXTURE_AGENT,
+            personName: "Arjun Rao and Zoya Sheikh",
+          },
+        }),
       ],
       viewer,
       new Set(),
@@ -682,6 +699,7 @@ describe("rows", () => {
         text: "Rhea says yes.",
         afterReading: "Sent after reading: the web page brightwell.example",
       },
+      { type: "relay", personLabel: "Arjun Rao and Zoya Sheikh" },
     ]);
     expect("afterReading" in passed[0]!).toBe(false);
     // In the Team room a discussion is open under its line until the viewer closes it.
@@ -1906,5 +1924,16 @@ describe("withheld ask system notices", () => {
     expect(kinSystemLineText(systemRows[1]!)).toBe(
       "Finance asked the owners a question. · Answered",
     );
+  });
+});
+
+describe("kinFoldedWords", () => {
+  it("reads a long message aloud as its folded start and Show more, short ones whole", () => {
+    const body = Array.from({ length: 60 }, (_, at) => `Invented site note ${at + 1}.`).join("\n");
+    const read = kinFoldedWords(body);
+    expect(read).toContain("Invented site note 40.");
+    expect(read).not.toContain("Invented site note 60.");
+    expect(read.endsWith("… Show more")).toBe(true);
+    expect(kinFoldedWords("Ship it today.")).toBe("Ship it today.");
   });
 });

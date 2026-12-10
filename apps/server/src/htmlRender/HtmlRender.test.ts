@@ -84,6 +84,8 @@ describe("HtmlRender", () => {
       const ampersandPngBytes = new Uint8Array([...PNG_BYTES, 0x01]);
       const commented = `<!-- 📸\r\n<img src="/t3-missing/shot.png"> -->`;
       const quotedInText = `<p>Saved as "${png}"; delete '/t3-missing/old.png' first.</p>`;
+      // An unquoted CSS url() cannot hold a space (the temp folder may), so a page escapes it.
+      const cssUrl = (file: string) => file.replaceAll(" ", "%20");
       yield* fileSystem.writeFile(png, PNG_BYTES);
       yield* fileSystem.writeFile(ampersandPng, ampersandPngBytes);
       yield* fileSystem.writeFile(copyPng, PNG_BYTES);
@@ -100,12 +102,12 @@ describe("HtmlRender", () => {
       const prepared = yield* htmlRender.prepare(
         [
           "<!doctype html><html><head><title>Shots</title></head><body>",
-          `${commented}<img src="${path.join(directory, "sh&#111;t.png")}"><img src="${encodedPng}"><img src="${svg}#svgView(viewBox(0,0,64,64))"><div style="background:url(${svg})"></div><div style="background:url(${svg}#mark)"></div>`,
-          `<img src="${literalEntityPng}"><div style="background:url(${literalEntityPng})"></div>`,
+          `${commented}<img src="${path.join(directory, "sh&#111;t.png")}"><img src="${encodedPng}"><img src="${svg}#svgView(viewBox(0,0,64,64))"><div style="background:url(${cssUrl(svg)})"></div><div style="background:url(${cssUrl(svg)}#mark)"></div>`,
+          `<img src="${literalEntityPng}"><div style="background:url(${cssUrl(literalEntityPng)})"></div>`,
           `<img alt="literal ampersand" src="${path.join(directory, "a&amp;copy.png")}">`,
-          `<style>.shot{background:url(${literalEntityPng})}</style>`,
-          `${quotedInText}<style data-base=/assets/>.hero{background:url(${png})}</style>`,
-          `<textarea style="background:url(${png})">Notes</textarea>`,
+          `<style>.shot{background:url(${cssUrl(literalEntityPng)})}</style>`,
+          `${quotedInText}<style data-base=/assets/>.hero{background:url(${cssUrl(png)})}</style>`,
+          `<textarea style="background:url(${cssUrl(png)})">Notes</textarea>`,
           `<svg xmlns="http://www.w3.org/2000/svg"><title/></svg><img alt="after svg" src="${png}">`,
           `<!--><img src="${png}"><!-- note --!><img src="${png}">`,
           `<script>const marker = '<!--'; const shots = ['${png}', \`${svg}\`, '${literalPercent}', '${literalEntityPng}'];</script>`,

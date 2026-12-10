@@ -86,7 +86,7 @@ describe("Files, fix 3", () => {
       assert.isUndefined(yield* files.bytesFor(orgId, noPlace, record.id));
       itemOf(yield* files.trash(orgId, owner, [record.id]));
       // Kai gets Files while it is in Trash; back in its same-gate folder, he reads it as the team does.
-      yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE person_id = ${kai}`;
+      yield* sql`UPDATE kin_people SET removed_at = NULL WHERE person_id = ${kai}`;
       itemOf(yield* files.restore(orgId, agent, [record.id]));
       assert.isDefined(yield* files.bytesFor(orgId, noPlace, record.id));
       // Back under a wider gate than it had, it is judged wider and kept to the owners.
@@ -243,7 +243,7 @@ describe("Files, fix 3", () => {
       const second = yield* files.setAudience(orgId, owner, release.id, "team", planOf(first));
       assert.strictEqual(second._tag, "wider");
       // A reader gains Files: void again.
-      yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE person_id = ${kai}`;
+      yield* sql`UPDATE kin_people SET removed_at = NULL WHERE person_id = ${kai}`;
       const third = yield* files.setAudience(orgId, owner, release.id, "team", planOf(second));
       assert.deepStrictEqual(shown(third), {
         _tag: "wider",

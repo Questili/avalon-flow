@@ -1066,7 +1066,8 @@ const make = Effect.gen(function* () {
       };
     }
     // A teammate's turn: their request or their words, to anyone in the company.
-    const askers = (yield* turnPeople(ctx).pipe(access))?.askers ?? [];
+    const behind = yield* turnPeople(ctx).pipe(access);
+    const askers = behind?.askers ?? [];
     const asker = askers.length === 1 ? askers[0] : undefined;
     if (asker === undefined)
       return yield* refuse("Only one person's own request can be passed on from here.");
@@ -1091,7 +1092,14 @@ const make = Effect.gen(function* () {
         ...(original === undefined ? [] : [original.body]),
         ...(afterReading.afterReading === undefined ? [] : [afterReading.afterReading]),
       ]) {
-        const why = yield* unreadableBy(ctx.orgId, to.personId, flat(text), asker).pipe(access);
+        // Judged by what everyone below the owner level reading this turn may read, as a nudge is:
+        // a refusal here would tell a silent reader a figure is real.
+        const why = yield* unreadableBy(
+          ctx.orgId,
+          to.personId,
+          flat(text),
+          behind?.people ?? [asker],
+        ).pipe(access);
         if (why !== undefined)
           return yield* refuse(
             `Not for ${to.name}: ${why}. Send it without that, or ask the owner to share it with ${to.name}.`,

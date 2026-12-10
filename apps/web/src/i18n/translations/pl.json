@@ -3710,6 +3710,8 @@
     ]
   ],
   "216536fd25102307": ["Wykonać to w ", ["service"], "?"],
+  "e53924ade13b56ba": ["Tylko ", ["name"], " może to potwierdzić."],
+  "b48519aabd817ae3": "Tylko osoba, do której skierowano prośbę, może to potwierdzić.",
   "4fe5d3811db58af3": "„Off”: agenci nie mogą tego używać. „Allowed”: agenci używają tego, gdy potrzebują; wydarzenia z innym gościem, w udostępnionym kalendarzu lub gdy nie da się odczytać udostępniania, nadal cię pytają (twój główny kalendarz pomija sprawdzanie udostępniania). Najpierw zapytaj mnie: nic się nie dzieje, dopóki nie stukniesz „Confirm” na karcie, która dokładnie pokazuje, co to zrobi.",
   "f9b2b1de6e5fba04": "Dozwolone",
   "5932fbb44557c363": "Najpierw zapytaj mnie",
@@ -3760,6 +3762,11 @@
   "e296fe045eed8b78": "Wysyła poza firmę.",
   "588e1c7205d8e6be": "Jego opis zmienił się na bardziej ryzykowny.",
   "a6b5a72a230811ea": "Możesz to sprawdzić w Ustawienia › Połączenia.",
+  "aadab1f6c517e860": "Uruchom ponownie",
+  "3590667b393218ce": "Uruchom to przypomnienie ponownie",
+  "bba3969e8f075977": "Avalon Flow nie przyjął tej odpowiedzi. Napisz zamiast tego do swojego agenta na czacie.",
+  "74754782915b7d1c": "Ta karta nie może już przyjąć tej odpowiedzi.",
+  "3c8b8a0ab4e7e7b0": "Uruchomiono ponownie.",
   "a4518f47f78ddd8f": ["Wylogowanie ", ["date"], ", jeśli nieużywane"],
   "e80ac53c256085a3": "Pliki",
   "4fb7ff89f6c5f46c": "Trash",
@@ -3771,7 +3778,6 @@
   "d5c8fa1b5d3127db": "Folder name",
   "fb86dd02107edfd9": "Make folder",
   "5fedf2355602d8a6": "Open",
-  "86699d0821ec4cd5": "Open in Docs",
   "a2574f8f3909bcee": "Pobierz",
   "c8f1a564df775b96": "Zmień nazwę",
   "03f87597b7c94633": "Move to…",
@@ -3809,7 +3815,6 @@
   "d884c4fb9a603c6e": "Owners only",
   "2b63308d6838fef0": "From outside",
   "0b7212069279a896": ["Zapisano po przeczytaniu: ", ["source"]],
-  "4c4a4ddceacb7931": "Rename it or delete it in Docs.",
   "b7e516bfb83821e4": "Move to",
   "50c2a3649fe720e6": "Copy to",
   "938e3e20efa7bef8": "No folders in here.",
@@ -3819,8 +3824,6 @@
   "0b7affcb3dc00b8f": "More people would see this",
   "a5201084aa4d3517": "Let them see it",
   "dcf2a25880d92bde": "Keep it owners only",
-  "dd4f29549633566b": "Files isn't on here",
-  "bb705ee8e8cc1a60": "This Avalon Flow server doesn't have Files switched on.",
   "0031097ff37faa37": "Avalon Flow",
   "94c2911cee1a3014": "The company's folders and files",
   "393f7472c76e6aa0": "Loading Files",
@@ -3906,6 +3909,7 @@
   "6e98c75b2d950d8e": [["name"], " is larger than ", ["max"], ", so nothing was uploaded."],
   "68c5caf53ad37c9d": [["name"], " is empty, so nothing was uploaded."],
   "1e99e77e5f86c17d": [["name"], " zarządza teraz tą grupą."],
+  "a183a5c6a43702c6": "Prowadzi tę grupę",
   "c52549b81a010227": "Wskazuje oboje",
   "a6077dae8344d8d2": ["Wskazuje wszystkich (", ["count"], ")"],
   "71d13cbd2a5688c9": "Status",
@@ -4187,6 +4191,7 @@
   "4228b4bb3f4bf2df": "Układ zmieniony. Widzisz go tylko ty.",
   "2c791fc2a28f3dcf": "Układ przywrócony",
   "c26bc34c8856a764": "To pokazuje dane, których nie widzisz, więc zostaje puste.",
+  "558bd7dc2a87b241": "Deale są wyłączone w tej firmie.",
   "13d0e8cd2e9dbb80": "Ta przestrzeń nie jest dla ciebie otwarta",
   "bc85f8ac74fbe2e7": "Poproś właściciela lub współwłaściciela o włączenie Klientów dla ciebie.",
   "7492fd301af0b2f8": "Przeciągnij kartę do innej kolumny albo naciśnij Shift i strzałkę, aby ją przenieść.",
@@ -4194,6 +4199,22 @@
   "c269e209043238c5": "Pokaż więcej",
   "d453bcb723e74fdf": "Zaktualizuj Avalon Flow, aby zobaczyć tę część.",
   "c0efcb6ab9159a8f": "Tego nie ma w tej przestrzeni.",
+  "7c3c66ec1700c36c": "Wygrane i przegrane",
+  "2259839dca7fd5d5": "Wygrane",
+  "4e29bcf035b0a454": "Przegrane",
+  "6a71a2360ffea8a8": "Nie udało się wczytać wygranych i przegranych transakcji",
+  "da603cc4be186e68": "Oznaczono jako wygraną",
+  "af1ceba809fcb211": "Oznaczono jako przegraną",
+  "3d351df57c2cb22f": "Otwarto ponownie",
+  "235f9b5ecf916948": "Prowadzi",
+  "371a14acd78a83ee": "Wszyscy",
+  "f63db6072fadd9e4": "Ja",
+  "889977c14ee9b7df": "Ktoś",
+  "880a9b358ea18502": "Ktoś inny",
+  "3ec5fb24a1d31358": "Wyczyść",
+  "401c73a6f27db756": "Nie udało się wczytać, jak idą deale",
+  "27b90497293caf28": "Nie udało się wczytać tego, co słyszymy",
+  "feb78818de3e0a2c": "Dla tego wyboru nie ma deali do policzenia. Wyczyść go, aby zobaczyć deale wszystkich.",
   "f53c9ccd93f89ca4": "Zatrzymać agentów w tym czacie?",
   "55557f4866d7f245": ["Zatrzymać: ", ["name"], "?"],
   "faa5aaa4d6ba348c": "To zatrzymuje tylko agentów, którzy pracują w tym czacie. Nie dotyczy osób tutaj ani ich wiadomości.",
@@ -4277,7 +4298,17 @@
   "0c4f08fb95aaedb8": ["Kroki: ", ["done"], " z ", ["total"]],
   "380d48f3e9be747f": ["Dalej: ", ["step"]],
   "c406c37af4f11a8f": "Ten link zostanie odrzucony, bo zaczyna się od http://. Otwórz Avalon Flow pod adresem zaczynającym się od https:// i utwórz tam link.",
+  "adf9ae9de29db0b2": "Nie udało się usunąć tego przypomnienia.",
+  "181cb35495fb973f": ["Anulowane przez Ciebie, ", ["day"], ", ", ["time"], "."],
+  "443697d7fc827241": ["Anulowane przez: ", ["name"], ", ", ["day"], ", ", ["time"], "."],
+  "30d41926a851344e": ["Zatrzymane przez Ciebie, ", ["day"], ", ", ["time"], "."],
+  "8819eebda1bc04ff": ["Zatrzymane przez: ", ["name"], ", ", ["day"], ", ", ["time"], "."],
   "678c81cbe272c5a2": "Gets invoices",
+  "0c91d47bc90435a9": "Tutaj pojawiają się firmy, którym sprzedajesz lub dla których pracujesz.",
+  "7bc8dd153c83717e": ["Pokaż ", ["rest"], ", aby zobaczyć resztę."],
+  "f904c19d17ef9ec8": "Pokaż Każdy, aby zobaczyć wszystkich klientów.",
+  "05ee028bbcd943ae": "Nie ma jeszcze klientów",
+  "39530f60fe2a5cd6": "Dodaj firmy, którym sprzedajesz lub dla których pracujesz. Albo wklej umowę do czatu z agentem i poproś go o dodanie klienta.",
   "8e2b545288d1034f": "Gets the invoices",
   "5b8220075e7df289": "Invoices and receipts for this client go to them. Turning this on for someone else moves it.",
   "164a422d1b83813a": "Only the first few are shown. Couldn't load the rest.",
@@ -11657,6 +11688,7 @@
   "e2b5f170e6809236": [["guestName"], " jest gościem"],
   "012e3236dca5e881": "Link gościa aktywny",
   "46215f972e430c49": "Gość",
+  "cf96c16d2ed21fcc": "Członek",
   "360366a33f235a20": [
     [
       "count",
@@ -25492,28 +25524,228 @@
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
   "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
-  "e53924ade13b56ba": ["Tylko ", ["name"], " może to potwierdzić."],
-  "b48519aabd817ae3": "Tylko osoba, do której skierowano prośbę, może to potwierdzić.",
-  "aadab1f6c517e860": "Uruchom ponownie",
-  "3590667b393218ce": "Uruchom to przypomnienie ponownie",
-  "bba3969e8f075977": "Avalon Flow nie przyjął tej odpowiedzi. Napisz zamiast tego do swojego agenta na czacie.",
-  "74754782915b7d1c": "Ta karta nie może już przyjąć tej odpowiedzi.",
-  "3c8b8a0ab4e7e7b0": "Uruchomiono ponownie.",
-  "adf9ae9de29db0b2": "Nie udało się usunąć tego przypomnienia.",
-  "181cb35495fb973f": ["Anulowane przez Ciebie, ", ["day"], ", ", ["time"], "."],
-  "443697d7fc827241": ["Anulowane przez: ", ["name"], ", ", ["day"], ", ", ["time"], "."],
-  "30d41926a851344e": ["Zatrzymane przez Ciebie, ", ["day"], ", ", ["time"], "."],
-  "8819eebda1bc04ff": ["Zatrzymane przez: ", ["name"], ", ", ["day"], ", ", ["time"], "."],
-  "0c91d47bc90435a9": "Tutaj pojawiają się firmy, którym sprzedajesz lub dla których pracujesz.",
-  "7bc8dd153c83717e": ["Pokaż ", ["rest"], ", aby zobaczyć resztę."],
-  "f904c19d17ef9ec8": "Pokaż Każdy, aby zobaczyć wszystkich klientów.",
-  "05ee028bbcd943ae": "Nie ma jeszcze klientów",
-  "39530f60fe2a5cd6": "Dodaj firmy, którym sprzedajesz lub dla których pracujesz. Albo wklej umowę do czatu z agentem i poproś go o dodanie klienta.",
-  "7c3c66ec1700c36c": "Wygrane i przegrane",
-  "2259839dca7fd5d5": "Wygrane",
-  "4e29bcf035b0a454": "Przegrane",
-  "6a71a2360ffea8a8": "Nie udało się wczytać wygranych i przegranych transakcji",
-  "da603cc4be186e68": "Oznaczono jako wygraną",
-  "af1ceba809fcb211": "Oznaczono jako przegraną",
-  "3d351df57c2cb22f": "Otwarto ponownie"
+  "c3f3e8be67d68cf9": "Spróbuj ponownie",
+  "3f26df4c4183171b": "Ponawianie…",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "jeszcze jeden agent",
+        "few": [["count"], " inni agenci"],
+        "many": [["count"], " innych agentów"],
+        "other": [["count"], " innych agentów"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "praca w tle",
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Wstrzymano, ale nadal działa: ", ["names"], ". Spróbuj ponownie."],
+        "other": ["Wstrzymano, ale nadal działają: ", ["names"], ". Spróbuj ponownie."]
+      }
+    ]
+  ],
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Wstrzymano, ale nadal działa: ", ["names"], "."],
+        "other": ["Wstrzymano, ale nadal działają: ", ["names"], "."]
+      }
+    ]
+  ],
+  "0e3501f07c683124": "To urządzenie zostało wylogowane. Nowy link parowania zaloguje je ponownie, chyba że ktoś wylogował je celowo: wtedy właściciel hosta musi najpierw znów je dopuścić.",
+  "47afa9d5b496e9ed": "Zablokuj wykresy",
+  "c9512fd45cb7885a": "Wyłączone. Wykresy tworzone przez agentów mogą wczytywać mapy, obrazy i dane z dowolnej strony, a ta strona widzi, co pokazuje wykres.",
+  "a3b2c4d09d885cda": "Włączone. Wykresy wczytują dane tylko ze stron, na które zezwolisz poniżej.",
+  "2ff3b8863ef46ac7": "Nie udało się tego zmienić.",
+  "2574a5c2b53cb19e": "Agent zrobił to po przeczytaniu treści z zewnątrz, więc nic z zewnątrz się nie wczyta, dopóki na to nie pozwolisz.",
+  "13c0a1457e929e24": "Wczytaj treści z zewnątrz",
+  "2e35fff2f6b1b1e6": "Nie udało się wczytać.",
+  "61afec83d0cc1f92": "Zaktualizuj Avalon Flow, aby zobaczyć tę kartę.",
+  "f3541a4ed60d9073": "Jeśli nie wyszedł, niewysłana kopia może nadal być w wersjach roboczych skrzynki; usuń ją tam, żeby nie wyszła przez pomyłkę.",
+  "75b52e7f68bb0432": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Ten e-mail wyszedł ",
+          ["time"],
+          " i jest w wysłanych na koncie; zaznaczenie i potwierdzenie wyśle drugą kopię."
+        ],
+        "today": [
+          "Ten e-mail wyszedł o ",
+          ["time"],
+          " i jest w wysłanych na koncie; zaznaczenie i potwierdzenie wyśle drugą kopię."
+        ]
+      }
+    ]
+  ],
+  "12fc5a5e45b8a917": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "E-mail „",
+          ["subject"],
+          "” wyszedł ",
+          ["time"],
+          " i jest w wysłanych na koncie; zaznaczenie i potwierdzenie wyśle drugą kopię."
+        ],
+        "today": [
+          "E-mail „",
+          ["subject"],
+          "” wyszedł o ",
+          ["time"],
+          " i jest w wysłanych na koncie; zaznaczenie i potwierdzenie wyśle drugą kopię."
+        ]
+      }
+    ]
+  ],
+  "8e4790361b73c0f5": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "E-mail „",
+          ["subject"],
+          "” do ",
+          ["to"],
+          " wyszedł ",
+          ["time"],
+          " i jest w wysłanych na koncie; zaznaczenie i potwierdzenie wyśle drugą kopię."
+        ],
+        "today": [
+          "E-mail „",
+          ["subject"],
+          "” do ",
+          ["to"],
+          " wyszedł o ",
+          ["time"],
+          " i jest w wysłanych na koncie; zaznaczenie i potwierdzenie wyśle drugą kopię."
+        ]
+      }
+    ]
+  ],
+  "d2d223cfb7a75b2d": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Wcześniejsza próba wysłania tego e-maila ",
+          ["time"],
+          " mogła już wyjść. Sprawdź wysłane na koncie, zanim potwierdzisz."
+        ],
+        "today": [
+          "Wcześniejsza próba wysłania tego e-maila o ",
+          ["time"],
+          " mogła już wyjść. Sprawdź wysłane na koncie, zanim potwierdzisz."
+        ]
+      }
+    ]
+  ],
+  "042511628310f0be": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "E-mail „",
+          ["subject"],
+          "” ",
+          ["time"],
+          " mógł już wyjść. Sprawdź wysłane na koncie, zanim potwierdzisz."
+        ],
+        "today": [
+          "E-mail „",
+          ["subject"],
+          "” o ",
+          ["time"],
+          " mógł już wyjść. Sprawdź wysłane na koncie, zanim potwierdzisz."
+        ]
+      }
+    ]
+  ],
+  "5fb930be6c310506": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "E-mail „",
+          ["subject"],
+          "” do ",
+          ["to"],
+          " ",
+          ["time"],
+          " mógł już wyjść. Sprawdź wysłane na koncie, zanim potwierdzisz."
+        ],
+        "today": [
+          "E-mail „",
+          ["subject"],
+          "” do ",
+          ["to"],
+          " o ",
+          ["time"],
+          " mógł już wyjść. Sprawdź wysłane na koncie, zanim potwierdzisz."
+        ]
+      }
+    ]
+  ],
+  "009ee38d93a5b3b0": "Pliki nie są jeszcze dla Ciebie dostępne",
+  "720bfb9de982ef26": "Na razie może je czytać tylko osoba prowadząca tę przestrzeń roboczą.",
+  "0918f8fb8164c9f4": "Tego dokumentu już tu nie ma",
+  "1e9f4ccf76391950": "Otwórz Pliki, aby zobaczyć, co jest teraz.",
+  "92f6168e0579a1f1": "From outside the company. Open it only if you expected it.",
+  "c0c2cdd1e2d3babd": "Kto zapisał każdą wersję. Każdą wcześniejszą można przywrócić przez 30 dni.",
+  "1923d4240015f5a3": "No earlier versions.",
+  "2b157b7263a048a4": "Couldn't read this file's versions.",
+  "f1ad5ccb4f51da4b": "First version",
+  "06b1ec0ddfeb7536": "Saved a new version",
+  "d0f9634936fe833c": "Current",
+  "1f798e3dae64548b": "Bring this back",
+  "14f21198c2763cd1": "Brought the earlier version back",
+  "dae2b550842cfb94": "Jej kopii już nie ma, więc nie można jej przywrócić",
+  "46e41d41b4371a88": "Back",
+  "f798e6bd2d9d6740": "This file isn't here any more",
+  "004caec5cbf3444f": "It may have been deleted, or it isn't shared with you.",
+  "317efee891654e75": "This file is too large to show here.",
+  "63e85aa458a29dab": "Pliki otwierają i pobierają pliki do 100 MB.",
+  "3ac13e45944c154c": "No files here yet.",
+  "a9573da51b8d8e66": "Couldn't read these files.",
+  "b8253e1a83519ece": "What we sell",
+  "b5372ce0e57c434d": "See all in Files",
+  "a86c846e6874c0de": "This doc is in Trash. Restore it from Files › Trash.",
+  "6b7fda1d2729e510": [["deleted"], ". This doc is in Trash. Restore it from Files › Trash."],
+  "cce9417c7bbdc7fa": [["agent"], ", for you"],
+  "51e9146bd8e6b5d4": [["agent"], ", for ", ["person"]],
+  "6e1ff0725859ad39": "Your coding agent",
+  "652ae6202385fa9b": [["person"], "'s coding agent"],
+  "689be7b96610df46": ["Moved to Trash by ", ["who"], " · kept until deleted"],
+  "969142aad3170675": "Loading lists",
+  "e86c2e6a159a3f21": "Lists aren't open to you",
+  "93b92cb221e5fb7a": "The owner or a co-owner decides who sees the company's lists.",
+  "20fd5199e9e8a769": "Search lists",
+  "1f86eb66534159bf": "No list is called that.",
+  "c11f5a659907638c": "Części Avalon Flow, których używa Twoja firma. Wyłączenie jednej ukrywa ją dla wszystkich; nic nie jest usuwane. Chats, Zadania i Pliki są zawsze włączone.",
+  "300d6a7353edadc6": "Prowadzi firmę razem z Tobą: Zadania, Kwota, Klienci, Pliki, agenci i Ustawienia.",
+  "6e8822374c17e17d": "Rozmawia z każdym w firmie, chyba że to ograniczysz, i widzi udostępnione mu Zadania.",
+  "f791f64fa29ba6bf": "Download it to open it on this computer.",
+  "8156362c166eb2a4": ["Loading ", ["place"]],
+  "8ce187f7e3241f74": "Searching",
+  "63bca945aaf88c61": "Results",
+  "f2b2c64b66136b77": "Chats: Twoi agenci, pokoje i osoby",
+  "8b5dd86b016d9f04": "Zadania: co jest otwarte i kto to ma",
+  "1eb15968cb8b476f": "Kwota: kto Ci jest winien, co wpłynęło i co wyszło",
+  "a1f6232e7f4516fc": "Klienci: co jesteś im winien i co oni Tobie",
+  "30a1937feb92099b": "Pliki: każdy dokument i plik w swoim folderze"
 }

@@ -33,6 +33,9 @@ export const workFor = Effect.fn("KinWorkFor.workFor")(function* (input: {
     JOIN kin_messages r ON r.org_id = m.org_id AND r.chat_id = m.chat_id AND r.seq < m.seq
       AND json_extract(r.relay_json, '$.kind') = 'sent_by'
       AND json_extract(r.relay_json, '$.personId') IS NOT NULL
+      -- A nudge someone asked for names them, but asks this chat's person nothing.
+      AND COALESCE(r.client_message_id, '') NOT GLOB '*pulse-nudge:*'
+      AND r.message_id NOT GLOB '*pulse-nudge:*'
     JOIN kin_people p ON p.org_id = r.org_id
       AND p.person_id = json_extract(r.relay_json, '$.personId') AND p.removed_at IS NULL
       AND NOT ${sql.literal(ownerLevelSql("p.org_id", "p.person_id"))}

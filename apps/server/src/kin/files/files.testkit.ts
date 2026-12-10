@@ -116,12 +116,13 @@ export const setup = Effect.gen(function* () {
   NodeFS.mkdirSync(pendingDir, { recursive: true });
   const sql = yield* SqlClient.SqlClient;
   yield* sql`INSERT INTO kin_orgs (org_id, name, created_at) VALUES (${orgId}, 'Tidewater Freight', 1)`;
+  // Kai has left the company: the one person below the owner level who opens nothing.
   yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access,
-      sees_docs)
-    VALUES (${rhea}, ${orgId}, 'rhea', 'Rhea', '2026-11-01T00:00:00Z', 'owner', 0),
-      (${ravi}, ${orgId}, 'ravi', 'Ravi', '2026-11-01T00:00:00Z', 'co_owner', 0),
-      (${meera}, ${orgId}, 'meera', 'Meera', '2026-11-01T00:00:00Z', 'member', 1),
-      (${kai}, ${orgId}, 'kai', 'Kai', '2026-11-01T00:00:00Z', 'member', 0)`;
+      removed_at)
+    VALUES (${rhea}, ${orgId}, 'rhea', 'Rhea', '2026-11-01T00:00:00Z', 'owner', NULL),
+      (${ravi}, ${orgId}, 'ravi', 'Ravi', '2026-11-01T00:00:00Z', 'co_owner', NULL),
+      (${meera}, ${orgId}, 'meera', 'Meera', '2026-11-01T00:00:00Z', 'member', NULL),
+      (${kai}, ${orgId}, 'kai', 'Kai', '2026-11-01T00:00:00Z', 'member', '2026-11-02T00:00:00Z')`;
   const files = yield* make({ stateDir, attachmentsDir }).pipe(
     Effect.provide(fakeStore(attachmentsDir, pendingDir)),
   );

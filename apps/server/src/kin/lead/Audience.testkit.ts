@@ -65,13 +65,15 @@ export const wakeupRun = Effect.fn("test.wakeupRun")(function* (input: {
   readonly runId: string;
   readonly ordinal: number;
   readonly wakeupId: string;
+  /** `running` while the turn is still going: its tools find their turn by this run. */
+  readonly status?: "completed" | "running";
 }) {
   const sql = yield* SqlClient.SqlClient;
   const messageId = `kin-wakeup-msg:${input.wakeupId}`;
   yield* sql`INSERT INTO orchestration_v2_projection_runs (run_id, thread_id, ordinal, provider,
       status, requested_at, payload_json)
-    VALUES (${input.runId}, ${input.threadId}, ${input.ordinal}, 'codex', 'completed', '',
-      json_object('userMessageId', ${messageId}))`;
+    VALUES (${input.runId}, ${input.threadId}, ${input.ordinal}, 'codex',
+      ${input.status ?? "completed"}, '', json_object('userMessageId', ${messageId}))`;
   yield* sql`INSERT INTO orchestration_v2_projection_messages (message_id, thread_id, run_id, role,
       streaming, created_at, updated_at, payload_json)
     VALUES (${messageId}, ${input.threadId}, ${input.runId}, 'user', 0, '', '',

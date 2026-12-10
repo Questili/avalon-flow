@@ -30,6 +30,17 @@ export const kinLintOverrides = [
     },
   },
   {
+    // Files' items and bytes are read through the one rule for files (`fileOpen`), in Files itself.
+    files: ["apps/server/src/kin/**"],
+    excludeFiles: [
+      "**/*.{test,testkit}.ts",
+      "apps/server/src/kin/files/**",
+      "apps/server/src/kin/work/teamView.ts",
+      "apps/server/src/kin/persistence/migrations/**",
+    ],
+    rules: { "t3code/kin-file-reads": "error" },
+  },
+  {
     // A failure's words come from client-runtime's kin/kinAnswers.ts; docs/kin/RULES.md.
     files: [
       "packages/client-runtime/src/kin/**",

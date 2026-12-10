@@ -5,6 +5,9 @@ import { normalizeAttachmentRelativePath } from "../../attachmentPaths.ts";
 
 export const KIN_ATTACHMENT_ID_PREFIX = "kin-chat-";
 
+/** Kept files (`keptFiles.ts`) are stored and matched by this key, whatever case an id comes in. */
+export const keptFileId = (id: string) => id.toLowerCase();
+
 /** Matched on the name the file is found by, so case and `./` tricks name the same file. */
 export function isKinAttachmentId(attachmentId: string): boolean {
   const normalized = normalizeAttachmentRelativePath(attachmentId)?.toLowerCase();

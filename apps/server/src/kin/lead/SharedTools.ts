@@ -21,7 +21,12 @@ import { reviewToolAllowed } from "./outsideReview.ts";
 import { boundIssue } from "../github/boundIssue.ts";
 import { boundReview } from "../github/boundReview.ts";
 import { PERSONAL_RUN_REFUSAL, personalRunMayUse } from "../scheduled/personalTools.ts";
-import { mailboxPerson, turnMailboxes } from "../connections/turnMailbox.ts";
+import {
+  CLOSED_TO_TEAMMATES,
+  closedToTeammates,
+  mailboxPerson,
+  turnMailboxes,
+} from "../connections/turnMailbox.ts";
 import { secretAddressee, teammateAlone } from "./secretAddressee.ts";
 
 type Turn = {
@@ -225,9 +230,10 @@ export const SHARED_TOOLS = {
   // Work tasks every person behind the turn may see, shaped as their own screens show them.
   records_query: "view",
   record_get: "view",
-  // A teammate's own contact with a client is theirs to report; the whole client is the owner's.
+  // A teammate's own contact with a client is theirs to report; a client's contact log reads as
+  // every person behind the turn sees it.
   touch_log: "allowed",
-  client_read: "refused",
+  client_read: "view",
   // Tasks, meetings and milestones for the people there, shared with the team (`viewGuard`).
   record_create: "view",
   record_update: "view",
@@ -237,7 +243,8 @@ export const SHARED_TOOLS = {
     const action = field(args, "action");
     return Effect.succeed(action === "declined" || action === "undo");
   },
-  pulse_nudge: "refused",
+  // A nudge about a fact both the teammate nudged and every person behind the turn see.
+  pulse_nudge: "view",
   // Giving out a task everyone there sees; handing back is the asker's own task, in their view.
   record_assign: "view",
   record_hand_back: "view",
@@ -245,10 +252,10 @@ export const SHARED_TOOLS = {
   record_comment: "view",
   // A web link on an entry each of them may edit on their own screen.
   record_link: "view",
-  // A project's note for every task is the owner level's.
-  project_note: "refused",
-  // Docs every person behind the turn may see; writes as each of them may (a project's lead in
-  // their project). Restoring stays the owner's.
+  // A project's note for every task: when every person behind the turn leads it or is owner level.
+  project_note: "view",
+  // Docs every person behind the turn may see; writes, restoring included, as each of them may (a
+  // project's lead in their project).
   doc_create: "view",
   files_list: "view",
   files_read: "view",
@@ -260,7 +267,7 @@ export const SHARED_TOOLS = {
   doc_link: "view",
   docs_search: "view",
   doc_history: "view",
-  doc_restore: "refused",
+  doc_restore: "view",
   // Defining a list, payments and the company profile are the owner's (design 9.3, 4.9).
   list_define: "refused",
   payment_record: "refused",
@@ -273,8 +280,9 @@ export const SHARED_TOOLS = {
   money_query: "refused",
   money_in_check: "refused",
   budget_set: "refused",
-  number_record: "refused",
-  numbers_read: "refused",
+  // The numbers every person behind the turn sees; company money figures stay the owner level's.
+  number_record: "view",
+  numbers_read: "view",
   dates_query: "view",
   company_profile: "refused",
   // How Kin is set up for the company is the owner level's to change.
@@ -408,7 +416,13 @@ export const toolRefusal = Effect.fn("KinSharedTools.refusal")(
       return asksForRef(args) ? SECRET_REF_REFUSAL : undefined;
     }
     if ((yield* effectiveAudience(turn)) === "owner_only") return undefined;
-    return (yield* sharedToolAllowed(turn, name, args)) ? undefined : refusal;
+    if (yield* sharedToolAllowed(turn, name, args)) return undefined;
+    if (name === "kin_connection_tools" || name === "kin_connection_call") {
+      const named = field(args, "connection");
+      const closed = yield* closedToTeammates(turn, typeof named === "string" ? named : undefined);
+      if (closed !== undefined) return CLOSED_TO_TEAMMATES(closed.label);
+    }
+    return refusal;
   },
   Effect.catchCause((cause) =>
     Effect.logWarning("Kin tool check failed; refusing", { cause }).pipe(Effect.as(SHARED_REFUSAL)),

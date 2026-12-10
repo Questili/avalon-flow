@@ -10,32 +10,83 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 import { isOwnerLevelSql, ownerLevelSql } from "../people/KinAccess.ts";
 
+/**
+ * Who runs a group, from the person's level now, never the stored `owner` role alone. Below the
+ * owner level: its `owner` member in a plain group a teammate made (`made_by_teammate_id`), and
+ * to `clear` its maker too. It grants nothing an agent owner has.
+ */
 export const canManageGroup = Effect.fn("KinChatSharing.canManageGroup")(function* (
   chat: Pick<KinChat, "orgId" | "chatId" | "kind" | "teamId">,
   personId: KinPersonId,
+  action: "manage" | "clear" = "manage",
 ) {
   if (chat.kind === "direct" || kinIsPeopleChat(chat)) return false;
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql`SELECT 1 FROM kin_people p
+    JOIN kin_chat_members mine ON mine.org_id = p.org_id AND mine.chat_id = ${chat.chatId}
+      AND mine.principal_kind = 'person' AND mine.person_id = p.person_id
+      AND mine.left_at IS NULL
+    JOIN kin_chats c ON c.org_id = p.org_id AND c.chat_id = mine.chat_id
     WHERE p.org_id = ${chat.orgId} AND p.person_id = ${personId} AND p.removed_at IS NULL
-      AND ${sql.literal(isOwnerLevelSql("p"))}
-      AND EXISTS (SELECT 1 FROM kin_chat_members m WHERE m.org_id = p.org_id
-        AND m.chat_id = ${chat.chatId} AND m.principal_kind = 'person' AND m.role = 'owner')
-      AND EXISTS (SELECT 1 FROM kin_chat_members mine WHERE mine.org_id = p.org_id
-        AND mine.chat_id = ${chat.chatId} AND mine.principal_kind = 'person'
-        AND mine.person_id = p.person_id AND mine.left_at IS NULL)
+      AND CASE WHEN ${sql.literal(isOwnerLevelSql("p"))}
+        THEN mine.role = 'owner' OR EXISTS (SELECT 1 FROM kin_chat_members m
+          JOIN kin_people mp ON mp.org_id = m.org_id AND mp.person_id = m.person_id
+            AND mp.removed_at IS NULL
+          WHERE m.org_id = p.org_id AND m.chat_id = c.chat_id AND m.principal_kind = 'person'
+            AND m.role = 'owner' AND m.left_at IS NULL)
+        ELSE mine.role = 'owner' AND c.made_by_teammate_id IS NOT NULL
+          AND c.team_id IS NULL AND c.task_record_id IS NULL
+          AND (${action} = 'manage' OR c.made_by_teammate_id = p.person_id) END
     LIMIT 1`;
   return row !== undefined;
 });
 
 /**
- * SQL over trusted column names: `person` is not the chat's owner, its `owner` member. Every
- * lead a chat holds is that person's (`KinGroups.ownersLead`, `createDirect`).
+ * Why a teammate who runs a group may not wipe it, or undefined: never while an owner or co-owner
+ * is in it, and never a clear while a Confirm card in it still waits on someone's tap. The owner
+ * level is never held back here.
+ */
+export const teammateWipeBlock = Effect.fn("KinChatSharing.teammateWipeBlock")(function* (
+  chat: Pick<KinChat, "orgId" | "chatId">,
+  personId: KinPersonId,
+  action: "clear" | "delete",
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ caller: number; owners: number; open: number }>`SELECT
+      EXISTS (SELECT 1 FROM kin_people p WHERE p.org_id = ${chat.orgId}
+        AND p.person_id = ${personId} AND ${sql.literal(isOwnerLevelSql("p"))}) AS caller,
+      EXISTS (SELECT 1 FROM kin_chat_members m
+        JOIN kin_people p ON p.org_id = m.org_id AND p.person_id = m.person_id
+          AND p.removed_at IS NULL
+        WHERE m.org_id = ${chat.orgId} AND m.chat_id = ${chat.chatId}
+          AND m.principal_kind = 'person' AND m.left_at IS NULL
+          AND ${sql.literal(isOwnerLevelSql("p"))}) AS owners,
+      -- A Confirm still waiting: a held mail or connection call, an open card's sealed plan (one
+      -- answered, expired or closed waits for nothing, as in closeSubject), an open approval.
+      (EXISTS (SELECT 1 FROM kin_connection_asks a WHERE a.org_id = ${chat.orgId}
+          AND a.chat_id = ${chat.chatId} AND a.state IN ('open', 'sending'))
+        OR EXISTS (SELECT 1 FROM kin_card_plans cp JOIN kin_widgets w ON w.org_id = cp.org_id
+            AND w.widget_id = cp.widget_id AND w.chat_id = cp.chat_id AND w.closed_at IS NULL
+          WHERE cp.org_id = ${chat.orgId} AND cp.chat_id = ${chat.chatId}
+            AND cp.ran_message_id IS NULL)
+        OR EXISTS (SELECT 1 FROM kin_widgets w WHERE w.org_id = ${chat.orgId}
+          AND w.chat_id = ${chat.chatId} AND w.type = 'approval' AND w.closed_at IS NULL)) AS open`;
+  if (row === undefined || row.caller === 1) return undefined;
+  if (row.owners === 1)
+    return `An owner or co-owner is in this group, so only the owner or a co-owner can ${action} it.`;
+  if (action === "clear" && row.open === 1)
+    return "A Confirm card here still waits on someone's tap. Clear the group once it is answered, or ask the owner or a co-owner.";
+  return undefined;
+});
+
+/**
+ * SQL over trusted column names: `person` is not the chat's owner: its `owner` member who is
+ * owner level now. Running a group alone never widens its history for someone below that.
  */
 const notOwnerSql = (org: string, chat: string, person: string) =>
   `NOT EXISTS (SELECT 1 FROM kin_chat_members owner WHERE owner.org_id = ${org}
     AND owner.chat_id = ${chat} AND owner.role = 'owner' AND owner.principal_kind = 'person'
-    AND owner.person_id = ${person})`;
+    AND owner.person_id = ${person} AND ${ownerLevelSql(org, person)})`;
 
 const nonOwnerMemberSql = (alias: string) =>
   `${alias}.principal_kind = 'person' AND ${alias}.left_at IS NULL

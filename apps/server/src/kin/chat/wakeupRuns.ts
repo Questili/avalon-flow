@@ -2,6 +2,8 @@ import type { KinAgentId, KinOrgId } from "@t3tools/contracts";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type { Fragment } from "effect/sql/Statement";
 
+import { ACTIVE_RUN_STATUSES } from "../../orchestration-v2/ThreadManagementService.ts";
+
 export const KIN_NUDGE_MESSAGE_PREFIX = "kin-nudge-msg:";
 
 /**
@@ -59,3 +61,33 @@ export const wakeupOfRuns = (
         -- Avalon Flow sets run_id, and only to such a run (TaskWake).
         OR (json_extract(m.payload_json, '$.createdBy') = 'agent' AND root.run_id = w.run_id))
     ORDER BY w.wakeup_id ${selection === "first" ? sql`LIMIT 1` : sql``}`;
+
+/**
+ * The wake-up whose turn one run on a thread is, by the same provenance as `wakeupOfRuns`: what
+ * a finished task's notice reached when T3 put it in that run. `where` filters `w`.
+ */
+export const wakeupOfRun = (
+  sql: SqlClient.SqlClient,
+  run: { readonly threadId: string; readonly runId: string },
+  where: Fragment,
+) =>
+  wakeupOfRuns(
+    sql,
+    sql`SELECT run_id, thread_id, ordinal, payload_json FROM orchestration_v2_projection_runs
+      WHERE thread_id = ${run.threadId} AND run_id = ${run.runId}`,
+    where,
+  );
+
+/**
+ * The running wake-up whose turn a thread's active run is: the turn of whatever is calling a tool
+ * on that thread now. None while no run is going, or while one no wake-up owns is (T3 started it
+ * by itself). `where` filters `w` further.
+ */
+export const wakeupOfActiveRun = (sql: SqlClient.SqlClient, threadId: string, where?: Fragment) =>
+  wakeupOfRuns(
+    sql,
+    sql`SELECT run_id, thread_id, ordinal, payload_json
+      FROM orchestration_v2_projection_runs INDEXED BY orchestration_v2_projection_runs_thread_status_idx
+      WHERE thread_id = ${threadId} AND status IN ${sql.in(ACTIVE_RUN_STATUSES)}`,
+    sql`w.thread_id = ${threadId} AND w.status = 'running'${where === undefined ? sql`` : sql` AND ${where}`}`,
+  );

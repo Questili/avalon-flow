@@ -10,6 +10,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
+import { isOwnerLevelSql } from "../people/KinAccess.ts";
 
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import type { KinStop } from "../lead/KinStop.ts";
@@ -55,7 +56,8 @@ export const afterPersonLeft = Effect.fn("KinGroups.afterPersonLeft")(
         AND m.left_at IS NULL AND p.removed_at IS NULL
         AND EXISTS (SELECT 1 FROM kin_chat_members gone WHERE gone.org_id = m.org_id
           AND gone.chat_id = m.chat_id AND gone.role = 'owner' AND gone.left_at IS NOT NULL)
-      ORDER BY m.joined_at, m.member_id LIMIT 1`;
+      -- An owner or co-owner in it first, oldest join first; a teammate only when none is.
+      ORDER BY ${sql.literal(isOwnerLevelSql("p"))} DESC, m.joined_at, m.member_id LIMIT 1`;
     if (next === undefined) return;
     // The one who left becomes a member, so coming back never makes a second owner.
     yield* sql`UPDATE kin_chat_members SET role = 'member' WHERE org_id = ${orgId}

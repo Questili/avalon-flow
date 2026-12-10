@@ -81,6 +81,8 @@ function Space(props: { readonly rows: ReadonlyArray<KinSpaceRow>; readonly open
     send,
     openKey: open,
     open: (_page, key) => setOpen(key),
+    owner: null,
+    narrowTo: () => undefined,
     close: () => setOpen(null),
   };
   return open === null ? (

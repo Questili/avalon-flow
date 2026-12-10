@@ -1,3 +1,4 @@
+import { msg, useLocale, useMessages } from "gt-react-native";
 import { kinReplyButtons } from "@t3tools/client-runtime/kin/kinReplyButtons";
 import { kinChatDirect } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import type { KinCardGroupRow } from "@t3tools/client-runtime/kin/kinCardGroups";
@@ -407,11 +408,16 @@ function KinLiveChat(props: {
       ? undefined
       : pairProfiles.profiles.find((profile) => profile.personId === pairWith);
   const away = pairProfile === undefined ? null : kinAwayLine(pairProfile, { mine: false });
+  const stopWords = useMessages();
+  const feedWords = useMessages();
+  const stopLocale = useLocale();
   // A chat between people goes on while agents are stopped.
   const stopLine = useKinStopLine(
     environmentId === null || summary === undefined || pairWith !== null
       ? null
       : { environmentId, orgId: summary.orgId },
+    stopWords,
+    stopLocale,
   );
   const navigation = useNavigation();
   const canInterrupt = useAtomValue(kinClient.leadInterrupt.permissionAtom(props.environmentId));
@@ -521,7 +527,11 @@ function KinLiveChat(props: {
                 }).then((result) => result._tag === "Success")
         }
         state={state}
-        viewer={group ? { ...viewer, memberNames: kinMemberNames(groupMembers) } : viewer}
+        viewer={
+          group
+            ? { ...viewer, resolve: feedWords, memberNames: kinMemberNames(groupMembers) }
+            : { ...viewer, resolve: feedWords }
+        }
         members={groupMembers ?? summary?.members ?? []}
         mentionable={group ? screen.mentionable : undefined}
         retired={
@@ -1342,12 +1352,13 @@ function KinChatFeed(props: {
     canReactHere &&
     viewerMemberId !== null &&
     props.members.some((member) => member.memberId === viewerMemberId && member.role !== "guest");
+  const reactorWords = useMessages();
   const reactorName = (memberId: string) => {
     const member = props.members.find((candidate) => candidate.memberId === memberId);
     if (member === undefined) return null;
     return member.principal._tag === "agent"
-      ? (props.viewer.agentNames.get(member.principal.agentId) ?? "Agent")
-      : (props.viewer.memberNames?.get(memberId) ?? (member.role === "owner" ? "Owner" : "Member"));
+      ? (props.viewer.agentNames.get(member.principal.agentId) ?? reactorWords(msg("Agent")))
+      : (props.viewer.memberNames?.get(memberId) ?? reactorWords(msg("Member")));
   };
   // Per wake-up, so a new run starts with a fresh Stop and one agent's Stop never shows on another.
   const [stops, setStops] = useState<ReadonlyMap<string, KinStopState>>(new Map());

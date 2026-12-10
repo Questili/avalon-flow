@@ -396,16 +396,11 @@ describe("KinFiles", () => {
           ('m2', ${orgId}, ${chatId}, 'person', ${meera}, 'member', '2026-11-01T00:00:00Z'),
           ('m3', ${orgId}, ${chatId}, 'person', ${kai}, 'member', '2026-11-01T00:00:00Z')`;
       const pay = yield* upload(owner, quotes, "Pay.txt", "p");
+      // Kai has left the company: no longer in the chat's reach at all (main's `personCanReadChat`).
       assert.deepStrictEqual(yield* files.reach(orgId, owner, chatId, [open.id, pay.id]), {
         files: [
-          { id: open.id, cannotOpen: [{ personId: kai, name: "Kai" }] },
-          {
-            id: pay.id,
-            cannotOpen: [
-              { personId: kai, name: "Kai" },
-              { personId: meera, name: "Meera" },
-            ],
-          },
+          { id: open.id, cannotOpen: [] },
+          { id: pay.id, cannotOpen: [{ personId: meera, name: "Meera" }] },
         ],
       });
       // A teammate can't ask about a file they can't open: it reads as missing.
@@ -739,10 +734,11 @@ describe("KinFiles", () => {
       const shared = yield* files.get(orgId, member, { path: "Company/Launch plan.md" });
       assert.deepStrictEqual(shared.item.doc, { key: "D-1" });
       assert.deepStrictEqual(shared.item.changedBy, { _tag: "agent", agentId: finance });
-      // Not shared with the team in Docs: the owners' alone in Files too.
+      // A client's doc opens to the team whether or not Docs shared it; the company's mail doesn't.
+      const pricing = yield* files.get(orgId, member, { path: "Clients/Harbourline/Pricing.md" });
+      assert.deepStrictEqual(pricing.item.doc, { key: "D-2" });
       assert.strictEqual(
-        (yield* failure(files.get(orgId, member, { path: "Clients/Harbourline/Pricing.md" })))
-          .reason,
+        (yield* failure(files.get(orgId, member, { path: "From mail/Statement Nov.pdf" }))).reason,
         "not_found",
       );
       const mail = yield* files.get(orgId, owner, { path: "From mail/Statement Nov.pdf" });
@@ -773,13 +769,13 @@ describe("KinFiles", () => {
           ["write", { _tag: "agent", agentId: finance }],
         ],
       );
-      // A Kin document is renamed and deleted in Docs for now, never by its file.
+      // A Kin document is renamed and deleted through its doc (`docItems.ts`), never by its file alone.
       const id = shared.item.id;
       for (const refused of [
         yield* failure(files.rename(orgId, owner, id, "Other.md")),
         yield* failure(files.trash(orgId, owner, [id])),
       ])
-        assert.match(refused.message, /in Docs/);
+        assert.match(refused.message, /on its own/);
       // A folder holding one goes to Trash without it: the doc's file stays out, a level up.
       const archive = itemOf(
         yield* files.makeFolder(orgId, owner, shared.item.parentId!, "Archive"),

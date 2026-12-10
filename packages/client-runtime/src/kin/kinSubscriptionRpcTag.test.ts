@@ -6,7 +6,6 @@ import type { EnvironmentSubscriptionRpcTag } from "../rpc/client.ts";
 type ExpectedKinSubscriptionRpcTag =
   | "kin.chats.subscribe"
   | "kin.chat.subscribe"
-  | "kin.docs.subscribe"
   | "kin.work.subscribe"
   | "kin.refreshes.subscribe"
   | "kin.pulse.subscribe"

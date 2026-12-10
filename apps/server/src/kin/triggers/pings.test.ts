@@ -668,7 +668,7 @@ describe("KinPings", () => {
     }).pipe(Effect.provide(layer())),
   );
 
-  it.effect("bounds batches and delivers the remainder on the next sweep", () =>
+  it.effect("delivers every waiting ping in one sweep, past what 16,000 characters held", () =>
     Effect.gen(function* () {
       yield* seed;
       const pings = yield* Pings.KinPings;
@@ -686,21 +686,52 @@ describe("KinPings", () => {
         body: string;
       }>`SELECT body FROM kin_messages WHERE org_id = ${orgId} ORDER BY seq`;
       assert.lengthOf(first, 1);
-      assert.isAtMost(first[0]!.body.length, 16_000);
-      const delivered =
-        yield* sql`SELECT item_id FROM kin_ping_ledger WHERE org_id = ${orgId} ORDER BY item_id`;
-      assert.isAbove(delivered.length, 0);
-      assert.isBelow(delivered.length, 40);
-      for (let i = 0; i < 4; i++) yield* pings.sweep(orgId);
+      assert.isAbove(first[0]!.body.length, 16_000);
       assert.lengthOf(
         yield* sql`SELECT item_id FROM kin_ping_ledger WHERE org_id = ${orgId} ORDER BY item_id`,
         40,
       );
-      const messages = yield* sql<{
-        body: string;
-      }>`SELECT body FROM kin_messages WHERE org_id = ${orgId} ORDER BY seq`;
-      for (const message of messages) assert.isAtMost(message.body.length, 16_000);
     }).pipe(Effect.provide(layer())),
+  );
+
+  it.effect("a sweep's reads stay the same however many pings are open", () =>
+    Effect.gen(function* () {
+      // Reads in the sweep's transaction: delivering the day's batch, then a sweep with nothing new.
+      const readsFor = (open: number) =>
+        Effect.gen(function* () {
+          yield* seed;
+          const pings = yield* Pings.KinPings;
+          const sql = yield* SqlClient.SqlClient;
+          yield* TestClock.setTime(Date.parse("2026-11-01T15:00:00Z"));
+          for (let i = 0; i < open; i++)
+            yield* pings.put({ ...request, itemId: yield* decodeItem(`count-${i}`) });
+          const reads = yield* Ref.make(0);
+          const counted = pings.sweep(orgId).pipe(
+            Effect.provideService(Statement.CurrentTransformer, (statement) =>
+              Effect.gen(function* () {
+                if (
+                  /^\s*(SELECT|WITH)\b/i.test(statement.compile()[0]) &&
+                  (yield* Effect.serviceOption(sql.transactionService))._tag === "Some"
+                )
+                  yield* Ref.update(reads, (n) => n + 1);
+                return statement;
+              }),
+            ),
+            Effect.andThen(Ref.getAndSet(reads, 0)),
+          );
+          const delivered = yield* counted;
+          const steady = yield* counted;
+          assert.lengthOf(
+            yield* sql`SELECT item_id FROM kin_ping_ledger WHERE org_id = ${orgId} ORDER BY item_id`,
+            open,
+          );
+          return { delivered, steady };
+        }).pipe(Effect.provide(layer()));
+      const few = yield* readsFor(2);
+      const many = yield* readsFor(8);
+      assert.isAbove(few.steady, 0);
+      assert.deepStrictEqual(many, few);
+    }),
   );
 
   it.effect(

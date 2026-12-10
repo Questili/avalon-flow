@@ -23,6 +23,7 @@ import {
   kinAttention,
   type KinAttentionRow,
 } from "./kinAttention.ts";
+import { mFallback, type M } from "gt-i18n";
 import { kinMayHaveGoneLine } from "./kinChoicePresentation.ts";
 import { kinLateWords } from "./kinTaskRecord.ts";
 import { kinWorkFilterCleared, kinWorkFilterLabel } from "./kinWorkHome.ts";
@@ -420,6 +421,7 @@ export function kinTaskStep(
   move: KinWorkRowMove | null,
   names: KinWorkNames,
   now: Date = new Date(),
+  resolve: M = mFallback,
 ): KinTaskStep | null {
   if (move === null || kinWorkClosed(record.state)) return null;
   const { card } = move;
@@ -434,7 +436,9 @@ export function kinTaskStep(
               ? (card.options.find((option) => option.kind === "yes") ?? null)
               : null,
           mayHaveGone:
-            card.mayHaveGone === undefined ? null : kinMayHaveGoneLine(card.mayHaveGone, now),
+            card.mayHaveGone === undefined
+              ? null
+              : kinMayHaveGoneLine(card.mayHaveGone, now, resolve),
           to: record.party?.title ?? null,
         }
       : {

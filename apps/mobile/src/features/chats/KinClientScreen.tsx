@@ -91,7 +91,7 @@ import { KinAvatar } from "./components/KinAvatar";
 import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
 import { useKinIsOwnerLevel, useKinPlaceReach } from "./state/kinChatOnly";
 import { KinPlaceLists, KinPlaceOwedRow } from "./KinPlaceLists";
-import { KinDocsUnder } from "./KinDocsList";
+import { KinFileList } from "./components/KinFileList";
 import { kinClient } from "./state/kinClient";
 import { kinHostConnected } from "./state/useKinHost";
 import { useKinCompanyCountry } from "./state/useKinMoney";
@@ -797,12 +797,7 @@ function KinClientBody(
             directory={directory}
           />
         )}
-        <KinDocsUnder
-          {...target}
-          names={names}
-          under={{ party: { key: view.key, title: view.name } }}
-          row
-        />
+        <KinFileList {...target} names={names} filedUnder={view.key} row />
         {view.touches === null || !full ? null : (
           <KinFoldSection
             title={KIN_CLIENT_PAGE.lastContact}

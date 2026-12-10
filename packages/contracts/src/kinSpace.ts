@@ -17,7 +17,7 @@ import {
   KinRequestId,
   KinWorkPageFields,
 } from "./kinSchemas.ts";
-import { KinRecordKey } from "./kinWork.ts";
+import { KinRecordKey, KinWorkPrincipal } from "./kinWork.ts";
 
 /**
  * A space: each person's own pages of blocks over the company's records. Every block fits any
@@ -204,11 +204,25 @@ export const KinSpaceRecordBlock = Schema.Struct({
 export type KinSpaceRecordBlock = typeof KinSpaceRecordBlock.Type;
 
 /** Pieces the clients draw themselves, by name; a client without one says to update. */
-export const KIN_SPACE_SLOTS = ["dealStages", "deal", "closedDeals"] as const;
+export const KIN_SPACE_SLOTS = [
+  "dealStages",
+  "deal",
+  "closedDeals",
+  "dealFilters",
+  "dealFigures",
+  "dealConcerns",
+] as const;
+export type KinSpaceSlotName = (typeof KIN_SPACE_SLOTS)[number];
+export const kinSpaceSlotKnown = (name: string): name is KinSpaceSlotName =>
+  (KIN_SPACE_SLOTS as ReadonlyArray<string>).includes(name);
+/**
+ * Any name decodes, so a client older than a slot still draws the rest of the space and says to
+ * update for that one; a change that adds a slot is checked against `KIN_SPACE_SLOTS` instead.
+ */
 export const KinSpaceSlot = Schema.Struct({
   ...outer,
   type: Schema.Literal("slot"),
-  slot: Schema.Literals(KIN_SPACE_SLOTS),
+  slot: Schema.String,
 });
 export type KinSpaceSlot = typeof KinSpaceSlot.Type;
 
@@ -498,12 +512,20 @@ export const KinSpaceView = Schema.Struct({
 });
 export type KinSpaceView = typeof KinSpaceView.Type;
 
+/**
+ * What one reader narrowed the space to for now, never stored in the definition: the deals one
+ * person or agent looks after, in every block and slot over deals.
+ */
+export const KinSpaceNarrow = Schema.Struct({ owner: Schema.optional(KinWorkPrincipal) });
+export type KinSpaceNarrow = typeof KinSpaceNarrow.Type;
+
 export const KinSpaceInput = Schema.Struct({
   orgId: KinOrgId,
   space: KinSpaceId,
   /** Opened record page id and key, so the host sends that record and its page summaries. */
   openPage: Schema.optional(PartId),
   openKey: Schema.optional(KinRecordKey),
+  narrow: Schema.optional(KinSpaceNarrow),
 });
 export type KinSpaceInput = typeof KinSpaceInput.Type;
 
@@ -520,6 +542,7 @@ export const KinSpaceRowsInput = Schema.Struct({
   sinceStamp: Schema.optional(Schema.String),
   /** With `sinceSeq`: how many rows the reader holds from the top, however far they scrolled. */
   window: Schema.optional(NonNegativeInt),
+  narrow: Schema.optional(KinSpaceNarrow),
   ...KinPageInputFields,
 });
 export type KinSpaceRowsInput = typeof KinSpaceRowsInput.Type;
@@ -764,6 +787,8 @@ export const kinSpaceListsRead = (body: KinSpaceBody): ReadonlyArray<KinSpaceLis
   ...new Set(
     kinSpaceBlocks(body).flatMap((block) => {
       if (block.type === "actions") return block.items.map((item) => item.list);
+      // Every slot is a piece of Deals, so a space of slots alone still reads deals.
+      if (block.type === "slot") return ["deals" as const];
       const list = kinSpaceListOf(block);
       return list === null ? [] : [list];
     }),
@@ -830,7 +855,7 @@ const BLOCK_NEEDS: Record<KinSpaceBlockType, string> = {
   chart: `chart is bar or line; axis is a choice, person or date field; agg as a figure's`,
   actions: `items: [{id, label, op: ${KIN_SPACE_ACTIONS.join(" | ")}, list, ask: fields asked for, set?: values it always sets}]`,
   record: `the page's own record (a page with param "key"): fields to show, changeable where the list lets the person`,
-  slot: `slot is ${KIN_SPACE_SLOTS.join(", ")}: a piece the app draws itself; deal is the page's whole deal (a page with param "key"); closedDeals is the deals won and lost, a page at a time`,
+  slot: `slot is ${KIN_SPACE_SLOTS.join(", ")}: a piece the app draws itself; deal is the page's whole deal (a page with param "key"); closedDeals is the deals won and lost, a page at a time; dealFilters is "Looked after by", which narrows every deals part on the page; dealFigures is Deals' figures (won this month, this week, by person, the month); dealConcerns is What we hear, the concerns raised on deals`,
 };
 
 /**
@@ -874,6 +899,13 @@ export function kinSpaceMisfits(
         allowed: [`${part}-2`],
       });
     ids.add(part);
+    if (block.type === "slot" && !kinSpaceSlotKnown(block.slot))
+      out.push({
+        code: "bad_value",
+        part,
+        message: `${part} names a slot that does not exist: ${block.slot}.`,
+        allowed: [...KIN_SPACE_SLOTS],
+      });
     const list = kinSpaceListOf(block);
     if (list === null) continue;
     const offered = fieldsOf(list);

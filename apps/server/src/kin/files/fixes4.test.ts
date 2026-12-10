@@ -118,7 +118,7 @@ describe("Files, fix 4b", () => {
       });
       // Kai gets Files the moment the tap's plan is taken: after its check, before its commit.
       yield* sql`CREATE TRIGGER kai_joins AFTER UPDATE OF used_at ON kin_file_plans
-        BEGIN UPDATE kin_people SET sees_docs = 1 WHERE person_id = 'kai'; END`;
+        BEGIN UPDATE kin_people SET removed_at = NULL WHERE person_id = 'kai'; END`;
       const tapped = yield* files.move(orgId, owner, [pay.id], company, "widen", planOf(asked));
       yield* sql`DROP TRIGGER kai_joins`;
       assert.deepStrictEqual(shown(tapped), {
@@ -159,7 +159,7 @@ describe("Files, fix 4b", () => {
       const file = yield* upload(owner, yield* roleOf("company"), "Review.txt", "draft");
       itemOf(yield* files.label(orgId, owner, file.id, "owners"));
       const first = yield* files.label(orgId, owner, file.id, null);
-      yield* sql`UPDATE kin_people SET sees_docs = 0 WHERE org_id = ${orgId} AND person_id = ${meera}`;
+      yield* sql`UPDATE kin_people SET removed_at = '2026-11-03T00:00:00Z' WHERE org_id = ${orgId} AND person_id = ${meera}`;
       const second = yield* files.label(orgId, owner, file.id, null, planOf(first));
       assert.deepStrictEqual(shown(second), { _tag: "wider", gains: [] });
       assert.strictEqual((yield* files.get(orgId, owner, { id: file.id })).item.audience, "owners");

@@ -5,7 +5,7 @@
     "owner": 10972,
     "confined": 10961
   },
-  "kinSharedInstructionsHash": "d3edf0f283ee223727264f35d07f7905142eb5ab5191ba3f22a053b8d803f830",
+  "kinSharedInstructionsHash": "83450c93e4eb844724fdcf4d2c15ba490fd7c5eb6bed07d3584e0d8f0079b4f1",
   "kinLeadOwnerNativeTools": ["Bash", "Read", "Edit", "Write", "WebSearch"],
   "kinLeadToolBytes": {
     "agent_update": {
@@ -85,7 +85,7 @@
       "schema": 820
     },
     "files_list": {
-      "desc": 222,
+      "desc": 315,
       "schema": 115
     },
     "files_read": {
@@ -130,7 +130,7 @@
     },
     "kin_chat_read": {
       "desc": 280,
-      "schema": 244
+      "schema": 271
     },
     "kin_computer": {
       "desc": 298,
@@ -209,7 +209,7 @@
       "schema": 46
     },
     "kin_picture": {
-      "desc": 3482,
+      "desc": 3483,
       "schema": 344
     },
     "kin_place": {
@@ -313,7 +313,7 @@
       "schema": 360
     },
     "numbers_read": {
-      "desc": 192,
+      "desc": 289,
       "schema": 133
     },
     "numbers_watch": {
@@ -337,7 +337,7 @@
       "schema": 113
     },
     "project_note": {
-      "desc": 149,
+      "desc": 189,
       "schema": 135
     },
     "pulse_handle": {
@@ -361,7 +361,7 @@
       "schema": 208
     },
     "record_create": {
-      "desc": 2931,
+      "desc": 2941,
       "schema": 4452
     },
     "record_get": {

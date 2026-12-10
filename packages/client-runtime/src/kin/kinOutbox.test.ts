@@ -549,6 +549,16 @@ describe("kinOutbox", () => {
     expect(kinOutboxRetractable(chat()[0]!)).toBe(false);
   });
 
+  it("queues a long message whole, past the 16,000 characters it once refused", async () => {
+    const { outbox, chat } = setup(makeHost(), makeStorage());
+    const long = "Invented notes from the site visit. ".repeat(1500);
+    expect(long.length).toBeGreaterThan(16_000);
+    expect(await outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: long })).not.toEqual({
+      _tag: "too_long",
+    });
+    expect(chat().map((entry) => entry.body)).toEqual([long]);
+  });
+
   it("refuses a body over the limit and a send past the cap, queuing neither", async () => {
     const { host, outbox, chat, full } = setup(makeHost(), makeStorage(), undefined, {
       maxEntries: 2,

@@ -5,6 +5,7 @@ import {
   kinIsPeopleChat,
   type KinAgentId,
   type KinChatMembersResult,
+  type KinLeadsListResult,
   type KinMemberId,
   type KinMessage,
   type KinPrincipal,
@@ -57,15 +58,14 @@ export const kinGroupTakesAdds = (chat: { readonly teamId: string | null }) =>
   chat.teamId !== KIN_TEAM_ROOM_TEAM_ID;
 
 /**
- * Whether the viewer is offered a group's rename, answerer, add, remove, clear and delete: an
- * owner-level member, where the host says so. The host decides again on every call.
+ * Whether the viewer is offered a group's rename, answerer, add, remove and delete: whoever the
+ * host says runs it. The host decides again on every call.
  */
 export function kinGroupManaged(
   group: Pick<KinChatMembersResult, "chat" | "members" | "canManage">,
   viewer: { readonly personId: string | null; readonly ownerLevel: boolean },
 ): boolean {
-  if (!viewer.ownerLevel || group.chat.kind === "direct" || kinIsPeopleChat(group.chat))
-    return false;
+  if (group.chat.kind === "direct" || kinIsPeopleChat(group.chat)) return false;
   const mine = group.members.find(
     (member) =>
       member.leftAt === null &&
@@ -73,8 +73,45 @@ export function kinGroupManaged(
       member.principal.personId === viewer.personId,
   );
   if (mine === undefined) return false;
-  // An older host doesn't say; there only the group's maker could change it.
-  return group.canManage ?? mine.role === "owner";
+  // The host says who runs it. An older host doesn't say; there only an owner-level maker could.
+  return group.canManage ?? (viewer.ownerLevel && mine.role === "owner");
+}
+
+/** Whether the viewer is offered Clear: the host says; an older host, whoever runs the group. */
+export const kinGroupClears = (
+  group: Pick<KinChatMembersResult, "chat" | "members" | "canManage" | "canClear">,
+  viewer: { readonly personId: string | null; readonly ownerLevel: boolean },
+) => kinGroupManaged(group, viewer) && (group.canClear ?? true);
+
+/** Whether the viewer is offered Delete: the host says; an older host, whoever runs the group. */
+export const kinGroupDeletes = (
+  group: Pick<KinChatMembersResult, "chat" | "members" | "canManage" | "canDelete">,
+  viewer: { readonly personId: string | null; readonly ownerLevel: boolean },
+) => kinGroupManaged(group, viewer) && (group.canDelete ?? true);
+
+/**
+ * The agents a group's form offers: the viewer's own, with their area, then every other agent
+ * they may message (a teammate's whole list). The host checks each one again.
+ */
+export function kinGroupAgentChoices(
+  leads: Pick<KinLeadsListResult, "leads" | "messageable" | "contacts">,
+): ReadonlyArray<{
+  readonly agentId: KinAgentId;
+  readonly name: string;
+  readonly domain: string | null;
+}> {
+  const own = leads.leads
+    .filter((lead) => lead.retired === undefined)
+    .map((lead) => ({
+      agentId: lead.agentId,
+      name: lead.name,
+      domain: lead.domain as string | null,
+    }));
+  const held = new Set<string>(own.map((lead) => lead.agentId));
+  const others = (leads.messageable ?? leads.contacts ?? [])
+    .filter((agent) => !held.has(agent.agentId))
+    .map((agent) => ({ agentId: agent.agentId, name: agent.name, domain: null }));
+  return [...own, ...others];
 }
 
 /** A group's name as the host will store it, or what to fix. */
@@ -94,7 +131,6 @@ const isChatError = Schema.is(KinChatError);
 
 /** Why a group change didn't happen; a refusal in the host's words. `doing`: "rename this group". */
 export function kinGroupProblem(error: unknown, doing: string): string {
-  if (isChatError(error) && error.reason === "limit") return "This group is full.";
   if (isChatError(error) && error.reason === "disabled")
     return "Avalon Flow is turned off on this server.";
   return kinFailureText(error, `Couldn't ${doing}.`, {
@@ -107,7 +143,7 @@ export interface KinGroupMemberView {
   readonly memberId: KinMemberId;
   readonly name: string;
   readonly kind: "owner" | "lead" | "person";
-  /** "You", "Answers when no one is named", or nothing. */
+  /** "You", "Answers when no one is named", "Runs this group", or nothing. */
   readonly detail: string | null;
   readonly avatar: KinAvatarView;
   readonly principal: KinPrincipal;
@@ -119,6 +155,8 @@ export interface KinGroupMemberView {
   readonly retired: boolean;
   /** Holds the chat's task, so the host keeps them in it until the task is handed over. */
   readonly holdsTask: boolean;
+  /** Owner level, and the viewer a teammate: the host refuses the viewer's Remove. */
+  readonly keptIn: boolean;
 }
 
 const avatarOf = (principal: KinPrincipal, name: string): KinAvatarView =>
@@ -141,6 +179,7 @@ export function kinGroupMemberViews(
   group: KinChatMembersResult,
   me: string | null,
   retiredAgents: ReadonlySet<string> = NO_AGENTS,
+  resolve: M = mFallback,
 ): ReadonlyArray<KinGroupMemberView> {
   const rank = (member: GroupMember) =>
     member.principal._tag !== "agent"
@@ -177,8 +216,9 @@ export function kinGroupMemberViews(
               ? "Answers when no one is named"
               : you
                 ? "You"
-                : member.role === "owner"
-                  ? "Owner"
+                : // Whoever runs it, a teammate who made it too: not the company's owner.
+                  member.role === "owner"
+                  ? resolve(msg("Runs this group"))
                   : null,
           avatar: avatarOf(principal, member.displayName),
           principal,
@@ -186,6 +226,7 @@ export function kinGroupMemberViews(
           you,
           retired,
           holdsTask,
+          keptIn: group.keptIn?.includes(member.memberId) ?? false,
         };
       })
   );

@@ -85,6 +85,7 @@ import { Spinner } from "../components/ui/spinner";
 import { cn, randomUUID } from "../lib/utils";
 import { KinConfirm } from "./KinConfirm";
 import { kinDocPreviewFile, useKinOpenHere } from "./KinFilePreview";
+import { LazyAttachmentFilePreview } from "./KinLazyFilePreview";
 import { useKinInvoicePdf } from "./useKinInvoicePdf";
 import { KinWorkSection as Section } from "./KinWorkParts";
 import { kinClient } from "./kinClient";
@@ -115,8 +116,8 @@ export function KinMoneyActionNotice(props: {
       <AlertDescription>{problem ?? notice}</AlertDescription>
       {problem !== null || filed === null || onOpenDoc === undefined ? null : (
         <AlertAction>
-          <Button size="xs" variant="outline" onClick={() => onOpenDoc(filed)}>
-            {KIN_INVOICES.openFiled(filed)}
+          <Button size="xs" variant="link" onClick={() => onOpenDoc(filed)}>
+            {filed}
           </Button>
         </AlertAction>
       )}
@@ -1094,6 +1095,21 @@ export function KinDocFileCard(props: {
       </span>
     </div>
   );
+  // A PDF is shown in place, above the row that downloads it, as Files shows any file.
+  if (file.mimeType === "application/pdf")
+    return (
+      <>
+        <div className="flex h-[70vh] min-h-80 flex-col overflow-hidden rounded-lg border border-border">
+          <LazyAttachmentFilePreview
+            name={file.name}
+            mimeType={file.mimeType}
+            sizeBytes={file.bytes}
+            asset={{ environmentId: props.environmentId, attachmentId: file.attachmentId }}
+          />
+        </div>
+        {row}
+      </>
+    );
   // A picture is shown as itself, above the row that downloads it.
   if (href === null || !file.mimeType.startsWith("image/")) return row;
   return (

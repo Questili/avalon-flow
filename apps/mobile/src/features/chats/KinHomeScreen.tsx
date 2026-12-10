@@ -89,8 +89,7 @@ export function KinHomeScreen(props: {
   if (KIN_ONLY && !catalog.isReady) return <View className="flex-1 bg-screen" />;
   if (KIN_ONLY && catalog.entries.size === 0) return <KinWelcome />;
   const chatsOnly =
-    session !== null &&
-    kinDockTabs(session, true, { money: false, clients: false, docs: false }).length === 1;
+    session !== null && kinDockTabs(session, true, { money: false, clients: false }).length === 1;
   if (workTarget === null || chatsOnly) {
     return (
       <KinHomeTabs tabs={["chats"]} known={chatsOnly} workTarget={null} hostOlder={hostOlder} />
@@ -214,7 +213,7 @@ function KinHomeTabs(props: {
       return (
         <KinPlace
           {...workTarget}
-          place={{ place: id, projects: false }}
+          place={{ place: id, projects: false, lists: false }}
           party={null}
           project={null}
         />

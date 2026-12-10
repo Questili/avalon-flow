@@ -16,6 +16,7 @@ import {
 import { cn } from "../../lib/utils";
 import { ShapeMenu } from "./BlockHeader";
 import { groupName, reads, summaryOf, type Kit } from "./kit";
+import { useUnreadWords } from "./UnreadNote";
 import { SpaceSurface } from "./surfaces";
 import { Amount, choiceTone, NoValue, ToneDot } from "./values";
 
@@ -30,6 +31,7 @@ export function FigureBlock(props: {
   readonly framed?: boolean;
 }) {
   const { block, kit } = props;
+  const unread = useUnreadWords(kit, block.source.list);
   const framed = props.framed !== false;
   const title = kinSpaceBlockTitle(block);
   const Frame = framed ? SpaceSurface : "div";
@@ -44,7 +46,7 @@ export function FigureBlock(props: {
     return (
       <Frame className={frame} data-kin-block={block.id} data-kin-unread>
         {head}
-        <p className="mt-1 text-sm text-muted-foreground">{kit.m(KIN_SPACE_COPY.notYours)}</p>
+        <p className="mt-1 text-sm text-muted-foreground">{unread}</p>
       </Frame>
     );
   const { fields, rows } = kinSpaceListView(kit.view, block.source.list);
