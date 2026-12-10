@@ -24,6 +24,11 @@ const { state } = vi.hoisted(() => ({
     undone: [] as Array<string>,
     pushed: [] as Array<{ readonly name: string; readonly params: Record<string, unknown> }>,
     asked: [] as Array<string>,
+    local: null as unknown,
+    undrawable: false,
+    answer: null as unknown,
+    shared: [] as Array<string>,
+    viewed: [] as Array<string>,
   },
 }));
 
@@ -101,8 +106,11 @@ vi.mock("./state/useKinFiles", async () => {
       get: "get",
     },
     kinFilesDoneAtom: { read: "done" },
-    kinFilesFetchLocal: async () => null,
-    kinFilesShare: async () => null,
+    kinFilesFetchLocal: async () => state.local,
+    kinFilesShare: async (input: { readonly file: { readonly name: string } }) => {
+      state.shared.push(input.file.name);
+      return null;
+    },
     kinFilesPick: async () => ({ drafts: [], error: null }),
     kinFilesReleaseUploads: async () => {},
     kinFilesReportDone: () => null,
@@ -144,7 +152,7 @@ vi.mock("./state/useKinMoney", () => ({
   useKinListNew: () => ({ allowed: state.canMakeList }),
   useKinAskAgent: () => ({ name: "Finance", ask: (text: string) => state.asked.push(text) }),
 }));
-vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => async () => null }));
+vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => async () => state.answer }));
 vi.mock("../../state/atom-registry", () => ({
   appAtomRegistry: { refresh: () => {}, set: () => {} },
 }));
@@ -186,7 +194,13 @@ vi.mock("../../components/ui/EmptyState", () => ({
     </div>
   ),
 }));
-vi.mock("../../components/ui/FilePreviewModal", () => ({ FilePreviewModal: () => null }));
+vi.mock("../../components/ui/FilePreviewModal", () => ({
+  FilePreviewModal: (props: Props) => {
+    const source = props.source as { readonly name: string } | null;
+    if (source !== null) state.viewed.push(source.name);
+    return null;
+  },
+}));
 vi.mock("../../components/ui/ListRow", () => ({
   ListRow: (props: Props) => (
     <button type="button" data-row="" onClick={press(props)}>
@@ -224,7 +238,18 @@ vi.mock("../../components/ui/Notice", () => ({
 vi.mock("../../components/ui/ScreenContent", () => ({
   ScreenContent: ({ children }: Props) => <div>{children}</div>,
 }));
-vi.mock("expo-image", () => ({ Image: () => null }));
+vi.mock("expo-image", async () => {
+  const { useEffect } = await import("react");
+  return {
+    // Draws, or fails as Android does on a TIFF.
+    Image: (props: Props) => {
+      useEffect(() => {
+        if (state.undrawable) (props.onError as () => void)();
+      }, [props.onError]);
+      return <img alt="" data-picture="" />;
+    },
+  };
+});
 vi.mock("./components/KinScrollView", () => ({
   KinScrollView: ({ children }: Props) => <div>{children}</div>,
   useKinBottomInset: () => 0,
@@ -302,6 +327,11 @@ afterEach(async () => {
   state.pushed = [];
   state.undone = [];
   state.asked = [];
+  state.local = null;
+  state.undrawable = false;
+  state.answer = null;
+  state.shared = [];
+  state.viewed = [];
 });
 
 async function render(node: ReactNode) {
@@ -429,6 +459,46 @@ describe("a file opened on the phone", () => {
     expect(gone.querySelector("[data-empty]")?.textContent).toContain(
       "This file isn't here any more",
     );
+  });
+});
+
+describe("a picture opened on the phone", () => {
+  const scan = async (undrawable: boolean) => {
+    const { AsyncResult } = await import("effect/reactivity");
+    const open = {
+      url: "/api/kin/files/org-1/F-2",
+      name: "Floor plan.tiff",
+      mimeType: "image/tiff",
+      bytes: 2048,
+    };
+    state.item = { item: item({ name: "Floor plan.tiff" }), path: [], open };
+    state.lines = { changes: [line({ id: "b0/make/F-2", batchId: "b0", op: "make" })] };
+    state.local = { uri: "file:///cache/floor-plan.tiff", dispose: () => {} };
+    state.answer = AsyncResult.success({ open });
+    state.undrawable = undrawable;
+    return render(
+      <KinFileScreen
+        route={{ params: { environmentId: "env-1", orgId: "org-1", file: "F-2" } } as never}
+      />,
+    );
+  };
+
+  it("one this phone can't draw leaves no empty box, and its row shares it instead of a blank viewer", async () => {
+    const screen = await scan(true);
+    await act(async () => {});
+    expect(screen.querySelector("[data-picture]")).toBeNull();
+    await click(screen, "Floor plan.tiff");
+    expect(state.shared).toEqual(["Floor plan.tiff"]);
+    expect(state.viewed).toEqual([]);
+  });
+
+  it("one it draws stays on the page, and its row opens the viewer", async () => {
+    const screen = await scan(false);
+    await act(async () => {});
+    expect(screen.querySelector("[data-picture]")).not.toBeNull();
+    await click(screen, "Floor plan.tiff");
+    expect(state.viewed).toEqual(["Floor plan.tiff"]);
+    expect(state.shared).toEqual([]);
   });
 });
 

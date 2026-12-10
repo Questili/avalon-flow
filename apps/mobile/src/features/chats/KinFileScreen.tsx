@@ -143,6 +143,8 @@ function KinFileView(props: KinWorkTarget & { readonly fileId: KinFileId }) {
   const getFile = useAtomCommand(kinFiles.get, { reportFailure: false });
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // The version whose picture this phone couldn't draw: its viewer would be blank too.
+  const [undrawn, setUndrawn] = useState<string | null>(null);
   const [viewing, setViewing] = useState<{
     readonly source: FilePreviewSource;
     readonly dispose: () => void;
@@ -190,6 +192,8 @@ function KinFileView(props: KinWorkTarget & { readonly fileId: KinFileId }) {
 
   const { item, open } = held;
   const row = kinFileRow(item, names, now, m);
+  const pictureKey = `${item.id}:${item.changedAt}`;
+  const cantDraw = undrawn === pictureKey;
   const subtitle = [row.kind, row.size].filter((one) => one !== "").join(" · ");
 
   // Reads the newest bytes again, so a file brought back shows as it is now.
@@ -272,11 +276,12 @@ function KinFileView(props: KinWorkTarget & { readonly fileId: KinFileId }) {
         />
       ) : open.mimeType.startsWith("image/") && open.bytes <= KIN_FILE_SHOWN_MAX_BYTES ? (
         <KinFilePicture
-          key={`${item.id}:${item.changedAt}`}
+          key={pictureKey}
           environmentId={environmentId}
           open={open}
           name={item.name}
           onPress={() => void view()}
+          onUndrawable={() => setUndrawn(pictureKey)}
         />
       ) : null}
       {open === undefined ? null : (
@@ -286,7 +291,7 @@ function KinFileView(props: KinWorkTarget & { readonly fileId: KinFileId }) {
             label={item.name}
             {...(subtitle === "" ? {} : { description: subtitle })}
             disabled={busy}
-            onPress={() => void view()}
+            onPress={() => void (cantDraw ? share() : view())}
           />
           <ListRow
             icon="square.and.arrow.up"
@@ -316,6 +321,7 @@ function KinFilePicture(props: {
   readonly open: Opened;
   readonly name: string;
   readonly onPress: () => void;
+  readonly onUndrawable: () => void;
 }) {
   const [local, setLocal] = useState<{ readonly uri: string } | null | "failed">(null);
   const { environmentId } = props;
@@ -347,8 +353,11 @@ function KinFilePicture(props: {
         source={{ uri: local.uri }}
         contentFit="contain"
         style={{ width: "100%", aspectRatio: 4 / 3 }}
-        // A kind this phone can't draw (TIFF on Android): no empty box, the row still opens it.
-        onError={() => setLocal("failed")}
+        // A kind this phone can't draw (TIFF on Android): no empty box, and its row shares it.
+        onError={() => {
+          setLocal("failed");
+          props.onUndrawable();
+        }}
       />
     </Pressable>
   );
