@@ -630,7 +630,14 @@ export const tellHolding = Effect.fn("KinAssignNotices.tell")(function* (
               )
               .pipe(
                 Effect.map((chat) => chat.chatId),
-                Effect.orElseSucceed(() => undefined),
+                // Ids only: a name or task title in a log outlives the person's right to it.
+                Effect.catch((error) =>
+                  Effect.logWarning("Kin couldn't open a chat to tell someone about their tasks", {
+                    orgId: turn.orgId,
+                    personId: person,
+                    error: error._tag,
+                  }).pipe(Effect.as(undefined)),
+                ),
               );
     if (chatId === undefined) continue;
     const [profile] = yield* sql<{ zone: string | null }>`SELECT time_zone AS zone FROM kin_people
