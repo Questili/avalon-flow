@@ -4857,8 +4857,7 @@ const make = Effect.gen(function* () {
       reason: undefined,
     };
     const closed = yield* closedHere(turn, input.connection);
-    if (closed !== undefined)
-      return yield* refuse(turn, entry, fail("not_allowed", CLOSED_TO_TEAMMATES(closed.label)));
+    if (closed !== undefined) return yield* refuse(turn, entry, fail("not_allowed", closed));
     if (!ownerOnly && reach.rows.length === 0) return yield* refuse(turn, entry, unreached(reach));
     if (input.connection === undefined) {
       const rows = reach.rows;
@@ -5598,8 +5597,7 @@ const make = Effect.gen(function* () {
         reason: input.tool === MAIL_TOOL.saveAttachment ? undefined : input.reason,
       };
       const closed = yield* closedHere(turn, input.connection);
-      if (closed !== undefined)
-        return yield* refuse(turn, base, fail("not_allowed", CLOSED_TO_TEAMMATES(closed.label)));
+      if (closed !== undefined) return yield* refuse(turn, base, fail("not_allowed", closed));
       if (!ownerOnly && reach.rows.length === 0) return yield* refuse(turn, base, unreached(reach));
       const found = resolveAmong(reach.rows, input.connection);
       const wanted = input.connection.trim().toLowerCase();
@@ -7551,9 +7549,42 @@ const make = Effect.gen(function* () {
     asks.tellAsker(orgId, widgetId, now, shown, confirmer).pipe(
       sql.withTransaction,
       Effect.catchCause((cause) =>
-        Effect.logWarning("Kin couldn't tell the agent about a settled held call", { cause }),
+        Effect.logWarning("Kin couldn't tell the agent about a settled held call", { cause }).pipe(
+          Effect.as(undefined),
+        ),
       ),
     );
+  /**
+   * What the card says of a confirmed held call's answer beyond Sent or the failure: where it went
+   * when that isn't the card's own chat, or why the confirmer got none. Nothing of the answer itself.
+   */
+  const answerWhere = Effect.fnUntraced(function* (
+    orgId: KinOrgId,
+    widgetId: string,
+    confirmer: string,
+    lane: NonNullable<Effect.Success<ReturnType<typeof tellAsker>>>,
+  ) {
+    const [names] = yield* sql<{ name: string | null; cardChat: string | null }>`SELECT
+        (SELECT display_name FROM kin_people WHERE org_id = ${orgId} AND person_id = ${confirmer})
+          AS name,
+        (SELECT chat_id FROM kin_widgets WHERE org_id = ${orgId} AND widget_id = ${widgetId})
+          AS "cardChat"`;
+    const who = names?.name ?? "the person who confirmed it";
+    const agent = lane.agentName;
+    if (lane._tag === "delivered")
+      return lane.chatId === names?.cardChat
+        ? undefined
+        : `Its answer is in ${who}'s own chat with ${agent}.`;
+    const why = {
+      demoted: "they are no longer an owner or co-owner",
+      retired: `${agent} is retired`,
+      archived: `their chat with ${agent} is archived`,
+      person_left: `they have left their chat with ${agent}`,
+      agent_left: `${agent} has left their chat`,
+      other_reader: `someone else now reads their chat with ${agent}`,
+    }[lane.why];
+    return `Its answer wasn't given to ${who}: ${why}.`;
+  });
 
   /**
    * Sends what a confirmed ask holds, once: only an ask the owner's tap moved to sending. Every
@@ -7642,8 +7673,29 @@ const make = Effect.gen(function* () {
           row.sharedHeld === 1 &&
           row.widgetId !== null &&
           row.decidedBy !== null
-        )
-          yield* tellAsker(orgId, row.widgetId, now, wrote.source, KinPersonId.make(row.decidedBy));
+        ) {
+          const lane = yield* tellAsker(
+            orgId,
+            row.widgetId,
+            now,
+            wrote.source,
+            KinPersonId.make(row.decidedBy),
+          );
+          const where =
+            lane === undefined
+              ? undefined
+              : yield* answerWhere(orgId, row.widgetId, row.decidedBy, lane).pipe(provideSql);
+          if (where !== undefined) {
+            const told = capText(
+              state === "sent" ? `It ran. ${where}` : `${reason ?? ""} ${where}`.trim(),
+              500,
+            );
+            yield* sql`UPDATE kin_connection_asks SET reason = ${told}
+              WHERE org_id = ${orgId} AND ask_id = ${askId}`;
+            yield* touched(orgId);
+            return { state, reason: told } satisfies AskOutcome;
+          }
+        }
       }
       yield* touched(orgId);
       return { state, reason } satisfies AskOutcome;

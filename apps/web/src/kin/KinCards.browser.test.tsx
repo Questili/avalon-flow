@@ -295,6 +295,67 @@ const heldCall = (tool: string, does: string | undefined, args: Record<string, u
   return { ...call, state: { ...drawn, question: `Run ${tool} on Ledgerly?` } } as never;
 };
 
+const SHOTS = import.meta.env.VITE_KIN_SHOTS as string | undefined;
+/** A held call an owner-level person confirmed, settled with what the host says of its answer. */
+const ran = (reason: string | null) => {
+  const held = heldCall("list_orders", "Lists recent customer orders.", {}) as KinWidget;
+  const drawn = held.state as { send: Record<string, unknown> };
+  return {
+    ...held,
+    awaiting: [],
+    closedAt: "2026-11-19T09:01:00.000Z",
+    state: {
+      ...drawn,
+      answer: {
+        optionId: "option-1",
+        personId: "mira",
+        via: "tap",
+        emoji: null,
+        answeredAt: "2026-11-19T09:00:30.000Z",
+      },
+      send: {
+        ...drawn.send,
+        outcome: { state: "sent", reason, at: "2026-11-19T09:01:00.000Z" },
+      },
+    },
+  } as never;
+};
+const ELSEWHERE = "It ran. Its answer is in Mira's own chat with Chief.";
+const NOWHERE = "It ran. Its answer wasn't given to Mira: their chat with Chief is archived.";
+
+it("a held call that ran says where its answer went, or why it went nowhere", async () => {
+  setup();
+  await using screen = await render(view(ran(NOWHERE)));
+  await expect.element(screen.getByText(NOWHERE)).toBeVisible();
+  await screen.rerender(view(ran(ELSEWHERE)));
+  await expect.element(screen.getByText(ELSEWHERE)).toBeVisible();
+});
+
+it.runIf(SHOTS !== undefined)(
+  "draws a held call's settled card, light and dark, wide and narrow",
+  async () => {
+    setup();
+    await using screen = await render(view(ran(NOWHERE)));
+    for (const [name, reason] of [
+      ["nowhere", NOWHERE],
+      ["elsewhere", ELSEWHERE],
+    ] as const) {
+      await screen.rerender(view(ran(reason)));
+      for (const width of [1100, 390]) {
+        await page.viewport(width, 700);
+        for (const dark of [false, true]) {
+          document.documentElement.classList.toggle("dark", dark);
+          await page.screenshot({
+            path: `${SHOTS}/held-call-${name}-${dark ? "dark" : "light"}-${width}.png`,
+            element: screen.container,
+          });
+        }
+      }
+    }
+    document.documentElement.classList.remove("dark");
+  },
+);
+
 it("a held connection call reads in words, and a long value opens in place", async () => {
   setup();
   const memo = "Invented: " + "two dozen cupcakes for the spring fair, ".repeat(6);

@@ -5994,3 +5994,72 @@ it.effect.each([
     }
   }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "a held call's result told in its confirmer's own chat marks the turn as a direct read does: outside-read from the service, and sensitive",
+  () =>
+    Effect.gen(function* () {
+      yield* leadWithOwner;
+      const sql = yield* SqlClient.SqlClient;
+      const own = KinChatId.make("fixture-own-chat");
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES (${own}, ${orgId}, 'direct', ${`${personId}:${agentId}`}, 0, ${timestamp})`;
+      for (const [id, kind, who] of [
+        ["own-owner", "person", personId],
+        ["own-lead", "agent", agentId],
+      ] as const)
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+            person_id, agent_id, role, joined_at)
+          VALUES (${id}, ${orgId}, ${own}, ${kind}, ${kind === "person" ? who : null},
+            ${kind === "agent" ? who : null}, 'member', ${timestamp})`;
+      yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, kind, url,
+          url_host, auth, reach, state, created_at, updated_at)
+        VALUES (${orgId}, 'conn-posthog', 'posthog', 'PostHog', 'remote',
+          'https://mcp.posthog.example/mcp', 'mcp.posthog.example', 'key', 'closed', 'active', 0, 0)`;
+      // Confirmed on its card in the owner's chat, asked in a group: held because others read it.
+      yield* sql`INSERT INTO kin_asks (org_id, ask_id, serial, agent_id, asker_chat_id, person_id,
+          recipient, chat_id, widget_id, request_key, about_json, question, due_at, expires_at,
+          asked_at, agent_name, person_name, chat_name, buttons_json, protected, ending, ended_at)
+        VALUES (${orgId}, 'ASK-HELD', 1, ${agentId}, 'fixture-group', ${personId}, 'owner_level',
+          ${chatId}, 'held-card', '["host","fixture-group","held","key"]', '[]', 'Run list_orders?', 1, 2, 0, 'Lead', 'Fixture',
+          'Fixture', '[]', 0, 'answered', 0)`;
+      const stamp = outsideSource("conn-posthog", [
+        { k: "service", id: "conn-posthog", label: "PostHog", tool: "list_orders" },
+      ]);
+      const result = JSON.stringify({ quoted: "Invented-held-result-zq", outside: stamp });
+      yield* sql`INSERT INTO kin_connection_asks (org_id, ask_id, connection_id, tool_name,
+          pin_digest, payload_json, agent_id, wakeup_id, chat_id, widget_id, state, result_json,
+          proposed_at, decided_at, done_at, decided_by, shared_held)
+        VALUES (${orgId}, 'held-call', 'conn-posthog', 'list_orders', 'pin', '{}', ${agentId},
+          'asked-wake', ${chatId}, 'held-card', 'sent', ${result}, 0, 0, 0, ${personId}, 1)`;
+      const settled = decodeEvent({
+        _tag: "deferral.due",
+        orgId,
+        agentId,
+        chatId: own,
+        eventId: "held-settled",
+        receivedAt: timestamp,
+        dedupeKey: "ask:ASK-HELD:answered:settled",
+        provenance: { _tag: "system" },
+        subject: { type: "ask", askId: "ASK-HELD", ending: "answered" },
+        lateByMs: 0,
+      });
+      const wakeupId = KinWakeupId.make("held-wake");
+      yield* stored(wakeupId, [settled]);
+      const built = yield* (yield* KinLeadPrompt).build({
+        ...input,
+        wakeupId,
+        lane: { chatId: own, mode: "notice" },
+        events: [settled],
+      });
+      expect(built).toContain("Invented-held-result-zq");
+      // As `KinConnections.shown` marks a direct read: the service read, then sensitive.
+      expect(stampReads((yield* outsideStamp({ orgId, wakeupId })) ?? "")).toContainEqual(
+        expect.objectContaining({ k: "service", id: "conn-posthog", tool: "list_orders" }),
+      );
+      expect(
+        yield* sql`SELECT 1 FROM kin_wakeup_sensitive_reads
+          WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`,
+      ).toHaveLength(1);
+    }).pipe(Effect.provide(layer)),
+);

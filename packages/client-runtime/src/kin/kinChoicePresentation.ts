@@ -595,7 +595,13 @@ function kinSendView(
         : send.outcome.state === "sending"
           ? { tone: "pending", text: "Sending…" }
           : send.outcome.state === "sent"
-            ? { tone: "ok", text: send.action === "event" ? "Saved and invitations sent" : "Sent" }
+            ? // The host's words, when it says where a held call's answer went or why it didn't.
+              {
+                tone: "ok",
+                text:
+                  send.outcome.reason ??
+                  (send.action === "event" ? "Saved and invitations sent" : "Sent"),
+              }
             : // Kin's reason says what happened, including "may or may not have gone".
               {
                 tone: "error",

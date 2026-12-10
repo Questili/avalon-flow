@@ -126,6 +126,8 @@ export const heldCallOutcome = Effect.fn("KinLeadDelivery.heldCallOutcome")(func
 
 /** What the asking chat's agent is told of a held call, once decided; undefined while it waits. */
 export const heldCallText = (call: {
+  /** A teammate's, told in the chat they asked from; or an owner's, told in the confirmer's. */
+  readonly held?: "teammate" | "shared";
   readonly state: string;
   readonly reason: string | null;
   readonly quoted: string | null;
@@ -136,12 +138,14 @@ export const heldCallText = (call: {
 }) => {
   const who = call.decider ?? "An owner";
   const what = `${call.tool} on ${call.connection}`;
+  // In the confirmer's own chat they are the one reading: the chat it was asked in hears nothing.
+  const tell = call.held === "shared" ? "Tell them here" : "Tell the person who asked";
   switch (call.state) {
     case "sending":
       return `${who} confirmed ${what}; it is running now, and its result comes in a later message. Don't say it is done yet.`;
     case "sent":
       return [
-        `${who} confirmed ${what}, and it ran. Tell the person who asked, in plain words, what came of it from the result below.`,
+        `${who} confirmed ${what}, and it ran. ${tell}, in plain words, what came of it from the result below.`,
         call.quoted,
       ]
         .filter((part) => part !== null)
@@ -149,16 +153,16 @@ export const heldCallText = (call: {
     case "failed":
       return [
         call.mayHaveGone === 1
-          ? `${who} confirmed ${what}, and Avalon Flow can't tell whether it ran: ${call.reason ?? "it gave no clear answer."} Tell the person who asked, in one short line.`
-          : `${who} confirmed ${what}, but it didn't go through: ${call.reason ?? "Avalon Flow couldn't run it."} Tell the person who asked, in one short line.`,
+          ? `${who} confirmed ${what}, and Avalon Flow can't tell whether it ran: ${call.reason ?? "it gave no clear answer."} ${tell}, in one short line.`
+          : `${who} confirmed ${what}, but it didn't go through: ${call.reason ?? "Avalon Flow couldn't run it."} ${tell}, in one short line.`,
         call.quoted,
       ]
         .filter((part) => part !== null)
         .join("\n");
     case "declined":
-      return `${who} declined ${what}, so nothing ran. Tell the person who asked, in one short line.`;
+      return `${who} declined ${what}, so nothing ran. ${tell}, in one short line.`;
     case "stale":
-      return `${what} didn't run: ${call.reason ?? "it changed while the card waited."} Tell the person who asked, in one short line.`;
+      return `${what} didn't run: ${call.reason ?? "it changed while the card waited."} ${tell}, in one short line.`;
     default:
       return undefined;
   }
@@ -168,7 +172,7 @@ export const heldCallText = (call: {
  * The held call on an ask's card that a wake in `chatId` hears in full, result and all, with the
  * outside stamp stored beside that result. A teammate's: in the chat they asked from. An owner's,
  * held because others read the chat she asked in: only in the confirmer's own chat with the agent,
- * while they are owner level and read it alone. Undefined in any other chat.
+ * while they are owner level and read it alone with the agent, still live, in it. Undefined in any other chat.
  */
 export const heldCallIn = Effect.fn("KinLeadDelivery.heldCallIn")(function* (
   orgId: KinOrgId,
@@ -185,8 +189,10 @@ export const heldCallIn = Effect.fn("KinLeadDelivery.heldCallIn")(function* (
     tool: string;
     connection: string;
     decider: string | null;
+    held: "teammate" | "shared";
   }>`SELECT k.state, k.reason, json_extract(k.result_json, '$.quoted') AS quoted,
       json_extract(k.result_json, '$.mayHaveGone') AS "mayHaveGone",
+      CASE WHEN k.teammate_held = 1 THEN 'teammate' ELSE 'shared' END AS held,
       json_extract(k.result_json, '$.outside') AS outside, k.tool_name AS tool,
       COALESCE(c.label, 'the connection') AS connection, p.display_name AS decider
     FROM kin_asks a
@@ -202,7 +208,13 @@ export const heldCallIn = Effect.fn("KinLeadDelivery.heldCallIn")(function* (
           AND dc.direct_key = k.decided_by || ':' || k.agent_id)
         AND NOT EXISTS (SELECT 1 FROM kin_chat_members m WHERE m.org_id = k.org_id
           AND m.chat_id = ${chatId} AND m.person_id IS NOT NULL AND m.person_id <> k.decided_by
-          AND m.left_at IS NULL)))
+          AND m.left_at IS NULL)
+        AND EXISTS (SELECT 1 FROM kin_chat_members m WHERE m.org_id = k.org_id
+          AND m.chat_id = ${chatId} AND m.person_id = k.decided_by AND m.left_at IS NULL)
+        AND EXISTS (SELECT 1 FROM kin_chat_members m JOIN kin_agents a ON a.org_id = m.org_id
+          AND a.agent_id = m.agent_id AND a.retired_at IS NULL
+          WHERE m.org_id = k.org_id AND m.chat_id = ${chatId} AND m.agent_id = k.agent_id
+            AND m.left_at IS NULL)))
     ORDER BY k.proposed_at DESC, k.rowid DESC LIMIT 1`;
   return call;
 });

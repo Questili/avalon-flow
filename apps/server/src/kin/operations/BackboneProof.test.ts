@@ -35,6 +35,7 @@ import * as Redacted from "effect/Redacted";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
@@ -62,6 +63,7 @@ import {
   layer as connectionsLayer,
 } from "../connections/ConnectionsService.ts";
 import { guarded } from "../connections/EgressGuard.ts";
+import { CLOSED_TO_TEAMMATES_UNNAMED } from "../connections/turnMailbox.ts";
 import * as McpGateway from "../connections/McpGateway.ts";
 import {
   DecisionModelError,
@@ -109,6 +111,10 @@ type FakeToolSpec = {
   readonly description: string;
   readonly annotations?: McpSchema.ToolAnnotations;
   readonly onCall?: (args: unknown) => string;
+  /** The vendor answers that the tool failed, with this as its words. */
+  readonly isError?: true;
+  /** Runs while the vendor handles the call, before it answers. */
+  readonly during?: () => Effect.Effect<unknown, SqlError>;
 };
 
 const makeFakeMcp = Effect.fnUntraced(function* (initial: ReadonlyArray<FakeToolSpec>) {
@@ -129,12 +135,18 @@ const makeFakeMcp = Effect.fnUntraced(function* (initial: ReadonlyArray<FakeTool
             }),
             annotations: Context.empty(),
             handle: (args) =>
-              Effect.sync(() => {
-                calls.push({ tool: t.name, args });
-                return new McpSchema.CallToolResult({
-                  content: [{ type: "text", text: t.onCall ? t.onCall(args) : `${t.name}:ok` }],
-                });
-              }),
+              (t.during?.() ?? Effect.void).pipe(
+                Effect.orDie,
+                Effect.andThen(
+                  Effect.sync(() => {
+                    calls.push({ tool: t.name, args });
+                    return new McpSchema.CallToolResult({
+                      content: [{ type: "text", text: t.onCall ? t.onCall(args) : `${t.name}:ok` }],
+                      ...(t.isError === true ? { isError: true } : {}),
+                    });
+                  }),
+                ),
+              ),
           });
         }
       }),
@@ -3244,9 +3256,9 @@ describe("Round 6: a connection closed to teammates in a chat they read", () => 
             .tools(ownerTurn.scope, { connection: h.companyId })
             .pipe(Effect.flip);
           assert.strictEqual(named.message, CLOSED_TO_TEAMMATES("PostHog"));
-          // It is the company's only connection: unnamed, the turn still hears which and why.
+          // It is the company's only connection: unnamed, the turn hears why, never which.
           const listed = yield* h.connections.tools(ownerTurn.scope, {}).pipe(Effect.flip);
-          assert.strictEqual(listed.message, CLOSED_TO_TEAMMATES("PostHog"));
+          assert.strictEqual(listed.message, CLOSED_TO_TEAMMATES_UNNAMED);
           const held = yield* h.sql`SELECT 1 FROM kin_connection_asks
             WHERE org_id = ${h.orgId} AND wakeup_id IN (${zoyaTurn.wakeupId}, ${ownerTurn.wakeupId})`;
           assert.lengthOf(held, 0);
@@ -3264,7 +3276,7 @@ describe("Round 6: a connection closed to teammates in a chat they read", () => 
             .pipe(Effect.flip);
           assert.notInclude(personal.message, "closed to teammates");
           const stillListed = yield* h.connections.tools(ownerTurn.scope, {}).pipe(Effect.flip);
-          assert.strictEqual(stillListed.message, CLOSED_TO_TEAMMATES("PostHog"));
+          assert.strictEqual(stillListed.message, CLOSED_TO_TEAMMATES_UNNAMED);
 
           // In her own chat, which only owners read, it runs as before.
           const own = yield* h.mateAsks(
@@ -3286,18 +3298,18 @@ describe("Round 6: a connection closed to teammates in a chat they read", () => 
   );
 
   /** Every stored row, in any table but the held call's own, whose text holds `text`. */
+  /** Every stored column but the held call's own result that holds `text`; a failed read fails. */
   const storedWith = Effect.fnUntraced(function* (text: string) {
     const sql = yield* SqlClient.SqlClient;
     const tables = yield* sql<{ name: string }>`SELECT name FROM sqlite_master
-      WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'kin_connection_asks'`;
+      WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`;
     const found: Array<string> = [];
     for (const { name } of tables) {
       const columns = yield* sql<{ name: string }>`SELECT name FROM pragma_table_info(${name})`;
       for (const column of columns) {
+        if (name === "kin_connection_asks" && column.name === "result_json") continue;
         const hits = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM ${sql(name)}
-          WHERE CAST(${sql(column.name)} AS TEXT) LIKE ${`%${text}%`}`.pipe(
-          Effect.orElseSucceed(() => [{ n: 0 }]),
-        );
+          WHERE CAST(${sql(column.name)} AS TEXT) LIKE ${`%${text}%`}`.pipe(Effect.orDie);
         if ((hits[0]?.n ?? 0) > 0) found.push(`${name}.${column.name}`);
       }
     }
@@ -3431,6 +3443,239 @@ describe("Round 6: a connection closed to teammates in a chat they read", () => 
           assert.notInclude(group.text ?? "", "list_orders:ok");
           assert.isUndefined(yield* heldResultShown(h.orgId, group.askId, g.chatId));
           assert.deepStrictEqual(yield* storedWith("list_orders:ok"), []);
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "the scan of every stored column finds the result in any column but the held call's own result",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(TEAMMATE_TOOLS);
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          const g = yield* h.seedGroup();
+          yield* h.connections.setToolAudience(h.owner, {
+            orgId: h.orgId,
+            connectionId: h.companyId,
+            tool: "list_orders",
+            audience: "owner_only",
+          });
+          const asked = yield* h.mateAsks(
+            "list_orders",
+            {},
+            { chatId: g.chatId, threadId: g.threadId, authors: [g.owner] },
+          );
+          assert.strictEqual(yield* h.ownerConfirms(asked.ask!.widgetId!), "sent");
+          assert.deepStrictEqual(yield* storedWith("list_orders:ok"), []);
+          // The rest of the held call's own row is read like any other table.
+          yield* h.sql`UPDATE kin_connection_asks SET reason = 'list_orders:ok'
+            WHERE ask_id = ${asked.ask!.askId}`;
+          assert.deepStrictEqual(yield* storedWith("list_orders:ok"), [
+            "kin_connection_asks.reason",
+          ]);
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  const MIRA_LANES = [
+    {
+      name: "someone else reads her chat",
+      change: (chat: string, memberId: string) => (sql: SqlClient.SqlClient) =>
+        sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id,
+            role, joined_at)
+          SELECT 'cm-mira-zoya', org_id, chat_id, 'person', ${memberId}, 'member', ${at}
+          FROM kin_chats WHERE chat_id = ${chat}`,
+      during: false,
+      why: "someone else now reads their chat with Chief",
+    },
+    {
+      name: "her chat is archived",
+      change: (chat: string) => (sql: SqlClient.SqlClient) =>
+        sql`UPDATE kin_chats SET archived_at = ${at} WHERE chat_id = ${chat}`,
+      during: false,
+      why: "their chat with Chief is archived",
+    },
+    {
+      name: "the agent left her chat",
+      change: (chat: string) => (sql: SqlClient.SqlClient) =>
+        sql`UPDATE kin_chat_members SET left_at = ${at}
+          WHERE chat_id = ${chat} AND principal_kind = 'agent'`,
+      during: false,
+      why: "Chief has left their chat",
+    },
+    {
+      name: "the agent is retired while it runs",
+      change: () => (sql: SqlClient.SqlClient) => sql`UPDATE kin_agents SET retired_at = ${at}`,
+      during: true,
+      why: "Chief is retired",
+    },
+    {
+      name: "she is no longer a co-owner by the time it ran",
+      change: () => (sql: SqlClient.SqlClient) =>
+        sql`UPDATE kin_people SET access = 'member' WHERE person_id = 'mira'`,
+      during: true,
+      why: "they are no longer an owner or co-owner",
+    },
+  ] as const;
+
+  it.effect.each(MIRA_LANES)(
+    "a co-owner's Confirm runs it, and when $name the card says so and nobody gets the answer",
+    (lane) =>
+      Effect.gen(function* () {
+        let during: Effect.Effect<unknown, SqlError> = Effect.void;
+        const fakeMcp = yield* makeFakeMcp(
+          TEAMMATE_TOOLS.map((tool) =>
+            tool.name === "list_orders" ? { ...tool, during: () => during } : tool,
+          ),
+        );
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          const g = yield* h.seedGroup();
+          yield* h.sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+            VALUES ('mira', ${h.orgId}, 'mira', 'Mira', ${at}, 'co_owner')`;
+          yield* h.sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+            VALUES ('mira-dm', ${h.orgId}, 'direct', ${`mira:${h.agentId}`}, 0, ${at})`;
+          for (const [id, kind, who] of [
+            ["cm-mira", "person", "mira"],
+            ["cm-mira-agent", "agent", h.agentId],
+          ] as const)
+            yield* h.sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+                person_id, agent_id, role, joined_at)
+              VALUES (${id}, ${h.orgId}, 'mira-dm', ${kind}, ${kind === "person" ? who : null},
+                ${kind === "agent" ? who : null}, 'member', ${at})`;
+          yield* h.connections.setToolAudience(h.owner, {
+            orgId: h.orgId,
+            connectionId: h.companyId,
+            tool: "list_orders",
+            audience: "owner_only",
+          });
+          const asked = yield* h.mateAsks(
+            "list_orders",
+            {},
+            { chatId: g.chatId, threadId: g.threadId, authors: [g.owner] },
+          );
+          const widgetId = asked.ask!.widgetId!;
+          const change = lane.change("mira-dm", h.memberId)(h.sql);
+          if (lane.during) during = change;
+          else yield* change;
+          assert.strictEqual(
+            yield* h.ownerConfirms(widgetId, true, KinPersonId.make("mira")),
+            "sent",
+          );
+          assert.lengthOf(h.vendorCalls("list_orders"), 1);
+          const card = JSON.parse((yield* h.widgetOf(widgetId)).state) as {
+            send: { outcome: { state: string; reason: string | null } | null };
+          };
+          assert.deepInclude(card.send.outcome, {
+            state: "sent",
+            reason: `It ran. Its answer wasn't given to Mira: ${lane.why}.`,
+          });
+          // No chat hears it settle, and nothing but the call's own row keeps what it returned.
+          const settled = yield* h.sql`SELECT 1 FROM kin_events WHERE org_id = ${h.orgId}
+            AND json_extract(json, '$.dedupeKey') LIKE ${`ask:%:answered:settled`}`;
+          assert.lengthOf(settled, 0);
+          for (const chatId of ["mira-dm", "owner-chat", g.chatId, "mate-dm"])
+            assert.notInclude(
+              (yield* h.toldInMateChat(widgetId, chatId)).text ?? "",
+              "list_orders:ok",
+              chatId,
+            );
+          assert.deepStrictEqual(yield* storedWith("list_orders:ok"), []);
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "a co-owner's answer that goes to her own chat says where on the card, and tells her there",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(TEAMMATE_TOOLS);
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          const g = yield* h.seedGroup();
+          yield* h.sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+            VALUES ('mira', ${h.orgId}, 'mira', 'Mira', ${at}, 'co_owner')`;
+          yield* h.connections.setToolAudience(h.owner, {
+            orgId: h.orgId,
+            connectionId: h.companyId,
+            tool: "list_orders",
+            audience: "owner_only",
+          });
+          const asked = yield* h.mateAsks(
+            "list_orders",
+            {},
+            { chatId: g.chatId, threadId: g.threadId, authors: [g.owner] },
+          );
+          const widgetId = asked.ask!.widgetId!;
+          assert.strictEqual(
+            yield* h.ownerConfirms(widgetId, true, KinPersonId.make("mira")),
+            "sent",
+          );
+          const card = JSON.parse((yield* h.widgetOf(widgetId)).state) as {
+            send: { outcome: { state: string; reason: string | null } | null };
+          };
+          assert.deepInclude(card.send.outcome, {
+            state: "sent",
+            reason: "It ran. Its answer is in Mira's own chat with Chief.",
+          });
+          const [miraChat] = yield* h.sql<{ chatId: string }>`SELECT chat_id AS "chatId"
+            FROM kin_chats WHERE org_id = ${h.orgId} AND direct_key = ${`mira:${h.agentId}`}`;
+          const hers = (yield* h.toldInMateChat(widgetId, miraChat!.chatId)).text ?? "";
+          // She reads this chat: the agent tells her here, not "the person who asked" elsewhere.
+          assert.include(hers, "Tell them here, in plain words");
+          assert.notInclude(hers, "the person who asked");
+          assert.include(hers, "list_orders:ok");
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "a failed tool's own words, which quote the service, reach only the confirmer's chat, as a result does",
+    () =>
+      Effect.gen(function* () {
+        const ERROR = "CANARY-ERR invented service says the ledger is locked";
+        const fakeMcp = yield* makeFakeMcp(
+          TEAMMATE_TOOLS.map((tool) =>
+            tool.name === "list_orders" ? { ...tool, isError: true, onCall: () => ERROR } : tool,
+          ),
+        );
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          const g = yield* h.seedGroup();
+          yield* h.connections.setToolAudience(h.owner, {
+            orgId: h.orgId,
+            connectionId: h.companyId,
+            tool: "list_orders",
+            audience: "owner_only",
+          });
+          const asked = yield* h.mateAsks(
+            "list_orders",
+            {},
+            { chatId: g.chatId, threadId: g.threadId, authors: [g.owner] },
+          );
+          const widgetId = asked.ask!.widgetId!;
+          assert.strictEqual(yield* h.ownerConfirms(widgetId), "failed");
+          const own = yield* h.toldInMateChat(widgetId, "owner-chat");
+          assert.include(own.text ?? "", "CANARY-ERR");
+          assert.include(
+            (yield* heldResultShown(h.orgId, own.askId, "owner-chat"))?.outside ?? "",
+            "PostHog",
+          );
+          for (const chatId of [g.chatId, "mate-dm"]) {
+            const other = yield* h.toldInMateChat(widgetId, chatId);
+            assert.notInclude(other.text ?? "", "CANARY-ERR", chatId);
+            assert.isUndefined(yield* heldResultShown(h.orgId, other.askId, chatId), chatId);
+          }
+          assert.deepStrictEqual(yield* storedWith("CANARY-ERR"), []);
         }).pipe(
           Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
         );

@@ -404,6 +404,15 @@ const opened = Effect.fn("KinAsks.opened")(function* (row: AskRow) {
   };
 });
 
+/** Why a confirmed held call's answer stayed undelivered (`confirmerLane`). */
+export type ConfirmerUndelivered =
+  | "demoted"
+  | "retired"
+  | "archived"
+  | "person_left"
+  | "agent_left"
+  | "other_reader";
+
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const repo = yield* KinChatRepository;
@@ -552,6 +561,45 @@ const make = Effect.gen(function* () {
     return direct.chatId;
   });
 
+  /**
+   * Where a confirmed held call's answer goes: the confirmer's own chat with the agent, while they
+   * are owner level, the agent is live and in it, and nobody else reads it; else why it can't.
+   */
+  const confirmerLane = Effect.fnUntraced(function* (
+    orgId: KinOrgId,
+    agentId: KinAgentId,
+    personId: KinPersonId,
+    now: number,
+  ) {
+    const undelivered = (why: ConfirmerUndelivered) => ({ _tag: "undelivered" as const, why });
+    if (!(yield* ownerLevel(orgId, personId))) return undelivered("demoted");
+    const [agent] = yield* sql<{ retired: number }>`SELECT (retired_at IS NOT NULL) AS retired
+      FROM kin_agents WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
+    if (agent === undefined || agent.retired === 1) return undelivered("retired");
+    const [chat] = yield* sql<{
+      chatId: KinChatId;
+      archived: number;
+      personIn: number;
+      agentIn: number;
+      others: number;
+    }>`SELECT c.chat_id AS "chatId", (c.archived_at IS NOT NULL) AS archived,
+        EXISTS (SELECT 1 FROM kin_chat_members m WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id
+          AND m.person_id = ${personId} AND m.left_at IS NULL) AS "personIn",
+        EXISTS (SELECT 1 FROM kin_chat_members m WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id
+          AND m.principal_kind = 'agent' AND m.agent_id = ${agentId} AND m.left_at IS NULL) AS "agentIn",
+        EXISTS (SELECT 1 FROM kin_chat_members m WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id
+          AND m.person_id IS NOT NULL AND m.person_id <> ${personId} AND m.left_at IS NULL) AS others
+      FROM kin_chats c WHERE c.org_id = ${orgId} AND c.kind = 'direct'
+        AND c.direct_key = ${LeadAccess.directKey(personId, agentId)}`;
+    if (chat === undefined)
+      return { _tag: "delivered" as const, chatId: yield* ownChat(orgId, agentId, personId, now) };
+    if (chat.archived === 1) return undelivered("archived");
+    if (chat.personIn === 0) return undelivered("person_left");
+    if (chat.agentIn === 0) return undelivered("agent_left");
+    if (chat.others === 1) return undelivered("other_reader");
+    return { _tag: "delivered" as const, chatId: chat.chatId };
+  });
+
   const outbox = Effect.fn("KinAsks.outbox")(function* (
     row: AskRow,
     ending: Told | "due",
@@ -560,8 +608,8 @@ const make = Effect.gen(function* () {
     answerButton?: string,
     /** On `settled-asker`: the stamp of what the told chat's turn is shown, such as a result. */
     shown?: string,
-    /** On `settled-asker`: an owner-level confirmer told in their own chat, not the asking one. */
-    confirmer?: KinPersonId,
+    /** On `settled-asker`: the confirmer's own chat (`confirmerLane`), told instead of the asking one. */
+    confirmerChat?: KinChatId,
   ) {
     // No agent asked Kin's own card, so none is told of it. The one named exception is not the
     // ask's: an action its tap runs may change a record an agent holds, and that agent hears its
@@ -600,8 +648,7 @@ const make = Effect.gen(function* () {
     if (mode === "settled-asker") {
       // A held call settled. A teammate's: the chat it was asked in hears how, and its result.
       // An owner's held because others read that chat: only the confirmer's own chat hears it.
-      if (confirmer !== undefined)
-        yield* publish(yield* ownChat(row.orgId, row.agentId, confirmer, now), false, false, true);
+      if (confirmerChat !== undefined) yield* publish(confirmerChat, false, false, true);
       else if (row.chatId !== row.askerChatId) yield* publish(row.askerChatId, false, false, true);
       return;
     }
@@ -662,8 +709,15 @@ const make = Effect.gen(function* () {
     const [row] = yield* sql<AskRow>`SELECT ${sql.literal(columns)} FROM kin_asks
       WHERE org_id = ${orgId} AND widget_id = ${widgetId} AND ending = 'answered'
         AND ${sql.literal(tellsAgent)}`;
-    if (row === undefined) return;
-    yield* outbox(row, "answered", now, "settled-asker", undefined, shown, confirmer);
+    if (row === undefined) return undefined;
+    if (confirmer === undefined) {
+      yield* outbox(row, "answered", now, "settled-asker", undefined, shown);
+      return undefined;
+    }
+    const lane = yield* confirmerLane(row.orgId, row.agentId, confirmer, now);
+    if (lane._tag === "delivered")
+      yield* outbox(row, "answered", now, "settled-asker", undefined, shown, lane.chatId);
+    return { ...lane, agentName: row.agentName };
   }, context);
 
   const tellSend = Effect.fn("KinAsks.tellSend")(function* (

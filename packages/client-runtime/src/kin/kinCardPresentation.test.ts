@@ -885,6 +885,32 @@ describe("choice cards", () => {
     ]);
   });
 
+  it("shows what the host says of a sent call's answer, and Sent where it says nothing", () => {
+    const call = (reason: string | null) =>
+      choice({
+        revision: 3,
+        state: {
+          ...choiceState(null),
+          send: {
+            service: "PostHog",
+            action: "call",
+            from: null,
+            to: [],
+            cc: [],
+            subject: "list_orders",
+            body: "{}",
+            attachments: [],
+            outcome: { state: "sent", reason, at: "2026-11-08T09:06:00.000Z" },
+          },
+        },
+      }).send?.outcome;
+    const away = "It ran. Its answer wasn't given to Mira: their chat with Chief is archived.";
+    expect([call(null), call(away)]).toEqual([
+      { tone: "ok", text: "Sent" },
+      { tone: "ok", text: away },
+    ]);
+  });
+
   it("offers a mail's own words to edit before it goes, and hands them over as typed", () => {
     const mail = (send: Record<string, unknown>, answer: unknown = null) =>
       choice({

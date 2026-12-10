@@ -87,11 +87,14 @@ export const turnMailboxes = Effect.fn("KinConnections.turnMailboxes")(function*
 
 export const CLOSED_TO_TEAMMATES = (label: string) =>
   `${label} is closed to teammates, so it isn't used in chats teammates can read. Ask in your own chat.`;
+/** Named by nobody in the turn, so a teammate reading the chat learns no connection's name. */
+export const CLOSED_TO_TEAMMATES_UNNAMED =
+  "Connected services are closed to teammates here, so none is used in chats teammates can read. Ask in your own chat.";
 
 /**
- * The company connection an owner-level asker's turn others read can't use because it is closed
- * to teammates (`turnMailboxes` drops it): the one named, or, named none and reaching none, the
- * company's only one. She hears why rather than that it is missing.
+ * Why an owner-level asker's turn others read can't use a company connection closed to teammates
+ * (`turnMailboxes` drops it): the one named, by name; or, named none and reaching none, the
+ * company's only one, without its name. Undefined when neither applies.
  */
 export const closedToTeammates = Effect.fn("KinConnections.closedToTeammates")(function* (
   turn: Turn,
@@ -104,10 +107,11 @@ export const closedToTeammates = Effect.fn("KinConnections.closedToTeammates")(f
     row !== undefined && row.kind === "remote" && !connectionAllowsTeammates(row) ? row : undefined;
   if (name !== undefined) {
     const found = resolveAmong(live, name);
-    return found._tag === "found" ? closed(found.row) : undefined;
+    const row = found._tag === "found" ? closed(found.row) : undefined;
+    return row === undefined ? undefined : CLOSED_TO_TEAMMATES(row.label);
   }
   if (live.length !== 1 || (yield* turnMailboxes(turn)).rows.length > 0) return undefined;
-  return closed(live[0]);
+  return closed(live[0]) === undefined ? undefined : CLOSED_TO_TEAMMATES_UNNAMED;
 });
 
 /** Whether `chatId` is `personId`'s own direct chat with `agentId`: where their mail card may go. */

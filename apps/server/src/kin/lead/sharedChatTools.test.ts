@@ -57,7 +57,9 @@ import { handlers as leadHandlers } from "./mcp/handlers.ts";
 import { KinLeadToolkit } from "./mcp/tools.ts";
 import * as ConnectionsMcp from "../connections/mcp.ts";
 import { CLOSED_TO_TEAMMATES } from "../connections/ConnectionsService.ts";
-import { SHARED_REFUSAL } from "./Audience.ts";
+import { CLOSED_TO_TEAMMATES_UNNAMED } from "../connections/turnMailbox.ts";
+import { PRIVATE_DESTINATION, PRIVATE_UNOPENED, SHARED_REFUSAL } from "./Audience.ts";
+import { KinChatToolkit, handlers as chatHandlers } from "../mcp/KinChatToolkit.ts";
 
 // Ambermill: Rhea owns it; Zoya and Dev are teammates in the "Plans" group with the Chief of staff.
 const chief = KinAgentId.make("chief");
@@ -129,6 +131,7 @@ const layer = Layer.mergeAll(
   McpHttpServer.toolkitRegistration(KinLeadToolkit, leadHandlers),
   McpHttpServer.toolkitRegistration(KinWorkToolkit, workHandlers),
   ConnectionsMcp.registration,
+  McpHttpServer.toolkitRegistration(KinChatToolkit, chatHandlers),
   KinToolGate.layer,
 ).pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
@@ -723,7 +726,10 @@ it.effect(
             ([name, args]) => call(name, args),
           );
         });
-        for (const refused of yield* asksInGroup(owner))
+        // Named, it says which; unnamed, it says why without naming it to the teammates reading.
+        const [alone, ...named] = yield* asksInGroup(owner);
+        assert.deepStrictEqual(alone, { ok: false, text: CLOSED_TO_TEAMMATES_UNNAMED });
+        for (const refused of named)
           assert.deepStrictEqual(refused, { ok: false, text: CLOSED_TO_TEAMMATES("PostHog") });
         const zoya = { _tag: "person", orgId, personId: KinPersonId.make("zoya") } as const;
         for (const refused of yield* asksInGroup(zoya))
@@ -734,10 +740,107 @@ it.effect(
           VALUES (${orgId}, 'conn-sentry', 'sentry', 'Sentry', 'remote',
             'https://mcp.sentry.example/mcp', 'mcp.sentry.example', 'key', 'closed', 'active',
             0, 0, 0)`;
-        const [unnamed, named, called] = yield* asksInGroup(owner);
+        const [unnamed, byName, called] = yield* asksInGroup(owner);
         assert.deepStrictEqual(unnamed, { ok: false, text: SHARED_REFUSAL });
-        assert.deepStrictEqual(named, { ok: false, text: CLOSED_TO_TEAMMATES("PostHog") });
+        assert.deepStrictEqual(byName, { ok: false, text: CLOSED_TO_TEAMMATES("PostHog") });
         assert.deepStrictEqual(called, { ok: false, text: CLOSED_TO_TEAMMATES("PostHog") });
+      }).pipe(Effect.provide(layer)),
+    ),
+);
+
+it.effect(
+  "through the agent's tools, a turn told a held call's answer in the owner's own chat can't post it into a group a teammate reads",
+  () =>
+    Effect.andThen(
+      TestClock.setTime(Date.UTC(2026, 10, 16, 6)),
+      Effect.gen(function* () {
+        const services = Option.getOrThrow((yield* Kin.KinServer).services);
+        const identity = Context.get(services, KinIdentity);
+        const chats = Context.get(services, KinChatService);
+        const repo = Context.get(services, KinChatRepository);
+        const sql = yield* SqlClient.SqlClient;
+        yield* pairSession(AuthSessionId.make("owner"));
+        const [resolved] = yield* identity.resolve({
+          sessionId: AuthSessionId.make("owner"),
+          subject: "browser",
+          method: "browser-session-cookie",
+          scopes: AuthStandardClientScopes,
+        });
+        const owner = resolved!;
+        const { orgId } = owner;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at,
+            access, time_zone)
+          VALUES ('zoya', ${orgId}, 'zoya', 'Zoya Sheikh', ${at}, 'member', 'UTC')`;
+        yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+          VALUES (${chief}, ${orgId}, 'Chief of staff', 'lead', ${owner.personId}, ${at})`;
+        yield* identity.registerAgentThread({ orgId, agentId: chief, threadId });
+        const ownerChat = (yield* chats.createDirect(owner, { orgId, agentId: chief })).chatId;
+        yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, thread_id, models_json,
+            worker_projects_json, owner_chat_id, domain)
+          VALUES (${chief}, ${orgId}, 'Chief of staff', 0, ${threadId}, '{}', '[]', ${ownerChat},
+            'chief-of-staff')`;
+        const group = KinChatId.make("plans");
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at)
+          VALUES (${group}, ${orgId}, 'team_group', 'Plans', 0, ${at})`;
+        for (const [memberId, principal, role] of [
+          ["plans-rhea", { _tag: "person", personId: owner.personId }, "owner"],
+          ["plans-zoya", { _tag: "person", personId: KinPersonId.make("zoya") }, "member"],
+          ["plans-chief", { _tag: "agent", agentId: chief }, "member"],
+        ] as const)
+          yield* repo.addMember({
+            orgId,
+            chatId: group,
+            memberId: KinMemberId.make(memberId),
+            principal,
+            role,
+            joinedAt: at,
+            leftAt: null,
+            mutedUntil: null,
+          });
+        // The owner asked for it in the group; it was held on her card and her Confirm ran it.
+        yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, kind, url,
+            url_host, auth, reach, state, created_at, updated_at)
+          VALUES (${orgId}, 'conn-posthog', 'posthog', 'PostHog', 'remote',
+            'https://mcp.posthog.example/mcp', 'mcp.posthog.example', 'key', 'closed', 'active', 0, 0)`;
+        yield* sql`INSERT INTO kin_asks (org_id, ask_id, serial, agent_id, asker_chat_id, person_id,
+            recipient, chat_id, widget_id, request_key, about_json, question, due_at, expires_at,
+            asked_at, agent_name, person_name, chat_name, buttons_json, protected, ending, ended_at)
+          VALUES (${orgId}, 'ASK-HELD', 1, ${chief}, ${group}, ${owner.personId}, 'owner_level',
+            ${ownerChat}, 'held-card', '["host","plans","held","key"]', '[]', 'Run list_orders?',
+            1, 2, 0, 'Chief of staff', 'Rhea', 'Rhea', '[]', 0, 'answered', 0)`;
+        const RESULT = "Invented-held-orders-zq";
+        yield* sql`INSERT INTO kin_connection_asks (org_id, ask_id, connection_id, tool_name,
+            pin_digest, payload_json, agent_id, wakeup_id, chat_id, widget_id, state, result_json,
+            proposed_at, decided_at, done_at, decided_by, shared_held)
+          VALUES (${orgId}, 'held-call', 'conn-posthog', 'list_orders', 'pin', '{}', ${chief},
+            'asked-wake', ${group}, 'held-card', 'sent', ${JSON.stringify({ quoted: RESULT })},
+            0, 0, 0, ${owner.personId}, 1)`;
+        // The turn its answer wakes, in her own chat.
+        yield* startAgentWakeup({
+          orgId,
+          agentId: chief,
+          threadId,
+          event: (base) => ({
+            ...base,
+            _tag: "deferral.due",
+            provenance: { _tag: "system" },
+            chatId: ownerChat,
+            subject: { type: "ask", askId: "ASK-HELD", ending: "answered" },
+            lateByMs: 0,
+          }),
+        });
+        const posted = yield* call("kin_chat_post", {
+          chatId: group,
+          body: `The orders: ${RESULT}`,
+          intent: "evidence",
+        });
+        assert.isFalse(posted.ok, posted.text);
+        const refusal = (JSON.parse(posted.text) as { readonly message?: string }).message;
+        assert.include([PRIVATE_DESTINATION, PRIVATE_UNOPENED], refusal);
+        assert.isEmpty(
+          yield* sql`SELECT 1 FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${group}
+            AND body LIKE ${`%${RESULT}%`}`,
+        );
       }).pipe(Effect.provide(layer)),
     ),
 );
