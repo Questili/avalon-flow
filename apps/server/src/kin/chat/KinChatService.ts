@@ -187,7 +187,7 @@ import {
 import * as Reactions from "./reactions.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
 import * as Reach from "../lead/Reach.ts";
-import { ownerLevel, ownerLevelSql, ownsAgent } from "../people/KinAccess.ts";
+import { companyOwnerPeople, ownerLevel, ownerLevelSql, ownsAgent } from "../people/KinAccess.ts";
 import { isNotificationTimeNote } from "../push/personPost.ts";
 import { HELD_ID } from "../triggers/heldDelivery.ts";
 import { holdFor, relayWakeup } from "../triggers/quietHold.ts";
@@ -196,7 +196,7 @@ import { arrivalNoteId } from "./arrivalNotes.ts";
 import { isDismissedSystemLine } from "./messageView.ts";
 import { keyMessageSourceKey, typedSql } from "./keySent.ts";
 import { stampEvent } from "../lead/OutsideContent.ts";
-import { canManageGroup, memberReads } from "./sharing.ts";
+import { canManageGroup, memberReads, teammateWipeBlock } from "./sharing.ts";
 import { mentionsInChat } from "./mentions.ts";
 import { KinChatService } from "./KinChatServiceKey.ts";
 import { turnThreadSql } from "../lead/turnThread.ts";
@@ -1363,19 +1363,17 @@ const make = Effect.gen(function* () {
       return yield* notAllowed;
     if (yield* pairClosed(identity, member)) return yield* notAllowed;
   });
-  /** The chat's owner, or a co-owner in her own direct chat with a lead: owner-level there. */
+  /**
+   * The owner side of a chat: a person in it who is owner level now. The stored `owner` role only
+   * says who runs a group (a teammate who made it, too), so it is not asked.
+   */
   const ownerSide = Effect.fn("KinChatService.ownerSide")(function* (
     identity: Identity,
     member: KinChatMember,
   ) {
-    if (member.role === "owner") return true;
-    if (identity._tag !== "person" || member.role !== "member") return false;
-    const chat = yield* requireRecord(repo.getChat(member));
-    return (
-      chat.kind === "direct" &&
-      (yield* ownerLevel(identity.orgId, identity.personId).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-      ))
+    if (identity._tag !== "person" || member.role === "guest") return false;
+    return yield* ownerLevel(identity.orgId, identity.personId).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
     );
   });
   const ownDirectChat = Effect.fn("KinChatService.ownDirectChat")(
@@ -3866,7 +3864,7 @@ const make = Effect.gen(function* () {
                 Effect.provideService(SqlClient.SqlClient, sql),
                 Effect.mapError(toPersistenceSqlError("KinChatService.clear")),
               ))
-            : yield* canManageGroup(chat, identity.personId).pipe(
+            : yield* canManageGroup(chat, identity.personId, "clear").pipe(
                 Effect.provideService(SqlClient.SqlClient, sql),
                 Effect.mapError(toPersistenceSqlError("KinChatService.clear")),
               );
@@ -3875,8 +3873,19 @@ const make = Effect.gen(function* () {
           reason: "not_allowed",
           message: kinIsPeopleChat(chat)
             ? "A chat between two people can't be cleared."
-            : "Only the owner or a co-owner can clear this group.",
+            : "Only the owner, a co-owner, or the teammate who made this group and still runs it can clear it.",
         });
+      // A teammate never clears a group while an owner or co-owner is in it, or while a Confirm
+      // in it still waits; once they have left, what they wrote goes with the rest.
+      const blocked =
+        chat.kind === "direct" || kinIsPeopleChat(chat)
+          ? undefined
+          : yield* teammateWipeBlock(chat, identity.personId, "clear").pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.mapError(toPersistenceSqlError("KinChatService.clear")),
+            );
+      if (blocked !== undefined)
+        return yield* new KinChatError({ reason: "not_allowed", message: blocked });
       if (input.preview === true) return { keptFiles: yield* repo.docKeptFiles(chat) };
       const clearedAtMs = yield* Clock.currentTimeMillis;
       yield* asks
@@ -3930,7 +3939,7 @@ const make = Effect.gen(function* () {
     }, transaction),
     leaveChat: Effect.fn("KinChatService.leaveChat")(function* (identity, input) {
       const caller = yield* memberFor(identity, input.chatId);
-      if (caller.role !== "owner") return yield* notAllowed;
+      if (!(yield* ownerSide(identity, caller))) return yield* notAllowed;
       const member = yield* requireRecord(
         repo.getMember({ orgId: identity.orgId, memberId: input.memberId }),
       );
@@ -4899,10 +4908,32 @@ const make = Effect.gen(function* () {
         // Whatever page it asks for, a shared turn sees nothing below the chat's history floor.
         fromHistoryFloor: "sharedTurn" in viewer && viewer.sharedTurn,
       });
-      const visible =
+      // An agent reads "owner" as the company's owner now: a chat's stored `owner` role only says
+      // who runs a group, and a teammate can hold it.
+      const owners =
         identity._tag === "agent"
-          ? messages.filter((message) => !isNotificationTimeNote(message.messageId))
-          : messages;
+          ? yield* companyOwnerPeople(identity.orgId).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.mapError(toPersistenceSqlError("KinChatService.read")),
+            )
+          : undefined;
+      const visible =
+        owners === undefined
+          ? messages
+          : messages
+              .filter((message) => !isNotificationTimeNote(message.messageId))
+              .map((message) =>
+                message.author._tag !== "human"
+                  ? message
+                  : {
+                      ...message,
+                      authorRole: owners.has(message.author.personId)
+                        ? ("owner" as const)
+                        : message.authorRole === "owner"
+                          ? ("member" as const)
+                          : message.authorRole,
+                    },
+              );
       return (yield* redactForViewer(identity.orgId, viewer, { messages: visible, widgets: [] }))
         .messages;
     }, transaction),

@@ -38,16 +38,24 @@ export const projectNoteBy = Effect.fn("KinWorkComments.projectNote")(function* 
     for (const viewer of by.viewers)
       owners = owners && (yield* ownerLevel(input.orgId, viewer.person.personId));
     const project = yield* (yield* KinRecords).get(input.orgId, input.key);
-    const leads =
+    // A project's lead writes its note, and a lead's turn for them: everyone it is for either
+    // leads the project or is owner level.
+    let leads =
       !owners &&
-      author._tag === "person" &&
+      by.viewers.length > 0 &&
       project !== undefined &&
-      (yield* CodingAgentCall) === undefined &&
-      (yield* mayLeadWriteProject(input.orgId, author.personId, project));
+      (yield* CodingAgentCall) === undefined;
+    for (const viewer of by.viewers)
+      leads =
+        leads &&
+        project !== undefined &&
+        ((yield* ownerLevel(input.orgId, viewer.person.personId)) ||
+          (yield* mayLeadWriteProject(input.orgId, viewer.person.personId, project)));
     if ((!owners && !leads) || author._tag === "system")
       return yield* new KinChatError({
         reason: "not_allowed",
-        message: "Only an owner can change a project's note for every task.",
+        message:
+          "Only the owner, a co-owner or the project's lead can change its note for every task.",
       });
     if (project === undefined || project.registerId !== "projects")
       return yield* notFound(input.key);

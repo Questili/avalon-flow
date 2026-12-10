@@ -1727,6 +1727,31 @@ it.effect(
             ${JSON.stringify({ messageId: van.messageId, chatId: ctx.chiefChat })}, 0, 0, 'done', 'van-wake')`;
         assert.deepStrictEqual(yield* forWhom(["van-run"]), []);
 
+        // A nudge Dev asked for, drawn as sent by him, is no request: the owner's next work there
+        // is the owner's own, and nothing of it is owed to Dev.
+        yield* ctx.chats.notice({
+          orgId,
+          chatId: ctx.chiefChat,
+          audience: "chat",
+          messageId: KinMessageId.make("kin-nudge-from-dev"),
+          body: "The brochure copy is past its date: is anything blocking it?",
+          from: chief,
+          relay: { kind: "sent_by", agentId: chief, personId: KinPersonId.make("dev") },
+        });
+        yield* sql`UPDATE kin_messages SET client_message_id = 'send:pulse-nudge:owner:2026-11-16'
+          WHERE message_id = 'kin-nudge-from-dev'`;
+        const after = yield* ctx.chats.send(owner, {
+          chatId: ctx.chiefChat,
+          body: "Start the brochure fix.",
+          clientMessageId: "owner-after-nudge",
+        });
+        yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, run_id, model, started_at, status, event_ids)
+          VALUES ('nudge-wake', ${orgId}, ${chief}, 'nudge-run', 'test', 0, 'completed', '[]')`;
+        yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+          VALUES ('nudge-event', ${orgId}, ${chief}, 'chat.message', 'P0',
+            ${JSON.stringify({ messageId: after.messageId, chatId: ctx.chiefChat })}, 0, 0, 'done', 'nudge-wake')`;
+        assert.deepStrictEqual(yield* forWhom(["nudge-run"]), []);
+
         // Finished work for Zoya her turn sent nothing about: Kin's one line, in her chat.
         const lines = (chatId: string) =>
           sql<{ body: string }>`SELECT body FROM kin_messages WHERE chat_id = ${chatId}

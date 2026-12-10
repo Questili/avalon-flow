@@ -2827,6 +2827,7 @@
   "6e98c75b2d950d8e": [["name"], " is larger than ", ["max"], ", so nothing was uploaded."],
   "68c5caf53ad37c9d": [["name"], " is empty, so nothing was uploaded."],
   "1e99e77e5f86c17d": [["name"], "现在管理此群组。"],
+  "a183a5c6a43702c6": "管理此群组",
   "c52549b81a010227": "同时点名两人",
   "a6077dae8344d8d2": ["同时点名全部 ", ["count"], " 人"],
   "71d13cbd2a5688c9": "Status",
@@ -9857,6 +9858,7 @@
   "e2b5f170e6809236": [["guestName"], " 是访客"],
   "012e3236dca5e881": "访客链接有效",
   "46215f972e430c49": "访客",
+  "cf96c16d2ed21fcc": "成员",
   "360366a33f235a20": [
     [
       "count",

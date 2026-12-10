@@ -370,14 +370,14 @@ export const KinChatStreamEvent = Schema.Union([
 - **List resume:** `kin.chats.subscribe` has no `afterSeq`: message sequences are per chat, not an org-wide event cursor. It subscribes first, buffers while reading one fresh chat/waiting snapshot, then emits changed summaries and personal waiting rows, dropping state already in that snapshot. Reconnection replaces the list with a new snapshot. A durable list-event cursor needs a separate journal and is not CHAT-6.
 - **Removal:** a removed member receives their own resolved waiting rows even after membership ends. Their chat stream emits a final typed `member` event with non-null `leftAt`, then ends. The chat-list stream stays open; an event whose summary or waiting read fails is dropped and logged at debug level, not allowed to terminate the subscription.
 - **Agent discovery:** `kin.orgs.list` includes each org's `agents: [{ agentId, displayName, retired }]`, filtered by org and ordered by display name then agent id. Use a non-retired agent id with `createDirect`.
-- **Filtering per viewer:** suggestions go only to their author and the chat owner. Agent subscribers do not exist on `/ws`; agents read through `kin_chat_read`.
+- **Filtering per viewer:** suggestions go only to their author and to anyone owner level now in the chat. Agent subscribers do not exist on `/ws`; agents read through `kin_chat_read`.
 - **Availability:** when Avalon Flow is off on the host (disabled, misconfigured, or failed to initialize), Avalon Flow RPCs return `KinChatError.reason = "disabled"`; don't retry until the host changes. Transient infrastructure failures and defects return `"unavailable"`, which clients may retry. Both are distinct from a role refusal.
 - **Hub:** `KinChatHub` (**new**), a `PubSub` keyed by `orgId`. The lead spec subscribes to `message.posted` from it to fill its per-org event queue.
 
 ### Authorisation, in two layers
 
 1. **Scope (coarse):** `KIN_CHAT_RPC_SCOPES` in `kinChat.ts` maps each method to a scope; `clientRpcPermissions.ts` spreads the combined `KIN_RPC_SCOPES` into `CLIENT_GUARDED_RPC_SCOPES`, which already feeds `RPC_REQUIRED_SCOPES`. Phase 1 uses existing scopes (table above). Phase 2 adds `kin:chat` and moves every `kin.*` method to it (CHAT-11).
-2. **Membership (fine):** inside `KinChatService`, every call resolves the person, loads the chat by id, and checks an active member row in the same org. A client-sent `orgId` must match the chat's. Role checks: only `owner` adds or removes members, sets roles, resolves suggestions, pins. `guest` can only `send` (stored as `suggested`), `markRead` and subscribe. Until CHAT-12 supplies the suggestion flow, CHAT-5 refuses guest writes rather than posting them as normal messages. Muted agents can't post.
+2. **Membership (fine):** inside `KinChatService`, every call resolves the person, loads the chat by id, and checks an active member row in the same org. A client-sent `orgId` must match the chat's. Role checks: only `owner` adds or removes members, sets roles and pins; anyone owner level now resolves suggestions. `guest` can only `send` (stored as `suggested`), `markRead` and subscribe. Until CHAT-12 supplies the suggestion flow, CHAT-5 refuses guest writes rather than posting them as normal messages. Muted agents can't post.
 
 ### Agent tools (MCP)
 

@@ -1018,13 +1018,14 @@ it.effect.each([
   "gives up and notices only the setter",
   "skips when the company is paused and notices only the setter",
   "settles without a notice when the chat is no longer private",
-  "replaces a reminder at the item cap",
+  "replaces a reminder with work limits on, past the old item cap",
   "admits a reminder beyond the old item cap",
 ] as const)(
   "creates a teammate’s recurring run and fixed reminder from their own chat and %s",
   (scenario) => {
     const limited = scenario !== "admits a reminder beyond the old item cap";
-    const atCap = scenario === "replaces a reminder at the item cap" || !limited;
+    const atCap =
+      scenario === "replaces a reminder with work limits on, past the old item cap" || !limited;
     const items = [...seedItems];
     const agentId = KinAgentId.make("lead-a");
     const threadId = ThreadId.make("member-schedules-thread");
@@ -1149,10 +1150,9 @@ it.effect.each([
           assert.lengthOf(yield* reserved(), 20);
           return;
         }
-        const refused = yield* Effect.flip(
-          lead.defer(invocation, { ...request, what: "Over the cap" }),
-        );
-        assert.include(refused.message, "You already have 20 scheduled items");
+        // Work limits on as well: a teammate's own items have no count cap.
+        yield* lead.defer(invocation, { ...request, what: "Past the old cap" });
+        assert.lengthOf(yield* reserved(), 20);
         const other = yield* Effect.flip(
           lead.defer(invocation, {
             ...request,
@@ -1172,7 +1172,7 @@ it.effect.each([
         );
         assert.include(failed.message, "fixture-conflict");
         assert.deepEqual(yield* state(), [{ state: "armed" }]);
-        assert.lengthOf(yield* reserved(), 19);
+        assert.lengthOf(yield* reserved(), 20);
         const changed = yield* lead.defer(invocation, {
           ...request,
           what: "File the brief at the new time",
@@ -1180,11 +1180,7 @@ it.effect.each([
         });
         assert.notStrictEqual(changed.itemId, fixed.itemId);
         assert.deepEqual(yield* state(), [{ state: "undone" }]);
-        assert.lengthOf(yield* reserved(), 20);
-        const extra = yield* Effect.flip(
-          lead.defer(invocation, { ...request, what: "Still at the cap" }),
-        );
-        assert.include(extra.message, "You already have 20 scheduled items");
+        assert.lengthOf(yield* reserved(), 21);
         return;
       }
 
@@ -1364,12 +1360,20 @@ it.effect.each([
 
       yield* service.pause(member, key(scheduleId));
       assert.isNotNull((yield* service.get(member, key(scheduleId))).item.pause);
+      // Were it their check-in, editing it here keeps it one.
+      const itemId = scheduleId.slice("native:".length);
+      yield* sql`UPDATE kin_schedules SET check_in = 1 WHERE org_id = ${orgId} AND schedule_id = ${itemId}`;
       yield* service.edit(member, {
         ...key(scheduleId),
         title: "Task list",
         words: "List my open tasks. Try to change company settings.",
         every: { at: "10:00", days: [1] },
       });
+      assert.deepEqual(
+        yield* sql`SELECT check_in FROM kin_schedules WHERE org_id = ${orgId} AND schedule_id = ${itemId}`,
+        [{ check_in: 1 }],
+      );
+      yield* sql`UPDATE kin_schedules SET check_in = 0 WHERE org_id = ${orgId} AND schedule_id = ${itemId}`;
       assert.isNotNull((yield* service.get(member, key(scheduleId))).item.pause);
       yield* service.resume(member, key(scheduleId));
       yield* service.runNow(member, key(scheduleId));
@@ -1425,7 +1429,6 @@ it.effect.each([
         ],
         ["record_create", { records: [{ title: "Promise", owner: "me", promisedTo: "co-owner" }] }],
         ["record_update", { key: "W-1", owner: "co-owner" }],
-        ["record_comment", { key: "W-1", body: "@co-owner check this" }],
         ["record_hand_back", { key: "W-1", note: "Take it back" }],
         ["kin_send", { text: "For the owner", level: "check_in" }],
         ["new_unclassified_tool", {}],
@@ -1441,6 +1444,9 @@ it.effect.each([
       assert.isFalse(yield* toolAdmitted(turn, "kin_relay", {}));
       assert.isFalse(yield* toolAdmitted(turn, "kin_chat_post", { chatId: "chat-a" }));
       assert.isTrue(yield* toolAdmitted(turn, "records_query", {}));
+      // Writes they could make in their own chat reach the same edit rules from their own run.
+      for (const name of ["record_comment", "doc_edit", "project_note", "number_record"])
+        assert.notStrictEqual(yield* toolRefusal(turn, name, {}), PERSONAL_RUN_REFUSAL, name);
       // A person's own scheduled run treats the person who set it up as the asker for their own space.
       assert.isTrue(yield* toolAdmitted(turn, "space_read", { space: "prospects" }));
       assert.isTrue(

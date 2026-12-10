@@ -762,7 +762,7 @@ it.effect("a version's provenance comes from stored rows, never from what the ag
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("a turn others read reaches only docs they all see, and restores none", () =>
+it.effect("a turn others read reaches only docs they all see, restore included", () =>
   Effect.gen(function* () {
     yield* seed;
     const created = yield* newDoc();
@@ -771,13 +771,8 @@ it.effect("a turn others read reaches only docs they all see, and restores none"
     const tools = Object.keys(KinDocsToolkit.tools);
     assert.lengthOf(tools, 9);
     for (const tool of tools) {
-      const restore = tool === "doc_restore";
-      assert.strictEqual(
-        SHARED_TOOLS[tool as keyof typeof SHARED_TOOLS],
-        restore ? "refused" : "view",
-        tool,
-      );
-      assert.strictEqual(yield* sharedToolAllowed(shared, tool, {}), !restore, tool);
+      assert.strictEqual(SHARED_TOOLS[tool as keyof typeof SHARED_TOOLS], "view", tool);
+      assert.isTrue(yield* sharedToolAllowed(shared, tool, {}), tool);
     }
     // A doc a teammate may not see is no doc at all to read, and a write to it writes nothing.
     assert.strictEqual(
@@ -794,7 +789,39 @@ it.effect("a turn others read reaches only docs they all see, and restores none"
     );
     assert.strictEqual(reasonOf(edited), "not_found");
     assert.include(String(edited), `No doc ${created.row.key}`);
+    const restore = (version: number, latest: number) =>
+      LeadDocs.restore(scopeOf(lead), {
+        key: created.row.key,
+        version,
+        latest,
+        sourceEventId: "ask-event",
+      });
+    assert.strictEqual(reasonOf(yield* Effect.flip(restore(1, 1))), "not_found");
     assert.strictEqual((yield* Docs.versionOf(orgId, created.row.recordId))!.version, 1);
+    // One of theirs: the turn edits it and brings the older version back, as a new version.
+    const theirs = yield* newDoc(plan, {
+      title: "Invented crew notes",
+      owner: { _tag: "person", personId: mateId },
+    });
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE kin_records SET team_shared = 1
+      WHERE org_id = ${orgId} AND record_id = ${theirs.row.recordId}`;
+    yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE org_id = ${orgId} AND person_id = ${mateId}`;
+    yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+      VALUES ('mate-session', ${orgId}, ${mateId}, ${at})`;
+    yield* LeadDocs.edit(scopeOf(lead), {
+      key: theirs.row.key,
+      sourceEventId: "ask-event",
+      summary: "Changed it",
+      operations: [{ op: "append", text: "More." }],
+    });
+    const back = yield* LeadDocs.restore(scopeOf(lead), {
+      key: theirs.row.key,
+      version: 1,
+      latest: 2,
+      sourceEventId: "ask-event",
+    });
+    assert.strictEqual(back.version, 3);
     // A member reaches the doc reads, where the service shows them only their docs.
     const reads = ["kin.docs.list", "kin.docs.get", "kin.docs.history", "kin.docs.diff"];
     // The service decides which doc writes a person may make.
@@ -1889,6 +1916,8 @@ it.effect("one search finds entries and docs, and the team view hides what label
       ["Invented launch plan", "docs", false, "pricing"],
     ]);
     // Who is on a project is ids, not words: no search finds them or shows them in a snippet.
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+      VALUES ('invented-member-id', ${orgId}, 'invented-member', 'Invented Member', 0)`;
     yield* records.create(orgId, writer, {
       list: "projects",
       originKey: "booking-project",

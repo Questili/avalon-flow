@@ -62,7 +62,7 @@ export const replayColumns = new Map([
   ["kin_chat_pins", "chat_id org_id pin_id pinned_at pinned_by_person_id record_id"],
   [
     "kin_chats",
-    "archived_at change_seq chat_id cleared_change_seq cleared_seq created_at default_answerer direct_key kind last_message_at last_seq lead_agent_id org_id shared_at shared_from_seq task_record_id team_id title",
+    "archived_at change_seq chat_id cleared_change_seq cleared_seq created_at default_answerer direct_key kind last_message_at last_seq lead_agent_id made_by_teammate_id org_id shared_at shared_from_seq task_record_id team_id title",
   ],
   [
     "kin_client_builds",

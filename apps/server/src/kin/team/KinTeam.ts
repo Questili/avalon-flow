@@ -61,6 +61,7 @@ import { TEAM_ROOM_MUTED, TEAM_ROOM_TITLE, namedAgents, teamRoomOf } from "./tea
 import * as Turns from "./turns.ts";
 import { typedSql } from "../chat/keySent.ts";
 import { scheduleState } from "../triggers/scheduleLive.ts";
+import { teammateScheduleSql } from "../scheduled/personal.ts";
 
 const Name = TrimmedNonEmptyString.check(Schema.isMaxLength(80));
 const Intent = Schema.Literals(["answer", "evidence", "objection", "decision", "question"]);
@@ -1310,7 +1311,7 @@ const make = Effect.gen(function* () {
           AND NOT EXISTS (SELECT 1 FROM kin_org_state o WHERE o.org_id = d.org_id AND o.paused = 1)
           AND NOT EXISTS (SELECT 1 FROM (${scheduleState(sql)}) s
             WHERE s.org_id = d.org_id AND s.owner_person_id = a.owner_person_id
-              AND s.check_in = 1 AND s.live
+              AND s.check_in = 1 AND s.live AND NOT ${teammateScheduleSql(sql)}
               AND (s.next_run_at IS NOT NULL OR s.pending_enabled = 1))
         ORDER BY d.org_id`;
       for (const { orgId, owner } of held)
