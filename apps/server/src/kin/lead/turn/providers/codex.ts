@@ -323,10 +323,9 @@ type Answers = {
 };
 
 /**
- * Kin answers Codex's asks on a Kin thread itself, never showing them to anyone: the Claude hook's
- * decision (`fullSessionRefusal`) for the asking thread's turn as it is at that call, never "for
- * the session". Codex's decline carries no reason, so the refusal's words reach the model as a
- * steer into the turn that asked.
+ * Kin decides Codex's asks on its threads itself, for the asking turn as it is now. A v2 decline
+ * carries no text, so the reason goes as one steer into the asking turn; a failed steer is only
+ * logged, since a timed-out one may have arrived and no other turn may read a stale reason.
  */
 const kinApprovals = (
   client: Client,
@@ -356,18 +355,25 @@ const kinApprovals = (
     command?: string | null,
   ) =>
     admit(asked.threadId, attempted, command).pipe(
-      Effect.tap((why) =>
-        why === undefined
-          ? Effect.void
-          : client
-              .request("turn/steer", {
-                threadId: asked.threadId,
-                expectedTurnId: asked.turnId,
-                input: [{ type: "text", text: why }],
-              })
-              .pipe(Effect.ignore),
-      ),
+      Effect.tap((why) => (why === undefined ? Effect.void : told(asked, why))),
     );
+  const told = (asked: { readonly threadId: string; readonly turnId: string }, why: string) =>
+    client
+      .request("turn/steer", {
+        threadId: asked.threadId,
+        expectedTurnId: asked.turnId,
+        input: [{ type: "text", text: why }],
+      })
+      .pipe(
+        Effect.asVoid,
+        Effect.catch((error) =>
+          Effect.logWarning("Kin could not tell a Codex agent why its call was refused.", {
+            threadId: asked.threadId,
+            turnId: asked.turnId,
+            error: error._tag,
+          }),
+        ),
+      );
   const legacy = (
     asked: { readonly conversationId: string },
     attempted: string,
