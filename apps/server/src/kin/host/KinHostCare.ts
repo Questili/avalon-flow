@@ -1,4 +1,5 @@
 import { isSealed } from "../replay/sealed.ts";
+import { lapsesAtDeadline } from "../lead/cardTapDeliveries.ts";
 import { capText } from "../text.ts";
 import {
   formatKinWhen,
@@ -595,7 +596,8 @@ const make = Effect.gen(function* () {
         SUM(CASE WHEN ${stranded} THEN 1 ELSE 0 END) AS stranded,
         SUM(CASE WHEN e.state = 'done' THEN 1 ELSE 0 END) AS done,
         SUM(CASE WHEN e.state = 'queued' AND EXISTS (SELECT 1 FROM kin_lead_deliveries d
-          WHERE d.org_id = e.org_id AND d.event_id = e.event_id AND d.status = 'pending')
+          WHERE d.org_id = e.org_id AND d.event_id = e.event_id AND d.status = 'pending'
+            AND ${lapsesAtDeadline(sql, "d", "e")})
           THEN 1 ELSE 0 END) AS expiring
       FROM kin_events e WHERE e.org_id = ${orgId} AND e.held_by = ${trouble.troubleId}`;
     if (trouble.cause === "space" && trouble.closedAt === null) yield* measure();

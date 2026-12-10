@@ -1,4 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { runsLate } from "./lead/cardTapDeliveries.ts";
 import { withWorkLimitsForTest } from "./agentWorkLimits.testkit.ts";
 import { assert, describe, it } from "@effect/vitest";
 import {
@@ -1052,6 +1053,32 @@ it.effect(
         (yield* cards).map((card) => [card.count, card.expiring]),
         [[600, 1]],
       );
+      // A scheduled run and a card tap past their time still run late, as LeadDelivery decides
+      // (`runsLate`): neither counts, unless the spend budget holds it, which lapses at its time.
+      for (const [eventId, kind] of [
+        ["e001", "scheduled_task"],
+        ["e002", "card_tap"],
+      ] as const)
+        yield* sql`INSERT INTO kin_lead_deliveries (org_id, event_id, kind, agent_id, chat_id,
+            widget_id, widget_type, state_json, fallback_body, deadline_at, status, created_at, updated_at)
+          VALUES (${orgId}, ${eventId}, ${kind}, 'chief', 'rhea-chief', ${`w-${eventId}`}, ${kind},
+            '{}', 'Invented', ${DAY_START + HOUR}, 'pending', ${DAY_START}, ${DAY_START})`;
+      yield* care.refresh(orgId);
+      assert.deepStrictEqual(
+        (yield* cards).map((card) => [card.count, card.expiring]),
+        [[600, 1]],
+      );
+      yield* sql`UPDATE kin_events SET budget_deferred = 1 WHERE event_id = 'e001'`;
+      yield* care.refresh(orgId);
+      assert.deepStrictEqual(
+        (yield* cards).map((card) => [card.count, card.expiring]),
+        [[600, 2]],
+      );
+      assert.isTrue(runsLate("card_tap", 0));
+      assert.isFalse(runsLate("scheduled_task", 1));
+      assert.isFalse(runsLate("routine", 0));
+      yield* sql`DELETE FROM kin_lead_deliveries WHERE event_id IN ('e001', 'e002')`;
+      yield* sql`UPDATE kin_events SET budget_deferred = 0 WHERE event_id = 'e001'`;
       yield* sql`UPDATE kin_events SET state = 'expired' WHERE event_id = 'e000'`;
       yield* sql`UPDATE kin_lead_deliveries SET status = 'fallback' WHERE event_id = 'e000'`;
       yield* care.refresh(orgId);

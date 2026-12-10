@@ -214,13 +214,56 @@ describe("AgentFence", () => {
     }),
   );
 
-  it.effect("removes request files no client read when the service starts", () =>
+  it.effect("keeps launch 1's OOM record and request file after launch 2 of the same run", () =>
+    Effect.gen(function* () {
+      const fixture = makeTempFixture(true);
+      try {
+        NodeFS.writeFileSync(fixture.versionPath, `FENCE_VERSION=${EXPECTED_FENCE_VERSION}\n`);
+        NodeFS.writeFileSync(fixture.socketPath, "");
+        const fence = yield* AgentFence.pipe(
+          Effect.provide(makeLayer({ fixture, platform: "linux" })),
+        );
+        const launch = (run: string) =>
+          fence.wrap({
+            command: "/usr/bin/true",
+            args: [],
+            cwd: "/",
+            fence: { thread: "thread-7", run, provider: "none" },
+          });
+        const pathOf = (args: ReadonlyArray<string>, flag: string) => args[args.indexOf(flag) + 1]!;
+        const first = yield* launch("same-run");
+        const second = yield* launch("same-run");
+        // Launch 1 is the one the kernel killed, after launch 2 was wrapped.
+        NodeFS.writeFileSync(pathOf(first.args, "--oom-file"), "1\n");
+        expect(yield* fence.oomKilled("thread-7", "same-run")).toBe(true);
+        // Neither launch started its client: clearing the run removes both sign-ins.
+        expect(NodeFS.existsSync(pathOf(first.args, "--request-file"))).toBe(true);
+        yield* fence.clear("thread-7", "same-run");
+        expect(NodeFS.existsSync(pathOf(first.args, "--request-file"))).toBe(false);
+        expect(NodeFS.existsSync(pathOf(second.args, "--request-file"))).toBe(false);
+        expect(yield* fence.oomKilled("thread-7", "same-run")).toBe(false);
+
+        // Bounded: launches never cleared stop being tracked, and their files go with them.
+        const oldest = yield* launch("never-cleared-0");
+        for (let i = 1; i <= 1024; i++) yield* launch(`never-cleared-${i}`);
+        expect(NodeFS.existsSync(pathOf(oldest.args, "--request-file"))).toBe(false);
+        NodeFS.writeFileSync(pathOf(oldest.args, "--oom-file"), "1\n");
+        expect(yield* fence.oomKilled("thread-7", "never-cleared-0")).toBe(false);
+        expect(NodeFS.readdirSync(fixture.runtimeDir).length).toBe(1024 + 1);
+      } finally {
+        fixture.cleanup();
+      }
+    }),
+  );
+
+  it.effect("removes request files and OOM markers no run owns when the service starts", () =>
     Effect.gen(function* () {
       const fixture = makeTempFixture(true);
       try {
         const runtime = fixture.runtimeDir;
         NodeFS.mkdirSync(runtime, { recursive: true });
         NodeFS.writeFileSync(NodePath.join(runtime, "req-r-old-1.json"), '{"env":{"TOKEN":"x"}}');
+        NodeFS.writeFileSync(NodePath.join(runtime, "oom-r-old-1-token"), "1\n");
         NodeFS.writeFileSync(NodePath.join(runtime, "unrelated.txt"), "kept");
         yield* AgentFence.pipe(Effect.provide(makeLayer({ fixture, platform: "linux" })));
         expect(NodeFS.readdirSync(runtime)).toEqual(["unrelated.txt"]);
@@ -402,7 +445,9 @@ describe("AgentFence", () => {
           NodeFS.writeFileSync(fixture.socketPath, "");
           const oldRunner = yield* missingFence.status;
           expect(oldRunner.backend).toBe("none");
-          expect(oldRunner.reason).toContain("version 1, but Avalon Flow needs version 2");
+          expect(oldRunner.reason).toContain(
+            `version 1, but Avalon Flow needs version ${EXPECTED_FENCE_VERSION}`,
+          );
           expect(oldRunner.reason).toContain("setup.sh");
           NodeFS.writeFileSync(fixture.versionPath, "FENCE_VERSION=99\n");
           const wrongVerStatus = yield* missingFence.status;
