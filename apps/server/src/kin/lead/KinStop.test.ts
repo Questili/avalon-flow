@@ -1127,9 +1127,70 @@ describe("KinStop", () => {
       yield* sql`UPDATE kin_leads SET thread_id = ${broken} WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
       const failure = yield* Effect.flip(stop.pause(owner, { orgId }));
       assert.include(failure, { _tag: "KinChatError", reason: "unavailable" });
+      assert.deepStrictEqual("stillRunning" in failure ? failure.stillRunning : null, {
+        agents: [agentId],
+        other: false,
+      });
       assert.deepStrictEqual(log, ["pause"]);
       assert.isTrue(yield* stop.isPaused(orgId));
     }).pipe(Effect.provide(harness({ untilInterrupted: true })), provideDeterministicTestRuntime),
+  );
+
+  it.effect("a pause that leaves work running names exactly the agents still running", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const stop = yield* KinStop.KinStop;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      // An ended session that would fail is not asked to stop, so it is not named.
+      const broken = new Set([
+        "kin-chat:stuck",
+        "kin-dream:stuck:extract",
+        "kin-chat:stuck-but-ended",
+      ]);
+      yield* stop.attach(
+        yield* KinStop.makeFanOut(yield* recordingRoutines([])).pipe(
+          Effect.provideService(ThreadManagement.ThreadManagementService, {
+            ...threads,
+            getThreadProjection: (threadId) =>
+              broken.has(threadId)
+                ? Effect.die("unreadable projection")
+                : threads.getThreadProjection(threadId),
+          }),
+        ),
+      );
+      for (const id of ["helper", "quiet"])
+        yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+          VALUES (${id}, ${orgId}, ${id}, 'lead', 'owner', '2026-11-08T00:00:00.000Z')`;
+      yield* sql`INSERT INTO kin_agent_threads (thread_id, org_id, agent_id, started_at, ended_at)
+        VALUES ('kin-chat:stuck', ${orgId}, 'helper', '2026-11-09T00:00:00.000Z', NULL),
+          ('kin-chat:fine', ${orgId}, 'quiet', '2026-11-09T00:00:00.000Z', NULL),
+          ('kin-chat:stuck-but-ended', ${orgId}, ${agentId}, '2026-11-09T00:00:00.000Z', '2026-11-09T01:00:00.000Z')`;
+      yield* sql`INSERT INTO kin_dream_runs (org_id, owner_date, dream_id, full, status, branch, material_from, material_until, started_at, thread_id)
+        VALUES (${orgId}, '2026-11-08', 'stuck', 0, 'running', 'dream/2026-11-08', 0, 0, 0, 'kin-dream:stuck:extract')`;
+      const failure = yield* Effect.flip(stop.pause(owner, { orgId }));
+      assert.include(failure, { _tag: "KinChatError", reason: "unavailable" });
+      assert.deepStrictEqual("stillRunning" in failure ? failure.stillRunning : null, {
+        agents: [KinAgentId.make("helper")],
+        other: true,
+      });
+      assert.isTrue(yield* stop.isPaused(orgId));
+    }).pipe(Effect.provide(harness({ untilInterrupted: true })), provideDeterministicTestRuntime),
+  );
+
+  it.effect("a pause whose routines alone won't pause names no agent", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const stop = yield* KinStop.KinStop;
+      yield* stop.attach(
+        yield* KinStop.makeFanOut(yield* recordingRoutines([], Effect.die("routines unavailable"))),
+      );
+      const failure = yield* Effect.flip(stop.pause(owner, { orgId }));
+      assert.deepStrictEqual("stillRunning" in failure ? failure.stillRunning : null, {
+        agents: [],
+        other: true,
+      });
+    }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
   );
 
   it.effect("a resume during a slow pause fan-out waits for it and leaves routines running", () =>

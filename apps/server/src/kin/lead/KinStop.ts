@@ -75,7 +75,14 @@ const noticeName = (value: string) => value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/
 
 export class KinStopFanOutError extends Schema.TaggedError<KinStopFanOutError>()(
   "KinStopFanOutError",
-  { orgId: Schema.String, cause: Schema.Defect() },
+  {
+    orgId: Schema.String,
+    cause: Schema.Defect(),
+    /** On a pause: what is known to still run, for the owner's error. */
+    stillRunning: Schema.optional(
+      Schema.Struct({ agents: Schema.Array(KinAgentId), other: Schema.Boolean }),
+    ),
+  },
 ) {}
 /** Interrupts work in the lead runtime, which owns the thread services the WS side cannot reach. */
 export type KinStopFanOut = {
@@ -429,7 +436,15 @@ const make = Effect.gen(function* () {
     if (attached === undefined) return;
     yield* attached.pause(orgId, pausedAt).pipe(
       Effect.tapCause((cause) => Effect.logError("Kin stop fan-out failed", { orgId, cause })),
-      Effect.mapError(() => unavailable),
+      Effect.mapError(({ stillRunning }) =>
+        stillRunning === undefined
+          ? unavailable
+          : new KinChatError({
+              reason: unavailable.reason,
+              message: unavailable.message,
+              stillRunning,
+            }),
+      ),
     );
     // A restart's catch-up that gave up said so on the pause line; it's true again now.
     yield* pauseLine(orgId, pausedAt, STOP_INCOMPLETE_NOTICE, PAUSED_NOTICE).pipe(
@@ -1056,14 +1071,15 @@ export const makeFanOut = Effect.fn("KinStop.makeFanOut")(function* (
         ? Effect.exit(routines.value.pauseAll(orgId))
         : Effect.succeed(Exit.void);
       const leadsStopped = Effect.gen(function* () {
-        const rows = yield* sql<{ threadId: string }>`
-          SELECT thread_id AS "threadId" FROM kin_leads WHERE org_id = ${orgId} AND thread_id IS NOT NULL
-          UNION SELECT thread_id FROM kin_dream_runs
+        const rows = yield* sql<{ threadId: string; agentId: KinAgentId | null }>`
+          SELECT thread_id AS "threadId", agent_id AS "agentId" FROM kin_leads
+            WHERE org_id = ${orgId} AND thread_id IS NOT NULL
+          UNION SELECT thread_id, NULL FROM kin_dream_runs
             WHERE org_id = ${orgId} AND status = 'running' AND thread_id IS NOT NULL
-          UNION SELECT thread_id FROM kin_agent_threads WHERE org_id = ${orgId} AND ended_at IS NULL
+          UNION SELECT thread_id, agent_id FROM kin_agent_threads WHERE org_id = ${orgId} AND ended_at IS NULL
           ORDER BY 1`.pipe(Effect.mapError(failed), Effect.exit);
-        if (Exit.isFailure(rows)) return [rows];
-        return yield* Effect.forEach(
+        if (Exit.isFailure(rows)) return { rows: undefined, exits: [rows] };
+        const exits = yield* Effect.forEach(
           rows.value,
           (row) =>
             Effect.gen(function* () {
@@ -1084,15 +1100,31 @@ export const makeFanOut = Effect.fn("KinStop.makeFanOut")(function* (
             }).pipe(Effect.exit),
           { concurrency: "unbounded" },
         );
+        return { rows: rows.value, exits };
       });
-      const [routineExit, leadExits] = yield* Effect.all([routinesPaused, leadsStopped], {
+      const [routineExit, leads] = yield* Effect.all([routinesPaused, leadsStopped], {
         concurrency: "unbounded",
       });
       const failures: Array<Cause.Cause<unknown>> = [];
-      const exits: ReadonlyArray<Exit.Exit<unknown, unknown>> = [routineExit, ...leadExits];
+      const exits: ReadonlyArray<Exit.Exit<unknown, unknown>> = [routineExit, ...leads.exits];
       for (const exit of exits) if (Exit.isFailure(exit)) failures.push(exit.cause);
-      if (failures.length > 0)
-        return yield* failed(failures.reduce((all, cause) => Cause.combine(all, cause)));
+      if (failures.length === 0) return;
+      const cause = failures.reduce((all, next) => Cause.combine(all, next));
+      // Without the thread list, which work still runs is unknown.
+      if (leads.rows === undefined) return yield* failed(cause);
+      const agents = new Set<KinAgentId>();
+      let other = Exit.isFailure(routineExit);
+      for (const [index, exit] of leads.exits.entries()) {
+        if (Exit.isSuccess(exit)) continue;
+        const agentId = leads.rows[index]?.agentId ?? null;
+        if (agentId === null) other = true;
+        else agents.add(agentId);
+      }
+      return yield* new KinStopFanOutError({
+        orgId,
+        cause,
+        stillRunning: { agents: [...agents].toSorted(), other },
+      });
     }),
     interrupt: Effect.fn("KinStop.fanOut.interrupt")(function* (
       orgId: KinOrgId,
