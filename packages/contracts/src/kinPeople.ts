@@ -69,6 +69,9 @@ export const KinPeopleListResult = Schema.Struct({
   people: Schema.Array(KinPerson),
   // The people with a device that still opens Kin; the rest need a new invite link.
   joined: Schema.Array(KinPersonId),
+  // For a teammate: who an owner keeps them from messaging, so pickers leave them out. Absent
+  // for the owner level and from an older host.
+  apart: Schema.optional(Schema.Array(KinPersonId)),
   // Absent from a host older than places.
   places: Schema.optional(Schema.Array(KinPersonPlaces)),
   // Whose access was removed, for the owner and co-owners; `access`, the owner's alone, is the

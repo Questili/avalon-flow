@@ -582,7 +582,9 @@ export function KinClientDialog(
           <Button type="button" size="xs" variant="ghost" onClick={() => setMore(true)}>
             <PlusIcon />
             {COPY.party.moreDetails}
-            <span className="text-muted-foreground">{COPY.party.moreDetailsSummary}</span>
+            <span className="text-muted-foreground">
+              {member ? COPY.party.moreDetailsTeammate : COPY.party.moreDetailsSummary}
+            </span>
           </Button>
         </div>
       )}

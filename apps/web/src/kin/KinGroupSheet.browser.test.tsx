@@ -122,6 +122,7 @@ const group = (
     readonly coleLeft?: boolean;
     readonly onlyWhenNamed?: boolean;
     readonly canDelete?: boolean;
+    readonly keptIn?: ReadonlyArray<string>;
   } = {},
 ) =>
   ({
@@ -136,6 +137,7 @@ const group = (
     },
     ...(options.canManage === undefined ? {} : { canManage: options.canManage }),
     ...(options.canDelete === undefined ? {} : { canDelete: options.canDelete }),
+    ...(options.keptIn === undefined ? {} : { keptIn: options.keptIn }),
     members: [
       person("ana", "Ana Ruiz", "owner"),
       agent("tech", "Tech lead"),
@@ -258,6 +260,19 @@ describe("a group's controls", () => {
     await expect.element(page.getByRole("button", { name: "Rename group" })).toBeVisible();
     await expect
       .element(page.getByRole("button", { name: "Delete group" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("offers no Remove for a member the host keeps in", async () => {
+    setup(true);
+    state.ownerLevel = false;
+    await using _screen = await render(
+      sheet(group({ canManage: true, keptIn: ["m-tess"] }), "cole"),
+      { router: "/kin" },
+    );
+    await expect.element(page.getByRole("button", { name: "Remove Growth" })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Remove Tess Lin" }))
       .not.toBeInTheDocument();
   });
 

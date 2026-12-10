@@ -241,7 +241,11 @@ export function KinGroupSheet(props: {
                       </span>
                     ) : null}
                   </div>
-                  {canChange && member.kind !== "owner" && !member.you && !member.holdsTask ? (
+                  {canChange &&
+                  member.kind !== "owner" &&
+                  !member.you &&
+                  !member.holdsTask &&
+                  !member.keptIn ? (
                     <Button
                       size="xs"
                       variant="ghost"

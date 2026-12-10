@@ -866,7 +866,12 @@ export function buildKinFeedRows(
 
   const pushMessage = (message: KinMessage) => {
     startDay(message);
-    const passedOn = message.relay?.personId === undefined ? undefined : message.relay;
+    // Asked by several people at once, the host names them all and no one person.
+    const passedOn =
+      message.relay?.kind === "sent_by" &&
+      (message.relay.personId !== undefined || message.relay.personName !== undefined)
+        ? message.relay
+        : undefined;
     if (passedOn !== undefined && message.author._tag === "agent") {
       rows.push({
         type: "relay",

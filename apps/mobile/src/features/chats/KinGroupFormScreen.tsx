@@ -169,6 +169,7 @@ function GroupForm(props: {
         ),
         peopleResult.value.joined,
         invited,
+        peopleResult.value.apart,
       )
     : [];
   const loading =

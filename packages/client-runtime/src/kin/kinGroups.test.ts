@@ -88,7 +88,7 @@ describe("kin group mentions", () => {
     ]);
   });
 
-  it("marks whoever holds a task chat's task, and nobody on an older host or another chat", () => {
+  it("marks whoever holds a task chat's task or is kept in, and nobody on an older host or another chat", () => {
     const member = (principal: object, name: string) => ({
       memberId: KinMemberId.make(`m-${name}`),
       principal,
@@ -118,6 +118,17 @@ describe("kin group mentions", () => {
     ]);
     expect(holds({ key: "W-1" }).every(([, held]) => held === false)).toBe(true);
     expect(holds(undefined).every(([, held]) => held === false)).toBe(true);
+    const kept = (keptIn: ReadonlyArray<string> | undefined) =>
+      kinGroupMemberViews(
+        { chat: { leadAgentId: null }, members, keptIn } as unknown as KinChatMembersResult,
+        null,
+      ).map((view) => [view.name, view.keptIn]);
+    expect(kept([members[1]!.memberId])).toEqual([
+      ["Ops", false],
+      ["Zoya", false],
+      ["Arjun", true],
+    ]);
+    expect(kept(undefined).every(([, keptIn]) => keptIn === false)).toBe(true);
   });
 
   it("holds back a name the host would refuse", () => {

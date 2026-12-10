@@ -98,6 +98,8 @@ export const KIN_WORK_FORM_COPY = {
     /** New client: everything past the name, type and main contact, behind one row. */
     moreDetails: "More details",
     moreDetailsSummary: "Came from, tags, terms, address, tax",
+    /** A teammate's fold: the owner level's terms, address and tax aren't in it. */
+    moreDetailsTeammate: "Came from, tags and notes",
     contactHint: "Optional. You can add more people on its page later.",
     contactNameMissing: "Add the person's name, or leave the contact empty.",
   },

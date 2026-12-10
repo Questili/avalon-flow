@@ -146,6 +146,7 @@ function KinGroupDialog(props: { readonly target: KinGroupFormTarget }) {
         ),
         peopleResult.value.joined,
         invited,
+        peopleResult.value.apart,
       )
     : [];
   const loading =

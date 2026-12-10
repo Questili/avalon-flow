@@ -217,6 +217,11 @@ describe("the phone's group details", () => {
     );
   });
 
+  it("offers no Remove on a member the host keeps in", () => {
+    const kept = { ...group(true), keptIn: ["m-tess"] } as unknown as KinChatMembersResult;
+    expect(offered(kept, "cole", false)).toEqual(all.filter((one) => one !== "Remove Tess Lin"));
+  });
+
   it("offers a co-owner in the group every change, with no Remove on their own row", () => {
     expect(offered(group(true), "cole", true)).toEqual(all);
     expect(offered(group(true), "ana", true)).toEqual([

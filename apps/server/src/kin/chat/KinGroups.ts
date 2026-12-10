@@ -841,11 +841,22 @@ const make = Effect.gen(function* () {
       // The owner, then the leads, then the people; within each, who joined first, then by name.
       const rank = (member: KinChatMember) =>
         member.role === "owner" ? 0 : member.principal._tag === "agent" ? 1 : 2;
+      // removeMember refuses a teammate taking out an owner-level person; the sheet hides that Remove.
+      const keptIn: Array<KinMemberId> = [];
+      if (canManage && !(yield* isOwner(person)))
+        for (const member of members)
+          if (
+            member.leftAt === null &&
+            member.principal._tag === "person" &&
+            (yield* isOwner({ ...person, personId: member.principal.personId }))
+          )
+            keptIn.push(member.memberId);
       return {
         chat,
         canManage,
         canClear,
         canDelete,
+        keptIn,
         canStopAgents: canStopAgents === "allowed" || canStopAgents === "own_turns",
         members: members
           .flatMap((member) => {

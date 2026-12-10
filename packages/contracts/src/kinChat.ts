@@ -1291,6 +1291,8 @@ export const KinChatMembersResult = Schema.Struct({
   canClear: Schema.optional(Schema.Boolean),
   /** The host would let the caller delete it. Absent from older hosts. */
   canDelete: Schema.optional(Schema.Boolean),
+  /** Members the caller may not take out: owner-level people, for a teammate. Absent from older hosts. */
+  keptIn: Schema.optional(Schema.Array(KinMemberId)),
   /** The host would let the caller stop agents working here. Absent from older hosts. */
   canStopAgents: Schema.optional(Schema.Boolean),
 });

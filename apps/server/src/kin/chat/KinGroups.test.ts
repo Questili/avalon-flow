@@ -2250,6 +2250,10 @@ it.effect(
       assert.equal(yield* probe(chats.clear([sam], { chatId: crew, preview: true })), "allowed");
       // Priya is a co-owner now: Sam, who runs it, still never takes her out of it.
       yield* level(priya, "co_owner");
+      assert.deepEqual((yield* groups.members([sam], { chatId: crew })).keptIn, [
+        (yield* memberOf(crew, priya, sam)).memberId,
+      ]);
+      assert.deepEqual((yield* groups.members([priya], { chatId: crew })).keptIn, []);
       assert.equal(
         yield* probe(
           groups.removeMember([sam], {

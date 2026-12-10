@@ -394,7 +394,7 @@ function KinGroupDetails(props: {
       {problem === null ? null : <ErrorBanner message={problem} />}
       <ListSection title="Members" footer={membersFooter}>
         {members.map((member, index) => {
-          const removable = canChange && member.kind !== "owner" && !member.you;
+          const removable = canChange && member.kind !== "owner" && !member.you && !member.keptIn;
           // The host keeps the task's holder in its chat; say why Remove isn't there.
           const stays = removable && member.holdsTask;
           const removing = busy === member.memberId;

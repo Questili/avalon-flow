@@ -156,6 +156,8 @@ export interface KinGroupMemberView {
   readonly retired: boolean;
   /** Holds the chat's task, so the host keeps them in it until the task is handed over. */
   readonly holdsTask: boolean;
+  /** Owner level, and the viewer a teammate: the host refuses the viewer's Remove. */
+  readonly keptIn: boolean;
 }
 
 const avatarOf = (principal: KinPrincipal, name: string): KinAvatarView =>
@@ -223,6 +225,7 @@ export function kinGroupMemberViews(
           you,
           retired,
           holdsTask,
+          keptIn: group.keptIn?.includes(member.memberId) ?? false,
         };
       })
   );

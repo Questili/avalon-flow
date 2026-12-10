@@ -1933,6 +1933,17 @@ it.effect(
         ["Ravi", "Meera"],
       );
       assert.isUndefined(named.places);
+      assert.deepEqual(named.apart, []);
+      // Kept apart from Meera, Ravi's pickers leave her out: the host refuses naming her.
+      yield* Reach.setLimit({
+        orgId,
+        by: identity.owner.personId,
+        a: Reach.person(ravi.person.personId),
+        b: Reach.person(meera.person.personId),
+        restricted: true,
+      });
+      assert.deepEqual((yield* service.list(raviSession, orgId)).apart, [meera.person.personId]);
+      assert.isUndefined((yield* service.list(ownerSession, orgId)).apart);
       // J14: only the owner's row says so, so a sheet can name the owner; the rest stay unsaid.
       assert.deepEqual(
         named.people.flatMap((one) => (one.access === undefined ? [] : [one.access])),
