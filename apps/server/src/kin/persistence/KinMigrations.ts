@@ -200,7 +200,7 @@ import MessagePostingTurn from "./migrations/K277_MessagePostingTurn.ts";
 import OutsideSourceLabels from "./migrations/K278_OutsideSourceLabels.ts";
 import MessageOutsideMedia from "./migrations/K281_MessageOutsideMedia.ts";
 import ConnectionTeammates from "./migrations/K282_ConnectionTeammates.ts";
-import FileChains from "./migrations/K288_FileChains.ts";
+import FileChains from "./migrations/K290_FileChains.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -496,7 +496,7 @@ const migrations = {
   "284_HotPathIndexes": HotPathIndexes,
   "285_DreamMessageSeqs": DreamMessageSeqs,
   "286_ContactEmailIndexes": ContactEmailIndexes,
-  "288_FileChains": FileChains,
+  "290_FileChains": FileChains,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 
