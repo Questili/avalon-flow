@@ -104,25 +104,56 @@ const tableShape = Effect.fn("kin.chats.tableShape")(function* () {
   return shape;
 });
 
-/** A file of its own: not a link to another, and no other name on disk. */
-const plainFile = (info: FileSystem.File.Info) =>
-  info.type === "File" && Option.getOrElse(info.nlink, () => 1n) <= 1n;
+const inode = (info: FileSystem.File.Info) =>
+  Option.isSome(info.ino) ? `${info.dev}:${info.ino.value}` : undefined;
 
 /**
- * Every file under `folder` by its path inside it, with its bytes. With `plain`, a link or a file
- * with other names on disk counts as -1 bytes, so it never matches a live file.
+ * Every entry under `folder` by its path inside it, links not followed, and a test for a file of
+ * the folder's own: not a link, and every name it has on disk under `folder`. Files keeps restore
+ * copies as hard links beside the file, and `cp -a` may keep those links in a copy.
  */
-const filesIn = Effect.fn("kin.chats.filesIn")(function* (folder: string, plain = false) {
+const entriesUnder = Effect.fn("kin.chats.entriesUnder")(function* (folder: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const entries = new Map<string, FileSystem.File.Info>();
+  if (yield* fs.exists(folder))
+    for (const name of yield* fs.readDirectory(folder, { recursive: true })) {
+      const info = yield* fs.lstat(path.join(folder, name)).pipe(Effect.option);
+      if (Option.isSome(info)) entries.set(name, info.value);
+    }
+  const names = new Map<string, bigint>();
+  for (const info of entries.values()) {
+    const key = info.type === "File" ? inode(info) : undefined;
+    if (key !== undefined) names.set(key, (names.get(key) ?? 0n) + 1n);
+  }
+  const own = (info: FileSystem.File.Info) => {
+    const key = inode(info);
+    return (
+      info.type === "File" &&
+      Option.getOrElse(info.nlink, () => 1n) <= (key === undefined ? 1n : (names.get(key) ?? 0n))
+    );
+  };
+  return { entries, own };
+});
+
+/**
+ * Every file under `folder` by its path inside it, with its bytes. With `own`, a link or a file
+ * with a name outside `folder` counts as -1 bytes, so it never matches a live file.
+ */
+const filesIn = Effect.fn("kin.chats.filesIn")(function* (folder: string, own = false) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const files = new Map<string, number>();
+  if (own) {
+    const under = yield* entriesUnder(folder);
+    for (const [name, info] of under.entries)
+      if (info.type !== "Directory") files.set(name, under.own(info) ? Number(info.size) : -1);
+    return files;
+  }
   if (!(yield* fs.exists(folder))) return files;
   for (const name of yield* fs.readDirectory(folder, { recursive: true })) {
-    const at = path.join(folder, name);
-    const info = yield* (plain ? fs.lstat(at) : fs.stat(at)).pipe(Effect.option);
-    if (Option.isNone(info) || info.value.type === "Directory") continue;
-    if (!plain && info.value.type !== "File") continue;
-    files.set(name, plain && !plainFile(info.value) ? -1 : Number(info.value.size));
+    const info = yield* fs.stat(path.join(folder, name)).pipe(Effect.option);
+    if (Option.isSome(info) && info.value.type === "File") files.set(name, Number(info.value.size));
   }
   return files;
 });
@@ -249,19 +280,21 @@ const checkBackup = Effect.fn("kin.chats.checkBackup")(function* (input: {
 });
 
 /**
- * Whether the backup holds `file` of the live attachments folder: a plain file of its own at the
- * same path and size, up front; and with the same SHA-256, checked again right before it goes.
+ * Whether the backup holds `file` of the live attachments folder: a file of the backup's own (see
+ * `entriesUnder`) at the same path and size, up front; and with the same SHA-256, checked again
+ * right before it goes.
  */
-const backupCheck = (
+const backupCheck = Effect.fn("kin.chats.backupCheck")(function* (
   attachmentsDir: string,
   backup: Backup,
-): BackupCheck<PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> => {
+) {
+  const { own } = yield* entriesUnder(backup.attachments);
   const present = Effect.fn("kin.chats.backupHolds")(function* (file: SweepFile) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const copy = path.join(backup.attachments, path.relative(attachmentsDir, file.path));
     const info = yield* fs.lstat(copy).pipe(Effect.option);
-    if (Option.isNone(info) || !plainFile(info.value) || Number(info.value.size) !== file.bytes)
+    if (Option.isNone(info) || !own(info.value) || Number(info.value.size) !== file.bytes)
       return undefined;
     const live = yield* fs.stat(file.path);
     const linked =
@@ -276,8 +309,8 @@ const backupCheck = (
       if (copy === undefined) return false;
       return (yield* fileDigest(copy)) === (yield* fileDigest(file.path));
     }),
-  };
-};
+  } satisfies BackupCheck<PlatformError.PlatformError, FileSystem.FileSystem | Path.Path>;
+});
 
 const printClear = Effect.fn("kin.chats.printClear")(function* (
   report: ClearAllChatsReport,
@@ -299,6 +332,10 @@ const printClear = Effect.fn("kin.chats.printClear")(function* (
   for (const [at, count] of Object.entries(report.groupPointersLeft).toSorted())
     yield* Console.log(
       `  Still naming a deleted group: ${count} in ${at} (history, left as written; nothing opens the group through it).`,
+    );
+  if (report.groupsDeleted > 0)
+    yield* Console.log(
+      "  Not looked at: a reminder or routine an agent set on its own, with no person behind it, keeps no group; if it was set in one that goes, it fires in that agent's owner chat.",
     );
   const rows = report.tables.filter((row) => row.before > 0 || row.after > 0);
   const width = Math.max(...rows.map((row) => row.table.length), 5);
@@ -357,7 +394,7 @@ const finish = Effect.fn("kin.chats.finish")(function* (input: {
   const sql = yield* SqlClient.SqlClient;
   const plan = yield* planSweep(input.attachmentsDir);
   yield* printSweep(plan, false);
-  const swept = yield* applySweep(plan, backupCheck(input.attachmentsDir, input.backup));
+  const swept = yield* applySweep(plan, yield* backupCheck(input.attachmentsDir, input.backup));
   if (swept.missing.length > 0)
     return yield* fail(
       `The backup in ${input.backup.folder} lacks ${swept.missing.length} of the files to delete (first ${swept.missing[0]}), so none was deleted. Name a backup that holds them, then run: ${input.again}`,
@@ -516,7 +553,7 @@ export const runClearAllChats = Effect.fn("kin.chats.clearAll")(function* (input
           if (plan.empty) return;
           yield* checkBackup({ backup: located, live, attachmentsDir: input.attachmentsDir });
           // Before anything is committed: every file the sweep will delete is in the backup.
-          const check = backupCheck(input.attachmentsDir, located);
+          const check = yield* backupCheck(input.attachmentsDir, located);
           for (const one of (yield* planSweep(input.attachmentsDir)).remove)
             for (const file of one.files)
               if (!(yield* check.same(file)))

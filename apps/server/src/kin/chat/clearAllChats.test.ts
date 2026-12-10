@@ -879,7 +879,12 @@ const seedCompany = Effect.fn("test.seedCompany")(function* () {
     WHERE person_id = ${owner.personId}`;
   yield* row("kin_company_profile", {
     org_id: orgId,
-    profile_json: JSON.stringify({ logo: { attachmentId: logo.id } }),
+    // A new company with no country yet: Ana's write refused in the release chat waits on it.
+    profile_json: JSON.stringify({
+      logo: { attachmentId: logo.id },
+      countryPending: true,
+      countryWaiting: [{ agentId: ana, chatId: releaseChat.chatId, wakeupId: anaRun }],
+    }),
     rev: 1,
     updated_at: at,
     updated_by_kind: "person",
@@ -1091,7 +1096,11 @@ describe("clearing every chat in a company", () => {
         assert.strictEqual(done.groupsDeleted, 2);
         assert.deepStrictEqual(done.groupsKept, [
           { chatId: "invoices-group", title: "Invoices", namedBy: ["kin_mail_rules.chat_id"] },
-          { chatId: "release-task", title: "Ship it", namedBy: ["kin_events.json (text)"] },
+          {
+            chatId: "release-task",
+            title: "Ship it",
+            namedBy: ["kin_company_profile.profile_json (text)", "kin_events.json (text)"],
+          },
           {
             chatId: "standup",
             title: "Standup",
@@ -1519,6 +1528,13 @@ describe("clearing every chat in a company", () => {
         const full = yield* count(messages);
         assert.isAbove(full, 0);
         const chatOnly = NodePath.join(config.attachmentsDir, `${company.files.chatOnly}.png`);
+        // Files keeps a restore copy as a hard link beside the file it copies.
+        const restoreCopy = NodePath.join(config.attachmentsDir, `${company.files.copyPhoto}.png`);
+        NodeFS.rmSync(restoreCopy);
+        NodeFS.linkSync(
+          NodePath.join(config.attachmentsDir, `${company.files.bill}.png`),
+          restoreCopy,
+        );
         const folder = () =>
           NodeFS.readdirSync(config.stateDir)
             .toSorted()
@@ -1576,7 +1592,11 @@ describe("clearing every chat in a company", () => {
           printed,
           "Kept empty: Standup, because kin_events.json (text), kin_ping_items.request_json (text) will post",
         );
-        assert.include(printed, "Kept empty: Ship it, because kin_events.json (text) will post");
+        assert.include(
+          printed,
+          "Kept empty: Ship it, because kin_company_profile.profile_json (text), kin_events.json (text) will post",
+        );
+        assert.include(printed, "Not looked at: a reminder or routine an agent set on its own");
         assert.include(printed, "Still naming a deleted group: 1 in kin_events.json (text)");
         assert.include(
           printed,
@@ -1594,10 +1614,23 @@ describe("clearing every chat in a company", () => {
         // Mail already confirmed and going out holds the real run back.
         const writeBackup = (target: string) =>
           Effect.sync(() => {
-            // A plain copy of the state folder, made with the server stopped.
+            // A plain copy of the state folder, made with the server stopped, keeping the links
+            // between its own files as GNU `cp -a` does.
             NodeFS.rmSync(target, { recursive: true, force: true });
             NodeFS.mkdirSync(target, { recursive: true });
             NodeFS.cpSync(config.stateDir, NodePath.join(target, "userdata"), { recursive: true });
+            const first = new Map<number, string>();
+            for (const name of NodeFS.readdirSync(config.attachmentsDir).toSorted()) {
+              const info = NodeFS.statSync(NodePath.join(config.attachmentsDir, name));
+              if (info.nlink < 2) continue;
+              const copy = NodePath.join(target, "userdata", "attachments", name);
+              const linked = first.get(info.ino);
+              if (linked === undefined) first.set(info.ino, copy);
+              else {
+                NodeFS.rmSync(copy);
+                NodeFS.linkSync(linked, copy);
+              }
+            }
           });
         yield* writeBackup(backup);
         yield* onFile(
@@ -1646,6 +1679,13 @@ describe("clearing every chat in a company", () => {
         assert.include(yield* refusal({ apply: true }), "doesn't hold this host's attachments");
         assert.strictEqual(yield* count(messages), full);
         yield* writeBackup(backup);
+        // Its restore copy and the file it copies are one file with two names, both inside it.
+        assert.strictEqual(
+          NodeFS.statSync(
+            NodePath.join(backup, "userdata", "attachments", NodePath.basename(restoreCopy)),
+          ).nlink,
+          2,
+        );
         assert.include(
           (yield* command({ apply: false }).pipe(Effect.andThen(TestConsole.logLines))).join("\n"),
           "matches this host as it is now",

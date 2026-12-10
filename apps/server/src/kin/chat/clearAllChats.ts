@@ -223,6 +223,9 @@ const TEXT_POSTERS: Readonly<Record<string, (sql: SqlClient.SqlClient) => Fragme
   "kin_events.json": (sql) => sql`state IN ('queued', 'claimed') AND NOT ${answersChat(sql)}`,
   // A ping still open reads its answer there.
   "kin_ping_items.request_json": (sql) => sql`stopped_at IS NULL`,
+  // Turns refused for want of the company's country are woken there once it is chosen.
+  "kin_company_profile.profile_json": (sql) =>
+    sql`json_extract(profile_json, '$.countryPending') = 1`,
 };
 
 /**

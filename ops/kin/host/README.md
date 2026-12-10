@@ -285,7 +285,7 @@ To start the chats over, `kin chats clear-all` empties every chat in the company
 
 The agents' old conversations are not deleted: they stay in T3's tables, and their Claude and Codex transcripts stay in the providers' session folders on disk. Nothing in Avalon Flow reads them again. This is a fresh start, not a privacy wipe.
 
-It runs only with the server stopped, and needs a backup it can check: a plain copy of the state folder, made while the server is stopped, in a folder of its own. Not the nightly backup's folder (`backup.sh` replaces and prunes it), not `~/kin-update-backups`, not `/tmp`, `~/.cache/kin-tmp` or `$TMPDIR`, and not inside `~/.t3`. The copy needs free space about the size of `~/.t3/userdata`.
+It runs only with the server stopped, and needs a backup it can check: a plain copy of the state folder, made while the server is stopped, in a folder of its own. Not the nightly backup's folder (`backup.sh` replaces and prunes it), not `~/kin-update-backups`, not `/tmp`, `~/.cache/kin-tmp` or `$TMPDIR`, and not inside `~/.t3`. The copy needs free space about the size of `~/.t3/userdata`. `cp -a` may keep the hard links Files makes between an attachment and its restore copy; links inside the copy are fine, and a copy made without them works too. A copy linked to the live files, or to anything outside it, is refused.
 
 ```bash
 systemctl --user stop kin-server
