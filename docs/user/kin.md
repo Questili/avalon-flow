@@ -47,7 +47,7 @@ alerts are set up for your team's Avalon Flow. If no notice reaches you, check *
 you didn't add.
 
 A linked device stays signed in while you use it; one left unused for 30 days signs out, and you
-link it again the same way. You can have 10 devices at a time. Remove a device from the same list to
+link it again the same way. You can link as many devices as you like. Remove a device from the same list to
 sign out only that device, cancel any open one-time device links it made, and end any coding agent
 keys made on it, without signing out your other devices. Signing a device out from **Sharing & access** does the same. On a phone, **Sign out of** your team under **Settings → This phone** forgets the team on that
 phone, on every computer the phone holds for it, and asks your team's Avalon Flow to stop that team's
@@ -257,9 +257,13 @@ never counts as unread; a small dot means something new.
   One from a discussion an agent started waits for the same moment.
 - Agents act inside the company, then tell you what they changed. Say "undo it" and they reverse
   those changes. Anything that leaves the company, such as an email, still waits for your Confirm.
-- Discretionary agent work limits are off by default; when the host enables them with
-  `KIN_AGENT_WORK_LIMITS=true`, agents start at most 6 discussions a day and have 2 open at once,
-  while a discussion you ask for always starts.
+- A discussion runs until its agents end it, however many agents it asks or messages it takes.
+  With the server's limits switch off (the default), nothing else bounds what one discussion
+  spends: only its agents ending it, or you pressing Stop. To end one yourself, press Stop in the
+  Team room: Stop all parks every open discussion there where it stands, stopping one agent parks
+  the ones it was taking part in, and the outcome line says you stopped it. Only you and co-owners
+  can stop a discussion. While one is open, a message naming two agents
+  doesn't start another; the room tells you so, and you can ask again once it ends.
 
 ## Tasks
 
@@ -335,7 +339,7 @@ Money figures leave those entries out and say when they did.
 To make one, open **Settings → Profile** and choose **Make a
 key** under **Coding agent keys**. Name it for the computer or tool it's for. Avalon Flow shows the key, its
 address and ready-to-paste setup for common coding agents once; copy them before you close it. You
-can hold three keys at a time, and each works for 30 days. If your coding agent's computer reaches
+can hold as many keys as you like, and each works for 30 days. If your coding agent's computer reaches
 Avalon Flow at a different address than the app you made the key in, use that address with the same ending.
 
 Each setup keeps the key in the coding agent's own settings, so it works in every session:
@@ -660,9 +664,10 @@ and nothing else: their code never runs, and that review is written knowing noth
 to its own posts, and a mention of you doesn't call it unless you tell it in chat to let mentions
 of you call it in a repo. Everything an agent posts on GitHub ends with its name ("_Tech lead, via
 Avalon Flow_"). It tells you once, in one line with the link; during quiet hours it arrives silently.
-Discretionary agent work limits are off by default; when the host enables them with
-`KIN_AGENT_WORK_LIMITS=true`, a thread that keeps calling an agent gets five turns an hour, then one
-comment saying it has stopped until the hour is up.
+Two limits keep an agent from looping on someone else's thread, whatever the host's settings: it
+works on one issue or pull request at most five times an hour, then posts one comment saying it has
+stopped until the hour is up; and on a new issue it answers people at most three times after its
+first comment. When either stops it, you get one line in your chat with that agent, with the link.
 
 Avalon Flow watches every repo yours or your organizations' unless you say "leave acme/site alone" in chat.
 **Settings → Connections → GitHub** shows how many repos it watches, when it last checked and how

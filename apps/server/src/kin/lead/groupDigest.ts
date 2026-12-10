@@ -9,10 +9,10 @@ import {
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { canChatAudienceReadWidget } from "../chat/privateCards.ts";
-import { historyFloor, readableFrom } from "../chat/sharing.ts";
+import { canChatAudienceReadOpenCard } from "../chat/privateCards.ts";
+import { historyFloor, readableFrom, visibleToPeople } from "../chat/sharing.ts";
 
-/** Hard UTF-8 byte ceiling for an added agent's group catch-up digest (under 2 KB). */
+/** UTF-8 bytes an added agent's catch-up digest shows; past it, it says it was cut and what to do. */
 export const GROUP_DIGEST_MAX_BYTES = 1_900;
 const LINE_CHAR_MAX = 240;
 const RECENT_SAMPLE_MAX = 5;
@@ -103,6 +103,7 @@ export const buildAddedAgentGroupDigest = Effect.fn("KinGroupDigest.build")(func
     widgetId: KinWidgetId;
     type: string;
     title: string;
+    stateJson: string;
     recipient: "person" | "owner_level" | null;
     personId: KinPersonId | null;
     aboutJson: string | null;
@@ -112,12 +113,14 @@ export const buildAddedAgentGroupDigest = Effect.fn("KinGroupDigest.build")(func
         NULLIF(json_extract(w.state_json, '$.title'), ''),
         NULLIF(json_extract(w.state_json, '$.question'), '')
       ) AS title,
+      w.state_json AS "stateJson",
       a.recipient, a.person_id AS "personId", a.about_json AS "aboutJson"
     FROM kin_widgets w
     JOIN kin_messages m ON m.org_id = w.org_id AND m.message_id = w.message_id
     LEFT JOIN kin_asks a ON a.org_id = w.org_id AND a.widget_id = w.widget_id
     WHERE w.org_id = ${input.orgId} AND w.chat_id = ${input.chatId}
       AND w.closed_at IS NULL AND m.seq >= ${minSeq} AND m.seq < ${meta.joinedSeq}
+      AND m.status = 'posted' AND ${visibleToPeople(sql, "m")}
       AND COALESCE(
         NULLIF(json_extract(w.state_json, '$.title'), ''),
         NULLIF(json_extract(w.state_json, '$.question'), '')
@@ -136,32 +139,25 @@ export const buildAddedAgentGroupDigest = Effect.fn("KinGroupDigest.build")(func
       addOpenItem(clip(card.title, 80));
       continue;
     }
-    if (card.type === "choice") {
-      const readable = yield* canChatAudienceReadWidget({
-        orgId: input.orgId,
-        chatId: input.chatId,
-        widgetId: card.widgetId,
-        ask:
-          card.recipient !== null && card.personId !== null && card.aboutJson !== null
-            ? { recipient: card.recipient, personId: card.personId, aboutJson: card.aboutJson }
-            : undefined,
-      });
-      if (readable) {
-        addOpenItem(clip(card.title, 80));
-      } else {
-        addOpenItem(
-          card.recipient === "owner_level"
-            ? "an item is waiting on the owners"
-            : "an item is waiting on someone else",
-        );
-      }
-      continue;
-    }
-    if (card.type === "approval") {
+    const visibility = yield* canChatAudienceReadOpenCard({
+      orgId: input.orgId,
+      chatId: input.chatId,
+      widgetId: card.widgetId,
+      type: card.type,
+      title: card.title,
+      stateJson: card.stateJson,
+      ask:
+        card.recipient !== null && card.personId !== null && card.aboutJson !== null
+          ? { recipient: card.recipient, personId: card.personId, aboutJson: card.aboutJson }
+          : undefined,
+    });
+    if (visibility === "readable") {
+      addOpenItem(clip(card.title, 80));
+    } else if (visibility === "owner_only") {
       addOpenItem("an item is waiting on the owners");
-      continue;
+    } else {
+      addOpenItem("an item is waiting on someone else");
     }
-    addOpenItem("an item is waiting on someone else");
   }
 
   const recentPeople = yield* sql<{ name: string; body: string }>`
@@ -192,5 +188,10 @@ export const buildAddedAgentGroupDigest = Effect.fn("KinGroupDigest.build")(func
       lines.push(`- ${clip(row.name, 40)}: ${clip(row.body, LINE_CHAR_MAX)}`);
     }
   }
-  return clipUtf8(lines.join("\n"), GROUP_DIGEST_MAX_BYTES);
+  const whole = lines.join("\n");
+  if (Buffer.byteLength(whole, "utf8") <= GROUP_DIGEST_MAX_BYTES) return whole;
+  // An added agent's chat reads start at its join, so nothing can read the cut part back.
+  const more =
+    "\n(Cut short: the rest of this catch-up didn't fit. kin_chat_read shows only messages since you joined, so ask in the chat for anything earlier you need.)";
+  return `${clipUtf8(whole, GROUP_DIGEST_MAX_BYTES - Buffer.byteLength(more, "utf8"))}${more}`;
 });

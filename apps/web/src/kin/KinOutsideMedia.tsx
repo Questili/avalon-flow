@@ -3,6 +3,7 @@ import { kinImageText } from "@t3tools/client-runtime/kin/kinChatFeed";
 import {
   KIN_OUTSIDE_MEDIA_COPY,
   kinOutsideFaviconPlan,
+  kinOutsideMediaAsk,
   kinOutsideMediaPlan,
   kinOutsideMediaProblem,
   type KinOutsideMediaPlace,
@@ -69,32 +70,39 @@ const NO_URL = Atom.make(AsyncResult.initial<never, never>(false));
 
 type OwnServerUrl =
   | { readonly _tag: "waiting" }
-  | { readonly _tag: "ready"; readonly url: string; readonly load: "auto" | "tap" }
+  /** Waits for a person's tap before anything is asked or loaded. */
+  | { readonly _tag: "waits" }
+  | { readonly _tag: "ready"; readonly url: string }
   | { readonly _tag: "refused"; readonly problem: KinOutsideMediaProblem };
 
 /** The plan's own-server address on this environment, absolute so a remote server works too. */
 function useOwnServerUrl(
   environmentId: EnvironmentId | null,
   plan: KinOutsideMediaPlan | null,
+  tapped = false,
 ): OwnServerUrl {
   const connection = usePreparedConnection(environmentId);
   const base = connection._tag === "Some" ? connection.value.httpBaseUrl : null;
+  const input = kinOutsideMediaAsk(plan, tapped);
   const asked =
-    plan?._tag === "ask" && environmentId !== null
-      ? kinClient.outsideMediaUrl({ environmentId, input: plan.input })
+    input !== null && environmentId !== null
+      ? kinClient.outsideMediaUrl({ environmentId, input })
       : NO_URL;
   const result = useAtomValue(asked);
   if (plan === null) return { _tag: "refused", problem: "unreachable" };
   if (plan._tag === "refused") return plan;
   if (plan._tag === "hold") return { _tag: "waiting" };
+  if (plan._tag === "tap" && !tapped) return { _tag: "waits" };
   if (environmentId === null) return { _tag: "refused", problem: "unreachable" };
   const relative =
     plan._tag === "listed"
-      ? { url: plan.url, load: plan.load }
+      ? plan.url
       : AsyncResult.isSuccess(result)
-        ? { url: result.value.url, load: result.value.load }
+        ? (result.value.url ?? null)
         : null;
   if (relative === null) {
+    // Our server listed it as waiting for a tap: it signed nothing.
+    if (AsyncResult.isSuccess(result)) return { _tag: "waits" };
     if (!AsyncResult.isFailure(result)) return { _tag: "waiting" };
     const reason = (Cause.squash(result.cause) as { readonly reason?: string } | null)?.reason;
     return {
@@ -103,8 +111,8 @@ function useOwnServerUrl(
         reason === "not_allowed" ? "notPublic" : reason === "not_found" ? "gone" : "unreachable",
     };
   }
-  const url = base === null ? null : resolveAssetUrl(base, relative.url);
-  return url === null ? { _tag: "waiting" } : { _tag: "ready", url, load: relative.load };
+  const url = base === null ? null : resolveAssetUrl(base, relative);
+  return url === null ? { _tag: "waiting" } : { _tag: "ready", url };
 }
 
 /** Our server's status for an address that failed to show; `null` when it can't be read. */
@@ -198,7 +206,7 @@ export function KinOutsideMarkdownMedia(props: {
     readonly problem: KinOutsideMediaProblem;
   } | null>(null);
   const plan = asked ?? kinOutsideMediaPlan(scope.place, props.src);
-  const source = useOwnServerUrl(environmentId, plan);
+  const source = useOwnServerUrl(environmentId, plan, tapped);
   const kind = props.kind ?? mediaKindFromPath(props.src.split(/[?#]/, 1)[0] ?? "") ?? "image";
   const address = resolveProtocolRelativeMediaUrl(props.src);
 
@@ -217,7 +225,7 @@ export function KinOutsideMarkdownMedia(props: {
       </KinOutsideNote>
     );
   }
-  if (source._tag === "ready" && source.load === "tap" && !tapped) {
+  if (source._tag === "waits") {
     return (
       <KinOutsideNote alt={props.alt} src={props.src} kind={kind} copyMarkdown={props.copyMarkdown}>
         <span className="text-muted-foreground text-xs">{m(KIN_OUTSIDE_MEDIA_COPY.waits)}</span>
@@ -237,9 +245,10 @@ export function KinOutsideMarkdownMedia(props: {
     const problem = kinOutsideMediaProblem(await ownServerStatus(url));
     // Once, without showing the reason meanwhile: a fresh address that fails too says why.
     if (problem === "gone" && environmentId !== null && !retried) {
-      if (plan._tag === "ask") {
+      const input = kinOutsideMediaAsk(plan, tapped);
+      if (input !== null) {
         setRetried(true);
-        appAtomRegistry.refresh(kinClient.outsideMediaUrl({ environmentId, input: plan.input }));
+        appAtomRegistry.refresh(kinClient.outsideMediaUrl({ environmentId, input }));
         return;
       }
       if (plan._tag === "listed" && scope.place._tag === "message") {
@@ -305,8 +314,9 @@ export function useKinOutsideFavicon(host: string | null): string | null {
 
 /**
  * Where the viewer opens a link to an outside picture or video: our server's address for one the
- * message lists, `null` for any other outside link (it stays a link), and `undefined` for an
- * address that isn't from outside, which the viewer opens as it always has. Clicking is the tap.
+ * message lists to load now, `null` for any other outside link (it stays a link, one that waits
+ * for a tap included), and `undefined` for an address that isn't from outside, which the viewer
+ * opens as it always has.
  */
 export function useKinOutsideLinkMedia(href: string | undefined): string | null | undefined {
   const scope = use(KinOutsideMediaPlaceContext);
@@ -315,7 +325,9 @@ export function useKinOutsideLinkMedia(href: string | undefined): string | null 
   if (href === undefined || !kinLoadsFromOutside(href, kinPage())) return undefined;
   if (scope.place._tag !== "message" || connection._tag !== "Some") return null;
   const item = kinLookupOutsideMedia(scope.place.items, resolveProtocolRelativeMediaUrl(href));
-  return item === undefined ? null : resolveAssetUrl(connection.value.httpBaseUrl, item.url);
+  return item?.load !== "auto" || item.url === undefined
+    ? null
+    : resolveAssetUrl(connection.value.httpBaseUrl, item.url);
 }
 
 /**

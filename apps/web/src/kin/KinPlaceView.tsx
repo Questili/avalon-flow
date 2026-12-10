@@ -149,6 +149,7 @@ import {
   useKinWorkDirectory,
   type KinWorkTarget,
 } from "./useKinWork";
+import { useKinProspectsHome, useKinProspectsShown } from "./useKinSpace";
 
 const PLACES_ROUTE = "/_chat/kin/$environmentId/$orgId/_places";
 
@@ -471,6 +472,8 @@ export function KinPlaceView({
   const seesDeals = canAddClient && dealsOn;
   const tab = kinClientsTabShown(askedTab, seesDeals);
   const ownerLevel = useKinOwnerLevel(environmentId);
+  const prospects = useKinProspectsShown(props);
+  const prospectsElsewhere = useKinProspectsHome(props);
   const canAddProject = useAtomValue(kinClient.workProjectCreate.permissionAtom(environmentId));
   const canChangeTasks = useAtomValue(kinClient.workUpdate.permissionAtom(environmentId));
   const ready = state._tag === "ready";
@@ -614,7 +617,11 @@ export function KinPlaceView({
     );
     const failed = await exporter.run(
       kinContactListOfClients(
-        kinClientsQuery(props.orgId, { ...(chosen ?? KIN_CLIENTS_DEFAULT_FILTER), text: "" }),
+        kinClientsQuery(
+          props.orgId,
+          { ...(chosen ?? KIN_CLIENTS_DEFAULT_FILTER), text: "" },
+          { prospectsElsewhere },
+        ),
       ),
     );
     if (failed !== null) toastManager.add({ type: "error", title: failed });
@@ -736,7 +743,7 @@ export function KinPlaceView({
                 <MenuItem onClick={() => addClient(ownerLevel ? "client" : "prospect")}>
                   {addLabel}
                 </MenuItem>
-                {ownerLevel ? (
+                {ownerLevel && prospects ? (
                   <MenuItem onClick={() => addClient("prospect")}>
                     {KIN_WORK_FORM_COPY.party.prospectTitle}
                   </MenuItem>

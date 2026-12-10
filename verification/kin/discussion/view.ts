@@ -4,25 +4,24 @@ type Vars = Record<string, Value>;
 export const title = "A discussion in the Team room";
 
 export const guide =
-  "Each box is where one discussion stands and whose turn it is. Social opened it (or you named Social first), it is Finance's call, the Chief of staff chairs, and Growth has a stake and may pitch in uninvited. Each arrow is one message or a pass. Before it, agents open others against their caps, people are made co-owners and back, and a hand-off reports back; those draw no arrow, and the rules below say what each may do. Red boxes are where a rule below breaks.";
+  "Each box is where one discussion stands and whose turn it is. Social opened it (or you named Social first), it is Finance's call, the Chief of staff chairs, and Growth has a stake and may pitch in uninvited. Each arrow is one message, a pass, or your Stop. Before it, agents open others, people are made co-owners and back, and a hand-off reports back; those draw no arrow, and the rules below say what each may do. Red boxes are where a rule below breaks.";
 
 export const rules: Record<string, string> = {
-  EndsWithinCaps:
-    "A discussion ends within its caps: after the last allowed message only the closing one is left.",
-  OpenCaps:
-    "Agents never have more than 2 discussions open at once, or start more than 6 in a day.",
   OneMessagePerTurn: "Each agent says one message per turn.",
   OnePitchPerMessage: "At most one agent nobody asked speaks after any one message.",
   OneObjection: "A decision can be objected to once, by one agent.",
   TeammateNeverReads:
     "A teammate can never read the Team room, even after being a co-owner or being added to it.",
   ToldOnce: "You are told a discussion's outcome once, never twice.",
+  OnlyOwnerLevelStops:
+    "Only you or a co-owner can end a discussion with Stop; a teammate's Stop of their own work leaves it going.",
   ReportOnce: "A hand-off's answer comes back to the agent who asked once.",
   UnaskedStaysThere:
     "An answer the agent who handed something off didn't ask for is not copied back to it.",
   AskAnsweredOnce:
     "Your Team-room message naming two agents gets one answer: their discussion, or while another is open an ordinary reply; never both, never twice, and never a second discussion beside the one Avalon Flow opened.",
-  AlwaysEnds: "Every discussion ends: decided, parked, or brought to you.",
+  AlwaysEnds:
+    "Every discussion ends: decided, parked, or brought to you; one the agents never settle ends when you press Stop in the Team room.",
   OwnerTold:
     "You are always told how a discussion ended: at once if you asked for it, else with your next check-in.",
   AskerGetsReply:
@@ -31,24 +30,24 @@ export const rules: Record<string, string> = {
 
 export const variants = [
   {
-    name: "no-message-cap",
-    breaks: "EndsWithinCaps",
-    what: "nothing stops the agents at the message limit",
+    name: "stop-ignored",
+    breaks: "AlwaysEnds",
+    what: "your Stop in the Team room only skips a turn, so agents that never settle talk on",
   },
   {
-    name: "objection-past-cap",
-    breaks: "EndsWithinCaps",
-    what: "a decision at the message limit still invites an objection (the code before this change)",
+    name: "member-stops",
+    breaks: "OnlyOwnerLevelStops",
+    what: "a teammate's Stop of their own work ends the Team room's discussion too",
+  },
+  {
+    name: "stop-lost-on-say",
+    breaks: "AlwaysEnds",
+    what: "a message the stopped turn said just before your Stop moves the turn on and the Stop is lost",
   },
   {
     name: "object-decides",
     breaks: "OneObjection",
     what: "an objection that also decides invites a second objection (the code before this change)",
-  },
-  {
-    name: "no-open-cap",
-    breaks: "OpenCaps",
-    what: "agents open discussions without the daily and at-once limits",
   },
   {
     name: "turn-kept",
@@ -141,7 +140,7 @@ export const state = (vars: Vars) => {
       ? `Brought to you${vars["told"] === 1 ? ", told" : ""}`
       : `${phase === "parked" ? "Parked" : "Decided"}${vars["told"] === 1 ? ", you're told" : ", you're not told yet"}`;
   const turn = turnOf(vars);
-  return `${phase === "closing" ? "Closing" : phase === "decided" ? "Decided, open to one objection" : "Talking"}: ${turn ?? "no one"}, ${String(vars["msgs"])} said`;
+  return `${phase === "closing" ? "Closing" : phase === "decided" ? "Decided, open to one objection" : "Talking"}: ${turn ?? "no one"}${typeof vars["stopped"] === "string" && vars["stopped"] !== "none" ? ", you pressed Stop" : ""}`;
 };
 
 export const step = (action: string, from: Vars, to: Vars) => {
@@ -166,17 +165,17 @@ export const step = (action: string, from: Vars, to: Vars) => {
     case "Pass":
       return `${who(from)} passes`;
     case "Cut":
-      return "Its budget or a quiet day leaves only the closing turn";
-    case "IdleClose":
-      return "Nobody closes it in a day: parked";
+      return "Its budget leaves only the closing turn";
+    case "PersonStops":
+      return "You press Stop in the Team room";
+    case "StopEnds":
+      return "Your Stop ends it: parked";
     case "CheckInRuns":
       return "Your next check-in tells you";
     case "AgentOpens":
       return "An agent opens a discussion";
     case "AgentDiscussionEnds":
       return "One of them ends";
-    case "NewDay":
-      return "A new day starts";
     case "SetAccess":
       return "You make someone a co-owner, or take it away";
     case "RoomSweep":
@@ -214,13 +213,13 @@ export const charts = [
   {
     title: "How a discussion ends",
     guide:
-      "Each box is where the discussion stands. Each arrow is a message, a pass, or a limit reached. Every path ends decided, parked or brought to you, and you hear the outcome once.",
+      "Each box is where the discussion stands. Each arrow is a message, a pass, its budget reached, or your Stop. Every path ends decided, parked or brought to you, and you hear the outcome once.",
     state: (vars: Vars) => {
       if (!talkOnly(vars)) return "Before it opens";
       if (vars["final"] === true)
         return `${vars["phase"] === "parked" ? "Parked" : vars["phase"] === "escalated" ? "Brought to you" : "Decided"}${vars["told"] === 1 ? ", you're told" : ", waiting for your check-in"}`;
       return vars["phase"] === "closing"
-        ? "At the limit: only the closing turn"
+        ? "Only the closing turn left"
         : vars["phase"] === "decided"
           ? "Decided, open to one objection"
           : "Agents talking";

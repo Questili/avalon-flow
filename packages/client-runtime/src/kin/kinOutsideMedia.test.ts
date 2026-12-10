@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   kinMessageOutsideMedia,
   kinOutsideFaviconPlan,
+  kinOutsideMediaAsk,
   kinOutsideMediaPlan,
   kinOutsideMediaProblem,
 } from "./kinOutsideMedia.ts";
@@ -22,7 +23,6 @@ const items: ReadonlyArray<KinOutsideMediaItem> = [
   },
   {
     address: "https://cdn.example/read.png?d=composed",
-    url: "/api/kin/outside-media/t2/media",
     load: "tap",
     kind: "media",
   },
@@ -35,7 +35,6 @@ const items: ReadonlyArray<KinOutsideMediaItem> = [
   },
   {
     address: "https://leak.example.net/favicon.ico",
-    url: "/api/kin/outside-media/t4/favicon",
     load: "tap",
     kind: "favicon",
     host: "leak.example.net",
@@ -48,13 +47,18 @@ describe("where an outside picture loads from", () => {
     expect(kinOutsideMediaPlan(message, "https://cdn.example/photo.png#top")).toEqual({
       _tag: "listed",
       url: "/api/kin/outside-media/t1/media",
-      load: "auto",
     });
-    expect(kinOutsideMediaPlan(message, "https://cdn.example/read.png?d=composed")).toEqual({
-      _tag: "listed",
-      url: "/api/kin/outside-media/t2/media",
-      load: "tap",
-    });
+    const tap = kinOutsideMediaPlan(message, "https://cdn.example/read.png?d=composed");
+    const input = {
+      _tag: "message",
+      ...ids,
+      address: "https://cdn.example/read.png?d=composed",
+      mediaKind: "media",
+    };
+    expect(tap).toEqual({ _tag: "tap", input });
+    // Nothing is asked until the tap, and then the ask says it was tapped.
+    expect(kinOutsideMediaAsk(tap, false)).toBeNull();
+    expect(kinOutsideMediaAsk(tap, true)).toEqual({ ...input, tapped: true });
   });
 
   it("an address the message doesn't list yet is asked for on that message", () => {
@@ -94,7 +98,6 @@ describe("a site icon", () => {
     expect(kinOutsideFaviconPlan(message, "DOCS.example.org.")).toEqual({
       _tag: "listed",
       url: "/api/kin/outside-media/t3/favicon",
-      load: "auto",
     });
     expect(kinOutsideFaviconPlan(message, "leak.example.net")).toBeNull();
     expect(kinOutsideFaviconPlan(message, "unlisted.example.com")).toBeNull();

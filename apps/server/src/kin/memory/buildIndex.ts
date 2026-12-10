@@ -14,6 +14,16 @@ const dateOrder = (value: string | null) => {
 
 type IndexItem = MemoryItemHead & { readonly misleading?: boolean };
 
+/**
+ * An index line for an item saved after reading outside text: its kind, where to open it and the
+ * label, never its title, which outside text may have written. Opening it marks the reading turn.
+ */
+export const afterReadingIndexLine = (kind: string, ref: string, afterReading: string) =>
+  `- [${kind}] (${oneLine(ref)}) [saved after reading ${afterReading
+    .replace(/[\r\n\u2028\u2029()[\]]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()}; title hidden, open it with memory_read to read it]`;
+
 /** Needs a rebuild: no zoned "As of" first line, one in the future, or one 36 h old. */
 export function indexIsStale(index: string, now: number): boolean {
   const asOf = /^As of ([^\r\n]+)(?:\r?\n|$)/.exec(index)?.[1];
@@ -118,7 +128,9 @@ export function buildIndex(
  * The index for a chat other people read, from the shared projection alone: what each item is,
  * and who said it if a teammate did. Nothing else of an item, not even when or where it is kept.
  */
-export function buildTeamIndex(items: ReadonlyArray<Omit<SharedItem, "body">>): string {
+export function buildTeamIndex(
+  items: ReadonlyArray<Omit<SharedItem, "body"> & { readonly afterReading?: string }>,
+): string {
   const counts = new Map<string, number>();
   for (const item of items) counts.set(item.id, (counts.get(item.id) ?? 0) + 1);
   const sorted = items.toSorted(
@@ -130,6 +142,10 @@ export function buildTeamIndex(items: ReadonlyArray<Omit<SharedItem, "body">>): 
     if (lines.length + (index < sorted.length - 1 ? 1 : 0) >= 200) {
       lines.push(`${sorted.length - index} more items not listed; use memory_search`);
       break;
+    }
+    if (item.afterReading !== undefined) {
+      lines.push(afterReadingIndexLine(item.kind, `id ${item.id}`, item.afterReading));
+      continue;
     }
     lines.push(
       `- [${item.kind}] ${oneLine(item.title)} (id ${oneLine(item.id)})${(counts.get(item.id) ?? 0) > 1 ? " [duplicate id]" : ""}${

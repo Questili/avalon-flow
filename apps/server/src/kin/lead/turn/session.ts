@@ -25,9 +25,11 @@ import { TOOL_CALL } from "../../../mcp/McpToolExposure.ts";
 import { agentShellScripts, GH_APP_FOLDER } from "../../github/ghSign.ts";
 import { KinEnabled, layer as kinEnabledLayer } from "../../KinEnabled.ts";
 import { KinServer } from "../../KinServer.ts";
+import { KinFiles } from "../../files/KinFiles.ts";
+import { KinMemoryChanges } from "../../memory/MemoryChanges.ts";
 import { whyHealthState } from "../../why/healthState.ts";
 import { wakeupOfRuns } from "../../chat/wakeupRuns.ts";
-import { PAGE_NOT_GIVEN } from "../../sales/text.ts";
+import { PAGE_NOT_GIVEN, pageSpelling } from "../../sales/text.ts";
 import { SESSION_REFUSAL, SHARED_THREAD_PREFIX } from "../Audience.ts";
 import {
   isWebOnlyStamp,
@@ -35,6 +37,8 @@ import {
   outsideStamp,
   rememberPages,
   rememberTextLinks,
+  storedWebFileFinder,
+  storedWebMemoryReader,
   stripWebFragment,
   webAddressForFetch,
 } from "../OutsideContent.ts";
@@ -65,7 +69,6 @@ type ProviderWebFetchDecision =
   | { readonly refusal?: undefined; readonly url: string | undefined; readonly matched: boolean };
 
 const denyFetch = (refusal: string): ProviderWebFetchDecision => ({ refusal });
-
 /**
  * - `owner`: an owner-only turn; the provider's built-ins, each call decided by `refusal`.
  * - `confined`: a chat others read, or no Kin turn behind it: Kin's tools only.
@@ -119,13 +122,13 @@ export interface KinSessionPlan {
   readonly providerWebSearch: Effect.Effect<string | undefined>;
   /**
    * Owner or delegated provider page fetch (`WebFetch` or pure ACP `fetch`): checks full refusal
-   * and pasted/quoted chat messages, allowing a fetch only at the recorded canonical address when
-   * outside text or a paste is present (`exactOnly` refuses spelling mismatches when the provider
-   * cannot rewrite the request URL).
+   * and pasted mail in chat messages, routing every provider through `webAddressForFetch`.
+   * Providers that cannot rewrite `rawInput.url` (ACP) pass `exactSpelling`: an allowed address
+   * goes out only as it was given, so the agent's own spelling (a trailing slash) carries nothing.
    */
   readonly providerWebFetch: (
     url: unknown,
-    options?: { readonly exactOnly?: boolean },
+    options?: { readonly exactSpelling?: boolean },
   ) => Effect.Effect<ProviderWebFetchDecision>;
   /** Records links shown to the turn by a provider web search or page fetch result. */
   readonly recordWebLinks: (input: {
@@ -401,6 +404,22 @@ export class KinSessions extends Context.Service<
           Context.getOption(services, SqlClient.SqlClient),
         ),
       );
+      const kinFiles = Option.flatMap(kin, (server) =>
+        Option.flatMap(server.services, (services) => Context.getOption(services, KinFiles)),
+      );
+      const kinMemoryChanges = Option.flatMap(kin, (server) =>
+        Option.flatMap(server.services, (services) =>
+          Context.getOption(services, KinMemoryChanges),
+        ),
+      );
+      const fileFinder =
+        Option.isSome(kinFiles) && kinFiles.value.on
+          ? { findWebAddress: kinFiles.value.findWebAddress }
+          : undefined;
+      const memoryReader =
+        Option.isSome(kinMemoryChanges) && kinMemoryChanges.value.currentItems !== undefined
+          ? { currentItems: kinMemoryChanges.value.currentItems }
+          : undefined;
       if (Option.isSome(diagnostics))
         whyHealthState(diagnostics.value).guard = Option.isNone(policy)
           ? "not_configured"
@@ -456,7 +475,7 @@ export class KinSessions extends Context.Service<
               );
             }),
           ),
-          providerWebFetch: (url: unknown, options?: { readonly exactOnly?: boolean }) =>
+          providerWebFetch: (url: unknown, options?: { readonly exactSpelling?: boolean }) =>
             sessions.refusal(thread).pipe(
               Effect.flatMap((why): Effect.Effect<ProviderWebFetchDecision> => {
                 const raw = typeof url === "string" ? stripWebFragment(url.trim()) : undefined;
@@ -499,10 +518,15 @@ export class KinSessions extends Context.Service<
                       matched = decision.matched;
                     }
                   }
-                  // Providers that cannot rewrite `rawInput.url` (ACP) must refuse spelling variants
-                  // before marking so the agent cannot choose trailing slashes or casing.
-                  if (options?.exactOnly === true && matched && raw !== target)
-                    return denyFetch(PAGE_NOT_GIVEN);
+                  // ACP fetches the very string it asked for; the given address is already in the
+                  // form a browser sends (`URL.href`), so only that exact string may go out.
+                  if (
+                    options?.exactSpelling === true &&
+                    matched &&
+                    target !== undefined &&
+                    url !== target
+                  )
+                    return denyFetch(pageSpelling(target));
                   const host =
                     target !== undefined && normalizeWebAddress(target) !== undefined
                       ? new URL(target).hostname || undefined
@@ -518,6 +542,8 @@ export class KinSessions extends Context.Service<
                   return { url: target, matched };
                 }).pipe(
                   Effect.provideService(SqlClient.SqlClient, diagnostics.value),
+                  Effect.provideService(storedWebFileFinder, fileFinder),
+                  Effect.provideService(storedWebMemoryReader, memoryReader),
                   Effect.catchCause(() => Effect.succeed(denyFetch(SESSION_REFUSAL.none))),
                 );
               }),

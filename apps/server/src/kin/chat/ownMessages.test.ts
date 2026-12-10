@@ -657,11 +657,19 @@ it.effect("an agent changes only a plain message of its own that no one has read
         WHERE question_id = ${question!}`;
       assert.strictEqual(asked!.state, "withdrawn");
 
-      // After outside text the turn says what changed in a new message.
+      // After outside text, amending the agent's own unanswered message is allowed (inside-only);
+      // the edit is marked on the message, so the edited body never counts as clean stored text.
       yield* say("finance", "m-plain", "INV-14 is 12 days late.");
+      yield* say("finance", "m-plain-withdraw", "Draft update before email check.");
       yield* markOutside({ orgId, wakeupId: turn }, "mail-connection");
-      refused(yield* withdraw("m-plain"), OWN_MESSAGE_REFUSALS.outside, "withdraw after outside");
-      refused(yield* replace("m-plain"), OWN_MESSAGE_REFUSALS.outside, "replace after outside");
+      const replacedAfter = yield* replace("m-plain");
+      assert.isTrue(replacedAfter.ok, replacedAfter.text);
+      const [editedRow] = yield* sql<{ editedAt: string | null }>`
+        SELECT edited_at AS "editedAt" FROM kin_messages
+        WHERE org_id = ${orgId} AND message_id = 'm-plain'`;
+      assert.isNotNull(editedRow?.editedAt ?? null);
+      const withdrawnAfter = yield* withdraw("m-plain-withdraw");
+      assert.isTrue(withdrawnAfter.ok, withdrawnAfter.text);
 
       // The writer's own check, past the gate: another agent, a system line, another company.
       yield* wake("finance");
@@ -880,11 +888,13 @@ it.effect(
         // Posted by the server on a turn's behalf, so its picture waits for a tap.
         const draft = `The draft: ${picture("draft")}`;
         yield* say("finance", "m-draft", draft);
-        const longer = `${draft} and the cover: ${picture("cover")}`;
+        // One written protocol-relative is stored as `https:`, not as the words spell it.
+        const longer = `${draft} and the cover: ${picture("cover")} ![early](//cdn.example/early.png)`;
         yield* extend("m-draft", longer);
         assert.deepStrictEqual(yield* loads("m-draft"), {
           "https://cdn.example/cover.png": "auto",
           "https://cdn.example/draft.png": "tap",
+          "https://cdn.example/early.png": "auto",
         });
 
         // Once the turn has read outside content, what it adds waits for a tap.
@@ -894,6 +904,7 @@ it.effect(
           "https://cdn.example/back.png": "tap",
           "https://cdn.example/cover.png": "auto",
           "https://cdn.example/draft.png": "tap",
+          "https://cdn.example/early.png": "auto",
         });
       }).pipe(Effect.provide(layer)),
     ),
@@ -935,4 +946,130 @@ it.effect("a system line carrying an agent's words loads only as its composer's 
       assert.deepStrictEqual(yield* load("m-outside"), ["tap"]);
     }).pipe(Effect.provide(layer)),
   ),
+);
+
+it.effect(
+  "words put in place after reading a mail say so to the person; a later clean edit keeps it",
+  () =>
+    Effect.andThen(
+      TestClock.setTime(IST_MON_0930),
+      Effect.gen(function* () {
+        const { repo, orgId, say, wake } = yield* ambermill;
+        const turn = yield* wake("finance");
+        yield* say("finance", "m-terms", "Lumen Grove's terms are 30 days.");
+        yield* markOutside({ orgId, wakeupId: turn }, "mail-connection", [
+          {
+            k: "mail",
+            id: "mail-connection",
+            from: "Lena Rao <lena@brightwell.example>",
+            subject: "New terms",
+          },
+        ]);
+        const replaced = yield* callAs("finance", "message_replace", {
+          messageId: "m-terms",
+          body: "Lumen Grove's terms are now 45 days.",
+        });
+        assert.isTrue(replaced.ok, replaced.text);
+        const read = () =>
+          repo
+            .getMessage({ orgId, messageId: KinMessageId.make("m-terms") })
+            .pipe(Effect.map(Option.getOrThrow));
+        const after = yield* read();
+        assert.strictEqual(
+          after.body,
+          "Lumen Grove's terms are now 45 days.",
+          "its words are its own",
+        );
+        assert.strictEqual(
+          after.afterReading,
+          "mail from Lena Rao <lena@brightwell.example>: New terms",
+        );
+
+        // A later turn that read nothing keeps what the words still follow.
+        yield* wake("finance");
+        const again = yield* callAs("finance", "message_replace", {
+          messageId: "m-terms",
+          body: "Lumen Grove's terms are now 45 days, from December.",
+        });
+        assert.isTrue(again.ok, again.text);
+        assert.strictEqual(
+          (yield* read()).afterReading,
+          "mail from Lena Rao <lena@brightwell.example>: New terms",
+        );
+      }).pipe(Effect.provide(layer)),
+    ),
+);
+
+it.effect(
+  "a replaced message keeps its after-reading label through a clean rewrite, naming at most eight sources",
+  () =>
+    Effect.andThen(
+      TestClock.setTime(IST_MON_0930),
+      Effect.gen(function* () {
+        const { chats, repo, owner, orgId, chatOf, say, wake } = yield* ambermill;
+        const asked = yield* chats.send(owner, {
+          chatId: chatOf("finance"),
+          body: "Put the terms right when you know them.",
+          clientMessageId: "ask-terms",
+        });
+        const read = () =>
+          repo
+            .getMessage({ orgId, messageId: KinMessageId.make("m-terms") })
+            .pipe(Effect.map((one) => Option.getOrThrow(one).afterReading));
+        for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+          const turn = yield* wake("finance");
+          if (n === 1) yield* say("finance", "m-terms", "Lumen Grove's terms are 30 days.");
+          yield* markOutside({ orgId, wakeupId: turn }, "mail-connection", [
+            { k: "mail", id: "mail-connection", from: "Invented Sender", subject: `Terms ${n}` },
+          ]);
+          const replaced = yield* callAs("finance", "message_replace", {
+            messageId: "m-terms",
+            body: `Lumen Grove's terms are now ${30 + n} days.`,
+          });
+          assert.isTrue(replaced.ok, replaced.text);
+        }
+        const label = (yield* read()) ?? "";
+        assert.lengthOf(label.split("; "), 8, label);
+        assert.include(label, "Terms 1");
+
+        // Her own typed words wake a turn that read nothing; it rewrites every line, and the
+        // label stays: those words were in front of it when it wrote.
+        yield* wake("finance", asked);
+        const clean = yield* callAs("finance", "message_replace", {
+          messageId: "m-terms",
+          body: "Ask Meera for the current payment schedule.",
+        });
+        assert.isTrue(clean.ok, clean.text);
+        assert.strictEqual(yield* read(), label);
+      }).pipe(Effect.provide(layer)),
+    ),
+);
+
+it.effect(
+  "a replaced message in a chat that can later show its history to others names only the kind of read",
+  () =>
+    Effect.andThen(
+      TestClock.setTime(IST_MON_0930),
+      Effect.gen(function* () {
+        const { sql, repo, orgId, chatOf, say, wake } = yield* ambermill;
+        // Only the owner is in it now, but a group or task chat may show earlier messages to
+        // someone added later (`recordJoin`): its label can't name the mail.
+        yield* sql`UPDATE kin_chats SET kind = 'team_group', direct_key = NULL
+          WHERE org_id = ${orgId} AND chat_id = ${chatOf("finance")}`;
+        const turn = yield* wake("finance");
+        yield* say("finance", "m-group", "Lumen Grove's terms are 30 days.");
+        yield* markOutside({ orgId, wakeupId: turn }, "mail-connection", [
+          { k: "mail", id: "mail-connection", from: "Invented Sender", subject: "New terms" },
+        ]);
+        const replaced = yield* callAs("finance", "message_replace", {
+          messageId: "m-group",
+          body: "Lumen Grove's terms are now 45 days.",
+        });
+        assert.isTrue(replaced.ok, replaced.text);
+        const after = Option.getOrThrow(
+          yield* repo.getMessage({ orgId, messageId: KinMessageId.make("m-group") }),
+        );
+        assert.strictEqual(after.afterReading, "a mail");
+      }).pipe(Effect.provide(layer)),
+    ),
 );

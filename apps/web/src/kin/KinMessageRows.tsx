@@ -1,5 +1,6 @@
 import {
   kinBodyMarkdown,
+  kinChangedAfterReading,
   kinChangedMark,
   kinFoldDecision,
   kinFoldTalk,
@@ -306,6 +307,7 @@ function areKinMessageRowPropsEqual(prev: KinMessageRowProps, next: KinMessageRo
 /** One message: the viewer's own sit right, others left; `head` names who and when over a group. */
 export const KinMessageRow = memo(function KinMessageRow(props: KinMessageRowProps) {
   const { row, onReact } = props;
+  const m = useMessages();
   const { message } = row;
   const { author } = message;
   const withdrawn = kinWithdrawnLine(row);
@@ -319,10 +321,15 @@ export const KinMessageRow = memo(function KinMessageRow(props: KinMessageRowPro
       />
     );
   const createdAtTime = formatTime(message.createdAt);
-  const label = kinMessageLabel(row, createdAtTime);
+  const baseLabel = kinMessageLabel(row, createdAtTime);
   const changed = kinChangedMark(message, formatTime);
   const deleted = message.status === "deleted";
   const suggested = message.status === "suggested";
+  const afterReading =
+    deleted || message.afterReading === undefined
+      ? null
+      : m(kinChangedAfterReading(message.afterReading));
+  const label = afterReading === null ? baseLabel : `${baseLabel} ${afterReading}`;
   const hasBody = !deleted && message.body.trim().length > 0;
   const update = hasBody && !row.own && message.progress === true;
   const hasCard =
@@ -442,6 +449,9 @@ export const KinMessageRow = memo(function KinMessageRow(props: KinMessageRowPro
               {changed === null ? null : (
                 <p className="pt-0.5 text-xs text-muted-foreground">{changed}</p>
               )}
+              {afterReading === null ? null : (
+                <p className="pt-0.5 text-xs text-muted-foreground">{afterReading}</p>
+              )}
             </div>
           ) : hasBubble ? (
             <div
@@ -468,6 +478,9 @@ export const KinMessageRow = memo(function KinMessageRow(props: KinMessageRowPro
                   {suggested ? KIN_CHAT_COPY.suggestion : changed}
                 </p>
               ) : null}
+              {afterReading === null ? null : (
+                <p className="pt-0.5 text-xs text-muted-foreground">{afterReading}</p>
+              )}
               {askStatus === null ? null : (
                 <p className="pt-0.5 text-xs font-medium text-muted-foreground">{askStatus}</p>
               )}

@@ -254,15 +254,11 @@ const concernOf = (item: string): KinDealConcern => {
 /** Two labels that read the same are one concern. */
 const foldConcern = (label: string) => oneLine(label.normalize("NFKC")).toLowerCase();
 const CONCERN_LABEL_MAX = 80;
-const CONCERN_HEARD_MAX = 200;
-const CONCERNS_MAX = 10;
 /** The concerns a write gives, as stored; empty or null clears them. */
 const concernsFor = Effect.fn("KinDeals.concernsFor")(function* (
   items: ReadonlyArray<string> | null,
 ) {
   if (items === null || items.length === 0) return null;
-  if (items.length > CONCERNS_MAX)
-    return yield* invalid(`A deal holds at most ${CONCERNS_MAX} concerns.`);
   const seen = new Set<string>();
   const stored: Array<string> = [];
   for (const item of items) {
@@ -271,8 +267,6 @@ const concernsFor = Effect.fn("KinDeals.concernsFor")(function* (
       return yield* invalid(
         `A concern is a short label of at most ${CONCERN_LABEL_MAX} characters.`,
       );
-    if ((concern.heard?.length ?? 0) > CONCERN_HEARD_MAX)
-      return yield* invalid(`What was heard is at most ${CONCERN_HEARD_MAX} characters a concern.`);
     const folded = foldConcern(concern.label);
     if (seen.has(folded)) return yield* invalid(`${concern.label} is given twice.`);
     seen.add(folded);
@@ -772,7 +766,7 @@ const quoteChoices = Effect.fn("KinDeals.quoteChoices")(function* (
       r.record_id AS "recordId", r.key, r.title, r.state FROM kin_records r
     WHERE r.org_id = ${orgId} AND r.register_id = 'quotes' AND r.party_id = ${deal.partyId}
       AND ${crmSeenBy(sql, viewer)}
-    ORDER BY r.created_at DESC, r.key LIMIT ${KIN_DEAL_QUOTES_CAP}`;
+    ORDER BY r.created_at DESC, r.key`;
   return rows.map((row): KinDealQuote => ({
     recordId: KinRecordId.make(row.recordId),
     key: row.key,
@@ -780,7 +774,6 @@ const quoteChoices = Effect.fn("KinDeals.quoteChoices")(function* (
     accepted: row.state === "done",
   }));
 });
-const KIN_DEAL_QUOTES_CAP = 50;
 
 /** Quotes are Money's: the owner level, and members whose Money place it is, read them. */
 const readsQuotes = Effect.fn("KinDeals.readsQuotes")(function* (
@@ -1081,7 +1074,8 @@ export const pipelineConcerns = Effect.fn("KinDeals.pipelineConcerns")(function*
 // Numbers: every figure counted here, in SQL, over the deals the viewer sees (`crmSeenBy`).
 
 const WIN_RATE_DAYS = 90;
-const WEEK_ROWS_CAP = 50;
+/** Each of the week's lists shows its latest; its count says how many more there are. */
+const WEEK_ROWS_SHOWN = 50;
 
 /** The calendar day `count` days after `day`. */
 const dayAfter = (day: string, count: number) =>
@@ -1155,7 +1149,7 @@ const lateOf = Effect.fnUntraced(function* (
 /**
  * What changed among the deals `where` selects in [from, to): won, lost, new, and moved between
  * stages (a deal moved twice counts once, from its first stage to its last). Each list holds the
- * 50 latest; `counts` has them all.
+ * latest `WEEK_ROWS_SHOWN`, read no further; `counts` has them all.
  */
 const week = Effect.fn("KinDeals.week")(function* (
   orgId: KinOrgId,
@@ -1166,13 +1160,19 @@ const week = Effect.fn("KinDeals.week")(function* (
   const sql = yield* SqlClient.SqlClient;
   const { stages } = yield* stagesOf(orgId);
   const rowsOf = (extra: Statement.Fragment, order: Statement.Fragment) =>
-    sql<RecordRow>`${selectRecords(sql)} WHERE ${sql.and([...where, extra])} ORDER BY ${order}`;
-  const won = yield* rowsOf(closedIn(sql, "done", from, to), sql`r.closed_at DESC, r.key`);
-  const lost = yield* rowsOf(closedIn(sql, "dropped", from, to), sql`r.closed_at DESC, r.key`);
-  const added = yield* rowsOf(
-    sql`r.created_at >= ${from} AND r.created_at < ${to}`,
-    sql`r.created_at DESC, r.key`,
-  );
+    sql<RecordRow>`${selectRecords(sql)} WHERE ${sql.and([...where, extra])} ORDER BY ${order}
+      LIMIT ${WEEK_ROWS_SHOWN}`;
+  const countOf = Effect.fnUntraced(function* (extra: Statement.Fragment) {
+    const [{ n } = { n: 0 }] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n
+      FROM kin_records r WHERE ${sql.and([...where, extra])}`;
+    return n;
+  });
+  const wonIn = closedIn(sql, "done", from, to);
+  const lostIn = closedIn(sql, "dropped", from, to);
+  const addedIn = sql`r.created_at >= ${from} AND r.created_at < ${to}`;
+  const won = yield* rowsOf(wonIn, sql`r.closed_at DESC, r.key`);
+  const lost = yield* rowsOf(lostIn, sql`r.closed_at DESC, r.key`);
+  const added = yield* rowsOf(addedIn, sql`r.created_at DESC, r.key`);
   const changes = yield* sql<{ recordId: string; fieldsJson: string }>`SELECT
       ch.record_id AS "recordId", ch.fields_json AS "fieldsJson"
     FROM kin_record_changes ch JOIN kin_records r ON r.org_id = ch.org_id AND r.record_id = ch.record_id
@@ -1189,13 +1189,8 @@ const week = Effect.fn("KinDeals.week")(function* (
       const was = moves.get(change.recordId);
       moves.set(change.recordId, { from: was?.from ?? line.from ?? "", to: line.to ?? "" });
     }
-  const movedRows =
-    moves.size === 0
-      ? []
-      : yield* rowsOf(
-          sql`r.record_id IN ${sql.in([...moves.keys()])}`,
-          sql`r.updated_at DESC, r.key`,
-        );
+  const movedIn = sql`r.record_id IN (SELECT value FROM json_each(${yield* encodeIds([...moves.keys()])}))`;
+  const movedRows = moves.size === 0 ? [] : yield* rowsOf(movedIn, sql`r.updated_at DESC, r.key`);
   const row = (one: RecordRow): KinDealWeekRow => {
     const value = parseFields(one.fieldsJson).value;
     const move = moves.get(one.recordId);
@@ -1208,17 +1203,16 @@ const week = Effect.fn("KinDeals.week")(function* (
       ...(move === undefined ? {} : move),
     };
   };
-  const listed = (rows: ReadonlyArray<RecordRow>) => rows.slice(0, WEEK_ROWS_CAP).map(row);
   return {
-    won: listed(won),
-    lost: listed(lost),
-    new: listed(added),
-    moved: listed(movedRows),
+    won: won.map(row),
+    lost: lost.map(row),
+    new: added.map(row),
+    moved: movedRows.map(row),
     counts: {
-      won: won.length,
-      lost: lost.length,
-      new: added.length,
-      moved: movedRows.length,
+      won: yield* countOf(wonIn),
+      lost: yield* countOf(lostIn),
+      new: yield* countOf(addedIn),
+      moved: moves.size === 0 ? 0 : yield* countOf(movedIn),
     },
   };
 });
@@ -1468,10 +1462,12 @@ export const deals = Effect.fn("KinDeals.list")(function* (
     stored === "open"
       ? sql`r.due_at IS NULL, r.due_at, r.created_at, r.key`
       : sql`r.state = 'open' DESC, r.due_at IS NULL, r.due_at, r.closed_at DESC, r.key`;
-  const offset = options.offset ?? 0;
+  const offset = options.offset ?? input.offset ?? 0;
+  // A page asked for by size is only its rows and counts: the figures and concerns stay with Deals.
+  const paged = input.limit !== undefined;
   const result = yield* Effect.gen(function* () {
     const rows = yield* sql<RecordRow>`${selectRecords(sql)} WHERE ${sql.and(filtered)}
-      ORDER BY ${order} LIMIT ${KIN_DEALS_CAP} OFFSET ${offset}`;
+      ORDER BY ${order} LIMIT ${input.limit ?? KIN_DEALS_CAP} OFFSET ${offset}`;
     const [{ total } = { total: 0 }] = yield* sql<{
       total: number;
     }>`SELECT COUNT(*) AS total FROM kin_records r WHERE ${sql.and(filtered)}`;
@@ -1483,7 +1479,7 @@ export const deals = Effect.fn("KinDeals.list")(function* (
       GROUP BY ${valueSql(sql, seen, "currency")} ORDER BY ${valueSql(sql, seen, "currency")}`;
     const { stages } = yield* stagesOf(input.orgId);
     const shown = rows;
-    const numbers = party === undefined ? yield* summary(input.orgId, viewer) : undefined;
+    const numbers = party === undefined && !paged ? yield* summary(input.orgId, viewer) : undefined;
     return {
       stages,
       deals: yield* dealsOut(input.orgId, viewer, shown),
@@ -1497,7 +1493,7 @@ export const deals = Effect.fn("KinDeals.list")(function* (
         ),
       },
       canCreate: party === undefined ? true : party.category !== "vendor" && party.state === "open",
-      concerns: (yield* concernCounts(where)).concerns,
+      ...(paged ? {} : { concerns: (yield* concernCounts(where)).concerns }),
       ...(numbers === undefined ? {} : { numbers }),
     };
   }).pipe(workFailure);
@@ -1601,8 +1597,7 @@ export const promisesOf = Effect.fn("KinDeals.promises")(function* (
       AND r.state <> 'dropped' AND ${crmSeenBy(sql, viewer)}
       AND EXISTS (SELECT 1 FROM kin_record_links dl WHERE dl.org_id = r.org_id
         AND dl.record_id = r.record_id AND dl.kind = 'record' AND dl.target = ${deal.recordId})
-    ORDER BY r.side = 'theirs', r.state = 'done', r.due_at IS NULL, r.due_at, r.key
-    LIMIT ${KIN_DEAL_PROMISES_CAP}`;
+    ORDER BY r.side = 'theirs', r.state = 'done', r.due_at IS NULL, r.due_at, r.key`;
   const froms = yield* fromsOf(
     orgId,
     rows.map((one) => one.recordId),
@@ -1616,7 +1611,6 @@ export const promisesOf = Effect.fn("KinDeals.promises")(function* (
     return from === undefined ? shown : { ...shown, from };
   });
 });
-const KIN_DEAL_PROMISES_CAP = 50;
 
 // Writes from a person's own app: decode, decide inside one transaction, answer as they read it.
 
