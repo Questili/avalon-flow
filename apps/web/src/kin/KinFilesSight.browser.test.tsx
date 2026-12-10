@@ -12,10 +12,15 @@ const state = vi.hoisted(() => ({
   asks: false,
   calls: [] as Array<{ id: string; on: boolean; plan?: string }>,
   path: [{ id: "F-0", name: "" }] as Array<{ id: string; name: string }>,
+  /** The folder is gone, or hidden: the host answers not found either way. */
+  gone: false,
+  opened: [] as Array<string | null>,
 }));
 
 vi.mock(import("./useKinFiles"), async () => {
   const { AsyncResult, Atom } = await import("effect/reactivity");
+  const Cause = await import("effect/Cause");
+  const { KinChatError } = await import("@t3tools/contracts");
   const folder = {
     id: "F-1",
     kind: "folder",
@@ -27,7 +32,11 @@ vi.mock(import("./useKinFiles"), async () => {
     changedBy: { _tag: "system" },
   };
   const listed = Atom.make(() =>
-    AsyncResult.success({ folder, path: state.path, items: state.items }),
+    state.gone
+      ? AsyncResult.failure(
+          Cause.fail(new KinChatError({ reason: "not_found", message: "Not found." })),
+        )
+      : AsyncResult.success({ folder, path: state.path, items: state.items }),
   );
   const none = Atom.make(() => AsyncResult.initial());
   return {
@@ -109,7 +118,7 @@ const page = () =>
           orgId={orgId}
           folderId={"F-1"}
           trash={false}
-          onOpenFolder={() => {}}
+          onOpenFolder={(id) => state.opened.push(id)}
           onOpenTrash={() => {}}
           onOpenDoc={() => {}}
           onOpenFile={() => {}}
@@ -220,5 +229,20 @@ describe("Owners only in Files", () => {
     expect(nav.textContent).not.toContain("Quarterly planning 2026");
     expect(nav.textContent).toContain("…");
     state.path = [{ id: "F-0", name: "" }];
+  });
+
+  it("a folder that's gone or hidden says so in plain words, with a way back and nothing to search", async () => {
+    state.gone = true;
+    state.opened = [];
+    await using screen = await page();
+    await expect.element(screen.getByText("This folder isn't here any more")).toBeVisible();
+    await expect
+      .element(screen.getByText("It may have been deleted, or it isn't shared with you."))
+      .toBeVisible();
+    await expect.element(screen.getByRole("searchbox")).not.toBeInTheDocument();
+    await expect.element(screen.getByRole("button", { name: "Trash" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Go to Files" }));
+    expect(state.opened).toEqual([null]);
+    state.gone = false;
   });
 });

@@ -27,6 +27,7 @@ import {
   kinWhatWeSellWays,
   type KinWhatWeSellWay,
 } from "@t3tools/client-runtime/kin/kinDocs";
+import { kinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_UNDO_MS } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
@@ -41,6 +42,7 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { useMessages } from "gt-react";
 import {
+  ArrowLeftIcon,
   ArrowRightIcon,
   ChevronLeftIcon,
   MessageSquareIcon,
@@ -106,7 +108,7 @@ import {
 import { releaseAttachmentUpload } from "../lib/attachmentUploadQueue";
 import { cn } from "../lib/utils";
 import { KinConfirm } from "./KinConfirm";
-import { KinLoadFailed, KinWorkRowSkeletons } from "./KinWorkParts";
+import { KinLoadFailed, KinWorkNotice, KinWorkRowSkeletons } from "./KinWorkParts";
 import { KinSettingsFormDialog } from "./settings/KinSettingsControls";
 import { useNowMinuteMs } from "./useKinClock";
 import { kinFiles, uploadKinFile, useKinFilesChanges, useKinFilesSearch } from "./useKinFiles";
@@ -182,6 +184,12 @@ export function KinFilesPage(
   const listAtom = kinFiles.list({ environmentId, input });
   const result = useAtomValue(listAtom);
   const listed = Option.getOrNull(AsyncResult.value(result));
+  // A folder that's gone reads exactly as one that isn't shared, as a file does.
+  const gone =
+    AsyncResult.isFailure(result) &&
+    listed === null &&
+    !trash &&
+    ["gone", "refused"].includes(kinFailure(result.cause, "").kind);
   const { names } = useKinWorkDirectory(props, true);
   const now = new Date(useNowMinuteMs());
   const changes = useKinFilesChanges(props, m);
@@ -457,61 +465,77 @@ export function KinFilesPage(
           })
         )}
       </WorkspaceBreadcrumb>
-      <div className="ms-auto flex shrink-0 items-center gap-1.5">
-        {trash ? (
-          canEmpty && items.length > 0 ? (
-            <Button size="sm" variant="destructive-outline" onClick={() => setEmptying(true)}>
-              <Trash2Icon />
-              {m(KIN_FILES.emptyTrash)}
-            </Button>
-          ) : null
-        ) : (
-          <>
-            {canAdd ? (
-              <>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  aria-label={m(KIN_FILES.newFolder)}
-                  onClick={() => setMaking(true)}
-                >
-                  <FolderPlusIcon />
-                  <span className="hidden @2xl:inline">{m(KIN_FILES.newFolder)}</span>
-                </Button>
-                <Button
-                  size="sm"
-                  aria-label={m(KIN_FILES.upload)}
-                  disabled={busy !== null}
-                  onClick={() => fileInput.current?.click()}
-                >
-                  <UploadIcon />
-                  <span className="hidden @2xl:inline">{m(KIN_FILES.upload)}</span>
-                </Button>
-                <input
-                  ref={fileInput}
-                  type="file"
-                  multiple
-                  hidden
-                  onChange={(event) => {
-                    const chosen = [...(event.target.files ?? [])];
-                    event.target.value = "";
-                    void upload(chosen);
-                  }}
-                />
-              </>
-            ) : null}
-            <Button size="sm" variant="ghost" aria-label={m(KIN_FILES.trash)} onClick={openTrash}>
-              <Trash2Icon />
-              <span className="hidden @2xl:inline">{m(KIN_FILES.trash)}</span>
-            </Button>
-          </>
-        )}
-      </div>
+      {/* The toolbar comes in whole, once the folder is known, never a button at a time. */}
+      {listed === null || gone ? null : (
+        <div className="ms-auto flex shrink-0 items-center gap-1.5">
+          {trash ? (
+            canEmpty && items.length > 0 ? (
+              <Button size="sm" variant="destructive-outline" onClick={() => setEmptying(true)}>
+                <Trash2Icon />
+                {m(KIN_FILES.emptyTrash)}
+              </Button>
+            ) : null
+          ) : (
+            <>
+              {canAdd ? (
+                <>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    aria-label={m(KIN_FILES.newFolder)}
+                    onClick={() => setMaking(true)}
+                  >
+                    <FolderPlusIcon />
+                    <span className="hidden @2xl:inline">{m(KIN_FILES.newFolder)}</span>
+                  </Button>
+                  <Button
+                    size="sm"
+                    aria-label={m(KIN_FILES.upload)}
+                    disabled={busy !== null}
+                    onClick={() => fileInput.current?.click()}
+                  >
+                    <UploadIcon />
+                    <span className="hidden @2xl:inline">{m(KIN_FILES.upload)}</span>
+                  </Button>
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    multiple
+                    hidden
+                    onChange={(event) => {
+                      const chosen = [...(event.target.files ?? [])];
+                      event.target.value = "";
+                      void upload(chosen);
+                    }}
+                  />
+                </>
+              ) : null}
+              <Button size="sm" variant="ghost" aria-label={m(KIN_FILES.trash)} onClick={openTrash}>
+                <Trash2Icon />
+                <span className="hidden @2xl:inline">{m(KIN_FILES.trash)}</span>
+              </Button>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 
   let body: ReactNode;
-  if (AsyncResult.isFailure(result) && listed === null) {
+  if (gone) {
+    body = (
+      <KinWorkNotice
+        title={m(KIN_FILES.folderGone)}
+        detail={m(KIN_FILES.viewerGoneDetail)}
+        action={
+          <Button size="sm" variant="outline" onClick={() => openFolder(null)}>
+            <ArrowLeftIcon />
+            {m(KIN_FILES.toFiles)}
+          </Button>
+        }
+      />
+    );
+  } else if (AsyncResult.isFailure(result) && listed === null) {
     body = (
       <KinLoadFailed
         what={m(trash ? KIN_FILES.trashLoadFailed : KIN_FILES.loadFailed)}
@@ -657,7 +681,7 @@ export function KinFilesPage(
           void upload([...event.dataTransfer.files]);
         }}
       >
-        {trash ? null : (
+        {trash || gone ? null : (
           <div className="mx-auto w-full max-w-4xl px-4 pt-3">
             <InputGroup>
               <InputGroupAddon>
@@ -1046,7 +1070,8 @@ function RowName(props: {
         {props.where === null ? null : (
           <span className="truncate text-xs text-muted-foreground">{props.where}</span>
         )}
-        <span className="truncate text-xs text-muted-foreground @xl:hidden">{props.meta}</span>
+        {/* Narrow, it wraps rather than cut the time short. */}
+        <span className="text-xs text-pretty text-muted-foreground @xl:hidden">{props.meta}</span>
         {row.trashed === null ? null : (
           <span className="hidden truncate text-xs text-muted-foreground @xl:block">
             {row.trashed}

@@ -122,6 +122,8 @@ export const KIN_FILES = {
   back: msg({ context: "button, returns to the folder" })`Back`,
   viewerGone: msg("This file isn't here any more"),
   viewerGoneDetail: msg("It may have been deleted, or it isn't shared with you."),
+  folderGone: msg("This folder isn't here any more"),
+  toFiles: msg("Go to Files"),
   tooLarge: msg("This file is too large to show here."),
   cantShow: msg("This file can't be shown here."),
   retry: msg("Retry"),
@@ -229,6 +231,9 @@ function kinFileIcon(item: Pick<KinFileItem, "kind" | "doc" | "mimeType" | "name
   const type = item.mimeType?.toLowerCase() ?? "";
   if (type === "application/pdf" || /\.pdf$/i.test(item.name)) return "pdf" satisfies KinFileIcon;
   if (type.startsWith("image/")) return "image" satisfies KinFileIcon;
+  // An uploaded Markdown file reads as the written docs beside it do.
+  if (type === "text/markdown" || /\.(md|markdown)$/i.test(item.name))
+    return "doc" satisfies KinFileIcon;
   return "file" satisfies KinFileIcon;
 }
 

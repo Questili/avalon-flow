@@ -421,3 +421,12 @@ describe("the Owners only switch", () => {
     expect(one("team")).toBe("Pay.txt is no longer owners only");
   });
 });
+
+describe("a file's kind", () => {
+  it("reads an uploaded Markdown file as a Document, as the written docs beside it", () => {
+    const kind = (patch: Partial<KinFileItem>) => kinFileRow(item(patch), names, now).kind;
+    expect(kind({ name: "Notes.md", mimeType: "application/octet-stream" })).toBe("Document");
+    expect(kind({ name: "Notes", mimeType: "text/markdown" })).toBe("Document");
+    expect(kind({ name: "Notes.txt", mimeType: "text/plain" })).toBe("File");
+  });
+});

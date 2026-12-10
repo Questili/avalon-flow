@@ -103,6 +103,8 @@ export function KinFileViewer(
   const held = Option.getOrNull(AsyncResult.value(result));
   const [versions, setVersions] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  // The previewer's own actions sit in this header, not under a second "Attachment" row.
+  const [actions, setActions] = useState<HTMLElement | null>(null);
   const open = held?.open ?? null;
   const bytes = useKinFileBytes(props, open, held?.item.changedAt ?? "", attempt);
   const refresh = () =>
@@ -192,6 +194,7 @@ export function KinFileViewer(
         mimeType={open.mimeType}
         sizeBytes={open.bytes}
         file={bytes.blob}
+        actionsTarget={actions}
       />
     );
   }
@@ -213,8 +216,13 @@ export function KinFileViewer(
           <HistoryIcon />
           <span className="hidden sm:inline">{m(KIN_FILES.history)}</span>
         </Button>
-        {/* A file this page can't show has its one Download in the middle. */}
-        {open === null || bytes._tag === "large" || bytes._tag === "unshown" ? null : (
+        <div ref={setActions} className="flex items-center gap-1 empty:hidden" />
+        {/* One Download: the middle one for a file this page can't show, the previewer's own
+            Save where it keeps the file's name, else this one. */}
+        {open === null ||
+        bytes._tag === "large" ||
+        bytes._tag === "unshown" ||
+        (bytes._tag === "ready" && kinSafePreview(open).name === open.name) ? null : (
           <Button
             size="sm"
             variant="outline"
