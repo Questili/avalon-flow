@@ -36,10 +36,6 @@ export const KinDealNewDialog = kinLazy(() =>
   import("./KinDeals").then((module) => ({ default: module.KinDealNewDialog })),
 );
 
-export const KinDealsTab = kinLazy(() =>
-  import("./KinDeals").then((module) => ({ default: module.KinDealsTab })),
-);
-
 export const KinDealPage = kinLazy(() =>
   import("./KinDealPage").then((module) => ({ default: module.KinDealPage })),
 );

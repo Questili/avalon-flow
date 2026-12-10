@@ -5,8 +5,9 @@ import {
   KIN_PLACE_PATH,
   kinPlaceOfWork,
   kinRecordOf,
+  KIN_SPACE_PATH,
+  kinDealAddress,
   kinRecordPlace,
-  kinSearchDialogPlace,
   kinSearchHitPlace,
   kinSearchOf,
   kinTaskAddress,
@@ -51,9 +52,10 @@ describe("kinRecordPlace", () => {
     ["project", "P-1", "clients", { project: "P-1" }],
     ["doc", "D-1", "docs", { doc: "D-1" }],
     ["entry", "INV-1", "money", { task: "INV-1" }],
-    // A deal lives on Clients' Deals tab, however a message, notice or search names it.
-    ["entry", "DL-1", "clients", { tab: "deals", task: "DL-1" }],
-    ["task", "DL-1", "clients", { tab: "deals", task: "DL-1" }],
+    // A deal's address under Clients, however a message, notice or search names it, forwards to
+    // its page in Prospects (`kinDealAddress`).
+    ["entry", "DL-1", "clients", { task: "DL-1" }],
+    ["task", "DL-1", "clients", { task: "DL-1" }],
   ] as const)("opens %s %s where it lives", (kind, key, place, search) => {
     expect(kinRecordPlace({ key, kind })).toEqual({
       to: KIN_PLACE_PATH[place],
@@ -65,7 +67,7 @@ describe("kinRecordPlace", () => {
 describe("kinSearchHitPlace", () => {
   it.each([
     ["work", "W-1", null, "tasks", { task: "W-1" }],
-    ["work", "DL-1", null, "clients", { tab: "deals", task: "DL-1" }],
+    ["work", "DL-1", null, "clients", { task: "DL-1" }],
     ["clients", "C-1", null, "clients", { client: "C-1" }],
     ["projects", "P-1", null, "clients", { project: "P-1" }],
     ["docs", "D-1", "s2", "docs", { doc: "D-1", section: "s2" }],
@@ -103,29 +105,22 @@ describe("kinSearchHitPlace", () => {
   });
 });
 
-describe("kinSearchDialogPlace", () => {
-  const hit = (kind: "work" | "invoices", key: string) => ({
-    kind,
-    key: KinRecordKey.make(key),
-    section: null,
-    clientKey: null,
-  });
-  const deal = { to: KIN_PLACE_PATH.clients, search: { tab: "deals", task: "DL-1" } };
-
+describe("kinDealAddress", () => {
+  const deal = KinRecordKey.make("DL-1");
   it.each([
-    // A deal lands on Clients' Deals tab, as the palette and a message link land it.
-    ["tasks", "clients", hit("work", "DL-1"), deal],
-    ["clients", "clients", hit("work", "DL-1"), deal],
-    ["clients", "projects", hit("work", "DL-1"), deal],
-    ["money", "clients", hit("invoices", "DL-1"), deal],
-    // Already on the Deals tab, it opens there over what is open.
-    ["clients", "deals", hit("work", "DL-1"), null],
-    // A task or a money entry opens over the place searched from.
-    ["tasks", "clients", hit("work", "W-1"), null],
-    ["clients", "clients", hit("work", "W-1"), null],
-    ["tasks", "clients", hit("invoices", "INV-1"), null],
-  ] as const)("from %s (%s tab) a hit %j leaves for %j", (place, tab, found, to) => {
-    expect(kinSearchDialogPlace({ place, tab }, found)).toEqual(to);
+    // The old Deals tab, with or without a deal open on it, and a deal opened over any place.
+    [{ tab: "deals" }, { to: KIN_SPACE_PATH, search: {} }],
+    [
+      { tab: "deals", task: deal },
+      { to: KIN_SPACE_PATH, search: { page: "deal", open: deal } },
+    ],
+    [{ task: deal }, { to: KIN_SPACE_PATH, search: { page: "deal", open: deal } }],
+    // Anything else stays where it is.
+    [{ task: KinRecordKey.make("W-1") }, null],
+    [{ tab: "projects" }, null],
+    [{}, null],
+  ] as const)("forwards %j to %j", (search, to) => {
+    expect(kinDealAddress(search)).toEqual(to);
   });
 });
 
@@ -166,8 +161,6 @@ describe("place addresses", () => {
         tab: "projects",
       },
     ],
-    // A deal opens over the Deals tab, which stays in the address.
-    ["clients", { tab: "deals" }, "/kin/$environmentId/$orgId/clients", { tab: "deals" }],
     ["docs", { doc: party, v: 2 }, "/kin/$environmentId/$orgId/docs", { doc: party, v: 2 }],
     // The Projects tab is the Clients place's alone, and a dialog closes as a task opens.
     [
