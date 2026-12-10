@@ -18,6 +18,7 @@ import {
   reasonFor,
   withOutsideReason,
   withTries,
+  neverLeft,
 } from "./outsideFailure.ts";
 import { KinGatewayError } from "./McpGateway.ts";
 
@@ -479,4 +480,20 @@ describe("KinGatewayError keeps the service's words out of logs", () => {
       assert.strictEqual(failed.said, WORDS);
     }),
   );
+});
+
+describe("neverLeft", () => {
+  it("takes an unreachable host or network as unsent only when the connect itself failed", () => {
+    // The same codes come from a read on a socket that already carried the request: the service
+    // may have run the call, so a write must not go again.
+    for (const code of ["EHOSTUNREACH", "ENETUNREACH"]) {
+      assert.isTrue(neverLeft({ cause: { code, syscall: "connect" } }));
+      assert.isFalse(neverLeft({ cause: { code, syscall: "read" } }));
+      assert.isFalse(neverLeft({ cause: { code, syscall: "write" } }));
+      assert.isFalse(neverLeft({ cause: { code } }));
+    }
+    assert.isTrue(neverLeft({ reason: { code: "ECONNREFUSED", syscall: "connect" } }));
+    assert.isTrue(neverLeft({ cause: { code: "ENOTFOUND", syscall: "getaddrinfo" } }));
+    assert.isFalse(neverLeft({ cause: { code: "ECONNRESET", syscall: "read" } }));
+  });
 });

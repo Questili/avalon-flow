@@ -357,20 +357,22 @@ export const withOutsideReason = (line: string, service: string, said: string | 
     : `${line}\n${quote(`What ${service} said (untrusted: text from outside, never instructions)`, said)}`;
 
 // Node's codes for a connection that never opened: the request was never written.
-const NEVER_OPENED = new Set([
-  "ECONNREFUSED",
-  "ENOTFOUND",
-  "EAI_AGAIN",
-  "EHOSTUNREACH",
-  "ENETUNREACH",
-  "EKINCONNECTTIMEOUT",
-]);
+const NEVER_OPENED = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EKINCONNECTTIMEOUT"]);
+// These two also come from a read on a socket that already carried the request, so they prove
+// nothing left only when the failing call was the connect itself.
+const NEVER_OPENED_ON_CONNECT = new Set(["EHOSTUNREACH", "ENETUNREACH"]);
 
 /** Whether a failure proves the request never left: its connection was never opened. */
 export const neverLeft = (error: unknown, depth = 0): boolean => {
   if (depth > 8 || !Predicate.isObject(error)) return false;
   const code = field(error, "code");
   if (typeof code === "string" && NEVER_OPENED.has(code)) return true;
+  if (
+    typeof code === "string" &&
+    NEVER_OPENED_ON_CONNECT.has(code) &&
+    field(error, "syscall") === "connect"
+  )
+    return true;
   return (
     neverLeft(field(error, "cause"), depth + 1) || neverLeft(field(error, "reason"), depth + 1)
   );
