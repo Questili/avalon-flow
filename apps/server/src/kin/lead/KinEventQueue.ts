@@ -35,7 +35,7 @@ import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { KinChatRepository, latestOwnTextAtSql } from "../chat/KinChatRepository.ts";
 import { chatSharedSql, historyFloor } from "../chat/sharing.ts";
 import { MINUTE_MS } from "../durations.ts";
-import { ownerLevelSql } from "../people/KinAccess.ts";
+import { ownerInChatSql } from "../people/KinAccess.ts";
 import { fillAskedChats, settleReviews, settleTriage } from "../github/askedFor.ts";
 import { PREPARE_EVENT_SQL, PREPARES_PER_TURN } from "../pulse/prepareSenses.ts";
 import * as Reach from "./Reach.ts";
@@ -156,19 +156,6 @@ const chatReader = (
 ) =>
   sql`${sql.literal(alias)}.org_id = ${orgId} AND ${sql.literal(alias)}.chat_id = ${chat}
     AND ${sql.literal(alias)}.principal_kind = 'person' AND ${sql.literal(alias)}.left_at IS NULL`;
-/**
- * `person` is owner level now and still in `chat`: the one test for the owner's place in an
- * agent's queue, for who may add to a running turn, and for a chat only teammates read. Owning
- * the agent or a chat's role never counts.
- */
-const ownerInChatSql = (
-  sql: SqlClient.SqlClient,
-  orgId: KinOrgId | Statement.Fragment,
-  chat: Statement.Fragment,
-  person: Statement.Fragment,
-) => sql`EXISTS (SELECT 1 FROM kin_chat_members oc WHERE oc.org_id = ${orgId}
-    AND oc.chat_id = ${chat} AND oc.principal_kind = 'person' AND oc.person_id = ${person}
-    AND oc.left_at IS NULL AND ${sql.literal(ownerLevelSql("oc.org_id", "oc.person_id"))})`;
 const teammateChatSql = (sql: SqlClient.SqlClient, input: AgentKey, chat: Statement.Fragment) =>
   sql`(EXISTS (SELECT 1 FROM kin_chat_members m WHERE ${chatReader(sql, input.orgId, "m", chat)})
     AND NOT EXISTS (SELECT 1 FROM kin_chat_members m WHERE ${chatReader(sql, input.orgId, "m", chat)}

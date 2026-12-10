@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as Statement from "effect/sql/Statement";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { typedSql } from "../chat/keySent.ts";
 
@@ -30,6 +31,20 @@ export const isOwnerLevelSql = (p: string) => `${accessSql(p)} IN ('owner', 'co_
 export const ownerLevelSql = (org: string, person: string) =>
   `EXISTS (SELECT 1 FROM kin_people ol WHERE ol.org_id = ${org} AND ol.person_id = ${person}
     AND ${isOwnerLevelSql("ol")})`;
+
+/**
+ * `person` is owner level now and still in `chat`: the one test for the owner's place in an
+ * agent's queue, who may add to a running turn, a chat only teammates read, and whose budget a
+ * turn uses and is charged to. Owning the agent or a chat's role never counts.
+ */
+export const ownerInChatSql = (
+  sql: SqlClient.SqlClient,
+  orgId: KinOrgId | Statement.Fragment,
+  chat: Statement.Fragment,
+  person: Statement.Fragment,
+) => sql`EXISTS (SELECT 1 FROM kin_chat_members oc WHERE oc.org_id = ${orgId}
+    AND oc.chat_id = ${chat} AND oc.principal_kind = 'person' AND oc.person_id = ${person}
+    AND oc.left_at IS NULL AND ${sql.literal(ownerLevelSql("oc.org_id", "oc.person_id"))})`;
 
 /**
  * SQL over a trusted `kin_chat_members` alias: the owner level made and runs this group, its
