@@ -14,14 +14,17 @@ export const run = Effect.fn("test.run")(function* (
   ordinal: number,
   userMessageId: string,
   continues?: string,
-  status: "queued" | "running" = "running",
+  status: "queued" | "running" | "completed" | "cancelled" = "running",
+  fresh = false,
 ) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`INSERT INTO orchestration_v2_projection_runs (run_id, thread_id, ordinal, provider,
       status, requested_at, payload_json)
     VALUES (${runId}, ${thread}, ${ordinal}, 'codex', ${status}, '',
       json_object('userMessageId', ${userMessageId},
-        'restartContinuationOfRunId', ${continues ?? null}))`;
+        'restartContinuationOfRunId', ${continues ?? null},
+        'startedAt', ${status === "queued" || status === "cancelled" ? null : ""},
+        'freshContext', json(${fresh ? "true" : "false"})))`;
 });
 
 const payloadOf = (createdBy: string, taskIds: ReadonlyArray<string> | undefined) =>

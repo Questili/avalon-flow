@@ -489,14 +489,33 @@ const decodeTaskIds = Schema.decodeUnknownOption(
 export const absorbFinishedTasks = Effect.fn("KinOutsideWork.absorbFinishedTasks")(
   function* (turn: { readonly orgId: KinOrgId; readonly wakeupId: string }) {
     const sql = yield* SqlClient.SqlClient;
-    // Finished-task notices on the thread whose run is this turn's (`wakeupOfRun`), plus one no
-    // wake-up owns: T3 started it by itself after the turn's run, so this turn's next run holds
+    // Finished-task notices on the thread whose run is this turn's (`wakeupOfRun`), plus any no
+    // wake-up owns that T3 started by itself in the turn's provider session: the session holds
     // its text. Still queued, it has reached nobody and stays out.
     const notices = yield* Effect.gen(function* () {
-      const [own] = yield* sql<{ threadId: string | null; ordinal: number | null }>`
-        SELECT w.thread_id AS "threadId", r.ordinal AS "ordinal" FROM kin_wakeups w
+      // Where the turn's session began: the last started fresh run up to its own (launch window
+      // as in `wakeupOfRuns`). Unknown counts the whole thread.
+      const [own] = yield* sql<{ threadId: string | null; since: number | null }>`
+        SELECT w.thread_id AS "threadId",
+          CASE WHEN r.ordinal IS NULL THEN NULL ELSE COALESCE((
+            SELECT MAX(f.ordinal) FROM orchestration_v2_projection_runs f
+            WHERE f.thread_id = w.thread_id AND f.ordinal <= r.ordinal
+              AND json_extract(f.payload_json, '$.freshContext') = 1
+              AND f.status NOT IN ('queued', 'preparing')
+              AND NOT (f.status = 'cancelled'
+                AND json_extract(f.payload_json, '$.startedAt') IS NULL
+                AND json_extract(f.payload_json, '$.restartContinuationOfRunId') IS NULL)
+          ), 0) END AS "since"
+        FROM kin_wakeups w
         LEFT JOIN orchestration_v2_projection_runs r
-          ON r.thread_id = w.thread_id AND r.run_id = w.run_id
+          ON r.thread_id = w.thread_id
+          AND r.run_id = COALESCE(w.run_id, (
+            SELECT first.run_id FROM orchestration_v2_projection_runs first
+            WHERE first.thread_id = w.thread_id
+              AND json_extract(first.payload_json, '$.userMessageId')
+                = 'kin-wakeup-msg:' || w.wakeup_id
+            ORDER BY first.ordinal LIMIT 1
+          ))
         WHERE w.org_id = ${turn.orgId} AND w.wakeup_id = ${turn.wakeupId}`;
       const threadId = own?.threadId ?? null;
       if (threadId === null) return [];
@@ -505,10 +524,15 @@ export const absorbFinishedTasks = Effect.fn("KinOutsideWork.absorbFinishedTasks
         taskIds: string | null;
         ordinal: number | null;
         status: string | null;
+        neverStarted: number;
       }>`
         SELECT m.run_id AS "runId",
           json_extract(m.payload_json, '$.delegatedCompletion.taskIds') AS "taskIds",
-          r.ordinal AS "ordinal", r.status AS "status"
+          r.ordinal AS "ordinal", r.status AS "status",
+          COALESCE(r.status IN ('queued', 'preparing') OR (r.status = 'cancelled'
+            AND json_extract(r.payload_json, '$.startedAt') IS NULL
+            AND json_extract(r.payload_json, '$.restartContinuationOfRunId') IS NULL), 0)
+            AS "neverStarted"
         FROM orchestration_v2_projection_messages m
         LEFT JOIN orchestration_v2_projection_runs r
           ON r.thread_id = m.thread_id AND r.run_id = m.run_id
@@ -523,12 +547,11 @@ export const absorbFinishedTasks = Effect.fn("KinOutsideWork.absorbFinishedTasks
           run,
           sql`w.org_id = ${turn.orgId} AND w.wakeup_id = ${turn.wakeupId}`,
         );
-        const started = notice.status !== "queued" && notice.status !== "preparing";
-        const after = (notice.ordinal ?? Infinity) > (own?.ordinal ?? -1);
+        const inSession = (notice.ordinal ?? Infinity) >= (own?.since ?? 0);
         const unowned =
           mine.length === 0 &&
-          started &&
-          after &&
+          notice.neverStarted === 0 &&
+          inSession &&
           (yield* wakeupOfRun(sql, run, sql`w.org_id = ${turn.orgId}`)).length === 0;
         if (mine.length > 0 || unowned) reached.push({ threadId, taskIds: notice.taskIds });
       }

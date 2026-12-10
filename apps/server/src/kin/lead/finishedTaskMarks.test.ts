@@ -144,6 +144,11 @@ it.effect(
       assert.isTrue(yield* outsideRead({ orgId, wakeupId: "w-claims" }));
       assert.strictEqual(yield* pageOf("w-claims"), "tap");
       assert.isFalse(yield* outsideRead({ orgId, wakeupId: "w-clean" }));
+      // Started under the wake-up that owns it, it is still not the clean turn's.
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed'
+        WHERE run_id = 'run-notice'`;
+      assert.strictEqual(yield* pageOf("w-clean"), "auto");
     }).pipe(Effect.provide(layer)),
 );
 
@@ -168,4 +173,45 @@ it.effect(
       yield* message("kin-rescue-msg:w-turn", "run-rescue", "system");
       assert.strictEqual(yield* pageOf("w-turn"), "tap");
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a marked notice T3 ran by itself before the turn's own run counts when the turn carries the session on",
+  () =>
+    Effect.gen(function* () {
+      yield* seedTasks;
+      yield* run("run-notice", 2, "notice-1", undefined, "completed");
+      yield* message("notice-1", "run-notice", "agent", ["read-task"]);
+      // The next turn's run carries the session on: it holds the task's text.
+      yield* wakeup("w-carried", "run-carried");
+      yield* run("run-carried", 3, "kin-wakeup-msg:w-carried");
+      yield* message("kin-wakeup-msg:w-carried", "run-carried", "system");
+      assert.strictEqual(yield* pageOf("w-carried"), "tap");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a marked notice T3 ran by itself before a turn that starts its session afresh is not that turn's",
+  () =>
+    Effect.gen(function* () {
+      yield* seedTasks;
+      yield* run("run-notice", 2, "notice-1", undefined, "completed");
+      yield* message("notice-1", "run-notice", "agent", ["read-task"]);
+      yield* wakeup("w-fresh", "run-fresh");
+      yield* run("run-fresh", 4, "kin-wakeup-msg:w-fresh", undefined, "running", true);
+      yield* message("kin-wakeup-msg:w-fresh", "run-fresh", "system");
+      assert.strictEqual(yield* pageOf("w-fresh"), "auto");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a marked notice cancelled before it started has reached nobody", () =>
+  Effect.gen(function* () {
+    yield* seedTasks;
+    yield* wakeup("w-turn", "run-own");
+    yield* run("run-own", 1, "kin-wakeup-msg:w-turn");
+    yield* message("kin-wakeup-msg:w-turn", "run-own", "system");
+    yield* run("run-notice", 2, "notice-1", undefined, "cancelled");
+    yield* message("notice-1", "run-notice", "agent", ["read-task"]);
+    assert.strictEqual(yield* pageOf("w-turn"), "auto");
+  }).pipe(Effect.provide(layer)),
 );
