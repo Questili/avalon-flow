@@ -2574,6 +2574,7 @@ it.effect("chases through the real memory lock without reading memory inside the
           readItem: (org, id, view) => spy("readItem", memory.readItem(org, id, view)),
           readItemQuietly: (org, id, view) =>
             spy("readItemQuietly", memory.readItemQuietly(org, id, view)),
+          items: (org, view) => spy("items", memory.items(org, view)),
         });
       }),
     ).pipe(

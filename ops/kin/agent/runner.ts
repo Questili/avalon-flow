@@ -22,6 +22,7 @@ import {
 import {
   DEFAULT_AGENT_ROOT,
   FrameReader,
+  FRAME_MAX_BYTES,
   MAX_ARGV_ENTRIES,
   SAFE_ENV_KEY_PATTERN,
   SAFE_ID_PATTERN,
@@ -82,6 +83,8 @@ const RESERVED_CHILD_ENV_KEYS = new Set<string>([
   "run_cwd",
   "arg_file",
   "arg",
+  "line",
+  "lines",
   "env_file",
   "KIN_CLEAR_NO_PROXY",
   "KIN_AGENT_ROOT",
@@ -686,14 +689,19 @@ export function buildSandboxConfig(input: BuildSandboxConfigInput): SandboxRunti
     rawDenyRead.push(NodePath.join(input.hostHome, ".config", "kin"));
   }
 
+  // Linux local mode keeps the runner's folder under homes/ and lets each run back into its own
+  // alone: its sockets and staged inputs are hidden from every other run.
+  const ownTmpUnderHomes = input.localMode && isLinux && input.runTmpDir !== undefined;
   const denyRead: string[] = [];
   for (const entry of rawDenyRead) {
-    for (const expanded of expandDenyAvoidingRunnerTmp(entry, input.runTmpDir)) {
-      denyRead.push(expanded);
-    }
+    const expanded = ownTmpUnderHomes
+      ? [entry]
+      : expandDenyAvoidingRunnerTmp(entry, input.runTmpDir);
+    for (const path of expanded) denyRead.push(path);
   }
 
   const allowRead: string[] = [input.workDir, input.homeDir];
+  if (ownTmpUnderHomes) allowRead.push(input.runTmpDir!);
   if (input.inThreadDir !== undefined) {
     allowRead.push(input.inThreadDir);
   }
@@ -779,21 +787,8 @@ function readOwnCgroupOomKills(): number | undefined {
   }
 }
 
-function createRunnerTmpDir(preferredBase: string, avoidHomeAndRoot: boolean): string {
+function createRunnerTmpDir(preferredBase: string): string {
   const resolved = NodePath.resolve(preferredBase);
-  const collidesWithDeny =
-    avoidHomeAndRoot &&
-    (resolved === "/home" ||
-      resolved.startsWith("/home/") ||
-      resolved === "/root" ||
-      resolved.startsWith("/root/") ||
-      resolved === "/run" ||
-      resolved.startsWith("/run/"));
-  if (collidesWithDeny) {
-    const shortDir = NodeFS.mkdtempSync("/tmp/kr-");
-    NodeFS.chmodSync(shortDir, 0o700);
-    return shortDir;
-  }
   NodeFS.mkdirSync(resolved, { recursive: true, mode: 0o700 });
   NodeFS.chmodSync(resolved, 0o700);
   const candidate = NodeFS.mkdtempSync(NodePath.join(resolved, "r-"));
@@ -806,6 +801,22 @@ function createRunnerTmpDir(preferredBase: string, avoidHomeAndRoot: boolean): s
     return shortDir;
   }
   return candidate;
+}
+
+/** srt's bridge sockets in the runner's folder are named in at most 34 bytes; Linux allows 107. */
+const LONGEST_SOCKET_NAME_BYTES = 34;
+
+/** Linux local mode: a folder under homes/, which every other run's sandbox hides. */
+function createHiddenRunnerTmpDir(homesRoot: string): string {
+  NodeFS.mkdirSync(homesRoot, { recursive: true, mode: 0o700 });
+  const dir = NodeFS.mkdtempSync(NodePath.join(homesRoot, "t-"));
+  if (dir.length + 1 + LONGEST_SOCKET_NAME_BYTES > 107) {
+    NodeFS.rmdirSync(dir);
+    throw new Error(
+      `The agent folder ${homesRoot} is too long a path for the run's sockets; set KIN_AGENT_ROOT to a shorter one`,
+    );
+  }
+  return dir;
 }
 
 async function startHostMcpBridge(
@@ -889,6 +900,14 @@ export function makeDirIn(dir: DirHandle, name: string): DirHandle {
   };
 }
 
+function realPathIfThere(target: string): string {
+  try {
+    return NodeFS.realpathSync(target);
+  } catch {
+    return target;
+  }
+}
+
 function closeDirHandle(dir: DirHandle | undefined): void {
   if (dir === undefined) return;
   try {
@@ -898,33 +917,92 @@ function closeDirHandle(dir: DirHandle | undefined): void {
   }
 }
 
+/** Linux's O_PATH: a handle on a folder itself, open even when the folder is mode 000. */
+const O_PATH_LINUX = 0o10000000;
+/** Deeper than this, a folder is moved up to the top before it's emptied: one handle per level. */
+const REMOVE_DEPTH = 64;
+
 /**
- * Removes a run's folder even when the run locked parts of it (`chmod 000`): restores the owner's
- * access to each folder first, never following a link. Runs only after the run's processes are gone.
+ * Removes a run's folder even when the run locked parts of it (`chmod 000`) or nests it past
+ * PATH_MAX. On Linux every step goes through a held handle (`/proc/self/fd/<n>/<name>`), so a
+ * process swapping a folder for a link mid-removal moves nothing outside: a link is unlinked,
+ * never followed, and only the held folder's own mode is changed.
  */
 export function removeTree(target: string): void {
-  const restore = (entry: string): void => {
-    let stat: NodeFS.Stats;
-    try {
-      stat = NodeFS.lstatSync(entry);
-    } catch {
-      return;
+  if (currentPlatform() !== "linux") {
+    removeTreeByPath(target);
+    return;
+  }
+  let top: number;
+  try {
+    top = NodeFS.openSync(target, O_PATH_LINUX | O_DIR_NOFOLLOW);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw err;
+  }
+  try {
+    let moved = 0;
+    const deepName = () => `.kin-deep-${moved++}`;
+    let left = emptyHeldDir(top, 0, deepName, top);
+    for (let pass = 1; left > 0; pass++) {
+      // A pass per folder moved up, plus a few: more means something keeps filling it.
+      if (pass > moved + 3) throw new Error(`${target} keeps filling up while it's removed`);
+      left = emptyHeldDir(top, 0, deepName, top);
     }
-    if (stat.isSymbolicLink() || !stat.isDirectory()) return;
-    try {
-      NodeFS.chmodSync(entry, 0o700);
-    } catch {
-      // Not ours to change; rmSync reports what it can't remove.
+  } finally {
+    NodeFS.closeSync(top);
+  }
+  NodeFS.rmdirSync(target);
+}
+
+/** Empties the folder `held` (an O_PATH handle); returns how many entries were still there. */
+function emptyHeldDir(held: number, depth: number, deepName: () => string, top: number): number {
+  const at = (fd: number, name?: string) =>
+    name === undefined ? `/proc/self/fd/${fd}` : `/proc/self/fd/${fd}/${name}`;
+  // chmod through the handle's own link changes the held folder, whatever its name is now.
+  NodeFS.chmodSync(at(held), 0o700);
+  const dir = NodeFS.openSync(at(held), NodeFS.constants.O_RDONLY | NodeFS.constants.O_DIRECTORY);
+  try {
+    const names = NodeFS.readdirSync(at(dir));
+    for (const name of names) {
+      const entry = at(dir, name);
+      let child: number;
+      try {
+        child = NodeFS.openSync(entry, O_PATH_LINUX | O_DIR_NOFOLLOW);
+      } catch {
+        // A file, a link, a socket, or gone: unlink never follows a link.
+        try {
+          NodeFS.unlinkSync(entry);
+        } catch {
+          // Gone already, or swapped for a folder: the next pass sees it.
+        }
+        continue;
+      }
+      try {
+        if (depth >= REMOVE_DEPTH) {
+          // Moving a folder to a new parent rewrites its "..": it must be writable first.
+          NodeFS.chmodSync(at(child), 0o700);
+          NodeFS.renameSync(entry, at(top, deepName()));
+          continue;
+        }
+        emptyHeldDir(child, depth + 1, deepName, top);
+      } finally {
+        NodeFS.closeSync(child);
+      }
+      try {
+        NodeFS.rmdirSync(entry);
+      } catch {
+        // Refilled or swapped meanwhile: the next pass sees it.
+      }
     }
-    let names: string[] = [];
-    try {
-      names = NodeFS.readdirSync(entry);
-    } catch {
-      return;
-    }
-    for (const name of names) restore(NodePath.join(entry, name));
-  };
-  restore(target);
+    return NodeFS.readdirSync(at(dir)).length;
+  } finally {
+    NodeFS.closeSync(dir);
+  }
+}
+
+/** Elsewhere Node has no handle-relative calls: no mode is changed, so a swapped link moves no mode. */
+function removeTreeByPath(target: string): void {
   NodeFS.rmSync(target, { recursive: true, force: true });
 }
 
@@ -977,10 +1055,7 @@ interface ExecutionCallbacks {
   readonly onStderr?: (chunk: Buffer) => void;
   readonly inheritStdio?: boolean;
   readonly attachStdin?: (write: (chunk: Buffer) => void, end: () => void) => void;
-  readonly attachControl?: (
-    signalChild: (sig: NodeJS.Signals) => void,
-    abortRun: () => void,
-  ) => void;
+  readonly attachControl?: (signalChild: (sig: NodeJS.Signals) => void) => void;
   /** The run's own result, reported before clean-up starts. */
   readonly onExit?: (result: ExecutionResult) => void;
 }
@@ -1000,15 +1075,19 @@ export async function executeRequest(
     readonly mcpPort: number;
     readonly bwrapVersion: string;
     readonly bwrapBin?: string | undefined;
+    /** Set by SIGTERM or the client leaving, at any moment: before, during or after setup. */
+    readonly abort?: AbortSignal | undefined;
   },
   callbacks: ExecutionCallbacks,
 ): Promise<ExecutionResult> {
   const platform = currentPlatform();
   const isLinux = platform === "linux";
 
-  const workRoot = NodePath.join(options.agentRoot, "work");
-  const homesRoot = NodePath.join(options.agentRoot, "homes");
-  const inRoot = NodePath.join(options.agentRoot, "in");
+  // Resolved once: every rule the sandbox gets names the real folders, whatever links lead there.
+  const agentRoot = realPathIfThere(options.agentRoot);
+  const workRoot = NodePath.join(agentRoot, "work");
+  const homesRoot = NodePath.join(agentRoot, "homes");
+  const inRoot = NodePath.join(agentRoot, "in");
   const workDir = NodePath.join(workRoot, req.thread);
 
   // Every clean-up step runs, last registered first; a failing step is logged, never thrown, so
@@ -1019,7 +1098,14 @@ export async function executeRequest(
   };
 
   let child: NodeChildProcess.ChildProcess | undefined;
-  let aborted = false;
+  const aborted = () => options.abort?.aborted === true;
+  const abortedResult: ExecutionResult = { code: null, signal: "SIGTERM", oomKilled: false };
+  const runAborted = new Error("the run was stopped before it started");
+  // Lets a SIGTERM or a closed socket that is already waiting run its handler, then checks.
+  const stopIfAborted = async (): Promise<void> => {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    if (aborted()) throw runAborted;
+  };
   const terminateChild = async (): Promise<void> => {
     if (!child || child.pid === undefined || child.exitCode !== null || child.signalCode !== null) {
       return;
@@ -1049,6 +1135,7 @@ export async function executeRequest(
   };
 
   try {
+    await stopIfAborted();
     NodeFS.mkdirSync(workRoot, { recursive: true, mode: 0o700 });
     try {
       NodeFS.mkdirSync(workDir, { mode: 0o700 });
@@ -1061,7 +1148,8 @@ export async function executeRequest(
     const realWorkDir = workPin.path;
     // Entered inside the sandbox (inside.sh): resolving it out here could follow a link that
     // another run of this thread swaps in before the run starts.
-    const cwdInWork = NodePath.join(realWorkDir, NodePath.relative(workDir, req.cwd));
+    const askedWorkDir = NodePath.join(options.agentRoot, "work", req.thread);
+    const cwdInWork = NodePath.join(realWorkDir, NodePath.relative(askedWorkDir, req.cwd));
 
     let inPin: PinnedDirHandle | undefined;
     if (NodeFS.existsSync(inRoot)) {
@@ -1073,7 +1161,10 @@ export async function executeRequest(
     }
 
     const preferredTmp = process.env.TMPDIR || "/tmp/kin-runner";
-    const runTmpDir = createRunnerTmpDir(preferredTmp, options.localMode && isLinux);
+    const runTmpDir =
+      options.localMode && isLinux
+        ? createHiddenRunnerTmpDir(homesRoot)
+        : createRunnerTmpDir(preferredTmp);
     atCleanUp("remove the runner's temporary folder", () => removeTree(runTmpDir));
     const mcpSockPath = NodePath.join(runTmpDir, "mcp.sock");
 
@@ -1135,6 +1226,7 @@ export async function executeRequest(
         if (bridge.exitCode === null) bridge.kill("SIGTERM");
       });
     }
+    await stopIfAborted();
 
     const hostNames = hostNamesForMachine(NodeOS.hostname());
     const extraAllowRead: string[] = [];
@@ -1148,7 +1240,7 @@ export async function executeRequest(
     const config = buildSandboxConfig({
       platform,
       localMode: options.localMode,
-      agentRoot: options.agentRoot,
+      agentRoot,
       hostHome: options.hostHome,
       workDir: realWorkDir,
       homeDir,
@@ -1185,11 +1277,12 @@ export async function executeRequest(
         await SandboxManager.reset();
       }
     });
+    await stopIfAborted();
 
     const enforcedEnv: Record<string, string> = {
       HOME: homeDir,
       TMPDIR: homeTmpDir,
-      PATH: buildChildToolchainPath(options.hostHome, options.localMode, options.agentRoot),
+      PATH: buildChildToolchainPath(options.hostHome, options.localMode, agentRoot),
       LANG: "C.UTF-8",
       DISABLE_AUTOUPDATER: "1",
       NODE_USE_ENV_PROXY: "1",
@@ -1257,6 +1350,7 @@ export async function executeRequest(
     }
 
     const beforeOom = isLinux ? readOwnCgroupOomKills() : undefined;
+    await stopIfAborted();
 
     atCleanUp("stop the run's processes", terminateChild);
     // Spawn bwrap with ONLY cleanHostEnv so request env (LD_PRELOAD, BASH_ENV, etc.)
@@ -1287,24 +1381,24 @@ export async function executeRequest(
       );
     }
 
-    callbacks.attachControl?.(
-      (sig) => {
-        if (spawned.pid === undefined) return;
+    callbacks.attachControl?.((sig) => {
+      if (spawned.pid === undefined) return;
+      try {
+        process.kill(-spawned.pid, sig);
+      } catch {
         try {
-          process.kill(-spawned.pid, sig);
+          spawned.kill(sig);
         } catch {
-          try {
-            spawned.kill(sig);
-          } catch {
-            // Already exited.
-          }
+          // Already exited.
         }
-      },
-      () => {
-        aborted = true;
-        void terminateChild();
-      },
+      }
+    });
+    const stopRun = () => void terminateChild();
+    options.abort?.addEventListener("abort", stopRun, { once: true });
+    atCleanUp("stop listening for an abort", () =>
+      options.abort?.removeEventListener("abort", stopRun),
     );
+    if (aborted()) stopRun();
 
     const exitResult = await new Promise<{
       code: number | null;
@@ -1335,14 +1429,17 @@ export async function executeRequest(
       process.stderr.write(`[kin-agent] run=${req.run} violation: ${v.line}\n`);
     }
 
-    const result: ExecutionResult = {
-      code: aborted ? null : exitResult.code,
-      signal: aborted ? "SIGTERM" : exitResult.signal,
-      oomKilled,
-    };
+    const result: ExecutionResult = aborted()
+      ? { ...abortedResult, oomKilled }
+      : { code: exitResult.code, signal: exitResult.signal, oomKilled };
     // The run's own result is reported before anything is cleaned up.
     callbacks.onExit?.(result);
     return result;
+  } catch (err) {
+    // srt's own SIGTERM handler cancels a setup step under way: after a stop, that's the stop.
+    if (err !== runAborted && !aborted()) throw err;
+    callbacks.onExit?.(abortedResult);
+    return abortedResult;
   } finally {
     for (const { label, step } of cleanUps.reverse()) {
       try {
@@ -1402,15 +1499,18 @@ async function runSocketMode(bwrapVersion: string, bwrapBin: string): Promise<vo
   let writeStdin: ((chunk: Buffer) => void) | undefined;
   let endStdin: (() => void) | undefined;
   let signalChild: ((sig: NodeJS.Signals) => void) | undefined;
-  let abortRun: (() => void) | undefined;
+  // Made before anything else, so a stop that comes during setup is still honoured.
+  const abort = new AbortController();
+  let running: Promise<unknown> | undefined;
   const pendingStdin: Array<Buffer | null> = [];
 
   await new Promise<void>((resolve) => {
     let settled = false;
+    // Never before the run's own clean-up is done.
     const finish = () => {
       if (settled) return;
       settled = true;
-      resolve();
+      void Promise.resolve(running).finally(resolve);
     };
 
     const failAndClose = (message: string) => {
@@ -1419,18 +1519,18 @@ async function runSocketMode(bwrapVersion: string, bwrapBin: string): Promise<vo
     };
 
     socket.on("close", () => {
-      abortRun?.();
+      abort.abort();
       finish();
     });
 
     // `systemctl stop` sends SIGTERM: stop the run and clean up as when the client leaves.
     process.once("SIGTERM", () => {
-      if (abortRun !== undefined) abortRun();
-      else socket.destroy();
+      abort.abort();
+      if (running === undefined) socket.destroy();
     });
 
     socket.on("error", () => {
-      abortRun?.();
+      abort.abort();
       finish();
     });
 
@@ -1451,9 +1551,17 @@ async function runSocketMode(bwrapVersion: string, bwrapBin: string): Promise<vo
               failAndClose(err instanceof Error ? err.message : String(err));
               return;
             }
-            void executeRequest(
+            running = executeRequest(
               req,
-              { localMode: false, agentRoot, hostHome, mcpPort, bwrapVersion, bwrapBin },
+              {
+                localMode: false,
+                agentRoot,
+                hostHome,
+                mcpPort,
+                bwrapVersion,
+                bwrapBin,
+                abort: abort.signal,
+              },
               {
                 onStarted: (pid) => send({ type: "started", pid }),
                 onStdout: (data) => send({ type: "stdout", data: data.toString("base64") }),
@@ -1467,9 +1575,8 @@ async function runSocketMode(bwrapVersion: string, bwrapBin: string): Promise<vo
                   }
                   pendingStdin.length = 0;
                 },
-                attachControl: (sig, abort) => {
+                attachControl: (sig) => {
                   signalChild = sig;
-                  abortRun = abort;
                 },
                 onExit: (result) =>
                   send({
@@ -1515,6 +1622,25 @@ async function runLocalMode(
   bwrapVersion: string,
   bwrapBin: string,
 ): Promise<number> {
+  // Listening before anything else, so a stop that comes during setup is still honoured.
+  const abort = new AbortController();
+  const onSig = () => abort.abort();
+  process.once("SIGTERM", onSig);
+  process.once("SIGINT", onSig);
+  try {
+    return await runLocalRequest(args, bwrapVersion, bwrapBin, abort.signal);
+  } finally {
+    process.removeListener("SIGTERM", onSig);
+    process.removeListener("SIGINT", onSig);
+  }
+}
+
+async function runLocalRequest(
+  args: ReadonlyArray<string>,
+  bwrapVersion: string,
+  bwrapBin: string,
+  abort: AbortSignal,
+): Promise<number> {
   let requestFile: string | undefined;
   let oomFile: string | undefined;
   const { own, trailing } = splitTrailingArgs(args);
@@ -1532,7 +1658,20 @@ async function runLocalMode(
   // Critique M6: read and immediately unlink the 0600 request file.
   let rawText: string;
   try {
-    rawText = NodeFS.readFileSync(requestFile, "utf8");
+    // The same bound a request over the socket has (one frame).
+    const fd = NodeFS.openSync(
+      requestFile,
+      NodeFS.constants.O_RDONLY | NodeFS.constants.O_NOFOLLOW,
+    );
+    try {
+      const size = NodeFS.fstatSync(fd).size;
+      if (size > FRAME_MAX_BYTES) {
+        throw new Error(`The request is ${size} bytes; at most ${FRAME_MAX_BYTES} are accepted`);
+      }
+      rawText = NodeFS.readFileSync(fd, "utf8");
+    } finally {
+      NodeFS.closeSync(fd);
+    }
   } finally {
     try {
       NodeFS.unlinkSync(requestFile);
@@ -1553,37 +1692,22 @@ async function runLocalMode(
 
   const req = validateRunRequest(parsed, { agentRoot, allowedExecutableRoots });
 
-  let abortRun: (() => void) | undefined;
-  const onSig = () => {
-    abortRun?.();
-  };
-  process.once("SIGTERM", onSig);
-  process.once("SIGINT", onSig);
-
-  try {
-    const result = await executeRequest(
-      req,
-      { localMode: true, agentRoot, hostHome, mcpPort, bwrapVersion, bwrapBin },
-      {
-        inheritStdio: true,
-        attachControl: (_sig, abort) => {
-          abortRun = abort;
-        },
-        onExit: (exited) => {
-          if (exited.oomKilled && oomFile) {
-            NodeFS.writeFileSync(oomFile, "1\n", { mode: 0o600 });
-          }
-        },
+  const result = await executeRequest(
+    req,
+    { localMode: true, agentRoot, hostHome, mcpPort, bwrapVersion, bwrapBin, abort },
+    {
+      inheritStdio: true,
+      onExit: (exited) => {
+        if (exited.oomKilled && oomFile) {
+          NodeFS.writeFileSync(oomFile, "1\n", { mode: 0o600 });
+        }
       },
-    );
-    if (result.code !== null) return result.code;
-    if (result.signal === "SIGKILL") return 137;
-    if (result.signal === "SIGTERM") return 143;
-    return 1;
-  } finally {
-    process.removeListener("SIGTERM", onSig);
-    process.removeListener("SIGINT", onSig);
-  }
+    },
+  );
+  if (result.code !== null) return result.code;
+  if (result.signal === "SIGKILL") return 137;
+  if (result.signal === "SIGTERM") return 143;
+  return 1;
 }
 
 async function main(): Promise<void> {

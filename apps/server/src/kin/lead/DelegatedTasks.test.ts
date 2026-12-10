@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import {
+  EventId,
   KinAgentId,
   NodeId,
   type OrchestrationV2Subagent,
@@ -10,9 +11,12 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import { liveThreadShell } from "../../mcp/McpToolAccess.testkit.ts";
 import { OrchestratorV2 } from "../../orchestration-v2/Orchestrator.ts";
@@ -181,4 +185,67 @@ it.effect(
       );
       assert.lengthOf(refused, 1);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a task's end that couldn't be charged at first is charged on a retry", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const repo = yield* Repository.KinChatRepository;
+    const chats = yield* Service.KinChatService;
+    const identity = yield* Identity.KinIdentity;
+    const { owner } = identity;
+    const agentId = KinAgentId.make("tech");
+    yield* repo.insertAgent({
+      orgId: owner.orgId,
+      agentId,
+      ownerPersonId: owner.personId,
+      displayName: "Tech lead",
+      role: "lead",
+      createdAt: at,
+    });
+    yield* identity.registerAgentThread({ orgId: owner.orgId, agentId, threadId: session });
+    const direct = yield* chats.createDirect(owner, { orgId: owner.orgId, agentId });
+    yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+      VALUES (${agentId}, ${owner.orgId}, 'Tech lead', 0, '{}', '[]', ${direct.chatId})`;
+
+    let attempts = 0;
+    const failed = yield* Deferred.make<void>();
+    const charged = yield* Deferred.make<ThreadId>();
+    yield* Layer.build(
+      DelegatedTasks.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.mock(KinBudget)({
+              chargeTask: (input) =>
+                attempts++ === 0
+                  ? Deferred.succeed(failed, undefined).pipe(
+                      Effect.andThen(Effect.die("invented database hiccup")),
+                    )
+                  : Deferred.succeed(charged, input.threadId).pipe(
+                      Effect.as({ day: "2026-11-16", units: 0 }),
+                    ),
+            }),
+            Layer.mock(ThreadManagement.ThreadManagementService)({
+              getThreadRecords: () =>
+                Effect.succeed({ providerTurns: [] } as unknown as OrchestrationV2ThreadProjection),
+              streamDomainEvents: Stream.make({
+                id: EventId.make("task-ended"),
+                threadId: session,
+                occurredAt: DateTime.makeUnsafe(0),
+                type: "subagent.updated" as const,
+                payload: task("completed"),
+              } as never).pipe(Stream.concat(Stream.never)),
+            }),
+            Layer.mock(OrchestratorV2)({
+              getThreadShell: (id) => Effect.succeed(liveThreadShell(id)),
+            }),
+          ),
+        ),
+      ),
+    );
+    yield* Deferred.await(failed);
+    yield* TestClock.adjust("1 second");
+    assert.strictEqual(attempts, 2);
+    assert.strictEqual(yield* Deferred.await(charged), child);
+  }).pipe(Effect.provide(layer)),
 );

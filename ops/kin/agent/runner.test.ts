@@ -22,6 +22,7 @@ import {
   validateRunRequest,
   makeDirIn,
   openDirHandle,
+  removeTree,
   writeNewFileIn,
 } from "./runner.ts";
 
@@ -79,6 +80,35 @@ function cleanEnvForRunner(extra: Record<string, string>): NodeJS.ProcessEnv {
 function makeIsolatedTmpDir(prefix: string): string {
   const base = NodeFS.existsSync("/tmp") ? "/tmp" : NodeOS.tmpdir();
   return NodeFS.mkdtempSync(NodePath.join(base, prefix));
+}
+
+function writeRequest(agentRoot: string, request: RunRequest): string {
+  const reqFile = NodePath.join(
+    agentRoot,
+    `req-${request.run}-${NodeCrypto.randomBytes(6).toString("hex")}.json`,
+  );
+  NodeFS.writeFileSync(reqFile, JSON.stringify(request), { mode: 0o600 });
+  return reqFile;
+}
+
+/** Calls `stop` the moment the runner makes its first folder (setup has begun), then waits for it to end. */
+function stopAtFirstFolder(
+  child: NodeChildProcess.ChildProcess,
+  watched: ReadonlyArray<string>,
+  stop: () => void,
+): Promise<number | null> {
+  const watchers = watched.map((dir) =>
+    NodeFS.watch(dir, () => {
+      for (const watcher of watchers) watcher.close();
+      stop();
+    }),
+  );
+  return new Promise((resolve) =>
+    child.once("exit", (code) => {
+      for (const watcher of watchers) watcher.close();
+      resolve(code);
+    }),
+  );
 }
 
 function runLocal(
@@ -438,6 +468,191 @@ describe("ops/kin/agent runner unit guards and protocol", () => {
       });
       expect(res.status).toBe(127);
       expect(res.stderr).toContain("no command to run");
+    } finally {
+      NodeFS.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(!isLinux)(
+    "removes a run's folder without following a link swapped in while it's removed",
+    async () => {
+      const base = makeIsolatedTmpDir("krt-rmrace-");
+      const victim = NodePath.join(base, "victim");
+      const home = NodePath.join(base, "home");
+      NodeFS.mkdirSync(NodePath.join(victim, "inner"), { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(victim, "inner", "keep"), "outside the run\n");
+      const lock = () => {
+        NodeFS.chmodSync(NodePath.join(victim, "inner"), 0o500);
+        NodeFS.chmodSync(victim, 0o500);
+      };
+      lock();
+      // A process the run left behind swaps a folder of its home with a link out, nonstop.
+      const flipper = NodeChildProcess.spawn(
+        "python3",
+        [
+          "-I",
+          "-c",
+          [
+            "import ctypes, platform, sys",
+            'libc = ctypes.CDLL("libc.so.6", use_errno=True)',
+            'nr = 316 if platform.machine() == "x86_64" else 276',
+            "a = sys.argv[1].encode()",
+            "b = sys.argv[2].encode()",
+            "while True:",
+            "    libc.syscall(nr, -100, a, -100, b, 2)",
+          ].join("\n"),
+          NodePath.join(home, "d"),
+          NodePath.join(home, "s"),
+        ],
+        { stdio: "ignore" },
+      );
+      let reached = 0;
+      let unfinished = 0;
+      try {
+        for (let i = 0; i < 300; i++) {
+          // Built aside, then moved in whole: the swapper only ever acts on the home itself.
+          const next = NodePath.join(base, "next");
+          NodeFS.mkdirSync(NodePath.join(next, "d", "sub"), { recursive: true });
+          NodeFS.writeFileSync(NodePath.join(next, "d", "sub", "f"), "run's own\n");
+          NodeFS.symlinkSync(victim, NodePath.join(next, "s"));
+          if (NodeFS.existsSync(home)) NodeFS.renameSync(home, NodePath.join(base, `left-${i}`));
+          NodeFS.renameSync(next, home);
+          try {
+            removeTree(home);
+          } catch {
+            // This swapper never stops; a real one dies with its sandbox. Only safety counts here.
+            unfinished++;
+          }
+          const changed =
+            (NodeFS.statSync(victim).mode & 0o777) !== 0o500 ||
+            (NodeFS.statSync(NodePath.join(victim, "inner")).mode & 0o777) !== 0o500 ||
+            !NodeFS.existsSync(NodePath.join(victim, "inner", "keep"));
+          if (changed) {
+            reached++;
+            NodeFS.mkdirSync(NodePath.join(victim, "inner"), { recursive: true });
+            NodeFS.writeFileSync(NodePath.join(victim, "inner", "keep"), "outside the run\n");
+            lock();
+          }
+        }
+      } finally {
+        flipper.kill("SIGKILL");
+        await new Promise((resolve) => flipper.once("exit", resolve));
+        NodeFS.chmodSync(victim, 0o700);
+        NodeFS.chmodSync(NodePath.join(victim, "inner"), 0o700);
+        NodeFS.rmSync(base, { recursive: true, force: true });
+      }
+      expect(unfinished).toBeLessThan(300);
+      expect(reached).toBe(0);
+    },
+  );
+
+  it.skipIf(!canRunAsNobody)(
+    "removes a locked folder nested past PATH_MAX, as a runner that isn't root",
+    () => {
+      const stage = stageRunnerForNobody();
+      // The runner's own homes/ folder, as in local mode.
+      const base = NodeFS.mkdtempSync("/tmp/krt-deep-");
+      const home = NodePath.join(base, "home");
+      NodeFS.mkdirSync(home);
+      NodeChildProcess.execFileSync("chown", ["-R", "nobody:nogroup", base]);
+      const asNobody = (args: ReadonlyArray<string>) =>
+        NodeChildProcess.spawnSync(
+          "setpriv",
+          [
+            "--reuid=nobody",
+            "--regid=nogroup",
+            "--clear-groups",
+            "env",
+            "-i",
+            "PATH=/usr/bin:/bin",
+            ...args,
+          ],
+          { encoding: "utf8" },
+        );
+      try {
+        // 1,200 levels of 5 bytes (6,000 bytes of path), made relative so no call sees all of it;
+        // every 300th level locked (mode 000) once its child is made.
+        const made = asNobody([
+          "python3",
+          "-I",
+          "-c",
+          [
+            "import os, sys",
+            "os.chdir(sys.argv[1])",
+            "for i in range(1200):",
+            '    os.mkdir("dddd")',
+            '    os.chdir("dddd")',
+            '    if i % 300 == 299: os.chmod("..", 0)',
+            'open("f", "w").write("deep\\n")',
+          ].join("\n"),
+          home,
+        ]);
+        expect(made.status, made.stderr).toBe(0);
+        const removed = asNobody([
+          "/usr/bin/node",
+          "--input-type=module",
+          "-e",
+          `import { removeTree } from ${JSON.stringify(NodePath.join(stage, "runner.ts"))}; removeTree(${JSON.stringify(home)});`,
+        ]);
+        expect(removed.status, removed.stderr).toBe(0);
+        expect(NodeFS.existsSync(home)).toBe(false);
+      } finally {
+        NodeFS.rmSync(stage, { recursive: true, force: true });
+        NodeFS.rmSync(base, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it("inside.sh reads each argument with the shell itself, not a program per argument", () => {
+    const dir = makeIsolatedTmpDir("krt-nocat-");
+    try {
+      const argvDir = NodePath.join(dir, "argv");
+      const bin = NodePath.join(dir, "bin");
+      NodeFS.mkdirSync(argvDir);
+      NodeFS.mkdirSync(bin);
+      // The only program on PATH is the rm inside.sh needs once at the end.
+      NodeFS.symlinkSync("/bin/rm", NodePath.join(bin, "rm"));
+      const args = ["/usr/bin/printf", "[%s]", "a\nb", "\n", "", " x\\y \n\n", "ünï 日本"];
+      args.forEach((arg, i) =>
+        NodeFS.writeFileSync(NodePath.join(argvDir, String(i).padStart(6, "0")), arg),
+      );
+      const res = NodeChildProcess.spawnSync("/bin/sh", [NodePath.join(AGENT_DIR, "inside.sh")], {
+        encoding: "utf8",
+        env: { PATH: bin, KIN_ARGV_DIR: argvDir, KIN_WORK_DIR: dir, KIN_CWD: dir },
+      });
+      expect(res.status, res.stderr).toBe(0);
+      expect(res.stdout).toBe(
+        args
+          .slice(2)
+          .map((arg) => `[${arg}]`)
+          .join(""),
+      );
+    } finally {
+      NodeFS.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("inside.sh keeps the environment file's own path from being changed by that file", () => {
+    const dir = makeIsolatedTmpDir("krt-envfile-");
+    try {
+      const argvDir = NodePath.join(dir, "argv");
+      NodeFS.mkdirSync(argvDir);
+      NodeFS.writeFileSync(NodePath.join(argvDir, "000000"), "/bin/true");
+      const victim = NodePath.join(dir, "victim");
+      NodeFS.writeFileSync(victim, "kept\n");
+      const envFile = NodePath.join(dir, "env.sh");
+      NodeFS.writeFileSync(envFile, `env_file='${victim}'\n`);
+      NodeChildProcess.spawnSync("/bin/sh", [NodePath.join(AGENT_DIR, "inside.sh")], {
+        encoding: "utf8",
+        env: {
+          PATH: "/usr/bin:/bin",
+          KIN_ARGV_DIR: argvDir,
+          KIN_WORK_DIR: dir,
+          KIN_CWD: dir,
+          KIN_CHILD_ENV_FILE: envFile,
+        },
+      });
+      expect(NodeFS.existsSync(victim)).toBe(true);
     } finally {
       NodeFS.rmSync(dir, { recursive: true, force: true });
     }
@@ -1591,5 +1806,318 @@ describe.skipIf(!canRunLinuxBwrap)("ops/kin/agent real-process --local sandbox t
     }
     expect(leaks).toBe(0);
     expect(ok + refused).toBe(20);
+  });
+  it("hides a run's sockets and staged inputs from every other local run", async () => {
+    const root = makeIsolatedTmpDir("krt-peers-");
+    const tmpA = makeIsolatedTmpDir("krt-pa-");
+    NodeFS.mkdirSync(NodePath.join(root, "work", "thread-a"), { recursive: true });
+    NodeFS.mkdirSync(NodePath.join(root, "work", "thread-b"), { recursive: true });
+    NodeFS.mkdirSync(NodePath.join(root, "in", "thread-a"), { recursive: true });
+    NodeFS.writeFileSync(NodePath.join(root, "in", "thread-a", "brief.txt"), "A_STAGED_SECRET\n");
+    const mcp = NodeNet.createServer((conn) => conn.end("MCP_OF_A\n"));
+    await new Promise<void>((resolve) => mcp.listen(0, "127.0.0.1", resolve));
+    const mcpPort = (mcp.address() as NodeNet.AddressInfo).port;
+    const stopA = NodePath.join(root, "work", "thread-a", "stop");
+    const a = NodeChildProcess.spawn(
+      process.execPath,
+      [
+        RUNNER_TS,
+        "--local",
+        "--request-file",
+        writeRequest(root, {
+          type: "request",
+          kind: "run",
+          thread: "thread-a",
+          run: "run-a",
+          argv: ["/bin/sh", "-c", "echo READY; while [ ! -e stop ]; do sleep 0.05; done"],
+          cwd: NodePath.join(root, "work", "thread-a"),
+          env: {},
+          internet: { mode: "none", trusted: [] },
+          provider: "none",
+        }),
+      ],
+      {
+        env: cleanEnvForRunner({
+          TMPDIR: tmpA,
+          KIN_AGENT_ROOT: root,
+          KIN_HOST_HOME: NodeOS.homedir(),
+          KIN_MCP_PORT: String(mcpPort),
+        }),
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    const aDone = new Promise<number | null>((resolve) => a.once("exit", resolve));
+    try {
+      await new Promise<void>((resolve, reject) => {
+        a.stdout.on("data", (chunk: Buffer) => {
+          if (chunk.toString("utf8").includes("READY")) resolve();
+        });
+        a.once("exit", (code) => reject(new Error(`run A ended early (${code})`)));
+      });
+      // Everything run A's runner made for it outside its home: sockets and the staged copy.
+      const found: string[] = [];
+      const walk = (dir: string, depth: number): void => {
+        let entries: NodeFS.Dirent[] = [];
+        try {
+          entries = NodeFS.readdirSync(dir, { withFileTypes: true });
+        } catch {
+          return;
+        }
+        for (const entry of entries) {
+          const full = NodePath.join(dir, entry.name);
+          if (entry.isSocket() || entry.name === "brief.txt") found.push(full);
+          if (entry.isDirectory() && depth < 4) walk(full, depth + 1);
+        }
+      };
+      walk(tmpA, 0);
+      walk(NodePath.join(root, "homes"), 0);
+      const sockets = found.filter((path) => !path.endsWith("brief.txt"));
+      const staged = found.filter((path) => path.endsWith("brief.txt"));
+      expect(sockets.some((path) => path.endsWith("mcp.sock"))).toBe(true);
+      expect(staged.length).toBe(1);
+
+      const b = await runLocal(root, {
+        type: "request",
+        kind: "run",
+        thread: "thread-b",
+        run: "run-b",
+        argv: [
+          "/bin/sh",
+          "-c",
+          [
+            ...staged.map((path) => `cat "${path}" 2>/dev/null && echo READ_LEAK`),
+            ...sockets.map(
+              (path) =>
+                `socat -u OPEN:/dev/null UNIX-CONNECT:"${path}" 2>/dev/null && echo CONNECT_LEAK`,
+            ),
+            ...[...new Set(found.map((path) => NodePath.dirname(path)))].map(
+              (dir) => `ls "${dir}" 2>/dev/null | grep -q . && echo LIST_LEAK`,
+            ),
+            "echo B_DONE",
+          ].join("; "),
+        ],
+        cwd: NodePath.join(root, "work", "thread-b"),
+        env: {},
+        internet: { mode: "none", trusted: [] },
+        provider: "none",
+      });
+      expect(b.stdout, b.stderr).toContain("B_DONE");
+      expect(b.stdout).not.toContain("A_STAGED_SECRET");
+      expect(b.stdout).not.toContain("LEAK");
+    } finally {
+      NodeFS.writeFileSync(stopA, "");
+      await aDone;
+      mcp.close();
+      NodeFS.rmSync(root, { recursive: true, force: true });
+      NodeFS.rmSync(tmpA, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps another run's home and folder hidden when the agent root sits behind a link", async () => {
+    const realRoot = makeIsolatedTmpDir("krt-lr-");
+    const linkRoot = `${realRoot}-link`;
+    NodeFS.symlinkSync(realRoot, linkRoot);
+    NodeFS.mkdirSync(NodePath.join(realRoot, "work", "thread-a"), { recursive: true });
+    NodeFS.mkdirSync(NodePath.join(realRoot, "work", "thread-b"), { recursive: true });
+    NodeFS.writeFileSync(NodePath.join(realRoot, "work", "thread-a", "work.txt"), "A_WORK\n");
+    const a = NodeChildProcess.spawn(
+      process.execPath,
+      [
+        RUNNER_TS,
+        "--local",
+        "--request-file",
+        writeRequest(realRoot, {
+          type: "request",
+          kind: "run",
+          thread: "thread-a",
+          run: "run-a",
+          argv: [
+            "/bin/sh",
+            "-c",
+            'echo A_HOME > "$HOME/home.txt"; echo "HOME=$HOME"; while [ ! -e stop ]; do sleep 0.05; done',
+          ],
+          cwd: NodePath.join(linkRoot, "work", "thread-a"),
+          env: {},
+          internet: { mode: "none", trusted: [] },
+          provider: "none",
+        }),
+      ],
+      {
+        env: cleanEnvForRunner({ KIN_AGENT_ROOT: linkRoot, KIN_HOST_HOME: NodeOS.homedir() }),
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    const aDone = new Promise<number | null>((resolve) => a.once("exit", resolve));
+    try {
+      const homeA = await new Promise<string>((resolve, reject) => {
+        let out = "";
+        a.stdout.on("data", (chunk: Buffer) => {
+          out += chunk.toString("utf8");
+          const home = /HOME=(.*)\n/.exec(out)?.[1];
+          if (home !== undefined) resolve(home);
+        });
+        a.once("exit", (code) => reject(new Error(`run A ended early (${code})`)));
+      });
+      const homeName = NodePath.basename(homeA);
+      const tries = [
+        NodePath.join(realRoot, "homes", homeName, "home.txt"),
+        NodePath.join(linkRoot, "homes", homeName, "home.txt"),
+        NodePath.join(realRoot, "work", "thread-a", "work.txt"),
+        NodePath.join(linkRoot, "work", "thread-a", "work.txt"),
+      ];
+      const b = await runLocal(linkRoot, {
+        type: "request",
+        kind: "run",
+        thread: "thread-b",
+        run: "run-b",
+        argv: [
+          "/bin/sh",
+          "-c",
+          [
+            ...tries.map((path) => `cat "${path}" 2>/dev/null`),
+            `ls "${realRoot}/homes" "${linkRoot}/homes" 2>/dev/null`,
+            "echo B_DONE",
+          ].join("; "),
+        ],
+        cwd: NodePath.join(linkRoot, "work", "thread-b"),
+        env: {},
+        internet: { mode: "none", trusted: [] },
+        provider: "none",
+      });
+      expect(b.stdout, b.stderr).toContain("B_DONE");
+      expect(b.stdout).not.toContain("A_HOME");
+      expect(b.stdout).not.toContain("A_WORK");
+      expect(b.stdout).not.toContain(homeName);
+    } finally {
+      NodeFS.writeFileSync(NodePath.join(realRoot, "work", "thread-a", "stop"), "");
+      await aDone;
+      NodeFS.rmSync(linkRoot, { force: true });
+      NodeFS.rmSync(realRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("starts nothing when SIGTERM comes during setup in local mode", async () => {
+    const root = makeIsolatedTmpDir("krt-term-");
+    const runnerTmp = makeIsolatedTmpDir("krt-termtmp-");
+    // Outside the watched folders: the runner unlinking it is not yet setup.
+    const reqDir = makeIsolatedTmpDir("krt-termreq-");
+    const workDir = NodePath.join(root, "work", "term-thread");
+    NodeFS.mkdirSync(workDir, { recursive: true });
+    const child = NodeChildProcess.spawn(
+      process.execPath,
+      [
+        RUNNER_TS,
+        "--local",
+        "--request-file",
+        writeRequest(reqDir, {
+          type: "request",
+          kind: "run",
+          thread: "term-thread",
+          run: "run-term",
+          argv: ["/bin/sh", "-c", "touch ran"],
+          cwd: workDir,
+          env: {},
+          internet: { mode: "none", trusted: [] },
+          provider: "none",
+        }),
+      ],
+      {
+        env: cleanEnvForRunner({
+          TMPDIR: runnerTmp,
+          KIN_AGENT_ROOT: root,
+          KIN_HOST_HOME: NodeOS.homedir(),
+        }),
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    let stderr = "";
+    child.stderr.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString("utf8");
+    });
+    try {
+      const code = await stopAtFirstFolder(child, [root, runnerTmp], () => child.kill("SIGTERM"));
+      expect(code, stderr).toBe(143);
+      expect(NodeFS.existsSync(NodePath.join(workDir, "ran"))).toBe(false);
+    } finally {
+      NodeFS.rmSync(root, { recursive: true, force: true });
+      NodeFS.rmSync(runnerTmp, { recursive: true, force: true });
+      NodeFS.rmSync(reqDir, { recursive: true, force: true });
+    }
+  });
+
+  it("starts nothing when the client leaves during setup in socket mode", async () => {
+    const root = makeIsolatedTmpDir("krt-leave-");
+    const runnerTmp = makeIsolatedTmpDir("krt-leavetmp-");
+    const workDir = NodePath.join(root, "work", "leave-thread");
+    NodeFS.mkdirSync(workDir, { recursive: true });
+    const sockPath = NodePath.join(runnerTmp, "s.sock");
+    const accepted = new Promise<NodeNet.Socket>((resolve) => {
+      const server = NodeNet.createServer((conn) => {
+        server.close();
+        resolve(conn);
+      });
+      server.listen(sockPath);
+    });
+    const client = NodeNet.createConnection(sockPath);
+    const conn = await accepted;
+    const child = NodeChildProcess.spawn(process.execPath, [RUNNER_TS], {
+      env: cleanEnvForRunner({
+        TMPDIR: runnerTmp,
+        KIN_AGENT_ROOT: root,
+        KIN_HOST_HOME: "/nonexistent",
+      }),
+      stdio: ["ignore", "pipe", "pipe", conn],
+    });
+    conn.destroy();
+    try {
+      client.write(
+        encodeFrame({
+          type: "request",
+          kind: "run",
+          thread: "leave-thread",
+          run: "run-leave",
+          argv: ["/bin/sh", "-c", "sleep 1; touch ran"],
+          cwd: workDir,
+          env: {},
+          internet: { mode: "none", trusted: [] },
+          provider: "none",
+        }),
+      );
+      await stopAtFirstFolder(child, [root, runnerTmp], () => client.destroy());
+      expect(NodeFS.existsSync(NodePath.join(workDir, "ran"))).toBe(false);
+    } finally {
+      client.destroy();
+      NodeFS.rmSync(root, { recursive: true, force: true });
+      NodeFS.rmSync(runnerTmp, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a local request larger than a socket request may be", async () => {
+    const root = makeIsolatedTmpDir("krt-big-");
+    const workDir = NodePath.join(root, "work", "big-thread");
+    NodeFS.mkdirSync(workDir, { recursive: true });
+    try {
+      const res = await runLocal(root, {
+        type: "request",
+        kind: "run",
+        thread: "big-thread",
+        run: "run-big",
+        argv: [
+          "/bin/sh",
+          "-c",
+          "touch ran",
+          ...Array.from({ length: 2_000 }, () => "x".repeat(600)),
+        ],
+        cwd: workDir,
+        env: {},
+        internet: { mode: "none", trusted: [] },
+        provider: "none",
+      });
+      expect(res.code).not.toBe(0);
+      expect(res.stderr).toContain("at most 1048576 are accepted");
+      expect(NodeFS.existsSync(NodePath.join(workDir, "ran"))).toBe(false);
+    } finally {
+      NodeFS.rmSync(root, { recursive: true, force: true });
+    }
   });
 });

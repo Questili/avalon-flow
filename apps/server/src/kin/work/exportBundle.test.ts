@@ -36,6 +36,8 @@ const at = "2026-11-11T00:00:00.000Z";
 const NOW = Date.parse("2026-11-12T06:00:00.000Z");
 const CANARY = "CANARY-SECRET-7f3a";
 const ATTACHMENT = "kin-chat-docs-00000000-0000-4000-8000-000000000001-png";
+const GONE = "kin-chat-docs-00000000-0000-4000-8000-000000000002-png";
+const UNREADABLE = "kin-chat-docs-00000000-0000-4000-8000-000000000003-png";
 
 const layer = KinImport.layer.pipe(
   Layer.provideMerge(KinRecords.layer),
@@ -259,11 +261,14 @@ describe("Download everything", () => {
         VALUES (${from}, 'doc1', 1, 'Old words.', 'Brand guide', 'created', '', '[]', 'person',
           'owner', 'test:v1', ${NOW}), (${from}, 'doc1', 2, 'Use the blue. kin-file:x', 'Brand guide',
           'edited', '', '[]', 'person', 'owner', 'test:v2', ${NOW})`;
+      // Beside it, a picture gone from disk and one that can't be read: the zip says so.
       yield* sql`INSERT INTO kin_doc_files (org_id, record_id, attachment_id, created_at)
-        VALUES (${from}, 'doc1', ${ATTACHMENT}, ${NOW})`;
+        VALUES (${from}, 'doc1', ${ATTACHMENT}, ${NOW}), (${from}, 'doc1', ${GONE}, ${NOW}),
+          (${from}, 'doc1', ${UNREADABLE}, ${NOW})`;
       const { attachmentsDir } = yield* ServerConfig.ServerConfig;
       NodeFS.mkdirSync(attachmentsDir, { recursive: true });
       NodeFS.writeFileSync(NodePath.join(attachmentsDir, `${ATTACHMENT}.png`), "invented png");
+      NodeFS.mkdirSync(NodePath.join(attachmentsDir, `${UNREADABLE}.png`));
 
       // Secrets the host keeps beside the company's records.
       yield* sql`INSERT INTO kin_push_devices (org_id, token, person_id, platform, aps_environment,
@@ -349,7 +354,15 @@ describe("Download everything", () => {
           "contacts.jsonl",
           "docs/D-1 Brand guide.md",
           `docs/D-1/${ATTACHMENT}.png`,
+          `docs/D-1/${UNREADABLE}.png`,
+          "MISSING.txt",
         ],
+      );
+      assert.strictEqual(
+        zip.get("MISSING.txt")!.toString(),
+        "These files belong in this export but aren't fully in it:\n\n" +
+          `docs/D-1/${GONE}  not found on this computer\n` +
+          `docs/D-1/${UNREADABLE}.png  couldn't be read; the copy here is cut short\n`,
       );
       const said = "2026-11-12T06:00:00.000Z";
       assert.deepStrictEqual(JSON.parse(zip.get("comments.jsonl")!.toString()), {

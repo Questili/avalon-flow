@@ -99,7 +99,7 @@ import {
   WEEKLY_RULE,
 } from "../pulse/weekly.ts";
 import { OFFERINGS_NONE, offeringsArchived, offeringsPromptIndex } from "../work/offerings.ts";
-import { playbookIndex } from "../work/playbooks.ts";
+import { playbookIndex, playbooksNotListed } from "../work/playbooks.ts";
 import { issuedNumber } from "../work/recordRows.ts";
 import { billTurn } from "../work/billTurn.ts";
 import {
@@ -161,7 +161,7 @@ import {
   undoneTurnText,
 } from "../questions/openQuestions.ts";
 import { askTurnText, inheritAskPrivacy, openAskLines } from "../questions/KinAsks.ts";
-import { heldResultShown } from "./cardTapDeliveries.ts";
+import { heldResultShown, LATE_NOTICE_PREFIX, lateNoticeId } from "./cardTapDeliveries.ts";
 /** A lead with no finished wake-up yet reads the last day's reactions. */
 import { DAY_MS as FEEDBACK_FIRST_WINDOW_MS } from "../durations.ts";
 import { approvedTurnText } from "../questions/sentUpDraft.ts";
@@ -1614,6 +1614,32 @@ export class KinLeadPrompt extends Context.Service<
           { orgId, agentId, wakeupId: input.wakeupId, ownerOnly },
           follows,
         ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+        // A scheduled run or card tap that waited past its time: the person was told it's late.
+        const late =
+          events.length > silent
+            ? yield* sql<{ messageId: string }>`SELECT message_id AS "messageId"
+                FROM kin_messages WHERE org_id = ${orgId} AND message_id IN ${sql.in(
+                  input.events.map((event) => lateNoticeId(event.eventId)),
+                )}`.pipe(
+                Effect.catch(readFailed("Kin late notices unavailable")),
+                Effect.map((rows) => rows ?? []),
+              )
+            : [];
+        if (late.length > 0)
+          events.push(lateLine(late.map((row) => row.messageId.slice(LATE_NOTICE_PREFIX.length))));
+        // Later runs of the same schedule that came due while this one waited, folded into it.
+        const folded =
+          events.length > silent
+            ? yield* sql<{ eventId: string; n: number }>`SELECT event_id AS "eventId",
+                  json_extract(json, '$._folded') AS n
+                FROM kin_events WHERE org_id = ${orgId} AND event_id IN ${sql.in(
+                  input.events.map((event) => event.eventId),
+                )} AND json_extract(json, '$._folded') > 0`.pipe(
+                Effect.catch(readFailed("Kin folded runs unavailable")),
+                Effect.map((rows) => rows ?? []),
+              )
+            : [];
+        for (const row of folded) events.push(coversLine(row.eventId, row.n));
         if (outsideLine !== undefined && events.length > 0) events.unshift(outsideLine);
         return {
           events,
@@ -2493,7 +2519,7 @@ export class KinLeadPrompt extends Context.Service<
               Effect.provideService(SqlClient.SqlClient, sql),
               Effect.catch(readFailed("Kin playbook index unavailable")),
             )
-          : [];
+          : { shown: [], more: 0 };
         // Watched numbers are owner level until shared: asked as numbers_read asks, else none.
         const numbers = ownerOnly
           ? yield* KinNumbers.forAgent({
@@ -2649,7 +2675,7 @@ export class KinLeadPrompt extends Context.Service<
         const promptKeys = [
           ...(work?.changed.map((entry) => entry.key) ?? []),
           ...(work?.helpingOn?.map((entry) => entry.key) ?? []),
-          ...(playbooks ?? []).flatMap((line) => {
+          ...(playbooks?.shown ?? []).flatMap((line) => {
             const key = line.split(" ")[0];
             return key ? [key] : [];
           }),
@@ -3313,7 +3339,7 @@ export class KinLeadPrompt extends Context.Service<
                   "Avalon Flow couldn't read the playbook list this turn, so don't say there are no playbooks.",
                 ),
               ]
-            : playbooks.length === 0
+            : playbooks.shown.length === 0
               ? []
               : [
                   ownerPart(promptSectionPlaces.playbooks, PROMPT_HEADINGS.playbooks),
@@ -3321,12 +3347,15 @@ export class KinLeadPrompt extends Context.Service<
                     "standing",
                     quote(
                       QUOTE_LABELS.playbooks,
-                      playbooks.map((line) => {
+                      playbooks.shown.map((line) => {
                         const key = line.split(" ", 1)[0] ?? "";
                         return `${key} ${titleShown(key, line.slice(key.length + 1))}`;
                       }),
                     ),
                   ),
+                  ...(playbooks.more > 0
+                    ? [ownerPart("standing", playbooksNotListed(playbooks.more))]
+                    : []),
                 ]),
           ...(thisCompany.length === 0
             ? []
@@ -4484,6 +4513,10 @@ const RECENT_WINDOW = {
 const RECENT_GAP_MS = 6 * 60 * 60 * 1000;
 const RECENT_BODY_LIMIT = { other: 600, ownLatest: 800, own: 240 };
 const LATE_MINUTES = 5;
+const coversLine = (eventId: string, later: number) =>
+  `Event ${eventId} also stands for ${later} later ${later === 1 ? "run" : "runs"} of the same schedule that came due while it waited, so this one run covers ${later + 1} scheduled runs: do it once, and say it covers ${later + 1} runs.`;
+const lateLine = (eventIds: ReadonlyArray<string>) =>
+  `Late: ${eventIds.length === 1 ? `event ${eventIds[0]}` : `events ${eventIds.join(", ")}`} waited past ${eventIds.length === 1 ? "its" : "their"} time, and Avalon Flow already told them it was running late. Do it now, and say plainly in what you send that it is late.`;
 const BUDGET_LOW_PERCENT = 20;
 const GITHUB_ACCOUNTS_SHOWN = 12;
 const FEEDBACK_EXCERPT = 80;
