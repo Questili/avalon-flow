@@ -936,7 +936,7 @@ it.effect("reads and clears a provider failure from another fake using the same 
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.effect("stops a start-ordered Google agenda after four pages of 100", () =>
+it.effect("reads a Google agenda to its last page, soonest first", () =>
   run(MAIL_PROVIDERS.google, ({ provider, fake, http, token, requests }) =>
     Effect.gen(function* () {
       for (let index = 499; index >= 0; index--) {
@@ -954,11 +954,10 @@ it.effect("stops a start-ordered Google agenda after four pages of 100", () =>
         from: "2026-11-16T00:00:00Z",
         to: "2026-11-17T00:00:00Z",
       });
-      assert.lengthOf(requests, 4);
-      assert.lengthOf(agenda, 301);
+      assert.lengthOf(requests, 5);
       assert.deepStrictEqual(
-        agenda.slice(0, 300).map(({ id }) => id),
-        Array.from({ length: 300 }, (_, index) => `event_tidewater_${index}`),
+        agenda.map(({ id }) => id),
+        Array.from({ length: 500 }, (_, index) => `event_tidewater_${index}`),
       );
     }),
   ),

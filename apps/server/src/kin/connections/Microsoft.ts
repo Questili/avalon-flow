@@ -10,7 +10,7 @@ import * as Schema from "effect/Schema";
 import { billingHint, isBillFile } from "./MailSignals.ts";
 import {
   ACTIVITY_MAIL,
-  AGENDA_LIMIT,
+  AGENDA_PAGE,
   SERIES_INSTANCE_MAX_PAGES,
   isPlainAddress,
   isPrimaryAccount,
@@ -957,7 +957,7 @@ const microsoft: MailVendor = {
               params: {
                 startDateTime: from,
                 endDateTime: to,
-                $top: String(AGENDA_LIMIT + 1),
+                $top: String(AGENDA_PAGE),
                 $select:
                   "id,subject,start,end,isAllDay,type,webLink,isCancelled,originalStartTimeZone",
               },

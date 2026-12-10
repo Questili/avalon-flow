@@ -234,7 +234,8 @@ export type MailMessage = {
   readonly body: { readonly text: string; readonly attachments: ReadonlyArray<MailFile> } | null;
 };
 
-export const AGENDA_LIMIT = 300;
+/** How many events one page of the agenda asks a calendar for; every page is read. */
+export const AGENDA_PAGE = 250;
 /** Page ceiling for vendor series-instance reads; hitting it fails closed to Confirm rather than looping on infinite series. */
 export const SERIES_INSTANCE_MAX_PAGES = 20;
 

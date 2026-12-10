@@ -28,7 +28,6 @@ import {
   outsideReason,
 } from "./outsideFailure.ts";
 import {
-  AGENDA_LIMIT,
   firstLines,
   MAIL_TOOL,
   type MailAgendaEvent,
@@ -312,19 +311,18 @@ type MailAgendaPage = {
   readonly next: string | null;
 };
 
+/** Every event in the window, read one page at a time, soonest first. */
 export const agendaPages = Effect.fn("KinMail.agendaPages")(function* (
   read: (next: string | null) => Effect.Effect<MailAgendaPage, KinGatewayError>,
-  order?: "start",
 ) {
-  let earliest: ReadonlyArray<MailAgendaEvent> = [];
+  const events: Array<MailAgendaEvent> = [];
   let next: string | null = null;
   do {
     const page: MailAgendaPage = yield* read(next);
-    earliest = [...earliest, ...page.events].sort(agendaStartOrder).slice(0, AGENDA_LIMIT + 1);
-    if (order === "start" && earliest.length > AGENDA_LIMIT) break;
+    events.push(...page.events);
     next = page.next;
   } while (next !== null);
-  return earliest;
+  return events.sort(agendaStartOrder);
 });
 
 const MAX_RECIPIENTS = 10;

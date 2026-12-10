@@ -4894,14 +4894,13 @@ describe("KinConnections Dates calendar", () => {
     ),
   );
 
-  it.effect("refuses invalid windows and keeps the earliest 300 events across both vendors", () =>
+  it.effect("refuses invalid windows and reads every event of any range across both vendors", () =>
     withCalendars(({ connect, fake, reads }) =>
       Effect.gen(function* () {
         const connections = yield* KinConnections;
         for (const window of [
           { ...calendarWindow, to: calendarWindow.from },
           { ...calendarWindow, to: "2026-10-31T00:00:00.000Z" },
-          { ...calendarWindow, to: "2027-03-07T00:00:00.000Z" },
           { ...calendarWindow, from: "2026-11-01" },
         ])
           assert.strictEqual(
@@ -4909,10 +4908,11 @@ describe("KinConnections Dates calendar", () => {
             "invalid_state",
           );
         assert.lengthOf(reads, 0);
+        // A year and more is a range like any other.
         assert.deepStrictEqual(
           yield* connections.mineCalendar(rhea, {
             ...calendarWindow,
-            to: "2027-03-06T00:00:00.000Z",
+            to: "2028-03-07T00:00:00.000Z",
           }),
           { sources: [], events: [], more: false },
         );
@@ -4921,7 +4921,7 @@ describe("KinConnections Dates calendar", () => {
         const outlook = "office@tidewater.example";
         yield* connect(google, "google");
         yield* connect(outlook, "microsoft");
-        for (let index = 305; index >= 0; index--) {
+        for (let index = 605; index >= 0; index--) {
           const start = calendarDay + index * 60_000;
           fake.putEvent({
             account: index % 100 === 0 ? google : outlook,
@@ -4933,11 +4933,12 @@ describe("KinConnections Dates calendar", () => {
           });
         }
         const result = yield* connections.mineCalendar(rhea, calendarWindow);
-        assert.isTrue(result.more);
-        assert.lengthOf(reads, 3);
+        assert.isFalse(result.more);
+        // Outlook's 599 events come a page of 250 at a time; Google's 7 in one page.
+        assert.lengthOf(reads, 4);
         assert.deepStrictEqual(
           result.events.map((event) => event.id),
-          Array.from({ length: 300 }, (_, index) => `event_tidewater_${index}`),
+          Array.from({ length: 606 }, (_, index) => `event_tidewater_${index}`),
         );
       }),
     ),

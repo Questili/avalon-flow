@@ -201,7 +201,6 @@ import {
 import { credentialForms } from "./Inbound.ts";
 import {
   ACROSS_ACCOUNTS,
-  AGENDA_LIMIT,
   ALWAYS_ASK_MAIL_TOOLS,
   MAIL_SEND_TOOL_NAMES,
   MAIL_TOOL,
@@ -433,7 +432,10 @@ const notOwner = fail("not_allowed", REFUSAL_WORDS.manageConnections);
 const isChatError = Schema.is(KinChatError);
 const isGatewayError = Schema.is(KinGatewayError);
 const unavailable = fail("unavailable", "Avalon Flow is unavailable.");
-const invalidCalendarWindow = fail("invalid_state", "Choose a calendar range of up to 125 days.");
+const invalidCalendarWindow = fail(
+  "invalid_state",
+  "Choose a calendar range that ends after it starts.",
+);
 const calendarSignInExpired = fail("unavailable", "Calendar sign-in expired.");
 // Kin's own refusals pass through; anything else is logged and answered in one plain line.
 const settle = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -3395,7 +3397,7 @@ const make = Effect.gen(function* () {
     const start = Date.parse(askedFrom);
     const end = Date.parse(askedTo);
     const span = end - start;
-    if (span <= 0 || span > 125 * DAY_MS) return yield* invalidCalendarWindow;
+    if (span <= 0) return yield* invalidCalendarWindow;
     const from = iso(Math.floor(start / DAY_MS) * DAY_MS);
     const to = iso(Math.ceil(end / DAY_MS) * DAY_MS);
 
@@ -3438,7 +3440,6 @@ const make = Effect.gen(function* () {
     );
     const sources: Array<KinCalendarSource> = [];
     const events: Array<KinMineCalendarResult["events"][number]> = [];
-    let truncated = false;
     for (const { row, provider, read } of reads) {
       const latest = current.get(row.connectionId);
       if (
@@ -3457,9 +3458,6 @@ const make = Effect.gen(function* () {
         status,
       });
       if (status === "ok") {
-        const last = read.events.at(-1);
-        if (read.events.length > AGENDA_LIMIT && last !== undefined && Date.parse(last.start) < end)
-          truncated = true;
         for (const event of read.events) {
           if (!overlapsCalendarWindow(event, start, end)) continue;
           events.push({
@@ -3474,8 +3472,9 @@ const make = Effect.gen(function* () {
     events.sort(agendaStartOrder);
     return {
       sources,
-      events: events.slice(0, AGENDA_LIMIT),
-      more: truncated || events.length > AGENDA_LIMIT,
+      events,
+      // Every page is read; `more` stays for phone builds that still show a "more" note.
+      more: false,
     };
   }, settle);
 

@@ -7,7 +7,7 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import {
   ACTIVITY_EVENTS,
   ACTIVITY_MAIL,
-  AGENDA_LIMIT,
+  AGENDA_PAGE,
   SERIES_INSTANCE_MAX_PAGES,
   addressesIn,
   isPlainAddress,
@@ -709,25 +709,23 @@ const google: MailVendor = {
       ),
     ),
   agenda: (context, { from, to }) =>
-    agendaPages(
-      (next) =>
-        api(context, calendarOf(undefined), {
-          timeMin: from,
-          timeMax: to,
-          singleEvents: "true",
-          showDeleted: "false",
-          orderBy: "startTime",
-          maxResults: String(AGENDA_LIMIT + 1),
-          pageToken: next ?? undefined,
-          fields:
-            "nextPageToken,items(id,summary,start(date,dateTime,timeZone),end(date,dateTime),htmlLink,recurringEventId,status)",
-        }).pipe(
-          Effect.map((page) => ({
-            events: list(field(page, "items")).flatMap(agendaEvent),
-            next: text(field(page, "nextPageToken")) ?? null,
-          })),
-        ),
-      "start",
+    agendaPages((next) =>
+      api(context, calendarOf(undefined), {
+        timeMin: from,
+        timeMax: to,
+        singleEvents: "true",
+        showDeleted: "false",
+        orderBy: "startTime",
+        maxResults: String(AGENDA_PAGE),
+        pageToken: next ?? undefined,
+        fields:
+          "nextPageToken,items(id,summary,start(date,dateTime,timeZone),end(date,dateTime),htmlLink,recurringEventId,status)",
+      }).pipe(
+        Effect.map((page) => ({
+          events: list(field(page, "items")).flatMap(agendaEvent),
+          next: text(field(page, "nextPageToken")) ?? null,
+        })),
+      ),
     ),
   events: (context, query) =>
     api(context, calendarOf(query.calendarId), {
