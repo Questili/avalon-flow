@@ -4,6 +4,7 @@ import {
   KIN_VISUAL_OPEN,
   KIN_VISUAL_OUTER_DOCUMENT,
   kinVisualOuterDocument,
+  kinVisualTapUrl,
   KIN_VISUAL_PAGE_GUIDE,
   kinVisualContentSecurityPolicy,
   kinVisualFileReferences,
@@ -180,7 +181,10 @@ describe("kinVisualPageDocument", () => {
   it("holds no agent content in the outer document, and its frame cannot download", () => {
     expect(KIN_VISUAL_OUTER_DOCUMENT).toContain('"sandbox","allow-scripts")');
     expect(KIN_VISUAL_OUTER_DOCUMENT).not.toContain("allow-downloads");
-    expect(KIN_VISUAL_OUTER_DOCUMENT).toContain('"?frame=1"+location.hash');
+    // The page's address is the same path with the page flag and, at most, this viewer's own tap.
+    expect(KIN_VISUAL_OUTER_DOCUMENT).toContain(
+      't=new URLSearchParams(location.search).get("tap");f.src=location.pathname+"?frame=1"+(t?"&tap="+encodeURIComponent(t):"")+location.hash;',
+    );
   });
 });
 
@@ -223,6 +227,16 @@ describe("chat file references", () => {
       '<img src="/api/assets/t/file"><video src="kin-file:kin-chat-b"></video><img src=/api/assets/t/file>',
     );
     expect(resolveKinVisualFileReferences("kin-file:constructor", {})).toBe("kin-file:constructor");
+  });
+});
+
+describe("kinVisualTapUrl", () => {
+  it("puts the viewer's own tap on their page address, before any fragment", () => {
+    expect(kinVisualTapUrl("/api/assets/p.s/page.html", null)).toBe("/api/assets/p.s/page.html");
+    expect(kinVisualTapUrl("/api/assets/p.s/page.html#t=1", "a.b+c")).toBe(
+      "/api/assets/p.s/page.html?tap=a.b%2Bc#t=1",
+    );
+    expect(kinVisualTapUrl("/x?y=1", "t")).toBe("/x?y=1&tap=t");
   });
 });
 
