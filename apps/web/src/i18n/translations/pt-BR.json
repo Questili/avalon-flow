@@ -23901,5 +23901,15 @@
         "other": ["Pausado, mas estes ainda estão em execução: ", ["names"], ". Tente novamente."]
       }
     ]
+  ],
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Pausado, mas isto ainda está em execução: ", ["names"], "."],
+        "other": ["Pausado, mas estes ainda estão em execução: ", ["names"], "."]
+      }
+    ]
   ]
 }

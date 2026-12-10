@@ -23970,5 +23970,15 @@
         "other": ["Pausiert, aber diese laufen noch: ", ["names"], ". Versuche es erneut."]
       }
     ]
+  ],
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Pausiert, aber das läuft noch: ", ["names"], "."],
+        "other": ["Pausiert, aber diese laufen noch: ", ["names"], "."]
+      }
+    ]
   ]
 }

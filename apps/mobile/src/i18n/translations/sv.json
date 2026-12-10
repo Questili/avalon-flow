@@ -14589,5 +14589,15 @@
         "other": ["Pausat, men de här körs fortfarande: ", ["names"], ". Försök igen."]
       }
     ]
+  ],
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Pausat, men det här körs fortfarande: ", ["names"], "."],
+        "other": ["Pausat, men de här körs fortfarande: ", ["names"], "."]
+      }
+    ]
   ]
 }

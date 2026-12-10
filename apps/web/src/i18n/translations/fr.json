@@ -23995,5 +23995,15 @@
         "other": ["En pause, mais ceux-ci tournent encore : ", ["names"], ". Réessayez."]
       }
     ]
+  ],
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["En pause, mais ceci tourne encore : ", ["names"], "."],
+        "other": ["En pause, mais ceux-ci tournent encore : ", ["names"], "."]
+      }
+    ]
   ]
 }

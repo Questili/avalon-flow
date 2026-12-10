@@ -1,7 +1,11 @@
-import { KinChatError, type KinLeadProfile, type KinOrgState } from "@t3tools/contracts";
+import {
+  KinChatError,
+  type KinLeadProfile,
+  type KinOrgState,
+  type KinStillRunning,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
-import { Atom } from "effect/reactivity";
 import { mFallback, msg, part, plural, type M } from "gt-i18n";
 
 import { kinAgentGroups } from "./kinAgentRetire.ts";
@@ -60,24 +64,14 @@ export function kinPausedAgents(leads: ReadonlyArray<KinLeadProfile>): KinPaused
 
 export type KinStopBusy = "stop" | "resume" | null;
 
-/** What a pause that couldn't stop everything says still runs: agents, and work with no agent. */
-export type KinStillRunning = NonNullable<KinChatError["stillRunning"]>;
-
 const isKinChatError = Schema.is(KinChatError);
 
-/** The host's list of what still runs after a failed pause; null from a host that didn't say. */
-export const kinStillRunning = (error: unknown): KinStillRunning | null =>
-  isKinChatError(error) && error.reason === "unavailable" ? (error.stillRunning ?? null) : null;
-
 /**
- * What the last pause from this device left running, per company, kept while the app is open so
- * leaving Settings doesn't hide it. Cleared by the next pause that stops everything, or a resume.
+ * Whether a failed pause came from a host that tracks what still runs: its pause state then says
+ * so, and the row needs no failure line. An older host's error doesn't, so the row keeps one.
  */
-export const kinStillRunningAtom = Atom.family((_key: string) =>
-  Atom.make<KinStillRunning | null>(null).pipe(Atom.keepAlive),
-);
-export const kinStillRunningKey = (environmentId: string, orgId: string) =>
-  `${environmentId}\u0000${orgId}`;
+export const kinPauseLeftRunning = (error: unknown): boolean =>
+  isKinChatError(error) && error.reason === "unavailable" && error.stillRunning !== undefined;
 
 /** The still-running work as the row names it: agents this viewer knows by name, then the rest. */
 export interface KinStillRunningNames {
@@ -92,11 +86,15 @@ export const KIN_STOP_RETRY = {
   busy: msg("Trying again…"),
 };
 
-/** "Paused, but these are still running: Ada and Ben. Try again." in the reader's language. */
+/**
+ * "Paused, but these are still running: Ada and Ben. Try again." in the reader's language; `short`
+ * drops "Try again." for a chat's line, where there is nothing to press.
+ */
 export function kinStillRunningLine(
   left: KinStillRunningNames,
   locale: string,
   resolve: M = mFallback,
+  short = false,
 ): string {
   const items = [...left.names];
   const count = left.unnamedAgents;
@@ -112,6 +110,10 @@ export function kinStillRunningLine(
     );
   const names = formatConjunctionList(items, locale, resolve);
   const total = items.length;
+  if (short)
+    return resolve(
+      msg`${plural({ total }, { "=1": part`Paused, but this is still running: ${{ names }}.`, other: part`Paused, but these are still running: ${{ names }}.` })}`,
+    );
   return resolve(
     // oxlint-disable-next-line t3code/kin-failure-words -- the host's own answer: pausing again can stop what is left
     msg`${plural({ total }, { "=1": part`Paused, but this is still running: ${{ names }}. Try again.`, other: part`Paused, but these are still running: ${{ names }}. Try again.` })}`,
@@ -126,8 +128,8 @@ export type KinStopRowView =
   | (KinStopRowBase & {
       readonly _tag: "stopped";
       /**
-       * What the last pause couldn't stop; while set, the row says so (`kinStillRunningLine`)
-       * instead of "All agents are stopped." Null when everything stopped or the host didn't say.
+       * What still runs, from the pause state; while set, the row says so (`kinStillRunningLine`)
+       * instead of "All agents are stopped." Null once everything stopped, or from an older host.
        */
       readonly stillRunning: KinStillRunningNames | null;
       /** Pause again, offered beside Resume while something still runs; `trying` while it does. */
@@ -160,8 +162,7 @@ export function kinStopRow(input: {
   readonly nameOf: (personId: string) => string | null;
   /** Each active agent is paused on its own page: none works, though the switch is off. */
   readonly everyAgentPaused?: boolean;
-  /** What the last pause from here couldn't stop (`kinStillRunning`), until one stops everything. */
-  readonly stillRunning?: KinStillRunning | null;
+  /** Names the agents in the pause state's `stillRunning`; null for one this viewer can't name. */
   readonly nameOfAgent?: (agentId: string) => string | null;
   readonly timeZone?: string;
 }): KinStopRowView {
@@ -188,7 +189,7 @@ export function kinStopRow(input: {
     };
   const when = formatKinDeferralTime(DateTime.toEpochMillis(state.pausedAt), input.timeZone);
   const reason = state.reason?.trim() ?? "";
-  const left = stillRunningNames(input.stillRunning ?? null, input.nameOfAgent);
+  const left = kinStillRunningNames(state.stillRunning, input.nameOfAgent);
   return {
     _tag: "stopped",
     lines: [KIN_STOP.stopped, stoppedBy(input.nameOf(state.pausedBy), when)],
@@ -206,11 +207,12 @@ export function kinStopRow(input: {
   };
 }
 
-function stillRunningNames(
-  left: KinStillRunning | null,
+/** What still runs, as this viewer names it; null when nothing does or the host didn't say. */
+export function kinStillRunningNames(
+  left: KinStillRunning | undefined,
   nameOfAgent: ((agentId: string) => string | null) | undefined,
 ): KinStillRunningNames | null {
-  if (left === null) return null;
+  if (left === undefined) return null;
   const names: Array<string> = [];
   let unnamedAgents = 0;
   for (const agentId of left.agents) {

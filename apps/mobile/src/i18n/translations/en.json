@@ -14520,5 +14520,15 @@
         "other": ["Paused, but these are still running: ", ["names"], ". Try again."]
       }
     ]
+  ],
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Paused, but this is still running: ", ["names"], "."],
+        "other": ["Paused, but these are still running: ", ["names"], "."]
+      }
+    ]
   ]
 }

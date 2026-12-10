@@ -4,13 +4,14 @@ import {
   KinOrgId,
   KinPersonId,
   type KinOrgState,
+  type KinStillRunning,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   KIN_STOP,
-  kinStillRunning,
+  kinPauseLeftRunning,
   kinStillRunningLine,
   kinStopChatLine,
   kinStopNotice,
@@ -26,22 +27,23 @@ const running: KinOrgState = {
   pausedBy: null,
   reason: null,
 };
-const stopped = (reason: string | null): Extract<KinOrgState, { paused: true }> => ({
+const stopped = (
+  reason: string | null,
+  stillRunning?: KinStillRunning,
+): Extract<KinOrgState, { paused: true }> => ({
   orgId,
   paused: true,
   pausedAt: DateTime.makeUnsafe("2026-11-20T08:30:00.000Z"),
   pausedBy: KinPersonId.make("rhea"),
   reason,
+  ...(stillRunning === undefined ? {} : { stillRunning }),
 });
 const names: Readonly<Record<string, string>> = { rhea: "Rhea" };
 const agentNames: Readonly<Record<string, string>> = { ledger: "Ledger", scout: "Scout" };
 const row = (
   state: KinOrgState,
   options: Partial<
-    Pick<
-      Parameters<typeof kinStopRow>[0],
-      "canAct" | "busy" | "problem" | "everyAgentPaused" | "stillRunning"
-    >
+    Pick<Parameters<typeof kinStopRow>[0], "canAct" | "busy" | "problem" | "everyAgentPaused">
   > = {},
 ) => {
   const view = kinStopRow({
@@ -143,44 +145,51 @@ describe("the company stop switch", () => {
     expect(kinStopNotice(null, "Finance was retired.")).toBe("Finance was retired.");
   });
 
-  it("reads what still runs only from a host's failed pause that says so", () => {
+  it("drops the failure line only for a host that tracks what still runs", () => {
     const left = { agents: [KinAgentId.make("ledger")], other: false };
     const message = "Avalon Flow is paused, but some running work could not be stopped. Try again.";
     expect(
-      kinStillRunning(new KinChatError({ reason: "unavailable", message, stillRunning: left })),
-    ).toEqual(left);
+      kinPauseLeftRunning(new KinChatError({ reason: "unavailable", message, stillRunning: left })),
+    ).toBe(true);
     // An older host leaves it out: the row keeps today's line.
-    expect(kinStillRunning(new KinChatError({ reason: "unavailable", message }))).toBeNull();
-    expect(
-      kinStillRunning(new KinChatError({ reason: "not_allowed", message, stillRunning: left })),
-    ).toBeNull();
-    expect(kinStillRunning(new Error("socket closed"))).toBeNull();
+    expect(kinPauseLeftRunning(new KinChatError({ reason: "unavailable", message }))).toBe(false);
+    expect(kinPauseLeftRunning(new Error("socket closed"))).toBe(false);
   });
 
-  it("says what is still running instead of all stopped, with Try again beside Resume", () => {
-    const view = row(stopped(null), {
-      stillRunning: {
+  it("says what the pause state says still runs, with Try again beside Resume", () => {
+    const view = row(
+      stopped(null, {
         agents: [KinAgentId.make("ledger"), KinAgentId.make("scout"), KinAgentId.make("gone")],
         other: true,
-      },
-    });
+      }),
+    );
     expect(view).toMatchObject({
       _tag: "stopped",
       stillRunning: { names: ["Ledger", "Scout"], unnamedAgents: 1, other: true },
       retry: { busy: false, trying: false },
       action: { kind: "resume", label: "Resume", busy: false },
     });
-    expect(
-      row(stopped(null), { stillRunning: { agents: [], other: true }, busy: "stop" }),
-    ).toMatchObject({ retry: { busy: true, trying: true }, action: { busy: true } });
+    const some = { agents: [], other: true };
+    expect(row(stopped(null, some), { busy: "stop" })).toMatchObject({
+      retry: { busy: true, trying: true },
+      action: { busy: true },
+    });
     // Nobody who can't pause is offered to try again.
-    expect(
-      row(stopped(null), { canAct: false, stillRunning: { agents: [], other: true } }),
-    ).toMatchObject({ retry: null, action: null });
-    // Once resumed, the row is about running again; nothing still-running shows.
-    expect(row(running, { stillRunning: { agents: [], other: true } })).not.toHaveProperty(
-      "stillRunning",
+    expect(row(stopped(null, some), { canAct: false })).toMatchObject({
+      retry: null,
+      action: null,
+    });
+    // Nothing still runs: all stopped, Resume alone.
+    expect(row(stopped(null))).toMatchObject({ stillRunning: null, retry: null });
+  });
+
+  it("says it in a chat's line too, short, while anything still runs", () => {
+    const short = (names: ReadonlyArray<string>, other: boolean) =>
+      kinStillRunningLine({ names, unnamedAgents: 0, other }, "en", undefined, true);
+    expect(short(["Ledger", "Scout"], false)).toBe(
+      "Paused, but these are still running: Ledger and Scout.",
     );
+    expect(short([], true)).toBe("Paused, but this is still running: background work.");
   });
 
   it("names what still runs in one sentence, singular or plural", () => {

@@ -1,5 +1,11 @@
-import { KinAgentId, KinOrgId, KinPersonId, type KinOrgState } from "@t3tools/contracts";
-import { kinStopRow, type KinStillRunning } from "@t3tools/client-runtime/kin/kinStop";
+import {
+  KinAgentId,
+  KinOrgId,
+  KinPersonId,
+  type KinOrgState,
+  type KinStillRunning,
+} from "@t3tools/contracts";
+import { kinStopRow } from "@t3tools/client-runtime/kin/kinStop";
 import * as DateTime from "effect/DateTime";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -17,24 +23,25 @@ vi.mock("gt-react-native", async () => {
   return { useMessages: () => m, useLocale: () => "en" };
 });
 vi.mock("./state/useKinStop", async () => {
-  const state: KinOrgState = {
+  // The host's pause state as the app reads it on opening: no press on this phone.
+  const state = (): KinOrgState => ({
     orgId: KinOrgId.make("org-1"),
     paused: true,
     pausedAt: DateTime.makeUnsafe("2026-11-20T08:30:00.000Z"),
     pausedBy: KinPersonId.make("rhea"),
     reason: null,
-  };
+    ...(host.stillRunning === null ? {} : { stillRunning: host.stillRunning }),
+  });
   const agents: Readonly<Record<string, string>> = { ledger: "Ledger", scout: "Scout" };
   return {
     useKinStop: () => ({
       canAct: true,
       row: kinStopRow({
-        read: { _tag: "ready", value: state, stale: false },
+        read: { _tag: "ready", value: state(), stale: false },
         canAct: true,
         busy: null,
         problem: null,
         nameOf: () => "Rhea",
-        stillRunning: host.stillRunning,
         nameOfAgent: (agentId) => agents[agentId] ?? null,
         timeZone: "Asia/Kolkata",
       }),
@@ -95,7 +102,7 @@ async function render() {
 const buttons = (container: HTMLElement) =>
   [...container.querySelectorAll("button")].map((button) => button.textContent);
 
-it("names what a pause couldn't stop, with Try again and Resume", async () => {
+it("opens on what the host says still runs, with Try again and Resume", async () => {
   host.stillRunning = {
     agents: [KinAgentId.make("ledger"), KinAgentId.make("scout")],
     other: false,

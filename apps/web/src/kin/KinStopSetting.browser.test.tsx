@@ -17,6 +17,8 @@ const host = vi.hoisted(() => ({
   calls: [] as Array<string>,
   /** What the next pause leaves running: agent ids, or `"unnamed"` for an older host's error. */
   leaves: [] as Array<ReadonlyArray<string> | "unnamed">,
+  /** What still runs, as the host's pause state says it now; null while nothing does. */
+  running: null as ReadonlyArray<string> | null,
   show: () => {},
 }));
 
@@ -47,6 +49,14 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
           pausedAt: DateTime.makeUnsafe("2026-11-20T08:30:00.000Z"),
           pausedBy: KinPersonId.make("rhea"),
           reason: host.paused.reason,
+          ...(host.running === null
+            ? {}
+            : {
+                stillRunning: {
+                  agents: host.running.map((id) => KinAgentId.make(id)),
+                  other: false,
+                },
+              }),
         };
   const read = A.make(() => R.success(state())).pipe(A.keepAlive);
   const people = A.make(() =>
@@ -72,6 +82,8 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
       host.calls.push(`${name}:${input.reason ?? ""}`);
       act(input);
       const leaves = name === "pause" ? host.leaves.shift() : undefined;
+      // The host reads what still runs again on each press; an older host never says.
+      host.running = leaves === undefined || leaves === "unnamed" ? null : leaves;
       if (leaves === undefined) return R.success(state());
       const message =
         "Avalon Flow is paused, but some running work could not be stopped. Try again.";
@@ -117,6 +129,7 @@ function setup(leads: typeof host.leads = []) {
   host.leads = leads;
   host.calls.length = 0;
   host.leaves.length = 0;
+  host.running = null;
   host.show();
 }
 
@@ -277,5 +290,30 @@ describe("Settings → Stop all agents", () => {
       .element(page.getByRole("status"))
       .toHaveTextContent("Pausiert, aber diese laufen noch: Ledger und Scout. Versuche es erneut.");
     await expect.element(page.getByRole("button", { name: "Erneut versuchen" })).toBeVisible();
+  });
+
+  it("shows what still runs after a reload or on another device, and clears when it ends", async () => {
+    setup(team);
+    // Paused from somewhere else, with work still running: nothing pressed here.
+    host.paused = { reason: null };
+    host.running = ["ledger", "scout"];
+    host.show();
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <KinStopSetting />
+      </AppAtomRegistryProvider>,
+    );
+    await expect
+      .element(page.getByRole("status"))
+      .toHaveTextContent("Paused, but these are still running: Ledger and Scout. Try again.");
+    await expect.element(page.getByRole("button", { name: "Try again" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Resume" })).toBeVisible();
+    await snap("after-reload");
+    // The host says the last one ended: the row reads all stopped, with Resume alone.
+    host.running = null;
+    host.show();
+    await expect.element(page.getByText("All agents are stopped.")).toBeVisible();
+    expect(page.getByRole("button", { name: "Try again" }).elements()).toHaveLength(0);
+    expect(host.calls).toEqual([]);
   });
 });
