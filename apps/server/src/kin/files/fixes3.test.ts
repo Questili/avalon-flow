@@ -101,7 +101,7 @@ describe("Files, fix 3", () => {
         assert.isUndefined(yield* files.bytesFor(orgId, reader, pay.id));
     }));
 
-  test("R4. a file over 100 MB isn't served yet: its reader is told so, anyone else not found", () =>
+  test("R4. a file over 100 MB keeps its copy and is served to who may open it, anyone else not found", () =>
     Effect.gen(function* () {
       const { files, roleOf, stateDir } = yield* setup;
       const company = yield* roleOf("company");
@@ -126,10 +126,16 @@ describe("Files, fix 3", () => {
           "session:test",
         ),
       );
-      assert.deepStrictEqual(yield* files.bytesFor(orgId, member, survey.id), { _tag: "tooLarge" });
-      assert.isUndefined((yield* files.get(orgId, owner, { id: survey.id })).open);
+      assert.include(yield* files.bytesFor(orgId, member, survey.id), {
+        _tag: "bytes",
+        bytes: large,
+      });
+      assert.strictEqual((yield* files.get(orgId, owner, { id: survey.id })).open?.bytes, large);
       itemOf(yield* files.label(orgId, owner, survey.id, "owners"));
-      assert.deepStrictEqual(yield* files.bytesFor(orgId, owner, survey.id), { _tag: "tooLarge" });
+      assert.include(yield* files.bytesFor(orgId, owner, survey.id), {
+        _tag: "bytes",
+        bytes: large,
+      });
       assert.isUndefined(yield* files.bytesFor(orgId, member, survey.id));
     }));
 

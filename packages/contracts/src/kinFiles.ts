@@ -96,8 +96,6 @@ export const KinFileItem = Schema.Struct({
 export type KinFileItem = typeof KinFileItem.Type;
 
 export const KIN_FILES_TRASH_DAYS = 30;
-/** Files keeps a copy to open, download and bring back of a file up to this size. */
-export const KIN_FILES_OPEN_MAX_BYTES = 100 * 1024 * 1024;
 /** Where a file's bytes are fetched: `${KIN_FILES_ROUTE}/<org>/<file id>`, never a shared link. */
 export const KIN_FILES_ROUTE = "/api/kin/files";
 

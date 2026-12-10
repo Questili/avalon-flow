@@ -8,7 +8,7 @@ import * as Ref from "effect/Ref";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { KIN_FILES_OPEN_MAX_BYTES, KinChatError, KinFileItem, KinOrgId } from "@t3tools/contracts";
+import { KinChatError, KinFileItem, KinOrgId } from "@t3tools/contracts";
 import { resolveAttachmentPathById } from "../../attachmentStore.ts";
 import { KinDocRenderer } from "../gendocs/render.ts";
 import {
@@ -365,7 +365,7 @@ test("techlead 2: after two agent saves over a person's upload, any earlier vers
     assert.strictEqual((yield* files.own.chainOf(orgId, original.id)).at(-1)!.audience, audience);
     itemOf(yield* files.bringBack(orgId, member, original.id, after[1]!.id));
     assert.strictEqual(yield* text(), "Agent's second");
-    // Its copy gone (past its days, or too large to keep): it says so and nothing comes back.
+    // Its copy gone, whatever took it: it says so and nothing comes back.
     yield* sql`DELETE FROM kin_file_copies WHERE org_id = ${orgId} AND sha256 NOT IN
       (SELECT sha256 FROM kin_files WHERE org_id = ${orgId} AND sha256 IS NOT NULL)`;
     const gone = (yield* lines()).find((line) => line.id === after[2]!.id);
@@ -406,12 +406,15 @@ const roundFour = Effect.fn("test.roundFour")(function* () {
   return { files, sql, upload, stateDir, parentId, shaOf, keptCopy, byName, uncopied };
 });
 
-test("techlead round four: an agent's save by name never lands on an upload too large to keep a copy of", () =>
+/** Past the 100 MB Files once kept no copy of; sparse, so the test writes few real bytes. */
+const OVER_THE_OLD_CAP = 100 * 1024 * 1024 + 1;
+
+test("an upload over 100 MB keeps its copy: an agent's saves land on it, and Versions brings the person's back", () =>
   Effect.gen(function* () {
     const { files, stateDir, parentId, shaOf, keptCopy, byName } = yield* roundFour();
     const pending = NodePath.join(stateDir, "pending", "pending-contract");
     NodeFS.writeFileSync(pending, "");
-    NodeFS.truncateSync(pending, KIN_FILES_OPEN_MAX_BYTES + 1);
+    NodeFS.truncateSync(pending, OVER_THE_OLD_CAP);
     const contract = itemOf(
       yield* files.upload(
         orgId,
@@ -423,21 +426,31 @@ test("techlead round four: an agent's save by name never lands on an upload too 
             id: "pending-contract",
             name: "Contract.txt",
             mimeType: "text/plain",
-            sizeBytes: KIN_FILES_OPEN_MAX_BYTES + 1,
+            sizeBytes: OVER_THE_OLD_CAP,
           },
         ],
         "session:test",
       ),
     );
     const contractSha = yield* shaOf(contract.id);
-    assert.isFalse(yield* keptCopy(contractSha));
-    const draft = yield* byName("contract.txt", "Agent's contract");
-    assert.notStrictEqual(draft.id, contract.id);
-    assert.strictEqual(draft.name, "contract (agent draft).txt");
-    assert.strictEqual(
-      draft.message,
-      "Saved as “contract (agent draft).txt”, beside “contract.txt” there, which was left as it is.",
+    assert.isTrue(yield* keptCopy(contractSha));
+    const byNameSave = yield* byName("contract.txt", "Agent's contract");
+    assert.strictEqual(byNameSave.id, contract.id);
+    assert.isUndefined(byNameSave.message);
+    const byIdSave = yield* files.saveForAgent(
+      orgId,
+      Effect.succeed(meeraAgent),
+      { id: contract.id, revision: byNameSave.revision },
+      "by id",
+      words("Agent's contract, by id"),
     );
+    assert.strictEqual(byIdSave.id, contract.id);
+    assert.isUndefined(byIdSave.message);
+    const made = (yield* files.activity(orgId, member, { fileId: contract.id })).changes.find(
+      (line) => line.op === "make",
+    );
+    assert.strictEqual(made?.copy, "kept");
+    itemOf(yield* files.bringBack(orgId, member, contract.id, made!.id));
     assert.strictEqual(yield* shaOf(contract.id), contractSha);
   }));
 
@@ -448,6 +461,10 @@ test("techlead round four: an agent's save by name never lands on a file whose c
     const beside = yield* byName("Brief.txt", "Agent's brief");
     assert.notStrictEqual(beside.id, brief.id);
     assert.strictEqual(beside.name, "Brief (agent draft).txt");
+    assert.strictEqual(
+      beside.message,
+      "Saved as “Brief (agent draft).txt”, beside “Brief.txt” there, which was left as it is.",
+    );
     assert.strictEqual(yield* shaOf(brief.id), sha);
   }));
 
