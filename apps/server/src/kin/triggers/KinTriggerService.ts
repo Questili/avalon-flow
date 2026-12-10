@@ -461,14 +461,14 @@ export const undoDeferral = Effect.fn("KinTriggerService.undoDeferral")(function
     stoppedBy === undefined
       ? yield* sql`UPDATE kin_deferral_runs SET state = 'undone',
             snapshot_json = CASE WHEN json_valid(snapshot_json)
-              THEN json_remove(snapshot_json, '$.removedAt')
+              THEN json_remove(snapshot_json, '$.hiddenFor')
               ELSE snapshot_json END,
             updated_at = ${now}
           WHERE org_id = ${orgId} AND item_id = ${itemId} AND due_at = ${dueAt} AND state = 'armed'
           RETURNING item_id`
       : yield* sql`UPDATE kin_deferral_runs SET state = 'undone',
             snapshot_json = CASE WHEN json_valid(snapshot_json)
-              THEN json_set(json_remove(snapshot_json, '$.removedAt'), '$.stoppedBy', ${stoppedBy}, '$.stoppedAt', ${now})
+              THEN json_set(json_remove(snapshot_json, '$.hiddenFor'), '$.stoppedBy', ${stoppedBy}, '$.stoppedAt', ${now})
               ELSE snapshot_json END,
             updated_at = ${now}
           WHERE org_id = ${orgId} AND item_id = ${itemId} AND due_at = ${dueAt} AND state = 'armed'
@@ -500,14 +500,14 @@ export const cancelDeferralRun = Effect.fn("KinTriggerService.cancelDeferralRun"
       stoppedBy === undefined
         ? yield* sql`UPDATE kin_deferral_runs SET state = 'undone',
               snapshot_json = CASE WHEN json_valid(snapshot_json)
-                THEN json_remove(snapshot_json, '$.removedAt')
+                THEN json_remove(snapshot_json, '$.hiddenFor')
                 ELSE snapshot_json END,
               updated_at = ${now}
             WHERE org_id = ${orgId} AND item_id = ${itemId}
               AND state IN ('armed', 'heads_up', 'grace', 'asked', 'snoozed') RETURNING item_id`
         : yield* sql`UPDATE kin_deferral_runs SET state = 'undone',
               snapshot_json = CASE WHEN json_valid(snapshot_json)
-                THEN json_set(json_remove(snapshot_json, '$.removedAt'), '$.stoppedBy', ${stoppedBy}, '$.stoppedAt', ${now})
+                THEN json_set(json_remove(snapshot_json, '$.hiddenFor'), '$.stoppedBy', ${stoppedBy}, '$.stoppedAt', ${now})
                 ELSE snapshot_json END,
               updated_at = ${now}
             WHERE org_id = ${orgId} AND item_id = ${itemId}
@@ -537,13 +537,16 @@ export const rearmDeferralRun = Effect.fn("KinTriggerService.rearmDeferralRun")(
   const { orgId, itemId, now, restartedBy } = input;
   const rearmed = yield* sql<{ dueAt: number | null }>`UPDATE kin_deferral_runs SET state = 'armed',
       snapshot_json = CASE WHEN json_valid(snapshot_json)
-        THEN json_set(json_remove(snapshot_json, '$.stoppedBy', '$.stoppedAt', '$.removedAt'),
+        THEN json_set(json_remove(snapshot_json, '$.stoppedBy', '$.stoppedAt', '$.hiddenFor'),
           '$.restartedBy', ${restartedBy})
         ELSE json_object('restartedBy', ${restartedBy}) END,
       updated_at = ${now}
     WHERE org_id = ${orgId} AND item_id = ${itemId} AND state = 'undone'
     RETURNING due_at AS "dueAt"`;
   if (rearmed.length === 0) return false;
+  // Started again after a delete from Scheduled: it is back there, and its fire is no longer dropped.
+  yield* sql`UPDATE kin_scheduled_control SET deleted_at = NULL
+    WHERE org_id = ${orgId} AND id = ${scheduledId("once", itemId)} AND deleted_at IS NOT NULL`;
   const dueId = deferralTriggerId(itemId, "due");
   const dueAt = rearmed[0]?.dueAt ?? null;
   if (dueAt !== null) {

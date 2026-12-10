@@ -36,6 +36,7 @@ import {
   deferralWidgetId,
   makeDeferralCards,
   promiserLead,
+  START_AGAIN_ACTIONS,
 } from "../triggers/deferrals.ts";
 import { memoryDateMillis } from "../memory/frontMatter.ts";
 import {
@@ -140,7 +141,8 @@ const runs = Effect.fn("KinFollowUps.runs")(function* (
         itemId === undefined
           ? sql`AND (d.state IN ${sql.in(activeStates)}
               OR (d.state = 'undone' AND NOT (json_valid(d.snapshot_json)
-                AND json_extract(d.snapshot_json, '$.removedAt') IS NOT NULL)))`
+                AND EXISTS (SELECT 1 FROM json_each(d.snapshot_json, '$.hiddenFor') h
+                  WHERE h.value = ${reader.personId}))))`
           : sql`AND d.item_id = ${itemId}`
       }
     ORDER BY d.due_at, d.item_id`;
@@ -311,6 +313,23 @@ export const list = Effect.fn("KinFollowUps.list")(function* (
 const notFound = () =>
   new KinChatError({ reason: "not_found", message: "No such follow-up here." });
 
+/** A one-time follow-up, the only kind a person stops, starts again or removes. */
+const oneTimeFollowUp = (head: MemoryItemHead | undefined): head is MemoryItemHead =>
+  head !== undefined && head.kind === "deferral" && head.every === undefined;
+
+/**
+ * The item the list's Stop, Start again and Remove act on, from the committed snapshot: none for an
+ * id memory holds twice, as a card's own read of memory gives none (`lead/layer.ts`).
+ */
+const snapshotHead = (
+  snapshot: MemorySyncSnapshot | undefined,
+  orgId: KinOrgId,
+  itemId: KinMemoryItemId,
+) =>
+  snapshot === undefined || snapshot.duplicateIds.has(itemId)
+    ? undefined
+    : snapshot.items.find(({ head }) => head.id === itemId && head.orgId === orgId)?.head;
+
 const activeReader = Effect.fn("KinFollowUps.activeReader")(function* (
   sql: SqlClient.SqlClient,
   orgId: KinOrgId,
@@ -355,18 +374,8 @@ export const stop = Effect.fn("KinFollowUps.stop")(function* (
       const now = yield* Clock.currentTimeMillis;
       const [run] = yield* runs(orgId, effective, itemId);
       if (run === undefined) return yield* notFound();
-      const snapshot = items.get(orgId);
-      if (snapshot === undefined) return yield* notFound();
-      const head = snapshot.items.find(
-        ({ head }) => head.id === itemId && head.orgId === orgId,
-      )?.head;
-      if (
-        head === undefined ||
-        head.kind !== "deferral" ||
-        head.every !== undefined ||
-        snapshot.duplicateIds.has(itemId)
-      )
-        return yield* notFound();
+      const head = snapshotHead(items.get(orgId), orgId, itemId);
+      if (!oneTimeFollowUp(head)) return yield* notFound();
       const access = yield* followUpAccess(sql, orgId, effective, head, run);
       if (!access.visible) return yield* notFound();
       if (!deferralOpen(head) || !activeStates.includes(run.state) || !matchesDue(head, run))
@@ -389,7 +398,7 @@ export const stop = Effect.fn("KinFollowUps.stop")(function* (
         const closed = yield* repo.updateWidget({
           ...widget.value,
           audience: "chat",
-          state: { ...card, actions: [], closed: "cancelled" },
+          state: { ...card, actions: START_AGAIN_ACTIONS, closed: "cancelled" },
           expectedRevision: widget.value.revision,
           closedAt: at,
           updatedAt: at,
@@ -458,9 +467,7 @@ export const restartFollowUp = Effect.fn("KinFollowUps.restart")(function* (
   const { effective } = yield* activeReader(sql, orgId, reader);
   const now = yield* Clock.currentTimeMillis;
   const [run] = yield* runs(orgId, effective, itemId);
-  if (run === undefined) return yield* notFound();
-  if (head === undefined || head.kind !== "deferral" || head.every !== undefined)
-    return yield* notFound();
+  if (run === undefined || !oneTimeFollowUp(head)) return yield* notFound();
   const access = yield* followUpAccess(sql, orgId, effective, head, run);
   if (!access.visible) return yield* notFound();
   if (
@@ -511,14 +518,9 @@ export const start = Effect.fn("KinFollowUps.start")(function* (
   const sql = yield* SqlClient.SqlClient;
   const items = yield* KinFollowUpItems;
   return yield* sql.withTransaction(
-    Effect.gen(function* () {
-      const snapshot = items.get(orgId);
-      if (snapshot === undefined || snapshot.duplicateIds.has(itemId)) return yield* notFound();
-      const head = snapshot.items.find(
-        ({ head }) => head.id === itemId && head.orgId === orgId,
-      )?.head;
-      yield* restartFollowUp(orgId, reader, itemId, head);
-    }),
+    Effect.asVoid(
+      restartFollowUp(orgId, reader, itemId, snapshotHead(items.get(orgId), orgId, itemId)),
+    ),
   );
 });
 
@@ -535,25 +537,18 @@ export const remove = Effect.fn("KinFollowUps.remove")(function* (
       const now = yield* Clock.currentTimeMillis;
       const [run] = yield* runs(orgId, effective, itemId);
       if (run === undefined) return yield* notFound();
-      const snapshot = items.get(orgId);
-      if (snapshot === undefined) return yield* notFound();
-      const head = snapshot.items.find(
-        ({ head }) => head.id === itemId && head.orgId === orgId,
-      )?.head;
-      if (
-        head === undefined ||
-        head.kind !== "deferral" ||
-        head.every !== undefined ||
-        snapshot.duplicateIds.has(itemId)
-      )
-        return yield* notFound();
+      const head = snapshotHead(items.get(orgId), orgId, itemId);
+      if (!oneTimeFollowUp(head)) return yield* notFound();
       const access = yield* followUpAccess(sql, orgId, effective, head, run);
       if (!access.visible) return yield* notFound();
       if (run.state !== "undone") return;
+      // Off this reader's list only: whoever else sees it keeps it, to start again or remove.
       yield* sql`UPDATE kin_deferral_runs SET
           snapshot_json = CASE WHEN json_valid(snapshot_json)
-            THEN json_set(snapshot_json, '$.removedAt', ${now})
-            ELSE json_object('removedAt', ${now}) END,
+            THEN json_set(snapshot_json, '$.hiddenFor', json((SELECT json_group_array(value) FROM (
+              SELECT h.value FROM json_each(snapshot_json, '$.hiddenFor') h
+              UNION SELECT ${effective.personId}))))
+            ELSE json_object('hiddenFor', json_array(${effective.personId})) END,
           updated_at = ${now}
         WHERE org_id = ${orgId} AND item_id = ${itemId} AND state = 'undone'`;
       yield* touchWatches(orgId);

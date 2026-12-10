@@ -231,11 +231,18 @@ export const promiserLead = Effect.fn("Deferrals.promiserLead")(function* (
 export const RESTARTER_LEFT = "Whoever started it again has left the company.";
 
 /**
+ * What a card closed on a stopped run carries: its run is open to Start again. A card closed
+ * because its item ended (done, or cancelled in memory) carries none, so no one is offered it.
+ */
+export const START_AGAIN_ACTIONS = ["start_again"];
+
+/**
  * A follow-up started again by someone removed from the company since: it no longer runs for
  * them. Its run goes back to stopped, where anyone who can see it may start it again.
  */
 export const stopIfRestarterLeft = Effect.fn("Deferrals.stopIfRestarterLeft")(function* (
   sql: SqlClient.SqlClient,
+  cards: Pick<Effect.Success<typeof makeDeferralCards>, "close">,
   input: {
     readonly orgId: KinOrgId;
     readonly itemId: KinMemoryItemId;
@@ -249,9 +256,19 @@ export const stopIfRestarterLeft = Effect.fn("Deferrals.stopIfRestarterLeft")(fu
   const [person] = yield* sql<{ active: number }>`SELECT removed_at IS NULL AS active
     FROM kin_people WHERE org_id = ${input.orgId} AND person_id = ${input.restartedBy}`;
   if (person?.active === 1) return false;
-  yield* sql`UPDATE kin_deferral_runs SET state = 'undone', updated_at = ${input.now}
+  const stopped =
+    yield* sql`UPDATE kin_deferral_runs SET state = 'undone', updated_at = ${input.now}
     WHERE org_id = ${input.orgId} AND item_id = ${input.itemId} AND due_at = ${input.dueAt}
-      AND state = ${input.from}`;
+      AND state = ${input.from} RETURNING item_id`;
+  // Its card stops offering Undo, which acts only on an armed run, and offers Start again.
+  if (stopped.length > 0)
+    yield* cards.close({
+      orgId: input.orgId,
+      itemId: input.itemId,
+      now: input.now,
+      closed: "cancelled",
+      restartable: true,
+    });
   return true;
 });
 
@@ -401,6 +418,8 @@ export const makeDeferralCards = Effect.gen(function* () {
     readonly now: number;
     readonly closed: KinDeferralCard["closed"];
     readonly fired?: true;
+    /** Its run is stopped, not ended: the card offers Start again (`START_AGAIN_ACTIONS`). */
+    readonly restartable?: true;
   }) {
     const { orgId, itemId } = input;
     const widgetId = KinWidgetId.make(deferralWidgetId(orgId, itemId));
@@ -422,7 +441,15 @@ export const makeDeferralCards = Effect.gen(function* () {
     const previous = existing.value.state;
     const state =
       typeof previous === "object" && previous !== null
-        ? { ...previous, closed: input.closed, ...(input.fired ? { actions: [] } : {}) }
+        ? {
+            ...previous,
+            closed: input.closed,
+            ...(input.restartable
+              ? { actions: START_AGAIN_ACTIONS }
+              : input.fired
+                ? { actions: [] }
+                : {}),
+          }
         : previous;
     const widget = yield* repo.updateWidget({
       ...existing.value,
@@ -493,7 +520,7 @@ export const makeDeferralStarter = Effect.gen(function* () {
       FROM kin_deferral_runs WHERE org_id = ${orgId} AND item_id = ${itemId} AND due_at = ${dueAt}`;
     const restartedBy = run?.restartedBy ?? undefined;
     if (
-      yield* stopIfRestarterLeft(sql, {
+      yield* stopIfRestarterLeft(sql, cards, {
         orgId,
         itemId,
         dueAt,

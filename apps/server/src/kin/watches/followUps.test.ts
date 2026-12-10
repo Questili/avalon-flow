@@ -268,7 +268,8 @@ it.effect(
         type: "widget.updated",
         widget: closed,
       });
-      assert.deepInclude(closed.state, { actions: [] });
+      // Stopped, not ended: the card offers Start again.
+      assert.deepInclude(closed.state, { actions: ["start_again"] });
       const stopped = yield* run;
       assert.deepStrictEqual(stopped, [{ state: "undone", updated_at: Date.parse(dueAt) }]);
       assert.deepStrictEqual(
@@ -499,5 +500,34 @@ it.effect(
         Effect.result,
       );
       assert.strictEqual(stopResult._tag, "Failure");
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+);
+
+it.effect(
+  "Remove takes a stopped follow-up off the remover's list only; a new stop shows it to them again",
+  () =>
+    Effect.gen(function* () {
+      yield* setup();
+      const listed = (who: typeof rhea) =>
+        FollowUps.list(orgId, who).pipe(
+          Effect.map(({ followUps }) => followUps.find((one) => one.itemId === shared.id)),
+        );
+      yield* FollowUps.stop(orgId, arjun, shared.id);
+      yield* FollowUps.remove(orgId, arjun, shared.id);
+      yield* FollowUps.remove(orgId, arjun, shared.id);
+      assert.isUndefined(yield* listed(arjun));
+      // The asker and the owner still have it, stopped, to start again or remove themselves.
+      for (const who of [zoya, rhea]) assert.isDefined((yield* listed(who))?.stopped);
+      // Someone who can't see a follow-up can't remove it either.
+      assert.include(yield* FollowUps.remove(orgId, arjun, own.id).pipe(Effect.flip), {
+        reason: "not_found",
+      });
+      yield* FollowUps.remove(orgId, rhea, shared.id);
+      assert.isUndefined(yield* listed(rhea));
+      assert.isDefined(yield* listed(zoya));
+      // Started again and stopped again: everyone who sees it has it back.
+      yield* FollowUps.start(orgId, zoya, shared.id);
+      yield* FollowUps.stop(orgId, zoya, shared.id);
+      for (const who of [arjun, zoya, rhea]) assert.isDefined((yield* listed(who))?.stopped);
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
 );

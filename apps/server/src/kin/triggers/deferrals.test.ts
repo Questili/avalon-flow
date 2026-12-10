@@ -57,6 +57,9 @@ import * as Writer from "../memory/MemoryWriter.ts";
 import * as Scan from "../memory/secretScan.ts";
 import { scheduleRows, scheduledId } from "../scheduled/rows.ts";
 import { readRuns } from "../scheduled/runs.ts";
+import * as Scheduled from "../scheduled/KinScheduled.ts";
+import * as Native from "./kinSchedules.ts";
+import { nativeScheduler } from "./kinSchedules.testkit.ts";
 import * as DeferralFlow from "./deferralFlow.ts";
 import * as Deferrals from "./deferrals.ts";
 import * as TriggerScheduler from "./KinTriggerScheduler.ts";
@@ -228,6 +231,7 @@ const triggersOf = Effect.fn("test.deferralTriggers")(function* () {
 });
 
 const askDeferral = makeDeferral("def-1", { on_due: "ask" });
+const bindNative = nativeScheduler(orgId, `lead-${orgId}`, { launches: [], sends: [] }, new Map());
 
 it.effect("the confirm card offers Undo alone, and says Kin will start it when due", () =>
   Effect.gen(function* () {
@@ -3343,3 +3347,74 @@ it.effect("Start again on a follow-up card goes through the follow-up list's che
     assert.equal((yield* runOf("def-2"))?.state, "undone");
   }).pipe(Effect.provide(layerFor([hiddenSubject, closedSubject])));
 });
+
+it.effect(
+  "a follow-up deleted from Scheduled closes its card, and Start again on the card brings it back to Scheduled and fires",
+  () => {
+    const reminder = makeDeferral("def-1", { said_by: `owner-${orgId}` });
+    const scheduled = scheduledId("once", "def-1");
+    return Effect.gen(function* () {
+      yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      const service = yield* Scheduled.KinScheduled;
+      const owner = {
+        _tag: "person",
+        orgId,
+        personId: KinPersonId.make(`owner-${orgId}`),
+      } as const;
+      const inScheduled = () =>
+        scheduleRows(sql, orgId, { id: scheduled }).pipe(Effect.map((rows) => rows.length === 1));
+      yield* (yield* TriggerService.KinTriggerService).syncItem(reminder);
+      assert.isTrue(yield* inScheduled());
+      assert.deepStrictEqual((yield* cardOf("def-1")).actions, ["undo"]);
+
+      for (const round of [1, 2]) {
+        // Deleted: gone from Scheduled, and the card says so and offers Start again.
+        yield* service.delete(owner, { orgId, id: scheduled });
+        assert.isFalse(yield* inScheduled(), `round ${round}: deleted`);
+        assert.equal((yield* runOf("def-1"))?.state, "undone");
+        assert.equal((yield* cardOf("def-1")).closed, "cancelled");
+        assert.equal(outcome(yield* tap("undo")), "invalid_state");
+        // Started again from the card: back in Scheduled, its card open with Undo.
+        assert.equal(outcome(yield* tap("start_again")), "ok");
+        assert.isTrue(yield* inScheduled(), `round ${round}: back`);
+        assert.equal((yield* runOf("def-1"))?.state, "armed");
+        assert.isUndefined((yield* cardOf("def-1")).closed);
+      }
+      yield* tick(dueAt);
+      assert.lengthOf(yield* starts(), 1);
+    }).pipe(
+      Effect.provide(
+        Scheduled.layer.pipe(
+          Layer.provideMerge(Native.layer.pipe(Layer.provideMerge(bindNative))),
+          Layer.provideMerge(layerFor([reminder])),
+        ),
+      ),
+    );
+  },
+);
+
+it.effect(
+  "when whoever started a follow-up again leaves, its card closes with Start again, and someone still here can use it",
+  () => {
+    const followUp = makeDeferral("def-1");
+    return Effect.gen(function* () {
+      yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      yield* (yield* TriggerService.KinTriggerService).syncItem(followUp);
+      yield* joinChat("arjun", "member");
+      assert.equal(outcome(yield* tap("undo")), "ok");
+      assert.equal(outcome(yield* tap("start_again", "arjun")), "ok");
+      yield* sql`UPDATE kin_people SET removed_at = 1 WHERE org_id = ${orgId} AND person_id = 'arjun'`;
+      yield* tick(dueAt);
+      assert.deepStrictEqual(yield* starts(), []);
+      assert.equal((yield* runOf("def-1"))?.state, "undone");
+      const card = yield* cardOf("def-1");
+      assert.equal(card.closed, "cancelled");
+      assert.deepStrictEqual(card.actions, ["start_again"]);
+      assert.equal(outcome(yield* tap("undo")), "invalid_state");
+      assert.equal(outcome(yield* tap("start_again")), "ok");
+      assert.equal((yield* runOf("def-1"))?.state, "armed");
+    }).pipe(Effect.provide(layerFor([followUp])));
+  },
+);

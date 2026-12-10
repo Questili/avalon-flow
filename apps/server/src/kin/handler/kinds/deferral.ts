@@ -137,7 +137,7 @@ export const makeDeferral = Effect.fn("KinHandler.makeDeferral")(function* () {
         } as const;
       }
       if (
-        yield* stopIfRestarterLeft(sql, {
+        yield* stopIfRestarterLeft(sql, cards, {
           orgId,
           itemId,
           dueAt,

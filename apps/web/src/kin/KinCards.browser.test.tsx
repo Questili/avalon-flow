@@ -1790,3 +1790,44 @@ describe("withheld group card system notice", () => {
     expect(screen.getByRole("article").query()).toBeNull();
   });
 });
+
+describe("a closed follow-up card", () => {
+  const followUp = (actions: ReadonlyArray<string>): KinWidget =>
+    ({
+      orgId: KinOrgId.make("org-1"),
+      chatId: "cos-rhea",
+      widgetId: "deferral:org-1:d-1",
+      messageId: "m3",
+      widgetClass: "native",
+      type: "deferral",
+      revision: 3,
+      state: {
+        itemId: "d-1",
+        title: "Check the invented dispatch",
+        text: "Deferred.",
+        dueAt: "2026-11-20T09:00:00.000Z",
+        onDue: "start",
+        closed: "cancelled",
+        actions,
+      },
+      source: null,
+      feed: null,
+      awaiting: [],
+      pinnedAt: null,
+      closedAt: "2026-11-19T10:00:00.000Z",
+      updatedAt: "2026-11-19T10:00:00.000Z",
+    }) as never;
+
+  it("offers Start again when its run was stopped and taps it, and nothing once its agent cancelled it", async () => {
+    setup();
+    {
+      await using screen = await render(view(followUp(["start_again"])));
+      await userEvent.click(screen.getByRole("button", { name: "Start this follow-up again" }));
+      await vi.waitFor(() => expect(state.acted).toHaveLength(1));
+      expect(state.acted[0]).toMatchObject({ actionId: "start_again", value: "d-1" });
+    }
+    await using screen = await render(view(followUp([])));
+    await expect.element(screen.getByText(/Cancelled/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Start this follow-up again" }).query()).toBeNull();
+  });
+});

@@ -35,6 +35,7 @@ import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { iso } from "../dayText.ts";
 import * as Native from "../triggers/kinSchedules.ts";
 import { pauseTriggers } from "../triggers/KinTriggerStore.ts";
+import { makeDeferralCards } from "../triggers/deferrals.ts";
 import { inOwnerTime, onHostClock } from "../pulse/checkInSeeds.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
@@ -170,6 +171,7 @@ const make = Effect.gen(function* () {
     repo: yield* KinChatRepository,
     hub: yield* Effect.serviceOption(KinChatHub),
   };
+  const deferralCards = yield* makeDeferralCards;
   const clockZone = (orgId: PersonIdentity["orgId"]) =>
     ownerZone(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
   let native: Native.KinSchedules["Service"] | undefined;
@@ -398,9 +400,23 @@ const make = Effect.gen(function* () {
       if (row.kind === "memory")
         yield* sql`UPDATE kin_scheduled_tasks SET state = 'deleted', run_now_at = NULL, updated_at = ${now}
         WHERE org_id = ${orgId} AND item_id = ${row.itemId}`;
-      if (row.kind === "once")
-        yield* sql`UPDATE kin_deferral_runs SET state = 'undone', updated_at = ${now}
+      if (row.kind === "once") {
+        // A deleted reminder reads as stopped by whoever deleted it, and its card closes with
+        // Start again, which brings it back (`rearmDeferralRun`).
+        yield* sql`UPDATE kin_deferral_runs SET state = 'undone',
+          snapshot_json = CASE WHEN json_valid(snapshot_json)
+            THEN json_set(json_remove(snapshot_json, '$.hiddenFor'), '$.stoppedBy', ${actor.personId}, '$.stoppedAt', ${now})
+            ELSE json_object('stoppedBy', ${actor.personId}, 'stoppedAt', ${now}) END,
+          updated_at = ${now}
         WHERE org_id = ${orgId} AND item_id = ${row.itemId}`;
+        yield* deferralCards.close({
+          orgId,
+          itemId: KinMemoryItemId.make(row.itemId),
+          now,
+          closed: "cancelled",
+          restartable: true,
+        });
+      }
       const triggers = row.kind === "once" ? [row.id, `deferral:${row.itemId}:heads_up`] : [row.id];
       yield* pauseTriggers(orgId, triggers, now).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),

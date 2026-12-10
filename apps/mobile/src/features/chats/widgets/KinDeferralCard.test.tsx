@@ -1,4 +1,5 @@
 import { kinReminderCardView } from "@t3tools/client-runtime/kin/kinCardPresentation";
+import { kinDeferralCardView } from "@t3tools/client-runtime/kin/kinDeferralPresentation";
 import type { EnvironmentId, KinWidget } from "@t3tools/contracts";
 import type { ReactNode } from "react";
 import { act } from "react";
@@ -141,4 +142,47 @@ it("set larger, each reminder tap takes the whole row so no word breaks", () => 
   expect(cells(3.1)).toHaveLength(4);
   expect(cells(3.1).every((name) => name.includes("basis-full"))).toBe(true);
   phone.fontScale = 1;
+});
+
+const closedFollowUp = (actions: ReadonlyArray<string>) =>
+  kinDeferralCardView(
+    {
+      orgId: "org-1",
+      chatId: "chat-1",
+      widgetId: "deferral:org-1:d-1",
+      messageId: "m-2",
+      widgetClass: "native",
+      type: "deferral",
+      revision: 2,
+      state: {
+        itemId: "d-1",
+        title: "Check the invented dispatch",
+        text: "Deferred.",
+        dueAt: "2026-12-01T12:30:00.000Z",
+        onDue: "start",
+        closed: "cancelled",
+        actions,
+      },
+      source: null,
+      feed: null,
+      awaiting: [],
+      pinnedAt: null,
+      closedAt: "2026-12-01T10:00:00.000Z",
+      updatedAt: "2026-12-01T10:00:00.000Z",
+    } as unknown as KinWidget,
+    "Asia/Kolkata",
+  )!;
+
+it("a stopped follow-up's card offers Start again; one its agent cancelled offers nothing", () => {
+  const buttons = (actions: ReadonlyArray<string>) => {
+    using screen = render(
+      <KinDeferralCard
+        deferral={closedFollowUp(actions)}
+        environmentId={"env-1" as EnvironmentId}
+      />,
+    );
+    return [...screen.container.querySelectorAll("button")].map((one) => one.textContent);
+  };
+  expect(buttons(["start_again"])).toEqual(["Start again"]);
+  expect(buttons([])).toEqual([]);
 });

@@ -568,7 +568,7 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
         } as const;
       }
       if (
-        yield* stopIfRestarterLeft(sql, {
+        yield* stopIfRestarterLeft(sql, cards, {
           orgId,
           itemId,
           dueAt,

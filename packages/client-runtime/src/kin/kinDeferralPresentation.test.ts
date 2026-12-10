@@ -224,23 +224,30 @@ describe("kinDeferralCardView", () => {
   });
 
   it.each([
-    [
-      "cancelled",
-      "Cancelled · Rate limiting",
-      "Scheduled: Rate limiting. Cancelled.",
-      ["start_again"],
-    ],
-    ["undone", "Undone · Rate limiting", "Scheduled: Rate limiting. Undone.", ["start_again"]],
-    ["done", "Done · Rate limiting", "Scheduled: Rate limiting. Done.", []],
-    [undefined, "Closed · Rate limiting", "Scheduled: Rate limiting. Closed.", []],
-  ])("draws a card closed as %s as one line", (closed, summary, label, expectedActions) => {
+    ["cancelled", "Cancelled · Rate limiting", "Scheduled: Rate limiting. Cancelled."],
+    ["undone", "Undone · Rate limiting", "Scheduled: Rate limiting. Undone."],
+    ["done", "Done · Rate limiting", "Scheduled: Rate limiting. Done."],
+    [undefined, "Closed · Rate limiting", "Scheduled: Rate limiting. Closed."],
+  ])("draws a card closed as %s as one line", (closed, summary, label) => {
     const card = view(deferral({ phase: "asked", actions: [], closed }, { closedAt: DUE }));
     expect(card.phase).toBe("closed");
     expect(card.summary).toBe(summary);
     expect(card.lines).toEqual([]);
     expect(card.countdown).toBeNull();
-    expect(card.actions.map((action) => action.id)).toEqual(expectedActions);
+    expect(card.actions).toEqual([]);
     expect(card.accessibilityLabel).toBe(label);
+  });
+
+  it("offers Start again on a closed card only when the host lists it", () => {
+    // Stopped (a Stop, Cancel, Undo or a delete from Scheduled): its run can start again.
+    const stopped = view(
+      deferral({ closed: "cancelled", actions: ["start_again"] }, { closedAt: DUE }),
+    );
+    expect(stopped.actions.map((action) => action.id)).toEqual(["start_again"]);
+    // Cancelled by its agent: the item itself ended, so nothing would start.
+    const ended = view(deferral({ closed: "cancelled", actions: [] }, { closedAt: DUE }));
+    expect(ended.summary).toBe("Cancelled · Rate limiting");
+    expect(ended.actions).toEqual([]);
   });
 
   it("keeps Start now's line on a started card, open or closed", () => {

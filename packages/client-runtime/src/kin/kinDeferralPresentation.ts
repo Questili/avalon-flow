@@ -419,8 +419,11 @@ export function kinDeferralCardView(
           phase: "closed",
           lines: [],
           countdown: null,
+          // The host lists Start again only on a card whose run is stopped, not on one that ended.
           actions:
-            closed === "cancelled" || closed === "undone" ? [KIN_DEFERRAL_ACTIONS.start_again] : [],
+            card.actions?.includes("start_again") === true
+              ? [KIN_DEFERRAL_ACTIONS.start_again]
+              : [],
         };
   // Start now's turn may still wait, so a started card says who was asked, not that it ran.
   const how =
