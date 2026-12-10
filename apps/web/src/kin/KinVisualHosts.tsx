@@ -1,34 +1,57 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
-import { KIN_VISUAL_HOSTS as COPY } from "@t3tools/client-runtime/kin/kinConnections";
+import {
+  KIN_VISUAL_HOSTS as COPY,
+  KIN_VISUAL_SEAL as SEAL,
+} from "@t3tools/client-runtime/kin/kinConnections";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, KinOrgId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
+import { useMessages } from "gt-react";
 import { useState } from "react";
 
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import { Switch } from "../components/ui/switch";
 import { useAtomCommand } from "../state/use-atom-command";
 import { kinClient } from "./kinClient";
 import { KinSettingsDialog } from "./settings/KinSettingsControls";
 import { KinSettingsRow, KinSettingsSection } from "./settings/KinSettingsLayout";
 
-/** Charts: the websites charts may load from, one row that opens the list to add to or take from. */
+/**
+ * Charts: the switch that seals them, and once sealed, one row that opens the websites they may
+ * still load from, to add to or take from.
+ */
 export function KinVisualHosts(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
 }) {
   const { environmentId, orgId } = props;
+  const m = useMessages();
   const hostsAtom = kinClient.visualHosts({ environmentId, input: { orgId } });
-  const hosts = Option.getOrNull(AsyncResult.value(useAtomValue(hostsAtom)))?.hosts ?? null;
+  const read = Option.getOrNull(AsyncResult.value(useAtomValue(hostsAtom)));
+  const hosts = read?.hosts ?? null;
   const reload = useAtomRefresh(hostsAtom);
   const allow = useAtomCommand(kinClient.visualHostAllow, { reportFailure: false });
   const remove = useAtomCommand(kinClient.visualHostRemove, { reportFailure: false });
+  const seal = useAtomCommand(kinClient.visualSeal, { reportFailure: false });
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [sealProblem, setSealProblem] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
+
+  const setSealed = async (sealed: boolean) => {
+    if (busy) return;
+    setBusy(true);
+    setSealProblem(null);
+    const result = await seal({ environmentId, input: { orgId, sealed } });
+    setBusy(false);
+    reload();
+    if (!AsyncResult.isSuccess(result))
+      setSealProblem(kinFailureText(squashAtomCommandFailure(result), m(SEAL.failed)));
+  };
 
   const change = async (host: string, on: boolean) => {
     if (busy) return;
@@ -48,16 +71,31 @@ export function KinVisualHosts(props: {
 
   return (
     <>
-      <KinSettingsSection title={COPY.section}>
+      <KinSettingsSection title={COPY.section} problem={sealProblem}>
         <KinSettingsRow
-          title={COPY.title}
+          title={m(SEAL.title)}
           wrap
-          detail={hosts === null ? undefined : COPY.summary(hosts)}
-          onOpen={() => {
-            setProblem(null);
-            setOpen(true);
-          }}
+          detail={read === null ? undefined : m(read.sealed ? SEAL.sealed : SEAL.open)}
+          control={
+            <Switch
+              checked={read?.sealed ?? false}
+              disabled={read === null || busy}
+              onCheckedChange={(checked) => void setSealed(Boolean(checked))}
+              aria-label={m(SEAL.title)}
+            />
+          }
         />
+        {read?.sealed === true ? (
+          <KinSettingsRow
+            title={COPY.title}
+            wrap
+            detail={COPY.summary(read.hosts)}
+            onOpen={() => {
+              setProblem(null);
+              setOpen(true);
+            }}
+          />
+        ) : null}
       </KinSettingsSection>
       {!open ? null : (
         <KinSettingsDialog

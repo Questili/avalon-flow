@@ -6144,6 +6144,51 @@ it.effect("K286 adds the contact address indexes once and is safe to run twice",
 );
 
 it.effect(
+  "K288 keys each open mail card by the subject it would go with, folded past Re: and Unicode case",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runKinMigrations();
+      yield* sql`DROP INDEX kin_connection_asks_mail_keys`;
+      yield* sql`ALTER TABLE kin_connection_asks DROP COLUMN mail_key`;
+      yield* sql`ALTER TABLE kin_connection_asks DROP COLUMN heeded_at`;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 288`;
+      yield* sql`PRAGMA foreign_keys = OFF`;
+      const mail = (subject: string, more: object = {}) =>
+        JSON.stringify({ _tag: "email", to: ["ravi@lumen.example"], subject, ...more });
+      for (const [askId, state, payload, widgetId] of [
+        ["drafted", "open", mail("  Re:  ÄNDERUNG\u00a0der Rechnung ")],
+        // A try from before keeps main's lock alone: no key, so its subject warns on nothing.
+        ["ended", "failed", mail("Draft", { confirmed: { subject: "Fwd: Weekly update" } })],
+        ["edited", "open", mail("Draft"), "widget-edited"],
+        ["call", "open", JSON.stringify({ _tag: "call", args: {} })],
+      ] as const)
+        yield* sql`INSERT INTO kin_connection_asks (org_id, ask_id, connection_id, tool_name,
+            pin_digest, payload_json, agent_id, wakeup_id, chat_id, state, proposed_at, widget_id)
+          VALUES ('org', ${askId}, 'conn', 'mail_send', 'pin', ${payload}, 'finance', 'wake',
+            'chat', ${state}, 1, ${widgetId ?? null})`;
+      yield* sql`INSERT INTO kin_widgets (widget_id, org_id, chat_id, message_id, widget_class,
+          type, revision, state_json, awaiting_json, updated_at)
+        VALUES ('widget-edited', 'org', 'dm', 'widget-edited', 'native', 'choice', 2,
+          ${JSON.stringify({ send: { subject: "Lunch  on Friday", edited: { by: "owner" } } })},
+          '[]', 1)`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(288));
+      assert.deepStrictEqual(
+        yield* sql`SELECT ask_id, mail_key, heeded_at FROM kin_connection_asks ORDER BY ask_id`,
+        [
+          { ask_id: "call", mail_key: null, heeded_at: null },
+          { ask_id: "drafted", mail_key: "änderung der rechnung", heeded_at: null },
+          { ask_id: "edited", mail_key: "lunch on friday", heeded_at: null },
+          { ask_id: "ended", mail_key: null, heeded_at: null },
+        ],
+      );
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 288`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(288));
+      assert.deepStrictEqual(yield* runKinMigrations(), []);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
   "K285 adds the dream runs' message seq columns, keeps earlier nights, and is safe to run twice",
   () =>
     Effect.gen(function* () {
@@ -6165,6 +6210,23 @@ it.effect(
       yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 285`;
       assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(285));
       assert.deepStrictEqual(yield* runKinMigrations(), []);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "K287 adds the visual seal and page decision tables, empty, so every company's visuals start open",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runKinMigrations();
+      yield* sql`DROP TABLE kin_visual_seal`;
+      yield* sql`DROP TABLE kin_visual_outside`;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 287`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(287));
+      assert.deepStrictEqual(yield* sql`SELECT * FROM kin_visual_seal`, []);
+      assert.deepStrictEqual(yield* sql`SELECT * FROM kin_visual_outside`, []);
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 287`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(287));
     }).pipe(Effect.provide(layer)),
 );
 

@@ -77,6 +77,8 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "kin/why/triggerSources.ts": [1, 0, 0, SHOWN],
   "kin/why/turnWrites.ts": [1, 0, 0, SHOWN],
   "kin/work/bills.ts": [1, 2, 0, OWN_WORD],
+  // A doc page a coding agent wrote through a key is decided as a key's send: it waits for a tap.
+  "kin/work/docFiles.ts": [0, 0, 2, OWN_WORD],
   // `fileNamed` finds the owner's own file, a take-private copy's too; the password is the word.
   // `hideTyped` hides a typed value wherever it stands; hiding more is the safe side.
   "kin/work/leadStatements.ts": [2, 0, 2, OWN_WORD],

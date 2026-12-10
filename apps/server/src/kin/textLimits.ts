@@ -1,10 +1,5 @@
 import { KIN_SOCIAL_PLATFORM_LABELS, type KinSocialPlatform } from "@t3tools/contracts";
 
-/** The most a mail body holds (`connections/Sending.ts`); an approved draft longer never goes up. */
-export const MAIL_BODY_MAX = 20_000;
-/** The most an entry's notes hold (`work/leadWork.ts`): a quote or invoice draft's whole text. */
-export const NOTES_MAX = 4_000;
-
 /** Caption limits shared by posting and draft approval. Conservative on purpose. */
 export const PLATFORM_RULES = {
   instagram: { label: KIN_SOCIAL_PLATFORM_LABELS.instagram, caption: 2200 },

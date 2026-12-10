@@ -59,3 +59,19 @@ export const wakeupOfRuns = (
         -- Avalon Flow sets run_id, and only to such a run (TaskWake).
         OR (json_extract(m.payload_json, '$.createdBy') = 'agent' AND root.run_id = w.run_id))
     ORDER BY w.wakeup_id ${selection === "first" ? sql`LIMIT 1` : sql``}`;
+
+/**
+ * The wake-up whose turn one run on a thread is, by the same provenance as `wakeupOfRuns`: what
+ * a finished task's notice reached when T3 put it in that run. `where` filters `w`.
+ */
+export const wakeupOfRun = (
+  sql: SqlClient.SqlClient,
+  run: { readonly threadId: string; readonly runId: string },
+  where: Fragment,
+) =>
+  wakeupOfRuns(
+    sql,
+    sql`SELECT run_id, thread_id, ordinal, payload_json FROM orchestration_v2_projection_runs
+      WHERE thread_id = ${run.threadId} AND run_id = ${run.runId}`,
+    where,
+  );
