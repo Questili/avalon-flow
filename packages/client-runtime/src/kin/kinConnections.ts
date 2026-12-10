@@ -258,6 +258,16 @@ export const KIN_VISUAL_HOSTS = {
   removeFailed: "Couldn't remove that website.",
 } as const;
 
+/** The owner's one switch: charts load from any website, or only from the ones on the list. */
+export const KIN_VISUAL_SEAL = {
+  title: msg("Seal charts"),
+  open: msg(
+    "Off. Charts your agents make can load maps, pictures and data from any website, and that website can see what the chart shows.",
+  ),
+  sealed: msg("On. Charts load only from the websites you allow below."),
+  failed: msg("Couldn't change that."),
+};
+
 const PROVIDER_NAMES: Record<NonNullable<KinConnection["preset"]>, string> = {
   github: "GitHub",
   posthog: "PostHog",

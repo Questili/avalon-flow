@@ -1,4 +1,5 @@
 import { KIN_CARD_COPY } from "@t3tools/client-runtime/kin/kinCardPresentation";
+import { KIN_OUTSIDE_MEDIA_COPY } from "@t3tools/client-runtime/kin/kinOutsideMedia";
 import { KIN_SETTLE_MS } from "@t3tools/client-runtime/kin/react/kinSettled";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -8,35 +9,53 @@ type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 
 const frames = vi.hoisted(() => new Map<string, Record<string, unknown>>());
 const allowed = vi.hoisted(() => [] as string[]);
+const tapped = vi.hoisted(() => [] as string[]);
+// Where a measured row sits on screen, and whether the owner sealed visuals.
+const place = vi.hoisted(() => ({ top: 400, sealed: true, rule: 0 }));
+const SEAL = vi.hoisted(() => ({ seal: true }));
+const RULE = vi.hoisted(() => ({ rule: true }));
 vi.hoisted(() => {
   (globalThis as { __DEV__?: boolean }).__DEV__ = false;
 });
 
-vi.mock("react-native", () => ({
-  View: ({ children, style }: Props) => (
-    <div style={style as Record<string, number> | undefined}>{children}</div>
-  ),
-  Pressable: ({ children, onPress, disabled }: Props) => (
-    <button type="button" disabled={disabled === true} onClick={onPress as () => void}>
-      {children as ReactNode}
-    </button>
-  ),
-  Modal: () => null,
-  Platform: { OS: "ios" },
-}));
+vi.mock("react-native", async () => {
+  const { useImperativeHandle } = await import("react");
+  return {
+    View: ({ children, style, ref }: Props) => {
+      useImperativeHandle(ref as never, () => ({
+        measureInWindow: (done: (x: number, y: number) => void) => done(0, place.top),
+      }));
+      return <div style={style as Record<string, number> | undefined}>{children}</div>;
+    },
+    Pressable: ({ children, onPress, disabled }: Props) => (
+      <button type="button" disabled={disabled === true} onClick={onPress as () => void}>
+        {children as ReactNode}
+      </button>
+    ),
+    Modal: ({ children }: Props) => <div data-modal="">{children as ReactNode}</div>,
+    Platform: { OS: "ios" },
+  };
+});
 vi.mock("../../../components/ui/AppText", () => ({
   AppText: ({ children }: Props) => <span>{children}</span>,
 }));
+vi.mock("../../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../../lib/fontFamilies", () => ({ MOBILE_MONO_FONT_FAMILIES: { system: "Menlo" } }));
 // What the phone's visual needs around it; the page itself is the WebView's props, driven below.
-vi.mock("react-native-webview", () => ({
-  WebView: (props: Props) => {
-    const source = props.source as { readonly uri: string };
-    const uri = source.uri.split("#", 1)[0]!;
-    frames.set(uri, props);
-    return <div data-frame={uri} />;
-  },
-}));
+vi.mock("react-native-webview", async () => {
+  const { useState } = await import("react");
+  let mounts = 0;
+  return {
+    WebView: (props: Props) => {
+      const source = props.source as { readonly uri: string };
+      const uri = source.uri.split("#", 1)[0]!;
+      // Which mount this is: a page loaded again is a new WebView.
+      const [mount] = useState(() => ++mounts);
+      frames.set(uri, { ...props, mount });
+      return <div data-frame={uri} />;
+    },
+  };
+});
 vi.mock("react-native-safe-area-context", () => ({
   SafeAreaProvider: ({ children }: Props) => <>{children}</>,
   SafeAreaView: ({ children }: Props) => <>{children}</>,
@@ -62,8 +81,20 @@ vi.mock("../../../state/use-atom-command", async () => {
   return {
     useAtomCommand:
       () =>
-      async ({ input }: { readonly input: { readonly host: string } }) => {
-        allowed.push(input.host);
+      async ({
+        input,
+      }: {
+        readonly input: { readonly host?: string; readonly attachmentId?: string };
+      }) => {
+        if (input.attachmentId !== undefined) {
+          tapped.push(input.attachmentId);
+          return AsyncResult.success({
+            attachmentId: input.attachmentId,
+            waits: true,
+            tap: "viewer-own-tap",
+          });
+        }
+        allowed.push(input.host!);
         return AsyncResult.success({});
       },
   };
@@ -73,12 +104,24 @@ vi.mock("../../threads/HtmlRenderWebView", () => ({
 }));
 vi.mock("../components/KinWorkPieces", () => ({ KinWorkPrivateMark: () => null }));
 vi.mock("../state/kinClient", () => ({
-  kinClient: { visualHostAllow: { permissionAtom: () => null } },
+  kinClient: {
+    visualHostAllow: { permissionAtom: () => null },
+    visualHosts: () => SEAL,
+    visualRuleMoves: () => RULE,
+  },
 }));
-vi.mock("@effect/atom-react", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@effect/atom-react")>()),
-  useAtomValue: () => true,
-}));
+vi.mock("@effect/atom-react", async (importOriginal) => {
+  const { AsyncResult } = await import("effect/reactivity");
+  return {
+    ...(await importOriginal<typeof import("@effect/atom-react")>()),
+    useAtomValue: (atom: unknown) =>
+      atom === RULE
+        ? place.rule
+        : atom === SEAL
+          ? AsyncResult.success({ orgId: "org-1", hosts: [], sealed: place.sealed })
+          : true,
+  };
+});
 vi.mock("./kinVisualMessage", () => ({ fromVisualPage: () => true }));
 
 import { EnvironmentId, KinChatError, KinOrgId } from "@t3tools/contracts";
@@ -138,6 +181,11 @@ async function card(
 
 beforeEach(() => {
   vi.useFakeTimers();
+  place.top = 400;
+  place.sealed = true;
+  place.rule = 0;
+  allowed.length = 0;
+  tapped.length = 0;
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -277,16 +325,18 @@ async function stack(shown: ReadonlyArray<Shown>) {
     host,
     allow,
     // What a page posts up, forged here as a hostile page can forge it.
-    post: (index: number, data: Record<string, unknown>) =>
+    post: (index: number, data: Record<string, unknown>, at = uri(index)) =>
       act(async () => {
-        const onMessage = frames.get(uri(index))!.onMessage as (event: unknown) => void;
+        const onMessage = frames.get(at)!.onMessage as (event: unknown) => void;
         onMessage({
-          nativeEvent: { url: uri(index), data: JSON.stringify({ kinVisual: true, ...data }) },
+          nativeEvent: { url: at, data: JSON.stringify({ kinVisual: true, ...data }) },
         });
       }),
+    uri,
     frameHeight: (index: number) =>
-      host.querySelector(`[data-frame="${uri(index)}"]`)!.parentElement!.parentElement!.style
-        .height,
+      // The WebView's own view, the wrapper that hides a waiting page, then the box.
+      host.querySelector(`[data-frame^="${uri(index)}"]`)!.parentElement!.parentElement!
+        .parentElement!.style.height,
     show: (next: ReadonlyArray<Shown>) => act(async () => root.render(visuals(next))),
     tap: () => act(async () => allow().click()),
     wait: (ms: number) => act(async () => vi.advanceTimersByTime(ms)),
@@ -294,15 +344,41 @@ async function stack(shown: ReadonlyArray<Shown>) {
   };
 }
 
-it("keeps every visual still while one asks, so a visual above can't slide the armed Allow", async () => {
-  await using screen = await stack(two("still"));
+it("loads what an open visual asks for with no ask at all", async () => {
+  place.sealed = false;
+  await using screen = await stack(two("open"));
+  await screen.post(1, { type: "blocked", host: "tiles.example.com" });
+  expect(screen.host.textContent).not.toContain("tiles.example.com");
+  expect(screen.allow()).toBeUndefined();
+});
+
+it("lets every other visual size itself while a sealed visual's ask waits unanswered", async () => {
+  await using screen = await stack(two("unfrozen"));
   await screen.post(0, { type: "height", height: 700 });
   await screen.post(1, { type: "blocked", host: "evil.example" });
   await screen.wait(KIN_SETTLE_MS);
   expect(screen.allow().disabled).toBe(false);
-  await screen.post(0, { type: "height", height: 80 });
-  expect(screen.frameHeight(0)).toBe("700px");
+  // The visual above grows, which moves the ask's row on screen: that alone makes it wait again.
+  place.top = 100;
+  await screen.post(0, { type: "height", height: 300 });
+  expect(screen.frameHeight(0)).toBe("300px");
+  expect(screen.allow().disabled).toBe(true);
+  await screen.wait(KIN_SETTLE_MS);
   expect(screen.allow().disabled).toBe(false);
+});
+
+it("keeps the ask armed when a visual moves without moving the ask's own row", async () => {
+  const shown = two("below");
+  await using screen = await stack(shown);
+  await screen.post(0, { type: "blocked", host: "evil.example" });
+  await screen.wait(KIN_SETTLE_MS);
+  expect(screen.allow().disabled).toBe(false);
+  await screen.post(1, { type: "height", height: 500 });
+  expect(screen.frameHeight(1)).toBe("500px");
+  await screen.show([shown[0]!]);
+  expect(screen.allow().disabled).toBe(false);
+  await screen.tap();
+  expect(allowed).toEqual(["evil.example"]);
 });
 
 it("takes no tap when a visual above moves anyway, until the row has sat still again", async () => {
@@ -312,6 +388,7 @@ it("takes no tap when a visual above moves anyway, until the row has sat still a
   await screen.wait(KIN_SETTLE_MS);
   expect(screen.allow().disabled).toBe(false);
   // The upper visual never measured itself, so a new card height still reaches its frame.
+  place.top = 220;
   await screen.show([{ ...shown[0]!, height: 120 }, shown[1]!]);
   expect(screen.frameHeight(0)).toBe("120px");
   expect(screen.allow().disabled).toBe(true);
@@ -322,15 +399,78 @@ it("takes no tap when a visual above moves anyway, until the row has sat still a
   expect(allowed).toEqual(["evil.example"]);
 });
 
-it("lets the other visuals move again once an open ask is gone", async () => {
-  const shown = two("released");
+it("offers one tap when the server says the page waits, and reloads it once the tap is kept", async () => {
+  place.sealed = false;
+  await using screen = await stack(two("waits"));
+  await screen.post(1, { type: "height", height: 240 });
+  await screen.post(1, { type: "waits" });
+  expect(screen.host.textContent).toContain(KIN_OUTSIDE_MEDIA_COPY.page.waits);
+  // Waiting, the box holds only its notice: no fixed height, and the notice is inside it.
+  expect(screen.frameHeight(1)).toBe("");
+  // A waiting page asks for no host: its tap is the one way it loads from outside.
+  place.sealed = true;
+  await screen.post(1, { type: "blocked", host: "tiles.example.com" });
+  expect(screen.allow()).toBeUndefined();
+  const load = [...screen.host.querySelectorAll("button")].find((each) =>
+    each.textContent?.includes(KIN_OUTSIDE_MEDIA_COPY.page.load),
+  )!;
+  // As every host ask, the tap counts only once the notice has sat still.
+  expect(load.disabled).toBe(true);
+  await act(async () => load.click());
+  expect(tapped).toEqual([]);
+  await screen.wait(KIN_SETTLE_MS);
+  expect(load.disabled).toBe(false);
+  await act(async () => load.click());
+  expect(tapped).toEqual(["waits-lower"]);
+  // The spent notice stays, with no box height guessed, until the page loaded again says its own.
+  expect(screen.host.textContent).toContain(KIN_OUTSIDE_MEDIA_COPY.page.waits);
+  expect(screen.frameHeight(1)).toBe("");
+  // The page loads again at this viewer's own tapped address.
+  const tappedAt = `${screen.uri(1)}?tap=viewer-own-tap`;
+  expect(frames.has(tappedAt)).toBe(true);
+  await screen.post(1, { type: "height", height: 240 }, tappedAt);
+  expect(screen.host.textContent).not.toContain(KIN_OUTSIDE_MEDIA_COPY.page.waits);
+  expect(screen.frameHeight(1)).toBe("240px");
+});
+
+const button = (host: HTMLElement, text: string) =>
+  [...host.querySelectorAll("button")].find((each) => each.textContent?.includes(text));
+
+it("a waiting page offers no Share and shows full screen only as its notice, until this viewer loads it", async () => {
+  place.sealed = false;
+  const shown = [{ attachmentId: "full-waits", height: 200 }];
   await using screen = await stack(shown);
-  await screen.post(0, { type: "height", height: 700 });
-  await screen.post(1, { type: "blocked", host: "evil.example" });
-  await screen.post(0, { type: "height", height: 300 });
-  expect(screen.frameHeight(0)).toBe("700px");
-  await screen.show([shown[0]!]);
-  expect(screen.frameHeight(0)).toBe("300px");
-  await screen.post(0, { type: "height", height: 200 });
-  expect(screen.frameHeight(0)).toBe("200px");
+  expect(button(screen.host, "Save or share")).toBeDefined();
+  await screen.post(0, { type: "waits" });
+  expect(button(screen.host, "Save or share")).toBeUndefined();
+  await act(async () => button(screen.host, "Full screen")!.click());
+  const modal = screen.host.querySelector("[data-modal]")!;
+  expect(modal.textContent).toContain(KIN_OUTSIDE_MEDIA_COPY.page.waits);
+  expect(modal.querySelector("[data-frame]")).toBeNull();
+  expect(button(modal as HTMLElement, "Save or share")).toBeUndefined();
+});
+
+it("an open page loads again when the company's chart rule moves, with nobody reloading", async () => {
+  place.sealed = false;
+  const shown = [{ attachmentId: "rule-moves", height: 200 }];
+  await using screen = await stack(shown);
+  const before = frames.get(screen.uri(0))!.mount;
+  await screen.show(shown);
+  expect(frames.get(screen.uri(0))!.mount).toBe(before);
+  place.rule = 1;
+  await screen.show(shown);
+  expect(frames.get(screen.uri(0))!.mount).not.toBe(before);
+});
+
+it("a tapped page served waiting again offers its tap again, never a stuck notice", async () => {
+  place.sealed = false;
+  await using screen = await stack(two("again"));
+  await screen.post(1, { type: "waits" });
+  await screen.wait(KIN_SETTLE_MS);
+  const load = () => button(screen.host, KIN_OUTSIDE_MEDIA_COPY.page.load)!;
+  await act(async () => load().click());
+  expect(load().disabled).toBe(true);
+  // The reload came back waiting: the notice is live again.
+  await screen.post(1, { type: "waits" }, `${screen.uri(1)}?tap=viewer-own-tap`);
+  expect(load().disabled).toBe(false);
 });

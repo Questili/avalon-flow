@@ -24,6 +24,9 @@ import { forkParked } from "../../serverActivation.ts";
 import { SHARED_THREAD_PREFIX } from "./Audience.ts";
 import { hashedEventId } from "./eventIds.ts";
 import { KinEventQueue } from "./KinEventQueue.ts";
+import { wakeupOfRun } from "../chat/wakeupRuns.ts";
+import { markOutside, stampEvent } from "./OutsideContent.ts";
+import { finishedTasksStamp } from "./outsideWork.ts";
 import { OWNER_CHAT_THREAD_PREFIX } from "./sessionAudience.ts";
 import { ownerLevelSql } from "../people/KinAccess.ts";
 
@@ -121,6 +124,26 @@ export const make = Effect.gen(function* () {
     const lead = yield* taskChat(message.threadId);
     if (lead === undefined) return;
     const eventId = hashedEventId("task", message.id);
+    // The woken turn is shown each task's summary, so it starts as marked as the tasks' own runs.
+    const stamp = yield* finishedTasksStamp(lead.orgId, message.threadId, completion.taskIds);
+    yield* stampEvent(lead.orgId, eventId, stamp);
+    // The wake-up that owns the run T3 put the notice in (`wakeupOfRun`: steered into a turn's
+    // run, running or since finished) has the task's text, so it carries the task's mark. A notice
+    // queued as a run of its own marks the wake-up that claims that run, at the claim.
+    if (stamp !== undefined && message.runId !== null) {
+      const into = yield* wakeupOfRun(
+        sql,
+        { threadId: message.threadId, runId: message.runId },
+        sql`w.org_id = ${lead.orgId} AND w.agent_id = ${lead.agentId}`,
+      );
+      for (const turn of into)
+        yield* markOutside(
+          { orgId: lead.orgId, wakeupId: turn.wakeupId },
+          stamp,
+          undefined,
+          "wakeup",
+        );
+    }
     // The turn whose run handed the work out: its result answers whoever asked there.
     const asked = yield* sql<{ wakeupId: KinWakeupId }>`SELECT wakeup_id AS "wakeupId"
       FROM kin_wakeups WHERE org_id = ${lead.orgId} AND agent_id = ${lead.agentId}

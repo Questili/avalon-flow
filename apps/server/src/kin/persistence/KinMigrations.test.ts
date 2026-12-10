@@ -6211,3 +6211,20 @@ it.effect(
       assert.deepStrictEqual(yield* runKinMigrations(), []);
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "K287 adds the visual seal and page decision tables, empty, so every company's visuals start open",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runKinMigrations();
+      yield* sql`DROP TABLE kin_visual_seal`;
+      yield* sql`DROP TABLE kin_visual_outside`;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 287`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(287));
+      assert.deepStrictEqual(yield* sql`SELECT * FROM kin_visual_seal`, []);
+      assert.deepStrictEqual(yield* sql`SELECT * FROM kin_visual_outside`, []);
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 287`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(287));
+    }).pipe(Effect.provide(layer)),
+);
