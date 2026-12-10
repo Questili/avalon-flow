@@ -45,7 +45,7 @@ import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentSession } from "../../state/session";
 import { KinChatsList } from "./KinChatsScreen";
-import { kinMountedTabs } from "./kinHomeTabs";
+import { kinHomeTabBody, kinMountedTabs } from "./kinHomeTabs";
 import { KinListTab } from "./KinListScreen";
 import { KinDock, kinDockClearance, type KinDockProps } from "./components/KinDock";
 import { useKinTasksNeedsYou } from "./state/useKinAttention";
@@ -208,10 +208,16 @@ function KinHomeTabs(props: {
   };
   const renderTab = (id: KinDockTab) => {
     const list = kinListOfSection(id);
-    if (list !== null && isListId(list) && workTarget !== null) {
+    const body = kinHomeTabBody({
+      tab: id,
+      accessEnded,
+      list: list !== null && isListId(list),
+      work: workTarget !== null,
+    });
+    if (body === "list" && list !== null && isListId(list) && workTarget !== null) {
       return <KinListTab {...workTarget} list={list} />;
     }
-    if (id !== "chats" && !kinIsListSection(id) && workTarget !== null) {
+    if (body === "place" && id !== "chats" && !kinIsListSection(id) && workTarget !== null) {
       return (
         <KinPlace
           {...workTarget}
@@ -221,7 +227,7 @@ function KinHomeTabs(props: {
         />
       );
     }
-    return accessEnded ? (
+    return body === "accessEnded" ? (
       <KinHomeMessage title="Avalon Flow" bottomClearance={bottomClearance} actions={[settings]}>
         <EmptyState
           variant="plain"

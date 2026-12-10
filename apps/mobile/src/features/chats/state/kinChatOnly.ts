@@ -32,6 +32,7 @@ import { connectionAtomRuntime } from "../../../connection/runtime";
 import * as MobileSecureStorage from "../../../persistence/mobile-secure-storage";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { environmentSession } from "../../../state/session";
+import { kinNewlyEnded } from "../kinHomeTabs";
 import { kinClient, refreshKinAccessMe } from "./kinClient";
 
 const KIN_CHAT_ONLY_STORAGE_KEY = "kin.chatOnlyEnvironmentIds";
@@ -149,12 +150,18 @@ export function useKinAccessEnded(): ReadonlyArray<EnvironmentId> {
   return useAtomValue(accessEndedAtom);
 }
 
-/** Runs `onEnded` when a teammate's access ends under a running app, so no open chat is left retrying. */
-export function installKinAccessEnded(onEnded: () => void): () => void {
-  let last = appAtomRegistry.get(accessEndedAtom).length;
+/**
+ * Runs `onEnded` with the teammate sessions whose access just ended, so no open chat is left
+ * retrying and what the phone held of that company can be dropped.
+ */
+export function installKinAccessEnded(
+  onEnded: (ended: ReadonlyArray<EnvironmentId>) => void,
+): () => void {
+  let last = appAtomRegistry.get(accessEndedAtom);
   return appAtomRegistry.subscribe(accessEndedAtom, (ended) => {
-    if (ended.length > last) onEnded();
-    last = ended.length;
+    const newly = kinNewlyEnded(last, ended);
+    last = ended;
+    if (newly.length > 0) onEnded(newly);
   });
 }
 

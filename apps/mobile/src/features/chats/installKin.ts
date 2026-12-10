@@ -9,6 +9,7 @@ import { startKinSharedFileInbox } from "./kinSharedFileInbox";
 import * as kinHome from "./state/kinHome";
 import { startKinOutbox } from "./state/kinOutboxDelivery";
 import { startKinWaiting } from "./state/kinWaitingWatcher";
+import { clearKinCacheEnvironment, clearKinWaitingEnvironment } from "./state/kinOutboxRemoval";
 
 export const phoneHome = {
   installShareInbox: (coding: () => () => void) =>
@@ -38,9 +39,14 @@ export function installKin(navigate: (href: string) => void): () => void {
     installKinNotificationSync(),
     installKinChatOnlyMemory(),
     kinHome.installKinShellReset(resetToHome),
-    installKinAccessEnded(() => {
+    installKinAccessEnded((ended) => {
       // Where Kin is home, Home may be showing the team that ended.
       if (kinHome.readKinIsHome()) resetToHome();
+      // What the phone held of that company goes with the access; a new join link fetches afresh.
+      for (const environmentId of ended) {
+        void clearKinCacheEnvironment(environmentId);
+        void clearKinWaitingEnvironment(environmentId);
+      }
     }),
   ];
   return () => {
