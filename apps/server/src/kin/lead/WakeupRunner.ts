@@ -53,6 +53,7 @@ import * as ThreadManagementService from "../../orchestration-v2/ThreadManagemen
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
+import { absorbFinishedTasks } from "./outsideWork.ts";
 import { noticeState } from "./TaskWake.ts";
 import * as KinIdentity from "../chat/KinIdentity.ts";
 import { KinRefreshHub, KinRefreshObserver } from "../chat/KinRefreshHub.ts";
@@ -660,6 +661,13 @@ const make = Effect.gen(function* () {
         ).pipe(provideSql);
     }
   });
+
+  /**
+   * A turn that takes up a run carries every finished task whose text its session already holds
+   * there, so each check in the run sees the mark, not only a page decision.
+   */
+  const absorbTaken = (turn: { readonly orgId: KinOrgId; readonly wakeupId: string }) =>
+    absorbFinishedTasks({ orgId: turn.orgId, wakeupId: turn.wakeupId }).pipe(provideSql);
 
   const inheritTaken = Effect.fn("WakeupRunner.inheritTaken")(function* (
     row: typeof RunningRow.Type,
@@ -1730,6 +1738,9 @@ const make = Effect.gen(function* () {
         yield* startSteeringTurn();
         yield* steerWhileWaiting.pipe(Effect.forkScoped);
         while (true) {
+          // A later run of its own may follow one T3 ran with no wake-up, in the same session.
+          // A mark that can't be written fails the wait: no run goes on unmarked.
+          if (followUp || current !== initial) yield* absorbTaken(row);
           const result = yield* waitForTurn(current, followUp);
           yield* Deferred.succeed(steering.turnEnded, undefined);
           // Under the steer lock, so no steer lands once the wake-up stops waiting.
@@ -2367,6 +2378,7 @@ const make = Effect.gen(function* () {
                   yield* sql`UPDATE kin_wakeups SET thread_id = ${event.threadId}, run_id = ${state.run.id}
                     WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId} AND agent_id = ${agentId}
                       AND status = 'running'`;
+                  yield* absorbTaken(claimed);
                 }),
               );
               row = claimed;
@@ -3064,6 +3076,7 @@ const make = Effect.gen(function* () {
                   THEN json_set(COALESCE(carry_json, '{}'), '$.background', json('true'))
                   ELSE carry_json END
               WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId} AND agent_id = ${agentId} AND status = 'running'`;
+                if (claimed.runId !== null) yield* absorbTaken(claimed);
               }),
             );
             row = claimed;
