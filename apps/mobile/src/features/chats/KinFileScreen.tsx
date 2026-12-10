@@ -31,9 +31,11 @@ import { nativeViewerErrorMessage } from "../../lib/attachmentDownload";
 import { useNowMinuteMs } from "../../lib/clock";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { KinFileText } from "./components/KinFileText";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinScrollView, useKinBottomInset } from "./components/KinScrollView";
 import { KinWorkLoading } from "./components/KinWorkPieces";
+import { kinFileReadsAs } from "./state/kinFileText";
 import { kinFilePreviewKind } from "./state/kinFilesMenu";
 import {
   kinFiles,
@@ -62,8 +64,8 @@ const KIN_FILE_SHOWN_MAX_BYTES = 25 * 1024 * 1024;
 type Opened = NonNullable<KinFilesGetResult["open"]>;
 
 /**
- * One file opened from Files: a picture shown on the page, anything else as its row that opens in
- * the phone's viewer, Share or save, and its versions with who saved each. Back returns to the
+ * One file opened from Files: a picture or text file shown on the page, anything else as its row
+ * that opens in the phone's viewer, Share or save, and its versions with who saved each. Back returns to the
  * folder as it was left.
  */
 export function KinFileScreen({ route }: StaticScreenProps<KinFileParams>) {
@@ -189,6 +191,7 @@ function KinFileView(props: KinWorkTarget & { readonly fileId: KinFileId }) {
   const pictureKey = `${item.id}:${item.changedAt}`;
   const cantDraw = undrawn === pictureKey;
   const subtitle = [row.kind, row.size].filter((one) => one !== "").join(" · ");
+  const reads = open === undefined ? null : kinFileReadsAs(open);
 
   // Reads the newest bytes again, so a file brought back shows as it is now.
   const fresh = async () => {
@@ -265,6 +268,14 @@ function KinFileView(props: KinWorkTarget & { readonly fileId: KinFileId }) {
           title={m(KIN_FILES.viewerGone)}
           detail={m(KIN_FILES.viewerGoneDetail)}
         />
+      ) : reads !== null ? (
+        <KinFileText
+          key={pictureKey}
+          environmentId={environmentId}
+          url={open.url}
+          name={item.name}
+          reads={reads}
+        />
       ) : open.mimeType.startsWith("image/") && open.bytes <= KIN_FILE_SHOWN_MAX_BYTES ? (
         <KinFilePicture
           key={pictureKey}
@@ -277,13 +288,15 @@ function KinFileView(props: KinWorkTarget & { readonly fileId: KinFileId }) {
       ) : null}
       {open === undefined ? null : (
         <ListSection>
-          <ListRow
-            icon={open.mimeType.startsWith("image/") ? "photo" : "doc.text"}
-            label={item.name}
-            {...(subtitle === "" ? {} : { description: subtitle })}
-            disabled={busy}
-            onPress={() => void (cantDraw ? share() : view())}
-          />
+          {reads !== null ? null : (
+            <ListRow
+              icon={open.mimeType.startsWith("image/") ? "photo" : "doc.text"}
+              label={item.name}
+              {...(subtitle === "" ? {} : { description: subtitle })}
+              disabled={busy}
+              onPress={() => void (cantDraw ? share() : view())}
+            />
+          )}
           <ListRow
             icon="square.and.arrow.up"
             label={m(KIN_FILES.share)}

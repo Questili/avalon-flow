@@ -30,6 +30,7 @@ const { state } = vi.hoisted(() => ({
     answer: null as unknown,
     shared: [] as Array<string>,
     viewed: [] as Array<string>,
+    fileText: "" as string,
     done: null as unknown,
     undoAsks: false,
     undoPlans: [] as Array<string | undefined>,
@@ -296,6 +297,18 @@ vi.mock("./components/KinTasksUndoToast", () => ({
       </button>
     ),
 }));
+vi.mock("expo-file-system", () => ({
+  File: class {
+    text = async () => state.fileText;
+  },
+}));
+vi.mock("../../native/SelectableMarkdownText", () => ({
+  SelectableMarkdownText: ({ markdown }: Props) => <div data-markdown="">{String(markdown)}</div>,
+}));
+vi.mock("../../native/useOpenPullRequest", () => ({ useOpenPullRequest: () => async () => {} }));
+vi.mock("../files/FileMarkdownPreview", () => ({
+  useMarkdownPreviewStyles: () => ({ nativeTextStyle: {} }),
+}));
 vi.mock("./components/KinWorkPieces", () => ({
   KinWorkLoading: ({ label }: Props) => <p data-loading="">{String(label)}</p>,
   KinWorkStaleNotice: () => null,
@@ -368,6 +381,7 @@ afterEach(async () => {
   state.answer = null;
   state.shared = [];
   state.viewed = [];
+  state.fileText = "";
   state.done = null;
   state.undoAsks = false;
   state.undoPlans = [];
@@ -550,6 +564,44 @@ describe("a file opened on the phone", () => {
     expect(gone.querySelector("[data-empty]")?.textContent).toContain(
       "This file isn't here any more",
     );
+  });
+});
+
+describe("a text file opened on the phone", () => {
+  const open = async (name: string, mimeType: string, words: string) => {
+    state.item = {
+      item: item({ name }),
+      path: [],
+      open: { url: "/api/kin/files/org-1/F-2", name, mimeType, bytes: words.length },
+    };
+    state.lines = { changes: [line({ id: "b0/make/F-2", batchId: "b0", op: "make" })] };
+    state.local = { uri: "file:///cache/F-2", dispose: () => {} };
+    state.fileText = words;
+    const screen = await render(
+      <KinFileScreen
+        route={{ params: { environmentId: "env-1", orgId: "org-1", file: "F-2" } } as never}
+      />,
+    );
+    await act(async () => {});
+    return screen;
+  };
+
+  // The Android walk: an agent's .md and an uploaded .txt showed only a row that handed the file
+  // to another app, or to none.
+  it("shows an agent's Markdown on its page as a doc reads, with no row that hands it away", async () => {
+    const screen = await open("Kickoff brief.md", "text/markdown", "# Kickoff\n\nGoals.");
+    expect(screen.querySelector("[data-markdown]")?.textContent).toBe("# Kickoff\n\nGoals.");
+    expect([...screen.querySelectorAll("button")].map((one) => one.textContent)).not.toContain(
+      "Kickoff brief.md",
+    );
+    expect(state.viewed).toEqual([]);
+  });
+
+  it("shows a plain text file's words as written, whatever its label", async () => {
+    const screen = await open("meeting-notes.txt", "application/octet-stream", "# not a heading\n");
+    expect(screen.querySelector("[data-markdown]")).toBeNull();
+    expect(screen.textContent).toContain("# not a heading");
+    expect(state.viewed).toEqual([]);
   });
 });
 
