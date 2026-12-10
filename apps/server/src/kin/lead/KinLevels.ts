@@ -12,7 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 
 import { toPersistenceDecodeError, toPersistenceSqlError } from "../../persistence/Errors.ts";
-import { ownerLevel, ownerLevelSql } from "../people/KinAccess.ts";
+import { ownerLevel, ownerLevelSql, ownerSideSql } from "../people/KinAccess.ts";
 import { CHAT_ANSWER_TAGS } from "./Audience.ts";
 import { restrictedSql } from "./Reach.ts";
 
@@ -33,10 +33,9 @@ const decodeLevel = Schema.decodeUnknownEffect(KinLevel);
 const OWNER_PLACED_LEVEL: KinLevel = "L2";
 
 /**
- * Whether the lead's owner placed it in `chatId`, from stored rows only: its owner chat (a direct
- * chat whose key binds exactly that person and that lead), a co-owner's own direct chat with it,
- * or a group the lead is in whose owner is the lead's owner or owner-level. Only a chat's owner
- * adds members, so they put the lead there. A chat someone else owns keeps the lead's own level.
+ * Whether the lead's owner placed it in `chatId`, from stored rows: its owner chat, a co-owner's
+ * direct chat with it, or a group the owner level made and runs (`ownerSideSql`) with it in. A
+ * group a teammate made never counts, even once someone owner level runs it.
  */
 const ownerPlacedSql = (sql: SqlClient.SqlClient, chatId: KinChatId | null) => sql`(EXISTS (
     SELECT 1 FROM kin_chats d WHERE d.org_id = l.org_id AND d.chat_id = l.owner_chat_id
@@ -49,12 +48,14 @@ const ownerPlacedSql = (sql: SqlClient.SqlClient, chatId: KinChatId | null) => s
   OR EXISTS (
     SELECT 1 FROM kin_chats g
     JOIN kin_chat_members o ON o.org_id = g.org_id AND o.chat_id = g.chat_id
-      AND o.principal_kind = 'person' AND o.role = 'owner' AND o.left_at IS NULL
-      AND (o.person_id = a.owner_person_id
-        OR ${sql.literal(ownerLevelSql("o.org_id", "o.person_id"))})
+      AND o.left_at IS NULL
+      AND (${sql.literal(ownerSideSql("o"))}
+        OR (o.role = 'owner' AND o.principal_kind = 'person' AND o.person_id = a.owner_person_id))
     JOIN kin_chat_members lm ON lm.org_id = g.org_id AND lm.chat_id = g.chat_id
       AND lm.principal_kind = 'agent' AND lm.agent_id = l.agent_id AND lm.left_at IS NULL
-    WHERE g.org_id = l.org_id AND g.chat_id = ${chatId} AND g.kind <> 'direct'))`;
+    WHERE g.org_id = l.org_id AND g.chat_id = ${chatId} AND g.kind <> 'direct'
+      -- A teammate made it, so a teammate put the lead there, whoever runs it now.
+      AND g.made_by_teammate_id IS NULL))`;
 
 /**
  * What a lead does for someone who isn't its owner: it talks. Starting work, opening pull
@@ -64,8 +65,8 @@ const TEAMMATE_LEVEL: KinLevel = "L1";
 
 /**
  * Whether `chatId` is the direct chat of someone other than the lead's owner who may message it
- * (`Reach`): anyone in the company, unless removed or their pair with it is restricted. From
- * stored rows only.
+ * (`Reach`): anyone in the company, unless removed or their pair with it is restricted; or a group
+ * such a person runs (its `owner` member) with the lead in it. From stored rows only.
  */
 const teammateChatSql = (sql: SqlClient.SqlClient, chatId: KinChatId | null) => sql`(EXISTS (
     SELECT 1 FROM kin_chats t
@@ -73,7 +74,17 @@ const teammateChatSql = (sql: SqlClient.SqlClient, chatId: KinChatId | null) => 
       AND t.direct_key = tp.person_id || ':' || l.agent_id
     WHERE t.org_id = l.org_id AND t.chat_id = ${chatId} AND t.kind = 'direct'
       AND tp.person_id IS NOT a.owner_person_id
-      AND NOT ${sql.literal(restrictedSql("t.org_id", "l.agent_id", "tp.person_id"))}))`;
+      AND NOT ${sql.literal(restrictedSql("t.org_id", "l.agent_id", "tp.person_id"))})
+  OR EXISTS (
+    SELECT 1 FROM kin_chats g
+    JOIN kin_chat_members o ON o.org_id = g.org_id AND o.chat_id = g.chat_id
+      AND o.principal_kind = 'person' AND o.role = 'owner' AND o.left_at IS NULL
+    JOIN kin_people op ON op.org_id = o.org_id AND op.person_id = o.person_id
+      AND op.removed_at IS NULL
+    JOIN kin_chat_members lm ON lm.org_id = g.org_id AND lm.chat_id = g.chat_id
+      AND lm.principal_kind = 'agent' AND lm.agent_id = l.agent_id AND lm.left_at IS NULL
+    WHERE g.org_id = l.org_id AND g.chat_id = ${chatId} AND g.kind <> 'direct'
+      AND NOT ${sql.literal(restrictedSql("g.org_id", "l.agent_id", "o.person_id"))}))`;
 
 /**
  * A chat's level before its cap: the lead's, raised to `OWNER_PLACED_LEVEL` where its owner put
@@ -211,7 +222,7 @@ const origins = Effect.fn("KinLevels.origins")(function* (input: {
       json_extract(json, '$.origin.chatId') AS "chatId",
       json_extract(json, '$.origin.personId') AS "personId" FROM kin_events
     WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId} AND wakeup_id = ${input.wakeupId}
-      AND tag IN ('deferral.due', 'chat.message', 'record.changed')
+      AND tag IN ('deferral.due', 'chat.message', 'record.changed', 'pulse')
       AND json_extract(json, '$.origin.chatId') IS NOT NULL
     ORDER BY 1, 2, 3`.pipe(Effect.mapError(toPersistenceSqlError("KinLevels.origins")));
   return rows.map(({ personId, ...origin }): KinOrigin =>
@@ -371,7 +382,9 @@ const chatCap = Effect.fn("KinLevels.chatCap")(function* (input: {
   const [chat] = yield* query("KinLevels.chatCap")(sql<{
     level: string | null;
     ownerPlaced: number;
-  }>`SELECT c.level, ${ownerPlacedSql(sql, input.chatId)} AS "ownerPlaced" FROM kin_chat_members m
+    teammateChat: number;
+  }>`SELECT c.level, ${ownerPlacedSql(sql, input.chatId)} AS "ownerPlaced",
+      ${teammateChatSql(sql, input.chatId)} AS "teammateChat" FROM kin_chat_members m
     JOIN kin_leads l ON l.org_id = m.org_id AND l.agent_id = m.agent_id
     JOIN kin_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
     LEFT JOIN kin_chat_levels c ON c.org_id = m.org_id AND c.agent_id = m.agent_id
@@ -383,6 +396,7 @@ const chatCap = Effect.fn("KinLevels.chatCap")(function* (input: {
   return {
     cap: chat.level === null ? undefined : yield* decode("KinLevels.chatCap")(chat.level),
     ownerPlaced: chat.ownerPlaced === 1,
+    teammateChat: chat.teammateChat === 1,
   };
 });
 
@@ -413,8 +427,8 @@ export const lower = Effect.fn("KinLevels.lower")(function* (input: {
         return { from: lead.level, to: input.level };
       }
       const chatId = input.chatId;
-      const { cap, ownerPlaced } = yield* chatCap({ ...input, chatId });
-      const base = chatBase(lead.level, ownerPlaced);
+      const { cap, ownerPlaced, teammateChat } = yield* chatCap({ ...input, chatId });
+      const base = chatBase(lead.level, ownerPlaced, teammateChat);
       const current = cap === undefined || atLeast(cap, base) ? base : cap;
       if (atLeast(input.level, current))
         return yield* new KinLevelRefused({ reason: "invalid_level" });

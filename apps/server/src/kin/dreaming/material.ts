@@ -9,6 +9,7 @@ import { isSqlError } from "effect/sql/SqlError";
 
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { typedSql } from "../chat/keySent.ts";
+import { ownerLevelSql, ownerSideSql } from "../people/KinAccess.ts";
 import { itemFolders } from "../memory/checkoutPaths.ts";
 import { parseFrontMatter } from "../memory/frontMatter.ts";
 import { SHARED_THREAD_PREFIX } from "../lead/Audience.ts";
@@ -66,10 +67,15 @@ const splitMarks = (marks: string | null) => {
     : { chats: marks, docs: null };
 };
 
-/** No person but the owner was ever in the chat: anyone who was can have read or steered it. */
+/**
+ * The owner level made it and no one else was ever in it: anyone who was can have read or steered
+ * it, and a group a teammate made is theirs whoever runs it now.
+ */
 const ownerOnlyChat = (sql: SqlClient.SqlClient, chatId: Statement.Fragment) =>
-  sql`NOT EXISTS (SELECT 1 FROM kin_chat_members cm WHERE cm.chat_id = ${chatId}
-    AND cm.principal_kind = 'person' AND cm.role <> 'owner')`;
+  sql`NOT EXISTS (SELECT 1 FROM kin_chats tc WHERE tc.chat_id = ${chatId}
+      AND tc.made_by_teammate_id IS NOT NULL)
+    AND NOT EXISTS (SELECT 1 FROM kin_chat_members cm WHERE cm.chat_id = ${chatId}
+      AND cm.principal_kind = 'person' AND NOT ${sql.literal(ownerSideSql("cm"))})`;
 const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 const ownerDate = (ms: number, timeZone: string) =>
   DateTime.formatIsoDate(DateTime.makeZonedUnsafe(ms, { timeZone }));
@@ -173,6 +179,7 @@ export const collectMaterial = Effect.fn("DreamMaterial.collect")(
       messageId: string;
       authorKind: "human" | "agent";
       role: "owner" | "member" | "guest";
+      ownerLevel: number;
       handle: string | null;
       agentId: string | null;
       body: string;
@@ -180,7 +187,8 @@ export const collectMaterial = Effect.fn("DreamMaterial.collect")(
     }>`WITH from_seqs AS MATERIALIZED (SELECT key, value FROM json_each(${fromMarks.chats ?? "{}"})),
         until_seqs AS MATERIALIZED (SELECT key, value FROM json_each(${untilMarks.chats ?? "{}"}))
       SELECT m.chat_id AS "chatId", m.message_id AS "messageId", m.author_kind AS "authorKind",
-        m.author_role AS role, p.handle, m.author_agent_id AS "agentId", m.body, m.created_at AS "createdAt"
+        m.author_role AS role,
+        ${sql.literal(ownerLevelSql("m.org_id", "m.author_person_id"))} AS "ownerLevel", p.handle, m.author_agent_id AS "agentId", m.body, m.created_at AS "createdAt"
       FROM kin_messages m
       LEFT JOIN kin_people p ON p.org_id = m.org_id AND p.person_id = m.author_person_id
       LEFT JOIN from_seqs ON from_seqs.key = m.chat_id
@@ -205,9 +213,9 @@ export const collectMaterial = Effect.fn("DreamMaterial.collect")(
         saidBy: human ? (message.handle ?? "external") : (message.agentId ?? "external"),
         trust: !human
           ? "agent"
-          : message.role === "owner"
+          : message.ownerLevel === 1
             ? "owner"
-            : message.role === "member"
+            : message.role === "member" || message.role === "owner"
               ? "member"
               : "external",
         at: message.createdAt,

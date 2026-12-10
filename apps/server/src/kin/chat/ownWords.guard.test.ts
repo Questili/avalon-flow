@@ -19,7 +19,7 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "kin/arrivals/proposeMailRule.ts": [0, 2, 0, OWN_WORD],
   "kin/blocks/KinBlocks.ts": [0, 4, 0, SHOWN],
   "kin/chat/KinChatRepository.ts": [2, 0, 0, SHOWN],
-  "kin/chat/KinChatService.ts": [5, 0, 0, SHOWN],
+  "kin/chat/KinChatService.ts": [6, 0, 0, SHOWN],
   "kin/chat/KinGroups.ts": [1, 0, 0, SHOWN],
   "kin/chat/inboxGroupRows.ts": [1, 0, 0, SHOWN],
   "kin/chat/messageView.ts": [1, 0, 0, SHOWN],
@@ -41,7 +41,7 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "kin/lead/LeadAccess.ts": [0, 1, 0, SHOWN],
   // Grades key-sent words "external", below a copy's "member": both are not typed.
   "kin/lead/LeadMemory.ts": [0, 0, 1, OWN_WORD],
-  "kin/lead/LeadPrompt.ts": [7, 5, 0, SHOWN],
+  "kin/lead/LeadPrompt.ts": [8, 5, 0, SHOWN],
   "kin/lead/OwnerNotices.restart.ts": [0, 2, 0, ROUTINE],
   "kin/lead/OutsideContent.ts": [0, 1, 0, OWN_WORD],
   "kin/lead/Retirement.ts": [1, 0, 0, SHOWN],

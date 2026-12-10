@@ -71,6 +71,7 @@ import * as People from "../people/KinPeople.ts";
 import { SessionStore } from "../../auth/SessionStore.ts";
 import { SHARED_REFUSAL } from "./Audience.ts";
 import { listedOnSharedThread } from "./SharedTools.ts";
+import * as Reach from "./Reach.ts";
 
 const chief = KinAgentId.make("chief");
 const threadId = ThreadId.make("chief-thread");
@@ -1250,6 +1251,299 @@ it.effect("a teammate sets a reminder for themselves, in their own chat, and not
       assert.strictEqual(earlier.value.title, asked);
     }).pipe(Effect.provide(layer)),
   ),
+);
+
+it.effect(
+  "from a teammate's own chat, an agent nudges a colleague in the colleague's chat, never past a kept-apart pair",
+  () =>
+    Effect.andThen(
+      TestClock.setTime(Date.UTC(2026, 10, 16, 10)),
+      Effect.gen(function* () {
+        const services = Option.getOrThrow((yield* Kin.KinServer).services);
+        const identity = Context.get(services, KinIdentity);
+        const chats = Context.get(services, KinChatService);
+        const sql = yield* SqlClient.SqlClient;
+        yield* pairSession(AuthSessionId.make("owner"));
+        const [resolved] = yield* identity.resolve({
+          sessionId: AuthSessionId.make("owner"),
+          subject: "browser",
+          method: "browser-session-cookie",
+          scopes: AuthStandardClientScopes,
+        });
+        const owner = resolved!;
+        const { orgId } = owner;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at,
+            access, time_zone)
+          VALUES ('zoya', ${orgId}, 'zoya', 'Zoya Sheikh', ${at}, 'member', 'UTC'),
+            ('dev', ${orgId}, 'dev', 'Dev Kulkarni', ${at}, 'member', 'UTC')`;
+        yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+          VALUES (${chief}, ${orgId}, 'Chief of staff', 'lead', ${owner.personId}, ${at})`;
+        yield* identity.registerAgentThread({ orgId, agentId: chief, threadId });
+        const ownerChat = (yield* chats.createDirect(owner, { orgId, agentId: chief })).chatId;
+        yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, thread_id, models_json,
+            worker_projects_json, owner_chat_id, domain)
+          VALUES (${chief}, ${orgId}, 'Chief of staff', 0, ${threadId}, '{}', '[]', ${ownerChat},
+            'chief-of-staff')`;
+        yield* sql`INSERT INTO kin_team_agents (org_id, agent_id, set_by, set_at)
+          VALUES (${orgId}, ${chief}, ${owner.personId}, 0)`;
+        const says = Effect.fn("test.says")(function* (
+          who: {
+            readonly _tag: "person";
+            readonly orgId: KinOrgId;
+            readonly personId: KinPersonId;
+          },
+          chatId: KinChatId,
+          body: string,
+        ) {
+          const message = yield* chats.send(who, { chatId, body, clientMessageId: body });
+          return `event:${yield* startAgentWakeup({ orgId, agentId: chief, threadId, message })}`;
+        });
+        const dev = { _tag: "person" as const, orgId, personId: KinPersonId.make("dev") };
+        const zoya = { _tag: "person" as const, orgId, personId: KinPersonId.make("zoya") };
+        const devsChat = (yield* chats.createDirect(dev, { orgId, agentId: chief })).chatId;
+        const zoyasChat = (yield* chats.createDirect(zoya, { orgId, agentId: chief })).chatId;
+        const setup = yield* says(owner, ownerChat, "Set up the brochure work.");
+        const created = yield* call("record_create", {
+          sourceEventId: setup,
+          records: [{ title: "Invented brochure copy", owner: "Zoya Sheikh", due: "2026-11-10" }],
+        });
+        assert.isTrue(created.ok, JSON.stringify(created.value));
+        // Dev is on it too, so the late task is a fact both of them see.
+        yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.alsoOn',
+            json('["person:dev"]'))
+          WHERE org_id = ${orgId} AND title = 'Invented brochure copy'`;
+        yield* says(dev, devsChat, "Nudge Zoya about the brochure copy, the printer is waiting.");
+        const facts = (yield* call("pulse_read", {})).value.facts as ReadonlyArray<{ key: string }>;
+        const late = facts.find((fact) => fact.key.startsWith("task_late"));
+        assert.isDefined(late, JSON.stringify(facts));
+        const nudge = call("pulse_nudge", {
+          person: "Zoya Sheikh",
+          factKey: late!.key,
+          text: "The brochure copy is past its date and the printer is waiting: is anything blocking it?",
+        });
+        // A pair the owner kept apart: no nudge from one to the other.
+        const apart = (restricted: boolean) =>
+          Reach.setLimit({
+            orgId,
+            by: owner.personId,
+            a: Reach.person(KinPersonId.make("dev")),
+            b: Reach.person(KinPersonId.make("zoya")),
+            restricted,
+          });
+        yield* apart(true);
+        const refused = yield* nudge.pipe(
+          Effect.map((result) => `${result.ok} ${JSON.stringify(result.value)}`),
+          Effect.catch((error) => Effect.succeed(String(error.message))),
+        );
+        assert.include(refused, "can't message Zoya Sheikh");
+        yield* apart(false);
+        const sent = yield* nudge;
+        assert.isTrue(sent.ok, JSON.stringify(sent.value));
+        const inHers = yield* sql<{ body: string }>`SELECT body FROM kin_messages
+          WHERE org_id = ${orgId} AND chat_id = ${zoyasChat} AND author_kind = 'agent'
+          UNION ALL SELECT body FROM kin_held_posts WHERE org_id = ${orgId} AND chat_id = ${zoyasChat}`;
+        assert.isTrue(
+          inHers.some((row) => row.body.includes("printer is waiting")),
+          JSON.stringify(inHers),
+        );
+        // Shown as asked by Dev, the way a relay is.
+        const [asked] = yield* sql<{
+          relay: string | null;
+        }>`SELECT json_extract(relay_json, '$.personId') AS relay
+          FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${zoyasChat}
+            AND body LIKE '%printer is waiting%'
+          UNION ALL SELECT json_extract(relay_json, '$.personId') FROM kin_held_posts
+            WHERE org_id = ${orgId} AND chat_id = ${zoyasChat} AND body LIKE '%printer is waiting%'`;
+        assert.strictEqual(asked?.relay, "dev");
+
+        // Owner-only money and entries neither of them may read: a guess at one is answered
+        // exactly as a made-up one, so the words learn nothing about what exists.
+        yield* sql`INSERT OR IGNORE INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+          VALUES (${orgId}, 'invoices', 'Invoices', 'INV', 1, 0)`;
+        for (const [id, list, key, title, sensitive, minor] of [
+          ["r-inv-77", "invoices", "INV-77", "Invented harbour invoice", 0, 12_500_000],
+          ["r-w-90", "work", "W-90", "Invented Juniper settlement", 1, null],
+        ] as const)
+          yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
+              owner_kind, owner_id, sensitive, marked_by_person_id, amount_minor, currency,
+              fields_json, created_by_kind, created_by_id, origin_key, created_at, updated_at)
+            VALUES (${orgId}, ${id}, ${list}, ${key}, ${title}, 'open', 'person', ${owner.personId},
+              ${sensitive}, ${sensitive === 1 ? owner.personId : null}, ${minor},
+              ${minor === null ? null : "INR"}, '{}', 'person', ${owner.personId}, ${id}, 0, 0)`;
+        yield* sql`INSERT INTO kin_record_payments (org_id, payment_id, record_id, amount_minor,
+            currency, paid_on, origin_key, created_at, created_by_kind, created_by_id)
+          VALUES (${orgId}, 'pay-1', 'r-inv-77', 4_321_000, 'INR', '2026-11-10', 'pay-1', 0, 'person',
+            ${owner.personId})`;
+        const answer = (text: string) =>
+          Effect.gen(function* () {
+            // Each on a day of its own, so the day's one nudge never decides the answer.
+            yield* TestClock.adjust("1 day");
+            return yield* call("pulse_nudge", {
+              person: "Zoya Sheikh",
+              factKey: late!.key,
+              text,
+            }).pipe(
+              Effect.map((result) =>
+                result.ok ? "sent" : `refused ${String(result.value.message ?? "")}`,
+              ),
+              Effect.catch((error) => Effect.succeed(`refused ${String(error.message)}`)),
+            );
+          });
+        const madeUp = yield* answer("Please look at INV-999 and the Walrus picnic, about 98765.");
+        assert.strictEqual(madeUp, "sent");
+        for (const guess of [
+          "Please look at INV-77 today.",
+          "It is about 43210 for the printer.",
+          "Is the Invented Juniper settlement blocking it?",
+          "Please look at INV-999 today.",
+          "It is about 98765 for the printer.",
+          "Is the Invented Walrus picnic blocking it?",
+        ])
+          assert.strictEqual(yield* answer(guess), madeUp, guess);
+        // A written sum is refused in one sentence, the same for a real sum and a made-up one.
+        const realSum = yield* answer("It is ₹1,25,000 for the printer.");
+        assert.strictEqual(yield* answer("It is ₹9,87,650 for the printer."), realSum);
+        assert.include(realSum, "those words carry something they may not read");
+        // What both of them read still goes.
+        assert.strictEqual(yield* answer("The Invented brochure copy is late."), "sent");
+        // The refusal is a block on record, as every other one is.
+        assert.isAbove(
+          (yield* sql`SELECT 1 FROM kin_gate_hits WHERE org_id = ${orgId} AND rule = 'level.unreadable'`)
+            .length,
+          0,
+        );
+
+        // Owner-level fields on rows Dev does see, with Clients on and Money off: a client's terms,
+        // tax details and address, and the value of a deal that isn't his. A right guess at any of
+        // them is answered exactly as a wrong one, by a nudge and by a relay alike.
+        yield* sql`UPDATE kin_people SET sees_clients = 1, sees_money = 0 WHERE person_id = 'dev'`;
+        yield* sql`UPDATE kin_people SET sees_clients = 0, sees_money = 0 WHERE person_id = 'zoya'`;
+        yield* sql`INSERT OR IGNORE INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+          VALUES (${orgId}, 'clients', 'Clients', 'C', 1, 0), (${orgId}, 'deals', 'Deals', 'DL', 1, 0)`;
+        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
+            owner_kind, owner_id, fields_json, created_by_kind, created_by_id, origin_key,
+            created_at, updated_at)
+          VALUES (${orgId}, 'r-c-80', 'clients', 'C-80', 'Invented Tallmoor Freight', 'open',
+            'person', 'dev', ${JSON.stringify({
+              terms: "Invented retainer 75000 a month",
+              gstin: "27ABCDE1234F1Z5",
+              placeOfSupply: "Invented Province",
+              address: "2 Harbour Road",
+            })}, 'person', ${owner.personId}, 'r-c-80', 0, 0)`;
+        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
+            owner_kind, owner_id, party_id, amount_minor, currency, fields_json, created_by_kind,
+            created_by_id, origin_key, created_at, updated_at)
+          VALUES (${orgId}, 'r-d-80', 'deals', 'D-80', 'Invented Tallmoor renewal', 'open',
+            'person', ${owner.personId}, 'r-c-80', 64_000_000, 'INR', '{}', 'person',
+            ${owner.personId}, 'r-d-80', 0, 0)`;
+        const pairs = [
+          ["Is it about 75000 now?", "Is it about 98765 now?"],
+          ["Invented retainer 75000 a month, right?", "Invented retainer 12345 a week, right?"],
+          ["Their number is 27ABCDE1234F1Z5.", "Their number is 29ZZZZZ9999Z9Z9."],
+          ["It ships to Invented Province.", "It ships to Invented Prairie."],
+          ["It goes to 2 Harbour Road.", "It goes to 9 Pier Lane."],
+          ["The renewal is about 640000.", "The renewal is about 123456."],
+        ] as const;
+        for (const [right, wrong] of pairs)
+          assert.strictEqual(yield* answer(right), yield* answer(wrong), right);
+        const relayed = (text: string) =>
+          Effect.gen(function* () {
+            const asked = yield* says(dev, devsChat, `Tell Zoya: ${text}`);
+            return yield* call("kin_relay", { to: "Zoya Sheikh", text, sourceEventId: asked }).pipe(
+              Effect.map((result) =>
+                result.ok ? "sent" : `refused ${String(result.value.message ?? "")}`,
+              ),
+              Effect.catch((error) => Effect.succeed(`refused ${String(error.message)}`)),
+            );
+          });
+        for (const [right, wrong] of pairs)
+          assert.strictEqual(yield* relayed(right), yield* relayed(wrong), right);
+
+        // Two of them asked in one turn: the nudge names both, in the same words a relay uses.
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at,
+            access, time_zone)
+          VALUES ('priya', ${orgId}, 'priya', 'Priya Rao', ${at}, 'member', 'UTC')`;
+        yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.alsoOn',
+            json('["person:dev","person:priya"]'))
+          WHERE org_id = ${orgId} AND title = 'Invented brochure copy'`;
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at)
+          VALUES ('brochure-crew', ${orgId}, 'team_group', 'Brochure crew', 0, ${at})`;
+        for (const [member, kind, who] of [
+          ["crew-dev", "person", "dev"],
+          ["crew-priya", "person", "priya"],
+          ["crew-chief", "agent", chief],
+        ] as const)
+          yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+              person_id, agent_id, role, joined_at)
+            VALUES (${member}, ${orgId}, 'brochure-crew', ${kind}, ${kind === "person" ? who : null},
+              ${kind === "agent" ? who : null}, ${member === "crew-dev" ? "owner" : "member"}, ${at})`;
+        const crew = KinChatId.make("brochure-crew");
+        const priya = { _tag: "person" as const, orgId, personId: KinPersonId.make("priya") };
+        const second = yield* chats.send(priya, {
+          chatId: crew,
+          body: "Yes, nudge her please.",
+          clientMessageId: "priya-too",
+        });
+        yield* says(dev, crew, "Nudge Zoya about the brochure copy.");
+        const [turn] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
+          FROM kin_events WHERE org_id = ${orgId} AND json_extract(json, '$.chatId') = ${crew}
+            AND wakeup_id IS NOT NULL ORDER BY received_at DESC LIMIT 1`;
+        yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+            received_at, queued_at, state, wakeup_id)
+          VALUES ('priya-too-event', ${orgId}, ${chief}, 'chat.message', 'P0', ${JSON.stringify({
+            _tag: "chat.message",
+            chatId: crew,
+            messageId: second.messageId,
+          })}, 0, 0, 'claimed', ${turn!.wakeupId})`;
+        yield* TestClock.adjust("1 day");
+        const both = yield* call("pulse_nudge", {
+          person: "Zoya Sheikh",
+          factKey: late!.key,
+          text: "The brochure copy is late; the printer is waiting on it.",
+        });
+        assert.isTrue(both.ok, JSON.stringify(both.value));
+        const [named] = yield* sql<{
+          name: string | null;
+        }>`SELECT json_extract(relay_json, '$.personName') AS name
+          FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${zoyasChat}
+            AND body LIKE '%printer is waiting on it%'
+          UNION ALL SELECT json_extract(relay_json, '$.personName') FROM kin_held_posts
+            WHERE org_id = ${orgId} AND chat_id = ${zoyasChat} AND body LIKE '%printer is waiting on it%'`;
+        assert.strictEqual(named?.name, "Dev Kulkarni and Priya Rao");
+
+        // Priya, with Money on, asks alone in the crew Dev reads without it: a relay is judged by
+        // what both of them may read, so a refusal never tells Dev a figure is real.
+        yield* sql`UPDATE kin_people SET sees_money = 1 WHERE person_id = 'priya'`;
+        // An invoice under the project she leads: hers to see with Money on, not Dev's or Zoya's.
+        yield* sql`INSERT OR IGNORE INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+          VALUES (${orgId}, 'invoices', 'Invoices', 'INV', 1, 0), (${orgId}, 'projects', 'Projects', 'P', 1, 0)`;
+        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
+            owner_kind, owner_id, fields_json, created_by_kind, created_by_id, origin_key,
+            created_at, updated_at)
+          VALUES (${orgId}, 'r-p-80', 'projects', 'P-80', 'Invented Tallmoor fit-out', 'open',
+            'person', 'priya', '{}', 'person', ${owner.personId}, 'r-p-80', 0, 0)`;
+        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
+            owner_kind, owner_id, project_id, amount_minor, currency, fields_json, created_by_kind,
+            created_by_id, origin_key, created_at, updated_at)
+          VALUES (${orgId}, 'r-inv-80', 'invoices', 'INV-80', 'Invented Tallmoor freight', 'open',
+            'person', ${owner.personId}, 'r-p-80', 4_321_000, 'INR', '{}', 'person',
+            ${owner.personId}, 'r-inv-80', 0, 0)`;
+        const fromCrew = (text: string) =>
+          Effect.gen(function* () {
+            const asked = yield* says(priya, crew, `Tell Zoya: ${text}`);
+            return yield* call("kin_relay", { to: "Zoya Sheikh", text, sourceEventId: asked }).pipe(
+              Effect.map((result) =>
+                result.ok ? "sent" : `refused ${String(result.value.message ?? "")}`,
+              ),
+              Effect.catch((error) => Effect.succeed(`refused ${String(error.message)}`)),
+            );
+          });
+        assert.strictEqual(
+          yield* fromCrew("The freight came to 43210."),
+          yield* fromCrew("The freight came to 12345."),
+        );
+      }).pipe(Effect.provide(layer)),
+    ),
 );
 
 it.effect("a held message follows its reader's changed clock", () =>

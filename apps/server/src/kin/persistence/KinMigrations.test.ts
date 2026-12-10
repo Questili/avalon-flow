@@ -301,6 +301,7 @@ const undoMessageAttachments = Effect.gen(function* () {
 // Like the attachments column: K010 rebuilds `kin_chats`' `change_seq` after these.
 const undoGroupLead = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  yield* sql`ALTER TABLE kin_chats DROP COLUMN made_by_teammate_id`;
   yield* sql`ALTER TABLE kin_chats DROP COLUMN default_answerer`;
   yield* sql`ALTER TABLE kin_chats DROP COLUMN lead_agent_id`;
   yield* sql`ALTER TABLE kin_chats DROP COLUMN cleared_change_seq`;
@@ -6226,5 +6227,22 @@ it.effect(
       assert.deepStrictEqual(yield* sql`SELECT * FROM kin_visual_outside`, []);
       yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 287`;
       assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(287));
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "K289 adds who below the owner level made a group, empty for every older group, twice safely",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runKinMigrations();
+      yield* sql`ALTER TABLE kin_chats DROP COLUMN made_by_teammate_id`;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 289`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(289));
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 289`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(289));
+      const columns = yield* sql<{ name: string }>`PRAGMA table_info(kin_chats)`;
+      assert.isTrue(columns.some(({ name }) => name === "made_by_teammate_id"));
+      assert.deepStrictEqual(yield* runKinMigrations(), []);
     }).pipe(Effect.provide(layer)),
 );

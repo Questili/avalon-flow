@@ -202,6 +202,7 @@ export class KinPeople extends Context.Service<
       {
         people: ReadonlyArray<KinPerson>;
         joined: ReadonlyArray<KinPersonId>;
+        apart?: ReadonlyArray<KinPersonId>;
         /** Owner level only: a member reads names. */
         places?: ReadonlyArray<KinPersonPlaces>;
         removed?: KinPeopleListResult["removed"];
@@ -841,7 +842,20 @@ export const make = Effect.gen(function* () {
     const people = rows.map(decodePerson);
     // A member reads who is on the team, as their profiles already say, and who the owner is;
     // everyone else's access and places stay the owner's.
-    if (!full)
+    if (!full) {
+      const apart: Array<KinPersonId> = [];
+      for (const one of people)
+        if (
+          (yield* Reach.mayReach(
+            orgId,
+            Reach.person(caller.personId),
+            Reach.person(one.personId),
+          ).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.mapError(toPersistenceSqlError("KinPeople.apart")),
+          )) === "restricted"
+        )
+          apart.push(one.personId);
       return {
         people: people.map(({ access, ...one }) => ({
           ...one,
@@ -849,7 +863,9 @@ export const make = Effect.gen(function* () {
           githubLogin: null,
         })),
         joined: reachable,
+        apart,
       };
+    }
     const places = yield* Effect.forEach(people, (one) => placesFor(orgId, one.personId));
     const kept = yield* sql<{
       personId: KinPersonId;
