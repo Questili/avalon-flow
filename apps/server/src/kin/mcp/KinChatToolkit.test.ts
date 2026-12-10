@@ -67,6 +67,7 @@ import {
   stampNotice,
 } from "../lead/OutsideContent.ts";
 import { KinChatToolkit, handlers, agentServices } from "./KinChatToolkit.ts";
+import * as KinChatToolkitModule from "./KinChatToolkit.ts";
 import { advertisedJsonSchema } from "../../mcp/advertisedJsonSchema.ts";
 
 const threadId = ThreadId.make("lead-thread");
@@ -1546,6 +1547,17 @@ it.effect.each([false, true])(
     }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
 );
 
+it("a part of one long message never splits a character", () => {
+  const body = `${"x".repeat(15_999)}${"😀".repeat(10)}`;
+  const message = { chatId: "chat-1", messageId: "m-1", body } as never;
+  const first = KinChatToolkitModule.pageForAgent(message, 0).body;
+  // 15,999 + one emoji would end on half of the next one: the part stops before it.
+  assert.isTrue(first.startsWith(`${"x".repeat(15_999)}\n\n[`));
+  assert.include(first, "start 15999.]");
+  const rest = KinChatToolkitModule.pageForAgent(message, 16_000).body;
+  assert.isTrue(rest.startsWith("😀"));
+});
+
 it("kin_chat_post description does not advertise unenforced notice or wake-up caps", () => {
   const description = KinChatToolkit.tools.kin_chat_post.description ?? "";
   assert.notMatch(description, /at most 10 per chat per hour/i);
@@ -1553,7 +1565,7 @@ it("kin_chat_post description does not advertise unenforced notice or wake-up ca
 });
 
 it.effect(
-  "an agent's chat read cuts a long body with a pointer, and reads that message whole",
+  "an agent's chat read cuts a long body with a pointer, and reads that message on, part by part",
   () =>
     Effect.gen(function* () {
       const { chat } = yield* seed();
@@ -1576,15 +1588,29 @@ it.effect(
       assert.isAtMost(shown.body.length, 16_200);
       assert.include(
         shown.body,
-        `continues: 9005 more characters. Read message ${messageId} whole`,
+        `continues: 9005 more characters; read on: kin_chat_read with chatId ${chat.chatId}, messageId ${messageId}, start ${long.length - 9005}.]`,
       );
       assert.isTrue(page.some((message) => message.body === "Owner question"));
-      const whole = yield* call("kin_chat_read", { chatId: chat.chatId, messageId });
-      assert.deepStrictEqual(
-        (JSON.parse(textOf(whole)) as ReadonlyArray<{ body: string }>).map(
-          (message) => message.body,
+      // By its id it reads part by part, each saying where the next starts, until the end.
+      const partOf = Effect.fn("test.partOf")(function* (start?: number) {
+        const result = yield* call("kin_chat_read", {
+          chatId: chat.chatId,
+          messageId,
+          ...(start === undefined ? {} : { start }),
+        });
+        return (JSON.parse(textOf(result)) as ReadonlyArray<{ body: string }>)[0]!.body;
+      });
+      const first = yield* partOf();
+      assert.isTrue(
+        first.endsWith(
+          `\n\n[9004 more characters; call again: kin_chat_read with chatId ${chat.chatId}, messageId ${messageId}, start 16000.]`,
         ),
-        [long],
+      );
+      const second = yield* partOf(16_000);
+      assert.isTrue(second.endsWith(`\n\n[end of message ${messageId}.]`));
+      assert.strictEqual(
+        `${first.slice(0, 16_000)}${second.slice(0, second.lastIndexOf("\n\n[end"))}`,
+        long,
       );
       // Named under another chat, it is not read from there.
       assert.notInclude(

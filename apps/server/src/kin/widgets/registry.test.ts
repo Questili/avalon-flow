@@ -43,6 +43,17 @@ describe("Kin widget registry", () => {
     Effect.gen(function* () {
       assert.deepStrictEqual(yield* validateState("task", state), state);
       assert.deepStrictEqual(yield* validateState("choice", choice), choice);
+      // A long question, a long detail and many options are valid, past the old 240, 2,000 and 8.
+      const roomy = {
+        ...choice,
+        question: "x".repeat(600),
+        detail: "y".repeat(5000),
+        options: Array.from({ length: 12 }, (_, at) => ({
+          optionId: `option-${at + 1}`,
+          label: `Invented option ${at + 1}`,
+        })),
+      };
+      assert.deepStrictEqual(yield* validateState("choice", roomy), roomy);
       assert.deepStrictEqual(yield* validateState("chart", chart), chart);
       assert.deepStrictEqual(yield* validateState("visual", visual), visual);
       for (const [type, value] of [
@@ -54,7 +65,6 @@ describe("Kin widget registry", () => {
         ["task", { ...state, threadId: 1 }],
         ["task", { ...state, title: "" }],
         ["choice", { ...choice, options: choice.options.slice(0, 1) }],
-        ["choice", { ...choice, question: "x".repeat(241) }],
         ["chart", { ...chart, labels: ["Mon"] }],
         ["chart", { ...chart, html: "<b>hi</b>", chart: "sankey" }],
         ["chart", { ...chart, chart: "pie", series: [{ name: "Net", values: [12, -3] }] }],
