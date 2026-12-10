@@ -295,6 +295,87 @@ const heldCall = (tool: string, does: string | undefined, args: Record<string, u
   return { ...call, state: { ...drawn, question: `Run ${tool} on Ledgerly?` } } as never;
 };
 
+const SHOTS = import.meta.env.VITE_KIN_SHOTS as string | undefined;
+/** A held call an owner-level person confirmed, settled with where its answer went. */
+const ran = (status: "elsewhere" | "archived") => {
+  const held = heldCall("list_orders", "Lists recent customer orders.", {}) as KinWidget;
+  const drawn = held.state as { send: Record<string, unknown> };
+  return {
+    ...held,
+    awaiting: [],
+    closedAt: "2026-11-19T09:01:00.000Z",
+    state: {
+      ...drawn,
+      answer: {
+        optionId: "option-1",
+        personId: "mira",
+        via: "tap",
+        emoji: null,
+        answeredAt: "2026-11-19T09:00:30.000Z",
+      },
+      send: {
+        ...drawn.send,
+        outcome: {
+          state: "sent",
+          reason: null,
+          at: "2026-11-19T09:01:00.000Z",
+          answer: { status, personId: "mira", name: "Mira", agentId: "chief", agent: "Chief" },
+        },
+      },
+    },
+  } as never;
+};
+const ELSEWHERE = "Its answer is in Mira's own chat with Chief.";
+const NOWHERE = "Its answer wasn't given to Mira: their chat with Chief is archived.";
+
+it("a held call that ran says where its answer went, and warns when it went nowhere", async () => {
+  setup();
+  await using screen = await render(view(ran("archived")));
+  await expect.element(screen.getByText("Sent")).toBeVisible();
+  const nowhere = screen.getByText(NOWHERE);
+  await expect.element(nowhere).toBeVisible();
+  expect(nowhere.element().className).toContain("text-warning-foreground");
+  await screen.rerender(view(ran("elsewhere")));
+  const elsewhere = screen.getByText(ELSEWHERE);
+  await expect.element(elsewhere).toBeVisible();
+  expect(elsewhere.element().className).toContain("text-muted-foreground");
+});
+
+it("the line is in the reader's language", async () => {
+  setup();
+  await using screen = await render(view(ran("archived")), { locale: "de" });
+  await expect
+    .element(
+      screen.getByText("Mira hat die Antwort nicht erhalten: der Chat mit Chief ist archiviert."),
+    )
+    .toBeVisible();
+});
+
+it.runIf(SHOTS !== undefined)(
+  "draws a held call's settled card, light and dark, wide and narrow",
+  async () => {
+    setup();
+    await using screen = await render(view(ran("archived")));
+    for (const [name, status] of [
+      ["nowhere", "archived"],
+      ["elsewhere", "elsewhere"],
+    ] as const) {
+      await screen.rerender(view(ran(status)));
+      for (const width of [1100, 390]) {
+        await page.viewport(width, 700);
+        for (const dark of [false, true]) {
+          document.documentElement.classList.toggle("dark", dark);
+          await page.screenshot({
+            path: `${SHOTS}/held-call-${name}-${dark ? "dark" : "light"}-${width}.png`,
+            element: screen.container,
+          });
+        }
+      }
+    }
+    document.documentElement.classList.remove("dark");
+  },
+);
+
 it("a held connection call reads in words, and a long value opens in place", async () => {
   setup();
   const memo = "Invented: " + "two dozen cupcakes for the spring fair, ".repeat(6);

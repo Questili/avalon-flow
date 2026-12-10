@@ -21,12 +21,7 @@ import { reviewToolAllowed } from "./outsideReview.ts";
 import { boundIssue } from "../github/boundIssue.ts";
 import { boundReview } from "../github/boundReview.ts";
 import { PERSONAL_RUN_REFUSAL, personalRunMayUse } from "../scheduled/personalTools.ts";
-import {
-  CLOSED_TO_TEAMMATES,
-  closedToTeammates,
-  mailboxPerson,
-  turnMailboxes,
-} from "../connections/turnMailbox.ts";
+import { closedToTeammates, mailboxPerson, turnMailboxes } from "../connections/turnMailbox.ts";
 import { secretAddressee, teammateAlone } from "./secretAddressee.ts";
 
 type Turn = {
@@ -417,10 +412,9 @@ export const toolRefusal = Effect.fn("KinSharedTools.refusal")(
     }
     if ((yield* effectiveAudience(turn)) === "owner_only") return undefined;
     if (yield* sharedToolAllowed(turn, name, args)) return undefined;
-    if (name === "kin_connection_tools" || name === "kin_connection_call") {
-      const named = field(args, "connection");
-      const closed = yield* closedToTeammates(turn, typeof named === "string" ? named : undefined);
-      if (closed !== undefined) return CLOSED_TO_TEAMMATES(closed.label);
+    if (name === "kin_connection_tools" && field(args, "connection") === undefined) {
+      const closed = yield* closedToTeammates(turn);
+      if (closed !== undefined) return closed;
     }
     return refusal;
   },

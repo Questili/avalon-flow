@@ -24201,5 +24201,57 @@
   "8b5dd86b016d9f04": "Tâches : ce qui est ouvert et qui s'en charge",
   "1eb15968cb8b476f": "Argent : qui vous doit, ce qui est entré et ce qui est sorti",
   "a1f6232e7f4516fc": "Clients : ce que vous leur devez et ce qu'ils vous doivent",
-  "30a1937feb92099b": "Fichiers : chaque document et fichier, dans son dossier"
+  "30a1937feb92099b": "Fichiers : chaque document et fichier, dans son dossier",
+  "f3e88408e842ab40": [
+    "La réponse se trouve dans la discussion de ",
+    ["name"],
+    " avec ",
+    ["agent"],
+    "."
+  ],
+  "4cd852c2326c20d6": [
+    "La réponse n'a pas été transmise à ",
+    ["name"],
+    " : cette personne n'est plus propriétaire ni copropriétaire."
+  ],
+  "030e1e1fd50ca173": [
+    "La réponse n'a pas été transmise à ",
+    ["name"],
+    " : ",
+    ["agent"],
+    " est retiré."
+  ],
+  "e5ec062181bbba1d": [
+    "La réponse n'a pas été transmise à ",
+    ["name"],
+    " : sa discussion avec ",
+    ["agent"],
+    " est archivée."
+  ],
+  "15c84e3a37655ec0": [
+    "La réponse n'a pas été transmise à ",
+    ["name"],
+    " : cette personne a quitté sa discussion avec ",
+    ["agent"],
+    "."
+  ],
+  "da4f52a5a37f30c0": [
+    "La réponse n'a pas été transmise à ",
+    ["name"],
+    " : ",
+    ["agent"],
+    " a quitté sa discussion."
+  ],
+  "51ca55c5ceef8d83": [
+    "La réponse n'a pas été transmise à ",
+    ["name"],
+    " : quelqu'un d'autre lit maintenant sa discussion avec ",
+    ["agent"],
+    "."
+  ],
+  "c37e740b206315b7": [
+    "La réponse n'a pas été transmise à ",
+    ["name"],
+    " : Avalon Flow n'a pas pu la transmettre."
+  ]
 }

@@ -28,13 +28,16 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import { KinDocRenderer } from "../gendocs/render.ts";
 import { KinWorkspace } from "../gendocs/workspace.ts";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Redacted from "effect/Redacted";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
@@ -57,11 +60,11 @@ import * as ConnectionSecrets from "../connections/ConnectionSecrets.ts";
 import {
   ASKED,
   ASKED_FOR_OWNER_CONFIRM,
-  CLOSED_TO_TEAMMATES,
   KinConnections,
   layer as connectionsLayer,
 } from "../connections/ConnectionsService.ts";
 import { guarded } from "../connections/EgressGuard.ts";
+import { CLOSED_TO_TEAMMATES_UNNAMED } from "../connections/turnMailbox.ts";
 import * as McpGateway from "../connections/McpGateway.ts";
 import {
   DecisionModelError,
@@ -83,7 +86,7 @@ import type { TasksKeyHolder } from "../tasksKey/TasksKeys.ts";
 import * as KinTriggerSink from "../triggers/KinTriggerSink.ts";
 import { KIN_SCHEDULE_TASK_PREFIX } from "../triggers/taskIds.ts";
 import { makeKinWatchHandlers } from "../watches/rpcHandlers.ts";
-import { answerChoice } from "../work/cardAnswers.ts";
+import { answerChoice, resumeInterruptedSends } from "../work/cardAnswers.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import * as Work from "../work/ownerWork.ts";
 import * as Operations from "./Operations.ts";
@@ -109,6 +112,10 @@ type FakeToolSpec = {
   readonly description: string;
   readonly annotations?: McpSchema.ToolAnnotations;
   readonly onCall?: (args: unknown) => string;
+  /** The vendor answers that the tool failed, with this as its words. */
+  readonly isError?: true;
+  /** Runs while the vendor handles the call, before it answers. */
+  readonly during?: () => Effect.Effect<unknown, SqlError>;
 };
 
 const makeFakeMcp = Effect.fnUntraced(function* (initial: ReadonlyArray<FakeToolSpec>) {
@@ -129,12 +136,18 @@ const makeFakeMcp = Effect.fnUntraced(function* (initial: ReadonlyArray<FakeTool
             }),
             annotations: Context.empty(),
             handle: (args) =>
-              Effect.sync(() => {
-                calls.push({ tool: t.name, args });
-                return new McpSchema.CallToolResult({
-                  content: [{ type: "text", text: t.onCall ? t.onCall(args) : `${t.name}:ok` }],
-                });
-              }),
+              (t.during?.() ?? Effect.void).pipe(
+                Effect.orDie,
+                Effect.andThen(
+                  Effect.sync(() => {
+                    calls.push({ tool: t.name, args });
+                    return new McpSchema.CallToolResult({
+                      content: [{ type: "text", text: t.onCall ? t.onCall(args) : `${t.name}:ok` }],
+                      ...(t.isError === true ? { isError: true } : {}),
+                    });
+                  }),
+                ),
+              ),
           });
         }
       }),
@@ -2036,7 +2049,8 @@ describe("Spaces Backbone Step 1 proofs", () => {
             .call(ownerGroupScope, { connection: companyId, tool: "safe_read" })
             .pipe(Effect.flip);
           assert.strictEqual(ownerInGroup.reason, "not_allowed");
-          assert.include(ownerInGroup.message, "is closed to teammates");
+          // Named where teammates read, it answers as a name that matches nothing.
+          assert.notInclude(ownerInGroup.message, "closed to teammates");
           // Turning it back ON restores teammate access.
           const reopenedConn = yield* connections.setTeammatesAllowed(owner, {
             orgId,
@@ -3235,18 +3249,25 @@ describe("Round 6: a connection closed to teammates in a chat they read", () => 
             threadId: g.threadId,
             authors: [g.owner],
           });
-          const refused = yield* h.connections
-            .call(ownerTurn.scope, { connection: h.companyId, tool: "list_orders" })
-            .pipe(Effect.flip);
+          // Named, it answers as a name that matches nothing: a guess confirms no connection.
+          const asNamed = (connection: string) =>
+            Effect.all([
+              h.connections
+                .call(ownerTurn.scope, { connection, tool: "list_orders" })
+                .pipe(Effect.flip),
+              h.connections.tools(ownerTurn.scope, { connection }).pipe(Effect.flip),
+            ]);
+          const [refused, named] = yield* asNamed(h.companyId);
+          const [noneCalled, noneNamed] = yield* asNamed("conn_invented_none");
           assert.strictEqual(refused.reason, "not_allowed");
-          assert.strictEqual(refused.message, CLOSED_TO_TEAMMATES("PostHog"));
-          const named = yield* h.connections
-            .tools(ownerTurn.scope, { connection: h.companyId })
-            .pipe(Effect.flip);
-          assert.strictEqual(named.message, CLOSED_TO_TEAMMATES("PostHog"));
-          // It is the company's only connection: unnamed, the turn still hears which and why.
+          assert.deepStrictEqual(
+            [refused.message, named.message],
+            [noneCalled.message, noneNamed.message],
+          );
+          assert.notInclude(`${refused.message} ${named.message}`, "PostHog");
+          // It is the company's only connection: unnamed, the turn hears why, never which.
           const listed = yield* h.connections.tools(ownerTurn.scope, {}).pipe(Effect.flip);
-          assert.strictEqual(listed.message, CLOSED_TO_TEAMMATES("PostHog"));
+          assert.strictEqual(listed.message, CLOSED_TO_TEAMMATES_UNNAMED);
           const held = yield* h.sql`SELECT 1 FROM kin_connection_asks
             WHERE org_id = ${h.orgId} AND wakeup_id IN (${zoyaTurn.wakeupId}, ${ownerTurn.wakeupId})`;
           assert.lengthOf(held, 0);
@@ -3264,7 +3285,7 @@ describe("Round 6: a connection closed to teammates in a chat they read", () => 
             .pipe(Effect.flip);
           assert.notInclude(personal.message, "closed to teammates");
           const stillListed = yield* h.connections.tools(ownerTurn.scope, {}).pipe(Effect.flip);
-          assert.strictEqual(stillListed.message, CLOSED_TO_TEAMMATES("PostHog"));
+          assert.strictEqual(stillListed.message, CLOSED_TO_TEAMMATES_UNNAMED);
 
           // In her own chat, which only owners read, it runs as before.
           const own = yield* h.mateAsks(
@@ -3286,18 +3307,18 @@ describe("Round 6: a connection closed to teammates in a chat they read", () => 
   );
 
   /** Every stored row, in any table but the held call's own, whose text holds `text`. */
+  /** Every stored column but the held call's own result that holds `text`; a failed read fails. */
   const storedWith = Effect.fnUntraced(function* (text: string) {
     const sql = yield* SqlClient.SqlClient;
     const tables = yield* sql<{ name: string }>`SELECT name FROM sqlite_master
-      WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'kin_connection_asks'`;
+      WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`;
     const found: Array<string> = [];
     for (const { name } of tables) {
       const columns = yield* sql<{ name: string }>`SELECT name FROM pragma_table_info(${name})`;
       for (const column of columns) {
+        if (name === "kin_connection_asks" && column.name === "result_json") continue;
         const hits = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM ${sql(name)}
-          WHERE CAST(${sql(column.name)} AS TEXT) LIKE ${`%${text}%`}`.pipe(
-          Effect.orElseSucceed(() => [{ n: 0 }]),
-        );
+          WHERE CAST(${sql(column.name)} AS TEXT) LIKE ${`%${text}%`}`.pipe(Effect.orDie);
         if ((hits[0]?.n ?? 0) > 0) found.push(`${name}.${column.name}`);
       }
     }
@@ -3431,6 +3452,640 @@ describe("Round 6: a connection closed to teammates in a chat they read", () => 
           assert.notInclude(group.text ?? "", "list_orders:ok");
           assert.isUndefined(yield* heldResultShown(h.orgId, group.askId, g.chatId));
           assert.deepStrictEqual(yield* storedWith("list_orders:ok"), []);
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "the scan of every stored column finds the result in any column but the held call's own result",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(TEAMMATE_TOOLS);
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          const g = yield* h.seedGroup();
+          yield* h.connections.setToolAudience(h.owner, {
+            orgId: h.orgId,
+            connectionId: h.companyId,
+            tool: "list_orders",
+            audience: "owner_only",
+          });
+          const asked = yield* h.mateAsks(
+            "list_orders",
+            {},
+            { chatId: g.chatId, threadId: g.threadId, authors: [g.owner] },
+          );
+          assert.strictEqual(yield* h.ownerConfirms(asked.ask!.widgetId!), "sent");
+          assert.deepStrictEqual(yield* storedWith("list_orders:ok"), []);
+          // The rest of the held call's own row is read like any other table.
+          yield* h.sql`UPDATE kin_connection_asks SET reason = 'list_orders:ok'
+            WHERE ask_id = ${asked.ask!.askId}`;
+          assert.deepStrictEqual(yield* storedWith("list_orders:ok"), [
+            "kin_connection_asks.reason",
+          ]);
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  type Harness = Effect.Success<ReturnType<typeof teammateHarness>>;
+  type Group = Effect.Success<ReturnType<Harness["seedGroup"]>>;
+  /** Mira, a co-owner, with her own chat with the agent unless `ownChat` is false. */
+  const withMira = Effect.fnUntraced(function* (h: Harness, ownChat = true) {
+    yield* h.sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES ('mira', ${h.orgId}, 'mira', 'Mira', ${at}, 'co_owner')`;
+    if (!ownChat) return;
+    yield* h.sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+      VALUES ('mira-dm', ${h.orgId}, 'direct', ${`mira:${h.agentId}`}, 0, ${at})`;
+    for (const [id, kind, who] of [
+      ["cm-mira", "person", "mira"],
+      ["cm-mira-agent", "agent", h.agentId],
+    ] as const)
+      yield* h.sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+          person_id, agent_id, role, joined_at)
+        VALUES (${id}, ${h.orgId}, 'mira-dm', ${kind}, ${kind === "person" ? who : null},
+          ${kind === "agent" ? who : null}, 'member', ${at})`;
+  });
+  /** The owner's held `list_orders` in the group: its card's widget id. */
+  const heldInGroup = Effect.fnUntraced(function* (h: Harness, g: Group) {
+    yield* h.connections.setToolAudience(h.owner, {
+      orgId: h.orgId,
+      connectionId: h.companyId,
+      tool: "list_orders",
+      audience: "owner_only",
+    });
+    const asked = yield* h.mateAsks(
+      "list_orders",
+      {},
+      { chatId: g.chatId, threadId: g.threadId, authors: [g.owner] },
+    );
+    return { widgetId: asked.ask!.widgetId!, askId: asked.ask!.askId };
+  });
+  const outcomeOf = Effect.fnUntraced(function* (h: Harness, widgetId: string) {
+    const card = JSON.parse((yield* h.widgetOf(widgetId)).state) as {
+      send: {
+        outcome: {
+          state: string;
+          reason: string | null;
+          at: string;
+          answer?: Record<string, string>;
+        } | null;
+      };
+    };
+    return card.send.outcome;
+  });
+  /** Nothing of the answer anywhere: no chat hears it, and no row but its own status keeps it. */
+  const nowhere = Effect.fnUntraced(function* (
+    h: Harness,
+    g: Group,
+    widgetId: string,
+    askId: string,
+  ) {
+    for (const chatId of ["mira-dm", "owner-chat", g.chatId, "mate-dm"]) {
+      const told = yield* h.toldInMateChat(widgetId, chatId);
+      assert.notInclude(told.text ?? "", "list_orders:ok", chatId);
+      // Nor is the agent asked to report a result it isn't given.
+      assert.notInclude(told.text ?? "", "the result below", chatId);
+      assert.isUndefined(yield* heldResultShown(h.orgId, told.askId, chatId), chatId);
+    }
+    const [row] = yield* h.sql<{ quoted: string | null }>`SELECT
+        json_extract(result_json, '$.quoted') AS quoted FROM kin_connection_asks
+      WHERE ask_id = ${askId}`;
+    assert.isNull(row?.quoted ?? null);
+    assert.deepStrictEqual(yield* storedWith("list_orders:ok"), []);
+  });
+
+  const MIRA_LANES = [
+    {
+      name: "someone else reads her chat",
+      status: "other_reader",
+      change: (memberId: string) => (sql: SqlClient.SqlClient) =>
+        sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id,
+            role, joined_at)
+          SELECT 'cm-mira-zoya', org_id, chat_id, 'person', ${memberId}, 'member', ${at}
+          FROM kin_chats WHERE chat_id = 'mira-dm'`,
+      undo: (sql: SqlClient.SqlClient) =>
+        sql`UPDATE kin_chat_members SET left_at = ${at} WHERE member_id = 'cm-mira-zoya'`,
+      during: false,
+    },
+    {
+      name: "her chat is archived",
+      status: "archived",
+      change: () => (sql: SqlClient.SqlClient) =>
+        sql`UPDATE kin_chats SET archived_at = ${at} WHERE chat_id = 'mira-dm'`,
+      undo: (sql: SqlClient.SqlClient) =>
+        sql`UPDATE kin_chats SET archived_at = NULL WHERE chat_id = 'mira-dm'`,
+      during: false,
+    },
+    {
+      name: "the agent left her chat",
+      status: "agent_left",
+      change: () => (sql: SqlClient.SqlClient) =>
+        sql`UPDATE kin_chat_members SET left_at = ${at} WHERE member_id = 'cm-mira-agent'`,
+      undo: (sql: SqlClient.SqlClient) =>
+        sql`UPDATE kin_chat_members SET left_at = NULL WHERE member_id = 'cm-mira-agent'`,
+      during: false,
+    },
+    {
+      name: "she left her own chat",
+      status: "person_left",
+      change: () => (sql: SqlClient.SqlClient) =>
+        sql`UPDATE kin_chat_members SET left_at = ${at} WHERE member_id = 'cm-mira'`,
+      undo: (sql: SqlClient.SqlClient) =>
+        sql`UPDATE kin_chat_members SET left_at = NULL WHERE member_id = 'cm-mira'`,
+      during: false,
+    },
+    {
+      name: "the agent is retired while it runs",
+      status: "retired",
+      change: () => (sql: SqlClient.SqlClient) => sql`UPDATE kin_agents SET retired_at = ${at}`,
+      undo: (sql: SqlClient.SqlClient) => sql`UPDATE kin_agents SET retired_at = NULL`,
+      during: true,
+    },
+    {
+      name: "she is no longer a co-owner by the time it ran",
+      status: "demoted",
+      change: () => (sql: SqlClient.SqlClient) =>
+        sql`UPDATE kin_people SET access = 'member' WHERE person_id = 'mira'`,
+      undo: (sql: SqlClient.SqlClient) =>
+        sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = 'mira'`,
+      during: true,
+    },
+  ] as const;
+
+  it.effect.each(MIRA_LANES)(
+    "a co-owner's Confirm runs it; when $name the card says so, nobody gets the answer, and nothing is left to surface once that is undone",
+    (lane) =>
+      Effect.gen(function* () {
+        let during: Effect.Effect<unknown, SqlError> = Effect.void;
+        const fakeMcp = yield* makeFakeMcp(
+          TEAMMATE_TOOLS.map((tool) =>
+            tool.name === "list_orders" ? { ...tool, during: () => during } : tool,
+          ),
+        );
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          const g = yield* h.seedGroup();
+          yield* withMira(h);
+          const { widgetId, askId } = yield* heldInGroup(h, g);
+          const change = lane.change(h.memberId)(h.sql);
+          if (lane.during) during = change;
+          else yield* change;
+          assert.strictEqual(
+            yield* h.ownerConfirms(widgetId, true, KinPersonId.make("mira")),
+            "sent",
+          );
+          assert.lengthOf(h.vendorCalls("list_orders"), 1);
+          const outcome = yield* outcomeOf(h, widgetId);
+          assert.deepStrictEqual(outcome, {
+            state: "sent",
+            reason: null,
+            at: outcome?.at ?? "",
+            answer: {
+              status: lane.status,
+              personId: "mira",
+              name: "Mira",
+              agentId: h.agentId,
+              agent: "Chief",
+            },
+          });
+          const settled = yield* h.sql`SELECT 1 FROM kin_events WHERE org_id = ${h.orgId}
+            AND json_extract(json, '$.dedupeKey') LIKE ${`ask:%:answered:settled`}`;
+          assert.lengthOf(settled, 0);
+          yield* nowhere(h, g, widgetId, askId);
+          // Undone later, it still finds nothing to give.
+          yield* lane.undo(h.sql);
+          yield* nowhere(h, g, widgetId, askId);
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "the owner's own answer withheld while her chat had a second reader stays withheld after that reader leaves, though its wake was already queued",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(TEAMMATE_TOOLS);
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          const g = yield* h.seedGroup();
+          const { widgetId, askId } = yield* heldInGroup(h, g);
+          yield* h.sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+              person_id, role, joined_at)
+            VALUES ('cm-owner-zoya', ${h.orgId}, 'owner-chat', 'person', ${h.memberId}, 'member',
+              ${at})`;
+          assert.strictEqual(yield* h.ownerConfirms(widgetId), "sent");
+          // Her card's chat is no longer hers alone, so it shows no more than the status there.
+          assert.isUndefined((yield* outcomeOf(h, widgetId))?.answer);
+          const [stored] = yield* h.sql<{ status: string | null }>`SELECT
+              json_extract(result_json, '$.answer') AS status FROM kin_connection_asks
+            WHERE ask_id = ${askId}`;
+          assert.strictEqual(stored?.status, "other_reader");
+          // The tap's own wake to her chat was queued before the call ran; it shows nothing.
+          yield* h.sql`UPDATE kin_chat_members SET left_at = ${at} WHERE member_id = 'cm-owner-zoya'`;
+          const own = yield* h.toldInMateChat(widgetId, "owner-chat");
+          assert.isAbove(own.wakes.length, 0);
+          yield* nowhere(h, g, widgetId, askId);
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "a co-owner's answer that goes to her own chat says where on the card, and tells her there",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(TEAMMATE_TOOLS);
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          const g = yield* h.seedGroup();
+          yield* withMira(h, false);
+          const { widgetId } = yield* heldInGroup(h, g);
+          assert.strictEqual(
+            yield* h.ownerConfirms(widgetId, true, KinPersonId.make("mira")),
+            "sent",
+          );
+          const outcome = yield* outcomeOf(h, widgetId);
+          assert.strictEqual(outcome?.reason, null);
+          assert.deepStrictEqual(outcome?.answer, {
+            status: "elsewhere",
+            personId: "mira",
+            name: "Mira",
+            agentId: h.agentId,
+            agent: "Chief",
+          });
+          const [miraChat] = yield* h.sql<{ chatId: string }>`SELECT chat_id AS "chatId"
+            FROM kin_chats WHERE org_id = ${h.orgId} AND direct_key = ${`mira:${h.agentId}`}`;
+          const hers = (yield* h.toldInMateChat(widgetId, miraChat!.chatId)).text ?? "";
+          // She reads this chat: the agent tells her here, not "the person who asked" elsewhere.
+          assert.include(hers, "Tell them here, in plain words");
+          assert.notInclude(hers, "the person who asked");
+          assert.notInclude(hers, "Its answer");
+          assert.include(hers, "list_orders:ok");
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "a co-owner with no own chat, though in the owner's chat with the agent, gets her answer in a chat made her own, never the owner's",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(TEAMMATE_TOOLS);
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          const g = yield* h.seedGroup();
+          yield* withMira(h, false);
+          const { widgetId } = yield* heldInGroup(h, g);
+          // Mira also reads the owner's own chat with the agent, after its card was posted.
+          yield* h.sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+              person_id, role, joined_at)
+            VALUES ('cm-owner-mira', ${h.orgId}, 'owner-chat', 'person', 'mira', 'member', ${at})`;
+          assert.strictEqual(
+            yield* h.ownerConfirms(widgetId, true, KinPersonId.make("mira")),
+            "sent",
+          );
+          const [own] = yield* h.sql<{ chatId: string }>`SELECT chat_id AS "chatId"
+            FROM kin_chats WHERE org_id = ${h.orgId} AND direct_key = ${`mira:${h.agentId}`}`;
+          assert.isDefined(own);
+          assert.notStrictEqual(own?.chatId, "owner-chat");
+          assert.include(
+            (yield* h.toldInMateChat(widgetId, own!.chatId)).text ?? "",
+            "list_orders:ok",
+          );
+          const owners = yield* h.toldInMateChat(widgetId, "owner-chat");
+          assert.notInclude(owners.text ?? "", "list_orders:ok");
+          assert.isEmpty(
+            owners.wakes.filter((one) =>
+              String((JSON.parse(one.json) as { dedupeKey?: string }).dedupeKey).endsWith(
+                ":settled",
+              ),
+            ),
+          );
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "a co-owner's failed call says where its quoted error went only when there is one, and never in the reason the agent is read",
+    () =>
+      Effect.gen(function* () {
+        let failing: "quoted" | "transport" = "quoted";
+        const fakeMcp = yield* makeFakeMcp(
+          TEAMMATE_TOOLS.map((tool) =>
+            tool.name === "list_orders"
+              ? {
+                  ...tool,
+                  isError: true as const,
+                  onCall: () => "CANARY-ERR invented ledger is locked",
+                  during: () =>
+                    failing === "transport" ? Effect.die("invented outage") : Effect.void,
+                }
+              : tool,
+          ),
+        );
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          const g = yield* h.seedGroup();
+          yield* withMira(h);
+          const first = yield* heldInGroup(h, g);
+          assert.strictEqual(
+            yield* h.ownerConfirms(first.widgetId, true, KinPersonId.make("mira")),
+            "failed",
+          );
+          const quoted = yield* outcomeOf(h, first.widgetId);
+          assert.strictEqual(quoted?.answer?.status, "elsewhere");
+          assert.notInclude(quoted?.reason ?? "", "Its answer");
+          const hers = (yield* h.toldInMateChat(first.widgetId, "mira-dm")).text ?? "";
+          assert.include(hers, "CANARY-ERR");
+          assert.notInclude(hers, "Its answer");
+          // No answer at all: the card says nothing of one.
+          failing = "transport";
+          const second = yield* h.mateAsks(
+            "list_orders",
+            { page: 2 },
+            { chatId: g.chatId, threadId: g.threadId, authors: [g.owner] },
+          );
+          assert.strictEqual(
+            yield* h.ownerConfirms(second.ask!.widgetId!, true, KinPersonId.make("mira")),
+            "failed",
+          );
+          const none = yield* outcomeOf(h, second.ask!.widgetId!);
+          assert.isUndefined(none?.answer);
+          assert.notInclude(none?.reason ?? "", "Its answer");
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "an answer the agent is never told of says so on the card and leaves nothing to tell later",
+    () =>
+      Effect.gen(function* () {
+        let during: Effect.Effect<unknown, SqlError> = Effect.void;
+        const fakeMcp = yield* makeFakeMcp(
+          TEAMMATE_TOOLS.map((tool) =>
+            tool.name === "list_orders" ? { ...tool, during: () => during } : tool,
+          ),
+        );
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          const g = yield* h.seedGroup();
+          yield* withMira(h);
+          const { widgetId, askId } = yield* heldInGroup(h, g);
+          // The card's ask stops counting as answered while the call runs: nothing tells it.
+          during = h.sql`UPDATE kin_asks SET ending = 'expired' WHERE widget_id = ${widgetId}`;
+          assert.strictEqual(
+            yield* h.ownerConfirms(widgetId, true, KinPersonId.make("mira")),
+            "sent",
+          );
+          assert.strictEqual((yield* outcomeOf(h, widgetId))?.answer?.status, "not_delivered");
+          yield* nowhere(h, g, widgetId, askId);
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  const NO_ANSWER_LANES = [
+    ...MIRA_LANES.map(({ name, change, during }) => ({ name, change, during, ownChat: true })),
+    {
+      name: "she has no chat of her own yet",
+      change: () => () => Effect.void,
+      during: false,
+      ownChat: false,
+    },
+  ];
+  it.effect.each(NO_ANSWER_LANES)(
+    "a co-owner's call that failed with no answer says nothing of one on the card when $name",
+    (lane) =>
+      Effect.gen(function* () {
+        let during: Effect.Effect<unknown, SqlError> = Effect.void;
+        const fakeMcp = yield* makeFakeMcp(
+          TEAMMATE_TOOLS.map((tool) =>
+            tool.name === "list_orders"
+              ? {
+                  ...tool,
+                  during: () => during.pipe(Effect.andThen(Effect.die("invented outage"))),
+                }
+              : tool,
+          ),
+        );
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          const g = yield* h.seedGroup();
+          yield* withMira(h, lane.ownChat);
+          const { widgetId, askId } = yield* heldInGroup(h, g);
+          const change = lane.change(h.memberId)(h.sql);
+          if (lane.during) during = change;
+          else yield* change;
+          assert.strictEqual(
+            yield* h.ownerConfirms(widgetId, true, KinPersonId.make("mira")),
+            "failed",
+          );
+          assert.isUndefined((yield* outcomeOf(h, widgetId))?.answer);
+          const [row] = yield* h.sql<{ answer: string | null }>`SELECT
+              json_extract(result_json, '$.answer') AS answer FROM kin_connection_asks
+            WHERE ask_id = ${askId}`;
+          assert.isNull(row?.answer ?? null);
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  /** The send a Confirm starts, cut off where `stop` refuses a write, as a stop would. */
+  const stoppedThenRestarted = Effect.fnUntraced(function* (
+    h: Harness,
+    widgetId: string,
+    stop: string,
+  ) {
+    yield* h.sql.unsafe(`CREATE TRIGGER invented_stop ${stop}
+      BEGIN SELECT RAISE(ABORT, 'invented stop'); END`);
+    const failures = yield* Queue.unbounded<unknown>();
+    const watch = Logger.make(({ logLevel, message }) => {
+      if (logLevel === "Warn" || logLevel === "Error") Queue.offerUnsafe(failures, message);
+    });
+    yield* h
+      .tapCard(h.ownerId, widgetId, true)
+      .pipe(Effect.provide(Logger.layer([watch], { mergeWithExisting: true })));
+    // The cut-off send ends in a logged failure; the restart comes after it.
+    yield* Queue.take(failures);
+    yield* h.sql`DROP TRIGGER invented_stop`;
+    yield* resumeInterruptedSends(h.orgId, Number.MAX_SAFE_INTEGER);
+  });
+  const STOPS = [
+    {
+      name: "after the call ran, before the settle",
+      stop: `BEFORE UPDATE OF state ON kin_connection_asks
+        WHEN OLD.state = 'sending' AND NEW.state = 'sent'`,
+    },
+    {
+      name: "at the settle's last write, the answer's status",
+      stop: `BEFORE UPDATE OF result_json ON kin_connection_asks
+        WHEN json_extract(NEW.result_json, '$.answer') IS NOT NULL`,
+    },
+  ];
+  it.effect.each(STOPS)(
+    "a held call's settle cut off $name leaves after the restart no answer and a card that says why",
+    ({ stop }) =>
+      Effect.gen(function* () {
+        let during: Effect.Effect<unknown, SqlError> = Effect.void;
+        const fakeMcp = yield* makeFakeMcp(
+          TEAMMATE_TOOLS.map((tool) =>
+            tool.name === "list_orders" ? { ...tool, during: () => during } : tool,
+          ),
+        );
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          const g = yield* h.seedGroup();
+          const { widgetId, askId } = yield* heldInGroup(h, g);
+          // Nothing will take the answer, so the settle ends by writing why.
+          during = h.sql`UPDATE kin_asks SET ending = 'expired' WHERE widget_id = ${widgetId}`;
+          yield* stoppedThenRestarted(h, widgetId, stop);
+          assert.lengthOf(h.vendorCalls("list_orders"), 1);
+          const outcome = yield* outcomeOf(h, widgetId);
+          assert.strictEqual(outcome?.state, "failed");
+          assert.include(outcome?.reason ?? "", "restarted while sending");
+          assert.isUndefined(outcome?.answer);
+          yield* nowhere(h, g, widgetId, askId);
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "a co-owner's answer settled before a restart, its card not yet drawn, shows after it where the answer went, which she was told",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(TEAMMATE_TOOLS);
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          const g = yield* h.seedGroup();
+          yield* withMira(h);
+          const { widgetId } = yield* heldInGroup(h, g);
+          assert.strictEqual(
+            yield* h.ownerConfirms(widgetId, true, KinPersonId.make("mira")),
+            "sent",
+          );
+          const drawn = yield* outcomeOf(h, widgetId);
+          // As a stop between the settle and the card would leave it: still sending.
+          yield* h.sql`UPDATE kin_widgets
+            SET state_json = json_set(state_json, '$.send.outcome', json_object('state', 'sending',
+              'reason', NULL, 'at', ${drawn!.at}))
+            WHERE widget_id = ${widgetId}`;
+          yield* resumeInterruptedSends(h.orgId, Number.MAX_SAFE_INTEGER);
+          const redrawn = yield* outcomeOf(h, widgetId);
+          assert.strictEqual(redrawn?.state, "sent");
+          assert.strictEqual(redrawn?.answer?.status, "elsewhere");
+          assert.include(
+            (yield* h.toldInMateChat(widgetId, "mira-dm")).text ?? "",
+            "list_orders:ok",
+          );
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "a co-owner's answer whose telling fails outright says so on the card and leaves nothing behind",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(TEAMMATE_TOOLS);
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          const g = yield* h.seedGroup();
+          yield* withMira(h);
+          const { widgetId, askId } = yield* heldInGroup(h, g);
+          yield* h.sql`CREATE TRIGGER invented_refusal BEFORE INSERT ON kin_events
+            WHEN json_extract(NEW.json, '$.dedupeKey') LIKE '%:settled'
+            BEGIN SELECT RAISE(ABORT, 'invented refusal'); END`;
+          assert.strictEqual(
+            yield* h.ownerConfirms(widgetId, true, KinPersonId.make("mira")),
+            "sent",
+          );
+          assert.strictEqual((yield* outcomeOf(h, widgetId))?.answer?.status, "not_delivered");
+          yield* nowhere(h, g, widgetId, askId);
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "a confirmer whose stored name is long and untrimmed is still named on the card, fitted",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(TEAMMATE_TOOLS);
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          const g = yield* h.seedGroup();
+          yield* withMira(h);
+          yield* h.sql`UPDATE kin_people SET display_name = ${` ${"M".repeat(250)} `}
+            WHERE person_id = 'mira'`;
+          const { widgetId } = yield* heldInGroup(h, g);
+          assert.strictEqual(
+            yield* h.ownerConfirms(widgetId, true, KinPersonId.make("mira")),
+            "sent",
+          );
+          const answer = (yield* outcomeOf(h, widgetId))?.answer;
+          assert.strictEqual(answer?.status, "elsewhere");
+          assert.strictEqual(answer?.name, "M".repeat(200));
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "a failed tool's own words, which quote the service, reach only the confirmer's chat, as a result does",
+    () =>
+      Effect.gen(function* () {
+        const ERROR = "CANARY-ERR invented service says the ledger is locked";
+        const fakeMcp = yield* makeFakeMcp(
+          TEAMMATE_TOOLS.map((tool) =>
+            tool.name === "list_orders" ? { ...tool, isError: true, onCall: () => ERROR } : tool,
+          ),
+        );
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          const g = yield* h.seedGroup();
+          yield* h.connections.setToolAudience(h.owner, {
+            orgId: h.orgId,
+            connectionId: h.companyId,
+            tool: "list_orders",
+            audience: "owner_only",
+          });
+          const asked = yield* h.mateAsks(
+            "list_orders",
+            {},
+            { chatId: g.chatId, threadId: g.threadId, authors: [g.owner] },
+          );
+          const widgetId = asked.ask!.widgetId!;
+          assert.strictEqual(yield* h.ownerConfirms(widgetId), "failed");
+          const own = yield* h.toldInMateChat(widgetId, "owner-chat");
+          assert.include(own.text ?? "", "CANARY-ERR");
+          assert.include(
+            (yield* heldResultShown(h.orgId, own.askId, "owner-chat"))?.outside ?? "",
+            "PostHog",
+          );
+          for (const chatId of [g.chatId, "mate-dm"]) {
+            const other = yield* h.toldInMateChat(widgetId, chatId);
+            assert.notInclude(other.text ?? "", "CANARY-ERR", chatId);
+            assert.isUndefined(yield* heldResultShown(h.orgId, other.askId, chatId), chatId);
+          }
+          assert.deepStrictEqual(yield* storedWith("CANARY-ERR"), []);
         }).pipe(
           Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
         );
