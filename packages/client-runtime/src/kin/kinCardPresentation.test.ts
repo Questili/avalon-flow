@@ -1457,6 +1457,18 @@ describe("choice cards", () => {
     const marked = ((message: string | Msg) => `«${mFallback(message)}»`) as M;
     expect(kinMayHaveGoneLine(named, tried, marked)).toBe(`«${kinMayHaveGoneLine(named, tried)}»`);
     expect(kinMayHaveGoneLine(tick, tried, marked)).toBe(`«${kinMayHaveGoneLine(tick, tried)}»`);
+    // A try through a draft that may still be in Drafts says so, in the reader's words too.
+    const drafted = { ...named, draftLeft: true as const };
+    const drafts =
+      "If it didn't go, an unsent copy may still be in the mailbox's Drafts; delete it there so it doesn't go by mistake.";
+    expect(kinMayHaveGoneLine(drafted, tried)).toBe(
+      `${kinMayHaveGoneLine(named, tried)} ${drafts}`,
+    );
+    expect(kinMayHaveGoneLine(drafted, tried, marked)).toBe(
+      `«${kinMayHaveGoneLine(named, tried)}» «${drafts}»`,
+    );
+    // Once Sent shows it went, there is no draft left to warn of.
+    expect(kinMayHaveGoneLine({ ...drafted, seenInSentAt }, tried)).not.toContain("Drafts");
     expect(kinChoiceAccessibilityLabel(open, null)).toContain("may already have gone");
     // Confirm and Send edited wait for the tick; Cancel never does.
     expect(kinSendCheckPending(open, null, "option-1")).toBe(true);

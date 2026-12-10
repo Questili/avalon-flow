@@ -1213,7 +1213,7 @@ export const kinMyMailboxLine = (view: KinMyMailbox) => {
   if (mailbox === undefined) return { _tag: "none" as const, text: KIN_MY_MAILBOX_COPY.none };
   if (all.length > 1) return { _tag: "several" as const, text: KIN_MY_MAILBOX_COPY.several };
   const address = mailbox.account ?? mailbox.preset ?? KIN_MY_MAILBOX_COPY.title;
-  return mailbox.state === "needs_sign_in"
+  return mailbox.state === "needs_sign_in" || mailbox.needsSignInToSend === true
     ? { _tag: "signIn" as const, text: KIN_MY_MAILBOX_COPY.needsSignIn(address) }
     : { _tag: "connected" as const, text: KIN_MY_MAILBOX_COPY.connected(address) };
 };

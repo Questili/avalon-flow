@@ -627,6 +627,8 @@ export const KinSendTry = Schema.Struct({
   /** That try's own subject and who it went to: it may differ from this card's. */
   subject: Schema.optionalKey(KinText),
   to: Schema.optionalKey(Schema.Array(KinText)),
+  /** That try went through a draft that may still be in the mailbox's Drafts if it didn't go. */
+  draftLeft: Schema.optionalKey(Schema.Literal(true)),
 });
 export type KinSendTry = typeof KinSendTry.Type;
 export const KinSendCard = Schema.Struct({

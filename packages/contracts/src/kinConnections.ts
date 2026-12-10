@@ -199,7 +199,9 @@ export const KinPersonMailbox = Schema.Struct({
   personId: KinPersonId,
   connectionId: KinConnectionId,
   account: Schema.NullOr(Schema.String),
-  state: KinConnectionState,
+  state:
+    KinConnectionState /** Signed in without what sending needs: it shows "Sign in again", as a lapsed sign-in does. */,
+  needsSignInToSend: Schema.optional(Schema.Boolean),
 });
 export type KinPersonMailbox = typeof KinPersonMailbox.Type;
 
@@ -243,7 +245,9 @@ export const KinOwnMailbox = Schema.Struct({
   connectionId: KinConnectionId,
   preset: Schema.NullOr(KinConnectionPreset),
   account: Schema.NullOr(Schema.String),
-  state: KinConnectionState,
+  state:
+    KinConnectionState /** Signed in without what sending needs: it shows "Sign in again", as a lapsed sign-in does. */,
+  needsSignInToSend: Schema.optional(Schema.Boolean),
 });
 export type KinOwnMailbox = typeof KinOwnMailbox.Type;
 

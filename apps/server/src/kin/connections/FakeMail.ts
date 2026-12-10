@@ -65,6 +65,10 @@ export type FakeMailFile = {
   readonly mimeType: string;
   /** The file's bytes, base64. */
   readonly data: string;
+  /** A picture shown in the body, such as a signature's logo: Outlook keeps it on a reply. */
+  readonly inline?: true;
+  /** Listed on an Outlook draft one byte under its bytes, as if cut. */
+  readonly listedShort?: true;
 };
 
 /** A calendar event as both vendors keep it; `repeats` makes it a weekly series of that many. */
@@ -165,10 +169,9 @@ const SESSION_FROM = 3_000_000;
 /** Gmail's most for a send through its upload route (`maxSize` of messages.send). */
 const GMAIL_UPLOAD = 36_700_160;
 /**
- * What an Outlook upload piece runs into, in turn: cut off on the line (before or after it was
- * stored), or answered so. `empty-202` takes the piece but answers with no body; `done-early`
- * says the file is done and puts what it has on the draft; `drop-file` takes the last piece but
- * never puts the file on the draft.
+ * What an Outlook upload piece runs into, in turn: cut off, answered so, or a session that misleads
+ * (`empty-202`, `done-early`, `drop-file`, `extra-file`, `short-size` on the draft after it).
+ * `range-202` answers a middle piece as OneDrive does, 202 with an open range.
  */
 export type FakeUploadTrouble =
   | "ok"
@@ -178,6 +181,9 @@ export type FakeUploadTrouble =
   | "empty-202"
   | "done-early"
   | "drop-file"
+  | "extra-file"
+  | "short-size"
+  | "range-202"
   | { readonly status: number; readonly retryAfter?: string };
 
 const json = (body: unknown, status = 200) =>
@@ -1176,9 +1182,11 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
         if (message === undefined && draft?.account === account.address)
           return json({
             value: (draft.files ?? []).map((file, index) => ({
+              "@odata.type": "#microsoft.graph.fileAttachment",
               id: `${attachmentsOf[1]}-a${index}`,
               name: file.name,
-              size: sizeOf(file) + 512,
+              isInline: file.inline === true,
+              size: file.listedShort === true ? sizeOf(file) - 1 : sizeOf(file) + 512,
             })),
           });
         if (message === undefined) return missing();
@@ -1209,15 +1217,22 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
         const id = next(state, "fd");
         const threadId = next(state, "ft");
         state.drafts[id] = { account: account.address, raw: mime(), threadId };
-        return json({ id, conversationId: threadId }, 201);
+        return json({ id, conversationId: threadId, isDraft: true }, 201);
       }
       const replyDraft = /^\/v1\.0\/me\/messages\/([^/]+)\/createReply$/.exec(path)?.[1];
       if (replyDraft !== undefined && request.method === "POST") {
         const answered = mine.find((one) => one.id === decodeURIComponent(replyDraft));
         if (answered === undefined) return noDraft();
         const id = next(state, "fd");
-        state.drafts[id] = { account: account.address, raw: mime(), threadId: answered.threadId };
-        return json({ id, conversationId: answered.threadId }, 201);
+        // A reply draft keeps the pictures shown in the answered message's body.
+        const inline = (answered.files ?? []).filter((file) => file.inline === true);
+        state.drafts[id] = {
+          account: account.address,
+          raw: mime(),
+          threadId: answered.threadId,
+          ...(inline.length === 0 ? {} : { files: inline }),
+        };
+        return json({ id, conversationId: answered.threadId, isDraft: true }, 201);
       }
       const sessionFor = /^\/v1\.0\/me\/messages\/([^/]+)\/attachments\/createUploadSession$/.exec(
         path,
@@ -1467,10 +1482,11 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
   /** What the next upload pieces run into, one each, before the line works again. */
   const troubleUploads = (...next: ReadonlyArray<FakeUploadTrouble>) => void troubles.push(...next);
   /** The session's file on its draft, whole or as far as it got; the session then closes. */
-  const finish = (url: string, attach = true) => {
+  const finish = (url: string, attach = true, trouble?: FakeUploadTrouble) => {
     const session = sessions.get(url)!;
     sessions.delete(url);
     if (!attach) return;
+    const data = Buffer.concat(session.chunks).toString("base64");
     edit((state) => {
       const draft = state.drafts[session.draft];
       if (draft !== undefined)
@@ -1481,8 +1497,12 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
             {
               name: session.name,
               mimeType: session.mimeType,
-              data: Buffer.concat(session.chunks).toString("base64"),
+              data,
+              ...(trouble === "short-size" ? { listedShort: true as const } : {}),
             },
+            ...(trouble === "extra-file"
+              ? [{ name: "notes.txt", mimeType: "text/plain", data: "bm90ZXM=" }]
+              : []),
           ],
         };
     });
@@ -1531,7 +1551,8 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
     session.chunks.push(body);
     session.received = to + 1;
     const done = session.received === session.size;
-    if (trouble === "done-early" || (done && trouble !== "drop-file")) finish(request.url);
+    if (trouble === "done-early" || (done && trouble !== "drop-file"))
+      finish(request.url, true, trouble);
     if (trouble === "drop-file" && done) finish(request.url, false);
     if (trouble === "cut-after-storing") throw new TypeError("fetch failed");
     if (trouble === "empty-202") return new Response(null, { status: 202 });
@@ -1543,12 +1564,16 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
           "content-length": "0",
         },
       });
+    // Outlook answers a middle piece 200 with a bare offset (outlook-large-attachments);
+    // OneDrive answers 202 with an open range.
     return json(
       {
         expirationDateTime: new Date(now() + 15 * 60_000).toISOString(),
-        nextExpectedRanges: [`${session.received}-`],
+        nextExpectedRanges: [
+          trouble === "range-202" ? `${session.received}-` : `${session.received}`,
+        ],
       },
-      202,
+      trouble === "range-202" ? 202 : 200,
     );
   };
   /** Every upload URL handed out, so a test can look for it where it must never be. */

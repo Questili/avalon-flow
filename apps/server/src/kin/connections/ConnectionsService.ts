@@ -202,7 +202,8 @@ import { credentialForms } from "./Inbound.ts";
 import {
   ACROSS_ACCOUNTS,
   ALWAYS_ASK_MAIL_TOOLS,
-  LEFT_DRAFT,
+  DRAFT_NOTICES,
+  MAYBE_DRAFT,
   MAIL_SEND_TOOL_NAMES,
   MAIL_TOOL,
   SOLO_ALLOWED_CALENDAR_TOOLS,
@@ -1485,20 +1486,34 @@ const make = Effect.gen(function* () {
       ),
     };
   });
-  /** A mail sign-in from before Kin sent anything shows "Sign in again to allow sending". */
+  /** Whether a mail sign-in lacks what sending needs: it shows "Sign in again to allow sending". */
+  const sendSignInNeeded = Effect.fnUntraced(function* (row: ConnectionRow) {
+    const provider = mailProviderOf(row);
+    if (provider === undefined || row.auth !== "oauth") return false;
+    const stored = yield* secrets
+      .getSignIn(row.connectionId)
+      .pipe(Effect.orElseSucceed(Option.none));
+    return Option.isSome(stored) && !provider.canSend(Redacted.value(stored.value).scope);
+  });
+  /** Who can sign a mailbox in again so it sends: the owner level, or the person it belongs to. */
+  const signInToSend = Effect.fnUntraced(function* (orgId: KinOrgId, row: ConnectionRow) {
+    const first = `${row.label} was signed in before Avalon Flow could send.`;
+    if (row.personId == null)
+      return `${first} The owner can sign in again in Settings to allow sending.`;
+    const [person] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
+      WHERE org_id = ${orgId} AND person_id = ${row.personId}`;
+    return `${first} It is ${person?.name ?? "a teammate"}'s own mailbox: only they can sign it in again, in Settings › Connections › Your mailboxes, to allow sending.`;
+  });
   const withSendState = Effect.fnUntraced(function* (
     row: ConnectionRow,
     view: ReturnType<typeof connectionView>,
   ) {
-    const provider = mailProviderOf(row);
-    if (provider === undefined || row.auth !== "oauth") return view;
-    const stored = yield* secrets
-      .getSignIn(row.connectionId)
-      .pipe(Effect.orElseSucceed(Option.none));
-    return Option.isNone(stored) || provider.canSend(Redacted.value(stored.value).scope)
-      ? view
-      : { ...view, needsSignInToSend: true };
+    return (yield* sendSignInNeeded(row)) ? { ...view, needsSignInToSend: true } : view;
   });
+  const sendStateOf = (row: ConnectionRow) =>
+    Effect.map(sendSignInNeeded(row), (needed) =>
+      needed ? { needsSignInToSend: true as const } : {},
+    );
   const view = Effect.fn("KinConnections.view")(function* (orgId: KinOrgId) {
     const rows = yield* liveConnections(orgId).pipe(provideSql);
     const connections = yield* Effect.forEach(rows, (row) =>
@@ -1508,14 +1523,17 @@ const make = Effect.gen(function* () {
       ),
     );
     const own = yield* peopleMailboxes(orgId).pipe(provideSql);
-    const mailboxes = own
-      .filter((row) => !isOwnService(row))
-      .map((row) => ({
-        personId: KinPersonId.make(row.personId!),
-        connectionId: row.connectionId,
-        account: row.accountLabel,
-        state: row.state,
-      }));
+    const mailboxes = yield* Effect.forEach(
+      own.filter((row) => !isOwnService(row)),
+      (row) =>
+        Effect.map(sendStateOf(row), (send) => ({
+          personId: KinPersonId.make(row.personId!),
+          connectionId: row.connectionId,
+          account: row.accountLabel,
+          state: row.state,
+          ...send,
+        })),
+    );
     const theirs = own
       .filter(isOwnService)
       .map((row) => ({ personId: KinPersonId.make(row.personId!), ...ownKeyView(row) }));
@@ -1737,12 +1755,13 @@ const make = Effect.gen(function* () {
   });
 
   const refusedKey = (error: unknown) => isGatewayError(error) && error.reason === "key_refused";
+  /** A draft that may be left behind, said again whatever else the outcome says instead. */
+  const strayDraft = (message: string) =>
+    DRAFT_NOTICES.find((notice) => message.includes(notice)) ?? "";
   /**
    * A token refused with a 401 gets one forced refresh and one more send (`signInRefused`, the
    * one exception in the rule for writes); refused again, the owner signs in again.
    */
-  /** A draft left behind, said again whatever else the outcome says instead of the error. */
-  const strayDraft = (message: string) => (message.includes(LEFT_DRAFT) ? LEFT_DRAFT : "");
   const withSignIn = <A, E>(
     orgId: KinOrgId,
     row: ConnectionRow,
@@ -3351,14 +3370,17 @@ const make = Effect.gen(function* () {
   });
   const myMailbox = Effect.fnUntraced(function* (orgId: KinOrgId, personId: string) {
     const rows = yield* personConnections(orgId, personId).pipe(provideSql);
-    const mailboxes = rows
-      .filter((row) => !isOwnService(row))
-      .map((row) => ({
-        connectionId: row.connectionId,
-        preset: row.preset,
-        account: row.accountLabel,
-        state: row.state,
-      }));
+    const mailboxes = yield* Effect.forEach(
+      rows.filter((row) => !isOwnService(row)),
+      (row) =>
+        Effect.map(sendStateOf(row), (send) => ({
+          connectionId: row.connectionId,
+          preset: row.preset,
+          account: row.accountLabel,
+          state: row.state,
+          ...send,
+        })),
+    );
     const ready = new Set<string>();
     for (const service of MAIL_PRESETS)
       if (Option.isSome(yield* secrets.getClient(service).pipe(Effect.orElseSucceed(Option.none))))
@@ -4007,9 +4029,15 @@ const make = Effect.gen(function* () {
     if (result.error !== undefined)
       return yield* fail(
         "invalid_state",
-        result.error === "access_denied"
-          ? "The sign-in was cancelled at the service."
-          : `The service didn't finish the sign-in (${capText(result.error.replace(/[^\w-]/g, ""), 40)}).`,
+        `${
+          result.error === "access_denied"
+            ? "The sign-in was cancelled at the service."
+            : `The service didn't finish the sign-in (${capText(result.error.replace(/[^\w-]/g, ""), 40)}).`
+        }${
+          result.error === "access_denied" || result.error === "consent_required"
+            ? " If your organization manages its sign-ins, an administrator may need to approve Avalon Flow first."
+            : ""
+        }`,
       );
     const issuer = entry.plan.server.issuer;
     if (
@@ -5291,16 +5319,11 @@ const make = Effect.gen(function* () {
       );
     });
     if (isSoloCalendarTool && !baseMustHold) {
-      const mailProvider = mailProviderOf(row)!;
-      const stored = yield* secrets.getSignIn(row.connectionId);
-      if (Option.isSome(stored) && !mailProvider.canSend(Redacted.value(stored.value).scope))
+      if (yield* sendSignInNeeded(row))
         return yield* refuse(
           turn,
           entry,
-          fail(
-            "unavailable",
-            `${row.label} was signed in before Avalon Flow could send. The owner can sign in again in Settings to allow sending.`,
-          ),
+          fail("unavailable", yield* signInToSend(turn.orgId, row)),
         );
       preparedCalendar = yield* prepareSoloCalendar();
     }
@@ -5868,6 +5891,9 @@ const make = Effect.gen(function* () {
       ...(typeof found === "string" ? { seenInSentAt: found } : {}),
       subject: went.subject,
       to: [...went.to, ...went.cc],
+      ...(typeof found !== "string" && strayDraft(held.reason ?? "") !== ""
+        ? { draftLeft: true as const }
+        : {}),
     } satisfies KinSendTry;
   });
   const goneOn = (gone: KinSendTry | undefined) =>
@@ -6020,18 +6046,8 @@ const make = Effect.gen(function* () {
     sharedHeld = false,
   ) {
     const provider = mailProviderOf(row);
-    if (provider !== undefined) {
-      const stored = yield* secrets.getSignIn(row.connectionId);
-      if (Option.isSome(stored) && !provider.canSend(Redacted.value(stored.value).scope))
-        return yield* refuse(
-          turn,
-          entry,
-          fail(
-            "unavailable",
-            `${row.label} was signed in before Avalon Flow could send. The owner can sign in again in Settings to allow sending.`,
-          ),
-        );
-    }
+    if (yield* sendSignInNeeded(row))
+      return yield* refuse(turn, entry, fail("unavailable", yield* signInToSend(turn.orgId, row)));
     // A person's own mailbox: whether they may send from it is settled before anything a mail
     // bills is looked up, and only the owner level has its recipient filled from a client's contacts.
     const notTheirs =
@@ -7671,7 +7687,11 @@ const make = Effect.gen(function* () {
           !(yield* filesReadable(orgId, mailbox.personId, prepared).pipe(provideSql))
         )
           return yield* stop(UNREADABLE_FILE, false);
-        if (connection?.state === "needs_sign_in") {
+        // A sign-in without what sending needs is told as a lapsed one, before anything leaves.
+        if (
+          connection !== undefined &&
+          (connection.state === "needs_sign_in" || (yield* sendSignInNeeded(connection)))
+        ) {
           const email = prepared?._tag === "email";
           return yield* stop(
             `${connection.accountLabel ?? connection.label} needs signing in again in Settings › Connections, so nothing was sent.${email ? " The same mail is below to Confirm once it's back." : ""}`,
@@ -7829,18 +7849,20 @@ const make = Effect.gen(function* () {
       if (ended === "unknown") {
         const where = connection.accountLabel ?? connection.label;
         const email = prepared._tag === "email" && !(yield* superseded(orgId, askId));
+        const draftLeft =
+          isChatError(failure) || isGatewayError(failure) ? strayDraft(failure.message) : "";
         const failed = yield* finish(
           true,
           "failed",
           email
-            ? `${where} gave no clear answer. ${UNKNOWN_DELIVERY} Check its sent mail before you confirm the same mail below.`
+            ? `${where} gave no clear answer. ${UNKNOWN_DELIVERY}${draftLeft} Check its sent mail before you confirm the same mail below.`
             : prepared._tag === "eventDelete"
               ? `${where} gave no clear answer, so the event may or may not be deleted. Check the calendar before asking to delete it again.`
               : prepared._tag === "eventDecline"
                 ? `${where} gave no clear answer, so the event may or may not be declined. Check the calendar before asking to decline it again.`
                 : toolFailed !== undefined
                   ? `${where} answered that ${row.toolName} failed. ${UNKNOWN_DELIVERY} Check before sending again.`
-                  : `${where} gave no clear answer. ${UNKNOWN_DELIVERY} Check before sending again.`,
+                  : `${where} gave no clear answer. ${UNKNOWN_DELIVERY}${draftLeft} Check before sending again.`,
           toolFailed !== undefined && row.teammateHeld === 1
             ? { ...MAY_HAVE_GONE, quoted: toolFailed }
             : MAY_HAVE_GONE,
@@ -7877,14 +7899,20 @@ const make = Effect.gen(function* () {
       // A change here since explains only a request that never left; one that left keeps its answer.
       if (ended === "not_sent" && after !== undefined && !signedInAsShown(row, after)) {
         const email = prepared._tag === "email";
-        const failed = yield* finish(true, "failed", accountMoved(after, email), null, email);
+        const failed = yield* finish(
+          true,
+          "failed",
+          `${accountMoved(after, false)}${strayDraft(message)}${email ? ` ${FRESH_BELOW}` : ""}`,
+          null,
+          email,
+        );
         return email ? again(failed, row, drafted, after) : failed;
       }
       if (ended === "not_sent" && after?.state === "needs_sign_in" && prepared._tag === "email") {
         const failed = yield* finish(
           true,
           "failed",
-          `${after.accountLabel ?? after.label} needs signing in again in Settings › Connections, so nothing was sent. The same mail is below to Confirm once it's back.`,
+          `${after.accountLabel ?? after.label} needs signing in again in Settings › Connections, so nothing was sent.${strayDraft(message)} The same mail is below to Confirm once it's back.`,
           null,
           true,
         );
@@ -8190,9 +8218,17 @@ const make = Effect.gen(function* () {
                 ? email
                   ? "Avalon Flow restarted before sending this, so nothing was sent. The same mail is below to confirm again."
                   : "Avalon Flow restarted before sending this, so nothing was sent."
-                : email
-                  ? `Avalon Flow restarted while sending this. ${UNKNOWN_DELIVERY} Check the account's sent mail before you confirm the same mail below.`
-                  : `Avalon Flow restarted while sending this. ${UNKNOWN_DELIVERY} Check before sending again.`;
+                : `Avalon Flow restarted while sending this. ${UNKNOWN_DELIVERY}${
+                    prepared?._tag === "email" &&
+                    connection !== undefined &&
+                    mailProviderOf(connection)?.sendsThroughDrafts === true
+                      ? MAYBE_DRAFT
+                      : ""
+                  } ${
+                    email
+                      ? "Check the account's sent mail before you confirm the same mail below."
+                      : "Check before sending again."
+                  }`;
         const [moved] = yield* sql.withTransaction(
           sql`UPDATE kin_connection_asks
             SET state = 'failed', reason = ${reason}, done_at = ${now}, owes_card = ${email ? 1 : 0},

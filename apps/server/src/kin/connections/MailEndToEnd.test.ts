@@ -107,7 +107,7 @@ import { presetDefinition } from "../work/registers.ts";
 import { waitingCards } from "../work/recordComments.ts";
 import { dmarcPassedFor } from "./MailText.ts";
 import * as ConnectionSecrets from "./ConnectionSecrets.ts";
-import { LEFT_DRAFT } from "./MailProvider.ts";
+import { DRAFT_NOTICES, LEFT_DRAFT, MAYBE_DRAFT, UNSEEN_DRAFT } from "./MailProvider.ts";
 import {
   ASK_CLOSED,
   CARD_IN_OWNER_CHAT,
@@ -728,8 +728,11 @@ const tap = (widgetId: string, personId: KinPersonId, confirmed = true, checked?
 /** A finished try as a card's warning names it: its ask, when it ended, and what it sent where. */
 const tryOf = (askId: string) =>
   Effect.gen(function* () {
-    const [row] = yield* (yield* SqlClient.SqlClient)<{ doneAt: number; payload: string }>`SELECT
-        done_at AS "doneAt", payload_json AS payload FROM kin_connection_asks
+    const [row] = yield* (yield* SqlClient.SqlClient)<{
+      doneAt: number;
+      payload: string;
+      reason: string | null;
+    }>`SELECT done_at AS "doneAt", payload_json AS payload, reason FROM kin_connection_asks
       WHERE ask_id = ${askId}`;
     const drafted = JSON.parse(row!.payload) as {
       subject: string;
@@ -743,8 +746,17 @@ const tryOf = (askId: string) =>
       at: DateTime.formatIso(DateTime.makeUnsafe(row!.doneAt)),
       subject: went.subject,
       to: [...went.to, ...went.cc],
+      // Outlook sends through a draft, which a try that may not have gone can leave behind.
+      ...(DRAFT_NOTICES.some((notice) => row!.reason?.includes(notice))
+        ? { draftLeft: true as const }
+        : {}),
     };
   });
+/** A try once Sent shows it went: no draft can be left of it. */
+const wentTry = ({ draftLeft: _, ...sendTry }: KinSendTry, seenInSentAt: string) => ({
+  ...sendTry,
+  seenInSentAt,
+});
 /** The try a tap on this card made. */
 const tryOn = (widgetId: string) =>
   Effect.gen(function* () {
@@ -1796,9 +1808,16 @@ describe("looking in Sent after an unknown send", () => {
         };
         yield* tick();
         assert.lengthOf(reads, 0);
-        fake.setDown(account, !accepted);
+        // Outlook makes a draft first, which can't send: its send is what goes unanswered.
+        if (provider === "microsoft" && !accepted)
+          gates.mailRequest = (url, method) =>
+            method === "POST" && url.pathname.endsWith("/send")
+              ? new Response(null, { status: 503 })
+              : undefined;
+        else fake.setDown(account, !accepted);
         const failed = yield* tap(first.widgetId, owner);
         fake.setDown(account, false);
+        delete gates.mailRequest;
         if (failed === undefined || !("state" in failed) || failed.fresh === undefined)
           return assert.fail("Expected an unknown send and a fresh card");
         const originalCount = accepted || sameMailElsewhere ? 1 : 0;
@@ -1888,7 +1907,7 @@ describe("looking in Sent after an unknown send", () => {
         yield* tick();
         assert.lengthOf(reads, 1);
         if (outcome === "found" || outcome === "unreadable") {
-          const warning = found === null ? tried : { ...tried, seenInSentAt: found };
+          const warning = found === null ? tried : wentTry(tried, found);
           assert.deepStrictEqual(yield* shown, warning);
           const refused = yield* tap(again.widgetId, owner).pipe(Effect.flip);
           assert.deepInclude(refused, {
@@ -2032,10 +2051,7 @@ describe("a look in Sent clears the tick only when it could look and found nothi
         const found = yield* lookOn(tried.tryId);
         assert.notProperty(found, "unreadable");
         assert.isString(found.found);
-        assert.deepStrictEqual(yield* warningOn(again.widgetId), {
-          ...tried,
-          seenInSentAt: found.found,
-        });
+        assert.deepStrictEqual(yield* warningOn(again.widgetId), wentTry(tried, found.found));
       }),
     ),
   );
@@ -10234,6 +10250,8 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           at: DateTime.formatIso(DateTime.makeUnsafe(restartedAt - 1)),
           subject: "Re: Invoice question",
           to: ["ravi@lumen.example"],
+          // Outlook sends through a draft, so the restart may have left one.
+          draftLeft: true,
         });
         yield* refiled.bind("w-refiled");
         yield* stored({ ...filed, widgetId: "w-refiled", send: refiled.card.send });
@@ -12117,6 +12135,221 @@ describe("large files, as each provider takes them", () => {
     ),
   );
 
+  it.effect(
+    "an Outlook send with no clear answer says a draft may be left, and the mail's next card too",
+    () =>
+      setUp((fake, cards, gates) =>
+        Effect.gen(function* () {
+          yield* connect(fake, "microsoft", HELLO);
+          yield* nextWake;
+          yield* callTool(HELLO, "mail_send", invoiceMail);
+          gates.mailRequest = (url, method) =>
+            method === "POST" && url.pathname.endsWith("/send")
+              ? new Response(null, { status: 503 })
+              : undefined;
+          const outcome = yield* tap(cards.at(-1)!.widgetId, owner);
+          delete gates.mailRequest;
+          if (outcome === undefined || !("state" in outcome)) return assert.fail("no outcome");
+          assert.strictEqual(outcome.state, "failed");
+          assert.include(outcome.reason ?? "", "This may or may not have gone.");
+          assert.include(outcome.reason ?? "", MAYBE_DRAFT.trim());
+          assert.lengthOf(fake.sent(), 0);
+          assert.lengthOf(fake.drafts(HELLO), 1);
+          yield* nextWake;
+          yield* callTool(HELLO, "mail_send", invoiceMail);
+          assert.strictEqual(cards.at(-1)!.send!.mayHaveGone?.draftLeft, true);
+        }),
+      ),
+  );
+
+  it.effect(
+    "an Outlook draft made with no clear answer sent nothing, and the person hears it may be in Drafts",
+    () =>
+      setUp((fake, cards, gates) =>
+        Effect.gen(function* () {
+          yield* connect(fake, "microsoft", HELLO);
+          yield* nextWake;
+          yield* callTool(HELLO, "mail_send", invoiceMail);
+          gates.mailRequest = (url, method) =>
+            method === "POST" && url.pathname === "/v1.0/me/messages"
+              ? new Response(null, { status: 504 })
+              : undefined;
+          const outcome = yield* tap(cards.at(-1)!.widgetId, owner);
+          delete gates.mailRequest;
+          if (outcome === undefined || !("state" in outcome)) return assert.fail("no outcome");
+          assert.strictEqual(outcome.state, "failed");
+          assert.include(outcome.reason ?? "", "Nothing was sent.");
+          assert.include(outcome.reason ?? "", UNSEEN_DRAFT.trim());
+          assert.notInclude(outcome.reason ?? "", "may or may not");
+          assert.lengthOf(fake.sent(), 0);
+        }),
+      ),
+  );
+
+  it.effect("Avalon Flow restarting mid-send on Outlook says a draft may be left", () =>
+    setUp((fake, cards) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const connections = yield* KinConnections;
+        yield* connect(fake, "microsoft", HELLO);
+        yield* nextWake;
+        yield* callTool(HELLO, "mail_send", invoiceMail);
+        const claimed = yield* sql.withTransaction(
+          connections.answerAsk({
+            orgId,
+            widgetId: cards.at(-1)!.widgetId,
+            personId: owner,
+            confirmed: true,
+            via: "tap",
+            now: NOW,
+          }),
+        );
+        if (claimed?._tag !== "send") return assert.fail("not sending");
+        yield* sql`UPDATE kin_connection_asks SET dispatched_at = ${NOW}
+          WHERE ask_id = ${claimed.askId}`;
+        const [left] = yield* connections.interruptedSends(
+          orgId,
+          (yield* Clock.currentTimeMillis) + 1,
+        );
+        assert.include(left?.reason ?? "", "Avalon Flow restarted while sending this.");
+        assert.include(left?.reason ?? "", MAYBE_DRAFT.trim());
+      }),
+    ),
+  );
+
+  it.effect(
+    "a large Outlook reply to a mail with a picture in its body sends with exactly its own file",
+    () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          yield* connect(fake, "microsoft", HELLO);
+          const inbound = fake.deliver({
+            to: HELLO,
+            from: CLIENT,
+            subject: "Invoice question",
+            body: "Could you send the invoice again?",
+            at: NOW - 60_000,
+            files: [
+              { name: "logo.png", mimeType: "image/png", data: "iVBORw0KGgo=", inline: true },
+            ],
+          });
+          yield* docVersion(2, 8 * MB);
+          yield* nextWake;
+          yield* callTool(HELLO, "mail_reply", {
+            threadId: inbound.threadId,
+            body: "The invoice is attached.",
+            attachments: ["INV-1"],
+          });
+          assert.deepStrictEqual(yield* tap(cards.at(-1)!.widgetId, owner), {
+            state: "sent",
+            reason: null,
+          });
+          const [sent] = fake.sent();
+          assert.deepStrictEqual(
+            sent!.files?.filter((file) => file.inline !== true).map((file) => file.name),
+            ["INV-26-27-001.pdf"],
+          );
+          assert.lengthOf(fake.drafts(HELLO), 0);
+        }),
+      ),
+  );
+
+  it.effect(
+    "an Outlook upload answered as OneDrive answers (202, open range) still goes whole",
+    () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          yield* connect(fake, "microsoft", HELLO);
+          yield* docVersion(2, 8 * MB);
+          yield* nextWake;
+          yield* callTool(HELLO, "mail_send", invoiceMail);
+          fake.troubleUploads("range-202", "range-202");
+          assert.deepStrictEqual(yield* tap(cards.at(-1)!.widgetId, owner), {
+            state: "sent",
+            reason: null,
+          });
+          assert.lengthOf(fake.sent(), 1);
+          assert.lengthOf(fake.drafts(HELLO), 0);
+        }),
+      ),
+  );
+
+  it.effect(
+    "a card made before its Outlook sign-in lost Mail.ReadWrite is refused at Confirm, nothing asked",
+    () =>
+      setUp((fake, cards, gates) =>
+        Effect.gen(function* () {
+          const secrets = yield* ConnectionSecrets.KinConnectionSecrets;
+          const hello = yield* connect(fake, "microsoft", HELLO);
+          yield* nextWake;
+          yield* callTool(HELLO, "mail_send", invoiceMail);
+          const signIn = Redacted.value(Option.getOrThrow(yield* secrets.getSignIn(hello)));
+          yield* secrets.setSignIn(
+            hello,
+            Redacted.make({
+              ...signIn,
+              scope: (signIn.scope ?? "").replace(/\s*Mail\.ReadWrite/, ""),
+            }),
+          );
+          const asked: Array<string> = [];
+          gates.mailRequest = (url, method) => {
+            asked.push(`${method} ${url.pathname}`);
+          };
+          const outcome = yield* tap(cards.at(-1)!.widgetId, owner);
+          delete gates.mailRequest;
+          if (outcome === undefined || !("state" in outcome)) return assert.fail("no outcome");
+          assert.strictEqual(outcome.state, "failed");
+          assert.include(outcome.reason ?? "", "needs signing in again in Settings › Connections");
+          assert.deepStrictEqual(asked, []);
+          assert.lengthOf(fake.sent(), 0);
+        }),
+      ),
+  );
+
+  it.effect(
+    "a person's own Outlook mailbox without Mail.ReadWrite shows sign in again, and names her",
+    () =>
+      setUp((fake, _cards, gates) =>
+        Effect.gen(function* () {
+          const secrets = yield* ConnectionSecrets.KinConnectionSecrets;
+          const connections = yield* KinConnections;
+          fake.addAccount({ provider: "microsoft", address: MEERA, name: "Meera" });
+          const own = yield* connectOwn(fake, member, MEERA, "microsoft");
+          const signIn = Redacted.value(Option.getOrThrow(yield* secrets.getSignIn(own)));
+          yield* secrets.setSignIn(
+            own,
+            Redacted.make({
+              ...signIn,
+              scope: (signIn.scope ?? "").replace(/\s*Mail\.ReadWrite/, ""),
+            }),
+          );
+          const mine = yield* connections.mine(people(member), { orgId });
+          assert.isTrue(mine.mailboxes?.find((one) => one.connectionId === own)?.needsSignInToSend);
+          const listed = yield* connections.list(people(owner), { orgId });
+          assert.isTrue(
+            listed.mailboxes?.find((one) => one.connectionId === own)?.needsSignInToSend,
+          );
+          const asked: Array<string> = [];
+          gates.mailRequest = (url, method) => {
+            asked.push(`${method} ${url.pathname}`);
+          };
+          yield* wake({ person: member });
+          const refused = yield* callTool(MEERA, "mail_send", {
+            to: ["ravi@lumen.example"],
+            subject: "Hi",
+            body: "x",
+          }).pipe(Effect.flip);
+          delete gates.mailRequest;
+          assert.include(
+            refused.message,
+            "It is Meera's own mailbox: only they can sign it in again",
+          );
+          assert.notInclude(refused.message, "The owner can sign in again");
+          assert.deepStrictEqual(asked, []);
+        }),
+      ),
+  );
+
   it.effect("an Outlook reply whose message can't be looked up sent nothing, for sure", () =>
     setUp((fake, cards, gates) =>
       Effect.gen(function* () {
@@ -12185,7 +12418,19 @@ describe("large files, as each provider takes them", () => {
     {
       name: "the last piece is taken but the file never reaches the draft",
       trouble: ["ok", "ok", "drop-file"],
-      says: "Outlook didn't keep every file whole on the draft (INV-26-27-001.pdf).",
+      says: "Avalon Flow couldn't confirm this mail's files on its Outlook draft (INV-26-27-001.pdf).",
+      again: true,
+    },
+    {
+      name: "the draft holds a file the card doesn't",
+      trouble: ["ok", "ok", "extra-file"],
+      says: "Avalon Flow couldn't confirm this mail's files on its Outlook draft: it held more files than the card.",
+      again: true,
+    },
+    {
+      name: "the draft lists the file a byte short",
+      trouble: ["ok", "ok", "short-size"],
+      says: "Avalon Flow couldn't confirm this mail's files on its Outlook draft (INV-26-27-001.pdf).",
       again: true,
     },
     {

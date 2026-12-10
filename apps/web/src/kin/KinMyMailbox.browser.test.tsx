@@ -3,7 +3,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 // The host: this person's own mailbox, and what they asked of it.
 const host = vi.hoisted(() => ({
-  mailbox: null as null | { account: string; state: string },
+  mailbox: null as null | { account: string; state: string; needsSignInToSend?: boolean },
   started: [] as Array<Record<string, unknown>>,
   finished: [] as Array<Record<string, unknown>>,
   removed: 0,
@@ -116,6 +116,16 @@ describe("Your mailbox", () => {
     await expect.element(page.getByText("needs signing in again", { exact: false })).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Sign in again" }).last());
     // The row's own mailbox, by id: several may be connected.
+    expect(host.started).toEqual([
+      { orgId: "org-1", service: "google", returnTo: "web", connectionId: "conn-mine" },
+    ]);
+  });
+
+  it("asks for a sign-in again when the mailbox was signed in without what sending needs", async () => {
+    setup({ account: "meera@ambermill.example", state: "active", needsSignInToSend: true });
+    await using _screen = await render(screen());
+    await expect.element(page.getByText("needs signing in again", { exact: false })).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Sign in again" }).last());
     expect(host.started).toEqual([
       { orgId: "org-1", service: "google", returnTo: "web", connectionId: "conn-mine" },
     ]);

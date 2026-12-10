@@ -337,6 +337,14 @@ export type OutgoingFile = {
 /** Said whenever a draft Avalon Flow made for a send could not be removed again. */
 export const LEFT_DRAFT =
   " Avalon Flow couldn't remove the unsent draft from the mailbox's Drafts; delete it there so it doesn't go by mistake.";
+/** Said when a send may have gone through a draft: if it didn't, the draft may still be there. */
+export const MAYBE_DRAFT =
+  " If it didn't go, an unsent copy may still be in the mailbox's Drafts; delete it there so it doesn't go by mistake.";
+/** Said when making a draft got no clear answer: nothing went, but the draft may exist. */
+export const UNSEEN_DRAFT =
+  " An unsent copy may be in the mailbox's Drafts; delete it there so it doesn't go by mistake.";
+/** Every line that says a draft may be left, so an outcome that rewords the error keeps it. */
+export const DRAFT_NOTICES = [LEFT_DRAFT, MAYBE_DRAFT, UNSEEN_DRAFT] as const;
 /**
  * A mail to send. `raw` is the whole RFC 822 message and `chunks` the same bytes piece by piece,
  * `size.mime` long; `apart`, when set, is the same mail with no files (`bare`) and its files, for
@@ -359,6 +367,8 @@ export interface MailVendor {
   readonly name: string;
   readonly mailService: string;
   readonly calendarService: string;
+  /** Whether a send goes through a draft in the mailbox, which a lost answer may leave behind. */
+  readonly sendsThroughDrafts: boolean;
   /** What a 403 most likely means, said after "<name> refused (403).". */
   readonly refused: string;
   readonly words: MailToolWords;
@@ -482,6 +492,8 @@ export interface MailProvider {
   /** Shown on the send card: "Send this email from Gmail?". */
   readonly mailService: string;
   readonly calendarService: string;
+  /** Whether a send goes through a draft in the mailbox, which a lost answer may leave behind. */
+  readonly sendsThroughDrafts: boolean;
   readonly signIn: {
     readonly server: AuthServer;
     readonly scope: string;

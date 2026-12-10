@@ -382,9 +382,20 @@ export const KIN_SEND_CHECKED = "I've checked the sent mail";
  * A try from a host that names no subject reads as "an earlier try at this mail".
  */
 export function kinMayHaveGoneLine(
-  sendTry: Pick<KinSendTry, "at" | "seenInSentAt" | "subject" | "to">,
+  sendTry: Pick<KinSendTry, "at" | "seenInSentAt" | "subject" | "to" | "draftLeft">,
   now: Date = new Date(),
   resolve: M = mFallback,
+): string {
+  const line = kinMayHaveGoneSentence(sendTry, now, resolve);
+  return sendTry.draftLeft === true && sendTry.seenInSentAt === undefined
+    ? `${line} ${resolve(msg("If it didn't go, an unsent copy may still be in the mailbox's Drafts; delete it there so it doesn't go by mistake."))}`
+    : line;
+}
+
+function kinMayHaveGoneSentence(
+  sendTry: Pick<KinSendTry, "at" | "seenInSentAt" | "subject" | "to">,
+  now: Date,
+  resolve: M,
 ): string {
   const at = new Date(sendTry.seenInSentAt ?? sendTry.at);
   const day = at.toDateString() === now.toDateString() ? "today" : "other";

@@ -889,6 +889,7 @@ export const mailProvider = (vendor: MailVendor): MailProvider => {
     preset: vendor.preset,
     name: vendor.name,
     mailService: vendor.mailService,
+    sendsThroughDrafts: vendor.sendsThroughDrafts,
     calendarService: vendor.calendarService,
     signIn: {
       ...vendor.signIn,

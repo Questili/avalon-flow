@@ -708,6 +708,7 @@ const google: MailVendor = {
   preset: "google",
   name: GOOGLE.name,
   mailService: "Gmail",
+  sendsThroughDrafts: false,
   // Gmail takes up to 25 MB of files (support.google.com/mail/answer/6584), in a send of up to
   // 35 MB through its upload route.
   attachmentBytes: 25 * 1024 * 1024,
