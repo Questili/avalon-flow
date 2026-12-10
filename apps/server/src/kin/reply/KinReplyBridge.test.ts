@@ -308,6 +308,8 @@ const setup = Effect.fn("test.setup")(function* (input: {
   readonly removedSecrets?: Array<string>;
   readonly sendOnly?: true | "default";
   readonly postError?: KinChatError;
+  /** Posting the reply's follow-on figures fails once, or every time. */
+  readonly settleFigures?: "once" | "always";
   readonly onNotice?: () => void;
   readonly leadName?: string;
   /** What the turn was given, as the runner says it on begin. */
@@ -417,8 +419,22 @@ const setup = Effect.fn("test.setup")(function* (input: {
   };
   const gate = Context.get(services, KinLevelGate);
   const { beforeReply, beforeExtend, afterExtend, journalLines, postError, onNotice } = input;
+  let settleFails =
+    input.settleFigures === "always" ? Infinity : input.settleFigures === "once" ? 1 : 0;
   const gated = Context.add(services, KinLevelGate, {
     ...gate,
+    settleFigures: (...args) =>
+      Effect.suspend(() =>
+        settleFails > 0
+          ? Effect.sync(() => (settleFails -= 1)).pipe(
+              Effect.andThen(
+                Effect.fail(
+                  new KinChatError({ reason: "unavailable", message: "Invented post failure." }),
+                ),
+              ),
+            )
+          : gate.settleFigures(...args),
+      ),
     postReply:
       beforeReply === undefined && postError === undefined
         ? gate.postReply
@@ -586,8 +602,8 @@ it.effect(
 );
 
 it.effect.each(["messages", "characters"] as const)(
-  "posts every reply bubble after kin_chat_post used its %s budget",
-  (budget) =>
+  "posts every reply bubble after kin_chat_post writes many %s",
+  (mode) =>
     Effect.gen(function* () {
       const { fake, runId, complete, posted, services, identity, owner, wakeupId, chatId } =
         yield* setup({ ask: "Is the shipment ready?" });
@@ -596,14 +612,12 @@ it.effect.each(["messages", "characters"] as const)(
       );
       const { post } = Context.get(services, KinLevelGate);
       const earlier =
-        budget === "messages"
-          ? Array.from({ length: 8 }, (_, i) => `Shipping update ${i + 1}.`)
-          : ["a".repeat(16_000), "b".repeat(16_000)];
+        mode === "messages"
+          ? Array.from({ length: 12 }, (_, i) => `Shipping update ${i + 1}.`)
+          : ["a".repeat(40_000)];
       const send = (body: string, i: number) =>
         post(lead, { chatId, body, clientMessageId: `shipping-update-${i}`, intent: "answer" });
       for (const [i, body] of earlier.entries()) yield* send(body, i);
-      const refused = yield* send("One more tool post.", earlier.length).pipe(Effect.flip);
-      assert.strictEqual(refused.reason, "limit");
       const reply = ["The shipment is ready.", "The cartons are sealed.", "Pickup is at noon."];
       fake.items = [text("a", 1, reply.join("\n\n"), runId)];
       yield* complete;
@@ -705,17 +719,9 @@ it.effect(
       yield* chats.markRead(owner, { chatId, seq: twelfth.seq });
       assert.strictEqual(yield* repo.unreadCount(ownerMember), 0);
 
-      // Continuations (~b2..~b12) do not count toward KIN_WAKEUP_MESSAGE_LIMIT (8):
-      // bubble 1 counts as 1, leaving room for 7 more separate posts before hitting the limit.
-      const usedAfterReply = yield* repo.wakeupPosts({
-        orgId: owner.orgId,
-        chatId,
-        agentId: lead.agentId,
-        threadId: lead.threadId,
-      });
-      assert.strictEqual(usedAfterReply.messages, 1);
+      // Follow-up posts after a 12-bubble reply are not capped per wake-up.
       const { post } = Context.get(services, KinLevelGate);
-      for (let i = 0; i < 7; i += 1) {
+      for (let i = 0; i < 12; i += 1) {
         yield* post(lead, {
           chatId,
           body: `Follow-up note ${i + 1}.`,
@@ -723,13 +729,6 @@ it.effect(
           intent: "answer",
         });
       }
-      const refused = yield* post(lead, {
-        chatId,
-        body: "Ninth separate message.",
-        clientMessageId: "after-12-bubbles-overflow",
-        intent: "answer",
-      }).pipe(Effect.flip);
-      assert.strictEqual(refused.reason, "limit");
     }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
 );
 
@@ -1204,7 +1203,7 @@ it.effect.each(["heading", "long page", "long line", "indented code", "Team room
         scenario === "long page"
           ? ["## Work\n" + "a".repeat(10_000), "## People\n" + "b".repeat(10_000)]
           : scenario === "long line"
-            ? ["a".repeat(16_000), "b".repeat(16_000), "c".repeat(1_000)]
+            ? ["a".repeat(16_000) + "b".repeat(16_000) + "c".repeat(1_000)]
             : scenario === "indented code"
               ? ["    vp test run\n\nThen push."]
               : [
@@ -1221,7 +1220,7 @@ it.effect.each(["heading", "long page", "long line", "indented code", "Team room
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect("retains the full reply when a record name would expand it past the row bound", () =>
+it.effect("names a record in a reply part however long the name makes it", () =>
   Effect.gen(function* () {
     const { fake, runId, complete, posted, owner, sql } = yield* setup({
       ask: "What should I do?",
@@ -1236,8 +1235,35 @@ it.effect("retains the full reply when a record name would expand it past the ro
     fake.items = [text("a", 1, body, runId)];
     yield* complete;
     const [stored] = yield* posted;
-    assert.strictEqual(stored?.body.length, body.length);
-    assert.strictEqual(stored?.body, body);
+    assert.strictEqual(stored?.body, `${"a".repeat(15_996)} Confirm Tidewater loading slot`);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("places a staged chart in a reply part the chart takes past 16,000 characters", () =>
+  Effect.gen(function* () {
+    const { chats, identity, owner, chatId, wakeupId, fake, runId, complete, posted } =
+      yield* setup({ ask: "How were signups this week?" });
+    const lead = Option.getOrThrow(
+      yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId }),
+    );
+    const staged = yield* chats.chart(lead, {
+      chatId,
+      clientMessageId: "signups-long",
+      intent: "answer",
+      chart: "bar",
+      title: "Signups",
+      unit: { kind: "count" },
+      labels: ["Mon", "Tue", "Wed"],
+      series: [{ name: "Signups", values: [4, 6, 8] }],
+    });
+    assert.isTrue("figure" in staged);
+    // Not named in the words, so it goes after them, past 16,000.
+    fake.items = [text("a", 1, "Signups doubled. ".repeat(940), runId)];
+    yield* complete;
+    const rows = (yield* posted).filter((row) => row.authorKind === "agent");
+    assert.lengthOf(rows, 1);
+    assert.include(rows[0]?.body, "```kin_chart");
+    assert.isAbove(rows[0]!.body.length, 16_000);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -2094,6 +2120,79 @@ it.effect.each(["reply", "standalone", "second bubble", "second part"] as const)
         assert.match(rows[0]?.widgetId ?? "", /^chart:/);
       }
       assert.lengthOf(yield* sql`SELECT 1 FROM kin_turn_figures WHERE message_id IS NOT NULL`, 1);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("charts past what the reply holds follow it as messages, never dropped", () =>
+  Effect.gen(function* () {
+    const { chats, identity, owner, chatId, wakeupId, fake, runId, complete, posted, sql } =
+      yield* setup({ ask: "How were signups this week?" });
+    const lead = Option.getOrThrow(
+      yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId }),
+    );
+    for (let at = 1; at <= 6; at += 1)
+      yield* chats.chart(lead, {
+        chatId,
+        clientMessageId: `signups-${at}`,
+        intent: "answer",
+        chart: "bar",
+        title: `Invented signups ${at}`,
+        unit: { kind: "count" },
+        labels: ["Mon", "Tue"],
+        series: [{ name: "Signups", values: [at, at + 1] }],
+      });
+    fake.items = [text("a", 1, "Signups doubled.", runId)];
+    yield* complete;
+    const rows = (yield* posted).filter((row) => row.authorKind === "agent");
+    assert.include(rows[0]?.body, "Signups doubled.");
+    // The reply holds four; the fifth and sixth are charts of their own after it.
+    assert.lengthOf(
+      rows.filter((row) => (row.widgetId ?? "").startsWith("chart:")),
+      2,
+    );
+    assert.lengthOf(yield* sql`SELECT 1 FROM kin_turn_figures WHERE message_id IS NOT NULL`, 6);
+    // Each follow-on is the turn's own, as the reply is: same wake-up, so the same outside mark.
+    const turns = yield* sql<{ source: string | null; posting: string | null }>`SELECT
+        source_wakeup_id AS source, posting_wakeup_id AS posting FROM kin_messages
+      WHERE chat_id = ${chatId} AND author_kind = 'agent'`;
+    assert.isAtLeast(turns.length, 3);
+    for (const turn of turns) assert.strictEqual(turn.source ?? turn.posting, wakeupId);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["once", "always"] as const)(
+  "follow-on figures whose post fails %s are tried again, else the reply's readers are told",
+  (fails) =>
+    Effect.gen(function* () {
+      const { chats, identity, owner, chatId, wakeupId, fake, runId, complete, posted, sql } =
+        yield* setup({ ask: "How were signups this week?", settleFigures: fails });
+      const lead = Option.getOrThrow(
+        yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId }),
+      );
+      for (let at = 1; at <= 6; at += 1)
+        yield* chats.chart(lead, {
+          chatId,
+          clientMessageId: `signups-${at}`,
+          intent: "answer",
+          chart: "bar",
+          title: `Invented signups ${at}`,
+          unit: { kind: "count" },
+          labels: ["Mon", "Tue"],
+          series: [{ name: "Signups", values: [at, at + 1] }],
+        });
+      fake.items = [text("a", 1, "Signups doubled.", runId)];
+      yield* complete;
+      const rows = yield* posted;
+      const charts = rows.filter((row) => (row.widgetId ?? "").startsWith("chart:"));
+      const told = rows.filter((row) => row.body === ReplyBridge.figuresUnshownLine(2));
+      if (fails === "once") {
+        assert.lengthOf(charts, 2);
+        assert.lengthOf(told, 0);
+      } else {
+        assert.lengthOf(charts, 0);
+        assert.lengthOf(told, 1);
+      }
+      assert.lengthOf(yield* sql`SELECT 1 FROM kin_turn_figures WHERE message_id IS NULL`, 0);
     }).pipe(Effect.provide(layer)),
 );
 
@@ -3877,7 +3976,7 @@ it.effect.each([
 );
 
 it.effect(
-  "posts a reply with five or more paragraphs as separate bubbles and keeps kin_chat_post bounded",
+  "posts a reply with five or more paragraphs as separate bubbles without capping kin_chat_post",
   () =>
     Effect.gen(function* () {
       const { fake, runId, complete, posted, identity, chats, owner, wakeupId, chatId, services } =
@@ -3918,8 +4017,8 @@ it.effect(
           clientMessageId: `extra-${n}`,
           intent: "answer",
         });
-      for (const n of [1, 2, 3, 4, 5, 6, 7]) yield* send(n);
-      assert.include(yield* send(8).pipe(Effect.flip), { reason: "limit" });
+      for (const n of Array.from({ length: 12 }, (_, i) => i + 1)) yield* send(n);
+      assert.lengthOf(yield* posted, 24);
     }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
 );
 
@@ -4859,14 +4958,10 @@ it.effect.each([
     "page",
     "Not shown: an update is a line or two. The whole answer goes in your reply at the end.",
   ],
-  [
-    "limit",
-    "Not shown: this turn has no updates left. Carry on; your reply still goes at the end.",
-  ],
   ["not running", "Not shown: this turn is no longer running."],
 ] as const)("refuses a progress update in %j", ([scenario, words]) =>
   Effect.gen(function* () {
-    const { bridge, orgId, wakeupId, complete, sql, posted, fake, runId } = yield* setupSend(
+    const { bridge, orgId, wakeupId, complete, sql, posted } = yield* setupSend(
       scenario === "trigger"
         ? { event: WAKE_KINDS["task.finished"].event! }
         : scenario === "quiet"
@@ -4888,8 +4983,6 @@ it.effect.each([
     if (scenario === "already sent")
       yield* bridge.send({ orgId, wakeupId, text: "The slot is booked.", level: "now" });
     if (scenario === "same") yield* update(body);
-    if (scenario === "limit")
-      for (let n = 0; n < 8; n += 1) yield* update(`Checked loading slot ${n + 1}.`);
     if (scenario === "not running") yield* complete;
     const before = yield* posted;
     const refused = yield* Effect.flip(
@@ -4913,13 +5006,22 @@ it.effect.each([
     );
     assert.strictEqual(refused.message, words);
     assert.deepStrictEqual(yield* posted, before);
-    if (scenario === "limit") {
-      const reply = "The last loading slot is booked.";
-      fake.items = [text("reply", 1, reply, runId)];
-      yield* complete;
-      assert.strictEqual((yield* posted).at(-1)?.body, reply);
-    }
-  }).pipe(withWorkLimitsForTest(scenario === "limit"), Effect.provide(layer)),
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("allows more than 8 progress updates in one turn without capping", () =>
+  Effect.gen(function* () {
+    const { bridge, orgId, wakeupId, complete, posted, fake, runId } = yield* setupSend({
+      ask: "Is the loading slot booked?",
+    });
+    for (let n = 1; n <= 12; n += 1)
+      yield* bridge.update({ orgId, wakeupId, text: `Checked loading slot ${n}.` });
+    const reply = "The last loading slot is booked.";
+    fake.items = [text("reply", 1, reply, runId)];
+    yield* complete;
+    assert.strictEqual((yield* posted).length, 13);
+    assert.strictEqual((yield* posted).at(-1)?.body, reply);
+  }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
 );
 
 it.effect("an update refused for a reason Kin didn't give reads the agent's own fallback", () =>
@@ -5323,45 +5425,38 @@ it.effect("an explicit send repeating an already posted message names the repeat
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect.each([
-  "team",
-  "quiet",
-  "non-owner check-in",
-  "no check-in",
-  "oversized check-in",
-] as const)("refuses an explicit send: %s", (reason) =>
-  Effect.gen(function* () {
-    const { bridge, orgId, wakeupId, posted, text } = yield* setupSend(
-      reason === "team"
-        ? { lane: "own-group", ask: "How is the loading slot?", teamRoom: true }
-        : reason === "quiet"
-          ? { event: WAKE_KINDS["bills.read"].event! }
-          : reason === "non-owner check-in"
-            ? {
-                lane: "own-group",
-                event: () =>
-                  Effect.succeed((base) => ({
-                    ...base,
-                    _tag: "pulse",
-                    provenance: { _tag: "system" },
-                    chatId: KinChatId.make("group"),
-                    factKeys: ["task_late:W-1:due=0"],
-                  })),
-              }
-            : {},
-    );
-    const send = bridge.send({
-      orgId,
-      wakeupId,
-      text: reason === "oversized check-in" ? "a".repeat(16_001) : text,
-      level: reason.endsWith("check-in") ? "check_in" : "now",
-    });
-    assert.strictEqual(
-      (yield* Effect.flip(send)).reason,
-      reason === "oversized check-in" ? "not posted" : reason,
-    );
-    assert.deepStrictEqual(yield* posted, []);
-  }).pipe(Effect.provide(layer)),
+it.effect.each(["team", "quiet", "non-owner check-in", "no check-in"] as const)(
+  "refuses an explicit send: %s",
+  (reason) =>
+    Effect.gen(function* () {
+      const { bridge, orgId, wakeupId, posted, text } = yield* setupSend(
+        reason === "team"
+          ? { lane: "own-group", ask: "How is the loading slot?", teamRoom: true }
+          : reason === "quiet"
+            ? { event: WAKE_KINDS["bills.read"].event! }
+            : reason === "non-owner check-in"
+              ? {
+                  lane: "own-group",
+                  event: () =>
+                    Effect.succeed((base) => ({
+                      ...base,
+                      _tag: "pulse",
+                      provenance: { _tag: "system" },
+                      chatId: KinChatId.make("group"),
+                      factKeys: ["task_late:W-1:due=0"],
+                    })),
+                }
+              : {},
+      );
+      const send = bridge.send({
+        orgId,
+        wakeupId,
+        text,
+        level: reason.endsWith("check-in") ? "check_in" : "now",
+      });
+      assert.strictEqual((yield* Effect.flip(send)).reason, reason);
+      assert.deepStrictEqual(yield* posted, []);
+    }).pipe(Effect.provide(layer)),
 );
 
 const seedSendCheckIn = Effect.fn("test.seedSendCheckIn")(function* (

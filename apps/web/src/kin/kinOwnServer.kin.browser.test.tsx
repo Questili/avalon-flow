@@ -1,5 +1,6 @@
 import { EnvironmentId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { commands } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../test/render";
@@ -25,8 +26,20 @@ vi.mock(import("~/assets/assetUrls"), async (original) => ({
   }),
 }));
 
+declare module "vite-plus/test/browser" {
+  interface BrowserCommands {
+    servePictures: (origin: string, serve: boolean) => Promise<void>;
+  }
+}
+
 const ENVIRONMENT_ID = EnvironmentId.make("environment-remote");
 const ownServer = (address: string) => address.startsWith(`${REMOTE}/`);
+// The invented host does not resolve, so without an answer each picture fails within
+// milliseconds and is swapped for its "unavailable" label before the test can look at it.
+async function remoteAnswers(): Promise<AsyncDisposable> {
+  await commands.servePictures(REMOTE, true);
+  return { [Symbol.asyncDispose]: () => commands.servePictures(REMOTE, false) };
+}
 
 describe("what our own server serves from another origin still loads", () => {
   it.each([
@@ -35,6 +48,7 @@ describe("what our own server serves from another origin still loads", () => {
   ] as const)(
     "in %s, an attachment and a workspace picture load from the environment's server",
     async (_where, Markdown) => {
+      await using _remote = await remoteAnswers();
       await using _screen = await render(
         <HostImageUrlContext value={(path) => `${REMOTE}/api/assets/file?path=${path}`}>
           <Markdown
@@ -45,8 +59,10 @@ describe("what our own server serves from another origin still loads", () => {
           />
         </HostImageUrlContext>,
       );
-      const shown = (alt: string) =>
-        document.querySelector(`img[alt="${alt}"]`)?.getAttribute("src");
+      const shown = (alt: string) => {
+        const image = document.querySelector<HTMLImageElement>(`img[alt="${alt}"]`);
+        return image?.complete && image.naturalWidth > 0 ? image.getAttribute("src") : undefined;
+      };
       await vi.waitFor(() =>
         expect([shown("Plan"), shown("Diagram")]).toEqual([
           `${REMOTE}/api/assets/attachment/plan-1?token=t`,
@@ -58,6 +74,7 @@ describe("what our own server serves from another origin still loads", () => {
   );
 
   it("a native app's tool icon, signed by the environment's server, is drawn", async () => {
+    await using _remote = await remoteAnswers();
     await using screen = await render(
       <TimelineRowCtx
         value={

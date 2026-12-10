@@ -15,6 +15,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
@@ -28,6 +29,7 @@ import { reaches, storedLabels } from "../memory/sensitivity.ts";
 import { personQuietUntil } from "./quietHold.ts";
 import { retiredOwnerChat } from "../lead/Retirement.ts";
 import { typedSql } from "../chat/keySent.ts";
+import { chasedItemStamp, stampNotice } from "../lead/OutsideContent.ts";
 
 const text = Schema.String.check(
   Schema.isTrimmed(),
@@ -198,6 +200,29 @@ const make = Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis;
         const zone = yield* cache.ownerTimeZone(orgId);
         const day = ownerDay(now, zone);
+        // One memory snapshot and one people read for the sweep, not one of each per row.
+        const snapshot = yield* memory.items(orgId).pipe(Effect.result);
+        const byId = new Map<string, Array<Cache.MemoryItem>>();
+        if (snapshot._tag === "Success")
+          for (const item of snapshot.success)
+            byId.set(item.head.id, [...(byId.get(item.head.id) ?? []), item]);
+        const itemOf = (itemId: KinMemoryItemId) => {
+          if (snapshot._tag === "Failure") return Effect.fail(snapshot.failure);
+          const matches = byId.get(itemId) ?? [];
+          return matches.length > 1
+            ? Effect.fail(new Memory.MemoryDuplicateId({ orgId, id: itemId }))
+            : Effect.succeed(matches[0] ?? null);
+        };
+        const handles = yield* sql<{
+          person: string;
+          handle: string;
+        }>`SELECT person_id AS person, handle
+          FROM kin_people WHERE org_id = ${orgId}
+            AND person_id IN ${sql.in([...new Set(rows.map((row) => row.person))])}
+          ORDER BY person_id`.pipe(
+          Effect.map((found) => new Map(found.map((one) => [one.person, one.handle]))),
+          Effect.result,
+        );
         const candidates: Array<{
           row: Row;
           request: Request;
@@ -210,18 +235,14 @@ const make = Effect.gen(function* () {
             const r = yield* decodeStored(row.request_json).pipe(Effect.mapError(() => invalid));
             if (r.orgId !== orgId || r.person !== row.person || r.itemId !== row.item_id)
               return yield* invalid;
-            const item = yield* memory
-              .readItemQuietly(orgId, r.itemId)
-              .pipe(Effect.catchTags({ MemoryNotFound: () => Effect.succeed(null) }));
-            const person = yield* sql<{
-              handle: string;
-            }>`SELECT handle FROM kin_people WHERE org_id = ${orgId} AND person_id = ${r.person} ORDER BY person_id`;
+            const item = yield* itemOf(r.itemId);
+            const handle = yield* Effect.fromResult(handles);
             return {
               row,
               request: r,
               item,
               closed: item === null || item.head.status !== "open" || item.head.invalid_at !== null,
-              handle: person[0]?.handle ?? "member",
+              handle: handle.get(r.person) ?? "member",
             };
           }).pipe(Effect.result);
           if (result._tag === "Failure") {
@@ -252,6 +273,30 @@ const make = Effect.gen(function* () {
               storedLabels(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
             );
             const batches = new Map<string, Array<(typeof candidates)[number] & Audience>>();
+            // Who is in which chat, which agents are live and who reads a chat: nothing this
+            // transaction writes changes them, so each is read once per chat or pair, not per row.
+            const once = <A, E>(
+              memo: Map<string, Result.Result<A, E>>,
+              key: string,
+              read: Effect.Effect<A, E>,
+            ) =>
+              Effect.suspend(() => {
+                const known = memo.get(key);
+                if (known !== undefined) return Effect.fromResult(known);
+                return read.pipe(
+                  Effect.result,
+                  Effect.tap((result) => Effect.sync(() => memo.set(key, result))),
+                  Effect.flatMap(Effect.fromResult),
+                );
+              });
+            const retired = new Map<
+              string,
+              Result.Result<ReadonlyArray<unknown>, SqlError.SqlError>
+            >();
+            const destinations = new Map<string, Result.Result<void, Error | SqlError.SqlError>>();
+            const shares = new Map<string, Result.Result<boolean, SqlError.SqlError>>();
+            const sharedChat = (chatId: KinChatId) =>
+              once(shares, chatId, chatShared(sql, { orgId, chatId }));
             for (const candidate of candidates) {
               const { row, request: r, closed } = candidate;
               const current =
@@ -275,8 +320,18 @@ const make = Effect.gen(function* () {
                 continue;
               }
               // Its agent was retired: held, not stopped, so restoring it brings the chase back.
-              if ((yield* retiredOwnerChat(sql, orgId, r.ownerChatId)).length > 0) continue;
-              const valid = yield* checkOwner(r).pipe(Effect.andThen(validate(r)), Effect.result);
+              if (
+                (yield* once(retired, r.ownerChatId, retiredOwnerChat(sql, orgId, r.ownerChatId)))
+                  .length > 0
+              )
+                continue;
+              const valid = yield* once(
+                destinations,
+                [r.owner, r.ownerChatId, r.person, r.chatId]
+                  .map((id) => `${id.length}:${id}`)
+                  .join(""),
+                checkOwner(r).pipe(Effect.andThen(validate(r))),
+              ).pipe(Effect.result);
               if (valid._tag === "Failure") {
                 if (valid.failure._tag === "KinChatError") yield* stop(r, now, false, "closed");
                 yield* Effect.logWarning("Kin ping destination skipped", {
@@ -287,7 +342,7 @@ const make = Effect.gen(function* () {
                 });
                 continue;
               }
-              const shared = yield* chatShared(sql, { orgId, chatId: r.chatId });
+              const shared = yield* sharedChat(r.chatId);
               if (
                 shared &&
                 (candidate.item === null || !reaches("shared", candidate.item, yield* labels))
@@ -311,9 +366,15 @@ const make = Effect.gen(function* () {
                   Effect.provideService(SqlClient.SqlClient, sql),
                 )) !== undefined;
               const batch = [];
+              const stamps: Array<string> = [];
               let body = "Reminder: next step below.";
               for (const candidate of candidates) {
                 const { row, request: r, handle } = candidate;
+                const stamp = yield* chasedItemStamp(
+                  orgId,
+                  r.itemId,
+                  candidate.item?.head.source_event,
+                ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
                 const pending =
                   yield* sql`SELECT person FROM kin_ping_items WHERE org_id = ${orgId} AND person = ${r.person} AND item_id = ${r.itemId} AND stopped_at IS NULL ORDER BY person`;
                 if (!pending.length) continue;
@@ -325,7 +386,7 @@ const make = Effect.gen(function* () {
                   row.first_day !== null &&
                   row.first_day < day &&
                   !escalation.length &&
-                  !(yield* chatShared(sql, { orgId, chatId: r.ownerChatId }))
+                  !(yield* sharedChat(r.ownerChatId))
                 ) {
                   const notice = yield* chat.notice({
                     messageId: yield* decodeMessageId(SecureRandom.uuidV4Unsafe()).pipe(
@@ -338,6 +399,10 @@ const make = Effect.gen(function* () {
                     body: `Waiting for a reply: next step below.\n${quoted(`${handle}: ${r.itemId}: ${r.nextStep}`)}`,
                   });
                   if (!notice.waiting) return yield* invalid;
+                  if (stamp !== undefined)
+                    yield* stampNotice(orgId, notice.message.messageId, [stamp]).pipe(
+                      Effect.provideService(SqlClient.SqlClient, sql),
+                    );
                   escalatedAt = now;
                   yield* sql`INSERT INTO kin_ping_escalations (org_id, item_id, waiting_id, escalated_at) VALUES (${orgId}, ${r.itemId}, ${notice.waiting.waitingId}, ${now}) ON CONFLICT DO NOTHING RETURNING item_id`;
                 }
@@ -348,6 +413,7 @@ const make = Effect.gen(function* () {
                   const line = `\n${quoted(`${r.itemId}: ${r.nextStep}`)}`;
                   if (body.length + line.length > KIN_MESSAGE_BODY_MAX_LENGTH) continue;
                   body += line;
+                  if (stamp !== undefined) stamps.push(stamp);
                   batch.push({ ...candidate, escalatedAt });
                 }
               }
@@ -360,6 +426,9 @@ const make = Effect.gen(function* () {
                 audience: first.audience,
                 body,
               });
+              yield* stampNotice(orgId, message.messageId, stamps).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+              );
               for (const { request: r, escalatedAt } of batch) {
                 yield* sql`INSERT INTO kin_ping_deliveries (org_id, person, item_id, message_id, seq, item_count)
               VALUES (${orgId}, ${r.person}, ${r.itemId}, ${message.messageId}, ${message.seq}, ${batch.length}) ON CONFLICT DO NOTHING RETURNING item_id`;

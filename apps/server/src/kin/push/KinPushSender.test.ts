@@ -50,6 +50,7 @@ import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { KinApnsTransport, type KinApnsPush, type KinApnsResult } from "./Apns.ts";
 import { KinFcmTransport, type KinFcmPush, type KinFcmResult } from "./Fcm.ts";
 import * as DesktopNotices from "./KinDesktopNotices.ts";
+import { noSlot, retryPush } from "./retryPush.ts";
 import { KinPushDevices, type KinPushCaller } from "./KinPushDevices.ts";
 import { KinPushPresence } from "./KinPushPresence.ts";
 import * as Devices from "./KinPushDevices.ts";
@@ -542,7 +543,14 @@ describe("KinPushSender", () => {
           deepLink: "/kin/env_kin/org_01/chats/chat_team",
         },
       });
-      assert.isUndefined(apns.sent[0]?.collapseId);
+      // An id for this send alone, so a gateway retry replaces its banner; a later send of the
+      // same card still shows its own.
+      const once = apns.sent[0]?.collapseId;
+      assert.match(once ?? "", /^kin:d:[0-9a-f]{32}$/);
+      apns.sent.length = 0;
+      yield* notify({ _tag: "widget", orgId, widgetId });
+      assert.match(apns.sent[0]?.collapseId ?? "", /^kin:d:[0-9a-f]{32}$/);
+      assert.notStrictEqual(apns.sent[0]?.collapseId, once);
       // A due start asks first, so its heads-up promises no start.
       apns.sent.length = 0;
       const headsUp = yield* postWidget(sql, "deferral", { phase: "heads_up" }, [owner]);
@@ -600,7 +608,7 @@ describe("KinPushSender", () => {
         (apns.sent[0]?.payload as { body: { choices: unknown } } | undefined)?.body.choices,
         ["option-1", "option-2"],
       );
-      assert.isUndefined(apns.sent[0]?.collapseId, choice);
+      assert.match(apns.sent[0]?.collapseId ?? "", /^kin:d:/, choice);
       // Three answers, Kin's own Confirm (no open question), an answer that acts or sends, a
       // sent-up draft (approved where it is read, R12): a plain notice whose tap opens the card.
       for (const [expectedBody, state, open] of [
@@ -2820,6 +2828,46 @@ describe("KinPushSender", () => {
     );
 
     it.effect(
+      "a burst of passed-on requests from one person rings once and counts each on the badge",
+      () => {
+        const apns = makeApns();
+        return Effect.gen(function* () {
+          const { notify, sql } = yield* seed;
+          yield* TestClock.setTime(Date.parse("2026-11-10T17:00:00Z"));
+          const relay = (body: string) =>
+            Effect.gen(function* () {
+              apns.sent.length = 0;
+              const messageId = yield* postMessage(sql, { agentMemberId: "m_fin_dm" }, "posted", {
+                chatId: "chat_dm",
+                body,
+              });
+              yield* sql`UPDATE kin_messages SET relay_json = ${JSON.stringify({
+                kind: "sent_by",
+                agentId: "lead_fin",
+                personId: "h_mate",
+              })} WHERE message_id = ${messageId}`;
+              yield* sql`INSERT INTO kin_waiting (waiting_id, org_id, person_id, chat_id, message_id,
+                widget_id, reason, created_at)
+              VALUES (${`wait-${messageId}`}, 'org_01', ${owner}, 'chat_dm', ${messageId}, NULL,
+                'question', ${T})`;
+              yield* notify({ _tag: "message", orgId, messageId });
+              return messageId;
+            });
+          yield* relay("Can we extend the staging window?");
+          assert.deepStrictEqual(heard(apns), ["ring"]);
+          yield* relay("Also, can we invite the QA contractor?");
+          assert.deepStrictEqual(heard(apns), ["badge"]);
+          // Once he has read the chat, the next one rings again.
+          yield* sql`INSERT OR REPLACE INTO kin_read_state (org_id, chat_id, member_id, last_read_seq,
+            updated_at)
+          VALUES ('org_01', 'chat_dm', 'm_owner_dm', 1000000, ${T})`;
+          yield* relay("One more: which branch do we tag?");
+          assert.deepStrictEqual(heard(apns), ["ring"]);
+        }).pipe(Effect.provide(build(apns)));
+      },
+    );
+
+    it.effect(
       "quiet hours mute alerts consistently for helper results, deferrals, and handoffs",
       () => {
         const apns = makeApns();
@@ -3329,11 +3377,12 @@ describe("KinPushDevices", () => {
     },
   );
 
-  it.effect("keeps the ten most recently registered devices per person", () => {
+  it.effect("keeps every device a person registers, and notifies each of them", () => {
     const apns = makeApns();
     return Effect.gen(function* () {
-      const { sql, devices } = yield* seed;
-      const fills = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
+      const { notify, sql, devices } = yield* seed;
+      // Past the ten that once made the oldest stop getting notifications.
+      const fills = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "e", "f"];
       for (const fill of fills) {
         yield* TestClock.adjust("1 minute");
         yield* devices.register(caller("sess-owner-phone", owner), {
@@ -3344,14 +3393,23 @@ describe("KinPushDevices", () => {
         });
       }
       const owned = sql<{ token: string }>`SELECT token FROM kin_push_devices
-        WHERE person_id = ${owner} ORDER BY updated_at, token`;
-      // The phone and tablet from the seed were the oldest two of twelve.
+        WHERE person_id = ${owner} ORDER BY token`;
+      const all = [ownerPhone, ownerTablet, ...fills.map(token)].toSorted();
       assert.deepStrictEqual(
         (yield* owned).map((row) => row.token),
-        fills.map(token),
+        all,
       );
-      assert.strictEqual(fills.length, Devices.KIN_PUSH_DEVICES_PER_PERSON);
-      // Someone else's devices don't count against the owner's.
+      const messageId = yield* postMessage(
+        sql,
+        { personId: member, memberId: "m_priya" },
+        "posted",
+        {
+          mentions: ["m_owner"],
+        },
+      );
+      yield* notify({ _tag: "message", orgId, messageId });
+      assert.deepStrictEqual(apns.sent.map((push) => push.token).toSorted(), all);
+      // Someone else's devices are theirs alone.
       assert.deepStrictEqual(
         (yield* tokens(sql)).filter((row) => row.person_id === member).map((row) => row.token),
         [memberPhone],
@@ -3398,6 +3456,76 @@ describe("KinPushDevices", () => {
       );
     }).pipe(Effect.provide(build(apns)));
   });
+
+  it.effect(
+    "a phone whose gateway is failing never holds up the alert to a phone not yet tried",
+    () => {
+      const healthy = token("z");
+      const failing = new Set([ownerPhone, ownerTablet, ...["1", "2", "3", "4"].map(token)]);
+      const reached = Deferred.makeUnsafe<void>();
+      const sent: Array<KinApnsPush> = [];
+      // APNs refusing six of the owner's phones for now, through the transports' own retry rule.
+      const apns = {
+        sent,
+        answers: new Map<string, KinApnsResult>(),
+        layer: Layer.succeed(KinApnsTransport, {
+          status: "ready",
+          send: (push, slot = noSlot) =>
+            retryPush(
+              slot(
+                Effect.sync(() => {
+                  sent.push(push);
+                  if (push.token === healthy) Deferred.doneUnsafe(reached, Effect.void);
+                  return failing.has(push.token)
+                    ? { status: 503, reason: "ServiceUnavailable" }
+                    : { status: 200, reason: undefined };
+                }),
+              ),
+              Effect.succeed,
+            ),
+        }),
+      };
+      return Effect.gen(function* () {
+        const { sender, sql, devices } = yield* seed;
+        for (const fill of ["1", "2", "3", "4", "z"]) {
+          yield* TestClock.adjust("1 minute");
+          yield* devices.register(caller("sess-owner-phone", owner), {
+            orgId,
+            token: token(fill),
+            platform: "ios",
+            apsEnvironment: "production",
+          });
+        }
+        const messageId = yield* postMessage(
+          sql,
+          { personId: member, memberId: "m_priya" },
+          "posted",
+          { mentions: ["m_owner"] },
+        );
+        const sending = yield* sender.notify({ _tag: "message", orgId, messageId });
+        // The clock hasn't moved, so every failing phone still waits to retry: the healthy one has
+        // its alert all the same.
+        yield* Deferred.await(reached);
+        assert.lengthOf(
+          sent.filter((push) => push.token === healthy),
+          1,
+        );
+        yield* TestClock.adjust("1 minute");
+        assert.deepStrictEqual(yield* Fiber.join(sending), {
+          status: "ready",
+          sent: 1,
+          suppressed: 0,
+          failed: 6,
+        });
+        for (const each of failing)
+          assert.lengthOf(
+            sent.filter((push) => push.token === each),
+            3,
+            each,
+          );
+      }).pipe(Effect.provide(build(apns)));
+    },
+  );
 });
 
 describe("KinPushSender to Android phones", () => {
@@ -3561,7 +3689,7 @@ describe("KinPushSender to Android phones", () => {
           'Is it signed?', 0, ${NOW}, ${NOW}, ${NOW}, 'open')`;
       const question = yield* told({ _tag: "widget", orgId, widgetId }, "kin.questions");
       assert.strictEqual(question.categoryId, "kin.choice");
-      assert.isUndefined(question.tag);
+      assert.match(question.tag ?? "", /^kin:d:/);
       assert.deepInclude(JSON.parse(question.body ?? "{}"), { choices: ["option-1", "option-2"] });
 
       const deferral = yield* postWidget(sql, "deferral", { phase: "confirmed" }, [owner]);

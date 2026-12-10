@@ -655,7 +655,7 @@ it.effect(
         social_pack: "outside read",
         space_read: {
           uncovered:
-            "a layout can change on its person's screen with no record change; each read returns its rev and last five changes",
+            "a layout can change on its person's screen with no record change; each read returns its rev and latest changes",
         },
         space_catalogue: {
           uncovered: "the lists it offers follow the person's places, read fresh each call",

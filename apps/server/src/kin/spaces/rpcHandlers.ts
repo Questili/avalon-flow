@@ -51,6 +51,10 @@ export const makeKinSpaceHandlers = Effect.fn("makeKinSpaceHandlers")(function* 
           KinSpaces.subscribe(people, input).pipe(Stream.provideContext(context)),
         ),
       ),
+    "kin.spaces.rows": Effect.fn("KinSpaces.rpc.rows")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* KinSpaces.rows(people, input).pipe(Effect.provideContext(context));
+    }),
     "kin.spaces.change": Effect.fn("KinSpaces.rpc.change")(function* (input) {
       const { context, people } = yield* services;
       const asker = yield* caller(people, input.orgId, "kin.spaces.change");

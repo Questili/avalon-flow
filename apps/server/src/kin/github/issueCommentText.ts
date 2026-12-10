@@ -5,7 +5,6 @@ import { unified } from "unified";
 import { signed } from "./agentMark.ts";
 
 const markdown = unified().use(remarkParse).use(remarkGfm);
-const MAX_COMMENT = 2_000;
 
 // Words under eval: change them only with the triage cases.
 const COMMENT_RULE = {
@@ -13,7 +12,6 @@ const COMMENT_RULE = {
   image: "Avalon Flow does not post images.",
   html: "Avalon Flow does not post raw HTML.",
   slash: "Avalon Flow does not post lines starting with /.",
-  length: "Avalon Flow posts at most 2,000 characters.",
   empty: "Avalon Flow needs a comment body.",
   mention: (names: ReadonlyArray<string>) =>
     `Avalon Flow does not mention ${names.join(", ")} in a public triage comment; reword without the @mention. Nothing was posted.`,
@@ -84,7 +82,6 @@ export const issueCommentText = (
   agentName: string,
   repo: string,
   people: ReadonlySet<string> | undefined,
-  limited: boolean,
 ): CommentText => {
   let body = input;
   for (;;) {
@@ -94,7 +91,6 @@ export const issueCommentText = (
   }
   body = body.trimEnd();
   if (body.trim() === "") return { refusal: COMMENT_RULE.empty };
-  if (limited && Array.from(body).length > MAX_COMMENT) return { refusal: COMMENT_RULE.length };
   if (people !== undefined) {
     const nodes = markdownNodes(markdown.parse(body));
     const mentions: string[] = [];
@@ -127,7 +123,6 @@ export const issueCommentText = (
     if (mentions.length > 0) return { refusal: COMMENT_RULE.mention(mentions) };
   }
   const posted = signed(body, agentName);
-  if (limited && Array.from(posted).length > MAX_COMMENT) return { refusal: COMMENT_RULE.length };
   if (people !== undefined) {
     // After parsing, a backtick inside a text node is literal, not protection from a mention.
     for (const node of markdownNodes(markdown.parse(posted))) {

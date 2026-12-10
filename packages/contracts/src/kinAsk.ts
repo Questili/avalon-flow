@@ -2,7 +2,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
 import { EnvironmentAuthorizationError } from "./auth.ts";
-import { KinChatError, KinOrgId } from "./kinChat.ts";
+import { KIN_MESSAGE_BODY_MAX_LENGTH, KinChatError, KinOrgId } from "./kinChat.ts";
 
 import { KinText, KinTrimmedText, NonNegativeInt, PositiveInt } from "./baseSchemas.ts";
 import { ChatAttachmentId } from "./chatAttachment.ts";
@@ -13,7 +13,7 @@ const fallback = KinText.check(Schema.isMaxLength(600));
 const id = KinTrimmedText.check(Schema.isMaxLength(40));
 const label = KinTrimmedText.check(Schema.isMaxLength(80));
 const fieldValue = KinText.check(Schema.isMaxLength(200));
-const longText = KinText.check(Schema.isMaxLength(2000));
+const longText = KinText;
 const inputFields = { id, label, fallback };
 
 const showBlocks = [
@@ -96,14 +96,12 @@ export const KinAskBlocks = Schema.Struct({
   wordsOnly: Schema.optionalKey(Schema.Literal(true)),
   show: Schema.Array(KinAskBlock).check(Schema.isMaxLength(12)),
   ask: Schema.Array(KinAskBlock).check(
-    Schema.isMaxLength(4),
     Schema.makeFilter((blocks) => blocks.every((block) => !showTypes.has(block.type)), {
       expected: "input blocks or unknown blocks",
     }),
   ),
   buttons: Schema.Array(KinAskButton).check(
     Schema.isMinLength(1),
-    Schema.isMaxLength(5),
     Schema.makeFilter((buttons) => buttons.filter((button) => button.main).length <= 1, {
       expected: "at most one main button",
     }),
@@ -117,7 +115,8 @@ export const KIN_ASK_SUBMIT_ACTION = "submit";
 export const KinAskSubmit = Schema.Struct({
   button: id,
   values: Schema.optionalKey(Schema.Record(id, fieldValue)),
-  words: Schema.optionalKey(longText),
+  /** A person's own words, bounded only as a message is, by the wire. */
+  words: Schema.optionalKey(KinText.check(Schema.isMaxLength(KIN_MESSAGE_BODY_MAX_LENGTH))),
   attachmentId: Schema.optionalKey(ChatAttachmentId),
 });
 export type KinAskSubmit = typeof KinAskSubmit.Type;

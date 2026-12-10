@@ -14,7 +14,8 @@ import {
   type ContainedFileRefusalCode,
   isAnchoredDirectoryStillThere,
   openAnchoredDirectory,
-  readContainedFile,
+  openChildDirectory,
+  readContained,
   readFromAnchoredDirectory,
 } from "../containedFile.ts";
 import { hasPdfSignature } from "./fileSignatures.ts";
@@ -257,11 +258,7 @@ const refusalReason = (
 type Read = { readonly bytes: Uint8Array } | { readonly refused: string };
 
 /** One named file, through a descriptor opened without following a link, on out/'s own device. */
-const readOne = async (
-  anchor: Pick<AnchoredDirectory, "base"> & { readonly dev: bigint | undefined },
-  name: string,
-  budget: number,
-): Promise<Read> => {
+const readOne = async (anchor: AnchoredDirectory, name: string, budget: number): Promise<Read> => {
   const result = await readFromAnchoredDirectory(anchor, name, { maxBytes: budget });
   return result._tag === "ok"
     ? { bytes: result.bytes }
@@ -271,10 +268,10 @@ const readOne = async (
 const NOT_PLAIN = { refused: "out/ isn't a plain folder" } as const;
 
 /**
- * The worktree's own `out/`, opened once as a directory without following a link. On Linux its
- * children are opened through `/proc/self/fd/<n>/`, so a later swap of the path can't redirect
- * them; elsewhere they go by path, and `isAnchoredDirectoryStillThere` catches a swap that
- * outlasts the read.
+ * The worktree's own `out/`, opened once as a directory without following a link. Its children
+ * are opened relative to its descriptor (`openBeneath.ts`), so a later swap of the path can't
+ * redirect them; without a descriptor backend they go by path, and `isAnchoredDirectoryStillThere`
+ * catches a swap that outlasts the read.
  */
 const anchorOut = (worktree: string): Promise<AnchoredDirectory | { readonly refused: string }> =>
   (async () => {
@@ -295,11 +292,7 @@ const anchorOut = (worktree: string): Promise<AnchoredDirectory | { readonly ref
       ) {
         return { refused: "the worktree changed while Avalon Flow read it" };
       }
-      const outLogical = NodePath.join(realWorktree, OUT_DIR);
-      const outTarget = worktreeDir.anchoredByFd
-        ? NodePath.join(worktreeDir.base, OUT_DIR)
-        : outLogical;
-      const opened = await openAnchoredDirectory(outTarget);
+      const opened = await openChildDirectory({ ...worktreeDir, path: realWorktree }, OUT_DIR);
       if ("_tag" in opened)
         return opened.code === "not_found"
           ? { refused: "the worktree has no out/ folder" }
@@ -308,7 +301,7 @@ const anchorOut = (worktree: string): Promise<AnchoredDirectory | { readonly ref
         await opened.handle.close().catch(() => {});
         return { refused: "the worktree changed while Avalon Flow read it" };
       }
-      return { ...opened, path: outLogical };
+      return opened;
     } finally {
       await worktreeDir.handle.close().catch(() => {});
     }
@@ -442,13 +435,7 @@ export const takeFile = Effect.fn("KinGenDocs.takeFile")(function* (
     );
   if (!isExtension(extension))
     return refuse(`.${extension || "(none)"} isn't a file type Avalon Flow keeps`);
-  const read = yield* Effect.promise(() =>
-    readContainedFile(trimmed, {
-      allowedRoots,
-      deniedRoots,
-      maxBytes: fileBytes,
-    }),
-  );
+  const read = yield* readContained(trimmed, { allowedRoots, deniedRoots, maxBytes: fileBytes });
   if (read._tag === "refused") {
     const retry =
       read.code === "outside_root" || read.code === "traversal"

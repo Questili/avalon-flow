@@ -52,6 +52,7 @@ import {
   kinProjectsSameFilter,
   kinProjectClients,
   kinWorkRefOf,
+  type KinClientsElsewhere,
   type KinClientsFilter,
   type KinProjectsFilter,
 } from "../kinWorkClients.ts";
@@ -390,6 +391,8 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
     seq: number | null,
     /** Where it starts; read once, as the list is made. */
     initial: KinClientsFilter,
+    /** Read once too: a screen whose answer changes mounts the list again. */
+    elsewhere: KinClientsElsewhere = {},
   ) {
     return useKinPagedList<KinClientsFilter, KinPartyRow>(
       initial,
@@ -404,7 +407,7 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
             mapPage(
               await runKinCommand(registry, kinClient.workClients, {
                 environmentId,
-                input: { ...kinClientsQuery(orgId, filter), ...page },
+                input: { ...kinClientsQuery(orgId, filter, elsewhere), ...page },
               }),
               (value) => ({ ...value, rows: value.parties }),
             ),
@@ -412,7 +415,7 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
       seq,
       {
         keeper: clientLists,
-        key: JSON.stringify([environmentId, orgId, initial]),
+        key: JSON.stringify([environmentId, orgId, initial, elsewhere.prospectsElsewhere === true]),
         viewer: useKinViewer(app.runtime, environmentId),
       },
     );

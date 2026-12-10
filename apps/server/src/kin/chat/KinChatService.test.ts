@@ -77,6 +77,7 @@ import { ServerSettingsService } from "../../serverSettings.ts";
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { ownerPrivateChat } from "./ownerPrivateChat.ts";
+import { chatShared } from "./sharing.ts";
 import * as Hub from "./KinChatHub.ts";
 import * as RefreshHub from "./KinRefreshHub.ts";
 import * as Repository from "./KinChatRepository.ts";
@@ -700,38 +701,29 @@ describe("KinChatService", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect(
-    "a 12-bubble reply group counts once toward the per-wakeup message limit and spends one notice",
-    () =>
-      Effect.gen(function* () {
-        const { service, repo, person, agent, chat } = yield* seed(true);
-        const sql = yield* SqlClient.SqlClient;
-        const paragraphs = Array.from({ length: 12 }, (_, i) => `Bubble ${i + 1}.`);
-        yield* sql.withTransaction(
-          Effect.forEach(paragraphs, (body, i) =>
-            service.send(agent, {
-              chatId: chat.chatId,
-              clientMessageId: i === 0 ? "reply:twelve" : `reply:twelve~b${i + 1}`,
-              body,
-              intent: "evidence",
-              ...(i > 0 ? { silent: true as const } : {}),
-              reply: true,
-            }),
-          ),
-        );
-        // Only 1 floor notice spent across all 12 bubbles, and only bubble 1 counts in wakeupPosts.
-        assert.deepStrictEqual(
-          yield* sql`SELECT COUNT(*) AS count FROM kin_floor_notices WHERE org_id = ${person.orgId}`,
-          [{ count: 1 }],
-        );
-        const used = yield* repo.wakeupPosts({
-          orgId: person.orgId,
-          chatId: chat.chatId,
-          agentId: agent.agentId,
-          threadId: agent.threadId,
-        });
-        assert.strictEqual(used.messages, 1);
-      }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
+  it.effect("a 12-bubble reply group spends one notice", () =>
+    Effect.gen(function* () {
+      const { service, person, agent, chat } = yield* seed(true);
+      const sql = yield* SqlClient.SqlClient;
+      const paragraphs = Array.from({ length: 12 }, (_, i) => `Bubble ${i + 1}.`);
+      yield* sql.withTransaction(
+        Effect.forEach(paragraphs, (body, i) =>
+          service.send(agent, {
+            chatId: chat.chatId,
+            clientMessageId: i === 0 ? "reply:twelve" : `reply:twelve~b${i + 1}`,
+            body,
+            intent: "evidence",
+            ...(i > 0 ? { silent: true as const } : {}),
+            reply: true,
+          }),
+        ),
+      );
+      // Only 1 floor notice spent across all 12 bubbles.
+      assert.deepStrictEqual(
+        yield* sql`SELECT COUNT(*) AS count FROM kin_floor_notices WHERE org_id = ${person.orgId}`,
+        [{ count: 1 }],
+      );
+    }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
   );
 
   it.effect("keeps a person's uploads with the message and takes them from nobody else", () =>
@@ -1321,11 +1313,18 @@ describe("KinChatService", () => {
       const theirs = yield* service.createDirect(mate, lead);
       // Someone besides the owner reads it from the start, so it is shared from its first seq.
       assert.deepStrictEqual(
-        yield* sql`SELECT chat_id, shared_at IS NOT NULL AS shared, shared_from_seq FROM kin_chats
+        [
+          yield* chatShared(sql, { orgId: person.orgId, chatId: theirs.chatId }),
+          yield* chatShared(sql, { orgId: person.orgId, chatId: chat.chatId }),
+        ],
+        [true, false],
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT chat_id, shared_from_seq FROM kin_chats
           WHERE chat_id IN (${theirs.chatId}, ${chat.chatId}) ORDER BY chat_id = ${chat.chatId}`,
         [
-          { chat_id: theirs.chatId, shared: 1, shared_from_seq: 1 },
-          { chat_id: chat.chatId, shared: 0, shared_from_seq: null },
+          { chat_id: theirs.chatId, shared_from_seq: 1 },
+          { chat_id: chat.chatId, shared_from_seq: null },
         ],
       );
       const said = yield* service.send(mate, {
@@ -2035,6 +2034,49 @@ describe("KinChatService", () => {
   );
 
   it.effect(
+    "keeps every chart a turn makes: four ride on its reply and the rest follow it, none refused or dropped",
+    () =>
+      Effect.gen(function* () {
+        const { service, agent, chat, person } = yield* seed();
+        const sql = yield* SqlClient.SqlClient;
+        const [turn] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
+          FROM kin_wakeups WHERE org_id = ${person.orgId} AND status = 'running'`;
+        const inTurn = { ...agent, wakeupId: KinWakeupId.make(turn!.wakeupId) };
+        // Past the four a reply once held: each is staged, none refused.
+        for (let at = 1; at <= 6; at += 1) {
+          const staged = yield* service.chart(inTurn, {
+            chatId: chat.chatId,
+            clientMessageId: `chart-${at}`,
+            intent: "answer" as const,
+            chart: "bar" as const,
+            title: `Invented signups ${at}`,
+            unit: { kind: "count" as const },
+            labels: ["Mon", "Tue"],
+            series: [{ name: "This week", values: [at, at + 1] }],
+          });
+          assert.property(staged, "figure");
+        }
+        const reply = yield* service.send(inTurn, {
+          chatId: chat.chatId,
+          body: "Signups by week.",
+          clientMessageId: "charts-reply",
+          placeReplyFigures: true,
+          intent: "answer",
+        });
+        assert.lengthOf(reply.embeds ?? [], 4);
+        yield* service.settleFigures(inTurn, chat.chatId, "answer");
+        const after = yield* sql<{ type: string }>`SELECT type FROM kin_widgets
+          WHERE org_id = ${person.orgId} AND chat_id = ${chat.chatId} AND type = 'chart'`;
+        assert.lengthOf(after, 2);
+        assert.lengthOf(
+          yield* sql`SELECT 1 FROM kin_turn_figures WHERE org_id = ${person.orgId}
+            AND message_id IS NULL`,
+          0,
+        );
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
     "puts a picture on the turn's reply as an image with its doc's chip, once per retry, and posts one with no reply alone",
     () =>
       Effect.gen(function* () {
@@ -2070,14 +2112,14 @@ describe("KinChatService", () => {
         };
         const first = { placed: "reply", attachmentId: "kin-chat-picture-1" };
         assert.deepStrictEqual(yield* service.picture(inTurn, input), first);
-        // Before a batch is made: how many fit, the one on the reply already included.
+        // Before a batch is made: every one asked for fits, past the four a reply once held.
         const batch = (count: number) => [
           "kin-picture:one",
           ...Array.from({ length: count }, (_, index) => `kin-picture:batch-${index}`),
         ];
         const room = (count: number) =>
           service.pictureRoom(inTurn, { chatId: chat.chatId, clientMessageIds: batch(count) });
-        assert.deepStrictEqual([yield* room(3), yield* room(4)], [4, 4]);
+        assert.deepStrictEqual([yield* room(3), yield* room(9)], [4, 10]);
         // A retry drew its image again; the first one is what the reply carries.
         assert.deepStrictEqual(
           yield* service.picture(inTurn, { ...input, attachment: image("kin-chat-picture-2") }),
@@ -2325,58 +2367,29 @@ describe("KinChatService", () => {
       }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
   );
 
-  it.effect.each([false, true])("wake-up post count and character caps enabled = %s", (limited) =>
+  it.effect("lets a turn post 12 messages and a 40,000-character message whole and in order", () =>
     Effect.gen(function* () {
       const { service, person, agent, chat } = yield* seed(false);
-      yield* startAgentWakeup({
-        orgId: person.orgId,
-        agentId: agent.agentId,
-        threadId: agent.threadId,
-      });
-      for (let i = 0; i < 8; i++)
+      const bodies = [...Array.from({ length: 12 }, (_, i) => `Post ${i + 1}`), "x".repeat(40_000)];
+      for (const [i, body] of bodies.entries())
         yield* service.send(agent, {
           chatId: chat.chatId,
           clientMessageId: `wake-post-${i}`,
-          body: `Post ${i}`,
+          body,
           intent: "evidence",
         });
-      const ninth = yield* Effect.result(
-        service.send(agent, {
-          chatId: chat.chatId,
-          clientMessageId: "wake-post-8",
-          body: "Post 8",
-          intent: "evidence",
-        }),
-      );
-      assert.strictEqual(ninth._tag, limited ? "Failure" : "Success");
-      if (limited && ninth._tag === "Failure") assert.include(ninth.failure, { reason: "limit" });
-
-      // Fresh wake-up for character cap (32,000 chars across posts).
-      yield* startAgentWakeup({
-        orgId: person.orgId,
-        agentId: agent.agentId,
-        threadId: agent.threadId,
+      const history = yield* service.history(person, {
+        chatId: chat.chatId,
+        beforeSeq: 100,
+        limit: 50,
       });
-      const big = "a".repeat(12_000);
-      for (let i = 0; i < 2; i++)
-        yield* service.send(agent, {
-          chatId: chat.chatId,
-          clientMessageId: `wake-big-${i}`,
-          body: big,
-          intent: "evidence",
-        });
-      const thirdBig = yield* Effect.result(
-        service.send(agent, {
-          chatId: chat.chatId,
-          clientMessageId: "wake-big-2",
-          body: big,
-          intent: "evidence",
-        }),
+      assert.deepStrictEqual(
+        history.messages
+          .filter((message) => message.author._tag === "agent")
+          .map((message) => message.body),
+        bodies,
       );
-      assert.strictEqual(thirdBig._tag, limited ? "Failure" : "Success");
-      if (limited && thirdBig._tag === "Failure")
-        assert.include(thirdBig.failure, { reason: "limit" });
-    }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
+    }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
   );
 
   it.effect("feedback on questions and replies starts no reaction turn", () =>
@@ -3606,6 +3619,37 @@ describe("KinChatService", () => {
         assert.deepStrictEqual(rowOf(yield* Queue.take(updates)), whole);
       }).pipe(Effect.provide(layer)),
   );
+  it.effect(
+    "sends only the start of a long message that isn't a page to a list that reads previews",
+    () =>
+      Effect.gen(function* () {
+        const { service, person, chat } = yield* seed();
+        const body = `${"An invented note about the venue. ".repeat(3_000)}\n\n${"x".repeat(98_000)}`;
+        yield* service.notice({
+          audience: "chat",
+          orgId: person.orgId,
+          chatId: chat.chatId,
+          messageId: KinMessageId.make("long-bubble"),
+          body,
+        });
+        const first = Option.getOrThrow(
+          yield* Stream.runHead(service.subscribeChats([person], { acceptPreview: true })),
+        );
+        const row =
+          first._tag === "snapshot"
+            ? first.chats.find((it) => it.chatId === chat.chatId)
+            : undefined;
+        assert.strictEqual(row?.lastMessage?.messageId, "long-bubble");
+        assert.strictEqual(row?.lastMessage?.body, body.slice(0, 280));
+        // The chat itself still has every character.
+        const read = yield* service.history(person, {
+          chatId: chat.chatId,
+          beforeSeq: 1_000,
+          limit: 5,
+        });
+        assert.strictEqual(read.messages.find((m) => m.messageId === "long-bubble")?.body, body);
+      }).pipe(Effect.provide(layer)),
+  );
   it.effect("builds the chat list in a fixed number of statements, not a few per chat", () =>
     Effect.gen(function* () {
       const { repo, service, person } = yield* seed();
@@ -4217,11 +4261,15 @@ describe("KinChatService", () => {
         VALUES ('zoya', ${person.orgId}, 'zoya', 'Zoya', '2026-01-01T00:00:00.000Z', 'member')`;
       yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
           person_id, role, joined_at, left_at)
-        SELECT 'former-' || chat_id, org_id, chat_id, 'person', 'zoya', 'member',
-          '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'
+        SELECT 'active-' || chat_id, org_id, chat_id, 'person', 'zoya', 'member',
+          '2026-01-01T00:00:00.000Z', NULL
         FROM kin_chats WHERE org_id = ${person.orgId}`;
-      yield* sql`UPDATE kin_chats SET shared_at = 1 WHERE org_id = ${person.orgId}`;
       assert.isUndefined(yield* ownerPrivateChat(sql, person.orgId, person.personId));
+      // Leaving returns owner-private access at once, even if legacy shared_at was stamped.
+      yield* sql`UPDATE kin_chat_members SET left_at = '2026-01-01T00:00:00.000Z'
+        WHERE org_id = ${person.orgId} AND person_id = 'zoya'`;
+      yield* sql`UPDATE kin_chats SET shared_at = 1 WHERE org_id = ${person.orgId}`;
+      assert.strictEqual(yield* ownerPrivateChat(sql, person.orgId, person.personId), chat.chatId);
     }).pipe(Effect.provide(layer)),
   );
   it.effect(
@@ -4751,4 +4799,39 @@ it.effect("a reply in the chat does not settle a one-ask waiting row", () =>
     const waiting = yield* repo.listOpenWaiting(person);
     assert.isTrue(waiting.some((row) => row.widgetId === card.widgetId));
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "archived chats return not_found to person reads, sends, and live subscriptions (nothing in the UI opens them)",
+  () =>
+    Effect.gen(function* () {
+      const { person, service, chat } = yield* seed();
+      const sql = yield* SqlClient.SqlClient;
+      yield* service.send(person, {
+        chatId: chat.chatId,
+        body: "Before archive",
+        clientMessageId: "j3-before-archive",
+      });
+      yield* sql`UPDATE kin_chats SET archived_at = '2026-11-20T00:00:00.000Z'
+        WHERE org_id = ${person.orgId} AND chat_id = ${chat.chatId}`;
+
+      const readErr = yield* service
+        .history(person, { chatId: chat.chatId, beforeSeq: 100, limit: 20 })
+        .pipe(Effect.flip);
+      assert.include(readErr, { reason: "not_found" });
+
+      const sendErr = yield* service
+        .send(person, {
+          chatId: chat.chatId,
+          body: "After archive",
+          clientMessageId: "j3-after-archive",
+        })
+        .pipe(Effect.flip);
+      assert.include(sendErr, { reason: "not_found" });
+
+      const subErr = yield* Stream.runHead(service.subscribe(person, { chatId: chat.chatId })).pipe(
+        Effect.flip,
+      );
+      assert.include(subErr, { reason: "not_found" });
+    }).pipe(Effect.scoped, Effect.provide(layer)),
 );

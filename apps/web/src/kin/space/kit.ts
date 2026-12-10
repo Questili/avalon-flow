@@ -9,10 +9,12 @@ import {
   kinSpaceAggregate,
   kinSpaceValueKey,
   type KinRecordKey,
+  type KinSpaceBlockSummary,
   type KinSpaceField,
   type KinSpaceList,
   type KinSpaceOp,
   type KinSpaceRow,
+  type KinSpaceSum,
   type KinSpaceValue,
   type KinSpaceValues,
   type KinSpaceView,
@@ -23,6 +25,7 @@ import { useState } from "react";
 import { toastKinDone, toastKinUndo } from "../kinUndoToast";
 import { useNowMinuteMs } from "../useKinClock";
 import type { useKinSpaceSend } from "../useKinSpace";
+import type { KinWorkTarget } from "../useKinWork";
 
 export const UNDO_FOR = 10_000;
 
@@ -31,6 +34,8 @@ type Messages = ReturnType<typeof useMessages>;
 
 /** What every block is given: the space as this reader sees it, and the ways to change it. */
 export interface Kit {
+  /** The company the space is in, for the pieces the app draws itself (`slot`). */
+  readonly target: KinWorkTarget;
   readonly view: KinSpaceView;
   readonly m: Messages;
   readonly text: (
@@ -60,7 +65,7 @@ export const shapeProblem = (out: ShapeSent) =>
 export function useKit(
   view: KinSpaceView,
   send: Send,
-  open: {
+  open: KinWorkTarget & {
     readonly openKey: KinRecordKey | null;
     readonly onOpen: (to: { readonly page: string; readonly key: KinRecordKey } | null) => void;
   },
@@ -71,6 +76,7 @@ export function useKit(
   const [sentRev, setSentRev] = useState(0);
   const day = (iso: string) => formatKinWhen(Date.parse(iso), "dateYear", { locale });
   return {
+    target: { environmentId: open.environmentId, orgId: open.orgId },
     view,
     m,
     now,
@@ -107,6 +113,28 @@ export function useKit(
     openKey: open.openKey,
     open: (page, key) => open.onOpen({ page, key }),
   };
+}
+
+export const summaryOf = (kit: Kit, id: string): KinSpaceBlockSummary | undefined =>
+  kit.view.summaries?.find((one) => one.id === id);
+
+/** Formats server-computed sums as text, matching `sumText` for empty and hidden values. */
+export function summarySumText(
+  kit: Kit,
+  sums: ReadonlyArray<KinSpaceSum> | undefined,
+  options: {
+    readonly count: number;
+    readonly unseen?: boolean;
+    readonly zeroIn?: string | null;
+  },
+): string | null {
+  if (sums === undefined) return null;
+  if (options.count === 0)
+    return options.zeroIn === undefined || options.zeroIn === null
+      ? null
+      : kit.amount(0, options.zeroIn);
+  if (options.unseen === true) return null;
+  return sums.map((one) => kit.amount(one.amount, one.currency)).join(" + ");
 }
 
 /** Whether this reader is sent the list at all. */

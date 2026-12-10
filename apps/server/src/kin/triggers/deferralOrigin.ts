@@ -11,7 +11,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { historyFloor } from "../chat/sharing.ts";
+import { chatShared, historyFloor } from "../chat/sharing.ts";
 import { ownerOnlyChat } from "../lead/Audience.ts";
 import * as KinLevels from "../lead/KinLevels.ts";
 import { directKey } from "../lead/LeadAccess.ts";
@@ -95,9 +95,10 @@ export const deferralOrigin = Effect.fn("Deferrals.origin")(function* (
 });
 
 /**
- * One rule for the owner's index and dreams: an item asked by a teammate, or from a chat that was
- * ever shared or has someone else in it, is not the owner's. Naming a chat or source event whose
- * provenance stored rows can't resolve counts as shared; naming neither is the owner's own note.
+ * One rule for the owner's index and dreams: an item asked by a teammate, or from a chat that is
+ * currently shared or has someone else in it, is not the owner's. Naming a chat or source event
+ * whose provenance stored rows can't resolve counts as shared; naming neither is the owner's own
+ * note.
  */
 export const askedWhereOthersRead = Effect.fn("Deferrals.askedWhereOthersRead")(function* (
   sql: SqlClient.SqlClient,
@@ -140,27 +141,26 @@ export const firingOrigin = Effect.fn("Deferrals.firingOrigin")(function* (
   const origin = yield* deferralOrigin(sql, orgId, item, lead);
   if (origin === undefined || origin.personId !== undefined || item?.source_event === undefined)
     return origin;
-  const [row] = yield* sql<{ shared: number; private: number }>`
-    SELECT EXISTS (SELECT 1 FROM kin_chats c WHERE c.org_id = ${orgId}
-        AND c.chat_id = ${origin.chatId} AND c.shared_at IS NOT NULL) AS shared,
-      EXISTS (SELECT 1 FROM kin_events e JOIN kin_wakeups w ON w.org_id = e.org_id
+  const [row] = yield* sql<{ private: number }>`
+    SELECT EXISTS (SELECT 1 FROM kin_events e JOIN kin_wakeups w ON w.org_id = e.org_id
         AND w.wakeup_id = e.wakeup_id
         WHERE e.org_id = ${orgId} AND e.event_id = ${item.source_event}
           AND w.audience = 'owner_only') AS private`;
-  return row?.shared === 1 && row.private === 1 ? undefined : origin;
+  if (row?.private !== 1) return origin;
+  return (yield* chatShared(sql, { orgId, chatId: origin.chatId })) ? undefined : origin;
 });
 
-/** Where a reminder's or routine's card goes: its chat, or `fallback` once that was shared. */
+/** Where a reminder's or routine's card goes: its chat, or `fallback` when that chat is shared. */
 export const cardChatFor = Effect.fn("Deferrals.cardChatFor")(function* (
   sql: SqlClient.SqlClient,
   orgId: KinOrgId,
   chatId: string,
   fallback: KinChatId | null,
 ) {
-  const [row] = yield* sql<{ shared: number }>`SELECT shared_at IS NOT NULL AS shared
+  const [row] = yield* sql<{ exists: number }>`SELECT 1 AS "exists"
     FROM kin_chats WHERE org_id = ${orgId} AND chat_id = ${chatId} ORDER BY chat_id`;
   if (row === undefined) return null;
-  return row.shared === 1 ? fallback : KinChatId.make(chatId);
+  return (yield* chatShared(sql, { orgId, chatId })) ? fallback : KinChatId.make(chatId);
 });
 
 /**
@@ -315,10 +315,9 @@ export const wordsReadable = Effect.fn("Deferrals.wordsReadable")(function* (
       AND m.chat_id = json_extract(e.json, '$.chatId')
     WHERE e.org_id = ${orgId} AND e.event_id = ${sourceEvent} ORDER BY e.event_id`;
   if (row === undefined) return false;
-  const [chat] = yield* sql<{ floor: number | null; shared: number }>`SELECT
-      ${historyFloor(sql, orgId, row.chatId)} AS floor,
-      (SELECT shared_at IS NOT NULL FROM kin_chats WHERE org_id = ${orgId}
-        AND chat_id = ${row.chatId}) AS shared`;
+  const [chat] = yield* sql<{ floor: number | null }>`SELECT
+      ${historyFloor(sql, orgId, row.chatId)} AS floor`;
   if (chat === undefined) return false;
-  return chat.floor === null ? chat.shared !== 1 : row.seq >= chat.floor;
+  if (chat.floor !== null) return row.seq >= chat.floor;
+  return !(yield* chatShared(sql, { orgId, chatId: row.chatId }));
 });

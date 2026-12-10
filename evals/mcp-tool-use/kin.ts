@@ -85,8 +85,12 @@ import { noticeQuestion, stallQuestion } from "../../apps/server/src/kin/pulse/f
 import { tooLongForCard } from "../../apps/server/src/kin/questions/askPerson.ts";
 import {
   ASKED,
+  ASKED_FOR_OWNER_CONFIRM,
+  buttonsOn,
   CALL_ARGUMENTS_REFUSAL,
+  CARD_IN_OWNER_CHAT,
   OFFERED,
+  sendOptions,
   SEVERAL_ACCOUNTS,
 } from "../../apps/server/src/kin/connections/ConnectionsService.ts";
 import { readCallArguments } from "../../apps/server/src/kin/connections/callArguments.ts";
@@ -1626,6 +1630,13 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
     $error: { _tag: "KinChatError", reason: "not_allowed", message: OUTSIDE_REFUSAL },
   }),
   connectionOffered: () => ({ note: OFFERED }),
+  // kin_connection_call's answer when its call became a Confirm card: the owner's own, or one an
+  // owner or co-owner confirms for a teammate, in the owner's chat.
+  connectionCard: (input: { forTeammate: boolean }) => ({
+    note: input.forTeammate
+      ? `${ASKED_FOR_OWNER_CONFIRM} ${buttonsOn(sendOptions, undefined)} ${CARD_IN_OWNER_CHAT}`
+      : `${ASKED} ${buttonsOn(sendOptions, undefined)}`,
+  }),
   // payment_record's answer to an agent: the owner's Confirm card lines (`receiptProposals.ts`).
   paymentCard: (input: {
     proposal: string;
@@ -1899,11 +1910,11 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
     $error: { _tag: "KinChatError", reason: "not_allowed", message: ONE_ENTRY },
   }),
   // Anything but the approved make or a read, refused in an approved draft's turn.
-  // kin_ask_person's answer: words its card can't carry whole beside `header` characters of Kin's
-  // are refused with the way on (`askPerson.ts` tooLongForCard), else `posted`.
+  // kin_ask_person's answer: a sent-up draft its card can't carry whole is refused with the way on
+  // (`askPerson.ts` tooLongForCard), else `posted`; `header` is no longer read.
   askTooLong: (input: { detail: unknown; header: number; owner?: string; posted: unknown }) => {
     const detail = typeof input.detail === "string" ? input.detail : "";
-    const why = tooLongForCard(detail.length, input.header, input.owner);
+    const why = tooLongForCard(detail.length, input.owner);
     return why === undefined
       ? input.posted
       : {
@@ -1989,7 +2000,7 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
   }),
   // message_withdraw or message_replace refused, as `chat/ownMessages.ts` says it.
   ownMessageRefusal: (input: {
-    readonly why: "read" | "otherAuthor" | "outside" | "moreThanWords";
+    readonly why: "read" | "otherAuthor" | "moreThanWords";
     readonly name?: string;
   }) => ({
     $error: {

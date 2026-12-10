@@ -152,6 +152,20 @@ export const KIN_WORK_FORM_COPY = {
 
 export type KinClientDraftKind = "prospect" | "client" | "vendor";
 
+/**
+ * The kinds a client form offers: no Prospect where the reader has none (`useKinProspectsShown`),
+ * unless this one is a prospect; a single kind left is no choice.
+ */
+export function kinClientKindsShown(
+  kinds: ReadonlyArray<KinClientDraftKind>,
+  prospects: boolean,
+  current: KinClientDraftKind,
+): ReadonlyArray<KinClientDraftKind> {
+  const shown =
+    prospects || current === "prospect" ? kinds : kinds.filter((one) => one !== "prospect");
+  return shown.length > 1 ? shown : [];
+}
+
 export interface KinClientDraft {
   readonly name: string;
   readonly kind: KinClientDraftKind;

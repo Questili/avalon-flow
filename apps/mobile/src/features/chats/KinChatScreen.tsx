@@ -117,6 +117,7 @@ import {
 import { KinEmptyChat } from "./components/KinEmptyChat";
 import { KinFoldLine } from "./components/KinFoldLine";
 import { KinFeedReveal } from "./components/kinFeedReveal";
+import { KinOutsideMediaPlaceContext } from "./components/kinOutsidePlace";
 import { KinScrollToEnd } from "./components/KinScrollToEnd";
 import { askForKinNotifications } from "./notifications/installKinNotifications";
 import { kinStackWithoutChat } from "./state/kinChatStack";
@@ -167,6 +168,7 @@ import {
   type KinPaging,
   KIN_CHAT_COPY,
 } from "@t3tools/client-runtime/kin/kinChatFeed";
+import { kinMessageOutsideMedia } from "@t3tools/client-runtime/kin/kinOutsideMedia";
 import { kinMessageCopyText } from "@t3tools/client-runtime/kin/kinMessagePage";
 import { useLocalDayStartMs } from "./state/useLocalDayStartMs";
 import { kinClient, type KinSynced } from "./state/kinClient";
@@ -2419,25 +2421,30 @@ function KinFeedMessageActions(props: {
     props.canReact &&
     message.status === "posted" &&
     (message.widgetId === null || (widget !== undefined && REACTABLE_WIDGETS.has(widget.type)));
+  // Its words are the message's: each outside picture in them follows that message's decision.
   return (
-    <KinMessageSheet
-      body={message.status === "deleted" ? "" : kinMessageCopyText(message)}
-      markdownStyle={props.markdownStyle}
-      mine={new Set(chips.flatMap((chip) => (chip.mine ? [chip.emoji] : [])))}
-      onReact={
-        reactable
-          ? (emoji) =>
-              void react({
-                environmentId: props.environmentId,
-                input: kinReactionToggle(chips, message.messageId, emoji),
-              })
-          : null
-      }
-      opens={kinReplyButtons(message)}
-      onOpen={openTarget}
-      developer={developer}
-      onClose={props.onClose}
-    />
+    <KinOutsideMediaPlaceContext
+      value={{ place: kinMessageOutsideMedia(message), environmentId: props.environmentId }}
+    >
+      <KinMessageSheet
+        body={message.status === "deleted" ? "" : kinMessageCopyText(message)}
+        markdownStyle={props.markdownStyle}
+        mine={new Set(chips.flatMap((chip) => (chip.mine ? [chip.emoji] : [])))}
+        onReact={
+          reactable
+            ? (emoji) =>
+                void react({
+                  environmentId: props.environmentId,
+                  input: kinReactionToggle(chips, message.messageId, emoji),
+                })
+            : null
+        }
+        opens={kinReplyButtons(message)}
+        onOpen={openTarget}
+        developer={developer}
+        onClose={props.onClose}
+      />
+    </KinOutsideMediaPlaceContext>
   );
 }
 

@@ -22,7 +22,7 @@ import { MediaVideoPlayer } from "../../components/MediaVideoPlayer";
 import { VideoAttachmentTile } from "../../components/VideoAttachmentTile";
 import { VideoPreviewModal, type VideoPreviewSource } from "../../components/ui/VideoPreviewModal";
 import { ThreadMarkdownImageView } from "../threads/ThreadMarkdownImage";
-import { useKinOutsideCard } from "../chats/components/KinOutsideCard";
+import { kinOutsidePullRequestMedia } from "../chats/components/kinOutsidePullRequestMedia";
 import {
   FilePreviewModal,
   type FilePreviewSource,
@@ -63,8 +63,7 @@ type PullRequestMediaProps = {
 };
 
 export function PullRequestMedia(props: PullRequestMediaProps) {
-  const viaHost = useContext(PullRequestMediaContext) !== null;
-  const card = useKinOutsideCard(props.url, props.caption, props.kind === "video", viaHost);
+  const card = kinOutsidePullRequestMedia(useContext(PullRequestMediaContext), props);
   return card ?? <PullRequestMediaShown {...props} />;
 }
 
@@ -179,12 +178,8 @@ type PullRequestImageAttachmentProps = {
 };
 
 export function PullRequestImageAttachment(props: PullRequestImageAttachmentProps) {
-  const viaHost = useContext(PullRequestMediaContext) !== null;
-  return (
-    useKinOutsideCard(props.url, props.caption, false, viaHost) ?? (
-      <PullRequestImageShown {...props} />
-    )
-  );
+  const card = kinOutsidePullRequestMedia(useContext(PullRequestMediaContext), props);
+  return card ?? <PullRequestImageShown {...props} />;
 }
 
 function PullRequestImageShown(props: PullRequestImageAttachmentProps) {

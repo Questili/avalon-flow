@@ -438,6 +438,7 @@ const drawAgain = Effect.fn("KinCardAnswers.drawAgain")(function* (
           { label: "Cancel", kind: "no" },
         ],
         send: again.card.send,
+        ...(again.addressedTo === undefined ? {} : { addressedTo: again.addressedTo }),
       });
       yield* again.bind(drawn.widgetId);
     }),

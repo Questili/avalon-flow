@@ -505,8 +505,21 @@ export function createScriptAgent(
           NodeFS.writeFileSync(path, String(args.text));
           return { name, response: {} };
         }
-        const run = NodeChildProcess.spawnSync("sh", ["-c", command], { cwd, encoding: "utf8" });
-        if (run.error !== undefined) throw run.error;
+        // Async: this agent often shares a process with the test, whose listeners must answer.
+        const run = await new Promise<{ status: number | null; stdout: string; stderr: string }>(
+          (resolve, reject) => {
+            const child = NodeChildProcess.spawn("sh", ["-c", command], {
+              cwd,
+              stdio: ["ignore", "pipe", "pipe"],
+            });
+            let stdout = "";
+            let stderr = "";
+            child.stdout.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
+            child.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
+            child.once("error", reject);
+            child.once("close", (status) => resolve({ status, stdout, stderr }));
+          },
+        );
         return {
           name,
           response: {

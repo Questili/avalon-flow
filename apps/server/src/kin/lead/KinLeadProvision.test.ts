@@ -1606,6 +1606,16 @@ describe("KinLeadProvision", () => {
         JOIN kin_records r ON r.org_id = v.org_id AND r.record_id = v.record_id
         WHERE r.key = ${edited.character!.key}`;
       assert.strictEqual(versions[0]!.n, 2);
+      // A long character is shown whole, so saving the page never drops its end.
+      const long = `${"Invented rule. ".repeat(1_330)}The end.`;
+      yield* sql`UPDATE kin_doc_versions SET body = ${long}
+        WHERE record_id = (SELECT record_id FROM kin_records WHERE key = ${edited.character!.key})
+          AND version = (SELECT MAX(version) FROM kin_doc_versions w
+            WHERE w.record_id = kin_doc_versions.record_id)`;
+      const whole = yield* ownerLevelAgentPage(target);
+      assert.isAbove(whole.character!.body.length, 20_000);
+      assert.strictEqual(whole.character?.body, `${kin}\n\n${long}`);
+      assert.strictEqual(whole.ownCharacter, long);
 
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
         VALUES ('teammate', ${tech.orgId}, 'teammate', 'Teammate', '2026-11-09T00:00:00.000Z')`;

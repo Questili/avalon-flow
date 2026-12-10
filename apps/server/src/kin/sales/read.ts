@@ -1,7 +1,9 @@
 import { KinChatError } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { KinFiles } from "../files/KinFiles.ts";
 import { quote } from "../lead/quote.ts";
 import {
   extractWebLinks,
@@ -9,8 +11,11 @@ import {
   markOutside,
   rememberPages,
   resolvePageContinue,
+  storedWebFileFinder,
+  storedWebMemoryReader,
   webAddressForFetch,
 } from "../lead/OutsideContent.ts";
+import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
 import { leadTool, type Lead } from "../work/leadWork.ts";
 import { PAGE_CONTINUE_UNKNOWN, PAGE_NOT_GIVEN, PAGE_QUOTE_LABEL, pageLine } from "./text.ts";
 import { KinWebPages } from "./webPage.ts";
@@ -36,7 +41,26 @@ export const WebPageResult = Schema.Struct({
  * quotes or a link shown verbatim goes, fetched at its recorded canonical spelling.
  */
 const runWebPage = Effect.fnUntraced(function* (lead: Lead, input: typeof WebPageInput.Type) {
-  const decision = yield* webAddressForFetch(lead, input.url);
+  const files = yield* Effect.serviceOption(KinFiles);
+  const memoryChanges = yield* Effect.serviceOption(KinMemoryChanges);
+  const existingFileFinder = yield* storedWebFileFinder;
+  const existingMemoryReader = yield* storedWebMemoryReader;
+  const decision = yield* webAddressForFetch(lead, input.url).pipe(
+    Effect.provideService(
+      storedWebFileFinder,
+      existingFileFinder ??
+        (Option.isSome(files) && files.value.on
+          ? { findWebAddress: files.value.findWebAddress }
+          : undefined),
+    ),
+    Effect.provideService(
+      storedWebMemoryReader,
+      existingMemoryReader ??
+        (Option.isSome(memoryChanges) && memoryChanges.value.currentItems !== undefined
+          ? { currentItems: memoryChanges.value.currentItems }
+          : undefined),
+    ),
+  );
   if (decision._tag === "refused")
     return yield* new KinChatError({ reason: "not_allowed", message: PAGE_NOT_GIVEN });
   let storedContinue: string | undefined;
@@ -63,6 +87,7 @@ const runWebPage = Effect.fnUntraced(function* (lead: Lead, input: typeof WebPag
     decision.url,
     page.url,
     ...page.links,
+    ...(page.mediaLinks ?? []),
     ...extractWebLinks(page.text),
   ]);
   const continueToken =

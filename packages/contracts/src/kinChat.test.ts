@@ -82,6 +82,26 @@ const message = {
   createdAt: at,
   editedAt: null,
 };
+// A tap item carries no url (signed only once asked for after a tap); hosts before that send one.
+const withOutside = {
+  ...message,
+  messageId: "message-outside",
+  outsideMedia: [
+    {
+      address: "https://cdn.example/a.png",
+      url: "/api/kin/outside-media/a",
+      load: "auto",
+      kind: "media",
+    },
+    { address: "https://cdn.example/b.png", load: "tap", kind: "media" },
+    {
+      address: "https://cdn.example/c.png",
+      url: "/api/kin/outside-media/c",
+      load: "tap",
+      kind: "media",
+    },
+  ],
+};
 const decodeMessage = Schema.decodeUnknownSync(Kin.KinMessage);
 const decodeChoiceCard = Schema.decodeUnknownSync(Kin.KinChoiceCardState);
 const decodeWaitingNew = Schema.decodeUnknownSync(Kin.KinWaitingItem);
@@ -265,6 +285,28 @@ const samples = {
     { ending: "answered", at: "2026-12-01T09:00:00.000Z" },
     { ending: "expired", at: "2026-12-09T00:00:00.000Z" },
   ],
+  KinAskRefAsked: [
+    { agent: "Chief", what: "payment" },
+    { agent: "Chief", what: "action" },
+  ],
+  KinToolLapsed: [
+    {
+      tool: "refund_payment",
+      connection: "Payments",
+      mail: false,
+      mode: true,
+      ownerOnly: false,
+      why: "sendsMoney",
+    },
+    {
+      tool: "Archive (archive_record)",
+      connection: "Records",
+      mail: false,
+      mode: false,
+      ownerOnly: true,
+      why: "replaced",
+    },
+  ],
   KinChatId: ["chat-1"],
   KinMemberId: ["member-1"],
   KinMessageId: ["message-1"],
@@ -413,6 +455,8 @@ const samples = {
   ],
   KinChatStreamEvent: [
     { _tag: "backlog", messages: [message], widgets: [widget], lastSeq: 1 },
+    { _tag: "backlog", messages: [message, withOutside], widgets: [], lastSeq: 2 },
+    { _tag: "message", message: withOutside },
     { _tag: "reset", lastSeq: 1 },
     { _tag: "backlog", messages: [message], widgets: [widget], lastSeq: 1, lastChangeSeq: 2 },
     { _tag: "backlog", messages: [message], widgets: [widget], lastSeq: 1, clearUpdates: true },
@@ -528,6 +572,7 @@ const samples = {
   KinChatHistoryResult: [
     { messages: [message], widgets: [widget], hasMore: false },
     { messages: [message], widgets: [widget], hasMore: false, reactions: [reaction] },
+    { messages: [withOutside, message], widgets: [], hasMore: false },
   ],
   KinMessagesSendInput: [send, { ...send, replyTo: "message-1" }],
   KinMessagesMarkReadInput: [{ chatId: "chat-1", seq: 1 }],
@@ -740,8 +785,17 @@ describe("Kin chat contracts", () => {
     expect(decodeSend(payload)).toEqual(send);
   });
 
-  it.each(["", "  \n ", "x".repeat(16_001), "a\u0000b"])("rejects send body %j", (body) => {
+  it.each(["", "  \n ", "a\u0000b"])("rejects send body %j", (body) => {
     expect(() => decodeSend({ ...send, body })).toThrow();
+  });
+
+  it("rejects a body past the wire's bound", () => {
+    expect(() => decodeSend({ ...send, body: "x".repeat(1_000_001) })).toThrow();
+  });
+
+  it("sends a person's long message whole, past the 16,000 characters once refused", () => {
+    const body = "Invented notes from the site visit. ".repeat(1500);
+    expect(decodeSend({ ...send, body }).body).toBe(body);
   });
 
   it.each([
@@ -783,11 +837,6 @@ describe("Kin chat contracts", () => {
   it.each([
     { schema: Kin.KinMessagesReactInput, value: { messageId: "m", emoji: "🦄", on: true } },
     { schema: Kin.KinChoiceCardState, value: { ...choice, options: choiceOptions.slice(0, 1) } },
-    {
-      schema: Kin.KinChoiceCardState,
-      value: { ...choice, options: Array.from({ length: 5 }, () => choiceOptions).flat() },
-    },
-    { schema: Kin.KinChoiceCardState, value: { ...choice, question: "x".repeat(241) } },
     { schema: Kin.KinPresence, value: { ...presence, label: "x".repeat(61) } },
   ])("rejects out-of-range values %#", ({ schema, value }) => {
     const codec: Schema.Codec<unknown> = schema;

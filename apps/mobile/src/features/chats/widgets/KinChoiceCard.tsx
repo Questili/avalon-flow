@@ -1,12 +1,16 @@
 import { KIN_DEVICE_COPY } from "@t3tools/client-runtime/kin/kinDevice";
+import { kinCardFold } from "@t3tools/client-runtime/kin/kinFold";
+import { KinFoldText } from "../components/KinFold";
 import { KIN_CARD_COPY } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import { kinBodyMarkdown } from "@t3tools/client-runtime/kin/kinChatFeed";
+import { kinMessageOutsideMedia } from "@t3tools/client-runtime/kin/kinOutsideMedia";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import type {
   EnvironmentId,
   KinChatId,
   KinChatMembersResult,
+  KinOrgId,
   KinPersonId,
   KinSendTry,
 } from "@t3tools/contracts";
@@ -36,6 +40,7 @@ import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { cn } from "../../../lib/cn";
+import { KinOutsideMediaPlaceContext } from "../components/kinOutsidePlace";
 import { kinLines, useKinTextGrows } from "../components/kinTextGrows";
 import { SelectableMarkdownText } from "../../../native/SelectableMarkdownText";
 import { useMarkdownPreviewStyles } from "../../files/FileMarkdownPreview";
@@ -79,11 +84,13 @@ import {
   kinSendEditUnsaved,
   kinSendEditWarned,
   kinSendCheckPending,
+  kinSendTapOwner,
   kinSendTicked,
   KIN_SEND_CHECKED,
   KIN_SEND_COPY,
   KIN_SEND_CALL_COPY,
   KIN_SEND_EDIT_COPY,
+  KIN_SEND_TAP_OWNER_COPY,
   KIN_CHOICE_DRAFT_COPY,
   KIN_CHOICE_OPEN_LABEL,
   type KinChoiceDraftView,
@@ -151,6 +158,11 @@ function SendCallHead(props: { readonly call: SendCallView }) {
   const { call } = props;
   return (
     <View className="gap-1">
+      {call.askedBy === null ? null : (
+        <Text textRole="footnote" className="text-foreground-secondary">
+          {call.askedBy}
+        </Text>
+      )}
       <Text textRole="footnote" className="text-foreground-muted">
         {call.service} ·{" "}
         <Text textRole="footnote" className="font-mono text-foreground">
@@ -439,6 +451,8 @@ function SendDetail(props: {
 /** A teammate's sent-up draft, rendered as a doc is; a long one opens under Show all. */
 function ChoiceDraft(props: {
   readonly draft: KinChoiceDraftView;
+  readonly choice: KinChoiceCardView;
+  readonly environmentId: EnvironmentId;
   readonly onOpen: (open: NonNullable<KinChoiceDraftView["open"]>) => void;
 }) {
   const { draft } = props;
@@ -454,11 +468,18 @@ function ChoiceDraft(props: {
     <View className="gap-2">
       {line(draft.before)}
       <View className="rounded-lg border border-border-subtle px-3 py-2">
-        <SelectableMarkdownText
-          markdown={kinBodyMarkdown(draft.folds && !open ? draft.preview : draft.markdown)}
-          textStyle={styles.nativeTextStyle}
-          selectable
-        />
+        <KinOutsideMediaPlaceContext
+          value={{
+            place: kinMessageOutsideMedia(props.choice),
+            environmentId: props.environmentId,
+          }}
+        >
+          <SelectableMarkdownText
+            markdown={kinBodyMarkdown(draft.folds && !open ? draft.preview : draft.markdown)}
+            textStyle={styles.nativeTextStyle}
+            selectable
+          />
+        </KinOutsideMediaPlaceContext>
         {draft.folds ? (
           <View className="flex-row">
             <Button
@@ -816,8 +837,13 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
       ? (blocks?.buttons.find((button) => button.id === lastStatus?.optionId)?.label ?? null)
       : null);
   const answered = kinChoiceAnswered(choice, props.viewerPersonId, sentLabel);
+  const cardFold = kinCardFold(answered === null && phase === "open");
+  const sendTapOwner = kinSendTapOwner(choice, props.viewerPersonId);
   const editable =
-    answered === null && pending === null && kinSendEditOffered(choice, phase, canAct && canEdit);
+    sendTapOwner === null &&
+    answered === null &&
+    pending === null &&
+    kinSendEditOffered(choice, phase, canAct && canEdit);
   const shownEdit = kinSendEditShown(editing, editable) ? editing : null;
   const editBound = shownEdit === null ? null : kinSendEditBound(shownEdit, choice);
   // The tick answers the press on screen: the editor's for the words typed, else the card's.
@@ -967,6 +993,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
   };
 
   const fromPicker =
+    sendTapOwner === null &&
     choice.send !== null &&
     phase === "open" &&
     canAct &&
@@ -975,7 +1002,8 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
       ? { busy: switching, problem: switchProblem, pick: (id: string) => void pickFrom(id) }
       : null;
 
-  const dismissible = canAct && kinChoiceDismissible(choice, phase, props.viewerPersonId);
+  const dismissible =
+    sendTapOwner === null && canAct && kinChoiceDismissible(choice, phase, props.viewerPersonId);
   const dismissed = kinChoiceDismissedLine(choice, props.viewerPersonId);
   const grows = useKinTextGrows();
   const dismissing = pending !== null && choice.options.every((option) => option.id !== pending);
@@ -1147,7 +1175,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
           className="font-t3-bold text-foreground"
         />
         {blocks !== null ? (
-          <KinAskShows show={blocks.show} />
+          <KinAskShows show={blocks.show} fold={cardFold} />
         ) : choice.send !== null && shownEdit !== null ? (
           <SendEditor
             send={choice.send}
@@ -1172,6 +1200,8 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
         ) : choice.draft !== null ? (
           <ChoiceDraft
             draft={choice.draft}
+            choice={choice}
+            environmentId={environmentId}
             onOpen={(open) =>
               navigation.navigate("KinDoc", {
                 environmentId: String(environmentId),
@@ -1182,9 +1212,13 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
             }
           />
         ) : choice.detail === null ? null : (
-          <Text textRole="footnote" className="text-foreground-secondary">
-            {choice.detail}
-          </Text>
+          <KinFoldText text={choice.detail} fold={cardFold}>
+            {(shown) => (
+              <Text textRole="footnote" className="text-foreground-secondary">
+                {shown}
+              </Text>
+            )}
+          </KinFoldText>
         )}
       </View>
       {choice.send !== null && shownEdit === null && choice.send.folds ? (
@@ -1193,7 +1227,10 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
       {choice.image === null ? null : (
         <ChoiceImage environmentId={environmentId} image={choice.image} />
       )}
-      {warnedView.send?.mayHaveGone == null || answered !== null || phase !== "open" ? null : (
+      {sendTapOwner !== null ||
+      warnedView.send?.mayHaveGone == null ||
+      answered !== null ||
+      phase !== "open" ? null : (
         <SendMayHaveGone
           line={warnedView.send.mayHaveGone.line}
           grouped={grouped}
@@ -1233,6 +1270,12 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
             {kinChoiceClosedLine(choice, props.viewerPersonId, new Date(nowMs))}
           </Text>
         </>
+      ) : sendTapOwner !== null ? (
+        <SendTapOwnerLine
+          personId={sendTapOwner}
+          environmentId={environmentId}
+          orgId={choice.orgId}
+        />
       ) : !canAct ? (
         <Text textRole="footnote" className="text-foreground-muted">
           {KIN_DEVICE_COPY.cantAct("phone", "answer")}
@@ -1408,6 +1451,10 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
   );
 });
 
+/**
+ * A card's detail. A card still waiting for an answer shows all of it, so nothing a person must read
+ * before Confirm sits behind Show more; a settled long one shows its opening.
+ */
 /** An ended ask's outcome; a long one shows two lines until pressed, as the question does. */
 function KinAskEndedOutcome(props: { readonly text: string; readonly grows: boolean }) {
   const [whole, setWhole] = useState(false);
@@ -1450,5 +1497,29 @@ function KinAskEndedQuestion(props: { readonly text: string }) {
         {props.text}
       </Text>
     </Pressable>
+  );
+}
+
+/** Plain line shown to an owner reading a teammate's open email-approval card in a shared chat. */
+function SendTapOwnerLine(props: {
+  readonly personId: KinPersonId;
+  readonly environmentId: EnvironmentId;
+  readonly orgId: KinOrgId;
+}) {
+  const messages = useMessages();
+  const people = useAtomValue(
+    kinClient.people({ environmentId: props.environmentId, input: { orgId: props.orgId } }),
+  );
+  const name = Option.getOrNull(AsyncResult.value(people))?.people.find(
+    (person) => person.personId === props.personId,
+  )?.displayName;
+  return (
+    <Text textRole="footnote" className="font-t3-medium text-foreground-secondary">
+      {messages(
+        name !== undefined
+          ? KIN_SEND_TAP_OWNER_COPY.onlyPerson(name)
+          : KIN_SEND_TAP_OWNER_COPY.onlyMailboxOwner,
+      )}
+    </Text>
   );
 }

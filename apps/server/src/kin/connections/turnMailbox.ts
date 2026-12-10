@@ -3,8 +3,15 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { aborted, CHAT_ANSWER_TAGS, effectiveAudience, peopleBehind } from "../lead/Audience.ts";
+import { outsideReview } from "../lead/outsideReview.ts";
+import { outsideTriage } from "../lead/outsideTriage.ts";
 import { directKey } from "../lead/LeadAccess.ts";
-import { liveConnections, personConnections, type ConnectionRow } from "./ConnectionRows.ts";
+import {
+  connectionAllowsTeammates,
+  liveConnections,
+  personConnections,
+  type ConnectionRow,
+} from "./ConnectionRows.ts";
 
 type Turn = {
   readonly orgId: KinOrgId;
@@ -48,18 +55,25 @@ export const mailboxPerson = Effect.fn("KinConnections.mailboxPerson")(function*
 
 /**
  * Which connections a turn may use, by stored rows alone; every connection tool goes through it.
- * The company's only in a turn the owner level alone reads (`effectiveAudience`); a person's own
- * mailbox only in a turn that is theirs alone (`mailboxPerson`). Theirs come first.
+ * Company mailboxes, and any connection closed to teammates, only where the owner level alone reads,
+ * whoever asked: a shared turn can't tell an owner's new ask from a teammate's earlier one. A
+ * person's own only in a turn that is theirs alone (`mailboxPerson`).
  */
 export const turnMailboxes = Effect.fn("KinConnections.turnMailboxes")(function* (turn: Turn) {
+  if (yield* aborted(turn))
+    return { company: false, person: null, alone: null, rows: [] as ReadonlyArray<ConnectionRow> };
   const company = (yield* effectiveAudience(turn)) === "owner_only";
   const person = yield* mailboxPerson(turn);
   const own: ReadonlyArray<ConnectionRow> =
     person === null ? [] : yield* personConnections(turn.orgId, person);
-  const rows: ReadonlyArray<ConnectionRow> = [
-    ...own,
-    ...(company ? yield* liveConnections(turn.orgId) : []),
-  ];
+  const outside =
+    !company &&
+    ((yield* outsideTriage(turn)) !== undefined || (yield* outsideReview(turn)) !== undefined);
+  const live: ReadonlyArray<ConnectionRow> = outside ? [] : yield* liveConnections(turn.orgId);
+  const companyRows = live.filter((row) =>
+    row.kind === "builtin" ? company : company || connectionAllowsTeammates(row),
+  );
+  const rows: ReadonlyArray<ConnectionRow> = [...own, ...companyRows];
   // `alone`: the turn is one person's, mailbox or not; `person`: theirs is connected.
   return { company, person: own.length === 0 ? null : person, alone: person, rows };
 });

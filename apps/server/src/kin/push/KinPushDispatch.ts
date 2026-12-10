@@ -7,11 +7,13 @@ import type {
   KinWidget,
   KinWidgetId,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
 import { KinChatHub, type KinChatHubEvent } from "../chat/KinChatHub.ts";
+import { reconnect } from "../followDomainEvents.ts";
 import { KinPushSender } from "./KinPushSender.ts";
 import { cardTopic, chatTopic, taskTopic } from "./KinPushTopics.ts";
 
@@ -149,7 +151,7 @@ const make = Effect.gen(function* () {
   };
 
   const events = yield* hub.subscribeAll;
-  yield* Stream.runForEach(events, (event) =>
+  const handle = (event: KinChatHubEvent) =>
     event.type === "message.posted" && event.message.status === "posted"
       ? onMessage(event)
       : event.type === "widget.updated"
@@ -179,7 +181,20 @@ const make = Effect.gen(function* () {
                       messageIds: [event.message.messageId],
                       topics: [chatTopic(event.message.chatId)],
                     })
-                  : Effect.void,
+                  : Effect.void;
+  // One event that fails is logged and passed over: the follower ending would silence every
+  // push until a restart.
+  yield* Stream.runForEach(events, (event) =>
+    handle(event).pipe(
+      Effect.catchCause((cause) => {
+        const error = Cause.squash(cause);
+        return Effect.logError("Kin push couldn't handle a chat event", {
+          orgId: event.orgId,
+          event: event.type,
+          error: error instanceof Error ? error.name : typeof error,
+        });
+      }),
+    ),
   ).pipe(Effect.forkScoped);
 });
 
@@ -196,9 +211,20 @@ export const settleTasks = Effect.fn("KinPushDispatch.settleTasks")(function* <E
   yield* Stream.runForEach(changes, (tick) =>
     tick.key === undefined
       ? Effect.void
-      : sender.settle(orgId, { topics: [taskTopic(tick.key)], keys: [`task:${tick.key}`] }),
+      : sender.settle(orgId, { topics: [taskTopic(tick.key)], keys: [`task:${tick.key}`] }).pipe(
+          // One task's alerts left up; the rest still settle.
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Kin push couldn't settle a task's alerts", {
+              orgId,
+              key: tick.key,
+              cause,
+            }),
+          ),
+        ),
   ).pipe(
-    Effect.catchCause((cause) => Effect.logWarning("Kin push stopped following tasks", { cause })),
+    Effect.sandbox,
+    Effect.tapError((cause) => Effect.logWarning("Kin push stopped following tasks", { cause })),
+    reconnect("task push"),
     Effect.forkScoped,
   );
 });
