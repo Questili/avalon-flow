@@ -297,3 +297,22 @@ describe("round four", () => {
     expect(at("Asia/Kolkata")).toBe("2026-12-10");
   });
 });
+
+describe("a slot this client has no piece for", () => {
+  it("decodes, so the rest of the space still draws, and the client says to update for it", () => {
+    const body = decodeAnyBody({
+      name: "Prospects",
+      version: 1,
+      pages: [
+        {
+          id: "home",
+          blocks: [
+            { type: "slot", id: "later", slot: "dealForecastFromALaterRelease" },
+            { type: "slot", id: "figures", slot: "dealFigures" },
+          ],
+        },
+      ],
+    });
+    expect(body.pages[0]!.blocks.map((one) => one.id)).toEqual(["later", "figures"]);
+  });
+});

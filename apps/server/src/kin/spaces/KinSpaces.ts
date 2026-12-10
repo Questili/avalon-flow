@@ -726,15 +726,30 @@ const readLists = Effect.fn("KinSpaces.readLists")(function* (
   const me = `person:${person.personId}`;
   const sql = yield* SqlClient.SqlClient;
   const now = yield* Clock.currentTimeMillis;
-  const { seq, stamp, zone, orgToken, token } = yield* cacheToken(orgId, viewer, me, now);
+  const narrowedTo =
+    narrow.owner === undefined || !lists.includes("deals")
+      ? undefined
+      : `${narrow.owner._tag}:${narrow.owner._tag === "person" ? narrow.owner.personId : narrow.owner.agentId}`;
+  // Only someone in this company, as every space's people list names them, narrows anything:
+  // anyone else is refused before a cache entry or a query is made for them.
+  if (narrow.owner !== undefined && narrowedTo !== undefined) {
+    const [here] =
+      narrow.owner._tag === "person"
+        ? yield* sql`SELECT 1 AS here FROM kin_people
+            WHERE org_id = ${orgId} AND person_id = ${narrow.owner.personId}`
+        : yield* sql`SELECT 1 AS here FROM kin_agents
+            WHERE org_id = ${orgId} AND agent_id = ${narrow.owner.agentId}`;
+    if (here === undefined) return yield* invalid("There is no one by that name in this company.");
+  }
+  const token$ = yield* cacheToken(orgId, viewer, me, now);
+  const { seq, zone, orgToken, token } = token$;
+  // Narrowed rows are other rows: a stamp from one choice never stands for another's.
+  const stamp = narrowedTo === undefined ? token$.stamp : viewHash(`${token$.stamp}:${narrowedTo}`);
   const cache = cacheFor(sql, orgId, viewerKeyOf(viewer, me), orgToken, token, now);
   const out: Array<LoadedList> = [];
   for (const list of lists) {
+    const id = list === "deals" && narrowedTo !== undefined ? `${list}@${narrowedTo}` : list;
     const owner = list === "deals" ? narrow.owner : undefined;
-    const id =
-      owner === undefined
-        ? list
-        : `${list}@${owner._tag}:${owner._tag === "person" ? owner.personId : owner.agentId}`;
     if (cache.lists.has(id)) {
       const hit = cache.lists.get(id);
       if (hit !== null && hit !== undefined) out.push(hit);

@@ -1639,6 +1639,62 @@ describe("Looked after by narrows a space's deals, in the query, for now only", 
   );
 
   it.effect(
+    "a page read from one person's stamp, narrowed to another, is the other's rows, not an empty delta",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const rhea = { _tag: "person" as const, personId: id("rhea") };
+        const theirs = yield* KinSpaces.rows(who("rhea"), {
+          ...space,
+          part: "pipeline",
+          narrow: { owner: zoya },
+        });
+        // Same records, same moment: only the choice changed.
+        const mine = yield* KinSpaces.rows(who("rhea"), {
+          ...space,
+          part: "pipeline",
+          narrow: { owner: rhea },
+          sinceSeq: theirs.seq,
+          sinceStamp: theirs.stamp,
+          window: 50,
+        });
+        assert.notStrictEqual(mine.stamp, theirs.stamp);
+        assert.isUndefined(mine.delta);
+        assert.deepStrictEqual(
+          mine.rows.map((row) => row.values.title),
+          ["Invented bakery app"],
+        );
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("only someone in this company narrows anything; anyone else is refused first", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      for (const owner of [
+        { _tag: "person" as const, personId: id("nobody-here") },
+        { _tag: "agent" as const, agentId: KinAgentId.make("no-such-agent") },
+      ]) {
+        assert.deepInclude(
+          yield* Effect.flip(KinSpaces.view(who("rhea"), { ...space, narrow: { owner } })),
+          { reason: "invalid_state" },
+        );
+        assert.deepInclude(
+          yield* Effect.flip(
+            KinSpaces.rows(who("rhea"), { ...space, part: "pipeline", narrow: { owner } }),
+          ),
+          { reason: "invalid_state" },
+        );
+      }
+      // Someone real with no deals narrows to none.
+      const mira = yield* KinSpaces.view(who("rhea"), {
+        ...space,
+        narrow: { owner: { _tag: "person", personId: id("mira") } },
+      });
+      assert.deepStrictEqual(dealTitles(mira), []);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
     "Deals' figures narrow with it only when asked, and the phone's read is unchanged",
     () =>
       Effect.gen(function* () {
@@ -1660,6 +1716,17 @@ describe("Looked after by narrows a space's deals, in the query, for now only", 
         );
         assert.notProperty(figures.numbers ?? {}, "sources");
         assert.isDefined(figures.concerns);
+        // A teammate narrowed to someone else: their week is not hers to count, so none is said.
+        const rheaDeals = yield* Deals.deals(who("zoya"), {
+          orgId,
+          figuresOnly: true,
+          owner: { _tag: "person", personId: id("rhea") },
+        });
+        assert.isDefined(rheaDeals.numbers);
+        assert.notProperty(rheaDeals.numbers ?? {}, "week");
+        // Her own, she keeps.
+        const hers = yield* Deals.deals(who("zoya"), { orgId, figuresOnly: true, owner: zoya });
+        assert.property(hers.numbers ?? {}, "week");
         // Nobody's deals: no figures at all.
         const nobody = yield* Deals.deals(who("rhea"), {
           orgId,

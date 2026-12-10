@@ -173,6 +173,11 @@ function SlotState(props: {
  * while the reader sees no deal; a narrowed page with none says how to see everyone's again.
  */
 export function SpaceDealFigures(props: { readonly block: KinSpaceSlot; readonly kit: Kit }) {
+  // Deals off, or a reader who sees no deals: nothing deal-shaped, and no read is sent.
+  return reads(props.kit, "deals") ? <DealFigures {...props} /> : null;
+}
+
+function DealFigures(props: { readonly block: KinSpaceSlot; readonly kit: Kit }) {
   const { block, kit } = props;
   const read = useDealFigures(kit);
   const ownerLevel = useKinOwnerLevel(kit.target.environmentId);
@@ -388,6 +393,11 @@ function DealNumbers(props: {
  * until one is raised.
  */
 export function SpaceDealConcerns(props: { readonly block: KinSpaceSlot; readonly kit: Kit }) {
+  // Deals off, or a reader who sees no deals: nothing deal-shaped, and no read is sent.
+  return reads(props.kit, "deals") ? <DealConcerns {...props} /> : null;
+}
+
+function DealConcerns(props: { readonly block: KinSpaceSlot; readonly kit: Kit }) {
   const { block, kit } = props;
   const read = useDealFigures(kit);
   const [concern, setConcern] = useState<string | null>(null);

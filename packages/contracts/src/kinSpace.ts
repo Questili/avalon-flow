@@ -212,10 +212,17 @@ export const KIN_SPACE_SLOTS = [
   "dealFigures",
   "dealConcerns",
 ] as const;
+export type KinSpaceSlotName = (typeof KIN_SPACE_SLOTS)[number];
+export const kinSpaceSlotKnown = (name: string): name is KinSpaceSlotName =>
+  (KIN_SPACE_SLOTS as ReadonlyArray<string>).includes(name);
+/**
+ * Any name decodes, so a client older than a slot still draws the rest of the space and says to
+ * update for that one; a change that adds a slot is checked against `KIN_SPACE_SLOTS` instead.
+ */
 export const KinSpaceSlot = Schema.Struct({
   ...outer,
   type: Schema.Literal("slot"),
-  slot: Schema.Literals(KIN_SPACE_SLOTS),
+  slot: Schema.String,
 });
 export type KinSpaceSlot = typeof KinSpaceSlot.Type;
 
@@ -890,6 +897,13 @@ export function kinSpaceMisfits(
         allowed: [`${part}-2`],
       });
     ids.add(part);
+    if (block.type === "slot" && !kinSpaceSlotKnown(block.slot))
+      out.push({
+        code: "bad_value",
+        part,
+        message: `${part} names a slot that does not exist: ${block.slot}.`,
+        allowed: [...KIN_SPACE_SLOTS],
+      });
     const list = kinSpaceListOf(block);
     if (list === null) continue;
     const offered = fieldsOf(list);

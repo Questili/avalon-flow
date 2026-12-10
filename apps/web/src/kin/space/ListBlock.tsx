@@ -425,7 +425,8 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
       {totalCount === 0 && kept.length === 0 ? (
         <SpaceNote>{kit.m(KIN_SPACE_COPY.nothing)}</SpaceNote>
       ) : layout === "board" ? (
-        <ListBoard {...drawn} />
+        // A new choice of whose deals is other lanes: the board starts again, never keeps a page.
+        <ListBoard key={scopeKey} {...drawn} />
       ) : layout === "table" ? (
         <ListTable {...drawn} />
       ) : layout === "calendar" ? (

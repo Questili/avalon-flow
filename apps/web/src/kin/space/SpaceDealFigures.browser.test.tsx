@@ -94,16 +94,30 @@ vi.mock(import("../useKinDeals"), () => {
             refresh: () => {},
           };
         const narrowed = input.owner !== undefined;
+        // Narrowed, every part counts only that person's deals: none for someone with none.
+        const theirs =
+          !narrowed ||
+          ["person-rhea", "person-zoya"].some((id) =>
+            sameOwner(input.owner, { _tag: "person", personId: id }),
+          );
+        const numbers = held.numbers as KinDealNumbers | null;
         return ready({
           stages: STAGES,
           deals: [],
           more: 0,
           open: { count: 0, values: [] },
           canCreate: true,
-          concerns: narrowed ? held.concerns.slice(0, 1) : held.concerns,
-          ...(held.numbers === null || (narrowed && !sameOwner(input.owner, ZOYA))
+          concerns: !theirs ? [] : narrowed ? held.concerns.slice(0, 1) : held.concerns,
+          ...(numbers === null || !theirs
             ? {}
-            : { numbers: held.numbers }),
+            : {
+                numbers: narrowed
+                  ? {
+                      ...numbers,
+                      people: numbers.people.filter((one) => sameOwner(one.owner, input.owner)),
+                    }
+                  : numbers,
+              }),
         });
       }
       if (input.concern !== undefined)
@@ -180,12 +194,15 @@ import { KinSpacePage } from "../KinSpacePage";
 
 const rhea = KinPersonId.make("person-rhea");
 const zoya = KinPersonId.make("person-zoya");
+// Looks after no deal at all.
+const mira = KinPersonId.make("person-mira");
 const ZOYA: KinWorkPrincipal = { _tag: "person", personId: zoya };
 const DIRECTORY = {
   names: {
     people: new Map([
       [rhea, "Rhea"],
       [zoya, "Zoya"],
+      [mira, "Mira"],
     ]),
     agents: new Map(),
     me: rhea,
@@ -332,6 +349,7 @@ const viewOf = (
     people: [
       { id: `person:${rhea}`, name: "Rhea" },
       { id: `person:${zoya}`, name: "Zoya" },
+      { id: `person:${mira}`, name: "Mira" },
     ],
     lists: [
       {
@@ -481,6 +499,8 @@ function setup(
     readonly moneyOff?: boolean;
     readonly body?: KinSpaceBody;
     readonly closed?: number;
+    /** The company switched Deals off: the host sends no deals list at all. */
+    readonly dealsOff?: boolean;
   } = {},
 ) {
   const teammate = input.teammate === true;
@@ -495,6 +515,15 @@ function setup(
       ...view,
       lists: view.lists.map((one) => (one.list === "deals" ? { ...one, rows: [], total: 0 } : one)),
       summaries: [{ id: "pipeline", count: 0 }],
+    };
+  }
+  if (input.dealsOff === true) {
+    const view = held.view as KinSpaceView;
+    held.view = {
+      ...view,
+      can: { add: ["clients"] },
+      lists: view.lists.filter((one) => one.list !== "deals"),
+      summaries: (view.summaries ?? []).filter((one) => one.id === "prospect-count"),
     };
   }
   held.deal = pageOf(dealOf(3));
@@ -619,13 +648,19 @@ describe("Deals' figures, filters and What we hear in Prospects", () => {
 
   it("says when a narrowed page has nothing to count, with Clear beside the choice", async () => {
     await page.viewport(1100, 900);
-    setup();
+    setup({ closed: 3 });
     await using _screen = await render(<Space />);
     await userEvent.click(page.getByRole("button", { name: "Looked after by: Everyone" }));
-    await userEvent.click(page.getByRole("menuitemradio", { name: "Me" }));
+    await userEvent.click(page.getByRole("menuitemradio", { name: "Mira" }));
     await expect
       .element(page.getByText("No deals to count for this choice. Clear it to see everyone's."))
       .toBeVisible();
+    // Every part narrows alike: no card, no concern, nothing won or lost for her.
+    await expect.element(page.getByRole("heading", { name: "Pipeline" })).toBeVisible();
+    expect(page.getByText(/^Invented .* (app|site|pilot|cards)$/).elements()).toHaveLength(0);
+    expect(page.getByRole("heading", { name: "What we hear" }).elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: /^Won \d/ }).elements()).toHaveLength(0);
+    await expect.element(page.getByRole("button", { name: "Clear" })).toBeVisible();
     await snap("4-filter-nothing");
   });
 
@@ -671,6 +706,45 @@ describe("Deals' figures, filters and What we hear in Prospects", () => {
     expect(page.getByRole("heading", { name: "How deals are going" }).elements()).toHaveLength(0);
     expect(page.getByRole("heading", { name: "What we hear" }).elements()).toHaveLength(0);
     await snap("8-empty");
+  });
+
+  it("shows nothing deal-shaped, and reads no deals, when the company switched Deals off", async () => {
+    await page.viewport(1100, 900);
+    setup({ dealsOff: true, closed: 3 });
+    await using _screen = await render(<Space />);
+    await expect.element(page.getByRole("heading", { name: "Prospects" }).first()).toBeVisible();
+    for (const name of ["How deals are going", "What we hear", "Won and lost"])
+      expect(page.getByRole("heading", { name }).elements()).toHaveLength(0);
+    // The pipeline keeps the note every unread list has, with no card.
+    expect(document.querySelector('[data-kin-block="pipeline"][data-kin-unread]')).not.toBeNull();
+    expect(page.getByText("Invented clinic scheduling pilot").elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: /^Looked after by/ }).elements()).toHaveLength(0);
+    expect(held.asked).toEqual([]);
+    await snap("11-deals-off");
+  });
+
+  it("draws a slot from a later release as a note to update, and the rest of the space as ever", async () => {
+    await page.viewport(1100, 900);
+    const later: KinSpaceBody = {
+      ...STARTER,
+      pages: STARTER.pages.map((one) =>
+        one.id === "home"
+          ? {
+              ...one,
+              blocks: [
+                ...one.blocks,
+                { type: "slot", id: "forecast", title: "Forecast", slot: "dealForecast" },
+              ],
+            }
+          : one,
+      ),
+    };
+    setup({ body: later });
+    await using _screen = await render(<Space />);
+    await expect.element(page.getByRole("heading", { name: "Forecast" })).toBeVisible();
+    const note = document.querySelector('[data-kin-block="forecast"]');
+    expect(note?.textContent).toMatch(/Update Avalon Flow/);
+    await expect.element(page.getByRole("heading", { name: "Pipeline" })).toBeVisible();
   });
 
   it("says each part couldn't load, with Try again, and draws its outline while loading", async () => {

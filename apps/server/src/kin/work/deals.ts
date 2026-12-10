@@ -1280,11 +1280,11 @@ export const summary = Effect.fn("KinDeals.summary")(function* (
   for (const row of [...openSums, ...wonThisMonth, ...lostThisMonth, ...late])
     if (row.kind !== null && row.id !== null)
       people.set(ownerKey(row.kind, row.id), { kind: row.kind, id: row.id });
-  if (
+  // A member's own row and week, unless the page is narrowed to someone else.
+  const own =
     one !== undefined &&
-    (narrowTo === undefined || (narrowTo._tag === "person" && narrowTo.personId === one))
-  )
-    people.set(ownerKey("person", one), { kind: "person", id: one });
+    (narrowTo === undefined || (narrowTo._tag === "person" && narrowTo.personId === one));
+  if (own && one !== undefined) people.set(ownerKey("person", one), { kind: "person", id: one });
   const personRows = [...people.values()]
     .filter((who) => owner || (who.kind === "person" && who.id === one))
     .toSorted((a, b) => ownerKey(a.kind, a.id).localeCompare(ownerKey(b.kind, b.id)))
@@ -1311,7 +1311,7 @@ export const summary = Effect.fn("KinDeals.summary")(function* (
   if (!owner)
     return {
       ...base,
-      ...(one === undefined
+      ...(!own || one === undefined
         ? {}
         : {
             week: yield* week(
@@ -1423,6 +1423,8 @@ export const deals = Effect.fn("KinDeals.list")(function* (
   options: { readonly keyed?: boolean; readonly offset?: number } = {},
 ) {
   const reading = yield* dealReader(people, input.orgId);
+  // Off, no list of deals is read anywhere; one deal still opens by its link (`page`).
+  if (!(yield* sectionOn(input.orgId, "deals").pipe(workFailure))) return yield* refused(DEALS_OFF);
   const { actor } = reading;
   const viewer = options.keyed === true ? keyedViewer(reading.viewer) : reading.viewer;
   const sql = yield* SqlClient.SqlClient;

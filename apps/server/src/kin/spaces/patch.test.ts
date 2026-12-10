@@ -115,6 +115,26 @@ describe("applyOps", () => {
     expect(starter.pages[0]!.blocks[0]!.id).toBe("add");
   });
 
+  it("adds a slot only by a name there is a piece for, naming the ones there are", () => {
+    const add = (slot: string) =>
+      applyOps(
+        starter,
+        [{ op: "add", into: "home", part: { id: "mine", type: "slot", slot } }],
+        both,
+      );
+    expect(add("dealFigures").ok).toBe(true);
+    const out = add("dealForecast");
+    expect(out.ok).toBe(false);
+    if (out.ok) return;
+    expect(out.errors).toContainEqual(
+      expect.objectContaining({
+        code: "bad_value",
+        part: "mine",
+        allowed: expect.arrayContaining(["dealFigures"]),
+      }),
+    );
+  });
+
   it("reports every problem in a batch at once, each with where, what fits and a fix", () => {
     const out = applyOps(
       starter,

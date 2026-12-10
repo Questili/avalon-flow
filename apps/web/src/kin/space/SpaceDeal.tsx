@@ -29,7 +29,7 @@ import { useKinDeals, useKinDealSend } from "../useKinDeals";
 import { useKinOwnerLevel } from "../useKinOwnerLevel";
 import { useKinWorkChoices, useKinWorkDirectory, type KinWorkTarget } from "../useKinWork";
 import { BlockHeader } from "./BlockHeader";
-import type { Kit } from "./kit";
+import { reads, type Kit } from "./kit";
 
 /** The page that draws a whole deal (`slot: "deal"`), where a deal opens in the space. */
 export const dealPageOf = (body: KinSpaceBody) =>
@@ -217,6 +217,11 @@ type Closed = "won" | "lost";
  * shows while there are none, or for a reader Deals doesn't answer.
  */
 export function SpaceClosedDeals(props: { readonly block: KinSpaceSlot; readonly kit: Kit }) {
+  // Deals off, or a reader who sees no deals: nothing deal-shaped, and no read is sent.
+  return reads(props.kit, "deals") ? <ClosedDeals {...props} /> : null;
+}
+
+function ClosedDeals(props: { readonly block: KinSpaceSlot; readonly kit: Kit }) {
   const { kit } = props;
   const { orgId } = kit.target;
   const [shown, setShown] = useState<Closed | null>(null);
