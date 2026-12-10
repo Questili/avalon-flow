@@ -25561,6 +25561,7 @@
       }
     ]
   ],
+  "0e3501f07c683124": "To urządzenie zostało wylogowane. Nowy link parowania zaloguje je ponownie, chyba że ktoś wylogował je celowo: wtedy właściciel hosta musi najpierw znów je dopuścić.",
   "0026919d2ad49b52": "Agenci natychmiast przestają z niej korzystać.",
   "008c36e92fe57de7": "Nowy e-mail z tego konta.",
   "01c3f1f489acaa89": "Powiadomienia stają się transakcjami bankowymi",
@@ -25928,5 +25929,11 @@
   "fd2ef720cd3c566a": "Otworzyć ten link?",
   "fe96f08d92657183": "Połącz własną pocztę Google lub Microsoft, a Avalon Flow przygotuje z niej szkice odpowiedzi. Nic nie zostanie wysłane, dopóki nie klikniesz Potwierdź, i tylko Ty widzisz jej zawartość.",
   "ffe1523dbf752d92": "Klucz",
-  "0e3501f07c683124": "To urządzenie zostało wylogowane. Nowy link parowania zaloguje je ponownie, chyba że ktoś wylogował je celowo: wtedy właściciel hosta musi najpierw znów je dopuścić."
+  "47afa9d5b496e9ed": "Zablokuj wykresy",
+  "c9512fd45cb7885a": "Wyłączone. Wykresy tworzone przez agentów mogą wczytywać mapy, obrazy i dane z dowolnej strony, a ta strona widzi, co pokazuje wykres.",
+  "a3b2c4d09d885cda": "Włączone. Wykresy wczytują dane tylko ze stron, na które zezwolisz poniżej.",
+  "2ff3b8863ef46ac7": "Nie udało się tego zmienić.",
+  "2574a5c2b53cb19e": "Agent zrobił to po przeczytaniu treści z zewnątrz, więc nic z zewnątrz się nie wczyta, dopóki na to nie pozwolisz.",
+  "13c0a1457e929e24": "Wczytaj treści z zewnątrz",
+  "2e35fff2f6b1b1e6": "Nie udało się wczytać."
 }
