@@ -1455,10 +1455,10 @@ const make = Effect.gen(function* () {
         if (rows.length === 0) return undefined;
         if (rows.some((row) => row.readable === 1)) return true;
         if (yield* ownerLevel(person.orgId, person.personId)) return true;
-        const kept = yield* sql<{ id: string }>`SELECT DISTINCT pi.attachment_id AS id
-          FROM kin_picture_images pi JOIN kin_kept_file_readers kr ON kr.org_id = pi.org_id
-            AND kr.attachment_id = pi.attachment_id AND kr.person_id = ${person.personId}
-          WHERE pi.org_id = ${person.orgId} AND pi.record_id IN (SELECT record_id
+        const kept = yield* sql<{ id: string }>`SELECT DISTINCT img.attachment_id AS id
+          FROM kin_picture_images img JOIN kin_kept_file_readers kr ON kr.org_id = img.org_id
+            AND kr.attachment_id = img.attachment_id AND kr.person_id = ${person.personId}
+          WHERE img.org_id = ${person.orgId} AND img.record_id IN (SELECT record_id
               FROM kin_doc_versions WHERE org_id = ${person.orgId} AND file_attachment_id = ${attachmentId}
             UNION SELECT record_id FROM kin_picture_images
               WHERE org_id = ${person.orgId} AND attachment_id = ${attachmentId})
