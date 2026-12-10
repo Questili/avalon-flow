@@ -700,7 +700,18 @@ const samples = {
       reason: "conflict",
       message: "Tick first",
       mayHaveGone: { tryId: "ask-1", at },
+    })
+    .concat({
+      _tag: "KinChatError",
+      reason: "unavailable",
+      message: "Paused, but some work could not be stopped",
+      stillRunning: { agents: ["agent-1", "agent-2"], other: true },
     }),
+  KinStillRunning: [
+    { agents: [], other: true },
+    { agents: ["agent-1", "agent-2"], other: false },
+    { agents: ["agent-1"], other: false, hiddenAgents: 2 },
+  ],
   KinChatTaskState: ["open", "doing", "waiting", "done", "dropped"],
   KinChatTaskRef: [
     {

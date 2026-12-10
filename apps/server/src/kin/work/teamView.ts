@@ -288,13 +288,25 @@ export const allSeeMoney = Effect.fn("KinTeamView.allSeeMoney")(function* (
   orgId: KinOrgId,
   people: ReadonlyArray<KinPersonId>,
 ) {
-  const sql = yield* SqlClient.SqlClient;
   const ids = [...new Set(people)];
   if (ids.length === 0) return false;
-  const [row] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM kin_people
+  const seeing = yield* peopleSeeingMoney(orgId, ids);
+  return ids.every((id) => seeing.has(id));
+});
+
+/** Which of these people see money now: one read for any number of them. */
+export const peopleSeeingMoney = Effect.fn("KinTeamView.peopleSeeingMoney")(function* (
+  orgId: KinOrgId,
+  people: ReadonlyArray<KinPersonId>,
+) {
+  const ids = [...new Set(people)];
+  if (ids.length === 0) return new Set<string>();
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ id: string }>`SELECT person_id AS id FROM kin_people
     WHERE org_id = ${orgId} AND person_id IN ${sql.in(ids)}
-      AND removed_at IS NULL AND sees_money = 1`;
-  return row?.count === ids.length;
+      AND removed_at IS NULL AND sees_money = 1
+    ORDER BY person_id`;
+  return new Set(rows.map((row) => row.id));
 });
 
 /** Doc kinds that carry prices: labelled when made (`Docs.create`). */

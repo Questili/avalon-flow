@@ -758,7 +758,8 @@ agents reach that limit, only your urgent messages run, on the agent's usual mod
 **Settings → Company details → Stop all agents** (owners and co-owners) stops every agent at once,
 for everyone: work in progress stops, scheduled work due while they are stopped is skipped, and
 nothing anyone confirms goes out. Messages wait up to a day, and every chat with an agent says the
-agents are stopped. **Resume** starts them again.
+agents are stopped. If some work can't be stopped, Settings and those chats name what is still
+running until it ends; **Try again** stops it again. **Resume** starts them again.
 
 ## Avalon Flow keeps watch
 
