@@ -1248,6 +1248,8 @@ const HOLDS_SOMEONE: Record<string, string> = {
   kin_holds: "for_person_id lifted_by_id set_by_id",
   kin_import_runs: "person_id",
   kin_issued_numbers: "issued_by_id",
+  // Who could open a kept file: no longer once removed (`keptReaderChat`, clearAllChats.test.ts).
+  kin_kept_file_readers: "person_id",
   kin_lead_access: "agent_id granted_by person_id",
   kin_lead_deliveries: "agent_id",
   kin_leads: "agent_id created_by_person_id",

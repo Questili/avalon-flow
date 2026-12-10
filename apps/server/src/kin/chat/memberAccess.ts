@@ -78,7 +78,8 @@ export const taskChatRoleFor = Effect.fn("KinChatMembers.taskChatRoleFor")(funct
     : ("member" as const);
 });
 
-const sightOf = Effect.fn("KinChatMembers.sightOf")(function* (
+/** Sight of a chat from its stored team and task; `actorCanSeeChat` reads them from its row. */
+export const sightOf = Effect.fn("KinChatMembers.sightOf")(function* (
   identity: PersonIdentity | AgentIdentity,
   teamId: string | null,
   taskRecordId: string | null,
