@@ -158,34 +158,53 @@ const PIECE_BYTES = 64 * 1024;
  * fails only once the line went quiet: a slow upload of a large mail is never cut off while
  * it is still going out, since a cut-off send may have gone all the same.
  */
-const untilQuiet = Effect.fnUntraced(function* (
+const untilQuiet = Effect.fnUntraced(function* <A>(
   vendor: Pick<MailVendor, "name">,
   request: HttpClientRequest.HttpClientRequest,
-  answer: (request: HttpClientRequest.HttpClientRequest) => Effect.Effect<unknown, KinGatewayError>,
+  answer: (request: HttpClientRequest.HttpClientRequest) => Effect.Effect<A, KinGatewayError>,
 ) {
   const body =
     request.body._tag === "Uint8Array" && request.body.body.byteLength > 0
       ? request.body
       : undefined;
   let moved = yield* Clock.currentTimeMillis;
-  const pieces = body === undefined ? 0 : Math.ceil(body.body.byteLength / PIECE_BYTES);
+  const given = request.body._tag === "Stream" ? request.body : undefined;
+  const pieces =
+    given !== undefined
+      ? (given.contentLength ?? 0) + 1
+      : body === undefined
+        ? 0
+        : Math.ceil(body.body.byteLength / PIECE_BYTES);
+  const marked = Effect.map(Clock.currentTimeMillis, (now) => {
+    moved = now;
+  });
   // One piece goes as it is: a plain body every client sends as before, and can send again on
-  // a redirect. Only a larger one is handed out piece by piece.
+  // a redirect. Only a larger one is handed out piece by piece; a body already a stream is
+  // watched as it goes.
   const streamed =
-    body === undefined || pieces <= 1
-      ? request
-      : HttpClientRequest.bodyStream(
+    given !== undefined
+      ? HttpClientRequest.bodyStream(
           request,
-          Stream.range(0, pieces - 1).pipe(
-            Stream.mapEffect((piece) =>
-              Effect.map(Clock.currentTimeMillis, (now) => {
-                moved = now;
-                return body.body.subarray(piece * PIECE_BYTES, (piece + 1) * PIECE_BYTES);
-              }),
+          Stream.tap(given.stream, () => marked),
+          {
+            contentType: given.contentType,
+            ...(given.contentLength === undefined ? {} : { contentLength: given.contentLength }),
+          },
+        )
+      : body === undefined || pieces <= 1
+        ? request
+        : HttpClientRequest.bodyStream(
+            request,
+            Stream.range(0, pieces - 1).pipe(
+              Stream.mapEffect((piece) =>
+                Effect.map(Clock.currentTimeMillis, (now) => {
+                  moved = now;
+                  return body.body.subarray(piece * PIECE_BYTES, (piece + 1) * PIECE_BYTES);
+                }),
+              ),
             ),
-          ),
-          { contentType: body.contentType, contentLength: body.body.byteLength },
-        );
+            { contentType: body.contentType, contentLength: body.body.byteLength },
+          );
   // Each look that doesn't end it follows a piece that moved, so there are at most this many.
   const quiet = Effect.gen(function* () {
     for (let look = 0; look <= pieces + 1; look++) {
@@ -221,6 +240,41 @@ export const vendorRequest = (
     ? answer(request).pipe(
         Effect.timeoutOrElse({
           duration: vendorTimeout(request, limit),
+          orElse: () => Effect.fail(failure("timeout", `${vendor.name} didn't answer in time.`)),
+        }),
+      )
+    : untilQuiet(vendor, request, answer);
+};
+
+/**
+ * One request whose every success matters, such as a piece of an upload: its status and its
+ * body as JSON (undefined when empty or not JSON). A refusal fails as `vendorRequest`'s does.
+ */
+export const vendorExchange = (
+  vendor: Pick<MailVendor, "name" | "refused">,
+  http: HttpClient.HttpClient,
+  request: HttpClientRequest.HttpClientRequest,
+  token: string,
+) => {
+  const answer = (sent: HttpClientRequest.HttpClientRequest) =>
+    http.execute(sent).pipe(
+      Effect.mapError((cause) => unreached(vendor, cause)),
+      Effect.flatMap((response) =>
+        response.status >= 200 && response.status < 300
+          ? firstBytes(response.stream, ERROR_BODY_BYTES).pipe(
+              // An empty answer has no body to read: it says nothing more.
+              Effect.map((body) => ({ status: response.status, body: jsonOf(body) })),
+              Effect.orElseSucceed(() => ({ status: response.status, body: undefined as unknown })),
+            )
+          : vendorAnswer(vendor, response, undefined, [token]).pipe(
+              Effect.as({ status: response.status, body: undefined as unknown }),
+            ),
+      ),
+    );
+  return request.method === "GET"
+    ? answer(request).pipe(
+        Effect.timeoutOrElse({
+          duration: CONNECTION_LIMITS.timeout,
           orElse: () => Effect.fail(failure("timeout", `${vendor.name} didn't answer in time.`)),
         }),
       )

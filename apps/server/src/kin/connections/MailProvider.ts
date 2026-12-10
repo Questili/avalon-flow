@@ -334,16 +334,20 @@ export type OutgoingFile = {
   readonly mimeType: string;
   readonly bytes: Uint8Array;
 };
+/** Said whenever a draft Avalon Flow made for a send could not be removed again. */
+export const LEFT_DRAFT =
+  " Avalon Flow couldn't remove the unsent draft from the mailbox's Drafts; delete it there so it doesn't go by mistake.";
 /**
- * A mail to send. `raw` is the whole RFC 822 message; `apart`, when set, is the same mail with
- * no files (`bare`) and its files, for a vendor that adds large files one by one. Both are built
- * only when read.
+ * A mail to send. `raw` is the whole RFC 822 message and `chunks` the same bytes piece by piece,
+ * `size.mime` long; `apart`, when set, is the same mail with no files (`bare`) and its files, for
+ * a vendor that adds large files one by one. Each is built only when read.
  */
 export type OutgoingMail = {
   readonly raw: string;
+  readonly chunks: () => Iterable<Uint8Array>;
+  readonly size: OutgoingSize;
   readonly threadId: string | null;
   readonly apart?: {
-    readonly size: OutgoingSize;
     readonly bare: string;
     readonly files: ReadonlyArray<OutgoingFile>;
   };

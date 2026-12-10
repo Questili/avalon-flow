@@ -10,13 +10,19 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../../config.ts";
 import { googleMail } from "./Google.ts";
 import { KinGatewayError } from "./McpGateway.ts";
 import { microsoftMail } from "./Microsoft.ts";
-import type { MailCalendarEvent, MailProvider, MailSeriesInstances } from "./MailProvider.ts";
+import type {
+  MailCalendarEvent,
+  MailProvider,
+  MailSeriesInstances,
+  OutgoingMail,
+} from "./MailProvider.ts";
 import { type Email, mailSize, prepareMail, sendCard, sendMail } from "./Sending.ts";
 
 const callCard = (toolDescription: string) =>
@@ -926,28 +932,37 @@ describe("a mail is as long and as widely sent as its provider takes", () => {
       for (const provider of [googleMail, microsoftMail]) {
         // Every request the provider's own send makes, by the bytes it posts.
         const posted: Array<number> = [];
-        const http = HttpClient.make((request) => {
-          // A large body leaves piece by piece, as a stream of its stated length.
-          posted.push(
-            request.body._tag === "Uint8Array"
-              ? request.body.body.byteLength
-              : request.body._tag === "Stream"
-                ? (request.body.contentLength ?? -1)
-                : 0,
-          );
-          const answer =
-            request.method === "GET"
-              ? { value: [{ id: "m1", conversationId: "thread-1" }] }
-              : { id: "m1", threadId: "thread-1", conversationId: "thread-1" };
-          return Effect.succeed(
-            HttpClientResponse.fromWeb(
+        const http = HttpClient.make((request) =>
+          Effect.gen(function* () {
+            // A large body leaves piece by piece, as a stream of its stated length: all of it.
+            if (request.body._tag === "Stream") {
+              let streamed = 0;
+              yield* Stream.runForEach(Stream.orDie(request.body.stream), (chunk) =>
+                Effect.sync(() => {
+                  streamed += chunk.byteLength;
+                }),
+              ).pipe(Effect.orDie);
+              assert.strictEqual(streamed, request.body.contentLength, provider.name);
+            }
+            posted.push(
+              request.body._tag === "Uint8Array"
+                ? request.body.body.byteLength
+                : request.body._tag === "Stream"
+                  ? (request.body.contentLength ?? -1)
+                  : 0,
+            );
+            const answer =
+              request.method === "GET"
+                ? { value: [{ id: "m1", conversationId: "thread-1" }] }
+                : { id: "m1", threadId: "thread-1", conversationId: "thread-1" };
+            return HttpClientResponse.fromWeb(
               request,
               new Response(JSON.stringify(answer), {
                 headers: { "content-type": "application/json" },
               }),
-            ),
-          );
-        });
+            );
+          }),
+        );
         yield* sendMail(
           provider,
           http,
@@ -961,6 +976,90 @@ describe("a mail is as long and as widely sent as its provider takes", () => {
     }).pipe(
       Effect.provide(
         ServerConfig.layerTest(process.cwd(), { prefix: "kin-mail-size-" }).pipe(
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      ),
+    ),
+  );
+
+  it.effect("Gmail posts a mail piece by piece, never building its whole text", () =>
+    Effect.gen(function* () {
+      const pieces = ["From: owner@lumen.example\r\n", "To: ravi@lumen.example\r\n\r\n", "Hi."];
+      const size = pieces.reduce((sum, piece) => sum + Buffer.byteLength(piece), 0);
+      const message: OutgoingMail = {
+        get raw(): string {
+          throw new Error("the whole message was built");
+        },
+        chunks: () => pieces.map((piece) => Buffer.from(piece)),
+        size: { mime: size, bare: size, threadId: null },
+        threadId: null,
+      };
+      let body = "";
+      let length: number | undefined;
+      const http = HttpClient.make((request) =>
+        Effect.gen(function* () {
+          if (request.body._tag !== "Stream") return assert.fail("not a stream");
+          length = request.body.contentLength;
+          yield* Stream.runForEach(Stream.orDie(request.body.stream), (chunk) =>
+            Effect.sync(() => {
+              body += Buffer.from(chunk).toString();
+            }),
+          );
+          return HttpClientResponse.fromWeb(
+            request,
+            new Response(JSON.stringify({ id: "m1", threadId: "t1" }), {
+              headers: { "content-type": "application/json" },
+            }),
+          );
+        }),
+      );
+      yield* googleMail.sendMessage(http, "tok", message);
+      assert.include(body, pieces.join(""));
+      assert.strictEqual(Buffer.byteLength(body), length);
+    }),
+  );
+
+  it.effect("folds a long From name, so its line stays within 78 too", () =>
+    Effect.gen(function* () {
+      const name = "Rhea Okafor-Lind of the Northern Accounts and Billing Office, Lumen Studio";
+      let raw = "";
+      yield* sendMail(
+        {
+          ...googleMail,
+          sendMessage: (_http, _token, message) => {
+            raw = message.raw;
+            return Effect.succeed({ messageId: null, threadId: null, eventId: null });
+          },
+        },
+        {} as HttpClient.HttpClient,
+        "tok",
+        {
+          _tag: "email",
+          from: { address: ACCOUNT, name },
+          to: ["ravi@lumen.example"],
+          cc: [],
+          subject: "Invoice",
+          body: "Attached.",
+          threadId: null,
+          inReplyTo: null,
+          references: null,
+          attachments: [],
+        },
+        { account: ACCOUNT, addresses: [ACCOUNT] },
+        (request) => request,
+      );
+      const head = raw.slice(0, raw.indexOf("\r\n\r\n"));
+      for (const line of head.split("\r\n")) assert.isAtMost(line.length, 78, line);
+      const from = /^From: (.*)$/m.exec(head.replace(/\r\n[ \t]+/g, " "))?.[1] ?? "";
+      const decoded = from
+        .replace(/\?=\s+=\?/g, "?==?")
+        .replace(/=\?UTF-8\?B\?([^?]*)\?=/g, (_, data: string) =>
+          Buffer.from(data, "base64").toString("utf8"),
+        );
+      assert.strictEqual(decoded, `${name} <${ACCOUNT}>`);
+    }).pipe(
+      Effect.provide(
+        ServerConfig.layerTest(process.cwd(), { prefix: "kin-mail-from-" }).pipe(
           Layer.provideMerge(NodeServices.layer),
         ),
       ),

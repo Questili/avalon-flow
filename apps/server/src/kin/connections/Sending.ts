@@ -1319,12 +1319,19 @@ const cardOf = (
   };
 };
 
-const base64Lines = (bytes: Uint8Array) =>
-  (
-    Buffer.from(bytes)
-      .toString("base64")
-      .match(/.{1,76}/g) ?? []
-  ).join("\r\n");
+/** Base64 in 76-character lines, a run of whole lines at a time, the bytes never copied whole. */
+function* base64Chunks(bytes: Uint8Array) {
+  const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let at = 0; at < buffer.byteLength; at += BASE64_RUN) {
+    const encoded = buffer.subarray(at, at + BASE64_RUN).toString("base64");
+    const lines: Array<string> = [];
+    for (let line = 0; line < encoded.length; line += 76)
+      lines.push(encoded.slice(line, line + 76));
+    yield `${at === 0 ? "" : "\r\n"}${lines.join("\r\n")}`;
+  }
+}
+const BASE64_RUN = 57 * 1024;
+const base64Lines = (bytes: Uint8Array) => [...base64Chunks(bytes)].join("");
 /**
  * A header value as RFC 2047 encoded words, each of whole characters and at most 68 long, one to
  * a folded line, so no header line grows past 78 however long the text.
@@ -1357,24 +1364,31 @@ const addressList = (name: string, addresses: ReadonlyArray<string>) => {
   return `${name}: ${name.length + 2 + line.length <= 78 ? line : addresses.join(",\r\n ")}`;
 };
 const fileName = (name: string) => name.replace(/["\\\r\n]/g, "_");
+/** A From line: the name as typed when it fits, else encoded; the address folded when long. */
 const fromHeader = (from: From) => {
   const name = (from.name ?? "").replace(/["\\\r\n]/g, "").trim();
   if (name === "") return from.address;
-  return /^[\x20-\x7e]*$/.test(name)
-    ? `"${name}" <${from.address}>`
-    : `${encodedWords(name)} <${from.address}>`;
+  const quoted = `"${name}"`;
+  const shown =
+    /^[\x20-\x7e]*$/.test(name) && "From: ".length + quoted.length <= 78
+      ? quoted
+      : encodedWords(name);
+  const lines = shown.split("\r\n");
+  const last = (lines.length === 1 ? "From: ".length : 0) + lines.at(-1)!.length;
+  return `${shown}${last + from.address.length + 3 <= 78 ? " " : "\r\n "}<${from.address}>`;
 };
 /** What goes as the text: the body, then the quoted message under it. */
 const sentText = (prepared: Extract<Prepared, { _tag: "email" }>) =>
   prepared.quoted == null ? prepared.body : `${prepared.body}\n\n${prepared.quoted}`;
 
-/** The whole RFC 822 message: plain text, then each file, in one multipart. */
-const mime = (
+type FileBytes = { readonly attachment: Attachment; readonly bytes: Uint8Array };
+/** The whole RFC 822 message, plain text then each file in one multipart, a piece at a time. */
+function* mimeChunks(
   prepared: Extract<Prepared, { _tag: "email" }>,
-  files: ReadonlyArray<{ readonly attachment: Attachment; readonly bytes: Uint8Array }>,
-) => {
+  files: ReadonlyArray<FileBytes>,
+) {
   const boundary = `kin_${NodeCrypto.randomBytes(12).toString("hex")}`;
-  const headers = [
+  yield [
     ...(prepared.from == null ? [] : [`From: ${fromHeader(prepared.from)}`]),
     addressList("To", prepared.to),
     ...(prepared.cc.length === 0 ? [] : [addressList("Cc", prepared.cc)]),
@@ -1383,30 +1397,29 @@ const mime = (
     ...(prepared.references === null ? [] : [`References: ${prepared.references}`]),
     "MIME-Version: 1.0",
     `Content-Type: multipart/mixed; boundary="${boundary}"`,
-  ];
-  const parts = [
-    [
-      'Content-Type: text/plain; charset="UTF-8"',
-      "Content-Transfer-Encoding: base64",
-      "",
-      base64Lines(new TextEncoder().encode(sentText(prepared))),
-    ],
-    ...files.map(({ attachment, bytes }) => [
+    "",
+    `--${boundary}`,
+    'Content-Type: text/plain; charset="UTF-8"',
+    "Content-Transfer-Encoding: base64",
+    "",
+    `${base64Lines(new TextEncoder().encode(sentText(prepared)))}\r\n`,
+  ].join("\r\n");
+  for (const { attachment, bytes } of files) {
+    yield [
+      `--${boundary}`,
       `Content-Type: ${attachment.mimeType}; name="${fileName(attachment.name)}"`,
       `Content-Disposition: attachment; filename="${fileName(attachment.name)}"`,
       "Content-Transfer-Encoding: base64",
       "",
-      base64Lines(bytes),
-    ]),
-  ];
-  return [
-    ...headers,
-    "",
-    ...parts.flatMap((part) => [`--${boundary}`, ...part]),
-    `--${boundary}--`,
-    "",
-  ].join("\r\n");
-};
+      "",
+    ].join("\r\n");
+    yield* base64Chunks(bytes);
+    yield "\r\n";
+  }
+  yield `--${boundary}--\r\n`;
+}
+const mime = (prepared: Extract<Prepared, { _tag: "email" }>, files: ReadonlyArray<FileBytes>) =>
+  [...mimeChunks(prepared, files)].join("");
 
 /** Each file's bytes, refused unless they are exactly the version the card named. */
 const filesOf = Effect.fn("KinSending.files")(function* (
@@ -1426,6 +1439,35 @@ const filesOf = Effect.fn("KinSending.files")(function* (
     }),
   );
 });
+
+/** A mail as the provider takes it. Built only when the provider reads it. */
+const outgoingMail = (
+  prepared: Extract<Prepared, { _tag: "email" }>,
+  files: ReadonlyArray<FileBytes>,
+): OutgoingMail => {
+  let bare: string | undefined;
+  return {
+    // Never kept: a large mail goes piece by piece, so its whole text is never held.
+    get raw() {
+      return mime(prepared, files);
+    },
+    chunks: function* () {
+      for (const chunk of mimeChunks(prepared, files)) yield Buffer.from(chunk);
+    },
+    size: outgoingSize(prepared),
+    threadId: prepared.threadId,
+    apart: {
+      get bare() {
+        return (bare ??= mime(prepared, []));
+      },
+      files: files.map(({ attachment, bytes }) => ({
+        name: attachment.name,
+        mimeType: attachment.mimeType,
+        bytes,
+      })),
+    },
+  };
+};
 
 /**
  * Sends exactly what was prepared, once, through the account's provider. `handOff` wraps the
@@ -1500,27 +1542,7 @@ export const sendMail = Effect.fn("KinSending.sendMail")(function* (
   const tooBig = oversize(provider, prepared);
   if (tooBig !== undefined) return yield* tooBigError(tooBig);
   const files = yield* filesOf(prepared.attachments, provider.attachmentBytes);
-  // Built only when the provider reads it: one that adds files apart never needs the whole MIME.
-  let raw: string | undefined;
-  let bare: string | undefined;
-  const message: OutgoingMail = {
-    get raw() {
-      return (raw ??= mime(prepared, files));
-    },
-    threadId: prepared.threadId,
-    apart: {
-      size: outgoingSize(prepared),
-      get bare() {
-        return (bare ??= mime(prepared, []));
-      },
-      files: files.map(({ attachment, bytes }) => ({
-        name: attachment.name,
-        mimeType: attachment.mimeType,
-        bytes,
-      })),
-    },
-  };
-  return yield* handOff(provider.sendMessage(http, token, message));
+  return yield* handOff(provider.sendMessage(http, token, outgoingMail(prepared, files)));
 });
 
 /**

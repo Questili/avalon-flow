@@ -3018,7 +3018,9 @@
   "7fe4471856cfe9aa": "Coding helpers",
   "5aea5cde51fae956": "Nightly memory pass",
   "aa73349157e5ca67": "Other work",
+  "61afec83d0cc1f92": "Actualiza Avalon Flow para ver esta tarjeta.",
   "8824f67a27e92e6e": ["No hubo novedades a las ", ["at"], "."],
+  "c269e209043238c5": "Mostrar más",
   "924b3f7a279da83f": ["Cambiado tras leer: ", ["source"]],
   "5558452323257b22": "Right away",
   "85595fb4aeaf441b": "After 6 hours",
@@ -3047,6 +3049,138 @@
       {
         "one": [["count"], " campo"],
         "other": [["count"], " campos"]
+      }
+    ]
+  ],
+  "75b52e7f68bb0432": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Este correo salió el ",
+          ["time"],
+          " y está en los enviados de la cuenta; marcar y confirmar envía una segunda copia."
+        ],
+        "today": [
+          "Este correo salió a las ",
+          ["time"],
+          " y está en los enviados de la cuenta; marcar y confirmar envía una segunda copia."
+        ]
+      }
+    ]
+  ],
+  "12fc5a5e45b8a917": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Un correo «",
+          ["subject"],
+          "» salió el ",
+          ["time"],
+          " y está en los enviados de la cuenta; marcar y confirmar envía una segunda copia."
+        ],
+        "today": [
+          "Un correo «",
+          ["subject"],
+          "» salió a las ",
+          ["time"],
+          " y está en los enviados de la cuenta; marcar y confirmar envía una segunda copia."
+        ]
+      }
+    ]
+  ],
+  "8e4790361b73c0f5": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Un correo «",
+          ["subject"],
+          "» para ",
+          ["to"],
+          " salió el ",
+          ["time"],
+          " y está en los enviados de la cuenta; marcar y confirmar envía una segunda copia."
+        ],
+        "today": [
+          "Un correo «",
+          ["subject"],
+          "» para ",
+          ["to"],
+          " salió a las ",
+          ["time"],
+          " y está en los enviados de la cuenta; marcar y confirmar envía una segunda copia."
+        ]
+      }
+    ]
+  ],
+  "d2d223cfb7a75b2d": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Un intento anterior de este correo el ",
+          ["time"],
+          " puede que ya haya salido. Revisa los enviados de la cuenta antes de confirmar."
+        ],
+        "today": [
+          "Un intento anterior de este correo a las ",
+          ["time"],
+          " puede que ya haya salido. Revisa los enviados de la cuenta antes de confirmar."
+        ]
+      }
+    ]
+  ],
+  "042511628310f0be": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Un correo «",
+          ["subject"],
+          "» el ",
+          ["time"],
+          " puede que ya haya salido. Revisa los enviados de la cuenta antes de confirmar."
+        ],
+        "today": [
+          "Un correo «",
+          ["subject"],
+          "» a las ",
+          ["time"],
+          " puede que ya haya salido. Revisa los enviados de la cuenta antes de confirmar."
+        ]
+      }
+    ]
+  ],
+  "5fb930be6c310506": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Un correo «",
+          ["subject"],
+          "» para ",
+          ["to"],
+          " el ",
+          ["time"],
+          " puede que ya haya salido. Revisa los enviados de la cuenta antes de confirmar."
+        ],
+        "today": [
+          "Un correo «",
+          ["subject"],
+          "» para ",
+          ["to"],
+          " a las ",
+          ["time"],
+          " puede que ya haya salido. Revisa los enviados de la cuenta antes de confirmar."
+        ]
       }
     ]
   ],
@@ -3549,7 +3683,6 @@
   "bc85f8ac74fbe2e7": "Pide a la persona propietaria o a un copropietario que active Clientes para ti.",
   "7492fd301af0b2f8": "Arrastra una tarjeta a otra columna, o pulsa Mayús y una flecha, para moverla.",
   "f1a92226021b1db2": "Privado",
-  "c269e209043238c5": "Mostrar más",
   "d453bcb723e74fdf": "Actualiza Avalon Flow para ver esta parte.",
   "c0efcb6ab9159a8f": "Este no está en este espacio.",
   "7c3c66ec1700c36c": "Ganados y perdidos",
@@ -3568,6 +3701,39 @@
   "401c73a6f27db756": "No se pudo cargar cómo van los deals",
   "27b90497293caf28": "No se pudo cargar lo que oímos",
   "feb78818de3e0a2c": "No hay deals que contar con esta elección. Quítala para ver los de todos.",
+  "c3f3e8be67d68cf9": "Reintentar",
+  "3f26df4c4183171b": "Reintentando…",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "otro agente",
+        "other": [["count"], " agentes más"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "trabajo en segundo plano",
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["En pausa, pero esto sigue en marcha: ", ["names"], "."],
+        "other": ["En pausa, pero esto sigue en marcha: ", ["names"], "."]
+      }
+    ]
+  ],
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["En pausa, pero esto sigue en marcha: ", ["names"], ". Inténtalo de nuevo."],
+        "other": ["En pausa, pero esto sigue en marcha: ", ["names"], ". Inténtalo de nuevo."]
+      }
+    ]
+  ],
   "f53c9ccd93f89ca4": "¿Detener los agentes de este chat?",
   "55557f4866d7f245": ["¿Detener a ", ["name"], "?"],
   "faa5aaa4d6ba348c": "Esto solo detiene a los agentes que están trabajando en este chat. No afecta a las personas de aquí ni a sus mensajes.",
@@ -23872,38 +24038,5 @@
   "8a7fde7c3ead39fc": "Guía de revisión lista",
   "6d7f7e9d1c304fbf": "Falló la guía de revisión",
   "3c0251c48f1b09b1": "Abrir guía",
-  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión",
-  "c3f3e8be67d68cf9": "Reintentar",
-  "3f26df4c4183171b": "Reintentando…",
-  "c2ad0a7fa1f605a6": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "otro agente",
-        "other": [["count"], " agentes más"]
-      }
-    ]
-  ],
-  "52b9404fbbfe3839": "trabajo en segundo plano",
-  "036266c44af1f770": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["En pausa, pero esto sigue en marcha: ", ["names"], ". Inténtalo de nuevo."],
-        "other": ["En pausa, pero esto sigue en marcha: ", ["names"], ". Inténtalo de nuevo."]
-      }
-    ]
-  ],
-  "677d0f330b4d8ca1": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["En pausa, pero esto sigue en marcha: ", ["names"], "."],
-        "other": ["En pausa, pero esto sigue en marcha: ", ["names"], "."]
-      }
-    ]
-  ]
+  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión"
 }

@@ -3030,7 +3030,9 @@
   "7fe4471856cfe9aa": "Coding helpers",
   "5aea5cde51fae956": "Nightly memory pass",
   "aa73349157e5ca67": "Other work",
+  "61afec83d0cc1f92": "Mettez à jour Avalon Flow pour voir cette carte.",
   "8824f67a27e92e6e": ["Rien de nouveau à signaler à ", ["at"], "."],
+  "c269e209043238c5": "Afficher plus",
   "924b3f7a279da83f": ["Modifié après lecture : ", ["source"]],
   "5558452323257b22": "Right away",
   "85595fb4aeaf441b": "After 6 hours",
@@ -3059,6 +3061,138 @@
       {
         "one": [["count"], " champ"],
         "other": [["count"], " champs"]
+      }
+    ]
+  ],
+  "75b52e7f68bb0432": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Ce mail est parti le ",
+          ["time"],
+          " et se trouve dans les envois du compte ; cocher puis confirmer en envoie une deuxième copie."
+        ],
+        "today": [
+          "Ce mail est parti à ",
+          ["time"],
+          " et se trouve dans les envois du compte ; cocher puis confirmer en envoie une deuxième copie."
+        ]
+      }
+    ]
+  ],
+  "12fc5a5e45b8a917": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Un mail « ",
+          ["subject"],
+          " » est parti le ",
+          ["time"],
+          " et se trouve dans les envois du compte ; cocher puis confirmer en envoie une deuxième copie."
+        ],
+        "today": [
+          "Un mail « ",
+          ["subject"],
+          " » est parti à ",
+          ["time"],
+          " et se trouve dans les envois du compte ; cocher puis confirmer en envoie une deuxième copie."
+        ]
+      }
+    ]
+  ],
+  "8e4790361b73c0f5": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Un mail « ",
+          ["subject"],
+          " » à ",
+          ["to"],
+          " est parti le ",
+          ["time"],
+          " et se trouve dans les envois du compte ; cocher puis confirmer en envoie une deuxième copie."
+        ],
+        "today": [
+          "Un mail « ",
+          ["subject"],
+          " » à ",
+          ["to"],
+          " est parti à ",
+          ["time"],
+          " et se trouve dans les envois du compte ; cocher puis confirmer en envoie une deuxième copie."
+        ]
+      }
+    ]
+  ],
+  "d2d223cfb7a75b2d": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Une tentative précédente de ce mail le ",
+          ["time"],
+          " est peut-être déjà partie. Vérifiez les envois du compte avant de confirmer."
+        ],
+        "today": [
+          "Une tentative précédente de ce mail à ",
+          ["time"],
+          " est peut-être déjà partie. Vérifiez les envois du compte avant de confirmer."
+        ]
+      }
+    ]
+  ],
+  "042511628310f0be": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Un mail « ",
+          ["subject"],
+          " » le ",
+          ["time"],
+          " est peut-être déjà parti. Vérifiez les envois du compte avant de confirmer."
+        ],
+        "today": [
+          "Un mail « ",
+          ["subject"],
+          " » à ",
+          ["time"],
+          " est peut-être déjà parti. Vérifiez les envois du compte avant de confirmer."
+        ]
+      }
+    ]
+  ],
+  "5fb930be6c310506": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Un mail « ",
+          ["subject"],
+          " » à ",
+          ["to"],
+          " le ",
+          ["time"],
+          " est peut-être déjà parti. Vérifiez les envois du compte avant de confirmer."
+        ],
+        "today": [
+          "Un mail « ",
+          ["subject"],
+          " » à ",
+          ["to"],
+          " à ",
+          ["time"],
+          " est peut-être déjà parti. Vérifiez les envois du compte avant de confirmer."
+        ]
       }
     ]
   ],
@@ -3561,7 +3695,6 @@
   "bc85f8ac74fbe2e7": "Demandez au propriétaire ou à un copropriétaire d'activer Clients pour vous.",
   "7492fd301af0b2f8": "Faites glisser une carte vers une autre colonne, ou appuyez sur Maj et une flèche, pour la déplacer.",
   "f1a92226021b1db2": "Privé",
-  "c269e209043238c5": "Afficher plus",
   "d453bcb723e74fdf": "Mettez à jour Avalon Flow pour voir cette partie.",
   "c0efcb6ab9159a8f": "Celui-ci n'est pas dans cet espace.",
   "7c3c66ec1700c36c": "Gagnées et perdues",
@@ -3580,6 +3713,39 @@
   "401c73a6f27db756": "Impossible de charger l’avancement des deals",
   "27b90497293caf28": "Impossible de charger ce qu’on entend",
   "feb78818de3e0a2c": "Aucun deal à compter pour ce choix. Effacez-le pour voir ceux de tout le monde.",
+  "c3f3e8be67d68cf9": "Réessayer",
+  "3f26df4c4183171b": "Nouvel essai…",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "un autre agent",
+        "other": [["count"], " autres agents"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "travail en arrière-plan",
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["En pause, mais ceci tourne encore : ", ["names"], "."],
+        "other": ["En pause, mais ceux-ci tournent encore : ", ["names"], "."]
+      }
+    ]
+  ],
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["En pause, mais ceci tourne encore : ", ["names"], ". Réessayez."],
+        "other": ["En pause, mais ceux-ci tournent encore : ", ["names"], ". Réessayez."]
+      }
+    ]
+  ],
   "f53c9ccd93f89ca4": "Arrêter les agents de cette discussion ?",
   "55557f4866d7f245": ["Arrêter ", ["name"], " ?"],
   "faa5aaa4d6ba348c": "Cela arrête uniquement les agents qui travaillent dans cette discussion. Les personnes présentes et leurs messages ne sont pas concernés.",
@@ -23982,38 +24148,5 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
-  "c3f3e8be67d68cf9": "Réessayer",
-  "3f26df4c4183171b": "Nouvel essai…",
-  "c2ad0a7fa1f605a6": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "un autre agent",
-        "other": [["count"], " autres agents"]
-      }
-    ]
-  ],
-  "52b9404fbbfe3839": "travail en arrière-plan",
-  "036266c44af1f770": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["En pause, mais ceci tourne encore : ", ["names"], ". Réessayez."],
-        "other": ["En pause, mais ceux-ci tournent encore : ", ["names"], ". Réessayez."]
-      }
-    ]
-  ],
-  "677d0f330b4d8ca1": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["En pause, mais ceci tourne encore : ", ["names"], "."],
-        "other": ["En pause, mais ceux-ci tournent encore : ", ["names"], "."]
-      }
-    ]
-  ]
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
 }

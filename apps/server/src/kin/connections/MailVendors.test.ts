@@ -9,7 +9,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 
 import { ServerConfig } from "../../config.ts";
-import { type FakeMail, fileStore, makeFakeMail } from "./FakeMail.ts";
+import { type FakeMail, fileStore, makeFakeMail, wholeMail } from "./FakeMail.ts";
 import { MAIL_TOOL, type MailActivity, type Mailbox, type MailProvider } from "./MailProvider.ts";
 import type { KinGatewayError } from "./McpGateway.ts";
 import { MAIL_PROVIDERS } from "./mailProviders.ts";
@@ -383,15 +383,17 @@ const CASES: ReadonlyArray<readonly [string, (run: Run) => Effect.Effect<void, K
             at: NOW - HOUR,
           });
           const target = yield* provider.replyTarget(http, token, mailbox, asked.threadId);
-          const sent = yield* provider.sendMessage(http, token, {
-            raw: reply("ana@client.example", target.inReplyTo, "Attached."),
-            threadId: asked.threadId,
-          });
+          const sent = yield* provider.sendMessage(
+            http,
+            token,
+            wholeMail(reply("ana@client.example", target.inReplyTo, "Attached."), asked.threadId),
+          );
           assert.strictEqual(sent.threadId, asked.threadId);
-          const fresh = yield* provider.sendMessage(http, token, {
-            raw: reply("ana@client.example", null, "A new one."),
-            threadId: null,
-          });
+          const fresh = yield* provider.sendMessage(
+            http,
+            token,
+            wholeMail(reply("ana@client.example", null, "A new one."), null),
+          );
           assert.notStrictEqual(fresh.threadId, asked.threadId);
           assert.deepStrictEqual(
             fake.sent().map((one) => [one.threadId === asked.threadId, one.body]),
@@ -403,14 +405,39 @@ const CASES: ReadonlyArray<readonly [string, (run: Run) => Effect.Effect<void, K
         }),
     ],
     [
+      "finds its own sent mail by a long subject in several encoded words",
+      ({ provider, fake, http, token }) =>
+        Effect.gen(function* () {
+          const subject = "Änderung der Rechnung für das zweite Quartal, mit allen Zahlen";
+          const words = [subject.slice(0, 30), subject.slice(30)].map(
+            (word) => `=?UTF-8?B?${Buffer.from(word).toString("base64")}?=`,
+          );
+          const raw = [
+            `From: ${BILLING}`,
+            "To: ana@client.example",
+            `Subject: ${words.join("\r\n ")}`,
+            "",
+            "Die Zahlen.",
+          ].join("\r\n");
+          yield* provider.sendMessage(http, token, wholeMail(raw, null));
+          assert.lengthOf(fake.sent(), 1);
+          const { messages } = yield* provider.sentSince(http, token, NOW - HOUR, null);
+          assert.deepStrictEqual(
+            messages.map((one) => one.subject),
+            [subject],
+          );
+        }),
+    ],
+    [
       "answers a follow-up to its own mail to everyone it went to",
       ({ provider, fake, http, token }) =>
         Effect.gen(function* () {
           const many = Array.from({ length: 12 }, (_, at) => `guest${at}@client.example`);
-          const sent = yield* provider.sendMessage(http, token, {
-            raw: reply(many.join(", "), null, "Hello all."),
-            threadId: null,
-          });
+          const sent = yield* provider.sendMessage(
+            http,
+            token,
+            wholeMail(reply(many.join(", "), null, "Hello all."), null),
+          );
           assert.lengthOf(fake.sent(), 1);
           const target = yield* provider.replyTarget(http, token, mailbox, sent.threadId!);
           assert.deepStrictEqual(target.to, many);

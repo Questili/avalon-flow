@@ -7648,6 +7648,7 @@
   "7fe4471856cfe9aa": "Coding helpers",
   "5aea5cde51fae956": "Nightly memory pass",
   "aa73349157e5ca67": "Other work",
+  "61afec83d0cc1f92": "Atualize o Avalon Flow para ver este cartão.",
   "8824f67a27e92e6e": ["Nada de novo a relatar às ", ["at"], "."],
   "924b3f7a279da83f": ["Alterado após ler: ", ["source"]],
   "5558452323257b22": "Right away",
@@ -7676,6 +7677,138 @@
       {
         "one": [["count"], " campo"],
         "other": [["count"], " campos"]
+      }
+    ]
+  ],
+  "75b52e7f68bb0432": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Este e-mail saiu em ",
+          ["time"],
+          " e está nos enviados da conta; marcar e confirmar envia uma segunda cópia."
+        ],
+        "today": [
+          "Este e-mail saiu às ",
+          ["time"],
+          " e está nos enviados da conta; marcar e confirmar envia uma segunda cópia."
+        ]
+      }
+    ]
+  ],
+  "12fc5a5e45b8a917": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Um e-mail “",
+          ["subject"],
+          "” saiu em ",
+          ["time"],
+          " e está nos enviados da conta; marcar e confirmar envia uma segunda cópia."
+        ],
+        "today": [
+          "Um e-mail “",
+          ["subject"],
+          "” saiu às ",
+          ["time"],
+          " e está nos enviados da conta; marcar e confirmar envia uma segunda cópia."
+        ]
+      }
+    ]
+  ],
+  "8e4790361b73c0f5": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Um e-mail “",
+          ["subject"],
+          "” para ",
+          ["to"],
+          " saiu em ",
+          ["time"],
+          " e está nos enviados da conta; marcar e confirmar envia uma segunda cópia."
+        ],
+        "today": [
+          "Um e-mail “",
+          ["subject"],
+          "” para ",
+          ["to"],
+          " saiu às ",
+          ["time"],
+          " e está nos enviados da conta; marcar e confirmar envia uma segunda cópia."
+        ]
+      }
+    ]
+  ],
+  "d2d223cfb7a75b2d": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Uma tentativa anterior deste e-mail em ",
+          ["time"],
+          " pode já ter saído. Verifique os enviados da conta antes de confirmar."
+        ],
+        "today": [
+          "Uma tentativa anterior deste e-mail às ",
+          ["time"],
+          " pode já ter saído. Verifique os enviados da conta antes de confirmar."
+        ]
+      }
+    ]
+  ],
+  "042511628310f0be": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Um e-mail “",
+          ["subject"],
+          "” em ",
+          ["time"],
+          " pode já ter saído. Verifique os enviados da conta antes de confirmar."
+        ],
+        "today": [
+          "Um e-mail “",
+          ["subject"],
+          "” às ",
+          ["time"],
+          " pode já ter saído. Verifique os enviados da conta antes de confirmar."
+        ]
+      }
+    ]
+  ],
+  "5fb930be6c310506": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Um e-mail “",
+          ["subject"],
+          "” para ",
+          ["to"],
+          " em ",
+          ["time"],
+          " pode já ter saído. Verifique os enviados da conta antes de confirmar."
+        ],
+        "today": [
+          "Um e-mail “",
+          ["subject"],
+          "” para ",
+          ["to"],
+          " às ",
+          ["time"],
+          " pode já ter saído. Verifique os enviados da conta antes de confirmar."
+        ]
       }
     ]
   ],
@@ -8169,6 +8302,39 @@
   "401c73a6f27db756": "Não foi possível carregar como estão os negócios",
   "27b90497293caf28": "Não foi possível carregar o que ouvimos",
   "feb78818de3e0a2c": "Não há negócios para contar com essa escolha. Limpe-a para ver os de todos.",
+  "c3f3e8be67d68cf9": "Tentar novamente",
+  "3f26df4c4183171b": "Tentando novamente…",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "outro agente",
+        "other": [["count"], " outros agentes"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "trabalho em segundo plano",
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Pausado, mas isto ainda está em execução: ", ["names"], "."],
+        "other": ["Pausado, mas estes ainda estão em execução: ", ["names"], "."]
+      }
+    ]
+  ],
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Pausado, mas isto ainda está em execução: ", ["names"], ". Tente novamente."],
+        "other": ["Pausado, mas estes ainda estão em execução: ", ["names"], ". Tente novamente."]
+      }
+    ]
+  ],
   "f53c9ccd93f89ca4": "Parar os agentes deste chat?",
   "55557f4866d7f245": ["Parar ", ["name"], "?"],
   "faa5aaa4d6ba348c": "Isso só para os agentes que estão trabalhando neste chat. Não afeta as pessoas daqui nem as mensagens delas.",
@@ -14719,38 +14885,5 @@
   "1ab119761e56e578": "Define as aparências clara e escura",
   "24acaf6376f08666": ["Tema ", ["theme"]],
   "fc81bc22e1922b68": ["Aparência ", ["mode"]],
-  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem.",
-  "c3f3e8be67d68cf9": "Tentar novamente",
-  "3f26df4c4183171b": "Tentando novamente…",
-  "c2ad0a7fa1f605a6": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "outro agente",
-        "other": [["count"], " outros agentes"]
-      }
-    ]
-  ],
-  "52b9404fbbfe3839": "trabalho em segundo plano",
-  "036266c44af1f770": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Pausado, mas isto ainda está em execução: ", ["names"], ". Tente novamente."],
-        "other": ["Pausado, mas estes ainda estão em execução: ", ["names"], ". Tente novamente."]
-      }
-    ]
-  ],
-  "677d0f330b4d8ca1": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Pausado, mas isto ainda está em execução: ", ["names"], "."],
-        "other": ["Pausado, mas estes ainda estão em execução: ", ["names"], "."]
-      }
-    ]
-  ]
+  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem."
 }

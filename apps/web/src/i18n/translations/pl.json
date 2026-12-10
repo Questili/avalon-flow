@@ -3653,7 +3653,9 @@
   "7fe4471856cfe9aa": "Coding helpers",
   "5aea5cde51fae956": "Nightly memory pass",
   "aa73349157e5ca67": "Other work",
+  "61afec83d0cc1f92": "Zaktualizuj Avalon Flow, aby zobaczyć tę kartę.",
   "8824f67a27e92e6e": ["Nic nowego do zgłoszenia (", ["at"], ")."],
+  "c269e209043238c5": "Pokaż więcej",
   "924b3f7a279da83f": ["Zmieniono po przeczytaniu: ", ["source"]],
   "5558452323257b22": "Right away",
   "85595fb4aeaf441b": "After 6 hours",
@@ -3686,6 +3688,138 @@
         "many": [["count"], " pól"],
         "one": [["count"], " pole"],
         "other": [["count"], " pól"]
+      }
+    ]
+  ],
+  "75b52e7f68bb0432": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Ten e-mail wyszedł ",
+          ["time"],
+          " i jest w wysłanych na koncie; zaznaczenie i potwierdzenie wyśle drugą kopię."
+        ],
+        "today": [
+          "Ten e-mail wyszedł o ",
+          ["time"],
+          " i jest w wysłanych na koncie; zaznaczenie i potwierdzenie wyśle drugą kopię."
+        ]
+      }
+    ]
+  ],
+  "12fc5a5e45b8a917": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "E-mail „",
+          ["subject"],
+          "” wyszedł ",
+          ["time"],
+          " i jest w wysłanych na koncie; zaznaczenie i potwierdzenie wyśle drugą kopię."
+        ],
+        "today": [
+          "E-mail „",
+          ["subject"],
+          "” wyszedł o ",
+          ["time"],
+          " i jest w wysłanych na koncie; zaznaczenie i potwierdzenie wyśle drugą kopię."
+        ]
+      }
+    ]
+  ],
+  "8e4790361b73c0f5": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "E-mail „",
+          ["subject"],
+          "” do ",
+          ["to"],
+          " wyszedł ",
+          ["time"],
+          " i jest w wysłanych na koncie; zaznaczenie i potwierdzenie wyśle drugą kopię."
+        ],
+        "today": [
+          "E-mail „",
+          ["subject"],
+          "” do ",
+          ["to"],
+          " wyszedł o ",
+          ["time"],
+          " i jest w wysłanych na koncie; zaznaczenie i potwierdzenie wyśle drugą kopię."
+        ]
+      }
+    ]
+  ],
+  "d2d223cfb7a75b2d": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Wcześniejsza próba wysłania tego e-maila ",
+          ["time"],
+          " mogła już wyjść. Sprawdź wysłane na koncie, zanim potwierdzisz."
+        ],
+        "today": [
+          "Wcześniejsza próba wysłania tego e-maila o ",
+          ["time"],
+          " mogła już wyjść. Sprawdź wysłane na koncie, zanim potwierdzisz."
+        ]
+      }
+    ]
+  ],
+  "042511628310f0be": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "E-mail „",
+          ["subject"],
+          "” ",
+          ["time"],
+          " mógł już wyjść. Sprawdź wysłane na koncie, zanim potwierdzisz."
+        ],
+        "today": [
+          "E-mail „",
+          ["subject"],
+          "” o ",
+          ["time"],
+          " mógł już wyjść. Sprawdź wysłane na koncie, zanim potwierdzisz."
+        ]
+      }
+    ]
+  ],
+  "5fb930be6c310506": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "E-mail „",
+          ["subject"],
+          "” do ",
+          ["to"],
+          " ",
+          ["time"],
+          " mógł już wyjść. Sprawdź wysłane na koncie, zanim potwierdzisz."
+        ],
+        "today": [
+          "E-mail „",
+          ["subject"],
+          "” do ",
+          ["to"],
+          " o ",
+          ["time"],
+          " mógł już wyjść. Sprawdź wysłane na koncie, zanim potwierdzisz."
+        ]
       }
     ]
   ],
@@ -4199,7 +4333,6 @@
   "bc85f8ac74fbe2e7": "Poproś właściciela lub współwłaściciela o włączenie Klientów dla ciebie.",
   "7492fd301af0b2f8": "Przeciągnij kartę do innej kolumny albo naciśnij Shift i strzałkę, aby ją przenieść.",
   "f1a92226021b1db2": "Prywatne",
-  "c269e209043238c5": "Pokaż więcej",
   "d453bcb723e74fdf": "Zaktualizuj Avalon Flow, aby zobaczyć tę część.",
   "c0efcb6ab9159a8f": "Tego nie ma w tej przestrzeni.",
   "7c3c66ec1700c36c": "Wygrane i przegrane",
@@ -4218,6 +4351,41 @@
   "401c73a6f27db756": "Nie udało się wczytać, jak idą deale",
   "27b90497293caf28": "Nie udało się wczytać tego, co słyszymy",
   "feb78818de3e0a2c": "Dla tego wyboru nie ma deali do policzenia. Wyczyść go, aby zobaczyć deale wszystkich.",
+  "c3f3e8be67d68cf9": "Spróbuj ponownie",
+  "3f26df4c4183171b": "Ponawianie…",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "jeszcze jeden agent",
+        "few": [["count"], " inni agenci"],
+        "many": [["count"], " innych agentów"],
+        "other": [["count"], " innych agentów"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "praca w tle",
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Wstrzymano, ale nadal działa: ", ["names"], "."],
+        "other": ["Wstrzymano, ale nadal działają: ", ["names"], "."]
+      }
+    ]
+  ],
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Wstrzymano, ale nadal działa: ", ["names"], ". Spróbuj ponownie."],
+        "other": ["Wstrzymano, ale nadal działają: ", ["names"], ". Spróbuj ponownie."]
+      }
+    ]
+  ],
   "f53c9ccd93f89ca4": "Zatrzymać agentów w tym czacie?",
   "55557f4866d7f245": ["Zatrzymać: ", ["name"], "?"],
   "faa5aaa4d6ba348c": "To zatrzymuje tylko agentów, którzy pracują w tym czacie. Nie dotyczy osób tutaj ani ich wiadomości.",
@@ -25525,40 +25693,5 @@
   "8a7fde7c3ead39fc": "Przewodnik przeglądu gotowy",
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
-  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
-  "c3f3e8be67d68cf9": "Spróbuj ponownie",
-  "3f26df4c4183171b": "Ponawianie…",
-  "c2ad0a7fa1f605a6": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "jeszcze jeden agent",
-        "few": [["count"], " inni agenci"],
-        "many": [["count"], " innych agentów"],
-        "other": [["count"], " innych agentów"]
-      }
-    ]
-  ],
-  "52b9404fbbfe3839": "praca w tle",
-  "036266c44af1f770": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Wstrzymano, ale nadal działa: ", ["names"], ". Spróbuj ponownie."],
-        "other": ["Wstrzymano, ale nadal działają: ", ["names"], ". Spróbuj ponownie."]
-      }
-    ]
-  ],
-  "677d0f330b4d8ca1": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Wstrzymano, ale nadal działa: ", ["names"], "."],
-        "other": ["Wstrzymano, ale nadal działają: ", ["names"], "."]
-      }
-    ]
-  ]
+  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu"
 }

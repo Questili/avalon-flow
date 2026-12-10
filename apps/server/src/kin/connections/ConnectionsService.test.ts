@@ -4523,7 +4523,7 @@ describe("KinConnections accounts", () => {
           service: "microsoft",
           client: { clientId: MICROSOFT_APP },
         });
-        vendor.vendor.scope = "openid offline_access User.Read Mail.Read Mail.Send";
+        vendor.vendor.scope = "openid offline_access User.Read Mail.Read Mail.ReadWrite Mail.Send";
         const outlook = yield* connections.signInStart(owner, {
           orgId,
           service: "microsoft",
@@ -5261,7 +5261,7 @@ describe("KinConnections Microsoft", () => {
           client: { clientId: MICROSOFT_APP },
         });
         vendor.vendor.scope =
-          "openid offline_access User.Read Mail.Read Mail.Send Calendars.ReadWrite";
+          "openid offline_access User.Read Mail.Read Mail.ReadWrite Mail.Send Calendars.ReadWrite";
         const started = yield* connections.signInStart(owner, {
           orgId,
           service: "microsoft",

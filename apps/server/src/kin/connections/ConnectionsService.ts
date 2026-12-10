@@ -202,6 +202,7 @@ import { credentialForms } from "./Inbound.ts";
 import {
   ACROSS_ACCOUNTS,
   ALWAYS_ASK_MAIL_TOOLS,
+  LEFT_DRAFT,
   MAIL_SEND_TOOL_NAMES,
   MAIL_TOOL,
   SOLO_ALLOWED_CALENDAR_TOOLS,
@@ -1740,6 +1741,8 @@ const make = Effect.gen(function* () {
    * A token refused with a 401 gets one forced refresh and one more send (`signInRefused`, the
    * one exception in the rule for writes); refused again, the owner signs in again.
    */
+  /** A draft left behind, said again whatever else the outcome says instead of the error. */
+  const strayDraft = (message: string) => (message.includes(LEFT_DRAFT) ? LEFT_DRAFT : "");
   const withSignIn = <A, E>(
     orgId: KinOrgId,
     row: ConnectionRow,
@@ -5696,6 +5699,13 @@ const make = Effect.gen(function* () {
     if (!samePeople) return false;
     if (a.mail.threadId !== b.mail.threadId) return false;
     if (a.mail.threadId !== null) return true;
+    // Untied, other documents make another mail; a newer version of the same one does not.
+    const files = (side: MailSide) =>
+      side.mail.attachments
+        .map((file) => file.recordId)
+        .toSorted()
+        .join("\n");
+    if (files(a) !== files(b)) return false;
     const cc = audienceOf({ to: a.mail.cc, cc: [] });
     const theirCc = audienceOf({ to: b.mail.cc, cc: [] });
     return (
@@ -7342,12 +7352,18 @@ const make = Effect.gen(function* () {
     reason: string,
   ) {
     const below = /(?:A fresh card is below\.|The same mail is below[^.]*\.)$/u;
-    if (!below.test(reason)) return reason;
-    const { prepared, mail, kept } = yield* freshMail(orgId, stale);
+    const confirmBelow = / before you confirm the same mail below\.$/u;
+    if (!below.test(reason) && !confirmBelow.test(reason)) return reason;
+    // Only words: a mail that can't be read back keeps the outcome as it was.
+    const fresh = yield* Effect.result(freshMail(orgId, stale));
+    if (fresh._tag === "Failure") return reason;
+    const { prepared, mail, kept } = fresh.success;
     const tooBig = mail === undefined ? undefined : oversize(mail, shownMail(prepared, kept));
-    return tooBig === undefined
-      ? reason
-      : reason.replace(below, `It can't come back as it is now. ${tooBig}`);
+    if (tooBig === undefined) return reason;
+    const gone = `It can't come back as it is now. ${tooBig}`;
+    return below.test(reason)
+      ? reason.replace(below, gone)
+      : reason.replace(confirmBelow, ` before sending it again. ${gone}`);
   }, settle);
   const freshAsk = Effect.fn("KinConnections.freshAsk")(function* (
     orgId: KinOrgId,
@@ -7842,7 +7858,7 @@ const make = Effect.gen(function* () {
         return yield* finish(
           true,
           "failed",
-          `${ended === "not_sent" ? "Avalon Flow couldn't send it." : message} ${REPLACED_SINCE}`,
+          `${ended === "not_sent" ? "Avalon Flow couldn't send it." : message} ${REPLACED_SINCE}${strayDraft(message)}`,
           null,
         );
       // Too big for its provider is final: the same mail would be refused again, so no card.
@@ -7852,7 +7868,9 @@ const make = Effect.gen(function* () {
         return yield* finish(
           true,
           "failed",
-          ours || rule === undefined ? message : refusedAsTooBig(rule, prepared),
+          ours || rule === undefined
+            ? message
+            : `${refusedAsTooBig(rule, prepared)}${strayDraft(message)}`,
           null,
         );
       }

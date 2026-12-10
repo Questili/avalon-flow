@@ -7536,6 +7536,7 @@
   "7fe4471856cfe9aa": "Coding helpers",
   "5aea5cde51fae956": "Nightly memory pass",
   "aa73349157e5ca67": "Other work",
+  "61afec83d0cc1f92": "Update Avalon Flow to see this card.",
   "8824f67a27e92e6e": ["Nothing new to report at ", ["at"], "."],
   "924b3f7a279da83f": ["Changed after reading: ", ["source"]],
   "5558452323257b22": "Right away",
@@ -7564,6 +7565,138 @@
       {
         "one": [["count"], " field"],
         "other": [["count"], " fields"]
+      }
+    ]
+  ],
+  "75b52e7f68bb0432": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "This mail went on ",
+          ["time"],
+          " and is in the account's sent mail; ticking and confirming sends a second copy."
+        ],
+        "today": [
+          "This mail went at ",
+          ["time"],
+          " and is in the account's sent mail; ticking and confirming sends a second copy."
+        ]
+      }
+    ]
+  ],
+  "12fc5a5e45b8a917": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "A mail “",
+          ["subject"],
+          "” went on ",
+          ["time"],
+          " and is in the account's sent mail; ticking and confirming sends a second copy."
+        ],
+        "today": [
+          "A mail “",
+          ["subject"],
+          "” went at ",
+          ["time"],
+          " and is in the account's sent mail; ticking and confirming sends a second copy."
+        ]
+      }
+    ]
+  ],
+  "8e4790361b73c0f5": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "A mail “",
+          ["subject"],
+          "” to ",
+          ["to"],
+          " went on ",
+          ["time"],
+          " and is in the account's sent mail; ticking and confirming sends a second copy."
+        ],
+        "today": [
+          "A mail “",
+          ["subject"],
+          "” to ",
+          ["to"],
+          " went at ",
+          ["time"],
+          " and is in the account's sent mail; ticking and confirming sends a second copy."
+        ]
+      }
+    ]
+  ],
+  "d2d223cfb7a75b2d": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "An earlier try at this mail on ",
+          ["time"],
+          " may already have gone. Check the account's sent mail before you confirm."
+        ],
+        "today": [
+          "An earlier try at this mail at ",
+          ["time"],
+          " may already have gone. Check the account's sent mail before you confirm."
+        ]
+      }
+    ]
+  ],
+  "042511628310f0be": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "A mail “",
+          ["subject"],
+          "” on ",
+          ["time"],
+          " may already have gone. Check the account's sent mail before you confirm."
+        ],
+        "today": [
+          "A mail “",
+          ["subject"],
+          "” at ",
+          ["time"],
+          " may already have gone. Check the account's sent mail before you confirm."
+        ]
+      }
+    ]
+  ],
+  "5fb930be6c310506": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "A mail “",
+          ["subject"],
+          "” to ",
+          ["to"],
+          " on ",
+          ["time"],
+          " may already have gone. Check the account's sent mail before you confirm."
+        ],
+        "today": [
+          "A mail “",
+          ["subject"],
+          "” to ",
+          ["to"],
+          " at ",
+          ["time"],
+          " may already have gone. Check the account's sent mail before you confirm."
+        ]
       }
     ]
   ],
@@ -8053,6 +8186,39 @@
   "401c73a6f27db756": "Couldn't load how deals are going",
   "27b90497293caf28": "Couldn't load what we hear",
   "feb78818de3e0a2c": "No deals to count for this choice. Clear it to see everyone's.",
+  "c3f3e8be67d68cf9": "Try again",
+  "3f26df4c4183171b": "Trying again…",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "another agent",
+        "other": [["count"], " other agents"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "background work",
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Paused, but this is still running: ", ["names"], "."],
+        "other": ["Paused, but these are still running: ", ["names"], "."]
+      }
+    ]
+  ],
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Paused, but this is still running: ", ["names"], ". Try again."],
+        "other": ["Paused, but these are still running: ", ["names"], ". Try again."]
+      }
+    ]
+  ],
   "f53c9ccd93f89ca4": "Stop agents in this chat?",
   "55557f4866d7f245": ["Stop ", ["name"], "?"],
   "faa5aaa4d6ba348c": "This only stops agents that are working in this chat. It doesn't affect people here or their messages.",
@@ -14506,38 +14672,5 @@
   "1ab119761e56e578": "Sets both light and dark appearances",
   "24acaf6376f08666": [["theme"], " theme"],
   "fc81bc22e1922b68": [["mode"], " appearance"],
-  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
-  "c3f3e8be67d68cf9": "Try again",
-  "3f26df4c4183171b": "Trying again…",
-  "c2ad0a7fa1f605a6": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "another agent",
-        "other": [["count"], " other agents"]
-      }
-    ]
-  ],
-  "52b9404fbbfe3839": "background work",
-  "036266c44af1f770": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Paused, but this is still running: ", ["names"], ". Try again."],
-        "other": ["Paused, but these are still running: ", ["names"], ". Try again."]
-      }
-    ]
-  ],
-  "677d0f330b4d8ca1": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Paused, but this is still running: ", ["names"], "."],
-        "other": ["Paused, but these are still running: ", ["names"], "."]
-      }
-    ]
-  ]
+  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show."
 }

@@ -14,6 +14,7 @@ import {
   SERIES_INSTANCE_MAX_PAGES,
   isPlainAddress,
   isPrimaryAccount,
+  LEFT_DRAFT,
   type MailAgendaEvent,
   type MailArrival,
   type MailAuthResults,
@@ -41,6 +42,7 @@ import {
   mailFileMimeType,
   mailFileType,
   mailProvider,
+  vendorExchange,
   vendorRequest,
   safeMailFileName,
 } from "./MailTools.ts";
@@ -60,7 +62,8 @@ const MICROSOFT_SERVER: AuthServer = {
   issParameter: false,
   basicOnly: false,
 };
-const MICROSOFT_SEND_SCOPES = ["Mail.Send", "Calendars.ReadWrite"];
+// Mail.ReadWrite: a large mail goes as a draft, its files added one by one, then sent.
+const MICROSOFT_SEND_SCOPES = ["Mail.ReadWrite", "Mail.Send", "Calendars.ReadWrite"];
 const MICROSOFT_SCOPES = [
   "offline_access",
   "openid",
@@ -807,15 +810,21 @@ const sentSince = Effect.fn("KinMicrosoft.sentSince")(function* (
 /** Graph takes one request of up to 4 MB: a MIME message goes base64'd in it. */
 const REQUEST_BYTES = 4 * 1024 * 1024;
 const base64Length = (bytes: number) => Math.ceil(bytes / 3) * 4;
-/** A file under 3 MB goes in one POST; from 3 MB, through an upload session (Graph's rule). */
-const SESSION_FROM = 3 * 1024 * 1024;
+/**
+ * A file under 3 MB goes in one POST; from 3 MB, through an upload session (Graph's rule, in
+ * decimal: under 3,000,000 bytes its base64 and JSON stay under the 4 MB request).
+ */
+const SESSION_FROM = 3_000_000;
 /** Each piece of an upload: under Graph's 4 MB a request, and a multiple of 320 KiB. */
 const PIECE_BYTES = 10 * 320 * 1024;
 
-/** A failure before the send itself: nothing left, so the same mail may be confirmed again. */
-const notSent = (error: KinGatewayError, more = "") =>
+/**
+ * A failure before the send itself: nothing left, so the same mail may be confirmed again. With
+ * `final`, it is not tried again either, not even after a fresh sign-in.
+ */
+const notSent = (error: KinGatewayError, more = "", final = false) =>
   new KinGatewayError({
-    reason: error.reason,
+    reason: final && error.reason === "key_refused" ? "unreachable" : error.reason,
     message: `${error.message}${more}`,
     ...(error.status === undefined ? {} : { status: error.status }),
     ...(error.retryAfter === undefined ? {} : { retryAfter: error.retryAfter }),
@@ -834,10 +843,9 @@ const nextFrom = (answer: unknown) => {
 };
 
 /**
- * One file through an upload session, piece by piece. The upload URL carries its own sign-in, so
- * it lives in this call's memory only: no bearer token goes with it, its requests are not
- * traced, and no error, log or row ever holds it. A piece cut off goes again from where Outlook
- * last said it stopped, once for each place it stopped; the session's own expiry ends the rest.
+ * One file through an upload session, each piece from where Outlook says it stands. The upload
+ * URL is its own sign-in: no bearer token, no tracing, never in an error, log or row. A cut-off
+ * piece asks the session where it stands, once per place. The draft is read back after.
  */
 const uploadFile = Effect.fnUntraced(function* (
   http: HttpClient.HttpClient,
@@ -860,16 +868,23 @@ const uploadFile = Effect.fnUntraced(function* (
   if (uploadUrl === undefined || !uploadUrl.startsWith("https://"))
     return yield* failure("protocol", `Outlook gave no place to upload ${file.name}.`);
   const total = file.bytes.byteLength;
-  // Its words could echo the URL: an upload's refusal is said in Avalon Flow's alone.
+  // Its words could echo the URL, and its sign-in is the URL's, never the account's: an upload's
+  // refusal is said in Avalon Flow's words alone, and never asks for a fresh sign-in.
   const plain = (error: KinGatewayError, message: string) =>
     new KinGatewayError({
-      reason: error.reason,
+      reason: error.reason === "key_refused" ? "unreachable" : error.reason,
       message,
       ...(error.status === undefined ? {} : { status: error.status }),
       ...(error.retryAfter === undefined ? {} : { retryAfter: error.retryAfter }),
     });
-  let from = nextFrom(session) ?? 0;
-  let retried = -1;
+  const lost = failure("protocol", `Outlook lost track of the upload of ${file.name}.`);
+  const exchange = (request: HttpClientRequest.HttpClientRequest) =>
+    vendorExchange(MICROSOFT, http, request, uploadUrl).pipe(
+      Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
+      Effect.result,
+    );
+  const asked = new Set<number>();
+  let from = 0;
   while (from < total) {
     const to = Math.min(from + PIECE_BYTES, total);
     const piece = HttpClientRequest.put(uploadUrl).pipe(
@@ -877,66 +892,138 @@ const uploadFile = Effect.fnUntraced(function* (
       HttpClientRequest.setHeader("content-range", `bytes ${from}-${to - 1}/${total}`),
       HttpClientRequest.bodyUint8Array(file.bytes.subarray(from, to), "application/octet-stream"),
     );
-    const answered = yield* vendorRequest(MICROSOFT, http, piece, uploadUrl).pipe(
-      Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
-      Effect.result,
-    );
-    if (answered._tag === "Failure") {
-      const error = answered.failure;
-      const cutOff = error.status === undefined || error.status >= 500;
-      if (cutOff && retried !== from) {
-        retried = from;
-        continue;
-      }
-      return yield* plain(
-        error,
-        error.status === 413
-          ? `Outlook refused ${file.name} as too big (HTTP 413).`
-          : error.status === 429
-            ? `Outlook asked Avalon Flow to slow down while uploading ${file.name} (429).`
-            : error.status === 404 || error.status === 403 || error.status === 410
-              ? `Outlook no longer took the upload of ${file.name}; its upload window may have closed (HTTP ${error.status}).`
-              : cutOff
-                ? `The upload of ${file.name} to Outlook stopped twice at the same place.`
-                : `Outlook refused the upload of ${file.name} (HTTP ${error.status}).`,
-      );
+    const answered = yield* exchange(piece);
+    if (answered._tag === "Success") {
+      const { status, body } = answered.success;
+      const next = nextFrom(body);
+      // The last piece is answered 201 Created, its body empty: the session took the file.
+      if (to === total && next === undefined && (status === 200 || status === 201)) return;
+      if (next === undefined || next <= from || next > total) return yield* lost;
+      from = next;
+      continue;
     }
-    // The last piece's answer is empty (201 Created): the file is on the draft.
-    if (answered.success === undefined) return;
-    const next = nextFrom(answered.success);
-    if (next === undefined || next <= from)
-      return yield* failure("protocol", `Outlook lost track of the upload of ${file.name}.`);
-    from = next;
+    const error = answered.failure;
+    const cutOff = error.status === undefined || error.status >= 500 || error.status === 416;
+    if (cutOff && !asked.has(from)) {
+      asked.add(from);
+      const stands = yield* exchange(
+        HttpClientRequest.get(uploadUrl).pipe(HttpClientRequest.acceptJson),
+      );
+      // A session gone once its last piece arrived, or one missing nothing, holds the whole file.
+      if (stands._tag === "Failure" && stands.failure.status === 404 && to === total) return;
+      if (stands._tag === "Failure")
+        return yield* plain(
+          stands.failure,
+          `The upload of ${file.name} to Outlook was cut off, and Outlook couldn't say how much of it arrived.`,
+        );
+      if (list(field(stands.success.body, "nextExpectedRanges")).length === 0) return;
+      const next = nextFrom(stands.success.body);
+      if (next === undefined || next >= total) return yield* lost;
+      from = next;
+      continue;
+    }
+    return yield* plain(
+      error,
+      error.status === 413
+        ? `Outlook refused ${file.name} as too big (HTTP 413).`
+        : error.status === 429
+          ? `Outlook asked Avalon Flow to slow down while uploading ${file.name} (429).`
+          : error.status === 401 ||
+              error.status === 403 ||
+              error.status === 404 ||
+              error.status === 410
+            ? `Outlook no longer took the upload of ${file.name}; its upload window may have closed (HTTP ${error.status}).`
+            : cutOff
+              ? `The upload of ${file.name} to Outlook stopped twice at the same place.`
+              : `Outlook refused the upload of ${file.name} (HTTP ${error.status}).`,
+    );
   }
 });
 
 /**
- * A draft, filled and then sent. A refusal for sure removes the draft, so nothing waits in Drafts
- * to go later; a send that may have gone leaves it, for the look in Sent to settle.
+ * Whether the draft holds exactly the card's files, each whole: as many, by the same names, each
+ * at least as big as its bytes (Outlook counts a stored file's size a little over its bytes).
+ */
+const holdsFiles = Effect.fnUntraced(function* (
+  context: Pick<MailContext, "http" | "token">,
+  draft: string,
+  files: ReadonlyArray<OutgoingFile>,
+) {
+  const held: Array<{ readonly name: string; readonly size: number }> = [];
+  let url = `${draft}/attachments`;
+  // Each page holds at least one file, so one more page than files is already too many.
+  for (let page = 0; page <= files.length; page++) {
+    const answer = yield* api(context, url, page === 0 ? { params: { $select: "name,size" } } : {});
+    for (const one of list(field(answer, "value"))) {
+      const size = field(one, "size");
+      held.push({
+        name: text(field(one, "name")) ?? "",
+        size: typeof size === "number" ? size : -1,
+      });
+    }
+    const next = nextPage(answer);
+    if (next === null) break;
+    url = next;
+  }
+  const byName = (a: { readonly name: string }, b: { readonly name: string }) =>
+    a.name.localeCompare(b.name);
+  const wanted = files
+    .map((file) => ({ name: file.name, size: file.bytes.byteLength }))
+    .toSorted((a, b) => byName(a, b) || a.size - b.size);
+  const got = held.toSorted((a, b) => byName(a, b) || a.size - b.size);
+  const missing = wanted.filter(
+    (file, at) => got[at]?.name !== file.name || (got[at]?.size ?? -1) < file.size,
+  );
+  return got.length === wanted.length && missing.length === 0
+    ? undefined
+    : (missing.length === 0 ? wanted : missing).map((file) => file.name);
+});
+
+/**
+ * A draft, filled, read back and then sent. Anything short of every file whole on it removes the
+ * draft and sends nothing. A refusal for sure removes it too, so nothing waits in Drafts to go
+ * later; a send that may have gone leaves it, for the look in Sent to settle. A draft that could
+ * not be removed is said, and that send is never tried again, so no second draft joins it.
  */
 const sendDraft = Effect.fnUntraced(function* (
   http: HttpClient.HttpClient,
   token: string,
   id: string,
-  fill: Effect.Effect<void, KinGatewayError>,
+  files: ReadonlyArray<OutgoingFile>,
 ) {
   const context = { http, token };
   const draft = `${GRAPH}/messages/${encodeURIComponent(id)}`;
   const removed = api(context, draft, { method: "DELETE" }).pipe(
-    Effect.as(""),
-    Effect.orElseSucceed(
-      () =>
-        " Avalon Flow couldn't remove the unsent draft from Outlook's Drafts; delete it there so it doesn't go by mistake.",
-    ),
+    Effect.as(true),
+    Effect.orElseSucceed(() => false),
   );
-  yield* fill.pipe(
-    Effect.catch((error) =>
-      Effect.flatMap(removed, (more) => Effect.fail(notSent(error, ` Nothing was sent.${more}`))),
-    ),
-  );
+  const unsent = (error: KinGatewayError, more: string) =>
+    Effect.flatMap(removed, (gone) =>
+      Effect.fail(notSent(error, gone ? more : `${more}${LEFT_DRAFT}`, !gone)),
+    );
+  if (files.length > 0) {
+    yield* attachAll(http, token, id, files).pipe(
+      Effect.catch((error) => unsent(error, " Nothing was sent.")),
+    );
+    const short = yield* holdsFiles(context, draft, files).pipe(
+      Effect.catch((error) =>
+        unsent(error, " Avalon Flow couldn't check the draft's files, so nothing was sent."),
+      ),
+    );
+    if (short !== undefined)
+      return yield* unsent(
+        failure(
+          "protocol",
+          `Outlook didn't keep every file whole on the draft (${short.join(", ")}).`,
+        ),
+        " Nothing was sent.",
+      );
+  }
   yield* api(context, `${draft}/send`, { method: "POST" }).pipe(
     Effect.catchIf(refusedForSure, (error) =>
-      Effect.flatMap(removed, (more) => Effect.fail(more === "" ? error : notSent(error, more))),
+      Effect.flatMap(removed, (gone) =>
+        Effect.fail(gone ? error : notSent(error, LEFT_DRAFT, true)),
+      ),
     ),
   );
 });
@@ -958,7 +1045,11 @@ const attachAll = (
               "@odata.type": "#microsoft.graph.fileAttachment",
               name: file.name,
               contentType: file.mimeType,
-              contentBytes: Buffer.from(file.bytes).toString("base64"),
+              contentBytes: Buffer.from(
+                file.bytes.buffer,
+                file.bytes.byteOffset,
+                file.bytes.byteLength,
+              ).toString("base64"),
             },
           })
         : uploadFile(http, token, `${GRAPH}/messages/${encodeURIComponent(id)}`, file),
@@ -980,7 +1071,7 @@ const sendMessage = Effect.fn("KinMicrosoft.sendMessage")(function* (
   const apart =
     message.apart !== undefined &&
     message.apart.files.length > 0 &&
-    base64Length(message.apart.size.mime) > REQUEST_BYTES
+    base64Length(message.size.mime) > REQUEST_BYTES
       ? message.apart
       : undefined;
   const answered =
@@ -1008,7 +1099,10 @@ const sendMessage = Effect.fn("KinMicrosoft.sendMessage")(function* (
               "Avalon Flow couldn't find the message this reply answers.",
             );
           return id;
-        });
+        }).pipe(
+          // Only a look so far: nothing can have gone.
+          Effect.mapError((error) => notSent(error, " Nothing was sent.")),
+        );
   if (answered !== undefined && apart === undefined) {
     yield* api(context, `${GRAPH}/messages/${encodeURIComponent(answered)}/reply`, {
       method: "POST",
@@ -1027,12 +1121,7 @@ const sendMessage = Effect.fn("KinMicrosoft.sendMessage")(function* (
   const id = text(field(draft, "id"));
   if (id === undefined)
     return yield* failure("protocol", "Microsoft didn't keep the mail to send.");
-  yield* sendDraft(
-    http,
-    token,
-    id,
-    apart === undefined ? Effect.void : attachAll(http, token, id, apart.files),
-  );
+  yield* sendDraft(http, token, id, apart === undefined ? [] : apart.files);
   return {
     messageId: null,
     threadId: text(field(draft, "conversationId")) ?? message.threadId,

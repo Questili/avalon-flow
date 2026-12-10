@@ -4,6 +4,7 @@ import * as NodeCrypto from "node:crypto";
 import { capText } from "../text.ts";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
+import * as Stream from "effect/Stream";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
@@ -559,10 +560,12 @@ const sentSince = Effect.fn("KinGoogle.sentSince")(function* (
         sentAt,
         to: headerValues(message, "To").flatMap(addressesIn),
         cc: headerValues(message, "Cc").flatMap(addressesIn),
-        subject: (header(message, "Subject") ?? "").replace(
-          /=\?utf-8\?b\?([A-Za-z0-9+/]+={0,2})\?=/gi,
-          (_, encoded: string) => Buffer.from(encoded, "base64").toString("utf8"),
-        ),
+        // Encoded words side by side are one text (RFC 2047 6.2): the space between them goes.
+        subject: (header(message, "Subject") ?? "")
+          .replace(/\?=\s+=\?/g, "?==?")
+          .replace(/=\?utf-8\?b\?([A-Za-z0-9+/]+={0,2})\?=/gi, (_, encoded: string) =>
+            Buffer.from(encoded, "base64").toString("utf8"),
+          ),
       };
     }),
     { concurrency: 5 },
@@ -595,14 +598,27 @@ const sendMessage = Effect.fn("KinGoogle.sendMessage")(function* (
 ) {
   const boundary = uploadBoundary();
   const frame = uploadFrame(boundary, message.threadId);
+  const head = Buffer.from(frame.head);
+  const tail = Buffer.from(frame.tail);
+  // The message goes as it is built, a piece at a time, so a large one is never held whole.
+  const body = Stream.suspend(() =>
+    Stream.fromIterable(
+      (function* () {
+        yield head;
+        yield* message.chunks();
+        yield tail;
+      })(),
+      { chunkSize: 1 },
+    ),
+  );
   const request = HttpClientRequest.post(GMAIL_UPLOAD).pipe(
     HttpClientRequest.setUrlParams({ uploadType: "multipart" }),
     HttpClientRequest.acceptJson,
     HttpClientRequest.bearerToken(token),
-    HttpClientRequest.bodyUint8Array(
-      Buffer.concat([Buffer.from(frame.head), Buffer.from(message.raw), Buffer.from(frame.tail)]),
-      `multipart/related; boundary=${boundary}`,
-    ),
+    HttpClientRequest.bodyStream(body, {
+      contentType: `multipart/related; boundary=${boundary}`,
+      contentLength: head.byteLength + message.size.mime + tail.byteLength,
+    }),
   );
   const sent = yield* vendorRequest(GOOGLE, http, request, token);
   return {

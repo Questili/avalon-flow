@@ -71,7 +71,7 @@ import {
 
 export const KIN_MISSING_CARD_TEXT = "This card hasn't loaded yet.";
 /** A card this build can't read: newer than the app, so never drawn empty. */
-export const KIN_UPDATE_CARD_TEXT = "Update Avalon Flow to see this card.";
+export const KIN_UPDATE_CARD_TEXT = msg("Update Avalon Flow to see this card.");
 
 type TaskStatus = KinTaskCardState["status"];
 
@@ -531,16 +531,16 @@ const PLAIN_FIELDS = ["title", "text", "summary", "body"] as const;
  * A card this build can't read says what it would have: the first plain words its state carries.
  * With none (a send card from a newer host has none), it says to update, never drawing empty.
  */
-function unknown(widget: KinWidget): KinCardView {
+function unknown(widget: KinWidget, resolve: M): KinCardView {
   const state: unknown = widget.state;
   if (typeof state !== "object" || state === null)
-    return { kind: "unknown", text: KIN_UPDATE_CARD_TEXT };
+    return { kind: "unknown", text: resolve(KIN_UPDATE_CARD_TEXT) };
   for (const field of PLAIN_FIELDS) {
     const value: unknown = Reflect.get(state, field);
     const text = typeof value === "string" ? clamp(value, 280) : "";
     if (text !== "") return { kind: "unknown", text };
   }
-  return { kind: "unknown", text: KIN_UPDATE_CARD_TEXT };
+  return { kind: "unknown", text: resolve(KIN_UPDATE_CARD_TEXT) };
 }
 
 /**
@@ -612,7 +612,7 @@ function kinLiveCardView(
   resolve: M,
 ): KinCardView {
   if (widget === undefined) return { kind: "missing" };
-  if (widget.widgetClass !== "native") return unknown(widget);
+  if (widget.widgetClass !== "native") return unknown(widget, resolve);
   switch (widget.type) {
     case "task": {
       const state = decodeTaskState(widget.state);
@@ -621,94 +621,98 @@ function kinLiveCardView(
             kind: "task",
             task: kinTaskCardView(state.value, hostEnvironmentId, isKnownEnvironment, modelName),
           }
-        : unknown(widget);
+        : unknown(widget, resolve);
     }
     case "deferral": {
       const deferral = kinDeferralCardView(widget, undefined, ownerLevel, viewer);
-      return deferral === null ? unknown(widget) : { kind: "deferral", deferral };
+      return deferral === null ? unknown(widget, resolve) : { kind: "deferral", deferral };
     }
     case "reminder": {
       const deferral = kinReminderCardView(widget, undefined, ownerLevel, viewer);
-      return deferral === null ? unknown(widget) : { kind: "deferral", deferral };
+      return deferral === null ? unknown(widget, resolve) : { kind: "deferral", deferral };
     }
     case "scheduled_task": {
       const deferral = kinScheduledTaskCardView(widget, undefined, resolve);
-      return deferral === null ? unknown(widget) : { kind: "deferral", deferral };
+      return deferral === null ? unknown(widget, resolve) : { kind: "deferral", deferral };
     }
     case "choice": {
       const choice = kinChoiceCardView(widget, undefined, resolve);
-      return choice === null ? unknown(widget) : { kind: "choice", choice };
+      return choice === null ? unknown(widget, resolve) : { kind: "choice", choice };
     }
     case "country": {
       const country = kinCountryCardView(widget);
-      return country === null ? unknown(widget) : { kind: "country", country };
+      return country === null ? unknown(widget, resolve) : { kind: "country", country };
     }
     case "chart": {
       const chart = kinChartCardView(widget);
-      return chart === null ? unknown(widget) : { kind: "chart", chart };
+      return chart === null ? unknown(widget, resolve) : { kind: "chart", chart };
     }
     case "visual": {
       const visual = decodeVisual(widget.state);
       return Option.isSome(visual)
         ? { kind: "visual", orgId: widget.orgId, visual: visual.value }
-        : unknown(widget);
+        : unknown(widget, resolve);
     }
     case "routine": {
       const card = decodeRoutine(widget.state);
       return Option.isSome(card)
         ? { kind: "digest", digest: kinRoutineView(card.value) }
-        : unknown(widget);
+        : unknown(widget, resolve);
     }
     case "approval": {
       const approval = kinApprovalWidgetView(widget);
-      return approval === null ? unknown(widget) : { kind: "approval", approval };
+      return approval === null ? unknown(widget, resolve) : { kind: "approval", approval };
     }
     case KIN_DOC_CARD: {
       const doc = kinDocCardView(widget);
-      return doc === null ? unknown(widget) : { kind: "doc", doc };
+      return doc === null ? unknown(widget, resolve) : { kind: "doc", doc };
     }
     case KIN_STATEMENT_REVIEW_CARD: {
       const review = kinStatementReviewView(widget);
-      return review === null ? unknown(widget) : { kind: "statement_review", review };
+      return review === null ? unknown(widget, resolve) : { kind: "statement_review", review };
     }
     case KIN_STATEMENT_PASSWORD_CARD: {
       const password = kinStatementPasswordView(widget);
-      return password === null ? unknown(widget) : { kind: "statement_password", password };
+      return password === null
+        ? unknown(widget, resolve)
+        : { kind: "statement_password", password };
     }
     case KIN_SECRET_REQUEST_CARD: {
       const item = decodeSecretRequest(widget.state);
-      return Option.isSome(item) ? { kind: "secret_request", item: item.value } : unknown(widget);
+      return Option.isSome(item)
+        ? { kind: "secret_request", item: item.value }
+        : unknown(widget, resolve);
     }
     case KIN_BILL_BATCH_CARD: {
       const bills = kinBillBatchCardView(widget);
-      return bills === null ? unknown(widget) : { kind: "bill_batch", bills };
+      return bills === null ? unknown(widget, resolve) : { kind: "bill_batch", bills };
     }
     case KIN_MONEY_IN_CHECK_CARD: {
       const check = kinMoneyInCheckView(widget);
-      return check === null ? unknown(widget) : { kind: "money_in_check", check };
+      return check === null ? unknown(widget, resolve) : { kind: "money_in_check", check };
     }
     case KIN_MEMORY_CHANGES_CARD: {
       const changes = kinMemoryChangesView(widget);
-      return changes === null ? unknown(widget) : { kind: "memory_changes", changes };
+      return changes === null ? unknown(widget, resolve) : { kind: "memory_changes", changes };
     }
     case KIN_SOCIAL_WEEK_CARD: {
       const week = kinSocialWeekView(widget);
-      return week === null ? unknown(widget) : { kind: "social_week", week };
+      return week === null ? unknown(widget, resolve) : { kind: "social_week", week };
     }
     case KIN_SOCIAL_PACK_CARD: {
       const pack = kinSocialPackView(widget);
-      return pack === null ? unknown(widget) : { kind: "social_pack", pack };
+      return pack === null ? unknown(widget, resolve) : { kind: "social_pack", pack };
     }
     case KIN_HOST_TROUBLE_CARD:
       return kinHostTroubleCardView(widget, String) === null
-        ? unknown(widget)
+        ? unknown(widget, resolve)
         : { kind: "host_trouble", widget };
     case KIN_MAIL_RULE_CARD_TYPE:
       return kinMailRuleCardView(widget, { nowMs: 0 }) === null
-        ? unknown(widget)
+        ? unknown(widget, resolve)
         : { kind: "mail_rule", widget };
     default:
-      return unknown(widget);
+      return unknown(widget, resolve);
   }
 }
 

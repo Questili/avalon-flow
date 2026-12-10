@@ -7,6 +7,7 @@ import {
   type KinWidget,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
+import { mFallback, type M, type Msg } from "gt-i18n";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -143,6 +144,19 @@ describe("kinCardView", () => {
       kind: "unknown",
       text: KIN_UPDATE_CARD_TEXT,
     });
+    // In the reader's language.
+    expect(
+      kinCardView(
+        widget({ type: "poll", state: { options: [] } }),
+        HOST,
+        known(),
+        null,
+        undefined,
+        undefined,
+        null,
+        ((message: string | Msg) => `«${mFallback(message)}»`) as M,
+      ),
+    ).toEqual({ kind: "unknown", text: `«${KIN_UPDATE_CARD_TEXT}»` });
     // A send card wider than this build reads, waiting on Confirm: the same, and it still draws
     // in a message with no text of its own.
     const wide = widget({
@@ -1439,6 +1453,10 @@ describe("choice cards", () => {
     expect(kinMayHaveGoneLine({ ...named, seenInSentAt }, tried)).toBe(
       `A mail “Re: Invoice” to anita@orbitdental.example went at ${formatKinWhen(seen, "time")} and is in the account's sent mail; ticking and confirming sends a second copy.`,
     );
+    // Every line goes through the reader's language.
+    const marked = ((message: string | Msg) => `«${mFallback(message)}»`) as M;
+    expect(kinMayHaveGoneLine(named, tried, marked)).toBe(`«${kinMayHaveGoneLine(named, tried)}»`);
+    expect(kinMayHaveGoneLine(tick, tried, marked)).toBe(`«${kinMayHaveGoneLine(tick, tried)}»`);
     expect(kinChoiceAccessibilityLabel(open, null)).toContain("may already have gone");
     // Confirm and Send edited wait for the tick; Cancel never does.
     expect(kinSendCheckPending(open, null, "option-1")).toBe(true);

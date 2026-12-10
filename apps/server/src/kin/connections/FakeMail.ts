@@ -3,6 +3,15 @@ import { capText } from "../text.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import { WEEK_MS } from "../durations.ts";
+import type { OutgoingMail } from "./MailProvider.ts";
+
+/** A whole RFC 822 message as a mail to send, for a test that builds its own. */
+export const wholeMail = (raw: string, threadId: string | null): OutgoingMail => ({
+  raw,
+  chunks: () => [Buffer.from(raw)],
+  size: { mime: Buffer.byteLength(raw), bare: Buffer.byteLength(raw), threadId },
+  threadId,
+});
 
 /**
  * A local mailbox that answers the Gmail, Google token, Microsoft Graph and Microsoft token calls
@@ -152,15 +161,23 @@ const GRAPH = "/v1.0/me";
 const MB = 1024 * 1024;
 /** Graph's most for one request, and its upload sessions' least and most per file. */
 const GRAPH_REQUEST = 4 * MB;
-const SESSION_FROM = 3 * MB;
+const SESSION_FROM = 3_000_000;
 /** Gmail's most for a send through its upload route (`maxSize` of messages.send). */
 const GMAIL_UPLOAD = 36_700_160;
-/** What an Outlook upload piece runs into, in turn: cut off on the line, or answered so. */
+/**
+ * What an Outlook upload piece runs into, in turn: cut off on the line (before or after it was
+ * stored), or answered so. `empty-202` takes the piece but answers with no body; `done-early`
+ * says the file is done and puts what it has on the draft; `drop-file` takes the last piece but
+ * never puts the file on the draft.
+ */
 export type FakeUploadTrouble =
   | "ok"
   | "cut"
   | "cut-after-storing"
   | "expired"
+  | "empty-202"
+  | "done-early"
+  | "drop-file"
   | { readonly status: number; readonly retryAfter?: string };
 
 const json = (body: unknown, status = 200) =>
@@ -258,6 +275,15 @@ const parseMime = (raw: string) => {
   };
 };
 
+/** A header as a sender folds it and Gmail hands it back unfolded: encoded words, a space apart. */
+const encodedWords = (value: string) => {
+  const words: Array<string> = [""];
+  for (const char of value) {
+    if (Buffer.byteLength(words.at(-1)! + char) > 42) words.push("");
+    words[words.length - 1] += char;
+  }
+  return words.map((word) => `=?UTF-8?B?${Buffer.from(word).toString("base64")}?=`).join(" ");
+};
 const sizeOf = (file: FakeMailFile) => Buffer.from(file.data, "base64").length;
 
 export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.now) => {
@@ -794,10 +820,7 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
             payload: {
               headers: headers.map((header) =>
                 header.name === "Subject" && /[^\x20-\x7e]/.test(header.value)
-                  ? {
-                      ...header,
-                      value: `=?UTF-8?B?${Buffer.from(header.value).toString("base64")}?=`,
-                    }
+                  ? { ...header, value: encodedWords(header.value) }
                   : header,
               ),
             },
@@ -1147,6 +1170,17 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
       if (attachmentsOf !== null && request.method === "GET") {
         const message = mine.find((one) => one.id === decodeURIComponent(attachmentsOf[1]!));
         const missing = () => json({ error: { code: "ErrorItemNotFound" } }, 404);
+        const draft = state.drafts[decodeURIComponent(attachmentsOf[1]!)];
+        // A draft's files, as Outlook counts them: a little over their bytes (its own docs show
+        // a 3,483,322-byte upload listed at 3,640,066).
+        if (message === undefined && draft?.account === account.address)
+          return json({
+            value: (draft.files ?? []).map((file, index) => ({
+              id: `${attachmentsOf[1]}-a${index}`,
+              name: file.name,
+              size: sizeOf(file) + 512,
+            })),
+          });
         if (message === undefined) return missing();
         const select = url.searchParams.get("$select")?.split(",");
         const found = (message.files ?? []).map((file, index) => ({
@@ -1432,11 +1466,39 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
   const troubles: Array<FakeUploadTrouble> = [];
   /** What the next upload pieces run into, one each, before the line works again. */
   const troubleUploads = (...next: ReadonlyArray<FakeUploadTrouble>) => void troubles.push(...next);
+  /** The session's file on its draft, whole or as far as it got; the session then closes. */
+  const finish = (url: string, attach = true) => {
+    const session = sessions.get(url)!;
+    sessions.delete(url);
+    if (!attach) return;
+    edit((state) => {
+      const draft = state.drafts[session.draft];
+      if (draft !== undefined)
+        state.drafts[session.draft] = {
+          ...draft,
+          files: [
+            ...(draft.files ?? []),
+            {
+              name: session.name,
+              mimeType: session.mimeType,
+              data: Buffer.concat(session.chunks).toString("base64"),
+            },
+          ],
+        };
+    });
+  };
   const uploadPiece = async (request: Request) => {
     const session = sessions.get(request.url);
-    if (request.method !== "PUT") return json({ error: { code: 405 } }, 405);
-    // The URL signs the piece in: a bearer token sent along is a mistake Graph refuses.
+    // The URL signs each call in: a bearer token sent along is a mistake Graph refuses.
     if (request.headers.has("authorization")) return json({ error: { code: 400 } }, 400);
+    if (request.method === "GET")
+      return session === undefined || session.expired === true
+        ? json({ error: { code: "ErrorItemNotFound" } }, 404)
+        : json({
+            expirationDateTime: new Date(now() + 15 * 60_000).toISOString(),
+            nextExpectedRanges: session.received < session.size ? [`${session.received}-`] : [],
+          });
+    if (request.method !== "PUT") return json({ error: { code: 405 } }, 405);
     const body = new Uint8Array(await request.arrayBuffer());
     const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(request.headers.get("content-range") ?? "");
     if (session === undefined) return json({ error: { code: "ErrorItemNotFound" } }, 404);
@@ -1455,34 +1517,25 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
     if (range === null || body.byteLength > GRAPH_REQUEST)
       return json({ error: { code: "InvalidRange" } }, body.byteLength > GRAPH_REQUEST ? 413 : 400);
     const [from, to, total] = [Number(range[1]), Number(range[2]), Number(range[3])];
-    if (total !== session.size || to - from + 1 !== body.byteLength || from > session.received)
+    if (total !== session.size || to - from + 1 !== body.byteLength)
       return json({ error: { code: "InvalidRange" } }, 400);
-    // A piece sent again after the line dropped its answer: already here, so nothing changes.
-    if (from === session.received) {
-      session.chunks.push(body);
-      session.received = to + 1;
-    }
+    // Bytes go in order, each once: a range already here, or one past a gap, is refused.
+    if (from !== session.received)
+      return json(
+        {
+          error: { code: "InvalidRange" },
+          nextExpectedRanges: [`${session.received}-`],
+        },
+        416,
+      );
+    session.chunks.push(body);
+    session.received = to + 1;
+    const done = session.received === session.size;
+    if (trouble === "done-early" || (done && trouble !== "drop-file")) finish(request.url);
+    if (trouble === "drop-file" && done) finish(request.url, false);
     if (trouble === "cut-after-storing") throw new TypeError("fetch failed");
-    if (session.received < session.size)
-      return json({
-        expirationDateTime: new Date(now() + 15 * 60_000).toISOString(),
-        nextExpectedRanges: [`${session.received}-`],
-      });
-    sessions.delete(request.url);
-    return edit((state) => {
-      const draft = state.drafts[session.draft];
-      if (draft !== undefined)
-        state.drafts[session.draft] = {
-          ...draft,
-          files: [
-            ...(draft.files ?? []),
-            {
-              name: session.name,
-              mimeType: session.mimeType,
-              data: Buffer.concat(session.chunks).toString("base64"),
-            },
-          ],
-        };
+    if (trouble === "empty-202") return new Response(null, { status: 202 });
+    if (trouble === "done-early" || done)
       return new Response(null, {
         status: 201,
         headers: {
@@ -1490,7 +1543,13 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
           "content-length": "0",
         },
       });
-    });
+    return json(
+      {
+        expirationDateTime: new Date(now() + 15 * 60_000).toISOString(),
+        nextExpectedRanges: [`${session.received}-`],
+      },
+      202,
+    );
   };
   /** Every upload URL handed out, so a test can look for it where it must never be. */
   const uploadUrls = () => [...handedOut];
