@@ -227,6 +227,7 @@ import {
   type KinRecentCut,
   kinChatReads,
   kinChatScreen,
+  kinRowHoldsPlace,
   type KinChatRow,
 } from "@t3tools/client-runtime/kin/kinChatScreen";
 import {
@@ -1698,7 +1699,12 @@ function KinChatFeed(props: {
               ? { animated: false, on: { dataChange: true, itemLayout: true, layout: true } }
               : false
           }
-          maintainVisibleContentPosition={followsEnd ? false : { data: true, size: true }}
+          maintainVisibleContentPosition={followsEnd ? false : KEEP_READER_PLACE}
+          // Reading up to the top brings the earlier page, as Load earlier does; only once the
+          // reader has scrolled, so opening a chat never reads back on its own.
+          onStartReached={() => {
+            if (!followRef.current.following && paging.error === null) loadEarlier();
+          }}
           onScroll={() => {
             checkEnd();
             rail.onScroll();
@@ -1846,6 +1852,8 @@ function KinChatFeed(props: {
     </div>
   );
 }
+
+const KEEP_READER_PLACE = { data: true, size: true, shouldRestorePosition: kinRowHoldsPlace };
 
 /**
  * What each working agent is doing, with its pebble, one line each under the feed. The row keeps
