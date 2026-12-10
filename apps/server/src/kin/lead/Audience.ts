@@ -289,7 +289,7 @@ type DueSetter = { readonly setter: string | null; readonly also: ReadonlyArray<
 const nobody: DueSetter = { setter: null, also: [] };
 
 /**
- * Who set a reminder or routine kept in memory: the item still stands, its setter is the person
+ * Who set a reminder, follow-up or routine kept in memory: the item still stands, its setter is the person
  * bound to its setup (or its owner-level owner), and it came from that person's own typed message
  * or card tap, the only one in that wake-up. Otherwise nobody, with whoever typed there `also`.
  */
@@ -299,7 +299,8 @@ const memorySetter = Effect.fn("KinAudience.memorySetter")(function* (
   itemId: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const reminder = type === "reminder";
+  // A reminder and a follow-up are both a one-time deferral run, set up the same way.
+  const reminder = type === "reminder" || type === "deferral";
   const control = reminder ? `deferral:${itemId}:due` : `schedule:${itemId}`;
   const deleted = sql`EXISTS (SELECT 1 FROM kin_scheduled_control x WHERE x.org_id = ${orgId}
     AND x.id = ${control} AND x.deleted_at IS NOT NULL)`;
@@ -381,7 +382,7 @@ const dueSetters = Effect.fnUntraced(function* (turn: Turn) {
     ORDER BY e.event_id`;
   return yield* Effect.forEach(due, (one) =>
     Effect.gen(function* () {
-      if (one.itemId === null || one.type === "deferral") return nobody;
+      if (one.itemId === null) return nobody;
       // A schedule row decides for its own runs, even once deleted: then nobody asked.
       const found: DueSetter =
         one.native === 1

@@ -27,7 +27,7 @@ import { McpInvocationContext, type McpInvocationScope } from "../../mcp/McpInvo
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinServer, type Services } from "../KinServer.ts";
-import { chatAsker, recordAudience, turnAudience } from "../lead/Audience.ts";
+import { chatAsker, recordAudience, turnAudience, turnHeldAskers } from "../lead/Audience.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
@@ -629,6 +629,28 @@ const mcpClient = McpSchema.McpServerClient.of({
   },
   getClient: Effect.die("unused"),
 });
+
+it.effect(
+  "a due follow-up names its setter as a due reminder does, so a card held for an owner says who asked; one started again by someone else names nobody",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at,
+          status, event_ids, audience)
+        VALUES ('set-wake', ${orgId}, ${lead}, 'lead-thread', 'test', 0, 'completed', '["set-event"]', 'shared')`;
+      yield* typedIn("set-wake", "set", zoya);
+      yield* rememberReminder("fol-1", zoya, "started");
+      yield* sql`UPDATE kin_deferral_runs SET on_due = 'start' WHERE item_id = 'fol-1'`;
+      yield* dueNow({ type: "deferral", itemId: "fol-1" }, zoya);
+      assert.strictEqual(yield* chatAsker(turn), zoya);
+      assert.deepStrictEqual(yield* turnHeldAskers(turn), [zoya]);
+      // Started again by Dev: it runs as Dev's, not Zoya's, so it names no setter.
+      yield* dueNow({ type: "deferral", itemId: "fol-1" }, dev);
+      assert.isNull(yield* chatAsker(turn));
+      assert.include(yield* turnHeldAskers(turn), zoya);
+    }).pipe(Effect.provide(layer)),
+);
 
 it.effect(
   "a teammate's own reminder kept in memory passes the live tool gate, which has no Memory service",
