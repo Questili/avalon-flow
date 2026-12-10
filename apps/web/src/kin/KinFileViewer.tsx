@@ -230,6 +230,9 @@ export function KinFileViewer(
       {item.untrusted === true ? (
         <p className="border-b border-border/60 px-4 py-1.5 text-xs text-muted-foreground">
           {m(KIN_FILES.fromOutsideNote)}
+          {item.afterReading === undefined
+            ? null
+            : ` ${m(KIN_FILES.savedAfterReading(item.afterReading))}`}
         </p>
       ) : null}
       {versions ? (

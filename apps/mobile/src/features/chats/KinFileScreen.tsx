@@ -257,6 +257,9 @@ function KinFileView(props: KinWorkTarget & { readonly fileId: KinFileId }) {
       {item.untrusted === true ? (
         <Text textRole="footnote" className="font-t3-medium text-warning-foreground">
           {m(KIN_FILES.fromOutsideNote)}
+          {item.afterReading === undefined
+            ? null
+            : ` ${m(KIN_FILES.savedAfterReading(item.afterReading))}`}
         </Text>
       ) : null}
       {problem === null ? null : (

@@ -386,6 +386,16 @@ describe("Files replacing Docs: the review's harms", () => {
         assert.strictEqual(moved!.n, 0, "every doc checked, all in their home");
       }),
   );
+  flowTest("R7 P3-2: a teammate can't trash the folder Kin files a client's docs in", () =>
+    Effect.gen(function* () {
+      const { files } = yield* seedFlow;
+      yield* doc({ id: "c-doc", key: "D-53", by: rhea, party: "c1" });
+      yield* files.syncDoc(orgId, "c-doc");
+      const folder = yield* files.folderFor(orgId, "client:c1");
+      assert.isFalse(yield* outcome(files.trash(orgId, tap(people.teammate), [folder])));
+      assert.strictEqual((yield* fileOf("c-doc")).audience, null, "its doc is as it was");
+    }),
+  );
   flowTest(
     "S1 kept: in a client's or project's folder, open to all, a labelled doc or file is hidden from whoever can't see the label",
     () =>

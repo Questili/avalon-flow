@@ -84,8 +84,11 @@ export type KinFilesParams = {
   readonly orgId: string;
   /** The folder open; the top of Files when unset. */
   readonly folder?: string;
-  /** "1" opens Trash. */
+  /** "1" opens Trash, as does the web's `view=trash`. */
   readonly trash?: string;
+  readonly view?: string;
+  /** A file's id, as the web's Files links name one: that file opens in place of the folder. */
+  readonly file?: string;
   /** A doc's key, as the web's Files links name one: that doc opens in place of the folder. */
   readonly doc?: string;
   readonly section?: string;
@@ -116,19 +119,22 @@ export function KinFilesScreen({ route }: StaticScreenProps<KinFilesParams>) {
   const orgId = Option.getOrNull(decodeOrgId(route.params.orgId));
   const folderId =
     route.params.folder === undefined ? null : Option.getOrNull(decodeFileId(route.params.folder));
-  const { doc, section } = route.params;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a link naming a doc (`files?doc=`, the web's form) hands over to that doc's own screen
+  const { doc, section, file } = route.params;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a link naming a doc or file (`files?doc=`, `files?file=`, the web's forms) hands over to its own screen
   useEffect(() => {
-    if (doc === undefined || environmentId === null || orgId === null) return;
-    navigation.dispatch(
-      StackActions.replace("KinDoc", {
-        environmentId,
-        orgId,
-        doc,
-        ...(section === undefined ? {} : { section }),
-      }),
-    );
-  }, [doc, section, environmentId, orgId, navigation]);
+    if (environmentId === null || orgId === null) return;
+    if (doc !== undefined)
+      navigation.dispatch(
+        StackActions.replace("KinDoc", {
+          environmentId,
+          orgId,
+          doc,
+          ...(section === undefined ? {} : { section }),
+        }),
+      );
+    else if (file !== undefined)
+      navigation.dispatch(StackActions.replace("KinFile", { environmentId, orgId, file }));
+  }, [doc, section, file, environmentId, orgId, navigation]);
   if (environmentId === null || orgId === null || (route.params.folder !== undefined && !folderId))
     return (
       <View collapsable={false} className="flex-1 bg-screen">
@@ -145,7 +151,7 @@ export function KinFilesScreen({ route }: StaticScreenProps<KinFilesParams>) {
       environmentId={environmentId}
       orgId={orgId}
       folderId={folderId}
-      trash={route.params.trash === "1"}
+      trash={route.params.trash === "1" || route.params.view === "trash"}
     />
   );
 }

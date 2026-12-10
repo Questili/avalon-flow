@@ -71,6 +71,7 @@ vi.mock("@legendapp/list/react-native", () => ({
 vi.mock("@react-navigation/native", () => ({
   StackActions: {
     push: (name: string, params: Record<string, unknown>) => ({ name, params }),
+    replace: (name: string, params: Record<string, unknown>) => ({ name, params }),
     popToTop: () => ({ name: "popToTop", params: {} }),
   },
   useIsFocused: () => true,
@@ -297,7 +298,7 @@ vi.mock("./components/KinWorkPieces", () => ({
 import { KinFileList } from "./components/KinFileList";
 import { KinTabContext } from "./components/KinTab";
 import { KinFileScreen } from "./KinFileScreen";
-import { KinFilesPage } from "./KinFilesScreen";
+import { KinFilesPage, KinFilesScreen } from "./KinFilesScreen";
 import { KinListsPage } from "./KinListsScreen";
 
 const maya = KinPersonId.make("p-maya");
@@ -430,6 +431,33 @@ describe("Files on the phone", () => {
       <KinFilesPage {...target} folderId={"F-1" as never} trash={false} />,
     );
     expect(screen.textContent).toContain("Sales");
+  });
+});
+
+describe("a web Files link opened on the phone", () => {
+  const opened = (params: Record<string, string>) =>
+    render(
+      <KinFilesScreen
+        route={{ params: { environmentId: "env-1", orgId: "org-1", ...params } } as never}
+      />,
+    );
+  it("hands a doc or a file over to its own screen, and opens Trash for view=trash", async () => {
+    state.list = { path: [], items: [company] };
+    await opened({ doc: "D-4", section: "pricing" });
+    expect(state.pushed).toContainEqual({
+      name: "KinDoc",
+      params: { environmentId: "env-1", orgId: "org-1", doc: "D-4", section: "pricing" },
+    });
+    await unmount?.();
+    await opened({ file: "F-9" });
+    expect(state.pushed).toContainEqual({
+      name: "KinFile",
+      params: { environmentId: "env-1", orgId: "org-1", file: "F-9" },
+    });
+    await unmount?.();
+    state.list = { path: [], items: [{ ...company, trashed: { by: { _tag: "system" } } }] };
+    const trash = await opened({ view: "trash" });
+    expect(trash.textContent).toContain("Items in Trash are deleted for good after 30 days.");
   });
 });
 

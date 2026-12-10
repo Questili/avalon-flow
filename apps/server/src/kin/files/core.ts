@@ -2968,6 +2968,8 @@ export function build(
           const row = chain.at(-1)!;
           if (row.parentId === null) return yield* invalid(TOP);
           if (row.recordId !== null) return yield* invalid(DOC_IN_DOCS);
+          // A folder Kin files by (a client's, a project's, Company): its docs would lose their home.
+          if (!viewer.all && filingRole(row.role) !== null) return yield* refused(OWNERS_ONLY);
           chains.push(chain);
         }
         const batchId = newBatch();
