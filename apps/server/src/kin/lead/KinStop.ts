@@ -87,8 +87,6 @@ export class KinStopFanOutError extends Schema.TaggedError<KinStopFanOutError>()
 ) {}
 /** Interrupts work in the lead runtime, which owns the thread services the WS side cannot reach. */
 export type KinStopFanOut = {
-  /** This fan-out's mark in its stop command ids; a stop from before a restart never counts. */
-  readonly boot?: string;
   readonly pause: (orgId: KinOrgId, pausedAt: number) => Effect.Effect<void, KinStopFanOutError>;
   readonly resume: (orgId: KinOrgId) => Effect.Effect<void>;
   readonly interrupt?: (
@@ -207,8 +205,6 @@ const make = Effect.gen(function* () {
   const chat = yield* Chat.KinChatRepository;
   const hub = yield* Hub.KinChatHub;
   let attached: KinStopFanOut | undefined;
-  // Kept after a detach: this process's accepted stops still count; a restart starts without one.
-  let boot: string | undefined;
   // Orgs with a run's re-read waiting on their lock; one waiting read covers a burst of run ends.
   const settling = new Set<KinOrgId>();
   const refresh = yield* KinRefreshObserver;
@@ -451,20 +447,12 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * What still runs during the pause at `pausedAt`, per run: a live run on an agent's or tidy-up's
-   * thread, or a task under one at any depth, with no stop of this pause accepted from this process;
-   * and a linked environment's task. Undefined once nothing runs. Unpaused routines don't count:
-   * nothing claims work while paused.
+   * What still runs during the pause, per run: a live run on an agent's or tidy-up's thread, or a
+   * task under one at any depth, until that run ends (an accepted stop doesn't end it); and a linked
+   * environment's task. A queued run a stop held doesn't count: it can't start. Undefined once
+   * nothing runs. Unpaused routines don't count: nothing claims work while paused.
    */
-  const stillRunning = Effect.fn("KinStop.stillRunning")(function* (
-    orgId: KinOrgId,
-    pausedAt: number,
-  ) {
-    const live = sql.in(LIVE_RUN_STATUSES);
-    // Text, as the fan-out wrote it into its command ids; a bound number joins as "20000.0".
-    const at = `:${pausedAt}:`;
-    // Null before any fan-out was attached: then no receipt matches and every live run counts.
-    const mine = boot === undefined ? null : `:${boot}`;
+  const stillRunning = Effect.fn("KinStop.stillRunning")(function* (orgId: KinOrgId) {
     const rows = yield* sql<{ agentId: KinAgentId | null }>`
       WITH RECURSIVE owned(thread_id, agent_id) AS (
         SELECT thread_id, agent_id FROM kin_leads WHERE org_id = ${orgId} AND thread_id IS NOT NULL
@@ -473,34 +461,17 @@ const make = Effect.gen(function* () {
         UNION SELECT thread_id, agent_id FROM kin_agent_threads
           WHERE org_id = ${orgId} AND ended_at IS NULL
       ),
-      tree(root, agent_id, thread_id) AS (
-        SELECT thread_id, agent_id, thread_id FROM owned
-        UNION SELECT tree.root, tree.agent_id, t.child_thread_id FROM tree
+      tree(agent_id, thread_id) AS (
+        SELECT agent_id, thread_id FROM owned
+        UNION SELECT tree.agent_id, t.child_thread_id FROM tree
           JOIN orchestration_v2_projection_subagents t ON t.thread_id = tree.thread_id
           WHERE t.child_thread_id IS NOT NULL
       ),
       running(agent_id) AS (
-        -- An agent's own run: its stop names the run.
         SELECT tree.agent_id FROM tree
         JOIN orchestration_v2_projection_runs r ON r.thread_id = tree.thread_id
-        WHERE tree.thread_id = tree.root AND r.status IN ${live}
-          AND NOT EXISTS (SELECT 1 FROM orchestration_command_receipts c
-            WHERE c.command_id >= 'kin-stop:' || tree.root || ${at}
-              AND c.command_id < 'kin-stop:' || tree.root || ${at} || char(1114111)
-              AND substr(c.command_id, -length(':' || r.run_id || ${mine}))
-                = ':' || r.run_id || ${mine}
-              AND c.status = 'accepted')
-        UNION ALL
-        -- A delegated task's run: its thread's stop, accepted after the run began.
-        SELECT tree.agent_id FROM tree
-        JOIN orchestration_v2_projection_runs r ON r.thread_id = tree.thread_id
-        WHERE tree.thread_id <> tree.root AND r.status IN ${live}
-          AND NOT EXISTS (SELECT 1 FROM orchestration_command_receipts c
-            WHERE c.command_id >= 'kin-stop-tasks:' || tree.root || ${at}
-              AND c.command_id < 'kin-stop-tasks:' || tree.root || ${at} || char(1114111)
-              AND substr(c.command_id, -length(${mine} || ':stop:' || tree.thread_id))
-                = ${mine} || ':stop:' || tree.thread_id
-              AND c.accepted_at >= r.requested_at AND c.status = 'accepted')
+        WHERE r.status IN ${sql.in(LIVE_RUN_STATUSES)}
+          AND NOT (r.status = 'queued' AND json_extract(r.payload_json, '$.queueHeld') IS 1)
         UNION ALL
         -- A task in a linked environment ends here once its stop is accepted.
         SELECT tree.agent_id FROM tree
@@ -521,7 +492,7 @@ const make = Effect.gen(function* () {
    */
   const settle = Effect.fn("KinStop.settle")(
     function* (orgId: KinOrgId, pausedAt: number, post: boolean) {
-      if (!post || (yield* stillRunning(orgId, pausedAt)) !== undefined) return;
+      if (!post || (yield* stillRunning(orgId)) !== undefined) return;
       yield* publish(orgId, yield* notice(orgId, pausedAt));
       // A restart's catch-up that gave up said so on the pause line; it's true again now.
       yield* pauseLine(orgId, pausedAt, STOP_INCOMPLETE_NOTICE, PAUSED_NOTICE);
@@ -603,7 +574,7 @@ const make = Effect.gen(function* () {
   });
   const withStillRunning = Effect.fn("KinStop.withStillRunning")(function* (current: KinOrgState) {
     if (!current.paused) return current;
-    const left = yield* stillRunning(current.orgId, DateTime.toEpochMillis(current.pausedAt));
+    const left = yield* stillRunning(current.orgId);
     return left === undefined ? current : { ...current, stillRunning: left };
   });
 
@@ -1058,7 +1029,6 @@ const make = Effect.gen(function* () {
       yield* Effect.acquireRelease(
         Effect.sync(() => {
           attached = next;
-          boot = next.boot;
         }),
         () =>
           Effect.sync(() => {
@@ -1220,47 +1190,6 @@ const stopThreadTree = Effect.fn("KinStop.stopThreadTree")(function* (
   });
 });
 
-/**
- * The attempt for a pause's stop ids on one thread: past every attempt of this boot the engine
- * refused, since it answers a refused id again without trying it. An accepted id stays the same.
- */
-const stopAttempts = Effect.fn("KinStop.stopAttempts")(function* (
-  sql: SqlClient.SqlClient,
-  threadId: ThreadId,
-  pausedAt: number,
-  boot: string,
-) {
-  const own = `kin-stop:${threadId}:${pausedAt}:`;
-  const tasks = `kin-stop-tasks:${threadId}:${pausedAt}:`;
-  const refused = yield* sql<{ commandId: string }>`
-    SELECT command_id AS "commandId" FROM orchestration_command_receipts
-    WHERE status = 'rejected' AND (
-      (command_id >= ${own} AND command_id < ${own} || char(1114111))
-      OR (command_id >= ${tasks} AND command_id < ${tasks} || char(1114111)))
-    ORDER BY command_id`;
-  // Ids read `<prefix><attempt>:<run>:<boot>`, and a task's add `:stop:<id>`.
-  const next = (prefix: string, mine: (rest: string) => boolean) => {
-    let attempt = 0;
-    for (const { commandId } of refused) {
-      if (!commandId.startsWith(prefix)) continue;
-      const rest = commandId.slice(prefix.length);
-      const cut = rest.indexOf(":");
-      const tried = Number(rest.slice(0, cut));
-      if (cut > 0 && Number.isSafeInteger(tried) && mine(rest.slice(cut + 1)))
-        attempt = Math.max(attempt, tried + 1);
-    }
-    return attempt;
-  };
-  return {
-    run: (runId: RunId) =>
-      CommandId.make(`${own}${next(own, (rest) => rest === `${runId}:${boot}`)}:${runId}:${boot}`),
-    tasks: (runId: string) =>
-      CommandId.make(
-        `${tasks}${next(tasks, (rest) => rest.includes(`:${boot}:stop:`))}:${runId}:${boot}`,
-      ),
-  };
-});
-
 export const isMissingThread = (error: { readonly _tag: string; readonly cause?: unknown }) =>
   error._tag === "OrchestratorProjectionError" &&
   typeof error.cause === "object" &&
@@ -1275,11 +1204,14 @@ export const makeFanOut = Effect.fn("KinStop.makeFanOut")(function* (
   const threads = yield* ThreadManagement.ThreadManagementService;
   const queue = yield* Queue.KinEventQueue;
   const care = yield* Effect.serviceOption(KinHostCare);
-  // Recovery keeps run ids across a restart, so a replay must not dedupe on a pre-crash receipt.
+  // The engine answers a command id it has seen without trying it again, and recovery keeps run
+  // ids across a restart, so every press (and a restart's replay) stops under ids of its own.
   const boot = (yield* Random.nextInt).toString(36);
+  let presses = 0;
   return {
-    boot,
     pause: Effect.fn("KinStop.fanOut.pause")(function* (orgId: KinOrgId, pausedAt: number) {
+      presses += 1;
+      const press = `${boot}.${presses}`;
       const failed = (cause: unknown) => new KinStopFanOutError({ orgId, cause });
       // Routines and agent runs stop side by side.
       const routinesPaused = Option.isSome(routines)
@@ -1305,11 +1237,11 @@ export const makeFanOut = Effect.fn("KinStop.makeFanOut")(function* (
                 Effect.catchIf(isMissingThread, () => Effect.succeedNone),
               );
               if (Option.isNone(projection)) return;
-              const ids = yield* stopAttempts(sql, threadId, pausedAt, boot);
               yield* stopThreadTree(threads, {
                 projection: projection.value,
-                runCommandId: ids.run,
-                tasksCommandId: ids.tasks(projection.value.runs.at(-1)?.id ?? "idle"),
+                runCommandId: (runId) =>
+                  CommandId.make(`kin-stop:${threadId}:${pausedAt}:${runId}:${press}`),
+                tasksCommandId: CommandId.make(`kin-stop-tasks:${threadId}:${pausedAt}:${press}`),
                 reason: STOP_REASON,
               });
             }).pipe(Effect.exit),

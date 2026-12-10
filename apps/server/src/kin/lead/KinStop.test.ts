@@ -82,8 +82,7 @@ const lastRunStatus = (threadId: ThreadId) =>
   );
 const stillRunningOf = (state: KinOrgState) => (state.paused ? state.stillRunning : undefined);
 /** A fan-out that stops nothing; what runs is written as invented projection rows. */
-const quietFanOut = (boot: string): KinStop.KinStopFanOut => ({
-  boot,
+const quietFanOut = (): KinStop.KinStopFanOut => ({
   pause: () => Effect.void,
   resume: () => Effect.void,
 });
@@ -195,6 +194,8 @@ describe("KinStop", () => {
               (${orgId}, ${agentId}, ${localThread}, 'pause-room', ${running!.wakeupId}, 'room', 'native-room', '{"audience":"stamp"}')`;
           const paused = yield* stop.pause(owner, { orgId, reason: "Testing" });
           assert.include(paused, { paused: true, pausedBy: owner[0]!.personId, reason: "Testing" });
+          // Asked to stop, not ended yet: the press's answer still names the lead.
+          assert.include(stillRunningOf(paused)?.agents ?? [], agentId);
           assert.isEmpty(yield* sql`SELECT * FROM kin_session_seen WHERE org_id = ${orgId}`);
           yield* worker.drain();
           yield* Fiber.join(wakeup);
@@ -213,7 +214,12 @@ describe("KinStop", () => {
             [{ state: "queued", attempts: 0, not_before: now + KinStop.PAUSE_POLL_INTERVAL_MS }],
           );
 
-          assert.deepStrictEqual(yield* stop.pause(owner, { orgId }), paused);
+          const again = yield* stop.pause(owner, { orgId });
+          assert.notProperty(again, "stillRunning");
+          assert.deepStrictEqual<unknown>(
+            { ...again, stillRunning: stillRunningOf(paused) },
+            paused,
+          );
           assert.deepStrictEqual(
             yield* sql`SELECT body FROM kin_messages WHERE org_id = ${orgId} ORDER BY seq`,
             [{ body: KinStop.PAUSED_NOTICE }],
@@ -1466,9 +1472,17 @@ describe("KinStop", () => {
       );
 
       const again = yield* stop.pause(owner, { orgId });
-      assert.notProperty(again, "stillRunning");
       assert.lengthOf(sent, 2);
       assert.notStrictEqual(sent[1], sent[0]);
+      // Accepted this time, but the task's run counts until it ends.
+      yield* worker.drain();
+      assert.deepStrictEqual(stillRunningOf(again), { agents: [agentId], other: false });
+      assert.deepStrictEqual(stillRunningOf(yield* stop.view(owner, orgId)), {
+        agents: [agentId],
+        other: false,
+      });
+      yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'interrupted'
+        WHERE run_id = 'invented-child-run'`;
       assert.notProperty(yield* stop.view(owner, orgId), "stillRunning");
     }).pipe(Effect.provide(harness({ untilInterrupted: true })), provideDeterministicTestRuntime),
   );
@@ -1515,7 +1529,7 @@ describe("KinStop", () => {
       const sql = yield* SqlClient.SqlClient;
       const stop = yield* KinStop.KinStop;
       // A host without routines never pauses their switches; nothing runs while the company is paused.
-      yield* stop.attach(quietFanOut("this-boot"));
+      yield* stop.attach(quietFanOut());
       yield* sql`INSERT INTO kin_routine_preferences (org_id, routine, enabled, paused)
         VALUES (${orgId}, 'morning_brief', 1, 0)`;
       const paused = yield* stop.pause(owner, { orgId });
@@ -1529,47 +1543,51 @@ describe("KinStop", () => {
   );
 
   it.effect(
-    "counts each delegated run on its own, at any depth, and only stops from this run of the host",
+    "counts each live run under an agent, at any depth, until it ends, stopped or not",
     () =>
       Effect.gen(function* () {
         yield* seed;
         const sql = yield* SqlClient.SqlClient;
         const stop = yield* KinStop.KinStop;
-        yield* stop.attach(quietFanOut("this-boot"));
+        yield* stop.attach(quietFanOut());
         const paused = yield* stop.pause(owner, { orgId });
         assert.isTrue(paused.paused);
         const at = paused.paused ? DateTime.toEpochMillis(paused.pausedAt) : 0;
         const left = () => Effect.map(stop.view(owner, orgId), stillRunningOf);
         const runs = { agents: [agentId], other: false };
+        const end = (runId: string) =>
+          sql`UPDATE orchestration_v2_projection_runs SET status = 'interrupted' WHERE run_id = ${runId}`;
         yield* sql`INSERT INTO kin_agent_threads (thread_id, org_id, agent_id, started_at, ended_at)
-          VALUES ('kin-chat:root', ${orgId}, ${agentId}, '2026-11-09T00:00:00.000Z', NULL)`;
+        VALUES ('kin-chat:root', ${orgId}, ${agentId}, '2026-11-09T00:00:00.000Z', NULL)`;
         yield* runRow("kin-chat:root", "root-run", 0, "running");
+        // A stop the engine accepted is not an end.
+        yield* acceptedStop(`kin-stop:kin-chat:root:${at}:root-run:invented-press`);
         assert.deepStrictEqual(yield* left(), runs);
-        yield* acceptedStop(`kin-stop:kin-chat:root:${at}:0:root-run:this-boot`);
+        yield* end("root-run");
         assert.isUndefined(yield* left());
 
-        // One task's accepted stop doesn't cover its sibling.
-        const tasks = `kin-stop-tasks:kin-chat:root:${at}:0:root-run:this-boot`;
+        // Each task's run counts until it ends, and so does a task's own task.
+        const tasks = `kin-stop-tasks:kin-chat:root:${at}:invented-press`;
         for (const child of ["child-a", "child-b"]) {
           yield* taskRow("kin-chat:root", `task:${child}`, child);
           yield* runRow(child, `${child}-run`, 0, "running");
+          yield* acceptedStop(`${tasks}:stop:${child}`);
         }
-        yield* acceptedStop(`${tasks}:stop:child-a`);
-        assert.deepStrictEqual(yield* left(), runs);
-        yield* acceptedStop(`${tasks}:stop:child-b`);
-        assert.isUndefined(yield* left());
-
-        // A task's own task counts; the fan-out stops it under the same command id.
         yield* taskRow("child-a", "task:grandchild", "grandchild");
         yield* runRow("grandchild", "grandchild-run", 0, "running");
-        assert.deepStrictEqual(yield* left(), runs);
         yield* acceptedStop(`${tasks}:stop:grandchild`);
+        for (const runId of ["child-a-run", "child-b-run", "grandchild-run"]) {
+          assert.deepStrictEqual(yield* left(), runs);
+          yield* end(runId);
+        }
         assert.isUndefined(yield* left());
 
-        // A stopped task's thread that starts a run afterwards runs again.
+        // A queued run counts; one a stop held in its queue can't start, so it doesn't.
         yield* runRow("child-b", "child-b-later", 1, "queued", "2026-11-09T00:00:05.000Z");
         assert.deepStrictEqual(yield* left(), runs);
-        yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed' WHERE run_id = 'child-b-later'`;
+        yield* sql`UPDATE orchestration_v2_projection_runs
+        SET payload_json = json_set(payload_json, '$.queueHeld', json('true'))
+        WHERE run_id = 'child-b-later'`;
         assert.isUndefined(yield* left());
 
         // A task in a linked environment counts until it ends here.
@@ -1577,15 +1595,150 @@ describe("KinStop", () => {
         assert.deepStrictEqual(yield* left(), runs);
         yield* sql`UPDATE orchestration_v2_projection_subagents SET status = 'interrupted' WHERE subagent_id = 'task:remote'`;
         assert.isUndefined(yield* left());
-
-        // Recovery keeps run ids across a restart: a stop from before it doesn't count; one from any
-        // attempt of this run of the host does.
-        yield* runRow("kin-chat:root", "recovered", 1, "running");
-        yield* acceptedStop(`kin-stop:kin-chat:root:${at}:0:recovered:older-boot`);
-        assert.deepStrictEqual(yield* left(), runs);
-        yield* acceptedStop(`kin-stop:kin-chat:root:${at}:2:recovered:this-boot`);
-        assert.isUndefined(yield* left());
       }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
+  );
+
+  it.effect(
+    "a run that ignores its accepted stop stays listed, Try again sends it again, and its end posts the pause line",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const stop = yield* KinStop.KinStop;
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const leadThread = ThreadId.make("kin-lead-ignores-stop");
+        yield* launchThread(leadThread);
+        yield* sql`UPDATE kin_leads SET thread_id = ${leadThread} WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
+        yield* worker.drain();
+        // The engine accepts each stop under the fan-out's id; the provider goes on regardless.
+        const sent: Array<string> = [];
+        yield* stop.attach(
+          yield* KinStop.makeFanOut(Option.none()).pipe(
+            Effect.provideService(ThreadManagement.ThreadManagementService, {
+              ...threads,
+              interruptThread: (input) =>
+                Effect.sync(() => sent.push(input.commandId)).pipe(
+                  Effect.andThen(acceptedStop(input.commandId)),
+                  Effect.provideService(SqlClient.SqlClient, sql),
+                  Effect.orDie,
+                  Effect.as({ type: "no_active_run" } as const),
+                ),
+            }),
+          ),
+        );
+        yield* watchPausedRuns(stop);
+        const line = sql`SELECT 1 FROM kin_messages WHERE org_id = ${orgId} AND body = ${KinStop.PAUSED_NOTICE}`;
+        const listed = { agents: [agentId], other: false };
+
+        const paused = yield* stop.pause(owner, { orgId });
+        assert.lengthOf(sent, 1);
+        assert.include(ThreadManagement.ACTIVE_RUN_STATUSES, yield* lastRunStatus(leadThread));
+        assert.deepStrictEqual(stillRunningOf(paused), listed);
+        assert.deepStrictEqual(stillRunningOf(yield* stop.view(owner, orgId)), listed);
+        assert.isEmpty(yield* line);
+
+        // Try again sends the stop again, under an id the engine hasn't answered yet.
+        const again = yield* stop.pause(owner, { orgId });
+        assert.lengthOf(sent, 2);
+        assert.notStrictEqual(sent[1], sent[0]);
+        assert.deepStrictEqual(stillRunningOf(again), listed);
+        assert.isEmpty(yield* line);
+
+        // The run ends at last: the pause watch clears it and posts the line.
+        const projection = yield* threads.getThreadProjection(leadThread);
+        yield* threads.interruptThread({
+          projectId: projection.thread.projectId,
+          threadId: leadThread,
+          runId: projection.runs.at(-1)!.id,
+          commandId: CommandId.make("invented-provider-ends"),
+        });
+        yield* worker.drain();
+        yield* TestClock.adjust("1 second");
+        assert.strictEqual(yield* lastRunStatus(leadThread), "interrupted");
+        assert.notProperty(yield* stop.view(owner, orgId), "stillRunning");
+        assert.lengthOf(yield* line, 1);
+      }).pipe(Effect.provide(harness({ untilInterrupted: true })), provideDeterministicTestRuntime),
+  );
+
+  it.effect(
+    "a delegated task's run that outlives its accepted stop stays listed until it ends, then the pause line",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const stop = yield* KinStop.KinStop;
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const leadThread = ThreadId.make("kin-lead-with-task");
+        const child = ThreadId.make("invented-task-thread");
+        yield* launchThread(leadThread);
+        yield* sql`UPDATE kin_leads SET thread_id = ${leadThread} WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
+        yield* worker.drain();
+        // A whole task record, since the fan-out reads the lead's projection.
+        yield* taskRow(
+          leadThread,
+          "task:invented",
+          child,
+          JSON.stringify({
+            id: "task:invented",
+            threadId: leadThread,
+            runId: null,
+            parentNodeId: "node",
+            origin: "app_owned",
+            createdBy: "agent",
+            driver: "claudeAgent",
+            providerInstanceId: "claudeAgent",
+            providerThreadId: null,
+            childThreadId: child,
+            nativeTaskRef: null,
+            prompt: "Invented task",
+            title: null,
+            model: null,
+            status: "running",
+            result: null,
+            startedAt: null,
+            completedAt: null,
+            updatedAt: "2026-11-09T00:00:00.000Z",
+          }),
+        );
+        yield* runRow(child, "invented-task-run", 0, "running", "1970-01-01T00:00:00.000Z");
+        // The engine accepts the task's stop under the fan-out's id; the task's run goes on.
+        const sent: Array<string> = [];
+        yield* stop.attach(
+          yield* KinStop.makeFanOut(Option.none()).pipe(
+            Effect.provideService(ThreadManagement.ThreadManagementService, {
+              ...threads,
+              stopDelegatedTasks: (input) =>
+                Effect.sync(() => sent.push(input.commandId)).pipe(
+                  Effect.andThen(acceptedStop(`${input.commandId}:stop:${child}`)),
+                  Effect.provideService(SqlClient.SqlClient, sql),
+                  Effect.orDie,
+                  Effect.asVoid,
+                ),
+            }),
+          ),
+        );
+        const line = sql`SELECT 1 FROM kin_messages WHERE org_id = ${orgId} AND body = ${KinStop.PAUSED_NOTICE}`;
+        yield* stop.pause(owner, { orgId });
+        yield* worker.drain();
+        yield* TestClock.adjust("1 second");
+        assert.lengthOf(sent, 1);
+        assert.strictEqual(yield* lastRunStatus(leadThread), "interrupted");
+        assert.deepStrictEqual(stillRunningOf(yield* stop.view(owner, orgId)), {
+          agents: [agentId],
+          other: false,
+        });
+        assert.isEmpty(yield* line);
+
+        // The task's run ends: the pause watch's read clears it and posts the line.
+        yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'interrupted'
+          WHERE run_id = 'invented-task-run'`;
+        yield* stop.runEnded(child);
+        yield* TestClock.adjust("1 second");
+        assert.notProperty(yield* stop.view(owner, orgId), "stillRunning");
+        assert.lengthOf(yield* line, 1);
+      }).pipe(Effect.provide(harness({ untilInterrupted: true })), provideDeterministicTestRuntime),
   );
 
   it.effect("a resume while work still runs still says which waiting work expired", () =>
@@ -1594,7 +1747,7 @@ describe("KinStop", () => {
       const sql = yield* SqlClient.SqlClient;
       const stop = yield* KinStop.KinStop;
       const queue = yield* KinEventQueue.KinEventQueue;
-      yield* stop.attach(quietFanOut("this-boot"));
+      yield* stop.attach(quietFanOut());
       yield* sql`INSERT INTO kin_agent_threads (thread_id, org_id, agent_id, started_at, ended_at)
         VALUES ('kin-chat:root', ${orgId}, ${agentId}, '2026-11-09T00:00:00.000Z', NULL)`;
       yield* runRow("kin-chat:root", "never-stopped", 0, "running");
@@ -1618,7 +1771,7 @@ describe("KinStop", () => {
       const sql = yield* SqlClient.SqlClient;
       const stop = yield* KinStop.KinStop;
       yield* stop.attach({
-        ...quietFanOut("this-boot"),
+        ...quietFanOut(),
         pause: (failedOrg) =>
           Effect.fail(
             new KinStop.KinStopFanOutError({
@@ -1644,7 +1797,7 @@ describe("KinStop", () => {
       const entered = yield* Deferred.make<void>();
       const gate = yield* Deferred.make<void>();
       yield* stop.attach({
-        ...quietFanOut("this-boot"),
+        ...quietFanOut(),
         pause: () =>
           Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(gate))),
       });
@@ -1797,7 +1950,7 @@ describe("KinStop", () => {
       }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
   );
 
-  it.effect("a startup replay stops with new command ids; a repeat press reuses them", () =>
+  it.effect("each press and a startup replay stop under command ids of their own", () =>
     Effect.gen(function* () {
       yield* seed;
       const sql = yield* SqlClient.SqlClient;
@@ -1823,11 +1976,10 @@ describe("KinStop", () => {
           yield* stop.pause(owner, { orgId });
         }),
       );
-      // Recovery keeps the run id, so only the boot tells the replay from the first fan-out.
+      // The engine answers a known id without trying it again, so a repeat would send nothing.
       yield* stop.attach(yield* fanOut);
       assert.lengthOf(commandIds, 3);
-      assert.strictEqual(commandIds[1], commandIds[0]);
-      assert.notStrictEqual(commandIds[2], commandIds[1]);
+      assert.lengthOf(new Set(commandIds), 3);
     }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
   );
 
