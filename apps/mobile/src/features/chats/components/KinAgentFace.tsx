@@ -53,10 +53,9 @@ const POSE = kinFaceExpressions({ happy, idle, sad, sleepy, smug, surprised, thi
 const NO_MESSAGES: ReadonlyArray<KinMessage> = [];
 
 /**
- * Still, it is the library's still face for its pose. Moving, it is a small creature: its body
- * and its eyes drawn as two still layers whose transforms Reanimated drives on the UI thread, one
- * gesture at a time with a rest between. Nothing moves in the background, under Reduce Motion or
- * off its screen; then the face is still and only its pose changes.
+ * Moving, its body and eyes are two still layers whose transforms Reanimated drives, one gesture
+ * at a time. It moves only while the agent works; at rest, dozing, in the background, under Reduce
+ * Motion or off its screen it is its pose's still picture.
  */
 export function KinAgentFace(props: {
   readonly seed: string;
@@ -71,12 +70,11 @@ export function KinAgentFace(props: {
   const resting = shown === "idle";
   const active = useAppActive();
   const reduceMotion = useReduceMotionEnabled();
-  const canMove = props.face.live && active && !reduceMotion;
-  const dozing = useKinFaceDozing(
-    resting && props.face.live,
-    props.face.quietSince ?? null,
-    canMove,
-  );
+  const awake = props.face.live && active;
+  // Motion only while it says something: a resting face gesturing every few seconds kept an idle
+  // chat repainting about twenty times a second. At rest it is its pose's still picture.
+  const canMove = awake && !reduceMotion && !resting;
+  const dozing = useKinFaceDozing(resting && props.face.live, props.face.quietSince ?? null, awake);
   const pose: KinFacePose = resting && dozing ? "dozing" : shown;
   return (
     <KinFitted seed={props.seed} size={props.size}>
