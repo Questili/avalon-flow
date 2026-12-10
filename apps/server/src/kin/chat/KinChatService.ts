@@ -174,6 +174,7 @@ import { hasTurnChanges } from "../lead/turnChanges.ts";
 import * as Repository from "./KinChatRepository.ts";
 import type { WriteAudience } from "./KinChatRepository.ts";
 import { KinAttachmentStore } from "./KinAttachmentStore.ts";
+import { keptFileId } from "./attachmentIds.ts";
 import { keptReaderChat } from "./keptFiles.ts";
 import { KinIdentity, type AgentIdentity, type PersonIdentity } from "./KinIdentity.ts";
 import { finishPersonJoin, onPersonJoined } from "../lead/ChatSharing.ts";
@@ -1460,7 +1461,7 @@ const make = Effect.gen(function* () {
         if (yield* ownerLevel(person.orgId, person.personId)) return true;
         const kept = yield* sql<{ id: string }>`SELECT DISTINCT img.attachment_id AS id
           FROM kin_picture_images img JOIN kin_kept_file_readers kr ON kr.org_id = img.org_id
-            AND kr.attachment_id = img.attachment_id AND kr.person_id = ${person.personId}
+            AND kr.attachment_id = lower(img.attachment_id) AND kr.person_id = ${person.personId}
           WHERE img.org_id = ${person.orgId} AND img.record_id IN (SELECT record_id
               FROM kin_doc_versions WHERE org_id = ${person.orgId} AND file_attachment_id = ${attachmentId}
             UNION SELECT record_id FROM kin_picture_images
@@ -4752,7 +4753,8 @@ const make = Effect.gen(function* () {
         );
         if (Option.isNone(owner)) {
           const kept = yield* sql`SELECT 1 FROM kin_kept_files
-            WHERE org_id IN ${sql.in(orgs)} AND lower(attachment_id) = ${attachmentId} LIMIT 1`.pipe(
+            WHERE org_id IN ${sql.in(orgs)} AND attachment_id = ${keptFileId(attachmentId)}
+            LIMIT 1`.pipe(
             Effect.mapError(toPersistenceSqlError("KinChatService.attachmentReadable")),
           );
           if (kept.length > 0)
