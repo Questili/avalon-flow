@@ -360,6 +360,8 @@ export const ASKED_OWN =
 export const OWN_CONFIRM_ONLY =
   "Only the person whose mailbox this is confirms what Avalon Flow sends from it, so nothing was sent.";
 /** Why a card from a person's own mailbox closed when the mailbox went. */
+export const EVENT_CHANGED =
+  "Nothing was changed: the event changed since you read it. Read it again before deciding what to do.";
 export const MAILBOX_GONE = "The mailbox it would go from was disconnected, so nothing was sent.";
 /** Why a card on a person's own key connection closed when the connection was removed. */
 export const OWN_CONNECTION_GONE = "The connection it would run on was removed, so nothing ran.";
@@ -5420,53 +5422,23 @@ const make = Effect.gen(function* () {
       }
       return yield* Effect.die("Unreachable: solo calendar path handles only event/eventDelete.");
     });
-    type CallOut =
-      | {
-          readonly _tag: "done";
-          readonly result: McpSchema.CallToolResult;
-          readonly text: ReturnType<typeof resultText>;
-        }
-      | {
-          readonly _tag: "held";
-          readonly askId: string;
-          readonly result: typeof KinConnectionCallResult.Type;
-        };
+    type CallOut = {
+      readonly result: McpSchema.CallToolResult;
+      readonly text: ReturnType<typeof resultText>;
+    };
     const runSoloCalendar = Effect.fnUntraced(function* () {
-      let current = preparedCalendar!;
-      for (let attempt = 0; attempt < 3; attempt++) {
-        const written = yield* writeSoloCalendarOnce(current.prepared).pipe(Effect.result);
-        if (written._tag === "Success") {
-          return {
-            _tag: "done" as const,
-            result: written.success,
-            text: resultText({ label: row.label, tool: definition, result: written.success }),
-          } satisfies CallOut;
-        }
-        const error = written.failure;
-        if (isGatewayError(error) && (answeredWith(error, 412) || answeredWith(error, 409))) {
-          // Concurrent edit invalidated If-Match (412 or Graph 409): re-read and decide again.
-          const fresh = yield* prepareSoloCalendar();
-          if (!fresh.solo || attempt === 2) {
-            const asked = yield* askFor(
-              turn,
-              row,
-              tool,
-              args,
-              { ...entry, mark: "sendsMail" },
-              fresh,
-            );
-            return {
-              _tag: "held" as const,
-              askId: asked.askId,
-              result: asked.result,
-            } satisfies CallOut;
-          }
-          current = fresh;
-          continue;
-        }
-        return yield* fail("unavailable", mayHaveRun(error.message, error));
-      }
-      return yield* Effect.die("Unreachable: bounded solo calendar retry always returns.");
+      const written = yield* writeSoloCalendarOnce(preparedCalendar!.prepared).pipe(Effect.result);
+      if (written._tag === "Success")
+        return {
+          result: written.success,
+          text: resultText({ label: row.label, tool: definition, result: written.success }),
+        } satisfies CallOut;
+      const error = written.failure;
+      // If-Match refused (412, or Graph's 409): someone changed the event since it was read.
+      // Sending again could undo their change, so nothing is; the agent reads it again first.
+      if (isGatewayError(error) && (answeredWith(error, 412) || answeredWith(error, 409)))
+        return yield* fail("invalid_state", EVENT_CHANGED);
+      return yield* fail("unavailable", mayHaveRun(error.message, error));
     });
     const outcome = yield* ops
       .run("connection.call", caller, {
@@ -5504,21 +5476,18 @@ const make = Effect.gen(function* () {
                   )
               ).pipe(
                 Effect.map((result): CallOut => ({
-                  _tag: "done",
                   result,
                   text: resultText({ label: row.label, tool: definition, result }),
                 })),
               ),
-        heldOf: (out) => (out._tag === "held" ? { opId: out.askId } : undefined),
-        statusOf: (out) => (out._tag === "done" && out.result.isError === true ? "error" : "ok"),
-        resultBytes: (out) => (out._tag === "done" ? out.text.bytes : 0),
+        statusOf: (out) => (out.result.isError === true ? "error" : "ok"),
+        resultBytes: (out) => out.text.bytes,
         errorTextOf: (error) =>
           provider === undefined
             ? error.message
             : "Avalon Flow couldn't save that mail attachment.",
         // The row and the outside mark commit together: no result reaches the agent unmarked.
         afterExecuteInTx: Effect.fnUntraced(function* (out) {
-          if (out._tag !== "done") return;
           yield* shown(
             turn,
             row.connectionId,
@@ -5535,10 +5504,6 @@ const make = Effect.gen(function* () {
             : Effect.fail(isChatError(error) ? error : fail("not_allowed", error.message)),
         ),
       );
-    if (outcome.value._tag === "held") {
-      yield* touched(turn.orgId);
-      return outcome.value.result;
-    }
     if (preparedCalendar !== undefined) yield* invalidateCalendar(row.connectionId);
     if (outcome.value.result.isError !== true)
       yield* rememberTextLinks(turn, resultShownTexts(outcome.value.result));

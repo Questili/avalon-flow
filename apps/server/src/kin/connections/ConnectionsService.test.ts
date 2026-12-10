@@ -5975,6 +5975,66 @@ describe("a person's own key connection", () => {
       ),
   );
 
+  it.effect(
+    "a solo calendar edit refused as changed since read (412) is never sent again, and the agent is told to read it again",
+    () =>
+      withGoogle((vendor, cards) =>
+        Effect.gen(function* () {
+          const connections = yield* KinConnections;
+          const { connectionId } = yield* connectGoogle(vendor);
+          const before = yield* connections.get(owner, { orgId, connectionId });
+          yield* connections.setToolModes(owner, {
+            orgId,
+            connectionId,
+            modes: [
+              {
+                tool: "calendar_save_event",
+                mode: "read",
+                digest: toolOf(before, "calendar_save_event")!.pinDigest,
+              },
+            ],
+          });
+          vendor.vendor.e1 = {
+            ...vendor.vendor.e1,
+            id: "e1",
+            etag: '"e1-rev-1"',
+            organizer: { email: OWNER_MAIL, self: true },
+          };
+          // A person moved the event between Avalon Flow's read and its write.
+          const writes: Array<string> = [];
+          vendor.vendor.gmail = (request) => {
+            if (request.method === "GET" || !/\/events\/e1$/.test(new URL(request.url).pathname))
+              return undefined;
+            writes.push(request.method);
+            return Promise.resolve(
+              new Response(
+                JSON.stringify({ error: { code: 412, message: "Precondition Failed" } }),
+                {
+                  status: 412,
+                  headers: { "content-type": "application/json" },
+                },
+              ),
+            );
+          };
+          const refused = yield* connections
+            .call(scope, {
+              connection: connectionId,
+              tool: "calendar_save_event",
+              arguments: {
+                eventId: "e1",
+                title: "Board prep (moved)",
+                start: "2026-11-20T11:00:00+05:30",
+                end: "2026-11-20T11:30:00+05:30",
+              },
+            })
+            .pipe(Effect.flip);
+          assert.strictEqual(refused.message, Connections.EVENT_CHANGED);
+          assert.deepStrictEqual(writes, ["PATCH"]);
+          assert.lengthOf(cards, 0);
+        }),
+      ),
+  );
+
   it.effect("a teammate with no key connection of their own is told where to add one", () =>
     withFake(BASE, () =>
       Effect.gen(function* () {

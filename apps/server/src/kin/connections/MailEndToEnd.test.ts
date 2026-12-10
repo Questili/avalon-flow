@@ -6992,7 +6992,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
   );
 
   it.effect.each(["google", "microsoft"] as const)(
-    "H1/H2/H3 & SF3/SF4/SF5 on %s: alias asks, 412 race re-checks, series checks occurrences, guest-less other-org asks, secondary calendar asks, outside-text logs sendsMail",
+    "H1/H2/H3 & SF3/SF4/SF5 on %s: alias asks, a 412 race is never sent again, series checks occurrences, guest-less other-org asks, secondary calendar asks, outside-text logs sendsMail",
     (service) =>
       setUp((fake, cards, gates) =>
         Effect.gen(function* () {
@@ -7110,131 +7110,52 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           }
           const cardsBeforeH2 = cards.length;
 
-          // H2a: solo update 412 race where a guest appeared in between -> re-reads -> Confirm card, guest preserved.
-          fake.putEvent({ ...base, id: "race-save-guest", title: "Focus", guests: [] });
-          let injectedSaveGuest = false;
-          gates.calendarRequest = (url, method) => {
-            if (
-              !injectedSaveGuest &&
-              method === "PATCH" &&
-              url.pathname.includes("race-save-guest")
-            ) {
-              injectedSaveGuest = true;
+          // H2: an If-Match refusal (412) is never sent again, whether the event gained a guest or
+          // stayed solo: the person's change stands and the agent is told to read it again.
+          const races = [
+            { id: "race-save-guest", method: "PATCH", guests: ["ana@client.example"] },
+            { id: "race-save-solo", method: "PATCH", guests: [] },
+            { id: "race-del-guest", method: "DELETE", guests: ["ana@client.example"] },
+            { id: "race-del-solo", method: "DELETE", guests: [] },
+          ] as const;
+          for (const race of races) {
+            wakes += 20;
+            yield* wake({ person: owner });
+            yield* sql`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
+              WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
+            fake.putEvent({ ...base, id: race.id, title: "Focus", guests: [] });
+            let writes = 0;
+            gates.calendarRequest = (url, method) => {
+              if (method !== race.method || !url.pathname.includes(race.id)) return;
+              writes++;
+              // A person changes the event between Avalon Flow's read and its write.
               fake.putEvent({
                 ...base,
-                id: "race-save-guest",
-                title: "Focus",
-                guests: ["ana@client.example"],
+                id: race.id,
+                title: "Focus moved by its person",
+                guests: [...race.guests],
               });
-            }
-          };
-          yield* callTool(address, "calendar_save_event", {
-            eventId: "race-save-guest",
-            title: "Focus moved",
-            start: "2026-12-20T12:00:00Z",
-            end: "2026-12-20T13:00:00Z",
-          });
-          gates.calendarRequest = undefined;
-          assert.isTrue(injectedSaveGuest);
-          assert.lengthOf(cards, cardsBeforeH2 + 1);
-          assert.deepStrictEqual(
-            fake.load().calendar.find((one) => one.id === "race-save-guest")?.guests,
-            ["ana@client.example"],
-          );
-
-          // H2b: solo update 412 race where event stayed solo -> re-reads -> retries with fresh If-Match -> succeeds with no card.
-          fake.putEvent({ ...base, id: "race-save-solo", title: "Focus", guests: [] });
-          let injectedSaveSolo = false;
-          gates.calendarRequest = (url, method) => {
-            if (
-              !injectedSaveSolo &&
-              method === "PATCH" &&
-              url.pathname.includes("race-save-solo")
-            ) {
-              injectedSaveSolo = true;
-              fake.putEvent({
-                ...base,
-                id: "race-save-solo",
-                title: "Focus renamed concurrently",
-                guests: [],
-              });
-            }
-          };
-          const retriedSave = yield* callTool(address, "calendar_save_event", {
-            eventId: "race-save-solo",
-            title: "Focus moved",
-            start: "2026-12-20T12:00:00Z",
-            end: "2026-12-20T13:00:00Z",
-          });
-          gates.calendarRequest = undefined;
-          assert.isTrue(injectedSaveSolo);
-          assert.include(retriedSave.quoted ?? "", String.raw`\"saved\":true`);
-          assert.lengthOf(cards, cardsBeforeH2 + 1);
-          assert.strictEqual(
-            fake.load().calendar.find((one) => one.id === "race-save-solo")?.title,
-            "Focus moved",
-          );
-
-          // H2c: solo delete 412 race where a guest appeared in between -> re-reads -> Confirm card, event NOT deleted.
-          wakes += 20;
-          yield* wake({ person: owner });
-          yield* sql`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
-            WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
-          fake.putEvent({ ...base, id: "race-del-guest", title: "Solo call", guests: [] });
-          let injectedDelGuest = false;
-          gates.calendarRequest = (url, method) => {
-            if (
-              !injectedDelGuest &&
-              method === "DELETE" &&
-              url.pathname.includes("race-del-guest")
-            ) {
-              injectedDelGuest = true;
-              fake.putEvent({
-                ...base,
-                id: "race-del-guest",
-                title: "Solo call",
-                guests: ["ana@client.example"],
-              });
-            }
-          };
-          yield* callTool(address, "calendar_delete_event", { eventId: "race-del-guest" });
-          gates.calendarRequest = undefined;
-          assert.isTrue(injectedDelGuest);
-          assert.lengthOf(cards, cardsBeforeH2 + 2);
-          assert.strictEqual(
-            fake.load().calendar.find((one) => one.id === "race-del-guest")?.state,
-            "confirmed",
-          );
-
-          // H2d: solo delete 412 race where event stayed solo -> re-reads -> retries with fresh If-Match -> deleted with no card.
-          wakes += 20;
-          yield* wake({ person: owner });
-          yield* sql`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
-            WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
-          fake.putEvent({ ...base, id: "race-del-solo", title: "Solo call", guests: [] });
-          let injectedDelSolo = false;
-          gates.calendarRequest = (url, method) => {
-            if (!injectedDelSolo && method === "DELETE" && url.pathname.includes("race-del-solo")) {
-              injectedDelSolo = true;
-              fake.putEvent({
-                ...base,
-                id: "race-del-solo",
-                title: "Solo call renamed",
-                guests: [],
-              });
-            }
-          };
-          const retriedDel = yield* callTool(address, "calendar_delete_event", {
-            eventId: "race-del-solo",
-          });
-          gates.calendarRequest = undefined;
-          assert.isTrue(injectedDelSolo);
-          assert.include(retriedDel.quoted ?? "", String.raw`\"deleted\":true`);
-          assert.lengthOf(cards, cardsBeforeH2 + 2);
-          assert.strictEqual(
-            fake.load().calendar.find((one) => one.id === "race-del-solo")?.state,
-            "deleted",
-          );
+            };
+            const refused = yield* callTool(
+              address,
+              race.method === "PATCH" ? "calendar_save_event" : "calendar_delete_event",
+              race.method === "PATCH"
+                ? {
+                    eventId: race.id,
+                    title: "Focus moved",
+                    start: "2026-12-20T12:00:00Z",
+                    end: "2026-12-20T13:00:00Z",
+                  }
+                : { eventId: race.id },
+            ).pipe(Effect.flip);
+            gates.calendarRequest = undefined;
+            assert.strictEqual(refused.message, Connections.EVENT_CHANGED, race.id);
+            assert.strictEqual(writes, 1, race.id);
+            assert.lengthOf(cards, cardsBeforeH2, race.id);
+            const stands = fake.load().calendar.find((one) => one.id === race.id);
+            assert.strictEqual(stands?.state, "confirmed", race.id);
+            assert.strictEqual(stands?.title, "Focus moved by its person", race.id);
+          }
 
           // N1: series-master update checks occurrences on Google and always asks on Microsoft.
           wakes += 20;
@@ -7290,7 +7211,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             );
           }
 
-          // SF-C: HTTP 409 conflict on solo update re-reads and ends in Confirm (never fails).
+          // SF-C: Graph's 409 conflict on a solo update is sent once, never again, and nothing is asked.
           wakes += 20;
           yield* wake({ person: owner });
           yield* sql`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
@@ -7314,11 +7235,11 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             title: "Focus 409 moved",
             start: "2026-12-20T12:00:00Z",
             end: "2026-12-20T13:00:00Z",
-          });
+          }).pipe(Effect.flip);
           gates.calendarRequest = undefined;
-          assert.strictEqual(conflict409Hits, 3);
-          assert.isDefined(out409.note);
-          assert.lengthOf(cards, cardsBefore409 + 1);
+          assert.strictEqual(conflict409Hits, 1);
+          assert.strictEqual(out409.message, Connections.EVENT_CHANGED);
+          assert.lengthOf(cards, cardsBefore409);
 
           // SF5: Allowed calendar call forced to Confirm by outside text logs mark 'sendsMail' (not 'read').
           // Stamp outside text in a fresh turn via a clean single-event solo write, then set reach open.
