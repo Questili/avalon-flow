@@ -23609,6 +23609,7 @@
       }
     ]
   ],
+  "0e3501f07c683124": "This device was signed out. A new pairing link signs it in again, unless it was signed out on purpose: then the host's owner has to let it back in first.",
   "47afa9d5b496e9ed": "Seal charts",
   "c9512fd45cb7885a": "Off. Charts your agents make can load maps, pictures and data from any website, and that website can see what the chart shows.",
   "a3b2c4d09d885cda": "On. Charts load only from the websites you allow below.",

@@ -24016,6 +24016,7 @@
       }
     ]
   ],
+  "0e3501f07c683124": "Cet appareil a été déconnecté. Un nouveau lien d’appairage le reconnecte, sauf s’il a été déconnecté volontairement : le propriétaire de l’hôte doit alors d’abord le réautoriser.",
   "47afa9d5b496e9ed": "Isoler les graphiques",
   "c9512fd45cb7885a": "Désactivé. Les graphiques créés par vos agents peuvent charger des cartes, des images et des données depuis n’importe quel site, et ce site peut voir ce que montre le graphique.",
   "a3b2c4d09d885cda": "Activé. Les graphiques ne chargent que depuis les sites que vous autorisez ci-dessous.",

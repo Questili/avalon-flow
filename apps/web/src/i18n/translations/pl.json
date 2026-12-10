@@ -25561,6 +25561,7 @@
       }
     ]
   ],
+  "0e3501f07c683124": "To urządzenie zostało wylogowane. Nowy link parowania zaloguje je ponownie, chyba że ktoś wylogował je celowo: wtedy właściciel hosta musi najpierw znów je dopuścić.",
   "47afa9d5b496e9ed": "Zablokuj wykresy",
   "c9512fd45cb7885a": "Wyłączone. Wykresy tworzone przez agentów mogą wczytywać mapy, obrazy i dane z dowolnej strony, a ta strona widzi, co pokazuje wykres.",
   "a3b2c4d09d885cda": "Włączone. Wykresy wczytują dane tylko ze stron, na które zezwolisz poniżej.",
