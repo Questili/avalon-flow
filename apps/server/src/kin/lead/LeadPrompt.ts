@@ -47,9 +47,11 @@ import { teamTurnFacts } from "../team/prompt.ts";
 import {
   accessSql,
   isOwnerHimself,
+  isOwnerSide,
   ownerLevel,
   ownerLevelAsked,
   ownerLevelPeople,
+  ownerSideSql,
 } from "../people/KinAccess.ts";
 import { liveReactions } from "../chat/reactions.ts";
 import { historyFloor, isAgentHandoff, readableBy, visibleToPeople } from "../chat/sharing.ts";
@@ -1451,17 +1453,18 @@ export class KinLeadPrompt extends Context.Service<
           if (message.status !== "posted") continue;
           // A copy Kin passed on (`origin`) is a request, never the owner side's own word here.
           const said = message.author._tag === "human" && message.origin === undefined;
-          const owner = said && message.authorRole === "owner";
+          // Owner level now, or null when it couldn't be read.
+          const authorLevel =
+            said && message.author._tag === "human"
+              ? yield* ownerLevel(orgId, message.author.personId).pipe(
+                  Effect.provideService(SqlClient.SqlClient, sql),
+                  Effect.catch(readFailed("Kin co-owner authority unavailable")),
+                )
+              : false;
+          // The chat's `owner` role is a teammate's in a group they made: owner level decides.
+          const owner = said && isOwnerSide({ role: message.authorRole }, authorLevel === true);
           // A co-owner speaks with the owner's authority, but only in a turn at the owner's level.
-          const coOwner =
-            ownerOnly &&
-            said &&
-            !owner &&
-            message.author._tag === "human" &&
-            (yield* ownerLevel(orgId, message.author.personId).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-              Effect.catch(readFailed("Kin co-owner authority unavailable")),
-            ));
+          const coOwner = ownerOnly && said && !owner ? authorLevel : false;
           fromOwner &&= owner || coOwner === true;
           const sealed =
             message.kind === "widget_action"
@@ -1805,8 +1808,9 @@ export class KinLeadPrompt extends Context.Service<
             AND status = 'completed' AND kind = 'turn' AND launched_at IS NOT NULL
             AND why_chat_id = ${chatId} AND wakeup_id != ${input.wakeupId}`;
         const since = last?.at ?? now - FEEDBACK_FIRST_WINDOW_MS;
-        const rows = yield* sql<{ emoji: string; body: string; role: string }>`
-          SELECT r.emoji, kin_messages.body, o.role FROM kin_reactions r
+        const rows = yield* sql<{ emoji: string; body: string; ownerSide: number }>`
+          SELECT r.emoji, kin_messages.body, ${sql.literal(ownerSideSql("o"))} AS "ownerSide"
+          FROM kin_reactions r
           JOIN kin_messages ON kin_messages.org_id = r.org_id AND kin_messages.message_id = r.message_id
             AND kin_messages.chat_id = r.chat_id
           JOIN kin_chat_members o ON o.org_id = r.org_id AND o.chat_id = r.chat_id
@@ -1825,7 +1829,7 @@ export class KinLeadPrompt extends Context.Service<
             excerpt.length <= FEEDBACK_EXCERPT
               ? excerpt.join("")
               : `${excerpt.slice(0, FEEDBACK_EXCERPT).join("")}…`;
-          return `Since your last turn ${row.role === "owner" ? "the owner" : "a person in this chat"} reacted ${row.emoji} to: ${encoded(shown)}`;
+          return `Since your last turn ${row.ownerSide === 1 ? "the owner" : "a person in this chat"} reacted ${row.emoji} to: ${encoded(shown)}`;
         });
       });
       // Reminders and scheduled tasks asked for where someone besides the owner reads, by stored
@@ -2151,14 +2155,20 @@ export class KinLeadPrompt extends Context.Service<
                     row.displayName,
                   ]),
                 );
+                const ownerLevelNow = yield* ownerLevelPeople(orgId).pipe(
+                  Effect.provideService(SqlClient.SqlClient, sql),
+                );
                 return (yield* chat.listMembers(laneChat)).flatMap((member) => {
                   const name =
                     member.principal._tag === "person"
                       ? people.get(member.principal.personId)
                       : agents.get(member.principal.agentId);
+                  const ownerSide =
+                    member.principal._tag === "person" &&
+                    isOwnerSide(member, ownerLevelNow.has(member.principal.personId));
                   return name === undefined
                     ? []
-                    : [{ member, name: Array.from(name).slice(0, 80).join("") }];
+                    : [{ member, name: Array.from(name).slice(0, 80).join(""), ownerSide }];
                 });
               }).pipe(Effect.catch(readFailed("Kin group members unavailable")));
         const names =
@@ -3049,13 +3059,14 @@ export class KinLeadPrompt extends Context.Service<
             sharedPart("recentChat", quote("group catch-up", groupDigest)),
           );
         }
-        const recentCoOwners =
-          (recent?.length ?? 0) > 0 && ownerOnly
+        const recentOwnerLevel =
+          (recent?.length ?? 0) > 0
             ? yield* ownerLevelPeople(orgId).pipe(
                 Effect.provideService(SqlClient.SqlClient, sql),
                 Effect.catch(readFailed("Kin recent chat co-owner roles unavailable")),
               )
             : undefined;
+        const recentCoOwners = ownerOnly ? recentOwnerLevel : undefined;
         if (recent === null) {
           recentParts.push(
             sharedPart(promptSectionPlaces.recentChat, PROMPT_HEADINGS.recentChat),
@@ -3076,6 +3087,7 @@ export class KinLeadPrompt extends Context.Service<
             notice: input.lane?.mode !== "reply",
             names,
             coOwners: recentCoOwners ?? undefined,
+            ownerLevel: recentOwnerLevel ?? undefined,
           };
           recentParts.push(
             {
@@ -4696,6 +4708,8 @@ function boundedRecent(
     readonly names?: ReadonlyMap<string, string> | undefined;
     /** Owner-level people, in a turn at the owner's level. */
     readonly coOwners?: ReadonlySet<string> | undefined;
+    /** Owner-level people, in any turn: a chat's `owner` role names the owner only for them. */
+    readonly ownerLevel?: ReadonlySet<string> | undefined;
   },
 ) {
   const window = options.notice ? RECENT_WINDOW.notice : RECENT_WINDOW.reply;
@@ -4719,11 +4733,15 @@ function boundedRecent(
         ? "Avalon Flow"
         : message.author._tag === "agent"
           ? `agent${who} (untrusted)`
-          : message.authorRole === "owner"
+          : message.author._tag === "human" &&
+              isOwnerSide(
+                { role: message.authorRole },
+                options.ownerLevel?.has(message.author.personId) === true,
+              )
             ? `owner${who}`
             : message.author._tag === "human" && options.coOwners?.has(message.author.personId)
               ? `co-owner${who}`
-              : `${message.authorRole}${who} (untrusted)`;
+              : `${message.authorRole === "owner" ? "member" : message.authorRole}${who} (untrusted)`;
     const limit = !own
       ? RECENT_BODY_LIMIT.other
       : ownSeen
@@ -4754,7 +4772,11 @@ const GROUP_NAMES_SHOWN = 20;
  * encoded as data; who owns the group and which lead answers by default come from stored rows.
  */
 function groupLine(
-  room: ReadonlyArray<{ readonly member: KinChatMember; readonly name: string }>,
+  room: ReadonlyArray<{
+    readonly member: KinChatMember;
+    readonly name: string;
+    readonly ownerSide: boolean;
+  }>,
   self: KinAgentId,
   leadAgentId: KinAgentId | null,
   teamRoom = false,
@@ -4763,10 +4785,9 @@ function groupLine(
   // A group made before leads were chosen follows the lead who joined first.
   const first = here.find(({ member }) => member.principal._tag === "agent")?.member.principal;
   const lead = leadAgentId ?? (first?._tag === "agent" ? first.agentId : null);
-  const named = here.slice(0, GROUP_NAMES_SHOWN).map(({ member, name }) => {
+  const named = here.slice(0, GROUP_NAMES_SHOWN).map(({ member, name, ownerSide }) => {
     const principal = member.principal;
-    if (principal._tag === "person")
-      return `${member.role === "owner" ? "owner" : "person"} ${encoded(name)}`;
+    if (principal._tag === "person") return `${ownerSide ? "owner" : "person"} ${encoded(name)}`;
     return `agent ${encoded(name)}${principal.agentId === self ? " (you)" : ""}`;
   });
   const more = here.length - named.length;

@@ -2276,6 +2276,20 @@ it.effect(
         canClear: false,
       });
       assert.equal(yield* probe(chats.clear([sam], { chatId: crew, preview: true })), "allowed");
+      // Running it makes Sam no owner side: an item waiting on Priya is hers to settle, not his.
+      const onPriya = yield* chats.addWaiting(sam, {
+        chatId: crew,
+        personId: priya.personId,
+        messageId: null,
+        widgetId: null,
+        reason: "mention",
+      });
+      assert.notEqual(
+        yield* probe(
+          chats.resolveWaiting(sam, { waitingId: onPriya.waitingId, resolution: "done" }),
+        ),
+        "allowed",
+      );
       // Priya is a co-owner now: Sam, who runs it, still never takes her out of it.
       yield* level(priya, "co_owner");
       assert.deepEqual((yield* groups.members([sam], { chatId: crew })).keptIn, [

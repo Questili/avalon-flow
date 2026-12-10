@@ -4193,3 +4193,12 @@ it.effect(
       Effect.scoped,
     ),
 );
+
+it("trusts a person's words as the owner side's only while they are owner level", () => {
+  const said = { copied: 0, keyed: 0 };
+  // A teammate holds the stored `owner` role of a group they made: their words stay a member's.
+  expect(Lead.personTrust({ role: "owner", level: 0 }, said)).toBe("member");
+  expect(Lead.personTrust({ role: "member", level: 1 }, said)).toBe("owner");
+  expect(Lead.personTrust({ role: "owner", level: 1 }, { copied: 1, keyed: 0 })).toBe("member");
+  expect(Lead.personTrust({ role: "owner", level: 1 }, { copied: 0, keyed: 1 })).toBe("external");
+});

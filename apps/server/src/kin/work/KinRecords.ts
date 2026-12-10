@@ -2349,6 +2349,9 @@ const make = Effect.gen(function* () {
   ) {
     const asked = fields?.["members"];
     if (asked === undefined || asked === null) return;
+    // One text value would read as one member (`json_each`) and skip every check below.
+    if (!Array.isArray(asked))
+      return yield* invalid("Who is on a project is a list of person:<id> and agent:<id>.");
     // The writing person's own level, not how their route set the writer up.
     const askers = new Set(writer.view?.people ?? []);
     if (

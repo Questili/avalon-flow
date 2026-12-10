@@ -3387,14 +3387,14 @@ it.effect(
             members === null ? [] : (JSON.parse(members) as ReadonlyArray<string>),
           ),
         );
-      const asWritten = (who: typeof mate, texts: ReadonlyArray<string>) =>
+      const asWritten = (who: typeof mate, texts: ReadonlyArray<string> | string) =>
         Effect.gen(function* () {
           const { rev } = yield* stored();
           return yield* OwnerWork.update([who], {
             orgId,
             key: made.key,
             rev,
-            fields: { members: [...texts] },
+            fields: { members: typeof texts === "string" ? texts : [...texts] },
           }).pipe(
             Effect.match({ onFailure: (error) => error.message, onSuccess: () => "written" }),
           );
@@ -3406,6 +3406,26 @@ it.effect(
         "Someone on this project can't message them here, so they can't be on it together.";
       // Its lead, below the owner level, through kin.work.update: the same rule as projectPeople.
       assert.strictEqual(yield* asWritten(mate, ["person:apart"]), APART);
+      // One text value is no way round it: who is on a project is a list.
+      const LIST = "Who is on a project is a list of person:<id> and agent:<id>.";
+      assert.strictEqual(yield* asWritten(mate, "person:apart"), LIST);
+      assert.strictEqual(yield* asWritten(mate, "person:gone"), LIST);
+      const [task] = yield* sql<{ key: string; rev: number }>`SELECT key, rev FROM kin_records
+        WHERE org_id = ${orgId} AND register_id = 'work' ORDER BY key LIMIT 1`;
+      // The same for who is at a meeting, on any route that writes it.
+      const records = yield* KinRecords.KinRecords;
+      assert.strictEqual(
+        yield* records
+          .update(
+            orgId,
+            { actor: { _tag: "person", personId: ownerId }, via: "owner" },
+            task!.key,
+            { fields: { attendees: "person:apart" } },
+            task!.rev,
+          )
+          .pipe(Effect.match({ onFailure: (error) => error.message, onSuccess: () => "written" })),
+        "Who is at a meeting is a list of person:<id> and agent:<id>.",
+      );
       assert.strictEqual(yield* asWritten(mate, [`agent:${lead}`]), APART);
       assert.strictEqual(yield* asWritten(mate, ["person:gone"]), GONE);
       assert.strictEqual(yield* asWritten(mate, ["agent:old"]), GONE);

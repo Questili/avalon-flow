@@ -4489,6 +4489,18 @@ it.effect(
       // Someone is waiting on a reply turn, so ending quietly is not offered.
       expect(built).not.toContain("kin_skip");
       expect(built).not.toContain("Memory index size");
+      // Below the owner level, the group's stored `owner` role (a teammate who made it) is a person.
+      yield* sql`UPDATE kin_people SET access = 'member' WHERE org_id = ${orgId} AND person_id = ${personId}`;
+      const teammates = yield* prompt.build({
+        ...input,
+        events: [event("now")],
+        lane: { chatId, mode: "reply" },
+      });
+      expect(teammates).toContain('In this group: person "Fixture", agent "Fixture lead" (you).');
+      expect(teammates).not.toContain('owner "Fixture"');
+      expect(built).toContain("owner message");
+      expect(teammates).not.toContain("owner message");
+      yield* sql`UPDATE kin_people SET access = 'owner' WHERE org_id = ${orgId} AND person_id = ${personId}`;
       // A group lane gets the group rules with the standing rules; a direct chat never does.
       expect(built.split(TURN_DIVIDER)[0]).toContain("# Group rules");
       // The Team room has its own rules; no group-chat line about who answers or staying silent.

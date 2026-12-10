@@ -31,6 +31,18 @@ export const ownerLevelSql = (org: string, person: string) =>
   `EXISTS (SELECT 1 FROM kin_people ol WHERE ol.org_id = ${org} AND ol.person_id = ${person}
     AND ${isOwnerLevelSql("ol")})`;
 
+/**
+ * SQL over a trusted `kin_chat_members` alias: this member is the owner side of the chat, the
+ * stored `owner` role AND owner level now. A teammate holds that role in a group they made, and
+ * it grants them none of the owner's trust, labels or reach.
+ */
+export const ownerSideSql = (member: string) =>
+  `(${member}.role = 'owner' AND ${member}.principal_kind = 'person' AND ${ownerLevelSql(`${member}.org_id`, `${member}.person_id`)})`;
+
+/** `ownerSideSql` for a member already read, given whether its person is owner level now. */
+export const isOwnerSide = (member: { readonly role: string }, ownerLevelNow: boolean) =>
+  member.role === "owner" && ownerLevelNow;
+
 const decodeAccess = Schema.decodeUnknownOption(KinPersonAccess);
 
 export const accessOf = Effect.fn("KinAccess.accessOf")(
@@ -56,6 +68,22 @@ export const mayDo = Effect.fn("KinAccess.mayDo")(function* (
 export const ownerLevel = Effect.fn("KinAccess.ownerLevel")(
   (orgId: KinOrgId, personId: KinPersonId) => mayDo(orgId, personId, "owner_level"),
 );
+
+/** Whether a chat member read whole is its owner side now (`ownerSideSql`). */
+export const ownerSideNow = Effect.fn("KinAccess.ownerSideNow")(function* (
+  orgId: KinOrgId,
+  member: {
+    readonly role: string;
+    readonly principal:
+      | { readonly _tag: "person"; readonly personId: KinPersonId }
+      | { readonly _tag: "agent" };
+  },
+) {
+  return (
+    member.principal._tag === "person" &&
+    isOwnerSide(member, yield* ownerLevel(orgId, member.principal.personId))
+  );
+});
 
 export const mayActForAgentOwner = Effect.fn("KinAccess.mayActForAgentOwner")(function* (
   orgId: KinOrgId,

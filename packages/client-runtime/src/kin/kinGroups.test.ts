@@ -129,6 +129,15 @@ describe("kin group mentions", () => {
       ["Arjun", true],
     ]);
     expect(kept(undefined).every(([, keptIn]) => keptIn === false)).toBe(true);
+    // Whoever holds the group's `owner` role runs it; a teammate who made it is no company owner.
+    const runs = kinGroupMemberViews(
+      {
+        chat: { leadAgentId: null },
+        members: [{ ...members[1]!, role: "owner" }],
+      } as unknown as KinChatMembersResult,
+      null,
+    );
+    expect(runs.map((view) => [view.name, view.detail])).toEqual([["Arjun", "Runs this group"]]);
   });
 
   it("holds back a name the host would refuse", () => {

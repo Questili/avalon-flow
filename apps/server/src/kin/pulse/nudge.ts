@@ -117,11 +117,12 @@ export const nudge = Effect.fn("KinPulse.nudge")(function* (input: {
   // In a turn others read, their own view first, and one answer whichever of them can't see the
   // fact: a refusal never tells them a colleague has one they don't.
   if (input.alsoSeenBy !== undefined) {
+    // The one fact by its key: no count of other open facts ever hides it.
     const ours = yield* KinPulse.read({
       orgId,
       at,
       viewer: { _tag: "people", people: input.alsoSeenBy },
-      limit: 200,
+      factKeys: new Set([input.factKey]),
     });
     if (!ours.facts.some((one) => one.key === input.factKey)) return yield* unavailable();
   }
@@ -129,7 +130,7 @@ export const nudge = Effect.fn("KinPulse.nudge")(function* (input: {
     orgId,
     at,
     viewer: { _tag: "people", people: [personId] },
-    limit: 200,
+    factKeys: new Set([input.factKey]),
   });
   const fact = theirs.facts.find((one) => one.key === input.factKey);
   if (fact === undefined) return yield* unavailable();

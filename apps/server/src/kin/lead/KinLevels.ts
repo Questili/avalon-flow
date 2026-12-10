@@ -12,7 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 
 import { toPersistenceDecodeError, toPersistenceSqlError } from "../../persistence/Errors.ts";
-import { ownerLevel, ownerLevelSql } from "../people/KinAccess.ts";
+import { ownerLevel, ownerLevelSql, ownerSideSql } from "../people/KinAccess.ts";
 import { CHAT_ANSWER_TAGS } from "./Audience.ts";
 import { restrictedSql } from "./Reach.ts";
 
@@ -33,10 +33,9 @@ const decodeLevel = Schema.decodeUnknownEffect(KinLevel);
 const OWNER_PLACED_LEVEL: KinLevel = "L2";
 
 /**
- * Whether the lead's owner placed it in `chatId`, from stored rows only: its owner chat (a direct
- * chat whose key binds exactly that person and that lead), a co-owner's own direct chat with it,
- * or a group the lead is in whose owner is the lead's owner or owner-level. Only a chat's owner
- * adds members, so they put the lead there. A chat someone else owns keeps the lead's own level.
+ * Whether the lead's owner placed it in `chatId`, from stored rows: its owner chat, a co-owner's
+ * direct chat with it, or a group the owner level made and runs (`ownerSideSql`) with it in. A
+ * group a teammate made never counts, even once someone owner level runs it.
  */
 const ownerPlacedSql = (sql: SqlClient.SqlClient, chatId: KinChatId | null) => sql`(EXISTS (
     SELECT 1 FROM kin_chats d WHERE d.org_id = l.org_id AND d.chat_id = l.owner_chat_id
@@ -49,12 +48,14 @@ const ownerPlacedSql = (sql: SqlClient.SqlClient, chatId: KinChatId | null) => s
   OR EXISTS (
     SELECT 1 FROM kin_chats g
     JOIN kin_chat_members o ON o.org_id = g.org_id AND o.chat_id = g.chat_id
-      AND o.principal_kind = 'person' AND o.role = 'owner' AND o.left_at IS NULL
-      AND (o.person_id = a.owner_person_id
-        OR ${sql.literal(ownerLevelSql("o.org_id", "o.person_id"))})
+      AND o.left_at IS NULL
+      AND (${sql.literal(ownerSideSql("o"))}
+        OR (o.role = 'owner' AND o.principal_kind = 'person' AND o.person_id = a.owner_person_id))
     JOIN kin_chat_members lm ON lm.org_id = g.org_id AND lm.chat_id = g.chat_id
       AND lm.principal_kind = 'agent' AND lm.agent_id = l.agent_id AND lm.left_at IS NULL
-    WHERE g.org_id = l.org_id AND g.chat_id = ${chatId} AND g.kind <> 'direct'))`;
+    WHERE g.org_id = l.org_id AND g.chat_id = ${chatId} AND g.kind <> 'direct'
+      -- A teammate made it, so a teammate put the lead there, whoever runs it now.
+      AND g.made_by_teammate_id IS NULL))`;
 
 /**
  * What a lead does for someone who isn't its owner: it talks. Starting work, opening pull

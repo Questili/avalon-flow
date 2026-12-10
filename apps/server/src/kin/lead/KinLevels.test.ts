@@ -160,6 +160,16 @@ it.effect(
       yield* sql`UPDATE kin_chat_members SET left_at = ${at} WHERE member_id = 'group-owner-owner'`;
       assert.strictEqual(yield* level(ownerGroup), "L0");
       yield* sql`UPDATE kin_chat_members SET left_at = NULL WHERE member_id = 'group-owner-owner'`;
+      // A teammate's group stays one a teammate placed it in, even once a co-owner runs it.
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES ('co', ${orgId}, 'co', 'Co', ${at}, 'co_owner')`;
+      yield* sql`UPDATE kin_chats SET made_by_teammate_id = 'teammate' WHERE chat_id = 'group-teammate'`;
+      yield* sql`UPDATE kin_chat_members SET role = 'member' WHERE member_id = 'group-teammate-owner'`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('group-teammate-co', ${orgId}, 'group-teammate', 'person', 'co', 'owner', ${at})`;
+      assert.notStrictEqual(yield* level(teammateGroup), "L2");
+      yield* sql`DELETE FROM kin_chat_members WHERE member_id = 'group-teammate-co'`;
+      yield* sql`UPDATE kin_chat_members SET role = 'owner' WHERE member_id = 'group-teammate-owner'`;
       // Another org's lead can't borrow this DM.
       assert.strictEqual(
         yield* KinLevels.effectiveLevel({

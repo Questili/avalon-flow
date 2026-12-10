@@ -128,6 +128,22 @@ const deferDue = date.check(
   Schema.makeFilter((value) => /^20\d\d-/.test(value), { expected: "a date in 2000-2099" }),
 );
 const itemId = KinMemoryItemId.check(Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,199}$/));
+/**
+ * How far memory may trust a person's words: the owner side's only from someone owner level now.
+ * A group's stored `owner` role is a teammate's in a group they made (`isOwnerSide`), so it adds
+ * nothing. A copy Kin passed on or took private is never the owner side's own word; what their
+ * coding agent sent through its key is outside text.
+ */
+export const personTrust = (
+  person: { readonly role: string; readonly level: number },
+  said: { readonly copied: number; readonly keyed: number } | undefined,
+) =>
+  said?.keyed === 1
+    ? ("external" as const)
+    : person.level === 1 && said?.copied !== 1
+      ? ("owner" as const)
+      : ("member" as const);
+
 export const SearchInput = Schema.Struct({
   text: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))).annotate({
     description: "Words to find in an item's title or body, any case.",
@@ -501,14 +517,8 @@ export const authority = Layer.effect(
             sources.set(event.eventId, {
               ...(said === undefined ? {} : { text: said.body }),
               saidBy: person?.handle ?? (who._tag === "agent" ? who.agentId : "external"),
-              // A copy Kin passed on or took private is never the owner side's own word;
-              // what their coding agent sent through its key is outside text.
               trust: person
-                ? said?.keyed === 1
-                  ? "external"
-                  : (person.role === "owner" || person.level === 1) && said?.copied !== 1
-                    ? "owner"
-                    : "member"
+                ? personTrust(person, said)
                 : who._tag === "agent"
                   ? "agent"
                   : "external",

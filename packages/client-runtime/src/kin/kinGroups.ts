@@ -143,7 +143,7 @@ export interface KinGroupMemberView {
   readonly memberId: KinMemberId;
   readonly name: string;
   readonly kind: "owner" | "lead" | "person";
-  /** "You", "Answers when no one is named", or nothing. */
+  /** "You", "Answers when no one is named", "Runs this group", or nothing. */
   readonly detail: string | null;
   readonly avatar: KinAvatarView;
   readonly principal: KinPrincipal;
@@ -215,8 +215,9 @@ export function kinGroupMemberViews(
               ? "Answers when no one is named"
               : you
                 ? "You"
-                : member.role === "owner"
-                  ? "Owner"
+                : // Whoever runs it, a teammate who made it too: not the company's owner.
+                  member.role === "owner"
+                  ? "Runs this group"
                   : null,
           avatar: avatarOf(principal, member.displayName),
           principal,
