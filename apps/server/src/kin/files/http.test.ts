@@ -130,6 +130,38 @@ describe("Files bytes", () => {
         assert.strictEqual((yield* receive).status, 404);
       }
     }));
+  test("techlead 3: a download streams the checked descriptor's bytes, never the whole file held", () =>
+    Effect.gen(function* () {
+      const { files, roleOf, upload, stateDir } = yield* setup;
+      const company = yield* roleOf("company");
+      // Several reads' worth, so the body goes out in pieces.
+      const body = "Invented ledger line.\n".repeat(16_000);
+      const item = yield* upload(owner, company, "Ledger.txt", body);
+      const file = yield* fileForRequester(
+        files,
+        session([AuthKinChatScope]),
+        as(meera),
+        orgId,
+        item.id,
+      );
+      if (file?._tag !== "bytes")
+        return yield* Effect.die("The test reader must be able to open the file.");
+      const openFds = () => NodeFS.readdirSync("/proc/self/fd").length;
+      const before = openFds();
+      const response = yield* downloadFile(file, NodePath.join(stateDir, "attachments")).pipe(
+        Effect.provide(Layer.mergeAll(NodeHttpPlatform.layer, NodeServices.layer)),
+      );
+      assert.strictEqual(response.body._tag, "Stream");
+      // Another file put at its path after the check: the bytes still come from what was checked.
+      const swapped = NodePath.join(stateDir, "swapped.txt");
+      NodeFS.writeFileSync(swapped, "x".repeat(body.length));
+      NodeFS.renameSync(swapped, file.path);
+      const web = HttpServerResponse.toWeb(response);
+      assert.strictEqual(web.headers.get("content-length"), String(body.length));
+      assert.strictEqual(yield* Effect.promise(() => web.text()), body);
+      // Its descriptor is closed once the bytes have gone.
+      assert.strictEqual(openFds(), before);
+    }));
   test("R4. a file too large to keep a copy of tells its reader so in plain text, never its bytes", () =>
     Effect.sync(() => {
       const response = tooLarge();

@@ -7,6 +7,7 @@ import {
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
@@ -14,7 +15,7 @@ import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import { downloadContentDisposition } from "../../http.ts";
 import * as ServerConfig from "../../config.ts";
 import { requestUrl } from "../../requestUrl.ts";
-import { readContainedFile } from "../containedFile.ts";
+import { type ContainedHandle, openContainedFile } from "../containedFile.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinServer } from "../KinServer.ts";
@@ -44,24 +45,47 @@ export const fileHeaders = (name: string) => ({
 });
 
 /**
- * A file's stored copy, read only inside the attachment store the server owns, through the one
- * contained read (`containedFile.ts`): no link followed, no file changed under it, exactly the
+ * A file's stored copy, opened only inside the attachment store the server owns, through the one
+ * contained open (`containedFile.ts`): no link followed, no file changed under it, exactly the
  * bytes Files recorded. A copy shares its bytes with an attachment as a hard link, so one is fine.
+ * The bytes go out from that same descriptor as they are read, never held whole.
  */
 export const downloadFile = Effect.fn("KinFiles.http.download")(function* (
   file: { readonly path: string; readonly name: string; readonly bytes: number },
   attachmentsDir: string,
 ) {
-  const read = yield* Effect.promise(() =>
-    readContainedFile(file.path, {
+  const opened = yield* Effect.promise(() =>
+    openContainedFile(file.path, {
       allowedRoots: [{ kind: "server", path: attachmentsDir }],
       maxBytes: file.bytes,
       singleLink: false,
     }),
   );
-  if (read._tag !== "ok" || read.bytes.byteLength !== file.bytes) return missing();
-  return HttpServerResponse.uint8Array(read.bytes, { headers: fileHeaders(file.name) });
+  if (opened._tag !== "ok") return missing();
+  const { handle } = opened;
+  if (opened.info.size !== BigInt(file.bytes)) {
+    yield* Effect.promise(() => handle.close().catch(() => {}));
+    return missing();
+  }
+  return HttpServerResponse.stream(bytesOf(handle, file.bytes), {
+    headers: fileHeaders(file.name),
+    contentLength: file.bytes,
+  });
 });
+
+const CHUNK_BYTES = 64 * 1024;
+/** The opened descriptor's bytes in order; it closes when they end or the download is cut off. */
+const bytesOf = (handle: ContainedHandle, size: number) =>
+  Stream.unfold(0, (at) =>
+    at >= size
+      ? Effect.undefined
+      : Effect.promise(async () => {
+          const chunk = new Uint8Array(Math.min(CHUNK_BYTES, size - at));
+          const { bytesRead } = await handle.read(chunk, 0, chunk.byteLength, at);
+          if (bytesRead === 0) throw new Error("The file ended before the bytes Files recorded.");
+          return [chunk.subarray(0, bytesRead), at + bytesRead] as const;
+        }),
+  ).pipe(Stream.ensuring(Effect.promise(() => handle.close().catch(() => {}))));
 
 /**
  * The file for the person making this request, checked as they stand now. The request carries
