@@ -59,6 +59,7 @@ import {
   type KinClientDraftKind,
   type KinWorkFormProblem,
   type KinWorkReadState,
+  kinClientKindsShown,
 } from "@t3tools/client-runtime/kin/kinWorkForms";
 import {
   EnvironmentId,
@@ -126,6 +127,7 @@ import {
   useKinWorkForm,
   type KinWorkTarget,
 } from "./state/useKinWork";
+import { useKinProspectsShown } from "./state/useKinSpaces";
 
 const COPY = KIN_WORK_FORM_COPY;
 
@@ -319,6 +321,7 @@ function ClientForm(props: ClientFormProps & { readonly member: boolean }) {
   const COPY = useKinSectionWords(props.environmentId, KIN_WORK_FORM_COPY);
   const navigation = useNavigation();
   const { environmentId, orgId, editing, member } = props;
+  const prospects = useKinProspectsShown(props);
   const shell = useKinShell(environmentId);
   const india = kinIndiaFields(useKinCompanyCountry(props));
   const marketing = useKinMarketing(props);
@@ -384,11 +387,15 @@ function ClientForm(props: ClientFormProps & { readonly member: boolean }) {
   const { draft } = state;
   const moved = kinWorkFormMoved(state);
   const leave = useKinAskBeforeDiscard(kinFormTyped(state.from, draft) || amount.trim() !== "");
-  const kinds: ReadonlyArray<KinClientDraftKind> = !member
-    ? ["prospect", "client", "vendor"]
-    : editing !== null && draft.kind !== "vendor"
-      ? ["prospect", "client"]
-      : [];
+  const kinds = kinClientKindsShown(
+    !member
+      ? ["prospect", "client", "vendor"]
+      : editing !== null && draft.kind !== "vendor"
+        ? ["prospect", "client"]
+        : [],
+    prospects,
+    draft.kind,
+  );
   const kindLabel: Record<KinClientDraftKind, string> = {
     prospect: COPY.party.kindProspect,
     client: COPY.party.kindClient,

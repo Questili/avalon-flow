@@ -14754,5 +14754,17 @@
   "181cb35495fb973f": ["Annulé par vous, ", ["day"], ", ", ["time"], "."],
   "443697d7fc827241": ["Annulé par ", ["name"], ", ", ["day"], ", ", ["time"], "."],
   "30d41926a851344e": ["Arrêté par vous, ", ["day"], ", ", ["time"], "."],
-  "8819eebda1bc04ff": ["Arrêté par ", ["name"], ", ", ["day"], ", ", ["time"], "."]
+  "8819eebda1bc04ff": ["Arrêté par ", ["name"], ", ", ["day"], ", ", ["time"], "."],
+  "0c91d47bc90435a9": "Les entreprises à qui tu vends ou pour qui tu travailles s’affichent ici.",
+  "7bc8dd153c83717e": ["Affiche ", ["rest"], " pour voir le reste."],
+  "f904c19d17ef9ec8": "Affiche N’importe qui pour voir tous les clients.",
+  "05ee028bbcd943ae": "Aucun client pour l’instant",
+  "39530f60fe2a5cd6": "Ajoute les entreprises à qui tu vends ou pour qui tu travailles. Ou colle un contrat dans un chat avec un agent et demande-lui de créer le client.",
+  "7c3c66ec1700c36c": "Gagnées et perdues",
+  "2259839dca7fd5d5": "Gagnées",
+  "4e29bcf035b0a454": "Perdues",
+  "6a71a2360ffea8a8": "Impossible de charger les affaires gagnées et perdues",
+  "da603cc4be186e68": "Marquée comme gagnée",
+  "af1ceba809fcb211": "Marquée comme perdue",
+  "3d351df57c2cb22f": "Rouverte"
 }

@@ -196,6 +196,14 @@ export const KinDealsInput = Schema.Struct({
   state: Schema.optional(KinDealState),
   /** The deals a campaign's results count: those at clients and prospects that came from it. */
   campaign: Schema.optional(KinRecordKey),
+  /**
+   * A page of at most `limit` deals after the first `offset`, without the figures and concerns;
+   * an older host answers with its first `KIN_DEALS_CAP` and they're left out of the page.
+   */
+  offset: Schema.optional(NonNegativeInt),
+  limit: Schema.optional(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: KIN_DEALS_CAP })),
+  ),
 });
 export type KinDealsInput = typeof KinDealsInput.Type;
 export const KinDealsResult = Schema.Struct({
