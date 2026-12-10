@@ -6,7 +6,7 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinCardView } from "./kinCardPresentation.ts";
+import { KIN_UPDATE_CARD_TEXT, kinCardView } from "./kinCardPresentation.ts";
 import { kinMoneyInShown, type KinMoneyInCheckView } from "./kinMoneyInCheck.ts";
 
 const TITLE = "Money in, 1 Nov to 28 Nov, against the bank";
@@ -125,7 +125,7 @@ describe("kinMoneyInCheckView", () => {
     const empty = { orgId: "org", widgetClass: "native", type: KIN_MONEY_IN_CHECK_CARD, state: {} };
     expect(kinCardView(empty as unknown as KinWidget, HOST, () => true)).toEqual({
       kind: "unknown",
-      text: null,
+      text: KIN_UPDATE_CARD_TEXT,
     });
   });
 });

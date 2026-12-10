@@ -7,10 +7,12 @@ import {
   type KinWidget,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
+import { mFallback, type M, type Msg } from "gt-i18n";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  KIN_UPDATE_CARD_TEXT,
   kinCardDraws,
   kinCardView,
   kinIsBookkeeping,
@@ -137,10 +139,36 @@ describe("kinCardView", () => {
     // A card this build can't draw says what it would have, never something about the app.
     const poll = widget({ type: "poll", state: { title: "  Lunch on\nFriday? ", options: [] } });
     expect(kinCardView(poll, HOST, known())).toEqual({ kind: "unknown", text: "Lunch on Friday?" });
+    // With no words of its own, it says to update: never an empty bubble or a blank sheet.
     expect(kinCardView(widget({ type: "poll", state: { options: [] } }), HOST, known())).toEqual({
       kind: "unknown",
-      text: null,
+      text: KIN_UPDATE_CARD_TEXT,
     });
+    // In the reader's language.
+    expect(
+      kinCardView(
+        widget({ type: "poll", state: { options: [] } }),
+        HOST,
+        known(),
+        null,
+        undefined,
+        undefined,
+        null,
+        ((message: string | Msg) => `«${mFallback(message)}»`) as M,
+      ),
+    ).toEqual({ kind: "unknown", text: `«${KIN_UPDATE_CARD_TEXT}»` });
+    // A send card wider than this build reads, waiting on Confirm: the same, and it still draws
+    // in a message with no text of its own.
+    const wide = widget({
+      type: "choice",
+      state: { question: "Send this email?", options: [], send: { to: 7 } },
+    });
+    expect(kinCardView(wide, HOST, known())).toEqual({
+      kind: "unknown",
+      text: KIN_UPDATE_CARD_TEXT,
+    });
+    expect(kinCardDraws(wide, HOST, false)).toBe(true);
+    expect(kinCardDraws(wide, HOST, true)).toBe(false);
     // A bills card from before this build, or one it can't read, says the host's own sentence.
     const bills = { text: "Reading 12 bills: 4 done.", batchId: "b-1", status: "reading" };
     expect(kinCardView(widget({ type: "bill_batch_v2", state: bills }), HOST, known())).toEqual({
@@ -167,10 +195,11 @@ describe("kinCardView", () => {
         known(),
       ),
     ).toEqual({ kind: "unknown", text: "Signup funnel" });
-    // Beside the message's own text the card adds nothing; with no words at all it isn't drawn.
+    // Beside the message's own text the card adds nothing; with no text it draws, words or not,
+    // so a message is never an empty bubble.
     expect(kinCardDraws(poll, HOST, false)).toBe(true);
     expect(kinCardDraws(poll, HOST, true)).toBe(false);
-    expect(kinCardDraws(widget({ type: "poll", state: {} }), HOST, false)).toBe(false);
+    expect(kinCardDraws(widget({ type: "poll", state: {} }), HOST, false)).toBe(true);
     expect(kinCardDraws(widget(), HOST, true)).toBe(true);
     expect(kinCardView(widget({ type: "deferral" }), HOST, known()).kind).toBe("unknown");
     const deferral = {
@@ -1416,6 +1445,30 @@ describe("choice cards", () => {
     });
     expect(kinSendTry(found)).toEqual(tick);
     expect(kinSendCheckPending(found, null, "option-1")).toBe(true);
+    // A host that names the try's own subject and people: the line says which mail it was.
+    const named = { ...tick, subject: "Re: Invoice", to: ["anita@orbitdental.example"] };
+    expect(kinMayHaveGoneLine(named, tried)).toBe(
+      `A mail “Re: Invoice” to anita@orbitdental.example at ${formatKinWhen(tried, "time")} may already have gone. Check the account's sent mail before you confirm.`,
+    );
+    expect(kinMayHaveGoneLine({ ...named, seenInSentAt }, tried)).toBe(
+      `A mail “Re: Invoice” to anita@orbitdental.example went at ${formatKinWhen(seen, "time")} and is in the account's sent mail; ticking and confirming sends a second copy.`,
+    );
+    // Every line goes through the reader's language.
+    const marked = ((message: string | Msg) => `«${mFallback(message)}»`) as M;
+    expect(kinMayHaveGoneLine(named, tried, marked)).toBe(`«${kinMayHaveGoneLine(named, tried)}»`);
+    expect(kinMayHaveGoneLine(tick, tried, marked)).toBe(`«${kinMayHaveGoneLine(tick, tried)}»`);
+    // A try through a draft that may still be in Drafts says so, in the reader's words too.
+    const drafted = { ...named, draftLeft: true as const };
+    const drafts =
+      "If it didn't go, an unsent copy may still be in the mailbox's Drafts; delete it there so it doesn't go by mistake.";
+    expect(kinMayHaveGoneLine(drafted, tried)).toBe(
+      `${kinMayHaveGoneLine(named, tried)} ${drafts}`,
+    );
+    expect(kinMayHaveGoneLine(drafted, tried, marked)).toBe(
+      `«${kinMayHaveGoneLine(named, tried)}» «${drafts}»`,
+    );
+    // Once Sent shows it went, there is no draft left to warn of.
+    expect(kinMayHaveGoneLine({ ...drafted, seenInSentAt }, tried)).not.toContain("Drafts");
     expect(kinChoiceAccessibilityLabel(open, null)).toContain("may already have gone");
     // Confirm and Send edited wait for the tick; Cancel never does.
     expect(kinSendCheckPending(open, null, "option-1")).toBe(true);

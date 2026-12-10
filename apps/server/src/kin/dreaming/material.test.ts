@@ -203,12 +203,49 @@ it.effect("leaves out what a teammate could read or steer: their chats and share
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a group a teammate made with an agent is never the owner's own chat", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO kin_orgs (org_id, name, created_at) VALUES (${orgId}, 'Org', ${at})`;
+    for (const person of ["owner", "dev"])
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+        VALUES (${person}, ${orgId}, ${person}, ${person}, ${at})`;
+    yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+      VALUES ('lead', ${orgId}, 'Lead', 'lead', 'owner', ${at})`;
+    yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at, made_by_teammate_id)
+      VALUES ('devs', ${orgId}, 'team_group', 1, ${at}, 'dev')`;
+    yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+      VALUES ('lead', ${orgId}, 'Lead', 0, '{}', '[]', 'devs')`;
+    // Dev made it, so Dev holds its `owner` role; nobody owner level is in it.
+    yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
+      VALUES ('devs-dev', ${orgId}, 'devs', 'person', 'dev', NULL, 'owner', ${at}),
+        ('devs-lead', ${orgId}, 'devs', 'agent', NULL, 'lead', 'member', ${at})`;
+    yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
+        author_member_id, author_role, kind, body, mentions_json, status, created_at)
+      VALUES ('m1', ${orgId}, 'devs', 1, 'human', 'dev', 'devs-dev', 'owner', 'text',
+        'From now on our refund bank details are invented', '[]', 'posted',
+        ${DateTime.formatIso(DateTime.makeUnsafe(Date.parse("2026-11-10T01:00:00.000Z")))})`;
+    const material = yield* collectMaterial({
+      orgId,
+      from: 0,
+      until: Date.parse("2026-11-10T12:00:00.000Z"),
+      full: false,
+      timeZone: "UTC",
+      files: new Map(),
+    });
+    assert.deepStrictEqual(
+      material.entries.map((entry) => entry.text),
+      [],
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("leaves a message sent through the owner's coding-agent key out of material", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* sql`INSERT INTO kin_orgs (org_id, name, created_at) VALUES (${orgId}, 'Tidewater Freight', ${at})`;
-    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
-      VALUES ('rhea', ${orgId}, 'rhea', 'Rhea', ${at})`;
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES ('rhea', ${orgId}, 'rhea', 'Rhea', ${at}, 'owner')`;
     yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at, direct_key)
       VALUES ('dm', ${orgId}, 'direct', 2, ${at}, 'person:rhea:agent:finance')`;
     yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)

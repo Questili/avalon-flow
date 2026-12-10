@@ -1339,6 +1339,19 @@ describe("KinPushSender", () => {
         { title: "Rhea, via Finance", body: words },
         { title: "Rhea, via Finance", body: words },
       ]);
+      // Asked by two people at once, it names both, as the chat does.
+      apns.sent.length = 0;
+      const nudged = yield* postMessage(sql, { agentMemberId: "m_fin_dm" }, "posted", {
+        chatId: "chat_dm",
+        body: "The Lumen invoice is due today.",
+      });
+      yield* sql`UPDATE kin_messages SET relay_json = ${JSON.stringify({
+        kind: "sent_by",
+        agentId: "lead_fin",
+        personName: "Rhea Das and Sam Roy",
+      })} WHERE message_id = ${nudged}`;
+      yield* notify({ _tag: "message", orgId, messageId: nudged });
+      assert.strictEqual(alerts(apns.sent)[0]?.title, "Rhea Das and Sam Roy, via Finance");
 
       // The lead's answer in the group rings whoever it is answering, named or not.
       yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json,

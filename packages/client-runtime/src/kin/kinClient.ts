@@ -1056,7 +1056,7 @@ export function makeKinClient<R, ER>(
       tag: "kin.connections.setSendFrom",
       concurrency: { mode: "singleFlight", key: ({ input }) => input.widgetId },
     }),
-    /** The outside hosts the owner lets visuals load from. Owner only. */
+    /** Whether visuals are sealed, and the hosts a sealed visual may load from. Owner only. */
     visualHosts: createKinQueryAtomFamily(runtime, {
       label: "kin:visual-hosts",
       execute: Effect.fn("KinClient.visualHosts")(function* (input: KinVisualHostsInput) {
@@ -1074,6 +1074,23 @@ export function makeKinClient<R, ER>(
       label: "kin:visual-hosts:remove",
       tag: "kin.visuals.hosts.remove",
       concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.host}` },
+    }),
+    /** Anyone who sees a page built after an outside read lets it load from outside. */
+    visualOutsideLoad: createKinRpcCommand(runtime, {
+      label: "kin:visual-outside:load",
+      tag: "kin.visuals.outside.load",
+      concurrency: { mode: "singleFlight", key: ({ input }) => input.attachmentId },
+    }),
+    /**
+     * How often the company's chart rule (the seal, or the allowed websites) has moved since this
+     * client first heard it; every member hears it, so open charts load again under the new rule.
+     */
+    visualRuleMoves: kinRefreshOn.moves("visualHosts"),
+    /** The owner seals visuals to the allowed hosts, or opens them to any https address again. */
+    visualSeal: createKinRpcCommand(runtime, {
+      label: "kin:visual-hosts:seal",
+      tag: "kin.visuals.seal.set",
+      concurrency: { mode: "singleFlight", key: ({ input }) => input.orgId },
     }),
     chatMembers,
     chatWorking,

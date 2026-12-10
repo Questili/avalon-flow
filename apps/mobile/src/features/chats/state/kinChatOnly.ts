@@ -127,6 +127,23 @@ const accessEndedAtom = Atom.make((get) =>
   ),
 ).pipe(Atom.withLabel("kin:access-ended"));
 
+/** The saved environments, a teammate's aside, whose host refused this phone's sign-in. */
+const signedOutAtom = Atom.make((get) => {
+  const { chatOnly } = get(chatOnlyStateAtom);
+  return [...get(environmentCatalog.catalogValueAtom).entries.keys()].filter(
+    (environmentId) =>
+      !chatOnly.includes(environmentId) &&
+      kinAccessEnded(
+        AsyncResult.getOrElse(get(environmentCatalog.stateAtom(environmentId)), () => null),
+      ),
+  );
+}).pipe(Atom.withLabel("kin:signed-out"));
+
+/** Each needs a new pairing link: retrying the ended sign-in can't bring it back. */
+export function useKinSignedOut(): ReadonlyArray<EnvironmentId> {
+  return useAtomValue(signedOutAtom);
+}
+
 /** The teammate sessions the host has ended; each needs a new join link. */
 export function useKinAccessEnded(): ReadonlyArray<EnvironmentId> {
   return useAtomValue(accessEndedAtom);

@@ -309,6 +309,8 @@ export interface KinWorkNames {
   readonly agents: ReadonlyMap<string, string>;
   /** Agents the host marks retired: named as before, with nothing running. Absent reads as none. */
   readonly retired?: ReadonlySet<string>;
+  /** People and agents the viewer may not message: a picker leaves them out. Absent reads as none. */
+  readonly apart?: ReadonlySet<string>;
   readonly me: KinPersonId | null;
   /** The company's owner; absent from a host older than kinds, where the reader reads as owner. */
   readonly owner?: KinPersonId | null;
@@ -322,6 +324,8 @@ export function kinWorkNames(input: {
   readonly orgs: KinOrgsListResult | null;
   readonly orgId: KinOrgId;
   readonly people: ReadonlyArray<KinPerson> | null;
+  /** The people list's `apart`: who an owner keeps this teammate from messaging. */
+  readonly apart?: ReadonlyArray<KinPersonId> | null;
   readonly zone: string | null;
   readonly readerZone?: string | null;
 }): KinWorkNames {
@@ -338,6 +342,10 @@ export function kinWorkNames(input: {
     retired: new Set([
       ...kinRetiredAgentIds(input.orgs, input.orgId),
       ...(org?.otherAgents ?? []).flatMap((agent) => (agent.retired ? [agent.agentId] : [])),
+    ]),
+    apart: new Set<string>([
+      ...(input.apart ?? []),
+      ...(org?.otherAgents ?? []).map((agent) => agent.agentId),
     ]),
     me: input.orgs?.me.find((me) => me.orgId === input.orgId)?.personId ?? null,
     owner: input.people?.find((person) => person.access === "owner")?.personId ?? null,
