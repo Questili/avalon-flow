@@ -76,6 +76,7 @@ const refreshDevices = (target: KinDevicesTarget) =>
 
 /** The person's devices signed in now, or null while the first read is out. */
 function useActiveDevices(target: KinDevicesTarget) {
+  const m = useMessages();
   const result = useAtomValue(devicesAtom(target));
   const nowMs = useNowMinuteMs();
   const held = Option.getOrNull(AsyncResult.value(result));
@@ -83,7 +84,7 @@ function useActiveDevices(target: KinDevicesTarget) {
     devices: held === null ? null : kinActiveDevices(held.devices, nowMs),
     failure:
       held === null && AsyncResult.isFailure(result)
-        ? kinFailure(squashAtomCommandFailure(result), `${KIN_DEVICES_COPY.loadFailed}.`)
+        ? kinFailure(squashAtomCommandFailure(result), `${m(KIN_DEVICES_COPY.loadFailed)}.`)
         : null,
     now: new Date(nowMs),
   };
@@ -212,7 +213,7 @@ function KinDeviceRows(
       </KinSettingsEmpty>
     ) : (
       <KinSettingsLoadFailed onRetry={() => void refreshDevices(props)}>
-        {KIN_DEVICES_COPY.loadFailed}
+        {m(KIN_DEVICES_COPY.loadFailed)}
       </KinSettingsLoadFailed>
     );
   if (removal.shown.length === 0) return <KinSettingsEmpty>{props.empty}</KinSettingsEmpty>;
@@ -249,12 +250,19 @@ function KinDeviceRows(
 export function KinMyBlockedDevices(props: KinDevicesTarget) {
   const m = useMessages();
   const letting = useLetBackIn(props);
-  if (letting.loadFailed)
+  // A refusal is the host's answer, not a failed read: said in its words, with no Try again.
+  if (letting.failure !== null)
     return (
       <KinSettingsSection title={m(KIN_DEVICES_COPY.title)}>
-        <KinSettingsLoadFailed onRetry={() => void refreshDevices(props)}>
-          {KIN_DEVICES_COPY.loadFailed}
-        </KinSettingsLoadFailed>
+        {letting.failure.kind === "refused" ? (
+          <KinSettingsEmpty>
+            <span role="alert">{letting.failure.text}</span>
+          </KinSettingsEmpty>
+        ) : (
+          <KinSettingsLoadFailed onRetry={() => void refreshDevices(props)}>
+            {m(KIN_DEVICES_COPY.loadFailed)}
+          </KinSettingsLoadFailed>
+        )}
       </KinSettingsSection>
     );
   if (letting.blocked.length === 0 && letting.said === null) return null;
@@ -310,7 +318,10 @@ function useLetBackIn(props: KinDevicesTarget) {
   };
   return {
     blocked: held === null ? [] : kinBlockedDevices(held.devices),
-    loadFailed: held === null && AsyncResult.isFailure(result),
+    failure:
+      held === null && AsyncResult.isFailure(result)
+        ? kinFailure(squashAtomCommandFailure(result), `${m(KIN_DEVICES_COPY.loadFailed)}.`)
+        : null,
     may,
     busy,
     said,

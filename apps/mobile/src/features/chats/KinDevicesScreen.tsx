@@ -203,7 +203,7 @@ export function KinDeviceList(props: {
         {devices === null ? (
           AsyncResult.isFailure(result) ? (
             <KinLoadFailedRow
-              title={KIN_DEVICES_COPY.loadFailed}
+              title={m(KIN_DEVICES_COPY.loadFailed)}
               cause={result}
               onRetry={refresh}
             />
@@ -310,7 +310,7 @@ export function KinBlockedDevices(props: {
   if (held === null && AsyncResult.isFailure(result) && props.title !== undefined)
     return (
       <ListSection title={props.title}>
-        <KinLoadFailedRow title={KIN_DEVICES_COPY.loadFailed} cause={result} onRetry={refresh} />
+        <KinLoadFailedRow title={m(KIN_DEVICES_COPY.loadFailed)} cause={result} onRetry={refresh} />
       </ListSection>
     );
   if (blocked.length === 0 && letIn === null && problem === null) return null;

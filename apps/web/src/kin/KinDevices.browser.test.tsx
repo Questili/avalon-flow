@@ -268,6 +268,15 @@ describe("the owner's own device signed out on purpose", () => {
     await expect.element(page.getByRole("button", { name: "Try again" })).toBeVisible();
   });
 
+  it("shows a refused list in the host's words, with no Try again", async () => {
+    setup({ devices: "refused" });
+    await using _screen = await render(owned());
+    await expect.element(page.getByText("Your devices")).toBeVisible();
+    await expect.element(page.getByRole("alert")).toHaveTextContent("Refused.");
+    await expect.element(page.getByText("Couldn't load devices")).not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+
   it("shows nothing while no device is kept out, and a teammate's own list never offers it", async () => {
     setup({});
     await using _screen = await render(owned());

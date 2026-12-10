@@ -9,7 +9,7 @@ import { kinFailureText } from "./kinAnswers.ts";
 import { formatKinTime } from "./kinScreenState.ts";
 
 export const KIN_DEVICES_COPY = {
-  loadFailed: "Couldn't load devices",
+  loadFailed: msg("Couldn't load devices"),
   title: msg("Your devices"),
   theirTitle: "Devices",
   theirEmpty: "Not signed in anywhere.",

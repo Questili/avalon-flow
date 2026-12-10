@@ -23754,6 +23754,7 @@
   "5164e7412788d28e": "It can link again with a new device link. If it's still signed in to your T3 Connect account, it can also sign in again there without one, right away.",
   "03c57ccdc5349ded": ["Let ", ["name"], " back in?"],
   "7bf658f8048ebff7": "Your devices",
+  "76d455336ce548ad": "Couldn't load devices",
   "0059538a2eef309c": "This phone is signed out of your team's Avalon Flow. To come back, ask whoever runs it for a new join link: opening it brings you back with your chats and tasks.",
   "c66ef01e1ef9b918": "Join with a new link",
   "050f49dac20f6987": "Your access to Avalon Flow has ended",
