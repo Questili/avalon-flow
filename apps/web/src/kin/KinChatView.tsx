@@ -2171,12 +2171,17 @@ function KinComposer(props: {
     typing.stopped();
     if (body.length === 0 && settled.attachments.length === 0) return;
     const held = appAtomRegistry.get(pendingAtom);
-    if (!(await onSend(body, settled.attachments, settled.images, held === null ? [] : [held.ref])))
-      return;
-    if (appAtomRegistry.get(pendingAtom) === held) appAtomRegistry.set(pendingAtom, null);
-    // Keeps anything typed while the files were uploading.
+    // The words leave the box as their Sending bubble appears; anything typed meanwhile stays.
     const typed = appAtomRegistry.get(atom);
-    appAtomRegistry.set(atom, typed.startsWith(drafted) ? typed.slice(drafted.length) : typed);
+    const took = typed.startsWith(drafted);
+    if (took) appAtomRegistry.set(atom, typed.slice(drafted.length));
+    if (
+      !(await onSend(body, settled.attachments, settled.images, held === null ? [] : [held.ref]))
+    ) {
+      if (took) appAtomRegistry.set(atom, drafted + appAtomRegistry.get(atom));
+      return;
+    }
+    if (appAtomRegistry.get(pendingAtom) === held) appAtomRegistry.set(pendingAtom, null);
     files.clear();
   };
 

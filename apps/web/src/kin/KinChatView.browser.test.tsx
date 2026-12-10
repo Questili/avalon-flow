@@ -579,6 +579,20 @@ describe("sending from a chat", () => {
     });
   });
 
+  it("empties the box as the send starts, and puts the words back if it isn't kept", async () => {
+    setup(null);
+    await using _screen = await screen("chat-a");
+    const held = Promise.withResolvers<Awaited<ReturnType<typeof kinOutbox.enqueue>>>();
+    using _enqueue = vi.spyOn(kinOutbox, "enqueue").mockReturnValue(held.promise);
+    const box = page.getByRole("textbox");
+    await userEvent.type(box, "Invented: the van is booked for Saturday");
+    await userEvent.keyboard("{Enter}");
+
+    await expect.element(box).toHaveValue("");
+    held.resolve({ _tag: "full" });
+    await expect.element(box).toHaveValue("Invented: the van is booked for Saturday");
+  });
+
   it("keeps the box focused after a clicked Send", async () => {
     setup(null);
     await using _screen = await screen("chat-c");
