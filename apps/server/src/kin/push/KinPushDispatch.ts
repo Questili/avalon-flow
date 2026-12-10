@@ -12,6 +12,7 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
 import { KinChatHub, type KinChatHubEvent } from "../chat/KinChatHub.ts";
+import { reconnect } from "../followDomainEvents.ts";
 import { KinPushSender } from "./KinPushSender.ts";
 import { cardTopic, chatTopic, taskTopic } from "./KinPushTopics.ts";
 
@@ -196,9 +197,20 @@ export const settleTasks = Effect.fn("KinPushDispatch.settleTasks")(function* <E
   yield* Stream.runForEach(changes, (tick) =>
     tick.key === undefined
       ? Effect.void
-      : sender.settle(orgId, { topics: [taskTopic(tick.key)], keys: [`task:${tick.key}`] }),
+      : sender.settle(orgId, { topics: [taskTopic(tick.key)], keys: [`task:${tick.key}`] }).pipe(
+          // One task's alerts left up; the rest still settle.
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Kin push couldn't settle a task's alerts", {
+              orgId,
+              key: tick.key,
+              cause,
+            }),
+          ),
+        ),
   ).pipe(
-    Effect.catchCause((cause) => Effect.logWarning("Kin push stopped following tasks", { cause })),
+    Effect.sandbox,
+    Effect.tapError((cause) => Effect.logWarning("Kin push stopped following tasks", { cause })),
+    reconnect("task push"),
     Effect.forkScoped,
   );
 });

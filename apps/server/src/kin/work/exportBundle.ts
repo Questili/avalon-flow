@@ -70,6 +70,8 @@ export const EXPORT_READS = [
 /** Rows `kin import` takes as entries; the rest are rows of their own or files here. */
 const NOT_ENTRIES = ["clients", "projects", "docs"];
 const PAGE = 200;
+const MISSING_FILE = "MISSING.txt";
+const MISSING_HEAD = "These files belong in this export but aren't fully in it:";
 const LINK_TTL_MS = 10 * 60 * 1000;
 const NUMBER = /^[A-Za-z0-9/-]{1,32}$/;
 
@@ -567,17 +569,45 @@ const make = Effect.fn("KinExport.make")(function* (
     ),
   ).pipe(Stream.flatMap((lines) => Stream.fromIterable(lines)));
 
+  // A file the zip couldn't hold, or holds only part of, is named in MISSING.txt at the end.
+  const missing: Array<string> = [];
   const fileEntries = Stream.suspend(() => Stream.fromIterable(files)).pipe(
     Stream.mapEffect((one) =>
       Effect.gen(function* () {
         const path = resolveAttachmentPathById({ attachmentsDir, attachmentId: one.attachmentId });
-        if (path === null || !(yield* fs.exists(path).pipe(Effect.orElseSucceed(() => false))))
+        if (path === null || !(yield* fs.exists(path).pipe(Effect.orElseSucceed(() => false)))) {
+          missing.push(`${one.folder}/${one.name ?? one.attachmentId}  not found on this computer`);
           return [];
-        const name = one.name ?? `${one.attachmentId}${extname(path)}`;
-        return [{ name: `${one.folder}/${name}`, data: fs.stream(path).pipe(Stream.orDie) }];
+        }
+        const name = `${one.folder}/${one.name ?? `${one.attachmentId}${extname(path)}`}`;
+        const data = fs.stream(path).pipe(
+          Stream.catch((error) =>
+            Effect.logWarning("Kin export couldn't read a file", {
+              orgId,
+              attachmentId: one.attachmentId,
+              cause: error,
+            }).pipe(
+              Effect.andThen(
+                Effect.sync(() =>
+                  missing.push(`${name}  couldn't be read; the copy here is cut short`),
+                ),
+              ),
+              Stream.fromEffectDrain,
+            ),
+          ),
+        );
+        return [{ name, data }];
       }),
     ),
     Stream.flatMap((one) => Stream.fromIterable(one)),
+  );
+  const missingEntry = Stream.suspend(() =>
+    missing.length === 0
+      ? Stream.empty
+      : Stream.make({
+          name: MISSING_FILE,
+          data: text(`${MISSING_HEAD}\n\n${missing.join("\n")}\n`),
+        }),
   );
 
   const readme = [
@@ -594,6 +624,7 @@ const make = Effect.fn("KinExport.make")(function* (
     "files/     Files kept on entries, such as invoice PDFs and receipts, and on their comments.",
     "comments.jsonl  Each entry's comments, oldest first.",
     "contacts.jsonl  The contact logged with each client: calls, meetings, emails and messages.",
+    `${MISSING_FILE}     Only when a file couldn't be included: which ones, and why.`,
     "",
   ].join("\n");
 
@@ -612,6 +643,7 @@ const make = Effect.fn("KinExport.make")(function* (
       Stream.concat(docEntries),
       // Last: the docs and entries above named the files.
       Stream.concat(fileEntries),
+      Stream.concat(missingEntry),
     ),
     yield* Clock.currentTimeMillis,
   );

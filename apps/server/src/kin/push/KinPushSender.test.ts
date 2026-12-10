@@ -2820,6 +2820,46 @@ describe("KinPushSender", () => {
     );
 
     it.effect(
+      "a burst of passed-on requests from one person rings once and counts each on the badge",
+      () => {
+        const apns = makeApns();
+        return Effect.gen(function* () {
+          const { notify, sql } = yield* seed;
+          yield* TestClock.setTime(Date.parse("2026-11-10T17:00:00Z"));
+          const relay = (body: string) =>
+            Effect.gen(function* () {
+              apns.sent.length = 0;
+              const messageId = yield* postMessage(sql, { agentMemberId: "m_fin_dm" }, "posted", {
+                chatId: "chat_dm",
+                body,
+              });
+              yield* sql`UPDATE kin_messages SET relay_json = ${JSON.stringify({
+                kind: "sent_by",
+                agentId: "lead_fin",
+                personId: "h_mate",
+              })} WHERE message_id = ${messageId}`;
+              yield* sql`INSERT INTO kin_waiting (waiting_id, org_id, person_id, chat_id, message_id,
+                widget_id, reason, created_at)
+              VALUES (${`wait-${messageId}`}, 'org_01', ${owner}, 'chat_dm', ${messageId}, NULL,
+                'question', ${T})`;
+              yield* notify({ _tag: "message", orgId, messageId });
+              return messageId;
+            });
+          yield* relay("Can we extend the staging window?");
+          assert.deepStrictEqual(heard(apns), ["ring"]);
+          yield* relay("Also, can we invite the QA contractor?");
+          assert.deepStrictEqual(heard(apns), ["badge"]);
+          // Once he has read the chat, the next one rings again.
+          yield* sql`INSERT OR REPLACE INTO kin_read_state (org_id, chat_id, member_id, last_read_seq,
+            updated_at)
+          VALUES ('org_01', 'chat_dm', 'm_owner_dm', 1000000, ${T})`;
+          yield* relay("One more: which branch do we tag?");
+          assert.deepStrictEqual(heard(apns), ["ring"]);
+        }).pipe(Effect.provide(build(apns)));
+      },
+    );
+
+    it.effect(
       "quiet hours mute alerts consistently for helper results, deferrals, and handoffs",
       () => {
         const apns = makeApns();
@@ -3329,11 +3369,12 @@ describe("KinPushDevices", () => {
     },
   );
 
-  it.effect("keeps the ten most recently registered devices per person", () => {
+  it.effect("keeps every device a person registers, and notifies each of them", () => {
     const apns = makeApns();
     return Effect.gen(function* () {
-      const { sql, devices } = yield* seed;
-      const fills = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
+      const { notify, sql, devices } = yield* seed;
+      // Past the ten that once made the oldest stop getting notifications.
+      const fills = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "e", "f"];
       for (const fill of fills) {
         yield* TestClock.adjust("1 minute");
         yield* devices.register(caller("sess-owner-phone", owner), {
@@ -3344,14 +3385,23 @@ describe("KinPushDevices", () => {
         });
       }
       const owned = sql<{ token: string }>`SELECT token FROM kin_push_devices
-        WHERE person_id = ${owner} ORDER BY updated_at, token`;
-      // The phone and tablet from the seed were the oldest two of twelve.
+        WHERE person_id = ${owner} ORDER BY token`;
+      const all = [ownerPhone, ownerTablet, ...fills.map(token)].toSorted();
       assert.deepStrictEqual(
         (yield* owned).map((row) => row.token),
-        fills.map(token),
+        all,
       );
-      assert.strictEqual(fills.length, Devices.KIN_PUSH_DEVICES_PER_PERSON);
-      // Someone else's devices don't count against the owner's.
+      const messageId = yield* postMessage(
+        sql,
+        { personId: member, memberId: "m_priya" },
+        "posted",
+        {
+          mentions: ["m_owner"],
+        },
+      );
+      yield* notify({ _tag: "message", orgId, messageId });
+      assert.deepStrictEqual(apns.sent.map((push) => push.token).toSorted(), all);
+      // Someone else's devices are theirs alone.
       assert.deepStrictEqual(
         (yield* tokens(sql)).filter((row) => row.person_id === member).map((row) => row.token),
         [memberPhone],

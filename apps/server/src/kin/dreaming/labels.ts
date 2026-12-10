@@ -68,6 +68,46 @@ export const withRecordedAt = (text: string, at: string) => {
 };
 
 /**
+ * Rewrites attribution fields (`trust`, `said_by`) and optionally removes an unverified `quote`
+ * without disturbing the body, returning undefined if the front matter cannot be cleanly rendered.
+ */
+export const withAttribution = (
+  text: string,
+  change: {
+    readonly trust?: string;
+    readonly saidBy?: string;
+    readonly dropQuote?: boolean;
+  },
+) => {
+  const parts = ITEM_PARTS.exec(text);
+  if (parts === null) return undefined;
+  const [, open = "", front = "", rest = ""] = parts;
+  const doc = parseDocument(front, FRONT_MATTER_YAML);
+  if (doc.errors.length > 0 || valuesOf(front) === undefined) return undefined;
+  const expected: Record<string, unknown> = { ...(doc.toJS() as Record<string, unknown>) };
+  if (change.trust !== undefined) {
+    doc.set("trust", doc.createNode(change.trust));
+    expected.trust = change.trust;
+  }
+  if (change.saidBy !== undefined) {
+    doc.set("said_by", doc.createNode(change.saidBy));
+    expected.said_by = change.saidBy;
+  }
+  if (change.dropQuote === true) {
+    doc.delete("quote");
+    delete expected.quote;
+  }
+  try {
+    const rendered = doc.toString().replace(/\r?\n$/, "");
+    return valuesOf(rendered) === JSON.stringify(expected)
+      ? `${open}${rendered}${rest}`
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
  * Labels settled by code, not the model: kept, the most sensitive through a merge, sensitive for
  * money, access, private material cited or no label. `classified` labels what had none, for `classify`; `suggested` is the
  * new words of each item the dream made or reworded for the team, which only the owner confirms.

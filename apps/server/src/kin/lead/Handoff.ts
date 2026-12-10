@@ -2,6 +2,7 @@ import {
   KinAgentId,
   KinChatError,
   KinChatId,
+  KIN_MESSAGE_BODY_MAX_LENGTH,
   KinEvent,
   KinEventId,
   KinMemberId,
@@ -29,7 +30,6 @@ import { ownerZone, recordName } from "../work/recordRows.ts";
 
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
-import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
@@ -63,6 +63,7 @@ import { arrivalNoteId } from "../chat/arrivalNotes.ts";
 import { queuePersonPush } from "../push/personPost.ts";
 import { heldUntil, holdFor, holdLine, theirTime, urgentNow } from "../triggers/quietHold.ts";
 import { unreadableBy } from "../work/teamView.ts";
+import { relayBurst } from "./relayBurst.ts";
 import { TurnEvent } from "./eventIds.ts";
 
 export const LeadsResult = Schema.Struct({
@@ -86,7 +87,7 @@ export const HandOffInput = Schema.Struct({
   }),
   request: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)).annotate({
     description:
-      "What you are passing on, in the owner's terms, with anything useful you already found. The owner's own message goes along with it.",
+      "What you are passing on, with anything useful you already found. Their own message goes along with it. When a teammate asked, they read this in their chat with that agent: write it for them, and put in nothing they may not know.",
   }),
   sourceEventId: TurnEvent,
   wantsAnswer: Schema.Boolean.annotate({
@@ -129,15 +130,14 @@ export const TakePrivateResult = Schema.Struct({
   continued: Schema.Literal(true),
 });
 
-/** Room for a message with the pointers it was asked for; the description still asks for brief. */
-const RELAY_MAX = 2_000;
 export const RelayInput = Schema.Struct({
   to: TrimmedNonEmptyString.check(Schema.isMaxLength(200)).annotate({
     description: "The person, by name as people_read gives it.",
   }),
-  text: TrimmedNonEmptyString.check(Schema.isMaxLength(RELAY_MAX)).annotate({
+  // Transport safety only: it goes out as one chat message, which can't be longer.
+  text: TrimmedNonEmptyString.check(Schema.isMaxLength(KIN_MESSAGE_BODY_MAX_LENGTH)).annotate({
     description:
-      "The message, written for them, in at most 2,000 characters: a request in the asker's words with the task key, or the answer back.",
+      "The message, written for them: a request in the asker's words with the task key, or the answer back.",
   }),
   sourceEventId: TurnEvent,
   urgent: Schema.optional(
@@ -367,7 +367,6 @@ const make = Effect.gen(function* () {
   const identity = yield* KinIdentity;
   const chat = yield* KinChatService;
   const repo = yield* KinChatRepository;
-  const hub = yield* Effect.serviceOption(KinChatHub);
   const queue = yield* KinEventQueue;
   const dailyTurns = yield* LeadAccess.dailyTurns;
   const lead = (scope: McpInvocationScope) =>
@@ -759,6 +758,7 @@ const make = Effect.gen(function* () {
         messageId: KinMessageId.make(`kin-forwarded-context-${forwardEventId(messageId)}`),
         body: `Context from ${self.name}: ${encoded(note)}`,
         relay: { kind: "sent_by", agentId: ctx.agentId },
+        composedIn: { agentId: ctx.agentId, wakeupId: ctx.wakeupId },
         silent: true,
       });
     }
@@ -1193,90 +1193,39 @@ const make = Effect.gen(function* () {
             ...named,
           };
         }
-        const foldWindowMs = 15 * 60_000;
-        const now = yield* Clock.currentTimeMillis;
-        const [openRelay] = toOwnerSide
-          ? yield* sql<{
-              messageId: KinMessageId;
-              body: string;
-              updatedAt: string;
-            }>`SELECT m.message_id AS "messageId", m.body,
-                COALESCE(m.edited_at, m.created_at) AS "updatedAt"
-              FROM kin_waiting w
-              JOIN kin_messages m ON m.org_id = w.org_id AND m.message_id = w.message_id
-              WHERE w.org_id = ${ctx.orgId} AND w.chat_id = ${chatId}
-                AND w.person_id = ${to.personId} AND w.reason = 'question'
-                AND w.widget_id IS NULL AND w.resolved_at IS NULL
-                AND m.status = 'posted' AND m.message_id <> ${messageId}
-                AND json_extract(m.relay_json, '$.kind') = 'sent_by'
-                AND json_extract(m.relay_json, '$.agentId') = ${ctx.agentId}
-                AND json_extract(m.relay_json, '$.personId') = ${asker}
-                AND NOT EXISTS (
-                  SELECT 1 FROM kin_messages reply
-                  WHERE reply.org_id = m.org_id
-                    AND ${typedBy(sql, "reply", to.personId, sql.literal("m.chat_id"))}
-                    AND reply.status = 'posted' AND reply.seq > m.seq
-                )
-              ORDER BY m.seq DESC LIMIT 1`
-          : [];
-        const addition =
-          original === undefined
-            ? quoted(input.text)
-            : `${quoted(original.body)}\n${self.name} suggests: ${flat(input.text)}`;
-        const age =
-          openRelay === undefined
-            ? Number.POSITIVE_INFINITY
-            : now - Date.parse(openRelay.updatedAt);
-        const canFold =
-          openRelay !== undefined &&
-          Number.isFinite(age) &&
-          age >= 0 &&
-          age <= foldWindowMs &&
-          (openRelay.body.includes(addition) ||
-            openRelay.body.length + 1 + addition.length <= messageBodyLimit);
-        let postedId = messageId;
-        if (canFold && openRelay !== undefined) {
-          postedId = openRelay.messageId;
-          if (!openRelay.body.includes(addition)) {
-            const foldedBody = `${openRelay.body}\n${addition}`;
-            yield* sql`UPDATE kin_messages SET body = ${foldedBody},
-                edited_at = ${DateTime.formatIso(DateTime.makeUnsafe(now))}
-              WHERE org_id = ${ctx.orgId} AND message_id = ${openRelay.messageId}`;
-            const updated = yield* repo.getMessage({
-              orgId: ctx.orgId,
-              messageId: openRelay.messageId,
-            });
-            if (Option.isSome(hub) && Option.isSome(updated))
-              yield* sql.afterCommit(
-                hub.value.publish({
-                  type: "message.changed",
-                  orgId: ctx.orgId,
-                  message: updated.value,
-                }),
-              );
-          }
-        } else {
-          yield* chat.notice({
+        // A burst alerts once: the push leaves a later one on the badge only (`KinPushSender`).
+        const quietBurst =
+          input.urgent === undefined &&
+          (yield* relayBurst({
             orgId: ctx.orgId,
             chatId,
-            audience: "chat",
+            personId: to.personId,
+            agentId: ctx.agentId,
+            asker,
             messageId,
-            waitingFor: to.personId,
-            body,
-            from: ctx.agentId,
-            relay,
-          });
-        }
-        yield* queuePersonPush(
-          {
-            ...where,
-            messageId: postedId,
-            senderId: asker,
-            ...(source.chatId === null ? {} : { sourceChatId: KinChatId.make(source.chatId) }),
-            urgent: input.urgent !== undefined,
-          },
-          chat,
-        ).pipe(access);
+          }).pipe(access));
+        yield* chat.notice({
+          orgId: ctx.orgId,
+          chatId,
+          audience: "chat",
+          messageId,
+          waitingFor: to.personId,
+          body,
+          from: ctx.agentId,
+          relay,
+          composedIn: { agentId: ctx.agentId, wakeupId: ctx.wakeupId },
+        });
+        if (!quietBurst)
+          yield* queuePersonPush(
+            {
+              ...where,
+              messageId,
+              senderId: asker,
+              ...(source.chatId === null ? {} : { sourceChatId: KinChatId.make(source.chatId) }),
+              urgent: input.urgent !== undefined,
+            },
+            chat,
+          ).pipe(access);
         return {
           to: to.name,
           sent: true as const,
@@ -1498,6 +1447,7 @@ const make = Effect.gen(function* () {
         agentId: ctx.agentId,
         ...(named === undefined ? {} : { afterReading: named.notice }),
       },
+      composedIn: { agentId: ctx.agentId, wakeupId: ctx.wakeupId },
       silent: true,
     });
     yield* queue.enqueue({
@@ -1648,6 +1598,7 @@ const make = Effect.gen(function* () {
             agentId: ctx.agentId,
             ...(named === undefined ? {} : { afterReading: named.notice }),
           },
+          composedIn: { agentId: ctx.agentId, wakeupId: ctx.wakeupId },
           silent: true,
         });
         yield* queue.enqueue({
@@ -1787,6 +1738,7 @@ const make = Effect.gen(function* () {
               messageId: KinMessageId.make(`kin-handoff-back:${id}`),
               body: `${message.value.body.slice(0, messageBodyLimit - where.length)}${where}`,
               relay: { kind: "reply_from", agentId: input.agentId, ...afterReading },
+              composedIn: { agentId: input.agentId, wakeupId: input.wakeupId },
               silent: true,
             });
             // The asking lead's turn that handed the message on: this answer is its result.

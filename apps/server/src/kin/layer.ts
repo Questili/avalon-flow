@@ -1,4 +1,5 @@
 import { backgroundLoopsEnabled } from "./backgroundLoops.ts";
+import * as OpenBeneath from "./openBeneath.ts";
 import * as ReplayHttp from "./replay/http.ts";
 import { isSealed } from "./replay/sealed.ts";
 import * as KinScheduled from "./scheduled/KinScheduled.ts";
@@ -6,6 +7,8 @@ import * as ServerHttp from "../http.ts";
 import * as KinPeopleHttp from "./people/http.ts";
 import * as KinExportHttp from "./work/exportHttp.ts";
 import * as KinFilesHttp from "./files/http.ts";
+import * as KinOutsideMediaHttp from "./media/http.ts";
+import * as KinOutsideMedia from "./media/KinOutsideMedia.ts";
 import * as KinVisualFonts from "./visualFonts.ts";
 import * as KinGitHubAppSetupHttp from "./github/appSetupHttp.ts";
 import * as KinGitHubHookHttp from "./github/hookHttp.ts";
@@ -262,6 +265,7 @@ const enabled = Layer.effect(
       ),
     ).pipe(
       Layer.merge(KinShell.layer),
+      Layer.merge(KinOutsideMedia.layer),
       Layer.merge(AgentFence.layer()),
       Layer.merge(Operations.layer),
       Layer.merge(KinFiles.layer),
@@ -390,12 +394,14 @@ export const mcpRegistryLayer = <E, R, E2, R2>(
   );
 
 export const layerRoutes = Layer.mergeAll(
+  OpenBeneath.layerStartupProbe,
   ReplayHttp.layer,
   ServerHttp.layerKinVisualLibraryRoute,
   KinVisualFonts.layer,
   KinPeopleHttp.layer,
   KinExportHttp.layer,
   KinFilesHttp.layer,
+  KinOutsideMediaHttp.layer,
   KinGitHubAppSetupHttp.layer,
   KinGitHubHookHttp.layer,
 );

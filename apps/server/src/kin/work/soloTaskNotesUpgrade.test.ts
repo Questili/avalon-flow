@@ -931,7 +931,7 @@ it.effect(
 );
 
 it.effect(
-  "late-task holder preview in workMoves (lastHolderMessageByTask) honors a later joiner's joined_seq",
+  "late-task holder preview in workMoves (lastHolderMessageByTask) reaches someone put on the task later",
   () =>
     Effect.andThen(
       TestClock.setTime(NOW),
@@ -976,9 +976,8 @@ it.effect(
             clientMessageId: "holder-pre-preview-1",
           });
 
-          // Put Mira on `alsoOn` so this late task lands in Mira's `needsYou` moves, while Mira's
-          // chat membership has joined_seq = 2 (showEarlier: false). Mira MUST NOT see Arjun's
-          // seq 1 message from before Mira joined.
+          // Mira was in the chat from seq 2 (showEarlier: false); being put on the task on
+          // `alsoOn` lets her read the task's earlier discussion, Arjun's seq 1 note included.
           yield* sql`INSERT INTO kin_chat_members (
               member_id, org_id, chat_id, principal_kind, person_id, role, joined_at, joined_seq
             ) VALUES (
@@ -997,9 +996,9 @@ it.effect(
           });
           const miraMove = miraMoves.moves?.find((m) => m.key === task.key);
           assert.strictEqual(miraMove?.group, "needsYou");
-          assert.isUndefined(miraMove?.said);
+          assert.strictEqual(miraMove?.said, "Invented: holder note before Mira joined.");
 
-          // Rhea (not restricted by joined_seq) still gets the holder's preview.
+          // Rhea gets the holder's preview too.
           const rheaMoves = yield* OwnerWork.list([rhea], {
             orgId,
             list: "work",

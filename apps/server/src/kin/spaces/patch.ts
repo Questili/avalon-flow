@@ -1,13 +1,11 @@
 import {
   KIN_SPACE_BLOCK_TYPES,
-  KIN_SPACE_LIMITS,
   KIN_SPACE_OP_NAMES,
   KinSpaceBody,
   KinSpaceOp,
   KinSpacePart,
   kinSpaceMisfits,
   kinSpacePropsOf,
-  kinSpaceTooBig,
   type KinSpaceBlockType,
   type KinSpaceField,
   type KinSpaceList,
@@ -77,37 +75,62 @@ const ALIASES: Record<string, string> = {
 const propNames = (type: KinSpaceBlockType) =>
   kinSpacePropsOf(type).map((name) => name.replace(/\?$/, ""));
 
-/** Every place parts sit and every part by id, read fresh from the body. */
+/** A JSON copy; unlike `structuredClone` it has no depth a nested space can overflow. */
+const copyJson = <T>(value: T): T =>
+  value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T);
+
+/**
+ * Every place parts sit and every part by id, built once from the body; `enter` and `leave` keep
+ * it current as ops add and take away parts, so a batch costs its ops, not its ops times its parts.
+ */
 const indexOf = (body: Json) => {
   const pages = body.pages as Array<Json>;
   const places = new Map<string, Place>();
-  const parts = new Map<string, { readonly place: Place; readonly block: Json }>();
-  const walk = (place: Place) => {
-    for (const block of place.blocks) {
-      if (!isObject(block) || typeof block.id !== "string") continue;
-      parts.set(block.id, { place, block });
-      if (block.type === "container" && Array.isArray(block.blocks)) {
-        const inner = { id: block.id, page: false, blocks: block.blocks as Array<Json> };
-        places.set(block.id, inner);
-        walk(inner);
+  const parts = new Map<string, { place: Place; readonly block: Json }>();
+  const enter = (place: Place) => {
+    places.set(place.id, place);
+    const stack = [place];
+    while (stack.length > 0) {
+      const at = stack.pop()!;
+      for (const block of at.blocks) {
+        if (!isObject(block) || typeof block.id !== "string") continue;
+        parts.set(block.id, { place: at, block });
+        if (block.type === "container" && Array.isArray(block.blocks)) {
+          const inner = { id: block.id, page: false, blocks: block.blocks as Array<Json> };
+          places.set(block.id, inner);
+          stack.push(inner);
+        }
       }
     }
   };
-  for (const page of pages) {
-    const place = { id: String(page.id), page: true, blocks: page.blocks as Array<Json> };
-    places.set(place.id, place);
-    walk(place);
-  }
-  return { pages, places, parts };
+  const leave = (block: Json) => {
+    for (const one of [block, ...inside(block)]) {
+      parts.delete(String(one.id));
+      places.delete(String(one.id));
+    }
+  };
+  // Last page first, so the first page keeps an id two pages share, as it always has.
+  for (const page of pages.toReversed())
+    enter({ id: String(page.id), page: true, blocks: page.blocks as Array<Json> });
+  return { pages, places, parts, enter, leave };
 };
 
-/** The parts inside a container, nested ones too, as deep as a space may nest. */
-const inside = (block: Json, level = 0): Array<Json> =>
-  block.type !== "container" || !Array.isArray(block.blocks) || level >= KIN_SPACE_LIMITS.depth
-    ? []
-    : (block.blocks as Array<unknown>)
-        .filter(isObject)
-        .flatMap((child) => [child, ...inside(child, level + 1)]);
+/** The parts inside a container, nested ones too. */
+const inside = (block: Json): Array<Json> => {
+  if (block.type !== "container" || !Array.isArray(block.blocks)) return [];
+  const out: Array<Json> = [];
+  const stack: Array<unknown> = [];
+  for (let i = block.blocks.length - 1; i >= 0; i -= 1) stack.push(block.blocks[i]);
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!isObject(current)) continue;
+    out.push(current);
+    if (current.type === "container" && Array.isArray(current.blocks)) {
+      for (let i = current.blocks.length - 1; i >= 0; i -= 1) stack.push(current.blocks[i]);
+    }
+  }
+  return out;
+};
 const problemKey = (one: KinSpaceProblem) => `${one.part ?? ""}\0${one.code}\0${one.message}`;
 
 // With `count` ids taken, one of the next `count + 1` suffixes is always free.
@@ -135,15 +158,15 @@ export function applyOps(
   ops: ReadonlyArray<KinSpaceOpInput>,
   fieldsOf: (list: KinSpaceList) => ReadonlyArray<KinSpaceField> | undefined,
 ): ApplyResult {
-  const next = structuredClone(body) as unknown as Json;
+  const next = copyJson(body) as unknown as Json;
   const errors: Array<KinSpaceProblem> = [];
   const touched = new Map<string, string>();
   const before = new Set(kinSpaceMisfits(body, fieldsOf).map(problemKey));
+  const { pages, places, parts, enter, leave } = indexOf(next);
 
   for (const [index, raw] of ops.entries()) {
     const at = `ops[${index}]`;
     const fail = (problem: Omit<KinSpaceProblem, "at">) => errors.push({ at, ...problem });
-    const { pages, places, parts } = indexOf(next);
     const taken = (id: string) => places.has(id) || parts.has(id);
     const name = String(raw.op);
     if (!isOp(raw)) {
@@ -163,7 +186,6 @@ export function applyOps(
       continue;
     }
     const op = raw;
-    const pageIds = pages.map((page) => String(page.id));
     const findPage = (id: string) => {
       const page = pages.find((one) => one.id === id);
       if (page === undefined)
@@ -171,7 +193,7 @@ export function applyOps(
           code: "unknown_part",
           part: id,
           message: `There is no page ${id}.`,
-          allowed: pageIds,
+          allowed: pages.map((one) => String(one.id)),
         });
       return page;
     };
@@ -226,15 +248,6 @@ export function applyOps(
       }
       return fine;
     };
-    const roomIn = (place: Place, part: string) => {
-      if (place.blocks.length < KIN_SPACE_LIMITS.partsPerPlace) return true;
-      fail({
-        code: "limit",
-        part,
-        message: `${place.id} already holds ${KIN_SPACE_LIMITS.partsPerPlace} parts; remove one or put it in another place.`,
-      });
-      return false;
-    };
 
     switch (op.op) {
       case "name":
@@ -256,16 +269,11 @@ export function applyOps(
           });
           break;
         }
-        if (pages.length >= KIN_SPACE_LIMITS.pages) {
-          fail({
-            code: "limit",
-            message: `A space holds ${KIN_SPACE_LIMITS.pages} pages; remove one first.`,
-          });
-          break;
-        }
         const where = spot(pages, op.after);
         if (where === null) break;
-        pages.splice(where, 0, { ...op.page, blocks: [] });
+        const page = { ...op.page, blocks: [] };
+        pages.splice(where, 0, page);
+        enter({ id: op.page.id, page: true, blocks: page.blocks });
         touched.set(op.page.id, at);
         break;
       }
@@ -300,6 +308,8 @@ export function applyOps(
           break;
         }
         pages.splice(pages.indexOf(page), 1);
+        for (const block of page.blocks as Array<Json>) if (isObject(block)) leave(block);
+        places.delete(op.page);
         break;
       }
       case "add": {
@@ -326,9 +336,12 @@ export function applyOps(
           break;
         }
         const nested = inside(part).map((child) => String(child.id));
-        const clash = nested.find(
-          (one, n) => one === id || taken(one) || nested.indexOf(one) !== n,
-        );
+        const seen = new Set([id]);
+        const clash = nested.find((one) => {
+          if (seen.has(one) || taken(one)) return true;
+          seen.add(one);
+          return false;
+        });
         if (clash !== undefined) {
           fail({
             code: "duplicate_id",
@@ -348,10 +361,14 @@ export function applyOps(
           break;
         }
         const { id: _id, type, ...props } = part;
-        if (!propsFit(part.type, { type, ...props }, id) || !roomIn(place, id)) break;
+        if (!propsFit(part.type, { type, ...props }, id)) break;
         const where = spot(place.blocks, op.after, id);
         if (where === null) break;
-        place.blocks.splice(where, 0, structuredClone(part));
+        const copy = copyJson(part) as Json;
+        place.blocks.splice(where, 0, copy);
+        parts.set(id, { place, block: copy });
+        if (copy.type === "container" && Array.isArray(copy.blocks))
+          enter({ id, page: false, blocks: copy.blocks as Array<Json> });
         touched.set(id, at);
         for (const child of nested) touched.set(child, at);
         break;
@@ -388,12 +405,17 @@ export function applyOps(
         if (!propsFit(type, op.props, op.part)) break;
         for (const [key, value] of Object.entries(op.props)) {
           if (value === null) delete found.block[key];
-          else found.block[key] = structuredClone(value);
+          else found.block[key] = copyJson(value);
         }
         if (type !== found.block.type) found.block.type = type;
         // A part that changed kind keeps only what its new kind takes; its source stays.
         const keeps = new Set(propNames(type));
         for (const key of Object.keys(found.block)) if (!keeps.has(key)) delete found.block[key];
+        const wasPlace = places.get(op.part);
+        if (wasPlace !== undefined && wasPlace.blocks !== found.block.blocks) {
+          for (const block of wasPlace.blocks) if (isObject(block)) leave(block);
+          places.delete(op.part);
+        }
         touched.set(op.part, at);
         break;
       }
@@ -401,17 +423,16 @@ export function applyOps(
         const found = findPart(op.part);
         const place = places.get(op.into);
         if (found === undefined) break;
-        const within = inside(found.block).map((child) => child.id);
-        if (place === undefined || op.into === op.part || within.includes(op.into)) {
+        const within = new Set(inside(found.block).map((child) => String(child.id)));
+        if (place === undefined || op.into === op.part || within.has(op.into)) {
           fail({
             code: "unknown_part",
             part: op.into,
             message: `There is no page or container ${op.into} to move it into.`,
-            allowed: [...places.keys()].filter((id) => id !== op.part && !within.includes(id)),
+            allowed: [...places.keys()].filter((id) => id !== op.part && !within.has(id)),
           });
           break;
         }
-        if (place !== found.place && !roomIn(place, op.part)) break;
         found.place.blocks.splice(found.place.blocks.indexOf(found.block), 1);
         const where = spot(place.blocks, op.after, op.part);
         if (where === null) {
@@ -419,12 +440,14 @@ export function applyOps(
           break;
         }
         place.blocks.splice(where, 0, found.block);
+        found.place = place;
         break;
       }
       case "remove": {
         const found = findPart(op.part);
         if (found === undefined) break;
         found.place.blocks.splice(found.place.blocks.indexOf(found.block), 1);
+        leave(found.block);
         touched.delete(op.part);
         break;
       }
@@ -450,11 +473,7 @@ export function applyOps(
       }
     }
   }
-  const tooBig = kinSpaceTooBig(next as { pages: Array<{ blocks: Array<unknown> }> });
-  if (tooBig !== undefined)
-    return { ok: false, errors: [...errors, { code: "limit", message: tooBig }] };
   const opErrors = errors.length;
-  const { parts } = indexOf(next);
   for (const [id, at] of touched) {
     const found = parts.get(id);
     if (found === undefined) continue;
@@ -470,7 +489,7 @@ export function applyOps(
       errors.push({
         at,
         part: id,
-        code: tooMany(found.block) ? "limit" : "bad_value",
+        code: "bad_value",
         message:
           missing.length > 0
             ? `${id} needs ${missing.join(", ")}.`
@@ -503,17 +522,6 @@ export function applyOps(
   const all = [...errors, ...misfits].sort((a, b) => order(a) - order(b));
   return all.length > 0 ? { ok: false, errors: all } : { ok: true, body: decoded.value };
 }
-
-const tooMany = (block: Json) => {
-  const source = isObject(block.source) ? block.source : {};
-  const length = (value: unknown) => (Array.isArray(value) ? value.length : 0);
-  return (
-    length(block.columns) > KIN_SPACE_LIMITS.shows ||
-    length(block.fields) > KIN_SPACE_LIMITS.shows ||
-    length(block.items) > KIN_SPACE_LIMITS.actions ||
-    length(source.where) > KIN_SPACE_LIMITS.where
-  );
-};
 
 /** A change in a few words for its receipt, when its maker gave no reason. */
 export function describeOps(body: KinSpaceBody, ops: ReadonlyArray<KinSpaceOpInput>): string {

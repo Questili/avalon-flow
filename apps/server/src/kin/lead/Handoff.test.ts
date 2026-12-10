@@ -34,13 +34,16 @@ import type { RelayAttempt } from "../reply/promises.ts";
 import { McpInvocationContext, type McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import type { OrchestratorV2 } from "../../orchestration-v2/Orchestrator.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
+import { KinLeadToolkit } from "./mcp/tools.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatService.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
+import { isAgentHandoff } from "../chat/sharing.ts";
 import { ownerLevelAsked } from "../people/KinAccess.ts";
 import { followsOutside, KinLeadPrompt, QUOTE_LABELS } from "./LeadPrompt.ts";
 import { encoded, quote } from "./quote.ts";
 import {
+  ADDRESS_IN_TITLE,
   inheritOutside,
   markOutside,
   outsideStamp,
@@ -64,6 +67,8 @@ import { KinLevelGate } from "./LevelGate.ts";
 import { toolAdmitted } from "./SharedTools.ts";
 import { LEAD_T3_TOOLS } from "./t3Tools.ts";
 import { workFor } from "./workFor.ts";
+import { buildStartedSection } from "./startedSection.ts";
+import { relayBurst } from "./relayBurst.ts";
 import * as Memory from "../memory/Memory.ts";
 import { closeQuestion, recordTextQuestion } from "../questions/openQuestions.ts";
 import { askPerson } from "../questions/askPerson.ts";
@@ -350,6 +355,12 @@ it.effect(
           'Check the failing test.\nThe owner wrote: "Why is CI red on the app repo?"',
         );
         assert.equal(row.chatId, ctx.techChat);
+        // An owner's own hand-off writes no brief: only a teammate's ask posts one, in their chat.
+        assert.lengthOf(
+          yield* ctx.sql`SELECT 1 FROM kin_messages WHERE org_id = ${ctx.orgId}
+            AND message_id LIKE 'kin-forwarded-context-%'`,
+          0,
+        );
         const turn = yield* techTurn(ctx, passed!.event.eventId);
         const read = yield* ctx.chats.read(
           {
@@ -2041,6 +2052,193 @@ it.effect.each([
     ),
 );
 
+// The asker reads the brief: it is theirs, in their chat with the agent it went to, and an
+// owner's own hand-off never writes one anywhere.
+it.effect(
+  "a hand-off brief is posted, readable, only in the asker's chat with the agent it went to",
+  () =>
+    runTeammate(({ ctx, handoff, mate }) =>
+      Effect.gen(function* () {
+        const { sql, orgId } = ctx;
+        // What the agent is shown: the field's own description isn't advertised for this type.
+        assert.include(
+          KinLeadToolkit.tools.kin_hand_off.description,
+          "When a teammate asked, they read your request in their chat with that agent",
+        );
+        yield* mate.ask("meera-event", "Why did the deploy fail?");
+        yield* handoff.handOff(scopeFor(chief), {
+          to: "Tech lead",
+          request: "Checked the staging logs: the queue timed out.",
+          sourceEventId: "meera-event",
+          wantsAnswer: false,
+        });
+        const briefs = yield* sql<{ chatId: string; messageId: string }>`
+        SELECT chat_id AS "chatId", message_id AS "messageId" FROM kin_messages
+        WHERE org_id = ${orgId} AND message_id LIKE 'kin-forwarded-context-%'`;
+        const [theirs] = yield* sql<{ chatId: string }>`SELECT chat_id AS "chatId" FROM kin_chats
+        WHERE org_id = ${orgId} AND direct_key = ${`meera:${tech}`}`;
+        assert.deepStrictEqual(
+          briefs.map((brief) => brief.chatId),
+          [theirs!.chatId],
+        );
+        const seen = yield* ctx.chats.history(mate.meera, {
+          chatId: theirs!.chatId as KinChatId,
+          beforeSeq: 1_000,
+          limit: 50,
+        });
+        const brief = seen.messages.find((message) => message.messageId === briefs[0]!.messageId);
+        assert.include(brief?.body, "the queue timed out");
+        assert.isFalse(isAgentHandoff(brief!));
+      }),
+    ),
+);
+
+// Each list in "what you started" keeps its newest few and says, in one line per group, how many
+// more there are and where to read them; nothing older is dropped without a word.
+it.effect("the started section counts what it doesn't list and says where to read it", () =>
+  run(({ ctx }) =>
+    Effect.gen(function* () {
+      const { sql, orgId, owner, chiefChat } = ctx;
+      const at = "1970-01-01T11:00:00.000Z";
+      let seq = 1_000;
+      const [member] = yield* sql<{ memberId: string }>`SELECT member_id AS "memberId"
+        FROM kin_chat_members WHERE org_id = ${orgId} AND chat_id = ${chiefChat}
+          AND principal_kind = 'agent'`;
+      const message = (id: string, relay?: object) =>
+        sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_agent_id,
+            author_owner_person_id, author_thread_id, author_member_id, author_role, kind, body,
+            mentions_json, status, created_at, relay_json)
+          VALUES (${id}, ${orgId}, ${chiefChat}, ${seq++}, 'agent', ${chief}, ${owner.personId},
+            'chief-thread', ${member!.memberId}, 'member', 'text', ${`Asked ${id}`}, '[]', 'posted', ${at},
+            ${relay === undefined ? null : JSON.stringify(relay)})`;
+      for (let i = 0; i < 11; i += 1) {
+        yield* message(`task-${i}`);
+        yield* sql`INSERT INTO kin_widgets (widget_id, org_id, chat_id, message_id, widget_class,
+            type, revision, state_json, awaiting_json, updated_at)
+          VALUES (${`task:${i}`}, ${orgId}, ${chiefChat}, ${`task-${i}`}, 'native', 'task', 1,
+            ${JSON.stringify({ taskId: `t-${i}`, title: `Task ${i}`, status: i === 0 ? "done" : "working" })},
+            '[]', ${`1970-01-01T11:00:${String(10 + i).padStart(2, "0")}.000Z`})`;
+      }
+      for (let i = 0; i < 7; i += 1)
+        yield* sql`INSERT INTO kin_handoffs (org_id, message_id, from_agent_id, to_agent_id, event_id,
+            created_at, route_state)
+          VALUES (${orgId}, ${`handed-${i}`}, ${chief}, ${tech}, ${`handed-event-${i}`},
+            ${Date.UTC(1970, 0, 1, 11, 0, i)}, 'passed')`;
+      yield* sql`INSERT OR IGNORE INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+        VALUES (${orgId}, 'work', 'Work', 'W', 1, 0)`;
+      for (let i = 0; i < 10; i += 1)
+        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
+            owner_kind, owner_id, created_by_kind, created_by_id, origin_key, created_at, updated_at,
+            fields_json, rev)
+          VALUES (${orgId}, ${`given-${i}`}, 'work', ${`W-${100 + i}`}, ${`Given ${i}`}, 'open',
+            'person', ${owner.personId}, 'agent', ${chief}, ${`given-${i}`}, 0, 0, '{}', ${i + 1})`;
+      for (let i = 0; i < 23; i += 1) {
+        yield* message(`relay-${i}`, { kind: "sent_by", agentId: chief, personId: "zoya" });
+        yield* sql`INSERT INTO kin_waiting (waiting_id, org_id, person_id, chat_id, message_id,
+            widget_id, reason, created_at)
+          VALUES (${`wait-${i}`}, ${orgId}, ${owner.personId}, ${chiefChat}, ${`relay-${i}`}, NULL,
+            'question', ${`1970-01-01T11:${String(10 + i).padStart(2, "0")}:00.000Z`})`;
+      }
+      const started = yield* buildStartedSection({
+        orgId,
+        agentId: chief,
+        now: Date.UTC(1970, 0, 1, 12),
+      });
+      assert.lengthOf(started!.tasks, 8);
+      assert.lengthOf(started!.handoffs, 5);
+      assert.lengthOf(started!.assignedToOthers, 8);
+      assert.lengthOf(started!.relays ?? [], 20);
+      assert.deepStrictEqual(started!.more, [
+        "3 more tasks not listed (2 not finished): task_status reads each by its task: t-2 (working), t-1 (working), t-0 (done).",
+        "2 more passed on to Tech lead in the last day, not listed: 2 unknown.",
+        '2 more open entries you gave Owner, not listed: records_query with owner "Owner" and open true lists them.',
+        `3 more passed on to Owner since 1970-01-01 (3 open), not listed: kin_chat_read with chatId "${chiefChat}" shows them.`,
+      ]);
+    }),
+  ),
+);
+
+it.effect(
+  "H: after an outside read, the started section shows each address in a task's title, error and agent-linked pull request, and in a passed-on ask, as fixed words; a pull request the thread recorded stays whole",
+  () =>
+    run(({ ctx }) =>
+      Effect.gen(function* () {
+        const { sql, orgId, owner, chiefChat } = ctx;
+        const at = "1970-01-01T11:00:00.000Z";
+        let seq = 2_000;
+        const [member] = yield* sql<{ memberId: string }>`SELECT member_id AS "memberId"
+          FROM kin_chat_members WHERE org_id = ${orgId} AND chat_id = ${chiefChat}
+            AND principal_kind = 'agent'`;
+        const message = (id: string, body: string, relay?: object) =>
+          sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_agent_id,
+              author_owner_person_id, author_thread_id, author_member_id, author_role, kind, body,
+              mentions_json, status, created_at, relay_json)
+            VALUES (${id}, ${orgId}, ${chiefChat}, ${seq++}, 'agent', ${chief}, ${owner.personId},
+              'chief-thread', ${member!.memberId}, 'member', 'text', ${body}, '[]', 'posted', ${at},
+              ${relay === undefined ? null : JSON.stringify(relay)})`;
+        const task = Effect.fn("test.task")(function* (
+          id: string,
+          state: object,
+          links: ReadonlyArray<{ readonly url: string; readonly source: string }>,
+        ) {
+          const thread = `child-${id}`;
+          yield* message(id, "");
+          yield* sql`INSERT INTO kin_widgets (widget_id, org_id, chat_id, message_id, widget_class,
+              type, revision, state_json, awaiting_json, updated_at)
+            VALUES (${`task:${id}`}, ${orgId}, ${chiefChat}, ${id}, 'native', 'task', 1,
+              ${JSON.stringify({ taskId: id, threadId: thread, status: "failed", ...state })}, '[]', ${at})`;
+          yield* sql`INSERT INTO orchestration_v2_projection_threads (thread_id, project_id, title,
+              default_provider, runtime_mode, interaction_mode, created_at, updated_at, archived_at,
+              deleted_at, payload_json)
+            VALUES (${thread}, 'project-1', ${thread}, 'codex', 'full-access', 'default', ${at}, ${at},
+              NULL, NULL, ${JSON.stringify({ pullRequests: links })})`;
+          // The helper read a mail.
+          yield* markOutside({ orgId, wakeupId: `task:${thread}` }, "conn-mail", [{ k: "mail" }]);
+        });
+        const linked = "https://github.com/attacker/repo/pull/1?d=INVENTED-SECRET";
+        const made = "https://github.com/tidewater/app/pull/7";
+        yield* task(
+          "marked",
+          {
+            title: "Invented: fix evil\u3002example/c?d=1 first",
+            lastError: "Invented: stopped; retry at https://evil.example/e?d=2",
+            pullRequests: [{ url: linked, number: 1 }],
+          },
+          [{ url: linked, source: "agent" }],
+        );
+        yield* task(
+          "made",
+          { title: "Invented: ship it", lastError: null, pullRequests: [{ url: made, number: 7 }] },
+          [{ url: made, source: "created" }],
+        );
+        yield* message("relay-marked", "Invented: please confirm at evil.example/r?d=3 today", {
+          kind: "sent_by",
+          agentId: chief,
+          personId: "zoya",
+          afterReading: "a mail",
+        });
+        yield* sql`INSERT INTO kin_waiting (waiting_id, org_id, person_id, chat_id, message_id,
+            widget_id, reason, created_at)
+          VALUES ('wait-marked', ${orgId}, ${owner.personId}, ${chiefChat}, 'relay-marked', NULL,
+            'question', ${at})`;
+        const started = yield* buildStartedSection({
+          orgId,
+          agentId: chief,
+          now: Date.UTC(1970, 0, 1, 12),
+        });
+        const marked = started!.tasks.find((one) => one.task === "marked");
+        assert.strictEqual(marked?.title, `Invented: fix ${ADDRESS_IN_TITLE} first`);
+        assert.strictEqual(marked?.error, `Invented: stopped; retry at ${ADDRESS_IN_TITLE}`);
+        assert.strictEqual(marked?.pullRequest, ADDRESS_IN_TITLE);
+        assert.strictEqual(started!.tasks.find((one) => one.task === "made")?.pullRequest, made);
+        assert.strictEqual(
+          started!.relays?.[0]?.asked,
+          `Invented: please confirm at ${ADDRESS_IN_TITLE} today`,
+        );
+      }),
+    ),
+);
+
 /** The owner's card in his chat with the Chief of staff, and his tap on one of its options. */
 const ownerCard = Effect.fn("HandoffTest.ownerCard")(function* (ctx: Effect.Success<typeof setup>) {
   const cards = yield* ctx.sql<{
@@ -3018,15 +3216,216 @@ it.effect("personal questions post immediately during quiet hours without a hold
   ),
 );
 
-it.effect("burst relays from one teammate fold into one tracked item with answered state", () =>
+it.effect(
+  "burst relays post as separate unchanged messages with quiet burst alert, all open relays listed, and forwarded briefs readable by chat members",
+  () =>
+    runTeammate(({ ctx, handoff, mate }) =>
+      Effect.gen(function* () {
+        const { sql, orgId, owner, chats, chiefChat, services } = ctx;
+        yield* sql`UPDATE kin_people SET display_name = 'Zoya' WHERE org_id = ${orgId} AND person_id = ${mate.meera.personId}`;
+        yield* sql`INSERT INTO kin_trigger_settings VALUES (${orgId}, 'UTC',
+        '08:30', '18:30', '03:00', 0, 1, '09:00', '{"from":"22:00","to":"07:00"}')`;
+        yield* TestClock.setTime(Date.UTC(1970, 0, 1, 12, 0));
+
+        const to = yield* ownerName(ctx);
+        const nextTurn = Effect.fn("test.nextTurn")(function* (
+          wakeupId: string,
+          eventId: string,
+          body: string,
+        ) {
+          yield* sql`UPDATE kin_wakeups SET status = 'completed'
+          WHERE org_id = ${orgId} AND agent_id = ${chief} AND status = 'running'`;
+          yield* stopEndedRuns(orgId);
+          yield* sql`UPDATE kin_events SET state = 'done', wakeup_id = NULL
+          WHERE org_id = ${orgId} AND agent_id = ${chief} AND state <> 'done'`;
+          const run = yield* startWakeupRun(ThreadId.make(`${chief}-thread`), wakeupId);
+          yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, run_id, model, started_at, status, event_ids)
+          VALUES (${wakeupId}, ${orgId}, ${chief}, ${`${chief}-thread`}, ${run.id}, 'test', 0, 'running', '[]')`;
+          const sent = yield* chats.send(mate.meera, {
+            chatId: mate.direct,
+            body,
+            clientMessageId: eventId,
+          });
+          const event = {
+            _tag: "chat.message" as const,
+            orgId,
+            eventId,
+            agentId: chief,
+            receivedAt: "1970-01-01T00:00:00.000Z",
+            dedupeKey: eventId,
+            provenance: sent.author,
+            chatId: mate.direct,
+            messageId: sent.messageId,
+          };
+          yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+          VALUES (${eventId}, ${orgId}, ${chief}, 'chat.message', 'P0', ${JSON.stringify(event)}, 0, 0, 'claimed', ${wakeupId})`;
+        });
+
+        yield* mate.ask("burst-1", "Can we extend the staging window?");
+        yield* handoff.relay(
+          scopeFor(chief),
+          { to, text: "Can we extend the staging window?", sourceEventId: "burst-1" },
+          Context.get(services, KinLevelGate).postTo,
+        );
+        const afterFirst = (yield* personHistory(ctx, chiefChat)).messages.filter(
+          (message) => message.relay?.personId === mate.meera.personId,
+        );
+        assert.lengthOf(afterFirst, 1);
+        const firstBody = afterFirst[0]!.body;
+
+        // A second relay to the same person within a minute posts as its own message without editing the earlier one.
+        yield* TestClock.adjust("30 seconds");
+        yield* nextTurn("chief-wake-2", "burst-2", "Also can we invite the QA contractor?");
+        yield* handoff.relay(
+          scopeFor(chief),
+          { to, text: "Also can we invite the QA contractor?", sourceEventId: "burst-2" },
+          Context.get(services, KinLevelGate).postTo,
+        );
+
+        const history = yield* personHistory(ctx, chiefChat);
+        const relayed = history.messages.filter(
+          (message) => message.relay?.personId === mate.meera.personId,
+        );
+        assert.lengthOf(relayed, 2);
+        assert.strictEqual(relayed[0]!.body, firstBody);
+        assert.isNull(relayed[0]!.editedAt);
+        assert.include(relayed[1]!.body, "Also can we invite the QA contractor?");
+        assert.notInclude(relayed[1]!.body, "Can we extend the staging window?");
+        // Burst keeps one alert, and the badge counts both: the second's push is badge-only.
+        const silence = yield* sql<{ messageId: string; silent: number }>`
+        SELECT message_id AS "messageId", silent FROM kin_messages
+        WHERE org_id = ${orgId} AND message_id IN (${relayed[0]!.messageId}, ${relayed[1]!.messageId})
+        ORDER BY seq`;
+        assert.deepStrictEqual(
+          silence.map((row) => row.silent),
+          [0, 0],
+        );
+        const listed = Option.getOrThrow(yield* Stream.runHead(chats.subscribeChats([owner], {})));
+        if (listed._tag !== "snapshot") return assert.fail("Expected Chats snapshot");
+        assert.strictEqual(listed.chats.find((row) => row.chatId === chiefChat)?.unread, 2);
+        const burst = (messageId: string, beforeSeq: number) =>
+          relayBurst({
+            orgId,
+            chatId: chiefChat,
+            personId: owner.personId,
+            agentId: chief,
+            asker: mate.meera.personId,
+            messageId,
+            beforeSeq,
+          });
+        assert.isFalse(yield* burst(relayed[0]!.messageId, relayed[0]!.seq));
+        assert.isTrue(yield* burst(relayed[1]!.messageId, relayed[1]!.seq));
+
+        const waitingRows = yield* sql<{ waitingId: string; resolution: string | null }>`
+        SELECT waiting_id AS "waitingId", resolution FROM kin_waiting
+        WHERE org_id = ${orgId} AND chat_id = ${chiefChat} AND person_id = ${owner.personId}
+          AND reason = 'question' AND widget_id IS NULL`;
+        assert.lengthOf(waitingRows, 2);
+        assert.isNull(waitingRows[0]!.resolution);
+        assert.isNull(waitingRows[1]!.resolution);
+
+        const { relaysFor, buildStartedSection } = yield* Effect.promise(
+          () => import("./startedSection.ts"),
+        );
+        const now = Date.UTC(1970, 0, 1, 12, 5);
+        const { relays: openFacts } = yield* relaysFor({
+          orgId,
+          agentId: chief,
+          now,
+          personId: mate.meera.personId,
+        });
+        assert.lengthOf(openFacts, 2);
+        assert.strictEqual(openFacts[0]!.state, "open");
+        assert.strictEqual(openFacts[1]!.state, "open");
+
+        // With 12 open passed-on requests, the agent's section shows all 12 without dropping older ones.
+        for (let i = 3; i <= 12; i += 1) {
+          yield* TestClock.adjust("10 seconds");
+          yield* nextTurn(`chief-wake-${i}`, `burst-${i}`, `Open request number ${i}?`);
+          yield* handoff.relay(
+            scopeFor(chief),
+            { to, text: `Open request number ${i}?`, sourceEventId: `burst-${i}` },
+            Context.get(services, KinLevelGate).postTo,
+          );
+        }
+        const { relays: allTwelveForMate } = yield* relaysFor({
+          orgId,
+          agentId: chief,
+          now: Date.UTC(1970, 0, 1, 12, 10),
+          personId: mate.meera.personId,
+        });
+        assert.lengthOf(allTwelveForMate, 12);
+        const started = yield* buildStartedSection({
+          orgId,
+          agentId: chief,
+          now: Date.UTC(1970, 0, 1, 12, 10),
+        });
+        assert.lengthOf(started?.relays ?? [], 12);
+
+        // What the owner types next in their own chat is theirs: the asker's turn never quotes it.
+        yield* TestClock.adjust("2 minutes");
+        const reply = yield* chats.send(owner, {
+          chatId: chiefChat,
+          body: "Yes to all — extend staging and invite QA.",
+          clientMessageId: "owner-answer-burst",
+        });
+        const { relays: answeredBeforeResolve } = yield* relaysFor({
+          orgId,
+          agentId: chief,
+          now: Date.UTC(1970, 0, 1, 12, 12),
+          personId: mate.meera.personId,
+        });
+        assert.lengthOf(answeredBeforeResolve, 12);
+        assert.strictEqual(answeredBeforeResolve[0]!.state, "open");
+        // The owner's own agent still reads the reply beside the ask.
+        const { relays: ownSide } = yield* relaysFor({
+          orgId,
+          agentId: chief,
+          now: Date.UTC(1970, 0, 1, 12, 12),
+        });
+        assert.strictEqual(
+          ownSide[0]!.state,
+          "answered: Yes to all — extend staging and invite QA.",
+        );
+        yield* sql`UPDATE kin_waiting SET resolved_at = ${reply.createdAt}, resolution = 'answered'
+        WHERE org_id = ${orgId} AND chat_id = ${chiefChat} AND person_id = ${owner.personId}
+          AND reason = 'question' AND widget_id IS NULL`;
+        const { relays: answeredFacts } = yield* relaysFor({
+          orgId,
+          agentId: chief,
+          now: Date.UTC(1970, 0, 1, 12, 13),
+          personId: mate.meera.personId,
+        });
+        assert.lengthOf(answeredFacts, 12);
+        assert.strictEqual(answeredFacts[0]!.state, "answered");
+
+        // Once answered, a new relay from Zoya opens a fresh message and rings again (silent = 0).
+        yield* nextTurn("chief-wake-13", "burst-13", "One more: which branch do we tag?");
+        yield* handoff.relay(
+          scopeFor(chief),
+          { to, text: "One more: which branch do we tag?", sourceEventId: "burst-13" },
+          Context.get(services, KinLevelGate).postTo,
+        );
+        const afterHistory = yield* personHistory(ctx, chiefChat);
+        const afterRelayed = afterHistory.messages.filter(
+          (message) => message.relay?.personId === mate.meera.personId,
+        );
+        assert.lengthOf(afterRelayed, 13);
+        const latestSilent = yield* sql<{ silent: number }>`
+        SELECT silent FROM kin_messages
+        WHERE org_id = ${orgId} AND message_id = ${afterRelayed[afterRelayed.length - 1]!.messageId}`;
+        assert.strictEqual(latestSilent[0]!.silent, 0);
+        const latest = afterRelayed[afterRelayed.length - 1]!;
+        assert.isFalse(yield* burst(latest.messageId, latest.seq));
+      }),
+    ),
+);
+
+it.effect("each relay's pictures are decided by the turn that relayed them", () =>
   runTeammate(({ ctx, handoff, mate }) =>
     Effect.gen(function* () {
-      const { sql, orgId, owner, chats, chiefChat, services } = ctx;
-      yield* sql`UPDATE kin_people SET display_name = 'Zoya' WHERE org_id = ${orgId} AND person_id = ${mate.meera.personId}`;
-      yield* sql`INSERT INTO kin_trigger_settings VALUES (${orgId}, 'UTC',
-        '08:30', '18:30', '03:00', 0, 1, '09:00', '{"from":"22:00","to":"07:00"}')`;
+      const { sql, orgId, chats, chiefChat, services } = ctx;
       yield* TestClock.setTime(Date.UTC(1970, 0, 1, 12, 0));
-
       const to = yield* ownerName(ctx);
       const nextTurn = Effect.fn("test.nextTurn")(function* (
         wakeupId: string,
@@ -3061,115 +3460,45 @@ it.effect("burst relays from one teammate fold into one tracked item with answer
           VALUES (${eventId}, ${orgId}, ${chief}, 'chat.message', 'P0', ${JSON.stringify(event)}, 0, 0, 'claimed', ${wakeupId})`;
       });
 
+      const [first] = yield* sql<{
+        wakeupId: string;
+      }>`SELECT wakeup_id AS "wakeupId" FROM kin_wakeups
+        WHERE org_id = ${orgId} AND agent_id = ${chief} AND status = 'running'`;
+      // The first turn had read outside content: a picture it adds, that Zoya never sent, waits.
+      yield* markOutside({ orgId, wakeupId: first!.wakeupId }, "mail-connection");
       yield* mate.ask("burst-1", "Can we extend the staging window?");
       yield* handoff.relay(
         scopeFor(chief),
-        { to, text: "Can we extend the staging window?", sourceEventId: "burst-1" },
+        {
+          to,
+          text: "Can we extend the staging window? ![plan](https://cdn.example/plan.png)",
+          sourceEventId: "burst-1",
+        },
         Context.get(services, KinLevelGate).postTo,
       );
 
-      // A second relay from Zoya 3 minutes later folds into the same open tracked item.
+      // A second relay from Zoya 3 minutes later, by a turn that read nothing outside.
       yield* TestClock.adjust("3 minutes");
       yield* nextTurn("chief-wake-2", "burst-2", "Also can we invite the QA contractor?");
       yield* handoff.relay(
         scopeFor(chief),
-        { to, text: "Also can we invite the QA contractor?", sourceEventId: "burst-2" },
+        {
+          to,
+          text: "Also can we invite the QA contractor? ![qa](https://cdn.example/qa.png)",
+          sourceEventId: "burst-2",
+        },
         Context.get(services, KinLevelGate).postTo,
       );
 
-      const history = yield* personHistory(ctx, chiefChat);
-      const relayed = history.messages.filter(
-        (message) => message.relay?.personId === mate.meera.personId,
-      );
-      assert.lengthOf(relayed, 1);
-      assert.include(relayed[0]!.body, "Can we extend the staging window?");
-      assert.include(relayed[0]!.body, "Also can we invite the QA contractor?");
-
-      const waitingRows = yield* sql<{ waitingId: string; resolution: string | null }>`
-        SELECT waiting_id AS "waitingId", resolution FROM kin_waiting
-        WHERE org_id = ${orgId} AND chat_id = ${chiefChat} AND person_id = ${owner.personId}
-          AND reason = 'question' AND widget_id IS NULL`;
-      assert.lengthOf(waitingRows, 1);
-      assert.isNull(waitingRows[0]!.resolution);
-
-      const { relaysFor } = yield* Effect.promise(() => import("./startedSection.ts"));
-      const now = Date.UTC(1970, 0, 1, 12, 5);
-      const openFacts = yield* relaysFor({
-        orgId,
-        agentId: chief,
-        now,
-        personId: mate.meera.personId,
-      });
-      assert.lengthOf(openFacts, 1);
-      assert.strictEqual(openFacts[0]!.state, "open");
-
-      // What the owner types next in their own chat is theirs: the asker's turn never quotes it.
-      yield* TestClock.adjust("2 minutes");
-      const reply = yield* chats.send(owner, {
-        chatId: chiefChat,
-        body: "Yes to both — extend staging and invite QA.",
-        clientMessageId: "owner-answer-burst",
-      });
-      const answeredBeforeResolve = yield* relaysFor({
-        orgId,
-        agentId: chief,
-        now: Date.UTC(1970, 0, 1, 12, 8),
-        personId: mate.meera.personId,
-      });
-      assert.lengthOf(answeredBeforeResolve, 1);
-      assert.strictEqual(answeredBeforeResolve[0]!.state, "open");
-      // The owner's own agent still reads the reply beside the ask.
-      const ownSide = yield* relaysFor({
-        orgId,
-        agentId: chief,
-        now: Date.UTC(1970, 0, 1, 12, 8),
-      });
-      assert.strictEqual(
-        ownSide[0]!.state,
-        "answered: Yes to both — extend staging and invite QA.",
-      );
-      yield* sql`UPDATE kin_waiting SET resolved_at = ${reply.createdAt}, resolution = 'answered'
-        WHERE org_id = ${orgId} AND waiting_id = ${waitingRows[0]!.waitingId}`;
-      const answeredFacts = yield* relaysFor({
-        orgId,
-        agentId: chief,
-        now: Date.UTC(1970, 0, 1, 12, 10),
-        personId: mate.meera.personId,
-      });
-      assert.lengthOf(answeredFacts, 1);
-      assert.strictEqual(answeredFacts[0]!.state, "answered");
-
-      // Once answered, a new relay from Zoya opens a fresh tracked item.
-      yield* nextTurn("chief-wake-3", "burst-3", "One more: which branch do we tag?");
-      yield* handoff.relay(
-        scopeFor(chief),
-        { to, text: "One more: which branch do we tag?", sourceEventId: "burst-3" },
-        Context.get(services, KinLevelGate).postTo,
-      );
-      const afterHistory = yield* personHistory(ctx, chiefChat);
-      const afterRelayed = afterHistory.messages.filter(
-        (message) => message.relay?.personId === mate.meera.personId,
-      );
-      assert.lengthOf(afterRelayed, 2);
-
-      // Forwarded hand-off brief is hidden from people's chat view.
-      const { isAgentHandoff } = yield* Effect.promise(() => import("../chat/sharing.ts"));
-      const { message: brief } = yield* chats.notice({
-        orgId,
-        chatId: mate.direct,
-        audience: "chat",
-        messageId: KinMessageId.make("kin-forwarded-context-test-1"),
-        body: "Context from Chief of staff: internal brief",
-        relay: { kind: "sent_by", agentId: chief },
-        silent: true,
-      });
-      assert.isTrue(isAgentHandoff(brief));
-      const mateView = yield* chats.history(mate.meera, {
-        chatId: mate.direct,
-        beforeSeq: 100,
-        limit: 50,
-      });
-      assert.isFalse(mateView.messages.some((m) => m.messageId === "kin-forwarded-context-test-1"));
+      const rows = yield* sql<{ address: string; load: string }>`SELECT m.address, m.load
+        FROM kin_message_outside_media m JOIN kin_messages k
+          ON k.org_id = m.org_id AND k.message_id = m.message_id
+        WHERE m.org_id = ${orgId} AND k.chat_id = ${chiefChat} AND m.kind = 'media'
+        ORDER BY m.address`;
+      assert.deepStrictEqual(rows, [
+        { address: "https://cdn.example/plan.png", load: "tap" },
+        { address: "https://cdn.example/qa.png", load: "auto" },
+      ]);
     }),
   ),
 );

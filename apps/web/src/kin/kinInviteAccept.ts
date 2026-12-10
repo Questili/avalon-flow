@@ -4,7 +4,7 @@ import { KIN_INVITE_BROWSER_ACCEPT_ROUTE } from "@t3tools/contracts";
  * What the host said about a join link. `unreachable` makes no claim about the link: a proxy can
  * answer 502 or drop the connection after the host has already spent it.
  */
-export type KinInviteOutcome = "joined" | "spent" | "limit" | "unreachable" | "failed";
+export type KinInviteOutcome = "joined" | "spent" | "unreachable" | "failed";
 
 /** `null` when no answer came back at all. */
 export function kinInviteOutcome(status: number | null): KinInviteOutcome {
@@ -12,7 +12,6 @@ export function kinInviteOutcome(status: number | null): KinInviteOutcome {
   if (status >= 200 && status < 300) return "joined";
   // The host answers 400 only when it refused the link itself: used, expired, revoked or forged.
   if (status === 400) return "spent";
-  if (status === 409) return "limit";
   return "failed";
 }
 

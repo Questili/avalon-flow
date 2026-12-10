@@ -97,7 +97,7 @@ export const replayColumns = new Map([
   ["kin_dream_charges", "day org_id thread_id tokens_json units"],
   [
     "kin_dream_runs",
-    "base_head branch dream_id dream_json ended_at failure full head material_from material_until org_id owner_date started_at status thread_id",
+    "base_head branch dream_id dream_json ended_at failure full head material_from material_from_seqs material_until material_until_seqs org_id owner_date started_at status thread_id",
   ],
   ["kin_event_outside", "event_id org_id outside_from"],
   [
@@ -196,9 +196,10 @@ export const replayColumns = new Map([
   ["kin_memory_shared_writes", "bytes item_id org_id person_id wakeup_id written_at"],
   ["kin_message_attachments", "attachment_id chat_id message_id org_id"],
   ["kin_message_names", "message_id names_json org_id"],
+  ["kin_message_outside_media", "address fetch_url host kind load message_id org_id position"],
   [
     "kin_messages",
-    "ask_ref_json attachments_json author_agent_id author_kind author_member_id author_owner_person_id author_person_id author_role author_thread_id body change_seq chat_id client_message_id created_at discussion_id edited_at embeds_json file_refs_json floor_run_id form group_manager_json intent kind lapsed_question_json mentions_json message_id org_id origin_json posting_wakeup_id refs_json relay_json reply_to sent_by seq silent source_wakeup_id status when_json why_no_turn widget_id withdrawn_json",
+    "ask_ref_json attachments_json author_agent_id author_kind author_member_id author_owner_person_id author_person_id author_role author_thread_id body change_seq chat_id client_message_id created_at discussion_id edited_at embeds_json file_refs_json floor_run_id form group_manager_json intent kind lapsed_question_json mentions_json message_id org_id origin_json posting_wakeup_id refs_json relay_json reply_to sent_by seq silent source_wakeup_id status tool_lapsed_json when_json why_no_turn widget_id withdrawn_json",
   ],
   [
     "kin_money_budget_receipts",
@@ -321,6 +322,7 @@ export const replayColumns = new Map([
     "failing_since last_attempt_at last_day last_error last_success_at source",
   ],
   ["kin_reference_rates", "currency day fetched_at per_eur source"],
+  ["kin_register_change_heads", "org_id register_id seq"],
   [
     "kin_registers",
     "archived_at bank_register built_in created_at definition_json key_prefix name next_number org_id register_id rev",
@@ -519,7 +521,7 @@ export const replayOtherColumns = new Map([
   ],
   [
     "kin_connection_asks",
-    "account agent_id ask_id chat_id connection_id decided_at decided_by dispatched_at done_at entry_record_id left_at org_id outside_from owes_card payload_json pin_digest proposed_at reason result_json sign_in_gen state tool_name wakeup_id widget_id",
+    "account agent_id ask_id asked_by chat_id connection_id decided_at decided_by dispatched_at done_at entry_record_id left_at org_id outside_from owes_card payload_json pin_digest proposed_at reason result_json shared_held sign_in_gen state teammate_held tool_name wakeup_id widget_id",
   ],
   [
     "kin_connection_calls",
@@ -536,7 +538,7 @@ export const replayOtherColumns = new Map([
   ["kin_connection_turn_spend", "calls chars last_reserved org_id updated_at wakeup_id"],
   [
     "kin_connections",
-    "account_key account_label auth auth_header connection_id created_at instructions_accepted_digest instructions_accepted_text instructions_digest instructions_text issuer kind label last_error last_ok_at listed_at note org_id paused_at person_id preset protocol_version reach removed_at resource send_as_json sign_in_gen state updated_at url url_host",
+    "account_key account_label auth auth_header connection_id created_at instructions_accepted_digest instructions_accepted_text instructions_digest instructions_text issuer kind label last_error last_ok_at listed_at note org_id paused_at person_id preset protocol_version reach removed_at resource send_as_json sign_in_gen state teammates_allowed updated_at url url_host",
   ],
   [
     "kin_floor_grants",

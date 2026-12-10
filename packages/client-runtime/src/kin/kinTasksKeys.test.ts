@@ -9,7 +9,6 @@ import {
   kinTasksKeyGuide,
   kinTasksKeyLabelCheck,
   kinTasksKeyMade,
-  kinTasksKeyMakeBlocked,
   kinTasksKeyRemoveCopy,
   kinTasksKeyRows,
 } from "./kinTasksKeys.ts";
@@ -65,15 +64,6 @@ describe("kinTasksKeyRows", () => {
         (row) => row.canRemove,
       ),
     ).toEqual([false, true, true]);
-  });
-});
-
-describe("kinTasksKeyMakeBlocked", () => {
-  it("turns Make a key off at three, with the reason", () => {
-    expect(kinTasksKeyMakeBlocked(2)).toBeNull();
-    expect(kinTasksKeyMakeBlocked(3)).toBe(
-      "You have 3 keys, the most one person can hold. Remove one to make another.",
-    );
   });
 });
 

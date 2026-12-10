@@ -24,7 +24,7 @@ import {
   ZapIcon,
 } from "lucide-react";
 import { useAssetUrlState } from "../../assets/assetUrls";
-import { useKinBlocksAddress } from "../../kin/KinBlockedImage";
+import { kinToolIconProps } from "../../kin/KinOutsideMedia";
 import { cn } from "~/lib/utils";
 import { TimelineRowCtx } from "./timelineRowContext";
 
@@ -169,7 +169,7 @@ function NativeAppToolActivityIcon(props: {
 
 const loadedToolActivityIconSrcs = new Map<string, string>();
 
-function ToolActivityImageIcon(props: {
+function ToolActivityImageIcon(outer: {
   cacheKey: string;
   src: string;
   own?: true;
@@ -177,6 +177,7 @@ function ToolActivityImageIcon(props: {
   className: string;
   muted: boolean;
 }) {
+  const props = kinToolIconProps(outer);
   const [displayedSrc, setDisplayedSrc] = useState<string | null>(
     () => loadedToolActivityIconSrcs.get(props.cacheKey) ?? null,
   );
@@ -187,7 +188,7 @@ function ToolActivityImageIcon(props: {
     }
     setDisplayedSrc((currentSrc) => (currentSrc === failedSrc ? null : currentSrc));
   };
-  if (useKinBlocksAddress(props.src) && !props.own)
+  if (props.src === "")
     return (
       <WorkEntryIcon
         name={props.fallbackName}

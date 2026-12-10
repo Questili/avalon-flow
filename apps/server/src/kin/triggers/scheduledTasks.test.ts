@@ -207,7 +207,7 @@ it.effect("a scheduled task wakes the lead at its time and its card records the 
 );
 
 it.effect(
-  "a run whose time passes while Kin's computer is in trouble says why once, ringing no one again",
+  "a run whose time passes while Kin's computer is in trouble says once it's late and why, ringing no one, and stays queued",
   () => {
     const refreshed: Array<string> = [];
     const care = Layer.mock(KinHostCare)({
@@ -223,25 +223,96 @@ it.effect(
       yield* TestClock.setTime(tuesday + LeadDelivery.DELIVERY_DEADLINE_MS.scheduled_task + 1);
       yield* (yield* LeadDelivery.KinLeadDelivery).settle(orgId);
       const sql = yield* SqlClient.SqlClient;
-      const said = yield* sql<{
-        body: string;
-        silent: number;
-      }>`SELECT body, silent FROM kin_messages
-      WHERE org_id = ${orgId} AND chat_id = 'chat-a' AND message_id LIKE 'kin-run-failed:%'`;
-      assert.deepStrictEqual(said, [
+      const said = () =>
+        sql<{ body: string; silent: number }>`SELECT body, silent FROM kin_messages
+          WHERE org_id = ${orgId} AND chat_id = 'chat-a'
+            AND (message_id LIKE 'kin-run-failed:%' OR message_id LIKE 'kin-late:%')`;
+      assert.deepStrictEqual(yield* said(), [
         {
-          body: '"Open PRs digest" didn\'t run: its AI account is signed out.',
+          body: '"Open PRs digest" is running late: its AI account is signed out. Lead will still do it and post when it does.',
           silent: 1,
         },
       ]);
-      assert.deepStrictEqual(refreshed, [orgId]);
-      yield* (yield* LeadDelivery.KinLeadDelivery).settle(orgId);
-      assert.lengthOf(
-        yield* sql`SELECT 1 FROM kin_messages WHERE message_id LIKE 'kin-run-failed:%'`,
-        1,
+      // Nothing lapsed: the run waits for its turn, and its card still says it is running.
+      assert.deepStrictEqual(refreshed, []);
+      assert.deepStrictEqual(
+        yield* sql`SELECT state FROM kin_events WHERE org_id = ${orgId} AND tag = 'deferral.due'`,
+        [{ state: "queued" }],
       );
+      assert.include((yield* card()).state.lastRun, { status: "running" });
+      yield* (yield* LeadDelivery.KinLeadDelivery).settle(orgId);
+      assert.lengthOf(yield* said(), 1);
+      // When its turn comes, late, the run settles as any other does, never as a failure.
+      yield* sql`UPDATE kin_events SET state = 'done' WHERE org_id = ${orgId} AND tag = 'deferral.due'`;
+      yield* (yield* LeadDelivery.KinLeadDelivery).settle(orgId);
+      assert.deepStrictEqual(
+        yield* sql`SELECT status FROM kin_lead_deliveries WHERE org_id = ${orgId}`,
+        [{ status: "delivered" }],
+      );
+      assert.include((yield* card()).state.lastRun, { status: "skipped" });
     }).pipe(Effect.provide(harness(undefined, care).layer));
   },
+);
+
+it.effect.each([2, 4])(
+  "%i weekday runs while the agent is paused wait as one late run, told once, covering them all",
+  (occurrences) =>
+    Effect.gen(function* () {
+      yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      const deliveries = yield* LeadDelivery.KinLeadDelivery;
+      yield* sql`UPDATE kin_agents SET paused_at = ${DateTime.formatIso(DateTime.makeUnsafe(start))}
+        WHERE org_id = ${orgId} AND agent_id = 'lead-a'`;
+      const days = Array.from({ length: occurrences }, (_, n) => tuesday + n * 24 * 60 * 60_000);
+      for (const day of days) {
+        yield* tick(day);
+        yield* deliveries.settle(orgId);
+        yield* TestClock.setTime(day + LeadDelivery.DELIVERY_DEADLINE_MS.scheduled_task + 1);
+        yield* deliveries.settle(orgId);
+      }
+      const waiting = yield* sql<{ eventId: string; state: string; folded: number | null }>`
+        SELECT event_id AS "eventId", state, json_extract(json, '$._folded') AS folded
+        FROM kin_events WHERE org_id = ${orgId} AND tag = 'deferral.due'`;
+      assert.deepStrictEqual(
+        waiting.map(({ state, folded }) => ({ state, folded })),
+        [{ state: "queued", folded: occurrences - 1 }],
+      );
+      const lines = yield* sql<{ body: string }>`SELECT body FROM kin_messages
+        WHERE org_id = ${orgId} AND author_kind = 'system' ORDER BY seq`;
+      assert.deepStrictEqual(
+        lines
+          .map((line) => line.body)
+          .filter((body) => /late|didn't run|couldn't|Skipped/.test(body)),
+        [
+          '"Open PRs digest" is running late: Lead is paused until the owner resumes it. Lead will still do it and post when it does.',
+        ],
+      );
+
+      // Resumed, it runs once; the next weekday's run is on time, alone and unmarked.
+      yield* sql`UPDATE kin_agents SET paused_at = NULL WHERE org_id = ${orgId}`;
+      yield* leadWakeup({
+        orgId,
+        eventId: waiting[0]!.eventId,
+        chatId: "chat-a",
+        body: "Invented digest for the missed days.",
+      });
+      yield* deliveries.settle(orgId);
+      assert.include((yield* card()).state.lastRun, { status: "posted" });
+      const next = Date.parse((yield* card()).state.nextRunAt!);
+      yield* tick(next);
+      yield* deliveries.settle(orgId);
+      const after = yield* sql<{ state: string; folded: number | null }>`SELECT state,
+          json_extract(json, '$._folded') AS folded
+        FROM kin_events WHERE org_id = ${orgId} AND tag = 'deferral.due' ORDER BY received_at`;
+      assert.deepStrictEqual(after, [
+        { state: "done", folded: occurrences - 1 },
+        { state: "queued", folded: null },
+      ]);
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM kin_messages WHERE org_id = ${orgId} AND message_id LIKE 'kin-late:%'`,
+        1,
+      );
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect(
@@ -813,7 +884,10 @@ it.effect(
       assert.include((yield* nativeRuns())[0]?.origin ?? "", "group-a");
       assert.equal((yield* nativeCard()).widget.chatId, "group-a");
       // Someone joined since: the private schedule speaks in the owner's chat, owner-only.
-      yield* sql`UPDATE kin_chats SET shared_at = 1 WHERE chat_id = 'group-a'`;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES ('teammate-a', ${orgId}, 'teammate-a', 'Teammate', '2026-11-07T00:00:00.000Z', 'member')`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('group-teammate', ${orgId}, 'group-a', 'person', 'teammate-a', 'member', '2026-11-07T00:00:00.000Z')`;
       yield* runNow();
       assert.isNull((yield* nativeRuns())[1]?.origin ?? null);
     }).pipe(Effect.provide(layer));

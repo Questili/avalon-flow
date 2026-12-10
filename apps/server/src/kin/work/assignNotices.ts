@@ -24,7 +24,7 @@ import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { turnAsker, turnChat } from "../lead/Audience.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
 import * as Reach from "../lead/Reach.ts";
-import { queuePersonPush, tellWhenNotified } from "../push/personPost.ts";
+import { queuePersonPush } from "../push/personPost.ts";
 import { MINUTE_MS } from "../durations.ts";
 import { awayBackOn, holdFor, holdLine } from "../triggers/quietHold.ts";
 import { textLocale, type TextClock } from "./companyProfile.ts";
@@ -899,6 +899,7 @@ export const tellOnTasks = Effect.fn("KinAssignNotices.tellOnTasks")(function* (
             body: newsText(news),
             ...(urgent ? {} : { silent: true }),
           });
+          // A move made on a screen has no chat of the mover's to say when they'll hear it.
           if (urgent)
             yield* queuePersonPush({
               orgId,
@@ -908,12 +909,6 @@ export const tellOnTasks = Effect.fn("KinAssignNotices.tellOnTasks")(function* (
               messageId,
               urgent,
             });
-          else if (held !== undefined)
-            yield* tellWhenNotified(
-              { orgId, personId: person, senderId: mover.personId },
-              { ...held, at },
-              chats,
-            );
         }
       }),
     );

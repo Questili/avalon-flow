@@ -42,6 +42,7 @@ import {
   canChatAudienceReadWidget,
   canPersonReadCard,
   canPersonReadChoiceWidget,
+  sendAskLine,
 } from "../chat/privateCards.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinChatService, type ServiceError } from "../chat/KinChatServiceKey.ts";
@@ -50,7 +51,7 @@ import { markPrivate, privateTo } from "../connections/privateTurn.ts";
 import { DAY_MS } from "../durations.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
-import { mailOutcome } from "../lead/cardTapDeliveries.ts";
+import { heldCallOutcome, heldCallText, mailOutcome } from "../lead/cardTapDeliveries.ts";
 import { hashedEventId } from "../lead/eventIds.ts";
 import { mayReadChat, turnAsker } from "../lead/Audience.ts";
 import { OUTSIDE_ASK, outsideStamp, stampEvent, storedStamp } from "../lead/OutsideContent.ts";
@@ -130,7 +131,7 @@ type Open = {
        * endings wake carries it, so its continuation runs as confined as that turn was.
        */
       readonly outside?: string;
-      /** When it stops taking answers, if not due + 7 days: at most `HOST_LIFE_MAX_MS` from now. */
+      /** When it stops taking answers, if not due + 7 days. */
       readonly expiresAt?: number;
       /**
        * On a card Kin asks for itself: the one agent told when a person answers it, in the card's
@@ -325,9 +326,6 @@ const plainOutcomeWord = (button: string) => {
   return undefined;
 };
 
-const CLOSE_TEXT_MAX = 200;
-/** The longest a host-made ask may state it lives, from when it is asked. */
-const HOST_LIFE_MAX_MS = 30 * DAY_MS;
 /** The action catalogue imports much of Kin, so it is read at the call: at load it is a cycle. */
 const catalogue = Effect.promise(() => import("../widgets/actionCatalogue.ts"));
 type EntryFor = Effect.Success<typeof catalogue>["entryFor"];
@@ -496,8 +494,10 @@ const make = Effect.gen(function* () {
     row: AskRow,
     ending: Told | "due",
     now: number,
-    mode: "normal" | "passive" | "settled-send" = "normal",
+    mode: "normal" | "passive" | "settled-send" | "settled-asker" = "normal",
     answerButton?: string,
+    /** On `settled-asker`: the stamp of what the asking chat's turn is shown, such as a result. */
+    shown?: string,
   ) {
     // No agent asked Kin's own card, so none is told of it. The one named exception is not the
     // ask's: an action its tap runs may change a record an agent holds, and that agent hears its
@@ -512,10 +512,12 @@ const make = Effect.gen(function* () {
       chatId: KinChatId,
       receipt = false,
       quiet = receipt,
+      settled = false,
     ) {
-      const dedupeKey = `ask:${row.askId}:${ending}${receipt ? ":receipt" : ""}`;
+      const dedupeKey = `ask:${row.askId}:${ending}${receipt ? ":receipt" : ""}${settled ? ":settled" : ""}`;
       const eventId = hashedEventId("ask", `${row.orgId}\0${dedupeKey}`);
       yield* stampEvent(row.orgId, eventId, outside);
+      if (settled) yield* stampEvent(row.orgId, eventId, shown);
       yield* stampEvent(row.orgId, privateStampKey(eventId), privatePerson);
       yield* enqueue({
         _tag: "deferral.due",
@@ -531,6 +533,11 @@ const make = Effect.gen(function* () {
         lateByMs: 0,
       });
     });
+    if (mode === "settled-asker") {
+      // A teammate's held call settled: the chat it was asked in hears how, and its result.
+      if (row.chatId !== row.askerChatId) yield* publish(row.askerChatId, false, false, true);
+      return;
+    }
     if (ending === "withdrawn" || ending === "replaced") {
       yield* publish(row.askerChatId);
     } else {
@@ -616,10 +623,27 @@ const make = Effect.gen(function* () {
             }
           }
         }
+        // A teammate's held call that was declined or can't run: the teammate is told now.
+        const held = yield* heldCallOutcome(row.orgId, row.widgetId);
+        if (held?.state === "declined" || held?.state === "stale") wakeGroup = true;
         yield* publish(row.askerChatId, true, !wakeGroup);
       }
     }
   });
+
+  /** A teammate's held call settled after Confirm: its asking chat's agent is told, once. */
+  const tellAsker = Effect.fn("KinAsks.tellAsker")(function* (
+    orgId: KinOrgId,
+    widgetId: string,
+    now: number,
+    shown: string | undefined,
+  ) {
+    const [row] = yield* sql<AskRow>`SELECT ${sql.literal(columns)} FROM kin_asks
+      WHERE org_id = ${orgId} AND widget_id = ${widgetId} AND ending = 'answered'
+        AND ${sql.literal(tellsAgent)}`;
+    if (row === undefined) return;
+    yield* outbox(row, "answered", now, "settled-asker", undefined, shown);
+  }, context);
 
   const tellSend = Effect.fn("KinAsks.tellSend")(function* (
     orgId: KinOrgId,
@@ -1149,12 +1173,9 @@ const make = Effect.gen(function* () {
     const stated = "expiresAt" in input ? input.expiresAt : undefined;
     if (
       stated !== undefined &&
-      (input.source !== "host" ||
-        !Number.isSafeInteger(stated) ||
-        stated <= now ||
-        stated > now + HOST_LIFE_MAX_MS)
+      (input.source !== "host" || !Number.isSafeInteger(stated) || stated <= now)
     )
-      return yield* invalid("The ask needs an end in the next 30 days.");
+      return yield* invalid("The ask needs an end in the future.");
     const expiresAt = stated ?? dueAt + 7 * DAY_MS;
     const [next] = yield* sql<{ serial: number }>`SELECT COALESCE(MAX(serial), 0) + 1 AS serial
       FROM kin_asks WHERE org_id = ${orgId}`;
@@ -1234,20 +1255,35 @@ const make = Effect.gen(function* () {
           : undefined,
       );
     if (targetChatId !== askerChatId) {
+      const send = card.extras?.send;
+      // A send card's line says what it asks: an email, a payment, a delete, an action.
+      const sent =
+        !isMoneyAsk(card) && send !== undefined
+          ? sendAskLine(agent.agentName, personNameForCard, send)
+          : undefined;
       const body = isMoneyAsk(card)
         ? `${agent.agentName} asked ${personNameForCard} to decide a payment.`
-        : isMailAsk(card)
-          ? `${agent.agentName} asked ${personNameForCard} to approve an email.`
-          : owner
-            ? `${agent.agentName} asked the owners a question.`
-            : `${agent.agentName} asked ${name} a question. The card is in ${name}'s chat with ${agent.agentName}.`;
+        : sent !== undefined
+          ? sent.body
+          : isMailAsk(card)
+            ? `${agent.agentName} asked ${personNameForCard} to approve an email.`
+            : owner
+              ? `${agent.agentName} asked the owners a question.`
+              : `${agent.agentName} asked ${name} a question. The card is in ${name}'s chat with ${agent.agentName}.`;
       yield* chat.notice({
         orgId,
         chatId: askerChatId,
         audience: "chat",
         messageId: KinMessageId.make(`kin-ask-ref:${orgId}:${askId}`),
         body,
-        askRef: owner ? { askId, personId, ownerLevel: true } : { askId, personId },
+        askRef: owner
+          ? {
+              askId,
+              personId,
+              ownerLevel: true,
+              ...(sent === undefined ? {} : { asked: sent.asked }),
+            }
+          : { askId, personId },
       });
     }
     return { ...(yield* opened(row!)), retry: false as const };
@@ -1353,8 +1389,7 @@ const make = Effect.gen(function* () {
     readonly text: string;
   }) {
     const text = input.text.trim();
-    if (text === "" || text.length > CLOSE_TEXT_MAX)
-      return yield* invalid(`Say why in one line of up to ${CLOSE_TEXT_MAX} characters.`);
+    if (text === "") return yield* invalid("Say why it is closed.");
     const [row] = yield* byId(input.orgId, input.askId);
     if (row === undefined) return yield* notFound;
     if (row.source !== "kin" && row.source !== "kin-told") return yield* notAllowed;
@@ -1403,7 +1438,7 @@ const make = Effect.gen(function* () {
       if (row === undefined || !(yield* mayAnswer(row, person.personId))) continue;
       // A row left in a task's chat after its person lost sight of the task opens nothing.
       if (
-        !(yield* actorCanSeeChat(person, { chatId: row.chatId }).pipe(
+        !(yield* actorCanSeeChat(person, row.chatId).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
         ))
       )
@@ -1781,6 +1816,7 @@ const make = Effect.gen(function* () {
     close,
     endWithCard,
     tellSend,
+    tellAsker,
     retry,
     findOwn,
     read,
@@ -1897,6 +1933,16 @@ export const askTurnText = Effect.fn("KinAsks.turnText")(function* (input: {
         ask: row,
       }))) ||
     (row.chatId !== input.chatId && inEntitledDirect);
+  // A teammate's held call, in the chat they asked from: how it ended, and what it returned.
+  if (
+    input.chatId === row.askerChatId &&
+    row.chatId !== row.askerChatId &&
+    input.ending !== "due"
+  ) {
+    const held = yield* heldCallOutcome(row.orgId, row.widgetId);
+    const told = held === undefined ? undefined : heldCallText(held);
+    if (told !== undefined) return `${row.askId}: ${told}`;
+  }
   if (!fullAllowed) {
     if (input.ending === "stale") return `${row.askId}: the private ask ended: ${STALE_WORDS}.`;
     if (input.ending === "answered" && row.answer !== null) {

@@ -1305,6 +1305,15 @@ it.effect("a held message follows its reader's changed clock", () =>
       assert.isTrue(sent.ok, JSON.stringify(sent.value));
       // Working hours and away do not withhold messages; relays post immediately.
       assert.deepStrictEqual(yield* deliverAt, []);
+      // A long relay goes whole: past the old 2,000 characters, nothing is refused or cut.
+      const notes = `${"Invented review note. ".repeat(150)}Last line.`;
+      const longAsk = yield* says("Tell Zoya all the review notes.");
+      const long = yield* call("kin_relay", { to: "Zoya", text: notes, sourceEventId: longAsk });
+      assert.isTrue(long.ok, JSON.stringify(long.value));
+      const [posted] = yield* sql<{ body: string }>`SELECT body FROM kin_messages
+        WHERE org_id = ${orgId} AND body LIKE '%Last line.%'`;
+      assert.isAbove(notes.length, 2_000);
+      assert.include(posted?.body ?? "", notes);
       yield* says("Zoya is in London now.");
       const moved = yield* call("people_update", {
         person: "Zoya Sheikh",
@@ -1394,7 +1403,8 @@ it.effect("an urgent message replaces what the agent held for them from the same
           Effect.map((rows) => rows[0]!.n),
         );
 
-      // A message with the pointers asked for is well past a line; past 2,000 it is refused.
+      // A message with the pointers asked for is well past a line; only past what one chat
+      // message carries is it refused.
       const pointers = Array.from(
         { length: 9 },
         (_, n) => `Pointer ${n + 1}: open Tasks, pick the Lumen Grove brochure, and add a note.`,
@@ -1402,9 +1412,9 @@ it.effect("an urgent message replaces what the agent held for them from the same
       assert.isAbove(pointers.length, 600);
       const ask = yield* says(owner, ownerChat, "Give Zoya some pointers for using Avalon Flow.");
       const tooLong = yield* Effect.flip(
-        call("kin_relay", { to: "Zoya", text: "x".repeat(2_001), sourceEventId: ask }),
+        call("kin_relay", { to: "Zoya", text: "x".repeat(16_001), sourceEventId: ask }),
       );
-      assert.include(tooLong.message, "text is 2001 characters; at most 2000");
+      assert.include(tooLong.message, "text is 16001 characters; at most 16000");
       // Seed legacy rows already held in kin_held_posts from an older build: one from the owner's
       // chat, and one from Meera's chat.
       const askWakeup = ask.replace(/^event:/, "");

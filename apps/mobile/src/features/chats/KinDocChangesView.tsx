@@ -1,4 +1,4 @@
-import { kinBodyMarkdown } from "@t3tools/client-runtime/kin/kinChatFeed";
+import { kinDocMarkdown } from "@t3tools/client-runtime/kin/kinChatFeed";
 import {
   KIN_DOC_CHANGES,
   kinDocChanges,
@@ -54,7 +54,7 @@ function Markdown(props: { readonly markdown: string; readonly mark: KinDocMark 
       className={props.mark === "same" ? "" : "rounded-lg px-3 py-1"}
     >
       <SelectableMarkdownText
-        markdown={kinBodyMarkdown(props.markdown)}
+        markdown={kinDocMarkdown(props.markdown)}
         textStyle={styles.nativeTextStyle}
         selectable
       />

@@ -447,10 +447,10 @@ const runRow = Effect.fn("test.runRow")(function* () {
       full, ended_at AS "endedAt" FROM kin_dream_runs WHERE org_id = ${orgId} ORDER BY owner_date`;
 });
 
-/** Something the owner said just now: new material for the next dream. */
-const ownerSays = Effect.fn("test.ownerSays")(function* (id: string) {
+/** Something the owner said just now (or stamped `atMs`): new material for the next dream. */
+const ownerSays = Effect.fn("test.ownerSays")(function* (id: string, atMs?: number) {
   const sql = yield* SqlClient.SqlClient;
-  const at = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
+  const at = DateTime.formatIso(DateTime.makeUnsafe(atMs ?? (yield* Clock.currentTimeMillis)));
   const [chat] = yield* sql<{
     seq: number;
   }>`UPDATE kin_chats SET last_seq = last_seq + 1 WHERE chat_id = 'owner-chat' RETURNING last_seq AS seq`;
@@ -747,6 +747,29 @@ it.live("dream recovery removes recorded scratch and refuses a symlinked dreams 
       );
     }),
   ),
+);
+
+// The wall clock can step back (NTP, a VM's time sync) after a night starts, so what the owner
+// says next is stamped at or before that night's `material_until`.
+it.live.each([0, 2000])(
+  "a message stamped %i ms before the last night started is still the next night's",
+  (back) =>
+    fixture(({ turns, behave }) =>
+      Effect.gen(function* () {
+        const runner = yield* DreamRunner.DreamRunner;
+        expect((yield* runner.run(orgId, { full: false, ownerDate: "2026-11-08" }))._tag).toBe(
+          "succeeded",
+        );
+        const [night] = yield* runRow();
+        yield* ownerSays("owner-msg-2", night!.materialUntil - back);
+        // The model runs only on new material, and this message is the only original since.
+        behave("failed-turn");
+        expect((yield* runner.run(orgId, { full: false, ownerDate: "2026-11-09" }))._tag).toBe(
+          "failed",
+        );
+        expect(turns).toHaveLength(2);
+      }),
+    ),
 );
 
 it.live.each(["fails", "is interrupted"] as const)(
@@ -1287,7 +1310,7 @@ it.live.each(["good", "unchanged"] as const)(
     ),
 );
 
-it.live("the night retires spent notes on the default branch and keeps everything else", () => {
+it.live("the night never silently retires commitments or follow-up notes", () => {
   const note = (id: string, fields: Record<string, unknown>) =>
     fixtureItem({ id, kind: "claim", said_by: "owner", ...fields });
   const followUp = "Get back to the owner after the 60-second pause";
@@ -1300,28 +1323,27 @@ it.live("the night retires spent notes on the default branch and keeps everythin
         const outcome = yield* runner.run(orgId, { full: false, ownerDate: "2026-11-08" });
         expect(outcome._tag).toBe("succeeded");
         const onMain = (file: string) => git(root, ["--git-dir", remote, "show", `main:${file}`]);
-        // Marked no longer true, never deleted; the commit says who did it.
-        expect(yield* onMain("claims/followup.md")).toMatch(/invalid_at: "?20\d\d-/);
-        expect(yield* git(root, ["--git-dir", remote, "log", "--format=%s", "main"])).toContain(
-          "kin: nightly pass retires spent clm-followup",
+        expect(yield* git(root, ["--git-dir", remote, "log", "--format=%s", "main"])).not.toContain(
+          "kin: nightly pass retires spent",
         );
-        // A lasting fact, a teammate's words, what the owner marked, and a kind the owner reviews.
+        // Nothing is retired without a person or an agent's explicit act.
         for (const file of [
+          "claims/followup.md",
+          "commitments/short-promise.md",
           "claims/existing.md",
           "claims/said.md",
           "claims/held.md",
           "decisions/todo.md",
         ])
           expect(yield* onMain(file)).toContain("invalid_at: null");
-        // The dream itself starts from memory as the retirement left it.
-        if (outcome._tag === "succeeded")
-          expect(
-            yield* git(root, ["--git-dir", remote, "show", `${outcome.head}:claims/followup.md`]),
-          ).not.toContain("invalid_at: null");
         expect(notices).toEqual([]);
       }),
     {
       "claims/followup.md": note("clm-followup", { title: followUp }),
+      "commitments/short-promise.md": note("com-short", {
+        kind: "commitment",
+        title: "Follow up on the README task in 10 minutes",
+      }),
       "claims/said.md": note("clm-said", {
         title: followUp,
         trust: "member",

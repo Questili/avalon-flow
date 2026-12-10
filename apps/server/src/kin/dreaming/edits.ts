@@ -7,13 +7,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { isKeyRequest } from "../chat/keySent.ts";
 import { confirmedOf, PreparedJson } from "../connections/Sending.ts";
-import { QUOTE_MAX } from "../memory/keeping.ts";
 import { ownerLevelSql } from "../people/KinAccess.ts";
 import { cutAt } from "../work/draftOpening.ts";
 import { sensitiveNow } from "../work/recordRows.ts";
 
-/** The most edits one night reads, newest first; the material says how many it left out. */
-const EDITS_PER_NIGHT = 20;
 /** Each side of an edit is given whole up to this; a longer one is cut and says so. */
 const EDIT_SIDE_MAX = 6_000;
 
@@ -37,8 +34,9 @@ export const editSide = (text: string) =>
     ? { text }
     : { text: text.slice(0, cutAt(text, EDIT_SIDE_MAX)), length: text.length };
 
-/** The most runs one edit lists; each side of a run is cut at `QUOTE_MAX`. */
+/** The most runs one edit lists; each side of a run is cut at `CHANGED_PART_MAX`. */
 const CHANGED_PER_EDIT = 12;
+const CHANGED_PART_MAX = 400;
 /** A longer middle is not compared, so no part of it counts as typed. */
 const COMPARED_MAX = 4_000_000;
 // Pinned, so which words an edit lists does not depend on the server's locale.
@@ -52,7 +50,7 @@ const wordsOf = (text: string) =>
 /** A run this long that the draft already holds word for word was moved or copied, not typed. */
 const MOVED_MIN_WORDS = 3;
 const SEP = "\u0000";
-const capped = (text: string) => text.slice(0, cutAt(text, QUOTE_MAX));
+const capped = (text: string) => text.slice(0, cutAt(text, CHANGED_PART_MAX));
 
 /**
  * The runs of words in `after` that are not in `before`, in order, each with the words it
@@ -252,11 +250,8 @@ export const draftEdits = Effect.fn("DreamMaterial.draftEdits")(function* (
     });
   }
   const newest = edits.toSorted((a, b) => b.at - a.at || (a.ref < b.ref ? -1 : 1));
-  return {
-    edits: newest.slice(0, EDITS_PER_NIGHT).map((edit) => ({
-      ...edit,
-      at: DateTime.formatIso(DateTime.makeUnsafe(edit.at)),
-    })),
-    leftOut: Math.max(0, newest.length - EDITS_PER_NIGHT),
-  };
+  return newest.map((edit) => ({
+    ...edit,
+    at: DateTime.formatIso(DateTime.makeUnsafe(edit.at)),
+  }));
 });

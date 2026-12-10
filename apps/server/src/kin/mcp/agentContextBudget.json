@@ -2,10 +2,10 @@
   "mcpToolListJsonBytes": 69657,
   "kinToolListJsonBytes": 3127,
   "kinInstructionsBytes": {
-    "owner": 11083,
-    "confined": 11072
+    "owner": 10972,
+    "confined": 10961
   },
-  "kinSharedInstructionsHash": "ddf4868eb88f69139d8685de9ce914aba049401d8589e5037f6ced9a37dae267",
+  "kinSharedInstructionsHash": "d3edf0f283ee223727264f35d07f7905142eb5ab5191ba3f22a053b8d803f830",
   "kinLeadOwnerNativeTools": ["Bash", "Read", "Edit", "Write", "WebSearch"],
   "kinLeadToolBytes": {
     "agent_update": {
@@ -129,8 +129,8 @@
       "schema": 346
     },
     "kin_chat_read": {
-      "desc": 230,
-      "schema": 214
+      "desc": 280,
+      "schema": 244
     },
     "kin_computer": {
       "desc": 298,
@@ -178,7 +178,7 @@
     },
     "kin_github_read": {
       "desc": 679,
-      "schema": 596
+      "schema": 693
     },
     "kin_github_review": {
       "desc": 196,
@@ -193,7 +193,7 @@
       "schema": 142
     },
     "kin_hand_off": {
-      "desc": 1459,
+      "desc": 1589,
       "schema": 294
     },
     "kin_issue": {
@@ -410,7 +410,7 @@
     },
     "space_read": {
       "desc": 414,
-      "schema": 249
+      "schema": 354
     },
     "space_shape": {
       "desc": 952,
