@@ -14,6 +14,7 @@ import { toastManager } from "../components/ui/toast";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { kinFileDownloadUrl } from "./kinFileDownload";
 import { LazyAttachmentFilePreview } from "./KinLazyFilePreview";
+import { kinSafePreview } from "./kinSafePreview";
 import { KinLoadFailed, KinWorkNotice } from "./KinWorkParts";
 import { useNowMinuteMs } from "./useKinClock";
 import { kinFiles, useKinFileItem, useKinFileLines, useKinFilesChanges } from "./useKinFiles";
@@ -27,6 +28,8 @@ type Bytes =
   | { readonly _tag: "reading" }
   | { readonly _tag: "ready"; readonly blob: Blob }
   | { readonly _tag: "large" }
+  /** Not a kind this page shows: known from its name and type, before any bytes are read. */
+  | { readonly _tag: "unshown" }
   | { readonly _tag: "failed" };
 
 type Opened = NonNullable<KinFilesGetResult["open"]>;
@@ -45,9 +48,11 @@ function useKinFileBytes(
   const key = url === null ? "" : `${url}:${version}:${attempt}`;
   const { environmentId } = target;
   const large = size > KIN_FILE_VIEW_MAX_BYTES;
+  const unshown =
+    open !== null && kinSafePreview(open).mimeType === "application/octet-stream" && !large;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches the file's bytes from the host whenever the open file or its version changes
   useEffect(() => {
-    if (url === null || large) return;
+    if (url === null || large || unshown) return;
     let stale = false;
     void (async () => {
       const link = await kinFileDownloadUrl(environmentId, url);
@@ -63,8 +68,9 @@ function useKinFileBytes(
     return () => {
       stale = true;
     };
-  }, [key, url, large, environmentId]);
+  }, [key, url, large, unshown, environmentId]);
   if (large) return { _tag: "large" } as const;
+  if (unshown) return { _tag: "unshown" } as const;
   return held?.key === key ? held.bytes : ({ _tag: "reading" } as const);
 }
 
@@ -146,10 +152,10 @@ export function KinFileViewer(
     shown = (
       <KinWorkNotice title={m(KIN_FILES.viewerGone)} detail={m(KIN_FILES.viewerGoneDetail)} />
     );
-  } else if (bytes._tag === "large") {
+  } else if (bytes._tag === "large" || bytes._tag === "unshown") {
     shown = (
       <KinWorkNotice
-        title={m(KIN_FILES.tooLarge)}
+        title={m(bytes._tag === "large" ? KIN_FILES.tooLarge : KIN_FILES.cantShow)}
         detail={gt`Download it to open it on this computer.`}
         action={
           <Button size="sm" onClick={() => void download(props, open, m(KIN_FILES.openFailed))}>
@@ -207,7 +213,8 @@ export function KinFileViewer(
           <HistoryIcon />
           <span className="hidden sm:inline">{m(KIN_FILES.history)}</span>
         </Button>
-        {open === null ? null : (
+        {/* A file this page can't show has its one Download in the middle. */}
+        {open === null || bytes._tag === "large" || bytes._tag === "unshown" ? null : (
           <Button
             size="sm"
             variant="outline"

@@ -123,6 +123,9 @@ export const KIN_FILES = {
   viewerGone: msg("This file isn't here any more"),
   viewerGoneDetail: msg("It may have been deleted, or it isn't shared with you."),
   tooLarge: msg("This file is too large to show here."),
+  cantShow: msg("This file can't be shown here."),
+  retry: msg("Retry"),
+  dismiss: msg("Dismiss"),
   filedUnderEmpty: msg("No files here yet."),
   filedUnderFailed: msg("Couldn't read these files."),
   whatWeSell: msg("What we sell"),
@@ -570,6 +573,31 @@ export function kinFilesNameTaken(
   return clash === undefined
     ? null
     : resolve(msg`There's already something called ${{ name: clash.name }} in this folder.`);
+}
+
+/** What an upload under way says from its first moment: the file, or how many. */
+export function kinFilesUploading(
+  files: ReadonlyArray<{ readonly name: string }>,
+  resolve: M = mFallback,
+): string {
+  const count = files.length;
+  if (count === 1) return resolve(msg`Uploading ${{ name: files[0]!.name }}…`);
+  return resolve(msg`Uploading ${{ count }} files…`);
+}
+
+/** Files an upload didn't keep (the connection or the host dropped it), named so they can be sent again. */
+export function kinFilesNotUploaded(
+  files: ReadonlyArray<{ readonly name: string }>,
+  resolve: M = mFallback,
+): string {
+  const count = files.length;
+  if (count === 1)
+    return resolve(msg`${{ name: files[0]!.name }} wasn't uploaded, so it isn't in this folder.`);
+  const name = files[0]!.name;
+  const more = count - 1;
+  return resolve(
+    msg`${{ name }} and ${plural({ more }, { one: part`${{ more }} more file`, other: part`${{ more }} more files` })} weren't uploaded, so they aren't in this folder.`,
+  );
 }
 
 /** Files this device won't send: too large for the upload path, or empty. */

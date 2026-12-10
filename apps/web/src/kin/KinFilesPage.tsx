@@ -10,10 +10,12 @@ import {
   kinFilesEmptyTrashDetail,
   kinFilesEmptyTrashTitle,
   kinFilesNameTaken,
+  kinFilesNotUploaded,
   kinFilesPickerProblem,
   kinFilesSorted,
   kinFilesStemEnd,
   kinFilesUploadRefused,
+  kinFilesUploading,
   kinFilesWhere,
   kinFilesWiderText,
   type KinFileAction,
@@ -55,7 +57,7 @@ import {
 } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 
-import { Alert, AlertDescription } from "../components/ui/alert";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "../components/ui/alert";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -114,6 +116,13 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 
 /** Where each folder was scrolled to, so coming back from a file lands where it was left. */
 const scrolled = new Map<string, number>();
+
+type NotUploaded = { readonly files: ReadonlyArray<File>; readonly reason: string | null };
+/**
+ * Files an upload didn't keep, by connection and folder: the notice outlives a reconnect that
+ * remounts the page, until the person retries or dismisses it.
+ */
+const notUploaded = new Map<string, NotUploaded>();
 
 const ICON: Record<KinFileIcon, typeof FileIcon> = {
   folder: FolderIcon,
@@ -191,6 +200,15 @@ export function KinFilesPage(
   const [emptying, setEmptying] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
+  const [, setLostSeen] = useState(0);
+  const lostKey = (folderId: string) => `${environmentId}:${folderId}`;
+  const setLost = (folderId: string, next: NotUploaded | null) => {
+    if (next === null) notUploaded.delete(lostKey(folderId));
+    else notUploaded.set(lostKey(folderId), next);
+    setLostSeen((n) => n + 1);
+  };
+  // Uploaded rows the list hasn't shown yet: the folder says they're on their way, never empty.
+  const [arriving, setArriving] = useState<{ readonly place: string } | null>(null);
 
   const folder = listed?.folder ?? null;
   const crumbs = listed === null || trash ? [] : kinFilesCrumbs(listed, m);
@@ -201,6 +219,8 @@ export function KinFilesPage(
       : kinFilesSorted(listed.items).toSorted(
           (a, b) => Number(b.doc?.whatWeSell === true) - Number(a.doc?.whatWeSell === true),
         );
+  const lost = trash || folder === null ? null : (notUploaded.get(lostKey(folder.id)) ?? null);
+  if (arriving !== null && (arriving.place !== place || items.length > 0)) setArriving(null);
   const companyFolder = !trash && listed?.folder?.role === "company";
   const sellsStarter =
     companyFolder && starter !== null && !items.some((item) => item.doc?.whatWeSell === true)
@@ -323,27 +343,29 @@ export function KinFilesPage(
 
   const upload = async (files: ReadonlyArray<File>) => {
     if (folder === null || files.length === 0) return;
+    const at = folder.id;
     setProblem(null);
     const local = kinFilesUploadRefused(files, m);
     if (local !== null) return setProblem(local);
+    setLost(at, null);
     const held = new Set<string>();
-    setBusy(m(KIN_FILES.uploading));
-    try {
-      for (let start = 0; start < files.length; start += PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
-        const chunk = files.slice(start, start + PROVIDER_SEND_TURN_MAX_ATTACHMENTS);
-        const attachments = await Promise.all(
-          chunk.map((file) => uploadKinFile(environmentId, file, held, m(KIN_FILES.uploadFailed))),
-        );
-        const said = settle(await changes.upload(folder.id, attachments));
-        if (said !== null) {
-          setProblem(said);
-          break;
-        }
+    setBusy(kinFilesUploading(files, m));
+    for (let start = 0; start < files.length; start += PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
+      const chunk = files.slice(start, start + PROVIDER_SEND_TURN_MAX_ATTACHMENTS);
+      // The queue's own failure reads like a status code; the notice names the files instead.
+      const attachments = await Promise.all(
+        chunk.map((file) => uploadKinFile(environmentId, file, held, m(KIN_FILES.uploadFailed))),
+      ).catch(() => null);
+      const outcome = attachments === null ? null : await changes.upload(at, attachments);
+      if (outcome === null || outcome._tag !== "done") {
+        setLost(at, {
+          files: files.slice(start),
+          reason: outcome === null ? null : outcome.text,
+        });
+        break;
       }
-    } catch (cause) {
-      setProblem(
-        cause instanceof Error && cause.message !== "" ? cause.message : m(KIN_FILES.uploadFailed),
-      );
+      setArriving({ place });
+      settle(outcome);
     }
     for (const id of held) releaseAttachmentUpload(id);
     setBusy(null);
@@ -507,6 +529,13 @@ export function KinFilesPage(
           ))}
         </FileList>
       );
+  } else if (items.length === 0 && sellsStarter === null && (busy !== null || arriving !== null)) {
+    body = (
+      <div className="mx-auto flex w-full max-w-4xl justify-center p-6" role="status">
+        <Spinner />
+        <span className="sr-only">{busy ?? m(KIN_FILES.uploading)}</span>
+      </div>
+    );
   } else if (items.length === 0 && sellsStarter === null) {
     body = trash ? (
       <Empty size="compact">
@@ -628,6 +657,27 @@ export function KinFilesPage(
           <div className="mx-auto w-full max-w-4xl px-4 pt-3">
             <Alert variant="error">
               <AlertDescription role="alert">{problem}</AlertDescription>
+            </Alert>
+          </div>
+        )}
+        {lost === null || folder === null ? null : (
+          <div className="mx-auto w-full max-w-4xl px-4 pt-3">
+            <Alert variant="error">
+              <AlertTitle role="alert">{kinFilesNotUploaded(lost.files, m)}</AlertTitle>
+              {lost.reason === null ? null : <AlertDescription>{lost.reason}</AlertDescription>}
+              <AlertAction>
+                <Button size="sm" variant="ghost" onClick={() => setLost(folder.id, null)}>
+                  {m(KIN_FILES.dismiss)}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy !== null}
+                  onClick={() => void upload(lost.files)}
+                >
+                  {m(KIN_FILES.retry)}
+                </Button>
+              </AlertAction>
             </Alert>
           </div>
         )}

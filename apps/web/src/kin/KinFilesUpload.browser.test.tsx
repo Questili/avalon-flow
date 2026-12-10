@@ -1,0 +1,225 @@
+import { EnvironmentId, KinOrgId, KinPersonId, type KinFileItem } from "@t3tools/contracts";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
+
+const maya = KinPersonId.make("p-maya");
+
+const state = vi.hoisted(() => ({
+  items: [] as Array<unknown>,
+  /** Each upload waits here until the test lets it go, or fails it. */
+  pending: [] as Array<{ resolve: () => void; reject: (error: Error) => void }>,
+  sent: [] as Array<string>,
+  downloads: 0,
+}));
+
+vi.mock(import("./useKinFiles"), async () => {
+  const { AsyncResult, Atom } = await import("effect/reactivity");
+  const folder = {
+    id: "F-1",
+    kind: "folder",
+    name: "Company",
+    parentId: "F-0",
+    role: "company",
+    audience: "team",
+    changedAt: "2026-12-05T10:00:00.000Z",
+    changedBy: { _tag: "system" },
+  };
+  const listed = Atom.make(() =>
+    AsyncResult.success({ folder, path: [{ id: "F-0", name: "" }], items: state.items }),
+  );
+  const none = Atom.make(() => AsyncResult.initial());
+  return {
+    kinFiles: { list: () => listed, item: () => none, activity: () => none } as never,
+    useKinFilesChanges: (() => ({
+      canChange: true,
+      canEmpty: false,
+      canLabel: true,
+      upload: async (_parent: string, attachments: ReadonlyArray<{ name: string }>) => ({
+        _tag: "done",
+        text:
+          attachments.length === 1
+            ? `Uploaded ${attachments[0]!.name}`
+            : `Uploaded ${attachments.length} files`,
+        batchId: "b-up",
+      }),
+    })) as never,
+    useKinFilesSearch: (() => ({
+      query: "",
+      searching: false,
+      hits: null,
+      setQuery: () => {},
+      clear: () => {},
+    })) as never,
+    useKinFileItem: ((_target: unknown, id: string) => {
+      const item = (state.items as Array<KinFileItem>).find((one) => one.id === id)!;
+      return AsyncResult.success({
+        item,
+        path: [],
+        open: {
+          url: `/api/kin/files/org-1/${id}`,
+          name: item.name,
+          mimeType: item.mimeType ?? "application/octet-stream",
+          bytes: item.bytes ?? 0,
+        },
+      });
+    }) as never,
+    useKinFileLines: (() => AsyncResult.success({ changes: [] })) as never,
+    uploadKinFile: (async (_environment: unknown, file: File) => {
+      state.sent.push(file.name);
+      await new Promise<void>((resolve, reject) => state.pending.push({ resolve, reject }));
+      return {
+        type: "file",
+        id: `up-${file.name}`,
+        name: file.name,
+        mimeType: "text/plain",
+        sizeBytes: file.size,
+      };
+    }) as never,
+  };
+});
+
+vi.mock(import("./kinFileDownload"), () => ({
+  kinFileDownloadUrl: async () => {
+    state.downloads += 1;
+    return "https://host.invalid/bytes";
+  },
+}));
+
+vi.mock(import("./useKinDocs"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  useKinWhatWeSellStart: (() => null) as never,
+}));
+
+vi.mock(import("./useKinWork"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  useKinWorkDirectory: (() => ({
+    names: { people: new Map([[maya, "Maya Rossi"]]), agents: new Map(), me: null },
+  })) as never,
+}));
+
+import "~/index.css";
+import { render } from "../../test/render";
+import { ToastProvider } from "../components/ui/toast";
+import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
+import { KinFilesPage } from "./KinFilesPage";
+import { KinFileViewer } from "./KinFileViewer";
+
+const environmentId = EnvironmentId.make("env-1");
+const orgId = KinOrgId.make("org-1");
+
+const page = () =>
+  render(
+    <AppAtomRegistryProvider>
+      <ToastProvider>
+        <KinFilesPage
+          environmentId={environmentId}
+          orgId={orgId}
+          folderId={"F-1"}
+          trash={false}
+          onOpenFolder={() => {}}
+          onOpenTrash={() => {}}
+          onOpenDoc={() => {}}
+          onOpenFile={() => {}}
+          selected={null}
+          hidden={false}
+        />
+      </ToastProvider>
+    </AppAtomRegistryProvider>,
+  );
+
+const choose = async (screen: Awaited<ReturnType<typeof page>>, names: ReadonlyArray<string>) => {
+  const input = screen.container.querySelector<HTMLInputElement>('input[type="file"]')!;
+  await userEvent.upload(
+    input,
+    names.map((name) => new File(["notes"], name, { type: "text/plain" })),
+  );
+};
+
+describe("uploading in Files", () => {
+  it("says it is under way from the first moment, and an empty folder never says empty meanwhile", async () => {
+    state.items = [];
+    state.pending = [];
+    state.sent = [];
+    await using screen = await page();
+    await expect.element(screen.getByText("This folder is empty")).toBeVisible();
+    await choose(screen, ["a.txt", "b.txt"]);
+    await expect.element(screen.getByText("Uploading 2 files…").first()).toBeInTheDocument();
+    await expect.element(screen.getByText("This folder is empty")).not.toBeInTheDocument();
+    for (const one of state.pending) one.resolve();
+    // Done, but the list hasn't shown the new rows yet: still not "empty".
+    await expect.element(screen.getByText("Uploaded 2 files")).toBeVisible();
+    await expect.element(screen.getByText("This folder is empty")).not.toBeInTheDocument();
+  });
+
+  it("a dropped upload names the file in plain words, keeps the notice, and Retry sends it again", async () => {
+    state.items = [];
+    state.pending = [];
+    state.sent = [];
+    {
+      await using screen = await page();
+      await choose(screen, ["visit-notes.txt"]);
+      await vi.waitFor(() => expect(state.pending).toHaveLength(1));
+      state.pending[0]!.reject(new Error("Upload rejected (503)"));
+      await expect
+        .element(screen.getByText("visit-notes.txt wasn't uploaded, so it isn't in this folder."))
+        .toBeVisible();
+      expect(screen.container.textContent).not.toContain("503");
+    }
+    // The page came back (a reconnect remounts it): the notice is still there.
+    await using screen = await page();
+    await expect
+      .element(screen.getByText("visit-notes.txt wasn't uploaded, so it isn't in this folder."))
+      .toBeVisible();
+    state.pending = [];
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await vi.waitFor(() => expect(state.sent).toEqual(["visit-notes.txt", "visit-notes.txt"]));
+    await expect
+      .element(screen.getByText("visit-notes.txt wasn't uploaded, so it isn't in this folder."))
+      .not.toBeInTheDocument();
+    state.pending[0]!.reject(new Error("Upload rejected (503)"));
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    await expect
+      .element(screen.getByText("visit-notes.txt wasn't uploaded, so it isn't in this folder."))
+      .not.toBeInTheDocument();
+  });
+});
+
+describe("a file this page can't show", () => {
+  it("says so at once with one Download, without reading its bytes", async () => {
+    state.items = [
+      {
+        id: "F-9",
+        kind: "file",
+        name: "backup.bin",
+        parentId: "F-1",
+        audience: "team",
+        bytes: 2 * 1024 * 1024,
+        mimeType: "application/octet-stream",
+        changedAt: "2026-12-05T10:00:00.000Z",
+        changedBy: { _tag: "person", personId: maya },
+      } satisfies KinFileItem,
+    ];
+    state.downloads = 0;
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <KinFileViewer
+          environmentId={environmentId}
+          orgId={orgId}
+          fileId={"F-9" as never}
+          directory={{ names: { people: new Map(), agents: new Map(), me: null } } as never}
+          onBack={null}
+          backLabel="Back to Files"
+        />
+      </AppAtomRegistryProvider>,
+    );
+    await expect.element(screen.getByText("This file can't be shown here.")).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Download" })).toBeVisible();
+    expect(screen.container.querySelectorAll("button").length).toBeGreaterThan(0);
+    expect(
+      [...screen.container.querySelectorAll("button")].filter((one) =>
+        one.textContent?.includes("Download"),
+      ),
+    ).toHaveLength(1);
+    expect(state.downloads).toBe(0);
+  });
+});
