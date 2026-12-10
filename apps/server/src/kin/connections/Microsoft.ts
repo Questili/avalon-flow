@@ -38,9 +38,8 @@ import {
   mailFileMimeType,
   mailFileType,
   mailProvider,
-  unreached,
+  vendorRequest,
   safeMailFileName,
-  vendorAnswer,
 } from "./MailTools.ts";
 import type { AuthServer } from "./OAuth.ts";
 import { DAY_MS } from "../durations.ts";
@@ -139,8 +138,7 @@ const api = Effect.fn("KinMicrosoft.api")(function* (
       Buffer.from(request.mime).toString("base64"),
       "text/plain",
     );
-  const response = yield* http.execute(built).pipe(Effect.mapError(() => unreached(MICROSOFT)));
-  return yield* vendorAnswer(MICROSOFT, response, request.limit);
+  return yield* vendorRequest(MICROSOFT, http, built, token, request.limit);
 });
 
 const nextPage = (page: unknown) => text(field(page, "@odata.nextLink")) ?? null;

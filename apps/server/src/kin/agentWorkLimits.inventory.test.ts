@@ -28,6 +28,8 @@ const exceptions: Readonly<Record<string, string>> = {
     "MAX_RECIPIENTS MAX_INVITEES MAX_BODY MAX_ATTACHMENTS MAX_ATTACHMENT_BYTES MAX_CARD_ARGS",
   "connections/ghTool.ts": "MAX_DOWNLOAD_BYTES",
   "connections/limits.ts": "CONNECTION_LIMITS",
+  // How often Kin itself tries a failed read again; the agent may always call again.
+  "connections/outsideFailure.ts": "READ_TRIES",
   "dreaming/edits.ts": "EDIT_SIDE_MAX COMPARED_MAX CHANGED_PER_EDIT CHANGED_PART_MAX",
   "dreaming/retryWindow.ts": "DREAM_DRAIN_LIMIT",
   // The server's own bookkeeping of fenced launches it answers for, not agent work.
