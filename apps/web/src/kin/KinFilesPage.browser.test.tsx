@@ -50,7 +50,10 @@ vi.mock(import("./useKinFiles"), async () => {
   const kinFiles = {
     list: () => listed,
     ...Object.fromEntries(
-      [...commands, "restore", "emptyTrash", "undo"].map((name) => [name, command(name)]),
+      [...commands, "restore", "emptyTrash", "undo", "bringBack"].map((name) => [
+        name,
+        command(name),
+      ]),
     ),
   } as never;
   const { makeKinFilesHooks } = await import("@t3tools/client-runtime/kin/react/kinFilesHooks");
@@ -58,7 +61,6 @@ vi.mock(import("./useKinFiles"), async () => {
   const hooks = makeKinFilesHooks({ useAtomCommand }, kinFiles);
   return {
     kinFiles,
-    useKinFilesOn: () => "on" as const,
     useKinFilesChanges: hooks.useKinFilesChanges,
     useKinFilesSearch: hooks.useKinFilesSearch,
     uploadKinFile: (async () => {
@@ -66,6 +68,11 @@ vi.mock(import("./useKinFiles"), async () => {
     }) as never,
   };
 });
+
+vi.mock(import("./useKinDocs"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  useKinWhatWeSellStart: (() => null) as never,
+}));
 
 vi.mock(import("./useKinWork"), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -109,6 +116,9 @@ const filesPage = () => (
         onOpenFolder={() => {}}
         onOpenTrash={() => {}}
         onOpenDoc={() => {}}
+        onOpenFile={() => {}}
+        selected={null}
+        hidden={false}
       />
     </ToastProvider>
   </AppAtomRegistryProvider>

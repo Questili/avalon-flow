@@ -39,6 +39,7 @@ import { ThreadListV2SettledShelfHeader } from "../threads/thread-list-v2-items"
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { KinMemoryEntry } from "./KinMemoryScreen";
 import { KinScheduledEntry } from "./KinScheduledScreen";
+import { KinListsEntry } from "./KinListsScreen";
 import { KinTeamEntry } from "./KinTeamScreen";
 import { KinOutOfDockEntries, KinWorkEntry } from "./KinWorkScreen";
 import { kinPlacesOutOfDock } from "@t3tools/client-runtime/kin/kinShell";
@@ -248,10 +249,13 @@ function KinChatsForHost({
                 )
               }
               {newLeadAt === null ? null : (
-                <KinScheduledEntry
-                  environmentId={newLeadAt.environmentId}
-                  orgId={newLeadAt.orgId}
-                />
+                <>
+                  <KinScheduledEntry
+                    environmentId={newLeadAt.environmentId}
+                    orgId={newLeadAt.orgId}
+                  />
+                  <KinListsEntry environmentId={newLeadAt.environmentId} orgId={newLeadAt.orgId} />
+                </>
               )}
             </>
           }

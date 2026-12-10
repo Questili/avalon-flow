@@ -1720,7 +1720,7 @@ it.effect("take the default runs the default's own action; a list is made as pro
         kin.widget(widgetId).pipe(Effect.map((widget) => card(widget).outcome));
       assert.deepStrictEqual(yield* settled(vendors.value.widgetId), {
         title: "List created",
-        text: "Created. It's in Docs → Vendors.",
+        text: "Created. It's in Lists → Vendors.",
         open: { place: "docs", list: "vendors" },
       });
       const subscriptions = yield* offer(

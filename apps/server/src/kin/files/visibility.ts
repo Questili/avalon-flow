@@ -14,13 +14,8 @@ import type * as Statement from "effect/sql/Statement";
 
 import { DAY_MS } from "../durations.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
-import {
-  docVersionSeen,
-  type KinViewer,
-  seenBy,
-  teamVisible,
-  viewerOfPeople,
-} from "../work/teamView.ts";
+import { docOwnSeen, fileOpen, gateRecordSeen } from "../work/teamView.ts";
+import { OFFERINGS_ORIGIN } from "../work/offerings.ts";
 import { MAX_CHAIN, MAX_DEPTH } from "./names.ts";
 
 // Who may open each folder and file, from stored rows alone: Files, a mention in chat and the
@@ -66,6 +61,8 @@ export type Row = {
   readonly role: string | null;
   readonly recordId: string | null;
   readonly docKey: string | null;
+  /** The doc is the company's What we sell. */
+  readonly whatWeSell: number;
   readonly sourceKey: string | null;
   readonly docVersion: number | null;
   readonly sha256: string | null;
@@ -83,26 +80,49 @@ export type Row = {
   readonly trashedByKey: string | null;
   /** Who could open it when it went to Trash, as `Reach` JSON: Restore never goes wider. */
   readonly trashedReach: string | null;
+  /** A doc deleted in Docs before the move: kept in Trash until a person deletes it. */
+  readonly trashKept: number;
+  /** A doc's version here was saved after its turn read outside text (`outside_source`). */
+  readonly afterReading: string | null;
+  /** Saved from this person's own mailbox (`source.privateTo`): theirs alone (`privateOk`). */
+  readonly privateTo: string | null;
 };
 const ROW = `f.file_id AS "fileId", f.serial, f.kind, f.parent_id AS "parentId", f.name,
   f.disk_name AS "diskName", f.device, f.inode, f.trashed_reach_json AS "trashedReach",
   f.audience, f.owners_only AS "ownersOnly", f.role, f.record_id AS "recordId",
   (SELECT d.key FROM kin_records d WHERE d.org_id = f.org_id AND d.record_id = f.record_id) AS "docKey",
+  EXISTS (SELECT 1 FROM kin_records d WHERE d.org_id = f.org_id AND d.record_id = f.record_id
+    AND d.origin_key = '${OFFERINGS_ORIGIN}') AS "whatWeSell",
   f.source_key AS "sourceKey", f.doc_version AS "docVersion", f.sha256, f.bytes, f.mime_type AS "mimeType", f.untrusted,
   f.changed_at AS "changedAt", f.changed_by_kind AS "changedByKind", f.changed_by_id AS "changedById",
   f.changed_by_key AS "changedByKey", f.trashed_at AS "trashedAt",
   f.trashed_by_kind AS "trashedByKind", f.trashed_by_id AS "trashedById",
-  f.trashed_by_key AS "trashedByKey"`;
+  f.trashed_by_key AS "trashedByKey", EXISTS (SELECT 1 FROM kin_files_trash_kept k
+    WHERE k.org_id = f.org_id AND k.record_id = f.record_id) AS "trashKept",
+  (SELECT ov.outside_source FROM kin_doc_versions ov WHERE ov.org_id = f.org_id
+    AND ov.record_id = f.record_id AND ov.version = f.doc_version) AS "afterReading",
+  (SELECT json_extract(pv.file_json, '$.source.privateTo') FROM kin_doc_versions pv
+    WHERE pv.org_id = f.org_id AND pv.record_id = f.record_id AND pv.version = f.doc_version
+      AND json_valid(pv.file_json) AND json_extract(pv.file_json, '$.source.kind') = 'mail') AS "privateTo"`;
 
 export type Person = {
   readonly personId: KinPersonId;
   readonly owner: boolean;
-  readonly files: boolean;
+  /** Money's own owners-only mark opens to them (`reachOf`). */
+  readonly money: boolean;
 };
-/** Every person behind the ask must be able to open an item; the owner level opens everything. */
+/**
+ * Every person behind the ask must be able to open an item; the owner level opens everything but
+ * mail saved from someone else's own mailbox. `who` is everyone asking, the owner level included;
+ * only Kin's own filing has no one behind it.
+ */
 export type Viewer =
-  | { readonly all: true }
-  | { readonly all: false; readonly people: ReadonlyArray<Person> };
+  | { readonly all: true; readonly who?: ReadonlyArray<KinPersonId> }
+  | {
+      readonly all: false;
+      readonly people: ReadonlyArray<Person>;
+      readonly who?: ReadonlyArray<KinPersonId>;
+    };
 const ALL: Viewer = { all: true };
 
 export const peopleOf = (actor: FilesActor): ReadonlyArray<KinPersonId> =>
@@ -171,28 +191,33 @@ export const viewerOf = Effect.fn("KinFiles.viewerOf")(function* (
   const sql = yield* SqlClient.SqlClient;
   if (actor._tag === "system") return ALL;
   const ids = [...new Set(peopleOf(actor))];
-  if (ids.length === 0) return { all: false, people: [] } satisfies Viewer;
-  const rows = yield* sql<{ personId: KinPersonId; owner: number; files: number }>`
+  if (ids.length === 0) return { all: false, people: [], who: [] } satisfies Viewer;
+  const rows = yield* sql<{ personId: KinPersonId; owner: number; money: number }>`
     SELECT p.person_id AS "personId",
       ${sql.literal(isOwnerLevelSql("p"))} AS owner,
-      COALESCE(p.sees_docs, 0) AS files
+      COALESCE(p.sees_money, 0) AS money
     FROM kin_people p
     WHERE p.org_id = ${orgId} AND p.person_id IN ${sql.in(ids)} AND p.removed_at IS NULL`;
   // Someone the company doesn't know, or who has left, sees nothing: the whole ask does neither.
-  if (rows.length !== ids.length) return { all: false, people: [] } satisfies Viewer;
+  if (rows.length !== ids.length) return { all: false, people: [], who: ids } satisfies Viewer;
   const people = rows.map((row) => ({
     personId: row.personId,
     owner: row.owner === 1,
-    files: row.files === 1,
+    money: row.money === 1,
   }));
   return people.every((person) => person.owner)
-    ? ALL
-    : ({ all: false, people: people.filter((person) => !person.owner) } satisfies Viewer);
+    ? ({ all: true, who: ids } satisfies Viewer)
+    : ({
+        all: false,
+        people: people.filter((person) => !person.owner),
+        who: ids,
+      } satisfies Viewer);
 });
 /**
- * Which entries each person sees: the clients and projects behind role folders, and each
- * mirrored doc by its reach in Docs now (the doc and its latest version). The mirror runs after
- * the fact, so a doc made private in Docs is closed in Files at once, whatever the index says.
+ * Which entries each person sees, for judging a chain a change would leave (`sees`): the client,
+ * project or task behind each role folder by the one gate (`gateRecordSeen`), and each mirrored
+ * doc by the one doc rule now (the doc and its latest version). Stored items are judged by
+ * `visible`, which asks `fileOpen` itself; the two are held equal by `fileRule.test.ts`.
  */
 export const recordsSeen = Effect.fn("KinFiles.recordsSeen")(function* (
   orgId: KinOrgId,
@@ -212,28 +237,51 @@ export const recordsSeen = Effect.fn("KinFiles.recordsSeen")(function* (
       else docs.push(gate.slice(0, at));
     }
   for (const person of viewer.people) {
-    const set = new Set(yield* teamVisible(orgId, person.personId, [...new Set(records)]));
+    const set = new Set(yield* gatesSeen(orgId, person.personId, [...new Set(records)]));
     for (const id of yield* docsSeen(orgId, person.personId, [...new Set(docs)])) set.add(id);
     seen.set(person.personId, set);
   }
   return seen;
 });
 /**
- * What gates a node: a client or project behind a role folder, or a mirrored doc at the version
- * Files holds. A doc is open only when that version is the latest and the person reads it in
- * Docs now: while the mirror is behind, it is closed below the owner level.
+ * What gates a chain: the client, project or task behind each role folder in it, and each
+ * mirrored doc at the version Files holds. A doc is open only when that version is the latest and
+ * the person reads it in Docs now: while the mirror is behind, it is closed below the owner level.
  */
-const gateOf = (node: Row) =>
-  roleRecord(node.role) ??
-  (node.recordId === null ? undefined : `${node.recordId}@${node.docVersion ?? 0}`);
-/** A chain's reach as structure, the same whoever is on the team today. */
-export type Reach = { readonly owners: boolean; readonly gates: ReadonlyArray<string> };
-export const reachOf = (chain: ReadonlyArray<Row>): Reach => ({
-  owners: chain.some((node) => node.audience === "owners" || node.ownersOnly === 1),
-  gates: [...new Set(chain.flatMap((node) => gateOf(node) ?? []))].toSorted(),
-});
+const gatesOf = (chain: ReadonlyArray<Row>) =>
+  chain.flatMap((node) => {
+    const record = roleRecord(node.role);
+    if (record !== undefined) return [record];
+    return node.recordId === null ? [] : [`${node.recordId}@${node.docVersion ?? 0}`];
+  });
+/**
+ * A chain's reach as structure, the same whoever is on the team today. Kin's own owners-only mark
+ * (`ownersOnly`) under Money (`money`) opens to people with Money; a person's "owners only"
+ * (`audience`), and Kin's mark anywhere else, to nobody below the owner level. What came from a
+ * mailbox is no money's: Money's mark keeps it to the owners.
+ */
+export type Reach = {
+  readonly owners: boolean;
+  readonly money?: boolean | undefined;
+  readonly gates: ReadonlyArray<string>;
+};
+const moneyItem = (chain: ReadonlyArray<Row>) =>
+  chain.at(-1)?.untrusted !== 1 && chain.some((node) => node.role === "money");
+export const reachOf = (chain: ReadonlyArray<Row>): Reach => {
+  const money = moneyItem(chain);
+  const kinMark = chain.some((node) => node.ownersOnly === 1);
+  return {
+    owners: chain.some((node) => node.audience === "owners" || (!money && node.ownersOnly === 1)),
+    ...(money && kinMark ? { money: true } : {}),
+    gates: [...new Set(gatesOf(chain))].toSorted(),
+  };
+};
 const ReachJson = Schema.fromJsonString(
-  Schema.Struct({ owners: Schema.Boolean, gates: Schema.Array(Schema.String) }),
+  Schema.Struct({
+    owners: Schema.Boolean,
+    money: Schema.optional(Schema.Boolean),
+    gates: Schema.Array(Schema.String),
+  }),
 );
 export const encodeReach = Schema.encodeEffect(ReachJson);
 const readReach = Schema.decodeUnknownOption(ReachJson);
@@ -242,9 +290,25 @@ export const reachIn = (row: Row): Reach | undefined =>
   row.trashedReach === null
     ? undefined
     : Option.getOrElse(readReach(row.trashedReach), () => ({ owners: true, gates: [] }));
-/** `after` lets someone in that `before` kept out: the owners' no longer, or a gate gone. */
+/** `after` lets someone in that `before` kept out: the owners' or Money's no longer, or a gate gone. */
 export const exceeds = (after: Reach, before: Reach) =>
-  !after.owners && (before.owners || before.gates.some((gate) => !after.gates.includes(gate)));
+  !after.owners &&
+  (before.owners ||
+    (before.money === true && after.money !== true) ||
+    before.gates.some((gate) => !after.gates.includes(gate)));
+/** Of these clients, projects and tasks, the ones whose folder this person may open. */
+const gatesSeen = Effect.fn("KinFiles.gatesSeen")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+  recordIds: ReadonlyArray<string>,
+) {
+  if (recordIds.length === 0) return [];
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ recordId: string }>`SELECT r.record_id AS "recordId" FROM kin_records r
+    WHERE r.org_id = ${orgId} AND r.record_id IN ${sql.in(recordIds)}
+      AND ${gateRecordSeen(sql, personId)}`;
+  return rows.map((row) => row.recordId);
+});
 const docsSeen = Effect.fn("KinFiles.docsSeen")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
@@ -252,14 +316,13 @@ const docsSeen = Effect.fn("KinFiles.docsSeen")(function* (
 ) {
   if (recordIds.length === 0) return [];
   const sql = yield* SqlClient.SqlClient;
-  const reader: KinViewer = viewerOfPeople([personId]);
   const rows = yield* sql<{ recordId: string; version: number }>`SELECT r.record_id AS "recordId",
       pv.version FROM kin_records r
     JOIN kin_doc_versions pv ON pv.org_id = r.org_id AND pv.record_id = r.record_id
       AND pv.version = (SELECT MAX(lv.version) FROM kin_doc_versions lv
         WHERE lv.org_id = r.org_id AND lv.record_id = r.record_id)
     WHERE r.org_id = ${orgId} AND r.register_id = 'docs' AND r.record_id IN ${sql.in(recordIds)}
-      AND ${seenBy(sql, reader)} AND ${docVersionSeen(sql, personId)}`;
+      AND ${docOwnSeen(sql, personId)}`;
   return rows.map((row) => `${row.recordId}@${row.version}`);
 });
 export const sees = (
@@ -268,45 +331,72 @@ export const sees = (
   seen: ReadonlyMap<string, ReadonlySet<string>>,
 ) =>
   chain.length > 0 &&
+  privateOk(viewer, chain) &&
   (viewer.all ||
     (viewer.people.length > 0 &&
-      viewer.people.every(
-        (person) =>
-          (person.files || chain.some((node) => node.role?.startsWith("task:") === true)) &&
+      viewer.people.every((person) => {
+        const money = person.money && moneyItem(chain);
+        const held = seen.get(person.personId);
+        return (
+          gatesOf(chain).every((gate) => held?.has(gate) === true) &&
           chain.every((node) => {
-            const gate = gateOf(node);
-            const held = seen.get(person.personId);
             const trashed = reachIn(node);
             return (
               node.audience !== "owners" &&
-              node.ownersOnly !== 1 &&
-              (gate === undefined || held?.has(gate) === true) &&
+              (node.ownersOnly !== 1 || money) &&
               (trashed === undefined ||
-                (!trashed.owners && trashed.gates.every((one) => held?.has(one) === true)))
+                (!trashed.owners &&
+                  (trashed.money !== true || person.money) &&
+                  trashed.gates.every((one) => held?.has(one) === true)))
             );
-          }),
-      )));
+          })
+        );
+      })));
 export const audienceOf = (chain: ReadonlyArray<Row>): KinFileAudience =>
   chain.some((node) => node.audience === "owners" || node.ownersOnly === 1) ? "owners" : "team";
 
 export const trashedIn = (chain: ReadonlyArray<Row>) =>
   chain.some((node) => node.trashedAt !== null);
 
-/** The rows of `ids` this viewer may see, each with its chain; anything else is left out. */
+/**
+ * The rows of `ids` this viewer may see, each with its chain; anything else is left out. The one
+ * place Files decides who may see a stored file: every person behind the ask must pass
+ * `fileOpen`, the rule the Docs side and the asset route ask too. The owner level sees all.
+ */
 export const visible = Effect.fn("KinFiles.visible")(function* (
   orgId: KinOrgId,
   viewer: Viewer,
   ids: ReadonlyArray<string>,
 ) {
   const rows = yield* ancestry(orgId, ids);
-  const seen = yield* recordsSeen(orgId, viewer, rows.values());
   const out = new Map<string, ReadonlyArray<Row>>();
+  const present = [...new Set(ids)].filter((id) => chainIn(rows, id).length > 0);
+  if (present.length === 0) return out;
+  let open: ReadonlySet<string>;
+  if (viewer.all) open = new Set(present);
+  else if (viewer.people.length === 0) return out;
+  else {
+    const sql = yield* SqlClient.SqlClient;
+    const passed = yield* sql<{ fileId: string }>`SELECT s.file_id AS "fileId" FROM kin_files s
+      WHERE s.org_id = ${orgId} AND s.file_id IN ${sql.in(present)}
+        AND ${sql.and(viewer.people.map((person) => fileOpen(sql, person.personId)))}`;
+    open = new Set(passed.map((row) => row.fileId));
+  }
   for (const id of ids) {
     const chain = chainIn(rows, id);
-    if (sees(viewer, chain, seen)) out.set(id, chain);
+    if (chain.length > 0 && open.has(id) && privateOk(viewer, chain)) out.set(id, chain);
   }
   return out;
 });
+
+/**
+ * Mail someone saved from their own mailbox is theirs alone: no one else asking, the owner level
+ * included, reaches it, as the asset route and the company's export already hold it.
+ */
+const privateOk = (viewer: Viewer, chain: ReadonlyArray<Row>) => {
+  const to = chain.at(-1)?.privateTo ?? null;
+  return to === null || viewer.who === undefined || viewer.who.every((person) => person === to);
+};
 
 const pathText = (chain: ReadonlyArray<Row>) =>
   chain
@@ -339,8 +429,10 @@ export const chips = Effect.fn("KinFiles.chips")(function* (
         _tag: "trashed",
         id,
         name: row.name,
-        daysLeft: Math.max(0, Math.ceil((at + TRASH_MS - now) / DAY_MS)),
-        restorable: row.trashedAt !== null && row.recordId === null,
+        ...(chain.findLast((node) => node.trashedAt !== null)!.trashKept === 1
+          ? {}
+          : { daysLeft: Math.max(0, Math.ceil((at + TRASH_MS - now) / DAY_MS)) }),
+        restorable: row.trashedAt !== null,
       };
     }
     return { _tag: "open", id, name: row.name || "Files", path: pathText(chain), kind: row.kind };

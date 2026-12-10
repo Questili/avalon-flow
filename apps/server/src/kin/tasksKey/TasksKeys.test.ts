@@ -1812,6 +1812,10 @@ const RAW_ROUTES: Record<string, string> = Object.fromEntries(
       ],
       [["GET /api/kin/export/*"], "a signed link, its session still live and still the owner's"],
       [
+        ["GET /api/kin/files/*"],
+        "the person's own session with the chat grant, each file decided by Files' rule for them",
+      ],
+      [
         ["GET /api/kin/outside-media/*"],
         "a signed URL bound to a live Kin chat session (and message sight for message claims), which refuses a key",
       ],

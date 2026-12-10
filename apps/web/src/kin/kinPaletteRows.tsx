@@ -10,15 +10,15 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { Option } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useGT } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import { KIN_IMPORT } from "@t3tools/client-runtime/kin/kinImport";
 import {
   CalendarClockIcon,
   CalendarDaysIcon,
   FileUpIcon,
   ContactRoundIcon,
+  FolderIcon,
   SquareKanbanIcon,
-  FileTextIcon,
   FolderKanbanIcon,
   ListChecksIcon,
   ListIcon,
@@ -32,6 +32,7 @@ import { KinAvatar } from "./KinAvatar";
 import { KinWorkStateIcon } from "./KinWorkStateIcon";
 import { kinDestinationLink } from "./kinListSwitch";
 import { KIN_PLACE_PATH, KIN_PROSPECTS_SPACE, KIN_SPACE_PATH } from "./kinPlaces";
+import { useKinListsReach } from "./useKinMoney";
 import { kinClient } from "./kinClient";
 import { kinScheduled } from "./useKinScheduled";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
@@ -41,32 +42,47 @@ import { kinSectionNamed } from "@t3tools/client-runtime/kin/kinShell";
 
 const PLACE: Record<
   KinDestination,
-  { readonly title: string; readonly icon: LucideIcon; readonly words: ReadonlyArray<string> }
+  {
+    readonly title: string;
+    readonly icon: LucideIcon;
+    readonly words: ReadonlyArray<string>;
+  }
 > = {
   chats: {
-    title: "Chats: your agents, rooms and people",
+    title: msg("Chats: your agents, rooms and people"),
     icon: MessagesSquareIcon,
     words: ["chats", "conversations", "messages", "inbox", "agents", "rooms", "people"],
   },
   tasks: {
-    title: "Tasks: what's open and who has it",
+    title: msg("Tasks: what's open and who has it"),
     icon: ListChecksIcon,
     words: ["work", "tasks", "tracker", "tickets", "assign", "late", "due", "agents", "leads"],
   },
   money: {
-    title: "Money: who owes you, what came in and what went out",
+    title: msg("Money: who owes you, what came in and what went out"),
     icon: WalletIcon,
     words: ["money", "invoices", "expenses", "owed", "overdue", "received", "spent", "receivables"],
   },
   clients: {
-    title: "Clients: what you owe them and what they owe you",
+    title: msg("Clients: what you owe them and what they owe you"),
     icon: ContactRoundIcon,
     words: ["clients", "vendors", "crm", "contacts", "owe", "obligations"],
   },
-  docs: {
-    title: "Docs: what your agents have written up",
-    icon: FileTextIcon,
-    words: ["docs", "documents", "notes", "plans", "proposals", "writing"],
+  files: {
+    title: msg("Files: every document and file, in its folder"),
+    icon: FolderIcon,
+    words: [
+      "files",
+      "folders",
+      "docs",
+      "documents",
+      "notes",
+      "plans",
+      "proposals",
+      "pdf",
+      "upload",
+      "playbooks",
+    ],
   },
 };
 
@@ -106,8 +122,13 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
       ),
     )?.spaces ?? [];
   const shell = useKinShell(target?.environmentId ?? null);
+  const m = useMessages();
   const named = (text: string) => kinSectionNamed(shell, text);
   const destinations = shown?.destinations ?? [];
+  const reachesLists = useKinListsReach(
+    destinations.length === 0 ? null : target,
+    destinations.includes("money"),
+  );
   if (target === null || destinations.length === 0) return [];
   const row = (
     value: string,
@@ -124,12 +145,13 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
     run,
   });
   const has = (place: KinDestination) => destinations.includes(place);
+  const listsReach = reachesLists;
   const mod = isMacPlatform(navigator.platform) ? "⌘" : "Ctrl+";
   return [
     ...destinations.map((destination, index) => ({
       ...row(
         destination,
-        named(PLACE[destination].title),
+        named(m(PLACE[destination].title)),
         PLACE[destination].icon,
         // The company's own word for Clients finds it too.
         ["go", "open", ...PLACE[destination].words.map(named), ...PLACE[destination].words],
@@ -220,15 +242,15 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
           ),
         ]
       : []),
-    ...(has("docs")
+    ...(listsReach
       ? [
           row(
             "lists",
             "Lists: everything your agents keep track of",
             ListIcon,
-            ["lists", "expenses", "invoices", "renewals", "tracking", "register"],
+            ["lists", "expenses", "invoices", "renewals", "tracking", "register", "new list"],
             async () => {
-              await navigate({ to: KIN_PLACE_PATH.docs, params: target });
+              await navigate({ to: "/kin/$environmentId/$orgId/lists", params: target });
             },
           ),
         ]

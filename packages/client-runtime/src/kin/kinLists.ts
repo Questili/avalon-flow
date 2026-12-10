@@ -41,6 +41,7 @@ import {
   kinWhenFormat,
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
+import { msg } from "gt-i18n";
 
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
 import { KIN_OFFLINE_NOT_SENT, kinFailure } from "./kinAnswers.ts";
@@ -161,9 +162,18 @@ export const kinPaymentSourceText = (
   }
 };
 
+/** The Lists page's own words, for the web and the phone. */
+export const KIN_LISTS_PAGE = {
+  loading: msg("Loading lists"),
+  refused: msg("Lists aren't open to you"),
+  refusedDetail: msg("The owner or a co-owner decides who sees the company's lists."),
+  search: msg("Search lists"),
+  noMatch: msg("No list is called that."),
+} as const;
+
 export const KIN_LISTS = {
   listGone: "This list isn't here",
-  goneDetail: "It may have been renamed. Open Docs to see the lists there are.",
+  goneDetail: "It may have been renamed. Open Lists to see the lists there are.",
   title: "Lists",
   search: "Search this list",
   /** A list opened from a Money figure: only what the figure counted. */

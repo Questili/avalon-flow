@@ -407,7 +407,7 @@ export const isCompanyDoc = (row: Pick<RecordRow, "fieldsJson" | "partyId" | "pr
   fieldText(parseFields(row.fieldsJson), "home") === "company";
 const COMPANY_HOME = { home: "company" } as const;
 
-export const onlyOwnerFiles = new KinChatError({
+const onlyOwnerFiles = new KinChatError({
   reason: "not_allowed",
   message: "Only the owner can file this document",
 });
@@ -1044,6 +1044,55 @@ export const editSectionByHand = Effect.fn("KinDocs.editSectionByHand")(function
   );
 });
 
+/**
+ * A person renames a doc from Files, as a new version so history keeps the old title. Who may is
+ * `handRefusal`'s rule, read in the write's transaction; the same title again changes nothing.
+ */
+export const retitleByHand = Effect.fn("KinDocs.retitleByHand")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+  /** The host's own owner (`KinIdentity`), never the caller's word. */
+  owner: { readonly personId: string },
+  ref: { readonly key: string },
+  input: { readonly title: string; readonly originKey: string },
+) {
+  return yield* transaction(
+    Effect.gen(function* () {
+      const ownerLevel = yield* mayActAsOwner(orgId, personId, owner);
+      const row = yield* docRow(
+        orgId,
+        ref,
+        ownerLevel ? KIN_OWNER_LEVEL : viewerOfPeople([personId]),
+      );
+      const current = yield* versionOf(orgId, row.recordId);
+      if (current === undefined) return yield* unavailable;
+      const refused = yield* handRefusal(orgId, personId, ownerLevel, row, current);
+      if (refused !== undefined) return yield* refused;
+      const again = yield* retried(orgId, row.recordId, input.originKey);
+      if (again !== undefined) return again;
+      const applied = applyOperations(current.body, row.title, [
+        { op: "retitle", title: input.title },
+      ]);
+      if (applied._tag === "refused") return yield* refusedOn(row, applied.error);
+      if (applied.title === row.title) return { row, version: current, created: false };
+      const writer: Writer = {
+        actor: { _tag: "person", personId },
+        via: "owner",
+        askedBy: personId,
+        ...(ownerLevel ? {} : { teammate: true }),
+      };
+      return yield* revise(orgId, writer, {}, row, current, {
+        title: applied.title,
+        body: current.body,
+        kind: "edited",
+        summary: `Renamed it "${applied.title}"`,
+        operations: applied.ops,
+        originKey: input.originKey,
+      });
+    }),
+  );
+});
+
 /** Brings a version back as a new one. Refused when the latest is not the one the caller saw. */
 export const restore = Effect.fn("KinDocs.restore")(function* (
   orgId: KinOrgId,
@@ -1257,7 +1306,7 @@ const notDeletable = (row: Pick<RecordRow, "originKey">) =>
     reason: "invalid_state",
     message: row.originKey.startsWith(CHARACTER_ORIGIN)
       ? "This is an agent's character. Change it on the agent's page; nothing was changed."
-      : "What we sell stays in Docs. Change what it says instead; nothing was changed.",
+      : "What we sell stays in Files. Change what it says instead; nothing was changed.",
   });
 
 type Deletable = Pick<RecordRow, "originKey" | "projectId" | "category">;
@@ -1342,6 +1391,68 @@ export const deleteByHand = Effect.fn("KinDocs.deleteByHand")(function* (
         ...(ownerLevel ? {} : { teammate: true }),
       };
       return yield* move(orgId, writer, { key: row.key }, { archived: deleted });
+    }),
+  );
+});
+
+/** Where a person files a doc from Files: the company, a client, a project, or nowhere. */
+export type Filing =
+  | { readonly _tag: "company" }
+  | { readonly _tag: "client"; readonly partyId: string }
+  | { readonly _tag: "project"; readonly projectId: string; readonly partyId: string | null }
+  | { readonly _tag: "unfiled" };
+
+/**
+ * Why this person may not file this doc there, from stored rows; undefined when they may. The
+ * owner level files any doc they read; anyone else only one of theirs into an open project they
+ * lead (`projectFilingAllowed`).
+ */
+export const fileRefusal = Effect.fn("KinDocs.fileRefusal")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+  owner: { readonly personId: string },
+  ref: { readonly key: string },
+  filing: Filing,
+) {
+  const ownerLevel = yield* mayActAsOwner(orgId, personId, owner);
+  const row = yield* docRow(orgId, ref, ownerLevel ? KIN_OWNER_LEVEL : viewerOfPeople([personId]));
+  if (ownerLevel) return undefined;
+  return filing._tag === "project" &&
+    projectFilingAllowed(row, yield* projectFilingOf(orgId, personId), filing.projectId)
+    ? undefined
+    : onlyOwnerFiles;
+});
+
+/** A person files a doc from Files, by `fileRefusal`'s rule, read in the write's transaction. */
+export const fileByHand = Effect.fn("KinDocs.fileByHand")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+  owner: { readonly personId: string },
+  ref: { readonly key: string },
+  filing: Filing,
+) {
+  return yield* transaction(
+    Effect.gen(function* () {
+      const refused = yield* fileRefusal(orgId, personId, owner, ref, filing);
+      if (refused !== undefined) return yield* refused;
+      // The rule above decided; a teammate's own view guard would refuse a project change.
+      const writer: Writer = {
+        actor: { _tag: "person", personId },
+        via: "owner",
+        askedBy: personId,
+      };
+      return yield* move(
+        orgId,
+        writer,
+        ref,
+        filing._tag === "company"
+          ? { company: true }
+          : filing._tag === "client"
+            ? { partyId: filing.partyId, projectId: null }
+            : filing._tag === "project"
+              ? { partyId: filing.partyId, projectId: filing.projectId }
+              : { partyId: null, projectId: null, company: false },
+      );
     }),
   );
 });

@@ -235,10 +235,7 @@ it("advertises the agent's kin_chat_post without Files' fields", () => {
   const post = advertisedJsonSchema(KinChatToolkit.tools.kin_chat_post);
   assert.notProperty(post.properties as object, "fileRefs");
 });
-it.effect.each([
-  ["off", false],
-  ["on", true],
-] as const)("gives an agent the released message shape with Files %s", ([, filesOn]) =>
+it.effect("gives an agent the released message shape with Files' mentions", () =>
   Effect.gen(function* () {
     const { chat, sql } = yield* seed();
     // A mention as a host with Files on stores it.
@@ -250,7 +247,7 @@ it.effect.each([
     const held = (yield* read(agent, { chatId: chat.chatId })).find(
       (message) => message.body === "Owner question",
     );
-    assert.deepStrictEqual(held?.fileRefs, filesOn ? [{ id: "F-1" }] : undefined);
+    assert.deepStrictEqual(held?.fileRefs, [{ id: "F-1" }]);
     const posted = yield* call("kin_chat_post", {
       chatId: chat.chatId,
       body: "Evidence",
@@ -266,15 +263,11 @@ it.effect.each([
       assert.notInclude(json, '"files"');
       assert.notInclude(json, '\\"files\\"');
     }
-    // Nothing stored was dropped: the mention is still there for when Files is on.
+    // Nothing stored was dropped.
     const [stored] = yield* sql<{ refs: string | null }>`SELECT file_refs_json AS refs
         FROM kin_messages WHERE client_message_id = 'send:seed-human'`;
     assert.strictEqual(stored?.refs, '[{"id":"F-1"}]');
-  }).pipe(
-    Effect.provide(
-      layerWith(filesOn ? { KIN_ENABLED: true, KIN_FILES_ENABLED: true } : { KIN_ENABLED: true }),
-    ),
-  ),
+  }).pipe(Effect.provide(layerWith({ KIN_ENABLED: true }))),
 );
 
 it.effect(

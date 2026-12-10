@@ -423,9 +423,9 @@ const listed = (
 const attachmentTools = listed(write, [
   {
     name: MAIL_TOOL.saveAttachment,
-    title: "Save a mail attachment to Docs",
+    title: "Save a mail attachment to Files",
     description:
-      "Copy one attachment from this mailbox into Docs, only when someone asks to save or keep the file. Avalon Flow never reads the file's text, so saving won't show what it says. Use messageId and attachmentId from mail_read_thread on this mailbox; returns the Doc's key and title, also when it was already saved.",
+      "Copy one attachment from this mailbox into Files, only when someone asks to save or keep the file. Avalon Flow never reads the file's text, so saving won't show what it says. Use messageId and attachmentId from mail_read_thread on this mailbox; returns the Doc's key and title, also when it was already saved.",
     inputSchema: {
       type: "object",
       properties: { messageId: { type: "string" }, attachmentId: { type: "string" } },

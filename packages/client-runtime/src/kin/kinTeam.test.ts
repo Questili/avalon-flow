@@ -170,7 +170,7 @@ describe("kinTeamView", () => {
     );
     expect(withRole?.line).toBe("Co-owner · Design");
     expect(KIN_TEAM_GROUPS.seesDefault(KIN_NEW_TEAMMATE_SEES)).toBe(
-      "Member · can also see Clients and Docs",
+      "Member · can also see Clients",
     );
     expect(kinTeammateActions(coOwner!, "co_owner").remove).toBe(false);
     expect(kinTeammateActions(coOwner!, "owner").remove).toBe(true);

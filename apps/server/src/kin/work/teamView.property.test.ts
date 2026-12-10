@@ -344,8 +344,9 @@ layer(testLayer)("negated document visibility", (it) => {
       const sql = yield* SqlClient.SqlClient;
       const zoya = KinPersonId.make("zoya");
       const viewer = viewerOfPeople([zoya]);
-      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
-        VALUES (${zoya}, ${orgId}, 'zoya', 'Zoya', '2026-11-11', 'member')`;
+      // With Files on, so what decides each doc below is its own inputs.
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access,
+          sees_docs) VALUES (${zoya}, ${orgId}, 'zoya', 'Zoya', '2026-11-11', 'member', 1)`;
       yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
           created_at, definition_json) VALUES (${orgId}, 'renewals', 'Renewals', 'R', 0, ${at},
           '{"team":true,"teamSince":0,"sensitive":false,"fields":[{"key":"number","sensitive":true}]}')`;

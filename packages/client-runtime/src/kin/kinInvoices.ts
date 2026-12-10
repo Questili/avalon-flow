@@ -100,12 +100,11 @@ export const KIN_INVOICES = {
   previewing: "Making a preview…",
   previewFailed: "Avalon Flow couldn't make the preview.",
   file: "File it",
-  /** Names the document made, which Docs holds and this entry lists under Documents. */
+  /** Names the document made, which Files holds under Money and this entry lists under Documents. */
   filed: (documents: ReadonlyArray<{ readonly key: string }>) =>
     documents.length === 0
-      ? "Filed in Docs."
-      : `Filed as ${documents.map((doc) => doc.key).join(", ")} in Docs. This entry lists it under Documents.`,
-  openFiled: (key: string) => `Open ${key}`,
+      ? "Filed in Files, under Money."
+      : `Filed as ${documents.map((doc) => doc.key).join(", ")} in Files, under Money. This entry lists it under Documents.`,
   payAfterIssue: "A draft isn't owed yet. Issue it to give it its number, then record payments.",
   /** Names the document in hand: an invoice, a credit note, a quote, a receipt. */
   noTemplate: (list: string) => {
@@ -787,7 +786,7 @@ export const kinInvoiceOffersMake = (make: boolean, pdf: KinInvoicePdf) =>
   make && pdf._tag === "none";
 
 /**
- * An invoice's empty file slot shows the PDF Kin made for it, which lives in Docs: `pdf` as found
+ * An invoice's empty file slot shows the PDF Kin made for it, which lives in Files: `pdf` as found
  * among its linked docs, or without it (the phone) its newest linked doc.
  */
 export function kinInvoiceFileDoc(

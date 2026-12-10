@@ -1,5 +1,4 @@
 import { useMessages } from "gt-react";
-import type { KinDocsUnder as KinDocsUnderOf } from "@t3tools/client-runtime/kin/kinDocs";
 import { KIN_PROMISES } from "@t3tools/client-runtime/kin/kinPromises";
 import {
   useKinClientsStart,
@@ -112,7 +111,7 @@ import { KinAvatar } from "./KinAvatar";
 import { KinClientContact } from "./KinClientTouches";
 import { KinAsideNote } from "./KinAttention";
 import { KinWatchLine } from "./KinWatchLine";
-import { KinDocsUnder } from "./KinDocsList";
+import { KinFileList } from "./KinFileList";
 import { KinClientDialog, KinContactDialog, KinProjectDialog } from "./KinWorkForms";
 import { KinNewInvoiceDialog } from "./KinMoneyForms";
 import { KinContactListDialog, KinExportListButton, useKinMarketing } from "./KinMarketing";
@@ -152,6 +151,9 @@ import {
   type KinWorkTarget,
 } from "./useKinWork";
 import { useKinProspectsHome, useKinProspectsShown } from "./useKinSpace";
+
+/** A client's own files its page lists before "See all in Files". */
+const KIN_CLIENT_SHOWN_FILES = 5;
 
 const ANYONE = "anyone";
 const ANYWHERE = "";
@@ -783,8 +785,6 @@ export function KinWorkClientPage(
     readonly onOpenClient: (key: KinRecordKey) => void;
     readonly onOpenProject: (key: KinRecordKey) => void;
     readonly onOpenDoc: (key: KinRecordKey) => void;
-    /** Opens Docs narrowed to this client. */
-    readonly onSeeAllDocs: (under: KinDocsUnderOf) => void;
     /** Opens Projects narrowed to this client. */
     readonly onSeeAllProjects: (party: KinWorkRef) => void;
     /** Opens the task list narrowed to this client. */
@@ -1233,13 +1233,12 @@ function ClientPage(
               onOpenKey={props.onOpenTask}
             />
           )}
-          <KinDocsUnder
+          <KinFileList
             environmentId={props.environmentId}
             orgId={props.orgId}
             directory={props.directory}
-            under={{ party: view.ref }}
-            onOpen={props.onOpenDoc}
-            onSeeAll={props.onSeeAllDocs}
+            filedUnder={view.ref.key}
+            shown={KIN_CLIENT_SHOWN_FILES}
             row
           />
           {view.touches === null || !full ? null : (

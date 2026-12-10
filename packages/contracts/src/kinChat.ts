@@ -108,7 +108,8 @@ export const KinMessageFileChip = Schema.Union([
   Schema.TaggedStruct("trashed", {
     id: KinFileId,
     name: KinTrimmedText,
-    daysLeft: NonNegativeInt,
+    /** Absent while it is kept until a person deletes it (`KinFileItem.trashed`). */
+    daysLeft: Schema.optional(NonNegativeInt),
     restorable: Schema.Boolean,
   }),
   Schema.TaggedStruct("gone", { id: KinFileId }),

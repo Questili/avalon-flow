@@ -5,8 +5,8 @@ import {
   KIN_PLACE_PATH,
   KIN_PROSPECTS_SPACE,
   kinDealAddress,
+  kinPlaceNamed,
   validateKinPlaceSearch,
-  type KinPlace,
 } from "../kin/kinPlaces";
 
 export const Route = createFileRoute("/_chat/kin/$environmentId/$orgId/_places")({
@@ -23,9 +23,7 @@ export const Route = createFileRoute("/_chat/kin/$environmentId/$orgId/_places")
         replace: true,
       });
     if (search.invalidLink === undefined) return;
-    const segment = location.pathname.split("/").at(-1);
-    const place: KinPlace =
-      segment === "money" || segment === "clients" || segment === "docs" ? segment : "tasks";
+    const place = kinPlaceNamed(location.pathname.split("/").at(-1));
     const { invalidLink, ...rest } = search;
     throw redirect({
       to: KIN_PLACE_PATH[place],
