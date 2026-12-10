@@ -514,25 +514,31 @@ const googleSendAs = Effect.fn("KinGoogle.sendAs")(function* (
   return addresses.toSorted((a, b) => Number(b.isDefault) - Number(a.isDefault)).slice(0, 20);
 });
 
+/** A page of the sent-mail look; it reads on page by page until past the send. */
+const SENT_PAGE = 25;
+
 const sentSince = Effect.fn("KinGoogle.sentSince")(function* (
   http: HttpClient.HttpClient,
   token: string,
   since: number,
-  max: number,
+  pageToken: string | null,
 ) {
   const context = { http, token };
   const page = yield* api(context, `${GMAIL}/messages`, {
     labelIds: "SENT",
     // Include the boundary second even if Gmail treats `after` as strict.
     q: `after:${Math.ceil(since / 1000) - 1}`,
-    maxResults: String(max),
+    maxResults: String(SENT_PAGE),
+    pageToken: pageToken ?? undefined,
   });
   const messages = field(page, "messages");
-  if (messages === undefined && field(page, "resultSizeEstimate") === 0) return [];
+  const next = text(field(page, "nextPageToken")) ?? null;
+  if (messages === undefined && field(page, "resultSizeEstimate") === 0)
+    return { messages: [], next: null };
   if (!Array.isArray(messages))
     return yield* failure("protocol", "Gmail sent mail could not be listed.");
-  return yield* Effect.forEach(
-    messages.slice(0, max),
+  const headers = yield* Effect.forEach(
+    messages,
     Effect.fnUntraced(function* (entry: unknown) {
       const id = text(field(entry, "id"));
       if (id === undefined)
@@ -557,6 +563,7 @@ const sentSince = Effect.fn("KinGoogle.sentSince")(function* (
     }),
     { concurrency: 5 },
   );
+  return { messages: headers, next };
 });
 
 const sendMessage = Effect.fn("KinGoogle.sendMessage")(function* (

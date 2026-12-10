@@ -1974,6 +1974,39 @@ describe("a look in Sent clears the tick only when it could look and found nothi
     yield* (yield* KinConnections).lookInSent(orgId, (yield* saveCards).rewrite);
   });
 
+  it.effect.each([
+    { provider: "google", account: ACCOUNTS },
+    { provider: "microsoft", account: HELLO },
+  ] as const)("$provider Sent look reads on past a full page to the try", ({ provider, account }) =>
+    setUp((fake, cards, gates) =>
+      Effect.gen(function* () {
+        yield* connect(fake, provider, account);
+        gates.fakeNow = () => NOW;
+        const steering = steer(gates);
+        yield* wake({ person: owner, says: "Send Tidewater Freight the quote." });
+        yield* callTool(account, "mail_send", mail);
+        const first = cards.at(-1)!;
+        const { tried, fresh } = yield* unknownTry(fake, steering, account, first.widgetId, true);
+        // Forty mails sent by hand since: the try's own copy is well past the first page.
+        for (let one = 0; one < 40; one++)
+          fake.sentElsewhere(account, {
+            to: "arjun@tidewater.example",
+            subject: `Dock times ${one}`,
+          });
+        const again = yield* comeBack(first, fresh, "w-00000000-0000-4000-8000-000000000071");
+        yield* TestClock.adjust(5 * 60_000);
+        yield* look;
+        const found = yield* lookOn(tried.tryId);
+        assert.notProperty(found, "unreadable");
+        assert.isString(found.found);
+        assert.deepStrictEqual(yield* warningOn(again.widgetId), {
+          ...tried,
+          seenInSentAt: found.found,
+        });
+      }),
+    ),
+  );
+
   // `reads`: Sent lists the mailbox answered; a read past its deadline never was.
   it.effect.each([
     { why: "the read passes its deadline", reads: 0 },

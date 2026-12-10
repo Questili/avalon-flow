@@ -536,12 +536,13 @@ export interface MailProvider {
     mailbox: Mailbox,
     threadId: string,
   ) => Call<ReplyTarget>;
+  /** One page of sent mail since `since`, newest first; `next` reads the page after it. */
   readonly sentSince: (
     http: HttpClient.HttpClient,
     token: string,
     since: number,
-    max: number,
-  ) => Call<ReadonlyArray<SentMailHeader>>;
+    page: string | null,
+  ) => Call<{ readonly messages: ReadonlyArray<SentMailHeader>; readonly next: string | null }>;
   /** Sends a whole RFC 822 message, in its thread when `threadId` is set. */
   readonly sendMessage: (
     http: HttpClient.HttpClient,

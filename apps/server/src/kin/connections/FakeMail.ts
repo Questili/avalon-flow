@@ -388,6 +388,19 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
     Object.entries(message.headers ?? {}).map(([name, value]) => ({ name, value }));
 
   const sent = () => store.load().messages.filter((one) => one.sent);
+  /** A mail the account sent outside Avalon Flow, as a person sending from their own mail app. */
+  const sentElsewhere = (
+    address: string,
+    mail: { readonly to: string; readonly subject: string },
+  ) =>
+    edit((state) =>
+      record(
+        state,
+        accountOf(state, address)!,
+        `To: ${mail.to}\r\nSubject: ${mail.subject}\r\nContent-Type: text/plain\r\n\r\nSent by hand.\r\n`,
+        null,
+      ),
+    );
 
   const record = (
     state: FakeMailState,
@@ -710,7 +723,11 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
         const found = mine
           .filter((one) => (!sentOnly || one.sent) && one.at > after * 1000)
           .toSorted((a, b) => b.at - a.at);
-        const page = pageOf(found, url.searchParams.get("maxResults"), null);
+        const page = pageOf(
+          found,
+          url.searchParams.get("maxResults"),
+          url.searchParams.get("pageToken"),
+        );
         return json({
           resultSizeEstimate: found.length,
           messages: page.items.map(({ id, threadId }) => ({ id, threadId })),
@@ -987,10 +1004,12 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
         });
       if (path === `${GRAPH}/mailFolders/sentitems/messages` && request.method === "GET") {
         const since = odata(filter, "sentDateTime");
-        const found = mine.filter(
-          (one) => one.sent && (since === undefined || iso(one.at) >= since),
-        );
-        const page = pageOf(found, url.searchParams.get("$top"), null);
+        const found = mine
+          .filter((one) => one.sent && (since === undefined || iso(one.at) >= since))
+          .toSorted((a, b) => b.at - a.at);
+        const page = pageOf(found, url.searchParams.get("$top"), url.searchParams.get("$skip"));
+        const nextLink = new URL(url);
+        nextLink.searchParams.set("$skip", page.next ?? "");
         return json({
           value: page.items.map((one) => ({
             subject: one.subject,
@@ -998,6 +1017,7 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
             ccRecipients: one.cc.map(who),
             sentDateTime: iso(one.at),
           })),
+          ...(page.next === undefined ? {} : { "@odata.nextLink": nextLink.href }),
         });
       }
       if (path === `${GRAPH}/mailFolders/inbox/messages`) {
@@ -1302,6 +1322,7 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
     failRead,
     putEvent,
     sent,
+    sentElsewhere,
     owns: answers,
     handle,
     load: store.load,

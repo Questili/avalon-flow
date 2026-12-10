@@ -754,25 +754,34 @@ const microsoftSendAs = Effect.fn("KinMicrosoft.sendAs")(function* (
 const inReplyToOf = (raw: string) =>
   /^In-Reply-To: *(\S+)\r?$/im.exec(raw.split(/\r?\n\r?\n/)[0] ?? "")?.[1] ?? null;
 
+/** A page of the sent-mail look; it reads on page by page until past the send. */
+const SENT_PAGE = 25;
+
 const sentSince = Effect.fn("KinMicrosoft.sentSince")(function* (
   http: HttpClient.HttpClient,
   token: string,
   since: number,
-  max: number,
+  page: string | null,
 ) {
-  const answer = yield* api({ http, token }, `${GRAPH}/mailFolders/sentitems/messages`, {
-    params: {
-      $filter: `sentDateTime ge ${iso(since)}`,
-      $select: "subject,toRecipients,ccRecipients,sentDateTime",
-      $orderby: "sentDateTime desc",
-      $top: String(max),
-    },
-  });
+  const answer = yield* api(
+    { http, token },
+    page ?? `${GRAPH}/mailFolders/sentitems/messages`,
+    page === null
+      ? {
+          params: {
+            $filter: `sentDateTime ge ${iso(since)}`,
+            $select: "subject,toRecipients,ccRecipients,sentDateTime",
+            $orderby: "sentDateTime desc",
+            $top: String(SENT_PAGE),
+          },
+        }
+      : {},
+  );
   const messages = field(answer, "value");
   if (!Array.isArray(messages))
     return yield* failure("protocol", "Outlook sent mail could not be listed.");
-  return yield* Effect.forEach(
-    messages.slice(0, max),
+  const headers = yield* Effect.forEach(
+    messages,
     Effect.fnUntraced(function* (message: unknown) {
       const sentAt = Date.parse(text(field(message, "sentDateTime")) ?? "");
       if (
@@ -789,6 +798,7 @@ const sentSince = Effect.fn("KinMicrosoft.sentSince")(function* (
       };
     }),
   );
+  return { messages: headers, next: nextPage(answer) };
 });
 
 /**

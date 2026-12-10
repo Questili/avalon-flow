@@ -472,7 +472,6 @@ const decodeSentLook = Schema.decodeOption(
   Schema.fromJsonString(Schema.Struct({ sentLook: SentLook })),
 );
 const SENT_LOOK_AFTER_MS = 5 * MINUTE_MS;
-const SENT_LOOK_MAX = 25;
 
 const audienceOf = (mail: Pick<Email, "to" | "cc">) =>
   new Set([...mail.to, ...mail.cc].map((one) => one.trim().toLowerCase()));
@@ -7945,11 +7944,16 @@ const make = Effect.gen(function* () {
             if (provider === undefined) return yield* unavailable;
             const token = yield* tokenOf(orgId, connection, false);
             const since = tried.leftAt - MINUTE_MS;
-            const messages = yield* provider.sentSince(http, token, since, SENT_LOOK_MAX);
-            const found = messages.find((message) => matchesSentMail(mail, since, message));
-            if (found !== undefined) return DateTime.formatIso(DateTime.makeUnsafe(found.sentAt));
-            // Newest first, one page: when it is full, the copy may be on the next.
-            return messages.length < SENT_LOOK_MAX ? null : yield* unavailable;
+            // Every page is sent since the try left: read on, one page at a time, to the end.
+            let page: string | null = null;
+            do {
+              const read: Effect.Success<ReturnType<typeof provider.sentSince>> =
+                yield* provider.sentSince(http, token, since, page);
+              const found = read.messages.find((message) => matchesSentMail(mail, since, message));
+              if (found !== undefined) return DateTime.formatIso(DateTime.makeUnsafe(found.sentAt));
+              page = read.next;
+            } while (page !== null);
+            return null;
           }).pipe(Effect.timeout(CONNECTION_LIMITS.timeout), Effect.option);
           const at = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
           const sentLook = Option.isSome(sent)
