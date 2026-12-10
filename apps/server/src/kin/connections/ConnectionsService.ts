@@ -81,6 +81,7 @@ import {
   type KinMailboxMoveInput,
   type KinOrgId,
   type KinSendCard,
+  KinSendAnswer,
   type KinSendTry,
   type KinWidget,
   type KinWidgetsActInput,
@@ -184,14 +185,7 @@ import {
 } from "./ConnectionSecrets.ts";
 import { urlRefusal } from "./EgressGuard.ts";
 import { DAY_MS, MINUTE_MS, WEEK_MS } from "../durations.ts";
-import {
-  CLOSED_TO_TEAMMATES,
-  closedToTeammates,
-  ownDirectChat,
-  turnMailboxes,
-} from "./turnMailbox.ts";
-
-export { CLOSED_TO_TEAMMATES };
+import { closedToTeammates, ownDirectChat, turnMailboxes } from "./turnMailbox.ts";
 import { callPrivacy, markPrivate } from "./privateTurn.ts";
 import { CONNECTION_LIMITS } from "./limits.ts";
 import { KinGatewayError, KinMcpGateway, type GatewayTarget } from "./McpGateway.ts";
@@ -1069,6 +1063,8 @@ export type AskOutcome = {
   readonly reason: string | null;
   /** A mail its account's sign-in refused: the same mail again, for after the sign-in. */
   readonly fresh?: StaleAsk;
+  /** A held call's answer: where it went beyond the card's chat, or why its confirmer got none. */
+  readonly answer?: KinSendAnswer;
 };
 
 /** The chat side of an edited send, run in its transaction: the transport binds the chat. */
@@ -4735,8 +4731,7 @@ const make = Effect.gen(function* () {
     const ownerAsker = yield* turnAskerIsOwnerLevel(turn).pipe(provideSql);
     return { turn, ownerOnly: reach.company, ownerAsker, reach };
   });
-  const closedHere = (turn: Turn, name: string | undefined) =>
-    closedToTeammates(turn, name).pipe(provideSql, Effect.orDie);
+  const closedHere = (turn: Turn) => closedToTeammates(turn).pipe(provideSql, Effect.orDie);
   /** A turn with no connection it may use: shared, or one person's without their own mailbox. */
   const unreached = (reach: Effect.Success<ReturnType<typeof turnMailboxes>>) =>
     fail("not_allowed", reach.alone !== null ? NO_OWN_MAILBOX : SHARED_CONNECTIONS);
@@ -4856,9 +4851,8 @@ const make = Effect.gen(function* () {
       args: input,
       reason: undefined,
     };
-    const closed = yield* closedHere(turn, input.connection);
-    if (closed !== undefined)
-      return yield* refuse(turn, entry, fail("not_allowed", CLOSED_TO_TEAMMATES(closed.label)));
+    const closed = input.connection === undefined ? yield* closedHere(turn) : undefined;
+    if (closed !== undefined) return yield* refuse(turn, entry, fail("not_allowed", closed));
     if (!ownerOnly && reach.rows.length === 0) return yield* refuse(turn, entry, unreached(reach));
     if (input.connection === undefined) {
       const rows = reach.rows;
@@ -5597,9 +5591,6 @@ const make = Effect.gen(function* () {
         args: input.tool === MAIL_TOOL.saveAttachment ? undefined : args,
         reason: input.tool === MAIL_TOOL.saveAttachment ? undefined : input.reason,
       };
-      const closed = yield* closedHere(turn, input.connection);
-      if (closed !== undefined)
-        return yield* refuse(turn, base, fail("not_allowed", CLOSED_TO_TEAMMATES(closed.label)));
       if (!ownerOnly && reach.rows.length === 0) return yield* refuse(turn, base, unreached(reach));
       const found = resolveAmong(reach.rows, input.connection);
       const wanted = input.connection.trim().toLowerCase();
@@ -7551,9 +7542,52 @@ const make = Effect.gen(function* () {
     asks.tellAsker(orgId, widgetId, now, shown, confirmer).pipe(
       sql.withTransaction,
       Effect.catchCause((cause) =>
-        Effect.logWarning("Kin couldn't tell the agent about a settled held call", { cause }),
+        Effect.logWarning("Kin couldn't tell the agent about a settled held call", { cause }).pipe(
+          Effect.as(undefined),
+        ),
       ),
     );
+  const decodeAnswer = Schema.decodeUnknownOption(KinSendAnswer);
+  // A stored name may be longer or looser than the card's contract takes: fit it, never drop the line.
+  const shownName = (name: string | null, id: string) =>
+    capText((name ?? "").replaceAll("\0", "").trim(), 200).trim() || id;
+  /**
+   * What a held call's card says of its answer, from the status the settle stored beside it, and
+   * who and which agent it names. Its row keeps no answer its confirmer didn't get.
+   */
+  const answerOf = Effect.fnUntraced(function* (orgId: KinOrgId, askId: string) {
+    const [row] = yield* sql<{
+      status: string | null;
+      personId: string | null;
+      name: string | null;
+      agentId: string;
+      agent: string | null;
+    }>`SELECT CASE WHEN json_valid(k.result_json)
+          THEN json_extract(k.result_json, '$.answer') END AS status,
+        k.decided_by AS "personId", p.display_name AS name, k.agent_id AS "agentId",
+        COALESCE(l.name, a.display_name) AS agent
+      FROM kin_connection_asks k
+      LEFT JOIN kin_people p ON p.org_id = k.org_id AND p.person_id = k.decided_by
+      LEFT JOIN kin_agents a ON a.org_id = k.org_id AND a.agent_id = k.agent_id
+      LEFT JOIN kin_leads l ON l.org_id = k.org_id AND l.agent_id = k.agent_id
+      WHERE k.org_id = ${orgId} AND k.ask_id = ${askId}`;
+    if (row?.status == null || row.personId === null) return undefined;
+    return Option.getOrUndefined(
+      decodeAnswer({
+        status: row.status,
+        personId: row.personId,
+        name: shownName(row.name, row.personId),
+        agentId: row.agentId,
+        agent: shownName(row.agent, row.agentId),
+      }),
+    );
+  });
+  /** An answer its confirmer won't get: gone from the row, with the status the card shows. */
+  const withheld = (orgId: KinOrgId, askId: string, status: KinSendAnswer["status"]) =>
+    sql`UPDATE kin_connection_asks SET result_json = json_set(
+        json_remove(CASE WHEN json_valid(result_json) THEN result_json ELSE '{}' END, '$.quoted'),
+        '$.answer', ${status})
+      WHERE org_id = ${orgId} AND ask_id = ${askId}`;
 
   /**
    * Sends what a confirmed ask holds, once: only an ask the owner's tap moved to sending. Every
@@ -7574,6 +7608,8 @@ const make = Effect.gen(function* () {
       settled: Effect.Effect<void> = Effect.void,
     ) {
       const now = yield* Clock.currentTimeMillis;
+      // What the service said back: a result, or a tool's own error text. Nothing else is an answer.
+      const answered = state === "sent" || Predicate.hasProperty(result, "quoted");
       const wrote = yield* sql.withTransaction(
         Effect.gen(function* () {
           const updated = yield* sql<{
@@ -7582,6 +7618,7 @@ const make = Effect.gen(function* () {
             teammateHeld: number;
             sharedHeld: number;
             decidedBy: string | null;
+            agentId: string;
             connectionId: string;
             toolName: string;
           }>`UPDATE
@@ -7591,7 +7628,7 @@ const make = Effect.gen(function* () {
               AND (dispatched_at IS NOT NULL) = ${claimed ? 1 : 0}
             RETURNING widget_id AS "widgetId", json_extract(payload_json, '$._tag') AS kind,
               teammate_held AS "teammateHeld", shared_held AS "sharedHeld",
-              decided_by AS "decidedBy", connection_id AS "connectionId",
+              decided_by AS "decidedBy", agent_id AS "agentId", connection_id AS "connectionId",
               tool_name AS "toolName"`;
           if (updated.length > 0) {
             yield* Operations.settleOrInsertAskOperation(sql, {
@@ -7608,9 +7645,7 @@ const make = Effect.gen(function* () {
           // A result, or a tool's own error text, is what the service said. Its stamp is kept
           // with it, so whatever later shows it to the chat told marks that turn.
           const source =
-            held !== undefined &&
-            (held.teammateHeld === 1 || held.sharedHeld === 1) &&
-            (state === "sent" || Predicate.hasProperty(result, "quoted"))
+            held !== undefined && (held.teammateHeld === 1 || held.sharedHeld === 1) && answered
               ? outsideSource(held.connectionId, [
                   {
                     k: "service",
@@ -7626,6 +7661,35 @@ const make = Effect.gen(function* () {
             yield* sql`UPDATE kin_connection_asks
               SET result_json = json_set(COALESCE(result_json, '{}'), '$.outside', ${source})
               WHERE org_id = ${orgId} AND ask_id = ${askId}`;
+          // An owner's call held because others read the chat: only the confirmer's own chat is
+          // told, in this same step, so the card's word on its answer and the telling commit
+          // together. An answer that wasn't told leaves the row here.
+          if (
+            held !== undefined &&
+            held.sharedHeld === 1 &&
+            held.decidedBy !== null &&
+            held.widgetId !== null
+          ) {
+            const lane = yield* tellAsker(
+              orgId,
+              held.widgetId,
+              now,
+              source,
+              KinPersonId.make(held.decidedBy),
+            );
+            const [card] = yield* sql<{ chatId: string }>`SELECT chat_id AS "chatId"
+              FROM kin_widgets WHERE org_id = ${orgId} AND widget_id = ${held.widgetId}`;
+            if (answered && lane?._tag !== "delivered")
+              yield* withheld(
+                orgId,
+                askId,
+                lane?._tag === "undelivered" ? lane.why : "not_delivered",
+              );
+            else if (answered && lane?._tag === "delivered" && lane.chatId !== card?.chatId)
+              yield* sql`UPDATE kin_connection_asks
+                SET result_json = json_set(COALESCE(result_json, '{}'), '$.answer', 'elsewhere')
+                WHERE org_id = ${orgId} AND ask_id = ${askId}`;
+          }
           return { updated, source };
         }),
       );
@@ -7636,17 +7700,10 @@ const make = Effect.gen(function* () {
         // A teammate's call: the chat it was asked in hears how it went, and what it returned.
         if (row !== undefined && row.teammateHeld === 1 && row.widgetId !== null)
           yield* tellAsker(orgId, row.widgetId, now, wrote.source);
-        // An owner's call held because others read the chat: only the confirmer's own chat does.
-        if (
-          row !== undefined &&
-          row.sharedHeld === 1 &&
-          row.widgetId !== null &&
-          row.decidedBy !== null
-        )
-          yield* tellAsker(orgId, row.widgetId, now, wrote.source, KinPersonId.make(row.decidedBy));
       }
       yield* touched(orgId);
-      return { state, reason } satisfies AskOutcome;
+      const answer = yield* answerOf(orgId, askId);
+      return { state, reason, ...(answer === undefined ? {} : { answer }) } satisfies AskOutcome;
     });
     const again = (
       failed: AskOutcome,
@@ -7664,14 +7721,17 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const [row] = yield* sql<AskRow & { readonly reason: string | null }>`${askRow(sql, orgId)}
           AND k.ask_id = ${askId}`;
-        if (row?.state === "sent" || row?.state === "failed")
+        if (row?.state === "sent" || row?.state === "failed") {
+          const answer = yield* answerOf(orgId, askId);
           return {
             _tag: "done" as const,
             outcome: {
               state: row.state === "sent" ? ("sent" as const) : ("failed" as const),
               reason: row.reason,
+              ...(answer === undefined ? {} : { answer }),
             },
           };
+        }
         if (row === undefined || row.state !== "sending")
           return {
             _tag: "done" as const,
@@ -8341,9 +8401,11 @@ const make = Effect.gen(function* () {
         ORDER BY k.ask_id LIMIT ${REPAIR_BATCH}`;
       full = unshown.length === REPAIR_BATCH;
       after = unshown.at(-1)?.askId ?? after;
-      for (const { widgetId, state, reason } of unshown)
-        if (!outcomes.some((one) => one.widgetId === widgetId))
-          outcomes.push({ widgetId, state, reason });
+      for (const { askId, widgetId, state, reason } of unshown)
+        if (!outcomes.some((one) => one.widgetId === widgetId)) {
+          const answer = yield* answerOf(orgId, askId);
+          outcomes.push({ widgetId, state, reason, ...(answer === undefined ? {} : { answer }) });
+        }
     }
     if (outcomes.length > 0) yield* touched(orgId);
     return outcomes;

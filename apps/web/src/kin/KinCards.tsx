@@ -1889,6 +1889,16 @@ function KinSendDetail(props: {
           {send.outcome.text}
         </p>
       )}
+      {send.answer === null ? null : (
+        <p
+          className={cn(
+            "text-xs",
+            send.answer.warn ? "text-warning-foreground" : "text-muted-foreground",
+          )}
+        >
+          {send.answer.text}
+        </p>
+      )}
     </div>
   );
 }

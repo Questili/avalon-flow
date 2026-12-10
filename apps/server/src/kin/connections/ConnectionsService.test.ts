@@ -1312,10 +1312,15 @@ describe("KinConnections", () => {
             connectionId: id,
             teammatesAllowed: false,
           });
+          // Named in a chat teammates read, it answers as a name that matches nothing.
           const closed = yield* connections
             .call(scope, { connection: id, tool: "query" })
             .pipe(Effect.flip);
-          assert.strictEqual(closed.message, Connections.CLOSED_TO_TEAMMATES("PostHog"));
+          const none = yield* connections
+            .call(scope, { connection: "conn_invented_none", tool: "query" })
+            .pipe(Effect.flip);
+          assert.strictEqual(closed.message, none.message);
+          assert.notInclude(closed.message, "PostHog");
         }),
       ),
   );
