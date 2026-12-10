@@ -158,6 +158,8 @@ const NOT_CHAT_POINTERS: Record<string, string> = {
   "kin_recommendations.widget_id":
     "NOT NULL history: the per-chat clear keeps it the same way; KinRecommend checks the card exists",
   "kin_kept_files.attachment_id": "the kept names of files, checked by the text walk below",
+  "kin_file_changes.chat_id":
+    "kept as written: Files' record of where a change was made; nothing reads it",
   "kin_kept_file_readers.chat_id":
     "the chat a kept file opened through, kept as it was when a deleted group still stood",
   "kin_connection_asks.chat_id":
