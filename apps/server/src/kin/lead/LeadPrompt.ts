@@ -1113,10 +1113,19 @@ export class KinLeadPrompt extends Context.Service<
             );
             if (text !== undefined) {
               fromOwner = false;
-              // A teammate's held call's result is shown here as a read of it would be.
+              // A teammate's held call's result is shown here as a read of it would be, and
+              // marks the turn by the stamp stored with it, whichever event shows it.
               yield* heldResultShown(orgId, event.subject.askId, event.chatId).pipe(
                 Effect.andThen((shown) =>
-                  shown ? sensitiveShown({ orgId, wakeupId: input.wakeupId }) : Effect.void,
+                  shown === undefined
+                    ? Effect.void
+                    : sensitiveShown({ orgId, wakeupId: input.wakeupId }).pipe(
+                        Effect.andThen(
+                          shown.outside === undefined
+                            ? Effect.void
+                            : markOutside({ orgId, wakeupId: input.wakeupId }, shown.outside),
+                        ),
+                      ),
                 ),
                 Effect.provideService(SqlClient.SqlClient, sql),
                 Effect.mapError(
