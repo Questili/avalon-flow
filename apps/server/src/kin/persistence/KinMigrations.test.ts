@@ -512,6 +512,8 @@ describe("Kin migrations", () => {
           { name: "idx_kin_record_payments_rate" },
           { name: "idx_kin_record_payments_record" },
           { name: "idx_kin_records_clients_updated" },
+          { name: "idx_kin_records_contact_email" },
+          { name: "idx_kin_records_contact_emails" },
           { name: "idx_kin_records_date" },
           { name: "idx_kin_records_due" },
           { name: "idx_kin_records_number" },
@@ -6121,6 +6123,26 @@ it.effect("K284 adds the hot-path indexes once and is safe to run twice", () =>
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("K286 adds the contact address indexes once and is safe to run twice", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* runKinMigrations();
+    const indexes = sql<{ name: string }>`SELECT name FROM sqlite_master WHERE type = 'index'
+      AND name LIKE 'idx_kin_records_contact_email%' ORDER BY name`;
+    const names = [
+      { name: "idx_kin_records_contact_email" },
+      { name: "idx_kin_records_contact_emails" },
+    ];
+    assert.deepStrictEqual(yield* indexes, names);
+    yield* sql`DROP INDEX idx_kin_records_contact_emails`;
+    yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 286`;
+    assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(286));
+    yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 286`;
+    assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(286));
+    assert.deepStrictEqual(yield* indexes, names);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect(
   "K285 adds the dream runs' message seq columns, keeps earlier nights, and is safe to run twice",
   () =>
@@ -6147,16 +6169,16 @@ it.effect(
 );
 
 it.effect(
-  "K286 adds who below the owner level made a group, empty for every older group, twice safely",
+  "K287 adds who below the owner level made a group, empty for every older group, twice safely",
   () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* runKinMigrations();
       yield* sql`ALTER TABLE kin_chats DROP COLUMN made_by_teammate_id`;
-      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 286`;
-      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(286));
-      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 286`;
-      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(286));
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 287`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(287));
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 287`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(287));
       const columns = yield* sql<{ name: string }>`PRAGMA table_info(kin_chats)`;
       assert.isTrue(columns.some(({ name }) => name === "made_by_teammate_id"));
       assert.deepStrictEqual(yield* runKinMigrations(), []);
