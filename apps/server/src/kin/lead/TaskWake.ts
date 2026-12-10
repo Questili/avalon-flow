@@ -102,7 +102,7 @@ export const taskChat = Effect.fn("KinTaskWake.taskChat")(function* (threadId: T
 /** A pass queues at most this many waiting notices, oldest first; the rest wait for the next. */
 export const SCAN_BATCH = 50;
 /** How often a pass looks again for notices whose quick tries all failed. */
-export const SCAN_EVERY = "5 minutes";
+const SCAN_EVERY = "5 minutes";
 
 /**
  * T3 tells a thread when tasks it delegated end (`ProviderContinuationService`). On a lead's own
