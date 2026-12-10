@@ -194,6 +194,8 @@ const MEMBER = [
   "kin.tasksKeys.list",
   "kin.tasksKeys.revoke",
   "kin.triggers.getTimeZone",
+  // A tap on a page the member sees; the server checks they may see it.
+  "kin.visuals.outside.load",
   // What Kin keeps watch on: the service shows and acts on only the watches this person may see.
   "kin.watches.again",
   "kin.watches.followUps",

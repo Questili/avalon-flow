@@ -14812,5 +14812,12 @@
   ],
   "0e3501f07c683124": "Cet appareil a été déconnecté. Un nouveau lien d’appairage le reconnecte, sauf s’il a été déconnecté volontairement : le propriétaire de l’hôte doit alors d’abord le réautoriser.",
   "fa82c91cbccc3e44": "Ce téléphone a été déconnecté",
-  "965882cdee204bf0": "Votre Avalon Flow a mis fin à la connexion de ce téléphone. S’il n’a pas été utilisé pendant 30 jours, reconnectez-vous avec un nouveau lien d’appairage depuis l’ordinateur qui l’exécute. Si quelqu’un l’a déconnecté volontairement, un nouveau lien ne fonctionnera pas tant que le propriétaire n’aura pas réautorisé ce téléphone sur cet ordinateur."
+  "965882cdee204bf0": "Votre Avalon Flow a mis fin à la connexion de ce téléphone. S’il n’a pas été utilisé pendant 30 jours, reconnectez-vous avec un nouveau lien d’appairage depuis l’ordinateur qui l’exécute. Si quelqu’un l’a déconnecté volontairement, un nouveau lien ne fonctionnera pas tant que le propriétaire n’aura pas réautorisé ce téléphone sur cet ordinateur.",
+  "47afa9d5b496e9ed": "Isoler les graphiques",
+  "c9512fd45cb7885a": "Désactivé. Les graphiques créés par vos agents peuvent charger des cartes, des images et des données depuis n’importe quel site, et ce site peut voir ce que montre le graphique.",
+  "a3b2c4d09d885cda": "Activé. Les graphiques ne chargent que depuis les sites que vous autorisez ci-dessous.",
+  "2ff3b8863ef46ac7": "Impossible de modifier ce réglage.",
+  "2574a5c2b53cb19e": "Un agent a créé ceci après avoir lu du contenu externe : rien d’extérieur ne se charge tant que vous ne l’autorisez pas.",
+  "13c0a1457e929e24": "Charger le contenu externe",
+  "2e35fff2f6b1b1e6": "Impossible de le charger."
 }

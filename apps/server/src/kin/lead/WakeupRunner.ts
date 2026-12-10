@@ -219,7 +219,13 @@ import {
   type PromptFingerprint,
 } from "./sessionCarry.ts";
 import { closeQuietRunCards, postQuietRunCard } from "./quietRunCard.ts";
-import { inheritSession, markFileRead, outsideRead } from "./OutsideContent.ts";
+import {
+  inheritSession,
+  markFileRead,
+  markOutside,
+  outsideRead,
+  storedStamp,
+} from "./OutsideContent.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 
 /** Said where a stopped turn answered when what it was saving couldn't be kept. */
@@ -634,6 +640,27 @@ const make = Effect.gen(function* () {
       Effect.provideService(SqlClient.SqlClient, sql),
     );
   });
+  /**
+   * A finished task's run is claimed with the task's text already in it: the turn carries the
+   * task's own outside mark (`TaskWake` stamps the event) from the claim, before any tool call.
+   */
+  const markFinishedTasks = Effect.fn("WakeupRunner.markFinishedTasks")(function* (
+    row: { readonly orgId: KinOrgId; readonly wakeupId: string },
+    claimedEvents: ReadonlyArray<{ readonly _tag: string; readonly eventId: string }>,
+  ) {
+    for (const event of claimedEvents) {
+      if (event._tag !== "task.finished") continue;
+      const stamp = yield* storedStamp(row.orgId, event.eventId).pipe(provideSql);
+      if (stamp !== undefined)
+        yield* markOutside(
+          { orgId: row.orgId, wakeupId: row.wakeupId },
+          stamp,
+          undefined,
+          "wakeup",
+        ).pipe(provideSql);
+    }
+  });
+
   const inheritTaken = Effect.fn("WakeupRunner.inheritTaken")(function* (
     row: typeof RunningRow.Type,
     run: OrchestrationV2Run,
@@ -2336,6 +2363,7 @@ const make = Effect.gen(function* () {
               yield* sql.withTransaction(
                 Effect.gen(function* () {
                   yield* inheritTaken(claimed, state.run);
+                  yield* markFinishedTasks(claimed, [event]);
                   yield* sql`UPDATE kin_wakeups SET thread_id = ${event.threadId}, run_id = ${state.run.id}
                     WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId} AND agent_id = ${agentId}
                       AND status = 'running'`;
@@ -3027,6 +3055,7 @@ const make = Effect.gen(function* () {
                   ...(chatId === null ? {} : { chatId }),
                 });
                 if (taken !== undefined) yield* inheritTaken(claimed, taken);
+                yield* markFinishedTasks(claimed, events);
                 // The most recent thread is used by lead-level views.
                 yield* sql`UPDATE kin_leads SET thread_id = ${threadId} WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
                 yield* sql`UPDATE kin_wakeups SET thread_id = ${threadId}, model = ${modelSelection.model},

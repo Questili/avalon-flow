@@ -14755,5 +14755,12 @@
   ],
   "0e3501f07c683124": "Este dispositivo foi desconectado. Um novo link de pareamento o conecta de novo, a menos que alguém o tenha desconectado de propósito: nesse caso, o dono do host precisa permitir a volta dele primeiro.",
   "fa82c91cbccc3e44": "Este telefone foi desconectado",
-  "965882cdee204bf0": "Seu Avalon Flow encerrou o login deste telefone. Se ele ficou 30 dias sem uso, entre novamente com um novo link de pareamento do computador onde ele roda. Se alguém o desconectou de propósito, um novo link só vai funcionar depois que o dono permitir a volta deste telefone nesse computador."
+  "965882cdee204bf0": "Seu Avalon Flow encerrou o login deste telefone. Se ele ficou 30 dias sem uso, entre novamente com um novo link de pareamento do computador onde ele roda. Se alguém o desconectou de propósito, um novo link só vai funcionar depois que o dono permitir a volta deste telefone nesse computador.",
+  "47afa9d5b496e9ed": "Isolar gráficos",
+  "c9512fd45cb7885a": "Desativado. Os gráficos que seus agentes criam podem carregar mapas, imagens e dados de qualquer site, e esse site pode ver o que o gráfico mostra.",
+  "a3b2c4d09d885cda": "Ativado. Os gráficos carregam apenas dos sites que você permitir abaixo.",
+  "2ff3b8863ef46ac7": "Não foi possível alterar.",
+  "2574a5c2b53cb19e": "Um agente fez isto depois de ler conteúdo externo, então nada de fora é carregado até você permitir.",
+  "13c0a1457e929e24": "Carregar conteúdo externo",
+  "2e35fff2f6b1b1e6": "Não foi possível carregar."
 }

@@ -1,5 +1,7 @@
 // Loaded first: the chat and trigger modules import each other.
 import "../chat/KinChatService.ts";
+import { visualPageWaits } from "../chat/visualOutside.ts";
+import { CodingAgentCall } from "./keyCall.ts";
 import { assert, it } from "@effect/vitest";
 import { demoteBeforeSave } from "./ownerWork.testkit.ts";
 import {
@@ -2988,6 +2990,128 @@ it.effect(
       }).pipe(Effect.flip);
       assert.notStrictEqual(reasonOf(refused), undefined);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a doc's page written by a turn that read outside content waits for a tap; rewritten by a clean turn it loads",
+  () => {
+    let made = 0;
+    const store = Layer.mock(KinAttachmentStore)({
+      storePage: () => Effect.sync(() => `kin-chat-doc-page-${++made}-html`),
+    });
+    return Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
+        VALUES (${orgId}, 'invented-outside-turn', 0, 'web:news.example.com')`;
+      const inTurn = (wakeupId: string): KinRecords.Writer => ({
+        ...agentWriter(lead),
+        wakeupId,
+      });
+      const pageBlock = (html: string) =>
+        ["# Invented map", "", "```kin_visual Invented offices", html, "```", ""].join("\n");
+      const created = yield* Docs.create(
+        orgId,
+        inTurn("invented-outside-turn"),
+        {},
+        {
+          title: "Invented map",
+          body: pageBlock("<p>Offices after reading</p>"),
+          owner: { _tag: "agent", agentId: lead },
+          summary: "Created",
+          originKey: "outside",
+        },
+      );
+      const decision = (id: string) =>
+        sql<{ load: string }>`SELECT load FROM kin_visual_outside
+          WHERE org_id = ${orgId} AND attachment_id = ${id}`;
+      assert.deepStrictEqual(yield* decision("kin-chat-doc-page-1-html"), [{ load: "tap" }]);
+      assert.isTrue(yield* visualPageWaits(orgId, "kin-chat-doc-page-1-html"));
+      // The same doc's page rewritten in a clean turn is a new page that loads with no tap.
+      yield* Docs.edit(
+        orgId,
+        inTurn("invented-clean-turn"),
+        {},
+        { key: created.row.key },
+        {
+          operations: [
+            {
+              op: "replace_phrase",
+              find: "<p>Offices after reading</p>",
+              replace: "<p>Offices, checked</p>",
+            },
+          ],
+          summary: "Rewrote the page",
+          originKey: "clean",
+        },
+      );
+      assert.deepStrictEqual(yield* decision("kin-chat-doc-page-2-html"), [{ load: "auto" }]);
+      assert.isFalse(yield* visualPageWaits(orgId, "kin-chat-doc-page-2-html"));
+      // The earlier page keeps its own decision.
+      assert.isTrue(yield* visualPageWaits(orgId, "kin-chat-doc-page-1-html"));
+    }).pipe(Effect.provide(Layer.merge(store, layer)));
+  },
+);
+
+it.effect(
+  "a doc page a coding agent writes through a person's key waits for a tap, where the person's own loads",
+  () => {
+    let made = 0;
+    const store = Layer.mock(KinAttachmentStore)({
+      storePage: () => Effect.sync(() => `kin-chat-key-page-${++made}-html`),
+    });
+    return Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const byHand: KinRecords.Writer = {
+        actor: { _tag: "person", personId: ownerId },
+        via: "owner",
+      };
+      const pageBlock = (html: string) =>
+        ["# Invented map", "", "```kin_visual Invented offices", html, "```", ""].join("\n");
+      const created = yield* Docs.create(
+        orgId,
+        byHand,
+        {},
+        {
+          title: "Invented key map",
+          body: pageBlock("<p>By hand</p>"),
+          owner: { _tag: "person", personId: ownerId },
+          summary: "Created",
+          originKey: "by-hand",
+        },
+      );
+      const decision = (id: string) =>
+        sql<{ load: string }>`SELECT load FROM kin_visual_outside
+          WHERE org_id = ${orgId} AND attachment_id = ${id}`;
+      assert.deepStrictEqual(yield* decision("kin-chat-key-page-1-html"), [{ load: "auto" }]);
+      const rewrite = (find: string, replace: string, originKey: string) =>
+        Docs.edit(
+          orgId,
+          byHand,
+          {},
+          { key: created.row.key },
+          {
+            operations: [{ op: "replace_phrase", find, replace }],
+            summary: "Rewrote the page",
+            originKey,
+          },
+        );
+      // The key's own endpoint marks the call: the same person's write is the coding agent's.
+      yield* rewrite("<p>By hand</p>", "<p>By the agent</p>", "agent-edit").pipe(
+        Effect.provideService(CodingAgentCall, "invented-key-session"),
+      );
+      assert.deepStrictEqual(yield* decision("kin-chat-key-page-2-html"), [{ load: "tap" }]);
+      assert.isTrue(yield* visualPageWaits(orgId, "kin-chat-key-page-2-html"));
+      // And a version whose origin carries a key's request id is decided the same way.
+      yield* rewrite(
+        "<p>By the agent</p>",
+        "<p>By the agent again</p>",
+        "edit:key:invented-key-session:request-1",
+      );
+      assert.deepStrictEqual(yield* decision("kin-chat-key-page-3-html"), [{ load: "tap" }]);
+    }).pipe(Effect.provide(Layer.merge(store, layer)));
+  },
 );
 
 it.effect(
