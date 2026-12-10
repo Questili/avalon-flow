@@ -367,7 +367,7 @@ const printClear = Effect.fn("kin.chats.printClear")(function* (
 const printSweep = Effect.fn("kin.chats.printSweep")(function* (plan: SweepPlan, dryRun: boolean) {
   const files = plan.remove.reduce((sum, one) => sum + one.files.length, 0);
   yield* Console.log(
-    `\nFiles ${dryRun ? "to delete" : "to delete now"}: ${files} (${formatBytes(plan.removeBytes)}), of ${plan.remove.length} attachments no row names but chats and agents' old conversations.`,
+    `\nFiles ${dryRun ? "to delete" : "to delete now"}: ${files} (${formatBytes(plan.removeBytes)}), of ${plan.remove.length} attachments that no row names, or only an agent's old conversation does.`,
   );
   yield* Console.log(
     `  Of these, ${plan.onlyOldConversations} only an agent's old conversation names: those conversations stay on disk, their attachments don't.`,
@@ -526,10 +526,19 @@ export const runClearAllChats = Effect.fn("kin.chats.clearAll")(function* (input
       folder === located?.folder
     )
       continue;
+    // By lstat, so a link with our name, or a folder inside named like the copy, is left alone.
+    const plain = (target: string, type: "Directory" | "File") =>
+      fs.lstat(target).pipe(
+        Effect.map((info) => info.type === type),
+        Effect.orElseSucceed(() => false),
+      );
+    if (!(yield* plain(folder, "Directory"))) continue;
     const held = yield* fs
       .readDirectory(folder)
       .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
     if (!held.includes(DRY_RUN_MARKER) || held.some((one) => !ours.has(one))) continue;
+    const files = yield* Effect.forEach(held, (one) => plain(path.join(folder, one), "File"));
+    if (files.includes(false)) continue;
     yield* Console.log(`Removing a stopped dry run's copy of the database: ${folder}`);
     yield* fs.remove(folder, { recursive: true });
   }

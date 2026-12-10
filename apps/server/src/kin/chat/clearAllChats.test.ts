@@ -1760,7 +1760,7 @@ describe("clearing every chat in a company", () => {
         assert.include(printed, "Dry run: nothing was changed. Every chat in Invented Traders");
         assert.match(printed, /kin_messages +\d+ would go +0 stay/);
         assert.match(printed, /kin_record_payments +0 would go +1 stay/);
-        assert.include(printed, "Files to delete: 3 (24 B), of 3 attachments no row");
+        assert.include(printed, "Files to delete: 3 (24 B), of 3 attachments that no row");
         assert.include(printed, "Of these, 1 only an agent's old conversation names");
         assert.include(printed, "those conversations stay on disk, their attachments don't");
         assert.include(printed, "named in kin_records.fields_json: 4");

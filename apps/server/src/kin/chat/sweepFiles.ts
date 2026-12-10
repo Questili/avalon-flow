@@ -9,9 +9,10 @@ import * as AttachmentStore from "./KinAttachmentStore.ts";
 import { fileMentions, forgetFiles } from "./keptFiles.ts";
 
 /**
- * The file half of `kin chats clear-all`: every Kin file in the attachments folder that no row of
- * the database names now goes, nor one only agents' old conversations name (`fileHolder`). It reads the database as it is, so it can run again after a stop
- * at any point and finishes what was left. Thread files and pending uploads are not Kin's.
+ * The file half of `kin chats clear-all`: every Kin file in the attachments folder goes unless a
+ * row of the database names it; an agent's old conversation does not count (`fileHolder`). It
+ * reads the database as it is, so it can run again after a stop at any point and finishes what
+ * was left. Thread files and pending uploads are not Kin's.
  */
 
 export type SweepFile = { readonly path: string; readonly bytes: number };

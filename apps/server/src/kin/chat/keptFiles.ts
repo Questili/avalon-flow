@@ -18,17 +18,51 @@ import { allLists } from "../work/registers.ts";
 const NOT_HOLDERS = new Set(["kin_kept_files", "kin_kept_file_readers"]);
 
 /**
- * T3's agent conversations: its projections (`orchestration_v2_*`), its event log
- * (`orchestration_events`) and command receipts. The one-time clear retires the old ones, and
- * the files only they name.
+ * T3's agent conversations: its projections, event logs and command receipts. The one-time clear
+ * retires the old ones, and the files only they name. A table not listed here holds, so a new
+ * T3 table keeps files until it is classed.
  */
-const OLD_CONVERSATIONS = "orchestration_";
+const OLD_CONVERSATIONS = new Set([
+  "orchestration_command_receipts",
+  "orchestration_events",
+  "orchestration_v2_command_receipts",
+  "orchestration_v2_effect_outbox",
+  "orchestration_v2_events",
+  "orchestration_v2_legacy_imports",
+  "orchestration_v2_message_search",
+  "orchestration_v2_message_search_config",
+  "orchestration_v2_message_search_data",
+  "orchestration_v2_message_search_docsize",
+  "orchestration_v2_message_search_idx",
+  "orchestration_v2_projection_checkpoint_scopes",
+  "orchestration_v2_projection_checkpoints",
+  "orchestration_v2_projection_context_handoffs",
+  "orchestration_v2_projection_context_transfers",
+  "orchestration_v2_projection_messages",
+  "orchestration_v2_projection_metadata",
+  "orchestration_v2_projection_nodes",
+  "orchestration_v2_projection_plans",
+  "orchestration_v2_projection_provider_session_bindings",
+  "orchestration_v2_projection_provider_sessions",
+  "orchestration_v2_projection_provider_threads",
+  "orchestration_v2_projection_provider_turns",
+  "orchestration_v2_projection_run_attempts",
+  "orchestration_v2_projection_runs",
+  "orchestration_v2_projection_runtime_requests",
+  "orchestration_v2_projection_subagents",
+  "orchestration_v2_projection_thread_item_counts",
+  "orchestration_v2_projection_threads",
+  "orchestration_v2_projection_turn_item_counts",
+  "orchestration_v2_projection_turn_items",
+  "orchestration_v2_thread_launch_workflows",
+  "orchestration_v2_turn_item_positions",
+]);
 
 /** Whether a row of `table` naming a file keeps it, for the one-time clear's sweep. */
 export const fileHolder = (table: string) =>
   NOT_HOLDERS.has(table)
     ? ("never" as const)
-    : table.startsWith(OLD_CONVERSATIONS)
+    : OLD_CONVERSATIONS.has(table)
       ? ("old conversation" as const)
       : ("holds" as const);
 
