@@ -989,12 +989,8 @@ const make = Effect.gen(function* () {
           WHERE paused = 1 ORDER BY org_id`;
         for (const { orgId } of orgs) yield* settleLater(orgId);
       },
-      (effect) =>
-        effect.pipe(
-          Effect.catchCause((cause) =>
-            Effect.logWarning("Kin couldn't read what a pause left running", { cause }),
-          ),
-        ),
+      // A failed read dies so the watch's reconnect runs the check again: nothing else covers the gap.
+      Effect.orDie,
     ),
     runEnded: Effect.fn("KinStop.runEnded")(
       function* (threadId) {
