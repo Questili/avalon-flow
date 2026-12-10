@@ -14,12 +14,26 @@ run_cwd="${KIN_CWD:?}"
 unset KIN_ARGV_DIR KIN_WORK_DIR KIN_CWD
 readonly work_dir run_cwd
 
-# Each argument's bytes as written; the trailing x keeps trailing newlines.
+# Each argument's bytes as written, read by the shell itself (no process per argument): every
+# full line with its newline, then what follows the last newline. Past 256 lines, appending
+# line by line grows quadratic, so that argument is read by one cat (the trailing x keeps
+# trailing newlines).
 set --
 for arg_file in "$argv_dir"/*; do
   [ -f "$arg_file" ] || continue
-  arg=$(cat -- "$arg_file" && printf x)
-  set -- "$@" "${arg%x}"
+  arg=
+  lines=0
+  while [ "$lines" -lt 256 ] && IFS= read -r line; do
+    arg="$arg$line
+"
+    lines=$((lines + 1))
+  done <"$arg_file"
+  if [ "$lines" -ge 256 ]; then
+    arg=$(cat -- "$arg_file" && printf x)
+    set -- "$@" "${arg%x}"
+  else
+    set -- "$@" "$arg$line"
+  fi
 done
 rm -rf -- "$argv_dir"
 if [ "$#" -eq 0 ]; then
@@ -59,6 +73,7 @@ fi
 if [ -n "${KIN_CHILD_ENV_FILE:-}" ]; then
   env_file="$KIN_CHILD_ENV_FILE"
   unset KIN_CHILD_ENV_FILE
+  readonly env_file
   if [ -r "$env_file" ]; then
     # shellcheck disable=SC1090
     . "$env_file"

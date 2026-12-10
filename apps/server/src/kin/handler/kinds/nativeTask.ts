@@ -32,6 +32,7 @@ import { budgetAllows } from "../admit.ts";
 import { makeCheckIn } from "./checkIn.ts";
 import { projectSchedulePause } from "../../scheduled/cardState.ts";
 import { OVERLAPPING_RUN } from "../../scheduled/runs.ts";
+import { foldIntoWaitingRun } from "../../lead/cardTapDeliveries.ts";
 import { notice } from "../../scheduled/notice.ts";
 import { nativeLane, ownerRoutineSetter } from "../../scheduled/personal.ts";
 import { scheduledTaskWidgetId, taskFallback } from "./task.ts";
@@ -274,11 +275,12 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
         );
         return { ...skipped, reason: why, countsAsFailure: true as const };
       }
-      // One run at a time per routine: a slot while the last is still owed or going is skipped.
-      const [going] = yield* sql`SELECT 1 FROM kin_lead_deliveries WHERE org_id = ${orgId}
-          AND kind = 'scheduled_task' AND widget_id = ${scheduledTaskWidgetId(orgId, itemId)}
-          AND status = 'pending' LIMIT 1`;
-      if (going !== undefined) {
+      // One run at a time per routine: a slot while the last is still owed or going folds into it.
+      if (
+        yield* foldIntoWaitingRun(orgId, scheduledTaskWidgetId(orgId, itemId)).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        )
+      ) {
         const overlapSkipped = (card?.overlapSkipped ?? 0) + 1;
         if (Option.isSome(widget))
           yield* cards.update(
