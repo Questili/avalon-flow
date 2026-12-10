@@ -94,6 +94,7 @@ import {
 } from "./OutsideContent.ts";
 import { ownerLevelAsked } from "../people/KinAccess.ts";
 import { recordedAudience } from "./Audience.ts";
+import { wakeupRun } from "./Audience.testkit.ts";
 import * as KinSchedules from "../triggers/kinSchedules.ts";
 import { recordPersonalSetup } from "../scheduled/personal.ts";
 import { onHostClock } from "../pulse/checkInSeeds.ts";
@@ -4194,8 +4195,16 @@ it.effect(
         const event = github(`gh-${wakeupId}`, actor, prAuthor, options);
         yield* stored(wakeupId, [event]);
         const threadId = ThreadId.make(wakeupId);
-        yield* sql`UPDATE kin_wakeups SET thread_id = ${threadId}, status = 'running'
+        yield* sql`UPDATE kin_wakeups SET thread_id = ${threadId}, status = 'running',
+            run_id = ${`run-${wakeupId}`}
           WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`;
+        yield* wakeupRun({
+          threadId,
+          runId: `run-${wakeupId}`,
+          ordinal: 1,
+          wakeupId,
+          status: "running",
+        });
         const built = yield* prompt.build({
           ...input,
           wakeupId: KinWakeupId.make(wakeupId),
