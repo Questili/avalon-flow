@@ -21,4 +21,6 @@
 
 **Let a device back in, round three** (2026-12-10, `fix/let-device-back-in` after merging kin `a42cf600a5a`, re-confirmed: every rule holds, 6,243 states; 10/10 broken variants caught). Let back in now asks first, names the sign-out its row was shown for (`kin_auth_session_keys.marked_at`, `K292_KeptOutSince`) and is refused once a newer one replaced it; the owner's list and the lift read "kept out" the same way (the key is blocked), and a later, narrower session on the key no longer hides the row. The lift also drops the key's T3 Connect trust. It signs nothing in and changes no person's level, places, bindings or removal. No model change.
 
+**Let a device back in, round four** (2026-12-10, `fix/let-device-back-in` after merging kin `ded34d3eeeb`, re-confirmed: every rule holds, 6,243 states; 10/10 broken variants caught). Let back in acts only through the device's row, its key's newest owner-scope session (a teammate's: newest binding on that key), as well as only for the sign-out the row was shown for; a mark's time always moves forward. The lift also revokes the key's unspent T3 Connect links. It signs nothing in and changes no person's level, places, bindings or removal. No model change.
+
 Confirmed against `6cfa093cfc`
