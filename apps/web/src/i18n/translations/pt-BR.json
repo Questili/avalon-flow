@@ -23921,5 +23921,6 @@
         "other": ["Pausado, mas estes ainda estão em execução: ", ["names"], "."]
       }
     ]
-  ]
+  ],
+  "0e3501f07c683124": "Este dispositivo foi desconectado. Um novo link de pareamento o conecta de novo, a menos que alguém o tenha desconectado de propósito: nesse caso, o dono do host precisa permitir a volta dele primeiro."
 }

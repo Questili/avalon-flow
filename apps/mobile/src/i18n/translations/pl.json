@@ -15870,5 +15870,8 @@
         "other": ["Wstrzymano, ale nadal działają: ", ["names"], "."]
       }
     ]
-  ]
+  ],
+  "0e3501f07c683124": "To urządzenie zostało wylogowane. Nowy link parowania zaloguje je ponownie, chyba że ktoś wylogował je celowo: wtedy właściciel hosta musi najpierw znów je dopuścić.",
+  "fa82c91cbccc3e44": "Ten telefon został wylogowany",
+  "965882cdee204bf0": "Twój Avalon Flow zakończył logowanie tego telefonu. Jeśli nie był używany przez 30 dni, zaloguj się ponownie nowym linkiem parowania z komputera, na którym działa. Jeśli ktoś wylogował go celowo, nowy link nie zadziała, dopóki właściciel nie dopuści znów tego telefonu na tym komputerze."
 }

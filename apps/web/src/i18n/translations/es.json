@@ -23905,5 +23905,6 @@
         "other": ["En pausa, pero estos siguen en marcha: ", ["names"], "."]
       }
     ]
-  ]
+  ],
+  "0e3501f07c683124": "Este dispositivo cerró sesión. Un enlace de emparejamiento nuevo vuelve a iniciar su sesión, salvo que alguien lo desconectara a propósito: entonces el propietario del host tiene que volver a admitirlo primero."
 }

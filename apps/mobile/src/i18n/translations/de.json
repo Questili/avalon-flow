@@ -14813,5 +14813,8 @@
         "other": ["Pausiert, aber diese laufen noch: ", ["names"], "."]
       }
     ]
-  ]
+  ],
+  "0e3501f07c683124": "Dieses Gerät wurde abgemeldet. Ein neuer Kopplungslink meldet es wieder an, außer es wurde absichtlich abgemeldet: Dann muss der Besitzer des Hosts es zuerst wieder zulassen.",
+  "fa82c91cbccc3e44": "Dieses Telefon wurde abgemeldet",
+  "965882cdee204bf0": "Dein Avalon Flow hat die Anmeldung dieses Telefons beendet. Wurde es 30 Tage nicht benutzt, melde dich mit einem neuen Kopplungslink von dem Computer, auf dem es läuft, erneut an. Hat jemand es absichtlich abgemeldet, funktioniert ein neuer Link erst, wenn der Besitzer dieses Telefon auf diesem Computer wieder zulässt."
 }

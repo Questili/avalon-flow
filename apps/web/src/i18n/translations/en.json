@@ -23608,5 +23608,6 @@
         "other": ["Paused, but these are still running: ", ["names"], "."]
       }
     ]
-  ]
+  ],
+  "0e3501f07c683124": "This device was signed out. A new pairing link signs it in again, unless it was signed out on purpose: then the host's owner has to let it back in first."
 }

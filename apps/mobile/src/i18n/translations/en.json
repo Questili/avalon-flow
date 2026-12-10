@@ -14539,5 +14539,8 @@
         "other": ["Paused, but these are still running: ", ["names"], "."]
       }
     ]
-  ]
+  ],
+  "0e3501f07c683124": "This device was signed out. A new pairing link signs it in again, unless it was signed out on purpose: then the host's owner has to let it back in first.",
+  "fa82c91cbccc3e44": "This phone was signed out",
+  "965882cdee204bf0": "Your Avalon Flow ended this phone's sign-in. If it went unused for 30 days, sign in again with a new pairing link from the computer that runs it. If someone signed it out on purpose, a new link won't work until the owner lets this phone back in on that computer."
 }

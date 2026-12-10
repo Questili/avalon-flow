@@ -25560,5 +25560,6 @@
         "other": ["Wstrzymano, ale nadal działają: ", ["names"], "."]
       }
     ]
-  ]
+  ],
+  "0e3501f07c683124": "To urządzenie zostało wylogowane. Nowy link parowania zaloguje je ponownie, chyba że ktoś wylogował je celowo: wtedy właściciel hosta musi najpierw znów je dopuścić."
 }

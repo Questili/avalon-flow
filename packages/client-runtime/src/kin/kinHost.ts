@@ -264,6 +264,15 @@ export function kinHostLink(host: KinRouteHost): KinLink {
 }
 
 /**
+ * Whether Kin's host here is one that refused this device's sign-in (`signedOut`), so a screen
+ * says to sign in again rather than offline: the saved host, or with no host, any saved one.
+ */
+export function kinHostSignedOut(host: KinHost, signedOut: ReadonlyArray<EnvironmentId>): boolean {
+  if (host._tag === "host") return !host.connected && signedOut.includes(host.environmentId);
+  return host._tag === "none" && signedOut.length > 0;
+}
+
+/**
  * An offline host's probe, from the directory saved at its last answer, so its cache still knows
  * who is who. Without one it stays pending.
  */

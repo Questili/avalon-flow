@@ -23990,5 +23990,6 @@
         "other": ["Pausiert, aber diese laufen noch: ", ["names"], "."]
       }
     ]
-  ]
+  ],
+  "0e3501f07c683124": "Dieses Gerät wurde abgemeldet. Ein neuer Kopplungslink meldet es wieder an, außer es wurde absichtlich abgemeldet: Dann muss der Besitzer des Hosts es zuerst wieder zulassen."
 }

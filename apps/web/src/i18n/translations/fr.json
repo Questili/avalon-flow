@@ -24015,5 +24015,6 @@
         "other": ["En pause, mais ceux-ci tournent encore : ", ["names"], "."]
       }
     ]
-  ]
+  ],
+  "0e3501f07c683124": "Cet appareil a été déconnecté. Un nouveau lien d’appairage le reconnecte, sauf s’il a été déconnecté volontairement : le propriétaire de l’hôte doit alors d’abord le réautoriser."
 }
