@@ -136,6 +136,10 @@ export function makeKinFilesClient<R, ER>(
       tag: "kin.files.emptyTrash",
     }),
     undo: createKinRpcCommand(runtime, { label: "kin:files:undo", tag: "kin.files.undo" }),
+    bringBack: createKinRpcCommand(runtime, {
+      label: "kin:files:bringBack",
+      tag: "kin.files.bringBack",
+    }),
   };
 }
 

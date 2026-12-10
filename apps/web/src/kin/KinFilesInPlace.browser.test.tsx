@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({
   under: null as unknown,
   lines: [] as Array<unknown>,
   undone: [] as Array<string>,
+  brought: [] as Array<string>,
   /** Undo answers "who would see it" until it carries the plan. */
   undoAsks: false,
   undoPlans: [] as Array<string | undefined>,
@@ -55,6 +56,10 @@ vi.mock(import("./useKinFiles"), async () => {
           };
         state.undone.push(batchId);
         return { _tag: "done", text: "Undone", batchId: null };
+      },
+      bringBack: async (fileId: string, version: string) => {
+        state.brought.push(`${fileId}:${version}`);
+        return { _tag: "done", text: "Brought the earlier version back", batchId: "b-back" };
       },
       trash: async () => ({ _tag: "done", text: "Moved to Trash", batchId: "b-trash" }),
     })) as never,
@@ -316,18 +321,17 @@ describe("Files replaces Docs", () => {
     state.undoAsks = false;
   });
 
-  it("names who saved each version, an agent's and a person's, and brings the earlier one back", async () => {
+  it("names who saved each version, an agent's and a person's, and brings any earlier one back", async () => {
     state.items = [item("F-2", "Brief.pdf")];
+    const agent = { _tag: "agent", agentId: finance, for: maya } as const;
+    // Two agent saves over Maya's upload; an older save of hers whose copy is gone.
     state.lines = [
-      line({
-        id: "b2/write/F-2",
-        batchId: "b2",
-        by: { _tag: "agent", agentId: finance, for: maya },
-        undoable: true,
-      }),
-      line({ id: "b1/make/F-2", batchId: "b1", op: "make" }),
+      line({ id: "b3/write/F-2", batchId: "b3", by: agent, undoable: true }),
+      line({ id: "b2/write/F-2", batchId: "b2", by: agent, copy: "kept" }),
+      line({ id: "b1/write/F-2", batchId: "b1", copy: "gone" }),
+      line({ id: "b0/make/F-2", batchId: "b0", op: "make", copy: "kept" }),
     ];
-    state.undone = [];
+    state.brought = [];
     await using screen = await render(
       <AppAtomRegistryProvider>
         <ToastProvider>
@@ -341,10 +345,11 @@ describe("Files replaces Docs", () => {
         </ToastProvider>
       </AppAtomRegistryProvider>,
     );
-    await expect.element(screen.getByText("Finance, for Maya Rossi")).toBeVisible();
-    await expect.element(screen.getByText("Maya Rossi", { exact: true })).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Bring this back" }));
-    expect(state.undone).toEqual(["b2"]);
+    await expect.element(screen.getByText("Finance, for Maya Rossi").first()).toBeVisible();
+    await expect.element(screen.getByText("Its copy is gone, so it can't come back")).toBeVisible();
+    expect(screen.getByRole("button", { name: /^Bring this back/ }).elements()).toHaveLength(2);
+    await userEvent.click(screen.getByRole("button", { name: /^Bring this back: Maya Rossi/ }));
+    expect(state.brought).toEqual(["F-2:b0/make/F-2"]);
   });
 
   it("shows a client's files as one row that opens its folder, and a project's as rows that open in place", async () => {

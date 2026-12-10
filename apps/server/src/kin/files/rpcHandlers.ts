@@ -134,6 +134,10 @@ export const makeKinFilesHandlers = Effect.fn("makeKinFilesHandlers")(function* 
       ),
     "kin.files.undo": (input) =>
       call(input.orgId, (_, actor) => DocItems.undo(input.orgId, actor, input.batchId, input.plan)),
+    "kin.files.bringBack": (input) =>
+      call(input.orgId, (files, actor) =>
+        files.bringBack(input.orgId, actor, input.fileId, input.version),
+      ),
     "kin.files.activity": (input) =>
       call(input.orgId, (files, actor) => files.activity(input.orgId, actor, input)),
     "kin.files.subscribe": (input) =>

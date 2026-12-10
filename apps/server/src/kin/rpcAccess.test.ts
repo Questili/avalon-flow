@@ -120,6 +120,7 @@ const MEMBER = [
   // Files: the gate lets a person through, and `KinFiles` decides every item from stored rows:
   // what their folders' audiences don't give them reads as not found (`files/KinFiles.test.ts`).
   "kin.files.activity",
+  "kin.files.bringBack",
   "kin.files.chips",
   "kin.files.copy",
   "kin.files.get",
@@ -459,7 +460,7 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
             );
         }
         const filesMethods = methods.filter((method) => method.startsWith("kin.files."));
-        assert.lengthOf(filesMethods, 19);
+        assert.lengthOf(filesMethods, 20);
         for (const method of filesMethods) {
           assert.strictEqual(Reflect.get(CLIENT_GUARDED_RPC_SCOPES, method), AuthKinChatScope);
           assert.strictEqual(

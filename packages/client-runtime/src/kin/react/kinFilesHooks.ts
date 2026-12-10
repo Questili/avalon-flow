@@ -82,6 +82,7 @@ export function makeKinFilesHooks<R, ER>(
       restore: useAtomCommand(files.restore, quiet),
       emptyTrash: useAtomCommand(files.emptyTrash, quiet),
       undo: useAtomCommand(files.undo, quiet),
+      bringBack: useAtomCommand(files.bringBack, quiet),
     };
     const bump = useAtomSet(changedAtom);
     const settle = (
@@ -149,6 +150,13 @@ export function makeKinFilesHooks<R, ER>(
             environmentId,
             input: { orgId, batchId, ...(plan === undefined ? {} : { plan }) },
           }),
+          null,
+        ),
+      /** An earlier version of the file, by its Versions line, as a new version Undo can take back. */
+      bringBack: async (fileId: KinFileId, version: string) =>
+        settle(
+          "bringBack",
+          await run.bringBack({ environmentId, input: { orgId, fileId, version } }),
           null,
         ),
       /** `count` is what the confirm named; the host refuses if Trash changed since. */

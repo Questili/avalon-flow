@@ -109,7 +109,7 @@ export const KIN_FILES = {
   opening: msg("Opening…"),
   emptyFolderPhone: msg("Add a file or a photo, or make a folder."),
   history: msg("Versions"),
-  historyDetail: msg("Who saved each version. Bring back the one before for 30 days."),
+  historyDetail: msg("Who saved each version. Bring back any earlier one for 30 days."),
   historyEmpty: msg("No earlier versions."),
   historyFailed: msg("Couldn't read this file's versions."),
   versionFirst: msg("First version"),
@@ -117,6 +117,7 @@ export const KIN_FILES = {
   versionNow: msg({ context: "the version a file is now" })`Current`,
   bringBack: msg("Bring this back"),
   broughtBack: msg("Brought the earlier version back"),
+  versionGone: msg("Its copy is gone, so it can't come back"),
   back: msg({ context: "button, returns to the folder" })`Back`,
   viewerGone: msg("This file isn't here any more"),
   viewerGoneDetail: msg("It may have been deleted, or it isn't shared with you."),
@@ -413,7 +414,8 @@ export type KinFileChangeKind =
   | "copy"
   | "trash"
   | "restore"
-  | "undo";
+  | "undo"
+  | "bringBack";
 
 /** What one change did, said as the toast that offers its Undo. */
 export function kinFilesChangedText(
@@ -454,6 +456,8 @@ export function kinFilesChangedText(
     }
     case "undo":
       return resolve(msg("Undone"));
+    case "bringBack":
+      return resolve(KIN_FILES.broughtBack);
   }
 }
 
@@ -608,10 +612,12 @@ export interface KinFileVersionView {
   /** The file as it is now. */
   readonly current: boolean;
   /**
-   * The change to undo to make this version the file again: only the one just before the current
-   * version, while that save can still be undone (30 days, as Files keeps a restore copy).
+   * The line to bring back (`kin.files.bringBack`): any earlier version whose copy Files keeps
+   * (30 days, or longer while a change names it). It comes back as a new version.
    */
   readonly bringBack: string | null;
+  /** An earlier version whose copy is gone, so nothing can bring it back. */
+  readonly gone: boolean;
 }
 
 /**
@@ -629,10 +635,9 @@ export function kinFileVersions(
       (line.op === "make" || line.op === "write" || line.op === "copy") &&
       line.undoneBy === undefined,
   );
-  // A save that undid another brought an earlier version back; undoing it again would restore
-  // the save it hid, which isn't listed, so it offers no Bring this back.
-  const restored = (line: KinFileChange) => changes.some((one) => one.undoneBy === line.batchId);
-  const latest = saves[0];
+  // A save that undid another, like one Bring this back made, brought an earlier version back.
+  const restored = (line: KinFileChange) =>
+    line.broughtBack === true || changes.some((one) => one.undoneBy === line.batchId);
   return saves.map((line, index) => ({
     id: line.id,
     at: line.at,
@@ -645,9 +650,7 @@ export function kinFileVersions(
           ? resolve(KIN_FILES.broughtBack)
           : resolve(KIN_FILES.versionSaved),
     current: index === 0,
-    bringBack:
-      index === 1 && latest !== undefined && latest.undoable === true && !restored(latest)
-        ? latest.batchId
-        : null,
+    bringBack: index > 0 && line.copy === "kept" ? line.id : null,
+    gone: index > 0 && line.copy === "gone",
   }));
 }

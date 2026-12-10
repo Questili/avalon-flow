@@ -366,7 +366,7 @@ function KinFilePicture(props: {
   );
 }
 
-/** A file's versions, newest first, each with who saved it; the one before can come back. */
+/** A file's versions, newest first, each with who saved it; any earlier one can come back. */
 function KinFileVersions(
   props: KinWorkTarget & {
     readonly fileId: KinFileId;
@@ -394,7 +394,7 @@ function KinFileVersions(
     if (version.bringBack === null) return;
     setBusy(true);
     setSaid(null);
-    const outcome = await changes.undo(version.bringBack);
+    const outcome = await changes.bringBack(props.fileId, version.bringBack);
     setBusy(false);
     setSaid(
       outcome._tag === "done"
@@ -437,6 +437,10 @@ function KinFileVersions(
                 version.current ? (
                   <Text textRole="footnote" className="text-foreground-muted">
                     {m(KIN_FILES.versionNow)}
+                  </Text>
+                ) : version.gone ? (
+                  <Text textRole="footnote" className="text-foreground-muted">
+                    {m(KIN_FILES.versionGone)}
                   </Text>
                 ) : version.bringBack !== null && changes.canChange ? (
                   <Button

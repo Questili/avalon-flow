@@ -666,6 +666,8 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
     "not reached yet: Files through a key comes with its agent tools, decided there",
   "kin.files.undo":
     "not reached yet: Files through a key comes with its agent tools, decided there",
+  "kin.files.bringBack":
+    "not reached yet: Files through a key comes with its agent tools, decided there",
   "kin.files.activity":
     "not reached yet: Files through a key comes with its agent tools, decided there",
   "kin.files.subscribe": "not a person action (screens only: live Files stream)",

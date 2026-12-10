@@ -22,6 +22,7 @@ const { state } = vi.hoisted(() => ({
     starter: null as unknown,
     host: { _tag: "host", connected: true } as Record<string, unknown>,
     undone: [] as Array<string>,
+    brought: [] as Array<string>,
     pushed: [] as Array<{ readonly name: string; readonly params: Record<string, unknown> }>,
     asked: [] as Array<string>,
     local: null as unknown,
@@ -138,6 +139,10 @@ vi.mock("./state/useKinFiles", async () => {
           return { _tag: "wider", text: "Meera Iyer would see it.", gains: [], planId: "plan-1" };
         state.undone.push(batchId);
         return { _tag: "done", text: "", batchId: null };
+      },
+      bringBack: async (fileId: string, version: string) => {
+        state.brought.push(`${fileId}:${version}`);
+        return { _tag: "done", text: "", batchId: "b-back" };
       },
     }),
     useKinFilesSearch: () => ({
@@ -356,6 +361,7 @@ afterEach(async () => {
   state.host = { _tag: "host", connected: true };
   state.pushed = [];
   state.undone = [];
+  state.brought = [];
   state.asked = [];
   state.local = null;
   state.undrawable = false;
@@ -495,7 +501,7 @@ describe("a file opened on the phone", () => {
       />,
     );
 
-  it("names who saved each version and brings the one before back", async () => {
+  it("names who saved each version and brings any earlier one back", async () => {
     state.item = {
       item: item({}),
       path: [],
@@ -506,15 +512,14 @@ describe("a file opened on the phone", () => {
         bytes: 12,
       },
     };
+    const agent = { _tag: "agent", agentId: KinAgentId.make("a-fin"), for: maya } as const;
+    // Two agent saves over Maya's upload; an older save of hers whose copy is gone.
     state.lines = {
       changes: [
-        line({
-          id: "b2/write/F-2",
-          batchId: "b2",
-          by: { _tag: "agent", agentId: KinAgentId.make("a-fin"), for: maya },
-          undoable: true,
-        }),
-        line({ id: "b0/make/F-2", batchId: "b0", op: "make" }),
+        line({ id: "b3/write/F-2", batchId: "b3", by: agent, undoable: true }),
+        line({ id: "b2/write/F-2", batchId: "b2", by: agent, copy: "kept" }),
+        line({ id: "b1/write/F-2", batchId: "b1", copy: "gone" }),
+        line({ id: "b0/make/F-2", batchId: "b0", op: "make", copy: "kept" }),
       ],
     };
     const screen = await screenOf();
@@ -523,9 +528,14 @@ describe("a file opened on the phone", () => {
     const versions = [...screen.querySelectorAll("[data-version]")].map((one) => one.textContent);
     expect(versions[0]).toContain("Finance, for Maya Rossi");
     expect(versions[0]).toContain("Current");
-    expect(versions[1]).toContain("Maya Rossi | First version");
-    await click(screen, "Bring this back");
-    expect(state.undone).toEqual(["b2"]);
+    expect(versions[2]).toContain("Its copy is gone, so it can't come back");
+    expect(versions[3]).toContain("Maya Rossi | First version");
+    const offered = [...screen.querySelectorAll("button")].filter((one) =>
+      one.textContent?.includes("Bring this back"),
+    );
+    expect(offered).toHaveLength(2);
+    await act(async () => offered[1]!.click());
+    expect(state.brought).toEqual(["F-2:b0/make/F-2"]);
     expect(screen.querySelector("[role=alert]")?.textContent).toBe(
       "Brought the earlier version back",
     );

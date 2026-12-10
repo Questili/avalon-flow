@@ -51,6 +51,16 @@ const history = Effect.fn("test.history")(function* (t: T, fileId: string, write
     Effect.as(true),
     Effect.orElseSucceed(() => false),
   );
+  // Bring this back on the first version itself goes by the same rule as Undo of the write.
+  const [made] = yield* t.sql<{ batchId: string }>`SELECT batch_id AS "batchId"
+    FROM kin_file_changes WHERE org_id = ${orgId} AND file_id = ${fileId} AND op = 'make'`;
+  const fetched = undone
+    ? undone
+    : yield* files.bringBack(orgId, member, fileId, `${made!.batchId}/make/${fileId}`).pipe(
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      );
+  assert.strictEqual(fetched, undone, "Bring this back follows Undo's sight");
   return { versions: lines.length, broughtBack: undone };
 });
 

@@ -84,56 +84,72 @@ describe("kinFileVersions", () => {
     const versions = kinFileVersions(
       [
         line({ id: "b1/write/F-1", batchId: "b1", undoable: true }),
-        line({ id: "b0/copy/F-1", batchId: "b0", op: "copy" }),
+        line({ id: "b0/copy/F-1", batchId: "b0", op: "copy", copy: "kept" }),
       ],
       names,
       now,
     );
     expect(versions.map((one) => [one.what, one.current, one.bringBack])).toEqual([
       ["Saved a new version", true, null],
-      ["First version", false, "b1"],
+      ["First version", false, "b0/copy/F-1"],
     ]);
   });
-  it("names who saved each version, an agent for the person it worked for, and brings the one before back", () => {
+  it("names who saved each version, an agent for the person it worked for, and brings any earlier one back", () => {
     const versions = kinFileVersions(
       [
+        line({
+          id: "b3/write/F-1",
+          batchId: "b3",
+          by: { _tag: "agent", agentId: KinAgentId.make("a-fin"), for: maya },
+          undoable: true,
+        }),
         line({
           id: "b2/write/F-1",
           batchId: "b2",
           by: { _tag: "agent", agentId: KinAgentId.make("a-fin"), for: maya },
-          undoable: true,
+          copy: "kept",
         }),
         line({ id: "b1/rename/F-1", batchId: "b1", op: "rename" }),
-        line({ id: "b0/make/F-1", batchId: "b0", op: "make" }),
+        line({ id: "b0/make/F-1", batchId: "b0", op: "make", copy: "kept" }),
       ],
       names,
       now,
     );
+    // Two agent saves over Maya's upload: her upload still comes back, not only the save before.
     expect(versions.map((one) => [one.who, one.what, one.current, one.bringBack])).toEqual([
       ["Finance, for Maya Rossi", "Saved a new version", true, null],
-      ["Maya Rossi", "First version", false, "b2"],
+      ["Finance, for Maya Rossi", "Saved a new version", false, "b2/write/F-1"],
+      ["Maya Rossi", "First version", false, "b0/make/F-1"],
     ]);
-    // A save already undone is no version; past 30 days the one before can't come back.
+    // A save already undone is no version; one whose copy is gone says so and offers nothing.
     expect(
       kinFileVersions(
-        [line({ batchId: "b3", undoneBy: "b4" }), line({ batchId: "b2" }), line({ op: "make" })],
+        [
+          line({ batchId: "b3", undoneBy: "b4" }),
+          line({ id: "b2/write/F-1", batchId: "b2" }),
+          line({ id: "b0/make/F-1", op: "make", copy: "gone" }),
+        ],
         names,
         now,
-      ).map((one) => one.bringBack),
-    ).toEqual([null, null]);
-    // After a bring-back the latest save is that undo: undoing it again restores the hidden save,
-    // not the version listed before it, so nothing is offered, and the line says what happened.
+      ).map((one) => [one.bringBack, one.gone]),
+    ).toEqual([
+      [null, false],
+      [null, true],
+    ]);
+    // Brought back is a new version: what it came back over is still listed, and can come back.
     const back = kinFileVersions(
       [
-        line({ batchId: "b4", undoable: true }),
-        line({ batchId: "b3", undoneBy: "b4" }),
-        line({ batchId: "b0", op: "make", undoable: true }),
+        line({ id: "b5/write/F-1", batchId: "b5", undoable: true, broughtBack: true }),
+        line({ id: "b4/write/F-1", batchId: "b4", copy: "kept" }),
+        line({ id: "b3/write/F-1", batchId: "b3", undoneBy: "b9" }),
+        line({ id: "b0/make/F-1", batchId: "b0", op: "make" }),
       ],
       names,
       now,
     );
     expect(back.map((one) => [one.what, one.bringBack])).toEqual([
       ["Brought the earlier version back", null],
+      ["Saved a new version", "b4/write/F-1"],
       ["First version", null],
     ]);
     expect(kinFileAuthor({ _tag: "person", personId: maya, codingAgent: "key" }, names)).toBe(

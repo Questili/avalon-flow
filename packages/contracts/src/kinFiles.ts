@@ -266,6 +266,13 @@ export const KinFilesUndoInput = Schema.Struct({
   plan,
 });
 export type KinFilesUndoInput = typeof KinFilesUndoInput.Type;
+/** One earlier version of a file, by its Activity line, written back as a new version. */
+export const KinFilesBringBackInput = Schema.Struct({
+  orgId: KinOrgId,
+  fileId: KinFileId,
+  version: KinTrimmedText,
+});
+export type KinFilesBringBackInput = typeof KinFilesBringBackInput.Type;
 
 export const KinFileOp = Schema.Literals([
   "make",
@@ -295,6 +302,10 @@ export const KinFileChange = Schema.Struct({
   undoneBy: Schema.optional(KinTrimmedText),
   /** This viewer may undo the batch now. */
   undoable: Schema.optional(Schema.Literal(true)),
+  /** A version whose bytes the file doesn't hold now: whether Files still keeps their copy. */
+  copy: Schema.optional(Schema.Literals(["kept", "gone"])),
+  /** This version brought an earlier one back. */
+  broughtBack: Schema.optional(Schema.Literal(true)),
 });
 export type KinFileChange = typeof KinFileChange.Type;
 export const KinFilesActivityInput = Schema.Struct({
@@ -378,6 +389,7 @@ const KIN_FILES_WS_METHODS = {
   setAudience: "kin.files.setAudience",
   label: "kin.files.label",
   undo: "kin.files.undo",
+  bringBack: "kin.files.bringBack",
   activity: "kin.files.activity",
   subscribe: "kin.files.subscribe",
   chips: "kin.files.chips",
@@ -418,6 +430,7 @@ export const KinFilesRpcs = [
   Rpc.make(KIN_FILES_WS_METHODS.setAudience, { payload: KinFilesSetAudienceInput, ...change }),
   Rpc.make(KIN_FILES_WS_METHODS.label, { payload: KinFilesLabelInput, ...change }),
   Rpc.make(KIN_FILES_WS_METHODS.undo, { payload: KinFilesUndoInput, ...change }),
+  Rpc.make(KIN_FILES_WS_METHODS.bringBack, { payload: KinFilesBringBackInput, ...change }),
   Rpc.make(KIN_FILES_WS_METHODS.activity, {
     payload: KinFilesActivityInput,
     success: KinFilesActivityResult,
@@ -464,6 +477,7 @@ export const KIN_FILES_RPC_SCOPES = {
   [KIN_FILES_WS_METHODS.setAudience]: AuthKinChatScope,
   [KIN_FILES_WS_METHODS.label]: AuthKinChatScope,
   [KIN_FILES_WS_METHODS.undo]: AuthKinChatScope,
+  [KIN_FILES_WS_METHODS.bringBack]: AuthKinChatScope,
   [KIN_FILES_WS_METHODS.activity]: AuthKinChatScope,
   [KIN_FILES_WS_METHODS.subscribe]: AuthKinChatScope,
   [KIN_FILES_WS_METHODS.chips]: AuthKinChatScope,

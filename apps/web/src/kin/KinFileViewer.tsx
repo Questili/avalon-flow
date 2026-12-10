@@ -244,7 +244,7 @@ export function KinFileViewer(
   );
 }
 
-/** A file's versions, newest first, each with who saved it; the one before can come back. */
+/** A file's versions, newest first, each with who saved it; any earlier one can come back. */
 export function KinFileVersionsPanel(
   props: KinWorkTarget & {
     readonly fileId: KinFileId;
@@ -291,18 +291,23 @@ export function KinFileVersionsPanel(
             key={one.id}
             version={one}
             action={
-              one.bringBack === null || !changes.canChange ? null : (
+              one.gone ? (
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {m(KIN_FILES.versionGone)}
+                </span>
+              ) : one.bringBack === null || !changes.canChange ? null : (
                 <Button
                   size="xs"
                   variant="outline"
                   disabled={busy}
                   aria-busy={busy}
+                  aria-label={`${m(KIN_FILES.bringBack)}: ${one.who}, ${one.when}`}
                   onClick={async () => {
-                    const batchId = one.bringBack;
-                    if (batchId === null) return;
+                    const version = one.bringBack;
+                    if (version === null) return;
                     setBusy(true);
                     setProblem(null);
-                    const outcome = await changes.undo(batchId);
+                    const outcome = await changes.bringBack(props.fileId, version);
                     setBusy(false);
                     if (outcome._tag === "done")
                       toastManager.add({ type: "success", title: m(KIN_FILES.broughtBack) });

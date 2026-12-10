@@ -50,7 +50,10 @@ vi.mock(import("./useKinFiles"), async () => {
   const kinFiles = {
     list: () => listed,
     ...Object.fromEntries(
-      [...commands, "restore", "emptyTrash", "undo"].map((name) => [name, command(name)]),
+      [...commands, "restore", "emptyTrash", "undo", "bringBack"].map((name) => [
+        name,
+        command(name),
+      ]),
     ),
   } as never;
   const { makeKinFilesHooks } = await import("@t3tools/client-runtime/kin/react/kinFilesHooks");

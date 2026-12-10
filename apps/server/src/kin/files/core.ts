@@ -790,6 +790,8 @@ export function build(
     readonly afterSha?: string | null;
     readonly beforeAudience?: Audience;
     readonly afterAudience?: Audience;
+    /** A write that brought an earlier version back. */
+    readonly broughtBack?: boolean;
   };
   const readReaders = Schema.decodeUnknownOption(
     Schema.fromJsonString(Schema.Array(Schema.String)),
@@ -823,14 +825,14 @@ export function build(
     yield* sql`INSERT INTO kin_file_changes (org_id, batch_id, file_id, source_key, op, actor_kind,
         actor_id, for_person_id, wakeup_id, chat_id, coding_agent_key, from_parent, from_name,
         to_parent, to_name, before_sha, after_sha, before_audience, after_audience, at,
-        readers_json)
+        readers_json, brought_back)
       VALUES (${orgId}, ${batchId}, ${change.fileId},
         (SELECT source_key FROM kin_files WHERE org_id = ${orgId} AND file_id = ${change.fileId}),
         ${change.op}, ${by.kind}, ${by.id},
         ${by.forPerson}, ${by.wakeup}, ${by.chat}, ${by.key}, ${change.fromParent ?? null},
         ${change.fromName ?? null}, ${change.toParent ?? null}, ${change.toName ?? null},
         ${change.beforeSha ?? null}, ${change.afterSha ?? null}, ${change.beforeAudience ?? null},
-        ${change.afterAudience ?? null}, ${at}, ${readers})`;
+        ${change.afterAudience ?? null}, ${at}, ${readers}, ${change.broughtBack === true ? 1 : null})`;
     yield* announce(orgId);
   });
   const touched = (orgId: KinOrgId, fileId: string, actor: FilesActor, at: number) => {
@@ -3932,6 +3934,68 @@ export function build(
     );
   });
 
+  /**
+   * Any earlier version of a file, as a new version with its bytes: nothing since is lost, and
+   * Undo takes it away again. Only for who could open the file when that version was written,
+   * and only while Files keeps its copy. The file's place and label stay as they are.
+   */
+  const bringBack = Effect.fn("KinFiles.bringBack")(function* (
+    orgId: KinOrgId,
+    actor: FilesActor,
+    fileId: string,
+    versionId: string,
+  ) {
+    yield* guardChange(orgId, actor);
+    const viewer = yield* viewerOf(orgId, actor);
+    yield* rootOf(orgId);
+    return yield* lockedChange(
+      Effect.gen(function* () {
+        yield* recoverHolds(orgId);
+        const [batchId, op, lineFile] = versionId.split("/");
+        if (lineFile !== fileId || !VERSION_OPS.has(op ?? "")) return yield* notFound;
+        const [version] = yield* sql<{
+          afterSha: string | null;
+          readersJson: string | null;
+        }>`SELECT after_sha AS "afterSha", readers_json AS "readersJson" FROM kin_file_changes
+          WHERE org_id = ${orgId} AND batch_id = ${batchId ?? ""} AND op = ${op ?? ""}
+            AND file_id = ${fileId}
+          ORDER BY seq DESC LIMIT 1`;
+        if (version === undefined || version.afterSha === null) return yield* notFound;
+        if (!(yield* visible(orgId, viewer, [fileId])).has(fileId)) return yield* notFound;
+        if (!versionSeen(viewer, version.readersJson)) return yield* notFound;
+        const draft = draftOf(orgId, viewer);
+        const chain = yield* chainNow(draft, fileId);
+        if (chain.length === 0) return yield* notFound;
+        const row = chain.at(-1)!;
+        if (row.recordId !== null) return yield* invalid(DOC_IN_DOCS);
+        if (trashedIn(chain)) return yield* invalid("Bring it back from Trash first.");
+        if (row.sha256 === version.afterSha) return yield* invalid("It is that version now.");
+        const copy = yield* copyOf(orgId, version.afterSha);
+        if (copy === undefined)
+          return yield* invalid(
+            "Avalon Flow no longer keeps a copy of that version, so it can't come back.",
+          );
+        // Bytes an outside turn wrote come back with its mark, wherever the file is now.
+        const [wrote] = yield* sql<{ wakeupId: string }>`SELECT ch.wakeup_id AS "wakeupId"
+          FROM kin_file_changes ch WHERE ch.org_id = ${orgId} AND ch.after_sha = ${version.afterSha}
+            AND EXISTS (SELECT 1 FROM kin_wakeup_outside_reads r
+              WHERE r.org_id = ch.org_id AND r.wakeup_id = ch.wakeup_id)
+          ORDER BY ch.seq DESC LIMIT 1`;
+        const outside =
+          wrote === undefined
+            ? undefined
+            : yield* readOutsideStamp({ orgId, wakeupId: wrote.wakeupId as never });
+        const batch = newBatch();
+        yield* planWrite(draft, actor, batch, chain, copy.path, {
+          broughtBack: true,
+          ...(outside === undefined ? {} : { outside }),
+        });
+        yield* run(draft.steps);
+        return changed(batch, yield* itemsOf(orgId, viewer, [fileId]));
+      }),
+    );
+  });
+
   /** New bytes for a file in place, its old ones kept as a restore copy first. */
   const planWrite = Effect.fn("KinFiles.planWrite")(function* (
     draft: Draft,
@@ -3944,6 +4008,7 @@ export function build(
       readonly allowOutsideSave?: boolean;
       /** The outside mark the bytes carry (a mirrored doc's version), else the turn's own. */
       readonly outside?: string;
+      readonly broughtBack?: boolean;
     } = {},
   ) {
     const { orgId } = draft;
@@ -4028,6 +4093,7 @@ export function build(
             toName: row.name,
             beforeSha: row.sha256,
             afterSha: content.sha256,
+            broughtBack: extra.broughtBack === true,
           },
           at,
         );
@@ -4215,6 +4281,7 @@ export function build(
     readonly actorId: string | null;
     readonly forPersonId: string | null;
     readonly codingAgentKey: string | null;
+    readonly broughtBack: number | null;
   };
   const lineId = (row: { batchId: string; op: string; fileId: string }) =>
     `${row.batchId}/${row.op}/${row.fileId}`;
@@ -4249,7 +4316,7 @@ export function build(
           to_name AS "toName", before_sha AS "beforeSha", after_sha AS "afterSha",
           before_audience AS "beforeAudience", after_audience AS "afterAudience",
           undone_in AS "undoneIn", coding_agent_key AS "codingAgentKey", at,
-          readers_json AS "readersJson"
+          readers_json AS "readersJson", brought_back AS "broughtBack"
         FROM kin_file_changes
         WHERE org_id = ${orgId} AND seq < ${before}
           AND ${input.who === "agents" ? sql`(actor_kind = 'agent' OR coding_agent_key IS NOT NULL)` : input.who === "people" ? sql`actor_kind = 'person' AND coding_agent_key IS NULL` : sql`1 = 1`}
@@ -4278,12 +4345,31 @@ export function build(
       ),
     ];
     const shown = yield* visible(orgId, viewer, ids);
+    const shas = [
+      ...new Set(
+        rows.flatMap((row) =>
+          VERSION_OPS.has(row.op) && row.afterSha !== null ? [row.afterSha] : [],
+        ),
+      ),
+    ];
+    const kept = new Set(
+      shas.length === 0
+        ? []
+        : (yield* sql<{ sha256: string }>`SELECT sha256 FROM kin_file_copies
+            WHERE org_id = ${orgId} AND sha256 IN ${sql.in(shas)}`).map((copy) => copy.sha256),
+    );
     for (const row of rows) {
       if (out.length >= limit) break;
       const chain = shown.get(row.fileId);
       if (chain === undefined) continue;
       if (VERSION_OPS.has(row.op) && !versionSeen(viewer, row.readersJson)) continue;
       const item = chain.at(-1)!;
+      // A version the file doesn't hold now comes back by its copy, while Files keeps one.
+      const earlier =
+        VERSION_OPS.has(row.op) &&
+        item.recordId === null &&
+        row.afterSha !== null &&
+        row.afterSha !== item.sha256;
       const step = (id: string | null) => {
         const folder = id === null ? undefined : shown.get(id);
         return folder === undefined
@@ -4312,6 +4398,10 @@ export function build(
         ...(from === undefined ? {} : { from }),
         ...(to === undefined ? {} : { to }),
         ...(row.undoneIn === null ? {} : { undoneBy: row.undoneIn }),
+        ...(earlier
+          ? { copy: kept.has(row.afterSha!) ? ("kept" as const) : ("gone" as const) }
+          : {}),
+        ...(row.broughtBack === 1 ? { broughtBack: true as const } : {}),
         ...(row.undoneIn === null &&
         row.op !== "purge" &&
         (item.recordId === null || DOC_UNDOABLE.has(row.op))
@@ -4594,6 +4684,7 @@ export function build(
       plan?: string,
     ) => setOwnAudience(orgId, actor, id, label, "file", plan),
     undo,
+    bringBack,
     activity,
     changes,
     chips,

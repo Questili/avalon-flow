@@ -78,6 +78,10 @@ export default Effect.gen(function* () {
   const [readers] =
     yield* sql`SELECT 1 FROM pragma_table_info('kin_file_changes') WHERE name = 'readers_json'`;
   if (readers === undefined) yield* sql`ALTER TABLE kin_file_changes ADD COLUMN readers_json TEXT`;
+  // A version that brought an earlier one back (`KinFiles.bringBack`) says so in Versions.
+  const [back] =
+    yield* sql`SELECT 1 FROM pragma_table_info('kin_file_changes') WHERE name = 'brought_back'`;
+  if (back === undefined) yield* sql`ALTER TABLE kin_file_changes ADD COLUMN brought_back INTEGER`;
   // Under Money, Kin's own mark is `owners_only` alone, which Money opens; an "owners only"
   // audience is a person's, and shuts everyone out. What Kin made there with both loses the
   // audience; mail and found keep theirs, and so does a label a person set.
