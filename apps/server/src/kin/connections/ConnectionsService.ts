@@ -8011,7 +8011,8 @@ const make = Effect.gen(function* () {
     if (
       had?.tryId === now.mayHaveGone?.tryId &&
       had?.at === now.mayHaveGone?.at &&
-      had?.seenInSentAt === now.mayHaveGone?.seenInSentAt
+      had?.seenInSentAt === now.mayHaveGone?.seenInSentAt &&
+      had?.draftLeft === now.mayHaveGone?.draftLeft
     )
       return undefined;
     return {

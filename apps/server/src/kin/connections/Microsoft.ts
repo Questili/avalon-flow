@@ -835,6 +835,9 @@ const notSent = (error: KinGatewayError, more = "", final = false) =>
 /** Whether a send's refusal is certain: it was answered no, or never left. Else it may have gone. */
 const refusedForSure = (error: KinGatewayError) =>
   error.neverLeft === true ||
+  // A redirect is followed for no send, so it is a no as well.
+  error.status === 307 ||
+  error.status === 308 ||
   (error.status !== undefined && error.status >= 400 && error.status < 500);
 
 /** Where an Outlook upload goes on from: the start of its first missing range. */
@@ -958,12 +961,13 @@ const holdsFiles = Effect.fnUntraced(function* (
   const held: Array<{ readonly name: string; readonly size: number }> = [];
   let url = `${draft}/attachments`;
   let whole = false;
+  const seen = new Set<string>([url]);
   // Inline pictures ride along, so pages are followed to the end, never cut short.
   while (!whole) {
     const answer = yield* api(
       context,
       url,
-      url.endsWith("/attachments") ? { params: { $select: "name,size,isInline" } } : {},
+      seen.size === 1 ? { params: { $select: "name,size,isInline" } } : {},
     );
     for (const one of list(field(answer, "value"))) {
       if (field(one, "isInline") === true) continue;
@@ -979,10 +983,18 @@ const holdsFiles = Effect.fnUntraced(function* (
     }
     const next = nextPage(answer);
     if (next === null) whole = true;
-    else url = next;
+    else if (seen.has(next))
+      return yield* failure(
+        "protocol",
+        "Outlook repeated a page while checking the draft's files.",
+      );
+    else {
+      seen.add(next);
+      url = next;
+    }
   }
   const byName = (a: { readonly name: string }, b: { readonly name: string }) =>
-    a.name.localeCompare(b.name);
+    a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
   const wanted = files
     .map((file) => ({ name: storedName(file.name), shown: file.name, size: file.bytes.byteLength }))
     .toSorted((a, b) => byName(a, b) || a.size - b.size);
@@ -1161,7 +1173,7 @@ const sendMessage = Effect.fn("KinMicrosoft.sendMessage")(function* (
   );
   const id = text(field(draft, "id"));
   // The id is deleted if the send can't go: it must be this new draft, never the answered mail.
-  if (id === undefined || id === answered || field(draft, "isDraft") === false)
+  if (!id || id === answered || field(draft, "isDraft") === false)
     return yield* failure("protocol", "Microsoft didn't keep the mail to send.").pipe(
       Effect.mapError((error) => notSent(error, " Nothing was sent.")),
     );
