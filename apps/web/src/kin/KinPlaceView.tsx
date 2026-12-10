@@ -620,7 +620,7 @@ export function KinPlaceView({
         kinClientsQuery(
           props.orgId,
           { ...(chosen ?? KIN_CLIENTS_DEFAULT_FILTER), text: "" },
-          { prospectsElsewhere },
+          { prospectsElsewhere: prospectsElsewhere === true },
         ),
       ),
     );

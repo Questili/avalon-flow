@@ -43,14 +43,15 @@ export function makeKinSpaceHooks<R, ER>(app: KinHookApp<R, ER>) {
 
   /**
    * Whether this viewer's Prospects space is in their dock, where prospects have their home and
-   * Clients can leave them out. Until the host answers, or a host without spaces, it isn't.
+   * Clients can leave them out; null until the host answers. A host without spaces says no.
    */
-  function useKinProspectsHome(target: KinScreenTarget) {
+  function useKinProspectsHome(target: KinScreenTarget): boolean | null {
     const result = useAtomValue(
       kinClient.spacesList({ environmentId: target.environmentId, input: { orgId: target.orgId } }),
     );
     if (AsyncResult.isFailure(result)) return false;
-    return kinProspectsHome(Option.getOrNull(AsyncResult.value(result))?.spaces ?? null);
+    const held = Option.getOrNull(AsyncResult.value(result));
+    return held === null ? null : kinProspectsHome(held.spaces);
   }
 
   /** One space, live: the definition this viewer is shown and the rows they may read. */
