@@ -25,11 +25,11 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import type { PlatformError } from "effect/PlatformError";
 import type * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
@@ -39,6 +39,12 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import * as KinLevels from "../lead/KinLevels.ts";
 import { isCheckoutPath, itemFolders } from "./checkoutPaths.ts";
+import {
+  type FolderHandle,
+  makeOwnerOnly,
+  openFolderBeneath,
+  openParentFolder,
+} from "./folderHandle.ts";
 import { memoryGit as runMemoryGit } from "./git.ts";
 import { VcsProcess } from "../../vcs/VcsProcess.ts";
 import * as MemoryCache from "./MemoryCache.ts";
@@ -412,6 +418,11 @@ export const folders: ReadonlyArray<string> = itemFolders;
 export const maxBlobBytes = 256 * 1024;
 // Well under memoryGit's 64 MiB output cap, so a large journal reads in a few `cat-file` runs.
 const checkoutBatchBytes = 16 * 1024 * 1024;
+/** Beside a parked folder, in its staging folder: the wake-ups it was parked for. */
+const PROTECTS = "protects.json";
+const Protects = Schema.fromJsonString(Schema.Array(Schema.String));
+const encodeProtects = Schema.encodeEffect(Protects);
+const decodeProtects = Schema.decodeEffect(Protects);
 
 interface Snapshot extends MemorySyncSnapshot {
   readonly branch: string;
@@ -704,47 +715,91 @@ const make = Effect.gen(function* () {
     return path.join(path.dirname(paths.read), `memory-read-${name}`);
   };
 
-  /** Makes a folder and every folder in it writable again, for `removeFolder`. */
-  const openFolder: (folder: string) => Effect.Effect<void, PlatformError> = Effect.fn(
+  /**
+   * Makes a folder and every folder in it writable again, for `removeFolder`. Each is changed
+   * through a descriptor opened beneath its parent's, so a folder a process still inside swaps for
+   * a link is skipped, never followed. Names come from listing by path; only real folders open.
+   */
+  const openFolder: (folder: string, parent: FolderHandle) => Effect.Effect<void> = Effect.fn(
     "Memory.openFolder",
-  )(function* (folder: string) {
-    yield* fs.chmod(folder, 0o700);
-    // A failed remove can still be deleting entries as they are listed.
-    for (const entry of yield* fs.readDirectory(folder)) {
-      const info = yield* fs.lstat(path.join(folder, entry)).pipe(Effect.option);
-      if (Option.exists(info, ({ type }) => type === "Directory"))
-        yield* openFolder(path.join(folder, entry)).pipe(Effect.ignore);
-    }
-  });
+  )(
+    function* (folder: string, parent: FolderHandle) {
+      const handle = yield* openFolderBeneath(parent, path.basename(folder));
+      yield* makeOwnerOnly(handle);
+      // A failed remove can still be deleting entries as they are listed.
+      for (const entry of yield* fs.readDirectory(folder)) {
+        const info = yield* fs.lstat(path.join(folder, entry)).pipe(Effect.option);
+        if (Option.exists(info, ({ type }) => type === "Directory"))
+          yield* openFolder(path.join(folder, entry), handle);
+      }
+    },
+    (effect) => Effect.ignore(Effect.scoped(effect)),
+  );
   /** A turn with file tools can leave a folder it may not write; its own folders are opened first. */
   const removeFolder = Effect.fn("Memory.removeFolder")(function* (target: string) {
     yield* fs
       .remove(target, { recursive: true, force: true })
       .pipe(
         Effect.catch(() =>
-          openFolder(target).pipe(
+          Effect.scoped(
+            openParentFolder(target).pipe(Effect.flatMap((parent) => openFolder(target, parent))),
+          ).pipe(
+            Effect.ignore,
             Effect.andThen(fs.remove(target, { recursive: true, force: true })),
           ),
         ),
       );
   });
 
+  const setAside = new Set<string>();
   /**
-   * Fills a staged folder and swaps it in for `target` with two renames, so a reader sees the old
-   * folder, the new one or none, never a mix. The old one leaves with the staging folder; a process
-   * still in it must restart. Staged beside the target: the system temp dir can be another
-   * filesystem (EXDEV).
+   * Removes a folder a prepare leaves behind without ever failing the prepare: one it can't remove
+   * (macOS can't open a folder a turn made unreadable) is renamed aside within the server's own
+   * folder, which needs no access to the folder itself, and the stale sweep tries it again later.
+   */
+  const discard = Effect.fn("Memory.discard")(
+    function* (orgId: KinOrgId, folder: string) {
+      if (
+        yield* removeFolder(folder).pipe(
+          Effect.as(true),
+          Effect.orElseSucceed(() => false),
+        )
+      )
+        return;
+      let aside = folder;
+      if (!path.basename(folder).startsWith("memory.aside-")) {
+        aside = yield* fs.makeTempDirectory({
+          directory: path.dirname(folder),
+          prefix: "memory.aside-",
+        });
+        yield* fs.rename(folder, aside);
+      }
+      if (setAside.has(aside)) return;
+      setAside.add(aside);
+      yield* Effect.logWarning("Kin memory set aside a folder it could not remove", { orgId });
+    },
+    Effect.orElseSucceed(() => undefined),
+  );
+
+  /**
+   * Swaps a staged folder in for `target` by rename (never follows a link), staged beside it where
+   * no turn writes. With `park` the old folder, its `.git` too, stays until every wake-up in
+   * `protects` ends; the new one always gets the server's repo, never a turn's planted hooks.
    */
   const swapFolder = <E>(
     orgId: KinOrgId,
     target: string,
     fill: (folder: string) => Effect.Effect<unknown, E>,
+    park?: { readonly protects: ReadonlyArray<string> },
   ) =>
     io(
       orgId,
       "readSnapshot",
       Effect.acquireUseRelease(
-        fs.makeTempDirectory({ directory: path.dirname(target), prefix: "memory-read.next-" }),
+        fs.makeTempDirectory({
+          directory: path.dirname(target),
+          prefix: park !== undefined ? `${path.basename(target)}.parked-` : "memory-read.next-",
+        }),
         (staging) =>
           Effect.gen(function* () {
             const read = path.join(staging, "read");
@@ -766,24 +821,91 @@ const make = Effect.gen(function* () {
               Effect.as(true),
               Effect.orElseSucceed(() => false),
             );
-            if (existing) yield* fs.rename(target, path.join(staging, "old"));
+            const old = path.join(staging, "old");
+            if (park !== undefined)
+              yield* fs.writeFileString(
+                path.join(staging, PROTECTS),
+                yield* encodeProtects(park.protects),
+              );
+            if (existing) yield* fs.rename(target, old);
             yield* fs.rename(read, target);
-            yield* removeFolder(staging);
+            if (park === undefined) yield* discard(orgId, staging);
           }),
-        // After a failure; whatever stays is a stale clone the next start removes.
-        (staging) => removeFolder(staging).pipe(Effect.ignore),
+        (staging, exit) =>
+          Exit.isSuccess(exit)
+            ? Effect.void
+            : (park === undefined ? Effect.succeed(false) : settleParked(staging, target)).pipe(
+                Effect.flatMap((kept) => (kept ? Effect.void : discard(orgId, staging))),
+                Effect.ignore,
+              ),
       ),
     );
+  /**
+   * After a parked swap stopped early: true when it had landed (the new folder is in place), so
+   * the old one stays parked for the turn in it. Otherwise that folder goes back where it was
+   * rather than leaving with the staging folder.
+   */
+  const settleParked = Effect.fn("Memory.settleParked")(function* (
+    staging: string,
+    target: string,
+  ) {
+    const there = (at: string) =>
+      fs.lstat(at).pipe(
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      );
+    const old = path.join(staging, "old");
+    if (!(yield* there(path.join(staging, "read")))) return yield* there(old);
+    if ((yield* there(old)) && !(yield* there(target))) yield* fs.rename(old, target);
+    return false;
+  });
+  /**
+   * Removes every parked folder none of whose wake-ups still runs: by its pin here or its row.
+   * `ending` is a wake-up whose pin is being released, so it counts as ended. A park with no
+   * record (a crash before it was written) protects nothing.
+   */
+  const sweepParked = Effect.fn("Memory.sweepParked")(function* (orgId: KinOrgId, ending?: string) {
+    const { root } = yield* pathsFor(orgId);
+    const parked = (yield* io(orgId, "clones", fs.readDirectory(root))).filter((entry) =>
+      /^memory-read(?:-[A-Za-z0-9_-]+)?\.parked-[A-Za-z0-9]+$/.test(entry),
+    );
+    if (parked.length === 0) return;
+    const live = new Set(
+      (yield* sqlRead(
+        orgId,
+        sql<{ wakeup_id: string }>`SELECT wakeup_id FROM kin_wakeups
+          WHERE org_id = ${orgId} AND status = 'running'`,
+      )).map(({ wakeup_id }) => wakeup_id),
+    );
+    for (const key of wakeupReads.keys())
+      if (key.startsWith(`${orgId}\0`)) live.add(key.slice(key.lastIndexOf("\0") + 1));
+    if (ending !== undefined) live.delete(ending);
+    for (const entry of parked) {
+      const protects = yield* fs.readFileString(path.join(root, entry, PROTECTS)).pipe(
+        Effect.flatMap(decodeProtects),
+        Effect.orElseSucceed((): ReadonlyArray<string> => []),
+      );
+      if (!protects.some((wakeup) => live.has(wakeup)))
+        yield* discard(orgId, path.join(root, entry));
+    }
+  });
 
   const markerPath = (root: string) => path.join(root, "purge-in-flight");
-  /** Half-finished clones from a crash; after a purge they can hold the old history. */
+  /**
+   * Half-finished clones, index temporaries and folders set aside; after a purge they can hold the
+   * old history, so a purge (`strict`) fails on one it can't remove. Every caller holds the org
+   * lock, as every writer of these does, so no sweep meets one still in use.
+   */
   const removeStaleClones = Effect.fn("Memory.removeStaleClones")(function* (
     orgId: KinOrgId,
     root: string,
+    strict = false,
   ) {
     for (const entry of yield* io(orgId, "clones", fs.readDirectory(root)))
-      if (/^memory(?:\.clone|-read\.next)-[A-Za-z0-9]+$/.test(entry))
-        yield* io(orgId, "recoverClone", removeFolder(path.join(root, entry)));
+      if (/^(?:memory(?:\.clone|-read\.next|\.aside)|\.kin-index)-[A-Za-z0-9]+$/.test(entry))
+        yield* strict
+          ? io(orgId, "recoverClone", removeFolder(path.join(root, entry)))
+          : discard(orgId, path.join(root, entry));
   });
   const purgeInFlight = Effect.fn("Memory.purgeInFlight")(function* (orgId: KinOrgId) {
     const { root } = yield* pathsFor(orgId);
@@ -882,6 +1004,7 @@ const make = Effect.gen(function* () {
     }
     yield* io(orgId, "mkdir", fs.makeDirectory(paths.root, { recursive: true }));
     yield* removeStaleClones(orgId, paths.root);
+    yield* sweepParked(orgId);
     if (yield* io(orgId, "exists", fs.exists(paths.writer))) {
       yield* validateWriter(orgId, paths, false, repairMissingRef);
     } else {
@@ -1372,8 +1495,9 @@ const make = Effect.gen(function* () {
       orgId,
       "writeIndex",
       Effect.gen(function* () {
+        // Made beside the folder, where a turn can't swap it for a link; rename lands it in.
         const temporary = yield* fs.makeTempFileScoped({
-          directory: read,
+          directory: path.dirname(read),
           prefix: ".kin-index-",
         });
         yield* fs.writeFileString(temporary, snapshot.index ?? "");
@@ -2242,13 +2366,13 @@ const make = Effect.gen(function* () {
 
   /**
    * `beside` is another of the lead's turns still reading. Its checkout is then refreshed only for
-   * a turn with file tools, in place so the other's working directory stays; a shared turn reads
-   * through its pin. A missing checkout is always made.
+   * a turn with file tools, swapped with the old folder parked so the other's working directory
+   * stays; a shared turn reads through its pin. A missing checkout is always made.
    */
   const prepare = Effect.fn("Memory.prepare")(function* (
     orgId: KinOrgId,
     view?: LeadView,
-    beside?: { readonly files: boolean },
+    beside?: { readonly files: boolean; readonly protects: ReadonlyArray<string> },
   ) {
     const paths = yield* ensureCheckouts(orgId, false, true);
     yield* refuseUnfinishedOperation(orgId, paths.writer);
@@ -2275,7 +2399,7 @@ const make = Effect.gen(function* () {
         Effect.map((info) => info.type === "Directory"),
         Effect.orElseSucceed(() => false),
       ));
-    const refresh = beside === undefined || !present ? "swap" : beside.files ? "inPlace" : "keep";
+    const refresh = beside === undefined || !present ? "swap" : beside.files ? "park" : "keep";
     const refreshCheckout = refresh !== "keep";
     if (refreshCheckout) {
       // The lead runs full-access here, so the checkout holds only memory files, never provider config.
@@ -2362,27 +2486,12 @@ const make = Effect.gen(function* () {
         const text = unquoted.get(relative);
         if (text !== undefined) blobs[index] = Buffer.from(text);
       }
-      const keptPaths = new Set(kept.map(({ relative }) => relative));
-      if (refresh === "inPlace")
-        yield* io(
-          orgId,
-          "readSnapshot",
-          Effect.gen(function* () {
-            for (const [index, { relative }] of kept.entries()) {
-              const target = path.join(readTarget, relative);
-              yield* fs.makeDirectory(path.dirname(target), { recursive: true });
-              yield* fs.writeFile(target, blobs[index]!);
-            }
-            for (const relative of yield* fs.readDirectory(readTarget, { recursive: true })) {
-              if (relative === ".git" || relative.startsWith(`.git${path.sep}`)) continue;
-              if (keptPaths.has(relative.split(path.sep).join("/"))) continue;
-              const target = path.join(readTarget, relative);
-              if ((yield* fs.stat(target)).type === "File") yield* fs.remove(target);
-            }
-          }),
-        );
-      else
-        yield* swapFolder(orgId, readTarget, (read) =>
+      // Beside a running turn the folder is still swapped, never written in place: that turn's
+      // command line can plant links in it. The old folder is parked so its working directory stays.
+      yield* swapFolder(
+        orgId,
+        readTarget,
+        (read) =>
           Effect.forEach(kept, ({ relative }, index) =>
             Effect.gen(function* () {
               const target = path.join(read, relative);
@@ -2390,7 +2499,8 @@ const make = Effect.gen(function* () {
               yield* fs.writeFile(target, blobs[index]!);
             }),
           ),
-        );
+        refresh === "park" ? { protects: beside?.protects ?? [] } : undefined,
+      );
       checkoutBranches.set(checkoutKey(orgId, view), checkoutBranch);
     } else {
       const directory = yield* io(orgId, "memoryWorkspace", fs.lstat(readTarget));
@@ -2421,6 +2531,44 @@ const make = Effect.gen(function* () {
     };
   });
 
+  const chatCheckout = Effect.fn("Memory.chatCheckout")(function* (
+    orgId: KinOrgId,
+    lead: KinAgentId,
+    chat: string,
+    options: { readonly reset: true; readonly outside?: true } | { readonly audienceKey: string },
+  ) {
+    // Outside-content turns hash in their own domain, so no chat id can name their folder.
+    const key = "outside" in options ? `outside\0${chat}` : chat;
+    const folder = `${readDirFor(yield* pathsFor(orgId), { lead })}-c${shortHash(key, 16)}`;
+    yield* io(
+      orgId,
+      "memoryWorkspace",
+      fs.makeDirectory(path.dirname(folder), { recursive: true }),
+    );
+    // A reset leaves no key, which nothing matches, so the next turn starts fresh too.
+    const audience = "audienceKey" in options ? options.audienceKey : undefined;
+    // Stored beside the working folder (outside the agent's fenced cwd) so a turn cannot alter it.
+    const marker = `${folder}.audience`;
+    const keep =
+      audience !== undefined &&
+      (yield* fs.exists(path.join(folder, ".git")).pipe(Effect.orElseSucceed(() => false))) &&
+      (yield* fs.readFileString(marker).pipe(
+        Effect.map((stored) => stored === audience),
+        Effect.orElseSucceed(() => false),
+      ));
+    if (!keep) {
+      yield* swapFolder(orgId, folder, () => Effect.void);
+      yield* io(
+        orgId,
+        "memoryWorkspace",
+        audience === undefined
+          ? fs.remove(marker, { force: true })
+          : fs.writeFileString(marker, audience),
+      );
+    }
+    return folder;
+  });
+
   const dropCheckouts = Effect.fn("Memory.dropCheckouts")(function* (orgId: KinOrgId) {
     const paths = yield* pathsFor(orgId);
     historyGenerations.set(orgId, (historyGenerations.get(orgId) ?? 0) + 1);
@@ -2429,9 +2577,9 @@ const make = Effect.gen(function* () {
       yield* io(orgId, "quarantine", removeFolder(directory));
     if (yield* io(orgId, "exists", fs.exists(paths.root))) {
       for (const entry of yield* io(orgId, "quarantine", fs.readDirectory(paths.root)))
-        if (/^memory-read-[A-Za-z0-9_-]+$/.test(entry))
+        if (/^memory-read(?:-[A-Za-z0-9_-]+)?(?:\.parked-[A-Za-z0-9]+)?$/.test(entry))
           yield* io(orgId, "quarantine", removeFolder(path.join(paths.root, entry)));
-      yield* removeStaleClones(orgId, paths.root);
+      yield* removeStaleClones(orgId, paths.root, true);
     }
     for (const key of wakeupReads.keys()) if (key.startsWith(`${orgId}\0`)) wakeupReads.delete(key);
     initializedCheckouts.delete(orgId);
@@ -2574,26 +2722,30 @@ const make = Effect.gen(function* () {
           orgId,
           Effect.gen(function* () {
             if (view === undefined) return yield* prepare(orgId);
-            const [other] = yield* sqlRead(
+            const others = yield* sqlRead(
               orgId,
-              sql`SELECT 1 FROM kin_wakeups
+              sql<{ wakeup_id: string }>`SELECT wakeup_id FROM kin_wakeups
               WHERE org_id = ${orgId} AND agent_id = ${view.lead} AND status = 'running'
-                AND wakeup_id IS NOT ${wakeupId ?? null} LIMIT 1`,
+                AND wakeup_id IS NOT ${wakeupId ?? null}`,
             );
             const key = wakeupId === undefined ? undefined : wakeupKey(orgId, view, wakeupId);
             const prefix = `${checkoutKey(orgId, view)}\0`;
-            const liveReader = [...wakeupReads.keys()].some(
-              (reader) => reader.startsWith(prefix) && reader !== key,
-            );
+            const readers = [...wakeupReads.keys()]
+              .filter((reader) => reader.startsWith(prefix) && reader !== key)
+              .map((reader) => reader.slice(prefix.length));
+            // The wake-ups that may still work in the folder a refresh parks.
+            const protects = [
+              ...new Set([...others.map(({ wakeup_id }) => wakeup_id), ...readers]),
+            ];
             // Only a turn working here refreshes it: a shared turn works in its chat's own folder,
             // and a prepare with no turn (a lead's project being made) needs it only to exist.
             const worksHere = wakeupId !== undefined && turn?.files !== false;
             const prepared = yield* prepare(
               orgId,
               { ...view, wakeup: wakeupId, latest: true as const },
-              worksHere && other === undefined && !liveReader
+              worksHere && protects.length === 0
                 ? undefined
-                : { files: worksHere && (turn?.files ?? false) },
+                : { files: worksHere && (turn?.files ?? false), protects },
             );
             const scope = turn?.scope;
             if (scope !== undefined && key !== undefined) {
@@ -2605,7 +2757,11 @@ const make = Effect.gen(function* () {
                 () =>
                   Effect.sync(() => {
                     if (wakeupReads.get(key) === pinned) wakeupReads.delete(key);
-                  }),
+                  }).pipe(
+                    // A folder parked for this turn goes once no turn it was parked for runs.
+                    Effect.andThen(locked(orgId, sweepParked(orgId, wakeupId))),
+                    Effect.ignore,
+                  ),
               ).pipe(Effect.provideService(Scope.Scope, scope));
             }
             return prepared;
@@ -2613,38 +2769,9 @@ const make = Effect.gen(function* () {
         ),
       );
     }),
-    chatCheckout: Effect.fn("Memory.chatCheckout")(function* (orgId, lead, chat, options) {
-      // Outside-content turns hash in their own domain, so no chat id can name their folder.
-      const key = "outside" in options ? `outside\0${chat}` : chat;
-      const folder = `${readDirFor(yield* pathsFor(orgId), { lead })}-c${shortHash(key, 16)}`;
-      yield* io(
-        orgId,
-        "memoryWorkspace",
-        fs.makeDirectory(path.dirname(folder), { recursive: true }),
-      );
-      // A reset leaves no key, which nothing matches, so the next turn starts fresh too.
-      const audience = "audienceKey" in options ? options.audienceKey : undefined;
-      // Stored beside the working folder (outside the agent's fenced cwd) so a turn cannot alter it.
-      const marker = `${folder}.audience`;
-      const keep =
-        audience !== undefined &&
-        (yield* fs.exists(path.join(folder, ".git")).pipe(Effect.orElseSucceed(() => false))) &&
-        (yield* fs.readFileString(marker).pipe(
-          Effect.map((stored) => stored === audience),
-          Effect.orElseSucceed(() => false),
-        ));
-      if (!keep) {
-        yield* swapFolder(orgId, folder, () => Effect.void);
-        yield* io(
-          orgId,
-          "memoryWorkspace",
-          audience === undefined
-            ? fs.remove(marker, { force: true })
-            : fs.writeFileString(marker, audience),
-        );
-      }
-      return folder;
-    }),
+    chatCheckout: Effect.fn("Memory.chatCheckoutLocked")((orgId, lead, chat, options) =>
+      locked(orgId, chatCheckout(orgId, lead, chat, options)),
+    ),
     syncCheckout: Effect.fn("Memory.awaitSync")(function* (orgId) {
       const { done } = yield* syncInBackground(orgId, true);
       yield* Deferred.await(done);

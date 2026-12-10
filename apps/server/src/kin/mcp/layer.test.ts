@@ -542,11 +542,11 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           Layer.provide(NodeCrypto.layer),
         );
         const http = yield* HttpRouter.toHttpEffect(routes);
-        // The wake-up runner, the chat wake bridge, the worker tracker, the finished-task watch,
-        // the Work import, the issued amounts check, archiving earlier projects, offline notices,
+        // The wake-up runner, the chat wake bridge, the worker tracker, the finished-task watch
+        // and its five-minute look again, the Work import, the issued amounts check, archiving earlier projects, offline notices,
         // the document toolchain warm-up, and the scheduler's tick with its look in Sent.
         if (mode !== "run-now")
-          assert.strictEqual(yield* Queue.size(runnerStarts), enabled ? 11 : 0);
+          assert.strictEqual(yield* Queue.size(runnerStarts), enabled ? 12 : 0);
         const services = yield* Deferred.await(ready);
         const kin = Context.get(services, Kin.KinServer);
         const registry = Context.get(services, McpSessions.McpSessionRegistry);

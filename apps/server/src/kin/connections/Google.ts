@@ -35,9 +35,8 @@ import {
   mailDate,
   mailFileType,
   mailProvider,
-  unreached,
+  vendorRequest,
   safeMailFileName,
-  vendorAnswer,
 } from "./MailTools.ts";
 import type { AuthServer } from "./OAuth.ts";
 import { iso } from "../dayText.ts";
@@ -131,8 +130,7 @@ const api = Effect.fn("KinGoogle.api")(function* (
       ) as Record<string, string | ReadonlyArray<string>>,
     ),
   );
-  const response = yield* http.execute(request).pipe(Effect.mapError(() => unreached(GOOGLE)));
-  return yield* vendorAnswer(GOOGLE, response, limit);
+  return yield* vendorRequest(GOOGLE, http, request, token, limit);
 });
 
 const headerValues = (message: unknown, name: string) =>
