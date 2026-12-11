@@ -17,7 +17,7 @@ const TEMP_PREFIX = ".blob-tmp-";
 const DEFAULT_GC_MIN_AGE_MS = 5 * 60_000;
 const GC_LOCK_PERMITS = 64;
 
-const { O_CREAT, O_EXCL, O_NOFOLLOW = 0, O_RDONLY, O_WRONLY } = NodeFS.constants;
+const { O_CREAT, O_EXCL, O_NOFOLLOW = 0, O_NONBLOCK = 0, O_RDONLY, O_WRONLY } = NodeFS.constants;
 
 export class BlobInvalidHashError extends Schema.TaggedError<BlobInvalidHashError>()(
   "BlobInvalidHashError",
@@ -337,7 +337,7 @@ const make = Effect.fnUntraced(function* (rootDir: string) {
             let source: NodeFS.promises.FileHandle | undefined;
             let temp: NodeFS.promises.FileHandle | undefined;
             try {
-              source = await NodeFS.promises.open(sourcePath, O_RDONLY | O_NOFOLLOW);
+              source = await NodeFS.promises.open(sourcePath, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
               if (!(await source.stat()).isFile())
                 throw Object.assign(new Error("Not a regular file."), { code: "EINVAL" });
               temp = await NodeFS.promises.open(tempPath, O_WRONLY | O_CREAT | O_EXCL, 0o600);
