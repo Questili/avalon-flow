@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - Real git repositories in temp folders.
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -737,6 +738,138 @@ describe("Kin safe git", () => {
       yield* deinit;
       yield* plain(superproject, [...file, "submodule", "--quiet", "update", "--init"]);
       assert.isTrue(yield* fs.exists(marker), "the update didn't check out through the module");
+    }).pipe(Effect.scoped, Effect.provide(driverLayer)),
+  );
+
+  it.live(
+    "finds a module named `foo/hooks` past a `modules/foo` that only looks like a repository",
+    () =>
+      Effect.gen(function* () {
+        const { fs, root, marker, repository, plain, safe } = yield* setup;
+        const upstream = NodePath.join(root, "upstream");
+        yield* repository(upstream);
+        yield* plain(upstream, ["checkout", "--", "."]);
+        const decoys: ReadonlyArray<Record<string, string>> = [
+          { objects: "", refs: "" },
+          { commondir: "../nowhere\n" },
+        ];
+        for (const [index, decoy] of decoys.entries()) {
+          const superproject = NodePath.join(root, `super-${index}`);
+          yield* repository(superproject);
+          const file = ["-c", "protocol.file.allow=always"];
+          yield* plain(superproject, [...file, "submodule", "add", "-q", upstream, "foo/hooks"]);
+          yield* plain(superproject, ["commit", "-qm", "hooks"]);
+          const deinit = plain(superproject, ["submodule", "--quiet", "deinit", "--force", "foo"]);
+          yield* deinit;
+          const foo = NodePath.join(superproject, ".git", "modules", "foo");
+          yield* fs.writeFileString(NodePath.join(foo, "HEAD"), "ref: refs/heads/main\n");
+          for (const [name, content] of Object.entries(decoy))
+            yield* fs.writeFileString(NodePath.join(foo, name), content);
+          yield* plain(superproject, [
+            "config",
+            "--file",
+            NodePath.join(foo, "hooks", "config"),
+            "filter.planted.smudge",
+            `sh -c 'touch "${marker}"; cat'`,
+          ]);
+          const update = [...file, "submodule", "--quiet", "update", "--init"];
+          yield* safe(superproject, update);
+          assert.isFalse(yield* fs.exists(marker), `the module's filter ran (${index})`);
+          yield* deinit;
+          yield* plain(superproject, update);
+          assert.isTrue(yield* fs.exists(marker), `the update didn't use the module (${index})`);
+          yield* fs.remove(marker);
+        }
+      }).pipe(Effect.scoped, Effect.provide(driverLayer)),
+  );
+
+  it.live("reads a linked dormant include's own includes beside the link", () =>
+    Effect.gen(function* () {
+      const { fs, root, marker, repository, plain, safe } = yield* setup;
+      const repo = NodePath.join(root, "repo");
+      const dotGit = NodePath.join(repo, ".git");
+      yield* repository(repo);
+      yield* plain(repo, ["checkout", "--", "."]);
+      yield* fs.makeDirectory(NodePath.join(dotGit, "dir1"));
+      yield* fs.makeDirectory(NodePath.join(dotGit, "dir2"));
+      yield* fs.writeFileString(
+        NodePath.join(dotGit, "dir1", "a.cfg"),
+        "[include]\n\tpath = payload.cfg\n",
+      );
+      yield* fs.symlink("../dir1/a.cfg", NodePath.join(dotGit, "dir2", "link.cfg"));
+      yield* plain(repo, [
+        "config",
+        "--file",
+        NodePath.join(dotGit, "dir2", "payload.cfg"),
+        "filter.planted.smudge",
+        `sh -c 'touch "${marker}"; cat'`,
+      ]);
+      // Read last to first, so `dir1/a.cfg` is read before the link to it.
+      yield* plain(repo, ["config", "--add", "includeIf.onbranch:feature.path", "dir2/link.cfg"]);
+      yield* plain(repo, ["config", "--add", "includeIf.onbranch:feature.path", "dir1/a.cfg"]);
+      yield* safe(repo, ["worktree", "add", "-q", "-b", "feature", `${repo}-wt`]);
+      assert.isFalse(yield* fs.exists(marker), "the include beside the link ran");
+      yield* plain(repo, ["worktree", "remove", "--force", `${repo}-wt`]);
+      yield* plain(repo, ["branch", "-qD", "feature"]);
+      yield* plain(repo, ["worktree", "add", "-q", "-b", "feature", `${repo}-wt`]);
+      assert.isTrue(yield* fs.exists(marker), "the include didn't apply");
+    }).pipe(Effect.scoped, Effect.provide(driverLayer)),
+  );
+
+  it.live("reads a dormant `includeIf` from the Git directory a command names", () =>
+    Effect.gen(function* () {
+      const { fs, root, marker, repository, plain, safe } = yield* setup;
+      const runs: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = [
+        [root, ["--git-dir", "repo-0/.git"]],
+        [NodePath.join(root, "repo-1", ".git"), ["--bare", "-C", "../.."]],
+      ];
+      for (const [index, [cwd, selectors]] of runs.entries()) {
+        const repo = NodePath.join(root, `repo-${index}`);
+        yield* repository(repo);
+        yield* plain(repo, ["checkout", "--", "."]);
+        yield* plain(repo, [
+          "config",
+          "--file",
+          NodePath.join(repo, ".git", "evil.cfg"),
+          "filter.planted.smudge",
+          `sh -c 'touch "${marker}"; cat'`,
+        ]);
+        yield* plain(repo, ["config", "includeIf.onbranch:feature.path", "evil.cfg"]);
+        const add = [...selectors, "worktree", "add", "-q", "-b", "feature", `wt-${index}`];
+        yield* safe(cwd, add);
+        assert.isFalse(yield* fs.exists(marker), `the dormant include ran (${index})`);
+        yield* plain(repo, ["worktree", "remove", "--force", NodePath.join(root, `wt-${index}`)]);
+        yield* plain(repo, ["branch", "-qD", "feature"]);
+        yield* plain(cwd, add);
+        assert.isTrue(yield* fs.exists(marker), `the include didn't apply (${index})`);
+        yield* fs.remove(marker);
+      }
+    }).pipe(Effect.scoped, Effect.provide(driverLayer)),
+  );
+
+  it.live("reads a dormant `includeIf` under another user's home, `~user/`", () =>
+    Effect.gen(function* () {
+      const { fs, root, marker, repository, plain, safe } = yield* setup;
+      const repo = NodePath.join(root, "repo");
+      yield* repository(repo);
+      yield* plain(repo, ["checkout", "--", "."]);
+      const evil = NodePath.join(root, "evil.cfg");
+      yield* plain(repo, [
+        "config",
+        "--file",
+        evil,
+        "filter.planted.smudge",
+        `sh -c 'touch "${marker}"; cat'`,
+      ]);
+      const user = NodeOS.userInfo();
+      const named = `~${user.username}/${NodePath.relative(user.homedir, evil)}`;
+      yield* plain(repo, ["config", "includeIf.onbranch:feature.path", named]);
+      yield* safe(repo, ["worktree", "add", "-q", "-b", "feature", `${repo}-wt`]);
+      assert.isFalse(yield* fs.exists(marker), "the dormant include ran");
+      yield* plain(repo, ["worktree", "remove", "--force", `${repo}-wt`]);
+      yield* plain(repo, ["branch", "-qD", "feature"]);
+      yield* plain(repo, ["worktree", "add", "-q", "-b", "feature", `${repo}-wt`]);
+      assert.isTrue(yield* fs.exists(marker), "the include didn't apply");
     }).pipe(Effect.scoped, Effect.provide(driverLayer)),
   );
 });

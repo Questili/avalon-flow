@@ -279,7 +279,9 @@ export const kinSafeGit = Effect.gen(function* () {
         ? home === undefined
           ? undefined
           : path.join(home, entry.value.slice(2))
-        : path.resolve(path.dirname(file), entry.value);
+        : entry.value.startsWith("~")
+          ? undefined
+          : path.resolve(path.dirname(file), entry.value);
       if (included === undefined) return undefined;
       if (!files.has(included)) files.set(included, "optional");
     }
@@ -294,6 +296,26 @@ export const kinSafeGit = Effect.gen(function* () {
   const gitDirsUnder = Effect.fnUntraced(function* (folder: string) {
     const found: Array<string> = [];
     if (fs === undefined || path === undefined) return found;
+    const isDirectory = (folder: string) =>
+      fs.stat(folder).pipe(
+        Effect.map((info) => info.type === "Directory"),
+        Effect.orElseSucceed(() => false),
+      );
+    /** Its common dir (`commondir`, or itself) holds `objects` and `refs` folders. */
+    const holdsRepository = Effect.fnUntraced(function* (gitDir: string) {
+      let common = gitDir;
+      if (yield* fs.exists(path.join(gitDir, "commondir")).pipe(Effect.orElseSucceed(() => true))) {
+        const named = Option.getOrUndefined(
+          yield* fs.readFileString(path.join(gitDir, "commondir")).pipe(Effect.option),
+        )?.replace(/\r?\n$/, "");
+        if (!named) return false;
+        common = path.resolve(gitDir, named);
+      }
+      return (
+        (yield* isDirectory(path.join(common, "objects"))) &&
+        (yield* isDirectory(path.join(common, "refs")))
+      );
+    });
     const visited = new Set<string>();
     const pending = [folder];
     while (pending.length > 0) {
@@ -309,7 +331,7 @@ export const kinSafeGit = Effect.gen(function* () {
       const repository =
         next !== folder &&
         names.has("HEAD") &&
-        (names.has("commondir") || (names.has("objects") && names.has("refs"))) &&
+        (yield* holdsRepository(next)) &&
         VALID_HEAD.test(
           yield* fs.readFileString(path.join(next, "HEAD")).pipe(Effect.orElseSucceed(() => "")),
         );
@@ -423,7 +445,7 @@ export const kinSafeGit = Effect.gen(function* () {
    */
   const dormantIncludes = Effect.fnUntraced(function* <E>(
     entries: ReadonlyArray<ConfigEntry>,
-    top: string,
+    originsAt: string,
     home: string | undefined,
     cwd: string,
     env: NodeJS.ProcessEnv | undefined,
@@ -431,6 +453,18 @@ export const kinSafeGit = Effect.gen(function* () {
   ) {
     const found: Array<ConfigEntry> = [];
     if (fs === undefined || path === undefined) return found;
+    const realOf = (file: string) => fs.realPath(file).pipe(Effect.orElseSucceed(() => file));
+    /** `~user/…` as Git expands it, from the user's passwd entry; one it can't expand is refused. */
+    const userPath = (value: string) =>
+      list({
+        args: ["-c", `kin.path=${value}`, "config", "--type=path", "--get", "kin.path"],
+        cwd,
+        env,
+      }).pipe(
+        Effect.map((expanded) => expanded.replace(/\n$/, "")),
+        Effect.filterOrFail((expanded) => expanded.startsWith("/")),
+        Effect.orDie,
+      );
     const visited = new Set<string>();
     const pending = [...entries];
     while (pending.length > 0) {
@@ -442,15 +476,18 @@ export const kinSafeGit = Effect.gen(function* () {
         !entry.origin.startsWith("file:")
       )
         continue;
-      const origin = path.resolve(top, entry.origin.slice("file:".length));
+      const origin = path.resolve(originsAt, entry.origin.slice("file:".length));
       const target = entry.value.startsWith("~/")
         ? home === undefined
           ? undefined
           : path.join(home, entry.value.slice(2))
-        : path.resolve(path.dirname(origin), entry.value);
+        : entry.value.startsWith("~")
+          ? yield* userPath(entry.value)
+          : path.resolve(path.dirname(origin), entry.value);
       if (target === undefined) continue;
       if (!(yield* fs.exists(target).pipe(Effect.orElseSucceed(() => true)))) continue;
-      const real = yield* fs.realPath(target).pipe(Effect.orElseSucceed(() => target));
+      // Its own includes resolve against the folder it was named in, not the one a link leads to.
+      const real = `${yield* realOf(path.dirname(target))}\0${yield* realOf(target)}`;
       if (visited.has(real)) continue;
       visited.add(real);
       if (visited.size > MAX_INCLUDED_FILES)
@@ -494,13 +531,14 @@ export const kinSafeGit = Effect.gen(function* () {
       base.GIT_DIR === undefined &&
       base.GIT_WORK_TREE === undefined &&
       base.GIT_COMMON_DIR === undefined;
-    const at =
-      path === undefined
-        ? cwd
-        : selectors.reduce(
-            (folder, arg, index) => (index % 2 === 1 ? path.resolve(folder, arg) : folder),
-            cwd,
-          );
+    let at = cwd;
+    if (path !== undefined)
+      for (let index = 0; index < selectors.length; index++)
+        if (selectors[index] === "-C") at = path.resolve(at, selectors[++index]!);
+    // Git chdirs to the work tree it finds, but not for a Git directory it was given.
+    const givenGitDir =
+      base.GIT_DIR !== undefined ||
+      selectors.some((arg) => arg === "--git-dir" || arg.startsWith("--git-dir="));
     const key = [
       at,
       ...Object.entries(base).flatMap(([name, value]) =>
@@ -580,7 +618,7 @@ export const kinSafeGit = Effect.gen(function* () {
     }
     const read = submoduleEntries.length === 0 ? entries : [...entries, ...submoduleEntries];
     const top = path.resolve(at, located?.[2]?.trim() ?? "");
-    const dormant = yield* dormantIncludes(read, top, base.HOME, cwd, env, list);
+    const dormant = yield* dormantIncludes(read, givenGitDir ? at : top, base.HOME, cwd, env, list);
     const all = dormant.length === 0 ? read : [...read, ...dormant];
     const dotGit = path.join(at, ".git");
     if (
