@@ -13,10 +13,20 @@ import { kinIsDealKey } from "@t3tools/client-runtime/kin/kinDeals";
 import { KIN_PEOPLE_CHAT } from "@t3tools/client-runtime/kin/kinPeopleChat";
 import { kinAwayLine } from "@t3tools/client-runtime/kin/kinAway";
 import { kinAccessEndedCopy } from "@t3tools/client-runtime/kin/kinJoin";
-import { useKinAppShell, useKinOwnerLevel } from "./state/kinChatOnly";
+import {
+  useKinAccessEnded,
+  useKinAppShell,
+  useKinOwnerLevel,
+  useKinRevoked,
+} from "./state/kinChatOnly";
 import { environmentSession } from "../../state/session";
 import { KIN_ONLY } from "../../lib/kinOnly";
-import { KIN_ONLY_NO_HOST, KIN_ONLY_UNAUTHORIZED, KIN_ONLY_UNPAIRED } from "./kinOnlyCopy";
+import {
+  KIN_ONLY_NO_HOST,
+  KIN_ONLY_UNAUTHORIZED,
+  KIN_ONLY_UNPAIRED,
+  KIN_SIGNED_OUT,
+} from "./kinOnlyCopy";
 import { kinListRoute } from "./state/kinHome";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -1051,6 +1061,9 @@ function KinChatStateView(props: {
   const lost = state._tag === "gone" && state.reason === "not_found";
   const environmentId = props.environmentId;
   const lostDraft = useKinTaskDiscussWords().lostDraft;
+  const ended = useKinRevoked();
+  const teammateEnded = useKinAccessEnded();
+  const endedWords = useMessages();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host says this chat is gone for the reader (a task they no longer see): leave for the chat list, as a push into it must land there, and copy out what they were writing
   useEffect(() => {
     if (!lost) return;
@@ -1060,6 +1073,21 @@ function KinChatStateView(props: {
     if (rescued) Dialog.alert(lostDraft);
   }, [lost, navigation, environmentId, props.orgId, props.chatId, lostDraft]);
   const body = (() => {
+    // The host ended this phone's session: say so, not "offline" with a Reconnect that can't help.
+    if (environmentId !== null && ended.includes(environmentId)) {
+      const copy = teammateEnded.includes(environmentId) ? ACCESS_ENDED : KIN_SIGNED_OUT;
+      return (
+        <EmptyState
+          variant="plain"
+          title={endedWords(copy.title)}
+          detail={endedWords(copy.detail)}
+          actionLabel={endedWords(copy.action)}
+          onAction={() =>
+            navigation.navigate(copy === ACCESS_ENDED ? "KinJoin" : "SettingsEnvironmentNew")
+          }
+        />
+      );
+    }
     switch (state._tag) {
       case "loading":
         return null;
