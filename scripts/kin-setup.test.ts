@@ -99,7 +99,7 @@ describe("kin setup.sh agent fence", () => {
     expect(NodeFS.existsSync(NodePath.join(HOST_DIR, "kin-agent-firewall.service"))).toBe(false);
 
     const version = NodeFS.readFileSync(NodePath.join(HOST_DIR, "fence-version"), "utf8").trim();
-    expect(version).toContain("FENCE_VERSION=4");
+    expect(version).toContain("FENCE_VERSION=5");
     expect(version).toContain("FENCE_MCP_PORT=@T3CODE_PORT@");
 
     const slice = NodeFS.readFileSync(NodePath.join(HOST_DIR, "kin-agent.slice"), "utf8");

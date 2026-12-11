@@ -426,7 +426,7 @@ sync_agent_tools() {
 check_opt_runner_drift() {
   local build="$1" file
   [ -d "$AGENT_OPT_DIR" ] && [ -f "$build/ops/kin/agent/runner.ts" ] || return 0
-  for file in runner.ts client.ts protocol.ts internetRule.ts providers.ts inside.sh selftest.sh package.json package-lock.json; do
+  for file in runner.ts client.ts protocol.ts credentialProxy.ts internetRule.ts providers.ts inside.sh selftest.sh package.json package-lock.json; do
     [ -f "$build/ops/kin/agent/$file" ] || continue
     if [ ! -f "$AGENT_OPT_DIR/$file" ] || ! cmp -s "$build/ops/kin/agent/$file" "$AGENT_OPT_DIR/$file"; then
       say "agent runner files changed ($file); update the root-owned copy with: sudo git -C /root/kin-ops pull --ff-only && sudo /root/kin-ops/ops/kin/host/setup.sh"

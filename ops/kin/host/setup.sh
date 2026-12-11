@@ -128,6 +128,7 @@ RUNNER_FILES=(
   runner.ts
   client.ts
   protocol.ts
+  credentialProxy.ts
   internetRule.ts
   providers.ts
   inside.sh
