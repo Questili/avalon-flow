@@ -1002,8 +1002,9 @@ export function createKinWorkForm<D extends Draft, A>(options: {
 
 // Reading one client or project
 
-export type KinWorkReadState<A> =
+export type KinWorkReadState<A, S = never> =
   | { readonly _tag: "loading" }
+  | ([S] extends [never] ? never : { readonly _tag: "seeding"; readonly seed: S })
   | { readonly _tag: "gone" }
   /** `device`: this device's sign-in may not, whoever is using it (not the person's access). */
   | { readonly _tag: "refused"; readonly device?: true }
@@ -1020,12 +1021,20 @@ export type KinWorkReadState<A> =
  * A read with nothing held that the connection can't carry: it says neither loading nor failed,
  * since the page's one offline line already says why.
  */
-export const kinWorkReadUnreachable = (state: KinWorkReadState<unknown>, link: KinLink) =>
+export const kinWorkReadUnreachable = (state: KinWorkReadState<unknown, unknown>, link: KinLink) =>
   link === "offline" && (state._tag === "loading" || state._tag === "failed");
 
 export function kinWorkReadState<A>(
   result: AsyncResult.AsyncResult<A, unknown>,
-): KinWorkReadState<A> {
+): KinWorkReadState<A>;
+export function kinWorkReadState<A, S>(
+  result: AsyncResult.AsyncResult<A, unknown>,
+  seed: S | null,
+): KinWorkReadState<A, S>;
+export function kinWorkReadState<A, S = never>(
+  result: AsyncResult.AsyncResult<A, unknown>,
+  seed: S | null = null,
+): KinWorkReadState<A, S> {
   const failures = AsyncResult.isFailure(result) ? kinWorkFailuresOf(result.cause) : [];
   if (failures.some(kinWorkRefused))
     return failures.some(isKinAuthorizationError)
@@ -1035,8 +1044,9 @@ export function kinWorkReadState<A>(
     return { _tag: "gone" };
   const value = Option.getOrNull(AsyncResult.value(result));
   if (value !== null) return { _tag: "ready", value, stale: AsyncResult.isFailure(result) };
-  return AsyncResult.isFailure(result)
-    ? { _tag: "failed", cause: result.cause }
+  if (AsyncResult.isFailure(result)) return { _tag: "failed", cause: result.cause };
+  return seed !== null
+    ? ({ _tag: "seeding", seed } as KinWorkReadState<A, S>)
     : { _tag: "loading" };
 }
 

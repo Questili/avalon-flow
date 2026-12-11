@@ -11,6 +11,8 @@ import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useEffect, useRef, useState } from "react";
 
+import { environmentSessionGenerationAtom } from "../../state/runtime.ts";
+import { kinAccessMeAtom } from "../kinAccess.ts";
 import { runKinCommand } from "../kinRunCommand.ts";
 import {
   KIN_SEARCH_INITIAL,
@@ -21,6 +23,7 @@ import {
 } from "../kinDocs.ts";
 import type { KinFilesClient } from "../kinFilesClient.ts";
 import { kinListSend } from "../kinLists.ts";
+import { kinRowSeedsFor } from "../kinRowSeeds.ts";
 import { kinDocLabelAction } from "../kinTemplates.ts";
 import { kinWhatWeSellAnswer } from "../kinSetUp.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
@@ -120,6 +123,8 @@ export function makeKinDocsHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinDocsUse
     };
   }
 
+  const rowSeeds = kinRowSeedsFor(app.runtime);
+
   /** One doc at a version, kept current when the host says it changed. */
   /** `card`: the long draft card it was opened from, which reads it without the Docs place. */
   function useKinDoc(
@@ -138,7 +143,13 @@ export function makeKinDocsHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinDocsUse
         ...(card === null ? {} : { card }),
       },
     });
-    const state = kinDocState(useAtomValue(atom));
+    const viewer = useAtomValue(kinAccessMeAtom(app.runtime, environmentId))?.personId ?? null;
+    const sessionGen = useAtomValue(environmentSessionGenerationAtom(app.runtime, environmentId));
+    const seed =
+      version === null
+        ? rowSeeds.get({ environmentId, orgId, viewer, sessionGen }, "doc", key)
+        : null;
+    const state = kinDocState(useAtomValue(atom), seed);
     const rev = useFilesRev(target);
     const seen = useRef(rev);
     // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the open doc from the host again when Files says something this viewer sees changed

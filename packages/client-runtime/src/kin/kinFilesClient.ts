@@ -8,18 +8,21 @@ import type {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import * as Stream from "effect/Stream";
 
+import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type * as EnvironmentRegistry from "../connection/registry.ts";
 import { subscribe } from "../rpc/index.ts";
 import {
   createEnvironmentSubscriptionAtomFamily,
   environmentSessionGenerationAtom,
 } from "../state/runtime.ts";
-import { createKinQueryAtomFamily, createKinRpcCommand } from "./kinAccess.ts";
+import { createKinQueryAtomFamily, createKinRpcCommand, kinAccessMeAtom } from "./kinAccess.ts";
 import { kinGuardedRead } from "./kinClient.ts";
+import { kinDocSeedFromFile, kinRowSeedsFor } from "./kinRowSeeds.ts";
 import { resubscribeWhenKinReturns, retryWhileKinUnavailable } from "./kinStreams.ts";
+import { isKinChatError, kinWorkRefused } from "./kinWork.ts";
 
 /**
  * A Files read's refresh signal: null while nothing has been heard yet. The host counts changes
@@ -69,6 +72,7 @@ export function makeKinFilesClient<R, ER>(
     label: "kin:files:activity:read",
     tag: "kin.files.activity",
   });
+  const rowSeeds = kinRowSeedsFor(runtime);
   const readActivity = kinGuardedRead(activityRead);
   return {
     /**
@@ -86,7 +90,22 @@ export function makeKinFilesClient<R, ER>(
     list: createKinQueryAtomFamily(runtime, {
       label: "kin:files:list",
       execute: Effect.fn("KinFilesClient.list")(function* (input: KinFilesListInput) {
-        return yield* readList(input);
+        const registry = yield* AtomRegistry.AtomRegistry;
+        const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+        const environmentId = supervisor.target.environmentId;
+        const result = yield* readList(input);
+        const scope = {
+          environmentId,
+          orgId: input.orgId,
+          viewer: registry.get(kinAccessMeAtom(runtime, environmentId))?.personId ?? null,
+          sessionGen: registry.get(environmentSessionGenerationAtom(runtime, environmentId)),
+        };
+        for (const item of result.items) {
+          if (item.kind === "file") rowSeeds.put(scope, "file", item.id, item);
+          const docSeed = kinDocSeedFromFile(item);
+          if (docSeed !== null) rowSeeds.put(scope, "doc", docSeed.key, docSeed);
+        }
+        return result;
       }),
       staleTimeMs: 30_000,
       refreshTrigger: (target: {
@@ -98,7 +117,20 @@ export function makeKinFilesClient<R, ER>(
     item: createKinQueryAtomFamily(runtime, {
       label: "kin:files:item",
       execute: Effect.fn("KinFilesClient.item")(function* (input: KinFilesGetInput) {
-        return yield* readGet(input);
+        const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+        const environmentId = supervisor.target.environmentId;
+        return yield* readGet(input).pipe(
+          Effect.tapError((error) =>
+            Effect.sync(() => {
+              if (
+                "id" in input &&
+                (kinWorkRefused(error) || (isKinChatError(error) && error.reason === "not_found"))
+              ) {
+                rowSeeds.evict({ environmentId, orgId: input.orgId }, "file", input.id);
+              }
+            }),
+          ),
+        );
       }),
       staleTimeMs: 30_000,
       refreshTrigger: (target: {

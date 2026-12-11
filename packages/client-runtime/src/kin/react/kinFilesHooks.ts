@@ -13,7 +13,8 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import type { M } from "gt-i18n";
 import { useRef, useState } from "react";
 
-import { squashAtomCommandFailure } from "../../state/runtime.ts";
+import { environmentSessionGenerationAtom, squashAtomCommandFailure } from "../../state/runtime.ts";
+import { kinAccessMeAtom } from "../kinAccess.ts";
 import {
   KIN_FILES,
   kinFilesEmptied,
@@ -23,7 +24,9 @@ import {
   type KinFilesOutcome,
 } from "../kinFiles.ts";
 import type { KinFilesClient } from "../kinFilesClient.ts";
+import { kinRowSeedsFor } from "../kinRowSeeds.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
+import { kinWorkReadState } from "../kinWorkForms.ts";
 import type { KinHookApp } from "./kinHookApp.ts";
 import { kinSchedule } from "./kinWorkHooks.ts";
 
@@ -36,10 +39,13 @@ const SEARCH_WAIT_MS = 250;
 
 /** Files' hooks for one app: its files client, and the app's command runner. */
 export function makeKinFilesHooks<R, ER>(
-  app: Pick<KinHookApp<R, ER>, "useAtomCommand">,
+  app: Pick<KinHookApp<R, ER>, "useAtomCommand"> &
+    Partial<Pick<KinHookApp<R, ER>, "runtime" | "registry">>,
   files: KinFilesClient,
 ) {
-  const { useAtomCommand } = app;
+  const { useAtomCommand, registry, runtime } = app;
+  const rowSeeds = runtime === undefined ? null : kinRowSeedsFor(runtime);
+  const nullAtom = Atom.make<null>(null).pipe(Atom.keepAlive);
   /** Changes made from this app, so a search on screen asks again after one. */
   const changedAtom = Atom.make(0).pipe(Atom.keepAlive);
 
@@ -56,9 +62,27 @@ export function makeKinFilesHooks<R, ER>(
     return useAtomValue(files.list({ environmentId, input: { orgId, filedUnder } }));
   }
 
-  /** One item by id, with its path and where its bytes open. */
+  /** One item by id, with its path and where its bytes open, seeded from loaded folder rows. */
   function useKinFileItem({ environmentId, orgId }: KinScreenTarget, id: KinFileId) {
-    return useAtomValue(files.item({ environmentId, input: { orgId, id } }));
+    const atom = files.item({ environmentId, input: { orgId, id } });
+    const result = useAtomValue(atom);
+    const viewer =
+      useAtomValue(runtime === undefined ? nullAtom : kinAccessMeAtom(runtime, environmentId))
+        ?.personId ?? null;
+    const sessionGen = useAtomValue(
+      runtime === undefined ? nullAtom : environmentSessionGenerationAtom(runtime, environmentId),
+    );
+    const seed =
+      rowSeeds === null
+        ? null
+        : rowSeeds.get({ environmentId, orgId, viewer, sessionGen }, "file", id);
+    return {
+      state: kinWorkReadState(result, seed),
+      result,
+      refresh: () => {
+        registry?.refresh(atom);
+      },
+    };
   }
 
   /** One file's own Activity lines: its versions, each with who saved it (`kinFileVersions`). */

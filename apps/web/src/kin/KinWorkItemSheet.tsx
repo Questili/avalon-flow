@@ -24,7 +24,6 @@ import {
   kinWorkClientStays,
   kinWorkDayOf,
   kinWorkDueChoices,
-  kinWorkItemState,
   kinWorkItemView,
   kinWorkTitleCount,
   kinWorkTitleTooLong,
@@ -196,6 +195,7 @@ import {
   useKinPickerSearch,
   useKinPinnedEntryLook,
   useKinRecordLooked,
+  useKinWorkItem,
   useKinWorkItemWatch,
   useKinWorkPlace,
   type KinWorkChangesHandle,
@@ -265,15 +265,13 @@ export function KinWorkItemSheet(
   const { environmentId, orgId, itemKey } = props;
   const { state: changed, changes } = props.changes;
   const { names } = props.directory;
-  const itemAtom = kinClient.workItem({ environmentId, input: { orgId, key: itemKey } });
-  const result = useAtomValue(itemAtom);
+  const { state, refresh } = useKinWorkItem(props, itemKey, changed.answers[itemKey] ?? null);
   const canChange = useAtomValue(kinClient.workUpdate.permissionAtom(environmentId));
   const canGive = useAtomValue(kinClient.workAssign.permissionAtom(environmentId));
   const place = useKinWorkPlace(environmentId);
   const shell = useKinShell(environmentId);
   const ownerLevel = useKinOwnerLevel(environmentId);
   const now = new Date(useNowMinuteMs());
-  const state = kinWorkItemState(result, changed.answers[itemKey] ?? null);
   const pageVisible = useKinPageVisible();
   const readyItem = state._tag === "ready" ? state.item : null;
   const pinnedLookedAt = useKinPinnedEntryLook(readyItem);
@@ -404,6 +402,25 @@ export function KinWorkItemSheet(
                 </Frame.Title>
               }
             />
+          ) : state._tag === "seeding" ? (
+            <>
+              <Frame.Title>
+                {state.seed.kind === "record" ? state.seed.record.title : state.seed.task.title}
+              </Frame.Title>
+              <Frame.Description>
+                {(state.seed.kind === "record"
+                  ? [
+                      state.seed.record.key,
+                      state.seed.record.state,
+                      state.seed.record.party?.title ?? null,
+                      state.seed.record.project?.title ?? null,
+                    ]
+                  : [state.seed.task.key, state.seed.task.state]
+                )
+                  .filter((part): part is string => part !== null && part !== "")
+                  .join(" · ")}
+              </Frame.Description>
+            </>
           ) : (
             <>
               <Frame.Title>{state._tag === "gone" ? goneCopy.title : failedCopy.title}</Frame.Title>
@@ -413,12 +430,12 @@ export function KinWorkItemSheet(
             </>
           )}
         </Frame.Header>
-        {state._tag === "loading" ? (
+        {state._tag === "loading" || state._tag === "seeding" ? (
           <KinTaskLoadingBars noun={entryNoun} />
         ) : (
           <div className="flex flex-col items-start gap-3 px-6 pb-6">
             {state._tag === "failed" ? (
-              <Button size="sm" variant="outline" onClick={() => appAtomRegistry.refresh(itemAtom)}>
+              <Button size="sm" variant="outline" onClick={refresh}>
                 Retry
               </Button>
             ) : (

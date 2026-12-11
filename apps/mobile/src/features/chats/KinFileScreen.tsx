@@ -129,7 +129,7 @@ function KinFileView(
   const navigation = useNavigation();
   const m = useMessages();
   const { environmentId, orgId, fileId } = props;
-  const result = useKinFileItem(props, fileId);
+  const { state, result, refresh: refreshItem } = useKinFileItem(props, fileId);
   const held = Option.getOrNull(AsyncResult.value(result));
   const host = useKinHostAt(environmentId);
   const { names } = useKinWorkDirectory(props, true);
@@ -153,12 +153,22 @@ function KinFileView(
   }, []);
   const back = () => navigation.goBack();
   const { retry, reconnecting } = useKinRetry(environmentId);
-  const refresh = () =>
-    retry(() =>
-      appAtomRegistry.refresh(kinFiles.item({ environmentId, input: { orgId, id: fileId } })),
-    );
+  const refresh = () => retry(refreshItem);
 
   if (held === null) {
+    if (state._tag === "seeding") {
+      const seedRow = kinFileRow(state.seed, names, now, m);
+      const seedSubtitle = [seedRow.kind, seedRow.size].filter((one) => one !== "").join(" · ");
+      return (
+        <KinFileFrame
+          title={state.seed.name}
+          subtitle={seedSubtitle === "" ? null : seedSubtitle}
+          onBack={back}
+        >
+          <KinWorkLoading label={m(KIN_FILES.opening)} />
+        </KinFileFrame>
+      );
+    }
     const failure = AsyncResult.isFailure(result) ? kinFailure(result.cause, "") : null;
     const connected = host._tag === "host" && host.connected;
     return (

@@ -171,9 +171,29 @@ function KinClientStates(props: ClientTarget) {
     return <KinClientBody {...props} page={state.value} stale={state.stale} onRefresh={refresh} />;
   }
   return (
-    <KinWorkFrame title={KIN_CLIENTS.title} onBack={() => navigation.goBack()}>
+    <KinWorkFrame
+      title={state._tag === "seeding" ? state.seed.name : KIN_CLIENTS.title}
+      onBack={() => navigation.goBack()}
+    >
       {state._tag === "loading" ? (
         <KinWorkLoading label={kinSectionNamed(shell, "Loading client")} />
+      ) : state._tag === "seeding" ? (
+        <>
+          <View className="gap-1 px-1">
+            <View className="flex-row items-center gap-2">
+              <Text textRole="title" className="shrink">
+                {state.seed.name}
+              </Text>
+              {state.seed.sensitive ? <KinWorkPrivateMark /> : null}
+            </View>
+            <Text textRole="footnote" className="text-foreground-muted">
+              {[state.seed.key, state.seed.kind, ...(state.seed.tags ?? [])]
+                .filter((part) => part !== "")
+                .join(" · ")}
+            </Text>
+          </View>
+          <KinWorkLoading label={kinSectionNamed(shell, "Loading client")} />
+        </>
       ) : state._tag === "gone" ? (
         <EmptyState variant="plain" {...kinSectionNamedWords(shell, KIN_CLIENT_GONE)} />
       ) : state._tag === "refused" ? (

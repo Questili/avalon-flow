@@ -14,7 +14,10 @@ import type {
 } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 
+import { environmentSessionGenerationAtom } from "../../state/runtime.ts";
+import { kinAccessMeAtom } from "../kinAccess.ts";
 import { kinListSend, type KinListOutcome } from "../kinLists.ts";
+import { kinRowSeedsFor } from "../kinRowSeeds.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
 import { kinWorkReadState } from "../kinWorkForms.ts";
 import type { KinHookApp } from "./kinHookApp.ts";
@@ -51,10 +54,22 @@ export function makeKinDealsHooks<R, ER>(app: KinHookApp<R, ER>) {
     };
   }
 
+  const rowSeeds = kinRowSeedsFor(app.runtime);
+
   function useKinDealPage(target: KinScreenTarget, key: KinRecordKey) {
     const atom = dealAtom(target, key);
+    const viewer =
+      useAtomValue(kinAccessMeAtom(app.runtime, target.environmentId))?.personId ?? null;
+    const sessionGen = useAtomValue(
+      environmentSessionGenerationAtom(app.runtime, target.environmentId),
+    );
+    const seed = rowSeeds.get(
+      { environmentId: target.environmentId, orgId: target.orgId, viewer, sessionGen },
+      "deal",
+      key,
+    );
     return {
-      state: kinWorkReadState(useAtomValue(atom)),
+      state: kinWorkReadState(useAtomValue(atom), seed),
       refresh: () => registry.refresh(atom),
     };
   }

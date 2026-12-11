@@ -84,10 +84,12 @@ import { followStreamInEnvironment } from "../state/environmentStreams.ts";
 import {
   createEnvironmentQueryAtomFamily,
   createEnvironmentSubscriptionAtomFamily,
+  environmentSessionGenerationAtom,
 } from "../state/runtime.ts";
 import {
   createKinQueryAtomFamily,
   createKinRpcCommand,
+  kinAccessMeAtom,
   refreshKinAccessMe,
   retryKinAccess,
 } from "./kinAccess.ts";
@@ -96,6 +98,8 @@ import { readKinAskInPlace } from "./kinAskBlocks.ts";
 import { previousKinDay } from "./kinCacheDaily.ts";
 import { KIN_LIST_ACCEPT } from "./kinLists.ts";
 import { kinReachPairKey } from "./kinReach.ts";
+import { kinRowSeedsFor } from "./kinRowSeeds.ts";
+import { kinWorkRefused } from "./kinWork.ts";
 import type { KinChatState } from "./kinInboxModel.ts";
 import { KIN_MONEY_LIVE_LABEL, kinMoneyLiveStream } from "./kinMoneyStream.ts";
 import { KIN_OPEN_LIVE_LABEL, KIN_OPEN_SENSES, kinOpenLiveStream } from "./kinOpenStream.ts";
@@ -390,10 +394,39 @@ export function makeKinClient<R, ER>(
     tag: "kin.work.summary",
   });
   const readWorkSummary = kinGuardedRead(workSummaryRead);
+  const rowSeeds = kinRowSeedsFor(runtime);
+  const seedScopeOf = (environmentId: EnvironmentId, orgId: KinOrgId) => ({
+    environmentId,
+    orgId,
+    viewer: registry.get(kinAccessMeAtom(runtime, environmentId))?.personId ?? null,
+    sessionGen: registry.get(environmentSessionGenerationAtom(runtime, environmentId)),
+  });
+  const evictOnDenied = (
+    environmentId: EnvironmentId,
+    orgId: KinOrgId,
+    kind: "work" | "client" | "project" | "deal" | "doc",
+    key: string,
+    error: unknown,
+  ) => {
+    if (
+      kinWorkRefused(error) ||
+      (isKinChatError(error) && (error.reason === "not_found" || error.privateNow !== undefined))
+    ) {
+      rowSeeds.evict({ environmentId, orgId }, kind, key);
+    }
+  };
   const workListRead = createKinRpcCommand(runtime, {
     label: "kin:work:list:read",
     tag: "kin.work.list",
-    execute: kinWorkListLean,
+    execute: Effect.fn("KinClient.workList")(function* (input: KinWorkListInput) {
+      const environmentId = yield* currentEnvironmentId;
+      const result = yield* kinWorkListLean(input);
+      const scope = seedScopeOf(environmentId, input.orgId);
+      for (const record of result.records) {
+        rowSeeds.put(scope, "work", record.key, { kind: "record", record });
+      }
+      return result;
+    }),
   });
   const readWorkList = kinGuardedRead(workListRead);
   const workItemRead = createKinRpcCommand(runtime, {
@@ -529,18 +562,45 @@ export function makeKinClient<R, ER>(
   const workLive = createEnvironmentSubscriptionAtomFamily(runtime, {
     label: KIN_WORK_LABEL,
     subscribe: (input: KinWorkSubscribeInput) =>
-      kinWorkLiveStream(
-        input,
-        (summaryInput) =>
-          readWorkSummary(summaryInput).pipe(
-            Effect.provideService(AtomRegistry.AtomRegistry, registry),
-          ),
-        Stream.unwrap(
-          currentEnvironmentId.pipe(
-            Effect.map((environmentId) =>
+      Stream.unwrap(
+        currentEnvironmentId.pipe(
+          Effect.map((environmentId) => {
+            let lastEpoch: number | null = null;
+            let lastArrival = 0;
+            return kinWorkLiveStream(
+              input,
+              (summaryInput) =>
+                readWorkSummary(summaryInput).pipe(
+                  Effect.provideService(AtomRegistry.AtomRegistry, registry),
+                ),
               Stream.fromPubSub(workRetriesOf(environmentId, input.orgId)),
-            ),
-          ),
+            ).pipe(
+              Stream.tap((live) =>
+                Effect.sync(() => {
+                  const rows = live.rows;
+                  if (rows === null) return;
+                  if (lastEpoch !== null && rows.epoch !== lastEpoch) {
+                    rowSeeds.clearOrg(environmentId, input.orgId);
+                    lastArrival = 0;
+                  }
+                  lastEpoch = rows.epoch;
+                  const scope = seedScopeOf(environmentId, input.orgId);
+                  for (const entry of rows.entries.values()) {
+                    if (entry.arrival <= lastArrival) continue;
+                    if (entry.record === null) {
+                      rowSeeds.evict({ environmentId, orgId: input.orgId }, "any", entry.key);
+                    } else {
+                      rowSeeds.put(scope, "work", entry.record.key, {
+                        kind: "record",
+                        record: entry.record,
+                      });
+                    }
+                  }
+                  lastArrival = rows.arrival;
+                }),
+              ),
+            );
+          }),
         ),
       ),
   });
@@ -1338,7 +1398,28 @@ export function makeKinClient<R, ER>(
     inbox: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: KIN_INBOX_LABEL,
       subscribe: (input: Parameters<typeof kinInboxStream>[0]) =>
-        cached(kinInboxStream(input)).pipe(rereadLeadsOnChange),
+        Stream.unwrap(
+          currentEnvironmentId.pipe(
+            Effect.map((environmentId) =>
+              cached(kinInboxStream(input)).pipe(
+                rereadLeadsOnChange,
+                Stream.tap((synced) =>
+                  Effect.sync(() => {
+                    if (!synced.live) return;
+                    for (const chat of synced.value.chats) {
+                      if (chat.task === undefined) continue;
+                      const scope = seedScopeOf(environmentId, chat.orgId);
+                      rowSeeds.put(scope, "work", chat.task.key, {
+                        kind: "taskRef",
+                        task: chat.task,
+                      });
+                    }
+                  }),
+                ),
+              ),
+            ),
+          ),
+        ),
     }),
     chat: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: KIN_CHAT_LABEL,
@@ -1790,7 +1871,15 @@ export function makeKinClient<R, ER>(
     workItem: createKinQueryAtomFamily(runtime, {
       label: "kin:work:item",
       execute: Effect.fn("KinClient.workItem")(function* (input: KinWorkGetInput) {
-        return yield* readWorkItem(input);
+        const environmentId = yield* currentEnvironmentId;
+        return yield* readWorkItem(input).pipe(
+          Effect.tapError((error) =>
+            Effect.sync(() => {
+              if ("key" in input)
+                evictOnDenied(environmentId, input.orgId, "work", input.key, error);
+            }),
+          ),
+        );
       }),
       staleTimeMs: 30_000,
       // Reads again when the host can't say what changed; the screen's watch follows named changes.
@@ -1820,7 +1909,15 @@ export function makeKinClient<R, ER>(
     workClient: createKinQueryAtomFamily(runtime, {
       label: "kin:work:client",
       execute: Effect.fn("KinClient.workClient")(function* (input: KinPartyPageInput) {
-        return yield* readWorkClient(input);
+        const environmentId = yield* currentEnvironmentId;
+        return yield* readWorkClient(input).pipe(
+          Effect.tapError((error) =>
+            Effect.sync(() => {
+              if ("key" in input)
+                evictOnDenied(environmentId, input.orgId, "client", input.key, error);
+            }),
+          ),
+        );
       }),
       staleTimeMs: 30_000,
       // Reads again when the host can't say what changed; the screen's watch follows named changes.
@@ -1830,7 +1927,15 @@ export function makeKinClient<R, ER>(
     workProject: createKinQueryAtomFamily(runtime, {
       label: "kin:work:project",
       execute: Effect.fn("KinClient.workProject")(function* (input: KinProjectPageInput) {
-        return yield* readWorkProject(input);
+        const environmentId = yield* currentEnvironmentId;
+        return yield* readWorkProject(input).pipe(
+          Effect.tapError((error) =>
+            Effect.sync(() => {
+              if ("key" in input)
+                evictOnDenied(environmentId, input.orgId, "project", input.key, error);
+            }),
+          ),
+        );
       }),
       staleTimeMs: 30_000,
       // Reads again when the host can't say what changed; the screen's watch follows named changes.
@@ -1840,7 +1945,13 @@ export function makeKinClient<R, ER>(
     workDeals: createKinQueryAtomFamily(runtime, {
       label: "kin:work:deals",
       execute: Effect.fn("KinClient.workDeals")(function* (input: KinDealsInput) {
-        return yield* readWorkDeals(input);
+        const environmentId = yield* currentEnvironmentId;
+        const result = yield* readWorkDeals(input);
+        const scope = seedScopeOf(environmentId, input.orgId);
+        for (const deal of result.deals) {
+          rowSeeds.put(scope, "deal", deal.key, deal);
+        }
+        return result;
       }),
       staleTimeMs: 30_000,
       refreshTrigger: kinWorkRefreshOn(KIN_WORK_DEAL_LISTS),
@@ -1849,7 +1960,12 @@ export function makeKinClient<R, ER>(
     workDeal: createKinQueryAtomFamily(runtime, {
       label: "kin:work:deal",
       execute: Effect.fn("KinClient.workDeal")(function* (input: KinDealPageInput) {
-        return yield* readWorkDeal(input);
+        const environmentId = yield* currentEnvironmentId;
+        return yield* readWorkDeal(input).pipe(
+          Effect.tapError((error) =>
+            Effect.sync(() => evictOnDenied(environmentId, input.orgId, "deal", input.key, error)),
+          ),
+        );
       }),
       staleTimeMs: 30_000,
       refreshTrigger: kinWorkRefreshOn(KIN_WORK_DEAL_LISTS),
@@ -2074,7 +2190,15 @@ export function makeKinClient<R, ER>(
     doc: createKinQueryAtomFamily(runtime, {
       label: "kin:docs:doc",
       execute: Effect.fn("KinClient.doc")(function* (input: KinDocGetInput) {
-        return yield* readDoc(input);
+        const environmentId = yield* currentEnvironmentId;
+        return yield* readDoc(input).pipe(
+          Effect.tapError((error) =>
+            Effect.sync(() => {
+              if ("key" in input)
+                evictOnDenied(environmentId, input.orgId, "doc", input.key, error);
+            }),
+          ),
+        );
       }),
       staleTimeMs: 30_000,
     }),

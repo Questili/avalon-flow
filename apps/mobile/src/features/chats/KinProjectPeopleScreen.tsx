@@ -257,7 +257,7 @@ function KinProjectPeopleAdd(props: KinWorkTarget & { readonly projectKey: KinRe
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<KinWorkFormProblem | null>(null);
   if (state._tag !== "ready") {
-    return state._tag === "loading" ? (
+    return state._tag === "loading" || state._tag === "seeding" ? (
       <View className="items-center py-12">
         <AppActivityIndicator />
       </View>

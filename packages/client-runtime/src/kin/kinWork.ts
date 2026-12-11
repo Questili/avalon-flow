@@ -2053,8 +2053,9 @@ export function kinWorkAllDay(
 }
 
 /** What a screen showing one task shows. */
-export type KinWorkItemState =
+export type KinWorkItemState<S = never> =
   | { readonly _tag: "loading" }
+  | ([S] extends [never] ? never : { readonly _tag: "seeding"; readonly seed: S })
   | { readonly _tag: "gone" }
   | { readonly _tag: "failed" }
   | { readonly _tag: "ready"; readonly item: KinRecordDetail };
@@ -2066,7 +2067,17 @@ export type KinWorkItemState =
 export function kinWorkItemState(
   result: AsyncResult.AsyncResult<KinRecordDetail, unknown>,
   given: KinRecordDetail | null,
-): KinWorkItemState {
+): KinWorkItemState;
+export function kinWorkItemState<S>(
+  result: AsyncResult.AsyncResult<KinRecordDetail, unknown>,
+  given: KinRecordDetail | null,
+  seed: S | null,
+): KinWorkItemState<S>;
+export function kinWorkItemState<S = never>(
+  result: AsyncResult.AsyncResult<KinRecordDetail, unknown>,
+  given: KinRecordDetail | null,
+  seed: S | null = null,
+): KinWorkItemState<S> {
   const read = Option.getOrNull(AsyncResult.value(result));
   // A link or a project's note leaves `rev` alone: at the same `rev` the fresh read wins unless the
   // answer has seen more of the entry's changes (`seq`, links included).
@@ -2085,7 +2096,8 @@ export function kinWorkItemState(
   )
     return { _tag: "gone" };
   if (item !== null) return { _tag: "ready", item };
-  return AsyncResult.isFailure(result) ? { _tag: "failed" } : { _tag: "loading" };
+  if (AsyncResult.isFailure(result)) return { _tag: "failed" };
+  return seed !== null ? ({ _tag: "seeding", seed } as KinWorkItemState<S>) : { _tag: "loading" };
 }
 
 // Giving a task to someone

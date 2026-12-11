@@ -65,7 +65,6 @@ import {
   kinWorkAssignees,
   kinWorkClientStays,
   kinWorkHostClients,
-  kinWorkItemState,
   kinWorkItemView,
   kinWorkTitleCount,
   kinWorkTitleTooLong,
@@ -168,6 +167,7 @@ import {
   useKinWorkChanges,
   useKinWorkChoices,
   useKinWorkDirectory,
+  useKinWorkItem,
   useKinWorkItemWatch,
   useKinWorkPlace,
   type KinWorkTarget,
@@ -309,10 +309,9 @@ function KinWorkItemBody(props: ItemTarget) {
   const openDetail = useOpenWorkspaceDetail();
   const { environmentId, orgId, itemKey } = props;
   const openLinked = useKinOpenLinked(props);
-  const itemAtom = kinClient.workItem({ environmentId, input: { orgId, key: itemKey } });
   const { state: changed, changes } = useKinWorkChanges(props);
   const [stepDraft, setStepDraft] = useState("");
-  const state = kinWorkItemState(useAtomValue(itemAtom), useKinWorkAnswer(props, itemKey));
+  const { state, refresh } = useKinWorkItem(props, itemKey, useKinWorkAnswer(props, itemKey));
   useKinWorkItemWatch(
     props,
     itemKey,
@@ -342,7 +341,7 @@ function KinWorkItemBody(props: ItemTarget) {
     environmentId,
     orgId,
     itemKey,
-    onOpened: () => appAtomRegistry.refresh(itemAtom),
+    onOpened: refresh,
   });
   const host = useKinHostAt(environmentId);
   const insets = useSafeAreaInsets();
@@ -412,6 +411,28 @@ function KinWorkItemBody(props: ItemTarget) {
       <KinWorkFrame title={barTitle} onBack={back}>
         {state._tag === "loading" ? (
           <KinWorkLoading label={`Loading ${kinSectionNamed(shell, kind.noun)}`} />
+        ) : state._tag === "seeding" ? (
+          <>
+            <View className="gap-1 px-1">
+              <Text textRole="title">
+                {state.seed.kind === "record" ? state.seed.record.title : state.seed.task.title}
+              </Text>
+              <Text textRole="footnote" className="text-foreground-muted">
+                {(state.seed.kind === "record"
+                  ? [
+                      state.seed.record.key,
+                      state.seed.record.state,
+                      state.seed.record.party?.title ?? null,
+                      state.seed.record.project?.title ?? null,
+                    ]
+                  : [state.seed.task.key, state.seed.task.state]
+                )
+                  .filter((part): part is string => part !== null && part !== "")
+                  .join(" · ")}
+              </Text>
+            </View>
+            <KinWorkLoading label={`Loading ${kinSectionNamed(shell, kind.noun)}`} />
+          </>
         ) : state._tag === "gone" ? (
           <EmptyState
             variant="plain"
@@ -428,13 +449,7 @@ function KinWorkItemBody(props: ItemTarget) {
           <EmptyState
             variant="plain"
             {...failed}
-            action={
-              <Button
-                tone="secondary"
-                label={KIN_RETRY}
-                onPress={() => appAtomRegistry.refresh(itemAtom)}
-              />
-            }
+            action={<Button tone="secondary" label={KIN_RETRY} onPress={refresh} />}
           />
         )}
       </KinWorkFrame>
@@ -482,7 +497,7 @@ function KinWorkItemBody(props: ItemTarget) {
               environmentId,
               input: { orgId, key: itemKey, url, ...(name === "" ? {} : { name }) },
             }).then((outcome) => {
-              if (!linkFailed(outcome, KIN_TASK_LINK.notAdded)) appAtomRegistry.refresh(itemAtom);
+              if (!linkFailed(outcome, KIN_TASK_LINK.notAdded)) refresh();
             });
           },
         });
@@ -499,7 +514,7 @@ function KinWorkItemBody(props: ItemTarget) {
       onConfirm: () =>
         void removeLink({ environmentId, input: { orgId, key: itemKey, url: removeUrl } }).then(
           (outcome) => {
-            if (!linkFailed(outcome, KIN_TASK_LINK.notRemoved)) appAtomRegistry.refresh(itemAtom);
+            if (!linkFailed(outcome, KIN_TASK_LINK.notRemoved)) refresh();
           },
         ),
     });
@@ -620,7 +635,7 @@ function KinWorkItemBody(props: ItemTarget) {
   const moved = edit === null ? null : kinWorkEditMoved(edit, item);
   const saveEdit = async () => {
     if (saving || edit === null || edit.title.trim() === "") return;
-    if (await changes.saveEdit(item, names)) appAtomRegistry.refresh(itemAtom);
+    if (await changes.saveEdit(item, names)) refresh();
   };
   const briefBy = kinBriefBy(shown, names, now);
   const chip = kinRecordChip(shown, view, names, now);

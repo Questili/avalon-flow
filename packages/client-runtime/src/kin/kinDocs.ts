@@ -665,17 +665,25 @@ export type KinDocReadState =
   | { readonly _tag: "ready"; readonly doc: KinDocDetail; readonly stale: boolean };
 
 /** A doc's read: the reader's own draft an owner kept to owners only is private now, not gone. */
-export type KinDocState =
-  | KinWorkReadState<KinDocDetail>
+export type KinDocState<S = never> =
+  | KinWorkReadState<KinDocDetail, S>
   | { readonly _tag: "private"; readonly by: string };
 
-export function kinDocState(result: AsyncResult.AsyncResult<KinDocDetail, unknown>): KinDocState {
+export function kinDocState(result: AsyncResult.AsyncResult<KinDocDetail, unknown>): KinDocState;
+export function kinDocState<S>(
+  result: AsyncResult.AsyncResult<KinDocDetail, unknown>,
+  seed: S | null,
+): KinDocState<S>;
+export function kinDocState<S = never>(
+  result: AsyncResult.AsyncResult<KinDocDetail, unknown>,
+  seed: S | null = null,
+): KinDocState<S> {
   const kept = (AsyncResult.isFailure(result) ? kinWorkFailuresOf(result.cause) : []).find(
     (error) => isKinChatError(error) && error.privateNow !== undefined,
   );
   if (isKinChatError(kept) && kept.privateNow !== undefined)
     return { _tag: "private", by: kept.privateNow.by };
-  return kinWorkReadState(result);
+  return seed === null ? kinWorkReadState(result) : kinWorkReadState(result, seed);
 }
 
 export function kinDocExport(doc: Pick<KinDocDetail, "title" | "body" | "key">): {

@@ -60,7 +60,7 @@ function KinDealEditLoad(props: KinWorkTarget & { readonly dealKey: KinRecordKey
     return <KinDealEditForm {...target} page={state.value} directory={directory} />;
   return (
     <KinWorkFrame title={KIN_DEALS.editTitle(props.dealKey)} onClose={() => navigation.goBack()}>
-      {state._tag === "loading" ? (
+      {state._tag === "loading" || state._tag === "seeding" ? (
         <KinWorkLoading label="Loading deal" />
       ) : state._tag === "failed" ? (
         <KinLoadFailed title={KIN_DEALS.loadFailed} cause={state.cause} onRetry={refresh} />

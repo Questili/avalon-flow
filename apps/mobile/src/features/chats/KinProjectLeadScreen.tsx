@@ -91,7 +91,7 @@ function KinProjectLeadChoices(props: KinWorkTarget & { readonly projectKey: Kin
       />
     );
   if (state._tag !== "ready") {
-    return state._tag === "loading" ? (
+    return state._tag === "loading" || state._tag === "seeding" ? (
       <View className="items-center py-12">
         <AppActivityIndicator />
       </View>

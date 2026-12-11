@@ -19,13 +19,16 @@ import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useEffect, useState } from "react";
 
+import { environmentSessionGenerationAtom } from "../../state/runtime.ts";
 import { runKinCommand } from "../kinRunCommand.ts";
 import { kinAccessMeAtom } from "../kinAccess.ts";
+import { kinRowSeedsFor } from "../kinRowSeeds.ts";
 import { kinSectionNamed, kinSectionOn } from "../kinShell.ts";
 import { kinHostLink, type KinRouteHost } from "../kinHost.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
 import { kinInvitedPeople, kinOpenCountsFollower } from "../kinTeam.ts";
 import {
+  kinWorkItemState,
   kinWorkNames,
   kinWorkScreenState,
   kinWorkAnswerKept,
@@ -148,6 +151,7 @@ const noChoicesAtom: Atom.Atom<
 export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUses) {
   const { kinClient, registry, kinHostConnected } = app;
   const { useKinHostAt, catalogValueAtom } = uses;
+  const rowSeeds = kinRowSeedsFor(app.runtime);
   const clientLists = kinPagedKeeper<KinClientsFilter, KinPartyRow>();
   const projectLists = kinPagedKeeper<KinProjectsFilter, KinProjectRow>();
   const kinWorkLiveAtom = ({ environmentId, orgId }: KinScreenTarget) =>
@@ -161,6 +165,12 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
     kinWorkAnswersAtom(JSON.stringify([environmentId, orgId]));
   const viewerAtomOf = (environmentId: EnvironmentId) =>
     kinAccessMeAtom(app.runtime, environmentId);
+  const seedScopeOf = ({ environmentId, orgId }: KinScreenTarget) => ({
+    environmentId,
+    orgId,
+    viewer: registry.get(viewerAtomOf(environmentId))?.personId ?? null,
+    sessionGen: registry.get(environmentSessionGenerationAtom(app.runtime, environmentId)),
+  });
 
   function kinWorkAnswersOf(target: KinScreenTarget): KinWorkAnswers {
     const atom = answersAtomOf(target);
@@ -401,14 +411,19 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
           idOf: (row) => row.recordId,
           onChange,
           schedule: kinSchedule,
-          read: async (filter, page) =>
-            mapPage(
-              await runKinCommand(registry, kinClient.workClients, {
-                environmentId,
-                input: { ...kinClientsQuery(orgId, filter, elsewhere), ...page },
-              }),
-              (value) => ({ ...value, rows: value.parties }),
-            ),
+          read: async (filter, page) => {
+            const result = await runKinCommand(registry, kinClient.workClients, {
+              environmentId,
+              input: { ...kinClientsQuery(orgId, filter, elsewhere), ...page },
+            });
+            if (AsyncResult.isSuccess(result)) {
+              const scope = seedScopeOf({ environmentId, orgId });
+              for (const party of result.value.parties) {
+                rowSeeds.put(scope, "client", party.key, party);
+              }
+            }
+            return mapPage(result, (value) => ({ ...value, rows: value.parties }));
+          },
         }),
       seq,
       {
@@ -438,14 +453,19 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
           idOf: (row) => row.recordId,
           onChange,
           schedule: kinSchedule,
-          read: async (filter, page) =>
-            mapPage(
-              await runKinCommand(registry, kinClient.workProjects, {
-                environmentId,
-                input: { ...kinProjectsQuery(orgId, filter), ...page },
-              }),
-              (value) => ({ ...value, rows: value.projects }),
-            ),
+          read: async (filter, page) => {
+            const result = await runKinCommand(registry, kinClient.workProjects, {
+              environmentId,
+              input: { ...kinProjectsQuery(orgId, filter), ...page },
+            });
+            if (AsyncResult.isSuccess(result)) {
+              const scope = seedScopeOf({ environmentId, orgId });
+              for (const project of result.value.projects) {
+                rowSeeds.put(scope, "project", project.key, project);
+              }
+            }
+            return mapPage(result, (value) => ({ ...value, rows: value.projects }));
+          },
         }),
       seq,
       {
@@ -536,13 +556,50 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
     return value?.party.accountsForTax === true;
   }
 
+  /** One task or list entry, seeded from loaded list rows while its full detail loads. */
+  function useKinWorkItem(
+    target: KinScreenTarget,
+    key: KinRecordKey,
+    given: KinRecordDetail | null = null,
+  ) {
+    const atom = kinClient.workItem({
+      environmentId: target.environmentId,
+      input: { orgId: target.orgId, key },
+    });
+    const result = useAtomValue(atom);
+    const viewer = useKinViewer(app.runtime, target.environmentId);
+    const sessionGen = useAtomValue(
+      environmentSessionGenerationAtom(app.runtime, target.environmentId),
+    );
+    const seed = rowSeeds.get(
+      { environmentId: target.environmentId, orgId: target.orgId, viewer, sessionGen },
+      "work",
+      key,
+    );
+    const state = kinWorkItemState(result, given, seed);
+    return {
+      state,
+      result,
+      refresh: () => registry.refresh(atom),
+    };
+  }
+
   /** A client's page, kept current without reading it for changes that are someone else's. */
   function useKinClientPage(target: KinScreenTarget, key: KinRecordKey) {
     const atom = kinClient.workClient({
       environmentId: target.environmentId,
       input: { orgId: target.orgId, key },
     });
-    const state = kinWorkReadState(useAtomValue(atom));
+    const viewer = useKinViewer(app.runtime, target.environmentId);
+    const sessionGen = useAtomValue(
+      environmentSessionGenerationAtom(app.runtime, target.environmentId),
+    );
+    const seed = rowSeeds.get(
+      { environmentId: target.environmentId, orgId: target.orgId, viewer, sessionGen },
+      "client",
+      key,
+    );
+    const state = kinWorkReadState(useAtomValue(atom), seed);
     const value = state._tag === "ready" ? state.value : null;
     const [held, setHeld] = useState<{
       readonly of: KinPartyPage;
@@ -563,7 +620,16 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
       environmentId: target.environmentId,
       input: { orgId: target.orgId, key },
     });
-    const state = kinWorkReadState(useAtomValue(atom));
+    const viewer = useKinViewer(app.runtime, target.environmentId);
+    const sessionGen = useAtomValue(
+      environmentSessionGenerationAtom(app.runtime, target.environmentId),
+    );
+    const seed = rowSeeds.get(
+      { environmentId: target.environmentId, orgId: target.orgId, viewer, sessionGen },
+      "project",
+      key,
+    );
+    const state = kinWorkReadState(useAtomValue(atom), seed);
     const value = state._tag === "ready" ? state.value : null;
     const [held, setHeld] = useState<{
       readonly of: KinProjectPage;
@@ -693,6 +759,7 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
     useKinReinvited,
     useKinWorkZone,
     useKinWorkDirectory,
+    useKinWorkItem,
     useKinWorkItemWatch,
     useKinWorkPlace,
     useKinPagedList,

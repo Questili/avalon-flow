@@ -98,7 +98,7 @@ import { openDestination } from "./KinNotifications";
 import { KinLinkedGroups } from "./KinWorkItemSheet";
 import { KinWatchLine } from "./KinWatchLine";
 import { useKinPageVisible } from "./KinSinceLookedLine";
-import { KinWorkNotice, KinLoadFailed } from "./KinWorkParts";
+import { KinWorkNotice, KinLoadFailed, KinWorkPrivateMark } from "./KinWorkParts";
 import { kinClient } from "./kinClient";
 import { useNowMinuteMs } from "./useKinClock";
 import { useKinDoc, useKinDocAsk, useKinDocHistory } from "./useKinDocs";
@@ -415,6 +415,30 @@ export function KinDocPage(
             </Button>
           }
         />
+      ) : state._tag === "seeding" ? (
+        <div
+          className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-6 pt-8"
+          role="status"
+          aria-label="Loading doc"
+        >
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <h2 className="truncate text-xl font-semibold text-foreground">{state.seed.title}</h2>
+            {state.seed.sensitive === true ? <KinWorkPrivateMark /> : null}
+          </div>
+          <p className="text-sm text-muted-foreground">
+            {[
+              state.seed.key,
+              state.seed.party?.title ?? null,
+              state.seed.project?.title ?? null,
+              state.seed.latestSummary ?? null,
+            ]
+              .filter((part): part is string => part !== null && part !== "")
+              .join(" · ")}
+          </p>
+          <Skeleton className="mt-4 h-3.5 w-full" />
+          <Skeleton className="h-3.5 w-11/12" />
+          <Skeleton className="h-3.5 w-4/5" />
+        </div>
       ) : doc === null ? (
         <div
           className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-6 pt-8"

@@ -140,6 +140,30 @@ type PageProps = KinWorkTarget & {
 /** One project: how it is going and why, what is stuck, what is next, and its tasks. */
 export function KinWorkProjectPage(props: PageProps) {
   const { state, refresh } = useKinProjectPage(props, props.projectKey);
+  if (state._tag === "seeding") {
+    const { seed } = state;
+    const summary = [seed.key, seed.party?.title ?? null, seed.state !== "open" ? seed.state : null]
+      .filter((part): part is string => part !== null && part !== "")
+      .join(" · ");
+    return (
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-gutter-both">
+        <div
+          className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 pt-3 pb-8"
+          role="status"
+          aria-label="Loading project"
+        >
+          <div className="flex flex-col gap-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <h2 className="truncate text-lg font-medium text-foreground">{seed.name}</h2>
+              {seed.sensitive || seed.sensitiveInherited ? <KinWorkPrivateMark /> : null}
+            </div>
+            <p className="text-sm text-muted-foreground">{summary}</p>
+          </div>
+          <KinWorkRowSkeletons />
+        </div>
+      </div>
+    );
+  }
   if (state._tag === "loading")
     return (
       <div className="mx-auto w-full max-w-3xl p-4" role="status" aria-label="Loading project">

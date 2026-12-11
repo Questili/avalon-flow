@@ -232,9 +232,29 @@ function KinDocStates(props: DocTarget) {
   if (state._tag === "ready")
     return <KinDocBody {...props} doc={state.value} stale={state.stale} onRefresh={refresh} />;
   return (
-    <KinWorkFrame title="Doc" onBack={() => navigation.goBack()}>
+    <KinWorkFrame
+      title={state._tag === "seeding" ? state.seed.title : "Doc"}
+      onBack={() => navigation.goBack()}
+    >
       {state._tag === "loading" ? (
         <KinWorkLoading label="Loading doc" />
+      ) : state._tag === "seeding" ? (
+        <>
+          <View className="gap-1 px-1">
+            <Text textRole="title">{state.seed.title}</Text>
+            <Text textRole="footnote" className="text-foreground-muted">
+              {[state.seed.key, state.seed.party?.title ?? null, state.seed.project?.title ?? null]
+                .filter((part): part is string => part !== null && part !== "")
+                .join(" · ")}
+            </Text>
+            {state.seed.latestSummary ? (
+              <Text textRole="body" className="text-foreground-muted">
+                {state.seed.latestSummary}
+              </Text>
+            ) : null}
+          </View>
+          <KinWorkLoading label="Loading doc" />
+        </>
       ) : state._tag === "gone" ? (
         <EmptyState
           variant="plain"

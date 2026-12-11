@@ -130,7 +130,29 @@ export function KinDealPage(props: DealPageProps) {
         props.onClose();
       }}
     >
-      {state._tag === "loading" ? (
+      {state._tag === "seeding" ? (
+        <div className="flex flex-col gap-4 p-4" role="status" aria-label="Loading deal">
+          {offLine === null ? null : (
+            <p role="note" className="pe-12 text-sm text-muted-foreground">
+              {offLine}
+            </p>
+          )}
+          <div className="flex flex-col gap-1 pe-10">
+            <h2 className="text-lg font-medium text-foreground">{state.seed.title}</h2>
+            <p className="text-sm text-muted-foreground">
+              {[
+                state.seed.key,
+                state.seed.party.title,
+                state.seed.value === undefined ? null : kinMoneyText(state.seed.value),
+                state.seed.state !== "open" ? state.seed.state : null,
+              ]
+                .filter((part): part is string => part !== null && part !== "")
+                .join(" · ")}
+            </p>
+          </div>
+          <KinWorkRowSkeletons />
+        </div>
+      ) : state._tag === "loading" ? (
         <div className="p-4" role="status" aria-label="Loading deal">
           <KinWorkRowSkeletons />
         </div>

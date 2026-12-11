@@ -99,21 +99,14 @@ export function KinFileViewer(
 ) {
   const m = useMessages();
   const gt = useGT();
-  const result = useKinFileItem(props, props.fileId);
-  const held = Option.getOrNull(AsyncResult.value(result));
+  const { state, result, refresh } = useKinFileItem(props, props.fileId);
+  const held = state._tag === "ready" ? state.value : null;
   const [versions, setVersions] = useState(false);
   const [attempt, setAttempt] = useState(0);
   // The previewer's own actions sit in this header, not under a second "Attachment" row.
   const [actions, setActions] = useState<HTMLElement | null>(null);
   const open = held?.open ?? null;
   const bytes = useKinFileBytes(props, open, held?.item.changedAt ?? "", attempt);
-  const refresh = () =>
-    appAtomRegistry.refresh(
-      kinFiles.item({
-        environmentId: props.environmentId,
-        input: { orgId: props.orgId, id: props.fileId },
-      }),
-    );
 
   const back =
     props.onBack === null ? null : (
@@ -121,6 +114,32 @@ export function KinFileViewer(
         <ArrowLeftIcon />
       </Button>
     );
+
+  if (state._tag === "seeding") {
+    const { seed } = state;
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div className="flex items-center gap-2 border-b border-border px-2 py-1.5">
+          {back}
+          <h2 className="min-w-0 flex-1 truncate px-1 text-sm font-medium text-foreground">
+            {seed.name}
+          </h2>
+        </div>
+        {seed.untrusted === true ? (
+          <p className="border-b border-border/60 px-4 py-1.5 text-xs text-muted-foreground">
+            {m(KIN_FILES.fromOutsideNote)}
+            {seed.afterReading === undefined
+              ? null
+              : ` ${m(KIN_FILES.savedAfterReading(seed.afterReading))}`}
+          </p>
+        ) : null}
+        <div className="flex flex-1 items-center justify-center p-6" role="status">
+          <Spinner className="size-4" />
+          <span className="sr-only">{m(KIN_FILES.opening)}</span>
+        </div>
+      </div>
+    );
+  }
 
   if (held === null) {
     const failure = AsyncResult.isFailure(result) ? kinFailure(result.cause, "") : null;

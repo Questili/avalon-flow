@@ -27,6 +27,7 @@ export const {
   useKinProfileResult,
   useKinReinvited,
   useKinWorkDirectory,
+  useKinWorkItem,
   useKinWorkItemWatch,
   useKinWorkPlace,
   useKinPagedList,
