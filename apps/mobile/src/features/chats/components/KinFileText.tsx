@@ -20,11 +20,12 @@ import { KinWorkLoading } from "./KinWorkPieces";
  */
 export function KinFileText(props: FileText) {
   const [attempt, setAttempt] = useState(0);
-  const retry = useKinRetry(props.environmentId);
+  const { retry, reconnecting } = useKinRetry(props.environmentId);
   return (
     <KinFileTextRead
       key={attempt}
       {...props}
+      retrying={reconnecting}
       onRetry={() => retry(() => setAttempt((one) => one + 1))}
     />
   );
@@ -37,7 +38,9 @@ type FileText = {
   readonly reads: "markdown" | "text";
 };
 
-function KinFileTextRead(props: FileText & { readonly onRetry: () => void }) {
+function KinFileTextRead(
+  props: FileText & { readonly onRetry: () => void; readonly retrying: boolean },
+) {
   const m = useMessages();
   const styles = useMarkdownPreviewStyles();
   const openLink = useOpenPullRequest();
@@ -53,7 +56,14 @@ function KinFileTextRead(props: FileText & { readonly onRetry: () => void }) {
   }, [environmentId, url]);
   if (text === null) return <KinWorkLoading label={props.name} />;
   if (text === "failed")
-    return <KinLoadFailed title={m(KIN_FILES.openFailed)} cause={null} onRetry={props.onRetry} />;
+    return (
+      <KinLoadFailed
+        title={m(KIN_FILES.openFailed)}
+        cause={null}
+        onRetry={props.onRetry}
+        retrying={props.retrying}
+      />
+    );
   return (
     <View className="rounded-2xl bg-grouped-card p-4">
       {props.reads === "markdown" ? (

@@ -33,6 +33,7 @@ const { state } = vi.hoisted(() => ({
     fileText: "" as string,
     shareSays: null as string | null,
     reconnected: 0,
+    reconnecting: false,
     done: null as unknown,
     undoAsks: false,
     undoPlans: [] as Array<string | undefined>,
@@ -170,10 +171,13 @@ vi.mock("./state/useKinWork", () => ({
 vi.mock("./state/useKinHost", () => ({ useKinHostAt: () => state.host }));
 // As the chat's Reconnect: off the host, a retry reconnects first, then reads.
 vi.mock("./state/useKinReconnect", () => ({
-  useKinRetry: () => (read: () => void) => {
-    if (state.host.connected !== true) state.reconnected += 1;
-    read();
-  },
+  useKinRetry: () => ({
+    retry: (read: () => void) => {
+      if (state.host.connected !== true) state.reconnected += 1;
+      read();
+    },
+    reconnecting: state.reconnecting,
+  }),
 }));
 vi.mock("./state/kinChatOnly", () => ({ kinPlacesAtom: () => ({ read: "places" }) }));
 vi.mock("./state/useKinMoney", () => ({
@@ -241,7 +245,7 @@ vi.mock("../../components/ui/FilePreviewModal", () => ({
 }));
 vi.mock("../../components/ui/ListRow", () => ({
   ListRow: (props: Props) => (
-    <button type="button" data-row="" onClick={press(props)}>
+    <button type="button" data-row="" disabled={props.disabled === true} onClick={press(props)}>
       {String(props.label)}
     </button>
   ),
@@ -275,7 +279,11 @@ vi.mock("../../components/ui/Notice", () => ({
     <>
       <p role="alert">{String(message)}</p>
       {action === undefined ? null : (
-        <button type="button" onClick={(action as { onPress: () => void }).onPress}>
+        <button
+          type="button"
+          disabled={(action as { pending?: boolean }).pending === true}
+          onClick={(action as { onPress: () => void }).onPress}
+        >
           {(action as { label: string }).label}
         </button>
       )}
@@ -402,6 +410,7 @@ afterEach(async () => {
   state.fileText = "";
   state.shareSays = null;
   state.reconnected = 0;
+  state.reconnecting = false;
   state.done = null;
   state.undoAsks = false;
   state.undoPlans = [];
@@ -753,6 +762,42 @@ describe("Try again in Files while the host is away", () => {
     await click(screen, "Try again");
     expect(state.reconnected).toBe(1);
     expect(state.shared).toEqual(["a.png", "a.png"]);
+  });
+});
+
+describe("Try again while it reconnects", () => {
+  // The review: off the host, Try again showed nothing for up to 20 s, and a second tap on Share
+  // or save started a second share.
+  it("shows Try again busy and takes no second tap on Share or save", async () => {
+    state.host = { _tag: "host", connected: false };
+    const { AsyncResult } = await import("effect/reactivity");
+    const open = {
+      url: "/api/kin/files/org-1/F-2",
+      name: "a.png",
+      mimeType: "image/png",
+      bytes: 30 * 1024 * 1024,
+    };
+    state.item = { item: item({ name: "a.png" }), path: [], open };
+    state.lines = { changes: [line({ id: "b0/make/F-2", batchId: "b0", op: "make" })] };
+    state.answer = AsyncResult.success({ open });
+    state.shareSays = "Couldn't open that file.";
+    const screen = await render(
+      <KinFileScreen
+        route={{ params: { environmentId: "env-1", orgId: "org-1", file: "F-2" } } as never}
+      />,
+    );
+    await click(screen, "Share or save");
+    state.reconnecting = true;
+    await unmount?.();
+    const again = await render(
+      <KinFileScreen
+        route={{ params: { environmentId: "env-1", orgId: "org-1", file: "F-2" } } as never}
+      />,
+    );
+    const share = [...again.querySelectorAll("button")].find(
+      (one) => one.textContent === "Share or save",
+    );
+    expect(share?.disabled).toBe(true);
   });
 });
 

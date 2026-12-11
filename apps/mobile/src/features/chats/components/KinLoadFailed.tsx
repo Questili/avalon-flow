@@ -17,6 +17,8 @@ export function KinLoadFailed(props: {
   /** The failure: an error, a Cause or a failed AsyncResult; unknown reads as the connection. */
   readonly cause: unknown;
   readonly onRetry: () => void;
+  /** Try again is already reconnecting: shown busy. */
+  readonly retrying?: boolean;
   /** `sheet`: Try again right under the heading, for a half-height sheet's first view. */
   readonly variant?: "card" | "plain" | "sheet";
 }) {
@@ -31,7 +33,13 @@ export function KinLoadFailed(props: {
         </Text>
         {failure.retry ? (
           <View className="self-start">
-            <Button tone="secondary" label={KIN_RETRY} onPress={props.onRetry} />
+            <Button
+              tone="secondary"
+              label={KIN_RETRY}
+              loading={props.retrying === true}
+              disabled={props.retrying === true}
+              onPress={props.onRetry}
+            />
           </View>
         ) : null}
         <Text textRole="footnote" className="font-sans leading-relaxed text-foreground-muted">
@@ -45,7 +53,17 @@ export function KinLoadFailed(props: {
       title={props.title}
       detail={failure.text.trim()}
       {...(failure.retry
-        ? { action: <Button tone="secondary" label={KIN_RETRY} onPress={props.onRetry} /> }
+        ? {
+            action: (
+              <Button
+                tone="secondary"
+                label={KIN_RETRY}
+                loading={props.retrying === true}
+                disabled={props.retrying === true}
+                onPress={props.onRetry}
+              />
+            ),
+          }
         : {})}
     />
   );

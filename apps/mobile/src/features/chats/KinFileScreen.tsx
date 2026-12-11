@@ -140,7 +140,7 @@ function KinFileView(props: KinWorkTarget & { readonly fileId: KinFileId }) {
     return () => current.abort();
   }, []);
   const back = () => navigation.goBack();
-  const retry = useKinRetry(environmentId);
+  const { retry, reconnecting } = useKinRetry(environmentId);
   const refresh = () =>
     retry(() =>
       appAtomRegistry.refresh(kinFiles.item({ environmentId, input: { orgId, id: fileId } })),
@@ -170,6 +170,7 @@ function KinFileView(props: KinWorkTarget & { readonly fileId: KinFileId }) {
             title={m(KIN_FILES.openFailed)}
             cause={AsyncResult.isFailure(result) ? result.cause : null}
             onRetry={refresh}
+            retrying={reconnecting}
           />
         )}
       </KinFileFrame>
@@ -262,6 +263,7 @@ function KinFileView(props: KinWorkTarget & { readonly fileId: KinFileId }) {
                 action: {
                   label: KIN_RETRY,
                   onPress: () => retry(() => void (again === "share" ? share() : view())),
+                  pending: reconnecting,
                 },
               })}
         />
@@ -301,14 +303,14 @@ function KinFileView(props: KinWorkTarget & { readonly fileId: KinFileId }) {
               icon={open.mimeType.startsWith("image/") ? "photo" : "doc.text"}
               label={item.name}
               {...(subtitle === "" ? {} : { description: subtitle })}
-              disabled={busy}
+              disabled={busy || reconnecting}
               onPress={() => void (cantDraw || tooLarge ? share() : view())}
             />
           )}
           <ListRow
             icon="square.and.arrow.up"
             label={m(KIN_FILES.share)}
-            disabled={busy}
+            disabled={busy || reconnecting}
             onPress={() => void share()}
           />
         </ListSection>
@@ -395,7 +397,7 @@ function KinFileVersions(
     readonly tone: "default" | "danger";
     readonly text: string;
   } | null>(null);
-  const retry = useKinRetry(props.environmentId);
+  const { retry, reconnecting } = useKinRetry(props.environmentId);
   const refresh = () =>
     retry(() =>
       appAtomRegistry.refresh(
@@ -426,6 +428,7 @@ function KinFileVersions(
               title={m(KIN_FILES.historyFailed)}
               cause={result.cause}
               onRetry={refresh}
+              retrying={reconnecting}
             />
           </View>
         ) : (
@@ -464,7 +467,7 @@ function KinFileVersions(
                     label={m(KIN_FILES.bringBack)}
                     accessibilityLabel={`${m(KIN_FILES.bringBack)}: ${version.who}, ${version.when}`}
                     loading={busy}
-                    disabled={busy}
+                    disabled={busy || reconnecting}
                     onPress={() => void bringBack(version)}
                   />
                 ) : undefined

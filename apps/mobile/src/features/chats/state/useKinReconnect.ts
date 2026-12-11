@@ -95,14 +95,25 @@ export function useKinReconnect(environmentId: EnvironmentId | null): {
  * A page's Try again: off the host, it first reconnects as the Offline notice's Reconnect does,
  * then reads again, so a retry after the host is back doesn't wait out the supervisor's backoff.
  */
-export function useKinRetry(environmentId: EnvironmentId): (read: () => void) => void {
+export function useKinRetry(environmentId: EnvironmentId): {
+  readonly retry: (read: () => void) => void;
+  /** Reconnecting for a Try again: show it busy; another tap meanwhile does nothing. */
+  readonly reconnecting: boolean;
+} {
   const run = useAtomCommand(kinReconnect, { reportFailure: false });
   const host = useKinHostAt(environmentId);
   const connected = host._tag === "host" && host.connected;
-  return (read) => {
+  const [reconnecting, setReconnecting] = useState(false);
+  const retry = (read: () => void) => {
+    if (reconnecting) return;
     if (connected) return read();
-    void run(environmentId).then(read);
+    setReconnecting(true);
+    void run(environmentId).then(() => {
+      setReconnecting(false);
+      read();
+    });
   };
+  return { retry, reconnecting };
 }
 
 /** A computer this phone holds, with the team and person Kin last knew there. */

@@ -220,7 +220,7 @@ export function KinFilesPage(
       ? done
       : null;
 
-  const retry = useKinRetry(environmentId);
+  const { retry, reconnecting } = useKinRetry(environmentId);
   const refresh = () => retry(() => appAtomRegistry.refresh(listAtom));
   const report = (outcome: KinFilesOutcome) => setProblem(kinFilesReportDone(props, outcome));
   const push = (params: Omit<KinFilesParams, "environmentId" | "orgId">) => {
@@ -388,6 +388,7 @@ export function KinFilesPage(
         title={m(trash ? KIN_FILES.trashLoadFailed : KIN_FILES.loadFailed)}
         cause={result.cause}
         onRetry={refresh}
+        retrying={reconnecting}
       />
     ) : listed === null ? (
       <KinWorkLoading label={m(KIN_FILES.loading)} />

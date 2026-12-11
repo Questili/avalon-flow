@@ -228,7 +228,7 @@ function KinDocStates(props: DocTarget) {
   const m = useMessages();
   const navigation = useNavigation();
   const { state, refresh } = useKinDoc(props, props.docKey, props.version, props.card ?? null);
-  const retry = useKinRetry(props.environmentId);
+  const { retry, reconnecting } = useKinRetry(props.environmentId);
   if (state._tag === "ready")
     return <KinDocBody {...props} doc={state.value} stale={state.stale} onRefresh={refresh} />;
   return (
@@ -253,7 +253,15 @@ function KinDocStates(props: DocTarget) {
         <EmptyState
           variant="plain"
           {...KIN_DOCS.failed}
-          action={<Button tone="secondary" label={KIN_RETRY} onPress={() => retry(refresh)} />}
+          action={
+            <Button
+              tone="secondary"
+              label={KIN_RETRY}
+              loading={reconnecting}
+              disabled={reconnecting}
+              onPress={() => retry(refresh)}
+            />
+          }
         />
       )}
     </KinWorkFrame>
