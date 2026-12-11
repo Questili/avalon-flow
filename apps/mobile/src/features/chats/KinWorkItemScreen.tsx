@@ -409,28 +409,28 @@ function KinWorkItemBody(props: ItemTarget) {
     const failed = kinSectionNamedWords(shell, kinWorkItemFailed(itemKey));
     return (
       <KinWorkFrame title={barTitle} onBack={back}>
-        {state._tag === "loading" ? (
-          <KinWorkLoading label={`Loading ${kinSectionNamed(shell, kind.noun)}`} />
-        ) : state._tag === "seeding" ? (
+        {state._tag === "loading" || state._tag === "seeding" ? (
           <>
-            <View className="gap-1 px-1">
-              <Text textRole="title">
-                {state.seed.kind === "record" ? state.seed.record.title : state.seed.task.title}
-              </Text>
-              <Text textRole="footnote" className="text-foreground-muted">
-                {(state.seed.kind === "record"
-                  ? [
-                      state.seed.record.key,
-                      state.seed.record.state,
-                      state.seed.record.party?.title ?? null,
-                      state.seed.record.project?.title ?? null,
-                    ]
-                  : [state.seed.task.key, state.seed.task.state]
-                )
-                  .filter((part): part is string => part !== null && part !== "")
-                  .join(" · ")}
-              </Text>
-            </View>
+            {state._tag === "seeding" ? (
+              <View className="gap-1 px-1">
+                <Text textRole="title">
+                  {state.seed.kind === "record" ? state.seed.record.title : state.seed.task.title}
+                </Text>
+                <Text textRole="footnote" className="text-foreground-muted">
+                  {(state.seed.kind === "record"
+                    ? [
+                        state.seed.record.key,
+                        state.seed.record.state,
+                        state.seed.record.party?.title ?? null,
+                        state.seed.record.project?.title ?? null,
+                      ]
+                    : [state.seed.task.key, state.seed.task.state]
+                  )
+                    .filter((part): part is string => part !== null && part !== "")
+                    .join(" · ")}
+                </Text>
+              </View>
+            ) : null}
             <KinWorkLoading label={`Loading ${kinSectionNamed(shell, kind.noun)}`} />
           </>
         ) : state._tag === "gone" ? (

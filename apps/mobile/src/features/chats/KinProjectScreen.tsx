@@ -193,25 +193,25 @@ function KinProjectStates(props: ProjectTarget) {
           {...KIN_PROJECT_FAILED}
           action={<Button tone="secondary" label={KIN_RETRY} onPress={refresh} />}
         />
-      ) : state._tag === "seeding" ? (
+      ) : (
         <>
-          <View className="gap-1 px-1">
-            <View className="flex-row items-center gap-2">
-              <Text textRole="title" className="shrink">
-                {state.seed.name}
+          {state._tag === "seeding" ? (
+            <View className="gap-1 px-1">
+              <View className="flex-row items-center gap-2">
+                <Text textRole="title" className="shrink">
+                  {state.seed.name}
+                </Text>
+                {state.seed.sensitive ? <KinWorkPrivateMark /> : null}
+              </View>
+              <Text textRole="footnote" className="text-foreground-muted">
+                {[state.seed.key, state.seed.party?.title ?? null, state.seed.state]
+                  .filter((part): part is string => part !== null && part !== "")
+                  .join(" · ")}
               </Text>
-              {state.seed.sensitive ? <KinWorkPrivateMark /> : null}
             </View>
-            <Text textRole="footnote" className="text-foreground-muted">
-              {[state.seed.key, state.seed.party?.title ?? null, state.seed.state]
-                .filter((part): part is string => part !== null && part !== "")
-                .join(" · ")}
-            </Text>
-          </View>
+          ) : null}
           <KinWorkLoading label="Loading project" />
         </>
-      ) : (
-        <KinWorkLoading label="Loading project" />
       )}
     </KinWorkFrame>
   );

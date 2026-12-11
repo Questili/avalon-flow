@@ -113,23 +113,23 @@ function KinDealStates(props: DealTarget) {
       title={state._tag === "seeding" ? state.seed.title : KIN_DEALS.title}
       onBack={() => navigation.goBack()}
     >
-      {state._tag === "loading" ? (
-        <KinWorkLoading label="Loading deal" />
-      ) : state._tag === "seeding" ? (
+      {state._tag === "loading" || state._tag === "seeding" ? (
         <>
-          <View className="gap-1 px-1">
-            <Text textRole="title">{state.seed.title}</Text>
-            <Text textRole="footnote" className="text-foreground-muted">
-              {[
-                state.seed.key,
-                state.seed.party?.title ?? null,
-                state.seed.value ? kinMoneyText(state.seed.value) : null,
-                state.seed.state,
-              ]
-                .filter((part): part is string => part !== null && part !== "")
-                .join(" · ")}
-            </Text>
-          </View>
+          {state._tag === "seeding" ? (
+            <View className="gap-1 px-1">
+              <Text textRole="title">{state.seed.title}</Text>
+              <Text textRole="footnote" className="text-foreground-muted">
+                {[
+                  state.seed.key,
+                  state.seed.party?.title ?? null,
+                  state.seed.value ? kinMoneyText(state.seed.value) : null,
+                  state.seed.state,
+                ]
+                  .filter((part): part is string => part !== null && part !== "")
+                  .join(" · ")}
+              </Text>
+            </View>
+          ) : null}
           <KinWorkLoading label="Loading deal" />
         </>
       ) : state._tag === "failed" ? (

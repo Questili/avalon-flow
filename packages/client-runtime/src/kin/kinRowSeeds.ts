@@ -3,8 +3,6 @@ import type {
   KinChatTaskRef,
   KinDealRow,
   KinDocKind,
-  KinDocListRow,
-  KinDocRow,
   KinFileId,
   KinFileItem,
   KinOrgId,
@@ -57,7 +55,7 @@ export interface KinRowSeedScope {
   readonly sessionGen?: number | null;
 }
 
-export const KIN_ROW_SEED_CAP = 200;
+const KIN_ROW_SEED_CAP = 200;
 
 const KIN_ROW_SEED_KINDS: ReadonlyArray<KinRowSeedKind> = [
   "work",
@@ -78,24 +76,6 @@ export function kinDocSeedFromFile(item: KinFileItem): KinDocSeed | null {
     sensitive: item.audience === "owners" || item.narrower === true,
     ...(item.doc.whatWeSell === true ? { whatWeSell: true } : {}),
     ...(item.trashed !== undefined ? { archived: true } : {}),
-  };
-}
-
-/** Extracts a doc seed from a doc list row. */
-export function kinDocSeedFromRow(row: KinDocRow | KinDocListRow): KinDocSeed {
-  return {
-    key: row.key,
-    title: row.title,
-    updatedAt: row.updatedAt,
-    sensitive: row.sensitive || row.sensitiveInherited === true,
-    ...(row.whatWeSell === true ? { whatWeSell: true } : {}),
-    ...(row.archived ? { archived: true } : {}),
-    owner: row.owner,
-    ...(row.party === undefined ? {} : { party: row.party }),
-    ...(row.project === undefined ? {} : { project: row.project }),
-    ...(row.company === true ? { company: true } : {}),
-    ...(row.kind === undefined ? {} : { kind: row.kind }),
-    ...(row.latest.summary === "" ? {} : { latestSummary: row.latest.summary }),
   };
 }
 
