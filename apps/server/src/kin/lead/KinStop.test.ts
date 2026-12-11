@@ -20,6 +20,7 @@ import {
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -410,6 +411,7 @@ describe("KinStop", () => {
           ] as const) {
             yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
               VALUES (${id}, ${orgId}, ${id}, ${name}, ${createdAt})`;
+            yield* scopesNamed(orgId);
             yield* sql`INSERT INTO kin_chat_members
               (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
               VALUES (${id}, ${orgId}, ${chatId}, 'person', ${id}, 'member', ${createdAt})`;
@@ -531,6 +533,7 @@ describe("KinStop", () => {
             const other = KinPersonId.make("co-owner");
             yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
               VALUES (${other}, ${orgId}, 'other', 'Other Owner', ${DateTime.formatIso(yield* DateTime.now)}, 'co_owner')`;
+            yield* scopesNamed(orgId);
             assert.deepStrictEqual(
               yield* stop.interrupt([{ _tag: "person", orgId, personId: other }], input),
               { interrupted: false },
@@ -801,6 +804,7 @@ describe("KinStop", () => {
               const messageId = `message-${key}`;
               yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
                 VALUES (${personId}, ${orgId}, ${personId}, ${personId}, ${createdAt})`;
+              yield* scopesNamed(orgId);
               yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
                 VALUES (${chatId}, ${orgId}, 'direct', ${`${personId}:${agentId}`}, 1, ${createdAt})`;
               yield* sql`INSERT INTO kin_chat_members
@@ -990,6 +994,7 @@ describe("KinStop", () => {
           yield* sql`INSERT INTO kin_people
           (person_id, org_id, handle, display_name, access, created_at)
           VALUES ('other-reader', ${orgId}, 'other-reader', 'Other reader', ${access}, '2026-11-08T00:00:00.000Z')`;
+          yield* scopesNamed(orgId);
           yield* sql`INSERT INTO kin_chat_members
           (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
           VALUES ('other-member', ${orgId}, 'owner-chat', 'person', 'other-reader', 'member', '2026-11-08T00:00:00.000Z')`;
@@ -1015,6 +1020,7 @@ describe("KinStop", () => {
           (${groupChat}, ${orgId}, 'project_group', 'Renewals', NULL, 1, ${createdAt})`;
         yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
         VALUES (${meera}, ${orgId}, 'meera', 'Requester', ${createdAt})`;
+        yield* scopesNamed(orgId);
         yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
         VALUES ('direct-lead', ${orgId}, ${directChat}, 'agent', ${agentId}, 'member', ${createdAt})`;
         for (const [id, chatId] of [
@@ -1314,6 +1320,7 @@ describe("KinStop", () => {
         const helper = KinAgentId.make("invented-helper");
         yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
           VALUES (${memberId}, ${orgId}, 'invented-member', 'Invented Member', '2026-11-08T00:00:00.000Z')`;
+        yield* scopesNamed(orgId);
         yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
           VALUES (${helper}, ${orgId}, 'Helper', 'lead', ${memberId}, '2026-11-08T00:00:00.000Z')`;
         const stuck = [ThreadId.make("kin-chat:stuck-session"), ThreadId.make("kin-chat:helper")];
@@ -2448,6 +2455,7 @@ describe("KinStop", () => {
           ] as const) {
             yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
               VALUES (${id}, ${orgId}, ${id}, ${name}, ${createdAt})`;
+            yield* scopesNamed(orgId);
           }
 
           const groupChat = KinChatId.make("team-group-1");
@@ -2707,9 +2715,11 @@ describe("KinStop", () => {
         for (const id of [demoted, removed, member, outsider]) {
           yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
             VALUES (${id}, ${orgId}, ${id}, ${id}, ${at})`;
+          yield* scopesNamed(orgId);
         }
         // Removed from the company, but still has an active kin_chat_members row.
         yield* sql`UPDATE kin_people SET removed_at = ${at} WHERE org_id = ${orgId} AND person_id = ${removed}`;
+        yield* scopesNamed(orgId);
 
         // 1) Team room: demoted co-owner keeps an active membership row (`KinPeople.ts:1621`).
         const teamRoom = KinChatId.make("team-room-chat");
@@ -2748,10 +2758,12 @@ describe("KinStop", () => {
         yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at, definition_json)
           VALUES (${orgId}, 'tasks', 'Tasks', 'TSK', 1, 0, '{}'),
             (${orgId}, 'clients', 'Clients', 'CLI', 1, 0, '{}')`;
+        yield* scopesNamed(orgId);
         yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
           owner_kind, owner_id, fields_json, sensitive, created_by_kind, origin_key, created_at, updated_at, rev)
           VALUES (${orgId}, 'rec-task-1', 'tasks', 'TSK-1', 'Private task', 'open', 'person', 'owner', '{}', 1, 'person', 'orig-1', 0, 0, 1),
             (${orgId}, 'rec-client-1', 'clients', 'CLI-1', 'Client Co', 'open', 'person', 'owner', '{}', 0, 'person', 'orig-2', 0, 0, 1)`;
+        yield* scopesNamed(orgId);
         const taskChat = KinChatId.make("task-hidden-chat");
         const wTask = KinWakeupId.make("w-task-hidden");
         yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, task_record_id, last_seq, created_at)
@@ -2782,11 +2794,13 @@ describe("KinStop", () => {
             json_object('chatId', ${placeChat}, 'messageId', 'm-plc-1'), 'done', ${wPlace}, 0, 0)`;
         // With Clients place on, member can read and stop; turning sees_clients off hides it.
         yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE org_id = ${orgId} AND person_id = ${member}`;
+        yield* scopesNamed(orgId);
         assert.strictEqual(
           yield* kinStopRule({ orgId, personId: member, target: { chatId: placeChat } }),
           "allowed",
         );
         yield* sql`UPDATE kin_people SET sees_clients = 0 WHERE org_id = ${orgId} AND person_id = ${member}`;
+        yield* scopesNamed(orgId);
 
         // 5) Archived chat with a lingering active membership row.
         const archivedChat = KinChatId.make("archived-chat-1");
