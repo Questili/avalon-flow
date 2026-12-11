@@ -9,6 +9,7 @@ import {
   type KinOrgId,
   KinPersonId,
   KinWidgetId,
+  type KinChoiceOutcome,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -73,10 +74,15 @@ import {
   isAnswered,
   isQuiet,
   isFactCard,
+  isMoneyAskPlan,
+  isStalePlan,
   isTaken,
   plansOf,
   takesAsDefault,
 } from "./cardPlans.ts";
+import { payloadHashOf } from "../operations/ActionGateway.ts";
+import * as Operations from "../operations/Operations.ts";
+import { OPERATION_REGISTRY } from "../operations/registry.ts";
 
 /*
  * The fixed actions a `kin_ask` option may carry (`CARD_ACTIONS`): each is drawn (`draw`) in the
@@ -511,6 +517,54 @@ type RunDeps = {
  * failure after a write fails the tap, so its transaction leaves nothing behind.
  */
 export const run = Effect.fn("KinCardActions.run")(function* (
+  tap: ActionTap,
+  plan: CardPlan,
+  deps: RunDeps,
+) {
+  const outcome = yield* runPlan(tap, plan, deps);
+  const money = moneyPlanOf(plan);
+  if (money !== undefined && outcome !== undefined) yield* recordMoney(tap, money, outcome);
+  return outcome;
+});
+
+/** A plan whose tap records company money: a money action, or an invoice picked for a credit. */
+const moneyPlanOf = (plan: CardPlan) => {
+  const ran = plan.kind === "take_default" ? plan.final : plan;
+  return ran !== null &&
+    (isMoneyAskPlan(ran) || (ran.kind === "invoice_choice" && ran.payment !== null))
+    ? ran
+    : undefined;
+};
+
+/**
+ * A tap that recorded company money, kept as one governed operation sealed over the plan it ran.
+ * The card's sealed plan and its ending stay the hold (`Ask.tla`); the record commits or rolls
+ * back with the tap, and a tap that did nothing records nothing.
+ */
+const recordMoney = Effect.fnUntraced(function* (
+  tap: ActionTap,
+  plan: CardPlan,
+  outcome: KinChoiceOutcome,
+) {
+  if (outcome.title === NOTHING_DONE || outcome.refused === true || isStalePlan(outcome)) return;
+  const payloadHash = yield* payloadHashOf(plan);
+  const ops = yield* Operations.resolve();
+  yield* ops.record({
+    orgId: tap.orgId,
+    operation:
+      Object.entries(ASK_ACTIONS).find(([, kind]) => kind === plan.kind)?.[0] ??
+      `money.${plan.kind}`,
+    mark: OPERATION_REGISTRY["money.confirm"].mark,
+    actor: { kind: "person", personId: tap.personId },
+    via: `card:${tap.widget.widgetId}`,
+    target: tap.widget.widgetId,
+    status: "ok",
+    tappedBy: tap.personId,
+    args: { payloadHash },
+  });
+});
+
+const runPlan = Effect.fn("KinCardActions.runPlan")(function* (
   tap: ActionTap,
   plan: CardPlan,
   deps: RunDeps,

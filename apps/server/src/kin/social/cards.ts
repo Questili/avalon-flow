@@ -4,6 +4,7 @@ import {
   KIN_SOCIAL_PACK_CARD_ACTIONS,
   KIN_SOCIAL_WEEK_CARD,
   KIN_SOCIAL_WEEK_CARD_ACTIONS,
+  EnvironmentAuthorizationError,
   KinChatError,
   KinChatId,
   KinMessageId,
@@ -25,6 +26,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 
 import { resolveAttachmentRelativePath } from "../../attachmentPaths.ts";
 import {
@@ -55,6 +57,8 @@ import {
   type PostRow,
 } from "./rows.ts";
 import { iso } from "../dayText.ts";
+import { payloadHashOf } from "../operations/ActionGateway.ts";
+import * as Operations from "../operations/Operations.ts";
 
 /**
  * The owner's cards for Social: one per group a week, built from Kin's stored drafts and the
@@ -402,6 +406,53 @@ const ownerTap = Effect.fn("KinSocialCards.ownerTap")(function* (
     });
 });
 
+const isAuthError = Schema.is(EnvironmentAuthorizationError);
+
+/**
+ * A go-ahead's write, recorded as one governed operation sealed over the exact posts it covers.
+ * The posts' own rows stay the hold (`Social.tla`); the record joins the tap's transaction.
+ */
+const governed = Effect.fnUntraced(function* (
+  widget: KinWidget,
+  personId: string,
+  operation: "social.confirm" | "social.retry" | "social.undo",
+  posts: ReadonlyArray<Pick<PostRow, "postId" | "accountId" | "caption" | "mediaJson" | "atMs">>,
+  write: Effect.Effect<unknown, SqlError>,
+) {
+  const sealed = posts.map(({ postId, accountId, caption, mediaJson, atMs }) => ({
+    postId,
+    accountId,
+    caption,
+    mediaJson,
+    atMs,
+  }));
+  const payloadHash = yield* payloadHashOf(sealed);
+  const tapper = KinPersonId.make(personId);
+  const ops = yield* Operations.resolve();
+  yield* ops
+    .run(
+      "social.confirm",
+      {
+        orgId: widget.orgId,
+        actor: { kind: "person", personId: tapper },
+        via: `card:${widget.widgetId}`,
+        chatId: widget.chatId,
+        tappedBy: tapper,
+      },
+      {
+        operation,
+        target: widget.widgetId,
+        args: { payloadHash, posts: sealed.map((post) => post.postId) },
+        execute: () => write,
+      },
+    )
+    .pipe(
+      Effect.catchIf(isAuthError, (error) =>
+        Effect.fail(new KinChatError({ reason: "not_allowed", message: error.message })),
+      ),
+    );
+});
+
 /**
  * In the tap's transaction, for the person the server authenticated. Confirm covers exactly the
  * posts the card showed (`digest`), each checked again against its group: its account must be
@@ -475,9 +526,16 @@ export const applyWeekTap = Effect.fn("KinSocialCards.applyWeek")(function* (
             `${whenLabel(post.atMs, clock)} is in the past. Remove that post, or ask Social for a later time.`,
           );
       }
-      yield* sql`UPDATE kin_social_posts SET state = 'scheduling', digest = ${card.digest},
-          confirmed_at = ${now}, confirmed_by = ${personId}, reason = NULL, updated_at = ${now}
-        WHERE org_id = ${orgId} AND card_id = ${widget.widgetId} AND state = 'proposed'`;
+      yield* governed(
+        widget,
+        personId,
+        "social.confirm",
+        proposed,
+        sql`UPDATE kin_social_posts
+          SET state = 'scheduling', digest = ${card.digest}, confirmed_at = ${now},
+            confirmed_by = ${personId}, reason = NULL, updated_at = ${now}
+          WHERE org_id = ${orgId} AND card_id = ${widget.widgetId} AND state = 'proposed'`,
+      );
       next = { ...card, confirmedAt: iso(now) };
       break;
     }
@@ -486,8 +544,15 @@ export const applyWeekTap = Effect.fn("KinSocialCards.applyWeek")(function* (
         return yield* invalid("Only a scheduled post can be undone.");
       if (row.atMs - UNDO_CLOSES_MS <= now)
         return yield* invalid("It goes out in a few minutes, so Undo has closed.");
-      yield* sql`UPDATE kin_social_posts SET state = 'undoing', updated_at = ${now}
-        WHERE org_id = ${orgId} AND post_id = ${row.postId}`;
+      yield* governed(
+        widget,
+        personId,
+        "social.undo",
+        [row],
+        sql`UPDATE kin_social_posts
+          SET state = 'undoing', updated_at = ${now}
+          WHERE org_id = ${orgId} AND post_id = ${row.postId}`,
+      );
       break;
     }
     case "retry": {
@@ -497,9 +562,16 @@ export const applyWeekTap = Effect.fn("KinSocialCards.applyWeek")(function* (
         return yield* unavailableMedia();
       // A fresh go-ahead: confirmed now, so a post whose time passed goes out now. attempt_at stays,
       // so an Undo still finds what an earlier attempt may have made.
-      yield* sql`UPDATE kin_social_posts SET state = 'scheduling', reason = NULL,
-          confirmed_at = ${now}, confirmed_by = ${personId}, updated_at = ${now}
-        WHERE org_id = ${orgId} AND post_id = ${row.postId} AND state = 'failed'`;
+      yield* governed(
+        widget,
+        personId,
+        "social.retry",
+        [row],
+        sql`UPDATE kin_social_posts
+          SET state = 'scheduling', reason = NULL, confirmed_at = ${now},
+            confirmed_by = ${personId}, updated_at = ${now}
+          WHERE org_id = ${orgId} AND post_id = ${row.postId} AND state = 'failed'`,
+      );
       break;
     }
     case "preview": {
