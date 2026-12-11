@@ -14819,5 +14819,8 @@
       }
     ],
     "…"
-  ]
+  ],
+  "67e5545ea396d3b0": "Paused",
+  "7283697f21aceba9": [["name"], " is paused. Messages wait until it's resumed."],
+  "dc30ee33a06feb89": "Resume"
 }

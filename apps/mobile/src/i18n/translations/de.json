@@ -15091,5 +15091,8 @@
       }
     ],
     "…"
-  ]
+  ],
+  "67e5545ea396d3b0": "Pausiert",
+  "7283697f21aceba9": [["name"], " ist pausiert. Nachrichten warten, bis es fortgesetzt wird."],
+  "dc30ee33a06feb89": "Fortsetzen"
 }

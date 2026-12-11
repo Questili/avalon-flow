@@ -24267,5 +24267,16 @@
       }
     ],
     "…"
-  ]
+  ],
+  "67e5545ea396d3b0": "Pausiert",
+  "7283697f21aceba9": [["name"], " ist pausiert. Nachrichten warten, bis es fortgesetzt wird."],
+  "dc30ee33a06feb89": "Fortsetzen",
+  "ea9d95a5d289f319": "Neuer Chat, neue Gruppe, neuer Agent oder neues Teammitglied",
+  "8a59526867f7a912": "Neuer Chat oder neue Gruppe",
+  "a959d634705a5dc5": "Neuer Chat",
+  "b414fd09490b8f1c": "Neuer Chat, neue Gruppe oder neuer Agent",
+  "f32512db61cb3c09": "Neuer Chat, neue Gruppe oder neues Teammitglied",
+  "1eb78fc5dfc6b951": "Neuer Chat, neuer Agent oder neues Teammitglied",
+  "7d234a93183cefba": "Neuer Chat oder neuer Agent",
+  "2799a6282314bb21": "Neuer Chat oder neues Teammitglied"
 }
