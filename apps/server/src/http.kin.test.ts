@@ -13,6 +13,7 @@ import {
   KIN_VISUAL_OUTER_DOCUMENT,
   kinVisualContentSecurityPolicy,
   kinVisualOuterDocument,
+  KIN_VISUAL_FRAMED_GUARD,
 } from "@t3tools/shared/kinVisual";
 import * as SqlClient from "effect/sql/SqlClient";
 import { MCP_APP_MAX_HTML_BYTES } from "@t3tools/shared/mcpApp";
@@ -289,10 +290,12 @@ describe("Kin chat file URLs", () => {
       const inner = yield* page("?frame=1", { "sec-fetch-dest": "iframe" });
       expect(inner).toMatchObject({ ...sealed, policy: kinVisualContentSecurityPolicy("page") });
       expect(inner.policy).toContain("connect-src 'none'");
-      // A frame on a plain-http host (a phone on the LAN) sends no Sec-Fetch-Dest at all.
+      // A frame on a plain-http host (a phone on the LAN) sends no Sec-Fetch-Dest at all, and nor
+      // does a tab opening the URL there; so the page writes its markup only inside a frame.
       expect(yield* page("?frame=1")).toEqual(inner);
+      const write = `<script>${KIN_VISUAL_FRAMED_GUARD}document.write(`;
+      expect(inner.body.lastIndexOf("<script>")).toBe(inner.body.lastIndexOf(write));
       // The agent's markup reaches the parser only through the prelude's document.write.
-      const write = "<script>document.write(";
       const [markup] = JSON.parse(
         `[${inner.body.slice(inner.body.lastIndexOf(write) + write.length, -")</script>".length)}]`,
       ) as [string, string];

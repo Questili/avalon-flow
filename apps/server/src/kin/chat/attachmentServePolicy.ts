@@ -155,6 +155,7 @@ const readKinVisualPage = Effect.fn("AssetAccess.readKinVisualPage")(function* (
   }
   return kinVisualPageDocument(resolveKinVisualFileReferences(html, urls), visual.hosts, {
     brand: visual.brand,
+    framed: true,
   });
 });
 
@@ -170,9 +171,9 @@ const kinVisualResponse = Effect.fn("kinVisualResponse")(function* (
   url: URL,
   request: HttpServerRequest.HttpServerRequest,
 ) {
-  // Only a frame may ask for the page: opened on its own, nothing would hold its navigation.
-  // Browsers send no Sec-Fetch-Dest to a plain-http host (a phone on the LAN), so none reads as
-  // the frame's, as T3's own HTML render reads it.
+  // A frame asks for the page. Browsers send no Sec-Fetch-Dest to a plain-http host (a phone on
+  // the LAN), so none reads as a frame's; a page opened on its own there writes nothing, since it
+  // draws only inside a frame (`framed`), where the outer document holds its navigation.
   const page =
     url.searchParams.has(KIN_VISUAL_PAGE_QUERY) &&
     (request.headers["sec-fetch-dest"] ?? "iframe") === "iframe";
