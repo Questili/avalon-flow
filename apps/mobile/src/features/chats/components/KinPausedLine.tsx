@@ -45,13 +45,15 @@ export function KinPausedLine(props: {
         {m(KIN_PAUSED_CHAT.line(props.name))}
       </AppText>
       {canResume ? (
-        <Button
-          tone="secondary"
-          size="compact"
-          label={m(KIN_PAUSED_CHAT.resume)}
-          loading={busy}
-          onPress={() => void onResume()}
-        />
+        <View className="flex-row justify-center">
+          <Button
+            tone="secondary"
+            size="compact"
+            label={m(KIN_PAUSED_CHAT.resume)}
+            loading={busy}
+            onPress={() => void onResume()}
+          />
+        </View>
       ) : null}
       {problem === null ? null : (
         <AppText accessibilityRole="alert" textRole="caption" className="text-danger-foreground">

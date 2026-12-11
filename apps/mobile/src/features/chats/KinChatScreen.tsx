@@ -409,8 +409,14 @@ function KinLiveChat(props: {
   const state = kinChatStateWhilePaused(streamedState, pauseNow);
   // A chat with one paused agent says its messages wait, with Resume where allowed; a company
   // stop has its own line.
+  const directAgent =
+    summary?.kind === "direct"
+      ? summary.members.find(
+          (member) => member.leftAt === null && member.principal._tag === "agent",
+        )
+      : undefined;
   const pausedAgentId =
-    summary?.kind === "direct" && summary.leadAgentId != null ? summary.leadAgentId : null;
+    directAgent?.principal._tag === "agent" ? directAgent.principal.agentId : null;
   const pausedLine =
     environmentId === null ||
     summary === undefined ||
