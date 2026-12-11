@@ -94,7 +94,11 @@ export function kinReturnHref(): string {
   return lastKinHref ?? "/kin";
 }
 
-/** T3's keys for coding threads and project files; Kin has neither, so over Kin they do nothing. */
+/**
+ * T3's keys for coding threads and project files. Kin has neither, so over Kin they never reach
+ * the hidden thread list: New opens a new task, Previous and Next step through the chats in the
+ * list, and the rest do nothing.
+ */
 const CODING_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
   "chat.new",
   "chat.newLocal",
@@ -192,7 +196,42 @@ export function startKinListTracking(
   };
 }
 
-/** Kin's shortcuts, and the coding ones closed over Kin; all pass the key on while no host runs Kin. */
+/** A blank new task on Tasks, for whoever has Tasks and may add one. */
+function openKinNewTask(router: AnyRouter, registry: AtomRegistry.AtomRegistry) {
+  const target = kinHostKeptTarget(registry.get(kinHostAtom));
+  if (target === null) return;
+  if (!registry.get(kinClient.workCreate.permissionAtom(target.environmentId))) return;
+  if (!registry.get(kinPlacesAtom(target)).destinations.includes("tasks")) return;
+  void router.navigate({ to: KIN_PLACE_PATH.tasks, params: target, search: { open: "new" } });
+}
+
+/**
+ * Opens the chat after or before the open one, in the order the list shows them and around its
+ * ends; with none open, the first or the last. Goes by the rows on screen, as the digits go by
+ * the nav's links, so a folded group is skipped and an opened one is walked.
+ */
+function stepKinChat(step: 1 | -1) {
+  const rows = [...document.querySelectorAll<HTMLElement>("[data-kin-chat-row]")].filter(
+    (row) => row.offsetParent !== null,
+  );
+  if (rows.length === 0) return;
+  const at = rows.findIndex((row) => row.getAttribute("aria-current") === "page");
+  const next = at === -1 ? (step === 1 ? 0 : rows.length - 1) : at + step;
+  const row = rows[(next + rows.length) % rows.length];
+  if (row === undefined || row === rows[at]) return;
+  row.click();
+  row.scrollIntoView({ block: "nearest" });
+}
+
+/**
+ * Whether a form or Settings is open over the page: New and the chat steps would leave it from
+ * behind, past the form's own discard prompt.
+ */
+const kinPageCovered = (router: AnyRouter) =>
+  document.querySelector('[role="dialog"], [role="alertdialog"]') !== null ||
+  new URLSearchParams(router.state.location.searchStr).has("settings");
+
+/** Kin's shortcuts, and the coding ones turned to Kin's own use; all pass the key on while no host runs Kin. */
 export function registerKinListCommands(
   router: AnyRouter,
   registry: AtomRegistry.AtomRegistry,
@@ -210,6 +249,10 @@ export function registerKinListCommands(
         const command = resolveShortcutCommand(event, keybindings());
         if (command === null || !CODING_COMMANDS.has(command)) return false;
         event.preventDefault();
+        if (event.repeat || kinPageCovered(router)) return;
+        if (command === "chat.new") openKinNewTask(router, registry);
+        else if (command === "thread.next") stepKinChat(1);
+        else if (command === "thread.previous") stepKinChat(-1);
       },
     },
   );

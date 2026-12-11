@@ -1,4 +1,7 @@
-import type { KinSettingsPage } from "@t3tools/client-runtime/kin/kinNavigation";
+import {
+  KIN_SETTINGS_PAGE_TITLES,
+  type KinSettingsPage,
+} from "@t3tools/client-runtime/kin/kinNavigation";
 
 import { KIN_BANK_SENDERS } from "@t3tools/client-runtime/kin/kinBankSenders";
 import { KIN_BILL_SENDERS } from "@t3tools/client-runtime/kin/kinBillSenders";
@@ -214,7 +217,48 @@ export const KIN_SETTINGS_SEARCH_ITEMS = [
     to: "/settings/deals",
     searchTerms: ["kin deals stages pipeline won lost sales prospect"],
   },
+  // Pages the app's Settings never had: each is found by name and opens in Kin's Settings.
+  {
+    id: "kin-watch-log",
+    title: KIN_SETTINGS_PAGE_TITLES.watches,
+    to: "/settings/company",
+    searchTerms: ["kin watch log watches watching checked monitor history activity"],
+  },
+  {
+    id: "kin-memory",
+    title: KIN_SETTINGS_PAGE_TITLES.memory,
+    to: "/settings/company",
+    searchTerms: ["kin memory memories remember agents know learned forget share"],
+  },
+  {
+    id: "kin-rules",
+    title: KIN_SETTINGS_PAGE_TITLES.rules,
+    to: "/settings/company",
+    searchTerms: ["kin standing rules rulebook instructions policy always never agents follow"],
+  },
+  {
+    id: "kin-host",
+    title: KIN_SETTINGS_PAGE_TITLES.host,
+    to: "/settings/company",
+    searchTerms: ["kin host computer server machine backup update version runs"],
+  },
+  {
+    id: "kin-recommendations",
+    title: KIN_SETTINGS_PAGE_TITLES.recommendations,
+    to: "/settings/company",
+    searchTerms: ["kin recommendations suggestions suggested tips ask again"],
+  },
 ] as const satisfies ReadonlyArray<SettingsSearchItem>;
+
+// A whole page found by name: it opens with no row to land on.
+const KIN_SETTING_PAGES: Readonly<Record<string, KinSettingsPage>> = {
+  "kin-sections": "sections",
+  "kin-watch-log": "watches",
+  "kin-memory": "memory",
+  "kin-rules": "rules",
+  "kin-host": "host",
+  "kin-recommendations": "recommendations",
+};
 
 // A found Kin setting that Kin's Settings keeps on another page than its app address names.
 const KIN_SETTING_ELSEWHERE: Readonly<Record<string, KinSettingsPage>> = {
@@ -225,8 +269,44 @@ const KIN_SETTING_ELSEWHERE: Readonly<Record<string, KinSettingsPage>> = {
   "thread-notifications": "notifications",
   "kin-settle-read-chats": "notifications",
   "kin-chat-opens-in": "appearance",
+  ...KIN_SETTING_PAGES,
 };
 
 /** The page of Kin's Settings that holds the setting `target`, reached from an address for `page`. */
 export const kinSettingsPageHolding = (page: KinSettingsPage, target: string): KinSettingsPage =>
   KIN_SETTING_ELSEWHERE[target] ?? page;
+
+/** The row Settings lands on for the setting `target`: none for a page found by its own name. */
+export const kinSettingsRowHolding = (target: string): string | undefined =>
+  target === "" || Object.hasOwn(KIN_SETTING_PAGES, target) ? undefined : target;
+
+const KIN_SETTINGS_PATH_PAGES: Readonly<Record<KinSettingsPath, KinSettingsPage>> = {
+  "/settings/company": "company",
+  "/settings/check-ins": "check-ins",
+  "/settings/deals": "deals",
+  "/settings/sections": "sections",
+  "/settings/kin-connections": "connections",
+  "/settings/kin-profile": "profile",
+};
+
+const KIN_SETTINGS_FOUND: ReadonlyMap<
+  string,
+  { readonly page: KinSettingsPage; readonly target: string | undefined }
+> = new Map(
+  KIN_SETTINGS_SEARCH_ITEMS.map((item) => {
+    const target = "targetId" in item ? item.targetId : item.id;
+    return [
+      item.id,
+      {
+        page: kinSettingsPageHolding(KIN_SETTINGS_PATH_PAGES[item.to], target),
+        target: kinSettingsRowHolding(target),
+      },
+    ];
+  }),
+);
+
+/**
+ * Where Kin's Settings holds the setting a search found by its id: the page, and the row it lands
+ * on, if it has one. Null for a setting that isn't Kin's.
+ */
+export const kinSettingFound = (id: string) => KIN_SETTINGS_FOUND.get(id) ?? null;

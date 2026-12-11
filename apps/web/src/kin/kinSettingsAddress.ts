@@ -3,13 +3,14 @@ import type { KinSettingsPage } from "@t3tools/client-runtime/kin/kinNavigation"
 import { type RouterHistory, useLocation, useRouter } from "@tanstack/react-router";
 
 import { kinListAt, kinReturnHref } from "./kinListSwitch";
-import { kinSettingsPageHolding } from "./kinSettingsSearch";
+import { kinSettingsPageHolding, kinSettingsRowHolding } from "./kinSettingsSearch";
 import { kinHostKeptTarget } from "./useKinHost";
 
 export function kinMovedSettingsSearch(host: KinHost, page: KinSettingsPage, at: string) {
   if (kinHostKeptTarget(host) === null) return null;
   const settings = kinSettingsPageHolding(page, at);
-  return at === "" ? { settings } : { settings, at };
+  const row = kinSettingsRowHolding(at);
+  return row === undefined ? { settings } : { settings, at: row };
 }
 
 declare module "@tanstack/react-router" {
@@ -92,17 +93,21 @@ export function openKinMemoryInstead(history: RouterHistory, find: string, dialo
   );
 }
 
-/** Settings on `section` in place of the dialog `dialogParam` names; Back brings that dialog back. */
+/**
+ * Settings on `section` in place of the dialog `dialogParam` names, Memory filtered to `find`;
+ * Back brings that dialog back.
+ */
 export function openKinSettingsInstead(
   history: RouterHistory,
   section: string,
   dialogParam: string,
+  find?: string,
 ) {
   const { pathname, search, hash, state } = history.location;
   const params = new URLSearchParams(search);
   params.delete(dialogParam);
   const rest = params.toString();
-  history.push(withSection(`${pathname}${rest === "" ? "" : `?${rest}`}${hash}`, section), {
+  history.push(withSection(`${pathname}${rest === "" ? "" : `?${rest}`}${hash}`, section, find), {
     ...state,
     kinSettingsPushed: true,
   });

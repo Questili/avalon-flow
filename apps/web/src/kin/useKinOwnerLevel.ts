@@ -13,6 +13,7 @@ import {
   type KinViewerScope,
 } from "@t3tools/client-runtime/kin/kinViewerScope";
 import { kinOwnerLevel, type EnvironmentId } from "@t3tools/contracts";
+import { Atom } from "effect/reactivity";
 import { useEffect } from "react";
 
 import { connectionAtomRuntime } from "../connection/runtime";
@@ -41,6 +42,15 @@ export function useKinPlaceReach(environmentId: EnvironmentId): KinPlaceReach | 
 export function useKinViewerScope(environmentId: EnvironmentId): KinViewerScope {
   const me = useAtomValue(kinAccessMeAtom(connectionAtomRuntime, environmentId));
   return isChatOnlySession() ? kinViewerScope(me) : KIN_SCOPE_ALL;
+}
+
+const noMeAtom: ReturnType<typeof kinAccessMeAtom> = Atom.make(null);
+
+/** What the host says of the viewer here; null with no host, and until it answers. */
+export function useKinAccessMeAt(environmentId: EnvironmentId | null) {
+  return useAtomValue(
+    environmentId === null ? noMeAtom : kinAccessMeAtom(connectionAtomRuntime, environmentId),
+  );
 }
 
 /** Whether a client's name opens its page for this viewer: owner level, Clients on, or a lead. */

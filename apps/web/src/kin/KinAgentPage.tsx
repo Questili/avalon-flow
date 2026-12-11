@@ -24,6 +24,7 @@ import {
   kinLeadTrackingDetail,
   kinProviderLimitLine,
 } from "@t3tools/client-runtime/kin/kinLeadPresentation";
+import { KIN_SETTINGS_PAGE_TITLES } from "@t3tools/client-runtime/kin/kinNavigation";
 import { kinAgentAvatar } from "@t3tools/client-runtime/kin/kinScreenState";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -39,6 +40,7 @@ import {
 import { Link, useNavigate, useParams, useRouter, useSearch } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
+import { BrainIcon, ScrollTextIcon } from "lucide-react";
 import { useState } from "react";
 
 import { KinMarkdown } from "./KinMarkdown";
@@ -74,6 +76,11 @@ import { useKinWorkDirectory } from "./useKinWork";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import { useNowMinuteMs } from "./useKinClock";
 import { Skeleton } from "../components/ui/skeleton";
+
+type KinAgentOpenSettings = (
+  section: "check-ins" | "connections" | "memory" | "watches",
+  find?: string,
+) => void;
 
 /** Who the viewer is to an agent's page; the host decides again on every read and write. */
 function useKinAgentPageCan(environmentId: EnvironmentId) {
@@ -150,7 +157,9 @@ function KinAgentSheet(props: { readonly target: KinAgentPageTarget }) {
                 (leads?.leads ?? []).filter((lead) => lead.retired === undefined).length
               }
               onClose={closePage}
-              onOpenSettings={(section) => openKinSettingsInstead(router.history, section, "agent")}
+              onOpenSettings={(section, find) =>
+                openKinSettingsInstead(router.history, section, "agent", find)
+              }
             />
           ) : can.card === "unknown" ? (
             <div className="flex flex-col gap-2" role="status" aria-label={`Loading ${name}`}>
@@ -201,8 +210,8 @@ export function KinAgentDetails(props: {
   readonly agentId: KinAgentId;
   readonly activeAgents: number;
   readonly onClose: () => void;
-  /** Kin's Settings dialog on a section, in place of this agent's details. */
-  readonly onOpenSettings: (section: "check-ins" | "connections") => void;
+  /** Kin's Settings dialog on a section, in place of this agent's details; Memory filtered to `find`. */
+  readonly onOpenSettings: KinAgentOpenSettings;
 }) {
   const { environmentId, orgId, agentId } = props;
   const pageAtom = kinClient.agentPage({ environmentId, input: { orgId, agentId } });
@@ -237,11 +246,13 @@ function AgentPageBody(props: {
   readonly page: KinAgentPage;
   readonly activeAgents: number;
   readonly onClose: () => void;
-  readonly onOpenSettings: (section: "check-ins" | "connections") => void;
+  readonly onOpenSettings: KinAgentOpenSettings;
   readonly onChanged: () => void;
 }) {
   const m = useMessages();
   const { environmentId, orgId, page } = props;
+  // The owner level alone, as Settings lists Memory.
+  const canOpenMemory = useAtomValue(kinClient.memorySetVisibility.permissionAtom(environmentId));
   const lead = page.profile;
   const nowMs = useNowMinuteMs();
   const navigate = useNavigate();
@@ -328,6 +339,22 @@ function AgentPageBody(props: {
           <p className="text-xs text-muted-foreground">Teammates see: {lead.intro}</p>
         )}
       </KinAgentSection>
+      <div className="flex flex-wrap gap-1">
+        {canOpenMemory ? (
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={() => props.onOpenSettings("memory", lead.name)}
+          >
+            <BrainIcon />
+            {KIN_SETTINGS_PAGE_TITLES.memory}
+          </Button>
+        ) : null}
+        <Button size="xs" variant="ghost" onClick={() => props.onOpenSettings("watches")}>
+          <ScrollTextIcon />
+          {KIN_SETTINGS_PAGE_TITLES.watches}
+        </Button>
+      </div>
       <AgentModels {...props} retired={retired} />
       <AgentCharacter {...props} retired={retired} onRewrite={openChatWith} />
       <AgentCheckIns

@@ -399,17 +399,29 @@ export function makeKinBillsHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinBillsU
     };
   }
 
-  /** The agent bills are added with, once the company's agents are read; null with none. */
-  function useKinBillReader({ environmentId, orgId }: KinScreenTarget) {
-    const result = useAtomValue(kinClient.leads({ environmentId, input: { orgId } }));
+  const noLeads: ReturnType<typeof kinClient.leads> = Atom.make(AsyncResult.initial());
+
+  /**
+   * The agent bills are added with, once the company's agents are read; null with none. No
+   * company (`null`) reads nothing.
+   */
+  function useKinBillReader(target: KinScreenTarget | null) {
+    const result = useAtomValue(
+      target === null
+        ? noLeads
+        : kinClient.leads({
+            environmentId: target.environmentId,
+            input: { orgId: target.orgId },
+          }),
+    );
     if (!AsyncResult.isSuccess(result)) return undefined;
     return kinBillReader(result.value.leads);
   }
 
   /** Who may scan bills: anyone offered Money's Add › Scan bills, with an agent to read them. */
-  function useKinCanScanBills(target: KinScreenTarget) {
+  function useKinCanScanBills(target: KinScreenTarget | null) {
     const reader = useKinBillReader(target);
-    const canAdd = useAtomValue(kinClient.billsAdd.permissionAtom(target.environmentId));
+    const canAdd = useAtomValue(kinClient.billsAdd.permissionAtom(target?.environmentId ?? null));
     return canAdd && reader != null;
   }
 
