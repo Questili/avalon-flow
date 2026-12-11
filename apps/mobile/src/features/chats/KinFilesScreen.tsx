@@ -21,6 +21,7 @@ import {
   kinFilesEmptyTrashTitle,
   kinFilesRefusal,
   kinFilesSorted,
+  kinFilesTrail,
   kinFilesUploadRefused,
   kinFilesWhere,
   kinFilesWidenLabel,
@@ -461,7 +462,7 @@ export function KinFilesPage(
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
         title={title}
-        subtitle={above.length === 0 ? null : above.join(" › ")}
+        subtitle={above.length === 0 ? null : kinFilesTrail(above)}
         refresh={{ accessibilityLabel: "Refresh", onPress: refresh }}
         actions={kinTabActions(
           atTop ? tab : null,

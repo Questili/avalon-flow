@@ -594,6 +594,24 @@ describe("a folder or file pushed on the phone", () => {
     expect(screen.querySelector("[data-subtitle]")?.textContent).toBe("Files › Company");
   });
 
+  // The iPhone critique: from six deep the bar cut the end, so the real parents never showed.
+  it("cuts a deep path in the middle, keeping the top and the nearest two parents", async () => {
+    state.list = {
+      folder: item({ id: "F-3", kind: "folder", name: "Final" }),
+      path: ["", "Company", "Projects", "2026", "Q4", "Orbit", "Dental", "Launch", "Assets"].map(
+        (name, index) => ({ id: `F-${10 + index}`, name }),
+      ),
+      items: [],
+    };
+    const screen = await render(
+      <KinFilesPage {...target} folderId={"F-3" as never} trash={false} />,
+    );
+    expect(screen.querySelector("h1")?.textContent).toBe("Final");
+    expect(screen.querySelector("[data-subtitle]")?.textContent).toBe(
+      "Files › … › Launch › Assets",
+    );
+  });
+
   it("names the file while it is read", async () => {
     const screen = await render(
       <KinFileScreen

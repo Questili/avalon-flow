@@ -165,6 +165,13 @@ export function kinFileActionLabel(
   return resolve(KIN_FILES.download);
 }
 
+/**
+ * The folders above one, as a bar's one line: past three, the middle goes, so the top and the
+ * nearest two parents always show ("Files › … › Launch › Assets").
+ */
+export const kinFilesTrail = (names: ReadonlyArray<string>) =>
+  (names.length <= 3 ? names : [names[0], "…", ...names.slice(-2)]).join(" › ");
+
 /** A search hit's folder, as a person reads it: "Files › Clients › Lumen Grove". */
 export const kinFilesWhere = (path: ReadonlyArray<KinFileStep>, resolve: M = mFallback) =>
   kinFilesCrumbs({ path }, resolve)

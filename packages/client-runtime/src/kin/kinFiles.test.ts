@@ -30,6 +30,7 @@ import {
   kinFilesSorted,
   kinFilesStemEnd,
   kinFilesUploadRefused,
+  kinFilesTrail,
   kinFilesWhere,
   kinFilesWiderText,
   kinFilesWiderTitle,
@@ -272,6 +273,27 @@ describe("the folder view", () => {
     expect(kinFilesStemEnd("Price list 2027.pdf", "file")).toBe(15);
     expect(kinFilesStemEnd(".env", "file")).toBe(4);
     expect(kinFilesStemEnd("Q4.reports", "folder")).toBe(10);
+  });
+});
+
+// The iPhone critique: from six deep the bar cut the end, so the real parents never showed.
+describe("kinFilesTrail", () => {
+  it("keeps the top and the nearest two parents, and cuts the middle", () => {
+    expect(kinFilesTrail([])).toBe("");
+    expect(kinFilesTrail(["Files", "Company", "Projects"])).toBe("Files › Company › Projects");
+    expect(
+      kinFilesTrail([
+        "Files",
+        "Company",
+        "Projects",
+        "2026",
+        "Q4",
+        "Orbit",
+        "Dental",
+        "Launch",
+        "Assets",
+      ]),
+    ).toBe("Files › … › Launch › Assets");
   });
 });
 
