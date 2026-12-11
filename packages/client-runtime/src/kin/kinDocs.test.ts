@@ -226,6 +226,8 @@ describe("kinSearchHit", () => {
     const byWords = kinSearchHit({ ...base, ...rows[0] }, null, "tins");
     expect([byWords.identifier, byWords.accessibilityLabel]).toEqual([null, "Task: Fix the tins"]);
     expect(kinSearchHit({ ...base, ...rows[0] }, null, "W-1").identifier).toBeNull();
+    // The web gives no search words and keeps the key on every row.
+    expect(kinSearchHit({ ...base, ...rows[0] }).identifier).toBe(rows[0].key);
     // A snippet that ends its own sentence gets no second full stop.
     expect(
       kinSearchHit(
