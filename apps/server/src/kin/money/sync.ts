@@ -78,6 +78,7 @@ interface LedgerEntryRow {
 interface LedgerPaymentRow {
   readonly paymentId: string;
   readonly amountMinor: number;
+  readonly currency: string;
   readonly reversesPaymentId: string | null;
   readonly reversedByPaymentId: string | null;
   readonly sourcePaymentId: string | null;
@@ -279,74 +280,101 @@ export const syncMoneyRecord = Effect.fn("MoneyLedger.syncRecord")(function* (
   }
 
   const posted = yield* sql<LedgerPaymentRow>`SELECT payment_id AS "paymentId",
-      amount_minor AS "amountMinor", reverses_payment_id AS "reversesPaymentId",
+      amount_minor AS "amountMinor", currency, reverses_payment_id AS "reversesPaymentId",
       reversed_by_payment_id AS "reversedByPaymentId", source_payment_id AS "sourcePaymentId"
     FROM kin_money_payments WHERE org_id = ${orgId} AND entry_id = ${entryId}`;
   const ids = new Set(posted.map((one) => one.paymentId));
+  const reversed = new Set<string>();
   const reverse = Effect.fn("MoneyLedger.syncReverse")(function* (
-    payment: { readonly paymentId: string; readonly amountMinor: number },
+    payment: {
+      readonly paymentId: string;
+      readonly amountMinor: number;
+      readonly currency: string;
+    },
     reversalId: string,
     at: number,
-    currency: string,
   ) {
     let id = reversalId;
     for (let n = 1; ids.has(id); n++) id = `${reversalId}:${n}`;
     ids.add(id);
     yield* sql`INSERT INTO kin_money_payments (org_id, payment_id, entry_id, amount_minor,
         currency, paid_date, reverses_payment_id, created_at)
-      VALUES (${orgId}, ${id}, ${entryId}, ${payment.amountMinor}, ${currency},
+      VALUES (${orgId}, ${id}, ${entryId}, ${payment.amountMinor}, ${payment.currency},
         ${dayIn(at, zone)}, ${payment.paymentId}, ${at})`;
     yield* sql`UPDATE kin_money_payments SET reversed_by_payment_id = ${id}
       WHERE org_id = ${orgId} AND payment_id = ${payment.paymentId}
         AND reversed_by_payment_id IS NULL`;
+    reversed.add(payment.paymentId);
     written += 1;
   });
-  const currency = typeof target === "string" ? (entry?.currency ?? "") : target.currency;
   const standing = posted.filter(
     (one) => one.reversesPaymentId === null && one.reversedByPaymentId === null,
   );
 
-  // Money's payments: each copied once, and reversed once Money voids it or it is gone.
+  // Money's payments: each stands as one ledger copy of the same amount, and is reversed once
+  // Money voids it or it is gone. A copy reversed while the record was out of the ledger is
+  // posted again under the next free id, as is one whose amount changed.
   const live = typeof target === "string" ? [] : legacy;
-  const bySource = new Map(
-    posted.flatMap((one) => (one.sourcePaymentId === null ? [] : [[one.sourcePaymentId, one]])),
-  );
-  for (const payment of live) {
-    let copied = bySource.get(payment.paymentId);
-    if (copied === undefined) {
-      const paymentId = `pay:${payment.paymentId}`;
-      ids.add(paymentId);
-      yield* sql`INSERT INTO kin_money_payments (org_id, payment_id, entry_id, amount_minor,
-          currency, paid_date, method, reference, source_payment_id, created_at)
-        VALUES (${orgId}, ${paymentId}, ${entryId}, ${payment.amountMinor}, ${payment.currency},
-          ${payment.paidOn}, ${payment.withheld === 1 ? "withheld" : null},
-          ${payment.note === "" ? null : payment.note}, ${payment.paymentId},
-          ${payment.createdAt})`;
-      written += 1;
-      copied = {
-        paymentId,
-        amountMinor: payment.amountMinor,
-        reversesPaymentId: null,
-        reversedByPaymentId: null,
-        sourcePaymentId: payment.paymentId,
-      };
-    }
-    if (payment.voidedAt !== null && copied.reversedByPaymentId === null)
-      yield* reverse(copied, `rev:${payment.paymentId}`, payment.voidedAt, payment.currency);
-  }
   const liveSources = new Set(live.map((payment) => payment.paymentId));
+  const sourceOf = (one: LedgerPaymentRow) => {
+    const source = one.sourcePaymentId;
+    if (source === null || liveSources.has(source)) return source;
+    const base = source.replace(/:\d+$/, "");
+    return liveSources.has(base) ? base : source;
+  };
+  const sources = new Set(posted.flatMap((one) => one.sourcePaymentId ?? []));
+  const kept = new Set<LedgerPaymentRow>();
+  for (const payment of live) {
+    const copies = posted.filter(
+      (one) => one.reversesPaymentId === null && sourceOf(one) === payment.paymentId,
+    );
+    const match = copies.find(
+      (one) =>
+        one.reversedByPaymentId === null &&
+        one.amountMinor === payment.amountMinor &&
+        one.currency === payment.currency,
+    );
+    if (payment.voidedAt !== null) {
+      if (match !== undefined) yield* reverse(match, `rev:${payment.paymentId}`, payment.voidedAt);
+      // One never copied is copied and reversed, so the ledger shows it paid and taken back.
+      if (copies.length > 0) continue;
+    } else if (match !== undefined) {
+      kept.add(match);
+      continue;
+    }
+    let n = 0;
+    const suffix = () => (n === 0 ? "" : `:${n}`);
+    while (
+      ids.has(`pay:${payment.paymentId}${suffix()}`) ||
+      sources.has(`${payment.paymentId}${suffix()}`)
+    )
+      n++;
+    const paymentId = `pay:${payment.paymentId}${suffix()}`;
+    const sourcePaymentId = `${payment.paymentId}${suffix()}`;
+    ids.add(paymentId);
+    sources.add(sourcePaymentId);
+    yield* sql`INSERT INTO kin_money_payments (org_id, payment_id, entry_id, amount_minor,
+        currency, paid_date, method, reference, source_payment_id, created_at)
+      VALUES (${orgId}, ${paymentId}, ${entryId}, ${payment.amountMinor}, ${payment.currency},
+        ${payment.paidOn}, ${payment.withheld === 1 ? "withheld" : null},
+        ${payment.note === "" ? null : payment.note}, ${sourcePaymentId},
+        ${payment.createdAt})`;
+    written += 1;
+    const copied = { paymentId, amountMinor: payment.amountMinor, currency: payment.currency };
+    if (payment.voidedAt === null) continue;
+    yield* reverse(copied, `rev:${payment.paymentId}`, payment.voidedAt);
+  }
   const settles = standing.filter((one) => one.paymentId.startsWith(`settle:${recordId}`));
   const keepSettle =
     typeof target !== "string" &&
     target.settle > 0 &&
     settles.length === 1 &&
-    settles[0]!.amountMinor === target.settle;
+    settles[0]!.amountMinor === target.settle &&
+    settles[0]!.currency === target.currency;
   for (const one of standing) {
     const isSettle = settles.includes(one);
-    const orphan =
-      !isSettle && (one.sourcePaymentId === null || !liveSources.has(one.sourcePaymentId));
-    if (orphan || (isSettle && !keepSettle))
-      yield* reverse(one, `rev:${one.paymentId}`, now, currency);
+    if (reversed.has(one.paymentId)) continue;
+    if (isSettle ? !keepSettle : !kept.has(one)) yield* reverse(one, `rev:${one.paymentId}`, now);
   }
   if (typeof target !== "string" && target.settle > 0 && !keepSettle) {
     // A settlement that changed is reversed above and posted again under the next free id.
@@ -365,7 +393,7 @@ export const syncMoneyRecord = Effect.fn("MoneyLedger.syncRecord")(function* (
 
   if (entry !== undefined) {
     if (typeof target === "string") {
-      if (entry.status !== "void")
+      if (entry.status !== "void" || entry.paidMinor !== 0)
         yield* sql`UPDATE kin_money_entries SET status = 'void', paid_minor = 0,
             voided_at = ${now}, void_reason = ${GONE_FROM_MONEY}, rev = rev + 1,
             updated_at = ${now}

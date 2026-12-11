@@ -1,7 +1,13 @@
 import "../chat/KinChatService.ts";
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { KinOrgId, KinPersonId, type KinScopeId } from "@t3tools/contracts";
+import {
+  KIN_SCOPE_COMPANY,
+  KIN_SCOPE_OWNERS,
+  KinOrgId,
+  KinPersonId,
+  type KinScopeId,
+} from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -9,6 +15,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../config.ts";
+import { scopesOver } from "../access/KinScopes.ts";
 import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { withFixtureClock } from "../fixtureClock.testkit.ts";
@@ -22,6 +29,7 @@ import { presetList } from "../work/registers.ts";
 import { KIN_OWNER_LEVEL } from "../work/teamView.ts";
 import { backfillMoneyLedger } from "./backfill.ts";
 import * as MoneyLedger from "./MoneyLedger.ts";
+import { syncMoneyRecord } from "./sync.ts";
 
 // Money's writes and the ledger's copy, through Money's own entry points: the same entries,
 // payments and totals after every write. Invented company, people and amounts only.
@@ -118,15 +126,51 @@ const inStep = Effect.gen(function* () {
         record.recordId,
       );
   }
-  // Every Money payment is in the ledger once, standing exactly when Money's stands.
-  const copied = yield* sql<{ legacy: number; ledger: number }>`SELECT
-      (SELECT COUNT(*) FROM kin_record_payments WHERE org_id = ${orgId}) AS legacy,
-      (SELECT COUNT(*) FROM kin_money_payments m JOIN kin_record_payments p
-        ON p.org_id = m.org_id AND p.payment_id = m.source_payment_id
-        WHERE m.org_id = ${orgId}
-          AND (p.voided_at IS NULL) = (m.reversed_by_payment_id IS NULL)) AS ledger`;
-  assert.deepStrictEqual(copied, [{ legacy: copied[0]!.legacy, ledger: copied[0]!.legacy }]);
+  // Every Money payment of a counted entry is in the ledger, standing once exactly when Money's
+  // stands; a copy posted again after a reversal carries a `:n` suffix.
+  const copied = yield* sql<{ paymentId: string; live: number; copies: number; standing: number }>`
+    SELECT p.payment_id AS "paymentId", p.voided_at IS NULL AS live,
+      COUNT(m.payment_id) AS copies,
+      COALESCE(SUM(m.reversed_by_payment_id IS NULL), 0) AS standing
+    FROM kin_record_payments p
+    JOIN kin_money_entries e ON e.org_id = p.org_id AND e.source_record_id = p.record_id
+    LEFT JOIN kin_money_payments m ON m.org_id = p.org_id AND (m.source_payment_id = p.payment_id
+      OR substr(m.source_payment_id, 1, length(p.payment_id) + 1) = p.payment_id || ':')
+    WHERE p.org_id = ${orgId} AND e.void_reason IS NOT 'No longer counted in Money'
+    GROUP BY p.payment_id`;
+  for (const one of copied) {
+    assert.isAbove(one.copies, 0, one.paymentId);
+    assert.strictEqual(one.standing, one.live, one.paymentId);
+  }
 });
+
+const paymentsOf = (recordId: string) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql<{
+      paymentId: string;
+      amountMinor: number;
+      currency: string;
+      reversesPaymentId: string | null;
+      reversedByPaymentId: string | null;
+    }>`SELECT payment_id AS "paymentId", amount_minor AS "amountMinor", currency,
+        reverses_payment_id AS "reversesPaymentId", reversed_by_payment_id AS "reversedByPaymentId"
+      FROM kin_money_payments WHERE org_id = ${orgId} AND entry_id = ${`rec:${recordId}`}
+      ORDER BY payment_id`,
+  );
+
+/** A write to Money's record that bypasses Money's entry points, then the ledger's sync. */
+const rewrite = (recordId: string, fieldsJson: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        yield* sql`UPDATE kin_records SET fields_json = ${fieldsJson}
+          WHERE org_id = ${orgId} AND record_id = ${recordId}`;
+        yield* syncMoneyRecord(orgId, recordId);
+      }),
+    );
+  });
 
 const ledgerOf = (recordId: string) =>
   Effect.gen(function* () {
@@ -371,6 +415,150 @@ describe("Money's ledger in step with Money", () => {
       const after = yield* ledgerOf(made.recordId);
       assert.include(after?.entry, { status: "paid", paidMinor: 300_00 });
       assert.lengthOf(after!.payments, 2);
+      yield* inStep;
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("a paid invoice out of the ledger and back again posts its payments again", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const tax = JSON.stringify({ tax: { minor: 180_00, currency: "INR" } });
+      const made = yield* invoice("round-trip", 1180_00, { fields: JSON.parse(tax) });
+      yield* Numbers.issue(orgId, writer, made.key);
+      const { paymentId } = yield* pay(made.key, 400_00, "round-trip-pay");
+      const fields = (yield* ledgerOf(made.recordId))!.entry;
+      assert.include(fields, { status: "partial", paidMinor: 400_00 });
+
+      yield* rewrite(made.recordId, JSON.stringify({ tax: { minor: 180_00, currency: "USD" } }));
+      assert.include((yield* ledgerOf(made.recordId))?.entry, { status: "void", paidMinor: 0 });
+
+      yield* rewrite(made.recordId, tax);
+      assert.include((yield* ledgerOf(made.recordId))?.entry, {
+        status: "partial",
+        paidMinor: 400_00,
+      });
+      assert.deepStrictEqual(
+        (yield* paymentsOf(made.recordId)).map((one) => [one.paymentId, one.reversedByPaymentId]),
+        [
+          [`pay:${paymentId}`, `rev:pay:${paymentId}`],
+          [`pay:${paymentId}:1`, null],
+          [`rev:pay:${paymentId}`, null],
+        ],
+      );
+      // Synced again, nothing changes.
+      yield* rewrite(made.recordId, tax);
+      assert.lengthOf(yield* paymentsOf(made.recordId), 3);
+      yield* inStep;
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("a settled expense's new currency reverses in the old one and settles in the new", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const records = yield* KinRecords.KinRecords;
+      for (const [originKey, minor] of [
+        ["same-amount", 1000],
+        ["new-amount", 12],
+      ] as const) {
+        const { row } = yield* records.create(orgId, writer, {
+          list: "expenses",
+          originKey,
+          title: `Invented ${originKey}`,
+          owner,
+          amount: { minor: 1000, currency: "INR" },
+          dateAt: Date.parse("2026-11-07T06:00:00Z"),
+          state: "done",
+        });
+        yield* records.update(orgId, writer, row.key, { amount: { minor, currency: "USD" } });
+        assert.include((yield* ledgerOf(row.recordId))?.entry, {
+          status: "paid",
+          currency: "USD",
+          paidMinor: minor,
+        });
+        assert.deepStrictEqual(
+          (yield* paymentsOf(row.recordId)).map((one) => [
+            one.paymentId,
+            one.amountMinor,
+            one.currency,
+            one.reversedByPaymentId,
+          ]),
+          [
+            [`rev:settle:${row.recordId}`, 1000, "INR", null],
+            [`settle:${row.recordId}`, 1000, "INR", `rev:settle:${row.recordId}`],
+            [`settle:${row.recordId}:1`, minor, "USD", null],
+          ],
+        );
+      }
+      yield* inStep;
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("a voided invoice with a payment, once uncountable, keeps nothing paid", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const made = yield* invoice("voided-paid", 500_00);
+      yield* Numbers.issue(orgId, writer, made.key);
+      yield* pay(made.key, 100_00, "voided-paid-pay");
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          yield* sql`UPDATE kin_records SET state = 'dropped'
+            WHERE org_id = ${orgId} AND record_id = ${made.recordId}`;
+          yield* syncMoneyRecord(orgId, made.recordId);
+        }),
+      );
+      assert.include((yield* ledgerOf(made.recordId))?.entry, {
+        status: "void",
+        paidMinor: 100_00,
+      });
+
+      yield* rewrite(made.recordId, JSON.stringify({ tax: { minor: 1, currency: "USD" } }));
+      assert.include((yield* ledgerOf(made.recordId))?.entry, { status: "void", paidMinor: 0 });
+      assert.isTrue(
+        (yield* paymentsOf(made.recordId)).every((one) =>
+          one.reversesPaymentId === null ? one.reversedByPaymentId !== null : true,
+        ),
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("moving a money entry to another scope moves its ledger copy with it", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const made = yield* invoice("moved", 500_00);
+      const before = (yield* ledgerOf(made.recordId))!.entry.scopeId;
+      const nextScopeId = before === KIN_SCOPE_COMPANY ? KIN_SCOPE_OWNERS : KIN_SCOPE_COMPANY;
+      yield* scopesOver(sql).transferScope(
+        orgId,
+        { ...owner, ownTap: true },
+        { table: "kin_records", entityId: made.recordId, nextScopeId },
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT scope_id AS "scopeId" FROM kin_money_entries
+          WHERE source_record_id = ${made.recordId}`,
+        [{ scopeId: nextScopeId }],
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("the host's start brings an entry copied before live writes back in step", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const made = yield* invoice("drifted", 300_00);
+      yield* Numbers.issue(orgId, writer, made.key);
+      // Money changed it while nothing kept the ledger's copy in step.
+      yield* sql`UPDATE kin_records SET title = 'Invented renamed', amount_minor = 350_00
+        WHERE org_id = ${orgId} AND record_id = ${made.recordId}`;
+      assert.include(yield* backfillMoneyLedger(orgId), { already: 1 });
+      assert.include((yield* ledgerOf(made.recordId))?.entry, { totalMinor: 300_00 });
+
+      assert.include(yield* backfillMoneyLedger(orgId, { reconcile: true }), { already: 1 });
+      assert.include((yield* ledgerOf(made.recordId))?.entry, {
+        title: "Invented renamed",
+        totalMinor: 350_00,
+      });
       yield* inStep;
     }).pipe(Effect.provide(layer)),
   );

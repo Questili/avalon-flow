@@ -971,9 +971,14 @@ export const scopesOver = (sql: SqlClient.SqlClient): KinScopes["Service"] => {
       yield* sql`UPDATE ${sql.literal(transfer.table)} SET scope_id = ${transfer.nextScopeId}
         WHERE org_id = ${orgId} AND ${sql.literal(key)} = ${transfer.entityId}`;
       // A task's discussion is read by whoever reads the task: its chat goes where the task does.
-      if (transfer.table === "kin_records")
+      if (transfer.table === "kin_records") {
         yield* sql`UPDATE kin_chats SET scope_id = ${transfer.nextScopeId}
           WHERE org_id = ${orgId} AND task_record_id = ${transfer.entityId} AND kind <> 'direct'`;
+        // Money's ledger copy of the entry is read by whoever reads the entry.
+        yield* sql`UPDATE kin_money_entries SET scope_id = ${transfer.nextScopeId}
+          WHERE org_id = ${orgId} AND source_record_id = ${transfer.entityId}
+            AND scope_id <> ${transfer.nextScopeId}`;
+      }
       return { previousScopeId: current, scopeId: transfer.nextScopeId, widened };
     },
     (effect) => sql.withTransaction(effect),

@@ -188,10 +188,10 @@ const enabled = Layer.effect(
     const kinFiles = yield* KinFiles.KinFiles;
     if (!sealed)
       yield* kinFiles.keepSwept(owner.orgId).pipe(Effect.provide(services), Effect.forkIn(scope));
-    // Money's ledger copies what it lacks, a record to a short transaction; live writes keep it
-    // in step from then on.
+    // Money's ledger copies what it lacks and brings back in step what it already holds, a record
+    // to a short transaction; live writes keep it in step from then on.
     if (!sealed)
-      yield* backfillMoneyLedger(owner.orgId).pipe(
+      yield* backfillMoneyLedger(owner.orgId, { reconcile: true }).pipe(
         Effect.provide(services),
         Effect.tap((result) => Effect.logDebug("Kin money ledger backfill", result)),
         Effect.catchCause((cause) =>

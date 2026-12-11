@@ -5,10 +5,9 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { ownerZone } from "../work/recordRows.ts";
 import { MONEY_REGISTERS, type MoneySkip, syncMoneyRecord } from "./sync.ts";
 
-// Copies Money's entries (`kin_records`) and their payments (`kin_record_payments`) into the
-// ledger, reading them only. One record goes in whole or not at all, and once: a record already
-// copied is left as it is, so running it again adds only what is new. Live writes keep copied
-// records in step from then on (`sync.ts`).
+// Copies Money's records and payments into the ledger, reading them only: each record whole or
+// not at all, and once, so running it again adds only what is new. `reconcile` also brings an
+// already copied record back in step (`sync.ts`), for one Money changed before live writes did.
 
 /** Records read at a time. */
 const PAGE = 200;
@@ -30,7 +29,10 @@ export interface MoneyBackfillResult {
 }
 
 /** Copies one company's money entries into the ledger; see the file comment. */
-export const backfillMoneyLedger = Effect.fn("MoneyLedger.backfill")(function* (orgId: KinOrgId) {
+export const backfillMoneyLedger = Effect.fn("MoneyLedger.backfill")(function* (
+  orgId: KinOrgId,
+  options: { readonly reconcile?: boolean } = {},
+) {
   const sql = yield* SqlClient.SqlClient;
   const zone = yield* ownerZone(orgId);
   let entries = 0;
@@ -61,7 +63,11 @@ export const backfillMoneyLedger = Effect.fn("MoneyLedger.backfill")(function* (
     already += done.size;
     // One short write transaction a record, so a large company never holds the writer long.
     for (const id of ids) {
-      if (done.has(id)) continue;
+      if (done.has(id)) {
+        if (options.reconcile === true)
+          yield* sql.withTransaction(syncMoneyRecord(orgId, id, { zone }));
+        continue;
+      }
       const outcome = yield* sql.withTransaction(syncMoneyRecord(orgId, id, { zone, copy: true }));
       if (typeof outcome === "object") {
         entries += 1;
