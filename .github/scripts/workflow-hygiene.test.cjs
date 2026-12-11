@@ -5,7 +5,10 @@ const { test } = require("node:test");
 
 const WORKFLOWS_DIR = join(__dirname, "..", "workflows");
 const readWorkflow = (file) => readFileSync(join(WORKFLOWS_DIR, file), "utf8");
-const workflowFiles = () => readdirSync(WORKFLOWS_DIR).filter((file) => file.endsWith(".yml")).sort();
+const workflowFiles = () =>
+  readdirSync(WORKFLOWS_DIR)
+    .filter((file) => file.endsWith(".yml"))
+    .sort();
 
 function parseJobs(text) {
   const body = text.split(/^jobs:\n/m)[1];
@@ -98,7 +101,10 @@ test("every job targeting a blacksmith runner with 12 or more vCPUs declares a c
 test("mobile-eas-production keeps cancel-in-progress: false with an explicit timeout", () => {
   const { production } = parseJobs(readWorkflow("mobile-eas-production.yml"));
   assert.match(production, /^ {4}timeout-minutes: 30$/m);
-  assert.match(production, /^ {4}concurrency:\n {6}group: mobile-eas-production\n {6}cancel-in-progress: false$/m);
+  assert.match(
+    production,
+    /^ {4}concurrency:\n {6}group: mobile-eas-production\n {6}cancel-in-progress: false$/m,
+  );
 });
 
 test("pr-size runs a single label job and excludes .repos/ during checkout", () => {
@@ -124,9 +130,7 @@ test("pr-vouch omits synchronize and runs a single non-matrix label job", () => 
 
 test("pr-vouch evaluates VOUCHED.td, bots, and collaborator permissions in one runner", async () => {
   const { label } = parseJobs(readWorkflow("pr-vouch.yml"));
-  const scriptSource = label
-    .split(/^ {10}script: \|\n/m)[1]
-    .replace(/^ {12}/gm, "");
+  const scriptSource = label.split(/^ {10}script: \|\n/m)[1].replace(/^ {12}/gm, "");
   const runVouch = new (Object.getPrototypeOf(async () => {}).constructor)(
     "github",
     "context",
@@ -193,11 +197,19 @@ test("pr-vouch evaluates VOUCHED.td, bots, and collaborator permissions in one r
     async paginate(route) {
       assert.equal(route, "pulls.list");
       return [
-        { number: 1, user: { login: "trusteduser", type: "User" }, labels: [{ name: "vouch:unvouched" }] },
+        {
+          number: 1,
+          user: { login: "trusteduser", type: "User" },
+          labels: [{ name: "vouch:unvouched" }],
+        },
         { number: 2, user: { login: "blockeduser", type: "User" }, labels: [] },
         { number: 3, user: { login: "dependabot[bot]", type: "Bot" }, labels: [] },
         { number: 4, user: { login: "maintainer", type: "User" }, labels: [] },
-        { number: 5, user: { login: "maintainer", type: "User" }, labels: [{ name: "vouch:trusted" }] },
+        {
+          number: 5,
+          user: { login: "maintainer", type: "User" },
+          labels: [{ name: "vouch:trusted" }],
+        },
         { number: 6, user: { login: "newcomer", type: "User" }, labels: [] },
       ];
     },
