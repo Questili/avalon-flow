@@ -77,7 +77,8 @@ it.prop(
       facts.ownersDoc ||
       facts.draft ||
       facts.purged ||
-      facts.computedGoal;
+      facts.computedGoal ||
+      (facts.registerId === "docs" && (facts.project === "gone" || facts.client === "gone"));
     if (facts.privateTo !== null) assert.strictEqual(scope, kinPrivateScopeId(facts.privateTo));
     else {
       assert.isFalse(isPrivate(scope));

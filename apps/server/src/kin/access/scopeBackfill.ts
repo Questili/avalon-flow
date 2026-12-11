@@ -78,7 +78,8 @@ export const recordScope = (recordId: KinRecordId, facts: RecordScopeFacts): Kin
     facts.ownersDoc ||
     facts.draft ||
     facts.purged ||
-    facts.computedGoal
+    facts.computedGoal ||
+    (facts.registerId === "docs" && (facts.project === "gone" || facts.client === "gone"))
   )
     return KIN_SCOPE_OWNERS;
   if (facts.money) return facts.teamShared ? FINANCE : KIN_SCOPE_OWNERS;

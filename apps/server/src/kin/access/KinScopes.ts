@@ -426,6 +426,7 @@ const make = Effect.gen(function* () {
         mailboxes: number;
         companyMail: number;
         ownerTurn: number;
+        nonMailOwnerTurn: number;
         bank: number;
         labelled: number;
         draft: number;
@@ -454,6 +455,10 @@ const make = Effect.gen(function* () {
           (r.register_id = 'docs' AND r.team_shared = 0 AND r.project_id IS NULL
             AND ${home} IS NOT 'company'
             AND EXISTS (SELECT 1 ${versions} AND fv.audience = 'owner_only')) AS "ownerTurn",
+          (r.register_id = 'docs' AND r.team_shared = 0 AND r.project_id IS NULL
+            AND ${home} IS NOT 'company'
+            AND EXISTS (SELECT 1 ${versions} AND fv.audience = 'owner_only'
+              AND NOT (${mail} AND json_extract(fv.file_json, '$.source.privateTo') IS NOT NULL))) AS "nonMailOwnerTurn",
           ${bankRow(sql)} AS bank,
           COALESCE(${inheritedSensitive(sql)} OR (r.sensitive = 1
             AND NOT (r.marked_by_person_id IS NULL AND EXISTS (SELECT 1 FROM kin_registers g
@@ -496,17 +501,18 @@ const make = Effect.gen(function* () {
       const decided = new Map<string, KinScopeId>();
       for (const row of rows) {
         const person = row.privateTo === null ? undefined : decodePerson(row.privateTo);
-        // Only mail ambiguity or unreadable mail metadata cancels a personal mailbox; an
-        // owner-only turn saving an attachment from one owner's own mailbox stays private to
-        // that owner rather than widening to co-owners.
-        const mailAmbiguous =
+        // Cancel personal-mailbox scoping on mail ambiguity, unreadable mail metadata, or any
+        // non-mail owner-only edit (which hides the doc from non-owners and keeps co-owners in).
+        // A pure mail save in an owner's own turn stays private to that owner.
+        const cancelPrivate =
           row.companyMail === 1 ||
           row.mailboxes > 1 ||
+          row.nonMailOwnerTurn === 1 ||
           (person !== undefined && person._tag === "None");
-        const ownersDoc = mailAmbiguous || row.ownerTurn === 1;
+        const ownersDoc = cancelPrivate || row.ownerTurn === 1;
         const facts: RecordScopeFacts = {
           registerId: row.registerId,
-          privateTo: !mailAmbiguous && person?._tag === "Some" ? person.value : null,
+          privateTo: !cancelPrivate && person?._tag === "Some" ? person.value : null,
           bank: row.bank === 1,
           labelled: row.labelled === 1,
           ownersDoc,
