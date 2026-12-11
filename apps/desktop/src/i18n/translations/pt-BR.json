@@ -194,5 +194,12 @@
   "e3c238346b7042ce": "There is more than one link here. Paste just the join link.",
   "867c7cce0a0da6e1": "That doesn't look like a join link. Paste the whole link your team sent you.",
   "68e6cd40ceef9501": "Este link começa com http://, então não é seguro usá-lo para entrar. Peça a quem enviou um link que comece com https://.",
-  "3ba70ed9c790993c": "Este link está incompleto ou foi alterado. Abra o link completo que sua equipe enviou ou peça um novo."
+  "3ba70ed9c790993c": "Este link está incompleto ou foi alterado. Abra o link completo que sua equipe enviou ou peça um novo.",
+  "460b1dfdbad016eb": "Você saiu desta equipe",
+  "0059538a2eef309c": "Este telefone saiu do Avalon Flow da sua equipe. Para voltar, peça um novo link de convite à pessoa que o administra. Ao abrir o link, você terá acesso às suas conversas e tarefas novamente.",
+  "4a9b1e892207d76d": "Este navegador saiu do Avalon Flow da sua equipe. Para voltar, peça um novo link de convite à pessoa que o administra. Ao abrir o link, você terá acesso às suas conversas e tarefas novamente.",
+  "c66ef01e1ef9b918": "Entrar com um novo link",
+  "050f49dac20f6987": "Seu acesso ao Avalon Flow terminou",
+  "c78f941fb7ddf58d": "A pessoa que administra o Avalon Flow da sua equipe removeu seu acesso ou desconectou este telefone. Peça a ela um novo link de convite. Ao abrir o link, você terá acesso às suas conversas e tarefas novamente.",
+  "a99a18b3c434a921": "A pessoa que administra o Avalon Flow da sua equipe removeu seu acesso ou encerrou a sessão neste navegador. Peça a ela um novo link de convite. Ao abrir o link, você terá acesso às suas conversas e tarefas novamente."
 }

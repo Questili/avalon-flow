@@ -521,7 +521,7 @@ export const replayOtherColumns = new Map([
   ["kin_auth_paired_sessions", "created_at pairing_link_id session_id via"],
   [
     "kin_auth_session_keys",
-    "created_at individually_revoked proof_key_thumbprint repaired_at session_id",
+    "created_at individually_revoked marked_at proof_key_thumbprint repaired_at session_id",
   ],
   [
     "kin_bank_alerts",

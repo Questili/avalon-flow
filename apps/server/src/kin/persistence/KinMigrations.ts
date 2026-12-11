@@ -202,6 +202,7 @@ import MessageOutsideMedia from "./migrations/K281_MessageOutsideMedia.ts";
 import ConnectionTeammates from "./migrations/K282_ConnectionTeammates.ts";
 import GroupMadeByTeammate from "./migrations/K289_GroupMadeByTeammate.ts";
 import FileChains from "./migrations/K291_FileChains.ts";
+import KeptOutSince from "./migrations/K292_KeptOutSince.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -505,6 +506,7 @@ const migrations = {
   "289_GroupMadeByTeammate": GroupMadeByTeammate,
   "290_KeptFiles": KeptFiles,
   "291_FileChains": FileChains,
+  "292_KeptOutSince": KeptOutSince,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 

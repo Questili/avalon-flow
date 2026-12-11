@@ -11,6 +11,7 @@ import { AuthStandardClientScopes } from "@t3tools/contracts";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
+import { deviceBlockState, letBackIn } from "../kin/auth/ProofKeySessions.ts";
 import { layerKinAuthTest } from "../kin/auth/ProofKeySessions.testkit.ts";
 import { filesRequestSession } from "../kin/files/http.ts";
 import { makeDpopKey } from "./dpop.testkit.ts";
@@ -221,6 +222,57 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
 it.layer(
   Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer, layerKinAuthTest("kin-phone-key-")),
 )("A phone on a Kin host", (it) => {
+  it.effect(
+    "a T3 Connect phone signed out on purpose, let back in, waits for approval once approval is on, even after retrying while it was off",
+    () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const sql = yield* SqlClient.SqlClient;
+        const phone = { deviceType: "mobile" as const, os: "iOS" };
+        const key = makeDpopKey();
+        const owner = yield* serverAuth.issueSession({ label: "Owner" });
+        const connect = (requireApproval: boolean) =>
+          serverAuth.issueConnectCredential({
+            proofKeyThumbprint: key.thumbprint,
+            requireApproval,
+          });
+        const exchange = (credential: string) =>
+          serverAuth.exchangeBootstrapCredentialForAccessToken(credential, undefined, phone, {
+            proofKeyThumbprint: key.thumbprint,
+          });
+        const trusted = () =>
+          serverAuth
+            .listConnectDevices()
+            .pipe(Effect.map((devices) => devices.map((device) => device.proofKeyThumbprint)));
+
+        // In through T3 Connect while approval is off, then signed out on purpose.
+        const first = yield* exchange((yield* connect(false)).credential);
+        const { sessionId } = yield* sessions.verify(first.access_token);
+        expect(yield* serverAuth.revokeClientSession(owner.sessionId, sessionId)).toBe(true);
+        expect(yield* trusted()).toEqual([]);
+        // It retries through the relay while approval is still off: kept out, and yet trusted
+        // again, as T3 remembers every Connect key that gets that far.
+        expect((yield* exchange((yield* connect(false)).credential).pipe(Effect.flip))._tag).toBe(
+          "ServerAuthInvalidCredentialError",
+        );
+        expect(yield* trusted()).toEqual([key.thumbprint]);
+
+        // The owner lets it back in (as Settings does), then turns Connect device approval on.
+        const kept = yield* deviceBlockState(sessionId);
+        expect(kept.state).toBe("blocked");
+        expect(
+          yield* sql.withTransaction(
+            letBackIn(sessionId, kept.state === "blocked" ? kept.since : null),
+          ),
+        ).toBe("lifted");
+        expect(yield* trusted()).toEqual([]);
+        // It waits for an approval like any new device, instead of signing straight in.
+        expect((yield* exchange((yield* connect(true)).credential).pipe(Effect.flip))._tag).toBe(
+          "ServerAuthConnectApprovalPendingError",
+        );
+      }),
+  );
   it.effect(
     "keeps a key-bound phone signed in while used, and no longer once idle or revoked",
     () =>
