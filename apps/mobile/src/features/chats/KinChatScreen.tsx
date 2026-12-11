@@ -189,6 +189,8 @@ import { deliverKinOutbox, kinOutbox } from "./state/kinOutboxDelivery";
 import {
   initialKinFeedFollow,
   kinFeedAtEnd,
+  kinKeyboardMoving,
+  kinLeftEndByHand,
   kinRepinsEnd,
   resolveKinFeedFollow,
   type KinFeedFollowEvent,
@@ -1339,21 +1341,29 @@ function KinChatFeed(props: {
     setKeyboardSuspect(false);
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Any keyboard visibility or height report clears the suspect flag set when the app resumed.
   }, [keyboardVisible, keyboardHeight]);
-  // The keyboard scroll view carries the list's end with the keyboard; it must not be re-pinned meanwhile.
-  const keyboardMoving = useRef(false);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows the native keyboard's moves so the feed's re-pin waits for them
+  // The keyboard scroll view carries the list's end with the keyboard; it must not be re-pinned
+  // meanwhile. When it began, or null: a lost finished event expires (`kinKeyboardMoving`).
+  const keyboardSince = useRef<number | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows the native keyboard's moves, and the app's return, so the feed's re-pin waits for them
   useEffect(() => {
-    const moving = (value: boolean) => () => {
-      keyboardMoving.current = value;
+    const began = () => {
+      keyboardSince.current = Date.now();
+    };
+    const settled = () => {
+      keyboardSince.current = null;
     };
     const subscriptions = [
-      KeyboardEvents.addListener("keyboardWillShow", moving(true)),
-      KeyboardEvents.addListener("keyboardWillHide", moving(true)),
-      KeyboardEvents.addListener("keyboardDidShow", moving(false)),
-      KeyboardEvents.addListener("keyboardDidHide", moving(false)),
+      KeyboardEvents.addListener("keyboardWillShow", began),
+      KeyboardEvents.addListener("keyboardWillHide", began),
+      KeyboardEvents.addListener("keyboardDidShow", settled),
+      KeyboardEvents.addListener("keyboardDidHide", settled),
+      AppState.addEventListener("change", (state) => {
+        if (state === "active") settled();
+      }),
     ];
     return () => subscriptions.forEach((subscription) => subscription.remove());
   }, []);
+  const keyboardMoving = () => kinKeyboardMoving(keyboardSince.current, Date.now());
   const onComposerFocus = (focused: boolean) => {
     composerFocused.current = focused;
     if (focused) setKeyboardSuspect(false);
@@ -1697,7 +1707,7 @@ function KinChatFeed(props: {
   const checkEnd = () => {
     const isAtEnd = atEnd();
     // The list skips its own re-pin while its opening scroll runs; following, pin it ourselves.
-    if (kinRepinsEnd(followRef.current, isAtEnd, dragging.current || keyboardMoving.current)) {
+    if (kinRepinsEnd(followRef.current, isAtEnd, dragging.current || keyboardMoving())) {
       pinToEnd(false);
     }
     transition({ type: "end-check", isAtEnd });
@@ -1711,9 +1721,8 @@ function KinChatFeed(props: {
     const movedUp =
       offset < lastScroll.current.offset - 1 && content === lastScroll.current.content;
     lastScroll.current = { offset, content };
-    if ((dragging.current || movedUp) && !atEnd()) {
-      leftEndByHand();
-    }
+    const by = { dragging: dragging.current, movedUp, keyboardMoving: keyboardMoving() };
+    if ((by.dragging || movedUp) && kinLeftEndByHand({ ...by, atEnd: atEnd() })) leftEndByHand();
     checkEnd();
   };
 

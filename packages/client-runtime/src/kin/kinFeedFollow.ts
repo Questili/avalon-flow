@@ -47,6 +47,24 @@ export const kinFollowsEnd = (state: KinFeedFollow) => state.following && !state
 export const kinRepinsEnd = (state: KinFeedFollow, isAtEnd: boolean, moving = false) =>
   !isAtEnd && !moving && kinFollowsEnd(state);
 
+/** Longest a keyboard move lasts; a finished event that never comes can't hold the re-pin past it. */
+export const KIN_KEYBOARD_SETTLE_MS = 1000;
+
+/** The keyboard is moving: it began at `since` and hasn't said it finished, nor run out of time. */
+export const kinKeyboardMoving = (since: number | null, now: number) =>
+  since !== null && now - since < KIN_KEYBOARD_SETTLE_MS;
+
+/**
+ * The reader let go of the end: a drag, or the list moving up with its content unchanged (VoiceOver,
+ * a scroll command). Not the keyboard closing, which lowers the offset the same way on iOS.
+ */
+export const kinLeftEndByHand = (at: {
+  readonly atEnd: boolean;
+  readonly dragging: boolean;
+  readonly movedUp: boolean;
+  readonly keyboardMoving: boolean;
+}) => !at.atEnd && (at.dragging || (at.movedUp && !at.keyboardMoving));
+
 /**
  * Whether the reader is at the end. A control that hides there (the round button, "New messages")
  * makes `room` under the last row; reaching that room is arriving, so the room goes before the

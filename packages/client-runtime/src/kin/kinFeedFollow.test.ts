@@ -3,6 +3,9 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   initialKinFeedFollow,
   kinFeedAtEnd,
+  kinKeyboardMoving,
+  kinLeftEndByHand,
+  KIN_KEYBOARD_SETTLE_MS,
   kinFollowsEnd,
   kinRepinsEnd,
   resolveKinFeedFollow,
@@ -124,5 +127,20 @@ describe("resolveKinFeedFollow", () => {
     const away = run([scrolled(9), left], start);
     expect(run([left], away)).toBe(away);
     expect(run([scrolled(9)], away)).toBe(away);
+  });
+
+  it("counts the keyboard as moving only until it settles, even if its finished event never comes", () => {
+    expect(kinKeyboardMoving(null, 5_000)).toBe(false);
+    expect(kinKeyboardMoving(5_000, 5_000 + 200)).toBe(true);
+    expect(kinKeyboardMoving(5_000, 5_000 + KIN_KEYBOARD_SETTLE_MS)).toBe(false);
+  });
+
+  it("lets go of the end for a finger or a scroll up, never for the keyboard closing", () => {
+    const off = { atEnd: false, dragging: false, movedUp: true, keyboardMoving: false };
+    expect(kinLeftEndByHand(off)).toBe(true);
+    expect(kinLeftEndByHand({ ...off, keyboardMoving: true })).toBe(false);
+    expect(kinLeftEndByHand({ ...off, keyboardMoving: true, dragging: true })).toBe(true);
+    expect(kinLeftEndByHand({ ...off, atEnd: true, dragging: true })).toBe(false);
+    expect(kinLeftEndByHand({ ...off, movedUp: false })).toBe(false);
   });
 });
