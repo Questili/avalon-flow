@@ -542,7 +542,7 @@ export function KinAskButtons(props: {
               : opens?.buttonId === button.id
                 ? { accessibilityHint: KIN_ASK_WORDS_COPY.openHint }
                 : {})}
-            tone={button.main ? "primary" : "outline"}
+            tone={button.main ? "primary" : "text"}
             size="compact"
             fullWidth
             // Words go with the box's own Send, which shows that one write; this button only opens it.

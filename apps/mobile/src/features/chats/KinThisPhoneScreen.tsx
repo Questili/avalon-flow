@@ -182,6 +182,8 @@ export function KinThisPhoneScreen() {
     <KinConnection
       key={environment.environmentId}
       environment={environment}
+      // The team's name where it is known: the computer's own name ("DESKTOP-…") means nothing here.
+      name={knownTeamOf(environment) ?? nameOf(environment)}
       onForget={
         inCodingApp || hasExit(environment.environmentId) ? null : () => askForget(environment)
       }
@@ -269,6 +271,7 @@ export function KinThisPhoneScreen() {
 /** One computer this phone holds: where it stands, a way to try again now, and Forget. */
 function KinConnection(props: {
   readonly environment: EnvironmentPresentation;
+  readonly name: string;
   readonly onForget: (() => void) | null;
 }) {
   const { environment, onForget } = props;
@@ -279,7 +282,7 @@ function KinConnection(props: {
       <View accessible className="bg-grouped-card">
         <ListRowLayout
           icon="desktopcomputer"
-          label={environment.label}
+          label={props.name}
           description={
             environment.displayUrl === null ? undefined : shortAddress(environment.displayUrl)
           }

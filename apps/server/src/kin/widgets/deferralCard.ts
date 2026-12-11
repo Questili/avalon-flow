@@ -33,6 +33,8 @@ import {
   makeDeferralRedraw,
   makeDeferralStarter,
   nextMondayDue,
+  RESTARTER_LEFT,
+  START_AGAIN_ACTIONS,
 } from "../triggers/deferrals.ts";
 
 /** A deferral's committed item as a tap found it, or none when it is gone. */
@@ -183,13 +185,20 @@ export const applyDeferralTap = Effect.fn("KinDeferralCard.apply")(function* (
           KinEventQueueUnknownEvent: () => Effect.succeed(false),
         }),
       );
-      if (!started)
+      if (!started) {
+        // Stopped because whoever started it again has left: that stop and its closed card
+        // commit with the refusal, so the card offers Start again instead of a dead Start now.
+        const [after] = yield* sql<{ state: string }>`SELECT state FROM kin_deferral_runs
+          WHERE org_id = ${orgId} AND item_id = ${itemId}`;
+        if (after?.state === "undone") return invalid(RESTARTER_LEFT);
         return yield* invalid("Avalon Flow couldn't start it now. Ask your agent in the chat.");
+      }
       return;
     }
     case "monday": {
       const monday = Date.parse(nextMondayDue(now, yield* ownerZone(orgId)));
-      const { graceEndsAt: _grace, ...rest } = snapshot;
+      // A time someone chose is not late: a Monday move drops a restart's earlier due.
+      const { graceEndsAt: _grace, wasDue: _wasDue, ...rest } = snapshot;
       const moved = yield* encodeSnapshot({
         ...rest,
         ...deferralSnapshot(item.head, null),
@@ -230,7 +239,7 @@ export const applyDeferralTap = Effect.fn("KinDeferralCard.apply")(function* (
     case "cancel": {
       yield* sql`UPDATE kin_deferral_runs SET state = 'undone',
           snapshot_json = CASE WHEN json_valid(snapshot_json)
-            THEN json_set(json_remove(snapshot_json, '$.removedAt'), '$.stoppedBy', ${who.personId}, '$.stoppedAt', ${now})
+            THEN json_set(json_remove(snapshot_json, '$.hiddenFor'), '$.stoppedBy', ${who.personId}, '$.stoppedAt', ${now})
             ELSE snapshot_json END,
           updated_at = ${now}
         WHERE org_id = ${orgId} AND item_id = ${itemId} AND state = ${run.state}`;
@@ -245,7 +254,7 @@ export const applyDeferralTap = Effect.fn("KinDeferralCard.apply")(function* (
         ...widget,
         // Closing writes no words.
         audience: "chat",
-        state: { ...card, actions: [], closed: "cancelled" },
+        state: { ...card, actions: START_AGAIN_ACTIONS, closed: "cancelled" },
         expectedRevision: widget.revision,
         closedAt: at,
         updatedAt: at,

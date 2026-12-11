@@ -348,9 +348,13 @@ export const leaverChatOwn = Effect.fn("KinLeaver.chatOwn")(function* (input: {
   const repo = yield* KinChatRepository;
   const hub = yield* KinChatHub;
   const at = DateTime.formatIso(DateTime.makeUnsafe(removedAt));
+  // Open cards, and a stopped deferral's closed card still offering Start again, which can't
+  // run for someone who has left.
   const cards = yield* sql<{ widgetId: string }>`SELECT widget_id AS "widgetId" FROM kin_widgets
-    WHERE org_id = ${orgId} AND closed_at IS NULL
-      AND type IN ('reminder', 'scheduled_task', 'deferral')
+    WHERE org_id = ${orgId}
+      AND ((closed_at IS NULL AND type IN ('reminder', 'scheduled_task', 'deferral'))
+        OR (type = 'deferral' AND json_valid(state_json) AND EXISTS (SELECT 1
+          FROM json_each(state_json, '$.actions') a WHERE a.value = 'start_again')))
       AND json_extract(state_json, '$.askedBy.personId') = ${gone.personId}
     ORDER BY widget_id`;
   for (const { widgetId } of cards) {
@@ -362,7 +366,13 @@ export const leaverChatOwn = Effect.fn("KinLeaver.chatOwn")(function* (input: {
     const updated = yield* repo.updateWidget({
       ...found.value,
       audience: "chat",
-      state: { ...state, askedBy: { ...asked.value.askedBy, left: true } },
+      state: {
+        ...state,
+        askedBy: { ...asked.value.askedBy, left: true },
+        ...("actions" in state && Array.isArray(state.actions)
+          ? { actions: state.actions.filter((action: unknown) => action !== "start_again") }
+          : {}),
+      },
       expectedRevision: found.value.revision,
       updatedAt: at,
     });

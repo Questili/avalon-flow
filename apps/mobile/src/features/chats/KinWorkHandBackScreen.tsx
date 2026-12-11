@@ -17,7 +17,11 @@ import { KinScrollView } from "./components/KinScrollView";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { kinClient } from "./state/kinClient";
-import { KinMissingLink, KinWorkFieldBox } from "./components/KinWorkPieces";
+import {
+  KinMissingLink,
+  KinWorkFieldBox,
+  useKinAskBeforeDiscard,
+} from "./components/KinWorkPieces";
 
 export type KinWorkHandBackParams = {
   readonly environmentId: string;
@@ -42,6 +46,8 @@ export function KinWorkHandBackScreen({ route }: StaticScreenProps<KinWorkHandBa
   const [note, setNote] = useState("");
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
+  // Back, the ✕ or a swipe with a reason typed asks before it goes, as the app's other forms do.
+  const leave = useKinAskBeforeDiscard(note.trim() !== "");
   const close = () => navigation.goBack();
   const send = async () => {
     if (environmentId === null || orgId === null || key === null || pending) return;
@@ -58,6 +64,7 @@ export function KinWorkHandBackScreen({ route }: StaticScreenProps<KinWorkHandBa
       return;
     }
     appAtomRegistry.refresh(kinClient.workItem({ environmentId, input: { orgId, key } }));
+    leave();
     // Off the task too: once it is back, it may no longer be one they see.
     navigation.dispatch(StackActions.pop(2));
   };
