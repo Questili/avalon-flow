@@ -20,13 +20,15 @@ export const LEAD_PROMPT_CHAR_ALLOWANCE = {
   dynamic: 1_000_000,
 } as const;
 
+// Built-in providers catch expected read errors internally; marking them required ensures defects
+// fail the turn loudly instead of silently dropping prompt guards.
 export const LEAD_CONTEXT_PROVIDERS: ReadonlyArray<LeadContextProvider> = [
   ...seatAndHeaderProviders,
   ...memoryAndRulesProviders,
   ...chatAndQuestionsProviders,
   ...companyAndWorkProviders,
   ...pulseAndMoneyProviders,
-];
+].map((provider) => ({ ...provider, required: true }));
 
 export const makeLeadContextRegistry = (
   providers: ReadonlyArray<LeadContextProvider> = LEAD_CONTEXT_PROVIDERS,

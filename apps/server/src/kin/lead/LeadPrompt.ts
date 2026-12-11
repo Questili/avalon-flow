@@ -1854,8 +1854,8 @@ export class KinLeadPrompt extends Context.Service<
               });
             const { events } = yield* quoteEvents({ ...input, audience: "shared" });
             const now = yield* Clock.currentTimeMillis;
-            const zone = yield* cache.readOwnerTimeZone(orgId);
-            const timeZone = zone._tag === "zone" ? zone.zone : undefined;
+            const zone: LeadContext["zone"] = { _tag: "unavailable" };
+            const timeZone = undefined;
             const confinedContext: LeadContext = {
               input,
               orgId,
@@ -1928,6 +1928,12 @@ export class KinLeadPrompt extends Context.Service<
                     : new KinLeadPromptError({ orgId, reason: error.reason, cause: error }),
                 ),
               );
+            if (assembled.failedProviderIds.length > 0) {
+              yield* Effect.logWarning("Kin lead context provider failed", {
+                orgId,
+                failedProviderIds: assembled.failedProviderIds,
+              });
+            }
             const { parts } = entriesToPromptParts(assembled.entries);
             return {
               ownerOnly: false,
@@ -2427,6 +2433,12 @@ export class KinLeadPrompt extends Context.Service<
               ),
             );
 
+          if (assembled.failedProviderIds.length > 0) {
+            yield* Effect.logWarning("Kin lead context provider failed", {
+              orgId,
+              failedProviderIds: assembled.failedProviderIds,
+            });
+          }
           const { parts, workChanges } = entriesToPromptParts(assembled.entries);
           const snapshot = snapshotResult?._tag === "ok" ? snapshotResult.value : undefined;
 

@@ -108,56 +108,77 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it("LeadPrompt scope gating admits only matching providers for owner, shared, confined, and standing-inspection turns", () => {
-  const ownerScopes = new Set(
-    scopesForLeadTurn({ confined: false, ownerOnly: true, inspectingStanding: false }),
-  );
-  const sharedScopes = new Set(
-    scopesForLeadTurn({ confined: false, ownerOnly: false, inspectingStanding: false }),
-  );
-  const confinedScopes = new Set(
-    scopesForLeadTurn({ confined: true, ownerOnly: false, inspectingStanding: false }),
-  );
-  const inspectScopes = new Set(
-    scopesForLeadTurn({ confined: false, ownerOnly: true, inspectingStanding: true }),
-  );
+it.effect(
+  "scopesForLeadTurn enforces strict owner-only, shared-only, confined, and live-turn gating via ContextRegistry.assemble",
+  () =>
+    Effect.gen(function* () {
+      expect(LEAD_CONTEXT_PROVIDERS.every((provider) => provider.required === true)).toBe(true);
 
-  const admittedFor = (allowed: ReadonlySet<string>) =>
-    LEAD_CONTEXT_PROVIDERS.filter((provider) =>
-      provider.requiredScopes.every((scope) => allowed.has(scope)),
-    ).map((provider) => provider.id);
+      const stubRegistry = yield* makeLeadContextRegistry(
+        LEAD_CONTEXT_PROVIDERS.map((provider) => ({
+          ...provider,
+          entries: () => Effect.succeed([]),
+        })),
+      );
+      const dummyContext = {} as Parameters<typeof stubRegistry.assemble>[0]["context"];
+      const admittedFor = (turn: Parameters<typeof scopesForLeadTurn>[0]) =>
+        stubRegistry
+          .assemble({
+            context: dummyContext,
+            allowedScopes: scopesForLeadTurn(turn),
+            maxStaticChars: 100_000,
+            maxDynamicChars: 100_000,
+          })
+          .pipe(Effect.map((res) => res.admittedProviderIds));
 
-  const ownerAdmitted = admittedFor(ownerScopes);
-  const sharedAdmitted = admittedFor(sharedScopes);
-  const confinedAdmitted = admittedFor(confinedScopes);
-  const inspectAdmitted = admittedFor(inspectScopes);
+      const ownerAdmitted = yield* admittedFor({
+        confined: false,
+        ownerOnly: true,
+        inspectingStanding: false,
+      });
+      const sharedAdmitted = yield* admittedFor({
+        confined: false,
+        ownerOnly: false,
+        inspectingStanding: false,
+      });
+      const confinedAdmitted = yield* admittedFor({
+        confined: true,
+        ownerOnly: false,
+        inspectingStanding: false,
+      });
+      const inspectAdmitted = yield* admittedFor({
+        confined: false,
+        ownerOnly: true,
+        inspectingStanding: true,
+      });
 
-  // Owner turns admit owner-only providers and omit shared-only & confined providers.
-  expect(ownerAdmitted).toContain("memory.standing-rules");
-  expect(ownerAdmitted).toContain("memory.index");
-  expect(ownerAdmitted).toContain("work.open");
-  expect(ownerAdmitted).toContain("money.brief");
-  expect(ownerAdmitted).not.toContain("memory.team-can-know");
-  expect(ownerAdmitted).not.toContain("chat.declined");
-  expect(ownerAdmitted).not.toContain("confined.events");
+      // Owner turns admit owner-only providers and omit shared-only & confined providers.
+      expect(ownerAdmitted).toContain("memory.standing-rules");
+      expect(ownerAdmitted).toContain("memory.index");
+      expect(ownerAdmitted).toContain("work.open");
+      expect(ownerAdmitted).toContain("money.brief");
+      expect(ownerAdmitted).not.toContain("memory.team-can-know");
+      expect(ownerAdmitted).not.toContain("chat.declined");
+      expect(ownerAdmitted).not.toContain("confined.events");
 
-  // Shared turns strictly omit every owner-only provider.
-  expect(sharedAdmitted).toContain("memory.team-can-know");
-  expect(sharedAdmitted).toContain("chat.declined");
-  expect(sharedAdmitted).not.toContain("memory.standing-rules");
-  expect(sharedAdmitted).not.toContain("memory.index");
-  expect(sharedAdmitted).not.toContain("work.open");
-  expect(sharedAdmitted).not.toContain("money.brief");
-  expect(sharedAdmitted).not.toContain("money.set-aside");
+      // Shared turns strictly omit every owner-only provider.
+      expect(sharedAdmitted).toContain("memory.team-can-know");
+      expect(sharedAdmitted).toContain("chat.declined");
+      expect(sharedAdmitted).not.toContain("memory.standing-rules");
+      expect(sharedAdmitted).not.toContain("memory.index");
+      expect(sharedAdmitted).not.toContain("work.open");
+      expect(sharedAdmitted).not.toContain("money.brief");
+      expect(sharedAdmitted).not.toContain("money.set-aside");
 
-  // Confined turns admit ONLY confined providers.
-  expect(confinedAdmitted).toEqual(["confined.agent-name", "confined.events"]);
+      // Confined turns admit ONLY confined providers.
+      expect(confinedAdmitted).toEqual(["confined.agent-name", "confined.events"]);
 
-  // Standing inspection omits live-turn-only providers.
-  expect(inspectAdmitted).not.toContain("work.open");
-  expect(inspectAdmitted).not.toContain("money.set-aside");
-  expect(inspectAdmitted).toContain("memory.index");
-});
+      // Standing inspection omits live-turn-only providers.
+      expect(inspectAdmitted).not.toContain("work.open");
+      expect(inspectAdmitted).not.toContain("money.set-aside");
+      expect(inspectAdmitted).toContain("memory.index");
+    }),
+);
 
 it.effect(
   "ContextRegistry isolates failing optional LeadPrompt providers while propagating required provider failures",
