@@ -39,7 +39,7 @@ import {
 } from "./components/KinWorkPieces";
 import { useKinOpenHit } from "./state/kinWorkLink";
 import { KinDocChangesView } from "./KinDocChangesView";
-import { KinSearchHits } from "./KinDocsList";
+import { KinSearchHits } from "./components/KinSearchHits";
 import { KinTaskChatHits, useKinTaskChatHits } from "./components/KinTaskDiscuss";
 import { kinDocVersionParam, useKinDocRestore } from "./KinDocScreen";
 import { kinClient } from "./state/kinClient";
@@ -101,6 +101,7 @@ function KinDocChanges(
     readonly from: number | null;
   },
 ) {
+  const m = useMessages();
   const navigation = useNavigation();
   const { environmentId, orgId, docKey: key, to, from } = props;
   const target = { environmentId, orgId };
@@ -129,8 +130,21 @@ function KinDocChanges(
   if (to === 1 && from === null)
     return frame(<EmptyState variant="plain" {...KIN_DOCS.firstVersion} />);
   if (state._tag === "refused" || doc.state._tag === "refused")
-    return frame(<EmptyState variant="plain" {...KIN_DOCS.unavailable} />);
-  if (state._tag === "gone") return frame(<EmptyState variant="plain" {...KIN_DOCS.gone} />);
+    return frame(
+      <EmptyState
+        variant="plain"
+        title={m(KIN_DOCS.unavailable.title)}
+        detail={m(KIN_DOCS.unavailable.detail)}
+      />,
+    );
+  if (state._tag === "gone")
+    return frame(
+      <EmptyState
+        variant="plain"
+        title={m(KIN_DOCS.gone.title)}
+        detail={m(KIN_DOCS.gone.detail)}
+      />,
+    );
   if (state._tag === "failed")
     return frame(
       <EmptyState
@@ -293,7 +307,11 @@ function KinDocHistory(props: KinWorkTarget & { readonly docKey: KinRecordKey })
         <Notice tone="danger" message={restore.problem} onDismiss={restore.dismiss} />
       )}
       {doc.state._tag === "refused" ? (
-        <EmptyState variant="plain" {...KIN_DOCS.unavailable} />
+        <EmptyState
+          variant="plain"
+          title={m(KIN_DOCS.unavailable.title)}
+          detail={m(KIN_DOCS.unavailable.detail)}
+        />
       ) : state.loading ? (
         <KinWorkLoading label="Loading history" />
       ) : state.failed !== null ? (

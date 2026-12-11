@@ -3,6 +3,9 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   initialKinFeedFollow,
   kinFeedAtEnd,
+  kinKeyboardMoving,
+  kinLeftEndByHand,
+  KIN_KEYBOARD_SETTLE_MS,
   kinFollowsEnd,
   kinRepinsEnd,
   resolveKinFeedFollow,
@@ -79,6 +82,11 @@ describe("resolveKinFeedFollow", () => {
     expect(kinRepinsEnd(run([left, landed]), false)).toBe(false);
   });
 
+  it("leaves the end to a finger or a moving keyboard, which carry the list there themselves", () => {
+    expect(kinRepinsEnd(run([left]), false, true)).toBe(false);
+    expect(kinRepinsEnd(run([left]), false, false)).toBe(true);
+  });
+
   it("arrives on entering the room a hiding control makes, and stays there until it goes", () => {
     const list = (distanceFromEnd: number, contentLength = 1000) => ({
       isAtEnd: distanceFromEnd === 0,
@@ -119,5 +127,54 @@ describe("resolveKinFeedFollow", () => {
     const away = run([scrolled(9), left], start);
     expect(run([left], away)).toBe(away);
     expect(run([scrolled(9)], away)).toBe(away);
+  });
+
+  it("counts the keyboard as moving only until it settles, even if its finished event never comes", () => {
+    expect(kinKeyboardMoving(null, 5_000)).toBe(false);
+    expect(kinKeyboardMoving(5_000, 5_000 + 200)).toBe(true);
+    expect(kinKeyboardMoving(5_000, 5_000 + KIN_KEYBOARD_SETTLE_MS)).toBe(false);
+  });
+
+  it("lets go of the end for a finger or a scroll up, never for the keyboard closing", () => {
+    const off = { atEnd: false, dragging: false, movedUp: true, keyboardMoving: false };
+    expect(kinLeftEndByHand(off)).toBe(true);
+    expect(kinLeftEndByHand({ ...off, keyboardMoving: true })).toBe(false);
+    expect(kinLeftEndByHand({ ...off, keyboardMoving: true, dragging: true })).toBe(true);
+    expect(kinLeftEndByHand({ ...off, atEnd: true, dragging: true })).toBe(false);
+    expect(kinLeftEndByHand({ ...off, movedUp: false })).toBe(false);
+  });
+
+  it("keeps the end through a drag that carried the keyboard closed (iOS), not through a scroll", () => {
+    // The finger travels over the list before it reaches the keyboard, and the list lowers its
+    // offset as the keyboard follows: every frame reads as the person leaving the end.
+    const closing = [{ type: "drag-begin" }, scrolled(41), left] as const;
+    const reply = { type: "seen", seq: 42 } as const;
+    expect(kinFollowsEnd(run([...closing, { type: "keyboard-dragged" }]))).toBe(true);
+    expect(kinFollowsEnd(run([...closing, { type: "keyboard-dragged" }, reached, reply]))).toBe(
+      true,
+    );
+    // A drag that reads earlier messages, keyboard open or not, still lets go.
+    expect(kinFollowsEnd(run(closing))).toBe(false);
+    // Reading back, then closing the keyboard with a later drag, keeps the reader's place.
+    const reading = run([{ type: "drag-begin" }, scrolled(41), left]);
+    expect(kinFollowsEnd(run([...closing, { type: "keyboard-dragged" }], reading))).toBe(false);
+  });
+
+  it("re-pins a drag-closed keyboard's list once the keyboard settles, however far the drag scrolled", () => {
+    // A long drag: the finger scrolls the list a real distance, then carries the keyboard down.
+    const drag: ReadonlyArray<KinFeedFollowEvent> = [
+      { type: "drag-begin" },
+      ...Array.from({ length: 30 }, () => scrolled(41)),
+      left,
+    ];
+    const closed = run([...drag, { type: "keyboard-dragged" }, left]);
+    expect(kinFollowsEnd(closed)).toBe(true);
+    // While the keyboard hides, the keyboard list carries the end; once it settles, re-pin.
+    expect(kinRepinsEnd(closed, false, true)).toBe(false);
+    expect(kinRepinsEnd(closed, false, false)).toBe(true);
+    // Lifting above the keyboard is a real scroll: no re-pin, and later messages count.
+    const read = run(drag);
+    expect(kinRepinsEnd(read, false, false)).toBe(false);
+    expect(kinFollowsEnd(run([{ type: "end-check", isAtEnd: false }], read))).toBe(false);
   });
 });

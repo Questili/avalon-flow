@@ -9,6 +9,8 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
+import { AssetSigner } from "../../assets/AssetSigner.ts";
+import { kinViewerSession } from "../media/tokens.ts";
 import { KinServer } from "../KinServer.ts";
 import { KinBudget } from "../lead/KinBudget.ts";
 import * as LeadProvision from "../lead/KinLeadProvision.ts";
@@ -26,6 +28,7 @@ import { KinIdentity, type PersonIdentity } from "./KinIdentity.ts";
 import { KinChatService } from "./KinChatServiceKey.ts";
 import { KinGroups, companyChatOf } from "./KinGroups.ts";
 import { KinVisualHosts } from "./KinVisualHosts.ts";
+import { mintVisualTap } from "./visualTap.ts";
 import { KinChatPins } from "./pins.ts";
 
 const rpcs = RpcGroup.make(...KinChatAndBudgetRpcs);
@@ -66,6 +69,21 @@ export const makeKinChatHandlers = Effect.fn("makeKinChatHandlers")(function* (
   // The host's settings name each model's provider driver; Kin's own layers don't carry them.
   const settings = yield* Effect.serviceOption(ServerSettingsService);
   const providerRegistry = yield* Effect.serviceOption(ProviderRegistry);
+  const assetSigner = yield* Effect.serviceOption(AssetSigner);
+  const withViewerMedia = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.provideService(kinViewerSession, session.sessionId),
+      Option.isSome(assetSigner)
+        ? Effect.provideService(AssetSigner, assetSigner.value)
+        : (self) => self,
+    );
+  const withViewerMediaStream = <A, E, R>(stream: Stream.Stream<A, E, R>) =>
+    stream.pipe(
+      Stream.provideService(kinViewerSession, session.sessionId),
+      Option.isSome(assetSigner)
+        ? Stream.provideService(AssetSigner, assetSigner.value)
+        : (self) => self,
+    );
   // What checks or reads an agent's model: the host's settings, and its providers when known.
   const withHostModels = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Option.isNone(settings)
@@ -76,6 +94,10 @@ export const makeKinChatHandlers = Effect.fn("makeKinChatHandlers")(function* (
             ? Effect.provideService(ProviderRegistry, providerRegistry.value)
             : (self) => self,
         );
+  const unsignedTap = new KinChatError({
+    reason: "unavailable",
+    message: "This server can't sign a visual's tap right now.",
+  });
   const services = Effect.gen(function* () {
     if (Option.isNone(kin) || Option.isNone(kin.value.services)) return yield* disabled;
     return {
@@ -230,6 +252,37 @@ export const makeKinChatHandlers = Effect.fn("makeKinChatHandlers")(function* (
       visualHosts((hosts, people) => hosts.allow(people, input)),
     "kin.visuals.hosts.remove": (input) =>
       visualHosts((hosts, people) => hosts.remove(people, input)),
+    "kin.visuals.seal.set": (input) => visualHosts((hosts, people) => hosts.seal(people, input)),
+    "kin.visuals.outside.load": (input) =>
+      services.pipe(
+        Effect.flatMap(({ identity, chat, visualHosts }) =>
+          Option.isNone(assetSigner)
+            ? Effect.fail(unsignedTap)
+            : identity.resolve(session).pipe(
+                Effect.flatMap((people) =>
+                  visualHosts.loadOutside(
+                    people,
+                    input,
+                    (attachmentId) =>
+                      // A lookup that fails is refused, as serving the page is.
+                      chat
+                        .attachmentReadable(people, attachmentId)
+                        .pipe(Effect.orElseSucceed(() => false)),
+                    // The caller's own session: their tap opens the page for them alone.
+                    (attachmentId) =>
+                      mintVisualTap(assetSigner.value, {
+                        orgId: input.orgId,
+                        attachmentId,
+                        reader: session.sessionId,
+                      }).pipe(Effect.orDie),
+                  ),
+                ),
+              ),
+        ),
+        Effect.tapError(logInfra),
+        Effect.mapError(mapError),
+        Effect.catchDefect(defect),
+      ),
     "kin.orgs.list": () =>
       services.pipe(
         Effect.flatMap(({ identity, chat }) =>
@@ -245,7 +298,11 @@ export const makeKinChatHandlers = Effect.fn("makeKinChatHandlers")(function* (
           Effect.flatMap(({ identity, chat }) =>
             identity
               .resolve(session)
-              .pipe(Effect.map((people) => chat.subscribeChats(people, input, { resumeFrom }))),
+              .pipe(
+                Effect.map((people) =>
+                  withViewerMediaStream(chat.subscribeChats(people, input, { resumeFrom })),
+                ),
+              ),
           ),
         ),
       ).pipe(
@@ -282,7 +339,7 @@ export const makeKinChatHandlers = Effect.fn("makeKinChatHandlers")(function* (
           );
           return Stream.unwrap(
             (previous === undefined ? Effect.void : Deferred.await(previous.closed)).pipe(
-              Effect.as(chat.subscribe(people, input)),
+              Effect.as(withViewerMediaStream(chat.subscribe(people, input))),
             ),
           ).pipe(Stream.interruptWhen(Deferred.await(current.replaced)));
         }),
@@ -360,7 +417,7 @@ export const makeKinChatHandlers = Effect.fn("makeKinChatHandlers")(function* (
     "kin.groups.setCompany": (input) => group((groups, people) => groups.setCompany(people, input)),
     "kin.chat.history": (input) =>
       viewer.pipe(
-        Effect.flatMap(({ chat, people }) => chat.history(people, input)),
+        Effect.flatMap(({ chat, people }) => withViewerMedia(chat.history(people, input))),
         Effect.tapError(logInfra),
         Effect.mapError(mapError),
         Effect.catchDefect(defect),
@@ -368,7 +425,7 @@ export const makeKinChatHandlers = Effect.fn("makeKinChatHandlers")(function* (
     "kin.messages.send": (input) =>
       viewer.pipe(
         Effect.flatMap(({ chat, people }) =>
-          chat.send(people, { ...input, uploader: sessionUploadOwner(session) }),
+          withViewerMedia(chat.send(people, { ...input, uploader: sessionUploadOwner(session) })),
         ),
         Effect.tapError(logInfra),
         Effect.mapError(mapError),

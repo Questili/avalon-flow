@@ -14,6 +14,7 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import * as TestClock from "effect/testing/TestClock";
 
 import { assertSignedJwt } from "../signJwt.testkit.ts";
+import { withRetryWaits } from "./pushClock.testkit.ts";
 import {
   FCM_TOKEN_URL,
   KinFcmTransport,
@@ -62,7 +63,12 @@ const load = (env: Record<string, string>) =>
   );
 
 /** A fake Google: answers the token endpoint and FCM as told, and records every request. */
-const fakeGoogle = (answer: (url: string, calls: number) => { status: number; body: unknown }) => {
+const fakeGoogle = (
+  answer: (
+    url: string,
+    calls: number,
+  ) => { status: number; body: unknown; headers?: Record<string, string> },
+) => {
   const requests: Array<{ url: string; authorization: string | undefined; body: string }> = [];
   const client = HttpClient.make((request) =>
     Effect.sync(() => {
@@ -73,7 +79,10 @@ const fakeGoogle = (answer: (url: string, calls: number) => { status: number; bo
       const reply = answer(request.url, calls);
       return HttpClientResponse.fromWeb(
         request,
-        new Response(JSON.stringify(reply.body), { status: reply.status }),
+        new Response(JSON.stringify(reply.body), {
+          status: reply.status,
+          ...(reply.headers === undefined ? {} : { headers: reply.headers }),
+        }),
       );
     }),
   );
@@ -201,13 +210,16 @@ it.effect("signs the token exchange, keeps the access token until near its end, 
 );
 
 it.effect(
-  "reads FCM's error code, retries Google's own trouble once, and says when it refuses",
+  "reads FCM's error code, tries twice more after Google's own trouble or throttling, and says when it refuses",
   () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(NOW);
       const file = yield* keyFile;
       const loaded = yield* load({ KIN_FCM_SERVICE_ACCOUNT_FILE: file.good });
       if (loaded._tag !== "Success") return assert.fail("no credentials");
+      const unavailable = { status: 503, body: { error: { status: "UNAVAILABLE" } } };
+      const internal = { status: 500, body: { error: { status: "INTERNAL" } } };
+      const unauthenticated = { status: 401, body: { error: { status: "UNAUTHENTICATED" } } };
       const answers = [
         {
           status: 404,
@@ -223,12 +235,19 @@ it.effect(
             },
           },
         },
-        { status: 503, body: { error: { status: "UNAVAILABLE" } } },
-        { status: 503, body: { error: { status: "UNAVAILABLE" } } },
-        { status: 500, body: {} },
-        { status: 401, body: { error: { status: "UNAUTHENTICATED" } } },
-        { status: 401, body: { error: { status: "UNAUTHENTICATED" } } },
-        { status: 500, body: { error: { status: "INTERNAL" } } },
+        unavailable,
+        unavailable,
+        internal,
+        {
+          status: 429,
+          body: { error: { status: "RESOURCE_EXHAUSTED" } },
+          headers: { "retry-after": "2" },
+        },
+        { status: 200, body: {} },
+        internal,
+        unauthenticated,
+        unauthenticated,
+        internal,
       ];
       const google = fakeGoogle((url) =>
         url === FCM_TOKEN_URL
@@ -239,27 +258,112 @@ it.effect(
         Effect.provideService(HttpClient.HttpClient, google.client),
       );
       const push = { token, data: { body: "{}" }, priority: "NORMAL" } as const;
+      const sends = () => google.requests.filter((one) => one.url !== FCM_TOKEN_URL).length;
+      const exchanges = () => google.requests.filter((one) => one.url === FCM_TOKEN_URL).length;
+      // A token Google no longer knows is never tried again.
       assert.deepStrictEqual(yield* fcm.send(push), { status: 404, reason: "UNREGISTERED" });
-      assert.deepStrictEqual(yield* fcm.send(push), { status: 503, reason: "UNAVAILABLE" });
-      assert.strictEqual(google.requests.filter((one) => one.url !== FCM_TOKEN_URL).length, 3);
+      assert.strictEqual(sends(), 1);
+      // Three tries at most, a second then four apart: the third answer stands.
+      assert.deepStrictEqual(yield* withRetryWaits(fcm.send(push), 2), {
+        result: { status: 500, reason: "INTERNAL" },
+        waits: [1000, 4000],
+      });
+      assert.strictEqual(sends(), 4);
+      // Throttled: tried again when Google says, and it lands.
+      assert.deepStrictEqual(yield* withRetryWaits(fcm.send(push), 1), {
+        result: { status: 200, reason: undefined },
+        waits: [2000],
+      });
+      assert.strictEqual(sends(), 6);
 
-      // A second attempt is final, even if its response would trigger the other retry path.
-      assert.deepStrictEqual(yield* fcm.send(push), { status: 401, reason: "UNAUTHENTICATED" });
-      assert.strictEqual(google.requests.filter((one) => one.url === FCM_TOKEN_URL).length, 1);
+      // A retry's answer never sets off a renewal, and a renewal's answer is never retried.
+      assert.deepStrictEqual(yield* withRetryWaits(fcm.send(push), 1), {
+        result: { status: 401, reason: "UNAUTHENTICATED" },
+        waits: [1000],
+      });
+      assert.strictEqual(exchanges(), 1);
       assert.deepStrictEqual(yield* fcm.send(push), { status: 500, reason: "INTERNAL" });
-      assert.strictEqual(google.requests.filter((one) => one.url === FCM_TOKEN_URL).length, 2);
-      assert.strictEqual(google.requests.filter((one) => one.url !== FCM_TOKEN_URL).length, 7);
+      assert.strictEqual(exchanges(), 2);
+      assert.strictEqual(sends(), 10);
 
-      // A service account Google refuses sends nothing and asks Google again next time.
-      const refused = fakeGoogle(() => ({ status: 400, body: { error: "invalid_grant" } }));
-      const off = yield* makeFcmTransport(loaded.success).pipe(
-        Effect.provideService(HttpClient.HttpClient, refused.client),
+      // A service account Google refuses sends nothing, is never asked again in the same send,
+      // and Google is asked again next time.
+      for (const status of [400, 401, 403]) {
+        const said: Array<unknown> = [];
+        const refused = fakeGoogle(() => ({ status, body: { error: "invalid_grant" } }));
+        const off = yield* makeFcmTransport(loaded.success).pipe(
+          Effect.provideService(HttpClient.HttpClient, refused.client),
+        );
+        const sent = yield* off
+          .send(push)
+          .pipe(Effect.provide(Logger.layer([Logger.make(({ message }) => said.push(message))])));
+        assert.deepStrictEqual(sent, { status: 0, reason: "auth" });
+        assert.deepStrictEqual(yield* off.send(push), { status: 0, reason: "auth" });
+        assert.deepStrictEqual(
+          refused.requests.map((one) => one.url),
+          [FCM_TOKEN_URL, FCM_TOKEN_URL],
+        );
+        assert.deepStrictEqual(said, [
+          [
+            "Google refused Kin's FCM service account: check KIN_FCM_SERVICE_ACCOUNT_FILE.",
+            { status },
+          ],
+        ]);
+      }
+      // Sends that wait on one exchange take its answer: Google is asked three times in all, not
+      // three times for each of them, and a send after it has ended asks again.
+      const down = fakeGoogle((url) =>
+        url === FCM_TOKEN_URL ? unavailable : { status: 200, body: {} },
       );
-      assert.deepStrictEqual(yield* off.send(push), { status: 0, reason: "auth" });
-      assert.deepStrictEqual(yield* off.send(push), { status: 0, reason: "auth" });
+      const stalled = yield* makeFcmTransport(loaded.success).pipe(
+        Effect.provideService(HttpClient.HttpClient, down.client),
+      );
       assert.deepStrictEqual(
-        refused.requests.map((one) => one.url),
-        [FCM_TOKEN_URL, FCM_TOKEN_URL],
+        yield* withRetryWaits(
+          Effect.all(
+            Array.from({ length: 4 }, () => stalled.send(push)),
+            {
+              concurrency: "unbounded",
+            },
+          ),
+          2,
+        ),
+        {
+          result: Array.from({ length: 4 }, () => ({ status: 0, reason: "auth" })),
+          waits: [1000, 4000],
+        },
+      );
+      assert.strictEqual(down.requests.length, 3);
+      assert.deepStrictEqual((yield* withRetryWaits(stalled.send(push), 2)).result, {
+        status: 0,
+        reason: "auth",
+      });
+      assert.strictEqual(down.requests.length, 6);
+
+      // Google's own trouble getting the access token is asked again, as a push is.
+      const tokenAnswers = [unavailable];
+      const flaky = fakeGoogle((url) =>
+        url === FCM_TOKEN_URL
+          ? (tokenAnswers.shift() ?? {
+              status: 200,
+              body: { access_token: "late", expires_in: 3600 },
+            })
+          : { status: 200, body: {} },
+      );
+      const later = yield* makeFcmTransport(loaded.success).pipe(
+        Effect.provideService(HttpClient.HttpClient, flaky.client),
+      );
+      assert.deepStrictEqual(yield* withRetryWaits(later.send(push), 1), {
+        result: { status: 200, reason: undefined },
+        waits: [1000],
+      });
+      assert.deepStrictEqual(
+        flaky.requests.map((one) => [one.url, one.authorization]),
+        [
+          [FCM_TOKEN_URL, undefined],
+          [FCM_TOKEN_URL, undefined],
+          [`https://fcm.googleapis.com/v1/projects/ambermill-kin/messages:send`, "Bearer late"],
+        ],
       );
     }),
 );

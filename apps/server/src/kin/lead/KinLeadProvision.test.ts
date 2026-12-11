@@ -53,6 +53,7 @@ import { seedPlaybooks } from "../work/playbookSeeds.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import { KinLevelGate } from "./LevelGate.ts";
 import * as KinEventQueue from "./KinEventQueue.ts";
+import * as Presence from "../reply/KinPresence.ts";
 
 const decodeTroubleCard = Schema.decodeUnknownSync(Schema.fromJsonString(KinHostTroubleCard));
 
@@ -1554,6 +1555,32 @@ describe("KinLeadProvision", () => {
         assert.deepStrictEqual(yield* opened, [0, 0]);
       }).pipe(Effect.provide(paired)),
   );
+  it.effect("re-reads a waiting message's line on Pause and again on Resume", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const presence = yield* Presence.KinPresence;
+      const tech = (yield* Provision.create(input(owner, []))).lead;
+      const payload = JSON.stringify({ chatId: tech.ownerChatId, provenance: { _tag: "human" } });
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+          received_at, queued_at, state)
+        VALUES ('waiting-1', ${tech.orgId}, ${tech.agentId}, 'chat.message', 'P1', ${payload},
+          0, 0, 'queued')`;
+      const pause = (paused: boolean) =>
+        Provision.setPaused({ by: owner, orgId: tech.orgId, agentId: tech.agentId, paused });
+      const line = () =>
+        presence.lines(tech.orgId, tech.ownerChatId).map((one) => [one.state, one.label]);
+
+      yield* pause(true);
+      assert.deepStrictEqual(line(), [["paused", "Waiting until it's resumed"]]);
+      // Nothing claims the message here, as while Stop all is on: the line still stops saying paused.
+      yield* pause(false);
+      assert.deepStrictEqual(
+        line().map(([state]) => state),
+        ["starting"],
+      );
+      assert.notStrictEqual(line()[0]?.[1], "Waiting until it's resumed");
+    }).pipe(Effect.provide(Presence.layer.pipe(Layer.provideMerge(paired)))),
+  );
   it.effect("shows an agent's page and keeps an edited character's old version", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -1606,6 +1633,16 @@ describe("KinLeadProvision", () => {
         JOIN kin_records r ON r.org_id = v.org_id AND r.record_id = v.record_id
         WHERE r.key = ${edited.character!.key}`;
       assert.strictEqual(versions[0]!.n, 2);
+      // A long character is shown whole, so saving the page never drops its end.
+      const long = `${"Invented rule. ".repeat(1_330)}The end.`;
+      yield* sql`UPDATE kin_doc_versions SET body = ${long}
+        WHERE record_id = (SELECT record_id FROM kin_records WHERE key = ${edited.character!.key})
+          AND version = (SELECT MAX(version) FROM kin_doc_versions w
+            WHERE w.record_id = kin_doc_versions.record_id)`;
+      const whole = yield* ownerLevelAgentPage(target);
+      assert.isAbove(whole.character!.body.length, 20_000);
+      assert.strictEqual(whole.character?.body, `${kin}\n\n${long}`);
+      assert.strictEqual(whole.ownCharacter, long);
 
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
         VALUES ('teammate', ${tech.orgId}, 'teammate', 'Teammate', '2026-11-09T00:00:00.000Z')`;

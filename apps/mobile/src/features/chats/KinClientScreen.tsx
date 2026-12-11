@@ -91,7 +91,7 @@ import { KinAvatar } from "./components/KinAvatar";
 import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
 import { useKinIsOwnerLevel, useKinPlaceReach } from "./state/kinChatOnly";
 import { KinPlaceLists, KinPlaceOwedRow } from "./KinPlaceLists";
-import { KinDocsUnder } from "./KinDocsList";
+import { KinFileList } from "./components/KinFileList";
 import { kinClient } from "./state/kinClient";
 import { kinHostConnected } from "./state/useKinHost";
 import { useKinCompanyCountry } from "./state/useKinMoney";
@@ -108,6 +108,7 @@ import { useKinOpenPlace } from "./state/kinHomeTab";
 import { useKinWorkLink } from "./state/kinWorkLink";
 import { KinWatchLine } from "./KinWatchLine";
 import { useKinTaskRowChat } from "./components/KinTaskDiscuss";
+import { useKinProspectsShown } from "./state/useKinSpaces";
 
 export type KinClientParams = {
   readonly environmentId: string;
@@ -210,6 +211,7 @@ function KinClientBody(
   const india = kinIndiaFields(country);
   const canAddTask = useAtomValue(kinClient.workCreate.permissionAtom(environmentId));
   const KIN_CLIENTS = useKinSectionWords(environmentId, KIN_CLIENTS_WORDS);
+  const prospects = useKinProspectsShown(target);
   const shell = useKinShell(environmentId);
   // A client opened by its link while Clients is off says so; Invoices off takes its invoicing.
   const offLine = kinSectionOffLine(shell, "clients", ownerLevel);
@@ -370,7 +372,7 @@ function KinClientBody(
           },
         ]
       : []),
-    ...(can.edit && !view.vendor
+    ...(can.edit && !view.vendor && (view.prospect || prospects)
       ? [
           {
             id: "kind",
@@ -795,12 +797,7 @@ function KinClientBody(
             directory={directory}
           />
         )}
-        <KinDocsUnder
-          {...target}
-          names={names}
-          under={{ party: { key: view.key, title: view.name } }}
-          row
-        />
+        <KinFileList {...target} names={names} filedUnder={view.key} row />
         {view.touches === null || !full ? null : (
           <KinFoldSection
             title={KIN_CLIENT_PAGE.lastContact}

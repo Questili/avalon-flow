@@ -12,6 +12,7 @@ import {
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -20,8 +21,9 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { shortHash } from "../shortHash.ts";
 
-import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
+import { type AuthenticatedSession, CLOUD_CONNECT_SUBJECT } from "../../auth/EnvironmentAuth.ts";
 import { revokedBySession } from "../auth/ProofKeySessions.ts";
+import { KIN_MEMBER_SESSION_TTL } from "../auth/sessionHooks.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 
 export type KinPushCaller = {
@@ -44,9 +46,6 @@ export type KinPushDevice = {
 
 /** What logs and clients see instead of a token: 12 hex characters of its SHA-256. */
 export const kinPushDeviceId = (token: string) => shortHash(token, 12);
-
-/** Past this, registering a token drops the person's least recently registered one. */
-export const KIN_PUSH_DEVICES_PER_PERSON = 10;
 
 const isKinPushError = Schema.is(KinPushError);
 const fail = (reason: KinPushError["reason"], message: string) =>
@@ -73,7 +72,7 @@ export class KinPushDevices extends Context.Service<
       caller: KinPushCaller,
       input: KinPushUnregisterDeviceInput,
     ) => Effect.Effect<{ readonly removed: boolean }, KinPushError>;
-    /** Devices of these people in the org, after dropping those whose session was revoked. */
+    /** Devices of these people in the org, after dropping those whose session can't sign in. */
     readonly forPeople: (
       orgId: KinOrgId,
       people: ReadonlyArray<KinPersonId>,
@@ -87,8 +86,16 @@ export class KinPushDevices extends Context.Service<
       token: KinPushToken,
       invalidSince?: number,
     ) => Effect.Effect<void, KinPushError>;
-    /** Removes devices registered from a revoked T3 session. Returns how many. */
+    /**
+     * Removes devices whose session can no longer sign in: revoked, kept out, expired, or unknown.
+     * Returns how many.
+     */
     readonly reconcileSessions: () => Effect.Effect<number, KinPushError>;
+    /**
+     * Whether `device`'s token is still its person's and its session, perhaps a newer one it
+     * registered under since, can still sign in.
+     */
+    readonly stillUsable: (device: KinPushDevice) => Effect.Effect<boolean>;
   }
 >()("t3/kin/push/KinPushDevices") {}
 
@@ -107,20 +114,48 @@ const make = Effect.gen(function* () {
           ),
         );
 
-  // Reading SessionStore before every send keeps auth free of Kin hooks. Expired sessions stay: a live socket outlives
-  // the session it registered under. A repaired proof key keeps its pushes; the phone
-  // re-registers on connect anyway (mobile spec).
+  // Read from the session tables before every send, so auth needs no Kin hook. A repaired proof key
+  // keeps its pushes; the phone re-registers on connect anyway (mobile spec).
   const revoked = revokedBySession(sql, {
     sessionId: sql`kin_push_devices.session_id`,
     proofKey: sql`kin_push_devices.proof_key_thumbprint`,
   });
+  // A device hears only while its session could still sign in. An expired session is over:
+  // neither `renew` nor `extend` brings it back. T3 Connect is the exception: its hour-long sessions
+  // are never renewed, so one counts while its key is a trusted Connect device and the phone
+  // registered (it does on every connect) within the 30 unused days that end any other sign-in.
+  const unusable = (now: number) => sql`(${revoked} OR NOT EXISTS (SELECT 1 FROM auth_sessions s
+    WHERE s.session_id = kin_push_devices.session_id AND (s.expires_at > ${DateTime.formatIso(DateTime.makeUnsafe(now))}
+      OR (s.subject = ${CLOUD_CONNECT_SUBJECT}
+        AND kin_push_devices.updated_at > ${now - Duration.toMillis(KIN_MEMBER_SESSION_TTL)}
+        AND EXISTS (SELECT 1 FROM auth_connect_devices c
+        WHERE c.proof_key_thumbprint = kin_push_devices.proof_key_thumbprint)))))`;
   const reconcileSessions = Effect.fn("KinPushDevices.reconcileSessions")(
     function* () {
-      // No org filter: sessions are environment-local, so a revoked one is revoked in every org.
-      const removed = yield* sql`DELETE FROM kin_push_devices WHERE ${revoked} RETURNING token`;
+      const now = yield* Clock.currentTimeMillis;
+      // No org filter: sessions are environment-local, so an ended one is ended in every org.
+      const removed =
+        yield* sql`DELETE FROM kin_push_devices WHERE ${unusable(now)} RETURNING token`;
       return removed.length;
     },
     Effect.catch(internal("KinPushDevices.reconcileSessions")),
+  );
+
+  const stillUsable = Effect.fn("KinPushDevices.stillUsable")(
+    function* (device: KinPushDevice) {
+      const now = yield* Clock.currentTimeMillis;
+      const rows = yield* sql`SELECT 1 FROM kin_push_devices
+        WHERE org_id = ${device.orgId} AND token = ${device.token}
+          AND person_id = ${device.personId} AND NOT ${unusable(now)}`;
+      return rows.length > 0;
+    },
+    // Unknown is no: a retry that can't be checked isn't sent.
+    Effect.catch((cause) =>
+      Effect.logWarning(
+        "KinPushDevices.stillUsable failed",
+        toPersistenceSqlError("KinPushDevices.stillUsable")(cause),
+      ).pipe(Effect.as(false)),
+    ),
   );
 
   const register = Effect.fn("KinPushDevices.register")(
@@ -130,8 +165,8 @@ const make = Effect.gen(function* () {
       return yield* sql.withTransaction(
         Effect.gen(function* () {
           // A phone re-registers on every connect, which also moves the row to its current session.
-          // Someone else's token moves only once reconcile would drop it, its session is gone, or
-          // the same proof key re-pairs after that session expired. `auth_sessions` keeps expired rows.
+          // Someone else's token moves only once reconcile would drop it, or the same proof key
+          // re-pairs after that session expired (a Connect one can still count).
           const saved = yield* sql`INSERT INTO kin_push_devices ${sql.insert({
             org_id: input.orgId,
             token: input.token,
@@ -156,8 +191,7 @@ const make = Effect.gen(function* () {
           session_id = excluded.session_id,
           proof_key_thumbprint = excluded.proof_key_thumbprint,
           updated_at = excluded.updated_at
-        WHERE kin_push_devices.person_id = excluded.person_id OR ${revoked} OR NOT EXISTS (
-          SELECT 1 FROM auth_sessions WHERE session_id = kin_push_devices.session_id)
+        WHERE kin_push_devices.person_id = excluded.person_id OR ${unusable(now)}
           OR (kin_push_devices.proof_key_thumbprint = excluded.proof_key_thumbprint AND NOT EXISTS (
             SELECT 1 FROM auth_sessions WHERE session_id = kin_push_devices.session_id
               AND expires_at > ${DateTime.formatIso(DateTime.makeUnsafe(now))}))
@@ -167,13 +201,6 @@ const make = Effect.gen(function* () {
               "registered_to_someone_else",
               "This device is registered to someone else.",
             );
-          yield* sql`DELETE FROM kin_push_devices
-        WHERE org_id = ${input.orgId} AND person_id = ${person.personId} AND token != ${input.token}
-          AND token NOT IN (
-            SELECT token FROM kin_push_devices
-            WHERE org_id = ${input.orgId} AND person_id = ${person.personId}
-              AND token != ${input.token}
-            ORDER BY updated_at DESC, token LIMIT ${KIN_PUSH_DEVICES_PER_PERSON - 1})`;
           return { deviceId: kinPushDeviceId(input.token) };
         }),
       );
@@ -230,7 +257,14 @@ const make = Effect.gen(function* () {
     Effect.catch(internal("KinPushDevices.forget")),
   );
 
-  return KinPushDevices.of({ register, unregister, forPeople, forget, reconcileSessions });
+  return KinPushDevices.of({
+    register,
+    unregister,
+    forPeople,
+    forget,
+    reconcileSessions,
+    stillUsable,
+  });
 });
 
 export const layer = Layer.effect(KinPushDevices, make);

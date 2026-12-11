@@ -32,6 +32,8 @@ import { buildPulseSection, checkInIndex } from "./prompt.ts";
 import { toldBy } from "./told.ts";
 import { missedCheckIns, missedSlot } from "./checkInCatchUp.ts";
 import { nextCheckIn } from "./leftForCheckIn.ts";
+import { turnAudience, turnChat } from "../lead/Audience.ts";
+import { scheduleRows } from "../scheduled/rows.ts";
 import * as KinSchedules from "../triggers/kinSchedules.ts";
 import { followOwnerZone, onHostClock } from "./checkInSeeds.ts";
 import * as KinPulse from "./KinPulse.ts";
@@ -339,13 +341,18 @@ const freightFact = Effect.fn("test.freightFact")(function* (at: number) {
   return fact!.key;
 });
 
-const nudgeFreight = Effect.fn("test.nudgeFreight")(function* (at: number, person = "Zoya") {
+const nudgeFreight = Effect.fn("test.nudgeFreight")(function* (
+  at: number,
+  person = "Zoya",
+  alsoSeenBy?: ReadonlyArray<KinPersonId>,
+) {
   const factKey = yield* freightFact(at);
   return yield* nudge({
     orgId,
     agentId: chief,
     at,
     person,
+    ...(alsoSeenBy === undefined ? {} : { alsoSeenBy }),
     factKey,
     text: "W-8 was due. The freight review depends on it.",
     chatFor: (id) => Effect.succeed(KinChatId.make(`chat-${id}`)),
@@ -370,6 +377,32 @@ it.effect("a nudge the person declined is not repeated until the thing changes",
     assert.include(yield* nudgeFreight(tomorrow), "Zoya turned down a nudge about this.");
     yield* sql`UPDATE kin_records SET due_at = due_at + ${DAY} WHERE org_id = ${orgId} AND key = 'W-8'`;
     assert.strictEqual(yield* nudgeFreight(tomorrow), "sent");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("in a turn others read, a nudge goes only about a fact every one of them sees", () =>
+  Effect.gen(function* () {
+    yield* seedDecline();
+    // Meera can't see Zoya's fact: answered exactly as a fact Zoya has none of, so a guessed key
+    // never tells her that a colleague has one.
+    const hidden = yield* nudgeFreight(tomorrow, "Zoya", [mate]);
+    const none = yield* nudge({
+      orgId,
+      agentId: chief,
+      at: tomorrow,
+      person: "Zoya",
+      alsoSeenBy: [mate],
+      factKey: "task_late:W-999",
+      text: "W-999 was due.",
+      chatFor: (id) => Effect.succeed(KinChatId.make(`chat-${id}`)),
+      post: () => Effect.undefined,
+    }).pipe(
+      Effect.as("sent"),
+      Effect.catchTags({ KinChatError: (error) => Effect.succeed(error.message) }),
+    );
+    assert.strictEqual(hidden, none);
+    assert.include(hidden, "Zoya can't see that fact, or it no longer needs attention.");
+    assert.strictEqual(yield* nudgeFreight(tomorrow, "Zoya", [arjun]), "sent");
   }).pipe(Effect.provide(layer)),
 );
 
@@ -786,6 +819,34 @@ describe("pulse check-ins", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("a teammate's own check-in is never taken for the owner's next one", () =>
+    Effect.gen(function* () {
+      const sql = yield* nextAfternoon;
+      yield* scheduleRow({ slug: "meera", at: "15:00", days: [0, 1, 2, 3, 4, 5, 6] });
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES ('chat-meera', ${orgId}, 'direct', ${`${mate}:${chief}`}, 0, ${stamp})`;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at,
+          status, event_ids)
+        VALUES ('meera-turn', ${orgId}, ${chief}, 'thread', 'test', 0, 'completed', '[]')`;
+      yield* sql`UPDATE kin_schedules SET said_by = ${mate}, chat_id = 'chat-meera',
+          source_event = 'meera-asked'
+        WHERE schedule_id = 'checkin-meera'`;
+      yield* sql`INSERT INTO kin_lead_tool_calls (org_id, wakeup_id, call_key, request_hash)
+        VALUES (${orgId}, 'meera-turn', 'personal-schedule:checkin-meera:meera-asked', ${mate})`;
+      yield* sql`UPDATE scheduled_tasks SET next_run_at = ${DateTime.formatIso(
+        DateTime.makeUnsafe(SLOT + HOUR),
+      )} WHERE title = 'meera'`;
+      assert.equal((yield* nextCheckIn(orgId, chief))?.title, "afternoon");
+      // It is theirs in Scheduled, as their routine; the owner's check-in isn't listed there.
+      const theirs = yield* scheduleRows(sql, orgId, { owner: mate });
+      assert.deepStrictEqual(
+        theirs.map((row) => [row.itemId, row.checkIn]),
+        [["checkin-meera", 0]],
+      );
+      assert.lengthOf(yield* scheduleRows(sql, orgId, { owner }), 0);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("the schedule index marks a stopped check-in paused without changing its wording", () =>
     Effect.gen(function* () {
       const sql = yield* nextAfternoon;
@@ -951,6 +1012,89 @@ describe("pulse check-ins", () => {
       assert.strictEqual((yield* checkIn(SLOT + 4 * DAY))._tag, "queued");
       assert.deepStrictEqual(yield* told("checkin:checkin-afternoon:2026-11-20"), [w1]);
     }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "a teammate's own check-in tells what they see, to them, in their chat, with no company mail",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const chat = KinChatId.make("chat-meera");
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+          VALUES (${chat}, ${orgId}, 'direct', ${`${mate}:${chief}`}, 0, ${stamp})`;
+        yield* record({
+          key: "W-1",
+          list: "work",
+          title: "Invented site copy",
+          dueAt: MONDAY - DAY,
+          ownerKind: "person",
+          ownerId: mate,
+        });
+        yield* record({
+          key: "W-2",
+          list: "work",
+          title: "Invented board pack",
+          dueAt: MONDAY - DAY,
+        });
+        const toldTo = (person: KinPersonId) =>
+          sql<{ key: string }>`SELECT fact_key AS key FROM kin_pulse_told
+            WHERE person_id = ${person} ORDER BY fact_key`.pipe(
+            Effect.map((rows) => rows.map((row) => row.key)),
+          );
+        const queued = yield* queueCheckIn({
+          orgId,
+          agentId: chief,
+          scheduleId: KinMemoryItemId.make("meera-check-in"),
+          title: "My check-in",
+          what: "Check in on my day.",
+          dueAt: SLOT,
+          looseAt: null,
+          zone: "UTC",
+          at: SLOT,
+          outside: { lines: [mail("m-1:1", "Invented Client", "Invented invoice")], seen: [] },
+          forPerson: { personId: mate, chatId: chat },
+        });
+        assert.include(queued, { _tag: "queued", facts: 1, outside: 0 });
+        const [event] = yield* sql<{ json: string }>`SELECT json FROM kin_events
+          WHERE dedupe_key = 'checkin:meera-check-in:2026-11-16'`;
+        const stored = decodeEventJson(event!.json);
+        assert.deepInclude(stored, {
+          chatId: chat,
+          origin: { agentId: chief, chatId: chat, personId: mate },
+        });
+        assert.notProperty(stored, "outside");
+        // Its turn is one they read, and answers in their chat.
+        yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model,
+            started_at, status, event_ids)
+          VALUES ('meera-check-in-turn', ${orgId}, ${chief}, 'thread', 'test', 0, 'running', '[]')`;
+        yield* sql`UPDATE kin_events SET wakeup_id = 'meera-check-in-turn', state = 'claimed'
+          WHERE dedupe_key = 'checkin:meera-check-in:2026-11-16'`;
+        const turn = { orgId, agentId: chief, wakeupId: "meera-check-in-turn" };
+        assert.strictEqual(yield* turnAudience(turn), "shared");
+        assert.deepStrictEqual(yield* turnChat(turn), { chatId: chat, asked: true });
+        const mine = yield* toldTo(mate);
+        assert.lengthOf(mine, 1);
+        assert.match(mine[0]!, /W-1/);
+        // Nothing was told to the owner: their own check-in still has both.
+        assert.deepStrictEqual(yield* toldTo(owner), []);
+        assert.include(yield* checkIn(SLOT), { _tag: "queued", facts: 2 });
+        // Told once to them too: the next slot has nothing new and wakes no one.
+        const next = yield* queueCheckIn({
+          orgId,
+          agentId: chief,
+          scheduleId: KinMemoryItemId.make("meera-check-in"),
+          title: "My check-in",
+          what: "Check in on my day.",
+          dueAt: SLOT + DAY,
+          looseAt: null,
+          zone: "UTC",
+          at: SLOT + DAY,
+          outside: nothingOutside,
+          forPerson: { personId: mate, chatId: chat },
+        });
+        assert.deepStrictEqual(next, { _tag: "nothing_new" });
+      }).pipe(Effect.provide(layer)),
   );
 
   it.effect("on the weekly brief's day one page: the first brief carries the figures", () =>
@@ -1548,6 +1692,74 @@ describe("pulse check-ins", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("a teammate's own check-in keeps their own clock", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      // Monday 15:25 UTC is already Tuesday for Meera.
+      yield* sql`UPDATE kin_people SET time_zone = 'Pacific/Kiritimati' WHERE person_id = ${mate}`;
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES ('chat-meera', ${orgId}, 'direct', ${`${mate}:${chief}`}, 0, ${stamp})`;
+      yield* record({
+        key: "W-1",
+        list: "work",
+        title: "Invented site copy",
+        dueAt: MONDAY - DAY,
+        ownerKind: "person",
+        ownerId: mate,
+      });
+      assert.include(
+        yield* queueCheckIn({
+          orgId,
+          agentId: chief,
+          scheduleId: KinMemoryItemId.make("meera-check-in"),
+          title: "My check-in",
+          what: "Check in on my day.",
+          dueAt: SLOT,
+          looseAt: null,
+          zone: "UTC",
+          at: SLOT,
+          outside: nothingOutside,
+          forPerson: { personId: mate, chatId: KinChatId.make("chat-meera") },
+        }),
+        { _tag: "queued" },
+      );
+      const [event] = yield* sql<{ day: string }>`SELECT json_extract(json, '$.checkIn.day') AS day
+        FROM kin_events WHERE dedupe_key LIKE 'checkin:meera-check-in:%'`;
+      assert.strictEqual(event?.day, "2026-11-17");
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "a teammate's own check-in never moves the owner's window for mail already handled",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const done = mail("thread_391:a", "Zoya <zoya@tidewater.example>", "Launch date");
+        yield* wakeMatches(orgId, SLOT, [
+          { line: done, domain: "chief", arrivalId: "arr_35175a463fe31728ae445d624f622185" },
+        ]);
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, started_at,
+          ended_at, status, event_ids)
+        VALUES ('mail-wake', ${orgId}, ${chief}, 'replay', ${SLOT}, ${SLOT + MINUTE},
+          'completed', '[]')`;
+        yield* sql`UPDATE kin_events SET state = 'done', wakeup_id = 'mail-wake'
+        WHERE org_id = ${orgId} AND dedupe_key = ${outsideKey(done)}`;
+        // Meera's own check-in ran after the mail was handled and before the owner's.
+        yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+          received_at, queued_at, state)
+        VALUES ('meera-check', ${orgId}, ${chief}, 'pulse', 'P2', ${JSON.stringify({
+          _tag: "pulse",
+          checkIn: { scheduleId: "meera-own", title: "Mine", what: "Mine.", slot: "s" },
+          origin: { agentId: chief, chatId: "chat-meera", personId: mate },
+        })}, ${SLOT + 2 * MINUTE}, ${SLOT + 2 * MINUTE}, 'done')`;
+        assert.include(yield* checkIn(SLOT + 5 * MINUTE, { lines: [done], seen: [] }), {
+          _tag: "nothing_new",
+        });
+      }).pipe(Effect.provide(layer)),
+  );
+
   it.effect(
     "one nudge per person per working day, held until their hours, with no multi-day unanswered backoff",
     () =>
@@ -1647,6 +1859,17 @@ describe("pulse check-ins", () => {
         Date.UTC(2026, 10, 21, 17, 30),
       ].map((moment) => inHoursAt(nights, "Europe/London", moment)),
       [true, false, true, true, false],
+    );
+    // Invalid person timeZone falls back to the owner's zone across both working-hours and
+    // default quiet-hours branches without crashing or misclassifying night as in-hours.
+    assert.isTrue(inHoursAt({ ...dev, timeZone: "Invalid/Zone" }, "Asia/Kolkata", late));
+    assert.isFalse(inHoursAt({ timeZone: "Invalid/Zone", workHours: null }, "Asia/Kolkata", late));
+    assert.isFalse(
+      inHoursAt(
+        { timeZone: "Invalid/Zone", workHours: null },
+        "Also/Invalid",
+        Date.UTC(2026, 10, 16, 23, 0),
+      ),
     );
   });
 

@@ -2,6 +2,7 @@ import { capText, cutText } from "../text.ts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import {
   KIN_RECORDS_PAGE_CAP,
+  kinBankDirection,
   KIN_TEXT_LOCALE,
   KIN_WORK_ALSO_ON_MAX,
   KinChatError,
@@ -37,6 +38,7 @@ import * as PubSub from "effect/PubSub";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
+import { liveScopes } from "../access/liveScopes.ts";
 import { isSqlError, type SqlError } from "effect/sql/SqlError";
 
 import { KinChatHub } from "../chat/KinChatHub.ts";
@@ -67,6 +69,7 @@ import {
   followsOutsideRead,
   clearLabelledItemReads,
   isDirectPersonHandEdit,
+  markedHostSurvives,
   labelledReadByAgent,
   outsideRead,
   outsideStamp,
@@ -150,6 +153,7 @@ import {
   unavailable,
   wordsOf,
 } from "./recordRows.ts";
+import { projectMembersRefusal } from "./projectMembers.ts";
 import {
   checkFields,
   isBuiltIn,
@@ -166,12 +170,7 @@ import {
   verifyRefs,
 } from "./registers.ts";
 import { contactEmailsOk, contactFields } from "./contactDetails.ts";
-import {
-  BANK_CREDIT_ORIGIN,
-  bankStates,
-  directionOf,
-  findBankList,
-} from "./statements/bankList.ts";
+import { BANK_CREDIT_ORIGIN, bankStates, findBankList } from "./statements/bankList.ts";
 import { CODING_AGENT_NAME, markedKey } from "./keyCall.ts";
 import { keyRefusal, moneyOf } from "./keyGuard.ts";
 import { cleanTags } from "./tags.ts";
@@ -582,8 +581,6 @@ type TeamScope = {
 };
 export type GroupBy = "party" | "project" | "side" | "owner" | "state" | "category";
 export type TotalsBy = GroupBy | "month" | "financialYear";
-/** Past this many entries with an amount, totals ask for a narrower filter instead of guessing. */
-const TOTALS_CAP = 20_000;
 type Sums = {
   readonly total: ReadonlyArray<KinMoney>;
   /** In a list paid over time: what its open entries still have unpaid. */
@@ -1112,6 +1109,7 @@ const make = Effect.gen(function* () {
     }
   });
   const provideSql = Effect.provideService(SqlClient.SqlClient, sql);
+  const scopes = liveScopes(sql);
   const gstCompany = (orgId: KinOrgId) =>
     companyMoney(orgId).pipe(
       provideSql,
@@ -1194,6 +1192,9 @@ const make = Effect.gen(function* () {
     const [change] = yield* sql<{ seq: number }>`INSERT INTO kin_record_changes
       ${sql.insert(values)} RETURNING seq`;
     const seq = change?.seq ?? 0;
+    // Every write to an entry passes here: it, and what follows its label, is in the scope it
+    // has by what it is now before anything after this reads who sees it.
+    yield* scopes.followRecordFacts(orgId, team?.scope ?? [row.recordId]);
     // What the agent's turn had read from outside when it wrote this, for the entry's sheet.
     const turnOutside =
       writer.actor._tag !== "agent"
@@ -1283,7 +1284,19 @@ const make = Effect.gen(function* () {
                 for (const f of one.fields) addDirty(f.field, f.to);
               }
             } else if (isDirectPersonHandEdit(one.actorKind, one.codingAgentKey !== null)) {
-              for (const f of one.fields) if (f.from !== f.to) dirty.delete(f.field);
+              // A person's own edit makes a field theirs once no host its marked text named is left.
+              for (const f of one.fields) {
+                if (f.from === f.to) continue;
+                const stampedTexts = dirty.get(f.field);
+                if (stampedTexts === undefined) continue;
+                if (
+                  !markedHostSurvives(
+                    stampedTexts.map((t) => fieldText(f.field, t)),
+                    fieldText(f.field, f.to ?? ""),
+                  )
+                )
+                  dirty.delete(f.field);
+              }
             } else if (one.seq === seq) {
               for (const f of one.fields) {
                 if (f.from === f.to) continue;
@@ -2329,6 +2342,37 @@ const make = Effect.gen(function* () {
    * One new entry, in the caller's transaction. `wake` is false for the next occurrence of a
    * repeating entry, which is owed later and is nobody's new instruction.
    */
+  /**
+   * A project's `members`, as written by any route: never someone gone, and by a teammate's hand
+   * (their own app, or a turn they read) only whom they may message (`projectMembers.ts`).
+   */
+  const membersGuard = Effect.fn("KinRecords.membersGuard")(function* (
+    orgId: KinOrgId,
+    writer: Writer,
+    before: ReadonlyArray<string>,
+    fields: Readonly<Record<string, FieldValue | null>> | undefined,
+  ) {
+    const asked = fields?.["members"];
+    if (asked === undefined || asked === null) return;
+    // One text value would read as one member (`json_each`) and skip every check below.
+    if (!Array.isArray(asked))
+      return yield* invalid("Who is on a project is a list of person:<id> and agent:<id>.");
+    // The writing person's own level, not how their route set the writer up.
+    const askers = new Set(writer.view?.people ?? []);
+    if (
+      writer.actor._tag === "person" &&
+      !(yield* ownerLevel(orgId, writer.actor.personId).pipe(provideSql))
+    )
+      askers.add(writer.actor.personId);
+    const refused = yield* projectMembersRefusal(
+      orgId,
+      [...askers],
+      before,
+      fieldList({ members: asked }, "members"),
+    ).pipe(provideSql);
+    if (refused !== undefined) return yield* refused;
+  });
+
   const insert = Effect.fn("KinRecords.insert")(function* (
     orgId: KinOrgId,
     writer: Writer,
@@ -2363,6 +2407,13 @@ const make = Effect.gen(function* () {
                 }
               : undefined,
           ).pipe(provideSql);
+    if (input.list === "projects")
+      yield* membersGuard(
+        orgId,
+        writer,
+        existing === undefined ? [] : fieldList(parseFields(existing.fieldsJson), "members"),
+        input.fields,
+      );
     if (existing !== undefined) {
       const [stored] = yield* sql<{ hash: string | null }>`SELECT request_hash AS hash
         FROM kin_records WHERE org_id = ${orgId} AND record_id = ${recordId}`;
@@ -2381,12 +2432,15 @@ const make = Effect.gen(function* () {
       yield* prepareNew(orgId, writer, input, recordId, guarded, options);
     const { key, register_id: list } = values;
     yield* sql`INSERT INTO kin_records ${sql.insert(values)}`;
+    // A project is a scope of its own: its lead and the people on it are in it as it is made.
+    // The entry itself is named with its first change (`logChange`), just below.
+    if (list === "projects") yield* scopes.syncMemberships(orgId);
     if (approved?.keeps === true)
       yield* recordMade(orgId, approved.questionId, { kind: "entry", recordId, key, list }).pipe(
         provideSql,
       );
-    const seq = yield* logChange(orgId, writer, { recordId, key, rev: 1 }, "created", changes, now);
-    yield* recordReadsMoved(orgId, list, recordId);
+    // Its links go in first: one to a labelled deal keeps it to the owners, and `logChange`
+    // names its scope from what is stored.
     if (input.source !== undefined)
       yield* insertLink(
         orgId,
@@ -2400,6 +2454,8 @@ const make = Effect.gen(function* () {
         now,
       );
     for (const link of input.links ?? []) yield* insertLink(orgId, recordId, link, now);
+    const seq = yield* logChange(orgId, writer, { recordId, key, rev: 1 }, "created", changes, now);
+    yield* recordReadsMoved(orgId, list, recordId);
     yield* indexRecord(orgId, recordId).pipe(provideSql);
     // A suggestion is nobody's instruction until a person keeps it (`update`, `keeping`).
     if (givenAway && options.wake && kept)
@@ -2600,6 +2656,7 @@ const make = Effect.gen(function* () {
             return yield* unavailable;
           yield* sql`INSERT INTO kin_records ${sql.insert(records)}`;
           const ids = records.map((one) => one.record_id);
+          yield* scopes.followRecordFacts(orgId, ids);
           // Replay one by one if these writes move a teammate's per-entry sequence.
           if ((yield* teamPairs(orgId, ids).pipe(provideSql)).length > 0) return yield* unavailable;
           const changes = yield* sql<{ recordId: string; seq: number }>`
@@ -2713,6 +2770,13 @@ const make = Effect.gen(function* () {
         if (writer.teammate === true && writer.actor._tag === "person")
           yield* teamGuard(orgId, writer.actor.personId, write).pipe(provideSql);
         if (writer.view !== undefined) yield* viewGuard(orgId, writer.view, write).pipe(provideSql);
+        if (row.registerId === "projects")
+          yield* membersGuard(
+            orgId,
+            writer,
+            fieldList(parseFields(row.fieldsJson), "members"),
+            patch.fields,
+          );
         const before = toRecord(row, now);
         const def = yield* resolveList(orgId, row.registerId);
         const list = def.id;
@@ -2782,7 +2846,7 @@ const make = Effect.gen(function* () {
             );
         }
         if (def.builtIn === null && patch.fields !== undefined)
-          yield* verifyRefs(orgId, def, patch.fields).pipe(provideSql);
+          yield* verifyRefs(orgId, def, patch.fields, parseFields(row.fieldsJson)).pipe(provideSql);
         const changes: Array<FieldChange> = [];
         const sets: Array<Statement.Fragment> = [];
         const set = (column: string, value: string | number | null) =>
@@ -3593,6 +3657,9 @@ const make = Effect.gen(function* () {
         // Each update rewrites only the fields it changed, so two changes to one entry both land.
         yield* sql`UPDATE kin_records SET ${sql.csv(sets)}
           WHERE org_id = ${orgId} AND record_id = ${row.recordId}`;
+        // Who leads a project and who is on it are who is in its scope, in this same write.
+        if (list === "projects" && (patch.owner !== undefined || joined.length > 0))
+          yield* scopes.syncMemberships(orgId);
         yield* indexRecord(orgId, row.recordId).pipe(provideSql);
         yield* recordReadsMoved(orgId, row.registerId, row.recordId);
         const seq = yield* logChange(
@@ -4265,108 +4332,138 @@ const make = Effect.gen(function* () {
           FROM kin_records r WHERE ${filter} AND ${countedEntry(sql, asked)}`;
         const counted = count?.n ?? 0;
         if (count?.hidden === 1) return { total: [], counted, withheld: true } satisfies Totals;
-        if (counted > TOTALS_CAP)
-          return yield* invalid(
-            `${counted} entries match; narrow it to under ${TOTALS_CAP} by dates or category to total them.`,
-          );
         const windowed = input.paidFrom !== undefined || input.paidTo !== undefined;
-        const live = sql`FROM kin_record_payments p WHERE p.org_id = r.org_id
-          AND p.record_id = r.record_id AND p.voided_at IS NULL`;
-        const rows = yield* sql<{
-          minor: number | null;
-          currency: string;
-          category: string | null;
-          party: string | null;
-          project: string | null;
-          side: string;
-          state: KinRecordState;
-          owner: string;
-          at: number;
-          paid: number;
-          received: number;
-          fields: string;
-          legacy?: number;
-        }>`SELECT r.amount_minor AS minor, r.currency, r.category, r.party_id AS party,
-            r.project_id AS project, r.side, r.state, r.owner_kind || ':' || r.owner_id AS owner,
-            ${moneyDay(sql)} AS at,
-            (SELECT COALESCE(SUM(p.amount_minor), 0) ${live}) AS paid,
-            (SELECT COALESCE(SUM(p.amount_minor), 0) ${live} AND p.withheld = 0
-              AND p.paid_on >= ${input.paidFrom ?? "0000-00-00"}
-              AND p.paid_on <= ${input.paidTo ?? "9999-12-31"}) AS received,
-            r.fields_json AS fields${checkAccess ? sql`, ${legacySeenBy(sql, viewer)} AS legacy` : sql``}
-          FROM kin_records r WHERE ${filter} AND ${countedEntry(sql, asked)}
-          ORDER BY r.record_id`;
-        if (checkAccess && rows.some((row) => row.legacy !== 1))
-          return { total: [], counted, withheld: true } satisfies Totals;
         const listDef = yield* resolveList(orgId, input.list ?? "work");
         const paidOverTime = listDef.payments === true;
         const directed = (yield* findBankList(orgId).pipe(provideSql))?.id === listDef.id;
-        const amounts = (members: typeof rows): Sums => {
-          const priced = members.flatMap((row) =>
-            row.minor === null ? [] : [{ ...row, minor: row.minor }],
+        const live = sql`FROM kin_record_payments p WHERE p.org_id = r.org_id
+          AND p.record_id = r.record_id AND p.voided_at IS NULL`;
+        const groupColumn =
+          by === undefined
+            ? sql`NULL`
+            : by === "month" || by === "financialYear"
+              ? // Every zone's offset and change falls on a quarter hour, so a quarter hour sits in one month.
+                sql`CAST(${moneyDay(sql)} AS INTEGER) / 900000`
+              : by === "party"
+                ? sql`r.party_id`
+                : by === "project"
+                  ? sql`r.project_id`
+                  : by === "owner"
+                    ? sql`r.owner_kind || ':' || r.owner_id`
+                    : by === "side"
+                      ? sql`r.side`
+                      : by === "state"
+                        ? sql`r.state`
+                        : sql`r.category`;
+        // The database adds up each group, currency, state and direction; what comes back grows
+        // with those, never with the number of entries. Sums come back as text to stay exact.
+        const buckets = yield* sql<{
+          grp: string | number | null;
+          currency: string;
+          state: KinRecordState;
+          direction: string | null;
+          n: number;
+          minor: string | null;
+          owed: string;
+          received: string;
+          unseen: number;
+        }>`SELECT x.grp, x.currency, x.state, x.direction, COUNT(*) AS n,
+            CAST(SUM(x.minor) AS TEXT) AS minor,
+            CAST(SUM(CASE WHEN x.minor > x.paid THEN x.minor - x.paid ELSE 0 END) AS TEXT) AS owed,
+            CAST(SUM(CASE WHEN x.minor IS NOT NULL AND x.received > 0 THEN x.received ELSE 0 END)
+              AS TEXT) AS received,
+            SUM(x.unseen) AS unseen
+          FROM (SELECT ${groupColumn} AS grp, r.amount_minor AS minor, r.currency, r.state,
+              ${directed ? sql`CASE WHEN json_valid(r.fields_json) THEN json_extract(r.fields_json, '$.direction') END` : sql`NULL`} AS direction,
+              (SELECT COALESCE(SUM(p.amount_minor), 0) ${live}) AS paid,
+              (SELECT COALESCE(SUM(p.amount_minor), 0) ${live} AND p.withheld = 0
+                AND p.paid_on >= ${input.paidFrom ?? "0000-00-00"}
+                AND p.paid_on <= ${input.paidTo ?? "9999-12-31"}) AS received,
+              ${checkAccess ? sql`CASE WHEN ${legacySeenBy(sql, viewer)} THEN 0 ELSE 1 END` : sql`0`} AS unseen
+            FROM kin_records r WHERE ${filter} AND ${countedEntry(sql, asked)}) x
+          GROUP BY x.grp, x.currency, x.state, x.direction`;
+        if (buckets.some((bucket) => bucket.unseen > 0))
+          return { total: [], counted, withheld: true } satisfies Totals;
+        const exact = (
+          parts: ReadonlyArray<{ readonly minor: bigint; readonly currency: string }>,
+        ) => {
+          const sums = new Map<string, bigint>();
+          for (const part of parts)
+            sums.set(part.currency, (sums.get(part.currency) ?? 0n) + part.minor);
+          return addUp(
+            [...sums].map(([currency, minor]) => {
+              if (
+                minor > BigInt(Number.MAX_SAFE_INTEGER) ||
+                minor < -BigInt(Number.MAX_SAFE_INTEGER)
+              )
+                throw new RangeError(`A ${currency} total is out of range`);
+              return { minor: Number(minor), currency };
+            }),
+            home,
           );
-          // Money in and out never add up to one figure; an entry with no direction is in neither.
-          const way = directed ? priced.map((row) => directionOf(parseFields(row.fields))) : [];
+        };
+        const amounts = (members: typeof buckets): Sums => {
+          const priced = members.flatMap((bucket) =>
+            bucket.minor === null
+              ? []
+              : [
+                  {
+                    ...bucket,
+                    minor: BigInt(bucket.minor),
+                    // Money in and out never add up to one figure; an entry with no direction is in neither.
+                    way: directed ? kinBankDirection(bucket.direction) : null,
+                  },
+                ],
+          );
           const side = (direction: "credit" | "debit") =>
-            addUp(
-              priced.filter((_, at) => way[at] === direction),
-              home,
-            );
+            exact(priced.filter((bucket) => bucket.way === direction));
           return {
             // A draft invoice is neither billed nor owed yet; Clients and Money read the same.
-            total: addUp(
-              priced.filter((row) => !isInvoiceDraft(listDef.id, row.state)),
-              home,
-            ),
+            total: exact(priced.filter((bucket) => !isInvoiceDraft(listDef.id, bucket.state))),
             ...(directed
               ? {
                   moneyIn: side("credit"),
                   moneyOut: side("debit"),
-                  net: addUp(
-                    priced.flatMap((row, at) =>
-                      way[at] === null
+                  net: exact(
+                    priced.flatMap((bucket) =>
+                      bucket.way === null
                         ? []
-                        : [way[at] === "debit" ? { ...row, minor: -row.minor } : row],
+                        : [bucket.way === "debit" ? { ...bucket, minor: -bucket.minor } : bucket],
                     ),
-                    home,
                   ),
                 }
               : {}),
             ...(paidOverTime
               ? {
-                  owed: addUp(
+                  owed: exact(
                     priced
-                      .filter((row) => owesIn(listDef, row.state) && row.minor > row.paid)
-                      .map((row) => ({ minor: row.minor - row.paid, currency: row.currency })),
-                    home,
+                      .filter((bucket) => owesIn(listDef, bucket.state))
+                      .map((bucket) => ({ minor: BigInt(bucket.owed), currency: bucket.currency }))
+                      .filter((sum) => sum.minor !== 0n),
                   ),
                 }
               : {}),
             ...(listDef.id === "quotes"
               ? {
-                  sent: addUp(
-                    priced.filter((row) => row.state === "waiting"),
-                    home,
-                  ),
-                  accepted: addUp(
-                    priced.filter((row) => row.state === "done"),
-                    home,
-                  ),
+                  sent: exact(priced.filter((bucket) => bucket.state === "waiting")),
+                  accepted: exact(priced.filter((bucket) => bucket.state === "done")),
                 }
               : {}),
             ...(windowed
               ? {
-                  received: addUp(
+                  received: exact(
                     priced
-                      .filter((row) => row.received > 0)
-                      .map((row) => ({ minor: row.received, currency: row.currency })),
-                    home,
+                      .map((bucket) => ({
+                        minor: BigInt(bucket.received),
+                        currency: bucket.currency,
+                      }))
+                      .filter((sum) => sum.minor !== 0n),
                   ),
                 }
               : {}),
           };
         };
-        const total = amounts(rows);
+        const total = amounts(buckets);
         if (by === undefined) return { ...total, counted } satisfies Totals;
         const zone =
           by === "month" || by === "financialYear"
@@ -4376,26 +4473,24 @@ const make = Effect.gen(function* () {
           by === "financialYear"
             ? (yield* companyMoney(orgId).pipe(provideSql)).financialYearStartMonth
             : 1;
-        const keyOf = (row: (typeof rows)[number]): string | null =>
+        const keyOf = (bucket: (typeof buckets)[number]): string | null =>
           by === "month"
-            ? monthOf(dayIn(row.at, zone))
+            ? monthOf(dayIn(Number(bucket.grp) * 900000, zone))
             : by === "financialYear"
-              ? financialYearOf(dayIn(row.at, zone), startMonth)
-              : by === "party"
-                ? row.party
-                : by === "owner"
-                  ? row.owner
-                  : row[by];
-        const grouped = new Map<string | null, Array<(typeof rows)[number]>>();
-        for (const row of rows) {
-          const group = keyOf(row);
+              ? financialYearOf(dayIn(Number(bucket.grp) * 900000, zone), startMonth)
+              : bucket.grp === null
+                ? null
+                : String(bucket.grp);
+        const grouped = new Map<string | null, Array<(typeof buckets)[number]>>();
+        for (const bucket of buckets) {
+          const group = keyOf(bucket);
           const members = grouped.get(group);
-          if (members === undefined) grouped.set(group, [row]);
-          else members.push(row);
+          if (members === undefined) grouped.set(group, [bucket]);
+          else members.push(bucket);
         }
         const groups = [...grouped].map(([group, members]) => ({
           group,
-          count: members.length,
+          count: members.reduce((sum, bucket) => sum + bucket.n, 0),
           ...amounts(members),
         }));
         // Periods read in time order; anything else most entries first.

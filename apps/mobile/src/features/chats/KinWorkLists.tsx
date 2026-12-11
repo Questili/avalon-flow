@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { KIN_MARKETING, kinContactListOfClients } from "@t3tools/client-runtime/kin/kinMarketing";
 import type { KinMarketing } from "@t3tools/contracts";
 import { KIN_IMPORT } from "@t3tools/client-runtime/kin/kinImport";
@@ -66,6 +67,7 @@ import { kinTabActions, kinTabBar, useKinTab, kinTabFoot } from "./components/Ki
 import { useKinBottomInset } from "./components/KinScrollView";
 import { KinWorkLoading, KinWorkPrivateMark, KinWorkStaleNotice } from "./components/KinWorkPieces";
 import { kinClient } from "./state/kinClient";
+import { useKinProspectsShown } from "./state/useKinSpaces";
 import { useKinAskAgent } from "./state/useKinMoney";
 import {
   refreshKinWorkLive,
@@ -436,6 +438,7 @@ function clientsMenu(
   marketing: KinMarketing,
   onExport: () => void,
   named: (text: string) => string,
+  prospects: boolean,
 ): AppBarMenu["items"] {
   const { clients } = showing;
   return [
@@ -444,7 +447,7 @@ function clientsMenu(
       title: KIN_CLIENTS_WORDS.show,
       inline: true,
       items: [
-        ...kinClientsShowChoices(seesClients).map((one) => ({
+        ...kinClientsShowChoices(seesClients, prospects).map((one) => ({
           id: `show:${one.id}`,
           title: named(one.label),
           selected: clients.show === one.id,
@@ -508,13 +511,14 @@ function showMenu(
   marketing: KinMarketing,
   onExport: () => void,
   named: (text: string) => string,
+  prospects: boolean,
 ): AppBarMenu {
   return {
     title: KIN_WORK_HOME.show,
     icon: "line.3.horizontal.decrease.circle",
     items:
       tab === "clients"
-        ? clientsMenu(showing, onShow, seesClients, marketing, onExport, named)
+        ? clientsMenu(showing, onShow, seesClients, marketing, onExport, named, prospects)
         : KIN_PROJECT_VIEWS.map((view) => ({
             id: view.id,
             title: view.label,
@@ -560,6 +564,7 @@ export function KinClientsList(
     setShown(next);
   };
   const marketing = useKinMarketing(props);
+  const prospects = useKinProspectsShown(props);
   const exporter = useKinExportList(props);
   const agent = useKinAskAgent(props, "clients");
   const ask =
@@ -587,6 +592,7 @@ export function KinClientsList(
           kinContactListOfClients(kinClientsQuery(props.orgId, { ...clients, text: "" })),
         ),
       named,
+      prospects,
     );
   };
   const header = (
@@ -716,16 +722,26 @@ function ClientsView(
   // While Mine's count decides the side, its own read shows as loading.
   const { state, list } = opens === "everyone" || props.mine === null ? props.everyone : props.mine;
   const { filter } = state;
-  const nothing = kinClientsNothing(filter, scope, props.directory.names.me, KIN_MINE.everyone);
+  const prospects = useKinProspectsShown(props);
+  const m = useMessages();
+  const nothing = kinClientsNothing(
+    filter,
+    scope,
+    props.directory.names.me,
+    KIN_MINE.everyone,
+    prospects,
+    m,
+  );
   const add = props.canAdd
     ? {
         label: scope.all ? KIN_CLIENTS.add : KIN_CLIENTS.addProspect,
         onPress: () => navigation.navigate("KinClientForm", { environmentId, orgId }),
       }
     : null;
+  // A company without prospects is offered a client; a teammate only ever adds a prospect.
   const addProspect =
-    add === null
-      ? null
+    add === null || (!prospects && scope.all)
+      ? add
       : {
           label: KIN_CLIENTS.addProspect,
           onPress: () =>

@@ -16,8 +16,11 @@ import { AsyncResult } from "effect/reactivity";
 
 import {
   createKinConnectionActions,
+  KIN_ACCOUNT_PAGE,
+  KIN_CONNECTIONS_LIST,
   kinAcceptAll,
   KIN_MY_MAILBOX_COPY,
+  kinMyMailboxLine,
   kinConnectionAddCheck,
   kinConnectionDraft,
   kinCompanyMail,
@@ -36,6 +39,8 @@ import {
   kinToolHoldCopy,
   kinToolModeLabel,
   kinToolModeOptionLabel,
+  kinToolAudienceOptionLabel,
+  kinToolOwnerOnlyCopy,
   kinToolRows,
   kinToolMark,
   KIN_CONNECTIONS_COPY,
@@ -239,6 +244,27 @@ describe("kinToolRows", () => {
     expect(kinConnectionStatus(connection({ needsSignInToSend: true })).label).toBe(
       "Sign in to send",
     );
+  });
+
+  it("asks an own mailbox signed in without what sending needs to sign in again", () => {
+    const mailbox = {
+      connectionId: "conn-own" as never,
+      preset: "microsoft" as const,
+      account: "meera@ambermill.example",
+      state: "active" as const,
+    };
+    const view = (one: typeof mailbox & { needsSignInToSend?: boolean }) => ({
+      orgId: "org-1" as never,
+      mailbox: one,
+      mailboxes: [one],
+      services: [],
+      signInAddress: "https://kin.invented/oauth/return",
+    });
+    expect(kinMyMailboxLine(view(mailbox))._tag).toBe("connected");
+    expect(kinMyMailboxLine(view({ ...mailbox, needsSignInToSend: true }))).toEqual({
+      _tag: "signIn",
+      text: KIN_MY_MAILBOX_COPY.needsSignIn("meera@ambermill.example"),
+    });
   });
 
   it("says paused or broken before anything else", () => {
@@ -520,14 +546,15 @@ describe("one account's mail permissions", () => {
 
     const saveCopy = kinToolCopy({ name: "calendar_save_event", title: "save" });
     const delCopy = kinToolCopy({ name: "calendar_delete_event", title: "delete" });
-    expect(saveCopy.line).toContain("main calendar");
+    expect(saveCopy.line).toContain("without checking its sharing");
+    expect(saveCopy.line).toContain("when its sharing can be read and shows no one else");
     expect(saveCopy.line).toContain("repeating series may still ask");
-    expect(saveCopy.line).toContain("another calendar");
+    expect(saveCopy.line).toContain("when sharing can't be read");
     expect(saveCopy.line).not.toContain("Solo");
-    expect(saveCopy.line).not.toContain("repeating series on your main calendar");
-    expect(delCopy.line).toContain("main calendar");
+    expect(delCopy.line).toContain("without checking its sharing");
+    expect(delCopy.line).toContain("when its sharing can be read and shows no one else");
     expect(delCopy.line).toContain("repeating series may still ask");
-    expect(delCopy.line).toContain("another calendar");
+    expect(delCopy.line).toContain("when sharing can't be read");
     expect(delCopy.line).not.toContain("Solo");
   });
 
@@ -646,5 +673,95 @@ describe("Connections, grouped", () => {
     const rows = [{ state: "waiting" }, { state: "approved" }, { state: "waiting" }];
     expect(kinWaitingCount(rows, (row) => row.state === "waiting")).toBe(2);
     expect(kinWaitingCount(null, () => true)).toBeNull();
+  });
+
+  it("maps tool audience and default owner-only reasons for Settings controls", () => {
+    const base = {
+      connectionId: KinConnectionId.make("conn-1"),
+      definition: {
+        name: "purge",
+        title: "Purge",
+        description: "Delete permanently.",
+        inputSchema: {},
+        annotations: null,
+      },
+      accepted: null,
+      pinDigest: "sha256:1",
+      mode: "read" as const,
+      suggestedMode: "read" as const,
+      openWorld: false,
+      changed: false,
+      firstSeenAt: 0,
+      changedAt: null,
+      acceptedAt: 0,
+      removedAt: null,
+    };
+    const rows = kinToolRows([
+      {
+        ...base,
+        name: "purge",
+        audience: "owner_only",
+        marks: {
+          sendsMoney: "no",
+          sendsMail: "no",
+          changesAccess: "no",
+          irreversibleDelete: "yes",
+          unsure: false,
+          ownerSet: false,
+          source: "smallModel",
+        },
+      },
+      {
+        ...base,
+        name: "purge_opened",
+        audience: "teammates",
+        audienceOwnerSet: true,
+        marks: {
+          sendsMoney: "no",
+          sendsMail: "no",
+          changesAccess: "no",
+          irreversibleDelete: "yes",
+          unsure: false,
+          ownerSet: false,
+          source: "smallModel",
+        },
+      },
+    ]);
+    const purge = rows.find((r) => r.name === "purge")!;
+    const opened = rows.find((r) => r.name === "purge_opened")!;
+    expect(purge.audience).toBe("owner_only");
+    expect(purge.ownerOnlyReason).toBe("irreversibleDelete");
+    expect(kinToolOwnerOnlyCopy(purge, {})).toContain("deletes permanently");
+    expect(kinToolOwnerOnlyCopy(purge, { teammatesAllowed: true })).toContain(
+      "deletes permanently",
+    );
+    // With teammates switched off only owners use the connection, so the default says nothing.
+    expect(kinToolOwnerOnlyCopy(purge, { teammatesAllowed: false })).toBeNull();
+    expect(opened.audience).toBe("teammates");
+    expect(opened.audienceOwnerSet).toBe(true);
+    expect(kinToolOwnerOnlyCopy(opened, {})).toBeNull();
+    expect(kinToolAudienceOptionLabel("teammates")).toBe("Teammates can use this");
+    expect(kinToolAudienceOptionLabel("owner_only")).toBe("Owner level only");
+  });
+});
+
+describe("the teammate switch's words", () => {
+  it("says what teammates can do and what waits for an owner, not whose agents act", () => {
+    const detail = String(KIN_CONNECTIONS_COPY.teammatesDetail);
+    expect(detail).not.toContain("teammates' agents");
+    expect(detail).toContain("through the company's agents");
+    expect(detail).toContain("waits for an owner or co-owner to confirm");
+  });
+});
+
+describe("a company mailbox whose sign-in stopped", () => {
+  it("says it the same way on the list, its page and its badge", () => {
+    expect(KIN_CONNECTIONS_LIST.stopped("hello@invented.example")).toBe(
+      "hello@invented.example needs signing in again",
+    );
+    expect(KIN_CONNECTIONS_LIST.stoppedSeveral(2)).toBe(
+      "2 company mail accounts need signing in again",
+    );
+    expect(KIN_ACCOUNT_PAGE.stoppedTitle).toBe("Needs sign-in");
   });
 });

@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import {
   KIN_LIST_SECTIONS,
   KIN_PLACE_DOCK,
@@ -108,7 +109,7 @@ function KinSectionRow(props: {
   );
 }
 
-/** The dock switch of Money, Clients or Docs: off while the section is, or while the dock is full. */
+/** The dock switch of Money, Clients or Files: off while the section is, or while the dock is full. */
 function KinPlaceDockToggle(props: {
   readonly id: KinDockPlace;
   readonly shell: KinShell;
@@ -128,7 +129,7 @@ function KinPlaceDockToggle(props: {
   );
 }
 
-/** Docs is always on: on Sections it has only its place in the phone's dock. */
+/** Files is always on: on Sections it has only its place in the phone's dock. */
 function KinDocsDockRow(props: { readonly held: KinHeldShell; readonly shell: KinShell }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -139,7 +140,7 @@ function KinDocsDockRow(props: { readonly held: KinHeldShell; readonly shell: Ki
       )}
       <ListSection title={kinSectionName(props.shell, "docs")}>
         <KinPlaceDockToggle
-          id="docs"
+          id="files"
           shell={props.shell}
           busy={busy}
           onChange={async (change) => {
@@ -280,6 +281,7 @@ function KinSectionRename(props: { readonly held: KinHeldShell; readonly shell: 
 
 /** Settings › Sections on the phone: each section the company can switch, and Clients' name. */
 export function KinSectionsSettings(props: KinWorkTarget) {
+  const m = useMessages();
   const may = useKinSectionCanSet(props.environmentId);
   const held = useHeldShell(props);
   // A failed read says nothing extra; the switches still work.
@@ -300,7 +302,7 @@ export function KinSectionsSettings(props: KinWorkTarget) {
   return (
     <>
       <Text textRole="footnote" className="px-2 text-foreground-muted">
-        {KIN_SECTIONS_PAGE.intro}
+        {m(KIN_SECTIONS_PAGE.intro)}
       </Text>
       <KinSetUpRow {...props} />
       {KIN_SWITCHABLE_SECTIONS.map((id) => {

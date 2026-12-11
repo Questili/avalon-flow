@@ -212,6 +212,29 @@ describe("createKinWorkList", () => {
     expect(h.state().records.map((held) => held.key)).toEqual(["W-9"]);
   });
 
+  it("keeps the rows up while another filter is read, then shows its own", async () => {
+    const h = harness();
+    h.list.start();
+    await h.answer(page(1, 3, 3, 7));
+    h.list.setFilter({ ...KIN_WORK_DEFAULT_FILTER, view: "late" });
+    // Switching Mine to Team draws what was there until the new rows come, never a blank list.
+    expect(h.state().records).toHaveLength(3);
+    expect(h.state()).toMatchObject({ refreshing: true, seq: 7 });
+    await h.answer(page(9, 1, 1, 7));
+    expect(h.state().records.map((held) => held.key)).toEqual(["W-9"]);
+    expect(h.state()).toMatchObject({ refreshing: false, loading: false });
+  });
+
+  it("drops the rows of a filter it has left when the new one's read fails", async () => {
+    const h = harness();
+    h.list.start();
+    await h.answer(page(1, 3, 3, 7));
+    h.list.setFilter({ ...KIN_WORK_DEFAULT_FILTER, view: "late" });
+    await h.answer(null);
+    expect(h.state().records).toHaveLength(0);
+    expect(h.state().seq).toBe(null);
+  });
+
   it("waits for a pause in typing, keeping the rows up meanwhile", async () => {
     const h = harness();
     h.list.start();

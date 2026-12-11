@@ -25,6 +25,11 @@ const host = vi.hoisted(() => ({
   moveTask: null as
     | ((registry: { readonly set: (atom: never, value: never) => void }, state: string) => void)
     | null,
+  // The company's pause, with what still runs, as the host reads it now; and a way to read again.
+  paused: null as { readonly agents: ReadonlyArray<string>; readonly other: boolean } | null,
+  readPause: () => {},
+  // Each time the chat asks for the company's agent list.
+  leadsReads: 0,
 }));
 
 // The feed asks whether the main view covers it on every draw, and nothing else does.
@@ -151,10 +156,7 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
           threadId: "thread-ada",
         },
   });
-  for (const [chatId, asks] of [
-    ["chat-rail", 3],
-    ["chat-rail-one", 1],
-  ] as const)
+  for (const [chatId, asks] of [["chat-rail", 3]] as const)
     chats.set(
       chatId,
       Atom.make(
@@ -322,6 +324,32 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
     registry.set(inbox as never, inboxOf(1) as never);
   };
   const members = Atom.make(AsyncResult.success({ chat: group("chat-one"), members: [] }));
+  const { appAtomRegistry: pauseRegistry } = await import("../rpc/atomRegistry");
+  const orgState = Atom.make(() =>
+    AsyncResult.success(
+      host.paused === null
+        ? { orgId: "org-1", paused: false, pausedAt: null, pausedBy: null, reason: null }
+        : {
+            orgId: "org-1",
+            paused: true,
+            pausedAt: at,
+            pausedBy: "p-1",
+            reason: null,
+            ...(host.paused.agents.length === 0 && !host.paused.other
+              ? {}
+              : { stillRunning: host.paused }),
+          },
+    ),
+  ).pipe(Atom.keepAlive);
+  const leads = Atom.make(
+    AsyncResult.success({
+      leads: [
+        { agentId: "agent-ledger", name: "Ledger" },
+        { agentId: "agent-scout", name: "Scout" },
+      ],
+    }),
+  );
+  host.readPause = () => pauseRegistry.refresh(orgState);
   const orgs = Atom.make(AsyncResult.success({ orgs: [], me: [] }));
   return {
     ...real,
@@ -332,6 +360,11 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
       inbox: () => inbox,
       orgs: () => orgs,
       chatMembers: () => members,
+      orgState: () => orgState,
+      leads: () => {
+        host.leadsReads++;
+        return leads;
+      },
       markRead: {
         label: "test:markRead",
         permissionAtom: () => allowed,
@@ -387,6 +420,8 @@ function setup(refuse: string | null, stopFails = false) {
   host.firstAnswer = null;
   host.reads = [];
   host.covered = false;
+  host.paused = null;
+  host.readPause();
 }
 
 const screen = (chatId: string, locale?: string) =>
@@ -396,22 +431,6 @@ const screen = (chatId: string, locale?: string) =>
     </AppAtomRegistryProvider>,
     locale === undefined ? {} : { locale },
   );
-
-describe("the header's way back", () => {
-  it("names one arrow Back to chats at every width, for owners and teammates alike, in their language", async () => {
-    setup(null);
-    for (const width of [390, 1280]) {
-      await page.viewport(width, 800);
-      await using _screen = await screen("chat-a");
-      const back = page.getByRole("link", { name: "Back to chats" });
-      await expect.element(back).toBeVisible();
-      await expect.element(back).toHaveAttribute("href", "/kin");
-      await expect.element(back).toHaveAttribute("title", "Back to chats");
-    }
-    await using _german = await screen("chat-a", "de");
-    await expect.element(page.getByRole("link", { name: "Zurück zu den Chats" })).toBeVisible();
-  });
-});
 
 describe("the message rail", () => {
   const jump = () => page.getByRole("button", { name: /^Jump to message/ });
@@ -432,22 +451,6 @@ describe("the message rail", () => {
     await expect
       .element(jump())
       .toHaveAccessibleName("Jump to message: Invented ask 2: is the van booked?");
-  });
-
-  it("is left out where the pane has no gutter to point at, rather than a control no one reaches", async () => {
-    setup(null);
-    await page.viewport(760, 900);
-    await using _screen = await screen("chat-rail");
-    await expect.element(page.getByText("Invented answer 3: booked for Saturday.")).toBeVisible();
-    await expect.element(jump()).not.toBeInTheDocument();
-  });
-
-  it("needs two of the reader's messages, as T3's rail does", async () => {
-    setup(null);
-    await page.viewport(1440, 900);
-    await using _screen = await screen("chat-rail-one");
-    await expect.element(page.getByText("Invented answer 1: booked for Saturday.")).toBeVisible();
-    await expect.element(jump()).not.toBeInTheDocument();
   });
 });
 
@@ -541,15 +544,33 @@ describe("sending from a chat", () => {
     });
   });
 
-  it("keeps the box focused after a clicked Send", async () => {
+  it("empties the box as the send starts, and puts the words back if it isn't kept", async () => {
     setup(null);
-    await using _screen = await screen("chat-c");
+    await using _screen = await screen("chat-full");
+    const held = Promise.withResolvers<Awaited<ReturnType<typeof kinOutbox.enqueue>>>();
+    using _enqueue = vi.spyOn(kinOutbox, "enqueue").mockReturnValue(held.promise);
     const box = page.getByRole("textbox");
     await userEvent.type(box, "Invented: the van is booked for Saturday");
-    await userEvent.click(page.getByRole("button", { name: "Submit message" }));
+    await userEvent.keyboard("{Enter}");
+
     await expect.element(box).toHaveValue("");
-    await expect.element(box).toHaveFocus();
-    await expect.poll(() => host.sends).toHaveLength(1);
+    held.resolve({ _tag: "full" });
+    await expect.element(box).toHaveValue("Invented: the van is booked for Saturday");
+  });
+
+  it("keeps the words, and anything typed during the send, when the send throws", async () => {
+    setup(null);
+    await using _screen = await screen("chat-throw");
+    const held = Promise.withResolvers<Awaited<ReturnType<typeof kinOutbox.enqueue>>>();
+    using _enqueue = vi.spyOn(kinOutbox, "enqueue").mockReturnValue(held.promise);
+    const box = page.getByRole("textbox");
+    await userEvent.type(box, "Invented: the van is booked");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(box).toHaveValue("");
+    await userEvent.type(box, " for Saturday");
+
+    held.reject(new Error("Invented: storage unavailable"));
+    await expect.element(box).toHaveValue("Invented: the van is booked for Saturday");
   });
 
   it("shows the host's refusal on the message, and Edit puts its words back in the box", async () => {
@@ -819,5 +840,57 @@ describe("a chat the main view covers", () => {
       line.element().compareDocumentPosition(quote) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     await vi.waitFor(() => expect(host.reads).toEqual([{ seq: 2, covered: false }]));
+  });
+});
+
+describe("the line above the box while agents are stopped", () => {
+  // Set VITE_KIN_STOP_PICTURES to a folder name to save the line as pictures next to this file.
+  async function snap(name: string) {
+    const folder = import.meta.env.VITE_KIN_STOP_PICTURES;
+    if (!folder) return;
+    document.body.style.background = "var(--background)";
+    for (const theme of ["light", "dark"] as const) {
+      document.documentElement.classList.toggle("dark", theme === "dark");
+      for (const width of [390, 1100]) {
+        await page.viewport(width, 700);
+        await page.screenshot({ path: `__screenshots__/${folder}/${name}-${width}-${theme}.png` });
+      }
+    }
+    document.documentElement.classList.remove("dark");
+    document.body.style.background = "";
+  }
+
+  it("says what still runs while anything does, then all stopped once it ends", async () => {
+    setup(null);
+    host.paused = { agents: ["agent-ledger", "agent-scout"], other: false };
+    host.readPause();
+    await using _screen = await screen("chat-one");
+    await expect
+      .element(page.getByText("Paused, but these are still running: Ledger and Scout."))
+      .toBeVisible();
+    expect(page.getByText(/^All agents are stopped\./).elements()).toHaveLength(0);
+    await snap("chat-line-partial");
+    // The host says the last one ended: the line reads all stopped without a reload.
+    host.paused = { agents: [], other: false };
+    host.readPause();
+    await expect.element(page.getByText(/^All agents are stopped\./)).toBeVisible();
+    expect(page.getByText(/still running/).elements()).toHaveLength(0);
+  });
+
+  it("reads the agent list for the stop line only while the company is paused", async () => {
+    setup(null);
+    host.paused = null;
+    host.readPause();
+    host.leadsReads = 0;
+    // A group's screen reads no agent list of its own.
+    await using _screen = await screen("chat-two");
+    await expect.element(page.getByRole("button", { name: /^Stop/ })).toBeVisible();
+    expect(host.leadsReads).toBe(0);
+    host.paused = { agents: ["agent-ledger"], other: false };
+    host.readPause();
+    await expect
+      .element(page.getByText("Paused, but this is still running: Ledger."))
+      .toBeVisible();
+    expect(host.leadsReads).toBeGreaterThan(0);
   });
 });

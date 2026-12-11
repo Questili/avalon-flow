@@ -51,6 +51,7 @@ import {
   kinProjectsSameFilter,
   kinProjectClients,
   kinWorkRefOf,
+  type KinClientsElsewhere,
   type KinClientsFilter,
   type KinProjectsFilter,
 } from "../kinWorkClients.ts";
@@ -103,7 +104,7 @@ const noInvitesAtom: Atom.Atom<AsyncResult.AsyncResult<KinPeopleListInvitesResul
   Atom.make(AsyncResult.initial());
 
 /** Who is signed in to this host, by person id; null until the host says. */
-export function useKinViewer<R, ER>(
+function useKinViewer<R, ER>(
   runtime: KinHookApp<R, ER>["runtime"],
   environmentId: EnvironmentId,
 ): string | null {
@@ -124,7 +125,7 @@ export type KinPagedKeeper<Filter extends { readonly text: string }, Row> = Retu
   typeof createKinListKeeper<Paged<Filter, Row>, KinPagedListState<Filter, Row>>
 >;
 
-export const kinPagedKeeper = <Filter extends { readonly text: string }, Row>(): KinPagedKeeper<
+const kinPagedKeeper = <Filter extends { readonly text: string }, Row>(): KinPagedKeeper<
   Filter,
   Row
 > => createKinListKeeper<Paged<Filter, Row>, KinPagedListState<Filter, Row>>(Date.now);
@@ -290,7 +291,7 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
       people,
       joined: listed?.joined ?? null,
       invited,
-      names: kinWorkNames({ orgs, orgId, people, zone, readerZone }),
+      names: kinWorkNames({ orgs, orgId, people, apart: listed?.apart ?? null, zone, readerZone }),
     };
   }
 
@@ -394,6 +395,8 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
     seq: number | null,
     /** Where it starts; read once, as the list is made. */
     initial: KinClientsFilter,
+    /** Read once too: a screen whose answer changes mounts the list again. */
+    elsewhere: KinClientsElsewhere = {},
   ) {
     const allowed = useAtomValue(kinClient.workRead.permissionStateAtom(environmentId));
     const live = useAtomValue(
@@ -418,7 +421,7 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
             mapPage(
               await runKinCommand(registry, kinClient.workClients, {
                 environmentId,
-                input: { ...kinClientsQuery(orgId, filter), ...page },
+                input: { ...kinClientsQuery(orgId, filter, elsewhere), ...page },
               }),
               (value) => ({ ...value, rows: value.parties }),
             ),
@@ -426,7 +429,7 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
       seq,
       {
         keeper: clientLists,
-        key: JSON.stringify([environmentId, orgId, initial]),
+        key: JSON.stringify([environmentId, orgId, initial, elsewhere.prospectsElsewhere === true]),
         viewer: useKinViewer(app.runtime, environmentId),
       },
       true,

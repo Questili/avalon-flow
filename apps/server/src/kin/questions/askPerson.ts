@@ -1,4 +1,3 @@
-import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { sha256Hex } from "../shortHash.ts";
 import {
   type KinAgentId,
@@ -44,7 +43,7 @@ import { ownerLevel } from "../people/KinAccess.ts";
 import { signedIn } from "../people/signedIn.ts";
 import { personMiss, personNamed } from "../people/personNamed.ts";
 import { laneFor } from "../reply/replyLane.ts";
-import { AskDraftInput, choiceCardState, DETAIL_MAX } from "../widgets/choiceCard.ts";
+import { AskDraftInput, choiceCardState } from "../widgets/choiceCard.ts";
 import { DOC_BODY_MAX } from "../work/docBody.ts";
 import { DRAFT_TEXT_MAX, draftOpening, OPENING_MAX } from "../work/draftOpening.ts";
 import { personSees, unreadableBy, viewVisible } from "../work/teamView.ts";
@@ -82,13 +81,13 @@ import { typedBy } from "../chat/keySent.ts";
 /** What an agent asks someone outside the chat: `kin_ask`'s card, with no default or actions. */
 export const AskPersonInput = Schema.Struct({
   to: KinTrimmedText.check(Schema.isMaxLength(120)),
-  question: KinTrimmedText.check(Schema.isMaxLength(240)),
+  question: KinTrimmedText,
   options: Schema.optional(
     Schema.Array(
       Schema.Struct({ label: KinChoiceOption.fields.label, kind: KinChoiceOption.fields.kind }),
-    ).check(Schema.isMinLength(2), Schema.isMaxLength(4)),
+    ).check(Schema.isMinLength(2)),
   ),
-  // Longer than its card holds is refused in words with the way on (`tooLongForCard`).
+  // A draft longer than its card carries is refused in words with the way on (`tooLongForCard`).
   detail: Schema.optional(KinText.check(Schema.isMaxLength(DOC_BODY_MAX))),
   by: Schema.optional(KinTrimmedText.check(Schema.isMaxLength(10))),
   about: Schema.optional(
@@ -102,8 +101,6 @@ export const AskPersonInput = Schema.Struct({
 const notSignedIn = (name: string) =>
   `${name} hasn't signed in to Avalon Flow yet: it waits in their chat with you, and if they haven't signed in by its day, it lapses and this chat is told. Their answer wakes you in their chat with you; Avalon Flow tells this chat when it is approved or made.`;
 
-/** At most this many questions asked for others wait on one person, from every agent together. */
-const ASKED_FOR_PER_PERSON = 3;
 const NOTHING = "Nothing was asked.";
 const refuse = (message: string) =>
   new KinChatError({ reason: "not_allowed", message: `${message} ${NOTHING}` });
@@ -122,16 +119,13 @@ const hash = sha256Hex;
 const CARD_KINDS: ReadonlyArray<StoredDraft["kind"]> = ["mail", "post"];
 const count = (n: number) => n.toLocaleString("en-US");
 /**
- * Why a card can't carry the agent's words whole beside `header` characters of Kin's own, and the
- * way on, or `undefined` when it can: they are never cut. A draft's `owner` is who it goes up to.
+ * Why a sent-up draft can't go on its card whole, and the way on, or `undefined` when it can: it
+ * is never cut. The agent's own detail always goes whole. `owner` is who a draft goes up to.
  */
-export const tooLongForCard = (length: number, header: number, owner: string | undefined) => {
-  const room = Math.min(DRAFT_TEXT_MAX, DETAIL_MAX - header);
-  if (length <= room) return undefined;
-  return owner === undefined
-    ? `detail is ${count(length)} characters, and this card holds at most ${count(room)} of it: shorten detail and ask again.`
-    : `This draft is ${count(length)} characters, and its card holds at most ${count(room)} of it: file it with doc_create and draft instead, which keeps it whole and puts it to ${owner} from there.`;
-};
+export const tooLongForCard = (length: number, owner: string | undefined) =>
+  owner === undefined || length <= DRAFT_TEXT_MAX
+    ? undefined
+    : `This draft is ${count(length)} characters, and its card holds at most ${count(DRAFT_TEXT_MAX)} of it: file it with doc_create and draft instead, which keeps it whole and puts it to ${owner} from there.`;
 
 /** The same thing asked of the same person: one intent, and a record in common unless one names none. */
 const askedAgain = (
@@ -399,11 +393,21 @@ export const redoOf = Effect.fn("KinQuestions.redoOf")(function* (
       (redraft.partyId == null || its === null || its === redraft.partyId)
     );
   };
+  // Someone removed since reads nothing by scope: their draft is still theirs here, so raising
+  // it again answers that they are no longer here rather than passing for no draft at all.
+  const gone = new Set(
+    (yield* sql<{ personId: string }>`SELECT person_id AS "personId" FROM kin_people
+      WHERE org_id = ${turn.orgId} AND removed_at IS NOT NULL ORDER BY person_id`).map(
+      (row) => row.personId,
+    ),
+  );
   const matching = <A extends Row>(rows: ReadonlyArray<A>) =>
     Effect.filter(rows.filter(isIt), (row) =>
-      Effect.forEach(seen, (id) => viewVisible(turn.orgId, [row.forPersonId], id)).pipe(
-        Effect.map((each) => each.every(Boolean)),
-      ),
+      gone.has(row.forPersonId)
+        ? Effect.succeed(true)
+        : Effect.forEach(seen, (id) => viewVisible(turn.orgId, [row.forPersonId], id)).pipe(
+            Effect.map((each) => each.every(Boolean)),
+          ),
     );
   const found = yield* matching(yield* waitingRedrafts(turn, chatId));
   const onCard = found.length > 0 ? [] : yield* matching(yield* draftsOnHerCard(turn, chatId));
@@ -622,16 +626,15 @@ const ask = Effect.fn("KinQuestions.ask")(function* (
         if (tooLong !== undefined) return yield* refuse(tooLong);
       }
       if (sentUp === undefined && input.options === undefined)
-        return yield* refuse("Give it 2 to 4 options.");
+        return yield* refuse("Give it two or more options.");
       const by = askedBy(askerName, self.name);
       const plainDetail = `${by}${
         input.detail === undefined || input.detail.trim() === "" ? "" : `\n\n${input.detail}`
       }`;
       // A long draft's opening is sized to its card below; anything else is the agent's whole words.
       if (bound === undefined) {
-        const whole = sentUp === undefined ? plainDetail : draftDetail(by, sentUp);
         const own = (sentUp?.text ?? input.detail ?? "").length;
-        const why = tooLongForCard(own, whole.length - own, sentUp?.names.owner);
+        const why = tooLongForCard(own, sentUp?.names.owner);
         if (why !== undefined) return yield* refuse(why);
       }
       // Their own direct chat with this agent: opening it is their own reach check (`Reach`).
@@ -730,14 +733,6 @@ const ask = Effect.fn("KinQuestions.ask")(function* (
             : `${target.name} already has an open question on this; don't ask it again.`,
         );
       const forOthers = open.filter((row) => row.forChatId !== null);
-      if ((yield* agentWorkLimits) && forOthers.length >= ASKED_FOR_PER_PERSON)
-        return yield* refuse(
-          (yield* Effect.forEach(forOthers, readable)).every(Boolean)
-            ? `${ASKED_FOR_PER_PERSON} questions asked for others already wait on ${target.name}: ${forOthers
-                .map((row) => `“${row.question}” (${row.agentName})`)
-                .join(", ")}.`
-            : `${ASKED_FOR_PER_PERSON} questions asked for others already wait on ${target.name}.`,
-        );
       if (
         asker === null &&
         forOthers.some((row) => row.agentId === agentId && row.forPersonId === null)
@@ -786,10 +781,9 @@ const ask = Effect.fn("KinQuestions.ask")(function* (
           version: bound.version,
           chars: bound.text.trim().length,
         };
-        const room = DETAIL_MAX - draftDetail(by, { ...sentUp, text: "", doc }).length;
         sentUp = {
           ...sentUp,
-          text: draftOpening(bound.text, Math.max(1, Math.min(OPENING_MAX, room))),
+          text: draftOpening(bound.text, OPENING_MAX),
           doc,
         };
         draft = yield* encodeStoredDraft(sentUp);

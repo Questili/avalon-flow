@@ -231,19 +231,32 @@ async function takeBackPush(environmentId: EnvironmentId) {
   return { outcome: kinPushLeaveOutcome({ orgs: orgIds.length, answers }), team };
 }
 
+/** `forgetKinHost`'s optional arguments, for the connection controller to pass through. */
+export type KinForgetHostExtras = [
+  tell?: (outcome: KinPushLeave) => void,
+  beforeRemove?: () => Promise<void>,
+];
+
 /**
  * Forgets a host after taking this phone's Kin alerts back from it. Leaving always completes;
  * when the host didn't confirm, the person is told the alerts may continue, or `tell` is given
- * the outcome to tell it with others.
+ * the outcome to tell it with others. `beforeRemove` runs between the two, such as a sign-out's
+ * session end, which must finish before the removal's own clean-up starts.
  */
 export async function forgetKinHost<A>(
   environmentId: EnvironmentId,
   remove: () => Promise<A>,
   tell?: (outcome: KinPushLeave) => void,
+  beforeRemove?: () => Promise<void>,
 ): Promise<A> {
-  if (os === null) return remove();
+  if (os === null) {
+    await beforeRemove?.();
+    return remove();
+  }
+  // The alerts go back first: which teams to ask comes from the cache `beforeRemove` may clear.
   const { outcome, team } = await takeBackPush(environmentId);
   try {
+    await beforeRemove?.();
     return await remove();
   } finally {
     pushFence.release(environmentId);

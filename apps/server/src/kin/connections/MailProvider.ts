@@ -234,7 +234,8 @@ export type MailMessage = {
   readonly body: { readonly text: string; readonly attachments: ReadonlyArray<MailFile> } | null;
 };
 
-export const AGENDA_LIMIT = 300;
+/** How many events one page of the agenda asks a calendar for; every page is read. */
+export const AGENDA_PAGE = 250;
 /** Page ceiling for vendor series-instance reads; hitting it fails closed to Confirm rather than looping on infinite series. */
 export const SERIES_INSTANCE_MAX_PAGES = 20;
 
@@ -321,12 +322,53 @@ export type MailToolWords = {
  * cutting and limits are Kin's own, the same for every vendor (`MailTools.ts`), and each vendor
  * passes the one case table in `MailVendors.test.ts`.
  */
+/** The sizes a vendor weighs a send by: the whole MIME message, and the same with no files. */
+export type OutgoingSize = {
+  readonly mime: number;
+  readonly bare: number;
+  readonly threadId: string | null;
+};
+/** A file going out with a mail, as its own bytes. */
+export type OutgoingFile = {
+  readonly name: string;
+  readonly mimeType: string;
+  readonly bytes: Uint8Array;
+};
+/** Said whenever a draft Avalon Flow made for a send could not be removed again. */
+export const LEFT_DRAFT =
+  " Avalon Flow couldn't remove the unsent draft from the mailbox's Drafts; delete it there so it doesn't go by mistake.";
+/** Said when a send may have gone through a draft: if it didn't, the draft may still be there. */
+export const MAYBE_DRAFT =
+  " If it didn't go, an unsent copy may still be in the mailbox's Drafts; delete it there so it doesn't go by mistake.";
+/** Said when making a draft got no clear answer: nothing went, but the draft may exist. */
+export const UNSEEN_DRAFT =
+  " An unsent copy may be in the mailbox's Drafts; delete it there so it doesn't go by mistake.";
+/** Every line that says a draft may be left, so an outcome that rewords the error keeps it. */
+export const DRAFT_NOTICES = [LEFT_DRAFT, MAYBE_DRAFT, UNSEEN_DRAFT] as const;
+/**
+ * A mail to send. `raw` is the whole RFC 822 message and `chunks` the same bytes piece by piece,
+ * `size.mime` long; `apart`, when set, is the same mail with no files (`bare`) and its files, for
+ * a vendor that adds large files one by one. Each is built only when read.
+ */
+export type OutgoingMail = {
+  readonly raw: string;
+  readonly chunks: () => Iterable<Uint8Array>;
+  readonly size: OutgoingSize;
+  readonly threadId: string | null;
+  readonly apart?: {
+    readonly bare: string;
+    readonly files: ReadonlyArray<OutgoingFile>;
+  };
+};
+
 export interface MailVendor {
   readonly preset: KinOwnerClientService;
   /** Also the label of an account the owner didn't name. */
   readonly name: string;
   readonly mailService: string;
   readonly calendarService: string;
+  /** Whether a send goes through a draft in the mailbox, which a lost answer may leave behind. */
+  readonly sendsThroughDrafts: boolean;
   /** What a 403 most likely means, said after "<name> refused (403).". */
   readonly refused: string;
   readonly words: MailToolWords;
@@ -339,6 +381,12 @@ export interface MailVendor {
   readonly readsCalendar: (granted: string | undefined) => boolean;
   /** True when the vendor can suppress guest notifications on solo calendar writes (e.g. sendUpdates=none). */
   readonly suppressesCalendarNotices: boolean;
+  /** The most a mail's files may come to, as the vendor counts them: their own bytes. */
+  readonly attachmentBytes: number;
+  /** The most one request of the vendor's send route may carry, as `postedBytes` counts it. */
+  readonly messageBytes: number;
+  /** The biggest single request a send posts, and whether the files are in it. */
+  readonly postedBytes: (mail: OutgoingSize) => { readonly bytes: number; readonly files: boolean };
   /** A page of threads: the inbox when `query` is null, else what the vendor's search found. */
   readonly threads: (
     context: MailContext,
@@ -393,6 +441,11 @@ export interface MailVendor {
   /** A calendar's name as the account shows it, or null when it has none. */
   readonly calendarName: (context: MailContext, calendarId: string) => Call<string | null>;
   /**
+   * True when `calendarId` is owned by the connected account and not shared with anyone else.
+   * Defaults to false when ownership or sharing cannot be verified.
+   */
+  readonly isOwnedUnsharedCalendar: (context: MailContext, calendarId: string) => Call<boolean>;
+  /**
    * Inbox mail that arrived and events that changed, were cancelled or deleted since `since`,
    * each occurrence of a series on its own. `cursor` is what the last read returned. A read holds
    * at most `ACTIVITY_MAIL` threads and `ACTIVITY_EVENTS` events; one that stops there sets `until`.
@@ -439,6 +492,8 @@ export interface MailProvider {
   /** Shown on the send card: "Send this email from Gmail?". */
   readonly mailService: string;
   readonly calendarService: string;
+  /** Whether a send goes through a draft in the mailbox, which a lost answer may leave behind. */
+  readonly sendsThroughDrafts: boolean;
   readonly signIn: {
     readonly server: AuthServer;
     readonly scope: string;
@@ -454,6 +509,9 @@ export interface MailProvider {
   readonly readsCalendar: (granted: string | undefined) => boolean;
   /** True when the vendor can suppress guest notifications on solo calendar writes (e.g. sendUpdates=none). */
   readonly suppressesCalendarNotices: boolean;
+  readonly attachmentBytes: number;
+  readonly messageBytes: number;
+  readonly postedBytes: MailVendor["postedBytes"];
   /** Reads, and the tools that send (always Ask me), named as in MAIL_TOOL. */
   readonly attachment: MailVendor["attachment"];
   readonly tools: ReadonlyArray<ListedTool>;
@@ -531,17 +589,18 @@ export interface MailProvider {
     mailbox: Mailbox,
     threadId: string,
   ) => Call<ReplyTarget>;
+  /** One page of sent mail since `since`, newest first; `next` reads the page after it. */
   readonly sentSince: (
     http: HttpClient.HttpClient,
     token: string,
     since: number,
-    max: number,
-  ) => Call<ReadonlyArray<SentMailHeader>>;
+    page: string | null,
+  ) => Call<{ readonly messages: ReadonlyArray<SentMailHeader>; readonly next: string | null }>;
   /** Sends a whole RFC 822 message, in its thread when `threadId` is set. */
   readonly sendMessage: (
     http: HttpClient.HttpClient,
     token: string,
-    message: { readonly raw: string; readonly threadId: string | null },
+    message: OutgoingMail,
   ) => Call<Sent>;
   /** Adds or changes an event on the account's calendar and invites its guests. */
   readonly saveEvent: (http: HttpClient.HttpClient, token: string, event: MailEvent) => Call<Sent>;
@@ -591,6 +650,13 @@ export interface MailProvider {
     mailbox: Mailbox,
     calendarId: string,
   ) => Call<string | null>;
+  /** True when `calendarId` is owned by the connected account and not shared with anyone else. */
+  readonly isOwnedUnsharedCalendar: (
+    http: HttpClient.HttpClient,
+    token: string,
+    mailbox: Mailbox,
+    calendarId: string,
+  ) => Call<boolean>;
 }
 
 /** Every address in a header such as `Ana <ana@example.com>, bo@example.com`. */

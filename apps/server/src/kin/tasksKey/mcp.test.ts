@@ -1188,32 +1188,21 @@ it.effect(
 );
 
 it.effect(
-  "send_message fits the longest key label at the advertised limit and refuses one more",
+  "send_message sends a long message whole, past the 16,000 characters it once refused",
   () =>
     Effect.gen(function* () {
-      const { orgId, rhea, zoya, sql, repo } = yield* roundTwo;
+      const { orgId, rhea, zoya, repo } = yield* roundTwo;
       const groups = yield* Groups.KinGroups;
       const { chatId } = yield* groups.withPerson(rhea.app, {
         orgId,
         personId: zoya.app[0]!.personId,
       });
-      const label = "L".repeat(60);
-      yield* sql`UPDATE kin_tasks_keys SET label = ${label} WHERE org_id = ${orgId} AND session_id = ${rhea.sessionId}`;
-      const text = "A".repeat(15_910);
+      const text = "A".repeat(40_000);
       const sent = sendReceipt(
         (yield* rhea.use("send_message", { chat: chatId, text })).structuredContent,
       );
       const stored = Option.getOrThrow(yield* repo.getMessage({ orgId, messageId: sent.message }));
-      assert.strictEqual(stored.body.length, 16_000);
       assert.isTrue(stored.body.endsWith(text));
-      const invalid = yield* Effect.exit(
-        rhea.use("send_message", { chat: chatId, text: text + "B" }),
-      );
-      assert.strictEqual(invalid._tag, "Failure");
-      assert.lengthOf(
-        yield* sql`SELECT 1 FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${chatId}`,
-        1,
-      );
     }).pipe(Effect.provide(chatLayer)),
 );
 
@@ -2082,11 +2071,20 @@ it.effect("both task lists continue past a full first page to a new assignment",
       title: "Invented fill vase",
       owner: zoya,
     });
-    const screen = yield* Work.list(reader, { orgId, open: true, byMove: true });
-    assert.include(
-      screen.records.map((row) => row.key),
-      fresh.key,
-    );
+    // Tasks draws dated work first, so the undated assignment comes on a later page.
+    const seen: Array<string> = [];
+    let cursor: string | undefined;
+    do {
+      const screen = yield* Work.list(reader, {
+        orgId,
+        open: true,
+        byMove: true,
+        ...(cursor === undefined ? {} : { cursor }),
+      });
+      seen.push(...screen.records.map((row) => row.key));
+      cursor = screen.nextCursor ?? undefined;
+    } while (cursor !== undefined);
+    assert.include(seen, fresh.key);
     hasResult(yield* read("get_task", { key: fresh.key }), { key: fresh.key });
     for (const [tool, args] of [
       ["list_tasks", { holder: "me" }],
@@ -2506,6 +2504,11 @@ it.effect(
       const projectDoc = yield* document("Invented project draft", project.recordId);
       const appProjectDoc = yield* document("Invented app project draft", project.recordId);
       const projectRestore = { ...restore, key: projectDoc.key };
+      // On the project with Files on, Arjun reads its draft, and may not restore it.
+      yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.members',
+          json_array('person:' || ${arjun.app[0]!.personId})) WHERE record_id = ${project.recordId}`;
+      yield* sql`UPDATE kin_people SET sees_docs = 1
+        WHERE person_id IN (${arjun.app[0]!.personId}, ${dev.app[0]!.personId})`;
       hasResult(yield* arjun.use("read_doc", { key: projectDoc.key }), { version: 2 });
       const memberDenied = yield* OwnerDocs.restore(arjun.app, {
         orgId,

@@ -15,6 +15,7 @@ import {
   ThreadId,
   type KinPartyPage,
 } from "@t3tools/contracts";
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -107,6 +108,7 @@ const seed = Effect.gen(function* () {
       (${zoyaId}, ${orgId}, 'zoya', 'Zoya', ${stamp}, NULL, 1),
       (${arjunId}, ${orgId}, 'arjun', 'Arjun', ${stamp}, NULL, 1),
       (${devId}, ${orgId}, 'dev', 'Dev', ${stamp}, NULL, 0)`;
+  yield* scopesNamed(orgId);
   yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
     VALUES ('s-cora', ${orgId}, ${coraId}, 0), ('s-zoya', ${orgId}, ${zoyaId}, 0),
       ('s-arjun', ${orgId}, ${arjunId}, 0), ('s-dev', ${orgId}, ${devId}, 0)`;
@@ -170,6 +172,25 @@ const promise = (title: string, extra: object) => ({
   clientRequestId: title,
   ...extra,
 });
+
+it.effect(
+  "a deal's page lists every promise on it, and where one was made in any number of words",
+  () =>
+    Effect.gen(function* () {
+      const { deal } = yield* seed;
+      const said = `At the site visit, ${"walking the loading dock with the invented foreman, ".repeat(8)}`;
+      // Past the 280 characters and 50 promises the host used to refuse or leave out.
+      yield* OwnerWork.create([rhea], promise("Invented promise 0", { deal, from: said }));
+      for (let at = 1; at < 55; at += 1)
+        yield* OwnerWork.create([rhea], promise(`Invented promise ${at}`, { deal }));
+      const page = yield* Deals.page([rhea], { orgId, key: deal });
+      assert.strictEqual(page.promises?.length, 55);
+      assert.strictEqual(
+        page.promises?.find((one) => one.title === "Invented promise 0")?.from?.note,
+        said.trim(),
+      );
+    }).pipe(Effect.provide(layer)),
+);
 
 it.effect(
   "a promise made naming a deal sits on it, in the same write; dropped it leaves the deal, a closed deal keeps it",
@@ -376,6 +397,7 @@ it.effect(
       });
       // Arjun leaves: a new one goes to the owner; Zoya, back on it, takes Rhea's held ones.
       yield* sql`UPDATE kin_people SET removed_at = ${NOW} WHERE person_id = ${arjunId}`;
+      yield* scopesNamed(orgId);
       assert.deepStrictEqual(
         (yield* theirs("Invented after Arjun", corran)).owner,
         asPrincipal(rheaId),

@@ -401,7 +401,6 @@ export function KinWorkNewDialog(
                       <Input
                         id={fromId}
                         value={draft.from ?? ""}
-                        maxLength={280}
                         placeholder={KIN_WORK_NEW_COPY.fromPlaceholder}
                         onChange={(event) => setDraft({ ...draft, from: event.target.value })}
                       />

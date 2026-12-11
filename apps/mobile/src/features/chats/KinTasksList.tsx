@@ -1,3 +1,4 @@
+import { useGT, useMessages } from "gt-react-native";
 import { kinAccessMeAtom } from "@t3tools/client-runtime/kin/kinAccess";
 import { useAtomValue } from "@effect/atom-react";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
@@ -103,7 +104,7 @@ import { cn } from "../../lib/cn";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { KinAttentionItem } from "./KinAttention";
-import { KinSearchHits } from "./KinDocsList";
+import { KinSearchHits } from "./components/KinSearchHits";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
 import { kinTabActions, kinTabBar, useKinTab, kinTabFoot } from "./components/KinTab";
@@ -165,6 +166,8 @@ export function KinTasksList(
   },
 ) {
   const navigation = useNavigation();
+  const resolve = useMessages();
+  const gt = useGT();
   const tab = useKinTab();
   const bottomInset = useKinBottomInset();
   const openRecord = useKinWorkLink();
@@ -398,14 +401,17 @@ export function KinTasksList(
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
         title={props.title}
-        refresh={{ accessibilityLabel: "Refresh", onPress: refresh }}
+        refresh={{
+          accessibilityLabel: gt({ context: "button: reload the list" })`Refresh`,
+          onPress: refresh,
+        }}
         actions={kinTabActions(tab, [
           // Inside a project, the project's own bar asks about the project instead.
           ...(agent === null || within !== undefined
             ? []
             : [
                 {
-                  accessibilityLabel: `Ask ${agent.name}`,
+                  accessibilityLabel: gt`Ask ${{ name: agent.name }}`,
                   icon: "bubble.left" as const,
                   onPress: () => agent.ask(kinWorkAskDraft("tasks", narrowed)),
                 },
@@ -434,8 +440,8 @@ export function KinTasksList(
               if (everywhere) search.setText(text);
             },
             placeholder: KIN_WORK_SEARCH_PLACEHOLDER,
-            closeAccessibilityLabel: "Close search",
-            clearAccessibilityLabel: "Clear search",
+            closeAccessibilityLabel: gt`Close search`,
+            clearAccessibilityLabel: gt`Clear search`,
           },
         })}
       />
@@ -516,7 +522,7 @@ export function KinTasksList(
                       label={narrowed}
                       selected
                       trailingIcon="xmark"
-                      accessibilityLabel={`Showing ${narrowed}. ${KIN_WORK_HOME.clearFilter}`}
+                      accessibilityLabel={gt`Showing ${{ narrowed }}. ${{ clear: KIN_WORK_HOME.clearFilter }}`}
                       onPress={() =>
                         list.setFilter({
                           ...kinWorkFilterCleared(filter),
@@ -551,7 +557,7 @@ export function KinTasksList(
                     className="items-center py-12"
                     accessible
                     accessibilityRole="progressbar"
-                    accessibilityLabel="Loading tasks"
+                    accessibilityLabel={gt`Loading tasks`}
                   >
                     <AppActivityIndicator />
                   </View>
@@ -584,7 +590,7 @@ export function KinTasksList(
                   <Button
                     tone="secondary"
                     size="compact"
-                    label={listState.moreFailed ? KIN_RETRY : "Show more"}
+                    label={listState.moreFailed ? KIN_RETRY : gt`Show more`}
                     loading={listState.loadingMore}
                     disabled={listState.loadingMore}
                     onPress={() => void list.loadMore()}
@@ -673,7 +679,7 @@ export function KinTasksList(
                 );
               case "task": {
                 const { record } = item;
-                const step = kinTaskStep(record, item.move, names);
+                const step = kinTaskStep(record, item.move, names, undefined, resolve);
                 const shown =
                   step?.kind === "nudge" && steps.nudged.has(record.key)
                     ? { ...step, nudged: true }
@@ -767,6 +773,7 @@ function KinTasksHeading(props: {
   readonly item: Extract<KinTasksItem<KinRecord>, { readonly type: "heading" }>;
   readonly onOpenProject: (project: { readonly key: string; readonly title: string }) => void;
 }) {
+  const gt = useGT();
   const { item } = props;
   const { project } = item;
   const grows = useKinTextGrows();
@@ -815,7 +822,7 @@ function KinTasksHeading(props: {
       accessibilityLabel={[item.title, item.count, item.aside]
         .filter((part) => part !== null)
         .join(", ")}
-      accessibilityHint="Opens the project"
+      accessibilityHint={gt`Opens the project`}
       onPress={() => props.onOpenProject(project)}
       className={cn(
         "px-5 pt-5 pb-2 active:opacity-60",

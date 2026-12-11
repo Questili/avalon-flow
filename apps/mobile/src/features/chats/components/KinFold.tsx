@@ -1,0 +1,59 @@
+import { kinFoldStart, type KinFold } from "@t3tools/client-runtime/kin/kinFold";
+import { useGT } from "gt-react-native";
+import { useState, type ReactNode } from "react";
+import { Pressable, useWindowDimensions, View } from "react-native";
+
+import { AppText as Text } from "../../../components/ui/AppText";
+import { MOBILE_TYPOGRAPHY } from "../../../lib/typography";
+
+/**
+ * Long text shown by its start, the whole of it a Show more away, as a pull request's description
+ * folds: a long message, a card's detail. Short text shows whole with no button. With `drawn`, the
+ * start is also clipped to that many drawn body lines, at the reader's text size.
+ */
+export function KinFoldText(props: {
+  readonly text: string;
+  /** Null shows it whole, as a card still waiting for its answer does. */
+  readonly fold: KinFold | null;
+  readonly children: (shown: string) => ReactNode;
+}) {
+  const gt = useGT();
+  const { fontScale } = useWindowDimensions();
+  const [whole, setWhole] = useState(false);
+  const [height, setHeight] = useState(0);
+  const start = props.fold === null ? null : kinFoldStart(props.text, props.fold);
+  const drawn = props.fold?.drawn;
+  const shown = whole || start === null ? props.text : `${start}…`;
+  if (drawn === undefined && start === null) return props.children(props.text);
+  const maxHeight =
+    drawn === undefined ? undefined : drawn * MOBILE_TYPOGRAPHY.body.lineHeight * fontScale;
+  const over = maxHeight !== undefined && height > maxHeight + 1;
+  const folds = start !== null || over;
+  return (
+    <>
+      {maxHeight === undefined ? (
+        props.children(shown)
+      ) : (
+        // Yoga measures a capped box's text no taller than the cap, so it would never read as over
+        // and Show more never came; a scroll box measures its child whole. It still clips.
+        <View style={whole ? undefined : { maxHeight, overflow: "scroll" }}>
+          <View onLayout={(event) => setHeight(event.nativeEvent.layout.height)}>
+            {props.children(shown)}
+          </View>
+        </View>
+      )}
+      {!folds ? null : (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: whole }}
+          onPress={() => setWhole((current) => !current)}
+          className="min-h-11 justify-center self-start active:opacity-70"
+        >
+          <Text className="text-xs font-t3-medium text-foreground">
+            {whole ? gt`Show less` : gt`Show more`}
+          </Text>
+        </Pressable>
+      )}
+    </>
+  );
+}

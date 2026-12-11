@@ -1,10 +1,11 @@
 import {
   kinBodyMarkdown,
+  kinChangedAfterReading,
   kinChangedMark,
   kinFoldDecision,
   kinFoldTalk,
   kinMessageLabel,
-  kinNoteMarkdown,
+  kinNoteParts,
   kinWithdrawnLine,
   kinPlainText,
   type KinFeedRow,
@@ -20,6 +21,11 @@ import {
   kinMessageLayout,
   kinPageHead,
 } from "@t3tools/client-runtime/kin/kinMessagePage";
+import {
+  KIN_UNSENT_OUTSIDE_MEDIA,
+  kinMessageOutsideMedia,
+  type KinOutsideMediaPlace,
+} from "@t3tools/client-runtime/kin/kinOutsideMedia";
 import { kinDocRefLabel } from "@t3tools/client-runtime/kin/kinDocs";
 import {
   KIN_OUTBOX_STATUS,
@@ -65,7 +71,11 @@ import { useMessages } from "gt-react";
 import { FileTextIcon, MessagesSquareIcon, ReplyIcon, SmilePlusIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
+import { KIN_VISUAL_CARD_TYPE } from "@t3tools/shared/kinVisual";
 import { KinMarkdown } from "./KinMarkdown";
+import { KinFoldText } from "./KinFold";
+import { KIN_FOLD_MESSAGE } from "@t3tools/client-runtime/kin/kinFold";
+import { KinOutsideMediaPlaceContext } from "./KinOutsideMedia";
 import { FoldedMessageHeader } from "../components/chat/TimelineUserMessageRow";
 import { WorkGroupHeader } from "../components/chat/TimelineWorkGroupRows";
 import { Button } from "../components/ui/button";
@@ -89,6 +99,9 @@ export const formatKinMessageTime = (iso: string) => timeFormat.format(new Date(
 const formatTime = formatKinMessageTime;
 
 const ROW = "mx-auto flex w-full max-w-3xl flex-col gap-1 px-4";
+/** A card that is one of a reply's figures, drawn as wide as the reply's page. */
+const kinFigureCard = (widget: KinWidget | undefined) =>
+  widget?.type === "chart" || widget?.type === KIN_VISUAL_CARD_TYPE;
 // Tight inside one author's run, a clear step between authors.
 const rowSpacing = (continues: boolean) => (continues ? "pt-0.5" : "pt-3");
 // The viewer's message in the thread's user bubble; everyone else's on a quieter surface.
@@ -135,9 +148,14 @@ function HeadLine(props: {
   );
 }
 
-function KinBody(props: { readonly markdown: string; readonly environmentId: EnvironmentId }) {
+function KinBody(props: {
+  readonly markdown: string;
+  readonly environmentId: EnvironmentId;
+  readonly outsideMedia?: KinOutsideMediaPlace;
+}) {
   return (
     <KinMarkdown
+      {...(props.outsideMedia === undefined ? {} : { outsideMedia: props.outsideMedia })}
       text={kinBodyMarkdown(props.markdown)}
       cwd={undefined}
       environmentId={props.environmentId}
@@ -156,7 +174,7 @@ export function KinDocRefMark(props: { readonly label: string }) {
   );
 }
 
-/** The doc sections a message points at; each opens the doc there. */
+/** The doc sections a message points at; each opens the doc there, in place in Files. */
 function KinDocRefs(props: {
   readonly refs: ReadonlyArray<KinMessageRef>;
   readonly environmentId: EnvironmentId;
@@ -169,7 +187,7 @@ function KinDocRefs(props: {
         return (
           <Link
             key={`${ref.key}:${ref.section ?? ""}`}
-            to="/kin/$environmentId/$orgId/docs"
+            to="/kin/$environmentId/$orgId/files"
             params={{ environmentId: props.environmentId, orgId: props.orgId }}
             search={{ doc: ref.key, ...(ref.section === null ? {} : { section: ref.section }) }}
             aria-label={`Open ${label}`}
@@ -220,6 +238,7 @@ export function KinMessageRow(props: {
   readonly seenBy?: ReactNode;
 }) {
   const { row, onReact } = props;
+  const m = useMessages();
   const { message } = row;
   const { author } = message;
   const withdrawn = kinWithdrawnLine(row);
@@ -229,11 +248,16 @@ export function KinMessageRow(props: {
         line={withdrawn}
         said={message.withdrawn?.said ?? null}
         environmentId={props.environmentId}
+        outsideMedia={kinMessageOutsideMedia(message)}
       />
     );
   const changed = kinChangedMark(message, formatTime);
   const deleted = message.status === "deleted";
   const suggested = message.status === "suggested";
+  const afterReading =
+    deleted || message.afterReading === undefined
+      ? null
+      : m(kinChangedAfterReading(message.afterReading));
   const hasBody = !deleted && message.body.trim().length > 0;
   const update = hasBody && !row.own && message.progress === true;
   const hasCard =
@@ -254,7 +278,7 @@ export function KinMessageRow(props: {
   const mine = new Set(props.reactions.flatMap((chip) => (chip.mine ? [chip.emoji] : [])));
   const canReact = onReact !== null && !deleted;
   const layout = row.own || !hasBody || update ? "bubble" : kinMessageLayout(message);
-  const label = kinMessageLabel(row, formatTime(message.createdAt));
+  const label = `${kinMessageLabel(row, formatTime(message.createdAt))}${afterReading === null ? "" : ` ${afterReading}`}`;
   // A page's card is its foot, across the page's width.
   const onPage = hasBubble && layout !== "bubble";
   const card =
@@ -288,155 +312,172 @@ export function KinMessageRow(props: {
       />
     );
   return (
-    <div
-      className={cn(
-        ROW,
-        // A page starts a new block even inside one author's run.
-        layout === "bubble" ? rowSpacing(row.continues) : "pt-5",
-        "group/kin-message",
-        row.own ? "items-end" : "items-start",
-      )}
+    <KinOutsideMediaPlaceContext
+      value={{ place: kinMessageOutsideMedia(message), environmentId: props.environmentId }}
     >
-      {props.head === null ? null : (
-        <HeadLine
-          label={props.head}
-          avatar={
-            row.showAuthor && !props.direct && message.author._tag !== "system"
-              ? kinAuthorAvatar(message.author)
-              : null
-          }
-          onOpen={
-            author._tag === "human" && !row.own
-              ? () =>
-                  openKinProfile({
-                    environmentId: props.environmentId,
-                    orgId: KinOrgId.make(props.orgId),
-                    personId: author.personId,
-                  })
-              : undefined
-          }
-        />
-      )}
-      {attachments.length === 0 ? null : (
-        <div
-          role={hasBubble ? undefined : "article"}
-          aria-label={hasBubble ? undefined : kinMessageLabel(row, formatTime(message.createdAt))}
-          className="max-w-full"
-        >
-          <KinMessageAttachments
-            environmentId={props.environmentId}
-            attachments={attachments}
-            previewKey={props.previewKey}
-            clientMessageId={message.clientMessageId}
-            own={row.own}
+      <div
+        className={cn(
+          ROW,
+          // A page starts a new block even inside one author's run.
+          layout === "bubble" ? rowSpacing(row.continues) : "pt-5",
+          "group/kin-message",
+          row.own ? "items-end" : "items-start",
+        )}
+      >
+        {props.head === null ? null : (
+          <HeadLine
+            label={props.head}
+            avatar={
+              row.showAuthor && !props.direct && message.author._tag !== "system"
+                ? kinAuthorAvatar(message.author)
+                : null
+            }
+            onOpen={
+              author._tag === "human" && !row.own
+                ? () =>
+                    openKinProfile({
+                      environmentId: props.environmentId,
+                      orgId: KinOrgId.make(props.orgId),
+                      personId: author.personId,
+                    })
+                : undefined
+            }
           />
-        </div>
-      )}
-      {refs.length === 0 ? null : (
-        <KinDocRefs refs={refs} environmentId={props.environmentId} orgId={props.orgId} />
-      )}
-      <div className={cn("flex w-full items-center gap-1", row.own && "flex-row-reverse")}>
-        {onPage ? (
-          <div className="min-w-0 flex-1">
-            <KinMessagePage
-              environmentId={props.environmentId}
-              orgId={props.orgId}
-              body={message.body}
-              links={message.links}
-              embeds={message.embeds}
-              label={label}
-              head={kinPageHead(message, props.firstName ?? null)}
-              foot={hasCard ? card : null}
-            />
-            {changed === null ? null : (
-              <p className="pt-0.5 text-xs text-muted-foreground">{changed}</p>
-            )}
-          </div>
-        ) : hasBubble ? (
+        )}
+        {attachments.length === 0 ? null : (
           <div
-            role="article"
-            aria-label={label}
-            className={update ? UPDATE_LINE : row.own ? BUBBLE : OTHER_BUBBLE}
+            role={hasBubble ? undefined : "article"}
+            aria-label={hasBubble ? undefined : kinMessageLabel(row, formatTime(message.createdAt))}
+            className="max-w-full"
           >
-            {hasBody ? (
-              <KinLinkedMarkdown
-                markdown={
-                  props.mentionNames === undefined
-                    ? message.body
-                    : kinMentionMarkdown(message.body, props.mentionNames, message.mentions)
-                }
-                links={message.links}
+            <KinMessageAttachments
+              environmentId={props.environmentId}
+              attachments={attachments}
+              previewKey={props.previewKey}
+              clientMessageId={message.clientMessageId}
+              own={row.own}
+            />
+          </div>
+        )}
+        {refs.length === 0 ? null : (
+          <KinDocRefs refs={refs} environmentId={props.environmentId} orgId={props.orgId} />
+        )}
+        <div className={cn("flex w-full items-center gap-1", row.own && "flex-row-reverse")}>
+          {onPage ? (
+            <div className="min-w-0 flex-1">
+              <KinMessagePage
                 environmentId={props.environmentId}
                 orgId={props.orgId}
+                body={message.body}
+                links={message.links}
+                embeds={message.embeds}
+                label={label}
+                head={kinPageHead(message, props.firstName ?? null)}
+                foot={hasCard ? card : null}
               />
-            ) : deleted ? (
-              <p className="italic text-muted-foreground">Message deleted</p>
-            ) : null}
-            {suggested || changed !== null ? (
-              <p className="pt-0.5 text-xs text-muted-foreground">
-                {suggested ? KIN_CHAT_COPY.suggestion : changed}
-              </p>
-            ) : null}
-            {askStatus === null ? null : (
-              <p className="pt-0.5 text-xs font-medium text-muted-foreground">{askStatus}</p>
-            )}
+              {changed === null ? null : (
+                <p className="pt-0.5 text-xs text-muted-foreground">{changed}</p>
+              )}
+              {afterReading === null ? null : (
+                <p className="pt-0.5 text-xs text-muted-foreground">{afterReading}</p>
+              )}
+            </div>
+          ) : hasBubble ? (
+            <div
+              role="article"
+              aria-label={label}
+              className={update ? UPDATE_LINE : row.own ? BUBBLE : OTHER_BUBBLE}
+            >
+              {hasBody ? (
+                <KinFoldText text={message.body} fold={KIN_FOLD_MESSAGE}>
+                  {(shown) => (
+                    <KinLinkedMarkdown
+                      markdown={
+                        props.mentionNames === undefined
+                          ? shown
+                          : kinMentionMarkdown(shown, props.mentionNames, message.mentions)
+                      }
+                      links={message.links}
+                      environmentId={props.environmentId}
+                      orgId={props.orgId}
+                    />
+                  )}
+                </KinFoldText>
+              ) : deleted ? (
+                <p className="italic text-muted-foreground">Message deleted</p>
+              ) : null}
+              {suggested || changed !== null ? (
+                <p className="pt-0.5 text-xs text-muted-foreground">
+                  {suggested ? KIN_CHAT_COPY.suggestion : changed}
+                </p>
+              ) : null}
+              {afterReading === null ? null : (
+                <p className="pt-0.5 text-xs text-muted-foreground">{afterReading}</p>
+              )}
+              {askStatus === null ? null : (
+                <p className="pt-0.5 text-xs font-medium text-muted-foreground">{askStatus}</p>
+              )}
+            </div>
+          ) : null}
+          {canReact && (hasBubble || !hasCard) ? (
+            <KinReactMenu mine={mine} onReact={onReact} />
+          ) : null}
+          {developerHint}
+        </div>
+        {inPlace.kind === "card" && !deleted ? (
+          <div className="min-w-0 w-full max-w-[85%]">
+            <KinAskInPlaceCard
+              askId={inPlace.askId}
+              ended={message.askRef?.ended?.ending ?? null}
+              environmentId={props.environmentId}
+              orgId={props.orgId}
+              viewerPersonId={props.viewerPersonId}
+              chatId={message.chatId}
+              direct={props.direct}
+            />
           </div>
         ) : null}
-        {canReact && (hasBubble || !hasCard) ? (
-          <KinReactMenu mine={mine} onReact={onReact} />
+        {hasCard && !onPage ? (
+          <div className="flex w-full items-start gap-1">
+            {/* A chart or visual after a reply lines up with the reply's own figures. */}
+            <div className={cn("min-w-0 flex-1", !kinFigureCard(props.widget) && "max-w-[85%]")}>
+              {card}
+            </div>
+            {canReact && !hasBubble ? <KinReactMenu mine={mine} onReact={onReact} /> : null}
+          </div>
         ) : null}
-        {developerHint}
-      </div>
-      {inPlace.kind === "card" && !deleted ? (
-        <div className="min-w-0 w-full max-w-[85%]">
-          <KinAskInPlaceCard
-            askId={inPlace.askId}
-            ended={message.askRef?.ended?.ending ?? null}
+        {row.footerInFeed === true ? null : (
+          <KinReplyFooter
+            message={message}
             environmentId={props.environmentId}
             orgId={props.orgId}
-            viewerPersonId={props.viewerPersonId}
-            chatId={message.chatId}
-            direct={props.direct}
+            connected={props.connected}
           />
-        </div>
-      ) : null}
-      {hasCard && !onPage ? (
-        <div className="flex w-full items-start gap-1">
-          <div className="min-w-0 max-w-[85%] flex-1">{card}</div>
-          {canReact && !hasBubble ? <KinReactMenu mine={mine} onReact={onReact} /> : null}
-        </div>
-      ) : null}
-      {row.footerInFeed === true ? null : (
-        <KinReplyFooter
-          message={message}
-          environmentId={props.environmentId}
-          orgId={props.orgId}
-          connected={props.connected}
-        />
-      )}
-      {props.reactions.length > 0 ? (
-        <div className={cn("flex flex-wrap gap-1 px-1", row.own && "justify-end")}>
-          {props.reactions.map((chip) => (
-            <Button
-              key={chip.emoji}
-              size="micro"
-              variant={chip.mine ? "secondary" : "outline"}
-              aria-pressed={chip.mine}
-              aria-label={
-                onReact === null
-                  ? chip.label
-                  : `${chip.label}. ${chip.mine ? KIN_REACTION_COPY.remove : KIN_REACTION_COPY.add}`
-              }
-              disabled={onReact === null}
-              onClick={() => onReact?.(chip.emoji)}
-            >
-              {chip.emoji} {chip.count}
-            </Button>
-          ))}
-        </div>
-      ) : null}
-      {props.seenBy}
-    </div>
+        )}
+        {props.reactions.length > 0 ? (
+          <div className={cn("flex flex-wrap gap-1 px-1", row.own && "justify-end")}>
+            {props.reactions.map((chip) => (
+              <Button
+                key={chip.emoji}
+                size="micro"
+                variant={chip.mine ? "secondary" : "outline"}
+                aria-pressed={chip.mine}
+                aria-label={
+                  onReact === null
+                    ? chip.label
+                    : `${chip.label}. ${chip.mine ? KIN_REACTION_COPY.remove : KIN_REACTION_COPY.add}`
+                }
+                disabled={onReact === null}
+                onClick={() => onReact?.(chip.emoji)}
+              >
+                {chip.emoji} {chip.count}
+              </Button>
+            ))}
+          </div>
+        ) : null}
+        {props.seenBy}
+      </div>
+    </KinOutsideMediaPlaceContext>
   );
 }
 
@@ -538,26 +579,30 @@ export function KinDraftRow(props: {
   const text = kinDraftMarkdown(row.draft.text);
   const label = kinSentences([`${row.authorLabel}, agent`, kinPlainText(text), "Still writing"]);
   return (
-    <div className={cn(ROW, rowSpacing(row.continues), "items-start")}>
-      {row.showAuthor && !props.direct ? (
-        <HeadLine label={row.authorLabel} avatar={kinAgentAvatar(row.draft.agentId)} />
-      ) : null}
-      {kinPageShape(text) === "page" || text !== row.draft.text ? (
-        <KinMessagePage
-          environmentId={props.environmentId}
-          orgId={props.orgId}
-          body={text}
-          links={undefined}
-          embeds={undefined}
-          label={label}
-          head={null}
-        />
-      ) : (
-        <div role="article" aria-label={label} className={OTHER_BUBBLE}>
-          <KinBody markdown={text} environmentId={props.environmentId} />
-        </div>
-      )}
-    </div>
+    <KinOutsideMediaPlaceContext
+      value={{ place: KIN_UNSENT_OUTSIDE_MEDIA, environmentId: props.environmentId }}
+    >
+      <div className={cn(ROW, rowSpacing(row.continues), "items-start")}>
+        {row.showAuthor && !props.direct ? (
+          <HeadLine label={row.authorLabel} avatar={kinAgentAvatar(row.draft.agentId)} />
+        ) : null}
+        {kinPageShape(text) === "page" || text !== row.draft.text ? (
+          <KinMessagePage
+            environmentId={props.environmentId}
+            orgId={props.orgId}
+            body={text}
+            links={undefined}
+            embeds={undefined}
+            label={label}
+            head={null}
+          />
+        ) : (
+          <div role="article" aria-label={label} className={OTHER_BUBBLE}>
+            <KinBody markdown={text} environmentId={props.environmentId} />
+          </div>
+        )}
+      </div>
+    </KinOutsideMediaPlaceContext>
   );
 }
 
@@ -569,6 +614,7 @@ function KinWithdrawnRow(props: {
   readonly line: string;
   readonly said: string | null;
   readonly environmentId: EnvironmentId;
+  readonly outsideMedia: KinOutsideMediaPlace;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -583,7 +629,11 @@ function KinWithdrawnRow(props: {
       </div>
       {open && props.said !== null ? (
         <div className="w-full max-w-xl text-sm text-muted-foreground">
-          <KinBody markdown={props.said} environmentId={props.environmentId} />
+          <KinBody
+            markdown={props.said}
+            environmentId={props.environmentId}
+            outsideMedia={props.outsideMedia}
+          />
         </div>
       ) : null}
     </div>
@@ -615,7 +665,6 @@ export function KinSystemRow(props: {
 }) {
   const open = props.open ?? null;
   const discussion = props.discussion ?? null;
-  const linked = kinNoteMarkdown(props.body);
   const title = props.title ?? null;
   const onOpenAgents = props.onOpenAgents ?? null;
   if (title !== null)
@@ -636,16 +685,24 @@ export function KinSystemRow(props: {
     );
   return (
     <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-center gap-2 px-8 py-1">
-      {linked === null ? (
-        <p className="text-center text-xs text-muted-foreground">{props.body}</p>
-      ) : (
-        <KinMarkdown
-          text={linked}
-          cwd={undefined}
-          parseRawHtml={false}
-          className="w-auto text-center text-xs text-muted-foreground"
-        />
-      )}
+      <p className="text-center text-xs text-muted-foreground">
+        {kinNoteParts(props.body).map((part, index) =>
+          part.href === null ? (
+            part.text
+          ) : (
+            <a
+              // oxlint-disable-next-line react/no-array-index-key -- a note's parts never move
+              key={index}
+              href={part.href}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="underline underline-offset-2 hover:text-foreground"
+            >
+              {part.text}
+            </a>
+          ),
+        )}
+      </p>
       {open === null ? null : (
         <Button
           size="sm"
@@ -729,7 +786,11 @@ export function KinRelayRow(props: {
             </span>
           </p>
           <div className="px-3.5 pb-2 pt-1">
-            <KinBody markdown={words} environmentId={props.environmentId} />
+            <KinBody
+              markdown={words}
+              environmentId={props.environmentId}
+              outsideMedia={kinMessageOutsideMedia(row.message)}
+            />
           </div>
           {row.afterReading === undefined ? null : (
             <p aria-hidden className="px-3.5 pb-2 text-xs text-muted-foreground">
@@ -761,10 +822,18 @@ export function KinRelayRow(props: {
   const done = row.discussionId === null ? "" : rest.join("\n").trim();
   const words =
     row.discussionId === null ? (
-      <KinBody markdown={body} environmentId={props.environmentId} />
+      <KinBody
+        markdown={body}
+        environmentId={props.environmentId}
+        outsideMedia={kinMessageOutsideMedia(row.message)}
+      />
     ) : (
       <>
-        <KinBody markdown={line ?? ""} environmentId={props.environmentId} />
+        <KinBody
+          markdown={line ?? ""}
+          environmentId={props.environmentId}
+          outsideMedia={kinMessageOutsideMedia(row.message)}
+        />
         {done === "" ? null : <p className="text-xs text-muted-foreground">{done}</p>}
       </>
     );
@@ -922,7 +991,9 @@ export function KinPendingRow(props: {
           aria-label={label}
           className={cn(BUBBLE, "whitespace-pre-wrap", !failed && "opacity-70")}
         >
-          {entry.body}
+          <KinFoldText text={entry.body} fold={KIN_FOLD_MESSAGE}>
+            {(shown) => shown}
+          </KinFoldText>
         </div>
       ) : null}
       <div className="flex items-center gap-1 px-1">

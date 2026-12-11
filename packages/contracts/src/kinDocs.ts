@@ -139,7 +139,7 @@ export const KinDocVersion = Schema.Struct({
   /** The version's file, for a `file` doc. */
   file: Schema.optional(KinDocFile),
   /** Set when this version was saved in a turn that had read outside text; rendered for the viewer. */
-  afterReading: Schema.optional(Schema.String.check(Schema.isMaxLength(300))),
+  afterReading: Schema.optional(Schema.String),
 });
 export type KinDocVersion = typeof KinDocVersion.Type;
 
@@ -179,7 +179,7 @@ export const KinDocRow = Schema.Struct({
   archived: Schema.Boolean,
   /** For a deleted (archived) doc: who deleted it and when. Absent from older hosts. */
   deleted: Schema.optional(Schema.Struct({ at: IsoDateTime, by: KinWorkActor })),
-  /** This viewer may delete it, or bring it back (`kin.docs.delete`); the host decides again. */
+  /** This viewer may delete it, or bring it back (Trash and Restore in Files); the host decides again. */
   deletable: Schema.optional(Schema.Literal(true)),
   fileable: Schema.optional(Schema.Literal(true)),
   /** The company's What we sell, pinned first in Docs. */
@@ -203,11 +203,11 @@ export const KinDocLatestSlim = Schema.Struct({
   summary: KinText,
   provenance: Schema.Struct({ by: KinWorkActor }),
   askedBy: Schema.optional(KinPersonId),
-  afterReading: Schema.optional(Schema.String.check(Schema.isMaxLength(300))),
+  afterReading: Schema.optional(Schema.String),
 });
 export type KinDocLatestSlim = typeof KinDocLatestSlim.Type;
 
-/** A row of `kin.docs.list`: the full latest version unless the client asked for the slim one. */
+/** A row of a doc list (a coding agent's `find`): the full latest version unless the client asked for the slim one. */
 export const KinDocListRow = Schema.Struct({
   ...KinDocRow.fields,
   latest: Schema.Union([KinDocVersion, KinDocLatestSlim]),
@@ -396,17 +396,6 @@ export const KinDocReadersInput = Schema.Struct({
 });
 export type KinDocReadersInput = typeof KinDocReadersInput.Type;
 
-/**
- * A person deletes a doc, or brings a deleted one back with `deleted: false`, exactly as it was.
- * Whoever may change it by hand may; never an agent's character or What we sell. Again is harmless.
- */
-export const KinDocDeleteInput = Schema.Struct({
-  orgId: KinOrgId,
-  key: KinRecordKey,
-  deleted: Schema.Boolean,
-});
-export type KinDocDeleteInput = typeof KinDocDeleteInput.Type;
-
 /** The longest answer to "What does your company sell, and to whom?". */
 export const KIN_SELLS_MAX = 300;
 /** The owner level starts What we sell: Kin writes its outline once, or brings an archived one back. */
@@ -518,21 +507,6 @@ export const KinRecipeUndoResult = Schema.Struct({
 });
 export type KinRecipeUndoResult = typeof KinRecipeUndoResult.Type;
 
-/**
- * The owner files a doc: its kind, and its home, a client and project or the company. `company`
- * clears the client and project; a client or project clears `company`. A stale `rev` is a conflict.
- */
-export const KinDocFileInput = Schema.Struct({
-  orgId: KinOrgId,
-  key: KinRecordKey,
-  rev: NonNegativeInt,
-  kind: Schema.optional(KinDocKind),
-  party: Schema.optional(Schema.NullOr(KinRecordKey)),
-  project: Schema.optional(Schema.NullOr(KinRecordKey)),
-  company: Schema.optional(Schema.Boolean),
-});
-export type KinDocFileInput = typeof KinDocFileInput.Type;
-
 /** The owner's label on a doc; only a person lowers one, so this is how a doc stops being sensitive. */
 export const KinDocLabelInput = Schema.Struct({
   orgId: KinOrgId,
@@ -567,29 +541,6 @@ export const KinRecipeDefaultResult = Schema.Struct({
   recipe: TrimmedNonEmptyString,
 });
 export type KinRecipeDefaultResult = typeof KinRecipeDefaultResult.Type;
-
-export const KinDocsSubscribeInput = Schema.Struct({
-  orgId: KinOrgId,
-  /** Each change to a doc also says how it stands in the Docs list (`row` or `unlisted`). */
-  acceptRows: Schema.optional(Schema.Boolean),
-});
-export type KinDocsSubscribeInput = typeof KinDocsSubscribeInput.Type;
-/**
- * The latest change number now, then again after each change to a doc. With `acceptRows`, a
- * change to one doc also carries it as the Docs list shows this viewer unfiltered (not archived, no
- * recipe files, slim latest), or `unlisted` when it isn't there, and that list's `total`. A client
- * patches that list from them and reads anything else again.
- */
-export const KinDocsEvent = Schema.Union([
-  Schema.TaggedStruct("changed", {
-    seq: NonNegativeInt,
-    key: Schema.optional(KinRecordKey),
-    row: Schema.optional(KinDocListRow),
-    unlisted: Schema.optional(Schema.Literal(true)),
-    total: Schema.optional(NonNegativeInt),
-  }),
-]);
-export type KinDocsEvent = typeof KinDocsEvent.Type;
 
 /** The money lists one search box looks through, by the rules the Money place reads them. */
 export const KIN_MONEY_SEARCH_KINDS = ["invoices", "quotes", "expenses", "receipts"] as const;
@@ -739,18 +690,15 @@ export const KinDocSendUpResult = Schema.Struct({
 export type KinDocSendUpResult = typeof KinDocSendUpResult.Type;
 
 const KIN_DOCS_WS_METHODS = {
-  list: "kin.docs.list",
   get: "kin.docs.get",
   history: "kin.docs.history",
   diff: "kin.docs.diff",
   restore: "kin.docs.restore",
-  subscribe: "kin.docs.subscribe",
   search: "kin.search",
   recipes: "kin.docs.recipes",
   render: "kin.docs.render",
   undoRecipe: "kin.docs.undoRecipe",
   label: "kin.docs.label",
-  file: "kin.docs.file",
   clearRecipeLabel: "kin.docs.clearRecipeLabel",
   labelRecipe: "kin.docs.labelRecipe",
   setDefaultRecipe: "kin.docs.setDefaultRecipe",
@@ -758,18 +706,12 @@ const KIN_DOCS_WS_METHODS = {
   editSection: "kin.docs.editSection",
   readers: "kin.docs.readers",
   sendUp: "kin.docs.sendUp",
-  delete: "kin.docs.delete",
 } as const;
 
 export type { KIN_DOCS_WS_METHODS };
 const error = Schema.Union([KinChatError, EnvironmentAuthorizationError]);
 // Owner only, on the server; a chat-only session is refused before any handler runs.
 export const KinDocsRpcs = [
-  Rpc.make(KIN_DOCS_WS_METHODS.list, {
-    payload: KinDocsListInput,
-    success: KinDocsListResult,
-    error,
-  }),
   Rpc.make(KIN_DOCS_WS_METHODS.get, { payload: KinDocGetInput, success: KinDocDetail, error }),
   Rpc.make(KIN_DOCS_WS_METHODS.history, {
     payload: KinDocHistoryInput,
@@ -781,12 +723,6 @@ export const KinDocsRpcs = [
     payload: KinDocRestoreInput,
     success: KinDocDetail,
     error,
-  }),
-  Rpc.make(KIN_DOCS_WS_METHODS.subscribe, {
-    payload: KinDocsSubscribeInput,
-    success: KinDocsEvent,
-    error,
-    stream: true,
   }),
   Rpc.make(KIN_DOCS_WS_METHODS.search, {
     payload: KinSearchInput,
@@ -809,7 +745,6 @@ export const KinDocsRpcs = [
     error,
   }),
   Rpc.make(KIN_DOCS_WS_METHODS.label, { payload: KinDocLabelInput, success: KinDocDetail, error }),
-  Rpc.make(KIN_DOCS_WS_METHODS.file, { payload: KinDocFileInput, success: KinDocDetail, error }),
   Rpc.make(KIN_DOCS_WS_METHODS.clearRecipeLabel, {
     payload: KinRecipeClearLabelInput,
     success: KinRecipeClearLabelResult,
@@ -845,21 +780,14 @@ export const KinDocsRpcs = [
     success: KinDocSendUpResult,
     error,
   }),
-  Rpc.make(KIN_DOCS_WS_METHODS.delete, {
-    payload: KinDocDeleteInput,
-    success: KinDocDetail,
-    error,
-  }),
 ] as const;
 
 export const KIN_DOCS_RPC_SCOPES = {
-  [KIN_DOCS_WS_METHODS.list]: AuthKinChatScope,
   [KIN_DOCS_WS_METHODS.get]: AuthKinChatScope,
   [KIN_DOCS_WS_METHODS.history]: AuthKinChatScope,
   [KIN_DOCS_WS_METHODS.diff]: AuthKinChatScope,
   // Writes a version, as the entry edits beside it do; it starts no agent work.
   [KIN_DOCS_WS_METHODS.restore]: AuthKinChatScope,
-  [KIN_DOCS_WS_METHODS.subscribe]: AuthKinChatScope,
   [KIN_DOCS_WS_METHODS.search]: AuthKinChatScope,
   [KIN_DOCS_WS_METHODS.recipes]: AuthKinChatScope,
   // Files a version, as restore does; it starts no agent work.
@@ -867,8 +795,6 @@ export const KIN_DOCS_RPC_SCOPES = {
   [KIN_DOCS_WS_METHODS.undoRecipe]: AuthKinChatScope,
   // Lowers what an agent may show others: the owner's call, as the entry labels beside it are.
   [KIN_DOCS_WS_METHODS.label]: AuthKinChatScope,
-  // Where a doc is filed, as the entry edits beside it are; it starts no agent work.
-  [KIN_DOCS_WS_METHODS.file]: AuthKinChatScope,
   [KIN_DOCS_WS_METHODS.clearRecipeLabel]: AuthKinChatScope,
   [KIN_DOCS_WS_METHODS.labelRecipe]: AuthKinChatScope,
   // Which recipe makes a list's documents, as undoing a recipe's change is.
@@ -880,6 +806,4 @@ export const KIN_DOCS_RPC_SCOPES = {
   [KIN_DOCS_WS_METHODS.readers]: AuthKinChatScope,
   // Asks the agent's owner on a card, as a chat message to the agent would; it starts no turn.
   [KIN_DOCS_WS_METHODS.sendUp]: AuthKinChatScope,
-  // Moves a doc in or out of Deleted, as filing it does; it starts no agent work.
-  [KIN_DOCS_WS_METHODS.delete]: AuthKinChatScope,
 } as const;

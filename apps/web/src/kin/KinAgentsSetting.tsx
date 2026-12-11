@@ -262,6 +262,7 @@ function BackgroundModelDialog(props: {
                       environmentId={props.environmentId}
                       label={KIN_BACKGROUND_MODEL.model}
                       selection={model}
+                      lane="background"
                       disabled={busy}
                       onChange={setModel}
                     />

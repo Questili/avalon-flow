@@ -1,4 +1,5 @@
 import { isSealed } from "../replay/sealed.ts";
+import { lapsesAtDeadline } from "../lead/cardTapDeliveries.ts";
 import { capText } from "../text.ts";
 import {
   formatKinWhen,
@@ -595,7 +596,8 @@ const make = Effect.gen(function* () {
         SUM(CASE WHEN ${stranded} THEN 1 ELSE 0 END) AS stranded,
         SUM(CASE WHEN e.state = 'done' THEN 1 ELSE 0 END) AS done,
         SUM(CASE WHEN e.state = 'queued' AND EXISTS (SELECT 1 FROM kin_lead_deliveries d
-          WHERE d.org_id = e.org_id AND d.event_id = e.event_id AND d.status = 'pending')
+          WHERE d.org_id = e.org_id AND d.event_id = e.event_id AND d.status = 'pending'
+            AND ${lapsesAtDeadline(sql, "d", "e")})
           THEN 1 ELSE 0 END) AS expiring
       FROM kin_events e WHERE e.org_id = ${orgId} AND e.held_by = ${trouble.troubleId}`;
     if (trouble.cause === "space" && trouble.closedAt === null) yield* measure();
@@ -1459,6 +1461,58 @@ const make = Effect.gen(function* () {
     for (const { orgId } of orgs) yield* checkBackup(orgId, problem);
   }).pipe(Effect.catchCause((cause) => Effect.logWarning("Kin backup recheck failed", { cause })));
 
+  /**
+   * The owner who tapped Back up now hears when that run failed, in the chat host troubles post
+   * to: with a recent good backup no trouble opens, and Settings alone is easy to miss.
+   * `settled` is false when Avalon Flow couldn't finish settling the run, which itself failed.
+   */
+  const tellTappedBackupFailed = Effect.fn("KinHostCare.tellTappedBackupFailed")(function* (
+    orgId: KinOrgId,
+    askedAt: number,
+    settled: boolean,
+  ) {
+    const file = yield* fs
+      .readFileString(path.join(config.stateDir, HostBackup.BACKUP_STATUS_FILE))
+      .pipe(Effect.option, Effect.map(Option.getOrUndefined));
+    const record = Option.getOrUndefined(HostBackup.backupRecord(file));
+    const ran = record?.ranAt != null && record.ranAt >= askedAt ? record : undefined;
+    if (ran?.ok === true || (settled && ran === undefined)) return;
+    const at = yield* noticeWhen(orgId);
+    const why =
+      ran !== undefined && ran.error.trim() !== ""
+        ? ran.error.trim().replace(/([^.!?])$/, "$1.")
+        : "It stopped before it could record a result.";
+    const lastGoodAt = ran?.lastGoodAt ?? record?.lastGoodAt ?? null;
+    const body = [
+      `Back up now failed: ${why}`,
+      lastGoodAt === null
+        ? "There is no good backup yet."
+        : `The last good backup is still the one from ${at(lastGoodAt)}.`,
+      "Open Settings › Avalon Flow's computer and choose Back up now to try again.",
+    ].join(" ");
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const messageId = KinMessageId.make(`kin-host:backup-failed:${askedAt}`);
+        if (Option.isSome(yield* repo.getMessage({ orgId, messageId }))) return;
+        const lead = yield* noticeOwner(orgId);
+        const chatId =
+          lead === undefined ? undefined : yield* ownerPrivateChat(sql, orgId, lead.ownerPersonId);
+        if (chatId === undefined)
+          return yield* Effect.logWarning("Kin had no owner chat to say Back up now failed", {
+            orgId,
+          });
+        const message = yield* insertNotice(
+          orgId,
+          chatId,
+          messageId,
+          body,
+          yield* Clock.currentTimeMillis,
+        );
+        yield* publish({ type: "message.posted", orgId, message });
+      }),
+    );
+  });
+
   const backUpNow = Effect.fn("KinHostCare.backUpNow")(
     function* (_orgId: KinOrgId) {
       if (!host || !(yield* backupConfigured))
@@ -1488,19 +1542,48 @@ const make = Effect.gen(function* () {
         return { started: false, reason: "unit_missing" } satisfies KinHostBackUpResult;
       // The same unit the nightly timer starts; systemd runs one at a time. Waited for in the
       // background, so the backup notice follows its result as soon as it ends.
-      yield* runner
-        .run({
+      const askedAt = yield* Clock.currentTimeMillis;
+      yield* HostBackup.settleTappedBackup({
+        orgId: _orgId,
+        statusFile: path.join(config.stateDir, HostBackup.BACKUP_STATUS_FILE),
+        askedAt,
+        run: runner.run({
           command: "systemctl",
           args: ["--user", "start", "--wait", "kin-backup.service"],
           timeout: "2 hours",
           maxOutputBytes: 4096,
           outputMode: "truncate",
-        })
-        .pipe(
-          Effect.andThen(recheckBackup),
-          Effect.catchCause((cause) => Effect.logWarning("Kin backup run failed", { cause })),
-          Effect.forkDetach,
-        );
+        }),
+        stillRunning: runner
+          .run({
+            command: "systemctl",
+            args: ["--user", "is-active", "kin-backup.service"],
+            timeout: "30 seconds",
+            maxOutputBytes: 256,
+            outputMode: "truncate",
+          })
+          .pipe(
+            Effect.map((out) => !["inactive", "failed"].includes(out.stdout.trim())),
+            Effect.orElseSucceed(() => true),
+          ),
+      }).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.andThen(recheckBackup),
+        Effect.as(true),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Kin couldn't settle a tapped backup", { orgId: _orgId, cause }).pipe(
+            Effect.as(false),
+          ),
+        ),
+        Effect.flatMap((settled) => tellTappedBackupFailed(_orgId, askedAt, settled)),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Kin couldn't tell the owner Back up now failed", {
+            orgId: _orgId,
+            cause,
+          }),
+        ),
+        Effect.forkDetach,
+      );
       return { started: true } satisfies KinHostBackUpResult;
     },
     Effect.mapError(() => unavailable),

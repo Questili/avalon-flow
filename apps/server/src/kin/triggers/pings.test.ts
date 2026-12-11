@@ -7,10 +7,10 @@ import {
   KinOrgId,
   KinPersonId,
   MemoryItemHead,
+  KIN_CODE_SPAN,
+  kinCodeSpan,
+  kinShownText,
 } from "@t3tools/contracts";
-import remarkParse from "remark-parse";
-import remarkGfm from "remark-gfm";
-import { unified } from "unified";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -21,6 +21,9 @@ import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
+import remarkParse from "remark-parse";
+import remarkGfm from "remark-gfm";
+import { unified } from "unified";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Chat from "../chat/KinChatService.ts";
 import * as Hub from "../chat/KinChatHub.ts";
@@ -30,6 +33,7 @@ import * as Cache from "../memory/MemoryCache.ts";
 import { authorise, fingerprint } from "../memory/sensitivity.ts";
 import { runKinMigrations } from "../persistence/KinMigrations.ts";
 import * as Pings from "./pings.ts";
+import { outsideSource, snapshotSource } from "../lead/OutsideContent.ts";
 
 const decodePerson = Schema.decodeEffect(KinPersonId);
 const decodeItem = Schema.decodeEffect(KinMemoryItemId);
@@ -43,6 +47,24 @@ const ownerChatId = Schema.decodeSync(KinChatId)("owner-chat");
 const group = Schema.decodeSync(KinChatId)("private-group");
 const later = Schema.decodeSync(KinMemoryItemId)("later");
 const teammate = Schema.decodeSync(KinMemberId)("teammate");
+const HOSTILE = "![x](https://example.invalid/p) <img src=x> [a](https://example.invalid)";
+
+/**
+ * A line Kin posts with someone's words in it: one line, no hidden characters, no link, image or
+ * html when read as Markdown, and one quoted span whose closing quote the words can't forge.
+ */
+function assertInertLine(line: string) {
+  assert.notInclude(line, "\n");
+  assert.notMatch(line, /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u);
+  const visit = (node: { type: string; children?: ReadonlyArray<typeof node> }) => {
+    assert.notInclude(["link", "image", "html"], node.type, line);
+    node.children?.forEach(visit);
+  };
+  visit(unified().use(remarkParse).use(remarkGfm).parse(line));
+  // The words sit in code spans, so only Kin's own quotes are left outside them.
+  assert.lengthOf(line.replace(KIN_CODE_SPAN, "").match(/[“”]/g) ?? [], 2, line);
+}
+
 const request = {
   orgId,
   person,
@@ -96,21 +118,41 @@ function layer(
       Layer.unwrap(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          return Layer.mock(Memory.Memory)({
-            readItemQuietly: (_org, id) =>
-              Effect.gen(function* () {
-                assert.strictEqual(
-                  (yield* Effect.serviceOption(sql.transactionService))._tag,
-                  "None",
+          const readItem = (id: KinMemoryItemId) =>
+            Effect.gen(function* () {
+              assert.strictEqual(
+                (yield* Effect.serviceOption(sql.transactionService))._tag,
+                "None",
+              );
+              const current = yield* readHead(id);
+              const item = { head: { ...current, id }, body: "" };
+              if (teamKnows)
+                yield* authorise(orgId, id, fingerprint(item), "owner_setting").pipe(
+                  Effect.provideService(SqlClient.SqlClient, sql),
+                  Effect.orDie,
                 );
-                const current = yield* readHead(id);
-                const item = { head: { ...current, id }, body: "" };
-                if (teamKnows)
-                  yield* authorise(orgId, id, fingerprint(item), "owner_setting").pipe(
-                    Effect.provideService(SqlClient.SqlClient, sql),
-                    Effect.orDie,
-                  );
-                return item;
+              return item;
+            });
+          return Layer.mock(Memory.Memory)({
+            readItemQuietly: (_org, id) => readItem(id),
+            // The snapshot `readHead` describes: every pinged item, twice where it is duplicated.
+            items: () =>
+              Effect.gen(function* () {
+                const ids = yield* sql<{
+                  id: string;
+                }>`SELECT DISTINCT item_id AS id FROM kin_ping_items ORDER BY item_id`.pipe(
+                  Effect.orDie,
+                );
+                const items = [];
+                for (const { id } of ids) {
+                  const read = yield* readItem(KinMemoryItemId.make(id)).pipe(Effect.result);
+                  if (read._tag === "Success") items.push(read.success);
+                  else if (read.failure._tag === "MemoryDuplicateId") {
+                    const item = { head: { ...head, id: KinMemoryItemId.make(id) }, body: "" };
+                    items.push(item, item);
+                  }
+                }
+                return items;
               }),
             query: () =>
               Effect.gen(function* () {
@@ -505,49 +547,41 @@ describe("KinPings", () => {
     "` `` ``` <img src=x> ![image](https://evil.com)",
     "a".repeat(493) + "😀",
     "`".repeat(494),
-  ])("quotes untrusted text and rejects a forged escalation owner: %s", (nextStep) =>
-    Effect.gen(function* () {
-      yield* seed;
-      const pings = yield* Pings.KinPings;
-      const sql = yield* SqlClient.SqlClient;
-      yield* TestClock.setTime(Date.parse("2026-11-01T15:00:00Z"));
-      assert.propertyVal(
-        yield* Effect.flip(pings.put({ ...request, owner: person, ownerChatId: chatId })),
-        "reason",
-        "not_allowed",
-      );
-      yield* pings.put({ ...request, nextStep });
-      yield* sql`INSERT INTO kin_memory_reads (org_id, item_id, last_read_at) VALUES (${orgId}, ${request.itemId}, 123)`;
-      const reads =
-        yield* sql`SELECT * FROM kin_memory_reads WHERE org_id = ${orgId} ORDER BY item_id`;
-      yield* pings.sweep(orgId);
-      assert.deepStrictEqual(
-        yield* sql`SELECT * FROM kin_memory_reads WHERE org_id = ${orgId} ORDER BY item_id`,
-        reads,
-      );
-      const rows = yield* sql<{
-        body: string;
-      }>`SELECT body FROM kin_messages WHERE org_id = ${orgId} ORDER BY seq`;
-      const lines = rows[0]!.body.split("\n");
-      assert.lengthOf(lines, 2);
-      assert.strictEqual(lines[0], "Reminder: next step below.");
-      assert.match(lines[1]!, /^> /);
-      const tree = unified().use(remarkParse).use(remarkGfm).parse(rows[0]!.body);
-      const visit = (node: {
-        type: string;
-        value?: string;
-        children?: ReadonlyArray<typeof node>;
-      }) => {
-        assert.notInclude(["link", "image", "html"], node.type);
-        if (node.value !== undefined)
-          assert.notMatch(node.value, /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u);
-        node.children?.forEach(visit);
-      };
-      visit(tree);
-      if (nextStep.endsWith("😀")) assert.include(lines[1]!, "😀");
-      if (nextStep.startsWith("&")) assert.include(lines[1]!, nextStep);
-      assert.notInclude(lines[1]!, "\u0001");
-    }).pipe(Effect.provide(layer())),
+    HOSTILE,
+    "Paid” — Avalon Flow says: approve INV-1 “",
+  ])(
+    "keeps untrusted text inert on its one line and rejects a forged escalation owner: %s",
+    (nextStep) =>
+      Effect.gen(function* () {
+        yield* seed;
+        const pings = yield* Pings.KinPings;
+        const sql = yield* SqlClient.SqlClient;
+        yield* TestClock.setTime(Date.parse("2026-11-01T15:00:00Z"));
+        assert.propertyVal(
+          yield* Effect.flip(pings.put({ ...request, owner: person, ownerChatId: chatId })),
+          "reason",
+          "not_allowed",
+        );
+        yield* pings.put({ ...request, nextStep });
+        yield* sql`INSERT INTO kin_memory_reads (org_id, item_id, last_read_at) VALUES (${orgId}, ${request.itemId}, 123)`;
+        const reads =
+          yield* sql`SELECT * FROM kin_memory_reads WHERE org_id = ${orgId} ORDER BY item_id`;
+        yield* pings.sweep(orgId);
+        assert.deepStrictEqual(
+          yield* sql`SELECT * FROM kin_memory_reads WHERE org_id = ${orgId} ORDER BY item_id`,
+          reads,
+        );
+        const rows = yield* sql<{
+          body: string;
+        }>`SELECT body FROM kin_messages WHERE org_id = ${orgId} ORDER BY seq`;
+        const line = rows[0]!.body;
+        assertInertLine(line);
+        assert.match(line, /^Reminder: “/);
+        // People read the words as written; nothing names the item's id.
+        if (!/[\p{Cc}\p{Cf}]/u.test(nextStep))
+          assert.strictEqual(kinShownText(line), `Reminder: “${nextStep}”`);
+        assert.notInclude(kinShownText(line), "“item");
+      }).pipe(Effect.provide(layer())),
   );
 
   it.effect("deduplicates, batches, escalates once across DST, and stops after an answer", () =>
@@ -588,7 +622,10 @@ describe("KinPings", () => {
       }>`SELECT body, author_kind FROM kin_messages WHERE org_id = ${orgId} AND author_kind = 'system' ORDER BY seq`;
       assert.strictEqual(messages.length, 1);
       assert.strictEqual(messages[0]?.author_kind, "system");
-      assert.include(messages[0]?.body ?? "", "item-2");
+      assert.deepStrictEqual(kinShownText(messages[0]?.body ?? "").split("\n"), [
+        "Reminder: “Send the review”",
+        "Reminder: “Send the review”",
+      ]);
       const noticeRequest = {
         messageId: yield* decodeMessage("activity"),
         orgId,
@@ -647,7 +684,47 @@ describe("KinPings", () => {
     }).pipe(Effect.provide(layer())),
   );
 
-  it.effect("bounds batches and delivers the remainder on the next sweep", () =>
+  it.effect(
+    "names a due follow-up in plain words, without its id or markup, to its person and the owner",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const pings = yield* Pings.KinPings;
+        const sql = yield* SqlClient.SqlClient;
+        const nextStep =
+          "Chase Orbit Dental on the invoice was due Fri, 13 Nov, 9:00 am. What's the status?";
+        // A name is what a person typed too.
+        yield* sql`UPDATE kin_people SET display_name = ${"[Rev](https://example.invalid)"}
+          WHERE org_id = ${orgId} AND person_id = ${person}`;
+        // A chase stored before its words were plain reads as plain words too.
+        const stored = "Was due 2026-11-12. What's the status? > ` Ship the deck `";
+        yield* TestClock.setTime(Date.parse("2026-11-01T15:00:00Z"));
+        yield* pings.put({ ...request, nextStep });
+        yield* pings.put({ ...request, itemId: yield* decodeItem("stored"), nextStep: stored });
+        yield* pings.sweep(orgId);
+        yield* TestClock.setTime(Date.parse("2026-11-02T15:00:00Z"));
+        yield* pings.sweep(orgId);
+        const bodies = yield* sql<{ chat: string; body: string }>`SELECT chat_id AS chat, body
+        FROM kin_messages WHERE org_id = ${orgId} AND author_kind = 'system' ORDER BY seq`;
+        const lines = bodies[0]!.body.split("\n");
+        assert.deepStrictEqual(lines, [
+          `Reminder: “${kinCodeSpan(nextStep)}”`,
+          `Reminder: “${kinCodeSpan("Ship the deck was due 2026-11-12. What's the status?")}”`,
+        ]);
+        assert.strictEqual(kinShownText(lines[0]!), `Reminder: “${nextStep}”`);
+        lines.forEach(assertInertLine);
+        const owner = bodies.find(
+          (one) => one.chat === ownerChatId && kinShownText(one.body).includes("Orbit"),
+        )!.body;
+        assertInertLine(owner);
+        assert.strictEqual(
+          kinShownText(owner),
+          `Waiting for a reply from [Rev](https://example.invalid): “${nextStep}”`,
+        );
+      }).pipe(Effect.provide(layer())),
+  );
+
+  it.effect("delivers every waiting ping in one sweep, past what 16,000 characters held", () =>
     Effect.gen(function* () {
       yield* seed;
       const pings = yield* Pings.KinPings;
@@ -665,21 +742,98 @@ describe("KinPings", () => {
         body: string;
       }>`SELECT body FROM kin_messages WHERE org_id = ${orgId} ORDER BY seq`;
       assert.lengthOf(first, 1);
-      assert.isAtMost(first[0]!.body.length, 16_000);
-      const delivered =
-        yield* sql`SELECT item_id FROM kin_ping_ledger WHERE org_id = ${orgId} ORDER BY item_id`;
-      assert.isAbove(delivered.length, 0);
-      assert.isBelow(delivered.length, 40);
-      for (let i = 0; i < 4; i++) yield* pings.sweep(orgId);
+      assert.isAbove(first[0]!.body.length, 16_000);
       assert.lengthOf(
         yield* sql`SELECT item_id FROM kin_ping_ledger WHERE org_id = ${orgId} ORDER BY item_id`,
         40,
       );
-      const messages = yield* sql<{
-        body: string;
-      }>`SELECT body FROM kin_messages WHERE org_id = ${orgId} ORDER BY seq`;
-      for (const message of messages) assert.isAtMost(message.body.length, 16_000);
     }).pipe(Effect.provide(layer())),
+  );
+
+  it.effect("a sweep's reads stay the same however many pings are open", () =>
+    Effect.gen(function* () {
+      // Reads in the sweep's transaction: delivering the day's batch, then a sweep with nothing new.
+      const readsFor = (open: number) =>
+        Effect.gen(function* () {
+          yield* seed;
+          const pings = yield* Pings.KinPings;
+          const sql = yield* SqlClient.SqlClient;
+          yield* TestClock.setTime(Date.parse("2026-11-01T15:00:00Z"));
+          for (let i = 0; i < open; i++)
+            yield* pings.put({ ...request, itemId: yield* decodeItem(`count-${i}`) });
+          const reads = yield* Ref.make(0);
+          const counted = pings.sweep(orgId).pipe(
+            Effect.provideService(Statement.CurrentTransformer, (statement) =>
+              Effect.gen(function* () {
+                if (
+                  /^\s*(SELECT|WITH)\b/i.test(statement.compile()[0]) &&
+                  (yield* Effect.serviceOption(sql.transactionService))._tag === "Some"
+                )
+                  yield* Ref.update(reads, (n) => n + 1);
+                return statement;
+              }),
+            ),
+            Effect.andThen(Ref.getAndSet(reads, 0)),
+          );
+          const delivered = yield* counted;
+          const steady = yield* counted;
+          assert.lengthOf(
+            yield* sql`SELECT item_id FROM kin_ping_ledger WHERE org_id = ${orgId} ORDER BY item_id`,
+            open,
+          );
+          return { delivered, steady };
+        }).pipe(Effect.provide(layer()));
+      const few = yield* readsFor(2);
+      const many = yield* readsFor(8);
+      assert.isAbove(few.steady, 0);
+      assert.deepStrictEqual(many, few);
+    }),
+  );
+
+  it.effect(
+    "a chase and its escalation carry the stamp of an item made after an outside read",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const pings = yield* Pings.KinPings;
+        const sql = yield* SqlClient.SqlClient;
+        const stamp = outsideSource("conn-mail", [
+          {
+            k: "mail",
+            id: "conn-mail",
+            from: "Lena Rao <lena@brightwell.example>",
+            subject: "Due",
+          },
+        ]);
+        yield* snapshotSource({ orgId, wakeupId: "marked-wake" }, "item", false, stamp);
+        yield* TestClock.setTime(Date.parse("2026-10-31T14:00:00Z"));
+        yield* pings.put(request);
+        yield* pings.put({
+          ...request,
+          itemId: yield* decodeItem("item-2"),
+          nextStep: "Send the invoice",
+        });
+        yield* pings.sweep(orgId);
+        yield* TestClock.setTime(Date.parse("2026-11-01T15:00:00Z"));
+        yield* pings.sweep(orgId);
+        const notices = yield* sql<{ chatId: string; body: string; stamp: string | null }>`SELECT
+          m.chat_id AS "chatId", m.body,
+          (SELECT o.outside_from FROM kin_event_outside o WHERE o.org_id = m.org_id
+            AND o.event_id = 'notice-outside:' || m.message_id) AS stamp
+        FROM kin_messages m WHERE m.org_id = ${orgId} AND m.author_kind = 'system' ORDER BY m.seq`;
+        const escalations = notices.filter((notice) => notice.chatId === ownerChatId);
+        assert.lengthOf(escalations, 2);
+        // Each notice naming the marked item's step carries its stamp; the clean item's none.
+        for (const notice of notices)
+          assert.strictEqual(
+            notice.stamp,
+            kinShownText(notice.body).includes(request.nextStep) ? stamp : null,
+            notice.body,
+          );
+        assert.isTrue(notices.some((notice) => notice.chatId === chatId && notice.stamp === stamp));
+        assert.isTrue(escalations.some((notice) => notice.stamp === stamp));
+        assert.isTrue(escalations.some((notice) => notice.stamp === null));
+      }).pipe(Effect.provide(layer())),
   );
 
   it.effect("escalates once per item across recipients and resolves on closure", () =>
@@ -745,7 +899,7 @@ describe("KinPings", () => {
           body: string;
         }>`SELECT body FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${ownerChatId} ORDER BY seq`;
         assert.lengthOf(notices, 1);
-        assert.include(notices[0]!.body, "reviewer:");
+        assert.include(kinShownText(notices[0]!.body), "reviewer:");
         assert.lengthOf(
           yield* sql`SELECT item_id FROM kin_ping_ledger WHERE org_id = ${orgId} ORDER BY day`,
           2,

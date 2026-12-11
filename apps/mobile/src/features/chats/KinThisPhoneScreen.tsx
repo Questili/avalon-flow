@@ -1,14 +1,16 @@
 import { useAtomValue } from "@effect/atom-react";
-import { useNavigation } from "@react-navigation/native";
+import { StackActions, useNavigation } from "@react-navigation/native";
 import { KIN_DEVICES_COPY } from "@t3tools/client-runtime/kin/kinDevices";
 import {
   KIN_THIS_PHONE_COPY,
+  kinLeftEverything,
   kinSignOutExits,
   kinSignOutGroup,
   type KinPhoneLeaver,
 } from "@t3tools/client-runtime/kin/kinDevice";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
+import { useMessages } from "gt-react-native";
 import { View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
@@ -18,6 +20,7 @@ import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { KinScrollView } from "./components/KinScrollView";
+import { KinBlockedDevices } from "./KinDevicesScreen";
 import { useEnvironments, type EnvironmentPresentation } from "../../state/environments";
 import { environmentSession } from "../../state/session";
 import { SettingsRow } from "../settings/components/SettingsRow";
@@ -55,6 +58,7 @@ const shortAddress = (url: string) =>
  * pairing of the same Kin replaced is not drawn here; Settings forgets it.
  */
 export function KinThisPhoneScreen() {
+  const m = useMessages();
   const inCodingApp = !useKinIsHome();
   const navigation = useNavigation();
   const { environments } = useEnvironments();
@@ -126,7 +130,14 @@ export function KinThisPhoneScreen() {
     team: string,
     leaver: KinPhoneLeaver,
   ) => {
-    const outcomes = await letGo(group.map((one) => one.environmentId));
+    const ids = group.map((one) => one.environmentId);
+    const outcomes = await letGo(ids);
+    // Nothing left to show here: back to the first screen, which is Welcome again. A stack that
+    // already rebuilt itself around Welcome has taken this screen away.
+    const held = shown.map((one) => one.environmentId);
+    if (!inCodingApp && kinLeftEverything(held, ids) && navigation.isFocused()) {
+      navigation.dispatch(StackActions.popToTop());
+    }
     const notice = kinPushLeaveNotice({
       team,
       leaver,
@@ -179,6 +190,8 @@ export function KinThisPhoneScreen() {
     <KinConnection
       key={environment.environmentId}
       environment={environment}
+      // The team's name where it is known: the computer's own name ("DESKTOP-…") means nothing here.
+      name={knownTeamOf(environment) ?? nameOf(environment)}
       onForget={
         inCodingApp || hasExit(environment.environmentId) ? null : () => askForget(environment)
       }
@@ -203,7 +216,7 @@ export function KinThisPhoneScreen() {
               <SettingsRow
                 labelWholeWords
                 icon="iphone"
-                label={KIN_DEVICES_COPY.title}
+                label={m(KIN_DEVICES_COPY.title)}
                 value={KIN_DEVICES_COPY.rowDetail}
                 onPress={() =>
                   navigation.navigate("KinDevices", {
@@ -214,6 +227,16 @@ export function KinThisPhoneScreen() {
                 }
               />
             </SettingsSection>
+          ) : null}
+          {/* The owner's devices are paired in Sharing & access; one signed out on purpose comes back here. */}
+          {hostId !== null &&
+          orgId !== null &&
+          myPersonId !== null &&
+          !teammateIds.includes(hostId) ? (
+            <KinBlockedDevices
+              target={{ environmentId: hostId, orgId, personId: myPersonId }}
+              title={m(KIN_DEVICES_COPY.title)}
+            />
           ) : null}
           {yourKin.length === 0 ? null : (
             <SettingsSection
@@ -256,6 +279,7 @@ export function KinThisPhoneScreen() {
 /** One computer this phone holds: where it stands, a way to try again now, and Forget. */
 function KinConnection(props: {
   readonly environment: EnvironmentPresentation;
+  readonly name: string;
   readonly onForget: (() => void) | null;
 }) {
   const { environment, onForget } = props;
@@ -266,7 +290,7 @@ function KinConnection(props: {
       <View accessible className="bg-grouped-card">
         <ListRowLayout
           icon="desktopcomputer"
-          label={environment.label}
+          label={props.name}
           description={
             environment.displayUrl === null ? undefined : shortAddress(environment.displayUrl)
           }

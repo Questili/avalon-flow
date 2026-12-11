@@ -1,5 +1,5 @@
 import { agentWorkLimits } from "../agentWorkLimits.ts";
-import { readContainedFile } from "../containedFile.ts";
+import { readContained } from "../containedFile.ts";
 import { capText } from "../text.ts";
 import {
   KinOrgId,
@@ -33,12 +33,10 @@ import { VcsProcess } from "../../vcs/VcsProcess.ts";
 import * as KinBudget from "../lead/KinBudget.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import { isOrgPaused } from "../lead/orgState.ts";
-import { isCheckoutPath } from "../memory/checkoutPaths.ts";
-import { spent } from "../memory/keeping.ts";
+import { isAllowedMemoryPath as isCheckoutPath } from "../storage/ScopedMarkdownMemory.ts";
 import {
   MEMORY_WRITE_FAILURE_WORDS,
   memoryWriteFailure,
-  observeMemoryWrite,
   saveMemoryWriteFailure,
   type MemoryWriteFailure,
 } from "../memory/writeFailure.ts";
@@ -54,7 +52,7 @@ import { classify, storedLabels, suggest } from "../memory/sensitivity.ts";
 import { checkDream, DreamJson } from "./checkDream.ts";
 import { keepLabels } from "./labels.ts";
 import * as DreamSession from "./DreamSession.ts";
-import { collectMaterial, type DreamMaterial } from "./material.ts";
+import { collectMaterial, type DreamMaterial, materialFile, NO_MARKS } from "./material.ts";
 import {
   DREAM_DRAIN_LIMIT,
   dreamFireWindow,
@@ -106,7 +104,6 @@ const scratch = ".kin-dream";
 const decodeModel = Schema.decodeUnknownEffect(Schema.fromJsonString(ModelSelection));
 const decodeDream = Schema.decodeUnknownEffect(Schema.fromJsonString(DreamJson));
 const encodeDream = Schema.encodeEffect(Schema.fromJsonString(DreamJson));
-const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 const FAILED_NIGHTS_NOTICE = 3;
 const DREAM_RETRY_AFTER_MS = 2 * 60 * 60 * 1000;
@@ -123,16 +120,16 @@ const leftOutLine = (leftOut: ReadonlyArray<string>) =>
   leftOut.length === 0 ? null : capText(leftOut.join("\n"), 4000);
 const zoned = (ms: number, timeZone: string) => DateTime.makeZonedUnsafe(ms, { timeZone });
 
-const extractPrompt = (input: { orgId: string; head: string; full: boolean }) =>
+const extractPrompt = (input: { orgId: string; head: string; full: boolean; guide: string }) =>
   `You are Avalon Flow's nightly dream for organization ${input.orgId}. Your working directory is a scratch copy of the memory repository at main ${input.head}. Older material and items that say "Kin" mean Avalon Flow, which was called Kin until December 2026; leave their wording as it is.
 
-Read ${scratch}/material.json. It lists every original since the last good dream${input.full ? ", plus every current item" : ""}. Cite entries by their "ref".
+Read ${scratch}/material.json. It lists every original since the last good dream${input.full ? ", plus every current item" : ""}. ${input.guide} Cite entries by their "ref".
 
 1. Extract durable facts, meaning only what will still matter weeks from now and could not be cheaply found again: lasting facts about the company, clients, people and projects, how the owner wants things done, decisions with their reasons, and promises with their dates. Never make an item of a to-do, a follow-up minutes or hours away, where work stands or what someone is waiting for, anything readable again from a repo, PR or check, or small talk; one item holds one thing. Put them into item files under objectives/, commitments/, deferrals/, decisions/, people/, claims/ or relationships/, and fold journal/ entries. Merge duplicate items with trust agent or external and mark the replaced ones with invalid_at and superseded_by.
 1b. Keep one relationship item per client with trust agent (kind relationship, links ["client:C-3"] with its key), from that client's touches, chats and work: who they are and who decides, how they like to work, what was promised and what annoyed them (with dates), the dynamic with us and why, and what they might want next. Never put to-dos, status, meeting dates, amounts owed or last contact in it. Revise yours as they change; what a person said about them stays in its own item, as rule 4 says. Commercial terms and what they are charged go in a second relationship item with sensitive true.
 1c. Entries of kind edit show what a person changed in an agent's draft, before and after. When more than one shows the same kind of change to a draft's wording, not its facts, write it once, in one person item under people/, as that person's preference for drafts, with one of those entries as its source and its said_by and trust, and all of them in dream.json. It is kept as theirs, so it says only what the edits show and in how many, without names or details from them. Cite an edit entry for nothing else but a fact the person typed: its "changed" lists their words ("now") in place of the draft's ("was"). Write each fact the person typed (a rate, a date, a name) in one item with the entry's said_by and trust and quote = one whole "now", with that quote as the entire body. The rest of a draft is not a fact yet: no other item, a relationship one included, cites the edit.
 2. Edit only item files and journal/. Never delete a file. Never edit rules.md or INDEX.md. Do not run git.
-3. A new item, or one whose source changes, takes source = the material ref, and said_by and trust = that entry's saidBy and trust. When that entry is a chat message a person wrote, the item also takes quote = their exact words from it that say it, at most 400 characters. Never change an item's quote.
+3. A new item, or one whose source changes, takes source = the material ref, and said_by and trust = that entry's saidBy and trust. When that entry is a chat message a person wrote, include quote = their exact words from it that say it; without a matching quote, it is saved as the dream's own note (trust agent). Never change an item's quote.
 4. An item with trust owner or member holds what a person said: leave it exactly as it is, and never supersede, close or move it. You may write your own item that cites it, as your own conclusion: source = its material ref, trust agent (external if that item's is), and no quote. The same goes for any item you make from another item, a reminder included.
 5. Give every item you create or change, and every material entry marked "unlabelled", a front-matter line "sensitive: true" or "sensitive: false". true is for the owner alone: access (credentials, where they are kept, who holds them, how to get in); money and commercial terms (what a client is charged, what people or suppliers are paid, discounts, margins, bank and billing details); an arrangement with a client or partner the team isn't meant to know, such as a client lending the company their subscription; and anything the owner asked to keep private. false is ordinary company knowledge the team can know, such as project status. When unsure, true. Never change true to false, never remove the line, and an item you merge others into is true if any of them was. Leave shared_by and shared_from alone, and never edit an item that has shared_from.
 6. Write ${scratch}/dream.json:
@@ -201,22 +198,39 @@ const make = Effect.gen(function* () {
         // The org's memory is one repo, so one lead's model dreams for all of them.
         const lead = yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
         if (lead === undefined) return yield* Effect.fail("No active agent for this organization");
+        // The night before by its date, not by `material_until`: a clock set back can stamp a
+        // later night's claim before an earlier one's.
         const [previous] = yield* sql<{
           until: number;
-        }>`SELECT material_until AS until FROM kin_dream_runs
+          seqs: string | null;
+        }>`SELECT material_until AS until, material_until_seqs AS seqs FROM kin_dream_runs
           WHERE org_id = ${orgId} AND status = 'succeeded' AND owner_date < ${ownerDate}
-          ORDER BY material_until DESC LIMIT 1`;
+          ORDER BY owner_date DESC LIMIT 1`;
         const from = previous?.until ?? 0;
+        const fromSeqs = previous === undefined ? NO_MARKS : previous.seqs;
+        // Read in this transaction, so a message or doc version is either under these or after.
+        const [snapshot] = yield* sql<{
+          seqs: string;
+        }>`SELECT json_object(
+            'chats', json((SELECT json_group_object(chat_id, last_seq) FROM kin_chats
+              WHERE org_id = ${orgId})),
+            'docs', json((SELECT json_group_object(record_id, version) FROM (
+              SELECT record_id, MAX(version) AS version FROM kin_doc_versions
+              WHERE org_id = ${orgId} GROUP BY record_id)))) AS seqs`;
+        const untilSeqs = snapshot?.seqs ?? NO_MARKS;
         const inserted = yield* sql`INSERT INTO kin_dream_runs
-          (org_id, owner_date, dream_id, full, status, branch, material_from, material_until, started_at)
-          VALUES (${orgId}, ${ownerDate}, ${dreamId}, ${full ? 1 : 0}, 'running', ${branch}, ${from}, ${now}, ${now})
+          (org_id, owner_date, dream_id, full, status, branch, material_from, material_until,
+            material_from_seqs, material_until_seqs, started_at)
+          VALUES (${orgId}, ${ownerDate}, ${dreamId}, ${full ? 1 : 0}, 'running', ${branch}, ${from}, ${now},
+            ${fromSeqs}, ${untilSeqs}, ${now})
           ON CONFLICT DO NOTHING RETURNING dream_id`;
         const replaced =
           inserted.length > 0
             ? inserted
             : yield* sql`UPDATE kin_dream_runs SET dream_id = ${dreamId}, full = ${full ? 1 : 0},
                 status = 'running', branch = ${branch}, base_head = NULL, head = NULL,
-                material_from = ${from}, material_until = ${now}, thread_id = NULL, dream_json = NULL,
+                material_from = ${from}, material_until = ${now}, material_from_seqs = ${fromSeqs},
+                material_until_seqs = ${untilSeqs}, thread_id = NULL, dream_json = NULL,
                 failure = NULL, started_at = ${now}, ended_at = NULL
               WHERE org_id = ${orgId} AND owner_date = ${ownerDate} AND status <> 'running'
               RETURNING dream_id`;
@@ -226,6 +240,7 @@ const make = Effect.gen(function* () {
           branch,
           from,
           until: now,
+          marks: { from: fromSeqs, until: untilSeqs },
           owner: lead.ownerPersonId,
           model: yield* decodeModel(lead.model),
         };
@@ -262,7 +277,8 @@ const make = Effect.gen(function* () {
       yield* sql`UPDATE kin_dream_runs SET status = 'succeeded', head = ${outcome.head},
         dream_json = ${yield* encodeDream(outcome.dream)}, ended_at = ${now},
         failure = ${leftOutLine(outcome.leftOut)},
-        material_until = ${EMPTY_DREAM_CONSUMES_MATERIAL ? sql`material_until` : sql`material_from`}
+        material_until = ${EMPTY_DREAM_CONSUMES_MATERIAL ? sql`material_until` : sql`material_from`},
+        material_until_seqs = ${EMPTY_DREAM_CONSUMES_MATERIAL ? sql`material_until_seqs` : sql`material_from_seqs`}
         WHERE org_id = ${orgId} AND dream_id = ${dreamId} AND status = 'running' RETURNING dream_id`;
       return;
     }
@@ -322,7 +338,8 @@ const make = Effect.gen(function* () {
     orgId: KinOrgId,
     dreamId: string,
   ) {
-    const { writer } = yield* memory.ensureCheckouts(orgId);
+    const { writer } = yield* memory.checkoutPaths(orgId);
+    yield* fs.makeDirectory(path.dirname(writer), { recursive: true });
     const dreams = path.join(yield* fs.realPath(path.dirname(writer)), "dreams");
     yield* fs.makeDirectory(dreams, { recursive: true });
     yield* checkScratchParent(dreams);
@@ -352,13 +369,16 @@ const make = Effect.gen(function* () {
       args: ["init", "--quiet", "--", root],
       env: { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_TEMPLATE_DIR: "" },
     });
-    yield* fs.writeFileString(
-      path.join(root, scratch, "material.json"),
-      yield* encodeJson(material),
-    );
+    const file = materialFile(material);
+    yield* fs.writeFileString(path.join(root, scratch, "material.json"), file.text);
+    return file.guide;
   });
 
   const readCheckout = Effect.fn("DreamRunner.readCheckout")(function* (root: string) {
+    // Walked from the server's own folder above `dreams`, never following a link on the way.
+    const allowedRoots = [
+      { kind: "agent" as const, path: root, trustedParent: path.dirname(path.dirname(root)) },
+    ];
     const tree = new Map<string, string>();
     const special: Array<string> = [];
     for (const relative of (yield* fs.readDirectory(root, { recursive: true })).toSorted()) {
@@ -372,9 +392,7 @@ const make = Effect.gen(function* () {
         special.push(normalized);
         continue;
       }
-      const read = yield* Effect.promise(() =>
-        readContainedFile(fullPath, { allowedRoots: [{ kind: "agent", path: root }] }),
-      );
+      const read = yield* readContained(fullPath, { allowedRoots });
       if (read._tag === "refused") {
         special.push(normalized);
         continue;
@@ -382,9 +400,7 @@ const make = Effect.gen(function* () {
       tree.set(normalized, Buffer.from(read.bytes).toString("utf8"));
     }
     const dreamPath = path.join(root, scratch, "dream.json");
-    const dreamRead = yield* Effect.promise(() =>
-      readContainedFile(dreamPath, { allowedRoots: [{ kind: "agent", path: root }] }),
-    );
+    const dreamRead = yield* readContained(dreamPath, { allowedRoots });
     let dreamJson: string | undefined;
     if (dreamRead._tag === "ok") {
       dreamJson = Buffer.from(dreamRead.bytes).toString("utf8");
@@ -393,53 +409,6 @@ const make = Effect.gen(function* () {
     }
     return { tree, special, dreamJson };
   });
-
-  /**
-   * Retires notes that were never memory and whose moment has passed, on the default branch and
-   * without the owner: `spent` matches only obvious to-dos, follow-ups and progress. Left alone:
-   * a teammate's words, anything the owner chose who may know, and every kind but commitments and
-   * claims. Runs `reconcileSharing` first; a failure here never fails the dream.
-   */
-  const retiredKinds = new Set(["commitment", "claim"]);
-  const retireSpent = Effect.fn("DreamRunner.retireSpent")(
-    function* (orgId: KinOrgId, memoryWriter: Writer.MemoryWriter["Service"]) {
-      yield* memoryWriter.reconcileSharing(orgId).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("Kin nightly pass could not reconcile retired memory's sharing", {
-            orgId,
-            cause,
-          }),
-        ),
-      );
-      const now = yield* Clock.currentTimeMillis;
-      const labels = yield* storedLabels(orgId).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-      );
-      const retired = [];
-      for (const item of yield* memory.items(orgId)) {
-        const { head } = item;
-        if (
-          head.shared_from !== undefined ||
-          head.shared_by !== undefined ||
-          labels.held.has(head.id) ||
-          labels.shared.has(head.id) ||
-          !retiredKinds.has(head.kind) ||
-          !spent(item, now)
-        )
-          continue;
-        const result = yield* memoryWriter.retire(orgId, { itemId: head.id, by: "nightly" });
-        if (result.retired) retired.push(head.id);
-      }
-      if (retired.length > 0)
-        yield* Effect.logInfo("Kin nightly pass retired spent notes", { orgId, retired });
-    },
-    (effect, orgId) =>
-      observeMemoryWrite(notices.writeEpisode, orgId, "spent-notes", effect).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("Kin nightly pass could not retire spent notes", { orgId, cause }),
-        ),
-      ),
-  );
 
   /** A dream turn spends from the day's budget as a wake-up does; a failed read only logs. */
   const charge = Effect.fn("DreamRunner.charge")(
@@ -507,7 +476,14 @@ const make = Effect.gen(function* () {
     const paused = isOrgPaused(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
     const pausedFailure = "Avalon Flow was paused during the dream";
     if (Option.isNone(writer)) return failed(["The memory writer is not available"]);
-    yield* retireSpent(orgId, writer.value);
+    yield* writer.value.reconcileSharing(orgId).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Kin nightly pass could not reconcile retired memory's sharing", {
+          orgId,
+          cause,
+        }),
+      ),
+    );
     const base = yield* writer.value.dreamBase(orgId);
     yield* sql`UPDATE kin_dream_runs SET base_head = ${base.head}
       WHERE org_id = ${orgId} AND dream_id = ${dreamId} AND status = 'running' RETURNING dream_id`;
@@ -537,6 +513,7 @@ const make = Effect.gen(function* () {
       orgId,
       from: claimed.from,
       until: claimed.until,
+      marks: claimed.marks,
       full,
       timeZone,
       files: shown,
@@ -557,7 +534,7 @@ const make = Effect.gen(function* () {
     }
     return yield* Effect.gen(function* () {
       const root = yield* acquireCheckout(orgId, dreamId);
-      yield* prepareCheckout(root, files, material);
+      const guide = yield* prepareCheckout(root, files, material);
       const turn = Effect.fn("DreamRunner.turn")(function* (
         name: "extract" | "resolve",
         model: ModelSelection,
@@ -582,7 +559,7 @@ const make = Effect.gen(function* () {
       const extracted = yield* turn(
         "extract",
         claimed.model,
-        extractPrompt({ orgId, head: base.head, full }),
+        extractPrompt({ orgId, head: base.head, full, guide }),
       );
       if (extracted === "paused") return failed([pausedFailure]);
       if (extracted !== "completed") return failed([`The dream session ${extracted}`]);

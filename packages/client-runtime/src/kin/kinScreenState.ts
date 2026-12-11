@@ -375,10 +375,15 @@ export function kinAvatarView(
 }
 
 /**
- * Whether a markdown table is wider than `chars` characters, as its widest cell per column plus
- * each cell's padding: a phone bubble scrolls such a table sideways and says so beneath it.
+ * Whether a markdown table is wider than the box it is drawn in, as the phone's markdown view lays
+ * it out: each column its widest cell (about half an em a character) plus 20 pt of cell padding,
+ * at least 60 pt and at most 320 pt. Such a table scrolls sideways, and a line beneath says so.
  */
-export function kinTableWiderThan(markdown: string, chars: number): boolean {
+export function kinTableWiderThan(
+  markdown: string,
+  box: { readonly width: number; readonly fontSize: number },
+): boolean {
+  const column = (chars: number) => Math.min(Math.max(chars * box.fontSize * 0.5 + 20, 60), 320);
   let widths: number[] = [];
   for (const line of [...markdown.split("\n"), ""]) {
     if (kinIsMarkdownTableRule(line)) continue;
@@ -388,11 +393,11 @@ export function kinTableWiderThan(markdown: string, chars: number): boolean {
         .slice(1, -1)
         .split("|")
         .forEach((cell, index) => {
-          widths[index] = Math.max(widths[index] ?? 0, cell.trim().length + 3);
+          widths[index] = Math.max(widths[index] ?? 0, cell.trim().length);
         });
       continue;
     }
-    if (widths.reduce((sum, width) => sum + width, 0) > chars) return true;
+    if (widths.reduce((sum, chars) => sum + column(chars), 0) > box.width) return true;
     widths = [];
   }
   return false;

@@ -549,6 +549,8 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.visuals.hosts.list": "not a person action (screens only: settings screen)",
   "kin.visuals.hosts.allow": "stays in the app: 5 (host, company sections and settings)",
   "kin.visuals.hosts.remove": "stays in the app: 5 (host, company sections and settings)",
+  "kin.visuals.seal.set": "stays in the app: 5 (host, company sections and settings)",
+  "kin.visuals.outside.load": "stays in the app: a person's own tap on a page they see",
   "kin.approvals.list": ["list_waiting"],
   "kin.approvals.get": "not a person action (screens only: an approval card's detail)",
   "kin.approvals.challenge": "stays in the app: 1 (tapping a card)",
@@ -625,19 +627,16 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.import.apply": "not reached yet: importing a file; not exposed",
   "kin.import.undo": "stays in the app: 6 (deleting or archiving)",
   "kin.import.runs": "not a person action (screens only: import history screen)",
-  "kin.docs.list": ["find"],
   "kin.docs.get": ["read_doc"],
   "kin.docs.history": "not a person action (screens only: a doc's version list)",
   "kin.docs.diff": "not a person action (screens only: version comparison view)",
   "kin.docs.restore": ["restore_doc_version"],
-  "kin.docs.subscribe": "not a person action (screens only: live Docs stream)",
   "kin.search": ["search", "find", "search_memory"],
   "kin.docs.recipes": "not a person action (screens only: document recipe picker)",
   "kin.docs.render":
     "not reached yet: making a document file from a recipe; agents do this (ask_agent)",
   "kin.docs.undoRecipe": "not reached yet: undoing a recipe change; not exposed",
   "kin.docs.label": "stays in the app: 3 (access to documents)",
-  "kin.docs.file": "not a person action (screens only: a doc's file download)",
   "kin.docs.clearRecipeLabel": "stays in the app: 3 (access to documents)",
   "kin.docs.labelRecipe": "stays in the app: 3 (access to documents)",
   "kin.docs.setDefaultRecipe": "stays in the app: 5 (host, company sections and settings)",
@@ -646,7 +645,6 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.docs.readers": "stays in the app: 3 (access to documents)",
   "kin.docs.sendUp":
     "not reached yet: sending a draft doc up to an agent; ask_agent is the nearest",
-  "kin.docs.delete": "stays in the app: 6 (deleting or archiving)",
   "kin.files.list":
     "not reached yet: Files through a key comes with its agent tools, decided there",
   "kin.files.get": "not reached yet: Files through a key comes with its agent tools, decided there",
@@ -667,6 +665,8 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.files.restore":
     "not reached yet: Files through a key comes with its agent tools, decided there",
   "kin.files.undo":
+    "not reached yet: Files through a key comes with its agent tools, decided there",
+  "kin.files.bringBack":
     "not reached yet: Files through a key comes with its agent tools, decided there",
   "kin.files.activity":
     "not reached yet: Files through a key comes with its agent tools, decided there",
@@ -751,11 +751,13 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.people.createInvite": "stays in the app: 3 (people, roles, switches, invitations, removing)",
   "kin.people.listDevices": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.people.revokeDevice": "stays in the app: 4 (connections, sign-ins, keys)",
+  "kin.people.letDeviceBackIn": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.people.linkDevice": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.people.removeAccess": "stays in the app: 3 (people, roles, switches, invitations, removing)",
   "kin.people.setGithubLogin": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.people.setAccess": "stays in the app: 3 (people, roles, switches, invitations, removing)",
   "kin.people.setPlaces": "stays in the app: 3 (people, roles, switches, invitations, removing)",
+  "kin.scopes.transfer": "stays in the app: 3 (people, roles, switches, invitations, removing)",
   "kin.access.me": "not a person action (screens only: what the signed-in screen may show)",
   "kin.tasksKeys.issue": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.tasksKeys.list": "stays in the app: 4 (connections, sign-ins, keys)",
@@ -801,6 +803,7 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.watches.look": "not a person action (screens only: watch detail)",
   "kin.watches.stopFollowUp": "stays in the app: 6 (stopping follow-ups)",
   "kin.watches.startFollowUp": "stays in the app: 6 (restarting follow-ups)",
+  "kin.watches.removeFollowUp": "stays in the app: 6 (removing stopped follow-ups)",
   "kin.watches.stop": "stays in the app: 6 (deleting or archiving)",
   "kin.watches.again": ["restart_watch"],
   "kin.goals.list": "not a person action (screens only: goals screen)",
@@ -828,6 +831,8 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.connections.setKey": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.connections.refreshTools": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.connections.setToolModes": "stays in the app: 4 (connections, sign-ins, keys)",
+  "kin.connections.setToolAudience": "stays in the app: 4 (connections, sign-ins, keys)",
+  "kin.connections.setTeammatesAllowed": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.connections.acceptToolChanges": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.connections.update": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.connections.setReach": "stays in the app: 4 (connections, sign-ins, keys)",
@@ -879,6 +884,8 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.social.link": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.pictures.get": "not a person action (screens only: agent pictures)",
   "kin.pictures.set": "stays in the app: 5 (host, company sections and settings)",
+  "kin.media.issueUrl":
+    "not a person action (screens only: signed own-server URL for outside media and site icons)",
   "kin.push.reconcile": "not a person action (screens only: refresh device push state)",
   "kin.companySettings.get": "stays in the app: 5 (host, company sections and settings)",
   "kin.companySettings.set": "stays in the app: 5 (host, company sections and settings)",
@@ -886,6 +893,7 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.app.builds": "not a person action (screens only: which phone apps are in use)",
   "kin.spaces.list": "not a person action (screens only: the spaces in the dock)",
   "kin.spaces.subscribe": "not a person action (screens only: live space stream)",
+  "kin.spaces.rows": "not a person action (screens only: paged rows for a space block)",
   "kin.spaces.catalogue":
     "not a person action (screens only: a person's own layout; their agent shapes it in chat)",
   "kin.spaces.shape":

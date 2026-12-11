@@ -27,6 +27,7 @@ import {
   KinPersonId,
   KinReactionEmoji,
   KinRoleTags,
+  KinStillRunning,
   KinWakeupId,
   KinWidgetId,
 } from "./kinChat.ts";
@@ -551,6 +552,15 @@ export const kinAgentPausedRefusal = (agent: string) => `${agent}${KIN_AGENT_PAU
 /** What a tap on a shared chat's reminder or routine by anyone else is refused with. */
 export const KIN_ASKER_ONLY_REFUSAL =
   "Only the person who asked for it, the owner or a co-owner can change this.";
+/** The host's refusal of Start again to anyone but its setter, its stopper, or the owner level in its chat. */
+export const KIN_START_AGAIN_REFUSAL =
+  "Only the person who set it or stopped it, or the owner or a co-owner in its chat, can start it again.";
+/** Start again refused because its setter has left the company: it can't run for them. */
+export const KIN_SETTER_LEFT_REFUSAL =
+  "The person who set this has left, so no one can start it again.";
+/** Start again refused to someone who doesn't work with the agent it runs with. */
+export const KIN_START_AGAIN_REACH_REFUSAL =
+  "You can't start this again: it runs with an agent you don't work with.";
 
 export const KinDeferralCard = Schema.Struct({
   itemId: KinMemoryItemId,
@@ -583,6 +593,7 @@ export const KIN_DEFERRAL_CARD_ACTIONS = [
   "start_now",
   "monday",
   "cancel",
+  "start_again",
 ] as const;
 export type KinDeferralCardAction = (typeof KIN_DEFERRAL_CARD_ACTIONS)[number];
 
@@ -1163,6 +1174,8 @@ export const KinOrgState = Schema.Union([
     pausedAt: CanonicalUtcTimestamp,
     pausedBy: KinPersonId,
     reason: Schema.NullOr(Schema.String),
+    /** Absent while nothing runs, and from a host that predates it. */
+    stillRunning: Schema.optionalKey(KinStillRunning),
   }),
 ]);
 export type KinOrgState = typeof KinOrgState.Type;

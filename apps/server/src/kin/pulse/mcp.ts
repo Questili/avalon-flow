@@ -33,7 +33,13 @@ import { KinServer } from "../KinServer.ts";
 import { agentServices } from "../mcp/KinChatToolkit.ts";
 import { isHeld } from "../lead/LevelGate.ts";
 import { theirTime } from "../triggers/quietHold.ts";
-import { SHARED_REFUSAL, effectiveAudience, turnAsker, turnPeople } from "../lead/Audience.ts";
+import {
+  SHARED_REFUSAL,
+  effectiveAudience,
+  peopleBehind,
+  turnAsker,
+  turnPeople,
+} from "../lead/Audience.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { accessOf, accessSql } from "../people/KinAccess.ts";
 import { type Lead, leadTool } from "../work/leadWork.ts";
@@ -356,8 +362,8 @@ export const runHandle = Effect.fnUntraced(function* (
 });
 
 const runNudge = Effect.fnUntraced(function* (lead: Lead, input: typeof PulseNudgeInput.Type) {
-  if ((yield* viewerOf(lead))._tag !== "owner")
-    return yield* new KinChatError({ reason: "not_allowed", message: SHARED_REFUSAL });
+  // In a turn others read, only about a fact every person behind it sees as well.
+  const viewer = yield* viewerOf(lead);
   const kin = yield* KinServer;
   if (Option.isNone(kin.services))
     return yield* new KinChatError({
@@ -366,6 +372,18 @@ const runNudge = Effect.fnUntraced(function* (lead: Lead, input: typeof PulseNud
     });
   const chat = Context.get(kin.services.value, KinChatService);
   const { agent, postTo } = yield* agentServices;
+  // From a turn others read, the colleague sees who asked, as a relay shows it: every one of them.
+  const sql = yield* SqlClient.SqlClient;
+  const askers = viewer._tag === "people" ? [...((yield* peopleBehind(lead))?.askers ?? [])] : [];
+  const asked =
+    askers.length === 0
+      ? []
+      : yield* sql<{ personId: KinPersonId; name: string }>`SELECT person_id AS "personId",
+          display_name AS name FROM kin_people
+          WHERE org_id = ${lead.orgId} AND person_id IN ${sql.in(askers)} ORDER BY display_name`;
+  const names = asked.map((one) => one.name);
+  const askedBy =
+    names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
   const sent = yield* nudge({
     orgId: lead.orgId,
     agentId: lead.agentId,
@@ -373,6 +391,7 @@ const runNudge = Effect.fnUntraced(function* (lead: Lead, input: typeof PulseNud
     person: input.person,
     factKey: input.factKey,
     text: input.text,
+    ...(viewer._tag === "people" ? { alsoSeenBy: viewer.people } : {}),
     chatFor: (personId) =>
       chat
         .createDirect(
@@ -398,6 +417,19 @@ const runNudge = Effect.fnUntraced(function* (lead: Lead, input: typeof PulseNud
         body: input.text,
         intent: "question",
         clientMessageId,
+        // From a turn others read, to the colleague's own chat: `nudge` checked the route.
+        ...(viewer._tag === "people" ? { sharedBy: viewer.people } : {}),
+        ...(asked.length === 0
+          ? {}
+          : {
+              relay: {
+                kind: "sent_by" as const,
+                agentId: lead.agentId,
+                // One asker is named by id too; two or more, by their names together.
+                ...(asked.length === 1 ? { personId: asked[0]!.personId } : {}),
+                personName: askedBy.slice(0, 80),
+              },
+            }),
       }).pipe(
         Effect.map((posted) => (isHeld(posted) ? posted : undefined)),
         Effect.mapError(failure),

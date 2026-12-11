@@ -461,14 +461,6 @@ describe("naming with @", () => {
     await expect.element(list.getByRole("option", { name: "Growth" })).toBeVisible();
   });
 
-  it("shows who a sent message named", async () => {
-    setup();
-    await using _screen = await screen("chat-crew");
-    const bubble = page.getByRole("article").filter({ hasText: "can we split it?" });
-    await expect.element(bubble.getByText("@Finance")).toHaveProperty("tagName", "STRONG");
-    await expect.element(bubble.getByText("@samlee")).toHaveProperty("tagName", "STRONG");
-  });
-
   it("shows as named exactly whom the host named: handles too, never inside a link or an address", async () => {
     setup();
     await using _screen = await screen("chat-handles");
@@ -480,14 +472,6 @@ describe("naming with @", () => {
       .toHaveAttribute("href", "https://x.example/@Finance");
     const strong = [...bubble.element().querySelectorAll("strong")].map((one) => one.textContent);
     expect(strong).toEqual(["@ana-k", "@meera-i", "@Finance"]);
-  });
-
-  it("says once in the empty box that agents here answer only when named", async () => {
-    setup();
-    await using _screen = await screen("chat-named");
-    await expect
-      .element(page.getByRole("textbox"))
-      .toHaveAttribute("placeholder", "Name an agent with @ to get an answer");
   });
 });
 

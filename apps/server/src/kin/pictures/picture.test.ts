@@ -28,6 +28,9 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../config.ts";
+import * as DocItems from "../files/docItems.ts";
+import { KinFiles, make as makeFiles } from "../files/KinFiles.ts";
+import * as BlobStore from "../storage/BlobStore.ts";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
@@ -218,9 +221,10 @@ const seed = Effect.gen(function* () {
   fake.control.mode = "ok";
   const sql = yield* SqlClient.SqlClient;
   yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Ambermill', ${at})`;
-  yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
-    VALUES (${ownerId}, ${orgId}, 'rhea', 'Rhea', ${at}), (${meera}, ${orgId}, 'meera', 'Meera', ${at}),
-      (${dev}, ${orgId}, 'dev', 'Dev', ${at})`;
+  // Meera and Dev can see Files: a picture's doc opens by Files' rule and the picture's own.
+  yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, sees_docs)
+    VALUES (${ownerId}, ${orgId}, 'rhea', 'Rhea', ${at}, 1), (${meera}, ${orgId}, 'meera', 'Meera', ${at}, 1),
+      (${dev}, ${orgId}, 'dev', 'Dev', ${at}, 1)`;
   for (const mate of [meera, dev])
     yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
       VALUES (${`session-${mate}`}, ${orgId}, ${mate}, 0)`;
@@ -329,7 +333,7 @@ describe("kin_picture", () => {
         assert.deepInclude(first, { doc: "D-1", version: 1 });
         assert.strictEqual(
           first.next,
-          "The picture shows under your reply and is in Docs as D-1, version 1.",
+          "The picture shows under your reply and is in Files as D-1, version 1.",
         );
         assert.lengthOf(placed, 1);
         assert.deepStrictEqual(
@@ -377,8 +381,8 @@ describe("kin_picture", () => {
         );
         assert.deepStrictEqual(placed.at(-1)!.doc, { key: "D-1", version: 2 });
 
-        // Deleted from Docs, it isn't changed out of sight: the change is a new doc.
-        yield* OwnerDocs.remove([person(ownerId)], { orgId, key: "D-1", deleted: true });
+        // Deleted, it isn't changed out of sight: the change is a new doc.
+        yield* Docs.deleteByHand(orgId, ownerId, { personId: ownerId }, { key: "D-1" }, true);
         yield* turn(3);
         const afterDelete = yield* makePicture(scope, post("60px", { doc: "D-1" }));
         assert.deepInclude(afterDelete, { doc: "D-2", version: 1 });
@@ -472,7 +476,7 @@ describe("kin_picture", () => {
             Effect.map((page) => page.docs.some((doc) => doc.key === made.doc)),
             Effect.orElseSucceed(() => false),
           );
-        // Meera asked without the Docs place, and still opens what was made for her.
+        // Meera opens what was made for her; Dev, who doesn't read the chat, doesn't.
         assert.deepStrictEqual(
           [yield* opens(ownerId), yield* opens(meera), yield* opens(dev)],
           [true, true, false],
@@ -624,10 +628,11 @@ describe("kin_picture", () => {
         const arjun = KinPersonId.make("arjun");
         const kabir = KinPersonId.make("kabir");
         // Zoya is a co-owner in no chat; Arjun a member in none; Kabir was in the team's chat.
-        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
-          VALUES (${zoya}, ${orgId}, 'zoya', 'Zoya', ${at}, 'co_owner'),
-            (${arjun}, ${orgId}, 'arjun', 'Arjun', ${at}, 'member'),
-            (${kabir}, ${orgId}, 'kabir', 'Kabir', ${at}, 'member')`;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access,
+            sees_docs)
+          VALUES (${zoya}, ${orgId}, 'zoya', 'Zoya', ${at}, 'co_owner', 0),
+            (${arjun}, ${orgId}, 'arjun', 'Arjun', ${at}, 'member', 0),
+            (${kabir}, ${orgId}, 'kabir', 'Kabir', ${at}, 'member', 1)`;
         yield* sql`UPDATE kin_people SET access = 'owner' WHERE person_id = ${ownerId}`;
         yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
           VALUES ('team-chat-kabir', ${orgId}, 'team-chat', 'person', ${kabir}, 'member', ${at})`;
@@ -791,6 +796,7 @@ describe("kin_picture", () => {
         const sql = yield* SqlClient.SqlClient;
         const chats = yield* ChatService.KinChatService;
         yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE person_id = ${dev}`;
+        yield* sql`UPDATE kin_people SET sees_docs = 0 WHERE person_id = ${meera}`;
         yield* turn(1);
         const own = yield* makePicture(scope, post("48px"));
         const file = (yield* versions(own.doc))[0]!.file!.attachmentId;
@@ -820,11 +826,12 @@ describe("kin_picture", () => {
         const share = (on: 0 | 1) =>
           sql`UPDATE kin_records SET team_shared = ${on} WHERE org_id = ${orgId} AND key = ${own.doc}`;
         yield* share(1);
+        // Shared with the team, every teammate reads it: Files is everyone's, no switch needed.
         assert.deepStrictEqual(
           [yield* reads(dev), yield* reads(meera)],
           [
             [true, true, true],
-            [false, false, false],
+            [true, true, true],
           ],
         );
         // A label still hides it.
@@ -993,7 +1000,7 @@ describe("kin_picture", () => {
         assert.deepInclude(made, { doc: "D-1", version: 1 });
         assert.strictEqual(
           made.next,
-          "The 2 pictures show under your reply and are in Docs as D-1, D-2. Made at 1024×1536, the picture service's nearest size to portrait (1080×1350).",
+          "The 2 pictures show under your reply and are in Files as D-1, D-2. Made at 1024×1536, the picture service's nearest size to portrait (1080×1350).",
         );
         assert.deepStrictEqual(
           placed.map((one) => [one.doc, one.attachment.name, one.attachment.mimeType]),
@@ -1170,6 +1177,47 @@ describe("kin_picture", () => {
         // With work limits off (the default), the monthly cap does not block generation.
         const unlimited = yield* makePicture(scope, ask);
         assert.lengthOf(unlimited.files, 1);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "serves a picture's file by the one rule for files: the owners' alone once kept to them in Files, and nobody's in Trash",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const chats = yield* ChatService.KinChatService;
+        yield* turn(1, "meera", "shared");
+        const made = yield* makePicture(scope, post("48px"));
+        const file = (yield* versions(made.doc))[0]!.file!.attachmentId;
+        const reads = Effect.forEach([ownerId, meera], (who) =>
+          chats.attachmentReadable([person(who)], file),
+        );
+        assert.deepStrictEqual(yield* reads, [true, true]);
+        const { stateDir, attachmentsDir } = yield* ServerConfig;
+        const files = yield* makeFiles({ stateDir, attachmentsDir }).pipe(
+          Effect.provide(BlobStore.layer(BlobStore.hostBlobsDir(stateDir))),
+        );
+        const [doc] = yield* sql<{ recordId: string }>`SELECT record_id AS "recordId"
+          FROM kin_records WHERE org_id = ${orgId} AND key = ${made.doc}`;
+        yield* files.syncDoc(orgId, doc!.recordId);
+        const [item] = yield* sql<{ fileId: string }>`SELECT file_id AS "fileId" FROM kin_files
+          WHERE org_id = ${orgId} AND record_id = ${doc!.recordId}`;
+        const rhea = { _tag: "person" as const, personId: ownerId, ownTap: true };
+        yield* files.label(orgId, rhea, item!.fileId, "owners");
+        assert.deepStrictEqual(yield* reads, [true, false], "kept to the owners");
+        // Deleted as the doc is: Files puts its file in Trash.
+        yield* sql`UPDATE kin_records SET state = 'dropped'
+          WHERE org_id = ${orgId} AND record_id = ${doc!.recordId}`;
+        yield* files.syncDoc(orgId, doc!.recordId);
+        assert.deepStrictEqual(yield* reads, [false, false], "in Trash");
+        // The owner brings it back from Trash, as Restore in Files does: it opens to them again,
+        // and to nobody the label keeps out.
+        const restored = yield* DocItems.restore(orgId, rhea, [item!.fileId]).pipe(
+          Effect.provideService(KinFiles, files),
+        );
+        assert.strictEqual(restored._tag, "changed");
+        assert.deepStrictEqual(yield* reads, [true, false], "restored");
       }).pipe(Effect.provide(layer)),
   );
 

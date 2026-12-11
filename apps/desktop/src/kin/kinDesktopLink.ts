@@ -167,12 +167,10 @@ export function kinShellSessionProbe(input: {
 }
 
 /** What the host's answer to redeeming a link means; `null` is a dropped connection. */
-export function kinShellRedeemResult(
-  status: number | null,
-): "joined" | "limit" | "try-again" | "spent" {
+export function kinShellRedeemResult(status: number | null): "joined" | "try-again" | "spent" {
   if (status === null || status >= 500) return "try-again";
   if (status >= 200 && status < 300) return "joined";
-  return status === 409 ? "limit" : "spent";
+  return "spent";
 }
 
 const CRASH_WINDOW_MS = 60_000;

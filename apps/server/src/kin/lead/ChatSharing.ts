@@ -111,10 +111,10 @@ export const onPersonJoined = Effect.fn("KinChatSharing.onPersonJoined")(functio
   // Already replied to by a turn this join aborted: answered, so done, never requeued or told.
   yield* sql`UPDATE kin_events AS e SET state = 'done'
     WHERE ${asked} AND ${heldByAborted} AND e.replied_at IS NOT NULL`;
-  // Waiting, or held unanswered by such a turn: no fresh turn answers them where others read.
+  // Waiting, failed, or held unanswered by such a turn: no fresh turn answers them where others read.
   const expired = yield* sql<{ agentId: KinAgentId; eventId: string }>`
     UPDATE kin_events AS e SET state = 'expired'
-    WHERE ${asked} AND (e.state = 'queued' OR (${heldByAborted}))
+    WHERE ${asked} AND (e.state IN ('queued', 'failed') OR (${heldByAborted}))
     RETURNING agent_id AS "agentId", event_id AS "eventId"`;
   // When show-earlier kept the history floor unchanged, messages at or above the floor stay
   // readable by the newcomer: abort old turns built for the old audience and requeue unanswered
@@ -401,6 +401,21 @@ export const settleCards = Effect.fn("KinChatSharing.settleCards")(function* (in
   const [chat] = yield* sql<{ from: number | null }>`
     SELECT ${historyFloor(sql, input.orgId, input.chatId)} AS "from"`;
   if (chat === undefined || chat.from === null) return;
+  const nowMs = yield* Clock.currentTimeMillis;
+  // Settle pending card_tap deliveries below the floor so sweep never reopens or posts option words.
+  yield* sql`UPDATE kin_lead_deliveries AS d
+    SET status = 'delivered', updated_at = ${nowMs}
+    WHERE d.org_id = ${input.orgId} AND d.chat_id = ${input.chatId}
+      AND d.kind = 'card_tap' AND d.status = 'pending'
+      AND (
+        EXISTS (SELECT 1 FROM kin_widgets w
+          JOIN kin_messages anchor ON anchor.org_id = w.org_id AND anchor.message_id = w.message_id
+          WHERE w.org_id = d.org_id AND w.widget_id = d.widget_id AND anchor.seq < ${chat.from})
+        OR EXISTS (SELECT 1 FROM kin_events e
+          JOIN kin_messages tap ON tap.org_id = e.org_id
+            AND tap.message_id = json_extract(e.json, '$.messageId')
+          WHERE e.org_id = d.org_id AND e.event_id = d.event_id AND tap.seq < ${chat.from})
+      )`;
   const rows = yield* sql<{ widgetId: string; type: string; body: string; beforeSharing: number }>`
     SELECT w.widget_id AS "widgetId", w.type, m.body,
       m.seq < c.shared_from_seq AS "beforeSharing"
@@ -409,6 +424,8 @@ export const settleCards = Effect.fn("KinChatSharing.settleCards")(function* (in
     JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
     WHERE w.org_id = ${input.orgId} AND w.chat_id = ${input.chatId} AND w.closed_at IS NULL
       AND m.seq < ${chat.from} AND w.type NOT IN ('approval', 'task')
+      AND NOT EXISTS (SELECT 1 FROM kin_connection_asks ca
+        WHERE ca.org_id = w.org_id AND ca.widget_id = w.widget_id AND ca.state = 'sending')
     ORDER BY m.seq, w.widget_id`;
   if (rows.length === 0) return;
   const lead = yield* liveLead(sql, input.orgId, {

@@ -291,6 +291,26 @@ describe("ChatWake", () => {
   );
 
   it.effect(
+    "a message to a paused agent reads as waiting for Resume, with no wake-up to stop",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* seed("a");
+        yield* sql`UPDATE kin_agents SET paused_at = ${createdAt} WHERE agent_id = 'lead-a'`;
+        const { settle } = yield* start();
+        yield* post("a", "m1");
+        yield* settle;
+        const presence = yield* Presence.KinPresence;
+        assert.deepStrictEqual(
+          presence
+            .lines(KinOrgId.make("a"), KinChatId.make("chat-a"))
+            .map((line) => [line.agentId, line.state, line.label, line.wakeupId]),
+          [["lead-a", "paused", "Waiting until it's resumed", null]],
+        );
+      }).pipe(Effect.provide(services)),
+  );
+
+  it.effect(
     "a restricted member's direct chat wakes the lead while they are a co-owner, and stops once demoted",
     () =>
       Effect.gen(function* () {
@@ -656,6 +676,8 @@ describe("ChatWake", () => {
         VALUES ('old-a', 'a', 'Old', 'lead', 'owner-a', ${createdAt}, ${createdAt})`;
       yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
         VALUES ('old-chat', 'a', 'direct', 'direct-old', 0, ${createdAt})`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('old-owner-member', 'a', 'old-chat', 'person', 'owner-a', 'owner', ${createdAt})`;
       yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
         VALUES ('old-member', 'a', 'old-chat', 'agent', 'old-a', 'member', ${createdAt})`;
       yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)

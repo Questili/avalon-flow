@@ -175,6 +175,25 @@ describe("kinOutbox", () => {
     expect(disk.saved()).toEqual([]);
   });
 
+  it("never sends or shows a removed person's queued messages to whoever joins next", async () => {
+    const { host, disk, outbox, chat, pairAs } = setup();
+    // One written before the host said who this is, one after.
+    pairAs(undefined);
+    await outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Meera's first" });
+    pairAs("person-meera");
+    await outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Meera's second" });
+    // Her access ends: the phone drops the company, its outbox first (`kinDropCompanies`).
+    await outbox.clearEnvironment(ENV);
+    // Dev joins on the same phone. The device cache went too, so it can't tell the person changed.
+    pairAs("person-dev");
+    await outbox.syncIdentity(ENV, "person-dev", false);
+    host.setOnline(true);
+    await outbox.deliver(ENV);
+    expect(host.calls).toEqual([]);
+    expect(chat()).toEqual([]);
+    expect(disk.saved()).toEqual([]);
+  });
+
   it("sends an unsent message only as the person who wrote it, across a re-pair", async () => {
     const legacy = {
       environmentId: ENV,
@@ -549,6 +568,16 @@ describe("kinOutbox", () => {
     expect(kinOutboxRetractable(chat()[0]!)).toBe(false);
   });
 
+  it("queues a long message whole, past the 16,000 characters it once refused", async () => {
+    const { outbox, chat } = setup(makeHost(), makeStorage());
+    const long = "Invented notes from the site visit. ".repeat(1500);
+    expect(long.length).toBeGreaterThan(16_000);
+    expect(await outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: long })).not.toEqual({
+      _tag: "too_long",
+    });
+    expect(chat().map((entry) => entry.body)).toEqual([long]);
+  });
+
   it("refuses a body over the limit and a send past the cap, queuing neither", async () => {
     const { host, outbox, chat, full } = setup(makeHost(), makeStorage(), undefined, {
       maxEntries: 2,
@@ -594,6 +623,18 @@ describe("kinOutbox", () => {
     full = false;
     expect(await send("Rent for April")).toMatchObject({ _tag: "queued", saved: true });
     expect(disk.saved().map((entry: { body: string }) => entry.body)).toContain("Rent for April");
+  });
+
+  it("fails a session's sweep when the outbox can't be saved, so the cache that notices stays", async () => {
+    const disk = makeStorage();
+    const failing = {
+      ...disk,
+      storage: { ...disk.storage, save: () => Promise.reject(new Error("disk full")) },
+    };
+    const { outbox } = setup(makeHost(), failing, undefined, { warn: () => undefined });
+    await outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Rent for March" });
+    await expect(outbox.clearEnvironment(ENV)).rejects.toThrow();
+    await expect(outbox.syncIdentity(ENV, "person-dev", true)).rejects.toThrow();
   });
 
   it("forgets acked entries the stream holds, and a removed environment's entries", async () => {
@@ -666,6 +707,41 @@ describe("kinOutbox", () => {
     await delivering;
     expect([...host.rows.values()].map((row) => row.body)).toEqual(["Racing"]);
     expect(chat().map((entry) => entry.state)).toEqual(["sent"]);
+  });
+
+  it("fails one refused message for good while the rest of the line still goes", async () => {
+    const { host, outbox, chat } = setup();
+    for (const body of ["refused", "next", "last"]) {
+      await outbox.enqueue({ environmentId: ENV, chatId: CHAT, body });
+    }
+    host.setOnline(true);
+    let first = true;
+    host.answerWith(() => {
+      if (!first) return undefined;
+      first = false;
+      return classifyKinSendFailure(new KinChatError({ reason: "not_allowed", message: "No" }));
+    });
+    await outbox.deliver(ENV);
+    expect([...host.rows.values()].map((row) => row.body)).toEqual(["next", "last"]);
+    expect(splitKinOutbox(chat(), []).pending.map((entry) => [entry.body, entry.state])).toEqual([
+      ["refused", "failed"],
+    ]);
+    // A later pass never sends it again on its own.
+    await outbox.deliverConnected(() => new Set([ENV]));
+    expect(host.calls).toHaveLength(3);
+  });
+
+  it("stops retrying a host that never answers after its tries, without failing the message", async () => {
+    const { host, outbox, chat } = setup();
+    await outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "unanswered" });
+    host.setOnline(false);
+    for (let pass = 0; pass < 5; pass++) await outbox.deliverConnected(() => new Set([ENV]));
+    expect(host.calls).toHaveLength(3);
+    expect(chat()[0]).toMatchObject({ state: "waiting", stopped: true });
+    // A new session gives it another go.
+    host.setOnline(true);
+    expect(await outbox.deliverConnected(() => new Set([ENV]), true)).toBe(false);
+    expect([...host.rows.values()].map((row) => row.body)).toEqual(["unanswered"]);
   });
 
   it("delivers in the order written and keeps pending bubbles in that order", async () => {

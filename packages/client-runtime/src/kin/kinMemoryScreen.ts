@@ -54,8 +54,9 @@ export const KIN_MEMORY_FORGOTTEN = {
 /** The owner's switch for whether agents use team memory in chats with teammates. */
 export const KIN_MEMORY_TEAM_SWITCH = {
   label: "Use team memory in teammates' chats",
-  on: "Agents use only what's under The team can know. The rest stays with you.",
-  off: "On, agents can use what's under The team can know when they work with teammates.",
+  // Names the action, not the section, which shows only once something is in it.
+  on: "Agents use only what you let the team know. The rest stays with you.",
+  off: "On, agents can use what you let the team know when they work with teammates.",
   /** The team's group while the switch is off. */
   offHint: "Teammates' chats don't use these until team memory is on.",
   failed: "Couldn't change team memory.",

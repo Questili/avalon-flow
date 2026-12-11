@@ -903,6 +903,7 @@ export const setPaused = Effect.fn("KinLeadProvision.setPaused")(function* (inpu
 }) {
   const sql = yield* SqlClient.SqlClient;
   const queue = yield* Effect.serviceOption(KinEventQueue);
+  const presence = yield* Effect.serviceOption(KinPresence);
   return yield* transaction(
     sql,
     "KinLeadProvision.setPaused",
@@ -920,6 +921,14 @@ export const setPaused = Effect.fn("KinLeadProvision.setPaused")(function* (inpu
       yield* leadsChanged(lead.orgId);
       if (!input.paused && Option.isSome(queue))
         yield* sql.afterCommit(queue.value.nudge(lead.orgId));
+      // A message already waiting reads as paused, and after Resume as about to be answered, even
+      // when nothing can claim it at once (Stop all).
+      if (Option.isSome(presence))
+        yield* sql.afterCommit(
+          syncQueued(presence.value, lead.orgId, lead.agentId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          ),
+        );
       return yield* profileIn({ ...lead, pausedAt }, by ?? lead.ownerPersonId);
     }),
   ).pipe(Effect.tap(() => checkLeadNoticeNow(input.orgId)));
