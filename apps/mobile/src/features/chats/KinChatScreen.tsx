@@ -90,6 +90,7 @@ import {
   KeyboardController,
   KeyboardEvents,
   KeyboardStickyView,
+  useKeyboardHandler,
   useKeyboardState,
 } from "react-native-keyboard-controller";
 import Animated, { useSharedValue } from "react-native-reanimated";
@@ -1364,6 +1365,17 @@ function KinChatFeed(props: {
     return () => subscriptions.forEach((subscription) => subscription.remove());
   }, []);
   const keyboardMoving = () => kinKeyboardMoving(keyboardSince.current, Date.now());
+  // iOS sends no will-hide until the finger lets go of an interactive close; read at the drag's end.
+  const keyboardDragged = useSharedValue(false);
+  useKeyboardHandler(
+    {
+      onInteractive: () => {
+        "worklet";
+        keyboardDragged.value = true;
+      },
+    },
+    [],
+  );
   const onComposerFocus = (focused: boolean) => {
     composerFocused.current = focused;
     if (focused) setKeyboardSuspect(false);
@@ -2346,11 +2358,13 @@ function KinChatFeed(props: {
         viewabilityConfigCallbackPairs={seenPairs}
         onScrollBeginDrag={() => {
           dragging.current = true;
+          keyboardDragged.value = false;
           endReleased.current = null;
           transition({ type: "drag-begin" });
         }}
         onScrollEndDrag={() => {
           dragging.current = false;
+          if (keyboardDragged.value) transition({ type: "keyboard-dragged" });
           checkEnd();
         }}
         onMomentumScrollBegin={() => {
