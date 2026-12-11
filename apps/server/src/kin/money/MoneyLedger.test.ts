@@ -65,6 +65,62 @@ const pay = (entryId: string, paymentId: string, amountMinor: number, currency =
     }),
   );
 
+/** Money's own registers, which its records sit in. */
+const moneyRegisters = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  for (const [id, prefix] of [
+    ["invoices", "INV"],
+    ["expenses", "EXP"],
+    ["receipts", "RCT"],
+  ])
+    yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
+      VALUES (${ORG}, ${id}, ${id}, ${prefix}, 1)`;
+});
+
+/** A Money record as Money keeps it, for the backfill to copy. */
+const record = (
+  recordId: string,
+  registerId: string,
+  state: string,
+  amount: number | null,
+  fields: string,
+  more: { currency?: string; confirmed?: number; scope?: string } = {},
+) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
+        owner_kind, owner_id, amount_minor, currency, confirmed, fields_json, scope_id,
+        created_by_kind, origin_key, created_at, updated_at, date_at, closed_at)
+      VALUES (${ORG}, ${recordId}, ${registerId}, ${recordId}, ${`Entry ${recordId}`},
+        ${state}, 'person', 'owner', ${amount}, ${more.currency ?? "INR"},
+        ${more.confirmed ?? 1}, ${fields}, ${more.scope ?? null}, 'person', ${recordId},
+        1000, 2000, 1800000000000, ${state === "done" || state === "dropped" ? 3000 : null})`,
+  );
+
+const payment = (paymentId: string, recordId: string, minor: number, voidedAt?: number) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql`INSERT INTO kin_record_payments (org_id, payment_id, record_id, amount_minor,
+        currency, paid_on, origin_key, created_at, created_by_kind, voided_at)
+      VALUES (${ORG}, ${paymentId}, ${recordId}, ${minor}, 'INR', '2027-01-10',
+        ${paymentId}, 1500, 'person', ${voidedAt ?? null})`,
+  );
+
+const expense = (entryId: string, subtotalMinor: number) =>
+  Effect.gen(function* () {
+    const ledger = yield* MoneyLedger.MoneyLedger;
+    yield* ledger.createEntry({
+      orgId: ORG,
+      entryId,
+      kind: "expense",
+      title: entryId,
+      currency: "INR",
+      subtotalMinor,
+      admitted: OWNERS,
+    });
+    return yield* ledger.postEntry({ orgId: ORG, entryId, admitted: OWNERS });
+  });
+
 describe("MoneyLedger", () => {
   it.effect("a posted entry stays as posted, and a stale revision is refused", () =>
     withLedger(
@@ -340,33 +396,7 @@ describe("MoneyLedger", () => {
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const ledger = yield* MoneyLedger.MoneyLedger;
-        for (const [id, prefix] of [
-          ["invoices", "INV"],
-          ["expenses", "EXP"],
-          ["receipts", "RCT"],
-        ])
-          yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
-            VALUES (${ORG}, ${id}, ${id}, ${prefix}, 1)`;
-        const record = (
-          recordId: string,
-          registerId: string,
-          state: string,
-          amount: number | null,
-          fields: string,
-          more: { currency?: string; confirmed?: number; scope?: string } = {},
-        ) =>
-          sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
-              owner_kind, owner_id, amount_minor, currency, confirmed, fields_json, scope_id,
-              created_by_kind, origin_key, created_at, updated_at, date_at, closed_at)
-            VALUES (${ORG}, ${recordId}, ${registerId}, ${recordId}, ${`Entry ${recordId}`},
-              ${state}, 'person', 'owner', ${amount}, ${more.currency ?? "INR"},
-              ${more.confirmed ?? 1}, ${fields}, ${more.scope ?? null}, 'person', ${recordId},
-              1000, 2000, 1800000000000, ${state === "done" || state === "dropped" ? 3000 : null})`;
-        const payment = (paymentId: string, recordId: string, minor: number, voidedAt?: number) =>
-          sql`INSERT INTO kin_record_payments (org_id, payment_id, record_id, amount_minor,
-              currency, paid_on, origin_key, created_at, created_by_kind, voided_at)
-            VALUES (${ORG}, ${paymentId}, ${recordId}, ${minor}, 'INR', '2027-01-10',
-              ${paymentId}, 1500, 'person', ${voidedAt ?? null})`;
+        yield* moneyRegisters;
         const tax = JSON.stringify({
           number: "INV/26-27/001",
           tax: { minor: 180_00, currency: "INR" },
@@ -469,6 +499,188 @@ describe("MoneyLedger", () => {
           admitted: BOTH,
         });
         assert.include(reversed.entry, { status: "open", paidMinor: 0 });
+      }),
+    ),
+  );
+
+  it.effect("a refund's paid and outstanding carry its sign, so totals reconcile", () =>
+    withLedger(
+      Effect.gen(function* () {
+        const ledger = yield* MoneyLedger.MoneyLedger;
+        yield* expense("E-cost", 250_00);
+        yield* expense("E-refund", -40_00);
+        yield* pay("E-cost", "P-cost", 250_00);
+        const summary = () =>
+          ledger
+            .summaryByCurrency(ORG, OWNERS)
+            .pipe(
+              Effect.map(([row]) => row && [row.totalMinor, row.paidMinor, row.outstandingMinor]),
+            );
+        // An open refund is still owed back: 250 paid out, 40 to come in.
+        assert.deepStrictEqual(yield* summary(), [210_00, 250_00, -40_00]);
+        yield* pay("E-refund", "P-refund", 40_00);
+        assert.deepStrictEqual(yield* summary(), [210_00, 210_00, 0]);
+        yield* ledger.reversePayment({
+          orgId: ORG,
+          paymentId: "P-cost",
+          reversalId: "R-cost",
+          reversedDate: "2027-01-25",
+          admitted: OWNERS,
+        });
+        assert.deepStrictEqual(yield* summary(), [210_00, -40_00, 250_00]);
+      }),
+    ),
+  );
+
+  it.effect("a series starts past every number already in it, in one step", () =>
+    withLedger(
+      Effect.gen(function* () {
+        const ledger = yield* MoneyLedger.MoneyLedger;
+        const entry = (entryId: string, number: string | { prefix: string }) =>
+          ledger.createEntry({
+            orgId: ORG,
+            entryId,
+            kind: "invoice",
+            title: entryId,
+            currency: "INR",
+            subtotalMinor: 100,
+            number,
+            admitted: OWNERS,
+          });
+        for (let n = 1; n <= 55; n++) yield* entry(`E-${n}`, `INV-${String(n).padStart(3, "0")}`);
+        // Suffixes that aren't a whole number, or too long to stay exact, aren't in the series.
+        yield* entry("E-draft", "INV-099-draft");
+        yield* entry("E-mixed", "INV-123abc");
+        yield* entry("E-huge", "INV-99999999999999999999");
+        yield* entry("E-other", "BILL-900");
+        assert.strictEqual((yield* entry("E-next", { prefix: "INV-" })).number, "INV-056");
+        assert.strictEqual((yield* entry("E-after", { prefix: "INV-" })).number, "INV-057");
+      }),
+    ),
+  );
+
+  it.effect("impossible days and a limit that isn't a number are handled", () =>
+    withLedger(
+      Effect.gen(function* () {
+        const ledger = yield* MoneyLedger.MoneyLedger;
+        for (const issuedDate of ["2027-02-31", "2027-99-99", "2027-2-3"])
+          assert.strictEqual(
+            yield* refusal(
+              ledger.createEntry({
+                orgId: ORG,
+                entryId: "E-day",
+                kind: "invoice",
+                title: "Day",
+                currency: "INR",
+                subtotalMinor: 100,
+                issuedDate,
+                admitted: OWNERS,
+              }),
+            ),
+            "invalid_state",
+          );
+        yield* openInvoice("E-1");
+        for (const limit of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])
+          assert.lengthOf(yield* ledger.listEntries(ORG, OWNERS, { limit }), 1);
+      }),
+    ),
+  );
+
+  it.effect("a zero entry settled by Money can be voided, and retries must match", () =>
+    withLedger(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const ledger = yield* MoneyLedger.MoneyLedger;
+        yield* sql`INSERT INTO kin_money_entries (org_id, entry_id, kind, scope_id, status,
+            title, currency, subtotal_minor, tax_minor, total_minor, paid_minor, created_at,
+            updated_at)
+          VALUES (${ORG}, 'E-zero', 'invoice', ${KIN_SCOPE_OWNERS}, 'paid', 'Waived', 'INR', 0, 0,
+            0, 0, 1, 1)`;
+        const voided = yield* ledger.voidEntry({
+          orgId: ORG,
+          entryId: "E-zero",
+          reason: "Never owed",
+          admitted: OWNERS,
+        });
+        assert.include(voided, { status: "void", voidReason: "Never owed" });
+
+        const create = (more: Partial<MoneyLedger.CreateEntryInput>) =>
+          ledger.createEntry({
+            orgId: ORG,
+            entryId: "E-retry",
+            kind: "invoice",
+            title: "Retainer",
+            currency: "INR",
+            subtotalMinor: 100,
+            counterpartyId: "client-1",
+            issuedDate: "2027-01-10",
+            dueDate: "2027-02-10",
+            number: "INV-7",
+            admitted: OWNERS,
+            ...more,
+          });
+        const first = yield* create({});
+        assert.deepStrictEqual(yield* create({}), first);
+        for (const changed of [
+          { counterpartyId: "client-2" },
+          { issuedDate: "2027-01-11" },
+          { dueDate: null },
+          { number: "INV-8" },
+        ])
+          assert.strictEqual(yield* refusal(create(changed)), "conflict");
+
+        yield* openInvoice("E-1");
+        yield* pay("E-1", "P-1", 100_00);
+        const reverse = (reversedDate: string) =>
+          ledger.reversePayment({
+            orgId: ORG,
+            paymentId: "P-1",
+            reversalId: "R-1",
+            reversedDate,
+            admitted: OWNERS,
+          });
+        const once = yield* reverse("2027-01-25");
+        assert.deepStrictEqual((yield* reverse("2027-01-25")).reversal, once.reversal);
+        assert.strictEqual(yield* refusal(reverse("2027-01-26")), "conflict");
+      }),
+    ),
+  );
+
+  it.effect("backfill skips payments the ledger can't hold, and concurrent runs copy once", () =>
+    withLedger(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* moneyRegisters;
+        yield* record("INV-frac", "invoices", "waiting", 100_00, "{}");
+        yield* payment("PAY-frac", "INV-frac", 12.5);
+        yield* record("INV-zero", "invoices", "waiting", 100_00, "{}");
+        yield* sql`PRAGMA ignore_check_constraints = ON`;
+        yield* payment("PAY-zero", "INV-zero", 0);
+        yield* sql`PRAGMA ignore_check_constraints = OFF`;
+        // Enough pages that the runs interleave between reading a page and copying it.
+        const COPIED = 450;
+        for (let n = 1; n <= COPIED; n++)
+          yield* record(`INV-ok-${n}`, "invoices", "waiting", 10_00, "{}");
+
+        const runs = yield* Effect.all(
+          [backfillMoneyLedger(ORG), backfillMoneyLedger(ORG), backfillMoneyLedger(ORG)],
+          { concurrency: "unbounded" },
+        );
+        for (const run of runs)
+          assert.deepStrictEqual(run.skipped, {
+            malformed: 0,
+            noAmount: 0,
+            suggestion: 0,
+            inconsistent: 2,
+          });
+        assert.strictEqual(
+          runs.reduce((sum, run) => sum + run.entries, 0),
+          COPIED,
+        );
+        assert.deepStrictEqual(
+          runs.map((run) => run.entries + run.already),
+          [COPIED, COPIED, COPIED],
+        );
       }),
     ),
   );

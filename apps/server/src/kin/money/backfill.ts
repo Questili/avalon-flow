@@ -127,13 +127,26 @@ export const backfillMoneyLedger = Effect.fn("MoneyLedger.backfill")(function* (
     const tax = readTax(fields.tax, currency);
     if (tax === undefined) return "malformed" as const;
     const subtotal = total - tax;
+    if (!Number.isSafeInteger(subtotal)) return "inconsistent" as const;
     if (kind !== "expense" && (subtotal < 0 || tax < 0)) return "inconsistent" as const;
-    if (paid.some((payment) => payment.currency !== currency)) return "inconsistent" as const;
+    if (
+      paid.some(
+        (payment) =>
+          payment.currency !== currency ||
+          !Number.isSafeInteger(payment.amountMinor) ||
+          payment.amountMinor <= 0,
+      )
+    )
+      return "inconsistent" as const;
     const standing = paid
       .filter((payment) => payment.voidedAt === null)
       .reduce((sum, payment) => sum + payment.amountMinor, 0);
     const size = Math.abs(total);
-    if (standing > size) return "inconsistent" as const;
+    if (!Number.isSafeInteger(standing) || standing > size) return "inconsistent" as const;
+    // Another run may have copied it since the page was read; this write transaction can't race it.
+    const [copied] = yield* sql`SELECT 1 FROM kin_money_entries
+      WHERE org_id = ${orgId} AND source_record_id = ${row.recordId} LIMIT 1`;
+    if (copied !== undefined) return "already" as const;
     const voided = row.state === "dropped";
     // Money settles an expense or receipt by its state alone: the rest is one settling payment.
     const settle = !voided && settledState(kind, row.state) ? size - standing : 0;
@@ -235,7 +248,8 @@ export const backfillMoneyLedger = Effect.fn("MoneyLedger.backfill")(function* (
       if (typeof outcome === "number") {
         entries += 1;
         payments += outcome;
-      } else skipped[outcome] += 1;
+      } else if (outcome === "already") already += 1;
+      else skipped[outcome] += 1;
     }
   } while (rows.length === PAGE);
   return { entries, payments, already, skipped } satisfies MoneyBackfillResult;

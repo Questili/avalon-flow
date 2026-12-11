@@ -1,6 +1,7 @@
 import {
   KIN_SCOPE_OWNERS,
   KinChatError,
+  isCalendarDay,
   isKinCurrency,
   type KinOrgId,
   type KinScopeId,
@@ -131,12 +132,13 @@ const MONEY_SUMMARY_LIMIT = 200;
 /** Series numbers skipped past ones already given by hand before refusing. */
 const NUMBER_ATTEMPTS = 50;
 const NUMBER_WIDTH = 3;
+/** Longest digit suffix read as a series number: past it an integer may not stay exact. */
+const MAX_SUFFIX_DIGITS = 15;
 
 const notFound = new KinChatError({ reason: "not_found", message: "No such money entry." });
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const conflict = (message: string) => new KinChatError({ reason: "conflict", message });
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const isKind = (kind: string): kind is MoneyKind =>
   (MONEY_KINDS as ReadonlyArray<string>).includes(kind);
 
@@ -151,7 +153,9 @@ const amountRefusal = (kind: MoneyKind, currency: string, subtotal: number, tax:
   return undefined;
 };
 const dayRefusal = (...days: ReadonlyArray<string | null | undefined>) =>
-  days.some((day) => day != null && !DAY.test(day)) ? "Dates are YYYY-MM-DD." : undefined;
+  days.some((day) => day != null && !isCalendarDay(day))
+    ? "Dates are real YYYY-MM-DD days."
+    : undefined;
 
 export class MoneyLedger extends Context.Service<
   MoneyLedger,
@@ -182,7 +186,10 @@ export class MoneyLedger extends Context.Service<
       { readonly entry: MoneyEntry; readonly reversal: MoneyPayment },
       LedgerError
     >;
-    /** Voids a draft or open entry; one with payments standing has them reversed first. */
+    /**
+     * Voids a draft, open, or paid zero-total entry; one with payments standing has them
+     * reversed first.
+     */
     readonly voidEntry: (input: {
       readonly orgId: KinOrgId;
       readonly entryId: string;
@@ -261,17 +268,28 @@ const make = Effect.gen(function* () {
       AND number = ${number} AND status <> 'void' AND entry_id IS NOT ${except ?? null}
       LIMIT 1`.pipe(Effect.map((rows) => rows.length > 0));
 
-  // The series only moves forward, so a number it gave out, void or not, never comes again; one
-  // already given by hand is stepped over.
+  // The series only moves forward, so a number it gave out, void or not, never comes again. It
+  // starts past the highest number already in the series (copied or given by hand, void or not),
+  // so a long run of them is jumped in one step; only digit suffixes short enough to stay exact
+  // count.
   const nextNumber = Effect.fn("MoneyLedger.nextNumber")(function* (
     orgId: KinOrgId,
     kind: MoneyKind,
     prefix: string,
   ) {
+    const [highest] = yield* sql<{ top: number | null }>`SELECT
+        MAX(CAST(substr(number, length(${prefix}) + 1) AS INTEGER)) AS top
+      FROM kin_money_entries
+      WHERE org_id = ${orgId} AND kind = ${kind}
+        AND substr(number, 1, length(${prefix})) = ${prefix}
+        AND length(number) - length(${prefix}) BETWEEN 1 AND ${MAX_SUFFIX_DIGITS}
+        AND substr(number, length(${prefix}) + 1) NOT GLOB '*[^0-9]*'`;
+    const floor = (highest?.top ?? 0) + 1;
     for (let attempt = 0; attempt < NUMBER_ATTEMPTS; attempt++) {
       const [row] = yield* sql<{ value: number }>`INSERT INTO kin_money_sequences
-          (org_id, kind, prefix, next_value) VALUES (${orgId}, ${kind}, ${prefix}, 2)
-        ON CONFLICT (org_id, kind, prefix) DO UPDATE SET next_value = next_value + 1
+          (org_id, kind, prefix, next_value) VALUES (${orgId}, ${kind}, ${prefix}, ${floor + 1})
+        ON CONFLICT (org_id, kind, prefix) DO UPDATE
+          SET next_value = max(next_value, ${floor}) + 1
         RETURNING next_value - 1 AS value`;
       if (row === undefined) break;
       const number = `${prefix}${String(row.value).padStart(NUMBER_WIDTH, "0")}`;
@@ -305,7 +323,11 @@ const make = Effect.gen(function* () {
             earlier.title === title &&
             earlier.currency === input.currency &&
             earlier.subtotalMinor === input.subtotalMinor &&
-            earlier.taxMinor === tax;
+            earlier.taxMinor === tax &&
+            earlier.counterpartyId === (input.counterpartyId ?? null) &&
+            earlier.issuedDate === (input.issuedDate ?? null) &&
+            earlier.dueDate === (input.dueDate ?? null) &&
+            (typeof input.number !== "string" || earlier.number === (input.number.trim() || null));
           if (!same) return yield* conflict("That entry id already holds a different entry.");
           return earlier;
         }
@@ -483,6 +505,8 @@ const make = Effect.gen(function* () {
               ? yield* readPayment(input.orgId, input.reversalId)
               : undefined;
           if (reversal === undefined) return yield* invalid("That payment is already reversed.");
+          if (reversal.paidDate !== input.reversedDate)
+            return yield* conflict("That reversal id already reversed it on another day.");
           return { entry, reversal };
         }
         if ((yield* readPayment(input.orgId, input.reversalId)) !== undefined)
@@ -541,10 +565,16 @@ const make = Effect.gen(function* () {
         const changed = yield* sql`UPDATE kin_money_entries SET status = 'void',
             voided_at = ${now}, void_reason = ${reason}, rev = rev + 1, updated_at = ${now}
           WHERE org_id = ${input.orgId} AND entry_id = ${entry.entryId}
-            AND status IN ('draft', 'open') AND rev = ${input.expectedRev ?? entry.rev}
+            AND (status IN ('draft', 'open')
+              OR (status = 'paid' AND total_minor = 0 AND paid_minor = 0))
+            AND rev = ${input.expectedRev ?? entry.rev}
           RETURNING 1`;
         if (changed.length === 0)
-          return yield* staleOr(entry, input.expectedRev, "Only a draft or open entry is voided.");
+          return yield* staleOr(
+            entry,
+            input.expectedRev,
+            "Only a draft, open or zero entry is voided.",
+          );
         return yield* requireEntry(input.orgId, entry.entryId, input.admitted);
       }),
     );
@@ -560,10 +590,9 @@ const make = Effect.gen(function* () {
     } = {},
   ) {
     if (admitted.size === 0) return [];
-    const limit = Math.max(
-      1,
-      Math.min(Math.trunc(filter.limit ?? MONEY_LIST_LIMIT), MONEY_LIST_LIMIT),
-    );
+    const asked =
+      filter.limit !== undefined && Number.isFinite(filter.limit) ? filter.limit : MONEY_LIST_LIMIT;
+    const limit = Math.max(1, Math.min(Math.trunc(asked), MONEY_LIST_LIMIT));
     return yield* sql<MoneyEntry>`SELECT ${entryColumns} FROM kin_money_entries
       WHERE org_id = ${orgId} AND scope_id IN ${inAdmitted(admitted)}
         ${filter.kind === undefined ? sql`` : sql`AND kind = ${filter.kind}`}
@@ -588,9 +617,11 @@ const make = Effect.gen(function* () {
     filter: { readonly kind?: MoneyKind } = {},
   ) {
     if (admitted.size === 0) return [];
+    // A refund's paid and outstanding carry its sign, so total = paid + outstanding on every row.
+    const signedPaid = sql`CASE WHEN total_minor < 0 THEN -paid_minor ELSE paid_minor END`;
     return yield* sql<MoneyCurrencySummary>`SELECT currency, kind, COUNT(*) AS entries,
-        SUM(total_minor) AS "totalMinor", SUM(paid_minor) AS "paidMinor",
-        SUM(abs(total_minor) - paid_minor) AS "outstandingMinor"
+        SUM(total_minor) AS "totalMinor", SUM(${signedPaid}) AS "paidMinor",
+        SUM(total_minor - ${signedPaid}) AS "outstandingMinor"
       FROM kin_money_entries
       WHERE org_id = ${orgId} AND scope_id IN ${inAdmitted(admitted)}
         AND status IN ('open', 'partial', 'paid')
