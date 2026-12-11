@@ -7,7 +7,9 @@ import { KIN_TEAM_ROOM_TEAM_ID, KinChatId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 
+import { createAttachmentId, resolveAttachmentPathById } from "../../attachmentStore.ts";
 import { ASK_OWNER, type FilesActor, OUTSIDE_FILES } from "./KinFiles.ts";
+import { isBlobCopy } from "./stored.ts";
 import {
   orgId,
   rhea,
@@ -183,6 +185,41 @@ describe("KinFiles", () => {
           AND actor_id = ${ravi}`,
         1,
       );
+    }));
+
+  test("a restore copy kept before the blob store is checked on disk: missing, it is named and healed by the same bytes", () =>
+    Effect.gen(function* () {
+      const { files, roleOf, upload, textOf, sql, stateDir } = yield* setup;
+      const company = yield* roleOf("company");
+      const old = yield* upload(owner, company, "Old.txt", "kept before");
+      // As a host upgraded from the attachment store left it: the copy names a legacy file.
+      const legacyId = createAttachmentId("kin-files", "txt")!;
+      const attachmentsDir = NodePath.join(stateDir, "attachments");
+      const legacyPath = NodePath.join(attachmentsDir, `${legacyId}.txt`);
+      yield* sql`UPDATE kin_file_copies SET attachment_id = ${legacyId} WHERE org_id = ${orgId}`;
+      const copyId = sql<{ id: string }>`SELECT attachment_id AS id FROM kin_file_copies
+        WHERE org_id = ${orgId}`.pipe(Effect.map((rows) => rows.map((row) => row.id)));
+      // Restored without part of the attachment store: the check names it, not clean.
+      assert.deepStrictEqual(
+        (yield* files.check(orgId, owner)).problems.map((problem) => [problem.id, problem.problem]),
+        [[old.id, "missing"]],
+      );
+      // On disk, the legacy copy still restores those bytes: the same bytes again keep no other.
+      NodeFS.writeFileSync(legacyPath, "kept before");
+      assert.strictEqual(
+        resolveAttachmentPathById({ attachmentsDir, attachmentId: legacyId }),
+        legacyPath,
+      );
+      assert.isEmpty((yield* files.check(orgId, owner)).problems);
+      yield* upload(owner, company, "Again.txt", "kept before");
+      assert.deepStrictEqual(yield* copyId, [legacyId]);
+      // Gone again, the same bytes uploaded heal it: the copy now names a blob, and it opens.
+      NodeFS.rmSync(legacyPath);
+      yield* upload(owner, company, "Third.txt", "kept before");
+      const [healed] = yield* copyId;
+      assert.isTrue(isBlobCopy(healed!));
+      assert.strictEqual(yield* textOf(old.id), "kept before");
+      assert.isEmpty((yield* files.check(orgId, owner)).problems);
     }));
 
   test("widening is a person's own tap: an agent, a key, an API key and Kin itself are told to ask the owner", () =>

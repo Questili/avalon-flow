@@ -7,7 +7,6 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
@@ -298,7 +297,26 @@ export const withUpkeep = (core: FilesCore) => {
         const row = chain.at(-1)!;
         let to = stays ? chain.slice(0, -1) : yield* chainNow(draft, homeId);
         let narrow = false;
-        if (!stays && follow) {
+        let followNow = follow;
+        if (!stays && !follow) {
+          // The sweep's catch-up (the move, or a refile whose filing a crash cut short): home
+          // whenever its home shuts anyone out, kept to the owners there where it would let in
+          // more; left where it is only when its home would just let in more.
+          const after = [...to, { ...row, name, parentId: to.at(-1)!.fileId }];
+          const { gains } = yield* readersOf(orgId, [...chain, ...after]);
+          const wider = gains(chain, after);
+          if (gains(after, chain).length > 0) followNow = true;
+          else if (wider.length > 0) {
+            yield* Effect.logWarning(
+              "Kin left a doc where it is in Files: its home has more readers.",
+              { recordId, home, wouldLetIn: wider.length },
+            );
+            to = chain.slice(0, -1);
+            homeId = placed.parentId;
+            if (placed.name === name && !keep) return true;
+          }
+        }
+        if (!stays && followNow) {
           // A refile just made follows at once; where its home would let in more, it is kept to
           // the owners there, and the log says so.
           const verdict = yield* checkChange({
@@ -322,27 +340,6 @@ export const withUpkeep = (core: FilesCore) => {
                 home,
               },
             );
-        } else if (!stays) {
-          // The sweep's catch-up (the move): home only when exactly the same people read it
-          // there; otherwise it stays put, read as before, and the owners can see why in the log.
-          const after = [...to, { ...row, name, parentId: to.at(-1)!.fileId }];
-          const { gains } = yield* readersOf(orgId, [...chain, ...after]);
-          const wider = gains(chain, after);
-          const narrower = gains(after, chain);
-          if (wider.length > 0 || narrower.length > 0) {
-            yield* Effect.logWarning(
-              "Kin left a doc where it is in Files: its home has other readers.",
-              {
-                recordId,
-                home,
-                wouldLetIn: wider.length,
-                wouldShutOut: narrower.length,
-              },
-            );
-            to = chain.slice(0, -1);
-            homeId = placed.parentId;
-            if (placed.name === name && !keep) return true;
-          }
         }
         yield* planMove(draft, homeId === placed.parentId ? actor : mover, batch(), chain, to, {
           op: homeId === placed.parentId ? "rename" : "move",
@@ -485,75 +482,32 @@ export const withUpkeep = (core: FilesCore) => {
       }
     }
   });
-  const synced = (orgId: KinOrgId, recordId: string, follow = false) =>
-    syncDoc(orgId, recordId, undefined, follow).pipe(
+  const synced = (orgId: KinOrgId, recordId: string) =>
+    syncDoc(orgId, recordId).pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning("Kin couldn't file a doc in Files.", cause).pipe(Effect.as(false)),
       ),
     );
-  /** Every doc whose file is behind it, brought up to date; how many couldn't be. */
-  const syncBehind = Effect.fn("KinFiles.syncBehind")(function* (orgId: KinOrgId, follow: boolean) {
+  /**
+   * The backfill, the one-time move of every doc into Files, and the catch-up for any doc whose
+   * filing a write didn't finish (a crash right after its commit): one pass per sweep and at
+   * start, idempotent and resumable. Each doc gets one file in its home; one filed elsewhere since
+   * goes home, never wider. A doc or bill that can't be filed is counted and left for the next sweep.
+   */
+  const syncDocs = Effect.fn("KinFiles.syncDocs")(function* (orgId: KinOrgId) {
+    yield* rootOf(orgId);
     let failed = 0;
     let after: Cursor | undefined;
     for (;;) {
       const behind = yield* docsBehind(orgId, after);
-      if (behind.length === 0) return failed;
+      if (behind.length === 0) break;
       after = { at: behind.at(-1)!.createdAt, id: behind.at(-1)!.recordId };
-      for (const { recordId } of behind) if (!(yield* synced(orgId, recordId, follow))) failed += 1;
+      for (const { recordId } of behind) if (!(yield* synced(orgId, recordId))) failed += 1;
     }
-  });
-  /**
-   * The backfill, the one-time move of every doc into Files, and the catch-up: one pass per
-   * sweep, idempotent and resumable. Each doc gets one file in its home; one filed elsewhere
-   * since goes home. A doc or bill that can't be filed is counted and left for the next sweep.
-   */
-  const syncDocs = Effect.fn("KinFiles.syncDocs")(function* (orgId: KinOrgId) {
-    yield* rootOf(orgId);
-    const mark = yield* docsMark(orgId);
-    let failed = yield* syncBehind(orgId, false);
     for (const recordId of yield* docsMisplaced(orgId))
       if (!(yield* synced(orgId, recordId))) failed += 1;
-    if (failed === 0 && mark !== undefined && !caughtUp.has(orgId)) caughtUp.set(orgId, mark);
     return failed + (yield* syncBills(orgId));
   });
-  /** How far Docs had got when Files last caught up with it, per company. */
-  const caughtUp = new Map<KinOrgId, { readonly seq: number; readonly versions: number }>();
-  const docsMark = (orgId: KinOrgId) =>
-    sql<{ seq: number; versions: number }>`SELECT
-        (SELECT COALESCE(MAX(seq), 0) FROM kin_record_changes WHERE org_id = ${orgId}) AS seq,
-        (SELECT COUNT(*) FROM kin_doc_versions WHERE org_id = ${orgId}) AS versions`.pipe(
-      Effect.map((rows) => rows[0]),
-    );
-  /**
-   * Before Files is read: any doc written or refiled since the last look files at once, a refile
-   * followed as its writer asked, never wider. Two cheap counts say whether anything did.
-   */
-  const fresh = Effect.fn("KinFiles.fresh")(function* (orgId: KinOrgId) {
-    const now = yield* docsMark(orgId);
-    const was = caughtUp.get(orgId);
-    if (now === undefined || (was?.seq === now.seq && was.versions === now.versions)) return;
-    yield* rootOf(orgId);
-    const refiled =
-      was === undefined
-        ? []
-        : yield* sql<{ recordId: string }>`SELECT DISTINCT c.record_id AS "recordId"
-            FROM kin_record_changes c JOIN kin_records r
-              ON r.org_id = c.org_id AND r.record_id = c.record_id
-            WHERE c.org_id = ${orgId} AND c.seq > ${was.seq} AND r.register_id = 'docs'`;
-    let failed = 0;
-    for (const { recordId } of refiled) if (!(yield* synced(orgId, recordId, true))) failed += 1;
-    failed += yield* syncBehind(orgId, true);
-    if (failed === 0) caughtUp.set(orgId, now);
-  });
-  const caughtUpFirst =
-    <Args extends ReadonlyArray<unknown>, A, E, R>(
-      read: (orgId: KinOrgId, ...args: Args) => Effect.Effect<A, E, R>,
-    ) =>
-    (orgId: KinOrgId, ...args: Args) =>
-      fresh(orgId).pipe(
-        Effect.catchCause((cause) => Effect.logWarning("Kin couldn't file new docs.", cause)),
-        Effect.andThen(read(orgId, ...args)),
-      );
   /**
    * The sweep, every ten minutes: Trash past its 30 days, docs and bills not yet filed, blobs no
    * row names any more, and the check, whose findings it reports rather than mends.
@@ -572,26 +526,6 @@ export const withUpkeep = (core: FilesCore) => {
         problems: report.problems.slice(0, 20),
       });
   });
-  /**
-   * Files each doc as Docs commits it: a write, a refile, a delete. Docs reads a doc's place in
-   * Files, so it follows at once, as the doc's writer asked and never wider.
-   */
-  const followDocs = <E>(
-    orgId: KinOrgId,
-    ticks: Stream.Stream<{ readonly registerId?: string | undefined }, E>,
-  ) => {
-    const caughtUpNow = fresh(orgId).pipe(
-      Effect.catchCause((cause) => Effect.logWarning("Kin couldn't file new docs.", cause)),
-    );
-    return caughtUpNow.pipe(
-      Effect.andThen(
-        Stream.runForEach(
-          ticks.pipe(Stream.filter((tick) => tick.registerId === "docs")),
-          () => caughtUpNow,
-        ),
-      ),
-    );
-  };
   const keepSwept = (orgId: KinOrgId) =>
     sweep(orgId).pipe(
       Effect.catchCause((cause) => Effect.logWarning("Kin's Files sweep failed.", cause)),
@@ -611,17 +545,11 @@ export const withUpkeep = (core: FilesCore) => {
   });
   return {
     ...core,
-    list: caughtUpFirst(core.list),
-    get: caughtUpFirst(core.get),
-    search: caughtUpFirst(core.search),
-    bytesFor: caughtUpFirst(core.bytesFor),
-    readForAgent: caughtUpFirst(core.readForAgent),
     folderFor,
     syncDoc,
     syncDocs,
     sweep,
     keepSwept,
-    followDocs,
     homeRoleOf,
   };
 };

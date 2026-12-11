@@ -91,7 +91,7 @@ describe("Files, the re-check's fix round", () => {
       assert.deepStrictEqual([back.parentId, back.audience], [q4.id, "owners"]);
     }));
 
-  test("3. a doc's file opens at its latest version: Files catches up with Docs before a read", () =>
+  test("3. a doc's file is read only at the version Files holds, never while its filing is behind", () =>
     Effect.gen(function* () {
       const { files, sql } = yield* setup;
       yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
@@ -109,10 +109,17 @@ describe("Files, the re-check's fix round", () => {
       yield* files.syncDocs(orgId);
       const doc = yield* files.get(orgId, member, { path: "Company/Plan.md" });
       yield* version(2);
-      // Held at version 1, the file opens to no teammate (`fileOpen`), so a read files v2 first.
+      // Held at version 1 with its filing skipped: no teammate opens it, the owner still reads it.
       const [held] = yield* sql<{ version: number }>`SELECT doc_version AS version FROM kin_files
         WHERE org_id = ${orgId} AND record_id = 'd1'`;
       assert.strictEqual(held?.version, 1);
+      assert.strictEqual(
+        (yield* failure(files.get(orgId, member, { id: doc.item.id }))).reason,
+        "not_found",
+      );
+      assert.isUndefined(yield* files.bytesFor(orgId, member, doc.item.id));
+      assert.isDefined(yield* files.bytesFor(orgId, owner, doc.item.id));
+      yield* files.syncDoc(orgId, "d1");
       assert.strictEqual(
         (yield* files.get(orgId, member, { id: doc.item.id })).item.name,
         "Plan.md",

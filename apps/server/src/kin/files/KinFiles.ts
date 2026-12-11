@@ -1,6 +1,9 @@
+import type { KinOrgId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -9,6 +12,7 @@ import * as ServerConfig from "../../config.ts";
 import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
 import { BlobStore, hostBlobsDir } from "../storage/BlobStore.ts";
 import { build } from "./core.ts";
+import { KinDocFiling } from "./docFiling.ts";
 import { withUpkeep } from "./upkeep.ts";
 
 export { ASK_OWNER, OUTSIDE_FILES, OWNERS_ALWAYS } from "./core.ts";
@@ -44,10 +48,33 @@ export const make = Effect.fn("KinFiles.make")(function* (roots: {
   );
 });
 
-export const layer = Layer.effect(
-  KinFiles,
+/** How long a doc's write waits for its file to follow, before it lets the rest finish later. */
+const FILING_WAIT = Duration.seconds(5);
+
+/** The service, and the filing it gives every doc write on this host. */
+export const layer = Layer.effectContext(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
-    return yield* make({ stateDir: config.stateDir, attachmentsDir: config.attachmentsDir });
+    const files = yield* make({ stateDir: config.stateDir, attachmentsDir: config.attachmentsDir });
+    const sql = yield* SqlClient.SqlClient;
+    const scope = yield* Effect.scope;
+    // After the doc's write commits: the write waits for its row in Files, so whoever reads the
+    // doc next reads it where it now is; past the wait the filing finishes in the background.
+    const filing = {
+      written: Effect.fn("KinDocFiling.written")((orgId: KinOrgId, recordId: string) =>
+        sql.afterCommit(
+          files.syncDoc(orgId, recordId, undefined, true).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Kin couldn't file a doc in Files.", cause),
+            ),
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.forkIn(scope),
+            Effect.flatMap((fiber) => Fiber.await(fiber).pipe(Effect.timeoutOption(FILING_WAIT))),
+            Effect.asVoid,
+          ),
+        ),
+      ),
+    };
+    return Context.make(KinFiles, files).pipe(Context.add(KinDocFiling, filing));
   }),
 );

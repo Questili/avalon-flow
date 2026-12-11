@@ -25,6 +25,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { isSqlError } from "effect/sql/SqlError";
 
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
+import { KinDocFiling } from "../files/docFiling.ts";
 import { mayActAsOwner, ownerLevelPeople, ownerLevelSql } from "../people/KinAccess.ts";
 import {
   applyOperations,
@@ -565,6 +566,7 @@ const insertVersion = Effect.fn("KinDocs.insertVersion")(function* (
       ${provenance.audience ?? null}, ${version.originKey}, ${version.now},
       ${file === undefined ? null : yield* encodeFile(file)}, ${file?.attachmentId ?? null},
       ${file?.workerId ?? null}, ${outsideSource})`;
+  yield* (yield* KinDocFiling).written(orgId, recordId);
 });
 
 /** The version an identical earlier call made, so a retry returns it and changes nothing. */
@@ -1288,6 +1290,8 @@ export const move = Effect.fn("KinDocs.move")(function* (
       // A doc made a playbook, filed elsewhere or brought back is checked as one.
       yield* guardPlaybook(orgId, row.recordId);
       yield* refreshCards(orgId, row.recordId);
+      // Filing and deleting by hand come through here too.
+      yield* (yield* KinDocFiling).written(orgId, row.recordId);
       return yield* settle(orgId, row.recordId);
     }),
   );

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- reads an upload or a bill once from the server's own attachment store.
+// @effect-diagnostics nodeBuiltinImport:off -- removes a legacy restore copy from the server's own attachment store.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 
@@ -199,13 +199,13 @@ const notStored = (error: { readonly cause?: unknown }) => {
       : "Avalon Flow couldn't store that file on its computer, so nothing was changed.",
   );
 };
-/** A file in the server's own attachment store (an upload, a bill): no agent can plant a link there. */
-const readStoreFile = (path: string) =>
-  Effect.tryPromise({
-    try: () => NodeFS.promises.readFile(path),
-    catch: () =>
-      invalid("Avalon Flow couldn't read that file on its computer, so nothing was changed."),
-  }).pipe(Effect.map((buffer) => new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.length)));
+/** Why a file in the server's own stores couldn't be kept: unreadable, or no room for it. */
+const notKept = (error: { readonly cause?: unknown }) => {
+  const code = (error.cause as NodeJS.ErrnoException | undefined)?.code;
+  return code === "ENOENT" || code === "EINVAL" || code === "ELOOP" || code === "EMLINK"
+    ? invalid("Avalon Flow couldn't read that file on its computer, so nothing was changed.")
+    : notStored(error);
+};
 type Content = { readonly sha256: string; readonly bytes: number };
 const contentOf = (data: Uint8Array): Content => ({
   sha256: NodeCrypto.createHash("sha256").update(data).digest("hex"),
@@ -371,34 +371,74 @@ export function build(
           Effect.provideService(SqlClient.SqlClient, sql),
         )
       : copyOf(orgId, row.sha256);
+  /** A legacy copy whose file is still in the attachment store restores these bytes already. */
+  const keptAlready = Effect.fn("KinFiles.keptAlready")(function* (
+    orgId: KinOrgId,
+    sha256: string,
+  ) {
+    const held = yield* copyRow(orgId, sha256);
+    return (
+      held !== undefined &&
+      !isBlobCopy(held.attachmentId) &&
+      resolveAttachmentPathById({
+        attachmentsDir: roots.attachmentsDir,
+        attachmentId: held.attachmentId,
+      }) !== null
+    );
+  });
+  /** Names a blob just put as the company's restore copy of its content, healing a lost legacy one. */
+  const recordCopy = Effect.fn("KinFiles.recordCopy")(function* (
+    orgId: KinOrgId,
+    content: Content,
+  ) {
+    const now = yield* Clock.currentTimeMillis;
+    yield* recordBlobRef({
+      orgId,
+      kind: "file",
+      key: content.sha256,
+      sha256: content.sha256,
+      bytes: content.bytes,
+      scopeId: null,
+    }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+    yield* sql`INSERT INTO kin_file_copies (org_id, sha256, attachment_id, bytes, made_at)
+      VALUES (${orgId}, ${content.sha256}, ${blobCopyId(orgId, content.sha256)},
+        ${content.bytes}, ${now})
+      ON CONFLICT (org_id, sha256) DO UPDATE SET attachment_id = excluded.attachment_id,
+        bytes = excluded.bytes`;
+  });
   /**
    * Keeps these bytes as the restore copy of their content, once per company, in the blob store.
    * The blob and the row naming it land together under the blob guard, so no collection falls
-   * between them. A legacy copy of the same content already restores it.
+   * between them. A legacy copy of the same content still on disk already restores it.
    */
   const keep = Effect.fn("KinFiles.keep")(function* (orgId: KinOrgId, data: Uint8Array) {
     const content = contentOf(data);
-    const held = yield* copyRow(orgId, content.sha256);
-    if (held !== undefined && !isBlobCopy(held.attachmentId)) return content;
+    if (yield* keptAlready(orgId, content.sha256)) return content;
     yield* withBlobRefGuard(
       Effect.gen(function* () {
         yield* blobs.put(data).pipe(Effect.mapError(notStored));
-        const now = yield* Clock.currentTimeMillis;
-        yield* recordBlobRef({
-          orgId,
-          kind: "file",
-          key: content.sha256,
-          sha256: content.sha256,
-          bytes: content.bytes,
-          scopeId: null,
-        });
-        yield* sql`INSERT INTO kin_file_copies (org_id, sha256, attachment_id, bytes, made_at)
-          VALUES (${orgId}, ${content.sha256}, ${blobCopyId(orgId, content.sha256)},
-            ${content.bytes}, ${now})
-          ON CONFLICT (org_id, sha256) DO NOTHING`;
-      }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+        yield* recordCopy(orgId, content);
+      }),
     );
     return content;
+  });
+  /**
+   * `keep` for a file in the server's own stores (an upload, a bill, Docs' file), streamed into the
+   * blob store and hashed on the way, so its size never has to fit in memory. Where a legacy copy
+   * on disk already holds it, the blob just put names nothing and goes with the next collection.
+   */
+  const keepStoreFile = Effect.fn("KinFiles.keepStoreFile")(function* (
+    orgId: KinOrgId,
+    path: string,
+  ) {
+    return yield* withBlobRefGuard(
+      Effect.gen(function* () {
+        const put = yield* blobs.putFile(path).pipe(Effect.mapError(notKept));
+        const content: Content = { sha256: put.sha256, bytes: put.bytes };
+        if (!(yield* keptAlready(orgId, content.sha256))) yield* recordCopy(orgId, content);
+        return content;
+      }),
+    );
   });
   /**
    * Copies no file and no change of the last 30 days still names: only time, or emptying Trash.
@@ -1821,9 +1861,6 @@ export function build(
     );
   });
 
-  /** The bytes of a file in the attachment store, kept as their restore copy. */
-  const keepStoreFile = (orgId: KinOrgId, path: string) =>
-    readStoreFile(path).pipe(Effect.flatMap((data) => keep(orgId, data)));
   /** A new file of `content`, whose bytes are kept already or are a doc's own. */
   const addFile = Effect.fn("KinFiles.addFile")(function* (
     orgId: KinOrgId,
@@ -2028,7 +2065,7 @@ export function build(
     const stored = yield* storedOf(orgId, row);
     if (stored === undefined)
       return yield* invalid("Avalon Flow doesn't have that file's bytes, so nothing was copied.");
-    return yield* keep(orgId, "data" in stored ? stored.data : yield* readStoreFile(stored.path));
+    return yield* "data" in stored ? keep(orgId, stored.data) : keepStoreFile(orgId, stored.path);
   });
   /** Makes a copy as planned: each item a plain new row, with the label the plan settled on. */
   const planCopy = Effect.fn("KinFiles.planCopy")(function* (

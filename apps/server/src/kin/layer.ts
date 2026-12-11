@@ -171,20 +171,11 @@ const enabled = Layer.effect(
     }
     const hub = yield* KinChatHub;
     const scope = yield* Effect.scope;
-    // Files' backfill, Trash expiry, blob collection and check, and each doc filed as Docs commits
-    // it: in the background, so none of it holds up the host's start.
+    // Files' backfill and catch-up of docs, Trash expiry, blob collection and check: in the
+    // background, so none of it holds up the host's start.
     const kinFiles = yield* KinFiles.KinFiles;
-    if (!sealed) {
+    if (!sealed)
       yield* kinFiles.keepSwept(owner.orgId).pipe(Effect.provide(services), Effect.forkIn(scope));
-      yield* kinFiles
-        .followDocs(owner.orgId, (yield* KinRecords.KinRecords).changes(owner.orgId))
-        .pipe(
-          Effect.catchCause((cause) =>
-            Effect.logWarning("Kin stopped filing docs as they change.", cause),
-          ),
-          Effect.forkIn(scope),
-        );
-    }
     // What pushes told of a task is withdrawn once it is done, dropped or handed on.
     if (!sealed)
       yield* KinPushDispatch.settleTasks(
