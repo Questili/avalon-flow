@@ -176,6 +176,35 @@ describe("BlobStore", () => {
     ),
   );
 
+  it.effect("refreshes mtime on dedup hit so concurrent GC preserves freshly re-put blobs", () =>
+    withTempStore((_rootDir, store) =>
+      Effect.gen(function* () {
+        const payload = new TextEncoder().encode("re-put-before-gc");
+        const first = yield* store.put(payload);
+        const blobPath = yield* store.pathFor(first.sha256);
+
+        const initialStat = yield* store.stat(first.sha256);
+        const pastSec = Math.floor((initialStat.mtimeMs - 120_000) / 1000);
+        yield* Effect.promise(() => NodeFS.promises.utimes(blobPath, pastSec, pastSec));
+
+        const backdatedStat = yield* store.stat(first.sha256);
+        assert.isBelow(backdatedStat.mtimeMs, initialStat.mtimeMs - 60_000);
+
+        const second = yield* store.put(payload);
+        assert.isFalse(second.created);
+        assert.strictEqual(second.sha256, first.sha256);
+
+        const refreshedStat = yield* store.stat(first.sha256);
+        assert.isAbove(refreshedStat.mtimeMs, backdatedStat.mtimeMs + 60_000);
+
+        const gc = yield* store.deleteUnreferenced(new Set(), { minAgeMs: 60_000 });
+        assert.strictEqual(gc.deletedBlobs, 0);
+        assert.strictEqual(gc.skippedYoung, 1);
+        assert.isTrue(yield* store.has(first.sha256));
+      }),
+    ),
+  );
+
   it.effect("surfaces typed BlobStorageError when root cannot be created", () =>
     Effect.gen(function* () {
       const tmpFile = yield* Effect.promise(async () => {

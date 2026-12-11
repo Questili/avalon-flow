@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- sandbox materialization needs hard links, EXDEV fallback, lstat, and chmod 0o444/0o555, which Effect's FileSystem lacks.
+// @effect-diagnostics nodeBuiltinImport:off -- sandbox materialization needs COPYFILE_FICLONE, COPYFILE_EXCL, lstat, and chmod 0o444/0o555, which Effect's FileSystem lacks.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
@@ -42,7 +42,7 @@ export class SandboxPathCollisionError extends Schema.TaggedError<SandboxPathCol
   {
     virtualPath: Schema.String,
     collidingPath: Schema.String,
-    kind: Schema.Literals(["duplicate_file", "file_dir_conflict"]),
+    kind: Schema.Literals(["duplicate_file", "file_dir_conflict", "dir_case_mismatch"]),
   },
 ) {
   override get message(): string {
@@ -153,7 +153,7 @@ const validateEntries = Effect.fnUntraced(function* (
   SandboxInvalidPathError | SandboxPathCollisionError
 > {
   const fileKeys = new Map<string, string>();
-  const dirKeys = new Map<string, string>();
+  const dirKeys = new Map<string, { readonly rawPrefix: string; readonly virtualPath: string }>();
   const validated: Array<{
     readonly virtualPath: string;
     readonly segments: ReadonlyArray<string>;
@@ -166,6 +166,7 @@ const validateEntries = Effect.fnUntraced(function* (
 
     for (let i = 0; i < folded.length - 1; i += 1) {
       const dirKey = folded.slice(0, i + 1).join("/");
+      const rawPrefix = segments.slice(0, i + 1).join("/");
       const existingFile = fileKeys.get(dirKey);
       if (existingFile !== undefined) {
         return yield* new SandboxPathCollisionError({
@@ -174,8 +175,15 @@ const validateEntries = Effect.fnUntraced(function* (
           kind: "file_dir_conflict",
         });
       }
-      if (!dirKeys.has(dirKey)) {
-        dirKeys.set(dirKey, entry.virtualPath);
+      const existingDir = dirKeys.get(dirKey);
+      if (existingDir === undefined) {
+        dirKeys.set(dirKey, { rawPrefix, virtualPath: entry.virtualPath });
+      } else if (existingDir.rawPrefix !== rawPrefix) {
+        return yield* new SandboxPathCollisionError({
+          virtualPath: entry.virtualPath,
+          collidingPath: existingDir.virtualPath,
+          kind: "dir_case_mismatch",
+        });
       }
     }
 
@@ -192,7 +200,7 @@ const validateEntries = Effect.fnUntraced(function* (
     if (existingDir !== undefined) {
       return yield* new SandboxPathCollisionError({
         virtualPath: entry.virtualPath,
-        collidingPath: existingDir,
+        collidingPath: existingDir.virtualPath,
         kind: "file_dir_conflict",
       });
     }
@@ -208,15 +216,12 @@ const validateEntries = Effect.fnUntraced(function* (
   return validated;
 });
 
-const linkOrCopyReadOnly = async (sourcePath: string, diskPath: string): Promise<void> => {
-  try {
-    await NodeFS.promises.link(sourcePath, diskPath);
-  } catch (cause) {
-    if (errnoCode(cause) !== "EXDEV") {
-      throw cause;
-    }
-    await NodeFS.promises.copyFile(sourcePath, diskPath, NodeFS.constants.COPYFILE_EXCL);
-  }
+const copyReadOnly = async (sourcePath: string, diskPath: string): Promise<void> => {
+  await NodeFS.promises.copyFile(
+    sourcePath,
+    diskPath,
+    NodeFS.constants.COPYFILE_EXCL | NodeFS.constants.COPYFILE_FICLONE,
+  );
   await NodeFS.promises.chmod(diskPath, FILE_READONLY_MODE);
 };
 
@@ -236,6 +241,24 @@ const restoreWritableDirs = async (dirPath: string): Promise<void> => {
       await restoreWritableDirs(childPath);
     }
   }
+};
+
+const cleanupTargetDir = async (resolvedTarget: string): Promise<void> => {
+  let st: NodeFS.Stats;
+  try {
+    st = await NodeFS.promises.lstat(resolvedTarget);
+  } catch (cause) {
+    if (errnoCode(cause) === "ENOENT") return;
+    throw cause;
+  }
+  if (st.isSymbolicLink()) {
+    await NodeFS.promises.unlink(resolvedTarget);
+    return;
+  }
+  if (st.isDirectory()) {
+    await restoreWritableDirs(resolvedTarget);
+  }
+  await NodeFS.promises.rm(resolvedTarget, { recursive: true, force: true });
 };
 
 const make = Effect.gen(function* () {
@@ -261,41 +284,46 @@ const make = Effect.gen(function* () {
 
     const files = yield* Effect.tryPromise({
       try: async (): Promise<ReadonlyArray<MaterializedFile>> => {
-        await NodeFS.promises.mkdir(resolvedTarget, { recursive: true, mode: DIR_WRITABLE_MODE });
-        const targetStat = await NodeFS.promises.lstat(resolvedTarget);
-        if (targetStat.isSymbolicLink() || !targetStat.isDirectory()) {
-          throw new Error("Target directory is a symlink or not a directory.");
-        }
+        // Require a fresh targetDir (non-recursive mkdir) so symlinks and pre-existing trees are refused.
+        await NodeFS.promises.mkdir(resolvedTarget, { mode: DIR_WRITABLE_MODE });
+        const createdTarget = true;
 
-        const dirsToLock = new Set<string>();
-        const materialized: Array<MaterializedFile> = [];
+        try {
+          const dirsToLock = new Set<string>();
+          const materialized: Array<MaterializedFile> = [];
 
-        for (const entry of resolvedEntries) {
-          let currentDir = resolvedTarget;
-          for (let i = 0; i < entry.segments.length - 1; i += 1) {
-            currentDir = NodePath.join(currentDir, entry.segments[i]!);
-            if (!dirsToLock.has(currentDir)) {
-              await NodeFS.promises.mkdir(currentDir, { recursive: true, mode: DIR_WRITABLE_MODE });
-              dirsToLock.add(currentDir);
+          for (const entry of resolvedEntries) {
+            let currentDir = resolvedTarget;
+            for (let i = 0; i < entry.segments.length - 1; i += 1) {
+              currentDir = NodePath.join(currentDir, entry.segments[i]!);
+              if (!dirsToLock.has(currentDir)) {
+                await NodeFS.promises.mkdir(currentDir, { mode: DIR_WRITABLE_MODE });
+                dirsToLock.add(currentDir);
+              }
             }
+            const diskPath = NodePath.join(currentDir, entry.segments[entry.segments.length - 1]!);
+            await copyReadOnly(entry.sourcePath, diskPath);
+            materialized.push({
+              virtualPath: entry.virtualPath,
+              diskPath,
+              sha256: entry.sha256,
+            });
           }
-          const diskPath = NodePath.join(currentDir, entry.segments[entry.segments.length - 1]!);
-          await linkOrCopyReadOnly(entry.sourcePath, diskPath);
-          materialized.push({
-            virtualPath: entry.virtualPath,
-            diskPath,
-            sha256: entry.sha256,
-          });
-        }
 
-        // Lock deepest subdirectories first so parent dirs stay writable while chmodding children.
-        const sortedDirs = Array.from(dirsToLock).toSorted((a, b) => b.length - a.length);
-        for (const dir of sortedDirs) {
-          await NodeFS.promises.chmod(dir, DIR_READONLY_MODE);
-        }
-        await NodeFS.promises.chmod(resolvedTarget, DIR_READONLY_MODE);
+          // Lock deepest subdirectories first so parent dirs stay writable while chmodding children.
+          const sortedDirs = Array.from(dirsToLock).toSorted((a, b) => b.length - a.length);
+          for (const dir of sortedDirs) {
+            await NodeFS.promises.chmod(dir, DIR_READONLY_MODE);
+          }
+          await NodeFS.promises.chmod(resolvedTarget, DIR_READONLY_MODE);
 
-        return materialized;
+          return materialized;
+        } catch (cause) {
+          if (createdTarget) {
+            await cleanupTargetDir(resolvedTarget).catch(() => undefined);
+          }
+          throw cause;
+        }
       },
       catch: (cause) =>
         new SandboxMaterializeError({
@@ -315,23 +343,7 @@ const make = Effect.gen(function* () {
   const cleanup = Effect.fn("SandboxMaterializer.cleanup")(function* (targetDir: string) {
     const resolvedTarget = NodePath.resolve(targetDir);
     yield* Effect.tryPromise({
-      try: async () => {
-        let st: NodeFS.Stats;
-        try {
-          st = await NodeFS.promises.lstat(resolvedTarget);
-        } catch (cause) {
-          if (errnoCode(cause) === "ENOENT") return;
-          throw cause;
-        }
-        if (st.isSymbolicLink()) {
-          await NodeFS.promises.unlink(resolvedTarget);
-          return;
-        }
-        if (st.isDirectory()) {
-          await restoreWritableDirs(resolvedTarget);
-        }
-        await NodeFS.promises.rm(resolvedTarget, { recursive: true, force: true });
-      },
+      try: () => cleanupTargetDir(resolvedTarget),
       catch: (cause) =>
         new SandboxMaterializeError({
           operation: "cleanup",

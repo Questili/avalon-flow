@@ -8,12 +8,13 @@ import * as Schema from "effect/Schema";
 
 import * as BlobStore from "./BlobStore.ts";
 
+// Caps count UTF-16 code units (`string.length`); astral characters such as emoji count as 2.
 export const MEMORY_SLOT_CHARS = 2_400;
 export const USER_SLOT_CHARS = 1_500;
+export const LARGE_SLOT_CHARS = 256 * 1024;
 
 const PRIVATE_SCOPE_PREFIX = "private:";
 const JOURNAL_PATH_PATTERN = /^journal\/(\d{4})-(\d{2})-(\d{2})\.md$/;
-const ATX_HEADING_PATTERN = /^(#{1,6})\s+(.+?)\s*#*$/;
 const FENCE_OPEN_PATTERN = /^(`{3,}|~{3,})/;
 
 const PINNED_SLOT_ORDER: Readonly<Record<string, number>> = {
@@ -57,7 +58,7 @@ export class MarkdownSlotCapExceededError extends Schema.TaggedError<MarkdownSlo
 export class MarkdownInvalidRedactionError extends Schema.TaggedError<MarkdownInvalidRedactionError>()(
   "MarkdownInvalidRedactionError",
   {
-    reason: Schema.Literals(["empty_pattern"]),
+    reason: Schema.Literals(["empty_pattern", "sticky_flag"]),
   },
 ) {
   override get message(): string {
@@ -109,7 +110,9 @@ export class ScopedMarkdownMemory extends Context.Service<
       | BlobStore.BlobCorruptError
       | BlobStore.BlobStorageError
     >;
-    readonly buildCachedPrefix: (entries: ReadonlyArray<CachedPrefixEntry>) => string;
+    readonly buildCachedPrefix: (
+      entries: ReadonlyArray<CachedPrefixEntry>,
+    ) => Effect.Effect<string, MarkdownInvalidSlotError>;
     readonly eraseText: (input: {
       readonly scopeId: string;
       readonly path: string;
@@ -153,7 +156,9 @@ const validateScopeAndSlot = (
     scopeId.length === 0 ||
     scopeId.trim() !== scopeId ||
     scopeId.includes("\0") ||
-    /\p{Cc}/u.test(scopeId)
+    /\p{Cc}/u.test(scopeId) ||
+    scopeId.includes("<!--") ||
+    scopeId.includes("-->")
   ) {
     return Effect.fail(new MarkdownInvalidSlotError({ scopeId, path, reason: "invalid_scope" }));
   }
@@ -194,14 +199,64 @@ const validateScopeAndSlot = (
   return Effect.fail(new MarkdownInvalidSlotError({ scopeId, path, reason: "unsupported_slot" }));
 };
 
-const slotCharLimit = (path: string): number | null => {
+const slotCharLimit = (path: string): number => {
   if (path === "MEMORY.md") return MEMORY_SLOT_CHARS;
   if (path === "USER.md") return USER_SLOT_CHARS;
-  return null;
+  return LARGE_SLOT_CHARS;
 };
 
 const hashChunk = (scopeId: string, path: string, heading: string, text: string): string =>
   NodeCrypto.createHash("sha256").update(`${scopeId}\0${path}\0${heading}\0${text}`).digest("hex");
+
+const countLeadingSpaces = (line: string): number => {
+  let i = 0;
+  while (i < line.length && line[i] === " ") {
+    i += 1;
+  }
+  return i;
+};
+
+// Linear-time CommonMark ATX heading parser (0-3 leading spaces, 1-6 `#`, space/tab, optional closing `#` preceded by space/tab).
+const parseAtxHeading = (line: string): string | null => {
+  const indent = countLeadingSpaces(line);
+  if (indent > 3) return null;
+
+  let i = indent;
+  while (i < line.length && line[i] === "#") {
+    i += 1;
+  }
+  const hashCount = i - indent;
+  if (hashCount === 0 || hashCount > 6) return null;
+  if (i >= line.length || (line[i] !== " " && line[i] !== "\t")) return null;
+
+  let start = i;
+  while (start < line.length && (line[start] === " " || line[start] === "\t")) {
+    start += 1;
+  }
+
+  let end = line.length;
+  while (end > start && (line[end - 1] === " " || line[end - 1] === "\t")) {
+    end -= 1;
+  }
+
+  if (end > start && line[end - 1] === "#") {
+    let hashStart = end;
+    while (hashStart > start && line[hashStart - 1] === "#") {
+      hashStart -= 1;
+    }
+    if (hashStart === start) {
+      end = start;
+    } else if (line[hashStart - 1] === " " || line[hashStart - 1] === "\t") {
+      end = hashStart;
+      while (end > start && (line[end - 1] === " " || line[end - 1] === "\t")) {
+        end -= 1;
+      }
+    }
+  }
+
+  if (end <= start) return null;
+  return line.slice(start, end);
+};
 
 export const extractMarkdownChunks = (
   scopeId: string,
@@ -230,12 +285,14 @@ export const extractMarkdownChunks = (
   };
 
   for (const line of lines) {
-    const trimmed = line.trimStart();
+    const indent = countLeadingSpaces(line);
+    const afterIndent = line.slice(indent);
     if (activeFenceChar !== null) {
       currentLines.push(line);
       if (
-        trimmed.startsWith(activeFenceChar.repeat(activeFenceLength)) &&
-        trimmed.slice(activeFenceLength).replaceAll(activeFenceChar, "").trim().length === 0
+        indent <= 3 &&
+        afterIndent.startsWith(activeFenceChar.repeat(activeFenceLength)) &&
+        afterIndent.slice(activeFenceLength).replaceAll(activeFenceChar, "").trim().length === 0
       ) {
         activeFenceChar = null;
         activeFenceLength = 0;
@@ -243,19 +300,21 @@ export const extractMarkdownChunks = (
       continue;
     }
 
-    const fenceMatch = FENCE_OPEN_PATTERN.exec(trimmed);
-    if (fenceMatch !== null) {
-      const marker = fenceMatch[1]!;
-      activeFenceChar = marker[0]!;
-      activeFenceLength = marker.length;
-      currentLines.push(line);
-      continue;
+    if (indent <= 3) {
+      const fenceMatch = FENCE_OPEN_PATTERN.exec(afterIndent);
+      if (fenceMatch !== null) {
+        const marker = fenceMatch[1]!;
+        activeFenceChar = marker[0]!;
+        activeFenceLength = marker.length;
+        currentLines.push(line);
+        continue;
+      }
     }
 
-    const headingMatch = ATX_HEADING_PATTERN.exec(line);
-    if (headingMatch !== null) {
+    const heading = parseAtxHeading(line);
+    if (heading !== null) {
       flush();
-      currentHeading = headingMatch[2]!.trim();
+      currentHeading = heading;
       currentLines = [line];
       continue;
     }
@@ -269,23 +328,41 @@ export const extractMarkdownChunks = (
 
 const compareCodeUnits = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-export const buildCachedPrefix = (entries: ReadonlyArray<CachedPrefixEntry>): string => {
-  const pinned = entries
-    .filter((entry) => Object.hasOwn(PINNED_SLOT_ORDER, entry.path))
-    .map((entry) => ({
+const neutralizeBoundaryMarkers = (content: string): string =>
+  content.replaceAll("<!--", "&lt;!--").replaceAll("-->", "--&gt;");
+
+export const buildCachedPrefix = Effect.fn("ScopedMarkdownMemory.buildCachedPrefix")(function* (
+  entries: ReadonlyArray<CachedPrefixEntry>,
+) {
+  const pinned: Array<{
+    readonly scopeId: string;
+    readonly path: string;
+    readonly slotRank: number;
+    readonly content: string;
+  }> = [];
+
+  for (const entry of entries) {
+    yield* validateScopeAndSlot(entry.scopeId, entry.path);
+    if (!Object.hasOwn(PINNED_SLOT_ORDER, entry.path)) continue;
+    const normalized = entry.content.replace(/\r\n/g, "\n").trim();
+    if (normalized.length === 0) continue;
+    pinned.push({
       scopeId: entry.scopeId,
       path: entry.path,
       slotRank: PINNED_SLOT_ORDER[entry.path]!,
-      content: entry.content.replace(/\r\n/g, "\n").trim(),
-    }))
-    .filter((entry) => entry.content.length > 0)
-    .toSorted((a, b) => a.slotRank - b.slotRank || compareCodeUnits(a.scopeId, b.scopeId));
+      content: neutralizeBoundaryMarkers(normalized),
+    });
+  }
+
+  pinned.sort((a, b) => a.slotRank - b.slotRank || compareCodeUnits(a.scopeId, b.scopeId));
 
   return pinned
     .map((entry) => `<!-- scope: ${entry.scopeId} | slot: ${entry.path} -->\n${entry.content}`)
     .join("\n\n");
-};
+});
 
+// String patterns match literally (not as regexes). Both string and RegExp patterns iterate to a
+// fixpoint so nested occurrences like "sesecretcret" cannot re-form the secret after one pass.
 const applyRedaction = (
   content: string,
   redactPattern: string | RegExp,
@@ -297,23 +374,41 @@ const applyRedaction = (
     if (redactPattern.length === 0) {
       return Effect.fail(new MarkdownInvalidRedactionError({ reason: "empty_pattern" }));
     }
-    const parts = content.split(redactPattern);
-    return Effect.succeed({
-      nextContent: parts.join(""),
-      erasedCount: parts.length - 1,
-    });
+    let current = content;
+    let erasedCount = 0;
+    const maxPasses = current.length;
+    for (let pass = 0; pass <= maxPasses; pass += 1) {
+      const parts = current.split(redactPattern);
+      if (parts.length === 1) break;
+      erasedCount += parts.length - 1;
+      current = parts.join("");
+    }
+    return Effect.succeed({ nextContent: current, erasedCount });
+  }
+
+  if (redactPattern.sticky) {
+    return Effect.fail(new MarkdownInvalidRedactionError({ reason: "sticky_flag" }));
   }
 
   const flags = redactPattern.flags.includes("g") ? redactPattern.flags : `${redactPattern.flags}g`;
   const globalPattern = new RegExp(redactPattern.source, flags);
+  let current = content;
   let erasedCount = 0;
-  const nextContent = content.replace(globalPattern, (match) => {
-    if (match.length > 0) {
-      erasedCount += 1;
-    }
-    return "";
-  });
-  return Effect.succeed({ nextContent, erasedCount });
+  const maxPasses = current.length;
+  for (let pass = 0; pass <= maxPasses; pass += 1) {
+    globalPattern.lastIndex = 0;
+    let passCount = 0;
+    const next = current.replace(globalPattern, (match) => {
+      if (match.length > 0) {
+        passCount += 1;
+      }
+      return "";
+    });
+    if (passCount === 0 || next === current) break;
+    erasedCount += passCount;
+    current = next;
+  }
+  return Effect.succeed({ nextContent: current, erasedCount });
 };
 
 const make = Effect.gen(function* () {
@@ -329,7 +424,7 @@ const make = Effect.gen(function* () {
     yield* validateScopeAndSlot(input.scopeId, input.path);
 
     const limitChars = slotCharLimit(input.path);
-    if (limitChars !== null && input.content.length > limitChars) {
+    if (input.content.length > limitChars) {
       return yield* new MarkdownSlotCapExceededError({
         scopeId: input.scopeId,
         path: input.path,

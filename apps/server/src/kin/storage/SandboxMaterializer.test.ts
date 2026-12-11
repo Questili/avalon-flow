@@ -188,6 +188,18 @@ describe("SandboxMaterializer", () => {
         assert.instanceOf(fileDirConflict, SandboxMaterializer.SandboxPathCollisionError);
         assert.strictEqual(fileDirConflict.kind, "file_dir_conflict");
 
+        const dirCaseMismatch = yield* Effect.flip(
+          materializer.materialize({
+            targetDir,
+            entries: [
+              { virtualPath: "Docs/a.md", sha256: a.sha256 },
+              { virtualPath: "docs/b.md", sha256: b.sha256 },
+            ],
+          }),
+        );
+        assert.instanceOf(dirCaseMismatch, SandboxMaterializer.SandboxPathCollisionError);
+        assert.strictEqual(dirCaseMismatch.kind, "dir_case_mismatch");
+
         const existsAfterCollision = yield* Effect.promise(() =>
           NodeFS.promises
             .lstat(targetDir)
@@ -195,6 +207,67 @@ describe("SandboxMaterializer", () => {
             .catch(() => false),
         );
         assert.isFalse(existsAfterCollision);
+      }),
+    ),
+  );
+
+  it.effect(
+    "isolates materialized files from backing blobs (preserves 0o600 mode and blocks store tampering)",
+    () =>
+      withSandboxEnv(({ baseDir, store, materializer }) =>
+        Effect.gen(function* () {
+          const original = new TextEncoder().encode("immutable store payload");
+          const stored = yield* store.put(original);
+          const blobPath = yield* store.pathFor(stored.sha256);
+          const targetDir = NodePath.join(baseDir, "isolated-sandbox");
+
+          const result = yield* materializer.materialize({
+            targetDir,
+            entries: [{ virtualPath: "Brief.md", sha256: stored.sha256 }],
+          });
+          const diskPath = result.files[0]!.diskPath;
+
+          const blobMode =
+            (yield* Effect.promise(() => NodeFS.promises.lstat(blobPath))).mode & 0o777;
+          assert.strictEqual(blobMode, 0o600);
+
+          // Even if a same-uid sandbox process makes the materialized file writable and overwrites it,
+          // the backing BlobStore object must remain untouched and pass digest verification.
+          yield* Effect.promise(async () => {
+            await NodeFS.promises.chmod(diskPath, 0o644);
+            await NodeFS.promises.writeFile(diskPath, "tampered sandbox copy");
+          });
+
+          const verified = yield* store.get(stored.sha256, { verify: true });
+          assert.deepStrictEqual(verified, original);
+        }),
+      ),
+  );
+
+  it.effect("refuses an existing targetDir without modifying its contents", () =>
+    withSandboxEnv(({ baseDir, store, materializer }) =>
+      Effect.gen(function* () {
+        const blob = yield* store.put(new TextEncoder().encode("new data"));
+        const existingDir = NodePath.join(baseDir, "already-exists");
+        const sentinelPath = NodePath.join(existingDir, "keep.txt");
+        yield* Effect.promise(async () => {
+          await NodeFS.promises.mkdir(existingDir);
+          await NodeFS.promises.writeFile(sentinelPath, "precious");
+        });
+
+        const err = yield* Effect.flip(
+          materializer.materialize({
+            targetDir: existingDir,
+            entries: [{ virtualPath: "doc.txt", sha256: blob.sha256 }],
+          }),
+        );
+        assert.instanceOf(err, SandboxMaterializer.SandboxMaterializeError);
+        assert.strictEqual(err.operation, "materialize");
+
+        const sentinel = yield* Effect.promise(() =>
+          NodeFS.promises.readFile(sentinelPath, "utf8"),
+        );
+        assert.strictEqual(sentinel, "precious");
       }),
     ),
   );
@@ -218,6 +291,61 @@ describe("SandboxMaterializer", () => {
         );
         assert.instanceOf(err, SandboxMaterializer.SandboxMaterializeError);
         assert.strictEqual(err.operation, "materialize");
+
+        const linkStillExists = yield* Effect.promise(() =>
+          NodeFS.promises
+            .lstat(symlinkTarget)
+            .then((st) => st.isSymbolicLink())
+            .catch(() => false),
+        );
+        assert.isTrue(linkStillExists);
+      }),
+    ),
+  );
+
+  it.effect("cleans up partial targetDir tree if materialization fails partway through", () =>
+    withSandboxEnv(({ baseDir, store }) =>
+      Effect.gen(function* () {
+        const first = yield* store.put(new TextEncoder().encode("first file"));
+        const second = yield* store.put(new TextEncoder().encode("second file"));
+        const targetDir = NodePath.join(baseDir, "partial-failure-sandbox");
+
+        const flakyStoreLayer = Layer.succeed(
+          BlobStore.BlobStore,
+          BlobStore.BlobStore.of({
+            ...store,
+            pathFor: (sha256) =>
+              sha256 === second.sha256
+                ? Effect.succeed(NodePath.join(baseDir, "missing-blob-during-copy"))
+                : store.pathFor(sha256),
+          }),
+        );
+        const flakyMaterializerLayer = Layer.fresh(SandboxMaterializer.layer).pipe(
+          Layer.provide(flakyStoreLayer),
+        );
+
+        const err = yield* Effect.flip(
+          Effect.gen(function* () {
+            const flakyMaterializer = yield* SandboxMaterializer.SandboxMaterializer;
+            return yield* flakyMaterializer.materialize({
+              targetDir,
+              entries: [
+                { virtualPath: "nested/first.txt", sha256: first.sha256 },
+                { virtualPath: "nested/second.txt", sha256: second.sha256 },
+              ],
+            });
+          }).pipe(Effect.provide(flakyMaterializerLayer)),
+        );
+        assert.instanceOf(err, SandboxMaterializer.SandboxMaterializeError);
+        assert.strictEqual(err.operation, "materialize");
+
+        const existsAfterFailure = yield* Effect.promise(() =>
+          NodeFS.promises
+            .lstat(targetDir)
+            .then(() => true)
+            .catch(() => false),
+        );
+        assert.isFalse(existsAfterFailure);
       }),
     ),
   );

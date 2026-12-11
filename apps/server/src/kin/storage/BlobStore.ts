@@ -7,11 +7,13 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 const SHARD_PATTERN = /^[0-9a-f]{2}$/;
 const TEMP_PREFIX = ".blob-tmp-";
 const DEFAULT_GC_MIN_AGE_MS = 5 * 60_000;
+const GC_LOCK_PERMITS = 64;
 
 const { O_CREAT, O_EXCL, O_NOFOLLOW = 0, O_RDONLY, O_WRONLY } = NodeFS.constants;
 
@@ -123,6 +125,25 @@ const blobLocations = (rootDir: string, sha256: string) => {
   return { shard, shardDir, blobPath };
 };
 
+const fsyncDirectory = async (dirPath: string): Promise<void> => {
+  let dirHandle: NodeFS.promises.FileHandle | undefined;
+  try {
+    dirHandle = await NodeFS.promises.open(dirPath, O_RDONLY);
+    await dirHandle.sync();
+  } catch (cause) {
+    // Windows and some filesystems do not support fsync on directory descriptors.
+    const code = errnoCode(cause);
+    if (code === "EINVAL" || code === "EBADF" || code === "EPERM" || code === "EISDIR") {
+      return;
+    }
+    throw cause;
+  } finally {
+    if (dirHandle !== undefined) {
+      await dirHandle.close().catch(() => undefined);
+    }
+  }
+};
+
 // Internal helper covered by its calling operation's span.
 const verifyShardDirectory = Effect.fnUntraced(function* (
   shardDir: string,
@@ -190,73 +211,103 @@ const openBlobNoFollow = Effect.fnUntraced(function* (
   return { handle, blobPath };
 });
 
-const make = (rootDir: string): BlobStore["Service"] => {
+const make = Effect.fnUntraced(function* (rootDir: string) {
   const resolvedRoot = NodePath.resolve(rootDir);
+  const gcLock = yield* Semaphore.make(GC_LOCK_PERMITS);
 
   const put = Effect.fn("BlobStore.put")(function* (bytes: Uint8Array) {
-    const sha256 = NodeCrypto.createHash("sha256").update(bytes).digest("hex");
-    const { shardDir, blobPath } = blobLocations(resolvedRoot, sha256);
+    return yield* gcLock.withPermits(1)(
+      Effect.gen(function* () {
+        const sha256 = NodeCrypto.createHash("sha256").update(bytes).digest("hex");
+        const { shardDir, blobPath } = blobLocations(resolvedRoot, sha256);
 
-    const shardExists = yield* verifyShardDirectory(shardDir, sha256, "put");
-    if (!shardExists) {
-      yield* Effect.tryPromise({
-        try: () => NodeFS.promises.mkdir(shardDir, { recursive: true, mode: 0o700 }),
-        catch: (cause) => new BlobStorageError({ operation: "put", cause }),
-      });
-    }
-
-    const existing = yield* Effect.tryPromise({
-      try: async () => {
-        try {
-          return await NodeFS.promises.lstat(blobPath);
-        } catch (cause) {
-          if (errnoCode(cause) === "ENOENT") return null;
-          throw cause;
+        const shardExists = yield* verifyShardDirectory(shardDir, sha256, "put");
+        if (!shardExists) {
+          yield* Effect.tryPromise({
+            try: async () => {
+              await NodeFS.promises.mkdir(shardDir, { recursive: true, mode: 0o700 });
+              await fsyncDirectory(resolvedRoot);
+              await fsyncDirectory(shardDir);
+            },
+            catch: (cause) => new BlobStorageError({ operation: "put", cause }),
+          });
         }
-      },
-      catch: (cause) => new BlobStorageError({ operation: "put", cause }),
-    });
 
-    if (existing !== null) {
-      if (existing.isSymbolicLink()) {
-        return yield* new BlobCorruptError({ sha256, reason: "symlink" });
-      }
-      if (!existing.isFile()) {
-        return yield* new BlobCorruptError({ sha256, reason: "not_regular_file" });
-      }
-      return { sha256, bytes: existing.size, created: false };
-    }
+        const existing = yield* Effect.tryPromise({
+          try: async () => {
+            try {
+              return await NodeFS.promises.lstat(blobPath);
+            } catch (cause) {
+              if (errnoCode(cause) === "ENOENT") return null;
+              throw cause;
+            }
+          },
+          catch: (cause) => new BlobStorageError({ operation: "put", cause }),
+        });
 
-    const tempPath = NodePath.join(
-      shardDir,
-      `${TEMP_PREFIX}${sha256}-${NodeCrypto.randomBytes(8).toString("hex")}`,
+        if (existing !== null) {
+          if (existing.isSymbolicLink()) {
+            return yield* new BlobCorruptError({ sha256, reason: "symlink" });
+          }
+          if (!existing.isFile()) {
+            return yield* new BlobCorruptError({ sha256, reason: "not_regular_file" });
+          }
+          // Refresh mtime on dedup hit so concurrent GC respects the grace window for re-put blobs.
+          // @effect-diagnostics-next-line globalDateInEffect:off -- host filesystem mtime uses host wall clock, not Effect TestClock.
+          const now = new Date(Date.now());
+          yield* Effect.tryPromise({
+            try: async () => {
+              let handle: NodeFS.promises.FileHandle | undefined;
+              try {
+                handle = await NodeFS.promises.open(blobPath, O_RDONLY | O_NOFOLLOW);
+                await handle.utimes(now, now);
+              } finally {
+                if (handle !== undefined) {
+                  await handle.close().catch(() => undefined);
+                }
+              }
+            },
+            catch: (cause) =>
+              isSymlinkOpenErrno(errnoCode(cause))
+                ? new BlobCorruptError({ sha256, reason: "symlink" })
+                : new BlobStorageError({ operation: "put", cause }),
+          });
+          return { sha256, bytes: existing.size, created: false };
+        }
+
+        const tempPath = NodePath.join(
+          shardDir,
+          `${TEMP_PREFIX}${sha256}-${NodeCrypto.randomBytes(8).toString("hex")}`,
+        );
+
+        yield* Effect.tryPromise({
+          try: async () => {
+            let handle: NodeFS.promises.FileHandle | undefined;
+            let renamed = false;
+            try {
+              handle = await NodeFS.promises.open(tempPath, O_WRONLY | O_CREAT | O_EXCL, 0o600);
+              await handle.writeFile(bytes);
+              await handle.sync();
+              await handle.close();
+              handle = undefined;
+              await NodeFS.promises.rename(tempPath, blobPath);
+              renamed = true;
+              await fsyncDirectory(shardDir);
+            } finally {
+              if (handle !== undefined) {
+                await handle.close().catch(() => undefined);
+              }
+              if (!renamed) {
+                await NodeFS.promises.unlink(tempPath).catch(() => undefined);
+              }
+            }
+          },
+          catch: (cause) => new BlobStorageError({ operation: "put", cause }),
+        });
+
+        return { sha256, bytes: bytes.byteLength, created: true };
+      }),
     );
-
-    yield* Effect.tryPromise({
-      try: async () => {
-        let handle: NodeFS.promises.FileHandle | undefined;
-        let renamed = false;
-        try {
-          handle = await NodeFS.promises.open(tempPath, O_WRONLY | O_CREAT | O_EXCL, 0o600);
-          await handle.writeFile(bytes);
-          await handle.sync();
-          await handle.close();
-          handle = undefined;
-          await NodeFS.promises.rename(tempPath, blobPath);
-          renamed = true;
-        } finally {
-          if (handle !== undefined) {
-            await handle.close().catch(() => undefined);
-          }
-          if (!renamed) {
-            await NodeFS.promises.unlink(tempPath).catch(() => undefined);
-          }
-        }
-      },
-      catch: (cause) => new BlobStorageError({ operation: "put", cause }),
-    });
-
-    return { sha256, bytes: bytes.byteLength, created: true };
   });
 
   const get = Effect.fn("BlobStore.get")(function* (
@@ -321,86 +372,90 @@ const make = (rootDir: string): BlobStore["Service"] => {
     referencedHashes: ReadonlySet<string>,
     options?: { readonly minAgeMs?: number },
   ) {
-    const minAgeMs = Math.max(0, options?.minAgeMs ?? DEFAULT_GC_MIN_AGE_MS);
-    // @effect-diagnostics-next-line globalDateInEffect:off -- host filesystem mtimeMs uses host wall clock, not Effect TestClock.
-    const nowMs = Date.now();
+    return yield* gcLock.withPermits(GC_LOCK_PERMITS)(
+      Effect.gen(function* () {
+        const minAgeMs = Math.max(0, options?.minAgeMs ?? DEFAULT_GC_MIN_AGE_MS);
+        // @effect-diagnostics-next-line globalDateInEffect:off -- host filesystem mtimeMs uses host wall clock, not Effect TestClock.
+        const nowMs = Date.now();
 
-    return yield* Effect.tryPromise({
-      try: async (): Promise<BlobGcResult> => {
-        let deletedBlobs = 0;
-        let deletedTemps = 0;
-        let reclaimedBytes = 0;
-        let skippedYoung = 0;
+        return yield* Effect.tryPromise({
+          try: async (): Promise<BlobGcResult> => {
+            let deletedBlobs = 0;
+            let deletedTemps = 0;
+            let reclaimedBytes = 0;
+            let skippedYoung = 0;
 
-        let shards: ReadonlyArray<string>;
-        try {
-          shards = await NodeFS.promises.readdir(resolvedRoot);
-        } catch (cause) {
-          if (errnoCode(cause) === "ENOENT") {
+            let shards: ReadonlyArray<string>;
+            try {
+              shards = await NodeFS.promises.readdir(resolvedRoot);
+            } catch (cause) {
+              if (errnoCode(cause) === "ENOENT") {
+                return { deletedBlobs, deletedTemps, reclaimedBytes, skippedYoung };
+              }
+              throw cause;
+            }
+
+            for (const shard of shards) {
+              if (!SHARD_PATTERN.test(shard)) continue;
+              const shardDir = NodePath.join(resolvedRoot, shard);
+              let shardStat: NodeFS.Stats;
+              try {
+                shardStat = await NodeFS.promises.lstat(shardDir);
+              } catch (cause) {
+                if (errnoCode(cause) === "ENOENT") continue;
+                throw cause;
+              }
+              if (shardStat.isSymbolicLink() || !shardStat.isDirectory()) continue;
+
+              const entries = await NodeFS.promises.readdir(shardDir);
+              for (const entry of entries) {
+                const entryPath = NodePath.join(shardDir, entry);
+                let entryStat: NodeFS.Stats;
+                try {
+                  entryStat = await NodeFS.promises.lstat(entryPath);
+                } catch (cause) {
+                  if (errnoCode(cause) === "ENOENT") continue;
+                  throw cause;
+                }
+                if (entryStat.isSymbolicLink() || !entryStat.isFile()) continue;
+
+                const ageMs = nowMs - entryStat.mtimeMs;
+                const isTemp = entry.startsWith(TEMP_PREFIX);
+                const isBlob = SHA256_PATTERN.test(entry) && entry.startsWith(shard);
+
+                if (!isTemp && !isBlob) continue;
+                if (isBlob && referencedHashes.has(entry)) continue;
+
+                if (ageMs < minAgeMs) {
+                  skippedYoung += 1;
+                  continue;
+                }
+
+                try {
+                  await NodeFS.promises.unlink(entryPath);
+                } catch (cause) {
+                  if (errnoCode(cause) === "ENOENT") continue;
+                  throw cause;
+                }
+
+                if (isTemp) {
+                  deletedTemps += 1;
+                } else {
+                  deletedBlobs += 1;
+                }
+                reclaimedBytes += entryStat.size;
+              }
+            }
+
             return { deletedBlobs, deletedTemps, reclaimedBytes, skippedYoung };
-          }
-          throw cause;
-        }
-
-        for (const shard of shards) {
-          if (!SHARD_PATTERN.test(shard)) continue;
-          const shardDir = NodePath.join(resolvedRoot, shard);
-          let shardStat: NodeFS.Stats;
-          try {
-            shardStat = await NodeFS.promises.lstat(shardDir);
-          } catch (cause) {
-            if (errnoCode(cause) === "ENOENT") continue;
-            throw cause;
-          }
-          if (shardStat.isSymbolicLink() || !shardStat.isDirectory()) continue;
-
-          const entries = await NodeFS.promises.readdir(shardDir);
-          for (const entry of entries) {
-            const entryPath = NodePath.join(shardDir, entry);
-            let entryStat: NodeFS.Stats;
-            try {
-              entryStat = await NodeFS.promises.lstat(entryPath);
-            } catch (cause) {
-              if (errnoCode(cause) === "ENOENT") continue;
-              throw cause;
-            }
-            if (entryStat.isSymbolicLink() || !entryStat.isFile()) continue;
-
-            const ageMs = nowMs - entryStat.mtimeMs;
-            const isTemp = entry.startsWith(TEMP_PREFIX);
-            const isBlob = SHA256_PATTERN.test(entry) && entry.startsWith(shard);
-
-            if (!isTemp && !isBlob) continue;
-            if (isBlob && referencedHashes.has(entry)) continue;
-
-            if (ageMs < minAgeMs) {
-              skippedYoung += 1;
-              continue;
-            }
-
-            try {
-              await NodeFS.promises.unlink(entryPath);
-            } catch (cause) {
-              if (errnoCode(cause) === "ENOENT") continue;
-              throw cause;
-            }
-
-            if (isTemp) {
-              deletedTemps += 1;
-            } else {
-              deletedBlobs += 1;
-            }
-            reclaimedBytes += entryStat.size;
-          }
-        }
-
-        return { deletedBlobs, deletedTemps, reclaimedBytes, skippedYoung };
-      },
-      catch: (cause) => new BlobStorageError({ operation: "deleteUnreferenced", cause }),
-    });
+          },
+          catch: (cause) => new BlobStorageError({ operation: "deleteUnreferenced", cause }),
+        });
+      }),
+    );
   });
 
   return BlobStore.of({ put, get, has, stat, pathFor, deleteUnreferenced });
-};
+});
 
-export const layer = (rootDir: string) => Layer.sync(BlobStore, () => make(rootDir));
+export const layer = (rootDir: string) => Layer.effect(BlobStore, make(rootDir));
