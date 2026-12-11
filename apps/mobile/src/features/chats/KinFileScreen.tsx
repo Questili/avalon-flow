@@ -18,6 +18,7 @@ import { useMessages } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 
+import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../components/ui/AppBar";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -66,9 +67,9 @@ const KIN_FILE_SHOWN_MAX_BYTES = 25 * 1024 * 1024;
 type Opened = NonNullable<KinFilesGetResult["open"]>;
 
 /**
- * One file opened from Files: a picture or text file shown on the page, anything else as its row
- * that opens in the phone's viewer, Share or save, and its versions with who saved each. Back returns to the
- * folder as it was left.
+ * One file opened from Files: a picture or text file shown on the page, anything else an Open row
+ * for the phone's viewer; then Share or save, and its versions with who saved each. Back returns to
+ * the folder as it was left.
  */
 export function KinFileScreen({ route }: StaticScreenProps<KinFileParams>) {
   const navigation = useNavigation();
@@ -125,9 +126,8 @@ function KinFileView(props: KinWorkTarget & { readonly fileId: KinFileId }) {
   const [problem, setProblem] = useState<string | null>(null);
   // What failed, so its notice can offer it again.
   const [again, setAgain] = useState<"share" | "view" | null>(null);
-  const [busy, setBusy] = useState(false);
-  // The version whose picture this phone couldn't draw: its viewer would be blank too.
-  const [undrawn, setUndrawn] = useState<string | null>(null);
+  // What is opening, shown on its own row so nothing below moves.
+  const [busy, setBusy] = useState<"share" | "view" | null>(null);
   const [viewing, setViewing] = useState<{
     readonly source: FilePreviewSource;
     readonly dispose: () => void;
@@ -180,8 +180,9 @@ function KinFileView(props: KinWorkTarget & { readonly fileId: KinFileId }) {
   const { item, open } = held;
   const row = kinFileRow(item, names, now, m);
   const pictureKey = `${item.id}:${item.changedAt}`;
-  const cantDraw = undrawn === pictureKey;
   const subtitle = [row.kind, row.size].filter((one) => one !== "").join(" · ");
+  const picture = open?.mimeType.startsWith("image/") === true;
+  const waiting = busy !== null || reconnecting;
   // Decided before anything is fetched: past it no kind is opened here, only shared or saved.
   const tooLarge = open !== undefined && open.bytes > KIN_FILE_SHOWN_MAX_BYTES;
   // Words are read in place only as far as T3's own text preview reads; past it, the row opens it.
@@ -204,16 +205,16 @@ function KinFileView(props: KinWorkTarget & { readonly fileId: KinFileId }) {
   const share = async () => {
     setProblem(null);
     setAgain("share");
-    setBusy(true);
+    setBusy("share");
     const opened = await fresh();
-    if (opened === null) return setBusy(false);
+    if (opened === null) return setBusy(null);
     const said = await kinFilesShare({
       environmentId,
       path: opened.url,
       file: { name: opened.name, mimeType: opened.mimeType },
       signal: scope.current.signal,
     });
-    setBusy(false);
+    setBusy(null);
     // Only a copy that never arrived is worth another try; the share sheet's own refusal isn't.
     if (said !== m(KIN_FILES.openFailed)) setAgain(null);
     setProblem(said);
@@ -222,13 +223,13 @@ function KinFileView(props: KinWorkTarget & { readonly fileId: KinFileId }) {
   const view = async () => {
     setProblem(null);
     setAgain("view");
-    setBusy(true);
+    setBusy("view");
     const opened = await fresh();
-    if (opened === null) return setBusy(false);
+    if (opened === null) return setBusy(null);
     const { signal } = scope.current;
     const local = await kinFilesFetchLocal(environmentId, opened.url, signal);
     if (signal.aborted) return local?.dispose();
-    setBusy(false);
+    setBusy(null);
     if (local === null) return setProblem(m(KIN_FILES.openFailed));
     const file = { name: opened.name, mimeType: opened.mimeType };
     setViewing({
@@ -292,32 +293,34 @@ function KinFileView(props: KinWorkTarget & { readonly fileId: KinFileId }) {
           environmentId={environmentId}
           open={open}
           name={item.name}
+          busy={busy === "view"}
           onPress={() => {
-            if (!busy && !reconnecting) void view();
+            if (!waiting) void view();
           }}
-          onUndrawable={() => setUndrawn(pictureKey)}
         />
       ) : null}
       {open === undefined ? null : (
         <ListSection>
-          {reads !== null || tooLarge ? null : (
+          {/* The bar already names the file; a picture opens from itself, and one this phone
+              can't draw has only Share. */}
+          {reads !== null || tooLarge || picture ? null : (
             <ListRow
-              icon={open.mimeType.startsWith("image/") ? "photo" : "doc.text"}
-              label={item.name}
-              {...(subtitle === "" ? {} : { description: subtitle })}
-              disabled={busy || reconnecting}
-              onPress={() => void (cantDraw ? share() : view())}
+              icon="doc.text"
+              label={m(KIN_FILES.open)}
+              {...(busy === "view" ? { detail: m(KIN_FILES.opening) } : {})}
+              disabled={waiting}
+              onPress={() => void view()}
             />
           )}
           <ListRow
             icon="square.and.arrow.up"
             label={m(KIN_FILES.share)}
-            disabled={busy || reconnecting}
+            {...(busy === "share" ? { detail: m(KIN_FILES.opening) } : {})}
+            disabled={waiting}
             onPress={() => void share()}
           />
         </ListSection>
       )}
-      {busy ? <KinWorkLoading label={m(KIN_FILES.opening)} /> : null}
       <KinFileVersions {...props} names={names} now={now} />
       <FilePreviewModal
         source={viewing?.source ?? null}
@@ -339,8 +342,8 @@ function KinFilePicture(props: {
   readonly environmentId: EnvironmentId;
   readonly open: Opened;
   readonly name: string;
+  readonly busy: boolean;
   readonly onPress: () => void;
-  readonly onUndrawable: () => void;
 }) {
   const [local, setLocal] = useState<{ readonly uri: string } | null | "failed">(null);
   const { environmentId } = props;
@@ -365,18 +368,21 @@ function KinFilePicture(props: {
     <Pressable
       accessibilityRole="imagebutton"
       accessibilityLabel={props.name}
+      accessibilityState={{ busy: props.busy }}
       onPress={props.onPress}
       className="overflow-hidden rounded-2xl bg-grouped-card active:opacity-80"
     >
+      {props.busy ? (
+        <View className="absolute inset-0 z-10 items-center justify-center">
+          <AppActivityIndicator />
+        </View>
+      ) : null}
       <ExpoImage
         source={{ uri: local.uri }}
         contentFit="contain"
         style={{ width: "100%", aspectRatio: 4 / 3 }}
-        // A kind this phone can't draw (TIFF on Android): no empty box, and its row shares it.
-        onError={() => {
-          setLocal("failed");
-          props.onUndrawable();
-        }}
+        // A kind this phone can't draw (TIFF on Android): no empty box, and Share is left.
+        onError={() => setLocal("failed")}
       />
     </Pressable>
   );

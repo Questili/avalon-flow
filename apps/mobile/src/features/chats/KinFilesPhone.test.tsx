@@ -32,6 +32,7 @@ const { state } = vi.hoisted(() => ({
     viewed: [] as Array<string>,
     fileText: "" as string,
     shareSays: null as string | null,
+    shareWait: undefined as Promise<void> | undefined,
     reconnected: 0,
     reconnecting: false,
     done: null as unknown,
@@ -125,6 +126,7 @@ vi.mock("./state/useKinFiles", async () => {
     kinFilesFetchLocal: async () => state.local,
     kinFilesShare: async (input: { readonly file: { readonly name: string } }) => {
       state.shared.push(input.file.name);
+      await state.shareWait;
       return state.shareSays;
     },
     kinFilesPick: async () => ({ drafts: [], error: null }),
@@ -258,7 +260,13 @@ vi.mock("../../components/ui/FilePreviewModal", () => ({
 }));
 vi.mock("../../components/ui/ListRow", () => ({
   ListRow: (props: Props) => (
-    <button type="button" data-row="" disabled={props.disabled === true} onClick={press(props)}>
+    <button
+      type="button"
+      data-row=""
+      data-detail={props.detail === undefined ? "" : String(props.detail)}
+      disabled={props.disabled === true}
+      onClick={press(props)}
+    >
       {String(props.label)}
     </button>
   ),
@@ -442,6 +450,7 @@ afterEach(async () => {
   state.viewed = [];
   state.fileText = "";
   state.shareSays = null;
+  state.shareWait = undefined;
   state.reconnected = 0;
   state.reconnecting = false;
   state.done = null;
@@ -710,9 +719,10 @@ describe("a text file opened on the phone", () => {
     );
     await act(async () => {});
     expect(screen.textContent).not.toContain("never read");
-    expect([...screen.querySelectorAll("button")].map((one) => one.textContent)).toContain(
-      "server.log",
-    );
+    expect([...screen.querySelectorAll("[data-row]")].map((one) => one.textContent)).toEqual([
+      "Open",
+      "Share or save",
+    ]);
   });
 
   it("shows a plain text file's words as written, whatever its label", async () => {
@@ -866,6 +876,55 @@ describe("Try again while it reconnects", () => {
   });
 });
 
+describe("a PDF opened on the phone", () => {
+  const pdf = async () => {
+    const { AsyncResult } = await import("effect/reactivity");
+    const open = {
+      url: "/api/kin/files/org-1/F-2",
+      name: "Orbit launch plan.pdf",
+      mimeType: "application/pdf",
+      bytes: 13 * 1024,
+    };
+    state.item = { item: item({ name: "Orbit launch plan.pdf" }), path: [], open };
+    state.lines = { changes: [line({ id: "b0/make/F-2", batchId: "b0", op: "make" })] };
+    state.local = { uri: "file:///cache/plan.pdf", dispose: () => {} };
+    state.answer = AsyncResult.success({ open });
+    return render(
+      <KinFileScreen
+        route={{ params: { environmentId: "env-1", orgId: "org-1", file: "F-2" } } as never}
+      />,
+    );
+  };
+
+  // The iPhone critique: the page repeated the bar's name and kind as a row, beside Share.
+  it("has one Open row and one Share, never the file's name again", async () => {
+    const screen = await pdf();
+    expect([...screen.querySelectorAll("[data-row]")].map((one) => one.textContent)).toEqual([
+      "Open",
+      "Share or save",
+    ]);
+    await click(screen, "Open");
+    expect(state.viewed).toEqual(["Orbit launch plan.pdf"]);
+  });
+
+  // The iPhone critique: tapping Share put a spinner block above Versions and shoved it down.
+  it("says Share is opening on its own row, with nothing put in above Versions", async () => {
+    const screen = await pdf();
+    let release = () => {};
+    state.shareWait = new Promise((resolve) => (release = resolve));
+    const before = screen.querySelectorAll("[data-loading]").length;
+    await click(screen, "Share or save");
+    expect(screen.querySelectorAll("[data-loading]")).toHaveLength(before);
+    const rows = [...screen.querySelectorAll<HTMLButtonElement>("[data-row]")];
+    expect(rows.map((one) => [one.textContent, one.dataset.detail, one.disabled])).toEqual([
+      ["Open", "", true],
+      ["Share or save", "Opening…", true],
+    ]);
+    await act(async () => release());
+    expect(screen.querySelector<HTMLElement>("[data-row]:last-child")?.dataset.detail).toBe("");
+  });
+});
+
 describe("a picture opened on the phone", () => {
   const scan = async (undrawable: boolean) => {
     const { AsyncResult } = await import("effect/reactivity");
@@ -887,11 +946,14 @@ describe("a picture opened on the phone", () => {
     );
   };
 
-  it("one this phone can't draw leaves no empty box, and its row shares it instead of a blank viewer", async () => {
+  it("one this phone can't draw leaves no empty box, and Share is its one row instead of a blank viewer", async () => {
     const screen = await scan(true);
     await act(async () => {});
     expect(screen.querySelector("[data-picture]")).toBeNull();
-    await click(screen, "Floor plan.tiff");
+    expect([...screen.querySelectorAll("[data-row]")].map((one) => one.textContent)).toEqual([
+      "Share or save",
+    ]);
+    await click(screen, "Share or save");
     expect(state.shared).toEqual(["Floor plan.tiff"]);
     expect(state.viewed).toEqual([]);
   });
@@ -905,11 +967,15 @@ describe("a picture opened on the phone", () => {
     expect(state.viewed).toEqual([]);
   });
 
-  it("one it draws stays on the page, and its row opens the viewer", async () => {
+  // The iPhone critique: a picture's page repeated the bar's name and kind as a row to open it.
+  it("one it draws stays on the page and opens from itself, with Share its only row", async () => {
     const screen = await scan(false);
     await act(async () => {});
     expect(screen.querySelector("[data-picture]")).not.toBeNull();
-    await click(screen, "Floor plan.tiff");
+    expect([...screen.querySelectorAll("[data-row]")].map((one) => one.textContent)).toEqual([
+      "Share or save",
+    ]);
+    await act(async () => (screen.querySelector("[data-picture]") as HTMLElement).click());
     expect(state.viewed).toEqual(["Floor plan.tiff"]);
     expect(state.shared).toEqual([]);
   });
