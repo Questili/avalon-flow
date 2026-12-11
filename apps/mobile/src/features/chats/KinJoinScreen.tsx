@@ -16,7 +16,6 @@ import { inspectKinJoinLink } from "@t3tools/shared/kinJoinLink";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { kinJoinSwitchCopy } from "@t3tools/client-runtime/kin/kinDevice";
 import { useCameraPermissions } from "expo-camera";
-import * as Haptics from "expo-haptics";
 import { useMessages } from "gt-react-native";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { Linking, TextInput, View } from "react-native";
@@ -32,6 +31,7 @@ import { ScreenContent } from "../../components/ui/ScreenContent";
 import { KinScrollView } from "./components/KinScrollView";
 import { rootNavigationRef } from "../../lib/rootNavigation";
 import { PairingScanCard } from "../connection/ConnectionsNewRouteScreen";
+import { kinHaptics } from "./kinHaptics";
 import { readKinIsHome } from "./state/kinHome";
 import { joinKin, readKinJoinStanding } from "./state/kinJoin";
 import { KinWorkFieldBox } from "./components/KinWorkPieces";
@@ -89,9 +89,8 @@ function KinJoinForm(props: { readonly openedLink: string }) {
     setJoining(true);
     const result = await joinKin(joinTarget);
     setJoining(false);
-    void Haptics.notificationAsync(
-      result.ok ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Error,
-    );
+    if (result.ok) kinHaptics.success();
+    else kinHaptics.error();
     if (result.ok) openChats(result.environmentId);
     else setProblem(result.problem);
   };

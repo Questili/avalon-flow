@@ -1,5 +1,6 @@
-import * as Haptics from "expo-haptics";
 import { Pressable, View } from "react-native";
+
+import { kinHaptics } from "../kinHaptics";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
@@ -26,7 +27,7 @@ export function KinFoldLine(props: { readonly row: FoldRow; readonly onToggle: (
         accessibilityState={{ expanded: row.expanded }}
         className="min-h-11 flex-row items-center gap-2 px-1 active:opacity-60"
         onPress={() => {
-          void Haptics.selectionAsync();
+          kinHaptics.selection();
           props.onToggle();
         }}
       >

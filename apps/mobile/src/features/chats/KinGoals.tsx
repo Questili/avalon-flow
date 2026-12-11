@@ -24,6 +24,7 @@ import { KinDayField } from "./components/KinDayField";
 import { KinPinToChatSheet } from "./components/KinPinToChatSheet";
 import { KinFoldSection, KinWorkLoading, KinWorkTextField } from "./components/KinWorkPieces";
 import { FormMessage, FormShell, NO_LINK, keyParam, targetOf } from "./KinWorkFormScreens";
+import { kinHaptics } from "./kinHaptics";
 import { useKinGoals } from "./state/useKinAttention";
 import { useKinPinActions } from "./state/useKinPins";
 import { useKinWorkZone, type KinWorkTarget } from "./state/useKinWork";
@@ -234,8 +235,10 @@ function GoalForm(props: {
       clientRequestId: requestId,
     });
     setSaving(false);
-    if (failed === null) navigation.goBack();
-    else setProblem(failed);
+    if (failed !== null) return setProblem(failed);
+    if (state === "done") kinHaptics.success();
+    else if (state === "dropped") kinHaptics.warning();
+    navigation.goBack();
   };
   return (
     <FormShell
