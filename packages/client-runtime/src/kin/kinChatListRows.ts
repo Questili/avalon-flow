@@ -202,7 +202,8 @@ export const kinChatsSettleAfterHours = (
 
 /**
  * The few chats on top and the rest settled. A chat stays up while unread, waiting, working,
- * younger than `settleAfterHours`, or in `keptUp` (so nothing moves under a finger). The main
+ * younger than `settleAfterHours`, or in `keptUp` (so nothing moves under a finger); an open
+ * task's chat too, so one just written in doesn't vanish, while a done task's settles at once. The main
  * agent is the host's `teamAgentId`, never matched by name.
  */
 export function kinChatListFold(
@@ -261,7 +262,7 @@ export function kinChatListFold(
       row.quietNew ||
       row.needsYou ||
       row.working ||
-      (row.chat.task === undefined && recent(row)) ||
+      recent(row) ||
       options.keptUp?.has(row.chat.chatId) === true
     );
   };

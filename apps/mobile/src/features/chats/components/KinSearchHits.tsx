@@ -45,7 +45,7 @@ export function KinSearchHits(props: {
     return props.quietWhenNone ? null : (
       <EmptyState variant="plain" {...kinSearchNothing(state.answered, props.scope)} />
     );
-  const hits = state.hits.map((hit) => kinSearchHit(hit, props.shell));
+  const hits = state.hits.map((hit) => kinSearchHit(hit, props.shell, state.answered));
   return (
     <View className={cn(state.loading && "opacity-60")}>
       {state.failed ? (
