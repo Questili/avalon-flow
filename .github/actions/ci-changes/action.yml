@@ -3,6 +3,8 @@ description: Decide which CI jobs a change needs. See .github/scripts/ci-changes
 outputs:
   tier:
     value: ${{ steps.detect.outputs.tier }}
+  github_scripts:
+    value: ${{ steps.detect.outputs.github_scripts }}
   test_mobile:
     value: ${{ steps.detect.outputs.test_mobile }}
   typecheck:

@@ -8,6 +8,7 @@ const root = path.resolve(__dirname, "../..");
 const INERT = [
   /^docs\//,
   /^\.(agents|cursor|vscode|devcontainer|macroscope|repos)\//,
+  /^\.github\/(workflows|actions|scripts)\//,
   /^[^/]+\.md$/,
   /^LICENSE$/,
 ];
@@ -22,6 +23,8 @@ const RUNS_EVERYTHING = [
 const EXTRA_OWNERS = [
   // Vite configs and tsconfigs of these apps import scripts/lib directly.
   [/^scripts\/lib\//, ["@t3tools/desktop", "@t3tools/mobile", "@t3tools/web", "t3"]],
+  // scripts/check-changed.ts imports ci-changes.cjs using these declarations.
+  [/^\.github\/scripts\/ci-changes\.d\.cts$/, ["@t3tools/scripts"]],
   // scripts/build-desktop-artifact.ts reads the GNOME extension manifest.
   [/^apps\/desktop\/gnome-extension\//, ["@t3tools/scripts"]],
   [/^native\/browser-secret\//, ["@t3tools/desktop"]],
@@ -62,7 +65,7 @@ const TEST_ONLY_DEPS = {
 const BUILD_ONLY_DEPS = { t3: ["@t3tools/web"] };
 
 const MOBILE_NATIVE =
-  /^apps\/mobile\/.*\.(swift|kt|kts)$|^apps\/mobile\/(\.swiftlint\.yml|detekt\.yml|\.editorconfig|Brewfile)$|^scripts\/mobile-native-static-check\.ts$|^package\.json$|^\.github\/workflows\/ci\.yml$|^\.github\/scripts\/ci-changes\.cjs$|^\.github\/actions\/ci-changes\//;
+  /^apps\/mobile\/.*\.(swift|kt|kts)$|^apps\/mobile\/(\.swiftlint\.yml|detekt\.yml|\.editorconfig|Brewfile)$|^scripts\/mobile-native-static-check\.ts$|^\.github\/actions\/mobile-native-static-analysis\/|^\.github\/scripts\/ci-changes\.cjs$|^\.github\/actions\/ci-changes\//;
 
 // Startup, migration, settlement, and sidebar paths that decide whether an upgraded user's
 // threads show after launch. Build runs scripts/smoke-desktop-app.ts for them, so they do not
@@ -124,8 +127,8 @@ function readWorkspace() {
 function ownersOf(file, packages) {
   const extra = EXTRA_OWNERS.flatMap(([pattern, names]) => (pattern.test(file) ? names : []));
   if (INERT.some((pattern) => pattern.test(file))) return extra;
-  // A manifest can change dependencies or versions other packages read.
-  if (path.posix.basename(file) === "package.json") return null;
+  // The root manifest governs workspace-wide tooling and scripts.
+  if (file === "package.json") return null;
   if (RUNS_EVERYTHING.some((pattern) => pattern.test(file))) return null;
   // scripts/build-desktop-artifact.test.ts reads the crates' sources.
   if (RUST.test(file)) return ["@t3tools/scripts", ...extra];
@@ -204,15 +207,18 @@ function decide(files, packages, full) {
 }
 
 const FULL_CI_PATHS = [
-  /(^|\/)(package\.json|pnpm-workspace\.yaml|\.npmrc|\.pnpmfile\.cjs|Cargo\.toml|Brewfile|Podfile|Gemfile|go\.mod|go\.sum|pyproject\.toml|requirements[^/]*\.txt|[^/]+\.gradle(\.kts)?|[^/]+\.versions\.toml)$/,
+  /^package\.json$/,
+  /(^|\/)(pnpm-workspace\.yaml|\.npmrc|\.pnpmfile\.cjs|Gemfile|go\.mod|go\.sum|pyproject\.toml|requirements[^/]*\.txt|[^/]+\.versions\.toml)$/,
   /(^|\/)([^/]+\.lock(file)?|[^/]+-lock\.(json|ya?ml)|bun\.lockb)$/,
   /^(patches\/|apps\/(mobile|web)\/deps\/)/,
-  /^\.github\/(workflows|actions|scripts)\//,
+  /^\.github\/(?:workflows\/ci\.yml$|actions\/(?:ci-changes|setup-ci-deps)\/|scripts\/ci-changes\.cjs$)/,
   /^scripts\/(test-cached\.ts|lib\/(cached-tests|sharded-tests)\.ts)$/,
   /^apps\/server\/src\/testUtils\/(weightedShardSequencer\.ts|shardWeights\.json|kinShardWeights\.json)$/,
   /(^|\/)migrations\//i,
   /^apps\/server\/src\/(persistence\/Migrations|kin\/persistence\/KinMigrations)\.ts$/,
 ];
+
+const GITHUB_SCRIPTS = /^\.github\/(?:scripts|workflows)\//;
 
 const RELEASE_SMOKE_INPUT =
   /^scripts\/(release-smoke|update-release-package-versions|resolve-nightly-release|merge-release-update-manifests|merge-update-manifests|lib\/(tagged-source-version|update-manifest))\.ts$|^packages\/shared\/src\/schemaJson\.ts$/;
@@ -249,10 +255,18 @@ function decideCI(changedFiles, packages, event) {
     (outputs.test &&
       (outputs.test_packages === "" ||
         outputs.test_packages.split(" ").includes("@t3tools/mobile")));
+  const githubScripts = full || files.some((file) => GITHUB_SCRIPTS.test(file));
+  const testWorkspace = full || (outputs.test && outputs.test_packages !== "@t3tools/mobile");
   const gates = {
     ...outputs,
     tier: full ? "full" : "fast",
-    test: full || (outputs.test && outputs.test_packages !== "@t3tools/mobile"),
+    github_scripts: githubScripts,
+    test: testWorkspace || githubScripts,
+    test_packages: testWorkspace
+      ? outputs.test_packages
+      : githubScripts
+        ? "none"
+        : outputs.test_packages,
     test_mobile: testMobile,
     rust: full || files.some((file) => RUST.test(file)),
     release_smoke: full || files.some((file) => RELEASE_SMOKE_INPUT.test(file)),
