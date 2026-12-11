@@ -1,5 +1,7 @@
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 
@@ -23,7 +25,10 @@ export interface ToolSpec {
 export interface ContextProvider<Ctx = unknown, E = never, R = never> {
   readonly id: string;
   readonly priority: number;
-  readonly requiredScopes?: ReadonlyArray<string> | undefined;
+  /** Explicit scopes required to admit this provider (pass `[]` for public providers). */
+  readonly requiredScopes: ReadonlyArray<string>;
+  /** When true, a failing `dynamicSlice` aborts assembly instead of being isolated in `failedProviderIds`. */
+  readonly required?: boolean | undefined;
   readonly staticPrefix?: ((ctx: Ctx) => Effect.Effect<string | undefined, E, R>) | undefined;
   readonly dynamicSlice?: ((ctx: Ctx) => Effect.Effect<string | undefined, E, R>) | undefined;
   readonly tools?: ((ctx: Ctx) => ReadonlyArray<ToolSpec>) | undefined;
@@ -49,6 +54,7 @@ export interface AssembledContext {
   readonly tools: ReadonlyArray<ToolSpec>;
   readonly admittedProviderIds: ReadonlyArray<string>;
   readonly omittedProviderIds: ReadonlyArray<string>;
+  readonly failedProviderIds: ReadonlyArray<string>;
   readonly staticSections: ReadonlyArray<AssembledSection>;
   readonly dynamicSections: ReadonlyArray<AssembledSection>;
   readonly staticTruncated: boolean;
@@ -70,6 +76,8 @@ export class ContextRegistry extends Context.Service<
   ContextRegistryShape<unknown, never, never>
 >()("t3/kin/runtime/ContextRegistry") {}
 
+const PROVIDER_ID_PATTERN = /^[a-z0-9_.-]+$/;
+
 const compareStrings = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 const compareProviders = (
@@ -78,15 +86,23 @@ const compareProviders = (
 ): number => (a.priority !== b.priority ? a.priority - b.priority : compareStrings(a.id, b.id));
 
 const hasAllScopes = (
-  requiredScopes: ReadonlyArray<string> | undefined,
+  requiredScopes: ReadonlyArray<string>,
   allowed: ReadonlySet<string>,
 ): boolean => {
-  if (requiredScopes === undefined || requiredScopes.length === 0) return true;
   for (const scope of requiredScopes) {
     if (!allowed.has(scope)) return false;
   }
   return true;
 };
+
+const toolSpecsEqual = (a: ToolSpec, b: ToolSpec): boolean =>
+  a.name === b.name &&
+  a.description === b.description &&
+  a.category === b.category &&
+  a.alwaysLoaded === b.alwaysLoaded;
+
+const sanitizeSectionContent = (text: string): string =>
+  text.replaceAll("<!--", "<!\\--").replaceAll("-->", "--\\>");
 
 const SECTION_SEPARATOR = "\n\n";
 
@@ -117,7 +133,8 @@ const renderSections = (
   let truncated = false;
 
   for (const candidate of candidates) {
-    const block = `## ${candidate.providerId}\n${candidate.text}`;
+    const body = sanitizeSectionContent(candidate.text);
+    const block = `<!-- section:${candidate.providerId} -->\n${body}\n<!-- /section:${candidate.providerId} -->`;
     const sepLen = parts.length === 0 ? 0 : SECTION_SEPARATOR.length;
     const remaining = maxChars - used - sepLen;
 
@@ -136,7 +153,7 @@ const renderSections = (
         truncated: false,
       });
     } else {
-      const clipped = cutText(block, remaining, { boundary: "codeUnit" });
+      const clipped = cutText(block, remaining);
       if (clipped.length > 0) {
         parts.push(clipped);
         used += sepLen + clipped.length;
@@ -169,22 +186,33 @@ export const makeContextRegistry = Effect.fn("ContextRegistry.make")(function* <
   const register = Effect.fn("ContextRegistry.register")(function* (
     provider: ContextProvider<Ctx, E, R>,
   ) {
-    if (provider.id.trim().length === 0) {
+    if (!PROVIDER_ID_PATTERN.test(provider.id)) {
       return yield* new ContextRegistryError({
-        reason: "Provider id must be a non-empty string",
+        reason: `Provider id "${provider.id}" must match /^[a-z0-9_.-]+$/`,
         providerId: provider.id,
       });
     }
-    const existing = yield* Ref.get(providersRef);
-    if (existing.has(provider.id)) {
+    if (!Number.isFinite(provider.priority)) {
+      return yield* new ContextRegistryError({
+        reason: `Provider "${provider.id}" priority must be a finite number`,
+        providerId: provider.id,
+      });
+    }
+
+    const duplicate = yield* Ref.modify(providersRef, (current) => {
+      if (current.has(provider.id)) {
+        return [true, current] as const;
+      }
+      const next = new Map(current);
+      next.set(provider.id, provider);
+      return [false, next] as const;
+    });
+    if (duplicate) {
       return yield* new ContextRegistryError({
         reason: `Provider "${provider.id}" is already registered`,
         providerId: provider.id,
       });
     }
-    const next = new Map(existing);
-    next.set(provider.id, provider);
-    yield* Ref.set(providersRef, next);
   });
 
   for (const provider of initialProviders) {
@@ -226,6 +254,7 @@ export const makeContextRegistry = Effect.fn("ContextRegistry.make")(function* <
 
     const staticCandidates: Array<SectionCandidate> = [];
     const dynamicCandidates: Array<SectionCandidate> = [];
+    const failedProviderIds: Array<string> = [];
     const toolMap = new Map<string, ToolSpec>();
 
     for (const provider of admitted) {
@@ -242,20 +271,35 @@ export const makeContextRegistry = Effect.fn("ContextRegistry.make")(function* <
       }
 
       if (provider.dynamicSlice !== undefined) {
-        const raw = yield* provider.dynamicSlice(input.context);
-        const trimmed = raw?.trim();
-        if (trimmed !== undefined && trimmed.length > 0) {
-          dynamicCandidates.push({
-            providerId: provider.id,
-            priority: provider.priority,
-            text: trimmed,
-          });
+        const exit = yield* Effect.exit(provider.dynamicSlice(input.context));
+        if (Exit.isFailure(exit)) {
+          if (Cause.hasInterruptsOnly(exit.cause) || provider.required === true) {
+            return yield* Effect.failCause(exit.cause);
+          }
+          failedProviderIds.push(provider.id);
+        } else {
+          const trimmed = exit.value?.trim();
+          if (trimmed !== undefined && trimmed.length > 0) {
+            dynamicCandidates.push({
+              providerId: provider.id,
+              priority: provider.priority,
+              text: trimmed,
+            });
+          }
         }
       }
 
       if (provider.tools !== undefined) {
         for (const tool of provider.tools(input.context)) {
-          if (!toolMap.has(tool.name)) {
+          const existing = toolMap.get(tool.name);
+          if (existing !== undefined) {
+            if (!toolSpecsEqual(existing, tool)) {
+              return yield* new ContextRegistryError({
+                reason: `Conflicting tool spec for "${tool.name}"`,
+                providerId: provider.id,
+              });
+            }
+          } else {
             toolMap.set(tool.name, tool);
           }
         }
@@ -272,6 +316,7 @@ export const makeContextRegistry = Effect.fn("ContextRegistry.make")(function* <
       tools,
       admittedProviderIds: admitted.map((provider) => provider.id),
       omittedProviderIds,
+      failedProviderIds,
       staticSections: renderedStatic.sections,
       dynamicSections: renderedDynamic.sections,
       staticTruncated: renderedStatic.truncated,

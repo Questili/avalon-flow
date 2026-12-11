@@ -1,7 +1,10 @@
+import { KinPersonQuietHours } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 
 import { DAY_MS, MINUTE_MS } from "../durations.ts";
+import { validZone } from "../triggers/quietHold.ts";
 
 export type NotificationPriority = "low" | "normal" | "urgent" | "critical";
 
@@ -41,6 +44,14 @@ export type NotificationDecision =
   | {
       readonly action: "rate_capped";
       readonly deliveryKey: string;
+    }
+  | {
+      readonly action: "invalid_zone";
+      readonly recipientZone: string;
+    }
+  | {
+      readonly action: "invalid_quiet_hours";
+      readonly quietHours: QuietHoursWindow;
     };
 
 export interface BatchCandidate<Payload = unknown> {
@@ -85,36 +96,68 @@ export interface CoalesceBatchResult<Payload = unknown> {
     readonly candidate: BatchCandidate<Payload>;
     readonly deliveryKey: string;
   }>;
+  readonly invalid: ReadonlyArray<{
+    readonly candidate: BatchCandidate<Payload>;
+    readonly reason: "invalid_zone" | "invalid_quiet_hours";
+  }>;
 }
 
-const parseClockMinutes = (hhmm: string): number => {
+export const MAX_COALESCE_ITEMS = 1_000;
+
+const HH_MM_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+const isKinPersonQuietHours = Schema.is(KinPersonQuietHours);
+
+const PRIORITY_RANK: Record<NotificationPriority, number> = {
+  critical: 0,
+  urgent: 1,
+  normal: 2,
+  low: 3,
+};
+
+const parseClockMinutes = (hhmm: string): number | undefined => {
+  if (!HH_MM_PATTERN.test(hhmm)) return undefined;
   const [hStr, mStr] = hhmm.split(":");
   return Number(hStr) * 60 + Number(mStr);
 };
 
-export const isValidIanaZone = (zone: string): boolean =>
-  Option.isSome(DateTime.makeZoned(0, { timeZone: zone }));
+export const isValidQuietHours = (
+  quietHours: QuietHoursWindow,
+): quietHours is KinPersonQuietHours =>
+  isKinPersonQuietHours(quietHours) &&
+  HH_MM_PATTERN.test(quietHours.from) &&
+  HH_MM_PATTERN.test(quietHours.to);
 
-const localDateInZone = (nowMs: number, recipientZone: string): string =>
-  DateTime.formatIsoDate(DateTime.makeZonedUnsafe(nowMs, { timeZone: recipientZone }));
+export const isValidIanaZone = (zone: string): boolean => validZone(zone) !== undefined;
+
+const localDateInZone = (nowMs: number, recipientZone: string): string => {
+  const zoned = DateTime.makeZoned(nowMs, { timeZone: recipientZone });
+  if (Option.isSome(zoned)) {
+    return DateTime.formatIsoDate(zoned.value);
+  }
+  return DateTime.formatIsoDate(DateTime.makeUnsafe(nowMs));
+};
 
 export const dailyDeliveryKey = (
   recipientId: string,
   itemKey: string,
   nowMs: number,
   recipientZone: string,
-): string => `${recipientId}::${itemKey}::${localDateInZone(nowMs, recipientZone)}`;
+): string => JSON.stringify([recipientId, itemKey, localDateInZone(nowMs, recipientZone)]);
 
 export const isInQuietHours = (
   nowMs: number,
   recipientZone: string,
   quietHours: QuietHoursWindow,
 ): boolean => {
+  if (!isValidIanaZone(recipientZone) || !isValidQuietHours(quietHours)) return false;
   const fromMin = parseClockMinutes(quietHours.from);
   const toMin = parseClockMinutes(quietHours.to);
-  if (fromMin === toMin) return false;
+  if (fromMin === undefined || toMin === undefined || fromMin === toMin) return false;
 
-  const parts = DateTime.toParts(DateTime.makeZonedUnsafe(nowMs, { timeZone: recipientZone }));
+  const zoned = DateTime.makeZoned(nowMs, { timeZone: recipientZone });
+  if (Option.isNone(zoned)) return false;
+
+  const parts = DateTime.toParts(zoned.value);
   const nowMin = parts.hour * 60 + parts.minute;
 
   return fromMin < toMin
@@ -122,24 +165,61 @@ export const isInQuietHours = (
     : nowMin >= fromMin || nowMin < toMin;
 };
 
-const zonedTimeOnDate = (
+/**
+ * Resolves a local wall time on `date` in `recipientZone` to chronological UTC epoch ms candidates:
+ * - Normal day: `[t]`
+ * - DST fall-back (ambiguous/repeated wall time): `[earlierMs, laterMs]`
+ * - DST spring-forward (nonexistent gap time): `[transitionInstantMs]` (exact start of the new offset)
+ */
+const resolveWallTimeInstants = (
   date: { readonly year: number; readonly month: number; readonly day: number },
-  hhmm: string,
+  totalMin: number,
   recipientZone: string,
-): number => {
-  const totalMin = parseClockMinutes(hhmm);
-  return DateTime.toEpochMillis(
-    DateTime.makeZonedUnsafe(
-      {
-        year: date.year,
-        month: date.month,
-        day: date.day,
-        hour: Math.floor(totalMin / 60),
-        minute: totalMin % 60,
-      },
-      { timeZone: recipientZone, adjustForTimeZone: true },
-    ),
-  );
+): ReadonlyArray<number> => {
+  const wallParts = {
+    year: date.year,
+    month: date.month,
+    day: date.day,
+    hour: Math.floor(totalMin / 60),
+    minute: totalMin % 60,
+  };
+  const earlierOpt = DateTime.makeZoned(wallParts, {
+    timeZone: recipientZone,
+    adjustForTimeZone: true,
+    disambiguation: "earlier",
+  });
+  const laterOpt = DateTime.makeZoned(wallParts, {
+    timeZone: recipientZone,
+    adjustForTimeZone: true,
+    disambiguation: "later",
+  });
+  if (Option.isNone(earlierOpt) || Option.isNone(laterOpt)) return [];
+
+  const earlierMs = DateTime.toEpochMillis(earlierOpt.value);
+  const laterMs = DateTime.toEpochMillis(laterOpt.value);
+  if (earlierMs === laterMs) return [earlierMs];
+
+  const earlierOffset = DateTime.zonedOffset(earlierOpt.value);
+  const laterOffset = DateTime.zonedOffset(laterOpt.value);
+
+  // Fall-back: offset decreased (e.g. -04:00 -> -05:00), so the wall time occurs twice.
+  if (earlierOffset > laterOffset) {
+    return [earlierMs, laterMs];
+  }
+
+  // Spring-forward: offset increased (e.g. -05:00 -> -04:00); binary search for exact transition minute.
+  let lo = Math.floor(earlierMs / MINUTE_MS);
+  let hi = Math.ceil(laterMs / MINUTE_MS);
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    const midZoned = DateTime.makeZoned(mid * MINUTE_MS, { timeZone: recipientZone });
+    if (Option.isSome(midZoned) && DateTime.zonedOffset(midZoned.value) === earlierOffset) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  return [lo * MINUTE_MS];
 };
 
 const nextQuietEndMs = (
@@ -147,23 +227,32 @@ const nextQuietEndMs = (
   recipientZone: string,
   quietHours: QuietHoursWindow,
 ): number => {
-  const currentParts = DateTime.toParts(
-    DateTime.makeZonedUnsafe(nowMs, { timeZone: recipientZone }),
-  );
+  const toMin = parseClockMinutes(quietHours.to);
+  const currentZoned = DateTime.makeZoned(nowMs, { timeZone: recipientZone });
+  if (toMin === undefined || Option.isNone(currentZoned)) {
+    return Math.ceil(nowMs / MINUTE_MS) * MINUTE_MS;
+  }
+
+  const currentParts = DateTime.toParts(currentZoned.value);
   // Step from local noon so 23-hour / 25-hour DST days never skip or repeat a calendar day.
-  let noonMs = zonedTimeOnDate(currentParts, "12:00", recipientZone);
+  let noonMs = resolveWallTimeInstants(currentParts, 12 * 60, recipientZone)[0] ?? nowMs;
 
   for (let step = 0; step < 3; step += 1) {
-    const dayParts = DateTime.toParts(
-      DateTime.makeZonedUnsafe(noonMs, { timeZone: recipientZone }),
-    );
-    let candidate = zonedTimeOnDate(dayParts, quietHours.to, recipientZone);
-    if (candidate > nowMs) {
-      // If DST spring-forward shifts the target minute inside quiet hours, step to the first open minute.
-      while (isInQuietHours(candidate, recipientZone, quietHours)) {
-        candidate += MINUTE_MS;
+    const dayZoned = DateTime.makeZoned(noonMs, { timeZone: recipientZone });
+    if (Option.isSome(dayZoned)) {
+      const dayParts = DateTime.toParts(dayZoned.value);
+      const candidates = resolveWallTimeInstants(dayParts, toMin, recipientZone);
+      for (const rawCandidate of candidates) {
+        if (rawCandidate > nowMs) {
+          let candidate = rawCandidate;
+          let guard = 0;
+          while (isInQuietHours(candidate, recipientZone, quietHours) && guard < 1_440) {
+            candidate += MINUTE_MS;
+            guard += 1;
+          }
+          return candidate;
+        }
       }
-      return candidate;
     }
     noonMs += DAY_MS;
   }
@@ -174,7 +263,15 @@ const nextQuietEndMs = (
 export const evaluateNotificationPolicy = (
   input: NotificationPolicyInput,
 ): NotificationDecision => {
-  const deliveryKey = dailyDeliveryKey(
+  if (!isValidIanaZone(input.recipientZone)) {
+    return { action: "invalid_zone", recipientZone: input.recipientZone };
+  }
+
+  if (input.quietHours !== undefined && !isValidQuietHours(input.quietHours)) {
+    return { action: "invalid_quiet_hours", quietHours: input.quietHours };
+  }
+
+  const nowDeliveryKey = dailyDeliveryKey(
     input.recipientId,
     input.itemKey,
     input.nowMs,
@@ -182,7 +279,7 @@ export const evaluateNotificationPolicy = (
   );
 
   if (input.orgPaused && input.priority !== "critical") {
-    return { action: "held_paused", deliveryKey };
+    return { action: "held_paused", deliveryKey: nowDeliveryKey };
   }
 
   const recent =
@@ -190,35 +287,64 @@ export const evaluateNotificationPolicy = (
       ? input.recentDeliveryKeys
       : new Set(input.recentDeliveryKeys);
 
-  if (input.priority !== "critical" && recent.has(deliveryKey)) {
-    return { action: "rate_capped", deliveryKey };
-  }
-
   if (
     input.quietHours !== undefined &&
     input.priority !== "urgent" &&
     input.priority !== "critical" &&
     isInQuietHours(input.nowMs, input.recipientZone, input.quietHours)
   ) {
+    const deliverAtMs = nextQuietEndMs(input.nowMs, input.recipientZone, input.quietHours);
+    // Count deferred notices against the local day they will actually be delivered.
+    const deferredDeliveryKey = dailyDeliveryKey(
+      input.recipientId,
+      input.itemKey,
+      deliverAtMs,
+      input.recipientZone,
+    );
+    if (recent.has(deferredDeliveryKey)) {
+      return { action: "rate_capped", deliveryKey: deferredDeliveryKey };
+    }
     return {
       action: "defer",
-      deliverAtMs: nextQuietEndMs(input.nowMs, input.recipientZone, input.quietHours),
-      deliveryKey,
+      deliverAtMs,
+      deliveryKey: deferredDeliveryKey,
       reason: "quiet_hours",
     };
   }
 
-  return { action: "deliver", deliveryKey };
+  if (input.priority !== "critical" && recent.has(nowDeliveryKey)) {
+    return { action: "rate_capped", deliveryKey: nowDeliveryKey };
+  }
+
+  return { action: "deliver", deliveryKey: nowDeliveryKey };
 };
 
 export const coalesceNotificationBatch = <Payload>(
   input: CoalesceBatchInput<Payload>,
 ): CoalesceBatchResult<Payload> => {
-  const windowMs = Math.max(1, input.batchWindowMs);
+  if (!Number.isFinite(input.batchWindowMs) || input.batchWindowMs <= 0) {
+    throw new RangeError(
+      `batchWindowMs must be a positive finite number, got ${String(input.batchWindowMs)}`,
+    );
+  }
+  if (input.candidates.length > MAX_COALESCE_ITEMS) {
+    throw new RangeError(
+      `candidates length (${input.candidates.length}) exceeds MAX_COALESCE_ITEMS (${MAX_COALESCE_ITEMS})`,
+    );
+  }
+
+  const windowMs = input.batchWindowMs;
   const windowStartMs = Math.floor(input.nowMs / windowMs) * windowMs;
   const windowEndMs = windowStartMs + windowMs;
 
+  // Evaluate highest-priority candidates first so critical items win over lower-priority
+  // duplicates of the same item in a single batch and every batch is priority-ordered.
+  const prioritized = input.candidates.toSorted(
+    (a, b) => PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority],
+  );
+
   const seenKeys = new Set(input.recentDeliveryKeys);
+  const batchKeys = new Set<string>();
   const deliverableMap = new Map<
     string,
     {
@@ -259,8 +385,12 @@ export const coalesceNotificationBatch = <Payload>(
     readonly candidate: BatchCandidate<Payload>;
     readonly deliveryKey: string;
   }> = [];
+  const invalid: Array<{
+    readonly candidate: BatchCandidate<Payload>;
+    readonly reason: "invalid_zone" | "invalid_quiet_hours";
+  }> = [];
 
-  for (const candidate of input.candidates) {
+  for (const candidate of prioritized) {
     const decision = evaluateNotificationPolicy({
       recipientId: candidate.recipientId,
       recipientZone: candidate.recipientZone,
@@ -272,6 +402,10 @@ export const coalesceNotificationBatch = <Payload>(
       recentDeliveryKeys: seenKeys,
     });
 
+    if (decision.action === "invalid_zone" || decision.action === "invalid_quiet_hours") {
+      invalid.push({ candidate, reason: decision.action });
+      continue;
+    }
     if (decision.action === "held_paused") {
       heldPaused.push({ candidate, deliveryKey: decision.deliveryKey });
       continue;
@@ -281,7 +415,14 @@ export const coalesceNotificationBatch = <Payload>(
       continue;
     }
 
+    // Prevent delivering the same item twice within one coalesced batch (even if both are critical).
+    if (batchKeys.has(decision.deliveryKey)) {
+      rateCapped.push({ candidate, deliveryKey: decision.deliveryKey });
+      continue;
+    }
+
     seenKeys.add(decision.deliveryKey);
+    batchKeys.add(decision.deliveryKey);
 
     if (decision.action === "deliver") {
       let bucket = deliverableMap.get(candidate.recipientId);
@@ -303,7 +444,7 @@ export const coalesceNotificationBatch = <Payload>(
         payload: candidate.payload,
       });
     } else {
-      const deferBucketKey = `${candidate.recipientId}::${decision.deliverAtMs}`;
+      const deferBucketKey = JSON.stringify([candidate.recipientId, decision.deliverAtMs]);
       const deferWindowStart = Math.floor(decision.deliverAtMs / windowMs) * windowMs;
       let bucket = deferredMap.get(deferBucketKey);
       if (bucket === undefined) {
@@ -331,5 +472,6 @@ export const coalesceNotificationBatch = <Payload>(
     deferredBatches: [...deferredMap.values()],
     heldPaused,
     rateCapped,
+    invalid,
   };
 };

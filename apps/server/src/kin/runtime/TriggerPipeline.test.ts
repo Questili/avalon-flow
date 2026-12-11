@@ -6,6 +6,8 @@ import * as TestClock from "effect/testing/TestClock";
 import {
   makeInMemoryDedupeStore,
   makeTriggerPipeline,
+  MAX_BATCH_SIZE,
+  TriggerBatchError,
   TriggerDeliveryError,
   TriggerPipeline,
   type EvaluatedNotification,
@@ -17,10 +19,12 @@ const toIso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 
 interface TestPayload {
   readonly subject: string;
+  readonly itemKey?: string | undefined;
   readonly skip?: boolean | undefined;
   readonly orgPaused?: boolean | undefined;
   readonly zone?: string | undefined;
   readonly quietHours?: { readonly from: string; readonly to: string } | undefined;
+  readonly failDelivery?: boolean | undefined;
 }
 
 const makeEvent = (
@@ -43,7 +47,7 @@ const defaultEvaluate = (
       : {
           recipientId: "owner-1",
           recipientZone: event.payload.zone ?? "UTC",
-          itemKey: event.dedupeKey,
+          itemKey: event.payload.itemKey ?? event.dedupeKey,
           priority: "normal",
           quietHours: event.payload.quietHours,
           orgPaused: event.payload.orgPaused ?? false,
@@ -52,95 +56,193 @@ const defaultEvaluate = (
   );
 
 describe("TriggerPipeline", () => {
-  it.effect("enforces idempotent dedupe when the same trigger fires twice", () =>
+  it.effect(
+    "enforces atomic dedupe under concurrent calls for same dedupeKey or same deliveryKey",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(at("2026-11-16T10:00:00Z"));
+        const dedupeStore = yield* makeInMemoryDedupeStore();
+        const delivered: Array<{ readonly eventId: string; readonly deliveryKey: string }> = [];
+
+        const pipeline = makeTriggerPipeline({
+          evaluate: defaultEvaluate,
+          dedupeStore,
+          sink: {
+            deliver: (event, _notification, _atMs, deliveryKey) =>
+              Effect.gen(function* () {
+                yield* Effect.yieldNow;
+                delivered.push({ eventId: event.id, deliveryKey });
+              }),
+          },
+        });
+
+        // Concurrent calls with the exact same (orgId, dedupeKey) -> exactly 1 delivery.
+        const sameDedupeOutcomes = yield* Effect.all(
+          [
+            pipeline.process(makeEvent({ id: "evt-a", dedupeKey: "same-key" })),
+            pipeline.process(makeEvent({ id: "evt-b", dedupeKey: "same-key" })),
+            pipeline.process(makeEvent({ id: "evt-c", dedupeKey: "same-key" })),
+          ],
+          { concurrency: "unbounded" },
+        );
+
+        assert.strictEqual(sameDedupeOutcomes.filter((o) => o.status === "delivered").length, 1);
+        assert.strictEqual(sameDedupeOutcomes.filter((o) => o.status === "deduped").length, 2);
+        assert.strictEqual(delivered.length, 1);
+
+        // Concurrent calls with DIFFERENT dedupeKeys for the same (recipient, item, day) -> exactly 1 delivery.
+        const sameItemOutcomes = yield* Effect.all(
+          [
+            pipeline.process(
+              makeEvent({
+                id: "evt-item-1",
+                dedupeKey: "source-a:invoice-42",
+                payload: { subject: "Invoice 42", itemKey: "invoice:42" },
+              }),
+            ),
+            pipeline.process(
+              makeEvent({
+                id: "evt-item-2",
+                dedupeKey: "source-b:invoice-42",
+                payload: { subject: "Invoice 42", itemKey: "invoice:42" },
+              }),
+            ),
+          ],
+          { concurrency: "unbounded" },
+        );
+
+        assert.strictEqual(sameItemOutcomes.filter((o) => o.status === "delivered").length, 1);
+        assert.strictEqual(sameItemOutcomes.filter((o) => o.status === "deduped").length, 1);
+        assert.strictEqual(delivered.length, 2);
+      }),
+  );
+
+  it.effect("isolates dedupe keys across organizations", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(at("2026-11-16T10:00:00Z"));
       const dedupeStore = yield* makeInMemoryDedupeStore();
-      const delivered: Array<string> = [];
+      const deliveredOrgs: Array<string> = [];
 
       const pipeline = makeTriggerPipeline({
         evaluate: defaultEvaluate,
         dedupeStore,
         sink: {
-          deliver: (_event, notification) =>
+          deliver: (event) =>
             Effect.sync(() => {
-              delivered.push(notification.body);
+              deliveredOrgs.push(event.orgId);
             }),
         },
       });
 
-      const first = yield* pipeline.process(makeEvent({ id: "evt-1" }));
-      const second = yield* pipeline.process(makeEvent({ id: "evt-2" }));
+      const orgA = yield* pipeline.process(
+        makeEvent({ id: "evt-org-a", orgId: "org-a", dedupeKey: "shared-key" }),
+      );
+      const orgB = yield* pipeline.process(
+        makeEvent({ id: "evt-org-b", orgId: "org-b", dedupeKey: "shared-key" }),
+      );
 
-      assert.strictEqual(first.status, "delivered");
-      assert.strictEqual(second.status, "deduped");
-      assert.deepStrictEqual(delivered, ["schedule: Morning brief"]);
+      assert.strictEqual(orgA.status, "delivered");
+      assert.strictEqual(orgB.status, "delivered");
+      assert.deepStrictEqual(deliveredOrgs, ["org-a", "org-b"]);
     }),
   );
 
-  it.effect("delivers once during downtime catch-up across mixed trigger sources", () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(at("2026-11-16T14:00:00Z"));
-      const dedupeStore = yield* makeInMemoryDedupeStore();
-      const delivered: Array<string> = [];
+  it.effect(
+    "delivers once during downtime catch-up and isolates invalid zones and failures per event",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(at("2026-11-16T14:00:00Z"));
+        const dedupeStore = yield* makeInMemoryDedupeStore();
+        const delivered: Array<string> = [];
 
-      const pipeline = makeTriggerPipeline({
-        evaluate: defaultEvaluate,
-        dedupeStore,
-        sink: {
-          deliver: (_event, notification) =>
-            Effect.sync(() => {
-              delivered.push(notification.body);
-            }),
-        },
-      });
+        const pipeline = makeTriggerPipeline({
+          evaluate: defaultEvaluate,
+          dedupeStore,
+          sink: {
+            deliver: (event, notification) =>
+              event.payload.failDelivery
+                ? Effect.fail(
+                    new TriggerDeliveryError({
+                      eventId: event.id,
+                      orgId: event.orgId,
+                      reason: "boom",
+                    }),
+                  )
+                : Effect.sync(() => {
+                    delivered.push(notification.body);
+                  }),
+          },
+        });
 
-      const catchUpBatch: ReadonlyArray<SourceEvent<TestPayload>> = [
-        makeEvent({
-          id: "e1",
-          kind: "mail",
-          dedupeKey: "mail:thread-42",
-          occurredAtMs: at("2026-11-16T11:00:00Z"),
-          payload: { subject: "Client reply" },
-        }),
-        makeEvent({
-          id: "e2",
-          kind: "mail",
-          dedupeKey: "mail:thread-42",
-          occurredAtMs: at("2026-11-16T11:05:00Z"),
-          payload: { subject: "Client reply (redelivery)" },
-        }),
-        makeEvent({
-          id: "e3",
-          kind: "github",
-          dedupeKey: "gh:pr-99:ready",
-          occurredAtMs: at("2026-11-16T12:00:00Z"),
-          payload: { subject: "PR 99 ready" },
-        }),
-        makeEvent({
-          id: "e4",
-          kind: "watchdog",
-          dedupeKey: "watchdog:noop",
-          occurredAtMs: at("2026-11-16T12:30:00Z"),
-          payload: { subject: "Healthy", skip: true },
-        }),
-        makeEvent({
-          id: "e5",
-          kind: "record_change",
-          dedupeKey: "record:inv-7",
-          occurredAtMs: at("2026-11-16T13:00:00Z"),
-          payload: { subject: "Invoice paid", orgPaused: true },
-        }),
-      ];
+        const catchUpBatch: ReadonlyArray<SourceEvent<TestPayload>> = [
+          makeEvent({
+            id: "e-bad-zone",
+            kind: "mail",
+            dedupeKey: "mail:bad-zone",
+            payload: { subject: "Bad zone", zone: "Mars/Base" },
+          }),
+          makeEvent({
+            id: "e1",
+            kind: "mail",
+            dedupeKey: "mail:thread-42",
+            occurredAtMs: at("2026-11-16T11:00:00Z"),
+            payload: { subject: "Client reply" },
+          }),
+          makeEvent({
+            id: "e2",
+            kind: "mail",
+            dedupeKey: "mail:thread-42",
+            occurredAtMs: at("2026-11-16T11:05:00Z"),
+            payload: { subject: "Client reply (redelivery)" },
+          }),
+          makeEvent({
+            id: "e-fail",
+            kind: "github",
+            dedupeKey: "gh:pr-fail",
+            payload: { subject: "Transient failure", failDelivery: true },
+          }),
+          makeEvent({
+            id: "e3",
+            kind: "github",
+            dedupeKey: "gh:pr-99:ready",
+            occurredAtMs: at("2026-11-16T12:00:00Z"),
+            payload: { subject: "PR 99 ready" },
+          }),
+          makeEvent({
+            id: "e4",
+            kind: "watchdog",
+            dedupeKey: "watchdog:noop",
+            occurredAtMs: at("2026-11-16T12:30:00Z"),
+            payload: { subject: "Healthy", skip: true },
+          }),
+          makeEvent({
+            id: "e5",
+            kind: "record_change",
+            dedupeKey: "record:inv-7",
+            occurredAtMs: at("2026-11-16T13:00:00Z"),
+            payload: { subject: "Invoice paid", orgPaused: true },
+          }),
+        ];
 
-      const outcomes = yield* pipeline.processBatch(catchUpBatch);
+        const outcomes = yield* pipeline.processBatch(catchUpBatch);
 
-      assert.deepStrictEqual(
-        outcomes.map((o) => o.status),
-        ["delivered", "deduped", "delivered", "skipped", "held_paused"],
-      );
-      assert.deepStrictEqual(delivered, ["mail: Client reply", "github: PR 99 ready"]);
-    }),
+        assert.deepStrictEqual(
+          outcomes.map((o) => o.status),
+          ["skipped", "delivered", "deduped", "failed", "delivered", "skipped", "held_paused"],
+        );
+        if (outcomes[0]?.status === "skipped") {
+          assert.strictEqual(outcomes[0].reason, "invalid_zone");
+        }
+        assert.deepStrictEqual(delivered, ["mail: Client reply", "github: PR 99 ready"]);
+
+        // Rejects batches larger than MAX_BATCH_SIZE with TriggerBatchError.
+        const oversized = Array.from({ length: MAX_BATCH_SIZE + 1 }, (_, i) =>
+          makeEvent({ id: `evt-${i}`, dedupeKey: `k-${i}` }),
+        );
+        const batchErr = yield* Effect.flip(pipeline.processBatch(oversized));
+        assert.instanceOf(batchErr, TriggerBatchError);
+        assert.strictEqual(batchErr.batchSize, MAX_BATCH_SIZE + 1);
+      }),
   );
 
   it.effect("defers quiet-hours notifications with exact deliverAtMs and delivers once awake", () =>
@@ -183,7 +285,7 @@ describe("TriggerPipeline", () => {
         assert.strictEqual(toIso(first.deliverAtMs), "2026-11-17T02:30:00.000Z");
         assert.deepStrictEqual(deferred, [first.deliverAtMs]);
 
-        // Advance clock to exact deliverAtMs; since deferral did not mark dedupe delivered, it now delivers.
+        // Advance clock to exact deliverAtMs; since deferral did not claim dedupe, it now delivers.
         yield* TestClock.setTime(first.deliverAtMs);
       }
 
@@ -197,7 +299,39 @@ describe("TriggerPipeline", () => {
     }),
   );
 
-  it.effect("does NOT mark dedupe key as delivered when the delivery sink fails", () =>
+  it.effect("enforces isOrgPaused even when a rule omits orgPaused", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(at("2026-11-16T10:00:00Z"));
+      const dedupeStore = yield* makeInMemoryDedupeStore();
+      const delivered: Array<string> = [];
+
+      const pipeline = makeTriggerPipeline({
+        evaluate: defaultEvaluate,
+        dedupeStore,
+        isOrgPaused: (orgId) => Effect.succeed(orgId === "org-paused"),
+        sink: {
+          deliver: (_event, notification) =>
+            Effect.sync(() => {
+              delivered.push(notification.body);
+            }),
+        },
+      });
+
+      const outcome = yield* pipeline.process(
+        makeEvent({
+          id: "evt-paused",
+          orgId: "org-paused",
+          dedupeKey: "paused:1",
+          payload: { subject: "Rule forgot orgPaused", orgPaused: false },
+        }),
+      );
+
+      assert.strictEqual(outcome.status, "held_paused");
+      assert.deepStrictEqual(delivered, []);
+    }),
+  );
+
+  it.effect("releases claim on typed delivery failure so retry succeeds", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(at("2026-11-16T10:00:00Z"));
       const dedupeStore = yield* makeInMemoryDedupeStore();
@@ -230,14 +364,14 @@ describe("TriggerPipeline", () => {
       const err = yield* Effect.flip(pipeline.process(event));
       assert.instanceOf(err, TriggerDeliveryError);
       assert.strictEqual(attempts, 1);
-      assert.isFalse(yield* dedupeStore.hasDelivered(event.orgId, event.dedupeKey));
+      assert.isFalse(yield* dedupeStore.isClaimed(event.orgId, event.dedupeKey));
 
       // Retry after downstream recovers: must deliver cleanly, not be falsely deduped!
       shouldFail = false;
       const recovered = yield* pipeline.process(event);
       assert.strictEqual(recovered.status, "delivered");
       assert.strictEqual(attempts, 2);
-      assert.isTrue(yield* dedupeStore.hasDelivered(event.orgId, event.dedupeKey));
+      assert.isTrue(yield* dedupeStore.isClaimed(event.orgId, event.dedupeKey));
 
       // Subsequent duplicate is now deduped (also verified through TriggerPipeline service tag).
       const svcPipeline = makeTriggerPipeline({
