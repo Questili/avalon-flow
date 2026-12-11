@@ -31,6 +31,7 @@ import { useConnectionController } from "../../connection/useConnectionControlle
 import type { KinPushLeave } from "../notifications/kinPushRegistration";
 import { kinLeavingAtom, kinLetGo } from "./kinLeaving";
 import { kinCachedOrgsAtom, kinClient } from "./kinClient";
+import { useKinHostAt } from "./useKinHost";
 
 // Past this the supervisor is still backing off, so the button stops claiming an attempt.
 const RECONNECT_WAIT = Duration.seconds(20);
@@ -88,6 +89,44 @@ export function useKinReconnect(environmentId: EnvironmentId | null): {
     });
   };
   return { status, reconnect };
+}
+
+/**
+ * A page's Try again: off the host, it first reconnects as the Offline notice's Reconnect does,
+ * then reads again, so a retry after the host is back doesn't wait out the supervisor's backoff.
+ */
+export function useKinRetry(environmentId: EnvironmentId): {
+  readonly retry: (read: () => void) => void;
+  /** Reconnecting for a Try again: show it busy; another tap meanwhile does nothing. */
+  readonly reconnecting: boolean;
+} {
+  const run = useAtomCommand(kinReconnect, { reportFailure: false });
+  const host = useKinHostAt(environmentId);
+  const connected = host._tag === "host" && host.connected;
+  const [reconnecting, setReconnecting] = useState(false);
+  // A second tap in the same tick, before the busy state renders, and a screen left meanwhile.
+  const inFlight = useRef(false);
+  const mounted = useRef(true);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- marks the screen gone, so a reconnect that ends after it reads nothing
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const retry = (read: () => void) => {
+    if (inFlight.current) return;
+    if (connected) return read();
+    inFlight.current = true;
+    setReconnecting(true);
+    void run(environmentId).then(() => {
+      inFlight.current = false;
+      if (!mounted.current) return;
+      setReconnecting(false);
+      read();
+    });
+  };
+  return { retry, reconnecting };
 }
 
 /** A computer this phone holds, with the team and person Kin last knew there. */

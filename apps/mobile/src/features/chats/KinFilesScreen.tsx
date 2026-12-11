@@ -76,6 +76,7 @@ import {
   useKinFilesSearch,
 } from "./state/useKinFiles";
 import { useKinHostAt } from "./state/useKinHost";
+import { useKinRetry } from "./state/useKinReconnect";
 import { useKinWorkDirectory, type KinWorkTarget } from "./state/useKinWork";
 import { useKinBottomInset } from "./components/KinScrollView";
 import { kinTabActions, kinTabBar, kinTabFoot, useKinTab } from "./components/KinTab";
@@ -221,7 +222,8 @@ export function KinFilesPage(
       ? done
       : null;
 
-  const refresh = () => appAtomRegistry.refresh(listAtom);
+  const { retry, reconnecting } = useKinRetry(environmentId);
+  const refresh = () => retry(() => appAtomRegistry.refresh(listAtom));
   const report = (outcome: KinFilesOutcome) => setProblem(kinFilesReportDone(props, outcome));
   const push = (params: Omit<KinFilesParams, "environmentId" | "orgId">) => {
     found.clear();
@@ -391,6 +393,7 @@ export function KinFilesPage(
         title={m(trash ? KIN_FILES.trashLoadFailed : KIN_FILES.loadFailed)}
         cause={result.cause}
         onRetry={refresh}
+        retrying={reconnecting}
       />
     ) : listed === null ? (
       <KinWorkLoading label={m(KIN_FILES.loading)} />

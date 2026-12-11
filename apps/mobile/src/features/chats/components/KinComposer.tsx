@@ -9,7 +9,8 @@ import {
 import { useNavigation } from "@react-navigation/native";
 import { AsyncResult } from "effect/reactivity";
 import * as Haptics from "expo-haptics";
-import { useEffect, useImperativeHandle, useState, type Ref, type RefObject } from "react";
+import { kinSentWords, kinUnsentChange, type KinSentWords } from "../state/kinUnsentText";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject } from "react";
 import { Platform, Pressable, View } from "react-native";
 
 import { ComposerAttachmentStrip } from "../../../components/ComposerAttachmentStrip";
@@ -221,8 +222,13 @@ export function KinComposer({
     Math.ceil(Math.min(maxContentHeight, contentHeight)) + 2 * EDITOR_INSET,
   );
   const [selection, setSelection] = useState<ComposerEditorSelection>({ start: 0, end: 0 });
+  // What the last send took from the box, until the field shows it gone: Android's field drops a
+  // value set while it holds newer keys, so its next change may still start with the sent words.
+  const sentPrefix = useRef<KinSentWords | null>(null);
   // Text and caret land in one render, so the native editor never keeps a caret at 0.
   const write = (text: string, caret: number) => {
+    // Words the app puts in the box are no field's leftover.
+    sentPrefix.current = null;
     setComposerDraftText(draftKey, text);
     setSelection({ start: caret, end: caret });
     editorRef.current?.focus();
@@ -272,6 +278,7 @@ export function KinComposer({
   const canAttach =
     useAtomValue(kinClient.send.permissionAtom(props.environmentId)) && serverConfig !== null;
   const [sending, setSending] = useState(false);
+  const sendQueue = useRef<Promise<unknown>>(Promise.resolve());
   // The text a wait was refused for, and why: said until the box changes.
   const [refused, setRefused] = useState<{ readonly text: string; readonly why: string } | null>(
     null,
@@ -461,24 +468,47 @@ export function KinComposer({
         return;
       }
     }
-    const attachments = await uploadedAttachments(snapshot.attachments);
-    if (attachments === null) return;
-    props.onSending();
     const held = appAtomRegistry.get(pendingAtom);
-    setSending(true);
-    const outcome = await sendKinDraft(
-      draftKey,
-      snapshot,
-      () =>
-        kinOutbox.enqueue({
-          environmentId: props.environmentId,
-          chatId: props.chatId,
-          body,
-          attachments,
-          ...(held === null ? {} : { refs: [held.ref] }),
-        }),
-      kinOutbox.discard,
-    ).finally(() => setSending(false));
+    // Words alone go at once: the box empties in the tap that sent them, so a second tap finds it
+    // empty, nothing typed next is locked out, and each send queues behind the one before.
+    const wordsOnly = snapshot.attachments.length === 0;
+    if (wordsOnly) {
+      clearComposerDraftContent(draftKey);
+      sentPrefix.current = kinSentWords(snapshot.text);
+      props.onSending();
+    }
+    const attachments = wordsOnly ? [] : await uploadedAttachments(snapshot.attachments);
+    if (attachments === null) return;
+    if (!wordsOnly) {
+      props.onSending();
+      setSending(true);
+    }
+    const enqueue = () =>
+      sendKinDraft(
+        draftKey,
+        snapshot,
+        () =>
+          kinOutbox.enqueue({
+            environmentId: props.environmentId,
+            chatId: props.chatId,
+            body,
+            attachments,
+            ...(held === null ? {} : { refs: [held.ref] }),
+          }),
+        kinOutbox.discard,
+        wordsOnly,
+      );
+    const queued = sendQueue.current.then(enqueue);
+    sendQueue.current = queued.catch(() => undefined);
+    const outcome = await queued.finally(() => {
+      if (!wordsOnly) setSending(false);
+    });
+    if (outcome !== "sent" && wordsOnly) {
+      // Not sent: its words go back in the box, ahead of anything typed since.
+      sentPrefix.current = null;
+      const restored = restoredDraft(draftKey, snapshot.text);
+      setComposerDraftText(draftKey, restored);
+    }
     if (outcome === "notSaved")
       return setRefused({ text: snapshot.text, why: KIN_COMPOSER_COPY.notSaved });
     if (outcome === "refused") return;
@@ -637,7 +667,15 @@ export function KinComposer({
                 onPasteImages={
                   canAttach ? (uris) => void attach.onNativePasteImages(uris) : undefined
                 }
-                onChangeText={(text) => setComposerDraftText(draftKey, text)}
+                onChangeText={(text) => {
+                  const change = kinUnsentChange(
+                    text,
+                    sentPrefix.current,
+                    Platform.OS === "android",
+                  );
+                  sentPrefix.current = change.sent;
+                  setComposerDraftText(draftKey, change.text);
+                }}
                 onFocus={() => props.onFocusChange?.(true)}
                 onBlur={() => props.onFocusChange?.(false)}
                 contentInsetVertical={EDITOR_INSET}

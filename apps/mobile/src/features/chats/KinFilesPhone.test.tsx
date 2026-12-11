@@ -30,6 +30,10 @@ const { state } = vi.hoisted(() => ({
     answer: null as unknown,
     shared: [] as Array<string>,
     viewed: [] as Array<string>,
+    fileText: "" as string,
+    shareSays: null as string | null,
+    reconnected: 0,
+    reconnecting: false,
     done: null as unknown,
     undoAsks: false,
     undoPlans: [] as Array<string | undefined>,
@@ -121,7 +125,7 @@ vi.mock("./state/useKinFiles", async () => {
     kinFilesFetchLocal: async () => state.local,
     kinFilesShare: async (input: { readonly file: { readonly name: string } }) => {
       state.shared.push(input.file.name);
-      return null;
+      return state.shareSays;
     },
     kinFilesPick: async () => ({ drafts: [], error: null }),
     kinFilesReleaseUploads: async () => {},
@@ -170,6 +174,16 @@ vi.mock("./state/useKinWork", () => ({
   }),
 }));
 vi.mock("./state/useKinHost", () => ({ useKinHostAt: () => state.host }));
+// As the chat's Reconnect: off the host, a retry reconnects first, then reads.
+vi.mock("./state/useKinReconnect", () => ({
+  useKinRetry: () => ({
+    retry: (read: () => void) => {
+      if (state.host.connected !== true) state.reconnected += 1;
+      read();
+    },
+    reconnecting: state.reconnecting,
+  }),
+}));
 vi.mock("./state/kinChatOnly", () => ({ kinPlacesAtom: () => ({ read: "places" }) }));
 vi.mock("./state/useKinMoney", () => ({
   useKinLists: () => ({ state: state.lists, refresh: () => {} }),
@@ -236,7 +250,7 @@ vi.mock("../../components/ui/FilePreviewModal", () => ({
 }));
 vi.mock("../../components/ui/ListRow", () => ({
   ListRow: (props: Props) => (
-    <button type="button" data-row="" onClick={press(props)}>
+    <button type="button" data-row="" disabled={props.disabled === true} onClick={press(props)}>
       {String(props.label)}
     </button>
   ),
@@ -266,7 +280,20 @@ vi.mock("../../components/ui/ListSection", () => ({
 }));
 vi.mock("../../components/ui/Menu", () => ({ Menu: () => null }));
 vi.mock("../../components/ui/Notice", () => ({
-  Notice: ({ message }: Props) => <p role="alert">{String(message)}</p>,
+  Notice: ({ message, action }: Props) => (
+    <>
+      <p role="alert">{String(message)}</p>
+      {action === undefined ? null : (
+        <button
+          type="button"
+          disabled={(action as { pending?: boolean }).pending === true}
+          onClick={(action as { onPress: () => void }).onPress}
+        >
+          {(action as { label: string }).label}
+        </button>
+      )}
+    </>
+  ),
 }));
 vi.mock("../../components/ui/ScreenContent", () => ({
   ScreenContent: ({ children }: Props) => <div>{children}</div>,
@@ -300,6 +327,18 @@ vi.mock("./components/KinTasksUndoToast", () => ({
         Undo
       </button>
     ),
+}));
+vi.mock("expo-file-system", () => ({
+  File: class {
+    text = async () => state.fileText;
+  },
+}));
+vi.mock("../../native/SelectableMarkdownText", () => ({
+  SelectableMarkdownText: ({ markdown }: Props) => <div data-markdown="">{String(markdown)}</div>,
+}));
+vi.mock("../../native/useOpenPullRequest", () => ({ useOpenPullRequest: () => async () => {} }));
+vi.mock("../files/FileMarkdownPreview", () => ({
+  useMarkdownPreviewStyles: () => ({ nativeTextStyle: {} }),
 }));
 vi.mock("./components/KinWorkPieces", () => ({
   KinWorkLoading: ({ label }: Props) => <p data-loading="">{String(label)}</p>,
@@ -373,6 +412,10 @@ afterEach(async () => {
   state.answer = null;
   state.shared = [];
   state.viewed = [];
+  state.fileText = "";
+  state.shareSays = null;
+  state.reconnected = 0;
+  state.reconnecting = false;
   state.done = null;
   state.undoAsks = false;
   state.undoPlans = [];
@@ -558,6 +601,214 @@ describe("a file opened on the phone", () => {
   });
 });
 
+describe("a text file opened on the phone", () => {
+  const open = async (name: string, mimeType: string, words: string) => {
+    state.item = {
+      item: item({ name }),
+      path: [],
+      open: { url: "/api/kin/files/org-1/F-2", name, mimeType, bytes: words.length },
+    };
+    state.lines = { changes: [line({ id: "b0/make/F-2", batchId: "b0", op: "make" })] };
+    state.local = { uri: "file:///cache/F-2", dispose: () => {} };
+    state.fileText = words;
+    const screen = await render(
+      <KinFileScreen
+        route={{ params: { environmentId: "env-1", orgId: "org-1", file: "F-2" } } as never}
+      />,
+    );
+    await act(async () => {});
+    return screen;
+  };
+
+  // The Android walk: an agent's .md and an uploaded .txt showed only a row that handed the file
+  // to another app, or to none.
+  it("shows an agent's Markdown on its page as a doc reads, with no row that hands it away", async () => {
+    const screen = await open("Kickoff brief.md", "text/markdown", "# Kickoff\n\nGoals.");
+    expect(screen.querySelector("[data-markdown]")?.textContent).toBe("# Kickoff\n\nGoals.");
+    expect([...screen.querySelectorAll("button")].map((one) => one.textContent)).not.toContain(
+      "Kickoff brief.md",
+    );
+    expect(state.viewed).toEqual([]);
+  });
+
+  // The review: a 10 MB log became one string and one block of text on the page.
+  it("reads only as much as T3's own text preview; a longer file keeps its row", async () => {
+    state.item = {
+      item: item({ name: "server.log" }),
+      path: [],
+      open: {
+        url: "/api/kin/files/org-1/F-2",
+        name: "server.log",
+        mimeType: "text/plain",
+        bytes: 2 * 1024 * 1024,
+      },
+    };
+    state.lines = { changes: [line({ id: "b0/make/F-2", batchId: "b0", op: "make" })] };
+    state.local = { uri: "file:///cache/F-2", dispose: () => {} };
+    state.fileText = "never read";
+    const screen = await render(
+      <KinFileScreen
+        route={{ params: { environmentId: "env-1", orgId: "org-1", file: "F-2" } } as never}
+      />,
+    );
+    await act(async () => {});
+    expect(screen.textContent).not.toContain("never read");
+    expect([...screen.querySelectorAll("button")].map((one) => one.textContent)).toContain(
+      "server.log",
+    );
+  });
+
+  it("shows a plain text file's words as written, whatever its label", async () => {
+    const screen = await open("meeting-notes.txt", "application/octet-stream", "# not a heading\n");
+    expect(screen.querySelector("[data-markdown]")).toBeNull();
+    expect(screen.textContent).toContain("# not a heading");
+    expect(state.viewed).toEqual([]);
+  });
+});
+
+describe("a picture too large to show, opened on the phone", () => {
+  const huge = async () => {
+    const { AsyncResult } = await import("effect/reactivity");
+    const open = {
+      url: "/api/kin/files/org-1/F-2",
+      name: "site-scan.png",
+      mimeType: "image/png",
+      bytes: 30 * 1024 * 1024,
+    };
+    state.item = { item: item({ name: "site-scan.png" }), path: [], open };
+    state.lines = { changes: [line({ id: "b0/make/F-2", batchId: "b0", op: "make" })] };
+    state.answer = AsyncResult.success({ open });
+    return render(
+      <KinFileScreen
+        route={{ params: { environmentId: "env-1", orgId: "org-1", file: "F-2" } } as never}
+      />,
+    );
+  };
+
+  // The Android walk: a 29 MB picture showed no picture and no words, and a failed save had only ×.
+  // The Android walk: the file page had two identical Share buttons, in the bar and on the page.
+  it("offers Share or save once", async () => {
+    const screen = await huge();
+    const shares = [...screen.querySelectorAll("button")].filter(
+      (one) => one.textContent === "Share or save",
+    );
+    expect(shares).toHaveLength(1);
+  });
+
+  it("says it's too large to show here, beside Share or save", async () => {
+    const screen = await huge();
+    expect(screen.querySelector("[data-picture]")).toBeNull();
+    expect(screen.textContent).toContain("This file is too large to show here.");
+    expect(screen.textContent).toContain("Share or save");
+  });
+
+  it("offers Try again when saving fails, and trying again shares it", async () => {
+    const screen = await huge();
+    state.shareSays = "Couldn't open that file.";
+    await click(screen, "Share or save");
+    expect(screen.querySelector("[role=alert]")?.textContent).toBe("Couldn't open that file.");
+    state.shareSays = null;
+    await click(screen, "Try again");
+    expect(state.shared).toEqual(["site-scan.png", "site-scan.png"]);
+    expect(screen.querySelector("[role=alert]")).toBeNull();
+  });
+});
+
+describe("a large file of any kind, opened on the phone", () => {
+  // The iPhone walk: a 29 MB text file went straight to the system viewer and hung a minute.
+  it("is never fetched to be shown: it says so and its row shares it", async () => {
+    const { AsyncResult } = await import("effect/reactivity");
+    const open = {
+      url: "/api/kin/files/org-1/F-2",
+      name: "server.log.txt",
+      mimeType: "text/plain",
+      bytes: 29 * 1024 * 1024,
+    };
+    state.item = { item: item({ name: "server.log.txt" }), path: [], open };
+    state.lines = { changes: [line({ id: "b0/make/F-2", batchId: "b0", op: "make" })] };
+    state.answer = AsyncResult.success({ open });
+    state.local = { uri: "file:///cache/F-2", dispose: () => {} };
+    state.fileText = "never read";
+    const screen = await render(
+      <KinFileScreen
+        route={{ params: { environmentId: "env-1", orgId: "org-1", file: "F-2" } } as never}
+      />,
+    );
+    await act(async () => {});
+    expect(screen.textContent).toContain("This file is too large to show here.");
+    expect(screen.textContent).not.toContain("never read");
+    // One row that shares, not the file's own row beside Share or save doing the same.
+    const rows = [...screen.querySelectorAll("[data-row]")].map((one) => one.textContent);
+    expect(rows).toEqual(["Share or save"]);
+    await click(screen, "Share or save");
+    expect(state.viewed).toEqual([]);
+    expect(state.shared).toEqual(["server.log.txt"]);
+  });
+});
+
+describe("Try again in Files while the host is away", () => {
+  it("reconnects first, as the chat's Reconnect does, then reads", async () => {
+    state.host = { _tag: "host", connected: false };
+    const { AsyncResult } = await import("effect/reactivity");
+    const open = {
+      url: "/api/kin/files/org-1/F-2",
+      name: "a.png",
+      mimeType: "image/png",
+      bytes: 30 * 1024 * 1024,
+    };
+    state.item = { item: item({ name: "a.png" }), path: [], open };
+    state.lines = { changes: [line({ id: "b0/make/F-2", batchId: "b0", op: "make" })] };
+    state.answer = AsyncResult.success({ open });
+    state.shareSays = "Couldn't open that file.";
+    const screen = await render(
+      <KinFileScreen
+        route={{ params: { environmentId: "env-1", orgId: "org-1", file: "F-2" } } as never}
+      />,
+    );
+    await click(screen, "Share or save");
+    state.shareSays = null;
+    await click(screen, "Try again");
+    expect(state.reconnected).toBe(1);
+    expect(state.shared).toEqual(["a.png", "a.png"]);
+  });
+});
+
+describe("Try again while it reconnects", () => {
+  // The review: off the host, Try again showed nothing for up to 20 s, and a second tap on Share
+  // or save started a second share.
+  it("shows Try again busy and takes no second tap on Share or save", async () => {
+    state.host = { _tag: "host", connected: false };
+    const { AsyncResult } = await import("effect/reactivity");
+    const open = {
+      url: "/api/kin/files/org-1/F-2",
+      name: "a.png",
+      mimeType: "image/png",
+      bytes: 30 * 1024 * 1024,
+    };
+    state.item = { item: item({ name: "a.png" }), path: [], open };
+    state.lines = { changes: [line({ id: "b0/make/F-2", batchId: "b0", op: "make" })] };
+    state.answer = AsyncResult.success({ open });
+    state.shareSays = "Couldn't open that file.";
+    const screen = await render(
+      <KinFileScreen
+        route={{ params: { environmentId: "env-1", orgId: "org-1", file: "F-2" } } as never}
+      />,
+    );
+    await click(screen, "Share or save");
+    state.reconnecting = true;
+    await unmount?.();
+    const again = await render(
+      <KinFileScreen
+        route={{ params: { environmentId: "env-1", orgId: "org-1", file: "F-2" } } as never}
+      />,
+    );
+    const share = [...again.querySelectorAll("button")].find(
+      (one) => one.textContent === "Share or save",
+    );
+    expect(share?.disabled).toBe(true);
+  });
+});
+
 describe("a picture opened on the phone", () => {
   const scan = async (undrawable: boolean) => {
     const { AsyncResult } = await import("effect/reactivity");
@@ -585,6 +836,15 @@ describe("a picture opened on the phone", () => {
     expect(screen.querySelector("[data-picture]")).toBeNull();
     await click(screen, "Floor plan.tiff");
     expect(state.shared).toEqual(["Floor plan.tiff"]);
+    expect(state.viewed).toEqual([]);
+  });
+
+  // The round-two review: a drawn picture's tap still opened it while Try again reconnected.
+  it("takes no tap on the picture while Try again reconnects", async () => {
+    state.reconnecting = true;
+    const screen = await scan(false);
+    await act(async () => {});
+    await act(async () => (screen.querySelector("[data-picture]") as HTMLElement).click());
     expect(state.viewed).toEqual([]);
   });
 
