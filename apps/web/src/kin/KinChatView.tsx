@@ -1701,9 +1701,11 @@ function KinChatFeed(props: {
           }
           maintainVisibleContentPosition={followsEnd ? false : KEEP_READER_PLACE}
           // Reading up to the top brings the earlier page, as Load earlier does; only once the
-          // reader has scrolled, so opening a chat never reads back on its own.
+          // reader has scrolled, so opening a chat never reads back on its own. Not while messages are
+          // held behind Load earlier activity: a fetched page would land hidden behind them.
           onStartReached={() => {
-            if (!followRef.current.following && paging.error === null) loadEarlier();
+            if (hiddenEarlier === 0 && !followRef.current.following && paging.error === null)
+              loadEarlier();
           }}
           onScroll={() => {
             checkEnd();
