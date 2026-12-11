@@ -87,6 +87,9 @@ export type KinFilesParams = {
   readonly orgId: string;
   /** The folder open; the top of Files when unset. */
   readonly folder?: string;
+  /** The folder's name and the names above it, as the tap knew them: the bar shows them at once. */
+  readonly name?: string;
+  readonly above?: ReadonlyArray<string>;
   /** "1" opens Trash, as does the web's `view=trash`. */
   readonly trash?: string;
   readonly view?: string;
@@ -155,12 +158,20 @@ export function KinFilesScreen({ route }: StaticScreenProps<KinFilesParams>) {
       orgId={orgId}
       folderId={folderId}
       trash={route.params.trash === "1" || route.params.view === "trash"}
+      {...(route.params.name === undefined
+        ? {}
+        : { known: { name: route.params.name, above: route.params.above ?? [] } })}
     />
   );
 }
 
 export function KinFilesPage(
-  props: KinWorkTarget & { readonly folderId: KinFileId | null; readonly trash: boolean },
+  props: KinWorkTarget & {
+    readonly folderId: KinFileId | null;
+    readonly trash: boolean;
+    /** The bar until the folder is read. */
+    readonly known?: { readonly name: string; readonly above: ReadonlyArray<string> };
+  },
 ) {
   const bottomInset = useKinBottomInset();
   const tab = useKinTab();
@@ -214,9 +225,10 @@ export function KinFilesPage(
       : null;
   const searching = !trash && found.searching;
   const canAdd = canChange && !trash && folder !== null;
-  const crumbs = listed === null || trash ? [] : kinFilesCrumbs(listed, m);
-  const title = trash ? m(KIN_FILES.trash) : (crumbs.at(-1)?.name ?? m(KIN_FILES.title));
-  const above = crumbs.slice(0, -1).map((step) => step.name);
+  const crumbs = listed === null || trash ? [] : kinFilesCrumbs(listed, m).map((step) => step.name);
+  const known = trash ? undefined : props.known;
+  const title = trash ? m(KIN_FILES.trash) : (crumbs.at(-1) ?? known?.name ?? m(KIN_FILES.title));
+  const above = listed === null ? (known?.above ?? []) : crumbs.slice(0, -1);
   const toast =
     focused && done !== null && done.environmentId === environmentId && done.orgId === orgId
       ? done
@@ -263,8 +275,9 @@ export function KinFilesPage(
   };
 
   // A doc or a file opens as a page over this folder, so Back returns here as it was left.
-  const open = (item: KinFileItem) => {
-    if (item.kind === "folder") return push({ folder: item.id });
+  // `path`: the names above the item, a search hit's own.
+  const open = (item: KinFileItem, path: ReadonlyArray<string> = crumbs) => {
+    if (item.kind === "folder") return push({ folder: item.id, name: item.name, above: path });
     found.clear();
     setProblem(null);
     navigation.dispatch(
@@ -273,6 +286,7 @@ export function KinFilesPage(
             environmentId: String(environmentId),
             orgId: String(orgId),
             file: item.id,
+            name: item.name,
           })
         : StackActions.push("KinDoc", {
             environmentId: String(environmentId),
@@ -306,12 +320,12 @@ export function KinFilesPage(
     report(outcome);
   };
 
-  const act = async (action: string, item: KinFileItem) => {
+  const act = async (action: string, item: KinFileItem, path?: ReadonlyArray<string>) => {
     setProblem(null);
     const base = { environmentId: String(environmentId), orgId: String(orgId) };
     switch (action) {
       case "open":
-        return open(item);
+        return open(item, path);
       case "share":
         return shareFile(item);
       case "rename":
@@ -372,10 +386,12 @@ export function KinFilesPage(
   const rows: ReadonlyArray<{
     readonly item: KinFileItem;
     readonly where: string | null;
+    readonly path?: ReadonlyArray<string>;
   }> = searching
     ? (found.hits?.items ?? []).map((hit) => ({
         item: hit.item,
         where: kinFilesWhere(hit.path, m),
+        path: kinFilesCrumbs({ path: hit.path }, m).map((step) => step.name),
       }))
     : items.map((item) => ({ item, where: null }));
 
@@ -585,7 +601,7 @@ export function KinFilesPage(
               now={now}
               canChange={canChange}
               busy={busy !== null}
-              onAct={(action) => void act(action, row.item)}
+              onAct={(action) => void act(action, row.item, row.path)}
             />
           )}
         />

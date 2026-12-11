@@ -55,6 +55,8 @@ export type KinFileParams = {
   readonly environmentId: string;
   readonly orgId: string;
   readonly file: string;
+  /** The file's name as the tap knew it: the bar shows it while the file is read. */
+  readonly name?: string;
 };
 
 const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
@@ -87,7 +89,15 @@ export function KinFileScreen({ route }: StaticScreenProps<KinFileParams>) {
         />
       </KinFileFrame>
     );
-  return <KinFileView key={fileId} environmentId={environmentId} orgId={orgId} fileId={fileId} />;
+  return (
+    <KinFileView
+      key={fileId}
+      environmentId={environmentId}
+      orgId={orgId}
+      fileId={fileId}
+      name={route.params.name ?? null}
+    />
+  );
 }
 
 function KinFileFrame(props: {
@@ -113,7 +123,9 @@ function KinFileFrame(props: {
   );
 }
 
-function KinFileView(props: KinWorkTarget & { readonly fileId: KinFileId }) {
+function KinFileView(
+  props: KinWorkTarget & { readonly fileId: KinFileId; readonly name: string | null },
+) {
   const navigation = useNavigation();
   const m = useMessages();
   const { environmentId, orgId, fileId } = props;
@@ -150,7 +162,7 @@ function KinFileView(props: KinWorkTarget & { readonly fileId: KinFileId }) {
     const failure = AsyncResult.isFailure(result) ? kinFailure(result.cause, "") : null;
     const connected = host._tag === "host" && host.connected;
     return (
-      <KinFileFrame title={m(KIN_FILES.title)} onBack={back}>
+      <KinFileFrame title={props.name ?? m(KIN_FILES.title)} onBack={back}>
         {failure === null ? (
           <KinWorkLoading label={m(KIN_FILES.opening)} />
         ) : failure.kind === "gone" || failure.kind === "refused" ? (

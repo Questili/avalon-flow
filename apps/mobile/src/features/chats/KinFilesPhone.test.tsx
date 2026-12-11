@@ -218,6 +218,7 @@ vi.mock("../../components/ui/AppBar", () => ({
       data-menus={((props.menus ?? []) as ReadonlyArray<Props>).length}
     >
       <h1>{String(props.title)}</h1>
+      <p data-subtitle="">{props.subtitle == null ? "" : String(props.subtitle)}</p>
       {((props.actions ?? []) as ReadonlyArray<Props>).map((one) => (
         <button key={String(one.accessibilityLabel)} type="button" onClick={press(one)}>
           {String(one.accessibilityLabel)}
@@ -516,9 +517,18 @@ describe("Files on the phone", () => {
     await click(screen, "Playbook");
     await click(screen, "Brief.txt");
     expect(state.pushed.map((one) => [one.name, one.params])).toEqual([
-      ["KinFiles", { environmentId: "env-1", orgId: "org-1", folder: "F-3" }],
+      [
+        "KinFiles",
+        {
+          environmentId: "env-1",
+          orgId: "org-1",
+          folder: "F-3",
+          name: "Brand",
+          above: ["Company"],
+        },
+      ],
       ["KinDoc", { environmentId: "env-1", orgId: "org-1", doc: "D-8" }],
-      ["KinFile", { environmentId: "env-1", orgId: "org-1", file: "F-4" }],
+      ["KinFile", { environmentId: "env-1", orgId: "org-1", file: "F-4", name: "Brief.txt" }],
     ]);
   });
 
@@ -558,6 +568,44 @@ describe("Files on the phone", () => {
     );
     expect(inside.querySelector("header")?.dataset.search).toBe("top/false");
     expect(inside.querySelector("header")?.dataset.menus).toBe("1");
+  });
+});
+
+// The iPhone critique: every push showed "Files" with no path for about a second.
+describe("a folder or file pushed on the phone", () => {
+  it("names the folder and its path from the first frame, before the folder is read", async () => {
+    const screen = await render(
+      <KinFilesScreen
+        route={
+          {
+            params: {
+              environmentId: "env-1",
+              orgId: "org-1",
+              folder: "F-3",
+              name: "Brand",
+              above: ["Files", "Company"],
+            },
+          } as never
+        }
+      />,
+    );
+    expect(screen.querySelector("[data-loading]")).not.toBeNull();
+    expect(screen.querySelector("h1")?.textContent).toBe("Brand");
+    expect(screen.querySelector("[data-subtitle]")?.textContent).toBe("Files › Company");
+  });
+
+  it("names the file while it is read", async () => {
+    const screen = await render(
+      <KinFileScreen
+        route={
+          {
+            params: { environmentId: "env-1", orgId: "org-1", file: "F-2", name: "Brief.txt" },
+          } as never
+        }
+      />,
+    );
+    expect(screen.querySelector("[data-loading]")).not.toBeNull();
+    expect(screen.querySelector("h1")?.textContent).toBe("Brief.txt");
   });
 });
 
@@ -985,7 +1033,10 @@ describe("a client's or project's Files on the phone", () => {
   it("is one counted row on a client's page that opens its folder", async () => {
     state.under = {
       folder: item({ id: "F-9", kind: "folder", name: "Acme" }),
-      path: [],
+      path: [
+        { id: "F-0", name: "" },
+        { id: "F-8", name: "Clients" },
+      ],
       items: [item({})],
     };
     const screen = await render(
@@ -994,7 +1045,16 @@ describe("a client's or project's Files on the phone", () => {
     expect(screen.querySelector("[data-fold]")?.textContent).toContain("Files");
     await click(screen, "Files");
     expect(state.pushed).toEqual([
-      { name: "KinFiles", params: { environmentId: "env-1", orgId: "org-1", folder: "F-9" } },
+      {
+        name: "KinFiles",
+        params: {
+          environmentId: "env-1",
+          orgId: "org-1",
+          folder: "F-9",
+          name: "Acme",
+          above: ["Files", "Clients"],
+        },
+      },
     ]);
   });
 
