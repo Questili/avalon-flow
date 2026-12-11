@@ -3,11 +3,13 @@ import * as DateTime from "effect/DateTime";
 import { mFallback, msg } from "gt-i18n";
 import type { M as MFunctionType } from "gt-i18n";
 
+import { KIN_RETRY } from "./kinAnswers.ts";
+
 /** The Usage page's cache line for Kin: one set of words on web and phone. */
 export const KIN_CACHE_DAILY_COPY = {
   reading: "reading…",
   failed: "Couldn't read Avalon Flow's cache figures.",
-  retry: "Retry",
+  retry: KIN_RETRY,
   byKind: "By kind of work",
 } as const;
 
@@ -52,8 +54,7 @@ const usd = (amount: number) =>
     : amount < 0.001
       ? "under $0.001"
       : `$${amount < 0.1 ? Number(amount.toPrecision(2)) : amount.toFixed(2)}`;
-const count = (n: number, one: string) =>
-  `${n.toLocaleString("en-US")} ${n === 1 ? one : `${one}s`}`;
+const count = (n: number, one: string) => `${n.toLocaleString()} ${n === 1 ? one : `${one}s`}`;
 const about = (amount: number) =>
   amount > 0 && amount < 0.001 ? usd(amount) : `about ${usd(amount)}`;
 const sharePart = (share: number | null) =>
@@ -249,7 +250,7 @@ export function kinCacheDayBreakdown(
       sharePart(readShare(group.tokens)),
     ];
     if (group.postedNothing !== null && group.postedNothing > 0)
-      parts.push(`${group.postedNothing.toLocaleString("en-US")} posted nothing`);
+      parts.push(`${group.postedNothing.toLocaleString()} posted nothing`);
     const body = parts.join(KIN_CACHE_PART_JOIN);
     return { label: group.label, body, text: `${group.label}: ${body}` };
   });

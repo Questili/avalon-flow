@@ -14,6 +14,8 @@ describe("t3code/kin-failure-words", () => {
 
   rule.valid("allows the words in comments", `// Retry says try again.\nconst x = 1;`);
 
+  rule.valid("allows lowercase retry action tags", `const action = kind === "retry" ? 1 : 0;`);
+
   // The fuzz's finding #2: a refused filter read as the connection, with a Retry that can't work.
   rule.invalid(
     "reports the old list error",
@@ -26,4 +28,10 @@ describe("t3code/kin-failure-words", () => {
   );
 
   rule.invalid("reports a template", "const text = `Couldn't ${doing}. Try again.`;");
+
+  rule.invalid("reports a standalone Retry string", `const label = "Retry";`);
+
+  rule.invalid("reports a standalone Retry JSX attribute", `const btn = <Button label="Retry" />;`);
+
+  rule.invalid("reports standalone Retry JSX text", `const btn = <Button>Retry</Button>;`);
 });

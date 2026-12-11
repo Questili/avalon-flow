@@ -5,7 +5,7 @@ import { KinComposerNotice } from "./KinComposerNotice";
 import { KinPausedLine } from "./KinPausedLine";
 import { KIN_PAUSED_CHAT } from "@t3tools/client-runtime/kin/kinPausedChat";
 import { openKinProfile } from "./KinProfileSheet";
-import { KIN_HOST_OFFLINE } from "@t3tools/client-runtime/kin/kinAnswers";
+import { KIN_HOST_OFFLINE, KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinOwnsDirectChat } from "@t3tools/client-runtime/kin/kinClearChat";
 import { useAtomValue } from "@effect/atom-react";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
@@ -799,7 +799,7 @@ function KinChatStateView(props: {
           <AlertDescription>{state.message}</AlertDescription>
         </Alert>
         <Button size="sm" variant="outline" onClick={props.onRetry}>
-          Retry
+          {KIN_RETRY}
         </Button>
       </div>
     );
@@ -1631,7 +1631,7 @@ function KinChatFeed(props: {
             <AlertDescription>{props.error}</AlertDescription>
           </Alert>
           <Button size="sm" variant="outline" onClick={props.onRetry}>
-            Retry
+            {KIN_RETRY}
           </Button>
         </div>
       )}

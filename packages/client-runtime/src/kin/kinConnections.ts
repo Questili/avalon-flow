@@ -1171,7 +1171,7 @@ export const KIN_MY_MAILBOX_COPY = {
   notReady: (label: string, options?: { readonly connectionsInSettings?: boolean }) =>
     `${label} isn't set up for this company yet. The owner sets it up once ${
       options?.connectionsInSettings === false
-        ? "in Avalon Flow on a computer, under Settings → Connections"
+        ? "in Avalon Flow on a computer, under Settings › Connections"
         : "in Connections"
     }.`,
   signInAgain: "Sign in again",

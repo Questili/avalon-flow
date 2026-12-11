@@ -2,6 +2,7 @@ import {
   kinOwnerLevel,
   KIN_DEAL_QUIET_DAYS_MAX,
   KIN_DEAL_STEP_FIELD,
+  KIN_DEFAULT_HOME_CURRENCY,
   type KinDealMove,
   type KinDealNumbers,
   type KinDealPage,
@@ -817,7 +818,7 @@ export function kinDealEditRequest(
   const title = draft.title.trim();
   if (title === "") return { ok: false, problem: null };
   const typed = draft.value.trim();
-  const currency = deal.value?.currency ?? home ?? "USD";
+  const currency = deal.value?.currency ?? home ?? KIN_DEFAULT_HOME_CURRENCY;
   const value = typed === "" ? null : kinParseMoney(typed, currency);
   if (typed !== "" && value === null) return { ok: false, problem: KIN_DEALS.notAmount };
   const source = draft.source.trim();

@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts";
 import type { KinRates } from "@t3tools/client-runtime/kin/kinCurrency";
 import { KIN_LIST_DEFAULT_FILTER, kinCategoryLabel } from "@t3tools/client-runtime/kin/kinLists";
@@ -94,7 +95,7 @@ function Failed(props: { readonly text: string; readonly onRetry: () => void }) 
     <div className="flex items-center gap-2 px-2 text-sm text-muted-foreground">
       <span>{props.text}.</span>
       <Button size="xs" variant="ghost" onClick={props.onRetry}>
-        Retry
+        {KIN_RETRY}
       </Button>
     </div>
   );

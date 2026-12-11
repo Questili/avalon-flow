@@ -1,7 +1,7 @@
 import type { KinSpaceBody, KinSpaceField } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinProspectsHome, kinSpaceMorph, kinSpaceMorphs } from "./kinSpace.ts";
+import { kinProspectsHome, kinSpaceDay, kinSpaceMorph, kinSpaceMorphs } from "./kinSpace.ts";
 
 const fields: ReadonlyArray<KinSpaceField> = [
   { name: "title", label: "Deal", kind: "text", writes: false },
@@ -58,5 +58,30 @@ describe("where prospects live for a viewer", () => {
     expect(kinProspectsHome([{ ...prospects, id: "leads" }])).toBe(false);
     expect(kinProspectsHome([])).toBe(false);
     expect(kinProspectsHome(null)).toBe(false);
+  });
+});
+
+describe("kinSpaceDay", () => {
+  const now = Date.parse("2026-11-10T12:00:00.000Z");
+
+  it("formats company-zoned timestamps in the company timezone and omits the current year", () => {
+    // 2026-11-15T00:00:00+05:30 is 2026-11-14T18:30:00Z (still 14 Nov in western timezones).
+    expect(
+      kinSpaceDay("2026-11-14T18:30:00.000Z", {
+        zone: "Asia/Kolkata",
+        locale: "en-GB",
+        now,
+      }),
+    ).toBe("15 Nov");
+  });
+
+  it("includes the year when the company calendar day is in a different year", () => {
+    expect(
+      kinSpaceDay("2027-01-14T18:30:00.000Z", {
+        zone: "Asia/Kolkata",
+        locale: "en-GB",
+        now,
+      }),
+    ).toBe("15 Jan 2027");
   });
 });

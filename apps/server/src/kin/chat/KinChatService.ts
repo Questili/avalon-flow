@@ -98,6 +98,7 @@ import {
   KinCardAsker,
   KIN_ASKER_ONLY_REFUSAL,
   KIN_MONEY_IN_CHECK_CARD,
+  KIN_TEXT_LOCALE,
 } from "@t3tools/contracts";
 import {
   KIN_VISUAL_CARD_TYPE,
@@ -835,7 +836,7 @@ const answerRefusal = (value: unknown) => {
   return typeof words === "string" && words.length > KIN_MESSAGE_BODY_MAX_LENGTH
     ? new KinChatError({
         reason: "invalid_state",
-        message: `Too long to send: ${words.length.toLocaleString("en-US")} of ${KIN_MESSAGE_BODY_MAX_LENGTH.toLocaleString("en-US")} characters.`,
+        message: `Too long to send: ${words.length.toLocaleString(KIN_TEXT_LOCALE)} of ${KIN_MESSAGE_BODY_MAX_LENGTH.toLocaleString(KIN_TEXT_LOCALE)} characters.`,
       })
     : invalidState;
 };
