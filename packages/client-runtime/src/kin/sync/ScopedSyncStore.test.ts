@@ -322,4 +322,20 @@ describe("evict", () => {
     expect(selectByScope(store.getState(), ns, "chat-a")).toBeUndefined();
     expect(selectByScope(store.getState(), other, "chat-a")).toBeDefined();
   });
+
+  it("ignores late live snapshots and deltas for an evicted session", () => {
+    const store = seeded();
+    store.evict(ns);
+    let notified = 0;
+    store.subscribe(() => notified++);
+    store.applyLiveSnapshot(ns, {
+      scopeId: "chat-a",
+      cursor: 5,
+      entities: { messages: { m1: row("Late") } },
+    });
+    expect(store.applyDelta(ns, delta(0, 1))).toBe("stale");
+    expect(selectByScope(store.getState(), ns, "chat-a")).toBeUndefined();
+    expect(store.getState().namespaces).toEqual({});
+    expect(notified).toBe(0);
+  });
 });

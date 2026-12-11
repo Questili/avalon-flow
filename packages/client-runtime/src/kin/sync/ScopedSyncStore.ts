@@ -274,6 +274,7 @@ export function createScopedSyncStore<R>(): ScopedSyncStore<R> {
       ) {
         return "invalid";
       }
+      if (evicted.has(syncNamespaceKey(namespace))) return "stale";
       const current = own(scopesOf(namespace), delta.scopeId);
       const gap = gapKey(namespace, delta.scopeId);
       if (current?.syncState === "resync_needed") {
@@ -301,6 +302,7 @@ export function createScopedSyncStore<R>(): ScopedSyncStore<R> {
     },
     applyLiveSnapshot: (namespace, snapshot) => {
       if (!isValidCursor(snapshot.cursor)) return;
+      if (evicted.has(syncNamespaceKey(namespace))) return;
       const current = own(scopesOf(namespace), snapshot.scopeId);
       // A live snapshot behind held rows is an answer overtaken by deltas already applied.
       if (
