@@ -4,20 +4,21 @@ The code keeps the earlier name "Kin" in its identifiers (commands, file and fol
 
 Runs the Avalon Flow server from a source build on the always-on Linux machine, as the dedicated `kin` user. Design and reasons: [triggers spec, "Running on the Avalon Flow host"](../../../docs/kin/specs/triggers.md#running-on-the-avalon-flow-host).
 
-| File                                              | What it does                                                                                                                                                                                                                                            |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `setup.sh`                                        | As root, from `/root/kin-ops`: creates `kin` and the powerless `kin-agent` user, installs sandbox tools (`bubblewrap`, `socat`, `ripgrep`), handles AppArmor, turns on linger, masks sleep, installs units and policy, prints a checklist.              |
-| `kin`                                             | Wrapper installed to `~kin/.local/bin/kin` by `setup.sh` so a kin shell can run the current build's `kin` CLI against `~/.t3` with `KIN_ENABLED=true`.                                                                                                  |
-| `policy.json`                                     | Root-owned managed host policy installed to `/etc/t3code/policy.json` by `setup.sh` (locks linked environments, guest sharing, workflows, telemetry, browser cookie import, and updates off).                                                           |
-| `kin-server.service`                              | The server, as a systemd user unit for `kin`.                                                                                                                                                                                                           |
-| `kin-agent.socket`, `kin-agent@.service`          | Root-installed, socket-activated runner units (`/run/kin-agent/runner.sock`, `kin`-only) that spawn each fenced agent run as `kin-agent` without sudo, running `@anthropic-ai/sandbox-runtime` (bubblewrap) inside.                                     |
-| `kin-agent.slice`                                 | Shared systemd slice capping aggregate CPU/IO weight, RAM (`75%`) and tasks (`25%`) across all concurrent fenced agent runs.                                                                                                                            |
-| `fence-version`                                   | The host fence version (`FENCE_VERSION=4`), installed to `/etc/kin-agent/version`.                                                                                                                                                                      |
-| `backup.sh`, `kin-backup.{service,timer}`         | Nightly backup of `~/.t3/userdata` and `service.env` to an encrypted volume, keeping 14 days.                                                                                                                                                           |
-| `update.sh`                                       | As `kin`: builds the named commit in its own worktree, syncs agent toolchains into `/var/lib/kin-agent/tools`, runs contract tests, then switches `~/kin-current` to it and restarts. Also does the first build (`--sync-tools` refreshes tools alone). |
-| `restore.md`                                      | The restore drill.                                                                                                                                                                                                                                      |
-| `retire-workers.sh`                               | As root, once: removes what the retired workers installed and lists what they left in kin's files; keeps the GitHub App.                                                                                                                                |
-| `clean-temp.sh`, `kin-temp-clean.{service,timer}` | Hourly: removes kin's old temporary files (see Storage).                                                                                                                                                                                                |
+| File                                               | What it does                                                                                                                                                                                                                                            |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `setup.sh`                                         | As root, from `/root/kin-ops`: creates `kin` and the powerless `kin-agent` user, installs sandbox tools (`bubblewrap`, `socat`, `ripgrep`), handles AppArmor, turns on linger, masks sleep, installs units and policy, prints a checklist.              |
+| `kin`                                              | Wrapper installed to `~kin/.local/bin/kin` by `setup.sh` so a kin shell can run the current build's `kin` CLI against `~/.t3` with `KIN_ENABLED=true`.                                                                                                  |
+| `policy.json`                                      | Root-owned managed host policy installed to `/etc/t3code/policy.json` by `setup.sh` (locks linked environments, guest sharing, workflows, telemetry, browser cookie import, and updates off).                                                           |
+| `kin-server.service`                               | The server, as a systemd user unit for `kin`.                                                                                                                                                                                                           |
+| `kin-agent.socket`, `kin-agent@.service`           | Root-installed, socket-activated runner units (`/run/kin-agent/runner.sock`, `kin`-only) that spawn each fenced agent run as `kin-agent` without sudo, running `@anthropic-ai/sandbox-runtime` (bubblewrap) inside.                                     |
+| `kin-agent.slice`                                  | Shared systemd slice capping aggregate CPU/IO weight, RAM (`75%`) and tasks (`25%`) across all concurrent fenced agent runs.                                                                                                                            |
+| `fence-version`                                    | The host fence version (`FENCE_VERSION=5`), installed to `/etc/kin-agent/version`.                                                                                                                                                                      |
+| `backup.sh`, `kin-backup.{service,timer}`          | Nightly backup of `~/.t3/userdata` and `service.env` to an encrypted volume, keeping 14 days.                                                                                                                                                           |
+| `litestream.yml.example`, `kin-litestream.service` | Optional continuous SQLite WAL replication of `statev2.sqlite` to an encrypted S3/R2 bucket (1s sync interval).                                                                                                                                         |
+| `update.sh`                                        | As `kin`: builds the named commit in its own worktree, syncs agent toolchains into `/var/lib/kin-agent/tools`, runs contract tests, then switches `~/kin-current` to it and restarts. Also does the first build (`--sync-tools` refreshes tools alone). |
+| `restore.md`                                       | The restore drill.                                                                                                                                                                                                                                      |
+| `retire-workers.sh`                                | As root, once: removes what the retired workers installed and lists what they left in kin's files; keeps the GitHub App.                                                                                                                                |
+| `clean-temp.sh`, `kin-temp-clean.{service,timer}`  | Hourly: removes kin's old temporary files (see Storage).                                                                                                                                                                                                |
 
 ## A kin shell
 
@@ -78,8 +79,9 @@ Team memory is the owner's switch in **Settings → Memory**, taking effect on t
   - **Claude:** an API key (`ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`), or for a subscription a token made once with `claude setup-token` and set as `CLAUDE_CODE_OAUTH_TOKEN` in `~/.t3/service.env`. The stored login (`~/.claude/.credentials.json`) is not handed in: the run's own shell could read its refresh token, and a refresh inside the run might sign out the owner's own Claude. `apiKeyHelper` is not supported, because it is a command on the host. Bedrock, Vertex and Foundry are not supported yet: their cloud sign-ins live outside the fence.
   - **Codex:** can't run fenced yet. T3 runs one shared app-server for every thread, so a fenced thread would need its own, and the ChatGPT login's token socket doesn't cross into the fence. Codex's own traffic does go through the fence's proxy.
   - **Every other provider** (Cursor, OpenCode, Grok, Kiro, Pi, Antigravity, Muse): can't run fenced yet; none has a list of what to hand in.
-  - Whatever sign-in a run holds, that run's own shell can read.
-- **Version marker (`/etc/kin-agent/version`):** records `FENCE_VERSION=4` and `FENCE_MCP_PORT=<port>` rendered from `ops/kin/host/fence-version`. The server checks both on startup and refuses fenced runs with a plain message if the installed unit is missing, the wrong version, or configured for a different port. **Rule:** root installs the runner into `/opt/kin-agent`, so a new server must never use an older runner: any change under `ops/kin/agent/` or to a fence unit bumps `FENCE_VERSION` in `ops/kin/host/fence-version` and `EXPECTED_FENCE_VERSION` in `apps/server/src/kin/fence/AgentFence.ts` together, and the owner re-runs the setup command once.
+  - **Linux:** the real sign-ins stay outside the sandbox. The run holds per-run `kin-decoy-*` values and a base URL pointing at a credential proxy on the host side, which swaps in the real value only for that sign-in's own hosts (the provider's, a configured `https` base URL's host instead, or GitHub's for a `GH_TOKEN`/`GITHUB_TOKEN` the request asks for), refuses any other host, and redacts real values echoed back. Other providers' sign-ins are never handed in.
+  - **macOS:** no proxy; the run's own provider's keys, and `GH_TOKEN`/`GITHUB_TOKEN` when the request asks for them, are handed in as they are, and that run's own shell can read them.
+- **Version marker (`/etc/kin-agent/version`):** records `FENCE_VERSION=5` and `FENCE_MCP_PORT=<port>` rendered from `ops/kin/host/fence-version`. The server checks both on startup and refuses fenced runs with a plain message if the installed unit is missing, the wrong version, or configured for a different port. **Rule:** root installs the runner into `/opt/kin-agent`, so a new server must never use an older runner: any change under `ops/kin/agent/` or to a fence unit bumps `FENCE_VERSION` in `ops/kin/host/fence-version` and `EXPECTED_FENCE_VERSION` in `apps/server/src/kin/fence/AgentFence.ts` together, and the owner re-runs the setup command once.
 
 **On an existing host**, run this once as the administrator (idempotent; it never restarts a running `kin-server`, and removes any pre-rework `kin-agent-firewall.service` / `/etc/kin-agent/firewall.nft` if present):
 
@@ -278,6 +280,31 @@ KIN_BACKUP_DEST=/mnt/backup/kin
 The destination must be a mounted volume of its own: `backup.sh` refuses one on the same filesystem as `~/.t3`, or on `/`, which is what an unmounted mountpoint looks like. The encryption override doesn't skip that check.
 
 The timer does nothing until that file exists. Each run records its outcome in `~/.t3/userdata/kin-backup-status.json`; when the last good backup is over 36 hours old, or there is none, Avalon Flow tells the owner in their Chief of staff chat, once a day. Run one by hand with `systemctl --user start kin-backup` and read the details with `journalctl --user -u kin-backup`.
+
+### Continuous WAL replication (Litestream)
+
+For near-zero RPO on `statev2.sqlite` between nightly backups, install [Litestream](https://litestream.io/) **0.5+** and enable `kin-litestream.service`. Keep nightly `backup.sh` running alongside it: Litestream replicates only `statev2.sqlite`, not attachments, `secrets/`, recipes, or `service.env`.
+
+1. Install a **Litestream 0.5+** binary system-wide (from the official GitHub release; older 0.3 distro packages use a different config schema).
+2. As root, create `/etc/kin-litestream` readable by `kin` and populate the config and credentials (edit the database path in `litestream.yml` if `kin`'s home is not `/home/kin`):
+
+   ```bash
+   sudo install -d -m 0750 -o root -g kin /etc/kin-litestream
+   sudo install -m 0640 -o root -g kin /root/kin-ops/ops/kin/host/litestream.yml.example /etc/kin-litestream/litestream.yml
+   ```
+
+   Create `/etc/kin-litestream/litestream.env` (`0640 root:kin`) pointing at an encrypted S3-compatible or Cloudflare R2 bucket:
+
+   ```bash
+   KIN_LITESTREAM_BUCKET=<bucket-name>
+   KIN_LITESTREAM_ENDPOINT=<https://<account-id>.r2.cloudflarestorage.com>
+   KIN_LITESTREAM_PATH=avalon-flow/statev2.sqlite
+   AWS_ACCESS_KEY_ID=<access-key-id>
+   AWS_SECRET_ACCESS_KEY=<secret-access-key>
+   ```
+
+3. Re-run `sudo /root/kin-ops/ops/kin/host/setup.sh`. When `litestream`, `/etc/kin-litestream/litestream.yml`, and `/etc/kin-litestream/litestream.env` are all present, setup enables and restarts `kin-litestream.service` (without them, setup prints an optional checklist hint and continues). Check replication logs in a kin shell with `journalctl --user -u kin-litestream -n 50 --no-pager`.
+4. **Maintenance note:** Litestream holds an active read transaction on `statev2.sqlite`. Always stop `kin-litestream` alongside `kin-server` before running `t3 doctor --compact`, `kin chats clear-all --apply`, or swapping database files (see [restore.md](restore.md#point-in-time-restore-litestream)), then start both again.
 
 ## Clearing every chat
 

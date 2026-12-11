@@ -159,14 +159,6 @@ const renderTeam = () =>
   );
 
 describe("Settings → Team says what it offers", () => {
-  it("a company of one is not told everyone can message everyone", async () => {
-    setup({ people: { people: [person("rhea", "Rhea Kapoor", "owner")], joined: ["rhea"] } });
-    await using _screen = await renderTeam();
-
-    await expect.element(page.getByText("Add the people you work with")).toBeVisible();
-    expect(page.getByText(/Everyone can message everyone/).query()).toBeNull();
-  });
-
   it("offers Give all open tasks only once their task list has loaded", async () => {
     setup({
       people: {

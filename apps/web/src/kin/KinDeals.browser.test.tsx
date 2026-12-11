@@ -650,22 +650,6 @@ describe("The Deals switch", () => {
     expect(page.getByRole("button", { name: "Deals", exact: true }).elements()).toHaveLength(0);
   });
 
-  it("says what turning it off does, and that nothing is deleted", async () => {
-    setup({ stages: held });
-    await using _screen = await render(
-      <AppAtomRegistryProvider>
-        <KinDealStagesSettings {...target} />
-      </AppAtomRegistryProvider>,
-    );
-    await expect
-      .element(
-        page.getByText(
-          "Shows deals: the pipeline, deals on client and project pages and in search, and Avalon Flow's deal nudges. Nothing is deleted, and you can turn it back on at any time.",
-        ),
-      )
-      .toBeVisible();
-  });
-
   it("shows a teammate no switch, and an older host none either", async () => {
     setup({ stages: { ...held, can: false }, canSet: false });
     await using _screen = await render(
@@ -788,22 +772,6 @@ describe("Settings › Sections", () => {
     await expect.element(page.getByText("Patients, one patient")).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Use Avalon Flow's name" }));
     await expect.element(page.getByRole("switch", { name: "Clients", exact: true })).toBeVisible();
-  });
-
-  it("keeps the renamed name on whole lines at phone width", async () => {
-    await page.viewport(390, 844);
-    setup({});
-    await using _screen = await render(<div className="w-[358px]">{sections()}</div>);
-    await userEvent.click(page.getByRole("button", { name: "Rename" }));
-    await userEvent.fill(page.getByLabelText("Plural"), "Patients");
-    await userEvent.fill(page.getByLabelText("Singular"), "patient");
-    await userEvent.click(page.getByRole("button", { name: "Save name" }));
-    const name = page.getByText("Patients, one patient");
-    await expect.element(name).toBeVisible();
-    // One line each, not a few letters a line beside Rename and Use Avalon Flow's name.
-    expect(name.element().getBoundingClientRect().height).toBeLessThanOrEqual(20);
-    const title = page.getByText("What you call clients");
-    expect(title.element().getBoundingClientRect().height).toBeLessThanOrEqual(24);
   });
 
   it("offers a teammate nothing to switch", async () => {

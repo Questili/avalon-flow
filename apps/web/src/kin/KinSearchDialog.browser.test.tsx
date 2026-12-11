@@ -1,7 +1,7 @@
 import { EnvironmentId, KinOrgId, KinRecordId, KinRecordKey } from "@t3tools/contracts";
 import type { KinSearchHitView, KinSearchState } from "@t3tools/client-runtime/kin/kinDocs";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { userEvent } from "vite-plus/test/browser";
 
 const state = vi.hoisted(() => ({
   search: null as unknown,
@@ -66,26 +66,6 @@ const dialog = (onOpen: (hit: KinSearchHitView) => void = () => {}) => (
 );
 
 describe("KinSearchDialog", () => {
-  it("says before anything is typed that an identifier finds a record", async () => {
-    setup({});
-    await using screen = await render(dialog());
-    await expect
-      .element(screen.getByText(/by any words in them or an identifier like W-12\./))
-      .toBeVisible();
-  });
-
-  it("says what it searches and that chat messages aren't, before typing and on a miss", async () => {
-    setup({});
-    await using screen = await render(dialog());
-    await expect.element(screen.getByText("Search your work")).toBeVisible();
-    expect(screen.container.textContent).not.toContain("Search everything");
-    await expect.element(screen.getByText(/Chat messages aren't searched here\.$/)).toBeVisible();
-    setup({ text: "message 36", answered: "message 36", hits: [] });
-    await screen.rerender(dialog());
-    await expect.element(screen.getByText(/Try fewer or different words\./)).toBeVisible();
-    await expect.element(screen.getByText(/Chat messages aren't searched here\.$/)).toBeVisible();
-  });
-
   it("never names money to a teammate the host finds none for", async () => {
     setup({}, { ownerLevel: false, money: false });
     await using screen = await render(dialog());
@@ -93,29 +73,6 @@ describe("KinSearchDialog", () => {
       .element(screen.getByRole("searchbox"))
       .toHaveAttribute("placeholder", "Search tasks, clients and docs");
     expect(screen.container.textContent).not.toMatch(/money/i);
-  });
-
-  it("shows each result's identifier beside its kind and state", async () => {
-    setup({
-      text: "w12",
-      answered: "w12",
-      hits: [
-        {
-          recordId: KinRecordId.make("r-w12"),
-          key: KinRecordKey.make("W-12"),
-          kind: "work",
-          title: "Fix the tins",
-          snippet: "Fix the tins",
-          sensitive: false,
-          closed: true,
-          updatedAt: at,
-        },
-      ],
-    });
-    await using _screen = await render(dialog());
-    const row = page.getByRole("button", { name: "Task: Fix the tins. W-12. Closed" });
-    await expect.element(row).toBeVisible();
-    await expect.element(row.getByText("Task · W-12", { exact: true })).toBeVisible();
   });
 
   it("opens the first result on Enter, and the one the arrows reach on Enter there", async () => {

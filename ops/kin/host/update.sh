@@ -346,7 +346,7 @@ write_env_file() {
 install_units() {
   local unit
   mkdir -p "$UNIT_DIR" || return 1
-  for unit in kin-server.service kin-backup.service kin-backup.timer kin-temp-clean.service kin-temp-clean.timer; do
+  for unit in kin-server.service kin-litestream.service kin-backup.service kin-backup.timer kin-temp-clean.service kin-temp-clean.timer; do
     # A build from before a unit existed leaves that unit as it is.
     [ -f "$1/ops/kin/host/$unit" ] || continue
     cmp -s "$1/ops/kin/host/$unit" "$UNIT_DIR/$unit" ||
@@ -426,7 +426,7 @@ sync_agent_tools() {
 check_opt_runner_drift() {
   local build="$1" file
   [ -d "$AGENT_OPT_DIR" ] && [ -f "$build/ops/kin/agent/runner.ts" ] || return 0
-  for file in runner.ts client.ts protocol.ts internetRule.ts providers.ts inside.sh selftest.sh package.json package-lock.json; do
+  for file in runner.ts client.ts protocol.ts credentialProxy.ts internetRule.ts providers.ts inside.sh selftest.sh package.json package-lock.json; do
     [ -f "$build/ops/kin/agent/$file" ] || continue
     if [ ! -f "$AGENT_OPT_DIR/$file" ] || ! cmp -s "$build/ops/kin/agent/$file" "$AGENT_OPT_DIR/$file"; then
       say "agent runner files changed ($file); update the root-owned copy with: sudo git -C /root/kin-ops pull --ff-only && sudo /root/kin-ops/ops/kin/host/setup.sh"

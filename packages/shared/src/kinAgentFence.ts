@@ -16,11 +16,18 @@ export type AgentFenceProviderId = "claude" | "codex" | "none";
 export const isAgentFenceProviderId = (value: unknown): value is AgentFenceProviderId =>
   value === "claude" || value === "codex" || value === "none";
 
+/** Sign-ins beyond the provider's own that a fenced run is given, through the host's proxy. */
+export interface AgentFenceCredentials {
+  readonly github?: boolean | undefined;
+}
+
 export interface AgentFenceRequest {
   readonly thread: string;
   readonly run: string;
   readonly provider: AgentFenceProviderId;
+  /** Omitted means no internet beyond the provider's own hosts. */
   readonly internet?: AgentFenceInternetPolicy | undefined;
+  readonly credentials?: AgentFenceCredentials | undefined;
 }
 
 export interface AgentFenceStatus {

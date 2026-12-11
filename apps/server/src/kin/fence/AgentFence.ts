@@ -26,13 +26,14 @@ import * as ProcessRunner from "../../processRunner.ts";
 import { agentFenceSwitchedOn, agentFenceToggle } from "./switch.ts";
 import { SAFE_ID_PATTERN } from "../../../../../ops/kin/agent/protocol.ts";
 
-export const EXPECTED_FENCE_VERSION = 4;
+export const EXPECTED_FENCE_VERSION = 5;
 const FENCE_VERSION_PATH = "/etc/kin-agent/version";
 const FENCE_SOCKET_PATH = "/run/kin-agent/runner.sock";
 const DEFAULT_AGENT_ROOT = "/var/lib/kin-agent";
 /** Where setup.sh installs the runner, its client, and the Node that runs them (root-owned). */
 const LINUX_RUNNER_DIR = "/opt/kin-agent";
-const DEFAULT_INTERNET: AgentFenceInternetPolicy = { mode: "full", trusted: [] };
+/** Default-deny: a run reaches only its provider's hosts unless the caller names more. */
+const DEFAULT_INTERNET: AgentFenceInternetPolicy = { mode: "none", trusted: [] };
 /** Launches whose OOM marker and request file the server still answers for. */
 const MAX_TRACKED_LAUNCHES = 1024;
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
@@ -101,6 +102,8 @@ export const FENCED_ENV_ALLOWLIST = {
     "CODEX_OSS_BASE_URL",
   ],
   none: [],
+  /** Only when the fence request asks for GitHub; the runner's proxy keeps it to GitHub's hosts. */
+  github: ["GH_TOKEN", "GITHUB_TOKEN"],
 } as const;
 
 export class AgentFenceUnavailableError extends Schema.TaggedError<AgentFenceUnavailableError>()(
@@ -203,6 +206,7 @@ export function parseProbeLines(
 export function selectFencedEnv(
   env: NodeJS.ProcessEnv | undefined,
   provider: AgentFenceProviderId,
+  credentials?: AgentFenceRequest["credentials"],
 ): Record<string, string> {
   const out: Record<string, string> = {};
   if (!env) return out;
@@ -212,7 +216,11 @@ export function selectFencedEnv(
       : provider === "codex"
         ? FENCED_ENV_ALLOWLIST.codex
         : FENCED_ENV_ALLOWLIST.none;
-  const allowed = new Set<string>([...FENCED_ENV_ALLOWLIST.common, ...providerKeys]);
+  const allowed = new Set<string>([
+    ...FENCED_ENV_ALLOWLIST.common,
+    ...providerKeys,
+    ...(credentials?.github === true ? FENCED_ENV_ALLOWLIST.github : []),
+  ]);
   for (const key of allowed) {
     const value = env[key];
     if (typeof value === "string") out[key] = value;
@@ -482,9 +490,10 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
       run: agentFenceFolderId(`${input.fence.run}:${token}`, "r"),
       argv: [command, ...input.args],
       cwd,
-      env: selectFencedEnv(input.env, input.fence.provider),
+      env: selectFencedEnv(input.env, input.fence.provider, input.fence.credentials),
       internet: input.fence.internet ?? DEFAULT_INTERNET,
       provider: input.fence.provider,
+      ...(input.fence.credentials?.github === true ? { credentials: { github: true } } : {}),
     };
 
     const encodedPayload = yield* encodeJson(payload).pipe(

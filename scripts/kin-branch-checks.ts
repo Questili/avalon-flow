@@ -170,19 +170,94 @@ const keptAsVariant = (line: string, candidates: ReadonlyArray<ReadonlySet<strin
   });
 };
 
+const WILDCARD = /[*?[\]]/;
+
+const validateSupersededPath = (
+  raw: string,
+): { readonly path?: string; readonly problem?: string } => {
+  const trimmed = raw.trim();
+  if (trimmed === "" || trimmed === "." || trimmed === "./" || trimmed === "/")
+    return {
+      problem: `Supersedes-path: "${trimmed}" is too broad; name a specific file or subdirectory prefix.`,
+    };
+  if (WILDCARD.test(trimmed))
+    return {
+      problem: `Supersedes-path: "${trimmed}" must not contain wildcards; name an explicit file or directory prefix.`,
+    };
+  if (trimmed.startsWith("/") || trimmed.includes("\\"))
+    return {
+      problem: `Supersedes-path: "${trimmed}" must be a repo-relative forward-slash path.`,
+    };
+  const normalized = trimmed.replace(/\/+$/, "");
+  const segments = normalized.split("/");
+  if (segments.some((segment) => segment === "" || segment === "." || segment === ".."))
+    return {
+      problem: `Supersedes-path: "${trimmed}" must be a clean repo-relative path without ".", "..", or empty segments.`,
+    };
+  const isTwoSegmentFile =
+    segments.length === 2 && !trimmed.endsWith("/") && /\.[A-Za-z0-9]+$/.test(segments[1]!);
+  if (segments.length < 3 && !isTwoSegmentFile)
+    return {
+      problem: `Supersedes-path: "${trimmed}" is too broad; name a specific file or a subdirectory at least three segments deep.`,
+    };
+  return { path: normalized };
+};
+
+export const supersededPathsIn = (messages: string | ReadonlyArray<string>) => {
+  // When given individual commit messages (oldest to newest, matching `branchCommits`), the latest
+  // commit declaring `Supersedes-path:` wins so a typo can be fixed in a follow-up commit without
+  // rewriting git history.
+  const list = typeof messages === "string" ? [messages] : messages;
+  const target = list.findLast((message) => /^Supersedes-path:[ \t]*.*$/im.test(message)) ?? "";
+  const paths: Array<string> = [];
+  const problems: Array<string> = [];
+  const seen = new Set<string>();
+  for (const match of target.matchAll(/^Supersedes-path:[ \t]*(.*)$/gim)) {
+    const rawList = match[1]!.trim();
+    if (rawList === "") {
+      problems.push(
+        "Supersedes-path: value is empty; name a specific file or subdirectory prefix.",
+      );
+      continue;
+    }
+    for (const part of rawList.split(",")) {
+      const entry = part.trim();
+      if (entry === "") continue;
+      const result = validateSupersededPath(entry);
+      if (result.problem !== undefined) problems.push(result.problem);
+      else if (result.path !== undefined && !seen.has(result.path)) {
+        seen.add(result.path);
+        paths.push(result.path);
+      }
+    }
+  }
+  return { paths, problems };
+};
+
+const pathSuperseded = (file: string, prefixes: ReadonlyArray<string>) =>
+  prefixes.some((prefix) => file === prefix || file.startsWith(`${prefix}/`));
+
 /** Each PR's added lines still on the ref's tip, and how many of those the branch removed. */
 export const checkSurvival = (input: {
   readonly merged: ReadonlyArray<Merged>;
   readonly tip: (path: string) => string | undefined;
   readonly head: (path: string) => string | undefined;
   readonly superseded: ReadonlySet<number>;
+  readonly supersededPaths?: ReadonlyArray<string>;
 }) => {
   const problems: Array<string> = [];
+  const validPaths: Array<string> = [];
+  for (const raw of input.supersededPaths ?? []) {
+    const result = validateSupersededPath(raw);
+    if (result.problem !== undefined) problems.push(result.problem);
+    else if (result.path !== undefined) validPaths.push(result.path);
+  }
   const lines = (text: string | undefined) =>
     new Set((text ?? "").split("\n").map((l) => l.trim()));
   for (const { pr, files } of input.merged) {
     if (input.superseded.has(pr)) continue;
     for (const [path, added] of files) {
+      if (pathSuperseded(path, validPaths)) continue;
       const onTip = lines(input.tip(path));
       const alive = [...added].filter((line) => onTip.has(line));
       if (alive.length < MIN_ALIVE) continue;
@@ -192,7 +267,7 @@ export const checkSurvival = (input: {
       const lost = missing.filter((line) => !keptAsVariant(line, variants)).length;
       if (lost / alive.length > LOST_SHARE)
         problems.push(
-          `${path}: this branch removes ${lost} of the ${alive.length} lines #${pr} added. Merge the base and keep its work, or say why in a commit: \`Supersedes: #${pr}\`.`,
+          `${path}: this branch removes ${lost} of the ${alive.length} lines #${pr} added. Merge the base and keep its work, or say why in a commit: \`Supersedes: #${pr}\` or \`Supersedes-path: ${path}\`.`,
         );
     }
   }
@@ -769,13 +844,25 @@ export const kinBranchChecks = Effect.fn("kinBranchChecks")(function* (
       tipText.set(file, Option.getOrUndefined(yield* show(survivalRef, file)));
       headText.set(file, Option.getOrUndefined(yield* onDisk(file)));
     }
-    const messages = (yield* git(root, ["log", "--format=%B", `${survivalBase}..HEAD`])).toString();
+    const commitBodies = (yield* git(root, [
+      "log",
+      "--reverse",
+      "--format=%B%x00",
+      `${survivalBase}..HEAD`,
+    ]))
+      .toString()
+      .split("\0")
+      .filter((body) => body.length > 0);
+    const messages = commitBodies.join("\n");
+    const supersededPaths = supersededPathsIn(commitBodies);
+    problems.push(...supersededPaths.problems);
     problems.push(
       ...checkSurvival({
         merged,
         tip: (file) => tipText.get(file),
         head: (file) => headText.get(file),
         superseded: supersededIn(messages),
+        supersededPaths: supersededPaths.paths,
       }),
     );
   }

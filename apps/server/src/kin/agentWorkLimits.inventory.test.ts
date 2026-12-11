@@ -119,6 +119,9 @@ const exceptions: Readonly<Record<string, string>> = {
   "recommend/rules.ts": "DAILY_LIMIT LIMIT_DAYS LIMIT_WINDOW_DAYS",
   "reply/KinReplyBridge.ts": "LINE_MAX",
   "reply/classify.ts": "NOTE_MAX_CHARS LABEL_MAX_CHARS",
+  // Per-call batch size safety bounds; not discretionary agent work caps.
+  "runtime/NotificationPolicy.ts": "MAX_COALESCE_ITEMS",
+  "runtime/TriggerPipeline.ts": "MAX_BATCH_SIZE",
   // Streaming HTML parser guard for unclosed tags; safety bound, not agent work.
   "sales/pageText.ts": "MAX_TAG_BUFFER",
   "sales/read.ts": "PLAIN_ADDRESS_MAX",
