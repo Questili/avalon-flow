@@ -14,6 +14,7 @@ import {
 import * as Effect from "effect/Effect";
 
 import { scopesLayer, seedCompany, type PersonSeed } from "./KinScopes.testkit.ts";
+import * as Scopes from "./KinScopes.ts";
 
 // Invented company: Odile owns it, Casper co-owns, Fenn has Money, Sana has Clients, Tove leads
 // the Harbor project, Ravi is on it, Bram has no place, and Gale's access was removed.
@@ -83,6 +84,13 @@ it.effect("a scope id is one of five forms, and anything else names no scope", (
       "dept:",
       "team:eng",
       "project:",
+      // An id cut short at a NUL, or split by a line or a space, would name someone else.
+      "private:ada\u0000evil",
+      "private:ada\nbo",
+      "private:ada bo",
+      "project:p\u00001",
+      "project:p 1",
+      "dept:fin\tance",
     ])
       assert.isUndefined(parseKinScopeId(bad), bad);
   }).pipe(Effect.provide(scopesLayer)),
@@ -180,6 +188,122 @@ it.effect("follows a change of level, place, project and access on the next sync
       sorted([KIN_SCOPE_COMPANY, FINANCE, SALES, w.own("sana")]),
     );
     assert.isFalse((yield* w.members).some((row) => row.personId === w.person("ravi")));
+  }).pipe(Effect.provide(scopesLayer)),
+);
+
+it.effect("a grant keeps the role it was given through a promotion and back", () =>
+  Effect.gen(function* () {
+    const w = yield* company("ratchet");
+    const grant = (scope: KinScopeId, id: string) =>
+      w.sql`INSERT INTO kin_scope_members (org_id, scope_id, person_id, role, granted_at, granted_by)
+        VALUES (${w.orgId}, ${scope}, ${w.person(id)}, 'member', 1, ${w.person("odile")})`;
+    const rows = (id: string) =>
+      w.sql<{ scope: string; role: string | null; derived: string | null; by: string | null }>`
+        SELECT scope_id AS scope, role, derived_role AS derived, granted_by AS "by"
+        FROM kin_scope_members WHERE org_id = ${w.orgId} AND person_id = ${w.person(id)}
+          AND scope_id IN ${w.sql.in([FINANCE, w.harbor])} ORDER BY scope_id`;
+    const runs = (scope: KinScopeId, id: string) =>
+      w.members.pipe(
+        Effect.map(
+          (all) => all.find((row) => row.scopeId === scope && row.personId === w.person(id))?.role,
+        ),
+      );
+    const level = (id: string, access: string) =>
+      w.sql`UPDATE kin_people SET access = ${access} WHERE person_id = ${w.person(id)}`;
+    const leads = (id: string) =>
+      w.sql`UPDATE kin_records SET owner_id = ${w.person(id)}
+        WHERE record_id = ${w.record("harbor")}`;
+    yield* grant(FINANCE, "sana");
+    yield* grant(w.harbor, "bram");
+    yield* w.scopes.syncMemberships(w.orgId);
+    const granted = [
+      { scope: FINANCE, role: "member", derived: null, by: w.person("odile") },
+      { scope: w.harbor, role: "member", derived: null, by: w.person("odile") },
+    ];
+    assert.deepStrictEqual(yield* rows("sana"), granted.slice(0, 1));
+    assert.deepStrictEqual(yield* rows("bram"), granted.slice(1));
+
+    // Sana becomes a co-owner and Bram the project's lead: each runs the scope while that lasts.
+    yield* level("sana", "co_owner");
+    yield* leads("bram");
+    yield* w.scopes.syncMemberships(w.orgId);
+    assert.strictEqual(yield* runs(FINANCE, "sana"), "admin");
+    assert.strictEqual(yield* runs(w.harbor, "bram"), "admin");
+    assert.strictEqual(yield* runs(w.harbor, "sana"), "admin");
+    assert.strictEqual(yield* runs(w.harbor, "tove"), undefined);
+    // What the owner gave by hand is still what it was.
+    assert.deepStrictEqual(
+      (yield* rows("sana")).find((row) => row.scope === FINANCE),
+      { ...granted[0]!, derived: "admin" },
+    );
+
+    // Both step back: the grants are members again, and nothing derived is left behind.
+    yield* level("sana", "member");
+    yield* leads("tove");
+    yield* w.scopes.syncMemberships(w.orgId);
+    assert.deepStrictEqual(yield* rows("sana"), granted.slice(0, 1));
+    assert.deepStrictEqual(yield* rows("bram"), granted.slice(1));
+    assert.strictEqual(yield* runs(FINANCE, "sana"), "member");
+    assert.strictEqual(yield* runs(w.harbor, "bram"), "member");
+    assert.strictEqual(yield* runs(w.harbor, "tove"), "admin");
+    assert.deepStrictEqual(
+      yield* refusal(
+        w.scopes.transferScope(
+          w.orgId,
+          { _tag: "person", personId: w.person("sana"), ownTap: true },
+          {
+            table: "kin_files",
+            entityId: yield* w
+              .addFile({ id: "ledger" })
+              .pipe(
+                Effect.tap(
+                  (id) => w.sql`UPDATE kin_files SET scope_id = ${FINANCE} WHERE file_id = ${id}`,
+                ),
+              ),
+            nextScopeId: KIN_SCOPE_COMPANY,
+          },
+        ),
+      ),
+      {
+        reason: "not_allowed",
+        message: "Only the owner, a co-owner or whoever runs this space can change who sees this.",
+      },
+    );
+  }).pipe(Effect.provide(scopesLayer)),
+);
+
+it.effect("the rule answers yes or no, never unknown, and seeks rows by their scope", () =>
+  Effect.gen(function* () {
+    const w = yield* company("rule");
+    yield* w.addRecord({ id: "handbook", list: "docs", scope: KIN_SCOPE_COMPANY });
+    yield* w.addRecord({ id: "unscoped", list: "docs" });
+    const answers = (people: ReadonlyArray<string>) =>
+      w.sql<{ id: string; yes: number | null; no: number | null }>`SELECT r.record_id AS id,
+          ${Scopes.inViewerScopesSql(w.sql, w.orgId, people.map(w.person), w.sql`r.scope_id`)} AS yes,
+          NOT ${Scopes.inViewerScopesSql(w.sql, w.orgId, people.map(w.person), w.sql`r.scope_id`)} AS no
+        FROM kin_records r WHERE r.org_id = ${w.orgId}
+          AND r.record_id IN ${w.sql.in([w.record("handbook"), w.record("unscoped")])}
+        ORDER BY r.record_id`;
+    const shut = { yes: 0, no: 1 };
+    // A row with no scope, people in no scope at all, and nobody: each a plain no, so asking
+    // for what someone can't read finds it.
+    assert.deepStrictEqual(yield* answers(["bram"]), [
+      { id: w.record("handbook"), yes: 1, no: 0 },
+      { id: w.record("unscoped"), ...shut },
+    ]);
+    for (const people of [["gale"], ["nobody"], ["bram", "gale"], []])
+      assert.deepStrictEqual(yield* answers(people), [
+        { id: w.record("handbook"), ...shut },
+        { id: w.record("unscoped"), ...shut },
+      ]);
+    const plan = yield* w.sql<{ detail: string }>`EXPLAIN QUERY PLAN
+      SELECT r.record_id FROM kin_records r INDEXED BY idx_kin_records_scope
+      WHERE r.org_id = ${w.orgId}
+        AND ${Scopes.inViewerScopesSql(w.sql, w.orgId, [w.person("bram")], w.sql`r.scope_id`)}`;
+    assert.isTrue(
+      plan.some((step) => /SEARCH r USING .*\(org_id=\? AND scope_id=\?\)/.test(step.detail)),
+      JSON.stringify(plan),
+    );
   }).pipe(Effect.provide(scopesLayer)),
 );
 
@@ -328,6 +452,35 @@ it.effect("names a scope for what exists, never wider than who reads it today", 
     yield* add({ id: "brief", list: "docs", project: "harbor" });
     yield* add({ id: "brief-vault", list: "docs", project: "vault", shared: true });
     yield* add({ id: "handbook", list: "docs", fields: { home: "company" } });
+    yield* w.addVersion("handbook", 1);
+    yield* add({ id: "brief-money", list: "docs", project: "harbor" });
+    yield* w.addVersion("brief-money", 1);
+    yield* w.addVersion("brief", 1);
+    // Shared with the team, and still not the company's: deleted for good from Files, a client
+    // that is gone, a file Kin kept no facts of.
+    yield* add({ id: "purged", list: "docs", shared: true });
+    yield* w.addPurge("purged");
+    yield* add({ id: "orphan-doc", list: "docs", client: "long-gone", shared: true });
+    yield* add({ id: "unread-file", list: "docs", shared: true });
+    yield* w.addVersion("unread-file", 1, "shared", null);
+    // A doc with a newer version than the one its file holds.
+    yield* add({ id: "notes", list: "docs", shared: true });
+    yield* w.addVersion("notes", 1);
+    yield* w.addVersion("notes", 2);
+    // Pictures: the company's only when shared and the latest version was made where others read.
+    const picture = (id: string, shared: boolean, fields = {}) =>
+      add({ id, list: "docs", shared, fields, origin: `picture:${w.record(id)}` });
+    yield* picture("pic-open", true);
+    yield* w.addVersion("pic-open", 1, "shared");
+    yield* picture("pic-kept", true);
+    yield* w.addVersion("pic-kept", 1, "shared");
+    yield* w.addVersion("pic-kept", 2, "owner_only");
+    yield* picture("pic-unshared", false, { home: "company" });
+    yield* w.addVersion("pic-unshared", 1, "shared");
+    // Numbers: one Kin works out with no target stays the owners', shared or not.
+    yield* add({ id: "goal", list: "goals", shared: true, fields: { target: 5 } });
+    yield* add({ id: "goal-plain", list: "goals", shared: true });
+    yield* add({ id: "goal-computed", list: "goals", shared: true, fields: { spec: { sum: [] } } });
     yield* add({ id: "draft", list: "docs", fields: { draftFor: w.person("bram") } });
     yield* add({ id: "client-doc", list: "docs", client: "acme" });
     yield* add({ id: "loose", list: "docs" });
@@ -352,6 +505,13 @@ it.effect("names a scope for what exists, never wider than who reads it today", 
       audience: "team",
     });
     const money = yield* w.addFile({ id: "money", parent: root, role: "money", ownersOnly: true });
+    // Money's folder once, given up since: its own mark opens to the owners alone.
+    const moneyOld = yield* w.addFile({
+      id: "money-old",
+      parent: root,
+      role: "money~F-1",
+      ownersOnly: true,
+    });
     const mail = yield* w.addFile({ id: "mail", parent: root, role: "mail", audience: "owners" });
     const clients = yield* w.addFile({
       id: "clients",
@@ -398,10 +558,37 @@ it.effect("names a scope for what exists, never wider than who reads it today", 
         parent: companyFolder,
         kind: "file",
         doc: "sana-mail",
+        docVersion: 1,
       }),
-      handbook: yield* w.addFile({ id: "handbook", parent: mail, kind: "file", doc: "handbook" }),
-      brief: yield* w.addFile({ id: "brief", parent: harborFolder, kind: "file", doc: "brief" }),
-      briefInMoney: yield* w.addFile({ id: "brief-2", parent: money, kind: "file", doc: "task" }),
+      handbook: yield* w.addFile({
+        id: "handbook",
+        parent: mail,
+        kind: "file",
+        doc: "handbook",
+        docVersion: 1,
+      }),
+      brief: yield* w.addFile({
+        id: "brief",
+        parent: harborFolder,
+        kind: "file",
+        doc: "brief",
+        docVersion: 1,
+      }),
+      briefInMoney: yield* w.addFile({
+        id: "brief-2",
+        parent: money,
+        kind: "file",
+        doc: "brief-money",
+        docVersion: 1,
+      }),
+      oldBill: yield* w.addFile({ id: "old-bill", parent: moneyOld, kind: "file" }),
+      notes: yield* w.addFile({
+        id: "notes",
+        parent: companyFolder,
+        kind: "file",
+        doc: "notes",
+        docVersion: 1,
+      }),
     };
     const orphan = yield* w.addFile({ id: "orphan", parent: companyFolder, kind: "file" });
     yield* w.sql`UPDATE kin_files SET chain_json = NULL WHERE file_id = ${orphan}`;
@@ -439,7 +626,7 @@ it.effect("names a scope for what exists, never wider than who reads it today", 
     yield* add({ id: "placed", list: "docs", shared: true, scope: w.own("bram") });
 
     const first = yield* w.scopes.backfillEntityScopes(w.orgId);
-    assert.deepStrictEqual(first, { records: 27, files: 20, chats: 7 });
+    assert.deepStrictEqual(first, { records: 38, files: 23, chats: 7 });
 
     const record = (id: string) => w.scopeOf("kin_records", w.record(id));
     const expected: Record<string, KinScopeId> = {
@@ -461,7 +648,20 @@ it.effect("names a scope for what exists, never wider than who reads it today", 
       "task-orphan": KIN_SCOPE_COMPANY,
       brief: w.harbor,
       "brief-vault": KIN_SCOPE_OWNERS,
-      handbook: KIN_SCOPE_COMPANY,
+      // Filed under From mail and under Money: read only where its place in Files is.
+      handbook: KIN_SCOPE_OWNERS,
+      "brief-money": KIN_SCOPE_OWNERS,
+      purged: KIN_SCOPE_OWNERS,
+      "orphan-doc": KIN_SCOPE_OWNERS,
+      "unread-file": KIN_SCOPE_OWNERS,
+      // Its older file is the owners'; the doc itself is still read at its latest version.
+      notes: KIN_SCOPE_COMPANY,
+      "pic-open": KIN_SCOPE_COMPANY,
+      "pic-kept": KIN_SCOPE_OWNERS,
+      "pic-unshared": KIN_SCOPE_OWNERS,
+      goal: FINANCE,
+      "goal-plain": FINANCE,
+      "goal-computed": KIN_SCOPE_OWNERS,
       draft: KIN_SCOPE_OWNERS,
       "client-doc": SALES,
       loose: KIN_SCOPE_OWNERS,
@@ -493,6 +693,9 @@ it.effect("names a scope for what exists, never wider than who reads it today", 
     assert.strictEqual(yield* file(files.handbook), KIN_SCOPE_OWNERS);
     assert.strictEqual(yield* file(files.brief), w.harbor);
     assert.strictEqual(yield* file(files.briefInMoney), KIN_SCOPE_OWNERS);
+    assert.strictEqual(yield* file(moneyOld), KIN_SCOPE_OWNERS);
+    assert.strictEqual(yield* file(files.oldBill), KIN_SCOPE_OWNERS);
+    assert.strictEqual(yield* file(files.notes), KIN_SCOPE_OWNERS);
 
     const chat = (id: string) => w.scopeOf("kin_chats", id);
     assert.strictEqual(yield* chat(chats.fenn), w.own("fenn"));
@@ -507,15 +710,19 @@ it.effect("names a scope for what exists, never wider than who reads it today", 
     yield* w.scopes.syncMemberships(w.orgId);
     assert.deepStrictEqual(yield* w.readBy(["tove"]), [
       "brief",
-      "handbook",
       "harbor",
+      "notes",
+      "pic-open",
       "task",
       "task-orphan",
       "task-shared",
     ]);
     assert.deepStrictEqual(yield* w.readBy(["fenn"]), [
-      "handbook",
+      "goal",
+      "goal-plain",
       "invoice",
+      "notes",
+      "pic-open",
       "quote",
       "task-orphan",
       "task-shared",
@@ -524,7 +731,8 @@ it.effect("names a scope for what exists, never wider than who reads it today", 
       "acme",
       "client-doc",
       "deal",
-      "handbook",
+      "notes",
+      "pic-open",
       "sana-mail",
       "task-orphan",
       "task-shared",
@@ -718,5 +926,196 @@ it.effect("moving to another scope takes sight, authority, and a person's tap to
     );
     assert.strictEqual(yield* w.scopeOf("kin_files", fileId), KIN_SCOPE_OWNERS);
     assert.strictEqual(yield* w.scopeOf("kin_chats", chatId), w.own("fenn"));
+  }).pipe(Effect.provide(scopesLayer)),
+);
+
+it.effect(
+  "the same people in both scopes is no way round authority, the tap, or an agent's limit",
+  () =>
+    Effect.gen(function* () {
+      const lead = KinAgentId.make("equal-lead");
+      const widening = (as: "agent" | "tap") => ({
+        reason: "not_allowed",
+        message:
+          as === "agent"
+            ? "Only a person can let more people see this, with their own tap in Avalon Flow."
+            : "Letting more people see this takes your own tap in Avalon Flow.",
+      });
+      const noAuthority = {
+        reason: "not_allowed",
+        message: "Only the owner, a co-owner or whoever runs this space can change who sees this.",
+      };
+
+      // A founder alone: every scope she is in holds exactly her.
+      const solo = yield* seedCompany("solo", [{ id: "odile", access: "owner" }]);
+      yield* solo.scopes.syncMemberships(solo.orgId);
+      const own = kinPrivateScopeId(solo.person("odile"));
+      const mover =
+        (w: typeof solo) =>
+        (as: "agent" | "tap" | "no-tap", id: string, entry: string, nextScopeId: KinScopeId) =>
+          w.scopes.transferScope(
+            w.orgId,
+            as === "agent"
+              ? { _tag: "agent", agentId: lead, people: [w.person(id)] }
+              : { _tag: "person", personId: w.person(id), ownTap: as === "tap" },
+            { table: "kin_records", entityId: w.record(entry), nextScopeId },
+          );
+      const move = mover(solo);
+      yield* solo.addRecord({ id: "diary", list: "docs", scope: own });
+      yield* solo.addRecord({ id: "payroll", list: "docs", scope: KIN_SCOPE_OWNERS });
+      yield* solo.addRecord({ id: "guide", list: "docs", scope: DOCS });
+      for (const [entry, to] of [
+        ["diary", KIN_SCOPE_COMPANY],
+        ["diary", KIN_SCOPE_OWNERS],
+        ["payroll", KIN_SCOPE_COMPANY],
+        ["payroll", FINANCE],
+        ["guide", FINANCE],
+        ["guide", KIN_SCOPE_COMPANY],
+      ] as const) {
+        assert.deepStrictEqual(
+          yield* refusal(move("agent", "odile", entry, to)),
+          widening("agent"),
+        );
+        assert.deepStrictEqual(yield* refusal(move("no-tap", "odile", entry, to)), widening("tap"));
+      }
+      assert.strictEqual(yield* solo.scopeOf("kin_records", solo.record("diary")), own);
+      // Up to the owners from a department lets nobody new in however people change: no tap.
+      assert.deepStrictEqual(yield* move("agent", "odile", "guide", KIN_SCOPE_OWNERS), {
+        previousScopeId: DOCS,
+        scopeId: KIN_SCOPE_OWNERS,
+        widened: false,
+      });
+      assert.deepStrictEqual(yield* move("tap", "odile", "payroll", KIN_SCOPE_COMPANY), {
+        previousScopeId: KIN_SCOPE_OWNERS,
+        scopeId: KIN_SCOPE_COMPANY,
+        widened: true,
+      });
+      assert.deepStrictEqual(yield* move("tap", "odile", "diary", KIN_SCOPE_OWNERS), {
+        previousScopeId: own,
+        scopeId: KIN_SCOPE_OWNERS,
+        widened: true,
+      });
+
+      // A small team where everyone has Money: Finance and the company hold the same people.
+      const small = yield* seedCompany("small", [
+        { id: "odile", access: "owner" },
+        { id: "fenn", access: "member", money: true },
+        { id: "sana", access: "member", money: true },
+      ]);
+      yield* small.scopes.syncMemberships(small.orgId);
+      const smallMove = mover(small);
+      yield* small.addRecord({ id: "invoice", list: "invoices", scope: FINANCE });
+      assert.deepStrictEqual(
+        yield* refusal(smallMove("agent", "odile", "invoice", KIN_SCOPE_COMPANY)),
+        widening("agent"),
+      );
+      assert.deepStrictEqual(
+        yield* refusal(smallMove("no-tap", "odile", "invoice", KIN_SCOPE_COMPANY)),
+        widening("tap"),
+      );
+      for (const as of ["agent", "tap", "no-tap"] as const)
+        assert.deepStrictEqual(
+          yield* refusal(smallMove(as, "fenn", "invoice", KIN_SCOPE_COMPANY)),
+          noAuthority,
+        );
+      assert.strictEqual(yield* small.scopeOf("kin_records", small.record("invoice")), FINANCE);
+      assert.strictEqual(
+        (yield* smallMove("tap", "odile", "invoice", KIN_SCOPE_COMPANY)).widened,
+        true,
+      );
+    }).pipe(Effect.provide(scopesLayer)),
+);
+
+it.effect("nothing shared becomes one person's, and where it would go tells nothing", () =>
+  Effect.gen(function* () {
+    const w = yield* company("targets");
+    const lead = KinAgentId.make("targets-lead");
+    const tap = (id: string) => ({ _tag: "person" as const, personId: w.person(id), ownTap: true });
+    const agent = (...people: ReadonlyArray<string>) => ({
+      _tag: "agent" as const,
+      agentId: lead,
+      people: people.map(w.person),
+    });
+    const move = (
+      actor: ReturnType<typeof tap> | ReturnType<typeof agent>,
+      id: string,
+      nextScopeId: KinScopeId,
+    ) =>
+      w.scopes.transferScope(w.orgId, actor, {
+        table: "kin_records",
+        entityId: w.record(id),
+        nextScopeId,
+      });
+    const scope = (id: string) => w.scopeOf("kin_records", w.record(id));
+    yield* w.addRecord({ id: "handbook", list: "docs", scope: KIN_SCOPE_COMPANY });
+    yield* w.addRecord({ id: "task", list: "work", scope: w.harbor });
+    yield* w.addRecord({ id: "ledger", list: "docs", scope: FINANCE });
+    yield* w.addRecord({ id: "payroll", list: "docs", scope: KIN_SCOPE_OWNERS });
+    // Gale left with something of her own: her scope is there and nobody is in it. So is a
+    // department nobody was put in.
+    yield* w.addRecord({ id: "gale-note", list: "docs" });
+    yield* w.addMailVersion("gale-note", 1, "gale");
+    yield* w.scopes.backfillEntityScopes(w.orgId);
+    assert.strictEqual(yield* scope("gale-note"), w.own("gale"));
+    const empty = kinDeptScopeId("eng");
+    yield* w.sql`INSERT INTO kin_scopes (org_id, scope_id, kind, label, ref_id, created_at)
+      VALUES (${w.orgId}, ${empty}, 'dept', 'Eng', 'eng', 1)`;
+    const nowhere = kinDeptScopeId("nowhere");
+
+    const missing = { reason: "not_found", message: "No such item." };
+    const noAuthority = {
+      reason: "not_allowed",
+      message: "Only the owner, a co-owner or whoever runs this space can change who sees this.",
+    };
+    const onePerson = {
+      reason: "not_allowed",
+      message: "What others can see can't be made one person's alone.",
+    };
+
+    // Into one person's own scope: theirs, another's, or someone's who left. The owner, a
+    // co-owner, a project's lead and an agent are all refused, and the same way for each.
+    for (const actor of [tap("odile"), tap("casper"), agent("odile"), agent("odile", "casper")])
+      for (const to of [w.own("odile"), w.own("fenn"), w.own("gale"), w.own("nobody")])
+        for (const entry of ["handbook", "payroll"])
+          assert.deepStrictEqual(yield* refusal(move(actor, entry, to)), onePerson);
+    for (const to of [w.own("tove"), w.own("ravi"), w.own("gale")])
+      assert.deepStrictEqual(yield* refusal(move(tap("tove"), "task", to)), onePerson);
+
+    // A scope nobody is in would swallow it: it answers as one that isn't there.
+    for (const to of [empty, nowhere]) {
+      assert.deepStrictEqual(yield* refusal(move(tap("odile"), "handbook", to)), missing);
+      assert.deepStrictEqual(yield* refusal(move(agent("odile"), "handbook", to)), missing);
+    }
+
+    // Someone with no say over where it is learns nothing about where it could go: a scope
+    // that exists, one that doesn't, one nobody is in and a person's own all answer alike.
+    for (const to of [FINANCE, SALES, KIN_SCOPE_OWNERS, empty, nowhere, w.own("gale"), w.harbor])
+      for (const actor of [tap("bram"), agent("bram"), agent("odile", "bram")])
+        assert.deepStrictEqual(yield* refusal(move(actor, "handbook", to)), noAuthority);
+    // Whoever runs the scope it is in moves it only to where they are themselves: a scope they
+    // aren't in answers exactly as one that doesn't exist, the owners' included.
+    for (const to of [FINANCE, SALES, KIN_SCOPE_OWNERS, empty, nowhere])
+      assert.deepStrictEqual(yield* refusal(move(tap("tove"), "task", to)), missing);
+    for (const entry of ["handbook", "task", "payroll"])
+      assert.strictEqual(
+        yield* scope(entry),
+        { handbook: KIN_SCOPE_COMPANY, task: w.harbor, payroll: KIN_SCOPE_OWNERS }[entry],
+      );
+
+    // The owner level is read from the people themselves. Bram is let into Finance by hand and
+    // has no say there; made a co-owner, he has it before any sync writes a row for it.
+    yield* w.sql`INSERT INTO kin_scope_members
+        (org_id, scope_id, person_id, role, granted_at, granted_by)
+      VALUES (${w.orgId}, ${FINANCE}, ${w.person("bram")}, 'member', 1, ${w.person("odile")})`;
+    assert.deepStrictEqual(
+      yield* refusal(move(tap("bram"), "ledger", KIN_SCOPE_COMPANY)),
+      noAuthority,
+    );
+    yield* w.sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = ${w.person("bram")}`;
+    assert.deepStrictEqual(yield* move(tap("bram"), "ledger", KIN_SCOPE_COMPANY), {
+      previousScopeId: FINANCE,
+      scopeId: KIN_SCOPE_COMPANY,
+      widened: true,
+    });
   }).pipe(Effect.provide(scopesLayer)),
 );

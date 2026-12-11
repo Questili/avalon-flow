@@ -32,6 +32,7 @@ const REGISTERS = [
   ["clients", 1, "{}", 0],
   ["deals", 1, "{}", 0],
   ["invoices", 0, JSON.stringify({ sensitive: true }), 0],
+  ["goals", 1, "{}", 0],
   ["bank_transactions", 1, "{}", 1],
 ] as const;
 
@@ -46,6 +47,8 @@ export interface RecordSeed {
   readonly shared?: boolean;
   readonly fields?: Record<string, unknown>;
   readonly category?: string;
+  /** Where it came from, when that decides who reads it (`picture:<id>`). */
+  readonly origin?: string;
   readonly scope?: KinScopeId;
 }
 
@@ -86,7 +89,7 @@ export const seedCompany = (tag: string, people: ReadonlyArray<PersonSeed>) =>
           ${seed.markedBy === undefined ? null : person(seed.markedBy)},
           ${seed.shared === true ? 1 : 0}, ${seed.category ?? null},
           ${JSON.stringify(seed.fields ?? {})}, 'person', ${person(people[0]!.id)},
-          ${`seed:${tag}:${seed.id}`}, ${AT}, ${AT}, ${seed.scope ?? null})`;
+          ${seed.origin ?? `seed:${tag}:${seed.id}`}, ${AT}, ${AT}, ${seed.scope ?? null})`;
 
     /** A file version on a doc: `mailTo` for a person's own mailbox, `null` for the company's. */
     const addMailVersion = (doc: string, version: number, mailTo: string | null) =>
@@ -97,11 +100,26 @@ export const seedCompany = (tag: string, people: ReadonlyArray<PersonSeed>) =>
         })}, ${doc}, 'created', '', '[]', 'system', 'import', ${`seed:${tag}:${doc}:${version}`},
           ${AT})`;
 
-    const addOwnerOnlyVersion = (doc: string) =>
-      sql`INSERT INTO kin_doc_versions (org_id, record_id, version, title, kind, summary,
-          operations_json, actor_kind, via, audience, origin_key, created_at)
-        VALUES (${orgId}, ${record(doc)}, 1, ${doc}, 'created', '', '[]', 'agent', 'lead',
-          'owner_only', ${`seed:${tag}:${doc}:1`}, ${AT})`;
+    /** A written version, or with `file` one that is a file (`null`: a file Kin kept no facts of). */
+    const addVersion = (
+      doc: string,
+      version: number,
+      audience: "owner_only" | "shared" | null = null,
+      file?: string | null,
+    ) =>
+      sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body_kind, file_json, title,
+          kind, summary, operations_json, actor_kind, via, audience, origin_key, created_at)
+        VALUES (${orgId}, ${record(doc)}, ${version}, ${file === undefined ? "markdown" : "file"},
+          ${file ?? null}, ${doc}, 'created', '', '[]', 'agent', 'lead', ${audience},
+          ${`seed:${tag}:${doc}:${version}`}, ${AT})`;
+
+    const addOwnerOnlyVersion = (doc: string) => addVersion(doc, 1, "owner_only");
+
+    /** The doc's file was deleted for good from Files: only the change is left. */
+    const addPurge = (doc: string) =>
+      sql`INSERT INTO kin_file_changes (org_id, batch_id, file_id, source_key, op, actor_kind, at)
+        VALUES (${orgId}, ${`purge:${doc}`}, ${`gone:${doc}`}, ${`doc:${record(doc)}`}, 'purge',
+          'system', ${AT})`;
 
     const addFile = (seed: {
       readonly id: string;
@@ -111,18 +129,21 @@ export const seedCompany = (tag: string, people: ReadonlyArray<PersonSeed>) =>
       readonly ownersOnly?: boolean;
       readonly role?: string;
       readonly doc?: string;
+      /** The version of `doc` this file holds. */
+      readonly docVersion?: number;
       readonly untrusted?: boolean;
       readonly trashed?: boolean;
     }) => {
       serial += 1;
       const name = seed.parent === undefined ? "" : seed.id;
       return sql`INSERT INTO kin_files (org_id, file_id, serial, kind, parent_id, name, name_key,
-          disk_name, disk_key, audience, owners_only, role, record_id, untrusted, created_at,
-          changed_at, changed_by_kind, trashed_at)
+          disk_name, disk_key, audience, owners_only, role, record_id, doc_version, untrusted,
+          created_at, changed_at, changed_by_kind, trashed_at)
         VALUES (${orgId}, ${`F-${serial}`}, ${serial}, ${seed.kind ?? "folder"},
           ${seed.parent ?? null}, ${name}, ${name}, ${name}, ${name}, ${seed.audience ?? null},
           ${seed.ownersOnly === true ? 1 : 0}, ${seed.role ?? null},
-          ${seed.doc === undefined ? null : record(seed.doc)}, ${seed.untrusted === true ? 1 : 0},
+          ${seed.doc === undefined ? null : record(seed.doc)}, ${seed.docVersion ?? null},
+          ${seed.untrusted === true ? 1 : 0},
           ${AT}, ${AT}, 'system', ${seed.trashed === true ? AT : null})`.pipe(
         Effect.as(`F-${serial}`),
       );
@@ -165,9 +186,11 @@ export const seedCompany = (tag: string, people: ReadonlyArray<PersonSeed>) =>
         Effect.map((rows) => rows.map((row) => row.id.slice(tag.length + 1)).toSorted()),
       );
 
+    /** Who is in each scope, at the role a grant and Kin's own reasons give them together. */
     const members = sql<{ scopeId: string; personId: string; role: string }>`SELECT
-        scope_id AS "scopeId", person_id AS "personId", role FROM kin_scope_members
-      WHERE org_id = ${orgId} ORDER BY scope_id, person_id`;
+        m.scope_id AS "scopeId", m.person_id AS "personId",
+        ${sql.literal(Scopes.scopeRoleSql("m"))} AS role FROM kin_scope_members m
+      WHERE m.org_id = ${orgId} ORDER BY m.scope_id, m.person_id`;
 
     return {
       sql,
@@ -177,6 +200,8 @@ export const seedCompany = (tag: string, people: ReadonlyArray<PersonSeed>) =>
       addRecord,
       addMailVersion,
       addOwnerOnlyVersion,
+      addVersion,
+      addPurge,
       addFile,
       addChat,
       scopeOf,

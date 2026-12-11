@@ -18,15 +18,19 @@ export default Effect.gen(function* () {
     PRIMARY KEY (org_id, scope_id),
     CHECK ((kind IN ('owners', 'company')) = (ref_id IS NULL))
   )`;
-  // `granted_by` is the person who let this one in; NULL is a membership Kin derived from their
-  // level, places and projects, which the next sync takes back when those change.
+  // Two reasons to be in a scope, kept apart so neither rewrites the other. `role` is what the
+  // person `granted_by` gave by hand. `derived_role` is what Kin derived from their level, places
+  // and projects; each sync sets it again and clears it when those change.
   yield* sql`CREATE TABLE IF NOT EXISTS kin_scope_members (
     org_id TEXT NOT NULL,
     scope_id TEXT NOT NULL,
     person_id TEXT NOT NULL REFERENCES kin_people(person_id),
-    role TEXT NOT NULL CHECK (role IN ('admin', 'member')),
+    role TEXT CHECK (role IN ('admin', 'member')),
+    derived_role TEXT CHECK (derived_role IN ('admin', 'member')),
     granted_at INTEGER NOT NULL,
     granted_by TEXT,
+    CHECK ((role IS NULL) = (granted_by IS NULL)),
+    CHECK (role IS NOT NULL OR derived_role IS NOT NULL),
     PRIMARY KEY (org_id, scope_id, person_id),
     FOREIGN KEY (org_id, scope_id) REFERENCES kin_scopes(org_id, scope_id) ON DELETE CASCADE
   )`;

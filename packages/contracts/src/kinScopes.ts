@@ -44,6 +44,8 @@ export const parseKinScopeId = (value: string): KinScopeRef | undefined => {
   if (at < 0) return undefined;
   const kind = value.slice(0, at);
   const ref = value.slice(at + 1);
+  // No id holds a control character or a space: one cut short at a NUL would name someone else.
+  if (/[\p{Cc}\s]/u.test(ref)) return undefined;
   if (kind === "private") {
     const personId = decodePerson(ref);
     return personId._tag === "Some" && personId.value === ref
@@ -94,7 +96,7 @@ export const kinPrivateScopeId = (personId: KinPersonId) =>
 export const kinProjectScopeId = (projectId: KinRecordId) =>
   kinScopeIdFor({ kind: "project", projectId });
 
-/** `admin` may let what is in the scope out to more people; `member` reads it. */
+/** `admin` may move what is in the scope to another; `member` reads it. */
 export const KinScopeRole = Schema.Literals(["admin", "member"]);
 export type KinScopeRole = typeof KinScopeRole.Type;
 

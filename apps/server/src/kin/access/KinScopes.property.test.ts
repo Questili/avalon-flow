@@ -45,12 +45,15 @@ const recordFacts = Arbitrary.all({
   labelled: flag,
   ownersDoc: flag,
   draft: flag,
+  purged: flag,
+  computedGoal: flag,
+  picture: pickOrNull(["open", "kept"]),
   money: flag,
   teamList: flag,
   teamShared: flag,
   companyHome: flag,
   projectId: pickOrNull(["p1"]),
-  hasClient: flag,
+  client: pickOrNull(["here", "gone"]),
 });
 
 it.prop(
@@ -63,7 +66,13 @@ it.prop(
       projectId: raw.projectId === null ? null : KinRecordId.make(raw.projectId),
     };
     const scope = recordScope(KinRecordId.make("r1"), facts);
-    const closed = facts.bank || facts.labelled || facts.ownersDoc || facts.draft;
+    const closed =
+      facts.bank ||
+      facts.labelled ||
+      facts.ownersDoc ||
+      facts.draft ||
+      facts.purged ||
+      facts.computedGoal;
     if (facts.privateTo !== null) assert.strictEqual(scope, kinPrivateScopeId(facts.privateTo));
     else {
       assert.isFalse(isPrivate(scope));
@@ -73,6 +82,10 @@ it.prop(
     if (scope === KIN_SCOPE_COMPANY) {
       assert.isFalse(closed || facts.money || facts.privateTo !== null);
       assert.isTrue(facts.teamList || facts.teamShared || facts.companyHome);
+      // A picture opens only when shared and its latest version was made where others read.
+      if (facts.picture !== null) assert.isTrue(facts.picture === "open" && facts.teamShared);
+      // A doc whose client is gone opens to no one below the owners.
+      assert.isFalse(facts.registerId === "docs" && facts.client === "gone" && !facts.teamList);
     }
     // Being filed under a project opens a project's scope only to what nothing above closed.
     if (parseKinScopeId(scope)?.kind === "project" && facts.registerId !== "projects")
@@ -87,18 +100,47 @@ const SCOPES = {
   sales: SALES,
   project: kinProjectScopeId(KinRecordId.make("p1")),
 } as const;
+const OWN = [
+  kinPrivateScopeId(KinPersonId.make("ada")),
+  kinPrivateScopeId(KinPersonId.make("bo")),
+] as const;
+const anyScope = pick(["company", "owners", "finance", "sales", "project", "ada", "bo"]);
+const scopeAt = (key: keyof typeof SCOPES | "ada" | "bo") =>
+  key === "ada" ? OWN[0] : key === "bo" ? OWN[1] : SCOPES[key];
+
+it.prop(
+  "the narrower of two scopes is the same either way round and never one person's by chance",
+  [anyScope, anyScope],
+  ([left, right]) => {
+    const a = scopeAt(left);
+    const b = scopeAt(right);
+    const narrower = narrowerScope(a, b);
+    assert.strictEqual(narrower, narrowerScope(b, a));
+    // One person's own scope is the answer only when it is one of the two and the other is not
+    // someone else's: two people share nobody, and that goes to the owners.
+    if (isPrivate(a) && isPrivate(b) && a !== b)
+      return assert.strictEqual(narrower, KIN_SCOPE_OWNERS);
+    assert.strictEqual(narrowerScope(narrower, a), narrower);
+    assert.strictEqual(narrowerScope(narrower, b), narrower);
+    if (isPrivate(a)) assert.strictEqual(narrower, a);
+    else if (isPrivate(b)) assert.strictEqual(narrower, b);
+    else assert.isFalse(isPrivate(narrower));
+  },
+);
+
 const scopeKeyOrNull = pickOrNull(["company", "owners", "finance", "sales", "project"]);
 const GATES = ["project:p1", "client:c1~F-2", "task:t1"] as const;
 const node = Arbitrary.all({
   audience: pickOrNull(["team", "owners"]),
   ownersOnly: flag,
-  role: pickOrNull(["money", "mail", "found", "company", ...GATES]),
+  role: pickOrNull(["money", "money~F-1", "mail", "found", "company", ...GATES]),
   trashed: flag,
 });
 const fileFacts = Arbitrary.all({
   chain: Arbitrary.array(node, { maxLength: 4 }),
   broken: flag,
   untrusted: flag,
+  stale: flag,
   doc: pick(["none", "unscoped", "private", "company", "owners", "finance", "sales", "project"]),
   gates: Arbitrary.all([scopeKeyOrNull, scopeKeyOrNull, scopeKeyOrNull]),
 });
@@ -121,7 +163,13 @@ it.prop(
       return key == null ? undefined : SCOPES[key];
     };
     const chain: ReadonlyArray<FileNodeFacts> | null = raw.broken ? null : raw.chain;
-    const scope = fileScope({ chain, untrusted: raw.untrusted, docScope, gateScope: gateOf });
+    const scope = fileScope({
+      chain,
+      untrusted: raw.untrusted,
+      docScope,
+      stale: raw.stale,
+      gateScope: gateOf,
+    });
 
     if (chain === null || docScope === null) return assert.strictEqual(scope, KIN_SCOPE_OWNERS);
     // Only a person's own doc is ever private, and it stays theirs wherever it is filed.
@@ -133,13 +181,16 @@ it.prop(
       if (/^(?:client|project|task):/.test(role))
         assert.strictEqual(narrowerScope(scope, gateOf(role) ?? KIN_SCOPE_OWNERS), scope);
     if (
+      raw.stale ||
       chain.some((one) => one.trashed || one.audience === "owners") ||
       roles.some((role) => role === "mail" || role === "found")
     )
       assert.strictEqual(scope, KIN_SCOPE_OWNERS);
     if (chain.some((one) => one.ownersOnly)) {
       assert.include([FINANCE, KIN_SCOPE_OWNERS], scope);
-      if (raw.untrusted || !roles.includes("money")) assert.strictEqual(scope, KIN_SCOPE_OWNERS);
+      // Money's people open it only under the Money folder itself, not one given up.
+      if (raw.untrusted || !chain.some((one) => one.role === "money"))
+        assert.strictEqual(scope, KIN_SCOPE_OWNERS);
     }
   },
 );
@@ -239,11 +290,17 @@ const modelOf = (w: World) => {
       key.startsWith("own:") ||
       w.projects[PROJECTS.indexOf(key as (typeof PROJECTS)[number])]?.lead === name);
   const members = (key: ScopeKey) => NAMES.filter((name) => inScope(key, name));
+  /** Everyone in `to` is in `from` whoever the people are: out of the company, or up to the owners. */
+  const within = (from: ScopeKey, to: ScopeKey) =>
+    from === to ||
+    (!to.startsWith("own:") &&
+      to !== "company" &&
+      (from === "company" || (to === "owners" && !from.startsWith("own:") && from !== "owners")));
   const shared = (people: ReadonlyArray<Name>) =>
     people.length === 0
       ? []
       : SCOPE_KEYS.filter((key) => people.every((name) => inScope(key, name)));
-  return { top, inScope, runs, members, shared };
+  return { top, inScope, runs, members, shared, within };
 };
 
 let companies = 0;
@@ -353,7 +410,7 @@ layer(scopesLayer)("access scopes", (it) => {
   );
 
   it.effect.prop(
-    "no move lets anyone new in without a person's tap and authority, and never an agent's",
+    "a move happens exactly when the model allows it: sight, authority, and a tap to widen",
     [world],
     ([w]) =>
       Effect.gen(function* () {
@@ -384,23 +441,36 @@ layer(scopesLayer)("access scopes", (it) => {
             }),
           );
           const now = yield* s.scopeOf("kin_records", s.record(`e${at}`));
+          const sees = from !== null && by.length > 0 && by.every((n) => model.inScope(from, n));
+          const same = from === move.to;
+          // Widening is by how the two scopes are made as well as by who is in them today: the
+          // same people in both is no reason to skip the tap.
+          const widened =
+            from !== null &&
+            (!model.within(from, move.to) ||
+              model.members(move.to).some((name) => !model.members(from).includes(name)));
+          const allowed =
+            sees &&
+            (same ||
+              (from !== null &&
+                by.every((name) => model.runs(from, name)) &&
+                !move.to.startsWith("own:") &&
+                by.every((name) => model.inScope(move.to, name)) &&
+                (!widened || move.as === "tap")));
+          assert.strictEqual(Exit.isSuccess(exit), allowed, JSON.stringify({ move, from }));
           if (Exit.isFailure(exit)) {
             assert.strictEqual(now, from === null ? null : s.scope(from));
             continue;
           }
           assert.strictEqual(now, s.scope(move.to));
-          // It moved, so: they all saw it; anyone it changed sight for had someone in charge
-          // asking; and anyone new came in by a person's own tap.
-          assert.isTrue(from !== null && by.length > 0);
-          if (from === null) continue;
-          assert.isTrue(by.every((name) => model.inScope(from, name)));
-          const had = model.members(from);
-          const has = model.members(move.to);
-          const widened = has.some((name) => !had.includes(name));
-          const changed = widened || had.some((name) => !has.includes(name));
-          assert.strictEqual(exit.value.widened, widened);
-          if (changed) assert.isTrue(by.every((name) => model.runs(from, name)));
-          if (widened) assert.strictEqual(move.as, "tap");
+          assert.strictEqual(exit.value.widened, !same && widened);
+          // Whatever the model said: nobody new without a person's tap, and nobody loses it who
+          // was not asked through someone in charge. The owner level never loses what it had.
+          if (!same && widened) assert.strictEqual(move.as, "tap");
+          if (!same) assert.isTrue(from !== null && by.every((name) => model.runs(from, name)));
+          if (from !== null && !from.startsWith("own:"))
+            for (const name of NAMES)
+              if (model.top(name)) assert.isTrue(model.inScope(move.to, name));
           placed[at] = move.to;
         }
       }),

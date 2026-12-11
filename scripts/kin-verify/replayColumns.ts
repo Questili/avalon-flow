@@ -341,7 +341,7 @@ export const replayColumns = new Map([
     "kin_schedules",
     "agent_id asked_sha256 audience chat_id check_in content_sha256 created_at deleted_at inbox_thread_id loose_at org_id owner_time_json pending_enabled run_now_at said_by schedule_id scheduled_zone source_event task_id updated_at",
   ],
-  ["kin_scope_members", "granted_at granted_by org_id person_id role scope_id"],
+  ["kin_scope_members", "derived_role granted_at granted_by org_id person_id role scope_id"],
   ["kin_scopes", "created_at kind label org_id ref_id scope_id"],
   ["kin_search_rows", "id org_id part record_id"],
   [

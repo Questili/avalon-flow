@@ -21,12 +21,14 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import type * as Statement from "effect/sql/Statement";
 
+import { targetless } from "../numbers/numberRows.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
 import { inheritedSensitive } from "../work/recordRows.ts";
-import { bankRow, MONEY_DOC_KINDS, teamLists } from "../work/teamView.ts";
+import { bankRow, MONEY_DOC_KINDS, pictureOrigin, teamLists } from "../work/teamView.ts";
 import {
   chatScope,
   fileScope,
+  narrowerScope,
   recordScope,
   type FileNodeFacts,
   type RecordScopeFacts,
@@ -63,7 +65,7 @@ export interface KinScopeTransfer {
 export interface KinScopeTransferred {
   readonly previousScopeId: KinScopeId;
   readonly scopeId: KinScopeId;
-  /** Someone who could not see it before can now. */
+  /** Someone who could not see it before can now, or could as the people in the two change. */
   readonly widened: boolean;
 }
 
@@ -73,8 +75,13 @@ export interface KinScopeBackfilled {
   readonly chats: number;
 }
 
-// One answer for a missing item, one with no scope and one the asker isn't in: none is told apart.
+// One answer for a missing item, one with no scope and one the asker isn't in, and the same for
+// where it is to go: none is told apart.
 const notFound = new KinChatError({ reason: "not_found", message: "No such item." });
+const notToOnePerson = new KinChatError({
+  reason: "not_allowed",
+  message: "What others can see can't be made one person's alone.",
+});
 const agentWidening = new KinChatError({
   reason: "not_allowed",
   message: "Only a person can let more people see this, with their own tap in Avalon Flow.",
@@ -100,6 +107,24 @@ const idsOf = (json: string | null) => {
   const ids = decodeIds(json);
   return ids._tag === "Some" ? ids.value : undefined;
 };
+
+/**
+ * Everyone in `to` is in `from` by how scopes are made, whoever is in them today: everyone is in
+ * `company`, and the owner level is in every department and project. Any other move may let
+ * someone new in, now or when people change, even while both hold the same people.
+ */
+const staysWithin = (from: KinScopeId, to: KinScopeId) => {
+  if (from === to) return true;
+  const kind = parseKinScopeId(from)?.kind;
+  const next = parseKinScopeId(to)?.kind;
+  if (next === undefined || next === "private" || next === "company") return false;
+  if (kind === "company") return true;
+  return (kind === "dept" || kind === "project") && next === "owners";
+};
+
+/** What a person is in the scope of row `m`: the most a grant and Kin's own reasons give them. */
+export const scopeRoleSql = (m: string) =>
+  `CASE WHEN ${m}.role = 'admin' OR ${m}.derived_role = 'admin' THEN 'admin' ELSE 'member' END`;
 
 const PAGE = 500;
 const chunksOf = <A>(items: ReadonlyArray<A>) =>
@@ -138,10 +163,12 @@ export const inViewerScopesSql = (
 ): Statement.Fragment => {
   const ids = [...new Set(people)];
   if (ids.length === 0) return sql`0 = 1`;
-  return sql`COALESCE(${column} IN (SELECT vm.scope_id FROM kin_scope_members vm
+  // Never NULL, so `NOT (...)` finds what they can't read; and no COALESCE around the column,
+  // which would keep SQLite from seeking `(org_id, scope_id)`.
+  return sql`(${column} IS NOT NULL AND ${column} IN (SELECT vm.scope_id FROM kin_scope_members vm
     JOIN kin_people vp ON vp.org_id = vm.org_id AND vp.person_id = vm.person_id
     WHERE vm.org_id = ${orgId} AND vm.person_id IN ${sql.in(ids)} AND vp.removed_at IS NULL
-    GROUP BY vm.scope_id HAVING COUNT(*) = ${ids.length}), 0)`;
+    GROUP BY vm.scope_id HAVING COUNT(*) = ${ids.length}))`;
 };
 
 export class KinScopes extends Context.Service<
@@ -172,9 +199,10 @@ export class KinScopes extends Context.Service<
       },
     ) => Effect.Effect<ReadonlySet<KinScopeId>, SqlError>;
     /**
-     * Moves one chat, entry or file to another scope. The asker must be in its scope now. A
-     * move that changes who sees it takes whoever runs its scope or the owner level; one that
-     * lets anyone new see it also takes a person's own tap, never an agent.
+     * Moves one chat, entry or file to another scope. Everyone asking must be in its scope now,
+     * run that scope or be at the owner level, and be in the scope it goes to. Nothing shared
+     * becomes one person's alone. A move that may let anyone new see it, today or by how the two
+     * scopes are made, also takes a person's own tap, never an agent.
      */
     readonly transferScope: (
       orgId: KinOrgId,
@@ -193,7 +221,7 @@ const make = Effect.gen(function* () {
     scopeId: KinScopeId,
   ) {
     const rows = yield* sql<{ personId: string; role: string }>`SELECT m.person_id AS "personId",
-        m.role FROM kin_scope_members m
+        ${sql.literal(scopeRoleSql("m"))} AS role FROM kin_scope_members m
       JOIN kin_people p ON p.org_id = m.org_id AND p.person_id = m.person_id
       WHERE m.org_id = ${orgId} AND m.scope_id = ${scopeId} AND p.removed_at IS NULL
       ORDER BY m.person_id`;
@@ -283,8 +311,10 @@ const make = Effect.gen(function* () {
     function* (orgId: KinOrgId) {
       yield* ensureOrgScopes(orgId);
       const now = yield* Clock.currentTimeMillis;
-      // A membership a person granted stays while they have access; one Kin derived goes when
-      // its reason does. No grant makes an owner, or lets anyone into another person's scope.
+      // A membership a person granted stays while they have access, at the role they gave; what
+      // Kin derived is set again each time and goes when its reason does, so a level or a project
+      // someone no longer has leaves nothing behind. No grant makes an owner, or lets anyone into
+      // another person's scope.
       yield* sql`${derivedSql(orgId)} DELETE FROM kin_scope_members
         WHERE org_id = ${orgId} AND (
           person_id NOT IN (SELECT a.person_id FROM active a)
@@ -294,12 +324,16 @@ const make = Effect.gen(function* () {
           OR (granted_by IS NULL AND NOT EXISTS (SELECT 1 FROM derived d
             WHERE d.scope_id = kin_scope_members.scope_id
               AND d.person_id = kin_scope_members.person_id)))`;
+      yield* sql`${derivedSql(orgId)} UPDATE kin_scope_members SET derived_role = (SELECT d.role
+          FROM derived d WHERE d.scope_id = kin_scope_members.scope_id
+            AND d.person_id = kin_scope_members.person_id)
+        WHERE org_id = ${orgId} AND derived_role IS NOT (SELECT d.role FROM derived d
+          WHERE d.scope_id = kin_scope_members.scope_id
+            AND d.person_id = kin_scope_members.person_id)`;
       yield* sql`${derivedSql(orgId)} INSERT INTO kin_scope_members
-          (org_id, scope_id, person_id, role, granted_at, granted_by)
-        SELECT ${orgId}, d.scope_id, d.person_id, d.role, ${now}, NULL FROM derived d WHERE true
-        ON CONFLICT (org_id, scope_id, person_id) DO UPDATE SET role = CASE
-          WHEN kin_scope_members.granted_by IS NULL THEN excluded.role
-          ELSE min(kin_scope_members.role, excluded.role) END`;
+          (org_id, scope_id, person_id, derived_role, granted_at)
+        SELECT ${orgId}, d.scope_id, d.person_id, d.role, ${now} FROM derived d WHERE true
+        ON CONFLICT (org_id, scope_id, person_id) DO NOTHING`;
     },
     (effect) => sql.withTransaction(effect),
   );
@@ -344,17 +378,19 @@ const make = Effect.gen(function* () {
     return yield* effectiveTurnScopes(orgId, { people: [personId] });
   });
 
+  /** `unnamed`: only rows with no scope yet. `narrowed`: rows this pass found a narrower one for. */
   const assign = Effect.fn("KinScopes.assign")(function* (
     orgId: KinOrgId,
     table: KinScopedTable,
     decided: ReadonlyMap<string, KinScopeId>,
+    rows: "unnamed" | "narrowed" = "unnamed",
   ) {
     const byScope = new Map<KinScopeId, Array<string>>();
     for (const [id, scope] of decided) byScope.set(scope, [...(byScope.get(scope) ?? []), id]);
     for (const [scope, ids] of byScope)
       for (const chunk of chunksOf(ids))
         yield* sql`UPDATE ${sql.literal(table)} SET scope_id = ${scope}
-          WHERE org_id = ${orgId} AND scope_id IS NULL
+          WHERE org_id = ${orgId} AND ${rows === "unnamed" ? sql`scope_id IS NULL` : sql`scope_id IS NOT NULL`}
             AND ${sql.literal(ENTITY_KEYS[table])} IN ${sql.in(chunk)}`;
   });
 
@@ -381,7 +417,7 @@ const make = Effect.gen(function* () {
     let after = "";
     let more = true;
     while (more) {
-      // Each entry's own labels and place, read to name its scope; shown to no one.
+      // oxlint-disable-next-line t3code/kin-file-reads -- each entry's own labels and place, and whether its file is gone, read to name its scope; shown to no one.
       const rows = yield* sql<{
         recordId: KinRecordId;
         registerId: string;
@@ -397,14 +433,20 @@ const make = Effect.gen(function* () {
         teamShared: number;
         companyHome: number;
         projectId: KinRecordId | null;
+        hasParty: number;
         hasClient: number;
+        purged: number;
+        computedGoal: number;
+        picture: number;
+        pictureOpen: number;
       }>`SELECT r.record_id AS "recordId", r.register_id AS "registerId",
           (SELECT json_extract(fv.file_json, '$.source.privateTo') ${versions} AND ${mail}
             AND json_extract(fv.file_json, '$.source.privateTo') IS NOT NULL
             ORDER BY fv.version DESC LIMIT 1) AS "privateTo",
           (SELECT COUNT(DISTINCT json_extract(fv.file_json, '$.source.privateTo')) ${versions}
             AND ${mail}) AS mailboxes,
-          EXISTS (SELECT 1 ${versions} AND fv.body_kind = 'file' AND (NOT json_valid(fv.file_json)
+          EXISTS (SELECT 1 ${versions} AND fv.body_kind = 'file'
+            AND (fv.file_json IS NULL OR NOT json_valid(fv.file_json)
             OR (json_extract(fv.file_json, '$.source.kind') = 'mail'
               AND json_extract(fv.file_json, '$.source.privateTo') IS NULL))) AS "companyMail",
           (r.register_id = 'docs' AND r.team_shared = 0 AND r.project_id IS NULL
@@ -431,7 +473,18 @@ const make = Effect.gen(function* () {
           COALESCE(${home} = 'company', 0) AS "companyHome",
           (SELECT p.record_id FROM kin_records p WHERE p.org_id = r.org_id
             AND p.record_id = r.project_id AND p.register_id = 'projects') AS "projectId",
-          r.party_id IS NOT NULL AS "hasClient"
+          r.party_id IS NOT NULL AS "hasParty",
+          EXISTS (SELECT 1 FROM kin_records hc WHERE hc.org_id = r.org_id
+            AND hc.record_id = r.party_id) AS "hasClient",
+          (NOT EXISTS (SELECT 1 FROM kin_files s WHERE s.org_id = r.org_id
+              AND s.record_id = r.record_id)
+            AND EXISTS (SELECT 1 FROM kin_file_changes fh WHERE fh.org_id = r.org_id
+              AND fh.source_key = 'doc:' || r.record_id)) AS purged,
+          (r.register_id = 'goals' AND ${targetless(sql)}
+            AND json_type(r.fields_json, '$.spec') IS NOT NULL) AS "computedGoal",
+          (r.register_id = 'docs' AND ${pictureOrigin(sql)}) AS picture,
+          COALESCE((SELECT fv.audience = 'shared' ${versions}
+            ORDER BY fv.version DESC LIMIT 1), 0) AS "pictureOpen"
         FROM kin_records r WHERE r.org_id = ${orgId} AND r.scope_id IS NULL
           AND r.record_id > ${after}
         ORDER BY r.record_id LIMIT ${PAGE}`;
@@ -452,12 +505,15 @@ const make = Effect.gen(function* () {
           labelled: row.labelled === 1,
           ownersDoc,
           draft: row.draft === 1,
+          purged: row.purged === 1,
+          computedGoal: row.computedGoal === 1,
+          picture: row.picture === 1 ? (row.pictureOpen === 1 ? "open" : "kept") : null,
           money: row.money === 1,
           teamList: row.teamList === 1,
           teamShared: row.teamShared === 1,
           companyHome: row.companyHome === 1,
           projectId: row.projectId,
-          hasClient: row.hasClient === 1,
+          client: row.hasClient === 1 ? "here" : row.hasParty === 1 ? "gone" : null,
         };
         const scope = recordScope(row.recordId, facts);
         decided.set(row.recordId, scope);
@@ -490,12 +546,16 @@ const make = Effect.gen(function* () {
           readonly serial: number;
           readonly recordId: string | null;
           readonly docScope: string | null;
+          readonly stale: number;
         }
       >`SELECT f.file_id AS "fileId", f.chain_json AS "chainJson", f.audience,
           f.owners_only AS "ownersOnly", f.role, f.trashed_at IS NOT NULL AS trashed,
           f.untrusted, f.record_id AS "recordId", f.serial,
           (SELECT d.scope_id FROM kin_records d WHERE d.org_id = f.org_id
-            AND d.record_id = f.record_id) AS "docScope"
+            AND d.record_id = f.record_id) AS "docScope",
+          (f.record_id IS NOT NULL AND COALESCE(f.doc_version = (SELECT MAX(lv.version)
+            FROM kin_doc_versions lv WHERE lv.org_id = f.org_id
+              AND lv.record_id = f.record_id), 0) = 0) AS stale
         FROM kin_files f WHERE f.org_id = ${orgId} AND f.scope_id IS NULL AND f.serial > ${after}
         ORDER BY f.serial LIMIT ${PAGE}`;
       more = rows.length === PAGE;
@@ -537,10 +597,12 @@ const make = Effect.gen(function* () {
         }
       }
       const decided = new Map<string, KinScopeId>();
+      const docs = new Map<string, KinScopeId>();
       for (const row of rows) {
         const ids = chains.get(row.fileId);
         const folders = ids?.map((id) => nodes.get(id));
-        const scope = fileScope({
+        const docScope = row.recordId === null ? undefined : (scopeOf(row.docScope) ?? null);
+        const facts = {
           chain:
             folders === undefined || folders.some((node) => node === undefined)
               ? null
@@ -549,13 +611,22 @@ const make = Effect.gen(function* () {
                   nodeOf(row),
                 ],
           untrusted: row.untrusted === 1,
-          docScope: row.recordId === null ? undefined : (scopeOf(row.docScope) ?? null),
-          gateScope: (role) => gates.get(role.slice(role.indexOf(":") + 1)),
-        });
+          docScope,
+          gateScope: (role: string) => gates.get(role.slice(role.indexOf(":") + 1)),
+        };
+        const scope = fileScope({ ...facts, stale: row.stale === 1 });
         decided.set(row.fileId, scope);
         seen.add(scope);
+        // A doc is read only where its place in Files is: the folders narrow the doc as well as
+        // its file. An older version's file narrows that file alone.
+        if (row.recordId === null || docScope == null) continue;
+        const from = docs.get(row.recordId) ?? docScope;
+        const place = narrowerScope(from, fileScope({ ...facts, stale: false }));
+        if (place !== from) docs.set(row.recordId, place);
       }
       yield* assign(orgId, "kin_files", decided);
+      yield* assign(orgId, "kin_records", docs, "narrowed");
+      for (const scope of docs.values()) seen.add(scope);
       total += rows.length;
     }
     return total;
@@ -640,21 +711,31 @@ const make = Effect.gen(function* () {
       if (current === undefined || asking.length === 0) return yield* notFound;
       const has = yield* activeMembers(orgId, current);
       if (!asking.every((person) => has.has(person))) return yield* notFound;
-      const [known] = yield* sql`SELECT 1 FROM kin_scopes
-        WHERE org_id = ${orgId} AND scope_id = ${transfer.nextScopeId}`;
-      if (known === undefined) return yield* notFound;
       if (transfer.nextScopeId === current)
         return { previousScopeId: current, scopeId: current, widened: false };
 
+      // Authority over where it is comes before anything about where it would go, so nobody
+      // without it learns which scopes exist. The owner level is read from the people
+      // themselves, not from rows a sync has yet to catch up.
+      const top = new Set(
+        (yield* sql<{ personId: string }>`SELECT p.person_id AS "personId" FROM kin_people p
+          WHERE p.org_id = ${orgId} AND p.person_id IN ${sql.in(asking)}
+            AND p.removed_at IS NULL AND ${sql.literal(isOwnerLevelSql("p"))}
+          ORDER BY p.person_id`).map((row) => row.personId),
+      );
+      if (!asking.every((person) => has.get(person) === "admin" || top.has(person)))
+        return yield* noAuthority;
+      // Whoever's it would be: the others in its scope, the owners among them, would lose it.
+      if (parseKinScopeId(transfer.nextScopeId)?.kind === "private") return yield* notToOnePerson;
+      // They move it only to where they are themselves: never out of their own sight, into a
+      // scope nobody is in, or one they can't see, which answers as one that doesn't exist.
       const gets = yield* activeMembers(orgId, transfer.nextScopeId);
-      const widened = [...gets.keys()].some((person) => !has.has(person));
-      const narrowed = [...has.keys()].some((person) => !gets.has(person));
+      if (!asking.every((person) => gets.has(person))) return yield* notFound;
+
+      const widened =
+        !staysWithin(current, transfer.nextScopeId) ||
+        [...gets.keys()].some((person) => !has.has(person));
       if (widened && actor._tag === "agent") return yield* agentWidening;
-      if (widened || narrowed) {
-        const owners = yield* activeMembers(orgId, KIN_SCOPE_OWNERS);
-        if (!asking.every((person) => has.get(person) === "admin" || owners.has(person)))
-          return yield* noAuthority;
-      }
       if (widened && !(actor._tag === "person" && actor.ownTap)) return yield* tapNeeded;
       yield* sql`UPDATE ${sql.literal(transfer.table)} SET scope_id = ${transfer.nextScopeId}
         WHERE org_id = ${orgId} AND ${sql.literal(key)} = ${transfer.entityId}`;

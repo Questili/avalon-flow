@@ -21,12 +21,16 @@ const SALES = kinDeptScopeId("sales");
 /**
  * The scope both `a` and `b` allow: neither widens the other. A private scope stays private,
  * `company` gives way to anything, and two different compartments leave only the owners, who are
- * in every compartment that is not one person's.
+ * in every compartment that is not one person's. Two people's own scopes share nobody and no
+ * scope is empty, so those go to the owners too, as a doc from two mailboxes does.
  */
 export const narrowerScope = (a: KinScopeId, b: KinScopeId): KinScopeId => {
   if (a === b) return a;
-  if (parseKinScopeId(a)?.kind === "private") return a;
-  if (parseKinScopeId(b)?.kind === "private") return b;
+  const ownA = parseKinScopeId(a)?.kind === "private";
+  const ownB = parseKinScopeId(b)?.kind === "private";
+  if (ownA && ownB) return KIN_SCOPE_OWNERS;
+  if (ownA) return a;
+  if (ownB) return b;
   if (a === KIN_SCOPE_COMPANY) return b;
   if (b === KIN_SCOPE_COMPANY) return a;
   return KIN_SCOPE_OWNERS;
@@ -44,6 +48,15 @@ export interface RecordScopeFacts {
   readonly ownersDoc: boolean;
   /** A doc someone keeps as their own draft, shared with no one. */
   readonly draft: boolean;
+  /** A doc deleted for good from Files: nobody below the owner level opens it again. */
+  readonly purged: boolean;
+  /** A number Kin works out with no target: its recipe stays the owners', shared or not. */
+  readonly computedGoal: boolean;
+  /**
+   * A picture's doc: `open` when its latest version was made in a turn others read, `kept`
+   * otherwise. Beyond that only its chat's readers see it, which no compartment names.
+   */
+  readonly picture: "open" | "kept" | null;
   /** An entry of one of the company's lists not opened to the team, or a doc that carries prices. */
   readonly money: boolean;
   /** An unlabelled entry of a list opened to the team, made since it opened. */
@@ -53,13 +66,24 @@ export interface RecordScopeFacts {
   readonly companyHome: boolean;
   /** Its project, when that project still exists. */
   readonly projectId: KinRecordId | null;
-  readonly hasClient: boolean;
+  /** Its client: `gone` when it names one that no longer exists. */
+  readonly client: "here" | "gone" | null;
 }
 
 export const recordScope = (recordId: KinRecordId, facts: RecordScopeFacts): KinScopeId => {
   if (facts.privateTo !== null) return kinPrivateScopeId(facts.privateTo);
-  if (facts.bank || facts.labelled || facts.ownersDoc || facts.draft) return KIN_SCOPE_OWNERS;
+  if (
+    facts.bank ||
+    facts.labelled ||
+    facts.ownersDoc ||
+    facts.draft ||
+    facts.purged ||
+    facts.computedGoal
+  )
+    return KIN_SCOPE_OWNERS;
   if (facts.money) return facts.teamShared ? FINANCE : KIN_SCOPE_OWNERS;
+  if (facts.picture !== null)
+    return facts.picture === "open" && facts.teamShared ? KIN_SCOPE_COMPANY : KIN_SCOPE_OWNERS;
   if (facts.teamList) return KIN_SCOPE_COMPANY;
   switch (facts.registerId) {
     case "projects":
@@ -74,7 +98,8 @@ export const recordScope = (recordId: KinRecordId, facts: RecordScopeFacts): Kin
       return facts.teamShared ? KIN_SCOPE_COMPANY : KIN_SCOPE_OWNERS;
     case "docs":
       if (facts.projectId !== null) return kinProjectScopeId(facts.projectId);
-      if (facts.hasClient) return SALES;
+      if (facts.client === "gone") return KIN_SCOPE_OWNERS;
+      if (facts.client === "here") return SALES;
       return facts.teamShared || facts.companyHome ? KIN_SCOPE_COMPANY : KIN_SCOPE_OWNERS;
     default:
       return KIN_SCOPE_OWNERS;
@@ -96,6 +121,8 @@ export interface FileScopeFacts {
   readonly untrusted: boolean;
   /** Its doc's scope; `undefined` for a file that is no doc's, `null` for a doc with none yet. */
   readonly docScope: KinScopeId | null | undefined;
+  /** A doc's file that is not the doc's latest version: Files opens it to no one below the owners. */
+  readonly stale: boolean;
   /**
    * The scope of the client, project or task behind a folder role (`client:<id>`), by the role
    * without its given-up suffix. A role not here is one whose entry is gone.
@@ -113,6 +140,7 @@ export const fileScope = (facts: FileScopeFacts): KinScopeId => {
   if (facts.docScope === null || facts.chain === null) return KIN_SCOPE_OWNERS;
   const roles = facts.chain.flatMap((node) => (node.role === null ? [] : [roleOf(node.role)]));
   if (
+    facts.stale ||
     facts.chain.some((node) => node.trashed || node.audience === "owners") ||
     roles.some((role) => role === "mail" || role === "found")
   )
@@ -120,10 +148,14 @@ export const fileScope = (facts: FileScopeFacts): KinScopeId => {
       ? KIN_SCOPE_OWNERS
       : narrowerScope(facts.docScope, KIN_SCOPE_OWNERS);
   let scope = facts.docScope ?? KIN_SCOPE_COMPANY;
+  // Money's own mark opens with Money only under the Money folder itself, never one given up
+  // (`money~<file>`).
   if (facts.chain.some((node) => node.ownersOnly))
     scope = narrowerScope(
       scope,
-      !facts.untrusted && roles.includes("money") ? FINANCE : KIN_SCOPE_OWNERS,
+      !facts.untrusted && facts.chain.some((node) => node.role === "money")
+        ? FINANCE
+        : KIN_SCOPE_OWNERS,
     );
   for (const role of roles)
     if (isGate(role)) scope = narrowerScope(scope, facts.gateScope(role) ?? KIN_SCOPE_OWNERS);
