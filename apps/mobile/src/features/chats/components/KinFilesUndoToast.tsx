@@ -1,4 +1,5 @@
 import { KIN_UNDO_MS, KIN_WORK_COPY } from "@t3tools/client-runtime/kin/kinWorkChanges";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import { useEffect } from "react";
 import { View } from "react-native";
 
@@ -16,10 +17,10 @@ export function KinFilesUndoToast(props: {
 }) {
   const { onDismiss } = props;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the Undo stays eight seconds, then the change only lives in the file's versions
-  useEffect(() => {
-    const timer = setTimeout(onDismiss, KIN_UNDO_MS);
-    return () => clearTimeout(timer);
-  }, [onDismiss]);
+  useEffect(
+    () => scheduleKinBounded({ delayMs: KIN_UNDO_MS, maxRuns: 1 }, () => onDismiss()),
+    [onDismiss],
+  );
   return (
     <View collapsable={false} className="px-4 pt-2" style={{ paddingBottom: props.bottom }}>
       <Toast

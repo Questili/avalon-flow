@@ -622,12 +622,15 @@ export function KinFilesPage(
           text={toast.text}
           bottom={atTop && tab !== null ? tab.bottomClearance : insets.bottom + 8}
           onUndo={toast.batchId === null ? null : () => void undo(toast)}
-          onDismiss={() => appAtomRegistry.set(kinFilesDoneAtom, null)}
+          onDismiss={dismissKinFilesDone}
         />
       )}
     </View>
   );
 }
+
+// One function for every draw, so a redraw of the folder never restarts the toast's eight seconds.
+const dismissKinFilesDone = () => appAtomRegistry.set(kinFilesDoneAtom, null);
 
 /** One item: a tap opens it, ⋯ holds the rest; in Trash, Restore sits on the row. */
 function KinFileRow(props: {

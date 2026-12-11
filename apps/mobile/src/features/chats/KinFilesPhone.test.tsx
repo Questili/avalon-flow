@@ -491,12 +491,14 @@ afterEach(async () => {
   state.alerts = [];
 });
 
+let redraw: (node: ReactNode) => Promise<void> = async () => {};
 async function render(node: ReactNode) {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const container = document.createElement("div");
   const root = createRoot(container);
   await act(async () => root.render(node));
   unmount = () => act(async () => root.unmount());
+  redraw = (next) => act(async () => root.render(next));
   return container;
 }
 const click = (container: HTMLElement, text: string) =>
@@ -742,6 +744,21 @@ describe("Undo on the phone's Files", () => {
       await act(async () => vi.advanceTimersByTime(7_999));
       expect(state.doneSet).toEqual([]);
       await act(async () => vi.advanceTimersByTime(1));
+      expect(state.doneSet).toEqual([null]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("still goes after eight seconds when the folder redraws meanwhile", async () => {
+    vi.useFakeTimers();
+    try {
+      state.list = { folder: company, path: [], items: [item({ id: "F-4" })] };
+      state.done = { ...target, text: "Moved Brief.txt to Trash", batchId: "b-move", at: 1 };
+      await render(<KinFilesPage {...target} folderId={"F-1" as never} trash={false} />);
+      await act(async () => vi.advanceTimersByTime(5_000));
+      await redraw(<KinFilesPage {...target} folderId={"F-1" as never} trash={false} />);
+      await act(async () => vi.advanceTimersByTime(3_000));
       expect(state.doneSet).toEqual([null]);
     } finally {
       vi.useRealTimers();
