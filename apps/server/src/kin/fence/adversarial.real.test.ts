@@ -13,7 +13,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
-import { agentFenceFolderId } from "@t3tools/shared/AgentScope";
+import { AgentScope, agentFenceFolderId } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -21,6 +21,7 @@ import * as Layer from "effect/Layer";
 import * as ServerConfig from "../../config.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 import { AgentFence, make as makeAgentFence } from "./AgentFence.ts";
+import { fencedScope, KinSessionFence } from "./scope.ts";
 
 const RUNNER_SOCKET = process.env.KIN_FENCE_TEST_SOCKET ?? "/run/kin-agent/runner.sock";
 const VERSION_PATH = process.env.KIN_FENCE_TEST_VERSION ?? "/etc/kin-agent/version";
@@ -320,7 +321,37 @@ describe.skipIf(!REAL_TESTS_OPT_IN)(
         Effect.gen(function* () {
           const probe = yield* fenceProbe;
           if (!probe.ready) return ctx.skip(probe.reason);
-          return ctx.skip("Delegated seat wiring into AgentFence lands in F4.");
+          const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-fence-real-12-"));
+          yield* Effect.addFinalizer(() =>
+            Effect.sync(() => NodeFS.rmSync(root, { recursive: true, force: true })),
+          );
+          const fence = yield* AgentFence.pipe(Effect.provide(makeLiveFenceLayer(root)));
+          const thread = `delegated-real12-${NodeCrypto.randomBytes(4).toString("hex")}`;
+          // The server's scope with the owner's switch on, given the fence a delegated plan carries.
+          const scope = fencedScope(AgentScope.defaultValue(), fence, true);
+          const launch = yield* scope
+            .wrap({
+              command: "/bin/sh",
+              args: ["-c", 'echo "UID=$(id -u)"; echo "PWD=$(pwd)"'],
+              name: "acp",
+              threadId: thread,
+            })
+            .pipe(
+              Effect.provideService(KinSessionFence, {
+                thread,
+                run: thread,
+                provider: "acpRegistry",
+              }),
+            );
+
+          const out = spawnWrapped(launch.command, launch.args);
+          assert.strictEqual(out.status, 0, out.stderr);
+          const workDir = NodePath.join(AGENT_ROOT, "work", agentFenceFolderId(thread, "t"));
+          const pwd = /^PWD=(.*)$/m.exec(out.stdout)?.[1] ?? "";
+          assert.isTrue(pwd === workDir || pwd.startsWith(`${workDir}/`), out.stdout);
+          // The Linux runner starts it as kin-agent; macOS fences the same user.
+          if (probe.platform === "linux")
+            assert.notStrictEqual(/^UID=(\d+)$/m.exec(out.stdout)?.[1], String(process.getuid?.()));
         }).pipe(Effect.scoped),
     );
   },

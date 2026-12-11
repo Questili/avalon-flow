@@ -468,6 +468,7 @@
     "apps/server/src/usage/UsageService.ts",
     "apps/server/src/usage/usagePricing.ts",
     "apps/server/src/vcs/GitVcsDriverCore.test.ts",
+    "apps/server/src/vcs/GitVcsDriverCore.ts",
     "apps/server/src/ws.ts",
     "apps/web/package.json",
     "apps/web/src/appInit.tsx",

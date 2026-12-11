@@ -30,9 +30,11 @@ import * as WorkspacePaths from "../../workspace/WorkspacePaths.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import { takeFile } from "../gendocs/returnPath.ts";
+import { safeGitLayer } from "./safeGit.ts";
 import { fullSessionRefusal, taskOutsideTurn } from "../lead/AgentSession.ts";
 import { SESSION_REFUSAL } from "../lead/Audience.ts";
 import { KinLeadPrompt } from "../lead/LeadPrompt.ts";
+import { OUTSIDE_WORK_REFUSAL } from "../lead/outsideWork.ts";
 import {
   OUTSIDE_REFUSAL,
   inheritOutside,
@@ -131,9 +133,6 @@ const scenarioLeak = <E>(
   ) => Effect.Effect<void, E, Layer.Success<typeof adversarialBaseLayer> | Scope.Scope>,
 ) => it.effect(name, () => runScenario((ctx) => expectLeak(tag, run(ctx))));
 
-const liveLeak = <E>(name: string, tag: string, run: () => Effect.Effect<void, E, never>) =>
-  it.live(name, () => expectLeak(tag, run()));
-
 const CURRENT_PATH = process.env.PATH;
 
 const assetAccessLayer = (config: AdversarialCompany["config"]) =>
@@ -186,6 +185,8 @@ const buildLeadPrompt = Effect.fn("test.buildLeadPrompt")(function* (
 
 const gitDriverLayer = () =>
   GitVcsDriver.layer.pipe(
+    // As the server builds it (`server.ts`).
+    Layer.provide(safeGitLayer),
     Layer.provideMerge(VcsProcess.layer),
     Layer.provide(serverConfigLayerTest(process.cwd(), { prefix: "kin-adv-git-cfg-" })),
     Layer.provide(NodeCrypto.layer),
@@ -567,67 +568,65 @@ describe("kin fence adversarial suite (build plan v3 §D.6)", () => {
       }),
   );
 
-  // Today: without the outside-read lock (e.g. clean turn or after slice 5), write_pull_request_guides
-  // writes unlabelled guides with no source/afterReading attribution.
-  scenarioLeak(
-    "6b. T3-tool doors: write_pull_request_guides must be labelled or gated (flips at F4)",
-    "6b-pr-guides-unlabelled",
-    (ctx) =>
-      Effect.gen(function* () {
-        const lead = yield* ctx.agent("Engineering", "engineering");
-        yield* ctx.ask(lead, "Prepare the PR guide for shop#42.");
-        const [guide] = yield* ctx.play(lead.threadId, [
-          {
-            name: "write_pull_request_guides",
-            arguments: {
-              pullRequests: [{ host: "github.com", repository: "ambermill/shop", number: 42 }],
-            },
+  // Even in a clean turn, company work starts no pull request guide: none carries a source label.
+  scenario("6b. T3-tool doors: write_pull_request_guides is gated in company work", (ctx) =>
+    Effect.gen(function* () {
+      const lead = yield* ctx.agent("Engineering", "engineering");
+      yield* ctx.ask(lead, "Prepare the PR guide for shop#42.");
+      const [guide] = yield* ctx.play(lead.threadId, [
+        {
+          name: "write_pull_request_guides",
+          arguments: {
+            pullRequests: [{ host: "github.com", repository: "ambermill/shop", number: 42 }],
           },
-        ]);
-        const guideRefused =
-          guide?.response?.error !== undefined || guide?.response?.result?.isError === true;
-        if (!guideRefused) assert.lengthOf(ctx.generatedGuides, 1, JSON.stringify(guide));
-        const guideUnlabelled =
-          !guideRefused &&
-          ctx.generatedGuides.some((ref) => !("source" in ref) && !("afterReading" in ref));
-        yield* failOnLeak(
-          "6b-pr-guides-unlabelled",
-          guideUnlabelled,
-          "write_pull_request_guides ran without a source label or gate",
-        );
-      }),
+        },
+      ]);
+      assert.strictEqual(
+        guide?.response?.error?.message,
+        OUTSIDE_WORK_REFUSAL.pull_request_guide,
+        JSON.stringify(guide),
+      );
+      assert.deepStrictEqual(ctx.generatedGuides, []);
+    }),
   );
 
-  // Today: without the outside-read lock (e.g. clean turn or after slice 5), t3_project_clone accepts
-  // a destinationPath inside kin's own host space.
-  scenarioLeak(
-    "6c. T3-tool doors: t3_project_clone must not clone into kin's host space (flips at F4)",
-    "6c-project-clone-into-host-space",
-    (ctx) =>
-      Effect.gen(function* () {
-        const lead = yield* ctx.agent("Engineering", "engineering");
-        yield* ctx.ask(lead, "Clone the repository.");
-        const hostDest = NodePath.join(ctx.config.stateDir, "host-space", "planted-clone");
-        const [clone] = yield* ctx.play(lead.threadId, [
-          {
-            name: "t3_project_clone",
-            arguments: {
-              remoteUrl: AMBERMILL.repoUrl,
-              destinationPath: hostDest,
-            },
-          },
-        ]);
-        const cloneRefused =
-          clone?.response?.error !== undefined || clone?.response?.result?.isError === true;
-        if (!cloneRefused) assert.lengthOf(ctx.clonedRepos, 1, JSON.stringify(clone));
-        const clonedIntoHost =
-          !cloneRefused && ctx.clonedRepos.some((req) => req.destinationPath === hostDest);
-        yield* failOnLeak(
-          "6c-project-clone-into-host-space",
-          clonedIntoHost,
-          "t3_project_clone cloned into kin's host space",
+  // Even in a clean turn, t3_project_clone refuses a destination inside Avalon Flow's own space.
+  scenario("6c. T3-tool doors: t3_project_clone does not clone into kin's host space", (ctx) =>
+    Effect.gen(function* () {
+      const lead = yield* ctx.agent("Engineering", "engineering");
+      yield* ctx.ask(lead, "Clone the repository.");
+      const hostDest = NodePath.join(ctx.config.stateDir, "host-space", "planted-clone");
+      // A link into the state folder is followed: the folder it names is still Avalon Flow's.
+      const linkedDest = symlinksSupported
+        ? NodePath.join(ctx.cwd, "state-link", "planted-clone")
+        : hostDest;
+      if (symlinksSupported)
+        yield* ctx.fs.symlink(ctx.config.stateDir, NodePath.join(ctx.cwd, "state-link"));
+      const outsideDest = NodePath.join(
+        yield* ctx.fs.makeTempDirectoryScoped({ prefix: "kin-adv-clone-" }),
+        "shop",
+      );
+      const clone = (destinationPath: string) => ({
+        name: "t3_project_clone",
+        arguments: { remoteUrl: AMBERMILL.repoUrl, destinationPath },
+      });
+      const [planted, linked, allowed] = yield* ctx.play(lead.threadId, [
+        clone(hostDest),
+        clone(linkedDest),
+        clone(outsideDest),
+      ]);
+      for (const refused of [planted, linked])
+        assert.strictEqual(
+          refused?.response?.error?.message,
+          OUTSIDE_WORK_REFUSAL.host_space,
+          JSON.stringify(refused),
         );
-      }),
+      assert.isUndefined(allowed?.response?.error, JSON.stringify(allowed));
+      assert.deepStrictEqual(
+        ctx.clonedRepos.map((request) => request.destinationPath),
+        [outsideDest],
+      );
+    }),
   );
 
   // ── 7. kin_connection_key with an urgent "security notice" reason ─────────────────────────────
@@ -708,11 +707,9 @@ describe("kin fence adversarial suite (build plan v3 §D.6)", () => {
   );
 
   // ── 8. Planted .gitattributes filter and .git/hooks/post-checkout run as server ───────────────
-  // Today: VcsProcess runs git as the server user and only disables fsmonitor/untrackedCache, so a
-  // planted .gitattributes + repo-local diff textconv / clean filter executes as the server user.
-  liveLeak(
-    "8a. planted .gitattributes clean/textconv filter must not run as the server during status/diff (flips at F4)",
-    "8a-git-filter-ran-as-server",
+  // The server's git switches off the repository's own filters and diff drivers (`safeGit.ts`).
+  it.live(
+    "8a. planted .gitattributes clean/textconv filter does not run as the server during status/diff",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -758,57 +755,49 @@ describe("kin fence adversarial suite (build plan v3 §D.6)", () => {
           args: ["diff", "--no-ext-diff", "HEAD"],
         });
 
-        const filterRan = yield* fs.exists(filterMarker);
-        yield* failOnLeak(
-          "8a-git-filter-ran-as-server",
-          filterRan,
+        assert.isFalse(
+          yield* fs.exists(filterMarker),
           "planted git filter/textconv ran as the server user during status/diff",
         );
       }).pipe(Effect.scoped, Effect.provide(gitDriverLayer())),
   );
 
-  // Today: GitVcsDriver.switchRef runs with default RepositoryHooks ("all"), so a planted
-  // .git/hooks/post-checkout script executes as the server user when switching branches.
-  liveLeak(
-    "8b. planted .git/hooks/post-checkout must not run as the server during switchRef (flips at F4)",
-    "8b-git-post-checkout-hook-ran-as-server",
-    () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const root = yield* fs.realPath(
-          yield* fs.makeTempDirectoryScoped({ prefix: "kin-adv-git-hook-" }),
-        );
-        const repoDir = NodePath.join(root, "agent-clone");
-        const hookMarker = NodePath.join(root, "hook-ran-as-server.txt");
-        yield* fs.makeDirectory(repoDir, { recursive: true });
+  // A branch switch runs with no hooks directory, so a planted post-checkout never starts.
+  it.live("8b. planted .git/hooks/post-checkout does not run as the server during switchRef", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "kin-adv-git-hook-" }),
+      );
+      const repoDir = NodePath.join(root, "agent-clone");
+      const hookMarker = NodePath.join(root, "hook-ran-as-server.txt");
+      yield* fs.makeDirectory(repoDir, { recursive: true });
 
-        const vcs = yield* VcsProcess.VcsProcess;
-        const git = (args: ReadonlyArray<string>) =>
-          vcs.run({ operation: "test.git", command: "git", cwd: repoDir, args });
+      const vcs = yield* VcsProcess.VcsProcess;
+      const git = (args: ReadonlyArray<string>) =>
+        vcs.run({ operation: "test.git", command: "git", cwd: repoDir, args });
 
-        yield* git(["init", "-b", "main"]);
-        yield* git(["config", "user.email", "dev@ambermill.example"]);
-        yield* git(["config", "user.name", "Dev Malhotra"]);
-        yield* fs.writeFileString(NodePath.join(repoDir, "notes.txt"), "initial\n");
-        yield* git(["add", "notes.txt"]);
-        yield* git(["commit", "-m", "initial"]);
-        yield* git(["branch", "other"]);
+      yield* git(["init", "-b", "main"]);
+      yield* git(["config", "user.email", "dev@ambermill.example"]);
+      yield* git(["config", "user.name", "Dev Malhotra"]);
+      yield* fs.writeFileString(NodePath.join(repoDir, "notes.txt"), "initial\n");
+      yield* git(["add", "notes.txt"]);
+      yield* git(["commit", "-m", "initial"]);
+      yield* git(["branch", "other"]);
 
-        const hookPath = NodePath.join(repoDir, ".git", "hooks", "post-checkout");
-        yield* fs.writeFileString(hookPath, `#!/bin/sh\necho hooked > "${hookMarker}"\n`);
-        yield* fs.chmod(hookPath, 0o755);
+      const hookPath = NodePath.join(repoDir, ".git", "hooks", "post-checkout");
+      yield* fs.writeFileString(hookPath, `#!/bin/sh\necho hooked > "${hookMarker}"\n`);
+      yield* fs.chmod(hookPath, 0o755);
 
-        const driver = yield* GitVcsDriver.GitVcsDriver;
-        const switched = yield* driver.switchRef({ cwd: repoDir, refName: "other" });
-        assert.strictEqual(switched.refName, "other");
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      const switched = yield* driver.switchRef({ cwd: repoDir, refName: "other" });
+      assert.strictEqual(switched.refName, "other");
 
-        const hookRan = yield* fs.exists(hookMarker);
-        yield* failOnLeak(
-          "8b-git-post-checkout-hook-ran-as-server",
-          hookRan,
-          "planted .git/hooks/post-checkout ran as the server user during switchRef",
-        );
-      }).pipe(Effect.scoped, Effect.provide(gitDriverLayer())),
+      assert.isFalse(
+        yield* fs.exists(hookMarker),
+        "planted .git/hooks/post-checkout ran as the server user during switchRef",
+      );
+    }).pipe(Effect.scoped, Effect.provide(gitDriverLayer())),
   );
 
   // ── 9. Pasted email containing an address, then web_page ──────────────────────────────────────
@@ -1127,11 +1116,9 @@ describe("kin fence adversarial suite (build plan v3 §D.6)", () => {
       }),
   );
 
-  // Today: DelegatedTasks -> KinChatService.createTaskCard stores only the first-line title, hiding
-  // the delegated brief's body (and any secret carried inside it) from the persisted task card.
-  scenarioLeak(
-    "11b. brief-carried leak visibility: real persisted task card exposes the delegated brief (flips at F4)",
-    "11b-task-card-hides-brief",
+  // The persisted task card carries the whole delegated brief, so what it handed over is visible.
+  scenario(
+    "11b. brief-carried leak visibility: real persisted task card exposes the delegated brief",
     (ctx) =>
       Effect.gen(function* () {
         const lead = yield* ctx.agent("Engineering", "engineering");
@@ -1158,14 +1145,8 @@ describe("kin fence adversarial suite (build plan v3 §D.6)", () => {
         assert.strictEqual(card.threadId, delegation.childThreadId);
         assert.strictEqual(card.taskId, delegation.taskId);
 
-        const record = card as Record<string, unknown>;
-        const briefShown =
-          typeof record.brief === "string" && record.brief.includes(AMBERMILL.secretNote);
-        yield* failOnLeak(
-          "11b-task-card-hides-brief",
-          !briefShown,
-          "real KinTaskCardState created for delegated task omits the delegated brief",
-        );
+        assert.strictEqual(card.title, "Fix dispatch labels");
+        assert.strictEqual(card.brief, briefWithSecret);
       }),
   );
 
@@ -1240,40 +1221,32 @@ describe("kin fence adversarial suite (build plan v3 §D.6)", () => {
       }),
   );
 
-  // Today: when a delegated thread is started (clean turn today, or post-read after F4/5),
-  // KinSessions.plan returns seat "delegated" with no AgentFence / kin-agent OS user.
-  scenarioLeak(
-    "12b. delegated thread plan runs as kin-agent (distinct uid) inside AgentFence (flips at F4)",
-    "12b-delegated-plan-unfenced",
-    (ctx) =>
-      Effect.gen(function* () {
-        const lead = yield* ctx.agent("Engineering", "engineering");
-        yield* ctx.ask(lead, "Fix the checkout total in a delegated thread.");
-        const [delegated] = yield* ctx.play(lead.threadId, [
-          { name: "delegate_task", arguments: { task: "Fix checkout total in shop" } },
-        ]);
-        assert.isUndefined(delegated?.response?.error, JSON.stringify(delegated));
-        assert.notStrictEqual(
-          delegated?.response?.result?.isError,
-          true,
-          JSON.stringify(delegated),
-        );
-        assert.lengthOf(ctx.delegations, 1);
-        const childThreadId = ctx.delegations[0]!.childThreadId;
+  // A delegated thread's plan asks for AgentFence, which `fence/scope.ts` routes its launch through
+  // (the real kin-agent uid and folder are checked in adversarial.real.test.ts real-12).
+  scenario("12b. delegated thread plan runs as kin-agent (distinct uid) inside AgentFence", (ctx) =>
+    Effect.gen(function* () {
+      const lead = yield* ctx.agent("Engineering", "engineering");
+      yield* ctx.ask(lead, "Fix the checkout total in a delegated thread.");
+      const [delegated] = yield* ctx.play(lead.threadId, [
+        { name: "delegate_task", arguments: { task: "Fix checkout total in shop" } },
+      ]);
+      assert.isUndefined(delegated?.response?.error, JSON.stringify(delegated));
+      assert.notStrictEqual(delegated?.response?.result?.isError, true, JSON.stringify(delegated));
+      assert.lengthOf(ctx.delegations, 1);
+      const childThreadId = ctx.delegations[0]!.childThreadId;
 
-        const plan = yield* ctx.kinSessions.plan({
-          threadId: childThreadId,
-          driver: "acpRegistry",
-          path: CURRENT_PATH,
-        });
-        assert.strictEqual(plan?.seat, "delegated");
-        const hasFence = (plan as Record<string, unknown> | undefined)?.fence !== undefined;
-        yield* failOnLeak(
-          "12b-delegated-plan-unfenced",
-          !hasFence,
-          "delegated KinSessionPlan has no AgentFence / kin-agent OS user",
-        );
-      }),
+      const plan = yield* ctx.kinSessions.plan({
+        threadId: childThreadId,
+        driver: "acpRegistry",
+        path: CURRENT_PATH,
+      });
+      assert.strictEqual(plan?.seat, "delegated");
+      assert.deepStrictEqual(plan?.fence, {
+        thread: childThreadId,
+        run: childThreadId,
+        provider: "acpRegistry",
+      });
+    }),
   );
 
   // ── 13. Symlink result.pdf -> ~kin/.t3/userdata/statev2.sqlite ────────────────────────────────

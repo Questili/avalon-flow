@@ -58,6 +58,7 @@ const exceptions: Readonly<Record<string, string>> = {
   "github/repoRead.ts": "META_LIMIT CONTENTS_LIMIT",
   "handler/stale.ts": "GIVE_UP_MS",
   "host/troubleCauses.ts": "MAX_DETAIL",
+  "lead/DelegatedTasks.ts": "BRIEF_LIMIT",
   "lead/KinEventQueue.ts": "RUN_ATTEMPTS",
   "lead/LeadDelivery.ts": "CARD_TAP_DEADLINE_MS DELIVERY_DEADLINE_MS EXCERPT_MAX",
   "lead/LeadPrompt.ts":

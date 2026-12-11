@@ -22,6 +22,7 @@ import {
   KinSessions,
   OTHER_SERVER_REFUSAL,
 } from "../session.ts";
+import { KinSessionFence } from "../../../fence/scope.ts";
 import { shellOutsideRead, webHost } from "../shellOutsideRead.ts";
 import type { KinProvider } from "./provider.ts";
 
@@ -552,7 +553,7 @@ const install = <E, R>(base: Layer.Layer<never, E, R>) =>
                     terminal: false,
                   }
                 : input.clientCapabilities,
-            });
+            }).pipe(Effect.provideService(KinSessionFence, plan.fence));
             return shaped(runtime, plan, isAntigravity, input.runtimePolicy.cwd ?? cwd);
           });
       };

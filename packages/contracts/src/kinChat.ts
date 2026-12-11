@@ -974,6 +974,8 @@ export const KinTaskCardState = Schema.Struct({
   remoteEnvironmentId: Schema.NullOr(EnvironmentId),
   title: KinTrimmedText,
   model: Schema.NullOr(KinText),
+  /** What the agent handed the task, so the person sees everything it carried; absent from older cards. */
+  brief: Schema.optional(KinText),
   status: Schema.Literals([
     "working",
     "waiting",

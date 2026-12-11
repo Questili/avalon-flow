@@ -33,6 +33,7 @@ import * as SessionContext from "../sessionContext.ts";
 import { OWNER_FORK_THREAD_PREFIX } from "../../sessionAudience.ts";
 import { cachedOpeningPrompt } from "./claudeOpeningBlock.ts";
 import { shellOutsideRead } from "../shellOutsideRead.ts";
+import { KinSessionFence } from "../../../fence/scope.ts";
 import type { KinProvider } from "./provider.ts";
 
 const DRIVER = "claudeAgent";
@@ -596,7 +597,14 @@ const install = <E, R>(base: Layer.Layer<ClaudeAdapterV2.ClaudeAgentSdkQueryRunn
                 options,
                 ...(makePromptMapper === undefined ? {} : { makePromptMapper }),
               })
-              .pipe(Effect.map((query) => ({ query, options })));
+              .pipe(
+                // The fence's sign-in list knows this CLI as `claude`.
+                Effect.provideService(
+                  KinSessionFence,
+                  plan.fence && { ...plan.fence, provider: "claude" },
+                ),
+                Effect.map((query) => ({ query, options })),
+              );
           };
           // Opened again for the same turn, a copy resumes the session it made, so the turn goes as
           // it would to the owner chat's warm session; it is never re-sent as a fresh briefing.

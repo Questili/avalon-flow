@@ -1,3 +1,4 @@
+import type { AgentFenceRequest } from "@t3tools/shared/AgentScope";
 import { mediaKindFromPath } from "@t3tools/shared/mediaPreview";
 import { resolveNodeExecutable } from "@t3tools/shared/nodeRuntime";
 import {
@@ -93,6 +94,11 @@ export interface KinSessionPlan {
   /** A stable, cacheable instruction block the provider may place where its cache reads it. */
   readonly instructions: KinInstructions | undefined;
   readonly shell: KinShell | undefined;
+  /**
+   * The agent fence a delegated task's process starts in: another user and its own folder, once
+   * the owner switches the fence on (`fence/scope.ts`). `provider` is the session's driver.
+   */
+  readonly fence?: AgentFenceRequest | undefined;
   readonly recordRefusal?:
     | ((attempted: string, why: string | undefined) => Effect.Effect<void>)
     | undefined;
@@ -571,6 +577,7 @@ export class KinSessions extends Context.Service<
             abilities: "shellAndFiles",
             instructions: undefined,
             shell: yield* shellOf(policy.value, thread, input.path),
+            fence: { thread, run: thread, provider: input.driver },
             refusal: policy.value.refusal(thread),
             webSearch: policy.value.refusal(thread),
             webRead: (host) => policy.value.webSearch(thread, host),

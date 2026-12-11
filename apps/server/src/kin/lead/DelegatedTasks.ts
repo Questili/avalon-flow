@@ -33,6 +33,11 @@ const titleOf = (task: OrchestrationV2Subagent) =>
     120,
   );
 
+/** Bounded so a long brief can't swell every chat read that carries the card. */
+const BRIEF_LIMIT = 2_000;
+const briefOf = (task: OrchestrationV2Subagent) =>
+  capText(task.prompt.replaceAll("\0", ""), BRIEF_LIMIT);
+
 /**
  * A task an agent hands to T3 (`delegate_task`) gets a card in the chat its reply lands in
  * (`taskChat`), which `TaskCardUpdater` keeps live, and when it ends its usage counts against the
@@ -92,6 +97,7 @@ export const make = Effect.gen(function* () {
           taskId: task.id,
           title: titleOf(task),
           model: task.model,
+          brief: briefOf(task),
         })
         .pipe(services);
       carded.add(child);
