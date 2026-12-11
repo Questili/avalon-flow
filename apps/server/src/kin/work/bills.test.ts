@@ -29,6 +29,7 @@ import {
   KinMessageId,
   KinOrgId,
   KinPersonId,
+  type KinScopeId,
   KinBillsAddAnywayInput,
   KinWidgetId,
   KinWakeupId,
@@ -103,6 +104,7 @@ import { partnersOwed } from "./partnersOwed.ts";
 import { defineList, PRESETS, presetDefinition } from "./registers.ts";
 import { endOfDay } from "./recordRows.ts";
 import { KIN_OWNER_LEVEL } from "./teamView.ts";
+import * as MoneyLedger from "../money/MoneyLedger.ts";
 
 // Ambermill, an invented company: Rhea owns it, Meera is a co-owner, Zoya a member.
 const orgId = KinOrgId.make("kin-default");
@@ -1782,6 +1784,21 @@ describe("bills in bulk", () => {
       const summary = yield* moneySummary(orgId, NOW, KIN_OWNER_LEVEL);
       assert.deepStrictEqual(summary.spent.thisMonth.total, [{ minor: 45_000, currency: "INR" }]);
       assert.deepStrictEqual(summary.toPay?.total, [{ minor: 118_000, currency: "INR" }]);
+      // Kept in the same write, the ledger holds both: one paid, one still to pay.
+      const scopes = yield* sql<{ id: KinScopeId }>`SELECT DISTINCT scope_id AS id
+        FROM kin_money_entries`;
+      const ledger = yield* Effect.service(MoneyLedger.MoneyLedger).pipe(
+        Effect.provide(MoneyLedger.layer),
+      );
+      const [spent] = yield* ledger.summaryByCurrency(orgId, new Set(scopes.map((one) => one.id)), {
+        kind: "expense",
+      });
+      assert.deepInclude(spent, {
+        currency: "INR",
+        entries: 2,
+        paidMinor: 45_000,
+        outstandingMinor: summary.toPay!.total[0]!.minor,
+      });
     }).pipe(Effect.provide(layer)),
   );
 

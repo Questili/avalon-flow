@@ -1,4 +1,5 @@
 import { capText, cutText } from "../text.ts";
+import { MONEY_REGISTERS, syncMoneyRecord, syncMoneyRecords } from "../money/sync.ts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import {
   KIN_RECORDS_PAGE_CAP,
@@ -1196,7 +1197,12 @@ const make = Effect.gen(function* () {
   const logChange = Effect.fn("KinRecords.logChange")(function* (
     orgId: KinOrgId,
     writer: Writer,
-    row: { readonly recordId: string; readonly key: string; readonly rev: number },
+    row: {
+      readonly recordId: string;
+      readonly registerId: string;
+      readonly key: string;
+      readonly rev: number;
+    },
     kind: "created" | "updated" | "linked",
     fields: ReadonlyArray<FieldChange>,
     now: number,
@@ -1209,6 +1215,9 @@ const make = Effect.gen(function* () {
     // Every write to an entry passes here: it, and what follows its label, is in the scope it
     // has by what it is now before anything after this reads who sees it.
     yield* scopes.followRecordFacts(orgId, team?.scope ?? [row.recordId]);
+    // Money's ledger copy of a money entry moves with it, in this same transaction.
+    if (MONEY_REGISTERS[row.registerId] !== undefined)
+      yield* syncMoneyRecord(orgId, row.recordId).pipe(provideSql);
     // What the agent's turn had read from outside when it wrote this, for the entry's sheet.
     const turnOutside =
       writer.actor._tag !== "agent"
@@ -2468,7 +2477,14 @@ const make = Effect.gen(function* () {
         now,
       );
     for (const link of input.links ?? []) yield* insertLink(orgId, recordId, link, now);
-    const seq = yield* logChange(orgId, writer, { recordId, key, rev: 1 }, "created", changes, now);
+    const seq = yield* logChange(
+      orgId,
+      writer,
+      { recordId, registerId: list, key, rev: 1 },
+      "created",
+      changes,
+      now,
+    );
     yield* recordReadsMoved(orgId, list, recordId);
     yield* indexRecord(orgId, recordId).pipe(provideSql);
     // A suggestion is nobody's instruction until a person keeps it (`update`, `keeping`).
@@ -2677,6 +2693,8 @@ const make = Effect.gen(function* () {
         INSERT INTO kin_record_changes ${sql.insert(history)} RETURNING record_id AS "recordId", seq`;
           const sequenceById = new Map(changes.map((one) => [one.recordId, one.seq]));
           yield* indexRecords(orgId, ids).pipe(provideSql);
+          if (MONEY_REGISTERS[list] !== undefined)
+            yield* syncMoneyRecords(orgId, ids).pipe(provideSql);
           let previous = 0;
           for (const one of records) {
             const seq = sequenceById.get(one.record_id);
@@ -3679,7 +3697,7 @@ const make = Effect.gen(function* () {
         const seq = yield* logChange(
           orgId,
           writer,
-          { recordId: row.recordId, key: row.key, rev },
+          { recordId: row.recordId, registerId: row.registerId, key: row.key, rev },
           "updated",
           changes,
           now,
@@ -3703,7 +3721,7 @@ const make = Effect.gen(function* () {
               ...(writer.wakeupId === undefined ? {} : { wakeupId: writer.wakeupId }),
               ...(writer.chatId === undefined ? {} : { chatId: writer.chatId }),
             },
-            { recordId: row.recordId, key: row.key, rev: rev + 1 },
+            { recordId: row.recordId, registerId: row.registerId, key: row.key, rev: rev + 1 },
             "updated",
             [{ field: "sensitive", from: "false", to: "true" }],
             now,
@@ -3961,13 +3979,14 @@ const make = Effect.gen(function* () {
         }
         const now = yield* Clock.currentTimeMillis;
         if (!(yield* insertLink(orgId, recordId, input, now))) return false;
-        const [row] = yield* sql<{ rev: number; key: string }>`SELECT rev, key FROM kin_records
-          WHERE org_id = ${orgId} AND record_id = ${recordId}`;
+        const [row] = yield* sql<{ rev: number; key: string; registerId: string }>`SELECT rev, key,
+            register_id AS "registerId"
+          FROM kin_records WHERE org_id = ${orgId} AND record_id = ${recordId}`;
         if (row === undefined) return yield* notFound(recordId);
         yield* logChange(
           orgId,
           writer,
-          { recordId, key: row.key, rev: row.rev },
+          { recordId, registerId: row.registerId, key: row.key, rev: row.rev },
           "linked",
           [{ field: input.kind, from: null, to: input.label ?? input.target }],
           now,
@@ -4017,13 +4036,14 @@ const make = Effect.gen(function* () {
             WHERE org_id = ${orgId} AND record_id = ${half.recordId} AND kind = ${link.kind}
               AND target = ${half.target} AND created_at BETWEEN ${half.from} AND ${half.to}
             RETURNING COALESCE(label, target) AS shown`;
-          const [row] = yield* sql<{ rev: number; key: string }>`SELECT rev, key FROM kin_records
-            WHERE org_id = ${orgId} AND record_id = ${half.recordId}`;
+          const [row] = yield* sql<{ rev: number; key: string; registerId: string }>`SELECT rev,
+              key, register_id AS "registerId"
+            FROM kin_records WHERE org_id = ${orgId} AND record_id = ${half.recordId}`;
           if (gone === undefined || row === undefined) continue;
           yield* logChange(
             orgId,
             writer,
-            { recordId: half.recordId, key: row.key, rev: row.rev },
+            { recordId: half.recordId, registerId: row.registerId, key: row.key, rev: row.rev },
             "linked",
             [{ field: link.kind, from: gone.shown, to: null }],
             now,
@@ -4128,7 +4148,7 @@ const make = Effect.gen(function* () {
         yield* logChange(
           orgId,
           writer,
-          { recordId: row.recordId, key: row.key, rev },
+          { recordId: row.recordId, registerId: row.registerId, key: row.key, rev },
           "updated",
           [
             {
@@ -4201,7 +4221,7 @@ const make = Effect.gen(function* () {
         yield* logChange(
           orgId,
           writer,
-          { recordId: row.recordId, key: row.key, rev },
+          { recordId: row.recordId, registerId: row.registerId, key: row.key, rev },
           "updated",
           [
             {
@@ -4243,7 +4263,7 @@ const make = Effect.gen(function* () {
     yield* logChange(
       orgId,
       { actor: { _tag: "system" }, via: "import" },
-      { recordId: bank.recordId, key: bank.key, rev },
+      { recordId: bank.recordId, registerId: bank.registerId, key: bank.key, rev },
       "updated",
       [
         { field: "state", from: bank.state, to: states.open },

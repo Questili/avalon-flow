@@ -10,6 +10,7 @@ import { liveScopes } from "../access/liveScopes.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { unvoidEntry } from "../gendocs/numbering.ts";
 import { clearLabelledItemReads } from "../lead/OutsideContent.ts";
+import { syncMoneyRecords } from "../money/sync.ts";
 import { KinRecords, clientsPinned } from "./KinRecords.ts";
 import { parseFields, type FieldValue } from "./lists.ts";
 import { FUNDED_BY, REIMBURSEMENT } from "./reimbursement.ts";
@@ -157,6 +158,8 @@ const removeChunk = Effect.fn("KinImport.removeChunk")(function* (
     yield* clearLabelledItemReads(orgId, "project_note", recordId);
   }
   yield* sql`DELETE FROM kin_records WHERE org_id = ${orgId} AND record_id IN ${these}`;
+  // A ledger copy of a removed money entry is voided, its payments reversed, never deleted.
+  yield* syncMoneyRecords(orgId, chunk);
 });
 
 /** What taking a batch away would do: what it made that nobody changed, paid in Kin or uses since. */
