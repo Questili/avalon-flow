@@ -338,6 +338,8 @@ describe("kinNextStep", () => {
     expect(stepOf({ ...item, can: readOnly }, names, { change: true, give: true }).acts).toEqual(
       [],
     );
+    // To the one who finished it, the sentence is about "You", never their name with "(you)".
+    expect(stepOf(item, asZoya).who?.name).toBe("You");
     // Its last note, whoever wrote it, is what it came to.
     const result = {
       ...item,

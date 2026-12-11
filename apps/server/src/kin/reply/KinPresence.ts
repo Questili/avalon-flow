@@ -87,7 +87,7 @@ export class KinPresence extends Context.Service<
   }
 >()("t3/kin/reply/KinPresence") {}
 
-type QueueLabel = (typeof PHASE_LABELS)["queued" | "preparing" | "held"];
+type QueueLabel = (typeof PHASE_LABELS)["queued" | "preparing" | "held" | "paused"];
 
 const same = (a: Presence | undefined, b: Presence) =>
   a !== undefined &&
@@ -199,7 +199,7 @@ const make = Effect.gen(function* () {
       yield* set(orgId, chatId, {
         agentId,
         wakeupId: null,
-        state: "starting",
+        state: label === PHASE_LABELS.paused ? "paused" : "starting",
         label,
         startedAt: iso,
         since: iso,
@@ -315,6 +315,9 @@ const waitingChats = Effect.fn("KinPresence.waitingChats")(
 export const queueLabel = Effect.fn("KinPresence.queueLabel")(
   function* (orgId: KinOrgId, agentId: KinAgentId, chatId: KinChatId) {
     const sql = yield* SqlClient.SqlClient;
+    const [paused] = yield* sql`SELECT 1 FROM kin_agents
+      WHERE org_id = ${orgId} AND agent_id = ${agentId} AND paused_at IS NOT NULL`;
+    if (paused !== undefined) return PHASE_LABELS.paused;
     const [row] = yield* sql<{ running: number }>`SELECT COUNT(*) AS running FROM kin_wakeups
       WHERE org_id = ${orgId} AND agent_id = ${agentId} AND status = 'running'`;
     const running = row?.running ?? 0;

@@ -1,17 +1,21 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
+  KIN_DEVICE_BACK_IN,
   KIN_DEVICES_COPY,
   kinActiveDevices,
+  kinBlockedDevices,
   kinDeviceJustLinked,
   kinDeviceLabel,
   kinDeviceLine,
   kinDeviceLinkLeft,
   kinDeviceLinkProblem,
   kinDeviceRemovable,
+  kinLetBackInTitle,
   kinRemoveDeviceCopy,
   kinRemoveDeviceProblem,
 } from "@t3tools/client-runtime/kin/kinDevices";
+import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinShareLink } from "@t3tools/client-runtime/kin/kinTeam";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -66,6 +70,7 @@ const decodePersonId = Schema.decodeUnknownOption(KinPersonId);
 
 /** The phones and browsers signed in as you, and the way to add one more. */
 export function KinDevicesScreen({ route }: StaticScreenProps<KinDevicesParams>) {
+  const m = useMessages();
   const navigation = useNavigation();
   const environmentId = Option.getOrNull(decodeEnvironmentId(route.params.environmentId));
   const orgId = Option.getOrNull(decodeOrgId(route.params.orgId));
@@ -97,7 +102,7 @@ export function KinDevicesScreen({ route }: StaticScreenProps<KinDevicesParams>)
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
-        title={made === null ? KIN_DEVICES_COPY.title : KIN_DEVICES_COPY.link}
+        title={made === null ? m(KIN_DEVICES_COPY.title) : KIN_DEVICES_COPY.link}
         onBack={() => (made === null ? navigation.goBack() : setMade(null))}
         {...(made === null ? {} : { confirm: { label: "Done", onPress: () => setMade(null) } })}
       />
@@ -198,7 +203,7 @@ export function KinDeviceList(props: {
         {devices === null ? (
           AsyncResult.isFailure(result) ? (
             <KinLoadFailedRow
-              title={KIN_DEVICES_COPY.loadFailed}
+              title={m(KIN_DEVICES_COPY.loadFailed)}
               cause={result}
               onRetry={refresh}
             />
@@ -241,6 +246,109 @@ export function KinDeviceList(props: {
           ))
         )}
       </ListSection>
+      {/* A teammate can't let their own device back in; the owner sees it on their page. */}
+      {props.self ? null : <KinBlockedDevices target={props.target} />}
+    </>
+  );
+}
+
+/**
+ * Devices signed out on purpose and kept out, each with Let back in for a session that may: the
+ * owner's, managing access. It only lifts the block; the device still has to pair. Nothing shows
+ * while there are none. Standing alone (with a title), it says when the list failed to load.
+ */
+export function KinBlockedDevices(props: {
+  readonly target: KinDevicesTarget;
+  readonly title?: string;
+}) {
+  const m = useMessages();
+  const { environmentId, orgId, personId } = props.target;
+  const atom = kinClient.devices({ environmentId, input: { orgId, personId } });
+  const result = useAtomValue(atom);
+  const held = Option.getOrNull(AsyncResult.value(result));
+  const refresh = useAtomRefresh(atom);
+  const blocked = held === null ? [] : kinBlockedDevices(held.devices);
+  const mayLetIn = useAtomValue(kinClient.deviceLetBackIn.permissionAtom(environmentId));
+  const [lettingIn, setLettingIn] = useState<string | null>(null);
+  const [letIn, setLetIn] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const letBackIn = (device: KinPersonDevice) => {
+    setLettingIn(device.sessionId);
+    setProblem(null);
+    setLetIn(null);
+    void runAtomCommand(
+      appAtomRegistry,
+      kinClient.deviceLetBackIn,
+      {
+        environmentId,
+        input: {
+          orgId,
+          personId,
+          sessionId: device.sessionId,
+          ...(device.keptOutSince === undefined ? {} : { keptOutSince: device.keptOutSince }),
+        },
+      },
+      { reportFailure: false, reportDefect: true },
+    ).then((outcome) => {
+      setLettingIn(null);
+      if (AsyncResult.isFailure(outcome))
+        setProblem(kinFailureText(squashAtomCommandFailure(outcome), m(KIN_DEVICE_BACK_IN.failed)));
+      else
+        setLetIn(
+          m(outcome.value.letBackIn ? KIN_DEVICE_BACK_IN.done : KIN_DEVICE_BACK_IN.notKeptOut),
+        );
+      refresh();
+    });
+  };
+  const ask = (device: KinPersonDevice) =>
+    Dialog.confirm({
+      title: kinLetBackInTitle(device, m),
+      message: m(KIN_DEVICE_BACK_IN.confirm),
+      confirmText: m(KIN_DEVICE_BACK_IN.action),
+      onConfirm: () => letBackIn(device),
+    });
+  if (held === null && AsyncResult.isFailure(result) && props.title !== undefined)
+    return (
+      <ListSection title={props.title}>
+        <KinLoadFailedRow title={m(KIN_DEVICES_COPY.loadFailed)} cause={result} onRetry={refresh} />
+      </ListSection>
+    );
+  if (blocked.length === 0 && letIn === null && problem === null) return null;
+  return (
+    <>
+      {problem === null ? null : <ErrorBanner message={problem} />}
+      {blocked.length === 0 && letIn === null ? null : (
+        <ListSection
+          {...(props.title === undefined ? {} : { title: props.title })}
+          {...(letIn === null ? {} : { footer: letIn })}
+        >
+          {blocked.map((device, index) => (
+            <View
+              key={device.sessionId}
+              className={index === 0 ? undefined : "border-t border-border-subtle"}
+            >
+              <ListActionRow
+                icon={device.deviceType === "mobile" ? "iphone" : "laptopcomputer"}
+                label={kinDeviceLabel(device)}
+                description={
+                  mayLetIn
+                    ? `${m(KIN_DEVICE_BACK_IN.detail)} ${m(KIN_DEVICE_BACK_IN.connect)}`
+                    : m(KIN_DEVICE_BACK_IN.readOnly)
+                }
+                {...(mayLetIn
+                  ? {
+                      accessibilityLabel: `${m(KIN_DEVICE_BACK_IN.action)} ${kinDeviceLabel(device)}`,
+                      detail: m(KIN_DEVICE_BACK_IN.action),
+                    }
+                  : {})}
+                loading={lettingIn === device.sessionId}
+                disabled={!mayLetIn || lettingIn !== null}
+                onPress={() => ask(device)}
+              />
+            </View>
+          ))}
+        </ListSection>
+      )}
     </>
   );
 }

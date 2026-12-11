@@ -180,8 +180,7 @@ import { KinWorkStateIcon } from "./KinWorkStateIcon";
 import { KinAskRecord } from "./KinAskRecord";
 import { KinPinToChatDialog } from "./KinPinToChatDialog";
 import { kinClient } from "./kinClient";
-import { kinOpeningTitle } from "./kinNextCode";
-import { KinTaskLoadingBars, KinTaskLoadingHeader } from "./KinTaskOpening";
+import { KinTaskLoadingBars, KinTaskLoadingHeader, KinTaskOpeningTitle } from "./KinTaskOpening";
 import { openDestination } from "./KinNotifications";
 import { KinWatchLine } from "./KinWatchLine";
 import {
@@ -399,7 +398,11 @@ export function KinWorkItemSheet(
         <Frame.Header>
           {state._tag === "loading" ? (
             <KinTaskLoadingHeader
-              title={<Frame.Title>{kinOpeningTitle(itemKey) ?? itemKey}</Frame.Title>}
+              title={
+                <Frame.Title>
+                  <KinTaskOpeningTitle itemKey={itemKey} />
+                </Frame.Title>
+              }
             />
           ) : (
             <>

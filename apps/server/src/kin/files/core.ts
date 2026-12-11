@@ -137,6 +137,8 @@ const kinMarkFixed = (chain: ReadonlyArray<Row>) => {
     !(row.audience === "owners" && chain.some((node) => node.role === "money"))
   );
 };
+const PRIVATE_MAIL =
+  "This came from someone's own mailbox, so even an owners-only copy would show it to others. Let them see it, or cancel.";
 export const OWNERS_ALWAYS =
   "Money stays with the owners and people with Money, and From mail with the owners, wherever they are.";
 // A doc's own changes go through its doc (`docItems.ts`); these refusals keep any other way out.
@@ -329,9 +331,11 @@ export function build(
       name: row.name,
       parentId: row.parentId,
       audience: audienceOf(chain),
-      ...(row.audience === "owners" && parentAudience === "team"
+      // A person's own label or Kin's own mark (Money, From mail, from outside): the same badge.
+      ...((row.audience === "owners" || row.ownersOnly === 1) && parentAudience === "team"
         ? { narrower: true as const }
         : {}),
+      ...(kinMarkFixed(chain) ? { ownersFixed: true as const } : {}),
       ...(filingRole(row.role) === null ? {} : { role: row.role! }),
       ...(row.docKey === null
         ? {}
@@ -1146,9 +1150,10 @@ export function build(
     );
 
   /**
-   * Who below the owner level may open each item, as it stands or as a change would leave it:
-   * its folders' audiences, its own label, the clients and projects behind its folders, and a
-   * doc's reach in Docs. Widening is any change after which someone may open what they couldn't.
+   * Who may open each item, as it stands or as a change would leave it: its folders' audiences,
+   * its own label, the clients and projects behind its folders, and a doc's reach in Docs. The
+   * owner level opens everything but one person's own mail, so it gains only where that stops
+   * being theirs alone. Widening is any change after which someone may open what they couldn't.
    */
   const readersOf = Effect.fn("KinFiles.readersOf")(function* (
     orgId: KinOrgId,
@@ -1158,10 +1163,12 @@ export function build(
       personId: KinPersonId;
       name: string;
       money: number;
+      ownerLevel: number;
     }>`SELECT p.person_id AS "personId",
-        p.display_name AS name, COALESCE(p.sees_money, 0) AS money FROM kin_people p
+        p.display_name AS name, COALESCE(p.sees_money, 0) AS money,
+        CASE WHEN ${sql.literal(isOwnerLevelSql("p"))} THEN 1 ELSE 0 END AS "ownerLevel"
+      FROM kin_people p
       WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
-        AND NOT (${sql.literal(isOwnerLevelSql("p"))})
       ORDER BY p.display_name, p.person_id`;
     const all = [...rows];
     const each: Array<{
@@ -1169,11 +1176,14 @@ export function build(
       readonly seen: Map<string, ReadonlySet<string>>;
     }> = [];
     for (const person of team) {
-      const viewer: Viewer = {
-        all: false,
-        people: [{ personId: person.personId, owner: false, money: person.money === 1 }],
-        who: [person.personId],
-      };
+      const viewer: Viewer =
+        person.ownerLevel === 1
+          ? { all: true, who: [person.personId] }
+          : {
+              all: false,
+              people: [{ personId: person.personId, owner: false, money: person.money === 1 }],
+              who: [person.personId],
+            };
       each.push({ viewer, seen: yield* recordsSeen(orgId, viewer, all) });
     }
     const readers = (chain: ReadonlyArray<Row>) =>
@@ -1282,6 +1292,15 @@ export function build(
         exceeds(reachOf(outcome.after), outcome.before) ? [n] : [],
       ),
     );
+    // Keeping it to the owners can't keep one person's own mail theirs alone.
+    if (
+      proposal.whenWider === "keepNarrow" &&
+      [...wider].some((n) => {
+        const { before, after } = proposal.outcomes[n]!;
+        return before.private !== undefined && reachOf(after).private !== before.private;
+      })
+    )
+      return yield* invalid(PRIVATE_MAIL);
     if (wider.size === 0 || proposal.whenWider === "keepNarrow")
       return { _tag: "go", narrow: wider } satisfies Verdict;
     if (!(isOwnTap(actor) && viewer.all)) {
@@ -2528,6 +2547,8 @@ export function build(
     recordId: null,
     docKey: null,
     whatWeSell: 0,
+    // A copy is a plain file: no doc behind it, so nothing keeps it one person's own mail.
+    privateTo: null,
     audience,
   });
   type CopyNode = {

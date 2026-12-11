@@ -3246,7 +3246,6 @@
   "3998b1cd08043040": ["Restored ", ["name"], " to ", ["folder"], ", as its old folder is gone"],
   "62a3b8c85dfd993b": ["Restored ", ["name"], " to ", ["folder"]],
   "c1e34dbee6fcc5d3": "Undone",
-  "a7962941641437fe": "More people would be able to open it there.",
   "2e51a72a747c0391": [["name"], " would be able to open it there."],
   "25aa04f852cbe078": [["names"], " and ", ["last"], " would be able to open it there."],
   "837543b03a719a51": [["names"], " and ", ["more"], " others would be able to open it there."],
@@ -9770,7 +9769,6 @@
   "460b1dfdbad016eb": "Du hast dieses Team verlassen",
   "5291116150ebdb1c": ["Dein Zugriff auf ", ["company"], " ist beendet"],
   "4a9b1e892207d76d": "Dieser Browser ist von Avalon Flow für dein Team abgemeldet. Bitte die Person, die es verwaltet, um einen neuen Einladungslink. Damit erhältst du wieder Zugriff auf deine Chats und Aufgaben.",
-  "a99a18b3c434a921": "Die Person, die Avalon Flow für dein Team verwaltet, hat deinen Zugriff entfernt oder diesen Browser abgemeldet. Bitte sie um einen neuen Einladungslink. Damit erhältst du wieder Zugriff auf deine Chats und Aufgaben.",
   "de0b308528c96ecf": "Stattdessen mit einem Token koppeln",
   "e56184b482c4f5d6": "Füge den Einladungslink deines Teams in das Feld „Host“ ein und lass den Kopplungscode leer.",
   "7ce86e97992f0ffe": "Das Logo wurde nicht hochgeladen. Wähle es erneut.",
@@ -23989,7 +23987,6 @@
       }
     ]
   ],
-  "0e3501f07c683124": "Dieses Gerät wurde abgemeldet. Ein neuer Kopplungslink meldet es wieder an, außer es wurde absichtlich abgemeldet: Dann muss der Besitzer des Hosts es zuerst wieder zulassen.",
   "47afa9d5b496e9ed": "Diagramme abschotten",
   "c9512fd45cb7885a": "Aus. Diagramme deiner Agents können Karten, Bilder und Daten von jeder Website laden, und diese Website kann sehen, was das Diagramm zeigt.",
   "a3b2c4d09d885cda": "An. Diagramme laden nur von den Websites, die du unten erlaubst.",
@@ -24131,6 +24128,23 @@
       }
     ]
   ],
+  "6762a8f0a8394ec0": "Absichtlich abgemeldet. Es kann sich erst wieder anmelden, wenn du es wieder zulässt.",
+  "aa3fd36bf3663173": "Wieder zulassen",
+  "9f1a3dbf02522a3e": "Es kann sich jetzt wieder anmelden: Kopple es wie gewohnt.",
+  "c2faeebc86764708": "Das Gerät konnte nicht wieder zugelassen werden.",
+  "5164e7412788d28e": "Mit einem neuen Gerätelink lässt es sich wieder verknüpfen. Ist es noch in deinem T3 Connect-Konto angemeldet, kann es sich dort auch sofort ohne Link wieder anmelden.",
+  "03c57ccdc5349ded": [["name"], " wieder zulassen?"],
+  "7bf658f8048ebff7": "Deine Geräte",
+  "76d455336ce548ad": "Geräte konnten nicht geladen werden",
+  "0059538a2eef309c": "Dieses Telefon ist von Avalon Flow für dein Team abgemeldet. Bitte die Person, die es verwaltet, um einen neuen Einladungslink. Damit erhältst du wieder Zugriff auf deine Chats und Aufgaben.",
+  "c66ef01e1ef9b918": "Mit neuem Link beitreten",
+  "050f49dac20f6987": "Dein Zugriff auf Avalon Flow ist beendet",
+  "c78f941fb7ddf58d": "Die Person, die Avalon Flow für dein Team verwaltet, hat deinen Zugriff entfernt oder dieses Telefon abgemeldet. Bitte sie um einen neuen Einladungslink. Damit erhältst du wieder Zugriff auf deine Chats und Aufgaben.",
+  "a99a18b3c434a921": "Die Person, die Avalon Flow für dein Team verwaltet, hat deinen Zugriff entfernt oder diesen Browser abgemeldet. Bitte sie um einen neuen Einladungslink. Damit erhältst du wieder Zugriff auf deine Chats und Aufgaben.",
+  "c815e6b732003e88": "Dieses Gerät wurde abgemeldet. Ein neuer Kopplungslink meldet es wieder an, außer es wurde absichtlich abgemeldet: Dann lässt es der Besitzer zuerst in den Einstellungen wieder zu.",
+  "036093e877d1ec68": "Ist es noch in deinem T3 Connect-Konto angemeldet, kann es sich nach dem Wiederzulassen ohne neuen Link wieder anmelden.",
+  "98bec5786ed903a4": "Absichtlich abgemeldet. Nur der Besitzer kann es wieder zulassen.",
+  "ebe693ffebc71f82": "Es ist nicht ausgesperrt und kann sich schon wie gewohnt koppeln.",
   "009ee38d93a5b3b0": "Dateien sind für dich noch nicht verfügbar",
   "720bfb9de982ef26": "Vorerst kann nur die Person, die diesen Arbeitsbereich führt, sie lesen.",
   "0918f8fb8164c9f4": "Dieses Dokument ist nicht mehr da",
@@ -24175,7 +24189,6 @@
   "f2b2c64b66136b77": "Chats: deine Agenten, Räume und Personen",
   "8b5dd86b016d9f04": "Aufgaben: was offen ist und wer es hat",
   "1eb15968cb8b476f": "Geld: wer dir etwas schuldet, was hereinkam und was hinausging",
-  "a1f6232e7f4516fc": "Kunden: was du ihnen schuldest und was sie dir schulden",
   "30a1937feb92099b": "Dateien: jedes Dokument und jede Datei, in ihrem Ordner",
   "f3e88408e842ab40": ["Die Antwort steht im eigenen Chat von ", ["name"], " mit ", ["agent"], "."],
   "4cd852c2326c20d6": [
@@ -24215,5 +24228,55 @@
   "c37e740b206315b7": [
     ["name"],
     " hat die Antwort nicht erhalten: Avalon Flow konnte sie nicht übergeben."
-  ]
+  ],
+  "567794d19e823f73": "Gib ihm einen Namen, um ihn hinzuzufügen.",
+  "fb8fd9dd7315c43e": "Avalon-Flow-Einstellungen",
+  "b0948d9f82028b68": "Kunden: für wen du arbeitest, ihre Projekte und Kontakte",
+  "23721c72d711cf99": "Alle anzeigen",
+  "58c99cf09f6c2dc6": "Sein Ordner ist nur für Inhaber.",
+  "36606f5202398ea9": [["name"], " ist jetzt nur für Inhaber"],
+  "1f8fc3c4f7b2ada1": [["name"], " ist nicht mehr nur für Inhaber"],
+  "e560fb21f831be9c": "Diese Datei kann hier nicht angezeigt werden.",
+  "19a46ea01ee394da": [["name"], " wird hochgeladen…"],
+  "b077e853498813a2": [["name"], " wurde nicht hochgeladen und ist daher nicht in diesem Ordner."],
+  "dfe540faf0d7d68f": [
+    ["name"],
+    " und ",
+    [
+      "more",
+      "plural",
+      {
+        "one": [["more"], " weitere Datei"],
+        "other": [["more"], " weitere Dateien"]
+      }
+    ],
+    " wurden nicht hochgeladen und sind daher nicht in diesem Ordner."
+  ],
+  "8bec121532fc4933": "Diesen Ordner gibt es hier nicht mehr",
+  "683d465eeb9755ec": "Zu den Dateien",
+  "2ff61e62df6e020d": "Später könnten mehr Personen das sehen",
+  "584a6bf860e87909": "Fortfahren",
+  "434548ec647a1aba": "Dort kann es jetzt niemand Neues öffnen. Wer später Zugang zu diesem Ort bekommt, schon.",
+  "d1b2dd8e06478965": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Datei wird hochgeladen"],
+        "other": [["count"], " Dateien werden hochgeladen"]
+      }
+    ],
+    "…"
+  ],
+  "67e5545ea396d3b0": "Pausiert",
+  "7283697f21aceba9": [["name"], " ist pausiert. Nachrichten warten, bis es fortgesetzt wird."],
+  "dc30ee33a06feb89": "Fortsetzen",
+  "ea9d95a5d289f319": "Neuer Chat, neue Gruppe, neuer Agent oder neues Teammitglied",
+  "8a59526867f7a912": "Neuer Chat oder neue Gruppe",
+  "a959d634705a5dc5": "Neuer Chat",
+  "b414fd09490b8f1c": "Neuer Chat, neue Gruppe oder neuer Agent",
+  "f32512db61cb3c09": "Neuer Chat, neue Gruppe oder neues Teammitglied",
+  "1eb78fc5dfc6b951": "Neuer Chat, neuer Agent oder neues Teammitglied",
+  "7d234a93183cefba": "Neuer Chat oder neuer Agent",
+  "2799a6282314bb21": "Neuer Chat oder neues Teammitglied"
 }

@@ -1,13 +1,16 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  KIN_DEVICE_BACK_IN,
   KIN_DEVICES_COPY,
   kinActiveDevices,
+  kinBlockedDevices,
   kinDeviceJustLinked,
   kinDeviceLabel,
   kinDeviceLine,
   kinDeviceLinkLeft,
   kinDeviceLinkProblem,
   kinDeviceRemovable,
+  kinLetBackInTitle,
   kinRemoveDeviceCopy,
   kinRemoveDeviceProblem,
 } from "@t3tools/client-runtime/kin/kinDevices";
@@ -73,6 +76,7 @@ const refreshDevices = (target: KinDevicesTarget) =>
 
 /** The person's devices signed in now, or null while the first read is out. */
 function useActiveDevices(target: KinDevicesTarget) {
+  const m = useMessages();
   const result = useAtomValue(devicesAtom(target));
   const nowMs = useNowMinuteMs();
   const held = Option.getOrNull(AsyncResult.value(result));
@@ -80,7 +84,7 @@ function useActiveDevices(target: KinDevicesTarget) {
     devices: held === null ? null : kinActiveDevices(held.devices, nowMs),
     failure:
       held === null && AsyncResult.isFailure(result)
-        ? kinFailure(squashAtomCommandFailure(result), `${KIN_DEVICES_COPY.loadFailed}.`)
+        ? kinFailure(squashAtomCommandFailure(result), `${m(KIN_DEVICES_COPY.loadFailed)}.`)
         : null,
     now: new Date(nowMs),
   };
@@ -92,6 +96,7 @@ function useActiveDevices(target: KinDevicesTarget) {
  */
 export function KinMyDevices(props: KinDevicesTarget & { readonly owner?: boolean }) {
   const gt = useGT();
+  const m = useMessages();
   const { devices } = useActiveDevices(props);
   const link = useAtomCommand(kinClient.deviceLink, { reportFailure: false });
   const managesAccess = useEnvironmentScope(props.environmentId, AuthAccessWriteScope);
@@ -118,7 +123,7 @@ export function KinMyDevices(props: KinDevicesTarget & { readonly owner?: boolea
   };
   return (
     <KinSettingsSection
-      title={KIN_DEVICES_COPY.title}
+      title={m(KIN_DEVICES_COPY.title)}
       {...(readOnly
         ? {
             description: gt`To remove one, use Sharing & access in Settings on a device that can manage access.`,
@@ -170,6 +175,7 @@ export function KinMyDevices(props: KinDevicesTarget & { readonly owner?: boolea
 /** A teammate's devices on their page in Team, each with Remove. */
 export function KinTeammateDevices(props: KinDevicesTarget) {
   const removal = useDeviceRemoval(props, false, false);
+  const letting = useLetBackIn(props);
   return (
     <KinSettingsSection title={KIN_DEVICES_COPY.theirTitle} problem={removal.problem}>
       <KinDeviceRows
@@ -178,6 +184,7 @@ export function KinTeammateDevices(props: KinDevicesTarget) {
         readOnly={false}
         empty={KIN_DEVICES_COPY.theirEmpty}
       />
+      <KinBlockedDeviceRows letting={letting} />
       {removal.confirm}
     </KinSettingsSection>
   );
@@ -206,7 +213,7 @@ function KinDeviceRows(
       </KinSettingsEmpty>
     ) : (
       <KinSettingsLoadFailed onRetry={() => void refreshDevices(props)}>
-        {KIN_DEVICES_COPY.loadFailed}
+        {m(KIN_DEVICES_COPY.loadFailed)}
       </KinSettingsLoadFailed>
     );
   if (removal.shown.length === 0) return <KinSettingsEmpty>{props.empty}</KinSettingsEmpty>;
@@ -234,6 +241,149 @@ function KinDeviceRows(
       }
     />
   ));
+}
+
+/**
+ * The owner's own devices signed out on purpose. The rest of them are paired and removed in
+ * Sharing & access; nothing shows here while none is kept out and nothing was just said.
+ */
+export function KinMyBlockedDevices(props: KinDevicesTarget) {
+  const m = useMessages();
+  const letting = useLetBackIn(props);
+  // A refusal is the host's answer, not a failed read: said in its words, with no Try again.
+  if (letting.failure !== null)
+    return (
+      <KinSettingsSection title={m(KIN_DEVICES_COPY.title)}>
+        {letting.failure.kind === "refused" ? (
+          <KinSettingsEmpty>
+            <span role="alert">{letting.failure.text}</span>
+          </KinSettingsEmpty>
+        ) : (
+          <KinSettingsLoadFailed onRetry={() => void refreshDevices(props)}>
+            {m(KIN_DEVICES_COPY.loadFailed)}
+          </KinSettingsLoadFailed>
+        )}
+      </KinSettingsSection>
+    );
+  if (letting.blocked.length === 0 && letting.said === null) return null;
+  return (
+    <KinSettingsSection title={m(KIN_DEVICES_COPY.title)}>
+      <KinBlockedDeviceRows letting={letting} />
+    </KinSettingsSection>
+  );
+}
+
+/**
+ * Devices signed out on purpose and kept out, and Let back in for whoever may: the owner, from a
+ * session that manages access. It only lifts the block; the device still has to pair.
+ */
+function useLetBackIn(props: KinDevicesTarget) {
+  const m = useMessages();
+  const result = useAtomValue(devicesAtom(props));
+  const held = Option.getOrNull(AsyncResult.value(result));
+  const may = useAtomValue(kinClient.deviceLetBackIn.permissionAtom(props.environmentId));
+  const letBackIn = useAtomCommand(kinClient.deviceLetBackIn, { reportFailure: false });
+  const [busy, setBusy] = useState(false);
+  const [asked, setAsked] = useState<KinPersonDevice | null>(null);
+  const [said, setSaid] = useState<{ readonly text: string; readonly failed: boolean } | null>(
+    null,
+  );
+  const letIn = async (device: KinPersonDevice) => {
+    setBusy(true);
+    setSaid(null);
+    const result = await letBackIn({
+      environmentId: props.environmentId,
+      input: {
+        orgId: props.orgId,
+        personId: props.personId,
+        sessionId: device.sessionId,
+        ...(device.keptOutSince === undefined ? {} : { keptOutSince: device.keptOutSince }),
+      },
+    });
+    setBusy(false);
+    setSaid(
+      AsyncResult.isSuccess(result)
+        ? {
+            text: m(
+              result.value.letBackIn ? KIN_DEVICE_BACK_IN.done : KIN_DEVICE_BACK_IN.notKeptOut,
+            ),
+            failed: false,
+          }
+        : {
+            text: kinFailureText(squashAtomCommandFailure(result), m(KIN_DEVICE_BACK_IN.failed)),
+            failed: true,
+          },
+    );
+    await refreshDevices(props);
+  };
+  return {
+    blocked: held === null ? [] : kinBlockedDevices(held.devices),
+    failure:
+      held === null && AsyncResult.isFailure(result)
+        ? kinFailure(squashAtomCommandFailure(result), `${m(KIN_DEVICES_COPY.loadFailed)}.`)
+        : null,
+    may,
+    busy,
+    said,
+    ask: setAsked,
+    confirm: (
+      <KinConfirm
+        ask={
+          asked === null
+            ? null
+            : {
+                title: kinLetBackInTitle(asked, m),
+                detail: m(KIN_DEVICE_BACK_IN.confirm),
+                action: m(KIN_DEVICE_BACK_IN.action),
+              }
+        }
+        onConfirm={() => {
+          if (asked !== null) void letIn(asked);
+        }}
+        onClose={() => setAsked(null)}
+      />
+    ),
+  };
+}
+
+function KinBlockedDeviceRows(props: { readonly letting: ReturnType<typeof useLetBackIn> }) {
+  const m = useMessages();
+  const { blocked, may, busy, said, ask, confirm } = props.letting;
+  return (
+    <>
+      {blocked.map((device) => (
+        <KinSettingsRow
+          key={device.sessionId}
+          wrap
+          title={kinDeviceLabel(device)}
+          detail={
+            may
+              ? `${m(KIN_DEVICE_BACK_IN.detail)} ${m(KIN_DEVICE_BACK_IN.connect)}`
+              : m(KIN_DEVICE_BACK_IN.readOnly)
+          }
+          control={
+            may ? (
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={busy}
+                aria-label={`${m(KIN_DEVICE_BACK_IN.action)} ${kinDeviceLabel(device)}`}
+                onClick={() => ask(device)}
+              >
+                {m(KIN_DEVICE_BACK_IN.action)}
+              </Button>
+            ) : null
+          }
+        />
+      ))}
+      {said === null ? null : (
+        <Alert variant={said.failed ? "error" : "info"}>
+          <AlertDescription>{said.text}</AlertDescription>
+        </Alert>
+      )}
+      {confirm}
+    </>
+  );
 }
 
 /** Removing one of `mine`'s or a teammate's devices: asks first, then signs it out. */

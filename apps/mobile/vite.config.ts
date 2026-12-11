@@ -76,6 +76,7 @@ const reactTests = [
   "src/features/chats/KinGroupScreen.test.tsx",
   "src/features/chats/KinBankSenders.test.tsx",
   "src/features/chats/KinStopRows.test.tsx",
+  "src/features/chats/KinDevicesScreen.test.tsx",
   "src/features/chats/components/KinMessageSheet.test.tsx",
   "src/features/chats/KinRemoteImage.test.tsx",
   "src/features/chats/KinOutsideMedia.test.tsx",

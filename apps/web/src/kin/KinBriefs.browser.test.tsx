@@ -131,6 +131,14 @@ describe("Settings → Briefs", () => {
     expect(page.getByRole("switch").elements()).toHaveLength(0);
   });
 
+  it("the owner's morning brief switched off in Check-ins says Off, never Always on", async () => {
+    setup([{ kind: "morning", at: "09:30", days: [0, 1, 2, 3, 4, 5, 6], around: true, on: false }]);
+    await using screen = await render(setting());
+    await expect.element(page.getByText("Morning check-in")).toBeVisible();
+    await expect.element(page.getByText("Off", { exact: true })).toBeVisible();
+    expect(screen.container.textContent).not.toContain("Always on");
+  });
+
   it("a read that failed says so with Try again, which reads them again", async () => {
     setup(
       [{ kind: "morning", at: "08:00", days: weekdays, around: false, on: true, page: true }],

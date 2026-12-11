@@ -12,10 +12,10 @@ import { formatConjunctionList } from "../listFormat.ts";
 /** The company stop switch (`kin.org.*`): its Settings row and the line a stopped chat shows. */
 export const KIN_STOP = {
   title: "All agents",
-  running: "Agents are working.",
+  running: "Agents are on.",
   stopped: "All agents are stopped.",
-  loading: "Checking whether agents are working…",
-  loadFailed: "Couldn't check whether agents are working.",
+  loading: "Checking whether agents are on…",
+  loadFailed: "Couldn't check whether agents are on.",
   stop: "Stop all agents",
   stopping: "Stopping…",
   resume: "Resume",

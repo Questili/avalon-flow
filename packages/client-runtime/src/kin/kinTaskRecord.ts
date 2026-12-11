@@ -341,6 +341,12 @@ function kinRecordWho(who: KinWorkPrincipal, names: KinWorkNames): KinRecordWho 
   };
 }
 
+/** The one a banner's sentence is about: "You finished this", never "Rhea (you) finished this". */
+function kinRecordSubject(who: KinWorkPrincipal, names: KinWorkNames): KinRecordWho {
+  const named = kinRecordWho(who, names);
+  return who._tag === "person" && who.personId === names.me ? { ...named, name: "You" } : named;
+}
+
 const isMe = (who: KinWorkPrincipal, names: Pick<KinWorkNames, "me">) =>
   who._tag === "person" && who.personId === names.me;
 
@@ -612,7 +618,7 @@ function stepFor(input: NextStepInput): Omit<KinNextStepView, "waiting"> {
         : [];
     return {
       kind: "suggested",
-      who: item.createdBy._tag === "system" ? null : kinRecordWho(item.createdBy, names),
+      who: item.createdBy._tag === "system" ? null : kinRecordSubject(item.createdBy, names),
       line:
         item.createdBy._tag === "system" ? "An agent suggested this task" : "suggested this task",
       when: formatKinTime(new Date(item.createdAt), now),
@@ -630,7 +636,7 @@ function stepFor(input: NextStepInput): Omit<KinNextStepView, "waiting"> {
     const at = closing?.at ?? item.closedAt;
     return {
       kind: "closed",
-      who: by === undefined || by._tag === "system" ? null : kinRecordWho(by, names),
+      who: by === undefined || by._tag === "system" ? null : kinRecordSubject(by, names),
       line: by === undefined || by._tag === "system" ? capital(finished) : finished,
       when: at === null ? null : formatKinTime(new Date(at), now),
       words: null,
@@ -642,7 +648,7 @@ function stepFor(input: NextStepInput): Omit<KinNextStepView, "waiting"> {
   if (item.handedBack !== undefined && isMe(item.owner, names)) {
     return {
       kind: "handedBack",
-      who: kinRecordWho(item.handedBack.by, names),
+      who: kinRecordSubject(item.handedBack.by, names),
       line: "handed this back",
       when: formatKinTime(new Date(item.handedBack.at), now),
       words: view.reason,
