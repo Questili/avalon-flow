@@ -34,6 +34,18 @@ const hasMedia = (body) =>
 
 const T3_GROWTH_LIMIT = 5;
 
+const USER_GUIDE_PATH = "docs/user/kin.md";
+const userGuideTrackedFiles = new Set([
+  "apps/web/src/kin/KinNav.tsx",
+  "apps/web/src/kin/KinPlaceView.tsx",
+  "apps/web/src/kin/kinPlaces.ts",
+  "apps/web/src/routes/_chat.kin.$environmentId.$orgId._places.tsx",
+  "apps/mobile/src/features/chats/KinWorkLists.tsx",
+  "packages/client-runtime/src/kin/kinNavigation.ts",
+  "packages/client-runtime/src/kin/kinWorkClients.ts",
+  "apps/server/src/kin/spaces/presets.ts",
+]);
+
 const dependencyPath = /(?:^|\/)(?:pnpm-lock|pnpm-workspace)\.yaml$|^patches\//;
 const packageManifest = /(?:^|\/)package\.json$/;
 const dependencyFields = [
@@ -428,9 +440,13 @@ export function remindersFor({
   const vendors = [];
   const regions = [];
   const modelText = [];
+  const userGuideWatch = [];
+  let userGuideUpdated = false;
   let shrunkLines = 0;
   let shrunkFiles = 0;
   for (const { file, status } of changes) {
+    if (file === USER_GUIDE_PATH && status !== "D") userGuideUpdated = true;
+    if (userGuideTrackedFiles.has(file)) userGuideWatch.push(showPath(file));
     const dependency = dependencyChange(file, status, ours, readManifest);
     if (dependency) dependencies.push(dependency);
     const findings = neutral.get(file);
@@ -481,6 +497,7 @@ export function remindersFor({
   const vendorNamed = /^Vendor name:[^\S\r\n]*\S[^\r\n]*$/im.test(pr?.body ?? "");
   const regionNamed = /^Region:[^\S\r\n]*\S[^\r\n]*$/im.test(pr?.body ?? "");
   const evalCompared = /^Eval comparison:[^\S\r\n]*\S[^\r\n]*$/im.test(pr?.body ?? "");
+  const userGuideExplained = /^User guide:[^\S\r\n]*\S[^\r\n]*$/im.test(pr?.body ?? "");
   const bodyReferences = repository ? otherRepositoryReferences(pr?.body ?? "", repository) : [];
   const commitReferences = repository
     ? commits.flatMap(([commit, message]) =>
@@ -573,6 +590,15 @@ export function remindersFor({
       bypass:
         "For a refactor that leaves rendering and interaction unchanged, write No visual change: <why>.",
     },
+    {
+      label: "user-guide-drift",
+      files: pr && !userGuideUpdated ? userGuideWatch : [],
+      bypassed: acknowledged || userGuideExplained,
+      why: `These files define top-level navigation, Clients tabs, or shipped Spaces presets, and ${USER_GUIDE_PATH} was not updated.`,
+      fix: `Update ${USER_GUIDE_PATH} to match any user-facing navigation or Spaces changes.`,
+      bypass:
+        "If the user guide needs no update, write User guide: <why not needed> in the pull request description.",
+    },
     ...lessonReminders({ pr, acknowledged, neutral }),
   ].filter(({ files }) => files.length > 0);
   const info = [];
@@ -594,6 +620,11 @@ export function remindersFor({
   if (!pr && modelText.length > 0) {
     info.push(
       `This branch changes model-facing text: add Eval comparison: <result or why not needed> to the pull request.\n${modelText.map((file) => `  ${file}`).join("\n")}`,
+    );
+  }
+  if (!pr && userGuideWatch.length > 0 && !userGuideUpdated) {
+    info.push(
+      `This branch changes core navigation or Spaces presets without updating ${USER_GUIDE_PATH}: update it or add User guide: <why not needed> to the pull request.\n${userGuideWatch.map((file) => `  ${file}`).join("\n")}`,
     );
   }
   const blocks = reminders.map(({ label, files, bypassed, why, fix, bypass, hard }) =>

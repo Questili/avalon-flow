@@ -774,3 +774,77 @@ it("rejects a People-change none trailer for a screen diff unless it explains wh
     }).ok,
   ).toBe(true);
 });
+
+const userGuide = "user-guide-drift";
+const userGuideDoc = "docs/user/kin.md";
+const spacePresets = "apps/server/src/kin/spaces/presets.ts";
+const webNav = "apps/web/src/kin/KinNav.tsx";
+const mobileClients = "apps/mobile/src/features/chats/KinWorkLists.tsx";
+
+it.each([
+  ["web navigation", webNav],
+  ["web Clients tabs", "apps/web/src/kin/KinPlaceView.tsx"],
+  ["web places redirect", "apps/web/src/kin/kinPlaces.ts"],
+  ["mobile Clients tabs", mobileClients],
+  ["shared navigation", "packages/client-runtime/src/kin/kinNavigation.ts"],
+  ["shared Clients tabs", "packages/client-runtime/src/kin/kinWorkClients.ts"],
+  ["shipped Space presets", spacePresets],
+])("flags user-guide-drift when %s changes without updating docs/user/kin.md", (_label, file) => {
+  const result = run({
+    changes: [change(file)],
+    pr: { body: "![Screen evidence](example.png)" },
+  });
+  expect(result.reminders).toEqual([{ label: userGuide, bypassed: false }]);
+  expect(result.ok).toBe(false);
+  expect(result.output).toContain(file);
+  expect(result.output).toContain("User guide: <why not needed>");
+});
+
+it("clears user-guide-drift when docs/user/kin.md is updated and ignores unrelated files", () => {
+  expect(
+    run({
+      changes: [change(spacePresets), change(userGuideDoc)],
+      pr: { body: "" },
+    }),
+  ).toMatchObject({ reminders: [], ok: true });
+
+  expect(
+    run({
+      changes: [change(spacePresets), change(userGuideDoc, "D")],
+      pr: { body: "" },
+    }),
+  ).toMatchObject({ reminders: [{ label: userGuide, bypassed: false }], ok: false });
+
+  expect(
+    run({
+      changes: [change("apps/web/src/kin/KinDealRow.tsx")],
+      pr: { body: "![Screen evidence](example.png)" },
+    }),
+  ).toMatchObject({ reminders: [], ok: true });
+});
+
+it.each([
+  ["User guide: internal refactor with no navigation change", [], true],
+  ["User guide:   \nreason on the next line", [], false],
+  ["Not a reason: User guide: text", [], false],
+  ["", ["reminders-acknowledged"], true],
+])("user-guide-drift bypass %j -> %s", (body, labels, bypassed) => {
+  const result = run({
+    changes: [change(spacePresets)],
+    pr: { body, labels },
+  });
+  expect(result.reminders).toEqual([{ label: userGuide, bypassed }]);
+  expect(result.ok).toBe(bypassed);
+});
+
+it("prints user-guide-drift as an informational note locally", () => {
+  const result = run({ changes: [change(spacePresets)] });
+  expect(result.reminders).toEqual([]);
+  expect(result.ok).toBe(true);
+  expect(result.output).toContain("add User guide: <why not needed>");
+  expect(result.output).toContain(spacePresets);
+
+  const updated = run({ changes: [change(spacePresets), change(userGuideDoc)] });
+  expect(updated.reminders).toEqual([]);
+  expect(updated.output).not.toContain("add User guide:");
+});
