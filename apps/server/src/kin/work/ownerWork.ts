@@ -707,31 +707,30 @@ const tabCounts = Effect.fn("KinWork.tabCounts")(function* (
 ) {
   const records = yield* KinRecords;
   const def = yield* listDef(orgId, list).pipe(workFailure);
-  // A tab is a state, late, or for Expenses this month's spending: none keeps another's window.
-  const { states: _states, open: _open, late: _late, spent: _spent, ...rest } = filter;
-  const count = (narrow: Pick<QueryInput, "states" | "late" | "spent">) =>
-    records
-      .query(orgId, { ...rest, ...narrow, offset: 0, limit: 1 })
-      .pipe(Effect.map((page) => page.total));
   const thisMonth = list === "expenses" ? yield* monthWindow(orgId, filter.at ?? 0) : undefined;
+  const counts = yield* records.tabCounts(
+    orgId,
+    filter,
+    thisMonth === undefined
+      ? undefined
+      : {
+          from: thisMonth.from,
+          to: thisMonth.to,
+          fromAt: thisMonth.fromAt,
+          toAt: thisMonth.toAt,
+        },
+  );
   return {
-    all: yield* count({}),
-    states: yield* Effect.forEach(def?.states ?? [], (state) =>
-      count({ states: [state] }).pipe(Effect.map((n) => ({ state, count: n }))),
-    ),
-    late: yield* count({ late: true }),
+    all: counts.all,
+    states: (def?.states ?? []).map((state) => ({
+      state,
+      count: counts.byState.get(state) ?? 0,
+    })),
+    late: counts.late,
     ...(thisMonth === undefined
       ? {}
       : {
-          thisMonth: yield* count({
-            states: ["done"],
-            spent: {
-              from: thisMonth.from,
-              to: thisMonth.to,
-              fromAt: thisMonth.fromAt,
-              toAt: thisMonth.toAt,
-            },
-          }),
+          thisMonth: counts.thisMonth,
           month: thisMonth.month,
         }),
   };

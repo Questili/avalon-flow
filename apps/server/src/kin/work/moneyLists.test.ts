@@ -423,4 +423,133 @@ describe("Money's lists, second review", () => {
       [{ text: "Total debit" }, { number: "200.00", currency: "INR" }],
     ]);
   });
+
+  it.effect("tabCounts on invoices respects terms vs stored overdue and viewer visibility", () =>
+    Effect.gen(function* () {
+      const sql = yield* seed("Asia/Kolkata");
+      yield* presetList(orgId, "invoices", now);
+      yield* clients(sql);
+      const member = { _tag: "person" as const, orgId, personId: KinPersonId.make("member") };
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, sees_money, sees_clients)
+        VALUES (${member.personId}, ${orgId}, 'member', 'Member', '', 1, 1)`;
+      yield* sql`INSERT INTO kin_records (org_id,record_id,register_id,key,title,owner_kind,owner_id,
+        created_by_kind,origin_key,created_at,updated_at,confirmed,fields_json)
+        VALUES (${orgId},'client','clients','C-1','Invented client','person',${ownerId},
+          'system','client',0,0,1,'{"terms":"Net 15"}')`;
+      const issued = now - 20 * DAY;
+      const past = now - 2 * DAY;
+      yield* sql`INSERT INTO kin_records (org_id,record_id,register_id,key,title,owner_kind,owner_id,
+          created_by_kind,origin_key,created_at,updated_at,confirmed,state,amount_minor,currency,party_id,date_at,due_at,team_shared)
+        VALUES
+          (${orgId},'inv-terms','invoices','INV-1','Terms overdue','person',${ownerId},'system','inv-terms',${issued},${issued},1,'waiting',10000,'INR','client',${issued},NULL,1),
+          (${orgId},'inv-stored','invoices','INV-2','Stored overdue','person',${ownerId},'system','inv-stored',${issued},${issued},1,'waiting',10000,'INR','client',${issued},${past},1),
+          (${orgId},'inv-private','invoices','INV-3','Owner-only overdue','person',${ownerId},'system','inv-private',${issued},${issued},1,'waiting',10000,'INR','client',${issued},${past},0),
+          (${orgId},'inv-draft','invoices','INV-4','Draft past due','person',${ownerId},'system','inv-draft',${issued},${issued},1,'open',10000,'INR','client',${issued},${past},1),
+          (${orgId},'inv-paid','invoices','INV-5','Paid invoice','person',${ownerId},'system','inv-paid',${issued},${issued},1,'done',10000,'INR','client',${issued},${past},1),
+          (${orgId},'inv-void','invoices','INV-6','Void kept invoice','person',${ownerId},'system','inv-void',${issued},${issued},1,'dropped',10000,'INR','client',${issued},${past},1)`;
+      yield* scopesNamed(orgId);
+      const ownerPage = yield* OwnerWork.list([owner], {
+        orgId,
+        list: "invoices",
+        kept: true,
+        stateCounts: true,
+      });
+      assert.deepStrictEqual(ownerPage.stateCounts, {
+        all: 5,
+        states: [
+          { state: "open", count: 1 },
+          { state: "waiting", count: 3 },
+          { state: "done", count: 1 },
+          { state: "dropped", count: 1 },
+        ],
+        late: 3,
+      });
+      const memberPage = yield* OwnerWork.list([member], {
+        orgId,
+        list: "invoices",
+        kept: true,
+        stateCounts: true,
+      });
+      assert.deepStrictEqual(memberPage.stateCounts, {
+        all: 4,
+        states: [
+          { state: "open", count: 1 },
+          { state: "waiting", count: 2 },
+          { state: "done", count: 1 },
+          { state: "dropped", count: 1 },
+        ],
+        late: 1,
+      });
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "tabCounts on expenses handles thisMonth, kept dropped rows, unkept suggestions, and empty results",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* seed("Asia/Kolkata");
+        yield* presetList(orgId, "expenses", now);
+        const emptyPage = yield* OwnerWork.list([owner], {
+          orgId,
+          list: "expenses",
+          kept: true,
+          stateCounts: true,
+        });
+        assert.deepStrictEqual(emptyPage.stateCounts, {
+          all: 0,
+          states: [
+            { state: "open", count: 0 },
+            { state: "done", count: 0 },
+            { state: "dropped", count: 0 },
+          ],
+          late: 0,
+          thisMonth: 0,
+          month: "2026-11",
+        });
+        const prevMonth = now - 40 * DAY;
+        const past = now - DAY;
+        yield* sql`INSERT INTO kin_records (org_id,record_id,register_id,key,title,owner_kind,owner_id,
+            created_by_kind,origin_key,created_at,updated_at,confirmed,state,amount_minor,currency,date_at,due_at)
+          VALUES
+            (${orgId},'exp-month','expenses','EXP-1','This month expense','person',${ownerId},'system','exp-month',${now},${now},1,'done',10000,'INR',${now},NULL),
+            (${orgId},'exp-prev','expenses','EXP-2','Previous month expense','person',${ownerId},'system','exp-prev',${prevMonth},${prevMonth},1,'done',20000,'INR',${prevMonth},NULL),
+            (${orgId},'exp-late','expenses','EXP-3','Overdue expense','person',${ownerId},'system','exp-late',${past},${past},1,'open',15000,'INR',${past},${past}),
+            (${orgId},'exp-drop-kept','expenses','EXP-4','Kept void expense','person',${ownerId},'system','exp-drop-kept',${now},${now},1,'dropped',5000,'INR',${now},NULL),
+            (${orgId},'exp-drop-sug','expenses','EXP-5','Unkept void expense','person',${ownerId},'system','exp-drop-sug',${now},${now},0,'dropped',5000,'INR',${now},NULL),
+            (${orgId},'exp-sug','expenses','EXP-6','Unkept done expense','person',${ownerId},'system','exp-sug',${now},${now},0,'done',5000,'INR',${now},NULL)`;
+        const keptPage = yield* OwnerWork.list([owner], {
+          orgId,
+          list: "expenses",
+          kept: true,
+          stateCounts: true,
+        });
+        assert.deepStrictEqual(keptPage.stateCounts, {
+          all: 3,
+          states: [
+            { state: "open", count: 1 },
+            { state: "done", count: 2 },
+            { state: "dropped", count: 1 },
+          ],
+          late: 1,
+          thisMonth: 1,
+          month: "2026-11",
+        });
+        const allPage = yield* OwnerWork.list([owner], {
+          orgId,
+          list: "expenses",
+          stateCounts: true,
+        });
+        assert.deepStrictEqual(allPage.stateCounts, {
+          all: 6,
+          states: [
+            { state: "open", count: 1 },
+            { state: "done", count: 3 },
+            { state: "dropped", count: 2 },
+          ],
+          late: 1,
+          thisMonth: 1,
+          month: "2026-11",
+        });
+      }).pipe(Effect.provide(layer)),
+  );
 });

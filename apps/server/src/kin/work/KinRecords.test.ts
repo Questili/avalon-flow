@@ -127,6 +127,7 @@ import { turnChanges } from "../lead/turnChanges.ts";
 import { buildWorkSection } from "./workPrompt.ts";
 import { markQuotesSent } from "../connections/Sending.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
+import { traceSqlRouting } from "../../persistence/testkit/SqliteRouting.ts";
 import { indexStoredSteps } from "./searchIndex.ts";
 import { closeSavedFacts } from "./unconfirmedFacts.ts";
 import { withFixtureClock } from "../fixtureClock.testkit.ts";
@@ -10292,4 +10293,147 @@ it.effect(
       });
       assert.isUndefined((yield* OwnerWork.get([owner], { orgId, key })).afterReading);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "tabCounts runs one grouped SQL query and matches query totals across invoices, expenses, kept dropped rows, and viewer visibility",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const records = yield* KinRecords.KinRecords;
+      const now = Date.parse("2026-11-12T06:00:00Z");
+      const day = 86_400_000;
+      yield* TestClock.setTime(now);
+      yield* sql`INSERT INTO kin_orgs VALUES (${AsksKit.orgId}, 'Invented', '2026-11-01T00:00:00Z')
+        ON CONFLICT DO NOTHING`;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, sees_money, sees_clients)
+        VALUES (${ownerId}, ${AsksKit.orgId}, 'owner', 'Owner', '', 1, 1)
+        ON CONFLICT DO NOTHING`;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, sees_money, sees_clients)
+        VALUES (${mateId}, ${AsksKit.orgId}, 'mate', 'Mate', '', 1, 1)
+        ON CONFLICT DO NOTHING`;
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+        VALUES (${AsksKit.orgId}, 'clients', 'Clients', 'C', 1, 0) ON CONFLICT DO NOTHING`;
+      yield* presetList(AsksKit.orgId, "invoices", now);
+      yield* presetList(AsksKit.orgId, "expenses", now);
+      yield* sql`INSERT INTO kin_records (org_id,record_id,register_id,key,title,owner_kind,owner_id,
+        created_by_kind,origin_key,created_at,updated_at,confirmed,fields_json)
+        VALUES (${AsksKit.orgId},'c1','clients','C-1','Client','person',${ownerId},
+          'system','c1',0,0,1,'{"terms":"Net 15"}')`;
+      const issued = now - 20 * day;
+      const past = now - 2 * day;
+      yield* sql`INSERT INTO kin_records (org_id,record_id,register_id,key,title,owner_kind,owner_id,
+          created_by_kind,origin_key,created_at,updated_at,confirmed,state,amount_minor,currency,party_id,date_at,due_at,team_shared)
+        VALUES
+          (${AsksKit.orgId},'i1','invoices','INV-1','Terms late','person',${ownerId},'system','i1',${issued},${issued},1,'waiting',10000,'INR','c1',${issued},NULL,1),
+          (${AsksKit.orgId},'i2','invoices','INV-2','Stored late','person',${ownerId},'system','i2',${issued},${issued},1,'waiting',10000,'INR','c1',${issued},${past},1),
+          (${AsksKit.orgId},'i3','invoices','INV-3','Private late','person',${ownerId},'system','i3',${issued},${issued},1,'waiting',10000,'INR','c1',${issued},${past},0),
+          (${AsksKit.orgId},'i4','invoices','INV-4','Void kept','person',${ownerId},'system','i4',${issued},${issued},1,'dropped',10000,'INR','c1',${issued},${past},1)`;
+      yield* sql`INSERT INTO kin_records (org_id,record_id,register_id,key,title,owner_kind,owner_id,
+          created_by_kind,origin_key,created_at,updated_at,confirmed,state,amount_minor,currency,date_at,due_at)
+        VALUES
+          (${AsksKit.orgId},'e1','expenses','EXP-1','Month spent','person',${ownerId},'system','e1',${now},${now},1,'done',10000,'INR',${now},NULL),
+          (${AsksKit.orgId},'e2','expenses','EXP-2','Old spent','person',${ownerId},'system','e2',${now - 40 * day},${now - 40 * day},1,'done',20000,'INR',${now - 40 * day},NULL),
+          (${AsksKit.orgId},'e3','expenses','EXP-3','Open late','person',${ownerId},'system','e3',${past},${past},1,'open',5000,'INR',${past},${past}),
+          (${AsksKit.orgId},'e4','expenses','EXP-4','Void kept','person',${ownerId},'system','e4',${now},${now},1,'dropped',5000,'INR',${now},NULL)`;
+      yield* scopesNamed(AsksKit.orgId);
+
+      const checkOneSql = <A>(effect: Effect.Effect<A, KinChatError>) =>
+        Effect.gen(function* () {
+          const { queries, trace } = traceSqlRouting();
+          const result = yield* trace(effect);
+          assert.strictEqual(queries.length, 1);
+          return result;
+        });
+
+      const invTerms = yield* checkOneSql(
+        records.tabCounts(AsksKit.orgId, {
+          list: "invoices",
+          kept: true,
+          invoiceDue: "terms",
+          at: now,
+        }),
+      );
+      assert.deepStrictEqual(
+        [
+          invTerms.all,
+          invTerms.late,
+          invTerms.byState.get("waiting"),
+          invTerms.byState.get("dropped"),
+        ],
+        [3, 3, 3, 1],
+      );
+
+      const invStoredTeam = yield* checkOneSql(
+        records.tabCounts(AsksKit.orgId, {
+          list: "invoices",
+          kept: true,
+          invoiceDue: "stored",
+          team: mateId,
+          at: now,
+        }),
+      );
+      assert.deepStrictEqual(
+        [
+          invStoredTeam.all,
+          invStoredTeam.late,
+          invStoredTeam.byState.get("waiting"),
+          invStoredTeam.byState.get("dropped"),
+        ],
+        [2, 1, 2, 1],
+      );
+      const teamTotal = (narrow: {
+        readonly states?: ["waiting" | "dropped"];
+        readonly late?: true;
+      }) =>
+        records
+          .query(AsksKit.orgId, {
+            list: "invoices",
+            kept: true,
+            invoiceDue: "stored",
+            team: mateId,
+            at: now,
+            limit: 1,
+            ...narrow,
+          })
+          .pipe(Effect.map((page) => page.total));
+      assert.deepStrictEqual(
+        [
+          yield* teamTotal({}),
+          yield* teamTotal({ late: true }),
+          yield* teamTotal({ states: ["waiting"] }),
+          yield* teamTotal({ states: ["dropped"] }),
+        ],
+        [2, 1, 2, 1],
+      );
+
+      const spent = {
+        from: "2026-11-01",
+        to: "2026-11-30",
+        fromAt: Date.parse("2026-11-01T00:00:00Z"),
+        toAt: Date.parse("2026-12-01T00:00:00Z"),
+      };
+      const expCounts = yield* checkOneSql(
+        records.tabCounts(AsksKit.orgId, { list: "expenses", kept: true, at: now }, spent),
+      );
+      assert.deepStrictEqual(
+        [
+          expCounts.all,
+          expCounts.late,
+          expCounts.thisMonth,
+          expCounts.byState.get("open"),
+          expCounts.byState.get("done"),
+          expCounts.byState.get("dropped"),
+        ],
+        [3, 1, 1, 1, 2, 1],
+      );
+
+      const empty = yield* checkOneSql(
+        records.tabCounts(AsksKit.orgId, { list: "work", kept: true, at: now }),
+      );
+      assert.deepStrictEqual(
+        [empty.all, empty.late, empty.thisMonth, empty.byState.size],
+        [0, 0, 0, 0],
+      );
+    }).pipe(Effect.provide(AsksKit.layer)),
 );

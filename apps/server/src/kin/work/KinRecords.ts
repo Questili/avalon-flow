@@ -1035,6 +1035,20 @@ export class KinRecords extends Context.Service<
       }>,
       KinChatError
     >;
+    /** Tab counts (`all`, per-state, `late`, and optional `spent` window) in one grouped query. */
+    readonly tabCounts: (
+      orgId: KinOrgId,
+      input: QueryInput,
+      spent?: QueryInput["spent"],
+    ) => Effect.Effect<
+      {
+        readonly all: number;
+        readonly byState: ReadonlyMap<KinRecordState, number>;
+        readonly late: number;
+        readonly thisMonth: number;
+      },
+      KinChatError
+    >;
     readonly get: (
       orgId: KinOrgId,
       key: string,
@@ -4515,7 +4529,25 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const filterOf = (orgId: KinOrgId, input: QueryInput, now: number) => {
+  const latePredicate = (input: QueryInput, now: number) => {
+    if (input.list === "invoices" && input.invoiceDue !== undefined) {
+      return overdueInvoice(sql, now, input.invoiceDue === "terms");
+    }
+    if (input.kept === true && input.list === "invoices") {
+      return sql`${invoiceDue(sql)} < ${now} AND r.state NOT IN ('done', 'dropped')`;
+    }
+    return sql`r.due_at < ${now} AND r.state NOT IN ('done', 'dropped')`;
+  };
+
+  const spentPredicate = (spent: NonNullable<QueryInput["spent"]>) =>
+    sql`(r.state = 'done' AND ${countedEntry(sql)} AND r.amount_minor IS NOT NULL
+      AND ${companyCashOut(sql)}
+      AND CASE WHEN ${partnerRepaidDay(sql)} IS NOT NULL
+        THEN ${partnerRepaidDay(sql)} BETWEEN ${spent.from} AND ${spent.to}
+        ELSE ${moneyDay(sql)} >= ${spent.fromAt} AND ${moneyDay(sql)} < ${spent.toAt}
+      END)`;
+
+  const filterOf = (orgId: KinOrgId, input: QueryInput, now: number, keepDropped = false) => {
     const where = [
       sql`r.org_id = ${stableBinding(sql, orgId)}`,
       sql`r.register_id = ${stableBinding(sql, input.list ?? "work")}`,
@@ -4541,12 +4573,9 @@ const make = Effect.gen(function* () {
     // Money's lists: late as Overdue counts it (issued, kept, owed, past a due the reader may know),
     // and not late exactly the rest. Elsewhere late is the stored deadline its rows carry.
     if (input.late !== undefined && input.list === "invoices" && input.invoiceDue !== undefined) {
-      const overdue = overdueInvoice(sql, now, input.invoiceDue === "terms");
+      const overdue = latePredicate(input, now);
       where.push(input.late ? overdue : sql`NOT COALESCE(${overdue}, 0)`);
-    } else if (input.late === true && input.kept === true && input.list === "invoices")
-      where.push(sql`${invoiceDue(sql)} < ${now} AND r.state NOT IN ('done', 'dropped')`);
-    else if (input.late === true)
-      where.push(sql`r.due_at < ${now} AND r.state NOT IN ('done', 'dropped')`);
+    } else if (input.late === true) where.push(latePredicate(input, now));
     else if (input.late === false)
       where.push(sql`(r.due_at IS NULL OR r.due_at >= ${now} OR r.state IN ('done', 'dropped'))`);
     if (input.dueBy !== undefined) where.push(sql`r.due_at <= ${input.dueBy}`);
@@ -4555,13 +4584,7 @@ const make = Effect.gen(function* () {
     if (input.dateTo !== undefined) where.push(sql`${moneyDay(sql)} < ${input.dateTo}`);
     if (input.category !== undefined) where.push(sql`r.category IS ${input.category}`);
     // The tile's own rule (`moneyViews` spent): money that left the company's accounts.
-    if (input.spent !== undefined)
-      where.push(sql`(r.state = 'done' AND ${countedEntry(sql)} AND r.amount_minor IS NOT NULL
-        AND ${companyCashOut(sql)}
-        AND CASE WHEN ${partnerRepaidDay(sql)} IS NOT NULL
-          THEN ${partnerRepaidDay(sql)} BETWEEN ${input.spent.from} AND ${input.spent.to}
-          ELSE ${moneyDay(sql)} >= ${input.spent.fromAt} AND ${moneyDay(sql)} < ${input.spent.toAt}
-        END)`);
+    if (input.spent !== undefined) where.push(spentPredicate(input.spent));
     if (input.paidFrom !== undefined || input.paidTo !== undefined) {
       const viewer = queryViewer(input);
       if (viewer !== undefined) where.push(listMoneySeenBy(sql, viewer));
@@ -4570,7 +4593,8 @@ const make = Effect.gen(function* () {
           AND p.paid_on >= ${input.paidFrom ?? "0000-00-00"}
           AND p.paid_on <= ${input.paidTo ?? "9999-12-31"})`);
     }
-    if (input.kept === true) where.push(countedEntry(sql, input.states));
+    if (input.kept === true)
+      where.push(keepDropped ? keptEntry(sql) : countedEntry(sql, input.states));
     else if (input.kept === false) where.push(sql`NOT ${keptEntry(sql)} AND r.state <> 'dropped'`);
     if (input.side !== undefined) where.push(sql`r.side = ${input.side}`);
     if (input.keys !== undefined && input.keys.length > 0)
@@ -4686,6 +4710,47 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const tabCounts = Effect.fn("KinRecords.tabCounts")(function* (
+    orgId: KinOrgId,
+    input: QueryInput,
+    spent?: QueryInput["spent"],
+  ) {
+    return yield* failed(
+      Effect.gen(function* () {
+        const now = input.at ?? (yield* Clock.currentTimeMillis);
+        const { states: _states, open: _open, late: _late, spent: _spent, ...base } = input;
+        const late = latePredicate(base, now);
+        const thisMonth =
+          spent === undefined
+            ? sql`0`
+            : sql`COALESCE(SUM(CASE WHEN ${spentPredicate(spent)} THEN 1 ELSE 0 END), 0)`;
+        const rows = yield* sql<{
+          state: KinRecordState;
+          count: number;
+          late: number;
+          thisMonth: number;
+        }>`SELECT r.state,
+            COUNT(*) AS count,
+            COALESCE(SUM(CASE WHEN ${late} THEN 1 ELSE 0 END), 0) AS late,
+            ${thisMonth} AS "thisMonth"
+          FROM kin_records r
+          WHERE ${filterOf(orgId, base, now, true)}
+          GROUP BY r.state`;
+        const byState = new Map<KinRecordState, number>();
+        let all = 0;
+        let lateTotal = 0;
+        let thisMonthTotal = 0;
+        for (const row of rows) {
+          byState.set(row.state, row.count);
+          if (base.kept !== true || row.state !== "dropped") all += row.count;
+          lateTotal += row.late;
+          thisMonthTotal += row.thisMonth;
+        }
+        return { all, byState, late: lateTotal, thisMonth: thisMonthTotal };
+      }),
+    );
+  });
+
   return KinRecords.of({
     create,
     createImportChunk,
@@ -4703,6 +4768,7 @@ const make = Effect.gen(function* () {
     query,
     moveRows,
     groups,
+    tabCounts,
     get: Effect.fn("KinRecords.get")(function* (orgId, key) {
       return yield* failed(byKey(orgId, key).pipe(provideSql));
     }),
