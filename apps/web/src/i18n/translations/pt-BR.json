@@ -3119,7 +3119,6 @@
   "d5c8fa1b5d3127db": "Folder name",
   "fb86dd02107edfd9": "Make folder",
   "5fedf2355602d8a6": "Open",
-  "86699d0821ec4cd5": "Open in Docs",
   "a2574f8f3909bcee": "Baixar",
   "c8f1a564df775b96": "Renomear",
   "03f87597b7c94633": "Move to…",
@@ -3157,7 +3156,6 @@
   "d884c4fb9a603c6e": "Owners only",
   "2b63308d6838fef0": "From outside",
   "0b7212069279a896": ["Salvo após ler: ", ["source"]],
-  "4c4a4ddceacb7931": "Rename it or delete it in Docs.",
   "b7e516bfb83821e4": "Move to",
   "50c2a3649fe720e6": "Copy to",
   "938e3e20efa7bef8": "No folders in here.",
@@ -3167,8 +3165,6 @@
   "0b7affcb3dc00b8f": "More people would see this",
   "a5201084aa4d3517": "Let them see it",
   "dcf2a25880d92bde": "Keep it owners only",
-  "dd4f29549633566b": "Files isn't on here",
-  "bb705ee8e8cc1a60": "This Avalon Flow server doesn't have Files switched on.",
   "0031097ff37faa37": "Avalon Flow",
   "94c2911cee1a3014": "The company's folders and files",
   "393f7472c76e6aa0": "Loading Files",
@@ -9712,7 +9708,6 @@
   "460b1dfdbad016eb": "Você saiu desta equipe",
   "5291116150ebdb1c": ["Seu acesso a ", ["company"], " terminou"],
   "4a9b1e892207d76d": "Este navegador saiu do Avalon Flow da sua equipe. Para voltar, peça um novo link de convite à pessoa que o administra. Ao abrir o link, você terá acesso às suas conversas e tarefas novamente.",
-  "a99a18b3c434a921": "A pessoa que administra o Avalon Flow da sua equipe removeu seu acesso ou encerrou a sessão neste navegador. Peça a ela um novo link de convite. Ao abrir o link, você terá acesso às suas conversas e tarefas novamente.",
   "de0b308528c96ecf": "Vincular com um token",
   "e56184b482c4f5d6": "Cole o link de convite da equipe no campo Host e deixe o código de pareamento em branco.",
   "7ce86e97992f0ffe": "O logotipo não foi enviado. Escolha-o de novo.",
@@ -23924,7 +23919,256 @@
       }
     ]
   ],
-  "0e3501f07c683124": "Este dispositivo foi desconectado. Um novo link de pareamento o conecta de novo, a menos que alguém o tenha desconectado de propósito: nesse caso, o dono do host precisa permitir a volta dele primeiro.",
+  "47afa9d5b496e9ed": "Isolar gráficos",
+  "c9512fd45cb7885a": "Desativado. Os gráficos que seus agentes criam podem carregar mapas, imagens e dados de qualquer site, e esse site pode ver o que o gráfico mostra.",
+  "a3b2c4d09d885cda": "Ativado. Os gráficos carregam apenas dos sites que você permitir abaixo.",
+  "2ff3b8863ef46ac7": "Não foi possível alterar.",
+  "2574a5c2b53cb19e": "Um agente fez isto depois de ler conteúdo externo, então nada de fora é carregado até você permitir.",
+  "13c0a1457e929e24": "Carregar conteúdo externo",
+  "2e35fff2f6b1b1e6": "Não foi possível carregar.",
+  "61afec83d0cc1f92": "Atualize o Avalon Flow para ver este cartão.",
+  "f3541a4ed60d9073": "Se não saiu, uma cópia não enviada pode ainda estar nos rascunhos da caixa de correio; apague-a lá para que não saia por engano.",
+  "75b52e7f68bb0432": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Este e-mail saiu em ",
+          ["time"],
+          " e está nos enviados da conta; marcar e confirmar envia uma segunda cópia."
+        ],
+        "today": [
+          "Este e-mail saiu às ",
+          ["time"],
+          " e está nos enviados da conta; marcar e confirmar envia uma segunda cópia."
+        ]
+      }
+    ]
+  ],
+  "12fc5a5e45b8a917": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Um e-mail “",
+          ["subject"],
+          "” saiu em ",
+          ["time"],
+          " e está nos enviados da conta; marcar e confirmar envia uma segunda cópia."
+        ],
+        "today": [
+          "Um e-mail “",
+          ["subject"],
+          "” saiu às ",
+          ["time"],
+          " e está nos enviados da conta; marcar e confirmar envia uma segunda cópia."
+        ]
+      }
+    ]
+  ],
+  "8e4790361b73c0f5": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Um e-mail “",
+          ["subject"],
+          "” para ",
+          ["to"],
+          " saiu em ",
+          ["time"],
+          " e está nos enviados da conta; marcar e confirmar envia uma segunda cópia."
+        ],
+        "today": [
+          "Um e-mail “",
+          ["subject"],
+          "” para ",
+          ["to"],
+          " saiu às ",
+          ["time"],
+          " e está nos enviados da conta; marcar e confirmar envia uma segunda cópia."
+        ]
+      }
+    ]
+  ],
+  "d2d223cfb7a75b2d": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Uma tentativa anterior deste e-mail em ",
+          ["time"],
+          " pode já ter saído. Verifique os enviados da conta antes de confirmar."
+        ],
+        "today": [
+          "Uma tentativa anterior deste e-mail às ",
+          ["time"],
+          " pode já ter saído. Verifique os enviados da conta antes de confirmar."
+        ]
+      }
+    ]
+  ],
+  "042511628310f0be": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Um e-mail “",
+          ["subject"],
+          "” em ",
+          ["time"],
+          " pode já ter saído. Verifique os enviados da conta antes de confirmar."
+        ],
+        "today": [
+          "Um e-mail “",
+          ["subject"],
+          "” às ",
+          ["time"],
+          " pode já ter saído. Verifique os enviados da conta antes de confirmar."
+        ]
+      }
+    ]
+  ],
+  "5fb930be6c310506": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Um e-mail “",
+          ["subject"],
+          "” para ",
+          ["to"],
+          " em ",
+          ["time"],
+          " pode já ter saído. Verifique os enviados da conta antes de confirmar."
+        ],
+        "today": [
+          "Um e-mail “",
+          ["subject"],
+          "” para ",
+          ["to"],
+          " às ",
+          ["time"],
+          " pode já ter saído. Verifique os enviados da conta antes de confirmar."
+        ]
+      }
+    ]
+  ],
+  "6762a8f0a8394ec0": "Desconectado de propósito. Ele só pode entrar de novo depois que você permitir a volta dele.",
+  "aa3fd36bf3663173": "Permitir volta",
+  "9f1a3dbf02522a3e": "Ele já pode entrar de novo: pareie como sempre.",
+  "c2faeebc86764708": "Não foi possível permitir a volta desse dispositivo.",
+  "5164e7412788d28e": "Ele poderá ser vinculado de novo com um novo link de dispositivo. Se ainda estiver conectado à sua conta do T3 Connect, também poderá entrar de novo por lá na hora, sem link.",
+  "03c57ccdc5349ded": ["Permitir a volta de ", ["name"], "?"],
+  "7bf658f8048ebff7": "Seus dispositivos",
+  "76d455336ce548ad": "Não foi possível carregar os dispositivos",
+  "0059538a2eef309c": "Este telefone saiu do Avalon Flow da sua equipe. Para voltar, peça um novo link de convite à pessoa que o administra. Ao abrir o link, você terá acesso às suas conversas e tarefas novamente.",
+  "c66ef01e1ef9b918": "Entrar com um novo link",
+  "050f49dac20f6987": "Seu acesso ao Avalon Flow terminou",
+  "c78f941fb7ddf58d": "A pessoa que administra o Avalon Flow da sua equipe removeu seu acesso ou desconectou este telefone. Peça a ela um novo link de convite. Ao abrir o link, você terá acesso às suas conversas e tarefas novamente.",
+  "a99a18b3c434a921": "A pessoa que administra o Avalon Flow da sua equipe removeu seu acesso ou encerrou a sessão neste navegador. Peça a ela um novo link de convite. Ao abrir o link, você terá acesso às suas conversas e tarefas novamente.",
+  "c815e6b732003e88": "Este dispositivo foi desconectado. Um novo link de pareamento o conecta de novo, a menos que alguém o tenha desconectado de propósito: nesse caso, o dono permite a volta dele primeiro em Configurações.",
+  "036093e877d1ec68": "Se ele ainda estiver conectado à sua conta do T3 Connect, permitir a volta deixa que ele entre de novo sem um novo link.",
+  "98bec5786ed903a4": "Desconectado de propósito. Só o dono pode permitir a volta dele.",
+  "ebe693ffebc71f82": "Ele não está bloqueado, então já pode parear como sempre.",
+  "009ee38d93a5b3b0": "Os arquivos ainda não estão disponíveis para você",
+  "720bfb9de982ef26": "Por enquanto, só a pessoa que administra este espaço de trabalho pode lê-los.",
+  "0918f8fb8164c9f4": "Este documento não está mais aqui",
+  "1e9f4ccf76391950": "Abra Arquivos para ver o que há agora.",
+  "92f6168e0579a1f1": "From outside the company. Open it only if you expected it.",
+  "c0c2cdd1e2d3babd": "Quem salvou cada versão. Qualquer versão anterior pode voltar por 30 dias.",
+  "1923d4240015f5a3": "No earlier versions.",
+  "2b157b7263a048a4": "Couldn't read this file's versions.",
+  "f1ad5ccb4f51da4b": "First version",
+  "06b1ec0ddfeb7536": "Saved a new version",
+  "d0f9634936fe833c": "Current",
+  "1f798e3dae64548b": "Bring this back",
+  "14f21198c2763cd1": "Brought the earlier version back",
+  "dae2b550842cfb94": "A cópia não existe mais, então não pode voltar",
+  "46e41d41b4371a88": "Back",
+  "f798e6bd2d9d6740": "This file isn't here any more",
+  "004caec5cbf3444f": "It may have been deleted, or it isn't shared with you.",
+  "317efee891654e75": "This file is too large to show here.",
+  "3ac13e45944c154c": "No files here yet.",
+  "a9573da51b8d8e66": "Couldn't read these files.",
+  "b8253e1a83519ece": "What we sell",
+  "b5372ce0e57c434d": "See all in Files",
+  "a86c846e6874c0de": "This doc is in Trash. Restore it from Files › Trash.",
+  "6b7fda1d2729e510": [["deleted"], ". This doc is in Trash. Restore it from Files › Trash."],
+  "cce9417c7bbdc7fa": [["agent"], ", for you"],
+  "51e9146bd8e6b5d4": [["agent"], ", for ", ["person"]],
+  "6e1ff0725859ad39": "Your coding agent",
+  "652ae6202385fa9b": [["person"], "'s coding agent"],
+  "689be7b96610df46": ["Moved to Trash by ", ["who"], " · kept until deleted"],
+  "969142aad3170675": "Loading lists",
+  "e86c2e6a159a3f21": "Lists aren't open to you",
+  "93b92cb221e5fb7a": "The owner or a co-owner decides who sees the company's lists.",
+  "20fd5199e9e8a769": "Search lists",
+  "1f86eb66534159bf": "No list is called that.",
+  "c11f5a659907638c": "As partes do Avalon Flow que sua empresa usa. Desativar uma a oculta para todos; nada é excluído. Chats, Tarefas e Arquivos estão sempre ativos.",
+  "300d6a7353edadc6": "Administra a empresa com você: Tarefas, Dinheiro, Clientes, Arquivos, agentes e Configurações.",
+  "6e8822374c17e17d": "Conversa com qualquer pessoa da empresa, a menos que você restrinja, e vê as Tarefas compartilhadas com ela.",
+  "f791f64fa29ba6bf": "Download it to open it on this computer.",
+  "8156362c166eb2a4": ["Loading ", ["place"]],
+  "8ce187f7e3241f74": "Searching",
+  "63bca945aaf88c61": "Results",
+  "f2b2c64b66136b77": "Chats: seus agentes, salas e pessoas",
+  "8b5dd86b016d9f04": "Tarefas: o que está aberto e com quem está",
+  "1eb15968cb8b476f": "Dinheiro: quem te deve, o que entrou e o que saiu",
+  "a1f6232e7f4516fc": "Clientes: o que você deve a eles e o que eles te devem",
+  "30a1937feb92099b": "Arquivos: cada documento e arquivo, em sua pasta",
+  "f3e88408e842ab40": ["A resposta está no chat de ", ["name"], " com ", ["agent"], "."],
+  "4cd852c2326c20d6": [
+    "A resposta não foi entregue a ",
+    ["name"],
+    ": não é mais proprietário nem coproprietário."
+  ],
+  "030e1e1fd50ca173": [
+    "A resposta não foi entregue a ",
+    ["name"],
+    ": ",
+    ["agent"],
+    " foi desativado."
+  ],
+  "e5ec062181bbba1d": [
+    "A resposta não foi entregue a ",
+    ["name"],
+    ": o chat com ",
+    ["agent"],
+    " está arquivado."
+  ],
+  "15c84e3a37655ec0": [
+    "A resposta não foi entregue a ",
+    ["name"],
+    ": saiu do chat com ",
+    ["agent"],
+    "."
+  ],
+  "da4f52a5a37f30c0": [
+    "A resposta não foi entregue a ",
+    ["name"],
+    ": ",
+    ["agent"],
+    " saiu do chat."
+  ],
+  "51ca55c5ceef8d83": [
+    "A resposta não foi entregue a ",
+    ["name"],
+    ": outra pessoa agora lê o chat com ",
+    ["agent"],
+    "."
+  ],
+  "c37e740b206315b7": [
+    "A resposta não foi entregue a ",
+    ["name"],
+    ": o Avalon Flow não conseguiu entregá-la."
+  ],
   "0026919d2ad49b52": "Os agentes param de usar imediatamente.",
   "008c36e92fe57de7": "Um novo e-mail desta conta.",
   "01c3f1f489acaa89": "Alertas viram transações bancárias",
@@ -24275,146 +24519,5 @@
   "fd22687cbd3524a3": "Não permitido",
   "fd2ef720cd3c566a": "Abrir este link?",
   "fe96f08d92657183": "Conecte seu próprio e-mail do Google ou da Microsoft, e o Avalon Flow rascunha seus retornos a partir dele. Nada é enviado até você tocar em Confirmar, e só você vê o conteúdo.",
-  "ffe1523dbf752d92": "Chave",
-  "47afa9d5b496e9ed": "Isolar gráficos",
-  "c9512fd45cb7885a": "Desativado. Os gráficos que seus agentes criam podem carregar mapas, imagens e dados de qualquer site, e esse site pode ver o que o gráfico mostra.",
-  "a3b2c4d09d885cda": "Ativado. Os gráficos carregam apenas dos sites que você permitir abaixo.",
-  "2ff3b8863ef46ac7": "Não foi possível alterar.",
-  "2574a5c2b53cb19e": "Um agente fez isto depois de ler conteúdo externo, então nada de fora é carregado até você permitir.",
-  "13c0a1457e929e24": "Carregar conteúdo externo",
-  "2e35fff2f6b1b1e6": "Não foi possível carregar.",
-  "61afec83d0cc1f92": "Atualize o Avalon Flow para ver este cartão.",
-  "f3541a4ed60d9073": "Se não saiu, uma cópia não enviada pode ainda estar nos rascunhos da caixa de correio; apague-a lá para que não saia por engano.",
-  "75b52e7f68bb0432": [
-    [
-      "day",
-      "select",
-      {
-        "other": [
-          "Este e-mail saiu em ",
-          ["time"],
-          " e está nos enviados da conta; marcar e confirmar envia uma segunda cópia."
-        ],
-        "today": [
-          "Este e-mail saiu às ",
-          ["time"],
-          " e está nos enviados da conta; marcar e confirmar envia uma segunda cópia."
-        ]
-      }
-    ]
-  ],
-  "12fc5a5e45b8a917": [
-    [
-      "day",
-      "select",
-      {
-        "other": [
-          "Um e-mail “",
-          ["subject"],
-          "” saiu em ",
-          ["time"],
-          " e está nos enviados da conta; marcar e confirmar envia uma segunda cópia."
-        ],
-        "today": [
-          "Um e-mail “",
-          ["subject"],
-          "” saiu às ",
-          ["time"],
-          " e está nos enviados da conta; marcar e confirmar envia uma segunda cópia."
-        ]
-      }
-    ]
-  ],
-  "8e4790361b73c0f5": [
-    [
-      "day",
-      "select",
-      {
-        "other": [
-          "Um e-mail “",
-          ["subject"],
-          "” para ",
-          ["to"],
-          " saiu em ",
-          ["time"],
-          " e está nos enviados da conta; marcar e confirmar envia uma segunda cópia."
-        ],
-        "today": [
-          "Um e-mail “",
-          ["subject"],
-          "” para ",
-          ["to"],
-          " saiu às ",
-          ["time"],
-          " e está nos enviados da conta; marcar e confirmar envia uma segunda cópia."
-        ]
-      }
-    ]
-  ],
-  "d2d223cfb7a75b2d": [
-    [
-      "day",
-      "select",
-      {
-        "other": [
-          "Uma tentativa anterior deste e-mail em ",
-          ["time"],
-          " pode já ter saído. Verifique os enviados da conta antes de confirmar."
-        ],
-        "today": [
-          "Uma tentativa anterior deste e-mail às ",
-          ["time"],
-          " pode já ter saído. Verifique os enviados da conta antes de confirmar."
-        ]
-      }
-    ]
-  ],
-  "042511628310f0be": [
-    [
-      "day",
-      "select",
-      {
-        "other": [
-          "Um e-mail “",
-          ["subject"],
-          "” em ",
-          ["time"],
-          " pode já ter saído. Verifique os enviados da conta antes de confirmar."
-        ],
-        "today": [
-          "Um e-mail “",
-          ["subject"],
-          "” às ",
-          ["time"],
-          " pode já ter saído. Verifique os enviados da conta antes de confirmar."
-        ]
-      }
-    ]
-  ],
-  "5fb930be6c310506": [
-    [
-      "day",
-      "select",
-      {
-        "other": [
-          "Um e-mail “",
-          ["subject"],
-          "” para ",
-          ["to"],
-          " em ",
-          ["time"],
-          " pode já ter saído. Verifique os enviados da conta antes de confirmar."
-        ],
-        "today": [
-          "Um e-mail “",
-          ["subject"],
-          "” para ",
-          ["to"],
-          " às ",
-          ["time"],
-          " pode já ter saído. Verifique os enviados da conta antes de confirmar."
-        ]
-      }
-    ]
-  ]
+  "ffe1523dbf752d92": "Chave"
 }

@@ -1717,7 +1717,7 @@ export const defineProposed = Effect.fn("KinRegisters.defineProposed")(function*
 /**
  * Where a list lives among the clients' places, as they place it (`kinPlaceLists`): the
  * company's Subscriptions list in Money's Subscriptions, Kin's money lists in Money, its client
- * lists in Clients, every other in Docs.
+ * lists in Clients, every other on Lists.
  */
 export const listPlace = Effect.fn("KinRegisters.place")(function* (orgId: KinOrgId, id: string) {
   const live = (yield* definedLists(orgId)).filter((def) => def.archivedAt === null);
@@ -1737,7 +1737,7 @@ export const listPlace = Effect.fn("KinRegisters.place")(function* (orgId: KinOr
     : ["clients", "deals"].includes(id)
       ? ("clients" as const)
       : ("docs" as const);
-  const words = { money: "Money", clients: "Clients", docs: "Docs" }[place];
+  const words = { money: "Money", clients: "Clients", docs: "Lists" }[place];
   return { place, list: id, words: id === "clients" ? words : `${words} → ${name}` };
 });
 

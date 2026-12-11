@@ -165,7 +165,7 @@ describe("Files contracts", () => {
 
   it("guards every Files method with the chat grant, and only the owner level's taps by level", () => {
     const tags = KinFilesRpcs.map((rpc) => rpc._tag);
-    expect(tags).toHaveLength(19);
+    expect(tags).toHaveLength(20);
     for (const tag of tags) {
       expect(clientRpcRequiredScopes(tag, {}), tag).toEqual([AuthKinChatScope]);
       expect(Reflect.get(CLIENT_GUARDED_RPC_SCOPES, tag), tag).toBe(AuthKinChatScope);

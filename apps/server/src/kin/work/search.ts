@@ -12,7 +12,13 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { sectionsOf } from "./docBody.ts";
 import { listOf } from "./lists.ts";
-import { inheritedSensitive, isSuggestion, keptEntry, sensitiveNow } from "./recordRows.ts";
+import {
+  filesKeptToOwners,
+  inheritedSensitive,
+  isSuggestion,
+  keptEntry,
+  sensitiveNow,
+} from "./recordRows.ts";
 import {
   docKindWords,
   keysOfSearch,
@@ -215,7 +221,7 @@ export const search = Effect.fn("KinSearch.search")(function* (
         AND p.record_id = r.party_id AND EXISTS (SELECT 1 FROM kin_records r
           WHERE r.org_id = p.org_id AND r.record_id = p.record_id
             AND ${seenBy(sql, input.scope)})) END AS "clientKey", CASE WHEN r.register_id IN ${sql.in([...MONEY])}
-      THEN ${inheritedSensitive(sql)} ELSE ${sensitiveNow(sql)} END AS sensitive`;
+      THEN ${inheritedSensitive(sql)} ELSE (${sensitiveNow(sql)} OR ${filesKeptToOwners(sql)}) END AS sensitive`;
   const wordColumns = sql`${columns}, (SELECT g.archived_at FROM kin_registers g
     WHERE g.org_id = r.org_id AND g.register_id = r.register_id) AS "archivedAt",
     CASE WHEN r.register_id = 'docs' THEN ${docBody(sql)} END AS body`;

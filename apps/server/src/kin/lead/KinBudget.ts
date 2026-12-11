@@ -45,7 +45,7 @@ import * as Queue from "./KinEventQueue.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "./orgLeads.ts";
 import { isOrgOwner } from "./orgState.ts";
 import { trackedCardTapIds } from "./cardTapDeliveries.ts";
-import { ownerLevelSql } from "../people/KinAccess.ts";
+import { ownerInChatSql, ownerLevelSql } from "../people/KinAccess.ts";
 import * as Status from "../host/statusRows.ts";
 import { shortHash } from "../shortHash.ts";
 import { type PlanRoute, providerPlanReading } from "./providerPlanWindows.ts";
@@ -115,13 +115,22 @@ type Admission = {
   readonly remaining: number;
   readonly heldBy: HeldBy | null;
 };
-/** Who a turn's event was asked by: a teammate's request never spends as the owner's. */
-export const askedByTeammate = (event: KinEvent, ownerLevel: ReadonlySet<string>) =>
-  ("origin" in event &&
-    event.origin?.personId !== undefined &&
-    !ownerLevel.has(event.origin.personId)) ||
-  (event._tag === "github" && event.askedBy !== undefined && !ownerLevel.has(event.askedBy)) ||
-  (event.provenance._tag === "human" && !ownerLevel.has(event.provenance.personId));
+/**
+ * SQL over the stored event aliased `e`: asked by someone below the owner level. Own words in a
+ * chat need them in it; whoever `origin` names, a task change and a GitHub ask go by level alone
+ * (the origin's chat is where it answers, not one they must be in). Owning the agent never counts.
+ */
+export const askedByTeammateSql = (sql: SqlClient.SqlClient, e: string) => {
+  const at = (path: string) => sql.literal(`json_extract(${e}.json, '${path}')`);
+  const org = sql.literal(`${e}.org_id`);
+  return sql`((${at("$.origin.personId")} IS NOT NULL
+      AND NOT ${sql.literal(ownerLevelSql(`${e}.org_id`, `json_extract(${e}.json, '$.origin.personId')`))})
+    OR (${at("$.provenance._tag")} = 'human' AND NOT CASE WHEN ${at("$.chatId")} IS NULL
+      THEN ${sql.literal(ownerLevelSql(`${e}.org_id`, `json_extract(${e}.json, '$.provenance.personId')`))}
+      ELSE ${ownerInChatSql(sql, org, at("$.chatId"), at("$.provenance.personId"))} END)
+    OR (${sql.literal(e)}.tag = 'github' AND ${at("$.askedBy")} IS NOT NULL
+      AND NOT ${sql.literal(ownerLevelSql(`${e}.org_id`, `json_extract(${e}.json, '$.askedBy')`))}))`;
+};
 type Charge = {
   readonly orgId: KinOrgId;
   readonly wakeupId: KinWakeupId;
@@ -338,15 +347,7 @@ const make = Effect.gen(function* () {
   // A turn is a teammate's when any event in it was asked by someone below the owner's level.
   const askedByTeammates = (orgId: KinOrgId, wakeupId: KinWakeupId | Statement.Fragment) =>
     sql`EXISTS (SELECT 1 FROM kin_events e
-      JOIN kin_agents a ON a.org_id = e.org_id AND a.agent_id = e.agent_id
-      WHERE e.org_id = ${orgId} AND e.wakeup_id = ${wakeupId}
-        AND ((json_extract(e.json, '$.origin.personId') IS NOT NULL
-            AND NOT ${sql.literal(ownerLevelSql("e.org_id", "json_extract(e.json, '$.origin.personId')"))})
-          OR (json_extract(e.json, '$.provenance._tag') = 'human'
-            AND json_extract(e.json, '$.provenance.personId') <> a.owner_person_id
-            AND NOT ${sql.literal(ownerLevelSql("e.org_id", "json_extract(e.json, '$.provenance.personId')"))})
-          OR (e.tag = 'github' AND json_extract(e.json, '$.askedBy') <> a.owner_person_id
-            AND NOT ${sql.literal(ownerLevelSql("e.org_id", "json_extract(e.json, '$.askedBy')"))})))`;
+      WHERE e.org_id = ${orgId} AND e.wakeup_id = ${wakeupId} AND ${askedByTeammateSql(sql, "e")})`;
   const waiting = (orgId: KinOrgId) =>
     heldWork(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
   const limitsOf = Effect.fn("KinBudget.limitsOf")(function* (stored: string | null) {

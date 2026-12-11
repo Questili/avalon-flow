@@ -6161,6 +6161,73 @@ it.effect("the kept files migration adds its tables once and is safe to run twic
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect(
+  "techlead round three: a database at 290_KeptFiles takes 291_FileChains cleanly, and a fresh one runs both in order",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runKinMigrations();
+      const ran = sql<{ id: number; name: string }>`SELECT migration_id AS id, name
+        FROM kin_sql_migrations WHERE migration_id IN (290, 291) ORDER BY migration_id`;
+      assert.deepStrictEqual(yield* ran, [
+        { id: 290, name: "KeptFiles" },
+        { id: 291, name: "FileChains" },
+      ]);
+      const fileChains = sql<{ name: string }>`SELECT m.name || '.' || p.name AS name
+        FROM sqlite_schema m, pragma_table_info(m.name) p
+        WHERE (m.name = 'kin_files' AND p.name = 'chain_json')
+          OR (m.name = 'kin_file_changes' AND p.name IN ('readers_json', 'brought_back'))
+          OR m.name = 'kin_files_trash_kept'
+        ORDER BY name`;
+      const made = yield* fileChains;
+      assert.lengthOf(made, 5);
+      // As a host on main left it: 290 run, nothing of 291's, and a file a cleared chat kept.
+      yield* sql`DROP TRIGGER kin_files_chain_made`;
+      yield* sql`DROP TRIGGER kin_files_chain_moved`;
+      yield* sql`DROP TABLE kin_files_trash_kept`;
+      yield* sql`ALTER TABLE kin_files DROP COLUMN chain_json`;
+      yield* sql`ALTER TABLE kin_file_changes DROP COLUMN readers_json`;
+      yield* sql`ALTER TABLE kin_file_changes DROP COLUMN brought_back`;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 291`;
+      yield* sql`INSERT INTO kin_orgs (org_id, name, created_at) VALUES ('org', 'Invented', 1)`;
+      yield* sql`INSERT INTO kin_kept_files (attachment_id, org_id, name, mime_type, size_bytes,
+          kept_at)
+        VALUES ('kin-chat-kept-png', 'org', 'kept.png', 'image/png', 8, 1)`;
+      assert.lengthOf(yield* fileChains, 0);
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(291));
+      assert.deepStrictEqual(yield* fileChains, made);
+      assert.deepStrictEqual(yield* ran, [
+        { id: 290, name: "KeptFiles" },
+        { id: 291, name: "FileChains" },
+      ]);
+      assert.lengthOf(yield* sql`SELECT 1 FROM kin_kept_files WHERE org_id = 'org'`, 1);
+      assert.deepStrictEqual(yield* runKinMigrations(), []);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "let device back in round three: a database at 291_FileChains takes 292_KeptOutSince once, and again is a no-op",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runKinMigrations();
+      const column = sql<{
+        name: string;
+      }>`SELECT name FROM pragma_table_info('kin_auth_session_keys')
+        WHERE name = 'marked_at'`;
+      assert.deepStrictEqual(yield* column, [{ name: "marked_at" }]);
+      // As a host on main left it: 291 run, nothing of 292's.
+      yield* sql`ALTER TABLE kin_auth_session_keys DROP COLUMN marked_at`;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 292`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(292));
+      assert.deepStrictEqual(yield* column, [{ name: "marked_at" }]);
+      // Run again over a column that is already there, as a half-finished start would.
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 292`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(292));
+      assert.deepStrictEqual(yield* runKinMigrations(), []);
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect("K286 adds the contact address indexes once and is safe to run twice", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;

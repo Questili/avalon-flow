@@ -30,18 +30,8 @@ import {
   kinDocCopyText,
   kinDocPieces,
   kinSearchHit,
-  KIN_DOCS_DEFAULT_FILTER,
-  kinDocFileDraft,
-  kinDocFileInput,
-  kinDocFilingProjects,
-  kinDocLibrary,
-  kinDocsChip,
-  kinDocsListsShown,
   kinDocsMine,
   kinDocsMineHeld,
-  kinDocsQuery,
-  kinDocsSameFilter,
-  kinDocsUnderFilter,
   kinDocRef,
   kinDocRefLabel,
   kinDocEditInput,
@@ -52,39 +42,12 @@ import {
   kinDocRestoreOutcome,
   kinDocSameWords,
   kinDocSections,
-  kinDocRow,
   kinDocState,
   kinDocVersionView,
   kinWhatWeSellAgent,
-  kinWhatWeSellShown,
   type KinSearchState,
 } from "./kinDocs.ts";
 import type { KinWorkNames } from "./kinWork.ts";
-
-it("offers only the lead's open projects and sends just the destination when filing", () => {
-  const project = (key: string) => ({
-    key: KinRecordKey.make(key),
-    state: "open",
-    party: null,
-    sensitive: false,
-    sensitiveInherited: false,
-  });
-  const own = project("P-1");
-  const other = project("P-2");
-  const closed = { ...project("P-3"), state: "done" };
-  const led = new Set([own.key, closed.key]);
-  expect(kinDocFilingProjects([own, other, closed], led, "company", null)).toEqual([own]);
-  const orgId = KinOrgId.make("invented-org");
-  const key = KinRecordKey.make("DOC-1");
-  expect(
-    kinDocFileInput(
-      orgId,
-      { key, rev: 2 },
-      { home: "company", kind: "other", project: own.key },
-      true,
-    ),
-  ).toEqual({ orgId, key, rev: 2, project: own.key });
-});
 
 const me = { _tag: "person", personId: KinPersonId.make("invented-owner") } as const;
 const growth = { _tag: "agent", agentId: KinAgentId.make("invented-growth") } as const;
@@ -308,85 +271,7 @@ describe("kinDocsMine", () => {
   });
 });
 
-describe("kinDocLibrary", () => {
-  it("files docs by home: clients latest first with their projects, then Company, then Unfiled", () => {
-    const acme = { recordId: KinRecordId.make("c1"), key: "C-1", title: "Acme" };
-    const zed = { recordId: KinRecordId.make("c2"), key: "C-2", title: "Zed" };
-    const loose = { recordId: KinRecordId.make("p9"), key: "P-9", title: "Loose project" };
-    const at = (day: number) => new Date(2026, 10, day).toISOString();
-    const library = kinDocLibrary([
-      row("D-1", { updatedAt: at(1) }),
-      row("D-2", { party: zed, updatedAt: at(2) }),
-      row("D-3", { party: acme, updatedAt: at(3) }),
-      row("D-4", { party: zed, updatedAt: at(9) }),
-      row("D-5", { company: true, kind: "playbook", updatedAt: at(4) }),
-      row("D-6", { project: loose, updatedAt: at(5) }),
-      row("D-7", { company: true, updatedAt: at(8) }),
-    ]);
-    expect(library.homes.map((home) => [home.title, home.rows.map((held) => held.key)])).toEqual([
-      ["Zed", ["D-4", "D-2"]],
-      ["No client", ["D-6"]],
-      ["Acme", ["D-3"]],
-      ["Company", ["D-7"]],
-      ["Unfiled", ["D-1"]],
-    ]);
-    // The playbooks fold into one row of their own.
-    expect(library.playbooks.map((held) => held.key)).toEqual(["D-5"]);
-    // Seven docs read fine by home; the recent strip only repeats them.
-    expect(library.recent).toEqual([]);
-    const many = Array.from({ length: 13 }, (_, index) =>
-      row(`D-${index + 1}`, { updatedAt: at(index + 1) }),
-    );
-    expect(kinDocLibrary(many).recent.map((held) => held.key)).toEqual([
-      "D-13",
-      "D-12",
-      "D-11",
-      "D-10",
-    ]);
-  });
-
-  it("pins What we sell first in Company, from its own read or the page, once, reading like any doc", () => {
-    const at = (day: number) => new Date(2026, 10, day).toISOString();
-    const sells = row("D-9", {
-      title: "What we sell",
-      company: true,
-      updatedAt: at(1),
-      whatWeSell: true,
-    });
-    const page = [
-      row("D-7", { company: true, updatedAt: at(8) }),
-      row("D-8", { company: true, updatedAt: at(9) }),
-    ];
-    const company = (library: ReturnType<typeof kinDocLibrary>) =>
-      library.homes.find((home) => home.kind === "company")?.rows.map((held) => held.key);
-    // Read on its own, as the page may not hold it; and the page's own copy shows once.
-    expect(company(kinDocLibrary(page, sells))).toEqual(["D-9", "D-8", "D-7"]);
-    expect(company(kinDocLibrary([...page, sells], sells))).toEqual(["D-9", "D-8", "D-7"]);
-    expect(company(kinDocLibrary([...page, sells]))).toEqual(["D-9", "D-8", "D-7"]);
-    const changed = { ...sells, latest: version({ summary: "Added the single-site start" }) };
-    const view = kinDocRow(changed, names, now);
-    const { whatWeSell: _pin, ...unpinned } = changed;
-    const plain = kinDocRow(unpinned, names, now);
-    // No count Kin can't vouch for: what last changed and who, as any doc, plus Pinned.
-    expect(view.pinned).toBe(true);
-    expect(view.line).toBe(plain.line);
-    expect(view.line).toMatch(/^Updated today .* by Growth · Added the single-site start$/);
-    expect(view.accessibilityLabel).toBe(
-      plain.accessibilityLabel.replace(/^What we sell\. /, "What we sell. Pinned. "),
-    );
-    expect(kinDocRow(page[0]!, names, now).pinned).toBe(false);
-    // Pinned, or offered when missing, only where the company's current docs show.
-    expect(kinWhatWeSellShown(KIN_DOCS_DEFAULT_FILTER)).toBe(true);
-    expect(kinWhatWeSellShown({ ...KIN_DOCS_DEFAULT_FILTER, show: { _tag: "company" } })).toBe(
-      true,
-    );
-    expect(kinWhatWeSellShown({ ...KIN_DOCS_DEFAULT_FILTER, archived: true })).toBe(false);
-    expect(kinWhatWeSellShown({ ...KIN_DOCS_DEFAULT_FILTER, text: "price" })).toBe(false);
-    expect(
-      kinWhatWeSellShown({ ...KIN_DOCS_DEFAULT_FILTER, show: { _tag: "kind", kind: "playbook" } }),
-    ).toBe(false);
-  });
-
+describe("kinWhatWeSellAgent", () => {
   it("opens What we sell's ways in with the agent the host makes its keeper", () => {
     const lead = (agentId: string, domain: string, retired?: true) => ({
       agentId,
@@ -411,66 +296,6 @@ describe("kinDocLibrary", () => {
     expect(kinWhatWeSellAgent([lead("a", "marketing"), lead("c", "growth")])?.agentId).toBe("c");
     expect(kinWhatWeSellAgent([lead("z", "finance"), lead("y", "social")])?.agentId).toBe("y");
     expect(kinWhatWeSellAgent([])).toBeNull();
-  });
-
-  it("asks the host for one shelf at a time and leaves made files out unless asked", () => {
-    const orgId = "org" as Parameters<typeof kinDocsQuery>[0];
-    const filter = { ...KIN_DOCS_DEFAULT_FILTER, text: " plan " };
-    expect(kinDocsQuery(orgId, filter)).toEqual({
-      orgId,
-      archived: false,
-      text: "plan",
-      files: false,
-    });
-    expect(
-      kinDocsQuery(orgId, { ...filter, show: { _tag: "kind", kind: "playbook" } }),
-    ).toMatchObject({ kind: "playbook", files: false });
-    expect(kinDocsQuery(orgId, { ...filter, show: { _tag: "unfiled" } })).toMatchObject({
-      home: "unfiled",
-    });
-    expect(kinDocsQuery(orgId, { ...filter, show: { _tag: "files" } })).toMatchObject({
-      files: true,
-    });
-    expect(kinDocsChip(KIN_DOCS_DEFAULT_FILTER)).toBeNull();
-    // Lists lead the full view whichever side, Mine or Everyone, is showing.
-    expect(kinDocsListsShown(KIN_DOCS_DEFAULT_FILTER, 1)).toBe(true);
-    expect(kinDocsListsShown(KIN_DOCS_DEFAULT_FILTER, 0)).toBe(false);
-    expect(kinDocsListsShown({ ...KIN_DOCS_DEFAULT_FILTER, show: { _tag: "company" } }, 1)).toBe(
-      false,
-    );
-    expect(
-      kinDocsChip({ ...KIN_DOCS_DEFAULT_FILTER, archived: true, show: { _tag: "company" } }),
-    ).toBe("Company · Deleted");
-    // A client's or project's "All 240 docs" opens the list narrowed to it, made files and all,
-    // as its page counted them.
-    const acme = { key: KinRecordKey.make("C-4"), title: "Acme Freight" };
-    const under = kinDocsUnderFilter({ party: acme });
-    expect(kinDocsQuery(orgId, under)).toEqual({ orgId, archived: false, party: "C-4" });
-    expect(kinDocsQuery(orgId, kinDocsUnderFilter({ project: acme }))).toEqual({
-      orgId,
-      archived: false,
-      project: "C-4",
-    });
-    expect(kinDocsChip(under)).toBe("Acme Freight");
-    expect(kinDocsSameFilter(under, kinDocsUnderFilter({ project: acme }))).toBe(false);
-  });
-
-  it("files a doc under a client, the company, or nowhere", () => {
-    const orgId = "org" as Parameters<typeof kinDocFileInput>[0];
-    const doc = row("D-1", { rev: 4 });
-    expect(kinDocFileDraft(doc)).toEqual({ kind: "other", home: "none", project: null });
-    expect(
-      kinDocFileInput(orgId, doc, { kind: "policy", home: "company", project: "P-1" }),
-    ).toEqual({ orgId, key: "D-1", rev: 4, kind: "policy", company: true });
-    expect(kinDocFileInput(orgId, doc, { kind: "quote", home: "C-1", project: null })).toEqual({
-      orgId,
-      key: "D-1",
-      rev: 4,
-      kind: "quote",
-      company: false,
-      party: "C-1",
-      project: null,
-    });
   });
 });
 
@@ -770,7 +595,7 @@ describe("kinDocReaders", () => {
     [
       "writer, team",
       { readers: "team" as const, readersCan: all, sensitive: false },
-      "Everyone on the team with Docs reads it.",
+      "Everyone on the team reads it.",
       allChoices,
       null,
     ],
@@ -798,7 +623,7 @@ describe("kinDocReaders", () => {
     [
       "owner, team",
       { readers: "team" as const, readersCan: ownerCan, draftOf, sensitive: false },
-      "Everyone on the team with Docs reads it.",
+      "Everyone on the team reads it.",
       ownerChoices,
       null,
     ],
@@ -1011,12 +836,10 @@ describe("createKinSearch", () => {
     expect(kinSearchFull(state)).toBeNull();
   });
 
-  it("carries afterReading on doc rows and versions", () => {
+  // A doc's row is a Files row now: its mark is `kinFileRow`'s (kinFiles.test.ts).
+  it("carries afterReading on doc versions", () => {
     const source = "mail from Lena Rao <lena@brightwell.example>: Launch terms";
     const v = version({ afterReading: source });
-    const rowView = kinDocRow(row("D-1", { latest: v }), names, now);
-    expect(rowView.afterReading).toBe(source);
-    expect(rowView.accessibilityLabel).toContain(`Saved after reading: ${source}`);
     const versionView = kinDocVersionView(v, 1, names, now);
     expect(versionView.afterReading).toBe(source);
     expect(versionView.accessibilityLabel).toContain(`Saved after reading: ${source}`);

@@ -24,6 +24,7 @@ import {
   KIN_CHOICE_CARD_TTL_MS,
   KinChoiceCardState,
   type KinPersonId,
+  type KinSendAnswer,
   type KinSendCard,
   type KinSendTry,
   type KinWidget,
@@ -204,6 +205,8 @@ export interface KinSendView {
   readonly folds: boolean;
   /** After the tap: "Sending…", "Sent", or why it wasn't sent. */
   readonly outcome: { readonly tone: "pending" | "ok" | "error"; readonly text: string } | null;
+  /** A held call's answer: where it went beyond this chat, or, as a warning, why it went nowhere. */
+  readonly answer: { readonly warn: boolean; readonly text: string } | null;
   /** A mail's words as stored, which a person may change before it goes; null on other cards. */
   readonly edit: KinSendEditDraft | null;
   /** Who saved the words shown over the agent's draft; null while they are the agent's. */
@@ -601,6 +604,8 @@ function kinSendView(
                 tone: "error",
                 text: send.outcome.reason ?? "Not sent: Avalon Flow couldn't send it.",
               },
+    answer:
+      send.outcome?.answer === undefined ? null : kinSendAnswerLine(send.outcome.answer, resolve),
     edit:
       send.action === "email" || send.action === "reply"
         ? {
@@ -625,6 +630,67 @@ function kinSendView(
         ? kinSendCall(send, settled, resolve)
         : null,
   };
+}
+
+/** Where a held call's answer went, or why its confirmer got none, in the reader's language. */
+function kinSendAnswerLine(
+  answer: KinSendAnswer,
+  resolve: M = mFallback,
+): { readonly warn: boolean; readonly text: string } {
+  const name = kinVisibleText(answer.name) || answer.name;
+  const agent = kinVisibleText(answer.agent) || answer.agent;
+  switch (answer.status) {
+    case "elsewhere":
+      return {
+        warn: false,
+        text: resolve(msg`Its answer is in ${{ name }}'s own chat with ${{ agent }}.`),
+      };
+    case "demoted":
+      return {
+        warn: true,
+        text: resolve(
+          msg`Its answer wasn't given to ${{ name }}: they are no longer an owner or co-owner.`,
+        ),
+      };
+    case "retired":
+      return {
+        warn: true,
+        text: resolve(msg`Its answer wasn't given to ${{ name }}: ${{ agent }} is retired.`),
+      };
+    case "archived":
+      return {
+        warn: true,
+        text: resolve(
+          msg`Its answer wasn't given to ${{ name }}: their chat with ${{ agent }} is archived.`,
+        ),
+      };
+    case "person_left":
+      return {
+        warn: true,
+        text: resolve(
+          msg`Its answer wasn't given to ${{ name }}: they left their chat with ${{ agent }}.`,
+        ),
+      };
+    case "agent_left":
+      return {
+        warn: true,
+        text: resolve(msg`Its answer wasn't given to ${{ name }}: ${{ agent }} left their chat.`),
+      };
+    case "other_reader":
+      return {
+        warn: true,
+        text: resolve(
+          msg`Its answer wasn't given to ${{ name }}: someone else now reads their chat with ${{ agent }}.`,
+        ),
+      };
+    case "not_delivered":
+      return {
+        warn: true,
+        text: resolve(
+          msg`Its answer wasn't given to ${{ name }}: Avalon Flow couldn't hand it over.`,
+        ),
+      };
+  }
 }
 
 /** Who asked for a held call and, until it is settled, why it waits, in the reader's language. */

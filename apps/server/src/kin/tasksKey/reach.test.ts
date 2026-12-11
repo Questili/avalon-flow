@@ -627,19 +627,16 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.import.apply": "not reached yet: importing a file; not exposed",
   "kin.import.undo": "stays in the app: 6 (deleting or archiving)",
   "kin.import.runs": "not a person action (screens only: import history screen)",
-  "kin.docs.list": ["find"],
   "kin.docs.get": ["read_doc"],
   "kin.docs.history": "not a person action (screens only: a doc's version list)",
   "kin.docs.diff": "not a person action (screens only: version comparison view)",
   "kin.docs.restore": ["restore_doc_version"],
-  "kin.docs.subscribe": "not a person action (screens only: live Docs stream)",
   "kin.search": ["search", "find", "search_memory"],
   "kin.docs.recipes": "not a person action (screens only: document recipe picker)",
   "kin.docs.render":
     "not reached yet: making a document file from a recipe; agents do this (ask_agent)",
   "kin.docs.undoRecipe": "not reached yet: undoing a recipe change; not exposed",
   "kin.docs.label": "stays in the app: 3 (access to documents)",
-  "kin.docs.file": "not a person action (screens only: a doc's file download)",
   "kin.docs.clearRecipeLabel": "stays in the app: 3 (access to documents)",
   "kin.docs.labelRecipe": "stays in the app: 3 (access to documents)",
   "kin.docs.setDefaultRecipe": "stays in the app: 5 (host, company sections and settings)",
@@ -648,7 +645,6 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.docs.readers": "stays in the app: 3 (access to documents)",
   "kin.docs.sendUp":
     "not reached yet: sending a draft doc up to an agent; ask_agent is the nearest",
-  "kin.docs.delete": "stays in the app: 6 (deleting or archiving)",
   "kin.files.list":
     "not reached yet: Files through a key comes with its agent tools, decided there",
   "kin.files.get": "not reached yet: Files through a key comes with its agent tools, decided there",
@@ -669,6 +665,8 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.files.restore":
     "not reached yet: Files through a key comes with its agent tools, decided there",
   "kin.files.undo":
+    "not reached yet: Files through a key comes with its agent tools, decided there",
+  "kin.files.bringBack":
     "not reached yet: Files through a key comes with its agent tools, decided there",
   "kin.files.activity":
     "not reached yet: Files through a key comes with its agent tools, decided there",
@@ -753,6 +751,7 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.people.createInvite": "stays in the app: 3 (people, roles, switches, invitations, removing)",
   "kin.people.listDevices": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.people.revokeDevice": "stays in the app: 4 (connections, sign-ins, keys)",
+  "kin.people.letDeviceBackIn": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.people.linkDevice": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.people.removeAccess": "stays in the app: 3 (people, roles, switches, invitations, removing)",
   "kin.people.setGithubLogin": "stays in the app: 4 (connections, sign-ins, keys)",

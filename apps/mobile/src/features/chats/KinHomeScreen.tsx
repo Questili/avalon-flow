@@ -1,4 +1,5 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useMessages } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
 import { KIN_TEAMMATE_WELCOME } from "@t3tools/client-runtime/kin/kinChatListRows";
 import {
@@ -89,8 +90,7 @@ export function KinHomeScreen(props: {
   if (KIN_ONLY && !catalog.isReady) return <View className="flex-1 bg-screen" />;
   if (KIN_ONLY && catalog.entries.size === 0) return <KinWelcome />;
   const chatsOnly =
-    session !== null &&
-    kinDockTabs(session, true, { money: false, clients: false, docs: false }).length === 1;
+    session !== null && kinDockTabs(session, true, { money: false, clients: false }).length === 1;
   if (workTarget === null || chatsOnly) {
     return (
       <KinHomeTabs tabs={["chats"]} known={chatsOnly} workTarget={null} hostOlder={hostOlder} />
@@ -168,6 +168,7 @@ function KinHomeTabs(props: {
   readonly workTarget: KinWorkTarget | null;
   readonly hostOlder: boolean;
 }) {
+  const m = useMessages();
   const navigation = useNavigation();
   const { tabs, workTarget } = props;
   const teammate = useKinAppShell() === "chatOnly";
@@ -214,7 +215,7 @@ function KinHomeTabs(props: {
       return (
         <KinPlace
           {...workTarget}
-          place={{ place: id, projects: false }}
+          place={{ place: id, projects: false, lists: false }}
           party={null}
           project={null}
         />
@@ -224,9 +225,9 @@ function KinHomeTabs(props: {
       <KinHomeMessage title="Avalon Flow" bottomClearance={bottomClearance} actions={[settings]}>
         <EmptyState
           variant="plain"
-          title={ACCESS_ENDED.title}
-          detail={ACCESS_ENDED.detail}
-          actionLabel={ACCESS_ENDED.action}
+          title={m(ACCESS_ENDED.title)}
+          detail={m(ACCESS_ENDED.detail)}
+          actionLabel={m(ACCESS_ENDED.action)}
           onAction={() => navigation.navigate("KinJoin")}
         />
       </KinHomeMessage>

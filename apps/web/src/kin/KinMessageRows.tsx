@@ -174,7 +174,7 @@ export function KinDocRefMark(props: { readonly label: string }) {
   );
 }
 
-/** The doc sections a message points at; each opens the doc there. */
+/** The doc sections a message points at; each opens the doc there, in place in Files. */
 function KinDocRefs(props: {
   readonly refs: ReadonlyArray<KinMessageRef>;
   readonly environmentId: EnvironmentId;
@@ -187,7 +187,7 @@ function KinDocRefs(props: {
         return (
           <Link
             key={`${ref.key}:${ref.section ?? ""}`}
-            to="/kin/$environmentId/$orgId/docs"
+            to="/kin/$environmentId/$orgId/files"
             params={{ environmentId: props.environmentId, orgId: props.orgId }}
             search={{ doc: ref.key, ...(ref.section === null ? {} : { section: ref.section }) }}
             aria-label={`Open ${label}`}

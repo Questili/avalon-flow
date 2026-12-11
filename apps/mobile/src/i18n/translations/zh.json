@@ -7064,7 +7064,6 @@
   "d5c8fa1b5d3127db": "Folder name",
   "fb86dd02107edfd9": "Make folder",
   "5fedf2355602d8a6": "Open",
-  "86699d0821ec4cd5": "Open in Docs",
   "a2574f8f3909bcee": "Download",
   "c8f1a564df775b96": "Rename",
   "03f87597b7c94633": "Move to…",
@@ -7097,7 +7096,6 @@
   "d884c4fb9a603c6e": "Owners only",
   "2b63308d6838fef0": "From outside",
   "0b7212069279a896": ["阅读后保存：", ["source"]],
-  "4c4a4ddceacb7931": "Rename it or delete it in Docs.",
   "b7e516bfb83821e4": "Move to",
   "50c2a3649fe720e6": "Copy to",
   "938e3e20efa7bef8": "No folders in here.",
@@ -7107,8 +7105,6 @@
   "0b7affcb3dc00b8f": "More people would see this",
   "a5201084aa4d3517": "Let them see it",
   "dcf2a25880d92bde": "Keep it owners only",
-  "dd4f29549633566b": "Files isn't on here",
-  "bb705ee8e8cc1a60": "This Avalon Flow server doesn't have Files switched on.",
   "0031097ff37faa37": "Avalon Flow",
   "94c2911cee1a3014": "The company's folders and files",
   "393f7472c76e6aa0": "Loading Files",
@@ -13589,6 +13585,217 @@
       }
     ]
   ],
+  "fa82c91cbccc3e44": "此手机已退出登录",
+  "47afa9d5b496e9ed": "封闭图表",
+  "c9512fd45cb7885a": "关闭。智能体制作的图表可以从任何网站加载地图、图片和数据，该网站能看到图表显示的内容。",
+  "a3b2c4d09d885cda": "开启。图表只从你在下方允许的网站加载内容。",
+  "2ff3b8863ef46ac7": "无法更改。",
+  "2574a5c2b53cb19e": "这是智能体在读取外部内容后制作的，在你允许之前不会从外部加载任何内容。",
+  "13c0a1457e929e24": "加载外部内容",
+  "2e35fff2f6b1b1e6": "无法加载。",
+  "61afec83d0cc1f92": "请更新 Avalon Flow 以查看此卡片。",
+  "f3541a4ed60d9073": "如果没有发出，邮箱的草稿箱里可能还有一份未发送的副本；请在那里删除，以免误发。",
+  "75b52e7f68bb0432": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "这封邮件已于 ",
+          ["time"],
+          " 发出，在该账户的已发送邮件中；勾选并确认会再发送一份。"
+        ],
+        "today": [
+          "这封邮件已于 ",
+          ["time"],
+          " 发出，在该账户的已发送邮件中；勾选并确认会再发送一份。"
+        ]
+      }
+    ]
+  ],
+  "12fc5a5e45b8a917": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "邮件“",
+          ["subject"],
+          "”已于 ",
+          ["time"],
+          " 发出，在该账户的已发送邮件中；勾选并确认会再发送一份。"
+        ],
+        "today": [
+          "邮件“",
+          ["subject"],
+          "”已于 ",
+          ["time"],
+          " 发出，在该账户的已发送邮件中；勾选并确认会再发送一份。"
+        ]
+      }
+    ]
+  ],
+  "8e4790361b73c0f5": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "发给 ",
+          ["to"],
+          " 的邮件“",
+          ["subject"],
+          "”已于 ",
+          ["time"],
+          " 发出，在该账户的已发送邮件中；勾选并确认会再发送一份。"
+        ],
+        "today": [
+          "发给 ",
+          ["to"],
+          " 的邮件“",
+          ["subject"],
+          "”已于 ",
+          ["time"],
+          " 发出，在该账户的已发送邮件中；勾选并确认会再发送一份。"
+        ]
+      }
+    ]
+  ],
+  "d2d223cfb7a75b2d": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "这封邮件在 ",
+          ["time"],
+          " 的上一次尝试可能已经发出。确认前请检查该账户的已发送邮件。"
+        ],
+        "today": [
+          "这封邮件在 ",
+          ["time"],
+          " 的上一次尝试可能已经发出。确认前请检查该账户的已发送邮件。"
+        ]
+      }
+    ]
+  ],
+  "042511628310f0be": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          ["time"],
+          " 的邮件“",
+          ["subject"],
+          "”可能已经发出。确认前请检查该账户的已发送邮件。"
+        ],
+        "today": [
+          ["time"],
+          " 的邮件“",
+          ["subject"],
+          "”可能已经发出。确认前请检查该账户的已发送邮件。"
+        ]
+      }
+    ]
+  ],
+  "5fb930be6c310506": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          ["time"],
+          " 发给 ",
+          ["to"],
+          " 的邮件“",
+          ["subject"],
+          "”可能已经发出。确认前请检查该账户的已发送邮件。"
+        ],
+        "today": [
+          ["time"],
+          " 发给 ",
+          ["to"],
+          " 的邮件“",
+          ["subject"],
+          "”可能已经发出。确认前请检查该账户的已发送邮件。"
+        ]
+      }
+    ]
+  ],
+  "6762a8f0a8394ec0": "已被故意退出登录。在你重新允许之前，它无法再次登录。",
+  "aa3fd36bf3663173": "重新允许",
+  "9f1a3dbf02522a3e": "它现在可以重新登录了：按常规方式配对即可。",
+  "c2faeebc86764708": "无法重新允许该设备。",
+  "5164e7412788d28e": "它可以用新的设备链接重新关联。如果它仍登录着你的 T3 Connect 账户，也可以立即通过那里重新登录，无需链接。",
+  "03c57ccdc5349ded": ["要重新允许 ", ["name"], " 吗？"],
+  "7bf658f8048ebff7": "你的设备",
+  "76d455336ce548ad": "无法加载设备",
+  "460b1dfdbad016eb": "你已退出此团队",
+  "0059538a2eef309c": "此手机已退出团队的 Avalon Flow。若要重新加入，请联系管理员索要新的邀请链接。打开链接后，你可以重新访问聊天和任务。",
+  "4a9b1e892207d76d": "此浏览器已退出团队的 Avalon Flow。若要重新加入，请联系管理员索要新的邀请链接。打开链接后，你可以重新访问聊天和任务。",
+  "c66ef01e1ef9b918": "通过新链接加入",
+  "050f49dac20f6987": "你对 Avalon Flow 的访问已结束",
+  "c78f941fb7ddf58d": "团队的 Avalon Flow 管理员已撤销你的访问权限，或已将此手机登出。请向管理员索要新的邀请链接。打开链接后，你可以重新访问聊天和任务。",
+  "a99a18b3c434a921": "团队的 Avalon Flow 管理员已撤销你的访问权限，或已将此浏览器登出。请向管理员索要新的邀请链接。打开链接后，你可以重新访问聊天和任务。",
+  "c815e6b732003e88": "此设备已退出登录。新的配对链接可以让它重新登录；但如果有人故意将其退出登录，需要所有者先在设置中重新允许它。",
+  "036093e877d1ec68": "如果它仍登录着你的 T3 Connect 账户，重新允许后它无需新链接即可再次登录。",
+  "98bec5786ed903a4": "已被故意退出登录。只有所有者可以重新允许它。",
+  "ebe693ffebc71f82": "它没有被拦截，已经可以按常规方式配对。",
+  "e90a5abff6a1b28c": "你的 Avalon Flow 已结束此手机的登录。如果它 30 天未使用，请使用运行 Avalon Flow 的电脑提供的新配对链接重新登录。如果有人故意将其退出登录，请先让所有者在设置中重新允许此手机，之后新链接即可使用。",
+  "009ee38d93a5b3b0": "你暂时还不能使用文件",
+  "720bfb9de982ef26": "目前只有管理此工作区的人可以阅读它们。",
+  "0918f8fb8164c9f4": "这份文档已不在这里",
+  "1e9f4ccf76391950": "打开文件，查看现在有什么。",
+  "92f6168e0579a1f1": "From outside the company. Open it only if you expected it.",
+  "43fcfd1dcb02d09d": "Versions",
+  "c0c2cdd1e2d3babd": "每个版本由谁保存。30 天内可以恢复任何更早的版本。",
+  "1923d4240015f5a3": "No earlier versions.",
+  "2b157b7263a048a4": "Couldn't read this file's versions.",
+  "f1ad5ccb4f51da4b": "First version",
+  "06b1ec0ddfeb7536": "Saved a new version",
+  "d0f9634936fe833c": "Current",
+  "1f798e3dae64548b": "Bring this back",
+  "14f21198c2763cd1": "Brought the earlier version back",
+  "dae2b550842cfb94": "副本已不存在，无法恢复",
+  "46e41d41b4371a88": "Back",
+  "f798e6bd2d9d6740": "This file isn't here any more",
+  "004caec5cbf3444f": "It may have been deleted, or it isn't shared with you.",
+  "317efee891654e75": "This file is too large to show here.",
+  "3ac13e45944c154c": "No files here yet.",
+  "a9573da51b8d8e66": "Couldn't read these files.",
+  "b8253e1a83519ece": "What we sell",
+  "b5372ce0e57c434d": "See all in Files",
+  "a86c846e6874c0de": "This doc is in Trash. Restore it from Files › Trash.",
+  "6b7fda1d2729e510": [["deleted"], ". This doc is in Trash. Restore it from Files › Trash."],
+  "cce9417c7bbdc7fa": [["agent"], ", for you"],
+  "51e9146bd8e6b5d4": [["agent"], ", for ", ["person"]],
+  "6e1ff0725859ad39": "Your coding agent",
+  "652ae6202385fa9b": [["person"], "'s coding agent"],
+  "689be7b96610df46": ["Moved to Trash by ", ["who"], " · kept until deleted"],
+  "969142aad3170675": "Loading lists",
+  "e86c2e6a159a3f21": "Lists aren't open to you",
+  "93b92cb221e5fb7a": "The owner or a co-owner decides who sees the company's lists.",
+  "20fd5199e9e8a769": "Search lists",
+  "1f86eb66534159bf": "No list is called that.",
+  "c11f5a659907638c": "你的公司使用的 Avalon Flow 各部分。关闭某一部分会对所有人隐藏它，不会删除任何内容。Chats、任务和文件始终开启。",
+  "300d6a7353edadc6": "与你一起经营公司：任务、金额、客户、文件、代理和设置。",
+  "6e8822374c17e17d": "除非你加以限制，可与公司里的任何人聊天，并查看与其共享的任务。",
+  "a5ab05f3e3964a8f": "文档",
+  "9484fa7744376f67": "此链接没有指向文档",
+  "50f1a6d898cfdb6d": "打开文件来查找。",
+  "002022e21ae99ecb": "Everything your agents keep track of",
+  "3ed513c928cf3138": "This link doesn't open anything",
+  "ee4fdad612310e0e": "Open Lists from Chats.",
+  "8ce187f7e3241f74": "Searching",
+  "f3e88408e842ab40": ["回答在", ["name"], "与", ["agent"], "的个人聊天中。"],
+  "4cd852c2326c20d6": ["回答没有交给", ["name"], "：此人已不再是所有者或共同所有者。"],
+  "030e1e1fd50ca173": ["回答没有交给", ["name"], "：", ["agent"], "已停用。"],
+  "e5ec062181bbba1d": ["回答没有交给", ["name"], "：与", ["agent"], "的聊天已归档。"],
+  "15c84e3a37655ec0": ["回答没有交给", ["name"], "：此人已退出与", ["agent"], "的聊天。"],
+  "da4f52a5a37f30c0": ["回答没有交给", ["name"], "：", ["agent"], "已退出该聊天。"],
+  "51ca55c5ceef8d83": ["回答没有交给", ["name"], "：现在还有其他人在看与", ["agent"], "的聊天。"],
+  "c37e740b206315b7": ["回答没有交给", ["name"], "：Avalon Flow 未能交付。"],
   "0026919d2ad49b52": "代理将立即停止使用。",
   "008c36e92fe57de7": "从此账号发送一封新邮件。",
   "01c3f1f489acaa89": "提醒转为银行交易",
@@ -13938,145 +14145,5 @@
   "fd22687cbd3524a3": "不允许",
   "fd2ef720cd3c566a": "打开此链接？",
   "fe96f08d92657183": "连接你自己的 Google 或 Microsoft 邮箱，Avalon Flow 会据此起草跟进邮件。在你点击“确认”前不会发送任何内容，且只有你能看到其中内容。",
-  "ffe1523dbf752d92": "密钥",
-  "0e3501f07c683124": "此设备已退出登录。新的配对链接可以让它重新登录；但如果有人故意将其退出登录，需要主机所有者先重新允许它。",
-  "fa82c91cbccc3e44": "此手机已退出登录",
-  "965882cdee204bf0": "你的 Avalon Flow 已结束此手机的登录。如果它 30 天未使用，请使用运行 Avalon Flow 的电脑提供的新配对链接重新登录。如果有人故意将其退出登录，在所有者于那台电脑上重新允许此手机之前，新链接将无法使用。",
-  "47afa9d5b496e9ed": "封闭图表",
-  "c9512fd45cb7885a": "关闭。智能体制作的图表可以从任何网站加载地图、图片和数据，该网站能看到图表显示的内容。",
-  "a3b2c4d09d885cda": "开启。图表只从你在下方允许的网站加载内容。",
-  "2ff3b8863ef46ac7": "无法更改。",
-  "2574a5c2b53cb19e": "这是智能体在读取外部内容后制作的，在你允许之前不会从外部加载任何内容。",
-  "13c0a1457e929e24": "加载外部内容",
-  "2e35fff2f6b1b1e6": "无法加载。",
-  "61afec83d0cc1f92": "请更新 Avalon Flow 以查看此卡片。",
-  "f3541a4ed60d9073": "如果没有发出，邮箱的草稿箱里可能还有一份未发送的副本；请在那里删除，以免误发。",
-  "75b52e7f68bb0432": [
-    [
-      "day",
-      "select",
-      {
-        "other": [
-          "这封邮件已于 ",
-          ["time"],
-          " 发出，在该账户的已发送邮件中；勾选并确认会再发送一份。"
-        ],
-        "today": [
-          "这封邮件已于 ",
-          ["time"],
-          " 发出，在该账户的已发送邮件中；勾选并确认会再发送一份。"
-        ]
-      }
-    ]
-  ],
-  "12fc5a5e45b8a917": [
-    [
-      "day",
-      "select",
-      {
-        "other": [
-          "邮件“",
-          ["subject"],
-          "”已于 ",
-          ["time"],
-          " 发出，在该账户的已发送邮件中；勾选并确认会再发送一份。"
-        ],
-        "today": [
-          "邮件“",
-          ["subject"],
-          "”已于 ",
-          ["time"],
-          " 发出，在该账户的已发送邮件中；勾选并确认会再发送一份。"
-        ]
-      }
-    ]
-  ],
-  "8e4790361b73c0f5": [
-    [
-      "day",
-      "select",
-      {
-        "other": [
-          "发给 ",
-          ["to"],
-          " 的邮件“",
-          ["subject"],
-          "”已于 ",
-          ["time"],
-          " 发出，在该账户的已发送邮件中；勾选并确认会再发送一份。"
-        ],
-        "today": [
-          "发给 ",
-          ["to"],
-          " 的邮件“",
-          ["subject"],
-          "”已于 ",
-          ["time"],
-          " 发出，在该账户的已发送邮件中；勾选并确认会再发送一份。"
-        ]
-      }
-    ]
-  ],
-  "d2d223cfb7a75b2d": [
-    [
-      "day",
-      "select",
-      {
-        "other": [
-          "这封邮件在 ",
-          ["time"],
-          " 的上一次尝试可能已经发出。确认前请检查该账户的已发送邮件。"
-        ],
-        "today": [
-          "这封邮件在 ",
-          ["time"],
-          " 的上一次尝试可能已经发出。确认前请检查该账户的已发送邮件。"
-        ]
-      }
-    ]
-  ],
-  "042511628310f0be": [
-    [
-      "day",
-      "select",
-      {
-        "other": [
-          ["time"],
-          " 的邮件“",
-          ["subject"],
-          "”可能已经发出。确认前请检查该账户的已发送邮件。"
-        ],
-        "today": [
-          ["time"],
-          " 的邮件“",
-          ["subject"],
-          "”可能已经发出。确认前请检查该账户的已发送邮件。"
-        ]
-      }
-    ]
-  ],
-  "5fb930be6c310506": [
-    [
-      "day",
-      "select",
-      {
-        "other": [
-          ["time"],
-          " 发给 ",
-          ["to"],
-          " 的邮件“",
-          ["subject"],
-          "”可能已经发出。确认前请检查该账户的已发送邮件。"
-        ],
-        "today": [
-          ["time"],
-          " 发给 ",
-          ["to"],
-          " 的邮件“",
-          ["subject"],
-          "”可能已经发出。确认前请检查该账户的已发送邮件。"
-        ]
-      }
-    ]
-  ]
+  "ffe1523dbf752d92": "密钥"
 }

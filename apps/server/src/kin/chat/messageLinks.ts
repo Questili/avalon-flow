@@ -183,7 +183,7 @@ export const linkAccessStamp = Effect.fn("KinMessageLinks.accessStamp")(function
   const [row] = yield* sql<{ grants: string }>`
     WITH reader AS (
       SELECT ${sql.literal(accessSql("p"))} AS access, ${sql.literal(isOwnerLevelSql("p"))} AS owner_level,
-        sees_clients, sees_docs, sees_money
+        sees_clients, sees_money
         FROM kin_people p WHERE p.org_id = ${orgId} AND p.person_id = ${personId}
     ), openAgentChats AS (
       SELECT c.chat_id ${directAgentChats(sql, orgId, personId)}
@@ -196,7 +196,7 @@ export const linkAccessStamp = Effect.fn("KinMessageLinks.accessStamp")(function
           AND c.chat_id NOT IN (SELECT chat_id FROM openAgentChats)
     )
     SELECT json_array(
-      access, sees_clients, sees_docs, sees_money,
+      access, sees_clients, sees_money,
       (SELECT json_group_array(id ORDER BY id) FROM (
         SELECT DISTINCT json_extract(j.value, '$.id') AS id
         FROM kin_company_shell sh, json_each(sh.shell_json) j

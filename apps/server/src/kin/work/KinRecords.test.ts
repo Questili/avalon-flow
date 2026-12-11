@@ -3130,7 +3130,8 @@ it.effect("a non-holder on a private project task can only read, comment or leav
     const task = yield* make("Invented: confidential launch");
     const input = { orgId, key: task.key, rev: task.rev };
     const docInput = { orgId, key: doc.key };
-    assert.include(yield* Effect.flip(OwnerDocs.get([mate], docInput)), { reason: "not_found" });
+    // A project's unlabelled doc is everyone's to read; the task's rules are its own.
+    assert.strictEqual((yield* OwnerDocs.get([mate], docInput)).key, doc.key);
     const take = yield* Effect.result(OwnerWork.assign([mate], { ...input, to: null }));
     const afterTake = yield* Effect.result(OwnerDocs.get([mate], docInput));
     assert.deepStrictEqual(
@@ -3138,7 +3139,7 @@ it.effect("a non-holder on a private project task can only read, comment or leav
         take._tag === "Failure" ? take.failure.reason : "took it",
         afterTake._tag === "Failure" ? afterTake.failure.reason : "read the doc",
       ],
-      ["not_allowed", "not_found"],
+      ["not_allowed", "read the doc"],
     );
     assert.include(yield* Effect.flip(OwnerWork.assign([mate], { ...input, to: person(devId) })), {
       reason: "not_allowed",
@@ -3214,6 +3215,7 @@ it.effect("a non-holder on a private project task can only read, comment or leav
     );
     assert.include(yield* Effect.flip(OwnerWork.get([mate], input)), { reason: "not_found" });
 
+    // Holding the task changes nothing about the doc: it was everyone's to read already.
     yield* OwnerWork.assign([owner], { orgId, key: task.key, to: person(mateId) });
     assert.strictEqual((yield* OwnerDocs.get([mate], docInput)).key, doc.key);
   }).pipe(
@@ -7097,7 +7099,7 @@ it.effect("a member sees a place only while it is on, and nothing of it while it
       owner: { _tag: "person", personId: ownerId },
       sensitive: true,
     });
-    const doc = (text: string) =>
+    const doc = (text: string, sensitive = false) =>
       Docs.create(
         orgId,
         ownerWrites,
@@ -7108,21 +7110,25 @@ it.effect("a member sees a place only while it is on, and nothing of it while it
           owner: { _tag: "person", personId: ownerId },
           summary: "Created",
           originKey: text,
+          sensitive,
         },
       ).pipe(Effect.map(({ row }) => row));
     const shared = yield* doc("handbook");
-    const secret = yield* doc("salaries");
+    const secret = yield* doc("salaries", true);
     yield* OwnerWork.share([owner], { orgId, keys: [shared.key], shared: true });
 
     // Everything off, as every teammate already here: refused at the door, no trace inside.
+    // Docs are Files', everyone's: the labelled one stays out, by its label alone.
     yield* places(0, 0, 0);
     for (const refused of [
       yield* Effect.flip(OwnerClients.parties([mate], { orgId })),
-      yield* Effect.flip(OwnerDocs.list([mate], { orgId })),
       yield* Effect.flip(OwnerMoney.money([mate], { orgId })),
     ])
       assert.include(refused, { reason: "not_allowed" });
-    assert.lengthOf((yield* OwnerDocs.search([mate], { orgId, text: "zebra" })).hits, 0);
+    assert.deepStrictEqual(
+      (yield* OwnerDocs.search([mate], { orgId, text: "zebra" })).hits.map((hit) => hit.key),
+      [shared.key],
+    );
     assert.deepStrictEqual(yield* flipped(OwnerWork.get([mate], { orgId, key: client.key })), [
       "not_found",
       `No entry ${client.key} in Work.`,
@@ -7167,11 +7173,8 @@ it.effect("a member sees a place only while it is on, and nothing of it while it
       ]),
       [[priya.row.key, client.key]],
     );
-    assert.include(yield* Effect.flip(OwnerDocs.list([mate], { orgId })), {
-      reason: "not_allowed",
-    });
 
-    // Docs on: the shared doc in the list, by key and in search; the other is no doc at all.
+    // The shared doc in the list, by key and in search; the labelled one is no doc at all.
     yield* places(1, 1, 0);
     const unknownDoc = yield* flipped(OwnerDocs.get([mate], { orgId, key: "D-99" }));
     assert.deepStrictEqual(
@@ -7312,7 +7315,9 @@ const gatedWorkSearch = (indexed: boolean, text: string) =>
     Effect.gen(function* () {
       yield* bookingList();
       const sql = yield* SqlClient.SqlClient;
-      yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE org_id = ${orgId} AND person_id = ${mateId}`;
+      // Clients and Files on: her project's client, and the doc filed under it, are hers to find.
+      yield* sql`UPDATE kin_people SET sees_clients = 1, sees_docs = 1
+        WHERE org_id = ${orgId} AND person_id = ${mateId}`;
       const client = yield* ownerTask("Juniper Cold Chain", {
         list: "clients",
         notes: "Copper almanac",

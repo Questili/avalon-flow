@@ -22,7 +22,7 @@ const hostWith = (connected: boolean): KinHost => ({
 
 vi.mock(import("./useKinPlaces"), () => ({
   useKinDestinations: (() => ({
-    destinations: ["chats", "tasks", "money", "clients", "docs"],
+    destinations: ["chats", "tasks", "money", "clients", "files"],
     known: true,
   })) as never,
 }));
@@ -37,7 +37,7 @@ vi.mock(import("./useKinHost"), async (importOriginal) => {
 });
 vi.mock(import("./kinPlacesAtom"), async (importOriginal) => {
   const places = Atom.make({
-    destinations: ["chats", "tasks", "money", "clients", "docs"] as const,
+    destinations: ["chats", "tasks", "money", "clients", "files"] as const,
     answered: true,
   });
   return { ...(await importOriginal()), kinPlacesAtom: () => places };
@@ -92,7 +92,7 @@ describe("KinNav in a narrow window", () => {
       [...nav.element().querySelectorAll("[data-kin-destination]")].map((link) =>
         link.getAttribute("data-kin-destination"),
       ),
-    ).toEqual(["chats", "tasks", "money", "clients", "docs"]);
+    ).toEqual(["chats", "tasks", "money", "clients", "files"]);
     await expect.element(nav.getByLabelText("2 unread")).toBeVisible();
     await expect.element(nav.getByLabelText("3 need you")).toBeVisible();
 
@@ -101,7 +101,7 @@ describe("KinNav in a narrow window", () => {
     await vi.waitFor(() => expect(sheetShown()).toBe(false));
 
     await userEvent.keyboard("{Meta>}{Control>}5{/Control}{/Meta}");
-    await vi.waitFor(() => expect(pathname()).toBe(placesPath("docs")));
+    await vi.waitFor(() => expect(pathname()).toBe(placesPath("files")));
     await vi.waitFor(() => expect(sheetShown()).toBe(false));
   });
 
@@ -116,7 +116,7 @@ describe("KinNav in a narrow window", () => {
           <SidebarTrigger />
         </SidebarProvider>
       </AppAtomRegistryProvider>,
-      { router: placesPath("docs") },
+      { router: placesPath("files") },
     );
     await userEvent.click(screen.getByRole("button", { name: "Toggle Sidebar" }));
     const nav = page.getByRole("navigation", { name: "Avalon Flow" });

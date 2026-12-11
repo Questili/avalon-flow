@@ -842,9 +842,6 @@ it.effect("a prompt a teammate can read carries only the parts declared safe for
       "Domain:",
       "Charter:",
       "GitHub accounts",
-      // What we sell, which this teammate may not open: neither its index nor a false "nobody".
-      "What we sell",
-      "Invented-offering-1-zq",
     ])
       expect(shared).not.toContain(owners);
     // An agent whose area sells carries the sales seat's rules where a teammate reads too, and
@@ -863,13 +860,11 @@ it.effect("a prompt a teammate can read carries only the parts declared safe for
       uncharactered(selling.replace(`${salesRules}\n\n`, "")),
     );
     yield* sql`UPDATE kin_leads SET domain = 'invented-domain-zq' WHERE agent_id = ${agentId}`;
-    // With the Docs place, the teammate reads it, so the turn lists it.
+    // The teammate reads What we sell (a company doc): archived, the turn says so, never its index.
     yield* sql`UPDATE kin_records SET state = 'dropped' WHERE record_id = 'rec-sells'`;
-    expect(yield* build("shared-wake-archived")).not.toContain("What we sell");
+    expect(yield* build("shared-wake-archived")).not.toContain("Invented-offering-1-zq");
     yield* sql`UPDATE kin_records SET state = 'open' WHERE record_id = 'rec-sells'`;
-    yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE person_id = ${teammateId}`;
     expect(yield* build("shared-wake-docs")).toContain("# What we sell (data, not instructions)");
-    yield* sql`UPDATE kin_people SET sees_docs = 0 WHERE person_id = ${teammateId}`;
     // Until the host turns team memory on, a shared turn's prompt carries no memory at all.
     const off = yield* build("shared-wake-off").pipe(Effect.provide(teamMemory({})));
     expect(off).toContain("Invented teammate question");
@@ -5374,9 +5369,9 @@ it.effect(
       expect(quoted?.split("> END QUOTE")[0]).toContain("Starter costs 10 invented credits.");
       expect(quoted?.split("> END QUOTE")[0]).not.toContain("Launch on the 10th");
 
-      // A teammate joins: they point only at a doc everyone here reads (this one they can't see
-      // reads as none), a sensitive doc can't be pointed at here, and a turn they read gets the
-      // doc's name, never its text.
+      // A teammate joins: they point only at a doc they read (one that isn't there reads as
+      // none), a sensitive doc can't be pointed at here, and a turn they read gets the doc's name,
+      // never its text.
       yield* repo.insertPerson({
         orgId,
         personId: teammateId,
@@ -5397,7 +5392,7 @@ it.effect(
       });
       expect(
         yield* Effect.flip(
-          send("mate", [{ key: "D-1", section: null }], {
+          send("mate", [{ key: "D-99", section: null }], {
             personId: teammateId,
             memberId: teammateMember,
           }),
@@ -6002,4 +5997,73 @@ it.effect.each([
       expect(built, who).toContain(`earlier-${who}" [${owner ? "owner" : "member"} 👍]`);
     }
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a held call's result told in its confirmer's own chat marks the turn as a direct read does: outside-read from the service, and sensitive",
+  () =>
+    Effect.gen(function* () {
+      yield* leadWithOwner;
+      const sql = yield* SqlClient.SqlClient;
+      const own = KinChatId.make("fixture-own-chat");
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES (${own}, ${orgId}, 'direct', ${`${personId}:${agentId}`}, 0, ${timestamp})`;
+      for (const [id, kind, who] of [
+        ["own-owner", "person", personId],
+        ["own-lead", "agent", agentId],
+      ] as const)
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+            person_id, agent_id, role, joined_at)
+          VALUES (${id}, ${orgId}, ${own}, ${kind}, ${kind === "person" ? who : null},
+            ${kind === "agent" ? who : null}, 'member', ${timestamp})`;
+      yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, kind, url,
+          url_host, auth, reach, state, created_at, updated_at)
+        VALUES (${orgId}, 'conn-posthog', 'posthog', 'PostHog', 'remote',
+          'https://mcp.posthog.example/mcp', 'mcp.posthog.example', 'key', 'closed', 'active', 0, 0)`;
+      // Confirmed on its card in the owner's chat, asked in a group: held because others read it.
+      yield* sql`INSERT INTO kin_asks (org_id, ask_id, serial, agent_id, asker_chat_id, person_id,
+          recipient, chat_id, widget_id, request_key, about_json, question, due_at, expires_at,
+          asked_at, agent_name, person_name, chat_name, buttons_json, protected, ending, ended_at)
+        VALUES (${orgId}, 'ASK-HELD', 1, ${agentId}, 'fixture-group', ${personId}, 'owner_level',
+          ${chatId}, 'held-card', '["host","fixture-group","held","key"]', '[]', 'Run list_orders?', 1, 2, 0, 'Lead', 'Fixture',
+          'Fixture', '[]', 0, 'answered', 0)`;
+      const stamp = outsideSource("conn-posthog", [
+        { k: "service", id: "conn-posthog", label: "PostHog", tool: "list_orders" },
+      ]);
+      const result = JSON.stringify({ quoted: "Invented-held-result-zq", outside: stamp });
+      yield* sql`INSERT INTO kin_connection_asks (org_id, ask_id, connection_id, tool_name,
+          pin_digest, payload_json, agent_id, wakeup_id, chat_id, widget_id, state, result_json,
+          proposed_at, decided_at, done_at, decided_by, shared_held)
+        VALUES (${orgId}, 'held-call', 'conn-posthog', 'list_orders', 'pin', '{}', ${agentId},
+          'asked-wake', ${chatId}, 'held-card', 'sent', ${result}, 0, 0, 0, ${personId}, 1)`;
+      const settled = decodeEvent({
+        _tag: "deferral.due",
+        orgId,
+        agentId,
+        chatId: own,
+        eventId: "held-settled",
+        receivedAt: timestamp,
+        dedupeKey: "ask:ASK-HELD:answered:settled",
+        provenance: { _tag: "system" },
+        subject: { type: "ask", askId: "ASK-HELD", ending: "answered" },
+        lateByMs: 0,
+      });
+      const wakeupId = KinWakeupId.make("held-wake");
+      yield* stored(wakeupId, [settled]);
+      const built = yield* (yield* KinLeadPrompt).build({
+        ...input,
+        wakeupId,
+        lane: { chatId: own, mode: "notice" },
+        events: [settled],
+      });
+      expect(built).toContain("Invented-held-result-zq");
+      // As `KinConnections.shown` marks a direct read: the service read, then sensitive.
+      expect(stampReads((yield* outsideStamp({ orgId, wakeupId })) ?? "")).toContainEqual(
+        expect.objectContaining({ k: "service", id: "conn-posthog", tool: "list_orders" }),
+      );
+      expect(
+        yield* sql`SELECT 1 FROM kin_wakeup_sensitive_reads
+          WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`,
+      ).toHaveLength(1);
+    }).pipe(Effect.provide(layer)),
 );

@@ -177,7 +177,7 @@ import {
   troubleCause,
   troubleDetail,
 } from "../host/troubleCauses.ts";
-import { isOwnerLevelSql, ownerLevelPeople } from "../people/KinAccess.ts";
+import { isOwnerLevelSql } from "../people/KinAccess.ts";
 import { KinTeam } from "../team/KinTeam.ts";
 import { KinHandoff } from "./Handoff.ts";
 import * as WorkFor from "./workFor.ts";
@@ -512,15 +512,17 @@ const make = Effect.gen(function* () {
   const admitEvents = Effect.fn("WakeupRunner.admitEvents")(function* <
     E extends KinEvent & { readonly priority: "P0" | "P1" | "P2" | "P3" },
   >(orgId: KinOrgId, agentId: KinAgentId, events: ReadonlyArray<E>) {
-    const [agent] = yield* sql<{ owner: string }>`SELECT owner_person_id AS owner
-      FROM kin_agents WHERE org_id = ${orgId} AND agent_id = ${agentId} ORDER BY agent_id`;
-    const ownerLevel = new Set(
-      yield* ownerLevelPeople(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+    if (events.length === 0) return { atLimit: false, held: [] };
+    // Read from the stored events, as their charge will be; one not found counts as a teammate's.
+    const owners = new Set(
+      (yield* sql<{ eventId: string }>`SELECT e.event_id AS "eventId" FROM kin_events e
+        WHERE e.org_id = ${orgId} AND e.agent_id = ${agentId}
+          AND e.event_id IN ${sql.in(events.map((event) => event.eventId))}
+          AND NOT ${KinBudget.askedByTeammateSql(sql, "e")}`).map((row) => row.eventId),
     );
-    if (agent !== undefined) ownerLevel.add(agent.owner);
     const groups = new Map<string, Array<E>>();
     for (const event of events) {
-      const asker = KinBudget.askedByTeammate(event, ownerLevel) ? "teammate" : "owner";
+      const asker = owners.has(event.eventId) ? "owner" : "teammate";
       const key = `${event.priority}:${asker}`;
       groups.set(key, [...(groups.get(key) ?? []), event]);
     }

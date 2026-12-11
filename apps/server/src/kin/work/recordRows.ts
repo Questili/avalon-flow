@@ -39,6 +39,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
 import { REFUSAL_WORDS } from "../refusalWords.ts";
+import { keptFileId } from "../chat/attachmentIds.ts";
 import { typedBy } from "../chat/keySent.ts";
 import { ownerLevelPeople, ownerLevelSql } from "../people/KinAccess.ts";
 import { billedParty, billingClientFromProject } from "./billTo.ts";
@@ -254,6 +255,18 @@ export const labelledNow = (sql: SqlClient.SqlClient) =>
   sql`(r.sensitive = 1 OR ${inheritedSensitive(sql, false)})`;
 
 /**
+ * Doc `r`'s file in Files, or a folder above it, is kept to the owners (`files/visibility.ts`
+ * `reachOf`): it reads as labelled to an agent's turn and a coding-agent key, as Docs' own label does.
+ */
+export const filesKeptToOwners = (sql: SqlClient.SqlClient) =>
+  // oxlint-disable-next-line t3code/kin-file-reads -- a doc's label in Files, which only narrows who reads it.
+  sql`(r.register_id = 'docs' AND EXISTS (SELECT 1 FROM kin_files kf JOIN kin_files kn
+    ON kn.org_id = kf.org_id AND (kn.file_id = kf.file_id
+      OR kn.file_id IN (SELECT value FROM json_each(kf.chain_json)))
+    WHERE kf.org_id = r.org_id AND kf.record_id = r.record_id
+      AND (kn.audience = 'owners' OR kn.owners_only = 1)))`;
+
+/**
  * What a coding-agent key never reaches: `r`'s own label, or its client's, project's or project's
  * client's, tasks included. Screens and Kin's own agents keep `sensitiveNow`.
  */
@@ -276,8 +289,9 @@ const chosenLabel = (sql: SqlClient.SqlClient, alias: string) =>
  * A list's own default label is no person's choice; Money's permission gates those lists.
  */
 export const keyWithheld = (sql: SqlClient.SqlClient) =>
-  sql`(${chosenLabel(sql, "r")} OR ${parentLabelled(sql)} OR EXISTS (SELECT 1 FROM kin_records f
-    WHERE f.org_id = r.org_id AND f.record_id = ${madeFrom(sql)} AND ${chosenLabel(sql, "f")}))`;
+  sql`(${chosenLabel(sql, "r")} OR ${parentLabelled(sql)} OR ${filesKeptToOwners(sql)}
+    OR EXISTS (SELECT 1 FROM kin_records f
+      WHERE f.org_id = r.org_id AND f.record_id = ${madeFrom(sql)} AND ${chosenLabel(sql, "f")}))`;
 
 /**
  * Whether an entry is sensitive now: its own label, or its client's, project's or project's
@@ -507,7 +521,7 @@ export const selectRecords = (sql: SqlClient.SqlClient, extra = sql``, shell = t
     pa.key AS "partyKey", pa.title AS "partyTitle", pa.category AS "partyCategory",
     pj.key AS "projectKey",
     pj.title AS "projectTitle",
-    ${inheritedSensitive(sql, shell)} AS "inheritedSensitive",
+    (${inheritedSensitive(sql, shell)} OR ${filesKeptToOwners(sql)}) AS "inheritedSensitive",
     EXISTS (SELECT 1 FROM kin_record_links l JOIN kin_workers k
         ON k.org_id = l.org_id AND k.worker_id = l.target
       WHERE l.org_id = r.org_id AND l.record_id = r.record_id AND l.kind = 'worker'
@@ -1209,17 +1223,17 @@ const definedDetail = Effect.fn("KinRecords.definedDetail")(function* (row: Reco
   });
   // A file whose chat was cleared keeps its name and type apart from any message.
   const placed = new Set(files.map((file) => file.attachmentId));
-  const rest = ids.filter((id) => !placed.has(id));
+  const rest = new Map(ids.filter((id) => !placed.has(id)).map((id) => [keptFileId(id), id]));
   const kept =
-    rest.length === 0
+    rest.size === 0
       ? []
       : yield* sql<{ id: string; name: string; mimeType: string }>`SELECT attachment_id AS id,
             name, mime_type AS "mimeType"
-          FROM kin_kept_files WHERE org_id = ${orgId} AND attachment_id IN ${sql.in(rest)}
+          FROM kin_kept_files WHERE org_id = ${orgId} AND attachment_id IN ${sql.in([...rest.keys()])}
           ORDER BY attachment_id`;
   files.push(
     ...kept.map((file): KinFileRef => ({
-      attachmentId: file.id,
+      attachmentId: rest.get(file.id) ?? file.id,
       name: file.name,
       mimeType: file.mimeType,
     })),

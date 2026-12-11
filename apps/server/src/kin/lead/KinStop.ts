@@ -1179,34 +1179,35 @@ const LIVE_RUN_STATUSES: ReadonlyArray<string> = [
 ];
 /**
  * The threads a pause stops and counts, as `owned(thread_id, agent_id)`: agents', running tidy-ups',
- * open sessions', and an ended tidy-up or session with a live run under it, found upward from live
- * runs through the app's own tasks only (as the stop walks); a task's held run keeps none.
+ * open sessions', and an ended tidy-up or session with a live run on it or under it through the
+ * app's own tasks only (as the stop walks); a task's held run keeps none.
  */
 const ownedThreads = (sql: SqlClient.SqlClient, orgId: KinOrgId) => sql`
-  live_task_up(thread_id) AS (
-    SELECT t.thread_id FROM orchestration_v2_projection_runs r
-      JOIN orchestration_v2_projection_subagents t ON t.child_thread_id = r.thread_id
-    WHERE t.origin = 'app_owned' AND r.status IN ${sql.in(LIVE_RUN_STATUSES)}
-      AND NOT (r.status = 'queued' AND json_extract(r.payload_json, '$.queueHeld') IS 1)
-    UNION SELECT t.thread_id FROM live_task_up
-      JOIN orchestration_v2_projection_subagents t ON t.child_thread_id = live_task_up.thread_id
-    WHERE t.origin = 'app_owned'
+  down(root, thread_id) AS (
+    SELECT thread_id, thread_id FROM kin_dream_runs WHERE org_id = ${orgId} AND thread_id IS NOT NULL
+    UNION SELECT thread_id, thread_id FROM kin_agent_threads WHERE org_id = ${orgId}
+    UNION SELECT down.root, t.child_thread_id FROM down
+      JOIN orchestration_v2_projection_subagents t ON t.thread_id = down.thread_id
+    WHERE t.child_thread_id IS NOT NULL AND t.origin = 'app_owned'
   ),
-  live_up(thread_id) AS (
-    SELECT thread_id FROM orchestration_v2_projection_runs WHERE status IN ${sql.in(LIVE_RUN_STATUSES)}
-    UNION SELECT thread_id FROM live_task_up
+  live_root(thread_id) AS (
+    SELECT down.root FROM down
+      JOIN orchestration_v2_projection_runs r ON r.thread_id = down.thread_id
+    WHERE r.status IN ${sql.in(LIVE_RUN_STATUSES)}
+      AND NOT (down.thread_id <> down.root AND r.status = 'queued'
+        AND json_extract(r.payload_json, '$.queueHeld') IS 1)
   ),
   owned(thread_id, agent_id) AS (
     SELECT thread_id, agent_id FROM kin_leads WHERE org_id = ${orgId} AND thread_id IS NOT NULL
     UNION SELECT thread_id, NULL FROM kin_dream_runs WHERE org_id = ${orgId} AND thread_id IS NOT NULL
-      AND (status = 'running' OR thread_id IN (SELECT thread_id FROM live_up))
+      AND (status = 'running' OR thread_id IN (SELECT thread_id FROM live_root))
     UNION SELECT thread_id, agent_id FROM kin_agent_threads WHERE org_id = ${orgId}
-      AND (ended_at IS NULL OR thread_id IN (SELECT thread_id FROM live_up))
+      AND (ended_at IS NULL OR thread_id IN (SELECT thread_id FROM live_root))
   )`;
 type ThreadRuns = Pick<OrchestrationV2ThreadProjection, "thread" | "runs">;
 /**
  * Interrupts each of the thread's live runs, newest first so a queued one can't start behind the
- * stop, then stops its delegated tasks.
+ * stop, then stops its delegated tasks, even when a run's stop failed.
  */
 const stopThreadTree = Effect.fn("KinStop.stopThreadTree")(function* (
   threads: ThreadManagement.ThreadManagementService["Service"],
@@ -1218,19 +1219,26 @@ const stopThreadTree = Effect.fn("KinStop.stopThreadTree")(function* (
   },
 ) {
   const { projection, reason } = input;
-  for (const run of projection.runs.filter(isLive).toReversed())
-    yield* threads.interruptThread({
-      projectId: projection.thread.projectId,
-      threadId: projection.thread.id,
-      runId: run.id,
-      commandId: input.runCommandId(run.id),
-      reason,
-    });
-  yield* threads.stopDelegatedTasks({
-    threadId: projection.thread.id,
-    commandId: input.tasksCommandId,
-    reason,
-  });
+  const runs = yield* Effect.forEach(projection.runs.filter(isLive).toReversed(), (run) =>
+    threads
+      .interruptThread({
+        projectId: projection.thread.projectId,
+        threadId: projection.thread.id,
+        runId: run.id,
+        commandId: input.runCommandId(run.id),
+        reason,
+      })
+      .pipe(Effect.exit),
+  );
+  const tasks = yield* threads
+    .stopDelegatedTasks({ threadId: projection.thread.id, commandId: input.tasksCommandId, reason })
+    .pipe(Effect.exit);
+  const failures = [
+    ...runs.flatMap((exit) => (Exit.isFailure(exit) ? [exit.cause] : [])),
+    ...(Exit.isFailure(tasks) ? [tasks.cause] : []),
+  ];
+  if (failures.length > 0)
+    return yield* Effect.failCause(failures.reduce((all, next) => Cause.combine(all, next)));
 });
 
 export const isMissingThread = (error: { readonly _tag: string; readonly cause?: unknown }) =>
