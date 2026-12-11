@@ -218,7 +218,6 @@ import {
   kinChatQuiet,
   type KinChatPeers,
 } from "@t3tools/client-runtime/kin/kinChatQuiet";
-import { sameKinFeedDisplay } from "@t3tools/client-runtime/kin/kinFeedDisplay";
 import { kinMentionNames, type KinMentionName } from "@t3tools/client-runtime/kin/kinMentions";
 import { kinAskInPlace } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import { kinLatestOwnMessage, kinSeenByMembers } from "@t3tools/client-runtime/kin/kinSeenBy";
@@ -864,60 +863,6 @@ const NO_PRESENCE: ReadonlyArray<KinPresence> = [];
 const NO_TARGETS: ReadonlyArray<KinMentionTarget> = [];
 const NO_MENTION_NAMES: ReadonlyArray<KinMentionName> = [];
 
-type KinFeedRowsInput = Parameters<typeof kinChatFeedRows>[0];
-type KinFeedRowsResult = ReturnType<typeof kinChatFeedRows>;
-
-const sameEntries = <K, V>(
-  a: ReadonlyMap<K, V> | ReadonlySet<K> | undefined,
-  b: ReadonlyMap<K, V> | ReadonlySet<K> | undefined,
-) => {
-  if (a === b) return true;
-  if (a === undefined || b === undefined || a.size !== b.size) return false;
-  for (const [key, value] of a.entries())
-    if (!b.has(key) || (b instanceof Map && b.get(key) !== value)) return false;
-  return true;
-};
-
-const sameViewer = (a: KinFeedViewer, b: KinFeedViewer) =>
-  a === b ||
-  (a.personId === b.personId &&
-    a.firstName === b.firstName &&
-    sameEntries(a.agentNames, b.agentNames) &&
-    sameEntries(a.retiredAgents, b.retiredAgents) &&
-    sameEntries(a.memberNames, b.memberNames));
-
-function sameFeedRowsInput(a: KinFeedRowsInput, b: KinFeedRowsInput): boolean {
-  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
-  for (const key of keys) {
-    const x: unknown = Reflect.get(a, key);
-    const y: unknown = Reflect.get(b, key);
-    if (x === y) continue;
-    if (key === "viewer" && sameViewer(a.viewer, b.viewer)) continue;
-    if (x instanceof Date && y instanceof Date && x.getTime() === y.getTime()) continue;
-    return false;
-  }
-  return true;
-}
-
-/**
- * Memoizes `kinChatFeedRows` across scroll/follow and unrelated renders, and keeps the previous
- * `display` map reference whenever row display metadata is unchanged.
- */
-function useKinFeedRowsKept(input: KinFeedRowsInput): KinFeedRowsResult {
-  const [kept, setKept] = useState<{
-    readonly input: KinFeedRowsInput;
-    readonly feed: KinFeedRowsResult;
-  } | null>(null);
-  if (kept !== null && sameFeedRowsInput(kept.input, input)) return kept.feed;
-  const next = kinChatFeedRows(input);
-  const feed =
-    kept !== null && sameKinFeedDisplay(kept.feed.display, next.display)
-      ? { ...next, display: kept.feed.display }
-      : next;
-  setKept({ input, feed });
-  return feed;
-}
-
 function KinChatFeed(props: {
   readonly orgId: string;
   readonly title: string;
@@ -1050,7 +995,7 @@ function KinChatFeed(props: {
   const [heldCut, setHeldCut] = useState<KinRecentCut | null>(null);
   const recentCut = kinRecentCut(heldCut, dayStart, live.messages);
   if (recentCut !== heldCut) setHeldCut(recentCut);
-  const feed = useKinFeedRowsKept({
+  const feed = kinChatFeedRows({
     chatId: props.chatId,
     live,
     earlier: paging.earlier,
@@ -1742,15 +1687,6 @@ function KinChatFeed(props: {
       ))
     : null;
 
-  const extraData = [
-    marked,
-    streamed.widgets,
-    streamed.reactions,
-    canReact,
-    display,
-    hints,
-  ] as const;
-
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <div className="relative flex min-h-0 flex-1 flex-col">
@@ -1776,7 +1712,7 @@ function KinChatFeed(props: {
             )
           }
           // Both reach rows only through renderItem, which the list doesn't watch.
-          extraData={extraData}
+          extraData={[marked, streamed.widgets, streamed.reactions, canReact, display, hints]}
           estimatedItemSize={72}
           recycleItems={false}
           alignItemsAtEnd

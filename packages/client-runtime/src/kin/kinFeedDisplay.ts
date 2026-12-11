@@ -72,18 +72,3 @@ export function kinFeedDisplay(input: {
   }
   return display;
 }
-
-/** Whether two row display maps carry identical visibility and headings for every row key. */
-export function sameKinFeedDisplay(
-  a: ReadonlyMap<string, KinRowDisplay>,
-  b: ReadonlyMap<string, KinRowDisplay>,
-): boolean {
-  if (a === b) return true;
-  if (a.size !== b.size) return false;
-  for (const [key, value] of a) {
-    const other = b.get(key);
-    if (other === undefined || other.hidden !== value.hidden || other.head !== value.head)
-      return false;
-  }
-  return true;
-}

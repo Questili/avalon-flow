@@ -1,7 +1,7 @@
 import type { KinFeedRow } from "./kinChatFeed.ts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinFeedDisplay, sameKinFeedDisplay } from "./kinFeedDisplay.ts";
+import { kinFeedDisplay } from "./kinFeedDisplay.ts";
 
 function message(
   key: string,
@@ -82,19 +82,5 @@ describe("kinFeedDisplay", () => {
       notice("n3", "Tech lead stopped partway."),
     ]);
     expect(shown.map((row) => row?.hidden)).toEqual([true, undefined, undefined]);
-  });
-
-  it("treats display maps with identical row headings and visibility as equal across draft changes", () => {
-    const base = [message("a", 1, { own: true }), message("b", 1)];
-    const withDraft: ReadonlyArray<KinFeedRow> = [
-      ...base,
-      { type: "draft", key: "reply:d1", draft: { draftId: "d1" } } as never,
-    ];
-    const formatTime = (iso: string) => iso.slice(11, 16);
-    const first = kinFeedDisplay({ rows: base, direct: true, formatTime });
-    const second = kinFeedDisplay({ rows: withDraft, direct: true, formatTime });
-    const changed = kinFeedDisplay({ rows: base, direct: false, formatTime });
-    expect(sameKinFeedDisplay(first, second)).toBe(true);
-    expect(sameKinFeedDisplay(first, changed)).toBe(false);
   });
 });

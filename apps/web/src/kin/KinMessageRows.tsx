@@ -69,7 +69,7 @@ import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useMessages } from "gt-react";
 import { FileTextIcon, MessagesSquareIcon, ReplyIcon, SmilePlusIcon } from "lucide-react";
-import { memo, useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { KIN_VISUAL_CARD_TYPE } from "@t3tools/shared/kinVisual";
 import { KinMarkdown } from "./KinMarkdown";
@@ -201,7 +201,8 @@ function KinDocRefs(props: {
   );
 }
 
-type KinMessageRowProps = {
+/** One message: the viewer's own sit right, others left; `head` names who and when over a group. */
+export function KinMessageRow(props: {
   readonly row: MessageRow;
   readonly head: string | null;
   /** A direct chat names nobody over a bubble, so it draws no author's face either; undefined until read. */
@@ -235,83 +236,7 @@ type KinMessageRowProps = {
   readonly mentionNames?: ReadonlyArray<KinMentionName>;
   /** Under the viewer's own latest message in a group: who has read it. */
   readonly seenBy?: ReactNode;
-};
-
-function sameMessageRow(a: MessageRow, b: MessageRow): boolean {
-  return (
-    a === b ||
-    (a.message === b.message &&
-      a.own === b.own &&
-      a.showAuthor === b.showAuthor &&
-      a.continues === b.continues &&
-      a.authorLabel === b.authorLabel &&
-      a.authorKind === b.authorKind)
-  );
-}
-
-function sameReactions(
-  a: ReadonlyArray<KinReactionChip>,
-  b: ReadonlyArray<KinReactionChip>,
-): boolean {
-  if (a === b) return true;
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    const x = a[i]!;
-    const y = b[i]!;
-    if (x.emoji !== y.emoji || x.count !== y.count || x.mine !== y.mine || x.label !== y.label)
-      return false;
-  }
-  return true;
-}
-
-function sameDeveloper(
-  a: KinMessageRowProps["developer"],
-  b: KinMessageRowProps["developer"],
-): boolean {
-  if (a === b) return true;
-  if (a == null || b == null) return false;
-  return (
-    a.chatId === b.chatId &&
-    a.hint?.wakeupId === b.hint?.wakeupId &&
-    a.hint?.messageId === b.hint?.messageId
-  );
-}
-
-function sameGroup(a: KinMessageRowProps["group"], b: KinMessageRowProps["group"]): boolean {
-  if (a === b) return true;
-  if (a === undefined || b === undefined) return false;
-  return (
-    a.question === b.question &&
-    a.tasks.length === b.tasks.length &&
-    a.tasks.every((task, index) => task === b.tasks[index])
-  );
-}
-
-function areKinMessageRowPropsEqual(prev: KinMessageRowProps, next: KinMessageRowProps): boolean {
-  return (
-    sameMessageRow(prev.row, next.row) &&
-    prev.head === next.head &&
-    prev.direct === next.direct &&
-    prev.widget === next.widget &&
-    prev.environmentId === next.environmentId &&
-    prev.orgId === next.orgId &&
-    prev.viewerPersonId === next.viewerPersonId &&
-    prev.heldFor === next.heldFor &&
-    prev.readOnly === next.readOnly &&
-    sameReactions(prev.reactions, next.reactions) &&
-    (prev.onReact === null) === (next.onReact === null) &&
-    prev.previewKey === next.previewKey &&
-    prev.firstName === next.firstName &&
-    prev.connected === next.connected &&
-    sameDeveloper(prev.developer, next.developer) &&
-    sameGroup(prev.group, next.group) &&
-    prev.mentionNames === next.mentionNames &&
-    prev.seenBy === next.seenBy
-  );
-}
-
-/** One message: the viewer's own sit right, others left; `head` names who and when over a group. */
-export const KinMessageRow = memo(function KinMessageRow(props: KinMessageRowProps) {
+}) {
   const { row, onReact } = props;
   const m = useMessages();
   const { message } = row;
@@ -326,8 +251,6 @@ export const KinMessageRow = memo(function KinMessageRow(props: KinMessageRowPro
         outsideMedia={kinMessageOutsideMedia(message)}
       />
     );
-  const createdAtTime = formatTime(message.createdAt);
-  const baseLabel = kinMessageLabel(row, createdAtTime);
   const changed = kinChangedMark(message, formatTime);
   const deleted = message.status === "deleted";
   const suggested = message.status === "suggested";
@@ -335,7 +258,6 @@ export const KinMessageRow = memo(function KinMessageRow(props: KinMessageRowPro
     deleted || message.afterReading === undefined
       ? null
       : m(kinChangedAfterReading(message.afterReading));
-  const label = afterReading === null ? baseLabel : `${baseLabel} ${afterReading}`;
   const hasBody = !deleted && message.body.trim().length > 0;
   const update = hasBody && !row.own && message.progress === true;
   const hasCard =
@@ -356,6 +278,7 @@ export const KinMessageRow = memo(function KinMessageRow(props: KinMessageRowPro
   const mine = new Set(props.reactions.flatMap((chip) => (chip.mine ? [chip.emoji] : [])));
   const canReact = onReact !== null && !deleted;
   const layout = row.own || !hasBody || update ? "bubble" : kinMessageLayout(message);
+  const label = `${kinMessageLabel(row, formatTime(message.createdAt))}${afterReading === null ? "" : ` ${afterReading}`}`;
   // A page's card is its foot, across the page's width.
   const onPage = hasBubble && layout !== "bubble";
   const card =
@@ -556,7 +479,7 @@ export const KinMessageRow = memo(function KinMessageRow(props: KinMessageRowPro
       </div>
     </KinOutsideMediaPlaceContext>
   );
-}, areKinMessageRowPropsEqual);
+}
 
 /** A private ask drawn where its group line is, read once from the host for the asked person. */
 export function KinAskInPlaceCard(props: {
