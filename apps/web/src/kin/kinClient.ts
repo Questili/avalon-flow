@@ -11,8 +11,8 @@ const kin = makeKinClient(connectionAtomRuntime, appAtomRegistry, {
   // Lazy: the outbox sends through this client.
   onOrgs: (environmentId, result) =>
     Effect.promise(() =>
-      import("./kinOutbox").then((outbox) =>
-        outbox.syncKinOutboxIdentity(environmentId, kinOutboxIdentity(result) ?? null),
+      import("./kinSessionEnd").then((ends) =>
+        ends.syncKinOutboxIdentity(environmentId, kinOutboxIdentity(result) ?? null),
       ),
     ),
 });

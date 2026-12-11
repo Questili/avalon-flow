@@ -2,8 +2,8 @@ import { KIN_OUTSIDE_MEDIA_COPY } from "@t3tools/client-runtime/kin/kinOutsideMe
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { type ReactNode, useContext, useState } from "react";
-import { Alert } from "react-native";
 
+import * as Dialog from "../../../components/ui/Dialog";
 import { FilePreviewModal } from "../../../components/ui/FilePreviewModal";
 import type { FilePreviewSource } from "../../../components/ui/FilePreviewModal.types";
 import type {
@@ -62,7 +62,7 @@ export function useKinRemoteImages(
             if (!outside(href)) return open(href);
             const own = (await inline(href)).uri;
             if (own !== "") return show(href, own);
-            Alert.alert(gt`Open this address?`, kinOutsideAddress(href), [
+            Dialog.alert(gt`Open this address?`, kinOutsideAddress(href), [
               { text: gt`Cancel`, style: "cancel" },
               {
                 text: m(KIN_OUTSIDE_MEDIA_COPY.load.image),

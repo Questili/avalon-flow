@@ -14,6 +14,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinCheckIns";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_SCHEDULED } from "@t3tools/client-runtime/kin/kinScheduled";
+import { kinFormTyped } from "@t3tools/client-runtime/kin/kinWorkForms";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, KinBrief, KinCheckInsResult, KinOrgId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -26,7 +27,11 @@ import { ListSection } from "../../components/ui/ListSection";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsRow } from "../settings/components/SettingsRow";
 import { SettingsSection } from "../settings/components/SettingsSection";
-import { KinWorkLoading, KinWorkToggleRow } from "./components/KinWorkPieces";
+import {
+  KinWorkLoading,
+  KinWorkToggleRow,
+  useKinAskBeforeDiscard,
+} from "./components/KinWorkPieces";
 import { KinCheckInRows, KinClockRow, useCheckIns } from "./KinCheckIns";
 import { FormMessage, FormShell, NO_LINK, targetOf } from "./KinWorkFormScreens";
 import { kinClient, refreshKinBriefs } from "./state/kinClient";
@@ -170,6 +175,7 @@ function BriefForm(
   const [draft, setDraft] = useState(props.brief);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const leave = useKinAskBeforeDiscard(kinFormTyped(opened, draft));
   const invalid = kinBriefProblem(draft);
   const fields = kinBriefSheetFields({ brief: draft });
   const send = async () => {
@@ -184,7 +190,10 @@ function BriefForm(
     props.refresh();
     if (AsyncResult.isFailure(done))
       setProblem(kinFailureText(squashAtomCommandFailure(done), KIN_BRIEFS.failed));
-    else navigation.goBack();
+    else {
+      leave();
+      navigation.goBack();
+    }
   };
   return (
     <FormShell
@@ -228,7 +237,7 @@ function BriefForm(
                   ...draft,
                   days: draft.days.includes(day)
                     ? draft.days.filter((each) => each !== day)
-                    : [...draft.days, day],
+                    : [...draft.days, day].sort((a, b) => a - b),
                 })
               }
             />

@@ -15,6 +15,7 @@ import {
   ThreadId,
   type KinPartyPage,
 } from "@t3tools/contracts";
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -107,6 +108,7 @@ const seed = Effect.gen(function* () {
       (${zoyaId}, ${orgId}, 'zoya', 'Zoya', ${stamp}, NULL, 1),
       (${arjunId}, ${orgId}, 'arjun', 'Arjun', ${stamp}, NULL, 1),
       (${devId}, ${orgId}, 'dev', 'Dev', ${stamp}, NULL, 0)`;
+  yield* scopesNamed(orgId);
   yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
     VALUES ('s-cora', ${orgId}, ${coraId}, 0), ('s-zoya', ${orgId}, ${zoyaId}, 0),
       ('s-arjun', ${orgId}, ${arjunId}, 0), ('s-dev', ${orgId}, ${devId}, 0)`;
@@ -395,6 +397,7 @@ it.effect(
       });
       // Arjun leaves: a new one goes to the owner; Zoya, back on it, takes Rhea's held ones.
       yield* sql`UPDATE kin_people SET removed_at = ${NOW} WHERE person_id = ${arjunId}`;
+      yield* scopesNamed(orgId);
       assert.deepStrictEqual(
         (yield* theirs("Invented after Arjun", corran)).owner,
         asPrincipal(rheaId),

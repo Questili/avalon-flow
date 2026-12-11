@@ -41,12 +41,6 @@ jobs:
         with:
           task-cache-read-token: ${{ secrets.T3_TASK_CACHE_READ_TOKEN }}
 
-      - name: Setup Java
-        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
-        with:
-          distribution: temurin
-          java-version: 21
-
       # A pull request is checked against the branch it merges into; a push against the previous main tip.
       - name: Resolve base
         id: base
@@ -63,23 +57,46 @@ jobs:
 
       # A model whose covered code changed only gets a reminder to re-confirm it, which fails nothing.
       # The list is taken on its own so a failed selection fails the job instead of running nothing.
-      - name: Kin models
+      - name: Select Kin models
+        id: models
         env:
           BASE: ${{ steps.base.outputs.ref }}
         run: |
-          if ! models=$(node --input-type=module <<'JS'
+          if ! info=$(node --input-type=module <<'JS'
             import * as ChildProcess from "node:child_process";
-            import { modelsFor, modelsToReconfirm } from "./scripts/kin-model.ts";
+            import { TLC_SHA256, TLC_VERSION, modelsFor, modelsToReconfirm } from "./scripts/kin-model.ts";
             const files = ChildProcess.execFileSync("git", ["diff", "--name-only", "--no-renames", process.env.BASE], { encoding: "utf8" }).split("\n").filter(Boolean);
             for (const name of modelsToReconfirm(files))
               console.error(`::notice::kin model ${name}: covered code changed, the model did not; re-confirm it against the change (verification/kin/${name}/README.md)`);
-            console.log(modelsFor(files).join(" "));
+            console.log(`models=${modelsFor(files).join(" ")}`);
+            console.log(`tlc_version=${TLC_VERSION}`);
+            console.log(`tlc_sha256=${TLC_SHA256}`);
           JS
           ); then
             echo "::error::Could not work out which Kin models to run"
             exit 1
           fi
-          printf '%s\n' "$models" | xargs -r -n 1 -P 2 node scripts/kin-model.ts
+          printf '%s\n' "$info" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Java
+        if: steps.models.outputs.models != ''
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Cache TLC
+        if: steps.models.outputs.models != ''
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/kin-model
+          key: kin-tlc-${{ steps.models.outputs.tlc_version }}-${{ steps.models.outputs.tlc_sha256 }}
+
+      - name: Kin models
+        if: steps.models.outputs.models != ''
+        env:
+          MODELS: ${{ steps.models.outputs.models }}
+        run: printf '%s\n' "$MODELS" | xargs -r -n 1 -P 2 node scripts/kin-model.ts
 
   host-setup:
     name: Host fence setup
@@ -236,7 +253,25 @@ jobs:
       - name: Setup Vite+
         uses: ./.github/actions/setup-ci-deps
         with:
-          task-cache-read-token: ${{ secrets.T3_TASK_CACHE_READ_TOKEN }}
+          install: "false"
+
+      # Every model, even after one misses a variant, then fail if any did. No list, or an empty one,
+      # fails too: a broken import would otherwise run nothing and pass.
+      - name: Resolve Kin models
+        id: models
+        run: |
+          if ! info=$(node --input-type=module -e '
+            import { MODEL_COVERS, TLC_SHA256, TLC_VERSION } from "./scripts/kin-model.ts";
+            const models = Object.keys(MODEL_COVERS).join(" ");
+            if (!models) process.exit(1);
+            console.log(`models=${models}`);
+            console.log(`tlc_version=${TLC_VERSION}`);
+            console.log(`tlc_sha256=${TLC_SHA256}`);
+          '); then
+            echo "::error::Could not list the Kin models"
+            exit 1
+          fi
+          printf '%s\n' "$info" >> "$GITHUB_OUTPUT"
 
       - name: Setup Java
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
@@ -244,19 +279,22 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      # Every model, even after one misses a variant, then fail if any did. No list, or an empty one,
-      # fails too: a broken import would otherwise run nothing and pass.
+      - name: Cache TLC
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/kin-model
+          key: kin-tlc-${{ steps.models.outputs.tlc_version }}-${{ steps.models.outputs.tlc_sha256 }}
+
       - name: Kin models --variants
+        env:
+          MODELS: ${{ steps.models.outputs.models }}
         run: |
-          if ! models=$(node --input-type=module -e '
-            import { MODEL_COVERS } from "./scripts/kin-model.ts";
-            console.log(Object.keys(MODEL_COVERS).join(" "));
-          ') || [ -z "$models" ]; then
+          if [ -z "$MODELS" ]; then
             echo "::error::Could not list the Kin models"
             exit 1
           fi
           failed=""
-          for model in $models; do
+          for model in $MODELS; do
             node scripts/kin-model.ts "$model" --variants || failed="$failed $model"
           done
           if [ -n "$failed" ]; then
@@ -279,7 +317,7 @@ jobs:
       - name: Setup Vite+
         uses: ./.github/actions/setup-ci-deps
         with:
-          task-cache-read-token: ${{ secrets.T3_TASK_CACHE_READ_TOKEN }}
+          install-args: --filter=t3...
 
       - name: Wire budget at scale
         env:

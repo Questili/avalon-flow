@@ -102,43 +102,111 @@ const errnoCode = (cause: unknown): string | undefined =>
     ? cause.code
     : undefined;
 
+type PathReason = SandboxInvalidPathError["reason"];
+
+const splitVirtualPath = (virtualPath: string): ReadonlyArray<string> | PathReason => {
+  if (virtualPath.length === 0) return "empty";
+  if (virtualPath.includes("\0")) return "null_byte";
+  if (virtualPath.includes("\\")) return "backslash";
+  if (virtualPath.startsWith("/") || /^[A-Za-z]:/.test(virtualPath)) return "absolute";
+  if (/\p{Cc}/u.test(virtualPath)) return "control_char";
+  const segments = virtualPath.split("/");
+  if (segments.length > MAX_DEPTH) return "too_deep";
+  for (const segment of segments) {
+    if (segment.length === 0) return "empty_segment";
+    if (segment === "." || segment === "..") return "dot_segment";
+    if (Buffer.byteLength(segment, "utf8") > SEGMENT_BYTES) return "segment_too_long";
+  }
+  return segments;
+};
+
 const parseVirtualPath = (
   virtualPath: string,
 ): Effect.Effect<ReadonlyArray<string>, SandboxInvalidPathError> => {
-  if (virtualPath.length === 0) {
-    return Effect.fail(new SandboxInvalidPathError({ virtualPath, reason: "empty" }));
-  }
-  if (virtualPath.includes("\0")) {
-    return Effect.fail(new SandboxInvalidPathError({ virtualPath, reason: "null_byte" }));
-  }
-  if (virtualPath.includes("\\")) {
-    return Effect.fail(new SandboxInvalidPathError({ virtualPath, reason: "backslash" }));
-  }
-  if (virtualPath.startsWith("/") || /^[A-Za-z]:/.test(virtualPath)) {
-    return Effect.fail(new SandboxInvalidPathError({ virtualPath, reason: "absolute" }));
-  }
-  if (/\p{Cc}/u.test(virtualPath)) {
-    return Effect.fail(new SandboxInvalidPathError({ virtualPath, reason: "control_char" }));
-  }
+  const segments = splitVirtualPath(virtualPath);
+  return typeof segments === "string"
+    ? Effect.fail(new SandboxInvalidPathError({ virtualPath, reason: segments }))
+    : Effect.succeed(segments);
+};
 
-  const segments = virtualPath.split("/");
-  if (segments.length > MAX_DEPTH) {
-    return Effect.fail(new SandboxInvalidPathError({ virtualPath, reason: "too_deep" }));
-  }
+// The folded names already taken in one sandbox: a file key, or a folder key with its raw spelling.
+const pathIndex = () => {
+  const fileKeys = new Map<string, string>();
+  const dirKeys = new Map<string, { readonly rawPrefix: string; readonly virtualPath: string }>();
+  const collisionOf = (
+    virtualPath: string,
+    segments: ReadonlyArray<string>,
+  ): SandboxPathCollisionError | undefined => {
+    const folded = segments.map(nameKey);
+    for (let i = 0; i < folded.length - 1; i += 1) {
+      const dirKey = folded.slice(0, i + 1).join("/");
+      const existingFile = fileKeys.get(dirKey);
+      if (existingFile !== undefined)
+        return new SandboxPathCollisionError({
+          virtualPath,
+          collidingPath: existingFile,
+          kind: "file_dir_conflict",
+        });
+      const existingDir = dirKeys.get(dirKey);
+      if (existingDir !== undefined && existingDir.rawPrefix !== segments.slice(0, i + 1).join("/"))
+        return new SandboxPathCollisionError({
+          virtualPath,
+          collidingPath: existingDir.virtualPath,
+          kind: "dir_case_mismatch",
+        });
+    }
+    const fileKey = folded.join("/");
+    const existingFile = fileKeys.get(fileKey);
+    if (existingFile !== undefined)
+      return new SandboxPathCollisionError({
+        virtualPath,
+        collidingPath: existingFile,
+        kind: "duplicate_file",
+      });
+    const existingDir = dirKeys.get(fileKey);
+    if (existingDir !== undefined)
+      return new SandboxPathCollisionError({
+        virtualPath,
+        collidingPath: existingDir.virtualPath,
+        kind: "file_dir_conflict",
+      });
+    return undefined;
+  };
+  const claim = (virtualPath: string, segments: ReadonlyArray<string>) => {
+    const folded = segments.map(nameKey);
+    for (let i = 0; i < folded.length - 1; i += 1) {
+      const dirKey = folded.slice(0, i + 1).join("/");
+      if (!dirKeys.has(dirKey))
+        dirKeys.set(dirKey, { rawPrefix: segments.slice(0, i + 1).join("/"), virtualPath });
+    }
+    fileKeys.set(folded.join("/"), virtualPath);
+  };
+  return { collisionOf, claim };
+};
 
-  for (const segment of segments) {
-    if (segment.length === 0) {
-      return Effect.fail(new SandboxInvalidPathError({ virtualPath, reason: "empty_segment" }));
+/**
+ * Splits entries into those that can share one sandbox and those whose path collides with an
+ * earlier one once case and accents are folded, so a caller can leave those out instead of
+ * failing the whole folder. Invalid paths stay with `kept` and fail in `materialize`.
+ */
+export const withoutCollisions = <E extends SandboxEntry>(entries: ReadonlyArray<E>) => {
+  const index = pathIndex();
+  const kept: Array<E> = [];
+  const colliding: Array<E> = [];
+  for (const entry of entries) {
+    const segments = splitVirtualPath(entry.virtualPath);
+    if (typeof segments === "string") {
+      kept.push(entry);
+      continue;
     }
-    if (segment === "." || segment === "..") {
-      return Effect.fail(new SandboxInvalidPathError({ virtualPath, reason: "dot_segment" }));
+    if (index.collisionOf(entry.virtualPath, segments) !== undefined) {
+      colliding.push(entry);
+      continue;
     }
-    if (Buffer.byteLength(segment, "utf8") > SEGMENT_BYTES) {
-      return Effect.fail(new SandboxInvalidPathError({ virtualPath, reason: "segment_too_long" }));
-    }
+    index.claim(entry.virtualPath, segments);
+    kept.push(entry);
   }
-
-  return Effect.succeed(segments);
+  return { kept, colliding };
 };
 
 // Internal validation helper covered by SandboxMaterializer.materialize span.
@@ -152,8 +220,7 @@ const validateEntries = Effect.fnUntraced(function* (
   }>,
   SandboxInvalidPathError | SandboxPathCollisionError
 > {
-  const fileKeys = new Map<string, string>();
-  const dirKeys = new Map<string, { readonly rawPrefix: string; readonly virtualPath: string }>();
+  const index = pathIndex();
   const validated: Array<{
     readonly virtualPath: string;
     readonly segments: ReadonlyArray<string>;
@@ -162,55 +229,10 @@ const validateEntries = Effect.fnUntraced(function* (
 
   for (const entry of entries) {
     const segments = yield* parseVirtualPath(entry.virtualPath);
-    const folded = segments.map(nameKey);
-
-    for (let i = 0; i < folded.length - 1; i += 1) {
-      const dirKey = folded.slice(0, i + 1).join("/");
-      const rawPrefix = segments.slice(0, i + 1).join("/");
-      const existingFile = fileKeys.get(dirKey);
-      if (existingFile !== undefined) {
-        return yield* new SandboxPathCollisionError({
-          virtualPath: entry.virtualPath,
-          collidingPath: existingFile,
-          kind: "file_dir_conflict",
-        });
-      }
-      const existingDir = dirKeys.get(dirKey);
-      if (existingDir === undefined) {
-        dirKeys.set(dirKey, { rawPrefix, virtualPath: entry.virtualPath });
-      } else if (existingDir.rawPrefix !== rawPrefix) {
-        return yield* new SandboxPathCollisionError({
-          virtualPath: entry.virtualPath,
-          collidingPath: existingDir.virtualPath,
-          kind: "dir_case_mismatch",
-        });
-      }
-    }
-
-    const fileKey = folded.join("/");
-    const existingFile = fileKeys.get(fileKey);
-    if (existingFile !== undefined) {
-      return yield* new SandboxPathCollisionError({
-        virtualPath: entry.virtualPath,
-        collidingPath: existingFile,
-        kind: "duplicate_file",
-      });
-    }
-    const existingDir = dirKeys.get(fileKey);
-    if (existingDir !== undefined) {
-      return yield* new SandboxPathCollisionError({
-        virtualPath: entry.virtualPath,
-        collidingPath: existingDir.virtualPath,
-        kind: "file_dir_conflict",
-      });
-    }
-
-    fileKeys.set(fileKey, entry.virtualPath);
-    validated.push({
-      virtualPath: entry.virtualPath,
-      segments,
-      sha256: entry.sha256,
-    });
+    const collision = index.collisionOf(entry.virtualPath, segments);
+    if (collision !== undefined) return yield* collision;
+    index.claim(entry.virtualPath, segments);
+    validated.push({ virtualPath: entry.virtualPath, segments, sha256: entry.sha256 });
   }
 
   return validated;

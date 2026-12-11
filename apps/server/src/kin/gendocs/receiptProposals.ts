@@ -15,6 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { isSqlError } from "effect/sql/SqlError";
 
 import * as KinShell from "../shell/KinShell.ts";
 import { shortHash } from "../shortHash.ts";
@@ -27,6 +28,8 @@ import { rateMoney } from "../work/statements/invoiceCredits.ts";
 import { endOfDay, issuedNumber, ownerZone } from "../work/recordRows.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { recordReceipt, standing } from "./receipts.ts";
+import { payloadHashOf } from "../operations/ActionGateway.ts";
+import * as Operations from "../operations/Operations.ts";
 
 const Received = Schema.Struct({
   key: Schema.String,
@@ -806,53 +809,99 @@ export const answerReceiptCard = Effect.fn("KinReceipts.answerCard")(function* (
     });
   const personId = KinPersonId.make(input.personId);
   const writer: Writer = { actor: { _tag: "person", personId }, via: "owner", askedBy: personId };
-  const takeBack = request.takeBack;
-  if (takeBack !== undefined) {
-    yield* (yield* KinRecords).voidPayment(input.orgId, writer, takeBack.key, takeBack.paymentId);
-    yield* decide("made", null);
-    return { _tag: "takenBack" as const, outcome: takenOutcome(shown, takeBack.key) };
-  }
-  const pay = (received: Received, money: KinMoney, part: "cash" | "tds") =>
-    payReceived(input.orgId, writer, row.proposalId, received, money, part);
-  const correct = request.correct;
-  if (correct !== undefined) {
-    const done = yield* correctPayment(input.orgId, writer, row.proposalId, correct, shown);
-    yield* decide("made", null);
-    return done;
-  }
-  const received = request.received;
-  if (received !== undefined) {
-    const cash =
-      received.amount === undefined ? undefined : yield* pay(received, received.amount, "cash");
-    const tds =
-      received.withheld === undefined ? undefined : yield* pay(received, received.withheld, "tds");
-    yield* decide("made", null);
-    return {
-      _tag: "paid" as const,
-      paymentId: cash ?? tds,
-      tdsPaymentId: tds,
-      outcome: paidOutcome(shown, received),
-    };
-  }
-  const made = yield* recordReceipt({
-    orgId: input.orgId,
-    writer,
-    paymentId: request.paymentId,
-    key: request.key,
-    advance:
-      request.advance === undefined
-        ? undefined
-        : {
-            client: request.advance.client,
-            amount: request.advance.amount,
-            receivedOn: request.advance.receivedOn,
-            originKey: `receipt:advance:proposal:${row.proposalId}`,
-          },
-    against: request.against,
-    extras: { towards: request.towards, mode: request.mode, reference: request.reference },
+  const record = Effect.gen(function* () {
+    const takeBack = request.takeBack;
+    if (takeBack !== undefined) {
+      yield* (yield* KinRecords).voidPayment(input.orgId, writer, takeBack.key, takeBack.paymentId);
+      yield* decide("made", null);
+      return { _tag: "takenBack" as const, outcome: takenOutcome(shown, takeBack.key) };
+    }
+    const pay = (received: Received, money: KinMoney, part: "cash" | "tds") =>
+      payReceived(input.orgId, writer, row.proposalId, received, money, part);
+    const correct = request.correct;
+    if (correct !== undefined) {
+      const done = yield* correctPayment(input.orgId, writer, row.proposalId, correct, shown);
+      yield* decide("made", null);
+      return done;
+    }
+    const received = request.received;
+    if (received !== undefined) {
+      const cash =
+        received.amount === undefined ? undefined : yield* pay(received, received.amount, "cash");
+      const tds =
+        received.withheld === undefined
+          ? undefined
+          : yield* pay(received, received.withheld, "tds");
+      yield* decide("made", null);
+      return {
+        _tag: "paid" as const,
+        paymentId: cash ?? tds,
+        tdsPaymentId: tds,
+        outcome: paidOutcome(shown, received),
+      };
+    }
+    const made = yield* recordReceipt({
+      orgId: input.orgId,
+      writer,
+      paymentId: request.paymentId,
+      key: request.key,
+      advance:
+        request.advance === undefined
+          ? undefined
+          : {
+              client: request.advance.client,
+              amount: request.advance.amount,
+              receivedOn: request.advance.receivedOn,
+              originKey: `receipt:advance:proposal:${row.proposalId}`,
+            },
+      against: request.against,
+      extras: { towards: request.towards, mode: request.mode, reference: request.reference },
+    });
+    yield* decide("made", made.key);
+    return { _tag: "made" as const, ...made, writer, personId, outcome: madeOutcome(made, shown) };
   });
-  yield* decide("made", made.key);
-  return { _tag: "made" as const, ...made, writer, personId, outcome: madeOutcome(made, shown) };
+  const ops = yield* Operations.resolve();
+  // One governed record of what Confirm ran, sealed over the proposal and the figures it showed,
+  // in the tap's transaction; a refused or stale tap failed above and records nothing.
+  const done = yield* ops
+    .run(
+      "money.confirm",
+      {
+        orgId: input.orgId,
+        actor: { kind: "person", personId },
+        via: `card:${input.widgetId}`,
+        tappedBy: personId,
+      },
+      {
+        target: input.widgetId,
+        args: {
+          payloadHash: yield* payloadHashOf({
+            proposalId: row.proposalId,
+            request,
+            snapshot: shown,
+          }),
+        },
+        // Typed, as a busy database is worth a retry; `Operations.run` would make it a defect.
+        execute: () =>
+          record.pipe(
+            Effect.catchIf(isSqlError, () =>
+              Effect.fail(
+                new KinChatError({
+                  reason: "unavailable",
+                  message:
+                    "Avalon Flow couldn't save that just now, so nothing was recorded. Try again.",
+                }),
+              ),
+            ),
+          ),
+      },
+    )
+    .pipe(
+      Effect.catchTags({
+        EnvironmentAuthorizationError: (error) => Effect.fail(refused(error.message)),
+      }),
+    );
+  return done.value;
 });
 
 /**

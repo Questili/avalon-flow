@@ -33,6 +33,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { liveScopes } from "../access/liveScopes.ts";
+
 import type { PendingUploadOwner } from "../../assets/AttachmentUpload.ts";
 import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
@@ -273,6 +275,8 @@ export const updateList = Effect.fn("KinMoney.updateList")(function* (
             definition_json = ${yield* encodeDefinition(next)},
             rev = rev + 1
           WHERE org_id = ${input.orgId} AND register_id = ${def.id}`;
+        // Opened to the team or closed again: its entries are where the list now puts them.
+        yield* liveScopes(sql).followListFacts(input.orgId, [def.id]);
         yield* (yield* KinRefreshObserver).touch(input.orgId, "workLists");
       }
       const stored = yield* listDef(input.orgId, def.id);

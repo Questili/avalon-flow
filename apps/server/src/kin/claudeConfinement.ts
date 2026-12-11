@@ -82,13 +82,173 @@ const gitHooks = new Set([
 const safeText = (text: string) =>
   text.length <= pathLimit && !unsafeCharacters.test(text) && !text.includes("://");
 
+const maxBraceExpansions = 256;
+const maxBraceDepth = 16;
+const extglobSyntax = /[@+*?!]\(/;
+const gitSegment = ".git";
+
+const findClosingBracket = (pattern: string, open: number): number => {
+  let i = open + 1;
+  if (i < pattern.length && (pattern[i] === "!" || pattern[i] === "^")) i++;
+  if (i < pattern.length && pattern[i] === "]") i++;
+  while (i < pattern.length) {
+    if (pattern[i] === "]") return i;
+    if (
+      pattern[i] === "[" &&
+      i + 1 < pattern.length &&
+      (pattern[i + 1] === ":" || pattern[i + 1] === "=" || pattern[i + 1] === ".")
+    ) {
+      const close = pattern.indexOf(`${pattern[i + 1]}]`, i + 2);
+      if (close !== -1) {
+        i = close + 2;
+        continue;
+      }
+    }
+    i++;
+  }
+  return -1;
+};
+
+const expandBraces = (glob: string, depth = 0): Array<string> | undefined => {
+  if (depth > maxBraceDepth) return undefined;
+  let open = -1;
+  for (let i = 0; i < glob.length; i++) {
+    const ch = glob[i];
+    if (ch === "[") {
+      const closeBracket = findClosingBracket(glob, i);
+      if (closeBracket === -1) return undefined;
+      i = closeBracket;
+    } else if (ch === "}") {
+      return undefined;
+    } else if (ch === "{") {
+      open = i;
+      break;
+    }
+  }
+  if (open === -1) return [glob];
+
+  const alternatives: Array<string> = [];
+  let braceDepth = 0;
+  let partStart = open + 1;
+  let close = -1;
+  for (let i = open; i < glob.length; i++) {
+    const ch = glob[i];
+    if (ch === "[") {
+      const closeBracket = findClosingBracket(glob, i);
+      if (closeBracket === -1) return undefined;
+      i = closeBracket;
+    } else if (ch === "{") {
+      braceDepth++;
+    } else if (ch === "}") {
+      braceDepth--;
+      if (braceDepth === 0) {
+        alternatives.push(glob.slice(partStart, i));
+        close = i;
+        break;
+      }
+    } else if (ch === "," && braceDepth === 1) {
+      alternatives.push(glob.slice(partStart, i));
+      partStart = i + 1;
+    }
+  }
+  if (close === -1) return undefined;
+
+  const prefix = glob.slice(0, open);
+  const suffixes = expandBraces(glob.slice(close + 1), depth + 1);
+  if (suffixes === undefined) return undefined;
+
+  const results: Array<string> = [];
+  for (const alternative of alternatives) {
+    const expandedAlternatives = expandBraces(alternative, depth + 1);
+    if (expandedAlternatives === undefined) return undefined;
+    for (const part of expandedAlternatives) {
+      for (const suffix of suffixes) {
+        results.push(`${prefix}${part}${suffix}`);
+        if (results.length > maxBraceExpansions) return undefined;
+      }
+    }
+  }
+  return results;
+};
+
+const matchCharClass = (body: string, ch: string): boolean => {
+  let negated = false;
+  let i = 0;
+  if (body[0] === "!" || body[0] === "^") {
+    negated = true;
+    i = 1;
+  }
+  let matched = false;
+  const code = ch.charCodeAt(0);
+  while (i < body.length) {
+    if (
+      body[i] === "[" &&
+      i + 1 < body.length &&
+      (body[i + 1] === ":" || body[i + 1] === "=" || body[i + 1] === ".")
+    ) {
+      const close = body.indexOf(`${body[i + 1]}]`, i + 2);
+      if (close !== -1) return true;
+    }
+    const start = body[i]!;
+    if (i + 2 < body.length && body[i + 1] === "-") {
+      const end = body[i + 2]!;
+      const lo = start.charCodeAt(0);
+      const hi = end.charCodeAt(0);
+      if (code >= Math.min(lo, hi) && code <= Math.max(lo, hi)) matched = true;
+      i += 3;
+    } else {
+      if (ch === start) matched = true;
+      i++;
+    }
+  }
+  return negated ? !matched : matched;
+};
+
+const matchesGitSegment = (segment: string): boolean => {
+  if (segment === "*" || segment === "**") return false;
+  let dp = [true, false, false, false, false];
+  for (let i = 0; i < segment.length; i++) {
+    const ch = segment[i]!;
+    if (ch === "*") {
+      for (let j = 1; j <= gitSegment.length; j++) {
+        if (dp[j - 1]) dp[j] = true;
+      }
+      continue;
+    }
+    let pred: (target: string) => boolean;
+    if (ch === "?") {
+      pred = () => true;
+    } else if (ch === "[") {
+      const close = findClosingBracket(segment, i);
+      if (close === -1) return true;
+      const body = segment.slice(i + 1, close);
+      pred = (target) =>
+        matchCharClass(body, target.toLowerCase()) || matchCharClass(body, target.toUpperCase());
+      i = close;
+    } else {
+      const lower = ch.toLowerCase();
+      pred = (target) => target === lower;
+    }
+    const next = [false, false, false, false, false];
+    for (let j = 0; j < gitSegment.length; j++) {
+      if (dp[j] && pred(gitSegment[j]!)) next[j + 1] = true;
+    }
+    dp = next;
+  }
+  return dp[gitSegment.length]!;
+};
+
 /** A glob stays relative to the searched directory: no root, home, parent or `.git` part. */
-const safeGlob = (glob: string) =>
-  safeText(glob) &&
-  !glob.includes("~") &&
-  !glob.includes("..") &&
-  !/(?:^|[{,])\s*\//.test(glob) &&
-  !/(?:^|[/{,])\.git(?:$|[/},])/i.test(glob);
+const safeGlob = (glob: string) => {
+  if (!safeText(glob) || glob.includes("~") || glob.includes("..") || extglobSyntax.test(glob))
+    return false;
+  const expanded = expandBraces(glob);
+  if (expanded === undefined) return false;
+  return expanded.every((pattern) => {
+    const normalized = pattern.replace(/^!+/, "");
+    return !/^\s*\//.test(normalized) && !normalized.split("/").some(matchesGitSegment);
+  });
+};
 
 /**
  * Decides one tool call. MCP tools pass unless the scope refuses them; built-in tools reach only

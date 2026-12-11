@@ -18,7 +18,7 @@ import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { ownsAgent } from "../people/KinAccess.ts";
 import * as KinSchedules from "../triggers/kinSchedules.ts";
 import { nativeTapPending } from "../triggers/nativeTap.ts";
-import { validZone } from "../triggers/quietHold.ts";
+import { validZone } from "../runtime/NotificationPolicy.ts";
 import { setWeeklyPipeline, weeklyPipelineOf } from "../work/dealStages.ts";
 import { theOwner, viewerOf } from "../work/ownerWork.ts";
 import { ownerZone } from "../work/recordRows.ts";

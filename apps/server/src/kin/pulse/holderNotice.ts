@@ -282,21 +282,21 @@ export const noticeHolder = Effect.fn("KinPulse.noticeHolder")(function* (input:
     body,
     ...(input.form === undefined ? {} : { form: input.form }),
   });
-  const posted = yield* (
-    requestedBy === undefined
-      ? post
-      : sql.withTransaction(
-          post.pipe(
-            Effect.tap(() =>
-              queuePersonPush({ orgId, chatId, personId, messageId, ...requestedBy }, chat),
-            ),
-          ),
-        )
-  ).pipe(
-    Effect.as(true),
-    Effect.catch((cause) =>
-      Effect.logWarning("Kin couldn't tell a holder", { orgId, cause }).pipe(Effect.as(false)),
-    ),
-  );
+  const posted = yield* sql
+    .withTransaction(
+      post.pipe(
+        Effect.tap(() =>
+          requestedBy === undefined
+            ? Effect.void
+            : queuePersonPush({ orgId, chatId, personId, messageId, ...requestedBy }, chat),
+        ),
+      ),
+    )
+    .pipe(
+      Effect.as(true),
+      Effect.catch((cause) =>
+        Effect.logWarning("Kin couldn't tell a holder", { orgId, cause }).pipe(Effect.as(false)),
+      ),
+    );
   return posted ? messageId : undefined;
 });

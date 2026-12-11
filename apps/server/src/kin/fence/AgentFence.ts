@@ -5,9 +5,11 @@ import {
   agentFenceFolderId,
   agentFenceLabel,
   type AgentFenceBackend,
+  type AgentFenceProviderId,
   type AgentFenceInternetPolicy,
   type AgentFenceRequest,
   type AgentFenceStatus,
+  isAgentFenceProviderId,
   type AgentScopeCommand,
   type AgentScopeShape,
 } from "@t3tools/shared/AgentScope";
@@ -74,7 +76,6 @@ export const FENCED_ENV_ALLOWLIST = {
     "ANTHROPIC_DEFAULT_HAIKU_MODEL",
     "ANTHROPIC_DEFAULT_OPUS_MODEL",
     "ANTHROPIC_DEFAULT_SONNET_MODEL",
-    "ANTHROPIC_CUSTOM_HEADERS",
     "CLAUDE_CODE_USE_BEDROCK",
     "CLAUDE_CODE_USE_VERTEX",
     "CLAUDE_CODE_USE_FOUNDRY",
@@ -203,7 +204,7 @@ export function parseProbeLines(
 
 export function selectFencedEnv(
   env: NodeJS.ProcessEnv | undefined,
-  provider: string,
+  provider: AgentFenceProviderId,
   credentials?: AgentFenceRequest["credentials"],
 ): Record<string, string> {
   const out: Record<string, string> = {};
@@ -429,6 +430,13 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
       return yield* new AgentFenceUnavailableError({
         backend: "none",
         reason: `invalid fence run id: ${input.fence.run}`,
+      });
+    }
+    // Typed at compile time, checked again here: the runner refuses any other provider.
+    if (!isAgentFenceProviderId(input.fence.provider)) {
+      return yield* new AgentFenceUnavailableError({
+        backend: "none",
+        reason: `invalid fence provider: ${String(input.fence.provider)}`,
       });
     }
 

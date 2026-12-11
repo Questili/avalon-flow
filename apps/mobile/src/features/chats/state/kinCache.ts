@@ -30,6 +30,17 @@ const encoder = new TextEncoder();
 
 // Index read-modify-writes from concurrent streams must not interleave.
 const indexLock = Semaphore.makeUnsafe(1);
+// One identity sync per host at a time across sweep and index commit, so concurrent orgs reads
+// never fire a second session end before the new person is persisted.
+const identityLocks = new Map<EnvironmentId, Semaphore.Semaphore>();
+const identityLockFor = (environmentId: EnvironmentId) => {
+  let lock = identityLocks.get(environmentId);
+  if (lock === undefined) {
+    lock = Semaphore.makeUnsafe(1);
+    identityLocks.set(environmentId, lock);
+  }
+  return lock;
+};
 
 const rowKey = (key: string) => `v${VERSION}:${key}`;
 
@@ -120,32 +131,47 @@ export const removeKinCacheEntry = Effect.fn("KinCache.remove")(function* (
 
 /**
  * Drops an environment's Kin cache when the person it maps this session to changes, so a re-paired
- * phone never shows the previous person's inbox. `null` is a host with no identity. True when the
- * person changed, or the cache could not say.
+ * phone never shows the previous person's inbox. `null` is a host with no identity. `sweep` hears
+ * whether the person changed, or the cache could not say; the new person is recorded only once it
+ * says the previous one's outbox is gone, so a failed sweep runs again on the next answer.
  */
 export const syncKinCacheIdentity = Effect.fn("KinCache.syncIdentity")(function* (
   environmentId: EnvironmentId,
   identity: string | null,
+  sweep: (changed: boolean) => Effect.Effect<boolean>,
 ) {
   const database = yield* MobileDatabase;
-  return yield* Effect.gen(function* () {
-    const index = yield* readIndex(database, environmentId);
-    if (Option.isNone(index) || index.value.identity === undefined) {
-      // Saved before the host first answered: it was this session's, so adopt it.
+  yield* Effect.gen(function* () {
+    const changed = yield* Effect.gen(function* () {
+      const index = yield* readIndex(database, environmentId);
+      if (Option.isNone(index) || index.value.identity === undefined) {
+        // Saved before the host first answered: it was this session's, so adopt it.
+        yield* writeIndex(database, environmentId, {
+          identity,
+          keys: Option.match(index, { onNone: () => [], onSome: (held) => held.keys }),
+        });
+        return false;
+      }
+      if (index.value.identity === identity) return false;
+      yield* database.clearCacheKind(environmentId, KIND);
+      yield* writeIndex(database, environmentId, { identity: index.value.identity, keys: [] });
+      return true;
+    }).pipe(
+      indexLock.withPermit,
+      Effect.catch(() => Effect.as(Effect.logWarning("Kin cache identity sync failed"), true)),
+    );
+    if (!(yield* sweep(changed)) || !changed) return;
+    yield* Effect.gen(function* () {
+      const index = yield* readIndex(database, environmentId);
       yield* writeIndex(database, environmentId, {
         identity,
         keys: Option.match(index, { onNone: () => [], onSome: (held) => held.keys }),
       });
-      return false;
-    }
-    if (index.value.identity === identity) return false;
-    yield* database.clearCacheKind(environmentId, KIND);
-    yield* writeIndex(database, environmentId, { identity, keys: [] });
-    return true;
-  }).pipe(
-    indexLock.withPermit,
-    Effect.catch(() => Effect.as(Effect.logWarning("Kin cache identity sync failed"), true)),
-  );
+    }).pipe(
+      indexLock.withPermit,
+      Effect.catch(() => Effect.logWarning("Kin cache identity sync failed")),
+    );
+  }).pipe(identityLockFor(environmentId).withPermit);
 });
 
 /** Drops an environment's whole Kin cache, as when the host is removed from this phone. */

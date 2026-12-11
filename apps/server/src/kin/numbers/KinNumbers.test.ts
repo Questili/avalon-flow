@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import { KinAgentId, KinChatError, KinOrgId, KinPersonId, KinRecordKey } from "@t3tools/contracts";
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -57,6 +58,7 @@ const goal = (number: string, fields: object) =>
         owner_id, created_by_kind, origin_key, fields_json, created_at, updated_at, confirmed)
       VALUES (${orgId}, ${number}, ${number}, ${number}, 'goals', 'agent', ${agent.agentId},
         'system', ${number}, ${stableStringify({ measure: "manual", ...fields })}, ${now}, ${now}, 1)`;
+    yield* scopesNamed(orgId);
   });
 const setup = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -64,9 +66,11 @@ const setup = Effect.gen(function* () {
   yield* sql`INSERT INTO kin_people (org_id, person_id, handle, display_name, access, created_at)
     VALUES (${orgId}, ${owner.personId}, 'rhea', 'Rhea', 'owner', '2026-11-01'),
       (${orgId}, ${member.personId}, 'meera', 'Meera', 'member', '2026-11-01')`;
+  yield* scopesNamed(orgId);
   yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
     VALUES (${orgId}, 'goals', 'Goals', 'G', 1, ${now}), (${orgId}, 'work', 'Work', 'W', 1, ${now}),
       (${orgId}, 'invoices', 'Invoices', 'INV', 0, ${now})`;
+  yield* scopesNamed(orgId);
   return sql;
 });
 
@@ -123,7 +127,9 @@ it.effect("refuses number records on targeted goals and every role sees their ow
     const sql = yield* setup;
     yield* goal("G-1", { target: "100", current: "30" });
     yield* sql`UPDATE kin_records SET team_shared = 1 WHERE org_id = ${orgId} AND key = 'G-1'`;
+    yield* scopesNamed(orgId);
     yield* sql`UPDATE kin_people SET sees_money = 1 WHERE org_id = ${orgId} AND person_id = ${member.personId}`;
+    yield* scopesNamed(orgId);
     for (const who of [owner, member]) {
       assert.include(yield* Effect.flip(Numbers.record(who, [value("G-1", "40")])), {
         reason: "invalid_state",
@@ -145,6 +151,7 @@ it.effect("refuses number records on targeted goals and every role sees their ow
       VALUES (${orgId}, 'G-1', ${day}, 1, '30', ${owner.personId}, 'Rhea', ${now})`;
     yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.current', '50')
       WHERE org_id = ${orgId} AND key = 'G-1'`;
+    yield* scopesNamed(orgId);
     for (const who of [owner, member])
       assert.strictEqual((yield* Goals.list([who], orgId)).goals[0]?.current, 50);
   }).pipe(Effect.provide(layer)),
@@ -194,8 +201,10 @@ it.effect("keeps private numbers absent and only lets members type a shared numb
       "not_found",
     );
     yield* sql`UPDATE kin_records SET team_shared = 1 WHERE org_id = ${orgId}`;
+    yield* scopesNamed(orgId);
     assert.deepStrictEqual((yield* Numbers.list(member)).numbers, []);
     yield* sql`UPDATE kin_people SET sees_money = 1 WHERE org_id = ${orgId} AND person_id = ${member.personId}`;
+    yield* scopesNamed(orgId);
     assert.deepStrictEqual(
       (yield* Numbers.list(member)).numbers.map((row) => row.key),
       ["G-1", "G-2"],
@@ -217,6 +226,9 @@ it.effect("keeps private numbers absent and only lets members type a shared numb
       (yield* Numbers.values(member, "G-1", day, day)).values[1]?.by.name,
       "Meera",
     );
+    // Kin never deletes a person; a row gone by hand takes its scope memberships with it.
+    yield* sql`DELETE FROM kin_scope_members
+      WHERE org_id = ${orgId} AND person_id = ${member.personId}`;
     yield* sql`DELETE FROM kin_people WHERE org_id = ${orgId} AND person_id = ${member.personId}`;
     assert.deepStrictEqual((yield* Numbers.values(owner, "G-1", day, day)).values[1]?.by, {
       kind: "person",
@@ -256,12 +268,14 @@ it.effect(
         yield* goal(key, { spec: stableStringify({ builtin }) });
       yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
         VALUES (${orgId}, 'clients', 'Clients', 'C', 1, ${now}), (${orgId}, 'deals', 'Deals', 'DL', 1, ${now})`;
+      yield* scopesNamed(orgId);
       yield* row("C-1", "clients", "open", null, null, null);
       yield* row("DL-1", "deals", "open", null, null, null);
       yield* row("DL-2", "deals", "done", null, null, null);
       yield* sql`UPDATE kin_records SET party_id = 'C-1',
         fields_json = '{"value":{"minor":22500,"currency":"USD"}}'
         WHERE org_id = ${orgId} AND register_id = 'deals'`;
+      yield* scopesNamed(orgId);
       const old = now - 31 * 86_400_000;
       yield* row("INV-1", "invoices", "waiting", 1299, "USD", old);
       yield* row("INV-2", "invoices", "waiting", 1234, "JPY", old);
@@ -300,7 +314,9 @@ it.effect("keeps shared computed invoice totals and counts owner-level", () =>
     yield* goal("G-1", { spec: '{"builtin":"overdue_over_30"}' });
     yield* goal("G-2", { spec: '{"count":"invoices","states":["waiting"]}' });
     yield* sql`UPDATE kin_records SET team_shared = 1 WHERE org_id = ${orgId}`;
+    yield* scopesNamed(orgId);
     yield* sql`UPDATE kin_people SET sees_money = 1 WHERE org_id = ${orgId} AND person_id = ${member.personId}`;
+    yield* scopesNamed(orgId);
     const old = now - 31 * 86_400_000;
     yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind, owner_id,
       created_by_kind, origin_key, state, amount_minor, currency, due_at, created_at, updated_at, sensitive)
@@ -308,6 +324,7 @@ it.effect("keeps shared computed invoice totals and counts owner-level", () =>
         'system', 'invoice-one', 'waiting', 1000, 'USD', ${old}, ${now}, ${now}, 0),
       (${orgId}, 'inv-two', 'invoices', 'INV-2', 'Private', 'person', ${owner.personId},
         'system', 'invoice-two', 'waiting', 70000, 'USD', ${old}, ${now}, ${now}, 1)`;
+    yield* scopesNamed(orgId);
     const revision = yield* Numbers.visibleValueRevision(member);
     // A definition can change after it acquires a value.
     yield* sql`INSERT INTO kin_number_values (org_id, record_id, as_of, seq, value,
@@ -340,6 +357,7 @@ it.effect(
       yield* goal("G-1", { source: "Invented PostHog report" });
       yield* goal("G-2", { source: "Invented report" });
       yield* sql`UPDATE kin_records SET owner_id = 'other' WHERE org_id = ${orgId} AND key = 'G-2'`;
+      yield* scopesNamed(orgId);
       const given = { ...value("G-1", "4210"), source: "PostHog DAU" };
       assert.strictEqual(
         (yield* Effect.flip(Numbers.record(agent, [given]))).message,
@@ -396,7 +414,9 @@ it.effect(
       assert.deepStrictEqual(yield* keysOf(agent), []);
       yield* sql`UPDATE kin_records SET team_shared = 1
         WHERE org_id = ${orgId} AND key IN ('G-1', 'G-3', 'G-4')`;
+      yield* scopesNamed(orgId);
       yield* sql`UPDATE kin_people SET sees_money = 1 WHERE org_id = ${orgId} AND person_id = ${member.personId}`;
+      yield* scopesNamed(orgId);
       assert.deepStrictEqual(yield* keysOf(agent), ["G-1"]);
       assert.strictEqual(
         (yield* Effect.flip(Numbers.values(agent, "G-3", day, day))).message,
@@ -423,6 +443,7 @@ it.effect("the owner level watches, shares, archives and restores a number; a me
   Effect.gen(function* () {
     const sql = yield* setup;
     yield* sql`UPDATE kin_people SET sees_money = 1 WHERE org_id = ${orgId} AND person_id = ${member.personId}`;
+    yield* scopesNamed(orgId);
     yield* goal("G-9", { target: "100" });
     const save = (input: Omit<Parameters<typeof Definitions.save>[1], "orgId">) =>
       Definitions.save([owner], { orgId, ...input });

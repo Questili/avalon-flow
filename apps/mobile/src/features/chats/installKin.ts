@@ -11,7 +11,7 @@ import { kinIntroDismissedAtom } from "./state/kinIntroDismissed";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { startKinOutbox } from "./state/kinOutboxDelivery";
 import { startKinWaiting } from "./state/kinWaitingWatcher";
-import { kinDropCompanies } from "./state/kinCompanyDrop";
+import { kinEndSessions } from "./state/kinCompanyDrop";
 import { kinHostAtom } from "./state/useKinHost";
 
 export const phoneHome = {
@@ -48,8 +48,8 @@ export function installKin(navigate: (href: string) => void): () => void {
       const host = appAtomRegistry.get(kinHostAtom);
       if (kinHome.readKinIsHome() && (host._tag !== "host" || ended.includes(host.environmentId)))
         resetToHome();
-      // What the phone held of those companies goes with the access, each awaited in turn.
-      void kinDropCompanies(ended);
+      // What the phone held of those companies goes with the access, in one pass each.
+      void kinEndSessions(ended, "removed");
     }),
   ];
   return () => {

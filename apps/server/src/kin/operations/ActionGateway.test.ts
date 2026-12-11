@@ -311,6 +311,40 @@ describe("ActionGateway", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("a confirmed mail leaves outside any write transaction, and still settles once", () =>
+    Effect.gen(function* () {
+      yield* seed();
+      const sql = yield* SqlClient.SqlClient;
+      const inTransaction = yield* Ref.make<ReadonlyArray<boolean>>([]);
+      const send = {
+        ...actions(yield* Ref.make(0)).send,
+        execute: (payload: Mail) =>
+          Effect.serviceOption(sql.transactionService).pipe(
+            Effect.flatMap((open) =>
+              Ref.update(inTransaction, (all) => [...all, open._tag === "Some"]),
+            ),
+            Effect.as(`sent to ${payload.to}`),
+          ),
+      } satisfies ActionGateway.GatewayAction<Mail, string>;
+      const gateway = yield* ActionGateway.ActionGateway;
+      const held = heldOf(yield* gateway.propose(agent, send, mail));
+      yield* gateway.confirm(tap, send, {
+        opId: held.opId,
+        payload: mail,
+        expectedPayloadHash: held.payloadHash,
+      });
+      // A person's own tap runs at once, through the same door.
+      yield* gateway.propose(tap, send, mail);
+      assert.deepStrictEqual(yield* Ref.get(inTransaction), [false, false]);
+      assert.deepStrictEqual(yield* rowOf(held.opId), {
+        status: "ok",
+        tappedBy: ownerId,
+        error: null,
+      });
+      assert.strictEqual(yield* auditCount(held.opId), 1);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect.prop(
     "any number of concurrent confirms runs the action at most once",
     [
@@ -334,6 +368,58 @@ describe("ActionGateway", () => {
         assert.strictEqual((yield* rowOf(held.opId))?.status, "ok");
       }).pipe(Effect.provide(testLayer)),
     { arbitrary: { runs: 12 } },
+  );
+
+  it.effect("a held write of Avalon Flow's own runs in one transaction, and settles once", () =>
+    Effect.gen(function* () {
+      yield* seed();
+      const sql = yield* SqlClient.SqlClient;
+      const gateway = yield* ActionGateway.ActionGateway;
+      const endings = [
+        { execute: Effect.succeed("updated"), status: "ok", error: null },
+        {
+          execute: Effect.fail(
+            new KinChatError({ reason: "unavailable", message: "Work is down." }),
+          ),
+          status: "error",
+          error: "Work is down.",
+        },
+        {
+          execute: Effect.die(new Error("boom")),
+          status: "error",
+          error: "Something went wrong while it ran.",
+        },
+      ] as const;
+      for (const ending of endings) {
+        const inTransaction = yield* Ref.make<ReadonlyArray<boolean>>([]);
+        const update: ActionGateway.GatewayAction<Mail, string, KinChatError> = {
+          name: "work.update",
+          forceHold: () => true,
+          execute: () =>
+            Effect.serviceOption(sql.transactionService).pipe(
+              Effect.flatMap((open) =>
+                Ref.update(inTransaction, (all) => [...all, open._tag === "Some"]),
+              ),
+              Effect.andThen(ending.execute),
+            ),
+        };
+        const held = heldOf(yield* gateway.propose(agent, update, mail));
+        yield* gateway
+          .confirm(tap, update, {
+            opId: held.opId,
+            payload: mail,
+            expectedPayloadHash: held.payloadHash,
+          })
+          .pipe(Effect.exit);
+        assert.deepStrictEqual(yield* Ref.get(inTransaction), [true]);
+        assert.deepStrictEqual(yield* rowOf(held.opId), {
+          status: ending.status,
+          tappedBy: ownerId,
+          error: ending.error,
+        });
+        assert.strictEqual(yield* auditCount(held.opId), 1);
+      }
+    }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect("a coding-agent key claiming a tap still only proposes", () =>
@@ -377,7 +463,7 @@ describe("ActionGateway", () => {
         for (const ending of endings) {
           const action: ActionGateway.GatewayAction<Mail, string, KinChatError> = {
             ...(transactional
-              ? { name: "mail.send" }
+              ? { name: "work.update" }
               : { name: "connection.call", operation: "mcp:conn_mail/archive" }),
             connectionOf: (payload: Mail) => payload.connectionId,
             forceHold: () => true,

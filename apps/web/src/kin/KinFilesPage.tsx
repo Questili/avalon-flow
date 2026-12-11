@@ -1112,6 +1112,7 @@ function NameDialog(props: {
   readonly onSubmit: (name: string) => Promise<string | null>;
   readonly onClose: () => void;
 }) {
+  const [initial] = useState(props.initial);
   const [name, setName] = useState(props.initial);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -1123,6 +1124,7 @@ function NameDialog(props: {
       busy={busy}
       notReady={trimmed === "" ? "" : null}
       problem={problem}
+      typed={trimmed !== initial.trim()}
       onSubmit={() => {
         const clash = props.taken(trimmed);
         if (clash !== null) return setProblem(clash);
