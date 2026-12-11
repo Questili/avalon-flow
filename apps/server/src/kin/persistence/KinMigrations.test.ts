@@ -6205,6 +6205,29 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect(
+  "let device back in round three: a database at 291_FileChains takes 292_KeptOutSince once, and again is a no-op",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runKinMigrations();
+      const column = sql<{
+        name: string;
+      }>`SELECT name FROM pragma_table_info('kin_auth_session_keys')
+        WHERE name = 'marked_at'`;
+      assert.deepStrictEqual(yield* column, [{ name: "marked_at" }]);
+      // As a host on main left it: 291 run, nothing of 292's.
+      yield* sql`ALTER TABLE kin_auth_session_keys DROP COLUMN marked_at`;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 292`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(292));
+      assert.deepStrictEqual(yield* column, [{ name: "marked_at" }]);
+      // Run again over a column that is already there, as a half-finished start would.
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 292`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(292));
+      assert.deepStrictEqual(yield* runKinMigrations(), []);
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect("K286 adds the contact address indexes once and is safe to run twice", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
