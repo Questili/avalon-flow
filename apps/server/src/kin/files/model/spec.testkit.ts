@@ -83,7 +83,6 @@ export function pairedRenames(command: Extract<Command, { op: "overlap" }>) {
 type Inverse = Readonly<{ before: Entry; after: Entry; used?: true }>;
 export class FilesModel {
   readonly entries = new Map(starting.map((entry) => [entry.id, entry]));
-  readonly versions = new Set(["First draft"]);
   docVersion = 1;
   readonly renames = new Map<Ref, Inverse>();
 
@@ -156,7 +155,6 @@ export class FilesModel {
         const made = folder(step, command.parent, name!, null);
         if (command.op === "upload") {
           this.place({ ...made, kind: "file", text: command.text }, actor, true);
-          this.versions.add(command.text);
         } else if (!this.place(made, actor)) {
           return "invalid_state";
         }
@@ -189,7 +187,6 @@ export class FilesModel {
       case "replace": {
         const brief = this.entries.get("brief")!;
         this.docVersion++;
-        this.versions.add(command.text);
         this.entries.set(brief.id, { ...brief, text: command.text });
         break;
       }

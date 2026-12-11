@@ -9,6 +9,7 @@ import {
   type KinOrgId,
   KinPersonId,
   KinWidgetId,
+  kinPrivateScopeId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -29,6 +30,7 @@ import type { LeaverPlan } from "../widgets/cardPlans.ts";
 import { handOverLeaver, LEAVER_OWNERS_ONLY, type LeaverHeld, leaverHeld } from "../work/deals.ts";
 import { isOwnerLevelSql, ownerLevel } from "./KinAccess.ts";
 import { scheduleState } from "../triggers/scheduleLive.ts";
+import { ScopedMemoryStore } from "../storage/ScopedMemoryStore.ts";
 
 /*
  * When someone who looked after clients leaves: one card for the owner level, in the owner's chat
@@ -347,6 +349,15 @@ export const leaverChatOwn = Effect.fn("KinLeaver.chatOwn")(function* (input: {
   const sql = yield* SqlClient.SqlClient;
   const repo = yield* KinChatRepository;
   const hub = yield* KinChatHub;
+  const privateScope = kinPrivateScopeId(gone.personId);
+  const memoryStore = yield* Effect.serviceOption(ScopedMemoryStore);
+  if (Option.isSome(memoryStore)) {
+    yield* memoryStore.value.deleteScope(orgId, privateScope);
+  } else {
+    yield* sql`DELETE FROM kin_memory_chunks WHERE org_id = ${orgId} AND scope_id = ${privateScope}`;
+    yield* sql`DELETE FROM kin_memory_slot_versions WHERE org_id = ${orgId} AND scope_id = ${privateScope}`;
+    yield* sql`DELETE FROM kin_memory_slots WHERE org_id = ${orgId} AND scope_id = ${privateScope}`;
+  }
   const at = DateTime.formatIso(DateTime.makeUnsafe(removedAt));
   // Open cards, and a stopped deferral's closed card still offering Start again, which can't
   // run for someone who has left.

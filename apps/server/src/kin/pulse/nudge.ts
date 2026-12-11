@@ -10,12 +10,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { NUDGE_PREFIX } from "../reply/promises.ts";
 import { personMiss, personNamed } from "../people/personNamed.ts";
-import {
-  isQuiet,
-  KIN_DEFAULT_QUIET_HOURS,
-  storedWorkHours,
-  workingAt,
-} from "../triggers/quietHours.ts";
+import { isInQuietHours, validZone } from "../runtime/NotificationPolicy.ts";
+import { KIN_DEFAULT_QUIET_HOURS, storedWorkHours, workingAt } from "../triggers/quietHours.ts";
 import { dayIn } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import * as KinPulse from "./KinPulse.ts";
@@ -34,11 +30,11 @@ export const inHoursAt = (
   ownerZoneId: string,
   at: number,
 ) => {
-  const zone = person.timeZone ?? ownerZoneId;
+  const zone = validZone(person.timeZone) ?? validZone(ownerZoneId) ?? "UTC";
   const hours = storedWorkHours(person.workHours);
   return hours !== undefined
     ? workingAt(hours, zone, at)
-    : !isQuiet(at, zone, KIN_DEFAULT_QUIET_HOURS);
+    : !isInQuietHours(at, zone, KIN_DEFAULT_QUIET_HOURS);
 };
 
 /** Each teammate (not the owner), and whether they are inside their hours now. */
@@ -152,7 +148,7 @@ export const nudge = Effect.fn("KinPulse.nudge")(function* (input: {
     );
   if (recordId !== undefined && (yield* nudgeDeclined(orgId, recordId, personId, at)))
     return yield* declined();
-  const zone = person.timeZone ?? (yield* ownerZone(orgId));
+  const zone = validZone(person.timeZone) ?? (yield* ownerZone(orgId));
   // Counts against the day the nudge actually posts on their clock, so off-hours nudges never
   // consume tomorrow's slot.
   const day = dayIn(at, zone);

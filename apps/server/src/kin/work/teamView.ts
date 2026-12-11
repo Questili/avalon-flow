@@ -20,7 +20,9 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
+import { inPersonScopeSql } from "../access/scopeSight.ts";
 import { personReads } from "../chat/sharing.ts";
+import { isOwnerLevelSql } from "../people/KinAccess.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import { targetless } from "../numbers/numberRows.ts";
 import { approvedDocOrigin } from "../questions/approval.ts";
@@ -296,6 +298,15 @@ export const teamLists = Effect.fn("KinTeamView.lists")(function* (orgId: KinOrg
   return new Set(rows.map((row) => row.id));
 });
 
+/**
+ * `r` is on a team list: `open` one the team reads now (`teamLists`), or one whose section is
+ * switched off, closed to everyone below the owner level. Never NULL.
+ */
+export const teamListOf = (sql: SqlClient.SqlClient, which: "open" | "closed") =>
+  sql`EXISTS (SELECT 1 FROM kin_registers g WHERE g.org_id = r.org_id
+    AND g.register_id = r.register_id AND ${teamRegister(sql)}
+    AND ${which === "open" ? sql`NOT ${teamSectionOff(sql)}` : teamSectionOff(sql)})`;
+
 // All org/list pairs let SQLite build membership once, even in a query whose rows span orgs.
 const onTeamList = (sql: SqlClient.SqlClient) =>
   sql`((r.org_id, r.register_id) IN (SELECT g.org_id, g.register_id FROM kin_registers g
@@ -347,10 +358,9 @@ export const ownMoneyDraft = (
           OR (ov.actor_kind = 'agent' AND ov.audience = 'shared'), 0)), 0)`;
 
 /**
- * What a non-owner-level person sees: a picture by `pictureReader` alone; else a task they hold, are
- * on, attend or marked private; what they made, gave or share; their projects' entries and docs;
- * their drafts; company docs with Docs on; with Clients on, the deals of clients they see.
- * Never NULL: callers negate it to find what a person can't see, and `NOT NULL` would skip the row.
+ * The rule from before scopes, kept for money alone: whose money fields an entry shows
+ * (`listMoneyFor`) and whether a total may be told (`legacySeenBy`). Those are a figure's sight,
+ * no entry's; whether an entry is seen at all is `personSees`. Never NULL.
  */
 const legacyPersonSees = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
   sql`COALESCE((CASE WHEN ${isPicture(sql)} THEN ${pictureReader(sql, personId, { main: true })}
@@ -593,15 +603,62 @@ export const personSees = (
   sql`(CASE WHEN r.register_id = 'docs' THEN COALESCE(${docOpen(sql, personId, keptImages)}, 0)
   ELSE ${recordSeesNotDoc(sql, personId)} END)`;
 
-/** `personSees` for a record that is not a doc: tasks, clients, projects, list entries. */
+/**
+ * `r` is labelled: by a person or a kind, or through its client, project or deal. A list that
+ * labels every entry when it is made (`registers.ts`) labels none by that alone. Never NULL: an
+ * entry whose label can't be read is labelled. `KinScopes` names a labelled entry the owners',
+ * and Work reads the label itself too, so one put on by any hand hides the entry at once.
+ */
+export const scopeLabelled = (sql: SqlClient.SqlClient) =>
+  sql`COALESCE(${inheritedSensitive(sql)} OR (r.sensitive = 1
+    AND NOT (r.marked_by_person_id IS NULL AND EXISTS (SELECT 1 FROM kin_registers g
+      WHERE g.org_id = r.org_id AND g.register_id = r.register_id AND g.built_in = 0
+        AND json_extract(g.definition_json, '$.sensitive') = 1))), 1)`;
+
+/**
+ * `r` is in a scope this person is in now (`KinScopes`). A label and the bank keep an entry to
+ * the owners whatever scope it was last named. The owner level reads by `KIN_OWNER_LEVEL`, never
+ * through this: asked as a person they have only their own part, so who gains or loses sight of
+ * an entry never counts them.
+ */
+const inScope = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) => {
+  const person = typeof personId === "string" ? stableBinding(sql, personId) : personId;
+  return sql`(${inPersonScopeSql(sql, sql`r.org_id`, person, sql`r.scope_id`)}
+    AND NOT ${scopeLabelled(sql)} AND NOT ${bankRow(sql)}
+    AND NOT EXISTS (SELECT 1 FROM kin_people ol WHERE ol.org_id = r.org_id
+      AND ol.person_id = ${person} AND ${sql.literal(isOwnerLevelSql("ol"))}))`;
+};
+
+/**
+ * What someone still in the company reads beside their scopes, whatever the scope: a task they
+ * hold, are on, attend, marked private, or made or gave unlabelled; what is unlabelled in a
+ * project they lead, with its client and contacts; their own unlabelled entry on a team list
+ * from before it opened.
+ */
+const ownPart = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
+  sql`(EXISTS (SELECT 1 FROM kin_people ap WHERE ap.org_id = r.org_id
+      AND ap.person_id = ${personId} AND ap.removed_at IS NULL)
+    AND ((r.register_id = 'work' AND NOT ${inheritedSensitive(sql)}
+      AND ((r.owner_kind = 'person' AND r.owner_id = ${personId})
+      OR ${attends(sql, personId)} OR ${alsoOnIt(sql, personId)} OR r.marked_by_person_id = ${personId}
+      OR (r.sensitive = 0 AND ((r.created_by_kind = 'person' AND r.created_by_id = ${personId})
+        OR r.assigned_by_person_id = ${personId}))))
+    OR (NOT ${scopeLabelled(sql)} AND NOT ${bankRow(sql)} AND ${inLedProject(sql, personId)})
+    OR (${onTeamList(sql)} AND r.sensitive = 0 AND NOT ${inheritedSensitive(sql)}
+      AND r.created_by_kind = 'person' AND r.created_by_id = ${personId})))`;
+
+/**
+ * `personSees` for a record that is not a doc: tasks, clients, projects, list entries. Its scope
+ * (`KinScopes`: the company, a department, a project, the owners), and beside it a person's own
+ * part in it (`ownPart`). A team list whose section is off is closed to everyone below the owner
+ * level, and a number Kin works out with no target is read by its scope alone. Never NULL.
+ */
 const recordSeesNotDoc = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
-  sql`COALESCE(CASE WHEN ${onTeamList(sql)} THEN
-    (SELECT CASE WHEN ${teamSectionOff(sql)} THEN 0
-        WHEN r.sensitive = 0 AND NOT ${inheritedSensitive(sql)}
-          AND (r.created_at >= json_extract(g.definition_json, '$.teamSince')
-            OR (r.created_by_kind = 'person' AND r.created_by_id = ${personId})) THEN 1 END
-      FROM kin_registers g WHERE g.org_id = r.org_id AND g.register_id = r.register_id)
-  END, ${legacyPersonSees(sql, personId)})`;
+  sql`COALESCE(CASE
+    WHEN ${onTeamList(sql)} AND EXISTS (SELECT 1 FROM kin_registers g WHERE g.org_id = r.org_id
+      AND g.register_id = r.register_id AND ${teamSectionOff(sql)}) THEN 0
+    WHEN r.register_id = 'goals' AND ${targetless(sql)} THEN ${inScope(sql, personId)}
+    ELSE ${inScope(sql, personId)} OR ${ownPart(sql, personId)} END, 0)`;
 
 /** Version `pv` of doc `r` as this person reads it: the doc, and a picture's version by its own rule. */
 export const docVersionSeen = (

@@ -16,11 +16,12 @@ import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.t
 import * as KinRecords from "../work/KinRecords.ts";
 import { people, seedCompany } from "./docSeed.testkit.ts";
 import { orgId, rhea } from "./files.testkit.ts";
+import * as BlobStore from "../storage/BlobStore.ts";
 import * as KinFiles from "./KinFiles.ts";
 
 /**
- * The server's own Files and doc engine together, as a host runs them: the Files layer with its
- * mirror on every doc write, over a fresh migrated database and a fresh state folder per test.
+ * The server's own Files and doc engine together, as a host runs them: the Files layer over the
+ * host's blob store, a fresh migrated database and a fresh state folder per test.
  */
 const identity = Layer.mock(KinIdentity)({
   owner: { _tag: "person", orgId, personId: rhea },
@@ -37,7 +38,11 @@ const config = ServerConfig.layerTest(process.cwd(), { prefix: "kin-files-flow-"
   Layer.provide(NodeServices.layer),
 );
 export const flowLayer = () =>
-  KinFiles.layer.pipe(Layer.provideMerge(config), Layer.provideMerge(engine));
+  KinFiles.layer.pipe(
+    Layer.provideMerge(BlobStore.hostLayer),
+    Layer.provideMerge(config),
+    Layer.provideMerge(engine),
+  );
 
 export const flowTest = <E>(
   name: string,

@@ -2,7 +2,6 @@ import { assert, it } from "@effect/vitest";
 import {
   AuthKinChatScope,
   AuthOrchestrationOperateScope,
-  KinOrgId,
   ORCHESTRATION_V2_WS_METHODS,
   WS_METHODS,
 } from "@t3tools/contracts";
@@ -20,14 +19,10 @@ import { ProviderInstanceRegistry } from "../../provider/ProviderInstanceRegistr
 import { ProviderInstanceRegistryMutator } from "../../provider/ProviderInstanceRegistryMutator.ts";
 import { UsageLimitSources } from "../../usage/UsageLimitSources.ts";
 import * as EgressGuard from "../connections/EgressGuard.ts";
-import { Memory, MemoryRecoveryHooks } from "../memory/Memory.ts";
-import * as MemoryConfig from "../memory/MemoryConfig.ts";
-import { MemoryLander, layer as lander } from "../memory/MemoryLander.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { VcsProcess } from "../../vcs/VcsProcess.ts";
 import { ServerConfig } from "../../config.ts";
 import * as Analytics from "../../telemetry/AnalyticsService.ts";
 import { OrchestratorV2 } from "../../orchestration-v2/Orchestrator.ts";
@@ -142,33 +137,6 @@ it.effect(
       ),
     );
   },
-);
-
-it.effect("a direct memory landing sweep cannot enter the repository in replay", () =>
-  Effect.gen(function* () {
-    const engine = yield* MemoryLander;
-    const org = KinOrgId.make("fixture");
-    yield* engine.signal(org, "fixture-branch");
-    yield* engine.sweep(org);
-  }).pipe(
-    Effect.provide(
-      lander.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            Layer.mock(Memory)({
-              withLandingLock: () => Effect.die("replay entered the memory lander"),
-            }),
-            Layer.mock(VcsProcess)({ run: () => Effect.die("replay tried Git") }),
-            Layer.succeed(MemoryRecoveryHooks, { notify: () => Effect.void }),
-            MemoryConfig.layer([], { directMainPush: true }),
-          ),
-        ),
-        Layer.provide(ServerConfig.layerTest("/private/tmp", { prefix: "replay-memory-" })),
-        Layer.provide(NodeServices.layer),
-      ),
-    ),
-    Effect.provideService(KinSealed, sealed),
-  ),
 );
 
 it.effect(
