@@ -5,9 +5,12 @@ import {
   KIN_TEAM_GROUPS as GROUPS,
   KIN_INVITE_PHONE_NOTE,
   KIN_INVITE_PUBLIC_HTTP_NOTE,
+  KIN_INVITE_QR_COPY,
   KIN_TEAMMATE_NAME_MAX,
   KIN_TEAM_ADD_COPY,
   kinInviteLinkCopy,
+  kinInviteLiveState,
+  kinInviteSharePayload,
   kinInviteTyped,
   kinRemovedNamesake,
   kinShareLink,
@@ -15,9 +18,10 @@ import {
   kinTeammateNameMatch,
   type KinMadeInvite,
   type KinTeamActions,
+  type KinTeamEdits,
   type KinTeamList,
 } from "@t3tools/client-runtime/kin/kinTeam";
-import type { EnvironmentId, KinPersonPlaceSwitches } from "@t3tools/contracts";
+import type { EnvironmentId, KinInviteId, KinPersonPlaceSwitches } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { CheckIcon, ChevronDownIcon, CopyIcon, ShareIcon } from "lucide-react";
 import { useMessages } from "gt-react";
@@ -36,11 +40,13 @@ import {
 } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
+import { QRCodeSvg } from "../components/ui/qr-code";
 import { Switch } from "../components/ui/switch";
 import { Textarea } from "../components/ui/textarea";
 import { namedClipboardTarget, useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { usePreparedConnection } from "../state/session";
 import { useKinFormDiscard } from "./KinFormDiscard";
+import { useNowMinuteMs } from "./useKinClock";
 import { useKinPublicUrl } from "./useKinOwnerLevel";
 import { useKinSectionNamed } from "./useKinShell";
 
@@ -58,6 +64,9 @@ export function KinInviteDialog(props: {
   readonly environmentId: EnvironmentId;
   readonly actions: KinTeamActions;
   readonly list: KinTeamList;
+  readonly edits: KinTeamEdits;
+  readonly workspaceName?: string | null | undefined;
+  readonly inviterName?: string | null | undefined;
   readonly onMade: (invite: KinMadeInvite) => void;
   readonly onClose: () => void;
 }) {
@@ -89,6 +98,10 @@ export function KinInviteDialog(props: {
           <InviteLink
             invite={props.state.invite}
             environmentId={props.environmentId}
+            list={props.list}
+            edits={props.edits}
+            workspaceName={props.workspaceName}
+            inviterName={props.inviterName}
             onClose={props.onClose}
           />
         )}
@@ -296,12 +309,28 @@ const canShare = typeof navigator !== "undefined" && typeof navigator.share === 
 function InviteLink(props: {
   readonly invite: KinMadeInvite;
   readonly environmentId: EnvironmentId;
+  readonly list: KinTeamList;
+  readonly edits: KinTeamEdits;
+  readonly workspaceName?: string | null | undefined;
+  readonly inviterName?: string | null | undefined;
   readonly onClose: () => void;
 }) {
   const { invite } = props;
   const m = useMessages();
   const connection = Option.getOrNull(usePreparedConnection(props.environmentId));
   const publicUrl = useKinPublicUrl(props.environmentId);
+  const nowMs = useNowMinuteMs();
+  const [seenInviteId, setSeenInviteId] = useState<KinInviteId | null>(null);
+  const inList = props.list.invites.some((held) => held.inviteId === invite.inviteId);
+  if (inList && seenInviteId !== invite.inviteId) setSeenInviteId(invite.inviteId);
+  const seen = inList || seenInviteId === invite.inviteId;
+  const liveState = kinInviteLiveState({
+    invite,
+    list: props.list,
+    edits: props.edits,
+    seen,
+    nowMs,
+  });
   const { copyToClipboard, isCopied } = useCopyToClipboard({
     target: namedClipboardTarget("invite link"),
   });
@@ -313,19 +342,64 @@ function InviteLink(props: {
       ? null
       : kinShareLink({ publicUrl, httpBaseUrl: connection.httpBaseUrl }, invite.secret);
   const link = shared?.link ?? null;
+  const sharePayload =
+    link === null
+      ? null
+      : kinInviteSharePayload(
+          {
+            link,
+            displayName: invite.displayName,
+            workspaceName: props.workspaceName,
+            inviterName: props.inviterName,
+          },
+          m,
+        );
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{copy.title}</DialogTitle>
-        <DialogDescription>{copy.detail}</DialogDescription>
+        <DialogTitle>
+          {liveState === "joined"
+            ? KIN_INVITE_QR_COPY.joinedTitle(invite.displayName, m)
+            : liveState === "expired"
+              ? m(KIN_INVITE_QR_COPY.expiredTitle)
+              : copy.title}
+        </DialogTitle>
+        {liveState === "waiting" ? <DialogDescription>{copy.detail}</DialogDescription> : null}
       </DialogHeader>
       <DialogPanel>
-        {link === null || shared === null ? (
+        {liveState === "joined" ? (
+          <Alert variant="success">
+            <AlertDescription>
+              {KIN_INVITE_QR_COPY.joinedDetail(invite.displayName, m)}
+            </AlertDescription>
+          </Alert>
+        ) : liveState === "expired" ? (
+          <Alert variant="warning">
+            <AlertDescription>{m(KIN_INVITE_QR_COPY.expiredDetail)}</AlertDescription>
+          </Alert>
+        ) : link === null || shared === null || sharePayload === null ? (
           <Alert variant="error">
             <AlertDescription>{KIN_TEAM_ADD_COPY.linkDropped(invite.displayName)}</AlertDescription>
           </Alert>
         ) : (
           <div className="flex flex-col gap-3">
+            {shared.scannable ? (
+              <div className="flex items-center gap-4">
+                <div className="shrink-0 rounded-lg bg-white p-1.5">
+                  <QRCodeSvg
+                    value={link}
+                    size={144}
+                    level="M"
+                    marginSize={2}
+                    title={KIN_INVITE_QR_COPY.qrTitle(invite.displayName, m)}
+                  />
+                </div>
+                <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                  <p className="text-sm text-foreground">{m(KIN_INVITE_QR_COPY.scan)}</p>
+                  <p className="text-xs text-muted-foreground">{m(KIN_INVITE_QR_COPY.waiting)}</p>
+                </div>
+              </div>
+            ) : null}
             {shared.note === null ? null : (
               <Alert variant="warning">
                 <AlertDescription>{m(shared.note)}</AlertDescription>
@@ -351,7 +425,15 @@ function InviteLink(props: {
                 <Button
                   variant="outline"
                   // Dismissing the share sheet rejects; there is nothing to report.
-                  onClick={() => void navigator.share({ url: link }).catch(() => undefined)}
+                  onClick={() =>
+                    void navigator
+                      .share({
+                        title: sharePayload.title,
+                        text: sharePayload.text,
+                        url: sharePayload.url,
+                      })
+                      .catch(() => undefined)
+                  }
                 >
                   <ShareIcon />
                   Share…

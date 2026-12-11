@@ -76,7 +76,7 @@ export function KinInviteScreen({ route }: StaticScreenProps<KinInviteParams>) {
 function KinInviteForm(target: KinTeamTarget) {
   const nameField = useRef<ComponentRef<typeof TextInput>>(null);
   const navigation = useNavigation();
-  const { allowed, gate, actions, list } = useKinTeam(target);
+  const { allowed, gate, actions, list, edits, workspaceName, inviterName } = useKinTeam(target);
   const named = useKinSectionNamed(target.environmentId);
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
@@ -149,7 +149,14 @@ function KinInviteForm(target: KinTeamTarget) {
               label={KIN_TEAM_ADD_COPY.submit}
             />
           ) : made !== null ? (
-            <KinInviteLink invite={made} environmentId={target.environmentId} />
+            <KinInviteLink
+              invite={made}
+              environmentId={target.environmentId}
+              list={list}
+              edits={edits}
+              workspaceName={workspaceName}
+              inviterName={inviterName}
+            />
           ) : (
             <>
               <Text textRole="body" className="px-2 text-foreground-muted">

@@ -7,7 +7,7 @@ import {
   KinPersonId,
   type KinPeopleCreateInviteResult,
 } from "@t3tools/contracts";
-import { resolveKinInviteTarget } from "@t3tools/shared/kinJoinLink";
+import { inspectKinJoinLink, resolveKinInviteTarget } from "@t3tools/shared/kinJoinLink";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 
@@ -22,7 +22,10 @@ import {
   kinInviteTyped,
   KIN_INVITE_LOCAL_ONLY_NOTE,
   KIN_INVITE_PUBLIC_HTTP_NOTE,
+  kinInviteLiveState,
+  kinInviteSharePayload,
   kinShareLink,
+  kinTeamShareContext,
   kinNamesakeHandle,
   kinOpenCountsFollower,
   kinPickLine,
@@ -337,7 +340,270 @@ describe("kinShareLink", () => {
       expect(kinShareLink({ publicUrl, httpBaseUrl }, secret)).toEqual({
         link: `${base}kin/invite#${secret}`,
         note,
+        scannable: note === null,
       });
+  });
+});
+
+describe("kinInviteSharePayload", () => {
+  it("builds contextual title, framing text, and a single parseable invite URL", () => {
+    const link = kinInviteLink("https://kin.ambermill.example.test/", "kin-default.0b6f.AbC_d-9");
+    const full = kinInviteSharePayload({
+      link,
+      displayName: "Anouk",
+      workspaceName: "Ambermill",
+      inviterName: "Olu",
+    });
+    expect(full.title).toBe("Join Ambermill on Avalon Flow");
+    expect(full.text).toBe(
+      "Olu invited you to join Ambermill as Anouk. This one-time invite link works once.",
+    );
+    expect(full.url).toBe(link);
+    expect(full.message).toBe(`${full.text}\n\n${link}`);
+    expect(inspectKinJoinLink(full.message)).toEqual({
+      _tag: "Link",
+      url: link,
+      origin: "https://kin.ambermill.example.test",
+    });
+
+    const workspaceOnly = kinInviteSharePayload({
+      link,
+      displayName: "Anouk",
+      workspaceName: "Ambermill",
+    });
+    expect(workspaceOnly.title).toBe("Join Ambermill on Avalon Flow");
+    expect(workspaceOnly.text).toContain("Ambermill");
+    expect(workspaceOnly.text).toContain("Anouk");
+    expect(inspectKinJoinLink(workspaceOnly.message)).toMatchObject({ _tag: "Link", url: link });
+
+    const inviterOnly = kinInviteSharePayload({
+      link,
+      displayName: "Anouk",
+      inviterName: "Olu",
+    });
+    expect(inviterOnly.title).toBe("Join Avalon Flow");
+    expect(inviterOnly.text).toContain("Olu");
+    expect(inspectKinJoinLink(inviterOnly.message)).toMatchObject({ _tag: "Link", url: link });
+
+    const fallback = kinInviteSharePayload({ link, displayName: " Anouk " });
+    expect(fallback.title).toBe("Join Avalon Flow");
+    expect(fallback.text).toContain("Anouk");
+    expect(inspectKinJoinLink(fallback.message)).toMatchObject({ _tag: "Link", url: link });
+  });
+
+  it("reads workspace and inviter names from orgs with fallback to the team list", () => {
+    const orgs = {
+      orgs: [{ orgId, name: "Ambermill", createdAt: "2026-11-01T00:00:00.000Z", agents: [] }],
+      me: [{ orgId, personId: owner, displayName: "Olu" }],
+    };
+    expect(kinTeamShareContext(orgs, orgId, list, owner)).toEqual({
+      workspaceName: "Ambermill",
+      inviterName: "Olu",
+    });
+    expect(kinTeamShareContext(null, orgId, list, owner)).toEqual({
+      workspaceName: null,
+      inviterName: "Olu",
+    });
+  });
+});
+
+describe("kinInviteLiveState", () => {
+  const beforeExpiry = Date.parse("2026-11-12T00:00:00.000Z");
+  const afterExpiry = Date.parse("2026-11-18T00:00:00.000Z");
+  const anouk = KinPersonId.make("anouk");
+  const newInvite = {
+    inviteId: KinInviteId.make("i-anouk"),
+    personId: null,
+    handle: "anouk",
+    expiresAt: "2026-11-17T12:00:00.000Z",
+  };
+
+  it("tracks a new teammate invite from pending creation through waiting, joined, cancelled, and expired", () => {
+    const baseList: KinTeamList = {
+      people: [person(owner, "Olu")],
+      joined: [],
+      invites: [],
+    };
+    // Before post-create refresh settles, the invite is not in list.invites yet: stay waiting.
+    expect(
+      kinInviteLiveState({
+        invite: newInvite,
+        list: baseList,
+        edits: KIN_TEAM_NO_EDITS,
+        seen: false,
+        nowMs: beforeExpiry,
+      }),
+    ).toBe("waiting");
+
+    // Once list.invites includes the invite: waiting.
+    const withInvite: KinTeamList = {
+      ...baseList,
+      invites: [invite("i-anouk", "Anouk", null)],
+    };
+    expect(
+      kinInviteLiveState({
+        invite: newInvite,
+        list: withInvite,
+        edits: KIN_TEAM_NO_EDITS,
+        seen: true,
+        nowMs: beforeExpiry,
+      }),
+    ).toBe("waiting");
+
+    // Teammate redeems: invite disappears and person appears in people + joined.
+    const afterRedeem: KinTeamList = {
+      people: [person(owner, "Olu"), { ...person(anouk, "Anouk"), handle: "anouk" }],
+      joined: [anouk],
+      invites: [],
+    };
+    expect(
+      kinInviteLiveState({
+        invite: newInvite,
+        list: afterRedeem,
+        edits: KIN_TEAM_NO_EDITS,
+        seen: true,
+        nowMs: beforeExpiry,
+      }),
+    ).toBe("joined");
+
+    // Fast redemption before the first invites refresh even observed the invite: still joined.
+    expect(
+      kinInviteLiveState({
+        invite: newInvite,
+        list: afterRedeem,
+        edits: KIN_TEAM_NO_EDITS,
+        seen: false,
+        nowMs: beforeExpiry,
+      }),
+    ).toBe("joined");
+
+    // Manual cancellation in edits.cancelled is never treated as joined.
+    expect(
+      kinInviteLiveState({
+        invite: newInvite,
+        list: baseList,
+        edits: { ...KIN_TEAM_NO_EDITS, cancelled: new Set([newInvite.inviteId]) },
+        seen: true,
+        nowMs: beforeExpiry,
+      }),
+    ).toBe("expired");
+
+    // Remote cancellation (gone from list.invites, person never joined): expired.
+    expect(
+      kinInviteLiveState({
+        invite: newInvite,
+        list: baseList,
+        edits: KIN_TEAM_NO_EDITS,
+        seen: true,
+        nowMs: beforeExpiry,
+      }),
+    ).toBe("expired");
+
+    // Past expiresAt: expired even if still in list.invites.
+    expect(
+      kinInviteLiveState({
+        invite: newInvite,
+        list: withInvite,
+        edits: KIN_TEAM_NO_EDITS,
+        seen: true,
+        nowMs: afterExpiry,
+      }),
+    ).toBe("expired");
+  });
+
+  it("tracks re-invites for removed teammates and already-joined teammates without premature join", () => {
+    const reinviteTomas = {
+      inviteId: KinInviteId.make("i-tomas-2"),
+      personId: tomas,
+      handle: "tomas",
+      expiresAt: "2026-11-17T12:00:00.000Z",
+    };
+    // Removed teammate before refresh settles: waiting.
+    expect(
+      kinInviteLiveState({
+        invite: reinviteTomas,
+        list: { people: [person(owner, "Olu"), person(tomas, "Tomas")], joined: [], invites: [] },
+        edits: KIN_TEAM_NO_EDITS,
+        seen: false,
+        nowMs: beforeExpiry,
+      }),
+    ).toBe("waiting");
+    // Removed teammate redeems after invite was observed: joined.
+    expect(
+      kinInviteLiveState({
+        invite: reinviteTomas,
+        list: {
+          people: [person(owner, "Olu"), person(tomas, "Tomas")],
+          joined: [tomas],
+          invites: [],
+        },
+        edits: KIN_TEAM_NO_EDITS,
+        seen: true,
+        nowMs: beforeExpiry,
+      }),
+    ).toBe("joined");
+
+    // Already-joined teammate ("Link for another device"): MUST stay waiting before seen!
+    const deviceInviteMira = {
+      inviteId: KinInviteId.make("i-mira-2"),
+      personId: mira,
+      handle: "mira",
+      expiresAt: "2026-11-17T12:00:00.000Z",
+    };
+    const miraJoinedList: KinTeamList = {
+      people: [person(owner, "Olu"), person(mira, "Mira")],
+      joined: [mira],
+      invites: [],
+    };
+    expect(
+      kinInviteLiveState({
+        invite: deviceInviteMira,
+        list: miraJoinedList,
+        edits: KIN_TEAM_NO_EDITS,
+        seen: false,
+        nowMs: beforeExpiry,
+      }),
+    ).toBe("waiting");
+    // Once observed in list.invites, still waiting until it disappears.
+    expect(
+      kinInviteLiveState({
+        invite: deviceInviteMira,
+        list: { ...miraJoinedList, invites: [invite("i-mira-2", "Mira", mira)] },
+        edits: KIN_TEAM_NO_EDITS,
+        seen: true,
+        nowMs: beforeExpiry,
+      }),
+    ).toBe("waiting");
+    // Once it disappears from list.invites (not cancelled, not expired, not removed): joined.
+    expect(
+      kinInviteLiveState({
+        invite: deviceInviteMira,
+        list: miraJoinedList,
+        edits: KIN_TEAM_NO_EDITS,
+        seen: true,
+        nowMs: beforeExpiry,
+      }),
+    ).toBe("joined");
+    // Cancelled device invite for already-joined teammate: expired, never joined.
+    expect(
+      kinInviteLiveState({
+        invite: deviceInviteMira,
+        list: miraJoinedList,
+        edits: { ...KIN_TEAM_NO_EDITS, cancelled: new Set([deviceInviteMira.inviteId]) },
+        seen: true,
+        nowMs: beforeExpiry,
+      }),
+    ).toBe("expired");
+    // Expired device invite for already-joined teammate: expired, never joined.
+    expect(
+      kinInviteLiveState({
+        invite: deviceInviteMira,
+        list: miraJoinedList,
+        edits: KIN_TEAM_NO_EDITS,
+        seen: true,
+        nowMs: afterExpiry,
+      }),
+    ).toBe("expired");
   });
 });
 

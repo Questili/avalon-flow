@@ -2,6 +2,7 @@ import {
   KinChatError,
   type KinInviteId,
   type KinOrgId,
+  type KinOrgsListResult,
   type KinPeopleCreateInviteInput,
   type KinPeopleCreateInviteResult,
   type KinPeopleListInvitesResult,
@@ -22,7 +23,7 @@ import {
 import { inspectKinJoinLink, KIN_INVITE_LINK_PATH } from "@t3tools/shared/kinJoinLink";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { msg } from "gt-i18n";
+import { mFallback, msg, type M } from "gt-i18n";
 
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
 import type { KinAvatarView } from "./kinScreenState.ts";
@@ -478,21 +479,146 @@ export const KIN_INVITE_PUBLIC_HTTP_NOTE = msg(
 export function kinShareLink(
   address: { readonly publicUrl: string | undefined; readonly httpBaseUrl: string },
   secret: string,
-): { readonly link: string; readonly note: string | null } {
+): { readonly link: string; readonly note: string | null; readonly scannable: boolean } {
   const link = kinInviteLink(address.publicUrl ?? address.httpBaseUrl, secret);
+  const note =
+    inspectKinJoinLink(link, { exact: true })._tag === "Insecure"
+      ? KIN_INVITE_PUBLIC_HTTP_NOTE
+      : kinIsLocalOnlyHost(new URL(link).hostname)
+        ? KIN_INVITE_LOCAL_ONLY_NOTE
+        : null;
   return {
     link,
-    note:
-      inspectKinJoinLink(link, { exact: true })._tag === "Insecure"
-        ? KIN_INVITE_PUBLIC_HTTP_NOTE
-        : kinIsLocalOnlyHost(new URL(link).hostname)
-          ? KIN_INVITE_LOCAL_ONLY_NOTE
-          : null,
+    note,
+    scannable: note === null,
   };
 }
 
 export const KIN_INVITE_PHONE_NOTE =
   'It opens in a browser, or in the phone app: on its first screen they tap "I have a join link".';
+
+/** QR code, live join status, and expiry copy shared by web and mobile invite screens. */
+export const KIN_INVITE_QR_COPY = {
+  scan: msg("Scan this code with their phone, or send them the link below."),
+  waiting: msg("Waiting for them to join…"),
+  qrTitle: (name: string, resolve: M = mFallback) => resolve(msg`Join code for ${{ name }}`),
+  joinedTitle: (name: string, resolve: M = mFallback) => resolve(msg`${{ name }} has joined`),
+  joinedDetail: (name: string, resolve: M = mFallback) =>
+    resolve(
+      msg`${{ name }} is now signed in to Avalon Flow. This invite link can't be used again.`,
+    ),
+  expiredTitle: msg("This invite link no longer works"),
+  expiredDetail: msg("It has expired or was cancelled. Make a new link from Team to invite them."),
+} as const;
+
+/** Workspace and inviter names for contextual invite sharing, from the host probe and team list. */
+export function kinTeamShareContext(
+  orgs: KinOrgsListResult | null,
+  orgId: KinOrgId,
+  list: Pick<KinTeamList, "people"> | null,
+  ownerPersonId: string | null,
+): { readonly workspaceName: string | null; readonly inviterName: string | null } {
+  const org = orgs?.orgs.find((candidate) => candidate.orgId === orgId) ?? orgs?.orgs[0];
+  const me = orgs?.me.find((entry) => entry.orgId === org?.orgId) ?? orgs?.me[0];
+  const owner =
+    ownerPersonId === null
+      ? undefined
+      : list?.people.find((person) => person.personId === ownerPersonId);
+  return {
+    workspaceName: org?.name ?? null,
+    inviterName: me?.displayName ?? owner?.displayName ?? null,
+  };
+}
+
+/**
+ * Contextual share payload for native web (`{ title, text, url }`) and mobile (`{ title, message }`)
+ * share sheets. Contains exactly one URL so `inspectKinJoinLink` parses pasted messages cleanly.
+ */
+export function kinInviteSharePayload(
+  input: {
+    readonly link: string;
+    readonly displayName: string;
+    readonly workspaceName?: string | null | undefined;
+    readonly inviterName?: string | null | undefined;
+  },
+  resolve: M = mFallback,
+): {
+  readonly title: string;
+  readonly text: string;
+  readonly url: string;
+  readonly message: string;
+} {
+  const name = input.displayName.trim();
+  const workspace = input.workspaceName?.trim() || null;
+  const inviter = input.inviterName?.trim() || null;
+  const title =
+    workspace !== null
+      ? resolve(msg`Join ${{ workspace }} on Avalon Flow`)
+      : resolve(msg("Join Avalon Flow"));
+  const text =
+    inviter !== null && workspace !== null
+      ? resolve(
+          msg`${{ inviter }} invited you to join ${{ workspace }} as ${{ name }}. This one-time invite link works once.`,
+        )
+      : workspace !== null
+        ? resolve(
+            msg`You're invited to join ${{ workspace }} as ${{ name }}. This one-time invite link works once.`,
+          )
+        : inviter !== null
+          ? resolve(
+              msg`${{ inviter }} invited you to join Avalon Flow as ${{ name }}. This one-time invite link works once.`,
+            )
+          : resolve(
+              msg`You're invited to join Avalon Flow as ${{ name }}. This one-time invite link works once.`,
+            );
+  return {
+    title,
+    text,
+    url: input.link,
+    message: `${text}\n\n${input.link}`,
+  };
+}
+
+export type KinInviteLiveState = "waiting" | "joined" | "expired";
+
+/**
+ * Live status of an open invite view, derived from `list` (`people` + `invites` refreshed on
+ * `"people"`), `edits`, and whether the invite has been observed in `list.invites` after creation.
+ */
+export function kinInviteLiveState(input: {
+  readonly invite: Pick<KinMadeInvite, "inviteId" | "handle" | "expiresAt"> & {
+    readonly personId?: KinPersonId | null;
+  };
+  readonly list: Pick<KinTeamList, "people" | "joined" | "invites"> | null;
+  readonly edits: Pick<KinTeamEdits, "cancelled" | "removed">;
+  readonly seen: boolean;
+  readonly nowMs: number;
+}): KinInviteLiveState {
+  const { invite, list, edits, seen, nowMs } = input;
+  if (edits.cancelled.has(invite.inviteId)) return "expired";
+  const inList = list?.invites.some((held) => held.inviteId === invite.inviteId) ?? false;
+  const expired = Date.parse(invite.expiresAt) <= nowMs;
+  if (inList) return expired ? "expired" : "waiting";
+  if (list === null) return expired ? "expired" : "waiting";
+
+  const targetPersonId = invite.personId ?? null;
+  const matchedPerson =
+    targetPersonId !== null
+      ? list.people.find((person) => person.personId === targetPersonId)
+      : list.people.find((person) => person.handle === invite.handle);
+  const personJoined =
+    matchedPerson !== undefined &&
+    list.joined.includes(matchedPerson.personId) &&
+    !edits.removed.has(matchedPerson.personId);
+
+  if (!seen) {
+    if (targetPersonId === null && personJoined && !expired) return "joined";
+    return expired ? "expired" : "waiting";
+  }
+
+  if (personJoined && !expired) return "joined";
+  return "expired";
+}
 
 /** What the owner reads beside a link, once: who it lets in, that it works once, and until when. */
 export function kinInviteLinkCopy(invite: {
@@ -700,6 +826,8 @@ type Sent<A> = Promise<AtomCommandResult<A, unknown>>;
 
 /** A link fresh from the host. The secret lives only in the screen that shows it. */
 export interface KinMadeInvite extends KinPeopleCreateInviteResult {
+  /** The existing teammate this link is for, or null for a brand-new teammate. */
+  readonly personId: KinPersonId | null;
   /** An earlier unopened link was stopped to make this one. */
   readonly replaced: boolean;
 }
@@ -776,7 +904,10 @@ export function createKinTeamActions(options: {
           const replaced = input.replaces;
           update((edits) => ({ ...edits, cancelled: without(edits.cancelled, replaced) }));
         }
-        return { ok: true, invite: { ...result.value, replaced: input.replaces !== null } };
+        return {
+          ok: true,
+          invite: { ...result.value, personId: input.personId, replaced: input.replaces !== null },
+        };
       }
       const failure = squashAtomCommandFailure(result);
       // The host found a removed person by this name: its words offer to bring them back.
