@@ -190,7 +190,7 @@ export function KinWorkClientsList(props: ClientsListProps) {
   const named = useKinSectionNamed(props.environmentId);
   if (prospectsElsewhere === null)
     return (
-      <div className="mx-auto w-full max-w-3xl px-4">
+      <div className="mx-auto w-full max-w-5xl px-4">
         <div role="status" aria-label={named("Loading clients")} className="pt-2">
           <SpaceRowSkeletons />
         </div>
@@ -287,7 +287,7 @@ function ClientsList(props: ClientsListProps & { readonly prospectsElsewhere: bo
       }}
       onEndReachedThreshold={0.5}
       ListHeaderComponent={
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-4 pt-2 pb-1">
+        <div className="mx-auto flex w-full max-w-5xl flex-col gap-3 px-4 pt-2 pb-1">
           {listShown === "rows" && (props.stale || state.stale) ? (
             <KinWorkStaleLine
               environmentId={props.environmentId}
@@ -384,7 +384,7 @@ function ClientsList(props: ClientsListProps & { readonly prospectsElsewhere: bo
         </div>
       }
       ListEmptyComponent={
-        <div className="mx-auto w-full max-w-3xl px-4">
+        <div className="mx-auto w-full max-w-5xl px-4">
           {listShown === "offline" ? (
             <KinWorkNotice {...kinSectionNamedWords(shell, kinWorkOffline("clients"))} />
           ) : listShown === "loading" ? (
@@ -443,7 +443,7 @@ function ClientsList(props: ClientsListProps & { readonly prospectsElsewhere: bo
           )}
           {/* The owner level exports from the bar's Add menu, beside Import. */}
           {state.records.length === 0 || ownerLevel ? null : (
-            <div className="mx-auto w-full max-w-3xl px-4 pt-3">
+            <div className="mx-auto w-full max-w-5xl px-4 pt-3">
               <KinExportListButton
                 environmentId={props.environmentId}
                 orgId={props.orgId}
@@ -460,7 +460,7 @@ function ClientsList(props: ClientsListProps & { readonly prospectsElsewhere: bo
       renderItem={({ item, index, data }) => {
         const row = kinClientRow(item, names, now);
         return (
-          <div className={cn("mx-auto w-full max-w-3xl px-4", index === 0 && "pt-2")}>
+          <div className={cn("mx-auto w-full max-w-5xl px-4", index === 0 && "pt-2")}>
             <div className={cn("p-1", spaceSegment(index === 0, index === data.length - 1))}>
               <button
                 type="button"
@@ -593,7 +593,7 @@ export function KinWorkProjectsTab(
       }}
       onEndReachedThreshold={0.5}
       ListHeaderComponent={
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-4 pt-2 pb-1">
+        <div className="mx-auto flex w-full max-w-5xl flex-col gap-3 px-4 pt-2 pb-1">
           {listShown === "rows" && (props.stale || state.stale) ? (
             <KinWorkStaleLine environmentId={props.environmentId} onRetry={list.refresh} />
           ) : null}
@@ -626,7 +626,7 @@ export function KinWorkProjectsTab(
         </div>
       }
       ListEmptyComponent={
-        <div className="mx-auto w-full max-w-3xl px-4">
+        <div className="mx-auto w-full max-w-5xl px-4">
           {listShown === "offline" ? (
             <KinWorkNotice {...kinSectionNamedWords(shell, kinWorkOffline("clients"))} />
           ) : listShown === "loading" ? (
@@ -661,7 +661,7 @@ export function KinWorkProjectsTab(
       ListFooterComponent={
         !state.more ? (
           end === null ? null : (
-            <p className="mx-auto w-full max-w-3xl px-6 py-3 text-xs text-muted-foreground">
+            <p className="mx-auto w-full max-w-5xl px-6 py-3 text-xs text-muted-foreground">
               {end}
             </p>
           )
@@ -684,7 +684,7 @@ export function KinWorkProjectsTab(
           />
         ) : (
           // Projects between two client headings are one raised group.
-          <div className="mx-auto w-full max-w-3xl px-4">
+          <div className="mx-auto w-full max-w-5xl px-4">
             <div
               className={cn(
                 "p-1",
@@ -718,7 +718,7 @@ function KinListMore(props: {
 }) {
   const m = useMessages();
   return (
-    <div className="mx-auto flex w-full max-w-3xl items-center gap-3 px-6 py-3">
+    <div className="mx-auto flex w-full max-w-5xl items-center gap-3 px-6 py-3">
       <p className="text-xs text-muted-foreground" role="status">
         {props.failed ? m(KIN_MORE_FAILED) : props.shown}
       </p>
@@ -746,7 +746,7 @@ function KinClientsGroup(props: {
   const count =
     props.count === undefined || props.count === null ? null : <SpaceCount count={props.count} />;
   return (
-    <div className="mx-auto flex w-full max-w-3xl items-center gap-2 px-5 pt-6 pb-2">
+    <div className="mx-auto flex w-full max-w-5xl items-center gap-2 px-5 pt-6 pb-2">
       {party === null ? (
         <h2 className="text-sm font-semibold text-foreground">{props.title}</h2>
       ) : (
@@ -827,7 +827,7 @@ export function KinWorkClientPage(
   if (state._tag === "loading")
     return (
       <div
-        className="mx-auto w-full max-w-3xl p-4"
+        className="mx-auto w-full max-w-4xl p-4"
         role="status"
         aria-label={named("Loading client")}
       >
@@ -844,7 +844,7 @@ export function KinWorkClientPage(
         what={named(KIN_CLIENT_FAILED.title)}
         cause={state.cause}
         onRetry={refresh}
-        className="mx-auto w-full max-w-3xl p-4"
+        className="mx-auto w-full max-w-4xl p-4"
       />
     );
   return <ClientPage {...props} page={state.value} stale={state.stale} onRefresh={refresh} />;
@@ -1024,7 +1024,7 @@ function ClientPage(
     );
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-gutter-both">
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 pt-3 pb-8">
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-4 pt-3 pb-8">
         <div className="flex flex-col gap-2">
           <div className="flex items-start gap-2">
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -1121,8 +1121,8 @@ function ClientPage(
                 </div>
                 {main.phone?.href == null ? null : (
                   <Button
-                    size="sm"
-                    variant="outline"
+                    size="xs"
+                    variant="ghost"
                     render={<a href={main.phone.href} />}
                     aria-label={`${KIN_CLIENT_PAGE.call} ${main.name}`}
                   >
@@ -1132,8 +1132,8 @@ function ClientPage(
                 )}
                 {main.email?.href == null ? null : (
                   <Button
-                    size="sm"
-                    variant="outline"
+                    size="xs"
+                    variant="ghost"
                     render={<a href={main.email.href} />}
                     aria-label={`${KIN_CLIENT_PAGE.email} ${main.name}`}
                   >
@@ -1158,14 +1158,7 @@ function ClientPage(
         {!full || view.vendor ? null : (
           <KinWorkSection
             title={KIN_CLIENT_PAGE.next}
-            action={
-              view.closed ? undefined : (
-                <span className="flex flex-wrap items-center justify-end gap-1">
-                  {addTask("ours", KIN_CLIENTS.addWeOwe)}
-                  {addTask("theirs", KIN_CLIENTS.addTheyOwe)}
-                </span>
-              )
-            }
+            action={view.closed ? undefined : addTask("ours", KIN_PROJECTS.addTask)}
           >
             {next.rows.length === 0 ? (
               <p className="text-sm text-warning-foreground">{KIN_CLIENTS.noNextStep}</p>
@@ -1341,7 +1334,7 @@ function ClientPage(
             title={KIN_CLIENTS.details}
             fold={{ summary: can.owner ? KIN_CLIENTS.detailsSummary : null }}
           >
-            <div className="flex flex-col gap-6">
+            <div className="flex flex-col gap-4">
               {!full || view.source === null ? null : (
                 <KinWorkSection title={KIN_CLIENTS.cameFrom}>
                   <p className="text-sm text-foreground">{view.source}</p>

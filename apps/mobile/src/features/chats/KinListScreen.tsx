@@ -384,25 +384,31 @@ function kinListFilterMenu(props: {
   readonly onChange: (filter: KinListFilter) => void;
   /** This month, `YYYY-MM`, for Expenses' month tab. */
   readonly month: string;
+  /** When the horizontal tab strip is already visible, omit the duplicate Show submenu. */
+  readonly hasTabs: boolean;
 }): AppBarMenu {
   const { def, filter, onChange } = props;
   return {
     title: KIN_WORK_HOME.filter,
     icon: "line.3.horizontal.decrease.circle",
     items: [
-      {
-        id: "show",
-        title: KIN_WORK_HOME.show,
-        inline: true,
-        items: (kinMoneyListChips(def, filter, props.month) ?? kinListChips(def, filter)).map(
-          (chip) => ({
-            id: `show:${chip.id}`,
-            title: chip.label,
-            selected: chip.selected,
-            onPress: () => onChange(chip.filter),
-          }),
-        ),
-      },
+      ...(props.hasTabs
+        ? []
+        : [
+            {
+              id: "show",
+              title: KIN_WORK_HOME.show,
+              inline: true,
+              items: (kinMoneyListChips(def, filter, props.month) ?? kinListChips(def, filter)).map(
+                (chip) => ({
+                  id: `show:${chip.id}`,
+                  title: chip.label,
+                  selected: chip.selected,
+                  onPress: () => onChange(chip.filter),
+                }),
+              ),
+            },
+          ]),
       ...(def.categories.length === 0
         ? []
         : [
@@ -636,6 +642,7 @@ function KinListEntries(
             onTable: setTable,
             onChange: entries.setFilter,
             month,
+            hasTabs: tabs.length > 0,
           }),
         ]}
         {...(actions.length === 0 && tab === null ? {} : { actions: kinTabActions(tab, actions) })}
@@ -999,7 +1006,7 @@ function KinMoneyListLine(props: {
   const { row, onMarkPaid } = props;
   const body = (
     <>
-      <View className="min-w-0 flex-1 gap-0.5 py-3">
+      <View className="min-w-0 flex-1 gap-0.5 py-2">
         <Text
           textRole="body"
           numberOfLines={2}
@@ -1024,7 +1031,7 @@ function KinMoneyListLine(props: {
           </Text>
         )}
       </View>
-      <View className="items-end gap-0.5 py-3 pl-3">
+      <View className="items-end gap-0.5 py-2 pl-3">
         {row.amount === null ? null : (
           <Text textRole="body" className="tabular-nums text-foreground">
             {row.amount}
@@ -1050,21 +1057,21 @@ function KinMoneyListLine(props: {
           accessibilityRole="button"
           accessibilityLabel={row.accessibilityLabel}
           onPress={props.onPress}
-          className="min-h-16 flex-row items-start pr-5 active:opacity-60"
+          className="min-h-13 flex-row items-center pr-5 active:opacity-60"
         >
-          <View className="h-12 w-12 items-center justify-center pl-2">
+          <View className="h-11 w-12 items-center justify-center pl-2">
             <KinWorkStateSymbol state={row.state} />
           </View>
           {body}
         </Pressable>
       ) : (
-        <View className="min-h-16 flex-row items-start pr-5">
+        <View className="min-h-13 flex-row items-center pr-5">
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`${KIN_LISTS.entry.markPaid}: ${row.title}`}
             disabled={props.saving}
             onPress={onMarkPaid}
-            className="h-12 w-12 items-center justify-center pl-2 active:opacity-60"
+            className="h-11 w-12 items-center justify-center pl-2 active:opacity-60"
           >
             <KinWorkStateSymbol state={row.state} />
           </Pressable>
@@ -1072,7 +1079,7 @@ function KinMoneyListLine(props: {
             accessibilityRole="button"
             accessibilityLabel={row.accessibilityLabel}
             onPress={props.onPress}
-            className="min-w-0 flex-1 flex-row items-start active:opacity-60"
+            className="min-w-0 flex-1 flex-row items-center active:opacity-60"
           >
             {body}
           </Pressable>

@@ -76,10 +76,10 @@ export function KinListSectionPage(
             retryKinAccess(props.environmentId);
             appAtomRegistry.refresh(kinWorkLiveAtom(target));
           }}
-          className="mx-auto w-full max-w-3xl p-4"
+          className="mx-auto w-full max-w-5xl p-4"
         />
       ) : state._tag === "loading" ? (
-        <div className="mx-auto w-full max-w-3xl p-4" role="status" aria-label={`Loading ${name}`}>
+        <div className="mx-auto w-full max-w-5xl p-4" role="status" aria-label={`Loading ${name}`}>
           <KinWorkRowSkeletons />
         </div>
       ) : (

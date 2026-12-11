@@ -384,7 +384,7 @@ export function KinWorkTaskList(
         onEndReached={() => void list.loadMore()}
         onEndReachedThreshold={0.5}
         ListHeaderComponent={
-          <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-4 pt-2 pb-1">
+          <div className="mx-auto flex w-full max-w-5xl flex-col gap-3 px-4 pt-2 pb-1">
             {props.header}
             {shown === "rows" && (props.stale || listState.stale) ? (
               <KinWorkStaleLine
@@ -427,7 +427,7 @@ export function KinWorkTaskList(
         }
         ListEmptyComponent={
           records.length > 0 || items.length > 0 ? null : (
-            <div className="mx-auto w-full max-w-3xl px-4">
+            <div className="mx-auto w-full max-w-5xl px-4">
               {shown === "offline" ? (
                 <KinWorkNotice {...kinWorkOffline("tasks")} />
               ) : shown === "loading" ? (
@@ -462,7 +462,7 @@ export function KinWorkTaskList(
         }
         ListFooterComponent={
           footer === null ? null : (
-            <div className="mx-auto flex w-full max-w-3xl items-center gap-3 px-6 py-3">
+            <div className="mx-auto flex w-full max-w-5xl items-center gap-3 px-6 py-3">
               <p className="text-xs text-muted-foreground" role="status">
                 {listState.moreFailed ? resolve(KIN_MORE_FAILED) : footer}
               </p>
@@ -488,7 +488,7 @@ export function KinWorkTaskList(
           switch (item.type) {
             case "heading":
               return (
-                <div className="mx-auto flex w-full max-w-3xl items-center gap-2 px-5 pt-6 pb-2">
+                <div className="mx-auto flex w-full max-w-5xl items-center gap-2 px-5 pt-3.5 pb-1.5">
                   {item.project === null || props.onOpenProject === undefined ? (
                     <SpaceHeading
                       title={item.title}
@@ -515,7 +515,7 @@ export function KinWorkTaskList(
               );
             case "clear":
               return (
-                <div className="mx-auto w-full max-w-3xl px-4 pt-2">
+                <div className="mx-auto w-full max-w-5xl px-4 pt-2">
                   <div
                     className={cn("flex items-start gap-3 rounded-xl px-4 py-3.5", SPACE_RAISED)}
                   >
@@ -534,7 +534,7 @@ export function KinWorkTaskList(
               );
             case "done":
               return (
-                <div className="mx-auto w-full max-w-3xl px-4 pt-6">
+                <div className="mx-auto w-full max-w-5xl px-4 pt-3">
                   <button
                     type="button"
                     onClick={() => setFilter({ ...filter, view: "closed" })}
@@ -562,13 +562,13 @@ export function KinWorkTaskList(
               );
             case "foot":
               return (
-                <p className="mx-auto w-full max-w-3xl px-6 pt-3 text-xs text-muted-foreground">
+                <p className="mx-auto w-full max-w-5xl px-6 pt-3 text-xs text-muted-foreground">
                   {item.text}
                 </p>
               );
             case "fact":
               return (
-                <div className="mx-auto w-full max-w-3xl px-4">
+                <div className="mx-auto w-full max-w-5xl px-4">
                   <ul className={cn("px-2 py-1.5", segment)}>
                     <KinAttentionItem
                       environmentId={environmentId}
@@ -590,7 +590,7 @@ export function KinWorkTaskList(
                 item.key === props.openKey,
               );
               return (
-                <div className="mx-auto w-full max-w-3xl px-4">
+                <div className="mx-auto w-full max-w-5xl px-4">
                   <div className={cn("px-2", segment)}>
                     <KinTaskRow
                       row={kinWorkRow(
@@ -738,7 +738,7 @@ function KinTaskRow(props: {
   const tick = onAct === null ? null : row.tick;
   const tail = line.lead !== null || line.rest !== "";
   return (
-    <div className="flex items-start gap-1 py-1" aria-busy={props.saving}>
+    <div className="flex items-start gap-1 py-0.5" aria-busy={props.saving}>
       {tick === null || onAct === null ? (
         <span className="mt-1.5 flex size-7 shrink-0 items-center justify-center sm:size-6">
           <KinWorkStateIcon state={row.state} />
@@ -1246,7 +1246,7 @@ export function KinWorkRow(props: {
   const tick = onAct === null ? null : row.tick;
   const discussion = row.discussion?.chatId == null ? undefined : row.discussion;
   return (
-    <div className="flex items-start gap-1 py-1" aria-busy={props.saving}>
+    <div className="flex items-start gap-1 py-0.5" aria-busy={props.saving}>
       {tick === null || onAct === null ? (
         <span className="mt-1.5 flex size-7 shrink-0 items-center justify-center sm:size-6">
           <KinWorkStateIcon state={row.state} />

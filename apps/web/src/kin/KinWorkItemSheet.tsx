@@ -179,7 +179,7 @@ import { KinWorkAudienceRow } from "./KinWorkShareRow";
 import { KinTasksUndoToast, KinWorkRow } from "./KinWorkTasks";
 import { KinWorkSection as Section } from "./KinWorkParts";
 import { KinWorkStateIcon } from "./KinWorkStateIcon";
-import { KinAskRecord } from "./KinAskRecord";
+import { KinAskRecordMenuItems, useKinAskRecord } from "./KinAskRecord";
 import { KinPinToChatDialog } from "./KinPinToChatDialog";
 import { kinClient } from "./kinClient";
 import { KinTaskLoadingBars, KinTaskLoadingHeader, KinTaskOpeningTitle } from "./KinTaskOpening";
@@ -419,7 +419,7 @@ export function KinWorkItemSheet(
         {state._tag === "loading" ? (
           <KinTaskLoadingBars noun={entryNoun} />
         ) : (
-          <div className="flex flex-col items-start gap-3 px-6 pb-6">
+          <div className="flex flex-col items-start gap-3 px-5 pb-5">
             {state._tag === "failed" ? (
               <Button size="sm" variant="outline" onClick={() => appAtomRegistry.refresh(itemAtom)}>
                 {m(KIN_RETRY)}
@@ -847,10 +847,16 @@ function KinWorkItem(
   // Who has it sits on the card as one tap wherever the card names its holder.
   const holderOnCard =
     step.kind === "yours" || step.kind === "held" || step.kind === "late" || step.kind === "agent";
-  const giveMenu = controls.menu.give && !holderOnCard;
+  const ask = useKinAskRecord({
+    environmentId,
+    orgId,
+    record: { key: view.key, title: view.title },
+  });
+  const giveMenu = controls.menu.give && !(holderOnCard && held.opens);
   const menu = { ...controls.menu, give: giveMenu };
-  const more = Object.values(menu).some(Boolean) || pinActions.canPin;
+  const hasTopMenu = ask.agents.length > 0 || pinActions.canPin;
   const hasOtherMenu = Object.values(menu).some(Boolean);
+  const more = hasTopMenu || hasOtherMenu;
   const due = kinTaskDue({ view, edit: reword !== null });
   const setLine = kinTaskSetLine({ view, with: withView.people });
   // The project's people, only from a project page this client already holds: no read here.
@@ -926,12 +932,6 @@ function KinWorkItem(
               </span>
             ) : null}
             <div className="ms-auto flex items-center gap-1">
-              <KinAskRecord
-                environmentId={environmentId}
-                orgId={orgId}
-                record={{ key: view.key, title: view.title }}
-                disabled={saving}
-              />
               {!more ? null : (
                 <Menu>
                   <MenuTrigger
@@ -947,15 +947,17 @@ function KinWorkItem(
                     <EllipsisIcon />
                   </MenuTrigger>
                   <MenuPopup align="end">
+                    <KinAskRecordMenuItems
+                      agents={ask.agents}
+                      onAsk={(agent) => void ask.ask(agent)}
+                    />
                     {!pinActions.canPin ? null : (
-                      <>
-                        <MenuItem onClick={() => setPinning(true)}>
-                          <PinIcon />
-                          {KIN_PINS_COPY.pinToChat}
-                        </MenuItem>
-                        {hasOtherMenu ? <MenuSeparator /> : null}
-                      </>
+                      <MenuItem onClick={() => setPinning(true)}>
+                        <PinIcon />
+                        {KIN_PINS_COPY.pinToChat}
+                      </MenuItem>
                     )}
+                    {hasTopMenu && hasOtherMenu ? <MenuSeparator /> : null}
                     {!menu.give || givePicker === null || view.assignLabel === null ? null : (
                       <MenuSub>
                         <MenuSubTrigger>{view.assignLabel}</MenuSubTrigger>
@@ -981,12 +983,7 @@ function KinWorkItem(
                           onClick={() => change({ type: "state", state: "dropped" })}
                         >
                           <KinWorkStateIcon state="dropped" />
-                          <span className="flex flex-col">
-                            {KIN_TASK_RECORD.drop}
-                            <span className="text-xs text-muted-foreground">
-                              {KIN_TASK_RECORD.dropNote}
-                            </span>
-                          </span>
+                          {KIN_TASK_RECORD.drop}
                         </MenuItem>
                       </>
                     )}
@@ -1004,14 +1001,17 @@ function KinWorkItem(
               {remark}
             </p>
           ))}
-          <KinWatchLine environmentId={environmentId} orgId={orgId} recordKey={view.key} />
-          <KinSinceLookedLine
-            view={props.sinceLooked}
-            onOpen={() => scrollIntoViewRespectingMotion(activityRef.current)}
-          />
+          <div className="flex flex-wrap items-start gap-x-3 gap-y-1 text-xs text-muted-foreground empty:hidden">
+            <KinWatchLine environmentId={environmentId} orgId={orgId} recordKey={view.key} />
+            <KinSinceLookedLine
+              view={props.sinceLooked}
+              className="w-auto"
+              onOpen={() => scrollIntoViewRespectingMotion(activityRef.current)}
+            />
+          </div>
         </div>
       </Frame.Header>
-      <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-6 pb-6">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-5">
         {edit === null ? null : (
           <form
             className="flex flex-col gap-3"

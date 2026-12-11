@@ -17,6 +17,7 @@ import {
   kinListEditInput,
   kinListFooter,
   kinListGroupings,
+  kinListGroupedChip,
   kinListHeader,
   kinListNarrowings,
   kinListNothing,
@@ -73,6 +74,8 @@ import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "../compo
 import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import { cn } from "../lib/utils";
 import {
+  KinFilter,
+  type KinFilterGroup,
   KinWorkNotice,
   KinWorkRowSkeletons,
   KinWorkSection,
@@ -131,7 +134,7 @@ export function KinWorkListPage(
   if (state._tag === "refused") return <KinWorkNotice {...KIN_LISTS.onlyOwner} />;
   if (state._tag === "loading") {
     return (
-      <div className="mx-auto w-full max-w-3xl p-4" role="status" aria-label="Loading list">
+      <div className="mx-auto w-full max-w-5xl p-4" role="status" aria-label="Loading list">
         <KinWorkRowSkeletons />
       </div>
     );
@@ -205,6 +208,7 @@ function KinListEntries(
   const columns = kinListColumns(def, state.records);
   const narrowings = kinListNarrowings(filter, def);
   const groupings = kinListGroupings(def);
+  const grouped = kinListGroupedChip(filter.groupBy);
   const { clients } = useKinWorkChoices(props, true);
   const clientsOn = useKinSectionOn(props.environmentId, "clients");
   const named = useKinSectionNamed(props.environmentId);
@@ -226,7 +230,7 @@ function KinListEntries(
       <div
         className={cn(
           "mx-auto flex w-full flex-col gap-3 px-4 pt-3",
-          layout === "table" ? "max-w-6xl" : "max-w-3xl",
+          layout === "table" ? "max-w-6xl" : "max-w-5xl",
         )}
       >
         <div className="flex items-start gap-3">
@@ -251,15 +255,20 @@ function KinListEntries(
             )}
           </div>
           {adds === null ? null : (
-            <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
+            <Button size="sm" variant="default" onClick={() => setAdding(true)}>
               <PlusIcon />
               {adds}
             </Button>
           )}
           {canEdit ? (
-            <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={KIN_LISTS.edit.title}
+              title={KIN_LISTS.edit.title}
+              onClick={() => setEditing(true)}
+            >
               <Settings2Icon />
-              {KIN_LISTS.edit.title}
             </Button>
           ) : null}
         </div>
@@ -300,64 +309,59 @@ function KinListEntries(
               }
             />
           </div>
-          {groupings.length > 1 ? (
-            <Select
-              value={filter.groupBy}
-              onValueChange={(value) => {
-                const groupBy = groupings.find((held) => held === value) ?? GROUP_NONE;
-                entries.setFilter({ ...filter, groupBy });
-              }}
-            >
-              <SelectTrigger className="w-full min-w-0 sm:w-52" aria-label={KIN_LISTS.groupBy}>
-                <SelectValue>
-                  {filter.groupBy === "none"
-                    ? KIN_LISTS.groupBy
-                    : `By ${KIN_LISTS.group[filter.groupBy].toLowerCase()}`}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectPopup alignItemWithTrigger={false}>
-                {groupings.map((groupBy) => (
-                  <SelectItem key={groupBy} value={groupBy}>
-                    {groupBy === "none" ? "No grouping" : KIN_LISTS.group[groupBy]}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          ) : null}
-          {def.categories.length === 0 ? null : (
-            <Select
-              value={category}
-              onValueChange={(value) =>
-                entries.setFilter({
-                  ...filter,
-                  noCategory: value === NONE,
-                  category: value === ANY || value === NONE ? null : value,
-                })
-              }
-            >
-              <SelectTrigger
-                className="w-full min-w-0 sm:w-44"
-                aria-label={KIN_LISTS.entry.category}
-              >
-                <SelectValue>
-                  {category === ANY
-                    ? KIN_LISTS.anyCategory
-                    : category === NONE
-                      ? KIN_LISTS.noCategory
-                      : kinCategoryLabel(category, def)}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectPopup alignItemWithTrigger={false}>
-                <SelectItem value={ANY}>{KIN_LISTS.anyCategory}</SelectItem>
-                {def.categories.map((held) => (
-                  <SelectItem key={held} value={held}>
-                    {kinCategoryLabel(held, def)}
-                  </SelectItem>
-                ))}
-                <SelectItem value={NONE}>{KIN_LISTS.noCategory}</SelectItem>
-              </SelectPopup>
-            </Select>
-          )}
+          <KinFilter
+            groups={[
+              ...(groupings.length > 1
+                ? [
+                    {
+                      label: KIN_LISTS.groupBy,
+                      value: filter.groupBy,
+                      options: groupings.map((groupBy) => ({
+                        value: groupBy,
+                        label: groupBy === "none" ? "No grouping" : KIN_LISTS.group[groupBy],
+                      })),
+                      onChange: (value: string) => {
+                        const groupBy = groupings.find((held) => held === value) ?? GROUP_NONE;
+                        entries.setFilter({ ...filter, groupBy });
+                      },
+                    } satisfies KinFilterGroup,
+                  ]
+                : []),
+              ...(def.categories.length === 0
+                ? []
+                : [
+                    {
+                      label: KIN_LISTS.entry.category,
+                      value: category,
+                      long: def.categories.length > 6,
+                      options: [
+                        { value: ANY, label: KIN_LISTS.anyCategory },
+                        ...def.categories.map((held) => ({
+                          value: held,
+                          label: kinCategoryLabel(held, def),
+                        })),
+                        { value: NONE, label: KIN_LISTS.noCategory },
+                      ],
+                      onChange: (value: string) =>
+                        entries.setFilter({
+                          ...filter,
+                          noCategory: value === NONE,
+                          category: value === ANY || value === NONE ? null : value,
+                        }),
+                    } satisfies KinFilterGroup,
+                  ]),
+            ]}
+            chip={null}
+            onClear={() => {}}
+            grouped={
+              grouped === null
+                ? null
+                : {
+                    label: grouped,
+                    onClear: () => entries.setFilter({ ...filter, groupBy: GROUP_NONE }),
+                  }
+            }
+          />
           {!clientsOn || !kinListOffersClients(state.records, filter) ? null : (
             <div className="w-full min-w-0 sm:w-44">
               <KinPlaceCombobox

@@ -143,7 +143,7 @@ export function KinWorkProjectPage(props: PageProps) {
   const { state, refresh } = useKinProjectPage(props, props.projectKey);
   if (state._tag === "loading")
     return (
-      <div className="mx-auto w-full max-w-3xl p-4" role="status" aria-label="Loading project">
+      <div className="mx-auto w-full max-w-4xl p-4" role="status" aria-label="Loading project">
         <KinWorkRowSkeletons />
       </div>
     );
@@ -155,7 +155,7 @@ export function KinWorkProjectPage(props: PageProps) {
         what={KIN_PROJECT_FAILED.title}
         cause={state.cause}
         onRetry={refresh}
-        className="mx-auto w-full max-w-3xl p-4"
+        className="mx-auto w-full max-w-4xl p-4"
       />
     );
   return <ProjectPage {...props} page={state.value} pageStale={state.stale} onRefresh={refresh} />;
@@ -254,7 +254,7 @@ function ProjectPage(
   return (
     <>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-gutter-both">
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 pt-3 pb-8">
+        <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-4 pt-3 pb-8">
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap items-start gap-2">
               <div className="flex min-w-56 flex-1 flex-col gap-1">
