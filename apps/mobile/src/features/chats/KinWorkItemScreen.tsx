@@ -311,10 +311,7 @@ function KinWorkItemBody(props: ItemTarget) {
   const openLinked = useKinOpenLinked(props);
   const itemAtom = kinClient.workItem({ environmentId, input: { orgId, key: itemKey } });
   const { state: changed, changes } = useKinWorkChanges(props);
-  // Leaving with a title, brief or step typed and not saved asks first, as the app's forms do.
-  // Native Back and the iOS swipe stay: the stack holds them while this guard is on.
   const [stepDraft, setStepDraft] = useState("");
-  useKinAskBeforeDiscard(kinTaskPageTyped(changed.edit, stepDraft));
   const state = kinWorkItemState(useAtomValue(itemAtom), useKinWorkAnswer(props, itemKey));
   useKinWorkItemWatch(
     props,
@@ -329,6 +326,18 @@ function KinWorkItemBody(props: ItemTarget) {
   const listName = kinListsOf(lists).find((def) => def.list === entryOf)?.name ?? "";
   const canGive = useAtomValue(kinClient.workAssign.permissionAtom(environmentId));
   const canChange = useAtomValue(kinClient.workUpdate.permissionAtom(environmentId));
+  // Leaving with a title, brief or step typed and not saved asks first, as the app's forms do.
+  // Native Back and the iOS swipe stay: the stack holds them while this guard is on.
+  const leaveUnasked = useKinAskBeforeDiscard(
+    kinTaskPageTyped(changed.edit, stepDraft, {
+      // "Add a step" is drawn only where this reader may still change the task's steps.
+      stepShown:
+        canChange &&
+        state._tag === "ready" &&
+        state.item.list === undefined &&
+        state.item.can?.edit === true,
+    }),
+  );
   const canDiscuss = useAtomValue(kinClient.workDiscuss.permissionAtom(environmentId));
   const chatsLive = useKinTaskChatsLive(environmentId);
   const rowChat = useKinTaskRowChat(environmentId, orgId);
@@ -648,7 +657,8 @@ function KinWorkItemBody(props: ItemTarget) {
         undo: notice.undo,
         text: notice.text,
       });
-    // They may no longer see it: Tasks says so, with its Undo.
+    // They may no longer see it: Tasks says so, with its Undo. Nothing typed here is theirs to keep.
+    leaveUnasked();
     back();
   };
   const setWith = (said: "removed" | "left", key: string) => {
