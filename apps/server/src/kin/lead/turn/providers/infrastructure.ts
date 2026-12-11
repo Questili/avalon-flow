@@ -21,7 +21,7 @@ import { codex } from "./codex.ts";
  * Drivers whose Kin provider hook wraps their launch in `launchInFence` (`claude.ts`, `acp.ts`).
  * Any other driver has no fence hook and is refused at `openSession` when `KIN_AGENT_FENCE=on`.
  */
-export const FENCE_HOOKED_DRIVERS: ReadonlySet<string> = new Set([
+const FENCE_HOOKED_DRIVERS: ReadonlySet<string> = new Set([
   "claudeAgent",
   "acpRegistry",
   "antigravity",

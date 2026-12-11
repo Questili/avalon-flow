@@ -205,7 +205,7 @@ ls "$HOME/.t3/userdata" | grep -q 'restoring\\|failed-' && echo "leftovers"
 # Then the recovery the last line prints, once the disk has room again, typed into a fresh
 # login shell: no user-bus variables and none of this harness's functions.
 mkdir -p "$HOME/stubs"
-printf '#!/bin/sh\\necho "systemctl $* XDG_RUNTIME_DIR=\${XDG_RUNTIME_DIR:-unset} DBUS_SESSION_BUS_ADDRESS=\${DBUS_SESSION_BUS_ADDRESS:-unset}" >>"$HOME/calls"\\n' >"$HOME/stubs/systemctl"
+printf '#!/bin/sh\\necho "systemctl $* XDG_RUNTIME_DIR=\${XDG_RUNTIME_DIR:-unset} DBUS_SESSION_BUS_ADDRESS=\${DBUS_SESSION_BUS_ADDRESS:-unset}" >>"$HOME/calls"\\ncase "$*" in *"stop kin-litestream"*) touch "$HOME/litestream-stopped" ;; *"is-active --quiet kin-litestream"*) [ ! -f "$HOME/litestream-stopped" ] ;; esac\\n' >"$HOME/stubs/systemctl"
 printf '#!/bin/sh\\nif [ "$1" = -T ]; then exec python3 -c "import os, sys; os.replace(sys.argv[1], sys.argv[2])" "$2" "$3"; fi\\nexec /bin/mv "$@"\\n' >"$HOME/stubs/mv"
 chmod +x "$HOME/stubs/systemctl" "$HOME/stubs/mv"
 recover="$(tail -n1 "$HOME/said")"
@@ -644,7 +644,7 @@ echo "current_exists $(test -L "$CURRENT" && echo yes || echo no)"`);
         "current_exists no",
       ]);
       expect(said, scenario.label).toContain("ROLLBACK STOPPED:");
-      expect(said, scenario.label).toContain("systemctl --user stop kin-litestream");
+      expect(said, scenario.label).toContain("stop_litestream_if_active");
       expect(said, scenario.label).toContain("systemctl --user is-enabled --quiet kin-litestream");
     }
   });
@@ -660,7 +660,7 @@ ${deploy}
 grep -E '^systemctl --user (stop|start) kin-litestream$' "$HOME/calls"`);
     expect(out, said).toEqual(["status 1", "systemctl --user stop kin-litestream"]);
     expect(said).toContain("ROLLBACK STOPPED:");
-    expect(said).toContain("systemctl --user stop kin-litestream");
+    expect(said).toContain("stop_litestream_if_active");
     expect(said).toContain(
       "systemctl --user is-enabled --quiet kin-litestream 2>/dev/null || systemctl --user start kin-litestream",
     );

@@ -543,16 +543,18 @@ deploy() {
       # No link either, so a reboot can't start the previous build on the migrated database.
       restore_previous "$previous" || true
       rm -f "$CURRENT"
-      say "ROLLBACK STOPPED: kin-server is NOT running and its data is intact. Good copy from before the update: $BACKUP. Database $sha migrated: $MIGRATED. Free disk space, then run: bash -c 'source \"\$1\" && user_bus && { systemctl --user stop kin-litestream 2>/dev/null || true; } && BACKUP=\"\$2\" && restore_db \"\$3\" && switch_to \"\$4\" && systemctl --user start kin-server && { ! systemctl --user is-enabled --quiet kin-litestream 2>/dev/null || systemctl --user start kin-litestream; }' _ '$SELF' '$BACKUP' '$sha' '$previous'"
+      say "ROLLBACK STOPPED: kin-server is NOT running and its data is intact. Good copy from before the update: $BACKUP. Database $sha migrated: $MIGRATED. Free disk space, then run: bash -c 'source \"\$1\" && user_bus && stop_litestream_if_active && BACKUP=\"\$2\" && restore_db \"\$3\" && switch_to \"\$4\" && systemctl --user start kin-server && { ! systemctl --user is-enabled --quiet kin-litestream 2>/dev/null || systemctl --user start kin-litestream; }' _ '$SELF' '$BACKUP' '$sha' '$previous'"
       return 1
     fi
   fi
+  local stopped_note=""
+  [ -n "$LITESTREAM_WAS_ACTIVE" ] && stopped_note=" (kin-litestream is stopped too)"
   if ! restore_previous "$previous"; then
-    say "rollback to $previous failed; kin-server is stopped. See $STATUS."
+    say "rollback to $previous failed; kin-server is stopped${stopped_note}. See $STATUS."
     return 1
   fi
   if ! systemctl --user restart kin-server; then
-    say "rollback restart failed; kin-server is stopped. See $STATUS."
+    say "rollback restart failed; kin-server is stopped${stopped_note}. See $STATUS."
     return 1
   fi
   restart_litestream_if_needed
