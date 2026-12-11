@@ -27,6 +27,19 @@ export function kinUnsentText(
 /** The words a send just took from the box, stamped now. */
 export const kinSentWords = (text: string): KinSentWords => ({ text, at: performance.now() });
 
-/** `kinUnsentText` as of now. */
-export const kinUnsentTextNow = (text: string, sent: KinSentWords | null, android: boolean) =>
-  kinUnsentText(text, sent, performance.now(), android);
+/**
+ * One change in the box after a send: what it keeps, and the sent words still to watch for. The
+ * field may drop the trimmed value too, so while changes still carry them, the watch goes on.
+ */
+export function kinUnsentChange(
+  text: string,
+  sent: KinSentWords | null,
+  android: boolean,
+  now = performance.now(),
+): { readonly text: string; readonly sent: KinSentWords | null } {
+  const unsent = kinUnsentText(text, sent, now, android);
+  return {
+    text: unsent,
+    sent: sent !== null && unsent !== text ? { text: sent.text, at: now } : null,
+  };
+}

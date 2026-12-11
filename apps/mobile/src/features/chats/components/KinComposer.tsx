@@ -9,7 +9,7 @@ import {
 import { useNavigation } from "@react-navigation/native";
 import { AsyncResult } from "effect/reactivity";
 import * as Haptics from "expo-haptics";
-import { kinSentWords, kinUnsentTextNow, type KinSentWords } from "../state/kinUnsentText";
+import { kinSentWords, kinUnsentChange, type KinSentWords } from "../state/kinUnsentText";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject } from "react";
 import { Platform, Pressable, View } from "react-native";
 
@@ -665,12 +665,13 @@ export function KinComposer({
                   canAttach ? (uris) => void attach.onNativePasteImages(uris) : undefined
                 }
                 onChangeText={(text) => {
-                  const sent = sentPrefix.current;
-                  sentPrefix.current = null;
-                  setComposerDraftText(
-                    draftKey,
-                    kinUnsentTextNow(text, sent, Platform.OS === "android"),
+                  const change = kinUnsentChange(
+                    text,
+                    sentPrefix.current,
+                    Platform.OS === "android",
                   );
+                  sentPrefix.current = change.sent;
+                  setComposerDraftText(draftKey, change.text);
                 }}
                 onFocus={() => props.onFocusChange?.(true)}
                 onBlur={() => props.onFocusChange?.(false)}
