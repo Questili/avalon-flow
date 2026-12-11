@@ -1937,3 +1937,28 @@ describe("kinFoldedWords", () => {
     expect(kinFoldedWords("Ship it today.")).toBe("Ship it today.");
   });
 });
+
+describe("a code block or table that starts mid-line", () => {
+  it("opens a fence written after words on its own line, so the code fills its block", () => {
+    expect(kinBodyMarkdown("Message 1045: ```ts\nconst a = 1;\n```")).toBe(
+      "Message 1045:\n```ts\nconst a = 1;\n```",
+    );
+  });
+
+  it("starts a table written after words on its own line, so each header sits over its column", () => {
+    const body = "Message 169: | Piece | Owner | Due |\n|---|---|---|\n| Logo | Zoya | Fri |";
+    expect(kinBodyMarkdown(body)).toBe(
+      "Message 169:\n\n| Piece | Owner | Due |\n|---|---|---|\n| Logo | Zoya | Fri |",
+    );
+  });
+
+  it("leaves inline code, a pipe in prose, a well-formed table and fenced lines as written", () => {
+    for (const body of [
+      "Run ```npm test``` first.",
+      "Use a | b when you can.\nThen go on.",
+      "| Piece | Owner |\n|---|---|\n| Logo | Zoya |",
+      "```\nsee: ```ts\nnote: | a | b |\n|---|---|\n```",
+    ])
+      expect(kinBodyMarkdown(body)).toBe(body);
+  });
+});

@@ -1202,13 +1202,59 @@ const OUTSIDE_SOURCE = /^\s*<?\s*(?:https?:|\/\/)/i;
 const HTML_OUTSIDE_SOURCE =
   /^<img\b(?:[^>"']|"[^"]*"|'[^']*')*?\ssrc\s*=\s*["']?\s*(?:https?:|\/\/)/i;
 
+const FENCE_LINE = /^\s{0,3}(```|~~~)/;
+const MID_LINE_FENCE = /^(\s*\S.*?)\s*(```[\w+#.-]*)\s*$/;
+const TABLE_RULE = /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$/;
+const tableCells = (line: string) =>
+  line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").length;
+
+/**
+ * Words written before a code fence or a table's header on the same line go on a line of their
+ * own: renderers read "Note: ```ts" as text and an empty block, and "Note: | A | B |" as a header
+ * whose first cell is "Note:". A table splits only where that makes its header fit its rule.
+ */
+function kinBlocksOnOwnLines(body: string): string {
+  const lines = body.split("\n");
+  const out: Array<string> = [];
+  let fenced = false;
+  lines.forEach((line, at) => {
+    if (FENCE_LINE.test(line)) {
+      fenced = !fenced;
+      out.push(line);
+      return;
+    }
+    const fence = fenced ? null : MID_LINE_FENCE.exec(line);
+    if (fence !== null && lines.slice(at + 1).some((next) => FENCE_LINE.test(next))) {
+      out.push(fence[1]!, fence[2]!);
+      fenced = true;
+      return;
+    }
+    const rule = lines[at + 1];
+    const bar = line.indexOf("|");
+    if (!fenced && rule !== undefined && TABLE_RULE.test(rule) && bar > 0) {
+      const before = line.slice(0, bar).trim();
+      const header = line.slice(bar);
+      if (
+        before !== "" &&
+        tableCells(line) !== tableCells(rule) &&
+        tableCells(header) === tableCells(rule)
+      ) {
+        out.push(before, "", header);
+        return;
+      }
+    }
+    out.push(line);
+  });
+  return out.join("\n");
+}
+
 /**
  * The body a bubble renders. A picture from an outside web address stays, for the renderer to
  * load through our own server; any other picture (a file, inline bytes) becomes its words, since a
  * bubble has no file of its own to show.
  */
 export const kinBodyMarkdown = (body: string) =>
-  replaceMarkdownImages(kinThreadLinksAsWords(body), (source, _alt, written) =>
+  replaceMarkdownImages(kinThreadLinksAsWords(kinBlocksOnOwnLines(body)), (source, _alt, written) =>
     OUTSIDE_SOURCE.test(source) ? written : null,
   ).replace(HTML_IMAGE, (tag) => (HTML_OUTSIDE_SOURCE.test(tag) ? tag : "Image"));
 
