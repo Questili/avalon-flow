@@ -9,6 +9,9 @@ import { AdaptiveWorkspaceLayout as PlatformWorkspaceLayout } from "../features/
 import { AppHomeScreen } from "../features/layout/workspace/AppHomeScreen";
 import { pageRoute } from "../features/layout/route-options";
 import { KIN_SCREENS } from "../features/chats/routes";
+import { kinLinkLanding, takeStackedKinLink } from "../features/chats/kinLinkLanding";
+import { readKinIsHome } from "../features/chats/state/kinHome";
+import { rootNavigationRef } from "./rootNavigation";
 import { CONNECT_TO_TEAM } from "../features/chats/kinOnlyCopy";
 import { KIN_ONLY } from "./kinOnly";
 import * as kinRoutes from "./kinOnlyRoutes";
@@ -22,10 +25,22 @@ export function kinOnlyStateFromPath(...args: Parameters<typeof getStateFromPath
   return startDevAutoConnect(withoutPairingTarget(settings));
 }
 
-export const kinOnlyActionFromState = (state: Parameters<typeof kinRoutes.isHomeLinkState>[0]) =>
-  KIN_ONLY_ROUTES !== null && kinRoutes.isHomeLinkState(state)
-    ? CommonActions.reset({ index: 0, routes: [{ name: "Home" }] })
-    : undefined;
+// Settings → Avalon Flow belongs to the Settings tab, not over Home.
+const KIN_LINKED_ROUTES = new Set(
+  Object.keys(KIN_SCREENS).filter((name) => name !== "SettingsKin"),
+);
+
+export const kinOnlyActionFromState = (state: Parameters<typeof kinRoutes.isHomeLinkState>[0]) => {
+  if (KIN_ONLY_ROUTES !== null && kinRoutes.isHomeLinkState(state))
+    return CommonActions.reset({ index: 0, routes: [{ name: "Home" }] });
+  if (takeStackedKinLink()) return undefined;
+  return kinLinkLanding({
+    link: state,
+    current: rootNavigationRef.isReady() ? rootNavigationRef.getRootState() : undefined,
+    kinIsHome: readKinIsHome(),
+    kinRoutes: KIN_LINKED_ROUTES,
+  });
+};
 
 type StackConfig = StaticConfig<NativeStackTypeBag> & { readonly screens: object };
 

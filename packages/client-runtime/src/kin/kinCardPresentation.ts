@@ -56,6 +56,7 @@ import {
   kinDeferralCardView,
   kinDeferralIsBookkeeping,
   kinSnoozeTomorrowAction,
+  kinTitleAfterKind,
   type KinDeferralCardView,
 } from "./kinDeferralPresentation.ts";
 import {
@@ -340,7 +341,7 @@ export function kinReminderCardView(
   const decoded = decodeReminder(widget.state);
   if (Option.isNone(decoded)) return null;
   const card = decoded.value;
-  const title = clamp(card.title, 200) || "This reminder";
+  const title = kinTitleAfterKind(clamp(card.title, 200), "Reminder") || "This reminder";
   const open = widget.closedAt === null && card.status !== "done";
   const lines: Array<string> =
     widget.closedAt !== null

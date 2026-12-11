@@ -44,6 +44,7 @@ const { state } = vi.hoisted(() => ({
     alerts: [] as Array<{
       readonly title: string;
       readonly buttons: ReadonlyArray<{ readonly text: string; readonly onPress?: () => void }>;
+      readonly options?: { readonly cancelable?: boolean; readonly onDismiss?: () => void };
     }>,
   },
 }));
@@ -262,8 +263,12 @@ vi.mock("../../components/ui/Button", () => ({
 }));
 vi.mock("../../components/ui/Dialog", () => ({
   confirm: () => {},
-  alert: (title: string, _message: string, buttons: (typeof state.alerts)[number]["buttons"]) =>
-    state.alerts.push({ title, buttons }),
+  alert: (
+    title: string,
+    _message: string,
+    buttons: (typeof state.alerts)[number]["buttons"],
+    options?: (typeof state.alerts)[number]["options"],
+  ) => state.alerts.push({ title, buttons, ...(options ? { options } : {}) }),
 }));
 vi.mock("../../components/ui/EmptyState", () => ({
   EmptyState: ({ title, detail, action }: Props) => (
@@ -702,6 +707,10 @@ describe("Undo on the phone's Files", () => {
     ).toEqual([["More people would see this", ["Cancel", "Let them see it"]]]);
     // Asked, nothing is cleared yet: Cancel leaves the Undo toast where it was.
     expect(state.doneSet).toEqual([]);
+    // Android's Back closes it as Cancel does, and lets nobody in.
+    expect(state.alerts[0]!.options?.cancelable).toBe(true);
+    await act(async () => state.alerts[0]!.options?.onDismiss?.());
+    expect(state.undoPlans).toEqual([undefined]);
     await act(async () => state.alerts[0]!.buttons[1]!.onPress!());
     expect(state.undoPlans).toEqual([undefined, "plan-1"]);
     expect(state.undone).toEqual(["b-move"]);

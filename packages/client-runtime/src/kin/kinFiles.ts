@@ -69,6 +69,9 @@ export const KIN_FILES = {
   openFailed: msg("Couldn't open that file."),
   uploadFailed: msg("Couldn't upload that file."),
   uploadDropped: msg("Nothing was uploaded."),
+  /** A picked photo or video whose own name the phone withheld, by when it was added. */
+  photoName: (when: string) => msg`Photo ${{ when }}`,
+  videoName: (when: string) => msg`Video ${{ when }}`,
   dropHere: msg("Drop to upload here"),
   uploading: msg("Uploading…"),
   folder: msg("Folder"),

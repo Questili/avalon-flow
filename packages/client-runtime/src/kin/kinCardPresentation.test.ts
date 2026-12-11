@@ -2009,6 +2009,10 @@ describe("reminder and scheduled task cards", () => {
     expect(kinCardView(reminder({ status: "due" }), HOST, known()).kind).toBe("deferral");
     const due = kinReminderCardView(reminder({ status: "due" }), zone)!;
     expect(due).toMatchObject({ eyebrow: "Reminder", title: "Send the invoice" });
+    const titled = (title: string) =>
+      kinReminderCardView(reminder({ status: "due", title }), zone)!.title;
+    expect(titled("Reminder: send the invoice")).toBe("send the invoice");
+    expect(titled("Reminder")).toBe("This reminder");
     expect(due.lines).toEqual(["Due Fri, Nov 13, 9:00 AM."]);
     expect(due.actions.map((action) => action.id)).toEqual([
       "done",

@@ -14,6 +14,7 @@ import {
 } from "../../../lib/composerImages";
 import { beginForegroundHandoff } from "../../../lib/foreground-handoff";
 import { uuidv4 } from "../../../lib/uuid";
+import { kinPickedPhotoName } from "./kinPickedName";
 
 type Picked = { readonly uri: string; readonly name: string; readonly mimeType: string };
 
@@ -88,12 +89,23 @@ async function pickLibrary(): Promise<ReadonlyArray<Picked>> {
     preferredAssetRepresentationMode: picker.UIImagePickerPreferredAssetRepresentationMode.Current,
   });
   if (result.canceled) return [];
-  return result.assets.map((asset) => {
-    const file = new File(asset.uri);
+  const now = new Date();
+  return result.assets.map((asset, index) => {
+    const mimeType = asset.mimeType || new File(asset.uri).type || "application/octet-stream";
     return {
       uri: asset.uri,
-      name: asset.fileName?.trim() || file.name || "file",
-      mimeType: asset.mimeType || file.type || "application/octet-stream",
+      name: kinPickedPhotoName({
+        fileName: asset.fileName,
+        mimeType,
+        video: asset.type === "video",
+        now,
+        index,
+        words: {
+          photo: (when) => m(KIN_FILES.photoName(when)),
+          video: (when) => m(KIN_FILES.videoName(when)),
+        },
+      }),
+      mimeType,
     };
   });
 }

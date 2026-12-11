@@ -4361,6 +4361,8 @@
   "a90cccd583cd5c3b": "Couldn't open that file.",
   "d8862bf9834ea2ae": "Couldn't upload that file.",
   "6ec4f869d8bfba03": "Nothing was uploaded.",
+  "ad8878ea2fabf6e1": ["Фото ", ["when"]],
+  "871497935c76291e": ["Видео ", ["when"]],
   "e6f43afc31abfd61": "Drop to upload here",
   "efe833e6f67afbf4": "Uploading…",
   "98b28d934fd1a647": "Folder",

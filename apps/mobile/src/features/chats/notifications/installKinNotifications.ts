@@ -26,6 +26,7 @@ import { kinCachedOrgsAtom, kinClient } from "../state/kinClient";
 import { kinHostAtom } from "../state/useKinHost";
 import { KIN_ANDROID_CHANNELS, KIN_NOTIFICATION_CATEGORIES } from "./kinCategories";
 import { kinActionDelivery, kinNotificationRoute, kinRefusedActionAlert } from "./kinPushPayload";
+import { openKinLinksTogether } from "../kinLinkLanding";
 import {
   createKinPushFence,
   createKinPushRefusals,
@@ -367,6 +368,7 @@ export function installKinNotifications(navigate: (href: string) => void): () =>
     const route = kinNotificationRoute(response);
     if (route === null || handled.has(route.responseKey)) return;
     handled.add(route.responseKey);
+    openKinLinksTogether(route.paths.length);
     for (const path of route.paths) navigate(path);
     if (route.act !== null) delivery.post(route.environmentId, route.act);
   };

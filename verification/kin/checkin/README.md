@@ -24,3 +24,5 @@
 Confirmed against `6fb1c29f56f` (W2-8: quiet hours mute alerts only, messages post immediately, `QuietIsSilent`, 3,465,672 states, 15/15 variants caught)
 
 **Limits B5/B7** (2026-12-10, `limits/deadlines-prompt-sections` after merging kin `28117a993c1` at `2137ea7c1ac`, re-confirmed: every rule holds, 3,465,672 states, 35,909 ms; 15/15 broken variants caught). `work/assignNotices.ts` `tellOnTasks` no longer calls `tellWhenNotified` (it never posted: it had no source chat). `lead/Handoff.ts` relay length as in `reply`. Neither is a held post or a check-in line, so `HeldDeliveredOnce` and `HeldNeverLost` are untouched. No model change.
+
+**Reminder banner wording** (2026-12-11, `fix/mobile-scroll-deeplink-disconnect-android`, re-confirmed by reading; no model change). `KinPushSender.ts` `kinBodyAfterKind` drops a leading "Reminder:" (any kind its title names) from a direct chat's banner body. Who is rung, held, badged or silenced, and when, is as it was, so `QuietIsSilent`, `QuietIsQuiet` and the held-post rules are untouched.

@@ -230,19 +230,31 @@ export function resolveKinHostAt(input: {
   readonly probe: (environmentId: EnvironmentId) => KinProbe;
   readonly environmentId: EnvironmentId;
   readonly cachedOrgs?: (environmentId: EnvironmentId) => KinOrgsListResult | null;
+  /** The last answer for this route, whose directory holds through a reconnect. */
+  readonly previous?: KinRouteHost;
 }): KinRouteHost {
   const candidate = input.candidates.find((c) => c.environmentId === input.environmentId);
   if (candidate === undefined) return { _tag: "unpaired" };
+  // A dropped or restarting host is asked again; until it answers, who is who stays as it last
+  // said, so the viewer's own messages and a chat's name don't fall back to a stranger's.
+  const { previous } = input;
+  const held = (probe: KinProbe): KinProbe =>
+    (probe._tag === "pending" || isTransient(probe)) &&
+    previous?._tag === "host" &&
+    previous.environmentId === candidate.environmentId &&
+    previous.probe._tag === "ready"
+      ? previous.probe
+      : probe;
   if (!candidate.connected) {
     return {
       _tag: "host",
       environmentId: candidate.environmentId,
       connected: false,
       ...connectingOf(candidate),
-      probe: kinOfflineProbe(input.cachedOrgs?.(candidate.environmentId) ?? null),
+      probe: held(kinOfflineProbe(input.cachedOrgs?.(candidate.environmentId) ?? null)),
     };
   }
-  const probe = input.probe(candidate.environmentId);
+  const probe = held(input.probe(candidate.environmentId));
   if (probe._tag === "notKin") return { _tag: "none" };
   return { _tag: "host", environmentId: candidate.environmentId, connected: true, probe };
 }
@@ -378,6 +390,10 @@ export function makeKinHostAtoms(source: {
         environmentId,
         probe: probe(get),
         cachedOrgs: source.cachedOrgs(get),
+        ...Option.match(get.self<KinRouteHost>(), {
+          onNone: () => ({}),
+          onSome: (previous) => ({ previous }),
+        }),
       });
     }).pipe(Atom.withLabel(`kin:host:${environmentId}`)),
   );

@@ -2371,8 +2371,10 @@ function KinChatFeed(props: {
           ownMarkdownStyle,
           updateMarkdownStyle,
         ]}
-        estimatedItemSize={72}
-        drawDistance={500}
+        // A fling reaches unmeasured rows placed by this estimate until a row of their type is
+        // measured; far below real bubbles, the list drew empty space while it corrected them.
+        estimatedItemSize={140}
+        drawDistance={1_000}
         contentInsetEndAdjustment={contentInsetEndAdjustment}
         keyboardOffset={keyboardOffset}
         keyboardLiftBehavior="whenAtEnd"

@@ -416,4 +416,31 @@ describe("resolveKinHostAt", () => {
     expect(at(b, { [a]: ready })).toEqual({ _tag: "none" });
     expect(at(a, { [a]: pending })).toMatchObject({ environmentId: a, probe: pending });
   });
+
+  it("holds who the viewer is through a reconnect or restart, until the host says otherwise", () => {
+    const previous = at(b, { [b]: ready });
+    const outage: KinProbe = { _tag: "error", message: "restarting", transient: true };
+    const again = (probe: KinProbe, connected = true) =>
+      resolveKinHostAt({
+        candidates: [{ environmentId: b, connected }],
+        environmentId: b,
+        probe: () => probe,
+        previous,
+      });
+    expect(again(pending)).toMatchObject({ connected: true, probe: ready });
+    expect(again(outage)).toMatchObject({ connected: true, probe: ready });
+    expect(again(pending, false)).toMatchObject({ connected: false, probe: ready });
+    const signedOut: KinProbe = { _tag: "unauthorized", message: "signed out" };
+    expect(again(signedOut)).toMatchObject({ probe: signedOut });
+    expect(again(notKin)).toEqual({ _tag: "none" });
+    // Another route's last answer never stands in.
+    expect(
+      resolveKinHostAt({
+        candidates: [{ environmentId: a, connected: true }],
+        environmentId: a,
+        probe: () => pending,
+        previous,
+      }),
+    ).toMatchObject({ probe: pending });
+  });
 });
