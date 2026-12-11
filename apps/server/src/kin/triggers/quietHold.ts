@@ -35,7 +35,7 @@ const encodeRelay = Schema.encodeEffect(Schema.fromJsonString(KinMessageRelay));
  * `personId`'s quiet hours, working hours, and away status on their own clock.
  * Quiet hours, outside working hours, and away silence alerts only; messages always post immediately.
  */
-const personQuietConfig = Effect.fn("KinQuiet.config")(function* (
+export const personQuietSettings = Effect.fn("KinQuiet.config")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
 ) {
@@ -89,7 +89,7 @@ export const personQuiet = Effect.fn("KinQuiet.person")(function* (
   personId: KinPersonId,
   now: number,
 ) {
-  const { zone } = yield* personQuietConfig(orgId, personId);
+  const { zone } = yield* personQuietSettings(orgId, personId);
   return {
     quiet: false as boolean,
     why: undefined as "quiet" | "off" | "away" | undefined,
@@ -107,7 +107,7 @@ export const awayBackOn = Effect.fn("KinQuiet.awayBackOn")(function* (
   const [person] = yield* sql<{ away: string | null }>`SELECT away_until AS away FROM kin_people
     WHERE org_id = ${orgId} AND person_id = ${personId}`;
   if (person?.away == null) return undefined;
-  const { own } = yield* personQuietConfig(orgId, personId);
+  const { own } = yield* personQuietSettings(orgId, personId);
   return stillAway(person.away, own, yield* Clock.currentTimeMillis) ? person.away : undefined;
 });
 
@@ -120,7 +120,7 @@ export const personHoldNow = Effect.fn("KinQuiet.holdNow")(function* (
   personId: KinPersonId,
   at?: number,
 ) {
-  const { zone, own, quiet, workHours, away } = yield* personQuietConfig(orgId, personId);
+  const { zone, own, quiet, workHours, away } = yield* personQuietSettings(orgId, personId);
   const now = at ?? (yield* Clock.currentTimeMillis);
   if (away !== null && stillAway(away, own, now)) return "away" as const;
   if (isInQuietHours(now, zone, quiet)) return "quiet" as const;

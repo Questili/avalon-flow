@@ -19,7 +19,9 @@ import { personCanReadChat } from "../chat/memberAccess.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { iso } from "../dayText.ts";
 import * as Reach from "../lead/Reach.ts";
-import { validZone } from "../triggers/quietHold.ts";
+import { validZone } from "../runtime/NotificationPolicy.ts";
+import { makeTriggerPipeline } from "../runtime/TriggerPipeline.ts";
+import { makeSqlTriggerDedupeStore } from "../triggers/TriggerDedupeStore.ts";
 import { directChatWith } from "../triggers/deferralOrigin.ts";
 import { readOwnerZone } from "../work/recordRows.ts";
 import { pausedCard, updateScheduleCard } from "./cardState.ts";
@@ -251,16 +253,45 @@ export const recordRun = Effect.fn("KinScheduled.recordRun")(function* (
   if (row.ownerLeft || row.agentId === null) return;
   const chatId = yield* directChatWith(sql, orgId, row.ownerId, row.agentId);
   if (chatId === undefined) return;
-  const message = yield* notice(
-    orgId,
-    chatId,
-    `scheduled-pause:${id}:${fireId}`,
-    `"${row.title}": ${failurePause}.`,
-    at,
-    "chat",
-  ).pipe(Effect.provideService(Repository.KinChatRepository, deps.repo));
-  if (Option.isSome(deps.hub))
-    yield* sql.afterCommit(deps.hub.value.publish({ type: "message.posted", orgId, message }));
+  const pauseNoticeKey = `scheduled-pause:${id}:${fireId}`;
+  const pipeline = makeTriggerPipeline({
+    evaluate: () =>
+      Effect.succeed({
+        recipientId: row.ownerId,
+        recipientZone: "UTC",
+        itemKey: pauseNoticeKey,
+        priority: "critical" as const,
+        orgPaused: false,
+        body: `"${row.title}": ${failurePause}.`,
+      }),
+    dedupeStore: makeSqlTriggerDedupeStore(sql),
+    sink: {
+      deliver: Effect.fn("KinScheduled.deliverPauseNotice")(function* () {
+        const message = yield* notice(
+          orgId,
+          chatId,
+          pauseNoticeKey,
+          `"${row.title}": ${failurePause}.`,
+          at,
+          "chat",
+        ).pipe(Effect.provideService(Repository.KinChatRepository, deps.repo));
+        if (Option.isSome(deps.hub))
+          yield* sql.afterCommit(
+            deps.hub.value.publish({ type: "message.posted", orgId, message }),
+          );
+      }),
+    },
+  });
+  yield* sql.withTransaction(
+    pipeline.process({
+      id: pauseNoticeKey,
+      orgId,
+      kind: "schedule",
+      dedupeKey: pauseNoticeKey,
+      occurredAtMs: at,
+      payload: undefined,
+    }),
+  );
 });
 
 export { clearWait, targetOf };

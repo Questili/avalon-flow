@@ -25,7 +25,10 @@ import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { HOUR_MS } from "../durations.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import { isOrgPaused } from "../lead/orgState.ts";
-import { personHoldNow } from "../triggers/quietHold.ts";
+import { evaluateNotificationPolicy } from "../runtime/NotificationPolicy.ts";
+import { makeTriggerPipeline } from "../runtime/TriggerPipeline.ts";
+import { personQuietSettings } from "../triggers/quietHold.ts";
+import { makeSqlTriggerDedupeStore } from "../triggers/TriggerDedupeStore.ts";
 import { type RecommendPlan, sealPlans } from "../widgets/cardPlans.ts";
 import { BANK_SENDER_RULE } from "../work/statements/bankSenderRows.ts";
 import {
@@ -190,8 +193,19 @@ export const tick = Effect.fn("KinRecommend.tick")(function* (orgId: KinOrgId, a
   const found = yield* seat(orgId, at);
   if (found === undefined) return skipped("no_owner");
   const { lead, ctx } = found;
-  if (yield* isOrgPaused(orgId)) return skipped("paused");
-  if ((yield* personHoldNow(orgId, ctx.ownerId, at)) === "quiet") return skipped("quiet_hours");
+  const { zone, quiet } = yield* personQuietSettings(orgId, ctx.ownerId);
+  const earlyPolicy = evaluateNotificationPolicy({
+    recipientId: ctx.ownerId,
+    recipientZone: zone,
+    itemKey: "recommend:tick",
+    nowMs: at,
+    quietHours: quiet,
+    priority: "normal",
+    orgPaused: yield* isOrgPaused(orgId),
+    recentDeliveryKeys: [],
+  });
+  if (earlyPolicy.action === "held_paused") return skipped("paused");
+  if (earlyPolicy.action === "defer") return skipped("quiet_hours");
   const latest = yield* storedRows(orgId, {}, LIST_CAP);
   if (latest.some((row) => row.state === "open" && ranOutAt(row, at) === undefined))
     return skipped("card_open");
@@ -220,50 +234,84 @@ export const tick = Effect.fn("KinRecommend.tick")(function* (orgId: KinOrgId, a
   );
   const shown = plans.map(recommendShown);
   const chat = yield* KinChatService;
+  const dedupeStore = makeSqlTriggerDedupeStore(sql);
+  const refresh = yield* KinRefreshObserver;
   return yield* sql.withTransaction(
     Effect.gen(function* () {
       if (yield* turnRunning(orgId, lead.agentId, thread.threadId)) return skipped("turn_running");
-      const detail =
-        `${best.noticed}${best.rule === BANK_SENDER_RULE ? "\n\n" : " "}${best.gives}`.slice(
-          0,
-          1500,
-        );
-      const card =
-        best.rule === BANK_SENDER_RULE
-          ? yield* bankSenderCard(chat, orgId, lead, thread.threadId, {
-              recId,
-              question: capText(best.ask, 240),
-              detail,
-              labels: shown.map((one) => one.label),
-              plans,
-              at,
-            })
-          : // Kin's own ask to the owner, in her chat with the lead: it wakes no agent.
-            yield* chat.openHostAsk({
-              source: "host",
-              orgId,
-              agentId: lead.agentId,
-              to: lead.ownerPersonId,
-              about: [best.subject],
-              clientId: `kin-recommend:${recId}`,
-              // An hour past the run-out, so `closeRanOut` ends it in its own words; it only backs it.
-              expiresAt: at + KIN_CHOICE_CARD_TTL_MS + HOUR_MS,
-              render: () => ({
-                question: capText(best.ask, 240),
-                detail,
-                options: shown.map((one) => ({ label: one.label, kind: undefined })),
-                plans: plans.map((plan, index) => ({ plan, ...shown[index]! })),
-              }),
-            });
-      const stored = yield* sql`INSERT INTO kin_recommendations (org_id, rec_id, rule, subject,
-          widget_id, change_json, noticed, state, posted_at)
-        VALUES (${orgId}, ${recId}, ${best.rule}, ${best.subject}, ${card.widgetId},
-          ${yield* encodeChange(best.change)}, ${best.noticed}, 'open', ${at})
-        ON CONFLICT (org_id, rec_id) DO NOTHING RETURNING rec_id`;
-      // A concurrent pass already inserted this card and row: nothing new.
-      if (stored.length === 0) return skipped("card_open");
-      yield* (yield* KinRefreshObserver).touch(orgId, "recommendations");
-      return { _tag: "posted", recId, widgetId: card.widgetId } satisfies TickResult;
+      let postedResult: TickResult | undefined;
+      const pipeline = makeTriggerPipeline({
+        evaluate: () =>
+          Effect.succeed({
+            recipientId: ctx.ownerId,
+            recipientZone: zone,
+            itemKey: `recommend:${recId}`,
+            priority: "normal" as const,
+            quietHours: quiet,
+            orgPaused: false,
+            body: recId,
+          }),
+        dedupeStore,
+        isOrgPaused: (id) =>
+          isOrgPaused(KinOrgId.make(id)).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+        sink: {
+          deliver: Effect.fn("KinRecommend.deliverCard")(function* () {
+            const detail =
+              `${best.noticed}${best.rule === BANK_SENDER_RULE ? "\n\n" : " "}${best.gives}`.slice(
+                0,
+                1500,
+              );
+            const card =
+              best.rule === BANK_SENDER_RULE
+                ? yield* bankSenderCard(chat, orgId, lead, thread.threadId, {
+                    recId,
+                    question: capText(best.ask, 240),
+                    detail,
+                    labels: shown.map((one) => one.label),
+                    plans,
+                    at,
+                  })
+                : // Kin's own ask to the owner, in her chat with the lead: it wakes no agent.
+                  yield* chat.openHostAsk({
+                    source: "host",
+                    orgId,
+                    agentId: lead.agentId,
+                    to: lead.ownerPersonId,
+                    about: [best.subject],
+                    clientId: `kin-recommend:${recId}`,
+                    // An hour past the run-out, so `closeRanOut` ends it in its own words; it only backs it.
+                    expiresAt: at + KIN_CHOICE_CARD_TTL_MS + HOUR_MS,
+                    render: () => ({
+                      question: capText(best.ask, 240),
+                      detail,
+                      options: shown.map((one) => ({ label: one.label, kind: undefined })),
+                      plans: plans.map((plan, index) => ({ plan, ...shown[index]! })),
+                    }),
+                  });
+            const stored =
+              yield* sql`INSERT INTO kin_recommendations (org_id, rec_id, rule, subject,
+                widget_id, change_json, noticed, state, posted_at)
+              VALUES (${orgId}, ${recId}, ${best.rule}, ${best.subject}, ${card.widgetId},
+                ${yield* encodeChange(best.change)}, ${best.noticed}, 'open', ${at})
+              ON CONFLICT (org_id, rec_id) DO NOTHING RETURNING rec_id`;
+            if (stored.length === 0) return;
+            yield* refresh.touch(orgId, "recommendations");
+            postedResult = { _tag: "posted", recId, widgetId: card.widgetId };
+          }),
+        },
+      });
+      const outcome = yield* pipeline.process({
+        id: recId,
+        orgId,
+        kind: "schedule",
+        dedupeKey: `recommend:${recId}`,
+        occurredAtMs: at,
+        payload: undefined,
+      });
+      if (outcome.status === "held_paused") return skipped("paused");
+      if (outcome.status === "deferred") return skipped("quiet_hours");
+      if (outcome.status === "delivered" && postedResult !== undefined) return postedResult;
+      return skipped("card_open");
     }),
   );
 });

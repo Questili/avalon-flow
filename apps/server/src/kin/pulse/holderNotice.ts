@@ -8,6 +8,7 @@ import {
   type KinPersonId,
   type KinPulseFact,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -18,8 +19,10 @@ import * as LeadAccess from "../lead/LeadAccess.ts";
 import * as Reach from "../lead/Reach.ts";
 import { queuePersonPush } from "../push/personPost.ts";
 import { noteAbout } from "../push/pushAbout.ts";
+import { makeTriggerPipeline } from "../runtime/TriggerPipeline.ts";
 import { HELD_ID } from "../triggers/heldDelivery.ts";
 import { holdFor, holdLine } from "../triggers/quietHold.ts";
+import { makeSqlTriggerDedupeStore } from "../triggers/TriggerDedupeStore.ts";
 import { daysAgoText, type SenseContext } from "./senses/shared.ts";
 import { entryDueSoon } from "./told.ts";
 
@@ -274,29 +277,52 @@ export const noticeHolder = Effect.fn("KinPulse.noticeHolder")(function* (input:
     return messageId;
   }
   const chat = chats.value;
-  const post = chat.notice({
-    orgId,
-    chatId,
-    messageId,
-    audience: "chat",
-    body,
-    ...(input.form === undefined ? {} : { form: input.form }),
+  const dedupeStore = makeSqlTriggerDedupeStore(sql);
+  const pipeline = makeTriggerPipeline({
+    evaluate: () =>
+      Effect.succeed({
+        recipientId: personId,
+        recipientZone: "UTC",
+        itemKey: messageId,
+        // Holder notices post immediately and are deduped by exact messageId.
+        priority: "critical" as const,
+        orgPaused: false,
+        body,
+      }),
+    dedupeStore,
+    sink: {
+      deliver: Effect.fn("KinPulse.deliverHolderNotice")(function* () {
+        yield* chat.notice({
+          orgId,
+          chatId,
+          messageId,
+          audience: "chat",
+          body,
+          ...(input.form === undefined ? {} : { form: input.form }),
+        });
+        if (requestedBy !== undefined) {
+          yield* queuePersonPush({ orgId, chatId, personId, messageId, ...requestedBy }, chat);
+        }
+      }),
+    },
   });
-  const posted = yield* (
-    requestedBy === undefined
-      ? post
-      : sql.withTransaction(
-          post.pipe(
-            Effect.tap(() =>
-              queuePersonPush({ orgId, chatId, personId, messageId, ...requestedBy }, chat),
-            ),
-          ),
-        )
-  ).pipe(
-    Effect.as(true),
-    Effect.catch((cause) =>
-      Effect.logWarning("Kin couldn't tell a holder", { orgId, cause }).pipe(Effect.as(false)),
-    ),
-  );
+  // Keep dedupe claim, notice insert, and push queue in one transaction so a defect rolls back all.
+  const posted = yield* sql
+    .withTransaction(
+      pipeline.process({
+        id: messageId,
+        orgId,
+        kind: "record_change",
+        dedupeKey: messageId,
+        occurredAtMs: yield* Clock.currentTimeMillis,
+        payload: undefined,
+      }),
+    )
+    .pipe(
+      Effect.map((outcome) => outcome.status === "delivered" || outcome.status === "deduped"),
+      Effect.catch((cause) =>
+        Effect.logWarning("Kin couldn't tell a holder", { orgId, cause }).pipe(Effect.as(false)),
+      ),
+    );
   return posted ? messageId : undefined;
 });

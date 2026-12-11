@@ -48,6 +48,9 @@ import * as SecretScan from "../memory/secretScan.ts";
 import { KinIssuedTokens } from "../mcp/KinIssuedTokens.ts";
 import * as KinTriggerInbox from "../triggers/KinTriggerInbox.ts";
 import * as KinTriggerStore from "../triggers/KinTriggerStore.ts";
+import { evaluateNotificationPolicy, validZone } from "../runtime/NotificationPolicy.ts";
+import { makeTriggerPipeline } from "../runtime/TriggerPipeline.ts";
+import { makeSqlTriggerDedupeStore } from "../triggers/TriggerDedupeStore.ts";
 import { classify, storedLabels, suggest } from "../memory/sensitivity.ts";
 import { checkDream, DreamJson } from "./checkDream.ts";
 import { keepLabels } from "./labels.ts";
@@ -261,8 +264,35 @@ const make = Effect.gen(function* () {
       ORDER BY owner_date DESC LIMIT ${FAILED_NIGHTS_NOTICE + 1}`;
     if (recent[0]?.ownerDate !== ownerDate) return;
     const streak = recent.findIndex((row) => row.status !== "failed");
-    if ((streak === -1 ? recent.length : streak) === FAILED_NIGHTS_NOTICE)
-      yield* notices.notify({ orgId, branch, reason: "Dream failed three nights in a row" });
+    if ((streak === -1 ? recent.length : streak) === FAILED_NIGHTS_NOTICE) {
+      const streakKey = `dream-failed-streak:${ownerDate}`;
+      const pipeline = makeTriggerPipeline({
+        evaluate: () =>
+          Effect.succeed({
+            recipientId: orgId,
+            recipientZone: "UTC",
+            itemKey: streakKey,
+            priority: "critical" as const,
+            orgPaused: false,
+            body: branch,
+          }),
+        dedupeStore: makeSqlTriggerDedupeStore(sql),
+        sink: {
+          deliver: () =>
+            notices.notify({ orgId, branch, reason: "Dream failed three nights in a row" }),
+        },
+      });
+      yield* sql.withTransaction(
+        pipeline.process({
+          id: streakKey,
+          orgId,
+          kind: "schedule",
+          dedupeKey: streakKey,
+          occurredAtMs: yield* Clock.currentTimeMillis,
+          payload: undefined,
+        }),
+      );
+    }
   });
 
   const settle = Effect.fn("DreamRunner.settle")(function* (
@@ -883,8 +913,18 @@ const make = Effect.gen(function* () {
           now < previous.endedAt + DREAM_RETRY_AFTER_MS
         )
           continue;
-        if (yield* isOrgPaused(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql)))
-          continue;
+        const pausePolicy = evaluateNotificationPolicy({
+          recipientId: orgId,
+          recipientZone: validZone(config.timeZone) ?? "UTC",
+          itemKey: `dream:${ownerDate}`,
+          nowMs: now,
+          priority: "normal",
+          orgPaused: yield* isOrgPaused(orgId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          ),
+          recentDeliveryKeys: [],
+        });
+        if (pausePolicy.action === "held_paused") continue;
         if (!DREAM_RUNS_ON_A_SPENT_BUDGET && !(yield* budget.admit(orgId, "P4")).allowed) continue;
         const outcome = yield* run(orgId, { full, ownerDate });
         if (outcome._tag === "busy" || outcome._tag === "failed") continue;
