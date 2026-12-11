@@ -62,6 +62,8 @@ import { useNowMinuteMs } from "../../lib/clock";
 import { cn } from "../../lib/cn";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { KinLoading } from "./components/KinScreenState";
+import { KinDetailSkeleton } from "./components/KinSkeletons";
 import {
   KinFoldSection,
   KinMissingLink,
@@ -174,7 +176,11 @@ function KinClientStates(props: ClientTarget) {
   return (
     <KinWorkFrame title={KIN_CLIENTS.title} onBack={() => navigation.goBack()}>
       {state._tag === "loading" ? (
-        <KinWorkLoading label={kinSectionNamed(shell, "Loading client")} />
+        <KinLoading
+          label={kinSectionNamed(shell, "Loading client")}
+          onRetry={refresh}
+          skeleton={<KinDetailSkeleton />}
+        />
       ) : state._tag === "gone" ? (
         <EmptyState variant="plain" {...kinSectionNamedWords(shell, KIN_CLIENT_GONE)} />
       ) : state._tag === "refused" ? (

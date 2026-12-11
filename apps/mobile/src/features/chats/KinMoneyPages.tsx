@@ -36,7 +36,9 @@ import { KinMoneySuggested } from "./KinMoneySuggested";
 import { KinSubscriptionsSection } from "./KinSubscriptions";
 import { KinDateRowLine, useKinOpenList } from "./KinWorkMoney";
 import { KinLoadFailedRow } from "./components/KinLoadFailed";
-import { KinFoldSection, KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
+import { KinLoading } from "./components/KinScreenState";
+import { KinMoneyHeroSkeleton } from "./components/KinSkeletons";
+import { KinFoldSection, KinWorkFrame } from "./components/KinWorkPieces";
 import { KinChart } from "./widgets/KinChart";
 import { kinOwnerLevelAtom } from "./state/kinChatOnly";
 import { kinClient } from "./state/kinClient";
@@ -112,7 +114,11 @@ function BankPage(props: KinWorkTarget) {
     return (
       <Page title={KIN_MONEY_HOME.bank}>
         {state._tag === "loading" ? (
-          <KinWorkLoading label={KIN_MONEY_HOME.loading} />
+          <KinLoading
+            label={KIN_MONEY_HOME.loading}
+            onRetry={refresh}
+            skeleton={<KinMoneyHeroSkeleton />}
+          />
         ) : (
           <ListSection>
             <KinLoadFailedRow
@@ -229,7 +235,11 @@ function SummaryPage(props: {
     return (
       <Page title={KIN_MONEY.title}>
         {state._tag === "loading" ? (
-          <KinWorkLoading label="Loading Money" />
+          <KinLoading
+            label="Loading Money"
+            onRetry={money.refresh}
+            skeleton={<KinMoneyHeroSkeleton />}
+          />
         ) : (
           <ListSection>
             <KinLoadFailedRow
@@ -518,14 +528,18 @@ function MonthFigure(props: {
 /** A partner's figure: its total at the top, then each entry behind it, each opening its entry. */
 function EntriesPage(props: KinWorkTarget & { readonly figure: string }) {
   const now = new Date(useNowMinuteMs());
-  const { state } = useKinCash(props, true);
+  const { state, refresh } = useKinCash(props, true);
   const open = useOpenEntry(props);
   const label = props.figure.split("\n")[1];
   const page = state._tag === "ready" ? kinFigureEntries(state.value, props.figure, now) : null;
   return (
     <Page title={label ?? KIN_MONEY.title}>
       {state._tag === "loading" ? (
-        <KinWorkLoading label={KIN_MONEY_HOME.loading} />
+        <KinLoading
+          label={KIN_MONEY_HOME.loading}
+          onRetry={refresh}
+          skeleton={<KinMoneyHeroSkeleton />}
+        />
       ) : page === null ? (
         <ListSection>
           <Plain>{KIN_MONEY_HOME.nothingBehind}</Plain>

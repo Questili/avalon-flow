@@ -56,9 +56,10 @@ import { kinHaptics } from "./kinHaptics";
 import { KinDayField } from "./components/KinDayField";
 import { KinDealOwnerRow, KinDealQuoteRow } from "./components/KinDealPicks";
 import { KinLoadFailed } from "./components/KinLoadFailed";
+import { KinLoading } from "./components/KinScreenState";
+import { KinDetailSkeleton } from "./components/KinSkeletons";
 import {
   KinWorkFrame,
-  KinWorkLoading,
   KinWorkPrivateMark,
   KinWorkTaskRow,
   KinWorkTextField,
@@ -112,7 +113,7 @@ function KinDealStates(props: DealTarget) {
   return (
     <KinWorkFrame title={KIN_DEALS.title} onBack={() => navigation.goBack()}>
       {state._tag === "loading" ? (
-        <KinWorkLoading label="Loading deal" />
+        <KinLoading label="Loading deal" onRetry={refresh} skeleton={<KinDetailSkeleton />} />
       ) : state._tag === "failed" ? (
         <KinLoadFailed title={KIN_DEALS.loadFailed} cause={state.cause} onRetry={refresh} />
       ) : (

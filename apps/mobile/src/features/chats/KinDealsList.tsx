@@ -64,12 +64,9 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { kinTabActions, kinTabBar, useKinTab, kinTabFoot } from "./components/KinTab";
 import { useKinBottomInset } from "./components/KinScrollView";
 import { KinLoadFailed } from "./components/KinLoadFailed";
-import {
-  KinFoldSection,
-  KinWorkLoading,
-  KinWorkPrivateMark,
-  KinWorkStaleNotice,
-} from "./components/KinWorkPieces";
+import { KinLoading } from "./components/KinScreenState";
+import { KinWorkRowSkeletons } from "./components/KinSkeletons";
+import { KinFoldSection, KinWorkPrivateMark, KinWorkStaleNotice } from "./components/KinWorkPieces";
 import { useKinIsOwnerLevel } from "./state/kinChatOnly";
 import { useKinWorkLink } from "./state/kinWorkLink";
 import { useKinDeals, useKinDealsStart } from "./state/useKinDeals";
@@ -470,7 +467,11 @@ export function KinDealsView(
           ListEmptyComponent={
             <View className="px-4 pt-4">
               {dealsState._tag === "loading" ? (
-                <KinWorkLoading label={`Loading ${KIN_DEALS.title}`} />
+                <KinLoading
+                  label={`Loading ${KIN_DEALS.title}`}
+                  onRetry={refresh}
+                  skeleton={<KinWorkRowSkeletons />}
+                />
               ) : notRead !== null ? (
                 <EmptyState variant="plain" {...notRead} />
               ) : dealsState._tag === "failed" ? (

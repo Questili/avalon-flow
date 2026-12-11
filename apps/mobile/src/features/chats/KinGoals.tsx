@@ -22,7 +22,8 @@ import { uuidv4 } from "../../lib/uuid";
 import { KinCountryFirstField } from "./components/KinCountryFirst";
 import { KinDayField } from "./components/KinDayField";
 import { KinPinToChatSheet } from "./components/KinPinToChatSheet";
-import { KinFoldSection, KinWorkLoading, KinWorkTextField } from "./components/KinWorkPieces";
+import { KinDetailSkeleton, KinSkeletonStatus } from "./components/KinSkeletons";
+import { KinFoldSection, KinWorkTextField } from "./components/KinWorkPieces";
 import { FormMessage, FormShell, NO_LINK, keyParam, targetOf } from "./KinWorkFormScreens";
 import { kinHaptics } from "./kinHaptics";
 import { useKinGoals } from "./state/useKinAttention";
@@ -181,7 +182,9 @@ function GoalFormRead(
   if (goals.state._tag !== "ready" || !zone.read)
     return (
       <FormMessage title={props.title}>
-        <KinWorkLoading label="Loading goals" />
+        <KinSkeletonStatus label="Loading goals">
+          <KinDetailSkeleton />
+        </KinSkeletonStatus>
       </FormMessage>
     );
   const goal =
