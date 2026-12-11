@@ -1648,6 +1648,9 @@ describe("a reviewed PR whose head moves", () => {
             title: `Large PR ${index}`,
             body: hugeBody,
           });
+        // Drain initial notifications and move past OVERLAP_MS so only movedHeads can find the push.
+        yield* look(github, 1);
+        yield* look(github, 10);
         const next = github.push({ repo: REPO, number, diff: "+moved-under-load\n" });
         github.world.calls.length = 0;
         yield* look(github, 5);
