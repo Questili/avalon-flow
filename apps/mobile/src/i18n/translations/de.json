@@ -8586,6 +8586,45 @@
   "0c4f08fb95aaedb8": [["done"], " von ", ["total"], " Schritten"],
   "380d48f3e9be747f": ["Als Nächstes: ", ["step"]],
   "c406c37af4f11a8f": "Dieser Link wird abgelehnt, weil er mit http:// beginnt. Öffne Avalon Flow unter einer https://-Adresse und erstelle den Link dort.",
+  "f4cf6fbfb67edd31": "Scanne diesen Code mit ihrem Telefon oder sende ihnen den Link unten.",
+  "475fb6dfd8082433": "Wartet auf den Beitritt…",
+  "d8570b8fbd48f80f": ["Beitrittscode für ", ["name"]],
+  "d4e8c45bad5c2150": [["name"], " ist beigetreten"],
+  "41d33ebdf68c9282": [
+    ["name"],
+    " ist jetzt bei Avalon Flow angemeldet. Dieser Einladungslink kann nicht erneut verwendet werden."
+  ],
+  "47cffd17fa542f40": "Dieser Einladungslink funktioniert nicht mehr",
+  "e3bd8c736de0114d": "Er ist abgelaufen oder wurde abgebrochen. Erstelle unter Team einen neuen Link, um sie einzuladen.",
+  "eb7b6fbdca6fdacf": "Er wurde verwendet oder abgebrochen. Erstelle unter Team einen neuen Link, falls sie noch einen brauchen.",
+  "04e2882c3a522e8f": [["workspace"], " auf Avalon Flow beitreten"],
+  "b3eb2857d7ed800b": "Avalon Flow beitreten",
+  "ad4f7bb30efb3520": [
+    ["inviter"],
+    " hat dich eingeladen, ",
+    ["workspace"],
+    " als ",
+    ["name"],
+    " beizutreten. Dieser Einladungslink funktioniert nur einmal."
+  ],
+  "639621a707008e71": [
+    "Du bist eingeladen, ",
+    ["workspace"],
+    " als ",
+    ["name"],
+    " beizutreten. Dieser Einladungslink funktioniert nur einmal."
+  ],
+  "d0d9e495edf88c8f": [
+    ["inviter"],
+    " hat dich eingeladen, Avalon Flow als ",
+    ["name"],
+    " beizutreten. Dieser Einladungslink funktioniert nur einmal."
+  ],
+  "0e4f5824fca88dc5": [
+    "Du bist eingeladen, Avalon Flow als ",
+    ["name"],
+    " beizutreten. Dieser Einladungslink funktioniert nur einmal."
+  ],
   "300d6a7353edadc6": "Führt das Unternehmen mit dir: Aufgaben, Geld, Kunden, Dateien, Agenten und Einstellungen.",
   "6e8822374c17e17d": "Chattet mit allen im Unternehmen, sofern du es nicht einschränkst, und mit den Aufgaben, die mit ihr geteilt sind.",
   "adf9ae9de29db0b2": "Diese Nachverfolgung konnte nicht entfernt werden.",
