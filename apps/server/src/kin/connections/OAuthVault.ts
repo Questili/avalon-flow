@@ -7,6 +7,7 @@ import * as Redacted from "effect/Redacted";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
+import { sha256Hex } from "../shortHash.ts";
 import { KinConnectionSecrets } from "./ConnectionSecrets.ts";
 
 // The store's own errors name only the secret, never its value; callers see none of them.
@@ -23,19 +24,34 @@ const signedInElsewhere = new KinChatError({
   message:
     "That connection was signed in again since this was proposed, so nothing ran. Ask for it again.",
 });
+const paused = new KinChatError({
+  reason: "invalid_state",
+  message: "That connection is paused, so nothing ran.",
+});
+const needsSignIn = new KinChatError({
+  reason: "invalid_state",
+  message: "That connection needs signing in again, so nothing ran.",
+});
 
 const SAFE_PART = /^[A-Za-z0-9_.-]{1,128}$/;
+// Hashed as a pair: joined with a separator, ("a-b", "c") and ("a", "b-c") would share a file.
 const vaultName = (orgId: KinOrgId, key: string) =>
   SAFE_PART.test(orgId) && SAFE_PART.test(key)
-    ? Effect.succeed(`kin-vault-${orgId}-${key}`)
+    ? Effect.succeed(`kin-vault-${sha256Hex(JSON.stringify([orgId, key]))}`)
     : Effect.fail(
         new KinChatError({ reason: "invalid_state", message: "That secret name isn't allowed." }),
       );
 
+/** What a held action was shown for: the sign-in generation and, when known, the account. */
+export interface ShownAccount {
+  readonly signInGen: number;
+  readonly accountLabel: string | null;
+}
+
 /**
- * One door to credentials and to the sign-in generation they belong to. A held action binds to a
- * connection's `sign_in_gen`; any sign-in, reconnect or revoke bumps it, so `verifyGeneration`
- * refuses every action proposed for the account before.
+ * One door to credentials and their sign-in generation; any sign-in, reconnect or revoke bumps it.
+ * Read a credential through `readForShownAccount`, which checks the shown account before and after
+ * the read; that holds while every writer commits the bump before writing, as `revoke` does.
  */
 export class OAuthVault extends Context.Service<
   OAuthVault,
@@ -49,16 +65,34 @@ export class OAuthVault extends Context.Service<
       orgId: KinOrgId,
       key: string,
     ) => Effect.Effect<Option.Option<Redacted.Redacted<string>>, KinChatError>;
+    readonly removeSecret: (orgId: KinOrgId, key: string) => Effect.Effect<void, KinChatError>;
     /** The connection's current `sign_in_gen`; fails when it is gone. */
     readonly generation: (
       orgId: KinOrgId,
       connectionId: string,
     ) => Effect.Effect<number, KinChatError>;
+    /** The generation and account a proposal seals; fails when the connection is gone. */
+    readonly shownAccount: (
+      orgId: KinOrgId,
+      connectionId: string,
+    ) => Effect.Effect<ShownAccount, KinChatError>;
+    /**
+     * Refuses unless the connection is live, unpaused, signed in, on the expected generation and,
+     * when one was shown, on the same account.
+     */
     readonly verifyGeneration: (
       orgId: KinOrgId,
       connectionId: string,
       expectedSignInGen: number,
+      expectedAccountLabel?: string | null | undefined,
     ) => Effect.Effect<void, KinChatError>;
+    /** Runs `read` between two `verifyGeneration`s, so its credential is the shown account's. */
+    readonly readForShownAccount: <A, E, R>(
+      orgId: KinOrgId,
+      connectionId: string,
+      expected: ShownAccount,
+      read: Effect.Effect<A, E, R>,
+    ) => Effect.Effect<A, E | KinChatError, R>;
     /** Bumps the generation, then forgets the credential, so nothing bound to the old one runs. */
     readonly revoke: (orgId: KinOrgId, connectionId: string) => Effect.Effect<void, KinChatError>;
   }
@@ -69,16 +103,44 @@ const make = Effect.gen(function* () {
   const store = yield* ServerSecretStore.ServerSecretStore;
   const connectionSecrets = yield* KinConnectionSecrets;
 
-  const generation = Effect.fn("OAuthVault.generation")(function* (
-    orgId: KinOrgId,
-    connectionId: string,
-  ) {
-    const [row] = yield* sql<{ gen: number }>`SELECT sign_in_gen AS gen FROM kin_connections
+  const connectionOf = Effect.fnUntraced(function* (orgId: KinOrgId, connectionId: string) {
+    const [row] = yield* sql<{
+      gen: number;
+      accountLabel: string | null;
+      state: string;
+      pausedAt: number | null;
+    }>`SELECT sign_in_gen AS gen, account_label AS "accountLabel", state, paused_at AS "pausedAt"
+      FROM kin_connections
       WHERE org_id = ${orgId} AND connection_id = ${connectionId} AND removed_at IS NULL`.pipe(
       Effect.mapError(() => unavailable),
     );
     if (row === undefined) return yield* notConnected;
-    return row.gen;
+    return row;
+  });
+
+  const generation = Effect.fn("OAuthVault.generation")(function* (
+    orgId: KinOrgId,
+    connectionId: string,
+  ) {
+    return (yield* connectionOf(orgId, connectionId)).gen;
+  });
+
+  const verifyGeneration = Effect.fn("OAuthVault.verifyGeneration")(function* (
+    orgId: KinOrgId,
+    connectionId: string,
+    expectedSignInGen: number,
+    expectedAccountLabel?: string | null | undefined,
+  ) {
+    const row = yield* connectionOf(orgId, connectionId);
+    if (row.pausedAt !== null) return yield* paused;
+    if (row.state === "needs_sign_in") return yield* needsSignIn;
+    if (row.gen !== expectedSignInGen) return yield* signedInElsewhere;
+    if (
+      expectedAccountLabel !== undefined &&
+      expectedAccountLabel !== null &&
+      row.accountLabel !== expectedAccountLabel
+    )
+      return yield* signedInElsewhere;
   });
 
   return OAuthVault.of({
@@ -93,25 +155,34 @@ const make = Effect.gen(function* () {
       const bytes = yield* store.get(name).pipe(Effect.mapError(() => unavailable));
       return Option.map(bytes, (value) => Redacted.make(new TextDecoder().decode(value)));
     }),
+    removeSecret: Effect.fn("OAuthVault.removeSecret")(function* (orgId, key) {
+      const name = yield* vaultName(orgId, key);
+      yield* store.remove(name).pipe(Effect.mapError(() => unavailable));
+    }),
     generation,
-    verifyGeneration: Effect.fn("OAuthVault.verifyGeneration")(
-      function* (orgId, connectionId, expectedSignInGen) {
-        if ((yield* generation(orgId, connectionId)) !== expectedSignInGen)
-          return yield* signedInElsewhere;
-      },
-    ),
+    shownAccount: Effect.fn("OAuthVault.shownAccount")(function* (orgId, connectionId) {
+      const row = yield* connectionOf(orgId, connectionId);
+      return { signInGen: row.gen, accountLabel: row.accountLabel };
+    }),
+    verifyGeneration,
+    readForShownAccount: Effect.fn("OAuthVault.readForShownAccount")(function* <A, E, R>(
+      orgId: KinOrgId,
+      connectionId: string,
+      expected: ShownAccount,
+      read: Effect.Effect<A, E, R>,
+    ) {
+      yield* verifyGeneration(orgId, connectionId, expected.signInGen, expected.accountLabel);
+      const value = yield* read;
+      yield* verifyGeneration(orgId, connectionId, expected.signInGen, expected.accountLabel);
+      return value;
+    }),
     revoke: Effect.fn("OAuthVault.revoke")(function* (orgId, connectionId) {
-      // Bumped before the credential goes, so a confirm that read the old generation fails either way.
-      yield* sql
-        .withTransaction(
-          Effect.gen(function* () {
-            const bumped = yield* sql`UPDATE kin_connections SET sign_in_gen = sign_in_gen + 1
-              WHERE org_id = ${orgId} AND connection_id = ${connectionId} RETURNING 1`;
-            if (bumped.length === 0) return yield* notConnected;
-            yield* connectionSecrets.remove(connectionId);
-          }),
-        )
-        .pipe(Effect.catchTags({ SqlError: () => Effect.fail(unavailable) }));
+      // Committed on its own before the credential goes: a failed removal must never undo it.
+      const bumped = yield* sql`UPDATE kin_connections SET sign_in_gen = sign_in_gen + 1
+          WHERE org_id = ${orgId} AND connection_id = ${connectionId} AND removed_at IS NULL
+          RETURNING 1`.pipe(Effect.mapError(() => unavailable));
+      if (bumped.length === 0) return yield* notConnected;
+      yield* connectionSecrets.remove(connectionId);
     }),
   });
 });

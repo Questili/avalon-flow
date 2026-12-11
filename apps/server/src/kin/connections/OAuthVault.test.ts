@@ -1,12 +1,13 @@
 import * as PlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { KinOrgId } from "@t3tools/contracts";
+import { KinChatError, KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import { ServerConfig } from "../../config.ts";
@@ -17,12 +18,25 @@ import * as OAuthVault from "./OAuthVault.ts";
 const orgId = KinOrgId.make("org_vault");
 const at = "2026-12-01T09:00:00.000Z";
 
-const vaultLayer = OAuthVault.layer.pipe(
-  Layer.provideMerge(ConnectionSecrets.layer),
+const baseLayer = ConnectionSecrets.layer.pipe(
   Layer.provideMerge(ServerSecretStore.layer),
   Layer.provideMerge(makeMigratedSqliteLayer()),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-vault-test-" })),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, PlatformCrypto.layer)),
+);
+const vaultLayer = OAuthVault.layer.pipe(Layer.provideMerge(baseLayer));
+
+/** Connection secrets whose removal always fails, over the real ones. */
+const failingRemoval = Layer.effect(
+  ConnectionSecrets.KinConnectionSecrets,
+  Effect.gen(function* () {
+    const secrets = yield* ConnectionSecrets.KinConnectionSecrets;
+    return ConnectionSecrets.KinConnectionSecrets.of({
+      ...secrets,
+      remove: () =>
+        Effect.fail(new KinChatError({ reason: "unavailable", message: "Disk is gone." })),
+    });
+  }),
 );
 
 const seedConnection = Effect.fn("OAuthVaultTest.seedConnection")(function* (
@@ -90,5 +104,83 @@ describe("OAuthVault", () => {
         .pipe(Effect.flip);
       assert.strictEqual(otherOrg.reason, "not_found");
     }).pipe(Effect.provide(vaultLayer)),
+  );
+
+  it.effect(
+    "keeps companies apart whatever their names hold, and forgets a secret on request",
+    () =>
+      Effect.gen(function* () {
+        const vault = yield* OAuthVault.OAuthVault;
+        yield* vault.putSecret(KinOrgId.make("a-b"), "c", Redacted.make("first"));
+        yield* vault.putSecret(KinOrgId.make("a"), "b-c", Redacted.make("second"));
+        const first = yield* vault.getSecret(KinOrgId.make("a-b"), "c");
+        assert.strictEqual(Redacted.value(Option.getOrThrow(first)), "first");
+
+        yield* vault.removeSecret(KinOrgId.make("a-b"), "c");
+        assert.isTrue(Option.isNone(yield* vault.getSecret(KinOrgId.make("a-b"), "c")));
+        const second = yield* vault.getSecret(KinOrgId.make("a"), "b-c");
+        assert.strictEqual(Redacted.value(Option.getOrThrow(second)), "second");
+      }).pipe(Effect.provide(vaultLayer)),
+  );
+
+  it.effect("refuses a paused, signed-out or other-account connection on the same generation", () =>
+    Effect.gen(function* () {
+      yield* seedConnection(orgId, "conn_mail");
+      const sql = yield* SqlClient.SqlClient;
+      const vault = yield* OAuthVault.OAuthVault;
+      yield* sql`UPDATE kin_connections SET account_label = 'rhea@example.test'
+        WHERE connection_id = 'conn_mail'`;
+      const shown = yield* vault.shownAccount(orgId, "conn_mail");
+      assert.deepStrictEqual(shown, { signInGen: 0, accountLabel: "rhea@example.test" });
+      yield* vault.verifyGeneration(orgId, "conn_mail", 0, "rhea@example.test");
+      const read = yield* vault.readForShownAccount(orgId, "conn_mail", shown, Effect.succeed(1));
+      assert.strictEqual(read, 1);
+
+      const refusedWhen = Effect.fnUntraced(function* (change: Effect.Effect<unknown, SqlError>) {
+        yield* change;
+        const refused = yield* vault
+          .verifyGeneration(orgId, "conn_mail", 0, "rhea@example.test")
+          .pipe(Effect.flip);
+        assert.strictEqual(refused.reason, "invalid_state");
+        yield* sql`UPDATE kin_connections SET paused_at = NULL, state = 'active',
+            account_label = 'rhea@example.test' WHERE connection_id = 'conn_mail'`;
+      });
+      yield* refusedWhen(
+        sql`UPDATE kin_connections SET paused_at = 1 WHERE connection_id = 'conn_mail'`,
+      );
+      yield* refusedWhen(
+        sql`UPDATE kin_connections SET state = 'needs_sign_in' WHERE connection_id = 'conn_mail'`,
+      );
+      yield* refusedWhen(
+        sql`UPDATE kin_connections SET account_label = 'mallory@example.test'
+          WHERE connection_id = 'conn_mail'`,
+      );
+
+      // A swap during the read is caught by the check after it.
+      const swapped = yield* vault
+        .readForShownAccount(
+          orgId,
+          "conn_mail",
+          shown,
+          sql`UPDATE kin_connections SET sign_in_gen = 1 WHERE connection_id = 'conn_mail'`,
+        )
+        .pipe(Effect.flip);
+      assert.strictEqual(swapped._tag === "KinChatError" && swapped.reason, "invalid_state");
+    }).pipe(Effect.provide(vaultLayer)),
+  );
+
+  it.effect("keeps the bumped generation when forgetting the credential fails", () =>
+    Effect.gen(function* () {
+      yield* seedConnection(orgId, "conn_mail");
+      const vault = yield* OAuthVault.OAuthVault;
+      const gen = yield* vault.generation(orgId, "conn_mail");
+      const failed = yield* vault.revoke(orgId, "conn_mail").pipe(Effect.flip);
+      assert.strictEqual(failed.reason, "unavailable");
+      assert.strictEqual(yield* vault.generation(orgId, "conn_mail"), gen + 1);
+    }).pipe(
+      Effect.provide(
+        OAuthVault.layer.pipe(Layer.provide(failingRemoval), Layer.provideMerge(baseLayer)),
+      ),
+    ),
   );
 });
