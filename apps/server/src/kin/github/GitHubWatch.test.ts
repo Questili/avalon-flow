@@ -27,6 +27,7 @@ import { layer as chatRepositoryLayer } from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatService.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
+import { cappedOutput } from "../connections/GitHubLogin.ts";
 import { normaliseAbout } from "../questions/rules.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
@@ -107,9 +108,12 @@ const fakeCall =
         headers,
         (request.body ?? {}) as Record<string, unknown>,
       );
-      // The owner's login answers through gh: stdout and stderr together, parsed as the server does.
-      if (token === undefined)
-        return GitHubWatch.parseGhApi(ghApiOutput(answer) + ghApiStderr(request.path, answer));
+      // The owner's login answers through gh: stdout and stderr together, capped and parsed as the server does.
+      if (token === undefined) {
+        const run = cappedOutput(ghApiOutput(answer) + ghApiStderr(request.path, answer));
+        const parsed = GitHubWatch.parseGhApi(run.out);
+        return run.truncated === true ? { ...parsed, truncated: true as const } : parsed;
+      }
       return {
         status: answer.status,
         headers: answer.headers,
@@ -432,7 +436,7 @@ describe("KinGitHubWatch", () => {
       assert.deepStrictEqual(github.world.calls, [
         "GET notifications",
         "GET users/invented-owner/events",
-        `GET repos/${REPO}/pulls`,
+        "POST graphql",
       ]);
 
       const sql = yield* SqlClient.SqlClient;
@@ -1607,7 +1611,7 @@ describe("a reviewed PR whose head moves", () => {
       // Closed with no notification: the next list shows none of its reviewed PRs open.
       item.state = "closed";
       yield* look(github);
-      const lists = () => github.world.calls.filter((call) => call === `GET repos/${REPO}/pulls`);
+      const lists = () => github.world.calls.filter((call) => call === "POST graphql");
       github.world.calls.length = 0;
       yield* look(github, 5);
       assert.lengthOf(lists(), 0);
@@ -1624,6 +1628,71 @@ describe("a reviewed PR whose head moves", () => {
       );
     }).pipe(Effect.provide(layer));
   });
+
+  it.effect(
+    "movedHeads discovers moved heads via GraphQL even when open PRs carry >600 KB of body text",
+    () => {
+      const { github, layer } = setup();
+      return Effect.gen(function* () {
+        const { number } = yield* reviewed(github);
+        yield* finishReviews;
+        // 30 open PRs × 25 KB body = ~750 KB, which exceeds KinGitHubLogin's 512 KB output cap
+        // under REST `pulls?state=open&per_page=100` but stays tiny under lean GraphQL.
+        const hugeBody = "x".repeat(25 * 1024);
+        for (let index = 0; index < 30; index++)
+          github.openItem({
+            repo: REPO,
+            pull: true,
+            author: `author-${index}`,
+            association: "MEMBER",
+            title: `Large PR ${index}`,
+            body: hugeBody,
+          });
+        const next = github.push({ repo: REPO, number, diff: "+moved-under-load\n" });
+        github.world.calls.length = 0;
+        yield* look(github, 5);
+        assert.include(github.world.calls, "POST graphql");
+        assert.notInclude(github.world.calls, `GET repos/${REPO}/pulls`);
+        assert.deepStrictEqual(
+          (yield* reReviews).map((trigger) => trigger.key),
+          [headKey(REPO, number, next)],
+        );
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect(
+    "movedHeads does not mark a repo idle on GraphQL errors or outage and retries on the next poll",
+    () => {
+      const { github, layer } = setup();
+      return Effect.gen(function* () {
+        const { number } = yield* reviewed(github);
+        yield* finishReviews;
+        const next = github.push({ repo: REPO, number, diff: "+after-graphql-error\n" });
+
+        // HTTP 200 with GraphQL errors: must not mark listedIdle.
+        github.world.graphqlErrors = [{ message: "Something went wrong" }];
+        yield* look(github, 5);
+        assert.lengthOf(yield* reReviews, 0);
+
+        // HTTP 502 outage on GraphQL: also must not mark listedIdle.
+        github.world.graphqlErrors = [];
+        github.world.failing = ["graphql"];
+        yield* look(github, 1);
+        assert.lengthOf(yield* reReviews, 0);
+
+        // Recovered on the very next poll (well within IDLE_KEPT_MS): retries immediately.
+        github.world.failing = [];
+        github.world.calls.length = 0;
+        yield* look(github, 1);
+        assert.include(github.world.calls, "POST graphql");
+        assert.deepStrictEqual(
+          (yield* reReviews).map((trigger) => trigger.key),
+          [headKey(REPO, number, next)],
+        );
+      }).pipe(Effect.provide(layer));
+    },
+  );
 
   // The thread's hourly loop guard holds whatever the host's limits say.
   it.effect.each([true, false])("hourly re-review cap, host limits on = %s", (limited) => {

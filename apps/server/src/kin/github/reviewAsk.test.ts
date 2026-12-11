@@ -471,7 +471,7 @@ it.effect(
       const devOther = pr(UNWATCHED_PUB, "dev-gh", "Add helper");
       const devSecret = pr(UNWATCHED_PRIV, "dev-gh", "Rotate key");
       pr(LEDGER, "meera-gh", "Close the quarter");
-      for (let index = 0; index < 100; index++) pr(BUSY, `someone-${index}`, `Busy ${index}`);
+      for (let index = 0; index < 101; index++) pr(BUSY, `someone-${index}`, `Busy ${index}`);
       const head = (repo: string, number: number) => headOf(github, repo, number);
       const firstHead = head(APP, devApp);
       const { review, ask, directOf, githubEvents, orgId, owner } = yield* ambermill(github);
@@ -625,7 +625,7 @@ it.effect(
           name: "GitHub fails on the list of open PRs",
           who: "dev",
           args: { repo: SITE },
-          before: fail(`repos/${SITE}/pulls`),
+          before: fail("graphql"),
           refused: ASK_REFUSAL.unreachable,
         },
         {
@@ -3640,6 +3640,71 @@ it.effect(
         }
       }
       assert.deepStrictEqual(yield* told(ownerChat), lines);
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "reviewAsk lists open PRs via GraphQL even with >600 KB of PR bodies and reports cut only when hasNextPage is true",
+  () => {
+    const { github, layer } = harness();
+    const EXACT = "ambermill/exact-hundred";
+    github.addRepo({ full_name: EXACT, private: false });
+    const hugeBody = "y".repeat(25 * 1024);
+    for (let index = 0; index < 30; index++)
+      github.openItem({
+        repo: APP,
+        pull: true,
+        author: `other-${index}`,
+        association: "MEMBER",
+        title: `Huge PR ${index}`,
+        body: hugeBody,
+      });
+    const devPr = github.openItem({
+      repo: APP,
+      pull: true,
+      author: "dev-gh",
+      association: "MEMBER",
+      title: "Small PR among huge ones",
+      body: "tiny",
+    });
+    for (let index = 0; index < 100; index++)
+      github.openItem({
+        repo: EXACT,
+        pull: true,
+        author: `other-${index}`,
+        association: "MEMBER",
+        title: `Exact ${index}`,
+      });
+    return Effect.gen(function* () {
+      const { ask, review, directOf } = yield* ambermill(github);
+      const devChat = yield* directOf("dev");
+      yield* ask("dev", devChat, "Review my PRs on app");
+      github.world.calls.length = 0;
+      const appResult = yield* review({ repo: APP });
+      assert.isTrue(appResult.ok, JSON.stringify(appResult.value));
+      assert.include(github.world.calls, "POST graphql");
+      assert.notInclude(github.world.calls, `GET repos/${APP}/pulls`);
+      assert.deepStrictEqual(outcomes(appResult.value), [[`${APP}#${devPr}`, "queued"]]);
+
+      // Exactly 100 open PRs -> hasNextPage is false -> no cut note.
+      yield* ask("dev", devChat, "Review my PRs on exact-hundred");
+      const exactResult = yield* review({ repo: EXACT });
+      assert.isTrue(exactResult.ok, JSON.stringify(exactResult.value));
+      assert.notInclude(exactResult.value.next, "more than 100");
+
+      // Adding a 101st open PR -> hasNextPage is true -> cut note is included.
+      github.openItem({
+        repo: EXACT,
+        pull: true,
+        author: "other-100",
+        association: "MEMBER",
+        title: "Exact 100",
+      });
+      yield* ask("dev", devChat, "Review my PRs on exact-hundred again");
+      const overResult = yield* review({ repo: EXACT });
+      assert.isTrue(overResult.ok, JSON.stringify(overResult.value));
+      assert.include(overResult.value.next, "has more than 100 open pull requests");
     }).pipe(Effect.provide(layer));
   },
 );
