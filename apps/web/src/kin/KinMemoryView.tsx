@@ -276,6 +276,7 @@ function KinMemoryItemDialog(
       description={props.hint}
       submitLabel={first?.label ?? ""}
       busy={item.busy}
+      typed={false}
       remove={
         <Button type="button" variant="ghost-destructive" onClick={props.onForget}>
           {item.forget.label}

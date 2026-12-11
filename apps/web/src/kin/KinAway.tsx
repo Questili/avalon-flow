@@ -112,9 +112,10 @@ function KinAwayForm(props: {
   readonly onClose: () => void;
 }) {
   const { profile } = props;
-  const [day, setDay] = useState(
+  const [initialDay] = useState(
     () => profile.awayUntil ?? kinAwayDefault(kinNow(), profile.timeZone),
   );
+  const [day, setDay] = useState(initialDay);
   const [problem, setProblem] = useState<string | null>(null);
   return (
     <KinSettingsFormDialog
@@ -123,6 +124,7 @@ function KinAwayForm(props: {
       submitLabel={KIN_AWAY.setSubmit}
       busy={props.busy}
       problem={problem ?? props.problem}
+      typed={day !== initialDay}
       secondary={
         props.onBack === null ? undefined : (
           <Button type="button" variant="outline" disabled={props.busy} onClick={props.onBack}>

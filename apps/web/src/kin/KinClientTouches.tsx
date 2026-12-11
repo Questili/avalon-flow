@@ -10,6 +10,7 @@ import {
   kinTouchNext,
   type KinTouchView,
 } from "@t3tools/client-runtime/kin/kinWorkClients";
+import { kinFormTyped } from "@t3tools/client-runtime/kin/kinWorkForms";
 import type { KinRecordKey, KinTouchKind } from "@t3tools/contracts";
 import { NotebookPenIcon, XIcon } from "lucide-react";
 import { useId, useState } from "react";
@@ -39,6 +40,7 @@ import { randomUUID } from "../lib/utils";
 import { useAtomCommand } from "../state/use-atom-command";
 import { KinWorkSection } from "./KinWorkParts";
 import { kinClient } from "./kinClient";
+import { useKinFormDiscard } from "./KinFormDiscard";
 import type { KinWorkTarget } from "./useKinWork";
 
 /**
@@ -189,6 +191,13 @@ function TouchDialog(
   const [nextDay, setNextDay] = useState("");
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
+  const discard = useKinFormDiscard(
+    kinFormTyped(
+      { kind: "call" as KinTouchKind, day: today, note: "", nextTitle: "", nextDay: "" },
+      { kind, day, note, nextTitle, nextDay },
+    ),
+    props.onClose,
+  );
   const ids = { note: useId(), day: useId(), next: useId(), nextDay: useId() };
   const save = async () => {
     if (saving || note.trim() === "") return;
@@ -220,7 +229,7 @@ function TouchDialog(
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open && !saving) props.onClose();
+        if (!open && !saving) discard.close();
       }}
     >
       <DialogPopup className="max-w-lg">
@@ -302,7 +311,7 @@ function TouchDialog(
             </div>
           </DialogPanel>
           <DialogFooter>
-            <Button type="button" variant="outline" disabled={saving} onClick={props.onClose}>
+            <Button type="button" variant="outline" disabled={saving} onClick={discard.close}>
               Cancel
             </Button>
             <Button type="submit" disabled={saving || note.trim() === ""} aria-busy={saving}>
@@ -310,6 +319,7 @@ function TouchDialog(
             </Button>
           </DialogFooter>
         </form>
+        {discard.ask}
       </DialogPopup>
     </Dialog>
   );

@@ -26,6 +26,7 @@ import {
   kinNewTaskChoices,
   kinShortFormFold,
 } from "@t3tools/client-runtime/kin/kinWorkClients";
+import { kinFormTyped } from "@t3tools/client-runtime/kin/kinWorkForms";
 import { KIN_PEOPLE_PICKER } from "@t3tools/client-runtime/kin/kinWorkList";
 import {
   KIN_TASK_WITH,
@@ -67,6 +68,7 @@ import { connectionAtomRuntime } from "../connection/runtime";
 import { useAtomCommand } from "../state/use-atom-command";
 import { KinAvatar } from "./KinAvatar";
 import { kinClient } from "./kinClient";
+import { useKinFormDiscard } from "./KinFormDiscard";
 import { KinPeoplePickerMenu } from "./KinPeoplePicker";
 import { KinPlaceCombobox } from "./KinPlaceCombobox";
 import { KinWorkSection } from "./KinWorkParts";
@@ -102,9 +104,11 @@ export function KinWorkNewDialog(
   const [requestId] = useState(randomUUID);
   const [today] = useState(() => kinWorkDayOf(kinNow()));
   const [dueOpen, setDueOpen] = useState(false);
+  const [start] = useState<KinWorkDraft>(props.start);
   const [draft, setDraft] = useState<KinWorkDraft>(props.start);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const discard = useKinFormDiscard(kinFormTyped(start, draft), props.onClose);
   const titleId = useId();
   const titleCountId = useId();
   const dueId = useId();
@@ -161,7 +165,7 @@ export function KinWorkNewDialog(
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open && !busy) props.onClose();
+        if (!open && !busy) discard.close();
       }}
     >
       <DialogPopup className="max-w-lg">
@@ -427,7 +431,7 @@ export function KinWorkNewDialog(
             </div>
           </DialogPanel>
           <DialogFooter>
-            <Button type="button" variant="outline" disabled={busy} onClick={props.onClose}>
+            <Button type="button" variant="outline" disabled={busy} onClick={discard.close}>
               Cancel
             </Button>
             <Button type="submit" disabled={draft.title.trim() === "" || busy} aria-busy={busy}>
@@ -435,6 +439,7 @@ export function KinWorkNewDialog(
             </Button>
           </DialogFooter>
         </form>
+        {discard.ask}
       </DialogPopup>
     </Dialog>
   );

@@ -401,6 +401,7 @@ export function KinCompanyExportSection(props: KinWorkTarget) {
           busy={false}
           notReady={state === "preparing" ? KIN_COMPANY.export.preparing : null}
           problem={problem}
+          typed={false}
           onSubmit={() => void download()}
           onClose={() => setOpen(false)}
         >
