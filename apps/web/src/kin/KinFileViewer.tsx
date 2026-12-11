@@ -1,5 +1,7 @@
 import { KIN_OFFLINE_PAGE, kinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_FILES, kinFileVersions } from "@t3tools/client-runtime/kin/kinFiles";
+import { kinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
+import { useKinRowSeed } from "@t3tools/client-runtime/kin/react/kinRowSeedHooks";
 import { type KinFileId, type KinFilesGetResult } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
@@ -99,14 +101,29 @@ export function KinFileViewer(
 ) {
   const m = useMessages();
   const gt = useGT();
-  const { state, result, refresh } = useKinFileItem(props, props.fileId);
-  const held = state._tag === "ready" ? state.value : null;
+  const result = useKinFileItem(props, props.fileId);
+  const seed = useKinRowSeed(
+    kinFiles.runtime,
+    props,
+    "file",
+    props.fileId,
+    AsyncResult.isInitial(result),
+  );
+  const state = kinWorkReadState(result, seed);
+  const held = Option.getOrNull(AsyncResult.value(result));
   const [versions, setVersions] = useState(false);
   const [attempt, setAttempt] = useState(0);
   // The previewer's own actions sit in this header, not under a second "Attachment" row.
   const [actions, setActions] = useState<HTMLElement | null>(null);
   const open = held?.open ?? null;
   const bytes = useKinFileBytes(props, open, held?.item.changedAt ?? "", attempt);
+  const refresh = () =>
+    appAtomRegistry.refresh(
+      kinFiles.item({
+        environmentId: props.environmentId,
+        input: { orgId: props.orgId, id: props.fileId },
+      }),
+    );
 
   const back =
     props.onBack === null ? null : (

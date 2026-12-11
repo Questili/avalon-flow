@@ -165,12 +165,17 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
     kinWorkAnswersAtom(JSON.stringify([environmentId, orgId]));
   const viewerAtomOf = (environmentId: EnvironmentId) =>
     kinAccessMeAtom(app.runtime, environmentId);
-  const seedScopeOf = ({ environmentId, orgId }: KinScreenTarget) => ({
-    environmentId,
-    orgId,
-    viewer: registry.get(viewerAtomOf(environmentId))?.personId ?? null,
-    sessionGen: registry.get(environmentSessionGenerationAtom(app.runtime, environmentId)),
-  });
+  const seedScopeOf = ({ environmentId, orgId }: KinScreenTarget) => {
+    const canRead = typeof registry?.get === "function";
+    return {
+      environmentId,
+      orgId,
+      viewer: canRead ? (registry.get(viewerAtomOf(environmentId))?.personId ?? null) : null,
+      sessionGen: canRead
+        ? registry.get(environmentSessionGenerationAtom(app.runtime, environmentId))
+        : 0,
+    };
+  };
 
   function kinWorkAnswersOf(target: KinScreenTarget): KinWorkAnswers {
     const atom = answersAtomOf(target);

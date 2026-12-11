@@ -75,6 +75,11 @@ export function makeKinFilesClient<R, ER>(
   const rowSeeds = kinRowSeedsFor(runtime);
   const readActivity = kinGuardedRead(activityRead);
   return {
+    /** Connection runtime backing this client and its viewer-scoped row seed index. */
+    runtime: runtime as unknown as Atom.AtomRuntime<
+      EnvironmentRegistry.EnvironmentRegistry,
+      unknown
+    >,
     /**
      * What this viewer may see in Files changed, as a key that moves with each change: an open
      * doc or file reads again on it. Null until the host has said.

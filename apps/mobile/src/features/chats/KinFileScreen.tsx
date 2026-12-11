@@ -7,6 +7,8 @@ import {
   kinFileVersions,
   type KinFileVersionView,
 } from "@t3tools/client-runtime/kin/kinFiles";
+import { kinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
+import { useKinRowSeed } from "@t3tools/client-runtime/kin/react/kinRowSeedHooks";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { EnvironmentId, KinFileId, KinOrgId, type KinFilesGetResult } from "@t3tools/contracts";
 import { FILE_TEXT_PREVIEW_MAX_BYTES } from "@t3tools/shared/filePreview";
@@ -129,7 +131,15 @@ function KinFileView(
   const navigation = useNavigation();
   const m = useMessages();
   const { environmentId, orgId, fileId } = props;
-  const { state, result, refresh: refreshItem } = useKinFileItem(props, fileId);
+  const result = useKinFileItem(props, fileId);
+  const seed = useKinRowSeed(
+    kinFiles.runtime,
+    props,
+    "file",
+    fileId,
+    AsyncResult.isInitial(result),
+  );
+  const state = kinWorkReadState(result, seed);
   const held = Option.getOrNull(AsyncResult.value(result));
   const host = useKinHostAt(environmentId);
   const { names } = useKinWorkDirectory(props, true);
@@ -153,7 +163,10 @@ function KinFileView(
   }, []);
   const back = () => navigation.goBack();
   const { retry, reconnecting } = useKinRetry(environmentId);
-  const refresh = () => retry(refreshItem);
+  const refresh = () =>
+    retry(() =>
+      appAtomRegistry.refresh(kinFiles.item({ environmentId, input: { orgId, id: fileId } })),
+    );
 
   if (held === null) {
     if (state._tag === "seeding") {
