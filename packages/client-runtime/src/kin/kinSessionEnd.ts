@@ -52,9 +52,14 @@ export function createKinSessionEnds(options?: {
   // Bumped by each destructive end: streams that started before it are a gone session's traffic.
   const epochs = new Map<EnvironmentId, number>();
   // The latest end per host still running; the next destructive end's pass starts after it.
+  // `queued` holds while its pass still waits on an earlier one.
   const ending = new Map<
     EnvironmentId,
-    { readonly sessionId: string; readonly report: Promise<SessionEvictionReport<EnvironmentId>> }
+    {
+      readonly sessionId: string;
+      readonly report: Promise<SessionEvictionReport<EnvironmentId>>;
+      queued: boolean;
+    }
   >();
   // Each destructive end retires its own session, so a successor never outlives its end.
   const successors = new Map<string, string | null>();
@@ -94,13 +99,16 @@ export function createKinSessionEnds(options?: {
       for (const listener of endListeners) listener(ended);
     }
     const held = ending.get(environmentId);
-    // Only an end escalating a lapse shares its session (`SessionEvictor` orders those); any other
-    // waits for the pass before it, so a later full wipe always runs last.
-    const report =
-      held === undefined || held.sessionId === namespace.sessionId
-        ? evictor.evict(target)
-        : held.report.then(() => evictor.evict(target));
-    const entry = { sessionId: namespace.sessionId, report };
+    // Only an end escalating a running lapse shares its session (`SessionEvictor` orders those);
+    // any other waits for the pass before it, so a later full wipe always runs last.
+    const direct = held === undefined || (held.sessionId === namespace.sessionId && !held.queued);
+    const report = direct
+      ? evictor.evict(target)
+      : held.report.then(() => {
+          entry.queued = false;
+          return evictor.evict(target);
+        });
+    const entry = { sessionId: namespace.sessionId, report, queued: !direct };
     ending.set(environmentId, entry);
     void report.finally(() => {
       if (ending.get(environmentId) === entry) ending.delete(environmentId);

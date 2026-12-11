@@ -891,6 +891,80 @@ describe("Kin streams", () => {
       }),
   );
 
+  it.effect("shows nothing of an inbox whose session ends while its cache loads", () =>
+    Effect.gen(function* () {
+      const ends = createKinSessionEnds();
+      const saved = encodeCachedInbox({
+        inbox: { chats: [summary("c1")], waiting: [] },
+        savedAt: at,
+      });
+      let subscribed = 0;
+      // The person signs out while the device's copy is still being read.
+      const rows = new (class extends Map<string, string> {
+        override get(key: string) {
+          if (key === inboxRowKey) void ends.end(environmentId, "sign_out");
+          return super.get(key);
+        }
+      })([[inboxRowKey, saved]]);
+      const provide = yield* provider(
+        yield* SubscriptionRef.make<Option.Option<RpcSession>>(
+          Option.some(
+            fakeSession({
+              chat: () => Stream.never,
+              inbox: () => {
+                subscribed++;
+                return Stream.never;
+              },
+            }),
+          ),
+        ),
+        rows,
+      );
+      const seen = yield* kinInboxStream({}, ends).pipe(Stream.runCollect, provide, Effect.orDie);
+      expect(seen).toMatchObject([{ access: "ended", value: { chats: [], waiting: [] } }]);
+      expect(subscribed).toBe(0);
+      yield* TestClock.adjust(2000);
+      expect(rows.get(inboxRowKey)).toBe(saved);
+    }),
+  );
+
+  it.effect("never flushes an ended session's inbox when the screen closes right after", () =>
+    Effect.gen(function* () {
+      for (const successor of [undefined, "p-ben"]) {
+        const rows = new Map<string, string>();
+        const views = yield* Queue.unbounded<KinSynced<KinInboxState>>();
+        const provide = yield* provider(
+          yield* SubscriptionRef.make<Option.Option<RpcSession>>(
+            Option.some(
+              fakeSession({
+                chat: () => Stream.never,
+                inbox: Stream.make({
+                  _tag: "snapshot",
+                  chats: [summary("c1")],
+                  waiting: [],
+                  cursor: null,
+                } as unknown as KinChatListEvent).pipe(Stream.concat(Stream.never)),
+              }),
+            ),
+          ),
+          rows,
+        );
+        const ends = createKinSessionEnds();
+        // The screen stalls after the first view, so the end never reaches the stream itself.
+        const fiber = yield* kinInboxStream({}, ends).pipe(
+          Stream.runForEach((view) => Queue.offer(views, view).pipe(Effect.andThen(Effect.never))),
+          provide,
+          Effect.forkChild,
+        );
+        expect((yield* Queue.take(views)).value.chats).toHaveLength(1);
+        void ends.end(environmentId, "sign_out", successor);
+        yield* Fiber.interrupt(fiber);
+        yield* TestClock.adjust(2000);
+        expect(rows.has(inboxRowKey)).toBe(false);
+      }
+    }),
+  );
+
   it.effect("waits out Kin turned off and resubscribes both streams on the next session", () =>
     Effect.gen(function* () {
       const subscribed = yield* Queue.unbounded<KinChatSubscribeInput>();

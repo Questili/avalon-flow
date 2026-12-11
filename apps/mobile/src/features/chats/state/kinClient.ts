@@ -115,8 +115,9 @@ const kin = makeKinClient(connectionAtomRuntime, appAtomRegistry, {
     result: KinOrgsListResult,
   ) {
     const identity = kinOutboxIdentity(result) ?? null;
-    const changed = yield* syncKinCacheIdentity(environmentId, identity);
-    yield* Effect.promise(() => syncKinOutboxIdentity(environmentId, identity, changed));
+    yield* syncKinCacheIdentity(environmentId, identity, (changed) =>
+      Effect.promise(() => syncKinOutboxIdentity(environmentId, identity, changed)),
+    );
     yield* withKinCache(orgsCache.save(environmentId, ORGS_CACHE_KEY, result));
     appAtomRegistry.refresh(kinCachedOrgsAtom(environmentId));
   }),

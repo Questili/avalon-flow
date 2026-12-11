@@ -376,7 +376,15 @@ export function kinInboxStream(
         yield* evict;
         return Stream.succeed(kinEndedView(emptyKinInbox));
       }
+      // Taken before the disk read, so a session that ends during it never shows or saves again.
+      const namespace = sessionEnds.namespaceOf(environmentId);
+      const sessionGone = () =>
+        sessionEnds.namespaceOf(environmentId).sessionId !== namespace.sessionId ||
+        sessionEnds.chats.isEvicted(namespace);
       const cached = Option.map(yield* inboxCache.load(environmentId, key), cacheableInbox);
+      if (sessionGone()) return Stream.succeed(kinEndedView(emptyKinInbox));
+      // Set the moment this session ends here, before its queued end reaches the stream.
+      let gone = false;
       let state = Option.match(cached, { onNone: () => emptyKinInbox, onSome: (c) => c.inbox });
       // The device cache omits live rows; only this stream can hold a resumable inbox.
       let cursor: string | null = null;
@@ -384,7 +392,11 @@ export function kinInboxStream(
       let leftDuringOpen: Set<KinChatId> | undefined;
       let live = false;
       const saver = yield* throttledSave((value: { inbox: KinInboxState; savedAt: string }) =>
-        inboxCache.save(environmentId, key, cacheableInbox(value)),
+        Effect.suspend(() =>
+          gone || sessionGone()
+            ? Effect.void
+            : inboxCache.save(environmentId, key, cacheableInbox(value)),
+        ),
       );
       const events: Stream.Stream<
         { readonly request: KinChatsSubscribeInput | undefined; readonly event: KinInboxEvent },
@@ -429,6 +441,8 @@ export function kinInboxStream(
           Effect.sync(() =>
             sessionEnds.onEnd((end) => {
               if (end.orgId !== environmentId) return;
+              gone = true;
+              saver.discard();
               Queue.offerUnsafe(queue, {
                 request: undefined,
                 event: { _tag: "ended" },
@@ -448,6 +462,7 @@ export function kinInboxStream(
         ),
         Stream.map(({ request, event }): ReadonlyArray<KinSynced<KinInboxState>> => {
           if (event._tag === "ended") return [kinEndedView(emptyKinInbox)];
+          if (gone) return [];
           // An old socket may have queued another event before the new one took its cursor.
           if (request !== undefined && request !== attempt) return [];
 

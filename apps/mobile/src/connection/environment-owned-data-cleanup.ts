@@ -7,7 +7,6 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
 import {
-  clearKinCacheEnvironment,
   clearKinOutboxEnvironment,
   clearKinWaitingEnvironment,
 } from "../features/chats/state/kinOutboxRemoval";
@@ -49,7 +48,6 @@ export const layer = Layer.succeed(
           settle("drafts", clearComposerDraftsEnvironment),
           settle("kin-outbox", clearKinOutboxEnvironment),
           settle("kin-waiting", clearKinWaitingEnvironment),
-          settle("kin-cache", clearKinCacheEnvironment),
           Effect.sync(() => clearIssueCommentDraftsEnvironment(appAtomRegistry, environmentId)),
           Effect.sync(() => clearThreadComposerErrorsForEnvironment(environmentId)),
           Effect.ignore(mobileThreadTriageOutboxStore.clearEnvironment(environmentId)),

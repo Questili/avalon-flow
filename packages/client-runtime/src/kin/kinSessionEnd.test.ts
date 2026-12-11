@@ -197,6 +197,19 @@ describe("kin session ends", () => {
     expect(seen).toEqual(["sign_out:p-ben", "removed"]);
   });
 
+  it("never lets a removal pass a lapse that waits behind an identity switch", async () => {
+    const { ends, seen, release } = stalledSwitch();
+    const switching = ends.end(env, "sign_out", "p-ben");
+    const lapse = ends.end(env, "session_lapsed");
+    const removed = ends.end(env, "removed");
+    await Promise.resolve();
+    expect(seen).toEqual(["sign_out:p-ben"]);
+    release();
+    await Promise.all([switching, lapse, removed]);
+    expect(seen.at(-1)).toBe("removed");
+    expect(seen.filter((step) => step === "removed")).toHaveLength(1);
+  });
+
   it("never swallows a full sign-out or a second switch during an identity switch", async () => {
     const { ends, seen, release } = stalledSwitch();
     const switching = ends.end(env, "sign_out", "p-ben");

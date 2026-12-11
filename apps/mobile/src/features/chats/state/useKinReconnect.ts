@@ -206,7 +206,7 @@ export function useKinLeaving(): {
       removeEnvironment(
         id,
         (outcome) => outcomes.set(id, outcome),
-        () => kinEndSessions([id], "sign_out"),
+        () => kinEndSessions([id], "sign_out").then(() => undefined),
       ),
     );
     return outcomes;

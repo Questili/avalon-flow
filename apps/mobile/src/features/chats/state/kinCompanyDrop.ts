@@ -71,14 +71,14 @@ for (const adapter of KIN_PHONE_SESSION_ADAPTERS) kinSessionEnds.register(adapte
 
 /**
  * Ends each company's session on this phone side by side; one failing or stalled step holds none
- * of the others, for that company or any other (`SessionEvictor`).
+ * of the others, for that company or any other (`SessionEvictor`). True when every outbox went.
  */
 export async function kinEndSessions(
   environmentIds: ReadonlyArray<EnvironmentId>,
   reason: SessionEndReason,
   successor?: string | null,
-): Promise<void> {
-  await Promise.all(
+): Promise<boolean> {
+  const swept = await Promise.all(
     environmentIds.map(async (environmentId) => {
       const problems = kinSessionEndProblems(
         await kinSessionEnds.end(environmentId, reason, successor),
@@ -86,6 +86,8 @@ export async function kinEndSessions(
       if (problems.length > 0) {
         console.warn(`[kin] couldn't drop ${problems.join(", ")} for an ended company`);
       }
+      return !problems.includes("outbox");
     }),
   );
+  return swept.every(Boolean);
 }
