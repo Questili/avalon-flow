@@ -8,7 +8,7 @@ import {
 } from "@t3tools/contracts";
 import { useNavigation } from "@react-navigation/native";
 import { AsyncResult } from "effect/reactivity";
-import * as Haptics from "expo-haptics";
+import { kinHaptics } from "../kinHaptics";
 import { kinSentWords, kinUnsentChange, type KinSentWords } from "../state/kinUnsentText";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject } from "react";
 import { Platform, Pressable, View } from "react-native";
@@ -464,7 +464,7 @@ export function KinComposer({
         if (typed === snapshot.text) clearComposerDraftContent(draftKey);
         else if (typed.startsWith(snapshot.text))
           setComposerDraftText(draftKey, typed.slice(snapshot.text.length));
-        Haptics.selectionAsync().catch(() => undefined);
+        kinHaptics.selection();
         return;
       }
     }
@@ -512,8 +512,7 @@ export function KinComposer({
     if (outcome === "notSaved")
       return setRefused({ text: snapshot.text, why: KIN_COMPOSER_COPY.notSaved });
     if (outcome === "refused") return;
-    // Best effort: devices without a haptics engine reject.
-    Haptics.selectionAsync().catch(() => undefined);
+    kinHaptics.selection();
     if (appAtomRegistry.get(pendingAtom) === held) appAtomRegistry.set(pendingAtom, null);
     props.onSend();
     await deliverKinOutbox();

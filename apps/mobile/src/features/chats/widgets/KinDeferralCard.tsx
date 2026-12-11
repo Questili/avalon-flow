@@ -12,6 +12,7 @@ import { cn } from "../../../lib/cn";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { uuidv4 } from "../../../lib/uuid";
 import { useAtomCommand } from "../../../state/use-atom-command";
+import { kinHaptics } from "../kinHaptics";
 import { kinClient } from "../state/kinClient";
 import {
   createKinCardActions,
@@ -136,7 +137,10 @@ export const KinDeferralCard = memo(function KinDeferralCard(props: {
                 size="compact"
                 loading={pending === action.id}
                 disabled={status?.holding === true || (pending !== null && pending !== action.id)}
-                onPress={() => void press(action.id)}
+                onPress={() => {
+                  kinHaptics.selection();
+                  void press(action.id);
+                }}
               />
             ))}
           </View>
@@ -215,7 +219,11 @@ function KinDeferralActionGrid(props: {
       fullWidth
       loading={props.pending === action.id}
       disabled={props.holding || (props.pending !== null && props.pending !== action.id)}
-      onPress={() => props.onPress(action.id)}
+      onPress={() => {
+        if (tone === "primary") kinHaptics.confirm();
+        else kinHaptics.selection();
+        props.onPress(action.id);
+      }}
     />
   );
   return (

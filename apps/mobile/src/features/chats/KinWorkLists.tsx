@@ -38,7 +38,12 @@ import {
 import { KIN_WORK_HOME, kinWorkAskDraft } from "@t3tools/client-runtime/kin/kinWorkHome";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { kinListShown } from "@t3tools/client-runtime/kin/kinWorkList";
-import type { KinWorkLive } from "@t3tools/client-runtime/kin/kinWorkStream";
+import {
+  KIN_WORK_CLIENT_LISTS,
+  KIN_WORK_PROJECT_LISTS,
+  kinWorkListsMoved,
+  type KinWorkLive,
+} from "@t3tools/client-runtime/kin/kinWorkStream";
 import { kinWorkOffline, type KinWorkRef } from "@t3tools/client-runtime/kin/kinWork";
 import type { EnvironmentId, KinPersonId, KinRecordKey } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
@@ -673,7 +678,7 @@ type ClientsList = ReturnType<typeof useKinClientsList>;
 
 /** Both sides read at once, so each shows its count and the switch moves without a wait. */
 function ClientsBoth(props: ClientsProps & { readonly me: KinPersonId }) {
-  const seq = props.stale ? null : props.live.seq;
+  const seq = props.stale ? null : kinWorkListsMoved(props.live, KIN_WORK_CLIENT_LISTS);
   const mine = useKinClientsList(props, seq, {
     ...props.showing,
     lookedAfter: { _tag: "person", personId: props.me },
@@ -684,7 +689,11 @@ function ClientsBoth(props: ClientsProps & { readonly me: KinPersonId }) {
 
 /** Until the host says who the viewer is, there is no Mine to show. */
 function ClientsEveryone(props: ClientsProps) {
-  const everyone = useKinClientsList(props, props.stale ? null : props.live.seq, props.showing);
+  const everyone = useKinClientsList(
+    props,
+    props.stale ? null : kinWorkListsMoved(props.live, KIN_WORK_CLIENT_LISTS),
+    props.showing,
+  );
   return <ClientsView {...props} mine={null} everyone={everyone} />;
 }
 
@@ -829,7 +838,7 @@ function ProjectsView(
   const now = new Date(useNowMinuteMs());
   const { state, list } = useKinProjectsList(
     props,
-    props.stale ? null : props.live.seq,
+    props.stale ? null : kinWorkListsMoved(props.live, KIN_WORK_PROJECT_LISTS),
     props.view,
     true,
     props.party,

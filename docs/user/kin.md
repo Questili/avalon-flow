@@ -577,6 +577,11 @@ watching it, for the company; notes, tasks and drafts it already made from that 
 Google and Microsoft each need a sign-in client set up once; Settings shows the steps. If your
 company already has one for a mail app (a Google client, or a Microsoft app with a Web redirect and
 a client secret), use it instead: add the return address Settings shows and paste its ID and secret.
+Outlook needs the `Mail.ReadWrite` permission alongside sending and calendar write permissions so
+Avalon Flow can send mail with attachments through a draft. If an older sign-in lacks write
+permissions (or its sign-in has lapsed), Avalon Flow pauses mail sends and calendar changes and
+keeps the **Confirm** card open without sending until the account is signed in again under
+**Settings → Connections** (or **Settings → Connections → Your mailboxes** for a personal mailbox).
 
 The card shows exactly what will be sent, from which account, to whom. One **Confirm** sends it
 once. Only the owner or a co-owner can confirm. To fix a mail's words yourself, tap **Edit**:
@@ -585,12 +590,16 @@ no new draft from the agent. **Save** keeps your words on the card without sendi
 edited by you, and its **Confirm** then sends them; leaving the chat or the app with changes saves
 them too. If the card changed meanwhile, your words stay on that device until the page is reloaded
 or the app restarts, and show again on the card for you to check and save. **Discard edits** puts
-the agent's draft back. Attached files go as they were.
+the agent's draft back. Attached files go as they were. Both Gmail and Outlook cap attachments at
+25 MB per email; larger attachment sets are refused before anything is sent, so send fewer or
+smaller files, or split them across emails.
 
 If an earlier try at a mail may already have gone (the account gave no clear answer, or Avalon Flow
 restarted while sending), every card for that mail says so, in any chat. Check the account's sent
-mail, then tick **I've checked the sent mail** to Confirm. From Tasks, open the card with
-**Review**.
+mail, then tick **I've checked the sent mail** to Confirm. For Outlook, an uncertain send can also
+leave an unsent copy in the mailbox's **Drafts** folder—the card warns when that may have
+happened, so check **Drafts** and delete any stray draft there so it doesn't go out by mistake.
+From Tasks, open the card with **Review**.
 
 ### Charts
 

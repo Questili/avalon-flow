@@ -7,9 +7,9 @@ import {
 } from "@t3tools/client-runtime/kin/kinAskRecord";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import { Alert } from "react-native";
 
 import type { AppBarAction, AppBarMenu } from "../../../components/ui/AppBar";
+import * as Dialog from "../../../components/ui/Dialog";
 import { kinClient } from "./kinClient";
 import { useKinOpenAgentChat, useKinOpenChat } from "./useKinOpenChat";
 import type { KinWorkTarget } from "./useKinWork";
@@ -33,7 +33,7 @@ export function useKinAskRecord(
   const ask = async (agent: KinAskAgent) => {
     if (agent.chatId !== null) return openChat(environmentId, orgId, agent.chatId, draft);
     const problem = await openAgentChat(environmentId, orgId, agent.agentId, draft);
-    if (problem !== null) Alert.alert(problem);
+    if (problem !== null) Dialog.alert(problem);
   };
   if (agents.length === 1)
     return {

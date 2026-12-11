@@ -33,12 +33,13 @@ import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
 import { Fragment, memo, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
-import { Alert, AppState, Pressable, ScrollView, TextInput, View } from "react-native";
+import { AppState, Pressable, ScrollView, TextInput, View } from "react-native";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
+import * as Dialog from "../../../components/ui/Dialog";
 import { cn } from "../../../lib/cn";
 import { KinOutsideMediaPlaceContext } from "../components/kinOutsidePlace";
 import { kinLines, useKinTextGrows } from "../components/kinTextGrows";
@@ -50,6 +51,7 @@ import { uuidv4 } from "../../../lib/uuid";
 import { useAssetUrl, useRefreshAssetUrl } from "../../../state/assets";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { KinAddressSentence } from "../components/KinSenderAddress";
+import { kinHaptics } from "../kinHaptics";
 import { kinClient } from "../state/kinClient";
 import {
   kinAddressPieces,
@@ -926,17 +928,17 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
   useEffect(() => () => heldPress.flush(), [heldPress]);
   const choose = (optionId: string) => {
     if (!kinMailCancels(choice, optionId)) return void press(optionId);
-    Alert.alert(KIN_MAIL_CANCEL_COPY.ask, KIN_MAIL_CANCEL_COPY.detail, [
-      { text: KIN_MAIL_CANCEL_COPY.no, style: "cancel" },
-      {
-        text: KIN_MAIL_CANCEL_COPY.yes,
-        style: "destructive",
-        onPress: () => {
-          setHeld(optionId);
-          heldPress.hold();
-        },
+    Dialog.confirm({
+      title: KIN_MAIL_CANCEL_COPY.ask,
+      message: KIN_MAIL_CANCEL_COPY.detail,
+      cancelText: KIN_MAIL_CANCEL_COPY.no,
+      confirmText: KIN_MAIL_CANCEL_COPY.yes,
+      destructive: true,
+      onConfirm: () => {
+        setHeld(optionId);
+        heldPress.hold();
       },
-    ]);
+    });
   };
 
   /** An ask's submit sends what its fields hold, files uploaded first; its other buttons are options. */
@@ -1345,11 +1347,12 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
                 pending={pending}
                 disabled={files === "uploading"}
                 opens={wordsOnTap === null ? null : { buttonId: wordsOnTap.button.id }}
-                onTap={(button) =>
-                  button.id === wordsOnTap?.button.id
-                    ? setWordsOpen((open) => !open)
-                    : void tapAsk(blocks, button)
-                }
+                onTap={(button) => {
+                  if (button.id === wordsOnTap?.button.id) return setWordsOpen((open) => !open);
+                  if (button.main) kinHaptics.confirm();
+                  else kinHaptics.selection();
+                  void tapAsk(blocks, button);
+                }}
               >
                 {wordsOnTap === null || !wordsOpen ? null : (
                   <KinAskWordsBox
@@ -1360,7 +1363,10 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
                       setFilled((current) => ({ ...current, [wordsOnTap.input.id]: value }))
                     }
                     onCancel={() => setWordsOpen(false)}
-                    onSend={() => void tapAsk(blocks, wordsOnTap.button)}
+                    onSend={() => {
+                      kinHaptics.confirm();
+                      void tapAsk(blocks, wordsOnTap.button);
+                    }}
                   />
                 )}
                 {dismissible ? (
@@ -1403,7 +1409,11 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
                   switching ||
                   kinSendCheckPending(choice, ticked, option.id)
                 }
-                onPress={() => choose(option.id)}
+                onPress={() => {
+                  if (option.kind === "yes") kinHaptics.confirm();
+                  else kinHaptics.selection();
+                  choose(option.id);
+                }}
               />
             ))}
             {editable && status?.behind !== true ? (

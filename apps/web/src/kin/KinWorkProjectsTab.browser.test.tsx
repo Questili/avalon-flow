@@ -83,7 +83,7 @@ describe("the Projects tab", () => {
         <KinWorkProjectsTab
           environmentId={EnvironmentId.make("env-1")}
           orgId={KinOrgId.make("org-1")}
-          live={{ seq: 1 } as never}
+          live={{ seq: 1, lists: {}, unnamed: 0, unlisted: 0 } as never}
           stale={false}
           directory={
             {
