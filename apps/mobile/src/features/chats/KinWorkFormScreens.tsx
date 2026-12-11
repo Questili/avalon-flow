@@ -76,11 +76,12 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useRef, useState } from "react";
-import { Alert, View } from "react-native";
+import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { Chip } from "../../components/ui/Chip";
+import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
@@ -423,7 +424,7 @@ function ClientForm(props: ClientFormProps & { readonly member: boolean }) {
     const made = outcome.value;
     if (made === null) return navigation.goBack();
     openClient("party" in made ? made.party.key : made.key);
-    if ("dealLeftOut" in made) Alert.alert("Client saved", `Deal left out: ${made.dealLeftOut}`);
+    if ("dealLeftOut" in made) Dialog.alert("Client saved", `Deal left out: ${made.dealLeftOut}`);
   };
   const sourceField = (
     <KinCameFromFields

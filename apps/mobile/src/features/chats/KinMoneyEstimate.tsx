@@ -26,12 +26,13 @@ import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { useState } from "react";
-import { Alert, Pressable, View } from "react-native";
+import { Pressable, View } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../components/ui/AppBar";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { ListSection } from "../../components/ui/ListSection";
@@ -59,7 +60,7 @@ export function KinEstimateText(props: {
       accessibilityLabel={`${props.text}, ${KIN_CURRENCY.estimate.toLowerCase()}`}
       accessibilityHint="Says which rate it uses"
       hitSlop={6}
-      onPress={() => Alert.alert(KIN_CURRENCY.estimate, `${basis}\n\n${KIN_CURRENCY.exactStays}`)}
+      onPress={() => Dialog.alert(KIN_CURRENCY.estimate, `${basis}\n\n${KIN_CURRENCY.exactStays}`)}
       className={cn("active:opacity-60", props.align === "end" && "items-end")}
     >
       <Text textRole="footnote" className="tabular-nums text-foreground-muted">

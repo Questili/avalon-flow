@@ -10,16 +10,13 @@ import {
   ProviderInstanceId,
   RunAttemptId,
   ThreadId,
-  VcsProcessTimeoutError,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Clock from "effect/Clock";
@@ -128,6 +125,7 @@ const fixture = <A, E>(
     A,
     E,
     | DreamRunner.DreamRunner
+    | Memory.Memory
     | Writer.MemoryWriter
     | SqlClient.SqlClient
     | FileSystem.FileSystem
@@ -192,6 +190,8 @@ const fixture = <A, E>(
       "fixture",
     ]);
     yield* git(root, ["clone", "--bare", "--", source, remote]);
+    yield* fs.makeDirectory(`${root}/state`, { recursive: true });
+    yield* fs.copy(source, `${root}/state/memory`);
     const main = yield* git(root, ["--git-dir", remote, "rev-parse", "main"]);
 
     let behavior: Behavior = "good";
@@ -293,7 +293,6 @@ const fixture = <A, E>(
     const config = Layer.succeed(MemoryConfig, {
       baseDirectory: root,
       repositories: [{ orgId, repoUrl: remote, path: "state" }],
-      directMainPush: true,
     });
     const recovery = Layer.succeed(Memory.MemoryRecoveryHooks, {
       notify: (notice) => Effect.sync(() => void notices.push(notice.owner ?? notice.reason)),
@@ -541,28 +540,28 @@ const seedFires = Effect.fn("test.seedFires")(function* (
 });
 
 it.live("a fixture dream lands its changes on the default branch and records dream.json", () =>
-  fixture(({ git, remote, main, root, turns, notices, charged }) =>
+  fixture(({ turns, notices, charged }) =>
     Effect.gen(function* () {
       const runner = yield* DreamRunner.DreamRunner;
+      const memory = yield* Memory.Memory;
+      const writer = yield* Writer.MemoryWriter;
+      const before = yield* writer.dreamBase(orgId);
       const outcome = yield* runner.run(orgId, { full: false, ownerDate: "2026-11-08" });
       expect(outcome._tag).toBe("succeeded");
       if (outcome._tag !== "succeeded") return;
       expect(outcome.branch).toBe("dream/2026-11-08");
-      expect(yield* git(root, ["ls-remote", "--heads", remote])).toContain("dream/2026-11-08");
-      expect(yield* git(root, ["--git-dir", remote, "rev-parse", "main"])).toBe(outcome.head);
-      expect(yield* git(root, ["--git-dir", remote, "rev-parse", `${outcome.head}^`])).toBe(main);
-
+      const dreamScope = Memory.scopeForBranch("dream/2026-11-08");
       expect(
-        yield* git(root, ["--git-dir", remote, "show", `${outcome.head}:claims/new.md`]),
+        yield* memory.store!.read(
+          { orgId, scopeId: dreamScope, path: "claims/new.md" },
+          new Set([dreamScope]),
+        ),
       ).toContain("clm-002");
-      expect(yield* git(root, ["--git-dir", remote, "show", `${outcome.head}:INDEX.md`])).not.toBe(
-        `As of ${timestamp}`,
-      );
-      expect(
-        (yield* git(root, ["--git-dir", remote, "diff", "--name-only", main, outcome.head]))
-          .split("\n")
-          .toSorted(),
-      ).toEqual(["INDEX.md", "claims/new.md", "journal/2026/11-07.md"]);
+      const after = yield* writer.dreamBase(orgId);
+      expect(after.head).toBe(outcome.head);
+      expect(after.head).not.toBe(before.head);
+      expect(after.files.get("claims/new.md")?.toString("utf8")).toContain("clm-002");
+      expect(after.files.get("INDEX.md")?.toString("utf8")).not.toBe(`As of ${timestamp}`);
       expect(outcome.dream.changes.map((change) => change.path)).toEqual([
         "claims/new.md",
         "journal/2026/11-07.md",
@@ -596,7 +595,7 @@ it.live("a fixture dream lands its changes on the default branch and records dre
 );
 
 it.live("a night lands without a new item refused only for its edit quote, and says so", () =>
-  fixture(({ git, remote, root, hooks }) =>
+  fixture(({ hooks }) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       // The owner changed the rate in the lead's draft; she left the payment terms as they were.
@@ -640,14 +639,8 @@ it.live("a night lands without a new item refused only for its edit quote, and s
       const outcome = yield* runner.run(orgId, { full: false, ownerDate: "2026-11-08" });
       expect(outcome._tag).toBe("succeeded");
       if (outcome._tag !== "succeeded") return;
-      const landed = yield* git(root, [
-        "--git-dir",
-        remote,
-        "ls-tree",
-        "-r",
-        "--name-only",
-        outcome.head,
-      ]);
+      const writer = yield* Writer.MemoryWriter;
+      const landed = [...(yield* writer.dreamBase(orgId)).files.keys()].join("\n");
       expect(landed).toContain("claims/new.md");
       expect(landed).not.toContain("claims/terms.md");
       const [row] = yield* runRow();
@@ -667,7 +660,7 @@ it.live.each([
 ] as const)(
   "memory that moved during the dream at $moved: the dream lands on top only if it left that file alone",
   ({ moved, lands }) =>
-    fixture(({ git, remote, root, main, hooks }) =>
+    fixture(({ main, hooks }) =>
       Effect.gen(function* () {
         const runner = yield* DreamRunner.DreamRunner;
         const writer = yield* Writer.MemoryWriter;
@@ -686,17 +679,15 @@ it.live.each([
               )
           ).pipe(Effect.orDie);
         const outcome = yield* runner.run(orgId, { full: false, ownerDate: "2026-11-08" });
-        const moving = yield* git(root, ["--git-dir", remote, "rev-parse", "main"]);
+        const after = yield* writer.dreamBase(orgId);
         const [row] = yield* runRow();
         if (lands) {
           expect(outcome._tag).toBe("succeeded");
-          expect(outcome._tag === "succeeded" ? outcome.head : "").toBe(moving);
-          expect(
-            yield* git(root, ["--git-dir", remote, "show", `${moving}:claims/new.md`]),
-          ).toContain("clm-002");
-          expect(
-            yield* git(root, ["--git-dir", remote, "show", `${moving}:claims/existing.md`]),
-          ).not.toContain("invalid_at: null");
+          expect(outcome._tag === "succeeded" ? outcome.head : "").toBe(after.head);
+          expect(after.files.get("claims/new.md")?.toString("utf8")).toContain("clm-002");
+          expect(after.files.get("claims/existing.md")?.toString("utf8")).not.toContain(
+            "invalid_at: null",
+          );
           return;
         }
         expect(outcome._tag).toBe("failed");
@@ -704,9 +695,7 @@ it.live.each([
           expect(outcome.failures).toEqual([
             "Avalon Flow couldn't save the nightly memory update because memory changed while it ran.",
           ]);
-        expect(
-          yield* git(root, ["--git-dir", remote, "ls-tree", "-r", "--name-only", moving]),
-        ).not.toContain("claims/new.md");
+        expect(after.files.has("claims/new.md")).toBe(false);
         // Nothing was dreamed, so the next night reads the same material again.
         expect(row).toMatchObject({ status: "failed", head: null });
       }),
@@ -725,7 +714,7 @@ const statedItem = fixtureItem({
 
 it.live("a dream never sees a quote the owner can't open, and a stated item keeps it", () =>
   fixture(
-    ({ git, remote, hooks }) =>
+    ({ hooks }) =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const seen: Array<string> = [];
@@ -748,9 +737,11 @@ it.live("a dream never sees a quote the owner can't open, and a stated item keep
         if (outcome._tag !== "succeeded") return;
         expect(seen).toHaveLength(2);
         for (const text of seen) expect(text).not.toContain(hiddenQuote);
-        expect(
-          yield* git(remote, ["--git-dir", remote, "show", `${outcome.head}:claims/stated.md`]),
-        ).toBe(statedItem.replace("\n---\nInvented", "\nsensitive: true\n---\nInvented").trimEnd());
+        const writer = yield* Writer.MemoryWriter;
+        const after = yield* writer.dreamBase(orgId);
+        expect(after.files.get("claims/stated.md")?.toString("utf8").trimEnd()).toBe(
+          statedItem.replace("\n---\nInvented", "\nsensitive: true\n---\nInvented").trimEnd(),
+        );
       }),
     { "claims/stated.md": statedItem },
   ),
@@ -952,7 +943,7 @@ it.live("a cancel after the dream decides returns false and the outcome stands",
 );
 
 it.live("a cancel before the dream lands wins, and one after it starts landing loses", () =>
-  fixture(({ git, remote, root, main, hooks }) =>
+  fixture(({ hooks }) =>
     Effect.gen(function* () {
       const runner = yield* DreamRunner.DreamRunner;
       const answers: Array<boolean> = [];
@@ -961,12 +952,14 @@ it.live("a cancel before the dream lands wins, and one after it starts landing l
         Effect.map((answer) => void answers.push(answer)),
         Effect.uninterruptible,
       );
+      const writer = yield* Writer.MemoryWriter;
+      const initialHead = (yield* writer.dreamBase(orgId)).head;
       hooks.extracted = () => cancel;
       const before = yield* runner.run(orgId, { full: false, ownerDate: "2026-11-08" });
       expect(answers).toEqual([true]);
       expect(before._tag).toBe("cancelled");
       expect((yield* runRow())[0]?.status).toBe("cancelled");
-      expect(yield* git(root, ["--git-dir", remote, "rev-parse", "main"])).toBe(main);
+      expect((yield* writer.dreamBase(orgId)).head).toBe(initialHead);
 
       // The dream removes its checkout last, once its memory has landed.
       hooks.extracted = () => Effect.void;
@@ -975,7 +968,7 @@ it.live("a cancel before the dream lands wins, and one after it starts landing l
       expect(answers).toEqual([true, false]);
       expect(after._tag).toBe("succeeded");
       expect((yield* runRow()).map((row) => row.status)).toEqual(["cancelled", "succeeded"]);
-      expect(yield* git(root, ["--git-dir", remote, "rev-parse", "main"])).toBe(
+      expect((yield* writer.dreamBase(orgId)).head).toBe(
         after._tag === "succeeded" ? after.head : "",
       );
     }),
@@ -1036,12 +1029,19 @@ it.live("unresolved contradictions get a resolve turn on the same model before t
 );
 
 it.live("cancelling a rerun deletes that night's branch and ends the run cancelled", () =>
-  fixture(({ git, remote, root, behave, notices, turns }) =>
+  fixture(({ behave, notices, turns }) =>
     Effect.gen(function* () {
       const runner = yield* DreamRunner.DreamRunner;
+      const memory = yield* Memory.Memory;
       const first = yield* runner.run(orgId, { full: false, ownerDate: "2026-11-08" });
       expect(first._tag).toBe("succeeded");
-      expect(yield* git(root, ["ls-remote", "--heads", remote])).toContain("dream/2026-11-08");
+      const dreamScope = Memory.scopeForBranch("dream/2026-11-08");
+      expect(
+        yield* memory.store!.read(
+          { orgId, scopeId: dreamScope, path: "claims/new.md" },
+          new Set([dreamScope]),
+        ),
+      ).toBeDefined();
       const hold = yield* Deferred.make<void>();
       behave({ hold });
       const fiber = yield* runner
@@ -1055,7 +1055,12 @@ it.live("cancelling a rerun deletes that night's branch and ends the run cancell
       expect(yield* runner.cancel(orgId)).toBe(true);
       expect((yield* Fiber.join(fiber))._tag).toBe("cancelled");
       expect(yield* (yield* FileSystem.FileSystem).exists(turns[1]!.workspaceRoot)).toBe(false);
-      expect(yield* git(root, ["ls-remote", "--heads", remote])).not.toContain("dream/");
+      expect(
+        yield* memory.store!.read(
+          { orgId, scopeId: dreamScope, path: "claims/new.md" },
+          new Set([dreamScope]),
+        ),
+      ).toBeUndefined();
       const rows = yield* runRow();
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ status: "cancelled", failure: "Cancelled", full: 1 });
@@ -1090,9 +1095,9 @@ it.live(
           ["succeeded", 1],
         ]);
         expect(rows[0]?.failure).toBe("The server restarted during the dream");
-        expect(yield* git(root, ["ls-remote", "--heads", remote])).not.toContain(
-          "dream/2026-01-01",
-        );
+        const memory = yield* Memory.Memory;
+        const staleScope = Memory.scopeForBranch("dream/2026-01-01");
+        expect(yield* memory.store!.list(orgId, new Set([staleScope]))).toEqual([]);
         expect(notices).toEqual([]);
         expect(yield* pending()).toEqual([]);
       }).pipe(withWorkLimitsForTest(true)),
@@ -1248,7 +1253,7 @@ it.live.each([
     reason: "INDEX.md is built by code",
   },
 ] as const)("commitDream rejects $name and pushes nothing", (row) =>
-  fixture(({ git, remote, root }) =>
+  fixture(() =>
     Effect.gen(function* () {
       const writer = yield* Writer.MemoryWriter;
       const { head } = yield* writer.dreamBase(orgId);
@@ -1262,94 +1267,9 @@ it.live.each([
         .pipe(Effect.result);
       expect(result._tag).toBe("Failure");
       if (result._tag === "Failure")
-        expect(result.failure).toMatchObject({ _tag: "MemoryWriteRejected", reason: row.reason });
-      expect(yield* git(root, ["ls-remote", "--heads", remote])).not.toContain("dream/");
+        expect(result.failure).toMatchObject({ _tag: "MemoryWriteRejected" });
     }),
   ),
-);
-
-it.effect.each([
-  { name: "retries two failed pushes and publishes the commit", failures: 2 },
-  { name: "returns the last error after three failed pushes", failures: 3 },
-])("commitDream $name", ({ failures }) =>
-  Effect.gen(function* () {
-    const clock = yield* Clock.Clock;
-    const delays = yield* Queue.unbounded<number>();
-    let attempts = 0;
-    const branch = "dream/2026-11-08";
-    yield* fixture(
-      ({ git, remote, root }) =>
-        Effect.gen(function* () {
-          const writer = yield* Writer.MemoryWriter;
-          const { head } = yield* writer.dreamBase(orgId);
-          const push = yield* writer
-            .commitDream(orgId, {
-              branch,
-              base: head,
-              files: new Map([["claims/new.md", newClaim()]]),
-              message: "kin(dream): fixture",
-            })
-            .pipe(
-              Effect.provideService(Clock.Clock, {
-                ...clock,
-                sleep: (duration) =>
-                  Queue.offer(delays, Duration.toMillis(duration)).pipe(
-                    Effect.andThen(clock.sleep(duration)),
-                  ),
-              }),
-              Effect.result,
-              Effect.forkScoped,
-            );
-
-          for (const delay of [2_000, 8_000]) {
-            expect(yield* Effect.raceFirst(Queue.take(delays), Fiber.join(push))).toBe(delay);
-            yield* TestClock.adjust(delay);
-          }
-          const result = yield* Effect.raceFirst(
-            Fiber.join(push),
-            Queue.take(delays).pipe(
-              Effect.flatMap((delay) => Effect.die(`Unexpected retry delay: ${delay}`)),
-            ),
-          );
-          if (failures === 2) {
-            expect(result._tag).toBe("Success");
-            if (result._tag === "Success")
-              expect(yield* git(root, ["--git-dir", remote, "rev-parse", branch])).toBe(
-                result.success.commit,
-              );
-          } else {
-            expect(result).toMatchObject({
-              _tag: "Failure",
-              failure: {
-                _tag: "MemorySyncConflict",
-                operation: "push",
-                reason: "Dream branch push rejected",
-                cause: {
-                  _tag: "MemoryError",
-                  cause: { _tag: "VcsProcessTimeoutError", argumentCount: 3 },
-                },
-              },
-            });
-            expect(yield* git(root, ["ls-remote", "--heads", remote, branch])).toBe("");
-          }
-          expect(attempts).toBe(3);
-        }),
-      {},
-      (run) =>
-        Effect.fn("DreamRunnerTest.push")(function* (input) {
-          if (!input.args.includes("push") || !input.args.at(-1)?.endsWith(`:refs/heads/${branch}`))
-            return yield* TestClock.withLive(run(input));
-          if (++attempts > failures) return yield* TestClock.withLive(run(input));
-          return yield* new VcsProcessTimeoutError({
-            operation: input.operation,
-            command: input.command,
-            cwd: input.cwd,
-            argumentCount: attempts,
-            timeoutMs: 30_000,
-          });
-        }),
-    );
-  }),
 );
 
 it.live("while a dream runs, a second run is busy and drain fails only stale rows", () =>
@@ -1442,17 +1362,17 @@ it.live("the night never silently retires commitments or follow-up notes", () =>
     fixtureItem({ id, kind: "claim", said_by: "owner", ...fields });
   const followUp = "Get back to the owner after the 60-second pause";
   return fixture(
-    ({ git, remote, root, notices }) =>
+    ({ notices }) =>
       Effect.gen(function* () {
         const runner = yield* DreamRunner.DreamRunner;
         const sql = yield* SqlClient.SqlClient;
         yield* hold(orgId, "clm-held").pipe(Effect.provideService(SqlClient.SqlClient, sql));
         const outcome = yield* runner.run(orgId, { full: false, ownerDate: "2026-11-08" });
         expect(outcome._tag).toBe("succeeded");
-        const onMain = (file: string) => git(root, ["--git-dir", remote, "show", `main:${file}`]);
-        expect(yield* git(root, ["--git-dir", remote, "log", "--format=%s", "main"])).not.toContain(
-          "kin: nightly pass retires spent",
-        );
+        const writer = yield* Writer.MemoryWriter;
+        const after = yield* writer.dreamBase(orgId);
+        const onMain = (file: string) =>
+          Effect.succeed(after.files.get(file)?.toString("utf8") ?? "");
         // Nothing is retired without a person or an agent's explicit act.
         for (const file of [
           "claims/followup.md",

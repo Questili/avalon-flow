@@ -26,6 +26,7 @@ import {
   type KinWorkDraft,
 } from "@t3tools/client-runtime/kin/kinWork";
 import { kinFormTyped } from "@t3tools/client-runtime/kin/kinWorkForms";
+import { useKinPendingGuard } from "@t3tools/client-runtime/kin/react/kinPendingGuard";
 import {
   KIN_DEFAULT_HOME_CURRENCY,
   type KinDealMove,
@@ -178,30 +179,29 @@ function DealBody(props: DealPageProps & { readonly page: KinDealPageValue }) {
   const canInvoice = useAtomValue(
     kinClient.workInvoiceFromQuote.permissionAtom(props.environmentId),
   );
-  const [busy, setBusy] = useState(false);
+  const pending = useKinPendingGuard();
+  const busy = pending.busy;
   const [problem, setProblem] = useState<string | null>(null);
   const [losing, setLosing] = useState(false);
   const [editing, setEditing] = useState(false);
   const [becameClient, setBecameClient] = useState(false);
   const [requestId] = useState(randomUUID);
 
-  const move = async (to: KinDealMove) => {
-    setBusy(true);
-    setProblem(null);
-    const outcome = await send.move(deal, to);
-    setBusy(false);
-    if (!outcome.ok) return setProblem(outcome.problem);
-    if (outcome.value.becameClient === true) setBecameClient(true);
-    setLosing(false);
-    props.onMoved?.(outcome.value.deal, to);
-  };
-  const change = async (input: Omit<KinDealUpdateInput, "orgId">) => {
-    setBusy(true);
-    setProblem(null);
-    const outcome = await send.update(input);
-    setBusy(false);
-    if (!outcome.ok) setProblem(outcome.problem);
-  };
+  const move = (to: KinDealMove) =>
+    pending.run(async () => {
+      setProblem(null);
+      const outcome = await send.move(deal, to);
+      if (!outcome.ok) return setProblem(outcome.problem);
+      if (outcome.value.becameClient === true) setBecameClient(true);
+      setLosing(false);
+      props.onMoved?.(outcome.value.deal, to);
+    });
+  const change = (input: Omit<KinDealUpdateInput, "orgId">) =>
+    pending.run(async () => {
+      setProblem(null);
+      const outcome = await send.update(input);
+      if (!outcome.ok) setProblem(outcome.problem);
+    });
   const nextStage = kinDealNextStage(deal, stages);
   const when = kinDealWhen(deal, names, now);
   const next = kinDealNext(deal, names, now);

@@ -1,7 +1,8 @@
 import { StackActions } from "@react-navigation/native";
 import * as Linking from "expo-linking";
-import { Alert, Platform } from "react-native";
+import { Platform } from "react-native";
 
+import * as Dialog from "../../components/ui/Dialog";
 import { rootNavigationRef, whenRootNavigationReady } from "../../lib/rootNavigation";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { kinSharedFileLanding, type KinSharedFileLanding } from "./state/kinSharedFile";
@@ -69,7 +70,7 @@ function land(landing: KinSharedFileLanding): () => void {
       const org =
         host._tag === "host" && host.probe._tag === "ready" ? host.probe.orgs.orgs[0] : undefined;
       if (host._tag !== "host" || org === undefined) {
-        Alert.alert(KIN_SHARED_FILE_NO_KIN);
+        Dialog.alert(KIN_SHARED_FILE_NO_KIN);
         void forgetKinSharedFile(landing.file.uri);
         return;
       }

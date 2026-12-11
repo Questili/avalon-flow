@@ -375,16 +375,133 @@ const decodeChecks = Schema.decodeUnknownOption(CheckRuns);
 const decodePermission = Schema.decodeUnknownOption(Permission);
 const decodeCompare = Schema.decodeUnknownOption(Schema.Struct({ status: Schema.String }));
 const decodeIssueEvents = Schema.decodeUnknownOption(Schema.Array(IssueEvent));
-const decodeOpenPulls = Schema.decodeUnknownOption(
-  Schema.Array(
-    Schema.Struct({
-      number: Schema.Int,
-      draft: Schema.optional(Schema.Boolean),
-      updated_at: Schema.String,
-      head: Schema.Struct({ sha: Schema.String }),
-    }),
+const OpenPullNode = Schema.Struct({
+  number: Schema.Int,
+  isDraft: Schema.Boolean,
+  updatedAt: Schema.String,
+  headRefOid: Schema.String,
+  author: Schema.NullOr(Schema.Struct({ login: Schema.String })),
+});
+const OpenPullsGraphQL = Schema.Struct({
+  data: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        repository: Schema.NullOr(
+          Schema.Struct({
+            pullRequests: Schema.Struct({
+              pageInfo: Schema.Struct({ hasNextPage: Schema.Boolean }),
+              nodes: Schema.NullOr(Schema.Array(Schema.NullOr(OpenPullNode))),
+            }),
+          }),
+        ),
+      }),
+    ),
   ),
-);
+  errors: Schema.optional(Schema.Array(Schema.Unknown)),
+});
+const decodeOpenPullsGraphQL = Schema.decodeUnknownOption(OpenPullsGraphQL);
+
+const OPEN_PULLS_BY_UPDATED_QUERY = `query($owner: String!, $name: String!, $first: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(states: OPEN, first: $first, orderBy: { field: UPDATED_AT, direction: DESC }) {
+      pageInfo { hasNextPage }
+      nodes {
+        number
+        isDraft
+        updatedAt
+        headRefOid
+        author { login }
+      }
+    }
+  }
+}`;
+
+const OPEN_PULLS_BY_CREATED_QUERY = `query($owner: String!, $name: String!, $first: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(states: OPEN, first: $first, orderBy: { field: CREATED_AT, direction: DESC }) {
+      pageInfo { hasNextPage }
+      nodes {
+        number
+        isDraft
+        updatedAt
+        headRefOid
+        author { login }
+      }
+    }
+  }
+}`;
+
+export interface OpenPullSummary {
+  readonly number: number;
+  readonly draft: boolean;
+  readonly updatedAt: string;
+  readonly headSha: string;
+  readonly authorLogin: string | undefined;
+}
+
+export interface OpenPullPage {
+  readonly pulls: ReadonlyArray<OpenPullSummary>;
+  readonly hasNextPage: boolean;
+}
+
+/**
+ * Lists open pull requests via GraphQL with only the fields needed for head tracking and review
+ * asks, avoiding REST's ~20 KB/PR payload that exceeds KinGitHubLogin's 512 KB output cap.
+ */
+export const listOpenPulls = Effect.fn("KinGitHubWatch.listOpenPulls")(function* (
+  api: Pick<KinGitHubApi["Service"], "call">,
+  repo: string,
+  options: { readonly orderBy: "UPDATED_AT" | "CREATED_AT"; readonly limit: number },
+): Effect.fn.Return<Option.Option<OpenPullPage>> {
+  const parts = repo.split("/");
+  const [owner, name] = parts;
+  if (
+    parts.length !== 2 ||
+    owner === undefined ||
+    name === undefined ||
+    owner === "" ||
+    name === "" ||
+    owner === "." ||
+    owner === ".." ||
+    name === "." ||
+    name === ".."
+  )
+    return Option.none();
+  const answer = yield* api.call({
+    method: "POST",
+    path: "graphql",
+    body: {
+      query:
+        options.orderBy === "UPDATED_AT"
+          ? OPEN_PULLS_BY_UPDATED_QUERY
+          : OPEN_PULLS_BY_CREATED_QUERY,
+      variables: { owner, name, first: options.limit },
+    },
+  });
+  if (answer.status !== 200 || answer.truncated === true) return Option.none();
+  const decoded = decodeOpenPullsGraphQL(answer.body);
+  if (Option.isNone(decoded) || (decoded.value.errors?.length ?? 0) > 0) return Option.none();
+  const repository = decoded.value.data?.repository;
+  if (repository === undefined || repository === null) return Option.none();
+  const pulls: ReadonlyArray<OpenPullSummary> = (repository.pullRequests.nodes ?? []).flatMap(
+    (node) =>
+      node === null
+        ? []
+        : [
+            {
+              number: node.number,
+              draft: node.isDraft,
+              updatedAt: node.updatedAt,
+              headSha: node.headRefOid,
+              authorLogin: node.author?.login,
+            },
+          ],
+  );
+  return Option.some({
+    pulls,
+    hasNextPage: repository.pullRequests.pageInfo.hasNextPage,
+  });
+});
 const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const decodeEvent = Schema.decodeUnknownEffect(KinEvent);
 
@@ -1396,10 +1513,7 @@ export const make = Effect.gen(function* () {
     repo: string,
     now: number,
   ) {
-    const answer = yield* get(
-      `repos/${repo}/pulls?state=open&sort=updated&direction=desc&per_page=${LIST_PAGE}`,
-    );
-    const open = answer.status === 200 ? decodeOpenPulls(answer.body) : Option.none();
+    const open = yield* listOpenPulls(api, repo, { orderBy: "UPDATED_AT", limit: LIST_PAGE });
     if (Option.isNone(open)) return [];
     const rows = yield* sql<{ number: number; key: string; outcome: string; at: number }>`SELECT
         number, trigger_key AS key, outcome, at FROM kin_github_handled
@@ -1411,8 +1525,8 @@ export const make = Effect.gen(function* () {
         .filter((row) => row.outcome === "woke" || row.outcome === FIRST_REVIEW_HEAD)
         .map((row) => row.number),
     );
-    const listed = open.value.filter((pull) => reviewed.has(pull.number));
-    if (listed.length === 0 && open.value.length < LIST_PAGE)
+    const listed = open.value.pulls.filter((pull) => reviewed.has(pull.number));
+    if (listed.length === 0 && !open.value.hasNextPage)
       listedIdle.set(`${orgId}:${repo.toLowerCase()}`, {
         at: Math.max(0, ...rows.map((row) => row.at)),
         listedAt: now,
@@ -1420,9 +1534,9 @@ export const make = Effect.gen(function* () {
     return listed
       .filter(
         (pull) =>
-          pull.draft !== true &&
-          !keys.has(headKey(repo, pull.number, pull.head.sha)) &&
-          now - parsed(pull.updated_at) >= STILL_MS,
+          !pull.draft &&
+          !keys.has(headKey(repo, pull.number, pull.headSha)) &&
+          now - parsed(pull.updatedAt) >= STILL_MS,
       )
       .map((pull) => pull.number);
   });

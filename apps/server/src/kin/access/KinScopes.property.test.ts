@@ -45,6 +45,7 @@ const recordFacts = Arbitrary.all({
   labelled: flag,
   ownersDoc: flag,
   draft: flag,
+  closedList: flag,
   purged: flag,
   computedGoal: flag,
   picture: pickOrNull(["open", "kept"]),
@@ -76,6 +77,7 @@ it.prop(
       facts.labelled ||
       facts.ownersDoc ||
       facts.draft ||
+      facts.closedList ||
       facts.purged ||
       facts.computedGoal ||
       (facts.registerId === "docs" && (facts.project === "gone" || facts.client === "gone"));
@@ -97,6 +99,16 @@ it.prop(
           !facts.teamList,
       );
     }
+    // A task or milestone shared with the team is the company's, in a project or not.
+    if (
+      (facts.registerId === "work" || facts.registerId === "milestones") &&
+      facts.privateTo === null &&
+      !closed &&
+      !facts.money &&
+      facts.picture === null &&
+      facts.teamShared
+    )
+      assert.strictEqual(scope, KIN_SCOPE_COMPANY);
     // Being filed under a project opens a project's scope only to what nothing above closed.
     if (parseKinScopeId(scope)?.kind === "project" && facts.registerId !== "projects")
       assert.isTrue(facts.project !== null && facts.project !== "gone" && !closed && !facts.money);
